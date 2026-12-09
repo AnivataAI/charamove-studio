@@ -58,6 +58,16 @@ function keptJoints(joints: unknown): Pick<Draft, 'joints'> {
   return found.length > 0 ? { joints: Object.fromEntries(found) as Record<string, [number, number]> } : {}
 }
 
+/** Pixels a kept draft moves, those that read as an `assign` step's fields. */
+function keptAssigned(assigned: unknown): Pick<Draft, 'assigned'> {
+  if (!Array.isArray(assigned)) return {}
+  const text = (value: unknown) => typeof value === 'string' && value.length > 0
+  const found = assigned.filter(each => typeof each === 'object' && each !== null && text(each.target) && text(each.from) && text(each.mask) &&
+    Number.isFinite(each.x) && Number.isFinite(each.y) && (each.label === undefined || typeof each.label === 'string') &&
+    (each.mount === undefined || typeof each.mount === 'string'))
+  return found.length > 0 ? { assigned: found } : {}
+}
+
 /** The draft left unsaved last time, kept only for pieces still there. */
 function leftDraft(figure: Figure, base: string, rows: readonly PieceRow[]): Draft | null {
   try {
@@ -67,7 +77,7 @@ function leftDraft(figure: Figure, base: string, rows: readonly PieceRow[]): Dra
     const draft: Draft = {
       changes: Object.fromEntries(Object.entries(kept.changes).filter(([target]) => targets.has(target))),
       ...(Array.isArray(kept.added) && kept.added.length > 0 ? { added: kept.added } : {}),
-      ...(Array.isArray(kept.assigned) && kept.assigned.length > 0 ? { assigned: kept.assigned } : {}),
+      ...keptAssigned(kept.assigned),
       ...keptJoints(kept.joints),
       unmatched: kept.unmatched,
     }

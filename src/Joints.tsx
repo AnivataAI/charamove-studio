@@ -29,7 +29,7 @@ export function JointsOverlay({ size, at, moved, onMove }: {
   onMove: (name: string, point: Point) => void
 }) {
   const svg = useRef<SVGSVGElement>(null)
-  const held = useRef<{ name: string, client: { x: number, y: number }, moving: boolean } | null>(null)
+  const held = useRef<{ name: string, client: { x: number, y: number }, moving: boolean, point: Point | null } | null>(null)
   /** Where the joint being dragged is, until it is let go: only then is the draft changed. */
   const [dragging, setDragging] = useState<{ name: string, point: Point } | null>(null)
   const radius = size.width / 120
@@ -55,12 +55,15 @@ export function JointsOverlay({ size, at, moved, onMove }: {
         if (!hold.moving && Math.hypot(event.clientX - hold.client.x, event.clientY - hold.client.y) < DRAG_START) return
         hold.moving = true
         const point = pointAt(event.clientX, event.clientY)
-        if (point) setDragging({ name: hold.name, point })
+        if (!point) return
+        hold.point = point
+        setDragging({ name: hold.name, point })
       }}
       onPointerUp={() => {
         const hold = held.current
         held.current = null
-        if (hold?.moving && dragging) onMove(dragging.name, dragging.point)
+        // From the ref: the last move may not be drawn yet when the pointer is let go.
+        if (hold?.moving && hold.point) onMove(hold.name, hold.point)
         setDragging(null)
       }}
       onPointerCancel={() => {
@@ -83,7 +86,7 @@ export function JointsOverlay({ size, at, moved, onMove }: {
             if (event.button !== 0) return
             event.stopPropagation()
             svg.current?.setPointerCapture(event.pointerId)
-            held.current = { name, client: { x: event.clientX, y: event.clientY }, moving: false }
+            held.current = { name, client: { x: event.clientX, y: event.clientY }, moving: false, point: null }
           }}
         >
           <title>{copy.jointName(name)}</title>
