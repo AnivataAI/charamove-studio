@@ -49,3 +49,8 @@ select { font: inherit; width: 100%; padding: 4px; }
 .version-list button { font-size: 12px; padding: 2px 0; }
 .springs { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
 .springs meter { flex: 1; }
+
+.thumb { flex: none; border-radius: 6px; background: var(--soft); }
+.thumb.gone { opacity: 0.3; }
+.piece-text { display: flex; flex-direction: column; min-width: 0; }
+.piece-text .sub { font-size: 11px; color: var(--muted, #8a8a8a); }

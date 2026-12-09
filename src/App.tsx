@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { copy } from './copy'
 import { draftFrom, MOTION_KINDS, motionFor, NO_SHIFT, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, stiffer, withChange } from './edits'
 import { FigureStage } from './FigureStage'
+import { PieceThumb } from './PieceThumb'
 import { current, shownIndex } from './host'
 
 /** A package as the page holds it. */
@@ -35,6 +36,23 @@ const BODY_REFERENCES = ['front-hair', 'back-hair', 'face', 'neck']
 export function rowName(row: PieceRow): string {
   const name = row.label ?? copy.roles[row.role]
   return row.ordinal === undefined ? name : `${name} ${row.ordinal}`
+}
+
+/** Where an unsaved draft of a figure is kept on this computer, by the package it is made on. */
+function draftKey(figure: Figure, base: string): string {
+  return `studio-draft:${figure.key}:${base}`
+}
+
+/** The draft left unsaved last time, kept only for pieces still there. */
+function leftDraft(figure: Figure, base: string, rows: readonly PieceRow[]): Draft | null {
+  try {
+    const kept = JSON.parse(localStorage.getItem(draftKey(figure, base)) ?? 'null') as Draft | null
+    if (!kept || typeof kept.changes !== 'object' || !Array.isArray(kept.unmatched)) return null
+    const targets = new Set(rows.map(row => row.target))
+    return { changes: Object.fromEntries(Object.entries(kept.changes).filter(([target]) => targets.has(target))), unmatched: kept.unmatched }
+  } catch {
+    return null
+  }
 }
 
 async function load(host: StudioHost, id: string): Promise<Loaded> {
@@ -90,8 +108,13 @@ export function App({ host }: { host: StudioHost }) {
     }
     setOpened({ figure, shown, base, editable: baseId !== null })
     setTrial(null)
-    setDraft(draftFrom(shown.playback.editRecord, pieceRows(base.playback)))
-    setShowing('saved')
+    const baseRows = pieceRows(base.playback)
+    const saved = draftFrom(shown.playback.editRecord, baseRows)
+    const left = baseId === null ? null : leftDraft(figure, base.id, baseRows)
+    const unsaved = left !== null && !sameDraft(left, saved, baseRows)
+    setDraft(unsaved ? left : saved)
+    setShowing(unsaved ? 'draft' : 'saved')
+    setNotes(unsaved ? [copy.draftLeft] : [])
   }, [host])
 
   const run = useCallback(async (work: () => Promise<void>) => {
@@ -128,6 +151,14 @@ export function App({ host }: { host: StudioHost }) {
   const record = opened && typeof sourceMasterAssetId === 'string' ? recordFrom(draft, rows, sourceMasterAssetId) : null
   const dirty = record !== null && !sameDraft(draftFrom(savedRecord, rows), draft, rows)
 
+  // An unsaved draft stays on this computer until it is saved or discarded.
+  useEffect(() => {
+    if (!opened?.editable) return
+    const key = draftKey(opened.figure, opened.base.id)
+    if (dirty) localStorage.setItem(key, JSON.stringify(draft))
+    else localStorage.removeItem(key)
+  }, [opened, draft, dirty])
+
   const save = () => run(async () => {
     if (!opened || !record) return
     setSaving(true)
@@ -160,7 +191,6 @@ export function App({ host }: { host: StudioHost }) {
     if (!opened) return
     await show(await host.useVersion(opened.figure.key, id))
     setFigures(await host.figures())
-    setNotes([])
   })
 
   const skips = (outcomes: Outcome[], targets: string[]) => outcomes.flatMap((outcome, index) => {
@@ -180,7 +210,6 @@ export function App({ host }: { host: StudioHost }) {
     if (!opened) return
     await show(await host.stepBack(opened.figure.key))
     setFigures(await host.figures())
-    setNotes([])
   })
 
   const exportPackage = () => run(async () => {
@@ -282,8 +311,11 @@ export function App({ host }: { host: StudioHost }) {
                       className={row.target === selected ? 'piece chosen' : 'piece'}
                       onClick={() => setSelected(row.target === selected ? null : row.target)}
                     >
-                      <span className={changed?.removed ? 'name gone' : 'name'}>{rowName(row)}</span>
-                      {changed?.recolor && !changed.removed && <span className="swatch" style={{ filter: `hue-rotate(${changed.recolor.hue}deg)` }} />}
+                      <PieceThumb playback={opened.base.playback} atlasUrl={opened.base.atlasUrl} layers={row.layers} recolor={changed?.recolor} removed={changed?.removed} />
+                      <span className="piece-text">
+                        <span className={changed?.removed ? 'name gone' : 'name'}>{rowName(row)}</span>
+                        <span className="sub">{movesAs(row, changed?.motion)}</span>
+                      </span>
                       {changed?.order && <span className="badge">↕</span>}
                     </button>
                   </li>
@@ -377,6 +409,12 @@ function Slider({ label, min, max, value, onChange }: { label: string, min: numb
       <output>{value}</output>
     </label>
   )
+}
+
+/** How a piece moves, for its line in the list. */
+function movesAs(row: PieceRow, motion: Draft['changes'][string]['motion']): string {
+  const now = motion === undefined ? row.motion ?? null : motion
+  return now === null ? '' : copy.motionKinds[now.motion]
 }
 
 function MotionField({ row, motion, onChange }: {
