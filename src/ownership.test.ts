@@ -40,3 +40,13 @@ test('pixels moved are one assign step each, after the pieces added, and read ba
   assert.deepEqual(record.steps, [{ op: 'assign', target: 'objects:added-a', label: '胸针', from: 'topwear', mask: 'a'.repeat(64), x: 3, y: 4, mount: 'torso' }])
   assert.ok(sameDraft(draftFrom(record, []), draft, []))
 })
+
+test('joints put elsewhere are joint steps, last; read back the same; an unknown joint is left as it was', () => {
+  const draft = { changes: {}, joints: { elbowL: [212.5, 640] as [number, number] }, unmatched: [] }
+  const record = recordFrom(draft, [], 'p')
+  assert.deepEqual(record.steps, [{ op: 'joint', target: 'elbowL', x: 212.5, y: 640 }])
+  assert.ok(sameDraft(draftFrom(record, []), draft, []))
+  const odd = draftFrom({ recordVersion: 1, basis: { sourceMasterAssetId: 'p' }, steps: [{ op: 'joint', target: 'tail', x: 0, y: 0 }] }, [])
+  assert.equal(odd.joints, undefined)
+  assert.equal(odd.unmatched.length, 1)
+})

@@ -690,6 +690,19 @@ mod tests {
         let brooch = with["anime25dPlayback"]["layers"].as_array().unwrap().iter().find(|layer| layer["name"] == "objects:split-a").cloned().unwrap();
         eprintln!("brooch layer: {brooch}");
         assert!(brooch["w"].as_f64().unwrap() > 10.0 && brooch["w"].as_f64().unwrap() <= 90.0);
+
+        // A joint put right, and one the portrait was cut off before.
+        let joints: EditRecord = serde_json::from_value(json!({ "recordVersion": 1, "basis": { "sourceMasterAssetId": master }, "steps": [
+            { "op": "joint", "target": "elbowL", "x": 259, "y": 1317.5 },
+            { "op": "joint", "target": "wristR", "x": 984, "y": 1500 },
+        ] }))
+        .unwrap();
+        let put = library.save(&figure.key, &joints).unwrap();
+        assert_eq!(put.outcomes, [Outcome::Done, Outcome::Done]);
+        let with: Value = serde_json::from_slice(&library.manifest(put.figure.current()).unwrap()).unwrap();
+        let skeleton = &with["anime25dPlayback"]["anchors"]["skeleton"]["joints"];
+        assert_eq!((&skeleton["elbowL"]["x"], &skeleton["elbowL"]["y"]), (&json!(259.0), &json!(1317.5)));
+        assert_eq!(skeleton["wristR"]["score"].as_f64(), Some(1.0));
     }
 
     #[test]
