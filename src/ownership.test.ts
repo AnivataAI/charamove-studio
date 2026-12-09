@@ -1,0 +1,42 @@
+import type { Playback } from './edits.ts'
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { paintedPoints, rankSources } from './ownership.ts'
+import { draftFrom, recordFrom, sameDraft } from './edits.ts'
+
+// A 10×10 atlas: the blouse's cut is its left half, opaque; the fringe's the right half, opaque only in its top row.
+const atlasSize = { width: 10, height: 10 }
+const alpha = (x: number, y: number) => (x < 5 ? 255 : y === 0 ? 255 : 0)
+const playback: Playback = {
+  version: 7,
+  layers: [
+    { name: 'topwear', role: 'topwear', x: 0, y: 0, w: 50, h: 100, z: 1, atlas: { x: 0, y: 0, w: 0.5, h: 1 } },
+    { name: 'front-hair', role: 'front-hair', x: 0, y: 0, w: 50, h: 100, z: 5, atlas: { x: 0.5, y: 0, w: 0.5, h: 1 } },
+    { name: 'face', role: 'face', x: 0, y: 0, w: 50, h: 100, z: 3, atlas: { x: 0, y: 0, w: 0.5, h: 1 } },
+  ],
+}
+
+test('the brush takes from the layer that draws most of what was painted, not from the body', () => {
+  const low = [{ x: 10, y: 50 }, { x: 20, y: 60 }]
+  assert.deepEqual(rankSources(playback, low, alpha, atlasSize).map(source => source.layer), ['topwear'], 'the fringe is clear down there; the face is never taken from')
+  const high = [{ x: 10, y: 2 }]
+  assert.deepEqual(rankSources(playback, high, alpha, atlasSize).map(source => source.layer), ['front-hair', 'topwear'], 'both draw it: the one on top first')
+})
+
+test('painted points are the mask pixels at alpha 128 and over', () => {
+  const data = new Uint8ClampedArray(4 * 4 * 4)
+  data[(1 * 4 + 2) * 4 + 3] = 200
+  data[(2 * 4 + 2) * 4 + 3] = 100
+  assert.deepEqual(paintedPoints({ width: 4, height: 4, data }, 1), [{ x: 2.5, y: 1.5 }])
+})
+
+test('pixels moved are one assign step each, after the pieces added, and read back the same', () => {
+  const draft = {
+    changes: {},
+    assigned: [{ target: 'objects:added-a', label: '胸针', from: 'topwear', mask: 'a'.repeat(64), x: 3, y: 4, mount: 'torso' }],
+    unmatched: [],
+  }
+  const record = recordFrom(draft, [], 'p')
+  assert.deepEqual(record.steps, [{ op: 'assign', target: 'objects:added-a', label: '胸针', from: 'topwear', mask: 'a'.repeat(64), x: 3, y: 4, mount: 'torso' }])
+  assert.ok(sameDraft(draftFrom(record, []), draft, []))
+})

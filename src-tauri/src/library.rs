@@ -87,7 +87,7 @@ pub struct Tried {
 }
 
 /// An image kept for a record, as the page places it.
-#[derive(Debug, Serialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct KeptImage {
     pub hash: String,
@@ -234,8 +234,14 @@ impl Library {
     /// Takes in a picture (PNG, JPEG or WebP) for an `add` step: as 8-bit RGBA, cut to what is not
     /// clear, kept by its hash. Also where it was cut from in the file, so it can be placed as drawn.
     pub fn import_image(&self, path: &Path) -> Result<(KeptImage, u32, u32), String> {
-        let picture = image::ImageReader::open(path)
-            .and_then(|reader| reader.with_guessed_format())
+        let bytes = fs::read(path).map_err(|error| error.to_string())?;
+        self.import_image_bytes(&bytes)
+    }
+
+    /// As `import_image`, for a picture the page made (a mask the brush painted).
+    pub fn import_image_bytes(&self, bytes: &[u8]) -> Result<(KeptImage, u32, u32), String> {
+        let picture = image::ImageReader::new(std::io::Cursor::new(bytes))
+            .with_guessed_format()
             .map_err(|error| error.to_string())?
             .decode()
             .map_err(|error| format!("cannot read the picture: {error}"))?
@@ -660,6 +666,30 @@ mod tests {
         assert_eq!(added.outcomes, [Outcome::Done]);
         let with: Value = serde_json::from_slice(&library.manifest(added.figure.current()).unwrap()).unwrap();
         assert!(with["anime25dPlayback"]["layers"].as_array().unwrap().iter().any(|layer| layer["name"] == "earwear:birdcage-b@l"));
+
+        // The brush: the star brooch on the bow, painted roughly, split off the blouse as a piece of its own.
+        let mut mask = image::RgbaImage::new(1134, 1511);
+        for y in 1050..1140 {
+            for x in 555..645 {
+                mask.put_pixel(x, y, image::Rgba([255, 64, 112, 255]));
+            }
+        }
+        let mut png = Vec::new();
+        mask.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+        let (kept, left, top) = library.import_image_bytes(&png).unwrap();
+        assert_eq!((left, top, kept.width, kept.height), (555, 1050, 90, 90));
+        let assign: EditRecord = serde_json::from_value(json!({ "recordVersion": 1, "basis": { "sourceMasterAssetId": master }, "steps": [
+            { "op": "assign", "target": "objects:split-a", "label": "星星胸针", "from": "topwear", "mask": kept.hash, "x": left, "y": top, "mount": "torso" },
+        ] }))
+        .unwrap();
+        let started = std::time::Instant::now();
+        let split = library.save(&figure.key, &assign).unwrap();
+        eprintln!("split off in {:?}: {:?}", started.elapsed(), split.outcomes);
+        assert_eq!(split.outcomes, [Outcome::Done]);
+        let with: Value = serde_json::from_slice(&library.manifest(split.figure.current()).unwrap()).unwrap();
+        let brooch = with["anime25dPlayback"]["layers"].as_array().unwrap().iter().find(|layer| layer["name"] == "objects:split-a").cloned().unwrap();
+        eprintln!("brooch layer: {brooch}");
+        assert!(brooch["w"].as_f64().unwrap() > 10.0 && brooch["w"].as_f64().unwrap() <= 90.0);
     }
 
     #[test]
@@ -679,6 +709,7 @@ mod tests {
         assert_eq!(&rgba[8..12], &[255, 0, 0, 255], "straight RGBA, the drawn part's top-left first");
         assert_eq!(&rgba[8 + (2 * 3 + 2) * 4..], &[0, 255, 0, 128], "half clear, not premultiplied");
         assert_eq!(library.import_image(&path).unwrap().0, kept, "the same picture is the same image");
+        assert_eq!(library.import_image_bytes(&fs::read(&path).unwrap()).unwrap(), (kept.clone(), 3, 2), "from bytes as from a file");
         let stored = home.path().join("library").join("images").join(format!("{}.png", kept.hash));
         let whole = fs::read(&stored).unwrap();
         fs::write(&stored, &whole[..whole.len() / 2]).unwrap();

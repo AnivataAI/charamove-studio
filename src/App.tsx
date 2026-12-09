@@ -8,7 +8,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { copy } from './copy'
 import { draftFrom, moved, NO_SHIFT, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, withChange } from './edits'
 import { FigureStage } from './FigureStage'
+import type { BrushTool } from './Brush'
 import { AddedPieces } from './AddedPieces'
+import { BrushOverlay, BrushPanel, maskSize } from './Brush'
 import { useAddedPreview } from './addedPreview'
 import { MotionField, movesAs } from './MotionField'
 import { PieceThumb } from './PieceThumb'
@@ -88,6 +90,10 @@ export function App({ host }: { host: StudioHost }) {
   const [saving, setSaving] = useState(false)
   const [trying, setTrying] = useState(false)
   const [notes, setNotes] = useState<string[]>([])
+  /** The ownership brush, while it is out. */
+  const [brushTool, setBrushTool] = useState<BrushTool | null>(null)
+  const brushMask = useRef<HTMLCanvasElement>(null)
+  const [painted, setPainted] = useState(0)
 
   const fail = useCallback((error: unknown) => setNotes([copy.failed(error instanceof Error ? error.message : String(error))]), [])
 
@@ -119,6 +125,8 @@ export function App({ host }: { host: StudioHost }) {
     }
     setOpened({ figure, shown, base, editable: baseId !== null })
     setTrial(null)
+    setBrushTool(null)
+    setPainted(0)
     const baseRows = pieceRows(base.playback)
     const saved = draftFrom(shown.playback.editRecord, baseRows)
     let left = resume && baseId !== null ? leftDraft(figure, base.id, baseRows) : null
@@ -312,6 +320,9 @@ export function App({ host }: { host: StudioHost }) {
               }))
             } : undefined}
             onError={fail}
+            overlay={brushTool && opened && showing === 'draft'
+              ? <BrushOverlay mask={brushMask} size={maskSize(opened.base.playback)} tool={brushTool} onPainted={() => setPainted(count => count + 1)} />
+              : undefined}
           />
         )}
         {opened && (
@@ -377,6 +388,74 @@ export function App({ host }: { host: StudioHost }) {
                 }))}
                 onError={fail}
               />
+            )}
+
+            {opened.editable && !saving && !trying && (brushTool
+              ? (
+                  <BrushPanel
+                    host={host}
+                    playback={opened.base.playback}
+                    atlasUrl={opened.base.atlasUrl}
+                    rows={rows}
+                    taken={[...(draft.added ?? []), ...(draft.assigned ?? [])]}
+                    mask={brushMask}
+                    painted={painted}
+                    tool={brushTool}
+                    onTool={setBrushTool}
+                    onDone={assigned => {
+                      edits.current += 1
+                      setDraft(draft => ({ ...draft, assigned: [...(draft.assigned ?? []), assigned] }))
+                      setBrushTool(null)
+                      setPainted(0)
+                      setShowing('draft')
+                      setTrial(null)
+                    }}
+                    onCancel={() => { setBrushTool(null); setPainted(0) }}
+                    onError={fail}
+                  />
+                )
+              : (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      setBrushTool({ radius: 12, erase: false })
+                      setShowing('draft')
+                      setTrial(null)
+                    }}
+                  >
+                    {copy.brushStart}
+                  </button>
+                ))}
+
+            {(draft.assigned ?? []).length > 0 && (
+              <section className="added">
+                <h3>{copy.assignedTitle}</h3>
+                <ul className="assigned">
+                  {draft.assigned!.map((assigned, index) => (
+                    <li key={`${assigned.target}:${assigned.mask}`} className="row">
+                      <span>{assigned.label ?? joinedName(rows, assigned.target)}</span>
+                      <button
+                        type="button"
+                        className="link"
+                        disabled={busy}
+                        onClick={() => {
+                          edits.current += 1
+                          setDraft(draft => {
+                            const left = (draft.assigned ?? []).filter((_, other) => other !== index)
+                            return { ...draft, assigned: left.length > 0 ? left : undefined }
+                          })
+                          setShowing('draft')
+                          setTrial(null)
+                        }}
+                      >
+                        {copy.dropAdded}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                <p className="hint">{copy.assignedLater}</p>
+              </section>
             )}
 
             {draft.unmatched.length > 0 && opened.editable && (
@@ -461,4 +540,10 @@ function Slider({ label, min, max, value, onChange }: { label: string, min: numb
       <output>{value}</output>
     </label>
   )
+}
+
+/** The name of the piece pixels were moved into. */
+function joinedName(rows: readonly PieceRow[], target: string): string {
+  const row = rows.find(each => each.target === target)
+  return row ? rowName(row) : target
 }

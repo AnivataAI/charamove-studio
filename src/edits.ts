@@ -6,7 +6,7 @@ export const EDITABLE_ROLES = ['headwear', 'earwear', 'neckwear', 'topwear', 'bo
 export type EditableRole = (typeof EDITABLE_ROLES)[number]
 
 /** The first playback version whose layers name pieces (`piece`) and that has a piece table. */
-const PIECES_VERSION = 9
+export const PIECES_VERSION = 9
 
 /** Coarse body garments that, split the old way, hold skin too: not changed as a whole. */
 const HOLDS_SKIN: readonly string[] = ['topwear', 'bottomwear']
@@ -21,6 +21,8 @@ interface PlaybackLayer {
   w?: number
   h?: number
   z?: number
+  /** Its cut in the atlas, shares of the atlas's width and height. */
+  atlas?: { x: number, y: number, w: number, h: number }
 }
 
 /** How a moving part moves (docs/format.md §5.10, the fields a `motion` step sets). */
@@ -125,10 +127,25 @@ export interface Added {
   motion: Motion | null
 }
 
-/** The changes made, by target, the pieces added, and the steps of a loaded record that name nothing here. */
+/**
+ * Pixels the brush moved out of a layer (docs/edit-record.md §4.6): into a new piece when it has a
+ * `label`, else into the piece `target` the package has. `mask` is a kept image placed 1:1 at (`x`, `y`).
+ */
+export interface Assigned {
+  target: string
+  label?: string
+  from: string
+  mask: string
+  x: number
+  y: number
+  mount?: string
+}
+
+/** The changes made, by target, the pieces added, the pixels moved, and the steps of a loaded record that name nothing here. */
 export interface Draft {
   changes: Record<string, Change>
   added?: Added[]
+  assigned?: Assigned[]
   unmatched: Step[]
 }
 
@@ -138,6 +155,7 @@ export type Step =
   | { op: 'order', target: string, above?: string, below?: string }
   | { op: 'motion', target: string, motion: Motion | null }
   | { op: 'add', target: string, label: string, image: string, x: number, y: number, mount: string, above?: string, below?: string, motion?: Motion | null }
+  | { op: 'assign', target: string, label?: string, from: string, mask: string, x: number, y: number, mount?: string }
 
 export interface EditRecord {
   recordVersion: 1
@@ -276,6 +294,11 @@ export function draftFrom(record: EditRecord | undefined, rows: readonly PieceRo
       draft.added = [...(draft.added ?? []), { target: step.target, label: step.label, image: step.image, width: 0, height: 0, x: step.x, y: step.y, mount: step.mount, place, motion }]
       continue
     }
+    if (step.op === 'assign') {
+      const { op: _, ...assigned } = step
+      draft.assigned = [...(draft.assigned ?? []), assigned]
+      continue
+    }
     if (step.op === 'add' || !targets.has(step.target)) {
       draft.unmatched.push(step)
       continue
@@ -316,7 +339,10 @@ export function recordFrom(draft: Draft, rows: readonly PieceRow[], sourceMaster
     op: 'add', target: added.target, label: added.label.trim() || added.target.slice(added.target.indexOf(':') + 1), image: added.image, x: added.x, y: added.y,
     mount: added.mount, ...added.place, ...(added.motion ? { motion: added.motion } : {}),
   }))
-  return { recordVersion: 1, basis: { sourceMasterAssetId }, steps: [...adds, ...recolors, ...orders, ...motions, ...removes, ...draft.unmatched] }
+  // Pixels moved after the pieces added (one may be moved into a piece added), before any change
+  // made to what they join.
+  const assigns: Step[] = (draft.assigned ?? []).map(assigned => ({ op: 'assign', ...assigned }))
+  return { recordVersion: 1, basis: { sourceMasterAssetId }, steps: [...adds, ...assigns, ...recolors, ...orders, ...motions, ...removes, ...draft.unmatched] }
 }
 
 /** What the player draws for a draft before it is saved (`Anime25DStage.previewEdits`). */
@@ -411,7 +437,7 @@ export function moved(added: Added, dx: number, dy: number): Added {
 }
 
 /** A new piece id of `kind` no layer, piece or added piece has (pieces contract: `class:slug[@l|@r]`). */
-export function newPieceId(kind: AddedClass, mount: string, playback: Playback, added: readonly Added[] = []): string {
+export function newPieceId(kind: AddedClass, mount: string, playback: Playback, added: readonly { target: string }[] = [], stem = 'added'): string {
   const side = mount.endsWith('@l') ? '@l' : mount.endsWith('@r') ? '@r' : ''
   const taken = new Set([
     ...playback.layers.map(layer => layer.name),
@@ -427,7 +453,7 @@ export function newPieceId(kind: AddedClass, mount: string, playback: Playback, 
       if (k < 26) break
     }
     if (STRIPPED.includes(letters)) continue
-    const id = `${kind}:added-${letters}${side}`
+    const id = `${kind}:${stem}-${letters}${side}`
     if (!taken.has(id)) return id
   }
 }

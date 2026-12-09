@@ -7,6 +7,13 @@ import type { Figure, StudioHost } from './host'
 
 const ROOT = '/@studio-dev-packages'
 
+/** Pictures the page made here, by hash, for as long as the page is open (nothing is written). */
+const made = new Map<string, Blob>()
+
+async function picture(hash: string): Promise<Blob> {
+  return made.get(hash) ?? (await fetch(`${ROOT}/images/${hash}.png`)).blob()
+}
+
 async function names(): Promise<string[]> {
   return (await fetch(`${ROOT}/index.json`)).json()
 }
@@ -28,11 +35,20 @@ export const devHost: StudioHost = {
   useVersion: async () => { throw new Error('needs the desktop app') },
   exportPackage: async () => { throw new Error('needs the desktop app') },
   importImage: async () => { throw new Error('needs the desktop app') },
-  imageUrl: async hash => URL.createObjectURL(await (await fetch(`${ROOT}/images/${hash}.png`)).blob()),
+  imageUrl: async hash => URL.createObjectURL(await picture(hash)),
   takePiece: async () => { throw new Error('needs the desktop app') },
+  // Kept as made (not cut: the brush's masks come cut already).
+  keepPicture: async png => {
+    const bytes = new Uint8Array(png)
+    const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(byte => byte.toString(16).padStart(2, '0')).join('')
+    const blob = new Blob([bytes], { type: 'image/png' })
+    const bitmap = await createImageBitmap(blob)
+    made.set(hash, blob)
+    return { image: { hash, width: bitmap.width, height: bitmap.height }, left: 0, top: 0 }
+  },
   // Decoded by the browser here (the shell decodes it exactly): close enough to look at.
   imagePixels: async hash => {
-    const bitmap = await createImageBitmap(await (await fetch(`${ROOT}/images/${hash}.png`)).blob(), { premultiplyAlpha: 'none' })
+    const bitmap = await createImageBitmap(await picture(hash), { premultiplyAlpha: 'none' })
     const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d')!
     context.drawImage(bitmap, 0, 0)
     return { width: bitmap.width, height: bitmap.height, pixels: context.getImageData(0, 0, bitmap.width, bitmap.height).data }
