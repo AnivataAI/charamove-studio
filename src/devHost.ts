@@ -18,10 +18,10 @@ export const devHost: StudioHost = {
   editBase: async id => {
     const manifest = await (await fetch(`${ROOT}/${id}/manifest.json`)).json()
     const base = manifest.anime25dPlayback?.editBase
-    return typeof base === 'string' && (await names()).includes(base) ? base : id
+    if (base === undefined) return id
+    return typeof base === 'string' && (await names()).includes(base) ? base : null
   },
   save: async () => { throw new Error('saving needs the desktop app') },
   stepBack: async () => { throw new Error('needs the desktop app') },
-  rename: async () => { throw new Error('needs the desktop app') },
   exportPackage: async () => { throw new Error('needs the desktop app') },
 }

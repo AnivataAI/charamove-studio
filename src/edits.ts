@@ -55,6 +55,8 @@ export interface Change {
 /** The changes made, by target, and the steps of a loaded record that name nothing here. */
 export interface Draft {
   changes: Record<string, Change>
+  /** How pieces move (`motion` steps), kept as they came: not edited here yet. */
+  motion: Step[]
   unmatched: Step[]
 }
 
@@ -79,11 +81,14 @@ export function pieceRows(playback: Playback): PieceRow[] {
   const pieces = (playback.version ?? 0) >= PIECES_VERSION
   const table = new Map((playback.pieces?.pieces ?? []).map(piece => [piece.id, piece]))
   const rows = new Map<string, PieceRow>()
+  /** Rows of layers that name no piece. */
+  const coarse = new Set<string>()
   for (const layer of playback.layers) {
     if (!isEditable(layer.role)) continue
     const piece = pieces ? layer.piece : undefined
     if (piece !== undefined && table.get(piece)?.kind === 'body') continue
     const target = piece ?? layer.name.split('.')[0]
+    if (piece === undefined) coarse.add(target)
     const row = rows.get(target)
     if (row) {
       row.layers.push(layer.name)
@@ -97,9 +102,19 @@ export function pieceRows(playback: Playback): PieceRow[] {
       holdsSkin: piece === undefined && HOLDS_SKIN.includes(layer.role),
     })
   }
+  // On a package split the old way, a target that is a role's own name is the whole coarse class
+  // to the edit program (docs/edit-record.md §2): every layer of that role that names no piece.
+  for (const row of rows.values()) {
+    if (!coarse.has(row.target) || row.target !== row.role) continue
+    for (const [target, other] of rows) {
+      if (other === row || other.role !== row.role || !coarse.has(target)) continue
+      row.layers.push(...other.layers)
+      rows.delete(target)
+    }
+  }
   const all = [...rows.values()]
   for (const role of EDITABLE_ROLES) {
-    const same = all.filter(row => row.role === role && row.label === undefined)
+    const same = all.filter(row => row.role === role && row.label === undefined && coarse.has(row.target))
     if (same.length > 1) same.forEach((row, index) => { row.ordinal = index + 1 })
   }
   return all
@@ -114,9 +129,13 @@ function isShift(recolor: Recolor | undefined): recolor is Recolor {
 /** The draft a stored record is, on these rows: a target's last step of each kind stands. */
 export function draftFrom(record: EditRecord | undefined, rows: readonly PieceRow[]): Draft {
   const targets = new Set(rows.map(row => row.target))
-  const draft: Draft = { changes: {}, unmatched: [] }
+  const draft: Draft = { changes: {}, motion: [], unmatched: [] }
   for (const step of record?.steps ?? []) {
-    if (!targets.has(step.target) || step.op === 'motion') {
+    if (step.op === 'motion') {
+      draft.motion.push(step)
+      continue
+    }
+    if (!targets.has(step.target)) {
       draft.unmatched.push(step)
       continue
     }
@@ -130,9 +149,10 @@ export function draftFrom(record: EditRecord | undefined, rows: readonly PieceRo
 }
 
 /**
- * The whole record a draft is: colours first, then places, then what is taken off (so a place
- * given against a piece taken off still finds it), then the steps kept from the loaded record
- * that name nothing here. A target has at most one step of each kind (§4.2).
+ * The whole record a draft is: colours first, then places, then how pieces move, then what is
+ * taken off (so a place or motion given against a piece taken off still finds it), then the steps
+ * kept from the loaded record that name nothing here. A target has at most one step of each kind
+ * (§4.2).
  */
 export function recordFrom(draft: Draft, rows: readonly PieceRow[], sourceMasterAssetId: string): EditRecord {
   const recolors: Step[] = []
@@ -148,7 +168,7 @@ export function recordFrom(draft: Draft, rows: readonly PieceRow[], sourceMaster
     if (isShift(change.recolor)) recolors.push({ op: 'recolor', target, ...change.recolor })
     if (change.order) orders.push({ op: 'order', target, ...change.order })
   }
-  return { recordVersion: 1, basis: { sourceMasterAssetId }, steps: [...recolors, ...orders, ...removes, ...draft.unmatched] }
+  return { recordVersion: 1, basis: { sourceMasterAssetId }, steps: [...recolors, ...orders, ...draft.motion, ...removes, ...draft.unmatched] }
 }
 
 /** What the player draws for a draft before it is saved (`Anime25DStage.previewEdits`). */
@@ -176,14 +196,16 @@ export function withChange(draft: Draft, target: string, change: Change | undefi
   return { ...draft, changes }
 }
 
-/** Whether two records have the same steps, however their keys are ordered (a stored one's are sorted). */
-export function sameRecord(a: EditRecord | undefined, b: EditRecord): boolean {
-  const canonical = (value: unknown): unknown => Array.isArray(value)
-    ? value.map(canonical)
-    : value !== null && typeof value === 'object'
-      ? Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined).sort(([x], [y]) => (x < y ? -1 : 1)).map(([key, item]) => [key, canonical(item)]))
-      : value
-  return JSON.stringify(canonical(a?.steps ?? [])) === JSON.stringify(canonical(b.steps))
+/** Whether two drafts make the same record: what the save button asks. */
+export function sameDraft(a: Draft, b: Draft, rows: readonly PieceRow[]): boolean {
+  return canonical(recordFrom(a, rows, '').steps) === canonical(recordFrom(b, rows, '').steps)
+}
+
+/** JSON with every object's keys sorted: steps read back from a package come key-sorted. */
+function canonical(value: unknown): string {
+  return JSON.stringify(value, (_, inner) => inner && typeof inner === 'object' && !Array.isArray(inner)
+    ? Object.fromEntries(Object.entries(inner).sort(([x], [y]) => (x < y ? -1 : 1)))
+    : inner)
 }
 
 export { NO_SHIFT }

@@ -25,11 +25,13 @@ export interface StudioHost {
   manifest(id: string): Promise<Record<string, unknown>>
   /** An object URL of package `id`'s atlas; the caller revokes it. */
   atlasUrl(id: string): Promise<string>
-  /** The package a figure's edits are made on, for the package `id` it shows. */
-  editBase(id: string): Promise<string>
+  /**
+   * The package a figure's edits are made on, for the package `id` it shows; null when it was
+   * edited elsewhere and that package is not here (it can be looked at and exported, not edited).
+   */
+  editBase(id: string): Promise<string | null>
   save(key: string, record: EditRecord): Promise<Saved>
   stepBack(key: string): Promise<Figure>
-  rename(key: string, name: string): Promise<Figure>
   exportPackage(id: string, dir: string, name: string): Promise<string>
 }
 
@@ -49,6 +51,5 @@ export const desktopHost: StudioHost = {
   editBase: id => invoke('edit_base', { id }),
   save: (key, record) => invoke('save_edits', { key, record }),
   stepBack: key => invoke('step_back', { key }),
-  rename: (key, name) => invoke('rename_figure', { key, name }),
   exportPackage: (id, dir, name) => invoke('export_package', { id, dir, name }),
 }

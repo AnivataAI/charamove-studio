@@ -1,7 +1,7 @@
 import type { Playback } from './edits.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { draftFrom, pieceRows, previewFrom, recordFrom, rowOfLayer, sameRecord, withChange } from './edits.ts'
+import { draftFrom, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, withChange } from './edits.ts'
 
 /** A package split the old way, as the site's figures are today. */
 const coarse: Playback = {
@@ -64,7 +64,7 @@ test('a draft is one whole record: colours, then places, then what is off, then 
   let draft = draftFrom(undefined, rows)
   draft = withChange(draft, 'earwear:birdcage@l', { removed: true })
   draft = withChange(draft, 'topwear:bow', { recolor: { hue: 120, saturation: 0, lightness: -10 }, order: { above: 'front-hair' } })
-  draft = { ...draft, unmatched: [{ op: 'remove', target: 'headwear:gone' }] }
+  draft = { ...draft, motion: [{ op: 'motion', target: 'topwear:bow', motion: null }], unmatched: [{ op: 'remove', target: 'headwear:gone' }] }
   const record = recordFrom(draft, rows, 'portrait')
   assert.deepEqual(record, {
     recordVersion: 1,
@@ -72,6 +72,7 @@ test('a draft is one whole record: colours, then places, then what is off, then 
     steps: [
       { op: 'recolor', target: 'topwear:bow', hue: 120, saturation: 0, lightness: -10 },
       { op: 'order', target: 'topwear:bow', above: 'front-hair' },
+      { op: 'motion', target: 'topwear:bow', motion: null },
       { op: 'remove', target: 'earwear:birdcage@l' },
       { op: 'remove', target: 'headwear:gone' },
     ],
@@ -82,8 +83,8 @@ test('a draft is one whole record: colours, then places, then what is off, then 
     ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)))
     : value))
   assert.deepEqual(draftFrom(stored, rows), draft)
-  assert.ok(sameRecord(stored, record))
-  assert.ok(!sameRecord(undefined, record))
+  assert.ok(sameDraft(draftFrom(stored, rows), draft, rows))
+  assert.ok(!sameDraft(draftFrom(undefined, rows), draft, rows))
 })
 
 test('a change undone leaves nothing behind; a colour of no shift is no step', () => {
@@ -104,4 +105,28 @@ test('the preview hides what is off, shifts what is recoloured and marks the cho
     recolor: [{ layers: ['topwear:cardigan', 'topwear:cardigan.lining'], hue: 30, saturation: 10, lightness: 0 }],
     selected: ['topwear:bow'],
   })
+})
+
+test('on an old split, a layer named for its role is the whole class, as the edit program reads it', () => {
+  const rows = pieceRows({ version: 7, layers: [
+    { name: 'earwear', role: 'earwear' },
+    { name: 'recovered-earwear', role: 'earwear' },
+    { name: 'neckwear', role: 'neckwear' },
+  ] })
+  assert.deepEqual(rows.map(row => [row.target, row.layers, row.ordinal]), [
+    ['earwear', ['earwear', 'recovered-earwear'], undefined],
+    ['neckwear', ['neckwear'], undefined],
+  ])
+})
+
+test('how a piece moves is kept as it came, not taken for a change that fits nothing', () => {
+  const rows = pieceRows(split)
+  const stored = { recordVersion: 1 as const, basis: { sourceMasterAssetId: 'p' }, steps: [
+    { op: 'motion' as const, target: 'topwear:bow', motion: { motion: 'sway' } },
+    { op: 'remove' as const, target: 'earwear:birdcage@l' },
+  ] }
+  const draft = draftFrom(stored, rows)
+  assert.deepEqual(draft.unmatched, [])
+  assert.deepEqual(recordFrom(draft, rows, 'p'), stored)
+  assert.ok(sameDraft(draft, draftFrom(recordFrom(draft, rows, 'p'), rows), rows))
 })

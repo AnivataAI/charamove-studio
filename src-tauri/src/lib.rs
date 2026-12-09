@@ -14,7 +14,8 @@ use tauri::ipc::Response;
 
 type Shared<'a> = tauri::State<'a, Arc<Library>>;
 
-/// Runs `work` off the async workers: reading, encoding and hashing a large atlas takes a while.
+/// Runs `work` off the async workers: every command touches the disk, and reading, encoding and
+/// hashing a large atlas takes a while.
 async fn blocking<T: Send + 'static>(
     library: &Arc<Library>,
     work: impl FnOnce(&Library) -> Result<T, String> + Send + 'static,
@@ -26,8 +27,8 @@ async fn blocking<T: Send + 'static>(
 }
 
 #[tauri::command]
-fn figures(library: Shared<'_>) -> Result<Vec<Figure>, String> {
-    library.figures()
+async fn figures(library: Shared<'_>) -> Result<Vec<Figure>, String> {
+    blocking(library.inner(), |library| library.figures()).await
 }
 
 #[tauri::command]
@@ -38,18 +39,20 @@ async fn import_package(library: Shared<'_>, path: PathBuf) -> Result<Figure, St
 /// The manifest's JSON text, as stored.
 #[tauri::command]
 async fn package_manifest(library: Shared<'_>, id: String) -> Result<String, String> {
-    String::from_utf8(library.manifest(&id)?).map_err(|_| "the manifest is not UTF-8".into())
+    let bytes = blocking(library.inner(), move |library| library.manifest(&id)).await?;
+    String::from_utf8(bytes).map_err(|_| "the manifest is not UTF-8".into())
 }
 
 /// The atlas PNG's bytes, sent as they are.
 #[tauri::command]
 async fn package_atlas(library: Shared<'_>, id: String) -> Result<Response, String> {
-    Ok(Response::new(library.atlas(&id)?))
+    Ok(Response::new(blocking(library.inner(), move |library| library.atlas(&id)).await?))
 }
 
+/// The package a figure's edits are made on; null when it was edited elsewhere and that one is not here.
 #[tauri::command]
-async fn edit_base(library: Shared<'_>, id: String) -> Result<String, String> {
-    library.base_of(&id)
+async fn edit_base(library: Shared<'_>, id: String) -> Result<Option<String>, String> {
+    blocking(library.inner(), move |library| library.base_of(&id)).await
 }
 
 #[tauri::command]
@@ -59,17 +62,12 @@ async fn save_edits(library: Shared<'_>, key: String, record: EditRecord) -> Res
 
 #[tauri::command]
 async fn step_back(library: Shared<'_>, key: String) -> Result<Figure, String> {
-    library.step_back(&key)
-}
-
-#[tauri::command]
-async fn rename_figure(library: Shared<'_>, key: String, name: String) -> Result<Figure, String> {
-    library.rename(&key, &name)
+    blocking(library.inner(), move |library| library.step_back(&key)).await
 }
 
 #[tauri::command]
 async fn export_package(library: Shared<'_>, id: String, dir: PathBuf, name: String) -> Result<PathBuf, String> {
-    library.export(&id, &dir, &name)
+    blocking(library.inner(), move |library| library.export(&id, &dir, &name)).await
 }
 
 pub fn run() {
@@ -88,7 +86,6 @@ pub fn run() {
             edit_base,
             save_edits,
             step_back,
-            rename_figure,
             export_package,
         ])
         .run(tauri::generate_context!())

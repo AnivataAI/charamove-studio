@@ -6,7 +6,7 @@ import type { Figure, Outcome, StudioHost } from './host'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { copy } from './copy'
-import { draftFrom, NO_SHIFT, pieceRows, previewFrom, recordFrom, rowOfLayer, sameRecord, withChange } from './edits'
+import { draftFrom, NO_SHIFT, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, withChange } from './edits'
 import { FigureStage } from './FigureStage'
 import { current } from './host'
 
@@ -21,8 +21,12 @@ interface Loaded {
 interface Open {
   figure: Figure
   shown: Loaded
-  /** The package its edits are made on; the shown one when it has none. */
+  /**
+   * The package its edits are made on; the shown one when it has none, and when it was edited
+   * elsewhere on a package that is not here (then it is shown, not edited).
+   */
   base: Loaded
+  editable: boolean
 }
 
 /** Layers a piece may be placed in front of or behind, besides the pieces themselves. */
@@ -41,7 +45,7 @@ async function load(host: StudioHost, id: string): Promise<Loaded> {
 export function App({ host }: { host: StudioHost }) {
   const [figures, setFigures] = useState<Figure[]>([])
   const [opened, setOpened] = useState<Open | null>(null)
-  const [draft, setDraft] = useState<Draft>({ changes: {}, unmatched: [] })
+  const [draft, setDraft] = useState<Draft>({ changes: {}, motion: [], unmatched: [] })
   const [showing, setShowing] = useState<'saved' | 'draft'>('saved')
   const [selected, setSelected] = useState<string | null>(null)
   const [headYaw, setHeadYaw] = useState(0)
@@ -53,6 +57,11 @@ export function App({ host }: { host: StudioHost }) {
 
   useEffect(() => { host.figures().then(setFigures, fail) }, [host, fail])
 
+  // Every opening loads its own atlases; they go when another is opened or the window closes.
+  useEffect(() => () => {
+    for (const url of new Set([opened?.shown.atlasUrl, opened?.base.atlasUrl])) if (url) URL.revokeObjectURL(url)
+  }, [opened])
+
   const rows = useMemo(() => (opened ? pieceRows(opened.base.playback) : []), [opened])
   const savedRecord = opened?.shown.playback.editRecord
 
@@ -60,13 +69,16 @@ export function App({ host }: { host: StudioHost }) {
     const id = current(figure)
     const baseId = await host.editBase(id)
     const shown = await load(host, id)
-    const base = baseId === id ? shown : await load(host, baseId)
-    setOpened(previous => {
-      for (const url of new Set([previous?.shown.atlasUrl, previous?.base.atlasUrl])) {
-        if (url && url !== shown.atlasUrl && url !== base.atlasUrl) URL.revokeObjectURL(url)
+    let base = shown
+    if (baseId !== null && baseId !== id) {
+      try {
+        base = await load(host, baseId)
+      } catch (error) {
+        URL.revokeObjectURL(shown.atlasUrl)
+        throw error
       }
-      return { figure, shown, base }
-    })
+    }
+    setOpened({ figure, shown, base, editable: baseId !== null })
     setDraft(draftFrom(shown.playback.editRecord, pieceRows(base.playback)))
     setShowing('saved')
   }, [host])
@@ -98,7 +110,7 @@ export function App({ host }: { host: StudioHost }) {
 
   const sourceMasterAssetId = opened?.base.manifest.sourceMasterAssetId
   const record = opened && typeof sourceMasterAssetId === 'string' ? recordFrom(draft, rows, sourceMasterAssetId) : null
-  const dirty = record !== null && !sameRecord(savedRecord, record)
+  const dirty = record !== null && !sameDraft(draftFrom(savedRecord, rows), draft, rows)
 
   const save = () => run(async () => {
     if (!opened || !record) return
@@ -209,6 +221,7 @@ export function App({ host }: { host: StudioHost }) {
                   <li key={row.target}>
                     <button
                       type="button"
+                      disabled={saving}
                       className={row.target === selected ? 'piece chosen' : 'piece'}
                       onClick={() => setSelected(row.target === selected ? null : row.target)}
                     >
@@ -221,12 +234,14 @@ export function App({ host }: { host: StudioHost }) {
               })}
             </ul>
 
-            {chosen && <PieceEditor row={chosen} change={draft.changes[chosen.target]} references={references} onChange={next => change(chosen.target, next)} />}
+            {!opened.editable && <p className="hint">{copy.editedElsewhere}</p>}
+
+            {chosen && opened.editable && !saving && <PieceEditor row={chosen} change={draft.changes[chosen.target]} references={references} onChange={next => change(chosen.target, next)} />}
 
             {draft.unmatched.length > 0 && (
               <p className="hint">
                 {copy.unmatched(draft.unmatched.length)}
-                <button type="button" className="link" onClick={() => { setDraft({ ...draft, unmatched: [] }); setShowing('draft') }}>{copy.clearUnmatched}</button>
+                <button type="button" className="link" disabled={busy} onClick={() => { setDraft({ ...draft, unmatched: [] }); setShowing('draft') }}>{copy.clearUnmatched}</button>
               </p>
             )}
 

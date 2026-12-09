@@ -18,6 +18,7 @@ use crate::package_id::{is_package_id, package_id};
 const MANIFEST: &str = "manifest.json";
 const ATLAS: &str = "atlas.png";
 const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
+const EDITED_ELSEWHERE: &str = "this figure was edited elsewhere and the package it was made on is not here";
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -94,22 +95,29 @@ impl Library {
         self.package_file(id, ATLAS)
     }
 
-    /// The package a figure's edits are made on: its current package's `editBase`, or the current
-    /// package itself when no record made it.
-    pub fn base_of(&self, id: &str) -> Result<String, String> {
+    /// The package a figure's edits are made on, for the package `id` it shows: its `editBase`, or
+    /// `id` itself when no record made it. None when it was edited elsewhere and that package is
+    /// not here: it can be looked at and exported, not edited.
+    pub fn base_of(&self, id: &str) -> Result<Option<String>, String> {
         let manifest: Value = serde_json::from_slice(&self.manifest(id)?).map_err(|error| error.to_string())?;
-        match manifest.pointer("/anime25dPlayback/editBase").and_then(Value::as_str) {
-            None => Ok(id.to_owned()),
-            Some(base) if is_package_id(base) && self.root.join("packages").join(base).is_dir() => Ok(base.to_owned()),
-            Some(_) => Err("this figure was edited elsewhere and the package it was made on is not here".into()),
+        let playback = manifest.get("anime25dPlayback");
+        let edited = playback.is_some_and(|playback| playback.get("editRecord").is_some() || playback.get("editBase").is_some());
+        match playback.and_then(|playback| playback.get("editBase")).and_then(Value::as_str) {
+            None if !edited => Ok(Some(id.to_owned())),
+            Some(base) if is_package_id(base) && self.root.join("packages").join(base).join(MANIFEST).is_file() => {
+                Ok(Some(base.to_owned()))
+            }
+            _ => Ok(None),
         }
     }
 
     /// Applies the whole `record` to the figure's base, stores the result and shows it. A record
     /// that changes nothing shows the base again.
     pub fn save(&self, key: &str, record: &EditRecord) -> Result<Saved, String> {
+        // Saves come one at a time from the page (it waits on each); the figure is read here and
+        // its new version added under the lock below.
         let current = self.figure(key)?.current().to_owned();
-        let base = self.base_of(&current)?;
+        let base = self.base_of(&current)?.ok_or(EDITED_ELSEWHERE)?;
         let manifest = self.manifest(&base)?;
         let atlas = self.atlas(&base)?;
         let edited = myriad_figure_edit::apply(&manifest, &atlas, record, &base).map_err(edit_refused)?;
@@ -140,32 +148,28 @@ impl Library {
         Ok(figure)
     }
 
-    pub fn rename(&self, key: &str, name: &str) -> Result<Figure, String> {
-        let name = name.trim();
-        if name.is_empty() || name.chars().count() > 80 {
-            return Err("a name is 1 to 80 characters".into());
-        }
-        let _held = self.figures.lock().expect("library lock");
-        let mut figures = self.read_figures()?;
-        let figure = figures.figures.iter_mut().find(|figure| figure.key == key).ok_or("no such figure")?;
-        figure.name = name.to_owned();
-        let figure = figure.clone();
-        self.write_figures(&figures)?;
-        Ok(figure)
-    }
-
     /// Writes package `id` into a new folder `name` in `dir`, as any host reads a package.
     pub fn export(&self, id: &str, dir: &Path, name: &str) -> Result<PathBuf, String> {
+        let (manifest, atlas) = (self.manifest(id)?, self.atlas(id)?);
         let safe: String = name.chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' || c == ' ' { c } else { '_' }).collect();
-        let mut target = dir.join(safe.trim());
-        let mut n = 2;
-        while target.exists() {
-            target = dir.join(format!("{} {n}", safe.trim()));
-            n += 1;
+        let safe = match safe.trim() {
+            "" => "figure".to_owned(),
+            trimmed => trimmed.to_owned(),
+        };
+        let mut n = 1;
+        let target = loop {
+            let target = if n == 1 { dir.join(&safe) } else { dir.join(format!("{safe} {n}")) };
+            match fs::create_dir(&target) {
+                Ok(()) => break target,
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists && n < 1000 => n += 1,
+                Err(error) => return Err(error.to_string()),
+            }
+        };
+        let written = fs::write(target.join(MANIFEST), manifest).and_then(|()| fs::write(target.join(ATLAS), atlas));
+        if let Err(error) = written {
+            let _ = fs::remove_dir_all(&target);
+            return Err(error.to_string());
         }
-        fs::create_dir_all(&target).map_err(|error| error.to_string())?;
-        fs::write(target.join(MANIFEST), self.manifest(id)?).map_err(|error| error.to_string())?;
-        fs::write(target.join(ATLAS), self.atlas(id)?).map_err(|error| error.to_string())?;
         Ok(target)
     }
 
@@ -188,29 +192,49 @@ impl Library {
         if dir.is_dir() {
             return Ok(id);
         }
-        let partial = self.root.join("packages").join(format!(".{id}.partial"));
-        let _ = fs::remove_dir_all(&partial);
+        let partial = self.root.join("packages").join(format!(".{id}.{}.partial", unique()));
         fs::create_dir_all(&partial).map_err(|error| error.to_string())?;
-        fs::write(partial.join(ATLAS), atlas).map_err(|error| error.to_string())?;
-        fs::write(partial.join(MANIFEST), manifest_bytes).map_err(|error| error.to_string())?;
-        fs::rename(&partial, &dir).map_err(|error| error.to_string())?;
+        let written = fs::write(partial.join(ATLAS), atlas)
+            .and_then(|()| fs::write(partial.join(MANIFEST), manifest_bytes))
+            .and_then(|()| fs::rename(&partial, &dir));
+        if let Err(error) = written {
+            let _ = fs::remove_dir_all(&partial);
+            // Another store of the same package got there first: the same bytes are kept.
+            if !dir.is_dir() {
+                return Err(error.to_string());
+            }
+        }
         Ok(id)
     }
 
     fn read_figures(&self) -> Result<Figures, String> {
         match fs::read(self.root.join("figures.json")) {
             Ok(bytes) => serde_json::from_slice(&bytes).map_err(|error| format!("figures.json: {error}")),
-            Err(_) => Ok(Figures::default()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Figures::default()),
+            Err(error) => Err(format!("figures.json: {error}")),
         }
     }
 
     fn write_figures(&self, figures: &Figures) -> Result<(), String> {
         let path = self.root.join("figures.json");
-        let partial = self.root.join("figures.json.partial");
+        let partial = self.root.join(format!("figures.json.{}.partial", unique()));
         let bytes = serde_json::to_vec_pretty(figures).map_err(|error| error.to_string())?;
-        fs::write(&partial, bytes).map_err(|error| error.to_string())?;
-        fs::rename(&partial, &path).map_err(|error| error.to_string())
+        let written = fs::File::create(&partial)
+            .and_then(|mut file| std::io::Write::write_all(&mut file, &bytes).and_then(|()| file.sync_all()))
+            .and_then(|()| fs::rename(&partial, &path));
+        written.map_err(|error| {
+            let _ = fs::remove_file(&partial);
+            error.to_string()
+        })
     }
+}
+
+/// A name no other write in flight has: the process, the time and a counter.
+fn unique() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |time| time.as_nanos());
+    format!("{}-{nanos}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
 }
 
 /// The manifest, when the two files are a package the player can draw.
@@ -309,7 +333,7 @@ mod tests {
         let saved = library.save(&figure.key, &off).unwrap();
         assert_eq!(saved.outcomes, [Outcome::Done]);
         assert_eq!(saved.figure.versions.len(), 2);
-        assert_eq!(library.base_of(saved.figure.current()).unwrap(), figure.key);
+        assert_eq!(library.base_of(saved.figure.current()).unwrap(), Some(figure.key.clone()));
 
         // Saved again from the edited package, the whole record goes on the base: not twice.
         let again = library.save(&figure.key, &off).unwrap();
@@ -324,6 +348,37 @@ mod tests {
         let out = library.export(back.current(), home.path(), "Mira / edited").unwrap();
         assert!(out.join(MANIFEST).is_file() && out.join(ATLAS).is_file());
         assert_eq!(library.import(&out).unwrap().key, figure.key, "the exported package is one of the figure's");
+        let again = library.export(back.current(), home.path(), "Mira / edited").unwrap();
+        assert_ne!(again, out, "a second export goes into a folder of its own");
+        assert!(library.export(back.current(), home.path(), "  ").unwrap().ends_with("figure"));
+        assert!(library.export("not-an-id", home.path(), "x").is_err());
+        assert!(!home.path().join("x").exists(), "nothing is made for a package that is not there");
+    }
+
+    #[test]
+    fn a_package_edited_elsewhere_is_shown_not_edited() {
+        let home = tempfile::tempdir().unwrap();
+        let source = home.path().join("source").join("Elsewhere");
+        package(&source);
+        let mut manifest: Value = serde_json::from_slice(&fs::read(source.join(MANIFEST)).unwrap()).unwrap();
+        manifest["anime25dPlayback"]["editBase"] = json!("0".repeat(64));
+        manifest["anime25dPlayback"]["editRecord"] = json!({ "recordVersion": 1, "basis": { "sourceMasterAssetId": "portrait" }, "steps": [] });
+        fs::write(source.join(MANIFEST), serde_json::to_vec(&manifest).unwrap()).unwrap();
+        let library = Library::open(home.path().join("library")).unwrap();
+        let figure = library.import(&source).unwrap();
+        assert_eq!(library.base_of(figure.current()).unwrap(), None);
+        assert!(library.save(&figure.key, &record(json!([{ "op": "remove", "target": "earwear" }]))).is_err());
+    }
+
+    #[test]
+    fn an_unreadable_figure_list_is_not_taken_for_an_empty_one() {
+        let home = tempfile::tempdir().unwrap();
+        let library = Library::open(home.path().to_path_buf()).unwrap();
+        fs::write(home.path().join("figures.json"), b"{ not json").unwrap();
+        assert!(library.figures().is_err());
+        package(&home.path().join("Mira"));
+        assert!(library.import(&home.path().join("Mira")).is_err(), "the list is not written over");
+        assert_eq!(fs::read(home.path().join("figures.json")).unwrap(), b"{ not json");
     }
 
     /// `STUDIO_REAL_PACKAGE=<folder>`: a real figure taken in, an earring off and the top recoloured, saved.
