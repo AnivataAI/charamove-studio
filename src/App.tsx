@@ -361,6 +361,10 @@ export function App({ host }: { host: StudioHost }) {
                   setShowing('draft')
                   setTrial(null)
                 }}
+                onSize={(target, width, height) => setDraft(draft => ({
+                  ...draft,
+                  added: draft.added?.map(piece => (piece.target === target ? { ...piece, width, height } : piece)),
+                }))}
                 onError={fail}
               />
             )}

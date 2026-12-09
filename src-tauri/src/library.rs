@@ -288,9 +288,11 @@ impl Library {
     fn keep_image(&self, png: &[u8], width: u32, height: u32) -> Result<KeptImage, String> {
         let hash = image_id(png);
         let path = self.root.join("images").join(format!("{hash}.png"));
-        if !path.is_file() {
+        // A file already there is kept only when it is this picture: one cut short (a crash while it
+        // was written) would leave every record naming it unable to be applied.
+        if !fs::read(&path).is_ok_and(|kept| image_id(&kept) == hash) {
             let partial = self.root.join("images").join(format!(".{hash}.{}.partial", unique()));
-            fs::write(&partial, png).and_then(|()| fs::rename(&partial, &path)).map_err(|error| {
+            write_synced(&partial, png).and_then(|()| fs::rename(&partial, &path)).map_err(|error| {
                 let _ = fs::remove_file(&partial);
                 error.to_string()
             })?;
@@ -453,6 +455,13 @@ fn edit_refused(error: EditError) -> String {
         EditError::Edited => "the package was made by edits; its edits are saved on the package it was made on".into(),
         other => other.to_string(),
     }
+}
+
+/// Writes `bytes` to `path` and waits until they are on disk.
+fn write_synced(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut file = fs::File::create(path)?;
+    std::io::Write::write_all(&mut file, bytes)?;
+    file.sync_all()
 }
 
 #[cfg(test)]
@@ -654,6 +663,11 @@ mod tests {
         assert_eq!((kept.width, kept.height, left, top), (3, 3, 3, 2));
         assert_eq!(image_id(&library.image(&kept.hash).unwrap()), kept.hash);
         assert_eq!(library.import_image(&path).unwrap().0, kept, "the same picture is the same image");
+        let stored = home.path().join("library").join("images").join(format!("{}.png", kept.hash));
+        let whole = fs::read(&stored).unwrap();
+        fs::write(&stored, &whole[..whole.len() / 2]).unwrap();
+        library.import_image(&path).unwrap();
+        assert_eq!(fs::read(&stored).unwrap(), whole, "a picture cut short is written again");
         image::RgbaImage::new(4, 4).save(&path).unwrap();
         assert!(library.import_image(&path).is_err(), "a clear picture is refused");
     }

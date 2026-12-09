@@ -312,7 +312,7 @@ export function recordFrom(draft: Draft, rows: readonly PieceRow[], sourceMaster
     if (change.motion !== undefined) motions.push({ op: 'motion', target, motion: change.motion })
   }
   const adds: Step[] = (draft.added ?? []).map(added => ({
-    op: 'add', target: added.target, label: added.label, image: added.image, x: added.x, y: added.y,
+    op: 'add', target: added.target, label: added.label.trim() || added.target.slice(added.target.indexOf(':') + 1), image: added.image, x: added.x, y: added.y,
     mount: added.mount, ...added.place, ...(added.motion ? { motion: added.motion } : {}),
   }))
   return { recordVersion: 1, basis: { sourceMasterAssetId }, steps: [...adds, ...recolors, ...orders, ...motions, ...removes, ...draft.unmatched] }
@@ -366,15 +366,15 @@ export function mountsFor(kind: AddedClass, playback: Playback): string[] {
     .map(mount => mount.name)
 }
 
-/** The first layer a mount is (the one a new piece worn on it is stacked over at first), if any. */
-export function mountLayer(mount: string, playback: Playback): string | undefined {
+/**
+ * What a piece worn on `mount` is stacked over at first: the mount's role (a target naming every
+ * layer of that role, docs/edit-record.md §2, so over all the front hair, not one lock of it), or
+ * the piece it is worn on.
+ */
+export function mountTarget(mount: string, playback: Playback): string | undefined {
   const body = BODY_MOUNTS.find(each => each.name === mount)
-  if (!body) return playback.layers.find(layer => layer.name === mount || layer.piece === mount || layer.name.split('.')[0] === mount)?.name
-  for (const role of body.roles) {
-    const found = playback.layers.find(layer => layer.role === role && (body.side === undefined || !layer.side || layer.side === body.side))
-    if (found) return found.name
-  }
-  return undefined
+  if (!body) return mount
+  return body.roles.find(role => playback.layers.some(layer => layer.role === role && (body.side === undefined || !layer.side || layer.side === body.side)))
 }
 
 /** Where a piece of `kind` is worn unless one says otherwise. */
@@ -382,6 +382,21 @@ export function defaultMount(kind: AddedClass, playback: Playback): string | und
   const fits = mountsFor(kind, playback)
   const wanted = { headwear: 'front-hair', earwear: 'ears@l', neckwear: 'neck', objects: 'torso' }[kind]
   return fits.includes(wanted) ? wanted : fits[0]
+}
+
+/** Last parts of a slug the player takes for a side or a lining (pieces contract §1). */
+const STRIPPED = ['l', 'r', 'left', 'right', 'top', 'bottom', 'lining', 'copy']
+
+/** Coordinates a record keeps (docs/format.md §2.4). */
+export const MAX_COORDINATE = 16384
+
+/** `added` moved by (`dx`, `dy`), its motion's anchor with it (§4.8), kept within the coordinates a record takes. */
+export function moved(added: Added, dx: number, dy: number): Added {
+  const clamp = (value: number) => Math.max(-MAX_COORDINATE, Math.min(MAX_COORDINATE, Math.round(value)))
+  const x = clamp(added.x + dx)
+  const y = clamp(added.y + dy)
+  const motion = added.motion && { ...added.motion, anchor: [added.motion.anchor[0] + x - added.x, added.motion.anchor[1] + y - added.y] as [number, number] }
+  return { ...added, x, y, motion }
 }
 
 /** A new piece id of `kind` no layer, piece or added piece has (pieces contract: `class:slug[@l|@r]`). */
@@ -394,12 +409,13 @@ export function newPieceId(kind: AddedClass, mount: string, playback: Playback, 
     ...added.map(piece => piece.target),
   ])
   for (let n = 0; ; n += 1) {
-    // a, b, … z, aa, ab, …: the slug's last part must not be a number (pieces contract §1).
+    // a, b, … z, aa, ab, …: the slug's last part must be none the player strips (pieces contract §1).
     let letters = ''
     for (let k = n; ; k = Math.floor(k / 26) - 1) {
       letters = String.fromCharCode(97 + (k % 26)) + letters
       if (k < 26) break
     }
+    if (STRIPPED.includes(letters)) continue
     const id = `${kind}:added-${letters}${side}`
     if (!taken.has(id)) return id
   }

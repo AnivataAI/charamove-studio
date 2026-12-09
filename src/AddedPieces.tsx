@@ -6,7 +6,7 @@ import type { Figure, StudioHost } from './host'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useEffect, useState } from 'react'
 import { copy } from './copy'
-import { ADDED_CLASSES, addedRow, classOf, defaultMount, mountLayer, mountsFor, newPieceId, pieceRows } from './edits'
+import { ADDED_CLASSES, addedRow, classOf, defaultMount, mountsFor, mountTarget, moved, newPieceId, pieceRows } from './edits'
 import { current } from './host'
 import { MotionField } from './MotionField'
 
@@ -20,10 +20,12 @@ interface Props {
   references: { target: string, name: string }[]
   busy: boolean
   onChange: (added: Added[]) => void
+  /** A picture's size, learnt once it is shown: not part of the record, so not a change. */
+  onSize: (target: string, width: number, height: number) => void
   onError: (error: unknown) => void
 }
 
-export function AddedPieces({ host, playback, figures, added, references, busy, onChange, onError }: Props) {
+export function AddedPieces({ host, playback, figures, added, references, busy, onChange, onSize, onError }: Props) {
   const [taking, setTaking] = useState(false)
   const [working, setWorking] = useState(false)
   const width = (playback as { pixelCanvas?: { width: number } }).pixelCanvas?.width ?? 1000
@@ -43,7 +45,7 @@ export function AddedPieces({ host, playback, figures, added, references, busy, 
       x: Math.round(x),
       y: Math.round(y),
       mount,
-      place: { above: mountLayer(mount, playback) ?? mount },
+      place: { above: mountTarget(mount, playback) ?? mount },
       motion,
     }
     onChange([...added, piece])
@@ -99,6 +101,7 @@ export function AddedPieces({ host, playback, figures, added, references, busy, 
           others={added.filter((_, other) => other !== index)}
           references={references}
           onChange={next => onChange(added.map((each, other) => (other === index ? next : each)))}
+          onSize={(width, height) => onSize(piece.target, width, height)}
           onDrop={() => onChange(added.filter((_, other) => other !== index))}
         />
       ))}
@@ -144,13 +147,14 @@ function TakeFrom({ host, figures, onTake }: {
   )
 }
 
-function AddedEditor({ host, piece, playback, others, references, onChange, onDrop }: {
+function AddedEditor({ host, piece, playback, others, references, onChange, onSize, onDrop }: {
   host: StudioHost
   piece: Added
   playback: Playback
   others: Added[]
   references: { target: string, name: string }[]
   onChange: (next: Added) => void
+  onSize: (width: number, height: number) => void
   onDrop: () => void
 }) {
   const [url, setUrl] = useState<string | null>(null)
@@ -174,12 +178,12 @@ function AddedEditor({ host, piece, playback, others, references, onChange, onDr
     const worn = fits.includes(mount) ? mount : defaultMount(next, playback) ?? mount
     onChange({ ...piece, mount: worn, target: newPieceId(next, worn, playback, others) })
   }
-  const move = (dx: number, dy: number) => onChange({ ...piece, x: piece.x + dx, y: piece.y + dy })
+  const move = (dx: number, dy: number) => onChange(moved(piece, dx, dy))
   const place = 'above' in piece.place ? `above:${piece.place.above}` : `below:${piece.place.below}`
   const stack = [
     ...mountsFor(kind, playback).flatMap(mount => {
-      const layer = mountLayer(mount, playback)
-      return layer ? [{ target: layer, name: copy.mounts[mount] ?? mount }] : []
+      const target = mountTarget(mount, playback)
+      return target ? [{ target, name: copy.mounts[mount.split('@')[0]] ?? target }] : []
     }).filter((each, at, all) => all.findIndex(other => other.target === each.target) === at),
     ...references,
   ]
@@ -194,11 +198,17 @@ function AddedEditor({ host, piece, playback, others, references, onChange, onDr
             className="thumb"
             onLoad={event => {
               const { naturalWidth, naturalHeight } = event.currentTarget
-              if (piece.width !== naturalWidth || piece.height !== naturalHeight) onChange({ ...piece, width: naturalWidth, height: naturalHeight })
+              if (piece.width !== naturalWidth || piece.height !== naturalHeight) onSize(naturalWidth, naturalHeight)
             }}
           />
         )}
-        <input value={piece.label} maxLength={64} aria-label={copy.pieceName} onChange={event => onChange({ ...piece, label: event.target.value })} />
+        <input
+          value={piece.label}
+          maxLength={64}
+          aria-label={copy.pieceName}
+          onChange={event => onChange({ ...piece, label: event.target.value })}
+          onBlur={() => { if (!piece.label.trim()) onChange({ ...piece, label: copy.addedName }) }}
+        />
         <button type="button" className="link" onClick={onDrop}>{copy.dropAdded}</button>
       </div>
       <label>
@@ -210,7 +220,7 @@ function AddedEditor({ host, piece, playback, others, references, onChange, onDr
       <label>
         {copy.wornOn}
         <select value={piece.mount} onChange={event => withKind(kind, event.target.value)}>
-          {mountsFor(kind, playback).map(mount => <option key={mount} value={mount}>{copy.mounts[mount] ?? mount}</option>)}
+          {[...new Set([...mountsFor(kind, playback), piece.mount])].map(mount => <option key={mount} value={mount}>{copy.mounts[mount] ?? mount}</option>)}
         </select>
       </label>
       <fieldset>
@@ -220,8 +230,8 @@ function AddedEditor({ host, piece, playback, others, references, onChange, onDr
           <button type="button" onClick={() => move(0, -10)} aria-label={copy.up}>↑</button>
           <button type="button" onClick={() => move(0, 10)} aria-label={copy.down}>↓</button>
           <button type="button" onClick={() => move(10, 0)} aria-label={copy.right}>→</button>
-          <input type="number" value={piece.x} aria-label="x" onChange={event => onChange({ ...piece, x: Math.round(Number(event.target.value)) })} />
-          <input type="number" value={piece.y} aria-label="y" onChange={event => onChange({ ...piece, y: Math.round(Number(event.target.value)) })} />
+          <input type="number" value={piece.x} aria-label="x" onChange={event => onChange(moved(piece, Number(event.target.value) - piece.x, 0))} />
+          <input type="number" value={piece.y} aria-label="y" onChange={event => onChange(moved(piece, 0, Number(event.target.value) - piece.y))} />
         </div>
       </fieldset>
       <label>

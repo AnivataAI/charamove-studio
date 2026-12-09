@@ -1,7 +1,7 @@
 import type { Playback } from './edits.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { defaultMount, draftFrom, mountLayer, motionFor, mountsFor, newPieceId, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, stiffer, withChange } from './edits.ts'
+import { defaultMount, draftFrom, mountTarget, moved, motionFor, mountsFor, newPieceId, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, stiffer, withChange } from './edits.ts'
 
 /** A package split the old way, as the site's figures are today. */
 const coarse: Playback = {
@@ -196,9 +196,17 @@ test('mounts follow the class and the layers the figure has; new ids are free an
   assert.deepEqual(mountsFor('earwear', playback), ['front-hair', 'face', 'ears@l'])
   assert.deepEqual(mountsFor('neckwear', playback), ['neck', 'torso', 'waist'])
   assert.equal(defaultMount('objects', playback), 'torso')
-  assert.equal(mountLayer('torso', playback), 'topwear')
-  assert.equal(mountLayer('ears@l', playback), 'ears-L')
+  assert.equal(mountTarget('torso', playback), 'topwear')
+  assert.equal(mountTarget('ears@l', playback), 'ears')
+  assert.equal(mountTarget('topwear:bow', playback), 'topwear:bow')
   assert.equal(newPieceId('earwear', 'ears@l', playback), 'earwear:added-a@l')
   const first = { target: 'headwear:added-a', label: '', image: '', width: 0, height: 0, x: 0, y: 0, mount: 'face', place: { above: 'face' }, motion: null }
   assert.equal(newPieceId('headwear', 'face', playback, [first]), 'headwear:added-b')
+  const many: typeof first[] = []
+  for (let n = 0; n < 40; n += 1) many.push({ ...first, target: newPieceId('headwear', 'face', playback, many) })
+  assert.ok(many.every(piece => !/-(l|r)$/.test(piece.target)), 'no slug ends as a side')
+  assert.equal(new Set(many.map(piece => piece.target)).size, 40)
+  const swinging = { ...first, x: 10, y: 20, motion: { motion: 'sway' as const, anchor: [15, 20] as [number, number], bone: 'head', material: 'cloth', stiffness: 0.5, weight: 0.5 } }
+  assert.deepEqual(moved(swinging, 5, -30).motion?.anchor, [20, -10], 'the anchor moves with the piece')
+  assert.equal(moved(swinging, 1e9, 0).x, 16384)
 })
