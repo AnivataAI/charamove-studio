@@ -141,11 +141,16 @@ export interface Assigned {
   mount?: string
 }
 
-/** The changes made, by target, the pieces added, the pixels moved, and the steps of a loaded record that name nothing here. */
+/** The joints of the skeleton found on the portrait (docs/edit-record.md §4.7), `nose` first. */
+export const JOINTS = ['nose', ...['eye', 'ear', 'shoulder', 'elbow', 'wrist', 'hip', 'knee', 'ankle', 'bigToe', 'smallToe', 'heel'].flatMap(joint => [`${joint}L`, `${joint}R`])]
+
+/** The changes made, by target, the pieces added, the pixels moved, the joints put elsewhere, and the steps of a loaded record that name nothing here. */
 export interface Draft {
   changes: Record<string, Change>
   added?: Added[]
   assigned?: Assigned[]
+  /** Where joints are put, by name: canvas pixels. */
+  joints?: Record<string, [number, number]>
   unmatched: Step[]
 }
 
@@ -156,6 +161,7 @@ export type Step =
   | { op: 'motion', target: string, motion: Motion | null }
   | { op: 'add', target: string, label: string, image: string, x: number, y: number, mount: string, above?: string, below?: string, motion?: Motion | null }
   | { op: 'assign', target: string, label?: string, from: string, mask: string, x: number, y: number, mount?: string }
+  | { op: 'joint', target: string, x: number, y: number }
 
 export interface EditRecord {
   recordVersion: 1
@@ -294,12 +300,16 @@ export function draftFrom(record: EditRecord | undefined, rows: readonly PieceRo
       draft.added = [...(draft.added ?? []), { target: step.target, label: step.label, image: step.image, width: 0, height: 0, x: step.x, y: step.y, mount: step.mount, place, motion }]
       continue
     }
+    if (step.op === 'joint' && JOINTS.includes(step.target)) {
+      draft.joints = { ...draft.joints, [step.target]: [step.x, step.y] }
+      continue
+    }
     if (step.op === 'assign') {
       const { op: _, ...assigned } = step
       draft.assigned = [...(draft.assigned ?? []), assigned]
       continue
     }
-    if (step.op === 'add' || !targets.has(step.target)) {
+    if (step.op === 'add' || step.op === 'joint' || !targets.has(step.target)) {
       draft.unmatched.push(step)
       continue
     }
@@ -342,7 +352,8 @@ export function recordFrom(draft: Draft, rows: readonly PieceRow[], sourceMaster
   // Pixels moved after the pieces added (one may be moved into a piece added), before any change
   // made to what they join.
   const assigns: Step[] = (draft.assigned ?? []).map(assigned => ({ op: 'assign', ...assigned }))
-  return { recordVersion: 1, basis: { sourceMasterAssetId }, steps: [...adds, ...assigns, ...recolors, ...orders, ...motions, ...removes, ...draft.unmatched] }
+  const joints: Step[] = Object.entries(draft.joints ?? {}).map(([target, [x, y]]) => ({ op: 'joint', target, x, y }))
+  return { recordVersion: 1, basis: { sourceMasterAssetId }, steps: [...adds, ...assigns, ...recolors, ...orders, ...motions, ...removes, ...joints, ...draft.unmatched] }
 }
 
 /** What the player draws for a draft before it is saved (`Anime25DStage.previewEdits`). */

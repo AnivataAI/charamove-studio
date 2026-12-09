@@ -34,6 +34,17 @@ const zh = {
   motionLater: '动法不在预览里：点「试看」，再拖转头滑杆看它怎么晃。',
   tryIt: '试看',
   addPiece: '加一件',
+  joints: '调整关节',
+  jointsStart: (moved: number) => (moved > 0 ? `调整关节…（已改 ${moved} 个）` : '调整关节…'),
+  jointsHow: '导入时找出的关节画在形象上：哪个位置不对（比如手肘落在袖口上）就拖到该在的地方。关节决定手臂在哪里弯、身体绕哪里转；点「试看」看改完怎么动。',
+  jointName: (name: string) => {
+    const part = ({ nose: '鼻子', eye: '眼睛', ear: '耳朵', shoulder: '肩', elbow: '手肘', wrist: '手腕', hip: '胯', knee: '膝盖', ankle: '脚踝', bigToe: '大脚趾', smallToe: '小脚趾', heel: '脚跟' } as Record<string, string>)[name === 'nose' ? name : name.slice(0, -1)] ?? name
+    return name === 'nose' ? part : `${part}（画面${name.endsWith('L') ? '左' : '右'}）`
+  },
+  jointRestore: '放回原处',
+  jointMissing: '没找到的关节',
+  jointPick: '放上一个…',
+  jointsDone: '完成',
   brush: '分出一件（画笔）',
   brushStart: '用画笔分出一件…',
   brushHow: '在画面上涂出混在别的层里的东西（比如衣服里的胸针、刘海里的发夹），再选它变成什么。涂到的像素都会分出去，所以沿着它的边涂；涂多了就用橡皮擦掉。',
@@ -140,6 +151,17 @@ const ja: Copy = {
   motionLater: '動き方はプレビューに出ません。「試しに見る」を押して、首の向きを動かして確かめてください。',
   tryIt: '試しに見る',
   addPiece: '追加する',
+  joints: '関節を直す',
+  jointsStart: (moved: number) => (moved > 0 ? `関節を直す…（${moved} 個変更）` : '関節を直す…'),
+  jointsHow: '取り込み時に見つけた関節をフィギュアの上に表示しています。位置がずれているもの（袖口に乗った肘など）は正しい場所へドラッグしてください。関節は腕の曲がる位置や体の回る軸を決めます。「試しに見る」で動きを確認できます。',
+  jointName: (name: string) => {
+    const part = ({ nose: '鼻', eye: '目', ear: '耳', shoulder: '肩', elbow: '肘', wrist: '手首', hip: '腰', knee: '膝', ankle: '足首', bigToe: '親指', smallToe: '小指', heel: 'かかと' } as Record<string, string>)[name === 'nose' ? name : name.slice(0, -1)] ?? name
+    return name === 'nose' ? part : `${part}（画面の${name.endsWith('L') ? '左' : '右'}）`
+  },
+  jointRestore: '元に戻す',
+  jointMissing: '見つからなかった関節',
+  jointPick: '追加する…',
+  jointsDone: '完了',
   brush: 'ブラシで切り分ける',
   brushStart: 'ブラシで切り分ける…',
   brushHow: '別のレイヤーに混ざっているもの（服の中のブローチ、前髪の中のヘアピンなど）を画面上で塗り、何にするかを選びます。塗ったピクセルはすべて切り分けられるので、輪郭に沿って塗ってください。はみ出したら消しゴムで消せます。',
@@ -244,6 +266,17 @@ const en: Copy = {
   motionLater: 'Motion is not in the preview: try it, then move the head slider to see it swing.',
   tryIt: 'Try it',
   addPiece: 'Add a piece',
+  joints: 'Fix the joints',
+  jointsStart: (moved: number) => (moved > 0 ? `Fix the joints… (${moved} moved)` : 'Fix the joints…'),
+  jointsHow: 'The joints found when the figure was made are drawn over it: drag one that is off (an elbow on the cuff) to where it belongs. Joints decide where arms bend and what the body turns about; try it to see how she moves.',
+  jointName: (name: string) => {
+    const part = ({ nose: 'Nose', eye: 'Eye', ear: 'Ear', shoulder: 'Shoulder', elbow: 'Elbow', wrist: 'Wrist', hip: 'Hip', knee: 'Knee', ankle: 'Ankle', bigToe: 'Big toe', smallToe: 'Small toe', heel: 'Heel' } as Record<string, string>)[name === 'nose' ? name : name.slice(0, -1)] ?? name
+    return name === 'nose' ? part : `${part} (picture ${name.endsWith('L') ? 'left' : 'right'})`
+  },
+  jointRestore: 'Put back',
+  jointMissing: 'Joints not found',
+  jointPick: 'Place one…',
+  jointsDone: 'Done',
   brush: 'Split off with the brush',
   brushStart: 'Split off with the brush…',
   brushHow: 'Paint over something the import left inside another layer (a brooch in the blouse, a clip in the fringe), then choose what it becomes. Every pixel painted is split off, so keep to its edge; rub out what goes over with the eraser.',

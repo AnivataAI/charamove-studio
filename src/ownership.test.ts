@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { paintedPoints, rankSources } from './ownership.ts'
 import { draftFrom, recordFrom, sameDraft } from './edits.ts'
+import { placeMissing } from './skeleton.ts'
 
 // A 10×10 atlas: the blouse's cut is its left half, opaque; the fringe's the right half, opaque only in its top row.
 const atlasSize = { width: 10, height: 10 }
@@ -39,4 +40,25 @@ test('pixels moved are one assign step each, after the pieces added, and read ba
   const record = recordFrom(draft, [], 'p')
   assert.deepEqual(record.steps, [{ op: 'assign', target: 'objects:added-a', label: '胸针', from: 'topwear', mask: 'a'.repeat(64), x: 3, y: 4, mount: 'torso' }])
   assert.ok(sameDraft(draftFrom(record, []), draft, []))
+})
+
+test('joints put elsewhere are joint steps, last; read back the same; an unknown joint is left as it was', () => {
+  const draft = { changes: {}, joints: { elbowL: [212.5, 640] as [number, number] }, unmatched: [] }
+  const record = recordFrom(draft, [], 'p')
+  assert.deepEqual(record.steps, [{ op: 'joint', target: 'elbowL', x: 212.5, y: 640 }])
+  assert.ok(sameDraft(draftFrom(record, []), draft, []))
+  const odd = draftFrom({ recordVersion: 1, basis: { sourceMasterAssetId: 'p' }, steps: [{ op: 'joint', target: 'tail', x: 0, y: 0 }] }, [])
+  assert.equal(odd.joints, undefined)
+  assert.equal(odd.unmatched.length, 1)
+})
+
+test('a joint not found is put by the one it hangs from, outward on its side, in shares of the canvas', () => {
+  const at = { nose: [500, 300] as [number, number], elbowL: [200, 900] as [number, number], elbowR: [800, 900] as [number, number] }
+  const size = { width: 1000, height: 1500 }
+  assert.deepEqual(placeMissing('wristL', at, size), [200, 1040])
+  assert.deepEqual(placeMissing('eyeL', at, size), [460, 270])
+  assert.deepEqual(placeMissing('eyeR', at, size), [540, 270], 'the eyes apart')
+  assert.deepEqual(placeMissing('earR', at, size), [610, 280], 'past the eye it hangs from (put first as well)')
+  assert.deepEqual(placeMissing('ankleL', { nose: [500, 1400] }, size)[1], 1500, 'kept on the canvas')
+  assert.deepEqual(placeMissing('nose', {}, size), [500, 750])
 })
