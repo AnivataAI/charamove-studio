@@ -1,0 +1,417 @@
+//! The studio's figures on this computer.
+//!
+//! Every package is kept by its id under `packages/<id>/` (`manifest.json`, `atlas.png`) and never
+//! changed or removed: a save makes a new one. A figure is a name and the packages it has been, in
+//! order (`figures.json`); the last is the one shown. An edited package names the package it was
+//! made on (`editBase`, docs/edit-record.md), which is kept with it.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use myriad_figure_edit::{EditError, EditRecord, Outcome};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::package_id::{is_package_id, package_id};
+
+const MANIFEST: &str = "manifest.json";
+const ATLAS: &str = "atlas.png";
+const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
+const EDITED_ELSEWHERE: &str = "this figure was edited elsewhere and the package it was made on is not here";
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Figure {
+    /// Stays the same while its packages change: the id of the package it was opened from.
+    pub key: String,
+    pub name: String,
+    /// The packages it has been, oldest first; never empty.
+    pub versions: Vec<String>,
+}
+
+impl Figure {
+    pub fn current(&self) -> &str {
+        self.versions.last().expect("a figure has a package")
+    }
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct Figures {
+    figures: Vec<Figure>,
+}
+
+/// A save's result: the package now shown, and what became of each step.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Saved {
+    pub figure: Figure,
+    pub outcomes: Vec<Outcome>,
+}
+
+pub struct Library {
+    root: PathBuf,
+    /// Held while `figures.json` is read and written.
+    figures: Mutex<()>,
+}
+
+impl Library {
+    pub fn open(root: PathBuf) -> Result<Self, String> {
+        fs::create_dir_all(root.join("packages")).map_err(|error| format!("cannot make the library: {error}"))?;
+        Ok(Self { root, figures: Mutex::new(()) })
+    }
+
+    pub fn figures(&self) -> Result<Vec<Figure>, String> {
+        let _held = self.figures.lock().expect("library lock");
+        Ok(self.read_figures()?.figures)
+    }
+
+    /// Takes in the package at `path` (its folder, or its `manifest.json` with `atlas.png` beside
+    /// it) as a figure; the figure it already is when taken in before.
+    pub fn import(&self, path: &Path) -> Result<Figure, String> {
+        let dir = if path.is_dir() { path.to_path_buf() } else { path.parent().unwrap_or(path).to_path_buf() };
+        let manifest_bytes = fs::read(dir.join(MANIFEST)).map_err(|_| format!("no {MANIFEST} in {}", dir.display()))?;
+        let atlas = fs::read(dir.join(ATLAS)).map_err(|_| format!("no {ATLAS} in {}", dir.display()))?;
+        let manifest = check_package(&manifest_bytes, &atlas)?;
+        let id = self.store(&manifest_bytes, &atlas, &manifest)?;
+        let name = dir.file_name().and_then(|name| name.to_str()).map(str::to_owned).unwrap_or_else(|| id[..8].to_owned());
+        let _held = self.figures.lock().expect("library lock");
+        let mut figures = self.read_figures()?;
+        if let Some(found) = figures.figures.iter().find(|figure| figure.versions.contains(&id)) {
+            return Ok(found.clone());
+        }
+        let name = if is_package_id(&name) { format!("Figure {}", &id[..8]) } else { name };
+        let figure = Figure { key: id.clone(), name, versions: vec![id] };
+        figures.figures.push(figure.clone());
+        self.write_figures(&figures)?;
+        Ok(figure)
+    }
+
+    pub fn manifest(&self, id: &str) -> Result<Vec<u8>, String> {
+        self.package_file(id, MANIFEST)
+    }
+
+    pub fn atlas(&self, id: &str) -> Result<Vec<u8>, String> {
+        self.package_file(id, ATLAS)
+    }
+
+    /// The package a figure's edits are made on, for the package `id` it shows: its `editBase`, or
+    /// `id` itself when no record made it. None when it was edited elsewhere and that package is
+    /// not here: it can be looked at and exported, not edited.
+    pub fn base_of(&self, id: &str) -> Result<Option<String>, String> {
+        let manifest: Value = serde_json::from_slice(&self.manifest(id)?).map_err(|error| error.to_string())?;
+        let playback = manifest.get("anime25dPlayback");
+        let edited = playback.is_some_and(|playback| playback.get("editRecord").is_some() || playback.get("editBase").is_some());
+        match playback.and_then(|playback| playback.get("editBase")).and_then(Value::as_str) {
+            None if !edited => Ok(Some(id.to_owned())),
+            Some(base) if is_package_id(base) && self.root.join("packages").join(base).join(MANIFEST).is_file() => {
+                Ok(Some(base.to_owned()))
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// Applies the whole `record` to the figure's base, stores the result and shows it. A record
+    /// that changes nothing shows the base again.
+    pub fn save(&self, key: &str, record: &EditRecord) -> Result<Saved, String> {
+        // Saves come one at a time from the page (it waits on each); the figure is read here and
+        // its new version added under the lock below.
+        let current = self.figure(key)?.current().to_owned();
+        let base = self.base_of(&current)?.ok_or(EDITED_ELSEWHERE)?;
+        let manifest = self.manifest(&base)?;
+        let atlas = self.atlas(&base)?;
+        let edited = myriad_figure_edit::apply(&manifest, &atlas, record, &base).map_err(edit_refused)?;
+        let atlas = edited.atlas.unwrap_or(atlas);
+        let value: Value = serde_json::from_slice(&edited.manifest).map_err(|error| error.to_string())?;
+        let id = self.store(&edited.manifest, &atlas, &value)?;
+        let _held = self.figures.lock().expect("library lock");
+        let mut figures = self.read_figures()?;
+        let figure = figures.figures.iter_mut().find(|figure| figure.key == key).ok_or("no such figure")?;
+        if figure.current() != id {
+            figure.versions.push(id);
+        }
+        let figure = figure.clone();
+        self.write_figures(&figures)?;
+        Ok(Saved { figure, outcomes: edited.outcomes })
+    }
+
+    /// Shows the package the figure was before its last save; that one is kept.
+    pub fn step_back(&self, key: &str) -> Result<Figure, String> {
+        let _held = self.figures.lock().expect("library lock");
+        let mut figures = self.read_figures()?;
+        let figure = figures.figures.iter_mut().find(|figure| figure.key == key).ok_or("no such figure")?;
+        if figure.versions.len() > 1 {
+            figure.versions.pop();
+        }
+        let figure = figure.clone();
+        self.write_figures(&figures)?;
+        Ok(figure)
+    }
+
+    /// Writes package `id` into a new folder `name` in `dir`, as any host reads a package.
+    pub fn export(&self, id: &str, dir: &Path, name: &str) -> Result<PathBuf, String> {
+        let (manifest, atlas) = (self.manifest(id)?, self.atlas(id)?);
+        let safe: String = name.chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' || c == ' ' { c } else { '_' }).collect();
+        let safe = match safe.trim() {
+            "" => "figure".to_owned(),
+            trimmed => trimmed.to_owned(),
+        };
+        let mut n = 1;
+        let target = loop {
+            let target = if n == 1 { dir.join(&safe) } else { dir.join(format!("{safe} {n}")) };
+            match fs::create_dir(&target) {
+                Ok(()) => break target,
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists && n < 1000 => n += 1,
+                Err(error) => return Err(error.to_string()),
+            }
+        };
+        let written = fs::write(target.join(MANIFEST), manifest).and_then(|()| fs::write(target.join(ATLAS), atlas));
+        if let Err(error) = written {
+            let _ = fs::remove_dir_all(&target);
+            return Err(error.to_string());
+        }
+        Ok(target)
+    }
+
+    fn figure(&self, key: &str) -> Result<Figure, String> {
+        let _held = self.figures.lock().expect("library lock");
+        self.read_figures()?.figures.into_iter().find(|figure| figure.key == key).ok_or_else(|| "no such figure".into())
+    }
+
+    fn package_file(&self, id: &str, file: &str) -> Result<Vec<u8>, String> {
+        if !is_package_id(id) {
+            return Err("not a package id".into());
+        }
+        fs::read(self.root.join("packages").join(id).join(file)).map_err(|_| format!("package {id} is missing its {file}"))
+    }
+
+    /// Keeps the package under its id; one already kept is left as it is.
+    fn store(&self, manifest_bytes: &[u8], atlas: &[u8], manifest: &Value) -> Result<String, String> {
+        let id = package_id(atlas, manifest);
+        let dir = self.root.join("packages").join(&id);
+        if dir.is_dir() {
+            return Ok(id);
+        }
+        let partial = self.root.join("packages").join(format!(".{id}.{}.partial", unique()));
+        fs::create_dir_all(&partial).map_err(|error| error.to_string())?;
+        let written = fs::write(partial.join(ATLAS), atlas)
+            .and_then(|()| fs::write(partial.join(MANIFEST), manifest_bytes))
+            .and_then(|()| fs::rename(&partial, &dir));
+        if let Err(error) = written {
+            let _ = fs::remove_dir_all(&partial);
+            // Another store of the same package got there first: the same bytes are kept.
+            if !dir.is_dir() {
+                return Err(error.to_string());
+            }
+        }
+        Ok(id)
+    }
+
+    fn read_figures(&self) -> Result<Figures, String> {
+        match fs::read(self.root.join("figures.json")) {
+            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|error| format!("figures.json: {error}")),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Figures::default()),
+            Err(error) => Err(format!("figures.json: {error}")),
+        }
+    }
+
+    fn write_figures(&self, figures: &Figures) -> Result<(), String> {
+        let path = self.root.join("figures.json");
+        let partial = self.root.join(format!("figures.json.{}.partial", unique()));
+        let bytes = serde_json::to_vec_pretty(figures).map_err(|error| error.to_string())?;
+        let written = fs::File::create(&partial)
+            .and_then(|mut file| std::io::Write::write_all(&mut file, &bytes).and_then(|()| file.sync_all()))
+            .and_then(|()| fs::rename(&partial, &path));
+        written.map_err(|error| {
+            let _ = fs::remove_file(&partial);
+            error.to_string()
+        })
+    }
+}
+
+/// A name no other write in flight has: the process, the time and a counter.
+fn unique() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |time| time.as_nanos());
+    format!("{}-{nanos}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
+/// The manifest, when the two files are a package the player can draw.
+fn check_package(manifest: &[u8], atlas: &[u8]) -> Result<Value, String> {
+    if !atlas.starts_with(PNG_SIGNATURE) {
+        return Err(format!("{ATLAS} is not a PNG image"));
+    }
+    let manifest: Value = serde_json::from_slice(manifest).map_err(|error| format!("{MANIFEST}: {error}"))?;
+    let layers = manifest.pointer("/anime25dPlayback/layers").and_then(Value::as_array);
+    if layers.is_none_or(Vec::is_empty) {
+        return Err(format!("{MANIFEST} has no figure in it (anime25dPlayback.layers)"));
+    }
+    Ok(manifest)
+}
+
+fn edit_refused(error: EditError) -> String {
+    match error {
+        EditError::Basis => "the changes were made on another portrait".into(),
+        EditError::Edited => "the package was made by edits; its edits are saved on the package it was made on".into(),
+        other => other.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// A tiny package: one 1×1 RGBA pixel and two layers, a worn one and the face.
+    fn package(dir: &Path) {
+        let atlas = {
+            fn chunk(kind: &[u8], data: &[u8]) -> Vec<u8> {
+                let mut out = (data.len() as u32).to_be_bytes().to_vec();
+                out.extend_from_slice(kind);
+                out.extend_from_slice(data);
+                let mut crc_input = kind.to_vec();
+                crc_input.extend_from_slice(data);
+                out.extend_from_slice(&crc32(&crc_input).to_be_bytes());
+                out
+            }
+            fn crc32(bytes: &[u8]) -> u32 {
+                let mut crc = 0xffff_ffffu32;
+                for byte in bytes {
+                    crc ^= u32::from(*byte);
+                    for _ in 0..8 {
+                        crc = if crc & 1 != 0 { (crc >> 1) ^ 0xedb8_8320 } else { crc >> 1 };
+                    }
+                }
+                !crc
+            }
+            let raw = [0u8, 200, 30, 40, 255];
+            let mut adler = (1u32, 0u32);
+            for byte in raw {
+                adler.0 = (adler.0 + u32::from(byte)) % 65521;
+                adler.1 = (adler.1 + adler.0) % 65521;
+            }
+            let mut zlib = vec![0x78, 0x01, 0x01, 5, 0, 0xfa, 0xff];
+            zlib.extend_from_slice(&raw);
+            zlib.extend_from_slice(&((adler.1 << 16) | adler.0).to_be_bytes());
+            let mut png = PNG_SIGNATURE.to_vec();
+            png.extend(chunk(b"IHDR", &[0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0]));
+            png.extend(chunk(b"IDAT", &zlib));
+            png.extend(chunk(b"IEND", &[]));
+            png
+        };
+        let manifest = json!({
+            "schemaVersion": 1,
+            "sourceMasterAssetId": "portrait",
+            "textures": [{ "id": "atlas", "url": "/atlas.png", "width": 1, "height": 1 }],
+            "anime25dPlayback": { "version": 7, "layers": [
+                { "name": "face", "role": "face", "z": 0, "crop": [0, 0, 1, 1] },
+                { "name": "earwear", "role": "earwear", "z": 1, "crop": [0, 0, 1, 1] }
+            ] }
+        });
+        fs::create_dir_all(dir).unwrap();
+        fs::write(dir.join(MANIFEST), serde_json::to_vec(&manifest).unwrap()).unwrap();
+        fs::write(dir.join(ATLAS), atlas).unwrap();
+    }
+
+    fn record(steps: Value) -> EditRecord {
+        serde_json::from_value(json!({ "recordVersion": 1, "basis": { "sourceMasterAssetId": "portrait" }, "steps": steps }))
+            .unwrap()
+    }
+
+    #[test]
+    fn a_figure_is_taken_in_once_saved_on_its_base_and_stepped_back() {
+        let home = tempfile::tempdir().unwrap();
+        package(&home.path().join("source").join("Mira"));
+        let library = Library::open(home.path().join("library")).unwrap();
+
+        let figure = library.import(&home.path().join("source").join("Mira")).unwrap();
+        assert_eq!(figure.name, "Mira");
+        assert_eq!(library.import(&home.path().join("source").join("Mira").join(MANIFEST)).unwrap(), figure);
+
+        let off = record(json!([{ "op": "remove", "target": "earwear" }]));
+        let saved = library.save(&figure.key, &off).unwrap();
+        assert_eq!(saved.outcomes, [Outcome::Done]);
+        assert_eq!(saved.figure.versions.len(), 2);
+        assert_eq!(library.base_of(saved.figure.current()).unwrap(), Some(figure.key.clone()));
+
+        // Saved again from the edited package, the whole record goes on the base: not twice.
+        let again = library.save(&figure.key, &off).unwrap();
+        assert_eq!(again.figure.versions, saved.figure.versions, "the same record on the same base is the same package");
+        let none = library.save(&figure.key, &record(json!([]))).unwrap();
+        assert_eq!(none.figure.current(), figure.key, "no change shows the base");
+
+        let back = library.step_back(&figure.key).unwrap();
+        assert_eq!(back.current(), saved.figure.current());
+        assert_eq!(library.figures().unwrap(), std::slice::from_ref(&back));
+
+        let out = library.export(back.current(), home.path(), "Mira / edited").unwrap();
+        assert!(out.join(MANIFEST).is_file() && out.join(ATLAS).is_file());
+        assert_eq!(library.import(&out).unwrap().key, figure.key, "the exported package is one of the figure's");
+        let again = library.export(back.current(), home.path(), "Mira / edited").unwrap();
+        assert_ne!(again, out, "a second export goes into a folder of its own");
+        assert!(library.export(back.current(), home.path(), "  ").unwrap().ends_with("figure"));
+        assert!(library.export("not-an-id", home.path(), "x").is_err());
+        assert!(!home.path().join("x").exists(), "nothing is made for a package that is not there");
+    }
+
+    #[test]
+    fn a_package_edited_elsewhere_is_shown_not_edited() {
+        let home = tempfile::tempdir().unwrap();
+        let source = home.path().join("source").join("Elsewhere");
+        package(&source);
+        let mut manifest: Value = serde_json::from_slice(&fs::read(source.join(MANIFEST)).unwrap()).unwrap();
+        manifest["anime25dPlayback"]["editBase"] = json!("0".repeat(64));
+        manifest["anime25dPlayback"]["editRecord"] = json!({ "recordVersion": 1, "basis": { "sourceMasterAssetId": "portrait" }, "steps": [] });
+        fs::write(source.join(MANIFEST), serde_json::to_vec(&manifest).unwrap()).unwrap();
+        let library = Library::open(home.path().join("library")).unwrap();
+        let figure = library.import(&source).unwrap();
+        assert_eq!(library.base_of(figure.current()).unwrap(), None);
+        assert!(library.save(&figure.key, &record(json!([{ "op": "remove", "target": "earwear" }]))).is_err());
+    }
+
+    #[test]
+    fn an_unreadable_figure_list_is_not_taken_for_an_empty_one() {
+        let home = tempfile::tempdir().unwrap();
+        let library = Library::open(home.path().to_path_buf()).unwrap();
+        fs::write(home.path().join("figures.json"), b"{ not json").unwrap();
+        assert!(library.figures().is_err());
+        package(&home.path().join("Mira"));
+        assert!(library.import(&home.path().join("Mira")).is_err(), "the list is not written over");
+        assert_eq!(fs::read(home.path().join("figures.json")).unwrap(), b"{ not json");
+    }
+
+    /// `STUDIO_REAL_PACKAGE=<folder>`: a real figure taken in, an earring off and the top recoloured, saved.
+    #[test]
+    fn a_real_package_is_edited_and_saved() {
+        let Ok(dir) = std::env::var("STUDIO_REAL_PACKAGE") else { return };
+        let home = tempfile::tempdir().unwrap();
+        let library = Library::open(home.path().to_path_buf()).unwrap();
+        let figure = library.import(Path::new(&dir)).unwrap();
+        let manifest: Value = serde_json::from_slice(&library.manifest(&figure.key).unwrap()).unwrap();
+        let master = manifest["sourceMasterAssetId"].as_str().unwrap();
+        let record: EditRecord = serde_json::from_value(json!({ "recordVersion": 1, "basis": { "sourceMasterAssetId": master }, "steps": [
+            { "op": "recolor", "target": "recovered-earwear", "hue": 120, "saturation": 30, "lightness": 0 },
+            { "op": "remove", "target": "recovered-earwear-2" }
+        ] })).unwrap();
+        let started = std::time::Instant::now();
+        let saved = library.save(&figure.key, &record).unwrap();
+        eprintln!("saved in {:?}: {:?}", started.elapsed(), saved.outcomes);
+        assert_eq!(saved.outcomes, [Outcome::Done, Outcome::Done]);
+        let edited: Value = serde_json::from_slice(&library.manifest(saved.figure.current()).unwrap()).unwrap();
+        assert_eq!(edited["anime25dPlayback"]["editBase"], json!(figure.key));
+        assert_ne!(library.atlas(saved.figure.current()).unwrap(), library.atlas(&figure.key).unwrap());
+    }
+
+    #[test]
+    fn what_is_not_a_package_is_refused() {
+        let home = tempfile::tempdir().unwrap();
+        let library = Library::open(home.path().join("library")).unwrap();
+        let dir = home.path().join("bad");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(MANIFEST), b"{}").unwrap();
+        fs::write(dir.join(ATLAS), b"not a png").unwrap();
+        assert!(library.import(&dir).is_err());
+        assert!(library.import(&home.path().join("nowhere")).is_err());
+    }
+}

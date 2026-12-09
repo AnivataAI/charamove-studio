@@ -1,0 +1,55 @@
+// The studio's host: where figures are kept and saved. The page talks to it only through this
+// interface, so the same page can sit on another host (the site, later) with its own.
+
+import type { EditRecord } from './edits'
+import { invoke } from '@tauri-apps/api/core'
+
+export interface Figure {
+  key: string
+  name: string
+  /** The packages it has been, oldest first; the last is shown. */
+  versions: string[]
+}
+
+export type Outcome = { status: 'done' } | { status: 'skipped', reason: string }
+
+export interface Saved {
+  figure: Figure
+  outcomes: Outcome[]
+}
+
+export interface StudioHost {
+  figures(): Promise<Figure[]>
+  importPackage(path: string): Promise<Figure>
+  /** The manifest of package `id`, parsed. */
+  manifest(id: string): Promise<Record<string, unknown>>
+  /** An object URL of package `id`'s atlas; the caller revokes it. */
+  atlasUrl(id: string): Promise<string>
+  /**
+   * The package a figure's edits are made on, for the package `id` it shows; null when it was
+   * edited elsewhere and that package is not here (it can be looked at and exported, not edited).
+   */
+  editBase(id: string): Promise<string | null>
+  save(key: string, record: EditRecord): Promise<Saved>
+  stepBack(key: string): Promise<Figure>
+  exportPackage(id: string, dir: string, name: string): Promise<string>
+}
+
+export function current(figure: Figure): string {
+  return figure.versions[figure.versions.length - 1]
+}
+
+/** The desktop shell's host (src-tauri). */
+export const desktopHost: StudioHost = {
+  figures: () => invoke('figures'),
+  importPackage: path => invoke('import_package', { path }),
+  manifest: async id => JSON.parse(await invoke<string>('package_manifest', { id })),
+  atlasUrl: async id => {
+    const bytes = await invoke<ArrayBuffer>('package_atlas', { id })
+    return URL.createObjectURL(new Blob([bytes], { type: 'image/png' }))
+  },
+  editBase: id => invoke('edit_base', { id }),
+  save: (key, record) => invoke('save_edits', { key, record }),
+  stepBack: key => invoke('step_back', { key }),
+  exportPackage: (id, dir, name) => invoke('export_package', { id, dir, name }),
+}

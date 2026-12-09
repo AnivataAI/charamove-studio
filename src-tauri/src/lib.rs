@@ -1,0 +1,93 @@
+//! Myriad Figure Studio: the desktop shell. The page (src/) draws and edits; this side keeps the
+//! figures on disk (library.rs) and saves edits with the one edit program every host uses.
+
+mod library;
+mod package_id;
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use library::{Figure, Library, Saved};
+use myriad_figure_edit::EditRecord;
+use tauri::Manager;
+use tauri::ipc::Response;
+
+type Shared<'a> = tauri::State<'a, Arc<Library>>;
+
+/// Runs `work` off the async workers: every command touches the disk, and reading, encoding and
+/// hashing a large atlas takes a while.
+async fn blocking<T: Send + 'static>(
+    library: &Arc<Library>,
+    work: impl FnOnce(&Library) -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    let library = Arc::clone(library);
+    tauri::async_runtime::spawn_blocking(move || work(&library))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn figures(library: Shared<'_>) -> Result<Vec<Figure>, String> {
+    blocking(library.inner(), |library| library.figures()).await
+}
+
+#[tauri::command]
+async fn import_package(library: Shared<'_>, path: PathBuf) -> Result<Figure, String> {
+    blocking(library.inner(), move |library| library.import(&path)).await
+}
+
+/// The manifest's JSON text, as stored.
+#[tauri::command]
+async fn package_manifest(library: Shared<'_>, id: String) -> Result<String, String> {
+    let bytes = blocking(library.inner(), move |library| library.manifest(&id)).await?;
+    String::from_utf8(bytes).map_err(|_| "the manifest is not UTF-8".into())
+}
+
+/// The atlas PNG's bytes, sent as they are.
+#[tauri::command]
+async fn package_atlas(library: Shared<'_>, id: String) -> Result<Response, String> {
+    Ok(Response::new(blocking(library.inner(), move |library| library.atlas(&id)).await?))
+}
+
+/// The package a figure's edits are made on; null when it was edited elsewhere and that one is not here.
+#[tauri::command]
+async fn edit_base(library: Shared<'_>, id: String) -> Result<Option<String>, String> {
+    blocking(library.inner(), move |library| library.base_of(&id)).await
+}
+
+#[tauri::command]
+async fn save_edits(library: Shared<'_>, key: String, record: EditRecord) -> Result<Saved, String> {
+    blocking(library.inner(), move |library| library.save(&key, &record)).await
+}
+
+#[tauri::command]
+async fn step_back(library: Shared<'_>, key: String) -> Result<Figure, String> {
+    blocking(library.inner(), move |library| library.step_back(&key)).await
+}
+
+#[tauri::command]
+async fn export_package(library: Shared<'_>, id: String, dir: PathBuf, name: String) -> Result<PathBuf, String> {
+    blocking(library.inner(), move |library| library.export(&id, &dir, &name)).await
+}
+
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            let root = app.path().app_data_dir()?.join("library");
+            app.manage(Arc::new(Library::open(root)?));
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            figures,
+            import_package,
+            package_manifest,
+            package_atlas,
+            edit_base,
+            save_edits,
+            step_back,
+            export_package,
+        ])
+        .run(tauri::generate_context!())
+        .expect("the studio could not start");
+}

@@ -1,0 +1,28 @@
+[package]
+name = "myriad-figure-studio"
+version = "0.1.0"
+description = "Myriad Figure Studio: edit and create figure packages on this computer"
+edition = "2024"
+rust-version = "1.99"
+publish = false
+
+[lib]
+name = "studio_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
+sha2 = "0.10"
+# The one program that applies an edit record (MIT, in the player's repository): the package the
+# studio saves is the package the site or any other host makes of the same record. Pinned with the
+# `player` submodule, to the same commit.
+myriad-figure-edit = { git = "https://github.com/Myriad-You/myriad-figure-player", rev = "c40920a7e4e81f080abc69eb7fda40f9ffa2faa4" }
+
+[dev-dependencies]
+tempfile = "3"
