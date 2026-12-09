@@ -54,3 +54,11 @@ select { font: inherit; width: 100%; padding: 4px; }
 .thumb.gone { opacity: 0.3; }
 .piece-text { display: flex; flex-direction: column; min-width: 0; }
 .piece-text .sub { font-size: 11px; color: var(--muted, #8a8a8a); }
+
+.added { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; }
+.added h3 { margin: 0; font-size: 13px; }
+.row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.nudge input { width: 64px; }
+.take-from ul { list-style: none; margin: 4px 0; padding: 0; max-height: 160px; overflow: auto; }
+.added-piece { border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+.added-piece img.thumb { width: 36px; height: 36px; object-fit: contain; }

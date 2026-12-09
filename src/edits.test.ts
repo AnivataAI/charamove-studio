@@ -1,7 +1,7 @@
 import type { Playback } from './edits.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { draftFrom, motionFor, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, stiffer, withChange } from './edits.ts'
+import { defaultMount, draftFrom, mountLayer, motionFor, mountsFor, newPieceId, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, stiffer, withChange } from './edits.ts'
 
 /** A package split the old way, as the site's figures are today. */
 const coarse: Playback = {
@@ -172,4 +172,33 @@ test('moving parts that hang from different places are not given one motion', ()
   ], partProfile: { parts: [{ ...part, layer: 'earwear', anchor: [5, 0] }, { ...part, layer: 'recovered-earwear', anchor: [55, 0] }] } })
   assert.equal(both.mixedParts, true)
   assert.deepEqual(both.hangsFrom, [5, 0], 'a new part hangs from the first layer, as the edit program makes it')
+})
+
+test('an added piece is one add step, first; read back it is the same piece', () => {
+  const rows = pieceRows(coarse)
+  const pin = { target: 'headwear:added-a', label: '珍珠发夹', image: 'f'.repeat(64), width: 20, height: 10, x: 5, y: 6, mount: 'front-hair', place: { above: 'front-hair' }, motion: null }
+  const draft = withChange({ changes: {}, added: [pin], unmatched: [] }, 'neckwear', { removed: true })
+  const record = recordFrom(draft, rows, 'p')
+  assert.deepEqual(record.steps, [
+    { op: 'add', target: 'headwear:added-a', label: '珍珠发夹', image: 'f'.repeat(64), x: 5, y: 6, mount: 'front-hair', above: 'front-hair' },
+    { op: 'remove', target: 'neckwear' },
+  ])
+  const back = draftFrom(record, rows)
+  assert.deepEqual(back.added, [{ ...pin, width: 0, height: 0 }], 'the picture\'s size is not in the step')
+  assert.ok(sameDraft(back, draft, rows))
+})
+
+test('mounts follow the class and the layers the figure has; new ids are free and carry the side', () => {
+  const playback = { version: 7, layers: [
+    { name: 'front-hair', role: 'front-hair' }, { name: 'face', role: 'face' },
+    { name: 'ears-L', role: 'ears', side: 'L' }, { name: 'neck', role: 'neck' }, { name: 'topwear', role: 'topwear' },
+  ] }
+  assert.deepEqual(mountsFor('earwear', playback), ['front-hair', 'face', 'ears@l'])
+  assert.deepEqual(mountsFor('neckwear', playback), ['neck', 'torso', 'waist'])
+  assert.equal(defaultMount('objects', playback), 'torso')
+  assert.equal(mountLayer('torso', playback), 'topwear')
+  assert.equal(mountLayer('ears@l', playback), 'ears-L')
+  assert.equal(newPieceId('earwear', 'ears@l', playback), 'earwear:added-a@l')
+  const first = { target: 'headwear:added-a', label: '', image: '', width: 0, height: 0, x: 0, y: 0, mount: 'face', place: { above: 'face' }, motion: null }
+  assert.equal(newPieceId('headwear', 'face', playback, [first]), 'headwear:added-b')
 })

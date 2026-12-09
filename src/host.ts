@@ -1,7 +1,7 @@
 // The studio's host: where figures are kept and saved. The page talks to it only through this
 // interface, so the same page can sit on another host (the site, later) with its own.
 
-import type { EditRecord } from './edits'
+import type { EditRecord, Motion } from './edits'
 import { invoke } from '@tauri-apps/api/core'
 
 export interface Figure {
@@ -26,6 +26,23 @@ export interface Tried {
   outcomes: Outcome[]
 }
 
+export interface KeptImage {
+  hash: string
+  width: number
+  height: number
+}
+
+/** A piece taken out of a package to add to a figure (docs/edit-record.md §4.8). */
+export interface Taken {
+  image: KeptImage
+  x: number
+  y: number
+  role: string
+  motion: Motion | null
+  mount: string | null
+  label: string | null
+}
+
 export interface StudioHost {
   figures(): Promise<Figure[]>
   importPackage(path: string): Promise<Figure>
@@ -45,6 +62,11 @@ export interface StudioHost {
   /** Shows version `id` again, as the newest version. */
   useVersion(key: string, id: string): Promise<Figure>
   exportPackage(id: string, dir: string, name: string): Promise<string>
+  /** Takes in a picture for a new piece; `left`, `top`: where its drawn part sat in the file. */
+  importImage(path: string): Promise<{ image: KeptImage, left: number, top: number }>
+  /** An object URL of a kept image; the caller revokes it. */
+  imageUrl(hash: string): Promise<string>
+  takePiece(id: string, target: string): Promise<Taken>
 }
 
 export function shownIndex(figure: Figure): number {
@@ -71,4 +93,10 @@ export const desktopHost: StudioHost = {
   stepBack: key => invoke('step_back', { key }),
   useVersion: (key, id) => invoke('use_version', { key, id }),
   exportPackage: (id, dir, name) => invoke('export_package', { id, dir, name }),
+  importImage: path => invoke('import_image', { path }),
+  imageUrl: async hash => {
+    const bytes = await invoke<ArrayBuffer>('image_bytes', { hash })
+    return URL.createObjectURL(new Blob([bytes], { type: 'image/png' }))
+  },
+  takePiece: (id, target) => invoke('take_piece', { id, target }),
 }

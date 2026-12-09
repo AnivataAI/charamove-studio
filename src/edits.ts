@@ -88,9 +88,46 @@ export interface Change {
   motion?: Motion | null
 }
 
-/** The changes made, by target, and the steps of a loaded record that name nothing here. */
+/** The classes a piece can be added as (docs/edit-record.md §4.5). */
+export const ADDED_CLASSES = ['headwear', 'earwear', 'neckwear', 'objects'] as const
+export type AddedClass = (typeof ADDED_CLASSES)[number]
+
+/** What a piece can be worn on, and the roles of the layers that are each (the edit program's `BODY_MOUNTS`). */
+export const BODY_MOUNTS: readonly { name: string, roles: readonly string[], side?: 'L' | 'R', head: boolean }[] = [
+  { name: 'front-hair', roles: ['front-hair'], head: true },
+  { name: 'back-hair', roles: ['back-hair'], head: true },
+  { name: 'face', roles: ['face'], head: true },
+  { name: 'ears@l', roles: ['ears'], side: 'L', head: true },
+  { name: 'ears@r', roles: ['ears'], side: 'R', head: true },
+  { name: 'neck', roles: ['neck'], head: false },
+  { name: 'torso', roles: ['topwear'], head: false },
+  { name: 'waist', roles: ['bottomwear', 'topwear'], head: false },
+  { name: 'handwear@l', roles: ['handwear'], side: 'L', head: false },
+  { name: 'handwear@r', roles: ['handwear'], side: 'R', head: false },
+  { name: 'legwear@l', roles: ['legwear'], side: 'L', head: false },
+  { name: 'legwear@r', roles: ['legwear'], side: 'R', head: false },
+  { name: 'footwear@l', roles: ['footwear'], side: 'L', head: false },
+  { name: 'footwear@r', roles: ['footwear'], side: 'R', head: false },
+]
+
+/** A piece added from a picture: what its `add` step says, and the picture's size (not in the step). */
+export interface Added {
+  target: string
+  label: string
+  image: string
+  width: number
+  height: number
+  x: number
+  y: number
+  mount: string
+  place: { above: string } | { below: string }
+  motion: Motion | null
+}
+
+/** The changes made, by target, the pieces added, and the steps of a loaded record that name nothing here. */
 export interface Draft {
   changes: Record<string, Change>
+  added?: Added[]
   unmatched: Step[]
 }
 
@@ -99,6 +136,7 @@ export type Step =
   | { op: 'recolor', target: string, hue: number, saturation: number, lightness: number }
   | { op: 'order', target: string, above?: string, below?: string }
   | { op: 'motion', target: string, motion: Motion | null }
+  | { op: 'add', target: string, label: string, image: string, x: number, y: number, mount: string, above?: string, below?: string, motion?: Motion | null }
 
 export interface EditRecord {
   recordVersion: 1
@@ -231,7 +269,13 @@ export function draftFrom(record: EditRecord | undefined, rows: readonly PieceRo
   const targets = new Set(rows.map(row => row.target))
   const draft: Draft = { changes: {}, unmatched: [] }
   for (const step of record?.steps ?? []) {
-    if (!targets.has(step.target)) {
+    if (step.op === 'add' && (step.above !== undefined) !== (step.below !== undefined)) {
+      const place = step.above !== undefined ? { above: step.above } : { below: step.below! }
+      const motion = isMotion(step.motion) ? motionOf(step.motion) : null
+      draft.added = [...(draft.added ?? []), { target: step.target, label: step.label, image: step.image, width: 0, height: 0, x: step.x, y: step.y, mount: step.mount, place, motion }]
+      continue
+    }
+    if (step.op === 'add' || !targets.has(step.target)) {
       draft.unmatched.push(step)
       continue
     }
@@ -267,7 +311,11 @@ export function recordFrom(draft: Draft, rows: readonly PieceRow[], sourceMaster
     if (change.order) orders.push({ op: 'order', target, ...change.order })
     if (change.motion !== undefined) motions.push({ op: 'motion', target, motion: change.motion })
   }
-  return { recordVersion: 1, basis: { sourceMasterAssetId }, steps: [...recolors, ...orders, ...motions, ...removes, ...draft.unmatched] }
+  const adds: Step[] = (draft.added ?? []).map(added => ({
+    op: 'add', target: added.target, label: added.label, image: added.image, x: added.x, y: added.y,
+    mount: added.mount, ...added.place, ...(added.motion ? { motion: added.motion } : {}),
+  }))
+  return { recordVersion: 1, basis: { sourceMasterAssetId }, steps: [...adds, ...recolors, ...orders, ...motions, ...removes, ...draft.unmatched] }
 }
 
 /** What the player draws for a draft before it is saved (`Anime25DStage.previewEdits`). */
@@ -293,6 +341,74 @@ export function withChange(draft: Draft, target: string, change: Change | undefi
   if (change === undefined || (!change.removed && !isShift(change.recolor) && !change.order && change.motion === undefined)) delete changes[target]
   else changes[target] = change
   return { ...draft, changes }
+}
+
+/** An added piece as a row, for the motion it may be given (`motionFor`). */
+export function addedRow(added: Added): PieceRow {
+  return {
+    target: added.target,
+    role: classOf(added.target),
+    label: added.label,
+    layers: [added.target],
+    holdsSkin: false,
+    motion: added.motion ?? undefined,
+    mixedParts: false,
+    hangsFrom: [Math.round(added.x + added.width / 2), Math.round(added.y)],
+    side: added.target.endsWith('@l') ? 'L' : added.target.endsWith('@r') ? 'R' : undefined,
+  }
+}
+
+/** The mounts a piece of `kind` may be worn on (§4.5), among those the package has layers for. */
+export function mountsFor(kind: AddedClass, playback: Playback): string[] {
+  const onHead = kind === 'headwear' || kind === 'earwear'
+  return BODY_MOUNTS.filter(mount => (kind === 'objects' || mount.head === onHead)
+    && playback.layers.some(layer => mount.roles.includes(layer.role ?? '') && (mount.side === undefined || !layer.side || layer.side === mount.side)))
+    .map(mount => mount.name)
+}
+
+/** The first layer a mount is (the one a new piece worn on it is stacked over at first), if any. */
+export function mountLayer(mount: string, playback: Playback): string | undefined {
+  const body = BODY_MOUNTS.find(each => each.name === mount)
+  if (!body) return playback.layers.find(layer => layer.name === mount || layer.piece === mount || layer.name.split('.')[0] === mount)?.name
+  for (const role of body.roles) {
+    const found = playback.layers.find(layer => layer.role === role && (body.side === undefined || !layer.side || layer.side === body.side))
+    if (found) return found.name
+  }
+  return undefined
+}
+
+/** Where a piece of `kind` is worn unless one says otherwise. */
+export function defaultMount(kind: AddedClass, playback: Playback): string | undefined {
+  const fits = mountsFor(kind, playback)
+  const wanted = { headwear: 'front-hair', earwear: 'ears@l', neckwear: 'neck', objects: 'torso' }[kind]
+  return fits.includes(wanted) ? wanted : fits[0]
+}
+
+/** A new piece id of `kind` no layer, piece or added piece has (pieces contract: `class:slug[@l|@r]`). */
+export function newPieceId(kind: AddedClass, mount: string, playback: Playback, added: readonly Added[] = []): string {
+  const side = mount.endsWith('@l') ? '@l' : mount.endsWith('@r') ? '@r' : ''
+  const taken = new Set([
+    ...playback.layers.map(layer => layer.name),
+    ...playback.layers.map(layer => layer.piece ?? ''),
+    ...(playback.pieces?.pieces ?? []).map(piece => piece.id),
+    ...added.map(piece => piece.target),
+  ])
+  for (let n = 0; ; n += 1) {
+    // a, b, … z, aa, ab, …: the slug's last part must not be a number (pieces contract §1).
+    let letters = ''
+    for (let k = n; ; k = Math.floor(k / 26) - 1) {
+      letters = String.fromCharCode(97 + (k % 26)) + letters
+      if (k < 26) break
+    }
+    const id = `${kind}:added-${letters}${side}`
+    if (!taken.has(id)) return id
+  }
+}
+
+/** The class of a piece id (its part before `:`). */
+export function classOf(target: string): AddedClass {
+  const kind = target.split(':')[0]
+  return (ADDED_CLASSES as readonly string[]).includes(kind) ? kind as AddedClass : 'objects'
 }
 
 /** Whether two drafts make the same record: what the save button asks. */

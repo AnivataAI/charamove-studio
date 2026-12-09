@@ -26,4 +26,7 @@ export const devHost: StudioHost = {
   stepBack: async () => { throw new Error('needs the desktop app') },
   useVersion: async () => { throw new Error('needs the desktop app') },
   exportPackage: async () => { throw new Error('needs the desktop app') },
+  importImage: async () => { throw new Error('needs the desktop app') },
+  imageUrl: async () => { throw new Error('needs the desktop app') },
+  takePiece: async () => { throw new Error('needs the desktop app') },
 }

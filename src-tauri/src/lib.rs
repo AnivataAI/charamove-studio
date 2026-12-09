@@ -7,7 +7,7 @@ mod package_id;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use library::{Figure, Library, Saved, Tried};
+use library::{Figure, KeptImage, Library, Saved, Taken, Tried};
 use myriad_figure_edit::EditRecord;
 use tauri::Manager;
 use tauri::ipc::Response;
@@ -71,6 +71,33 @@ async fn use_version(library: Shared<'_>, key: String, id: String) -> Result<Fig
     blocking(library.inner(), move |library| library.use_version(&key, &id)).await
 }
 
+/// A picture taken in for an `add` step, and where its kept part sat in the file.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Imported {
+    image: KeptImage,
+    left: u32,
+    top: u32,
+}
+
+#[tauri::command]
+async fn import_image(library: Shared<'_>, path: PathBuf) -> Result<Imported, String> {
+    let (image, left, top) = blocking(library.inner(), move |library| library.import_image(&path)).await?;
+    Ok(Imported { image, left, top })
+}
+
+/// An image a record names, its PNG bytes.
+#[tauri::command]
+async fn image_bytes(library: Shared<'_>, hash: String) -> Result<Response, String> {
+    Ok(Response::new(blocking(library.inner(), move |library| library.image(&hash)).await?))
+}
+
+/// A piece of package `id`, taken out to be added to a figure.
+#[tauri::command]
+async fn take_piece(library: Shared<'_>, id: String, target: String) -> Result<Taken, String> {
+    blocking(library.inner(), move |library| library.take(&id, &target)).await
+}
+
 #[tauri::command]
 async fn step_back(library: Shared<'_>, key: String) -> Result<Figure, String> {
     blocking(library.inner(), move |library| library.step_back(&key)).await
@@ -106,6 +133,9 @@ pub fn run() {
             save_edits,
             try_edits,
             use_version,
+            import_image,
+            image_bytes,
+            take_piece,
             step_back,
             export_package,
         ])
