@@ -106,6 +106,7 @@ export function AddedPieces({ host, playback, figures, added, references, busy, 
           onError={onError}
         />
       ))}
+      {added.length > 0 && <p className="hint">{copy.dragHint}</p>}
     </section>
   )
 }

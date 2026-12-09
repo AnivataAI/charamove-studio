@@ -17,15 +17,41 @@ interface Props {
   /** Which layers a click may pick. */
   pickable: (layerName: string) => boolean
   onPick: (layerName: string | null) => void
+  /** Moves an added piece the pointer drags to (`x`, `y`), canvas pixels; absent, they are not dragged. */
+  onMoveAddition?: (target: string, x: number, y: number) => void
   onError: (error: unknown) => void
 }
 
-export function FigureStage({ manifest, atlasUrl, preview, headYaw, pickable, onPick, onError }: Props) {
+/** How opaque a pixel of an added piece must be for a press on it to take it (of 255). */
+const GRAB_ALPHA = 32
+/** How far (CSS pixels) the pointer must go before a press becomes a drag. */
+const DRAG_START = 3
+
+export function FigureStage({ manifest, atlasUrl, preview, headYaw, pickable, onPick, onMoveAddition, onError }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const stageRef = useRef<Anime25DStage<Anime25DBasicFigure> | null>(null)
   const drivingRef = useRef<Anime25DBasicDriving | null>(null)
-  const latest = useRef({ preview, pickable, onPick, onError })
-  latest.current = { preview, pickable, onPick, onError }
+  const latest = useRef({ preview, pickable, onPick, onMoveAddition, onError })
+  latest.current = { preview, pickable, onPick, onMoveAddition, onError }
+  /** The piece being dragged: where the press was on the canvas, and where the piece was then. */
+  const drag = useRef<{ name: string, from: { x: number, y: number }, at: { x: number, y: number }, client: { x: number, y: number }, moved: boolean, frame: number, to: { x: number, y: number } | null } | null>(null)
+  /** Set when a drag ends, so the click that follows does not pick a layer. */
+  const dragged = useRef(false)
+
+  /** The topmost added piece drawn at a client point (at its place on the canvas, not as she leans). */
+  const additionAt = (clientX: number, clientY: number) => {
+    const point = stageRef.current?.canvasPointAtClient(clientX, clientY)
+    const additions = latest.current.onMoveAddition ? latest.current.preview?.added ?? [] : []
+    if (!point) return null
+    for (let index = additions.length - 1; index >= 0; index -= 1) {
+      const { name, image, x, y } = additions[index]
+      const px = Math.floor(point.x - x)
+      const py = Math.floor(point.y - y)
+      if (px < 0 || py < 0 || px >= image.width || py >= image.height) continue
+      if (image.pixels[(py * image.width + px) * 4 + 3] >= GRAB_ALPHA) return { name, point, at: { x, y } }
+    }
+    return null
+  }
 
   useEffect(() => {
     const canvas = canvasRef.current!
@@ -63,6 +89,8 @@ export function FigureStage({ manifest, atlasUrl, preview, headYaw, pickable, on
     return () => {
       gone = true
       cancelAnimationFrame(frame)
+      if (drag.current) cancelAnimationFrame(drag.current.frame)
+      drag.current = null
       observer.disconnect()
       stage.dispose()
       stageRef.current = null
@@ -77,7 +105,52 @@ export function FigureStage({ manifest, atlasUrl, preview, headYaw, pickable, on
     <canvas
       ref={canvasRef}
       className="figure-canvas"
+      onPointerDown={event => {
+        dragged.current = false
+        if (event.button !== 0) return
+        const hit = additionAt(event.clientX, event.clientY)
+        if (!hit) return
+        event.currentTarget.setPointerCapture(event.pointerId)
+        drag.current = { name: hit.name, from: hit.point, at: hit.at, client: { x: event.clientX, y: event.clientY }, moved: false, frame: 0, to: null }
+      }}
+      onPointerMove={event => {
+        const held = drag.current
+        if (!held) {
+          event.currentTarget.style.cursor = additionAt(event.clientX, event.clientY) ? 'grab' : ''
+          return
+        }
+        // A hand's tremble on a press is not a drag (canvas pixels are finer than the screen's).
+        if (!held.moved && Math.hypot(event.clientX - held.client.x, event.clientY - held.client.y) < DRAG_START) return
+        const point = stageRef.current?.canvasPointAtClient(event.clientX, event.clientY)
+        if (!point) return
+        held.moved = true
+        held.to = { x: Math.round(held.at.x + point.x - held.from.x), y: Math.round(held.at.y + point.y - held.from.y) }
+        event.currentTarget.style.cursor = 'grabbing'
+        // One move a frame: each makes the piece's layer anew.
+        cancelAnimationFrame(held.frame)
+        const to = held.to
+        held.frame = requestAnimationFrame(() => latest.current.onMoveAddition?.(held.name, to.x, to.y))
+      }}
+      onPointerUp={event => {
+        const held = drag.current
+        if (!held) return
+        drag.current = null
+        dragged.current = held.moved
+        event.currentTarget.style.cursor = ''
+        // Where it ends is put now, not a frame later (by when the figure may be another).
+        cancelAnimationFrame(held.frame)
+        if (held.to) latest.current.onMoveAddition?.(held.name, held.to.x, held.to.y)
+      }}
+      onPointerCancel={event => {
+        if (drag.current) cancelAnimationFrame(drag.current.frame)
+        drag.current = null
+        event.currentTarget.style.cursor = ''
+      }}
       onClick={event => {
+        if (dragged.current) {
+          dragged.current = false
+          return
+        }
         const layer = stageRef.current?.pickPackageLayer(event.clientX, event.clientY, picked => latest.current.pickable(picked.name))
         latest.current.onPick(layer?.name ?? null)
       }}

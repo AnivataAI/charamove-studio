@@ -8,7 +8,7 @@ import { defineConfig, type Plugin } from 'vite'
 // previews with the very code it edits for, ahead of any release of it.
 const player = (entry: string) => fileURLToPath(new URL(`./player/src/${entry}.ts`, import.meta.url))
 
-/** Serves STUDIO_DEV_PACKAGES to the page's dev host (src/devHost.ts) under `npm run dev`. */
+/** Serves STUDIO_DEV_PACKAGES (and its `images/<hash>.png`) to the page's dev host (src/devHost.ts) under `npm run dev`. */
 function devPackages(): Plugin {
   const root = process.env.STUDIO_DEV_PACKAGES
   return {
@@ -25,6 +25,12 @@ function devPackages(): Plugin {
           return
         }
         const [, name, file] = path.split('/')
+        // Pictures for added pieces, by hash, as the library keeps them.
+        if (name === 'images' && /^[0-9a-f]{64}\.png$/.test(file ?? '')) {
+          response.setHeader('content-type', 'image/png')
+          createReadStream(join(root, 'images', file)).on('error', () => next()).pipe(response)
+          return
+        }
         if (!name || name.includes('..') || (file !== 'manifest.json' && file !== 'atlas.png')) return next()
         response.setHeader('content-type', file === 'atlas.png' ? 'image/png' : 'application/json')
         createReadStream(join(root, name, file)).on('error', () => next()).pipe(response)
