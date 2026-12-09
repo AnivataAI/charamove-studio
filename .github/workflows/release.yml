@@ -1,9 +1,12 @@
 name: release
 # Builds the app for macOS (Apple silicon and Intel), Windows and Linux. A tag `v*` makes a draft
-# release with the installers; a manual run only keeps them as the run's artifacts.
+# release with the installers; a manual run, or a pull request that changes how the app is built,
+# only keeps them as the run's artifacts.
 on:
   push:
     tags: ['v*']
+  pull_request:
+    paths: ['.github/workflows/release.yml', 'src-tauri/tauri.conf.json', 'src-tauri/icons/**']
   workflow_dispatch:
 
 jobs:
