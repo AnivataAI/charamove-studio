@@ -7,7 +7,7 @@ mod package_id;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use library::{Figure, Library, Saved};
+use library::{Figure, Library, Saved, Tried};
 use myriad_figure_edit::EditRecord;
 use tauri::Manager;
 use tauri::ipc::Response;
@@ -60,6 +60,17 @@ async fn save_edits(library: Shared<'_>, key: String, record: EditRecord) -> Res
     blocking(library.inner(), move |library| library.save(&key, &record)).await
 }
 
+/// What saving the record would make, to look at before saving.
+#[tauri::command]
+async fn try_edits(library: Shared<'_>, key: String, record: EditRecord) -> Result<Tried, String> {
+    blocking(library.inner(), move |library| library.try_record(&key, &record)).await
+}
+
+#[tauri::command]
+async fn use_version(library: Shared<'_>, key: String, id: String) -> Result<Figure, String> {
+    blocking(library.inner(), move |library| library.use_version(&key, &id)).await
+}
+
 #[tauri::command]
 async fn step_back(library: Shared<'_>, key: String) -> Result<Figure, String> {
     blocking(library.inner(), move |library| library.step_back(&key)).await
@@ -72,6 +83,14 @@ async fn export_package(library: Shared<'_>, id: String, dir: PathBuf, name: Str
 
 pub fn run() {
     tauri::Builder::default()
+        // One window on one library: a second start would empty the first one's trials and race
+        // it over figures.json. It brings the open window forward instead.
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+        }))
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let root = app.path().app_data_dir()?.join("library");
@@ -85,6 +104,8 @@ pub fn run() {
             package_atlas,
             edit_base,
             save_edits,
+            try_edits,
+            use_version,
             step_back,
             export_package,
         ])

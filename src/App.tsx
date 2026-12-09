@@ -1,14 +1,14 @@
 // The studio's one window: the figures on the left, the figure in the middle, its pieces on the
 // right. Every change is previewed at once and saved as one edit record on the figure's base.
 
-import type { Draft, Playback, PieceRow, Recolor } from './edits'
+import type { Draft, MotionKind, Playback, PieceRow, Recolor } from './edits'
 import type { Figure, Outcome, StudioHost } from './host'
 import { open } from '@tauri-apps/plugin-dialog'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { copy } from './copy'
-import { draftFrom, NO_SHIFT, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, withChange } from './edits'
+import { draftFrom, MOTION_KINDS, motionFor, NO_SHIFT, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, stiffer, withChange } from './edits'
 import { FigureStage } from './FigureStage'
-import { current } from './host'
+import { current, shownIndex } from './host'
 
 /** A package as the page holds it. */
 interface Loaded {
@@ -50,17 +50,22 @@ async function load(host: StudioHost, id: string): Promise<Loaded> {
 export function App({ host }: { host: StudioHost }) {
   const [figures, setFigures] = useState<Figure[]>([])
   const [opened, setOpened] = useState<Open | null>(null)
-  const [draft, setDraft] = useState<Draft>({ changes: {}, motion: [], unmatched: [] })
-  const [showing, setShowing] = useState<'saved' | 'draft'>('saved')
+  const [draft, setDraft] = useState<Draft>({ changes: {}, unmatched: [] })
+  const [showing, setShowing] = useState<'saved' | 'draft' | 'trial'>('saved')
+  /** The package a trial made, while it is shown. */
+  const [trial, setTrial] = useState<Loaded | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
   const [headYaw, setHeadYaw] = useState(0)
   const [busy, setBusy] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [trying, setTrying] = useState(false)
   const [notes, setNotes] = useState<string[]>([])
 
   const fail = useCallback((error: unknown) => setNotes([copy.failed(error instanceof Error ? error.message : String(error))]), [])
 
   useEffect(() => { host.figures().then(setFigures, fail) }, [host, fail])
+
+  useEffect(() => () => { if (trial) URL.revokeObjectURL(trial.atlasUrl) }, [trial])
 
   // Every opening loads its own atlases; they go when another is opened or the window closes.
   useEffect(() => () => {
@@ -84,6 +89,7 @@ export function App({ host }: { host: StudioHost }) {
       }
     }
     setOpened({ figure, shown, base, editable: baseId !== null })
+    setTrial(null)
     setDraft(draftFrom(shown.playback.editRecord, pieceRows(base.playback)))
     setShowing('saved')
   }, [host])
@@ -108,9 +114,14 @@ export function App({ host }: { host: StudioHost }) {
     await show(figure)
   })
 
+  /** Counts the draft's changes, so a trial finished after another change is dropped. */
+  const edits = useRef(0)
+
   const change = (target: string, next: Draft['changes'][string] | undefined) => {
+    edits.current += 1
     setDraft(draft => withChange(draft, target, next))
     setShowing('draft')
+    setTrial(null)
   }
 
   const sourceMasterAssetId = opened?.base.manifest.sourceMasterAssetId
@@ -126,6 +137,32 @@ export function App({ host }: { host: StudioHost }) {
     setNotes(skips(saved.outcomes, record.steps.map(step => step.target)))
   })
 
+  const tryIt = () => run(async () => {
+    if (!opened || !record) return
+    const made = edits.current
+    setTrying(true)
+    try {
+      const tried = await host.tryEdits(opened.figure.key, record)
+      const loaded = await load(host, tried.id)
+      if (made !== edits.current) {
+        URL.revokeObjectURL(loaded.atlasUrl)
+        return
+      }
+      setTrial(loaded)
+      setShowing('trial')
+      setNotes(skips(tried.outcomes, record.steps.map(step => step.target)))
+    } finally {
+      setTrying(false)
+    }
+  })
+
+  const useVersion = (id: string) => run(async () => {
+    if (!opened) return
+    await show(await host.useVersion(opened.figure.key, id))
+    setFigures(await host.figures())
+    setNotes([])
+  })
+
   const skips = (outcomes: Outcome[], targets: string[]) => outcomes.flatMap((outcome, index) => {
     if (outcome.status !== 'skipped') return []
     const row = rows.find(row => row.target === targets[index])
@@ -136,6 +173,7 @@ export function App({ host }: { host: StudioHost }) {
     if (!opened) return
     setDraft(draftFrom(savedRecord, rows))
     setShowing('saved')
+    setTrial(null)
   }
 
   const stepBack = () => run(async () => {
@@ -152,7 +190,7 @@ export function App({ host }: { host: StudioHost }) {
     setNotes([copy.exported(await host.exportPackage(opened.shown.id, dir, opened.figure.name))])
   })
 
-  const stagePackage = opened ? (showing === 'draft' ? opened.base : opened.shown) : null
+  const stagePackage = opened ? (showing === 'trial' && trial ? trial : showing === 'draft' ? opened.base : opened.shown) : null
   const preview = useMemo(() => {
     const drafted = previewFrom(draft, rows, selected)
     return showing === 'draft' ? drafted : { selected: drafted.selected }
@@ -183,8 +221,22 @@ export function App({ host }: { host: StudioHost }) {
                 onClick={() => run(() => show(figure))}
               >
                 {figure.name}
-                <span className="versions">{figure.versions.length > 1 ? `v${figure.versions.length}` : ''}</span>
+                <span className="versions">{figure.versions.length > 1 ? `v${shownIndex(figure) + 1}/${figure.versions.length}` : ''}</span>
               </button>
+              {figure.key === opened?.figure.key && opened.figure.versions.length > 1 && (
+                <ol className="version-list" aria-label={copy.versions}>
+                  {opened.figure.versions.map((id, index) => {
+                    const now = index === shownIndex(opened.figure)
+                    return (
+                      <li key={`${index}-${id}`}>
+                        <button type="button" className="link" disabled={busy || now} title={now ? undefined : copy.useVersion} onClick={() => useVersion(id)}>
+                          {copy.versionLabel(index + 1)}{now ? ` · ${copy.versionNow}` : ''}
+                        </button>
+                      </li>
+                    )
+                  }).reverse()}
+                </ol>
+              )}
             </li>
           ))}
         </ul>
@@ -209,7 +261,7 @@ export function App({ host }: { host: StudioHost }) {
               {copy.turn}
               <input type="range" min={-1} max={1} step={0.01} value={headYaw} onChange={event => setHeadYaw(Number(event.target.value))} />
             </label>
-            <span className="hint">{showing === 'draft' ? copy.showingDraft : copy.showingSaved}</span>
+            <span className="hint">{showing === 'trial' ? copy.showingTrial : showing === 'draft' ? copy.showingDraft : copy.showingSaved}</span>
           </div>
         )}
       </main>
@@ -241,7 +293,7 @@ export function App({ host }: { host: StudioHost }) {
 
             {!opened.editable && <p className="hint">{copy.editedElsewhere}</p>}
 
-            {chosen && opened.editable && !saving && <PieceEditor row={chosen} change={draft.changes[chosen.target]} references={references} onChange={next => change(chosen.target, next)} />}
+            {chosen && opened.editable && !saving && !trying && <PieceEditor row={chosen} change={draft.changes[chosen.target]} references={references} onChange={next => change(chosen.target, next)} />}
 
             {draft.unmatched.length > 0 && opened.editable && (
               <p className="hint">
@@ -252,8 +304,9 @@ export function App({ host }: { host: StudioHost }) {
 
             <div className="actions">
               <button type="button" className="primary" disabled={busy || !dirty} onClick={save}>{saving ? copy.saving : copy.save}</button>
+              <button type="button" disabled={busy || !dirty || showing === 'trial'} onClick={tryIt}>{trying ? copy.trying : copy.tryIt}</button>
               <button type="button" disabled={busy || !dirty} onClick={discard}>{copy.discard}</button>
-              <button type="button" disabled={busy || opened.figure.versions.length < 2} onClick={stepBack}>{copy.stepBack}</button>
+              <button type="button" disabled={busy || shownIndex(opened.figure) === 0} onClick={stepBack}>{copy.stepBack}</button>
               <button type="button" disabled={busy} onClick={exportPackage}>{copy.exportPackage}</button>
             </div>
           </>
@@ -309,6 +362,7 @@ function PieceEditor({ row, change, references, onChange }: {
             </select>
             {order && <p className="hint">{copy.placeLater}</p>}
           </fieldset>
+          <MotionField row={row} motion={change?.motion} onChange={motion => onChange({ ...change, motion })} />
         </>
       )}
     </div>
@@ -322,5 +376,40 @@ function Slider({ label, min, max, value, onChange }: { label: string, min: numb
       <input type="range" min={min} max={max} step={1} value={value} onChange={event => onChange(Number(event.target.value))} />
       <output>{value}</output>
     </label>
+  )
+}
+
+function MotionField({ row, motion, onChange }: {
+  row: PieceRow
+  motion: Draft['changes'][string]['motion']
+  onChange: (motion: Draft['changes'][string]['motion']) => void
+}) {
+  const now = copy.motionNow(row.motion ? copy.motionKinds[row.motion.motion] : copy.motionNone)
+  const value = motion === undefined ? 'keep' : motion === null ? 'none' : motion.motion
+  const kinds = row.mixedParts ? [] : MOTION_KINDS
+  return (
+    <fieldset>
+      <legend>{copy.motion}</legend>
+      <select
+        value={value}
+        onChange={event => {
+          const picked = event.target.value
+          onChange(picked === 'keep' ? undefined : picked === 'none' ? null : motionFor(row, picked as MotionKind, motion ?? undefined))
+        }}
+      >
+        <option value="keep">{`${copy.motionKeep}（${now}）`}</option>
+        <option value="none">{copy.motionNone}</option>
+        {kinds.map(kind => <option key={kind} value={kind}>{copy.motionKinds[kind]}</option>)}
+      </select>
+      {row.mixedParts && <p className="hint">{copy.mixedParts}</p>}
+      {motion && motion.motion !== 'rigid' && (
+        <div className="springs">
+          <button type="button" onClick={() => onChange(stiffer(motion, -1))} disabled={motion.stiffness <= 0}>{copy.softer}</button>
+          <button type="button" onClick={() => onChange(stiffer(motion, 1))} disabled={motion.stiffness >= 1}>{copy.stiffer}</button>
+          <meter min={0} max={1} value={motion.stiffness} />
+        </div>
+      )}
+      {motion !== undefined && <p className="hint">{copy.motionLater}</p>}
+    </fieldset>
   )
 }

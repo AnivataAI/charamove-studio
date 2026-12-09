@@ -7,14 +7,22 @@ import { invoke } from '@tauri-apps/api/core'
 export interface Figure {
   key: string
   name: string
-  /** The packages it has been, oldest first; the last is shown. */
+  /** The packages it has been, oldest first, each once. */
   versions: string[]
+  /** Which of them is shown; the last when absent. */
+  shown?: number
 }
 
 export type Outcome = { status: 'done' } | { status: 'skipped', reason: string }
 
 export interface Saved {
   figure: Figure
+  outcomes: Outcome[]
+}
+
+/** A record tried before saving: a package to show that is no version of any figure. */
+export interface Tried {
+  id: string
   outcomes: Outcome[]
 }
 
@@ -31,12 +39,21 @@ export interface StudioHost {
    */
   editBase(id: string): Promise<string | null>
   save(key: string, record: EditRecord): Promise<Saved>
+  /** What saving `record` would make; shown, not kept. */
+  tryEdits(key: string, record: EditRecord): Promise<Tried>
   stepBack(key: string): Promise<Figure>
+  /** Shows version `id` again, as the newest version. */
+  useVersion(key: string, id: string): Promise<Figure>
   exportPackage(id: string, dir: string, name: string): Promise<string>
 }
 
+export function shownIndex(figure: Figure): number {
+  const { shown, versions } = figure
+  return shown !== undefined && shown < versions.length ? shown : versions.length - 1
+}
+
 export function current(figure: Figure): string {
-  return figure.versions[figure.versions.length - 1]
+  return figure.versions[shownIndex(figure)]
 }
 
 /** The desktop shell's host (src-tauri). */
@@ -50,6 +67,8 @@ export const desktopHost: StudioHost = {
   },
   editBase: id => invoke('edit_base', { id }),
   save: (key, record) => invoke('save_edits', { key, record }),
+  tryEdits: (key, record) => invoke('try_edits', { key, record }),
   stepBack: key => invoke('step_back', { key }),
+  useVersion: (key, id) => invoke('use_version', { key, id }),
   exportPackage: (id, dir, name) => invoke('export_package', { id, dir, name }),
 }

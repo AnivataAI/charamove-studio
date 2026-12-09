@@ -15,12 +15,35 @@ interface PlaybackLayer {
   name: string
   role?: string
   piece?: string
+  side?: string | null
+  x?: number
+  y?: number
+  w?: number
+  h?: number
+}
+
+/** How a moving part moves (docs/format.md §5.10, the fields a `motion` step sets). */
+export const MOTION_KINDS = ['rigid', 'sway', 'dangle', 'flutter'] as const
+export type MotionKind = (typeof MOTION_KINDS)[number]
+
+export interface Motion {
+  motion: MotionKind
+  anchor: [number, number]
+  bone: string
+  material: string
+  stiffness: number
+  weight: number
+}
+
+interface Part extends Partial<Motion> {
+  layer?: string | null
 }
 
 export interface Playback {
   version?: number
   layers: PlaybackLayer[]
   pieces?: { pieces?: { id: string, label?: string, kind?: string }[] }
+  partProfile?: { parts?: Part[] }
   editRecord?: EditRecord
   editBase?: string
 }
@@ -38,6 +61,17 @@ export interface PieceRow {
   layers: string[]
   /** Split the old way with skin in it: shown, not changed. */
   holdsSkin: boolean
+  /** How it moves now: its first moving part, when it has one. */
+  motion?: Motion
+  /**
+   * Its moving parts hang from different points or bones: a `motion` step would give them all
+   * one (docs/edit-record.md §4.4), so only "as it is" and "still" are offered.
+   */
+  mixedParts: boolean
+  /** Where a new moving part hangs from: the top middle of its first layer, the one the edit program gives it. */
+  hangsFrom: [number, number]
+  /** Its side on the picture (`L`/`R`), when its first layer has one. */
+  side?: string
 }
 
 export interface Recolor {
@@ -50,13 +84,13 @@ export interface Change {
   removed?: boolean
   recolor?: Recolor
   order?: { above: string } | { below: string }
+  /** How it moves from now on; `null`: it does not move on its own. Absent: as it is. */
+  motion?: Motion | null
 }
 
 /** The changes made, by target, and the steps of a loaded record that name nothing here. */
 export interface Draft {
   changes: Record<string, Change>
-  /** How pieces move (`motion` steps), kept as they came: not edited here yet. */
-  motion: Step[]
   unmatched: Step[]
 }
 
@@ -64,7 +98,7 @@ export type Step =
   | { op: 'remove', target: string }
   | { op: 'recolor', target: string, hue: number, saturation: number, lightness: number }
   | { op: 'order', target: string, above?: string, below?: string }
-  | { op: 'motion', target: string, motion: unknown }
+  | { op: 'motion', target: string, motion: Motion | null }
 
 export interface EditRecord {
   recordVersion: 1
@@ -100,6 +134,9 @@ export function pieceRows(playback: Playback): PieceRow[] {
       label: piece === undefined ? undefined : table.get(piece)?.label,
       layers: [layer.name],
       holdsSkin: piece === undefined && HOLDS_SKIN.includes(layer.role),
+      mixedParts: false,
+      hangsFrom: [Math.round((layer.x ?? 0) + (layer.w ?? 0) / 2), Math.round(layer.y ?? 0)],
+      side: layer.side ?? undefined,
     })
   }
   // On a package split the old way, a target that is a role's own name is the whole coarse class
@@ -113,6 +150,18 @@ export function pieceRows(playback: Playback): PieceRow[] {
     }
   }
   const all = [...rows.values()]
+  const parts = (playback.partProfile?.parts ?? []).filter(isMotion)
+  for (const row of all) {
+    // A merged coarse row: the edit program's first layer is the first in drawing order.
+    const first = playback.layers.find(layer => row.layers.includes(layer.name))
+    if (first) {
+      row.hangsFrom = [Math.round((first.x ?? 0) + (first.w ?? 0) / 2), Math.round(first.y ?? 0)]
+      row.side = first.side ?? undefined
+    }
+    const own = parts.filter(part => part.layer != null && row.layers.includes(part.layer))
+    if (own.length > 0) row.motion = motionOf(own[0])
+    row.mixedParts = new Set(own.map(part => `${part.bone}|${part.anchor[0]}|${part.anchor[1]}`)).size > 1
+  }
   for (const role of EDITABLE_ROLES) {
     const same = all.filter(row => row.role === role && row.label === undefined)
     if (same.length > 1) same.forEach((row, index) => { row.ordinal = index + 1 })
@@ -122,6 +171,57 @@ export function pieceRows(playback: Playback): PieceRow[] {
 
 const NO_SHIFT: Recolor = { hue: 0, saturation: 0, lightness: 0 }
 
+function isMotion<T>(value: T): value is T & Motion {
+  const motion = value as Partial<Motion> | null
+  return typeof motion === 'object' && motion !== null && (MOTION_KINDS as readonly string[]).includes(motion.motion ?? '')
+    && Array.isArray(motion.anchor) && typeof motion.bone === 'string' && typeof motion.material === 'string'
+    && typeof motion.stiffness === 'number' && typeof motion.weight === 'number'
+}
+
+function motionOf(part: Motion): Motion {
+  const { motion, anchor, bone, material, stiffness, weight } = part
+  return { motion, anchor: [anchor[0], anchor[1]], bone, material, stiffness, weight }
+}
+
+/** The bone a piece of this role hangs from when it has no moving part yet (§5.10). */
+function boneOf(row: PieceRow): string {
+  const left = row.side === 'L'
+  switch (row.role) {
+    case 'headwear': case 'earwear': return 'head'
+    case 'bottomwear': return 'hips'
+    case 'legwear': return row.side === undefined ? 'hips' : left ? 'thighL' : 'thighR'
+    case 'footwear': return row.side === undefined ? 'hips' : left ? 'footL' : 'footR'
+    default: return 'chest' // neckwear, topwear, objects: what the player hangs any other bone from
+  }
+}
+
+/** How springy and heavy each kind starts, close to what the vision model gives such parts. */
+const START: Record<MotionKind, { material: string, stiffness: number, weight: number }> = {
+  rigid: { material: 'solid', stiffness: 0.9, weight: 0.5 },
+  sway: { material: 'cloth', stiffness: 0.5, weight: 0.5 },
+  dangle: { material: 'metal', stiffness: 0.6, weight: 0.6 },
+  flutter: { material: 'ribbon', stiffness: 0.2, weight: 0.25 },
+}
+
+/**
+ * The motion a piece gets when one picks `kind` for it, from the motion it has in the draft (`from`)
+ * or in the package: its anchor and bone kept, and its springs when the kind stays the same.
+ */
+export function motionFor(row: PieceRow, kind: MotionKind, from: Motion | undefined = row.motion): Motion {
+  const start = START[kind]
+  if (from) {
+    const same = from.motion === kind
+    return { ...from, motion: kind, stiffness: same ? from.stiffness : start.stiffness, weight: same ? from.weight : start.weight }
+  }
+  return { motion: kind, anchor: row.hangsFrom, bone: boneOf(row), material: start.material, stiffness: start.stiffness, weight: start.weight }
+}
+
+/** One step softer (`-1`) or stiffer (`1`); shares stay in 0…1. */
+export function stiffer(motion: Motion, by: 1 | -1): Motion {
+  const stiffness = Math.round(Math.min(1, Math.max(0, motion.stiffness + by * 0.15)) * 100) / 100
+  return { ...motion, stiffness }
+}
+
 function isShift(recolor: Recolor | undefined): recolor is Recolor {
   return recolor !== undefined && (recolor.hue !== 0 || recolor.saturation !== 0 || recolor.lightness !== 0)
 }
@@ -129,18 +229,15 @@ function isShift(recolor: Recolor | undefined): recolor is Recolor {
 /** The draft a stored record is, on these rows: a target's last step of each kind stands. */
 export function draftFrom(record: EditRecord | undefined, rows: readonly PieceRow[]): Draft {
   const targets = new Set(rows.map(row => row.target))
-  const draft: Draft = { changes: {}, motion: [], unmatched: [] }
+  const draft: Draft = { changes: {}, unmatched: [] }
   for (const step of record?.steps ?? []) {
     if (!targets.has(step.target)) {
       draft.unmatched.push(step)
       continue
     }
-    if (step.op === 'motion') {
-      draft.motion.push(step)
-      continue
-    }
     const change = (draft.changes[step.target] ??= {})
-    if (step.op === 'remove') change.removed = true
+    if (step.op === 'motion') change.motion = isMotion(step.motion) ? motionOf(step.motion) : null
+    else if (step.op === 'remove') change.removed = true
     else if (step.op === 'recolor') change.recolor = { hue: step.hue, saturation: step.saturation, lightness: step.lightness }
     else if (step.above !== undefined) change.order = { above: step.above }
     else if (step.below !== undefined) change.order = { below: step.below }
@@ -157,6 +254,7 @@ export function draftFrom(record: EditRecord | undefined, rows: readonly PieceRo
 export function recordFrom(draft: Draft, rows: readonly PieceRow[], sourceMasterAssetId: string): EditRecord {
   const recolors: Step[] = []
   const orders: Step[] = []
+  const motions: Step[] = []
   const removes: Step[] = []
   for (const { target } of rows) {
     const change = draft.changes[target]
@@ -167,8 +265,9 @@ export function recordFrom(draft: Draft, rows: readonly PieceRow[], sourceMaster
     }
     if (isShift(change.recolor)) recolors.push({ op: 'recolor', target, ...change.recolor })
     if (change.order) orders.push({ op: 'order', target, ...change.order })
+    if (change.motion !== undefined) motions.push({ op: 'motion', target, motion: change.motion })
   }
-  return { recordVersion: 1, basis: { sourceMasterAssetId }, steps: [...recolors, ...orders, ...draft.motion, ...removes, ...draft.unmatched] }
+  return { recordVersion: 1, basis: { sourceMasterAssetId }, steps: [...recolors, ...orders, ...motions, ...removes, ...draft.unmatched] }
 }
 
 /** What the player draws for a draft before it is saved (`Anime25DStage.previewEdits`). */
@@ -191,7 +290,7 @@ export function rowOfLayer(rows: readonly PieceRow[], layer: string): PieceRow |
 
 export function withChange(draft: Draft, target: string, change: Change | undefined): Draft {
   const changes = { ...draft.changes }
-  if (change === undefined || (!change.removed && !isShift(change.recolor) && !change.order)) delete changes[target]
+  if (change === undefined || (!change.removed && !isShift(change.recolor) && !change.order && change.motion === undefined)) delete changes[target]
   else changes[target] = change
   return { ...draft, changes }
 }
