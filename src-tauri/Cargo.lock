@@ -2143,7 +2143,7 @@ dependencies = [
 [[package]]
 name = "myriad-figure-edit"
 version = "0.1.0"
-source = "git+https://github.com/Myriad-You/myriad-figure-player?rev=aee2083#aee2083a56627f5434a463220af8b2368a9e1161"
+source = "git+https://github.com/Myriad-You/myriad-figure-player?rev=585dae3#585dae3148ae89b3dd4d23362a08324df1557afd"
 dependencies = [
  "miniz_oxide 0.8.9",
  "png",

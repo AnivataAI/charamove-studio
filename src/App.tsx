@@ -9,6 +9,7 @@ import { copy } from './copy'
 import { draftFrom, NO_SHIFT, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, withChange } from './edits'
 import { FigureStage } from './FigureStage'
 import { AddedPieces } from './AddedPieces'
+import { useAddedPreview } from './addedPreview'
 import { MotionField, movesAs } from './MotionField'
 import { PieceThumb } from './PieceThumb'
 import { current, shownIndex } from './host'
@@ -240,10 +241,11 @@ export function App({ host }: { host: StudioHost }) {
   })
 
   const stagePackage = opened ? (showing === 'trial' && trial ? trial : showing === 'draft' ? opened.base : opened.shown) : null
+  const additions = useAddedPreview(host, draft.added)
   const preview = useMemo(() => {
     const drafted = previewFrom(draft, rows, selected)
-    return showing === 'draft' ? drafted : { selected: drafted.selected }
-  }, [draft, rows, selected, showing])
+    return showing === 'draft' ? { ...drafted, added: additions } : { selected: drafted.selected }
+  }, [draft, rows, selected, showing, additions])
   const pickable = useCallback((layer: string) => rowOfLayer(rows, layer) !== undefined, [rows])
 
   const chosen = rows.find(row => row.target === selected) ?? null

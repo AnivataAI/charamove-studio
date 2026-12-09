@@ -105,7 +105,6 @@ export function AddedPieces({ host, playback, figures, added, references, busy, 
           onDrop={() => onChange(added.filter((_, other) => other !== index))}
         />
       ))}
-      {added.length > 0 && <p className="hint">{copy.addedLater}</p>}
     </section>
   )
 }

@@ -52,7 +52,7 @@ export function FigureStage({ manifest, atlasUrl, preview, headYaw, pickable, on
     fit()
     stage.loadAtlas(atlasUrl).then(() => {
       if (gone) return
-      stage.previewEdits(latest.current.preview)
+      show(stage, latest.current.preview, latest.current.onError)
       const tick = (now: number) => {
         stage.tick(Math.min(0.1, (now - last) / 1000))
         last = now
@@ -70,7 +70,7 @@ export function FigureStage({ manifest, atlasUrl, preview, headYaw, pickable, on
     }
   }, [manifest, atlasUrl])
 
-  useEffect(() => { stageRef.current?.previewEdits(preview) }, [preview])
+  useEffect(() => { if (stageRef.current) show(stageRef.current, preview, latest.current.onError) }, [preview])
   useEffect(() => { drivingRef.current?.set({ headYaw }) }, [headYaw, manifest])
 
   return (
@@ -83,4 +83,13 @@ export function FigureStage({ manifest, atlasUrl, preview, headYaw, pickable, on
       }}
     />
   )
+}
+
+/** Puts `preview` on the stage; one it refuses (an addition it cannot draw) is told, not thrown. */
+function show(stage: Anime25DStage<Anime25DBasicFigure>, preview: Anime25DEditPreview | null, onError: (error: unknown) => void) {
+  try {
+    stage.previewEdits(preview)
+  } catch (error) {
+    onError(error)
+  }
 }

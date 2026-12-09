@@ -24,7 +24,7 @@ sha2 = "0.10"
 # The one program that applies an edit record (MIT, in the player's repository): the package the
 # studio saves is the package the site or any other host makes of the same record. Pinned with the
 # `player` submodule, to the same commit.
-myriad-figure-edit = { git = "https://github.com/Myriad-You/myriad-figure-player", rev = "aee2083" }
+myriad-figure-edit = { git = "https://github.com/Myriad-You/myriad-figure-player", rev = "585dae3" }
 
 [dev-dependencies]
 tempfile = "3"
