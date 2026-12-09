@@ -11,6 +11,7 @@ import { FigureStage } from './FigureStage'
 import type { BrushTool } from './Brush'
 import { AddedPieces } from './AddedPieces'
 import { BrushOverlay, BrushPanel, maskSize } from './Brush'
+import { hasAnchors, JointsOverlay, JointsPanel, placeMissing, skeletonOf } from './Joints'
 import { useAddedPreview } from './addedPreview'
 import { MotionField, movesAs } from './MotionField'
 import { PieceThumb } from './PieceThumb'
@@ -94,6 +95,8 @@ export function App({ host }: { host: StudioHost }) {
   const [brushTool, setBrushTool] = useState<BrushTool | null>(null)
   const brushMask = useRef<HTMLCanvasElement>(null)
   const [painted, setPainted] = useState(0)
+  /** Whether the skeleton's joints are shown to be put right. */
+  const [jointsOpen, setJointsOpen] = useState(false)
 
   const fail = useCallback((error: unknown) => setNotes([copy.failed(error instanceof Error ? error.message : String(error))]), [])
 
@@ -107,6 +110,19 @@ export function App({ host }: { host: StudioHost }) {
   }, [opened])
 
   const rows = useMemo(() => (opened ? pieceRows(opened.base.playback) : []), [opened])
+  const skeleton = useMemo(() => (opened ? skeletonOf(opened.base.playback) : {}), [opened])
+
+  /** Puts joint `name` at `point`, or back where the package has it (null). */
+  const putJoint = useCallback((name: string, point: [number, number] | null) => {
+    edits.current += 1
+    setTrial(null)
+    setDraft(draft => {
+      const joints = { ...draft.joints }
+      if (point) joints[name] = point
+      else delete joints[name]
+      return { ...draft, joints: Object.keys(joints).length > 0 ? joints : undefined }
+    })
+  }, [])
   const savedRecord = opened?.shown.playback.editRecord
 
   /** Shows `figure`; `resume`: with the draft left unsaved on it, when it is opened (not when its version changes). */
@@ -127,6 +143,7 @@ export function App({ host }: { host: StudioHost }) {
     setTrial(null)
     setBrushTool(null)
     setPainted(0)
+    setJointsOpen(false)
     const baseRows = pieceRows(base.playback)
     const saved = draftFrom(shown.playback.editRecord, baseRows)
     let left = resume && baseId !== null ? leftDraft(figure, base.id, baseRows) : null
@@ -322,7 +339,9 @@ export function App({ host }: { host: StudioHost }) {
             onError={fail}
             overlay={brushTool && opened && showing === 'draft'
               ? <BrushOverlay mask={brushMask} size={maskSize(opened.base.playback)} tool={brushTool} onPainted={() => setPainted(count => count + 1)} />
-              : undefined}
+              : jointsOpen && opened && showing === 'draft'
+                ? <JointsOverlay size={maskSize(opened.base.playback)} at={{ ...skeleton, ...draft.joints }} moved={new Set(Object.keys(draft.joints ?? {}))} onMove={putJoint} />
+                : undefined}
           />
         )}
         {opened && (
@@ -421,12 +440,37 @@ export function App({ host }: { host: StudioHost }) {
                     onClick={() => {
                       // The mask is painted on the figure at rest, as the step places it.
                       setHeadYaw(0)
+                      setJointsOpen(false)
                       setBrushTool({ radius: 12, erase: false })
                       setShowing('draft')
                       setTrial(null)
                     }}
                   >
                     {copy.brushStart}
+                  </button>
+                ))}
+
+            {opened.editable && !saving && !trying && !brushTool && hasAnchors(opened.base.playback) && (jointsOpen
+              ? (
+                  <JointsPanel
+                    found={skeleton}
+                    moved={draft.joints ?? {}}
+                    onPlace={name => putJoint(name, placeMissing(name, { ...skeleton, ...draft.joints }, maskSize(opened.base.playback)))}
+                    onRestore={name => putJoint(name, null)}
+                    onClose={() => setJointsOpen(false)}
+                  />
+                )
+              : (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      setJointsOpen(true)
+                      setShowing('draft')
+                      setTrial(null)
+                    }}
+                  >
+                    {copy.jointsStart(Object.keys(draft.joints ?? {}).length)}
                   </button>
                 ))}
 
