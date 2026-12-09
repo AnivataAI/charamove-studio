@@ -5,14 +5,18 @@
 //! order (`figures.json`); the last is the one shown. An edited package names the package it was
 //! made on (`editBase`, docs/edit-record.md), which is kept with it.
 //!
+//! The images a record names (`add`'s picture, `assign`'s mask) are kept by their SHA-256 under
+//! `images/<hash>.png`, as long as the records that name them: never removed.
+//!
 //! A trial (a record tried before saving) is kept under `trials/<id>/`, which is emptied each time
 //! the library opens: nothing names it, and saving makes the same package again.
 
+use std::borrow::Cow;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use myriad_figure_edit::{EditError, EditRecord, Outcome};
+use myriad_figure_edit::{EditError, EditRecord, Images, Outcome, PartMotion, image_id};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -82,6 +86,43 @@ pub struct Tried {
     pub outcomes: Vec<Outcome>,
 }
 
+/// An image kept for a record, as the page places it.
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct KeptImage {
+    pub hash: String,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// A piece taken out of a package, ready to be added to another (docs/edit-record.md §4.8).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Taken {
+    pub image: KeptImage,
+    pub x: f64,
+    pub y: f64,
+    pub role: String,
+    pub motion: Option<PartMotion>,
+    pub mount: Option<String>,
+    pub label: Option<String>,
+}
+
+/// The library's image store, as the edit program reads it.
+struct Store<'a>(&'a Path);
+
+impl Images for Store<'_> {
+    fn png(&self, hash: &str) -> Option<Cow<'_, [u8]>> {
+        if !is_package_id(hash) {
+            return None;
+        }
+        fs::read(self.0.join(format!("{hash}.png"))).ok().map(Cow::Owned)
+    }
+}
+
+/// The largest side an image of a record may have (docs/edit-record.md §1).
+const MAX_IMAGE_SIDE: u32 = 8192;
+
 pub struct Library {
     root: PathBuf,
     /// Held while `figures.json` is read and written.
@@ -91,6 +132,7 @@ pub struct Library {
 impl Library {
     pub fn open(root: PathBuf) -> Result<Self, String> {
         fs::create_dir_all(root.join("packages")).map_err(|error| format!("cannot make the library: {error}"))?;
+        fs::create_dir_all(root.join("images")).map_err(|error| format!("cannot make the library: {error}"))?;
         let _ = fs::remove_dir_all(root.join("trials"));
         fs::create_dir_all(root.join("trials")).map_err(|error| format!("cannot make the library: {error}"))?;
         Ok(Self { root, figures: Mutex::new(()) })
@@ -189,6 +231,75 @@ impl Library {
         Ok(figure)
     }
 
+    /// Takes in a picture (PNG, JPEG or WebP) for an `add` step: as 8-bit RGBA, cut to what is not
+    /// clear, kept by its hash. Also where it was cut from in the file, so it can be placed as drawn.
+    pub fn import_image(&self, path: &Path) -> Result<(KeptImage, u32, u32), String> {
+        let picture = image::ImageReader::open(path)
+            .and_then(|reader| reader.with_guessed_format())
+            .map_err(|error| error.to_string())?
+            .decode()
+            .map_err(|error| format!("cannot read the picture: {error}"))?
+            .to_rgba8();
+        let (width, height) = picture.dimensions();
+        let opaque = |x: u32, y: u32| picture.get_pixel(x, y)[3] > 0;
+        let rows: Vec<u32> = (0..height).filter(|&y| (0..width).any(|x| opaque(x, y))).collect();
+        let columns: Vec<u32> = (0..width).filter(|&x| (0..height).any(|y| opaque(x, y))).collect();
+        let (Some(&top), Some(&bottom), Some(&left), Some(&right)) = (rows.first(), rows.last(), columns.first(), columns.last())
+        else {
+            return Err("the picture is clear all over".into());
+        };
+        let cut = image::imageops::crop_imm(&picture, left, top, right - left + 1, bottom - top + 1).to_image();
+        if cut.width() > MAX_IMAGE_SIDE || cut.height() > MAX_IMAGE_SIDE {
+            return Err(format!("the picture is larger than {MAX_IMAGE_SIDE} pixels on a side"));
+        }
+        let mut png = Vec::new();
+        image::ImageEncoder::write_image(
+            image::codecs::png::PngEncoder::new(&mut png),
+            cut.as_raw(),
+            cut.width(),
+            cut.height(),
+            image::ExtendedColorType::Rgba8,
+        )
+        .map_err(|error| error.to_string())?;
+        Ok((self.keep_image(&png, cut.width(), cut.height())?, left, top))
+    }
+
+    /// Takes `target` out of package `id`, to add it to a figure (docs/edit-record.md §4.8).
+    pub fn take(&self, id: &str, target: &str) -> Result<Taken, String> {
+        let (manifest, atlas) = (self.manifest(id)?, self.atlas(id)?);
+        let taken = myriad_figure_edit::extract(&manifest, &atlas, target).map_err(edit_refused)?.ok_or("no such piece")?;
+        let (width, height) = png_size(&taken.png).ok_or("the piece's picture is not a PNG")?;
+        Ok(Taken {
+            image: self.keep_image(&taken.png, width, height)?,
+            x: taken.x,
+            y: taken.y,
+            role: taken.role,
+            motion: taken.motion,
+            mount: taken.mount,
+            label: taken.label,
+        })
+    }
+
+    /// An image a record names, by its hash.
+    pub fn image(&self, hash: &str) -> Result<Vec<u8>, String> {
+        Store(&self.root.join("images")).png(hash).map(Cow::into_owned).ok_or_else(|| format!("image {hash} is not here"))
+    }
+
+    fn keep_image(&self, png: &[u8], width: u32, height: u32) -> Result<KeptImage, String> {
+        let hash = image_id(png);
+        let path = self.root.join("images").join(format!("{hash}.png"));
+        // A file already there is kept only when it is this picture: one cut short (a crash while it
+        // was written) would leave every record naming it unable to be applied.
+        if !fs::read(&path).is_ok_and(|kept| image_id(&kept) == hash) {
+            let partial = self.root.join("images").join(format!(".{hash}.{}.partial", unique()));
+            write_synced(&partial, png).and_then(|()| fs::rename(&partial, &path)).map_err(|error| {
+                let _ = fs::remove_file(&partial);
+                error.to_string()
+            })?;
+        }
+        Ok(KeptImage { hash, width, height })
+    }
+
     fn clear_trials(&self) {
         if let Ok(entries) = fs::read_dir(self.root.join("trials")) {
             for entry in entries.flatten() {
@@ -203,7 +314,9 @@ impl Library {
         let base = self.base_of(&current)?.ok_or(EDITED_ELSEWHERE)?;
         let manifest = self.manifest(&base)?;
         let atlas = self.atlas(&base)?;
-        let edited = myriad_figure_edit::apply(&manifest, &atlas, record, &base).map_err(edit_refused)?;
+        let images = self.root.join("images");
+        let edited = myriad_figure_edit::apply_with_images(&manifest, &atlas, record, &base, &Store(&images))
+            .map_err(edit_refused)?;
         Ok((edited.manifest, edited.atlas.unwrap_or(atlas), edited.outcomes))
     }
 
@@ -314,6 +427,15 @@ fn unique() -> String {
     format!("{}-{nanos}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
 }
 
+/// A PNG's width and height, from its header.
+fn png_size(png: &[u8]) -> Option<(u32, u32)> {
+    if !png.starts_with(PNG_SIGNATURE) || png.len() < 24 {
+        return None;
+    }
+    let side = |at: usize| u32::from_be_bytes([png[at], png[at + 1], png[at + 2], png[at + 3]]);
+    Some((side(16), side(20)))
+}
+
 /// The manifest, when the two files are a package the player can draw.
 fn check_package(manifest: &[u8], atlas: &[u8]) -> Result<Value, String> {
     if !atlas.starts_with(PNG_SIGNATURE) {
@@ -333,6 +455,13 @@ fn edit_refused(error: EditError) -> String {
         EditError::Edited => "the package was made by edits; its edits are saved on the package it was made on".into(),
         other => other.to_string(),
     }
+}
+
+/// Writes `bytes` to `path` and waits until they are on disk.
+fn write_synced(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut file = fs::File::create(path)?;
+    std::io::Write::write_all(&mut file, bytes)?;
+    file.sync_all()
 }
 
 #[cfg(test)]
@@ -504,6 +633,43 @@ mod tests {
         let edited: Value = serde_json::from_slice(&library.manifest(saved.figure.current()).unwrap()).unwrap();
         assert_eq!(edited["anime25dPlayback"]["editBase"], json!(figure.key));
         assert_ne!(library.atlas(saved.figure.current()).unwrap(), library.atlas(&figure.key).unwrap());
+
+        // An earring taken out of the package and worn again as a new piece.
+        let taken = library.take(&figure.key, "recovered-earwear").unwrap();
+        assert_eq!(taken.role, "earwear");
+        assert!(!library.image(&taken.image.hash).unwrap().is_empty());
+        let add: EditRecord = serde_json::from_value(json!({ "recordVersion": 1, "basis": { "sourceMasterAssetId": master }, "steps": [
+            { "op": "add", "target": "earwear:birdcage-b@l", "label": "耳饰副本", "image": taken.image.hash,
+              "x": taken.x - 60.0, "y": taken.y, "mount": "earwear", "above": "recovered-earwear", "motion": taken.motion }
+        ] })).unwrap();
+        let started = std::time::Instant::now();
+        let added = library.save(&figure.key, &add).unwrap();
+        eprintln!("added in {:?}: {:?}", started.elapsed(), added.outcomes);
+        assert_eq!(added.outcomes, [Outcome::Done]);
+        let with: Value = serde_json::from_slice(&library.manifest(added.figure.current()).unwrap()).unwrap();
+        assert!(with["anime25dPlayback"]["layers"].as_array().unwrap().iter().any(|layer| layer["name"] == "earwear:birdcage-b@l"));
+    }
+
+    #[test]
+    fn a_picture_is_taken_in_cut_to_what_is_drawn() {
+        let home = tempfile::tempdir().unwrap();
+        let library = Library::open(home.path().join("library")).unwrap();
+        let mut picture = image::RgbaImage::new(10, 8);
+        picture.put_pixel(3, 2, image::Rgba([255, 0, 0, 255]));
+        picture.put_pixel(5, 4, image::Rgba([0, 255, 0, 128]));
+        let path = home.path().join("pin.png");
+        picture.save(&path).unwrap();
+        let (kept, left, top) = library.import_image(&path).unwrap();
+        assert_eq!((kept.width, kept.height, left, top), (3, 3, 3, 2));
+        assert_eq!(image_id(&library.image(&kept.hash).unwrap()), kept.hash);
+        assert_eq!(library.import_image(&path).unwrap().0, kept, "the same picture is the same image");
+        let stored = home.path().join("library").join("images").join(format!("{}.png", kept.hash));
+        let whole = fs::read(&stored).unwrap();
+        fs::write(&stored, &whole[..whole.len() / 2]).unwrap();
+        library.import_image(&path).unwrap();
+        assert_eq!(fs::read(&stored).unwrap(), whole, "a picture cut short is written again");
+        image::RgbaImage::new(4, 4).save(&path).unwrap();
+        assert!(library.import_image(&path).is_err(), "a clear picture is refused");
     }
 
     #[test]

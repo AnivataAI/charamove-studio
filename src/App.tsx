@@ -1,13 +1,15 @@
 // The studio's one window: the figures on the left, the figure in the middle, its pieces on the
 // right. Every change is previewed at once and saved as one edit record on the figure's base.
 
-import type { Draft, MotionKind, Playback, PieceRow, Recolor } from './edits'
+import type { Draft, Playback, PieceRow, Recolor } from './edits'
 import type { Figure, Outcome, StudioHost } from './host'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { copy } from './copy'
-import { draftFrom, MOTION_KINDS, motionFor, NO_SHIFT, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, stiffer, withChange } from './edits'
+import { draftFrom, NO_SHIFT, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, withChange } from './edits'
 import { FigureStage } from './FigureStage'
+import { AddedPieces } from './AddedPieces'
+import { MotionField, movesAs } from './MotionField'
 import { PieceThumb } from './PieceThumb'
 import { current, shownIndex } from './host'
 
@@ -49,7 +51,11 @@ function leftDraft(figure: Figure, base: string, rows: readonly PieceRow[]): Dra
     const kept = JSON.parse(localStorage.getItem(draftKey(figure, base)) ?? 'null') as Draft | null
     if (!kept || typeof kept.changes !== 'object' || !Array.isArray(kept.unmatched)) return null
     const targets = new Set(rows.map(row => row.target))
-    const draft: Draft = { changes: Object.fromEntries(Object.entries(kept.changes).filter(([target]) => targets.has(target))), unmatched: kept.unmatched }
+    const draft: Draft = {
+      changes: Object.fromEntries(Object.entries(kept.changes).filter(([target]) => targets.has(target))),
+      ...(Array.isArray(kept.added) && kept.added.length > 0 ? { added: kept.added } : {}),
+      unmatched: kept.unmatched,
+    }
     // Whatever was kept must still make a record; a draft that does not is dropped.
     recordFrom(draft, rows, '')
     return draft
@@ -341,6 +347,28 @@ export function App({ host }: { host: StudioHost }) {
 
             {chosen && opened.editable && !saving && !trying && <PieceEditor row={chosen} change={draft.changes[chosen.target]} references={references} onChange={next => change(chosen.target, next)} />}
 
+            {opened.editable && !saving && !trying && (
+              <AddedPieces
+                host={host}
+                playback={opened.base.playback}
+                figures={figures}
+                added={draft.added ?? []}
+                references={rows.map(row => ({ target: row.target, name: rowName(row) }))}
+                busy={busy}
+                onChange={added => {
+                  edits.current += 1
+                  setDraft(draft => ({ ...draft, added: added.length > 0 ? added : undefined }))
+                  setShowing('draft')
+                  setTrial(null)
+                }}
+                onSize={(target, width, height) => setDraft(draft => ({
+                  ...draft,
+                  added: draft.added?.map(piece => (piece.target === target ? { ...piece, width, height } : piece)),
+                }))}
+                onError={fail}
+              />
+            )}
+
             {draft.unmatched.length > 0 && opened.editable && (
               <p className="hint">
                 {copy.unmatched(draft.unmatched.length)}
@@ -422,46 +450,5 @@ function Slider({ label, min, max, value, onChange }: { label: string, min: numb
       <input type="range" min={min} max={max} step={1} value={value} onChange={event => onChange(Number(event.target.value))} />
       <output>{value}</output>
     </label>
-  )
-}
-
-/** How a piece moves, for its line in the list. */
-function movesAs(row: PieceRow, motion: Draft['changes'][string]['motion']): string {
-  const now = motion === undefined ? row.motion ?? null : motion
-  return now === null ? '' : copy.motionKinds[now.motion]
-}
-
-function MotionField({ row, motion, onChange }: {
-  row: PieceRow
-  motion: Draft['changes'][string]['motion']
-  onChange: (motion: Draft['changes'][string]['motion']) => void
-}) {
-  const now = copy.motionNow(row.motion ? copy.motionKinds[row.motion.motion] : copy.motionNone)
-  const value = motion === undefined ? 'keep' : motion === null ? 'none' : motion.motion
-  const kinds = row.mixedParts ? [] : MOTION_KINDS
-  return (
-    <fieldset>
-      <legend>{copy.motion}</legend>
-      <select
-        value={value}
-        onChange={event => {
-          const picked = event.target.value
-          onChange(picked === 'keep' ? undefined : picked === 'none' ? null : motionFor(row, picked as MotionKind, motion ?? undefined))
-        }}
-      >
-        <option value="keep">{`${copy.motionKeep}（${now}）`}</option>
-        <option value="none">{copy.motionNone}</option>
-        {kinds.map(kind => <option key={kind} value={kind}>{copy.motionKinds[kind]}</option>)}
-      </select>
-      {row.mixedParts && <p className="hint">{copy.mixedParts}</p>}
-      {motion && motion.motion !== 'rigid' && (
-        <div className="springs">
-          <button type="button" onClick={() => onChange(stiffer(motion, -1))} disabled={motion.stiffness <= 0}>{copy.softer}</button>
-          <button type="button" onClick={() => onChange(stiffer(motion, 1))} disabled={motion.stiffness >= 1}>{copy.stiffer}</button>
-          <meter min={0} max={1} value={motion.stiffness} />
-        </div>
-      )}
-      {motion !== undefined && <p className="hint">{copy.motionLater}</p>}
-    </fieldset>
   )
 }
