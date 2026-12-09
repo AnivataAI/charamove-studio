@@ -78,7 +78,10 @@ export function FigureStage({ manifest, atlasUrl, preview, headYaw, pickable, on
     }
     const observer = new ResizeObserver(() => {
       fit()
-      setBox({ left: canvas.offsetLeft, top: canvas.offsetTop, width: canvas.offsetWidth, height: canvas.offsetHeight })
+      // Sub-pixel, as the stage lays the figure out: the overlay is to sit on it exactly.
+      const rect = canvas.getBoundingClientRect()
+      const parent = canvas.parentElement!.getBoundingClientRect()
+      setBox({ left: rect.left - parent.left, top: rect.top - parent.top, width: rect.width, height: rect.height })
     })
     observer.observe(canvas.parentElement!)
     observer.observe(canvas)

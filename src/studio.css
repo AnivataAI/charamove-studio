@@ -64,6 +64,6 @@ select { font: inherit; width: 100%; padding: 4px; }
 .added-piece img.thumb { width: 36px; height: 36px; object-fit: contain; }
 
 .stage-overlay { position: absolute; }
-.brush-mask { width: 100%; height: 100%; display: block; opacity: 0.45; cursor: crosshair; touch-action: none; }
+.brush-mask { display: block; opacity: 0.45; cursor: crosshair; touch-action: none; }
 .brush-panel { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; padding: 8px; border: 1px solid var(--line); border-radius: 8px; }
 .brush-panel h3 { margin: 0; font-size: 13px; }

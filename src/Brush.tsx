@@ -15,16 +15,17 @@ export interface BrushTool {
   erase: boolean
 }
 
-/** The package canvas's size in whole pixels: the mask's. */
-export function maskSize(playback: Playback): { width: number, height: number } {
+/** The package canvas's size (`exact`), and in whole pixels (the mask's). */
+export function maskSize(playback: Playback): { width: number, height: number, exact: { width: number, height: number } } {
   const canvas = (playback as { pixelCanvas?: { width: number, height: number } }).pixelCanvas
-  return { width: Math.ceil(canvas?.width ?? 1), height: Math.ceil(canvas?.height ?? 1) }
+  const exact = { width: canvas?.width ?? 1, height: canvas?.height ?? 1 }
+  return { width: Math.ceil(exact.width), height: Math.ceil(exact.height), exact }
 }
 
 /** The mask being painted, over the figure (one canvas pixel to one package canvas pixel). */
 export function BrushOverlay({ mask, size, tool, onPainted }: {
   mask: RefObject<HTMLCanvasElement | null>
-  size: { width: number, height: number }
+  size: ReturnType<typeof maskSize>
   tool: BrushTool
   onPainted: () => void
 }) {
@@ -59,6 +60,8 @@ export function BrushOverlay({ mask, size, tool, onPainted }: {
       className="brush-mask"
       width={size.width}
       height={size.height}
+      // One mask pixel to one canvas pixel: its whole last column and row run past the canvas's edge.
+      style={{ width: `${100 * size.width / size.exact.width}%`, height: `${100 * size.height / size.exact.height}%` }}
       onPointerDown={event => {
         if (event.button !== 0) return
         event.currentTarget.setPointerCapture(event.pointerId)
@@ -145,6 +148,9 @@ export function BrushPanel({ host, playback, atlasUrl, rows, taken, mask, painte
   const [label, setLabel] = useState('')
   const [mount, setMount] = useState(() => defaultMount('objects', playback) ?? '')
   const [working, setWorking] = useState(false)
+  /** False once the panel is gone (the figure changed while a mask was being kept). */
+  const alive = useRef(true)
+  useEffect(() => () => { alive.current = false }, [])
 
   useEffect(() => {
     const canvas = mask.current
@@ -164,7 +170,8 @@ export function BrushPanel({ host, playback, atlasUrl, rows, taken, mask, painte
   }, [painted, playback])
 
   const mounts = mountsFor(kind, playback)
-  const joinable = rows.filter(row => !row.holdsSkin)
+  // Pixels join a piece by its id or a coarse class (§4.6), not a layer of a package split the old way.
+  const joinable = rows.filter(row => !row.holdsSkin && (row.target.includes(':') || row.target === row.role))
 
   const make = async () => {
     const canvas = mask.current
@@ -174,6 +181,7 @@ export function BrushPanel({ host, playback, atlasUrl, rows, taken, mask, painte
       const cut = await cutMask(canvas)
       if (!cut) return
       const { image, left, top } = await host.keepPicture(cut.png)
+      if (!alive.current) return
       const x = cut.x + left
       const y = cut.y + top
       if (into === 'new') {

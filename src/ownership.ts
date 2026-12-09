@@ -33,8 +33,9 @@ export function rankSources(playback: Playback, points: readonly { x: number, y:
     if (x === undefined || y === undefined || !w || !h || !atlas) return
     const x0 = Math.round(atlas.x * atlasSize.width)
     const y0 = Math.round(atlas.y * atlasSize.height)
-    const x1 = Math.round((atlas.x + atlas.w) * atlasSize.width)
-    const y1 = Math.round((atlas.y + atlas.h) * atlasSize.height)
+    // As the edit program cuts it: the start rounded, then the size.
+    const x1 = x0 + Math.round(atlas.w * atlasSize.width)
+    const y1 = y0 + Math.round(atlas.h * atlasSize.height)
     let count = 0
     for (const point of points) {
       if (point.x < x || point.y < y || point.x >= x + w || point.y >= y + h) continue

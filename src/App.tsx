@@ -329,7 +329,7 @@ export function App({ host }: { host: StudioHost }) {
           <div className="stage-bar">
             <label>
               {copy.turn}
-              <input type="range" min={-1} max={1} step={0.01} value={headYaw} onChange={event => setHeadYaw(Number(event.target.value))} />
+              <input type="range" min={-1} max={1} step={0.01} value={headYaw} disabled={brushTool !== null} onChange={event => setHeadYaw(Number(event.target.value))} />
             </label>
             <span className="hint">{showing === 'trial' ? copy.showingTrial : showing === 'draft' ? copy.showingDraft : copy.showingSaved}</span>
           </div>
@@ -419,6 +419,8 @@ export function App({ host }: { host: StudioHost }) {
                     type="button"
                     disabled={busy}
                     onClick={() => {
+                      // The mask is painted on the figure at rest, as the step places it.
+                      setHeadYaw(0)
                       setBrushTool({ radius: 12, erase: false })
                       setShowing('draft')
                       setTrial(null)
@@ -466,10 +468,10 @@ export function App({ host }: { host: StudioHost }) {
             )}
 
             <div className="actions">
-              <button type="button" className="primary" disabled={busy || !dirty} onClick={save}>{saving ? copy.saving : copy.save}</button>
-              <button type="button" disabled={busy || !dirty || showing === 'trial'} onClick={tryIt}>{trying ? copy.trying : copy.tryIt}</button>
-              <button type="button" disabled={busy || !dirty} onClick={discard}>{copy.discard}</button>
-              <button type="button" disabled={busy || shownIndex(opened.figure) === 0} onClick={stepBack}>{copy.stepBack}</button>
+              <button type="button" className="primary" disabled={busy || !dirty || brushTool !== null} onClick={save}>{saving ? copy.saving : copy.save}</button>
+              <button type="button" disabled={busy || !dirty || showing === 'trial' || brushTool !== null} onClick={tryIt}>{trying ? copy.trying : copy.tryIt}</button>
+              <button type="button" disabled={busy || !dirty || brushTool !== null} onClick={discard}>{copy.discard}</button>
+              <button type="button" disabled={busy || shownIndex(opened.figure) === 0 || brushTool !== null} onClick={stepBack}>{copy.stepBack}</button>
               <button type="button" disabled={busy} onClick={exportPackage}>{copy.exportPackage}</button>
             </div>
           </>
