@@ -6,12 +6,13 @@ import type { Figure, Outcome, StudioHost } from './host'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { copy } from './copy'
-import { draftFrom, moved, NO_SHIFT, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, withChange } from './edits'
+import { draftFrom, JOINTS, moved, NO_SHIFT, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, withChange } from './edits'
 import { FigureStage } from './FigureStage'
 import type { BrushTool } from './Brush'
 import { AddedPieces } from './AddedPieces'
 import { BrushOverlay, BrushPanel, maskSize } from './Brush'
-import { hasAnchors, JointsOverlay, JointsPanel, placeMissing, skeletonOf } from './Joints'
+import { JointsOverlay, JointsPanel } from './Joints'
+import { hasAnchors, placeMissing, skeletonOf } from './skeleton'
 import { useAddedPreview } from './addedPreview'
 import { MotionField, movesAs } from './MotionField'
 import { PieceThumb } from './PieceThumb'
@@ -49,6 +50,14 @@ function draftKey(figure: Figure, base: string): string {
   return `studio-draft:${figure.key}:${base}`
 }
 
+/** Joints a kept draft puts elsewhere, those that are joints at points. */
+function keptJoints(joints: unknown): Pick<Draft, 'joints'> {
+  if (typeof joints !== 'object' || joints === null) return {}
+  const found = Object.entries(joints).filter(([name, point]) =>
+    JOINTS.includes(name) && Array.isArray(point) && point.length === 2 && point.every(value => typeof value === 'number' && Number.isFinite(value)))
+  return found.length > 0 ? { joints: Object.fromEntries(found) as Record<string, [number, number]> } : {}
+}
+
 /** The draft left unsaved last time, kept only for pieces still there. */
 function leftDraft(figure: Figure, base: string, rows: readonly PieceRow[]): Draft | null {
   try {
@@ -58,6 +67,8 @@ function leftDraft(figure: Figure, base: string, rows: readonly PieceRow[]): Dra
     const draft: Draft = {
       changes: Object.fromEntries(Object.entries(kept.changes).filter(([target]) => targets.has(target))),
       ...(Array.isArray(kept.added) && kept.added.length > 0 ? { added: kept.added } : {}),
+      ...(Array.isArray(kept.assigned) && kept.assigned.length > 0 ? { assigned: kept.assigned } : {}),
+      ...keptJoints(kept.joints),
       unmatched: kept.unmatched,
     }
     // Whatever was kept must still make a record; a draft that does not is dropped.
@@ -337,10 +348,10 @@ export function App({ host }: { host: StudioHost }) {
               }))
             } : undefined}
             onError={fail}
-            overlay={brushTool && opened && showing === 'draft'
+            overlay={brushTool && opened && showing === 'draft' && !busy
               ? <BrushOverlay mask={brushMask} size={maskSize(opened.base.playback)} tool={brushTool} onPainted={() => setPainted(count => count + 1)} />
-              : jointsOpen && opened && showing === 'draft'
-                ? <JointsOverlay size={maskSize(opened.base.playback)} at={{ ...skeleton, ...draft.joints }} moved={new Set(Object.keys(draft.joints ?? {}))} onMove={putJoint} />
+              : jointsOpen && opened && showing === 'draft' && !busy
+                ? <JointsOverlay size={maskSize(opened.base.playback).exact} at={{ ...skeleton, ...draft.joints }} moved={new Set(Object.keys(draft.joints ?? {}))} onMove={putJoint} />
                 : undefined}
           />
         )}
@@ -348,7 +359,7 @@ export function App({ host }: { host: StudioHost }) {
           <div className="stage-bar">
             <label>
               {copy.turn}
-              <input type="range" min={-1} max={1} step={0.01} value={headYaw} disabled={brushTool !== null} onChange={event => setHeadYaw(Number(event.target.value))} />
+              <input type="range" min={-1} max={1} step={0.01} value={headYaw} disabled={brushTool !== null || jointsOpen} onChange={event => setHeadYaw(Number(event.target.value))} />
             </label>
             <span className="hint">{showing === 'trial' ? copy.showingTrial : showing === 'draft' ? copy.showingDraft : copy.showingSaved}</span>
           </div>
@@ -455,7 +466,7 @@ export function App({ host }: { host: StudioHost }) {
                   <JointsPanel
                     found={skeleton}
                     moved={draft.joints ?? {}}
-                    onPlace={name => putJoint(name, placeMissing(name, { ...skeleton, ...draft.joints }, maskSize(opened.base.playback)))}
+                    onPlace={name => putJoint(name, placeMissing(name, { ...skeleton, ...draft.joints }, maskSize(opened.base.playback).exact))}
                     onRestore={name => putJoint(name, null)}
                     onClose={() => setJointsOpen(false)}
                   />
@@ -465,6 +476,8 @@ export function App({ host }: { host: StudioHost }) {
                     type="button"
                     disabled={busy}
                     onClick={() => {
+                      // The joints are where the figure is at rest.
+                      setHeadYaw(0)
                       setJointsOpen(true)
                       setShowing('draft')
                       setTrial(null)
