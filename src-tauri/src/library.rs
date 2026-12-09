@@ -285,6 +285,18 @@ impl Library {
         Store(&self.root.join("images")).png(hash).map(Cow::into_owned).ok_or_else(|| format!("image {hash} is not here"))
     }
 
+    /// A kept image decoded, for the page to preview: its width and height (little-endian u32), then
+    /// its straight 8-bit RGBA, rows top to bottom — the pixels an `add` step puts on the canvas.
+    pub fn image_rgba(&self, hash: &str) -> Result<Vec<u8>, String> {
+        let png = self.image(hash)?;
+        let decoded = image::load_from_memory_with_format(&png, image::ImageFormat::Png).map_err(|error| error.to_string())?.to_rgba8();
+        let mut bytes = Vec::with_capacity(8 + decoded.as_raw().len());
+        bytes.extend_from_slice(&decoded.width().to_le_bytes());
+        bytes.extend_from_slice(&decoded.height().to_le_bytes());
+        bytes.extend_from_slice(decoded.as_raw());
+        Ok(bytes)
+    }
+
     fn keep_image(&self, png: &[u8], width: u32, height: u32) -> Result<KeptImage, String> {
         let hash = image_id(png);
         let path = self.root.join("images").join(format!("{hash}.png"));
@@ -662,6 +674,10 @@ mod tests {
         let (kept, left, top) = library.import_image(&path).unwrap();
         assert_eq!((kept.width, kept.height, left, top), (3, 3, 3, 2));
         assert_eq!(image_id(&library.image(&kept.hash).unwrap()), kept.hash);
+        let rgba = library.image_rgba(&kept.hash).unwrap();
+        assert_eq!((&rgba[..8], rgba.len()), (&[3, 0, 0, 0, 3, 0, 0, 0][..], 8 + 3 * 3 * 4));
+        assert_eq!(&rgba[8..12], &[255, 0, 0, 255], "straight RGBA, the drawn part's top-left first");
+        assert_eq!(&rgba[8 + (2 * 3 + 2) * 4..], &[0, 255, 0, 128], "half clear, not premultiplied");
         assert_eq!(library.import_image(&path).unwrap().0, kept, "the same picture is the same image");
         let stored = home.path().join("library").join("images").join(format!("{}.png", kept.hash));
         let whole = fs::read(&stored).unwrap();

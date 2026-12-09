@@ -103,9 +103,9 @@ export function AddedPieces({ host, playback, figures, added, references, busy, 
           onChange={next => onChange(added.map((each, other) => (other === index ? next : each)))}
           onSize={(width, height) => onSize(piece.target, width, height)}
           onDrop={() => onChange(added.filter((_, other) => other !== index))}
+          onError={onError}
         />
       ))}
-      {added.length > 0 && <p className="hint">{copy.addedLater}</p>}
     </section>
   )
 }
@@ -147,7 +147,7 @@ function TakeFrom({ host, figures, onTake }: {
   )
 }
 
-function AddedEditor({ host, piece, playback, others, references, onChange, onSize, onDrop }: {
+function AddedEditor({ host, piece, playback, others, references, onChange, onSize, onDrop, onError }: {
   host: StudioHost
   piece: Added
   playback: Playback
@@ -156,6 +156,7 @@ function AddedEditor({ host, piece, playback, others, references, onChange, onSi
   onChange: (next: Added) => void
   onSize: (width: number, height: number) => void
   onDrop: () => void
+  onError: (error: unknown) => void
 }) {
   const [url, setUrl] = useState<string | null>(null)
   const kind = classOf(piece.target)
@@ -175,7 +176,9 @@ function AddedEditor({ host, piece, playback, others, references, onChange, onSi
 
   const withKind = (next: AddedClass, mount = piece.mount) => {
     const fits = mountsFor(next, playback)
-    const worn = fits.includes(mount) ? mount : defaultMount(next, playback) ?? mount
+    const worn = fits.includes(mount) ? mount : defaultMount(next, playback)
+    // A kind this figure has nowhere to wear is not taken: the step would be refused.
+    if (!worn) return onError(new Error(copy.noMount))
     onChange({ ...piece, mount: worn, target: newPieceId(next, worn, playback, others) })
   }
   const move = (dx: number, dy: number) => onChange(moved(piece, dx, dy))
