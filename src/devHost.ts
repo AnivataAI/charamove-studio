@@ -22,6 +22,8 @@ export const devHost: StudioHost = {
     return typeof base === 'string' && (await names()).includes(base) ? base : null
   },
   save: async () => { throw new Error('saving needs the desktop app') },
+  tryEdits: async () => { throw new Error('trying needs the desktop app') },
   stepBack: async () => { throw new Error('needs the desktop app') },
+  useVersion: async () => { throw new Error('needs the desktop app') },
   exportPackage: async () => { throw new Error('needs the desktop app') },
 }

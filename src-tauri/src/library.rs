@@ -4,6 +4,9 @@
 //! changed or removed: a save makes a new one. A figure is a name and the packages it has been, in
 //! order (`figures.json`); the last is the one shown. An edited package names the package it was
 //! made on (`editBase`, docs/edit-record.md), which is kept with it.
+//!
+//! A trial (a record tried before saving) is kept under `trials/<id>/`, which is emptied each time
+//! the library opens: nothing names it, and saving makes the same package again.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -18,6 +21,9 @@ use crate::package_id::{is_package_id, package_id};
 const MANIFEST: &str = "manifest.json";
 const ATLAS: &str = "atlas.png";
 const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
+/// An edited package's manifest and atlas, and what became of each step.
+type Edited = (Vec<u8>, Vec<u8>, Vec<Outcome>);
+
 const EDITED_ELSEWHERE: &str = "this figure was edited elsewhere and the package it was made on is not here";
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -49,6 +55,14 @@ pub struct Saved {
     pub outcomes: Vec<Outcome>,
 }
 
+/// A trial's result: the package to show, not part of any figure, and what became of each step.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Tried {
+    pub id: String,
+    pub outcomes: Vec<Outcome>,
+}
+
 pub struct Library {
     root: PathBuf,
     /// Held while `figures.json` is read and written.
@@ -58,6 +72,8 @@ pub struct Library {
 impl Library {
     pub fn open(root: PathBuf) -> Result<Self, String> {
         fs::create_dir_all(root.join("packages")).map_err(|error| format!("cannot make the library: {error}"))?;
+        let _ = fs::remove_dir_all(root.join("trials"));
+        fs::create_dir_all(root.join("trials")).map_err(|error| format!("cannot make the library: {error}"))?;
         Ok(Self { root, figures: Mutex::new(()) })
     }
 
@@ -73,7 +89,7 @@ impl Library {
         let manifest_bytes = fs::read(dir.join(MANIFEST)).map_err(|_| format!("no {MANIFEST} in {}", dir.display()))?;
         let atlas = fs::read(dir.join(ATLAS)).map_err(|_| format!("no {ATLAS} in {}", dir.display()))?;
         let manifest = check_package(&manifest_bytes, &atlas)?;
-        let id = self.store(&manifest_bytes, &atlas, &manifest)?;
+        let id = self.store("packages", &manifest_bytes, &atlas, &manifest)?;
         let name = dir.file_name().and_then(|name| name.to_str()).map(str::to_owned).unwrap_or_else(|| id[..8].to_owned());
         let _held = self.figures.lock().expect("library lock");
         let mut figures = self.read_figures()?;
@@ -116,14 +132,9 @@ impl Library {
     pub fn save(&self, key: &str, record: &EditRecord) -> Result<Saved, String> {
         // Saves come one at a time from the page (it waits on each); the figure is read here and
         // its new version added under the lock below.
-        let current = self.figure(key)?.current().to_owned();
-        let base = self.base_of(&current)?.ok_or(EDITED_ELSEWHERE)?;
-        let manifest = self.manifest(&base)?;
-        let atlas = self.atlas(&base)?;
-        let edited = myriad_figure_edit::apply(&manifest, &atlas, record, &base).map_err(edit_refused)?;
-        let atlas = edited.atlas.unwrap_or(atlas);
-        let value: Value = serde_json::from_slice(&edited.manifest).map_err(|error| error.to_string())?;
-        let id = self.store(&edited.manifest, &atlas, &value)?;
+        let (manifest, atlas, outcomes) = self.edit(key, record)?;
+        let value: Value = serde_json::from_slice(&manifest).map_err(|error| error.to_string())?;
+        let id = self.store("packages", &manifest, &atlas, &value)?;
         let _held = self.figures.lock().expect("library lock");
         let mut figures = self.read_figures()?;
         let figure = figures.figures.iter_mut().find(|figure| figure.key == key).ok_or("no such figure")?;
@@ -132,7 +143,42 @@ impl Library {
         }
         let figure = figure.clone();
         self.write_figures(&figures)?;
-        Ok(Saved { figure, outcomes: edited.outcomes })
+        Ok(Saved { figure, outcomes })
+    }
+
+    /// What saving `record` would make, kept as a trial and not added to the figure: so a place
+    /// or a motion, which the player does not preview, can be seen before saving.
+    pub fn try_record(&self, key: &str, record: &EditRecord) -> Result<Tried, String> {
+        let (manifest, atlas, outcomes) = self.edit(key, record)?;
+        let value: Value = serde_json::from_slice(&manifest).map_err(|error| error.to_string())?;
+        let id = self.store("trials", &manifest, &atlas, &value)?;
+        Ok(Tried { id, outcomes })
+    }
+
+    /// Shows the figure's version `id` again, as a new latest version: no version is dropped.
+    pub fn use_version(&self, key: &str, id: &str) -> Result<Figure, String> {
+        let _held = self.figures.lock().expect("library lock");
+        let mut figures = self.read_figures()?;
+        let figure = figures.figures.iter_mut().find(|figure| figure.key == key).ok_or("no such figure")?;
+        if !figure.versions.iter().any(|version| version == id) {
+            return Err("not a version of this figure".into());
+        }
+        if figure.current() != id {
+            figure.versions.push(id.to_owned());
+        }
+        let figure = figure.clone();
+        self.write_figures(&figures)?;
+        Ok(figure)
+    }
+
+    /// The whole `record` applied to the figure's base: the manifest, the atlas and the outcomes.
+    fn edit(&self, key: &str, record: &EditRecord) -> Result<Edited, String> {
+        let current = self.figure(key)?.current().to_owned();
+        let base = self.base_of(&current)?.ok_or(EDITED_ELSEWHERE)?;
+        let manifest = self.manifest(&base)?;
+        let atlas = self.atlas(&base)?;
+        let edited = myriad_figure_edit::apply(&manifest, &atlas, record, &base).map_err(edit_refused)?;
+        Ok((edited.manifest, edited.atlas.unwrap_or(atlas), edited.outcomes))
     }
 
     /// Shows the package the figure was before its last save; that one is kept.
@@ -182,17 +228,20 @@ impl Library {
         if !is_package_id(id) {
             return Err("not a package id".into());
         }
-        fs::read(self.root.join("packages").join(id).join(file)).map_err(|_| format!("package {id} is missing its {file}"))
+        fs::read(self.root.join("packages").join(id).join(file))
+            .or_else(|_| fs::read(self.root.join("trials").join(id).join(file)))
+            .map_err(|_| format!("package {id} is missing its {file}"))
     }
 
     /// Keeps the package under its id; one already kept is left as it is.
-    fn store(&self, manifest_bytes: &[u8], atlas: &[u8], manifest: &Value) -> Result<String, String> {
+    /// Keeps a package on `shelf` (`packages` or `trials`) unless it is already kept for good.
+    fn store(&self, shelf: &str, manifest_bytes: &[u8], atlas: &[u8], manifest: &Value) -> Result<String, String> {
         let id = package_id(atlas, manifest);
-        let dir = self.root.join("packages").join(&id);
-        if dir.is_dir() {
+        let dir = self.root.join(shelf).join(&id);
+        if dir.is_dir() || self.root.join("packages").join(&id).is_dir() {
             return Ok(id);
         }
-        let partial = self.root.join("packages").join(format!(".{id}.{}.partial", unique()));
+        let partial = self.root.join(shelf).join(format!(".{id}.{}.partial", unique()));
         fs::create_dir_all(&partial).map_err(|error| error.to_string())?;
         let written = fs::write(partial.join(ATLAS), atlas)
             .and_then(|()| fs::write(partial.join(MANIFEST), manifest_bytes))
@@ -353,6 +402,25 @@ mod tests {
         assert!(library.export(back.current(), home.path(), "  ").unwrap().ends_with("figure"));
         assert!(library.export("not-an-id", home.path(), "x").is_err());
         assert!(!home.path().join("x").exists(), "nothing is made for a package that is not there");
+    }
+
+    #[test]
+    fn a_trial_is_shown_not_kept_and_any_version_can_be_shown_again() {
+        let home = tempfile::tempdir().unwrap();
+        package(&home.path().join("Mira"));
+        let library = Library::open(home.path().join("library")).unwrap();
+        let figure = library.import(&home.path().join("Mira")).unwrap();
+        let steps = record(json!([{ "op": "order", "target": "face", "above": "earwear" }]));
+        let tried = library.try_record(&figure.key, &steps).unwrap();
+        assert_eq!(library.figures().unwrap()[0].versions, std::slice::from_ref(&figure.key), "a trial is no version");
+        assert!(library.manifest(&tried.id).is_ok());
+        let saved = library.save(&figure.key, &steps).unwrap();
+        assert_eq!(saved.figure.current(), tried.id, "saving makes the package tried");
+        let again = library.use_version(&figure.key, &figure.key).unwrap();
+        assert_eq!(again.versions, [figure.key.clone(), tried.id.clone(), figure.key.clone()]);
+        assert!(library.use_version(&figure.key, &"0".repeat(64)).is_err());
+        let reopened = Library::open(home.path().join("library")).unwrap();
+        assert!(reopened.manifest(&tried.id).is_ok(), "the saved one is kept for good");
     }
 
     #[test]
