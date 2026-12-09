@@ -7,23 +7,24 @@ import { useEffect, useRef } from 'react'
 
 const SIZE = 36
 
-/** One loaded image per atlas URL, shared by every thumbnail of a package. */
-const images = new Map<string, Promise<HTMLImageElement>>()
+/**
+ * The atlas the thumbnails are cut from, loaded once for all of a package's rows. Only the one in
+ * use is kept: a decoded atlas can be hundreds of megabytes, and each opening gets a new URL.
+ */
+let held: { url: string, image: Promise<HTMLImageElement> } | null = null
 
 function image(url: string): Promise<HTMLImageElement> {
-  let found = images.get(url)
-  if (!found) {
-    found = new Promise((resolve, reject) => {
+  if (held?.url !== url) {
+    const loading = new Promise<HTMLImageElement>((resolve, reject) => {
       const img = new Image()
       img.onload = () => resolve(img)
       img.onerror = () => reject(new Error('atlas'))
       img.src = url
     })
-    images.set(url, found)
-    // Keep only the atlases of the last few packages shown.
-    if (images.size > 4) images.delete(images.keys().next().value!)
+    loading.catch(() => { if (held?.url === url) held = null })
+    held = { url, image: loading }
   }
-  return found
+  return held.image
 }
 
 interface Cut { x: number, y: number, w: number, h: number }
@@ -62,8 +63,7 @@ export function PieceThumb({ playback, atlasUrl, layers, recolor, removed }: {
         const cut = layer.atlas!
         context.drawImage(
           img,
-          Math.round(cut.x * img.naturalWidth), Math.round(cut.y * img.naturalHeight),
-          Math.round(cut.w * img.naturalWidth), Math.round(cut.h * img.naturalHeight),
+          cut.x * img.naturalWidth, cut.y * img.naturalHeight, cut.w * img.naturalWidth, cut.h * img.naturalHeight,
           offsetX + ((layer.x ?? 0) - left) * scale, offsetY + ((layer.y ?? 0) - top) * scale,
           layer.w! * scale, layer.h! * scale,
         )

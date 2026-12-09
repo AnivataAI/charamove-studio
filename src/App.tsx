@@ -49,7 +49,10 @@ function leftDraft(figure: Figure, base: string, rows: readonly PieceRow[]): Dra
     const kept = JSON.parse(localStorage.getItem(draftKey(figure, base)) ?? 'null') as Draft | null
     if (!kept || typeof kept.changes !== 'object' || !Array.isArray(kept.unmatched)) return null
     const targets = new Set(rows.map(row => row.target))
-    return { changes: Object.fromEntries(Object.entries(kept.changes).filter(([target]) => targets.has(target))), unmatched: kept.unmatched }
+    const draft: Draft = { changes: Object.fromEntries(Object.entries(kept.changes).filter(([target]) => targets.has(target))), unmatched: kept.unmatched }
+    // Whatever was kept must still make a record; a draft that does not is dropped.
+    recordFrom(draft, rows, '')
+    return draft
   } catch {
     return null
   }
@@ -93,7 +96,8 @@ export function App({ host }: { host: StudioHost }) {
   const rows = useMemo(() => (opened ? pieceRows(opened.base.playback) : []), [opened])
   const savedRecord = opened?.shown.playback.editRecord
 
-  const show = useCallback(async (figure: Figure) => {
+  /** Shows `figure`; `resume`: with the draft left unsaved on it, when it is opened (not when its version changes). */
+  const show = useCallback(async (figure: Figure, resume = false) => {
     const id = current(figure)
     const baseId = await host.editBase(id)
     const shown = await load(host, id)
@@ -110,9 +114,14 @@ export function App({ host }: { host: StudioHost }) {
     setTrial(null)
     const baseRows = pieceRows(base.playback)
     const saved = draftFrom(shown.playback.editRecord, baseRows)
-    const left = baseId === null ? null : leftDraft(figure, base.id, baseRows)
-    const unsaved = left !== null && !sameDraft(left, saved, baseRows)
-    setDraft(unsaved ? left : saved)
+    let left = resume && baseId !== null ? leftDraft(figure, base.id, baseRows) : null
+    let unsaved = false
+    try {
+      unsaved = left !== null && !sameDraft(left, saved, baseRows)
+    } catch {
+      left = null
+    }
+    setDraft(unsaved && left ? left : saved)
     setShowing(unsaved ? 'draft' : 'saved')
     setNotes(unsaved ? [copy.draftLeft] : [])
   }, [host])
@@ -134,7 +143,7 @@ export function App({ host }: { host: StudioHost }) {
     const figure = await host.importPackage(path)
     setFigures(await host.figures())
     setNotes([])
-    await show(figure)
+    await show(figure, true)
   })
 
   /** Counts the draft's changes, so a trial finished after another change is dropped. */
@@ -155,8 +164,12 @@ export function App({ host }: { host: StudioHost }) {
   useEffect(() => {
     if (!opened?.editable) return
     const key = draftKey(opened.figure, opened.base.id)
-    if (dirty) localStorage.setItem(key, JSON.stringify(draft))
-    else localStorage.removeItem(key)
+    try {
+      if (dirty) localStorage.setItem(key, JSON.stringify(draft))
+      else localStorage.removeItem(key)
+    } catch {
+      // Storage full or off: the draft lives only while the window is open.
+    }
   }, [opened, draft, dirty])
 
   const save = () => run(async () => {
@@ -204,6 +217,7 @@ export function App({ host }: { host: StudioHost }) {
     setDraft(draftFrom(savedRecord, rows))
     setShowing('saved')
     setTrial(null)
+    setNotes([])
   }
 
   const stepBack = () => run(async () => {
@@ -247,7 +261,7 @@ export function App({ host }: { host: StudioHost }) {
                 type="button"
                 className={figure.key === opened?.figure.key ? 'figure chosen' : 'figure'}
                 disabled={busy}
-                onClick={() => run(() => show(figure))}
+                onClick={() => run(() => show(figure, true))}
               >
                 {figure.name}
                 <span className="versions">{figure.versions.length > 1 ? `v${shownIndex(figure) + 1}/${figure.versions.length}` : ''}</span>
