@@ -6,7 +6,7 @@ import type { Figure, Outcome, StudioHost } from './host'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { copy } from './copy'
-import { draftFrom, NO_SHIFT, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, withChange } from './edits'
+import { draftFrom, moved, NO_SHIFT, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, withChange } from './edits'
 import { FigureStage } from './FigureStage'
 import { AddedPieces } from './AddedPieces'
 import { useAddedPreview } from './addedPreview'
@@ -303,6 +303,14 @@ export function App({ host }: { host: StudioHost }) {
             headYaw={headYaw}
             pickable={pickable}
             onPick={layer => setSelected(layer === null ? null : rowOfLayer(rows, layer)?.target ?? null)}
+            onMoveAddition={showing === 'draft' && opened?.editable ? (target, x, y) => {
+              edits.current += 1
+              setTrial(null)
+              setDraft(draft => ({
+                ...draft,
+                added: draft.added?.map(piece => (piece.target === target ? moved(piece, x - piece.x, y - piece.y) : piece)),
+              }))
+            } : undefined}
             onError={fail}
           />
         )}
