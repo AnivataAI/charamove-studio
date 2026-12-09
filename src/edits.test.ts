@@ -132,6 +132,7 @@ test('how a piece moves reads back as the change it was; one that names nothing 
   assert.deepEqual(draft.changes['topwear:bow'], { motion: sway })
   assert.deepEqual(draft.unmatched, [])
   assert.deepEqual(recordFrom(draft, rows, 'p'), stored)
+  assert.ok(sameDraft(draft, draftFrom(JSON.parse(JSON.stringify(recordFrom(draft, rows, 'p'))), rows), rows))
   const gone = { op: 'motion' as const, target: 'headwear:gone', motion: null }
   assert.deepEqual(draftFrom({ ...stored, steps: [gone] }, rows).unmatched, [gone])
 })
@@ -149,7 +150,26 @@ test('picking a motion keeps the part\'s own anchor and bone; a new one hangs fr
   assert.equal(ear.motion?.motion, 'dangle')
   assert.deepEqual(motionFor(ear, 'dangle'), ear.motion, 'the same kind keeps its springs')
   assert.deepEqual(motionFor(ear, 'flutter'), { motion: 'flutter', anchor: [120, 205], bone: 'head', material: 'metal', stiffness: 0.2, weight: 0.25 })
-  assert.deepEqual(motionFor(neck, 'sway'), { motion: 'sway', anchor: [25, 20], bone: 'neck', material: 'cloth', stiffness: 0.5, weight: 0.5 })
+  assert.deepEqual(motionFor(neck, 'sway'), { motion: 'sway', anchor: [25, 20], bone: 'chest', material: 'cloth', stiffness: 0.5, weight: 0.5 })
+  assert.equal(motionFor(ear, 'dangle', { ...ear.motion!, stiffness: 0.3 }).stiffness, 0.3, 'the draft\'s springs stay')
   assert.equal(stiffer(motionFor(neck, 'sway'), 1).stiffness, 0.65)
   assert.equal(stiffer({ ...sway, stiffness: 0.1 }, -1).stiffness, 0)
+})
+
+test('pieces of one kind without labels are numbered', () => {
+  const rows = pieceRows({ version: 9, layers: [
+    { name: 'earwear:a', role: 'earwear', piece: 'earwear:a' },
+    { name: 'earwear:b', role: 'earwear', piece: 'earwear:b' },
+  ], pieces: { pieces: [{ id: 'earwear:a', kind: 'accessory' }, { id: 'earwear:b', kind: 'accessory' }] } })
+  assert.deepEqual(rows.map(row => row.ordinal), [1, 2])
+})
+
+test('moving parts that hang from different places are not given one motion', () => {
+  const part = { motion: 'dangle' as const, bone: 'head', material: 'metal', stiffness: 0.7, weight: 0.6 }
+  const [both] = pieceRows({ version: 7, layers: [
+    { name: 'earwear', role: 'earwear', x: 0, y: 0, w: 10, h: 10 },
+    { name: 'recovered-earwear', role: 'earwear', x: 50, y: 0, w: 10, h: 10 },
+  ], partProfile: { parts: [{ ...part, layer: 'earwear', anchor: [5, 0] }, { ...part, layer: 'recovered-earwear', anchor: [55, 0] }] } })
+  assert.equal(both.mixedParts, true)
+  assert.deepEqual(both.hangsFrom, [5, 0], 'a new part hangs from the first layer, as the edit program makes it')
 })

@@ -7,8 +7,10 @@ import { invoke } from '@tauri-apps/api/core'
 export interface Figure {
   key: string
   name: string
-  /** The packages it has been, oldest first; the last is shown. */
+  /** The packages it has been, oldest first, each once. */
   versions: string[]
+  /** Which of them is shown; the last when absent. */
+  shown?: number
 }
 
 export type Outcome = { status: 'done' } | { status: 'skipped', reason: string }
@@ -45,8 +47,13 @@ export interface StudioHost {
   exportPackage(id: string, dir: string, name: string): Promise<string>
 }
 
+export function shownIndex(figure: Figure): number {
+  const { shown, versions } = figure
+  return shown !== undefined && shown < versions.length ? shown : versions.length - 1
+}
+
 export function current(figure: Figure): string {
-  return figure.versions[figure.versions.length - 1]
+  return figure.versions[shownIndex(figure)]
 }
 
 /** The desktop shell's host (src-tauri). */

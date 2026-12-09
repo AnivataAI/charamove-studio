@@ -32,13 +32,32 @@ pub struct Figure {
     /// Stays the same while its packages change: the id of the package it was opened from.
     pub key: String,
     pub name: String,
-    /// The packages it has been, oldest first; never empty.
+    /// The packages it has been, oldest first, each once; never empty. None is ever dropped.
     pub versions: Vec<String>,
+    /// Which of them is shown; the last when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shown: Option<usize>,
 }
 
 impl Figure {
     pub fn current(&self) -> &str {
-        self.versions.last().expect("a figure has a package")
+        self.versions.get(self.shown_index()).expect("a figure has a package")
+    }
+
+    fn shown_index(&self) -> usize {
+        self.shown.filter(|&index| index < self.versions.len()).unwrap_or(self.versions.len() - 1)
+    }
+
+    /// Shows package `id`, adding it as the newest version when it is not one yet.
+    fn show(&mut self, id: &str) {
+        let index = match self.versions.iter().position(|version| version == id) {
+            Some(index) => index,
+            None => {
+                self.versions.push(id.to_owned());
+                self.versions.len() - 1
+            }
+        };
+        self.shown = (index + 1 != self.versions.len()).then_some(index);
     }
 }
 
@@ -97,7 +116,7 @@ impl Library {
             return Ok(found.clone());
         }
         let name = if is_package_id(&name) { format!("Figure {}", &id[..8]) } else { name };
-        let figure = Figure { key: id.clone(), name, versions: vec![id] };
+        let figure = Figure { key: id.clone(), name, versions: vec![id], shown: None };
         figures.figures.push(figure.clone());
         self.write_figures(&figures)?;
         Ok(figure)
@@ -138,11 +157,10 @@ impl Library {
         let _held = self.figures.lock().expect("library lock");
         let mut figures = self.read_figures()?;
         let figure = figures.figures.iter_mut().find(|figure| figure.key == key).ok_or("no such figure")?;
-        if figure.current() != id {
-            figure.versions.push(id);
-        }
+        figure.show(&id);
         let figure = figure.clone();
         self.write_figures(&figures)?;
+        self.clear_trials();
         Ok(Saved { figure, outcomes })
     }
 
@@ -151,11 +169,13 @@ impl Library {
     pub fn try_record(&self, key: &str, record: &EditRecord) -> Result<Tried, String> {
         let (manifest, atlas, outcomes) = self.edit(key, record)?;
         let value: Value = serde_json::from_slice(&manifest).map_err(|error| error.to_string())?;
+        // One trial at a time: an atlas each would pile up over a session.
+        self.clear_trials();
         let id = self.store("trials", &manifest, &atlas, &value)?;
         Ok(Tried { id, outcomes })
     }
 
-    /// Shows the figure's version `id` again, as a new latest version: no version is dropped.
+    /// Shows the figure's version `id` again; every version stays in the list.
     pub fn use_version(&self, key: &str, id: &str) -> Result<Figure, String> {
         let _held = self.figures.lock().expect("library lock");
         let mut figures = self.read_figures()?;
@@ -163,12 +183,18 @@ impl Library {
         if !figure.versions.iter().any(|version| version == id) {
             return Err("not a version of this figure".into());
         }
-        if figure.current() != id {
-            figure.versions.push(id.to_owned());
-        }
+        figure.show(id);
         let figure = figure.clone();
         self.write_figures(&figures)?;
         Ok(figure)
+    }
+
+    fn clear_trials(&self) {
+        if let Ok(entries) = fs::read_dir(self.root.join("trials")) {
+            for entry in entries.flatten() {
+                let _ = fs::remove_dir_all(entry.path());
+            }
+        }
     }
 
     /// The whole `record` applied to the figure's base: the manifest, the atlas and the outcomes.
@@ -182,12 +208,14 @@ impl Library {
     }
 
     /// Shows the package the figure was before its last save; that one is kept.
+    /// Shows the version before the one shown; it stays in the list, as every version does.
     pub fn step_back(&self, key: &str) -> Result<Figure, String> {
         let _held = self.figures.lock().expect("library lock");
         let mut figures = self.read_figures()?;
         let figure = figures.figures.iter_mut().find(|figure| figure.key == key).ok_or("no such figure")?;
-        if figure.versions.len() > 1 {
-            figure.versions.pop();
+        let index = figure.shown_index();
+        if index > 0 {
+            figure.shown = Some(index - 1);
         }
         let figure = figure.clone();
         self.write_figures(&figures)?;
@@ -390,8 +418,12 @@ mod tests {
         let none = library.save(&figure.key, &record(json!([]))).unwrap();
         assert_eq!(none.figure.current(), figure.key, "no change shows the base");
 
+        assert_eq!(none.figure.versions.len(), 2, "showing the base again adds no version");
+        assert_eq!(library.step_back(&figure.key).unwrap().current(), figure.key, "nothing comes before the first");
+        library.use_version(&figure.key, saved.figure.current()).unwrap();
         let back = library.step_back(&figure.key).unwrap();
-        assert_eq!(back.current(), saved.figure.current());
+        assert_eq!(back.current(), figure.key);
+        assert_eq!(back.versions, none.figure.versions, "stepping back drops no version");
         assert_eq!(library.figures().unwrap(), std::slice::from_ref(&back));
 
         let out = library.export(back.current(), home.path(), "Mira / edited").unwrap();
@@ -417,7 +449,10 @@ mod tests {
         let saved = library.save(&figure.key, &steps).unwrap();
         assert_eq!(saved.figure.current(), tried.id, "saving makes the package tried");
         let again = library.use_version(&figure.key, &figure.key).unwrap();
-        assert_eq!(again.versions, [figure.key.clone(), tried.id.clone(), figure.key.clone()]);
+        assert_eq!(again.versions, [figure.key.clone(), tried.id.clone()]);
+        assert_eq!(again.current(), figure.key);
+        library.try_record(&figure.key, &record(json!([]))).unwrap();
+        assert!(library.root.join("trials").join(&tried.id).metadata().is_err(), "only the latest trial is kept");
         assert!(library.use_version(&figure.key, &"0".repeat(64)).is_err());
         let reopened = Library::open(home.path().join("library")).unwrap();
         assert!(reopened.manifest(&tried.id).is_ok(), "the saved one is kept for good");

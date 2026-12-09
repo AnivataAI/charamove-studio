@@ -11,10 +11,10 @@ Private. It depends on two public parts of the player repository, both MIT:
 
 - **Open** a package folder (`manifest.json` + `atlas.png`), for example one exported from the site. It is kept in the app's library. A package that was already edited somewhere else (it carries `editBase`) can be edited here only when the package it was made from has been opened here too; otherwise it can be looked at and exported.
 - **Edit** its pieces: take one off, change its colour (hue, saturation, lightness), or put it in front of or behind another. Click a piece on the figure to choose it. Taking off and colour show at once in a preview; a change of place shows once saved.
-- **Save**: the whole list of changes (the edit record, see the player's `docs/edit-record.md`) is applied to the package as it was opened, and the result becomes a new version. Earlier versions are kept, and *Back to the previous version* returns to the one before.
+- **Save**: the whole list of changes (the edit record, see the player's `docs/edit-record.md`) is applied to the package as it was opened, and the result becomes a new version. Earlier versions are kept.
 - **Motion**: say how a piece moves on its own (moves with the body, sways, hangs and swings, flutters, or does not move on its own), then "too stiff" / "too soft".
 - **Try it**: the edit program makes what saving would make, shown but not kept, so a change of place or of motion (which the preview does not show) can be seen before saving.
-- **Versions**: any earlier version can be shown again; it becomes the newest, and no version is dropped.
+- **Versions**: every version a figure has been stays in its list; any of them can be shown again, and *Back to the previous version* shows the one before.
 - **Export** the version shown as a package folder.
 
 Nothing needs an account or the network.
