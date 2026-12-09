@@ -303,7 +303,7 @@ export function App({ host }: { host: StudioHost }) {
             headYaw={headYaw}
             pickable={pickable}
             onPick={layer => setSelected(layer === null ? null : rowOfLayer(rows, layer)?.target ?? null)}
-            onMoveAddition={showing === 'draft' && opened?.editable ? (target, x, y) => {
+            onMoveAddition={showing === 'draft' && opened?.editable && !busy ? (target, x, y) => {
               edits.current += 1
               setTrial(null)
               setDraft(draft => ({

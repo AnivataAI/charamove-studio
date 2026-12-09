@@ -24,6 +24,8 @@ interface Props {
 
 /** How opaque a pixel of an added piece must be for a press on it to take it (of 255). */
 const GRAB_ALPHA = 32
+/** How far (CSS pixels) the pointer must go before a press becomes a drag. */
+const DRAG_START = 3
 
 export function FigureStage({ manifest, atlasUrl, preview, headYaw, pickable, onPick, onMoveAddition, onError }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -32,7 +34,7 @@ export function FigureStage({ manifest, atlasUrl, preview, headYaw, pickable, on
   const latest = useRef({ preview, pickable, onPick, onMoveAddition, onError })
   latest.current = { preview, pickable, onPick, onMoveAddition, onError }
   /** The piece being dragged: where the press was on the canvas, and where the piece was then. */
-  const drag = useRef<{ name: string, from: { x: number, y: number }, at: { x: number, y: number }, moved: boolean, frame: number } | null>(null)
+  const drag = useRef<{ name: string, from: { x: number, y: number }, at: { x: number, y: number }, client: { x: number, y: number }, moved: boolean, frame: number, to: { x: number, y: number } | null } | null>(null)
   /** Set when a drag ends, so the click that follows does not pick a layer. */
   const dragged = useRef(false)
 
@@ -87,6 +89,8 @@ export function FigureStage({ manifest, atlasUrl, preview, headYaw, pickable, on
     return () => {
       gone = true
       cancelAnimationFrame(frame)
+      if (drag.current) cancelAnimationFrame(drag.current.frame)
+      drag.current = null
       observer.disconnect()
       stage.dispose()
       stageRef.current = null
@@ -102,11 +106,12 @@ export function FigureStage({ manifest, atlasUrl, preview, headYaw, pickable, on
       ref={canvasRef}
       className="figure-canvas"
       onPointerDown={event => {
+        dragged.current = false
         if (event.button !== 0) return
         const hit = additionAt(event.clientX, event.clientY)
         if (!hit) return
         event.currentTarget.setPointerCapture(event.pointerId)
-        drag.current = { name: hit.name, from: hit.point, at: hit.at, moved: false, frame: 0 }
+        drag.current = { name: hit.name, from: hit.point, at: hit.at, client: { x: event.clientX, y: event.clientY }, moved: false, frame: 0, to: null }
       }}
       onPointerMove={event => {
         const held = drag.current
@@ -114,15 +119,17 @@ export function FigureStage({ manifest, atlasUrl, preview, headYaw, pickable, on
           event.currentTarget.style.cursor = additionAt(event.clientX, event.clientY) ? 'grab' : ''
           return
         }
+        // A hand's tremble on a press is not a drag (canvas pixels are finer than the screen's).
+        if (!held.moved && Math.hypot(event.clientX - held.client.x, event.clientY - held.client.y) < DRAG_START) return
         const point = stageRef.current?.canvasPointAtClient(event.clientX, event.clientY)
         if (!point) return
-        const x = Math.round(held.at.x + point.x - held.from.x)
-        const y = Math.round(held.at.y + point.y - held.from.y)
-        held.moved ||= x !== held.at.x || y !== held.at.y
+        held.moved = true
+        held.to = { x: Math.round(held.at.x + point.x - held.from.x), y: Math.round(held.at.y + point.y - held.from.y) }
         event.currentTarget.style.cursor = 'grabbing'
         // One move a frame: each makes the piece's layer anew.
         cancelAnimationFrame(held.frame)
-        held.frame = requestAnimationFrame(() => latest.current.onMoveAddition?.(held.name, x, y))
+        const to = held.to
+        held.frame = requestAnimationFrame(() => latest.current.onMoveAddition?.(held.name, to.x, to.y))
       }}
       onPointerUp={event => {
         const held = drag.current
@@ -130,8 +137,15 @@ export function FigureStage({ manifest, atlasUrl, preview, headYaw, pickable, on
         drag.current = null
         dragged.current = held.moved
         event.currentTarget.style.cursor = ''
+        // Where it ends is put now, not a frame later (by when the figure may be another).
+        cancelAnimationFrame(held.frame)
+        if (held.to) latest.current.onMoveAddition?.(held.name, held.to.x, held.to.y)
       }}
-      onPointerCancel={() => { drag.current = null }}
+      onPointerCancel={event => {
+        if (drag.current) cancelAnimationFrame(drag.current.frame)
+        drag.current = null
+        event.currentTarget.style.cursor = ''
+      }}
       onClick={event => {
         if (dragged.current) {
           dragged.current = false
