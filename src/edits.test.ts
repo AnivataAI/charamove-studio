@@ -200,7 +200,7 @@ test('mounts follow the class and the layers the figure has; new ids are free an
   assert.equal(mountTarget('ears@l', playback), 'ears')
   assert.equal(mountTarget('topwear:bow', playback), 'topwear:bow')
   assert.equal(mountTarget('torso', split), 'topwear:bow', 'split into pieces, the topmost piece: a role names no layer that is one')
-  assert.equal(mountTarget('torso', { layers: [{ name: 'a', role: 'topwear', piece: 'topwear:a', z: 5 }, { name: 'b', role: 'topwear', z: 2 }] }), 'topwear:a', 'by z, not by order')
+  assert.equal(mountTarget('torso', { version: 9, layers: [{ name: 'a', role: 'topwear', piece: 'topwear:a', z: 5 }, { name: 'b', role: 'topwear', z: 2 }] }), 'topwear:a', 'by z, not by order')
   assert.equal(newPieceId('earwear', 'ears@l', playback), 'earwear:added-a@l')
   const first = { target: 'headwear:added-a', label: '', image: '', width: 0, height: 0, x: 0, y: 0, mount: 'face', place: { above: 'face' }, motion: null }
   assert.equal(newPieceId('headwear', 'face', playback, [first]), 'headwear:added-b')

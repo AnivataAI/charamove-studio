@@ -383,7 +383,7 @@ export function mountTarget(mount: string, playback: Playback): string | undefin
       const z = layer.z ?? index
       if (!top || z >= top.z) top = { layer, z }
     })
-    if (top) return top.layer.piece ?? role
+    if (top) return ((playback.version ?? 0) >= PIECES_VERSION && top.layer.piece) || role
   }
   return undefined
 }
