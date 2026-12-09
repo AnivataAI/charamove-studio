@@ -152,6 +152,12 @@ export function pieceRows(playback: Playback): PieceRow[] {
   const all = [...rows.values()]
   const parts = (playback.partProfile?.parts ?? []).filter(isMotion)
   for (const row of all) {
+    // A merged coarse row: the edit program's first layer is the first in drawing order.
+    const first = playback.layers.find(layer => row.layers.includes(layer.name))
+    if (first) {
+      row.hangsFrom = [Math.round((first.x ?? 0) + (first.w ?? 0) / 2), Math.round(first.y ?? 0)]
+      row.side = first.side ?? undefined
+    }
     const own = parts.filter(part => part.layer != null && row.layers.includes(part.layer))
     if (own.length > 0) row.motion = motionOf(own[0])
     row.mixedParts = new Set(own.map(part => `${part.bone}|${part.anchor[0]}|${part.anchor[1]}`)).size > 1
@@ -183,8 +189,8 @@ function boneOf(row: PieceRow): string {
   switch (row.role) {
     case 'headwear': case 'earwear': return 'head'
     case 'bottomwear': return 'hips'
-    case 'legwear': return left ? 'thighL' : 'thighR'
-    case 'footwear': return left ? 'footL' : 'footR'
+    case 'legwear': return row.side === undefined ? 'hips' : left ? 'thighL' : 'thighR'
+    case 'footwear': return row.side === undefined ? 'hips' : left ? 'footL' : 'footR'
     default: return 'chest' // neckwear, topwear, objects: what the player hangs any other bone from
   }
 }
