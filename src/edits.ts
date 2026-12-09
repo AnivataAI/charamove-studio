@@ -20,6 +20,7 @@ interface PlaybackLayer {
   y?: number
   w?: number
   h?: number
+  z?: number
 }
 
 /** How a moving part moves (docs/format.md §5.10, the fields a `motion` step sets). */
@@ -367,14 +368,24 @@ export function mountsFor(kind: AddedClass, playback: Playback): string[] {
 }
 
 /**
- * What a piece worn on `mount` is stacked over at first: the mount's role (a target naming every
- * layer of that role, docs/edit-record.md §2, so over all the front hair, not one lock of it), or
- * the piece it is worn on.
+ * What a piece worn on `mount` is stacked over at first: the topmost of the mount's layers, named
+ * as a step names it (docs/edit-record.md §2) — its piece, or when it has none its role, which names
+ * every layer of that role not split into pieces (so over all the front hair, not one lock of it);
+ * or the piece it is worn on.
  */
 export function mountTarget(mount: string, playback: Playback): string | undefined {
   const body = BODY_MOUNTS.find(each => each.name === mount)
   if (!body) return mount
-  return body.roles.find(role => playback.layers.some(layer => layer.role === role && (body.side === undefined || !layer.side || layer.side === body.side)))
+  for (const role of body.roles) {
+    let top: { layer: PlaybackLayer, z: number } | undefined
+    playback.layers.forEach((layer, index) => {
+      if (layer.role !== role || (body.side !== undefined && layer.side && layer.side !== body.side)) return
+      const z = layer.z ?? index
+      if (!top || z >= top.z) top = { layer, z }
+    })
+    if (top) return top.layer.piece ?? role
+  }
+  return undefined
 }
 
 /** Where a piece of `kind` is worn unless one says otherwise. */
