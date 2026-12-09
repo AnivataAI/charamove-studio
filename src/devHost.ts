@@ -29,4 +29,5 @@ export const devHost: StudioHost = {
   importImage: async () => { throw new Error('needs the desktop app') },
   imageUrl: async () => { throw new Error('needs the desktop app') },
   takePiece: async () => { throw new Error('needs the desktop app') },
+  imagePixels: async () => { throw new Error('needs the desktop app') },
 }

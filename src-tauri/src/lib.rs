@@ -92,6 +92,12 @@ async fn image_bytes(library: Shared<'_>, hash: String) -> Result<Response, Stri
     Ok(Response::new(blocking(library.inner(), move |library| library.image(&hash)).await?))
 }
 
+/// An image a record names, decoded: width and height (u32 LE), then straight RGBA.
+#[tauri::command]
+async fn image_rgba(library: Shared<'_>, hash: String) -> Result<Response, String> {
+    Ok(Response::new(blocking(library.inner(), move |library| library.image_rgba(&hash)).await?))
+}
+
 /// A piece of package `id`, taken out to be added to a figure.
 #[tauri::command]
 async fn take_piece(library: Shared<'_>, id: String, target: String) -> Result<Taken, String> {
@@ -135,6 +141,7 @@ pub fn run() {
             use_version,
             import_image,
             image_bytes,
+            image_rgba,
             take_piece,
             step_back,
             export_package,

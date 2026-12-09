@@ -241,7 +241,7 @@ export function App({ host }: { host: StudioHost }) {
   })
 
   const stagePackage = opened ? (showing === 'trial' && trial ? trial : showing === 'draft' ? opened.base : opened.shown) : null
-  const additions = useAddedPreview(host, draft.added)
+  const additions = useAddedPreview(host, draft.added, fail)
   const preview = useMemo(() => {
     const drafted = previewFrom(draft, rows, selected)
     return showing === 'draft' ? { ...drafted, added: additions } : { selected: drafted.selected }

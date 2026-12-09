@@ -67,6 +67,8 @@ export interface StudioHost {
   /** An object URL of a kept image; the caller revokes it. */
   imageUrl(hash: string): Promise<string>
   takePiece(id: string, target: string): Promise<Taken>
+  /** A kept image's straight (not premultiplied) 8-bit RGBA, rows top to bottom. */
+  imagePixels(hash: string): Promise<{ width: number, height: number, pixels: Uint8ClampedArray }>
 }
 
 export function shownIndex(figure: Figure): number {
@@ -99,4 +101,9 @@ export const desktopHost: StudioHost = {
     return URL.createObjectURL(new Blob([bytes], { type: 'image/png' }))
   },
   takePiece: (id, target) => invoke('take_piece', { id, target }),
+  imagePixels: async hash => {
+    const bytes = await invoke<ArrayBuffer>('image_rgba', { hash })
+    const size = new DataView(bytes, 0, 8)
+    return { width: size.getUint32(0, true), height: size.getUint32(4, true), pixels: new Uint8ClampedArray(bytes, 8) }
+  },
 }
