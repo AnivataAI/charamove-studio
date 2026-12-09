@@ -67,6 +67,8 @@ export interface StudioHost {
   /** An object URL of a kept image; the caller revokes it. */
   imageUrl(hash: string): Promise<string>
   takePiece(id: string, target: string): Promise<Taken>
+  /** Keeps a picture the page made (a PNG: a mask the brush painted), cut to what is drawn; `left`, `top` as importImage's. */
+  keepPicture(png: Uint8Array): Promise<{ image: KeptImage, left: number, top: number }>
   /** A kept image's straight (not premultiplied) 8-bit RGBA, rows top to bottom. */
   imagePixels(hash: string): Promise<{ width: number, height: number, pixels: Uint8ClampedArray }>
 }
@@ -101,6 +103,7 @@ export const desktopHost: StudioHost = {
     return URL.createObjectURL(new Blob([bytes], { type: 'image/png' }))
   },
   takePiece: (id, target) => invoke('take_piece', { id, target }),
+  keepPicture: png => invoke('keep_picture', { bytes: Array.from(png) }),
   imagePixels: async hash => {
     const bytes = await invoke<ArrayBuffer>('image_rgba', { hash })
     const size = new DataView(bytes, 0, 8)

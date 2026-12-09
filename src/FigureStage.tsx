@@ -4,7 +4,8 @@
 import type { Anime25DBasicFigure } from '@myriad-you/figure-player'
 import type { Anime25DEditPreview } from '@myriad-you/figure-player/workbench'
 import { Anime25DBasicDriving, Anime25DStage } from '@myriad-you/figure-player'
-import { useEffect, useRef } from 'react'
+import type { ReactNode } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 interface Props {
   /** The package's manifest, its playback inside. */
@@ -20,6 +21,8 @@ interface Props {
   /** Moves an added piece the pointer drags to (`x`, `y`), canvas pixels; absent, they are not dragged. */
   onMoveAddition?: (target: string, x: number, y: number) => void
   onError: (error: unknown) => void
+  /** Drawn over the figure, its box the canvas's (a tool painting on the figure). */
+  overlay?: ReactNode
 }
 
 /** How opaque a pixel of an added piece must be for a press on it to take it (of 255). */
@@ -27,7 +30,9 @@ const GRAB_ALPHA = 32
 /** How far (CSS pixels) the pointer must go before a press becomes a drag. */
 const DRAG_START = 3
 
-export function FigureStage({ manifest, atlasUrl, preview, headYaw, pickable, onPick, onMoveAddition, onError }: Props) {
+export function FigureStage({ manifest, atlasUrl, preview, headYaw, pickable, onPick, onMoveAddition, onError, overlay }: Props) {
+  /** Where the canvas is in its parent, for the overlay. */
+  const [box, setBox] = useState<{ left: number, top: number, width: number, height: number } | null>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const stageRef = useRef<Anime25DStage<Anime25DBasicFigure> | null>(null)
   const drivingRef = useRef<Anime25DBasicDriving | null>(null)
@@ -71,8 +76,15 @@ export function FigureStage({ manifest, atlasUrl, preview, headYaw, pickable, on
       const box = canvas.parentElement!.getBoundingClientRect()
       stage.resize(box.width, box.height, window.devicePixelRatio)
     }
-    const observer = new ResizeObserver(fit)
+    const observer = new ResizeObserver(() => {
+      fit()
+      // Sub-pixel, as the stage lays the figure out: the overlay is to sit on it exactly.
+      const rect = canvas.getBoundingClientRect()
+      const parent = canvas.parentElement!.getBoundingClientRect()
+      setBox({ left: rect.left - parent.left, top: rect.top - parent.top, width: rect.width, height: rect.height })
+    })
     observer.observe(canvas.parentElement!)
+    observer.observe(canvas)
     stageRef.current = stage
     drivingRef.current = driving
     fit()
@@ -102,59 +114,62 @@ export function FigureStage({ manifest, atlasUrl, preview, headYaw, pickable, on
   useEffect(() => { drivingRef.current?.set({ headYaw }) }, [headYaw, manifest])
 
   return (
-    <canvas
-      ref={canvasRef}
-      className="figure-canvas"
-      onPointerDown={event => {
-        dragged.current = false
-        if (event.button !== 0) return
-        const hit = additionAt(event.clientX, event.clientY)
-        if (!hit) return
-        event.currentTarget.setPointerCapture(event.pointerId)
-        drag.current = { name: hit.name, from: hit.point, at: hit.at, client: { x: event.clientX, y: event.clientY }, moved: false, frame: 0, to: null }
-      }}
-      onPointerMove={event => {
-        const held = drag.current
-        if (!held) {
-          event.currentTarget.style.cursor = additionAt(event.clientX, event.clientY) ? 'grab' : ''
-          return
-        }
-        // A hand's tremble on a press is not a drag (canvas pixels are finer than the screen's).
-        if (!held.moved && Math.hypot(event.clientX - held.client.x, event.clientY - held.client.y) < DRAG_START) return
-        const point = stageRef.current?.canvasPointAtClient(event.clientX, event.clientY)
-        if (!point) return
-        held.moved = true
-        held.to = { x: Math.round(held.at.x + point.x - held.from.x), y: Math.round(held.at.y + point.y - held.from.y) }
-        event.currentTarget.style.cursor = 'grabbing'
-        // One move a frame: each makes the piece's layer anew.
-        cancelAnimationFrame(held.frame)
-        const to = held.to
-        held.frame = requestAnimationFrame(() => latest.current.onMoveAddition?.(held.name, to.x, to.y))
-      }}
-      onPointerUp={event => {
-        const held = drag.current
-        if (!held) return
-        drag.current = null
-        dragged.current = held.moved
-        event.currentTarget.style.cursor = ''
-        // Where it ends is put now, not a frame later (by when the figure may be another).
-        cancelAnimationFrame(held.frame)
-        if (held.to) latest.current.onMoveAddition?.(held.name, held.to.x, held.to.y)
-      }}
-      onPointerCancel={event => {
-        if (drag.current) cancelAnimationFrame(drag.current.frame)
-        drag.current = null
-        event.currentTarget.style.cursor = ''
-      }}
-      onClick={event => {
-        if (dragged.current) {
+    <>
+      <canvas
+        ref={canvasRef}
+        className="figure-canvas"
+        onPointerDown={event => {
           dragged.current = false
-          return
-        }
-        const layer = stageRef.current?.pickPackageLayer(event.clientX, event.clientY, picked => latest.current.pickable(picked.name))
-        latest.current.onPick(layer?.name ?? null)
-      }}
-    />
+          if (event.button !== 0) return
+          const hit = additionAt(event.clientX, event.clientY)
+          if (!hit) return
+          event.currentTarget.setPointerCapture(event.pointerId)
+          drag.current = { name: hit.name, from: hit.point, at: hit.at, client: { x: event.clientX, y: event.clientY }, moved: false, frame: 0, to: null }
+        }}
+        onPointerMove={event => {
+          const held = drag.current
+          if (!held) {
+            event.currentTarget.style.cursor = additionAt(event.clientX, event.clientY) ? 'grab' : ''
+            return
+          }
+          // A hand's tremble on a press is not a drag (canvas pixels are finer than the screen's).
+          if (!held.moved && Math.hypot(event.clientX - held.client.x, event.clientY - held.client.y) < DRAG_START) return
+          const point = stageRef.current?.canvasPointAtClient(event.clientX, event.clientY)
+          if (!point) return
+          held.moved = true
+          held.to = { x: Math.round(held.at.x + point.x - held.from.x), y: Math.round(held.at.y + point.y - held.from.y) }
+          event.currentTarget.style.cursor = 'grabbing'
+          // One move a frame: each makes the piece's layer anew.
+          cancelAnimationFrame(held.frame)
+          const to = held.to
+          held.frame = requestAnimationFrame(() => latest.current.onMoveAddition?.(held.name, to.x, to.y))
+        }}
+        onPointerUp={event => {
+          const held = drag.current
+          if (!held) return
+          drag.current = null
+          dragged.current = held.moved
+          event.currentTarget.style.cursor = ''
+          // Where it ends is put now, not a frame later (by when the figure may be another).
+          cancelAnimationFrame(held.frame)
+          if (held.to) latest.current.onMoveAddition?.(held.name, held.to.x, held.to.y)
+        }}
+        onPointerCancel={event => {
+          if (drag.current) cancelAnimationFrame(drag.current.frame)
+          drag.current = null
+          event.currentTarget.style.cursor = ''
+        }}
+        onClick={event => {
+          if (dragged.current) {
+            dragged.current = false
+            return
+          }
+          const layer = stageRef.current?.pickPackageLayer(event.clientX, event.clientY, picked => latest.current.pickable(picked.name))
+          latest.current.onPick(layer?.name ?? null)
+        }}
+      />
+      {overlay && box && <div className="stage-overlay" style={box}>{overlay}</div>}
+    </>
   )
 }
 

@@ -86,6 +86,13 @@ async fn import_image(library: Shared<'_>, path: PathBuf) -> Result<Imported, St
     Ok(Imported { image, left, top })
 }
 
+/// Keeps a picture the page made (a mask the brush painted), cut to what is drawn.
+#[tauri::command]
+async fn keep_picture(library: Shared<'_>, bytes: Vec<u8>) -> Result<Imported, String> {
+    let (image, left, top) = blocking(library.inner(), move |library| library.import_image_bytes(&bytes)).await?;
+    Ok(Imported { image, left, top })
+}
+
 /// An image a record names, its PNG bytes.
 #[tauri::command]
 async fn image_bytes(library: Shared<'_>, hash: String) -> Result<Response, String> {
@@ -140,6 +147,7 @@ pub fn run() {
             try_edits,
             use_version,
             import_image,
+            keep_picture,
             image_bytes,
             image_rgba,
             take_piece,

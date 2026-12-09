@@ -62,3 +62,8 @@ select { font: inherit; width: 100%; padding: 4px; }
 .take-from ul { list-style: none; margin: 4px 0; padding: 0; max-height: 160px; overflow: auto; }
 .added-piece { border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
 .added-piece img.thumb { width: 36px; height: 36px; object-fit: contain; }
+
+.stage-overlay { position: absolute; }
+.brush-mask { display: block; opacity: 0.45; cursor: crosshair; touch-action: none; }
+.brush-panel { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; padding: 8px; border: 1px solid var(--line); border-radius: 8px; }
+.brush-panel h3 { margin: 0; font-size: 13px; }
