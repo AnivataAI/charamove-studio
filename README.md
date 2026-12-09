@@ -1,0 +1,39 @@
+# Myriad Figure Studio
+
+A desktop app for editing Myriad figures on your own computer. You open a figure package, change its pieces, and save it as a new package any Myriad player can draw.
+
+Private. It depends on two public parts of the player repository, both MIT:
+
+- the player (`player/`, a submodule pinned to a commit), built from source, for drawing and previewing;
+- the edit program `myriad-figure-edit`, a git dependency pinned to the same commit, for saving.
+
+## What it does (first version)
+
+- **Open** a package folder (`manifest.json` + `atlas.png`), for example one exported from the site. It is kept in the app's library.
+- **Edit** its pieces: take one off, change its colour (hue, saturation, lightness), or put it in front of or behind another. Click a piece on the figure to choose it. Taking off and colour show at once in a preview; a change of place shows once saved.
+- **Save**: the whole list of changes (the edit record, see the player's `docs/edit-record.md`) is applied to the package as it was opened, and the result becomes a new version. Earlier versions are kept, and *Back to the previous version* returns to the one before.
+- **Export** the version shown as a package folder.
+
+Nothing needs an account or the network.
+
+## How it is built
+
+- `src/`: the page (React + TypeScript). It reaches the shell only through `StudioHost` (`src/host.ts`), so the same page can sit on another host later, such as the site. `src/edits.ts` is the panel's logic as plain data (rows, draft, record, preview), with tests beside it.
+- `src-tauri/`: the shell (Tauri 2, Rust). `library.rs` keeps the packages and figures on disk; `package_id.rs` names packages.
+
+### Package names
+
+A package is kept under its id: the format's SHA-256 (`docs/format.md` §1.3), taken over the manifest as it appears in the file. The site takes the same hash after reading the manifest into its own typed form, which writes some numbers differently. So **a package from the site gets a different id here**. Bringing packages back to the site is a later step.
+
+## Working on it
+
+```bash
+npm ci
+npm run tauri dev        # the app
+npm run check            # types and the page's tests
+(cd src-tauri && cargo test)
+```
+
+`npm run dev` on its own opens the page in a browser, reading the package folders under `STUDIO_DEV_PACKAGES`, read only. It is for looking at the page while working on it; saving needs the app.
+
+To move the player forward, check out a new commit in `player/` and set the same commit on `myriad-figure-edit` in `src-tauri/Cargo.toml`.

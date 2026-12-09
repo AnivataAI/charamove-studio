@@ -1,0 +1,306 @@
+// The studio's one window: the figures on the left, the figure in the middle, its pieces on the
+// right. Every change is previewed at once and saved as one edit record on the figure's base.
+
+import type { Draft, Playback, PieceRow, Recolor } from './edits'
+import type { Figure, Outcome, StudioHost } from './host'
+import { open } from '@tauri-apps/plugin-dialog'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { copy } from './copy'
+import { draftFrom, NO_SHIFT, pieceRows, previewFrom, recordFrom, rowOfLayer, sameRecord, withChange } from './edits'
+import { FigureStage } from './FigureStage'
+import { current } from './host'
+
+/** A package as the page holds it. */
+interface Loaded {
+  id: string
+  manifest: Record<string, unknown>
+  playback: Playback
+  atlasUrl: string
+}
+
+interface Open {
+  figure: Figure
+  shown: Loaded
+  /** The package its edits are made on; the shown one when it has none. */
+  base: Loaded
+}
+
+/** Layers a piece may be placed in front of or behind, besides the pieces themselves. */
+const BODY_REFERENCES = ['front-hair', 'back-hair', 'face', 'neck']
+
+export function rowName(row: PieceRow): string {
+  const name = row.label ?? copy.roles[row.role]
+  return row.ordinal === undefined ? name : `${name} ${row.ordinal}`
+}
+
+async function load(host: StudioHost, id: string): Promise<Loaded> {
+  const [manifest, atlasUrl] = await Promise.all([host.manifest(id), host.atlasUrl(id)])
+  return { id, manifest, playback: manifest.anime25dPlayback as Playback, atlasUrl }
+}
+
+export function App({ host }: { host: StudioHost }) {
+  const [figures, setFigures] = useState<Figure[]>([])
+  const [opened, setOpened] = useState<Open | null>(null)
+  const [draft, setDraft] = useState<Draft>({ changes: {}, unmatched: [] })
+  const [showing, setShowing] = useState<'saved' | 'draft'>('saved')
+  const [selected, setSelected] = useState<string | null>(null)
+  const [headYaw, setHeadYaw] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [notes, setNotes] = useState<string[]>([])
+
+  const fail = useCallback((error: unknown) => setNotes([copy.failed(error instanceof Error ? error.message : String(error))]), [])
+
+  useEffect(() => { host.figures().then(setFigures, fail) }, [host, fail])
+
+  const rows = useMemo(() => (opened ? pieceRows(opened.base.playback) : []), [opened])
+  const savedRecord = opened?.shown.playback.editRecord
+
+  const show = useCallback(async (figure: Figure) => {
+    const id = current(figure)
+    const baseId = await host.editBase(id)
+    const shown = await load(host, id)
+    const base = baseId === id ? shown : await load(host, baseId)
+    setOpened(previous => {
+      for (const url of new Set([previous?.shown.atlasUrl, previous?.base.atlasUrl])) {
+        if (url && url !== shown.atlasUrl && url !== base.atlasUrl) URL.revokeObjectURL(url)
+      }
+      return { figure, shown, base }
+    })
+    setDraft(draftFrom(shown.playback.editRecord, pieceRows(base.playback)))
+    setShowing('saved')
+  }, [host])
+
+  const run = useCallback(async (work: () => Promise<void>) => {
+    setBusy(true)
+    try {
+      await work()
+    } catch (error) {
+      fail(error)
+    } finally {
+      setBusy(false)
+    }
+  }, [fail])
+
+  const openPackage = () => run(async () => {
+    const path = await open({ directory: true, title: copy.openHint })
+    if (typeof path !== 'string') return
+    const figure = await host.importPackage(path)
+    setFigures(await host.figures())
+    setNotes([])
+    await show(figure)
+  })
+
+  const change = (target: string, next: Draft['changes'][string] | undefined) => {
+    setDraft(draft => withChange(draft, target, next))
+    setShowing('draft')
+  }
+
+  const sourceMasterAssetId = opened?.base.manifest.sourceMasterAssetId
+  const record = opened && typeof sourceMasterAssetId === 'string' ? recordFrom(draft, rows, sourceMasterAssetId) : null
+  const dirty = record !== null && !sameRecord(savedRecord, record)
+
+  const save = () => run(async () => {
+    if (!opened || !record) return
+    setSaving(true)
+    const saved = await host.save(opened.figure.key, record).finally(() => setSaving(false))
+    setFigures(await host.figures())
+    await show(saved.figure)
+    setNotes(skips(saved.outcomes, record.steps.map(step => step.target)))
+  })
+
+  const skips = (outcomes: Outcome[], targets: string[]) => outcomes.flatMap((outcome, index) => {
+    if (outcome.status !== 'skipped') return []
+    const row = rows.find(row => row.target === targets[index])
+    return [copy.skipped(row ? rowName(row) : targets[index], copy.reasons[outcome.reason] ?? outcome.reason)]
+  })
+
+  const discard = () => {
+    if (!opened) return
+    setDraft(draftFrom(savedRecord, rows))
+    setShowing('saved')
+  }
+
+  const stepBack = () => run(async () => {
+    if (!opened) return
+    await show(await host.stepBack(opened.figure.key))
+    setFigures(await host.figures())
+    setNotes([])
+  })
+
+  const exportPackage = () => run(async () => {
+    if (!opened) return
+    const dir = await open({ directory: true })
+    if (typeof dir !== 'string') return
+    setNotes([copy.exported(await host.exportPackage(opened.shown.id, dir, opened.figure.name))])
+  })
+
+  const stagePackage = opened ? (showing === 'draft' ? opened.base : opened.shown) : null
+  const preview = useMemo(() => {
+    const drafted = previewFrom(draft, rows, selected)
+    return showing === 'draft' ? drafted : { selected: drafted.selected }
+  }, [draft, rows, selected, showing])
+  const pickable = useCallback((layer: string) => rowOfLayer(rows, layer) !== undefined, [rows])
+
+  const chosen = rows.find(row => row.target === selected) ?? null
+  const references = chosen && opened
+    ? [
+        ...rows.filter(row => row.target !== chosen.target).map(row => ({ target: row.target, name: rowName(row) })),
+        ...BODY_REFERENCES.filter(name => opened.base.playback.layers.some(layer => layer.name === name))
+          .map(name => ({ target: name, name: copy.hair[name] ?? name })),
+      ]
+    : []
+
+  return (
+    <div className="studio">
+      <aside className="figures">
+        <button type="button" className="primary" disabled={busy} onClick={openPackage}>{copy.open}</button>
+        {figures.length === 0 && <p className="hint">{copy.empty}</p>}
+        <ul>
+          {figures.map(figure => (
+            <li key={figure.key}>
+              <button
+                type="button"
+                className={figure.key === opened?.figure.key ? 'figure chosen' : 'figure'}
+                disabled={busy}
+                onClick={() => run(() => show(figure))}
+              >
+                {figure.name}
+                <span className="versions">{figure.versions.length > 1 ? `v${figure.versions.length}` : ''}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </aside>
+
+      <main className="stage">
+        {stagePackage && (
+          <FigureStage
+            key={stagePackage.id}
+            manifest={stagePackage.manifest}
+            atlasUrl={stagePackage.atlasUrl}
+            preview={preview}
+            headYaw={headYaw}
+            pickable={pickable}
+            onPick={layer => setSelected(layer === null ? null : rowOfLayer(rows, layer)?.target ?? null)}
+            onError={fail}
+          />
+        )}
+        {opened && (
+          <div className="stage-bar">
+            <label>
+              {copy.turn}
+              <input type="range" min={-1} max={1} step={0.01} value={headYaw} onChange={event => setHeadYaw(Number(event.target.value))} />
+            </label>
+            <span className="hint">{showing === 'draft' ? copy.showingDraft : copy.showingSaved}</span>
+          </div>
+        )}
+      </main>
+
+      <aside className="pieces">
+        {opened && (
+          <>
+            <h2>{copy.pieces}</h2>
+            {rows.length === 0 && <p className="hint">{copy.noPieces}</p>}
+            <ul className="piece-list">
+              {rows.map(row => {
+                const changed = draft.changes[row.target]
+                return (
+                  <li key={row.target}>
+                    <button
+                      type="button"
+                      className={row.target === selected ? 'piece chosen' : 'piece'}
+                      onClick={() => setSelected(row.target === selected ? null : row.target)}
+                    >
+                      <span className={changed?.removed ? 'name gone' : 'name'}>{rowName(row)}</span>
+                      {changed?.recolor && !changed.removed && <span className="swatch" style={{ filter: `hue-rotate(${changed.recolor.hue}deg)` }} />}
+                      {changed?.order && <span className="badge">↕</span>}
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+
+            {chosen && <PieceEditor row={chosen} change={draft.changes[chosen.target]} references={references} onChange={next => change(chosen.target, next)} />}
+
+            {draft.unmatched.length > 0 && (
+              <p className="hint">
+                {copy.unmatched(draft.unmatched.length)}
+                <button type="button" className="link" onClick={() => { setDraft({ ...draft, unmatched: [] }); setShowing('draft') }}>{copy.clearUnmatched}</button>
+              </p>
+            )}
+
+            <div className="actions">
+              <button type="button" className="primary" disabled={busy || !dirty} onClick={save}>{saving ? copy.saving : copy.save}</button>
+              <button type="button" disabled={busy || !dirty} onClick={discard}>{copy.discard}</button>
+              <button type="button" disabled={busy || opened.figure.versions.length < 2} onClick={stepBack}>{copy.stepBack}</button>
+              <button type="button" disabled={busy} onClick={exportPackage}>{copy.exportPackage}</button>
+            </div>
+          </>
+        )}
+        {notes.map(note => <p key={note} className="note">{note}</p>)}
+      </aside>
+    </div>
+  )
+}
+
+function PieceEditor({ row, change, references, onChange }: {
+  row: PieceRow
+  change: Draft['changes'][string] | undefined
+  references: { target: string, name: string }[]
+  onChange: (next: Draft['changes'][string] | undefined) => void
+}) {
+  if (row.holdsSkin) return <p className="hint">{copy.holdsSkin}</p>
+  const recolor = change?.recolor ?? NO_SHIFT
+  const setColor = (key: keyof Recolor, value: number) => onChange({ ...change, recolor: { ...recolor, [key]: value } })
+  const order = change?.order
+  const place = order === undefined ? '' : 'above' in order ? `above:${order.above}` : `below:${order.below}`
+  return (
+    <div className="piece-editor">
+      <h3>{rowName(row)}</h3>
+      <button type="button" onClick={() => onChange({ ...change, removed: !change?.removed })}>
+        {change?.removed ? copy.restore : copy.remove}
+      </button>
+      {!change?.removed && (
+        <>
+          <fieldset>
+            <legend>{copy.color}</legend>
+            <Slider label={copy.hue} min={-180} max={180} value={recolor.hue} onChange={value => setColor('hue', value)} />
+            <Slider label={copy.saturation} min={-100} max={100} value={recolor.saturation} onChange={value => setColor('saturation', value)} />
+            <Slider label={copy.lightness} min={-100} max={100} value={recolor.lightness} onChange={value => setColor('lightness', value)} />
+            <button type="button" className="link" onClick={() => onChange({ ...change, recolor: undefined })}>{copy.resetColor}</button>
+          </fieldset>
+          <fieldset>
+            <legend>{copy.place}</legend>
+            <select
+              value={place}
+              onChange={event => {
+                const [side, target] = [event.target.value.slice(0, 5), event.target.value.slice(6)]
+                onChange({ ...change, order: event.target.value === '' ? undefined : side === 'above' ? { above: target } : { below: target } })
+              }}
+            >
+              <option value="">{copy.placeNone}</option>
+              {references.map(reference => (
+                <optgroup key={reference.target} label={reference.name}>
+                  <option value={`above:${reference.target}`}>{copy.above(reference.name)}</option>
+                  <option value={`below:${reference.target}`}>{copy.below(reference.name)}</option>
+                </optgroup>
+              ))}
+            </select>
+            {order && <p className="hint">{copy.placeLater}</p>}
+          </fieldset>
+        </>
+      )}
+    </div>
+  )
+}
+
+function Slider({ label, min, max, value, onChange }: { label: string, min: number, max: number, value: number, onChange: (value: number) => void }) {
+  return (
+    <label className="slider">
+      <span>{label}</span>
+      <input type="range" min={min} max={max} step={1} value={value} onChange={event => onChange(Number(event.target.value))} />
+      <output>{value}</output>
+    </label>
+  )
+}

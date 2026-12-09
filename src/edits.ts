@@ -1,0 +1,189 @@
+// What the accessories panel edits, as data: the pieces of a package one may change, the draft of
+// changes made to them, and the edit record and player preview that draft is (docs/edit-record.md
+// in the player). No drawing and no I/O here.
+
+export const EDITABLE_ROLES = ['headwear', 'earwear', 'neckwear', 'topwear', 'bottomwear', 'legwear', 'footwear', 'objects'] as const
+export type EditableRole = (typeof EDITABLE_ROLES)[number]
+
+/** The first playback version whose layers name pieces (`piece`) and that has a piece table. */
+const PIECES_VERSION = 9
+
+/** Coarse body garments that, split the old way, hold skin too: not changed as a whole. */
+const HOLDS_SKIN: readonly string[] = ['topwear', 'bottomwear']
+
+interface PlaybackLayer {
+  name: string
+  role?: string
+  piece?: string
+}
+
+export interface Playback {
+  version?: number
+  layers: PlaybackLayer[]
+  pieces?: { pieces?: { id: string, label?: string, kind?: string }[] }
+  editRecord?: EditRecord
+  editBase?: string
+}
+
+/** One thing in the panel: a piece, or (on a package split the old way) a layer. */
+export interface PieceRow {
+  /** What a step names (docs/edit-record.md §2). */
+  target: string
+  role: EditableRole
+  /** Its own name from the package's piece table, when it has one. */
+  label?: string
+  /** 1-based among the rows of its role, when there are several. */
+  ordinal?: number
+  /** The package layers it is drawn as. */
+  layers: string[]
+  /** Split the old way with skin in it: shown, not changed. */
+  holdsSkin: boolean
+}
+
+export interface Recolor {
+  hue: number
+  saturation: number
+  lightness: number
+}
+
+export interface Change {
+  removed?: boolean
+  recolor?: Recolor
+  order?: { above: string } | { below: string }
+}
+
+/** The changes made, by target, and the steps of a loaded record that name nothing here. */
+export interface Draft {
+  changes: Record<string, Change>
+  unmatched: Step[]
+}
+
+export type Step =
+  | { op: 'remove', target: string }
+  | { op: 'recolor', target: string, hue: number, saturation: number, lightness: number }
+  | { op: 'order', target: string, above?: string, below?: string }
+  | { op: 'motion', target: string, motion: unknown }
+
+export interface EditRecord {
+  recordVersion: 1
+  basis: { sourceMasterAssetId: string }
+  steps: Step[]
+}
+
+function isEditable(role: string | undefined): role is EditableRole {
+  return (EDITABLE_ROLES as readonly string[]).includes(role ?? '')
+}
+
+/** The pieces of `playback` one may change, in the order the package draws them. */
+export function pieceRows(playback: Playback): PieceRow[] {
+  const pieces = (playback.version ?? 0) >= PIECES_VERSION
+  const table = new Map((playback.pieces?.pieces ?? []).map(piece => [piece.id, piece]))
+  const rows = new Map<string, PieceRow>()
+  for (const layer of playback.layers) {
+    if (!isEditable(layer.role)) continue
+    const piece = pieces ? layer.piece : undefined
+    if (piece !== undefined && table.get(piece)?.kind === 'body') continue
+    const target = piece ?? layer.name.split('.')[0]
+    const row = rows.get(target)
+    if (row) {
+      row.layers.push(layer.name)
+      continue
+    }
+    rows.set(target, {
+      target,
+      role: layer.role,
+      label: piece === undefined ? undefined : table.get(piece)?.label,
+      layers: [layer.name],
+      holdsSkin: piece === undefined && HOLDS_SKIN.includes(layer.role),
+    })
+  }
+  const all = [...rows.values()]
+  for (const role of EDITABLE_ROLES) {
+    const same = all.filter(row => row.role === role && row.label === undefined)
+    if (same.length > 1) same.forEach((row, index) => { row.ordinal = index + 1 })
+  }
+  return all
+}
+
+const NO_SHIFT: Recolor = { hue: 0, saturation: 0, lightness: 0 }
+
+function isShift(recolor: Recolor | undefined): recolor is Recolor {
+  return recolor !== undefined && (recolor.hue !== 0 || recolor.saturation !== 0 || recolor.lightness !== 0)
+}
+
+/** The draft a stored record is, on these rows: a target's last step of each kind stands. */
+export function draftFrom(record: EditRecord | undefined, rows: readonly PieceRow[]): Draft {
+  const targets = new Set(rows.map(row => row.target))
+  const draft: Draft = { changes: {}, unmatched: [] }
+  for (const step of record?.steps ?? []) {
+    if (!targets.has(step.target) || step.op === 'motion') {
+      draft.unmatched.push(step)
+      continue
+    }
+    const change = (draft.changes[step.target] ??= {})
+    if (step.op === 'remove') change.removed = true
+    else if (step.op === 'recolor') change.recolor = { hue: step.hue, saturation: step.saturation, lightness: step.lightness }
+    else if (step.above !== undefined) change.order = { above: step.above }
+    else if (step.below !== undefined) change.order = { below: step.below }
+  }
+  return draft
+}
+
+/**
+ * The whole record a draft is: colours first, then places, then what is taken off (so a place
+ * given against a piece taken off still finds it), then the steps kept from the loaded record
+ * that name nothing here. A target has at most one step of each kind (§4.2).
+ */
+export function recordFrom(draft: Draft, rows: readonly PieceRow[], sourceMasterAssetId: string): EditRecord {
+  const recolors: Step[] = []
+  const orders: Step[] = []
+  const removes: Step[] = []
+  for (const { target } of rows) {
+    const change = draft.changes[target]
+    if (!change) continue
+    if (change.removed) {
+      removes.push({ op: 'remove', target })
+      continue
+    }
+    if (isShift(change.recolor)) recolors.push({ op: 'recolor', target, ...change.recolor })
+    if (change.order) orders.push({ op: 'order', target, ...change.order })
+  }
+  return { recordVersion: 1, basis: { sourceMasterAssetId }, steps: [...recolors, ...orders, ...removes, ...draft.unmatched] }
+}
+
+/** What the player draws for a draft before it is saved (`Anime25DStage.previewEdits`). */
+export function previewFrom(draft: Draft, rows: readonly PieceRow[], selected: string | null) {
+  const hidden: string[] = []
+  const recolor: { layers: string[], hue: number, saturation: number, lightness: number }[] = []
+  for (const row of rows) {
+    const change = draft.changes[row.target]
+    if (change?.removed) hidden.push(...row.layers)
+    else if (isShift(change?.recolor)) recolor.push({ layers: row.layers, ...change.recolor })
+  }
+  const chosen = rows.find(row => row.target === selected)
+  return { hidden, recolor, selected: chosen?.layers ?? [] }
+}
+
+/** The row a package layer is drawn for. */
+export function rowOfLayer(rows: readonly PieceRow[], layer: string): PieceRow | undefined {
+  return rows.find(row => row.layers.includes(layer))
+}
+
+export function withChange(draft: Draft, target: string, change: Change | undefined): Draft {
+  const changes = { ...draft.changes }
+  if (change === undefined || (!change.removed && !isShift(change.recolor) && !change.order)) delete changes[target]
+  else changes[target] = change
+  return { ...draft, changes }
+}
+
+/** Whether two records have the same steps, however their keys are ordered (a stored one's are sorted). */
+export function sameRecord(a: EditRecord | undefined, b: EditRecord): boolean {
+  const canonical = (value: unknown): unknown => Array.isArray(value)
+    ? value.map(canonical)
+    : value !== null && typeof value === 'object'
+      ? Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined).sort(([x], [y]) => (x < y ? -1 : 1)).map(([key, item]) => [key, canonical(item)]))
+      : value
+  return JSON.stringify(canonical(a?.steps ?? [])) === JSON.stringify(canonical(b.steps))
+}
+
+export { NO_SHIFT }
