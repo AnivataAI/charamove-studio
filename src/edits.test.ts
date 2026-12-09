@@ -127,6 +127,16 @@ test('how a piece moves is kept as it came, not taken for a change that fits not
   ] }
   const draft = draftFrom(stored, rows)
   assert.deepEqual(draft.unmatched, [])
+  const gone = { op: 'motion' as const, target: 'headwear:gone', motion: null }
+  assert.deepEqual(draftFrom({ ...stored, steps: [gone] }, rows).unmatched, [gone], 'one that names nothing here can be cleared')
   assert.deepEqual(recordFrom(draft, rows, 'p'), stored)
   assert.ok(sameDraft(draft, draftFrom(recordFrom(draft, rows, 'p'), rows), rows))
+})
+
+test('pieces of one kind without labels are numbered', () => {
+  const rows = pieceRows({ version: 9, layers: [
+    { name: 'earwear:a', role: 'earwear', piece: 'earwear:a' },
+    { name: 'earwear:b', role: 'earwear', piece: 'earwear:b' },
+  ], pieces: { pieces: [{ id: 'earwear:a', kind: 'accessory' }, { id: 'earwear:b', kind: 'accessory' }] } })
+  assert.deepEqual(rows.map(row => row.ordinal), [1, 2])
 })

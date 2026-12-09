@@ -114,7 +114,7 @@ export function pieceRows(playback: Playback): PieceRow[] {
   }
   const all = [...rows.values()]
   for (const role of EDITABLE_ROLES) {
-    const same = all.filter(row => row.role === role && row.label === undefined && coarse.has(row.target))
+    const same = all.filter(row => row.role === role && row.label === undefined)
     if (same.length > 1) same.forEach((row, index) => { row.ordinal = index + 1 })
   }
   return all
@@ -131,12 +131,12 @@ export function draftFrom(record: EditRecord | undefined, rows: readonly PieceRo
   const targets = new Set(rows.map(row => row.target))
   const draft: Draft = { changes: {}, motion: [], unmatched: [] }
   for (const step of record?.steps ?? []) {
-    if (step.op === 'motion') {
-      draft.motion.push(step)
-      continue
-    }
     if (!targets.has(step.target)) {
       draft.unmatched.push(step)
+      continue
+    }
+    if (step.op === 'motion') {
+      draft.motion.push(step)
       continue
     }
     const change = (draft.changes[step.target] ??= {})

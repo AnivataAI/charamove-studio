@@ -38,8 +38,13 @@ export function rowName(row: PieceRow): string {
 }
 
 async function load(host: StudioHost, id: string): Promise<Loaded> {
-  const [manifest, atlasUrl] = await Promise.all([host.manifest(id), host.atlasUrl(id)])
-  return { id, manifest, playback: manifest.anime25dPlayback as Playback, atlasUrl }
+  const [manifest, atlas] = await Promise.allSettled([host.manifest(id), host.atlasUrl(id)])
+  if (manifest.status === 'rejected') {
+    if (atlas.status === 'fulfilled') URL.revokeObjectURL(atlas.value)
+    throw manifest.reason
+  }
+  if (atlas.status === 'rejected') throw atlas.reason
+  return { id, manifest: manifest.value, playback: manifest.value.anime25dPlayback as Playback, atlasUrl: atlas.value }
 }
 
 export function App({ host }: { host: StudioHost }) {
@@ -238,7 +243,7 @@ export function App({ host }: { host: StudioHost }) {
 
             {chosen && opened.editable && !saving && <PieceEditor row={chosen} change={draft.changes[chosen.target]} references={references} onChange={next => change(chosen.target, next)} />}
 
-            {draft.unmatched.length > 0 && (
+            {draft.unmatched.length > 0 && opened.editable && (
               <p className="hint">
                 {copy.unmatched(draft.unmatched.length)}
                 <button type="button" className="link" disabled={busy} onClick={() => { setDraft({ ...draft, unmatched: [] }); setShowing('draft') }}>{copy.clearUnmatched}</button>
