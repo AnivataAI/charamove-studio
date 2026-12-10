@@ -62,6 +62,10 @@ export interface StudioHost {
   /** Shows version `id` again, as the newest version. */
   useVersion(key: string, id: string): Promise<Figure>
   exportPackage(id: string, dir: string, name: string): Promise<string>
+  beginBundleFrames(): Promise<string>
+  writeBundleFrameFile(session: string, path: string, bytes: Uint8Array): Promise<void>
+  cleanupBundleFrames(session: string): Promise<void>
+  exportEngineBundle(id: string, dir: string, name: string, zip: boolean, framesSession?: string): Promise<string>
   /** Takes in a picture for a new piece; `left`, `top`: where its drawn part sat in the file. */
   importImage(path: string): Promise<{ image: KeptImage, left: number, top: number }>
   /** An object URL of a kept image; the caller revokes it. */
@@ -97,6 +101,12 @@ export const desktopHost: StudioHost = {
   stepBack: key => invoke('step_back', { key }),
   useVersion: (key, id) => invoke('use_version', { key, id }),
   exportPackage: (id, dir, name) => invoke('export_package', { id, dir, name }),
+  beginBundleFrames: () => invoke('begin_bundle_frames'),
+  writeBundleFrameFile: (session, path, bytes) => invoke('write_bundle_frame_file', bytes, {
+    headers: { 'x-frame-session': session, 'x-frame-path': path },
+  }),
+  cleanupBundleFrames: session => invoke('cleanup_bundle_frames', { session }),
+  exportEngineBundle: (id, dir, name, zip, framesSession) => invoke('export_engine_bundle', { id, dir, name, zip, framesSession }),
   importImage: path => invoke('import_image', { path }),
   imageUrl: async hash => {
     const bytes = await invoke<ArrayBuffer>('image_bytes', { hash })

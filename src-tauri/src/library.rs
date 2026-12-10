@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use myriad_figure_edit::{EditError, EditRecord, Images, Outcome, PartMotion, image_id};
+use myriad_figure_export::{ExportError, Frames, Options, Package, bundle, safe_name, write_dir, write_zip_file};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -135,6 +136,8 @@ impl Library {
         fs::create_dir_all(root.join("images")).map_err(|error| format!("cannot make the library: {error}"))?;
         let _ = fs::remove_dir_all(root.join("trials"));
         fs::create_dir_all(root.join("trials")).map_err(|error| format!("cannot make the library: {error}"))?;
+        let _ = fs::remove_dir_all(root.join("bundle-frames"));
+        fs::create_dir_all(root.join("bundle-frames")).map_err(|error| format!("cannot make the library: {error}"))?;
         Ok(Self { root, figures: Mutex::new(()) })
     }
 
@@ -378,6 +381,81 @@ impl Library {
         Ok(target)
     }
 
+    /// Starts a temporary staging directory under `bundle-frames/` for sequence frames recorded before bundling.
+    pub fn begin_bundle_frames(&self) -> Result<String, String> {
+        let session = unique();
+        let dir = self.bundle_frames_dir(&session)?;
+        fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+        Ok(session)
+    }
+
+    /// Writes one recorded frame file (`index.json` or `<clip>/<n>.png`) into a staging session.
+    pub fn write_bundle_frame_file(&self, session: &str, rel_path: &str, bytes: &[u8]) -> Result<(), String> {
+        let dir = self.bundle_frames_dir(session)?;
+        if !dir.is_dir() {
+            return Err("the frame staging session is not open".into());
+        }
+        let rel = safe_stage_path(rel_path)?;
+        let target = dir.join(rel);
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        }
+        fs::write(&target, bytes).map_err(|error| error.to_string())
+    }
+
+    /// Removes a temporary frame staging session directory, ignoring one already gone.
+    pub fn cleanup_bundle_frames(&self, session: &str) -> Result<(), String> {
+        let dir = self.bundle_frames_dir(session)?;
+        match fs::remove_dir_all(&dir) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(error.to_string()),
+        }
+    }
+
+    /// Exports package `id` as a game-engine bundle (`myriad-figure-export`), either as a folder or a zip,
+    /// optionally including sequence frames from `frames_session`. Never overwrites an existing folder or zip.
+    pub fn export_bundle(
+        &self,
+        id: &str,
+        dir: &Path,
+        name: &str,
+        zip: bool,
+        frames_session: Option<&str>,
+    ) -> Result<PathBuf, String> {
+        let frames_dir = frames_session.map(|session| self.bundle_frames_dir(session)).transpose()?;
+        let _cleanup = RemoveDirOnDrop(frames_dir.clone());
+        let (manifest, atlas) = (self.manifest(id)?, self.atlas(id)?);
+        let frames = frames_dir
+            .as_deref()
+            .map(|path| Frames::read_dir(path).map_err(|error| error.to_string()))
+            .transpose()?;
+        let files = bundle(
+            Package { manifest: &manifest, atlas: &atlas },
+            &Options { name, package_id: Some(id), frames: frames.as_ref() },
+        )
+        .map_err(|error| error.to_string())?;
+        let root = safe_name(name);
+        let mut n = 1;
+        loop {
+            let suffix = if n == 1 { String::new() } else { format!(" {n}") };
+            let target = if zip { dir.join(format!("{root}{suffix}.zip")) } else { dir.join(format!("{root}{suffix}")) };
+            let written = if zip { write_zip_file(&files, &root, &target) } else { write_dir(&files, &target) };
+            match written {
+                Ok(out) => return Ok(out),
+                Err(ExportError::Exists(_)) if n < 1000 => n += 1,
+                Err(error) => return Err(error.to_string()),
+            }
+        }
+    }
+
+    fn bundle_frames_dir(&self, session: &str) -> Result<PathBuf, String> {
+        if session.is_empty() || session.len() > 128 || !session.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')) {
+            return Err("invalid frame staging session".into());
+        }
+        Ok(self.root.join("bundle-frames").join(session))
+    }
+
     fn figure(&self, key: &str) -> Result<Figure, String> {
         let _held = self.figures.lock().expect("library lock");
         self.read_figures()?.figures.into_iter().find(|figure| figure.key == key).ok_or_else(|| "no such figure".into())
@@ -480,6 +558,43 @@ fn write_synced(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let mut file = fs::File::create(path)?;
     std::io::Write::write_all(&mut file, bytes)?;
     file.sync_all()
+}
+
+fn reserved_on_windows(part: &str) -> bool {
+    let stem = part.split('.').next().unwrap_or(part).to_ascii_lowercase();
+    if matches!(stem.as_str(), "con" | "prn" | "aux" | "nul") {
+        return true;
+    }
+    let mut chars = stem.chars();
+    let head: String = chars.by_ref().take(3).collect();
+    let rest: Vec<char> = chars.collect();
+    (head == "com" || head == "lpt") && matches!(rest.as_slice(), [c] if c.is_ascii_digit() || matches!(c, '¹' | '²' | '³'))
+}
+
+fn safe_stage_path(rel: &str) -> Result<&str, String> {
+    if rel == "index.json" {
+        return Ok(rel);
+    }
+    let valid = rel.ends_with(".png")
+        && rel.len() <= 200
+        && rel.split('/').all(|part| {
+            !part.is_empty()
+                && !part.starts_with('.')
+                && !part.ends_with('.')
+                && !reserved_on_windows(part)
+                && part.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_' | b'.'))
+        });
+    if valid { Ok(rel) } else { Err(format!("invalid frame path: {rel}")) }
+}
+
+struct RemoveDirOnDrop(Option<PathBuf>);
+
+impl Drop for RemoveDirOnDrop {
+    fn drop(&mut self) {
+        if let Some(dir) = self.0.take() {
+            let _ = fs::remove_dir_all(dir);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -730,6 +845,90 @@ mod tests {
         assert_eq!(fs::read(&stored).unwrap(), whole, "a picture cut short is written again");
         image::RgbaImage::new(4, 4).save(&path).unwrap();
         assert!(library.import_image(&path).is_err(), "a clear picture is refused");
+    }
+
+    #[test]
+    fn a_bundle_is_exported_as_folder_or_zip_with_optional_frames_and_v9() {
+        let home = tempfile::tempdir().unwrap();
+        package(&home.path().join("source").join("Mira"));
+        let library = Library::open(home.path().join("library")).unwrap();
+        let figure = library.import(&home.path().join("source").join("Mira")).unwrap();
+
+        let dest = home.path().join("out");
+        fs::create_dir_all(&dest).unwrap();
+
+        // Folder export & collision suffixing.
+        let dir1 = library.export_bundle(figure.current(), &dest, "Mira / game", false, None).unwrap();
+        assert_eq!(dir1, dest.join("Mira _ game"));
+        assert!(dir1.join("bundle.json").is_file() && dir1.join("parameters.json").is_file());
+        assert!(dir1.join("figure/manifest.json").is_file() && dir1.join("figure/atlas.png").is_file());
+        let bundle_json: Value = serde_json::from_slice(&fs::read(dir1.join("bundle.json")).unwrap()).unwrap();
+        assert_eq!(bundle_json["packageId"], figure.current());
+        assert_eq!(bundle_json["figure"]["playbackVersion"], 7);
+        assert_eq!(bundle_json["frames"], Value::Null);
+
+        let dir2 = library.export_bundle(figure.current(), &dest, "Mira / game", false, None).unwrap();
+        assert_eq!(dir2, dest.join("Mira _ game 2"));
+
+        // Zip export & collision suffixing.
+        let zip1 = library.export_bundle(figure.current(), &dest, "Mira / game", true, None).unwrap();
+        assert_eq!(zip1, dest.join("Mira _ game.zip"));
+        assert!(zip1.is_file());
+        let zip_bytes = fs::read(&zip1).unwrap();
+        assert!(zip_bytes.starts_with(b"PK\x03\x04"));
+        assert!(zip_bytes.windows(b"Mira _ game/bundle.json".len()).any(|w| w == b"Mira _ game/bundle.json"));
+        let zip2 = library.export_bundle(figure.current(), &dest, "Mira / game", true, None).unwrap();
+        assert_eq!(zip2, dest.join("Mira _ game 2.zip"));
+
+        // Staged sequence frames export & cleanup.
+        let session = library.begin_bundle_frames().unwrap();
+        let frame_png = fs::read(dir1.join("figure/atlas.png")).unwrap();
+        library.write_bundle_frame_file(&session, "idle/0000.png", &frame_png).unwrap();
+        let index = serde_json::to_vec(&json!({
+            "framesVersion": 1, "fps": 30, "width": 1, "height": 1,
+            "clips": [{ "name": "idle", "loop": true, "frames": ["idle/0000.png"] }]
+        })).unwrap();
+        library.write_bundle_frame_file(&session, "index.json", &index).unwrap();
+        let dir3 = library.export_bundle(figure.current(), &dest, "Mira / with frames", false, Some(&session)).unwrap();
+        assert!(dir3.join("frames/index.json").is_file() && dir3.join("frames/idle/0000.png").is_file());
+        assert!(!library.bundle_frames_dir(&session).unwrap().exists(), "staging dir is cleaned up");
+
+        // Error with active staging session still removes staging dir and leaves destination clean.
+        let failing_session = library.begin_bundle_frames().unwrap();
+        library.write_bundle_frame_file(&failing_session, "index.json", b"{}").unwrap();
+        let empty_dest = home.path().join("empty_after_fail");
+        fs::create_dir_all(&empty_dest).unwrap();
+        assert!(library.export_bundle(figure.current(), &empty_dest, "fail", false, Some(&failing_session)).is_err());
+        assert!(!library.bundle_frames_dir(&failing_session).unwrap().exists());
+        assert_eq!(fs::read_dir(&empty_dest).unwrap().count(), 0);
+
+        // Path traversal, Windows reserved names, closed sessions & idempotent cleanup.
+        let bad_session = library.begin_bundle_frames().unwrap();
+        assert!(library.write_bundle_frame_file(&bad_session, "../escape.png", &frame_png).is_err());
+        assert!(library.write_bundle_frame_file(&bad_session, "IDLE/0000.png", &frame_png).is_err());
+        assert!(library.write_bundle_frame_file(&bad_session, "con/0000.png", &frame_png).is_err());
+        assert!(library.write_bundle_frame_file("../bad", "index.json", &index).is_err());
+        library.cleanup_bundle_frames(&bad_session).unwrap();
+        library.cleanup_bundle_frames(&bad_session).unwrap();
+        assert!(library.write_bundle_frame_file(&bad_session, "index.json", &index).is_err());
+        assert!(!library.bundle_frames_dir(&bad_session).unwrap().exists());
+
+        // Invalid package id leaves destination untouched.
+        let missing_dest = home.path().join("untouched");
+        fs::create_dir_all(&missing_dest).unwrap();
+        assert!(library.export_bundle("not-an-id", &missing_dest, "x", false, None).is_err());
+        assert_eq!(fs::read_dir(&missing_dest).unwrap().count(), 0);
+
+        // Version 9 playback package bundles cleanly.
+        let v9_dir = home.path().join("source").join("V9");
+        package(&v9_dir);
+        let mut v9_manifest: Value = serde_json::from_slice(&fs::read(v9_dir.join(MANIFEST)).unwrap()).unwrap();
+        v9_manifest["anime25dPlayback"]["version"] = json!(9);
+        fs::write(v9_dir.join(MANIFEST), serde_json::to_vec(&v9_manifest).unwrap()).unwrap();
+        let v9_fig = library.import(&v9_dir).unwrap();
+        let v9_out = library.export_bundle(v9_fig.current(), &dest, "V9", false, None).unwrap();
+        let v9_bundle: Value = serde_json::from_slice(&fs::read(v9_out.join("bundle.json")).unwrap()).unwrap();
+        assert_eq!(v9_bundle["figure"]["playbackVersion"], 9);
     }
 
     #[test]

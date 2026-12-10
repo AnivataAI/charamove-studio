@@ -2153,11 +2153,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "myriad-figure-export"
+version = "0.1.0"
+source = "git+https://github.com/Myriad-You/myriad-figure-player?rev=8d1be11#8d1be1128201c026e60e5a2a08c3ce6a116957aa"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "myriad-figure-studio"
 version = "0.1.0"
 dependencies = [
  "image",
  "myriad-figure-edit",
+ "myriad-figure-export",
  "serde",
  "serde_json",
  "sha2 0.10.9",
