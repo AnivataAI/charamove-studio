@@ -121,6 +121,50 @@ async fn export_package(library: Shared<'_>, id: String, dir: PathBuf, name: Str
     blocking(library.inner(), move |library| library.export(&id, &dir, &name)).await
 }
 
+#[tauri::command]
+async fn begin_bundle_frames(library: Shared<'_>) -> Result<String, String> {
+    blocking(library.inner(), |library| library.begin_bundle_frames()).await
+}
+
+#[tauri::command]
+async fn write_bundle_frame_file(library: Shared<'_>, request: tauri::ipc::Request<'_>) -> Result<(), String> {
+    let header = |name: &str| {
+        request
+            .headers()
+            .get(name)
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_owned)
+            .ok_or_else(|| format!("missing {name} header"))
+    };
+    let session = header("x-frame-session")?;
+    let rel_path = header("x-frame-path")?;
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("expected raw frame bytes".into());
+    };
+    let bytes = bytes.clone();
+    blocking(library.inner(), move |library| library.write_bundle_frame_file(&session, &rel_path, &bytes)).await
+}
+
+#[tauri::command]
+async fn cleanup_bundle_frames(library: Shared<'_>, session: String) -> Result<(), String> {
+    blocking(library.inner(), move |library| library.cleanup_bundle_frames(&session)).await
+}
+
+#[tauri::command]
+async fn export_engine_bundle(
+    library: Shared<'_>,
+    id: String,
+    dir: PathBuf,
+    name: String,
+    zip: bool,
+    frames_session: Option<String>,
+) -> Result<PathBuf, String> {
+    blocking(library.inner(), move |library| {
+        library.export_bundle(&id, &dir, &name, zip, frames_session.as_deref())
+    })
+    .await
+}
+
 pub fn run() {
     tauri::Builder::default()
         // One window on one library: a second start would empty the first one's trials and race
@@ -153,6 +197,10 @@ pub fn run() {
             take_piece,
             step_back,
             export_package,
+            begin_bundle_frames,
+            write_bundle_frame_file,
+            cleanup_bundle_frames,
+            export_engine_bundle,
         ])
         .run(tauri::generate_context!())
         .expect("the studio could not start");

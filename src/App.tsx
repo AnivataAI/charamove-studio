@@ -11,6 +11,7 @@ import { FigureStage } from './FigureStage'
 import type { BrushTool } from './Brush'
 import { AddedPieces } from './AddedPieces'
 import { BrushOverlay, BrushPanel, maskSize } from './Brush'
+import { EngineExportPanel } from './EngineExport'
 import { JointsOverlay, JointsPanel } from './Joints'
 import { hasAnchors, placeMissing, skeletonOf } from './skeleton'
 import { useAddedPreview } from './addedPreview'
@@ -118,6 +119,9 @@ export function App({ host }: { host: StudioHost }) {
   const [painted, setPainted] = useState(0)
   /** Whether the skeleton's joints are shown to be put right. */
   const [jointsOpen, setJointsOpen] = useState(false)
+  const [engineExportOpen, setEngineExportOpen] = useState(false)
+  const [exportBusy, setExportBusy] = useState(false)
+  const uiBusy = busy || exportBusy
 
   const fail = useCallback((error: unknown) => setNotes([copy.failed(error instanceof Error ? error.message : String(error))]), [])
 
@@ -165,6 +169,7 @@ export function App({ host }: { host: StudioHost }) {
     setBrushTool(null)
     setPainted(0)
     setJointsOpen(false)
+    setEngineExportOpen(false)
     const baseRows = pieceRows(base.playback)
     const saved = draftFrom(shown.playback.editRecord, baseRows)
     let left = resume && baseId !== null ? leftDraft(figure, base.id, baseRows) : null
@@ -306,7 +311,7 @@ export function App({ host }: { host: StudioHost }) {
   return (
     <div className="studio">
       <aside className="figures">
-        <button type="button" className="primary" disabled={busy} onClick={openPackage}>{copy.open}</button>
+        <button type="button" className="primary" disabled={uiBusy} onClick={openPackage}>{copy.open}</button>
         {figures.length === 0 && <p className="hint">{copy.empty}</p>}
         <ul>
           {figures.map(figure => (
@@ -314,7 +319,7 @@ export function App({ host }: { host: StudioHost }) {
               <button
                 type="button"
                 className={figure.key === opened?.figure.key ? 'figure chosen' : 'figure'}
-                disabled={busy}
+                disabled={uiBusy}
                 onClick={() => run(() => show(figure, true))}
               >
                 {figure.name}
@@ -326,7 +331,7 @@ export function App({ host }: { host: StudioHost }) {
                     const now = index === shownIndex(opened.figure)
                     return (
                       <li key={`${index}-${id}`}>
-                        <button type="button" className="link" disabled={busy || now} title={now ? undefined : copy.useVersion} onClick={() => useVersion(id)}>
+                        <button type="button" className="link" disabled={uiBusy || now} title={now ? undefined : copy.useVersion} onClick={() => useVersion(id)}>
                           {copy.versionLabel(index + 1)}{now ? ` · ${copy.versionNow}` : ''}
                         </button>
                       </li>
@@ -349,7 +354,7 @@ export function App({ host }: { host: StudioHost }) {
             headYaw={headYaw}
             pickable={pickable}
             onPick={layer => setSelected(layer === null ? null : rowOfLayer(rows, layer)?.target ?? null)}
-            onMoveAddition={showing === 'draft' && opened?.editable && !busy ? (target, x, y) => {
+            onMoveAddition={showing === 'draft' && opened?.editable && !uiBusy ? (target, x, y) => {
               edits.current += 1
               setTrial(null)
               setDraft(draft => ({
@@ -358,9 +363,9 @@ export function App({ host }: { host: StudioHost }) {
               }))
             } : undefined}
             onError={fail}
-            overlay={brushTool && opened && showing === 'draft' && !busy
+            overlay={brushTool && opened && showing === 'draft' && !uiBusy
               ? <BrushOverlay mask={brushMask} size={maskSize(opened.base.playback)} tool={brushTool} onPainted={() => setPainted(count => count + 1)} />
-              : jointsOpen && opened && showing === 'draft' && !busy
+              : jointsOpen && opened && showing === 'draft' && !uiBusy
                 ? <JointsOverlay size={maskSize(opened.base.playback).exact} at={{ ...skeleton, ...draft.joints }} moved={new Set(Object.keys(draft.joints ?? {}))} onMove={putJoint} />
                 : undefined}
           />
@@ -369,7 +374,7 @@ export function App({ host }: { host: StudioHost }) {
           <div className="stage-bar">
             <label>
               {copy.turn}
-              <input type="range" min={-1} max={1} step={0.01} value={headYaw} disabled={brushTool !== null || jointsOpen} onChange={event => setHeadYaw(Number(event.target.value))} />
+              <input type="range" min={-1} max={1} step={0.01} value={headYaw} disabled={brushTool !== null || jointsOpen || uiBusy} onChange={event => setHeadYaw(Number(event.target.value))} />
             </label>
             <span className="hint">{showing === 'trial' ? copy.showingTrial : showing === 'draft' ? copy.showingDraft : copy.showingSaved}</span>
           </div>
@@ -388,7 +393,7 @@ export function App({ host }: { host: StudioHost }) {
                   <li key={row.target}>
                     <button
                       type="button"
-                      disabled={saving}
+                      disabled={uiBusy}
                       className={row.target === selected ? 'piece chosen' : 'piece'}
                       onClick={() => setSelected(row.target === selected ? null : row.target)}
                     >
@@ -406,16 +411,16 @@ export function App({ host }: { host: StudioHost }) {
 
             {!opened.editable && <p className="hint">{copy.editedElsewhere}</p>}
 
-            {chosen && opened.editable && !saving && !trying && <PieceEditor row={chosen} change={draft.changes[chosen.target]} references={references} onChange={next => change(chosen.target, next)} />}
+            {chosen && opened.editable && !saving && !trying && !exportBusy && <PieceEditor row={chosen} change={draft.changes[chosen.target]} references={references} onChange={next => change(chosen.target, next)} />}
 
-            {opened.editable && !saving && !trying && (
+            {opened.editable && !saving && !trying && !exportBusy && (
               <AddedPieces
                 host={host}
                 playback={opened.base.playback}
                 figures={figures}
                 added={draft.added ?? []}
                 references={rows.map(row => ({ target: row.target, name: rowName(row) }))}
-                busy={busy}
+                busy={uiBusy}
                 onChange={added => {
                   edits.current += 1
                   setDraft(draft => ({ ...draft, added: added.length > 0 ? added : undefined }))
@@ -430,7 +435,7 @@ export function App({ host }: { host: StudioHost }) {
               />
             )}
 
-            {opened.editable && !saving && !trying && (brushTool
+            {opened.editable && !saving && !trying && !exportBusy && (brushTool
               ? (
                   <BrushPanel
                     host={host}
@@ -457,7 +462,7 @@ export function App({ host }: { host: StudioHost }) {
               : (
                   <button
                     type="button"
-                    disabled={busy}
+                    disabled={uiBusy}
                     onClick={() => {
                       // The mask is painted on the figure at rest, as the step places it.
                       setHeadYaw(0)
@@ -471,7 +476,7 @@ export function App({ host }: { host: StudioHost }) {
                   </button>
                 ))}
 
-            {opened.editable && !saving && !trying && !brushTool && hasAnchors(opened.base.playback) && (jointsOpen
+            {opened.editable && !saving && !trying && !exportBusy && !brushTool && hasAnchors(opened.base.playback) && (jointsOpen
               ? (
                   <JointsPanel
                     found={skeleton}
@@ -484,7 +489,7 @@ export function App({ host }: { host: StudioHost }) {
               : (
                   <button
                     type="button"
-                    disabled={busy}
+                    disabled={uiBusy}
                     onClick={() => {
                       // The joints are where the figure is at rest.
                       setHeadYaw(0)
@@ -507,7 +512,7 @@ export function App({ host }: { host: StudioHost }) {
                       <button
                         type="button"
                         className="link"
-                        disabled={busy}
+                        disabled={uiBusy}
                         onClick={() => {
                           edits.current += 1
                           setDraft(draft => {
@@ -530,17 +535,34 @@ export function App({ host }: { host: StudioHost }) {
             {draft.unmatched.length > 0 && opened.editable && (
               <p className="hint">
                 {copy.unmatched(draft.unmatched.length)}
-                <button type="button" className="link" disabled={busy} onClick={() => { setDraft({ ...draft, unmatched: [] }); setShowing('draft') }}>{copy.clearUnmatched}</button>
+                <button type="button" className="link" disabled={uiBusy} onClick={() => { setDraft({ ...draft, unmatched: [] }); setShowing('draft') }}>{copy.clearUnmatched}</button>
               </p>
             )}
 
             <div className="actions">
-              <button type="button" className="primary" disabled={busy || !dirty || brushTool !== null} onClick={save}>{saving ? copy.saving : copy.save}</button>
-              <button type="button" disabled={busy || !dirty || showing === 'trial' || brushTool !== null} onClick={tryIt}>{trying ? copy.trying : copy.tryIt}</button>
-              <button type="button" disabled={busy || !dirty || brushTool !== null} onClick={discard}>{copy.discard}</button>
-              <button type="button" disabled={busy || shownIndex(opened.figure) === 0 || brushTool !== null} onClick={stepBack}>{copy.stepBack}</button>
-              <button type="button" disabled={busy} onClick={exportPackage}>{copy.exportPackage}</button>
+              <button type="button" className="primary" disabled={uiBusy || !dirty || brushTool !== null} onClick={save}>{saving ? copy.saving : copy.save}</button>
+              <button type="button" disabled={uiBusy || !dirty || showing === 'trial' || brushTool !== null} onClick={tryIt}>{trying ? copy.trying : copy.tryIt}</button>
+              <button type="button" disabled={uiBusy || !dirty || brushTool !== null} onClick={discard}>{copy.discard}</button>
+              <button type="button" disabled={uiBusy || shownIndex(opened.figure) === 0 || brushTool !== null} onClick={stepBack}>{copy.stepBack}</button>
+              <button type="button" disabled={uiBusy} onClick={exportPackage}>{copy.exportPackage}</button>
+              <button type="button" disabled={uiBusy || engineExportOpen || brushTool !== null} onClick={() => setEngineExportOpen(true)}>{copy.engineExport}</button>
             </div>
+            {engineExportOpen && (
+              <EngineExportPanel
+                host={host}
+                figure={opened.figure}
+                shownId={opened.shown.id}
+                manifest={opened.shown.manifest}
+                playback={opened.shown.playback}
+                atlasUrl={opened.shown.atlasUrl}
+                dirty={dirty}
+                busy={uiBusy}
+                onBusy={setExportBusy}
+                onExported={path => setNotes([copy.exported(path)])}
+                onError={fail}
+                onClose={() => setEngineExportOpen(false)}
+              />
+            )}
           </>
         )}
         {notes.map(note => <p key={note} className="note">{note}</p>)}

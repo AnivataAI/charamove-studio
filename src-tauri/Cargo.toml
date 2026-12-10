@@ -25,6 +25,7 @@ sha2 = "0.10"
 # studio saves is the package the site or any other host makes of the same record. Pinned with the
 # `player` submodule, to the same commit.
 myriad-figure-edit = { git = "https://github.com/Myriad-You/myriad-figure-player", rev = "8d1be11" }
+myriad-figure-export = { git = "https://github.com/Myriad-You/myriad-figure-player", rev = "8d1be11" }
 
 [dev-dependencies]
 tempfile = "3"
