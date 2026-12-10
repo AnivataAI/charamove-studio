@@ -185,7 +185,7 @@ export function pieceRows(playback: Playback): PieceRow[] {
     const piece = pieces ? layer.piece : undefined
     if (piece !== undefined && table.get(piece)?.kind === 'body') continue
     const target = piece ?? layer.name.split('.')[0]
-    if (piece === undefined) coarse.add(target)
+    if (piece === undefined || !piece.includes(':')) coarse.add(target)
     const row = rows.get(target)
     if (row) {
       row.layers.push(layer.name)
