@@ -184,13 +184,13 @@ function AddedEditor({ host, piece, playback, others, references, onChange, onSi
   }
   const move = (dx: number, dy: number) => onChange(moved(piece, dx, dy))
   const place = 'above' in piece.place ? `above:${piece.place.above}` : `below:${piece.place.below}`
-  const stack = [
-    ...mountsFor(kind, playback).flatMap(mount => {
-      const target = mountTarget(mount, playback)
-      return target ? [{ target, name: copy.mounts[mount.split('@')[0]] ?? target }] : []
-    }).filter((each, at, all) => all.findIndex(other => other.target === each.target) === at),
-    ...references,
-  ]
+  const refName = new Map(references.map(reference => [reference.target, reference.name]))
+  const mountEntries = mountsFor(kind, playback).flatMap(mount => {
+    const target = mountTarget(mount, playback)
+    return target ? [{ target, name: refName.get(target) ?? copy.mounts[mount] ?? copy.mounts[mount.split('@')[0]] ?? target }] : []
+  })
+  const stack = [...mountEntries, ...references]
+    .filter((each, at, all) => all.findIndex(other => other.target === each.target) === at)
 
   return (
     <div className="piece-editor added-piece">

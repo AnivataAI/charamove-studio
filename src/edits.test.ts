@@ -120,6 +120,16 @@ test('on an old split, a layer named for its role is the whole class, as the edi
   ])
 })
 
+test('a v9 layer with a coarse piece name merges with unsplit remnants of the same role', () => {
+  const rows = pieceRows({ version: 9, layers: [
+    { name: 'earwear.a', role: 'earwear', piece: 'earwear' },
+    { name: 'recovered-earwear', role: 'earwear' },
+  ] })
+  assert.deepEqual(rows.map(row => [row.target, row.layers]), [
+    ['earwear', ['earwear.a', 'recovered-earwear']],
+  ])
+})
+
 const sway = { motion: 'sway' as const, anchor: [1, 2] as [number, number], bone: 'head', material: 'cloth', stiffness: 0.5, weight: 0.5 }
 
 test('how a piece moves reads back as the change it was; one that names nothing here can be cleared', () => {
