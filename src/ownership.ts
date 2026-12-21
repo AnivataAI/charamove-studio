@@ -7,19 +7,26 @@ import { PIECES_VERSION } from './edits.ts'
 /** Roles `assign` takes pixels from: what is worn or held, and the hair. */
 export const SOURCE_ROLES = new Set(['headwear', 'earwear', 'neckwear', 'topwear', 'bottomwear', 'legwear', 'footwear', 'objects', 'front-hair', 'back-hair'])
 
-/** A layer the painted pixels may be taken from, and how many of the painted points it draws. */
+/** A layer the painted pixels may be taken from. */
 export interface Source {
   layer: string
   role: string
+  /** How many of the painted points it draws. */
   count: number
+  /** At how many of them it is what one sees: solid, with none of the others solid over it. */
+  seen: number
 }
+
+/** How opaque (of 255) a layer is where it hides what is behind it. */
+const SOLID = 128
 
 /** Reads the atlas: the alpha (0–255) at a whole atlas pixel. */
 export type AtlasAlpha = (x: number, y: number) => number
 
 /**
- * The layers that draw something under the painted points (canvas pixels), most points first, the
- * topmost first among equals: the brush takes from the first unless told otherwise. A point counts
+ * The layers that draw something under the painted points (canvas pixels), the one seen at most of
+ * them first (one paints what one sees: the back hair behind a whole blouse is not what was meant),
+ * then by how many they draw, then the topmost: the brush takes from the first unless told otherwise. A point counts
  * for a layer when the atlas pixel the layer draws there is not clear (§4.6's mapping of a cut to
  * its rectangle).
  */
@@ -27,6 +34,8 @@ export function rankSources(playback: Playback, points: readonly { x: number, y:
   const pieces = (playback.version ?? 0) >= PIECES_VERSION
   const body = new Set(pieces ? (playback.pieces?.pieces ?? []).filter(piece => piece.kind === 'body').map(piece => piece.id) : [])
   const ranked: (Source & { z: number })[] = []
+  /** At each point, the topmost layer solid there. */
+  const top: (Source & { z: number })[] = []
   playback.layers.forEach((layer, index) => {
     const { x, y, w, h, atlas } = layer
     if (!SOURCE_ROLES.has(layer.role ?? '') || (pieces && layer.piece && body.has(layer.piece))) return
@@ -36,16 +45,19 @@ export function rankSources(playback: Playback, points: readonly { x: number, y:
     // As the edit program cuts it: the start rounded, then the size.
     const x1 = x0 + Math.round(atlas.w * atlasSize.width)
     const y1 = y0 + Math.round(atlas.h * atlasSize.height)
-    let count = 0
-    for (const point of points) {
-      if (point.x < x || point.y < y || point.x >= x + w || point.y >= y + h) continue
+    const source = { layer: layer.name, role: layer.role!, count: 0, seen: 0, z: layer.z ?? index }
+    points.forEach((point, at) => {
+      if (point.x < x || point.y < y || point.x >= x + w || point.y >= y + h) return
       const u = x0 + Math.floor((point.x - x) / w * (x1 - x0))
       const v = y0 + Math.floor((point.y - y) / h * (y1 - y0))
-      if (alpha(u, v) > 0) count += 1
-    }
-    if (count > 0) ranked.push({ layer: layer.name, role: layer.role!, count, z: layer.z ?? index })
+      const opacity = alpha(u, v)
+      if (opacity > 0) source.count += 1
+      if (opacity >= SOLID && source.z >= (top[at]?.z ?? -Infinity)) top[at] = source
+    })
+    if (source.count > 0) ranked.push(source)
   })
-  return ranked.sort((a, b) => b.count - a.count || b.z - a.z).map(({ layer, role, count }) => ({ layer, role, count }))
+  top.forEach(source => { source.seen += 1 })
+  return ranked.sort((a, b) => b.seen - a.seen || b.count - a.count || b.z - a.z).map(({ layer, role, count, seen }) => ({ layer, role, count, seen }))
 }
 
 /** The painted points of a mask (alpha ≥ 128, as §4.6 reads one), every `step`th pixel each way. */
