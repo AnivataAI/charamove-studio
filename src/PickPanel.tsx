@@ -136,7 +136,7 @@ function AddedRow({ host, piece, onChoose }: { host: StudioHost, piece: Added, o
     <button type="button" className="row" onClick={onChoose}>
       <span className="picture"><KeptPicture host={host} image={piece.image} /></span>
       <span className="name">{piece.label}</span>
-      <span className="mark">{copy.added}</span>
+      <span className="mark added">{copy.added}</span>
     </button>
   )
 }
