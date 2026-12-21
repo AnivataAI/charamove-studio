@@ -9,10 +9,10 @@ import type { ExportTarget } from './ExportSheet'
 import type { Dropped, Figure, Outcome, StudioHost } from './host'
 import type { Command } from './keys'
 import type { Point } from './skeleton'
-import type { Shape } from './shape'
 import type { Stroke } from './strokes'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { useAddedPreview } from './addedPreview'
 import { AnchorMark } from './Anchor'
 import { Bench } from './Bench'
@@ -35,12 +35,15 @@ import { rowName } from './names'
 import { listed, PickPanel } from './PickPanel'
 import { useLook } from './PieceThumb'
 import { keepPortrait, portraitOf } from './portraits'
-import { drawShape, shaped } from './shape'
+import { shaped } from './shape'
 import { ShortcutsSheet } from './ShortcutsSheet'
 import { bodyOf, hasAnchors, placeMissing, skeletonOf } from './skeleton'
 import { Guide, Start } from './Start'
 import { usePanels } from './usePanels'
+import { useDrawer } from './useDrawer'
+import { useReshape } from './useReshape'
 import { useShortcuts } from './useShortcuts'
+import { useTour } from './useTour'
 
 /** A package as the page holds it. */
 type Loaded = ExportTarget
@@ -115,6 +118,9 @@ export function App({ host }: { host: StudioHost }) {
   /** Counts portraits taken, so the list shows a new one. */
   const [, setPortraits] = useState(0)
   const panels = usePanels()
+  const drawer = useDrawer()
+
+  const shake = useCallback(() => setShakes(count => count + 1), [])
 
   const say = useCallback((text: string) => setMessages([{ text }]), [])
   const fail = useCallback((error: unknown) => {
@@ -146,9 +152,6 @@ export function App({ host }: { host: StudioHost }) {
   /** The latest draft, for work that ends after it may have changed. */
   const latest = useRef(draft)
   latest.current = draft
-  /** The figure open, for the same. */
-  const figureNow = useRef<string | undefined>(undefined)
-  figureNow.current = opened?.figure.key
 
   // An unsaved draft stays on this computer until it is saved or discarded.
   useEffect(() => {
@@ -166,6 +169,12 @@ export function App({ host }: { host: StudioHost }) {
     setShowing('draft')
     setMessages([])
   }, [])
+
+  const reshape = useReshape(host, (target, drawn, key) => flushSync(() => edit(draft => ({
+    ...draft,
+    added: draft.added?.map(piece => (piece.target === target ? shaped(piece, drawn) : piece)),
+  }), key && `${target} ${key}`)), fail)
+  const { forget } = reshape
 
   /**
    * Shows `figure`; `resume`: with the draft left unsaved on it, when it is opened. Another version of
@@ -194,6 +203,7 @@ export function App({ host }: { host: StudioHost }) {
     } catch {
       left = null
     }
+    forget()
     setOpened(next)
     setTrial(null)
     setShowing(left ? 'draft' : 'saved')
@@ -211,7 +221,7 @@ export function App({ host }: { host: StudioHost }) {
     }
     setTool('pick')
     return next
-  }, [host, opened])
+  }, [host, opened, forget])
 
   /** Does `work` with nothing else started meanwhile; what goes wrong is told, and null given. */
   const run = useCallback(async <T,>(what: NonNullable<typeof busy>, work: () => Promise<T>): Promise<T | null> => {
@@ -246,7 +256,15 @@ export function App({ host }: { host: StudioHost }) {
     return [{ text: copy.skipped(name, copy.reasons[outcome.reason] ?? outcome.reason), bad: true }]
   })
 
+  /** The record of the draft once every picture asked for is drawn; null when that is what was saved. */
+  const recordNow = async () => {
+    await reshape.settle()
+    const now = latest.current
+    return opened?.editable && typeof sourceMasterAssetId === 'string' && !sameDraft(saved, now, rows) ? recordFrom(now, rows, sourceMasterAssetId) : null
+  }
+
   const save = () => run('saving', async () => {
+    const record = await recordNow()
     if (!opened || !record) return null
     const { figure, outcomes } = await host.save(opened.figure.key, record)
     setFigures(await host.figures())
@@ -256,8 +274,9 @@ export function App({ host }: { host: StudioHost }) {
   })
 
   const tryIt = () => run('trying', async () => {
+    const record = await recordNow()
     if (!opened || !record) return
-    const made = draft
+    const made = latest.current
     const tried = await host.tryEdits(opened.figure.key, record)
     const loaded = await load(host, tried.id)
     if (!sameDraft(made, latest.current, rows)) return URL.revokeObjectURL(loaded.atlasUrl)
@@ -272,7 +291,10 @@ export function App({ host }: { host: StudioHost }) {
   }
 
   const discard = () => {
-    edit(() => saved)
+    forget()
+    // A picture's size is learnt when it is shown; one shown already is not shown anew.
+    const known = new Map(latest.current.added?.map(piece => [piece.image, piece]))
+    edit(() => ({ ...saved, ...(saved.added && { added: saved.added.map(piece => ({ ...piece, width: known.get(piece.image)?.width ?? piece.width, height: known.get(piece.image)?.height ?? piece.height })) }) }))
     setShowing('saved')
     say(copy.discarded)
   }
@@ -281,6 +303,8 @@ export function App({ host }: { host: StudioHost }) {
   const strokesShown = tool === 'brush' && showing === 'draft'
   const undo = () => {
     if (strokesShown && strokes.past.length > 0) return setStrokes(undone)
+    // What is not drawn yet is what is undone first.
+    if (Object.keys(reshape.asked).length > 0) return forget()
     if (history.past.length === 0) return
     setHistory(undone)
     setTrial(null)
@@ -290,12 +314,13 @@ export function App({ host }: { host: StudioHost }) {
   const redo = () => {
     if (strokesShown && strokes.future.length > 0) return setStrokes(redone)
     if (history.future.length === 0) return
+    forget()
     setHistory(redone)
     setTrial(null)
     setShowing('draft')
     setMessages([])
   }
-  const canUndo = history.past.length > 0 || (strokesShown && strokes.past.length > 0)
+  const canUndo = history.past.length > 0 || Object.keys(reshape.asked).length > 0 || (strokesShown && strokes.past.length > 0)
   const canRedo = history.future.length > 0 || (strokesShown && strokes.future.length > 0)
 
   /** Takes tool `next` out; its panel is opened, as that is where it is used. */
@@ -338,26 +363,12 @@ export function App({ host }: { host: StudioHost }) {
     addPiece(added => pieceFromFigure(opened.base.playback, added, manifest.anime25dPlayback as Playback, taken, name))
   })
 
+  const tour = useTour(benchOpen && opened !== null && !((tool === 'brush' || tool === 'joint') && showing === 'draft'), setHeld, shake)
+
   /** Opens or shuts the looking-over panel; shut, she is as she stands again but for her head, whose slider stays. */
   const openBench = () => {
     if (benchOpen) setHeld(held => ({ ...AT_REST, headYaw: held.headYaw }))
     setBenchOpen(!benchOpen)
-  }
-
-  /** The latest drawing asked for: an earlier one done after it is not put. */
-  const reshaping = useRef(0)
-  const reshape = async (target: string, shape: Shape, key?: string) => {
-    const mine = ++reshaping.current
-    const from = opened?.figure.key
-    try {
-      const drawn = await drawShape(host, shape)
-      if (mine !== reshaping.current || figureNow.current !== from) return true
-      setAdded(added => added.map(piece => (piece.target === target ? shaped(piece, shape, drawn) : piece)), key && `${target} ${key}`)
-      return true
-    } catch (error) {
-      fail(error)
-      return false
-    }
   }
 
   const movePiece = useCallback((target: string, dx: number, dy: number) => edit(draft => ({
@@ -392,11 +403,11 @@ export function App({ host }: { host: StudioHost }) {
     if (!opened.editable) return false
     switch (what) {
       case 'save':
-        if (dirty) void save()
+        if (dirty || Object.keys(reshape.asked).length > 0) void save()
         return true
       case 'try':
         if (showing === 'trial') look('draft')
-        else if (dirty) look('trial')
+        else if (dirty || Object.keys(reshape.asked).length > 0) look('trial')
         return true
       case 'undo': return undo(), true
       case 'redo': return redo(), true
@@ -493,11 +504,11 @@ export function App({ host }: { host: StudioHost }) {
       const change = draft.changes[chosen.target]
       const motion = change?.motion !== undefined ? change.motion : chosen.motion
       if (!swings(motion)) return null
-      return { at: motion.anchor, put: anchor => edit(draft => withChange(draft, chosen.target, { ...draft.changes[chosen.target], motion: { ...motion, anchor } }), `${chosen.target} anchor`) }
+      return { at: motion.anchor, put: anchor => edit(draft => withChange(draft, chosen.target, { ...draft.changes[chosen.target], motion: { ...motion, anchor } })) }
     }
     if (tool === 'add' && drawing && chosenAdded && swings(chosenAdded.motion)) {
       const { target, motion } = chosenAdded
-      return { at: motion.anchor, put: anchor => setAdded(added => added.map(piece => (piece.target === target ? { ...piece, motion: { ...motion, anchor } } : piece)), `${target} anchor`) }
+      return { at: motion.anchor, put: anchor => setAdded(added => added.map(piece => (piece.target === target ? { ...piece, motion: { ...motion, anchor } } : piece))) }
     }
     return null
   })()
@@ -631,14 +642,14 @@ export function App({ host }: { host: StudioHost }) {
               {opened.editable && (
                 <Dock tool={tool} disabled={!free} unavailable={canJoint ? {} : { joint: copy.jointsNone }} onTool={take} />
               )}
-              <div className="stage-foot">
-                {!still && benchOpen && <Bench key={opened.figure.key} held={held} onHold={setHeld} onShake={() => setShakes(count => count + 1)} />}
+              <div className="stage-foot" ref={drawer}>
+                {!still && benchOpen && <Bench held={held} touring={tour.at} onHold={held => { tour.stop(); setHeld(held) }} onShake={() => { tour.stop(); shake() }} onTour={tour.at === null ? tour.start : tour.stop} />}
                 <div className="float stage-bar">
                   {!still && (
                     <>
                       <label>
                         <span>{copy.turn}</span>
-                        <Track name={copy.turn} min={-1} max={1} step={0.01} middle value={held.headYaw} onChange={headYaw => setHeld(held => ({ ...held, pose: 'rest', headYaw }))} />
+                        <Track name={copy.turn} min={-1} max={1} step={0.01} middle value={held.headYaw} onChange={headYaw => { tour.stop(); setHeld(held => ({ ...held, pose: 'rest', headYaw })) }} />
                       </label>
                       <button type="button" className="bench-open" aria-expanded={benchOpen} onClick={openBench}>{copy.bench}</button>
                     </>
@@ -725,9 +736,11 @@ export function App({ host }: { host: StudioHost }) {
                         onChange={(was, next, key) => {
                           setAdded(added => added.map(piece => (piece.target === was ? next : piece)), key && `${was} ${key}`)
                           if (was === selectedAdded) setSelectedAdded(next.target)
+                          reshape.rename(was, next.target)
                         }}
                         onDrop={target => setAdded(added => added.filter(piece => piece.target !== target))}
-                        onShape={reshape}
+                        asked={chosenAdded ? reshape.asked[chosenAdded.target]?.shape : undefined}
+                        onShape={reshape.ask}
                         onSize={(image, width, height) => setHistory(history => throughout(history, draft => ({
                           ...draft,
                           added: draft.added?.map(piece => (piece.image === image ? { ...piece, width, height } : piece)),

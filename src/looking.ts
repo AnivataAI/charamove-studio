@@ -42,7 +42,7 @@ export function driverOf(held: Held): Partial<Anime25DDriver> {
   }
 }
 
-/** Everything in turn: each pose, each face, each mouth. */
+/** Everything in turn: each pose, each face, each mouth. The wind is as it is set. */
 export const TOUR: readonly Held[] = [
   ...POSES.slice(1).map(pose => ({ ...AT_REST, pose })),
   ...FACES.slice(1).map(face => ({ ...AT_REST, face })),

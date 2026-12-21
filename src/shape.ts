@@ -35,7 +35,7 @@ export function isPlain(shape: Shape): boolean {
 type Matrix = readonly [number, number, number, number]
 
 /** The shape's turning, mirroring and sizing about the picture's middle: x' = a·x + c·y, y' = b·x + d·y. */
-export function matrixOf({ scale, turn, flip }: Shape): Matrix {
+export function matrixOf({ scale, turn, flip }: Pick<Shape, 'scale' | 'turn' | 'flip'>): Matrix {
   const size = scale / 100
   const angle = turn * Math.PI / 180
   const [cos, sin] = [Math.cos(angle) * size, Math.sin(angle) * size]
@@ -57,10 +57,19 @@ function canvasOf(width: number, height: number): HTMLCanvasElement {
   return canvas
 }
 
-/** The picture drawn as `shape` asks, kept; `middle`: where its middle is in what was kept. */
-export async function drawShape(host: StudioHost, shape: Shape): Promise<{ image: KeptImage, middle: [number, number] }> {
-  if (isPlain(shape)) return { image: { hash: shape.image, width: shape.width, height: shape.height }, middle: [shape.width / 2, shape.height / 2] }
-  const { width, height, pixels } = await host.imagePixels(shape.image)
+/** A picture drawn for a shape: the shape with its picture's true size, and where the picture's middle is in what was kept. */
+export interface Drawn {
+  shape: Shape
+  image: KeptImage
+  middle: [number, number]
+}
+
+/** The picture drawn as `asked` says, kept. */
+export async function drawShape(host: StudioHost, asked: Shape): Promise<Drawn> {
+  // Read, not taken from the draft: one read back from a package does not know it until it is shown.
+  const { width, height, pixels } = await host.imagePixels(asked.image)
+  const shape = { ...asked, width, height }
+  if (isPlain(shape)) return { shape, image: { hash: shape.image, width, height }, middle: [width / 2, height / 2] }
   const source = canvasOf(width, height)
   source.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(pixels), width, height), 0, 0)
   const bounds = boundsOf(shape)
@@ -72,14 +81,14 @@ export async function drawShape(host: StudioHost, shape: Shape): Promise<{ image
   // Not `toBlob`: it waits until the page is idle, and with a figure moving that is a second or more.
   const png = Uint8Array.from(atob(drawn.toDataURL('image/png').split(',')[1]), byte => byte.charCodeAt(0))
   const { image, left, top } = await host.keepPicture(png)
-  return { image, middle: [bounds.width / 2 - left, bounds.height / 2 - top] }
+  return { shape, image, middle: [bounds.width / 2 - left, bounds.height / 2 - top] }
 }
 
-/** `piece` with the picture drawn for `shape`: its middle stays where it is, and what it hangs from goes with it. */
-export function shaped(piece: Added, shape: Shape, drawn: { image: KeptImage, middle: [number, number] }): Added {
-  const old = shapeOf(piece)
+/** `piece` with the picture drawn: its middle stays where it is, and what it hangs from goes with it. A piece made from another picture is left as it is. */
+export function shaped(piece: Added, { shape, image, middle }: Drawn): Added {
+  const old = piece.shape ?? { ...shape, scale: 100, turn: 0, flip: false, middle: [shape.width / 2, shape.height / 2] as const }
+  if ((piece.shape?.image ?? piece.image) !== shape.image) return piece
   const centre = [piece.x + old.middle[0], piece.y + old.middle[1]]
-  const { image, middle } = drawn
   const [x, y] = [Math.round(centre[0] - middle[0]), Math.round(centre[1] - middle[1])]
   let motion = piece.motion
   if (motion) {

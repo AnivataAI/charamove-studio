@@ -55,6 +55,8 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, shakes, pickabl
   const shakenAt = useRef<number | null>(null)
   /** Shaken: what is drawn over her would not sit on her. */
   const [swinging, setSwinging] = useState(false)
+  /** The shakes there were when this stage was made, or since: only one more is a shake of this figure. */
+  const counted = useRef(shakes)
   const latest = useRef({ preview, pose, pickable, onPick, onPickAddition, onMoveAddition, onError, onShown })
   latest.current = { preview, pose, pickable, onPick, onPickAddition, onMoveAddition, onError, onShown }
   /** The piece being dragged: where the press was on the canvas, and where the piece was then. */
@@ -124,7 +126,8 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, shakes, pickabl
         stage.tick(Math.min(0.1, (now - last) / 1000))
         last = now
         drawn += 1
-        if (drawn === SETTLED) latest.current.onShown?.(canvas)
+        if (drawn === SETTLED && shakenAt.current !== null) drawn -= 1
+        else if (drawn === SETTLED) latest.current.onShown?.(canvas)
         frame = requestAnimationFrame(tick)
       }
       frame = requestAnimationFrame(tick)
@@ -146,7 +149,8 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, shakes, pickabl
   useEffect(() => { if (stageRef.current) show(stageRef.current, preview, latest.current.onError) }, [preview])
   useEffect(() => { drivingRef.current?.set({ ...restRef.current, ...pose }) }, [pose, manifest, atlasUrl])
   useEffect(() => {
-    if (shakes === 0) return
+    if (shakes === counted.current) return
+    counted.current = shakes
     shakenAt.current = performance.now()
     setSwinging(true)
   }, [shakes])

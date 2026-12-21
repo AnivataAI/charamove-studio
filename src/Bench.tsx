@@ -1,35 +1,19 @@
 // The looking-over panel above the stage's bar: faces, mouths, poses, wind and a shake.
 
 import type { Held } from './looking'
-import { useEffect, useState } from 'react'
-import { AT_REST, FACES, isAtRest, MOUTHS, POSES, TOUR } from './looking'
 import { Button, Link, Segments } from './controls'
 import { copy } from './copy'
+import { AT_REST, FACES, isAtRest, MOUTHS, POSES, TOUR } from './looking'
 
-/** How long (ms) each is held when all are gone through. */
-const EACH = 1100
-
-export function Bench({ held, onHold, onShake }: { held: Held, onHold: (held: Held) => void, onShake: () => void }) {
-  /** Which of all is shown, while they are gone through. */
-  const [step, setStep] = useState<number | null>(null)
-  useEffect(() => {
-    if (step === null) return
-    if (step >= TOUR.length) {
-      setStep(null)
-      onHold(AT_REST)
-      onShake()
-      return
-    }
-    onHold({ ...TOUR[step], wind: held.wind })
-    const wait = setTimeout(() => setStep(step + 1), EACH)
-    return () => clearTimeout(wait)
-    // Only the step moves it on: what is held is what it sets.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step])
-  const hold = (next: Partial<Held>) => {
-    setStep(null)
-    onHold({ ...held, ...next })
-  }
+export function Bench({ held, touring, onHold, onShake, onTour }: {
+  held: Held
+  /** Which of all is shown, while they are gone through (./useTour.ts). */
+  touring: number | null
+  onHold: (held: Held) => void
+  onShake: () => void
+  onTour: () => void
+}) {
+  const hold = (next: Partial<Held>) => onHold({ ...held, ...next })
   return (
     <div className="float bench" role="group" aria-label={copy.bench}>
       <div className="bench-row">
@@ -45,13 +29,13 @@ export function Bench({ held, onHold, onShake }: { held: Held, onHold: (held: He
         <Segments name={copy.mouthName} value={held.mouth} choices={MOUTHS.map(value => ({ value, name: value === 'rest' ? copy.mouthRest : value.toUpperCase() }))} onPick={mouth => hold({ mouth })} />
       </div>
       <div className="bench-row does-it">
-        <Button onClick={() => { setStep(null); onShake() }}>{copy.shake}</Button>
-        <Button onClick={() => setStep(step === null ? 0 : null)}>{step === null ? copy.tour : copy.tourStop(step + 1, TOUR.length)}</Button>
+        <Button onClick={onShake}>{copy.shake}</Button>
+        <Button onClick={onTour}>{touring === null ? copy.tour : copy.tourStop(Math.min(touring + 1, TOUR.length), TOUR.length)}</Button>
         <label className="labelled">
-          <input type="checkbox" className="check" checked={held.wind} onChange={event => onHold({ ...held, wind: event.target.checked })} />
+          <input type="checkbox" className="check" checked={held.wind} onChange={event => hold({ wind: event.target.checked })} />
           <span>{copy.wind}</span>
         </label>
-        {!isAtRest(held) && step === null && <Link onClick={() => hold(AT_REST)}>{copy.benchRest}</Link>}
+        {!isAtRest(held) && touring === null && <Link onClick={() => onHold(AT_REST)}>{copy.benchRest}</Link>}
       </div>
     </div>
   )

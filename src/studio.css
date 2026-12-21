@@ -221,8 +221,7 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 :lang(en) .bench-row { grid-template-columns: 42px minmax(0, 1fr); }
 .bench-row.does-it { display: flex; }
 /* Open, it is a drawer at the stage's foot, and the figure stands above it: what is looked over is not covered. */
-.stage:has(.bench) { --drawer: 233px; }
-.stage:has(.bench) .stage-foot { left: 0; right: 0; bottom: 0; min-height: var(--drawer); padding: 12px 16px; background: var(--panel); border-top: 1px solid var(--line); pointer-events: auto; }
+.stage:has(.bench) .stage-foot { left: 0; right: 0; bottom: 0; padding: 12px 16px; background: var(--panel); border-top: 1px solid var(--line); pointer-events: auto; }
 .stage:has(.bench) .stage-foot > .float { padding: 0; background: none; box-shadow: none; }
 .stage:has(.bench) .figure-area { bottom: calc(var(--drawer) - 40px); }
 .stage:has(.bench) .figure-area.stands { bottom: calc(var(--drawer) + 16px); }
@@ -303,8 +302,6 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 /* No room beside the slider for a word on what is shown: the bar would cover the figure. */
 @container (max-width: 520px) {
   .stage-bar .bench-open + .hint { display: none; }
-  /* Strips fold to two rows here. */
-  .stage:has(.bench) :is(.figure-area, .dock, .stage-foot) { --drawer: 285px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { transition: none !important; }

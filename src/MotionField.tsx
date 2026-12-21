@@ -14,15 +14,15 @@ const CHOICES: readonly Choice<Pick>[] = [
 ]
 
 /** How springy and how heavy it is, and a word on where it hangs from (the point on the figure). */
-export function Springs({ motion, onChange }: { motion: Motion, onChange: (motion: Motion) => void }) {
+export function Springs({ motion, onChange }: { motion: Motion, onChange: (motion: Motion, key: string) => void }) {
   return (
     <>
       <div className="springs">
         <span>{copy.soft}</span>
-        <Track name={copy.stiffness} min={0} max={100} value={Math.round(motion.stiffness * 100)} onChange={value => onChange({ ...motion, stiffness: value / 100 })} />
+        <Track name={copy.stiffness} min={0} max={100} value={Math.round(motion.stiffness * 100)} onChange={value => onChange({ ...motion, stiffness: value / 100 }, 'stiffness')} />
         <span>{copy.stiff}</span>
         <span>{copy.light}</span>
-        <Track name={copy.weight} min={0} max={100} value={Math.round(motion.weight * 100)} onChange={value => onChange({ ...motion, weight: value / 100 })} />
+        <Track name={copy.weight} min={0} max={100} value={Math.round(motion.weight * 100)} onChange={value => onChange({ ...motion, weight: value / 100 }, 'weight')} />
         <span>{copy.heavy}</span>
       </div>
       <p className="hint">{copy.anchorHint}</p>
@@ -31,7 +31,7 @@ export function Springs({ motion, onChange }: { motion: Motion, onChange: (motio
 }
 
 /** For a piece the package has: `motion` absent is as the package has it, null is none of its own. */
-export function MotionField({ row, motion, onChange }: { row: PieceRow, motion: Motion | null | undefined, onChange: (motion: Motion | null | undefined) => void }) {
+export function MotionField({ row, motion, onChange }: { row: PieceRow, motion: Motion | null | undefined, onChange: (motion: Motion | null | undefined, key?: string) => void }) {
   const now = motion === undefined ? row.motion ?? null : motion
   const reset = motion !== undefined && <Link onClick={() => onChange(undefined)}>{copy.reset}</Link>
   if (row.mixedParts) {
