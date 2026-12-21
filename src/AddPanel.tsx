@@ -7,6 +7,7 @@ import type { Shape } from './shape'
 import { useEffect, useRef, useState } from 'react'
 import { Button, Field, Link, NumberInput, Segments, Select, Slider } from './controls'
 import { copy } from './copy'
+import { nameOf } from './site'
 import { Icon } from './Icon'
 import { ADDED_CLASSES, addedRow, classOf, defaultMount, MAX_COORDINATE, mountsFor, mountTarget, moved, newPieceId, pieceRows, sitsOnHead } from './edits'
 import { current } from './host'
@@ -161,7 +162,7 @@ function TakeFrom({ host, figures, figure, onTake, onError }: { host: StudioHost
   return (
     <Field name={copy.pickFigure}>
       <Select name={copy.pickFigure} value={key} onChange={setKey}>
-        {choices.map(each => <option key={each.key} value={each.key}>{each.name}</option>)}
+        {choices.map(each => <option key={each.key} value={each.key}>{nameOf(each)}</option>)}
       </Select>
       {shown && shown.rows.length === 0 && <p className="hint">{copy.nothingToTake}</p>}
       <div className="strips">

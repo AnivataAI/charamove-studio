@@ -19,8 +19,8 @@ export function Sheet({ title, aside, held, onClose, onEnter, children }: {
   useEffect(() => {
     const element = dialog.current!
     if (!element.open) element.showModal()
-    // On the sheet itself, not its close button, where a browser puts it.
-    element.focus()
+    // Where something is to be typed, or on the sheet itself: not its close button, where a browser puts it.
+    ;(element.querySelector<HTMLElement>('[data-first]') ?? element).focus()
     return () => element.close()
   }, [])
   return (

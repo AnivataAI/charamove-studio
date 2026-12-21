@@ -48,8 +48,8 @@ export function ExportSheet({ host, name, target, held, version, dirty, onSave, 
   target: ExportTarget
   /** How she is held on the stage, for a picture. */
   held: Held
-  /** Which version `target` is. */
-  version: number
+  /** What the version `target` is called. */
+  version: string
   dirty: boolean
   /** Saves first, and gives what was saved; null when it could not be (told already). */
   onSave: () => Promise<ExportTarget | null>

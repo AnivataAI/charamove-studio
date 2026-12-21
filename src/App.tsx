@@ -9,6 +9,7 @@ import type { ExportTarget } from './ExportSheet'
 import type { Dropped, Figure, Outcome, StudioHost } from './host'
 import type { Command } from './keys'
 import type { Point } from './skeleton'
+import type { SiteState } from './site'
 import type { Stroke } from './strokes'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -17,12 +18,14 @@ import { useAddedPreview } from './addedPreview'
 import { AnchorMark } from './Anchor'
 import { Bench } from './Bench'
 import { AT_REST, driverOf, isAtRest, isPosed } from './looking'
+import { lacking } from './accepted'
 import { AddPanel, pieceFromFigure, pieceFromPicture, PICTURES } from './AddPanel'
 import { BrushOverlay, BrushPanel, maskSize, RADIUS } from './Brush'
 import { Button, IconButton, Segments, Track } from './controls'
 import { copy } from './copy'
 import { Dock } from './Dock'
-import { hasDraft, keepDraft, leftDraft } from './drafts'
+import { hasDraft, keepDraft, leftDraft, leftOnSite } from './drafts'
+import { takeOver } from './left'
 import { bodyReferences, draftFrom, groundOf, moved, named, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, withChange } from './edits'
 import { HealthSheet } from './HealthSheet'
 import { ExportSheet } from './ExportSheet'
@@ -38,6 +41,8 @@ import { useLook } from './PieceThumb'
 import { keepPortrait, portraitOf } from './portraits'
 import { shaped } from './shape'
 import { ShortcutsSheet } from './ShortcutsSheet'
+import { nameOf, siteError, versionName } from './site'
+import { SiteSheet } from './SiteSheet'
 import { bodyOf, hasAnchors, placeMissing, skeletonOf } from './skeleton'
 import { Guide, Start } from './Start'
 import { usePanels } from './usePanels'
@@ -72,6 +77,11 @@ interface Message {
 }
 
 const NOTHING: Draft = { changes: {}, unmatched: [] }
+
+/** What an error says, as the shell or the page threw it. */
+function saidBy(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
 
 async function load(host: StudioHost, id: string): Promise<Loaded> {
   const [manifest, atlas] = await Promise.allSettled([host.manifest(id), host.atlasUrl(id)])
@@ -118,7 +128,8 @@ export function App({ host }: { host: StudioHost }) {
   const [brush, setBrush] = useState<BrushTool>({ radius: 12, erase: false })
   const [strokes, setStrokes] = useState(() => startOf<readonly Stroke[]>([]))
   const [joint, setJoint] = useState<string | null>(null)
-  const [sheet, setSheet] = useState<'export' | 'health' | 'keys' | null>(null)
+  const [sheet, setSheet] = useState<'export' | 'health' | 'keys' | 'site' | null>(null)
+  const [site, setSite] = useState<SiteState>({ state: 'none' })
   /** What letting go of what is dragged over the window would do. */
   const [dropping, setDropping] = useState<string | null>(null)
   /** Counts portraits taken, so the list shows a new one. */
@@ -130,11 +141,39 @@ export function App({ host }: { host: StudioHost }) {
 
   const say = useCallback((text: string) => setMessages([{ text }]), [])
   const fail = useCallback((error: unknown) => {
-    const said = error instanceof Error ? error.message : String(error)
-    setMessages([{ text: said === NOT_A_PACKAGE ? copy.notPackage : copy.failed(said), bad: true }])
+    const said = saidBy(error)
+    setMessages([{ text: said === NOT_A_PACKAGE ? copy.notPackage : siteError(said) ?? copy.failed(said), bad: true }])
   }, [])
 
   useEffect(() => { host.figures().then(setFigures, fail) }, [host, fail])
+
+  /** Counts what is asked of the site, so an answer that comes after a later question is dropped. */
+  const asked = useRef(0)
+  /** What the site last said it takes, to go by while it is not answering. */
+  const accepted = useRef<string[] | null>(null)
+  const seeSite = useCallback((next: SiteState) => {
+    asked.current += 1
+    if (next.state === 'there') accepted.current = next.shown.accepted
+    setSite(next)
+  }, [])
+
+  /** Asks the site connected to for its figures; one that does not answer is told in the list. */
+  const lookAtSite = useCallback(async () => {
+    const turn = ++asked.current
+    const address = await host.siteAddress()
+    if (turn !== asked.current) return
+    if (address === null) return setSite({ state: 'none' })
+    // Those there stay in the list until it answers.
+    setSite(site => (site.state === 'there' ? site : { state: 'looking', address }))
+    let next: SiteState
+    try {
+      next = { state: 'there', shown: await host.siteFigures() }
+    } catch (error) {
+      next = { state: 'failed', address, why: saidBy(error) }
+    }
+    if (turn === asked.current) seeSite(next)
+  }, [host, seeSite])
+  useEffect(() => { lookAtSite().catch(fail) }, [lookAtSite, fail])
 
   useEffect(() => () => { if (trial) URL.revokeObjectURL(trial.atlasUrl) }, [trial])
 
@@ -162,7 +201,9 @@ export function App({ host }: { host: StudioHost }) {
 
   // An unsaved draft stays on this computer until it is saved or discarded.
   useEffect(() => {
-    if (!opened?.editable || keepDraft(opened.figure, opened.base.id, dirty ? draft : null) || !dirty) return
+    if (!opened?.editable) return
+    const kept = opened.figure.site ? { shown: opened.shown.id, master: opened.base.manifest.sourceMasterAssetId, draft } : draft
+    if (keepDraft(opened.figure, opened.base.id, dirty ? kept : null) || !dirty) return
     setMessages(messages => (messages.some(message => message.text === copy.draftNotKept) ? messages : [...messages, { text: copy.draftNotKept, bad: true }]))
   }, [opened, draft, dirty])
 
@@ -185,9 +226,10 @@ export function App({ host }: { host: StudioHost }) {
 
   /**
    * Shows `figure`; `resume`: with the draft left unsaved on it, when it is opened. Another version of
-   * the figure open is one more step on its draft, so what was unsaved can be undone back to.
+   * the figure open is one more step on its draft, so what was unsaved can be undone back to. `refused`: the
+   * site did not take that draft, as the figure was changed there.
    */
-  const show = useCallback(async (figure: Figure, resume: boolean): Promise<Open> => {
+  const show = useCallback(async (figure: Figure, resume: boolean, refused = false): Promise<Open> => {
     const id = current(figure)
     const baseId = await host.editBase(id)
     const shown = await load(host, id)
@@ -204,17 +246,40 @@ export function App({ host }: { host: StudioHost }) {
     const baseRows = pieceRows(base.playback)
     const saved = draftFrom(shown.playback.editRecord, baseRows)
     const same = opened?.figure.key === figure.key && opened.base.id === base.id
-    let left = resume && next.editable ? leftDraft(figure, base.id, baseRows) : null
-    try {
-      if (left && sameDraft(left, saved, baseRows)) left = null
-    } catch {
-      left = null
+    let left: Draft | null = null
+    const told: Message[] = []
+    if (resume && next.editable && figure.site) {
+      // The one on the screen, if it is open: it may be one that could not be kept.
+      const mine = opened?.editable && opened.figure.key === figure.key && dirty
+        ? { shown: opened.shown.id, master: opened.base.manifest.sourceMasterAssetId, draft: latest.current }
+        : leftOnSite(figure)
+      const taken = mine && takeOver(mine, { shown: id, master: base.manifest.sourceMasterAssetId, saved }, baseRows)
+      if (taken?.state === 'left') {
+        left = taken.draft
+        told.push(refused ? { text: copy.siteChanged, bad: true } : taken.changed ? { text: copy.siteChangedSince, bad: true } : { text: copy.draftLeft })
+        if (taken.lost > 0) told.push({ text: copy.siteLost(taken.lost), bad: true })
+      } else if (taken?.state === 'unfit') {
+        told.push({ text: copy.siteUnfit, bad: true })
+      } else if (taken && refused) {
+        told.push({ text: copy.siteHasIt, good: true })
+      }
+    } else if (refused && figure.site) {
+      // It cannot be edited any more: what was not saved stays on this computer.
+      told.push({ text: copy.siteCannotEdit, bad: true })
+    } else if (resume && next.editable) {
+      left = leftDraft(figure, base.id, baseRows)
+      try {
+        if (left && sameDraft(left, saved, baseRows)) left = null
+      } catch {
+        left = null
+      }
+      if (left) told.push({ text: copy.draftLeft })
     }
     forget()
     setOpened(next)
     setTrial(null)
     setShowing(left ? 'draft' : 'saved')
-    setMessages(left ? [{ text: copy.draftLeft }] : [])
+    setMessages(told)
     if (same) {
       // Opened again from its folder with a draft on it: that draft is the one here.
       // What is changed next is a step of its own, not more of what was saved.
@@ -228,7 +293,7 @@ export function App({ host }: { host: StudioHost }) {
     }
     setTool('pick')
     return next
-  }, [host, opened, forget])
+  }, [host, opened, dirty, forget])
 
   /** Does `work` with nothing else started meanwhile; what goes wrong is told, and null given. */
   const run = useCallback(async <T,>(what: NonNullable<typeof busy>, work: () => Promise<T>): Promise<T | null> => {
@@ -254,6 +319,59 @@ export function App({ host }: { host: StudioHost }) {
     if (typeof path === 'string') await openFrom(path)
   }
 
+  /** Opens a figure; one of the site's as it is there now. */
+  const openFigure = (figure: Figure) => run('working', async () => {
+    if (!figure.site) return void await show(figure, true)
+    if (figure.key === opened?.figure.key) await reshape.settle()
+    const now = await host.siteOpen(figure.key)
+    await show(now, true)
+    keepOnSite(now)
+  })
+
+  /** Closes the site's figure open; its draft stays on this computer, for when it is connected again. */
+  const putAway = () => {
+    forget()
+    setOpened(null)
+    setTrial(null)
+    setHistory(startOf(NOTHING))
+    setMessages([])
+  }
+
+  /** The site's list with `figure` as it is now. */
+  const keepOnSite = (figure: Figure) => setSite(site => (site.state === 'there'
+    ? { ...site, shown: { ...site.shown, figures: site.shown.figures.map(known => (known.key === figure.key ? figure : known)) } }
+    : site))
+
+  /** The site's figure open was changed there meanwhile: it is shown as it is now, with the draft still on it. */
+  const meetSite = async (key: string) => {
+    const now = await host.siteOpen(key)
+    await show(now, true, true)
+    keepOnSite(now)
+  }
+
+  /** Shows version `id` of the figure open again. */
+  const wear = (id: string) => run('working', async () => {
+    if (!opened) return
+    const { figure: { key, site: onSite }, shown } = opened
+    if (!onSite) {
+      const figure = await host.useVersion(key, shown.id, id)
+      setFigures(await host.figures())
+      return void await show(figure, false)
+    }
+    // Its versions need not be made on one package, so what is unsaved could not be undone back to.
+    if (dirty) return setMessages([{ text: copy.siteVersionDirty, bad: true }])
+    let figure
+    try {
+      figure = await host.useVersion(key, shown.id, id)
+    } catch (error) {
+      if (saidBy(error) !== 'site-changed') throw error
+      await meetSite(key)
+      return setMessages([{ text: copy.siteErrors['site-changed'], bad: true }])
+    }
+    keepOnSite(figure)
+    await show(figure, false)
+  })
+
   /** What of `outcomes` was not done, by the piece it was for. */
   const skipped = (outcomes: Outcome[], steps: Step[]): Message[] => outcomes.flatMap((outcome, index) => {
     if (outcome.status !== 'skipped') return []
@@ -273,12 +391,25 @@ export function App({ host }: { host: StudioHost }) {
   const save = () => run('saving', async () => {
     const record = await recordNow()
     if (!opened || !record) return null
-    const { figure, outcomes } = await host.save(opened.figure.key, record)
-    setFigures(await host.figures())
+    const onSite = opened.figure.site !== undefined
+    if (onSite && accepted.current) {
+      const kinds = lacking(record.steps, accepted.current)
+      if (kinds.length > 0) return setMessages([{ text: copy.siteLacks(kinds.map(kind => copy.siteEdits[kind] ?? kind).join(copy.comma)), bad: true }]), null
+    }
+    let saved
+    try {
+      saved = await host.save(opened.figure.key, opened.shown.id, record)
+    } catch (error) {
+      if (saidBy(error) !== 'site-changed') throw error
+      return await meetSite(opened.figure.key), null
+    }
+    const { figure, outcomes } = saved
+    if (onSite) keepOnSite(figure)
+    else setFigures(await host.figures())
     const next = await show(figure, false)
     const left = skipped(outcomes, record.steps)
     if (next) setLeftOut(all => ({ ...all, [next.shown.id]: left.map(message => message.text) }))
-    setMessages([{ text: copy.saved(shownIndex(figure) + 1), good: true }, ...left])
+    setMessages([{ text: onSite ? copy.savedToSite : copy.saved(shownIndex(figure) + 1), good: true }, ...left])
     return next
   })
 
@@ -589,7 +720,8 @@ export function App({ host }: { host: StudioHost }) {
         ...bodyReferences(opened.base.playback).map(name => ({ target: name, name: copy.hair[name] ?? name })),
       ]
     : []
-  const version = opened ? shownIndex(opened.figure) + 1 : 0
+  const version = opened ? versionName(opened.figure, shownIndex(opened.figure)) : ''
+  const name = opened ? nameOf(opened.figure) : 'Figure Studio'
   const inTool = tool === 'brush' || tool === 'add' || tool === 'joint'
 
   return (
@@ -597,8 +729,8 @@ export function App({ host }: { host: StudioHost }) {
       <header className="top" data-tauri-drag-region>
         <div data-tauri-drag-region>
           <IconButton icon="left" name={copy.foldLeft} command="left" pressed={panels.left} tipAt="start" onClick={panels.toggleLeft} />
-          <h1 data-tauri-drag-region>{opened?.figure.name ?? 'Figure Studio'}</h1>
-          {opened && <span className="hint" data-tauri-drag-region>{copy.versionLabel(version)}</span>}
+          <h1 data-tauri-drag-region>{name}</h1>
+          {opened && <span className="hint" data-tauri-drag-region>{version}</span>}
           {dirty && <span className="unsaved" data-tauri-drag-region>{copy.unsaved}</span>}
         </div>
         <div data-tauri-drag-region>
@@ -631,8 +763,8 @@ export function App({ host }: { host: StudioHost }) {
               <Button quiet tip={copy.healthTip} disabled={!free} onClick={() => setSheet('health')}>{copy.health}</Button>
               <Button tip={copy.exportTip} command="export" disabled={!free} onClick={openExport}>{copy.exportShort}</Button>
               {opened.editable && (
-                <Button main={dirty && !inTool} tip={copy.saveTip} command="save" busy={busy === 'saving'} disabled={!free || !dirty} onClick={() => void save()}>
-                  {busy === 'saving' ? copy.saving : dirty ? copy.saveAs(opened.figure.versions.length + 1) : copy.save}
+                <Button main={dirty && !inTool} tip={opened.figure.site ? copy.saveToSiteTip : copy.saveTip} command="save" busy={busy === 'saving'} disabled={!free || !dirty} onClick={() => void save()}>
+                  {busy === 'saving' ? copy.saving : opened.figure.site ? copy.saveToSite : dirty ? copy.saveAs(opened.figure.versions.length + 1) : copy.save}
                 </Button>
               )}
             </>
@@ -644,22 +776,20 @@ export function App({ host }: { host: StudioHost }) {
       {panels.left && (
         <Library
           figures={figures}
+          site={site}
           opened={opened?.figure ?? null}
           hasDraft={figure => (figure.key === opened?.figure.key ? dirty : hasDraft(figure))}
           busy={!free}
           onOpen={openPackage}
-          onShow={figure => { if (figure.key !== opened?.figure.key) void run('working', () => show(figure, true)) }}
-          onVersion={id => void run('working', async () => {
-            if (!opened) return
-            const figure = await host.useVersion(opened.figure.key, id)
-            setFigures(await host.figures())
-            await show(figure, false)
-          })}
+          onShow={figure => { if (figure.site || figure.key !== opened?.figure.key) void openFigure(figure) }}
+          onVersion={id => void wear(id)}
+          onSite={() => setSheet('site')}
+          onRefresh={() => void run('working', lookAtSite)}
         />
       )}
 
       {!opened || !stagePackage
-        ? <Start any={figures.length > 0} busy={!free} onOpen={openPackage} />
+        ? <Start any={figures.length > 0 || (site.state === 'there' && site.shown.figures.length > 0)} busy={!free} onOpen={openPackage} />
         : (
             <main className="stage">
               <FigureStage
@@ -797,7 +927,8 @@ export function App({ host }: { host: StudioHost }) {
                         key={`${opened.figure.key} ${opened.base.id}`}
                         host={host}
                         playback={opened.base.playback}
-                        figures={figures}
+                        // The site's has itself to take from, as one opened here has.
+                        figures={opened.figure.site ? [...figures, opened.figure] : figures}
                         figure={opened.figure}
                         added={added}
                         chosen={chosenAdded}
@@ -847,20 +978,48 @@ export function App({ host }: { host: StudioHost }) {
       )}
       {dropping !== null && <div className="dropping">{dropping}</div>}
       {sheet === 'keys' && <ShortcutsSheet onClose={() => setSheet(null)} />}
+      {sheet === 'site' && (
+        <SiteSheet
+          address={site.state === 'none' ? null : site.state === 'there' ? site.shown.url : site.address}
+          problem={site.state === 'failed' ? siteError(site.why) ?? site.why : null}
+          onConnect={async code => {
+            try {
+              const shown = await host.siteConnect(code)
+              seeSite({ state: 'there', shown })
+              // One of another site's cannot be saved any more.
+              if (opened?.figure.site && !opened.figure.key.startsWith(`site:${shown.url}:`)) putAway()
+              return null
+            } catch (error) {
+              return siteError(saidBy(error)) ?? copy.failed(saidBy(error))
+            }
+          }}
+          onDisconnect={async () => {
+            try {
+              const told = await host.siteDisconnect()
+              seeSite({ state: 'none' })
+              if (opened?.figure.site) putAway()
+              if (!told) setMessages([{ text: copy.siteUntold, bad: true }])
+            } catch (error) {
+              fail(error)
+            }
+          }}
+          onClose={() => setSheet(null)}
+        />
+      )}
       {sheet === 'health' && examined && opened && (
         <HealthSheet
-          name={opened.figure.name}
+          name={name}
           playback={examined.playback}
           atlasUrl={examined.atlasUrl}
           skipped={leftOut[examined.id] ?? []}
-          looking={examined === trial ? copy.healthTrial : dirty ? copy.healthUnsaved(version) : copy.versionLabel(version)}
+          looking={examined === trial ? copy.healthTrial : dirty ? copy.healthUnsaved(version) : version}
           onClose={() => setSheet(null)}
         />
       )}
       {sheet === 'export' && opened && (
         <ExportSheet
           host={host}
-          name={opened.figure.name}
+          name={name}
           target={opened.shown}
           held={still ? AT_REST : held}
           version={version}
