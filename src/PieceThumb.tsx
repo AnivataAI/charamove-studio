@@ -1,10 +1,10 @@
-// A small picture of one piece. A changed colour is shown roughly (a CSS hue turn, and its tint), as a list only
+// A small picture of one piece. A changed colour is shown roughly (a CSS hue turn, then a matrix), as a list only
 // needs to tell the pieces apart.
 
 import type { Playback, Recolor } from './edits'
 import type { Look } from './pictures'
 import { useEffect, useId, useRef, useState } from 'react'
-import { tintMatrix } from './colour'
+import { lightAndTint } from './colour'
 import { lookOf, paintPiece } from './pictures'
 
 export function PieceThumb({ playback, atlasUrl, layers, size = 28, recolor }: {
@@ -25,17 +25,16 @@ export function PieceThumb({ playback, atlasUrl, layers, size = 28, recolor }: {
   }, [playback, atlasUrl, layers, size])
 
   const id = useId()
-  const tint = recolor?.tint
   const filter = recolor
-    ? `hue-rotate(${recolor.hue}deg) saturate(${100 + recolor.saturation}%) brightness(${100 + recolor.lightness / 2}%)${tint ? ` url("#${id}")` : ''}`
+    ? `hue-rotate(${recolor.hue}deg) saturate(${100 + recolor.saturation}%) url("#${id}")`
     : undefined
   return (
     <>
       <canvas ref={canvas} style={{ width: size, height: size, filter }} aria-hidden />
-      {tint && (
+      {recolor && (
         <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden>
           <filter id={id} colorInterpolationFilters="sRGB">
-            <feColorMatrix values={tintMatrix(tint)} />
+            <feColorMatrix values={lightAndTint(recolor.lightness, recolor.tint)} />
           </filter>
         </svg>
       )}

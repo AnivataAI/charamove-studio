@@ -56,8 +56,14 @@ export function tintFactors({ color, strength }: Tint): Rgb {
   return [factor(1), factor(3), factor(5)]
 }
 
-/** The same as an SVG colour matrix. */
-export function tintMatrix(tint: Tint): string {
-  const [r, g, b] = tintFactors(tint).map(factor => factor.toFixed(4))
-  return `${r} 0 0 0 0  0 ${g} 0 0 0  0 0 ${b} 0 0  0 0 0 1 0`
+/** Lightness (−100…100, toward white or black), then a tint, as an SVG colour matrix: near what the player draws. */
+export function lightAndTint(lightness: number, tint?: Tint): string {
+  const toward = Math.abs(lightness) / 100
+  const lift = lightness > 0 ? toward : 0
+  const rows = (tint ? tintFactors(tint) : [1, 1, 1]).map((factor, at) => {
+    const row = [0, 0, 0, 0, factor * lift]
+    row[at] = factor * (1 - toward)
+    return row.map(value => value.toFixed(4)).join(' ')
+  })
+  return `${rows.join('  ')}  0 0 0 1 0`
 }
