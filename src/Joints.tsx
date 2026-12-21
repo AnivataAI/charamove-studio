@@ -6,6 +6,7 @@ import type { Point } from './skeleton'
 import { useRef, useState } from 'react'
 import { Button, Field, Link } from './controls'
 import { copy } from './copy'
+import { Icon } from './Icon'
 import { JOINTS } from './edits'
 
 /** Bones drawn between joints, so the skeleton reads as one. */
@@ -135,8 +136,13 @@ export function JointsPanel({ found, moved, marked, onMark, onPlace, onRestore, 
         )}
         {missing.length > 0 && (
           <Field name={copy.jointMissing} aside={copy.jointMissingHow}>
-            <div className="cells two">
-              {missing.map(name => <button key={name} type="button" onClick={() => onPlace(name)}>{copy.jointName(name)}</button>)}
+            <div className="strips">
+              {missing.map(name => (
+                <button key={name} type="button" className="row" onClick={() => onPlace(name)}>
+                  <span className="name">{copy.jointName(name)}</span>
+                  <span className="add" aria-hidden><Icon name="add" /></span>
+                </button>
+              ))}
             </div>
           </Field>
         )}

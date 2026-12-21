@@ -1,7 +1,6 @@
 // Exports the version shown: as a figure package, or as a game engine bundle (myriad-figure-export)
 // in a folder or a zip, with see-through PNG sequence frames recorded by the player when wanted.
 
-import type { ReactNode } from 'react'
 import type { Playback } from './edits'
 import type { StudioHost } from './host'
 import { recordFigureFrames } from '@myriad-you/figure-player/workbench'
@@ -104,17 +103,6 @@ export function ExportSheet({ host, name, target, version, dirty, onSave, onExpo
     }
   }
 
-  const card = (value: 'package' | 'engine', title: string, how: string, more?: ReactNode) => (
-    <div className={what === value ? 'card chosen' : 'card'}>
-      <label className="labelled">
-        <input type="radio" className="check" name="export-what" checked={what === value} onChange={() => setWhat(value)} />
-        <b>{title}</b>
-      </label>
-      <p className="hint">{how}</p>
-      {more}
-    </div>
-  )
-
   if (doing !== null) {
     return (
       <Sheet title={copy.exportTitle(name)} held onClose={onClose}>
@@ -129,9 +117,10 @@ export function ExportSheet({ host, name, target, version, dirty, onSave, onExpo
   }
   return (
     <Sheet title={copy.exportTitle(name)} onClose={onClose} onEnter={() => run(false)}>
-      <div className="cards" role="radiogroup" aria-label={copy.exportWhat}>
-        {card('package', copy.exportPackage, copy.exportPackageHow)}
-        {card('engine', copy.exportEngine, copy.exportEngineHow, what === 'engine' && (
+      <div className="export-what">
+        <Segments name={copy.exportWhat} value={what} choices={[{ value: 'package', name: copy.exportPackage }, { value: 'engine', name: copy.exportEngine }]} onPick={setWhat} />
+        <p className="hint">{what === 'package' ? copy.exportPackageHow : copy.exportEngineHow}</p>
+        {what === 'engine' && (
           <>
             <Field name={copy.exportFormat}>
               <Segments name={copy.exportFormat} value={zip ? 'zip' : 'folder'} choices={[{ value: 'folder', name: copy.exportFolder }, { value: 'zip', name: copy.exportZip }]} onPick={value => setZip(value === 'zip')} />
@@ -141,7 +130,7 @@ export function ExportSheet({ host, name, target, version, dirty, onSave, onExpo
               <span>{copy.exportFrames}<span className="hint" style={{ display: 'block', marginTop: 2 }}>{copy.exportFramesHow}</span></span>
             </label>
           </>
-        ))}
+        )}
       </div>
       {dirty && <p className="note">{copy.exportUnsaved(version)}</p>}
       <div className="actions">

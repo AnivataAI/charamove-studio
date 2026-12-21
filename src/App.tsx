@@ -55,6 +55,8 @@ interface Open {
 interface Message {
   text: string
   bad?: boolean
+  /** Something done: saved, exported. */
+  good?: boolean
 }
 
 const NOTHING: Draft = { changes: {}, unmatched: [] }
@@ -238,7 +240,7 @@ export function App({ host }: { host: StudioHost }) {
     const { figure, outcomes } = await host.save(opened.figure.key, record)
     setFigures(await host.figures())
     const next = await show(figure, false)
-    setMessages([{ text: copy.saved(shownIndex(figure) + 1) }, ...skipped(outcomes, record.steps.map(step => step.target))])
+    setMessages([{ text: copy.saved(shownIndex(figure) + 1), good: true }, ...skipped(outcomes, record.steps.map(step => step.target))])
     return next
   })
 
@@ -687,7 +689,7 @@ export function App({ host }: { host: StudioHost }) {
       {messages.length > 0 && (
         <div className="messages" role="status">
           {messages.map((message, index) => (
-            <div key={message.text} className={message.bad ? 'float message bad' : 'float message'}>
+            <div key={message.text} className={message.bad ? 'float message bad' : message.good ? 'float message good' : 'float message'}>
               <span>{message.text}</span>
               <IconButton icon="close" name={copy.close} onClick={() => setMessages(messages.filter((_, other) => other !== index))} />
             </div>
@@ -704,7 +706,7 @@ export function App({ host }: { host: StudioHost }) {
           version={version}
           dirty={dirty}
           onSave={async () => (await save())?.shown ?? null}
-          onExported={(path, savedFirst) => (savedFirst ? setMessages(messages => [...messages, { text: copy.exported(path) }]) : say(copy.exported(path)))}
+          onExported={(path, savedFirst) => (savedFirst ? setMessages(messages => [...messages, { text: copy.exported(path), good: true }]) : setMessages([{ text: copy.exported(path), good: true }]))}
           onError={(error, savedFirst) => {
             if (!savedFirst) return fail(error)
             const said = { text: copy.failed(error instanceof Error ? error.message : String(error)), bad: true }

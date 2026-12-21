@@ -2,7 +2,7 @@
 
 import type { Motion, MotionKind, PieceRow } from './edits'
 import type { Choice } from './controls'
-import { Cells, Field, Link, Select, Track } from './controls'
+import { Field, Link, Segments, Select, Track } from './controls'
 import { copy } from './copy'
 import { MOTION_KINDS, motionFor } from './edits'
 
@@ -30,9 +30,8 @@ export function MotionField({ row, motion, onChange }: { row: PieceRow, motion: 
   if (row.mixedParts) {
     return (
       <Field name={copy.motion} aside={reset}>
-        <Cells
+        <Segments
           name={copy.motion}
-          across={2}
           value={motion === undefined ? 'keep' : 'none'}
           choices={[{ value: 'keep', name: copy.motionKeep }, { value: 'none', name: copy.motionNone }]}
           onPick={value => onChange(value === 'keep' ? undefined : null)}
@@ -48,7 +47,7 @@ export function MotionField({ row, motion, onChange }: { row: PieceRow, motion: 
   }
   return (
     <Field name={copy.motion} aside={reset}>
-      <Cells name={copy.motion} value={now?.motion ?? 'none'} choices={CHOICES} onPick={pick} />
+      <Segments name={copy.motion} value={now?.motion ?? 'none'} choices={CHOICES} onPick={pick} />
       {now && now.motion !== 'rigid' && <Stiffness motion={now} onChange={onChange} />}
     </Field>
   )
