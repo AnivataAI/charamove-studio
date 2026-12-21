@@ -5,7 +5,8 @@ import type { Playback } from './edits'
 import type { Figure, StudioHost } from './host'
 import { recordFigureFrames } from '@myriad-you/figure-player/workbench'
 import { open } from '@tauri-apps/plugin-dialog'
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
+import { useAlive } from './alive'
 import { copy } from './copy'
 
 const CANCELLED = 'engine-export-cancelled'
@@ -43,8 +44,7 @@ export function EngineExportPanel({
   const [includeFrames, setIncludeFrames] = useState(false)
   const [working, setWorking] = useState(false)
   const [progress, setProgress] = useState<string | null>(null)
-  const alive = useRef(true)
-  useEffect(() => () => { alive.current = false }, [])
+  const alive = useAlive()
 
   const runExport = async () => {
     setWorking(true)
