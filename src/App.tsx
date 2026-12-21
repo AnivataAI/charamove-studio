@@ -118,7 +118,9 @@ export function App({ host }: { host: StudioHost }) {
   const [jointsOpen, setJointsOpen] = useState(false)
   const [engineExportOpen, setEngineExportOpen] = useState(false)
   const [exportBusy, setExportBusy] = useState(false)
-  const uiBusy = busy || exportBusy
+  /** A picture or a piece of another figure is being fetched for this one: nothing else until it is in. */
+  const [fetching, setFetching] = useState(false)
+  const uiBusy = busy || exportBusy || fetching
 
   const fail = useCallback((error: unknown) => setNotes([copy.failed(error instanceof Error ? error.message : String(error))]), [])
 
@@ -411,13 +413,14 @@ export function App({ host }: { host: StudioHost }) {
 
             {opened.editable && !saving && !trying && !exportBusy && (
               <AddedPieces
-                key={opened.base.id}
+                key={`${opened.figure.key} ${opened.base.id}`}
                 host={host}
                 playback={opened.base.playback}
                 figures={figures}
                 added={draft.added ?? []}
                 references={rows.map(row => ({ target: row.target, name: rowName(row) }))}
                 busy={uiBusy}
+                onBusy={setFetching}
                 onChange={added => {
                   edits.current += 1
                   setDraft(draft => ({ ...draft, added: added.length > 0 ? added : undefined }))

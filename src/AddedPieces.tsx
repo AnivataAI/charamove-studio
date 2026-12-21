@@ -21,15 +21,16 @@ interface Props {
   /** What a piece may be stacked over or under: targets and their names. */
   references: { target: string, name: string }[]
   busy: boolean
+  /** Told while a picture or a piece is being fetched. */
+  onBusy: (busy: boolean) => void
   onChange: (added: Added[]) => void
   /** A picture's size, learnt once it is shown: not part of the record, so not a change. */
   onSize: (target: string, width: number, height: number) => void
   onError: (error: unknown) => void
 }
 
-export function AddedPieces({ host, playback, figures, added, references, busy, onChange, onSize, onError }: Props) {
+export function AddedPieces({ host, playback, figures, added, references, busy, onBusy, onChange, onSize, onError }: Props) {
   const [taking, setTaking] = useState(false)
-  const [working, setWorking] = useState(false)
   /** False once another figure is open: what was being fetched for this one is dropped. */
   const alive = useAlive()
   const width = (playback as { pixelCanvas?: { width: number } }).pixelCanvas?.width ?? 1000
@@ -58,7 +59,7 @@ export function AddedPieces({ host, playback, figures, added, references, busy, 
   const fromPicture = async () => {
     const path = await open({ multiple: false, filters: [{ name: copy.picture, extensions: ['png', 'jpg', 'jpeg', 'webp'] }] })
     if (typeof path !== 'string') return
-    setWorking(true)
+    onBusy(true)
     try {
       const { image } = await host.importImage(path)
       if (!alive.current) return
@@ -67,7 +68,7 @@ export function AddedPieces({ host, playback, figures, added, references, busy, 
     } catch (error) {
       onError(error)
     } finally {
-      setWorking(false)
+      onBusy(false)
     }
   }
 
@@ -75,15 +76,16 @@ export function AddedPieces({ host, playback, figures, added, references, busy, 
     <section className="added">
       <h3>{copy.addPiece}</h3>
       <div className="row">
-        <button type="button" disabled={busy || working} onClick={fromPicture}>{copy.fromPicture}</button>
-        <button type="button" disabled={busy || working} onClick={() => setTaking(!taking)}>{copy.fromFigure}</button>
+        <button type="button" disabled={busy} onClick={fromPicture}>{copy.fromPicture}</button>
+        <button type="button" disabled={busy} onClick={() => setTaking(!taking)}>{copy.fromFigure}</button>
       </div>
       {taking && (
         <TakeFrom
           host={host}
           figures={figures}
+          busy={busy}
           onTake={async (figure, target, name) => {
-            setWorking(true)
+            onBusy(true)
             try {
               const [taken, manifest] = await Promise.all([host.takePiece(current(figure), target), host.manifest(current(figure))])
               if (!alive.current) return
@@ -96,7 +98,7 @@ export function AddedPieces({ host, playback, figures, added, references, busy, 
             } catch (error) {
               onError(error)
             } finally {
-              setWorking(false)
+              onBusy(false)
             }
           }}
         />
@@ -121,9 +123,10 @@ export function AddedPieces({ host, playback, figures, added, references, busy, 
 }
 
 /** Picks a piece of a figure in the library to take. */
-function TakeFrom({ host, figures, onTake }: {
+function TakeFrom({ host, figures, busy, onTake }: {
   host: StudioHost
   figures: Figure[]
+  busy: boolean
   onTake: (figure: Figure, target: string, name: string) => void
 }) {
   const [key, setKey] = useState(figures[0]?.key ?? '')
@@ -149,7 +152,7 @@ function TakeFrom({ host, figures, onTake }: {
       <ul>
         {rows.map(row => (
           <li key={row.target}>
-            <button type="button" className="link" onClick={() => figure && onTake(figure, row.target, row.name)}>{row.name}</button>
+            <button type="button" className="link" disabled={busy} onClick={() => figure && onTake(figure, row.target, row.name)}>{row.name}</button>
           </li>
         ))}
       </ul>

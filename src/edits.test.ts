@@ -234,6 +234,7 @@ test('where a taken piece sat is read from what it is worn on, then from its cla
   assert.equal(sitsOnHead('objects', 'ears@l'), true)
   assert.equal(sitsOnHead('objects', 'torso'), false)
   assert.equal(sitsOnHead('objects', 'headwear:crown'), true, 'worn on another piece')
+  assert.equal(sitsOnHead('objects', 'eyewear:glasses'), true)
   assert.equal(sitsOnHead('objects', 'topwear:bow@r'), false)
   assert.equal(sitsOnHead('headwear', null), true)
   assert.equal(sitsOnHead('topwear', null), false)

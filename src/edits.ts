@@ -117,7 +117,7 @@ export const BODY_MOUNTS: readonly { name: string, roles: readonly string[], sid
 export function sitsOnHead(role: string, mount: string | null | undefined): boolean {
   const body = BODY_MOUNTS.find(each => each.name === mount)
   if (body) return body.head
-  return ['headwear', 'earwear'].includes(mount ? mount.split(/[:@]/)[0] : role)
+  return ['headwear', 'earwear', 'eyewear'].includes(mount ? mount.split(/[:@]/)[0] : role)
 }
 
 /** A piece added from a picture: what its `add` step says, and the picture's size (not in the step). */
