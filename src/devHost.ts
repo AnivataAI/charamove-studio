@@ -31,7 +31,6 @@ export const devHost: StudioHost = {
   },
   save: async () => { throw new Error('saving needs the desktop app') },
   tryEdits: async () => { throw new Error('trying needs the desktop app') },
-  stepBack: async () => { throw new Error('needs the desktop app') },
   useVersion: async () => { throw new Error('needs the desktop app') },
   exportPackage: async () => { throw new Error('needs the desktop app') },
   beginBundleFrames: async () => { throw new Error('needs the desktop app') },
@@ -57,4 +56,5 @@ export const devHost: StudioHost = {
     context.drawImage(bitmap, 0, 0)
     return { width: bitmap.width, height: bitmap.height, pixels: context.getImageData(0, 0, bitmap.width, bitmap.height).data }
   },
+  onDropped: () => () => {},
 }

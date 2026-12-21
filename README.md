@@ -7,18 +7,19 @@ Private. It depends on two public parts of the player repository, both MIT:
 - the player (`player/`, a submodule pinned to a commit), built from source, for drawing and previewing;
 - the edit program `myriad-figure-edit`, a git dependency pinned to the same commit, for saving.
 
-## What it does (first version)
+## What it does
 
-- **Open** a package folder (`manifest.json` + `atlas.png`), for example one exported from the site. It is kept in the app's library. A package that was already edited somewhere else (it carries `editBase`) can be edited here only when the package it was made from has been opened here too; otherwise it can be looked at and exported.
-- **Edit** its pieces: take one off, change its colour (hue, saturation, lightness), or put it in front of or behind another. Click a piece on the figure to choose it. Taking off and colour show at once in a preview; a change of place shows once saved.
-- **Save**: the whole list of changes (the edit record, see the player's `docs/edit-record.md`) is applied to the package as it was opened, and the result becomes a new version. Earlier versions are kept.
-- **Add a piece**: from a picture (PNG, JPEG, WebP; cut to what is drawn) or taken from another figure in the library. Give it a name and a kind (hair accessory, earring, necklace, small thing worn on the body), say what it is worn on, move it, stack it and give it a motion. Added pieces show in the live preview as soon as they are placed, can be dragged on the figure to move them, and follow the head when it turns. Pictures are kept by their hash under `images/`.
-- **Split off with the brush**: paint over something the import left inside another layer (a brooch in the blouse, a clip in the fringe); the layer it is taken from is found from what is painted, and it becomes a piece of its own (named, worn on a place) or part of a piece the figure has. Seen in a trial and once saved.
-- **Joints**: the skeleton found on the portrait drawn over the figure; drag a joint that is off to where it belongs, or place one that was not found. Seen in a trial and once saved.
-- **Motion**: say how a piece moves on its own (moves with the body, sways, hangs and swings, flutters, or does not move on its own), then "too stiff" / "too soft".
-- **Try it**: the edit program makes what saving would make, shown but not kept, so a change of place or of motion (which the preview does not show) can be seen before saving.
-- **Versions**: every version a figure has been stays in its list; any of them can be shown again, and *Back to the previous version* shows the one before.
-- **Export** the version shown as a package folder.
+- **Open** a package folder (`manifest.json` + `atlas.png`), for example one exported from the site, with *Open…* or by dropping the folder on the window. It is kept in the app's library, which is the list on the left. A package that was already edited somewhere else (it carries `editBase`) can be edited here only when the package it was made from has been opened here too; otherwise it can be looked at and exported.
+- Four tools, beside the figure (keys 1–4):
+  - **Edit** its pieces: choose one in the list or on the figure, take it off, change its colour (hue, vividness, lightness), put it in front of or behind another, or say how it moves on its own (still, with the body, sways, hangs and swings, flutters). Taking off and colour show at once; the rest in a trial.
+  - **Split off**: paint over something the import left inside another layer (a brooch in the blouse, a clip in the fringe); the layer it is taken from is guessed from what is painted on top, and it becomes a piece of its own (named, worn on a place) or part of a piece the figure has.
+  - **Add** a piece from another figure in the library or from a picture (PNG, JPEG, WebP; cut to what is drawn; a picture can also be dropped on the window). Give it a name and a kind, say what it is worn on, move it (drag, or the arrow keys), stack it and give it a motion. Pictures are kept by their hash under `images/`.
+  - **Joints**: the skeleton found on the portrait drawn over the figure; drag a joint that is off to where it belongs, or place one that was not found.
+- **Undo and redo** every change (⌘Z, ⇧⌘Z), across saving and choosing another version; *Discard* can be undone too. Changes not saved are kept when the app is closed and picked up the next time.
+- **Try it**: the edit program makes what saving would make, shown but not kept (⌘T, and again to go back).
+- **Save**: the whole list of changes (the edit record, see the player's `docs/edit-record.md`) is applied to the package as it was opened, and the result becomes a new version. Every version stays in the list under the figures; any of them can be shown again.
+- **Export** the version shown as a package folder, or for a game engine (a folder or a ZIP, with sequence frames if wanted). With changes not saved, it says so and offers to save first.
+- Every key is listed in a sheet (⌘/). In Chinese, Japanese and English, following the system.
 
 Nothing needs an account or the network.
 

@@ -286,12 +286,6 @@ export function motionFor(row: PieceRow, kind: MotionKind, from: Motion | undefi
   return { motion: kind, anchor: row.hangsFrom, bone: boneOf(row), material: start.material, stiffness: start.stiffness, weight: start.weight }
 }
 
-/** One step softer (`-1`) or stiffer (`1`); shares stay in 0…1. */
-export function stiffer(motion: Motion, by: 1 | -1): Motion {
-  const stiffness = Math.round(Math.min(1, Math.max(0, motion.stiffness + by * 0.15)) * 100) / 100
-  return { ...motion, stiffness }
-}
-
 function isShift(recolor: Recolor | undefined): recolor is Recolor {
   return recolor !== undefined && (recolor.hue !== 0 || recolor.saturation !== 0 || recolor.lightness !== 0)
 }

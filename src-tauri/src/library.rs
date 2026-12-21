@@ -146,10 +146,17 @@ impl Library {
         Ok(self.read_figures()?.figures)
     }
 
-    /// Takes in the package at `path` (its folder, or its `manifest.json` with `atlas.png` beside
-    /// it) as a figure; the figure it already is when taken in before.
+    /// Takes in the package at `path` (its folder, or its `manifest.json` or `atlas.png`) as a
+    /// figure; the figure it already is when taken in before. Any other file is `not-a-package`.
     pub fn import(&self, path: &Path) -> Result<Figure, String> {
-        let dir = if path.is_dir() { path.to_path_buf() } else { path.parent().unwrap_or(path).to_path_buf() };
+        let file = path.file_name().and_then(|name| name.to_str());
+        let dir = if path.is_dir() {
+            path.to_path_buf()
+        } else if matches!(file, Some(MANIFEST | ATLAS)) {
+            path.parent().unwrap_or(path).to_path_buf()
+        } else {
+            return Err("not-a-package".into());
+        };
         let manifest_bytes = fs::read(dir.join(MANIFEST)).map_err(|_| format!("no {MANIFEST} in {}", dir.display()))?;
         let atlas = fs::read(dir.join(ATLAS)).map_err(|_| format!("no {ATLAS} in {}", dir.display()))?;
         let manifest = check_package(&manifest_bytes, &atlas)?;
@@ -341,21 +348,6 @@ impl Library {
         let edited = myriad_figure_edit::apply_with_images(&manifest, &atlas, record, &base, &Store(&images))
             .map_err(edit_refused)?;
         Ok((edited.manifest, edited.atlas.unwrap_or(atlas), edited.outcomes))
-    }
-
-    /// Shows the package the figure was before its last save; that one is kept.
-    /// Shows the version before the one shown; it stays in the list, as every version does.
-    pub fn step_back(&self, key: &str) -> Result<Figure, String> {
-        let _held = self.figures.lock().expect("library lock");
-        let mut figures = self.read_figures()?;
-        let figure = figures.figures.iter_mut().find(|figure| figure.key == key).ok_or("no such figure")?;
-        let index = figure.shown_index();
-        if index > 0 {
-            figure.shown = Some(index - 1);
-        }
-        let figure = figure.clone();
-        self.write_figures(&figures)?;
-        Ok(figure)
     }
 
     /// Writes package `id` into a new folder `name` in `dir`, as any host reads a package.
@@ -652,7 +644,7 @@ mod tests {
     }
 
     #[test]
-    fn a_figure_is_taken_in_once_saved_on_its_base_and_stepped_back() {
+    fn a_figure_is_taken_in_once_saved_on_its_base_and_gone_back() {
         let home = tempfile::tempdir().unwrap();
         package(&home.path().join("source").join("Mira"));
         let library = Library::open(home.path().join("library")).unwrap();
@@ -674,11 +666,10 @@ mod tests {
         assert_eq!(none.figure.current(), figure.key, "no change shows the base");
 
         assert_eq!(none.figure.versions.len(), 2, "showing the base again adds no version");
-        assert_eq!(library.step_back(&figure.key).unwrap().current(), figure.key, "nothing comes before the first");
         library.use_version(&figure.key, saved.figure.current()).unwrap();
-        let back = library.step_back(&figure.key).unwrap();
+        let back = library.use_version(&figure.key, &figure.key).unwrap();
         assert_eq!(back.current(), figure.key);
-        assert_eq!(back.versions, none.figure.versions, "stepping back drops no version");
+        assert_eq!(back.versions, none.figure.versions, "going back drops no version");
         assert_eq!(library.figures().unwrap(), std::slice::from_ref(&back));
 
         let out = library.export(back.current(), home.path(), "Mira / edited").unwrap();
@@ -711,6 +702,19 @@ mod tests {
         assert!(library.use_version(&figure.key, &"0".repeat(64)).is_err());
         let reopened = Library::open(home.path().join("library")).unwrap();
         assert!(reopened.manifest(&tried.id).is_ok(), "the saved one is kept for good");
+    }
+
+    #[test]
+    fn a_package_is_taken_in_by_its_folder_manifest_or_atlas_and_nothing_else() {
+        let home = tempfile::tempdir().unwrap();
+        let source = home.path().join("Mira");
+        package(&source);
+        fs::write(source.join("notes.zip"), b"x").unwrap();
+        let library = Library::open(home.path().join("library")).unwrap();
+        let figure = library.import(&source).unwrap();
+        assert_eq!(library.import(&source.join(MANIFEST)).unwrap(), figure);
+        assert_eq!(library.import(&source.join(ATLAS)).unwrap(), figure);
+        assert_eq!(library.import(&source.join("notes.zip")).unwrap_err(), "not-a-package");
     }
 
     #[test]

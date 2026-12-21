@@ -112,11 +112,6 @@ async fn take_piece(library: Shared<'_>, id: String, target: String) -> Result<T
 }
 
 #[tauri::command]
-async fn step_back(library: Shared<'_>, key: String) -> Result<Figure, String> {
-    blocking(library.inner(), move |library| library.step_back(&key)).await
-}
-
-#[tauri::command]
 async fn export_package(library: Shared<'_>, id: String, dir: PathBuf, name: String) -> Result<PathBuf, String> {
     blocking(library.inner(), move |library| library.export(&id, &dir, &name)).await
 }
@@ -195,7 +190,6 @@ pub fn run() {
             image_bytes,
             image_rgba,
             take_piece,
-            step_back,
             export_package,
             begin_bundle_frames,
             write_bundle_frame_file,

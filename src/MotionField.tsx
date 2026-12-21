@@ -1,46 +1,67 @@
-// How a piece moves on its own: the choice in a piece's editor, and its line in the list.
+// How a piece moves on its own: the choice in a piece's editor.
 
-import type { Draft, MotionKind, PieceRow } from './edits'
+import type { Motion, MotionKind, PieceRow } from './edits'
+import type { Choice } from './controls'
+import { Cells, Field, Link, Select, Track } from './controls'
 import { copy } from './copy'
-import { MOTION_KINDS, motionFor, stiffer } from './edits'
+import { MOTION_KINDS, motionFor } from './edits'
 
-/** How a piece moves, for its line in the list. */
-export function movesAs(row: PieceRow, motion: Draft['changes'][string]['motion']): string {
-  const now = motion === undefined ? row.motion ?? null : motion
-  return now === null ? '' : copy.motionKinds[now.motion]
+type Pick = MotionKind | 'none'
+
+const CHOICES: readonly Choice<Pick>[] = [
+  { value: 'none', name: copy.motionNone },
+  ...MOTION_KINDS.map(kind => ({ value: kind, name: copy.motionKinds[kind] })),
+]
+
+function Stiffness({ motion, onChange }: { motion: Motion, onChange: (motion: Motion) => void }) {
+  return (
+    <div className="slider ends">
+      <span>{copy.soft}</span>
+      <Track name={copy.stiffness} min={0} max={100} value={Math.round(motion.stiffness * 100)} onChange={value => onChange({ ...motion, stiffness: value / 100 })} />
+      <span>{copy.stiff}</span>
+    </div>
+  )
 }
 
-export function MotionField({ row, motion, onChange }: {
-  row: PieceRow
-  motion: Draft['changes'][string]['motion']
-  onChange: (motion: Draft['changes'][string]['motion']) => void
-}) {
-  const now = copy.motionNow(row.motion ? copy.motionKinds[row.motion.motion] : copy.motionNone)
-  const value = motion === undefined ? 'keep' : motion === null ? 'none' : motion.motion
-  const kinds = row.mixedParts ? [] : MOTION_KINDS
+/** For a piece the package has: `motion` absent is as the package has it, null is none of its own. */
+export function MotionField({ row, motion, onChange }: { row: PieceRow, motion: Motion | null | undefined, onChange: (motion: Motion | null | undefined) => void }) {
+  const now = motion === undefined ? row.motion ?? null : motion
+  const reset = motion !== undefined && <Link onClick={() => onChange(undefined)}>{copy.reset}</Link>
+  if (row.mixedParts) {
+    return (
+      <Field name={copy.motion} aside={reset}>
+        <Cells
+          name={copy.motion}
+          across={2}
+          value={motion === undefined ? 'keep' : 'none'}
+          choices={[{ value: 'keep', name: copy.motionKeep }, { value: 'none', name: copy.motionNone }]}
+          onPick={value => onChange(value === 'keep' ? undefined : null)}
+        />
+        <p className="hint">{copy.mixedParts}</p>
+      </Field>
+    )
+  }
+  const pick = (value: Pick) => {
+    // Picked as the package has it: no change.
+    if (value === (row.motion?.motion ?? 'none')) return motion === undefined ? undefined : onChange(undefined)
+    onChange(value === 'none' ? null : motionFor(row, value, motion ?? undefined))
+  }
   return (
-    <fieldset>
-      <legend>{copy.motion}</legend>
-      <select
-        value={value}
-        onChange={event => {
-          const picked = event.target.value
-          onChange(picked === 'keep' ? undefined : picked === 'none' ? null : motionFor(row, picked as MotionKind, motion ?? undefined))
-        }}
-      >
-        <option value="keep">{`${copy.motionKeep}（${now}）`}</option>
-        <option value="none">{copy.motionNone}</option>
-        {kinds.map(kind => <option key={kind} value={kind}>{copy.motionKinds[kind]}</option>)}
-      </select>
-      {row.mixedParts && <p className="hint">{copy.mixedParts}</p>}
-      {motion && motion.motion !== 'rigid' && (
-        <div className="springs">
-          <button type="button" onClick={() => onChange(stiffer(motion, -1))} disabled={motion.stiffness <= 0}>{copy.softer}</button>
-          <button type="button" onClick={() => onChange(stiffer(motion, 1))} disabled={motion.stiffness >= 1}>{copy.stiffer}</button>
-          <meter min={0} max={1} value={motion.stiffness} />
-        </div>
-      )}
-      {motion !== undefined && <p className="hint">{copy.motionLater}</p>}
-    </fieldset>
+    <Field name={copy.motion} aside={reset}>
+      <Cells name={copy.motion} value={now?.motion ?? 'none'} choices={CHOICES} onPick={pick} />
+      {now && now.motion !== 'rigid' && <Stiffness motion={now} onChange={onChange} />}
+    </Field>
+  )
+}
+
+/** For a piece added: it has a motion or none. */
+export function AddedMotion({ row, motion, onChange }: { row: PieceRow, motion: Motion | null, onChange: (motion: Motion | null) => void }) {
+  return (
+    <Field name={copy.motion}>
+      <Select name={copy.motion} value={motion?.motion ?? 'none'} onChange={value => onChange(value === 'none' ? null : motionFor(row, value as MotionKind, motion ?? undefined))}>
+        {CHOICES.map(choice => <option key={choice.value} value={choice.value}>{choice.name}</option>)}
+      </Select>
+      {motion && motion.motion !== 'rigid' && <Stiffness motion={motion} onChange={onChange} />}
+    </Field>
   )
 }

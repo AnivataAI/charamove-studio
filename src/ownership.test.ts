@@ -24,6 +24,16 @@ test('the brush takes from the layer that draws most of what was painted, not fr
   assert.deepEqual(rankSources(playback, high, alpha, atlasSize).map(source => source.layer), ['front-hair', 'topwear'], 'both draw it: the one on top first')
 })
 
+test('the layer one sees comes before one that lies behind all of it', () => {
+  // The back hair lies behind every point painted; the blouse is seen at two of the three.
+  const behind: Playback = { version: 7, layers: [
+    { name: 'back-hair', role: 'back-hair', x: 0, y: 0, w: 50, h: 100, z: 0, atlas: { x: 0, y: 0, w: 0.5, h: 1 } },
+    { name: 'topwear', role: 'topwear', x: 0, y: 0, w: 50, h: 50, z: 1, atlas: { x: 0, y: 0, w: 0.5, h: 1 } },
+  ] }
+  const ranked = rankSources(behind, [{ x: 10, y: 10 }, { x: 10, y: 30 }, { x: 10, y: 70 }], alpha, atlasSize)
+  assert.deepEqual(ranked, [{ layer: 'topwear', role: 'topwear', count: 2, seen: 2 }, { layer: 'back-hair', role: 'back-hair', count: 3, seen: 1 }])
+})
+
 test('painted points are the mask pixels at alpha 128 and over', () => {
   const data = new Uint8ClampedArray(4 * 4 * 4)
   data[(1 * 4 + 2) * 4 + 3] = 200

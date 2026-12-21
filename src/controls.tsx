@@ -1,0 +1,196 @@
+// The controls every screen is made of. Their looks are in studio.css; nothing here knows figures.
+
+import type { ReactNode } from 'react'
+import type { Rgb } from './colour'
+import type { IconName } from './Icon'
+import type { Command } from './keys'
+import { useState } from 'react'
+import { css, hueRamp, turned } from './colour'
+import { copy } from './copy'
+import { Icon } from './Icon'
+import { keyCaps } from './keys'
+import { mac } from './system'
+
+type Named = Exclude<Command, 'nudge'>
+
+/** A command's keys, each a key cap. */
+export function Caps({ command }: { command: Named }) {
+  return <span className="caps">{keyCaps(command, mac).map(cap => <kbd key={cap}>{cap}</kbd>)}</span>
+}
+
+/** Shown when the pointer rests on what it is in, or the keyboard comes to it. */
+export function Tip({ text, command, at = 'end' }: { text: string, command?: Named, at?: 'end' | 'start' | 'middle' | 'beside' }) {
+  return <span className={`tip ${at}`} role="tooltip">{text}{command && <Caps command={command} />}</span>
+}
+
+export function Button({ children, main, quiet, busy, wide, disabled, tip, command, enter, tipAt, onClick }: {
+  children: ReactNode
+  /** The screen's one main action. */
+  main?: boolean
+  quiet?: boolean
+  busy?: boolean
+  wide?: boolean
+  disabled?: boolean
+  tip?: string
+  command?: Named
+  /** Return does it too: said on the button itself. */
+  enter?: boolean
+  tipAt?: 'end' | 'start' | 'middle'
+  onClick: () => void
+}) {
+  return (
+    <button type="button" className={`button${main ? ' main' : ''}${quiet ? ' quiet' : ''}${wide ? ' wide' : ''}`} disabled={disabled || busy} aria-busy={busy} onClick={onClick}>
+      {busy && <span className="spin" aria-hidden />}
+      {children}
+      {enter && !busy && <span className="return" aria-hidden>{keyCaps('done', mac)}</span>}
+      {tip && <Tip text={tip} command={command} at={tipAt} />}
+    </button>
+  )
+}
+
+export function IconButton({ icon, name, command, disabled, pressed, tipAt, onClick }: {
+  icon: IconName
+  name: string
+  command?: Named
+  disabled?: boolean
+  pressed?: boolean
+  tipAt?: 'end' | 'start'
+  onClick: () => void
+}) {
+  return (
+    <button type="button" className="button quiet icon" aria-label={name} aria-pressed={pressed} disabled={disabled} onClick={onClick}>
+      <Icon name={icon} />
+      <Tip text={name} command={command} at={tipAt} />
+    </button>
+  )
+}
+
+export function Link({ children, disabled, onClick }: { children: ReactNode, disabled?: boolean, onClick: () => void }) {
+  return <button type="button" className="link" disabled={disabled} onClick={onClick}>{children}</button>
+}
+
+export interface Choice<T extends string> {
+  value: T
+  name: string
+  tip?: string
+  command?: Named
+  disabled?: boolean
+  busy?: boolean
+}
+
+/** Two or three to go back and forth between. */
+export function Segments<T extends string>({ name, value, choices, onPick }: { name: string, value: T, choices: readonly Choice<T>[], onPick: (value: T) => void }) {
+  return (
+    <div className="segments" role="group" aria-label={name}>
+      {choices.map(choice => (
+        <button key={choice.value} type="button" aria-pressed={choice.value === value} disabled={choice.disabled || choice.busy} onClick={() => onPick(choice.value)}>
+          {choice.busy && <span className="spin" aria-hidden />}
+          {choice.name}
+          {choice.tip && <Tip text={choice.tip} command={choice.command} at="middle" />}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** Four or five, all in sight. */
+export function Cells<T extends string>({ name, value, choices, across = 3, onPick }: { name: string, value: T | null, choices: readonly Choice<T>[], across?: 2 | 3 | 4, onPick: (value: T) => void }) {
+  return (
+    <div className={`cells${across === 2 ? ' two' : across === 4 ? ' four' : ''}`} role="group" aria-label={name}>
+      {choices.map(choice => (
+        <button key={choice.value} type="button" aria-pressed={choice.value === value} onClick={() => onPick(choice.value)}>{choice.name}</button>
+      ))}
+    </div>
+  )
+}
+
+/** Where a share (0…1) of a 16 px thumb's way is on its track. */
+const at = (share: number) => `calc(8px + (100% - 16px) * ${share.toFixed(4)})`
+
+/** A slider's track alone. `middle`: it goes both ways from its middle, which is marked. */
+export function Track({ name, value, min, max, step = 1, middle, disabled, onChange }: {
+  name: string
+  value: number
+  min: number
+  max: number
+  step?: number
+  middle?: boolean
+  disabled?: boolean
+  onChange: (value: number) => void
+}) {
+  const share = Math.min(1, Math.max(0, (value - min) / (max - min)))
+  const [from, to] = middle ? [Math.min(share, 0.5), Math.max(share, 0.5)] : [0, share]
+  return (
+    <span className="track">
+      <i className="fill" style={middle ? { left: at(from), width: `calc((100% - 16px) * ${(to - from).toFixed(4)})` } : { left: 0, width: at(to) }} />
+      {middle && <i className="middle" />}
+      <input type="range" aria-label={name} min={min} max={max} step={step} value={value} disabled={disabled} onChange={event => onChange(Number(event.target.value))} />
+    </span>
+  )
+}
+
+/** A whole number typed in: taken as soon as it reads as one, put right when left. */
+export function NumberInput({ name, value, min, max, className, onChange }: { name: string, value: number, min: number, max: number, className: string, onChange: (value: number) => void }) {
+  const [typed, setTyped] = useState<string | null>(null)
+  return (
+    <input
+      type="number"
+      className={className}
+      aria-label={name}
+      value={typed ?? value}
+      min={min}
+      max={max}
+      onChange={event => {
+        setTyped(event.target.value)
+        const read = Math.round(event.target.valueAsNumber)
+        if (Number.isFinite(read)) onChange(Math.min(max, Math.max(min, read)))
+      }}
+      onBlur={() => setTyped(null)}
+    />
+  )
+}
+
+export function Slider({ name, value, min, max, middle, onChange }: { name: string, value: number, min: number, max: number, middle?: boolean, onChange: (value: number) => void }) {
+  return (
+    <div className="slider">
+      <span>{name}</span>
+      <Track name={name} value={value} min={min} max={max} middle={middle} onChange={onChange} />
+      <NumberInput name={copy.numberOf(name)} className="number" value={value} min={min} max={max} onChange={onChange} />
+    </div>
+  )
+}
+
+/** A hue slider whose track is what `colour` becomes at each hue. */
+export function HueSlider({ name, value, colour, onChange }: { name: string, value: number, colour: Rgb, onChange: (value: number) => void }) {
+  return (
+    <div className="slider">
+      <span>{name}</span>
+      <span className="track hue">
+        <i className="ramp" style={{ background: hueRamp(colour) }} />
+        <i className="middle" />
+        <input type="range" aria-label={name} min={-180} max={180} step={1} value={value} onChange={event => onChange(Number(event.target.value))} />
+        <i className="dot" style={{ left: at((value + 180) / 360), background: css(turned(colour, value)) }} />
+      </span>
+      <NumberInput name={copy.numberOf(name)} className="number" value={value} min={-180} max={180} onChange={onChange} />
+    </div>
+  )
+}
+
+export function Select({ name, value, onChange, children }: { name: string, value: string, onChange: (value: string) => void, children: ReactNode }) {
+  return (
+    <span className="select">
+      <select aria-label={name} value={value} onChange={event => onChange(event.target.value)}>{children}</select>
+      <svg aria-hidden width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M4.5 6.5L8 10l3.5-3.5" /></svg>
+    </span>
+  )
+}
+
+/** A labelled part of a panel; `aside`: a word or a link at its right. */
+export function Field({ name, aside, children }: { name: string, aside?: ReactNode, children: ReactNode }) {
+  return (
+    <div className="field">
+      <div className="title"><b>{name}</b>{typeof aside === 'string' ? <span>{aside}</span> : aside}</div>
+      {children}
+    </div>
+  )
+}
