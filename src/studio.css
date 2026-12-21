@@ -310,7 +310,8 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .joints .halo { fill: var(--signal-halo); }
 
 @media (max-width: 1100px) {
-  .top .shows, .top h1 + .hint { display: none; }
+  /* The version is in the list beside it, while that is open. */
+  .top .shows, .top button[aria-pressed="true"] ~ h1 + .hint { display: none; }
   .top { grid-template-columns: minmax(0, 1fr) auto auto; gap: 12px; }
 }
 /* No room beside the slider for a word on what is shown: the bar would cover the figure. */

@@ -55,7 +55,7 @@ export function HealthSheet({ name, playback, atlasUrl, skipped, looking, onClos
             ))}
           </ul>
         </section>
-        <section className="health">
+        {health.largest.length > 0 && <section className="health">
           <h3>{copy.healthLargest}</h3>
           <ul>
             {health.largest.map(({ row, share }) => (
@@ -66,7 +66,7 @@ export function HealthSheet({ name, playback, atlasUrl, skipped, looking, onClos
               </li>
             ))}
           </ul>
-        </section>
+        </section>}
       </div>
     </Sheet>
   )
