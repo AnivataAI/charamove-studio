@@ -100,7 +100,8 @@ export interface StudioHost {
   siteAddress(): Promise<string | null>
   /** Connects by the code the site gave. */
   siteConnect(code: string): Promise<SiteShown>
-  siteDisconnect(): Promise<void>
+  /** Leaves the site; false when it could not be told, and the code still works there. */
+  siteDisconnect(): Promise<boolean>
   siteFigures(): Promise<SiteShown>
   /** Fetches the site's figure `key` as it is now, to show and edit. */
   siteOpen(key: string): Promise<Figure>

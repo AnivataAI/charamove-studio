@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { Button, Field } from './controls'
 import { copy } from './copy'
 import { Sheet } from './Sheet'
-import { placeOf } from './site'
+import { exposed, placeOf } from './site'
 
 export function SiteSheet({ address, problem, onConnect, onDisconnect, onClose }: {
   /** The site connected to; null when none is. */
@@ -40,6 +40,7 @@ export function SiteSheet({ address, problem, onConnect, onDisconnect, onClose }
     return (
       <Sheet title={copy.site} held={busy} onClose={onClose}>
         <p>{copy.siteConnected(placeOf(address))}</p>
+        {exposed(address) && <p className="note">{copy.siteExposed}</p>}
         <p className="hint">{copy.siteLeaveHow}</p>
         <div className="actions">
           <Button busy={busy} onClick={() => void during(async () => { await onDisconnect(); onClose() })}>{copy.siteLeave}</Button>
@@ -59,11 +60,12 @@ export function SiteSheet({ address, problem, onConnect, onDisconnect, onClose }
           placeholder="https://…#mfs_…"
           spellCheck={false}
           autoComplete="off"
-          autoFocus
+          data-first
           onChange={event => { setCode(event.target.value); setWrong(null) }}
           onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) connect() }}
         />
       </Field>
+      {exposed(code) && <p className="note">{copy.siteExposed}</p>}
       {wrong && <p className="note" role="alert">{wrong}</p>}
       <div className="actions">
         {address !== null && <Button quiet disabled={busy} onClick={() => void during(async () => { await onDisconnect(); onClose() })}>{copy.siteLeave}</Button>}

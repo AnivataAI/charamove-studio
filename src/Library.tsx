@@ -49,10 +49,10 @@ export function Library({ figures, site, opened, hasDraft, busy, onOpen, onShow,
               {site.state === 'there' && <Link disabled={busy} onClick={onRefresh}>{copy.siteRefresh}</Link>}
               <Link disabled={busy} onClick={onSite}>{copy.siteManage}</Link>
             </header>
-            {site.state === 'looking' && <p className="hint">{copy.siteLooking}</p>}
+            {site.state === 'looking' && <p className="hint" role="status">{copy.siteLooking}</p>}
             {site.state === 'failed' && (
               <>
-                <p className="hint">{siteError(site.why) ?? site.why}</p>
+                <p className="hint" role="status">{siteError(site.why) ?? site.why}</p>
                 {site.why === 'site-removed'
                   ? <Link disabled={busy} onClick={onSite}>{copy.siteReconnect}</Link>
                   : <Link disabled={busy} onClick={onRefresh}>{copy.siteAgain}</Link>}

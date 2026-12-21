@@ -178,6 +178,8 @@ pub struct Library {
     figures: Mutex<()>,
     /// The figures of the site the studio is connected to, as last heard.
     away: Mutex<Vec<Figure>>,
+    /// Packages of the site's that cannot be edited here: a picture their record names is not to be had.
+    view_only: Mutex<std::collections::HashSet<String>>,
 }
 
 impl Library {
@@ -190,11 +192,16 @@ impl Library {
         }
         let _ = fs::remove_dir_all(root.join("bundle-frames"));
         fs::create_dir_all(root.join("bundle-frames")).map_err(|error| format!("cannot make the library: {error}"))?;
-        Ok(Self { root, figures: Mutex::new(()), away: Mutex::default() })
+        Ok(Self { root, figures: Mutex::new(()), away: Mutex::default(), view_only: Mutex::default() })
     }
 
+    /// Takes `figures` for those of the site's. One that was fetched stays as it was: what is on the screen is
+    /// tried and saved from that until it is fetched again.
     pub fn set_away(&self, figures: Vec<Figure>) {
-        *self.away.lock().expect("library lock") = figures;
+        let mut away = self.away.lock().expect("library lock");
+        let fetched = |figure: &&Figure| figure.site.as_ref().is_some_and(|site| !site.made.is_empty());
+        let known: Vec<Figure> = figures.into_iter().map(|figure| away.iter().filter(fetched).find(|known| known.key == figure.key).cloned().unwrap_or(figure)).collect();
+        *away = known;
     }
 
     /// Takes `figure` for what was known of it.
@@ -207,6 +214,11 @@ impl Library {
 
     pub fn away(&self, key: &str) -> Option<Figure> {
         self.away.lock().expect("library lock").iter().find(|figure| figure.key == key).cloned()
+    }
+
+    /// Marks package `id` as one to look at, not edit.
+    pub fn view_only(&self, id: &str) {
+        self.view_only.lock().expect("library lock").insert(id.to_owned());
     }
 
     pub fn has_package(&self, id: &str) -> bool {
@@ -255,6 +267,7 @@ impl Library {
         let atlas = fs::read(dir.join(ATLAS)).map_err(|_| format!("no {ATLAS} in {}", dir.display()))?;
         let manifest = check_package(&manifest_bytes, &atlas)?;
         let id = self.store("packages", &manifest_bytes, &atlas, &manifest)?;
+        self.keep_base(&manifest)?;
         let name = dir.file_name().and_then(|name| name.to_str()).map(str::to_owned).unwrap_or_else(|| id[..8].to_owned());
         let _held = self.figures.lock().expect("library lock");
         let mut figures = self.read_figures()?;
@@ -280,14 +293,15 @@ impl Library {
     /// `id` itself when no record made it. None when it was edited elsewhere and that package is
     /// not here: it can be looked at and exported, not edited.
     pub fn base_of(&self, id: &str) -> Result<Option<String>, String> {
+        if self.view_only.lock().expect("library lock").contains(id) {
+            return Ok(None);
+        }
         let manifest: Value = serde_json::from_slice(&self.manifest(id)?).map_err(|error| error.to_string())?;
         let playback = manifest.get("anime25dPlayback");
         let edited = playback.is_some_and(|playback| playback.get("editRecord").is_some() || playback.get("editBase").is_some());
         match playback.and_then(|playback| playback.get("editBase")).and_then(Value::as_str) {
             None if !edited => Ok(Some(id.to_owned())),
-            Some(base) if self.has_package(base) => {
-                Ok(Some(base.to_owned()))
-            }
+            Some(base) if self.has_package(base) => Ok(Some(base.to_owned())),
             _ => Ok(None),
         }
     }
@@ -300,6 +314,7 @@ impl Library {
         let (manifest, atlas, outcomes) = self.edit(key, record)?;
         let value: Value = serde_json::from_slice(&manifest).map_err(|error| error.to_string())?;
         let id = self.store("packages", &manifest, &atlas, &value)?;
+        self.keep_base(&value)?;
         let _held = self.figures.lock().expect("library lock");
         let mut figures = self.read_figures()?;
         let figure = figures.figures.iter_mut().find(|figure| figure.key == key).ok_or("no such figure")?;
@@ -595,6 +610,9 @@ impl Library {
         if let Some(figure) = self.away(key) {
             return Ok(figure);
         }
+        if crate::site::is_site_key(key) {
+            return Err("site-gone".into());
+        }
         let _held = self.figures.lock().expect("library lock");
         self.read_figures()?.figures.into_iter().find(|figure| figure.key == key).ok_or_else(|| "no such figure".into())
     }
@@ -629,6 +647,17 @@ impl Library {
             }
         }
         Ok(id)
+    }
+
+    /// Keeps for good the package `manifest` was made from, when it is only here for a figure of the site's.
+    fn keep_base(&self, manifest: &Value) -> Result<(), String> {
+        let Some(base) = manifest.pointer("/anime25dPlayback/editBase").and_then(Value::as_str).filter(|base| is_package_id(base)) else {
+            return Ok(());
+        };
+        let dir = self.root.join("site").join(base);
+        let (Ok(manifest), Ok(atlas)) = (fs::read(dir.join(MANIFEST)), fs::read(dir.join(ATLAS))) else { return Ok(()) };
+        let value: Value = serde_json::from_slice(&manifest).map_err(|error| error.to_string())?;
+        self.store("packages", &manifest, &atlas, &value).map(drop)
     }
 
     fn read_figures(&self) -> Result<Figures, String> {

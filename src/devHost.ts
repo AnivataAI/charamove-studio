@@ -46,7 +46,10 @@ export const devHost: StudioHost = {
     connected = true
     return standIn()
   },
-  siteDisconnect: async () => { connected = false },
+  siteDisconnect: async () => {
+    connected = false
+    return true
+  },
   siteFigures: standIn,
   siteOpen: async key => (await standIn()).figures.find(figure => figure.key === key)!,
   exportPackage: async () => { throw new Error('needs the desktop app') },

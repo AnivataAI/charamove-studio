@@ -26,12 +26,19 @@ use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 use crate::library::{Figure, Library, OnSite};
 
 const RIG: &str = "/api/merope/rig";
+/// What the key of a figure of the site's starts with; one kept here has its first package's id.
+const FIGURE_PREFIX: &str = "site:";
 const KEY_PREFIX: &str = "mfs_";
 const KEY_BODY_CHARS: usize = 64;
 /// The largest image the site takes (its `EDIT_IMAGE_MAX`).
 const IMAGE_MAX: usize = 9 * 1024 * 1024;
 /// No answer of the site's is larger: an atlas is tens of megabytes at most.
 const ANSWER_MAX: u64 = 256 * 1024 * 1024;
+
+/// Whether `key` is of a figure on the site, not one kept here.
+pub fn is_site_key(key: &str) -> bool {
+    key.starts_with(FIGURE_PREFIX)
+}
 
 /// Where the key is kept, by the site's address.
 pub trait Secrets: Send + Sync {
@@ -160,7 +167,7 @@ impl Site {
     /// Connects by the code the site gave, once the site has taken its key.
     pub fn connect(&self, library: &Library, code: &str) -> Result<Shown, String> {
         let link = parse(code).ok_or("site-code")?;
-        let shown = self.list(library, &link)?;
+        let (shown, slots) = self.list(&link)?;
         let before = self.address();
         self.secrets.set(&link.url, &link.key)?;
         let kept = serde_json::to_vec_pretty(&Kept { url: link.url.clone() }).map_err(|error| error.to_string())?;
@@ -169,14 +176,20 @@ impl Site {
             self.secrets.forget(&before);
         }
         *self.link.lock().expect("site lock") = Some(link);
+        self.hear(library, &shown, slots);
         Ok(shown)
     }
 
-    /// Gives the key back to the site, as far as it can be reached, and forgets the site here.
-    pub fn disconnect(&self, library: &Library) -> Result<(), String> {
-        if let Ok(link) = self.link() {
-            let _ = self.ask(&link, Ask::Delete, &format!("{RIG}/studio/connection"));
-        }
+    /// Gives the key back to the site and forgets the site here, whether or not it could be told: `false`
+    /// when not, and the key still opens it.
+    pub fn disconnect(&self, library: &Library) -> Result<bool, String> {
+        let told = match self.link() {
+            Ok(link) => match self.ask(&link, Ask::Delete, &format!("{RIG}/studio/connection")) {
+                Ok(_) => true,
+                Err(error) => error == "site-removed",
+            },
+            Err(_) => false,
+        };
         if let Some(url) = self.address() {
             self.secrets.forget(&url);
         }
@@ -187,34 +200,39 @@ impl Site {
         *self.link.lock().expect("site lock") = None;
         self.slots.lock().expect("site lock").clear();
         library.set_away(Vec::new());
-        Ok(())
+        Ok(told)
     }
 
     /// The site's figures as they are now.
     pub fn figures(&self, library: &Library) -> Result<Shown, String> {
-        self.list(library, &self.link()?)
+        self.listed(library, &self.link()?)
     }
 
-    /// Fetches what is needed to show and edit figure `key`: the package she wears, the one its edits are
-    /// made on, the pictures its record names, and the list of its versions.
+    /// Fetches what is needed to show and edit figure `key`: the package it plays, the one its edits are
+    /// made on, the pictures its record names, and the list of its versions. Without the one its edits are
+    /// made on, or a picture, it can still be looked at.
     pub fn open(&self, library: &Library, key: &str) -> Result<Figure, String> {
         let link = self.link()?;
-        let shown = self.list(library, &link)?;
+        let shown = self.listed(library, &link)?;
         let mut figure = shown.figures.into_iter().find(|figure| figure.key == key).ok_or("site-gone")?;
         let slot = self.slot(key)?;
         let current = figure.current().to_owned();
         self.fetch(library, &link, &current)?;
         if let Some(base) = &slot.base {
-            self.fetch(library, &link, base)?;
+            there(self.fetch(library, &link, base))?;
         }
         let manifest: Value = serde_json::from_slice(&library.manifest(&current)?).map_err(|error| error.to_string())?;
         let record = manifest.pointer("/anime25dPlayback/editRecord").cloned();
         // A record this studio cannot read is one it cannot save either; she can still be looked at.
         if let Some(record) = record.and_then(|record| serde_json::from_value::<EditRecord>(record).ok()) {
             for hash in record.images() {
-                if !library.has_image(hash) {
-                    let png = self.ask(&link, Ask::Get, &format!("{RIG}/edit-images/{hash}"))?;
-                    library.keep_known_image(hash, &png)?;
+                if library.has_image(hash) {
+                    continue;
+                }
+                match there(self.ask(&link, Ask::Get, &format!("{RIG}/edit-images/{hash}")))? {
+                    Some(png) => library.keep_known_image(hash, &png)?,
+                    // The site could not make it again either.
+                    None => library.view_only(&current),
                 }
             }
         }
@@ -233,8 +251,8 @@ impl Site {
         Ok(figure)
     }
 
-    /// Saves the whole `record` on the site: the pictures it lacks, then the record. She wears what comes of
-    /// it from then on. `shown` is the package the record was made looking at: when she wears another by now,
+    /// Saves the whole `record` on the site: the pictures it lacks, then the record. The figure plays what comes
+    /// of it from then on. `shown` is the package the record was made looking at: when it plays another by now,
     /// nothing is saved (`site-changed`).
     pub fn save(&self, library: &Library, key: &str, shown: &str, record: &EditRecord) -> Result<(Figure, Value), String> {
         let link = self.link()?;
@@ -280,7 +298,25 @@ impl Site {
         self.slots.lock().expect("site lock").iter().find(|slot| slot.key == key).cloned().ok_or_else(|| "site-gone".into())
     }
 
-    fn list(&self, library: &Library, link: &Link) -> Result<Shown, String> {
+    /// Asks `link` for its figures, and takes them for the site's, if that is still the site connected to.
+    fn listed(&self, library: &Library, link: &Link) -> Result<Shown, String> {
+        let (shown, slots) = self.list(link)?;
+        // Held until it is written, so a disconnect meanwhile is not undone.
+        let now = self.link.lock().expect("site lock");
+        if now.as_ref() != Some(link) {
+            return Err("site-none".into());
+        }
+        self.hear(library, &shown, slots);
+        drop(now);
+        Ok(shown)
+    }
+
+    fn hear(&self, library: &Library, shown: &Shown, slots: Vec<Slot>) {
+        *self.slots.lock().expect("site lock") = slots;
+        library.set_away(shown.figures.clone());
+    }
+
+    fn list(&self, link: &Link) -> Result<(Shown, Vec<Slot>), String> {
         let listed: Listed = self.json(link, &format!("{RIG}/studio/figures"))?;
         let mut slots = Vec::new();
         let mut figures = Vec::new();
@@ -290,7 +326,7 @@ impl Site {
             if !found.edits.starts_with(RIG) || !found.versions.starts_with(RIG) {
                 return Err("site-not-one".into());
             }
-            let key = format!("site:{}:{}:{}", link.url, found.kind, found.outfit_id);
+            let key = format!("{FIGURE_PREFIX}{}:{}:{}", link.url, found.kind, found.outfit_id);
             let named = |name: Option<String>| name.filter(|name| !name.trim().is_empty());
             figures.push(Figure {
                 key: key.clone(),
@@ -301,9 +337,7 @@ impl Site {
             });
             slots.push(Slot { key, edits: found.edits, versions: found.versions, base: found.edit_base });
         }
-        *self.slots.lock().expect("site lock") = slots;
-        library.set_away(figures.clone());
-        Ok(Shown { url: link.url.clone(), accepted: listed.accepted_edits, figures })
+        Ok((Shown { url: link.url.clone(), accepted: listed.accepted_edits, figures }, slots))
     }
 
     /// Fetches package `id`, unless it is here.
@@ -364,6 +398,15 @@ fn read<T: serde::de::DeserializeOwned>(body: &[u8]) -> Result<T, String> {
     serde_json::from_slice(body).map_err(|_| "site-not-one".into())
 }
 
+/// `None` for what the site answered it does not have.
+fn there<T>(answer: Result<T, String>) -> Result<Option<T>, String> {
+    match answer {
+        Ok(found) => Ok(Some(found)),
+        Err(error) if matches!(error.as_str(), "site-gone" | "site-not-one") => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
 fn unreached(_: ureq::Error) -> String {
     "site-unreachable".into()
 }
@@ -374,10 +417,15 @@ fn refused(status: StatusCode, body: &[u8]) -> String {
     let text = |key: &str| body.get(key).and_then(Value::as_str);
     match (status.as_u16(), text("code")) {
         (401, _) => "site-removed".into(),
-        (_, Some("rig_asset_changed" | "rig_version_unavailable")) => "site-changed".into(),
+        (_, Some("rig_asset_changed" | "rig_version_unavailable" | "edit_record_basis_changed")) => "site-changed".into(),
         (_, Some("host_moved")) => "site-moved".into(),
         (_, Some("merope_disabled")) => "site-off".into(),
         (_, Some("edit_image_too_large")) => "site-image-large".into(),
+        (_, Some("edit_base_missing")) => "site-no-base".into(),
+        (404, Some(_)) => "site-gone".into(),
+        (429, _) => "site-busy".into(),
+        // What stands before the site answers for it while it is not up.
+        (502..=504, _) => "site-unreachable".into(),
         // A page, or a site without these routes.
         (300..=399, _) | (404, None) => "site-not-one".into(),
         _ => format!("site-refused {}", text("error").map_or_else(|| status.to_string(), str::to_owned)),

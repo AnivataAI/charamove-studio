@@ -24,7 +24,8 @@ import { BrushOverlay, BrushPanel, maskSize, RADIUS } from './Brush'
 import { Button, IconButton, Segments, Track } from './controls'
 import { copy } from './copy'
 import { Dock } from './Dock'
-import { hasDraft, keepDraft, leftDraft } from './drafts'
+import { hasDraft, keepDraft, leftDraft, leftOnSite } from './drafts'
+import { takeOver } from './left'
 import { bodyReferences, draftFrom, groundOf, moved, named, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, withChange } from './edits'
 import { HealthSheet } from './HealthSheet'
 import { ExportSheet } from './ExportSheet'
@@ -146,17 +147,32 @@ export function App({ host }: { host: StudioHost }) {
 
   useEffect(() => { host.figures().then(setFigures, fail) }, [host, fail])
 
+  /** Counts what is asked of the site, so an answer that comes after a later question is dropped. */
+  const asked = useRef(0)
+  /** What the site last said it takes, to go by while it is not answering. */
+  const accepted = useRef<string[] | null>(null)
+  const seeSite = useCallback((next: SiteState) => {
+    asked.current += 1
+    if (next.state === 'there') accepted.current = next.shown.accepted
+    setSite(next)
+  }, [])
+
   /** Asks the site connected to for its figures; one that does not answer is told in the list. */
   const lookAtSite = useCallback(async () => {
+    const turn = ++asked.current
     const address = await host.siteAddress()
+    if (turn !== asked.current) return
     if (address === null) return setSite({ state: 'none' })
-    setSite({ state: 'looking', address })
+    // Those there stay in the list until it answers.
+    setSite(site => (site.state === 'there' ? site : { state: 'looking', address }))
+    let next: SiteState
     try {
-      setSite({ state: 'there', shown: await host.siteFigures() })
+      next = { state: 'there', shown: await host.siteFigures() }
     } catch (error) {
-      setSite({ state: 'failed', address, why: saidBy(error) })
+      next = { state: 'failed', address, why: saidBy(error) }
     }
-  }, [host])
+    if (turn === asked.current) seeSite(next)
+  }, [host, seeSite])
   useEffect(() => { lookAtSite().catch(fail) }, [lookAtSite, fail])
 
   useEffect(() => () => { if (trial) URL.revokeObjectURL(trial.atlasUrl) }, [trial])
@@ -185,7 +201,9 @@ export function App({ host }: { host: StudioHost }) {
 
   // An unsaved draft stays on this computer until it is saved or discarded.
   useEffect(() => {
-    if (!opened?.editable || keepDraft(opened.figure, opened.base.id, dirty ? draft : null) || !dirty) return
+    if (!opened?.editable) return
+    const kept = opened.figure.site ? { shown: opened.shown.id, master: opened.base.manifest.sourceMasterAssetId, draft } : draft
+    if (keepDraft(opened.figure, opened.base.id, dirty ? kept : null) || !dirty) return
     setMessages(messages => (messages.some(message => message.text === copy.draftNotKept) ? messages : [...messages, { text: copy.draftNotKept, bad: true }]))
   }, [opened, draft, dirty])
 
@@ -208,9 +226,10 @@ export function App({ host }: { host: StudioHost }) {
 
   /**
    * Shows `figure`; `resume`: with the draft left unsaved on it, when it is opened. Another version of
-   * the figure open is one more step on its draft, so what was unsaved can be undone back to.
+   * the figure open is one more step on its draft, so what was unsaved can be undone back to. `refused`: the
+   * site did not take that draft, as the figure was changed there.
    */
-  const show = useCallback(async (figure: Figure, resume: boolean): Promise<Open> => {
+  const show = useCallback(async (figure: Figure, resume: boolean, refused = false): Promise<Open> => {
     const id = current(figure)
     const baseId = await host.editBase(id)
     const shown = await load(host, id)
@@ -227,17 +246,40 @@ export function App({ host }: { host: StudioHost }) {
     const baseRows = pieceRows(base.playback)
     const saved = draftFrom(shown.playback.editRecord, baseRows)
     const same = opened?.figure.key === figure.key && opened.base.id === base.id
-    let left = resume && next.editable ? leftDraft(figure, base.id, baseRows) : null
-    try {
-      if (left && sameDraft(left, saved, baseRows)) left = null
-    } catch {
-      left = null
+    let left: Draft | null = null
+    const told: Message[] = []
+    if (resume && next.editable && figure.site) {
+      // The one on the screen, if it is open: it may be one that could not be kept.
+      const mine = opened?.editable && opened.figure.key === figure.key && dirty
+        ? { shown: opened.shown.id, master: opened.base.manifest.sourceMasterAssetId, draft: latest.current }
+        : leftOnSite(figure)
+      const taken = mine && takeOver(mine, { shown: id, master: base.manifest.sourceMasterAssetId, saved }, baseRows)
+      if (taken?.state === 'left') {
+        left = taken.draft
+        told.push(refused ? { text: copy.siteChanged, bad: true } : taken.changed ? { text: copy.siteChangedSince, bad: true } : { text: copy.draftLeft })
+        if (taken.lost > 0) told.push({ text: copy.siteLost(taken.lost), bad: true })
+      } else if (taken?.state === 'unfit') {
+        told.push({ text: copy.siteUnfit, bad: true })
+      } else if (taken && refused) {
+        told.push({ text: copy.siteHasIt, good: true })
+      }
+    } else if (refused && figure.site) {
+      // It cannot be edited any more: what was not saved stays on this computer.
+      told.push({ text: copy.siteCannotEdit, bad: true })
+    } else if (resume && next.editable) {
+      left = leftDraft(figure, base.id, baseRows)
+      try {
+        if (left && sameDraft(left, saved, baseRows)) left = null
+      } catch {
+        left = null
+      }
+      if (left) told.push({ text: copy.draftLeft })
     }
     forget()
     setOpened(next)
     setTrial(null)
     setShowing(left ? 'draft' : 'saved')
-    setMessages(left ? [{ text: copy.draftLeft }] : [])
+    setMessages(told)
     if (same) {
       // Opened again from its folder with a draft on it: that draft is the one here.
       // What is changed next is a step of its own, not more of what was saved.
@@ -251,7 +293,7 @@ export function App({ host }: { host: StudioHost }) {
     }
     setTool('pick')
     return next
-  }, [host, opened, forget])
+  }, [host, opened, dirty, forget])
 
   /** Does `work` with nothing else started meanwhile; what goes wrong is told, and null given. */
   const run = useCallback(async <T,>(what: NonNullable<typeof busy>, work: () => Promise<T>): Promise<T | null> => {
@@ -280,31 +322,55 @@ export function App({ host }: { host: StudioHost }) {
   /** Opens a figure; one of the site's as it is there now. */
   const openFigure = (figure: Figure) => run('working', async () => {
     if (!figure.site) return void await show(figure, true)
+    if (figure.key === opened?.figure.key) await reshape.settle()
     const now = await host.siteOpen(figure.key)
     await show(now, true)
     keepOnSite(now)
   })
+
+  /** Closes the site's figure open; its draft stays on this computer, for when it is connected again. */
+  const putAway = () => {
+    forget()
+    setOpened(null)
+    setTrial(null)
+    setHistory(startOf(NOTHING))
+    setMessages([])
+  }
 
   /** The site's list with `figure` as it is now. */
   const keepOnSite = (figure: Figure) => setSite(site => (site.state === 'there'
     ? { ...site, shown: { ...site.shown, figures: site.shown.figures.map(known => (known.key === figure.key ? figure : known)) } }
     : site))
 
-  /**
-   * The site's figure open was changed there meanwhile: it is shown as it is now, with the draft still on it. A
-   * figure made anew takes the draft over, as far as its pieces are the same.
-   */
-  const meetSite = async (from: Open) => {
-    const now = await host.siteOpen(from.figure.key)
-    const base = await host.editBase(current(now))
-    if (base !== null && base !== from.base.id) {
-      keepDraft(now, base, latest.current)
-      keepDraft(from.figure, from.base.id, null)
-    }
-    await show(now, true)
+  /** The site's figure open was changed there meanwhile: it is shown as it is now, with the draft still on it. */
+  const meetSite = async (key: string) => {
+    const now = await host.siteOpen(key)
+    await show(now, true, true)
     keepOnSite(now)
-    setMessages([{ text: copy.siteChanged, bad: true }])
   }
+
+  /** Shows version `id` of the figure open again. */
+  const wear = (id: string) => run('working', async () => {
+    if (!opened) return
+    const { figure: { key, site: onSite }, shown } = opened
+    if (!onSite) {
+      const figure = await host.useVersion(key, shown.id, id)
+      setFigures(await host.figures())
+      return void await show(figure, false)
+    }
+    // Its versions need not be made on one package, so what is unsaved could not be undone back to.
+    if (dirty) return setMessages([{ text: copy.siteVersionDirty, bad: true }])
+    let figure
+    try {
+      figure = await host.useVersion(key, shown.id, id)
+    } catch (error) {
+      if (saidBy(error) !== 'site-changed') throw error
+      await meetSite(key)
+      return setMessages([{ text: copy.siteErrors['site-changed'], bad: true }])
+    }
+    keepOnSite(figure)
+    await show(figure, false)
+  })
 
   /** What of `outcomes` was not done, by the piece it was for. */
   const skipped = (outcomes: Outcome[], steps: Step[]): Message[] => outcomes.flatMap((outcome, index) => {
@@ -326,8 +392,8 @@ export function App({ host }: { host: StudioHost }) {
     const record = await recordNow()
     if (!opened || !record) return null
     const onSite = opened.figure.site !== undefined
-    if (onSite && site.state === 'there') {
-      const kinds = lacking(record.steps, site.shown.accepted)
+    if (onSite && accepted.current) {
+      const kinds = lacking(record.steps, accepted.current)
       if (kinds.length > 0) return setMessages([{ text: copy.siteLacks(kinds.map(kind => copy.siteEdits[kind] ?? kind).join(copy.comma)), bad: true }]), null
     }
     let saved
@@ -335,7 +401,7 @@ export function App({ host }: { host: StudioHost }) {
       saved = await host.save(opened.figure.key, opened.shown.id, record)
     } catch (error) {
       if (saidBy(error) !== 'site-changed') throw error
-      return await meetSite(opened), null
+      return await meetSite(opened.figure.key), null
     }
     const { figure, outcomes } = saved
     if (onSite) keepOnSite(figure)
@@ -716,20 +782,14 @@ export function App({ host }: { host: StudioHost }) {
           busy={!free}
           onOpen={openPackage}
           onShow={figure => { if (figure.site || figure.key !== opened?.figure.key) void openFigure(figure) }}
-          onVersion={id => void run('working', async () => {
-            if (!opened) return
-            const figure = await host.useVersion(opened.figure.key, opened.shown.id, id)
-            if (figure.site) keepOnSite(figure)
-            else setFigures(await host.figures())
-            await show(figure, false)
-          })}
+          onVersion={id => void wear(id)}
           onSite={() => setSheet('site')}
-          onRefresh={() => void lookAtSite().catch(fail)}
+          onRefresh={() => void run('working', lookAtSite)}
         />
       )}
 
       {!opened || !stagePackage
-        ? <Start any={figures.length > 0} busy={!free} onOpen={openPackage} />
+        ? <Start any={figures.length > 0 || (site.state === 'there' && site.shown.figures.length > 0)} busy={!free} onOpen={openPackage} />
         : (
             <main className="stage">
               <FigureStage
@@ -867,7 +927,8 @@ export function App({ host }: { host: StudioHost }) {
                         key={`${opened.figure.key} ${opened.base.id}`}
                         host={host}
                         playback={opened.base.playback}
-                        figures={figures}
+                        // The site's has itself to take from, as one opened here has.
+                        figures={opened.figure.site ? [...figures, opened.figure] : figures}
                         figure={opened.figure}
                         added={added}
                         chosen={chosenAdded}
@@ -923,7 +984,10 @@ export function App({ host }: { host: StudioHost }) {
           problem={site.state === 'failed' ? siteError(site.why) ?? site.why : null}
           onConnect={async code => {
             try {
-              setSite({ state: 'there', shown: await host.siteConnect(code) })
+              const shown = await host.siteConnect(code)
+              seeSite({ state: 'there', shown })
+              // One of another site's cannot be saved any more.
+              if (opened?.figure.site && !opened.figure.key.startsWith(`site:${shown.url}:`)) putAway()
               return null
             } catch (error) {
               return siteError(saidBy(error)) ?? copy.failed(saidBy(error))
@@ -931,14 +995,10 @@ export function App({ host }: { host: StudioHost }) {
           }}
           onDisconnect={async () => {
             try {
-              await host.siteDisconnect()
-              setSite({ state: 'none' })
-              // Its draft stays on this computer, for when it is connected again.
-              if (opened?.figure.site) {
-                setOpened(null)
-                setHistory(startOf(NOTHING))
-                setMessages([])
-              }
+              const told = await host.siteDisconnect()
+              seeSite({ state: 'none' })
+              if (opened?.figure.site) putAway()
+              if (!told) setMessages([{ text: copy.siteUntold, bad: true }])
             } catch (error) {
               fail(error)
             }

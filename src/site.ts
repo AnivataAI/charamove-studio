@@ -15,6 +15,11 @@ export function placeOf(address: string): string {
   return address.replace(/^https?:\/\//, '')
 }
 
+/** Whether a code or address sends its key unencrypted over a network: http, and not to this computer. */
+export function exposed(address: string): boolean {
+  return /^\s*http:\/\//i.test(address) && !/^\s*http:\/\/(?:localhost|127\.\d+\.\d+\.\d+|\[::1\]|[^/:#]+\.localhost)(?:[:/#]|$)/i.test(address)
+}
+
 /** What the shell's error `said` is in words, when it is one of the site's. */
 export function siteError(said: string): string | undefined {
   const [code] = said.split(' ', 1)
@@ -30,6 +35,10 @@ export function nameOf(figure: Figure): string {
 /** What the version at `index` is called: its number here, when it was made on the site. */
 export function versionName(figure: Figure, index: number): string {
   if (!figure.site) return copy.versionLabel(index + 1)
-  const made = figure.site.made[index]
-  return made ? new Date(made).toLocaleString(language, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : copy.versionOnSite
+  const named = (made: string, second?: '2-digit') => new Date(made).toLocaleString(language, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', second })
+  const { made } = figure.site
+  if (!made[index]) return copy.versionOnSite
+  const name = named(made[index])
+  // Two made in one minute are told apart.
+  return made.some((other, at) => at !== index && named(other) === name) ? named(made[index], '2-digit') : name
 }

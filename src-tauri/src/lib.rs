@@ -52,7 +52,7 @@ async fn site_connect(library: Shared<'_>, site: SharedSite<'_>, code: String) -
 }
 
 #[tauri::command]
-async fn site_disconnect(library: Shared<'_>, site: SharedSite<'_>) -> Result<(), String> {
+async fn site_disconnect(library: Shared<'_>, site: SharedSite<'_>) -> Result<bool, String> {
     with_site(library.inner(), site.inner(), |library, site| site.disconnect(library)).await
 }
 
@@ -100,7 +100,7 @@ async fn edit_base(library: Shared<'_>, id: String) -> Result<Option<String>, St
 #[tauri::command]
 async fn save_edits(library: Shared<'_>, site: SharedSite<'_>, key: String, shown: String, record: EditRecord) -> Result<Value, String> {
     with_site(library.inner(), site.inner(), move |library, site| {
-        if library.away(&key).is_some() {
+        if site::is_site_key(&key) {
             let (figure, outcomes) = site.save(library, &key, &shown, &record)?;
             return Ok(json!({ "figure": figure, "outcomes": outcomes }));
         }
@@ -118,7 +118,7 @@ async fn try_edits(library: Shared<'_>, key: String, record: EditRecord) -> Resu
 #[tauri::command]
 async fn use_version(library: Shared<'_>, site: SharedSite<'_>, key: String, shown: String, id: String) -> Result<Figure, String> {
     with_site(library.inner(), site.inner(), move |library, site| {
-        if library.away(&key).is_some() { site.use_version(library, &key, &shown, &id) } else { library.use_version(&key, &id) }
+        if site::is_site_key(&key) { site.use_version(library, &key, &shown, &id) } else { library.use_version(&key, &id) }
     })
     .await
 }

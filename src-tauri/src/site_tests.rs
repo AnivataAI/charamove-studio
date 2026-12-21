@@ -36,17 +36,22 @@ struct There {
     base: String,
     images: HashMap<String, Vec<u8>>,
     asked: Vec<String>,
+    /// What it answers everything with, when it is not itself.
+    down: Option<u16>,
 }
 
 fn answer(there: &mut There, method: &str, path: &str, bearer: Option<&str>, body: &[u8]) -> (u16, Vec<u8>) {
     there.asked.push(format!("{method} {path}"));
+    if let Some(status) = there.down {
+        return (status, b"<html>".to_vec());
+    }
     let path = path.strip_prefix(RIG).unwrap_or("?");
     let json = |status: u16, value: Value| (status, value.to_string().into_bytes());
     if there.key.is_none() || bearer != there.key.as_deref() {
         return json(401, json!({ "code": "figure_studio_key_invalid" }));
     }
     if let Some(id) = path.strip_prefix("/studio/packages/").and_then(|rest| rest.strip_suffix("/manifest")) {
-        return (200, there.packages[id].0.clone());
+        return there.packages.get(id).map_or_else(|| json(404, json!({ "code": "unmapped" })), |package| (200, package.0.clone()));
     }
     if let Some(id) = path.strip_prefix("/assets/") {
         return (200, there.packages[id].1.clone());
@@ -167,6 +172,7 @@ fn home() -> Home {
         base: id,
         images: HashMap::new(),
         asked: Vec::new(),
+        down: None,
     }));
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let code = format!("  http://{}/#{key}\n", listener.local_addr().unwrap());
@@ -260,7 +266,7 @@ fn a_figure_of_the_sites_is_opened_saved_there_and_gone_back() {
     elsewhere.open(&other.library, &figure.key).unwrap();
     assert!(other.library.has_image(&hash));
 
-    site.disconnect(library).unwrap();
+    assert!(site.disconnect(library).unwrap());
     assert_eq!(site.address(), None);
     assert!(keys.0.lock().unwrap().is_empty());
     assert_eq!(there.lock().unwrap().key, None, "the site has it back");
@@ -280,6 +286,130 @@ fn a_connection_that_ended_or_never_was_is_told_apart() {
     let closed = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
     assert_eq!(site.connect(library, &format!("http://{closed}#mfs_{}", "0".repeat(64))).unwrap_err(), "site-unreachable");
     assert!(site.address().is_some(), "a code that failed leaves the one there");
+}
+
+/// The site's figure, with an edit saved on it: its key, the package first there and the one made of it.
+fn edited(home: &Home) -> (String, String, String) {
+    let key = home.site.connect(&home.library, &home.code).unwrap().figures[0].key.clone();
+    let first = home.site.open(&home.library, &key).unwrap().current().to_owned();
+    let changes = record(json!([{ "op": "remove", "target": "earwear" }]));
+    let (saved, _) = home.site.save(&home.library, &key, &first, &changes).unwrap();
+    (key, first, saved.current().to_owned())
+}
+
+#[test]
+fn a_list_read_again_leaves_what_is_open_to_be_tried_and_not_saved_over() {
+    let home = home();
+    let (key, first, second) = edited(&home);
+    // Changed on the site, to a package never fetched here.
+    home.there.lock().unwrap().current = "e".repeat(64);
+    let shown = home.site.figures(&home.library).unwrap();
+    assert_eq!(shown.figures[0].current(), "e".repeat(64));
+    let changes = record(json!([{ "op": "remove", "target": "earwear" }]));
+    assert_eq!(home.library.try_record(&key, &changes).unwrap().id, second);
+    assert_eq!(home.site.save(&home.library, &key, &second, &changes).unwrap_err(), "site-changed");
+    // One the site has no more is told as that, and never looked for here.
+    home.library.set_away(Vec::new());
+    assert_eq!(home.library.try_record(&key, &changes).unwrap_err(), "site-gone");
+    assert!(is_site_key(&key) && !is_site_key(&first));
+}
+
+#[test]
+fn a_figure_whose_base_the_site_lacks_is_looked_at_not_edited() {
+    let home = home();
+    let (key, first, second) = edited(&home);
+    home.there.lock().unwrap().packages.remove(&first);
+    let elsewhere = Library::open(home.dir.path().join("other")).unwrap();
+    let opened = home.site.open(&elsewhere, &key).unwrap();
+    assert_eq!(opened.current(), second);
+    assert_eq!(elsewhere.base_of(&second).unwrap(), None);
+    // What is not the package it was asked for is not taken for it.
+    let another = Library::open(home.dir.path().join("another")).unwrap();
+    home.there.lock().unwrap().packages.get_mut(&second).unwrap().0 = b"{}".to_vec();
+    assert!(home.site.open(&another, &key).is_err());
+    assert!(!another.has_package(&second));
+    // Nor one whose record names a picture the site does not have.
+    let drawn = home.dir.path().join("drawn.png");
+    image::RgbaImage::from_pixel(1, 1, image::Rgba([9, 8, 7, 255])).save(&drawn).unwrap();
+    home.there.lock().unwrap().packages.get_mut(&second).unwrap().0 = home.library.manifest(&second).unwrap();
+    let put = home.library.put_layer(&second, &first, "earwear", &drawn).unwrap();
+    let hash = put.image.unwrap().hash;
+    let redrawn = record(json!([{ "op": "replace", "target": "earwear", "of": put.of, "image": hash }]));
+    home.there.lock().unwrap().packages.insert(first.clone(), home.library.manifest(&first).map(|m| (m, home.library.atlas(&first).unwrap())).unwrap());
+    let (third, _) = home.site.save(&home.library, &key, &second, &redrawn).unwrap();
+    home.there.lock().unwrap().images.clear();
+    let bare = Library::open(home.dir.path().join("bare")).unwrap();
+    assert_eq!(home.site.open(&bare, &key).unwrap().current(), third.current());
+    assert_eq!(bare.base_of(third.current()).unwrap(), None);
+}
+
+#[test]
+fn what_was_fetched_goes_when_the_app_starts_and_what_is_kept_here_stays_whole() {
+    let home = home();
+    let (_, first, second) = edited(&home);
+    let root = home.dir.path().join("library");
+    // Taken in from its folder: a figure kept here, made on a package only the site's figure had.
+    let folder = home.library.export(&second, home.dir.path(), "Mira").unwrap();
+    let kept = home.library.import(&folder).unwrap();
+    assert!(!is_site_key(&kept.key));
+    let again = Library::open(root.clone()).unwrap();
+    assert_eq!(fs::read_dir(root.join("site")).unwrap().count(), 0);
+    assert_eq!(again.base_of(&second).unwrap(), Some(first));
+    assert_eq!(again.figures().unwrap().len(), 1);
+}
+
+#[test]
+fn leaving_a_site_that_does_not_answer_is_told() {
+    let home = home();
+    home.site.connect(&home.library, &home.code).unwrap();
+    home.there.lock().unwrap().down = Some(502);
+    assert_eq!(home.site.figures(&home.library).unwrap_err(), "site-unreachable");
+    assert!(!home.site.disconnect(&home.library).unwrap(), "the key still opens it");
+    assert_eq!(home.site.address(), None);
+    assert!(home.keys.0.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_site_that_sends_elsewhere_is_not_followed() {
+    let elsewhere = TcpListener::bind("127.0.0.1:0").unwrap();
+    elsewhere.set_nonblocking(true).unwrap();
+    let to = elsewhere.local_addr().unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let from = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut line = String::new();
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        while reader.read_line(&mut line).unwrap() > 2 {
+            line.clear();
+        }
+        write!(stream, "HTTP/1.1 302 Found\r\nlocation: http://{to}/\r\ncontent-length: 0\r\n\r\n").unwrap();
+    });
+    let home = home();
+    let code = format!("http://{from}#mfs_{}", "0a".repeat(32));
+    assert_eq!(home.site.connect(&home.library, &code).unwrap_err(), "site-not-one");
+    assert!(elsewhere.accept().is_err(), "the key went on");
+}
+
+#[test]
+fn what_the_site_refuses_is_told_by_what_it_says() {
+    for (status, code, told) in [
+        (401, Some("figure_studio_key_invalid"), "site-removed"),
+        (409, Some("rig_asset_changed"), "site-changed"),
+        (409, Some("edit_record_basis_changed"), "site-changed"),
+        (409, Some("host_moved"), "site-moved"),
+        (403, Some("merope_disabled"), "site-off"),
+        (409, Some("edit_base_missing"), "site-no-base"),
+        (413, Some("edit_image_too_large"), "site-image-large"),
+        (404, Some("unmapped"), "site-gone"),
+        (404, None, "site-not-one"),
+        (429, None, "site-busy"),
+        (503, None, "site-unreachable"),
+        (400, Some("edit_record_invalid"), "site-refused no such piece"),
+    ] {
+        let body = code.map_or_else(|| "<html>".into(), |code| json!({ "code": code, "error": "no such piece" }).to_string());
+        assert_eq!(refused(StatusCode::from_u16(status).unwrap(), body.as_bytes()), told, "{status} {code:?}");
+    }
 }
 
 /// What the real site answers, when there is one to ask: `STUDIO_SITE_CODE`, a connection code of a site

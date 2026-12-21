@@ -1,0 +1,68 @@
+// Reading a draft that was left unsaved, and taking it over to a figure the site has changed since.
+
+import type { Draft, PieceRow } from './edits.ts'
+import { JOINTS, recordFrom, sameDraft } from './edits.ts'
+
+/** A draft on a figure of the site's: the package it was made looking at, and the picture that was made from. */
+export interface Left {
+  shown: string
+  master: unknown
+  draft: Draft
+}
+
+/** Joints a kept draft puts elsewhere, those that are joints at points. */
+function keptJoints(joints: unknown): Pick<Draft, 'joints'> {
+  if (typeof joints !== 'object' || joints === null) return {}
+  const found = Object.entries(joints).filter(([name, point]) =>
+    JOINTS.includes(name) && Array.isArray(point) && point.length === 2 && point.every(value => typeof value === 'number' && Number.isFinite(value)))
+  return found.length > 0 ? { joints: Object.fromEntries(found) as Record<string, [number, number]> } : {}
+}
+
+/** Pixels a kept draft moves, those that read as an `assign` step's fields. */
+function keptAssigned(assigned: unknown): Pick<Draft, 'assigned'> {
+  if (!Array.isArray(assigned)) return {}
+  const text = (value: unknown) => typeof value === 'string' && value.length > 0
+  const found = assigned.filter(each => typeof each === 'object' && each !== null && text(each.target) && text(each.from) && text(each.mask) &&
+    Number.isFinite(each.x) && Number.isFinite(each.y) && (each.label === undefined || typeof each.label === 'string') &&
+    (each.mount === undefined || typeof each.mount === 'string'))
+  return found.length > 0 ? { assigned: found } : {}
+}
+
+/** The draft `kept` is, only for pieces still there; `lost`: how many pieces were changed that are not. */
+export function readDraft(kept: unknown, rows: readonly PieceRow[]): { draft: Draft, lost: number } | null {
+  const found = kept as Draft | null
+  if (typeof found?.changes !== 'object' || found.changes === null || !Array.isArray(found.unmatched)) return null
+  const targets = new Set(rows.map(row => row.target))
+  const changes = Object.entries(found.changes)
+  const there = changes.filter(([target]) => targets.has(target))
+  const draft: Draft = {
+    changes: Object.fromEntries(there),
+    ...(Array.isArray(found.added) && found.added.length > 0 ? { added: found.added } : {}),
+    ...keptAssigned(found.assigned),
+    ...keptJoints(found.joints),
+    unmatched: found.unmatched,
+  }
+  try {
+    // Whatever was kept must still make a record; a draft that does not is dropped.
+    recordFrom(draft, rows, '')
+  } catch {
+    return null
+  }
+  return { draft, lost: changes.length - there.length }
+}
+
+/** What becomes of a draft left on a figure of the site's, now that the site has `now`. */
+export type Taken =
+  /** It is what the site has. */
+  | { state: 'saved' }
+  /** She was drawn anew, or it cannot be read: it fits nothing there. */
+  | { state: 'unfit' }
+  /** Still to be saved; `changed`: over something it was not made looking at. `lost`: changes to pieces gone. */
+  | { state: 'left', draft: Draft, changed: boolean, lost: number }
+
+export function takeOver(left: Left, now: { shown: string, master: unknown, saved: Draft }, rows: readonly PieceRow[]): Taken {
+  const read = left.master === now.master ? readDraft(left.draft, rows) : null
+  if (!read) return { state: 'unfit' }
+  if (read.lost === 0 && sameDraft(read.draft, now.saved, rows)) return { state: 'saved' }
+  return { state: 'left', draft: read.draft, changed: left.shown !== now.shown, lost: read.lost }
+}
