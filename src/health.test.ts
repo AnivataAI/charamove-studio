@@ -38,6 +38,8 @@ test('what will be in the way is told', () => {
   assert.deepEqual(kinds({ pieces: pieces(false) }), ['hidden'])
   assert.deepEqual(kinds({ pieces: pieces() }), ['hidden'])
   assert.deepEqual(kinds({ turnKeyforms: undefined, anchors: undefined }), ['noAnchors'])
-  assert.deepEqual(kinds({ version: 7, pieces: undefined }), ['whole'])
+  assert.deepEqual(kinds({ version: 7, pieces: undefined }), ['whole', 'holdsSkin'])
+  // A piece that cannot be changed is not told to be large.
+  assert.deepEqual(healthOf(figure({ version: 7, pieces: undefined }), { width: 1, height: 1 }).largest.map(({ row }) => row.role), ['neckwear'])
   assert.deepEqual(healthOf(figure(), { width: 7400, height: 10 }).counts.at(-1), { of: 'atlas', value: 7400, limit: 8192, close: true })
 })

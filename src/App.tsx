@@ -97,8 +97,8 @@ export function App({ host }: { host: StudioHost }) {
   const [history, setHistory] = useState(() => startOf(NOTHING))
   const draft = history.present
   const [showing, setShowing] = useState<'saved' | 'draft' | 'trial'>('saved')
-  /** What the last save or trial left undone, and the package it made. */
-  const [leftOut, setLeftOut] = useState<{ of: string, said: string[] }>({ of: '', said: [] })
+  /** What saving or trying left undone, by the package it made. */
+  const [leftOut, setLeftOut] = useState<Record<string, string[]>>({})
   /** The package a trial made, until the draft changes. */
   const [trial, setTrial] = useState<Loaded | null>(null)
   const [tool, setTool] = useState<Tool>('pick')
@@ -273,7 +273,7 @@ export function App({ host }: { host: StudioHost }) {
     setFigures(await host.figures())
     const next = await show(figure, false)
     const left = skipped(outcomes, record.steps.map(step => step.target))
-    if (next) setLeftOut({ of: next.shown.id, said: left.map(message => message.text) })
+    if (next) setLeftOut(all => ({ ...all, [next.shown.id]: left.map(message => message.text) }))
     setMessages([{ text: copy.saved(shownIndex(figure) + 1), good: true }, ...left])
     return next
   })
@@ -288,13 +288,19 @@ export function App({ host }: { host: StudioHost }) {
     setTrial(loaded)
     setShowing('trial')
     const left = skipped(tried.outcomes, record.steps.map(step => step.target))
-    setLeftOut({ of: loaded.id, said: left.map(message => message.text) })
+    setLeftOut(all => ({ ...all, [loaded.id]: left.map(message => message.text) }))
     setMessages(left)
   })
 
   const look = (at: typeof showing) => {
     if (at === 'trial' && !trial) tryIt()
     else setShowing(at)
+  }
+
+  /** A picture is of one pose: going through them all stops at the one shown. */
+  const openExport = () => {
+    tour.stop()
+    setSheet('export')
   }
 
   const discard = () => {
@@ -411,7 +417,7 @@ export function App({ host }: { host: StudioHost }) {
     if (!free) return false
     if (what === 'open') return void openPackage(), true
     if (!opened) return false
-    if (what === 'export') return setSheet('export'), true
+    if (what === 'export') return openExport(), true
     if (!opened.editable) return false
     switch (what) {
       case 'save':
@@ -573,7 +579,7 @@ export function App({ host }: { host: StudioHost }) {
                 </>
               )}
               <Button quiet tip={copy.healthTip} disabled={!free} onClick={() => setSheet('health')}>{copy.health}</Button>
-              <Button tip={copy.exportTip} command="export" disabled={!free} onClick={() => setSheet('export')}>{copy.exportShort}</Button>
+              <Button tip={copy.exportTip} command="export" disabled={!free} onClick={openExport}>{copy.exportShort}</Button>
               {opened.editable && (
                 <Button main={dirty && !inTool} tip={copy.saveTip} command="save" busy={busy === 'saving'} disabled={!free || !dirty} onClick={() => void save()}>
                   {busy === 'saving' ? copy.saving : dirty ? copy.saveAs(opened.figure.versions.length + 1) : copy.save}
@@ -795,7 +801,7 @@ export function App({ host }: { host: StudioHost }) {
           name={opened.figure.name}
           playback={examined.playback}
           atlasUrl={examined.atlasUrl}
-          skipped={leftOut.of === examined.id ? leftOut.said : []}
+          skipped={leftOut[examined.id] ?? []}
           looking={examined === trial ? copy.healthTrial : dirty ? copy.healthUnsaved(version) : copy.versionLabel(version)}
           onClose={() => setSheet(null)}
         />
@@ -805,7 +811,7 @@ export function App({ host }: { host: StudioHost }) {
           host={host}
           name={opened.figure.name}
           target={opened.shown}
-          held={held}
+          held={still ? AT_REST : held}
           version={version}
           dirty={dirty}
           onSave={async () => (await save())?.shown ?? null}

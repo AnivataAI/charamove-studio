@@ -113,7 +113,10 @@ export const desktopHost: StudioHost = {
   }),
   cleanupBundleFrames: session => invoke('cleanup_bundle_frames', { session }),
   exportEngineBundle: (id, dir, name, zip, framesSession) => invoke('export_engine_bundle', { id, dir, name, zip, framesSession }),
-  exportPicture: (dir, name, png) => invoke('export_picture', { dir, name, bytes: Array.from(png) }),
+  exportPicture: (dir, name, png) => invoke('export_picture', png, {
+    // A header holds ASCII only.
+    headers: { 'x-picture': JSON.stringify([dir, name]).replace(/[^ -~]/g, char => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`) },
+  }),
   importImage: path => invoke('import_image', { path }),
   imageUrl: async hash => {
     const bytes = await invoke<ArrayBuffer>('image_bytes', { hash })

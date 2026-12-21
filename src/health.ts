@@ -19,7 +19,7 @@ export type Note =
 export interface Health {
   counts: { of: keyof typeof LIMITS, value: number, limit: number, close: boolean }[]
   notes: Note[]
-  /** The pieces taking the most of the atlas, the most first; `share` of the whole picture. */
+  /** Of the pieces one can change, those taking the most of the atlas, the most first; `share` of the whole picture. */
   largest: { row: PieceRow, share: number }[]
 }
 
@@ -41,14 +41,14 @@ export function healthOf(playback: Playback, atlas: { width: number, height: num
   const notes: Note[] = []
   if (!split) notes.push({ kind: 'whole' })
   const holdsSkin = rows.filter(row => row.holdsSkin)
-  if (split && holdsSkin.length > 0) notes.push({ kind: 'holdsSkin', rows: holdsSkin })
+  if (holdsSkin.length > 0) notes.push({ kind: 'holdsSkin', rows: holdsSkin })
   // Only where a piece lies over it: under nothing, there is nothing left undrawn to come upon.
   const covered = new Set(table.flatMap(piece => piece.over ?? []))
   const hidden = rows.filter(row => table.some(piece => piece.id === row.target && covered.has(piece.id) && piece.hiddenComplete !== true))
   if (hidden.length > 0) notes.push({ kind: 'hidden', rows: hidden })
   if (!('turnKeyforms' in playback)) notes.push({ kind: 'noTurn' })
   if (!hasAnchors(playback)) notes.push({ kind: 'noAnchors' })
-  const largest = rows.map(row => {
+  const largest = rows.filter(row => !row.holdsSkin).map(row => {
     // Layers that share a place in the atlas take it once.
     const places = new Map((playback.layers as Drawn[]).filter(layer => layer.atlas && row.layers.includes(layer.name)).map(({ atlas }) => [`${atlas!.x} ${atlas!.y} ${atlas!.w} ${atlas!.h}`, atlas!.w * atlas!.h]))
     return { row, share: [...places.values()].reduce((sum, area) => sum + area, 0) }
