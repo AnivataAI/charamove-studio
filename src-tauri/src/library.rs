@@ -592,23 +592,41 @@ impl Library {
     }
 }
 
-/// A name no other write in flight has: the process, the time and a counter.
-/// Whether most of what `first` has and `now` has not is in `picture` as it was: a picture drawn on the layer before
-/// a piece was split off it or taken off it brings that piece back.
+/// Whether a hole left in the layer (what `first` has and `now` has not) is for the most part filled in `picture`
+/// with what was there: a picture drawn on the layer before a piece was split off it or taken off it brings that
+/// piece back. Each hole is looked at by itself, so that a small one is not lost beside a large one.
 fn holds_again(picture: &image::RgbaImage, now: &image::RgbaImage, first: &image::RgbaImage) -> bool {
     /// As much as a drawing program's colour handling moves a pixel.
     const NEAR: u8 = 8;
-    if now.dimensions() != first.dimensions() || picture.dimensions() != first.dimensions() {
+    /// Holes of fewer pixels are specks of an edge.
+    const LEAST: usize = 64;
+    let (width, height) = first.dimensions();
+    if now.dimensions() != (width, height) || picture.dimensions() != (width, height) {
         return false;
     }
-    let (mut gone, mut back) = (0usize, 0usize);
-    for ((drawn, now), first) in picture.pixels().zip(now.pixels()).zip(first.pixels()) {
-        if first[3] > 0 && now[3] == 0 {
-            gone += 1;
-            back += usize::from(drawn.0.iter().zip(first.0).all(|(a, b)| a.abs_diff(b) <= NEAR));
+    let mut gone: Vec<bool> = first.pixels().zip(now.pixels()).map(|(first, now)| first[3] > 0 && now[3] == 0).collect();
+    let at = |x: u32, y: u32| y as usize * width as usize + x as usize;
+    let mut next = Vec::new();
+    for start in (0..height).flat_map(|y| (0..width).map(move |x| (x, y))) {
+        if !std::mem::take(&mut gone[at(start.0, start.1)]) {
+            continue;
+        }
+        next.push(start);
+        let (mut size, mut back) = (0usize, 0usize);
+        while let Some((x, y)) = next.pop() {
+            size += 1;
+            back += usize::from(picture.get_pixel(x, y).0.iter().zip(first.get_pixel(x, y).0).all(|(a, b)| a.abs_diff(b) <= NEAR));
+            for (x, y) in [(x.wrapping_sub(1), y), (x + 1, y), (x, y.wrapping_sub(1)), (x, y + 1)] {
+                if x < width && y < height && std::mem::take(&mut gone[at(x, y)]) {
+                    next.push((x, y));
+                }
+            }
+        }
+        if size >= LEAST && back * 2 > size {
+            return true;
         }
     }
-    back * 2 > gone
+    false
 }
 
 /// A picture file's pixels, 8-bit RGBA.
@@ -634,6 +652,7 @@ fn png_of(picture: &image::RgbaImage) -> Result<Vec<u8>, String> {
     Ok(png)
 }
 
+/// A name no other write in flight has: the process, the time and a counter.
 fn unique() -> String {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -1043,14 +1062,19 @@ mod tests {
 
     #[test]
     fn a_picture_that_brings_back_what_was_split_off_is_told() {
-        let of = |pixels: [[u8; 4]; 4]| image::RgbaImage::from_raw(4, 1, pixels.concat()).unwrap();
-        let (cloth, pin, clear, paint) = ([200, 90, 90, 255], [250, 180, 40, 255], [0; 4], [198, 92, 88, 255]);
-        let (first, now) = (of([cloth, pin, pin, cloth]), of([cloth, clear, clear, cloth]));
-        assert!(holds_again(&of([paint, [247, 183, 45, 255], pin, cloth]), &now, &first));
-        assert!(!holds_again(&of([cloth, paint, paint, cloth]), &now, &first));
+        let (cloth, pin, clear, paint) = ([200, 90, 90, 255], [250, 180, 40, 255], [0; 4], [120, 60, 200, 255]);
+        // Cloth with a large piece at the left and a small one at the right.
+        let drawn = |large: [u8; 4], small: [u8; 4]| {
+            image::RgbaImage::from_fn(60, 20, |x, _| image::Rgba(if x < 40 { large } else if (45..55).contains(&x) { small } else { cloth }))
+        };
+        let (first, now) = (drawn(pin, pin), drawn(clear, clear));
+        assert!(holds_again(&drawn([247, 183, 45, 255], paint), &now, &first));
+        assert!(holds_again(&drawn(paint, pin), &now, &first), "a small one beside a large one painted in");
+        assert!(!holds_again(&drawn(paint, paint), &now, &first));
         assert!(!holds_again(&now, &now, &first));
-        // Nothing was taken out.
+        // Nothing was taken out; another size.
         assert!(!holds_again(&first, &first, &first));
+        assert!(!holds_again(&image::RgbaImage::new(1, 1), &now, &first));
     }
 
     #[test]
