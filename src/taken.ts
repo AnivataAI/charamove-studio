@@ -27,6 +27,11 @@ export function takenOf(base: string, layer: string, path: string): string | und
   return (own.find(each => each.path === path) ?? own.at(-1))?.of
 }
 
+/** The layer the file at `path` was saved from; undefined when it is not known. Pieces of one garment are of one size, so a wrong file is not told by that. */
+export function layerOfFile(base: string, path: string): string | undefined {
+  return all().find(each => each.base === base && each.path === path)?.layer
+}
+
 function all(): Taken[] {
   try {
     const kept: unknown = JSON.parse(localStorage.getItem(KEY) ?? '[]')

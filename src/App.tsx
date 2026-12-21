@@ -46,7 +46,7 @@ import { useReshape } from './useReshape'
 import { useShortcuts } from './useShortcuts'
 import type { Ground } from './redraw'
 import { heldIn, layerName, takeLayer, withLayer } from './redraw'
-import { keepTaken, takenOf } from './taken'
+import { keepTaken, layerOfFile, takenOf } from './taken'
 import { useTour } from './useTour'
 
 /** A package as the page holds it. */
@@ -330,6 +330,9 @@ export function App({ host }: { host: StudioHost }) {
     const path = await open({ filters: [{ name: 'PNG', extensions: ['png'] }], title: copy.redrawFrom })
     if (typeof path !== 'string') return
     await onGround(async (ground, base) => {
+      const from = layerOfFile(base, path)
+      const other = from === undefined || from === layer ? undefined : rowOfLayer(rows, from)
+      if (other) return setMessages([{ text: copy.redrawOther(layerName(other, from!)), bad: true }])
       const { of, image, size, needs } = await host.putLayer(ground.id, layer, path)
       if (size[0] !== needs[0] || size[1] !== needs[1]) return setMessages([{ text: copy.redrawSize(...size, ...needs), bad: true }])
       // Drawn on what the layer held before a piece was split off it or taken off: it would come back with it.
