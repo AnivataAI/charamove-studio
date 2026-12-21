@@ -9,8 +9,8 @@
   --panel: #FAFAFA; --raised: #FFFFFF; --stage: #E5E5E5; --well: #EFEFEF; --hover: #F2F2F2; --press: #E5E5E5;
   --line: #DEDEDE; --rail: #D4D4D4; --tick: #A3A3A3; --ink: #171717; --dim: #5C5C5C;
   --accent: #171717; --accent-hover: #2E2E2E; --accent-press: #424242; --on-accent: #FFFFFF; --tint: #EAEAEA;
-  --signal: #2563EB; --signal-halo: rgb(37 99 235 / 0.22);
-  --change: #B45309; --good: #15803D; --error: #C62828; --error-ground: #FCEEEC;
+  --signal: #2563EB; --on-signal: #FFFFFF; --signal-halo: rgb(37 99 235 / 0.22);
+  --change: #9A3412; --good: #166534; --error: #C62828;
   --shade: rgb(0 0 0 / 0.16); --lift: rgb(0 0 0 / 0.06); --halo: rgb(0 0 0 / 0.10); --scrim: rgb(0 0 0 / 0.42);
   --knob: 0 0 0 1px rgb(0 0 0 / 0.16), 0 1px 3px rgb(0 0 0 / 0.32);
   font-family: "PingFang SC", "Hiragino Sans", "Segoe UI", "Noto Sans SC", system-ui, sans-serif;
@@ -26,8 +26,8 @@
     --panel: #191919; --raised: #242424; --stage: #2C2C2C; --well: #111111; --hover: #2E2E2E; --press: #383838;
     --line: #383838; --rail: #474747; --tick: #7A7A7A; --ink: #F2F2F2; --dim: #A6A6A6;
     --accent: #F2F2F2; --accent-hover: #DCDCDC; --accent-press: #C4C4C4; --on-accent: #141414; --tint: #363636;
-    --signal: #6EA8FF; --signal-halo: rgb(110 168 255 / 0.26);
-    --change: #FDBA74; --good: #6EDB98; --error: #FF8A80; --error-ground: #3F2426;
+    --signal: #6EA8FF; --on-signal: #0B1A33; --signal-halo: rgb(110 168 255 / 0.26);
+    --change: #FDBA74; --good: #6EDB98; --error: #FF8A80;
     --shade: rgb(0 0 0 / 0.42); --lift: rgb(0 0 0 / 0.25); --halo: rgb(255 255 255 / 0.12); --scrim: rgb(0 0 0 / 0.55);
   }
 }
@@ -89,7 +89,7 @@ button { margin: 0; padding: 0; font-size: 14px; line-height: 1; color: inherit;
 .track input::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; border: 0; border-radius: 50%; background: #fff; box-shadow: var(--knob); transition: box-shadow 0.12s; }
 .track input:hover::-webkit-slider-thumb { box-shadow: var(--knob), 0 0 0 6px var(--halo); }
 .track input:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 2px var(--raised), 0 0 0 4px var(--signal); }
-.track.hue::before { top: 4px; height: 12px; border-radius: 6px; background: none; box-shadow: inset 0 0 0 1px rgb(20 14 45 / 0.14); z-index: 1; }
+.track.hue::before { top: 4px; height: 12px; border-radius: 6px; background: none; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.14); z-index: 1; }
 .track.hue .ramp { position: absolute; left: 0; right: 0; top: 4px; height: 12px; border-radius: 6px; }
 .track.hue .middle { top: 4px; height: 12px; border-radius: 0; background: #fff; opacity: 0.8; z-index: 1; }
 .track.hue .dot { position: absolute; top: 1px; width: 18px; height: 18px; margin-left: -9px; border-radius: 50%; border: 3px solid #fff; box-shadow: var(--knob); z-index: 2; pointer-events: none; }
@@ -202,7 +202,7 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .stage-overlay.marks { pointer-events: none; }
 .marker { position: absolute; border: 2px solid var(--signal); border-radius: 8px; box-shadow: 0 0 0 1px rgb(255 255 255 / 0.7); }
 .marker.dashed { border-style: dashed; }
-.marker span { position: absolute; left: -2px; bottom: 100%; height: 24px; margin-bottom: 6px; padding: 0 8px; border-radius: 6px; font-size: 13px; line-height: 24px; white-space: nowrap; background: var(--signal); color: #FFFFFF; }
+.marker span { position: absolute; left: -2px; bottom: 100%; height: 24px; margin-bottom: 6px; padding: 0 8px; border-radius: 6px; font-size: 13px; line-height: 24px; white-space: nowrap; background: var(--signal); color: var(--on-signal); }
 .dock { position: absolute; z-index: 2; left: 16px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 2px; padding: 4px; }
 .tool { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; width: 56px; height: 56px; border: 1px solid transparent; border-radius: 8px; background: transparent; font-size: 13px; transition: background-color 0.12s; }
 .tool:hover { background: var(--hover); }

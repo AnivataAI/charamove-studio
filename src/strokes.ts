@@ -10,7 +10,8 @@ export interface Stroke {
 
 type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 
-const PAINT = 'rgb(255, 64, 112)'
+/** How painting shows on the figure: the studio's blue, as the brush ring. What is kept is only where it is painted. */
+const PAINT = 'rgb(37, 99, 235)'
 
 /** Draws a stroke from its point `from` on. */
 export function drawStroke(context: Context, stroke: Stroke, from = 0) {
