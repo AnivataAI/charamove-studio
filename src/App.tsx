@@ -785,6 +785,7 @@ export function App({ host }: { host: StudioHost }) {
           host={host}
           name={opened.figure.name}
           target={opened.shown}
+          held={held}
           version={version}
           dirty={dirty}
           onSave={async () => (await save())?.shown ?? null}

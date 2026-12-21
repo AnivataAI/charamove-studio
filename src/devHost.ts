@@ -37,6 +37,7 @@ export const devHost: StudioHost = {
   writeBundleFrameFile: async () => { throw new Error('needs the desktop app') },
   cleanupBundleFrames: async () => { throw new Error('needs the desktop app') },
   exportEngineBundle: async () => { throw new Error('needs the desktop app') },
+  exportPicture: async () => { throw new Error('needs the desktop app') },
   importImage: async () => { throw new Error('needs the desktop app') },
   imageUrl: async hash => URL.createObjectURL(await picture(hash)),
   takePiece: async () => { throw new Error('needs the desktop app') },

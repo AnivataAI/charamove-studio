@@ -116,6 +116,12 @@ async fn export_package(library: Shared<'_>, id: String, dir: PathBuf, name: Str
     blocking(library.inner(), move |library| library.export(&id, &dir, &name)).await
 }
 
+/// Writes a picture of the figure, a PNG the page drew, into `dir` under its name.
+#[tauri::command]
+async fn export_picture(library: Shared<'_>, dir: PathBuf, name: String, bytes: Vec<u8>) -> Result<PathBuf, String> {
+    blocking(library.inner(), move |library| library.export_picture(&dir, &name, &bytes)).await
+}
+
 #[tauri::command]
 async fn begin_bundle_frames(library: Shared<'_>) -> Result<String, String> {
     blocking(library.inner(), |library| library.begin_bundle_frames()).await
@@ -191,6 +197,7 @@ pub fn run() {
             image_rgba,
             take_piece,
             export_package,
+            export_picture,
             begin_bundle_frames,
             write_bundle_frame_file,
             cleanup_bundle_frames,

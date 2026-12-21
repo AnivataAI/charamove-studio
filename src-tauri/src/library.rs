@@ -13,6 +13,7 @@
 
 use std::borrow::Cow;
 use std::fs;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -373,6 +374,30 @@ impl Library {
             return Err(error.to_string());
         }
         Ok(target)
+    }
+
+    /// Writes a PNG of the figure into `dir`, numbered when one of its name is there already.
+    pub fn export_picture(&self, dir: &Path, name: &str, png: &[u8]) -> Result<PathBuf, String> {
+        if !png.starts_with(b"\x89PNG\r\n\x1a\n") {
+            return Err("the picture is not a PNG".into());
+        }
+        let root = safe_name(name);
+        let mut n = 1;
+        loop {
+            let target = if n == 1 { dir.join(format!("{root}.png")) } else { dir.join(format!("{root} {n}.png")) };
+            match fs::File::create_new(&target) {
+                Ok(mut file) => {
+                    if let Err(error) = file.write_all(png) {
+                        drop(file);
+                        let _ = fs::remove_file(&target);
+                        return Err(error.to_string());
+                    }
+                    return Ok(target);
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists && n < 1000 => n += 1,
+                Err(error) => return Err(error.to_string()),
+            }
+        }
     }
 
     /// Starts a temporary staging directory under `bundle-frames/` for sequence frames recorded before bundling.
@@ -868,6 +893,19 @@ mod tests {
         assert_eq!((taken.image.width, taken.image.height), (2, 2));
         assert_eq!((taken.x, taken.y), (105.0, 203.0), "where it was drawn, not the layer's corner");
         assert_eq!(taken.label.as_deref(), Some("charm"));
+    }
+
+    #[test]
+    fn a_picture_is_written_beside_the_ones_there() {
+        let home = tempfile::tempdir().unwrap();
+        let library = Library::open(home.path().join("library")).unwrap();
+        let png = b"\x89PNG\r\n\x1a\nrest";
+        let first = library.export_picture(home.path(), "Mira / game", png).unwrap();
+        assert_eq!(first, home.path().join("Mira _ game.png"));
+        assert_eq!(library.export_picture(home.path(), "Mira / game", png).unwrap(), home.path().join("Mira _ game 2.png"));
+        assert_eq!(fs::read(first).unwrap(), png);
+        assert!(library.export_picture(home.path(), "Mira", b"<svg/>").is_err());
+        assert!(library.export_picture(&home.path().join("gone"), "Mira", png).is_err());
     }
 
     #[test]

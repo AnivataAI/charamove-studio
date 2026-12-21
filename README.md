@@ -19,7 +19,7 @@ Private. It depends on two public parts of the player repository, both MIT:
 - **Undo and redo** every change (⌘Z, ⇧⌘Z), across saving and choosing another version; *Discard* can be undone too. Changes not saved are kept when the app is closed and picked up the next time.
 - **Try it**: the edit program makes what saving would make, shown but not kept (⌘T, and again to go back).
 - **Save**: the whole list of changes (the edit record, see the player's `docs/edit-record.md`) is applied to the package as it was opened, and the result becomes a new version. Every version stays in the list under the figures; any of them can be shown again.
-- **Export** the version shown as a package folder, or for a game engine (a folder or a ZIP, with sequence frames if wanted). With changes not saved, it says so and offers to save first.
+- **Export** the version shown as a package folder, for a game engine (a folder or a ZIP, with sequence frames if wanted: which clips, how large and how many a second), or as one see-through PNG of her as she is held on the stage. With changes not saved, it says so and offers to save first.
 - Every key is listed in a sheet (⌘/). In Chinese, Japanese and English, following the system.
 
 Nothing needs an account or the network.
