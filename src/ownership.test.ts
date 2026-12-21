@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { paintedPoints, rankSources } from './ownership.ts'
 import { draftFrom, recordFrom, sameDraft } from './edits.ts'
-import { placeMissing } from './skeleton.ts'
+import { bodyOf, placeMissing } from './skeleton.ts'
 
 // A 10×10 atlas: the blouse's cut is its left half, opaque; the fringe's the right half, opaque only in its top row.
 const atlasSize = { width: 10, height: 10 }
@@ -52,13 +52,33 @@ test('joints put elsewhere are joint steps, last; read back the same; an unknown
   assert.equal(odd.unmatched.length, 1)
 })
 
-test('a joint not found is put by the one it hangs from, outward on its side, in shares of the canvas', () => {
+test('a joint not found is put by the one it hangs from, outward on its side, in shares of the canvas when the face is not known', () => {
   const at = { nose: [500, 300] as [number, number], elbowL: [200, 900] as [number, number], elbowR: [800, 900] as [number, number] }
-  const size = { width: 1000, height: 1500 }
+  const size = bodyOf({ layers: [] }, { width: 1000, height: 1500 })
   assert.deepEqual(placeMissing('wristL', at, size), [200, 1040])
   assert.deepEqual(placeMissing('eyeL', at, size), [460, 270])
   assert.deepEqual(placeMissing('eyeR', at, size), [540, 270], 'the eyes apart')
   assert.deepEqual(placeMissing('earR', at, size), [610, 280], 'past the eye it hangs from (put first as well)')
   assert.deepEqual(placeMissing('ankleL', { nose: [500, 1400] }, size)[1], 1500, 'kept on the canvas')
   assert.deepEqual(placeMissing('nose', {}, size), [500, 750])
+})
+
+test('on a package with no skeleton, joints are put by its face and the ground, not the canvas', () => {
+  // The anchors of a full-body package split piece by piece: the figure is a third of the canvas's width.
+  const anchors = {
+    eyeL: { icx: 1623, icy: 499 }, eyeR: { icx: 1829, icy: 477 }, mouth: { cx: 1739, cy: 624 },
+    face: { x0: 1518, x1: 1921 }, groundY: 4061,
+  }
+  const body = bodyOf({ layers: [], anchors } as Playback, { width: 3456, height: 4096 })
+  const near = (name: string, x: number, y: number, by: number) => {
+    const [px, py] = placeMissing(name, {}, body)
+    assert.ok(Math.hypot(px - x, py - y) <= by, `${name} at ${px}, ${py}, not by ${x}, ${y}`)
+  }
+  near('nose', 1732, 560, 30)
+  assert.deepEqual(placeMissing('eyeL', {}, body), [1623, 499])
+  // Where the picture has them.
+  near('shoulderL', 1330, 860, 60)
+  near('shoulderR', 2130, 860, 60)
+  near('kneeL', 1540, 2850, 200)
+  near('ankleL', 1540, 3765, 150)
 })

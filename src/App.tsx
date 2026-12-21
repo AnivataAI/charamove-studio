@@ -13,7 +13,7 @@ import { AddedPieces } from './AddedPieces'
 import { BrushOverlay, BrushPanel, maskSize } from './Brush'
 import { EngineExportPanel } from './EngineExport'
 import { JointsOverlay, JointsPanel } from './Joints'
-import { hasAnchors, placeMissing, skeletonOf } from './skeleton'
+import { bodyOf, hasAnchors, placeMissing, skeletonOf } from './skeleton'
 import { useAddedPreview } from './addedPreview'
 import { MotionField, movesAs } from './MotionField'
 import { PieceThumb } from './PieceThumb'
@@ -477,7 +477,7 @@ export function App({ host }: { host: StudioHost }) {
                   <JointsPanel
                     found={skeleton}
                     moved={draft.joints ?? {}}
-                    onPlace={name => putJoint(name, placeMissing(name, { ...skeleton, ...draft.joints }, maskSize(opened.base.playback).exact))}
+                    onPlace={name => putJoint(name, placeMissing(name, { ...skeleton, ...draft.joints }, bodyOf(opened.base.playback, maskSize(opened.base.playback).exact)))}
                     onRestore={name => putJoint(name, null)}
                     onClose={() => setJointsOpen(false)}
                   />
