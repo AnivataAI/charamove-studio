@@ -16,6 +16,7 @@ Private. It depends on two public parts of the player repository, both MIT:
   - **Add** a piece from another figure in the library or from a picture (PNG, JPEG, WebP; cut to what is drawn; a picture can also be dropped on the window). Give it a name and a kind, say what it is worn on, move it (drag, or the arrow keys), stack it, give it a motion, and make it larger, smaller, turned or mirrored (its picture is drawn again from the one it came as). Pictures are kept by their hash under `images/`.
   - **Joints**: the skeleton found on the portrait drawn over the figure; drag a joint that is off to where it belongs, or place one that was not found.
 - **Move her** to look a change over: poses, faces and mouths, wind, a shake, or all of them in turn. Nothing of it is saved.
+- **Check-up**: how near the package is to what the format allows, which pieces take the most of its atlas, and what will be in the way (pieces in a layer with skin, places never drawn, steps the last save or trial could not do).
 - **Undo and redo** every change (⌘Z, ⇧⌘Z), across saving and choosing another version; *Discard* can be undone too. Changes not saved are kept when the app is closed and picked up the next time.
 - **Try it**: the edit program makes what saving would make, shown but not kept (⌘T, and again to go back).
 - **Save**: the whole list of changes (the edit record, see the player's `docs/edit-record.md`) is applied to the package as it was opened, and the result becomes a new version. Every version stays in the list under the figures; any of them can be shown again.
