@@ -24,12 +24,14 @@ function canvasOf(playback: Playback): { width: number, height: number } {
 }
 
 /** What is not as she stands, said: "Lean left, Smile". */
-function poseSaid({ pose, headYaw, face, mouth, wind }: Held): string {
+function poseSaid({ pose, headYaw, gesture, hand, face, mouth, wind, light }: Held): string {
   return [
     pose !== 'rest' ? copy.poses[pose] : headYaw !== 0 ? copy.turn : null,
+    gesture !== 'rest' ? `${copy.gestures[gesture]}${hand === 'both' ? '' : ` ${copy.hands[hand]}`}` : null,
     face !== 'rest' ? copy.faces[face] : null,
     mouth !== 'rest' ? `${copy.mouthName} ${mouth.toUpperCase()}` : null,
     wind ? copy.wind : null,
+    light !== 'off' ? copy.lit(copy.lights[light]) : null,
   ].filter(Boolean).join(copy.comma)
 }
 

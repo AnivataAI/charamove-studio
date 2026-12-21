@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "check": "tsc --noEmit && node --test src/*.test.ts",
+    "check": "tsc --noEmit && node --experimental-transform-types --import ./test-player.mjs --test src/*.test.ts",
     "tauri": "tauri"
   },
   "dependencies": {

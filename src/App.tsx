@@ -17,7 +17,7 @@ import { flushSync } from 'react-dom'
 import { useAddedPreview } from './addedPreview'
 import { AnchorMark } from './Anchor'
 import { Bench } from './Bench'
-import { AT_REST, driverOf, isAtRest, isPosed } from './looking'
+import { AT_REST, driverOf, gesturesOf, heldWith, isAtRest, isPosed, lightOf, tourOf } from './looking'
 import { lacking } from './accepted'
 import { AddPanel, pieceFromFigure, pieceFromPicture, PICTURES } from './AddPanel'
 import { BrushOverlay, BrushPanel, maskSize, RADIUS } from './Brush'
@@ -119,7 +119,7 @@ export function App({ host }: { host: StudioHost }) {
   const [selected, setSelected] = useState<string | null>(null)
   const [selectedAdded, setSelectedAdded] = useState<string | null>(null)
   /** How she is held while she is looked over, and whether the panel for it is open. */
-  const [held, setHeld] = useState(AT_REST)
+  const [heldAsked, setHeld] = useState(AT_REST)
   const [benchOpen, setBenchOpen] = useState(false)
   const [shakes, setShakes] = useState(0)
   /** What the page waits for; nothing else is started meanwhile. */
@@ -562,7 +562,12 @@ export function App({ host }: { host: StudioHost }) {
     addPiece(added => pieceFromFigure(opened.base.playback, added, manifest.anime25dPlayback as Playback, taken, name))
   })
 
-  const tour = useTour(benchOpen && !((tool === 'brush' || tool === 'joint') && showing === 'draft'), opened?.figure.key, setHeld, shake)
+  /** The package on the stage. */
+  const stagePackage = opened ? (showing === 'trial' && trial ? trial : showing === 'draft' ? opened.base : opened.shown) : null
+  const gestures = useMemo(() => stagePackage ? gesturesOf(stagePackage.playback) : { L: [], R: [] }, [stagePackage])
+  const held = useMemo(() => heldWith(heldAsked, gestures), [heldAsked, gestures])
+  const stops = useMemo(() => tourOf(gestures), [gestures])
+  const tour = useTour(stops, benchOpen && !((tool === 'brush' || tool === 'joint') && showing === 'draft'), opened?.figure.key, setHeld, shake)
 
   /** Opens or shuts the looking-over panel; shut, she is as she stands again but for her head, whose slider stays. */
   const openBench = () => {
@@ -669,7 +674,6 @@ export function App({ host }: { host: StudioHost }) {
   }
   useEffect(() => host.onDropped(dropped => onDropped.current(dropped)), [host])
 
-  const stagePackage = opened ? (showing === 'trial' && trial ? trial : showing === 'draft' ? opened.base : opened.shown) : null
   /** What is looked over: the trial while it is shown, else the version. */
   const examined = opened && (showing === 'trial' && trial ? trial : opened.shown)
   const additions = useAddedPreview(host, draft.added, fail)
@@ -681,6 +685,7 @@ export function App({ host }: { host: StudioHost }) {
   const still = (tool === 'brush' || tool === 'joint') && showing === 'draft'
   const posed = !still && isPosed(held)
   const pose = useMemo(() => driverOf(still ? AT_REST : held), [still, held])
+  const light = useMemo(() => lightOf(still ? AT_REST : held), [still, held])
   const later = Object.values(draft.changes).some(change => change.order || change.motion !== undefined || change.redrawn) || draft.assigned !== undefined || draft.joints !== undefined || added.some(piece => piece.motion)
   const hint = showing === 'trial'
     ? copy.sayTrial
@@ -798,6 +803,7 @@ export function App({ host }: { host: StudioHost }) {
                 atlasUrl={stagePackage.atlasUrl}
                 preview={preview}
                 pose={pose}
+                light={light}
                 shakes={shakes}
                 pickable={pickable}
                 stands={'groundY' in bodyOf(opened.base.playback, size.exact)}
@@ -844,7 +850,7 @@ export function App({ host }: { host: StudioHost }) {
                 <Dock tool={tool} disabled={!free} unavailable={canJoint ? {} : { joint: copy.jointsNone }} onTool={take} />
               )}
               <div className="stage-foot" ref={drawer}>
-                {!still && benchOpen && <Bench held={held} touring={tour.at} onHold={held => { tour.stop(); setHeld(held) }} onShake={() => { tour.stop(); shake() }} onTour={tour.at === null ? tour.start : tour.stop} />}
+                {!still && benchOpen && <Bench held={held} gestures={gestures} stops={stops.length} touring={tour.at} onHold={held => { tour.stop(); setHeld(held) }} onShake={() => { tour.stop(); shake() }} onTour={tour.at === null ? tour.start : tour.stop} />}
                 <div className="float stage-bar">
                   {!still && (
                     <>

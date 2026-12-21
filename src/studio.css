@@ -248,11 +248,15 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .bench-open { flex: none; height: 28px; margin: 0 -8px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; white-space: nowrap; }
 .bench-open:hover { background: var(--hover); }
 .bench-open[aria-expanded="true"] { background: var(--tint); font-weight: 600; }
-.bench { display: flex; flex-direction: column; gap: 8px; width: 520px; max-width: 100%; padding: 12px 16px; }
+.bench { display: flex; flex-direction: column; gap: 8px; width: 600px; max-width: 100%; padding: 12px 16px; }
 .bench-row { display: grid; grid-template-columns: 28px minmax(0, 1fr); align-items: center; gap: 12px; }
 .bench-row > span { font-size: 13px; color: var(--dim); }
 :lang(en) .bench-row { grid-template-columns: 42px minmax(0, 1fr); }
 .bench-row.does-it { display: flex; }
+.bench-hands { display: flex; align-items: flex-start; gap: 8px; }
+.bench-hands > .segments { flex: 1 1 0; min-width: 0; }
+.bench-hands > .segments:last-child { flex: 0 1 172px; }
+.bench-none { font-size: 13px; color: var(--dim); }
 /* Open, it is a drawer at the stage's foot, and the figure stands above it: what is looked over is not covered. */
 .stage:has(.bench) .stage-foot { left: 0; right: 0; bottom: 0; padding: 12px 16px; background: var(--panel); border-top: 1px solid var(--line); pointer-events: auto; }
 .stage:has(.bench) .stage-foot > .float { padding: 0; background: none; box-shadow: none; }
@@ -301,10 +305,10 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .does .hint { margin-top: 4px; }
 
 /* Nothing open; a folder held over the window */
-.start { width: min(450px, 100%); height: min(600px, 100%); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px; border-radius: 12px; border: 2px dashed var(--tick); text-align: center; }
-.start h2 { font-size: 22px; line-height: 1.35; }
-.start .hint { max-width: 330px; font-size: 14px; }
-.start > div { display: flex; align-items: center; gap: 12px; margin-top: 8px; }
+.start-page { width: min(450px, 100%); height: min(600px, 100%); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px; border-radius: 12px; border: 2px dashed var(--tick); text-align: center; }
+.start-page h2 { font-size: 22px; line-height: 1.35; }
+.start-page .hint { max-width: 330px; font-size: 14px; }
+.start-page > div { display: flex; align-items: center; gap: 12px; margin-top: 8px; }
 .dropping { position: fixed; inset: 8px; z-index: 20; display: flex; align-items: center; justify-content: center; border-radius: 12px; border: 2px dashed var(--signal); background: color-mix(in srgb, var(--panel) 88%, transparent); font-size: 22px; font-weight: 600; pointer-events: none; }
 
 /* Sheets */
@@ -343,6 +347,11 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 /* No room beside the slider for a word on what is shown: the bar would cover the figure. */
 @container (max-width: 520px) {
   .stage-bar .bench-open + .hint { display: none; }
+}
+/* Above the open drawer there is no height for the tools' names: their tips say them. */
+@media (max-height: 720px) {
+  .stage:has(.bench) .tool { width: 44px; height: 36px; font-size: 0; gap: 0; }
+  .stage:has(.bench) .tool > i { top: 2px; right: 3px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { transition: none !important; }

@@ -1,13 +1,23 @@
-// How the figure is held while it is looked over: a face, a mouth, a pose, the wind. Nothing here
-// is saved; it is to see that what was changed still sits right however she moves. Faces and
-// mouths are the ones the sequence frames are recorded with, poses the player's own extremes.
+// How the figure is held while it is looked over: a face, a mouth, a pose, a hand up, the wind, and
+// the light on her. Nothing here is saved; it is to see that what was changed still sits right
+// however she moves and is lit. Faces and mouths are the ones the sequence frames are recorded with,
+// poses the player's own extremes, lights the player's presets.
 
-import type { Anime25DDriver } from '@myriad-you/figure-player'
+import type { Anime25DArmSide, Anime25DDriver, FigureLight, FigureLightPreset } from '@myriad-you/figure-player'
+import type { ArmVariantGesture } from '@myriad-you/figure-player/internals'
+import type { Playback } from './edits'
+import { FIGURE_LIGHT_PRESETS } from '@myriad-you/figure-player'
+import { ARM_VARIANT_DRIVERS, ARM_VARIANT_GESTURES } from '@myriad-you/figure-player/internals'
 import { ANIME25D_MOTION_ENVELOPE_PROBES, FIGURE_FRAME_CLIPS } from '@myriad-you/figure-player/workbench'
 
 export const FACES = ['rest', 'smile', 'angry', 'sad', 'surprised', 'blush', 'shut'] as const
 export const MOUTHS = ['rest', 'a', 'i', 'u', 'e', 'o'] as const
 export const POSES = ['rest', 'turn-left', 'turn-right', 'pitch-up', 'pitch-down', 'full-left', 'full-right'] as const
+
+export const GESTURES = ['rest', ...ARM_VARIANT_GESTURES] as const
+/** Which hand, as the picture is looked at. */
+export const HANDS = ['L', 'R', 'both'] as const
+export const LIGHTS = ['off', 'site', ...Object.keys(FIGURE_LIGHT_PRESETS) as FigureLightPreset[]] as const
 
 export interface Held {
   face: (typeof FACES)[number]
@@ -15,21 +25,64 @@ export interface Held {
   pose: (typeof POSES)[number]
   /** The head's turn, −1…1, when no pose is chosen. */
   headYaw: number
+  gesture: (typeof GESTURES)[number]
+  /** The hand a gesture is made with. */
+  hand: (typeof HANDS)[number]
   wind: boolean
+  light: (typeof LIGHTS)[number]
 }
 
-export const AT_REST: Held = { face: 'rest', mouth: 'rest', pose: 'rest', headYaw: 0, wind: false }
+export const AT_REST: Held = { face: 'rest', mouth: 'rest', pose: 'rest', headYaw: 0, gesture: 'rest', hand: 'both', wind: false, light: 'off' }
+
+/** The gestures each hand was drawn with; none on most packages. */
+export type Gestures = Readonly<Record<Anime25DArmSide, readonly ArmVariantGesture[]>>
+
+export function gesturesOf(playback: Playback): Gestures {
+  const of = (side: Anime25DArmSide) => ARM_VARIANT_GESTURES.filter(gesture => playback.layers.some(layer => layer.role === 'arm-variant' && layer.side === side && layer.armVariant?.gesture === gesture))
+  return { L: of('L'), R: of('R') }
+}
+
+/** Whether `hand` can make `gesture`: both can when each was drawn with it. */
+export function canGesture(gestures: Gestures, gesture: Held['gesture'], hand: Held['hand']): boolean {
+  return gesture === 'rest' || ((hand === 'R' || gestures.L.includes(gesture)) && (hand === 'L' || gestures.R.includes(gesture)))
+}
+
+/** The hand to make `gesture` with: `wanted` where it can; null when neither can. */
+export function handFor(gestures: Gestures, gesture: Held['gesture'], wanted: Held['hand']): Held['hand'] | null {
+  return [wanted, 'both', 'L', 'R'].find((hand): hand is Held['hand'] => canGesture(gestures, gesture, hand as Held['hand'])) ?? null
+}
+
+/** `held` as a figure drawn with `gestures` can be: a gesture it has not is not held. */
+export function heldWith(held: Held, gestures: Gestures): Held {
+  return canGesture(gestures, held.gesture, held.hand) ? held : { ...held, gesture: 'rest' }
+}
 
 /** Whether anything is off its place, so what is drawn over the figure (a box, a point) would not fit. */
 export function isPosed(held: Held): boolean {
-  return held.pose !== 'rest' || held.headYaw !== 0
+  return held.pose !== 'rest' || held.headYaw !== 0 || held.gesture !== 'rest'
 }
 
 export function isAtRest(held: Held): boolean {
-  return !isPosed(held) && held.face === 'rest' && held.mouth === 'rest' && !held.wind
+  return !isPosed(held) && held.face === 'rest' && held.mouth === 'rest' && !held.wind && held.light === 'off'
 }
 
 const clip = (name: string): Partial<Anime25DDriver> => FIGURE_FRAME_CLIPS.find(each => each.name === name)?.set ?? {}
+
+function handsUp({ gesture, hand }: Held): Partial<Anime25DDriver> {
+  if (gesture === 'rest') return {}
+  return Object.fromEntries((['L', 'R'] as const).filter(side => hand === 'both' || hand === side).map(side => [ARM_VARIANT_DRIVERS[side][gesture], 1]))
+}
+
+/** The light the site draws her in unless a page asks for another (myriad-figure, src/direction/light.ts). */
+const SITE_LIGHT: FigureLight = {
+  rim: { ...FIGURE_LIGHT_PRESETS.backlight.rim, strength: 0.2, width: 0.006, wrap: 0.1 },
+  glow: { ...FIGURE_LIGHT_PRESETS.backlight.glow, strength: 0.05, radius: 0.02 },
+}
+
+/** The light on her for `held`; null is none, the picture's own colours. */
+export function lightOf({ light }: Held): FigureLight | null {
+  return light === 'off' ? null : light === 'site' ? SITE_LIGHT : FIGURE_LIGHT_PRESETS[light]
+}
 
 /** What the driving is set to for `held`, over how it is made. */
 export function driverOf(held: Held): Partial<Anime25DDriver> {
@@ -38,16 +91,23 @@ export function driverOf(held: Held): Partial<Anime25DDriver> {
     ...ANIME25D_MOTION_ENVELOPE_PROBES.find(each => each.id === held.pose)?.driver,
     ...(held.face === 'shut' ? { lidL: 0, lidR: 0, autoBlink: false } : clip(held.face)),
     ...(held.mouth === 'rest' ? {} : clip(`mouth-${held.mouth}`)),
+    ...handsUp(held),
     hairWind: held.wind,
   }
 }
 
-/** Everything in turn: each pose, each face, each mouth. The wind is as it is set. */
-export const TOUR: readonly Held[] = [
-  ...POSES.slice(1).map(pose => ({ ...AT_REST, pose })),
-  ...FACES.slice(1).map(face => ({ ...AT_REST, face })),
-  ...MOUTHS.slice(1).map(mouth => ({ ...AT_REST, mouth })),
-]
+/** Everything in turn: each pose, each gesture she was drawn with, each face, each mouth. The wind and the light are as they are set. */
+export function tourOf(gestures: Gestures): readonly Held[] {
+  return [
+    ...POSES.slice(1).map(pose => ({ ...AT_REST, pose })),
+    ...ARM_VARIANT_GESTURES.flatMap(gesture => {
+      const hand = handFor(gestures, gesture, 'both')
+      return hand ? [{ ...AT_REST, gesture, hand }] : []
+    }),
+    ...FACES.slice(1).map(face => ({ ...AT_REST, face })),
+    ...MOUTHS.slice(1).map(mouth => ({ ...AT_REST, mouth })),
+  ]
+}
 
 /** How long a shake is, in seconds. */
 const SHAKE = 1.4
