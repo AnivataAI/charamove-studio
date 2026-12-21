@@ -5,6 +5,10 @@
 import { drawnBounds } from './ownership'
 
 const PREFIX = 'studio-portrait:'
+/** The ids kept, oldest first. */
+const KEPT = 'studio-portraits'
+/** How many portraits are kept: a few dozen small pictures, so as not to crowd out drafts. */
+const PORTRAITS_KEPT = 48
 /** A portrait's size, twice what it is shown at. */
 const SIZE = { width: 96, height: 128 }
 /** How large the figure is drawn to look for where it is. */
@@ -36,9 +40,27 @@ export function keepPortrait(id: string, canvas: HTMLCanvasElement): boolean {
   context.imageSmoothingQuality = 'high'
   context.drawImage(canvas, x, y, w, h, (SIZE.width - w * fit) / 2, SIZE.height - h * fit, w * fit, h * fit)
   try {
+    const kept = keptIds().filter(each => each !== id)
+    kept.push(id)
+    for (const old of kept.splice(0, Math.max(0, kept.length - PORTRAITS_KEPT))) localStorage.removeItem(PREFIX + old)
+    localStorage.setItem(KEPT, JSON.stringify(kept))
     localStorage.setItem(PREFIX + id, portrait.toDataURL('image/webp'))
   } catch {
     // Storage full or off: it is taken again next time.
   }
   return true
+}
+
+function keptIds(): string[] {
+  const kept: unknown = JSON.parse(localStorage.getItem(KEPT) ?? '[]')
+  return Array.isArray(kept) ? kept.filter(each => typeof each === 'string') : []
+}
+
+/** Forgets every portrait, to make room for what matters more. */
+export function forgetPortraits() {
+  try {
+    for (const key of Object.keys(localStorage)) if (key.startsWith(PREFIX) || key === KEPT) localStorage.removeItem(key)
+  } catch {
+    // Nothing kept to forget.
+  }
 }

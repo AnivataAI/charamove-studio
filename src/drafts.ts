@@ -3,6 +3,7 @@
 import type { Draft, PieceRow } from './edits'
 import type { Figure } from './host'
 import { JOINTS, recordFrom } from './edits'
+import { forgetPortraits } from './portraits'
 
 /** Where an unsaved draft of a figure is kept on this computer, by the package it is made on. */
 function draftKey(figure: Figure, base: string): string {
@@ -18,13 +19,24 @@ export function hasDraft(figure: Figure): boolean {
   }
 }
 
-/** Keeps `draft`; null: nothing is unsaved any more. */
-export function keepDraft(figure: Figure, base: string, draft: Draft | null) {
-  try {
+/** Keeps `draft` (null: nothing is unsaved any more); false when it cannot be kept, even after the portraits make room. */
+export function keepDraft(figure: Figure, base: string, draft: Draft | null): boolean {
+  const keep = () => {
     if (draft) localStorage.setItem(draftKey(figure, base), JSON.stringify(draft))
     else localStorage.removeItem(draftKey(figure, base))
+  }
+  try {
+    keep()
+    return true
+  } catch {
+    forgetPortraits()
+  }
+  try {
+    keep()
+    return true
   } catch {
     // Storage full or off: the draft lives only while the window is open.
+    return false
   }
 }
 

@@ -45,7 +45,7 @@ export interface Taken {
 }
 
 /** Files or folders held over the window, let go on it, or taken away again. */
-export type Dropped = { kind: 'over' | 'away' } | { kind: 'drop', paths: string[] }
+export type Dropped = { kind: 'away' } | { kind: 'over' | 'drop', paths: string[] }
 
 export interface StudioHost {
   figures(): Promise<Figure[]>
@@ -126,7 +126,7 @@ export const desktopHost: StudioHost = {
   onDropped: told => {
     const listening = getCurrentWebview().onDragDropEvent(({ payload }) => {
       if (payload.type === 'drop') told({ kind: 'drop', paths: payload.paths })
-      else if (payload.type === 'enter') told({ kind: 'over' })
+      else if (payload.type === 'enter') told({ kind: 'over', paths: payload.paths })
       else if (payload.type === 'leave') told({ kind: 'away' })
     })
     return () => { listening.then(stop => stop(), () => {}) }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { changed, redone, RUN_GAP, startOf, STEPS_KEPT, throughout, undone } from './history.ts'
+import { changed, redone, RUN_GAP, settled, startOf, STEPS_KEPT, throughout, undone } from './history.ts'
 
 test('a change can be undone and redone; a new change drops what was undone', () => {
   let history = changed(changed(startOf('a'), 'b'), 'c')
@@ -46,4 +46,15 @@ test('only so many steps are kept, the newest', () => {
 test('what is learnt later goes into every step', () => {
   const history = throughout(undone(changed(changed(startOf(1), 2), 3)), value => value * 10)
   assert.deepEqual([history.past, history.present, history.future], [[10], 20, [30]])
+})
+
+test('the same value made again is no step', () => {
+  const history = changed(startOf({ hue: 1 }), { hue: 2 })
+  assert.equal(changed(history, { hue: 2 }), history)
+})
+
+test('after a save, the next change is a step of its own', () => {
+  const dragged = changed(changed(startOf(0), 1, 'hue', 0), 2, 'hue', 100)
+  assert.deepEqual(changed(dragged, 3, 'hue', 200).past, [0])
+  assert.deepEqual(changed(settled(dragged), 3, 'hue', 200).past, [0, 2])
 })

@@ -146,10 +146,17 @@ impl Library {
         Ok(self.read_figures()?.figures)
     }
 
-    /// Takes in the package at `path` (its folder, or its `manifest.json` with `atlas.png` beside
-    /// it) as a figure; the figure it already is when taken in before.
+    /// Takes in the package at `path` (its folder, or its `manifest.json` or `atlas.png`) as a
+    /// figure; the figure it already is when taken in before. Any other file is `not-a-package`.
     pub fn import(&self, path: &Path) -> Result<Figure, String> {
-        let dir = if path.is_dir() { path.to_path_buf() } else { path.parent().unwrap_or(path).to_path_buf() };
+        let file = path.file_name().and_then(|name| name.to_str());
+        let dir = if path.is_dir() {
+            path.to_path_buf()
+        } else if matches!(file, Some(MANIFEST | ATLAS)) {
+            path.parent().unwrap_or(path).to_path_buf()
+        } else {
+            return Err("not-a-package".into());
+        };
         let manifest_bytes = fs::read(dir.join(MANIFEST)).map_err(|_| format!("no {MANIFEST} in {}", dir.display()))?;
         let atlas = fs::read(dir.join(ATLAS)).map_err(|_| format!("no {ATLAS} in {}", dir.display()))?;
         let manifest = check_package(&manifest_bytes, &atlas)?;
@@ -695,6 +702,19 @@ mod tests {
         assert!(library.use_version(&figure.key, &"0".repeat(64)).is_err());
         let reopened = Library::open(home.path().join("library")).unwrap();
         assert!(reopened.manifest(&tried.id).is_ok(), "the saved one is kept for good");
+    }
+
+    #[test]
+    fn a_package_is_taken_in_by_its_folder_manifest_or_atlas_and_nothing_else() {
+        let home = tempfile::tempdir().unwrap();
+        let source = home.path().join("Mira");
+        package(&source);
+        fs::write(source.join("notes.zip"), b"x").unwrap();
+        let library = Library::open(home.path().join("library")).unwrap();
+        let figure = library.import(&source).unwrap();
+        assert_eq!(library.import(&source.join(MANIFEST)).unwrap(), figure);
+        assert_eq!(library.import(&source.join(ATLAS)).unwrap(), figure);
+        assert_eq!(library.import(&source.join("notes.zip")).unwrap_err(), "not-a-package");
     }
 
     #[test]

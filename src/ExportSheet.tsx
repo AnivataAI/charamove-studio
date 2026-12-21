@@ -32,8 +32,9 @@ export function ExportSheet({ host, name, target, version, dirty, onSave, onExpo
   dirty: boolean
   /** Saves first, and gives what was saved; null when it could not be (told already). */
   onSave: () => Promise<ExportTarget | null>
-  onExported: (path: string) => void
-  onError: (error: unknown) => void
+  /** `savedFirst`: what saving said is kept beside it. */
+  onExported: (path: string, savedFirst: boolean) => void
+  onError: (error: unknown, savedFirst: boolean) => void
   onClose: () => void
 }) {
   const [what, setWhat] = useState<'package' | 'engine'>('package')
@@ -91,11 +92,11 @@ export function ExportSheet({ host, name, target, version, dirty, onSave, onExpo
         path = await host.exportEngineBundle(exported.id, dir, name, zip, frames)
       }
       if (!alive.current) return
-      onExported(path)
+      onExported(path, saveFirst)
       onClose()
     } catch (error) {
       if ((error instanceof Error && error.message === CANCELLED) || !alive.current) return
-      onError(error)
+      onError(error, saveFirst)
       onClose()
     } finally {
       if (session) await host.cleanupBundleFrames(session).catch(() => {})

@@ -43,7 +43,7 @@ export function MotionField({ row, motion, onChange }: { row: PieceRow, motion: 
   }
   const pick = (value: Pick) => {
     // Picked as the package has it: no change.
-    if (value === (row.motion?.motion ?? 'none')) return onChange(undefined)
+    if (value === (row.motion?.motion ?? 'none')) return motion === undefined ? undefined : onChange(undefined)
     onChange(value === 'none' ? null : motionFor(row, value, motion ?? undefined))
   }
   return (

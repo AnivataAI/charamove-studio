@@ -20,11 +20,16 @@ export function startOf<T>(present: T): History<T> {
 
 /** `present` after a change; `key` names what was changed, for a change that may go on (none: a step of its own). */
 export function changed<T>(history: History<T>, present: T, key?: string, at = 0): History<T> {
-  if (Object.is(history.present, present)) return history
+  if (Object.is(history.present, present) || JSON.stringify(history.present) === JSON.stringify(present)) return history
   const last = key === undefined ? undefined : { key, at }
   const before = history.last
   const goesOn = last && before && before.key === key && at - before.at < RUN_GAP && history.past.length > 0
   return { past: goesOn ? history.past : [...history.past, history.present].slice(-STEPS_KEPT), present, future: [], last }
+}
+
+/** The same steps, the next change a step of its own: after a save, what comes next does not go on with what was saved. */
+export function settled<T>(history: History<T>): History<T> {
+  return history.last ? { ...history, last: undefined } : history
 }
 
 export function undone<T>(history: History<T>): History<T> {

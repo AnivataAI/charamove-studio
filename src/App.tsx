@@ -22,7 +22,7 @@ import { hasDraft, keepDraft, leftDraft } from './drafts'
 import { bodyReferences, draftFrom, moved, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, withChange } from './edits'
 import { ExportSheet } from './ExportSheet'
 import { FigureStage } from './FigureStage'
-import { changed, redone, startOf, throughout, undone } from './history'
+import { changed, redone, settled, startOf, throughout, undone } from './history'
 import { current, shownIndex } from './host'
 import { JointsOverlay, JointsPanel } from './Joints'
 import { nudgeOf } from './keys'
@@ -69,6 +69,16 @@ async function load(host: StudioHost, id: string): Promise<Loaded> {
   return { id, manifest: manifest.value, playback: manifest.value.anime25dPlayback as Playback, atlasUrl: atlas.value }
 }
 
+/** What the shell says of a file that is neither a package folder nor its manifest or atlas. */
+const NOT_A_PACKAGE = 'not-a-package'
+
+/** What a path dropped on the window is: a package (its folder, manifest or atlas) or a picture to add. */
+function dropKind(path: string): 'package' | 'picture' {
+  const name = path.split(/[\\/]/).pop()!.toLowerCase()
+  const extension = name.includes('.') ? name.split('.').pop()! : ''
+  return PICTURES.includes(extension) && name !== 'atlas.png' ? 'picture' : 'package'
+}
+
 export function App({ host }: { host: StudioHost }) {
   const [figures, setFigures] = useState<Figure[]>([])
   const [opened, setOpened] = useState<Open | null>(null)
@@ -89,13 +99,17 @@ export function App({ host }: { host: StudioHost }) {
   const [strokes, setStrokes] = useState(() => startOf<readonly Stroke[]>([]))
   const [joint, setJoint] = useState<string | null>(null)
   const [sheet, setSheet] = useState<'export' | 'keys' | null>(null)
-  const [dropping, setDropping] = useState(false)
+  /** What letting go of what is dragged over the window would do. */
+  const [dropping, setDropping] = useState<string | null>(null)
   /** Counts portraits taken, so the list shows a new one. */
   const [, setPortraits] = useState(0)
   const panels = usePanels()
 
   const say = useCallback((text: string) => setMessages([{ text }]), [])
-  const fail = useCallback((error: unknown) => setMessages([{ text: copy.failed(error instanceof Error ? error.message : String(error)), bad: true }]), [])
+  const fail = useCallback((error: unknown) => {
+    const said = error instanceof Error ? error.message : String(error)
+    setMessages([{ text: said === NOT_A_PACKAGE ? copy.notPackage : copy.failed(said), bad: true }])
+  }, [])
 
   useEffect(() => { host.figures().then(setFigures, fail) }, [host, fail])
 
@@ -123,10 +137,15 @@ export function App({ host }: { host: StudioHost }) {
   latest.current = draft
 
   // An unsaved draft stays on this computer until it is saved or discarded.
-  useEffect(() => { if (opened?.editable) keepDraft(opened.figure, opened.base.id, dirty ? draft : null) }, [opened, draft, dirty])
+  useEffect(() => {
+    if (!opened?.editable || keepDraft(opened.figure, opened.base.id, dirty ? draft : null)) return
+    setMessages(messages => (messages.some(message => message.text === copy.draftNotKept) ? messages : [...messages, { text: copy.draftNotKept, bad: true }]))
+  }, [opened, draft, dirty])
 
   /** Changes the draft, a step to undo; `key`: what was changed, for one that goes on (a slider dragged). */
   const edit = useCallback((next: (draft: Draft) => Draft, key?: string) => {
+    // Nothing changed: no step, and the trial looked at stays.
+    if (JSON.stringify(next(latest.current)) === JSON.stringify(latest.current)) return
     const now = performance.now()
     setHistory(history => changed(history, next(history.present), key, now))
     setTrial(null)
@@ -167,7 +186,8 @@ export function App({ host }: { host: StudioHost }) {
     setMessages(left ? [{ text: copy.draftLeft }] : [])
     if (same) {
       // Opened again from its folder with a draft on it: that draft is the one here.
-      if (!left) setHistory(history => (sameDraft(history.present, saved, baseRows) ? history : changed(history, saved)))
+      // What is changed next is a step of its own, not more of what was saved.
+      if (!left) setHistory(history => settled(sameDraft(history.present, saved, baseRows) ? history : changed(history, saved)))
     } else {
       setHistory(startOf(left ?? saved))
       setStrokes(startOf([]))
@@ -243,8 +263,10 @@ export function App({ host }: { host: StudioHost }) {
     say(copy.discarded)
   }
 
+  /** Strokes painted are undone first while they are on the figure. */
+  const strokesShown = tool === 'brush' && showing === 'draft'
   const undo = () => {
-    if (tool === 'brush' && strokes.past.length > 0) return setStrokes(undone)
+    if (strokesShown && strokes.past.length > 0) return setStrokes(undone)
     if (history.past.length === 0) return
     setHistory(undone)
     setTrial(null)
@@ -252,19 +274,19 @@ export function App({ host }: { host: StudioHost }) {
     setMessages([])
   }
   const redo = () => {
-    if (tool === 'brush' && strokes.future.length > 0) return setStrokes(redone)
+    if (strokesShown && strokes.future.length > 0) return setStrokes(redone)
     if (history.future.length === 0) return
     setHistory(redone)
     setTrial(null)
     setShowing('draft')
     setMessages([])
   }
-  const canUndo = history.past.length > 0 || (tool === 'brush' && strokes.past.length > 0)
-  const canRedo = history.future.length > 0 || (tool === 'brush' && strokes.future.length > 0)
+  const canUndo = history.past.length > 0 || (strokesShown && strokes.past.length > 0)
+  const canRedo = history.future.length > 0 || (strokesShown && strokes.future.length > 0)
 
   /** Takes tool `next` out; its panel is opened, as that is where it is used. */
   const take = (next: Tool) => {
-    if (!opened?.editable || (next === 'joint' && !canJoint)) return
+    if (!opened?.editable || busy !== null || (next === 'joint' && !canJoint)) return
     setTool(next)
     setJoint(null)
     panels.openRight()
@@ -389,12 +411,15 @@ export function App({ host }: { host: StudioHost }) {
 
   const onDropped = useRef<(dropped: Dropped) => void>(() => {})
   onDropped.current = dropped => {
-    setDropping(dropped.kind === 'over' && free && sheet === null)
-    if (dropped.kind !== 'drop' || !free || sheet !== null) return
-    const [path] = dropped.paths
-    if (path === undefined) return
-    if (!PICTURES.includes(path.split('.').pop()!.toLowerCase())) return void openFrom(path)
-    if (opened?.editable) void addPicture(path)
+    const [path] = dropped.kind === 'away' ? [] : dropped.paths
+    const kind = path === undefined ? null : dropKind(path)
+    const takes = free && sheet === null && kind !== null
+    const picture = kind === 'picture' && opened?.editable
+    setDropping(dropped.kind === 'over' && takes ? (kind === 'package' ? copy.drop : picture ? copy.dropAdd : copy.dropNeedsFigure) : null)
+    if (dropped.kind !== 'drop' || !takes || path === undefined) return
+    if (kind === 'package') return void openFrom(path)
+    if (picture) void addPicture(path)
+    else say(copy.dropNeedsFigure)
   }
   useEffect(() => host.onDropped(dropped => onDropped.current(dropped)), [host])
 
@@ -511,6 +536,7 @@ export function App({ host }: { host: StudioHost }) {
                 stands={'groundY' in bodyOf(opened.base.playback, size.exact)}
                 onPick={tool === 'pick' ? layer => setSelected(layer === null ? null : rowOfLayer(rows, layer)?.target ?? null) : undefined}
                 onPickAddition={target => {
+                  if (!free) return
                   setSelectedAdded(target)
                   if (tool !== 'add') take('add')
                 }}
@@ -520,9 +546,13 @@ export function App({ host }: { host: StudioHost }) {
                 } : undefined}
                 onError={fail}
                 onShown={canvas => {
-                  // As it was saved; of one opened with a draft on it, what there is.
+                  // As it was saved: not a draft on it, nor a trial.
                   const id = opened.shown.id
-                  if (showing !== 'trial' && !portraitOf(id) && keepPortrait(id, canvas)) setPortraits(count => count + 1)
+                  try {
+                    if (showing === 'saved' && !portraitOf(id) && keepPortrait(id, canvas)) setPortraits(count => count + 1)
+                  } catch {
+                    // No portrait: its place stays empty.
+                  }
                 }}
                 marks={marker && (
                   <div
@@ -663,7 +693,7 @@ export function App({ host }: { host: StudioHost }) {
           ))}
         </div>
       )}
-      {dropping && <div className="dropping">{copy.drop}</div>}
+      {dropping !== null && <div className="dropping">{dropping}</div>}
       {sheet === 'keys' && <ShortcutsSheet onClose={() => setSheet(null)} />}
       {sheet === 'export' && opened && (
         <ExportSheet
@@ -673,8 +703,12 @@ export function App({ host }: { host: StudioHost }) {
           version={version}
           dirty={dirty}
           onSave={async () => (await save())?.shown ?? null}
-          onExported={path => say(copy.exported(path))}
-          onError={fail}
+          onExported={(path, savedFirst) => (savedFirst ? setMessages(messages => [...messages, { text: copy.exported(path) }]) : say(copy.exported(path)))}
+          onError={(error, savedFirst) => {
+            if (!savedFirst) return fail(error)
+            const said = { text: copy.failed(error instanceof Error ? error.message : String(error)), bad: true }
+            setMessages(messages => [...messages, said])
+          }}
           onClose={() => setSheet(null)}
         />
       )}
