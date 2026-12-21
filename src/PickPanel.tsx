@@ -3,6 +3,7 @@
 import type { Added, Change, Draft, EditableRole, PieceRow, Playback } from './edits'
 import type { Tool } from './Dock'
 import type { StudioHost } from './host'
+import type { Redraw } from './RedrawField'
 import { useEffect, useRef } from 'react'
 import { Button, Caps, Field, HueSlider, Link, Select, Slider } from './controls'
 import { TintField } from './TintField'
@@ -13,6 +14,8 @@ import { KeptPicture } from './KeptPicture'
 import { MotionField } from './MotionField'
 import { rowName } from './names'
 import { PieceThumb, useLook } from './PieceThumb'
+import { withLayer } from './redraw'
+import { RedrawField } from './RedrawField'
 
 const GROUPS: { name: 'head' | 'body' | 'legs', roles: readonly EditableRole[] }[] = [
   { name: 'head', roles: ['headwear', 'earwear'] },
@@ -28,7 +31,7 @@ export function listed(rows: readonly PieceRow[]): PieceRow[] {
 /** What a changed colour starts from while the piece's own is being read. */
 const GREY: [number, number, number] = [150, 110, 200]
 
-export function PickPanel({ host, playback, atlasUrl, rows, draft, chosen, references, canJoint, onChoose, onChooseAdded, onChange, onClearUnmatched, onTool }: {
+export function PickPanel({ host, playback, atlasUrl, rows, draft, chosen, references, canJoint, redraw, onChoose, onChooseAdded, onChange, onClearUnmatched, onTool }: {
   host: StudioHost
   playback: Playback
   atlasUrl: string
@@ -38,6 +41,7 @@ export function PickPanel({ host, playback, atlasUrl, rows, draft, chosen, refer
   /** What a piece may be put in front of or behind. */
   references: { target: string, name: string }[]
   canJoint: boolean
+  redraw: Redraw
   onChoose: (target: string) => void
   onChooseAdded: (target: string) => void
   /** `key`: which control it came from, so a slider dragged is one step to undo. */
@@ -107,11 +111,13 @@ export function PickPanel({ host, playback, atlasUrl, rows, draft, chosen, refer
       {chosen && (
         <PieceEditor
           key={chosen.target}
+          host={host}
           playback={playback}
           atlasUrl={atlasUrl}
           row={chosen}
           change={draft.changes[chosen.target]}
           references={references}
+          redraw={redraw}
           onChange={(change, key) => onChange(chosen.target, change, key)}
         />
       )}
@@ -162,12 +168,14 @@ export function PlaceOptions({ references }: { references: readonly { target: st
   ))
 }
 
-function PieceEditor({ playback, atlasUrl, row, change, references, onChange }: {
+function PieceEditor({ host, playback, atlasUrl, row, change, references, redraw, onChange }: {
+  host: StudioHost
   playback: Playback
   atlasUrl: string
   row: PieceRow
   change: Change | undefined
   references: { target: string, name: string }[]
+  redraw: Redraw
   onChange: (change: Change, key?: string) => void
 }) {
   const look = useLook(playback, atlasUrl, row.layers)
@@ -177,7 +185,20 @@ function PieceEditor({ playback, atlasUrl, row, change, references, onChange }: 
     <section className="chosen-piece" aria-label={rowName(row)}>
       <header>
         <span className="picture large"><PieceThumb playback={playback} atlasUrl={atlasUrl} layers={row.layers} size={42} recolor={change?.recolor} /></span>
-        <h2>{rowName(row)}</h2>
+        {row.label === undefined || change?.removed
+          ? <h2>{rowName(row)}</h2>
+          : (
+              <input
+                className="input title"
+                value={change?.name ?? row.label}
+                maxLength={64}
+                placeholder={row.label}
+                aria-label={copy.pieceName}
+                onChange={event => onChange({ ...change, name: event.target.value }, 'name')}
+                onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.currentTarget.blur() }}
+                onBlur={() => { if (change?.name?.trim() === '') onChange({ ...change, name: undefined }, 'name') }}
+              />
+            )}
         {!row.holdsSkin && (
           <Button tip={change?.removed ? undefined : copy.removeTip} command="remove" onClick={() => onChange({ ...change, removed: !change?.removed })}>
             {change?.removed ? copy.restore : copy.remove}
@@ -204,6 +225,7 @@ function PieceEditor({ playback, atlasUrl, row, change, references, onChange }: 
           <MotionField row={row} motion={change?.motion} onChange={(motion, key) => onChange({ ...change, motion }, key)} />
         </>
       )}
+      {!change?.removed && <RedrawField host={host} playback={playback} atlasUrl={atlasUrl} row={row} redrawn={change?.redrawn} redraw={redraw} onBack={layer => onChange(withLayer(change, layer, undefined))} />}
     </section>
   )
 }

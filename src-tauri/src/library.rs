@@ -17,7 +17,7 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use myriad_figure_edit::{EditError, EditRecord, Images, Outcome, PartMotion, image_id};
+use myriad_figure_edit::{EditError, EditRecord, Images, LayerPicture, Outcome, PartMotion, image_id, layer_picture};
 use myriad_figure_export::{ExportError, Frames, Options, Package, bundle, safe_name, write_dir, write_zip_file};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -108,6 +108,29 @@ pub struct Taken {
     pub motion: Option<PartMotion>,
     pub mount: Option<String>,
     pub label: Option<String>,
+}
+
+/// A layer's picture written out: where, how large, and the canvas rectangle it is drawn over.
+#[derive(Debug, Serialize)]
+pub struct LayerTaken {
+    pub path: PathBuf,
+    pub width: u32,
+    pub height: u32,
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+/// A layer's picture brought back (docs/edit-record.md §4.9).
+#[derive(Debug, Serialize)]
+pub struct LayerPut {
+    /// The fingerprint of the picture the package has.
+    pub of: String,
+    /// None when it is not the size needed, or is the picture the package has.
+    pub image: Option<KeptImage>,
+    pub size: [u32; 2],
+    pub needs: [u32; 2],
 }
 
 /// The library's image store, as the edit program reads it.
@@ -251,12 +274,7 @@ impl Library {
 
     /// As `import_image`, for a picture the page made (a mask the brush painted).
     pub fn import_image_bytes(&self, bytes: &[u8]) -> Result<(KeptImage, u32, u32), String> {
-        let picture = image::ImageReader::new(std::io::Cursor::new(bytes))
-            .with_guessed_format()
-            .map_err(|error| error.to_string())?
-            .decode()
-            .map_err(|error| format!("cannot read the picture: {error}"))?
-            .to_rgba8();
+        let picture = decoded(bytes)?;
         let (width, height) = picture.dimensions();
         let opaque = |x: u32, y: u32| picture.get_pixel(x, y)[3] > 0;
         let rows: Vec<u32> = (0..height).filter(|&y| (0..width).any(|x| opaque(x, y))).collect();
@@ -269,16 +287,7 @@ impl Library {
         if cut.width() > MAX_IMAGE_SIDE || cut.height() > MAX_IMAGE_SIDE {
             return Err(format!("the picture is larger than {MAX_IMAGE_SIDE} pixels on a side"));
         }
-        let mut png = Vec::new();
-        image::ImageEncoder::write_image(
-            image::codecs::png::PngEncoder::new(&mut png),
-            cut.as_raw(),
-            cut.width(),
-            cut.height(),
-            image::ExtendedColorType::Rgba8,
-        )
-        .map_err(|error| error.to_string())?;
-        Ok((self.keep_image(&png, cut.width(), cut.height())?, left, top))
+        Ok((self.keep_image(&png_of(&cut)?, cut.width(), cut.height())?, left, top))
     }
 
     /// Takes `target` out of package `id`, to add it to a figure (docs/edit-record.md §4.8).
@@ -297,6 +306,29 @@ impl Library {
             mount: taken.mount,
             label: taken.label,
         })
+    }
+
+    /// Writes the picture of `layer` of package `id` into `dir`, to be drawn over in another program.
+    pub fn take_layer(&self, id: &str, layer: &str, dir: &Path, name: &str) -> Result<LayerTaken, String> {
+        let taken = self.layer_picture(id, layer)?;
+        let (width, height) = decoded(&taken.png)?.dimensions();
+        let path = self.export_picture(dir, name, &taken.png)?;
+        Ok(LayerTaken { path, width, height, x: taken.x, y: taken.y, w: taken.w, h: taken.h })
+    }
+
+    /// Takes in the picture at `path` as the new one of that layer, kept whole and as 8-bit RGBA: what a `replace`
+    /// step puts pixel for pixel in the old one's place.
+    pub fn put_layer(&self, id: &str, layer: &str, path: &Path) -> Result<LayerPut, String> {
+        let now = self.layer_picture(id, layer)?;
+        let picture = decoded(&fs::read(path).map_err(|error| error.to_string())?)?;
+        let had = decoded(&now.png)?;
+        let (size, needs) = (picture.dimensions(), had.dimensions());
+        let image = if size != needs || picture == had { None } else { Some(self.keep_image(&png_of(&picture)?, size.0, size.1)?) };
+        Ok(LayerPut { of: now.of, image, size: size.into(), needs: needs.into() })
+    }
+
+    fn layer_picture(&self, id: &str, layer: &str) -> Result<LayerPicture, String> {
+        layer_picture(&self.manifest(id)?, &self.atlas(id)?, layer).map_err(edit_refused)?.ok_or_else(|| "no such layer".into())
     }
 
     /// An image a record names, by its hash.
@@ -535,6 +567,29 @@ impl Library {
 }
 
 /// A name no other write in flight has: the process, the time and a counter.
+/// A picture file's pixels, 8-bit RGBA.
+fn decoded(bytes: &[u8]) -> Result<image::RgbaImage, String> {
+    Ok(image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|error| error.to_string())?
+        .decode()
+        .map_err(|error| format!("cannot read the picture: {error}"))?
+        .to_rgba8())
+}
+
+fn png_of(picture: &image::RgbaImage) -> Result<Vec<u8>, String> {
+    let mut png = Vec::new();
+    image::ImageEncoder::write_image(
+        image::codecs::png::PngEncoder::new(&mut png),
+        picture.as_raw(),
+        picture.width(),
+        picture.height(),
+        image::ExtendedColorType::Rgba8,
+    )
+    .map_err(|error| error.to_string())?;
+    Ok(png)
+}
+
 fn unique() -> String {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -893,6 +948,42 @@ mod tests {
         assert_eq!((taken.image.width, taken.image.height), (2, 2));
         assert_eq!((taken.x, taken.y), (105.0, 203.0), "where it was drawn, not the layer's corner");
         assert_eq!(taken.label.as_deref(), Some("charm"));
+    }
+
+    #[test]
+    fn a_layer_is_taken_out_drawn_over_and_put_back() {
+        let home = tempfile::tempdir().unwrap();
+        // A face and a bow, a pixel each.
+        let source = home.path().join("Mira");
+        package(&source);
+        let mut manifest: Value = serde_json::from_slice(&fs::read(source.join(MANIFEST)).unwrap()).unwrap();
+        let layer = |name: &str, role: &str, x: f64| json!({ "name": name, "role": role, "z": 0, "x": x * 8.0, "y": 0, "w": 4, "h": 4, "atlas": { "x": x, "y": 0, "w": 0.5, "h": 1 } });
+        manifest["anime25dPlayback"]["layers"] = json!([layer("face", "face", 0.0), layer("bow", "neckwear", 0.5)]);
+        fs::write(source.join(MANIFEST), serde_json::to_vec(&manifest).unwrap()).unwrap();
+        image::RgbaImage::from_pixel(2, 1, image::Rgba([200, 30, 40, 255])).save(source.join(ATLAS)).unwrap();
+        let library = Library::open(home.path().join("library")).unwrap();
+        let figure = library.import(&source).unwrap();
+        let id = figure.current();
+        let taken = library.take_layer(id, "bow", home.path(), "bow").unwrap();
+        assert_eq!((taken.width, taken.height, &taken.path), (1, 1, &home.path().join("bow.png")));
+        assert_eq!((taken.x, taken.y, taken.w, taken.h), (4.0, 0.0, 4.0, 4.0));
+        // Put back as it was: nothing to change.
+        let same = library.put_layer(id, "bow", &taken.path).unwrap();
+        assert!(same.image.is_none() && same.size == same.needs);
+        // Of another size: said, not kept.
+        image::RgbaImage::from_pixel(2, 1, image::Rgba([1, 2, 3, 255])).save(&taken.path).unwrap();
+        let large = library.put_layer(id, "bow", &taken.path).unwrap();
+        assert!(large.image.is_none() && large.size == [2, 1] && large.needs == [1, 1]);
+        // Drawn over, in a file without alpha: kept as RGBA, and what the step puts in the atlas.
+        image::RgbImage::from_pixel(1, 1, image::Rgb([9, 8, 7])).save(&taken.path).unwrap();
+        let put = library.put_layer(id, "bow", &taken.path).unwrap();
+        let steps = json!([{ "op": "replace", "target": "bow", "of": put.of, "image": put.image.unwrap().hash }]);
+        let tried = library.try_record(&figure.key, &record(steps)).unwrap();
+        assert!(matches!(tried.outcomes[..], [Outcome::Done]));
+        let atlas = library.atlas(&tried.id).unwrap();
+        assert_eq!(decoded(&atlas).unwrap().get_pixel(1, 0).0, [9, 8, 7, 255]);
+        assert_eq!(decoded(&atlas).unwrap().get_pixel(0, 0).0, [200, 30, 40, 255]);
+        assert!(library.take_layer(id, "gone", home.path(), "gone").is_err());
     }
 
     #[test]

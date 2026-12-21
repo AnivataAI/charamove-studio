@@ -23,7 +23,7 @@ import { Button, IconButton, Segments, Track } from './controls'
 import { copy } from './copy'
 import { Dock } from './Dock'
 import { hasDraft, keepDraft, leftDraft } from './drafts'
-import { bodyReferences, draftFrom, moved, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, withChange } from './edits'
+import { bodyReferences, draftFrom, moved, named, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, withChange } from './edits'
 import { HealthSheet } from './HealthSheet'
 import { ExportSheet } from './ExportSheet'
 import { FigureStage } from './FigureStage'
@@ -44,6 +44,7 @@ import { usePanels } from './usePanels'
 import { useDrawer } from './useDrawer'
 import { useReshape } from './useReshape'
 import { useShortcuts } from './useShortcuts'
+import { layerName, takeLayer, withLayer } from './redraw'
 import { useTour } from './useTour'
 
 /** A package as the page holds it. */
@@ -140,11 +141,12 @@ export function App({ host }: { host: StudioHost }) {
     for (const url of new Set([opened?.shown.atlasUrl, opened?.base.atlasUrl])) if (url) URL.revokeObjectURL(url)
   }, [opened])
 
-  const rows = useMemo(() => (opened ? pieceRows(opened.base.playback) : []), [opened])
+  const pieces = useMemo(() => (opened ? pieceRows(opened.base.playback) : []), [opened])
   const skeleton = useMemo(() => (opened ? skeletonOf(opened.base.playback) : {}), [opened])
   const size = useMemo(() => maskSize(opened?.base.playback ?? { layers: [] }), [opened])
-  const saved = useMemo(() => draftFrom(opened?.shown.playback.editRecord, rows), [opened, rows])
+  const saved = useMemo(() => draftFrom(opened?.shown.playback.editRecord, pieces), [opened, pieces])
   const sourceMasterAssetId = opened?.base.manifest.sourceMasterAssetId
+  const rows = useMemo(() => named(pieces, draft.changes), [pieces, draft.changes])
   const record = opened?.editable && typeof sourceMasterAssetId === 'string' ? recordFrom(draft, rows, sourceMasterAssetId) : null
   const dirty = record !== null && !sameDraft(saved, draft, rows)
   const canJoint = opened !== null && hasAnchors(opened.base.playback)
@@ -254,7 +256,7 @@ export function App({ host }: { host: StudioHost }) {
   const skipped = (outcomes: Outcome[], targets: string[]): Message[] => outcomes.flatMap((outcome, index) => {
     if (outcome.status !== 'skipped') return []
     const target = targets[index]
-    const row = rows.find(row => row.target === target)
+    const row = rows.find(row => row.target === target) ?? rowOfLayer(rows, target)
     const name = row ? rowName(row) : draft.added?.find(piece => piece.target === target)?.label ?? draft.assigned?.find(each => each.target === target)?.label ?? target
     return [{ text: copy.skipped(name, copy.reasons[outcome.reason] ?? outcome.reason), bad: true }]
   })
@@ -500,7 +502,7 @@ export function App({ host }: { host: StudioHost }) {
   const still = (tool === 'brush' || tool === 'joint') && showing === 'draft'
   const posed = !still && isPosed(held)
   const pose = useMemo(() => driverOf(still ? AT_REST : held), [still, held])
-  const later = Object.values(draft.changes).some(change => change.order || change.motion !== undefined) || draft.assigned !== undefined || draft.joints !== undefined || added.some(piece => piece.motion)
+  const later = Object.values(draft.changes).some(change => change.order || change.motion !== undefined || change.redrawn) || draft.assigned !== undefined || draft.joints !== undefined || added.some(piece => piece.motion)
   const hint = showing === 'trial'
     ? copy.sayTrial
     : showing === 'saved'
@@ -697,6 +699,22 @@ export function App({ host }: { host: StudioHost }) {
                     chosen={chosen}
                     references={references}
                     canJoint={canJoint}
+                    redraw={{
+                      take: (row, layer) => run('working', async () => {
+                        const dir = await open({ directory: true, title: copy.redrawTo })
+                        if (typeof dir !== 'string') return
+                        setMessages([{ text: copy.redrawTaken(await takeLayer(host, opened.base.id, layer, stagePackage!, dir, layerName(row, layer))), good: true }])
+                      }),
+                      put: (row, layer) => run('working', async () => {
+                        const path = await open({ filters: [{ name: 'PNG', extensions: ['png'] }], title: copy.redrawFrom })
+                        if (typeof path !== 'string') return
+                        const put = await host.putLayer(opened.base.id, layer, path)
+                        const [width, height] = put.size
+                        if (width !== put.needs[0] || height !== put.needs[1]) return setMessages([{ text: copy.redrawSize(width, height, ...put.needs), bad: true }])
+                        edit(draft => withChange(draft, row.target, withLayer(draft.changes[row.target], layer, put.image ? { of: put.of, image: put.image.hash } : undefined)))
+                        setMessages([{ text: put.image ? copy.redrawPut : copy.redrawSame }])
+                      }),
+                    }}
                     onChoose={target => setSelected(target === selected ? null : target)}
                     onChooseAdded={target => { setSelectedAdded(target); take('add') }}
                     onChange={(target, change, key) => edit(draft => withChange(draft, target, change), key && `${target} ${key}`)}

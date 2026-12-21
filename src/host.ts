@@ -47,6 +47,25 @@ export interface Taken {
 /** Files or folders held over the window, let go on it, or taken away again. */
 export type Dropped = { kind: 'away' } | { kind: 'over' | 'drop', paths: string[] }
 
+export interface LayerTaken {
+  path: string
+  width: number
+  height: number
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+export interface LayerPut {
+  /** The fingerprint of the picture the package has. */
+  of: string
+  /** Null when it is not the size needed, or is the picture the package has. */
+  image: KeptImage | null
+  size: [number, number]
+  needs: [number, number]
+}
+
 export interface StudioHost {
   figures(): Promise<Figure[]>
   importPackage(path: string): Promise<Figure>
@@ -71,6 +90,10 @@ export interface StudioHost {
   exportEngineBundle(id: string, dir: string, name: string, zip: boolean, framesSession?: string): Promise<string>
   /** Writes a PNG named after the figure in `dir`; gives where. */
   exportPicture(dir: string, name: string, png: Uint8Array): Promise<string>
+  /** Writes layer `layer` of package `id` into `dir` as a PNG, whole: where, its size, and the canvas rectangle it is drawn over. */
+  takeLayer(id: string, layer: string, dir: string, name: string): Promise<LayerTaken>
+  /** Takes in the PNG at `path` as that layer's new picture. */
+  putLayer(id: string, layer: string, path: string): Promise<LayerPut>
   /** Takes in a picture for a new piece; `left`, `top`: where its drawn part sat in the file. */
   importImage(path: string): Promise<{ image: KeptImage, left: number, top: number }>
   /** An object URL of a kept image; the caller revokes it. */
@@ -117,6 +140,8 @@ export const desktopHost: StudioHost = {
     // A header holds ASCII only.
     headers: { 'x-picture': JSON.stringify([dir, name]).replace(/[^ -~]/g, char => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`) },
   }),
+  takeLayer: (id, layer, dir, name) => invoke('take_layer', { id, layer, dir, name }),
+  putLayer: (id, layer, path) => invoke('put_layer', { id, layer, path }),
   importImage: path => invoke('import_image', { path }),
   imageUrl: async hash => {
     const bytes = await invoke<ArrayBuffer>('image_bytes', { hash })

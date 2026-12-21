@@ -275,6 +275,13 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .chosen-piece { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 16px; padding: 12px 16px 16px; border-top: 1px solid var(--line); overflow: auto; }
 .chosen-piece > header { display: flex; align-items: center; gap: 12px; }
 .chosen-piece > header h2 { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+/* A piece's name, that can be written over: a heading until it is pointed at. */
+.chosen-piece .input.title { flex: 1; min-width: 0; margin: 0 -8px; padding: 0 8px; border-color: transparent; background: transparent; font-size: 16px; font-weight: 600; text-overflow: ellipsis; }
+.chosen-piece .input.title:hover { border-color: var(--line); }
+.chosen-piece .input.title:focus { border-color: var(--signal); background: var(--raised); }
+.layers li { display: flex; align-items: center; gap: 8px; min-height: 40px; }
+.layers .name { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 0 8px; }
+.layers + .hint { margin-top: 4px; }
 .panel-body > .joint-list { margin: 0 -8px; }
 .joint-row { height: 36px; padding: 0 8px; }
 .does { padding: 0 16px; }
