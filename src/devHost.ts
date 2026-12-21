@@ -3,7 +3,15 @@
 // atlas.png) and the pictures under its images/, read only. Saving needs the edit program, which
 // only the desktop shell runs.
 
-import type { Figure, StudioHost } from './host'
+import type { Figure, SiteShown, StudioHost } from './host'
+
+/** Whether the page was told to connect: to a stand-in that has the first package on it. */
+let connected = false
+async function standIn(): Promise<SiteShown> {
+  const [name] = await names()
+  const made = ['2026-12-20T03:04:00Z']
+  return { url: 'https://site.example', accepted: ['remove', 'recolor'], figures: name ? [{ key: `site:${name}`, name: '', versions: [name], site: { kind: 'bust', worn: true, made } }] : [] }
+}
 
 const ROOT = '/@studio-dev-packages'
 
@@ -32,6 +40,15 @@ export const devHost: StudioHost = {
   save: async () => { throw new Error('saving needs the desktop app') },
   tryEdits: async () => { throw new Error('trying needs the desktop app') },
   useVersion: async () => { throw new Error('needs the desktop app') },
+  siteAddress: async () => (connected ? 'https://site.example' : null),
+  siteConnect: async code => {
+    if (!code.includes('#mfs_')) throw new Error('site-code')
+    connected = true
+    return standIn()
+  },
+  siteDisconnect: async () => { connected = false },
+  siteFigures: standIn,
+  siteOpen: async key => (await standIn()).figures.find(figure => figure.key === key)!,
   exportPackage: async () => { throw new Error('needs the desktop app') },
   beginBundleFrames: async () => { throw new Error('needs the desktop app') },
   writeBundleFrameFile: async () => { throw new Error('needs the desktop app') },

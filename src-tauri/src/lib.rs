@@ -3,16 +3,20 @@
 
 mod library;
 mod package_id;
+mod site;
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use library::{Figure, KeptImage, LayerPut, LayerTaken, Library, Redrawn, Saved, Taken, Tried};
+use library::{Figure, KeptImage, LayerPut, LayerTaken, Library, Redrawn, Taken, Tried};
 use myriad_figure_edit::EditRecord;
+use serde_json::{Value, json};
+use site::{Shown, Site, SystemKeys};
 use tauri::Manager;
 use tauri::ipc::Response;
 
 type Shared<'a> = tauri::State<'a, Arc<Library>>;
+type SharedSite<'a> = tauri::State<'a, Arc<Site>>;
 
 /// Runs `work` off the async workers: every command touches the disk, and reading, encoding and
 /// hashing a large atlas takes a while.
@@ -24,6 +28,43 @@ async fn blocking<T: Send + 'static>(
     tauri::async_runtime::spawn_blocking(move || work(&library))
         .await
         .map_err(|error| error.to_string())?
+}
+
+/// `blocking`, with the site.
+async fn with_site<T: Send + 'static>(
+    library: &Arc<Library>,
+    site: &Arc<Site>,
+    work: impl FnOnce(&Library, &Site) -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    let site = Arc::clone(site);
+    blocking(library, move |library| work(library, &site)).await
+}
+
+/// The address of the site connected to, without asking it anything.
+#[tauri::command]
+async fn site_address(library: Shared<'_>, site: SharedSite<'_>) -> Result<Option<String>, String> {
+    with_site(library.inner(), site.inner(), |_, site| Ok(site.address())).await
+}
+
+#[tauri::command]
+async fn site_connect(library: Shared<'_>, site: SharedSite<'_>, code: String) -> Result<Shown, String> {
+    with_site(library.inner(), site.inner(), move |library, site| site.connect(library, &code)).await
+}
+
+#[tauri::command]
+async fn site_disconnect(library: Shared<'_>, site: SharedSite<'_>) -> Result<(), String> {
+    with_site(library.inner(), site.inner(), |library, site| site.disconnect(library)).await
+}
+
+#[tauri::command]
+async fn site_figures(library: Shared<'_>, site: SharedSite<'_>) -> Result<Shown, String> {
+    with_site(library.inner(), site.inner(), |library, site| site.figures(library)).await
+}
+
+/// Fetches a figure of the site's to show and edit.
+#[tauri::command]
+async fn site_open(library: Shared<'_>, site: SharedSite<'_>, key: String) -> Result<Figure, String> {
+    with_site(library.inner(), site.inner(), move |library, site| site.open(library, &key)).await
 }
 
 #[tauri::command]
@@ -55,9 +96,17 @@ async fn edit_base(library: Shared<'_>, id: String) -> Result<Option<String>, St
     blocking(library.inner(), move |library| library.base_of(&id)).await
 }
 
+/// Saves where the figure is: here, or on the site (`shown`: the package it was changed from). Gives the figure and what became of each step.
 #[tauri::command]
-async fn save_edits(library: Shared<'_>, key: String, record: EditRecord) -> Result<Saved, String> {
-    blocking(library.inner(), move |library| library.save(&key, &record)).await
+async fn save_edits(library: Shared<'_>, site: SharedSite<'_>, key: String, shown: String, record: EditRecord) -> Result<Value, String> {
+    with_site(library.inner(), site.inner(), move |library, site| {
+        if library.away(&key).is_some() {
+            let (figure, outcomes) = site.save(library, &key, &shown, &record)?;
+            return Ok(json!({ "figure": figure, "outcomes": outcomes }));
+        }
+        serde_json::to_value(library.save(&key, &record)?).map_err(|error| error.to_string())
+    })
+    .await
 }
 
 /// What saving the record would make, to look at before saving.
@@ -67,8 +116,11 @@ async fn try_edits(library: Shared<'_>, key: String, record: EditRecord) -> Resu
 }
 
 #[tauri::command]
-async fn use_version(library: Shared<'_>, key: String, id: String) -> Result<Figure, String> {
-    blocking(library.inner(), move |library| library.use_version(&key, &id)).await
+async fn use_version(library: Shared<'_>, site: SharedSite<'_>, key: String, shown: String, id: String) -> Result<Figure, String> {
+    with_site(library.inner(), site.inner(), move |library, site| {
+        if library.away(&key).is_some() { site.use_version(library, &key, &shown, &id) } else { library.use_version(&key, &id) }
+    })
+    .await
 }
 
 /// A picture taken in for an `add` step, and where its kept part sat in the file.
@@ -206,11 +258,17 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
-            let root = app.path().app_data_dir()?.join("library");
-            app.manage(Arc::new(Library::open(root)?));
+            let data = app.path().app_data_dir()?;
+            app.manage(Arc::new(Library::open(data.join("library"))?));
+            app.manage(Arc::new(Site::new(data.join("site.json"), Box::new(SystemKeys(app.config().identifier.clone())))));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            site_address,
+            site_connect,
+            site_disconnect,
+            site_figures,
+            site_open,
             figures,
             import_package,
             package_manifest,

@@ -12,6 +12,15 @@ export interface Figure {
   versions: string[]
   /** Which of them is shown; the last when absent. */
   shown?: number
+  /** For a figure on the site connected to: which it is, whether she wears it, and when each version was made. */
+  site?: { kind: string, worn: boolean, made: string[] }
+}
+
+/** The site connected to: its address, the kinds of change it takes and its figures. */
+export interface SiteShown {
+  url: string
+  accepted: string[]
+  figures: Figure[]
 }
 
 export type Outcome = { status: 'done' } | { status: 'skipped', reason: string }
@@ -81,11 +90,20 @@ export interface StudioHost {
    * edited elsewhere and that package is not here (it can be looked at and exported, not edited).
    */
   editBase(id: string): Promise<string | null>
-  save(key: string, record: EditRecord): Promise<Saved>
+  /** Saves on figure `key`, here or on the site, where it is; `shown`: the package it was changed from. */
+  save(key: string, shown: string, record: EditRecord): Promise<Saved>
   /** What saving `record` would make; shown, not kept. */
   tryEdits(key: string, record: EditRecord): Promise<Tried>
-  /** Shows version `id` again; every version stays in the list. */
-  useVersion(key: string, id: string): Promise<Figure>
+  /** Shows version `id` again in place of `shown`; every version stays in the list. On the site, she wears it. */
+  useVersion(key: string, shown: string, id: string): Promise<Figure>
+  /** The address of the site connected to, asking it nothing; null when there is none. */
+  siteAddress(): Promise<string | null>
+  /** Connects by the code the site gave. */
+  siteConnect(code: string): Promise<SiteShown>
+  siteDisconnect(): Promise<void>
+  siteFigures(): Promise<SiteShown>
+  /** Fetches the site's figure `key` as it is now, to show and edit. */
+  siteOpen(key: string): Promise<Figure>
   exportPackage(id: string, dir: string, name: string): Promise<string>
   beginBundleFrames(): Promise<string>
   writeBundleFrameFile(session: string, path: string, bytes: Uint8Array): Promise<void>
@@ -131,9 +149,14 @@ export const desktopHost: StudioHost = {
     return URL.createObjectURL(new Blob([bytes], { type: 'image/png' }))
   },
   editBase: id => invoke('edit_base', { id }),
-  save: (key, record) => invoke('save_edits', { key, record }),
+  save: (key, shown, record) => invoke('save_edits', { key, shown, record }),
   tryEdits: (key, record) => invoke('try_edits', { key, record }),
-  useVersion: (key, id) => invoke('use_version', { key, id }),
+  useVersion: (key, shown, id) => invoke('use_version', { key, shown, id }),
+  siteAddress: () => invoke('site_address'),
+  siteConnect: code => invoke('site_connect', { code }),
+  siteDisconnect: () => invoke('site_disconnect'),
+  siteFigures: () => invoke('site_figures'),
+  siteOpen: key => invoke('site_open', { key }),
   exportPackage: (id, dir, name) => invoke('export_package', { id, dir, name }),
   beginBundleFrames: () => invoke('begin_bundle_frames'),
   writeBundleFrameFile: (session, path, bytes) => invoke('write_bundle_frame_file', bytes, {

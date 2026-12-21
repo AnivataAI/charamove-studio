@@ -8,6 +8,9 @@
 //! The images a record names (`add`'s picture, `assign`'s mask) are kept by their SHA-256 under
 //! `images/<hash>.png`, as long as the records that name them: never removed.
 //!
+//! A figure of the site the studio is connected to (site.rs) is not in `figures.json`: it is on the site.
+//! What is fetched of it is under `site/<id>/`, emptied each time the library opens.
+//!
 //! A trial (a record tried before saving) is kept under `trials/<id>/`, which is emptied each time
 //! the library opens: nothing names it, and saving makes the same package again.
 
@@ -43,6 +46,18 @@ pub struct Figure {
     /// Which of them is shown; the last when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shown: Option<usize>,
+    /// What the site says of it, for a figure of the site's; never written to `figures.json`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub site: Option<OnSite>,
+}
+
+/// A figure on the site: which of hers it is, and when each of its versions was made (RFC 3339; empty until
+/// it is opened).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct OnSite {
+    pub kind: String,
+    pub worn: bool,
+    pub made: Vec<String>,
 }
 
 impl Figure {
@@ -161,19 +176,63 @@ pub struct Library {
     root: PathBuf,
     /// Held while `figures.json` is read and written.
     figures: Mutex<()>,
+    /// The figures of the site the studio is connected to, as last heard.
+    away: Mutex<Vec<Figure>>,
 }
 
 impl Library {
     pub fn open(root: PathBuf) -> Result<Self, String> {
         fs::create_dir_all(root.join("packages")).map_err(|error| format!("cannot make the library: {error}"))?;
         fs::create_dir_all(root.join("images")).map_err(|error| format!("cannot make the library: {error}"))?;
-        for shelf in ["trials", "grounds"] {
+        for shelf in ["trials", "grounds", "site"] {
             let _ = fs::remove_dir_all(root.join(shelf));
             fs::create_dir_all(root.join(shelf)).map_err(|error| format!("cannot make the library: {error}"))?;
         }
         let _ = fs::remove_dir_all(root.join("bundle-frames"));
         fs::create_dir_all(root.join("bundle-frames")).map_err(|error| format!("cannot make the library: {error}"))?;
-        Ok(Self { root, figures: Mutex::new(()) })
+        Ok(Self { root, figures: Mutex::new(()), away: Mutex::default() })
+    }
+
+    pub fn set_away(&self, figures: Vec<Figure>) {
+        *self.away.lock().expect("library lock") = figures;
+    }
+
+    /// Takes `figure` for what was known of it.
+    pub fn set_away_figure(&self, figure: Figure) {
+        let mut away = self.away.lock().expect("library lock");
+        if let Some(known) = away.iter_mut().find(|known| known.key == figure.key) {
+            *known = figure;
+        }
+    }
+
+    pub fn away(&self, key: &str) -> Option<Figure> {
+        self.away.lock().expect("library lock").iter().find(|figure| figure.key == key).cloned()
+    }
+
+    pub fn has_package(&self, id: &str) -> bool {
+        is_package_id(id) && ["packages", "site"].iter().any(|shelf| self.root.join(shelf).join(id).join(MANIFEST).is_file())
+    }
+
+    /// Keeps a package the site gave as `id`, which it has to be by its content.
+    pub fn keep_from_site(&self, id: &str, manifest_bytes: &[u8], atlas: &[u8]) -> Result<(), String> {
+        let manifest = check_package(manifest_bytes, atlas)?;
+        if package_id(atlas, &manifest) != id {
+            return Err("site-other-package".into());
+        }
+        self.store("site", manifest_bytes, atlas, &manifest).map(drop)
+    }
+
+    pub fn has_image(&self, hash: &str) -> bool {
+        is_package_id(hash) && self.root.join("images").join(format!("{hash}.png")).is_file()
+    }
+
+    /// Keeps an image the site gave as `hash`, which it has to be by its content.
+    pub fn keep_known_image(&self, hash: &str, png: &[u8]) -> Result<(), String> {
+        if image_id(png) != hash {
+            return Err("site-other-package".into());
+        }
+        let (width, height) = decoded(png)?.dimensions();
+        self.keep_image(png, width, height).map(drop)
     }
 
     pub fn figures(&self) -> Result<Vec<Figure>, String> {
@@ -203,7 +262,7 @@ impl Library {
             return Ok(found.clone());
         }
         let name = if is_package_id(&name) { format!("Figure {}", &id[..8]) } else { name };
-        let figure = Figure { key: id.clone(), name, versions: vec![id], shown: None };
+        let figure = Figure { key: id.clone(), name, versions: vec![id], shown: None, site: None };
         figures.figures.push(figure.clone());
         self.write_figures(&figures)?;
         Ok(figure)
@@ -226,7 +285,7 @@ impl Library {
         let edited = playback.is_some_and(|playback| playback.get("editRecord").is_some() || playback.get("editBase").is_some());
         match playback.and_then(|playback| playback.get("editBase")).and_then(Value::as_str) {
             None if !edited => Ok(Some(id.to_owned())),
-            Some(base) if is_package_id(base) && self.root.join("packages").join(base).join(MANIFEST).is_file() => {
+            Some(base) if self.has_package(base) => {
                 Ok(Some(base.to_owned()))
             }
             _ => Ok(None),
@@ -533,6 +592,9 @@ impl Library {
     }
 
     fn figure(&self, key: &str) -> Result<Figure, String> {
+        if let Some(figure) = self.away(key) {
+            return Ok(figure);
+        }
         let _held = self.figures.lock().expect("library lock");
         self.read_figures()?.figures.into_iter().find(|figure| figure.key == key).ok_or_else(|| "no such figure".into())
     }
@@ -541,14 +603,13 @@ impl Library {
         if !is_package_id(id) {
             return Err("not a package id".into());
         }
-        ["packages", "trials", "grounds"]
+        ["packages", "site", "trials", "grounds"]
             .iter()
             .find_map(|shelf| fs::read(self.root.join(shelf).join(id).join(file)).ok())
             .ok_or_else(|| format!("package {id} is missing its {file}"))
     }
 
-    /// Keeps the package under its id; one already kept is left as it is.
-    /// Keeps a package on `shelf` (`packages`, `trials` or `grounds`) unless it is already kept for good.
+    /// Keeps a package under its id on `shelf` (`packages`, `site`, `trials` or `grounds`) unless it is already kept for good.
     fn store(&self, shelf: &str, manifest_bytes: &[u8], atlas: &[u8], manifest: &Value) -> Result<String, String> {
         let id = package_id(atlas, manifest);
         let dir = self.root.join(shelf).join(&id);
@@ -726,12 +787,12 @@ impl Drop for RemoveDirOnDrop {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use serde_json::json;
 
     /// A tiny package: one 1×1 RGBA pixel and two layers, a worn one and the face.
-    fn package(dir: &Path) {
+    pub(crate) fn package(dir: &Path) {
         let atlas = {
             fn chunk(kind: &[u8], data: &[u8]) -> Vec<u8> {
                 let mut out = (data.len() as u32).to_be_bytes().to_vec();

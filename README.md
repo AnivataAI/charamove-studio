@@ -23,18 +23,19 @@ Private. It depends on two public parts of the player repository, both MIT:
 - **Try it**: the edit program makes what saving would make, shown but not kept (⌘T, and again to go back).
 - **Save**: the whole list of changes (the edit record, see the player's `docs/edit-record.md`) is applied to the package as it was opened, and the result becomes a new version. Every version stays in the list under the figures; any of them can be shown again.
 - **Export** the version shown as a package folder, for a game engine (a folder or a ZIP, with sequence frames if wanted: which clips, how large and how many a second), or as one see-through PNG of her as she is held on the stage. With changes not saved, it says so and offers to save first.
+- **Connect a site**: on the site, in the AI settings under *Figure Studio*, the owner makes a connection code; pasted here, her figures there (the bust she wears, every full-body set) are listed on the left and opened like any other. *Save to site* sends the changes, not a package; the site makes the package with its own edit program and she wears it at once. Its versions are the site's, and going back to one has her wear it. A figure changed on the site meanwhile is not saved over: it is shown as it is now with the changes still on it. Changes the site's version does not take yet are named before anything is sent. A code edits her figure and nothing else, and is removed on the site or by disconnecting here.
 - Every key is listed in a sheet (⌘/). In Chinese, Japanese and English, following the system.
 
-Nothing needs an account or the network.
+Nothing needs an account, and only a connected site needs the network.
 
 ## How it is built
 
 - `src/`: the page (React + TypeScript). It reaches the shell only through `StudioHost` (`src/host.ts`), so the same page can sit on another host later, such as the site. `src/edits.ts` is the panel's logic as plain data (rows, draft, record, preview), with tests beside it.
-- `src-tauri/`: the shell (Tauri 2, Rust). `library.rs` keeps the packages and figures on disk; `package_id.rs` names packages.
+- `src-tauri/`: the shell (Tauri 2, Rust). `library.rs` keeps the packages and figures on disk; `package_id.rs` names packages; `site.rs` is the one place that talks to a site. Its key is in the system's key store, its address in `site.json`; what is fetched of its figures is emptied each time the app starts.
 
 ### Package names
 
-A package is kept under its id: the format's SHA-256 (`docs/format.md` §1.3), taken over the manifest as it appears in the file. The site takes the same hash after reading the manifest into its own typed form, which writes some numbers differently. So **a package from the site gets a different id here**, and a package edited on the site names a base this app does not know: such a package can be looked at and exported here, not edited. Bringing packages back to the site is a later step.
+A package is kept under its id: the format's SHA-256 (`docs/format.md` §1.3), taken over the manifest as it appears in the file. The site takes the same hash after reading the manifest into its own typed form, which writes some numbers differently, so **a package folder exported from the site can get a different id here**; one already edited there names a base this app does not know, and can be looked at and exported here, not edited. A figure opened through a connected site has no such trouble: the site gives the manifest as it hashed it, so both sides name it the same.
 
 ## Working on it
 

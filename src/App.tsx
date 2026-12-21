@@ -9,6 +9,7 @@ import type { ExportTarget } from './ExportSheet'
 import type { Dropped, Figure, Outcome, StudioHost } from './host'
 import type { Command } from './keys'
 import type { Point } from './skeleton'
+import type { SiteState } from './site'
 import type { Stroke } from './strokes'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -17,6 +18,7 @@ import { useAddedPreview } from './addedPreview'
 import { AnchorMark } from './Anchor'
 import { Bench } from './Bench'
 import { AT_REST, driverOf, isAtRest, isPosed } from './looking'
+import { lacking } from './accepted'
 import { AddPanel, pieceFromFigure, pieceFromPicture, PICTURES } from './AddPanel'
 import { BrushOverlay, BrushPanel, maskSize, RADIUS } from './Brush'
 import { Button, IconButton, Segments, Track } from './controls'
@@ -38,6 +40,8 @@ import { useLook } from './PieceThumb'
 import { keepPortrait, portraitOf } from './portraits'
 import { shaped } from './shape'
 import { ShortcutsSheet } from './ShortcutsSheet'
+import { nameOf, siteError, versionName } from './site'
+import { SiteSheet } from './SiteSheet'
 import { bodyOf, hasAnchors, placeMissing, skeletonOf } from './skeleton'
 import { Guide, Start } from './Start'
 import { usePanels } from './usePanels'
@@ -72,6 +76,11 @@ interface Message {
 }
 
 const NOTHING: Draft = { changes: {}, unmatched: [] }
+
+/** What an error says, as the shell or the page threw it. */
+function saidBy(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
 
 async function load(host: StudioHost, id: string): Promise<Loaded> {
   const [manifest, atlas] = await Promise.allSettled([host.manifest(id), host.atlasUrl(id)])
@@ -118,7 +127,8 @@ export function App({ host }: { host: StudioHost }) {
   const [brush, setBrush] = useState<BrushTool>({ radius: 12, erase: false })
   const [strokes, setStrokes] = useState(() => startOf<readonly Stroke[]>([]))
   const [joint, setJoint] = useState<string | null>(null)
-  const [sheet, setSheet] = useState<'export' | 'health' | 'keys' | null>(null)
+  const [sheet, setSheet] = useState<'export' | 'health' | 'keys' | 'site' | null>(null)
+  const [site, setSite] = useState<SiteState>({ state: 'none' })
   /** What letting go of what is dragged over the window would do. */
   const [dropping, setDropping] = useState<string | null>(null)
   /** Counts portraits taken, so the list shows a new one. */
@@ -130,11 +140,24 @@ export function App({ host }: { host: StudioHost }) {
 
   const say = useCallback((text: string) => setMessages([{ text }]), [])
   const fail = useCallback((error: unknown) => {
-    const said = error instanceof Error ? error.message : String(error)
-    setMessages([{ text: said === NOT_A_PACKAGE ? copy.notPackage : copy.failed(said), bad: true }])
+    const said = saidBy(error)
+    setMessages([{ text: said === NOT_A_PACKAGE ? copy.notPackage : siteError(said) ?? copy.failed(said), bad: true }])
   }, [])
 
   useEffect(() => { host.figures().then(setFigures, fail) }, [host, fail])
+
+  /** Asks the site connected to for its figures; one that does not answer is told in the list. */
+  const lookAtSite = useCallback(async () => {
+    const address = await host.siteAddress()
+    if (address === null) return setSite({ state: 'none' })
+    setSite({ state: 'looking', address })
+    try {
+      setSite({ state: 'there', shown: await host.siteFigures() })
+    } catch (error) {
+      setSite({ state: 'failed', address, why: saidBy(error) })
+    }
+  }, [host])
+  useEffect(() => { lookAtSite().catch(fail) }, [lookAtSite, fail])
 
   useEffect(() => () => { if (trial) URL.revokeObjectURL(trial.atlasUrl) }, [trial])
 
@@ -254,6 +277,35 @@ export function App({ host }: { host: StudioHost }) {
     if (typeof path === 'string') await openFrom(path)
   }
 
+  /** Opens a figure; one of the site's as it is there now. */
+  const openFigure = (figure: Figure) => run('working', async () => {
+    if (!figure.site) return void await show(figure, true)
+    const now = await host.siteOpen(figure.key)
+    await show(now, true)
+    keepOnSite(now)
+  })
+
+  /** The site's list with `figure` as it is now. */
+  const keepOnSite = (figure: Figure) => setSite(site => (site.state === 'there'
+    ? { ...site, shown: { ...site.shown, figures: site.shown.figures.map(known => (known.key === figure.key ? figure : known)) } }
+    : site))
+
+  /**
+   * The site's figure open was changed there meanwhile: it is shown as it is now, with the draft still on it. A
+   * figure made anew takes the draft over, as far as its pieces are the same.
+   */
+  const meetSite = async (from: Open) => {
+    const now = await host.siteOpen(from.figure.key)
+    const base = await host.editBase(current(now))
+    if (base !== null && base !== from.base.id) {
+      keepDraft(now, base, latest.current)
+      keepDraft(from.figure, from.base.id, null)
+    }
+    await show(now, true)
+    keepOnSite(now)
+    setMessages([{ text: copy.siteChanged, bad: true }])
+  }
+
   /** What of `outcomes` was not done, by the piece it was for. */
   const skipped = (outcomes: Outcome[], steps: Step[]): Message[] => outcomes.flatMap((outcome, index) => {
     if (outcome.status !== 'skipped') return []
@@ -273,12 +325,25 @@ export function App({ host }: { host: StudioHost }) {
   const save = () => run('saving', async () => {
     const record = await recordNow()
     if (!opened || !record) return null
-    const { figure, outcomes } = await host.save(opened.figure.key, record)
-    setFigures(await host.figures())
+    const onSite = opened.figure.site !== undefined
+    if (onSite && site.state === 'there') {
+      const kinds = lacking(record.steps, site.shown.accepted)
+      if (kinds.length > 0) return setMessages([{ text: copy.siteLacks(kinds.map(kind => copy.siteEdits[kind] ?? kind).join(copy.comma)), bad: true }]), null
+    }
+    let saved
+    try {
+      saved = await host.save(opened.figure.key, opened.shown.id, record)
+    } catch (error) {
+      if (saidBy(error) !== 'site-changed') throw error
+      return await meetSite(opened), null
+    }
+    const { figure, outcomes } = saved
+    if (onSite) keepOnSite(figure)
+    else setFigures(await host.figures())
     const next = await show(figure, false)
     const left = skipped(outcomes, record.steps)
     if (next) setLeftOut(all => ({ ...all, [next.shown.id]: left.map(message => message.text) }))
-    setMessages([{ text: copy.saved(shownIndex(figure) + 1), good: true }, ...left])
+    setMessages([{ text: onSite ? copy.savedToSite : copy.saved(shownIndex(figure) + 1), good: true }, ...left])
     return next
   })
 
@@ -589,7 +654,8 @@ export function App({ host }: { host: StudioHost }) {
         ...bodyReferences(opened.base.playback).map(name => ({ target: name, name: copy.hair[name] ?? name })),
       ]
     : []
-  const version = opened ? shownIndex(opened.figure) + 1 : 0
+  const version = opened ? versionName(opened.figure, shownIndex(opened.figure)) : ''
+  const name = opened ? nameOf(opened.figure) : 'Figure Studio'
   const inTool = tool === 'brush' || tool === 'add' || tool === 'joint'
 
   return (
@@ -597,8 +663,8 @@ export function App({ host }: { host: StudioHost }) {
       <header className="top" data-tauri-drag-region>
         <div data-tauri-drag-region>
           <IconButton icon="left" name={copy.foldLeft} command="left" pressed={panels.left} tipAt="start" onClick={panels.toggleLeft} />
-          <h1 data-tauri-drag-region>{opened?.figure.name ?? 'Figure Studio'}</h1>
-          {opened && <span className="hint" data-tauri-drag-region>{copy.versionLabel(version)}</span>}
+          <h1 data-tauri-drag-region>{name}</h1>
+          {opened && <span className="hint" data-tauri-drag-region>{version}</span>}
           {dirty && <span className="unsaved" data-tauri-drag-region>{copy.unsaved}</span>}
         </div>
         <div data-tauri-drag-region>
@@ -631,8 +697,8 @@ export function App({ host }: { host: StudioHost }) {
               <Button quiet tip={copy.healthTip} disabled={!free} onClick={() => setSheet('health')}>{copy.health}</Button>
               <Button tip={copy.exportTip} command="export" disabled={!free} onClick={openExport}>{copy.exportShort}</Button>
               {opened.editable && (
-                <Button main={dirty && !inTool} tip={copy.saveTip} command="save" busy={busy === 'saving'} disabled={!free || !dirty} onClick={() => void save()}>
-                  {busy === 'saving' ? copy.saving : dirty ? copy.saveAs(opened.figure.versions.length + 1) : copy.save}
+                <Button main={dirty && !inTool} tip={opened.figure.site ? copy.saveToSiteTip : copy.saveTip} command="save" busy={busy === 'saving'} disabled={!free || !dirty} onClick={() => void save()}>
+                  {busy === 'saving' ? copy.saving : opened.figure.site ? copy.saveToSite : dirty ? copy.saveAs(opened.figure.versions.length + 1) : copy.save}
                 </Button>
               )}
             </>
@@ -644,17 +710,21 @@ export function App({ host }: { host: StudioHost }) {
       {panels.left && (
         <Library
           figures={figures}
+          site={site}
           opened={opened?.figure ?? null}
           hasDraft={figure => (figure.key === opened?.figure.key ? dirty : hasDraft(figure))}
           busy={!free}
           onOpen={openPackage}
-          onShow={figure => { if (figure.key !== opened?.figure.key) void run('working', () => show(figure, true)) }}
+          onShow={figure => { if (figure.site || figure.key !== opened?.figure.key) void openFigure(figure) }}
           onVersion={id => void run('working', async () => {
             if (!opened) return
-            const figure = await host.useVersion(opened.figure.key, id)
-            setFigures(await host.figures())
+            const figure = await host.useVersion(opened.figure.key, opened.shown.id, id)
+            if (figure.site) keepOnSite(figure)
+            else setFigures(await host.figures())
             await show(figure, false)
           })}
+          onSite={() => setSheet('site')}
+          onRefresh={() => void lookAtSite().catch(fail)}
         />
       )}
 
@@ -847,20 +917,49 @@ export function App({ host }: { host: StudioHost }) {
       )}
       {dropping !== null && <div className="dropping">{dropping}</div>}
       {sheet === 'keys' && <ShortcutsSheet onClose={() => setSheet(null)} />}
+      {sheet === 'site' && (
+        <SiteSheet
+          address={site.state === 'none' ? null : site.state === 'there' ? site.shown.url : site.address}
+          problem={site.state === 'failed' ? siteError(site.why) ?? site.why : null}
+          onConnect={async code => {
+            try {
+              setSite({ state: 'there', shown: await host.siteConnect(code) })
+              return null
+            } catch (error) {
+              return siteError(saidBy(error)) ?? copy.failed(saidBy(error))
+            }
+          }}
+          onDisconnect={async () => {
+            try {
+              await host.siteDisconnect()
+              setSite({ state: 'none' })
+              // Its draft stays on this computer, for when it is connected again.
+              if (opened?.figure.site) {
+                setOpened(null)
+                setHistory(startOf(NOTHING))
+                setMessages([])
+              }
+            } catch (error) {
+              fail(error)
+            }
+          }}
+          onClose={() => setSheet(null)}
+        />
+      )}
       {sheet === 'health' && examined && opened && (
         <HealthSheet
-          name={opened.figure.name}
+          name={name}
           playback={examined.playback}
           atlasUrl={examined.atlasUrl}
           skipped={leftOut[examined.id] ?? []}
-          looking={examined === trial ? copy.healthTrial : dirty ? copy.healthUnsaved(version) : copy.versionLabel(version)}
+          looking={examined === trial ? copy.healthTrial : dirty ? copy.healthUnsaved(version) : version}
           onClose={() => setSheet(null)}
         />
       )}
       {sheet === 'export' && opened && (
         <ExportSheet
           host={host}
-          name={opened.figure.name}
+          name={name}
           target={opened.shown}
           held={still ? AT_REST : held}
           version={version}

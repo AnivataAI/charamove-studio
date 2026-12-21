@@ -2,10 +2,10 @@
 //! player's docs/format.md §1.3 lays out, taken over the manifest as it is in its file.
 //!
 //! The server takes the same hash over the manifest after reading it into its own typed form,
-//! which writes some numbers differently (a 32-bit float read back as 64-bit), so a package the
-//! site stored has another id here (checked on a site package: 141c… there, e54a… here). The
-//! studio's packages, and the `editBase` an edit here writes, use the studio's id; bringing them to
-//! the site is a later step, which names them the site's way there.
+//! which writes some numbers differently (a 32-bit float read back as 64-bit), so a package folder
+//! copied from the site can have another id here (checked on a site package: 141c… there, e54a…
+//! here). What a connected site gives (site.rs) is the manifest as it hashed it, which has one id on
+//! both sides; that is checked as it is taken in.
 
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
