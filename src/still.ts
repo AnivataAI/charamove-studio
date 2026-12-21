@@ -22,8 +22,10 @@ export async function drawFigure(manifest: Record<string, unknown>, atlasUrl: st
     await player.loadAtlas(atlasUrl)
     // Held still: a picture is not to be caught in a blink or a breath.
     player.set({ ...driverOf(held), autoBlink: false, idleSway: false, breathing: false })
-    player.setLight(lightOf(held), { immediate: true })
     for (let time = 0; time < SETTLE; time += STEP) player.tick(STEP)
+    // Lit only for the last: light takes the longest to draw.
+    player.setLight(lightOf(held), { immediate: true })
+    player.tick(STEP)
     // Copied before the page draws again: what a WebGL canvas shows is not kept after that.
     const drawn = document.createElement('canvas')
     drawn.width = canvas.width

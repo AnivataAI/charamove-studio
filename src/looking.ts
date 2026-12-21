@@ -42,9 +42,14 @@ export function gesturesOf(playback: Playback): Gestures {
   return { L: of('L'), R: of('R') }
 }
 
-/** Whether `hand` can make `gesture`: both can when either was drawn with it. */
+/** Whether `hand` can make `gesture`: both can when each was drawn with it. */
 export function canGesture(gestures: Gestures, gesture: Held['gesture'], hand: Held['hand']): boolean {
-  return gesture === 'rest' || (hand !== 'R' && gestures.L.includes(gesture)) || (hand !== 'L' && gestures.R.includes(gesture))
+  return gesture === 'rest' || ((hand === 'R' || gestures.L.includes(gesture)) && (hand === 'L' || gestures.R.includes(gesture)))
+}
+
+/** The hand to make `gesture` with: `wanted` where it can; null when neither can. */
+export function handFor(gestures: Gestures, gesture: Held['gesture'], wanted: Held['hand']): Held['hand'] | null {
+  return [wanted, 'both', 'L', 'R'].find((hand): hand is Held['hand'] => canGesture(gestures, gesture, hand as Held['hand'])) ?? null
 }
 
 /** `held` as a figure drawn with `gestures` can be: a gesture it has not is not held. */
@@ -95,7 +100,10 @@ export function driverOf(held: Held): Partial<Anime25DDriver> {
 export function tourOf(gestures: Gestures): readonly Held[] {
   return [
     ...POSES.slice(1).map(pose => ({ ...AT_REST, pose })),
-    ...ARM_VARIANT_GESTURES.filter(gesture => canGesture(gestures, gesture, 'both')).map(gesture => ({ ...AT_REST, gesture })),
+    ...ARM_VARIANT_GESTURES.flatMap(gesture => {
+      const hand = handFor(gestures, gesture, 'both')
+      return hand ? [{ ...AT_REST, gesture, hand }] : []
+    }),
     ...FACES.slice(1).map(face => ({ ...AT_REST, face })),
     ...MOUTHS.slice(1).map(mouth => ({ ...AT_REST, mouth })),
   ]

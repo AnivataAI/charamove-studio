@@ -8,7 +8,7 @@ import { Icon } from './Icon'
 export function Start({ any, busy, onOpen }: { any: boolean, busy: boolean, onOpen: () => void }) {
   return (
     <main className="stage empty">
-      <div className="start">
+      <div className="start-page">
         <h2>{any ? copy.startPick : copy.startTitle}</h2>
         <p className="hint">{copy.startHow}</p>
         <div><Button main busy={busy} onClick={onOpen}>{copy.openLong}</Button><Caps command="open" /></div>

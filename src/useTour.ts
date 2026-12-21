@@ -7,6 +7,8 @@ import { AT_REST } from './looking'
 
 /** How long (ms) each is held. */
 const EACH = 1100
+/** The same for a gesture, and for what comes after one: an arm goes down before anything else is made with it. */
+const WITH_ARMS = 2600
 
 /** `stops`: what is gone through. `on`: whether `figure` can be looked over now; when that ends mid-way, or another figure is opened, she is at rest again. */
 export function useTour(stops: readonly Held[], on: boolean, figure: string | undefined, setHeld: Dispatch<SetStateAction<Held>>, shake: () => void) {
@@ -29,7 +31,8 @@ export function useTour(stops: readonly Held[], on: boolean, figure: string | un
       return shake()
     }
     setHeld(held => ({ ...stops[at], wind: held.wind, light: held.light }))
-    const wait = setTimeout(() => setAt(at + 1), EACH)
+    const arms = stops[at].gesture !== 'rest' || (at > 0 && stops[at - 1].gesture !== 'rest')
+    const wait = setTimeout(() => setAt(at + 1), arms ? WITH_ARMS : EACH)
     return () => clearTimeout(wait)
   }, [at, stops, on, figure, setHeld, shake])
   /** Stops at the one shown, to look at it. */

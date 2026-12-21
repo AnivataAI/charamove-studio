@@ -3,7 +3,7 @@
 import type { Gestures, Held } from './looking'
 import { Button, Link, Segments } from './controls'
 import { copy } from './copy'
-import { AT_REST, canGesture, FACES, GESTURES, HANDS, isAtRest, LIGHTS, MOUTHS, POSES } from './looking'
+import { AT_REST, canGesture, FACES, GESTURES, handFor, HANDS, isAtRest, LIGHTS, MOUTHS, POSES } from './looking'
 
 export function Bench({ held, gestures, stops, touring, onHold, onShake, onTour }: {
   held: Held
@@ -18,7 +18,7 @@ export function Bench({ held, gestures, stops, touring, onHold, onShake, onTour 
   onTour: () => void
 }) {
   const hold = (next: Partial<Held>) => onHold({ ...held, ...next })
-  const made = GESTURES.filter(gesture => canGesture(gestures, gesture, 'both'))
+  const made = GESTURES.filter(gesture => handFor(gestures, gesture, 'both'))
   return (
     <div className="float bench" role="group" aria-label={copy.bench}>
       <div className="bench-row">
@@ -31,7 +31,7 @@ export function Bench({ held, gestures, stops, touring, onHold, onShake, onTour 
           ? (
               <div className="bench-hands">
                 {/* One the chosen hand was not drawn with is made with the hand that was. */}
-                <Segments name={copy.gestureName} value={held.gesture} choices={made.map(value => ({ value, name: copy.gestures[value] }))} onPick={gesture => hold({ gesture, hand: canGesture(gestures, gesture, held.hand) ? held.hand : 'both' })} />
+                <Segments name={copy.gestureName} value={held.gesture} choices={made.map(value => ({ value, name: copy.gestures[value] }))} onPick={gesture => hold({ gesture, hand: handFor(gestures, gesture, held.hand) ?? held.hand })} />
                 <Segments name={copy.handName} value={held.hand} choices={HANDS.map(value => ({ value, name: copy.hands[value], disabled: held.gesture === 'rest' || !canGesture(gestures, held.gesture, value) }))} onPick={hand => hold({ hand })} />
               </div>
             )
