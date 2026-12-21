@@ -1,6 +1,6 @@
 // Colours for the hue slider: what a piece's own colour becomes at each hue, as the preview turns it.
 
-import type { Tint } from './edits'
+import type { Recolor, Tint } from './edits'
 
 export type Rgb = [number, number, number]
 
@@ -56,14 +56,29 @@ export function tintFactors({ color, strength }: Tint): Rgb {
   return [factor(1), factor(3), factor(5)]
 }
 
-/** Lightness (−100…100, toward white or black), then a tint, as an SVG colour matrix: near what the player draws. */
-export function lightAndTint(lightness: number, tint?: Tint): string {
-  const toward = Math.abs(lightness) / 100
-  const lift = lightness > 0 ? toward : 0
-  const rows = (tint ? tintFactors(tint) : [1, 1, 1]).map((factor, at) => {
-    const row = [0, 0, 0, 0, factor * lift]
-    row[at] = factor * (1 - toward)
-    return row.map(value => value.toFixed(4)).join(' ')
-  })
-  return `${rows.join('  ')}  0 0 0 1 0`
+/** `value` (0…1) moved `percent` of the way toward 1, or toward 0 when negative. */
+function toward(value: number, percent: number): number {
+  return percent >= 0 ? value + (1 - value) * percent / 100 : value * (1 + percent / 100)
+}
+
+/** A pixel's straight colour as a `recolor` step leaves it: the edit program's own sum (docs/edit-record.md §4.2). */
+export function recoloured(colour: Rgb, { hue, saturation, lightness, tint }: Recolor): Rgb {
+  const [r, g, b] = colour.map(value => value / 255)
+  const [max, min] = [Math.max(r, g, b), Math.min(r, g, b)]
+  const [middle, spread] = [(max + min) / 2, max - min]
+  const l = toward(middle, lightness)
+  const s = spread === 0 ? 0 : toward(spread / (middle > 0.5 ? 2 - max - min : max + min), saturation)
+  let shifted: Rgb = [l, l, l]
+  if (s > 0) {
+    const turn = (max === r ? (g - b) / spread : max === g ? (b - r) / spread + 2 : (r - g) / spread + 4) / 6 + hue / 360
+    const q = l < 0.5 ? l * (1 + s) : l + s - l * s
+    const p = 2 * l - q
+    const channel = (at: number) => {
+      const t = at - Math.floor(at)
+      return t < 1 / 6 ? p + (q - p) * 6 * t : t < 0.5 ? q : t < 2 / 3 ? p + (q - p) * (2 / 3 - t) * 6 : p
+    }
+    shifted = [channel(turn + 1 / 3), channel(turn), channel(turn - 1 / 3)]
+  }
+  const factors = tint ? tintFactors(tint) : [1, 1, 1]
+  return shifted.map((value, at) => Math.min(255, Math.max(0, Math.round(value * factors[at] * 255)))) as Rgb
 }

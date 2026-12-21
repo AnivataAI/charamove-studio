@@ -91,13 +91,15 @@ export function lookOf(playback: Playback, atlasUrl: string, layers: readonly st
 }
 
 /** Draws a piece, fitted, on `canvas` as a square of `size` CSS pixels. */
-export async function paintPiece(canvas: HTMLCanvasElement, playback: Playback, atlasUrl: string, layers: readonly string[], size: number, gone: () => boolean): Promise<void> {
+export async function paintPiece(canvas: HTMLCanvasElement, playback: Playback, atlasUrl: string, layers: readonly string[], size: number, gone: () => boolean): Promise<ImageData | null> {
   const [image, look] = await Promise.all([atlasOf(atlasUrl).image, lookOf(playback, atlasUrl, layers)])
-  if (gone() || !look) return
-  const wide = size * (window.devicePixelRatio || 1)
+  if (gone() || !look) return null
+  const wide = Math.round(size * (window.devicePixelRatio || 1))
   canvas.width = wide
   canvas.height = wide
-  const context = canvas.getContext('2d')
+  const context = canvas.getContext('2d', { willReadFrequently: true })
   const { x, y, w, h } = look.box
-  if (context) draw(context, image, placed(playback, layers), wide, wide / Math.max(w, h), x + w / 2, y + h / 2)
+  if (!context) return null
+  draw(context, image, placed(playback, layers), wide, wide / Math.max(w, h), x + w / 2, y + h / 2)
+  return context.getImageData(0, 0, wide, wide)
 }

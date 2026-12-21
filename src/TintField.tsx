@@ -6,7 +6,7 @@ import { copy } from './copy'
 
 const COLOURS = Object.keys(copy.tints)
 
-/** What a colour of one's own starts from: put as soon as the well is opened, as taking the one offered is no change to it. */
+/** What a colour of one's own starts from. Nothing is dyed until one is taken. */
 const OWN = '#c8b4dc'
 
 export function TintField({ tint, onChange }: { tint: Tint | undefined, onChange: (tint: Tint | undefined, key?: string) => void }) {
@@ -22,7 +22,7 @@ export function TintField({ tint, onChange }: { tint: Tint | undefined, onChange
             <button key={color} type="button" className="swatch" style={{ background: color }} title={copy.tints[color]} aria-label={copy.tints[color]} aria-pressed={tint?.color === color} onClick={() => dye(color)} />
           ))}
           <label className={own ? 'swatch own chosen' : 'swatch own'} style={own ? { background: tint.color } : undefined} title={copy.tintOwn}>
-            <input type="color" aria-label={copy.tintOwn} value={tint?.color ?? OWN} onClick={() => { if (!tint) dye(OWN, 'tint') }} onChange={event => dye(event.target.value, 'tint')} />
+            <input type="color" aria-label={copy.tintOwn} value={tint?.color ?? OWN} onChange={event => dye(event.target.value, 'tint')} />
           </label>
         </div>
       </div>
