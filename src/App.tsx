@@ -74,8 +74,9 @@ const NOT_A_PACKAGE = 'not-a-package'
 
 /** What a path dropped on the window is: a package (its folder, manifest or atlas) or a picture to add. */
 function dropKind(path: string): 'package' | 'picture' {
-  const name = path.split(/[\\/]/).pop()!.toLowerCase()
-  const extension = name.includes('.') ? name.split('.').pop()! : ''
+  const name = path.split(/[\\/]/).pop()!
+  const extension = name.includes('.') ? name.split('.').pop()!.toLowerCase() : ''
+  // The atlas by its own name, as the shell takes it.
   return PICTURES.includes(extension) && name !== 'atlas.png' ? 'picture' : 'package'
 }
 
@@ -138,7 +139,7 @@ export function App({ host }: { host: StudioHost }) {
 
   // An unsaved draft stays on this computer until it is saved or discarded.
   useEffect(() => {
-    if (!opened?.editable || keepDraft(opened.figure, opened.base.id, dirty ? draft : null)) return
+    if (!opened?.editable || keepDraft(opened.figure, opened.base.id, dirty ? draft : null) || !dirty) return
     setMessages(messages => (messages.some(message => message.text === copy.draftNotKept) ? messages : [...messages, { text: copy.draftNotKept, bad: true }]))
   }, [opened, draft, dirty])
 

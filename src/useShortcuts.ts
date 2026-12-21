@@ -16,8 +16,8 @@ function isOwn(event: KeyboardEvent, command: Command): boolean {
     const type = field instanceof HTMLInputElement ? field.type : field.tagName
     if (type === 'range') return command === 'nudge' || command === 'previous' || command === 'next'
     if (type === 'checkbox' || type === 'radio') return command === 'nudge' || command === 'previous' || command === 'next'
-    // A list: its own arrows and letters, no undo of its own.
-    if (field instanceof HTMLSelectElement) return isPlain(command) && command !== 'done'
+    // A list: its own arrows, letters and Return; no undo of its own.
+    if (field instanceof HTMLSelectElement) return isPlain(command)
     // Typing: its own letters and its own undo; Return only in a box of several lines.
     if (command === 'done') return field instanceof HTMLTextAreaElement
     return isPlain(command) || command === 'undo' || command === 'redo'

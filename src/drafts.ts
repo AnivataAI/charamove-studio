@@ -35,7 +35,13 @@ export function keepDraft(figure: Figure, base: string, draft: Draft | null): bo
     keep()
     return true
   } catch {
-    // Storage full or off: the draft lives only while the window is open.
+    // Storage full or off: the draft lives only while the window is open, and an older one kept is
+    // not picked up next time as if it were the latest.
+    try {
+      localStorage.removeItem(draftKey(figure, base))
+    } catch {
+      // Nothing kept.
+    }
     return false
   }
 }
