@@ -9,6 +9,7 @@ import type { ExportTarget } from './ExportSheet'
 import type { Dropped, Figure, Outcome, StudioHost } from './host'
 import type { Command } from './keys'
 import type { Point } from './skeleton'
+import type { Shape } from './shape'
 import type { Stroke } from './strokes'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -31,6 +32,7 @@ import { rowName } from './names'
 import { listed, PickPanel } from './PickPanel'
 import { useLook } from './PieceThumb'
 import { keepPortrait, portraitOf } from './portraits'
+import { drawShape, shaped } from './shape'
 import { ShortcutsSheet } from './ShortcutsSheet'
 import { bodyOf, hasAnchors, placeMissing, skeletonOf } from './skeleton'
 import { Guide, Start } from './Start'
@@ -138,6 +140,9 @@ export function App({ host }: { host: StudioHost }) {
   /** The latest draft, for work that ends after it may have changed. */
   const latest = useRef(draft)
   latest.current = draft
+  /** The figure open, for the same. */
+  const figureNow = useRef<string | undefined>(undefined)
+  figureNow.current = opened?.figure.key
 
   // An unsaved draft stays on this computer until it is saved or discarded.
   useEffect(() => {
@@ -326,6 +331,22 @@ export function App({ host }: { host: StudioHost }) {
     const [taken, manifest] = await Promise.all([host.takePiece(current(from), target), host.manifest(current(from))])
     addPiece(added => pieceFromFigure(opened.base.playback, added, manifest.anime25dPlayback as Playback, taken, name))
   })
+
+  /** The latest drawing asked for: an earlier one done after it is not put. */
+  const reshaping = useRef(0)
+  const reshape = async (target: string, shape: Shape, key?: string) => {
+    const mine = ++reshaping.current
+    const from = opened?.figure.key
+    try {
+      const drawn = await drawShape(host, shape)
+      if (mine !== reshaping.current || figureNow.current !== from) return true
+      setAdded(added => added.map(piece => (piece.target === target ? shaped(piece, shape, drawn) : piece)), key && `${target} ${key}`)
+      return true
+    } catch (error) {
+      fail(error)
+      return false
+    }
+  }
 
   const movePiece = useCallback((target: string, dx: number, dy: number) => edit(draft => ({
     ...draft,
@@ -664,9 +685,10 @@ export function App({ host }: { host: StudioHost }) {
                           if (was === selectedAdded) setSelectedAdded(next.target)
                         }}
                         onDrop={target => setAdded(added => added.filter(piece => piece.target !== target))}
-                        onSize={(target, width, height) => setHistory(history => throughout(history, draft => ({
+                        onShape={reshape}
+                        onSize={(image, width, height) => setHistory(history => throughout(history, draft => ({
                           ...draft,
-                          added: draft.added?.map(piece => (piece.target === target ? { ...piece, width, height } : piece)),
+                          added: draft.added?.map(piece => (piece.image === image ? { ...piece, width, height } : piece)),
                         })))}
                         onError={fail}
                         onDone={() => take('pick')}

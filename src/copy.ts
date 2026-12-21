@@ -157,6 +157,10 @@ const zh = {
   } as Record<string, string>,
   position: '位置',
   positionUnit: '画布像素',
+  shape: '大小和方向',
+  scale: '大小',
+  rotate: '角度',
+  flip: '左右翻转',
   // Joints
   jointName: (name: string) => {
     const part = ({ nose: '鼻子', eye: '眼睛', ear: '耳朵', shoulder: '肩', elbow: '手肘', wrist: '手腕', hip: '胯', knee: '膝盖', ankle: '脚踝', bigToe: '大脚趾', smallToe: '小脚趾', heel: '脚跟' } as Record<string, string>)[name === 'nose' ? name : name.slice(0, -1)] ?? name
@@ -387,6 +391,10 @@ const ja: Copy = {
   },
   position: '位置',
   positionUnit: 'キャンバスのピクセル',
+  shape: '大きさと向き',
+  scale: '大きさ',
+  rotate: '角度',
+  flip: '左右反転',
   jointName: name => {
     const part = ({ nose: '鼻', eye: '目', ear: '耳', shoulder: '肩', elbow: '肘', wrist: '手首', hip: '腰', knee: '膝', ankle: '足首', bigToe: '親指', smallToe: '小指', heel: 'かかと' } as Record<string, string>)[name === 'nose' ? name : name.slice(0, -1)] ?? name
     return name === 'nose' ? part : `${part}（画面の${name.endsWith('L') ? '左' : '右'}）`
@@ -610,6 +618,10 @@ const en: Copy = {
   },
   position: 'Position',
   positionUnit: 'canvas pixels',
+  shape: 'Size and direction',
+  scale: 'Size',
+  rotate: 'Angle',
+  flip: 'Mirror',
   jointName: name => {
     const part = ({ nose: 'Nose', eye: 'Eye', ear: 'Ear', shoulder: 'Shoulder', elbow: 'Elbow', wrist: 'Wrist', hip: 'Hip', knee: 'Knee', ankle: 'Ankle', bigToe: 'Big toe', smallToe: 'Small toe', heel: 'Heel' } as Record<string, string>)[name === 'nose' ? name : name.slice(0, -1)] ?? name
     return name === 'nose' ? part : `${part} (picture ${name.endsWith('L') ? 'left' : 'right'})`
