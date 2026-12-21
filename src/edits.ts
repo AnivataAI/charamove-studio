@@ -425,6 +425,17 @@ export function mountTarget(mount: string, playback: Playback): string | undefin
   return undefined
 }
 
+/** Parts of the body a piece may be placed in front of or behind, besides the other pieces. */
+const BODY_REFERENCES = ['front-hair', 'back-hair', 'face', 'neck']
+
+/**
+ * The body parts `playback` has, as an `order` step names them (docs/edit-record.md §2): by the
+ * layer's name or its role, as the import cuts the front hair into locks (`front-hair-1`, …) of one role.
+ */
+export function bodyReferences(playback: Playback): string[] {
+  return BODY_REFERENCES.filter(name => playback.layers.some(layer => layer.name === name || layer.role === name))
+}
+
 /** Where a piece of `kind` is worn unless one says otherwise. */
 export function defaultMount(kind: AddedClass, playback: Playback): string | undefined {
   const fits = mountsFor(kind, playback)

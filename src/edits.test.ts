@@ -1,7 +1,7 @@
 import type { Playback } from './edits.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { defaultMount, draftFrom, mountTarget, moved, motionFor, mountsFor, newPieceId, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, stiffer, withChange } from './edits.ts'
+import { bodyReferences, defaultMount, draftFrom, mountTarget, moved, motionFor, mountsFor, newPieceId, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, stiffer, withChange } from './edits.ts'
 
 /** A package split the old way, as the site's figures are today. */
 const coarse: Playback = {
@@ -221,4 +221,10 @@ test('mounts follow the class and the layers the figure has; new ids are free an
   const swinging = { ...first, x: 10, y: 20, motion: { motion: 'sway' as const, anchor: [15, 20] as [number, number], bone: 'head', material: 'cloth', stiffness: 0.5, weight: 0.5 } }
   assert.deepEqual(moved(swinging, 5, -30).motion?.anchor, [20, -10], 'the anchor moves with the piece')
   assert.equal(moved(swinging, 1e9, 0).x, 16384)
+})
+
+test('a piece can be placed against the front hair, in one layer or cut into locks', () => {
+  assert.deepEqual(bodyReferences(coarse), ['back-hair', 'face'])
+  const locks: Playback = { version: 9, layers: [{ name: 'front-hair-1', role: 'front-hair' }, { name: 'front-hair-2', role: 'front-hair' }, { name: 'neck', role: 'neck' }] }
+  assert.deepEqual(bodyReferences(locks), ['front-hair', 'neck'])
 })

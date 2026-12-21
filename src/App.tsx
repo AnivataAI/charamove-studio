@@ -6,7 +6,7 @@ import type { Figure, Outcome, StudioHost } from './host'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { copy } from './copy'
-import { draftFrom, JOINTS, moved, NO_SHIFT, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, withChange } from './edits'
+import { bodyReferences, draftFrom, JOINTS, moved, NO_SHIFT, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, withChange } from './edits'
 import { FigureStage } from './FigureStage'
 import type { BrushTool } from './Brush'
 import { AddedPieces } from './AddedPieces'
@@ -37,9 +37,6 @@ interface Open {
   base: Loaded
   editable: boolean
 }
-
-/** Layers a piece may be placed in front of or behind, besides the pieces themselves. */
-const BODY_REFERENCES = ['front-hair', 'back-hair', 'face', 'neck']
 
 export function rowName(row: PieceRow): string {
   const name = row.label ?? copy.roles[row.role]
@@ -303,8 +300,7 @@ export function App({ host }: { host: StudioHost }) {
   const references = chosen && opened
     ? [
         ...rows.filter(row => row.target !== chosen.target).map(row => ({ target: row.target, name: rowName(row) })),
-        ...BODY_REFERENCES.filter(name => opened.base.playback.layers.some(layer => layer.name === name))
-          .map(name => ({ target: name, name: copy.hair[name] ?? name })),
+        ...bodyReferences(opened.base.playback).map(name => ({ target: name, name: copy.hair[name] ?? name })),
       ]
     : []
 
