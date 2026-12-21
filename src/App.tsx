@@ -361,7 +361,8 @@ export function App({ host }: { host: StudioHost }) {
               }))
             } : undefined}
             onError={fail}
-            overlay={brushTool && opened && showing === 'draft' && !uiBusy
+            // Not taken away while a piece is fetched: what is painted lives in it.
+            overlay={brushTool && opened && showing === 'draft' && !busy && !exportBusy
               ? <BrushOverlay mask={brushMask} size={maskSize(opened.base.playback)} tool={brushTool} onPainted={() => setPainted(count => count + 1)} />
               : jointsOpen && opened && showing === 'draft' && !uiBusy
                 ? <JointsOverlay size={maskSize(opened.base.playback).exact} at={{ ...skeleton, ...draft.joints }} moved={new Set(Object.keys(draft.joints ?? {}))} onMove={putJoint} />
@@ -544,7 +545,7 @@ export function App({ host }: { host: StudioHost }) {
               <button type="button" disabled={uiBusy || !dirty || showing === 'trial' || brushTool !== null} onClick={tryIt}>{trying ? copy.trying : copy.tryIt}</button>
               <button type="button" disabled={uiBusy || !dirty || brushTool !== null} onClick={discard}>{copy.discard}</button>
               <button type="button" disabled={uiBusy || shownIndex(opened.figure) === 0 || brushTool !== null} onClick={stepBack}>{copy.stepBack}</button>
-              <button type="button" disabled={uiBusy} onClick={exportPackage}>{copy.exportPackage}</button>
+              <button type="button" disabled={uiBusy || brushTool !== null} onClick={exportPackage}>{copy.exportPackage}</button>
               <button type="button" disabled={uiBusy || engineExportOpen || brushTool !== null} onClick={() => setEngineExportOpen(true)}>{copy.engineExport}</button>
             </div>
             {engineExportOpen && (
