@@ -223,6 +223,7 @@ impl Site {
         }
         let manifest: Value = serde_json::from_slice(&library.manifest(&current)?).map_err(|error| error.to_string())?;
         let record = manifest.pointer("/anime25dPlayback/editRecord").cloned();
+        let mut lacks = false;
         // A record this studio cannot read is one it cannot save either; she can still be looked at.
         if let Some(record) = record.and_then(|record| serde_json::from_value::<EditRecord>(record).ok()) {
             for hash in record.images() {
@@ -232,10 +233,12 @@ impl Site {
                 match there(self.ask(&link, Ask::Get, &format!("{RIG}/edit-images/{hash}")))? {
                     Some(png) => library.keep_known_image(hash, &png)?,
                     // The site could not make it again either.
-                    None => library.view_only(&current),
+                    None => lacks = true,
                 }
             }
         }
+        // Asked anew each time: a picture that was not to be had once may be there now.
+        library.view_only(&current, lacks);
         let listed: Versions = self.json(&link, &slot.versions)?;
         // Oldest first, as the studio's own; the one she wears is always among the site's.
         let mut versions = listed.versions;

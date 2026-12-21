@@ -216,9 +216,14 @@ impl Library {
         self.away.lock().expect("library lock").iter().find(|figure| figure.key == key).cloned()
     }
 
-    /// Marks package `id` as one to look at, not edit.
-    pub fn view_only(&self, id: &str) {
-        self.view_only.lock().expect("library lock").insert(id.to_owned());
+    /// Whether package `id` is one to look at, not edit.
+    pub fn view_only(&self, id: &str, only: bool) {
+        let mut kept = self.view_only.lock().expect("library lock");
+        if only {
+            kept.insert(id.to_owned());
+        } else {
+            kept.remove(id);
+        }
     }
 
     pub fn has_package(&self, id: &str) -> bool {

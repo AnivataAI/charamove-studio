@@ -337,10 +337,14 @@ fn a_figure_whose_base_the_site_lacks_is_looked_at_not_edited() {
     let redrawn = record(json!([{ "op": "replace", "target": "earwear", "of": put.of, "image": hash }]));
     home.there.lock().unwrap().packages.insert(first.clone(), home.library.manifest(&first).map(|m| (m, home.library.atlas(&first).unwrap())).unwrap());
     let (third, _) = home.site.save(&home.library, &key, &second, &redrawn).unwrap();
-    home.there.lock().unwrap().images.clear();
+    let images = std::mem::take(&mut home.there.lock().unwrap().images);
     let bare = Library::open(home.dir.path().join("bare")).unwrap();
     assert_eq!(home.site.open(&bare, &key).unwrap().current(), third.current());
     assert_eq!(bare.base_of(third.current()).unwrap(), None);
+    // Once it has it again, she can be edited.
+    home.there.lock().unwrap().images = images;
+    home.site.open(&bare, &key).unwrap();
+    assert_eq!(bare.base_of(third.current()).unwrap(), Some(first));
 }
 
 #[test]

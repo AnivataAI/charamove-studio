@@ -22,6 +22,7 @@ export function Library({ figures, site, opened, hasDraft, busy, onOpen, onShow,
   onRefresh: () => void
 }) {
   const row = (figure: Figure, ...said: (string | false)[]) => {
+    const about = [...said, hasDraft(figure) && copy.hasDraft].filter(Boolean).join(' · ')
     const portrait = portraitOf(current(figure))
     return (
       <li key={figure.key}>
@@ -29,7 +30,7 @@ export function Library({ figures, site, opened, hasDraft, busy, onOpen, onShow,
           <span className="portrait" style={portrait ? { backgroundImage: `url(${portrait})` } : undefined} aria-hidden />
           <span className="name">
             {nameOf(figure)}
-            <small>{[...said, hasDraft(figure) && copy.hasDraft].filter(Boolean).join(' · ')}</small>
+            {about && <small>{about}</small>}
           </span>
         </button>
       </li>
