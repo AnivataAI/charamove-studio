@@ -78,30 +78,32 @@ export interface Choice<T extends string> {
   busy?: boolean
 }
 
-/** Two or three to go back and forth between. */
 /** A segment's padding, both sides, as studio.css gives it. */
 const SEGMENT_PADDING = 16
 
+/** A few to choose one of, in a strip: on one line when they fit, else in even rows. */
 export function Segments<T extends string>({ name, value, choices, onPick }: { name: string, value: T, choices: readonly Choice<T>[], onPick: (value: T) => void }) {
   const strip = useRef<HTMLDivElement>(null)
   const [folded, setFolded] = useState(false)
-  // All on one line when they fit; else in even rows, none left on its own.
+  // Measured by the words, which folding does not change: the strip and each word are watched, as
+  // a word grows when it is chosen (heavier) or busy. A pixel to spare for widths that are not whole.
   useLayoutEffect(() => {
     const element = strip.current
     if (!element) return
+    const labels = [...element.querySelectorAll<HTMLElement>(':scope > button > .label')]
     const measure = () => {
-      const buttons = [...element.children] as HTMLElement[]
       const gap = 2
-      const needed = buttons.reduce((sum, button) => sum + (button.firstElementChild as HTMLElement | null ?? button).scrollWidth + SEGMENT_PADDING, 0) + gap * (buttons.length - 1) + 4
-      setFolded(needed > element.clientWidth)
+      const needed = labels.reduce((sum, label) => sum + label.getBoundingClientRect().width + SEGMENT_PADDING, 0) + gap * (labels.length - 1) + 4
+      setFolded(needed > element.getBoundingClientRect().width + 1)
     }
     measure()
     const watch = new ResizeObserver(measure)
     watch.observe(element)
+    for (const label of labels) watch.observe(label)
     return () => watch.disconnect()
-  }, [choices])
+  }, [choices.length])
   return (
-    <div ref={strip} className={folded ? 'segments folded' : 'segments'} role="group" aria-label={name} style={{ '--across': Math.ceil(choices.length / 2) } as CSSProperties}>
+    <div ref={strip} className={folded ? 'segments folded' : 'segments'} role="group" aria-label={name} style={{ '--across': choices.length === 3 ? 1 : Math.ceil(choices.length / 2) } as CSSProperties}>
       {choices.map(choice => (
         <button key={choice.value} type="button" aria-pressed={choice.value === value} disabled={choice.disabled || choice.busy} onClick={() => onPick(choice.value)}>
           <span className="label">
