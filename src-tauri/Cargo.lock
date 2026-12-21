@@ -2143,7 +2143,7 @@ dependencies = [
 [[package]]
 name = "myriad-figure-edit"
 version = "0.1.0"
-source = "git+https://github.com/Myriad-You/myriad-figure-player?rev=8d1be11#8d1be1128201c026e60e5a2a08c3ce6a116957aa"
+source = "git+https://github.com/Myriad-You/myriad-figure-player?rev=60de47f59da3707b53005c87ca9c11d798a1d5db#60de47f59da3707b53005c87ca9c11d798a1d5db"
 dependencies = [
  "miniz_oxide 0.8.9",
  "png",
@@ -2155,7 +2155,7 @@ dependencies = [
 [[package]]
 name = "myriad-figure-export"
 version = "0.1.0"
-source = "git+https://github.com/Myriad-You/myriad-figure-player?rev=8d1be11#8d1be1128201c026e60e5a2a08c3ce6a116957aa"
+source = "git+https://github.com/Myriad-You/myriad-figure-player?rev=60de47f59da3707b53005c87ca9c11d798a1d5db#60de47f59da3707b53005c87ca9c11d798a1d5db"
 dependencies = [
  "serde",
  "serde_json",
