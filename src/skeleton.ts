@@ -95,3 +95,18 @@ export function placeMissing(name: string, at: Record<string, Point>, body: Body
     Math.round(Math.min(size.height, Math.max(0, by[1] + down))),
   ]
 }
+
+/**
+ * How far a piece taken out of figure `from` moves to sit on `to` as it did there, in canvas pixels:
+ * by the face for one worn on the head, by the neck for one on the body. No move when either does
+ * not say where they are.
+ */
+export function shiftBetween(from: Playback, to: Playback, onHead: boolean): Point {
+  const at = (playback: Playback): Point | null => {
+    const anchors = (playback as { anchors?: { face?: { cx?: unknown, cy?: unknown }, neckPivot?: { x?: unknown, y?: unknown } } }).anchors
+    const [x, y] = onHead ? [anchors?.face?.cx, anchors?.face?.cy] : [anchors?.neckPivot?.x, anchors?.neckPivot?.y]
+    return typeof x === 'number' && typeof y === 'number' ? [x, y] : null
+  }
+  const [a, b] = [at(from), at(to)]
+  return a && b ? [Math.round(b[0] - a[0]), Math.round(b[1] - a[1])] : [0, 0]
+}

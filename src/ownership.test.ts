@@ -1,9 +1,9 @@
 import type { Playback } from './edits.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { paintedPoints, rankSources } from './ownership.ts'
+import { drawnBounds, paintedPoints, rankSources } from './ownership.ts'
 import { draftFrom, recordFrom, sameDraft } from './edits.ts'
-import { bodyOf, placeMissing } from './skeleton.ts'
+import { bodyOf, placeMissing, shiftBetween } from './skeleton.ts'
 
 // A 10×10 atlas: the blouse's cut is its left half, opaque; the fringe's the right half, opaque only in its top row.
 const atlasSize = { width: 10, height: 10 }
@@ -81,4 +81,20 @@ test('on a package with no skeleton, joints are put by its face and the ground, 
   near('shoulderR', 2130, 860, 60)
   near('kneeL', 1540, 2850, 200)
   near('ankleL', 1540, 3765, 150)
+})
+
+test('what a layer draws is found in the clear space around it', () => {
+  const data = new Uint8ClampedArray(6 * 5 * 4)
+  assert.equal(drawnBounds({ width: 6, height: 5, data }), null)
+  data[(1 * 6 + 2) * 4 + 3] = 1
+  data[(3 * 6 + 4) * 4 + 3] = 255
+  assert.deepEqual(drawnBounds({ width: 6, height: 5, data }), { left: 2, top: 1, right: 5, bottom: 4 })
+})
+
+test('a piece taken from another figure moves with the face or the neck it sat by', () => {
+  const from = { layers: [], anchors: { face: { cx: 590, cy: 472 }, neckPivot: { x: 602, y: 743 } } } as Playback
+  const to = { layers: [], anchors: { face: { cx: 1722.4, cy: 442.3 }, neckPivot: { x: 1743.7, y: 798.2 } } } as Playback
+  assert.deepEqual(shiftBetween(from, to, true), [1132, -30])
+  assert.deepEqual(shiftBetween(from, to, false), [1142, 55])
+  assert.deepEqual(shiftBetween({ layers: [] }, to, true), [0, 0])
 })

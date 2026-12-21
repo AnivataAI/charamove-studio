@@ -4,8 +4,11 @@
 
 import type { Playback, Recolor } from './edits'
 import { useEffect, useRef } from 'react'
+import { drawnBounds } from './ownership'
 
 const SIZE = 36
+/** How wide the square a piece's drawn part is looked for in is. */
+const SCAN = 256
 
 /**
  * The atlas the thumbnails are cut from, loaded once for all of a package's rows. Only the one in
@@ -55,19 +58,30 @@ export function PieceThumb({ playback, atlasUrl, layers, recolor, removed }: {
       const top = Math.min(...placed.map(layer => layer.y ?? 0))
       const right = Math.max(...placed.map(layer => (layer.x ?? 0) + layer.w!))
       const bottom = Math.max(...placed.map(layer => (layer.y ?? 0) + layer.h!))
-      const scale = (SIZE * ratio) / Math.max(right - left, bottom - top)
-      const offsetX = (SIZE * ratio - (right - left) * scale) / 2
-      const offsetY = (SIZE * ratio - (bottom - top) * scale) / 2
-      context.clearRect(0, 0, target.width, target.height)
-      for (const layer of placed) {
-        const cut = layer.atlas!
-        context.drawImage(
-          img,
-          cut.x * img.naturalWidth, cut.y * img.naturalHeight, cut.w * img.naturalWidth, cut.h * img.naturalHeight,
-          offsetX + ((layer.x ?? 0) - left) * scale, offsetY + ((layer.y ?? 0) - top) * scale,
-          layer.w! * scale, layer.h! * scale,
-        )
+      /** Draws the layers with the canvas point (`x`, `y`) at the middle of a square `size` wide. */
+      const draw = (to: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, size: number, scale: number, x: number, y: number) => {
+        to.clearRect(0, 0, size, size)
+        for (const layer of placed) {
+          const cut = layer.atlas!
+          to.drawImage(
+            img,
+            cut.x * img.naturalWidth, cut.y * img.naturalHeight, cut.w * img.naturalWidth, cut.h * img.naturalHeight,
+            size / 2 + ((layer.x ?? 0) - x) * scale, size / 2 + ((layer.y ?? 0) - y) * scale,
+            layer.w! * scale, layer.h! * scale,
+          )
+        }
       }
+      // A piece split off a garment keeps the garment's whole rectangle: find what is drawn in it, small, first.
+      const scan = new OffscreenCanvas(SCAN, SCAN).getContext('2d', { willReadFrequently: true })
+      if (!scan) return
+      const [midX, midY] = [(left + right) / 2, (top + bottom) / 2]
+      const whole = SCAN / Math.max(right - left, bottom - top)
+      draw(scan, SCAN, whole, midX, midY)
+      const drawn = drawnBounds(scan.getImageData(0, 0, SCAN, SCAN))
+      if (!drawn) return
+      const size = SIZE * ratio
+      const side = Math.max(drawn.right - drawn.left, drawn.bottom - drawn.top) / whole
+      draw(context, size, size / side, midX + ((drawn.left + drawn.right) / 2 - SCAN / 2) / whole, midY + ((drawn.top + drawn.bottom) / 2 - SCAN / 2) / whole)
     }, () => {})
     return () => { gone = true }
   }, [playback, atlasUrl, layers])

@@ -9,6 +9,7 @@ import { copy } from './copy'
 import { ADDED_CLASSES, addedRow, classOf, defaultMount, mountsFor, mountTarget, moved, newPieceId, pieceRows } from './edits'
 import { current } from './host'
 import { MotionField } from './MotionField'
+import { shiftBetween } from './skeleton'
 
 interface Props {
   host: StudioHost
@@ -80,9 +81,13 @@ export function AddedPieces({ host, playback, figures, added, references, busy, 
           onTake={async (figure, target, name) => {
             setWorking(true)
             try {
-              const taken = await host.takePiece(current(figure), target)
+              const [taken, manifest] = await Promise.all([host.takePiece(current(figure), target), host.manifest(current(figure))])
               const kind = (ADDED_CLASSES as readonly string[]).includes(taken.role) ? taken.role as AddedClass : 'objects'
-              place(taken.image, taken.x, taken.y, kind, taken.label ?? name, taken.mount, taken.motion)
+              // It was drawn for that figure's canvas (docs/edit-record.md §4.8), its motion's anchor too.
+              const onHead = taken.role === 'headwear' || taken.role === 'earwear'
+              const [dx, dy] = shiftBetween(manifest.anime25dPlayback as Playback, playback, onHead)
+              const motion = taken.motion && { ...taken.motion, anchor: [taken.motion.anchor[0] + dx, taken.motion.anchor[1] + dy] as [number, number] }
+              place(taken.image, taken.x + dx, taken.y + dy, kind, taken.label ?? name, taken.mount, motion)
               setTaking(false)
             } catch (error) {
               onError(error)
