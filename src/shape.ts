@@ -4,6 +4,7 @@
 
 import type { Added } from './edits'
 import type { KeptImage, StudioHost } from './host'
+import { pngOf } from './png.ts'
 
 /** How a piece is drawn from the picture it came as. */
 export interface Shape {
@@ -78,9 +79,7 @@ export async function drawShape(host: StudioHost, asked: Shape): Promise<Drawn> 
   context.imageSmoothingQuality = 'high'
   context.setTransform(...matrixOf(shape), bounds.width / 2, bounds.height / 2)
   context.drawImage(source, -width / 2, -height / 2)
-  // Not `toBlob`: it waits until the page is idle, and with a figure moving that is a second or more.
-  const png = Uint8Array.from(atob(drawn.toDataURL('image/png').split(',')[1]), byte => byte.charCodeAt(0))
-  const { image, left, top } = await host.keepPicture(png)
+  const { image, left, top } = await host.keepPicture(pngOf(drawn))
   return { shape, image, middle: [bounds.width / 2 - left, bounds.height / 2 - top] }
 }
 

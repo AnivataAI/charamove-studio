@@ -24,6 +24,7 @@ import { copy } from './copy'
 import { Dock } from './Dock'
 import { hasDraft, keepDraft, leftDraft } from './drafts'
 import { bodyReferences, draftFrom, moved, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, withChange } from './edits'
+import { HealthSheet } from './HealthSheet'
 import { ExportSheet } from './ExportSheet'
 import { FigureStage } from './FigureStage'
 import { changed, redone, settled, startOf, throughout, undone } from './history'
@@ -96,6 +97,8 @@ export function App({ host }: { host: StudioHost }) {
   const [history, setHistory] = useState(() => startOf(NOTHING))
   const draft = history.present
   const [showing, setShowing] = useState<'saved' | 'draft' | 'trial'>('saved')
+  /** What saving or trying left undone, by the package it made. */
+  const [leftOut, setLeftOut] = useState<Record<string, string[]>>({})
   /** The package a trial made, until the draft changes. */
   const [trial, setTrial] = useState<Loaded | null>(null)
   const [tool, setTool] = useState<Tool>('pick')
@@ -112,7 +115,7 @@ export function App({ host }: { host: StudioHost }) {
   const [brush, setBrush] = useState<BrushTool>({ radius: 12, erase: false })
   const [strokes, setStrokes] = useState(() => startOf<readonly Stroke[]>([]))
   const [joint, setJoint] = useState<string | null>(null)
-  const [sheet, setSheet] = useState<'export' | 'keys' | null>(null)
+  const [sheet, setSheet] = useState<'export' | 'health' | 'keys' | null>(null)
   /** What letting go of what is dragged over the window would do. */
   const [dropping, setDropping] = useState<string | null>(null)
   /** Counts portraits taken, so the list shows a new one. */
@@ -269,7 +272,9 @@ export function App({ host }: { host: StudioHost }) {
     const { figure, outcomes } = await host.save(opened.figure.key, record)
     setFigures(await host.figures())
     const next = await show(figure, false)
-    setMessages([{ text: copy.saved(shownIndex(figure) + 1), good: true }, ...skipped(outcomes, record.steps.map(step => step.target))])
+    const left = skipped(outcomes, record.steps.map(step => step.target))
+    if (next) setLeftOut(all => ({ ...all, [next.shown.id]: left.map(message => message.text) }))
+    setMessages([{ text: copy.saved(shownIndex(figure) + 1), good: true }, ...left])
     return next
   })
 
@@ -282,12 +287,20 @@ export function App({ host }: { host: StudioHost }) {
     if (!sameDraft(made, latest.current, rows)) return URL.revokeObjectURL(loaded.atlasUrl)
     setTrial(loaded)
     setShowing('trial')
-    setMessages(skipped(tried.outcomes, record.steps.map(step => step.target)))
+    const left = skipped(tried.outcomes, record.steps.map(step => step.target))
+    setLeftOut(all => ({ ...all, [loaded.id]: left.map(message => message.text) }))
+    setMessages(left)
   })
 
   const look = (at: typeof showing) => {
     if (at === 'trial' && !trial) tryIt()
     else setShowing(at)
+  }
+
+  /** A picture is of one pose: going through them all stops at the one shown. */
+  const openExport = () => {
+    tour.stop()
+    setSheet('export')
   }
 
   const discard = () => {
@@ -404,7 +417,7 @@ export function App({ host }: { host: StudioHost }) {
     if (!free) return false
     if (what === 'open') return void openPackage(), true
     if (!opened) return false
-    if (what === 'export') return setSheet('export'), true
+    if (what === 'export') return openExport(), true
     if (!opened.editable) return false
     switch (what) {
       case 'save':
@@ -476,6 +489,8 @@ export function App({ host }: { host: StudioHost }) {
   useEffect(() => host.onDropped(dropped => onDropped.current(dropped)), [host])
 
   const stagePackage = opened ? (showing === 'trial' && trial ? trial : showing === 'draft' ? opened.base : opened.shown) : null
+  /** What is looked over: the trial while it is shown, else the version. */
+  const examined = opened && (showing === 'trial' && trial ? trial : opened.shown)
   const additions = useAddedPreview(host, draft.added, fail)
   const preview = useMemo(() => (showing === 'draft' ? { ...previewFrom(draft, rows, null), added: additions } : null), [draft, rows, showing, additions])
   const pickable = useCallback((layer: string) => rowOfLayer(rows, layer) !== undefined, [rows])
@@ -563,7 +578,8 @@ export function App({ host }: { host: StudioHost }) {
                   {dirty && <Button quiet tip={copy.discardTip} disabled={!free} onClick={discard}>{copy.discard}</Button>}
                 </>
               )}
-              <Button tip={copy.exportTip} command="export" disabled={!free} onClick={() => setSheet('export')}>{copy.exportShort}</Button>
+              <Button quiet tip={copy.healthTip} disabled={!free} onClick={() => setSheet('health')}>{copy.health}</Button>
+              <Button tip={copy.exportTip} command="export" disabled={!free} onClick={openExport}>{copy.exportShort}</Button>
               {opened.editable && (
                 <Button main={dirty && !inTool} tip={copy.saveTip} command="save" busy={busy === 'saving'} disabled={!free || !dirty} onClick={() => void save()}>
                   {busy === 'saving' ? copy.saving : dirty ? copy.saveAs(opened.figure.versions.length + 1) : copy.save}
@@ -780,11 +796,22 @@ export function App({ host }: { host: StudioHost }) {
       )}
       {dropping !== null && <div className="dropping">{dropping}</div>}
       {sheet === 'keys' && <ShortcutsSheet onClose={() => setSheet(null)} />}
+      {sheet === 'health' && examined && opened && (
+        <HealthSheet
+          name={opened.figure.name}
+          playback={examined.playback}
+          atlasUrl={examined.atlasUrl}
+          skipped={leftOut[examined.id] ?? []}
+          looking={examined === trial ? copy.healthTrial : dirty ? copy.healthUnsaved(version) : copy.versionLabel(version)}
+          onClose={() => setSheet(null)}
+        />
+      )}
       {sheet === 'export' && opened && (
         <ExportSheet
           host={host}
           name={opened.figure.name}
           target={opened.shown}
+          held={still ? AT_REST : held}
           version={version}
           dirty={dirty}
           onSave={async () => (await save())?.shown ?? null}

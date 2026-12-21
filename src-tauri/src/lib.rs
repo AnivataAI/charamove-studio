@@ -116,6 +116,22 @@ async fn export_package(library: Shared<'_>, id: String, dir: PathBuf, name: Str
     blocking(library.inner(), move |library| library.export(&id, &dir, &name)).await
 }
 
+/// Writes a picture of the figure, a PNG the page drew, into a folder under the figure's name. The bytes
+/// are the body; `x-picture` is the folder and the name, a JSON array in ASCII.
+#[tauri::command]
+async fn export_picture(library: Shared<'_>, request: tauri::ipc::Request<'_>) -> Result<PathBuf, String> {
+    let (dir, name): (PathBuf, String) = request
+        .headers()
+        .get("x-picture")
+        .and_then(|value| serde_json::from_slice(value.as_bytes()).ok())
+        .ok_or("missing x-picture header")?;
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("expected raw picture bytes".into());
+    };
+    let bytes = bytes.clone();
+    blocking(library.inner(), move |library| library.export_picture(&dir, &name, &bytes)).await
+}
+
 #[tauri::command]
 async fn begin_bundle_frames(library: Shared<'_>) -> Result<String, String> {
     blocking(library.inner(), |library| library.begin_bundle_frames()).await
@@ -191,6 +207,7 @@ pub fn run() {
             image_rgba,
             take_piece,
             export_package,
+            export_picture,
             begin_bundle_frames,
             write_bundle_frame_file,
             cleanup_bundle_frames,
