@@ -4,7 +4,7 @@
 
 import type { BrushTool } from './Brush'
 import type { Tool } from './Dock'
-import type { Added, Draft, Motion, PieceRow, Playback } from './edits'
+import type { Added, Draft, Motion, PieceRow, Playback, Step } from './edits'
 import type { ExportTarget } from './ExportSheet'
 import type { Dropped, Figure, Outcome, StudioHost } from './host'
 import type { Command } from './keys'
@@ -45,7 +45,8 @@ import { useDrawer } from './useDrawer'
 import { useReshape } from './useReshape'
 import { useShortcuts } from './useShortcuts'
 import type { Ground } from './redraw'
-import { heldIn, keepTaken, layerName, takenOf, takeLayer, withLayer } from './redraw'
+import { heldIn, layerName, takeLayer, withLayer } from './redraw'
+import { keepTaken, takenOf } from './taken'
 import { useTour } from './useTour'
 
 /** A package as the page holds it. */
@@ -254,12 +255,12 @@ export function App({ host }: { host: StudioHost }) {
   }
 
   /** What of `outcomes` was not done, by the piece it was for. */
-  const skipped = (outcomes: Outcome[], targets: string[]): Message[] => outcomes.flatMap((outcome, index) => {
+  const skipped = (outcomes: Outcome[], steps: Step[]): Message[] => outcomes.flatMap((outcome, index) => {
     if (outcome.status !== 'skipped') return []
-    const target = targets[index]
+    const { op, target } = steps[index]
     const row = rows.find(row => row.target === target) ?? rowOfLayer(rows, target)
     const name = row ? rowName(row) : draft.added?.find(piece => piece.target === target)?.label ?? draft.assigned?.find(each => each.target === target)?.label ?? target
-    return [{ text: copy.skipped(name, copy.reasons[outcome.reason] ?? outcome.reason), bad: true }]
+    return [{ text: copy.skipped(name, copy.reasons[op === 'replace' && outcome.reason === 'target-missing' ? 'layer-missing' : outcome.reason] ?? outcome.reason), bad: true }]
   })
 
   /** The record of the draft once every picture asked for is drawn; null when that is what was saved. */
@@ -275,7 +276,7 @@ export function App({ host }: { host: StudioHost }) {
     const { figure, outcomes } = await host.save(opened.figure.key, record)
     setFigures(await host.figures())
     const next = await show(figure, false)
-    const left = skipped(outcomes, record.steps.map(step => step.target))
+    const left = skipped(outcomes, record.steps)
     if (next) setLeftOut(all => ({ ...all, [next.shown.id]: left.map(message => message.text) }))
     setMessages([{ text: copy.saved(shownIndex(figure) + 1), good: true }, ...left])
     return next
@@ -290,7 +291,7 @@ export function App({ host }: { host: StudioHost }) {
     if (!sameDraft(made, latest.current, rows)) return URL.revokeObjectURL(loaded.atlasUrl)
     setTrial(loaded)
     setShowing('trial')
-    const left = skipped(tried.outcomes, record.steps.map(step => step.target))
+    const left = skipped(tried.outcomes, record.steps)
     setLeftOut(all => ({ ...all, [loaded.id]: left.map(message => message.text) }))
     setMessages(left)
   })
@@ -313,13 +314,15 @@ export function App({ host }: { host: StudioHost }) {
   const takeOut = (row: PieceRow, layer: string) => run('working', () => onGround(async (ground, base) => {
     const held = heldIn(ground.playback, layer)
     if (held.length > 0) {
-      const names = held.map(id => { const other = rows.find(row => row.target === id); return other ? rowName(other) : id })
-      return setMessages([{ text: copy.redrawHeld(names.join(copy.comma)), bad: true }])
+      const others = held.map(id => rows.find(row => row.target === id))
+      const names = held.map((id, index) => (others[index] ? rowName(others[index]) : ground.playback.pieces?.pieces?.find(piece => piece.id === id)?.label ?? id)).join(copy.comma)
+      // One with no layer of its own is not in the list to be taken off.
+      return setMessages([{ text: others.every(Boolean) ? copy.redrawHeld(names) : copy.redrawStuck(names), bad: true }])
     }
     const dir = await open({ directory: true, title: copy.redrawTo })
     if (typeof dir !== 'string') return
     const { path, of } = await takeLayer(host, ground, layer, latest.current.changes[row.target]?.redrawn?.[layer], dir, layerName(row, layer))
-    keepTaken(base, layer, of)
+    keepTaken({ base, layer, path, of })
     setMessages([{ text: copy.redrawTaken(path), good: true }])
   }))
 
@@ -330,7 +333,7 @@ export function App({ host }: { host: StudioHost }) {
       const { of, image, size, needs } = await host.putLayer(ground.id, layer, path)
       if (size[0] !== needs[0] || size[1] !== needs[1]) return setMessages([{ text: copy.redrawSize(...size, ...needs), bad: true }])
       // Drawn on what the layer held before a piece was split off it or taken off: it would come back with it.
-      if ((takenOf(base, layer) ?? of) !== of) return setMessages([{ text: copy.redrawStale, bad: true }])
+      if ((takenOf(base, layer, path) ?? of) !== of) return setMessages([{ text: copy.redrawStale, bad: true }])
       edit(draft => withChange(draft, row.target, withLayer(draft.changes[row.target], layer, image ? { of, image: image.hash } : undefined)))
       setMessages([{ text: image ? copy.redrawPut : copy.redrawSame }])
     })

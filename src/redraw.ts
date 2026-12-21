@@ -50,30 +50,3 @@ export function withLayer(change: Change | undefined, layer: string, drawn: Redr
   const redrawn = drawn ? { ...others, [layer]: drawn } : others
   return { ...change, redrawn: Object.keys(redrawn).length > 0 ? redrawn : undefined }
 }
-
-const TAKEN = 'studio-taken'
-const TAKEN_KEPT = 100
-
-/** Remembers what the layer held when its picture was last taken out: drawing on it can outlast the program. */
-export function keepTaken(base: string, layer: string, of: string) {
-  try {
-    const key = `${base} ${layer}`
-    localStorage.setItem(TAKEN, JSON.stringify([...allTaken().filter(([each]) => each !== key), [key, of]].slice(-TAKEN_KEPT)))
-  } catch {
-    // Not remembered: what is put back is then not checked.
-  }
-}
-
-/** What the layer held then; undefined when it is not known. */
-export function takenOf(base: string, layer: string): string | undefined {
-  return allTaken().find(([key]) => key === `${base} ${layer}`)?.[1]
-}
-
-function allTaken(): [string, string][] {
-  try {
-    const kept: unknown = JSON.parse(localStorage.getItem(TAKEN) ?? '[]')
-    return Array.isArray(kept) ? kept.filter(each => Array.isArray(each) && typeof each[0] === 'string' && typeof each[1] === 'string') : []
-  } catch {
-    return []
-  }
-}
