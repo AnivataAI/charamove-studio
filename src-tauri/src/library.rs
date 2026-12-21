@@ -17,7 +17,7 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use myriad_figure_edit::{EditError, EditRecord, Images, Outcome, PartMotion, image_id};
+use myriad_figure_edit::{EditError, EditRecord, Images, LayerPicture, Outcome, PartMotion, image_id, layer_picture};
 use myriad_figure_export::{ExportError, Frames, Options, Package, bundle, safe_name, write_dir, write_zip_file};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -110,6 +110,38 @@ pub struct Taken {
     pub label: Option<String>,
 }
 
+/// A layer already drawn over: the kept picture, and the fingerprint of the one it was made from.
+#[derive(Debug, Deserialize)]
+pub struct Redrawn {
+    pub of: String,
+    pub image: String,
+}
+
+/// A layer's picture written out: where, how large, and the canvas rectangle it is drawn over.
+#[derive(Debug, Serialize)]
+pub struct LayerTaken {
+    pub path: PathBuf,
+    pub width: u32,
+    pub height: u32,
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+/// A layer's picture brought back (docs/edit-record.md §4.9).
+#[derive(Debug, Serialize)]
+pub struct LayerPut {
+    /// The fingerprint of the picture the package has.
+    pub of: String,
+    /// None when it is not the size needed, or is the picture the package has.
+    pub image: Option<KeptImage>,
+    /// What the ground's steps took out of the layer is still in the picture.
+    pub again: bool,
+    pub size: [u32; 2],
+    pub needs: [u32; 2],
+}
+
 /// The library's image store, as the edit program reads it.
 struct Store<'a>(&'a Path);
 
@@ -135,8 +167,10 @@ impl Library {
     pub fn open(root: PathBuf) -> Result<Self, String> {
         fs::create_dir_all(root.join("packages")).map_err(|error| format!("cannot make the library: {error}"))?;
         fs::create_dir_all(root.join("images")).map_err(|error| format!("cannot make the library: {error}"))?;
-        let _ = fs::remove_dir_all(root.join("trials"));
-        fs::create_dir_all(root.join("trials")).map_err(|error| format!("cannot make the library: {error}"))?;
+        for shelf in ["trials", "grounds"] {
+            let _ = fs::remove_dir_all(root.join(shelf));
+            fs::create_dir_all(root.join(shelf)).map_err(|error| format!("cannot make the library: {error}"))?;
+        }
         let _ = fs::remove_dir_all(root.join("bundle-frames"));
         fs::create_dir_all(root.join("bundle-frames")).map_err(|error| format!("cannot make the library: {error}"))?;
         Ok(Self { root, figures: Mutex::new(()) })
@@ -213,7 +247,7 @@ impl Library {
         figure.show(&id);
         let figure = figure.clone();
         self.write_figures(&figures)?;
-        self.clear_trials();
+        self.clear("trials");
         Ok(Saved { figure, outcomes })
     }
 
@@ -223,7 +257,7 @@ impl Library {
         let (manifest, atlas, outcomes) = self.edit(key, record)?;
         let value: Value = serde_json::from_slice(&manifest).map_err(|error| error.to_string())?;
         // One trial at a time: an atlas each would pile up over a session.
-        self.clear_trials();
+        self.clear("trials");
         let id = self.store("trials", &manifest, &atlas, &value)?;
         Ok(Tried { id, outcomes })
     }
@@ -251,12 +285,7 @@ impl Library {
 
     /// As `import_image`, for a picture the page made (a mask the brush painted).
     pub fn import_image_bytes(&self, bytes: &[u8]) -> Result<(KeptImage, u32, u32), String> {
-        let picture = image::ImageReader::new(std::io::Cursor::new(bytes))
-            .with_guessed_format()
-            .map_err(|error| error.to_string())?
-            .decode()
-            .map_err(|error| format!("cannot read the picture: {error}"))?
-            .to_rgba8();
+        let picture = decoded(bytes)?;
         let (width, height) = picture.dimensions();
         let opaque = |x: u32, y: u32| picture.get_pixel(x, y)[3] > 0;
         let rows: Vec<u32> = (0..height).filter(|&y| (0..width).any(|x| opaque(x, y))).collect();
@@ -269,16 +298,7 @@ impl Library {
         if cut.width() > MAX_IMAGE_SIDE || cut.height() > MAX_IMAGE_SIDE {
             return Err(format!("the picture is larger than {MAX_IMAGE_SIDE} pixels on a side"));
         }
-        let mut png = Vec::new();
-        image::ImageEncoder::write_image(
-            image::codecs::png::PngEncoder::new(&mut png),
-            cut.as_raw(),
-            cut.width(),
-            cut.height(),
-            image::ExtendedColorType::Rgba8,
-        )
-        .map_err(|error| error.to_string())?;
-        Ok((self.keep_image(&png, cut.width(), cut.height())?, left, top))
+        Ok((self.keep_image(&png_of(&cut)?, cut.width(), cut.height())?, left, top))
     }
 
     /// Takes `target` out of package `id`, to add it to a figure (docs/edit-record.md §4.8).
@@ -297,6 +317,43 @@ impl Library {
             mount: taken.mount,
             label: taken.label,
         })
+    }
+
+    /// The package a layer of the figure is drawn over on: `record`, the steps before the `replace`, applied
+    /// (docs/edit-record.md §4.9). One is kept at a time; a trial on the screen is left alone.
+    pub fn lay_ground(&self, key: &str, record: &EditRecord) -> Result<String, String> {
+        let (manifest, atlas, _) = self.edit(key, record)?;
+        let value: Value = serde_json::from_slice(&manifest).map_err(|error| error.to_string())?;
+        self.clear("grounds");
+        self.store("grounds", &manifest, &atlas, &value)
+    }
+
+    /// Writes the picture of `layer` of package `id` into `dir`, to be drawn over in another program; when `drawn`
+    /// was made from it, that one, to be gone on with.
+    pub fn take_layer(&self, id: &str, layer: &str, drawn: Option<&Redrawn>, dir: &Path, name: &str) -> Result<LayerTaken, String> {
+        let taken = self.layer_picture(id, layer)?;
+        let (width, height) = decoded(&taken.png)?.dimensions();
+        let path = match drawn.filter(|drawn| drawn.of == taken.of) {
+            Some(drawn) => self.export_picture(dir, name, &self.image(&drawn.image)?)?,
+            None => self.export_picture(dir, name, &taken.png)?,
+        };
+        Ok(LayerTaken { path, width, height, x: taken.x, y: taken.y, w: taken.w, h: taken.h })
+    }
+
+    /// Takes in the picture at `path` as the new one of that layer, kept whole and as 8-bit RGBA: what a `replace`
+    /// step puts pixel for pixel in the old one's place. Package `id` is the ground laid on `base`.
+    pub fn put_layer(&self, base: &str, id: &str, layer: &str, path: &Path) -> Result<LayerPut, String> {
+        let now = self.layer_picture(id, layer)?;
+        let picture = decoded(&fs::read(path).map_err(|error| error.to_string())?)?;
+        let had = decoded(&now.png)?;
+        let (size, needs) = (picture.dimensions(), had.dimensions());
+        let again = size == needs && base != id && self.layer_picture(base, layer).is_ok_and(|first| decoded(&first.png).is_ok_and(|first| holds_again(&picture, &had, &first)));
+        let image = if size != needs || picture == had { None } else { Some(self.keep_image(&png_of(&picture)?, size.0, size.1)?) };
+        Ok(LayerPut { of: now.of, image, again, size: size.into(), needs: needs.into() })
+    }
+
+    fn layer_picture(&self, id: &str, layer: &str) -> Result<LayerPicture, String> {
+        layer_picture(&self.manifest(id)?, &self.atlas(id)?, layer).map_err(edit_refused)?.ok_or_else(|| "no such layer".into())
     }
 
     /// An image a record names, by its hash.
@@ -331,8 +388,8 @@ impl Library {
         Ok(KeptImage { hash, width, height })
     }
 
-    fn clear_trials(&self) {
-        if let Ok(entries) = fs::read_dir(self.root.join("trials")) {
+    fn clear(&self, shelf: &str) {
+        if let Ok(entries) = fs::read_dir(self.root.join(shelf)) {
             for entry in entries.flatten() {
                 let _ = fs::remove_dir_all(entry.path());
             }
@@ -484,13 +541,14 @@ impl Library {
         if !is_package_id(id) {
             return Err("not a package id".into());
         }
-        fs::read(self.root.join("packages").join(id).join(file))
-            .or_else(|_| fs::read(self.root.join("trials").join(id).join(file)))
-            .map_err(|_| format!("package {id} is missing its {file}"))
+        ["packages", "trials", "grounds"]
+            .iter()
+            .find_map(|shelf| fs::read(self.root.join(shelf).join(id).join(file)).ok())
+            .ok_or_else(|| format!("package {id} is missing its {file}"))
     }
 
     /// Keeps the package under its id; one already kept is left as it is.
-    /// Keeps a package on `shelf` (`packages` or `trials`) unless it is already kept for good.
+    /// Keeps a package on `shelf` (`packages`, `trials` or `grounds`) unless it is already kept for good.
     fn store(&self, shelf: &str, manifest_bytes: &[u8], atlas: &[u8], manifest: &Value) -> Result<String, String> {
         let id = package_id(atlas, manifest);
         let dir = self.root.join(shelf).join(&id);
@@ -532,6 +590,66 @@ impl Library {
             error.to_string()
         })
     }
+}
+
+/// Whether a hole left in the layer (what `first` has and `now` has not) is for the most part filled in `picture`
+/// with what was there: a picture drawn on the layer before a piece was split off it or taken off it brings that
+/// piece back. Each hole is looked at by itself, so that a small one is not lost beside a large one.
+fn holds_again(picture: &image::RgbaImage, now: &image::RgbaImage, first: &image::RgbaImage) -> bool {
+    /// As much as a drawing program's colour handling moves a pixel.
+    const NEAR: u8 = 8;
+    /// Holes of fewer pixels are specks of an edge.
+    const LEAST: usize = 64;
+    let (width, height) = first.dimensions();
+    if now.dimensions() != (width, height) || picture.dimensions() != (width, height) {
+        return false;
+    }
+    let mut gone: Vec<bool> = first.pixels().zip(now.pixels()).map(|(first, now)| first[3] > 0 && now[3] == 0).collect();
+    let at = |x: u32, y: u32| y as usize * width as usize + x as usize;
+    let mut next = Vec::new();
+    for start in (0..height).flat_map(|y| (0..width).map(move |x| (x, y))) {
+        if !std::mem::take(&mut gone[at(start.0, start.1)]) {
+            continue;
+        }
+        next.push(start);
+        let (mut size, mut back) = (0usize, 0usize);
+        while let Some((x, y)) = next.pop() {
+            size += 1;
+            back += usize::from(picture.get_pixel(x, y).0.iter().zip(first.get_pixel(x, y).0).all(|(a, b)| a.abs_diff(b) <= NEAR));
+            for (x, y) in [(x.wrapping_sub(1), y), (x + 1, y), (x, y.wrapping_sub(1)), (x, y + 1)] {
+                if x < width && y < height && std::mem::take(&mut gone[at(x, y)]) {
+                    next.push((x, y));
+                }
+            }
+        }
+        if size >= LEAST && back * 2 > size {
+            return true;
+        }
+    }
+    false
+}
+
+/// A picture file's pixels, 8-bit RGBA.
+fn decoded(bytes: &[u8]) -> Result<image::RgbaImage, String> {
+    Ok(image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|error| error.to_string())?
+        .decode()
+        .map_err(|error| format!("cannot read the picture: {error}"))?
+        .to_rgba8())
+}
+
+fn png_of(picture: &image::RgbaImage) -> Result<Vec<u8>, String> {
+    let mut png = Vec::new();
+    image::ImageEncoder::write_image(
+        image::codecs::png::PngEncoder::new(&mut png),
+        picture.as_raw(),
+        picture.width(),
+        picture.height(),
+        image::ExtendedColorType::Rgba8,
+    )
+    .map_err(|error| error.to_string())?;
+    Ok(png)
 }
 
 /// A name no other write in flight has: the process, the time and a counter.
@@ -893,6 +1011,70 @@ mod tests {
         assert_eq!((taken.image.width, taken.image.height), (2, 2));
         assert_eq!((taken.x, taken.y), (105.0, 203.0), "where it was drawn, not the layer's corner");
         assert_eq!(taken.label.as_deref(), Some("charm"));
+    }
+
+    #[test]
+    fn a_layer_is_taken_out_drawn_over_and_put_back() {
+        let home = tempfile::tempdir().unwrap();
+        // A face and a bow, a pixel each.
+        let source = home.path().join("Mira");
+        package(&source);
+        let mut manifest: Value = serde_json::from_slice(&fs::read(source.join(MANIFEST)).unwrap()).unwrap();
+        let layer = |name: &str, role: &str, x: f64| json!({ "name": name, "role": role, "z": 0, "x": x * 8.0, "y": 0, "w": 4, "h": 4, "atlas": { "x": x, "y": 0, "w": 0.5, "h": 1 } });
+        manifest["anime25dPlayback"]["layers"] = json!([layer("face", "face", 0.0), layer("bow", "neckwear", 0.5)]);
+        fs::write(source.join(MANIFEST), serde_json::to_vec(&manifest).unwrap()).unwrap();
+        image::RgbaImage::from_pixel(2, 1, image::Rgba([200, 30, 40, 255])).save(source.join(ATLAS)).unwrap();
+        let library = Library::open(home.path().join("library")).unwrap();
+        let figure = library.import(&source).unwrap();
+        let id = figure.current();
+        let taken = library.take_layer(id, "bow", None, home.path(), "bow").unwrap();
+        assert_eq!((taken.width, taken.height, &taken.path), (1, 1, &home.path().join("bow.png")));
+        assert_eq!((taken.x, taken.y, taken.w, taken.h), (4.0, 0.0, 4.0, 4.0));
+        // Put back as it was: nothing to change.
+        let same = library.put_layer(id, id, "bow", &taken.path).unwrap();
+        assert!(same.image.is_none() && same.size == same.needs);
+        // Of another size: said, not kept.
+        image::RgbaImage::from_pixel(2, 1, image::Rgba([1, 2, 3, 255])).save(&taken.path).unwrap();
+        let large = library.put_layer(id, id, "bow", &taken.path).unwrap();
+        assert!(large.image.is_none() && large.size == [2, 1] && large.needs == [1, 1]);
+        // Drawn over, in a file without alpha: kept as RGBA, and what the step puts in the atlas.
+        image::RgbImage::from_pixel(1, 1, image::Rgb([9, 8, 7])).save(&taken.path).unwrap();
+        let put = library.put_layer(id, id, "bow", &taken.path).unwrap();
+        let drawn = Redrawn { of: put.of, image: put.image.unwrap().hash };
+        // Taken out again: the one drawn over, to go on with; the package's own, once it is not made from that.
+        let pixel = |path: &Path| decoded(&fs::read(path).unwrap()).unwrap().get_pixel(0, 0).0;
+        assert_eq!(pixel(&library.take_layer(id, "bow", Some(&drawn), home.path(), "again").unwrap().path), [9, 8, 7, 255]);
+        let other = Redrawn { of: "0".repeat(64), image: drawn.image.clone() };
+        assert_eq!(pixel(&library.take_layer(id, "bow", Some(&other), home.path(), "other").unwrap().path), [200, 30, 40, 255]);
+        // On the ground of a colour the layer holds other pixels, and the trial on the screen is still there.
+        let steps = json!([{ "op": "replace", "target": "bow", "of": drawn.of, "image": drawn.image }]);
+        let shown = library.try_record(&figure.key, &record(steps.clone())).unwrap().id;
+        let ground = library.lay_ground(&figure.key, &record(json!([{ "op": "recolor", "target": "bow", "hue": 120, "saturation": 0, "lightness": 0 }]))).unwrap();
+        assert_ne!(library.put_layer(id, &ground, "bow", &taken.path).unwrap().of, drawn.of);
+        assert!(library.atlas(&shown).is_ok());
+        let tried = library.try_record(&figure.key, &record(steps)).unwrap();
+        assert!(matches!(tried.outcomes[..], [Outcome::Done]));
+        let atlas = library.atlas(&tried.id).unwrap();
+        assert_eq!(decoded(&atlas).unwrap().get_pixel(1, 0).0, [9, 8, 7, 255]);
+        assert_eq!(decoded(&atlas).unwrap().get_pixel(0, 0).0, [200, 30, 40, 255]);
+        assert!(library.take_layer(id, "gone", None, home.path(), "gone").is_err());
+    }
+
+    #[test]
+    fn a_picture_that_brings_back_what_was_split_off_is_told() {
+        let (cloth, pin, clear, paint) = ([200, 90, 90, 255], [250, 180, 40, 255], [0; 4], [120, 60, 200, 255]);
+        // Cloth with a large piece at the left and a small one at the right.
+        let drawn = |large: [u8; 4], small: [u8; 4]| {
+            image::RgbaImage::from_fn(60, 20, |x, _| image::Rgba(if x < 40 { large } else if (45..55).contains(&x) { small } else { cloth }))
+        };
+        let (first, now) = (drawn(pin, pin), drawn(clear, clear));
+        assert!(holds_again(&drawn([247, 183, 45, 255], paint), &now, &first));
+        assert!(holds_again(&drawn(paint, pin), &now, &first), "a small one beside a large one painted in");
+        assert!(!holds_again(&drawn(paint, paint), &now, &first));
+        assert!(!holds_again(&now, &now, &first));
+        // Nothing was taken out; another size.
+        assert!(!holds_again(&first, &first, &first));
+        assert!(!holds_again(&image::RgbaImage::new(1, 1), &now, &first));
     }
 
     #[test]

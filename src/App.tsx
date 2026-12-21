@@ -4,7 +4,7 @@
 
 import type { BrushTool } from './Brush'
 import type { Tool } from './Dock'
-import type { Added, Draft, Motion, Playback } from './edits'
+import type { Added, Draft, Motion, PieceRow, Playback, Step } from './edits'
 import type { ExportTarget } from './ExportSheet'
 import type { Dropped, Figure, Outcome, StudioHost } from './host'
 import type { Command } from './keys'
@@ -23,7 +23,7 @@ import { Button, IconButton, Segments, Track } from './controls'
 import { copy } from './copy'
 import { Dock } from './Dock'
 import { hasDraft, keepDraft, leftDraft } from './drafts'
-import { bodyReferences, draftFrom, moved, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, withChange } from './edits'
+import { bodyReferences, draftFrom, groundOf, moved, named, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, withChange } from './edits'
 import { HealthSheet } from './HealthSheet'
 import { ExportSheet } from './ExportSheet'
 import { FigureStage } from './FigureStage'
@@ -44,6 +44,9 @@ import { usePanels } from './usePanels'
 import { useDrawer } from './useDrawer'
 import { useReshape } from './useReshape'
 import { useShortcuts } from './useShortcuts'
+import type { Ground } from './redraw'
+import { heldIn, layerName, takeLayer, withLayer } from './redraw'
+import { keepTaken, layerOfFile } from './taken'
 import { useTour } from './useTour'
 
 /** A package as the page holds it. */
@@ -140,11 +143,12 @@ export function App({ host }: { host: StudioHost }) {
     for (const url of new Set([opened?.shown.atlasUrl, opened?.base.atlasUrl])) if (url) URL.revokeObjectURL(url)
   }, [opened])
 
-  const rows = useMemo(() => (opened ? pieceRows(opened.base.playback) : []), [opened])
+  const pieces = useMemo(() => (opened ? pieceRows(opened.base.playback) : []), [opened])
   const skeleton = useMemo(() => (opened ? skeletonOf(opened.base.playback) : {}), [opened])
   const size = useMemo(() => maskSize(opened?.base.playback ?? { layers: [] }), [opened])
-  const saved = useMemo(() => draftFrom(opened?.shown.playback.editRecord, rows), [opened, rows])
+  const saved = useMemo(() => draftFrom(opened?.shown.playback.editRecord, pieces), [opened, pieces])
   const sourceMasterAssetId = opened?.base.manifest.sourceMasterAssetId
+  const rows = useMemo(() => named(pieces, draft.changes), [pieces, draft.changes])
   const record = opened?.editable && typeof sourceMasterAssetId === 'string' ? recordFrom(draft, rows, sourceMasterAssetId) : null
   const dirty = record !== null && !sameDraft(saved, draft, rows)
   const canJoint = opened !== null && hasAnchors(opened.base.playback)
@@ -251,12 +255,12 @@ export function App({ host }: { host: StudioHost }) {
   }
 
   /** What of `outcomes` was not done, by the piece it was for. */
-  const skipped = (outcomes: Outcome[], targets: string[]): Message[] => outcomes.flatMap((outcome, index) => {
+  const skipped = (outcomes: Outcome[], steps: Step[]): Message[] => outcomes.flatMap((outcome, index) => {
     if (outcome.status !== 'skipped') return []
-    const target = targets[index]
-    const row = rows.find(row => row.target === target)
+    const { op, target } = steps[index]
+    const row = rows.find(row => row.target === target) ?? rowOfLayer(rows, target)
     const name = row ? rowName(row) : draft.added?.find(piece => piece.target === target)?.label ?? draft.assigned?.find(each => each.target === target)?.label ?? target
-    return [{ text: copy.skipped(name, copy.reasons[outcome.reason] ?? outcome.reason), bad: true }]
+    return [{ text: copy.skipped(name, copy.reasons[op === 'replace' && outcome.reason === 'target-missing' ? 'layer-missing' : outcome.reason] ?? outcome.reason), bad: true }]
   })
 
   /** The record of the draft once every picture asked for is drawn; null when that is what was saved. */
@@ -272,7 +276,7 @@ export function App({ host }: { host: StudioHost }) {
     const { figure, outcomes } = await host.save(opened.figure.key, record)
     setFigures(await host.figures())
     const next = await show(figure, false)
-    const left = skipped(outcomes, record.steps.map(step => step.target))
+    const left = skipped(outcomes, record.steps)
     if (next) setLeftOut(all => ({ ...all, [next.shown.id]: left.map(message => message.text) }))
     setMessages([{ text: copy.saved(shownIndex(figure) + 1), good: true }, ...left])
     return next
@@ -287,9 +291,55 @@ export function App({ host }: { host: StudioHost }) {
     if (!sameDraft(made, latest.current, rows)) return URL.revokeObjectURL(loaded.atlasUrl)
     setTrial(loaded)
     setShowing('trial')
-    const left = skipped(tried.outcomes, record.steps.map(step => step.target))
+    const left = skipped(tried.outcomes, record.steps)
     setLeftOut(all => ({ ...all, [loaded.id]: left.map(message => message.text) }))
     setMessages(left)
+  })
+
+  /** Does `work` on the package a layer is drawn over on, for the draft as it is now. */
+  const onGround = async (work: (ground: Ground, base: string) => Promise<void>) => {
+    await reshape.settle()
+    if (!opened || typeof sourceMasterAssetId !== 'string') return
+    const record = groundOf(latest.current, rows, sourceMasterAssetId)
+    if (record.steps.length === 0) return work(opened.base, opened.base.id)
+    const ground = await load(host, await host.layGround(opened.figure.key, record))
+    try {
+      await work(ground, opened.base.id)
+    } finally {
+      URL.revokeObjectURL(ground.atlasUrl)
+    }
+  }
+
+  /** Saves a layer's picture, to be drawn over in another program. */
+  const takeOut = (row: PieceRow, layer: string) => run('working', () => onGround(async (ground, base) => {
+    const held = heldIn(ground.playback, layer)
+    if (held.length > 0) {
+      const others = held.map(id => rows.find(row => row.target === id))
+      const names = held.map((id, index) => (others[index] ? rowName(others[index]) : ground.playback.pieces?.pieces?.find(piece => piece.id === id)?.label ?? id)).join(copy.comma)
+      // One with no layer of its own is not in the list to be taken off.
+      return setMessages([{ text: others.every(Boolean) ? copy.redrawHeld(names) : copy.redrawStuck(names), bad: true }])
+    }
+    const dir = await open({ directory: true, title: copy.redrawTo })
+    if (typeof dir !== 'string') return
+    const path = await takeLayer(host, ground, layer, latest.current.changes[row.target]?.redrawn?.[layer], dir, layerName(row, layer))
+    keepTaken({ base, layer, path })
+    setMessages([{ text: copy.redrawTaken(path), good: true }])
+  }))
+
+  const putBack = (row: PieceRow, layer: string) => run('working', async () => {
+    const path = await open({ filters: [{ name: 'PNG', extensions: ['png'] }], title: copy.redrawFrom })
+    if (typeof path !== 'string') return
+    await onGround(async (ground, base) => {
+      const { of, image, again, size, needs } = await host.putLayer(base, ground.id, layer, path)
+      if (size[0] !== needs[0] || size[1] !== needs[1]) return setMessages([{ text: copy.redrawSize(...size, ...needs), bad: true }])
+      edit(draft => withChange(draft, row.target, withLayer(draft.changes[row.target], layer, image ? { of, image: image.hash } : undefined)))
+      const from = layerOfFile(base, path)
+      const other = from === undefined || from === layer ? undefined : rowOfLayer(rows, from)
+      setMessages([
+        { text: image ? copy.redrawPut : copy.redrawSame },
+        ...(other ? [{ text: copy.redrawOther(layerName(other, from!)), bad: true }] : again ? [{ text: copy.redrawAgain, bad: true }] : []),
+      ])
+    })
   })
 
   const look = (at: typeof showing) => {
@@ -500,7 +550,7 @@ export function App({ host }: { host: StudioHost }) {
   const still = (tool === 'brush' || tool === 'joint') && showing === 'draft'
   const posed = !still && isPosed(held)
   const pose = useMemo(() => driverOf(still ? AT_REST : held), [still, held])
-  const later = Object.values(draft.changes).some(change => change.order || change.motion !== undefined) || draft.assigned !== undefined || draft.joints !== undefined || added.some(piece => piece.motion)
+  const later = Object.values(draft.changes).some(change => change.order || change.motion !== undefined || change.redrawn) || draft.assigned !== undefined || draft.joints !== undefined || added.some(piece => piece.motion)
   const hint = showing === 'trial'
     ? copy.sayTrial
     : showing === 'saved'
@@ -697,6 +747,7 @@ export function App({ host }: { host: StudioHost }) {
                     chosen={chosen}
                     references={references}
                     canJoint={canJoint}
+                    redraw={{ take: takeOut, put: putBack }}
                     onChoose={target => setSelected(target === selected ? null : target)}
                     onChooseAdded={target => { setSelectedAdded(target); take('add') }}
                     onChange={(target, change, key) => edit(draft => withChange(draft, target, change), key && `${target} ${key}`)}

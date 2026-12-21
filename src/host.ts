@@ -1,7 +1,7 @@
 // The studio's host: where figures are kept and saved. The page talks to it only through this
 // interface, so the same page can sit on another host (the site, later) with its own.
 
-import type { EditRecord, Motion } from './edits'
+import type { EditRecord, Motion, Redrawn } from './edits'
 import { invoke } from '@tauri-apps/api/core'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 
@@ -47,6 +47,28 @@ export interface Taken {
 /** Files or folders held over the window, let go on it, or taken away again. */
 export type Dropped = { kind: 'away' } | { kind: 'over' | 'drop', paths: string[] }
 
+/** Where a layer's picture was written, its size, and the canvas rectangle it is drawn over. */
+export interface LayerTaken {
+  path: string
+  width: number
+  height: number
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+export interface LayerPut {
+  /** The fingerprint of the picture the package has. */
+  of: string
+  /** Null when it is not the size needed, or is the picture the package has. */
+  image: KeptImage | null
+  /** What was split off the layer or taken off it is still in the picture. */
+  again: boolean
+  size: [number, number]
+  needs: [number, number]
+}
+
 export interface StudioHost {
   figures(): Promise<Figure[]>
   importPackage(path: string): Promise<Figure>
@@ -71,6 +93,12 @@ export interface StudioHost {
   exportEngineBundle(id: string, dir: string, name: string, zip: boolean, framesSession?: string): Promise<string>
   /** Writes a PNG named after the figure in `dir`; gives where. */
   exportPicture(dir: string, name: string, png: Uint8Array): Promise<string>
+  /** Makes the package a layer is drawn over on: `record` applied, kept until the next is made. */
+  layGround(key: string, record: EditRecord): Promise<string>
+  /** Writes layer `layer` of package `id` into `dir` as a PNG, whole; `drawn` instead, when that is one made from it. */
+  takeLayer(id: string, layer: string, drawn: Redrawn | null, dir: string, name: string): Promise<LayerTaken>
+  /** Takes in the PNG at `path` as the new picture of that layer of package `id`, which was made from `base`. */
+  putLayer(base: string, id: string, layer: string, path: string): Promise<LayerPut>
   /** Takes in a picture for a new piece; `left`, `top`: where its drawn part sat in the file. */
   importImage(path: string): Promise<{ image: KeptImage, left: number, top: number }>
   /** An object URL of a kept image; the caller revokes it. */
@@ -117,6 +145,9 @@ export const desktopHost: StudioHost = {
     // A header holds ASCII only.
     headers: { 'x-picture': JSON.stringify([dir, name]).replace(/[^ -~]/g, char => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`) },
   }),
+  layGround: (key, record) => invoke('lay_ground', { key, record }),
+  takeLayer: (id, layer, drawn, dir, name) => invoke('take_layer', { id, layer, drawn, dir, name }),
+  putLayer: (base, id, layer, path) => invoke('put_layer', { base, id, layer, path }),
   importImage: path => invoke('import_image', { path }),
   imageUrl: async hash => {
     const bytes = await invoke<ArrayBuffer>('image_bytes', { hash })
