@@ -22,9 +22,9 @@ export interface Reshape {
   ask: (target: string, shape: Shape, key?: string) => void
   /** The piece has another id now: what was asked for it goes with it. */
   rename: (was: string, target: string) => void
-  /** Drops all that is not drawn yet. */
-  forget: () => void
-  /** Until all that is asked for is drawn and in the draft. */
+  /** Drops what is not drawn yet, of one piece or of all. */
+  forget: (target?: string) => void
+  /** Until all that is asked for is drawn and in the draft; fails when one cannot be. */
   settle: () => Promise<void>
 }
 
@@ -33,6 +33,8 @@ export function useReshape(host: StudioHost, put: (target: string, drawn: Drawn,
   const [asked, setAsked] = useState<Record<string, Asked>>({})
   /** The latest asked for each piece: one drawn after it was replaced or dropped is not put. */
   const waiting = useRef(new Map<string, Asked & { done: Promise<void> }>())
+  /** What went wrong with a drawing, for whoever waits for it. */
+  const failed = useRef<unknown[]>([])
   const latest = useRef({ put, onError })
   latest.current = { put, onError }
 
@@ -48,7 +50,10 @@ export function useReshape(host: StudioHost, put: (target: string, drawn: Drawn,
         const drawn = await drawShape(host, shape)
         if (current()) latest.current.put(target, drawn, key)
       } catch (error) {
-        if (current()) latest.current.onError(error)
+        if (current()) {
+          failed.current.push(error)
+          latest.current.onError(error)
+        }
       }
       if (!current()) return
       waiting.current.delete(target)
@@ -65,14 +70,17 @@ export function useReshape(host: StudioHost, put: (target: string, drawn: Drawn,
     ask(target, old.shape, old.key)
   }, [ask])
 
-  const forget = useCallback(() => {
-    if (waiting.current.size === 0) return
-    waiting.current.clear()
+  const forget = useCallback((target?: string) => {
+    if (target === undefined ? waiting.current.size === 0 : !waiting.current.has(target)) return
+    if (target === undefined) waiting.current.clear()
+    else waiting.current.delete(target)
     show()
   }, [show])
 
   const settle = useCallback(async () => {
+    failed.current = []
     while (waiting.current.size > 0) await Promise.all([...waiting.current.values()].map(each => each.done))
+    if (failed.current.length > 0) throw failed.current[0]
   }, [])
 
   return useMemo(() => ({ asked, ask, rename, forget, settle }), [asked, ask, rename, forget, settle])

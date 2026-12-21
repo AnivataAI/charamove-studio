@@ -337,6 +337,11 @@ export function App({ host }: { host: StudioHost }) {
     return { ...draft, added: added.length > 0 ? added : undefined }
   }, key)
 
+  const dropAdded = (target: string) => {
+    reshape.forget(target)
+    setAdded(added => added.filter(piece => piece.target !== target))
+  }
+
   /** Puts a new piece in the draft, and it is the one chosen. */
   const addPiece = (make: (added: Added[]) => Added) => {
     const piece = make(latest.current.added ?? [])
@@ -363,7 +368,7 @@ export function App({ host }: { host: StudioHost }) {
     addPiece(added => pieceFromFigure(opened.base.playback, added, manifest.anime25dPlayback as Playback, taken, name))
   })
 
-  const tour = useTour(benchOpen && opened !== null && !((tool === 'brush' || tool === 'joint') && showing === 'draft'), setHeld, shake)
+  const tour = useTour(benchOpen && !((tool === 'brush' || tool === 'joint') && showing === 'draft'), opened?.figure.key, setHeld, shake)
 
   /** Opens or shuts the looking-over panel; shut, she is as she stands again but for her head, whose slider stays. */
   const openBench = () => {
@@ -430,7 +435,7 @@ export function App({ host }: { host: StudioHost }) {
           const now = draft.changes[chosen.target]
           return edit(draft => withChange(draft, chosen.target, { ...now, removed: !now?.removed })), true
         }
-        if (tool === 'add' && chosenAdded) return setAdded(added => added.filter(piece => piece.target !== chosenAdded.target)), true
+        if (tool === 'add' && chosenAdded) return dropAdded(chosenAdded.target), true
         return false
       case 'previous': case 'next': {
         const order = listed(rows)
@@ -738,7 +743,7 @@ export function App({ host }: { host: StudioHost }) {
                           if (was === selectedAdded) setSelectedAdded(next.target)
                           reshape.rename(was, next.target)
                         }}
-                        onDrop={target => setAdded(added => added.filter(piece => piece.target !== target))}
+                        onDrop={dropAdded}
                         asked={chosenAdded ? reshape.asked[chosenAdded.target]?.shape : undefined}
                         onShape={reshape.ask}
                         onSize={(image, width, height) => setHistory(history => throughout(history, draft => ({
