@@ -279,8 +279,8 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .chosen-piece .input.title { flex: 1; min-width: 0; margin: 0 -8px; padding: 0 8px; border-color: transparent; background: transparent; font-size: 16px; font-weight: 600; text-overflow: ellipsis; }
 .chosen-piece .input.title:hover { border-color: var(--line); }
 .chosen-piece .input.title:focus { border-color: var(--signal); background: var(--raised); }
-.layers li { display: flex; align-items: center; gap: 8px; min-height: 40px; }
-.layers .name { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 0 8px; }
+.layers li { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 8px; padding: 4px 0; }
+.layers .name { flex: 1; min-width: 0; }
 .layers + .hint { margin-top: 4px; }
 .panel-body > .joint-list { margin: 0 -8px; }
 .joint-row { height: 36px; padding: 0 8px; }

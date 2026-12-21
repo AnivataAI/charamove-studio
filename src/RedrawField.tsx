@@ -30,12 +30,10 @@ export function RedrawField({ host, playback, atlasUrl, row, redrawn, redraw, on
           {row.layers.map((layer, index) => (
             <li key={layer}>
               <span className="picture">{redrawn?.[layer] ? <KeptPicture host={host} image={redrawn[layer].image} /> : <LayerThumb playback={playback} atlasUrl={atlasUrl} layer={layer} />}</span>
-              <span className="name">
-                {row.layers.length > 1 && copy.layerOf(index + 1)}
-                {redrawn?.[layer] && <Link onClick={() => onBack(layer)}>{copy.redrawBack}</Link>}
-              </span>
+              <span className="name">{row.layers.length > 1 && copy.layerOf(index + 1)}</span>
               <Button tip={copy.redrawTakeTip} onClick={() => redraw.take(row, layer)}>{copy.redrawTake}</Button>
               <Button tip={copy.redrawPutTip} onClick={() => redraw.put(row, layer)}>{copy.redrawPutBack}</Button>
+              {redrawn?.[layer] && <Link onClick={() => onBack(layer)}>{copy.redrawBack}</Link>}
             </li>
           ))}
         </ul>

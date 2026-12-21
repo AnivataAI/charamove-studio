@@ -788,7 +788,7 @@ const en: Copy = {
   addedName: 'New accessory',
   redraw: 'Redraw',
   redrawHow: 'Save the picture, change it in a drawing app and put it back at the same size. What is left bare when another piece is taken off can be drawn in this way too.',
-  redrawTake: 'Save picture…',
+  redrawTake: 'Save…',
   redrawTakeTip: 'Saves a PNG, and beside it one of the same size to draw by: the figure as shown now',
   redrawPutBack: 'Put back…',
   redrawPutTip: 'Puts a changed PNG in this layer’s place',
