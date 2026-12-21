@@ -13,13 +13,20 @@ const CHOICES: readonly Choice<Pick>[] = [
   ...MOTION_KINDS.map(kind => ({ value: kind, name: copy.motionKinds[kind] })),
 ]
 
-function Stiffness({ motion, onChange }: { motion: Motion, onChange: (motion: Motion) => void }) {
+/** How springy and how heavy it is, and a word on where it hangs from (the point on the figure). */
+export function Springs({ motion, onChange }: { motion: Motion, onChange: (motion: Motion) => void }) {
   return (
-    <div className="slider ends">
-      <span>{copy.soft}</span>
-      <Track name={copy.stiffness} min={0} max={100} value={Math.round(motion.stiffness * 100)} onChange={value => onChange({ ...motion, stiffness: value / 100 })} />
-      <span>{copy.stiff}</span>
-    </div>
+    <>
+      <div className="springs">
+        <span>{copy.soft}</span>
+        <Track name={copy.stiffness} min={0} max={100} value={Math.round(motion.stiffness * 100)} onChange={value => onChange({ ...motion, stiffness: value / 100 })} />
+        <span>{copy.stiff}</span>
+        <span>{copy.light}</span>
+        <Track name={copy.weight} min={0} max={100} value={Math.round(motion.weight * 100)} onChange={value => onChange({ ...motion, weight: value / 100 })} />
+        <span>{copy.heavy}</span>
+      </div>
+      <p className="hint">{copy.anchorHint}</p>
+    </>
   )
 }
 
@@ -48,19 +55,18 @@ export function MotionField({ row, motion, onChange }: { row: PieceRow, motion: 
   return (
     <Field name={copy.motion} aside={reset}>
       <Segments name={copy.motion} value={now?.motion ?? 'none'} choices={CHOICES} onPick={pick} />
-      {now && now.motion !== 'rigid' && <Stiffness motion={now} onChange={onChange} />}
+      {now && now.motion !== 'rigid' && <Springs motion={now} onChange={onChange} />}
     </Field>
   )
 }
 
-/** For a piece added: it has a motion or none. */
+/** For a piece added: it has a motion or none (its springs are set below, across the panel). */
 export function AddedMotion({ row, motion, onChange }: { row: PieceRow, motion: Motion | null, onChange: (motion: Motion | null) => void }) {
   return (
     <Field name={copy.motion}>
       <Select name={copy.motion} value={motion?.motion ?? 'none'} onChange={value => onChange(value === 'none' ? null : motionFor(row, value as MotionKind, motion ?? undefined))}>
         {CHOICES.map(choice => <option key={choice.value} value={choice.value}>{choice.name}</option>)}
       </Select>
-      {motion && motion.motion !== 'rigid' && <Stiffness motion={motion} onChange={onChange} />}
     </Field>
   )
 }

@@ -4,7 +4,7 @@
 
 import type { BrushTool } from './Brush'
 import type { Tool } from './Dock'
-import type { Added, Draft, Playback } from './edits'
+import type { Added, Draft, Motion, Playback } from './edits'
 import type { ExportTarget } from './ExportSheet'
 import type { Dropped, Figure, Outcome, StudioHost } from './host'
 import type { Command } from './keys'
@@ -14,6 +14,7 @@ import type { Stroke } from './strokes'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAddedPreview } from './addedPreview'
+import { AnchorMark } from './Anchor'
 import { Bench } from './Bench'
 import { AT_REST, driverOf, isAtRest, isPosed } from './looking'
 import { AddPanel, pieceFromFigure, pieceFromPicture, PICTURES } from './AddPanel'
@@ -484,6 +485,23 @@ export function App({ host }: { host: StudioHost }) {
         ? { x: chosenAdded.x, y: chosenAdded.y, w: chosenAdded.width, h: chosenAdded.height, label: copy.dragHere, dashed: true }
         : null
 
+  /** Where the chosen moving piece hangs from, to drag on the figure; none when it does not swing. */
+  const hanging = ((): { at: Motion['anchor'], put: (anchor: Motion['anchor']) => void } | null => {
+    if (posed || !usable || showing !== 'draft') return null
+    const swings = (motion: Motion | null | undefined): motion is Motion => motion != null && motion.motion !== 'rigid'
+    if (tool === 'pick' && chosen && !chosen.mixedParts && !draft.changes[chosen.target]?.removed) {
+      const change = draft.changes[chosen.target]
+      const motion = change?.motion !== undefined ? change.motion : chosen.motion
+      if (!swings(motion)) return null
+      return { at: motion.anchor, put: anchor => edit(draft => withChange(draft, chosen.target, { ...draft.changes[chosen.target], motion: { ...motion, anchor } }), `${chosen.target} anchor`) }
+    }
+    if (tool === 'add' && drawing && chosenAdded && swings(chosenAdded.motion)) {
+      const { target, motion } = chosenAdded
+      return { at: motion.anchor, put: anchor => setAdded(added => added.map(piece => (piece.target === target ? { ...piece, motion: { ...motion, anchor } } : piece)), `${target} anchor`) }
+    }
+    return null
+  })()
+
   const references = opened
     ? [
         ...rows.filter(row => tool !== 'pick' || row !== chosen).map(row => ({ target: row.target, name: rowName(row) })),
@@ -591,13 +609,18 @@ export function App({ host }: { host: StudioHost }) {
                     // No portrait: its place stays empty.
                   }
                 }}
-                marks={marker && (
-                  <div
-                    className={marker.dashed ? 'marker dashed' : 'marker'}
-                    style={{ left: `calc(${100 * marker.x / size.exact.width}% - 8px)`, top: `calc(${100 * marker.y / size.exact.height}% - 8px)`, width: `calc(${100 * marker.w / size.exact.width}% + 16px)`, height: `calc(${100 * marker.h / size.exact.height}% + 16px)` }}
-                  >
-                    <span>{marker.label}</span>
-                  </div>
+                marks={(marker || hanging) && (
+                  <>
+                    {marker && (
+                      <div
+                        className={marker.dashed ? 'marker dashed' : 'marker'}
+                        style={{ left: `calc(${100 * marker.x / size.exact.width}% - 8px)`, top: `calc(${100 * marker.y / size.exact.height}% - 8px)`, width: `calc(${100 * marker.w / size.exact.width}% + 16px)`, height: `calc(${100 * marker.h / size.exact.height}% + 16px)` }}
+                      >
+                        <span>{marker.label}</span>
+                      </div>
+                    )}
+                    {hanging && <AnchorMark size={size.exact} at={hanging.at} onMove={hanging.put} />}
+                  </>
                 )}
                 overlay={tool === 'brush' && drawing
                   ? <BrushOverlay size={size} tool={brush} strokes={strokes.present} onStroke={stroke => setStrokes(history => changed(history, [...history.present, stroke]))} />

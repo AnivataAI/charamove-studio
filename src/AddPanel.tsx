@@ -11,7 +11,7 @@ import { Icon } from './Icon'
 import { ADDED_CLASSES, addedRow, classOf, defaultMount, MAX_COORDINATE, mountsFor, mountTarget, moved, newPieceId, pieceRows, sitsOnHead } from './edits'
 import { current } from './host'
 import { KeptPicture } from './KeptPicture'
-import { AddedMotion } from './MotionField'
+import { AddedMotion, Springs } from './MotionField'
 import { rowName } from './names'
 import { PlaceOptions, placeOf, placeValue } from './PickPanel'
 import { PieceThumb } from './PieceThumb'
@@ -224,6 +224,7 @@ function AddedEditor({ piece, playback, others, references, onChange, onShape, o
         </Field>
         <AddedMotion row={{ ...addedRow(piece), motion: undefined }} motion={piece.motion} onChange={motion => onChange({ ...piece, motion }, 'motion')} />
       </div>
+      {piece.motion && piece.motion.motion !== 'rigid' && <div className="field"><Springs motion={piece.motion} onChange={motion => onChange({ ...piece, motion }, 'motion')} /></div>}
       <Field name={copy.place}>
         <Select name={copy.place} value={placeValue(piece.place)} onChange={value => { const place = placeOf(value); if (place) onChange({ ...piece, place }) }}>
           <PlaceOptions references={stack} />
