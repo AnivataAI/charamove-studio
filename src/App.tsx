@@ -14,6 +14,8 @@ import type { Stroke } from './strokes'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAddedPreview } from './addedPreview'
+import { Bench } from './Bench'
+import { AT_REST, driverOf, isAtRest, isPosed } from './looking'
 import { AddPanel, pieceFromFigure, pieceFromPicture, PICTURES } from './AddPanel'
 import { BrushOverlay, BrushPanel, maskSize, RADIUS } from './Brush'
 import { Button, IconButton, Segments, Track } from './controls'
@@ -96,7 +98,10 @@ export function App({ host }: { host: StudioHost }) {
   /** The piece chosen to change, and the added one. */
   const [selected, setSelected] = useState<string | null>(null)
   const [selectedAdded, setSelectedAdded] = useState<string | null>(null)
-  const [headYaw, setHeadYaw] = useState(0)
+  /** How she is held while she is looked over, and whether the panel for it is open. */
+  const [held, setHeld] = useState(AT_REST)
+  const [benchOpen, setBenchOpen] = useState(false)
+  const [shakes, setShakes] = useState(0)
   /** What the page waits for; nothing else is started meanwhile. */
   const [busy, setBusy] = useState<'working' | 'saving' | 'trying' | 'splitting' | null>(null)
   const [messages, setMessages] = useState<Message[]>([])
@@ -201,7 +206,7 @@ export function App({ host }: { host: StudioHost }) {
       setStrokes(startOf([]))
       setSelected(null)
       setSelectedAdded(null)
-      setHeadYaw(0)
+      setHeld(AT_REST)
     }
     setTool('pick')
     return next
@@ -332,6 +337,12 @@ export function App({ host }: { host: StudioHost }) {
     addPiece(added => pieceFromFigure(opened.base.playback, added, manifest.anime25dPlayback as Playback, taken, name))
   })
 
+  /** Opens or shuts the looking-over panel; shut, she is as she stands again but for her head, whose slider stays. */
+  const openBench = () => {
+    if (benchOpen) setHeld(held => ({ ...AT_REST, headYaw: held.headYaw }))
+    setBenchOpen(!benchOpen)
+  }
+
   /** The latest drawing asked for: an earlier one done after it is not put. */
   const reshaping = useRef(0)
   const reshape = async (target: string, shape: Shape, key?: string) => {
@@ -455,7 +466,8 @@ export function App({ host }: { host: StudioHost }) {
 
   // The head is held straight while a tool draws on the figure: what it draws is on the figure at rest.
   const still = (tool === 'brush' || tool === 'joint') && showing === 'draft'
-  const turned = still ? 0 : headYaw
+  const posed = !still && isPosed(held)
+  const pose = useMemo(() => driverOf(still ? AT_REST : held), [still, held])
   const later = Object.values(draft.changes).some(change => change.order || change.motion !== undefined) || draft.assigned !== undefined || draft.joints !== undefined || added.some(piece => piece.motion)
   const hint = showing === 'trial'
     ? copy.sayTrial
@@ -464,7 +476,7 @@ export function App({ host }: { host: StudioHost }) {
       : tool === 'brush' ? copy.sayBrush : tool === 'joint' ? copy.sayJoint : tool === 'add' ? copy.sayAdd : !dirty ? copy.sayNothing : later ? copy.sayLater : copy.sayDraft
 
   /** Where the chosen piece is: the figure's rest place, so only while the head is straight. */
-  const marker = turned !== 0 || !usable || showing === 'trial'
+  const marker = posed || !usable || showing === 'trial'
     ? null
     : tool === 'pick' && chosen && chosenLook && !draft.changes[chosen.target]?.removed
       ? { ...chosenLook.box, label: rowName(chosen), dashed: false }
@@ -555,7 +567,8 @@ export function App({ host }: { host: StudioHost }) {
                 manifest={stagePackage.manifest}
                 atlasUrl={stagePackage.atlasUrl}
                 preview={preview}
-                headYaw={turned}
+                pose={pose}
+                shakes={shakes}
                 pickable={pickable}
                 stands={'groundY' in bodyOf(opened.base.playback, size.exact)}
                 onPick={tool === 'pick' ? layer => setSelected(layer === null ? null : rowOfLayer(rows, layer)?.target ?? null) : undefined}
@@ -573,7 +586,7 @@ export function App({ host }: { host: StudioHost }) {
                   // As it was saved: not a draft on it, nor a trial.
                   const id = opened.shown.id
                   try {
-                    if (showing === 'saved' && !portraitOf(id) && keepPortrait(id, canvas)) setPortraits(count => count + 1)
+                    if (showing === 'saved' && isAtRest(held) && !portraitOf(id) && keepPortrait(id, canvas)) setPortraits(count => count + 1)
                   } catch {
                     // No portrait: its place stays empty.
                   }
@@ -595,14 +608,20 @@ export function App({ host }: { host: StudioHost }) {
               {opened.editable && (
                 <Dock tool={tool} disabled={!free} unavailable={canJoint ? {} : { joint: copy.jointsNone }} onTool={take} />
               )}
-              <div className="float stage-bar">
-                {!still && (
-                  <label>
-                    <span>{copy.turn}</span>
-                    <Track name={copy.turn} min={-1} max={1} step={0.01} middle value={headYaw} onChange={setHeadYaw} />
-                  </label>
-                )}
-                <span className="hint">{hint}</span>
+              <div className="stage-foot">
+                {!still && benchOpen && <Bench key={opened.figure.key} held={held} onHold={setHeld} onShake={() => setShakes(count => count + 1)} />}
+                <div className="float stage-bar">
+                  {!still && (
+                    <>
+                      <label>
+                        <span>{copy.turn}</span>
+                        <Track name={copy.turn} min={-1} max={1} step={0.01} middle value={held.headYaw} onChange={headYaw => setHeld(held => ({ ...held, pose: 'rest', headYaw }))} />
+                      </label>
+                      <button type="button" className="bench-open" aria-expanded={benchOpen} onClick={openBench}>{copy.bench}</button>
+                    </>
+                  )}
+                  <span className="hint">{hint}</span>
+                </div>
               </div>
             </main>
           )}
