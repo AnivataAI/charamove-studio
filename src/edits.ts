@@ -113,6 +113,13 @@ export const BODY_MOUNTS: readonly { name: string, roles: readonly string[], sid
   { name: 'footwear@r', roles: ['footwear'], side: 'R', head: false },
 ]
 
+/** Whether a piece sits on the head: by what it is worn on (a body part, or another piece's id), else by its class. */
+export function sitsOnHead(role: string, mount: string | null | undefined): boolean {
+  const body = BODY_MOUNTS.find(each => each.name === mount)
+  if (body) return body.head
+  return ['headwear', 'earwear', 'eyewear'].includes(mount ? mount.split(/[:@]/)[0] : role)
+}
+
 /** A piece added from a picture: what its `add` step says, and the picture's size (not in the step). */
 export interface Added {
   target: string
@@ -423,6 +430,17 @@ export function mountTarget(mount: string, playback: Playback): string | undefin
     if (top) return ((playback.version ?? 0) >= PIECES_VERSION && top.layer.piece) || role
   }
   return undefined
+}
+
+/** Parts of the body a piece may be placed in front of or behind, besides the other pieces. */
+const BODY_REFERENCES = ['front-hair', 'back-hair', 'face', 'neck']
+
+/**
+ * The body parts `playback` has, as an `order` step names them (docs/edit-record.md §2): by the
+ * layer's name or its role, as the import cuts the front hair into locks (`front-hair-1`, …) of one role.
+ */
+export function bodyReferences(playback: Playback): string[] {
+  return BODY_REFERENCES.filter(name => playback.layers.some(layer => layer.name === name || layer.role === name))
 }
 
 /** Where a piece of `kind` is worn unless one says otherwise. */

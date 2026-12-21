@@ -277,11 +277,13 @@ impl Library {
     pub fn take(&self, id: &str, target: &str) -> Result<Taken, String> {
         let (manifest, atlas) = (self.manifest(id)?, self.atlas(id)?);
         let taken = myriad_figure_edit::extract(&manifest, &atlas, target).map_err(edit_refused)?.ok_or("no such piece")?;
-        let (width, height) = png_size(&taken.png).ok_or("the piece's picture is not a PNG")?;
+        // Cut to what is drawn: a piece split off a garment keeps the garment's whole rectangle, and
+        // an `add` step would put all of it in the atlas.
+        let (image, left, top) = self.import_image_bytes(&taken.png)?;
         Ok(Taken {
-            image: self.keep_image(&taken.png, width, height)?,
-            x: taken.x,
-            y: taken.y,
+            image,
+            x: taken.x + f64::from(left),
+            y: taken.y + f64::from(top),
             role: taken.role,
             motion: taken.motion,
             mount: taken.mount,
@@ -521,15 +523,6 @@ fn unique() -> String {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |time| time.as_nanos());
     format!("{}-{nanos}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
-}
-
-/// A PNG's width and height, from its header.
-fn png_size(png: &[u8]) -> Option<(u32, u32)> {
-    if !png.starts_with(PNG_SIGNATURE) || png.len() < 24 {
-        return None;
-    }
-    let side = |at: usize| u32::from_be_bytes([png[at], png[at + 1], png[at + 2], png[at + 3]]);
-    Some((side(16), side(20)))
 }
 
 /// The manifest, when the two files are a package the player can draw.
@@ -845,6 +838,32 @@ mod tests {
         assert_eq!(fs::read(&stored).unwrap(), whole, "a picture cut short is written again");
         image::RgbaImage::new(4, 4).save(&path).unwrap();
         assert!(library.import_image(&path).is_err(), "a clear picture is refused");
+    }
+
+    #[test]
+    fn a_piece_is_taken_cut_to_what_is_drawn() {
+        let home = tempfile::tempdir().unwrap();
+        let source = home.path().join("Mira");
+        package(&source);
+        // A charm split off a blouse, in a layer the blouse's size: only two of its pixels are drawn.
+        let mut atlas = image::RgbaImage::new(8, 6);
+        atlas.put_pixel(5, 3, image::Rgba([255, 200, 0, 255]));
+        atlas.put_pixel(6, 4, image::Rgba([255, 200, 0, 255]));
+        atlas.save(source.join(ATLAS)).unwrap();
+        let mut manifest: Value = serde_json::from_slice(&fs::read(source.join(MANIFEST)).unwrap()).unwrap();
+        manifest["textures"][0]["width"] = json!(8);
+        manifest["textures"][0]["height"] = json!(6);
+        manifest["anime25dPlayback"] = json!({ "version": 9, "layers": [
+            { "name": "topwear:charm", "piece": "topwear:charm", "role": "topwear", "side": null, "z": 0,
+              "x": 100, "y": 200, "w": 8, "h": 6, "atlas": { "x": 0, "y": 0, "w": 1, "h": 1 } }
+        ], "pieces": { "version": 1, "pieces": [{ "id": "topwear:charm", "label": "charm", "kind": "accessory", "source": "ai-vision" }] } });
+        fs::write(source.join(MANIFEST), serde_json::to_vec(&manifest).unwrap()).unwrap();
+        let library = Library::open(home.path().join("library")).unwrap();
+        let figure = library.import(&source).unwrap();
+        let taken = library.take(&figure.key, "topwear:charm").unwrap();
+        assert_eq!((taken.image.width, taken.image.height), (2, 2));
+        assert_eq!((taken.x, taken.y), (105.0, 203.0), "where it was drawn, not the layer's corner");
+        assert_eq!(taken.label.as_deref(), Some("charm"));
     }
 
     #[test]

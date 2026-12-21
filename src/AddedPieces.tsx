@@ -5,10 +5,12 @@ import type { Added, AddedClass, Playback } from './edits'
 import type { Figure, StudioHost } from './host'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useEffect, useState } from 'react'
+import { useAlive } from './alive'
 import { copy } from './copy'
-import { ADDED_CLASSES, addedRow, classOf, defaultMount, mountsFor, mountTarget, moved, newPieceId, pieceRows } from './edits'
+import { ADDED_CLASSES, addedRow, classOf, defaultMount, mountsFor, mountTarget, moved, newPieceId, pieceRows, sitsOnHead } from './edits'
 import { current } from './host'
 import { MotionField } from './MotionField'
+import { shiftBetween } from './skeleton'
 
 interface Props {
   host: StudioHost
@@ -19,15 +21,18 @@ interface Props {
   /** What a piece may be stacked over or under: targets and their names. */
   references: { target: string, name: string }[]
   busy: boolean
+  /** Told while a picture or a piece is being fetched. */
+  onBusy: (busy: boolean) => void
   onChange: (added: Added[]) => void
   /** A picture's size, learnt once it is shown: not part of the record, so not a change. */
   onSize: (target: string, width: number, height: number) => void
   onError: (error: unknown) => void
 }
 
-export function AddedPieces({ host, playback, figures, added, references, busy, onChange, onSize, onError }: Props) {
+export function AddedPieces({ host, playback, figures, added, references, busy, onBusy, onChange, onSize, onError }: Props) {
   const [taking, setTaking] = useState(false)
-  const [working, setWorking] = useState(false)
+  /** False once another figure is open: what was being fetched for this one is dropped. */
+  const alive = useAlive()
   const width = (playback as { pixelCanvas?: { width: number } }).pixelCanvas?.width ?? 1000
   const height = (playback as { pixelCanvas?: { height: number } }).pixelCanvas?.height ?? 1000
 
@@ -54,15 +59,16 @@ export function AddedPieces({ host, playback, figures, added, references, busy, 
   const fromPicture = async () => {
     const path = await open({ multiple: false, filters: [{ name: copy.picture, extensions: ['png', 'jpg', 'jpeg', 'webp'] }] })
     if (typeof path !== 'string') return
-    setWorking(true)
+    onBusy(true)
     try {
       const { image } = await host.importImage(path)
+      if (!alive.current) return
       // In the middle, a third of the way down: about where the head is.
       place(image, width / 2 - image.width / 2, height / 3 - image.height / 2, 'objects', '')
     } catch (error) {
       onError(error)
     } finally {
-      setWorking(false)
+      onBusy(false)
     }
   }
 
@@ -70,24 +76,29 @@ export function AddedPieces({ host, playback, figures, added, references, busy, 
     <section className="added">
       <h3>{copy.addPiece}</h3>
       <div className="row">
-        <button type="button" disabled={busy || working} onClick={fromPicture}>{copy.fromPicture}</button>
-        <button type="button" disabled={busy || working} onClick={() => setTaking(!taking)}>{copy.fromFigure}</button>
+        <button type="button" disabled={busy} onClick={fromPicture}>{copy.fromPicture}</button>
+        <button type="button" disabled={busy} onClick={() => setTaking(!taking)}>{copy.fromFigure}</button>
       </div>
       {taking && (
         <TakeFrom
           host={host}
           figures={figures}
+          busy={busy}
           onTake={async (figure, target, name) => {
-            setWorking(true)
+            onBusy(true)
             try {
-              const taken = await host.takePiece(current(figure), target)
+              const [taken, manifest] = await Promise.all([host.takePiece(current(figure), target), host.manifest(current(figure))])
+              if (!alive.current) return
               const kind = (ADDED_CLASSES as readonly string[]).includes(taken.role) ? taken.role as AddedClass : 'objects'
-              place(taken.image, taken.x, taken.y, kind, taken.label ?? name, taken.mount, taken.motion)
+              // It was drawn for that figure's canvas (docs/edit-record.md §4.8), its motion's anchor too.
+              const [dx, dy] = shiftBetween(manifest.anime25dPlayback as Playback, playback, sitsOnHead(taken.role, taken.mount))
+              const motion = taken.motion && { ...taken.motion, anchor: [taken.motion.anchor[0] + dx, taken.motion.anchor[1] + dy] as [number, number] }
+              place(taken.image, taken.x + dx, taken.y + dy, kind, taken.label ?? name, taken.mount, motion)
               setTaking(false)
             } catch (error) {
               onError(error)
             } finally {
-              setWorking(false)
+              onBusy(false)
             }
           }}
         />
@@ -112,9 +123,10 @@ export function AddedPieces({ host, playback, figures, added, references, busy, 
 }
 
 /** Picks a piece of a figure in the library to take. */
-function TakeFrom({ host, figures, onTake }: {
+function TakeFrom({ host, figures, busy, onTake }: {
   host: StudioHost
   figures: Figure[]
+  busy: boolean
   onTake: (figure: Figure, target: string, name: string) => void
 }) {
   const [key, setKey] = useState(figures[0]?.key ?? '')
@@ -140,7 +152,7 @@ function TakeFrom({ host, figures, onTake }: {
       <ul>
         {rows.map(row => (
           <li key={row.target}>
-            <button type="button" className="link" onClick={() => figure && onTake(figure, row.target, row.name)}>{row.name}</button>
+            <button type="button" className="link" disabled={busy} onClick={() => figure && onTake(figure, row.target, row.name)}>{row.name}</button>
           </li>
         ))}
       </ul>

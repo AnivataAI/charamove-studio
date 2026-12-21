@@ -6,6 +6,7 @@ import type { RefObject } from 'react'
 import type { AddedClass, Assigned, PieceRow, Playback } from './edits'
 import type { StudioHost } from './host'
 import { useEffect, useRef, useState } from 'react'
+import { useAlive } from './alive'
 import { paintedPoints, rankSources, type Source } from './ownership'
 import { copy } from './copy'
 import { ADDED_CLASSES, defaultMount, mountsFor, newPieceId } from './edits'
@@ -149,8 +150,7 @@ export function BrushPanel({ host, playback, atlasUrl, rows, taken, mask, painte
   const [mount, setMount] = useState(() => defaultMount('objects', playback) ?? '')
   const [working, setWorking] = useState(false)
   /** False once the panel is gone (the figure changed while a mask was being kept). */
-  const alive = useRef(true)
-  useEffect(() => () => { alive.current = false }, [])
+  const alive = useAlive()
 
   useEffect(() => {
     const canvas = mask.current

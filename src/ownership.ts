@@ -58,3 +58,18 @@ export function paintedPoints(mask: { width: number, height: number, data: Uint8
   }
   return points
 }
+
+/** The rectangle that holds every pixel of `image` drawn at all (alpha > 0); null when it is clear all over. */
+export function drawnBounds(image: { width: number, height: number, data: Uint8ClampedArray }): { left: number, top: number, right: number, bottom: number } | null {
+  let [left, top, right, bottom] = [image.width, image.height, 0, 0]
+  for (let y = 0; y < image.height; y += 1) {
+    for (let x = 0; x < image.width; x += 1) {
+      if (image.data[(y * image.width + x) * 4 + 3] === 0) continue
+      left = Math.min(left, x)
+      right = Math.max(right, x + 1)
+      top = Math.min(top, y)
+      bottom = y + 1
+    }
+  }
+  return right > left ? { left, top, right, bottom } : null
+}

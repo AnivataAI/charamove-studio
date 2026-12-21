@@ -6,14 +6,14 @@ import type { Figure, Outcome, StudioHost } from './host'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { copy } from './copy'
-import { draftFrom, JOINTS, moved, NO_SHIFT, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, withChange } from './edits'
+import { bodyReferences, draftFrom, JOINTS, moved, NO_SHIFT, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, withChange } from './edits'
 import { FigureStage } from './FigureStage'
 import type { BrushTool } from './Brush'
 import { AddedPieces } from './AddedPieces'
 import { BrushOverlay, BrushPanel, maskSize } from './Brush'
 import { EngineExportPanel } from './EngineExport'
 import { JointsOverlay, JointsPanel } from './Joints'
-import { hasAnchors, placeMissing, skeletonOf } from './skeleton'
+import { bodyOf, hasAnchors, placeMissing, skeletonOf } from './skeleton'
 import { useAddedPreview } from './addedPreview'
 import { MotionField, movesAs } from './MotionField'
 import { PieceThumb } from './PieceThumb'
@@ -37,9 +37,6 @@ interface Open {
   base: Loaded
   editable: boolean
 }
-
-/** Layers a piece may be placed in front of or behind, besides the pieces themselves. */
-const BODY_REFERENCES = ['front-hair', 'back-hair', 'face', 'neck']
 
 export function rowName(row: PieceRow): string {
   const name = row.label ?? copy.roles[row.role]
@@ -121,7 +118,9 @@ export function App({ host }: { host: StudioHost }) {
   const [jointsOpen, setJointsOpen] = useState(false)
   const [engineExportOpen, setEngineExportOpen] = useState(false)
   const [exportBusy, setExportBusy] = useState(false)
-  const uiBusy = busy || exportBusy
+  /** A picture or a piece of another figure is being fetched for this one: nothing else until it is in. */
+  const [fetching, setFetching] = useState(false)
+  const uiBusy = busy || exportBusy || fetching
 
   const fail = useCallback((error: unknown) => setNotes([copy.failed(error instanceof Error ? error.message : String(error))]), [])
 
@@ -303,8 +302,7 @@ export function App({ host }: { host: StudioHost }) {
   const references = chosen && opened
     ? [
         ...rows.filter(row => row.target !== chosen.target).map(row => ({ target: row.target, name: rowName(row) })),
-        ...BODY_REFERENCES.filter(name => opened.base.playback.layers.some(layer => layer.name === name))
-          .map(name => ({ target: name, name: copy.hair[name] ?? name })),
+        ...bodyReferences(opened.base.playback).map(name => ({ target: name, name: copy.hair[name] ?? name })),
       ]
     : []
 
@@ -363,7 +361,8 @@ export function App({ host }: { host: StudioHost }) {
               }))
             } : undefined}
             onError={fail}
-            overlay={brushTool && opened && showing === 'draft' && !uiBusy
+            // Not taken away while a piece is fetched: what is painted lives in it.
+            overlay={brushTool && opened && showing === 'draft' && !busy && !exportBusy
               ? <BrushOverlay mask={brushMask} size={maskSize(opened.base.playback)} tool={brushTool} onPainted={() => setPainted(count => count + 1)} />
               : jointsOpen && opened && showing === 'draft' && !uiBusy
                 ? <JointsOverlay size={maskSize(opened.base.playback).exact} at={{ ...skeleton, ...draft.joints }} moved={new Set(Object.keys(draft.joints ?? {}))} onMove={putJoint} />
@@ -415,12 +414,14 @@ export function App({ host }: { host: StudioHost }) {
 
             {opened.editable && !saving && !trying && !exportBusy && (
               <AddedPieces
+                key={`${opened.figure.key} ${opened.base.id}`}
                 host={host}
                 playback={opened.base.playback}
                 figures={figures}
                 added={draft.added ?? []}
                 references={rows.map(row => ({ target: row.target, name: rowName(row) }))}
                 busy={uiBusy}
+                onBusy={setFetching}
                 onChange={added => {
                   edits.current += 1
                   setDraft(draft => ({ ...draft, added: added.length > 0 ? added : undefined }))
@@ -481,7 +482,7 @@ export function App({ host }: { host: StudioHost }) {
                   <JointsPanel
                     found={skeleton}
                     moved={draft.joints ?? {}}
-                    onPlace={name => putJoint(name, placeMissing(name, { ...skeleton, ...draft.joints }, maskSize(opened.base.playback).exact))}
+                    onPlace={name => putJoint(name, placeMissing(name, { ...skeleton, ...draft.joints }, bodyOf(opened.base.playback, maskSize(opened.base.playback).exact)))}
                     onRestore={name => putJoint(name, null)}
                     onClose={() => setJointsOpen(false)}
                   />
@@ -544,7 +545,7 @@ export function App({ host }: { host: StudioHost }) {
               <button type="button" disabled={uiBusy || !dirty || showing === 'trial' || brushTool !== null} onClick={tryIt}>{trying ? copy.trying : copy.tryIt}</button>
               <button type="button" disabled={uiBusy || !dirty || brushTool !== null} onClick={discard}>{copy.discard}</button>
               <button type="button" disabled={uiBusy || shownIndex(opened.figure) === 0 || brushTool !== null} onClick={stepBack}>{copy.stepBack}</button>
-              <button type="button" disabled={uiBusy} onClick={exportPackage}>{copy.exportPackage}</button>
+              <button type="button" disabled={uiBusy || brushTool !== null} onClick={exportPackage}>{copy.exportPackage}</button>
               <button type="button" disabled={uiBusy || engineExportOpen || brushTool !== null} onClick={() => setEngineExportOpen(true)}>{copy.engineExport}</button>
             </div>
             {engineExportOpen && (
