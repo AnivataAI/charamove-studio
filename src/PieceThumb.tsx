@@ -77,8 +77,8 @@ export function PieceThumb({ playback, atlasUrl, layers, recolor, removed }: {
       const [midX, midY] = [(left + right) / 2, (top + bottom) / 2]
       const whole = SCAN / Math.max(right - left, bottom - top)
       draw(scan, SCAN, whole, midX, midY)
-      const drawn = drawnBounds(scan.getImageData(0, 0, SCAN, SCAN))
-      if (!drawn) return
+      // Too fine to show at that size: the whole rectangle, as it is.
+      const drawn = drawnBounds(scan.getImageData(0, 0, SCAN, SCAN)) ?? { left: 0, top: 0, right: SCAN, bottom: SCAN }
       const size = SIZE * ratio
       const side = Math.max(drawn.right - drawn.left, drawn.bottom - drawn.top) / whole
       draw(context, size, size / side, midX + ((drawn.left + drawn.right) / 2 - SCAN / 2) / whole, midY + ((drawn.top + drawn.bottom) / 2 - SCAN / 2) / whole)

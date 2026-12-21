@@ -5,8 +5,9 @@ import type { Added, AddedClass, Playback } from './edits'
 import type { Figure, StudioHost } from './host'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useEffect, useState } from 'react'
+import { useAlive } from './alive'
 import { copy } from './copy'
-import { ADDED_CLASSES, addedRow, classOf, defaultMount, mountsFor, mountTarget, moved, newPieceId, pieceRows } from './edits'
+import { ADDED_CLASSES, addedRow, classOf, defaultMount, mountsFor, mountTarget, moved, newPieceId, pieceRows, sitsOnHead } from './edits'
 import { current } from './host'
 import { MotionField } from './MotionField'
 import { shiftBetween } from './skeleton'
@@ -29,6 +30,8 @@ interface Props {
 export function AddedPieces({ host, playback, figures, added, references, busy, onChange, onSize, onError }: Props) {
   const [taking, setTaking] = useState(false)
   const [working, setWorking] = useState(false)
+  /** False once another figure is open: what was being fetched for this one is dropped. */
+  const alive = useAlive()
   const width = (playback as { pixelCanvas?: { width: number } }).pixelCanvas?.width ?? 1000
   const height = (playback as { pixelCanvas?: { height: number } }).pixelCanvas?.height ?? 1000
 
@@ -58,6 +61,7 @@ export function AddedPieces({ host, playback, figures, added, references, busy, 
     setWorking(true)
     try {
       const { image } = await host.importImage(path)
+      if (!alive.current) return
       // In the middle, a third of the way down: about where the head is.
       place(image, width / 2 - image.width / 2, height / 3 - image.height / 2, 'objects', '')
     } catch (error) {
@@ -82,10 +86,10 @@ export function AddedPieces({ host, playback, figures, added, references, busy, 
             setWorking(true)
             try {
               const [taken, manifest] = await Promise.all([host.takePiece(current(figure), target), host.manifest(current(figure))])
+              if (!alive.current) return
               const kind = (ADDED_CLASSES as readonly string[]).includes(taken.role) ? taken.role as AddedClass : 'objects'
               // It was drawn for that figure's canvas (docs/edit-record.md §4.8), its motion's anchor too.
-              const onHead = taken.role === 'headwear' || taken.role === 'earwear'
-              const [dx, dy] = shiftBetween(manifest.anime25dPlayback as Playback, playback, onHead)
+              const [dx, dy] = shiftBetween(manifest.anime25dPlayback as Playback, playback, sitsOnHead(taken.role, taken.mount))
               const motion = taken.motion && { ...taken.motion, anchor: [taken.motion.anchor[0] + dx, taken.motion.anchor[1] + dy] as [number, number] }
               place(taken.image, taken.x + dx, taken.y + dy, kind, taken.label ?? name, taken.mount, motion)
               setTaking(false)

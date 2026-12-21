@@ -411,6 +411,7 @@ export function App({ host }: { host: StudioHost }) {
 
             {opened.editable && !saving && !trying && !exportBusy && (
               <AddedPieces
+                key={opened.base.id}
                 host={host}
                 playback={opened.base.playback}
                 figures={figures}

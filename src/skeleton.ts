@@ -98,8 +98,9 @@ export function placeMissing(name: string, at: Record<string, Point>, body: Body
 
 /**
  * How far a piece taken out of figure `from` moves to sit on `to` as it did there, in canvas pixels:
- * by the face for one worn on the head, by the neck for one on the body. No move when either does
- * not say where they are.
+ * by the face for one worn on the head, by the neck for one on the body. Moved only: an `add` step
+ * draws a picture at its own size, so one from a figure drawn larger stays larger. No move when either
+ * does not say where they are.
  */
 export function shiftBetween(from: Playback, to: Playback, onHead: boolean): Point {
   const at = (playback: Playback): Point | null => {
