@@ -343,21 +343,6 @@ impl Library {
         Ok((edited.manifest, edited.atlas.unwrap_or(atlas), edited.outcomes))
     }
 
-    /// Shows the package the figure was before its last save; that one is kept.
-    /// Shows the version before the one shown; it stays in the list, as every version does.
-    pub fn step_back(&self, key: &str) -> Result<Figure, String> {
-        let _held = self.figures.lock().expect("library lock");
-        let mut figures = self.read_figures()?;
-        let figure = figures.figures.iter_mut().find(|figure| figure.key == key).ok_or("no such figure")?;
-        let index = figure.shown_index();
-        if index > 0 {
-            figure.shown = Some(index - 1);
-        }
-        let figure = figure.clone();
-        self.write_figures(&figures)?;
-        Ok(figure)
-    }
-
     /// Writes package `id` into a new folder `name` in `dir`, as any host reads a package.
     pub fn export(&self, id: &str, dir: &Path, name: &str) -> Result<PathBuf, String> {
         let (manifest, atlas) = (self.manifest(id)?, self.atlas(id)?);
@@ -652,7 +637,7 @@ mod tests {
     }
 
     #[test]
-    fn a_figure_is_taken_in_once_saved_on_its_base_and_stepped_back() {
+    fn a_figure_is_taken_in_once_saved_on_its_base_and_gone_back() {
         let home = tempfile::tempdir().unwrap();
         package(&home.path().join("source").join("Mira"));
         let library = Library::open(home.path().join("library")).unwrap();
@@ -674,11 +659,10 @@ mod tests {
         assert_eq!(none.figure.current(), figure.key, "no change shows the base");
 
         assert_eq!(none.figure.versions.len(), 2, "showing the base again adds no version");
-        assert_eq!(library.step_back(&figure.key).unwrap().current(), figure.key, "nothing comes before the first");
         library.use_version(&figure.key, saved.figure.current()).unwrap();
-        let back = library.step_back(&figure.key).unwrap();
+        let back = library.use_version(&figure.key, &figure.key).unwrap();
         assert_eq!(back.current(), figure.key);
-        assert_eq!(back.versions, none.figure.versions, "stepping back drops no version");
+        assert_eq!(back.versions, none.figure.versions, "going back drops no version");
         assert_eq!(library.figures().unwrap(), std::slice::from_ref(&back));
 
         let out = library.export(back.current(), home.path(), "Mira / edited").unwrap();
