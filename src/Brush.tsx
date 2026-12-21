@@ -8,7 +8,7 @@ import type { Source } from './ownership'
 import type { Stroke } from './strokes'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useAlive } from './alive'
-import { Button, Cells, Field, Link, Segments, Select, Slider } from './controls'
+import { Button, Field, Link, Segments, Select, Slider } from './controls'
 import { copy } from './copy'
 import { ADDED_CLASSES, defaultMount, mountsFor, newPieceId } from './edits'
 import { KeptPicture } from './KeptPicture'
@@ -237,9 +237,8 @@ export function BrushPanel({ host, playback, atlasUrl, rows, assigned, taken, st
               <input className="input" value={label} maxLength={64} placeholder={copy.addedKinds[kind]} aria-label={copy.pieceName} onChange={event => setLabel(event.target.value)} />
             </Field>
             <Field name={copy.kind}>
-              <Cells
+              <Segments
                 name={copy.kind}
-                across={4}
                 value={kind}
                 choices={ADDED_CLASSES.map(each => ({ value: each, name: copy.addedKinds[each] }))}
                 onPick={next => {

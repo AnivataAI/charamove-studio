@@ -1,10 +1,10 @@
 // The controls every screen is made of. Their looks are in studio.css; nothing here knows figures.
 
-import type { ReactNode } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import type { Rgb } from './colour'
 import type { IconName } from './Icon'
 import type { Command } from './keys'
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { css, hueRamp, turned } from './colour'
 import { copy } from './copy'
 import { Icon } from './Icon'
@@ -79,26 +79,37 @@ export interface Choice<T extends string> {
 }
 
 /** Two or three to go back and forth between. */
+/** A segment's padding, both sides, as studio.css gives it. */
+const SEGMENT_PADDING = 16
+
 export function Segments<T extends string>({ name, value, choices, onPick }: { name: string, value: T, choices: readonly Choice<T>[], onPick: (value: T) => void }) {
+  const strip = useRef<HTMLDivElement>(null)
+  const [folded, setFolded] = useState(false)
+  // All on one line when they fit; else in even rows, none left on its own.
+  useLayoutEffect(() => {
+    const element = strip.current
+    if (!element) return
+    const measure = () => {
+      const buttons = [...element.children] as HTMLElement[]
+      const gap = 2
+      const needed = buttons.reduce((sum, button) => sum + (button.firstElementChild as HTMLElement | null ?? button).scrollWidth + SEGMENT_PADDING, 0) + gap * (buttons.length - 1) + 4
+      setFolded(needed > element.clientWidth)
+    }
+    measure()
+    const watch = new ResizeObserver(measure)
+    watch.observe(element)
+    return () => watch.disconnect()
+  }, [choices])
   return (
-    <div className="segments" role="group" aria-label={name}>
+    <div ref={strip} className={folded ? 'segments folded' : 'segments'} role="group" aria-label={name} style={{ '--across': Math.ceil(choices.length / 2) } as CSSProperties}>
       {choices.map(choice => (
         <button key={choice.value} type="button" aria-pressed={choice.value === value} disabled={choice.disabled || choice.busy} onClick={() => onPick(choice.value)}>
-          {choice.busy && <span className="spin" aria-hidden />}
-          {choice.name}
+          <span className="label">
+            {choice.busy && <span className="spin" aria-hidden />}
+            {choice.name}
+          </span>
           {choice.tip && <Tip text={choice.tip} command={choice.command} at="middle" />}
         </button>
-      ))}
-    </div>
-  )
-}
-
-/** Four or five, all in sight. */
-export function Cells<T extends string>({ name, value, choices, across = 3, onPick }: { name: string, value: T | null, choices: readonly Choice<T>[], across?: 2 | 3 | 4, onPick: (value: T) => void }) {
-  return (
-    <div className={`cells${across === 2 ? ' two' : across === 4 ? ' four' : ''}`} role="group" aria-label={name}>
-      {choices.map(choice => (
-        <button key={choice.value} type="button" aria-pressed={choice.value === value} onClick={() => onPick(choice.value)}>{choice.name}</button>
       ))}
     </div>
   )

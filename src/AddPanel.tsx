@@ -6,6 +6,7 @@ import type { Figure, KeptImage, StudioHost, Taken } from './host'
 import { useEffect, useRef, useState } from 'react'
 import { Button, Field, Link, NumberInput, Segments, Select } from './controls'
 import { copy } from './copy'
+import { Icon } from './Icon'
 import { ADDED_CLASSES, addedRow, classOf, defaultMount, MAX_COORDINATE, mountsFor, mountTarget, moved, newPieceId, pieceRows, sitsOnHead } from './edits'
 import { current } from './host'
 import { KeptPicture } from './KeptPicture'
@@ -155,11 +156,12 @@ function TakeFrom({ host, figures, figure, onTake, onError }: { host: StudioHost
         {choices.map(each => <option key={each.key} value={each.key}>{each.name}</option>)}
       </Select>
       {shown && shown.rows.length === 0 && <p className="hint">{copy.nothingToTake}</p>}
-      <div className="tiles">
+      <div className="strips">
         {shown?.rows.map(row => (
-          <button key={row.target} type="button" className="tile" onClick={() => from && onTake(from, row.target, rowName(row))}>
-            <PieceThumb playback={shown.playback} atlasUrl={shown.atlasUrl} layers={row.layers} size={52} />
-            <span>{rowName(row)}</span>
+          <button key={row.target} type="button" className="row" onClick={() => from && onTake(from, row.target, rowName(row))}>
+            <span className="picture"><PieceThumb playback={shown.playback} atlasUrl={shown.atlasUrl} layers={row.layers} size={28} /></span>
+            <span className="name">{rowName(row)}</span>
+            <span className="add" aria-hidden><Icon name="add" /></span>
           </button>
         ))}
       </div>
