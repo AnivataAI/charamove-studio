@@ -199,7 +199,7 @@ function PieceEditor({ playback, atlasUrl, row, change, references, onChange }: 
               <PlaceOptions references={references} />
             </Select>
           </Field>
-          <MotionField row={row} motion={change?.motion} onChange={motion => onChange({ ...change, motion }, 'motion')} />
+          <MotionField row={row} motion={change?.motion} onChange={(motion, key) => onChange({ ...change, motion }, key)} />
         </>
       )}
     </section>

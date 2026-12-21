@@ -41,7 +41,15 @@ export function useAddedPreview(host: StudioHost, added: readonly Added[] | unde
     const additions: Anime25DEditAddition[] = []
     for (const piece of added ?? []) {
       const image = decoded.get(piece.image)
-      if (!image) continue
+      if (!image) {
+        // Its picture was drawn again (./shape.ts): as it was, until the new one is read.
+        const before = [...made.current].find(([, addition]) => addition.name === piece.target)
+        if (before) {
+          kept.set(...before)
+          additions.push(before[1])
+        }
+        continue
+      }
       const key = JSON.stringify([piece.target, piece.image, piece.x, piece.y, piece.mount, piece.place])
       const addition = made.current.get(key) ?? {
         name: piece.target,

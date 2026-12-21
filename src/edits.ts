@@ -2,6 +2,8 @@
 // changes made to them, and the edit record and player preview that draft is (docs/edit-record.md
 // in the player). No drawing and no I/O here.
 
+import type { Shape } from './shape'
+
 export const EDITABLE_ROLES = ['headwear', 'earwear', 'neckwear', 'topwear', 'bottomwear', 'legwear', 'footwear', 'objects'] as const
 export type EditableRole = (typeof EDITABLE_ROLES)[number]
 
@@ -132,6 +134,8 @@ export interface Added {
   mount: string
   place: { above: string } | { below: string }
   motion: Motion | null
+  /** How its picture was drawn from the one it came as; not part of the record. */
+  shape?: Shape
 }
 
 /**

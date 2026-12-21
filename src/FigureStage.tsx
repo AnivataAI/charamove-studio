@@ -1,11 +1,12 @@
 // The figure, live: one player stage on a canvas, drawn every frame, with the draft's preview on it
 // and a click telling which package layer is under the pointer.
 
-import type { Anime25DBasicFigure } from '@myriad-you/figure-player'
+import type { Anime25DBasicFigure, Anime25DDriver } from '@myriad-you/figure-player'
 import type { Anime25DEditPreview } from '@myriad-you/figure-player/workbench'
 import { Anime25DBasicDriving, Anime25DStage } from '@myriad-you/figure-player'
 import type { ReactNode } from 'react'
 import { useEffect, useRef, useState } from 'react'
+import { shaken } from './looking'
 
 interface Props {
   /** The package's manifest, its playback inside. */
@@ -13,8 +14,10 @@ interface Props {
   /** Its atlas, as a URL the page may fetch. */
   atlasUrl: string
   preview: Anime25DEditPreview | null
-  /** How far the head is turned, −1…1. */
-  headYaw: number
+  /** How she is held, over how she stands: a new object only when it changes. */
+  pose: Partial<Anime25DDriver>
+  /** Goes up by one for each shake. */
+  shakes: number
   /** Which layers a click may pick. */
   pickable: (layerName: string) => boolean
   onPick?: (layerName: string | null) => void
@@ -40,14 +43,22 @@ const DRAG_START = 3
 /** How many frames are drawn before `onShown`: by then the figure has settled where it stands. */
 const SETTLED = 20
 
-export function FigureStage({ manifest, atlasUrl, preview, headYaw, pickable, onPick, onPickAddition, onMoveAddition, onError, overlay, marks, stands, onShown }: Props) {
+export function FigureStage({ manifest, atlasUrl, preview, pose, shakes, pickable, onPick, onPickAddition, onMoveAddition, onError, overlay, marks, stands, onShown }: Props) {
   /** Where the canvas is in its parent, for the overlay. */
   const [box, setBox] = useState<{ left: number, top: number, width: number, height: number } | null>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const stageRef = useRef<Anime25DStage<Anime25DBasicFigure> | null>(null)
   const drivingRef = useRef<Anime25DBasicDriving | null>(null)
-  const latest = useRef({ preview, pickable, onPick, onPickAddition, onMoveAddition, onError, onShown })
-  latest.current = { preview, pickable, onPick, onPickAddition, onMoveAddition, onError, onShown }
+  /** The driving as it is made, under every pose. */
+  const restRef = useRef<Anime25DDriver | null>(null)
+  /** When the shake going on began (`performance.now()`). */
+  const shakenAt = useRef<number | null>(null)
+  /** Shaken: what is drawn over her would not sit on her. */
+  const [swinging, setSwinging] = useState(false)
+  /** The shakes there were when this stage was made, or since: only one more is a shake of this figure. */
+  const counted = useRef(shakes)
+  const latest = useRef({ preview, pose, pickable, onPick, onPickAddition, onMoveAddition, onError, onShown })
+  latest.current = { preview, pose, pickable, onPick, onPickAddition, onMoveAddition, onError, onShown }
   /** The piece being dragged: where the press was on the canvas, and where the piece was then. */
   const drag = useRef<{ name: string, from: { x: number, y: number }, at: { x: number, y: number }, client: { x: number, y: number }, moved: boolean, frame: number, to: { x: number, y: number } | null } | null>(null)
   /** Set when a drag ends, so the click that follows does not pick a layer. */
@@ -97,16 +108,26 @@ export function FigureStage({ manifest, atlasUrl, preview, headYaw, pickable, on
     observer.observe(canvas)
     stageRef.current = stage
     drivingRef.current = driving
+    restRef.current = { ...driving.target }
     fit()
     stage.loadAtlas(atlasUrl).then(() => {
       if (gone) return
       show(stage, latest.current.preview, latest.current.onError)
       let drawn = 0
       const tick = (now: number) => {
+        if (shakenAt.current !== null) {
+          const swung = shaken(latest.current.pose, (now - shakenAt.current) / 1000)
+          if (!swung) {
+            shakenAt.current = null
+            setSwinging(false)
+          }
+          driving.set({ ...restRef.current, ...(swung ?? latest.current.pose) })
+        }
         stage.tick(Math.min(0.1, (now - last) / 1000))
         last = now
         drawn += 1
-        if (drawn === SETTLED) latest.current.onShown?.(canvas)
+        if (drawn === SETTLED && shakenAt.current !== null) drawn -= 1
+        else if (drawn === SETTLED) latest.current.onShown?.(canvas)
         frame = requestAnimationFrame(tick)
       }
       frame = requestAnimationFrame(tick)
@@ -120,11 +141,19 @@ export function FigureStage({ manifest, atlasUrl, preview, headYaw, pickable, on
       stage.dispose()
       stageRef.current = null
       drivingRef.current = null
+      shakenAt.current = null
+      setSwinging(false)
     }
   }, [manifest, atlasUrl])
 
   useEffect(() => { if (stageRef.current) show(stageRef.current, preview, latest.current.onError) }, [preview])
-  useEffect(() => { drivingRef.current?.set({ headYaw }) }, [headYaw, manifest])
+  useEffect(() => { drivingRef.current?.set({ ...restRef.current, ...pose }) }, [pose, manifest, atlasUrl])
+  useEffect(() => {
+    if (shakes === counted.current) return
+    counted.current = shakes
+    shakenAt.current = performance.now()
+    setSwinging(true)
+  }, [shakes])
 
   return (
     <div className={stands ? 'figure-area stands' : 'figure-area'}>
@@ -183,7 +212,7 @@ export function FigureStage({ manifest, atlasUrl, preview, headYaw, pickable, on
           latest.current.onPick(layer?.name ?? null)
         }}
       />
-      {marks && box && <div className="stage-overlay marks" style={box}>{marks}</div>}
+      {marks && box && !swinging && <div className="stage-overlay marks" style={box}>{marks}</div>}
       {overlay && box && <div className="stage-overlay" style={box}>{overlay}</div>}
     </div>
   )

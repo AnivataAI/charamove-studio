@@ -1,0 +1,105 @@
+// An added piece made larger, smaller, turned or mirrored. An `add` step places its picture 1:1
+// (docs/edit-record.md §4.5), so the picture itself is drawn again from the one it came as, and
+// the draft remembers that one: shaping it again starts from there and never wears it out.
+
+import type { Added } from './edits'
+import type { KeptImage, StudioHost } from './host'
+
+/** How a piece is drawn from the picture it came as. */
+export interface Shape {
+  /** The picture it came as, and its size. */
+  image: string
+  width: number
+  height: number
+  /** Percent of that picture's size. */
+  scale: number
+  /** Degrees, + clockwise. */
+  turn: number
+  /** Mirrored left to right, before it is turned. */
+  flip: boolean
+  /** The picture's middle, from the piece's corner: what is drawn is cut to what shows, so it is not always the middle of that. */
+  middle: [number, number]
+}
+
+export const SCALE = { min: 10, max: 300 } as const
+
+/** The piece's shape now: as its picture is, when it was never shaped. */
+export function shapeOf(piece: Added): Shape {
+  return piece.shape ?? { image: piece.image, width: piece.width, height: piece.height, scale: 100, turn: 0, flip: false, middle: [piece.width / 2, piece.height / 2] }
+}
+
+export function isPlain(shape: Shape): boolean {
+  return shape.scale === 100 && shape.turn === 0 && !shape.flip
+}
+
+type Matrix = readonly [number, number, number, number]
+
+/** The shape's turning, mirroring and sizing about the picture's middle: x' = a·x + c·y, y' = b·x + d·y. */
+export function matrixOf({ scale, turn, flip }: Pick<Shape, 'scale' | 'turn' | 'flip'>): Matrix {
+  const size = scale / 100
+  const angle = turn * Math.PI / 180
+  const [cos, sin] = [Math.cos(angle) * size, Math.sin(angle) * size]
+  const side = flip ? -1 : 1
+  return [cos * side, sin * side, -sin, cos]
+}
+
+/** How large the canvas must be to hold the picture so shaped. */
+export function boundsOf(shape: Shape): { width: number, height: number } {
+  const [a, b, c, d] = matrixOf(shape)
+  const whole = (value: number) => Math.max(1, Math.ceil(value - 1e-6))
+  return { width: whole(Math.abs(a) * shape.width + Math.abs(c) * shape.height), height: whole(Math.abs(b) * shape.width + Math.abs(d) * shape.height) }
+}
+
+function canvasOf(width: number, height: number): HTMLCanvasElement {
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+  return canvas
+}
+
+/** A picture drawn for a shape: the shape with its picture's true size, and where the picture's middle is in what was kept. */
+export interface Drawn {
+  shape: Shape
+  image: KeptImage
+  middle: [number, number]
+}
+
+/** The picture drawn as `asked` says, kept. */
+export async function drawShape(host: StudioHost, asked: Shape): Promise<Drawn> {
+  // Read, not taken from the draft: one read back from a package does not know it until it is shown.
+  const { width, height, pixels } = await host.imagePixels(asked.image)
+  const shape = { ...asked, width, height }
+  if (isPlain(shape)) return { shape, image: { hash: shape.image, width, height }, middle: [width / 2, height / 2] }
+  const source = canvasOf(width, height)
+  source.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(pixels), width, height), 0, 0)
+  const bounds = boundsOf(shape)
+  const drawn = canvasOf(bounds.width, bounds.height)
+  const context = drawn.getContext('2d', { willReadFrequently: true })!
+  context.imageSmoothingQuality = 'high'
+  context.setTransform(...matrixOf(shape), bounds.width / 2, bounds.height / 2)
+  context.drawImage(source, -width / 2, -height / 2)
+  // Not `toBlob`: it waits until the page is idle, and with a figure moving that is a second or more.
+  const png = Uint8Array.from(atob(drawn.toDataURL('image/png').split(',')[1]), byte => byte.charCodeAt(0))
+  const { image, left, top } = await host.keepPicture(png)
+  return { shape, image, middle: [bounds.width / 2 - left, bounds.height / 2 - top] }
+}
+
+/** `piece` with the picture drawn: its middle stays where it is, and what it hangs from goes with it. A piece made from another picture is left as it is. */
+export function shaped(piece: Added, { shape, image, middle }: Drawn): Added {
+  const old = piece.shape ?? { ...shape, scale: 100, turn: 0, flip: false, middle: [shape.width / 2, shape.height / 2] as const }
+  if ((piece.shape?.image ?? piece.image) !== shape.image) return piece
+  const centre = [piece.x + old.middle[0], piece.y + old.middle[1]]
+  const [x, y] = [Math.round(centre[0] - middle[0]), Math.round(centre[1] - middle[1])]
+  let motion = piece.motion
+  if (motion) {
+    const [a, b, c, d] = matrixOf(old)
+    const [px, py] = [motion.anchor[0] - centre[0], motion.anchor[1] - centre[1]]
+    const whole = a * d - b * c
+    const [sx, sy] = [(d * px - c * py) / whole, (a * py - b * px) / whole]
+    const [A, B, C, D] = matrixOf(shape)
+    // Hundredths: whole pixels would creep over many small turns.
+    const fine = (value: number) => Math.round(value * 100) / 100
+    motion = { ...motion, anchor: [fine(centre[0] + A * sx + C * sy), fine(centre[1] + B * sx + D * sy)] }
+  }
+  return { ...piece, image: image.hash, width: image.width, height: image.height, x, y, motion, shape: isPlain(shape) ? undefined : { ...shape, middle: [centre[0] - x, centre[1] - y] } }
+}

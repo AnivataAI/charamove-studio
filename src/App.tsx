@@ -4,7 +4,7 @@
 
 import type { BrushTool } from './Brush'
 import type { Tool } from './Dock'
-import type { Added, Draft, Playback } from './edits'
+import type { Added, Draft, Motion, Playback } from './edits'
 import type { ExportTarget } from './ExportSheet'
 import type { Dropped, Figure, Outcome, StudioHost } from './host'
 import type { Command } from './keys'
@@ -12,7 +12,11 @@ import type { Point } from './skeleton'
 import type { Stroke } from './strokes'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { useAddedPreview } from './addedPreview'
+import { AnchorMark } from './Anchor'
+import { Bench } from './Bench'
+import { AT_REST, driverOf, isAtRest, isPosed } from './looking'
 import { AddPanel, pieceFromFigure, pieceFromPicture, PICTURES } from './AddPanel'
 import { BrushOverlay, BrushPanel, maskSize, RADIUS } from './Brush'
 import { Button, IconButton, Segments, Track } from './controls'
@@ -31,11 +35,15 @@ import { rowName } from './names'
 import { listed, PickPanel } from './PickPanel'
 import { useLook } from './PieceThumb'
 import { keepPortrait, portraitOf } from './portraits'
+import { shaped } from './shape'
 import { ShortcutsSheet } from './ShortcutsSheet'
 import { bodyOf, hasAnchors, placeMissing, skeletonOf } from './skeleton'
 import { Guide, Start } from './Start'
 import { usePanels } from './usePanels'
+import { useDrawer } from './useDrawer'
+import { useReshape } from './useReshape'
 import { useShortcuts } from './useShortcuts'
+import { useTour } from './useTour'
 
 /** A package as the page holds it. */
 type Loaded = ExportTarget
@@ -94,7 +102,10 @@ export function App({ host }: { host: StudioHost }) {
   /** The piece chosen to change, and the added one. */
   const [selected, setSelected] = useState<string | null>(null)
   const [selectedAdded, setSelectedAdded] = useState<string | null>(null)
-  const [headYaw, setHeadYaw] = useState(0)
+  /** How she is held while she is looked over, and whether the panel for it is open. */
+  const [held, setHeld] = useState(AT_REST)
+  const [benchOpen, setBenchOpen] = useState(false)
+  const [shakes, setShakes] = useState(0)
   /** What the page waits for; nothing else is started meanwhile. */
   const [busy, setBusy] = useState<'working' | 'saving' | 'trying' | 'splitting' | null>(null)
   const [messages, setMessages] = useState<Message[]>([])
@@ -107,6 +118,9 @@ export function App({ host }: { host: StudioHost }) {
   /** Counts portraits taken, so the list shows a new one. */
   const [, setPortraits] = useState(0)
   const panels = usePanels()
+  const drawer = useDrawer()
+
+  const shake = useCallback(() => setShakes(count => count + 1), [])
 
   const say = useCallback((text: string) => setMessages([{ text }]), [])
   const fail = useCallback((error: unknown) => {
@@ -156,6 +170,12 @@ export function App({ host }: { host: StudioHost }) {
     setMessages([])
   }, [])
 
+  const reshape = useReshape(host, (target, drawn, key) => flushSync(() => edit(draft => ({
+    ...draft,
+    added: draft.added?.map(piece => (piece.target === target ? shaped(piece, drawn) : piece)),
+  }), key && `${target} ${key}`)), fail)
+  const { forget } = reshape
+
   /**
    * Shows `figure`; `resume`: with the draft left unsaved on it, when it is opened. Another version of
    * the figure open is one more step on its draft, so what was unsaved can be undone back to.
@@ -183,6 +203,7 @@ export function App({ host }: { host: StudioHost }) {
     } catch {
       left = null
     }
+    forget()
     setOpened(next)
     setTrial(null)
     setShowing(left ? 'draft' : 'saved')
@@ -196,11 +217,11 @@ export function App({ host }: { host: StudioHost }) {
       setStrokes(startOf([]))
       setSelected(null)
       setSelectedAdded(null)
-      setHeadYaw(0)
+      setHeld(AT_REST)
     }
     setTool('pick')
     return next
-  }, [host, opened])
+  }, [host, opened, forget])
 
   /** Does `work` with nothing else started meanwhile; what goes wrong is told, and null given. */
   const run = useCallback(async <T,>(what: NonNullable<typeof busy>, work: () => Promise<T>): Promise<T | null> => {
@@ -235,7 +256,15 @@ export function App({ host }: { host: StudioHost }) {
     return [{ text: copy.skipped(name, copy.reasons[outcome.reason] ?? outcome.reason), bad: true }]
   })
 
+  /** The record of the draft once every picture asked for is drawn; null when that is what was saved. */
+  const recordNow = async () => {
+    await reshape.settle()
+    const now = latest.current
+    return opened?.editable && typeof sourceMasterAssetId === 'string' && !sameDraft(saved, now, rows) ? recordFrom(now, rows, sourceMasterAssetId) : null
+  }
+
   const save = () => run('saving', async () => {
+    const record = await recordNow()
     if (!opened || !record) return null
     const { figure, outcomes } = await host.save(opened.figure.key, record)
     setFigures(await host.figures())
@@ -245,8 +274,9 @@ export function App({ host }: { host: StudioHost }) {
   })
 
   const tryIt = () => run('trying', async () => {
+    const record = await recordNow()
     if (!opened || !record) return
-    const made = draft
+    const made = latest.current
     const tried = await host.tryEdits(opened.figure.key, record)
     const loaded = await load(host, tried.id)
     if (!sameDraft(made, latest.current, rows)) return URL.revokeObjectURL(loaded.atlasUrl)
@@ -261,7 +291,10 @@ export function App({ host }: { host: StudioHost }) {
   }
 
   const discard = () => {
-    edit(() => saved)
+    forget()
+    // A picture's size is learnt when it is shown; one shown already is not shown anew.
+    const known = new Map(latest.current.added?.map(piece => [piece.image, piece]))
+    edit(() => ({ ...saved, ...(saved.added && { added: saved.added.map(piece => ({ ...piece, width: known.get(piece.image)?.width ?? piece.width, height: known.get(piece.image)?.height ?? piece.height })) }) }))
     setShowing('saved')
     say(copy.discarded)
   }
@@ -270,6 +303,8 @@ export function App({ host }: { host: StudioHost }) {
   const strokesShown = tool === 'brush' && showing === 'draft'
   const undo = () => {
     if (strokesShown && strokes.past.length > 0) return setStrokes(undone)
+    // What is not drawn yet is what is undone first.
+    if (Object.keys(reshape.asked).length > 0) return forget()
     if (history.past.length === 0) return
     setHistory(undone)
     setTrial(null)
@@ -279,12 +314,13 @@ export function App({ host }: { host: StudioHost }) {
   const redo = () => {
     if (strokesShown && strokes.future.length > 0) return setStrokes(redone)
     if (history.future.length === 0) return
+    forget()
     setHistory(redone)
     setTrial(null)
     setShowing('draft')
     setMessages([])
   }
-  const canUndo = history.past.length > 0 || (strokesShown && strokes.past.length > 0)
+  const canUndo = history.past.length > 0 || Object.keys(reshape.asked).length > 0 || (strokesShown && strokes.past.length > 0)
   const canRedo = history.future.length > 0 || (strokesShown && strokes.future.length > 0)
 
   /** Takes tool `next` out; its panel is opened, as that is where it is used. */
@@ -300,6 +336,11 @@ export function App({ host }: { host: StudioHost }) {
     const added = next(draft.added ?? [])
     return { ...draft, added: added.length > 0 ? added : undefined }
   }, key)
+
+  const dropAdded = (target: string) => {
+    reshape.forget(target)
+    setAdded(added => added.filter(piece => piece.target !== target))
+  }
 
   /** Puts a new piece in the draft, and it is the one chosen. */
   const addPiece = (make: (added: Added[]) => Added) => {
@@ -326,6 +367,14 @@ export function App({ host }: { host: StudioHost }) {
     const [taken, manifest] = await Promise.all([host.takePiece(current(from), target), host.manifest(current(from))])
     addPiece(added => pieceFromFigure(opened.base.playback, added, manifest.anime25dPlayback as Playback, taken, name))
   })
+
+  const tour = useTour(benchOpen && !((tool === 'brush' || tool === 'joint') && showing === 'draft'), opened?.figure.key, setHeld, shake)
+
+  /** Opens or shuts the looking-over panel; shut, she is as she stands again but for her head, whose slider stays. */
+  const openBench = () => {
+    if (benchOpen) setHeld(held => ({ ...AT_REST, headYaw: held.headYaw }))
+    setBenchOpen(!benchOpen)
+  }
 
   const movePiece = useCallback((target: string, dx: number, dy: number) => edit(draft => ({
     ...draft,
@@ -359,11 +408,11 @@ export function App({ host }: { host: StudioHost }) {
     if (!opened.editable) return false
     switch (what) {
       case 'save':
-        if (dirty) void save()
+        if (dirty || Object.keys(reshape.asked).length > 0) void save()
         return true
       case 'try':
         if (showing === 'trial') look('draft')
-        else if (dirty) look('trial')
+        else if (dirty || Object.keys(reshape.asked).length > 0) look('trial')
         return true
       case 'undo': return undo(), true
       case 'redo': return redo(), true
@@ -386,7 +435,7 @@ export function App({ host }: { host: StudioHost }) {
           const now = draft.changes[chosen.target]
           return edit(draft => withChange(draft, chosen.target, { ...now, removed: !now?.removed })), true
         }
-        if (tool === 'add' && chosenAdded) return setAdded(added => added.filter(piece => piece.target !== chosenAdded.target)), true
+        if (tool === 'add' && chosenAdded) return dropAdded(chosenAdded.target), true
         return false
       case 'previous': case 'next': {
         const order = listed(rows)
@@ -434,7 +483,8 @@ export function App({ host }: { host: StudioHost }) {
 
   // The head is held straight while a tool draws on the figure: what it draws is on the figure at rest.
   const still = (tool === 'brush' || tool === 'joint') && showing === 'draft'
-  const turned = still ? 0 : headYaw
+  const posed = !still && isPosed(held)
+  const pose = useMemo(() => driverOf(still ? AT_REST : held), [still, held])
   const later = Object.values(draft.changes).some(change => change.order || change.motion !== undefined) || draft.assigned !== undefined || draft.joints !== undefined || added.some(piece => piece.motion)
   const hint = showing === 'trial'
     ? copy.sayTrial
@@ -443,13 +493,30 @@ export function App({ host }: { host: StudioHost }) {
       : tool === 'brush' ? copy.sayBrush : tool === 'joint' ? copy.sayJoint : tool === 'add' ? copy.sayAdd : !dirty ? copy.sayNothing : later ? copy.sayLater : copy.sayDraft
 
   /** Where the chosen piece is: the figure's rest place, so only while the head is straight. */
-  const marker = turned !== 0 || !usable || showing === 'trial'
+  const marker = posed || !usable || showing === 'trial'
     ? null
     : tool === 'pick' && chosen && chosenLook && !draft.changes[chosen.target]?.removed
       ? { ...chosenLook.box, label: rowName(chosen), dashed: false }
       : tool === 'add' && drawing && chosenAdded && chosenAdded.width > 0
         ? { x: chosenAdded.x, y: chosenAdded.y, w: chosenAdded.width, h: chosenAdded.height, label: copy.dragHere, dashed: true }
         : null
+
+  /** Where the chosen moving piece hangs from, to drag on the figure; none when it does not swing. */
+  const hanging = ((): { at: Motion['anchor'], put: (anchor: Motion['anchor']) => void } | null => {
+    if (posed || !usable || showing !== 'draft') return null
+    const swings = (motion: Motion | null | undefined): motion is Motion => motion != null && motion.motion !== 'rigid'
+    if (tool === 'pick' && chosen && !chosen.mixedParts && !draft.changes[chosen.target]?.removed) {
+      const change = draft.changes[chosen.target]
+      const motion = change?.motion !== undefined ? change.motion : chosen.motion
+      if (!swings(motion)) return null
+      return { at: motion.anchor, put: anchor => edit(draft => withChange(draft, chosen.target, { ...draft.changes[chosen.target], motion: { ...motion, anchor } })) }
+    }
+    if (tool === 'add' && drawing && chosenAdded && swings(chosenAdded.motion)) {
+      const { target, motion } = chosenAdded
+      return { at: motion.anchor, put: anchor => setAdded(added => added.map(piece => (piece.target === target ? { ...piece, motion: { ...motion, anchor } } : piece))) }
+    }
+    return null
+  })()
 
   const references = opened
     ? [
@@ -534,7 +601,8 @@ export function App({ host }: { host: StudioHost }) {
                 manifest={stagePackage.manifest}
                 atlasUrl={stagePackage.atlasUrl}
                 preview={preview}
-                headYaw={turned}
+                pose={pose}
+                shakes={shakes}
                 pickable={pickable}
                 stands={'groundY' in bodyOf(opened.base.playback, size.exact)}
                 onPick={tool === 'pick' ? layer => setSelected(layer === null ? null : rowOfLayer(rows, layer)?.target ?? null) : undefined}
@@ -552,18 +620,23 @@ export function App({ host }: { host: StudioHost }) {
                   // As it was saved: not a draft on it, nor a trial.
                   const id = opened.shown.id
                   try {
-                    if (showing === 'saved' && !portraitOf(id) && keepPortrait(id, canvas)) setPortraits(count => count + 1)
+                    if (showing === 'saved' && isAtRest(held) && !portraitOf(id) && keepPortrait(id, canvas)) setPortraits(count => count + 1)
                   } catch {
                     // No portrait: its place stays empty.
                   }
                 }}
-                marks={marker && (
-                  <div
-                    className={marker.dashed ? 'marker dashed' : 'marker'}
-                    style={{ left: `calc(${100 * marker.x / size.exact.width}% - 8px)`, top: `calc(${100 * marker.y / size.exact.height}% - 8px)`, width: `calc(${100 * marker.w / size.exact.width}% + 16px)`, height: `calc(${100 * marker.h / size.exact.height}% + 16px)` }}
-                  >
-                    <span>{marker.label}</span>
-                  </div>
+                marks={(marker || hanging) && (
+                  <>
+                    {marker && (
+                      <div
+                        className={marker.dashed ? 'marker dashed' : 'marker'}
+                        style={{ left: `calc(${100 * marker.x / size.exact.width}% - 8px)`, top: `calc(${100 * marker.y / size.exact.height}% - 8px)`, width: `calc(${100 * marker.w / size.exact.width}% + 16px)`, height: `calc(${100 * marker.h / size.exact.height}% + 16px)` }}
+                      >
+                        <span>{marker.label}</span>
+                      </div>
+                    )}
+                    {hanging && <AnchorMark size={size.exact} at={hanging.at} onMove={hanging.put} />}
+                  </>
                 )}
                 overlay={tool === 'brush' && drawing
                   ? <BrushOverlay size={size} tool={brush} strokes={strokes.present} onStroke={stroke => setStrokes(history => changed(history, [...history.present, stroke]))} />
@@ -574,14 +647,20 @@ export function App({ host }: { host: StudioHost }) {
               {opened.editable && (
                 <Dock tool={tool} disabled={!free} unavailable={canJoint ? {} : { joint: copy.jointsNone }} onTool={take} />
               )}
-              <div className="float stage-bar">
-                {!still && (
-                  <label>
-                    <span>{copy.turn}</span>
-                    <Track name={copy.turn} min={-1} max={1} step={0.01} middle value={headYaw} onChange={setHeadYaw} />
-                  </label>
-                )}
-                <span className="hint">{hint}</span>
+              <div className="stage-foot" ref={drawer}>
+                {!still && benchOpen && <Bench held={held} touring={tour.at} onHold={held => { tour.stop(); setHeld(held) }} onShake={() => { tour.stop(); shake() }} onTour={tour.at === null ? tour.start : tour.stop} />}
+                <div className="float stage-bar">
+                  {!still && (
+                    <>
+                      <label>
+                        <span>{copy.turn}</span>
+                        <Track name={copy.turn} min={-1} max={1} step={0.01} middle value={held.headYaw} onChange={headYaw => { tour.stop(); setHeld(held => ({ ...held, pose: 'rest', headYaw })) }} />
+                      </label>
+                      <button type="button" className="bench-open" aria-expanded={benchOpen} onClick={openBench}>{copy.bench}</button>
+                    </>
+                  )}
+                  <span className="hint">{hint}</span>
+                </div>
               </div>
             </main>
           )}
@@ -662,11 +741,14 @@ export function App({ host }: { host: StudioHost }) {
                         onChange={(was, next, key) => {
                           setAdded(added => added.map(piece => (piece.target === was ? next : piece)), key && `${was} ${key}`)
                           if (was === selectedAdded) setSelectedAdded(next.target)
+                          reshape.rename(was, next.target)
                         }}
-                        onDrop={target => setAdded(added => added.filter(piece => piece.target !== target))}
-                        onSize={(target, width, height) => setHistory(history => throughout(history, draft => ({
+                        onDrop={dropAdded}
+                        asked={chosenAdded ? reshape.asked[chosenAdded.target]?.shape : undefined}
+                        onShape={reshape.ask}
+                        onSize={(image, width, height) => setHistory(history => throughout(history, draft => ({
                           ...draft,
-                          added: draft.added?.map(piece => (piece.target === target ? { ...piece, width, height } : piece)),
+                          added: draft.added?.map(piece => (piece.image === image ? { ...piece, width, height } : piece)),
                         })))}
                         onError={fail}
                         onDone={() => take('pick')}
