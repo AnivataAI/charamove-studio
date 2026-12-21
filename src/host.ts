@@ -3,6 +3,7 @@
 
 import type { EditRecord, Motion } from './edits'
 import { invoke } from '@tauri-apps/api/core'
+import { getCurrentWebview } from '@tauri-apps/api/webview'
 
 export interface Figure {
   key: string
@@ -43,6 +44,9 @@ export interface Taken {
   label: string | null
 }
 
+/** Files or folders held over the window, let go on it, or taken away again. */
+export type Dropped = { kind: 'over' | 'away' } | { kind: 'drop', paths: string[] }
+
 export interface StudioHost {
   figures(): Promise<Figure[]>
   importPackage(path: string): Promise<Figure>
@@ -58,8 +62,7 @@ export interface StudioHost {
   save(key: string, record: EditRecord): Promise<Saved>
   /** What saving `record` would make; shown, not kept. */
   tryEdits(key: string, record: EditRecord): Promise<Tried>
-  stepBack(key: string): Promise<Figure>
-  /** Shows version `id` again, as the newest version. */
+  /** Shows version `id` again; every version stays in the list. */
   useVersion(key: string, id: string): Promise<Figure>
   exportPackage(id: string, dir: string, name: string): Promise<string>
   beginBundleFrames(): Promise<string>
@@ -75,6 +78,8 @@ export interface StudioHost {
   keepPicture(png: Uint8Array): Promise<{ image: KeptImage, left: number, top: number }>
   /** A kept image's straight (not premultiplied) 8-bit RGBA, rows top to bottom. */
   imagePixels(hash: string): Promise<{ width: number, height: number, pixels: Uint8ClampedArray }>
+  /** Tells `told` of files dragged over the window until the function it gives is called. */
+  onDropped(told: (dropped: Dropped) => void): () => void
 }
 
 export function shownIndex(figure: Figure): number {
@@ -98,7 +103,6 @@ export const desktopHost: StudioHost = {
   editBase: id => invoke('edit_base', { id }),
   save: (key, record) => invoke('save_edits', { key, record }),
   tryEdits: (key, record) => invoke('try_edits', { key, record }),
-  stepBack: key => invoke('step_back', { key }),
   useVersion: (key, id) => invoke('use_version', { key, id }),
   exportPackage: (id, dir, name) => invoke('export_package', { id, dir, name }),
   beginBundleFrames: () => invoke('begin_bundle_frames'),
@@ -118,5 +122,13 @@ export const desktopHost: StudioHost = {
     const bytes = await invoke<ArrayBuffer>('image_rgba', { hash })
     const size = new DataView(bytes, 0, 8)
     return { width: size.getUint32(0, true), height: size.getUint32(4, true), pixels: new Uint8ClampedArray(bytes, 8) }
+  },
+  onDropped: told => {
+    const listening = getCurrentWebview().onDragDropEvent(({ payload }) => {
+      if (payload.type === 'drop') told({ kind: 'drop', paths: payload.paths })
+      else if (payload.type === 'enter') told({ kind: 'over' })
+      else if (payload.type === 'leave') told({ kind: 'away' })
+    })
+    return () => { listening.then(stop => stop(), () => {}) }
   },
 }

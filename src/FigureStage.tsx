@@ -17,27 +17,37 @@ interface Props {
   headYaw: number
   /** Which layers a click may pick. */
   pickable: (layerName: string) => boolean
-  onPick: (layerName: string | null) => void
+  onPick?: (layerName: string | null) => void
+  /** An added piece was pressed on. */
+  onPickAddition?: (target: string) => void
   /** Moves an added piece the pointer drags to (`x`, `y`), canvas pixels; absent, they are not dragged. */
   onMoveAddition?: (target: string, x: number, y: number) => void
   onError: (error: unknown) => void
   /** Drawn over the figure, its box the canvas's (a tool painting on the figure). */
   overlay?: ReactNode
+  /** As `overlay`, but only looked at: the pointer goes through to the figure. */
+  marks?: ReactNode
+  /** The figure stands on the ground: kept clear of what floats at the stage's foot. */
+  stands?: boolean
+  /** Told once the figure has been drawn a while, to take its portrait. */
+  onShown?: (canvas: HTMLCanvasElement) => void
 }
 
 /** How opaque a pixel of an added piece must be for a press on it to take it (of 255). */
 const GRAB_ALPHA = 32
 /** How far (CSS pixels) the pointer must go before a press becomes a drag. */
 const DRAG_START = 3
+/** How many frames are drawn before `onShown`: by then the figure has settled where it stands. */
+const SETTLED = 20
 
-export function FigureStage({ manifest, atlasUrl, preview, headYaw, pickable, onPick, onMoveAddition, onError, overlay }: Props) {
+export function FigureStage({ manifest, atlasUrl, preview, headYaw, pickable, onPick, onPickAddition, onMoveAddition, onError, overlay, marks, stands, onShown }: Props) {
   /** Where the canvas is in its parent, for the overlay. */
   const [box, setBox] = useState<{ left: number, top: number, width: number, height: number } | null>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const stageRef = useRef<Anime25DStage<Anime25DBasicFigure> | null>(null)
   const drivingRef = useRef<Anime25DBasicDriving | null>(null)
-  const latest = useRef({ preview, pickable, onPick, onMoveAddition, onError })
-  latest.current = { preview, pickable, onPick, onMoveAddition, onError }
+  const latest = useRef({ preview, pickable, onPick, onPickAddition, onMoveAddition, onError, onShown })
+  latest.current = { preview, pickable, onPick, onPickAddition, onMoveAddition, onError, onShown }
   /** The piece being dragged: where the press was on the canvas, and where the piece was then. */
   const drag = useRef<{ name: string, from: { x: number, y: number }, at: { x: number, y: number }, client: { x: number, y: number }, moved: boolean, frame: number, to: { x: number, y: number } | null } | null>(null)
   /** Set when a drag ends, so the click that follows does not pick a layer. */
@@ -91,9 +101,12 @@ export function FigureStage({ manifest, atlasUrl, preview, headYaw, pickable, on
     stage.loadAtlas(atlasUrl).then(() => {
       if (gone) return
       show(stage, latest.current.preview, latest.current.onError)
+      let drawn = 0
       const tick = (now: number) => {
         stage.tick(Math.min(0.1, (now - last) / 1000))
         last = now
+        drawn += 1
+        if (drawn === SETTLED) latest.current.onShown?.(canvas)
         frame = requestAnimationFrame(tick)
       }
       frame = requestAnimationFrame(tick)
@@ -114,7 +127,7 @@ export function FigureStage({ manifest, atlasUrl, preview, headYaw, pickable, on
   useEffect(() => { drivingRef.current?.set({ headYaw }) }, [headYaw, manifest])
 
   return (
-    <>
+    <div className={stands ? 'figure-area stands' : 'figure-area'}>
       <canvas
         ref={canvasRef}
         className="figure-canvas"
@@ -123,6 +136,7 @@ export function FigureStage({ manifest, atlasUrl, preview, headYaw, pickable, on
           if (event.button !== 0) return
           const hit = additionAt(event.clientX, event.clientY)
           if (!hit) return
+          latest.current.onPickAddition?.(hit.name)
           event.currentTarget.setPointerCapture(event.pointerId)
           drag.current = { name: hit.name, from: hit.point, at: hit.at, client: { x: event.clientX, y: event.clientY }, moved: false, frame: 0, to: null }
         }}
@@ -164,12 +178,14 @@ export function FigureStage({ manifest, atlasUrl, preview, headYaw, pickable, on
             dragged.current = false
             return
           }
+          if (!latest.current.onPick || additionAt(event.clientX, event.clientY)) return
           const layer = stageRef.current?.pickPackageLayer(event.clientX, event.clientY, picked => latest.current.pickable(picked.name))
           latest.current.onPick(layer?.name ?? null)
         }}
       />
+      {marks && box && <div className="stage-overlay marks" style={box}>{marks}</div>}
       {overlay && box && <div className="stage-overlay" style={box}>{overlay}</div>}
-    </>
+    </div>
   )
 }
 

@@ -1,0 +1,153 @@
+// Exports the version shown: as a figure package, or as a game engine bundle (myriad-figure-export)
+// in a folder or a zip, with see-through PNG sequence frames recorded by the player when wanted.
+
+import type { ReactNode } from 'react'
+import type { Playback } from './edits'
+import type { StudioHost } from './host'
+import { recordFigureFrames } from '@myriad-you/figure-player/workbench'
+import { open } from '@tauri-apps/plugin-dialog'
+import { useState } from 'react'
+import { useAlive } from './alive'
+import { Button, Field, Segments } from './controls'
+import { copy } from './copy'
+import { Sheet } from './Sheet'
+
+const CANCELLED = 'export-cancelled'
+
+/** The package exported. */
+export interface ExportTarget {
+  id: string
+  manifest: Record<string, unknown>
+  playback: Playback
+  atlasUrl: string
+}
+
+export function ExportSheet({ host, name, target, version, dirty, onSave, onExported, onError, onClose }: {
+  host: StudioHost
+  /** The figure's. */
+  name: string
+  target: ExportTarget
+  /** Which version `target` is. */
+  version: number
+  dirty: boolean
+  /** Saves first, and gives what was saved; null when it could not be (told already). */
+  onSave: () => Promise<ExportTarget | null>
+  onExported: (path: string) => void
+  onError: (error: unknown) => void
+  onClose: () => void
+}) {
+  const [what, setWhat] = useState<'package' | 'engine'>('package')
+  const [zip, setZip] = useState(false)
+  const [withFrames, setWithFrames] = useState(false)
+  /** What is being done, said while it is. */
+  const [doing, setDoing] = useState<string | null>(null)
+  /** Frames are being recorded: the one part long enough to want to stop, and that can be. */
+  const [recording, setRecording] = useState(false)
+  const alive = useAlive()
+
+  /** Records the frames into a kept folder; gives its name, or null when the sheet was closed meanwhile. */
+  const record = async ({ manifest, playback, atlasUrl }: ExportTarget, session: string) => {
+    const rig = Array.isArray(manifest.bones) && Array.isArray(manifest.parts) ? manifest : undefined
+    let saved = 0
+    const index = await recordFigureFrames(playback as never, atlasUrl, rig as never, {
+      onFrame: async (path, png) => {
+        if (!alive.current) throw new Error(CANCELLED)
+        await host.writeBundleFrameFile(session, path, png)
+        saved += 1
+        if (alive.current) setDoing(copy.exportRecording(saved))
+      },
+    })
+    if (!alive.current) throw new Error(CANCELLED)
+    await host.writeBundleFrameFile(session, 'index.json', new TextEncoder().encode(`${JSON.stringify(index, null, 2)}\n`))
+    if (!alive.current) throw new Error(CANCELLED)
+  }
+
+  const run = async (saveFirst: boolean) => {
+    let session: string | undefined
+    try {
+      // Where to first: closing that window leaves everything as it was, unsaved too.
+      const dir = await open({ directory: true })
+      if (!alive.current || typeof dir !== 'string') return
+      setDoing(saveFirst ? copy.saving : copy.exportPacking)
+      const exported = saveFirst ? await onSave() : target
+      if (!exported) return onClose()
+      if (!alive.current) return
+      let path: string
+      if (what === 'package') {
+        setDoing(copy.exportPacking)
+        path = await host.exportPackage(exported.id, dir, name)
+      } else {
+        if (withFrames) {
+          setDoing(copy.exportRecording(0))
+          setRecording(true)
+          session = await host.beginBundleFrames()
+          await record(exported, session)
+          setRecording(false)
+        }
+        setDoing(copy.exportPacking)
+        const frames = session
+        // From here the shell has them: it clears them away itself.
+        session = undefined
+        path = await host.exportEngineBundle(exported.id, dir, name, zip, frames)
+      }
+      if (!alive.current) return
+      onExported(path)
+      onClose()
+    } catch (error) {
+      if ((error instanceof Error && error.message === CANCELLED) || !alive.current) return
+      onError(error)
+      onClose()
+    } finally {
+      if (session) await host.cleanupBundleFrames(session).catch(() => {})
+      if (alive.current) setDoing(null)
+    }
+  }
+
+  const card = (value: 'package' | 'engine', title: string, how: string, more?: ReactNode) => (
+    <div className={what === value ? 'card chosen' : 'card'}>
+      <label className="labelled">
+        <input type="radio" className="check" name="export-what" checked={what === value} onChange={() => setWhat(value)} />
+        <b>{title}</b>
+      </label>
+      <p className="hint">{how}</p>
+      {more}
+    </div>
+  )
+
+  if (doing !== null) {
+    return (
+      <Sheet title={copy.exportTitle(name)} held onClose={onClose}>
+        <div className="field" aria-live="polite">
+          <div className="title"><span>{doing}</span></div>
+          <div className="progress"><i /></div>
+          {recording && <p className="hint">{copy.exportKeepOpen}</p>}
+        </div>
+        {recording && <div className="actions"><Button onClick={onClose}>{copy.cancel}</Button></div>}
+      </Sheet>
+    )
+  }
+  return (
+    <Sheet title={copy.exportTitle(name)} onClose={onClose} onEnter={() => run(false)}>
+      <div className="cards" role="radiogroup" aria-label={copy.exportWhat}>
+        {card('package', copy.exportPackage, copy.exportPackageHow)}
+        {card('engine', copy.exportEngine, copy.exportEngineHow, what === 'engine' && (
+          <>
+            <Field name={copy.exportFormat}>
+              <Segments name={copy.exportFormat} value={zip ? 'zip' : 'folder'} choices={[{ value: 'folder', name: copy.exportFolder }, { value: 'zip', name: copy.exportZip }]} onPick={value => setZip(value === 'zip')} />
+            </Field>
+            <label className="labelled">
+              <input type="checkbox" className="check" checked={withFrames} onChange={event => setWithFrames(event.target.checked)} />
+              <span>{copy.exportFrames}<span className="hint" style={{ display: 'block', marginTop: 2 }}>{copy.exportFramesHow}</span></span>
+            </label>
+          </>
+        ))}
+      </div>
+      {dirty && <p className="note">{copy.exportUnsaved(version)}</p>}
+      <div className="actions">
+        <Button quiet onClick={onClose}>{copy.cancel}</Button>
+        {dirty && <Button onClick={() => run(true)}>{copy.exportSaveFirst}</Button>}
+        <Button main enter onClick={() => run(false)}>{copy.exportChoose}</Button>
+      </div>
+    </Sheet>
+  )
+}

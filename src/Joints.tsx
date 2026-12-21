@@ -2,9 +2,10 @@
 // the figure, dragged where they belong. The joints decide where arms bend and the body turns;
 // a joint the import put wrong (an elbow on the sleeve's edge) makes them move wrongly.
 
-import { useRef, useState } from 'react'
-import { copy } from './copy'
 import type { Point } from './skeleton'
+import { useRef, useState } from 'react'
+import { Button, Field, Link } from './controls'
+import { copy } from './copy'
 import { JOINTS } from './edits'
 
 /** Bones drawn between joints, so the skeleton reads as one. */
@@ -19,20 +20,23 @@ const BONES: [string, string][] = [
 const DRAG_START = 3
 
 /** The joints over the figure; a dragged one is put where it is let go. */
-export function JointsOverlay({ size, at, moved, onMove }: {
+export function JointsOverlay({ size, at, moved, marked, onMark, onMove }: {
   /** The package canvas's size. */
   size: { width: number, height: number }
   /** Every joint shown, where it is now. */
   at: Record<string, Point>
   /** The joints put elsewhere in the draft. */
   moved: ReadonlySet<string>
+  /** The one pointed at, here or in the list beside. */
+  marked: string | null
+  onMark: (name: string | null) => void
   onMove: (name: string, point: Point) => void
 }) {
   const svg = useRef<SVGSVGElement>(null)
   const held = useRef<{ name: string, client: { x: number, y: number }, moving: boolean, point: Point | null } | null>(null)
   /** Where the joint being dragged is, until it is let go: only then is the draft changed. */
   const [dragging, setDragging] = useState<{ name: string, point: Point } | null>(null)
-  const radius = size.width / 120
+  const radius = Math.max(size.width, size.height) / 128
   const shown = dragging ? { ...at, [dragging.name]: dragging.point } : at
 
   const pointAt = (clientX: number, clientY: number): Point | null => {
@@ -71,17 +75,20 @@ export function JointsOverlay({ size, at, moved, onMove }: {
         setDragging(null)
       }}
     >
-      {BONES.filter(([a, b]) => shown[a] && shown[b]).map(([a, b]) => (
-        <line key={`${a}-${b}`} x1={shown[a][0]} y1={shown[a][1]} x2={shown[b][0]} y2={shown[b][1]} className="bone" strokeWidth={radius / 3} />
-      ))}
+      {['bone-edge', 'bone'].map(line => BONES.filter(([a, b]) => shown[a] && shown[b]).map(([a, b]) => (
+        <line key={`${line} ${a}-${b}`} x1={shown[a][0]} y1={shown[a][1]} x2={shown[b][0]} y2={shown[b][1]} className={line} strokeWidth={radius * (line === 'bone' ? 0.36 : 0.8)} />
+      )))}
+      {marked && shown[marked] && <circle cx={shown[marked][0]} cy={shown[marked][1]} r={radius * 2.4} className="halo" />}
       {Object.entries(shown).map(([name, [x, y]]) => (
         <circle
           key={name}
           cx={x}
           cy={y}
-          r={radius}
+          r={name === marked ? radius * 1.35 : radius}
           className={moved.has(name) || dragging?.name === name ? 'joint moved' : 'joint'}
-          strokeWidth={radius / 3}
+          strokeWidth={radius * 0.36}
+          onPointerEnter={() => { if (!held.current) onMark(name) }}
+          onPointerLeave={() => { if (!held.current) onMark(null) }}
           onPointerDown={event => {
             if (event.button !== 0) return
             event.stopPropagation()
@@ -96,42 +103,45 @@ export function JointsOverlay({ size, at, moved, onMove }: {
   )
 }
 
-/** The joints moved and missing, beside the figure. */
-export function JointsPanel({ found, moved, onPlace, onRestore, onClose }: {
+/** Every joint, beside the figure: which were moved, and those not found. */
+export function JointsPanel({ found, moved, marked, onMark, onPlace, onRestore, onDone }: {
   /** The joints the package's skeleton has. */
   found: Record<string, Point>
   moved: Record<string, Point>
+  marked: string | null
+  onMark: (name: string | null) => void
   onPlace: (name: string) => void
   onRestore: (name: string) => void
-  onClose: () => void
+  onDone: () => void
 }) {
+  // Those moved first: they are what one comes back to.
+  const there = JOINTS.filter(name => found[name] || moved[name]).sort((a, b) => Number(b in moved) - Number(a in moved))
   const missing = JOINTS.filter(name => !found[name] && !moved[name])
   return (
-    <section className="brush-panel">
-      <h3>{copy.joints}</h3>
-      <p className="hint">{copy.jointsHow}</p>
-      {Object.keys(moved).length > 0 && (
-        <ul className="assigned">
-          {Object.keys(moved).map(name => (
-            <li key={name} className="row">
-              <span>{copy.jointName(name)}</span>
-              <button type="button" className="link" onClick={() => onRestore(name)}>{found[name] ? copy.jointRestore : copy.dropAdded}</button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {missing.length > 0 && (
-        <label>
-          {copy.jointMissing}
-          <select value="" onChange={event => { if (event.target.value) onPlace(event.target.value) }}>
-            <option value="">{copy.jointPick}</option>
-            {missing.map(name => <option key={name} value={name}>{copy.jointName(name)}</option>)}
-          </select>
-        </label>
-      )}
-      <div className="row">
-        <button type="button" onClick={onClose}>{copy.jointsDone}</button>
+    <>
+      <header><div><h2>{copy.joint}</h2></div><p className="hint">{copy.jointHow}</p></header>
+      <div className="panel-body">
+        {there.length > 0 && (
+          <ul className="joint-list">
+            {there.map(name => (
+              <li key={name} className={name === marked ? 'row chosen joint-row' : 'row joint-row'} onPointerEnter={() => onMark(name)} onPointerLeave={() => onMark(null)}>
+                <span className="name">{copy.jointName(name)}</span>
+                {moved[name]
+                  ? <Link onClick={() => onRestore(name)}>{found[name] ? copy.jointRestore : copy.jointDrop}</Link>
+                  : <span className="hint">{copy.jointFound}</span>}
+              </li>
+            ))}
+          </ul>
+        )}
+        {missing.length > 0 && (
+          <Field name={copy.jointMissing} aside={copy.jointMissingHow}>
+            <div className="cells two">
+              {missing.map(name => <button key={name} type="button" onClick={() => onPlace(name)}>{copy.jointName(name)}</button>)}
+            </div>
+          </Field>
+        )}
       </div>
-    </section>
+      <footer><Button main wide enter onClick={onDone}>{copy.done}</Button></footer>
+    </>
   )
 }

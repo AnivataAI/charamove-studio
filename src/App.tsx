@@ -1,31 +1,44 @@
-// The studio's one window: the figures on the left, the figure in the middle, its pieces on the
-// right. Every change is previewed at once and saved as one edit record on the figure's base.
+// The studio's one window: the figures on the left, the figure in the middle with its tools, what the
+// tool changes on the right. Every change is previewed at once and saved as one edit record on the
+// figure's base.
 
-import type { Draft, Playback, PieceRow, Recolor } from './edits'
-import type { Figure, Outcome, StudioHost } from './host'
+import type { BrushTool } from './Brush'
+import type { Tool } from './Dock'
+import type { Added, Draft, Playback } from './edits'
+import type { ExportTarget } from './ExportSheet'
+import type { Dropped, Figure, Outcome, StudioHost } from './host'
+import type { Command } from './keys'
+import type { Point } from './skeleton'
+import type { Stroke } from './strokes'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { copy } from './copy'
-import { bodyReferences, draftFrom, JOINTS, moved, NO_SHIFT, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, withChange } from './edits'
-import { FigureStage } from './FigureStage'
-import type { BrushTool } from './Brush'
-import { AddedPieces } from './AddedPieces'
-import { BrushOverlay, BrushPanel, maskSize } from './Brush'
-import { EngineExportPanel } from './EngineExport'
-import { JointsOverlay, JointsPanel } from './Joints'
-import { bodyOf, hasAnchors, placeMissing, skeletonOf } from './skeleton'
 import { useAddedPreview } from './addedPreview'
-import { MotionField, movesAs } from './MotionField'
-import { PieceThumb } from './PieceThumb'
+import { AddPanel, pieceFromFigure, pieceFromPicture, PICTURES } from './AddPanel'
+import { BrushOverlay, BrushPanel, maskSize, RADIUS } from './Brush'
+import { Button, IconButton, Segments, Track } from './controls'
+import { copy } from './copy'
+import { Dock } from './Dock'
+import { hasDraft, keepDraft, leftDraft } from './drafts'
+import { bodyReferences, draftFrom, moved, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, withChange } from './edits'
+import { ExportSheet } from './ExportSheet'
+import { FigureStage } from './FigureStage'
+import { changed, redone, startOf, throughout, undone } from './history'
 import { current, shownIndex } from './host'
+import { JointsOverlay, JointsPanel } from './Joints'
+import { nudgeOf } from './keys'
+import { Library } from './Library'
+import { rowName } from './names'
+import { listed, PickPanel } from './PickPanel'
+import { useLook } from './PieceThumb'
+import { keepPortrait, portraitOf } from './portraits'
+import { ShortcutsSheet } from './ShortcutsSheet'
+import { bodyOf, hasAnchors, placeMissing, skeletonOf } from './skeleton'
+import { Guide, Start } from './Start'
+import { usePanels } from './usePanels'
+import { useShortcuts } from './useShortcuts'
 
 /** A package as the page holds it. */
-interface Loaded {
-  id: string
-  manifest: Record<string, unknown>
-  playback: Playback
-  atlasUrl: string
-}
+type Loaded = ExportTarget
 
 interface Open {
   figure: Figure
@@ -38,54 +51,13 @@ interface Open {
   editable: boolean
 }
 
-export function rowName(row: PieceRow): string {
-  const name = row.label ?? copy.roles[row.role]
-  return row.ordinal === undefined ? name : `${name} ${row.ordinal}`
+/** What was just done, or went wrong: said over the figure until it is closed or the next thing is. */
+interface Message {
+  text: string
+  bad?: boolean
 }
 
-/** Where an unsaved draft of a figure is kept on this computer, by the package it is made on. */
-function draftKey(figure: Figure, base: string): string {
-  return `studio-draft:${figure.key}:${base}`
-}
-
-/** Joints a kept draft puts elsewhere, those that are joints at points. */
-function keptJoints(joints: unknown): Pick<Draft, 'joints'> {
-  if (typeof joints !== 'object' || joints === null) return {}
-  const found = Object.entries(joints).filter(([name, point]) =>
-    JOINTS.includes(name) && Array.isArray(point) && point.length === 2 && point.every(value => typeof value === 'number' && Number.isFinite(value)))
-  return found.length > 0 ? { joints: Object.fromEntries(found) as Record<string, [number, number]> } : {}
-}
-
-/** Pixels a kept draft moves, those that read as an `assign` step's fields. */
-function keptAssigned(assigned: unknown): Pick<Draft, 'assigned'> {
-  if (!Array.isArray(assigned)) return {}
-  const text = (value: unknown) => typeof value === 'string' && value.length > 0
-  const found = assigned.filter(each => typeof each === 'object' && each !== null && text(each.target) && text(each.from) && text(each.mask) &&
-    Number.isFinite(each.x) && Number.isFinite(each.y) && (each.label === undefined || typeof each.label === 'string') &&
-    (each.mount === undefined || typeof each.mount === 'string'))
-  return found.length > 0 ? { assigned: found } : {}
-}
-
-/** The draft left unsaved last time, kept only for pieces still there. */
-function leftDraft(figure: Figure, base: string, rows: readonly PieceRow[]): Draft | null {
-  try {
-    const kept = JSON.parse(localStorage.getItem(draftKey(figure, base)) ?? 'null') as Draft | null
-    if (!kept || typeof kept.changes !== 'object' || !Array.isArray(kept.unmatched)) return null
-    const targets = new Set(rows.map(row => row.target))
-    const draft: Draft = {
-      changes: Object.fromEntries(Object.entries(kept.changes).filter(([target]) => targets.has(target))),
-      ...(Array.isArray(kept.added) && kept.added.length > 0 ? { added: kept.added } : {}),
-      ...keptAssigned(kept.assigned),
-      ...keptJoints(kept.joints),
-      unmatched: kept.unmatched,
-    }
-    // Whatever was kept must still make a record; a draft that does not is dropped.
-    recordFrom(draft, rows, '')
-    return draft
-  } catch {
-    return null
-  }
-}
+const NOTHING: Draft = { changes: {}, unmatched: [] }
 
 async function load(host: StudioHost, id: string): Promise<Loaded> {
   const [manifest, atlas] = await Promise.allSettled([host.manifest(id), host.atlasUrl(id)])
@@ -100,29 +72,30 @@ async function load(host: StudioHost, id: string): Promise<Loaded> {
 export function App({ host }: { host: StudioHost }) {
   const [figures, setFigures] = useState<Figure[]>([])
   const [opened, setOpened] = useState<Open | null>(null)
-  const [draft, setDraft] = useState<Draft>({ changes: {}, unmatched: [] })
+  const [history, setHistory] = useState(() => startOf(NOTHING))
+  const draft = history.present
   const [showing, setShowing] = useState<'saved' | 'draft' | 'trial'>('saved')
-  /** The package a trial made, while it is shown. */
+  /** The package a trial made, until the draft changes. */
   const [trial, setTrial] = useState<Loaded | null>(null)
+  const [tool, setTool] = useState<Tool>('pick')
+  /** The piece chosen to change, and the added one. */
   const [selected, setSelected] = useState<string | null>(null)
+  const [selectedAdded, setSelectedAdded] = useState<string | null>(null)
   const [headYaw, setHeadYaw] = useState(0)
-  const [busy, setBusy] = useState(false)
-  const [saving, setSaving] = useState(false)
-  const [trying, setTrying] = useState(false)
-  const [notes, setNotes] = useState<string[]>([])
-  /** The ownership brush, while it is out. */
-  const [brushTool, setBrushTool] = useState<BrushTool | null>(null)
-  const brushMask = useRef<HTMLCanvasElement>(null)
-  const [painted, setPainted] = useState(0)
-  /** Whether the skeleton's joints are shown to be put right. */
-  const [jointsOpen, setJointsOpen] = useState(false)
-  const [engineExportOpen, setEngineExportOpen] = useState(false)
-  const [exportBusy, setExportBusy] = useState(false)
-  /** A picture or a piece of another figure is being fetched for this one: nothing else until it is in. */
-  const [fetching, setFetching] = useState(false)
-  const uiBusy = busy || exportBusy || fetching
+  /** What the page waits for; nothing else is started meanwhile. */
+  const [busy, setBusy] = useState<'working' | 'saving' | 'trying' | 'splitting' | null>(null)
+  const [messages, setMessages] = useState<Message[]>([])
+  const [brush, setBrush] = useState<BrushTool>({ radius: 12, erase: false })
+  const [strokes, setStrokes] = useState(() => startOf<readonly Stroke[]>([]))
+  const [joint, setJoint] = useState<string | null>(null)
+  const [sheet, setSheet] = useState<'export' | 'keys' | null>(null)
+  const [dropping, setDropping] = useState(false)
+  /** Counts portraits taken, so the list shows a new one. */
+  const [, setPortraits] = useState(0)
+  const panels = usePanels()
 
-  const fail = useCallback((error: unknown) => setNotes([copy.failed(error instanceof Error ? error.message : String(error))]), [])
+  const say = useCallback((text: string) => setMessages([{ text }]), [])
+  const fail = useCallback((error: unknown) => setMessages([{ text: copy.failed(error instanceof Error ? error.message : String(error)), bad: true }]), [])
 
   useEffect(() => { host.figures().then(setFigures, fail) }, [host, fail])
 
@@ -135,22 +108,37 @@ export function App({ host }: { host: StudioHost }) {
 
   const rows = useMemo(() => (opened ? pieceRows(opened.base.playback) : []), [opened])
   const skeleton = useMemo(() => (opened ? skeletonOf(opened.base.playback) : {}), [opened])
+  const size = useMemo(() => maskSize(opened?.base.playback ?? { layers: [] }), [opened])
+  const saved = useMemo(() => draftFrom(opened?.shown.playback.editRecord, rows), [opened, rows])
+  const sourceMasterAssetId = opened?.base.manifest.sourceMasterAssetId
+  const record = opened?.editable && typeof sourceMasterAssetId === 'string' ? recordFrom(draft, rows, sourceMasterAssetId) : null
+  const dirty = record !== null && !sameDraft(saved, draft, rows)
+  const canJoint = opened !== null && hasAnchors(opened.base.playback)
+  const added = draft.added ?? []
+  const chosen = rows.find(row => row.target === selected) ?? null
+  const chosenAdded = added.find(piece => piece.target === selectedAdded) ?? null
 
-  /** Puts joint `name` at `point`, or back where the package has it (null). */
-  const putJoint = useCallback((name: string, point: [number, number] | null) => {
-    edits.current += 1
+  /** The latest draft, for work that ends after it may have changed. */
+  const latest = useRef(draft)
+  latest.current = draft
+
+  // An unsaved draft stays on this computer until it is saved or discarded.
+  useEffect(() => { if (opened?.editable) keepDraft(opened.figure, opened.base.id, dirty ? draft : null) }, [opened, draft, dirty])
+
+  /** Changes the draft, a step to undo; `key`: what was changed, for one that goes on (a slider dragged). */
+  const edit = useCallback((next: (draft: Draft) => Draft, key?: string) => {
+    const now = performance.now()
+    setHistory(history => changed(history, next(history.present), key, now))
     setTrial(null)
-    setDraft(draft => {
-      const joints = { ...draft.joints }
-      if (point) joints[name] = point
-      else delete joints[name]
-      return { ...draft, joints: Object.keys(joints).length > 0 ? joints : undefined }
-    })
+    setShowing('draft')
+    setMessages([])
   }, [])
-  const savedRecord = opened?.shown.playback.editRecord
 
-  /** Shows `figure`; `resume`: with the draft left unsaved on it, when it is opened (not when its version changes). */
-  const show = useCallback(async (figure: Figure, resume = false) => {
+  /**
+   * Shows `figure`; `resume`: with the draft left unsaved on it, when it is opened. Another version of
+   * the figure open is one more step on its draft, so what was unsaved can be undone back to.
+   */
+  const show = useCallback(async (figure: Figure, resume: boolean): Promise<Open> => {
     const id = current(figure)
     const baseId = await host.editBase(id)
     const shown = await load(host, id)
@@ -163,479 +151,533 @@ export function App({ host }: { host: StudioHost }) {
         throw error
       }
     }
-    setOpened({ figure, shown, base, editable: baseId !== null })
-    setTrial(null)
-    setBrushTool(null)
-    setPainted(0)
-    setJointsOpen(false)
-    setEngineExportOpen(false)
+    const next: Open = { figure, shown, base, editable: baseId !== null }
     const baseRows = pieceRows(base.playback)
     const saved = draftFrom(shown.playback.editRecord, baseRows)
-    let left = resume && baseId !== null ? leftDraft(figure, base.id, baseRows) : null
-    let unsaved = false
+    const same = opened?.figure.key === figure.key && opened.base.id === base.id
+    let left = resume && next.editable ? leftDraft(figure, base.id, baseRows) : null
     try {
-      unsaved = left !== null && !sameDraft(left, saved, baseRows)
+      if (left && sameDraft(left, saved, baseRows)) left = null
     } catch {
       left = null
     }
-    setDraft(unsaved && left ? left : saved)
-    setShowing(unsaved ? 'draft' : 'saved')
-    setNotes(unsaved ? [copy.draftLeft] : [])
-  }, [host])
+    setOpened(next)
+    setTrial(null)
+    setShowing(left ? 'draft' : 'saved')
+    setMessages(left ? [{ text: copy.draftLeft }] : [])
+    if (same) {
+      // Opened again from its folder with a draft on it: that draft is the one here.
+      if (!left) setHistory(history => (sameDraft(history.present, saved, baseRows) ? history : changed(history, saved)))
+    } else {
+      setHistory(startOf(left ?? saved))
+      setStrokes(startOf([]))
+      setSelected(null)
+      setSelectedAdded(null)
+      setHeadYaw(0)
+    }
+    setTool('pick')
+    return next
+  }, [host, opened])
 
-  const run = useCallback(async (work: () => Promise<void>) => {
-    setBusy(true)
+  /** Does `work` with nothing else started meanwhile; what goes wrong is told, and null given. */
+  const run = useCallback(async <T,>(what: NonNullable<typeof busy>, work: () => Promise<T>): Promise<T | null> => {
+    setBusy(what)
     try {
-      await work()
+      return await work()
     } catch (error) {
       fail(error)
+      return null
     } finally {
-      setBusy(false)
+      setBusy(null)
     }
   }, [fail])
 
-  const openPackage = () => run(async () => {
-    const path = await open({ directory: true, title: copy.openHint })
-    if (typeof path !== 'string') return
+  const openFrom = (path: string) => run('working', async () => {
     const figure = await host.importPackage(path)
     setFigures(await host.figures())
-    setNotes([])
     await show(figure, true)
   })
 
-  /** Counts the draft's changes, so a trial finished after another change is dropped. */
-  const edits = useRef(0)
-
-  const change = (target: string, next: Draft['changes'][string] | undefined) => {
-    edits.current += 1
-    setDraft(draft => withChange(draft, target, next))
-    setShowing('draft')
-    setTrial(null)
+  const openPackage = async () => {
+    const path = await open({ directory: true, title: copy.openHint }).catch(fail)
+    if (typeof path === 'string') await openFrom(path)
   }
 
-  const sourceMasterAssetId = opened?.base.manifest.sourceMasterAssetId
-  const record = opened && typeof sourceMasterAssetId === 'string' ? recordFrom(draft, rows, sourceMasterAssetId) : null
-  const dirty = record !== null && !sameDraft(draftFrom(savedRecord, rows), draft, rows)
-
-  // An unsaved draft stays on this computer until it is saved or discarded.
-  useEffect(() => {
-    if (!opened?.editable) return
-    const key = draftKey(opened.figure, opened.base.id)
-    try {
-      if (dirty) localStorage.setItem(key, JSON.stringify(draft))
-      else localStorage.removeItem(key)
-    } catch {
-      // Storage full or off: the draft lives only while the window is open.
-    }
-  }, [opened, draft, dirty])
-
-  const save = () => run(async () => {
-    if (!opened || !record) return
-    setSaving(true)
-    const saved = await host.save(opened.figure.key, record).finally(() => setSaving(false))
-    setFigures(await host.figures())
-    await show(saved.figure)
-    setNotes(skips(saved.outcomes, record.steps.map(step => step.target)))
-  })
-
-  const tryIt = () => run(async () => {
-    if (!opened || !record) return
-    const made = edits.current
-    setTrying(true)
-    try {
-      const tried = await host.tryEdits(opened.figure.key, record)
-      const loaded = await load(host, tried.id)
-      if (made !== edits.current) {
-        URL.revokeObjectURL(loaded.atlasUrl)
-        return
-      }
-      setTrial(loaded)
-      setShowing('trial')
-      setNotes(skips(tried.outcomes, record.steps.map(step => step.target)))
-    } finally {
-      setTrying(false)
-    }
-  })
-
-  const useVersion = (id: string) => run(async () => {
-    if (!opened) return
-    await show(await host.useVersion(opened.figure.key, id))
-    setFigures(await host.figures())
-  })
-
-  const skips = (outcomes: Outcome[], targets: string[]) => outcomes.flatMap((outcome, index) => {
+  /** What of `outcomes` was not done, by the piece it was for. */
+  const skipped = (outcomes: Outcome[], targets: string[]): Message[] => outcomes.flatMap((outcome, index) => {
     if (outcome.status !== 'skipped') return []
-    const row = rows.find(row => row.target === targets[index])
-    return [copy.skipped(row ? rowName(row) : targets[index], copy.reasons[outcome.reason] ?? outcome.reason)]
+    const target = targets[index]
+    const row = rows.find(row => row.target === target)
+    const name = row ? rowName(row) : draft.added?.find(piece => piece.target === target)?.label ?? draft.assigned?.find(each => each.target === target)?.label ?? target
+    return [{ text: copy.skipped(name, copy.reasons[outcome.reason] ?? outcome.reason), bad: true }]
   })
+
+  const save = () => run('saving', async () => {
+    if (!opened || !record) return null
+    const { figure, outcomes } = await host.save(opened.figure.key, record)
+    setFigures(await host.figures())
+    const next = await show(figure, false)
+    setMessages([{ text: copy.saved(shownIndex(figure) + 1) }, ...skipped(outcomes, record.steps.map(step => step.target))])
+    return next
+  })
+
+  const tryIt = () => run('trying', async () => {
+    if (!opened || !record) return
+    const made = draft
+    const tried = await host.tryEdits(opened.figure.key, record)
+    const loaded = await load(host, tried.id)
+    if (!sameDraft(made, latest.current, rows)) return URL.revokeObjectURL(loaded.atlasUrl)
+    setTrial(loaded)
+    setShowing('trial')
+    setMessages(skipped(tried.outcomes, record.steps.map(step => step.target)))
+  })
+
+  const look = (at: typeof showing) => {
+    if (at === 'trial' && !trial) tryIt()
+    else setShowing(at)
+  }
 
   const discard = () => {
-    if (!opened) return
-    setDraft(draftFrom(savedRecord, rows))
+    edit(() => saved)
     setShowing('saved')
-    setTrial(null)
-    setNotes([])
+    say(copy.discarded)
   }
 
-  const stepBack = () => run(async () => {
+  const undo = () => {
+    if (tool === 'brush' && strokes.past.length > 0) return setStrokes(undone)
+    if (history.past.length === 0) return
+    setHistory(undone)
+    setTrial(null)
+    setShowing('draft')
+    setMessages([])
+  }
+  const redo = () => {
+    if (tool === 'brush' && strokes.future.length > 0) return setStrokes(redone)
+    if (history.future.length === 0) return
+    setHistory(redone)
+    setTrial(null)
+    setShowing('draft')
+    setMessages([])
+  }
+  const canUndo = history.past.length > 0 || (tool === 'brush' && strokes.past.length > 0)
+  const canRedo = history.future.length > 0 || (tool === 'brush' && strokes.future.length > 0)
+
+  /** Takes tool `next` out; its panel is opened, as that is where it is used. */
+  const take = (next: Tool) => {
+    if (!opened?.editable || (next === 'joint' && !canJoint)) return
+    setTool(next)
+    setJoint(null)
+    panels.openRight()
+    if (next !== 'pick') setShowing('draft')
+  }
+
+  const setAdded = (next: (added: Added[]) => Added[], key?: string) => edit(draft => {
+    const added = next(draft.added ?? [])
+    return { ...draft, added: added.length > 0 ? added : undefined }
+  }, key)
+
+  /** Puts a new piece in the draft, and it is the one chosen. */
+  const addPiece = (make: (added: Added[]) => Added) => {
+    const piece = make(latest.current.added ?? [])
+    setAdded(added => [...added, piece])
+    setSelectedAdded(piece.target)
+    setTool('add')
+    panels.openRight()
+  }
+
+  const addPicture = (path: string) => run('working', async () => {
     if (!opened) return
-    await show(await host.stepBack(opened.figure.key))
-    setFigures(await host.figures())
+    const { image } = await host.importImage(path)
+    addPiece(added => pieceFromPicture(opened.base.playback, added, image))
   })
 
-  const exportPackage = () => run(async () => {
+  const pickPicture = async () => {
+    const path = await open({ multiple: false, filters: [{ name: copy.picture, extensions: PICTURES }] }).catch(fail)
+    if (typeof path === 'string') await addPicture(path)
+  }
+
+  const takeFrom = (from: Figure, target: string, name: string) => run('working', async () => {
     if (!opened) return
-    const dir = await open({ directory: true })
-    if (typeof dir !== 'string') return
-    setNotes([copy.exported(await host.exportPackage(opened.shown.id, dir, opened.figure.name))])
+    const [taken, manifest] = await Promise.all([host.takePiece(current(from), target), host.manifest(current(from))])
+    addPiece(added => pieceFromFigure(opened.base.playback, added, manifest.anime25dPlayback as Playback, taken, name))
   })
+
+  const movePiece = useCallback((target: string, dx: number, dy: number) => edit(draft => ({
+    ...draft,
+    added: draft.added?.map(piece => (piece.target === target ? moved(piece, dx, dy) : piece)),
+  }), `move ${target}`), [edit])
+
+  /** Puts joint `name` at `point`, or back where the package has it (null). */
+  const putJoint = (name: string, point: Point | null) => edit(draft => {
+    const joints = { ...draft.joints }
+    if (point) joints[name] = point
+    else delete joints[name]
+    return { ...draft, joints: Object.keys(joints).length > 0 ? joints : undefined }
+  })
+
+  const splitOff = useRef<(() => void) | null>(null)
+
+  const free = busy === null
+  const usable = free && opened?.editable === true
+  const drawing = showing === 'draft' && usable
+
+  /** Does what a shortcut stands for; false when it means nothing now. */
+  const command = (what: Command, press: KeyboardEvent): boolean => {
+    if (what === 'keys') return setSheet('keys'), true
+    if (what === 'left') return panels.toggleLeft(), true
+    if (what === 'right') return panels.toggleRight(), true
+    if (what === 'both') return panels.toggleBoth(), true
+    if (!free) return false
+    if (what === 'open') return void openPackage(), true
+    if (!opened) return false
+    if (what === 'export') return setSheet('export'), true
+    if (!opened.editable) return false
+    switch (what) {
+      case 'save':
+        if (dirty) void save()
+        return true
+      case 'try':
+        if (showing === 'trial') look('draft')
+        else if (dirty) look('trial')
+        return true
+      case 'undo': return undo(), true
+      case 'redo': return redo(), true
+      case 'pick': case 'brush': case 'add': case 'joint': return take(what), true
+      case 'done':
+        if (tool === 'brush') splitOff.current?.()
+        else if (tool !== 'pick') take('pick')
+        else return false
+        return true
+      case 'leave':
+        if (tool === 'pick') {
+          if (!selected) return false
+          setSelected(null)
+        } else {
+          take('pick')
+        }
+        return true
+      case 'remove':
+        if (tool === 'pick' && chosen && !chosen.holdsSkin) {
+          const now = draft.changes[chosen.target]
+          return edit(draft => withChange(draft, chosen.target, { ...now, removed: !now?.removed })), true
+        }
+        if (tool === 'add' && chosenAdded) return setAdded(added => added.filter(piece => piece.target !== chosenAdded.target)), true
+        return false
+      case 'previous': case 'next': {
+        const order = listed(rows)
+        if (tool !== 'pick' || order.length === 0) return false
+        const index = order.findIndex(row => row.target === selected)
+        const next = index < 0 ? (what === 'next' ? 0 : order.length - 1) : Math.min(order.length - 1, Math.max(0, index + (what === 'next' ? 1 : -1)))
+        return setSelected(order[next].target), true
+      }
+      case 'nudge': {
+        const by = nudgeOf(press)
+        if (tool !== 'add' || !chosenAdded || !by) return false
+        return movePiece(chosenAdded.target, ...by), true
+      }
+      case 'erase':
+        if (tool !== 'brush') return false
+        return setBrush(brush => ({ ...brush, erase: !brush.erase })), true
+      case 'smaller': case 'larger':
+        if (tool !== 'brush') return false
+        // A tenth at a time, at least one: as even at 60 as at 5.
+        return setBrush(({ radius, erase }) => ({ erase, radius: Math.min(RADIUS.max, Math.max(RADIUS.min, what === 'larger' ? Math.max(radius + 1, Math.round(radius * 1.15)) : Math.min(radius - 1, Math.round(radius / 1.15)))) })), true
+      default: return false
+    }
+  }
+  useShortcuts(command, sheet === null)
+
+  const onDropped = useRef<(dropped: Dropped) => void>(() => {})
+  onDropped.current = dropped => {
+    setDropping(dropped.kind === 'over' && free && sheet === null)
+    if (dropped.kind !== 'drop' || !free || sheet !== null) return
+    const [path] = dropped.paths
+    if (path === undefined) return
+    if (!PICTURES.includes(path.split('.').pop()!.toLowerCase())) return void openFrom(path)
+    if (opened?.editable) void addPicture(path)
+  }
+  useEffect(() => host.onDropped(dropped => onDropped.current(dropped)), [host])
 
   const stagePackage = opened ? (showing === 'trial' && trial ? trial : showing === 'draft' ? opened.base : opened.shown) : null
   const additions = useAddedPreview(host, draft.added, fail)
-  const preview = useMemo(() => {
-    const drafted = previewFrom(draft, rows, selected)
-    return showing === 'draft' ? { ...drafted, added: additions } : { selected: drafted.selected }
-  }, [draft, rows, selected, showing, additions])
+  const preview = useMemo(() => (showing === 'draft' ? { ...previewFrom(draft, rows, null), added: additions } : null), [draft, rows, showing, additions])
   const pickable = useCallback((layer: string) => rowOfLayer(rows, layer) !== undefined, [rows])
+  const chosenLook = useLook(opened?.base.playback, opened?.base.atlasUrl, chosen?.layers)
 
-  const chosen = rows.find(row => row.target === selected) ?? null
-  const references = chosen && opened
+  // The head is held straight while a tool draws on the figure: what it draws is on the figure at rest.
+  const still = (tool === 'brush' || tool === 'joint') && showing === 'draft'
+  const turned = still ? 0 : headYaw
+  const later = Object.values(draft.changes).some(change => change.order || change.motion !== undefined) || draft.assigned !== undefined || draft.joints !== undefined || added.some(piece => piece.motion)
+  const hint = showing === 'trial'
+    ? copy.sayTrial
+    : showing === 'saved'
+      ? dirty ? copy.saySaved : copy.sayNothing
+      : tool === 'brush' ? copy.sayBrush : tool === 'joint' ? copy.sayJoint : tool === 'add' ? copy.sayAdd : !dirty ? copy.sayNothing : later ? copy.sayLater : copy.sayDraft
+
+  /** Where the chosen piece is: the figure's rest place, so only while the head is straight. */
+  const marker = turned !== 0 || !usable || showing === 'trial'
+    ? null
+    : tool === 'pick' && chosen && chosenLook && !draft.changes[chosen.target]?.removed
+      ? { ...chosenLook.box, label: rowName(chosen), dashed: false }
+      : tool === 'add' && drawing && chosenAdded && chosenAdded.width > 0
+        ? { x: chosenAdded.x, y: chosenAdded.y, w: chosenAdded.width, h: chosenAdded.height, label: copy.dragHere, dashed: true }
+        : null
+
+  const references = opened
     ? [
-        ...rows.filter(row => row.target !== chosen.target).map(row => ({ target: row.target, name: rowName(row) })),
+        ...rows.filter(row => tool !== 'pick' || row !== chosen).map(row => ({ target: row.target, name: rowName(row) })),
         ...bodyReferences(opened.base.playback).map(name => ({ target: name, name: copy.hair[name] ?? name })),
       ]
     : []
+  const version = opened ? shownIndex(opened.figure) + 1 : 0
+  const inTool = tool === 'brush' || tool === 'add' || tool === 'joint'
 
   return (
-    <div className="studio">
-      <aside className="figures">
-        <button type="button" className="primary" disabled={uiBusy} onClick={openPackage}>{copy.open}</button>
-        {figures.length === 0 && <p className="hint">{copy.empty}</p>}
-        <ul>
-          {figures.map(figure => (
-            <li key={figure.key}>
-              <button
-                type="button"
-                className={figure.key === opened?.figure.key ? 'figure chosen' : 'figure'}
-                disabled={uiBusy}
-                onClick={() => run(() => show(figure, true))}
-              >
-                {figure.name}
-                <span className="versions">{figure.versions.length > 1 ? `v${shownIndex(figure) + 1}/${figure.versions.length}` : ''}</span>
-              </button>
-              {figure.key === opened?.figure.key && opened.figure.versions.length > 1 && (
-                <ol className="version-list" aria-label={copy.versions}>
-                  {opened.figure.versions.map((id, index) => {
-                    const now = index === shownIndex(opened.figure)
-                    return (
-                      <li key={`${index}-${id}`}>
-                        <button type="button" className="link" disabled={uiBusy || now} title={now ? undefined : copy.useVersion} onClick={() => useVersion(id)}>
-                          {copy.versionLabel(index + 1)}{now ? ` · ${copy.versionNow}` : ''}
-                        </button>
-                      </li>
-                    )
-                  }).reverse()}
-                </ol>
-              )}
-            </li>
-          ))}
-        </ul>
-      </aside>
-
-      <main className="stage">
-        {stagePackage && (
-          <FigureStage
-            key={stagePackage.id}
-            manifest={stagePackage.manifest}
-            atlasUrl={stagePackage.atlasUrl}
-            preview={preview}
-            headYaw={headYaw}
-            pickable={pickable}
-            onPick={layer => setSelected(layer === null ? null : rowOfLayer(rows, layer)?.target ?? null)}
-            onMoveAddition={showing === 'draft' && opened?.editable && !uiBusy ? (target, x, y) => {
-              edits.current += 1
-              setTrial(null)
-              setDraft(draft => ({
-                ...draft,
-                added: draft.added?.map(piece => (piece.target === target ? moved(piece, x - piece.x, y - piece.y) : piece)),
-              }))
-            } : undefined}
-            onError={fail}
-            // Not taken away while a piece is fetched: what is painted lives in it.
-            overlay={brushTool && opened && showing === 'draft' && !busy && !exportBusy
-              ? <BrushOverlay mask={brushMask} size={maskSize(opened.base.playback)} tool={brushTool} onPainted={() => setPainted(count => count + 1)} />
-              : jointsOpen && opened && showing === 'draft' && !uiBusy
-                ? <JointsOverlay size={maskSize(opened.base.playback).exact} at={{ ...skeleton, ...draft.joints }} moved={new Set(Object.keys(draft.joints ?? {}))} onMove={putJoint} />
-                : undefined}
-          />
-        )}
-        {opened && (
-          <div className="stage-bar">
-            <label>
-              {copy.turn}
-              <input type="range" min={-1} max={1} step={0.01} value={headYaw} disabled={brushTool !== null || jointsOpen || uiBusy} onChange={event => setHeadYaw(Number(event.target.value))} />
-            </label>
-            <span className="hint">{showing === 'trial' ? copy.showingTrial : showing === 'draft' ? copy.showingDraft : copy.showingSaved}</span>
-          </div>
-        )}
-      </main>
-
-      <aside className="pieces">
-        {opened && (
-          <>
-            <h2>{copy.pieces}</h2>
-            {rows.length === 0 && <p className="hint">{copy.noPieces}</p>}
-            <ul className="piece-list">
-              {rows.map(row => {
-                const changed = draft.changes[row.target]
-                return (
-                  <li key={row.target}>
-                    <button
-                      type="button"
-                      disabled={uiBusy}
-                      className={row.target === selected ? 'piece chosen' : 'piece'}
-                      onClick={() => setSelected(row.target === selected ? null : row.target)}
-                    >
-                      <PieceThumb playback={opened.base.playback} atlasUrl={opened.base.atlasUrl} layers={row.layers} recolor={changed?.recolor} removed={changed?.removed} />
-                      <span className="piece-text">
-                        <span className={changed?.removed ? 'name gone' : 'name'}>{rowName(row)}</span>
-                        <span className="sub">{movesAs(row, changed?.motion)}</span>
-                      </span>
-                      {changed?.order && <span className="badge">↕</span>}
-                    </button>
-                  </li>
-                )
-              })}
-            </ul>
-
-            {!opened.editable && <p className="hint">{copy.editedElsewhere}</p>}
-
-            {chosen && opened.editable && !saving && !trying && !exportBusy && <PieceEditor row={chosen} change={draft.changes[chosen.target]} references={references} onChange={next => change(chosen.target, next)} />}
-
-            {opened.editable && !saving && !trying && !exportBusy && (
-              <AddedPieces
-                key={`${opened.figure.key} ${opened.base.id}`}
-                host={host}
-                playback={opened.base.playback}
-                figures={figures}
-                added={draft.added ?? []}
-                references={rows.map(row => ({ target: row.target, name: rowName(row) }))}
-                busy={uiBusy}
-                onBusy={setFetching}
-                onChange={added => {
-                  edits.current += 1
-                  setDraft(draft => ({ ...draft, added: added.length > 0 ? added : undefined }))
-                  setShowing('draft')
-                  setTrial(null)
-                }}
-                onSize={(target, width, height) => setDraft(draft => ({
-                  ...draft,
-                  added: draft.added?.map(piece => (piece.target === target ? { ...piece, width, height } : piece)),
-                }))}
-                onError={fail}
+    <div className={`studio${panels.left ? '' : ' no-left'}${panels.right ? '' : ' no-right'}`}>
+      <header className="top" data-tauri-drag-region>
+        <div data-tauri-drag-region>
+          <IconButton icon="left" name={copy.foldLeft} command="left" pressed={panels.left} tipAt="start" onClick={panels.toggleLeft} />
+          <h1 data-tauri-drag-region>{opened?.figure.name ?? 'Figure Studio'}</h1>
+          {opened && <span className="hint" data-tauri-drag-region>{copy.versionLabel(version)}</span>}
+          {dirty && <span className="unsaved" data-tauri-drag-region>{copy.unsaved}</span>}
+        </div>
+        <div data-tauri-drag-region>
+          {opened?.editable && (
+            <>
+              <span className="hint shows" data-tauri-drag-region>{copy.shows}</span>
+              <Segments
+                name={copy.shows}
+                value={showing}
+                choices={[
+                  { value: 'draft', name: copy.showDraft, tip: copy.showDraftTip, disabled: !free },
+                  { value: 'trial', name: copy.showTrial, tip: copy.showTrialTip, command: 'try', disabled: !free || !dirty, busy: busy === 'trying' },
+                  { value: 'saved', name: copy.showSaved, tip: copy.showSavedTip, disabled: !free },
+                ]}
+                onPick={look}
               />
-            )}
+            </>
+          )}
+        </div>
+        <div data-tauri-drag-region>
+          {opened && (
+            <>
+              {opened.editable && (
+                <>
+                  <IconButton icon="undo" name={copy.undo} command="undo" disabled={!free || !canUndo} onClick={undo} />
+                  <IconButton icon="redo" name={copy.redo} command="redo" disabled={!free || !canRedo} onClick={redo} />
+                  {dirty && <Button quiet tip={copy.discardTip} disabled={!free} onClick={discard}>{copy.discard}</Button>}
+                </>
+              )}
+              <Button tip={copy.exportTip} command="export" disabled={!free} onClick={() => setSheet('export')}>{copy.exportShort}</Button>
+              {opened.editable && (
+                <Button main={dirty && !inTool} tip={copy.saveTip} command="save" busy={busy === 'saving'} disabled={!free || !dirty} onClick={() => void save()}>
+                  {busy === 'saving' ? copy.saving : dirty ? copy.saveAs(opened.figure.versions.length + 1) : copy.save}
+                </Button>
+              )}
+            </>
+          )}
+          <IconButton icon="right" name={copy.foldRight} command="right" pressed={panels.right} onClick={panels.toggleRight} />
+        </div>
+      </header>
 
-            {opened.editable && !saving && !trying && !exportBusy && (brushTool
+      {panels.left && (
+        <Library
+          figures={figures}
+          opened={opened?.figure ?? null}
+          hasDraft={figure => (figure.key === opened?.figure.key ? dirty : hasDraft(figure))}
+          busy={!free}
+          onOpen={openPackage}
+          onShow={figure => { if (figure.key !== opened?.figure.key) void run('working', () => show(figure, true)) }}
+          onVersion={id => void run('working', async () => {
+            if (!opened) return
+            const figure = await host.useVersion(opened.figure.key, id)
+            setFigures(await host.figures())
+            await show(figure, false)
+          })}
+        />
+      )}
+
+      {!opened || !stagePackage
+        ? <Start any={figures.length > 0} busy={!free} onOpen={openPackage} />
+        : (
+            <main className="stage">
+              <FigureStage
+                key={stagePackage.id}
+                manifest={stagePackage.manifest}
+                atlasUrl={stagePackage.atlasUrl}
+                preview={preview}
+                headYaw={turned}
+                pickable={pickable}
+                stands={'groundY' in bodyOf(opened.base.playback, size.exact)}
+                onPick={tool === 'pick' ? layer => setSelected(layer === null ? null : rowOfLayer(rows, layer)?.target ?? null) : undefined}
+                onPickAddition={target => {
+                  setSelectedAdded(target)
+                  if (tool !== 'add') take('add')
+                }}
+                onMoveAddition={drawing ? (target, x, y) => {
+                  const piece = latest.current.added?.find(piece => piece.target === target)
+                  if (piece) movePiece(target, x - piece.x, y - piece.y)
+                } : undefined}
+                onError={fail}
+                onShown={canvas => {
+                  // As it was saved; of one opened with a draft on it, what there is.
+                  const id = opened.shown.id
+                  if (showing !== 'trial' && !portraitOf(id) && keepPortrait(id, canvas)) setPortraits(count => count + 1)
+                }}
+                marks={marker && (
+                  <div
+                    className={marker.dashed ? 'marker dashed' : 'marker'}
+                    style={{ left: `calc(${100 * marker.x / size.exact.width}% - 8px)`, top: `calc(${100 * marker.y / size.exact.height}% - 8px)`, width: `calc(${100 * marker.w / size.exact.width}% + 16px)`, height: `calc(${100 * marker.h / size.exact.height}% + 16px)` }}
+                  >
+                    <span>{marker.label}</span>
+                  </div>
+                )}
+                overlay={tool === 'brush' && drawing
+                  ? <BrushOverlay size={size} tool={brush} strokes={strokes.present} onStroke={stroke => setStrokes(history => changed(history, [...history.present, stroke]))} />
+                  : tool === 'joint' && drawing
+                    ? <JointsOverlay size={size.exact} at={{ ...skeleton, ...draft.joints }} moved={new Set(Object.keys(draft.joints ?? {}))} marked={joint} onMark={setJoint} onMove={putJoint} />
+                    : undefined}
+              />
+              {opened.editable && (
+                <Dock tool={tool} disabled={!free} unavailable={canJoint ? {} : { joint: copy.jointsNone }} onTool={take} />
+              )}
+              <div className="float stage-bar">
+                {!still && (
+                  <label>
+                    <span>{copy.turn}</span>
+                    <Track name={copy.turn} min={-1} max={1} step={0.01} middle value={headYaw} onChange={setHeadYaw} />
+                  </label>
+                )}
+                <span className="hint">{hint}</span>
+              </div>
+            </main>
+          )}
+
+      {panels.right && !opened && <Guide />}
+      {panels.right && opened && (
+        <aside className="panel" aria-label={copy[tool]} inert={!free}>
+          {!opened.editable
+            ? <header><div><h2>{copy.pick}</h2></div><p className="hint">{copy.editedElsewhere}</p></header>
+            : tool === 'pick'
               ? (
-                  <BrushPanel
+                  <PickPanel
                     host={host}
                     playback={opened.base.playback}
                     atlasUrl={opened.base.atlasUrl}
                     rows={rows}
-                    taken={[...(draft.added ?? []), ...(draft.assigned ?? [])]}
-                    mask={brushMask}
-                    painted={painted}
-                    tool={brushTool}
-                    onTool={setBrushTool}
-                    onDone={assigned => {
-                      edits.current += 1
-                      setDraft(draft => ({ ...draft, assigned: [...(draft.assigned ?? []), assigned] }))
-                      setBrushTool(null)
-                      setPainted(0)
-                      setShowing('draft')
-                      setTrial(null)
-                    }}
-                    onCancel={() => { setBrushTool(null); setPainted(0) }}
-                    onError={fail}
+                    draft={draft}
+                    chosen={chosen}
+                    references={references}
+                    canJoint={canJoint}
+                    onChoose={target => setSelected(target === selected ? null : target)}
+                    onChooseAdded={target => { setSelectedAdded(target); take('add') }}
+                    onChange={(target, change, key) => edit(draft => withChange(draft, target, change), key && `${target} ${key}`)}
+                    onClearUnmatched={() => edit(draft => ({ ...draft, unmatched: [] }))}
+                    onTool={take}
                   />
                 )
-              : (
-                  <button
-                    type="button"
-                    disabled={uiBusy}
-                    onClick={() => {
-                      // The mask is painted on the figure at rest, as the step places it.
-                      setHeadYaw(0)
-                      setJointsOpen(false)
-                      setBrushTool({ radius: 12, erase: false })
-                      setShowing('draft')
-                      setTrial(null)
-                    }}
-                  >
-                    {copy.brushStart}
-                  </button>
-                ))}
-
-            {opened.editable && !saving && !trying && !exportBusy && !brushTool && hasAnchors(opened.base.playback) && (jointsOpen
-              ? (
-                  <JointsPanel
-                    found={skeleton}
-                    moved={draft.joints ?? {}}
-                    onPlace={name => putJoint(name, placeMissing(name, { ...skeleton, ...draft.joints }, bodyOf(opened.base.playback, maskSize(opened.base.playback).exact)))}
-                    onRestore={name => putJoint(name, null)}
-                    onClose={() => setJointsOpen(false)}
-                  />
-                )
-              : (
-                  <button
-                    type="button"
-                    disabled={uiBusy}
-                    onClick={() => {
-                      // The joints are where the figure is at rest.
-                      setHeadYaw(0)
-                      setJointsOpen(true)
-                      setShowing('draft')
-                      setTrial(null)
-                    }}
-                  >
-                    {copy.jointsStart(Object.keys(draft.joints ?? {}).length)}
-                  </button>
-                ))}
-
-            {(draft.assigned ?? []).length > 0 && (
-              <section className="added">
-                <h3>{copy.assignedTitle}</h3>
-                <ul className="assigned">
-                  {draft.assigned!.map((assigned, index) => (
-                    <li key={`${assigned.target}:${assigned.mask}`} className="row">
-                      <span>{assigned.label ?? joinedName(rows, assigned.target)}</span>
-                      <button
-                        type="button"
-                        className="link"
-                        disabled={uiBusy}
-                        onClick={() => {
-                          edits.current += 1
-                          setDraft(draft => {
-                            const left = (draft.assigned ?? []).filter((_, other) => other !== index)
-                            return { ...draft, assigned: left.length > 0 ? left : undefined }
-                          })
-                          setShowing('draft')
-                          setTrial(null)
+              : tool === 'brush'
+                ? (
+                    <BrushPanel
+                      key={`${opened.figure.key} ${opened.base.id}`}
+                      host={host}
+                      playback={opened.base.playback}
+                      atlasUrl={opened.base.atlasUrl}
+                      rows={rows}
+                      assigned={draft.assigned ?? []}
+                      taken={[...added, ...(draft.assigned ?? [])]}
+                      strokes={strokes.present}
+                      tool={brush}
+                      make={splitOff}
+                      onTool={setBrush}
+                      onMade={assigned => {
+                        edit(draft => ({ ...draft, assigned: [...(draft.assigned ?? []), assigned] }))
+                        setStrokes(startOf([]))
+                        setBrush(brush => ({ ...brush, erase: false }))
+                      }}
+                      onClear={() => {
+                        setStrokes(history => changed(history, []))
+                        setBrush(brush => ({ ...brush, erase: false }))
+                      }}
+                      onCancel={() => {
+                        setStrokes(startOf([]))
+                        setBrush(brush => ({ ...brush, erase: false }))
+                        take('pick')
+                      }}
+                      onDrop={index => edit(draft => {
+                        const left = (draft.assigned ?? []).filter((_, other) => other !== index)
+                        return { ...draft, assigned: left.length > 0 ? left : undefined }
+                      })}
+                      onBusy={working => setBusy(working ? 'splitting' : null)}
+                      onError={fail}
+                    />
+                  )
+                : tool === 'add'
+                  ? (
+                      <AddPanel
+                        key={`${opened.figure.key} ${opened.base.id}`}
+                        host={host}
+                        playback={opened.base.playback}
+                        figures={figures}
+                        figure={opened.figure}
+                        added={added}
+                        chosen={chosenAdded}
+                        references={references}
+                        onTake={takeFrom}
+                        onPicture={pickPicture}
+                        onChoose={target => setSelectedAdded(target === selectedAdded ? null : target)}
+                        onChange={(was, next, key) => {
+                          setAdded(added => added.map(piece => (piece.target === was ? next : piece)), key && `${was} ${key}`)
+                          if (was === selectedAdded) setSelectedAdded(next.target)
                         }}
-                      >
-                        {copy.dropAdded}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-                <p className="hint">{copy.assignedLater}</p>
-              </section>
-            )}
+                        onDrop={target => setAdded(added => added.filter(piece => piece.target !== target))}
+                        onSize={(target, width, height) => setHistory(history => throughout(history, draft => ({
+                          ...draft,
+                          added: draft.added?.map(piece => (piece.target === target ? { ...piece, width, height } : piece)),
+                        })))}
+                        onError={fail}
+                        onDone={() => take('pick')}
+                      />
+                    )
+                  : (
+                      <JointsPanel
+                        found={skeleton}
+                        moved={draft.joints ?? {}}
+                        marked={joint}
+                        onMark={setJoint}
+                        onPlace={name => putJoint(name, placeMissing(name, { ...skeleton, ...draft.joints }, bodyOf(opened.base.playback, size.exact)))}
+                        onRestore={name => putJoint(name, null)}
+                        onDone={() => take('pick')}
+                      />
+                    )}
+        </aside>
+      )}
 
-            {draft.unmatched.length > 0 && opened.editable && (
-              <p className="hint">
-                {copy.unmatched(draft.unmatched.length)}
-                <button type="button" className="link" disabled={uiBusy} onClick={() => { setDraft({ ...draft, unmatched: [] }); setShowing('draft') }}>{copy.clearUnmatched}</button>
-              </p>
-            )}
-
-            <div className="actions">
-              <button type="button" className="primary" disabled={uiBusy || !dirty || brushTool !== null} onClick={save}>{saving ? copy.saving : copy.save}</button>
-              <button type="button" disabled={uiBusy || !dirty || showing === 'trial' || brushTool !== null} onClick={tryIt}>{trying ? copy.trying : copy.tryIt}</button>
-              <button type="button" disabled={uiBusy || !dirty || brushTool !== null} onClick={discard}>{copy.discard}</button>
-              <button type="button" disabled={uiBusy || shownIndex(opened.figure) === 0 || brushTool !== null} onClick={stepBack}>{copy.stepBack}</button>
-              <button type="button" disabled={uiBusy || brushTool !== null} onClick={exportPackage}>{copy.exportPackage}</button>
-              <button type="button" disabled={uiBusy || engineExportOpen || brushTool !== null} onClick={() => setEngineExportOpen(true)}>{copy.engineExport}</button>
+      {messages.length > 0 && (
+        <div className="messages" role="status">
+          {messages.map((message, index) => (
+            <div key={message.text} className={message.bad ? 'float message bad' : 'float message'}>
+              <span>{message.text}</span>
+              <IconButton icon="close" name={copy.close} onClick={() => setMessages(messages.filter((_, other) => other !== index))} />
             </div>
-            {engineExportOpen && (
-              <EngineExportPanel
-                host={host}
-                figure={opened.figure}
-                shownId={opened.shown.id}
-                manifest={opened.shown.manifest}
-                playback={opened.shown.playback}
-                atlasUrl={opened.shown.atlasUrl}
-                dirty={dirty}
-                busy={uiBusy}
-                onBusy={setExportBusy}
-                onExported={path => setNotes([copy.exported(path)])}
-                onError={fail}
-                onClose={() => setEngineExportOpen(false)}
-              />
-            )}
-          </>
-        )}
-        {notes.map(note => <p key={note} className="note">{note}</p>)}
-      </aside>
-    </div>
-  )
-}
-
-function PieceEditor({ row, change, references, onChange }: {
-  row: PieceRow
-  change: Draft['changes'][string] | undefined
-  references: { target: string, name: string }[]
-  onChange: (next: Draft['changes'][string] | undefined) => void
-}) {
-  if (row.holdsSkin) return <p className="hint">{copy.holdsSkin}</p>
-  const recolor = change?.recolor ?? NO_SHIFT
-  const setColor = (key: keyof Recolor, value: number) => onChange({ ...change, recolor: { ...recolor, [key]: value } })
-  const order = change?.order
-  const place = order === undefined ? '' : 'above' in order ? `above:${order.above}` : `below:${order.below}`
-  return (
-    <div className="piece-editor">
-      <h3>{rowName(row)}</h3>
-      <button type="button" onClick={() => onChange({ ...change, removed: !change?.removed })}>
-        {change?.removed ? copy.restore : copy.remove}
-      </button>
-      {!change?.removed && (
-        <>
-          <fieldset>
-            <legend>{copy.color}</legend>
-            <Slider label={copy.hue} min={-180} max={180} value={recolor.hue} onChange={value => setColor('hue', value)} />
-            <Slider label={copy.saturation} min={-100} max={100} value={recolor.saturation} onChange={value => setColor('saturation', value)} />
-            <Slider label={copy.lightness} min={-100} max={100} value={recolor.lightness} onChange={value => setColor('lightness', value)} />
-            <button type="button" className="link" onClick={() => onChange({ ...change, recolor: undefined })}>{copy.resetColor}</button>
-          </fieldset>
-          <fieldset>
-            <legend>{copy.place}</legend>
-            <select
-              value={place}
-              onChange={event => {
-                const [side, target] = [event.target.value.slice(0, 5), event.target.value.slice(6)]
-                onChange({ ...change, order: event.target.value === '' ? undefined : side === 'above' ? { above: target } : { below: target } })
-              }}
-            >
-              <option value="">{copy.placeNone}</option>
-              {references.map(reference => (
-                <optgroup key={reference.target} label={reference.name}>
-                  <option value={`above:${reference.target}`}>{copy.above(reference.name)}</option>
-                  <option value={`below:${reference.target}`}>{copy.below(reference.name)}</option>
-                </optgroup>
-              ))}
-            </select>
-            {order && <p className="hint">{copy.placeLater}</p>}
-          </fieldset>
-          <MotionField row={row} motion={change?.motion} onChange={motion => onChange({ ...change, motion })} />
-        </>
+          ))}
+        </div>
+      )}
+      {dropping && <div className="dropping">{copy.drop}</div>}
+      {sheet === 'keys' && <ShortcutsSheet onClose={() => setSheet(null)} />}
+      {sheet === 'export' && opened && (
+        <ExportSheet
+          host={host}
+          name={opened.figure.name}
+          target={opened.shown}
+          version={version}
+          dirty={dirty}
+          onSave={async () => (await save())?.shown ?? null}
+          onExported={path => say(copy.exported(path))}
+          onError={fail}
+          onClose={() => setSheet(null)}
+        />
       )}
     </div>
   )
-}
-
-function Slider({ label, min, max, value, onChange }: { label: string, min: number, max: number, value: number, onChange: (value: number) => void }) {
-  return (
-    <label className="slider">
-      <span>{label}</span>
-      <input type="range" min={min} max={max} step={1} value={value} onChange={event => onChange(Number(event.target.value))} />
-      <output>{value}</output>
-    </label>
-  )
-}
-
-/** The name of the piece pixels were moved into. */
-function joinedName(rows: readonly PieceRow[], target: string): string {
-  const row = rows.find(each => each.target === target)
-  return row ? rowName(row) : target
 }

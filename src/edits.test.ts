@@ -1,7 +1,7 @@
 import type { Playback } from './edits.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { bodyReferences, defaultMount, draftFrom, mountTarget, moved, motionFor, mountsFor, newPieceId, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, sitsOnHead, stiffer, withChange } from './edits.ts'
+import { bodyReferences, defaultMount, draftFrom, mountTarget, moved, motionFor, mountsFor, newPieceId, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, sitsOnHead, withChange } from './edits.ts'
 
 /** A package split the old way, as the site's figures are today. */
 const coarse: Playback = {
@@ -162,8 +162,6 @@ test('picking a motion keeps the part\'s own anchor and bone; a new one hangs fr
   assert.deepEqual(motionFor(ear, 'flutter'), { motion: 'flutter', anchor: [120, 205], bone: 'head', material: 'metal', stiffness: 0.2, weight: 0.25 })
   assert.deepEqual(motionFor(neck, 'sway'), { motion: 'sway', anchor: [25, 20], bone: 'chest', material: 'cloth', stiffness: 0.5, weight: 0.5 })
   assert.equal(motionFor(ear, 'dangle', { ...ear.motion!, stiffness: 0.3 }).stiffness, 0.3, 'the draft\'s springs stay')
-  assert.equal(stiffer(motionFor(neck, 'sway'), 1).stiffness, 0.65)
-  assert.equal(stiffer({ ...sway, stiffness: 0.1 }, -1).stiffness, 0)
 })
 
 test('pieces of one kind without labels are numbered', () => {

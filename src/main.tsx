@@ -3,10 +3,12 @@ import { createRoot } from 'react-dom/client'
 import { App } from './App'
 import { devHost } from './devHost'
 import { desktopHost } from './host'
+import { desktop, mac } from './system'
 import './studio.css'
 
 // The page alone in a browser (no desktop shell) reads the dev packages instead.
-const host = import.meta.env.DEV && !('__TAURI_INTERNALS__' in window) ? devHost : desktopHost
+const host = import.meta.env.DEV && !desktop ? devHost : desktopHost
+document.documentElement.classList.toggle('mac', desktop && mac)
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
