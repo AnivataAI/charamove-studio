@@ -1,5 +1,7 @@
 // Colours for the hue slider: what a piece's own colour becomes at each hue, as the preview turns it.
 
+import type { Tint } from './edits'
+
 export type Rgb = [number, number, number]
 
 /** `colour` with its hue turned by `degrees`, its brightness kept (the matrix of CSS `hue-rotate`). */
@@ -46,4 +48,16 @@ export function mainColour(image: { data: Uint8ClampedArray }): Rgb {
   if (weight === 0) return FALLBACK
   const mean: Rgb = [Math.round(r / weight), Math.round(g / weight), Math.round(b / weight)]
   return Math.max(...mean) - Math.min(...mean) < 24 ? FALLBACK : mean
+}
+
+/** What a tint multiplies red, green and blue by, 0…1 (docs/edit-record.md §4.2). */
+export function tintFactors({ color, strength }: Tint): Rgb {
+  const factor = (at: number) => 1 - strength / 100 * (1 - Number.parseInt(color.slice(at, at + 2), 16) / 255)
+  return [factor(1), factor(3), factor(5)]
+}
+
+/** The same as an SVG colour matrix. */
+export function tintMatrix(tint: Tint): string {
+  const [r, g, b] = tintFactors(tint).map(factor => factor.toFixed(4))
+  return `${r} 0 0 0 0  0 ${g} 0 0 0  0 0 ${b} 0 0  0 0 0 1 0`
 }

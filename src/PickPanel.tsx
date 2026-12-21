@@ -1,10 +1,11 @@
 // Changing the pieces a figure has: the list of them, and below it the one chosen.
 
-import type { Added, Change, Draft, EditableRole, PieceRow, Playback, Recolor } from './edits'
+import type { Added, Change, Draft, EditableRole, PieceRow, Playback } from './edits'
 import type { Tool } from './Dock'
 import type { StudioHost } from './host'
 import { useEffect, useRef } from 'react'
 import { Button, Caps, Field, HueSlider, Link, Select, Slider } from './controls'
+import { TintField } from './TintField'
 import { copy } from './copy'
 import { NO_SHIFT } from './edits'
 import { Icon } from './Icon'
@@ -171,7 +172,7 @@ function PieceEditor({ playback, atlasUrl, row, change, references, onChange }: 
 }) {
   const look = useLook(playback, atlasUrl, row.layers)
   const recolor = change?.recolor ?? NO_SHIFT
-  const setColour = (key: keyof Recolor, value: number) => onChange({ ...change, recolor: { ...recolor, [key]: value } }, `colour ${key}`)
+  const setColour = (key: 'hue' | 'saturation' | 'lightness', value: number) => onChange({ ...change, recolor: { ...recolor, [key]: value } }, `colour ${key}`)
   return (
     <section className="chosen-piece" aria-label={rowName(row)}>
       <header>
@@ -191,6 +192,7 @@ function PieceEditor({ playback, atlasUrl, row, change, references, onChange }: 
               <HueSlider name={copy.hue} value={recolor.hue} colour={look?.colour ?? GREY} onChange={value => setColour('hue', value)} />
               <Slider name={copy.saturation} min={-100} max={100} middle value={recolor.saturation} onChange={value => setColour('saturation', value)} />
               <Slider name={copy.lightness} min={-100} max={100} middle value={recolor.lightness} onChange={value => setColour('lightness', value)} />
+              <TintField tint={recolor.tint} onChange={(tint, key) => onChange({ ...change, recolor: { ...recolor, tint } }, key)} />
             </div>
           </Field>
           <Field name={copy.place}>

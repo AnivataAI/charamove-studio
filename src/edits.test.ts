@@ -237,3 +237,18 @@ test('where a taken piece sat is read from what it is worn on, then from its cla
   assert.equal(sitsOnHead('headwear', null), true)
   assert.equal(sitsOnHead('topwear', null), false)
 })
+
+test('a dye goes with the colour change, only when it does something', () => {
+  const rows = pieceRows(coarse)
+  const target = rows[0].target
+  const dyed = (tint: { color: string, strength: number } | undefined) => withChange(draftFrom(undefined, rows), target, { recolor: { hue: 0, saturation: 0, lightness: 0, tint } })
+  const tint = { color: '#e6a0b4', strength: 80 }
+  const steps = recordFrom(dyed(tint), rows, 'm').steps
+  assert.deepEqual(steps, [{ op: 'recolor', target, hue: 0, saturation: 0, lightness: 0, tint }])
+  assert.deepEqual(previewFrom(dyed(tint), rows, null).recolor, [{ layers: rows[0].layers, hue: 0, saturation: 0, lightness: 0, tint }])
+  assert.deepEqual(draftFrom({ recordVersion: 1, basis: { sourceMasterAssetId: 'm' }, steps }, rows), dyed(tint))
+  assert.deepEqual(dyed({ ...tint, strength: 0 }).changes, {})
+  // No dye: the field is left out, not undefined (the player takes it as it is given).
+  const shifted = withChange(draftFrom(undefined, rows), target, { recolor: { hue: 5, saturation: 0, lightness: 0, tint: undefined } })
+  assert.equal('tint' in previewFrom(shifted, rows, null).recolor[0], false)
+})

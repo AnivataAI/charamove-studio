@@ -79,10 +79,19 @@ export interface PieceRow {
   side?: string
 }
 
+/** A colour a piece is dyed in after its shift, which gives white, grey and black pieces one (§4.2, `tint`). */
+export interface Tint {
+  /** `#rrggbb`, lowercase. */
+  color: string
+  /** Percent, a whole number. */
+  strength: number
+}
+
 export interface Recolor {
   hue: number
   saturation: number
   lightness: number
+  tint?: Tint
 }
 
 export interface Change {
@@ -167,7 +176,7 @@ export interface Draft {
 
 export type Step =
   | { op: 'remove', target: string }
-  | { op: 'recolor', target: string, hue: number, saturation: number, lightness: number }
+  | { op: 'recolor', target: string, hue: number, saturation: number, lightness: number, tint?: Tint }
   | { op: 'order', target: string, above?: string, below?: string }
   | { op: 'motion', target: string, motion: Motion | null }
   | { op: 'add', target: string, label: string, image: string, x: number, y: number, mount: string, above?: string, below?: string, motion?: Motion | null }
@@ -291,7 +300,16 @@ export function motionFor(row: PieceRow, kind: MotionKind, from: Motion | undefi
 }
 
 function isShift(recolor: Recolor | undefined): recolor is Recolor {
-  return recolor !== undefined && (recolor.hue !== 0 || recolor.saturation !== 0 || recolor.lightness !== 0)
+  return recolor !== undefined && (recolor.hue !== 0 || recolor.saturation !== 0 || recolor.lightness !== 0 || isTint(recolor.tint))
+}
+
+function isTint(tint: Tint | undefined): tint is Tint {
+  return tint !== undefined && tint.strength > 0
+}
+
+/** A colour change as a step and the preview take it: a tint only when it does something. */
+function shiftOf({ hue, saturation, lightness, tint }: Recolor): Recolor {
+  return { hue, saturation, lightness, ...(isTint(tint) ? { tint: { color: tint.color, strength: tint.strength } } : {}) }
 }
 
 /** The draft a stored record is, on these rows: a target's last step of each kind stands. */
@@ -321,7 +339,7 @@ export function draftFrom(record: EditRecord | undefined, rows: readonly PieceRo
     const change = (draft.changes[step.target] ??= {})
     if (step.op === 'motion') change.motion = isMotion(step.motion) ? motionOf(step.motion) : null
     else if (step.op === 'remove') change.removed = true
-    else if (step.op === 'recolor') change.recolor = { hue: step.hue, saturation: step.saturation, lightness: step.lightness }
+    else if (step.op === 'recolor') change.recolor = shiftOf(step)
     else if (step.above !== undefined) change.order = { above: step.above }
     else if (step.below !== undefined) change.order = { below: step.below }
   }
@@ -346,7 +364,7 @@ export function recordFrom(draft: Draft, rows: readonly PieceRow[], sourceMaster
       removes.push({ op: 'remove', target })
       continue
     }
-    if (isShift(change.recolor)) recolors.push({ op: 'recolor', target, ...change.recolor })
+    if (isShift(change.recolor)) recolors.push({ op: 'recolor', target, ...shiftOf(change.recolor) })
     if (change.order) orders.push({ op: 'order', target, ...change.order })
     if (change.motion !== undefined) motions.push({ op: 'motion', target, motion: change.motion })
   }
@@ -364,11 +382,11 @@ export function recordFrom(draft: Draft, rows: readonly PieceRow[], sourceMaster
 /** What the player draws for a draft before it is saved (`Anime25DStage.previewEdits`). */
 export function previewFrom(draft: Draft, rows: readonly PieceRow[], selected: string | null) {
   const hidden: string[] = []
-  const recolor: { layers: string[], hue: number, saturation: number, lightness: number }[] = []
+  const recolor: ({ layers: string[] } & Recolor)[] = []
   for (const row of rows) {
     const change = draft.changes[row.target]
     if (change?.removed) hidden.push(...row.layers)
-    else if (isShift(change?.recolor)) recolor.push({ layers: row.layers, ...change.recolor })
+    else if (isShift(change?.recolor)) recolor.push({ layers: row.layers, ...shiftOf(change.recolor) })
   }
   const chosen = rows.find(row => row.target === selected)
   return { hidden, recolor, selected: chosen?.layers ?? [] }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { css, hueRamp, mainColour, turned } from './colour.ts'
+import { css, hueRamp, mainColour, tintFactors, turned } from './colour.ts'
 
 test('a hue not turned is the colour itself, and a whole turn comes back to it', () => {
   assert.deepEqual(turned([200, 40, 90], 0), [200, 40, 90])
@@ -25,4 +25,9 @@ test('the main colour is the colourful one, and clear pixels do not count', () =
 test('a grey piece gets a track that shows hues', () => {
   const [r, g, b] = mainColour({ data: new Uint8ClampedArray([90, 90, 92, 255]) })
   assert.ok(Math.max(r, g, b) - Math.min(r, g, b) > 40)
+})
+
+test('a dye multiplies: white becomes it, half as deep half of the way', () => {
+  assert.deepEqual(tintFactors({ color: '#ff8000', strength: 100 }).map(value => Math.round(value * 255)), [255, 128, 0])
+  assert.deepEqual(tintFactors({ color: '#000000', strength: 50 }), [0.5, 0.5, 0.5])
 })
