@@ -21,7 +21,7 @@ export function Library({ figures, site, opened, hasDraft, busy, onOpen, onShow,
   onSite: () => void
   onRefresh: () => void
 }) {
-  const row = (figure: Figure, said: string) => {
+  const row = (figure: Figure, ...said: (string | false)[]) => {
     const portrait = portraitOf(current(figure))
     return (
       <li key={figure.key}>
@@ -29,7 +29,7 @@ export function Library({ figures, site, opened, hasDraft, busy, onOpen, onShow,
           <span className="portrait" style={portrait ? { backgroundImage: `url(${portrait})` } : undefined} aria-hidden />
           <span className="name">
             {nameOf(figure)}
-            <small>{said}{hasDraft(figure) ? copy.hasDraft : ''}</small>
+            <small>{[...said, hasDraft(figure) && copy.hasDraft].filter(Boolean).join(' · ')}</small>
           </span>
         </button>
       </li>
@@ -60,7 +60,7 @@ export function Library({ figures, site, opened, hasDraft, busy, onOpen, onShow,
             )}
             {site.state === 'there' && (site.shown.figures.length === 0
               ? <p className="hint">{copy.siteEmpty}</p>
-              : <ul>{site.shown.figures.map(figure => row(figure, [copy.siteKinds[figure.site!.kind], figure.site!.worn && copy.siteWorn].filter(Boolean).join(' · ')))}</ul>)}
+              : <ul>{site.shown.figures.map(figure => row(figure, figure.name !== '' && copy.siteKinds[figure.site!.kind], figure.site!.worn && copy.siteWorn))}</ul>)}
           </section>
         )}
         <section aria-label={copy.here}>
