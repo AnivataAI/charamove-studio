@@ -45,4 +45,4 @@ npm run check            # types and the page's tests
 
 Installers: the `release` workflow builds them for macOS (Apple silicon, Intel), Windows and Linux. Run it by hand to get them as the run's artifacts; a `v*` tag makes a draft release. They are not signed yet: macOS asks to confirm opening an app from an unidentified developer (right-click → Open), Windows SmartScreen asks once.
 
-To move the player forward, check out a new commit in `player/` and set the same commit on `myriad-figure-edit` in `src-tauri/Cargo.toml`.
+To move the player forward, check out a new commit in `player/` and set the same commit on `myriad-figure-edit` and `myriad-figure-export` in `src-tauri/Cargo.toml`.
