@@ -46,7 +46,7 @@ import { useReshape } from './useReshape'
 import { useShortcuts } from './useShortcuts'
 import type { Ground } from './redraw'
 import { heldIn, layerName, takeLayer, withLayer } from './redraw'
-import { keepTaken, layerOfFile, takenOf } from './taken'
+import { keepTaken, layerOfFile } from './taken'
 import { useTour } from './useTour'
 
 /** A package as the page holds it. */
@@ -321,8 +321,8 @@ export function App({ host }: { host: StudioHost }) {
     }
     const dir = await open({ directory: true, title: copy.redrawTo })
     if (typeof dir !== 'string') return
-    const { path, of } = await takeLayer(host, ground, layer, latest.current.changes[row.target]?.redrawn?.[layer], dir, layerName(row, layer))
-    keepTaken({ base, layer, path, of })
+    const path = await takeLayer(host, ground, layer, latest.current.changes[row.target]?.redrawn?.[layer], dir, layerName(row, layer))
+    keepTaken({ base, layer, path })
     setMessages([{ text: copy.redrawTaken(path), good: true }])
   }))
 
@@ -330,15 +330,15 @@ export function App({ host }: { host: StudioHost }) {
     const path = await open({ filters: [{ name: 'PNG', extensions: ['png'] }], title: copy.redrawFrom })
     if (typeof path !== 'string') return
     await onGround(async (ground, base) => {
+      const { of, image, again, size, needs } = await host.putLayer(base, ground.id, layer, path)
+      if (size[0] !== needs[0] || size[1] !== needs[1]) return setMessages([{ text: copy.redrawSize(...size, ...needs), bad: true }])
+      edit(draft => withChange(draft, row.target, withLayer(draft.changes[row.target], layer, image ? { of, image: image.hash } : undefined)))
       const from = layerOfFile(base, path)
       const other = from === undefined || from === layer ? undefined : rowOfLayer(rows, from)
-      if (other) return setMessages([{ text: copy.redrawOther(layerName(other, from!)), bad: true }])
-      const { of, image, size, needs } = await host.putLayer(ground.id, layer, path)
-      if (size[0] !== needs[0] || size[1] !== needs[1]) return setMessages([{ text: copy.redrawSize(...size, ...needs), bad: true }])
-      // Drawn on what the layer held before a piece was split off it or taken off: it would come back with it.
-      if ((takenOf(base, layer, path) ?? of) !== of) return setMessages([{ text: copy.redrawStale, bad: true }])
-      edit(draft => withChange(draft, row.target, withLayer(draft.changes[row.target], layer, image ? { of, image: image.hash } : undefined)))
-      setMessages([{ text: image ? copy.redrawPut : copy.redrawSame }])
+      setMessages([
+        { text: image ? copy.redrawPut : copy.redrawSame },
+        ...(other ? [{ text: copy.redrawOther(layerName(other, from!)), bad: true }] : again ? [{ text: copy.redrawAgain, bad: true }] : []),
+      ])
     })
   })
 

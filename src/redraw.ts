@@ -31,7 +31,7 @@ export function heldIn(playback: Playback, layer: string): string[] {
  * Writes the layer's picture (`drawn` when that is the ground's, drawn over) into `dir`, and beside it one of
  * the same size of all of her there, to draw by. Gives where the first was written.
  */
-export async function takeLayer(host: StudioHost, ground: Ground, layer: string, drawn: Redrawn | undefined, dir: string, name: string): Promise<{ path: string, of: string }> {
+export async function takeLayer(host: StudioHost, ground: Ground, layer: string, drawn: Redrawn | undefined, dir: string, name: string): Promise<string> {
   const taken = await host.takeLayer(ground.id, layer, drawn ?? null, dir, name)
   const { width, height } = (ground.manifest.anime25dPlayback as { pixelCanvas: { width: number, height: number } }).pixelCanvas
   const figure = await drawFigure(ground.manifest, ground.atlasUrl, AT_REST)
@@ -41,7 +41,7 @@ export async function takeLayer(host: StudioHost, ground: Ground, layer: string,
   cut.height = taken.height
   cut.getContext('2d')!.drawImage(figure, taken.x * across, taken.y * down, taken.w * across, taken.h * down, 0, 0, cut.width, cut.height)
   await host.exportPicture(dir, copy.redrawGuide(name), pngOf(cut))
-  return taken
+  return taken.path
 }
 
 /** `change` with `layer` drawn over, or as the package has it. */

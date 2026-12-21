@@ -125,8 +125,8 @@ async fn take_layer(library: Shared<'_>, id: String, layer: String, drawn: Optio
 
 /// Takes that picture in again.
 #[tauri::command]
-async fn put_layer(library: Shared<'_>, id: String, layer: String, path: PathBuf) -> Result<LayerPut, String> {
-    blocking(library.inner(), move |library| library.put_layer(&id, &layer, &path)).await
+async fn put_layer(library: Shared<'_>, base: String, id: String, layer: String, path: PathBuf) -> Result<LayerPut, String> {
+    blocking(library.inner(), move |library| library.put_layer(&base, &id, &layer, &path)).await
 }
 
 #[tauri::command]

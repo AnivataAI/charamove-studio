@@ -121,8 +121,6 @@ pub struct Redrawn {
 #[derive(Debug, Serialize)]
 pub struct LayerTaken {
     pub path: PathBuf,
-    /// The fingerprint of the picture the package has.
-    pub of: String,
     pub width: u32,
     pub height: u32,
     pub x: f64,
@@ -138,6 +136,8 @@ pub struct LayerPut {
     pub of: String,
     /// None when it is not the size needed, or is the picture the package has.
     pub image: Option<KeptImage>,
+    /// What the ground's steps took out of the layer is still in the picture.
+    pub again: bool,
     pub size: [u32; 2],
     pub needs: [u32; 2],
 }
@@ -337,18 +337,19 @@ impl Library {
             Some(drawn) => self.export_picture(dir, name, &self.image(&drawn.image)?)?,
             None => self.export_picture(dir, name, &taken.png)?,
         };
-        Ok(LayerTaken { path, of: taken.of, width, height, x: taken.x, y: taken.y, w: taken.w, h: taken.h })
+        Ok(LayerTaken { path, width, height, x: taken.x, y: taken.y, w: taken.w, h: taken.h })
     }
 
     /// Takes in the picture at `path` as the new one of that layer, kept whole and as 8-bit RGBA: what a `replace`
-    /// step puts pixel for pixel in the old one's place.
-    pub fn put_layer(&self, id: &str, layer: &str, path: &Path) -> Result<LayerPut, String> {
+    /// step puts pixel for pixel in the old one's place. Package `id` is the ground laid on `base`.
+    pub fn put_layer(&self, base: &str, id: &str, layer: &str, path: &Path) -> Result<LayerPut, String> {
         let now = self.layer_picture(id, layer)?;
         let picture = decoded(&fs::read(path).map_err(|error| error.to_string())?)?;
         let had = decoded(&now.png)?;
         let (size, needs) = (picture.dimensions(), had.dimensions());
+        let again = size == needs && base != id && self.layer_picture(base, layer).is_ok_and(|first| decoded(&first.png).is_ok_and(|first| holds_again(&picture, &had, &first)));
         let image = if size != needs || picture == had { None } else { Some(self.keep_image(&png_of(&picture)?, size.0, size.1)?) };
-        Ok(LayerPut { of: now.of, image, size: size.into(), needs: needs.into() })
+        Ok(LayerPut { of: now.of, image, again, size: size.into(), needs: needs.into() })
     }
 
     fn layer_picture(&self, id: &str, layer: &str) -> Result<LayerPicture, String> {
@@ -592,6 +593,24 @@ impl Library {
 }
 
 /// A name no other write in flight has: the process, the time and a counter.
+/// Whether most of what `first` has and `now` has not is in `picture` as it was: a picture drawn on the layer before
+/// a piece was split off it or taken off it brings that piece back.
+fn holds_again(picture: &image::RgbaImage, now: &image::RgbaImage, first: &image::RgbaImage) -> bool {
+    /// As much as a drawing program's colour handling moves a pixel.
+    const NEAR: u8 = 8;
+    if now.dimensions() != first.dimensions() || picture.dimensions() != first.dimensions() {
+        return false;
+    }
+    let (mut gone, mut back) = (0usize, 0usize);
+    for ((drawn, now), first) in picture.pixels().zip(now.pixels()).zip(first.pixels()) {
+        if first[3] > 0 && now[3] == 0 {
+            gone += 1;
+            back += usize::from(drawn.0.iter().zip(first.0).all(|(a, b)| a.abs_diff(b) <= NEAR));
+        }
+    }
+    back * 2 > gone
+}
+
 /// A picture file's pixels, 8-bit RGBA.
 fn decoded(bytes: &[u8]) -> Result<image::RgbaImage, String> {
     Ok(image::ImageReader::new(std::io::Cursor::new(bytes))
@@ -993,15 +1012,15 @@ mod tests {
         assert_eq!((taken.width, taken.height, &taken.path), (1, 1, &home.path().join("bow.png")));
         assert_eq!((taken.x, taken.y, taken.w, taken.h), (4.0, 0.0, 4.0, 4.0));
         // Put back as it was: nothing to change.
-        let same = library.put_layer(id, "bow", &taken.path).unwrap();
+        let same = library.put_layer(id, id, "bow", &taken.path).unwrap();
         assert!(same.image.is_none() && same.size == same.needs);
         // Of another size: said, not kept.
         image::RgbaImage::from_pixel(2, 1, image::Rgba([1, 2, 3, 255])).save(&taken.path).unwrap();
-        let large = library.put_layer(id, "bow", &taken.path).unwrap();
+        let large = library.put_layer(id, id, "bow", &taken.path).unwrap();
         assert!(large.image.is_none() && large.size == [2, 1] && large.needs == [1, 1]);
         // Drawn over, in a file without alpha: kept as RGBA, and what the step puts in the atlas.
         image::RgbImage::from_pixel(1, 1, image::Rgb([9, 8, 7])).save(&taken.path).unwrap();
-        let put = library.put_layer(id, "bow", &taken.path).unwrap();
+        let put = library.put_layer(id, id, "bow", &taken.path).unwrap();
         let drawn = Redrawn { of: put.of, image: put.image.unwrap().hash };
         // Taken out again: the one drawn over, to go on with; the package's own, once it is not made from that.
         let pixel = |path: &Path| decoded(&fs::read(path).unwrap()).unwrap().get_pixel(0, 0).0;
@@ -1012,7 +1031,7 @@ mod tests {
         let steps = json!([{ "op": "replace", "target": "bow", "of": drawn.of, "image": drawn.image }]);
         let shown = library.try_record(&figure.key, &record(steps.clone())).unwrap().id;
         let ground = library.lay_ground(&figure.key, &record(json!([{ "op": "recolor", "target": "bow", "hue": 120, "saturation": 0, "lightness": 0 }]))).unwrap();
-        assert_ne!(library.take_layer(&ground, "bow", None, home.path(), "ground").unwrap().of, drawn.of);
+        assert_ne!(library.put_layer(id, &ground, "bow", &taken.path).unwrap().of, drawn.of);
         assert!(library.atlas(&shown).is_ok());
         let tried = library.try_record(&figure.key, &record(steps)).unwrap();
         assert!(matches!(tried.outcomes[..], [Outcome::Done]));
@@ -1020,6 +1039,18 @@ mod tests {
         assert_eq!(decoded(&atlas).unwrap().get_pixel(1, 0).0, [9, 8, 7, 255]);
         assert_eq!(decoded(&atlas).unwrap().get_pixel(0, 0).0, [200, 30, 40, 255]);
         assert!(library.take_layer(id, "gone", None, home.path(), "gone").is_err());
+    }
+
+    #[test]
+    fn a_picture_that_brings_back_what_was_split_off_is_told() {
+        let of = |pixels: [[u8; 4]; 4]| image::RgbaImage::from_raw(4, 1, pixels.concat()).unwrap();
+        let (cloth, pin, clear, paint) = ([200, 90, 90, 255], [250, 180, 40, 255], [0; 4], [198, 92, 88, 255]);
+        let (first, now) = (of([cloth, pin, pin, cloth]), of([cloth, clear, clear, cloth]));
+        assert!(holds_again(&of([paint, [247, 183, 45, 255], pin, cloth]), &now, &first));
+        assert!(!holds_again(&of([cloth, paint, paint, cloth]), &now, &first));
+        assert!(!holds_again(&now, &now, &first));
+        // Nothing was taken out.
+        assert!(!holds_again(&first, &first, &first));
     }
 
     #[test]
