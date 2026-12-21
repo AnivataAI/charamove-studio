@@ -192,10 +192,11 @@ function PieceEditor({ host, playback, atlasUrl, row, change, references, redraw
                 className="input title"
                 value={change?.name ?? row.label}
                 maxLength={64}
-                placeholder={row.label}
+                placeholder={row.ownLabel ?? row.label}
                 aria-label={copy.pieceName}
-                onChange={event => onChange({ ...change, name: event.target.value }, 'name')}
-                onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.currentTarget.blur() }}
+                onChange={event => onChange({ ...change, name: event.target.value === (row.ownLabel ?? row.label) ? undefined : event.target.value }, 'name')}
+                // Return while a word is being chosen in an input method is the input method's.
+                onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.keyCode !== 229) event.currentTarget.blur() }}
                 onBlur={() => { if (change?.name?.trim() === '') onChange({ ...change, name: undefined }, 'name') }}
               />
             )}

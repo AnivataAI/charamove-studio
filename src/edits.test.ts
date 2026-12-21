@@ -59,7 +59,7 @@ test('a piece split gives a row per piece, with its label; the body is not one',
   assert.equal(rowOfLayer(rows, 'topwear:cardigan.lining')?.target, 'topwear:cardigan')
 })
 
-test('a draft is one whole record: colours, then places, then what is off, then what fit nothing', () => {
+test('a draft is one whole record: places, then what is off, then colours, then what fit nothing', () => {
   const rows = pieceRows(split)
   let draft = draftFrom(undefined, rows)
   draft = withChange(draft, 'earwear:birdcage@l', { removed: true })
@@ -71,10 +71,10 @@ test('a draft is one whole record: colours, then places, then what is off, then 
     recordVersion: 1,
     basis: { sourceMasterAssetId: 'portrait' },
     steps: [
-      { op: 'recolor', target: 'topwear:bow', hue: 120, saturation: 0, lightness: -10 },
       { op: 'order', target: 'topwear:bow', above: 'front-hair' },
       { op: 'motion', target: 'topwear:bow', motion: null },
       { op: 'remove', target: 'earwear:birdcage@l' },
+      { op: 'recolor', target: 'topwear:bow', hue: 120, saturation: 0, lightness: -10 },
       { op: 'remove', target: 'headwear:gone' },
     ],
   })

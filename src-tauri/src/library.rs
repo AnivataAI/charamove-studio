@@ -110,10 +110,19 @@ pub struct Taken {
     pub label: Option<String>,
 }
 
+/// A layer already drawn over: the kept picture, and the fingerprint of the one it was made from.
+#[derive(Debug, Deserialize)]
+pub struct Redrawn {
+    pub of: String,
+    pub image: String,
+}
+
 /// A layer's picture written out: where, how large, and the canvas rectangle it is drawn over.
 #[derive(Debug, Serialize)]
 pub struct LayerTaken {
     pub path: PathBuf,
+    /// The fingerprint of the picture the package has.
+    pub of: String,
     pub width: u32,
     pub height: u32,
     pub x: f64,
@@ -158,8 +167,10 @@ impl Library {
     pub fn open(root: PathBuf) -> Result<Self, String> {
         fs::create_dir_all(root.join("packages")).map_err(|error| format!("cannot make the library: {error}"))?;
         fs::create_dir_all(root.join("images")).map_err(|error| format!("cannot make the library: {error}"))?;
-        let _ = fs::remove_dir_all(root.join("trials"));
-        fs::create_dir_all(root.join("trials")).map_err(|error| format!("cannot make the library: {error}"))?;
+        for shelf in ["trials", "grounds"] {
+            let _ = fs::remove_dir_all(root.join(shelf));
+            fs::create_dir_all(root.join(shelf)).map_err(|error| format!("cannot make the library: {error}"))?;
+        }
         let _ = fs::remove_dir_all(root.join("bundle-frames"));
         fs::create_dir_all(root.join("bundle-frames")).map_err(|error| format!("cannot make the library: {error}"))?;
         Ok(Self { root, figures: Mutex::new(()) })
@@ -236,7 +247,7 @@ impl Library {
         figure.show(&id);
         let figure = figure.clone();
         self.write_figures(&figures)?;
-        self.clear_trials();
+        self.clear("trials");
         Ok(Saved { figure, outcomes })
     }
 
@@ -246,7 +257,7 @@ impl Library {
         let (manifest, atlas, outcomes) = self.edit(key, record)?;
         let value: Value = serde_json::from_slice(&manifest).map_err(|error| error.to_string())?;
         // One trial at a time: an atlas each would pile up over a session.
-        self.clear_trials();
+        self.clear("trials");
         let id = self.store("trials", &manifest, &atlas, &value)?;
         Ok(Tried { id, outcomes })
     }
@@ -308,12 +319,25 @@ impl Library {
         })
     }
 
-    /// Writes the picture of `layer` of package `id` into `dir`, to be drawn over in another program.
-    pub fn take_layer(&self, id: &str, layer: &str, dir: &Path, name: &str) -> Result<LayerTaken, String> {
+    /// The package a layer of the figure is drawn over on: `record`, the steps before the `replace`, applied
+    /// (docs/edit-record.md §4.9). One is kept at a time; a trial on the screen is left alone.
+    pub fn lay_ground(&self, key: &str, record: &EditRecord) -> Result<String, String> {
+        let (manifest, atlas, _) = self.edit(key, record)?;
+        let value: Value = serde_json::from_slice(&manifest).map_err(|error| error.to_string())?;
+        self.clear("grounds");
+        self.store("grounds", &manifest, &atlas, &value)
+    }
+
+    /// Writes the picture of `layer` of package `id` into `dir`, to be drawn over in another program; when `drawn`
+    /// was made from it, that one, to be gone on with.
+    pub fn take_layer(&self, id: &str, layer: &str, drawn: Option<&Redrawn>, dir: &Path, name: &str) -> Result<LayerTaken, String> {
         let taken = self.layer_picture(id, layer)?;
         let (width, height) = decoded(&taken.png)?.dimensions();
-        let path = self.export_picture(dir, name, &taken.png)?;
-        Ok(LayerTaken { path, width, height, x: taken.x, y: taken.y, w: taken.w, h: taken.h })
+        let path = match drawn.filter(|drawn| drawn.of == taken.of) {
+            Some(drawn) => self.export_picture(dir, name, &self.image(&drawn.image)?)?,
+            None => self.export_picture(dir, name, &taken.png)?,
+        };
+        Ok(LayerTaken { path, of: taken.of, width, height, x: taken.x, y: taken.y, w: taken.w, h: taken.h })
     }
 
     /// Takes in the picture at `path` as the new one of that layer, kept whole and as 8-bit RGBA: what a `replace`
@@ -363,8 +387,8 @@ impl Library {
         Ok(KeptImage { hash, width, height })
     }
 
-    fn clear_trials(&self) {
-        if let Ok(entries) = fs::read_dir(self.root.join("trials")) {
+    fn clear(&self, shelf: &str) {
+        if let Ok(entries) = fs::read_dir(self.root.join(shelf)) {
             for entry in entries.flatten() {
                 let _ = fs::remove_dir_all(entry.path());
             }
@@ -516,13 +540,14 @@ impl Library {
         if !is_package_id(id) {
             return Err("not a package id".into());
         }
-        fs::read(self.root.join("packages").join(id).join(file))
-            .or_else(|_| fs::read(self.root.join("trials").join(id).join(file)))
-            .map_err(|_| format!("package {id} is missing its {file}"))
+        ["packages", "trials", "grounds"]
+            .iter()
+            .find_map(|shelf| fs::read(self.root.join(shelf).join(id).join(file)).ok())
+            .ok_or_else(|| format!("package {id} is missing its {file}"))
     }
 
     /// Keeps the package under its id; one already kept is left as it is.
-    /// Keeps a package on `shelf` (`packages` or `trials`) unless it is already kept for good.
+    /// Keeps a package on `shelf` (`packages`, `trials` or `grounds`) unless it is already kept for good.
     fn store(&self, shelf: &str, manifest_bytes: &[u8], atlas: &[u8], manifest: &Value) -> Result<String, String> {
         let id = package_id(atlas, manifest);
         let dir = self.root.join(shelf).join(&id);
@@ -964,7 +989,7 @@ mod tests {
         let library = Library::open(home.path().join("library")).unwrap();
         let figure = library.import(&source).unwrap();
         let id = figure.current();
-        let taken = library.take_layer(id, "bow", home.path(), "bow").unwrap();
+        let taken = library.take_layer(id, "bow", None, home.path(), "bow").unwrap();
         assert_eq!((taken.width, taken.height, &taken.path), (1, 1, &home.path().join("bow.png")));
         assert_eq!((taken.x, taken.y, taken.w, taken.h), (4.0, 0.0, 4.0, 4.0));
         // Put back as it was: nothing to change.
@@ -977,13 +1002,24 @@ mod tests {
         // Drawn over, in a file without alpha: kept as RGBA, and what the step puts in the atlas.
         image::RgbImage::from_pixel(1, 1, image::Rgb([9, 8, 7])).save(&taken.path).unwrap();
         let put = library.put_layer(id, "bow", &taken.path).unwrap();
-        let steps = json!([{ "op": "replace", "target": "bow", "of": put.of, "image": put.image.unwrap().hash }]);
+        let drawn = Redrawn { of: put.of, image: put.image.unwrap().hash };
+        // Taken out again: the one drawn over, to go on with; the package's own, once it is not made from that.
+        let pixel = |path: &Path| decoded(&fs::read(path).unwrap()).unwrap().get_pixel(0, 0).0;
+        assert_eq!(pixel(&library.take_layer(id, "bow", Some(&drawn), home.path(), "again").unwrap().path), [9, 8, 7, 255]);
+        let other = Redrawn { of: "0".repeat(64), image: drawn.image.clone() };
+        assert_eq!(pixel(&library.take_layer(id, "bow", Some(&other), home.path(), "other").unwrap().path), [200, 30, 40, 255]);
+        // On the ground of a colour the layer holds other pixels, and the trial on the screen is still there.
+        let steps = json!([{ "op": "replace", "target": "bow", "of": drawn.of, "image": drawn.image }]);
+        let shown = library.try_record(&figure.key, &record(steps.clone())).unwrap().id;
+        let ground = library.lay_ground(&figure.key, &record(json!([{ "op": "recolor", "target": "bow", "hue": 120, "saturation": 0, "lightness": 0 }]))).unwrap();
+        assert_ne!(library.take_layer(&ground, "bow", None, home.path(), "ground").unwrap().of, drawn.of);
+        assert!(library.atlas(&shown).is_ok());
         let tried = library.try_record(&figure.key, &record(steps)).unwrap();
         assert!(matches!(tried.outcomes[..], [Outcome::Done]));
         let atlas = library.atlas(&tried.id).unwrap();
         assert_eq!(decoded(&atlas).unwrap().get_pixel(1, 0).0, [9, 8, 7, 255]);
         assert_eq!(decoded(&atlas).unwrap().get_pixel(0, 0).0, [200, 30, 40, 255]);
-        assert!(library.take_layer(id, "gone", home.path(), "gone").is_err());
+        assert!(library.take_layer(id, "gone", None, home.path(), "gone").is_err());
     }
 
     #[test]

@@ -4,7 +4,7 @@
 
 import type { BrushTool } from './Brush'
 import type { Tool } from './Dock'
-import type { Added, Draft, Motion, Playback } from './edits'
+import type { Added, Draft, Motion, PieceRow, Playback } from './edits'
 import type { ExportTarget } from './ExportSheet'
 import type { Dropped, Figure, Outcome, StudioHost } from './host'
 import type { Command } from './keys'
@@ -23,7 +23,7 @@ import { Button, IconButton, Segments, Track } from './controls'
 import { copy } from './copy'
 import { Dock } from './Dock'
 import { hasDraft, keepDraft, leftDraft } from './drafts'
-import { bodyReferences, draftFrom, moved, named, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, withChange } from './edits'
+import { bodyReferences, draftFrom, groundOf, moved, named, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, withChange } from './edits'
 import { HealthSheet } from './HealthSheet'
 import { ExportSheet } from './ExportSheet'
 import { FigureStage } from './FigureStage'
@@ -44,7 +44,8 @@ import { usePanels } from './usePanels'
 import { useDrawer } from './useDrawer'
 import { useReshape } from './useReshape'
 import { useShortcuts } from './useShortcuts'
-import { layerName, takeLayer, withLayer } from './redraw'
+import type { Ground } from './redraw'
+import { heldIn, keepTaken, layerName, takenOf, takeLayer, withLayer } from './redraw'
 import { useTour } from './useTour'
 
 /** A package as the page holds it. */
@@ -292,6 +293,47 @@ export function App({ host }: { host: StudioHost }) {
     const left = skipped(tried.outcomes, record.steps.map(step => step.target))
     setLeftOut(all => ({ ...all, [loaded.id]: left.map(message => message.text) }))
     setMessages(left)
+  })
+
+  /** Does `work` on the package a layer is drawn over on, for the draft as it is now. */
+  const onGround = async (work: (ground: Ground, base: string) => Promise<void>) => {
+    await reshape.settle()
+    if (!opened || typeof sourceMasterAssetId !== 'string') return
+    const record = groundOf(latest.current, rows, sourceMasterAssetId)
+    if (record.steps.length === 0) return work(opened.base, opened.base.id)
+    const ground = await load(host, await host.layGround(opened.figure.key, record))
+    try {
+      await work(ground, opened.base.id)
+    } finally {
+      URL.revokeObjectURL(ground.atlasUrl)
+    }
+  }
+
+  /** Saves a layer's picture, to be drawn over in another program. */
+  const takeOut = (row: PieceRow, layer: string) => run('working', () => onGround(async (ground, base) => {
+    const held = heldIn(ground.playback, layer)
+    if (held.length > 0) {
+      const names = held.map(id => { const other = rows.find(row => row.target === id); return other ? rowName(other) : id })
+      return setMessages([{ text: copy.redrawHeld(names.join(copy.comma)), bad: true }])
+    }
+    const dir = await open({ directory: true, title: copy.redrawTo })
+    if (typeof dir !== 'string') return
+    const { path, of } = await takeLayer(host, ground, layer, latest.current.changes[row.target]?.redrawn?.[layer], dir, layerName(row, layer))
+    keepTaken(base, layer, of)
+    setMessages([{ text: copy.redrawTaken(path), good: true }])
+  }))
+
+  const putBack = (row: PieceRow, layer: string) => run('working', async () => {
+    const path = await open({ filters: [{ name: 'PNG', extensions: ['png'] }], title: copy.redrawFrom })
+    if (typeof path !== 'string') return
+    await onGround(async (ground, base) => {
+      const { of, image, size, needs } = await host.putLayer(ground.id, layer, path)
+      if (size[0] !== needs[0] || size[1] !== needs[1]) return setMessages([{ text: copy.redrawSize(...size, ...needs), bad: true }])
+      // Drawn on what the layer held before a piece was split off it or taken off: it would come back with it.
+      if ((takenOf(base, layer) ?? of) !== of) return setMessages([{ text: copy.redrawStale, bad: true }])
+      edit(draft => withChange(draft, row.target, withLayer(draft.changes[row.target], layer, image ? { of, image: image.hash } : undefined)))
+      setMessages([{ text: image ? copy.redrawPut : copy.redrawSame }])
+    })
   })
 
   const look = (at: typeof showing) => {
@@ -699,22 +741,7 @@ export function App({ host }: { host: StudioHost }) {
                     chosen={chosen}
                     references={references}
                     canJoint={canJoint}
-                    redraw={{
-                      take: (row, layer) => run('working', async () => {
-                        const dir = await open({ directory: true, title: copy.redrawTo })
-                        if (typeof dir !== 'string') return
-                        setMessages([{ text: copy.redrawTaken(await takeLayer(host, opened.base.id, layer, stagePackage!, dir, layerName(row, layer))), good: true }])
-                      }),
-                      put: (row, layer) => run('working', async () => {
-                        const path = await open({ filters: [{ name: 'PNG', extensions: ['png'] }], title: copy.redrawFrom })
-                        if (typeof path !== 'string') return
-                        const put = await host.putLayer(opened.base.id, layer, path)
-                        const [width, height] = put.size
-                        if (width !== put.needs[0] || height !== put.needs[1]) return setMessages([{ text: copy.redrawSize(width, height, ...put.needs), bad: true }])
-                        edit(draft => withChange(draft, row.target, withLayer(draft.changes[row.target], layer, put.image ? { of: put.of, image: put.image.hash } : undefined)))
-                        setMessages([{ text: put.image ? copy.redrawPut : copy.redrawSame }])
-                      }),
-                    }}
+                    redraw={{ take: takeOut, put: putBack }}
                     onChoose={target => setSelected(target === selected ? null : target)}
                     onChooseAdded={target => { setSelectedAdded(target); take('add') }}
                     onChange={(target, change, key) => edit(draft => withChange(draft, target, change), key && `${target} ${key}`)}

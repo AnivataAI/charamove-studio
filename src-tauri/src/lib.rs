@@ -7,7 +7,7 @@ mod package_id;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use library::{Figure, KeptImage, LayerPut, LayerTaken, Library, Saved, Taken, Tried};
+use library::{Figure, KeptImage, LayerPut, LayerTaken, Library, Redrawn, Saved, Taken, Tried};
 use myriad_figure_edit::EditRecord;
 use tauri::Manager;
 use tauri::ipc::Response;
@@ -111,10 +111,16 @@ async fn take_piece(library: Shared<'_>, id: String, target: String) -> Result<T
     blocking(library.inner(), move |library| library.take(&id, &target)).await
 }
 
+/// Makes the package a layer's picture is taken from: the record's steps before the one that puts it back, done.
+#[tauri::command]
+async fn lay_ground(library: Shared<'_>, key: String, record: EditRecord) -> Result<String, String> {
+    blocking(library.inner(), move |library| library.lay_ground(&key, &record)).await
+}
+
 /// Writes a layer's picture out, to be drawn over in another program.
 #[tauri::command]
-async fn take_layer(library: Shared<'_>, id: String, layer: String, dir: PathBuf, name: String) -> Result<LayerTaken, String> {
-    blocking(library.inner(), move |library| library.take_layer(&id, &layer, &dir, &name)).await
+async fn take_layer(library: Shared<'_>, id: String, layer: String, drawn: Option<Redrawn>, dir: PathBuf, name: String) -> Result<LayerTaken, String> {
+    blocking(library.inner(), move |library| library.take_layer(&id, &layer, drawn.as_ref(), &dir, &name)).await
 }
 
 /// Takes that picture in again.
@@ -218,6 +224,7 @@ pub fn run() {
             image_bytes,
             image_rgba,
             take_piece,
+            lay_ground,
             take_layer,
             put_layer,
             export_package,

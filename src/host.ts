@@ -1,7 +1,7 @@
 // The studio's host: where figures are kept and saved. The page talks to it only through this
 // interface, so the same page can sit on another host (the site, later) with its own.
 
-import type { EditRecord, Motion } from './edits'
+import type { EditRecord, Motion, Redrawn } from './edits'
 import { invoke } from '@tauri-apps/api/core'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 
@@ -47,8 +47,10 @@ export interface Taken {
 /** Files or folders held over the window, let go on it, or taken away again. */
 export type Dropped = { kind: 'away' } | { kind: 'over' | 'drop', paths: string[] }
 
+/** Where a layer's picture was written, the fingerprint of the one the package has, its size, and the canvas rectangle it is drawn over. */
 export interface LayerTaken {
   path: string
+  of: string
   width: number
   height: number
   x: number
@@ -90,8 +92,10 @@ export interface StudioHost {
   exportEngineBundle(id: string, dir: string, name: string, zip: boolean, framesSession?: string): Promise<string>
   /** Writes a PNG named after the figure in `dir`; gives where. */
   exportPicture(dir: string, name: string, png: Uint8Array): Promise<string>
-  /** Writes layer `layer` of package `id` into `dir` as a PNG, whole: where, its size, and the canvas rectangle it is drawn over. */
-  takeLayer(id: string, layer: string, dir: string, name: string): Promise<LayerTaken>
+  /** Makes the package a layer is drawn over on: `record` applied, kept until the next is made. */
+  layGround(key: string, record: EditRecord): Promise<string>
+  /** Writes layer `layer` of package `id` into `dir` as a PNG, whole; `drawn` instead, when that is one made from it. */
+  takeLayer(id: string, layer: string, drawn: Redrawn | null, dir: string, name: string): Promise<LayerTaken>
   /** Takes in the PNG at `path` as that layer's new picture. */
   putLayer(id: string, layer: string, path: string): Promise<LayerPut>
   /** Takes in a picture for a new piece; `left`, `top`: where its drawn part sat in the file. */
@@ -140,7 +144,8 @@ export const desktopHost: StudioHost = {
     // A header holds ASCII only.
     headers: { 'x-picture': JSON.stringify([dir, name]).replace(/[^ -~]/g, char => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`) },
   }),
-  takeLayer: (id, layer, dir, name) => invoke('take_layer', { id, layer, dir, name }),
+  layGround: (key, record) => invoke('lay_ground', { key, record }),
+  takeLayer: (id, layer, drawn, dir, name) => invoke('take_layer', { id, layer, drawn, dir, name }),
   putLayer: (id, layer, path) => invoke('put_layer', { id, layer, path }),
   importImage: path => invoke('import_image', { path }),
   imageUrl: async hash => {
