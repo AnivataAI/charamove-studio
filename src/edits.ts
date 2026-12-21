@@ -18,6 +18,8 @@ interface PlaybackLayer {
   role?: string
   piece?: string
   side?: string | null
+  /** A gesture's arm, hidden until she makes it. */
+  armVariant?: { gesture: string }
   x?: number
   y?: number
   w?: number

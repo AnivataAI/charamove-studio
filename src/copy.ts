@@ -1,5 +1,6 @@
 // The studio's words, in the language the system asks for: Chinese, Japanese or English.
 
+import type { FigureLightPreset } from '@myriad-you/figure-player'
 import type { EditableRole } from './edits'
 
 const zh = {
@@ -141,6 +142,14 @@ const zh = {
   bench: '动一动看看',
   poseName: '姿势',
   poses: { 'rest': '平常', 'turn-left': '左转', 'turn-right': '右转', 'pitch-up': '抬头', 'pitch-down': '低头', 'full-left': '左倾', 'full-right': '右倾' } as Record<string, string>,
+  gestureName: '手势',
+  gestures: { rest: '放下', wave: '挥手', point: '指', chest: '捂胸口', chin: '托腮' } as Record<string, string>,
+  gesturesNone: '这个形象没有画手势',
+  handName: '哪只手',
+  hands: { L: '画面左', R: '画面右', both: '两只' } as Record<string, string>,
+  lightName: '光照',
+  lights: { off: '不打光', site: '站点平时', backlight: '逆光', warm: '暖光', cool: '冷光', lit: '柔光', dramatic: '强光', sunset: '夕阳', stage: '舞台', atmosphere: '光斑' } as Record<'off' | 'site' | FigureLightPreset, string>,
+  lit: (light: string) => `光照：${light}`,
   faceName: '表情',
   faces: { rest: '平常', smile: '笑', angry: '生气', sad: '难过', surprised: '惊讶', blush: '害羞', shut: '闭眼' } as Record<string, string>,
   mouthName: '口型',
@@ -505,6 +514,14 @@ const ja: Copy = {
   bench: '動かしてみる',
   poseName: '姿勢',
   poses: { 'rest': 'ふつう', 'turn-left': '左向き', 'turn-right': '右向き', 'pitch-up': '上', 'pitch-down': '下', 'full-left': '左傾き', 'full-right': '右傾き' },
+  gestureName: '手',
+  gestures: { rest: '下ろす', wave: '手を振る', point: '指さす', chest: '胸に手', chin: '頬づえ' },
+  gesturesNone: 'このフィギュアには手の絵がありません',
+  handName: 'どちらの手',
+  hands: { L: '画面左', R: '画面右', both: '両手' },
+  lightName: '光',
+  lights: { off: 'なし', site: 'サイト', backlight: '逆光', warm: '暖色', cool: '寒色', lit: '柔らか', dramatic: '強め', sunset: '夕日', stage: '舞台', atmosphere: '光の粒' },
+  lit: light => `光：${light}`,
   faceName: '表情',
   faces: { rest: 'ふつう', smile: '笑顔', angry: '怒り', sad: '悲しみ', surprised: '驚き', blush: '照れ', shut: '目閉じ' },
   mouthName: '口',
@@ -859,6 +876,14 @@ const en: Copy = {
   bench: 'Move her',
   poseName: 'Pose',
   poses: { 'rest': 'Rest', 'turn-left': 'Left', 'turn-right': 'Right', 'pitch-up': 'Up', 'pitch-down': 'Down', 'full-left': 'Lean left', 'full-right': 'Lean right' },
+  gestureName: 'Hands',
+  gestures: { rest: 'Down', wave: 'Wave', point: 'Point', chest: 'On chest', chin: 'At chin' },
+  gesturesNone: 'This figure was drawn with no gestures',
+  handName: 'Which hand',
+  hands: { L: 'Left', R: 'Right', both: 'Both' },
+  lightName: 'Light',
+  lights: { off: 'None', site: 'As on site', backlight: 'Backlit', warm: 'Warm', cool: 'Cool', lit: 'Soft', dramatic: 'Strong', sunset: 'Sunset', stage: 'Stage', atmosphere: 'Sparkle' },
+  lit: light => `Light: ${light}`,
   faceName: 'Face',
   faces: { rest: 'Rest', smile: 'Smile', angry: 'Angry', sad: 'Sad', surprised: 'Surprised', blush: 'Shy', shut: 'Eyes shut' },
   mouthName: 'Mouth',

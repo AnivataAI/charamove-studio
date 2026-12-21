@@ -1,7 +1,7 @@
 // The figure, live: one player stage on a canvas, drawn every frame, with the draft's preview on it
 // and a click telling which package layer is under the pointer.
 
-import type { Anime25DBasicFigure, Anime25DDriver } from '@myriad-you/figure-player'
+import type { Anime25DBasicFigure, Anime25DDriver, FigureLight } from '@myriad-you/figure-player'
 import type { Anime25DEditPreview } from '@myriad-you/figure-player/workbench'
 import { Anime25DBasicDriving, Anime25DStage } from '@myriad-you/figure-player'
 import type { ReactNode } from 'react'
@@ -16,6 +16,8 @@ interface Props {
   preview: Anime25DEditPreview | null
   /** How she is held, over how she stands: a new object only when it changes. */
   pose: Partial<Anime25DDriver>
+  /** The light on her; null is none. */
+  light: FigureLight | null
   /** Goes up by one for each shake. */
   shakes: number
   /** Which layers a click may pick. */
@@ -43,7 +45,7 @@ const DRAG_START = 3
 /** How many frames are drawn before `onShown`: by then the figure has settled where it stands. */
 const SETTLED = 20
 
-export function FigureStage({ manifest, atlasUrl, preview, pose, shakes, pickable, onPick, onPickAddition, onMoveAddition, onError, overlay, marks, stands, onShown }: Props) {
+export function FigureStage({ manifest, atlasUrl, preview, pose, light, shakes, pickable, onPick, onPickAddition, onMoveAddition, onError, overlay, marks, stands, onShown }: Props) {
   /** Where the canvas is in its parent, for the overlay. */
   const [box, setBox] = useState<{ left: number, top: number, width: number, height: number } | null>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -148,6 +150,7 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, shakes, pickabl
 
   useEffect(() => { if (stageRef.current) show(stageRef.current, preview, latest.current.onError) }, [preview])
   useEffect(() => { drivingRef.current?.set({ ...restRef.current, ...pose }) }, [pose, manifest, atlasUrl])
+  useEffect(() => { stageRef.current?.setLight(light, { immediate: true }) }, [light, manifest, atlasUrl])
   useEffect(() => {
     if (shakes === counted.current) return
     counted.current = shakes

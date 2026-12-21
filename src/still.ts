@@ -1,8 +1,8 @@
-// The figure as she is held (./looking.ts), drawn once, see-through, at the size she is painted.
+// The figure as she is held and lit (./looking.ts), drawn once, see-through, at the size she is painted.
 
 import type { Held } from './looking'
 import { FigurePlayer } from '@myriad-you/figure-player'
-import { driverOf } from './looking'
+import { driverOf, lightOf } from './looking'
 import { pngOf } from './png'
 
 /** How long (s) she is given to reach the pose, and what hangs to come to rest. */
@@ -22,6 +22,7 @@ export async function drawFigure(manifest: Record<string, unknown>, atlasUrl: st
     await player.loadAtlas(atlasUrl)
     // Held still: a picture is not to be caught in a blink or a breath.
     player.set({ ...driverOf(held), autoBlink: false, idleSway: false, breathing: false })
+    player.setLight(lightOf(held), { immediate: true })
     for (let time = 0; time < SETTLE; time += STEP) player.tick(STEP)
     // Copied before the page draws again: what a WebGL canvas shows is not kept after that.
     const drawn = document.createElement('canvas')
