@@ -71,6 +71,15 @@ export async function drawShape(host: StudioHost, asked: Shape): Promise<Drawn> 
   const { width, height, pixels } = await host.imagePixels(asked.image)
   const shape = { ...asked, width, height }
   if (isPlain(shape)) return { shape, image: { hash: shape.image, width, height }, middle: [width / 2, height / 2] }
+  const { drawn, bounds } = turnedOut({ width, height, pixels }, shape)
+  const { image, left, top } = await host.keepPicture(pngOf(drawn))
+  return { shape, image, middle: [bounds.width / 2 - left, bounds.height / 2 - top] }
+}
+
+interface Pixels { width: number, height: number, pixels: Uint8ClampedArray }
+
+/** `source` drawn in `shape`, about the middle of a canvas that holds it. */
+function turnedOut({ width, height, pixels }: Pixels, shape: Shape): { drawn: HTMLCanvasElement, bounds: { width: number, height: number } } {
   const source = canvasOf(width, height)
   source.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(pixels), width, height), 0, 0)
   const bounds = boundsOf(shape)
@@ -79,8 +88,14 @@ export async function drawShape(host: StudioHost, asked: Shape): Promise<Drawn> 
   context.imageSmoothingQuality = 'high'
   context.setTransform(...matrixOf(shape), bounds.width / 2, bounds.height / 2)
   context.drawImage(source, -width / 2, -height / 2)
-  const { image, left, top } = await host.keepPicture(pngOf(drawn))
-  return { shape, image, middle: [bounds.width / 2 - left, bounds.height / 2 - top] }
+  return { drawn, bounds }
+}
+
+/** The pixels of `source` drawn in `shape` at once, to look at until it is kept: its middle is the picture's. */
+export function pixelsIn(source: Pixels, shape: Shape): Pixels {
+  if (isPlain(shape)) return source
+  const { drawn, bounds } = turnedOut(source, { ...shape, width: source.width, height: source.height })
+  return { ...bounds, pixels: drawn.getContext('2d')!.getImageData(0, 0, bounds.width, bounds.height).data }
 }
 
 /** `piece` with the picture drawn: its middle stays where it is, and what it hangs from goes with it. A piece made from another picture is left as it is. */

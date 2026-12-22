@@ -4,10 +4,10 @@
 
 import type { Anime25DArmSide, Anime25DStage } from '@myriad-you/figure-player'
 import type { Added } from './edits'
-import type { Shape } from './shape'
+import type { Drawn, Shape } from './shape'
 import type { Point } from './skeleton'
 import { moved } from './edits.ts'
-import { shapeOf } from './shape.ts'
+import { shaped, shapeOf } from './shape.ts'
 
 /** What is asked of the stage: where a worn piece is drawn, and which arms are up. */
 export type Arms = Pick<Anime25DStage<never>, 'drawnPointOfWorn' | 'hangingPointOfWorn' | 'raisedArmVariants'>
@@ -25,6 +25,9 @@ export interface Seen {
   drawn: (point: Point) => Point
   hanging: (point: Point) => Point
 }
+
+/** How far (degrees) an arm held still may turn a piece before it is turned back. */
+export const STEADY = 3
 
 const middleOf = ({ x, y, width, height }: Omit<Placed, 'mount'>): Point => [x + width / 2, y + height / 2]
 
@@ -57,55 +60,83 @@ export function seenOn(arms: Arms, piece: Placed): Seen | null {
   }
 }
 
-/** Where `piece` is to be, its corner as the arm hangs, for its middle to be drawn at `middle`; `bone`: the one it went with so far. Null when the arm is not up any more. */
-export function placeSeen(arms: Arms, piece: Placed, middle: Point, bone?: number): { x: number, y: number, bone: number } | null {
-  const side = raised(arms, piece.mount)
-  const at = side && arms.hangingPointOfWorn(side, ...middle, bone)
-  return at ? { x: Math.round(at.x - piece.width / 2), y: Math.round(at.y - piece.height / 2), bone: at.bone } : null
+/** How a piece looks on the picture: where its picture's middle is, and how far it is turned (degrees). */
+export interface Look {
+  at: Point
+  turn: number
+  /** Whether a raised arm has it there. */
+  up: boolean
 }
 
-/** Where the middle of `piece` is seen. */
-export function middleSeen(piece: Placed, seen: Seen | null): Point {
-  const middle = middleOf(piece)
-  return seen ? seen.drawn(middle) : middle
-}
-
-/** What a move of (`dx`, `dy`) on the picture is for `piece` as its arm hangs. */
-export function shiftSeen(arms: Arms, piece: Placed, dx: number, dy: number): [number, number] {
-  const seen = seenOn(arms, piece)
-  if (!seen) return [dx, dy]
-  const from = seen.hanging([0, 0])
-  const to = seen.hanging([dx, dy])
-  return [Math.round(to[0] - from[0]), Math.round(to[1] - from[1])]
+/** Where a piece is to be as the arm hangs, for a look. */
+export interface Put {
+  piece: Added
+  /** The shape its picture is to be drawn in, when it is to be turned; until then it is askew. */
+  shape?: Shape
+  /** The bone it goes with, on a raised arm. */
+  bone?: number
 }
 
 /** Degrees, −180 to 180, whole. */
-const degrees = (turn: number) => {
+function degrees(turn: number): number {
   const whole = Math.round(turn) % 360
-  return whole > 180 ? whole - 360 : whole < -180 ? whole + 360 : whole || 0
+  return whole > 180 ? whole - 360 : whole <= -180 ? whole + 360 : whole || 0
+}
+
+const inDegrees = (radians: number) => radians * 180 / Math.PI
+
+/** How `piece` looks now. `asked`: a shape asked for and not drawn yet. */
+export function lookOf(arms: Arms | null, piece: Added, asked?: Shape): Look {
+  const seen = arms && seenOn(arms, piece)
+  const shape = shapeOf(piece)
+  const pivot: Point = [piece.x + shape.middle[0], piece.y + shape.middle[1]]
+  return { at: seen ? seen.drawn(pivot) : pivot, turn: (asked ?? shape).turn + (seen ? inDegrees(seen.turn) : 0), up: seen !== null }
+}
+
+/** `piece` put where it goes with `bone`: moved by the least that does it, when the rounding or a picture cut unevenly brought its middle over to another. */
+export function seated(arms: Arms, piece: Added, bone: number): Added {
+  const side = raised(arms, piece.mount)
+  if (!side) return piece
+  const [x, y] = middleOf(piece)
+  const goes = (dx: number, dy: number) => arms.drawnPointOfWorn(side, x + dx, y + dy)?.bone === bone
+  if (goes(0, 0)) return piece
+  for (const far of [1, 2, 3, 4, 6, 8, 12, 16, 24, 32]) {
+    for (let k = 0; k < 16; k++) {
+      const [dx, dy] = [Math.round(far * Math.cos(k * Math.PI / 8)), Math.round(far * Math.sin(k * Math.PI / 8))]
+      if (goes(dx, dy)) return moved(piece, dx, dy)
+    }
+  }
+  return piece
 }
 
 /**
- * `next`, which is `was` worn on something else, kept where it is seen and as it is seen when either is on a raised
- * arm: moved, and the shape to draw it in when it is to be turned. `asked`: a shape asked for and not drawn yet.
+ * `piece` put to look as `look` says, whatever it is worn on. On a raised arm it goes with the bone it is by there, so
+ * as it is taken from one to another it is turned back by what they are turned; `loose`: the degrees it may be off
+ * without that (a held arm still moves a little).
  */
-export function wornAs(arms: Arms, was: Added, next: Added, asked?: Shape): { piece: Added, shape?: Shape } {
-  if (was.mount === next.mount) return { piece: next }
-  const before = seenOn(arms, was)
-  const there = placeSeen(arms, next, middleSeen(was, before))
-  if (!before && !there) return { piece: next }
-  const [fromX, fromY] = middleOf(was)
-  let piece = there ? moved(next, there.x - next.x, there.y - next.y) : next
-  const after = seenOn(arms, piece)
-  // Its picture's middle is what it is turned about.
-  const { middle } = shapeOf(was)
-  const pivot: Point = [was.x + middle[0], was.y + middle[1]]
-  const wanted = before ? before.drawn(pivot) : pivot
-  const now = after ? after.hanging(wanted) : wanted
-  const offset: Point = [pivot[0] - fromX, pivot[1] - fromY]
-  const [x, y] = middleOf(piece)
-  piece = moved(piece, now[0] - offset[0] - x, now[1] - offset[1] - y)
-  const shape = asked ?? shapeOf(was)
-  const turn = degrees(shape.turn + ((before?.turn ?? 0) - (after?.turn ?? 0)) * 180 / Math.PI)
-  return turn === degrees(shape.turn) ? { piece } : { piece, shape: { ...shape, turn } }
+export function putAt(arms: Arms | null, piece: Added, look: Look, asked?: Shape, loose = 0): Put {
+  const side = arms && raised(arms, piece.mount)
+  const on = side && arms!.hangingPointOfWorn(side, ...look.at)
+  const shape = asked ?? shapeOf(piece)
+  const { middle } = shapeOf(piece)
+  const at = on ?? { x: look.at[0], y: look.at[1] }
+  const put = moved(piece, at.x - middle[0] - piece.x, at.y - middle[1] - piece.y)
+  const turn = degrees(look.turn - (on ? inDegrees(on.turn) : 0))
+  const turned = Math.abs(degrees(turn - shape.turn)) > loose
+  const bone = on ? on.bone : undefined
+  if (turned || asked) return { piece: put, shape: turned ? { ...shape, turn } : shape, bone }
+  return { piece: bone === undefined ? put : seated(arms!, put, bone), bone }
+}
+
+/** What was put askew, its picture drawn now. */
+export function finished(arms: Arms | null, piece: Added, drawn: Drawn, bone?: number): Added {
+  const done = shaped(piece, drawn)
+  return arms && bone !== undefined ? seated(arms, done, bone) : done
+}
+
+/** `next`, which is `was` worn on something else, kept where and as it is seen when either is on a raised arm. */
+export function wornAs(arms: Arms | null, was: Added, next: Added, asked?: Shape): Put {
+  if (!arms || was.mount === next.mount) return { piece: next }
+  const look = lookOf(arms, was, asked)
+  return look.up || seenOn(arms, next) ? putAt(arms, next, look, asked) : { piece: next }
 }

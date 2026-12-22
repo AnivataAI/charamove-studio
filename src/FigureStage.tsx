@@ -7,13 +7,12 @@ import { Anime25DBasicDriving, Anime25DStage } from '@myriad-you/figure-player'
 import type { ReactNode } from 'react'
 import type { Playback } from './edits'
 import type { Hand, Reach } from './reach'
-import type { Point } from './skeleton'
 import type { Arms } from './worn'
 import type { RefObject } from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { lightAtlasOf, shades } from './lightAtlas'
 import { shaken } from './looking'
-import { middleSeen, placeSeen, seenOn } from './worn'
+import { seenOn } from './worn'
 
 interface Props {
   /** The package's manifest, its playback inside. */
@@ -35,7 +34,7 @@ interface Props {
   /** An added piece was pressed on. */
   onPickAddition?: (target: string) => void
   /** Moves an added piece the pointer drags to (`x`, `y`), canvas pixels; absent, they are not dragged. */
-  onMoveAddition?: (target: string, x: number, y: number) => void
+  onMoveAddition?: (target: string, dx: number, dy: number) => void
   onError: (error: unknown) => void
   /** Drawn over the figure, its box the canvas's (a tool painting on the figure). */
   overlay?: ReactNode
@@ -76,8 +75,8 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, reaching, light
   const counted = useRef(shakes)
   const latest = useRef({ preview, pose, reaching, pickable, onPick, onPickAddition, onMoveAddition, onError, onShown })
   latest.current = { preview, pose, reaching, pickable, onPick, onPickAddition, onMoveAddition, onError, onShown }
-  /** The piece being dragged: where the press was on the canvas, and where the piece was then; `worn`: on a raised arm, its middle as it was seen and the bone it goes with. */
-  const drag = useRef<{ name: string, from: { x: number, y: number }, at: { x: number, y: number }, worn: { middle: Point, bone: number } | null, client: { x: number, y: number }, moved: boolean, frame: number, to: { x: number, y: number } | null } | null>(null)
+  /** The piece being dragged: where the press was on the canvas, and how far it is moved since. */
+  const drag = useRef<{ name: string, from: { x: number, y: number }, client: { x: number, y: number }, moved: boolean, frame: number, to: { x: number, y: number } | null } | null>(null)
   /** Set when a drag ends, so the click that follows does not pick a layer. */
   const dragged = useRef(false)
 
@@ -87,14 +86,13 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, reaching, light
     const additions = latest.current.onMoveAddition ? latest.current.preview?.added ?? [] : []
     if (!point) return null
     for (let index = additions.length - 1; index >= 0; index -= 1) {
-      const { name, image, x, y } = additions[index]
-      const piece = placed(additions[index])
-      const seen = seenOn(stageRef.current!, piece)
+      const { name, image, mount, x, y } = additions[index]
+      const seen = seenOn(stageRef.current!, { mount: mount ?? '', x, y, width: image.width, height: image.height })
       const [atX, atY] = seen ? seen.hanging([point.x, point.y]) : [point.x, point.y]
       const px = Math.floor(atX - x)
       const py = Math.floor(atY - y)
       if (px < 0 || py < 0 || px >= image.width || py >= image.height) continue
-      if (image.pixels[(py * image.width + px) * 4 + 3] >= GRAB_ALPHA) return { name, point, at: { x, y }, worn: seen && { middle: middleSeen(piece, seen), bone: seen.bone } }
+      if (image.pixels[(py * image.width + px) * 4 + 3] >= GRAB_ALPHA) return { name, point }
     }
     return null
   }
@@ -209,7 +207,7 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, reaching, light
           if (!hit) return
           latest.current.onPickAddition?.(hit.name)
           event.currentTarget.setPointerCapture(event.pointerId)
-          drag.current = { name: hit.name, from: hit.point, at: hit.at, worn: hit.worn, client: { x: event.clientX, y: event.clientY }, moved: false, frame: 0, to: null }
+          drag.current = { name: hit.name, from: hit.point, client: { x: event.clientX, y: event.clientY }, moved: false, frame: 0, to: null }
         }}
         onPointerMove={event => {
           const held = drag.current
@@ -221,17 +219,8 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, reaching, light
           if (!held.moved && Math.hypot(event.clientX - held.client.x, event.clientY - held.client.y) < DRAG_START) return
           const point = stageRef.current?.canvasPointAtClient(event.clientX, event.clientY)
           if (!point) return
-          const [dx, dy] = [point.x - held.from.x, point.y - held.from.y]
-          if (held.worn) {
-            const piece = latest.current.preview?.added?.find(each => each.name === held.name)
-            const put = piece && placeSeen(stageRef.current!, placed(piece), [held.worn.middle[0] + dx, held.worn.middle[1] + dy], held.worn.bone)
-            if (!put) return
-            held.worn.bone = put.bone
-            held.to = { x: put.x, y: put.y }
-          } else {
-            held.to = { x: Math.round(held.at.x + dx), y: Math.round(held.at.y + dy) }
-          }
           held.moved = true
+          held.to = { x: point.x - held.from.x, y: point.y - held.from.y }
           event.currentTarget.style.cursor = 'grabbing'
           // One move a frame: each makes the piece's layer anew.
           cancelAnimationFrame(held.frame)
@@ -267,11 +256,6 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, reaching, light
       {overlay && box && <div className="stage-overlay" style={box}>{overlay}</div>}
     </div>
   )
-}
-
-/** An added piece as ./worn.ts takes one. */
-function placed({ mount, x, y, image }: NonNullable<Anime25DEditPreview['added']>[number]) {
-  return { mount: mount ?? '', x, y, width: image.width, height: image.height }
 }
 
 /** Holds the hands of `reaching` where they are moved to; the others do what they are asked to. */

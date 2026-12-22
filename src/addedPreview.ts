@@ -6,31 +6,36 @@
 import type { Anime25DEditAddition } from '@myriad-you/figure-player/workbench'
 import type { Added } from './edits'
 import type { StudioHost } from './host'
+import type { Asked } from './useReshape'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { pixelsIn, shaped } from './shape'
 
 type Pixels = Anime25DEditAddition['image']
 
 /**
  * The additions to preview for `added`; a piece whose picture is not here yet is left out until it
- * is, and one that cannot be read is told once.
+ * is, and one that cannot be read is told once. One put askew until it is drawn anew (`asked`, its
+ * `half`) is shown as it will be.
  */
-export function useAddedPreview(host: StudioHost, added: readonly Added[] | undefined, onError: (error: unknown) => void): Anime25DEditAddition[] {
+export function useAddedPreview(host: StudioHost, added: readonly Added[] | undefined, asked: Readonly<Record<string, Asked>>, onError: (error: unknown) => void): Anime25DEditAddition[] {
   const [decoded, setDecoded] = useState<ReadonlyMap<string, Pixels>>(new Map())
-  const asked = useRef(new Set<string>())
+  const reading = useRef(new Set<string>())
+  /** The pictures drawn to be shown until they are kept, by piece. */
+  const drawn = useRef(new Map<string, { of: string, image: Pixels }>())
   const made = useRef(new Map<string, Anime25DEditAddition>())
   const latest = useRef(onError)
   latest.current = onError
 
   useEffect(() => {
-    const wanted = new Set((added ?? []).map(piece => piece.image))
+    const wanted = new Set((added ?? []).flatMap(piece => (piece.shape ? [piece.image, piece.shape.image] : [piece.image])))
     // Pictures no piece shows any more are let go (one can be large).
     setDecoded(old => ([...old.keys()].every(hash => wanted.has(hash)) ? old : new Map([...old].filter(([hash]) => wanted.has(hash)))))
-    for (const hash of [...asked.current]) if (!wanted.has(hash)) asked.current.delete(hash)
+    for (const hash of [...reading.current]) if (!wanted.has(hash)) reading.current.delete(hash)
     for (const hash of wanted) {
-      if (asked.current.has(hash)) continue
-      asked.current.add(hash)
+      if (reading.current.has(hash)) continue
+      reading.current.add(hash)
       host.imagePixels(hash).then(
-        pixels => { if (asked.current.has(hash)) setDecoded(old => new Map(old).set(hash, pixels)) },
+        pixels => { if (reading.current.has(hash)) setDecoded(old => new Map(old).set(hash, pixels)) },
         error => latest.current(error),
       )
     }
@@ -39,8 +44,23 @@ export function useAddedPreview(host: StudioHost, added: readonly Added[] | unde
   return useMemo(() => {
     const kept = new Map<string, Anime25DEditAddition>()
     const additions: Anime25DEditAddition[] = []
-    for (const piece of added ?? []) {
-      const image = decoded.get(piece.image)
+    /** `piece` as it will be once it is drawn, when that is asked for to finish what was done to it. */
+    const finished = (piece: Added): { piece: Added, image: Pixels } | null => {
+      const { shape, half } = asked[piece.target] ?? {}
+      const source = shape && half && decoded.get(shape.image)
+      if (!source) return null
+      const of = JSON.stringify(shape)
+      const before = drawn.current.get(piece.target)
+      const image = before?.of === of ? before.image : pixelsIn(source, shape)
+      drawn.current.set(piece.target, { of, image })
+      const { width, height } = image
+      return { piece: shaped(piece, { shape: { ...shape, width: source.width, height: source.height }, image: { hash: of, width, height }, middle: [width / 2, height / 2] }), image }
+    }
+    for (const target of [...drawn.current.keys()]) if (!asked[target]) drawn.current.delete(target)
+    for (const as of added ?? []) {
+      const live = finished(as)
+      const piece = live?.piece ?? as
+      const image = live?.image ?? decoded.get(piece.image)
       if (!image) {
         // Its picture was drawn again (./shape.ts): as it was, until the new one is read.
         const before = [...made.current].find(([, addition]) => addition.name === piece.target)
@@ -64,5 +84,5 @@ export function useAddedPreview(host: StudioHost, added: readonly Added[] | unde
     }
     made.current = kept
     return additions
-  }, [added, decoded])
+  }, [added, asked, decoded])
 }
