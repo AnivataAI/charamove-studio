@@ -12,6 +12,7 @@ import type { Point } from './skeleton'
 import type { SiteState } from './site'
 import type { Stroke } from './strokes'
 import type { Reach } from './reach'
+import type { Arms } from './worn'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
@@ -19,7 +20,7 @@ import { useAddedPreview } from './addedPreview'
 import { AnchorMark } from './Anchor'
 import { Bench } from './Bench'
 import { AT_REST, driverOf, gesturesOf, heldWith, isAtRest, isPosed, lightOf, tourOf } from './looking'
-import { between, handsOf, heldOff, placeOf, reachTo, withReach } from './reach'
+import { between, handsOf, heldOff, NO_REACH, placeOf, reachTo, withReach } from './reach'
 import { lacking } from './accepted'
 import { AddPanel, pieceFromFigure, pieceFromPicture, PICTURES } from './AddPanel'
 import { BrushOverlay, BrushPanel, maskSize, RADIUS } from './Brush'
@@ -56,6 +57,7 @@ import type { Ground } from './redraw'
 import { heldIn, layerName, takeLayer, withLayer } from './redraw'
 import { keepTaken, layerOfFile } from './taken'
 import { useTour } from './useTour'
+import { shiftSeen, wornAs } from './worn'
 
 /** A package as the page holds it. */
 type Loaded = ExportTarget
@@ -602,6 +604,9 @@ export function App({ host }: { host: StudioHost }) {
     setBenchOpen(!benchOpen)
   }
 
+  /** The arms of the figure on the stage. */
+  const arms = useRef<Arms | null>(null)
+
   const movePiece = useCallback((target: string, dx: number, dy: number) => edit(draft => ({
     ...draft,
     added: draft.added?.map(piece => (piece.target === target ? moved(piece, dx, dy) : piece)),
@@ -679,7 +684,7 @@ export function App({ host }: { host: StudioHost }) {
       case 'nudge': {
         const by = nudgeOf(press)
         if (tool !== 'add' || !chosenAdded || !by) return false
-        return movePiece(chosenAdded.target, ...by), true
+        return movePiece(chosenAdded.target, ...(arms.current && drawing ? shiftSeen(arms.current, chosenAdded, ...by) : by)), true
       }
       case 'erase':
         if (tool !== 'brush') return false
@@ -719,12 +724,14 @@ export function App({ host }: { host: StudioHost }) {
   const still = (tool === 'brush' || tool === 'joint') && showing === 'draft'
   const posed = !still && isPosed(held)
   const pose = useMemo(() => driverOf(still ? AT_REST : held), [still, held])
+  /** Whether the hands up are held still, for pieces to be put on them: they wave. Not as she goes through her gestures. */
+  const steady = tool === 'add' && showing === 'draft' && opened?.editable === true && tour.at === null
   const reaching = still ? [] : hands.flatMap(hand => {
     const kept = draft.reaches?.[hand.key]
     const reach = dragged?.key === hand.key ? dragged.reach && { ...kept, ...dragged.reach } : kept
     // The package on the stage may hold the hand off itself: only what is more than that is asked of it.
     const by = stagePackage && between(heldOff(stagePackage.playback, hand.key), reach)
-    return by ? [{ hand, by }] : []
+    return by ? [{ hand, by }] : steady ? [{ hand, by: NO_REACH }] : []
   })
   const light = useMemo(() => lightOf(still ? AT_REST : held), [still, held])
   const later = Object.values(draft.changes).some(change => change.order || change.motion !== undefined || change.redrawn) || draft.assigned !== undefined || draft.joints !== undefined || added.some(piece => piece.motion)
@@ -737,7 +744,7 @@ export function App({ host }: { host: StudioHost }) {
     ? copy.sayTrial
     : showing === 'saved'
       ? dirty ? copy.saySaved : grips.length > 0 ? copy.sayReach : copy.sayNothing
-      : tool === 'brush' ? copy.sayBrush : tool === 'joint' ? copy.sayJoint : tool === 'add' ? copy.sayAdd : grips.length > 0 ? copy.sayReach : !dirty ? copy.sayNothing : later ? copy.sayLater : copy.sayDraft
+      : tool === 'brush' ? copy.sayBrush : tool === 'joint' ? copy.sayJoint : tool === 'add' ? (hands.length > 0 ? copy.sayAddRaised : copy.sayAdd) : grips.length > 0 ? copy.sayReach : !dirty ? copy.sayNothing : later ? copy.sayLater : copy.sayDraft
 
   /** Where the chosen piece is: the figure's rest place, so only while the head is straight. */
   const marker = posed || !usable || showing === 'trial'
@@ -852,6 +859,7 @@ export function App({ host }: { host: StudioHost }) {
                 reaching={reaching}
                 light={light}
                 shakes={shakes}
+                arms={arms}
                 pickable={pickable}
                 stands={'groundY' in bodyOf(opened.base.playback, size.exact)}
                 onPick={tool === 'pick' ? layer => setSelected(layer === null ? null : rowOfLayer(rows, layer)?.target ?? null) : undefined}
@@ -1004,9 +1012,13 @@ export function App({ host }: { host: StudioHost }) {
                         onPicture={pickPicture}
                         onChoose={target => setSelectedAdded(target === selectedAdded ? null : target)}
                         onChange={(was, next, key) => {
-                          setAdded(added => added.map(piece => (piece.target === was ? next : piece)), key && `${was} ${key}`)
-                          if (was === selectedAdded) setSelectedAdded(next.target)
-                          reshape.rename(was, next.target)
+                          const before = added.find(piece => piece.target === was)
+                          // Put on a hand held up, or taken off it, it stays where and as it is seen.
+                          const { piece: put, shape } = arms.current && drawing && before ? wornAs(arms.current, before, next, reshape.asked[was]?.shape) : { piece: next }
+                          setAdded(added => added.map(piece => (piece.target === was ? put : piece)), shape ? `${put.target} worn` : key && `${was} ${key}`)
+                          if (was === selectedAdded) setSelectedAdded(put.target)
+                          reshape.rename(was, put.target)
+                          if (shape) reshape.ask(put.target, shape, 'worn')
                         }}
                         onDrop={dropAdded}
                         asked={chosenAdded ? reshape.asked[chosenAdded.target]?.shape : undefined}

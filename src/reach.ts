@@ -15,6 +15,9 @@ export interface Reach {
   swivel?: number
 }
 
+/** Where it was drawn. */
+export const NO_REACH: Required<Reach> = { out: 0, up: 0, forward: 0, swivel: 0 }
+
 /** Moves by gesture and hand, as `wave@l`. */
 export type Reaches = Readonly<Record<string, Reach>>
 
