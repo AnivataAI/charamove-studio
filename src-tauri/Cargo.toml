@@ -27,8 +27,8 @@ keyring = { version = "3", features = ["apple-native", "windows-native", "sync-s
 # The one program that applies an edit record (MIT, in the player's repository): the package the
 # studio saves is the package the site or any other host makes of the same record. Pinned with the
 # `player` submodule, to the same commit.
-myriad-figure-edit = { git = "https://github.com/Myriad-You/myriad-figure-player", rev = "8ccf3c59fbc402fa338c11ad3b5088c9ada59483" }
-myriad-figure-export = { git = "https://github.com/Myriad-You/myriad-figure-player", rev = "8ccf3c59fbc402fa338c11ad3b5088c9ada59483" }
+myriad-figure-edit = { git = "https://github.com/Myriad-You/myriad-figure-player", rev = "adde04900ea748db790bfc2f3114c307af8986f0" }
+myriad-figure-export = { git = "https://github.com/Myriad-You/myriad-figure-player", rev = "adde04900ea748db790bfc2f3114c307af8986f0" }
 
 [dev-dependencies]
 tempfile = "3"
