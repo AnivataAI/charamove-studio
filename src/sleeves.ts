@@ -19,6 +19,12 @@ const SOLID = 128
 const LINE = 2
 /** The least of a picture a patch of skin colour is to be bare arm, and not a flower on the sleeve. */
 const BARE = 0.015
+/** The least of a picture's width a bare arm is across, by its rows on average. */
+const WIDE = 0.08
+/** The most of a picture a patch of sleeve is that is only a scrap. */
+const SCRAP = 0.01
+/** How much darker (of 255) than its sides a line is. */
+const DARKER = 8
 
 /** Marks what `rings` hold, scan line by scan line, in a mask of `width` × `height`. */
 export function fillRings(rings: Rings, width: number, height: number): Uint8Array {
@@ -80,6 +86,60 @@ function skinLike(skin: Colour): (r: number, g: number, b: number) => boolean {
   }
 }
 
+interface Patch {
+  pixels: number[]
+  top: number
+  /** Its rows' middle, each counted by how much of it is there. */
+  middle: number
+  /** Pixels in a row, on average. */
+  wide: number
+}
+
+/** What hangs together in `mask`, side by side or one over the other. */
+function patchesOf(mask: Uint8Array, width: number): Patch[] {
+  const left = mask.slice()
+  const patches: Patch[] = []
+  const stack: number[] = []
+  for (let start = 0; start < left.length; start += 1) {
+    if (!left[start]) continue
+    const pixels: number[] = []
+    let [bottom, sum] = [0, 0]
+    left[start] = 0
+    stack.push(start)
+    while (stack.length > 0) {
+      const at = stack.pop()!
+      const x = at % width
+      const y = (at - x) / width
+      pixels.push(at)
+      sum += y
+      if (y > bottom) bottom = y
+      for (const next of [x > 0 ? at - 1 : -1, x < width - 1 ? at + 1 : -1, at - width, at + width]) {
+        if (next < 0 || next >= left.length || !left[next]) continue
+        left[next] = 0
+        stack.push(next)
+      }
+    }
+    const top = Math.floor(start / width)
+    patches.push({ pixels, top, middle: sum / pixels.length, wide: pixels.length / (bottom - top + 1) })
+  }
+  return patches
+}
+
+/** Where in `within` a drawn line runs: darker than what is on both sides of it, some way or other. */
+function linesIn({ width, height, data }: Picture, within: Uint8Array): Uint8Array {
+  const lines = new Uint8Array(within.length)
+  const off = Math.max(2, Math.round(width / 60))
+  const green = (x: number, y: number) => (x < 0 || y < 0 || x >= width || y >= height || data[(y * width + x) * 4 + 3] < SOLID ? 0 : data[(y * width + x) * 4 + 1])
+  for (let at = 0; at < within.length; at += 1) {
+    if (!within[at]) continue
+    const x = at % width
+    const y = (at - x) / width
+    const own = data[at * 4 + 1] + DARKER
+    if ([[0, 1], [1, 0], [1, 1], [1, -1]].some(([dx, dy]) => green(x + dx * off, y + dy * off) >= own && green(x - dx * off, y - dy * off) >= own)) lines[at] = 1
+  }
+  return lines
+}
+
 /**
  * The sleeve in an arm's `picture`: 1 where it is. `hand` is the outline of its hand, on the picture's pixels, when
  * the package has one; `skin` the colour of hers. All zero when the arm is bare.
@@ -97,27 +157,28 @@ export function sleeveOf({ width, height, data }: Picture, skin: Colour, hand: R
     sleeve[at] = 1
     if (isSkin(data[at * 4], data[at * 4 + 1], data[at * 4 + 2])) bare[at] = 1
   }
-  // Bare arm: skin colour in one patch, large enough or going on from the hand.
-  const stack: number[] = []
-  for (let start = 0; start < bare.length; start += 1) {
-    if (bare[start] !== 1) continue
-    const patch: number[] = []
-    let touches = 0
-    bare[start] = 2
-    stack.push(start)
-    while (stack.length > 0) {
-      const at = stack.pop()!
-      patch.push(at)
-      const x = at % width
-      for (const next of [x > 0 ? at - 1 : -1, x < width - 1 ? at + 1 : -1, at - width, at + width]) {
-        if (next < 0 || next >= bare.length) continue
-        if (held[next]) touches += 1
-        if (bare[next] !== 1) continue
-        bare[next] = 2
-        stack.push(next)
-      }
-    }
-    if (patch.length >= drawn * BARE || (touches > 0 && patch.length >= drawn * BARE / 5)) for (const at of patch) sleeve[at] = 0
+  // A cuff may be painted near the colour of skin: the line drawn between is what parts them.
+  const lines = hand.length > 0 ? new Uint8Array(bare.length) : grown(linesIn({ width, height, data }, bare), width, height, LINE) // wider, to close its gaps
+  for (let at = 0; at < bare.length; at += 1) {
+    lines[at] &= bare[at]
+    if (lines[at]) bare[at] = 0
   }
+  const patches = patchesOf(bare, width)
+  // With its hand known, bare arm goes on from it, or is a large patch (her other hand behind). Hanging, it is the
+  // largest patch, as wide as an arm and not a trim, and what is below its top (fingers): a pale band is above it.
+  const largest = patches.reduce<Patch | null>((most, patch) => (patch.pixels.length > (most?.pixels.length ?? 0) ? patch : most), null)
+  const beside = grown(held, width, height, hand.length > 0 ? 1 : 0)
+  for (const { pixels, middle } of patches) {
+    const touches = pixels.some(at => beside[at])
+    const isBare = hand.length > 0
+      ? pixels.length >= drawn * (touches ? BARE / 5 : BARE)
+      : largest !== null && largest.pixels.length >= drawn * BARE && largest.wide >= width * WIDE && middle > largest.top
+    if (isBare) for (const at of pixels) sleeve[at] = 0
+  }
+  // The lines on her skin go with it.
+  const near = grown(bare.map((_, at) => (sleeve[at] || data[at * 4 + 3] < SOLID ? 0 : 1)), width, height, 2 * LINE)
+  for (let at = 0; at < lines.length; at += 1) if (lines[at] && near[at]) sleeve[at] = 0
+  // Scraps by themselves are not hers to wear: hair and cloth left between the fingers.
+  for (const { pixels } of patchesOf(sleeve, width)) if (pixels.length < drawn * SCRAP) for (const at of pixels) sleeve[at] = 0
   return sleeve
 }

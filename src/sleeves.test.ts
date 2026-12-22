@@ -37,3 +37,15 @@ test('hanging, with no outline of a hand, skin is told by its colour; a flower o
   assert.deepEqual([mask[32], mask[84], mask[90]], [40, 40, 0])
   assert.equal(sleeveOf(arm(() => SKIN), SKIN).some(Boolean), false)
 })
+
+test('hanging, a skin-coloured band above the arm and a thin trim down the sleeve are the sleeve', () => {
+  const banded = arm((x, y) => (y >= 60 ? (x >= 10 && x < 30 ? SKIN : null) : y >= 50 && y < 58 ? SKIN : LILAC))
+  const mask = rows(sleeveOf(banded, SKIN))
+  assert.deepEqual([mask[20], mask[54], mask[80]], [40, 40, 0])
+  assert.equal(rows(sleeveOf(arm(x => (x < 2 ? SKIN : LILAC)), SKIN))[50], 40)
+})
+
+test('a scrap of something else between the fingers is not the sleeve', () => {
+  const picture = arm((x, y) => (y < 30 ? (x >= 18 && x < 21 && y < 6 ? LILAC : y < 10 && x >= 15 && x < 24 ? null : SKIN) : LILAC))
+  assert.deepEqual(rows(sleeveOf(picture, SKIN, [[[0, 0], [15, 0], [15, 10], [24, 10], [24, 0], [40, 0], [40, 30], [0, 30]]])).slice(0, 6), [0, 0, 0, 0, 0, 0])
+})
