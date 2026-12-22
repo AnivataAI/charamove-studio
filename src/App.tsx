@@ -28,7 +28,7 @@ import { copy } from './copy'
 import { Dock } from './Dock'
 import { hasDraft, keepDraft, leftDraft, leftOnSite } from './drafts'
 import { takeOver } from './left'
-import { bodyReferences, draftFrom, groundOf, moved, named, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, withChange } from './edits'
+import { armRows, bodyReferences, draftFrom, groundOf, moved, named, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, shownLayers, withChange } from './edits'
 import { HealthSheet } from './HealthSheet'
 import { ExportSheet } from './ExportSheet'
 import { FigureStage } from './FigureStage'
@@ -104,6 +104,11 @@ function dropKind(path: string): 'package' | 'picture' {
   const extension = name.includes('.') ? name.split('.').pop()!.toLowerCase() : ''
   // The atlas by its own name, as the shell takes it.
   return PICTURES.includes(extension) && name !== 'atlas.png' ? 'picture' : 'package'
+}
+
+/** What may be changed: her pieces, and the pictures of her arms. */
+function changeable(playback: Playback): PieceRow[] {
+  return [...pieceRows(playback), ...armRows(playback)]
 }
 
 export function App({ host }: { host: StudioHost }) {
@@ -184,7 +189,7 @@ export function App({ host }: { host: StudioHost }) {
     for (const url of new Set([opened?.shown.atlasUrl, opened?.base.atlasUrl])) if (url) URL.revokeObjectURL(url)
   }, [opened])
 
-  const pieces = useMemo(() => (opened ? pieceRows(opened.base.playback) : []), [opened])
+  const pieces = useMemo(() => (opened ? changeable(opened.base.playback) : []), [opened])
   const skeleton = useMemo(() => (opened ? skeletonOf(opened.base.playback) : {}), [opened])
   const size = useMemo(() => maskSize(opened?.base.playback ?? { layers: [] }), [opened])
   const saved = useMemo(() => draftFrom(opened?.shown.playback.editRecord, pieces), [opened, pieces])
@@ -245,7 +250,7 @@ export function App({ host }: { host: StudioHost }) {
       }
     }
     const next: Open = { figure, shown, base, editable: baseId !== null }
-    const baseRows = pieceRows(base.playback)
+    const baseRows = changeable(base.playback)
     const saved = draftFrom(shown.playback.editRecord, baseRows)
     const same = opened?.figure.key === figure.key && opened.base.id === base.id
     let left: Draft | null = null
@@ -687,7 +692,8 @@ export function App({ host }: { host: StudioHost }) {
   const additions = useAddedPreview(host, draft.added, fail)
   const preview = useMemo(() => (showing === 'draft' ? { ...previewFrom(draft, rows, null), added: additions } : null), [draft, rows, showing, additions])
   const pickable = useCallback((layer: string) => rowOfLayer(rows, layer) !== undefined, [rows])
-  const chosenLook = useLook(opened?.base.playback, opened?.base.atlasUrl, chosen?.layers)
+  const chosenLayers = useMemo(() => chosen ? shownLayers(chosen) : undefined, [chosen])
+  const chosenLook = useLook(opened?.base.playback, opened?.base.atlasUrl, chosenLayers)
 
   // The head is held straight while a tool draws on the figure: what it draws is on the figure at rest.
   const still = (tool === 'brush' || tool === 'joint') && showing === 'draft'
@@ -738,7 +744,7 @@ export function App({ host }: { host: StudioHost }) {
 
   const references = opened
     ? [
-        ...rows.filter(row => tool !== 'pick' || row !== chosen).map(row => ({ target: row.target, name: rowName(row) })),
+        ...rows.filter(row => !row.arms && (tool !== 'pick' || row !== chosen)).map(row => ({ target: row.target, name: rowName(row) })),
         ...bodyReferences(opened.base.playback).map(name => ({ target: name, name: copy.hair[name] ?? name })),
       ]
     : []

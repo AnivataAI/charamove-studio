@@ -1,14 +1,14 @@
 // Changing the pieces a figure has: the list of them, and below it the one chosen.
 
-import type { Added, Change, Draft, EditableRole, PieceRow, Playback } from './edits'
+import type { Added, Change, Draft, PieceRow, Playback } from './edits'
 import type { Tool } from './Dock'
 import type { StudioHost } from './host'
 import type { Redraw } from './RedrawField'
-import { useEffect, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { Button, Caps, Field, HueSlider, Link, Select, Slider } from './controls'
 import { TintField } from './TintField'
 import { copy } from './copy'
-import { NO_SHIFT } from './edits'
+import { NO_SHIFT, shownLayers } from './edits'
 import { Icon } from './Icon'
 import { KeptPicture } from './KeptPicture'
 import { MotionField } from './MotionField'
@@ -17,9 +17,10 @@ import { PieceThumb, useLook } from './PieceThumb'
 import { withLayer } from './redraw'
 import { RedrawField } from './RedrawField'
 
-const GROUPS: { name: 'head' | 'body' | 'legs', roles: readonly EditableRole[] }[] = [
+const GROUPS: { name: 'head' | 'body' | 'arms' | 'legs', roles: readonly PieceRow['role'][] }[] = [
   { name: 'head', roles: ['headwear', 'earwear'] },
   { name: 'body', roles: ['topwear', 'neckwear', 'objects'] },
+  { name: 'arms', roles: ['handwear'] },
   { name: 'legs', roles: ['bottomwear', 'legwear', 'footwear'] },
 ]
 
@@ -55,7 +56,7 @@ export function PickPanel({ host, playback, atlasUrl, rows, draft, chosen, refer
     <p className="note">{copy.unmatched(draft.unmatched.length)} <Link onClick={onClearUnmatched}>{copy.clearUnmatched}</Link></p>
   )
 
-  if (rows.length === 0 && added.length === 0) {
+  if (rows.every(row => row.arms) && added.length === 0) {
     const ways: { tool: Tool, name: string, how: string }[] = [
       { tool: 'brush', name: copy.noPiecesBrush, how: copy.noPiecesBrushHow },
       { tool: 'add', name: copy.noPiecesAdd, how: copy.noPiecesAddHow },
@@ -127,11 +128,12 @@ export function PickPanel({ host, playback, atlasUrl, rows, draft, chosen, refer
 
 function Row({ playback, atlasUrl, row, change, chosen, onChoose }: { playback: Playback, atlasUrl: string, row: PieceRow, change: Change | undefined, chosen: boolean, onChoose: () => void }) {
   const button = useRef<HTMLButtonElement>(null)
+  const shown = useMemo(() => shownLayers(row), [row])
   // Chosen on the figure or with the arrow keys: brought into sight.
   useEffect(() => { if (chosen) button.current?.scrollIntoView({ block: 'nearest' }) }, [chosen])
   return (
     <button ref={button} type="button" className={change?.removed ? 'row gone' : 'row'} aria-pressed={chosen} onClick={onChoose}>
-      <span className="picture"><PieceThumb playback={playback} atlasUrl={atlasUrl} layers={row.layers} recolor={change?.recolor} /></span>
+      <span className="picture"><PieceThumb playback={playback} atlasUrl={atlasUrl} layers={shown} recolor={change?.recolor} /></span>
       <span className="name">{rowName(row)}</span>
       {change && <span className="mark">{change.removed ? copy.removed : copy.changed}</span>}
     </button>
@@ -178,13 +180,14 @@ function PieceEditor({ host, playback, atlasUrl, row, change, references, redraw
   redraw: Redraw
   onChange: (change: Change, key?: string) => void
 }) {
-  const look = useLook(playback, atlasUrl, row.layers)
+  const shown = useMemo(() => shownLayers(row), [row])
+  const look = useLook(playback, atlasUrl, shown)
   const recolor = change?.recolor ?? NO_SHIFT
   const setColour = (key: 'hue' | 'saturation' | 'lightness', value: number) => onChange({ ...change, recolor: { ...recolor, [key]: value } }, `colour ${key}`)
   return (
     <section className="chosen-piece" aria-label={rowName(row)}>
       <header>
-        <span className="picture large"><PieceThumb playback={playback} atlasUrl={atlasUrl} layers={row.layers} size={42} recolor={change?.recolor} /></span>
+        <span className="picture large"><PieceThumb playback={playback} atlasUrl={atlasUrl} layers={shown} size={42} recolor={change?.recolor} /></span>
         {row.label === undefined || change?.removed
           ? <h2>{rowName(row)}</h2>
           : (
@@ -206,7 +209,7 @@ function PieceEditor({ host, playback, atlasUrl, row, change, references, redraw
           </Button>
         )}
       </header>
-      {row.holdsSkin && <p className="hint">{copy.holdsSkin}</p>}
+      {row.holdsSkin && !row.arms && <p className="hint">{copy.holdsSkin}</p>}
       {!row.holdsSkin && !change?.removed && (
         <>
           <Field name={copy.color} aside={change?.recolor && <Link onClick={() => onChange({ ...change, recolor: undefined })}>{copy.reset}</Link>}>

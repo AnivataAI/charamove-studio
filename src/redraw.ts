@@ -4,7 +4,7 @@ import type { Change, PieceRow, Playback, Redrawn } from './edits'
 import type { StudioHost } from './host'
 import { copy } from './copy'
 import { AT_REST } from './looking'
-import { rowName } from './names'
+import { layerWord, rowName } from './names'
 import { pngOf } from './png'
 import { drawFigure } from './still'
 
@@ -18,7 +18,7 @@ export interface Ground {
 
 /** A layer as it is told on the screen: its piece's name, and which it is when there are several. */
 export function layerName(row: PieceRow, layer: string): string {
-  return row.layers.length === 1 ? rowName(row) : `${rowName(row)} ${copy.layerOf(row.layers.indexOf(layer) + 1)}`
+  return row.layers.length === 1 ? rowName(row) : `${rowName(row)} ${layerWord(row, row.layers.indexOf(layer))}`
 }
 
 /** The other pieces `layer` holds part of on the ground: while there is one it is not drawn over (`holds-pieces`). */

@@ -63,7 +63,7 @@ export interface Playback {
 export interface PieceRow {
   /** What a step names (docs/edit-record.md §2). */
   target: string
-  role: EditableRole
+  role: EditableRole | 'handwear'
   /** Its own name from the package's piece table, or the one it is given instead; absent, the package has none. */
   label?: string
   /** The package's own name for it, when `label` is another it is given. */
@@ -85,6 +85,14 @@ export interface PieceRow {
   hangsFrom: [number, number]
   /** Its side on the picture (`L`/`R`), when its first layer has one. */
   side?: string
+  /** An arm of hers (`armRows`): its pictures may be drawn over, and nothing else changed. What each of `layers` is. */
+  arms?: readonly ArmPicture[]
+}
+
+/** One picture of an arm: hanging (`rest`) or held up for a gesture, and whether it is the hand by itself. */
+export interface ArmPicture {
+  gesture: string
+  hand: boolean
 }
 
 /** A colour a piece is dyed in after its shift, which gives white, grey and black pieces one (§4.2, `tint`). */
@@ -277,6 +285,33 @@ export function pieceRows(playback: Playback): PieceRow[] {
   return all
 }
 
+/** Her arms, a row for each side: hanging, and as they are held up for each gesture. */
+export function armRows(playback: Playback): PieceRow[] {
+  const GESTURE = /^arm-variant-(hand-)?([a-z]+)-(?:left|right)$/
+  return (['L', 'R'] as const).flatMap(side => {
+    const found = playback.layers.flatMap((layer, index) => {
+      if (layer.side !== side) return []
+      if (layer.role === 'handwear') return [{ layer, index, gesture: 'rest', hand: false }]
+      const named = layer.role === 'arm-variant' || layer.role === 'arm-variant-hand' ? GESTURE.exec(layer.name) : null
+      return named ? [{ layer, index, gesture: named[2], hand: named[1] !== undefined }] : []
+    })
+    if (found.length === 0) return []
+    // Hanging first, then gesture by gesture as they are offered: the arm, then its hand.
+    const gestures = [...new Set(['rest', 'wave', 'point', 'chest', 'chin', ...found.map(each => each.gesture)])]
+    found.sort((a, b) => gestures.indexOf(a.gesture) - gestures.indexOf(b.gesture) || Number(a.hand) - Number(b.hand) || a.index - b.index)
+    return [{
+      target: `handwear@${side.toLowerCase()}`,
+      role: 'handwear' as const,
+      layers: found.map(each => each.layer.name),
+      arms: found.map(({ gesture, hand }) => ({ gesture, hand })),
+      holdsSkin: true,
+      mixedParts: false,
+      hangsFrom: [0, 0] as [number, number],
+      side,
+    }]
+  })
+}
+
 const NO_SHIFT: Recolor = { hue: 0, saturation: 0, lightness: 0 }
 
 function isMotion<T>(value: T): value is T & Motion {
@@ -438,6 +473,11 @@ export function previewFrom(draft: Draft, rows: readonly PieceRow[], selected: s
   }
   const chosen = rows.find(row => row.target === selected)
   return { hidden, recolor, selected: chosen?.layers ?? [] }
+}
+
+/** The layers `row` is shown by: an arm as it hangs, not all it is ever held as at once. */
+export function shownLayers(row: PieceRow): string[] {
+  return row.arms ? row.layers.slice(0, 1) : row.layers
 }
 
 /** The row a package layer is drawn for. */
