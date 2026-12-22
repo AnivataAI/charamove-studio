@@ -12,6 +12,7 @@ import type { Point } from './skeleton'
 import type { SiteState } from './site'
 import type { Stroke } from './strokes'
 import type { Reach } from './reach'
+import type { Arms, Look } from './worn'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
@@ -19,7 +20,7 @@ import { useAddedPreview } from './addedPreview'
 import { AnchorMark } from './Anchor'
 import { Bench } from './Bench'
 import { AT_REST, driverOf, gesturesOf, heldWith, isAtRest, isPosed, lightOf, tourOf } from './looking'
-import { between, handsOf, heldOff, placeOf, reachTo, withReach } from './reach'
+import { between, handsOf, heldOff, NO_REACH, placeOf, reachTo, withReach } from './reach'
 import { lacking } from './accepted'
 import { AddPanel, pieceFromFigure, pieceFromPicture, PICTURES } from './AddPanel'
 import { BrushOverlay, BrushPanel, maskSize, RADIUS } from './Brush'
@@ -28,11 +29,11 @@ import { copy } from './copy'
 import { Dock } from './Dock'
 import { hasDraft, keepDraft, leftDraft, leftOnSite } from './drafts'
 import { takeOver } from './left'
-import { armRows, bodyReferences, draftFrom, groundOf, moved, named, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, shownLayers, withChange, withRegions } from './edits'
+import { armRows, bodyReferences, draftFrom, groundOf, named, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, shownLayers, withChange, withRegions } from './edits'
 import { HealthSheet } from './HealthSheet'
 import { ExportSheet } from './ExportSheet'
 import { FigureStage } from './FigureStage'
-import { changed, redone, settled, startOf, throughout, undone } from './history'
+import { changed, redone, RUN_GAP, settled, startOf, throughout, undone } from './history'
 import { current, shownIndex } from './host'
 import { JointsOverlay, JointsPanel } from './Joints'
 import { nudgeOf } from './keys'
@@ -41,7 +42,6 @@ import { rowName } from './names'
 import { listed, PickPanel } from './PickPanel'
 import { useLook } from './PieceThumb'
 import { keepPortrait, portraitOf } from './portraits'
-import { shaped } from './shape'
 import { ShortcutsSheet } from './ShortcutsSheet'
 import { regionsOf, useSleeves } from './sleeveMarks'
 import { nameOf, siteError, versionName } from './site'
@@ -50,12 +50,14 @@ import { bodyOf, hasAnchors, placeMissing, skeletonOf } from './skeleton'
 import { Guide, Start } from './Start'
 import { usePanels } from './usePanels'
 import { useDrawer } from './useDrawer'
+import { useFinish, wantOf } from './useFinish'
 import { useReshape } from './useReshape'
 import { useShortcuts } from './useShortcuts'
 import type { Ground } from './redraw'
 import { heldIn, layerName, takeLayer, withLayer } from './redraw'
 import { keepTaken, layerOfFile } from './taken'
 import { useTour } from './useTour'
+import { finished, lookOf, putAt, STEADY, wornAs } from './worn'
 
 /** A package as the page holds it. */
 type Loaded = ExportTarget
@@ -228,10 +230,23 @@ export function App({ host }: { host: StudioHost }) {
     setMessages([])
   }, [])
 
+  /** The arms of the figure on the stage. */
+  const arms = useRef<Arms | null>(null)
+
   const reshape = useReshape(host, (target, drawn, key) => flushSync(() => edit(draft => ({
     ...draft,
-    added: draft.added?.map(piece => (piece.target === target ? shaped(piece, drawn) : piece)),
+    added: draft.added?.map(piece => (piece.target === target ? finished(arms.current, piece, drawn) : piece)),
   }), key && `${target} ${key}`)), fail)
+  const finish = useFinish(host, draft.added, () => latest.current.added, (want, drawn) => flushSync(() => setHistory(history => throughout(history, draft => (
+    draft.added?.some(piece => wantOf(piece) === want)
+      ? { ...draft, added: draft.added.map(piece => (wantOf(piece) === want ? finished(arms.current, piece, drawn) : piece)) }
+      : draft
+  )))), fail)
+  /** Until every picture asked for is drawn and in the draft. */
+  const settle = async () => {
+    await reshape.settle()
+    await finish()
+  }
   const { forget } = reshape
 
   /**
@@ -332,7 +347,7 @@ export function App({ host }: { host: StudioHost }) {
   /** Opens a figure; one of the site's as it is there now. */
   const openFigure = (figure: Figure) => run('working', async () => {
     if (!figure.site) return void await show(figure, true)
-    if (figure.key === opened?.figure.key) await reshape.settle()
+    if (figure.key === opened?.figure.key) await settle()
     const now = await host.siteOpen(figure.key)
     await show(now, true)
     keepOnSite(now)
@@ -398,7 +413,7 @@ export function App({ host }: { host: StudioHost }) {
    * what was saved. The sleeves of what is recoloured are marked in it, unless what takes it does not know how (`takes`).
    */
   const recordNow = async (takes: readonly string[] | null) => {
-    await reshape.settle()
+    await settle()
     const now = latest.current
     if (!opened?.editable || typeof sourceMasterAssetId !== 'string' || sameDraft(saved, now, rows)) return null
     const record = recordFrom(now, rows, sourceMasterAssetId)
@@ -456,7 +471,7 @@ export function App({ host }: { host: StudioHost }) {
 
   /** Does `work` on the package a layer is drawn over on, for the draft as it is now. */
   const onGround = async (work: (ground: Ground, base: string) => Promise<void>) => {
-    await reshape.settle()
+    await settle()
     if (!opened || typeof sourceMasterAssetId !== 'string') return
     const record = groundOf(latest.current, rows, sourceMasterAssetId)
     if (record.steps.length === 0) return work(opened.base, opened.base.id)
@@ -602,10 +617,41 @@ export function App({ host }: { host: StudioHost }) {
     setBenchOpen(!benchOpen)
   }
 
-  const movePiece = useCallback((target: string, dx: number, dy: number) => edit(draft => ({
-    ...draft,
-    added: draft.added?.map(piece => (piece.target === target ? moved(piece, dx, dy) : piece)),
-  }), `move ${target}`), [edit])
+  /** Puts what became of piece `was` in the draft; what a control asked for it is in what it asks for itself, if it does. */
+  const putPiece = (was: string, piece: Added, key?: string) => {
+    setAdded(added => added.map(each => (each.target === was ? piece : each)), key)
+    if (piece.asks) reshape.forget(was)
+    else reshape.rename(was, piece.target)
+  }
+
+  /** The piece being dragged, as it was seen when it was taken hold of. */
+  const grip = useRef<{ target: string, look: Look } | null>(null)
+  const takeHold = (target: string) => {
+    const piece = latest.current.added?.find(piece => piece.target === target)
+    grip.current = piece ? { target, look: lookOf(arms.current, piece, reshape.asked[target]?.shape) } : null
+  }
+  /** Moves it to (`dx`, `dy`) from there, as it is seen. */
+  const dragTo = (target: string, dx: number, dy: number) => {
+    const held = grip.current?.target === target ? grip.current.look : null
+    const piece = held && latest.current.added?.find(piece => piece.target === target)
+    // Its arm went down, or up, meanwhile: it is somewhere else.
+    if (!piece || lookOf(arms.current, piece).up !== held.up) return
+    putPiece(target, putAt(arms.current, piece, { ...held, at: [held.at[0] + dx, held.at[1] + dy] }, reshape.asked[target]?.shape, STEADY), `move ${target}`)
+  }
+
+  /** What the last arrow key was to move a piece beyond where whole pixels put it, for the next of a run to make good. */
+  const owed = useRef<{ target: string, x: number, y: number, by: Point, at: number } | null>(null)
+  const nudge = (piece: Added, [dx, dy]: readonly [number, number]) => {
+    const last = owed.current
+    const [ox, oy] = last && last.target === piece.target && last.x === piece.x && last.y === piece.y && performance.now() - last.at < RUN_GAP ? last.by : [0, 0]
+    const asked = reshape.asked[piece.target]?.shape
+    const look = lookOf(arms.current, piece, asked)
+    const to: Point = [look.at[0] + ox + dx, look.at[1] + oy + dy]
+    const next = putAt(arms.current, piece, { ...look, at: to }, asked, STEADY)
+    const [x, y] = lookOf(arms.current, next).at
+    owed.current = { target: piece.target, x: next.x, y: next.y, by: [to[0] - x, to[1] - y], at: performance.now() }
+    putPiece(piece.target, next, `move ${piece.target}`)
+  }
 
   /** Puts joint `name` at `point`, or back where the package has it (null). */
   const putJoint = (name: string, point: Point | null) => edit(draft => {
@@ -679,7 +725,7 @@ export function App({ host }: { host: StudioHost }) {
       case 'nudge': {
         const by = nudgeOf(press)
         if (tool !== 'add' || !chosenAdded || !by) return false
-        return movePiece(chosenAdded.target, ...by), true
+        return nudge(chosenAdded, by), true
       }
       case 'erase':
         if (tool !== 'brush') return false
@@ -719,12 +765,14 @@ export function App({ host }: { host: StudioHost }) {
   const still = (tool === 'brush' || tool === 'joint') && showing === 'draft'
   const posed = !still && isPosed(held)
   const pose = useMemo(() => driverOf(still ? AT_REST : held), [still, held])
+  /** Whether the hands up are held still, for pieces to be put on them: they wave. Not as she goes through her gestures. */
+  const steady = tool === 'add' && showing === 'draft' && opened?.editable === true && tour.at === null
   const reaching = still ? [] : hands.flatMap(hand => {
     const kept = draft.reaches?.[hand.key]
     const reach = dragged?.key === hand.key ? dragged.reach && { ...kept, ...dragged.reach } : kept
     // The package on the stage may hold the hand off itself: only what is more than that is asked of it.
     const by = stagePackage && between(heldOff(stagePackage.playback, hand.key), reach)
-    return by ? [{ hand, by }] : []
+    return by ? [{ hand, by }] : steady ? [{ hand, by: NO_REACH }] : []
   })
   const light = useMemo(() => lightOf(still ? AT_REST : held), [still, held])
   const later = Object.values(draft.changes).some(change => change.order || change.motion !== undefined || change.redrawn) || draft.assigned !== undefined || draft.joints !== undefined || added.some(piece => piece.motion)
@@ -737,7 +785,7 @@ export function App({ host }: { host: StudioHost }) {
     ? copy.sayTrial
     : showing === 'saved'
       ? dirty ? copy.saySaved : grips.length > 0 ? copy.sayReach : copy.sayNothing
-      : tool === 'brush' ? copy.sayBrush : tool === 'joint' ? copy.sayJoint : tool === 'add' ? copy.sayAdd : grips.length > 0 ? copy.sayReach : !dirty ? copy.sayNothing : later ? copy.sayLater : copy.sayDraft
+      : tool === 'brush' ? copy.sayBrush : tool === 'joint' ? copy.sayJoint : tool === 'add' ? (hands.length > 0 ? copy.sayAddRaised : copy.sayAdd) : grips.length > 0 ? copy.sayReach : !dirty ? copy.sayNothing : later ? copy.sayLater : copy.sayDraft
 
   /** Where the chosen piece is: the figure's rest place, so only while the head is straight. */
   const marker = posed || !usable || showing === 'trial'
@@ -852,18 +900,17 @@ export function App({ host }: { host: StudioHost }) {
                 reaching={reaching}
                 light={light}
                 shakes={shakes}
+                arms={arms}
                 pickable={pickable}
                 stands={'groundY' in bodyOf(opened.base.playback, size.exact)}
                 onPick={tool === 'pick' ? layer => setSelected(layer === null ? null : rowOfLayer(rows, layer)?.target ?? null) : undefined}
                 onPickAddition={target => {
+                  takeHold(target)
                   if (!free) return
                   setSelectedAdded(target)
                   if (tool !== 'add') take('add')
                 }}
-                onMoveAddition={drawing ? (target, x, y) => {
-                  const piece = latest.current.added?.find(piece => piece.target === target)
-                  if (piece) movePiece(target, x - piece.x, y - piece.y)
-                } : undefined}
+                onMoveAddition={drawing ? dragTo : undefined}
                 onError={fail}
                 onShown={canvas => {
                   // As it was saved: not a draft on it, nor a trial.
@@ -1004,12 +1051,13 @@ export function App({ host }: { host: StudioHost }) {
                         onPicture={pickPicture}
                         onChoose={target => setSelectedAdded(target === selectedAdded ? null : target)}
                         onChange={(was, next, key) => {
-                          setAdded(added => added.map(piece => (piece.target === was ? next : piece)), key && `${was} ${key}`)
+                          const before = added.find(piece => piece.target === was)
+                          // Put on a hand held up, or taken off it, it stays where and as it is seen.
+                          putPiece(was, before ? wornAs(arms.current, before, next, reshape.asked[was]?.shape) : next, key && `${was} ${key}`)
                           if (was === selectedAdded) setSelectedAdded(next.target)
-                          reshape.rename(was, next.target)
                         }}
                         onDrop={dropAdded}
-                        asked={chosenAdded ? reshape.asked[chosenAdded.target]?.shape : undefined}
+                        asked={chosenAdded ? reshape.asked[chosenAdded.target]?.shape ?? chosenAdded.asks?.shape : undefined}
                         onShape={reshape.ask}
                         onSize={(image, width, height) => setHistory(history => throughout(history, draft => ({
                           ...draft,

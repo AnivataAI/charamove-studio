@@ -7,9 +7,12 @@ import { Anime25DBasicDriving, Anime25DStage } from '@myriad-you/figure-player'
 import type { ReactNode } from 'react'
 import type { Playback } from './edits'
 import type { Hand, Reach } from './reach'
+import type { Arms } from './worn'
+import type { RefObject } from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { lightAtlasOf, shades } from './lightAtlas'
 import { shaken } from './looking'
+import { seenOn } from './worn'
 
 interface Props {
   /** The package's manifest, its playback inside. */
@@ -31,7 +34,7 @@ interface Props {
   /** An added piece was pressed on. */
   onPickAddition?: (target: string) => void
   /** Moves an added piece the pointer drags to (`x`, `y`), canvas pixels; absent, they are not dragged. */
-  onMoveAddition?: (target: string, x: number, y: number) => void
+  onMoveAddition?: (target: string, dx: number, dy: number) => void
   onError: (error: unknown) => void
   /** Drawn over the figure, its box the canvas's (a tool painting on the figure). */
   overlay?: ReactNode
@@ -39,6 +42,8 @@ interface Props {
   marks?: ReactNode
   /** The figure stands on the ground: kept clear of what floats at the stage's foot. */
   stands?: boolean
+  /** Set to the stage's arms while there is one. */
+  arms?: RefObject<Arms | null>
   /** Told once the figure has been drawn a while, to take its portrait. */
   onShown?: (canvas: HTMLCanvasElement) => void
 }
@@ -50,7 +55,7 @@ const DRAG_START = 3
 /** How many frames are drawn before `onShown`: by then the figure has settled where it stands. */
 const SETTLED = 20
 
-export function FigureStage({ manifest, atlasUrl, preview, pose, reaching, light, shakes, pickable, onPick, onPickAddition, onMoveAddition, onError, overlay, marks, stands, onShown }: Props) {
+export function FigureStage({ manifest, atlasUrl, preview, pose, reaching, light, shakes, pickable, onPick, onPickAddition, onMoveAddition, onError, overlay, marks, stands, arms, onShown }: Props) {
   /** Where the canvas is in its parent, for the overlay. */
   const [box, setBox] = useState<{ left: number, top: number, width: number, height: number } | null>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -70,22 +75,24 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, reaching, light
   const counted = useRef(shakes)
   const latest = useRef({ preview, pose, reaching, pickable, onPick, onPickAddition, onMoveAddition, onError, onShown })
   latest.current = { preview, pose, reaching, pickable, onPick, onPickAddition, onMoveAddition, onError, onShown }
-  /** The piece being dragged: where the press was on the canvas, and where the piece was then. */
-  const drag = useRef<{ name: string, from: { x: number, y: number }, at: { x: number, y: number }, client: { x: number, y: number }, moved: boolean, frame: number, to: { x: number, y: number } | null } | null>(null)
+  /** The piece being dragged: where the press was on the canvas, and how far it is moved since. */
+  const drag = useRef<{ name: string, from: { x: number, y: number }, client: { x: number, y: number }, moved: boolean, frame: number, to: { x: number, y: number } | null } | null>(null)
   /** Set when a drag ends, so the click that follows does not pick a layer. */
   const dragged = useRef(false)
 
-  /** The topmost added piece drawn at a client point (at its place on the canvas, not as she leans). */
+  /** The topmost added piece drawn at a client point (at its place on the canvas, not as she leans, but on a raised arm where that has it). */
   const additionAt = (clientX: number, clientY: number) => {
     const point = stageRef.current?.canvasPointAtClient(clientX, clientY)
     const additions = latest.current.onMoveAddition ? latest.current.preview?.added ?? [] : []
     if (!point) return null
     for (let index = additions.length - 1; index >= 0; index -= 1) {
-      const { name, image, x, y } = additions[index]
-      const px = Math.floor(point.x - x)
-      const py = Math.floor(point.y - y)
+      const { name, image, mount, x, y } = additions[index]
+      const seen = seenOn(stageRef.current!, { mount: mount ?? '', x, y, width: image.width, height: image.height })
+      const [atX, atY] = seen ? seen.hanging([point.x, point.y]) : [point.x, point.y]
+      const px = Math.floor(atX - x)
+      const py = Math.floor(atY - y)
       if (px < 0 || py < 0 || px >= image.width || py >= image.height) continue
-      if (image.pixels[(py * image.width + px) * 4 + 3] >= GRAB_ALPHA) return { name, point, at: { x, y } }
+      if (image.pixels[(py * image.width + px) * 4 + 3] >= GRAB_ALPHA) return { name, point }
     }
     return null
   }
@@ -118,6 +125,7 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, reaching, light
     observer.observe(canvas.parentElement!)
     observer.observe(canvas)
     stageRef.current = stage
+    if (arms) arms.current = stage
     drivingRef.current = driving
     restRef.current = { ...driving.target }
     fit()
@@ -154,6 +162,7 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, reaching, light
       observer.disconnect()
       stage.dispose()
       stageRef.current = null
+      if (arms) arms.current = null
       loadedRef.current = null
       shadedRef.current = null
       drivingRef.current = null
@@ -198,7 +207,7 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, reaching, light
           if (!hit) return
           latest.current.onPickAddition?.(hit.name)
           event.currentTarget.setPointerCapture(event.pointerId)
-          drag.current = { name: hit.name, from: hit.point, at: hit.at, client: { x: event.clientX, y: event.clientY }, moved: false, frame: 0, to: null }
+          drag.current = { name: hit.name, from: hit.point, client: { x: event.clientX, y: event.clientY }, moved: false, frame: 0, to: null }
         }}
         onPointerMove={event => {
           const held = drag.current
@@ -211,7 +220,7 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, reaching, light
           const point = stageRef.current?.canvasPointAtClient(event.clientX, event.clientY)
           if (!point) return
           held.moved = true
-          held.to = { x: Math.round(held.at.x + point.x - held.from.x), y: Math.round(held.at.y + point.y - held.from.y) }
+          held.to = { x: point.x - held.from.x, y: point.y - held.from.y }
           event.currentTarget.style.cursor = 'grabbing'
           // One move a frame: each makes the piece's layer anew.
           cancelAnimationFrame(held.frame)
