@@ -1,9 +1,9 @@
 import type { Added } from './edits.ts'
-import type { Arms, Look, Put } from './worn.ts'
+import type { Arms, Look } from './worn.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { arm3DWornHanging, arm3DWornNow } from '../player/src/arm3d/arm3dCarry.ts'
-import { boundsOf } from './shape.ts'
+import { boundsOf, shapeOf } from './shape.ts'
 import { finished, lookOf, putAt, seenOn, STEADY, wornAs } from './worn.ts'
 
 type P3 = [number, number, number]
@@ -25,10 +25,11 @@ function armsAt(up: 'wave' | null = 'wave'): Arms {
 
 const added = (mount: string, x: number, y: number): Added => ({ target: 'objects:added-a@l', label: 'a', image: 'i', width: 60, height: 40, x: x - 30, y: y - 20, mount, place: { above: 'topwear' }, motion: null })
 /** What was put, its picture drawn. */
-function whole({ piece, shape, bone }: Put, arms: Arms): Added {
-  if (!shape) return piece
+function whole(piece: Added, arms: Arms): Added {
+  if (!piece.asks) return piece
+  const { shape } = piece.asks
   const { width, height } = boundsOf(shape)
-  return finished(arms, piece, { shape, image: { hash: 'drawn', width, height }, middle: [width / 2, height / 2] }, bone)
+  return finished(arms, piece, { shape, image: { hash: 'drawn', width, height }, middle: [width / 2, height / 2] })
 }
 function looks(arms: Arms, piece: Added, as: Pick<Look, 'at' | 'turn'>, far: number, off = 1.5) {
   const look = lookOf(arms, piece)
@@ -77,23 +78,33 @@ test('worn on a raised hand it stays where and as it was seen, wherever a raised
   assert.ok(there > 300, `${there}`)
 })
 
-test('until its picture is drawn, a move goes on with the turn asked for', () => {
+test('until its picture is drawn, a piece says how it is to be, and a move or a control goes on from that', () => {
   const arms = armsAt()
   const torso = added('torso', 230, 1150)
   const put = wornAs(arms, torso, { ...torso, mount: 'handwear@l' })
-  assert.ok(put.shape)
-  const look = lookOf(arms, put.piece, put.shape)
-  const next = putAt(arms, put.piece, { ...look, at: [240, 1140] }, put.shape, STEADY)
-  assert.equal(next.shape!.turn, put.shape.turn)
+  assert.ok(put.asks)
+  const look = lookOf(arms, put)
+  looks(arms, put, { at: [230, 1150], turn: 0 }, 1.5)
+  const next = putAt(arms, put, { ...look, at: [240, 1140] }, undefined, STEADY)
+  assert.equal(next.asks!.shape.turn, put.asks.shape.turn)
   looks(arms, whole(next, arms), { at: [240, 1140], turn: 0 }, 1.5)
+  // Taken off again before it was drawn, nothing is left to draw.
+  const back = wornAs(arms, put, { ...put, mount: 'torso' })
+  assert.equal(back.asks, undefined)
+  looks(arms, back, { at: [230, 1150], turn: 0 }, 1.5)
+  // A size asked for by its control and not drawn yet: with the turn, once there is one to make; else the control's.
+  const larger = { ...shapeOf(torso), scale: 200 }
+  assert.deepEqual(wornAs(arms, torso, { ...torso, mount: 'handwear@l' }, larger).asks!.shape.scale, 200)
+  assert.equal(putAt(null, torso, { ...lookOf(null, torso, larger), at: [50, 65] }, larger).asks, undefined)
 })
 
 test('on nothing raised, or worn on the same thing, only what was asked is changed', () => {
   const torso = added('torso', 40, 60)
   const neck = { ...torso, mount: 'neck' }
-  assert.deepEqual(wornAs(armsAt(), torso, neck), { piece: neck })
+  assert.equal(wornAs(armsAt(), torso, neck), neck)
   const hand = added('handwear@l', 40, 60)
-  assert.deepEqual(wornAs(armsAt(), hand, { ...hand, label: 'b' }), { piece: { ...hand, label: 'b' } })
-  assert.deepEqual(wornAs(armsAt(null), torso, hand), { piece: hand })
-  assert.deepEqual(putAt(null, torso, { ...lookOf(null, torso), at: [50, 65] }).piece, added('torso', 50, 65))
+  const named = { ...hand, label: 'b' }
+  assert.equal(wornAs(armsAt(), hand, named), named)
+  assert.equal(wornAs(armsAt(null), torso, hand), hand)
+  assert.deepEqual(putAt(null, torso, { ...lookOf(null, torso), at: [50, 65] }), added('torso', 50, 65))
 })

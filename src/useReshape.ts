@@ -4,25 +4,22 @@
 
 import type { Drawn, Shape } from './shape'
 import type { StudioHost } from './host'
-import type { Put } from './worn'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { drawShape } from './shape'
 
 /** How long (ms) a slider must rest before the picture is drawn. */
 const REST = 120
 
-export interface Asked {
+interface Asked {
   shape: Shape
   /** Which control asked, for the step to undo. */
   key?: string
-  /** The change this drawing finishes: what it put in the draft, askew until its picture is drawn. It is no step of its own. */
-  half?: Put
 }
 
 export interface Reshape {
   /** What is asked for and not drawn yet, by piece. */
   asked: Readonly<Record<string, Asked>>
-  ask: (target: string, shape: Shape, key?: string, half?: Put) => void
+  ask: (target: string, shape: Shape, key?: string) => void
   /** The piece has another id now: what was asked for it goes with it. */
   rename: (was: string, target: string) => void
   /** Drops what is not drawn yet, of one piece or of all. */
@@ -32,7 +29,7 @@ export interface Reshape {
 }
 
 /** `put`: puts a piece's drawn picture in the draft, before it returns. */
-export function useReshape(host: StudioHost, put: (target: string, drawn: Drawn, key?: string, half?: Put) => void, onError: (error: unknown) => void): Reshape {
+export function useReshape(host: StudioHost, put: (target: string, drawn: Drawn, key?: string) => void, onError: (error: unknown) => void): Reshape {
   const [asked, setAsked] = useState<Record<string, Asked>>({})
   /** The latest asked for each piece: one drawn after it was replaced or dropped is not put. */
   const waiting = useRef(new Map<string, Asked & { done: Promise<void> }>())
@@ -41,17 +38,17 @@ export function useReshape(host: StudioHost, put: (target: string, drawn: Drawn,
   const latest = useRef({ put, onError })
   latest.current = { put, onError }
 
-  const show = useCallback(() => setAsked(Object.fromEntries([...waiting.current].map(([target, { shape, key, half }]) => [target, { shape, key, half }]))), [])
+  const show = useCallback(() => setAsked(Object.fromEntries([...waiting.current].map(([target, { shape, key }]) => [target, { shape, key }]))), [])
 
-  const ask = useCallback((target: string, shape: Shape, key?: string, half?: Put) => {
-    const mine: Asked & { done: Promise<void> } = { shape, key, half, done: Promise.resolve() }
+  const ask = useCallback((target: string, shape: Shape, key?: string) => {
+    const mine: Asked & { done: Promise<void> } = { shape, key, done: Promise.resolve() }
     const current = () => waiting.current.get(target) === mine
     mine.done = (async () => {
       await new Promise(rested => setTimeout(rested, REST))
       if (!current()) return
       try {
         const drawn = await drawShape(host, shape)
-        if (current()) latest.current.put(target, drawn, key, half)
+        if (current()) latest.current.put(target, drawn, key)
       } catch (error) {
         if (current()) {
           failed.current.push(error)
@@ -70,7 +67,7 @@ export function useReshape(host: StudioHost, put: (target: string, drawn: Drawn,
     const old = waiting.current.get(was)
     if (!old || was === target) return
     waiting.current.delete(was)
-    ask(target, old.shape, old.key, old.half)
+    ask(target, old.shape, old.key)
   }, [ask])
 
   const forget = useCallback((target?: string) => {

@@ -173,6 +173,8 @@ export interface Added {
   motion: Motion | null
   /** How its picture was drawn from the one it came as; not part of the record. */
   shape?: Shape
+  /** The shape its picture is still to be drawn in (./useFinish.ts), it being askew until then, and the bone of the arm it is on. Not part of the record. */
+  asks?: { shape: Shape, bone?: number }
 }
 
 /**
