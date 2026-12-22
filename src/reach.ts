@@ -18,14 +18,8 @@ export interface Reach {
 /** Moves by gesture and hand, as `wave@l`. */
 export type Reaches = Readonly<Record<string, Reach>>
 
-/**
- * How far a hand may be moved, arm lengths: as far as the player still draws the arm well. Past it the
- * elbow shows a sleeve no one drew.
- */
-export const FARTHEST = 0.12
-
-/** The gestures whose hand can be moved. Not `chin`: moved at all, the player draws its fingers broken. */
-export const MOVABLE = ['wave', 'point', 'chest'] as const
+/** How far a hand may be moved, arm lengths, whichever way: as far as a `hold` step moves one along one of them. */
+export const FARTHEST = 0.25
 
 /** A hand held up, to be moved. */
 export interface Hand {
@@ -43,7 +37,7 @@ export function reachKey(gesture: string, side: Anime25DArmSide): string {
   return `${gesture}@${side.toLowerCase()}`
 }
 
-/** Whether `key` names a gesture's hand. One that cannot be moved here may have been elsewhere: it is kept. */
+/** Whether `key` names a gesture's hand. */
 export function isReachKey(key: string): boolean {
   return /^(?:wave|point|chest|chin)@[lr]$/.test(key)
 }
@@ -73,7 +67,7 @@ export function reachOf(hold: Hold): { key: string, reach: Reach } | null {
 
 /** The hands `held` has up that can be moved: those drawn with a model of the arm. */
 export function handsOf(playback: Playback, held: Pick<Held, 'gesture' | 'hand'>): Hand[] {
-  if (!(MOVABLE as readonly string[]).includes(held.gesture)) return []
+  if (held.gesture === 'rest') return []
   return (['L', 'R'] as const).flatMap(side => {
     if (held.hand !== 'both' && held.hand !== side) return []
     const layer = playback.layers.find(each => each.role === 'arm-variant' && each.side === side && each.armVariant?.gesture === held.gesture)
@@ -89,6 +83,18 @@ export function handsOf(playback: Playback, held: Pick<Held, 'gesture' | 'hand'>
       arm: model.upper + model.fore,
     }]
   })
+}
+
+/** Where `playback` itself holds the hand of `key` (docs/format.md §5.3.5 `held`); undefined as drawn. */
+export function heldOff(playback: Playback, key: string): Reach | undefined {
+  return playback.layers.find(({ role, side, armVariant }) => role === 'arm-variant' && armVariant?.held && (side === 'L' || side === 'R') && reachKey(armVariant.gesture, side) === key)?.armVariant?.held
+}
+
+/** What moves a hand on from `from` to `to`; undefined when they are one place. */
+export function between(from: Reach | undefined, to: Reach | undefined): Required<Reach> | undefined {
+  const by = (name: keyof Reach) => (to?.[name] ?? 0) - (from?.[name] ?? 0)
+  const move = { out: by('out'), up: by('up'), forward: by('forward'), swivel: by('swivel') }
+  return Object.values(move).some(value => value !== 0) ? move : undefined
 }
 
 /** Which way `out` goes on the picture. */

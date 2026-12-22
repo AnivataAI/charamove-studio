@@ -63,7 +63,8 @@ const zh = {
   siteUntold: '已断开，但没能通知站点：那段连接码还能用。请到站点「系统配置」里她的那一页移除它。',
   siteExposed: '这个站点没有用 https，连接码会不加密地传过去。只在信得过的网络里用。',
   siteLacks: (what: string) => `站点的版本还不支持这些改动：${what}。站点更新以后再存，改动会留在这台电脑上。`,
-  siteEdits: { remove: '去掉', recolor: '换色', tint: '染色', order: '前后', motion: '动法', add: '加件', assign: '分件', joint: '关节', replace: '补画', rename: '改名' } as Record<string, string>,
+  siteEdits: { remove: '去掉', recolor: '换色', tint: '染色', order: '前后', motion: '动法', add: '加件', assign: '分件', joint: '关节', replace: '补画', rename: '改名', region: '袖子跟着换色', hold: '手的位置' } as Record<string, string>,
+  siteNoSleeves: '站点的版本还不支持袖子跟着换色，这次存进去的袖子是原来的颜色。站点更新以后，再改一次颜色存一遍就会跟上。',
   siteRefused: (why: string) => `站点没有接受：${why}`,
   siteErrors: {
     'site-code': '这不是完整的连接码。它以站点地址开头，中间有一个 #，要整段复制。',
@@ -356,6 +357,8 @@ const zh = {
   // What went on
   draftLeft: '接着上次没保存的改动。不要的话点「放弃改动」。',
   draftNotKept: '这台电脑上存不下没保存的改动了，关掉之前记得保存',
+  sleeves: (name: string) => `${name}的袖子`,
+  sleevesFailed: '找袖子时出了错，这次袖子没有跟着换色。可以再试一次。',
   skipped: (name: string, reason: string) => `「${name}」没有改成：${reason}`,
   reasons: {
     'target-missing': '找不到这一件',
@@ -375,6 +378,8 @@ const zh = {
     'too-many-layers': '层太多了，加不进新的一层',
     'mask-empty': '涂的范围里没有那一层能分出来的像素',
     'too-many-pieces': '配件数量达到上限，再加不进了',
+    'old-version': '这个形象包的版本太旧，还不能这样改',
+    'no-model': '这个手势没有立体手臂，手挪不了',
   } as Record<string, string>,
   roles: {
     headwear: '头饰', earwear: '耳饰', neckwear: '颈饰', topwear: '上衣',
@@ -444,7 +449,8 @@ const ja: Copy = {
   siteUntold: '接続を切りましたが、サイトに伝えられませんでした。接続コードはまだ使えるので、サイトの「システム設定」にある彼女のページで外してください。',
   siteExposed: 'このサイトは https ではないため、接続コードは暗号化されずに送られます。信頼できるネットワークでだけ使ってください。',
   siteLacks: what => `サイトのバージョンがまだこの変更に対応していません：${what}。サイトを更新してから保存してください。変更はこのパソコンに残ります。`,
-  siteEdits: { remove: '外す', recolor: '色', tint: '染め', order: '前後', motion: '動き', add: '追加', assign: '切り分け', joint: '関節', replace: '描き直し', rename: '名前' },
+  siteEdits: { remove: '外す', recolor: '色', tint: '染め', order: '前後', motion: '動き', add: '追加', assign: '切り分け', joint: '関節', replace: '描き直し', rename: '名前', region: '袖の色', hold: '手の位置' },
+  siteNoSleeves: 'サイトのバージョンがまだ袖の色替えに対応していないため、保存した袖は元の色のままです。サイトの更新後に、もう一度色を変えて保存すると袖にも反映されます。',
   siteRefused: why => `サイトが受け付けませんでした：${why}`,
   siteErrors: {
     'site-code': '接続コードが途中で切れています。サイトのアドレスで始まり、途中に # が入ります。全部コピーしてください。',
@@ -727,6 +733,8 @@ const ja: Copy = {
   arrows: '矢印キー',
   draftLeft: '前回保存していない変更の続きです。不要なら「変更を破棄」を押してください。',
   draftNotKept: '未保存の変更をこのコンピュータに残せません。閉じる前に保存してください',
+  sleeves: name => `${name}の袖`,
+  sleevesFailed: '袖を探せなかったため、袖の色は変わっていません。もう一度試してください。',
   skipped: (name, reason) => `「${name}」は変えられませんでした：${reason}`,
   reasons: {
     'target-missing': 'このパーツが見つかりません',
@@ -746,6 +754,8 @@ const ja: Copy = {
     'too-many-layers': 'レイヤーが多すぎて、これ以上増やせません',
     'mask-empty': '塗った範囲にそのレイヤーから切り分けられるピクセルがありません',
     'too-many-pieces': 'パーツの数が上限に達しています',
+    'old-version': 'このフィギュアのバージョンが古く、この変更はできません',
+    'no-model': 'このしぐさには立体の腕がなく、手を動かせません',
   },
   roles: {
     headwear: '髪飾り', earwear: '耳飾り', neckwear: '首飾り', topwear: 'トップス',
@@ -812,7 +822,8 @@ const en: Copy = {
   siteUntold: 'Disconnected, but the site could not be told: the connection code still works. Remove it on her page in the site’s System Configuration.',
   siteExposed: 'This site does not use https, so the connection code is sent unencrypted. Use it only on a network you trust.',
   siteLacks: what => `The site’s version does not take these changes yet: ${what}. Save once the site is updated; they stay on this computer.`,
-  siteEdits: { remove: 'taking off', recolor: 'colour', tint: 'dye', order: 'order', motion: 'motion', add: 'adding', assign: 'splitting off', joint: 'joints', replace: 'redrawing', rename: 'names' },
+  siteEdits: { remove: 'taking off', recolor: 'colour', tint: 'dye', order: 'order', motion: 'motion', add: 'adding', assign: 'splitting off', joint: 'joints', replace: 'redrawing', rename: 'names', region: 'sleeve colours', hold: 'hand positions' },
+  siteNoSleeves: 'The site’s version cannot recolour sleeves yet, so the sleeves were saved in their old colour. Once the site is updated, change the colour again and save to bring them along.',
   siteRefused: why => `The site did not take it: ${why}`,
   siteErrors: {
     'site-code': 'This is not a whole connection code. It starts with the site’s address and has a # in it; copy all of it.',
@@ -1095,6 +1106,8 @@ const en: Copy = {
   arrows: 'arrows',
   draftLeft: 'Picking up the changes you did not save last time. Discard them if you do not want them.',
   draftNotKept: 'Unsaved changes can no longer be kept on this computer: save before closing',
+  sleeves: name => `The sleeves of ${name}`,
+  sleevesFailed: 'The sleeves could not be found, so they kept their colour. You can try again.',
   skipped: (name, reason) => `${name} was not changed: ${reason}`,
   reasons: {
     'target-missing': 'it is not in the figure',
@@ -1114,6 +1127,8 @@ const en: Copy = {
     'too-many-layers': 'too many layers to add another',
     'mask-empty': 'nothing of that layer is under what was painted',
     'too-many-pieces': 'too many pieces in the figure',
+    'old-version': 'the figure’s package is too old for this change',
+    'no-model': 'this gesture has no modelled arm, so its hand cannot be moved',
   },
   roles: {
     headwear: 'Headwear', earwear: 'Earring', neckwear: 'Neckwear', topwear: 'Top',

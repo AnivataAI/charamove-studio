@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { draftFrom, recordFrom } from './edits.ts'
-import { FARTHEST, handsOf, isReach, isReachKey, placeOf, reachTo, withReach } from './reach.ts'
+import { between, FARTHEST, handsOf, heldOff, isReach, isReachKey, placeOf, reachTo, withReach } from './reach.ts'
 
 const points = (wrist: [number, number], knuckle: [number, number]) => Array.from({ length: 21 }, (_, at) => (at === 9 ? knuckle : wrist))
 const arm = (side: 'L' | 'R', gesture: string, modelled = true) => ({
@@ -16,7 +16,7 @@ test('a hand up can be moved when its arm is modelled, and is taken by the middl
   assert.deepEqual([left.at, left.arm], [[120, 230], 1000])
   assert.deepEqual(handsOf(playback, { gesture: 'wave', hand: 'R' }).map(hand => hand.key), ['wave@r'])
   assert.deepEqual(handsOf(playback, { gesture: 'point', hand: 'R' }), [], 'raised in flat')
-  assert.deepEqual(handsOf(playback, { gesture: 'chin', hand: 'L' }), [], 'its fingers break')
+  assert.deepEqual(handsOf(playback, { gesture: 'chin', hand: 'L' }).map(hand => hand.key), ['chin@l'])
   assert.deepEqual(handsOf(playback, { gesture: 'rest', hand: 'both' }), [])
 })
 
@@ -59,4 +59,14 @@ test('a moved hand is a hold step, read back the same with what is not asked for
   assert.deepEqual(draftFrom(record, []), draft)
   const odd = { op: 'hold' as const, target: 'bow', side: 'L' as const, out: 0, up: 0 }
   assert.deepEqual(draftFrom({ ...record, steps: [odd] }, []), { changes: {}, unmatched: [odd] })
+})
+
+test('a package that holds a hand off itself is asked only for what is more than that', () => {
+  const held = { out: 0.05, up: 0, swivel: 0.2 }
+  const saved = { layers: playback.layers.map(layer => (layer.name === 'wave-L' ? { ...layer, armVariant: { ...layer.armVariant, held } } : layer)) }
+  assert.deepEqual(heldOff(saved, 'wave@l'), held)
+  assert.equal(heldOff(saved, 'wave@r'), undefined)
+  assert.equal(between(held, { ...held }), undefined)
+  assert.deepEqual(between(undefined, { out: 0.1, up: 0 }), { out: 0.1, up: 0, forward: 0, swivel: 0 })
+  assert.deepEqual(between(held, undefined), { out: -0.05, up: 0, forward: 0, swivel: -0.2 })
 })

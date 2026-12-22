@@ -2,8 +2,10 @@
 // changes made to them, and the edit record and player preview that draft is (docs/edit-record.md
 // in the player). No drawing and no I/O here.
 
-import type { Hold, Reaches } from './reach'
+import type { Hold, Reach, Reaches } from './reach'
 import type { Shape } from './shape'
+import type { Sleeve } from './sleeveMarks'
+import type { Rings } from './sleeves'
 import { holdOf, reachOf } from './reach.ts'
 
 export const EDITABLE_ROLES = ['headwear', 'earwear', 'neckwear', 'topwear', 'bottomwear', 'legwear', 'footwear', 'objects'] as const
@@ -21,7 +23,7 @@ interface PlaybackLayer {
   piece?: string
   side?: string | null
   /** A gesture's arm, hidden until she makes it. */
-  armVariant?: { gesture: string, model?: { upper: number, fore: number, hand: (readonly number[])[] } }
+  armVariant?: { gesture: string, model?: { upper: number, fore: number, hand: (readonly number[])[], handOutline?: Rings, skin?: readonly [number, number, number] }, held?: Reach }
   x?: number
   y?: number
   w?: number
@@ -210,11 +212,15 @@ export type Step =
   | { op: 'add', target: string, label: string, image: string, x: number, y: number, mount: string, above?: string, below?: string, motion?: Motion | null }
   | { op: 'assign', target: string, label?: string, from: string, mask: string, x: number, y: number, mount?: string }
   | { op: 'joint', target: string, x: number, y: number }
+  /** The pixels of an arm's picture that are the piece's: its sleeve, found when a record is made (./sleeveMarks.ts). */
+  | Region
   /** `target` is a gesture. */
   | ({ op: 'hold' } & Hold)
   /** `target` is a layer's name. */
   | { op: 'replace', target: string, of: string, image: string }
   | { op: 'rename', target: string, label: string }
+
+export interface Region { op: 'region', target: string, layer: string, mask: string, x: number, y: number }
 
 export interface EditRecord {
   recordVersion: 1
@@ -397,13 +403,15 @@ export function draftFrom(record: EditRecord | undefined, rows: readonly PieceRo
       draft.assigned = [...(draft.assigned ?? []), assigned]
       continue
     }
+    // A sleeve is found anew when a record is made; only one of what is not here stays as it was.
+    if (step.op === 'region' && targets.has(step.target) && rowOfLayer(rows, step.layer)?.arms) continue
     const drawn = step.op === 'replace' ? rowOfLayer(rows, step.target) : undefined
     if (step.op === 'replace' && drawn) {
       const change = (draft.changes[drawn.target] ??= {})
       change.redrawn = { ...change.redrawn, [step.target]: { of: step.of, image: step.image } }
       continue
     }
-    if (step.op === 'add' || step.op === 'joint' || step.op === 'hold' || step.op === 'replace' || !targets.has(step.target)) {
+    if (step.op === 'add' || step.op === 'joint' || step.op === 'hold' || step.op === 'region' || step.op === 'replace' || !targets.has(step.target)) {
       draft.unmatched.push(step)
       continue
     }
@@ -457,6 +465,12 @@ export function recordFrom(draft: Draft, rows: readonly PieceRow[], sourceMaster
   return { recordVersion: 1, basis: { sourceMasterAssetId }, steps: [...adds, ...assigns, ...orders, ...motions, ...renames, ...removes, ...redrawn, ...recolors, ...joints, ...reaches, ...draft.unmatched] }
 }
 
+/** `record` with the sleeves of what it recolours marked: after the pictures drawn over, before the colours (§4.11). */
+export function withRegions(record: EditRecord, regions: readonly Region[]): EditRecord {
+  const first = record.steps.findIndex(step => step.op === 'recolor')
+  return first < 0 ? record : { ...record, steps: [...record.steps.slice(0, first), ...regions, ...record.steps.slice(first)] }
+}
+
 /** The steps a layer drawn over comes after: what the package they make has in the layer is what is drawn on (§4.9). */
 export function groundOf(draft: Draft, rows: readonly PieceRow[], sourceMasterAssetId: string): EditRecord {
   const record = recordFrom({ ...draft, joints: undefined, reaches: undefined, unmatched: [] }, rows, sourceMasterAssetId)
@@ -464,13 +478,16 @@ export function groundOf(draft: Draft, rows: readonly PieceRow[], sourceMasterAs
 }
 
 /** What the player draws for a draft before it is saved (`Anime25DStage.previewEdits`). */
-export function previewFrom(draft: Draft, rows: readonly PieceRow[], selected: string | null) {
+export function previewFrom(draft: Draft, rows: readonly PieceRow[], selected: string | null, sleeves: readonly Sleeve[] = []) {
   const hidden: string[] = []
-  const recolor: ({ layers: string[] } & Recolor)[] = []
+  const recolor: ({ layers: string[], piece: string, marks?: Sleeve[] } & Recolor)[] = []
   for (const row of rows) {
     const change = draft.changes[row.target]
     if (change?.removed) hidden.push(...row.layers)
-    else if (isShift(change?.recolor)) recolor.push({ layers: row.layers, ...shiftOf(change.recolor) })
+    else if (isShift(change?.recolor)) {
+      const marks = sleeves.filter(sleeve => sleeve.target === row.target)
+      recolor.push({ layers: row.layers, piece: row.target, ...shiftOf(change.recolor), ...(marks.length > 0 ? { marks } : {}) })
+    }
   }
   const chosen = rows.find(row => row.target === selected)
   return { hidden, recolor, selected: chosen?.layers ?? [] }

@@ -19,7 +19,7 @@ import { useAddedPreview } from './addedPreview'
 import { AnchorMark } from './Anchor'
 import { Bench } from './Bench'
 import { AT_REST, driverOf, gesturesOf, heldWith, isAtRest, isPosed, lightOf, tourOf } from './looking'
-import { handsOf, placeOf, reachTo, withReach } from './reach'
+import { between, handsOf, heldOff, placeOf, reachTo, withReach } from './reach'
 import { lacking } from './accepted'
 import { AddPanel, pieceFromFigure, pieceFromPicture, PICTURES } from './AddPanel'
 import { BrushOverlay, BrushPanel, maskSize, RADIUS } from './Brush'
@@ -28,7 +28,7 @@ import { copy } from './copy'
 import { Dock } from './Dock'
 import { hasDraft, keepDraft, leftDraft, leftOnSite } from './drafts'
 import { takeOver } from './left'
-import { armRows, bodyReferences, draftFrom, groundOf, moved, named, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, shownLayers, withChange } from './edits'
+import { armRows, bodyReferences, draftFrom, groundOf, moved, named, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, shownLayers, withChange, withRegions } from './edits'
 import { HealthSheet } from './HealthSheet'
 import { ExportSheet } from './ExportSheet'
 import { FigureStage } from './FigureStage'
@@ -43,6 +43,7 @@ import { useLook } from './PieceThumb'
 import { keepPortrait, portraitOf } from './portraits'
 import { shaped } from './shape'
 import { ShortcutsSheet } from './ShortcutsSheet'
+import { regionsOf, useSleeves } from './sleeveMarks'
 import { nameOf, siteError, versionName } from './site'
 import { SiteSheet } from './SiteSheet'
 import { bodyOf, hasAnchors, placeMissing, skeletonOf } from './skeleton'
@@ -201,6 +202,8 @@ export function App({ host }: { host: StudioHost }) {
   const added = draft.added ?? []
   const chosen = rows.find(row => row.target === selected) ?? null
   const chosenAdded = added.find(piece => piece.target === selectedAdded) ?? null
+
+  const { sleeves, find: findSleeves } = useSleeves(host, opened?.editable ? opened.base : null, pieces, draft, selected)
 
   /** The latest draft, for work that ends after it may have changed. */
   const latest = useRef(draft)
@@ -380,25 +383,39 @@ export function App({ host }: { host: StudioHost }) {
   })
 
   /** What of `outcomes` was not done, by the piece it was for. */
-  const skipped = (outcomes: Outcome[], steps: Step[]): Message[] => outcomes.flatMap((outcome, index) => {
+  const skipped = (outcomes: Outcome[], steps: Step[]): Message[] => [...new Set(outcomes.flatMap((outcome, index) => {
     if (outcome.status !== 'skipped') return []
     const { op, target } = steps[index]
     const row = rows.find(row => row.target === target) ?? rowOfLayer(rows, target)
     const name = row ? rowName(row) : draft.added?.find(piece => piece.target === target)?.label ?? draft.assigned?.find(each => each.target === target)?.label ?? target
-    return [{ text: copy.skipped(name, copy.reasons[op === 'replace' && outcome.reason === 'target-missing' ? 'layer-missing' : outcome.reason] ?? outcome.reason), bad: true }]
-  })
+    return [copy.skipped(op === 'region' ? copy.sleeves(name) : name, copy.reasons[op === 'replace' && outcome.reason === 'target-missing' ? 'layer-missing' : outcome.reason] ?? outcome.reason)]
+  }))].map(text => ({ text, bad: true }))
 
-  /** The record of the draft once every picture asked for is drawn; null when that is what was saved. */
-  const recordNow = async () => {
+  /**
+   * The record of the draft once every picture asked for is drawn, and what is to be said of it; null when that is
+   * what was saved. The sleeves of what is recoloured are marked in it, unless what takes it does not know how (`takes`).
+   */
+  const recordNow = async (takes: readonly string[] | null) => {
     await reshape.settle()
     const now = latest.current
-    return opened?.editable && typeof sourceMasterAssetId === 'string' && !sameDraft(saved, now, rows) ? recordFrom(now, rows, sourceMasterAssetId) : null
+    if (!opened?.editable || typeof sourceMasterAssetId !== 'string' || sameDraft(saved, now, rows)) return null
+    const record = recordFrom(now, rows, sourceMasterAssetId)
+    const recoloured = new Set(record.steps.flatMap(step => (step.op === 'recolor' ? [step.target] : [])))
+    if (recoloured.size === 0) return { record, notes: [] }
+    try {
+      const found = (await findSleeves(now)).filter(sleeve => recoloured.has(sleeve.target))
+      if (found.length > 0 && takes && !takes.includes('region')) return { record, notes: [{ text: copy.siteNoSleeves, bad: true }] }
+      return { record: withRegions(record, await regionsOf(host, found)), notes: [] }
+    } catch {
+      return { record, notes: [{ text: copy.sleevesFailed, bad: true }] }
+    }
   }
 
   const save = () => run('saving', async () => {
-    const record = await recordNow()
-    if (!opened || !record) return null
-    const onSite = opened.figure.site !== undefined
+    const onSite = opened?.figure.site !== undefined
+    const made = await recordNow(onSite ? accepted.current : null)
+    if (!opened || !made) return null
+    const { record, notes } = made
     if (onSite && accepted.current) {
       const kinds = lacking(record.steps, accepted.current)
       if (kinds.length > 0) return setMessages([{ text: copy.siteLacks(kinds.map(kind => copy.siteEdits[kind] ?? kind).join(copy.comma)), bad: true }]), null
@@ -414,22 +431,23 @@ export function App({ host }: { host: StudioHost }) {
     if (onSite) keepOnSite(figure)
     else setFigures(await host.figures())
     const next = await show(figure, false)
-    const left = skipped(outcomes, record.steps)
+    const left = [...notes, ...skipped(outcomes, record.steps)]
     if (next) setLeftOut(all => ({ ...all, [next.shown.id]: left.map(message => message.text) }))
     setMessages([{ text: onSite ? copy.savedToSite : copy.saved(shownIndex(figure) + 1), good: true }, ...left])
     return next
   })
 
   const tryIt = () => run('trying', async () => {
-    const record = await recordNow()
-    if (!opened || !record) return
+    const asked = await recordNow(null)
+    if (!opened || !asked) return
+    const { record, notes } = asked
     const made = latest.current
     const tried = await host.tryEdits(opened.figure.key, record)
     const loaded = await load(host, tried.id)
     if (!sameDraft(made, latest.current, rows)) return URL.revokeObjectURL(loaded.atlasUrl)
     setTrial(loaded)
     setShowing('trial')
-    const left = skipped(tried.outcomes, record.steps)
+    const left = [...notes, ...skipped(tried.outcomes, record.steps)]
     setLeftOut(all => ({ ...all, [loaded.id]: left.map(message => message.text) }))
     setMessages(left)
   })
@@ -690,7 +708,7 @@ export function App({ host }: { host: StudioHost }) {
   /** What is looked over: the trial while it is shown, else the version. */
   const examined = opened && (showing === 'trial' && trial ? trial : opened.shown)
   const additions = useAddedPreview(host, draft.added, fail)
-  const preview = useMemo(() => (showing === 'draft' ? { ...previewFrom(draft, rows, null), added: additions } : null), [draft, rows, showing, additions])
+  const preview = useMemo(() => (showing === 'draft' ? { ...previewFrom(draft, rows, null, sleeves), added: additions } : null), [draft, rows, showing, additions, sleeves])
   const pickable = useCallback((layer: string) => rowOfLayer(rows, layer) !== undefined, [rows])
   const chosenLayers = useMemo(() => chosen ? shownLayers(chosen) : undefined, [chosen])
   const chosenLook = useLook(opened?.base.playback, opened?.base.atlasUrl, chosenLayers)
@@ -702,9 +720,9 @@ export function App({ host }: { host: StudioHost }) {
   const reaching = still ? [] : hands.flatMap(hand => {
     const kept = draft.reaches?.[hand.key]
     const reach = dragged?.key === hand.key ? dragged.reach && { ...kept, ...dragged.reach } : kept
-    // What is saved holds the hand where it was kept already: only what the drag adds is asked of it.
-    const by = showing === 'saved' ? { out: (reach?.out ?? 0) - (kept?.out ?? 0), up: (reach?.up ?? 0) - (kept?.up ?? 0) } : reach
-    return by && (by.out !== 0 || by.up !== 0) ? [{ hand, reach: by }] : []
+    // The package on the stage may hold the hand off itself: only what is more than that is asked of it.
+    const by = stagePackage && between(heldOff(stagePackage.playback, hand.key), reach)
+    return by ? [{ hand, by }] : []
   })
   const light = useMemo(() => lightOf(still ? AT_REST : held), [still, held])
   const later = Object.values(draft.changes).some(change => change.order || change.motion !== undefined || change.redrawn) || draft.assigned !== undefined || draft.joints !== undefined || added.some(piece => piece.motion)

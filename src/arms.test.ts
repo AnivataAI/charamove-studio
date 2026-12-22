@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { armRows, draftFrom, pieceRows, previewFrom, recordFrom, withChange } from './edits.ts'
+import { armRows, draftFrom, groundOf, pieceRows, previewFrom, recordFrom, sameDraft, withChange, withRegions } from './edits.ts'
 
 const playback = {
   version: 7,
@@ -32,4 +32,35 @@ test('an arm drawn over is a step for that picture alone, read back the same', (
   assert.deepEqual(record.steps, [{ op: 'replace', target: 'arm-variant-wave-left', ...drawn }])
   assert.deepEqual(draftFrom(record, rows), draft)
   assert.deepEqual(previewFrom(draft, rows, null), { hidden: [], recolor: [], selected: [] })
+})
+
+test('a recoloured garment takes its sleeve along: marked before the colour and after an arm drawn over, found anew each time', () => {
+  const playback = {
+    version: 9,
+    layers: [
+      { name: 'coat', role: 'topwear', piece: 'topwear:coat' },
+      { name: 'bow', role: 'neckwear', piece: 'neckwear:bow' },
+      { name: 'handwear-L', role: 'handwear', side: 'L' },
+    ],
+  }
+  const rows = [...pieceRows(playback), ...armRows(playback)]
+  const drawn = { of: 'a'.repeat(64), image: 'b'.repeat(64) }
+  const colour = { hue: 20, saturation: 0, lightness: 0 }
+  const draft = { changes: { 'topwear:coat': { recolor: colour }, 'neckwear:bow': { recolor: colour }, 'handwear@l': { redrawn: { 'handwear-L': drawn } } }, unmatched: [] }
+  const region = { op: 'region' as const, target: 'topwear:coat', layer: 'handwear-L', mask: 'c'.repeat(64), x: 3, y: 4 }
+  const record = withRegions(recordFrom(draft, rows, 'm'), [region])
+  assert.deepEqual(record.steps.map(step => step.op), ['replace', 'region', 'recolor', 'recolor'])
+  assert.deepEqual(draftFrom(record, rows), draft)
+  assert.ok(sameDraft(draftFrom(record, rows), draft, rows))
+  assert.deepEqual(groundOf(draft, rows, 'm').steps, [])
+  // One of a piece that is not here stays as it was.
+  const other = { ...region, target: 'topwear:gone' }
+  assert.deepEqual(draftFrom({ ...record, steps: [other] }, rows).unmatched, [other])
+  assert.deepEqual(withRegions(recordFrom({ changes: {}, unmatched: [] }, rows, 'm'), [region]).steps, [])
+
+  const sleeve = { target: 'topwear:coat', layer: 'handwear-L', mask: { width: 1, height: 1, pixels: new Uint8ClampedArray(4) }, x: 0, y: 0 }
+  assert.deepEqual(previewFrom(draft, rows, null, [sleeve]).recolor, [
+    { layers: ['coat'], piece: 'topwear:coat', ...colour, marks: [sleeve] },
+    { layers: ['bow'], piece: 'neckwear:bow', ...colour },
+  ])
 })

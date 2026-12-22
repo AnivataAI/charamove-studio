@@ -19,8 +19,8 @@ interface Props {
   preview: Anime25DEditPreview | null
   /** How she is held, over how she stands: a new object only when it changes. */
   pose: Partial<Anime25DDriver>
-  /** The hands held elsewhere than they were drawn. */
-  reaching: readonly { hand: Hand, reach: Reach }[]
+  /** The hands held elsewhere than the package holds them, and by how much. */
+  reaching: readonly { hand: Hand, by: Required<Reach> }[]
   /** The light on her; null is none. */
   light: FigureLight | null
   /** Goes up by one for each shake. */
@@ -254,8 +254,8 @@ function reachOut(stage: Anime25DStage<Anime25DBasicFigure>, reaching: Props['re
   for (const side of ['L', 'R'] as const) {
     const moved = reaching.find(each => each.hand.side === side)
     // Null until its arm is made, a while after the atlas is in.
-    const drawn = moved && stage.armGestureAim(side, moved.hand.gesture)
-    stage.aimArm(side, drawn ? { ...drawn, out: drawn.out + moved.reach.out, up: drawn.up + moved.reach.up, forward: drawn.forward + (moved.reach.forward ?? 0), swivel: (drawn.swivel ?? 0) + (moved.reach.swivel ?? 0) } : null)
+    const own = moved && stage.armGestureAim(side, moved.hand.gesture)
+    stage.aimArm(side, own ? { ...own, out: own.out + moved.by.out, up: own.up + moved.by.up, forward: own.forward + moved.by.forward, swivel: (own.swivel ?? 0) + moved.by.swivel } : null)
   }
 }
 
