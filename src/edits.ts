@@ -2,7 +2,9 @@
 // changes made to them, and the edit record and player preview that draft is (docs/edit-record.md
 // in the player). No drawing and no I/O here.
 
+import type { Reach, Reaches } from './reach'
 import type { Shape } from './shape'
+import { isReach, isReachKey } from './reach.ts'
 
 export const EDITABLE_ROLES = ['headwear', 'earwear', 'neckwear', 'topwear', 'bottomwear', 'legwear', 'footwear', 'objects'] as const
 export type EditableRole = (typeof EDITABLE_ROLES)[number]
@@ -19,7 +21,7 @@ interface PlaybackLayer {
   piece?: string
   side?: string | null
   /** A gesture's arm, hidden until she makes it. */
-  armVariant?: { gesture: string }
+  armVariant?: { gesture: string, model?: { upper: number, fore: number, hand: (readonly number[])[] } }
   x?: number
   y?: number
   w?: number
@@ -187,6 +189,8 @@ export interface Draft {
   assigned?: Assigned[]
   /** Where joints are put, by name: canvas pixels. */
   joints?: Record<string, [number, number]>
+  /** Where gestures hold her hands (./reach.ts). */
+  reaches?: Reaches
   unmatched: Step[]
 }
 
@@ -198,6 +202,8 @@ export type Step =
   | { op: 'add', target: string, label: string, image: string, x: number, y: number, mount: string, above?: string, below?: string, motion?: Motion | null }
   | { op: 'assign', target: string, label?: string, from: string, mask: string, x: number, y: number, mount?: string }
   | { op: 'joint', target: string, x: number, y: number }
+  /** `target` is a gesture's hand (./reach.ts). */
+  | ({ op: 'reach', target: string } & Reach)
   /** `target` is a layer's name. */
   | { op: 'replace', target: string, of: string, image: string }
   | { op: 'rename', target: string, label: string }
@@ -346,6 +352,10 @@ export function draftFrom(record: EditRecord | undefined, rows: readonly PieceRo
       draft.joints = { ...draft.joints, [step.target]: [step.x, step.y] }
       continue
     }
+    if (step.op === 'reach' && isReachKey(step.target) && isReach(step)) {
+      draft.reaches = { ...draft.reaches, [step.target]: { out: step.out, up: step.up } }
+      continue
+    }
     if (step.op === 'assign') {
       const { op: _, ...assigned } = step
       draft.assigned = [...(draft.assigned ?? []), assigned]
@@ -357,7 +367,7 @@ export function draftFrom(record: EditRecord | undefined, rows: readonly PieceRo
       change.redrawn = { ...change.redrawn, [step.target]: { of: step.of, image: step.image } }
       continue
     }
-    if (step.op === 'add' || step.op === 'joint' || step.op === 'replace' || !targets.has(step.target)) {
+    if (step.op === 'add' || step.op === 'joint' || step.op === 'reach' || step.op === 'replace' || !targets.has(step.target)) {
       draft.unmatched.push(step)
       continue
     }
@@ -407,12 +417,13 @@ export function recordFrom(draft: Draft, rows: readonly PieceRow[], sourceMaster
   // made to what they join.
   const assigns: Step[] = (draft.assigned ?? []).map(assigned => ({ op: 'assign', ...assigned }))
   const joints: Step[] = Object.entries(draft.joints ?? {}).map(([target, [x, y]]) => ({ op: 'joint', target, x, y }))
-  return { recordVersion: 1, basis: { sourceMasterAssetId }, steps: [...adds, ...assigns, ...orders, ...motions, ...renames, ...removes, ...redrawn, ...recolors, ...joints, ...draft.unmatched] }
+  const reaches: Step[] = Object.entries(draft.reaches ?? {}).map(([target, { out, up }]) => ({ op: 'reach', target, out, up }))
+  return { recordVersion: 1, basis: { sourceMasterAssetId }, steps: [...adds, ...assigns, ...orders, ...motions, ...renames, ...removes, ...redrawn, ...recolors, ...joints, ...reaches, ...draft.unmatched] }
 }
 
 /** The steps a layer drawn over comes after: what the package they make has in the layer is what is drawn on (§4.9). */
 export function groundOf(draft: Draft, rows: readonly PieceRow[], sourceMasterAssetId: string): EditRecord {
-  const record = recordFrom({ ...draft, joints: undefined, unmatched: [] }, rows, sourceMasterAssetId)
+  const record = recordFrom({ ...draft, joints: undefined, reaches: undefined, unmatched: [] }, rows, sourceMasterAssetId)
   return { ...record, steps: record.steps.filter(step => step.op !== 'replace' && step.op !== 'recolor') }
 }
 

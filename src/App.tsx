@@ -11,6 +11,7 @@ import type { Command } from './keys'
 import type { Point } from './skeleton'
 import type { SiteState } from './site'
 import type { Stroke } from './strokes'
+import type { Reach } from './reach'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
@@ -18,6 +19,7 @@ import { useAddedPreview } from './addedPreview'
 import { AnchorMark } from './Anchor'
 import { Bench } from './Bench'
 import { AT_REST, driverOf, gesturesOf, heldWith, isAtRest, isPosed, lightOf, tourOf } from './looking'
+import { handsOf, placeOf, reachTo, withReach } from './reach'
 import { lacking } from './accepted'
 import { AddPanel, pieceFromFigure, pieceFromPicture, PICTURES } from './AddPanel'
 import { BrushOverlay, BrushPanel, maskSize, RADIUS } from './Brush'
@@ -588,6 +590,12 @@ export function App({ host }: { host: StudioHost }) {
     return { ...draft, joints: Object.keys(joints).length > 0 ? joints : undefined }
   })
 
+  /** The hands held up that can be moved: on the draft, and on what is saved while the draft is the same. */
+  const reachable = showing === 'draft' || (showing === 'saved' && !dirty)
+  const hands = useMemo(() => opened && reachable ? handsOf(opened.base.playback, held) : [], [opened, reachable, held])
+  /** The hand being dragged, and where to: the draft is changed once it is let go. */
+  const [dragged, setDragged] = useState<{ key: string, reach: Reach | undefined } | null>(null)
+
   const splitOff = useRef<(() => void) | null>(null)
 
   const free = busy === null
@@ -685,13 +693,22 @@ export function App({ host }: { host: StudioHost }) {
   const still = (tool === 'brush' || tool === 'joint') && showing === 'draft'
   const posed = !still && isPosed(held)
   const pose = useMemo(() => driverOf(still ? AT_REST : held), [still, held])
+  const reaching = still ? [] : hands.flatMap(hand => {
+    const kept = draft.reaches?.[hand.key]
+    const reach = dragged?.key === hand.key ? dragged.reach : kept
+    // What is saved holds the hand where it was kept already: only what the drag adds is asked of it.
+    const by = showing === 'saved' ? { out: (reach?.out ?? 0) - (kept?.out ?? 0), up: (reach?.up ?? 0) - (kept?.up ?? 0) } : reach
+    return by && (by.out !== 0 || by.up !== 0) ? [{ hand, reach: by }] : []
+  })
   const light = useMemo(() => lightOf(still ? AT_REST : held), [still, held])
   const later = Object.values(draft.changes).some(change => change.order || change.motion !== undefined || change.redrawn) || draft.assigned !== undefined || draft.joints !== undefined || added.some(piece => piece.motion)
+  /** The hands to take hold of: those up, while she stands straight (they go with her body), nothing goes through her gestures and no tool is on her. */
+  const grips = usable && tool === 'pick' && tour.at === null && held.pose === 'rest' && held.headYaw === 0 ? hands : []
   const hint = showing === 'trial'
     ? copy.sayTrial
     : showing === 'saved'
-      ? dirty ? copy.saySaved : copy.sayNothing
-      : tool === 'brush' ? copy.sayBrush : tool === 'joint' ? copy.sayJoint : tool === 'add' ? copy.sayAdd : !dirty ? copy.sayNothing : later ? copy.sayLater : copy.sayDraft
+      ? dirty ? copy.saySaved : grips.length > 0 ? copy.sayReach : copy.sayNothing
+      : tool === 'brush' ? copy.sayBrush : tool === 'joint' ? copy.sayJoint : tool === 'add' ? copy.sayAdd : grips.length > 0 ? copy.sayReach : !dirty ? copy.sayNothing : later ? copy.sayLater : copy.sayDraft
 
   /** Where the chosen piece is: the figure's rest place, so only while the head is straight. */
   const marker = posed || !usable || showing === 'trial'
@@ -803,6 +820,7 @@ export function App({ host }: { host: StudioHost }) {
                 atlasUrl={stagePackage.atlasUrl}
                 preview={preview}
                 pose={pose}
+                reaching={reaching}
                 light={light}
                 shakes={shakes}
                 pickable={pickable}
@@ -827,7 +845,7 @@ export function App({ host }: { host: StudioHost }) {
                     // No portrait: its place stays empty.
                   }
                 }}
-                marks={(marker || hanging) && (
+                marks={(marker || hanging || grips.length > 0) && (
                   <>
                     {marker && (
                       <div
@@ -838,6 +856,20 @@ export function App({ host }: { host: StudioHost }) {
                       </div>
                     )}
                     {hanging && <AnchorMark size={size.exact} at={hanging.at} onMove={hanging.put} />}
+                    {grips.map(hand => (
+                      <AnchorMark
+                        key={hand.key}
+                        size={size.exact}
+                        at={placeOf(hand, draft.reaches?.[hand.key])}
+                        tip={copy.reachTip}
+                        onDrag={point => {
+                          const reach = point ? reachTo(hand, point) : undefined
+                          setDragged(point && { key: hand.key, reach })
+                          return placeOf(hand, reach)
+                        }}
+                        onMove={point => edit(draft => ({ ...draft, reaches: withReach(draft.reaches, hand.key, reachTo(hand, point)) }))}
+                      />
+                    ))}
                   </>
                 )}
                 overlay={tool === 'brush' && drawing
@@ -850,7 +882,7 @@ export function App({ host }: { host: StudioHost }) {
                 <Dock tool={tool} disabled={!free} unavailable={canJoint ? {} : { joint: copy.jointsNone }} onTool={take} />
               )}
               <div className="stage-foot" ref={drawer}>
-                {!still && benchOpen && <Bench held={held} gestures={gestures} stops={stops.length} touring={tour.at} onHold={held => { tour.stop(); setHeld(held) }} onShake={() => { tour.stop(); shake() }} onTour={tour.at === null ? tour.start : tour.stop} />}
+                {!still && benchOpen && <Bench held={held} gestures={gestures} stops={stops.length} touring={tour.at} onHold={held => { tour.stop(); setHeld(held) }} onShake={() => { tour.stop(); shake() }} onTour={tour.at === null ? tour.start : tour.stop} onPutBack={usable && hands.some(hand => draft.reaches?.[hand.key]) ? () => edit(draft => ({ ...draft, reaches: hands.reduce((reaches, hand) => withReach(reaches, hand.key, undefined), draft.reaches) })) : undefined} />}
                 <div className="float stage-bar">
                   {!still && (
                     <>

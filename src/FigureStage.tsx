@@ -6,6 +6,7 @@ import type { Anime25DEditPreview } from '@myriad-you/figure-player/workbench'
 import { Anime25DBasicDriving, Anime25DStage } from '@myriad-you/figure-player'
 import type { ReactNode } from 'react'
 import type { Playback } from './edits'
+import type { Hand, Reach } from './reach'
 import { useEffect, useRef, useState } from 'react'
 import { lightAtlasOf, shades } from './lightAtlas'
 import { shaken } from './looking'
@@ -18,6 +19,8 @@ interface Props {
   preview: Anime25DEditPreview | null
   /** How she is held, over how she stands: a new object only when it changes. */
   pose: Partial<Anime25DDriver>
+  /** The hands held elsewhere than they were drawn. */
+  reaching: readonly { hand: Hand, reach: Reach }[]
   /** The light on her; null is none. */
   light: FigureLight | null
   /** Goes up by one for each shake. */
@@ -47,7 +50,7 @@ const DRAG_START = 3
 /** How many frames are drawn before `onShown`: by then the figure has settled where it stands. */
 const SETTLED = 20
 
-export function FigureStage({ manifest, atlasUrl, preview, pose, light, shakes, pickable, onPick, onPickAddition, onMoveAddition, onError, overlay, marks, stands, onShown }: Props) {
+export function FigureStage({ manifest, atlasUrl, preview, pose, reaching, light, shakes, pickable, onPick, onPickAddition, onMoveAddition, onError, overlay, marks, stands, onShown }: Props) {
   /** Where the canvas is in its parent, for the overlay. */
   const [box, setBox] = useState<{ left: number, top: number, width: number, height: number } | null>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -65,8 +68,8 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, light, shakes, 
   const [swinging, setSwinging] = useState(false)
   /** The shakes there were when this stage was made, or since: only one more is a shake of this figure. */
   const counted = useRef(shakes)
-  const latest = useRef({ preview, pose, pickable, onPick, onPickAddition, onMoveAddition, onError, onShown })
-  latest.current = { preview, pose, pickable, onPick, onPickAddition, onMoveAddition, onError, onShown }
+  const latest = useRef({ preview, pose, reaching, pickable, onPick, onPickAddition, onMoveAddition, onError, onShown })
+  latest.current = { preview, pose, reaching, pickable, onPick, onPickAddition, onMoveAddition, onError, onShown }
   /** The piece being dragged: where the press was on the canvas, and where the piece was then. */
   const drag = useRef<{ name: string, from: { x: number, y: number }, at: { x: number, y: number }, client: { x: number, y: number }, moved: boolean, frame: number, to: { x: number, y: number } | null } | null>(null)
   /** Set when a drag ends, so the click that follows does not pick a layer. */
@@ -133,6 +136,7 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, light, shakes, 
           }
           driving.set({ ...restRef.current, ...(swung ?? latest.current.pose) })
         }
+        reachOut(stage, latest.current.reaching)
         stage.tick(Math.min(0.1, (now - last) / 1000))
         last = now
         drawn += 1
@@ -243,6 +247,16 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, light, shakes, 
       {overlay && box && <div className="stage-overlay" style={box}>{overlay}</div>}
     </div>
   )
+}
+
+/** Holds the hands of `reaching` where they are moved to; the others do what they are asked to. */
+function reachOut(stage: Anime25DStage<Anime25DBasicFigure>, reaching: Props['reaching']) {
+  for (const side of ['L', 'R'] as const) {
+    const moved = reaching.find(each => each.hand.side === side)
+    // Null until its arm is made, a while after the atlas is in.
+    const drawn = moved && stage.armGestureAim(side, moved.hand.gesture)
+    stage.aimArm(side, drawn ? { ...drawn, out: drawn.out + moved.reach.out, up: drawn.up + moved.reach.up } : null)
+  }
 }
 
 /** Puts `preview` on the stage; one it refuses (an addition it cannot draw) is told, not thrown. */
