@@ -255,7 +255,7 @@ function reachOut(stage: Anime25DStage<Anime25DBasicFigure>, reaching: Props['re
     const moved = reaching.find(each => each.hand.side === side)
     // Null until its arm is made, a while after the atlas is in.
     const drawn = moved && stage.armGestureAim(side, moved.hand.gesture)
-    stage.aimArm(side, drawn ? { ...drawn, out: drawn.out + moved.reach.out, up: drawn.up + moved.reach.up } : null)
+    stage.aimArm(side, drawn ? { ...drawn, out: drawn.out + moved.reach.out, up: drawn.up + moved.reach.up, forward: drawn.forward + (moved.reach.forward ?? 0), swivel: (drawn.swivel ?? 0) + (moved.reach.swivel ?? 0) } : null)
   }
 }
 

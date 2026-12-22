@@ -10,6 +10,9 @@ import type { Point } from './skeleton'
 export interface Reach {
   out: number
   up: number
+  /** Toward the viewer, and the elbow's turn (radians): not asked for here, kept as a record has them. */
+  forward?: number
+  swivel?: number
 }
 
 /** Moves by gesture and hand, as `wave@l`. */
@@ -40,14 +43,32 @@ export function reachKey(gesture: string, side: Anime25DArmSide): string {
   return `${gesture}@${side.toLowerCase()}`
 }
 
-/** Whether `key` names a gesture's hand that can be moved. */
+/** Whether `key` names a gesture's hand. One that cannot be moved here may have been elsewhere: it is kept. */
 export function isReachKey(key: string): boolean {
-  return MOVABLE.some(gesture => key === reachKey(gesture, 'L') || key === reachKey(gesture, 'R'))
+  return /^(?:wave|point|chest|chin)@[lr]$/.test(key)
 }
 
+/** The most a `hold` step moves a hand by each way (arm lengths), and turns its elbow (radians). */
+const MOST = { out: 0.25, up: 0.25, forward: 0.25, swivel: 0.5 }
+
 export function isReach(value: unknown): value is Reach {
-  const { out, up } = (value ?? {}) as Partial<Reach>
-  return Number.isFinite(out) && Number.isFinite(up) && Math.hypot(out!, up!) <= FARTHEST + 1e-6
+  const { out, up, forward = 0, swivel = 0 } = (value ?? {}) as Partial<Reach>
+  return Object.entries({ out, up, forward, swivel }).every(([name, by]) => Number.isFinite(by) && Math.abs(by!) <= MOST[name as keyof typeof MOST])
+}
+
+/** A `hold` step's fields (docs/edit-record.md), and back. */
+export type Hold = { target: string, side: Anime25DArmSide } & Reach
+
+export function holdOf(key: string, { out, up, forward, swivel }: Reach): Hold {
+  const [target, side] = key.split('@')
+  return { target, side: side === 'l' ? 'L' : 'R', out, up, ...(forward ? { forward } : {}), ...(swivel ? { swivel } : {}) }
+}
+
+/** What `hold` is kept by, and its move; null when it is none. */
+export function reachOf(hold: Hold): { key: string, reach: Reach } | null {
+  const key = reachKey(hold.target, hold.side)
+  const { target: _, side: __, ...reach } = holdOf(key, hold)
+  return isReachKey(key) && isReach(reach) ? { key, reach } : null
 }
 
 /** The hands `held` has up that can be moved: those drawn with a model of the arm. */
@@ -90,9 +111,9 @@ export function reachTo(hand: Hand, [x, y]: Point): Reach | undefined {
   return reach.out === 0 && reach.up === 0 ? undefined : reach
 }
 
-/** `reaches` with the hand of `key` moved by `reach`, or put back; undefined when none is left moved. */
+/** `reaches` with the hand of `key` moved by `reach` (what that does not say stays as it was), or put back; undefined when none is left moved. */
 export function withReach(reaches: Reaches | undefined, key: string, reach: Reach | undefined): Reaches | undefined {
-  const { [key]: _, ...rest } = reaches ?? {}
-  const next = reach ? { ...rest, [key]: reach } : rest
+  const { [key]: was, ...rest } = reaches ?? {}
+  const next = reach ? { ...rest, [key]: { ...was, ...reach } } : rest
   return Object.keys(next).length > 0 ? next : undefined
 }

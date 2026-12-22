@@ -701,7 +701,7 @@ export function App({ host }: { host: StudioHost }) {
   const pose = useMemo(() => driverOf(still ? AT_REST : held), [still, held])
   const reaching = still ? [] : hands.flatMap(hand => {
     const kept = draft.reaches?.[hand.key]
-    const reach = dragged?.key === hand.key ? dragged.reach : kept
+    const reach = dragged?.key === hand.key ? dragged.reach && { ...kept, ...dragged.reach } : kept
     // What is saved holds the hand where it was kept already: only what the drag adds is asked of it.
     const by = showing === 'saved' ? { out: (reach?.out ?? 0) - (kept?.out ?? 0), up: (reach?.up ?? 0) - (kept?.up ?? 0) } : reach
     return by && (by.out !== 0 || by.up !== 0) ? [{ hand, reach: by }] : []

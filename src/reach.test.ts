@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { draftFrom, recordFrom } from './edits.ts'
 import { FARTHEST, handsOf, isReach, isReachKey, placeOf, reachTo, withReach } from './reach.ts'
 
 const points = (wrist: [number, number], knuckle: [number, number]) => Array.from({ length: 21 }, (_, at) => (at === 9 ? knuckle : wrist))
@@ -43,6 +44,19 @@ test('moves are kept by gesture and hand; the last one put back leaves none', ()
   assert.deepEqual(two, { 'wave@l': { out: 0.05, up: 0 }, 'point@r': { out: 0, up: 0.02 } })
   assert.deepEqual(withReach(two, 'wave@l', undefined), { 'point@r': { out: 0, up: 0.02 } })
   assert.equal(withReach(one, 'wave@l', undefined), undefined)
-  assert.deepEqual(['wave@l', 'chest@r', 'chin@l', 'wave@L', 'wave'].map(isReachKey), [true, true, false, false, false])
-  assert.deepEqual([{ out: 0.1, up: 0 }, { out: 0.2, up: 0 }, { out: 'a', up: 0 }, null].map(isReach), [true, false, false, false])
+  assert.deepEqual(withReach({ 'wave@l': { out: 0, up: 0.1, forward: 0.1 } }, 'wave@l', { out: 0.05, up: 0 }), { 'wave@l': { out: 0.05, up: 0, forward: 0.1 } })
+  assert.deepEqual(['wave@l', 'chest@r', 'chin@l', 'wave@L', 'wave'].map(isReachKey), [true, true, true, false, false])
+  assert.deepEqual([{ out: 0.1, up: 0 }, { out: 0.3, up: 0 }, { out: 'a', up: 0 }, null].map(isReach), [true, false, false, false])
+})
+
+test('a moved hand is a hold step, read back the same with what is not asked for here; a wrong one is left as it was', () => {
+  const draft = { changes: {}, reaches: { 'wave@l': { out: 0.05, up: -0.03 }, 'chin@r': { out: 0.2, up: 0, forward: 0.1, swivel: -0.4 } }, unmatched: [] }
+  const record = recordFrom(draft, [], 'm')
+  assert.deepEqual(record.steps, [
+    { op: 'hold', target: 'wave', side: 'L', out: 0.05, up: -0.03 },
+    { op: 'hold', target: 'chin', side: 'R', out: 0.2, up: 0, forward: 0.1, swivel: -0.4 },
+  ])
+  assert.deepEqual(draftFrom(record, []), draft)
+  const odd = { op: 'hold' as const, target: 'bow', side: 'L' as const, out: 0, up: 0 }
+  assert.deepEqual(draftFrom({ ...record, steps: [odd] }, []), { changes: {}, unmatched: [odd] })
 })
