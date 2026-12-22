@@ -385,7 +385,9 @@ export function App({ host }: { host: StudioHost }) {
   /** What of `outcomes` was not done, by the piece it was for. */
   const skipped = (outcomes: Outcome[], steps: Step[]): Message[] => [...new Set(outcomes.flatMap((outcome, index) => {
     if (outcome.status !== 'skipped') return []
-    const { op, target } = steps[index]
+    const step = steps[index]
+    const { op, target } = step
+    if (step.op === 'hold') return [copy.skipped(`${copy.gestures[target] ?? target}（${copy.hands[step.side]}）`, copy.reasons[outcome.reason] ?? outcome.reason)]
     const row = rows.find(row => row.target === target) ?? rowOfLayer(rows, target)
     const name = row ? rowName(row) : draft.added?.find(piece => piece.target === target)?.label ?? draft.assigned?.find(each => each.target === target)?.label ?? target
     return [copy.skipped(op === 'region' ? copy.sleeves(name) : name, copy.reasons[op === 'replace' && outcome.reason === 'target-missing' ? 'layer-missing' : outcome.reason] ?? outcome.reason)]
@@ -728,6 +730,9 @@ export function App({ host }: { host: StudioHost }) {
   const later = Object.values(draft.changes).some(change => change.order || change.motion !== undefined || change.redrawn) || draft.assigned !== undefined || draft.joints !== undefined || added.some(piece => piece.motion)
   /** The hands to take hold of: those up, while she stands straight (they go with her body), nothing goes through her gestures and no tool is on her. */
   const grips = usable && tool === 'pick' && tour.at === null && held.pose === 'rest' && held.headYaw === 0 ? hands : []
+  // A hand let go of as its point went (a tool taken out, a save) is where the draft has it.
+  const noGrips = grips.length === 0
+  useEffect(() => { if (noGrips) setDragged(null) }, [noGrips])
   const hint = showing === 'trial'
     ? copy.sayTrial
     : showing === 'saved'

@@ -23,7 +23,7 @@ addEventListener('message', async ({ data }: MessageEvent<SleevesAsked>) => {
     const garments = data.garments.map(({ target, side, atlas: cuts }) => ({ target, side, colour: colourOf(cuts) }))
     /** Her skin, for the pictures that do not say it. */
     const skin = data.arms.find(arm => arm.skin)?.skin ?? (data.face && colourOf([data.face])) ?? FAIR
-    /** Whose the sleeve of each side is, by the first picture of that arm that shows one. */
+    /** Whose the sleeve of each side is, by the first picture of that arm. */
     const owners = new Map<string, string | undefined>()
     const found: Sleeve[] = []
     for (const { layer, side, atlas: at, redrawn, x, y, w, h, hand, skin: own } of data.arms) {
@@ -32,8 +32,8 @@ addEventListener('message', async ({ data }: MessageEvent<SleevesAsked>) => {
       const { width, height } = picture
       const sleeve = sleeveOf(picture, own ?? skin, hand.map(ring => ring.map(([px, py]) => [px * width / w, py * height / h])))
       const colour = middleColour(picture.data, sleeve)
-      if (!colour) continue
-      if (!owners.has(side)) owners.set(side, ownerOf(side, colour, garments))
+      // Hanging comes first: an arm bare there wears no sleeve held up, only what is on her wrist.
+      if (!owners.has(side)) owners.set(side, colour && ownerOf(side, colour, garments))
       const target = owners.get(side)
       if (target === undefined) continue
       // On the canvas's pixels, as a step places it.

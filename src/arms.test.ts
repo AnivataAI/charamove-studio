@@ -56,6 +56,9 @@ test('a recoloured garment takes its sleeve along: marked before the colour and 
   // One of a piece that is not here stays as it was.
   const other = { ...region, target: 'topwear:gone' }
   assert.deepEqual(draftFrom({ ...record, steps: [other] }, rows).unmatched, [other])
+  // So does a step of a kind that is not known yet.
+  const later = { op: 'later', target: 'topwear:coat' } as never
+  assert.deepEqual(draftFrom({ ...record, steps: [later] }, rows).unmatched, [later])
   assert.deepEqual(withRegions(recordFrom({ changes: {}, unmatched: [] }, rows, 'm'), [region]).steps, [])
 
   const sleeve = { target: 'topwear:coat', layer: 'handwear-L', mask: { width: 1, height: 1, pixels: new Uint8ClampedArray(4) }, x: 0, y: 0 }

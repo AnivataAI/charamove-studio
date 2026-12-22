@@ -174,29 +174,33 @@ export function sleeveOf({ width, height, data }: Picture, skin: Colour, hand: R
     if (lines[at]) bare[at] = 0
   }
   const patches = patchesOf(bare, width)
-  // With its hand known, bare arm goes on from it, or is a large patch (her other hand behind). Hanging, it is the
+  // With its hand known, bare arm goes on from it (a wrist's corner is small), or is a large patch (her other hand behind). Hanging, it is the
   // largest patch, as wide as an arm and not a trim, and what is below its top (fingers): a pale band is above it.
   const largest = patches.reduce<Patch | null>((most, patch) => (patch.pixels.length > (most?.pixels.length ?? 0) ? patch : most), null)
   const beside = grown(held, width, height, hand.length > 0 ? 1 : 0)
+  const hangsBare = hand.length === 0 && largest !== null && largest.pixels.length >= drawn * BARE && largest.wide >= width * WIDE
   for (const { pixels, middle } of patches) {
-    const touches = pixels.some(at => beside[at])
     const isBare = hand.length > 0
-      ? pixels.length >= drawn * (touches ? BARE / 5 : BARE)
-      : largest !== null && largest.pixels.length >= drawn * BARE && largest.wide >= width * WIDE && middle > largest.top
+      ? pixels.length >= drawn * BARE || pixels.some(at => beside[at])
+      : hangsBare && middle > largest.top
     if (isBare) for (const at of pixels) sleeve[at] = 0
   }
   // The lines on her skin go with it.
   const near = grown(bare.map((_, at) => (sleeve[at] || data[at * 4 + 3] < SOLID ? 0 : 1)), width, height, 2 * LINE)
   for (let at = 0; at < lines.length; at += 1) if (lines[at] && near[at]) sleeve[at] = 0
   // Scraps by themselves are not hers to wear: hair and cloth left between the fingers. Nor is what lies on her bare
-  // arm apart from the sleeve: a light on her skin, a bracelet, a glove.
+  // arm apart from the sleeve: a light on her skin, a bracelet, a glove. Hanging, a sleeve comes from above the bare arm.
   const skinned = new Uint8Array(bare.length)
   for (let at = 0; at < bare.length; at += 1) skinned[at] = bare[at] && !sleeve[at] ? 1 : 0
   const byBare = grown(skinned, width, height, 1)
   const worn = patchesOf(sleeve, width)
   const main = worn.reduce((most, { pixels }) => Math.max(most, pixels.length), 0)
-  for (const { pixels } of worn) {
-    if (pixels.length < drawn * SCRAP || (pixels.length < main && pixels.some(at => byBare[at]))) for (const at of pixels) sleeve[at] = 0
+  for (const { pixels, top, wide } of worn) {
+    const apart = pixels.length < main ? pixels.some(at => byBare[at]) : hangsBare && (top > largest.top || wide < width * WIDE)
+    if (pixels.length < drawn * SCRAP || apart) for (const at of pixels) sleeve[at] = 0
   }
+  // Its soft edge goes with it.
+  const edge = grown(sleeve, width, height, LINE)
+  for (let at = 0; at < sleeve.length; at += 1) if (edge[at] && data[at * 4 + 3] > 0 && data[at * 4 + 3] < SOLID) sleeve[at] = 1
   return sleeve
 }

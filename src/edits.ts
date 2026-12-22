@@ -422,6 +422,8 @@ export function draftFrom(record: EditRecord | undefined, rows: readonly PieceRo
     else if (step.op === 'recolor') change.recolor = shiftOf(step)
     else if (step.above !== undefined) change.order = { above: step.above }
     else if (step.below !== undefined) change.order = { below: step.below }
+    // Of a kind this does not know yet: kept as it is.
+    else draft.unmatched.push(step)
   }
   return draft
 }

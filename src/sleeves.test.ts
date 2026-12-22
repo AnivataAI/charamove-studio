@@ -56,3 +56,17 @@ test('what lies on her bare arm apart from the sleeve is not the sleeve; a hand 
   assert.deepEqual([mask[20], mask[65], mask[90]], [40, 0, 0])
   assert.deepEqual(rows(sleeveOf(arm((_, y) => (y < 60 ? LILAC : SKIN)), [253, 193, 196]))[80], 0)
 })
+
+test('a glove or a bracelet on a bare arm is no sleeve; a corner of the wrist by the hand is skin', () => {
+  assert.equal(sleeveOf(arm((_, y) => (y < 60 ? SKIN : WHITE)), SKIN).some(Boolean), false)
+  assert.equal(sleeveOf(arm((_, y) => (y >= 60 && y < 66 ? WHITE : SKIN)), SKIN).some(Boolean), false)
+  const corner = arm((x, y) => (y < 30 || (y < 32 && x < 3) ? SKIN : LILAC))
+  const mask = sleeveOf(corner, SKIN, [[[0, 0], [40, 0], [40, 26], [0, 26]]])
+  assert.deepEqual([mask[31 * 40 + 1], mask[31 * 40 + 10]], [0, 1])
+})
+
+test('the soft edge of a sleeve goes with it', () => {
+  const picture = arm(x => (x < 5 ? null : LILAC))
+  for (let y = 0; y < 100; y += 1) picture.data.set([...LILAC, 60], (y * 40 + 4) * 4)
+  assert.deepEqual([...sleeveOf(picture, SKIN).subarray(50 * 40 + 3, 50 * 40 + 6)], [0, 1, 1])
+})

@@ -358,7 +358,7 @@ const zh = {
   draftLeft: '接着上次没保存的改动。不要的话点「放弃改动」。',
   draftNotKept: '这台电脑上存不下没保存的改动了，关掉之前记得保存',
   sleeves: (name: string) => `${name}的袖子`,
-  sleevesFailed: '找袖子时出了错，这次袖子没有跟着换色。可以再试一次。',
+  sleevesFailed: '找袖子时出了错，这次袖子没有跟着换色。再改一次颜色就会重新找。',
   skipped: (name: string, reason: string) => `「${name}」没有改成：${reason}`,
   reasons: {
     'target-missing': '找不到这一件',
@@ -734,7 +734,7 @@ const ja: Copy = {
   draftLeft: '前回保存していない変更の続きです。不要なら「変更を破棄」を押してください。',
   draftNotKept: '未保存の変更をこのコンピュータに残せません。閉じる前に保存してください',
   sleeves: name => `${name}の袖`,
-  sleevesFailed: '袖を探せなかったため、袖の色は変わっていません。もう一度試してください。',
+  sleevesFailed: '袖を探せなかったため、袖の色は変わっていません。もう一度色を変えると探し直します。',
   skipped: (name, reason) => `「${name}」は変えられませんでした：${reason}`,
   reasons: {
     'target-missing': 'このパーツが見つかりません',
@@ -1107,7 +1107,7 @@ const en: Copy = {
   draftLeft: 'Picking up the changes you did not save last time. Discard them if you do not want them.',
   draftNotKept: 'Unsaved changes can no longer be kept on this computer: save before closing',
   sleeves: name => `The sleeves of ${name}`,
-  sleevesFailed: 'The sleeves could not be found, so they kept their colour. You can try again.',
+  sleevesFailed: 'The sleeves could not be found, so they kept their colour. Change the colour again to have them looked for anew.',
   skipped: (name, reason) => `${name} was not changed: ${reason}`,
   reasons: {
     'target-missing': 'it is not in the figure',
