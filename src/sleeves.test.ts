@@ -49,3 +49,10 @@ test('a scrap of something else between the fingers is not the sleeve', () => {
   const picture = arm((x, y) => (y < 30 ? (x >= 18 && x < 21 && y < 6 ? LILAC : y < 10 && x >= 15 && x < 24 ? null : SKIN) : LILAC))
   assert.deepEqual(rows(sleeveOf(picture, SKIN, [[[0, 0], [15, 0], [15, 10], [24, 10], [24, 0], [40, 0], [40, 30], [0, 30]]])).slice(0, 6), [0, 0, 0, 0, 0, 0])
 })
+
+test('what lies on her bare arm apart from the sleeve is not the sleeve; a hand paler than her face is a hand', () => {
+  const lit = arm((x, y) => (y < 40 ? LILAC : y >= 60 && y < 72 && x >= 10 && x < 30 ? WHITE : SKIN))
+  const mask = rows(sleeveOf(lit, SKIN))
+  assert.deepEqual([mask[20], mask[65], mask[90]], [40, 0, 0])
+  assert.deepEqual(rows(sleeveOf(arm((_, y) => (y < 60 ? LILAC : SKIN)), [253, 193, 196]))[80], 0)
+})

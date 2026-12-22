@@ -3,10 +3,7 @@
 import type { Rgb } from './colour'
 import type { Sleeve, SleevesAsked } from './sleeveMarks'
 import { middleColour, ownerOf } from './sleeveOwner'
-import { sleeveOf } from './sleeves'
-
-/** Her skin when nothing of the package says it. */
-const SKIN: Rgb = [253, 235, 231]
+import { FAIR, sleeveOf } from './sleeves'
 
 addEventListener('message', async ({ data }: MessageEvent<SleevesAsked>) => {
   try {
@@ -24,15 +21,16 @@ addEventListener('message', async ({ data }: MessageEvent<SleevesAsked>) => {
       return colours.length > 0 ? colours.slice(0, 3) as Rgb : undefined
     }
     const garments = data.garments.map(({ target, side, atlas: cuts }) => ({ target, side, colour: colourOf(cuts) }))
-    const skin = data.arms.find(arm => arm.skin)?.skin ?? (data.face && colourOf([data.face])) ?? SKIN
+    /** Her skin, for the pictures that do not say it. */
+    const skin = data.arms.find(arm => arm.skin)?.skin ?? (data.face && colourOf([data.face])) ?? FAIR
     /** Whose the sleeve of each side is, by the first picture of that arm that shows one. */
     const owners = new Map<string, string | undefined>()
     const found: Sleeve[] = []
-    for (const { layer, side, atlas: at, redrawn, x, y, w, h, hand } of data.arms) {
+    for (const { layer, side, atlas: at, redrawn, x, y, w, h, hand, skin: own } of data.arms) {
       const picture = redrawn ? new ImageData(redrawn.pixels as Uint8ClampedArray<ArrayBuffer>, redrawn.width, redrawn.height) : cut(at)
       if (!picture) continue
       const { width, height } = picture
-      const sleeve = sleeveOf(picture, skin, hand.map(ring => ring.map(([px, py]) => [px * width / w, py * height / h])))
+      const sleeve = sleeveOf(picture, own ?? skin, hand.map(ring => ring.map(([px, py]) => [px * width / w, py * height / h])))
       const colour = middleColour(picture.data, sleeve)
       if (!colour) continue
       if (!owners.has(side)) owners.set(side, ownerOf(side, colour, garments))

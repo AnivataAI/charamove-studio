@@ -23,6 +23,10 @@ const BARE = 0.015
 const WIDE = 0.08
 /** The most of a picture a patch of sleeve is that is only a scrap. */
 const SCRAP = 0.01
+/** Fair skin in the light, as it is drawn: a face with a blush or hair over it is pinker than the hands. */
+export const FAIR: Colour = [253, 235, 231]
+/** How bright (of 255) skin is that goes as pale as that. */
+const BRIGHT = 230
 /** How much darker (of 255) than its sides a line is. */
 const DARKER = 8
 
@@ -77,6 +81,12 @@ function hueOf(r: number, g: number, b: number): [number, number] {
 
 /** Whether a colour is `skin` in light or shade: a white cuff has no hue to speak of, a coloured one another. */
 function skinLike(skin: Colour): (r: number, g: number, b: number) => boolean {
+  const near = nearSkin(skin)
+  const fair = nearSkin(FAIR)
+  return Math.max(...skin) >= BRIGHT ? (r, g, b) => near(r, g, b) || fair(r, g, b) : near
+}
+
+function nearSkin(skin: Colour): (r: number, g: number, b: number) => boolean {
   const [hue, strength] = hueOf(...skin)
   const light = Math.max(...skin)
   return (r, g, b) => {
@@ -178,7 +188,15 @@ export function sleeveOf({ width, height, data }: Picture, skin: Colour, hand: R
   // The lines on her skin go with it.
   const near = grown(bare.map((_, at) => (sleeve[at] || data[at * 4 + 3] < SOLID ? 0 : 1)), width, height, 2 * LINE)
   for (let at = 0; at < lines.length; at += 1) if (lines[at] && near[at]) sleeve[at] = 0
-  // Scraps by themselves are not hers to wear: hair and cloth left between the fingers.
-  for (const { pixels } of patchesOf(sleeve, width)) if (pixels.length < drawn * SCRAP) for (const at of pixels) sleeve[at] = 0
+  // Scraps by themselves are not hers to wear: hair and cloth left between the fingers. Nor is what lies on her bare
+  // arm apart from the sleeve: a light on her skin, a bracelet, a glove.
+  const skinned = new Uint8Array(bare.length)
+  for (let at = 0; at < bare.length; at += 1) skinned[at] = bare[at] && !sleeve[at] ? 1 : 0
+  const byBare = grown(skinned, width, height, 1)
+  const worn = patchesOf(sleeve, width)
+  const main = worn.reduce((most, { pixels }) => Math.max(most, pixels.length), 0)
+  for (const { pixels } of worn) {
+    if (pixels.length < drawn * SCRAP || (pixels.length < main && pixels.some(at => byBare[at]))) for (const at of pixels) sleeve[at] = 0
+  }
   return sleeve
 }
