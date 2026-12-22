@@ -3,7 +3,8 @@
 // other, so it is taken hold of, moved and put on where it is seen.
 
 import type { Anime25DArmSide, Anime25DStage } from '@myriad-you/figure-player'
-import type { Added } from './edits'
+import type { Added, Playback } from './edits'
+import type { Held } from './looking'
 import type { Drawn, Shape } from './shape'
 import type { Point } from './skeleton'
 import { moved } from './edits.ts'
@@ -31,9 +32,12 @@ export const STEADY = 3
 
 const middleOf = ({ x, y, width, height }: Omit<Placed, 'mount'>): Point => [x + width / 2, y + height / 2]
 
-/** The arm `mount` is on, when it is up and drawn as a modelled one (a flat one carries nothing). */
+/** The arm `mount` is on. */
+const sideOf = (mount: string): Anime25DArmSide | null => (mount === 'handwear@l' ? 'L' : mount === 'handwear@r' ? 'R' : null)
+
+/** The arm `mount` is on, when it is up. */
 function raised(arms: Arms, mount: string): Anime25DArmSide | null {
-  const side = mount === 'handwear@l' ? 'L' : mount === 'handwear@r' ? 'R' : null
+  const side = sideOf(mount)
   return side && arms.raisedArmVariants()[side] !== null ? side : null
 }
 
@@ -58,6 +62,28 @@ export function seenOn(arms: Arms, piece: Placed, bone?: number): Seen | null {
     drawn: ([px, py]) => [at.x + a * (px - x) + c * (py - y), at.y + b * (px - x) + d * (py - y)],
     hanging: ([px, py]) => [x + (d * (px - at.x) - c * (py - at.y)) / whole, y + (a * (py - at.y) - b * (px - at.x)) / whole],
   }
+}
+
+/** Whether `piece` is worn on an arm the figure shows no more: a gesture drawn flat is up in its place, and what the arm wears went with it (docs/format.md §5.3.7). */
+export function gone(arms: Arms, piece: Placed): boolean {
+  const side = raised(arms, piece.mount)
+  return side !== null && arms.drawnPointOfWorn(side, ...middleOf(piece)) === null
+}
+
+/**
+ * Why `piece`, worn on a hand, is not to be seen with the arms as `held` has them: `flat`, the gesture up on that side
+ * has no model of the arm; `below`, the hand hangs out of the picture (`height`); `away`, so too, and no gesture there is
+ * would show it. Null when it is to be seen.
+ */
+export function outOfSight(playback: Playback, held: Pick<Held, 'gesture' | 'hand'>, piece: Placed, height: number): 'flat' | 'below' | 'away' | null {
+  const side = sideOf(piece.mount)
+  if (!side) return null
+  const gestures = playback.layers.filter(each => each.role === 'arm-variant' && each.side === side)
+  const up = held.gesture !== 'rest' && (held.hand === 'both' || held.hand === side)
+    && gestures.find(({ armVariant }) => armVariant?.gesture === held.gesture)
+  if (up) return up.armVariant?.model ? null : 'flat'
+  if (middleOf(piece)[1] < height) return null
+  return gestures.some(({ armVariant }) => armVariant?.model) ? 'below' : 'away'
 }
 
 /** How a piece looks on the picture: where its picture's middle is, and how far it is turned (degrees). */
