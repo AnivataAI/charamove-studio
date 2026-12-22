@@ -51,4 +51,5 @@ export default defineConfig({
   },
   server: { port: 5310, strictPort: true },
   build: { target: 'es2024' },
+  worker: { format: 'es' },
 })

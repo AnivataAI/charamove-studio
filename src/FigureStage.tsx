@@ -5,7 +5,9 @@ import type { Anime25DBasicFigure, Anime25DDriver, FigureLight } from '@myriad-y
 import type { Anime25DEditPreview } from '@myriad-you/figure-player/workbench'
 import { Anime25DBasicDriving, Anime25DStage } from '@myriad-you/figure-player'
 import type { ReactNode } from 'react'
+import type { Playback } from './edits'
 import { useEffect, useRef, useState } from 'react'
+import { lightAtlasOf, shades } from './lightAtlas'
 import { shaken } from './looking'
 
 interface Props {
@@ -51,6 +53,10 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, light, shakes, 
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const stageRef = useRef<Anime25DStage<Anime25DBasicFigure> | null>(null)
   const drivingRef = useRef<Anime25DBasicDriving | null>(null)
+  /** Settles once her atlas is in. */
+  const loadedRef = useRef<Promise<void> | null>(null)
+  /** The stage given its light atlas. */
+  const shadedRef = useRef<Anime25DStage<Anime25DBasicFigure> | null>(null)
   /** The driving as it is made, under every pose. */
   const restRef = useRef<Anime25DDriver | null>(null)
   /** When the shake going on began (`performance.now()`). */
@@ -112,7 +118,9 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, light, shakes, 
     drivingRef.current = driving
     restRef.current = { ...driving.target }
     fit()
-    stage.loadAtlas(atlasUrl).then(() => {
+    const loaded = stage.loadAtlas(atlasUrl)
+    loadedRef.current = loaded
+    loaded.then(() => {
       if (gone) return
       show(stage, latest.current.preview, latest.current.onError)
       let drawn = 0
@@ -142,6 +150,8 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, light, shakes, 
       observer.disconnect()
       stage.dispose()
       stageRef.current = null
+      loadedRef.current = null
+      shadedRef.current = null
       drivingRef.current = null
       shakenAt.current = null
       setSwinging(false)
@@ -151,6 +161,20 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, light, shakes, 
   useEffect(() => { if (stageRef.current) show(stageRef.current, preview, latest.current.onError) }, [preview])
   useEffect(() => { drivingRef.current?.set({ ...restRef.current, ...pose }) }, [pose, manifest, atlasUrl])
   useEffect(() => { stageRef.current?.setLight(light, { immediate: true }) }, [light, manifest, atlasUrl])
+  const shaded = shades(light)
+  useEffect(() => {
+    const stage = stageRef.current
+    if (!shaded || !stage || shadedRef.current === stage) return
+    let gone = false
+    // Hers only once her atlas is in: a package taken in starts without one. Until then, and when it cannot be made,
+    // the light goes by her outline alone.
+    Promise.all([lightAtlasOf(manifest.anime25dPlayback as Playback, atlasUrl), loadedRef.current]).then(([atlas]) => {
+      if (gone) return
+      stage.setLightAtlas(atlas)
+      shadedRef.current = stage
+    }).catch(() => {})
+    return () => { gone = true }
+  }, [shaded, manifest, atlasUrl])
   useEffect(() => {
     if (shakes === counted.current) return
     counted.current = shakes
