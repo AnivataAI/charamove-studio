@@ -26,11 +26,11 @@ addEventListener('message', async ({ data }: MessageEvent<SleevesAsked>) => {
     /** Whose the sleeve of each side is, by the first picture of that arm. */
     const owners = new Map<string, string | undefined>()
     const found: Sleeve[] = []
-    for (const { layer, side, atlas: at, redrawn, x, y, w, h, hand, skin: own } of data.arms) {
+    for (const { layer, side, hangs, atlas: at, redrawn, x, y, w, h, hand, skin: own } of data.arms) {
       const picture = redrawn ? new ImageData(redrawn.pixels as Uint8ClampedArray<ArrayBuffer>, redrawn.width, redrawn.height) : cut(at)
       if (!picture) continue
       const { width, height } = picture
-      const sleeve = sleeveOf(picture, own ?? skin, hand.map(ring => ring.map(([px, py]) => [px * width / w, py * height / h])))
+      const sleeve = sleeveOf(picture, own ?? skin, hand.map(ring => ring.map(([px, py]) => [px * width / w, py * height / h])), hangs)
       const colour = middleColour(picture.data, sleeve)
       // Hanging comes first: an arm bare there wears no sleeve held up, only what is on her wrist.
       if (!owners.has(side)) owners.set(side, colour && ownerOf(side, colour, garments))

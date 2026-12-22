@@ -152,9 +152,10 @@ function linesIn({ width, height, data }: Picture, within: Uint8Array): Uint8Arr
 
 /**
  * The sleeve in an arm's `picture`: 1 where it is. `hand` is the outline of its hand, on the picture's pixels, when
- * the package has one; `skin` the colour of hers. All zero when the arm is bare.
+ * the package has one; `skin` the colour of hers; `hangs`: the arm hangs, and is not held up for a gesture. All zero
+ * when the arm is bare.
  */
-export function sleeveOf({ width, height, data }: Picture, skin: Colour, hand: Rings = []): Uint8Array {
+export function sleeveOf({ width, height, data }: Picture, skin: Colour, hand: Rings = [], hangs = false): Uint8Array {
   const held = grown(fillRings(hand, width, height), width, height, hand.length > 0 ? LINE : 0)
   const isSkin = skinLike(skin)
   const sleeve = new Uint8Array(width * height)
@@ -178,11 +179,11 @@ export function sleeveOf({ width, height, data }: Picture, skin: Colour, hand: R
   // largest patch, as wide as an arm and not a trim, and what is below its top (fingers): a pale band is above it.
   const largest = patches.reduce<Patch | null>((most, patch) => (patch.pixels.length > (most?.pixels.length ?? 0) ? patch : most), null)
   const beside = grown(held, width, height, hand.length > 0 ? 1 : 0)
-  const hangsBare = hand.length === 0 && largest !== null && largest.pixels.length >= drawn * BARE && largest.wide >= width * WIDE
+  const showsBare = hand.length === 0 && largest !== null && largest.pixels.length >= drawn * BARE && largest.wide >= width * WIDE
   for (const { pixels, middle } of patches) {
     const isBare = hand.length > 0
       ? pixels.length >= drawn * BARE || pixels.some(at => beside[at])
-      : hangsBare && middle > largest.top
+      : showsBare && middle > largest.top
     if (isBare) for (const at of pixels) sleeve[at] = 0
   }
   // The lines on her skin go with it.
@@ -196,7 +197,7 @@ export function sleeveOf({ width, height, data }: Picture, skin: Colour, hand: R
   const worn = patchesOf(sleeve, width)
   const main = worn.reduce((most, { pixels }) => Math.max(most, pixels.length), 0)
   for (const { pixels, top, wide } of worn) {
-    const apart = pixels.length < main ? pixels.some(at => byBare[at]) : hangsBare && (top > largest.top || wide < width * WIDE)
+    const apart = pixels.length < main ? pixels.some(at => byBare[at]) : hangs && showsBare && (top > largest.top || wide < width * WIDE)
     if (pixels.length < drawn * SCRAP || apart) for (const at of pixels) sleeve[at] = 0
   }
   // Its soft edge goes with it.

@@ -24,6 +24,8 @@ export interface SleevesAsked {
   arms: {
     layer: string
     side: 'L' | 'R'
+    /** Hanging, not held up for a gesture. */
+    hangs: boolean
     atlas: Cut
     /** Drawn over: its new picture, as large as its cut. */
     redrawn?: { width: number, height: number, pixels: Uint8ClampedArray }
@@ -55,7 +57,7 @@ async function findSleeves(host: StudioHost, playback: Playback, atlasUrl: strin
     // A hand's own picture has what her arm's has, at the same place.
     if (!layer || hand || marked(layer)) return []
     const { atlas, x, y, w, h, armVariant } = layer
-    return [{ layer: name, side: row.side as 'L' | 'R', atlas, x, y, w, h, hand: armVariant?.model?.handOutline ?? [], skin: armVariant?.model?.skin as Rgb | undefined, ...(redrawn[name] ? { redrawn: await host.imagePixels(redrawn[name]) } : {}) }]
+    return [{ layer: name, side: row.side as 'L' | 'R', hangs: gesture === 'rest', atlas, x, y, w, h, hand: armVariant?.model?.handOutline ?? [], skin: armVariant?.model?.skin as Rgb | undefined, ...(redrawn[name] ? { redrawn: await host.imagePixels(redrawn[name]) } : {}) }]
   })))).flat()
   const garments = garmentRows.map(({ target, layers: own }) => ({ target, side: sideOf(target), atlas: own.flatMap(name => layers.get(name)?.atlas ?? []) }))
   if (arms.length === 0 || garments.length === 0) return []
