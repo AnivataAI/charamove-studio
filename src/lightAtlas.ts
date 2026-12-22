@@ -5,8 +5,8 @@
 import type { FigureLight } from '@myriad-you/figure-player'
 import type { Playback } from './edits'
 
-/** How many are kept: hers as saved, and as the trial made her. Each is as large as the atlas. */
-const KEPT = 2
+/** How many are kept: hers as saved, as the draft is made on, and as the trial made her. Each is as large as the atlas. */
+const KEPT = 3
 
 let kept: { url: string, atlas: Promise<ImageBitmap> }[] = []
 
@@ -34,7 +34,7 @@ async function make(playback: Playback, atlasUrl: string): Promise<ImageBitmap> 
   try {
     return await new Promise((resolve, reject) => {
       worker.onmessage = ({ data }: MessageEvent<ImageBitmap | null>) => data ? resolve(data) : reject(new Error('light atlas'))
-      worker.onerror = () => reject(new Error('light atlas'))
+      worker.onerror = worker.onmessageerror = () => reject(new Error('light atlas'))
       worker.postMessage({ picture, layers })
     })
   } finally {
