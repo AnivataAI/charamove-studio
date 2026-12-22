@@ -57,7 +57,7 @@ import type { Ground } from './redraw'
 import { heldIn, layerName, takeLayer, withLayer } from './redraw'
 import { keepTaken, layerOfFile } from './taken'
 import { useTour } from './useTour'
-import { finished, lookOf, putAt, STEADY, wornAs } from './worn'
+import { finished, lookOf, outOfSight, putAt, STEADY, wornAs } from './worn'
 
 /** A package as the page holds it. */
 type Loaded = ExportTarget
@@ -781,11 +781,12 @@ export function App({ host }: { host: StudioHost }) {
   // A hand let go of as its point went (a tool taken out, a save) is where the draft has it.
   const noGrips = grips.length === 0
   useEffect(() => { if (noGrips) setDragged(null) }, [noGrips])
+  const unseen = opened && chosenAdded && outOfSight(opened.base.playback, held, chosenAdded, size.exact.height)
   const hint = showing === 'trial'
     ? copy.sayTrial
     : showing === 'saved'
       ? dirty ? copy.saySaved : grips.length > 0 ? copy.sayReach : copy.sayNothing
-      : tool === 'brush' ? copy.sayBrush : tool === 'joint' ? copy.sayJoint : tool === 'add' ? (hands.length > 0 ? copy.sayAddRaised : copy.sayAdd) : grips.length > 0 ? copy.sayReach : !dirty ? copy.sayNothing : later ? copy.sayLater : copy.sayDraft
+      : tool === 'brush' ? copy.sayBrush : tool === 'joint' ? copy.sayJoint : tool === 'add' ? (unseen ? copy.sayUnseen[unseen] : hands.length > 0 ? copy.sayAddRaised : copy.sayAdd) : grips.length > 0 ? copy.sayReach : !dirty ? copy.sayNothing : later ? copy.sayLater : copy.sayDraft
 
   /** Where the chosen piece is: the figure's rest place, so only while the head is straight. */
   const marker = posed || !usable || showing === 'trial'

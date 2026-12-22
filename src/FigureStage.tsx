@@ -12,7 +12,7 @@ import type { RefObject } from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { lightAtlasOf, shades } from './lightAtlas'
 import { shaken } from './looking'
-import { seenOn } from './worn'
+import { gone, seenOn } from './worn'
 
 interface Props {
   /** The package's manifest, its playback inside. */
@@ -87,7 +87,9 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, reaching, light
     if (!point) return null
     for (let index = additions.length - 1; index >= 0; index -= 1) {
       const { name, image, mount, x, y } = additions[index]
-      const seen = seenOn(stageRef.current!, { mount: mount ?? '', x, y, width: image.width, height: image.height })
+      const piece = { mount: mount ?? '', x, y, width: image.width, height: image.height }
+      if (gone(stageRef.current!, piece)) continue
+      const seen = seenOn(stageRef.current!, piece)
       const [atX, atY] = seen ? seen.hanging([point.x, point.y]) : [point.x, point.y]
       const px = Math.floor(atX - x)
       const py = Math.floor(atY - y)

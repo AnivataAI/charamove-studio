@@ -1,17 +1,18 @@
-import type { Added } from './edits.ts'
+import type { Added, Playback } from './edits.ts'
 import type { Arms, Look } from './worn.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { arm3DWornHanging, arm3DWornNow } from '../player/src/arm3d/arm3dCarry.ts'
 import { boundsOf, shapeOf } from './shape.ts'
-import { finished, lookOf, putAt, seenOn, STEADY, wornAs } from './worn.ts'
+import { finished, gone, lookOf, outOfSight, putAt, seenOn, STEADY, wornAs } from './worn.ts'
 
 type P3 = [number, number, number]
 const at = (points: readonly (readonly [number, number])[]) => points.map(([x, y]): P3 => [x, y, 0])
-const HAND = [[114, 1815], [147, 1759], [177, 1706], [191, 1660], [212, 1619], [112, 1633], [102, 1591], [93, 1554], [74, 1511], [72, 1642], [65, 1597], [51, 1554], [25, 1514], [42, 1666], [25, 1623], [6, 1588], [-17, 1551], [16, 1703], [-3, 1672], [-27, 1648], [-57, 1628]] as const
-/** A bust's left arm as it hangs, and with the hand up: the upper arm all but as it was, the forearm turned about. */
-const HANGING = { s: [302, 942, 0] as P3, e: [190, 1435, 0] as P3, w: [95, 1853, 0] as P3, hand: at(HAND) }
-const UP = { s: [302, 942, 0] as P3, e: [240, 1400, 0] as P3, w: [205, 975, 0] as P3, hand: at(HAND.map(([x, y]) => [x + 110, y - 878] as const)) }
+const DOWN = [[74, 1889], [37, 1943], [4, 1994], [-14, 2038], [-38, 2078], [64, 2071], [70, 2114], [77, 2152], [92, 2195], [104, 2065], [107, 2111], [119, 2154], [142, 2196], [136, 2043], [149, 2088], [166, 2124], [186, 2162], [164, 2008], [181, 2041], [203, 2066], [231, 2088]] as const
+const RAISED = [[226, 922], [258, 865], [288, 812], [303, 766], [324, 725], [223, 739], [214, 697], [205, 660], [186, 618], [184, 749], [177, 703], [162, 660], [137, 620], [153, 772], [137, 729], [117, 694], [95, 657], [127, 809], [108, 778], [84, 754], [55, 734]] as const
+/** A bust's left arm as it hangs (its hand out of the picture), and as it waves. */
+const HANGING = { s: [302, 942, 0] as P3, e: [190, 1435, 0] as P3, w: [95, 1853, 0] as P3, hand: at(DOWN) }
+const UP = { s: [302, 942, 0] as P3, e: [141, 1382, 0] as P3, w: [207, 959, 0] as P3, hand: at(RAISED) }
 const PALM = 2
 
 function armsAt(up: 'wave' | null = 'wave'): Arms {
@@ -107,4 +108,34 @@ test('on nothing raised, or worn on the same thing, only what was asked is chang
   assert.equal(wornAs(armsAt(), hand, named), named)
   assert.equal(wornAs(armsAt(null), torso, hand), hand)
   assert.deepEqual(putAt(null, torso, { ...lookOf(null, torso), at: [50, 65] }), added('torso', 50, 65))
+})
+
+test('what a hand wears is not to be had while a gesture drawn flat is up in its place', () => {
+  const flat = { ...armsAt(), drawnPointOfWorn: () => null }
+  assert.equal(gone(flat, added('handwear@l', 190, 1500)), true)
+  assert.equal(gone(flat, added('handwear@r', 190, 1500)), false, 'the hand that is down')
+  assert.equal(gone(flat, added('torso', 190, 1500)), false)
+  assert.equal(gone(armsAt(), added('handwear@l', 190, 1500)), false)
+  assert.equal(gone(armsAt(null), added('handwear@l', 190, 1500)), false)
+})
+
+test('it is told why what a hand wears is not seen', () => {
+  const model = { upper: 1, fore: 1, hand: [] }
+  const playback: Playback = { layers: [
+    { name: 'a', role: 'arm-variant', side: 'L', armVariant: { gesture: 'wave' } },
+    { name: 'b', role: 'arm-variant', side: 'L', armVariant: { gesture: 'point', model } },
+    { name: 'c', role: 'arm-variant', side: 'R', armVariant: { gesture: 'point' } },
+  ] }
+  const why = (gesture: 'rest' | 'wave' | 'point', hand: 'L' | 'R' | 'both', piece: Added) => outOfSight(playback, { gesture, hand }, piece, 1800)
+  const palm = added('handwear@l', 98, 1967)
+  const sleeve = added('handwear@l', 190, 1500)
+  assert.equal(why('rest', 'both', palm), 'below')
+  assert.equal(why('rest', 'both', sleeve), null)
+  assert.equal(why('wave', 'both', sleeve), 'flat')
+  assert.equal(why('point', 'L', palm), null)
+  assert.equal(why('wave', 'R', sleeve), null, 'the other hand is up')
+  assert.equal(why('wave', 'R', palm), 'below')
+  assert.equal(why('rest', 'both', added('torso', 98, 1967)), null)
+  assert.equal(why('point', 'both', added('handwear@r', 1000, 1500)), 'flat', 'its own side')
+  assert.equal(why('rest', 'both', added('handwear@r', 1000, 1967)), 'away', 'no gesture would show it')
 })
