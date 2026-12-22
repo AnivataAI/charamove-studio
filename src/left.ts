@@ -2,6 +2,7 @@
 
 import type { Draft, PieceRow } from './edits.ts'
 import { JOINTS, recordFrom, sameDraft } from './edits.ts'
+import { isReach, isReachKey } from './reach.ts'
 
 /** A draft on a figure of the site's: the package it was made looking at, and the picture that was made from. */
 export interface Left {
@@ -16,6 +17,13 @@ function keptJoints(joints: unknown): Pick<Draft, 'joints'> {
   const found = Object.entries(joints).filter(([name, point]) =>
     JOINTS.includes(name) && Array.isArray(point) && point.length === 2 && point.every(value => typeof value === 'number' && Number.isFinite(value)))
   return found.length > 0 ? { joints: Object.fromEntries(found) as Record<string, [number, number]> } : {}
+}
+
+/** Hands a kept draft moves, those of gestures that can be, no farther than they may go. */
+function keptReaches(reaches: unknown): Pick<Draft, 'reaches'> {
+  if (typeof reaches !== 'object' || reaches === null) return {}
+  const found = Object.entries(reaches).filter(([key, reach]) => isReachKey(key) && isReach(reach))
+  return found.length > 0 ? { reaches: Object.fromEntries(found) } : {}
 }
 
 /** Pixels a kept draft moves, those that read as an `assign` step's fields. */
@@ -40,6 +48,7 @@ export function readDraft(kept: unknown, rows: readonly PieceRow[]): { draft: Dr
     ...(Array.isArray(found.added) && found.added.length > 0 ? { added: found.added } : {}),
     ...keptAssigned(found.assigned),
     ...keptJoints(found.joints),
+    ...keptReaches(found.reaches),
     unmatched: found.unmatched,
   }
   try {

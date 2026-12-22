@@ -5,7 +5,7 @@ import { Button, Link, Segments } from './controls'
 import { copy } from './copy'
 import { AT_REST, canGesture, FACES, GESTURES, handFor, HANDS, isAtRest, LIGHTS, MOUTHS, POSES } from './looking'
 
-export function Bench({ held, gestures, stops, touring, onHold, onShake, onTour }: {
+export function Bench({ held, gestures, stops, touring, onHold, onShake, onTour, onPutBack }: {
   held: Held
   /** What her hands were drawn doing. */
   gestures: Gestures
@@ -16,6 +16,8 @@ export function Bench({ held, gestures, stops, touring, onHold, onShake, onTour 
   onHold: (held: Held) => void
   onShake: () => void
   onTour: () => void
+  /** Puts the hands held up back where they were drawn; none when they are there. */
+  onPutBack?: () => void
 }) {
   const hold = (next: Partial<Held>) => onHold({ ...held, ...next })
   const made = GESTURES.filter(gesture => handFor(gestures, gesture, 'both'))
@@ -56,6 +58,7 @@ export function Bench({ held, gestures, stops, touring, onHold, onShake, onTour 
           <input type="checkbox" className="check" checked={held.wind} onChange={event => hold({ wind: event.target.checked })} />
           <span>{copy.wind}</span>
         </label>
+        {onPutBack && <Link onClick={onPutBack}>{copy.reachBack}</Link>}
         {!isAtRest(held) && touring === null && <Link onClick={() => onHold(AT_REST)}>{copy.benchRest}</Link>}
       </div>
     </div>

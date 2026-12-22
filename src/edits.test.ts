@@ -103,7 +103,7 @@ test('the preview hides what is off, shifts what is recoloured and marks the cho
   draft = withChange(draft, 'earwear:birdcage@l', { removed: true, recolor: { hue: 90, saturation: 0, lightness: 0 } })
   assert.deepEqual(previewFrom(draft, rows, 'topwear:bow'), {
     hidden: ['earwear:birdcage@l'],
-    recolor: [{ layers: ['topwear:cardigan', 'topwear:cardigan.lining'], hue: 30, saturation: 10, lightness: 0 }],
+    recolor: [{ layers: ['topwear:cardigan', 'topwear:cardigan.lining'], piece: 'topwear:cardigan', hue: 30, saturation: 10, lightness: 0 }],
     selected: ['topwear:bow'],
   })
 })
@@ -245,7 +245,7 @@ test('a dye goes with the colour change, only when it does something', () => {
   const tint = { color: '#e6a0b4', strength: 80 }
   const steps = recordFrom(dyed(tint), rows, 'm').steps
   assert.deepEqual(steps, [{ op: 'recolor', target, hue: 0, saturation: 0, lightness: 0, tint }])
-  assert.deepEqual(previewFrom(dyed(tint), rows, null).recolor, [{ layers: rows[0].layers, hue: 0, saturation: 0, lightness: 0, tint }])
+  assert.deepEqual(previewFrom(dyed(tint), rows, null).recolor, [{ layers: rows[0].layers, piece: target, hue: 0, saturation: 0, lightness: 0, tint }])
   assert.deepEqual(draftFrom({ recordVersion: 1, basis: { sourceMasterAssetId: 'm' }, steps }, rows), dyed(tint))
   assert.deepEqual(dyed({ ...tint, strength: 0 }).changes, {})
   // No dye: the field is left out, not undefined (the player takes it as it is given).

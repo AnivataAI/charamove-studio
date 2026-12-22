@@ -11,6 +11,7 @@ import type { Command } from './keys'
 import type { Point } from './skeleton'
 import type { SiteState } from './site'
 import type { Stroke } from './strokes'
+import type { Reach } from './reach'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
@@ -18,6 +19,7 @@ import { useAddedPreview } from './addedPreview'
 import { AnchorMark } from './Anchor'
 import { Bench } from './Bench'
 import { AT_REST, driverOf, gesturesOf, heldWith, isAtRest, isPosed, lightOf, tourOf } from './looking'
+import { between, handsOf, heldOff, placeOf, reachTo, withReach } from './reach'
 import { lacking } from './accepted'
 import { AddPanel, pieceFromFigure, pieceFromPicture, PICTURES } from './AddPanel'
 import { BrushOverlay, BrushPanel, maskSize, RADIUS } from './Brush'
@@ -26,7 +28,7 @@ import { copy } from './copy'
 import { Dock } from './Dock'
 import { hasDraft, keepDraft, leftDraft, leftOnSite } from './drafts'
 import { takeOver } from './left'
-import { bodyReferences, draftFrom, groundOf, moved, named, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, withChange } from './edits'
+import { armRows, bodyReferences, draftFrom, groundOf, moved, named, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, shownLayers, withChange, withRegions } from './edits'
 import { HealthSheet } from './HealthSheet'
 import { ExportSheet } from './ExportSheet'
 import { FigureStage } from './FigureStage'
@@ -41,6 +43,7 @@ import { useLook } from './PieceThumb'
 import { keepPortrait, portraitOf } from './portraits'
 import { shaped } from './shape'
 import { ShortcutsSheet } from './ShortcutsSheet'
+import { regionsOf, useSleeves } from './sleeveMarks'
 import { nameOf, siteError, versionName } from './site'
 import { SiteSheet } from './SiteSheet'
 import { bodyOf, hasAnchors, placeMissing, skeletonOf } from './skeleton'
@@ -102,6 +105,11 @@ function dropKind(path: string): 'package' | 'picture' {
   const extension = name.includes('.') ? name.split('.').pop()!.toLowerCase() : ''
   // The atlas by its own name, as the shell takes it.
   return PICTURES.includes(extension) && name !== 'atlas.png' ? 'picture' : 'package'
+}
+
+/** What may be changed: her pieces, and the pictures of her arms. */
+function changeable(playback: Playback): PieceRow[] {
+  return [...pieceRows(playback), ...armRows(playback)]
 }
 
 export function App({ host }: { host: StudioHost }) {
@@ -182,7 +190,7 @@ export function App({ host }: { host: StudioHost }) {
     for (const url of new Set([opened?.shown.atlasUrl, opened?.base.atlasUrl])) if (url) URL.revokeObjectURL(url)
   }, [opened])
 
-  const pieces = useMemo(() => (opened ? pieceRows(opened.base.playback) : []), [opened])
+  const pieces = useMemo(() => (opened ? changeable(opened.base.playback) : []), [opened])
   const skeleton = useMemo(() => (opened ? skeletonOf(opened.base.playback) : {}), [opened])
   const size = useMemo(() => maskSize(opened?.base.playback ?? { layers: [] }), [opened])
   const saved = useMemo(() => draftFrom(opened?.shown.playback.editRecord, pieces), [opened, pieces])
@@ -194,6 +202,8 @@ export function App({ host }: { host: StudioHost }) {
   const added = draft.added ?? []
   const chosen = rows.find(row => row.target === selected) ?? null
   const chosenAdded = added.find(piece => piece.target === selectedAdded) ?? null
+
+  const { sleeves, find: findSleeves } = useSleeves(host, opened?.editable ? opened.base : null, pieces, draft, selected)
 
   /** The latest draft, for work that ends after it may have changed. */
   const latest = useRef(draft)
@@ -243,7 +253,7 @@ export function App({ host }: { host: StudioHost }) {
       }
     }
     const next: Open = { figure, shown, base, editable: baseId !== null }
-    const baseRows = pieceRows(base.playback)
+    const baseRows = changeable(base.playback)
     const saved = draftFrom(shown.playback.editRecord, baseRows)
     const same = opened?.figure.key === figure.key && opened.base.id === base.id
     let left: Draft | null = null
@@ -373,25 +383,41 @@ export function App({ host }: { host: StudioHost }) {
   })
 
   /** What of `outcomes` was not done, by the piece it was for. */
-  const skipped = (outcomes: Outcome[], steps: Step[]): Message[] => outcomes.flatMap((outcome, index) => {
+  const skipped = (outcomes: Outcome[], steps: Step[]): Message[] => [...new Set(outcomes.flatMap((outcome, index) => {
     if (outcome.status !== 'skipped') return []
-    const { op, target } = steps[index]
+    const step = steps[index]
+    const { op, target } = step
+    if (step.op === 'hold') return [copy.skipped(`${copy.gestures[target] ?? target}（${copy.hands[step.side]}）`, copy.reasons[outcome.reason] ?? outcome.reason)]
     const row = rows.find(row => row.target === target) ?? rowOfLayer(rows, target)
     const name = row ? rowName(row) : draft.added?.find(piece => piece.target === target)?.label ?? draft.assigned?.find(each => each.target === target)?.label ?? target
-    return [{ text: copy.skipped(name, copy.reasons[op === 'replace' && outcome.reason === 'target-missing' ? 'layer-missing' : outcome.reason] ?? outcome.reason), bad: true }]
-  })
+    return [copy.skipped(op === 'region' ? copy.sleeves(name) : name, copy.reasons[op === 'replace' && outcome.reason === 'target-missing' ? 'layer-missing' : outcome.reason] ?? outcome.reason)]
+  }))].map(text => ({ text, bad: true }))
 
-  /** The record of the draft once every picture asked for is drawn; null when that is what was saved. */
-  const recordNow = async () => {
+  /**
+   * The record of the draft once every picture asked for is drawn, and what is to be said of it; null when that is
+   * what was saved. The sleeves of what is recoloured are marked in it, unless what takes it does not know how (`takes`).
+   */
+  const recordNow = async (takes: readonly string[] | null) => {
     await reshape.settle()
     const now = latest.current
-    return opened?.editable && typeof sourceMasterAssetId === 'string' && !sameDraft(saved, now, rows) ? recordFrom(now, rows, sourceMasterAssetId) : null
+    if (!opened?.editable || typeof sourceMasterAssetId !== 'string' || sameDraft(saved, now, rows)) return null
+    const record = recordFrom(now, rows, sourceMasterAssetId)
+    const recoloured = new Set(record.steps.flatMap(step => (step.op === 'recolor' ? [step.target] : [])))
+    if (recoloured.size === 0) return { record, notes: [] }
+    try {
+      const found = (await findSleeves(now)).filter(sleeve => recoloured.has(sleeve.target))
+      if (found.length > 0 && takes && !takes.includes('region')) return { record, notes: [{ text: copy.siteNoSleeves, bad: true }] }
+      return { record: withRegions(record, await regionsOf(host, found)), notes: [] }
+    } catch {
+      return { record, notes: [{ text: copy.sleevesFailed, bad: true }] }
+    }
   }
 
   const save = () => run('saving', async () => {
-    const record = await recordNow()
-    if (!opened || !record) return null
-    const onSite = opened.figure.site !== undefined
+    const onSite = opened?.figure.site !== undefined
+    const made = await recordNow(onSite ? accepted.current : null)
+    if (!opened || !made) return null
+    const { record, notes } = made
     if (onSite && accepted.current) {
       const kinds = lacking(record.steps, accepted.current)
       if (kinds.length > 0) return setMessages([{ text: copy.siteLacks(kinds.map(kind => copy.siteEdits[kind] ?? kind).join(copy.comma)), bad: true }]), null
@@ -407,22 +433,23 @@ export function App({ host }: { host: StudioHost }) {
     if (onSite) keepOnSite(figure)
     else setFigures(await host.figures())
     const next = await show(figure, false)
-    const left = skipped(outcomes, record.steps)
+    const left = [...notes, ...skipped(outcomes, record.steps)]
     if (next) setLeftOut(all => ({ ...all, [next.shown.id]: left.map(message => message.text) }))
     setMessages([{ text: onSite ? copy.savedToSite : copy.saved(shownIndex(figure) + 1), good: true }, ...left])
     return next
   })
 
   const tryIt = () => run('trying', async () => {
-    const record = await recordNow()
-    if (!opened || !record) return
+    const asked = await recordNow(null)
+    if (!opened || !asked) return
+    const { record, notes } = asked
     const made = latest.current
     const tried = await host.tryEdits(opened.figure.key, record)
     const loaded = await load(host, tried.id)
     if (!sameDraft(made, latest.current, rows)) return URL.revokeObjectURL(loaded.atlasUrl)
     setTrial(loaded)
     setShowing('trial')
-    const left = skipped(tried.outcomes, record.steps)
+    const left = [...notes, ...skipped(tried.outcomes, record.steps)]
     setLeftOut(all => ({ ...all, [loaded.id]: left.map(message => message.text) }))
     setMessages(left)
   })
@@ -588,6 +615,12 @@ export function App({ host }: { host: StudioHost }) {
     return { ...draft, joints: Object.keys(joints).length > 0 ? joints : undefined }
   })
 
+  /** The hands held up that can be moved: on the draft, and on what is saved while the draft is the same. */
+  const reachable = showing === 'draft' || (showing === 'saved' && !dirty)
+  const hands = useMemo(() => opened && reachable ? handsOf(opened.base.playback, held) : [], [opened, reachable, held])
+  /** The hand being dragged, and where to: the draft is changed once it is let go. */
+  const [dragged, setDragged] = useState<{ key: string, reach: Reach | undefined } | null>(null)
+
   const splitOff = useRef<(() => void) | null>(null)
 
   const free = busy === null
@@ -677,21 +710,34 @@ export function App({ host }: { host: StudioHost }) {
   /** What is looked over: the trial while it is shown, else the version. */
   const examined = opened && (showing === 'trial' && trial ? trial : opened.shown)
   const additions = useAddedPreview(host, draft.added, fail)
-  const preview = useMemo(() => (showing === 'draft' ? { ...previewFrom(draft, rows, null), added: additions } : null), [draft, rows, showing, additions])
+  const preview = useMemo(() => (showing === 'draft' ? { ...previewFrom(draft, rows, null, sleeves), added: additions } : null), [draft, rows, showing, additions, sleeves])
   const pickable = useCallback((layer: string) => rowOfLayer(rows, layer) !== undefined, [rows])
-  const chosenLook = useLook(opened?.base.playback, opened?.base.atlasUrl, chosen?.layers)
+  const chosenLayers = useMemo(() => chosen ? shownLayers(chosen) : undefined, [chosen])
+  const chosenLook = useLook(opened?.base.playback, opened?.base.atlasUrl, chosenLayers)
 
   // The head is held straight while a tool draws on the figure: what it draws is on the figure at rest.
   const still = (tool === 'brush' || tool === 'joint') && showing === 'draft'
   const posed = !still && isPosed(held)
   const pose = useMemo(() => driverOf(still ? AT_REST : held), [still, held])
+  const reaching = still ? [] : hands.flatMap(hand => {
+    const kept = draft.reaches?.[hand.key]
+    const reach = dragged?.key === hand.key ? dragged.reach && { ...kept, ...dragged.reach } : kept
+    // The package on the stage may hold the hand off itself: only what is more than that is asked of it.
+    const by = stagePackage && between(heldOff(stagePackage.playback, hand.key), reach)
+    return by ? [{ hand, by }] : []
+  })
   const light = useMemo(() => lightOf(still ? AT_REST : held), [still, held])
   const later = Object.values(draft.changes).some(change => change.order || change.motion !== undefined || change.redrawn) || draft.assigned !== undefined || draft.joints !== undefined || added.some(piece => piece.motion)
+  /** The hands to take hold of: those up, while she stands straight (they go with her body), nothing goes through her gestures and no tool is on her. */
+  const grips = usable && tool === 'pick' && tour.at === null && held.pose === 'rest' && held.headYaw === 0 ? hands : []
+  // A hand let go of as its point went (a tool taken out, a save) is where the draft has it.
+  const noGrips = grips.length === 0
+  useEffect(() => { if (noGrips) setDragged(null) }, [noGrips])
   const hint = showing === 'trial'
     ? copy.sayTrial
     : showing === 'saved'
-      ? dirty ? copy.saySaved : copy.sayNothing
-      : tool === 'brush' ? copy.sayBrush : tool === 'joint' ? copy.sayJoint : tool === 'add' ? copy.sayAdd : !dirty ? copy.sayNothing : later ? copy.sayLater : copy.sayDraft
+      ? dirty ? copy.saySaved : grips.length > 0 ? copy.sayReach : copy.sayNothing
+      : tool === 'brush' ? copy.sayBrush : tool === 'joint' ? copy.sayJoint : tool === 'add' ? copy.sayAdd : grips.length > 0 ? copy.sayReach : !dirty ? copy.sayNothing : later ? copy.sayLater : copy.sayDraft
 
   /** Where the chosen piece is: the figure's rest place, so only while the head is straight. */
   const marker = posed || !usable || showing === 'trial'
@@ -721,7 +767,7 @@ export function App({ host }: { host: StudioHost }) {
 
   const references = opened
     ? [
-        ...rows.filter(row => tool !== 'pick' || row !== chosen).map(row => ({ target: row.target, name: rowName(row) })),
+        ...rows.filter(row => !row.arms && (tool !== 'pick' || row !== chosen)).map(row => ({ target: row.target, name: rowName(row) })),
         ...bodyReferences(opened.base.playback).map(name => ({ target: name, name: copy.hair[name] ?? name })),
       ]
     : []
@@ -803,6 +849,7 @@ export function App({ host }: { host: StudioHost }) {
                 atlasUrl={stagePackage.atlasUrl}
                 preview={preview}
                 pose={pose}
+                reaching={reaching}
                 light={light}
                 shakes={shakes}
                 pickable={pickable}
@@ -827,7 +874,7 @@ export function App({ host }: { host: StudioHost }) {
                     // No portrait: its place stays empty.
                   }
                 }}
-                marks={(marker || hanging) && (
+                marks={(marker || hanging || grips.length > 0) && (
                   <>
                     {marker && (
                       <div
@@ -838,6 +885,20 @@ export function App({ host }: { host: StudioHost }) {
                       </div>
                     )}
                     {hanging && <AnchorMark size={size.exact} at={hanging.at} onMove={hanging.put} />}
+                    {grips.map(hand => (
+                      <AnchorMark
+                        key={hand.key}
+                        size={size.exact}
+                        at={placeOf(hand, draft.reaches?.[hand.key])}
+                        tip={copy.reachTip}
+                        onDrag={point => {
+                          const reach = point ? reachTo(hand, point) : undefined
+                          setDragged(point && { key: hand.key, reach })
+                          return placeOf(hand, reach)
+                        }}
+                        onMove={point => edit(draft => ({ ...draft, reaches: withReach(draft.reaches, hand.key, reachTo(hand, point)) }))}
+                      />
+                    ))}
                   </>
                 )}
                 overlay={tool === 'brush' && drawing
@@ -850,7 +911,7 @@ export function App({ host }: { host: StudioHost }) {
                 <Dock tool={tool} disabled={!free} unavailable={canJoint ? {} : { joint: copy.jointsNone }} onTool={take} />
               )}
               <div className="stage-foot" ref={drawer}>
-                {!still && benchOpen && <Bench held={held} gestures={gestures} stops={stops.length} touring={tour.at} onHold={held => { tour.stop(); setHeld(held) }} onShake={() => { tour.stop(); shake() }} onTour={tour.at === null ? tour.start : tour.stop} />}
+                {!still && benchOpen && <Bench held={held} gestures={gestures} stops={stops.length} touring={tour.at} onHold={held => { tour.stop(); setHeld(held) }} onShake={() => { tour.stop(); shake() }} onTour={tour.at === null ? tour.start : tour.stop} onPutBack={usable && hands.some(hand => draft.reaches?.[hand.key]) ? () => edit(draft => ({ ...draft, reaches: hands.reduce((reaches, hand) => withReach(reaches, hand.key, undefined), draft.reaches) })) : undefined} />}
                 <div className="float stage-bar">
                   {!still && (
                     <>

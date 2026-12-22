@@ -6,6 +6,7 @@ import { useState } from 'react'
 import { Button, Field, Link } from './controls'
 import { copy } from './copy'
 import { KeptPicture } from './KeptPicture'
+import { layerWord } from './names'
 import { PieceThumb } from './PieceThumb'
 
 /** Asks for a place or a file, does it and tells what came of it. */
@@ -30,14 +31,14 @@ export function RedrawField({ host, playback, atlasUrl, row, redrawn, redraw, on
           {row.layers.map((layer, index) => (
             <li key={layer}>
               <span className="picture">{redrawn?.[layer] ? <KeptPicture host={host} image={redrawn[layer].image} /> : <LayerThumb playback={playback} atlasUrl={atlasUrl} layer={layer} />}</span>
-              <span className="name">{row.layers.length > 1 && copy.layerOf(index + 1)}</span>
+              <span className="name">{row.layers.length > 1 && layerWord(row, index)}</span>
               <Button tip={copy.redrawTakeTip} onClick={() => redraw.take(row, layer)}>{copy.redrawTake}</Button>
               <Button tip={copy.redrawPutTip} onClick={() => redraw.put(row, layer)}>{copy.redrawPutBack}</Button>
               {redrawn?.[layer] && <Link onClick={() => onBack(layer)}>{copy.redrawBack}</Link>}
             </li>
           ))}
         </ul>
-        <p className="hint">{copy.redrawHow}</p>
+        <p className="hint">{row.arms ? copy.redrawArm : copy.redrawHow}</p>
       </div>
     </Field>
   )
