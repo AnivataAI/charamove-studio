@@ -172,7 +172,32 @@ export function reachTo(hand: Pick<Hand, 'side' | 'arm'>, point: Point, was: Rea
     const miss = Math.hypot(...off(move))
     if (miss < missed) [best, missed] = [move, miss]
   }
-  return { ...was, ...best }
+  // On her face it goes with her head, less the farther off it is held, so with her head turned that way may lead past the point.
+  return { ...was, ...(missed >= 0.002 && missed < Infinity ? nearest(move => Math.hypot(...off(move)), best) : best) }
+}
+
+/** The move of all a hand may have that misses least by `miss`; `known` where none is clearly nearer. */
+function nearest(miss: (move: Pick<Reach, 'out' | 'up'>) => number, known: Pick<Reach, 'out' | 'up'>): Pick<Reach, 'out' | 'up'> {
+  const placed = (out: number, up: number) => {
+    const share = FARTHEST / Math.max(FARTHEST, Math.hypot(out, up))
+    const trim = (value: number) => Math.trunc(value * share * 1000) / 1000 || 0
+    const move = { out: trim(out), up: trim(up) }
+    return { move, miss: miss(move) }
+  }
+  const spots = Array.from({ length: 121 }, (_, at) => [(at % 11 - 5) * FARTHEST / 5, (Math.floor(at / 11) - 5) * FARTHEST / 5])
+  const starts = spots.filter(spot => Math.hypot(...spot) <= FARTHEST).map(([out, up]) => placed(out, up)).sort((one, other) => one.miss - other.miss)
+  let best = { move: known, miss: miss(known) }
+  for (let there of starts.slice(0, 4)) {
+    for (let step = FARTHEST / 10; step > 0.0005;) {
+      const { out, up } = there.move
+      const next = Array.from({ length: 8 }, (_, at) => placed(out + step * Math.cos(at * Math.PI / 4), up + step * Math.sin(at * Math.PI / 4)))
+        .reduce((one, other) => (other.miss < one.miss ? other : one))
+      if (next.miss < there.miss) there = next
+      else step /= 2
+    }
+    if (there.miss < best.miss - 0.002) best = there
+  }
+  return best.move
 }
 
 /** The move, from `was`, whose elbow is nearest `point`: only its turn is another. */
