@@ -91,7 +91,7 @@ export function ArmBones({ size, arms, hand, reach, holds, onDrag, onMove }: {
         const to = pointAt(event)
         if (!now || !to) return
         if (!now.to && Math.hypot(event.clientX - now.client[0], event.clientY - now.client[1]) < DRAG_START) return
-        const by = arms.current && draggedBy(arms.current, hand, holds, reach, grip, [to[0] - now.from[0], to[1] - now.from[1]])
+        const by = arms.current && draggedBy(arms.current, hand, holds, reach, grip, [to[0] - now.from[0], to[1] - now.from[1]], now.to)
         if (!by) return
         now.to = by
         setHeld(grip)

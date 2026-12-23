@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { draftFrom, recordFrom } from './edits.ts'
 import type { Posing, Reach } from './reach.ts'
+import type { Point } from './skeleton.ts'
 import { arm3DAimBones, arm3DAimHand, arm3DAimOf } from '../player/src/arm3d/arm3dReach.ts'
 import { aimMoved, bendOf, bentBy, between, draggedBy, elbowTo, FARTHEST, handsOf, heldOff, isReach, isReachKey, NO_REACH, palmOf, posedAt, reachTo, withReach } from './reach.ts'
 
@@ -133,29 +134,66 @@ test('a hand dragged is where the pointer is, however its arm is bent, and one d
   }
 })
 
+/** The hand of `arm` with her face gone `turned` across, as the player has it: wholly with it near where it was drawn, and not at all a hand's length farther. */
+const onFace = ({ bonesAt }: typeof arms[number], turned: number) => {
+  const drawn = palmOf(bonesAt({ out: 0, up: 0 }))
+  return (reach: Reach) => {
+    const bones = bonesAt(reach)
+    const gone = Math.min(1, Math.max(0, off(palmOf(bones), drawn) / 120 - 0.5))
+    const by = turned * (1 - gone * gone * (3 - 2 * gone))
+    return { hand: bones.hand.map(([x, y]): [number, number] => [x + by, y]) }
+  }
+}
+const chins = arms.filter(({ hand }) => hand.gesture === 'chin')
+
 test('a hand on her turned face is dragged to the pointer too, though it goes with her face less the farther off it is', () => {
-  for (const { hand, name, bonesAt } of arms.filter(({ hand }) => hand.gesture === 'chin')) {
-    const drawn = palmOf(bonesAt({ out: 0, up: 0 }))
+  for (const chin of chins) {
     for (const turned of [-180, -90, 90, 180]) {
-      // As the player has it: wholly with the face near where it was drawn, and not at all a hand's length farther.
-      const onFace = (reach: Reach) => {
-        const bones = bonesAt(reach)
-        const gone = Math.min(1, Math.max(0, off(palmOf(bones), drawn) / 120 - 0.5))
-        const by = turned * (1 - gone * gone * (3 - 2 * gone))
-        return { hand: bones.hand.map(([x, y]): [number, number] => [x + by, y]) }
-      }
+      const bonesAt = onFace(chin, turned)
+      const from = palmOf(bonesAt({ out: 0, up: 0 }))
+      const near: Point[] = []
+      for (let out = -12; out <= 12; out += 1) for (let up = -12; up <= 12; up += 1) if (Math.hypot(out, up) <= 12.5) near.push(palmOf(bonesAt({ out: out / 50, up: up / 50 })))
       for (let at = 0; at < 48; at += 1) {
-        const angle = at * Math.PI / 8
-        const by = 40 * (1 + Math.floor(at / 16))
-        const to: [number, number] = [drawn[0] + turned + by * Math.cos(angle), drawn[1] + by * Math.sin(angle)]
-        const missed = off(palmOf(onFace(reachTo(hand, to, undefined, onFace))), to)
+        const [angle, by] = [at * Math.PI / 8, 40 * (1 + Math.floor(at / 16))]
+        const to: Point = [from[0] + by * Math.cos(angle), from[1] + by * Math.sin(angle)]
+        const missed = off(palmOf(bonesAt(reachTo(chin.hand, to, undefined, bonesAt))), to)
         // Some of these no arm of hers can bring it to.
-        let least = Infinity
-        for (let out = -25; out <= 25; out += 1) for (let up = -25; up <= 25; up += 1) if (Math.hypot(out, up) <= 25) least = Math.min(least, off(palmOf(onFace({ out: out / 100, up: up / 100 })), to))
-        assert.ok(missed < least + 0.004 * hand.arm, `${name}, face gone ${turned}, to ${by} at ${angle}: ${missed}, not ${least}`)
+        const least = Math.min(...near.map(point => off(point, to)))
+        assert.ok(missed < least + 0.004 * chin.hand.arm, `${chin.name}, face gone ${turned}, by ${by} at ${angle}: ${missed}, not ${least}`)
       }
     }
   }
+})
+
+test('where more than one move brings a hand to the pointer, it keeps to the one it was dragged to', () => {
+  let more = 0
+  for (const chin of chins) {
+    const bonesAt = onFace(chin, 180)
+    for (let at = 0; at < 60; at += 1) {
+      const last = { out: Math.round(150 * Math.cos(at) * (at % 4 + 1) / 4) / 1000, up: Math.round(150 * Math.sin(at) * (at % 4 + 1) / 4) / 1000 }
+      const to = palmOf(bonesAt(last))
+      assert.deepEqual(reachTo(chin.hand, to, undefined, bonesAt, last), last)
+      const afresh = reachTo(chin.hand, to, undefined, bonesAt)
+      if (Math.hypot(afresh.out - last.out, afresh.up - last.up) > 0.02) more += 1
+    }
+  }
+  assert.ok(more > 5, `only ${more} have another`)
+})
+
+test('a hand dragged off and back again is as it was, its elbow too', () => {
+  let other = 0
+  for (const { hand, stage, name } of arms) {
+    for (const was of [{ out: -0.1, up: 0.1, forward: -0.05, swivel: -0.3 }, { out: 0.22, up: 0.22 }]) {
+      for (let at = 0; at < 12; at += 1) {
+        let last: Partial<Reach> | null = null
+        const by = [...Array.from({ length: 22 }, (_, step) => step * 10), ...Array.from({ length: 21 }, (_, step) => 200 - step * 10)]
+        for (const far of by.slice(0, -1)) last = draggedBy(stage(), hand, undefined, was, 'hand', [far * Math.cos(at * Math.PI / 6), far * Math.sin(at * Math.PI / 6)], last)
+        if (Math.hypot(last!.out! - was.out, last!.up! - was.up) > 0.05) other += 1
+        assert.deepEqual(draggedBy(stage(), hand, undefined, was, 'hand', [0, 0], last), { out: was.out, up: was.up }, name)
+      }
+    }
+  }
+  assert.ok(other > 5, `only ${other} came back another way`)
 })
 
 test('a hand goes no farther than it is drawn well, and stays where it was while there are no bones', () => {
