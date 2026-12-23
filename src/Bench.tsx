@@ -45,14 +45,18 @@ export function Bench({ held, gestures, stops, touring, arms, onHold, onShake, o
       </div>
       {arms.map(arm => (
         <div key={arm.key} className="bench-row">
-          <span>{arms.length > 1 ? copy.bendNames[arm.side] : copy.bendName}</span>
+          <span>{arms.length > 1 ? copy.hands[arm.side] : copy.bendName}</span>
           <div className="bench-arm">
-            <span>{copy.elbowIn}</span>
-            <Track name={copy.elbow(copy.hands[arm.side])} min={-100} max={100} middle value={arm.bend.elbow} onChange={elbow => onBend(arm, { elbow })} />
-            <span>{copy.elbowOut}</span>
-            <span>{copy.handBack}</span>
-            <Track name={copy.handForward(copy.hands[arm.side])} min={-100} max={100} middle value={arm.bend.forward} onChange={forward => onBend(arm, { forward })} />
-            <span>{copy.handFront}</span>
+            <div>
+              <span>{copy.elbowIn}</span>
+              <Track name={copy.elbow(copy.hands[arm.side])} min={-100} max={100} middle value={arm.bend.elbow} onChange={elbow => onBend(arm, { elbow })} />
+              <span>{copy.elbowOut}</span>
+            </div>
+            <div>
+              <span>{copy.handBack}</span>
+              <Track name={copy.handForward(copy.hands[arm.side])} min={-100} max={100} middle value={arm.bend.forward} onChange={forward => onBend(arm, { forward })} />
+              <span>{copy.handFront}</span>
+            </div>
           </div>
         </div>
       ))}

@@ -940,11 +940,12 @@ export function App({ host }: { host: StudioHost }) {
                         at={placeOf(hand, draft.reaches?.[hand.key])}
                         tip={copy.reachTip}
                         onDrag={point => {
-                          const reach = point && reachTo(hand, point)
+                          const kept = draft.reaches?.[hand.key]
+                          const reach = point && reachTo(hand, point, kept)
                           setDragged(reach && { key: hand.key, reach })
-                          if (reach) return placeOf(hand, reach)
+                          if (reach) return placeOf(hand, { ...kept, ...reach })
                         }}
-                        onMove={point => edit(draft => ({ ...draft, reaches: withReach(draft.reaches, hand.key, reachTo(hand, point)) }))}
+                        onMove={point => edit(draft => ({ ...draft, reaches: withReach(draft.reaches, hand.key, reachTo(hand, point, draft.reaches?.[hand.key])) }))}
                       />
                     ))}
                   </>

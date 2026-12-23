@@ -468,7 +468,7 @@ export function recordFrom(draft: Draft, rows: readonly PieceRow[], sourceMaster
   // made to what they join.
   const assigns: Step[] = (draft.assigned ?? []).map(assigned => ({ op: 'assign', ...assigned }))
   const joints: Step[] = Object.entries(draft.joints ?? {}).map(([target, [x, y]]) => ({ op: 'joint', target, x, y }))
-  const reaches: Step[] = Object.entries(draft.reaches ?? {}).map(([key, reach]) => ({ op: 'hold', ...holdOf(key, reach) }))
+  const reaches: Step[] = Object.entries(draft.reaches ?? {}).sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, reach]) => ({ op: 'hold', ...holdOf(key, reach) }))
   return { recordVersion: 1, basis: { sourceMasterAssetId }, steps: [...adds, ...assigns, ...orders, ...motions, ...renames, ...removes, ...redrawn, ...recolors, ...joints, ...reaches, ...draft.unmatched] }
 }
 
