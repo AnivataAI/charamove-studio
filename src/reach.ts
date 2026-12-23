@@ -147,47 +147,29 @@ export function palmOf({ hand }: Pick<Anime25DArmBones, 'hand'>): Point {
   return [(hand[0][0] + hand[9][0]) / 2, (hand[0][1] + hand[9][1]) / 2]
 }
 
-/** The move that brings the palm of `hand`, moved by `was`, to `point`, or as near as it may go; `bonesAt`: where a move has it. */
-export function reachTo(hand: Pick<Hand, 'side' | 'arm'>, point: Point, was: Reach | undefined, bonesAt: (reach: Reach) => Pick<Anime25DArmBones, 'hand'> | null): Reach {
+/** The move that brings the palm of `hand`, moved by `was`, to `point`, or as near as it may go; `bonesAt`: where a move has it. Of several that do, one led on to from `last`, where it was a moment ago: another may have its elbow elsewhere. */
+export function reachTo(hand: Pick<Hand, 'side' | 'arm'>, point: Point, was: Reach | undefined, bonesAt: (reach: Reach) => Pick<Anime25DArmBones, 'hand'> | null, last: Partial<Reach> | undefined = was): Reach {
   /** How far off `point` it is once moved by `move`, arm lengths. */
-  const off = (move: Pick<Reach, 'out' | 'up'>): Point => {
+  const off = (move: Pick<Reach, 'out' | 'up'>) => {
     const bones = bonesAt({ ...was, ...move })
-    if (!bones) return [Infinity, Infinity]
-    const [x, y] = palmOf(bones)
-    return [(point[0] - x) * outward(hand.side) / hand.arm, (y - point[1]) / hand.arm]
+    const [x, y] = bones ? palmOf(bones) : [Infinity, Infinity]
+    return Math.hypot(point[0] - x, point[1] - y) / hand.arm
   }
-  const drawn = { out: 0, up: 0 }
-  // To a thousandth: finer than a pixel of a bust's arm.
-  if (Math.hypot(...off(drawn)) < 0.001) return { ...was, ...drawn }
-  let best = { out: was?.out ?? 0, up: was?.up ?? 0 }
-  let missed = Math.hypot(...off(best))
-  // The hand turns with its forearm, so it is not there at once; one its arm cannot bring there stays at the nearest.
-  for (let move = best, step = 0; step < 8 && missed >= 0.001 && missed < Infinity; step += 1) {
-    const [across, above] = off(move)
-    const [out, up] = [move.out + across, move.up + above]
-    const share = FARTHEST / Math.max(FARTHEST, Math.hypot(out, up))
-    // Toward where it was drawn, so never past the farthest.
-    const trim = (value: number) => Math.trunc(value * share * 1000) / 1000 || 0
-    move = { out: trim(out), up: trim(up) }
-    const miss = Math.hypot(...off(move))
-    if (miss < missed) [best, missed] = [move, miss]
-  }
-  // On her face it goes with her head, less the farther off it is held, so with her head turned that way may lead past the point.
-  return { ...was, ...(missed >= 0.002 && missed < Infinity ? nearest(move => Math.hypot(...off(move)), best) : best) }
-}
-
-/** The move of all a hand may have that misses least by `miss`; `known` where none is clearly nearer. */
-function nearest(miss: (move: Pick<Reach, 'out' | 'up'>) => number, known: Pick<Reach, 'out' | 'up'>): Pick<Reach, 'out' | 'up'> {
+  /** Moved so far, to a thousandth and toward where it was drawn, so never past the farthest. */
   const placed = (out: number, up: number) => {
     const share = FARTHEST / Math.max(FARTHEST, Math.hypot(out, up))
     const trim = (value: number) => Math.trunc(value * share * 1000) / 1000 || 0
     const move = { out: trim(out), up: trim(up) }
-    return { move, miss: miss(move) }
+    return { move, miss: off(move) }
   }
-  const spots = Array.from({ length: 121 }, (_, at) => [(at % 11 - 5) * FARTHEST / 5, (Math.floor(at / 11) - 5) * FARTHEST / 5])
-  const starts = spots.filter(spot => Math.hypot(...spot) <= FARTHEST).map(([out, up]) => placed(out, up)).sort((one, other) => one.miss - other.miss)
-  let best = { move: known, miss: miss(known) }
-  for (let there of starts.slice(0, 4)) {
+  const drawn = placed(0, 0)
+  // To a thousandth: finer than a pixel of a bust's arm.
+  if (drawn.miss < 0.001) return { ...was, ...drawn.move }
+  // Brought back to where it was taken hold of, it is as it was, elbow and all.
+  const from = { ...was, out: was?.out ?? 0, up: was?.up ?? 0 }
+  if (drawn.miss === Infinity || off(from) < 0.001) return from
+  /** `there` led on, whichever way is nearer, until none is. */
+  const led = (there: typeof drawn) => {
     for (let step = FARTHEST / 10; step > 0.0005;) {
       const { out, up } = there.move
       const next = Array.from({ length: 8 }, (_, at) => placed(out + step * Math.cos(at * Math.PI / 4), up + step * Math.sin(at * Math.PI / 4)))
@@ -195,9 +177,19 @@ function nearest(miss: (move: Pick<Reach, 'out' | 'up'>) => number, known: Pick<
       if (next.miss < there.miss) there = next
       else step /= 2
     }
-    if (there.miss < best.miss - 0.002) best = there
+    return there
   }
-  return best.move
+  let best = led(placed(last?.out ?? 0, last?.up ?? 0))
+  // A hand on her face goes with it less the farther off it is held: with her head turned, no way there may lead from where it is.
+  if (best.miss >= 0.002) {
+    const spots = Array.from({ length: 121 }, (_, at) => [(at % 11 - 5) * FARTHEST / 5, (Math.floor(at / 11) - 5) * FARTHEST / 5])
+    const starts = spots.filter(spot => Math.hypot(...spot) <= FARTHEST).map(([out, up]) => placed(out, up)).sort((one, other) => one.miss - other.miss)
+    for (const start of starts.slice(0, 4)) {
+      const there = led(start)
+      if (there.miss < best.miss - 0.002) best = there
+    }
+  }
+  return { ...was, ...best.move }
 }
 
 /** The move, from `was`, whose elbow is nearest `point`: only its turn is another. */
@@ -220,15 +212,15 @@ export function elbowTo(point: Point, was: Reach | undefined, bonesAt: (reach: R
   return { ...from, swivel: Math.round(best.swivel * 1000) / 1000 || 0 }
 }
 
-/** What of the move of `hand`, moved by `reach`, its `grip` dragged so far (canvas pixels) makes another; null while there are no bones. Told from how the arm is held, not from where it is drawn: one that waves or is on its way up is elsewhere. */
-export function draggedBy(arms: Posing, hand: Hand, holds: Reach | undefined, reach: Reach | undefined, grip: 'hand' | 'elbow', [x, y]: Point): Partial<Reach> | null {
+/** What of the move of `hand`, moved by `reach`, its `grip` dragged so far (canvas pixels) makes another, `last` what it made of it a moment ago; null while there are no bones. Told from how the arm is held, not from where it is drawn: one that waves or is on its way up is elsewhere. */
+export function draggedBy(arms: Posing, hand: Hand, holds: Reach | undefined, reach: Reach | undefined, grip: 'hand' | 'elbow', [x, y]: Point, last?: Partial<Reach> | null): Partial<Reach> | null {
   const bonesAt = (move: Reach) => posedAt(arms, hand, holds, move)
   const held = bonesAt(reach ?? NO_REACH)
   if (!held) return null
   const from = grip === 'hand' ? palmOf(held) : held.elbow
   const to: Point = [from[0] + x, from[1] + y]
   if (grip === 'elbow') return { swivel: elbowTo(to, reach, bonesAt).swivel }
-  const { out, up } = reachTo(hand, to, reach, bonesAt)
+  const { out, up } = reachTo(hand, to, reach, bonesAt, last ?? undefined)
   return { out, up }
 }
 
