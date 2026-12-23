@@ -1,5 +1,6 @@
 // The figure, live: one player stage on a canvas, drawn every frame, with the draft's preview on it
-// and a click telling which package layer is under the pointer.
+// and a click telling which package layer is under the pointer. Another package of hers (a trial, a
+// version) takes seconds to be made ready: the one before is drawn until it is.
 
 import type { Anime25DBasicFigure, Anime25DDriver, FigureLight } from '@myriad-you/figure-player'
 import type { Anime25DEditPreview } from '@myriad-you/figure-player/workbench'
@@ -12,6 +13,8 @@ import type { RefObject } from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { lightAtlasOf, shades } from './lightAtlas'
 import { shaken } from './looking'
+import { copy } from './copy'
+import { OnStage } from './onStage'
 import { gone, seenOn } from './worn'
 
 interface Props {
@@ -44,7 +47,7 @@ interface Props {
   stands?: boolean
   /** Set to the stage's arms while there is one. */
   arms?: RefObject<Arms | null>
-  /** Told once the figure has been drawn a while, to take its portrait. */
+  /** Told once the package has been drawn a while, to take its portrait. */
   onShown?: (canvas: HTMLCanvasElement) => void
 }
 
@@ -54,6 +57,8 @@ const GRAB_ALPHA = 32
 const DRAG_START = 3
 /** How many frames are drawn before `onShown`: by then the figure has settled where it stands. */
 const SETTLED = 20
+/** How long (ms) apart the package before is drawn while the next is made ready: drawn at every frame, the next takes about twice as long. */
+const WAITING_MS = 100
 
 export function FigureStage({ manifest, atlasUrl, preview, pose, reaching, light, shakes, pickable, onPick, onPickAddition, onMoveAddition, onError, overlay, marks, stands, arms, onShown }: Props) {
   /** Where the canvas is in its parent, for the overlay. */
@@ -61,10 +66,17 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, reaching, light
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const stageRef = useRef<Anime25DStage<Anime25DBasicFigure> | null>(null)
   const drivingRef = useRef<Anime25DBasicDriving | null>(null)
-  /** Settles once her atlas is in. */
-  const loadedRef = useRef<Promise<void> | null>(null)
-  /** The stage given its light atlas. */
-  const shadedRef = useRef<Anime25DStage<Anime25DBasicFigure> | null>(null)
+  const packages = useRef(new OnStage<Anime25DEditPreview | null, Props['reaching']>())
+  /** The package drawn (its manifest), and one that could not be. */
+  const [on, setOn] = useState<Props['manifest'] | null>(null)
+  const [failed, setFailed] = useState<Props['manifest'] | null>(null)
+  const waiting = on !== manifest
+  const frame = useRef(0)
+  /** How many frames the package asked for has been drawn. */
+  const drawn = useRef(0)
+  /** The package whose light atlas the stage has. */
+  const shadedRef = useRef<OnStage<unknown, unknown>['on']>(null)
+  const shaded = shades(light)
   /** The driving as it is made, under every pose. */
   const restRef = useRef<Anime25DDriver | null>(null)
   /** When the shake going on began (`performance.now()`). */
@@ -73,8 +85,8 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, reaching, light
   const [swinging, setSwinging] = useState(false)
   /** The shakes there were when this stage was made, or since: only one more is a shake of this figure. */
   const counted = useRef(shakes)
-  const latest = useRef({ preview, pose, reaching, pickable, onPick, onPickAddition, onMoveAddition, onError, onShown })
-  latest.current = { preview, pose, reaching, pickable, onPick, onPickAddition, onMoveAddition, onError, onShown }
+  const latest = useRef({ manifest, preview, pose, shaded, waiting, pickable, onPick, onPickAddition, onMoveAddition, onError, onShown })
+  latest.current = { manifest, preview, pose, shaded, waiting, pickable, onPick, onPickAddition, onMoveAddition, onError, onShown }
   /** The piece being dragged: where the press was on the canvas, and how far it is moved since. */
   const drag = useRef<{ name: string, from: { x: number, y: number }, client: { x: number, y: number }, moved: boolean, frame: number, to: { x: number, y: number } | null } | null>(null)
   /** Set when a drag ends, so the click that follows does not pick a layer. */
@@ -83,7 +95,8 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, reaching, light
   /** The topmost added piece drawn at a client point (at its place on the canvas, not as she leans, but on a raised arm where that has it). */
   const additionAt = (clientX: number, clientY: number) => {
     const point = stageRef.current?.canvasPointAtClient(clientX, clientY)
-    const additions = latest.current.onMoveAddition ? latest.current.preview?.added ?? [] : []
+    // Not while another package is drawn: the pieces are not where the draft has them.
+    const additions = latest.current.onMoveAddition && !latest.current.waiting ? latest.current.preview?.added ?? [] : []
     if (!point) return null
     for (let index = additions.length - 1; index >= 0; index -= 1) {
       const { name, image, mount, x, y } = additions[index]
@@ -99,25 +112,107 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, reaching, light
     return null
   }
 
+  /** The light atlas of the package drawn, when the light goes by one. */
+  const shade = () => {
+    const stage = stageRef.current
+    const on = packages.current.on
+    if (!stage || !on || !latest.current.shaded || shadedRef.current === on) return
+    // Until it is made, and when it cannot be, the light goes by her outline alone.
+    lightAtlasOf(on.manifest.anime25dPlayback as Playback, on.atlasUrl).then(atlas => {
+      if (stageRef.current !== stage || packages.current.on !== on || shadedRef.current === on) return
+      stage.setLightAtlas(atlas)
+      shadedRef.current = on
+    }).catch(() => {})
+  }
+
+  // The stage, made with the first package; the next ones are taken in on it, the one before drawn until each is ready.
   useEffect(() => {
     const canvas = canvasRef.current!
-    const driving = new Anime25DBasicDriving()
-    let frame = 0
-    let gone = false
-    let last = performance.now()
-    let made: Anime25DStage<Anime25DBasicFigure>
-    try {
-      made = new Anime25DStage(canvas, (manifest as { anime25dPlayback: never }).anime25dPlayback, manifest as never, driving, driving.shared)
-    } catch (error) {
+    const one = packages.current.ask({ manifest, atlasUrl, preview, reaching })
+    if (drag.current) cancelAnimationFrame(drag.current.frame)
+    drag.current = null
+    setFailed(null)
+    const { anime25dPlayback } = manifest as { anime25dPlayback: never }
+    let stage: Anime25DStage<Anime25DBasicFigure>
+    let ready: Promise<void>
+    if (stageRef.current) {
+      stage = stageRef.current
+      ready = stage.replaceLivePackage(anime25dPlayback, manifest as never, atlasUrl)
+    } else {
+      const driving = new Anime25DBasicDriving()
+      try {
+        stage = new Anime25DStage(canvas, anime25dPlayback, manifest as never, driving, driving.shared)
+      } catch (error) {
+        setFailed(manifest)
+        latest.current.onError(error)
+        return
+      }
+      stageRef.current = stage
+      if (arms) arms.current = stage
+      drivingRef.current = driving
+      restRef.current = { ...driving.target }
+      fit()
+      ready = stage.loadAtlas(atlasUrl)
+    }
+    // Made at once, to be there when she is.
+    if (latest.current.shaded) lightAtlasOf(manifest.anime25dPlayback as Playback, atlasUrl).catch(() => {})
+    ready.then(() => {
+      if (stageRef.current !== stage) return
+      packages.current.took(one)
+      // Before the next frame: she is never drawn with the preview of the one before.
+      show(stage, one.preview, latest.current.onError)
+      fit()
+      // One made for the package before may have come as this one was taken.
+      stage.setLightAtlas(null)
+      shade()
+      drawn.current = 0
+      setOn(one.manifest)
+      if (frame.current === 0) frame.current = requestAnimationFrame(tick)
+    }, error => {
+      // One that another took the place of is no failure.
+      if (stageRef.current !== stage || packages.current.asked !== one) return
+      setFailed(manifest)
       latest.current.onError(error)
-      return
+    })
+  }, [manifest, atlasUrl])
+
+  const fit = () => {
+    // Taken off the page, the canvas is gone a moment before the stage is.
+    const box = canvasRef.current?.parentElement?.getBoundingClientRect()
+    if (box) stageRef.current?.resize(box.width, box.height, window.devicePixelRatio)
+  }
+
+  const last = useRef(0)
+  const tick = (now: number) => {
+    const stage = stageRef.current
+    const canvas = canvasRef.current
+    const { on } = packages.current
+    if (!stage || !canvas || !on) return
+    frame.current = requestAnimationFrame(tick)
+    if (latest.current.waiting && now - last.current < WAITING_MS) return
+    if (shakenAt.current !== null) {
+      const swung = shaken(latest.current.pose, (now - shakenAt.current) / 1000)
+      if (!swung) {
+        shakenAt.current = null
+        setSwinging(false)
+      }
+      drivingRef.current!.set({ ...restRef.current, ...(swung ?? latest.current.pose) })
     }
-    const stage = made
-    const fit = () => {
-      const box = canvas.parentElement!.getBoundingClientRect()
-      stage.resize(box.width, box.height, window.devicePixelRatio)
+    reachOut(stage, on.reaching)
+    stage.tick(Math.min(0.1, (now - last.current) / 1000))
+    last.current = now
+    // Told of the package asked for only: `onShown` is about that one.
+    if (on.manifest === latest.current.manifest) {
+      drawn.current += 1
+      if (drawn.current === SETTLED && shakenAt.current !== null) drawn.current -= 1
+      else if (drawn.current === SETTLED) latest.current.onShown?.(canvas)
     }
+  }
+
+  useEffect(() => {
+    const canvas = canvasRef.current!
     const observer = new ResizeObserver(() => {
+      if (!canvasRef.current) return
       fit()
       // Sub-pixel, as the stage lays the figure out: the overlay is to sit on it exactly.
       const rect = canvas.getBoundingClientRect()
@@ -126,70 +221,29 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, reaching, light
     })
     observer.observe(canvas.parentElement!)
     observer.observe(canvas)
-    stageRef.current = stage
-    if (arms) arms.current = stage
-    drivingRef.current = driving
-    restRef.current = { ...driving.target }
-    fit()
-    const loaded = stage.loadAtlas(atlasUrl)
-    loadedRef.current = loaded
-    loaded.then(() => {
-      if (gone) return
-      show(stage, latest.current.preview, latest.current.onError)
-      let drawn = 0
-      const tick = (now: number) => {
-        if (shakenAt.current !== null) {
-          const swung = shaken(latest.current.pose, (now - shakenAt.current) / 1000)
-          if (!swung) {
-            shakenAt.current = null
-            setSwinging(false)
-          }
-          driving.set({ ...restRef.current, ...(swung ?? latest.current.pose) })
-        }
-        reachOut(stage, latest.current.reaching)
-        stage.tick(Math.min(0.1, (now - last) / 1000))
-        last = now
-        drawn += 1
-        if (drawn === SETTLED && shakenAt.current !== null) drawn -= 1
-        else if (drawn === SETTLED) latest.current.onShown?.(canvas)
-        frame = requestAnimationFrame(tick)
-      }
-      frame = requestAnimationFrame(tick)
-    }, error => { if (!gone) latest.current.onError(error) })
     return () => {
-      gone = true
-      cancelAnimationFrame(frame)
+      cancelAnimationFrame(frame.current)
+      frame.current = 0
       if (drag.current) cancelAnimationFrame(drag.current.frame)
       drag.current = null
       observer.disconnect()
-      stage.dispose()
+      stageRef.current?.dispose()
       stageRef.current = null
       if (arms) arms.current = null
-      loadedRef.current = null
+      packages.current = new OnStage()
       shadedRef.current = null
       drivingRef.current = null
       shakenAt.current = null
       setSwinging(false)
+      setOn(null)
     }
-  }, [manifest, atlasUrl])
+  }, [])
 
-  useEffect(() => { if (stageRef.current) show(stageRef.current, preview, latest.current.onError) }, [preview])
+  useEffect(() => { if (packages.current.change(manifest, { preview }) && stageRef.current) show(stageRef.current, preview, latest.current.onError) }, [preview])
+  useEffect(() => { packages.current.change(manifest, { reaching }) }, [reaching])
   useEffect(() => { drivingRef.current?.set({ ...restRef.current, ...pose }) }, [pose, manifest, atlasUrl])
   useEffect(() => { stageRef.current?.setLight(light, { immediate: true }) }, [light, manifest, atlasUrl])
-  const shaded = shades(light)
-  useEffect(() => {
-    const stage = stageRef.current
-    if (!shaded || !stage || shadedRef.current === stage) return
-    let gone = false
-    // Hers only once her atlas is in: a package taken in starts without one. Until then, and when it cannot be made,
-    // the light goes by her outline alone.
-    Promise.all([lightAtlasOf(manifest.anime25dPlayback as Playback, atlasUrl), loadedRef.current]).then(([atlas]) => {
-      if (gone) return
-      stage.setLightAtlas(atlas)
-      shadedRef.current = stage
-    }).catch(() => {})
-    return () => { gone = true }
-  }, [shaded, manifest, atlasUrl])
+  useEffect(shade, [shaded])
   useEffect(() => {
     if (shakes === counted.current) return
     counted.current = shakes
@@ -202,6 +256,7 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, reaching, light
       <canvas
         ref={canvasRef}
         className="figure-canvas"
+        style={{ visibility: waiting && failed === manifest ? 'hidden' : undefined }}
         onPointerDown={event => {
           dragged.current = false
           if (event.button !== 0) return
@@ -254,8 +309,9 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, reaching, light
           latest.current.onPick(layer?.name ?? null)
         }}
       />
-      {marks && box && !swinging && <div className="stage-overlay marks" style={box}>{marks}</div>}
-      {overlay && box && <div className="stage-overlay" style={box}>{overlay}</div>}
+      {marks && box && !swinging && !waiting && <div className="stage-overlay marks" style={box}>{marks}</div>}
+      {overlay && box && !waiting && <div className="stage-overlay" style={box}>{overlay}</div>}
+      {waiting && failed !== manifest && <div className="float preparing" role="status"><i className="spin" />{copy.preparing}</div>}
     </div>
   )
 }
