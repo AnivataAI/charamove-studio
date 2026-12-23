@@ -1,11 +1,12 @@
 // The looking-over panel above the stage's bar: poses, gestures, faces, mouths, light, wind and a shake.
 
 import type { Gestures, Held } from './looking'
-import { Button, Link, Segments } from './controls'
+import type { Bend, Hand } from './reach'
+import { Button, Link, Segments, Track } from './controls'
 import { copy } from './copy'
 import { AT_REST, canGesture, FACES, GESTURES, handFor, HANDS, isAtRest, LIGHTS, MOUTHS, POSES } from './looking'
 
-export function Bench({ held, gestures, stops, touring, onHold, onShake, onTour, onPutBack }: {
+export function Bench({ held, gestures, stops, touring, arms, onHold, onShake, onTour, onBend, onPutBack }: {
   held: Held
   /** What her hands were drawn doing. */
   gestures: Gestures
@@ -13,9 +14,12 @@ export function Bench({ held, gestures, stops, touring, onHold, onShake, onTour,
   stops: number
   /** Which of all is shown, while they are gone through (./useTour.ts). */
   touring: number | null
+  /** The arms held up that can be bent, and how each is. */
+  arms: readonly (Hand & { bend: Bend })[]
   onHold: (held: Held) => void
   onShake: () => void
   onTour: () => void
+  onBend: (hand: Hand, bend: Partial<Bend>) => void
   /** Puts the hands held up back where they were drawn; none when they are there. */
   onPutBack?: () => void
 }) {
@@ -39,6 +43,19 @@ export function Bench({ held, gestures, stops, touring, onHold, onShake, onTour,
             )
           : <span className="bench-none">{copy.gesturesNone}</span>}
       </div>
+      {arms.map(arm => (
+        <div key={arm.key} className="bench-row">
+          <span>{arms.length > 1 ? copy.bendNames[arm.side] : copy.bendName}</span>
+          <div className="bench-arm">
+            <span>{copy.elbowIn}</span>
+            <Track name={copy.elbow(copy.hands[arm.side])} min={-100} max={100} middle value={arm.bend.elbow} onChange={elbow => onBend(arm, { elbow })} />
+            <span>{copy.elbowOut}</span>
+            <span>{copy.handBack}</span>
+            <Track name={copy.handForward(copy.hands[arm.side])} min={-100} max={100} middle value={arm.bend.forward} onChange={forward => onBend(arm, { forward })} />
+            <span>{copy.handFront}</span>
+          </div>
+        </div>
+      ))}
       <div className="bench-row">
         <span>{copy.faceName}</span>
         <Segments name={copy.faceName} value={held.face} choices={FACES.map(value => ({ value, name: copy.faces[value] }))} onPick={face => hold({ face })} />

@@ -120,7 +120,8 @@ test('what a hand wears is not to be had while a gesture drawn flat is up in its
 })
 
 test('it is told why what a hand wears is not seen', () => {
-  const model = { upper: 1, fore: 1, hand: [] }
+  const joints = { shoulder: [0, 0, 0], elbow: [0, 1, 0], wrist: [0, 2, 0] }
+  const model = { upper: 1, fore: 1, rest: joints, raised: joints, hand: [] }
   const playback: Playback = { layers: [
     { name: 'a', role: 'arm-variant', side: 'L', armVariant: { gesture: 'wave' } },
     { name: 'b', role: 'arm-variant', side: 'L', armVariant: { gesture: 'point', model } },

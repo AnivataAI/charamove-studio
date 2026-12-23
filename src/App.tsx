@@ -20,7 +20,7 @@ import { useAddedPreview } from './addedPreview'
 import { AnchorMark } from './Anchor'
 import { Bench } from './Bench'
 import { AT_REST, driverOf, gesturesOf, heldWith, isAtRest, isPosed, lightOf, tourOf } from './looking'
-import { between, handsOf, heldOff, NO_REACH, placeOf, reachTo, withReach } from './reach'
+import { bendOf, bentBy, between, handsOf, heldOff, NO_REACH, placeOf, reachTo, withReach } from './reach'
 import { lacking } from './accepted'
 import { AddPanel, pieceFromFigure, pieceFromPicture, PICTURES } from './AddPanel'
 import { BrushOverlay, BrushPanel, maskSize, RADIUS } from './Brush'
@@ -665,7 +665,7 @@ export function App({ host }: { host: StudioHost }) {
   const reachable = showing === 'draft' || (showing === 'saved' && !dirty)
   const hands = useMemo(() => opened && reachable ? handsOf(opened.base.playback, held) : [], [opened, reachable, held])
   /** The hand being dragged, and where to: the draft is changed once it is let go. */
-  const [dragged, setDragged] = useState<{ key: string, reach: Reach | undefined } | null>(null)
+  const [dragged, setDragged] = useState<{ key: string, reach: Reach } | null>(null)
 
   const splitOff = useRef<(() => void) | null>(null)
 
@@ -769,7 +769,7 @@ export function App({ host }: { host: StudioHost }) {
   const steady = tool === 'add' && showing === 'draft' && opened?.editable === true && tour.at === null
   const reaching = still ? [] : hands.flatMap(hand => {
     const kept = draft.reaches?.[hand.key]
-    const reach = dragged?.key === hand.key ? dragged.reach && { ...kept, ...dragged.reach } : kept
+    const reach = dragged?.key === hand.key ? { ...kept, ...dragged.reach } : kept
     // The package on the stage may hold the hand off itself: only what is more than that is asked of it.
     const by = stagePackage && between(heldOff(stagePackage.playback, hand.key), reach)
     return by ? [{ hand, by }] : steady ? [{ hand, by: NO_REACH }] : []
@@ -940,9 +940,9 @@ export function App({ host }: { host: StudioHost }) {
                         at={placeOf(hand, draft.reaches?.[hand.key])}
                         tip={copy.reachTip}
                         onDrag={point => {
-                          const reach = point ? reachTo(hand, point) : undefined
-                          setDragged(point && { key: hand.key, reach })
-                          return placeOf(hand, reach)
+                          const reach = point && reachTo(hand, point)
+                          setDragged(reach && { key: hand.key, reach })
+                          if (reach) return placeOf(hand, reach)
                         }}
                         onMove={point => edit(draft => ({ ...draft, reaches: withReach(draft.reaches, hand.key, reachTo(hand, point)) }))}
                       />
@@ -959,7 +959,7 @@ export function App({ host }: { host: StudioHost }) {
                 <Dock tool={tool} disabled={!free} unavailable={canJoint ? {} : { joint: copy.jointsNone }} onTool={take} />
               )}
               <div className="stage-foot" ref={drawer}>
-                {!still && benchOpen && <Bench held={held} gestures={gestures} stops={stops.length} touring={tour.at} onHold={held => { tour.stop(); setHeld(held) }} onShake={() => { tour.stop(); shake() }} onTour={tour.at === null ? tour.start : tour.stop} onPutBack={usable && hands.some(hand => draft.reaches?.[hand.key]) ? () => edit(draft => ({ ...draft, reaches: hands.reduce((reaches, hand) => withReach(reaches, hand.key, undefined), draft.reaches) })) : undefined} />}
+                {!still && benchOpen && <Bench held={held} gestures={gestures} stops={stops.length} touring={tour.at} onHold={held => { tour.stop(); setHeld(held) }} onShake={() => { tour.stop(); shake() }} onTour={tour.at === null ? tour.start : tour.stop} arms={usable && tour.at === null ? hands.map(hand => ({ ...hand, bend: bendOf(hand, draft.reaches?.[hand.key]) })) : []} onBend={(hand, bend) => edit(draft => ({ ...draft, reaches: withReach(draft.reaches, hand.key, bentBy(hand, bend)) }), `bend ${hand.key} ${Object.keys(bend)}`)} onPutBack={usable && hands.some(hand => draft.reaches?.[hand.key]) ? () => edit(draft => ({ ...draft, reaches: hands.reduce((reaches, hand) => withReach(reaches, hand.key, undefined), draft.reaches) })) : undefined} />}
                 <div className="float stage-bar">
                   {!still && (
                     <>
