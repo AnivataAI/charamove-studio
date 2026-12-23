@@ -133,6 +133,31 @@ test('a hand dragged is where the pointer is, however its arm is bent, and one d
   }
 })
 
+test('a hand on her turned face is dragged to the pointer too, though it goes with her face less the farther off it is', () => {
+  for (const { hand, name, bonesAt } of arms.filter(({ hand }) => hand.gesture === 'chin')) {
+    const drawn = palmOf(bonesAt({ out: 0, up: 0 }))
+    for (const turned of [-180, -90, 90, 180]) {
+      // As the player has it: wholly with the face near where it was drawn, and not at all a hand's length farther.
+      const onFace = (reach: Reach) => {
+        const bones = bonesAt(reach)
+        const gone = Math.min(1, Math.max(0, off(palmOf(bones), drawn) / 120 - 0.5))
+        const by = turned * (1 - gone * gone * (3 - 2 * gone))
+        return { hand: bones.hand.map(([x, y]): [number, number] => [x + by, y]) }
+      }
+      for (let at = 0; at < 48; at += 1) {
+        const angle = at * Math.PI / 8
+        const by = 40 * (1 + Math.floor(at / 16))
+        const to: [number, number] = [drawn[0] + turned + by * Math.cos(angle), drawn[1] + by * Math.sin(angle)]
+        const missed = off(palmOf(onFace(reachTo(hand, to, undefined, onFace))), to)
+        // Some of these no arm of hers can bring it to.
+        let least = Infinity
+        for (let out = -25; out <= 25; out += 1) for (let up = -25; up <= 25; up += 1) if (Math.hypot(out, up) <= 25) least = Math.min(least, off(palmOf(onFace({ out: out / 100, up: up / 100 })), to))
+        assert.ok(missed < least + 0.004 * hand.arm, `${name}, face gone ${turned}, to ${by} at ${angle}: ${missed}, not ${least}`)
+      }
+    }
+  }
+})
+
 test('a hand goes no farther than it is drawn well, and stays where it was while there are no bones', () => {
   for (const { hand, bonesAt } of arms) {
     const [x, y] = palmOf(bonesAt({ out: 0, up: 0 }))
