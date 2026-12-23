@@ -57,6 +57,8 @@ const GRAB_ALPHA = 32
 const DRAG_START = 3
 /** How many frames are drawn before `onShown`: by then the figure has settled where it stands. */
 const SETTLED = 20
+/** How long (ms) apart the package before is drawn while the next is made ready: drawn at every frame, the next takes about twice as long. */
+const WAITING_MS = 100
 
 export function FigureStage({ manifest, atlasUrl, preview, pose, reaching, light, shakes, pickable, onPick, onPickAddition, onMoveAddition, onError, overlay, marks, stands, arms, onShown }: Props) {
   /** Where the canvas is in its parent, for the overlay. */
@@ -187,6 +189,7 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, reaching, light
     const { on } = packages.current
     if (!stage || !canvas || !on) return
     frame.current = requestAnimationFrame(tick)
+    if (latest.current.waiting && now - last.current < WAITING_MS) return
     if (shakenAt.current !== null) {
       const swung = shaken(latest.current.pose, (now - shakenAt.current) / 1000)
       if (!swung) {
