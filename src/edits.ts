@@ -14,6 +14,9 @@ export type EditableRole = (typeof EDITABLE_ROLES)[number]
 /** The first playback version whose layers name pieces (`piece`) and that has a piece table. */
 export const PIECES_VERSION = 9
 
+/** The first that says which layers are drawn only inside others (`drawing`, docs/format.md §5.15). */
+const DRAWING_VERSION = 10
+
 /** Coarse body garments that, split the old way, hold skin too: not changed as a whole. */
 const HOLDS_SKIN: readonly string[] = ['topwear', 'bottomwear']
 
@@ -60,6 +63,7 @@ export interface Playback {
   layers: PlaybackLayer[]
   pieces?: { pieces?: { id: string, label?: string, kind?: string }[] }
   partProfile?: { parts?: Part[] }
+  drawing?: { clips?: { layers: string[], inside?: string[] }[] }
   editRecord?: EditRecord
   editBase?: string
 }
@@ -73,6 +77,8 @@ export interface PieceRow {
   label?: string
   /** The package's own name for it, when `label` is another it is given. */
   ownLabel?: string
+  /** The layers some of its own are drawn only inside of. */
+  inside?: string[]
   /** 1-based among the rows of its role, when there are several. */
   ordinal?: number
   /** The package layers it is drawn as. */
@@ -277,6 +283,10 @@ export function pieceRows(playback: Playback): PieceRow[] {
     }
   }
   const all = [...rows.values()]
+  for (const { layers, inside } of (playback.version ?? 0) >= DRAWING_VERSION ? playback.drawing?.clips ?? [] : []) {
+    if (!inside) continue
+    for (const row of all) if (row.layers.some(layer => layers.includes(layer))) row.inside = [...(row.inside ?? []), ...inside]
+  }
   const parts = (playback.partProfile?.parts ?? []).filter(isMotion)
   for (const row of all) {
     // A merged coarse row: the edit program's first layer is the first in drawing order.
@@ -446,12 +456,13 @@ export function recordFrom(draft: Draft, rows: readonly PieceRow[], sourceMaster
   const renames: Step[] = []
   const orders: Step[] = []
   const motions: Step[] = []
-  const removes: Step[] = []
-  for (const { target, layers } of rows) {
+  const removed: PieceRow[] = []
+  for (const row of rows) {
+    const { target, layers } = row
     const change = draft.changes[target]
     if (!change) continue
     if (change.removed) {
-      removes.push({ op: 'remove', target })
+      removed.push(row)
       continue
     }
     for (const layer of layers) if (change.redrawn?.[layer]) redrawn.push({ op: 'replace', target: layer, ...change.redrawn[layer] })
@@ -460,6 +471,7 @@ export function recordFrom(draft: Draft, rows: readonly PieceRow[], sourceMaster
     if (change.order) orders.push({ op: 'order', target, ...change.order })
     if (change.motion !== undefined) motions.push({ op: 'motion', target, motion: change.motion })
   }
+  const removes: Step[] = insideFirst(removed).map(({ target }) => ({ op: 'remove', target }))
   const adds: Step[] = (draft.added ?? []).map(added => ({
     op: 'add', target: added.target, label: added.label.trim() || added.target.slice(added.target.indexOf(':') + 1), image: added.image, x: added.x, y: added.y,
     mount: added.mount, ...added.place, ...(added.motion ? { motion: added.motion } : {}),
@@ -470,6 +482,20 @@ export function recordFrom(draft: Draft, rows: readonly PieceRow[], sourceMaster
   const joints: Step[] = Object.entries(draft.joints ?? {}).map(([target, [x, y]]) => ({ op: 'joint', target, x, y }))
   const reaches: Step[] = Object.entries(draft.reaches ?? {}).sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, reach]) => ({ op: 'hold', ...holdOf(key, reach) }))
   return { recordVersion: 1, basis: { sourceMasterAssetId }, steps: [...adds, ...assigns, ...orders, ...motions, ...renames, ...removes, ...redrawn, ...recolors, ...joints, ...reaches, ...draft.unmatched] }
+}
+
+/** `rows` in their order, but each after those drawn only inside of it: it cannot be taken off while they are there (`holds-others`). */
+function insideFirst(rows: readonly PieceRow[]): PieceRow[] {
+  const ordered = new Set<PieceRow>()
+  const met = new Set<PieceRow>()
+  const put = (row: PieceRow) => {
+    if (met.has(row)) return
+    met.add(row)
+    for (const other of rows) if (other.inside?.some(layer => row.layers.includes(layer))) put(other)
+    ordered.add(row)
+  }
+  rows.forEach(put)
+  return [...ordered]
 }
 
 /** `record` with the sleeves of what it recolours marked: after the pictures drawn over, before the colours (§4.11). */

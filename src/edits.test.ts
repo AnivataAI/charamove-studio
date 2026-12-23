@@ -252,3 +252,18 @@ test('a dye goes with the colour change, only when it does something', () => {
   const shifted = withChange(draftFrom(undefined, rows), target, { recolor: { hue: 5, saturation: 0, lightness: 0, tint: undefined } })
   assert.equal('tint' in previewFrom(shifted, rows, null).recolor[0], false)
 })
+
+test('of pieces taken off together, one drawn only inside another goes first, whatever order they are drawn in', () => {
+  const layers = ['hat', 'ribbon', 'pin'].map(name => ({ name: `headwear:${name}`, role: 'headwear', piece: `headwear:${name}` }))
+  const [hat, ribbon, pin] = layers.map(layer => layer.name)
+  // A pin on a ribbon on a hat.
+  const clips = [{ layers: [ribbon], inside: [hat] }, { layers: [pin], inside: [ribbon] }]
+  const taken = (version: number, off: string[], drawing = { clips }) =>
+    recordFrom({ changes: Object.fromEntries(off.map(target => [target, { removed: true }])), unmatched: [] }, pieceRows({ version, layers, drawing }), 'p').steps.map(step => 'target' in step && step.target)
+  assert.deepEqual(taken(10, [hat, ribbon, pin]), [pin, ribbon, hat])
+  assert.deepEqual(taken(10, [ribbon, hat]), [ribbon, hat])
+  // Before version 10 the field means nothing.
+  assert.deepEqual(taken(9, [hat, ribbon, pin]), [hat, ribbon, pin])
+  // Each inside the other's: both are written once (neither can go first, so both are passed over when applied).
+  assert.deepEqual(taken(10, [hat, ribbon], { clips: [{ layers: [ribbon], inside: [hat] }, { layers: [hat], inside: [ribbon] }] }).sort(), [hat, ribbon])
+})
