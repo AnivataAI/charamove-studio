@@ -17,13 +17,16 @@ export const PIECES_VERSION = 9
 /** Coarse body garments that, split the old way, hold skin too: not changed as a whole. */
 const HOLDS_SKIN: readonly string[] = ['topwear', 'bottomwear']
 
+/** An arm's joints in its layer, and how near the viewer each is (docs/format.md §5.3.6). */
+type Joints = Record<'shoulder' | 'elbow' | 'wrist', readonly number[]>
+
 interface PlaybackLayer {
   name: string
   role?: string
   piece?: string
   side?: string | null
   /** A gesture's arm, hidden until she makes it. */
-  armVariant?: { gesture: string, model?: { upper: number, fore: number, hand: (readonly number[])[], handOutline?: Rings, skin?: readonly [number, number, number] }, held?: Reach }
+  armVariant?: { gesture: string, model?: { upper: number, fore: number, rest: Joints, raised: Joints, hand: (readonly number[])[], handOutline?: Rings, skin?: readonly [number, number, number] }, held?: Reach }
   x?: number
   y?: number
   w?: number
@@ -465,7 +468,7 @@ export function recordFrom(draft: Draft, rows: readonly PieceRow[], sourceMaster
   // made to what they join.
   const assigns: Step[] = (draft.assigned ?? []).map(assigned => ({ op: 'assign', ...assigned }))
   const joints: Step[] = Object.entries(draft.joints ?? {}).map(([target, [x, y]]) => ({ op: 'joint', target, x, y }))
-  const reaches: Step[] = Object.entries(draft.reaches ?? {}).map(([key, reach]) => ({ op: 'hold', ...holdOf(key, reach) }))
+  const reaches: Step[] = Object.entries(draft.reaches ?? {}).sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, reach]) => ({ op: 'hold', ...holdOf(key, reach) }))
   return { recordVersion: 1, basis: { sourceMasterAssetId }, steps: [...adds, ...assigns, ...orders, ...motions, ...renames, ...removes, ...redrawn, ...recolors, ...joints, ...reaches, ...draft.unmatched] }
 }
 

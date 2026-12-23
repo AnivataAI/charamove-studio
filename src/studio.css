@@ -250,16 +250,18 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .bench-open:hover { background: var(--hover); }
 .bench-open[aria-expanded="true"] { background: var(--tint); font-weight: 600; }
 .bench { display: flex; flex-direction: column; gap: 8px; width: 600px; max-width: 100%; padding: 12px 16px; }
-.bench-row { display: grid; grid-template-columns: 28px minmax(0, 1fr); align-items: center; gap: 12px; }
+.bench-row { display: grid; grid-template-columns: 42px minmax(0, 1fr); align-items: center; gap: 12px; }
 .bench-row > span { font-size: 13px; color: var(--dim); }
-:lang(en) .bench-row { grid-template-columns: 42px minmax(0, 1fr); }
-.bench-row.does-it { display: flex; }
+.bench-row.does-it { display: flex; flex-wrap: wrap; }
 .bench-hands { display: flex; align-items: flex-start; gap: 8px; }
 .bench-hands > .segments { flex: 1 1 0; min-width: 0; }
 .bench-hands > .segments:last-child { flex: 0 1 172px; }
+.bench-arm { display: flex; flex-wrap: wrap; gap: 0 24px; font-size: 13px; color: var(--dim); }
+.bench-arm > div { flex: 1 1 210px; display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; align-items: center; gap: 8px; min-height: 28px; }
 .bench-none { font-size: 13px; color: var(--dim); }
 /* Open, it is a drawer at the stage's foot, and the figure stands above it: what is looked over is not covered. */
 .stage:has(.bench) .stage-foot { left: 0; right: 0; bottom: 0; padding: 12px 16px; background: var(--panel); border-top: 1px solid var(--line); pointer-events: auto; }
+.stage:has(.bench) .bench { max-height: 48vh; overflow-y: auto; }
 .stage:has(.bench) .stage-foot > .float { padding: 0; background: none; box-shadow: none; }
 .stage:has(.bench) .figure-area { bottom: calc(var(--drawer) - 40px); }
 .stage:has(.bench) .figure-area.stands { bottom: calc(var(--drawer) + 16px); }
