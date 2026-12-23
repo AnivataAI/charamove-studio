@@ -28,14 +28,16 @@ test('a hand up can be moved when its arm is modelled, and is taken by the middl
 
 test('out is away from the body on either side, up is up, and where it is put is where it is drawn', () => {
   const [left, right] = handsOf(playback, { gesture: 'wave', hand: 'both' })
-  assert.deepEqual(reachTo(left, [70, 200]), { out: 0.05, up: 0.03 })
-  assert.deepEqual(reachTo(right, [170, 200]), { out: 0.05, up: 0.03 })
-  // Near it: the hand turns with its forearm.
+  for (const [hand, x] of [[left, 70], [right, 170]] as const) {
+    const { out, up } = reachTo(hand, [x, 200])
+    assert.ok(out > 0.04 && out < 0.06 && up > 0.02 && up < 0.04, `${out} ${up}`)
+  }
   const off = ([x, y]: readonly [number, number], to: readonly [number, number]) => Math.hypot(x - to[0], y - to[1])
-  for (const hand of [left, right]) assert.ok(off(placeOf(hand, reachTo(hand, [90, 260])), [90, 260]) < 0.02 * hand.arm)
+  for (const hand of [left, right]) assert.ok(off(placeOf(hand, reachTo(hand, [90, 260])), [90, 260]) < 0.002 * hand.arm)
   // One already bent is brought from where it is now, and dragged nowhere it stays.
   const bent = { out: 0.05, up: 0, forward: 0.1, swivel: 0.3 }
   assert.deepEqual(reachTo(left, placeOf(left, bent), bent), { out: 0.05, up: 0 })
+  assert.deepEqual(reachTo(left, left.at, { out: 0.12, up: -0.07 }), { out: 0, up: 0 })
   assert.deepEqual(placeOf(left, undefined), left.at)
 })
 
@@ -94,7 +96,7 @@ const DRAWN = [
   ['R', 'chin', 494, 489, [295, 263], [404, 707, 108], [185, 270, 108]],
 ] as const
 
-test('the player opens and closes an elbow the way its slider says, wherever its hand may be put', () => {
+test('the player opens and closes an elbow the way its slider says, all along the slider of its hand', () => {
   for (const [side, gesture, upper, fore, shoulder, elbow, wrist] of DRAWN) {
     const drawn = arm(side, gesture)
     const model = { ...drawn.armVariant.model!, upper, fore, rest: { shoulder: [...shoulder, 0], elbow: [], wrist: [] }, raised: { shoulder: [...shoulder, 0], elbow, wrist } }

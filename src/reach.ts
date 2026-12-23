@@ -162,15 +162,29 @@ export function placeOf({ side, at, bones: { upper, fore, df, aim, palm } }: Han
 }
 
 /** The move over the picture that brings `hand`, moved by `was`, to `point`, or as near as it may go. */
-export function reachTo(hand: Hand, [x, y]: Point, was?: Reach): Reach {
-  const [atX, atY] = placeOf(hand, was)
-  const out = (was?.out ?? 0) + (x - atX) * outward(hand.side) / hand.arm
-  const up = (was?.up ?? 0) + (atY - y) / hand.arm
-  const far = Math.hypot(out, up)
-  const share = far > FARTHEST ? FARTHEST / far : 1
-  // To a thousandth: finer than a pixel of a bust's arm, and toward where it was drawn, so never past the farthest.
-  const trim = (value: number) => Math.trunc(value * share * 1000) / 1000 || 0
-  return { out: trim(out), up: trim(up) }
+export function reachTo(hand: Hand, point: Point, was?: Reach): Reach {
+  /** How far off `point` it is once moved by `move`, arm lengths. */
+  const off = (move: Pick<Reach, 'out' | 'up'>): Point => {
+    const [x, y] = placeOf(hand, { ...was, ...move })
+    return [(point[0] - x) * outward(hand.side) / hand.arm, (y - point[1]) / hand.arm]
+  }
+  const drawn = { out: 0, up: 0 }
+  // To a thousandth: finer than a pixel of a bust's arm.
+  if (Math.hypot(...off(drawn)) < 0.001) return drawn
+  let best = { out: was?.out ?? 0, up: was?.up ?? 0 }
+  let missed = Math.hypot(...off(best))
+  // The hand turns with its forearm, so it is not there at once; one its arm cannot bring there stays at the nearest.
+  for (let move = best, step = 0; step < 8 && missed >= 0.001; step += 1) {
+    const [across, above] = off(move)
+    const [out, up] = [move.out + across, move.up + above]
+    const share = FARTHEST / Math.max(FARTHEST, Math.hypot(out, up))
+    // Toward where it was drawn, so never past the farthest.
+    const trim = (value: number) => Math.trunc(value * share * 1000) / 1000 || 0
+    move = { out: trim(out), up: trim(up) }
+    const miss = Math.hypot(...off(move))
+    if (miss < missed) [best, missed] = [move, miss]
+  }
+  return best
 }
 
 /** How a raised arm is bent, each −100…100, 0 as it was drawn: the elbow away from her body or up, the hand toward the viewer. */
