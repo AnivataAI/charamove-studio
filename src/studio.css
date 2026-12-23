@@ -337,8 +337,10 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .anchor-point { fill: var(--signal); stroke: #fff; cursor: grab; pointer-events: all; touch-action: none; }
 .anchor-point.held { cursor: grabbing; fill: var(--change); }
 .anchor-point .anchor-reach { fill: transparent; stroke: none; }
-.joints .bone-edge { stroke: #fff; stroke-opacity: 0.7; stroke-linecap: round; }
-.joints .bone { stroke: var(--signal); stroke-linecap: round; }
+.arm-bones { overflow: hidden; }
+.arm-bones polyline { fill: none; stroke-linejoin: round; }
+.arm-bones .bone-edge, .joints .bone-edge { stroke: #fff; stroke-opacity: 0.7; stroke-linecap: round; }
+.arm-bones .bone, .joints .bone { stroke: var(--signal); stroke-linecap: round; }
 .joints .joint { fill: var(--signal); stroke: #fff; cursor: grab; }
 .joints .joint.moved { fill: var(--change); }
 .joints .halo { fill: var(--signal-halo); }

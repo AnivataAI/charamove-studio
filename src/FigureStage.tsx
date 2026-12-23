@@ -7,7 +7,7 @@ import type { Anime25DEditPreview } from '@myriad-you/figure-player/workbench'
 import { Anime25DBasicDriving, Anime25DStage } from '@myriad-you/figure-player'
 import type { ReactNode } from 'react'
 import type { Playback } from './edits'
-import type { Hand, Reach } from './reach'
+import type { Hand, Posing, Reach } from './reach'
 import type { Arms } from './worn'
 import type { RefObject } from 'react'
 import { useEffect, useRef, useState } from 'react'
@@ -15,6 +15,7 @@ import { lightAtlasOf, shades } from './lightAtlas'
 import { shaken } from './looking'
 import { copy } from './copy'
 import { OnStage } from './onStage'
+import { aimMoved } from './reach'
 import { gone, seenOn } from './worn'
 
 interface Props {
@@ -46,7 +47,7 @@ interface Props {
   /** The figure stands on the ground: kept clear of what floats at the stage's foot. */
   stands?: boolean
   /** Set to the stage's arms while there is one. */
-  arms?: RefObject<Arms | null>
+  arms?: RefObject<Arms & Posing | null>
   /** Told once the package has been drawn a while, to take its portrait. */
   onShown?: (canvas: HTMLCanvasElement) => void
 }
@@ -322,7 +323,7 @@ function reachOut(stage: Anime25DStage<Anime25DBasicFigure>, reaching: Props['re
     const moved = reaching.find(each => each.hand.side === side)
     // Null until its arm is made, a while after the atlas is in.
     const own = moved && stage.armGestureAim(side, moved.hand.gesture)
-    stage.aimArm(side, own ? { ...own, out: own.out + moved.by.out, up: own.up + moved.by.up, forward: own.forward + moved.by.forward, swivel: (own.swivel ?? 0) + moved.by.swivel } : null)
+    stage.aimArm(side, own ? aimMoved(own, moved.by) : null)
   }
 }
 

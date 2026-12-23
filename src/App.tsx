@@ -11,16 +11,17 @@ import type { Command } from './keys'
 import type { Point } from './skeleton'
 import type { SiteState } from './site'
 import type { Stroke } from './strokes'
-import type { Reach } from './reach'
+import type { Posing, Reach } from './reach'
 import type { Arms, Look } from './worn'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { useAddedPreview } from './addedPreview'
 import { AnchorMark } from './Anchor'
+import { ArmBones } from './ArmBones'
 import { Bench } from './Bench'
 import { AT_REST, driverOf, gesturesOf, heldWith, isAtRest, isPosed, lightOf, tourOf } from './looking'
-import { bendOf, bentBy, between, handsOf, heldOff, NO_REACH, placeOf, reachTo, withReach } from './reach'
+import { bendOf, bentBy, between, handsOf, heldOff, NO_REACH, withReach } from './reach'
 import { lacking } from './accepted'
 import { AddPanel, pieceFromFigure, pieceFromPicture, PICTURES } from './AddPanel'
 import { BrushOverlay, BrushPanel, maskSize, RADIUS } from './Brush'
@@ -231,7 +232,7 @@ export function App({ host }: { host: StudioHost }) {
   }, [])
 
   /** The arms of the figure on the stage. */
-  const arms = useRef<Arms | null>(null)
+  const arms = useRef<Arms & Posing | null>(null)
 
   const reshape = useReshape(host, (target, drawn, key) => flushSync(() => edit(draft => ({
     ...draft,
@@ -665,7 +666,7 @@ export function App({ host }: { host: StudioHost }) {
   const reachable = showing === 'draft' || (showing === 'saved' && !dirty)
   const hands = useMemo(() => opened && reachable ? handsOf(opened.base.playback, held) : [], [opened, reachable, held])
   /** The hand being dragged, and where to: the draft is changed once it is let go. */
-  const [dragged, setDragged] = useState<{ key: string, reach: Reach } | null>(null)
+  const [dragged, setDragged] = useState<{ key: string, reach: Partial<Reach> } | null>(null)
 
   const splitOff = useRef<(() => void) | null>(null)
 
@@ -769,15 +770,15 @@ export function App({ host }: { host: StudioHost }) {
   const steady = tool === 'add' && showing === 'draft' && opened?.editable === true && tour.at === null
   const reaching = still ? [] : hands.flatMap(hand => {
     const kept = draft.reaches?.[hand.key]
-    const reach = dragged?.key === hand.key ? { ...kept, ...dragged.reach } : kept
+    const reach = dragged?.key === hand.key ? { ...NO_REACH, ...kept, ...dragged.reach } : kept
     // The package on the stage may hold the hand off itself: only what is more than that is asked of it.
     const by = stagePackage && between(heldOff(stagePackage.playback, hand.key), reach)
     return by ? [{ hand, by }] : steady ? [{ hand, by: NO_REACH }] : []
   })
   const light = useMemo(() => lightOf(still ? AT_REST : held), [still, held])
   const later = Object.values(draft.changes).some(change => change.order || change.motion !== undefined || change.redrawn) || draft.assigned !== undefined || draft.joints !== undefined || added.some(piece => piece.motion)
-  /** The hands to take hold of: those up, while she stands straight (they go with her body), nothing goes through her gestures and no tool is on her. */
-  const grips = usable && tool === 'pick' && tour.at === null && held.pose === 'rest' && held.headYaw === 0 ? hands : []
+  /** The hands to take hold of: those up, while nothing goes through her gestures and no tool is on her. */
+  const grips = usable && tool === 'pick' && tour.at === null ? hands : []
   // A hand let go of as its point went (a tool taken out, a save) is where the draft has it.
   const noGrips = grips.length === 0
   useEffect(() => { if (noGrips) setDragged(null) }, [noGrips])
@@ -934,18 +935,15 @@ export function App({ host }: { host: StudioHost }) {
                     )}
                     {hanging && <AnchorMark size={size.exact} at={hanging.at} onMove={hanging.put} />}
                     {grips.map(hand => (
-                      <AnchorMark
+                      <ArmBones
                         key={hand.key}
                         size={size.exact}
-                        at={placeOf(hand, draft.reaches?.[hand.key])}
-                        tip={copy.reachTip}
-                        onDrag={point => {
-                          const kept = draft.reaches?.[hand.key]
-                          const reach = point && reachTo(hand, point, kept)
-                          setDragged(reach && { key: hand.key, reach })
-                          if (reach) return placeOf(hand, { ...kept, ...reach })
-                        }}
-                        onMove={point => edit(draft => ({ ...draft, reaches: withReach(draft.reaches, hand.key, reachTo(hand, point, draft.reaches?.[hand.key])) }))}
+                        arms={arms}
+                        hand={hand}
+                        reach={draft.reaches?.[hand.key]}
+                        holds={stagePackage ? heldOff(stagePackage.playback, hand.key) : undefined}
+                        onDrag={reach => setDragged(reach && { key: hand.key, reach })}
+                        onMove={reach => edit(draft => ({ ...draft, reaches: withReach(draft.reaches, hand.key, reach) }))}
                       />
                     ))}
                   </>
