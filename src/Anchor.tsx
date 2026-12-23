@@ -1,5 +1,5 @@
 // A point on the figure to drag where it should be: where a moving piece hangs from (docs/edit-record.md
-// §4.4, `anchor`), or a hand held up (./reach.ts).
+// §4.4, `anchor`).
 // Only the point takes the pointer: a press anywhere else still picks a piece on the figure.
 
 import type { Point } from './skeleton'
@@ -9,14 +9,11 @@ import { copy } from './copy'
 /** How far (CSS pixels) the point must be dragged before it moves. */
 const DRAG_START = 3
 
-export function AnchorMark({ size, at, tip = copy.anchorTip, onDrag, onMove }: {
+export function AnchorMark({ size, at, onMove }: {
   /** The package canvas's size. */
   size: { width: number, height: number }
   /** Where the point is now, canvas pixels. */
   at: Point
-  tip?: string
-  /** Told where it is dragged, before it is let go; what it says is where the point is shown. */
-  onDrag?: (point: Point | null) => Point | void
   onMove: (point: Point) => void
 }) {
   const svg = useRef<SVGSVGElement>(null)
@@ -55,7 +52,7 @@ export function AnchorMark({ size, at, tip = copy.anchorTip, onDrag, onMove }: {
           const point = pointAt(event.clientX, event.clientY)
           if (!point) return
           hold.point = point
-          setDragging(onDrag?.(point) ?? point)
+          setDragging(point)
         }}
         onPointerUp={() => {
           const hold = held.current
@@ -63,15 +60,13 @@ export function AnchorMark({ size, at, tip = copy.anchorTip, onDrag, onMove }: {
           // From the ref: the last move may not be drawn yet when the pointer is let go.
           if (hold?.moving && hold.point) onMove(hold.point)
           setDragging(null)
-          onDrag?.(null)
         }}
         onPointerCancel={() => {
           held.current = null
           setDragging(null)
-          onDrag?.(null)
         }}
       >
-        <title>{tip}</title>
+        <title>{copy.anchorTip}</title>
         {/* Wider than it is drawn, to be easy to take hold of. */}
         <circle cx={x} cy={y} r={radius * 2.4} className="anchor-reach" />
         <circle cx={x} cy={y} r={radius} />

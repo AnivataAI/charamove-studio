@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { draftFrom, recordFrom } from './edits.ts'
-import { arm3DAimBones, arm3DAimOf } from '../player/src/arm3d/arm3dReach.ts'
-import { bendOf, bentBy, between, FARTHEST, handsOf, heldOff, isReach, isReachKey, placeOf, reachTo, withReach } from './reach.ts'
+import type { Posing, Reach } from './reach.ts'
+import { arm3DAimBones, arm3DAimHand, arm3DAimOf } from '../player/src/arm3d/arm3dReach.ts'
+import { aimMoved, bendOf, bentBy, between, draggedBy, elbowTo, FARTHEST, handsOf, heldOff, isReach, isReachKey, NO_REACH, palmOf, posedAt, reachTo, withReach } from './reach.ts'
 
 const points = (wrist: [number, number], knuckle: [number, number]) => Array.from({ length: 21 }, (_, at) => (at === 9 ? knuckle : wrist))
 // Her elbow hangs beside her and her hand is before her shoulder, as a waving one is drawn.
@@ -16,39 +17,14 @@ const arm = (side: 'L' | 'R', gesture: string, modelled = true) => ({
 })
 const playback = { layers: [arm('L', 'wave'), arm('R', 'wave'), arm('L', 'chin'), arm('R', 'point', false)] }
 
-test('a hand up can be moved when its arm is modelled, and is taken by the middle of its palm', () => {
+test('a hand up can be moved when its arm is modelled', () => {
   const [left, right, ...more] = handsOf(playback, { gesture: 'wave', hand: 'both' })
   assert.deepEqual([left.key, right.key, more.length], ['wave@l', 'wave@r', 0])
-  assert.deepEqual([left.at, left.arm], [[120, 230], 1000])
+  assert.equal(left.arm, 1000)
   assert.deepEqual(handsOf(playback, { gesture: 'wave', hand: 'R' }).map(hand => hand.key), ['wave@r'])
   assert.deepEqual(handsOf(playback, { gesture: 'point', hand: 'R' }), [], 'raised in flat')
   assert.deepEqual(handsOf(playback, { gesture: 'chin', hand: 'L' }).map(hand => hand.key), ['chin@l'])
   assert.deepEqual(handsOf(playback, { gesture: 'rest', hand: 'both' }), [])
-})
-
-test('out is away from the body on either side, up is up, and where it is put is where it is drawn', () => {
-  const [left, right] = handsOf(playback, { gesture: 'wave', hand: 'both' })
-  for (const [hand, x] of [[left, 70], [right, 170]] as const) {
-    const { out, up } = reachTo(hand, [x, 200])
-    assert.ok(out > 0.04 && out < 0.06 && up > 0.02 && up < 0.04, `${out} ${up}`)
-  }
-  const off = ([x, y]: readonly [number, number], to: readonly [number, number]) => Math.hypot(x - to[0], y - to[1])
-  for (const hand of [left, right]) assert.ok(off(placeOf(hand, reachTo(hand, [90, 260])), [90, 260]) < 0.002 * hand.arm)
-  // One already bent is brought from where it is now, and dragged nowhere it stays.
-  const bent = { out: 0.05, up: 0, forward: 0.1, swivel: 0.3 }
-  assert.deepEqual(reachTo(left, placeOf(left, bent), bent), { out: 0.05, up: 0 })
-  assert.deepEqual(reachTo(left, left.at, { out: 0.12, up: -0.07 }), { out: 0, up: 0 })
-  assert.deepEqual(placeOf(left, undefined), left.at)
-})
-
-test('a hand goes no farther than it is drawn well, and one put back is not moved', () => {
-  const [hand] = handsOf(playback, { gesture: 'wave', hand: 'L' })
-  for (const to of [[-900, 230], [120, 4000], [-777, 913], [1200, -333]] as const) {
-    const reach = reachTo(hand, [...to])
-    assert.ok(isReach(reach))
-    assert.ok(Math.hypot(reach.out, reach.up) > FARTHEST - 0.003)
-  }
-  assert.deepEqual(reachTo(hand, [120.4, 229.7]), { out: 0, up: 0 })
 })
 
 test('moves are kept by gesture and hand; the last one put back leaves none', () => {
@@ -96,27 +72,119 @@ const DRAWN = [
   ['R', 'chin', 494, 489, [295, 263], [404, 707, 108], [185, 270, 108]],
 ] as const
 
+type V3 = [number, number, number]
+type Aim = Parameters<typeof arm3DAimBones>[0]
+const unit = (v: number[]): V3 => [v[0] / Math.hypot(...v), v[1] / Math.hypot(...v), v[2] / Math.hypot(...v)]
+
+/** Each drawn arm, and where the player's own arm has its bones once it is moved. */
+const arms = DRAWN.map(([side, gesture, upper, fore, shoulder, elbow, wrist]) => {
+  const drawn = arm(side, gesture)
+  const model = { ...drawn.armVariant.model!, upper, fore, rest: { shoulder: [...shoulder, 0], elbow: [], wrist: [] }, raised: { shoulder: [...shoulder, 0], elbow, wrist } }
+  const [hand] = handsOf({ layers: [{ ...drawn, armVariant: { gesture, model } }] }, { gesture, hand: side })
+  const way = side === 'L' ? -1 : 1
+  const [x, y] = [elbow[0] - shoulder[0], elbow[1] - shoulder[1]]
+  const df = unit(wrist.map((value, i) => value - elbow[i]))
+  const own = { ...arm3DAimOf(unit([x, y, Math.sqrt(upper ** 2 - x ** 2 - y ** 2)]), df, way, upper, fore), hand: gesture }
+  const wristOf = ({ du, df }: { du: V3, df: V3 }) => du.map((along, i) => along * upper + df[i] * fore)
+  const depth = wristOf(arm3DAimBones(own, way, upper, fore))[2]
+  const bonesOf = (aim: Aim) => {
+    const bones = arm3DAimBones(aim, way, upper, fore)
+    const at = wristOf(bones)
+    const on = ([x, y]: readonly number[]): [number, number] => [shoulder[0] + x, shoulder[1] + y]
+    const from: V3[] = Array.from({ length: 21 }, (_, i) => (i === 9 ? [20, -90, 0] : [4, -10, 0]))
+    const palm = arm3DAimHand(from, df, bones.df, (at[2] - depth) / (upper + fore), 0).hand
+    return { gesture, shoulder: on([0, 0]), elbow: on(bones.du.map(along => along * upper)), wrist: on(at), hand: palm.map(([x, y]) => on([at[0] + x, at[1] + y])) }
+  }
+  /** The stage with a package that itself holds the arm at `holds`, drawn as it waves: `waved` off where it is held. */
+  const stage = (holds?: Reach, waved = NO_REACH) => {
+    const held = aimMoved(own, { ...NO_REACH, ...holds })
+    return { raisedArmVariants: () => ({ L: null, R: null, [side]: gesture }), armGestureAim: () => held, armBonesOnCanvas: (_: unknown, aim = aimMoved(held, waved)) => bonesOf(aim) } as Posing
+  }
+  return { hand, way, own, upper, fore, stage, name: `${gesture}@${side}`, bonesAt: (reach: Reach) => posedAt(stage(), hand, undefined, reach)! }
+})
+const off = ([x, y]: readonly [number, number], to: readonly [number, number]) => Math.hypot(x - to[0], y - to[1])
+
 test('the player opens and closes an elbow the way its slider says, all along the slider of its hand', () => {
-  for (const [side, gesture, upper, fore, shoulder, elbow, wrist] of DRAWN) {
-    const drawn = arm(side, gesture)
-    const model = { ...drawn.armVariant.model!, upper, fore, rest: { shoulder: [...shoulder, 0], elbow: [], wrist: [] }, raised: { shoulder: [...shoulder, 0], elbow, wrist } }
-    const [hand] = handsOf({ layers: [{ ...drawn, armVariant: { gesture, model } }] }, { gesture, hand: side })
-    const way = side === 'L' ? -1 : 1
-    const [x, y] = [elbow[0] - shoulder[0], elbow[1] - shoulder[1]]
-    const unit = (v: number[]): [number, number, number] => [v[0] / Math.hypot(...v), v[1] / Math.hypot(...v), v[2] / Math.hypot(...v)]
-    const at = arm3DAimOf(unit([x, y, Math.sqrt(upper ** 2 - x ** 2 - y ** 2)]), unit(wrist.map((value, i) => value - elbow[i])), way, upper, fore)
-    const elbowAt = (bend: { elbow: number, forward: number }) => {
-      const { forward = 0, swivel = 0 } = bentBy(hand, bend)
-      return arm3DAimBones({ ...at, forward: at.forward + forward, swivel: at.swivel + swivel }, way, upper, fore).du
-    }
+  for (const { hand, way, own, upper, fore, name } of arms) {
+    const elbowAt = (bend: { elbow: number, forward: number }) => arm3DAimBones(aimMoved(own, { ...NO_REACH, ...bentBy(hand, bend) }), way, upper, fore).du
     for (const forward of [-100, -50, 0, 50, 100]) {
       const from = elbowAt({ elbow: 0, forward })
       for (const share of [-100, -40, 40, 100]) {
         const to = elbowAt({ elbow: share, forward })
         const opened = (to[0] - from[0]) * way - (to[1] - from[1])
-        assert.ok(opened * share > 0, `${gesture}@${side}: elbow ${share}, hand ${forward}: ${opened}`)
+        assert.ok(opened * share > 0, `${name}: elbow ${share}, hand ${forward}: ${opened}`)
       }
     }
+  }
+})
+
+test('a hand dragged is where the pointer is, however its arm is bent, and one dragged back is not moved', () => {
+  for (const { hand, name, bonesAt } of arms) {
+    const drawn = palmOf(bonesAt({ out: 0, up: 0 }))
+    for (const was of [undefined, { out: 0.05, up: 0, forward: 0.1, swivel: 0.3 }] as const) {
+      for (const [x, y] of [[-40, -30], [35, 25], [-20, 45]]) {
+        const to: [number, number] = [drawn[0] + x, drawn[1] + y]
+        const reach = reachTo(hand, to, was, bonesAt)
+        assert.ok(off(palmOf(bonesAt(reach)), to) < 0.004 * hand.arm, `${name} by ${x}, ${y}: ${off(palmOf(bonesAt(reach)), to)}`)
+        assert.deepEqual([reach.forward, reach.swivel], [was?.forward, was?.swivel], 'only over the picture')
+      }
+    }
+    assert.deepEqual(reachTo(hand, drawn, { out: 0.12, up: -0.07 }, bonesAt), { out: 0, up: 0 })
+  }
+})
+
+test('a hand goes no farther than it is drawn well, and stays where it was while there are no bones', () => {
+  for (const { hand, bonesAt } of arms) {
+    const [x, y] = palmOf(bonesAt({ out: 0, up: 0 }))
+    for (const [dx, dy] of [[-3000, 0], [0, 4000], [2000, -2000]]) {
+      const reach = reachTo(hand, [x + dx, y + dy], undefined, bonesAt)
+      assert.ok(isReach(reach))
+      assert.ok(Math.hypot(reach.out, reach.up) > FARTHEST - 0.003, `${reach.out}, ${reach.up}`)
+    }
+  }
+  const was = { out: 0.05, up: 0.1, swivel: 0.2 }
+  const none = (): null => null
+  assert.deepEqual([reachTo({ side: 'L', arm: 1000 }, [0, 0], was, none), elbowTo([0, 0], was, none)], [was, was])
+})
+
+test('an elbow dragged goes where the pointer takes it as far as it turns, and its hand stays', () => {
+  for (const { hand, name, bonesAt } of arms) {
+    for (const was of [undefined, { out: 0.08, up: -0.05, forward: 0.05 }] as const) {
+      const from = { out: 0, up: 0, ...was }
+      for (const swivel of [-0.45, -0.2, 0.1, 0.4]) {
+        const to = bonesAt({ ...from, swivel }).elbow
+        const reach = elbowTo(to, was, bonesAt)
+        assert.ok(isReach(reach))
+        assert.ok(off(bonesAt(reach).elbow, to) < 0.004 * hand.arm, `${name} turned ${swivel}: ${reach.swivel}`)
+        assert.deepEqual({ ...reach, swivel: 0 }, { ...from, swivel: 0 })
+      }
+    }
+    assert.ok(isReach(elbowTo([-9000, -9000], undefined, bonesAt)))
+  }
+})
+
+test('dragged as far it is moved as far, wherever its waving has it as it is taken hold of', () => {
+  for (const { hand, stage } of arms) {
+    for (const grip of ['hand', 'elbow'] as const) {
+      const [still, waving] = [NO_REACH, { ...NO_REACH, out: 0.12, up: -0.1, swivel: 0.2 }].map(waved => draggedBy(stage(undefined, waved), hand, undefined, { out: 0.05, up: 0 }, grip, [18, -12]))
+      assert.deepEqual(waving, still)
+      assert.deepEqual(Object.keys(still!), grip === 'hand' ? ['out', 'up'] : ['swivel'], 'the rest of its move is not touched')
+    }
+    assert.deepEqual(draggedBy(stage(undefined, { ...NO_REACH, out: 0.12 }), hand, undefined, undefined, 'hand', [0, 0]), { out: 0, up: 0 })
+    assert.equal(draggedBy({ ...stage(), armGestureAim: () => null } as Posing, hand, undefined, undefined, 'hand', [9, 9]), null)
+  }
+})
+
+test('a package that holds a hand off itself has it dragged from there', () => {
+  const holds = { out: 0.05, up: 0.02, swivel: 0.1 }
+  for (const { hand, stage, name, bonesAt } of arms) {
+    const from = palmOf(bonesAt(holds))
+    const reach = { ...holds, ...draggedBy(stage(holds), hand, holds, holds, 'hand', [15, -20]) }
+    assert.ok(off(palmOf(bonesAt(reach)), [from[0] + 15, from[1] - 20]) < 0.004 * hand.arm, name)
+    const elbow = bonesAt({ ...holds, swivel: 0.3 }).elbow
+    const was = bonesAt(holds).elbow
+    const turned = { ...holds, ...draggedBy(stage(holds), hand, holds, holds, 'elbow', [elbow[0] - was[0], elbow[1] - was[1]]) }
+    assert.ok(off(bonesAt(turned).elbow, elbow) < 0.004 * hand.arm, name)
   }
 })
 

@@ -2,14 +2,11 @@
 // a place, so it still stands once the gesture is drawn anew. In arm lengths, as the player's arm aims
 // are: `out` away from her body, `up` up the picture.
 
-import type { Anime25DArmSide } from '@myriad-you/figure-player'
-import type { Anime25DArmAim } from '../player/src/arm3d/arm3dReach.ts'
+import type { Anime25DArmAim, Anime25DArmSide, Anime25DStage } from '@myriad-you/figure-player'
+import type { Anime25DArmBones } from '@myriad-you/figure-player/workbench'
 import type { Playback } from './edits'
 import type { Held } from './looking'
 import type { Point } from './skeleton'
-import { arm3DAimBones, arm3DAimHand, arm3DAimOf } from '../player/src/arm3d/arm3dReach.ts'
-
-type V3 = [number, number, number]
 
 export interface Reach {
   out: number
@@ -37,12 +34,8 @@ export interface Hand {
   key: string
   side: Anime25DArmSide
   gesture: string
-  /** The middle of the drawn palm, canvas pixels. */
-  at: Point
   /** The arm's length, canvas pixels. */
   arm: number
-  /** As it was drawn: its bones' lengths, which way its forearm goes, the aim that holds it so, and its palm from its wrist. */
-  bones: { upper: number, fore: number, df: V3, aim: Required<Omit<Anime25DArmAim, 'hand'>>, palm: Point }
   /** Which way of `swivel` opens the arm: its elbow away from her body, or up. */
   opens: 1 | -1
   /** How far back from where it was drawn the hand may go, arm lengths. */
@@ -89,15 +82,12 @@ export function handsOf(playback: Playback, held: Pick<Held, 'gesture' | 'hand'>
     const layer = playback.layers.find(each => each.role === 'arm-variant' && each.side === side && each.armVariant?.gesture === held.gesture)
     const model = layer?.armVariant?.model
     if (!layer || !model || layer.x === undefined || layer.y === undefined) return []
-    // The wrist and the middle finger's knuckle (docs/format.md §5.3.6): between them is the palm.
-    const [wrist, knuckle] = [model.hand[0], model.hand[9]]
     return [{
       key: reachKey(held.gesture, side),
       side,
       gesture: held.gesture,
-      at: [layer.x + (wrist[0] + knuckle[0]) / 2, layer.y + (wrist[1] + knuckle[1]) / 2],
       arm: model.upper + model.fore,
-      ...armOf(model, side),
+      ...bends(model, side),
     }]
   })
 }
@@ -107,28 +97,20 @@ type Bends = Pick<Hand, 'opens' | 'back'>
 /** How much of the way from where it was drawn back to her shoulder a hand may go: at the shoulder, an elbow turns the other way. */
 const BACK = 0.75
 
-/** An arm raised as drawn, as the player has it (its `Arm3DMotion`), and how it may be bent. */
-function armOf({ upper, fore, rest, raised, hand }: Model, side: Anime25DArmSide): Pick<Hand, 'bones' | 'opens' | 'back'> {
-  // From the resting shoulder, the elbow as deep as the upper arm needs.
+/** How an arm raised as drawn may be bent. */
+function bends({ upper, fore, rest, raised }: Model, side: Anime25DArmSide): Bends {
+  // The bones as the player has them (its `Arm3DMotion`): from the resting shoulder, the elbow as deep as the upper arm needs.
   const [x, y] = [raised.elbow[0] - rest.shoulder[0], raised.elbow[1] - rest.shoulder[1]]
   const z = Math.sqrt(Math.max(0, upper ** 2 - x ** 2 - y ** 2)) * (raised.elbow[2] < raised.shoulder[2] ? -1 : 1)
-  const du = unit([x, y, z])
-  const df = unit([0, 1, 2].map(at => raised.wrist[at] - raised.elbow[at]))
-  const aim = arm3DAimOf(du, df, outward(side), upper, fore)
-  const [ex, ey, ez] = du.map(at => at * upper)
-  const [hx, hy, hz] = df.map((at, i) => at * fore + [ex, ey, ez][i])
+  const [dx, dy, dz] = [0, 1, 2].map(at => raised.wrist[at] - raised.elbow[at])
+  const along = fore / Math.max(1e-6, Math.hypot(dx, dy, dz))
+  const hand = [x + dx * along, y + dy * along, z + dz * along]
   // Turning the elbow takes it along (hand × elbow), as seen: across the picture, and down it.
-  const [across, down] = [hy * ez - hz * ey, hz * ex - hx * ez]
+  const [across, down] = [hand[1] * z - hand[2] * y, hand[2] * x - hand[0] * z]
   return {
-    bones: { upper, fore, df, aim, palm: [0, 1].map(at => (hand[0][at] + hand[9][at]) / 2 - raised.wrist[at]) as Point },
     opens: across * outward(side) - down < 0 ? -1 : 1,
-    back: Math.min(MOST.forward, Math.max(0, BACK * aim.forward)),
+    back: Math.min(MOST.forward, Math.max(0, BACK * hand[2] / (upper + fore))),
   }
-}
-
-function unit(v: readonly number[]): V3 {
-  const long = Math.max(1e-6, Math.hypot(...v))
-  return [v[0] / long, v[1] / long, v[2] / long]
 }
 
 /** Where `playback` itself holds the hand of `key` (docs/format.md §5.3.5 `held`); undefined as drawn. */
@@ -146,35 +128,41 @@ export function between(from: Reach | undefined, to: Reach | undefined): Require
 /** Which way `out` goes on the picture. */
 const outward = (side: Anime25DArmSide) => (side === 'L' ? -1 : 1)
 
-/** Where the middle of the palm of `hand` is once moved by `reach`. */
-export function placeOf({ side, at, bones: { upper, fore, df, aim, palm } }: Hand, reach: Reach | undefined): Point {
-  if (!reach) return at
-  const { out, up, forward, swivel } = { ...NO_REACH, ...reach }
-  const wrist = (moved: Anime25DArmAim) => {
-    const bones = arm3DAimBones(moved, outward(side), upper, fore)
-    return { df: bones.df, at: bones.du.map((along, i) => along * upper + bones.df[i] * fore) }
-  }
-  const from = wrist(aim).at
-  const to = wrist({ out: aim.out + out, up: aim.up + up, forward: aim.forward + forward, swivel: aim.swivel + swivel })
-  // The hand turns with its forearm, and grows as it comes nearer.
-  const [[px, py]] = arm3DAimHand([[...palm, 0]], df, to.df, (to.at[2] - from[2]) / (upper + fore), 0).hand
-  return [at[0] + to.at[0] - from[0] + px - palm[0], at[1] + to.at[1] - from[1] + py - palm[1]]
+/** What is asked of the stage: where a raised arm is, and where it would be. */
+export type Posing = Pick<Anime25DStage<never>, 'raisedArmVariants' | 'armGestureAim' | 'armBonesOnCanvas'>
+
+/** The aim `own` moved on by `by`. */
+export function aimMoved(own: Anime25DArmAim, by: Required<Reach>): Anime25DArmAim {
+  return { ...own, out: own.out + by.out, up: own.up + by.up, forward: own.forward + by.forward, swivel: (own.swivel ?? 0) + by.swivel }
 }
 
-/** The move over the picture that brings `hand`, moved by `was`, to `point`, or as near as it may go. */
-export function reachTo(hand: Hand, point: Point, was?: Reach): Reach {
+/** The bones of `hand` once moved by `reach`, on a stage whose package itself holds it at `holds`; null while there are none. */
+export function posedAt(arms: Posing, { side, gesture }: Hand, holds: Reach | undefined, reach: Reach): Anime25DArmBones | null {
+  const own = arms.armGestureAim(side, gesture)
+  return own && arms.armBonesOnCanvas(side, aimMoved(own, between(holds, reach) ?? NO_REACH))
+}
+
+/** The middle of a palm: between the hand's root and the middle finger's knuckle (docs/format.md §5.3.6). */
+export function palmOf({ hand }: Pick<Anime25DArmBones, 'hand'>): Point {
+  return [(hand[0][0] + hand[9][0]) / 2, (hand[0][1] + hand[9][1]) / 2]
+}
+
+/** The move that brings the palm of `hand`, moved by `was`, to `point`, or as near as it may go; `bonesAt`: where a move has it. */
+export function reachTo(hand: Pick<Hand, 'side' | 'arm'>, point: Point, was: Reach | undefined, bonesAt: (reach: Reach) => Pick<Anime25DArmBones, 'hand'> | null): Reach {
   /** How far off `point` it is once moved by `move`, arm lengths. */
   const off = (move: Pick<Reach, 'out' | 'up'>): Point => {
-    const [x, y] = placeOf(hand, { ...was, ...move })
+    const bones = bonesAt({ ...was, ...move })
+    if (!bones) return [Infinity, Infinity]
+    const [x, y] = palmOf(bones)
     return [(point[0] - x) * outward(hand.side) / hand.arm, (y - point[1]) / hand.arm]
   }
   const drawn = { out: 0, up: 0 }
   // To a thousandth: finer than a pixel of a bust's arm.
-  if (Math.hypot(...off(drawn)) < 0.001) return drawn
+  if (Math.hypot(...off(drawn)) < 0.001) return { ...was, ...drawn }
   let best = { out: was?.out ?? 0, up: was?.up ?? 0 }
   let missed = Math.hypot(...off(best))
   // The hand turns with its forearm, so it is not there at once; one its arm cannot bring there stays at the nearest.
-  for (let move = best, step = 0; step < 8 && missed >= 0.001; step += 1) {
+  for (let move = best, step = 0; step < 8 && missed >= 0.001 && missed < Infinity; step += 1) {
     const [across, above] = off(move)
     const [out, up] = [move.out + across, move.up + above]
     const share = FARTHEST / Math.max(FARTHEST, Math.hypot(out, up))
@@ -184,7 +172,39 @@ export function reachTo(hand: Hand, point: Point, was?: Reach): Reach {
     const miss = Math.hypot(...off(move))
     if (miss < missed) [best, missed] = [move, miss]
   }
-  return best
+  return { ...was, ...best }
+}
+
+/** The move, from `was`, whose elbow is nearest `point`: only its turn is another. */
+export function elbowTo(point: Point, was: Reach | undefined, bonesAt: (reach: Reach) => Pick<Anime25DArmBones, 'elbow'> | null): Reach {
+  const from = { ...was, out: was?.out ?? 0, up: was?.up ?? 0 }
+  const miss = (swivel: number) => {
+    const bones = bonesAt({ ...from, swivel })
+    return bones ? Math.hypot(bones.elbow[0] - point[0], bones.elbow[1] - point[1]) : Infinity
+  }
+  let best = { swivel: from.swivel ?? 0, miss: miss(from.swivel ?? 0) }
+  // The whole of its turn, then ever finer about the best.
+  for (let step = MOST.swivel / 4, middle = 0, wide = 4; step > 0.002; step /= 4, wide = 3) {
+    for (let at = -wide; at <= wide; at += 1) {
+      const swivel = Math.min(MOST.swivel, Math.max(-MOST.swivel, middle + at * step))
+      const missed = miss(swivel)
+      if (missed < best.miss) best = { swivel, miss: missed }
+    }
+    middle = best.swivel
+  }
+  return { ...from, swivel: Math.round(best.swivel * 1000) / 1000 || 0 }
+}
+
+/** What of the move of `hand`, moved by `reach`, its `grip` dragged so far (canvas pixels) makes another; null while there are no bones. Told from how the arm is held, not from where it is drawn: one that waves or is on its way up is elsewhere. */
+export function draggedBy(arms: Posing, hand: Hand, holds: Reach | undefined, reach: Reach | undefined, grip: 'hand' | 'elbow', [x, y]: Point): Partial<Reach> | null {
+  const bonesAt = (move: Reach) => posedAt(arms, hand, holds, move)
+  const held = bonesAt(reach ?? NO_REACH)
+  if (!held) return null
+  const from = grip === 'hand' ? palmOf(held) : held.elbow
+  const to: Point = [from[0] + x, from[1] + y]
+  if (grip === 'elbow') return { swivel: elbowTo(to, reach, bonesAt).swivel }
+  const { out, up } = reachTo(hand, to, reach, bonesAt)
+  return { out, up }
 }
 
 /** How a raised arm is bent, each −100…100, 0 as it was drawn: the elbow away from her body or up, the hand toward the viewer. */
