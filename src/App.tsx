@@ -893,7 +893,7 @@ export function App({ host }: { host: StudioHost }) {
         : (
             <main className="stage">
               <FigureStage
-                key={stagePackage.id}
+                key={opened.figure.key}
                 manifest={stagePackage.manifest}
                 atlasUrl={stagePackage.atlasUrl}
                 preview={preview}
