@@ -23,7 +23,7 @@ function canvasOf(playback: Playback): { width: number, height: number } {
   return (playback as unknown as { pixelCanvas: { width: number, height: number } }).pixelCanvas
 }
 
-/** What is not as she stands, said: "Lean left, Smile". */
+/** What is not as she stands, said: "Tilt left, Smile". */
 function poseSaid({ pose, headYaw, gesture, hand, face, mouth, wind, light }: Held): string {
   return [
     pose !== 'rest' ? copy.poses[pose] : headYaw !== 0 ? copy.turn : null,

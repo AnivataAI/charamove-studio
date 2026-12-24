@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { FIGURE_LIGHT_PRESETS } from '@myriad-you/figure-player'
-import { AT_REST, canGesture, driverOf, gesturesOf, handFor, heldWith, isAtRest, isPosed, lightOf, LIGHTS, tourOf } from './looking.ts'
+import { AT_REST, canGesture, driverOf, gesturesOf, handFor, heldWith, isAtRest, isPosed, lightOf, LIGHTS, POSES, tourOf } from './looking.ts'
 
 const arm = (side: string, gesture: string) => ({ name: `${gesture}-${side}`, role: 'arm-variant', side, armVariant: { gesture } })
 const drawn = gesturesOf({ layers: [{ name: 'hand', role: 'handwear', side: 'L' }, arm('L', 'wave'), arm('R', 'wave'), arm('R', 'chin'), arm('R', 'unheard-of')] })
@@ -25,6 +25,15 @@ test('a gesture raises the chosen hand, or both', () => {
   assert.deepEqual(up({}), [])
   assert.deepEqual(up({ gesture: 'wave', hand: 'L' }), [['handWaveL', 1]])
   assert.deepEqual(up({ gesture: 'chin' }), [['handChinL', 1], ['handChinR', 1]])
+})
+
+test('a pose moves the head as its name says and nothing else, one side the mirror of the other', () => {
+  const moved = (pose: (typeof POSES)[number]) => Object.entries(driverOf({ ...AT_REST, pose })).filter(([, value]) => typeof value === 'number' && value !== 0)
+  assert.deepEqual(moved('tilt-left'), [['headRoll', -1]])
+  assert.deepEqual(moved('up-left'), [['headYaw', -1], ['headPitch', 1]])
+  for (const pose of POSES.filter(pose => pose.endsWith('left'))) {
+    assert.deepEqual(moved(pose.replace('left', 'right') as typeof pose), moved(pose).map(([name, value]) => [name, name === 'headPitch' ? value : -Number(value)]), pose)
+  }
 })
 
 test('a gesture kept from another figure is not held by one without it', () => {
