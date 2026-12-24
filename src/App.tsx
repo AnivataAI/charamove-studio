@@ -33,7 +33,7 @@ import { copy } from './copy'
 import { Dock } from './Dock'
 import { hasDraft, keepDraft, leftDraft, leftOnSite } from './drafts'
 import { takeOver } from './left'
-import { armRows, bodyReferences, draftFrom, groundOf, named, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, shownLayers, withChange, withRegions } from './edits'
+import { armRows, bodyReferences, draftFrom, groundOf, named, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, shownLayers, sizedAs, withChange, withRegions } from './edits'
 import { HealthSheet } from './HealthSheet'
 import { ExportSheet } from './ExportSheet'
 import { FigureStage } from './FigureStage'
@@ -120,6 +120,9 @@ function dropKind(path: string): 'package' | 'picture' {
 function changeable(playback: Playback): PieceRow[] {
   return [...pieceRows(playback), ...armRows(playback)]
 }
+
+/** How long (ms) a draft like what is saved rests before the saved figure is shown. */
+const CLEAN_MS = 600
 
 export function App({ host }: { host: StudioHost }) {
   const [figures, setFigures] = useState<Figure[]>([])
@@ -535,7 +538,7 @@ export function App({ host }: { host: StudioHost }) {
 
   const discard = () => {
     forget()
-    edit(() => saved)
+    edit(() => sizedAs(saved, latest.current))
     setShowing('saved')
     say(copy.discarded)
   }
@@ -700,6 +703,8 @@ export function App({ host }: { host: StudioHost }) {
 
   /** Does what a shortcut stands for; false when it means nothing now. */
   const command = (what: Command, press: KeyboardEvent): boolean => {
+    // Held down to compare: nothing is changed unseen.
+    if (comparing) return true
     if (what === 'keys') return setSheet('keys'), true
     if (what === 'left') return panels.toggleLeft(), true
     if (what === 'right') return panels.toggleRight(), true
@@ -805,7 +810,15 @@ export function App({ host }: { host: StudioHost }) {
     return by ? [{ hand, by }] : steady ? [{ hand, by: NO_REACH }] : []
   })
   const light = useMemo(() => lightOf(still ? AT_REST : held), [still, held])
-  const untried = dirty && !trial ? needingTrial(draft) : []
+  const untried = dirty && showing !== 'trial' ? needingTrial(draft) : []
+  // Nothing changed is left and no tool is out: she is shown as she was saved, with what the draft cannot show of it.
+  // Not at once, as a slider dragged back over where it was is about to change her again.
+  const clean = opened?.editable === true && showing === 'draft' && free && !dirty && Object.keys(reshape.asked).length === 0 && tool === 'pick' && !chosenAdded && needingTrial(saved).length > 0
+  useEffect(() => {
+    if (!clean) return
+    const rested = setTimeout(() => setShowing('saved'), CLEAN_MS)
+    return () => clearTimeout(rested)
+  }, [clean, draft])
   /** The hands to take hold of: those up, while nothing goes through her gestures, no tool is on her and no added piece is being put. */
   const grips = usable && tool === 'pick' && !chosenAdded && tour.at === null ? hands : []
   // A hand let go of as its point went (a tool taken out, a save) is where the draft has it.
@@ -1141,8 +1154,14 @@ export function App({ host }: { host: StudioHost }) {
         </aside>
       )}
 
-      {messages.length > 0 && (
+      {(messages.length > 0 || (showing === 'trial' && !panels.right)) && (
         <div className="messages" role="status">
+          {showing === 'trial' && !panels.right && (
+            <div className="float message">
+              <span>{copy.inTrial}</span>
+              <Button quiet onClick={() => look('draft')}>{copy.toDraft}</Button>
+            </div>
+          )}
           {messages.map((message, index) => (
             <div key={message.text} className={message.bad ? 'float message bad' : message.good ? 'float message good' : 'float message'}>
               <span>{message.text}</span>

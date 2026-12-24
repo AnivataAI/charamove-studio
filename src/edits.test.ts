@@ -1,7 +1,7 @@
 import type { Playback } from './edits.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { bodyReferences, defaultMount, draftFrom, mountTarget, moved, motionFor, mountsFor, newPieceId, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, sitsOnHead, withChange } from './edits.ts'
+import { bodyReferences, defaultMount, draftFrom, mountTarget, moved, motionFor, mountsFor, newPieceId, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, sitsOnHead, sizedAs, withChange } from './edits.ts'
 
 /** A package split the old way, as the site's figures are today. */
 const coarse: Playback = {
@@ -266,4 +266,11 @@ test('of pieces taken off together, one drawn only inside another goes first, wh
   assert.deepEqual(taken(9, [hat, ribbon, pin]), [hat, ribbon, pin])
   // Each inside the other's: both are written once (neither can go first, so both are passed over when applied).
   assert.deepEqual(taken(10, [hat, ribbon], { clips: [{ layers: [ribbon], inside: [hat] }, { layers: [hat], inside: [ribbon] }] }).sort(), [hat, ribbon])
+})
+
+test('a draft read back has the sizes already learnt of its added pictures', () => {
+  const piece = { target: 'earwear:a', label: 'A', image: 'one', width: 0, height: 0, x: 1, y: 2, mount: 'face', place: { above: 'face' }, motion: null }
+  const known = { changes: {}, unmatched: [], added: [{ ...piece, target: 'earwear:b', width: 30, height: 40 }] }
+  const sized = sizedAs({ changes: {}, unmatched: [], added: [piece, { ...piece, image: 'other' }] }, known)
+  assert.deepEqual(sized.added!.map(({ width, height }) => [width, height]), [[30, 40], [0, 0]])
 })

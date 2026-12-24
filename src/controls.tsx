@@ -71,7 +71,8 @@ export function HoldButton({ children, held, disabled, tip, onHold }: { children
       onPointerUp={() => onHold(false)}
       onLostPointerCapture={() => onHold(false)}
       onKeyDown={event => {
-        if (!isKey(event)) return
+        // Another key with it is a shortcut: its letting go may not be told.
+        if (!isKey(event)) return onHold(false)
         event.preventDefault()
         if (!event.repeat) onHold(true)
       }}

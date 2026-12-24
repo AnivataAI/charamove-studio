@@ -656,6 +656,13 @@ export function classOf(target: string): AddedClass {
   return (ADDED_CLASSES as readonly string[]).includes(kind) ? kind as AddedClass : 'objects'
 }
 
+/** `draft` with the sizes of the added pictures `known` has: one read from a record has none until its picture is shown. */
+export function sizedAs(draft: Draft, known: Draft): Draft {
+  if (!draft.added) return draft
+  const sizes = new Map(known.added?.map(({ image, width, height }) => [image, { width, height }]))
+  return { ...draft, added: draft.added.map(piece => (piece.width > 0 ? piece : { ...piece, ...sizes.get(piece.image) })) }
+}
+
 /** Whether two drafts make the same record: what the save button asks. */
 export function sameDraft(a: Draft, b: Draft, rows: readonly PieceRow[]): boolean {
   return canonical(recordFrom(a, rows, '').steps) === canonical(recordFrom(b, rows, '').steps)
