@@ -18,6 +18,9 @@ const ROOT = '/@studio-dev-packages'
 /** Pictures the page made here, by hash, for as long as the page is open (nothing is written). */
 const made = new Map<string, Blob>()
 
+/** What figures were renamed or taken off the list, for as long as the page is open. */
+const told = new Map<string, Partial<Figure>>()
+
 async function picture(hash: string): Promise<Blob> {
   return made.get(hash) ?? (await fetch(`${ROOT}/images/${hash}.png`)).blob()
 }
@@ -27,7 +30,7 @@ async function names(): Promise<string[]> {
 }
 
 export const devHost: StudioHost = {
-  figures: async () => (await names()).map((name): Figure => ({ key: name, name, versions: [name] })),
+  figures: async () => (await names()).map((name): Figure => ({ key: name, name, versions: [name], ...told.get(name) })),
   importPackage: async () => { throw new Error('opening a package needs the desktop app') },
   manifest: async id => (await fetch(`${ROOT}/${id}/manifest.json`)).json(),
   atlasUrl: async id => `${ROOT}/${id}/atlas.png`,
@@ -40,6 +43,8 @@ export const devHost: StudioHost = {
   save: async () => { throw new Error('saving needs the desktop app') },
   tryEdits: async () => { throw new Error('trying needs the desktop app') },
   useVersion: async () => { throw new Error('needs the desktop app') },
+  rename: async (key, name) => { if (name.trim()) told.set(key, { ...told.get(key), name: name.trim() }) },
+  setAside: async (key, aside) => { told.set(key, { ...told.get(key), aside }) },
   siteAddress: async () => (connected ? 'https://site.example' : null),
   siteConnect: async code => {
     if (!code.includes('#mfs_')) throw new Error('site-code')

@@ -21,6 +21,7 @@ const PATHS = {
   joint: <><circle cx="7" cy="17" r="3" /><path d="M7 14V3M10 17h11M12 5a8 8 0 017 7" /></>,
   left: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16" /></>,
   right: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M15 4v16" /></>,
+  more: <path d="M5 12v.01M12 12v.01M19 12v.01" strokeWidth="2.6" />,
   close: <path d="M6 6l12 12M18 6L6 18" />,
   undo: <path d="M8 5L4 9l4 4M4 9h10a6 6 0 010 12h-3" />,
   redo: <path d="M16 5l4 4-4 4M20 9H10a6 6 0 000 12h3" />,

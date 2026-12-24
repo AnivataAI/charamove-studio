@@ -336,6 +336,7 @@ impl Site {
                 name: named(found.name).or_else(|| named(found.clothing_style)).unwrap_or_default(),
                 versions: vec![asset_id],
                 shown: None,
+                aside: false,
                 site: Some(OnSite { kind: found.kind, worn: found.worn, made: Vec::new() }),
             });
             slots.push(Slot { key, edits: found.edits, versions: found.versions, base: found.edit_base });

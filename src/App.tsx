@@ -248,6 +248,10 @@ export function App({ host }: { host: StudioHost }) {
   const canJoint = opened !== null && hasAnchors(opened.base.playback)
   /** Whether there are bones to show at all: the body's, or a piece's own. */
   const canBone = canJoint || pieces.some(row => !row.arms && !row.holdsSkin)
+  /** Those of this computer's in the list. */
+  const here = useMemo(() => figures.filter(figure => !figure.aside), [figures])
+  /** The figure open, by the name it has now. */
+  const shownFigure = opened && (figures.find(({ key }) => key === opened.figure.key) ?? opened.figure)
   const added = draft.added ?? []
   const chosen = rows.find(row => row.target === selected) ?? null
   const chosenAdded = added.find(piece => piece.target === selected) ?? null
@@ -403,7 +407,7 @@ export function App({ host }: { host: StudioHost }) {
     keepOnSite(now)
   })
 
-  /** Closes the site's figure open; its draft stays on this computer, for when it is connected again. */
+  /** Closes the figure open; its draft stays on this computer, for when it is opened again. */
   const putAway = () => {
     forget()
     setOpened(null)
@@ -411,6 +415,24 @@ export function App({ host }: { host: StudioHost }) {
     setHistory(startOf(NOTHING))
     setMessages([])
   }
+
+  /** Calls a figure on this computer otherwise. */
+  const rename = (figure: Figure, name: string) => run('working', async () => {
+    await host.rename(figure.key, name)
+    setFigures(await host.figures())
+  })
+
+  /** Takes a figure off the list, closing it if it is open, or puts it back; its draft stays too. */
+  const setAside = (figure: Figure, aside: boolean) => run('working', async () => {
+    if (aside && figure.key === opened?.figure.key) {
+      await settle()
+      // A draft there is no room to keep would go with it.
+      if (touched && !keepDraft(figure, opened.base.id, latest.current)) return setMessages([{ text: copy.asideDraftNotKept, bad: true }])
+    }
+    await host.setAside(figure.key, aside)
+    setFigures(await host.figures())
+    if (aside && figure.key === opened?.figure.key) putAway()
+  })
 
   /** The site's list with `figure` as it is now. */
   const keepOnSite = (figure: Figure) => setSite(site => (site.state === 'there'
@@ -1136,7 +1158,7 @@ export function App({ host }: { host: StudioHost }) {
     )
   }
   const version = opened ? versionName(opened.figure, shownIndex(opened.figure)) : ''
-  const name = opened ? nameOf(opened.figure) : 'Figure Studio'
+  const name = shownFigure ? nameOf(shownFigure) : 'Figure Studio'
   const inTool = tool === 'brush' || tool === 'add' || tool === 'joint'
 
   return (
@@ -1176,19 +1198,21 @@ export function App({ host }: { host: StudioHost }) {
         <Library
           figures={figures}
           site={site}
-          opened={opened?.figure ?? null}
+          opened={shownFigure}
           hasDraft={figure => (figure.key === opened?.figure.key ? touched : hasDraft(figure))}
           busy={!free}
           onOpen={openPackage}
           onShow={figure => { if (figure.site || figure.key !== opened?.figure.key) void openFigure(figure) }}
           onVersion={id => void wear(id)}
+          onRename={(figure, name) => void rename(figure, name)}
+          onAside={(figure, aside) => void setAside(figure, aside)}
           onSite={() => setSheet('site')}
           onRefresh={() => void run('working', lookAtSite)}
         />
       )}
 
       {!opened || !stagePackage
-        ? <Start any={figures.length > 0 || (site.state === 'there' && site.shown.figures.length > 0)} busy={!free} onOpen={openPackage} />
+        ? <Start any={here.length > 0 || (site.state === 'there' && site.shown.figures.length > 0)} busy={!free} onOpen={openPackage} />
         : (
             <main className="stage">
               <FigureStage
@@ -1344,7 +1368,7 @@ export function App({ host }: { host: StudioHost }) {
                         key={`${opened.figure.key} ${opened.base.id}`}
                         host={host}
                         // The site's has itself to take from, as one opened here has.
-                        figures={opened.figure.site ? [...figures, opened.figure] : figures}
+                        figures={opened.figure.site ? [...here, opened.figure] : here}
                         figure={opened.figure}
                         onTake={takeFrom}
                         onPicture={pickPicture}

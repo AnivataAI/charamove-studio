@@ -116,8 +116,8 @@ export function IconButton({ icon, name, command, disabled, pressed, tipAt, onCl
   )
 }
 
-export function Link({ children, name, disabled, onClick }: { children: ReactNode, name?: string, disabled?: boolean, onClick: () => void }) {
-  return <button type="button" className="link" aria-label={name} disabled={disabled} onClick={onClick}>{children}</button>
+export function Link({ children, name, expanded, disabled, onClick }: { children: ReactNode, name?: string, expanded?: boolean, disabled?: boolean, onClick: () => void }) {
+  return <button type="button" className="link" aria-label={name} aria-expanded={expanded} disabled={disabled} onClick={onClick}>{children}</button>
 }
 
 export interface Choice<T extends string> {
