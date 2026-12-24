@@ -37,16 +37,16 @@ export interface LeftOut { do: string, piece: string, why: string }
 export interface FigureHands {
   log: FigureLog
   read: () => FigureOut | null
-  /** Whether the user is in the middle of something with her. */
-  busy: () => boolean
+  /** What the user is in the middle of with her, by its code; null: nothing. `other`: another figure is to be opened. */
+  busy: (other: boolean) => 'moving' | 'under-a-sheet' | 'painting' | null
   open: (figure: Figure, signal: AbortSignal | undefined) => Promise<void>
   change: (by: By, label: string, make: (draft: Draft) => Draft) => void
   /** Takes back a change, as `change` makes one. */
   back: (by: By, label: string, make: (draft: Draft) => Draft) => void
   /** The package she would be saved as. */
   made: () => Promise<{ id: string, leftOut: LeftOut[], notes: string[] }>
-  /** Saves her on this computer; null when nothing is unsaved. */
-  save: (by: By, name: string | undefined) => Promise<{ figure: Figure, leftOut: LeftOut[], notes: string[] } | null>
+  /** Saves her on this computer; null when nothing is unsaved. `known`: that figure was on this computer already. */
+  save: (by: By, name: string | undefined) => Promise<{ figure: Figure, leftOut: LeftOut[], notes: string[], known: boolean } | null>
 }
 
 export class FigureDesk {
@@ -59,12 +59,12 @@ export class FigureDesk {
     this.held = held
   }
 
-  /** Resolves once nothing is held or going on: false when it still is after `within` ms. */
-  async free(within: number): Promise<boolean> {
+  /** Resolves with null once the user is in the middle of nothing, or with what it still is after `within` ms. */
+  async free(within: number, other = false): Promise<ReturnType<FigureHands['busy']>> {
     const until = performance.now() + within
-    const busy = () => this.held || this.hands?.busy() === true
+    const busy = () => (this.held ? 'moving' : this.hands?.busy(other) ?? null)
     while (busy() && performance.now() < until) await new Promise(rested => setTimeout(rested, 50))
-    return !busy()
+    return busy()
   }
 }
 
@@ -78,7 +78,7 @@ export function useHands(desk: FigureDesk, hands: FigureHands, of: string | null
     const own: FigureHands = {
       log,
       read: () => latest.current.read(),
-      busy: () => latest.current.busy(),
+      busy: other => latest.current.busy(other),
       open: (...asked) => latest.current.open(...asked),
       change: (...asked) => latest.current.change(...asked),
       back: (...asked) => latest.current.back(...asked),
@@ -92,11 +92,14 @@ export function useHands(desk: FigureDesk, hands: FigureHands, of: string | null
     if (!shown) return
     const [down, up] = [() => desk.hold(true), () => desk.hold(false)]
     window.addEventListener('pointerdown', down, true)
-    for (const over of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(over, up, true)
+    for (const over of ['pointerup', 'pointercancel']) window.addEventListener(over, up, true)
+    // The window's own, not that of a field in it, which pressing on her takes the focus from.
+    window.addEventListener('blur', up)
     return () => {
       up()
       window.removeEventListener('pointerdown', down, true)
-      for (const over of ['pointerup', 'pointercancel', 'blur']) window.removeEventListener(over, up, true)
+      for (const over of ['pointerup', 'pointercancel']) window.removeEventListener(over, up, true)
+      window.removeEventListener('blur', up)
     }
   }, [desk, shown])
 }

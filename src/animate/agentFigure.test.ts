@@ -37,7 +37,7 @@ function studio(site = false) {
   const log = new FigureLog()
   let draft = NOTHING
   let open = false
-  let busy = false
+  let busy: 'moving' | 'painting' | null = null
   const saves: string[] = []
   const put = (next: Draft) => { draft = next; log.see('mira p1', draft) }
   desk.hands = {
@@ -51,7 +51,7 @@ function studio(site = false) {
     save: async (_by, name) => {
       if (Object.keys(draft.changes).length === 0) return null
       saves.push(JSON.stringify(recordFrom(draft, base, '').steps))
-      return { figure: { key: 'here', name: name ?? figure.name, versions: ['p1', 'p2'] }, leftOut: [{ do: 'remove', piece: 'neckwear:bow', why: 'holds-others' }], notes: [] }
+      return { figure: { key: 'here', name: name ?? figure.name, versions: ['p1', 'p2'] }, leftOut: [{ do: 'remove', piece: 'neckwear:bow', why: 'holds-others' }], notes: [], known: false }
     },
   }
   let shows = 0
@@ -69,7 +69,7 @@ function studio(site = false) {
     assert.ok(!answer.ok, JSON.stringify(answer))
     return answer
   }
-  return { agent, desk, log, saves, did, failed, put, draft: () => draft, shows: () => shows, hold: (held: boolean) => { busy = held } }
+  return { agent, desk, log, saves, did, failed, put, draft: () => draft, shows: () => shows, hold: (held: typeof busy) => { busy = held } }
 }
 
 const step = (what: string, piece: string, more = {}) => ({ do: what, piece, ...more }) as never
@@ -155,6 +155,17 @@ test('what the user has changed of her since is not changed over, nor taken back
   assert.notEqual(latest, next)
 })
 
+test('what the user stepped back over is not in the way of what the AI takes back', async () => {
+  const { did, put, draft } = studio()
+  const { rev } = await did('open_figure', { figure: 'mira' })
+  const { rev: next } = await did('edit_figure', { base_rev: rev, label: '先', steps: [step('take_off', 'earwear:ring')] })
+  const before = draft()
+  await did('edit_figure', { base_rev: next, label: '后', steps: [step('take_off', 'neckwear:bow')] })
+  put(before)
+  assert.equal((await did('undo', { of: 'figure' })).undone, '先')
+  assert.deepEqual(draft().changes, {})
+})
+
 test('one of the site’s is saved here, and that is said', async () => {
   const { did } = studio(true)
   const { rev, on_the_site: there } = await did('open_figure', { figure: 'site:mira' })
@@ -168,12 +179,12 @@ test('one of the site’s is saved here, and that is said', async () => {
 test('it waits for what the user is doing, and stops when it is cut off', async () => {
   const { agent, did, failed, hold, draft } = studio()
   const { rev } = await did('open_figure', { figure: 'mira' })
-  hold(true)
+  hold('moving')
   const going = failed('edit_figure', { base_rev: rev, label: 'x', steps: [step('take_off', 'earwear:ring')] })
   await new Promise(resolve => setTimeout(resolve, 80))
   assert.deepEqual(draft(), NOTHING)
   agent.stop()
-  hold(false)
+  hold(null)
   assert.equal((await going).code, 'off')
   assert.deepEqual(draft(), NOTHING)
 })

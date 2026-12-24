@@ -357,8 +357,14 @@ impl Library {
     }
 
     /// The same for an AI to look at, on a shelf of its own: the trial the user has on the screen stays.
-    pub fn look_record(&self, key: &str, record: &EditRecord) -> Result<Tried, String> {
+    pub fn look_record(&self, key: &str, shown: &str, record: &EditRecord) -> Result<Tried, String> {
+        self.still(key, shown)?;
         self.try_on("looks", key, record)
+    }
+
+    /// The figure's package is still `shown`, the one the page has: one of a site's may have been fetched anew since.
+    fn still(&self, key: &str, shown: &str) -> Result<(), String> {
+        if self.figure(key)?.current() == shown { Ok(()) } else { Err("site-changed".into()) }
     }
 
     fn try_on(&self, shelf: &str, key: &str, record: &EditRecord) -> Result<Tried, String> {
@@ -371,9 +377,11 @@ impl Library {
     }
 
     /// Saves `record`, made on a figure of the site's, on this computer: as a figure `name` here, or as a version of
-    /// the one here that has the package shown there. Nothing is told to the site.
-    pub fn save_here(&self, key: &str, name: &str, record: &EditRecord) -> Result<Saved, String> {
-        let shown = self.away(key).ok_or("site-gone")?.current().to_owned();
+    /// the one here that has `shown`, the package shown there. Nothing is told to the site.
+    pub fn save_here(&self, key: &str, shown: &str, name: &str, record: &EditRecord) -> Result<Saved, String> {
+        self.away(key).ok_or("site-gone")?;
+        self.still(key, shown)?;
+        let shown = shown.to_owned();
         let (manifest, atlas, outcomes) = self.edit(key, record)?;
         let value: Value = serde_json::from_slice(&manifest).map_err(|error| error.to_string())?;
         // What she was there is her first version here.
@@ -1026,7 +1034,7 @@ pub(crate) mod tests {
         let library = Library::open(home.path().join("library")).unwrap();
         let figure = library.import(&home.path().join("Mira")).unwrap();
         let tried = library.try_record(&figure.key, &record(json!([{ "op": "order", "target": "face", "above": "earwear" }]))).unwrap();
-        let looked = library.look_record(&figure.key, &record(json!([{ "op": "remove", "target": "earwear" }]))).unwrap();
+        let looked = library.look_record(&figure.key, figure.current(), &record(json!([{ "op": "remove", "target": "earwear" }]))).unwrap();
         assert_ne!(tried.id, looked.id);
         assert!(library.manifest(&tried.id).is_ok() && library.manifest(&looked.id).is_ok());
         assert_eq!(library.figures().unwrap()[0].versions.len(), 1);
@@ -1045,17 +1053,19 @@ pub(crate) mod tests {
         let away = Figure { key: "site:bust".into(), name: String::new(), versions: vec![id.clone()], shown: None, aside: false, site: Some(OnSite { kind: "bust".into(), worn: true, made: vec![] }) };
         library.set_away(vec![away.clone()]);
         let off = record(json!([{ "op": "remove", "target": "earwear" }]));
-        let saved = library.save_here("site:bust", " Her ", &off).unwrap().figure;
+        let saved = library.save_here("site:bust", &id, " Her ", &off).unwrap().figure;
         assert_eq!((saved.name.as_str(), saved.versions.len(), saved.versions[0].as_str(), saved.site.is_none()), ("Her", 2, id.as_str(), true));
         assert_eq!(library.away("site:bust").unwrap(), away);
+        // Not when the site's has been fetched anew since it was opened: what is on it is not what was looked at.
+        assert_eq!(library.save_here("site:bust", saved.current(), "x", &off).unwrap_err(), "site-changed");
         // Saved again it is one more of her versions, and brings her back to the list.
         library.set_aside(&saved.key, true).unwrap();
-        let again = library.save_here("site:bust", "Other", &record(json!([{ "op": "order", "target": "face", "above": "earwear" }]))).unwrap().figure;
+        let again = library.save_here("site:bust", &id, "Other", &record(json!([{ "op": "order", "target": "face", "above": "earwear" }]))).unwrap().figure;
         assert_eq!((again.key.as_str(), again.name.as_str(), again.versions.len(), again.aside), (saved.key.as_str(), "Her", 3, false));
         // What is only there for the site is gone when the studio is opened again; she is edited all the same.
         let reopened = Library::open(root).unwrap();
-        assert_eq!(reopened.base_of(again.current()).unwrap(), Some(id));
-        assert!(reopened.save_here("site:bust", "x", &off).is_err());
+        assert_eq!(reopened.base_of(again.current()).unwrap(), Some(id.clone()));
+        assert!(reopened.save_here("site:bust", &id, "x", &off).is_err());
     }
 
     #[test]

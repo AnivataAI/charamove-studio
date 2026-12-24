@@ -19,6 +19,7 @@ import { NotDone } from './notDone.ts'
 const HELD = 10_000
 
 interface Asked { head?: 'straight' | Pose, face?: Held['face'], gesture?: Held['gesture'], hand?: Held['hand'] }
+interface Look { poses?: readonly Asked[], view?: 'whole' | 'face' | 'piece', piece?: string, saved?: boolean, size?: number }
 interface Done { data: Record<string, unknown>, image?: { type: string, data: string } }
 
 /** As much of her as tells whether what was changed sits right, when nothing is asked for. */
@@ -32,6 +33,12 @@ const WHY: Record<string, string> = {
   'too-many-parts': 'She has as many moving parts as there can be.',
 }
 
+const BUSY = {
+  'moving': 'The user is doing something with the figure just now. Try again in a few seconds.',
+  'under-a-sheet': 'The user has something open over the figure. Try again once they have closed it.',
+  'painting': 'The user has painted on the figure that is open and not finished it. Ask them to finish or undo it.',
+}
+
 const revOf = ({ log }: FigureHands) => `${log.opening}.${log.rev}`
 
 function refuseCut(by: By) {
@@ -39,6 +46,9 @@ function refuseCut(by: By) {
 }
 
 export class AgentFigure {
+  /** Looks go one after another: what one is drawn from is gone when the next is made. */
+  private looking: Promise<unknown> = Promise.resolve()
+
   constructor(private readonly host: StudioHost, private readonly desk: FigureDesk | null) {}
 
   private out(): { hands: FigureHands, out: FigureOut } {
@@ -48,15 +58,16 @@ export class AgentFigure {
     return { hands, out }
   }
 
-  private async free(by: By) {
-    if (!(await this.desk?.free(HELD))) throw new NotDone('busy', 'The user is doing something with the figure just now. Try again in a few seconds.')
+  private async free(by: By, other = false) {
+    const busy = await this.desk?.free(HELD, other)
+    if (busy) throw new NotDone(busy === 'painting' ? 'cannot_do' : 'busy', BUSY[busy])
     refuseCut(by)
   }
 
   /** The revision `base` names of the figure as she is open now. */
-  private read({ log }: FigureHands, base: string): number {
+  private read({ log }: FigureHands, out: FigureOut, base: string): number {
     const [opening, rev] = base.split('.')
-    if (opening !== log.opening || !(Number(rev) >= 1 && Number(rev) <= log.rev)) throw new NotDone('changed_meanwhile', 'base_rev is not of the figure that is open now, or she was opened again since. Read her again with get_figure. Nothing was done.', { rev: `${log.opening}.${log.rev}` })
+    if (opening !== log.opening || !(Number(rev) >= 1 && Number(rev) <= log.rev)) throw new NotDone('changed_meanwhile', 'base_rev is not of the figure that is open now, or she was opened again since. Read her again with get_figure, by her key. Nothing was done.', { figure: out.figure.key, rev: `${log.opening}.${log.rev}` })
     return Number(rev)
   }
 
@@ -108,10 +119,10 @@ export class AgentFigure {
   async open(figure: Figure, by: By): Promise<Done> {
     const hands = this.desk?.hands
     if (!hands) throw new NotDone('busy', 'The studio is still opening. Try again in a few seconds.')
-    if (this.opened?.key !== figure.key) {
-      await this.free(by)
-      await hands.open(figure, by.signal)
-    }
+    const other = this.opened?.key !== figure.key
+    await this.free(by, other)
+    if (other) await hands.open(figure, by.signal)
+    refuseCut(by)
     this.desk!.onShow()
     return { data: { key: figure.key, source_name: this.out().out.name, ...await this.told() } }
   }
@@ -120,11 +131,11 @@ export class AgentFigure {
     await this.free(by)
     const { hands, out } = this.out()
     if (!out.editable) throw new NotDone('cannot_do', 'She can only be looked at.')
-    const read = this.read(hands, base_rev)
+    const read = this.read(hands, out, base_rev)
     const done = (draft: Draft) => figureDone(draft, out.rows, out.references, steps)
     const after = done(out.draft)
     const touched = touchedBetween(out.draft, after)
-    refuseClash(hands.log.since(read, by, touched))
+    refuseClash(out, hands.log.since(read, by, touched))
     if (!dry_run && touched.length > 0) hands.change(by, label.trim() || 'change', done)
     const names = new Map(out.rows.map(row => [row.target, out.called(row)]))
     return {
@@ -137,7 +148,13 @@ export class AgentFigure {
     }
   }
 
-  async look({ poses = USUAL, view = 'whole', piece, saved = false, size = 1200 }: { poses?: readonly Asked[], view?: 'whole' | 'face' | 'piece', piece?: string, saved?: boolean, size?: number }): Promise<Done> {
+  look(asked: Look): Promise<Done> {
+    const looked = this.looking.then(() => this.picture(asked))
+    this.looking = looked.catch(() => {})
+    return looked
+  }
+
+  private async picture({ poses = USUAL, view = 'whole', piece, saved = false, size = 1200 }: Look): Promise<Done> {
     const { hands, out } = this.out()
     const layers = view === 'piece' ? out.rows.find(({ target }) => target === piece)?.layers : undefined
     if (view === 'piece' && !layers) throw new NotDone(piece === undefined ? 'bad_value' : 'not_found', piece === undefined ? 'piece is needed for the view piece.' : `There is no piece ${piece}. get_figure lists them.`)
@@ -158,15 +175,15 @@ export class AgentFigure {
     await this.free(by)
     const { hands, out } = this.out()
     if (!out.editable) throw new NotDone('cannot_do', 'She can only be looked at.')
-    refuseClash(hands.log.since(this.read(hands, base_rev), by))
+    refuseClash(out, hands.log.since(this.read(hands, out, base_rev), by))
     const made = await hands.save(by, name)
     if (!made) throw new NotDone('cannot_do', 'Nothing of her is unsaved.')
-    const { figure, leftOut, notes } = made
+    const { figure, leftOut, notes, known } = made
     return {
       data: {
         rev: revOf(hands), key: figure.key, source_name: figure.name, version: figure.versions[figure.shown ?? figure.versions.length - 1], versions: figure.versions.length, ...toldOf(leftOut, notes),
         how: out.figure.site
-          ? 'She is saved as a figure on this computer, under key. The site still has her as before, and the draft of the site’s stays open: the user presses save there to have it on the site.'
+          ? `She is saved on this computer, ${known ? 'as a new version of the figure that was here already' : 'as a figure'} under key. The site still has her as before, and the draft of the site’s stays open: the user presses save there to have it on the site.`
           : 'A film goes on with the version it was given: open_project with her key puts this one in.',
       },
     }
@@ -174,18 +191,18 @@ export class AgentFigure {
 
   async undo(by: By): Promise<Done> {
     await this.free(by)
-    const { hands } = this.out()
+    const { hands, out } = this.out()
     const own = hands.log.own(by)
     if (!own) throw new NotDone('cannot_do', 'There is no change of yours to her left to undo.')
-    refuseClash(own.clash)
+    refuseClash(out, own.clash)
     hands.back(by, own.label, own.without)
     own.taken()
     return { data: { rev: revOf(hands), undone: own.label } }
   }
 }
 
-function refuseClash(clash: readonly Clash[]) {
-  if (clash.length > 0) throw new NotDone('changed_meanwhile', 'The same was changed since you read her. Read her again with get_figure and decide from what is there now; when in doubt, ask the user. Nothing was done.', { changed: clash.slice(0, 20) })
+function refuseClash({ figure }: FigureOut, clash: readonly Clash[]) {
+  if (clash.length > 0) throw new NotDone('changed_meanwhile', 'The same was changed since you read her. Read her again with get_figure, by her key, and decide from what is there now; when in doubt, ask the user. Nothing was done.', { figure: figure.key, changed: clash.slice(0, 20) })
 }
 
 function toldOf(leftOut: readonly { do: string, piece: string, why: string }[], notes: readonly string[]): Record<string, unknown> {

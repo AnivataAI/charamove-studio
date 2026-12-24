@@ -107,7 +107,7 @@
     {
       "name": "save_figure",
       "title": "Save the figure on this computer",
-      "description": "Saves the open figure with all that is unsaved on her, the user's changes too, as a new version on this computer; the versions before are kept. One of the site's is saved as a figure on this computer and the site is not touched: to have it there, the user presses save. Look at her first.",
+      "description": "Saves the open figure with all that is unsaved on her, the user's changes too, as a new version on this computer; the versions before are kept. One of the site's is saved as a figure on this computer (a new version of it when she is here already) and the site is not touched: to have it there, the user presses save. Look at her first.",
       "inputSchema": {
         "type": "object",
         "properties": {

@@ -34,17 +34,10 @@ function regionOf(playback: Playback & { pixelCanvas: { width: number, height: n
   return roundOf({ x: left, y: top, width: right - left, height: bottom - top }, 1.4, size)
 }
 
-let last: Promise<unknown> = Promise.resolve()
-
-/** Package `id` in each of `helds`. `playback`: the package she is changed on, where her pieces are. One sheet at a time. */
-export function drawSheet(host: StudioHost, id: string, helds: readonly Held[], names: readonly string[], how: { view: 'whole' | 'face' | 'piece', layers?: readonly string[], playback: Playback, size: number }): Promise<{ type: string, data: string }> {
-  const sheet = last.then(() => draw(host, id, helds, names, how))
-  last = sheet.catch(() => {})
-  return sheet
-}
-
-async function draw(host: StudioHost, id: string, helds: readonly Held[], names: readonly string[], { view, layers, playback, size }: Parameters<typeof drawSheet>[4]) {
-  const [manifest, atlasUrl] = await Promise.all([host.manifest(id), host.atlasUrl(id)])
+/** Package `id` in each of `helds`. `playback`: the package she is changed on, where her pieces are. */
+export async function drawSheet(host: StudioHost, id: string, helds: readonly Held[], names: readonly string[], { view, layers, playback, size }: { view: 'whole' | 'face' | 'piece', layers?: readonly string[], playback: Playback, size: number }): Promise<{ type: string, data: string }> {
+  const manifest = await host.manifest(id)
+  const atlasUrl = await host.atlasUrl(id)
   let drawn: HTMLCanvasElement[]
   try {
     drawn = await drawFigures(manifest, atlasUrl, helds)

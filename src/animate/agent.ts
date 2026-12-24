@@ -59,9 +59,11 @@ const REASONS: Record<string, [string, string]> = {
   'no-encoder': ['cannot_do', 'This computer cannot make an MP4.'],
   'no-sound-encoder': ['cannot_do', 'This computer’s system cannot make an MP4 with sound. Ask the user to update it.'],
   'draft-not-kept': ['cannot_do', 'There is no room on this computer to keep what is unsaved on the figure that is open. Ask the user to save it or discard it first.'],
-  painting: ['cannot_do', 'The user has painted on the figure that is open and not finished it. Ask them to finish or undo it.'],
-  'under-a-sheet': ['busy', 'The user has something open over the figure. Try again once they have closed it.'],
-  'figure-closed': ['busy', 'The user opened another figure meanwhile. Read again with get_figure.'],
+  'figure-closed': ['busy', 'The user opened another figure meanwhile. get_project tells which (figure_open).'],
+  'site-changed': ['cannot_do', 'She was changed on the site since she was opened here. Ask the user to open her again.'],
+  'site-gone': ['not_found', 'The site does not have this figure any more.'],
+  'site-unreachable': ['cannot_do', 'The site cannot be reached. Tell the user; try once more only if they say so.'],
+  'site-busy': ['busy', 'The site is busy. Try again in a minute.'],
   stopped: ['stopped', 'The export was stopped. No file was left.'],
   stuck: ['failed', 'The export stood still and was ended. No file was left. Try once more, then tell the user.'],
 }
@@ -266,6 +268,9 @@ export class Agent {
     const { here, site } = await this.figures()
     const figure = [...here, ...site].find(figure => figure.key === key)
     if (!figure) throw new NotDone('not_found', `There is no figure ${key}. get_project lists them.`)
+    // It may take the user from the film.
+    if (!(await this.bench.free(HELD))) throw new NotDone('busy', MOVING)
+    refuseCut(by.signal)
     return this.her.open(figure, by)
   }
 
@@ -473,6 +478,7 @@ function refusal(error: unknown): AgentAnswer {
   const text = error instanceof Error ? error.message : String(error)
   const known = REASONS[text]
   if (known) return { ok: false, code: known[0], how: known[1] }
+  if (/^site-[a-z-]+$/.test(text)) return { ok: false, code: 'cannot_do', how: `The site did not give the figure (${text}). Tell the user to look at the connection to the site in the studio. Figures on this computer can still be changed.` }
   console.error(error)
   return { ok: false, code: 'failed', how: `It could not be done (${text.slice(0, 200)}).` }
 }

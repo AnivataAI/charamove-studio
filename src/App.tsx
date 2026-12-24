@@ -335,9 +335,9 @@ export function App({ host, desk, shown: onScreen, covered, switcher, agents, on
   /**
    * Shows `figure`; `resume`: with the draft left unsaved on it, when it is opened. Another version of
    * the figure open is one more step on its draft, so what was unsaved can be undone back to. `refused`: the
-   * site did not take that draft, as the figure was changed there.
+   * site did not take that draft, as the figure was changed there. Cut off by `signal`, nothing is otherwise than it was.
    */
-  const show = useCallback(async (figure: Figure, resume: boolean, refused = false): Promise<Open> => {
+  const show = useCallback(async (figure: Figure, resume: boolean, refused = false, signal?: AbortSignal): Promise<Open> => {
     const id = current(figure)
     const baseId = await host.editBase(id)
     const shown = await load(host, id)
@@ -349,6 +349,10 @@ export function App({ host, desk, shown: onScreen, covered, switcher, agents, on
         URL.revokeObjectURL(shown.atlasUrl)
         throw error
       }
+    }
+    if (signal?.aborted) {
+      for (const url of new Set([shown.atlasUrl, base.atlasUrl])) URL.revokeObjectURL(url)
+      throw new Error('cut')
     }
     const next: Open = { figure, shown, base, editable: baseId !== null }
     const baseRows = changeable(base.playback)
@@ -685,17 +689,15 @@ export function App({ host, desk, shown: onScreen, covered, switcher, agents, on
       draft,
       playback: opened.base.playback,
     },
-    busy: () => busy !== null || dragged !== null,
+    busy: other => (busy !== null || dragged !== null ? 'moving' : sheet !== null ? 'under-a-sheet' : strokes.past.length > 0 && (other || tool === 'brush') ? 'painting' : null),
     open: async (figure, signal) => {
-      if (document.querySelector('dialog[open]')) throw new Error('under-a-sheet')
-      if (strokes.past.length > 0) throw new Error('painting')
       setBusy('working')
       try {
         await settle()
         if (opened?.editable && touched && !keepUnsaved(opened, latest.current)) throw new Error('draft-not-kept')
         const next = figure.site ? await host.siteOpen(figure.key) : figure
         if (signal?.aborted) throw new Error('cut')
-        await show(next, true)
+        await show(next, true, false, signal)
         if (next.site) keepOnSite(next)
       } finally {
         setBusy(null)
@@ -714,7 +716,7 @@ export function App({ host, desk, shown: onScreen, covered, switcher, agents, on
       const asked = await recordNow(null)
       if (!opened) throw new Error('figure-closed')
       if (!asked) return { id: opened.shown.id, leftOut: [], notes: [] }
-      const { id, outcomes } = await host.lookEdits(opened.figure.key, asked.record)
+      const { id, outcomes } = await host.lookEdits(opened.figure.key, opened.shown.id, asked.record)
       return { id, leftOut: leftOutOf(outcomes, asked.record.steps), notes: asked.notes.map(({ text }) => text) }
     },
     save: async (by, name) => {
@@ -725,7 +727,8 @@ export function App({ host, desk, shown: onScreen, covered, switcher, agents, on
         if (!opened || !made) return null
         const { record, notes } = made
         const kept = opened.figure.site !== undefined
-        const { figure, outcomes } = kept ? await host.saveHere(opened.figure.key, name?.trim() || nameOf(opened.figure), record) : await host.save(opened.figure.key, opened.shown.id, record)
+        const { figure, outcomes } = kept ? await host.saveHere(opened.figure.key, opened.shown.id, name?.trim() || nameOf(opened.figure), record) : await host.save(opened.figure.key, opened.shown.id, record)
+        const known = figures.some(({ key }) => key === figure.key)
         setFigures(await host.figures())
         const left = [...notes, ...skipped(outcomes, record.steps)]
         setLeftOut(all => ({ ...all, [current(figure)]: left.map(message => message.text) }))
@@ -735,7 +738,7 @@ export function App({ host, desk, shown: onScreen, covered, switcher, agents, on
         }
         const who = by.name ?? 'AI'
         setMessages([{ text: kept ? copy.aiSavedHere(who, nameOf(figure)) : copy.aiSaved(who, shownIndex(figure) + 1), good: true }, ...left])
-        return { figure, leftOut: leftOutOf(outcomes, record.steps), notes: notes.map(({ text }) => text) }
+        return { figure, leftOut: leftOutOf(outcomes, record.steps), notes: notes.map(({ text }) => text), known }
       } finally {
         setBusy(null)
       }

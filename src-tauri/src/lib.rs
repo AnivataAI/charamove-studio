@@ -125,14 +125,14 @@ async fn try_edits(library: Shared<'_>, key: String, record: EditRecord) -> Resu
 
 /// The same for an AI to look at; the trial on the screen is left alone.
 #[tauri::command]
-async fn look_edits(library: Shared<'_>, key: String, record: EditRecord) -> Result<Tried, String> {
-    blocking(library.inner(), move |library| library.look_record(&key, &record)).await
+async fn look_edits(library: Shared<'_>, key: String, shown: String, record: EditRecord) -> Result<Tried, String> {
+    blocking(library.inner(), move |library| library.look_record(&key, &shown, &record)).await
 }
 
 /// Saves what was changed of a figure of the site's on this computer, not on the site.
 #[tauri::command]
-async fn save_here(library: Shared<'_>, key: String, name: String, record: EditRecord) -> Result<Saved, String> {
-    blocking(library.inner(), move |library| library.save_here(&key, &name, &record)).await
+async fn save_here(library: Shared<'_>, key: String, shown: String, name: String, record: EditRecord) -> Result<Saved, String> {
+    blocking(library.inner(), move |library| library.save_here(&key, &shown, &name, &record)).await
 }
 
 #[tauri::command]

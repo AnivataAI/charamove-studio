@@ -101,9 +101,9 @@ export class FigureLog {
     return (touched ? touched.filter(id => others.has(id)) : [...others]).map(id => this.lastOn(id))
   }
 
-  /** The last change `by` made that still stands, and the draft without it; `clash` when another has changed the same since. */
+  /** The last change `by` made that still stands (the user may have stepped back over it), and the draft without it; `clash` when another has changed the same since. */
   own(by: By): { label: string, clash: Clash[], without: (draft: Draft) => Draft, taken: () => void } | null {
-    const made = this.made.findLast(made => same(made.by, by) && !made.back && !this.taken.has(made.rev))
+    const made = this.made.findLast(made => same(made.by, by) && !made.back && !this.taken.has(made.rev) && !made.touched.every(id => alike(this.draft!.changes[id], made.before.changes[id])))
     if (!made) return null
     const since = touchedBetween(made.after, this.draft!)
     return {
