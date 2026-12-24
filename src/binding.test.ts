@@ -2,9 +2,9 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Playback } from './edits.ts'
 import { anchorAt, anchorsOf, withAnchors } from './anchors.ts'
-import { drawnArms, movedArm, withArm, withArms } from './armBind.ts'
+import { drawnArms, movedArm, withArm, withArms, withoutArm } from './armBind.ts'
 import { boundBy } from './binding.ts'
-import { AS_FITTED, familyOf, turnedBox, turnKey, turnsOf } from './turnBind.ts'
+import { AS_FITTED, familyOf, stretched, turnedBox, turnKey, turnsOf } from './turnBind.ts'
 
 const eye = (x0: number, x1: number) => ({ x0, y0: 40, x1, y1: 60, icx: (x0 + x1) / 2, icy: 50, closeY: 56 })
 const lattice = (box: number[]) => ({ box, grid: 2, back: [-10, 0, -10, 0, -10, 0, -10, 0] })
@@ -80,4 +80,24 @@ test('only what is put is changed', () => {
   const keys = (of: Playback) => (of as unknown as { turnKeyforms: { face: Record<string, unknown> } }).turnKeyforms.face
   assert.notDeepEqual(keys(made).plus, keys(playback).plus)
   assert.deepEqual(keys(made).minus, keys(playback).minus)
+})
+
+test('an arm put back gives its side the shoulder it had, and leaves what else was moved', () => {
+  const [wave, chin] = drawnArms(playback)
+  const both = withArm(playback, withArm(playback, {}, { ...chin, arm: movedArm(chin, 'wrist', [20, 120]) }), { ...wave, arm: movedArm(wave, 'shoulder', [20, 104]) })
+  assert.deepEqual(both['arm-chin'].shoulder, both['arm-wave'].shoulder)
+  const left = withoutArm(playback, both, 'arm-wave')
+  assert.deepEqual(Object.keys(left), ['arm-chin'])
+  assert.deepEqual(left['arm-chin'], { ...both['arm-chin'], shoulder: chin.arm.shoulder })
+  // With nothing else moved, none is left.
+  assert.deepEqual(withoutArm(playback, withArm(playback, {}, { ...wave, arm: movedArm(wave, 'shoulder', [20, 104]) }), 'arm-wave'), {})
+})
+
+test('a part stretched by its corner stays about the middle it is seen to have', () => {
+  const by = { x: 6, y: -4, wide: 1.1, high: 1 }
+  const box = turnedBox(playback, 'nose', 'plus', by) ?? turnedBox(playback, 'face', 'plus', by)!
+  const middle = ({ x, w }: { x: number, w: number }) => x + w / 2
+  const made = turnedBox(playback, 'face', 'plus', { ...by, ...stretched(playback, 'face', 'plus', by, box, { wide: 1.4, high: 1 }) })!
+  assert.ok(Math.abs(middle(made) - middle(box)) < 4, `${middle(made)} ${middle(box)}`)
+  assert.ok(made.w > box.w * 1.2)
 })

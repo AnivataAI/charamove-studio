@@ -31,7 +31,7 @@ export function FaceBones({ look, held, moved, changed, onLook, onRestore, onRes
   )
 }
 
-export function TurnBones({ way, family, families, by, most, changedWays, onWay, onFamily, onChange, onRestore }: {
+export function TurnBones({ way, family, families, by, most, ways, changedWays, onWay, onFamily, onChange, onRestore }: {
   way: Way
   family: string
   /** The parts that have a key this way. */
@@ -39,6 +39,8 @@ export function TurnBones({ way, family, families, by, most, changedWays, onWay,
   by: Turned
   /** How far a part may be moved, canvas pixels. */
   most: number
+  /** The ways some part of her head has a key. */
+  ways: readonly Way[]
   changedWays: ReadonlySet<Way>
   onWay: (way: Way) => void
   onFamily: (family: string) => void
@@ -49,7 +51,7 @@ export function TurnBones({ way, family, families, by, most, changedWays, onWay,
   const share = (value: number) => Math.round((value - 1) * 100)
   return (
     <BonesEditor name={copy.boundTurn} says={copy.boundTurnHow}>
-      <Segments name={copy.boundTurn} value={way} choices={(['minus', 'plus', 'up', 'down'] as const).map(value => ({ value, name: copy.boundWays[value], changed: changedWays.has(value) ? copy.changed : undefined }))} onPick={onWay} />
+      <Segments name={copy.boundTurn} value={way} choices={ways.map(value => ({ value, name: copy.boundWays[value], changed: changedWays.has(value) ? copy.changed : undefined }))} onPick={onWay} />
       <Select name={copy.boundPart} value={family} onChange={onFamily}>
         {families.map(({ family, changed }) => <option key={family} value={family}>{changed ? `${copy.turnName(family)} ●` : copy.turnName(family)}</option>)}
       </Select>

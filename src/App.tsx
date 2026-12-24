@@ -32,20 +32,20 @@ import { Button, HoldButton, IconButton } from './controls'
 import { copy } from './copy'
 import { hasDraft, keepDraft, leftDraft, leftOnSite } from './drafts'
 import { takeOver } from './left'
-import { armRows, bodyReferences, draftFrom, groundOf, hairRows, hasLoose, isHair, looseOf, named, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, shownLayers, sizedAs, withChange, withRegions } from './edits'
+import { armRows, bodyReferences, carried, draftFrom, groundOf, hairRows, hasLoose, isHair, looseOf, named, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, shownLayers, sizedAs, withChange, withRegions } from './edits'
 import { HealthSheet } from './HealthSheet'
 import { ExportSheet } from './ExportSheet'
 import { FigureStage } from './FigureStage'
 import type { Anchor } from './anchors'
 import { anchorAt, anchorsOf, FACE_POINTS, lidLines, SPINE } from './anchors'
 import type { ArmPoint } from './armBind'
-import { drawnArms, movedArm, withArm } from './armBind'
+import { drawnArms, movedArm, withArm, withoutArm } from './armBind'
 import { armless, asDrawn, bindingOf, boundBy } from './binding'
 import type { FaceLook } from './BoundEditors'
 import { ArmBound, FaceBones, TurnBones } from './BoundEditors'
 import { TurnOverlay } from './TurnOverlay'
 import type { Turned, Way } from './turnBind'
-import { AS_FITTED, familyOf, turnedBox, turnKey, turnsOf, WAYS } from './turnBind'
+import { AS_FITTED, familyOf, stretched, turnedBox, turnKey, turnsOf, WAYS } from './turnBind'
 import { useSettled } from './useSettled'
 import { addedStrand, HAIR, hairOf, movedStrand, strandsOf } from './hair'
 import { changed, redone, RUN_GAP, settled, startOf, throughout, undone } from './history'
@@ -275,7 +275,7 @@ export function App({ host }: { host: StudioHost }) {
     // Nothing changed: no step, and the trial looked at stays.
     if (JSON.stringify(next(latest.current)) === JSON.stringify(latest.current)) return
     const now = performance.now()
-    setHistory(history => changed(history, next(history.present), key, now))
+    setHistory(history => changed(history, carried(history.present, next(history.present)), key, now))
     setTrial(null)
     setShowing('draft')
     setMessages([])
@@ -291,7 +291,7 @@ export function App({ host }: { host: StudioHost }) {
   }), key && `${target} ${key}`)), fail)
   const finish = useFinish(host, draft.added, () => latest.current.added, (want, drawn) => flushSync(() => setHistory(history => throughout(history, draft => (
     draft.added?.some(piece => wantOf(piece) === want)
-      ? { ...draft, added: draft.added.map(piece => (wantOf(piece) === want ? finished(arms.current, piece, drawn) : piece)) }
+      ? carried(draft, { ...draft, added: draft.added.map(piece => (wantOf(piece) === want ? finished(arms.current, piece, drawn) : piece)) })
       : draft
   )))), fail)
   /** Until every picture asked for is drawn and in the draft. */
@@ -456,7 +456,7 @@ export function App({ host }: { host: StudioHost }) {
       return void await show(figure, false)
     }
     // Its versions need not be made on one package, so what is unsaved could not be undone back to.
-    if (touched) return setMessages([{ text: copy.siteVersionDirty, bad: true }])
+    if (touched) return setMessages([{ text: loose ? copy.siteVersionLoose : copy.siteVersionDirty, bad: true }])
     let figure
     try {
       figure = await host.useVersion(key, shown.id, id)
@@ -646,12 +646,15 @@ export function App({ host }: { host: StudioHost }) {
 
   /** Strokes painted are undone first while they are on the figure. */
   const strokesShown = tool === 'brush' && showing === 'draft'
+  /** A joint is held by its place among the others, which may be another one's now. */
+  const letGo = () => setJoint(joint => (typeof joint === 'string' ? joint : null))
   const undo = () => {
     if (strokesShown && strokes.past.length > 0) return setStrokes(undone)
     // What is not drawn yet is what is undone first.
     if (Object.keys(reshape.asked).length > 0) return forget()
     if (history.past.length === 0) return
     setHistory(undone)
+    letGo()
     setTrial(null)
     setShowing('draft')
     setMessages([])
@@ -661,6 +664,7 @@ export function App({ host }: { host: StudioHost }) {
     if (history.future.length === 0) return
     forget()
     setHistory(redone)
+    letGo()
     setTrial(null)
     setShowing('draft')
     setMessages([])
@@ -719,7 +723,7 @@ export function App({ host }: { host: StudioHost }) {
   const inBones = tool === 'joint' && showing === 'draft' && opened !== null
   const binding = useMemo(() => bindingOf({ changes: {}, unmatched: [], hair: draft.hair, anchors: draft.anchors, arms: draft.arms, turns: draft.turns }), [draft.hair, draft.anchors, draft.arms, draft.turns])
   /** Not at every step of a slider: each takes the stage a second or more to make ready. */
-  const asBound = useSettled(binding, 250)
+  const asBound = useSettled(binding, 250, opened?.base.id)
   const armsOut = inBones && selected === ARMS
   const bound = useMemo(() => {
     if (!opened) return null
@@ -869,10 +873,11 @@ export function App({ host }: { host: StudioHost }) {
     putJoint(name, point)
   }
   /** The part of her head that is out, turned all the way: among those keyed that way. */
+  const turnWays = WAYS.filter(way => turns.some(({ ways }) => ways.includes(way)))
   const turnParts = turns.filter(({ ways }) => ways.includes(turning.way))
   const turnFamily = turnParts.find(({ family }) => family === turning.family)?.family ?? turnParts.find(({ family }) => family === 'face')?.family ?? turnParts[0]?.family ?? ''
   const turnedNow = draft.turns?.[turnKey(turnFamily, turning.way)] ?? AS_FITTED
-  const putTurn = (by: Partial<Turned> | null, key?: string) => edit(draft => {
+  const putTurn = (by: Partial<Turned> | null, key?: string) => turnFamily && edit(draft => {
     const next = { ...draft.turns }
     const at = turnKey(turnFamily, turning.way)
     const now = { ...AS_FITTED, ...next[at], ...by }
@@ -1216,7 +1221,7 @@ export function App({ host }: { host: StudioHost }) {
                 <>
                   <IconButton icon="undo" name={copy.undo} command="undo" disabled={!free || !canUndo} onClick={undo} />
                   <IconButton icon="redo" name={copy.redo} command="redo" disabled={!free || !canRedo} onClick={redo} />
-                  {touched && <HoldButton tip={copy.compareTip} disabled={!free || showing !== 'draft'} held={comparing} onHold={setComparing}>{copy.compare}</HoldButton>}
+                  {dirty && <HoldButton tip={copy.compareTip} disabled={!free || showing !== 'draft'} held={comparing} onHold={setComparing}>{copy.compare}</HoldButton>}
                   {touched && <Button quiet tip={copy.discardTip} disabled={!free} onClick={discard}>{copy.discard}</Button>}
                 </>
               )}
@@ -1317,7 +1322,7 @@ export function App({ host }: { host: StudioHost }) {
                 overlay={tool === 'brush' && drawing
                   ? <BrushOverlay size={size} tool={brush} strokes={strokes.present} onStroke={stroke => setStrokes(history => changed(history, [...history.present, stroke]))} />
                   : turnOut && drawing
-                    ? <TurnOverlay size={size.exact} box={turnBox} name={copy.turnName(turnFamily)} by={turnedNow} onPick={pickTurned} onChange={by => putTurn(by)} />
+                    ? <TurnOverlay size={size.exact} box={turnBox} name={copy.turnName(turnFamily)} by={turnedNow} onPick={pickTurned} onChange={({ wide, high, ...by }) => putTurn(turnBox && wide !== undefined && high !== undefined ? stretched(opened!.base.playback, turnFamily, turning.way, turnedNow, turnBox, { wide, high }) : by)} />
                     : tool === 'joint' && drawing
                     ? (
                         <BonesOverlay
@@ -1448,6 +1453,7 @@ export function App({ host }: { host: StudioHost }) {
                                 families={turnParts.map(({ family }) => ({ family, changed: draft.turns?.[turnKey(family, turning.way)] !== undefined }))}
                                 by={turnedNow}
                                 most={Math.round(size.exact.width / 10)}
+                                ways={turnWays}
                                 changedWays={new Set(WAYS.filter(way => Object.keys(draft.turns ?? {}).some(key => key.endsWith(` ${way}`))))}
                                 onWay={way => setTurning(turning => ({ ...turning, way }))}
                                 onFamily={family => setTurning(turning => ({ ...turning, family }))}
@@ -1464,7 +1470,7 @@ export function App({ host }: { host: StudioHost }) {
                                 held={typeof joint === 'string' ? joint : null}
                                 moved={draft.arms?.[armOut.layer] !== undefined}
                                 onPick={(side, gesture) => { setArmUp(arms3d.find(arm => arm.side === side && arm.gesture === gesture)?.layer ?? null); setJoint(null) }}
-                                onRestore={() => { edit(draft => { const { [armOut.layer]: _, ...left } = draft.arms ?? {}; return { ...draft, arms: Object.keys(left).length > 0 ? left : undefined } }); setJoint(null) }}
+                                onRestore={() => { edit(draft => { const left = withoutArm(opened.base.playback, draft.arms ?? {}, armOut.layer); return { ...draft, arms: Object.keys(left).length > 0 ? left : undefined } }); setJoint(null) }}
                               />
                             )
                           : hairHeld
@@ -1588,6 +1594,7 @@ export function App({ host }: { host: StudioHost }) {
           held={still ? AT_REST : held}
           version={version}
           dirty={dirty}
+          loose={loose}
           onSave={async () => (await save())?.shown ?? null}
           onExported={(path, savedFirst) => (savedFirst ? setMessages(messages => [...messages, { text: copy.exported(path), good: true }]) : setMessages([{ text: copy.exported(path), good: true }]))}
           onError={(error, savedFirst) => {

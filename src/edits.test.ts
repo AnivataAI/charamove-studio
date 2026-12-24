@@ -1,7 +1,7 @@
-import type { Playback } from './edits.ts'
+import type { Added, Draft, Playback } from './edits.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { bodyReferences, defaultMount, draftFrom, hairRows, mountTarget, moved, motionFor, mountsFor, newPieceId, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, sitsOnHead, sizedAs, withChange } from './edits.ts'
+import { carried, bodyReferences, defaultMount, draftFrom, hairRows, mountTarget, moved, motionFor, mountsFor, newPieceId, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, sitsOnHead, sizedAs, withChange } from './edits.ts'
 
 /** A package split the old way, as the site's figures are today. */
 const coarse: Playback = {
@@ -286,4 +286,18 @@ test('her hair is a row for the front and one for the back, its pictures drawn o
   const off = { op: 'remove' as const, target: 'front-hair' }
   assert.deepEqual(draftFrom({ ...record, steps: [off] }, rows), { changes: {}, unmatched: [off] })
   assert.deepEqual(hairRows({ version: 10, layers: [{ name: 'face', role: 'face' }] }), [])
+})
+
+test('the bones of a new piece go with it: moved, sized, renamed, and dropped', () => {
+  const piece: Added = { target: 'headwear:added-a', label: '', image: 'one', width: 10, height: 20, x: 100, y: 50, mount: 'front-hair', place: { above: 'front-hair' }, motion: null }
+  const before: Draft = { changes: {}, unmatched: [], added: [piece], chains: { 'headwear:added-a': [[[100, 50], [105, 70]]], other: [[[1, 1], [2, 2]]] } }
+  const other = { other: before.chains!.other }
+  const after = (next: Added[]) => carried(before, { ...before, added: next }).chains
+  assert.deepEqual(after([{ ...piece, x: 110, y: 45 }]), { ...other, 'headwear:added-a': [[[110, 45], [115, 65]]] })
+  assert.deepEqual(after([{ ...piece, width: 20, height: 40 }]), { ...other, 'headwear:added-a': [[[100, 50], [110, 90]]] })
+  assert.deepEqual(after([{ ...piece, target: 'headwear:added-b@l' }]), { ...other, 'headwear:added-b@l': [[[100, 50], [105, 70]]] })
+  assert.deepEqual(after([]), other)
+  // Nothing of the pieces changed: the same draft.
+  const same = { ...before, joints: { nose: [1, 1] as [number, number] } }
+  assert.deepEqual(carried(before, same), same)
 })

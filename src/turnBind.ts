@@ -81,6 +81,15 @@ export function turnedBy({ box: [x0, y0, x1, y1], grid, back, ...rest }: Lattice
   }) }
 }
 
+/** `by` with the part drawn in `box` so many times as wide and high about the middle of that box, not of its lattice. */
+export function stretched(playback: Playback, family: string, way: Way, by: Turned, box: { x: number, y: number, w: number, h: number }, { wide, high }: Pick<Turned, 'wide' | 'high'>): Partial<Turned> {
+  const fitted = keysOf(playback)[family]?.[way]
+  if (!fitted) return { wide, high }
+  const { box: [x0, y0, x1, y1] } = fitted
+  const stay = (middle: number, lattice: number, by: number, times: number) => Math.round((by + (1 - times) * (middle - lattice - by)) * 10) / 10
+  return { wide, high, x: stay(box.x + box.w / 2, (x0 + x1) / 2, by.x, wide / by.wide), y: stay(box.y + box.h / 2, (y0 + y1) / 2, by.y, high / by.high) }
+}
+
 export function withTurns(playback: Playback, put: Turns): Playback {
   const keys = Object.fromEntries(Object.entries(keysOf(playback)).map(([family, key]) => [family, Object.fromEntries(Object.entries(key).map(([way, lattice]) => {
     const by = put[turnKey(family, way as Way)]

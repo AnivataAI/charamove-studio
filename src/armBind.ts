@@ -50,6 +50,19 @@ export function withArm(playback: Playback, put: DrawnArms, moved: ModelledArm):
   return { ...put, ...Object.fromEntries(others.map(({ layer, arm }) => [layer, { ...arm, shoulder: moved.arm.shoulder }])), [moved.layer]: moved.arm }
 }
 
+/** `put` with the arm in `layer` back as the package has it, and the shoulder it shares with its side's other gestures. */
+export function withoutArm(playback: Playback, put: DrawnArms, layer: string): DrawnArms {
+  const drawn = drawnArms(playback)
+  const side = drawn.find(arm => arm.layer === layer)?.side
+  return Object.fromEntries(Object.entries(put).flatMap(([name, arm]) => {
+    const own = drawn.find(each => each.layer === name)
+    if (name === layer) return []
+    if (own?.side !== side || !own) return [[name, arm]]
+    const back = { ...arm, shoulder: own.arm.shoulder }
+    return ARM_POINTS.every(point => back[point].every((at, axis) => at === own.arm[point][axis])) ? [] : [[name, back]]
+  }))
+}
+
 /** The package with those arms' bones there: each as deep as its length needs, on the side it was. */
 export function withArms(playback: Playback, put: DrawnArms): Playback {
   return { ...playback, layers: playback.layers.map(layer => {

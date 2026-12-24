@@ -2,11 +2,17 @@
 
 import { useEffect, useState } from 'react'
 
-export function useSettled<T>(value: T, wait: number): T {
-  const [settled, setSettled] = useState(value)
+/** While something over the figure is dragged, longer: what is made ready takes it out from under the pointer. */
+const dragging = () => document.querySelector('.stage-overlay :active') !== null
+
+/** `of`: what it is a value of; another one's is taken at once. */
+export function useSettled<T>(value: T, wait: number, of: unknown): T {
+  const [settled, setSettled] = useState({ value, of })
   useEffect(() => {
-    const timer = setTimeout(() => setSettled(value), wait)
+    let timer = 0
+    const settle = () => { timer = window.setTimeout(() => (dragging() ? settle() : setSettled({ value, of })), wait) }
+    settle()
     return () => clearTimeout(timer)
-  }, [value, wait])
-  return settled
+  }, [value, wait, of])
+  return settled.of === of ? settled.value : value
 }

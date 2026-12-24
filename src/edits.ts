@@ -703,6 +703,31 @@ export function hasLoose(draft: Draft): boolean {
   return LOOSE.some(name => draft[name] !== undefined)
 }
 
+/**
+ * `after` with the bones of its new pieces where the pieces are: moved and stretched as a piece was from what it
+ * was in `before`, under its name when that changed, and gone with it, as its name is given to the next one.
+ */
+export function carried(before: Draft, after: Draft): Draft {
+  if (!after.chains) return after
+  const [was, now] = [before.added ?? [], after.added ?? []]
+  const chains = { ...after.chains }
+  for (const [index, piece] of was.entries()) {
+    const own = chains[piece.target]
+    // One renamed stays at its place in the list.
+    const next = now.find(({ target }) => target === piece.target) ?? (now.length === was.length && now[index].image === piece.image ? now[index] : undefined)
+    if (!own || next === piece) continue
+    delete chains[piece.target]
+    if (!next) continue
+    const sized = piece.width > 0 && piece.height > 0 && next.width > 0 && next.height > 0
+    const [wide, high] = sized ? [next.width / piece.width, next.height / piece.height] : [1, 1]
+    chains[next.target] = own.map(joints => joints.map(([x, y]): [number, number] => [next.x + (x - piece.x) * wide, next.y + (y - piece.y) * high]))
+  }
+  const split = (draft: Draft) => new Set(draft.assigned?.flatMap(({ target, label }) => (label === undefined ? [] : [target])))
+  const left = split(after)
+  for (const target of split(before)) if (!left.has(target)) delete chains[target]
+  return { ...after, chains: Object.keys(chains).length > 0 ? chains : undefined }
+}
+
 /** Whether two drafts make the same record: what the save button asks. */
 export function sameDraft(a: Draft, b: Draft, rows: readonly PieceRow[]): boolean {
   return canonical(recordFrom(a, rows, '').steps) === canonical(recordFrom(b, rows, '').steps)
