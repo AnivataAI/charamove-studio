@@ -2,11 +2,18 @@
 // changes made to them, and the edit record and player preview that draft is (docs/edit-record.md
 // in the player). No drawing and no I/O here.
 
+import type { Chain } from './chains'
+import type { Anchors } from './anchors'
+import type { DrawnArms } from './armBind'
+import type { HairRole, Strand } from './hair'
+import type { Turns } from './turnBind'
 import type { Hold, Reach, Reaches } from './reach'
 import type { Shape } from './shape'
 import type { Sleeve } from './sleeveMarks'
 import type { Rings } from './sleeves'
+import { HAIR } from './hair.ts'
 import { holdOf, reachOf } from './reach.ts'
+import { goesWith } from './shape.ts'
 
 export const EDITABLE_ROLES = ['headwear', 'earwear', 'neckwear', 'topwear', 'bottomwear', 'legwear', 'footwear', 'objects'] as const
 export type EditableRole = (typeof EDITABLE_ROLES)[number]
@@ -72,7 +79,7 @@ export interface Playback {
 export interface PieceRow {
   /** What a step names (docs/edit-record.md §2). */
   target: string
-  role: EditableRole | 'handwear'
+  role: EditableRole | 'handwear' | HairRole
   /** Its own name from the package's piece table, or the one it is given instead; absent, the package has none. */
   label?: string
   /** The package's own name for it, when `label` is another it is given. */
@@ -210,6 +217,16 @@ export interface Draft {
   assigned?: Assigned[]
   /** Where joints are put, by name: canvas pixels. */
   joints?: Record<string, [number, number]>
+  /** Pieces' own bones put by hand, by target (./chains.ts). */
+  chains?: Record<string, Chain[]>
+  /** What her hair swings by, put by hand, by layer (./hair.ts). */
+  hair?: Record<string, Strand[]>
+  /** The points she moves about (./anchors.ts). */
+  anchors?: Anchors
+  /** Her raised arms' bones, by layer (./armBind.ts). */
+  arms?: DrawnArms
+  /** How her head's parts turn, off how they were fitted (./turnBind.ts). */
+  turns?: Turns
   /** Where gestures hold her hands (./reach.ts). */
   reaches?: Reaches
   unmatched: Step[]
@@ -333,6 +350,18 @@ export function armRows(playback: Playback): PieceRow[] {
   })
 }
 
+/** Her hair, front and back: its pictures may be drawn over, and nothing else changed (docs/edit-record.md §4.9). */
+export function hairRows(playback: Playback): PieceRow[] {
+  return HAIR.flatMap(role => {
+    const layers = playback.layers.filter(layer => layer.role === role).map(layer => layer.name)
+    return layers.length > 0 ? [{ target: role, role, layers, holdsSkin: true, mixedParts: false, hangsFrom: [0, 0] as [number, number] }] : []
+  })
+}
+
+export function isHair(row: PieceRow): boolean {
+  return (HAIR as readonly string[]).includes(row.role)
+}
+
 const NO_SHIFT: Recolor = { hue: 0, saturation: 0, lightness: 0 }
 
 function isMotion<T>(value: T): value is T & Motion {
@@ -395,7 +424,8 @@ function shiftOf({ hue, saturation, lightness, tint }: Recolor): Recolor {
 
 /** The draft a stored record is, on these rows: a target's last step of each kind stands. */
 export function draftFrom(record: EditRecord | undefined, rows: readonly PieceRow[]): Draft {
-  const targets = new Set(rows.map(row => row.target))
+  // Only the pictures of her hair are changed: another step on it fits nothing.
+  const targets = new Set(rows.filter(row => !isHair(row)).map(row => row.target))
   const draft: Draft = { changes: {}, unmatched: [] }
   for (const step of record?.steps ?? []) {
     if (step.op === 'add' && (step.above !== undefined) !== (step.below !== undefined)) {
@@ -661,6 +691,41 @@ export function sizedAs(draft: Draft, known: Draft): Draft {
   if (!draft.added) return draft
   const sizes = new Map(known.added?.map(({ image, width, height }) => [image, { width, height }]))
   return { ...draft, added: draft.added.map(piece => (piece.width > 0 ? piece : { ...piece, ...sizes.get(piece.image) })) }
+}
+
+/** What of a draft no step holds yet (docs/edit-record.md): it is seen, and kept with the draft, but not saved. */
+const LOOSE = ['chains', 'hair', 'anchors', 'arms', 'turns'] as const
+
+export function looseOf(draft: Draft): Pick<Draft, typeof LOOSE[number]> {
+  return Object.fromEntries(LOOSE.flatMap(name => (draft[name] ? [[name, draft[name]]] : [])))
+}
+
+export function hasLoose(draft: Draft): boolean {
+  return LOOSE.some(name => draft[name] !== undefined)
+}
+
+/**
+ * `after` with the bones of its new pieces where the pieces are: with a piece as it was moved, sized, turned or
+ * mirrored since `before`, under its name when that changed, and gone with it, as its name is given to the next one.
+ */
+export function carried(before: Draft, after: Draft): Draft {
+  if (!after.chains) return after
+  const [was, now] = [before.added ?? [], after.added ?? []]
+  const chains = { ...after.chains }
+  for (const [index, piece] of was.entries()) {
+    const own = chains[piece.target]
+    // One renamed stays at its place in the list.
+    const next = now.find(({ target }) => target === piece.target) ?? (now.length === was.length && now[index].image === piece.image ? now[index] : undefined)
+    if (!own || next === piece) continue
+    delete chains[piece.target]
+    if (!next) continue
+    const goes = goesWith(piece, next)
+    chains[next.target] = own.map(joints => joints.map(goes))
+  }
+  const split = (draft: Draft) => new Set(draft.assigned?.flatMap(({ target, label }) => (label === undefined ? [] : [target])))
+  const left = split(after)
+  for (const target of split(before)) if (!left.has(target)) delete chains[target]
+  return { ...after, chains: Object.keys(chains).length > 0 ? chains : undefined }
 }
 
 /** Whether two drafts make the same record: what the save button asks. */

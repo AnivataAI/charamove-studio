@@ -19,6 +19,8 @@ export interface Head {
 
 export const FACES = ['rest', 'smile', 'angry', 'sad', 'surprised', 'blush', 'shut'] as const
 export const MOUTHS = ['rest', 'a', 'i', 'u', 'e', 'o'] as const
+/** How far across and how far up a head goes both ways at once: as far from straight as it goes one way (withinReach). */
+export const SLANTED = 0.7
 /** The poses, each the head as far as it goes in what its name says and straight in the rest. */
 const POSES = {
   'turn-left': { headYaw: -1 },
@@ -27,10 +29,10 @@ const POSES = {
   'pitch-down': { headPitch: -1 },
   'tilt-left': { headRoll: -1 },
   'tilt-right': { headRoll: 1 },
-  'up-left': { headYaw: -1, headPitch: 1 },
-  'up-right': { headYaw: 1, headPitch: 1 },
-  'down-left': { headYaw: -1, headPitch: -1 },
-  'down-right': { headYaw: 1, headPitch: -1 },
+  'up-left': { headYaw: -SLANTED, headPitch: SLANTED },
+  'up-right': { headYaw: SLANTED, headPitch: SLANTED },
+  'down-left': { headYaw: -SLANTED, headPitch: -SLANTED },
+  'down-right': { headYaw: SLANTED, headPitch: -SLANTED },
 } as const satisfies Record<string, Partial<Head>>
 export type Pose = keyof typeof POSES
 
@@ -82,6 +84,21 @@ export function isPosed(held: Held): boolean {
 /** Whether the head is not straight. */
 export function isTurned({ headYaw, headPitch, headRoll }: Head): boolean {
   return headYaw !== 0 || headPitch !== 0 || headRoll !== 0
+}
+
+/**
+ * `head` as far as it goes: turned and lifted at once, no farther from straight than turned or lifted alone.
+ * Each is drawn for by itself, and both in full squash the far eye and flatten the chin. `kept` stays as it
+ * is asked for and the other gives way; without it both do.
+ */
+export function withinReach<T extends Pick<Head, 'headYaw' | 'headPitch'>>(head: T, kept?: 'headYaw' | 'headPitch'): T {
+  const far = Math.hypot(head.headYaw, head.headPitch)
+  if (far <= 1) return head
+  // Down, not to the nearest: rounded up it would be out of reach again.
+  const down = (value: number) => Math.trunc(value * 100 + Math.sign(value) * 1e-6) / 100
+  if (!kept) return { ...head, headYaw: down(head.headYaw / far), headPitch: down(head.headPitch / far) }
+  const other = kept === 'headYaw' ? 'headPitch' : 'headYaw'
+  return { ...head, [other]: down(Math.sign(head[other]) * Math.sqrt(1 - head[kept] ** 2)) + 0 }
 }
 
 /** The least a head is turned for it to be called so. */

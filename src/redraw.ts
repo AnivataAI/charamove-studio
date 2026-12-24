@@ -27,21 +27,29 @@ export function heldIn(playback: Playback, layer: string): string[] {
   return [...new Set(found?.pieceRegions?.map(region => region.piece))]
 }
 
+/** A layer to take out: `drawn` when its picture is the ground's, drawn over; `name`: its file's. */
+export interface Out {
+  layer: string
+  drawn: Redrawn | undefined
+  name: string
+}
+
 /**
- * Writes the layer's picture (`drawn` when that is the ground's, drawn over) into `dir`, and beside it one of
- * the same size of all of her there, to draw by. Gives where the first was written.
+ * Writes the picture of each of `outs` into `dir`, and beside each one of the same size of all of her there, to
+ * draw by. `onWritten` is told where the two are as soon as they are: a later one may fail.
  */
-export async function takeLayer(host: StudioHost, ground: Ground, layer: string, drawn: Redrawn | undefined, dir: string, name: string): Promise<string> {
-  const taken = await host.takeLayer(ground.id, layer, drawn ?? null, dir, name)
+export async function takeLayers(host: StudioHost, ground: Ground, outs: readonly Out[], dir: string, onWritten: (layer: string, path: string, guide: string) => void): Promise<void> {
   const { width, height } = (ground.manifest.anime25dPlayback as { pixelCanvas: { width: number, height: number } }).pixelCanvas
   const figure = await drawFigure(ground.manifest, ground.atlasUrl, AT_REST)
   const [across, down] = [figure.width / width, figure.height / height]
-  const cut = document.createElement('canvas')
-  cut.width = taken.width
-  cut.height = taken.height
-  cut.getContext('2d')!.drawImage(figure, taken.x * across, taken.y * down, taken.w * across, taken.h * down, 0, 0, cut.width, cut.height)
-  await host.exportPicture(dir, copy.redrawGuide(name), pngOf(cut))
-  return taken.path
+  for (const { layer, drawn, name } of outs) {
+    const taken = await host.takeLayer(ground.id, layer, drawn ?? null, dir, name)
+    const cut = document.createElement('canvas')
+    cut.width = taken.width
+    cut.height = taken.height
+    cut.getContext('2d')!.drawImage(figure, taken.x * across, taken.y * down, taken.w * across, taken.h * down, 0, 0, cut.width, cut.height)
+    onWritten(layer, taken.path, await host.exportPicture(dir, copy.redrawGuide(name), pngOf(cut)))
+  }
 }
 
 /** `change` with `layer` drawn over, or as the package has it. */

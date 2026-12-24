@@ -98,22 +98,39 @@ export function pixelsIn(source: Pixels, shape: Shape): Pixels {
   return { ...bounds, pixels: drawn.getContext('2d')!.getImageData(0, 0, bounds.width, bounds.height).data }
 }
 
+type Point = readonly [number, number]
+
+/** Where a point goes that is on a picture drawn `from` about one middle, once it is drawn `to` about another. */
+function onPicture(from: Pick<Shape, 'scale' | 'turn' | 'flip'>, middle: Point, to: Pick<Shape, 'scale' | 'turn' | 'flip'>, next: Point): (at: Point) => [number, number] {
+  const [a, b, c, d] = matrixOf(from)
+  const [A, B, C, D] = matrixOf(to)
+  const whole = a * d - b * c
+  // Hundredths: whole pixels would creep over many small turns.
+  const fine = (value: number) => Math.round(value * 100) / 100
+  return ([x, y]) => {
+    const [px, py] = [x - middle[0], y - middle[1]]
+    const [sx, sy] = [(d * px - c * py) / whole, (a * py - b * px) / whole]
+    return [fine(next[0] + A * sx + C * sy), fine(next[1] + B * sx + D * sy)]
+  }
+}
+
+/** Where a point on `piece` goes as it becomes `next`: with its picture, moved, sized, turned or mirrored. */
+export function goesWith(piece: Added, next: Added): (at: Point) => [number, number] {
+  const [from, to] = [shapeOf(piece), shapeOf(next)]
+  // Another picture altogether: only as far as it was put elsewhere.
+  if (from.image !== to.image) return ([x, y]) => [x + next.x - piece.x, y + next.y - piece.y]
+  return onPicture(from, [piece.x + from.middle[0], piece.y + from.middle[1]], to, [next.x + to.middle[0], next.y + to.middle[1]])
+}
+
 /** `piece` with the picture drawn: its middle stays where it is, and what it hangs from goes with it. A piece made from another picture is left as it is. */
 export function shaped(piece: Added, { shape, image, middle }: Drawn): Added {
   const old = piece.shape ?? { ...shape, scale: 100, turn: 0, flip: false, middle: [shape.width / 2, shape.height / 2] as const }
   if ((piece.shape?.image ?? piece.image) !== shape.image) return piece
-  const centre = [piece.x + old.middle[0], piece.y + old.middle[1]]
+  const centre = [piece.x + old.middle[0], piece.y + old.middle[1]] as const
   const [x, y] = [Math.round(centre[0] - middle[0]), Math.round(centre[1] - middle[1])]
   let motion = piece.motion
   if (motion) {
-    const [a, b, c, d] = matrixOf(old)
-    const [px, py] = [motion.anchor[0] - centre[0], motion.anchor[1] - centre[1]]
-    const whole = a * d - b * c
-    const [sx, sy] = [(d * px - c * py) / whole, (a * py - b * px) / whole]
-    const [A, B, C, D] = matrixOf(shape)
-    // Hundredths: whole pixels would creep over many small turns.
-    const fine = (value: number) => Math.round(value * 100) / 100
-    motion = { ...motion, anchor: [fine(centre[0] + A * sx + C * sy), fine(centre[1] + B * sx + D * sy)] }
+    motion = { ...motion, anchor: onPicture(old, centre, shape, centre)(motion.anchor) }
   }
   return { ...piece, image: image.hash, width: image.width, height: image.height, x, y, motion, shape: isPlain(shape) ? undefined : { ...shape, middle: [centre[0] - x, centre[1] - y] } }
 }

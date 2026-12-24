@@ -6,7 +6,7 @@ import { commandsOf, isPlain, KEYS } from './keys'
 import { mac } from './system'
 
 /** Commands that go on while the key is held. */
-const REPEATS: readonly Command[] = ['undo', 'redo', 'previous', 'next', 'nudge', 'smaller', 'larger']
+const REPEATS: readonly Command[] = ['undo', 'redo', 'previous', 'next', 'nudge', 'smaller', 'larger', 'closer', 'farther']
 
 /** Whether the control that has the keyboard uses this key itself. */
 function isOwn(event: KeyboardEvent, command: Command): boolean {

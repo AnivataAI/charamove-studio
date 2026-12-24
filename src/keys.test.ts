@@ -31,6 +31,14 @@ test('up and down choose a piece or move one, for the page to say which', () => 
   assert.equal(nudgeOf(press('ArrowDown', { metaKey: true })), null)
 })
 
+test('nearer is + wherever the keyboard has it, and its key without Shift', () => {
+  assert.deepEqual(commandsOf(press('=', { metaKey: true }), true), ['closer'])
+  assert.deepEqual(commandsOf(press('+', { metaKey: true, shiftKey: true }), true), ['closer'])
+  assert.deepEqual(commandsOf(press('+', { ctrlKey: true }), false), ['closer'])
+  assert.deepEqual(commandsOf(press('-', { metaKey: true }), true), ['farther'])
+  assert.deepEqual(commandsOf(press('+', { shiftKey: true }), true), [])
+})
+
 test('either delete key takes a piece off', () => {
   assert.deepEqual(commandsOf(press('Backspace'), true), ['remove'])
   assert.deepEqual(commandsOf(press('Delete'), true), ['remove'])

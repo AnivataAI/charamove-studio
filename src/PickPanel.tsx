@@ -8,14 +8,14 @@ import type { StudioHost } from './host'
 import { useEffect, useMemo, useRef } from 'react'
 import { Caps, Link } from './controls'
 import { copy } from './copy'
-import { shownLayers } from './edits'
+import { isHair, shownLayers } from './edits'
 import { Icon } from './Icon'
 import { KeptPicture } from './KeptPicture'
 import { rowName } from './names'
 import { PieceThumb } from './PieceThumb'
 
-const GROUPS: { name: 'head' | 'body' | 'arms' | 'legs', roles: readonly PieceRow['role'][] }[] = [
-  { name: 'head', roles: ['headwear', 'earwear'] },
+export const GROUPS: { name: 'head' | 'body' | 'arms' | 'legs', roles: readonly PieceRow['role'][] }[] = [
+  { name: 'head', roles: ['front-hair', 'back-hair', 'headwear', 'earwear'] },
   { name: 'body', roles: ['topwear', 'neckwear', 'objects'] },
   { name: 'arms', roles: ['handwear'] },
   { name: 'legs', roles: ['bottomwear', 'legwear', 'footwear'] },
@@ -71,7 +71,12 @@ export function PickPanel({ host, playback, atlasUrl, rows, draft, chosen, canJo
       )}
       {children ?? (
         <div className="editor panel-body">
-          {rows.every(row => row.arms) && added.length === 0 ? <Ways canJoint={canJoint} onTool={onTool} /> : <p className="hint">{copy.pickHow}</p>}
+          {rows.every(row => row.arms || isHair(row)) && added.length === 0 ? <Ways canJoint={canJoint} onTool={onTool} /> : (
+            <>
+              <p className="hint">{copy.pickHow}</p>
+              <p className="hint all-keys"><Caps command="keys" />{copy.keysAny}</p>
+            </>
+          )}
           {draft.unmatched.length > 0 && <p className="note">{copy.unmatched(draft.unmatched.length)} <Link onClick={onClearUnmatched}>{copy.clearUnmatched}</Link></p>}
         </div>
       )}
@@ -79,7 +84,7 @@ export function PickPanel({ host, playback, atlasUrl, rows, draft, chosen, canJo
   )
 }
 
-type State = 'changed' | 'removed' | 'added'
+export type State = 'changed' | 'removed' | 'added'
 
 function changeOf(row: PieceRow, { changes, reaches }: Draft): State | undefined {
   const change: Change | undefined = changes[row.target]
@@ -88,7 +93,7 @@ function changeOf(row: PieceRow, { changes, reaches }: Draft): State | undefined
   return change || (row.arms && Object.keys(reaches ?? {}).some(key => key.endsWith(`@${row.side!.toLowerCase()}`))) ? 'changed' : undefined
 }
 
-function RowTile({ playback, atlasUrl, row, recolor, changed, chosen, onChoose }: { playback: Playback, atlasUrl: string, row: PieceRow, recolor: Change['recolor'], changed: State | undefined, chosen: boolean, onChoose: () => void }) {
+export function RowTile({ playback, atlasUrl, row, recolor, changed, chosen, onChoose }: { playback: Playback, atlasUrl: string, row: PieceRow, recolor: Change['recolor'], changed: State | undefined, chosen: boolean, onChoose: () => void }) {
   const shown = useMemo(() => shownLayers(row), [row])
   return (
     <Tile name={rowName(row)} state={changed} chosen={chosen} onChoose={onChoose}>
@@ -97,7 +102,7 @@ function RowTile({ playback, atlasUrl, row, recolor, changed, chosen, onChoose }
   )
 }
 
-function Tile({ name, state, chosen, onChoose, children }: { name: string, state: State | undefined, chosen: boolean, onChoose: () => void, children: ReactNode }) {
+export function Tile({ name, state, chosen, onChoose, children }: { name: string, state: State | undefined, chosen: boolean, onChoose: () => void, children: ReactNode }) {
   const button = useRef<HTMLButtonElement>(null)
   // Chosen on the figure or with the arrow keys: brought into sight.
   useEffect(() => { if (chosen) button.current?.scrollIntoView({ block: 'nearest' }) }, [chosen])

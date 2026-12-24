@@ -12,6 +12,8 @@ export interface Figure {
   versions: string[]
   /** Which of them is shown; the last when absent. */
   shown?: number
+  /** Taken off the list, to be put back. */
+  aside?: boolean
   /** For a figure on the site connected to: which it is, whether she wears it, and when each version was made. */
   site?: { kind: string, worn: boolean, made: string[] }
 }
@@ -96,6 +98,10 @@ export interface StudioHost {
   tryEdits(key: string, record: EditRecord): Promise<Tried>
   /** Shows version `id` again in place of `shown`; every version stays in the list. On the site, she wears it. */
   useVersion(key: string, shown: string, id: string): Promise<Figure>
+  /** Calls figure `key`, one on this computer, `name`. */
+  rename(key: string, name: string): Promise<void>
+  /** Takes figure `key`, one on this computer, off the list or puts it back; nothing of it is removed. */
+  setAside(key: string, aside: boolean): Promise<void>
   /** The address of the site connected to, asking it nothing; null when there is none. */
   siteAddress(): Promise<string | null>
   /** Connects by the code the site gave. */
@@ -153,6 +159,8 @@ export const desktopHost: StudioHost = {
   save: (key, shown, record) => invoke('save_edits', { key, shown, record }),
   tryEdits: (key, record) => invoke('try_edits', { key, record }),
   useVersion: (key, shown, id) => invoke('use_version', { key, shown, id }),
+  rename: (key, name) => invoke('rename_figure', { key, name }),
+  setAside: (key, aside) => invoke('set_aside', { key, aside }),
   siteAddress: () => invoke('site_address'),
   siteConnect: code => invoke('site_connect', { code }),
   siteDisconnect: () => invoke('site_disconnect'),

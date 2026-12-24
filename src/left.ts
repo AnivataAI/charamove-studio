@@ -1,7 +1,11 @@
 // Reading a draft that was left unsaved, and taking it over to a figure the site has changed since.
 
 import type { Draft, PieceRow } from './edits.ts'
-import { JOINTS, recordFrom, sameDraft } from './edits.ts'
+import { FACE_POINTS, SPINE } from './anchors.ts'
+import { ARM_POINTS } from './armBind.ts'
+import { MOST_CHAINS, MOST_JOINTS } from './chains.ts'
+import { hasLoose, JOINTS, looseOf, recordFrom, sameDraft } from './edits.ts'
+import { MOST_STRANDS } from './hair.ts'
 import { isReach, isReachKey } from './reach.ts'
 
 /** A draft on a figure of the site's: the package it was made looking at, and the picture that was made from. */
@@ -36,6 +40,29 @@ function keptAssigned(assigned: unknown): Pick<Draft, 'assigned'> {
   return found.length > 0 ? { assigned: found } : {}
 }
 
+const isNumber = (value: unknown) => typeof value === 'number' && Number.isFinite(value)
+const isPoint = (value: unknown) => Array.isArray(value) && value.length === 2 && value.every(isNumber)
+const isList = (value: unknown, least: number, most: number, each: (value: unknown) => boolean) => Array.isArray(value) && value.length >= least && value.length <= most && value.every(each)
+const has = (value: unknown, names: readonly string[], each: (value: unknown) => boolean) => typeof value === 'object' && value !== null && names.every(name => each((value as Record<string, unknown>)[name]))
+
+/** Whether bones put elsewhere read as such, by what they are of: what could not be written down was kept as null. */
+const READS: Record<keyof ReturnType<typeof looseOf>, (value: unknown, name: string) => boolean> = {
+  chains: value => isList(value, 0, MOST_CHAINS, chain => isList(chain, 2, MOST_JOINTS, isPoint)),
+  hair: value => isList(value, 1, MOST_STRANDS, strand => has(strand, ['x', 'rootY', 'tipY'], isNumber)),
+  anchors: (value, name) => ([...SPINE, ...FACE_POINTS] as string[]).includes(name) && isPoint(value),
+  arms: value => has(value, ARM_POINTS, isPoint),
+  turns: (value, name) => /^\S+ (?:minus|plus|up|down)$/.test(name) && has(value, ['x', 'y', 'wide', 'high'], isNumber),
+}
+
+/** Bones a kept draft puts elsewhere, those that read as such. */
+function keptLoose(draft: Draft): Partial<Draft> {
+  return Object.fromEntries(Object.entries(looseOf(draft)).flatMap(([kind, value]) => {
+    if (typeof value !== 'object' || Array.isArray(value)) return []
+    const found = Object.entries(value).filter(([name, each]) => READS[kind as keyof typeof READS](each, name))
+    return found.length > 0 ? [[kind, Object.fromEntries(found)]] : []
+  }))
+}
+
 /** The draft `kept` is, only for pieces still there; `lost`: how many pieces were changed that are not. */
 export function readDraft(kept: unknown, rows: readonly PieceRow[]): { draft: Draft, lost: number } | null {
   const found = kept as Draft | null
@@ -49,6 +76,7 @@ export function readDraft(kept: unknown, rows: readonly PieceRow[]): { draft: Dr
     ...keptAssigned(found.assigned),
     ...keptJoints(found.joints),
     ...keptReaches(found.reaches),
+    ...keptLoose(found),
     unmatched: found.unmatched,
   }
   try {
@@ -72,6 +100,6 @@ export type Taken =
 export function takeOver(left: Left, now: { shown: string, master: unknown, saved: Draft }, rows: readonly PieceRow[]): Taken {
   const read = left.master === now.master ? readDraft(left.draft, rows) : null
   if (!read) return { state: 'unfit' }
-  if (read.lost === 0 && sameDraft(read.draft, now.saved, rows)) return { state: 'saved' }
+  if (read.lost === 0 && !hasLoose(read.draft) && sameDraft(read.draft, now.saved, rows)) return { state: 'saved' }
   return { state: 'left', draft: read.draft, changed: left.shown !== now.shown, lost: read.lost }
 }

@@ -4,7 +4,7 @@
 
 import type { BrushTool } from './Brush'
 import type { Tool } from './ToolTabs'
-import type { Added, Draft, Motion, PieceRow, Playback, Step } from './edits'
+import type { Added, Change, Draft, Motion, PieceRow, Playback, Redrawn, Step } from './edits'
 import type { ExportTarget } from './ExportSheet'
 import type { Dropped, Figure, Outcome, StudioHost } from './host'
 import type { Command } from './keys'
@@ -32,13 +32,33 @@ import { Button, HoldButton, IconButton } from './controls'
 import { copy } from './copy'
 import { hasDraft, keepDraft, leftDraft, leftOnSite } from './drafts'
 import { takeOver } from './left'
-import { armRows, bodyReferences, draftFrom, groundOf, named, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, shownLayers, sizedAs, withChange, withRegions } from './edits'
+import { armRows, bodyReferences, carried, draftFrom, groundOf, hairRows, hasLoose, isHair, looseOf, named, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, shownLayers, sizedAs, withChange, withRegions } from './edits'
 import { HealthSheet } from './HealthSheet'
 import { ExportSheet } from './ExportSheet'
 import { FigureStage } from './FigureStage'
+import type { Anchor } from './anchors'
+import { anchorAt, anchorsOf, FACE_POINTS, lidLines, SPINE } from './anchors'
+import type { ArmPoint } from './armBind'
+import { drawnArms, movedArm, withArm, withoutArm } from './armBind'
+import { armless, asDrawn, bindingOf, boundBy } from './binding'
+import type { FaceLook } from './BoundEditors'
+import { ArmBound, FaceBones, TurnBones } from './BoundEditors'
+import { TurnOverlay } from './TurnOverlay'
+import type { Turned, Way } from './turnBind'
+import { AS_FITTED, familyOf, stretched, turnedBox, turnKey, turnsOf, WAYS } from './turnBind'
+import { useSettled } from './useSettled'
+import { addedStrand, HAIR, hairOf, movedStrand, strandsOf } from './hair'
 import { changed, redone, RUN_GAP, settled, startOf, throughout, undone } from './history'
 import { current, shownIndex } from './host'
-import { JointsOverlay, JointsPanel } from './Joints'
+import type { Held as HeldJoint } from './Joints'
+import type { NamedPoints } from './Joints'
+import { BODY, BodyBones, BONES, BonesOverlay, HairBones, PieceBones } from './Joints'
+import { BonePanel } from './BonePanel'
+import type { Chain, Knot } from './chains'
+import { branched, firstChain, lengthened, moved as movedKnot, shortened, within } from './chains'
+import type { Boned } from './usePieceBones'
+import { usePieceBones } from './usePieceBones'
+import type { Nearer } from './useView'
 import { keyCaps, nudgeOf } from './keys'
 import { Library } from './Library'
 import { LookBar } from './LookBar'
@@ -51,16 +71,16 @@ import { ShortcutsSheet } from './ShortcutsSheet'
 import { regionsOf, useSleeves } from './sleeveMarks'
 import { nameOf, siteError, versionName } from './site'
 import { SiteSheet } from './SiteSheet'
-import { bodyOf, hangingBones, hasAnchors, placeMissing, restOfSkeleton, skeletonOf } from './skeleton'
+import { bodyOf, hangingBones, hasAnchors, restOfSkeleton, skeletonOf } from './skeleton'
 import { Guide, Start } from './Start'
 import { usePanels } from './usePanels'
 import { useFinish, wantOf } from './useFinish'
 import { useReshape } from './useReshape'
 import { useShortcuts } from './useShortcuts'
 import type { Ground } from './redraw'
-import { heldIn, layerName, takeLayer, withLayer } from './redraw'
+import { heldIn, layerName, takeLayers, withLayer } from './redraw'
 import { mac } from './system'
-import { keepTaken, layerOfFile } from './taken'
+import { fileOf, keepTaken, layerOfFile, layersOfFiles } from './taken'
 import { ToolTabs } from './ToolTabs'
 import { needingTrial } from './trial'
 import { useTour } from './useTour'
@@ -116,13 +136,19 @@ function dropKind(path: string): 'package' | 'picture' {
   return PICTURES.includes(extension) && name !== 'atlas.png' ? 'picture' : 'package'
 }
 
-/** What may be changed: her pieces, and the pictures of her arms. */
+/** What may be changed: her pieces, and the pictures of her hair and arms. */
 function changeable(playback: Playback): PieceRow[] {
-  return [...pieceRows(playback), ...armRows(playback)]
+  return [...hairRows(playback), ...pieceRows(playback), ...armRows(playback)]
 }
 
 /** How long (ms) a draft like what is saved rests before the saved figure is shown. */
 const CLEAN_MS = 600
+
+/** What she was bound by that is no piece, as it is chosen among the bones. */
+const FACE = 'bound:face'
+const TURN = 'bound:turn'
+const ARMS = 'bound:arms'
+const NONE_UP: { hand: ReturnType<typeof handsOf>[number], by: typeof NO_REACH }[] = []
 
 export function App({ host }: { host: StudioHost }) {
   const [figures, setFigures] = useState<Figure[]>([])
@@ -148,13 +174,19 @@ export function App({ host }: { host: StudioHost }) {
   const [messages, setMessages] = useState<Message[]>([])
   const [brush, setBrush] = useState<BrushTool>({ radius: 12, erase: false })
   const [strokes, setStrokes] = useState(() => startOf<readonly Stroke[]>([]))
-  const [joint, setJoint] = useState<string | null>(null)
+  const [joint, setJoint] = useState<HeldJoint | null>(null)
   const [sheet, setSheet] = useState<'export' | 'health' | 'keys' | 'site' | null>(null)
   const [site, setSite] = useState<SiteState>({ state: 'none' })
   /** What letting go of what is dragged over the window would do. */
   const [dropping, setDropping] = useState<string | null>(null)
   /** Counts portraits taken, so the list shows a new one. */
   const [, setPortraits] = useState(0)
+  /** What her face is held at, which way her head is turned and which part of it is out, and which arm is up, while their bones are. */
+  const [faceLook, setFaceLook] = useState<FaceLook>('rest')
+  const [turning, setTurning] = useState<{ way: Way, family: string | null }>({ way: 'plus', family: null })
+  const [armUp, setArmUp] = useState<string | null>(null)
+  /** The package the stage has drawn last: what is read of the stage is of that one. */
+  const [drawnOf, setDrawnOf] = useState<Playback | null>(null)
   const panels = usePanels()
 
   const shake = useCallback(() => setShakes(count => count + 1), [])
@@ -210,7 +242,16 @@ export function App({ host }: { host: StudioHost }) {
   const rows = useMemo(() => named(pieces, draft.changes), [pieces, draft.changes])
   const record = opened?.editable && typeof sourceMasterAssetId === 'string' ? recordFrom(draft, rows, sourceMasterAssetId) : null
   const dirty = record !== null && !sameDraft(saved, draft, rows)
+  /** Whether bones are put elsewhere, which cannot be saved yet. */
+  const loose = opened?.editable === true && hasLoose(draft)
+  const touched = dirty || loose
   const canJoint = opened !== null && hasAnchors(opened.base.playback)
+  /** Whether there are bones to show at all: the body's, or a piece's own. */
+  const canBone = canJoint || pieces.some(row => !row.arms && !row.holdsSkin)
+  /** Those of this computer's in the list. */
+  const here = useMemo(() => figures.filter(figure => !figure.aside), [figures])
+  /** The figure open, by the name it has now. */
+  const shownFigure = opened && (figures.find(({ key }) => key === opened.figure.key) ?? opened.figure)
   const added = draft.added ?? []
   const chosen = rows.find(row => row.target === selected) ?? null
   const chosenAdded = added.find(piece => piece.target === selected) ?? null
@@ -225,23 +266,24 @@ export function App({ host }: { host: StudioHost }) {
   useEffect(() => {
     if (!opened?.editable) return
     const kept = opened.figure.site ? { shown: opened.shown.id, master: opened.base.manifest.sourceMasterAssetId, draft } : draft
-    if (keepDraft(opened.figure, opened.base.id, dirty ? kept : null) || !dirty) return
+    if (keepDraft(opened.figure, opened.base.id, touched ? kept : null) || !touched) return
     setMessages(messages => (messages.some(message => message.text === copy.draftNotKept) ? messages : [...messages, { text: copy.draftNotKept, bad: true }]))
-  }, [opened, draft, dirty])
+  }, [opened, draft, touched])
 
   /** Changes the draft, a step to undo; `key`: what was changed, for one that goes on (a slider dragged). */
   const edit = useCallback((next: (draft: Draft) => Draft, key?: string) => {
     // Nothing changed: no step, and the trial looked at stays.
     if (JSON.stringify(next(latest.current)) === JSON.stringify(latest.current)) return
     const now = performance.now()
-    setHistory(history => changed(history, next(history.present), key, now))
+    setHistory(history => changed(history, carried(history.present, next(history.present)), key, now))
     setTrial(null)
     setShowing('draft')
     setMessages([])
   }, [])
 
   /** The arms of the figure on the stage. */
-  const arms = useRef<Arms & Posing | null>(null)
+  const arms = useRef<Arms & Posing & Boned | null>(null)
+  const looks = useRef<((how: Nearer) => boolean) | null>(null)
 
   const reshape = useReshape(host, (target, drawn, key) => flushSync(() => edit(draft => ({
     ...draft,
@@ -249,7 +291,7 @@ export function App({ host }: { host: StudioHost }) {
   }), key && `${target} ${key}`)), fail)
   const finish = useFinish(host, draft.added, () => latest.current.added, (want, drawn) => flushSync(() => setHistory(history => throughout(history, draft => (
     draft.added?.some(piece => wantOf(piece) === want)
-      ? { ...draft, added: draft.added.map(piece => (wantOf(piece) === want ? finished(arms.current, piece, drawn) : piece)) }
+      ? carried(draft, { ...draft, added: draft.added.map(piece => (wantOf(piece) === want ? finished(arms.current, piece, drawn) : piece)) })
       : draft
   )))), fail)
   /** Until every picture asked for is drawn and in the draft. */
@@ -285,7 +327,7 @@ export function App({ host }: { host: StudioHost }) {
     const told: Message[] = []
     if (resume && next.editable && figure.site) {
       // The one on the screen, if it is open: it may be one that could not be kept.
-      const mine = opened?.editable && opened.figure.key === figure.key && dirty
+      const mine = opened?.editable && opened.figure.key === figure.key && touched
         ? { shown: opened.shown.id, master: opened.base.manifest.sourceMasterAssetId, draft: latest.current }
         : leftOnSite(figure)
       const taken = mine && takeOver(mine, { shown: id, master: base.manifest.sourceMasterAssetId, saved }, baseRows)
@@ -304,7 +346,7 @@ export function App({ host }: { host: StudioHost }) {
     } else if (resume && next.editable) {
       left = leftDraft(figure, base.id, baseRows)
       try {
-        if (left && sameDraft(left, saved, baseRows)) left = null
+        if (left && !hasLoose(left) && sameDraft(left, saved, baseRows)) left = null
       } catch {
         left = null
       }
@@ -313,12 +355,14 @@ export function App({ host }: { host: StudioHost }) {
     forget()
     setOpened(next)
     setTrial(null)
-    setShowing(left ? 'draft' : 'saved')
+    // What could not be saved is still on her.
+    const over = same && !left ? looseOf(carried(latest.current, { ...saved, ...looseOf(latest.current) })) : {}
+    setShowing(left || Object.keys(over).length > 0 ? 'draft' : 'saved')
     setMessages(told)
     if (same) {
       // Opened again from its folder with a draft on it: that draft is the one here.
       // What is changed next is a step of its own, not more of what was saved.
-      if (!left) setHistory(history => settled(sameDraft(history.present, saved, baseRows) ? history : changed(history, saved)))
+      if (!left) setHistory(history => settled(sameDraft(history.present, saved, baseRows) ? history : changed(history, { ...saved, ...over })))
     } else {
       setHistory(startOf(left ?? saved))
       setStrokes(startOf([]))
@@ -328,7 +372,7 @@ export function App({ host }: { host: StudioHost }) {
     }
     setTool('pick')
     return next
-  }, [host, opened, dirty, forget])
+  }, [host, opened, touched, forget])
 
   /** Does `work` with nothing else started meanwhile; what goes wrong is told, and null given. */
   const run = useCallback(async <T,>(what: NonNullable<typeof busy>, work: () => Promise<T>): Promise<T | null> => {
@@ -363,7 +407,7 @@ export function App({ host }: { host: StudioHost }) {
     keepOnSite(now)
   })
 
-  /** Closes the site's figure open; its draft stays on this computer, for when it is connected again. */
+  /** Closes the figure open; its draft stays on this computer, for when it is opened again. */
   const putAway = () => {
     forget()
     setOpened(null)
@@ -371,6 +415,24 @@ export function App({ host }: { host: StudioHost }) {
     setHistory(startOf(NOTHING))
     setMessages([])
   }
+
+  /** Calls a figure on this computer otherwise. */
+  const rename = (figure: Figure, name: string) => run('working', async () => {
+    await host.rename(figure.key, name)
+    setFigures(await host.figures())
+  })
+
+  /** Takes a figure off the list, closing it if it is open, or puts it back; its draft stays too. */
+  const setAside = (figure: Figure, aside: boolean) => run('working', async () => {
+    if (aside && figure.key === opened?.figure.key) {
+      await settle()
+      // A draft there is no room to keep would go with it.
+      if (touched && !keepDraft(figure, opened.base.id, latest.current)) return setMessages([{ text: copy.asideDraftNotKept, bad: true }])
+    }
+    await host.setAside(figure.key, aside)
+    setFigures(await host.figures())
+    if (aside && figure.key === opened?.figure.key) putAway()
+  })
 
   /** The site's list with `figure` as it is now. */
   const keepOnSite = (figure: Figure) => setSite(site => (site.state === 'there'
@@ -394,7 +456,7 @@ export function App({ host }: { host: StudioHost }) {
       return void await show(figure, false)
     }
     // Its versions need not be made on one package, so what is unsaved could not be undone back to.
-    if (dirty) return setMessages([{ text: copy.siteVersionDirty, bad: true }])
+    if (touched) return setMessages([{ text: loose ? copy.siteVersionLoose : copy.siteVersionDirty, bad: true }])
     let figure
     try {
       figure = await host.useVersion(key, shown.id, id)
@@ -493,21 +555,60 @@ export function App({ host }: { host: StudioHost }) {
     }
   }
 
-  /** Saves a layer's picture, to be drawn over in another program. */
-  const takeOut = (row: PieceRow, layer: string) => run('working', () => onGround(async (ground, base) => {
-    const held = heldIn(ground.playback, layer)
-    if (held.length > 0) {
-      const others = held.map(id => rows.find(row => row.target === id))
-      const names = held.map((id, index) => (others[index] ? rowName(others[index]) : ground.playback.pieces?.pieces?.find(piece => piece.id === id)?.label ?? id)).join(copy.comma)
-      // One with no layer of its own is not in the list to be taken off.
-      return setMessages([{ text: others.every(Boolean) ? copy.redrawHeld(names) : copy.redrawStuck(names), bad: true }])
-    }
+  /** Saves the pictures of `layers`, to be drawn over in another program. */
+  const takeOut = (row: PieceRow, layers: readonly string[]) => run('working', () => onGround(async (ground, base) => {
+    const held = [...new Set(layers.flatMap(layer => heldIn(ground.playback, layer)))]
+    const free = layers.filter(layer => heldIn(ground.playback, layer).length === 0)
+    const others = held.map(id => rows.find(row => row.target === id))
+    const names = held.map((id, index) => (others[index] ? rowName(others[index]) : ground.playback.pieces?.pieces?.find(piece => piece.id === id)?.label ?? id)).join(copy.comma)
+    // One with no layer of its own is not in the list to be taken off.
+    const stuck = held.length > 0 ? [{ text: others.every(Boolean) ? copy.redrawHeld(names) : copy.redrawStuck(names), bad: true }] : []
+    if (free.length === 0) return setMessages(stuck)
     const dir = await open({ directory: true, title: copy.redrawTo })
     if (typeof dir !== 'string') return
-    const path = await takeLayer(host, ground, layer, latest.current.changes[row.target]?.redrawn?.[layer], dir, layerName(row, layer))
-    keepTaken({ base, layer, path })
-    setMessages([{ text: copy.redrawTaken(path), good: true }])
+    const redrawn = latest.current.changes[row.target]?.redrawn
+    const written: string[] = []
+    await takeLayers(host, ground, free.map(layer => ({ layer, drawn: redrawn?.[layer], name: layerName(row, layer) })), dir, (layer, path, guide) => {
+      keepTaken({ base, layer: '', path: guide })
+      keepTaken({ base, layer, path })
+      written.push(path)
+    })
+    setMessages([{ text: written.length === 1 ? copy.redrawTaken(written[0]) : copy.redrawTakenAll(written.length, dir), good: true }, ...stuck])
   }))
+
+  /** Takes in the pictures of a piece's layers together, each known by its file. */
+  const putAllBack = (row: PieceRow) => run('working', async () => {
+    const paths = await open({ multiple: true, filters: [{ name: 'PNG', extensions: ['png'] }], title: copy.redrawFrom })
+    if (!Array.isArray(paths) || paths.length === 0) return
+    await onGround(async (ground, base) => {
+      const { found, twice, unknown } = layersOfFiles(base, paths, row.layers)
+      const put: { layer: string, drawn: Redrawn | undefined }[] = []
+      const off: string[] = []
+      const unread: string[] = []
+      let again = false
+      for (const [layer, path] of found) {
+        const made = await host.putLayer(base, ground.id, layer, path).catch(() => null)
+        if (!made) {
+          unread.push(fileOf(path))
+          continue
+        }
+        if (made.size[0] !== made.needs[0] || made.size[1] !== made.needs[1]) off.push(layerName(row, layer))
+        else put.push({ layer, drawn: made.image ? { of: made.of, image: made.image.hash } : undefined })
+        again ||= made.again
+      }
+      edit(draft => withChange(draft, row.target, put.reduce<Change | undefined>((change, { layer, drawn }) => withLayer(change, layer, drawn), draft.changes[row.target])))
+      const changed = put.filter(({ drawn }) => drawn).length
+      setMessages([
+        ...(changed > 0 ? [{ text: copy.redrawPutAll(changed) }] : put.length > 0 ? [{ text: copy.redrawSame }] : []),
+        ...(paths.length > 0 && found.size + twice.length + unknown.length === 0 ? [{ text: copy.redrawGuides, bad: true }] : []),
+        ...(twice.length > 0 ? [{ text: copy.redrawTwice(twice.map(layer => layerName(row, layer)).join(copy.comma)), bad: true }] : []),
+        ...(unread.length > 0 ? [{ text: copy.redrawUnread(unread.join(copy.comma)), bad: true }] : []),
+        ...(off.length > 0 ? [{ text: copy.redrawOff(off.join(copy.comma)), bad: true }] : []),
+        ...(unknown.length > 0 ? [{ text: copy.redrawUnknown(unknown.join(copy.comma)), bad: true }] : []),
+        ...(again ? [{ text: copy.redrawAgain, bad: true }] : []),
+      ])
+    })
+  })
 
   const putBack = (row: PieceRow, layer: string) => run('working', async () => {
     const path = await open({ filters: [{ name: 'PNG', extensions: ['png'] }], title: copy.redrawFrom })
@@ -545,12 +646,15 @@ export function App({ host }: { host: StudioHost }) {
 
   /** Strokes painted are undone first while they are on the figure. */
   const strokesShown = tool === 'brush' && showing === 'draft'
+  /** A joint is held by its place among the others, which may be another one's now. */
+  const letGo = () => setJoint(joint => (typeof joint === 'string' ? joint : null))
   const undo = () => {
     if (strokesShown && strokes.past.length > 0) return setStrokes(undone)
     // What is not drawn yet is what is undone first.
     if (Object.keys(reshape.asked).length > 0) return forget()
     if (history.past.length === 0) return
     setHistory(undone)
+    letGo()
     setTrial(null)
     setShowing('draft')
     setMessages([])
@@ -560,6 +664,7 @@ export function App({ host }: { host: StudioHost }) {
     if (history.future.length === 0) return
     forget()
     setHistory(redone)
+    letGo()
     setTrial(null)
     setShowing('draft')
     setMessages([])
@@ -569,7 +674,7 @@ export function App({ host }: { host: StudioHost }) {
 
   /** Takes tool `next` out; its panel is opened, as that is where it is used. */
   const take = (next: Tool) => {
-    if (!opened?.editable || busy !== null || (next === 'joint' && !canJoint)) return
+    if (!opened?.editable || busy !== null || (next === 'joint' && !canBone)) return
     setTool(next)
     setJoint(null)
     setLooked(null)
@@ -614,7 +719,23 @@ export function App({ host }: { host: StudioHost }) {
   })
 
   /** The package on the stage. */
-  const stagePackage = opened ? (showing === 'trial' && trial ? trial : showing === 'draft' ? opened.base : opened.shown) : null
+  /** What of the bones is out, of what she was bound by. */
+  const inBones = tool === 'joint' && showing === 'draft' && opened !== null
+  const binding = useMemo(() => bindingOf({ changes: {}, unmatched: [], hair: draft.hair, anchors: draft.anchors, arms: draft.arms, turns: draft.turns }), [draft.hair, draft.anchors, draft.arms, draft.turns])
+  /** Not at every step of a slider: each takes the stage a second or more to make ready. */
+  const asBound = useSettled(binding, 250, opened?.base.id)
+  const armsOut = inBones && selected === ARMS
+  const bound = useMemo(() => {
+    if (!opened) return null
+    const { playback } = opened.base
+    const holds = armsOut && playback.layers.some(layer => layer.armVariant?.held)
+    if (!asBound && !holds) return opened.base
+    let made = asBound ? boundBy(playback, asBound) : playback
+    if (holds) made = asDrawn(made)
+    else if (inBones && !armsOut) made = armless(made)
+    return { ...opened.base, playback: made, manifest: { ...opened.base.manifest, anime25dPlayback: made } }
+  }, [opened, asBound, armsOut, inBones])
+  const stagePackage = opened ? (showing === 'trial' && trial ? trial : showing === 'draft' ? bound! : opened.shown) : null
   const gestures = useMemo(() => stagePackage ? gesturesOf(stagePackage.playback) : { L: [], R: [] }, [stagePackage])
   const held = useMemo(() => heldWith(heldAsked, gestures), [heldAsked, gestures])
   const stops = useMemo(() => tourOf(gestures), [gestures])
@@ -681,6 +802,10 @@ export function App({ host }: { host: StudioHost }) {
     putPiece(piece.target, next, `move ${piece.target}`)
   }
 
+  const chooseBones = (target: string) => {
+    setSelected(target === BODY ? null : target)
+    setJoint(null)
+  }
   /** Puts joint `name` at `point`, or back where the package has it (null). */
   const putJoint = (name: string, point: Point | null) => edit(draft => {
     const joints = { ...draft.joints }
@@ -692,8 +817,131 @@ export function App({ host }: { host: StudioHost }) {
   /** The joints that are missing, where they would all be put at once. */
   const missingJoints = tool === 'joint' && opened && size ? restOfSkeleton({ ...skeleton, ...draft.joints }, bodyOf(opened.base.playback, size.exact)) : {}
 
+  const boned = usePieceBones(tool === 'joint' && opened !== null && showing === 'draft' && drawnOf === opened.base.playback, arms, host, opened?.base.playback, opened?.base.atlasUrl, rows, draft)
+  /** What the bones shown are of: the piece chosen, else the body, else the first piece. */
+  const hair = useMemo(() => (tool === 'joint' && opened
+    ? HAIR.map(role => ({ target: role, name: copy.hair[role], parts: hairOf(opened.base.playback, role, draft.hair) }))
+        .filter(({ parts }) => parts.length > 0)
+        .map(each => ({ ...each, hair: true, layers: each.parts.map(part => part.layer), chains: each.parts.flatMap(part => part.chains), changed: each.parts.some(part => part.changed) }))
+    : []), [tool, opened, draft.hair])
+  const hairHeld = hair.find(each => each.target === selected)
+  const face = inBones && selected === FACE
+  const turns = useMemo(() => (tool === 'joint' && opened ? turnsOf(opened.base.playback) : []), [tool, opened])
+  const turnOut = inBones && selected === TURN && turns.length > 0
+  const arms3d = useMemo(() => (tool === 'joint' && opened ? drawnArms(opened.base.playback, draft.arms) : []), [tool, opened, draft.arms])
+  const armOut = armsOut ? arms3d.find(arm => arm.layer === armUp) ?? arms3d[0] : undefined
+  const armAsMade = armOut && drawnArms(opened!.base.playback).find(arm => arm.layer === armOut.layer)
+  const anchors = useMemo(() => (tool === 'joint' && opened ? anchorsOf(opened.base.playback, draft.anchors) : {}), [tool, opened, draft.anchors])
+  const putAnchors = (put: Partial<Record<Anchor, Point | null>>) => edit(draft => {
+    const next = { ...draft.anchors }
+    for (const [name, point] of Object.entries(put) as [Anchor, Point | null][]) {
+      if (point) next[name] = point
+      else delete next[name]
+    }
+    return { ...draft, anchors: Object.keys(next).length > 0 ? next : undefined }
+  })
+  const anchorPoints = (names: readonly Anchor[]) => Object.fromEntries(names.flatMap(name => (anchors[name] ? [[name, anchors[name]]] : []))) as Record<string, Point>
+  const isAnchor = (name: string): name is Anchor => name in anchors
+  const anchorMoved = (name: Anchor, point: Point) => anchorsOf(opened!.base.playback, { ...draft.anchors, [name]: anchorAt(opened!.base.playback, anchors, name, point) })
+  const boundPoints: NamedPoints[] = !inBones || turnOut
+    ? []
+    : armOut
+      ? [{
+          target: ARMS, name: copy.boundArms, points: armOut.arm, bones: [['shoulder', 'elbow'], ['elbow', 'wrist']],
+          put: (name, point) => movedArm(armOut, name as ArmPoint, point), moved: new Set(Object.entries(armOut.arm).filter(([name, at]) => at.some((value, index) => value !== armAsMade?.arm[name as ArmPoint][index])).map(([name]) => name)), called: copy.jointName,
+        }]
+      : [
+          ...(canJoint
+            ? [{
+                target: BODY, name: copy.boneBody, points: { ...anchorPoints(SPINE), ...skeleton, ...draft.joints } as Record<string, Point>, bones: BONES,
+                put: (name: string, point: Point) => ({ ...skeleton, ...draft.joints, ...(isAnchor(name) ? Object.fromEntries(SPINE.map(each => [each, anchorMoved(name, point)[each]!])) : { ...anchorPoints(SPINE), [name]: point }) }) as Record<string, Point>,
+                moved: new Set([...Object.keys(draft.joints ?? {}), ...Object.keys(draft.anchors ?? {})]), called: copy.jointName,
+              }]
+            : []),
+          // On the face it would be lost among the rest: shown once it is out.
+          ...(face
+            ? [{
+                target: FACE, name: copy.boundFace, points: anchorPoints(FACE_POINTS), lines: (points: Readonly<Record<string, Point>>) => lidLines(opened.base.playback, points),
+                put: (name: string, point: Point) => { const now = anchorMoved(name as Anchor, point); return Object.fromEntries(FACE_POINTS.flatMap(each => (now[each] ? [[each, now[each]]] : []))) as Record<string, Point> },
+                moved: new Set(Object.keys(draft.anchors ?? {})), called: copy.jointName,
+              }]
+            : []),
+        ]
+  const moveNamed = (name: string, point: Point) => {
+    if (armOut) return edit(draft => ({ ...draft, arms: withArm(opened!.base.playback, draft.arms ?? {}, { ...armOut, arm: movedArm(armOut, name as ArmPoint, point) }) }))
+    if (isAnchor(name)) return putAnchors({ [name]: anchorAt(opened!.base.playback, anchors, name, point) })
+    putJoint(name, point)
+  }
+  /** The part of her head that is out, turned all the way: among those keyed that way. */
+  const turnWays = WAYS.filter(way => turns.some(({ ways }) => ways.includes(way)))
+  const turnParts = turns.filter(({ ways }) => ways.includes(turning.way))
+  const turnFamily = turnParts.find(({ family }) => family === turning.family)?.family ?? turnParts.find(({ family }) => family === 'face')?.family ?? turnParts[0]?.family ?? ''
+  const turnedNow = draft.turns?.[turnKey(turnFamily, turning.way)] ?? AS_FITTED
+  const putTurn = (by: Partial<Turned> | null, key?: string) => turnFamily && edit(draft => {
+    const next = { ...draft.turns }
+    const at = turnKey(turnFamily, turning.way)
+    const now = { ...AS_FITTED, ...next[at], ...by }
+    if (by === null || (now.x === 0 && now.y === 0 && now.wide === 1 && now.high === 1)) delete next[at]
+    else next[at] = now
+    return { ...draft, turns: Object.keys(next).length > 0 ? next : undefined }
+  }, key && `turn ${turnFamily} ${turning.way} ${key}`)
+  const turnBox = useMemo(() => (turnOut && turnFamily ? turnedBox(opened.base.playback, turnFamily, turning.way, turnedNow) : null), [turnOut, opened, turnFamily, turning.way, turnedNow])
+  const pickTurned = (clientX: number, clientY: number) => {
+    const taken = turnParts.map(({ family }) => family)
+    const family = (name: string) => { const layer = opened?.base.playback.layers.find(layer => layer.name === name); return layer ? familyOf(opened!.base.playback, layer) : null }
+    const layer = arms.current?.pickPackageLayer(clientX, clientY, layer => taken.includes(family(layer.name) ?? ''))
+    const picked = layer && family(layer.name)
+    if (picked) setTurning(turning => ({ ...turning, family: picked }))
+  }
+  const boundTiles = tool === 'joint' && opened
+    ? [
+        ...(FACE_POINTS.some(name => anchors[name]) ? [{ target: FACE, name: copy.boundFace, icon: 'face' as const, group: 'head' as const, changed: FACE_POINTS.some(name => draft.anchors?.[name]) }] : []),
+        ...(turns.length > 0 ? [{ target: TURN, name: copy.boundTurn, icon: 'head' as const, group: 'head' as const, changed: draft.turns !== undefined }] : []),
+        ...(arms3d.length > 0 ? [{ target: ARMS, name: copy.boundArms, icon: 'arm' as const, group: 'arms' as const, changed: draft.arms !== undefined }] : []),
+      ]
+    : []
+  const boundOut = boundTiles.find(({ target }) => target === selected)?.target
+  const bonesOf = hairHeld || boundOut ? undefined : boned.find(piece => piece.target === selected) ?? (canJoint ? undefined : boned[0])
+  const knot = typeof joint === 'string' ? null : joint
+  /** Puts chains in layers of a piece, or back as the player has them (null). */
+  const putChains = (put: Readonly<Record<string, readonly Chain[] | null>>) => edit(draft => {
+    const next = { ...draft.chains }
+    for (const [layer, chains] of Object.entries(put)) {
+      if (chains) next[layer] = [...chains]
+      else delete next[layer]
+    }
+    return { ...draft, chains: Object.keys(next).length > 0 ? next : undefined }
+  })
+  /** Changes the chains of the layer `at` is in, and holds the joint that gives. */
+  const changeBones = (at: Knot | null, how: (chains: readonly Chain[], knot: Knot) => { chains: readonly Chain[], knot: Knot | null } | null) => {
+    const found = at && bonesOf && within(bonesOf.parts, at)
+    const made = found && how(found.part.chains, found.knot)
+    if (!made) return
+    putChains({ [found.part.layer]: made.chains })
+    setJoint(made.knot && { chain: made.knot.chain + found.start, joint: made.knot.joint })
+  }
+  /** Binds layers of her hair so, or back as the package has them (null). */
+  const putHair = (put: Readonly<Record<string, readonly Chain[] | null>>) => edit(draft => {
+    const next = { ...draft.hair }
+    for (const [layer, chains] of Object.entries(put)) {
+      if (chains) next[layer] = strandsOf(chains)
+      else delete next[layer]
+    }
+    return { ...draft, hair: Object.keys(next).length > 0 ? next : undefined }
+  })
+  const heldStrand = hairHeld && knot ? within(hairHeld.parts, knot) : null
+  const moreHair = heldStrand && addedStrand(heldStrand.part.chains, heldStrand.knot, opened!.base.playback.layers.find(layer => layer.name === heldStrand.part.layer)!)
+  const moveHair = (at: Knot, point: Point) => {
+    const found = hairHeld && within(hairHeld.parts, at)
+    if (found) putHair({ [found.part.layer]: movedStrand(found.part.chains, found.knot, point) })
+  }
+  const dropHair = heldStrand && heldStrand.part.chains.length > 1
+    ? () => { putHair({ [heldStrand.part.layer]: heldStrand.part.chains.filter((_, index) => index !== heldStrand.knot.chain) }); setJoint(null) }
+    : undefined
+  const cutKnot = () => { if (knot && knot.joint > 0) changeBones(knot, (chains, knot) => ({ chains: shortened(chains, knot), knot: null })) }
+
   /** The hands held up that can be moved: on the draft, and on what is saved while the draft is the same. */
-  const reachable = showing === 'draft' || (showing === 'saved' && !dirty)
+  const reachable = showing === 'draft' || (showing === 'saved' && !touched)
   const hands = useMemo(() => opened && reachable ? handsOf(opened.base.playback, held) : [], [opened, reachable, held])
   /** The hand being dragged, and where to: the draft is changed once it is let go. */
   const [dragged, setDragged] = useState<{ key: string, reach: Partial<Reach> } | null>(null)
@@ -712,6 +960,7 @@ export function App({ host }: { host: StudioHost }) {
     if (what === 'left') return panels.toggleLeft(), true
     if (what === 'right') return panels.toggleRight(), true
     if (what === 'both') return panels.toggleBoth(), true
+    if (what === 'closer' || what === 'farther' || what === 'whole') return looks.current?.(what) ?? false
     if (what === 'leave' && looked) return setLooked(null), true
     if (!free) return false
     if (what === 'open') return void openPackage(), true
@@ -721,6 +970,7 @@ export function App({ host }: { host: StudioHost }) {
     switch (what) {
       case 'save':
         if (dirty || Object.keys(reshape.asked).length > 0) void save()
+        else if (loose) say(copy.looseHow)
         return true
       case 'try':
         if (showing === 'trial') look('draft')
@@ -748,6 +998,8 @@ export function App({ host }: { host: StudioHost }) {
           return edit(draft => withChange(draft, chosen.target, { ...now, removed: !now?.removed })), true
         }
         if (tool === 'pick' && chosenAdded) return dropAdded(chosenAdded.target), true
+        if (tool === 'joint' && dropHair) return dropHair(), true
+        if (tool === 'joint' && bonesOf && knot && knot.joint > 0) return cutKnot(), true
         return false
       case 'previous': case 'next': {
         const order = listed(rows)
@@ -802,10 +1054,23 @@ export function App({ host }: { host: StudioHost }) {
   // The head is held straight while a tool draws on the figure: what it draws is on the figure at rest.
   const still = (tool === 'brush' || tool === 'joint') && showing === 'draft'
   const posed = !still && isPosed(held)
-  const pose = useMemo(() => driverOf(still ? AT_REST : held), [still, held])
+  /** How she is held for the bones that are out: her head turned, her eyes half shut, an arm up. */
+  const [upGesture, upSide] = [armOut?.gesture, armOut?.side]
+  const pose = useMemo(() => {
+    if (!still) return driverOf(held)
+    // Not swaying by herself, or the points would not be on her.
+    const quiet = inBones ? { idleSway: false, breathing: false, autoBlink: false } : {}
+    if (turnOut) return { ...quiet, ...driverOf({ ...AT_REST, headYaw: turning.way === 'plus' ? 1 : turning.way === 'minus' ? -1 : 0, headPitch: turning.way === 'up' ? 1 : turning.way === 'down' ? -1 : 0 }) }
+    if (face && faceLook === 'half') return { ...driverOf(AT_REST), ...quiet, lidL: 0.5, lidR: 0.5 }
+    if (face && faceLook === 'open') return { ...driverOf({ ...AT_REST, mouth: 'a' }), ...quiet }
+    if (upGesture) return { ...driverOf({ ...AT_REST, gesture: upGesture as Held['gesture'], hand: upSide! }), ...quiet }
+    return { ...driverOf(AT_REST), ...quiet }
+  }, [still, held, inBones, turnOut, turning.way, face, faceLook, upGesture, upSide])
+  /** That hand, held still where it is drawn: it waves. */
+  const upStill = useMemo(() => (upGesture && opened ? handsOf(opened.base.playback, { gesture: upGesture as Held['gesture'], hand: upSide! }).map(hand => ({ hand, by: NO_REACH })) : NONE_UP), [upGesture, upSide, opened])
   /** Whether the hands up are held still, for the added piece chosen to be put on them: they wave. Not as she goes through her gestures. */
   const steady = tool === 'pick' && chosenAdded !== null && showing === 'draft' && opened?.editable === true && tour.at === null
-  const reaching = still ? [] : hands.flatMap(hand => {
+  const reaching = still ? upStill : hands.flatMap(hand => {
     const kept = seen.reaches?.[hand.key]
     const reach = dragged?.key === hand.key ? { ...NO_REACH, ...kept, ...dragged.reach } : kept
     // The package on the stage may hold the hand off itself: only what is more than that is asked of it.
@@ -816,7 +1081,7 @@ export function App({ host }: { host: StudioHost }) {
   const untried = dirty && showing !== 'trial' ? needingTrial(draft) : []
   // Nothing changed is left and no tool is out: she is shown as she was saved, with what the draft cannot show of it.
   // Not at once, as a slider dragged back over where it was is about to change her again.
-  const clean = opened?.editable === true && showing === 'draft' && free && !dirty && Object.keys(reshape.asked).length === 0 && tool === 'pick' && !chosenAdded && needingTrial(saved).length > 0
+  const clean = opened?.editable === true && showing === 'draft' && free && !touched && Object.keys(reshape.asked).length === 0 && tool === 'pick' && !chosenAdded && needingTrial(saved).length > 0
   useEffect(() => {
     if (!clean) return
     const rested = setTimeout(() => setShowing('saved'), CLEAN_MS)
@@ -864,7 +1129,7 @@ export function App({ host }: { host: StudioHost }) {
 
   const references = opened
     ? [
-        ...rows.filter(row => !row.arms && row !== chosen).map(row => ({ target: row.target, name: rowName(row) })),
+        ...rows.filter(row => !row.arms && !isHair(row) && row !== chosen).map(row => ({ target: row.target, name: rowName(row) })),
         ...bodyReferences(opened.base.playback).map(name => ({ target: name, name: copy.hair[name] ?? name })),
       ]
     : []
@@ -887,7 +1152,7 @@ export function App({ host }: { host: StudioHost }) {
           hand={chosenHand}
           boneless={canJoint && hangingBones({ ...skeleton, ...draft.joints }, side).length < 2}
           reaches={draft.reaches}
-          redraw={{ take: takeOut, put: putBack }}
+          redraw={{ take: takeOut, put: putBack, putAll: putAllBack }}
           // Both up, both change, where both can; otherwise the one chosen.
           onGesture={gesture => hold({ ...held, gesture, hand: held.gesture !== 'rest' && held.hand === 'both' && canGesture(gestures, gesture, 'both') ? 'both' : side })}
           onBend={(hand, bend) => edit(draft => ({ ...draft, reaches: withReach(draft.reaches, hand.key, bentBy(hand, bend)) }), `bend ${hand.key} ${Object.keys(bend)}`)}
@@ -907,7 +1172,8 @@ export function App({ host }: { host: StudioHost }) {
           row={chosen}
           change={draft.changes[chosen.target]}
           references={references}
-          redraw={{ take: takeOut, put: putBack }}
+          redraw={{ take: takeOut, put: putBack, putAll: putAllBack }}
+          onSplit={() => take('brush')}
           onChange={(change, key) => edit(draft => withChange(draft, chosen.target, change), key && `${chosen.target} ${key}`)}
         />
       )
@@ -936,7 +1202,7 @@ export function App({ host }: { host: StudioHost }) {
     )
   }
   const version = opened ? versionName(opened.figure, shownIndex(opened.figure)) : ''
-  const name = opened ? nameOf(opened.figure) : 'Figure Studio'
+  const name = shownFigure ? nameOf(shownFigure) : 'Figure Studio'
   const inTool = tool === 'brush' || tool === 'add' || tool === 'joint'
 
   return (
@@ -946,7 +1212,7 @@ export function App({ host }: { host: StudioHost }) {
           <IconButton icon="left" name={copy.foldLeft} command="left" pressed={panels.left} tipAt="start" onClick={panels.toggleLeft} />
           <h1 data-tauri-drag-region>{name}</h1>
           {opened && <span className="hint" data-tauri-drag-region>{version}</span>}
-          {dirty && <span className="unsaved" data-tauri-drag-region>{copy.unsaved}</span>}
+          {touched && <span className="unsaved" data-tauri-drag-region>{dirty ? copy.unsaved : copy.looseShort}</span>}
         </div>
         <div data-tauri-drag-region>
           {opened && (
@@ -956,13 +1222,13 @@ export function App({ host }: { host: StudioHost }) {
                   <IconButton icon="undo" name={copy.undo} command="undo" disabled={!free || !canUndo} onClick={undo} />
                   <IconButton icon="redo" name={copy.redo} command="redo" disabled={!free || !canRedo} onClick={redo} />
                   {dirty && <HoldButton tip={copy.compareTip} disabled={!free || showing !== 'draft'} held={comparing} onHold={setComparing}>{copy.compare}</HoldButton>}
-                  {dirty && <Button quiet tip={copy.discardTip} disabled={!free} onClick={discard}>{copy.discard}</Button>}
+                  {touched && <Button quiet tip={copy.discardTip} disabled={!free} onClick={discard}>{copy.discard}</Button>}
                 </>
               )}
               <Button quiet tip={copy.healthTip} disabled={!free} onClick={() => setSheet('health')}>{copy.health}</Button>
               <Button tip={copy.exportTip} command="export" disabled={!free} onClick={openExport}>{copy.exportShort}</Button>
               {opened.editable && (
-                <Button main={dirty && !inTool} tip={opened.figure.site ? copy.saveToSiteTip : copy.saveTip} command="save" busy={busy === 'saving'} disabled={!free || !dirty} onClick={() => void save()}>
+                <Button main={dirty && !inTool} tip={loose && !dirty ? copy.looseHow : opened.figure.site ? copy.saveToSiteTip : copy.saveTip} command="save" busy={busy === 'saving'} disabled={!free || !dirty} onClick={() => void save()}>
                   {busy === 'saving' ? copy.saving : opened.figure.site ? copy.saveToSite : dirty ? copy.saveAs(opened.figure.versions.length + 1) : copy.save}
                 </Button>
               )}
@@ -976,19 +1242,21 @@ export function App({ host }: { host: StudioHost }) {
         <Library
           figures={figures}
           site={site}
-          opened={opened?.figure ?? null}
-          hasDraft={figure => (figure.key === opened?.figure.key ? dirty : hasDraft(figure))}
+          opened={shownFigure}
+          hasDraft={figure => (figure.key === opened?.figure.key ? touched : hasDraft(figure))}
           busy={!free}
           onOpen={openPackage}
           onShow={figure => { if (figure.site || figure.key !== opened?.figure.key) void openFigure(figure) }}
           onVersion={id => void wear(id)}
+          onRename={(figure, name) => void rename(figure, name)}
+          onAside={(figure, aside) => void setAside(figure, aside)}
           onSite={() => setSheet('site')}
           onRefresh={() => void run('working', lookAtSite)}
         />
       )}
 
       {!opened || !stagePackage
-        ? <Start any={figures.length > 0 || (site.state === 'there' && site.shown.figures.length > 0)} busy={!free} onOpen={openPackage} />
+        ? <Start any={here.length > 0 || (site.state === 'there' && site.shown.figures.length > 0)} busy={!free} onOpen={openPackage} />
         : (
             <main className="stage">
               <FigureStage
@@ -1001,6 +1269,7 @@ export function App({ host }: { host: StudioHost }) {
                 light={light}
                 shakes={shakes}
                 arms={arms}
+                looks={looks}
                 pickable={pickable}
                 stands={'groundY' in bodyOf(opened.base.playback, size.exact)}
                 onPick={tool === 'pick' ? layer => { const row = layer === null ? undefined : rowOfLayer(rows, layer); if (row) choose(row.target); else setSelected(null) } : undefined}
@@ -1013,6 +1282,7 @@ export function App({ host }: { host: StudioHost }) {
                 onMoveAddition={drawing ? dragTo : undefined}
                 onError={fail}
                 onShown={canvas => {
+                  setDrawnOf(showing === 'draft' ? opened.base.playback : stagePackage.playback)
                   // As it was saved: not a draft on it, nor a trial.
                   const id = opened.shown.id
                   try {
@@ -1051,8 +1321,22 @@ export function App({ host }: { host: StudioHost }) {
                 )}
                 overlay={tool === 'brush' && drawing
                   ? <BrushOverlay size={size} tool={brush} strokes={strokes.present} onStroke={stroke => setStrokes(history => changed(history, [...history.present, stroke]))} />
-                  : tool === 'joint' && drawing
-                    ? <JointsOverlay size={size.exact} at={{ ...skeleton, ...draft.joints }} moved={new Set(Object.keys(draft.joints ?? {}))} marked={joint} onMark={setJoint} onMove={putJoint} />
+                  : turnOut && drawing
+                    ? <TurnOverlay size={size.exact} box={turnBox} name={copy.turnName(turnFamily)} by={turnedNow} onPick={pickTurned} onChange={({ wide, high, ...by }) => putTurn(turnBox && wide !== undefined && high !== undefined ? stretched(opened!.base.playback, turnFamily, turning.way, turnedNow, turnBox, { wide, high }) : by)} />
+                    : tool === 'joint' && drawing
+                    ? (
+                        <BonesOverlay
+                          size={size.exact}
+                          named={boundPoints}
+                          parts={boundOut ? [] : [...hair, ...boned]}
+                          chosen={boundOut ?? hairHeld?.target ?? bonesOf?.target ?? BODY}
+                          held={joint}
+                          onChoose={chooseBones}
+                          onHold={setJoint}
+                          onMove={(joint, point) => (typeof joint === 'string' ? moveNamed(joint, point) : hairHeld ? moveHair(joint, point) : changeBones(joint, (chains, knot) => ({ chains: movedKnot(chains, knot, point), knot })))}
+                          onAdd={knot => changeBones(knot, lengthened)}
+                        />
+                      )
                     : undefined}
               />
               {!still && <LookBar held={held} gestures={gestures} stops={stops} touring={tour.at} open={looked} onOpen={setLooked} onHold={hold} onShake={() => { tour.stop(); shake() }} onTour={() => { setLooked(null); tour.start() }} onStop={tour.stop} />}
@@ -1062,7 +1346,7 @@ export function App({ host }: { host: StudioHost }) {
       {panels.right && !opened && <Guide />}
       {panels.right && opened && (
         <aside className="panel" aria-label={copy[tool]} inert={!free} onPointerDownCapture={() => { if (tour.at !== null) tour.stop() }}>
-          {opened.editable && <ToolTabs tool={tool} unavailable={canJoint ? {} : { joint: copy.jointsNone }} onTool={take} />}
+          {opened.editable && <ToolTabs tool={tool} unavailable={canBone ? {} : { joint: copy.jointsNone }} onTool={take} />}
           {!opened.editable
             ? <div className="panel-body alone"><p className="hint">{copy.editedElsewhere}</p></div>
             : tool === 'pick'
@@ -1128,7 +1412,7 @@ export function App({ host }: { host: StudioHost }) {
                         key={`${opened.figure.key} ${opened.base.id}`}
                         host={host}
                         // The site's has itself to take from, as one opened here has.
-                        figures={opened.figure.site ? [...figures, opened.figure] : figures}
+                        figures={opened.figure.site ? [...here, opened.figure] : here}
                         figure={opened.figure}
                         onTake={takeFrom}
                         onPicture={pickPicture}
@@ -1136,16 +1420,100 @@ export function App({ host }: { host: StudioHost }) {
                       />
                     )
                   : (
-                      <JointsPanel
-                        found={skeleton}
-                        moved={draft.joints ?? {}}
-                        marked={joint}
-                        onMark={setJoint}
-                        onPlace={name => putJoint(name, placeMissing(name, { ...skeleton, ...draft.joints }, bodyOf(opened.base.playback, size.exact)))}
-                        onPlaceAll={Object.keys(missingJoints).length > 0 ? () => edit(draft => ({ ...draft, joints: { ...draft.joints, ...missingJoints } })) : undefined}
-                        onRestore={name => putJoint(name, null)}
+                      <BonePanel
+                        host={host}
+                        playback={opened.base.playback}
+                        atlasUrl={opened.base.atlasUrl}
+                        body={canJoint}
+                        bound={boundTiles}
+                        hair={hair}
+                        pieces={boned}
+                        loose={boundOut !== undefined || hairHeld !== undefined || bonesOf !== undefined || draft.anchors !== undefined}
+                        chosen={boundOut ?? hairHeld?.target ?? bonesOf?.target ?? BODY}
+                        onChoose={chooseBones}
                         onDone={() => take('pick')}
-                      />
+                      >
+                        {boundOut === FACE
+                          ? (
+                              <FaceBones
+                                look={faceLook}
+                                held={typeof joint === 'string' ? joint : null}
+                                moved={typeof joint === 'string' && draft.anchors?.[joint as Anchor] !== undefined}
+                                changed={FACE_POINTS.some(name => draft.anchors?.[name])}
+                                onLook={setFaceLook}
+                                onRestore={() => { if (typeof joint === 'string') putAnchors({ [joint]: null }) }}
+                                onRestoreAll={() => putAnchors(Object.fromEntries(FACE_POINTS.map(name => [name, null])))}
+                              />
+                            )
+                          : boundOut === TURN
+                          ? (
+                              <TurnBones
+                                way={turning.way}
+                                family={turnFamily}
+                                families={turnParts.map(({ family }) => ({ family, changed: draft.turns?.[turnKey(family, turning.way)] !== undefined }))}
+                                by={turnedNow}
+                                most={Math.round(size.exact.width / 10)}
+                                ways={turnWays}
+                                changedWays={new Set(WAYS.filter(way => Object.keys(draft.turns ?? {}).some(key => key.endsWith(` ${way}`))))}
+                                onWay={way => setTurning(turning => ({ ...turning, way }))}
+                                onFamily={family => setTurning(turning => ({ ...turning, family }))}
+                                onChange={putTurn}
+                                onRestore={turnedNow === AS_FITTED ? undefined : () => putTurn(null)}
+                              />
+                            )
+                          : armOut
+                          ? (
+                              <ArmBound
+                                side={armOut.side}
+                                gesture={armOut.gesture}
+                                arms={arms3d.map(({ side, gesture, layer }) => ({ side, gesture, changed: draft.arms?.[layer] !== undefined }))}
+                                held={typeof joint === 'string' ? joint : null}
+                                moved={draft.arms?.[armOut.layer] !== undefined}
+                                onPick={(side, gesture) => { setArmUp(arms3d.find(arm => arm.side === side && arm.gesture === gesture)?.layer ?? null); setJoint(null) }}
+                                onRestore={() => { edit(draft => { const left = withoutArm(opened.base.playback, draft.arms ?? {}, armOut.layer); return { ...draft, arms: Object.keys(left).length > 0 ? left : undefined } }); setJoint(null) }}
+                              />
+                            )
+                          : hairHeld
+                          ? (
+                              <HairBones
+                                name={hairHeld.name}
+                                strands={hairHeld.chains.length}
+                                held={knot}
+                                changed={hairHeld.changed}
+                                onMore={moreHair ? () => { putHair({ [heldStrand.part.layer]: moreHair.chains }); setJoint({ chain: moreHair.knot.chain + heldStrand.start, joint: moreHair.knot.joint }) } : undefined}
+                                onDrop={dropHair}
+                                onRestore={() => { putHair(Object.fromEntries(hairHeld.layers.map(layer => [layer, null]))); setJoint(null) }}
+                                onShake={shake}
+                              />
+                            )
+                          : bonesOf
+                          ? (
+                              <PieceBones
+                                name={bonesOf.name}
+                                chains={bonesOf.chains}
+                                held={knot}
+                                changed={bonesOf.changed}
+                                none={bonesOf.none}
+                                onSplit={() => take('brush')}
+                                onFirst={bonesOf.points.length > 0 ? () => putChains({ [bonesOf.parts[0].layer]: firstChain(bonesOf.row, bonesOf.points) }) : undefined}
+                                onLonger={() => changeBones(knot, lengthened)}
+                                onBranch={() => changeBones(knot, (chains, knot) => branched(chains, knot, bonesOf.points))}
+                                onShorter={cutKnot}
+                                onRestore={() => { putChains(Object.fromEntries(bonesOf.parts.map(part => [part.layer, null]))); setJoint(null) }}
+                              />
+                            )
+                          : (
+                              <BodyBones
+                                held={typeof joint === 'string' ? joint : null}
+                                found={typeof joint === 'string' && (isAnchor(joint) || skeleton[joint] !== undefined)}
+                                moved={typeof joint === 'string' && (draft.joints?.[joint] !== undefined || draft.anchors?.[joint as Anchor] !== undefined)}
+                                any={Object.keys({ ...skeleton, ...draft.joints }).length > 0}
+                                onPlaceAll={Object.keys(missingJoints).length > 0 ? () => edit(draft => ({ ...draft, joints: { ...draft.joints, ...missingJoints } })) : undefined}
+                                onShake={shake}
+                                onRestore={() => { if (typeof joint === 'string' && isAnchor(joint)) return putAnchors({ [joint]: null }); if (typeof joint === 'string') putJoint(joint, null); if (typeof joint === 'string' && !skeleton[joint]) setJoint(null) }}
+                              />
+                            )}
+                      </BonePanel>
                     )}
           {showing === 'trial' && (
             <div className="untried">
@@ -1226,6 +1594,7 @@ export function App({ host }: { host: StudioHost }) {
           held={still ? AT_REST : held}
           version={version}
           dirty={dirty}
+          loose={loose}
           onSave={async () => (await save())?.shown ?? null}
           onExported={(path, savedFirst) => (savedFirst ? setMessages(messages => [...messages, { text: copy.exported(path), good: true }]) : setMessages([{ text: copy.exported(path), good: true }]))}
           onError={(error, savedFirst) => {

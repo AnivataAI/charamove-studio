@@ -10,10 +10,15 @@ import type { Playback } from './edits'
 import type { Hand, Posing, Reach } from './reach'
 import type { Arms } from './worn'
 import type { RefObject } from 'react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { lightAtlasOf, shades } from './lightAtlas'
 import { shaken } from './looking'
+import { IconButton, Tip } from './controls'
 import { copy } from './copy'
+import type { Nearer } from './useView'
+import { useView } from './useView'
+import { drawnFor, MOST_ZOOM, Zoom } from './zoom'
+import type { Boned } from './usePieceBones'
 import { OnStage } from './onStage'
 import { aimMoved } from './reach'
 import { gone, seenOn } from './worn'
@@ -46,8 +51,10 @@ interface Props {
   marks?: ReactNode
   /** The figure stands on the ground: kept clear of what floats at the stage's foot. */
   stands?: boolean
-  /** Set to the stage's arms while there is one. */
-  arms?: RefObject<Arms & Posing | null>
+  /** Set to the stage's arms and bones while there is one. */
+  arms?: RefObject<Arms & Posing & Boned | null>
+  /** Set to what looks nearer or farther at her while she is there. */
+  looks?: RefObject<((how: Nearer) => boolean) | null>
   /** Told once the package has been drawn a while, to take its portrait. */
   onShown?: (canvas: HTMLCanvasElement) => void
 }
@@ -60,8 +67,11 @@ const DRAG_START = 3
 const SETTLED = 20
 /** How long (ms) apart the package before is drawn while the next is made ready: drawn at every frame, the next takes about twice as long. */
 const WAITING_MS = 100
+/** How long (ms) after she last came nearer she is drawn as finely as she is seen. */
+const FINE_AFTER = 160
 
-export function FigureStage({ manifest, atlasUrl, preview, pose, reaching, light, shakes, pickable, onPick, onPickAddition, onMoveAddition, onError, overlay, marks, stands, arms, onShown }: Props) {
+export function FigureStage({ manifest, atlasUrl, preview, pose, reaching, light, shakes, pickable, onPick, onPickAddition, onMoveAddition, onError, overlay, marks, stands, arms, looks, onShown }: Props) {
+  const areaRef = useRef<HTMLDivElement>(null)
   /** Where the canvas is in its parent, for the overlay. */
   const [box, setBox] = useState<{ left: number, top: number, width: number, height: number } | null>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -72,6 +82,13 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, reaching, light
   const [on, setOn] = useState<Props['manifest'] | null>(null)
   const [failed, setFailed] = useState<Props['manifest'] | null>(null)
   const waiting = on !== manifest
+  /** How large she is when all of her is in sight. */
+  const whole = useRef<{ width: number, height: number } | null>(null)
+  const { view, look } = useView(areaRef, stands === true, () => whole.current)
+  const zoom = useRef(1)
+  /** How near she is drawn finely for. */
+  const fine = useRef(1)
+  if (looks) looks.current = look
   const frame = useRef(0)
   /** How many frames the package asked for has been drawn. */
   const drawn = useRef(0)
@@ -180,8 +197,27 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, reaching, light
   const fit = () => {
     // Taken off the page, the canvas is gone a moment before the stage is.
     const box = canvasRef.current?.parentElement?.getBoundingClientRect()
-    if (box) stageRef.current?.resize(box.width, box.height, window.devicePixelRatio)
+    const stage = stageRef.current
+    const canvas = canvasRef.current
+    if (!box || !stage || !canvas) return
+    const { pixelCanvas } = (latest.current.manifest as { anime25dPlayback: { pixelCanvas: { width: number, height: number } } }).anime25dPlayback
+    const drawn = drawnFor(pixelCanvas, box, fine.current, window.devicePixelRatio)
+    stage.resize(box.width * drawn.zoom, box.height * drawn.zoom, drawn.ratio)
+    whole.current = { width: Number.parseFloat(canvas.style.width) / drawn.zoom, height: Number.parseFloat(canvas.style.height) / drawn.zoom }
+    canvas.style.width = `${whole.current.width * zoom.current}px`
+    canvas.style.height = `${whole.current.height * zoom.current}px`
   }
+  // Stretched while she comes nearer, and drawn finely once she stops: each other size is a canvas made anew.
+  useLayoutEffect(() => {
+    zoom.current = view.zoom
+    fit()
+    if (fine.current === view.zoom) return
+    const timer = setTimeout(() => {
+      fine.current = view.zoom
+      fit()
+    }, FINE_AFTER)
+    return () => clearTimeout(timer)
+  }, [view.zoom])
 
   const last = useRef(0)
   const tick = (now: number) => {
@@ -231,6 +267,7 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, reaching, light
       stageRef.current?.dispose()
       stageRef.current = null
       if (arms) arms.current = null
+      if (looks) looks.current = null
       packages.current = new OnStage()
       shadedRef.current = null
       drivingRef.current = null
@@ -253,7 +290,8 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, reaching, light
   }, [shakes])
 
   return (
-    <div className={stands ? 'figure-area stands' : 'figure-area'}>
+    <Zoom value={view.zoom}>
+    <div ref={areaRef} className={stands ? 'figure-area stands' : 'figure-area'} style={{ translate: `${view.x}px ${view.y}px` }}>
       <canvas
         ref={canvasRef}
         className="figure-canvas"
@@ -312,8 +350,14 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, reaching, light
       />
       {marks && box && !swinging && !waiting && <div className="stage-overlay marks" style={box}>{marks}</div>}
       {overlay && box && !waiting && <div className="stage-overlay" style={box}>{overlay}</div>}
-      {waiting && failed !== manifest && <div className="float preparing" role="status"><i className="spin" />{copy.preparing}</div>}
     </div>
+    {waiting && failed !== manifest && <div className="float preparing" role="status"><i className="spin" />{copy.preparing}</div>}
+    <div className="float zoom-bar">
+      <IconButton icon="less" name={copy.zoomOut} command="farther" disabled={view.zoom <= 1} onClick={() => look('farther')} />
+      <button type="button" className="button quiet" disabled={view.zoom <= 1} onClick={() => look('whole')}>{Math.round(view.zoom * 100)}%<Tip text={copy.zoomWhole} command="whole" /></button>
+      <IconButton icon="add" name={copy.zoomIn} command="closer" disabled={view.zoom >= MOST_ZOOM} onClick={() => look('closer')} />
+    </div>
+    </Zoom>
   )
 }
 

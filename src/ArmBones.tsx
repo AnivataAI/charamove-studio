@@ -4,7 +4,8 @@
 import type { PointerEvent, RefObject } from 'react'
 import type { Hand, Posing, Reach } from './reach'
 import type { Point } from './skeleton'
-import { useEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
+import { Zoom } from './zoom'
 import { copy } from './copy'
 import { draggedBy, palmOf } from './reach'
 import { hangingBones } from './skeleton'
@@ -40,7 +41,7 @@ export function ArmBones({ size, arms, hand, reach, holds, faint, onTake, onDrag
   const dragTold = useRef(onDrag)
   dragTold.current = onDrag
   const [held, setHeld] = useState<Grip | null>(null)
-  const radius = Math.max(size.width, size.height) / 110
+  const radius = Math.max(size.width, size.height) / 110 / useContext(Zoom)
 
   // Drawn each frame she is, from where her bones are then: a hand waves.
   useEffect(() => {
@@ -132,7 +133,7 @@ export function HangingArm({ size, joints, side }: {
   joints: Readonly<Record<string, Point>>
   side: Hand['side']
 }) {
-  const radius = Math.max(size.width, size.height) / 110
+  const radius = Math.max(size.width, size.height) / 110 / useContext(Zoom)
   const arm = hangingBones(joints, side)
   if (arm.length < 2) return null
   const points = arm.map(point => point.join(',')).join(' ')

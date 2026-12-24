@@ -11,6 +11,7 @@ type Line = [string, Exclude<Command, 'nudge'>, Exclude<Command, 'nudge'>?] | [s
 const LEFT: [string, Line[]][] = [
   [copy.keysFile, [[copy.openTip, 'open'], [copy.save, 'save'], [copy.exportShort, 'export']]],
   [copy.keysChange, [[copy.undo, 'undo'], [copy.redo, 'redo'], [copy.keyTry, 'try'], [copy.keyRemove, 'remove']]],
+  [copy.keysView, [[copy.keyZoom, 'farther', 'closer'], [copy.zoomWhole, 'whole'], [copy.keyZoomHere, [mac ? '⌘' : 'Ctrl', copy.scroll]], [copy.keyPan, [copy.scroll]]]],
   [copy.keysPanels, [[copy.foldLeft, 'left'], [copy.foldRight, 'right'], [copy.keyBoth, 'both']]],
 ]
 const RIGHT: [string, Line[]][] = [
@@ -18,6 +19,7 @@ const RIGHT: [string, Line[]][] = [
   [copy.keysPick, [[copy.keyChoose, 'previous', 'next']]],
   [copy.keysAdd, [[copy.keyNudge, [copy.arrows]], [copy.keyNudgeFar, [mac ? '⇧' : 'Shift', copy.arrows]]]],
   [copy.keysBrush, [[copy.keyErase, 'erase'], [copy.keySize, 'smaller', 'larger']]],
+  [copy.keysBones, [[copy.keyBoneDrop, 'remove']]],
 ]
 
 function Column({ groups }: { groups: [string, Line[]][] }) {

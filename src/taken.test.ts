@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { keepTaken, layerOfFile } from './taken.ts'
+import { keepTaken, layerOfFile, layersOfFiles } from './taken.ts'
 
 test('each saved picture is told by its file', () => {
   const kept = new Map<string, string>()
@@ -16,4 +16,17 @@ test('each saved picture is told by its file', () => {
   assert.equal(layerOfFile('b', '/a.png'), 'neckwear')
   kept.set('studio-taken', '{')
   assert.equal(layerOfFile('b', '/a.png'), undefined)
+})
+
+test('files taken in together are told by where they were saved, or by their names', () => {
+  keepTaken({ base: 'h', layer: 'hair-1', path: '/a/front 1.png' })
+  keepTaken({ base: 'h', layer: '', path: '/a/front 1 guide.png' })
+  keepTaken({ base: 'h', layer: 'hair-2', path: '/a/front 2.png' })
+  keepTaken({ base: 'h', layer: 'hat', path: '/a/hat.png' })
+  const { found, unknown } = layersOfFiles('h', ['/a/front 1.png', '/a/front 1 guide.png', 'C:\\done\\front 2.png', '/a/hat.png', '/x/other.png'], ['hair-1', 'hair-2'])
+  assert.deepEqual([...found], [['hair-1', '/a/front 1.png'], ['hair-2', 'C:\\done\\front 2.png']])
+  assert.deepEqual(unknown, ['hat.png', 'other.png'])
+  keepTaken({ base: 'h', layer: 'hair-1', path: '/a/front 1 2.png' })
+  const again = layersOfFiles('h', ['/a/front 1.png', '/a/front 1 2.png', '/a/front 2.png'], ['hair-1', 'hair-2'])
+  assert.deepEqual([[...again.found.keys()], again.twice], [['hair-2'], ['hair-1']])
 })

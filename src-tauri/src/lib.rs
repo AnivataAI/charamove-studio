@@ -116,6 +116,16 @@ async fn try_edits(library: Shared<'_>, key: String, record: EditRecord) -> Resu
 }
 
 #[tauri::command]
+async fn rename_figure(library: Shared<'_>, key: String, name: String) -> Result<(), String> {
+    blocking(library.inner(), move |library| library.rename(&key, &name)).await
+}
+
+#[tauri::command]
+async fn set_aside(library: Shared<'_>, key: String, aside: bool) -> Result<(), String> {
+    blocking(library.inner(), move |library| library.set_aside(&key, aside)).await
+}
+
+#[tauri::command]
 async fn use_version(library: Shared<'_>, site: SharedSite<'_>, key: String, shown: String, id: String) -> Result<Figure, String> {
     with_site(library.inner(), site.inner(), move |library, site| {
         if site::is_site_key(&key) { site.use_version(library, &key, &shown, &id) } else { library.use_version(&key, &id) }
@@ -277,6 +287,8 @@ pub fn run() {
             save_edits,
             try_edits,
             use_version,
+            rename_figure,
+            set_aside,
             import_image,
             keep_picture,
             image_bytes,

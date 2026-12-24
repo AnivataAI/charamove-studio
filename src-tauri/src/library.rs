@@ -4,6 +4,7 @@
 //! changed or removed: a save makes a new one. A figure is a name and the packages it has been, in
 //! order (`figures.json`); the last is the one shown. An edited package names the package it was
 //! made on (`editBase`, docs/edit-record.md), which is kept with it.
+//! A figure taken off the list stays in `figures.json`, marked `aside`, with all its packages.
 //!
 //! The images a record names (`add`'s picture, `assign`'s mask) are kept by their SHA-256 under
 //! `images/<hash>.png`, as long as the records that name them: never removed.
@@ -46,6 +47,9 @@ pub struct Figure {
     /// Which of them is shown; the last when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shown: Option<usize>,
+    /// Taken off the list, with all it has kept: to be put back.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub aside: bool,
     /// What the site says of it, for a figure of the site's; never written to `figures.json`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub site: Option<OnSite>,
@@ -169,6 +173,9 @@ impl Images for Store<'_> {
     }
 }
 
+/// The most characters a figure's name has.
+const MAX_NAME: usize = 64;
+
 /// The largest side an image of a record may have (docs/edit-record.md §1).
 const MAX_IMAGE_SIDE: u32 = 8192;
 
@@ -276,11 +283,16 @@ impl Library {
         let name = dir.file_name().and_then(|name| name.to_str()).map(str::to_owned).unwrap_or_else(|| id[..8].to_owned());
         let _held = self.figures.lock().expect("library lock");
         let mut figures = self.read_figures()?;
-        if let Some(found) = figures.figures.iter().find(|figure| figure.versions.contains(&id)) {
-            return Ok(found.clone());
+        if let Some(found) = figures.figures.iter_mut().find(|figure| figure.versions.contains(&id)) {
+            let was_aside = std::mem::take(&mut found.aside);
+            let found = found.clone();
+            if was_aside {
+                self.write_figures(&figures)?;
+            }
+            return Ok(found);
         }
         let name = if is_package_id(&name) { format!("Figure {}", &id[..8]) } else { name };
-        let figure = Figure { key: id.clone(), name, versions: vec![id], shown: None, site: None };
+        let figure = Figure { key: id.clone(), name, versions: vec![id], shown: None, aside: false, site: None };
         figures.figures.push(figure.clone());
         self.write_figures(&figures)?;
         Ok(figure)
@@ -353,6 +365,28 @@ impl Library {
         let figure = figure.clone();
         self.write_figures(&figures)?;
         Ok(figure)
+    }
+
+    /// Calls the figure `name`; a blank one leaves it as it is.
+    pub fn rename(&self, key: &str, name: &str) -> Result<(), String> {
+        let name: String = name.trim().chars().take(MAX_NAME).collect();
+        self.change(key, |figure| {
+            if !name.is_empty() {
+                figure.name = name;
+            }
+        })
+    }
+
+    /// Takes the figure off the list or puts it back; nothing of it is removed.
+    pub fn set_aside(&self, key: &str, aside: bool) -> Result<(), String> {
+        self.change(key, |figure| figure.aside = aside)
+    }
+
+    fn change(&self, key: &str, how: impl FnOnce(&mut Figure)) -> Result<(), String> {
+        let _held = self.figures.lock().expect("library lock");
+        let mut figures = self.read_figures()?;
+        how(figures.figures.iter_mut().find(|figure| figure.key == key).ok_or("no such figure")?);
+        self.write_figures(&figures)
     }
 
     /// Takes in a picture (PNG, JPEG or WebP) for an `add` step: as 8-bit RGBA, cut to what is not
@@ -943,6 +977,36 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_figure_is_renamed_and_put_aside_with_nothing_lost() {
+        let home = tempfile::tempdir().unwrap();
+        package(&home.path().join("Mira"));
+        let library = Library::open(home.path().join("library")).unwrap();
+        let figure = library.import(&home.path().join("Mira")).unwrap();
+        let saved = library.save(&figure.key, &record(json!([{ "op": "remove", "target": "earwear" }]))).unwrap().figure;
+
+        library.rename(&figure.key, "  Mira, evening ").unwrap();
+        library.rename(&figure.key, "   ").unwrap();
+        assert_eq!(library.figures().unwrap()[0].name, "Mira, evening", "a blank name is not taken");
+        library.rename(&figure.key, &"名".repeat(80)).unwrap();
+        assert_eq!(library.figures().unwrap()[0].name.chars().count(), MAX_NAME);
+        library.rename(&figure.key, "Mira, evening").unwrap();
+        assert!(library.rename("nobody", "x").is_err());
+
+        library.set_aside(&figure.key, true).unwrap();
+        let reopened = Library::open(home.path().join("library")).unwrap();
+        let aside = Figure { name: "Mira, evening".into(), aside: true, ..saved.clone() };
+        assert_eq!(reopened.figures().unwrap(), std::slice::from_ref(&aside));
+        assert!(saved.versions.iter().all(|id| reopened.manifest(id).is_ok()), "its packages stay");
+        reopened.set_aside(&figure.key, false).unwrap();
+        assert_eq!(reopened.figures().unwrap(), [Figure { aside: false, ..aside.clone() }]);
+
+        reopened.set_aside(&figure.key, true).unwrap();
+        let back = reopened.import(&home.path().join("Mira")).unwrap();
+        assert_eq!(back, Figure { aside: false, ..aside }, "opened again, it is back with its versions");
+        assert_eq!(reopened.figures().unwrap(), [back]);
+    }
+
+    #[test]
     fn a_package_is_taken_in_by_its_folder_manifest_or_atlas_and_nothing_else() {
         let home = tempfile::tempdir().unwrap();
         let source = home.path().join("Mira");
@@ -1153,6 +1217,39 @@ pub(crate) mod tests {
         assert_eq!(decoded(&atlas).unwrap().get_pixel(1, 0).0, [9, 8, 7, 255]);
         assert_eq!(decoded(&atlas).unwrap().get_pixel(0, 0).0, [200, 30, 40, 255]);
         assert!(library.take_layer(id, "gone", None, home.path(), "gone").is_err());
+    }
+
+    /// All her hair drawn over in a real package, layer by layer: STUDIO_HAIR_PACKAGE its folder, STUDIO_HAIR_OUT where the one made goes.
+    #[test]
+    fn a_real_packages_hair_is_drawn_over() {
+        let Ok(dir) = std::env::var("STUDIO_HAIR_PACKAGE") else { return };
+        let home = tempfile::tempdir().unwrap();
+        let library = Library::open(home.path().join("library")).unwrap();
+        let figure = library.import(Path::new(&dir)).unwrap();
+        let id = figure.current();
+        let manifest: Value = serde_json::from_slice(&library.manifest(id).unwrap()).unwrap();
+        let hair = |layer: &&Value| matches!(layer["role"].as_str(), Some("front-hair" | "back-hair"));
+        let layers = manifest["anime25dPlayback"]["layers"].as_array().unwrap().iter().filter(hair);
+        let steps: Vec<Value> = layers
+            .map(|layer| {
+                let name = layer["name"].as_str().unwrap();
+                let taken = library.take_layer(id, name, None, home.path(), name).unwrap();
+                let mut picture = decoded(&fs::read(&taken.path).unwrap()).unwrap();
+                picture.pixels_mut().for_each(|pixel| pixel.0.swap(0, 2));
+                picture.save(&taken.path).unwrap();
+                let put = library.put_layer(id, id, name, &taken.path).unwrap();
+                assert_eq!(put.size, put.needs);
+                json!({ "op": "replace", "target": name, "of": put.of, "image": put.image.unwrap().hash })
+            })
+            .collect();
+        assert!(!steps.is_empty());
+        let record = serde_json::from_value(json!({ "recordVersion": 1, "basis": { "sourceMasterAssetId": manifest["sourceMasterAssetId"] }, "steps": steps })).unwrap();
+        let saved = library.save(&figure.key, &record).unwrap();
+        assert!(saved.outcomes.iter().all(|outcome| *outcome == Outcome::Done), "{:?}", saved.outcomes);
+        eprintln!("{} layers drawn over", steps.len());
+        if let Ok(out) = std::env::var("STUDIO_HAIR_OUT") {
+            library.export(saved.figure.current(), Path::new(&out), "hair").unwrap();
+        }
     }
 
     #[test]

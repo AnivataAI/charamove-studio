@@ -8,7 +8,7 @@ import type { Redraw } from './RedrawField'
 import { useMemo } from 'react'
 import { Button, Field, HueSlider, Link, Slider } from './controls'
 import { copy } from './copy'
-import { NO_SHIFT, shownLayers } from './edits'
+import { isHair, NO_SHIFT, shownLayers } from './edits'
 import { MotionField } from './MotionField'
 import { rowName } from './names'
 import { useLook } from './PieceThumb'
@@ -21,7 +21,7 @@ import { TitleInput } from './TitleInput'
 /** What a changed colour starts from while the piece's own is being read. */
 const GREY: [number, number, number] = [150, 110, 200]
 
-export function PieceEditor({ host, playback, atlasUrl, row, change, references, redraw, onChange }: {
+export function PieceEditor({ host, playback, atlasUrl, row, change, references, redraw, onSplit, onChange }: {
   host: StudioHost
   playback: Playback
   atlasUrl: string
@@ -29,6 +29,8 @@ export function PieceEditor({ host, playback, atlasUrl, row, change, references,
   change: Change | undefined
   references: readonly Reference[]
   redraw: Redraw
+  /** Takes the brush out, to paint it off the skin. */
+  onSplit: () => void
   /** `key`: which control it came from, so a slider dragged is one step to undo. */
   onChange: (change: Change, key?: string) => void
 }) {
@@ -55,7 +57,8 @@ export function PieceEditor({ host, playback, atlasUrl, row, change, references,
           </Button>
         )}
       </header>
-      {row.holdsSkin && <p className="hint">{copy.holdsSkin}</p>}
+      {isHair(row) && <p className="hint">{copy.hairPicture}</p>}
+      {row.holdsSkin && !isHair(row) && <p className="hint">{copy.holdsSkin} <Link onClick={onSplit}>{copy.boneSplit}</Link></p>}
       {change?.removed && <p className="hint">{copy.removedHow}</p>}
       {!row.holdsSkin && !change?.removed && (
         <>
@@ -73,7 +76,7 @@ export function PieceEditor({ host, playback, atlasUrl, row, change, references,
           </Field>
         </>
       )}
-      {!change?.removed && <RedrawField host={host} playback={playback} atlasUrl={atlasUrl} row={row} redrawn={change?.redrawn} redraw={redraw} onBack={layer => onChange(withLayer(change, layer, undefined))} />}
+      {!change?.removed && <RedrawField host={host} playback={playback} atlasUrl={atlasUrl} row={row} redrawn={change?.redrawn} redraw={redraw} onBack={layers => onChange(layers.reduce<Change | undefined>((change, layer) => withLayer(change, layer, undefined), change)!)} />}
     </div>
   )
 }

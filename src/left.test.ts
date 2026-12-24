@@ -2,7 +2,7 @@ import type { Draft } from './edits.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { pieceRows } from './edits.ts'
-import { takeOver } from './left.ts'
+import { readDraft, takeOver } from './left.ts'
 
 const playback = (...names: string[]) => ({ layers: names.map(name => ({ name, role: name.split('-')[0] })) }) as Parameters<typeof pieceRows>[0]
 const NONE: Draft = { changes: {}, unmatched: [] }
@@ -36,4 +36,19 @@ test('what the site has by now is not unsaved', () => {
 test('a draft is not put on another picture', () => {
   assert.deepEqual(takeOver({ shown: 'first', master: 'old picture', draft: off('earwear') }, now, rows), { state: 'unfit' })
   assert.deepEqual(takeOver({ shown: 'first', master: 'picture', draft: {} as Draft }, now, rows), { state: 'unfit' })
+})
+
+test('bones put elsewhere, which cannot be saved yet, are left with the draft', () => {
+  const moved = { ...now.saved, turns: { 'face up': { x: 4, y: 0, wide: 1, high: 1 } } }
+  assert.deepEqual(readDraft(JSON.parse(JSON.stringify(moved)), rows)?.draft.turns, moved.turns)
+  // Nothing else is changed, and it is still not what the site has.
+  assert.equal(takeOver({ shown: 'second', master: 'picture', draft: moved }, now, rows).state, 'left')
+  // One that could not be written down is not taken up.
+  assert.equal(readDraft({ ...now.saved, turns: { 'face up': { x: null } } }, rows)?.draft.turns, undefined)
+})
+
+test('bones that do not read as such are left out, and the others kept', () => {
+  const arm = { shoulder: [1, 2], elbow: [3, 4], wrist: [5, 6] }
+  const read = readDraft({ ...now.saved, arms: { a: {}, b: arm }, chains: { c: [[[1, 2]]], d: [[[1, 2], [3, 4]]] }, hair: { e: [{ x: 1 }] }, anchors: { mouth: [1, 2], tail: [1, 2] }, turns: { ' up': { x: 0, y: 0, wide: 1, high: 1 } } }, rows)?.draft
+  assert.deepEqual([read?.arms, read?.chains, read?.hair, read?.anchors, read?.turns], [{ b: arm }, { d: [[[1, 2], [3, 4]]] }, undefined, { mouth: [1, 2] }, undefined])
 })

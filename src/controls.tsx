@@ -20,7 +20,21 @@ export function Caps({ command }: { command: Named }) {
 
 /** Shown when the pointer rests on what it is in, or the keyboard comes to it. */
 export function Tip({ text, command, at = 'end' }: { text: string, command?: Named, at?: 'end' | 'start' | 'middle' | 'above' }) {
-  return <span className={`tip ${at}`} role="tooltip">{text}{command && <Caps command={command} />}</span>
+  const own = useRef<HTMLSpanElement>(null)
+  // Pressed, it has been read: out of the way until the pointer comes back.
+  useEffect(() => {
+    const button = own.current?.parentElement
+    if (!button) return
+    const press = () => { button.dataset.told = '' }
+    const leave = () => { delete button.dataset.told }
+    button.addEventListener('pointerdown', press)
+    button.addEventListener('pointerleave', leave)
+    return () => {
+      button.removeEventListener('pointerdown', press)
+      button.removeEventListener('pointerleave', leave)
+    }
+  }, [])
+  return <span ref={own} className={`tip ${at}`} role="tooltip">{text}{command && <Caps command={command} />}</span>
 }
 
 export function Button({ children, name, main, quiet, busy, wide, disabled, tip, command, enter, tipAt, onClick }: {
@@ -102,8 +116,8 @@ export function IconButton({ icon, name, command, disabled, pressed, tipAt, onCl
   )
 }
 
-export function Link({ children, name, disabled, onClick }: { children: ReactNode, name?: string, disabled?: boolean, onClick: () => void }) {
-  return <button type="button" className="link" aria-label={name} disabled={disabled} onClick={onClick}>{children}</button>
+export function Link({ children, name, expanded, disabled, onClick }: { children: ReactNode, name?: string, expanded?: boolean, disabled?: boolean, onClick: () => void }) {
+  return <button type="button" className="link" aria-label={name} aria-expanded={expanded} disabled={disabled} onClick={onClick}>{children}</button>
 }
 
 export interface Choice<T extends string> {

@@ -1,7 +1,7 @@
-import type { Playback } from './edits.ts'
+import type { Added, Draft, Playback } from './edits.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { bodyReferences, defaultMount, draftFrom, mountTarget, moved, motionFor, mountsFor, newPieceId, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, sitsOnHead, sizedAs, withChange } from './edits.ts'
+import { carried, bodyReferences, defaultMount, draftFrom, hairRows, mountTarget, moved, motionFor, mountsFor, newPieceId, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, sitsOnHead, sizedAs, withChange } from './edits.ts'
 
 /** A package split the old way, as the site's figures are today. */
 const coarse: Playback = {
@@ -273,4 +273,35 @@ test('a draft read back has the sizes already learnt of its added pictures', () 
   const known = { changes: {}, unmatched: [], added: [{ ...piece, target: 'earwear:b', width: 30, height: 40 }] }
   const sized = sizedAs({ changes: {}, unmatched: [], added: [piece, { ...piece, image: 'other' }] }, known)
   assert.deepEqual(sized.added!.map(({ width, height }) => [width, height]), [[30, 40], [0, 0]])
+})
+
+test('her hair is a row for the front and one for the back, its pictures drawn over and read back', () => {
+  const playback: Playback = { version: 10, layers: [{ name: 'back-hair', role: 'back-hair' }, { name: 'front-hair-1', role: 'front-hair' }, { name: 'face', role: 'face' }, { name: 'front-hair-2', role: 'front-hair' }] }
+  const rows = hairRows(playback)
+  assert.deepEqual(rows.map(({ target, layers }) => [target, layers]), [['front-hair', ['front-hair-1', 'front-hair-2']], ['back-hair', ['back-hair']]])
+  const draft = withChange(draftFrom(undefined, rows), 'front-hair', { redrawn: { 'front-hair-2': { of: 'a', image: 'b' } } })
+  const record = recordFrom(draft, rows, 'm')
+  assert.deepEqual(record.steps, [{ op: 'replace', target: 'front-hair-2', of: 'a', image: 'b' }])
+  assert.deepEqual(draftFrom(record, rows), draft)
+  const off = { op: 'remove' as const, target: 'front-hair' }
+  assert.deepEqual(draftFrom({ ...record, steps: [off] }, rows), { changes: {}, unmatched: [off] })
+  assert.deepEqual(hairRows({ version: 10, layers: [{ name: 'face', role: 'face' }] }), [])
+})
+
+test('the bones of a new piece go with it: moved, sized, renamed, and dropped', () => {
+  const piece: Added = { target: 'headwear:added-a', label: '', image: 'one', width: 10, height: 20, x: 100, y: 50, mount: 'front-hair', place: { above: 'front-hair' }, motion: null }
+  const before: Draft = { changes: {}, unmatched: [], added: [piece], chains: { 'headwear:added-a': [[[100, 50], [105, 70]]], other: [[[1, 1], [2, 2]]] } }
+  const other = { other: before.chains!.other }
+  const after = (next: Added[]) => carried(before, { ...before, added: next }).chains
+  assert.deepEqual(after([{ ...piece, x: 110, y: 45 }]), { ...other, 'headwear:added-a': [[[110, 45], [115, 65]]] })
+  // Drawn twice as large, turned a quarter and mirrored, about its middle (105, 60).
+  const shape = { image: 'one', width: 10, height: 20, scale: 100, turn: 0, flip: false }
+  assert.deepEqual(after([{ ...piece, image: 'two', width: 20, height: 40, x: 95, y: 40, shape: { ...shape, scale: 200, middle: [10, 20] } }]), { ...other, 'headwear:added-a': [[[95, 40], [105, 80]]] })
+  assert.deepEqual(after([{ ...piece, image: 'two', width: 20, height: 10, x: 95, y: 55, shape: { ...shape, turn: 90, middle: [10, 5] } }]), { ...other, 'headwear:added-a': [[[115, 55], [95, 60]]] })
+  assert.deepEqual(after([{ ...piece, image: 'two', shape: { ...shape, flip: true, middle: [5, 10] } }]), { ...other, 'headwear:added-a': [[[110, 50], [105, 70]]] })
+  assert.deepEqual(after([{ ...piece, target: 'headwear:added-b@l' }]), { ...other, 'headwear:added-b@l': [[[100, 50], [105, 70]]] })
+  assert.deepEqual(after([]), other)
+  // Nothing of the pieces changed: the same draft.
+  const same = { ...before, joints: { nose: [1, 1] as [number, number] } }
+  assert.deepEqual(carried(before, same), same)
 })
