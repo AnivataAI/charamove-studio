@@ -1,14 +1,20 @@
-// The skeleton found on the portrait, to put right (docs/edit-record.md §4.7): its joints drawn over
-// the figure, dragged where they belong. The joints decide where arms bend and the body turns;
-// a joint the import put wrong (an elbow on the sleeve's edge) makes them move wrongly.
+// Her bones, over the figure and beside it: the skeleton found on the portrait (docs/edit-record.md
+// §4.7), which decides where arms bend and the body turns, and each piece's own, which it swings along.
 
+import type { ReactNode } from 'react'
+import type { Chain, Knot } from './chains'
 import type { Point } from './skeleton'
-import { Fragment, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
+import { boneCount, moved as movedKnot, MOST_CHAINS, MOST_JOINTS } from './chains'
 import { Button, Link } from './controls'
 import { copy } from './copy'
-import { JOINTS } from './edits'
 
-/** Bones drawn between joints, so the skeleton reads as one. */
+/** The body's bones, chosen as a piece is. */
+export const BODY = 'body'
+/** The joint held: one of the body's by its name, or one of a piece's. */
+export type Held = string | Knot
+
+/** Bones drawn between the body's joints, so the skeleton reads as one. */
 const BONES: [string, string][] = [
   ['eyeL', 'eyeR'], ['eyeL', 'nose'], ['eyeR', 'nose'], ['earL', 'eyeL'], ['earR', 'eyeR'],
   ['shoulderL', 'shoulderR'], ['shoulderL', 'elbowL'], ['elbowL', 'wristL'], ['shoulderR', 'elbowR'], ['elbowR', 'wristR'],
@@ -19,25 +25,33 @@ const BONES: [string, string][] = [
 /** How far (CSS pixels) a joint must be dragged before it moves. */
 const DRAG_START = 3
 
-/** The joints over the figure; a dragged one is put where it is let go. */
-export function JointsOverlay({ size, at, moved, marked, onMark, onMove }: {
+const same = (a: Held | null, b: Held) => a !== null && (typeof a === 'string' || typeof b === 'string' ? a === b : a.chain === b.chain && a.joint === b.joint)
+
+/** Every bone over the figure: those of what is chosen to be dragged, the rest faint, to be chosen. */
+export function BonesOverlay({ size, body, moved, parts, chosen, held, onChoose, onHold, onMove, onAdd }: {
   /** The package canvas's size. */
   size: { width: number, height: number }
-  /** Every joint shown, where it is now. */
-  at: Record<string, Point>
-  /** The joints put elsewhere in the draft. */
+  /** Every joint of the body's, where it is now. */
+  body: Record<string, Point>
+  /** Those put elsewhere in the draft. */
   moved: ReadonlySet<string>
-  /** The one pointed at, here or in the list beside. */
-  marked: string | null
-  onMark: (name: string | null) => void
-  onMove: (name: string, point: Point) => void
+  parts: readonly { target: string, name: string, chains: readonly Chain[] }[]
+  /** A piece's target, or `BODY`. */
+  chosen: string
+  held: Held | null
+  onChoose: (target: string) => void
+  onHold: (joint: Held) => void
+  onMove: (joint: Held, point: Point) => void
+  /** Puts one more joint in the bone after `knot`. */
+  onAdd: (knot: Knot) => void
 }) {
   const svg = useRef<SVGSVGElement>(null)
-  const held = useRef<{ name: string, client: { x: number, y: number }, moving: boolean, point: Point | null } | null>(null)
+  const drag = useRef<{ joint: Held, client: { x: number, y: number }, moving: boolean, point: Point | null } | null>(null)
   /** Where the joint being dragged is, until it is let go: only then is the draft changed. */
-  const [dragging, setDragging] = useState<{ name: string, point: Point } | null>(null)
+  const [dragging, setDragging] = useState<{ joint: Held, point: Point } | null>(null)
   const radius = Math.max(size.width, size.height) / 128
-  const shown = dragging ? { ...at, [dragging.name]: dragging.point } : at
+  const inBody = chosen === BODY
+  const joints = typeof dragging?.joint === 'string' ? { ...body, [dragging.joint]: dragging.point } : body
 
   const pointAt = (clientX: number, clientY: number): Point | null => {
     const rect = svg.current?.getBoundingClientRect()
@@ -46,7 +60,29 @@ export function JointsOverlay({ size, at, moved, marked, onMark, onMove }: {
     const y = (clientY - rect.top) * size.height / rect.height
     return [Math.round(Math.min(size.width, Math.max(0, x)) * 2) / 2, Math.round(Math.min(size.height, Math.max(0, y)) * 2) / 2]
   }
+  const joint = (which: Held, key: string, [x, y]: Point, name: string, kind: string, r: number) => (
+    <circle
+      key={key}
+      cx={x}
+      cy={y}
+      r={r}
+      className={`joint${kind}${same(dragging?.joint ?? null, which) ? ' moved' : ''}`}
+      strokeWidth={radius * 0.36}
+      onPointerDown={event => {
+        if (event.button !== 0) return
+        event.stopPropagation()
+        svg.current?.setPointerCapture(event.pointerId)
+        drag.current = { joint: which, client: { x: event.clientX, y: event.clientY }, moving: false, point: null }
+        onHold(which)
+      }}
+    >
+      <title>{name}</title>
+    </circle>
+  )
+  const halo = ([x, y]: Point) => <circle cx={x} cy={y} r={radius * 2.2} className="halo" />
 
+  const skeleton = BONES.filter(([a, b]) => joints[a] && joints[b])
+  const heldBody = typeof held === 'string' ? joints[held] : undefined
   return (
     <svg
       ref={svg}
@@ -54,97 +90,142 @@ export function JointsOverlay({ size, at, moved, marked, onMark, onMove }: {
       viewBox={`0 0 ${size.width} ${size.height}`}
       preserveAspectRatio="none"
       onPointerMove={event => {
-        const hold = held.current
+        const hold = drag.current
         if (!hold) return
         if (!hold.moving && Math.hypot(event.clientX - hold.client.x, event.clientY - hold.client.y) < DRAG_START) return
         hold.moving = true
         const point = pointAt(event.clientX, event.clientY)
         if (!point) return
         hold.point = point
-        setDragging({ name: hold.name, point })
+        setDragging({ joint: hold.joint, point })
       }}
       onPointerUp={() => {
-        const hold = held.current
-        held.current = null
+        const hold = drag.current
+        drag.current = null
         // From the ref: the last move may not be drawn yet when the pointer is let go.
-        if (hold?.moving && hold.point) onMove(hold.name, hold.point)
+        if (hold?.moving && hold.point) onMove(hold.joint, hold.point)
         setDragging(null)
       }}
       onPointerCancel={() => {
-        held.current = null
+        drag.current = null
         setDragging(null)
       }}
     >
-      {['bone-edge', 'bone'].map(line => BONES.filter(([a, b]) => shown[a] && shown[b]).map(([a, b]) => (
-        <line key={`${line} ${a}-${b}`} x1={shown[a][0]} y1={shown[a][1]} x2={shown[b][0]} y2={shown[b][1]} className={line} strokeWidth={radius * (line === 'bone' ? 0.36 : 0.8)} />
-      )))}
-      {marked && shown[marked] && <circle cx={shown[marked][0]} cy={shown[marked][1]} r={radius * 2.4} className="halo" />}
-      {Object.entries(shown).map(([name, [x, y]]) => (
-        <circle
-          key={name}
-          cx={x}
-          cy={y}
-          r={name === marked ? radius * 1.35 : radius}
-          className={moved.has(name) || dragging?.name === name ? 'joint moved' : 'joint'}
-          strokeWidth={radius * 0.36}
-          onPointerEnter={() => { if (!held.current) onMark(name) }}
-          onPointerLeave={() => { if (!held.current) onMark(null) }}
-          onPointerDown={event => {
-            if (event.button !== 0) return
-            event.stopPropagation()
-            svg.current?.setPointerCapture(event.pointerId)
-            held.current = { name, client: { x: event.clientX, y: event.clientY }, moving: false, point: null }
-          }}
-        >
-          <title>{copy.jointName(name)}</title>
-        </circle>
-      ))}
+      <g className={inBody ? undefined : 'faint'} onPointerDown={inBody ? undefined : event => { if (event.button === 0) onChoose(BODY) }}>
+        {!inBody && <title>{copy.boneBody}</title>}
+        {['bone-edge', 'bone'].map(line => skeleton.map(([a, b]) => (
+          <line key={`${line} ${a}-${b}`} x1={joints[a][0]} y1={joints[a][1]} x2={joints[b][0]} y2={joints[b][1]} className={line} strokeWidth={radius * (line === 'bone' ? 0.36 : 0.8)} />
+        )))}
+      </g>
+      {[...parts].sort((a, b) => Number(a.target === chosen) - Number(b.target === chosen)).map(part => {
+        const own = part.target === chosen
+        const chains = own && dragging && typeof dragging.joint !== 'string' ? movedKnot(part.chains, dragging.joint, dragging.point) : part.chains
+        const at = own && held && typeof held !== 'string' ? chains[held.chain]?.[held.joint] : undefined
+        return (
+          <g key={part.target} className={own ? undefined : 'faint'} onPointerDown={own ? undefined : event => { if (event.button === 0) onChoose(part.target) }}>
+            {!own && <title>{part.name}</title>}
+            {['bone-edge', 'bone'].map(line => chains.map((each, index) => (
+              <polyline key={`${line} ${index}`} points={each.map(point => point.join(',')).join(' ')} className={line} strokeWidth={radius * (line === 'bone' ? 0.36 : 0.8)} />
+            )))}
+            {!own && chains.map((each, index) => <circle key={index} cx={each[0][0]} cy={each[0][1]} r={radius * 0.6} className="root" />)}
+            {at && halo(at)}
+            {own && !dragging && chains.map((each, chain) => each.length < MOST_JOINTS && each.slice(1).map(([x, y], index) => (
+              Math.hypot(x - each[index][0], y - each[index][1]) > radius * 4 && (
+                <circle key={`${chain} ${index}`} cx={(x + each[index][0]) / 2} cy={(y + each[index][1]) / 2} r={radius * 0.5} className="between" strokeWidth={radius * 0.24} onClick={() => onAdd({ chain, joint: index })}>
+                  <title>{copy.boneInsert}</title>
+                </circle>
+              )
+            )))}
+            {own && chains.map((each, chain) => each.map((point, index) => (
+              // Of joints at one place the first is the one taken: they move together.
+              index === 0 && chains.slice(0, chain).some(other => Math.hypot(other[0][0] - point[0], other[0][1] - point[1]) < 1)
+                ? null
+                : joint({ chain, joint: index }, `${chain}-${index}`, point, index === 0 ? copy.boneRoot : copy.boneJoint(index), index === 0 ? ' root' : '', index === 0 ? radius : radius * 0.8)
+            )))}
+          </g>
+        )
+      })}
+      {inBody && heldBody && halo(heldBody)}
+      {inBody && Object.entries(joints).map(([name, point]) => joint(name, name, point, copy.jointName(name), moved.has(name) ? ' moved' : '', radius))}
     </svg>
   )
 }
 
-/** The joints as they go in pairs: one of each side, or one alone. */
-const PAIRS = [...new Set(JOINTS.map(name => name.replace(/[LR]$/, '')))].map(part => ({ part, names: JOINTS.filter(name => name.replace(/[LR]$/, '') === part) }))
-
-/** Every joint, beside the figure: which were moved, and those not found. */
-export function JointsPanel({ found, moved, marked, onMark, onPlace, onPlaceAll, onRestore, onDone }: {
-  /** The joints the package's skeleton has. */
-  found: Record<string, Point>
-  moved: Record<string, Point>
-  marked: string | null
-  onMark: (name: string | null) => void
-  onPlace: (name: string) => void
+/** The body's bones, beside the figure. */
+export function BodyBones({ held, found, moved, any, onPlaceAll, onRestore }: {
+  held: string | null
+  /** Whether the package has the joint held, and whether the draft puts it elsewhere. */
+  found: boolean
+  moved: boolean
+  /** Whether there is a joint at all. */
+  any: boolean
   /** Puts all those missing at once; none while there are none it could. */
   onPlaceAll: (() => void) | undefined
-  onRestore: (name: string) => void
-  onDone: () => void
+  onRestore: () => void
 }) {
   return (
-    <>
-      <div className="panel-body">
-        <p className="hint">{copy.jointHow}</p>
-        {onPlaceAll && <Button wide onClick={onPlaceAll}>{Object.keys(found).length + Object.keys(moved).length > 0 ? copy.jointPlaceRest : copy.jointPlaceAll}</Button>}
-        <div className="joint-table">
-          <span />
-          <span className="hint">{copy.hands.L}</span>
-          <span className="hint">{copy.hands.R}</span>
-          {PAIRS.map(({ part, names }) => (
-            <Fragment key={part}>
-              <span>{copy.jointPart(part)}</span>
-              {names.map(name => (
-                <div key={name} className={`${names.length === 1 ? 'joint-cell alone' : 'joint-cell'}${name === marked ? ' marked' : ''}`} onPointerEnter={() => onMark(name)} onPointerLeave={() => onMark(null)}>
-                  {moved[name]
-                    ? <Link name={copy.setTo(copy.jointName(name), found[name] ? copy.jointRestore : copy.jointDrop)} onClick={() => onRestore(name)}>{found[name] ? copy.jointRestore : copy.jointDrop}</Link>
-                    : found[name]
-                      ? <span className="hint">{copy.jointFound}</span>
-                      : <Button name={copy.setTo(copy.jointName(name), copy.jointPlace)} onClick={() => onPlace(name)}>{copy.jointPlace}</Button>}
-                </div>
-              ))}
-            </Fragment>
-          ))}
+    <BonesEditor name={copy.boneBody} says={copy.jointHow}>
+      {onPlaceAll && <Button wide onClick={onPlaceAll}>{any ? copy.jointPlaceRest : copy.jointPlaceAll}</Button>}
+      {held && (
+        <div className="bone-held">
+          <b>{copy.jointName(held)}</b>
+          {moved && <Link onClick={onRestore}>{found ? copy.jointRestore : copy.jointDrop}</Link>}
         </div>
+      )}
+    </BonesEditor>
+  )
+}
+
+/** A piece's own bones, beside the figure. */
+export function PieceBones({ name, chains, held, changed, onFirst, onLonger, onBranch, onShorter, onRestore }: {
+  name: string
+  chains: readonly Chain[]
+  held: Knot | null
+  /** They are put by hand in the draft. */
+  changed: boolean
+  /** Puts the first bones in a piece that has none; none while its pixels are not read. */
+  onFirst: (() => void) | undefined
+  onLonger: () => void
+  onBranch: () => void
+  onShorter: () => void
+  onRestore: () => void
+}) {
+  const own = held && chains[held.chain]
+  const restore = changed && <Link onClick={onRestore}>{copy.boneAutomatic}</Link>
+  if (chains.length === 0) {
+    return (
+      <BonesEditor name={name} aside={restore} says={copy.boneNone}>
+        <Button wide disabled={!onFirst} onClick={() => onFirst?.()}>{copy.boneFirst}</Button>
+      </BonesEditor>
+    )
+  }
+  return (
+    <BonesEditor name={name} aside={restore} says={copy.boneHow}>
+      <p className="bone-count">{copy.boneCount(chains.length, boneCount(chains))}</p>
+      <div className="bone-acts">
+        <Button disabled={!own || own.length >= MOST_JOINTS} onClick={onLonger}>{copy.boneLonger}</Button>
+        <Button disabled={!own || chains.length >= MOST_CHAINS} onClick={onBranch}>{copy.boneBranch}</Button>
       </div>
-      <footer><Button main wide enter onClick={onDone}>{copy.done}</Button></footer>
-    </>
+      {own
+        ? (
+            <div className="bone-held">
+              <b>{held.joint === 0 ? copy.boneRoot : copy.boneJoint(held.joint)}</b>
+              {held.joint > 0 && <Link onClick={onShorter}>{copy.boneShorter}</Link>}
+            </div>
+          )
+        : <p className="hint">{copy.boneTake}</p>}
+    </BonesEditor>
+  )
+}
+
+function BonesEditor({ name, aside, says, children }: { name: string, aside?: ReactNode, says: string, children: ReactNode }) {
+  return (
+    <div className="editor panel-body">
+      <div className="field">
+        <div className="title"><b>{name}</b>{aside}</div>
+        <p className="hint">{says}</p>
+      </div>
+      {children}
+    </div>
   )
 }

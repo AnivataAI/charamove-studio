@@ -103,3 +103,22 @@ export async function paintPiece(canvas: HTMLCanvasElement, playback: Playback, 
   draw(context, image, placed(playback, layers), wide, wide / Math.max(w, h), x + w / 2, y + h / 2)
   return context.getImageData(0, 0, wide, wide)
 }
+
+/** How fine a piece's shape is read for its bones: points along its longer side. */
+const FINE = 96
+
+/** Points of the figure a piece is drawn on, evenly over it, canvas pixels. */
+export async function pointsOf(playback: Playback, atlasUrl: string, layers: readonly string[]): Promise<[number, number][]> {
+  const [image, look] = await Promise.all([atlasOf(atlasUrl).image, lookOf(playback, atlasUrl, layers)])
+  const context = new OffscreenCanvas(FINE, FINE).getContext('2d', { willReadFrequently: true })
+  if (!look || !context) return []
+  const { x, y, w, h } = look.box
+  const scale = FINE / Math.max(w, h)
+  draw(context, image, placed(playback, layers), FINE, scale, x + w / 2, y + h / 2)
+  const { data } = context.getImageData(0, 0, FINE, FINE)
+  const points: [number, number][] = []
+  for (let at = 0; at < FINE * FINE; at++) {
+    if (data[at * 4 + 3] >= 128) points.push([x + w / 2 + (at % FINE + 0.5 - FINE / 2) / scale, y + h / 2 + (Math.floor(at / FINE) + 0.5 - FINE / 2) / scale])
+  }
+  return points
+}

@@ -38,7 +38,12 @@ import { ExportSheet } from './ExportSheet'
 import { FigureStage } from './FigureStage'
 import { changed, redone, RUN_GAP, settled, startOf, throughout, undone } from './history'
 import { current, shownIndex } from './host'
-import { JointsOverlay, JointsPanel } from './Joints'
+import type { Held as HeldJoint } from './Joints'
+import { BODY, BodyBones, BonesOverlay, PieceBones } from './Joints'
+import { BonePanel } from './BonePanel'
+import type { Chain } from './chains'
+import { branched, firstChain, lengthened, moved as movedKnot, shortened } from './chains'
+import { usePieceBones } from './usePieceBones'
 import { keyCaps, nudgeOf } from './keys'
 import { Library } from './Library'
 import { LookBar } from './LookBar'
@@ -51,7 +56,7 @@ import { ShortcutsSheet } from './ShortcutsSheet'
 import { regionsOf, useSleeves } from './sleeveMarks'
 import { nameOf, siteError, versionName } from './site'
 import { SiteSheet } from './SiteSheet'
-import { bodyOf, hangingBones, hasAnchors, placeMissing, restOfSkeleton, skeletonOf } from './skeleton'
+import { bodyOf, hangingBones, hasAnchors, restOfSkeleton, skeletonOf } from './skeleton'
 import { Guide, Start } from './Start'
 import { usePanels } from './usePanels'
 import { useFinish, wantOf } from './useFinish'
@@ -148,7 +153,7 @@ export function App({ host }: { host: StudioHost }) {
   const [messages, setMessages] = useState<Message[]>([])
   const [brush, setBrush] = useState<BrushTool>({ radius: 12, erase: false })
   const [strokes, setStrokes] = useState(() => startOf<readonly Stroke[]>([]))
-  const [joint, setJoint] = useState<string | null>(null)
+  const [joint, setJoint] = useState<HeldJoint | null>(null)
   const [sheet, setSheet] = useState<'export' | 'health' | 'keys' | 'site' | null>(null)
   const [site, setSite] = useState<SiteState>({ state: 'none' })
   /** What letting go of what is dragged over the window would do. */
@@ -211,6 +216,8 @@ export function App({ host }: { host: StudioHost }) {
   const record = opened?.editable && typeof sourceMasterAssetId === 'string' ? recordFrom(draft, rows, sourceMasterAssetId) : null
   const dirty = record !== null && !sameDraft(saved, draft, rows)
   const canJoint = opened !== null && hasAnchors(opened.base.playback)
+  /** Whether there are bones to show at all: the body's, or a piece's own. */
+  const canBone = canJoint || pieces.some(row => !row.arms && !row.holdsSkin)
   const added = draft.added ?? []
   const chosen = rows.find(row => row.target === selected) ?? null
   const chosenAdded = added.find(piece => piece.target === selected) ?? null
@@ -569,7 +576,7 @@ export function App({ host }: { host: StudioHost }) {
 
   /** Takes tool `next` out; its panel is opened, as that is where it is used. */
   const take = (next: Tool) => {
-    if (!opened?.editable || busy !== null || (next === 'joint' && !canJoint)) return
+    if (!opened?.editable || busy !== null || (next === 'joint' && !canBone)) return
     setTool(next)
     setJoint(null)
     setLooked(null)
@@ -681,6 +688,10 @@ export function App({ host }: { host: StudioHost }) {
     putPiece(piece.target, next, `move ${piece.target}`)
   }
 
+  const chooseBones = (target: string) => {
+    setSelected(target === BODY ? null : target)
+    setJoint(null)
+  }
   /** Puts joint `name` at `point`, or back where the package has it (null). */
   const putJoint = (name: string, point: Point | null) => edit(draft => {
     const joints = { ...draft.joints }
@@ -691,6 +702,26 @@ export function App({ host }: { host: StudioHost }) {
 
   /** The joints that are missing, where they would all be put at once. */
   const missingJoints = tool === 'joint' && opened && size ? restOfSkeleton({ ...skeleton, ...draft.joints }, bodyOf(opened.base.playback, size.exact)) : {}
+
+  const boned = usePieceBones(tool === 'joint' && opened !== null, host, opened?.base.playback, opened?.base.atlasUrl, rows, draft)
+  /** What the bones shown are of: the piece chosen, else the body, else the first piece. */
+  const bonesOf = boned.find(piece => piece.target === selected) ?? (canJoint ? undefined : boned[0])
+  const knot = typeof joint === 'string' ? null : joint
+  const putChains = (target: string, chains: readonly Chain[] | null) => edit(draft => {
+    const { [target]: _, ...others } = draft.chains ?? {}
+    const next = chains ? { ...others, [target]: [...chains] } : others
+    return { ...draft, chains: Object.keys(next).length > 0 ? next : undefined }
+  })
+  const grow = (grown: ReturnType<typeof lengthened>) => {
+    if (!grown || !bonesOf) return
+    putChains(bonesOf.target, grown.chains)
+    setJoint(grown.knot)
+  }
+  const cutKnot = () => {
+    if (!bonesOf || !knot || knot.joint === 0) return
+    putChains(bonesOf.target, shortened(bonesOf.chains, knot))
+    setJoint(null)
+  }
 
   /** The hands held up that can be moved: on the draft, and on what is saved while the draft is the same. */
   const reachable = showing === 'draft' || (showing === 'saved' && !dirty)
@@ -748,6 +779,7 @@ export function App({ host }: { host: StudioHost }) {
           return edit(draft => withChange(draft, chosen.target, { ...now, removed: !now?.removed })), true
         }
         if (tool === 'pick' && chosenAdded) return dropAdded(chosenAdded.target), true
+        if (tool === 'joint' && knot && knot.joint > 0) return cutKnot(), true
         return false
       case 'previous': case 'next': {
         const order = listed(rows)
@@ -1052,7 +1084,20 @@ export function App({ host }: { host: StudioHost }) {
                 overlay={tool === 'brush' && drawing
                   ? <BrushOverlay size={size} tool={brush} strokes={strokes.present} onStroke={stroke => setStrokes(history => changed(history, [...history.present, stroke]))} />
                   : tool === 'joint' && drawing
-                    ? <JointsOverlay size={size.exact} at={{ ...skeleton, ...draft.joints }} moved={new Set(Object.keys(draft.joints ?? {}))} marked={joint} onMark={setJoint} onMove={putJoint} />
+                    ? (
+                        <BonesOverlay
+                          size={size.exact}
+                          body={canJoint ? { ...skeleton, ...draft.joints } : {}}
+                          moved={new Set(Object.keys(draft.joints ?? {}))}
+                          parts={boned}
+                          chosen={bonesOf?.target ?? BODY}
+                          held={joint}
+                          onChoose={chooseBones}
+                          onHold={setJoint}
+                          onMove={(joint, point) => (typeof joint === 'string' ? putJoint(joint, point) : bonesOf && putChains(bonesOf.target, movedKnot(bonesOf.chains, joint, point)))}
+                          onAdd={knot => bonesOf && grow(lengthened(bonesOf.chains, knot))}
+                        />
+                      )
                     : undefined}
               />
               {!still && <LookBar held={held} gestures={gestures} stops={stops} touring={tour.at} open={looked} onOpen={setLooked} onHold={hold} onShake={() => { tour.stop(); shake() }} onTour={() => { setLooked(null); tour.start() }} onStop={tour.stop} />}
@@ -1062,7 +1107,7 @@ export function App({ host }: { host: StudioHost }) {
       {panels.right && !opened && <Guide />}
       {panels.right && opened && (
         <aside className="panel" aria-label={copy[tool]} inert={!free} onPointerDownCapture={() => { if (tour.at !== null) tour.stop() }}>
-          {opened.editable && <ToolTabs tool={tool} unavailable={canJoint ? {} : { joint: copy.jointsNone }} onTool={take} />}
+          {opened.editable && <ToolTabs tool={tool} unavailable={canBone ? {} : { joint: copy.jointsNone }} onTool={take} />}
           {!opened.editable
             ? <div className="panel-body alone"><p className="hint">{copy.editedElsewhere}</p></div>
             : tool === 'pick'
@@ -1136,16 +1181,41 @@ export function App({ host }: { host: StudioHost }) {
                       />
                     )
                   : (
-                      <JointsPanel
-                        found={skeleton}
-                        moved={draft.joints ?? {}}
-                        marked={joint}
-                        onMark={setJoint}
-                        onPlace={name => putJoint(name, placeMissing(name, { ...skeleton, ...draft.joints }, bodyOf(opened.base.playback, size.exact)))}
-                        onPlaceAll={Object.keys(missingJoints).length > 0 ? () => edit(draft => ({ ...draft, joints: { ...draft.joints, ...missingJoints } })) : undefined}
-                        onRestore={name => putJoint(name, null)}
+                      <BonePanel
+                        host={host}
+                        playback={opened.base.playback}
+                        atlasUrl={opened.base.atlasUrl}
+                        body={canJoint}
+                        pieces={boned}
+                        chosen={bonesOf?.target ?? BODY}
+                        onChoose={chooseBones}
                         onDone={() => take('pick')}
-                      />
+                      >
+                        {bonesOf
+                          ? (
+                              <PieceBones
+                                name={bonesOf.name}
+                                chains={bonesOf.chains}
+                                held={knot}
+                                changed={bonesOf.changed}
+                                onFirst={bonesOf.points.length > 0 ? () => putChains(bonesOf.target, firstChain(bonesOf.row, bonesOf.points)) : undefined}
+                                onLonger={() => knot && grow(lengthened(bonesOf.chains, knot))}
+                                onBranch={() => knot && grow(branched(bonesOf.chains, knot, bonesOf.points))}
+                                onShorter={cutKnot}
+                                onRestore={() => { putChains(bonesOf.target, null); setJoint(null) }}
+                              />
+                            )
+                          : (
+                              <BodyBones
+                                held={typeof joint === 'string' ? joint : null}
+                                found={typeof joint === 'string' && skeleton[joint] !== undefined}
+                                moved={typeof joint === 'string' && draft.joints?.[joint] !== undefined}
+                                any={Object.keys({ ...skeleton, ...draft.joints }).length > 0}
+                                onPlaceAll={Object.keys(missingJoints).length > 0 ? () => edit(draft => ({ ...draft, joints: { ...draft.joints, ...missingJoints } })) : undefined}
+                                onRestore={() => { if (typeof joint === 'string') putJoint(joint, null); if (typeof joint === 'string' && !skeleton[joint]) setJoint(null) }}
+                              />
+                            )}
+                      </BonePanel>
                     )}
           {showing === 'trial' && (
             <div className="untried">

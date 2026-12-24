@@ -2,6 +2,7 @@
 // changes made to them, and the edit record and player preview that draft is (docs/edit-record.md
 // in the player). No drawing and no I/O here.
 
+import type { Chain } from './chains'
 import type { Hold, Reach, Reaches } from './reach'
 import type { Shape } from './shape'
 import type { Sleeve } from './sleeveMarks'
@@ -210,6 +211,8 @@ export interface Draft {
   assigned?: Assigned[]
   /** Where joints are put, by name: canvas pixels. */
   joints?: Record<string, [number, number]>
+  /** Pieces' own bones put by hand, by target (./chains.ts). */
+  chains?: Record<string, Chain[]>
   /** Where gestures hold her hands (./reach.ts). */
   reaches?: Reaches
   unmatched: Step[]

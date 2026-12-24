@@ -14,7 +14,7 @@ import { KeptPicture } from './KeptPicture'
 import { rowName } from './names'
 import { PieceThumb } from './PieceThumb'
 
-const GROUPS: { name: 'head' | 'body' | 'arms' | 'legs', roles: readonly PieceRow['role'][] }[] = [
+export const GROUPS: { name: 'head' | 'body' | 'arms' | 'legs', roles: readonly PieceRow['role'][] }[] = [
   { name: 'head', roles: ['headwear', 'earwear'] },
   { name: 'body', roles: ['topwear', 'neckwear', 'objects'] },
   { name: 'arms', roles: ['handwear'] },
@@ -79,7 +79,7 @@ export function PickPanel({ host, playback, atlasUrl, rows, draft, chosen, canJo
   )
 }
 
-type State = 'changed' | 'removed' | 'added'
+export type State = 'changed' | 'removed' | 'added'
 
 function changeOf(row: PieceRow, { changes, reaches }: Draft): State | undefined {
   const change: Change | undefined = changes[row.target]
@@ -88,7 +88,7 @@ function changeOf(row: PieceRow, { changes, reaches }: Draft): State | undefined
   return change || (row.arms && Object.keys(reaches ?? {}).some(key => key.endsWith(`@${row.side!.toLowerCase()}`))) ? 'changed' : undefined
 }
 
-function RowTile({ playback, atlasUrl, row, recolor, changed, chosen, onChoose }: { playback: Playback, atlasUrl: string, row: PieceRow, recolor: Change['recolor'], changed: State | undefined, chosen: boolean, onChoose: () => void }) {
+export function RowTile({ playback, atlasUrl, row, recolor, changed, chosen, onChoose }: { playback: Playback, atlasUrl: string, row: PieceRow, recolor: Change['recolor'], changed: State | undefined, chosen: boolean, onChoose: () => void }) {
   const shown = useMemo(() => shownLayers(row), [row])
   return (
     <Tile name={rowName(row)} state={changed} chosen={chosen} onChoose={onChoose}>
@@ -97,7 +97,7 @@ function RowTile({ playback, atlasUrl, row, recolor, changed, chosen, onChoose }
   )
 }
 
-function Tile({ name, state, chosen, onChoose, children }: { name: string, state: State | undefined, chosen: boolean, onChoose: () => void, children: ReactNode }) {
+export function Tile({ name, state, chosen, onChoose, children }: { name: string, state: State | undefined, chosen: boolean, onChoose: () => void, children: ReactNode }) {
   const button = useRef<HTMLButtonElement>(null)
   // Chosen on the figure or with the arrow keys: brought into sight.
   useEffect(() => { if (chosen) button.current?.scrollIntoView({ block: 'nearest' }) }, [chosen])

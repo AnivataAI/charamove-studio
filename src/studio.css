@@ -334,13 +334,10 @@ button[aria-expanded="true"] > .tip { display: none; }
 /* Changes that only a trial shows, whatever is open above. */
 .untried { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 16px; border-top: 1px solid var(--line); font-size: 13px; line-height: 1.45; color: var(--dim); }
 .untried .button { color: var(--ink); }
-.joint-table { display: grid; grid-template-columns: minmax(0, 1fr) 96px 96px; align-items: center; gap: 2px 8px; }
-.joint-table > .hint { text-align: center; }
-.joint-cell { display: flex; align-items: center; justify-content: center; min-height: 34px; border-radius: 8px; }
-.joint-cell.alone { grid-column: 2 / -1; }
-.joint-cell.marked { background: var(--tint); }
-.joint-cell .link { margin: 0; color: var(--change); }
-.joint-cell .button { width: 100%; height: 28px; padding: 0 6px; font-size: 13px; }
+.bone-count { font-size: 13px; color: var(--dim); }
+.bone-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.bone-held { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 34px; padding: 0 10px; border-radius: 8px; background: var(--tint); font-size: 13px; }
+.bone-held .link { margin: 0; color: var(--change); }
 .does { padding: 0 16px; }
 .does li { display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
 .does li > div { flex: 1; }
@@ -386,6 +383,12 @@ button[aria-expanded="true"] > .tip { display: none; }
 .joints .joint { fill: var(--signal); stroke: #fff; cursor: grab; }
 .joints .joint.moved { fill: var(--change); }
 .joints .halo { fill: var(--signal-halo); }
+.joints polyline { fill: none; stroke-linejoin: round; }
+.joints .joint.root { fill: #fff; stroke: var(--signal); }
+.joints .between { fill: #fff; fill-opacity: 0.85; stroke: var(--signal); cursor: copy; }
+.joints .faint { opacity: 0.3; cursor: pointer; }
+.joints .faint:hover { opacity: 0.9; }
+.joints .faint .root { fill: var(--signal); }
 
 @media (max-width: 1100px) {
   /* The version is in the list beside it, while that is open. */
