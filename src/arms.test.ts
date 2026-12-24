@@ -31,7 +31,7 @@ test('an arm drawn over is a step for that picture alone, read back the same', (
   const record = recordFrom(draft, rows, 'm')
   assert.deepEqual(record.steps, [{ op: 'replace', target: 'arm-variant-wave-left', ...drawn }])
   assert.deepEqual(draftFrom(record, rows), draft)
-  assert.deepEqual(previewFrom(draft, rows, null), { hidden: [], recolor: [], selected: [] })
+  assert.deepEqual(previewFrom(draft, rows, null), { hidden: [], recolor: [], selected: [], chains: {} })
 })
 
 test('a recoloured garment takes its sleeve along: marked before the colour and after an arm drawn over, found anew each time', () => {
