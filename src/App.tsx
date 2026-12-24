@@ -36,10 +36,11 @@ import { armRows, bodyReferences, draftFrom, groundOf, named, pieceRows, preview
 import { HealthSheet } from './HealthSheet'
 import { ExportSheet } from './ExportSheet'
 import { FigureStage } from './FigureStage'
+import { addedStrand, HAIR, hairOf, movedStrand, strandsOf, withHair } from './hair'
 import { changed, redone, RUN_GAP, settled, startOf, throughout, undone } from './history'
 import { current, shownIndex } from './host'
 import type { Held as HeldJoint } from './Joints'
-import { BODY, BodyBones, BonesOverlay, PieceBones } from './Joints'
+import { BODY, BodyBones, BonesOverlay, HairBones, PieceBones } from './Joints'
 import { BonePanel } from './BonePanel'
 import type { Chain, Knot } from './chains'
 import { branched, firstChain, lengthened, moved as movedKnot, shortened, within } from './chains'
@@ -624,7 +625,12 @@ export function App({ host }: { host: StudioHost }) {
   })
 
   /** The package on the stage. */
-  const stagePackage = opened ? (showing === 'trial' && trial ? trial : showing === 'draft' ? opened.base : opened.shown) : null
+  const bound = useMemo(() => {
+    if (!opened || !draft.hair) return opened?.base
+    const playback = withHair(opened.base.playback, draft.hair)
+    return { ...opened.base, playback, manifest: { ...opened.base.manifest, anime25dPlayback: playback } }
+  }, [opened, draft.hair])
+  const stagePackage = opened ? (showing === 'trial' && trial ? trial : showing === 'draft' ? bound! : opened.shown) : null
   const gestures = useMemo(() => stagePackage ? gesturesOf(stagePackage.playback) : { L: [], R: [] }, [stagePackage])
   const held = useMemo(() => heldWith(heldAsked, gestures), [heldAsked, gestures])
   const stops = useMemo(() => tourOf(gestures), [gestures])
@@ -706,9 +712,15 @@ export function App({ host }: { host: StudioHost }) {
   /** The joints that are missing, where they would all be put at once. */
   const missingJoints = tool === 'joint' && opened && size ? restOfSkeleton({ ...skeleton, ...draft.joints }, bodyOf(opened.base.playback, size.exact)) : {}
 
-  const boned = usePieceBones(tool === 'joint' && opened !== null && drawnOf === opened.base.playback && stagePackage?.playback === drawnOf, arms, host, opened?.base.playback, opened?.base.atlasUrl, rows, draft)
+  const boned = usePieceBones(tool === 'joint' && opened !== null && showing === 'draft' && drawnOf === opened.base.playback, arms, host, opened?.base.playback, opened?.base.atlasUrl, rows, draft)
   /** What the bones shown are of: the piece chosen, else the body, else the first piece. */
-  const bonesOf = boned.find(piece => piece.target === selected) ?? (canJoint ? undefined : boned[0])
+  const hair = useMemo(() => (tool === 'joint' && opened
+    ? HAIR.map(role => ({ target: role, name: copy.hair[role], parts: hairOf(opened.base.playback, role, draft.hair) }))
+        .filter(({ parts }) => parts.length > 0)
+        .map(each => ({ ...each, hair: true, layers: each.parts.map(part => part.layer), chains: each.parts.flatMap(part => part.chains), changed: each.parts.some(part => part.changed) }))
+    : []), [tool, opened, draft.hair])
+  const hairHeld = hair.find(each => each.target === selected)
+  const bonesOf = hairHeld ? undefined : boned.find(piece => piece.target === selected) ?? (canJoint ? undefined : boned[0])
   const knot = typeof joint === 'string' ? null : joint
   /** Puts chains in layers of a piece, or back as the player has them (null). */
   const putChains = (put: Readonly<Record<string, readonly Chain[] | null>>) => edit(draft => {
@@ -727,6 +739,24 @@ export function App({ host }: { host: StudioHost }) {
     putChains({ [found.part.layer]: made.chains })
     setJoint(made.knot && { chain: made.knot.chain + found.start, joint: made.knot.joint })
   }
+  /** Binds layers of her hair so, or back as the package has them (null). */
+  const putHair = (put: Readonly<Record<string, readonly Chain[] | null>>) => edit(draft => {
+    const next = { ...draft.hair }
+    for (const [layer, chains] of Object.entries(put)) {
+      if (chains) next[layer] = strandsOf(chains)
+      else delete next[layer]
+    }
+    return { ...draft, hair: Object.keys(next).length > 0 ? next : undefined }
+  })
+  const heldStrand = hairHeld && knot ? within(hairHeld.parts, knot) : null
+  const moreHair = heldStrand && addedStrand(heldStrand.part.chains, heldStrand.knot, opened!.base.playback.layers.find(layer => layer.name === heldStrand.part.layer)!)
+  const moveHair = (at: Knot, point: Point) => {
+    const found = hairHeld && within(hairHeld.parts, at)
+    if (found) putHair({ [found.part.layer]: movedStrand(found.part.chains, found.knot, point) })
+  }
+  const dropHair = heldStrand && heldStrand.part.chains.length > 1
+    ? () => { putHair({ [heldStrand.part.layer]: heldStrand.part.chains.filter((_, index) => index !== heldStrand.knot.chain) }); setJoint(null) }
+    : undefined
   const cutKnot = () => { if (knot && knot.joint > 0) changeBones(knot, (chains, knot) => ({ chains: shortened(chains, knot), knot: null })) }
 
   /** The hands held up that can be moved: on the draft, and on what is saved while the draft is the same. */
@@ -785,7 +815,8 @@ export function App({ host }: { host: StudioHost }) {
           return edit(draft => withChange(draft, chosen.target, { ...now, removed: !now?.removed })), true
         }
         if (tool === 'pick' && chosenAdded) return dropAdded(chosenAdded.target), true
-        if (tool === 'joint' && knot && knot.joint > 0) return cutKnot(), true
+        if (tool === 'joint' && dropHair) return dropHair(), true
+        if (tool === 'joint' && bonesOf && knot && knot.joint > 0) return cutKnot(), true
         return false
       case 'previous': case 'next': {
         const order = listed(rows)
@@ -1051,7 +1082,7 @@ export function App({ host }: { host: StudioHost }) {
                 onMoveAddition={drawing ? dragTo : undefined}
                 onError={fail}
                 onShown={canvas => {
-                  setDrawnOf(stagePackage.playback)
+                  setDrawnOf(showing === 'draft' ? opened.base.playback : stagePackage.playback)
                   // As it was saved: not a draft on it, nor a trial.
                   const id = opened.shown.id
                   try {
@@ -1096,12 +1127,12 @@ export function App({ host }: { host: StudioHost }) {
                           size={size.exact}
                           body={canJoint ? { ...skeleton, ...draft.joints } : {}}
                           moved={new Set(Object.keys(draft.joints ?? {}))}
-                          parts={boned}
-                          chosen={bonesOf?.target ?? BODY}
+                          parts={[...hair, ...boned]}
+                          chosen={hairHeld?.target ?? bonesOf?.target ?? BODY}
                           held={joint}
                           onChoose={chooseBones}
                           onHold={setJoint}
-                          onMove={(joint, point) => (typeof joint === 'string' ? putJoint(joint, point) : changeBones(joint, (chains, knot) => ({ chains: movedKnot(chains, knot, point), knot })))}
+                          onMove={(joint, point) => (typeof joint === 'string' ? putJoint(joint, point) : hairHeld ? moveHair(joint, point) : changeBones(joint, (chains, knot) => ({ chains: movedKnot(chains, knot, point), knot })))}
                           onAdd={knot => changeBones(knot, lengthened)}
                         />
                       )
@@ -1193,12 +1224,26 @@ export function App({ host }: { host: StudioHost }) {
                         playback={opened.base.playback}
                         atlasUrl={opened.base.atlasUrl}
                         body={canJoint}
+                        hair={hair}
                         pieces={boned}
-                        chosen={bonesOf?.target ?? BODY}
+                        chosen={hairHeld?.target ?? bonesOf?.target ?? BODY}
                         onChoose={chooseBones}
                         onDone={() => take('pick')}
                       >
-                        {bonesOf
+                        {hairHeld
+                          ? (
+                              <HairBones
+                                name={hairHeld.name}
+                                strands={hairHeld.chains.length}
+                                held={knot}
+                                changed={hairHeld.changed}
+                                onMore={moreHair ? () => { putHair({ [heldStrand.part.layer]: moreHair.chains }); setJoint({ chain: moreHair.knot.chain + heldStrand.start, joint: moreHair.knot.joint }) } : undefined}
+                                onDrop={dropHair}
+                                onRestore={() => { putHair(Object.fromEntries(hairHeld.layers.map(layer => [layer, null]))); setJoint(null) }}
+                                onShake={shake}
+                              />
+                            )
+                          : bonesOf
                           ? (
                               <PieceBones
                                 name={bonesOf.name}

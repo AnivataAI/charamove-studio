@@ -13,12 +13,14 @@ import { KeptPicture } from './KeptPicture'
 import { GROUPS, Tile } from './PickPanel'
 import { PieceThumb } from './PieceThumb'
 
-export function BonePanel({ host, playback, atlasUrl, body, pieces, chosen, onChoose, onDone, children }: {
+export function BonePanel({ host, playback, atlasUrl, body, hair, pieces, chosen, onChoose, onDone, children }: {
   host: StudioHost
   playback: Playback
   atlasUrl: string
   /** Whether the body's can be put right. */
   body: boolean
+  /** Her hair, front and back, by its layers. */
+  hair: readonly { target: string, name: string, layers: string[], changed: boolean }[]
   pieces: readonly PieceBonesOf[]
   chosen: string
   onChoose: (target: string) => void
@@ -43,7 +45,18 @@ export function BonePanel({ host, playback, atlasUrl, body, pieces, chosen, onCh
           {fresh.length > 0 && <section><h3>{copy.boneFresh}</h3>{fresh.map(tile)}</section>}
           {GROUPS.map(group => {
             const own = pieces.filter(piece => !piece.image && group.roles.includes(piece.row.role))
-            return own.length > 0 && <section key={group.name}><h3>{copy.groups[group.name]}</h3>{own.map(tile)}</section>
+            const locks = group.name === 'head' ? hair : []
+            return own.length + locks.length > 0 && (
+              <section key={group.name}>
+                <h3>{copy.groups[group.name]}</h3>
+                {locks.map(({ target, name, layers, changed }) => (
+                  <Tile key={target} name={name} state={changed ? 'changed' : undefined} chosen={target === chosen} onChoose={() => onChoose(target)}>
+                    <PieceThumb playback={playback} atlasUrl={atlasUrl} layers={layers} />
+                  </Tile>
+                ))}
+                {own.map(tile)}
+              </section>
+            )
           })}
         </nav>
         {children}

@@ -8,6 +8,7 @@ import { useRef, useState } from 'react'
 import { boneCount, moved as movedKnot, MOST_CHAINS, MOST_JOINTS } from './chains'
 import { Button, Link } from './controls'
 import { copy } from './copy'
+import { movedStrand } from './hair'
 
 /** The body's bones, chosen as a piece is. */
 export const BODY = 'body'
@@ -27,6 +28,14 @@ const DRAG_START = 3
 
 const same = (a: Held | null, b: Held) => a !== null && (typeof a === 'string' || typeof b === 'string' ? a === b : a.chain === b.chain && a.joint === b.joint)
 
+/** What has bones over the figure: a piece, or her hair, whose strands stay upright and have no joint between. */
+export interface BonedPart {
+  target: string
+  name: string
+  chains: readonly Chain[]
+  hair?: boolean
+}
+
 /** Every bone over the figure: those of what is chosen to be dragged, the rest faint, to be chosen. */
 export function BonesOverlay({ size, body, moved, parts, chosen, held, onChoose, onHold, onMove, onAdd }: {
   /** The package canvas's size. */
@@ -35,7 +44,7 @@ export function BonesOverlay({ size, body, moved, parts, chosen, held, onChoose,
   body: Record<string, Point>
   /** Those put elsewhere in the draft. */
   moved: ReadonlySet<string>
-  parts: readonly { target: string, name: string, chains: readonly Chain[] }[]
+  parts: readonly BonedPart[]
   /** A piece's target, or `BODY`. */
   chosen: string
   held: Held | null
@@ -119,7 +128,7 @@ export function BonesOverlay({ size, body, moved, parts, chosen, held, onChoose,
       </g>
       {[...parts].sort((a, b) => Number(a.target === chosen) - Number(b.target === chosen)).map(part => {
         const own = part.target === chosen
-        const chains = own && dragging && typeof dragging.joint !== 'string' ? movedKnot(part.chains, dragging.joint, dragging.point) : part.chains
+        const chains = own && dragging && typeof dragging.joint !== 'string' ? (part.hair ? movedAmong(part.chains, dragging.joint, dragging.point) : movedKnot(part.chains, dragging.joint, dragging.point)) : part.chains
         const at = own && held && typeof held !== 'string' ? chains[held.chain]?.[held.joint] : undefined
         return (
           <g key={part.target} className={own ? undefined : 'faint'} onPointerDown={own ? undefined : event => { if (event.button === 0) onChoose(part.target) }}>
@@ -129,7 +138,7 @@ export function BonesOverlay({ size, body, moved, parts, chosen, held, onChoose,
             )))}
             {!own && chains.map((each, index) => <circle key={index} cx={each[0][0]} cy={each[0][1]} r={radius * 0.6} className="root" />)}
             {at && halo(at)}
-            {own && !dragging && chains.map((each, chain) => each.length < MOST_JOINTS && each.slice(1).map(([x, y], index) => (
+            {own && !part.hair && !dragging && chains.map((each, chain) => each.length < MOST_JOINTS && each.slice(1).map(([x, y], index) => (
               Math.hypot(x - each[index][0], y - each[index][1]) > radius * 4 && (
                 <circle key={`${chain} ${index}`} cx={(x + each[index][0]) / 2} cy={(y + each[index][1]) / 2} r={radius * 0.5} className="between" strokeWidth={radius * 0.24} onClick={() => onAdd({ chain, joint: index })}>
                   <title>{copy.boneInsert}</title>
@@ -140,7 +149,7 @@ export function BonesOverlay({ size, body, moved, parts, chosen, held, onChoose,
               // Of joints at one place the first is the one taken: they move together.
               index === 0 && chains.slice(0, chain).some(other => Math.hypot(other[0][0] - point[0], other[0][1] - point[1]) < 1)
                 ? null
-                : joint({ chain, joint: index }, `${chain}-${index}`, point, index === 0 ? copy.boneRoot : copy.boneJoint(index), index === 0 ? ' root' : '', index === 0 ? radius : radius * 0.8)
+                : joint({ chain, joint: index }, `${chain}-${index}`, point, part.hair ? (index === 0 ? copy.hairRoot : copy.hairTip) : index === 0 ? copy.boneRoot : copy.boneJoint(index), index === 0 ? ' root' : '', index === 0 ? radius : radius * 0.8)
             )))}
           </g>
         )
@@ -148,6 +157,44 @@ export function BonesOverlay({ size, body, moved, parts, chosen, held, onChoose,
       {inBody && heldBody && halo(heldBody)}
       {inBody && Object.entries(joints).map(([name, point]) => joint(name, name, point, copy.jointName(name), moved.has(name) ? ' moved' : '', radius))}
     </svg>
+  )
+}
+
+/** A strand as it is dragged: its layer's neighbours hold it once it is let go. */
+const movedAmong = (chains: readonly Chain[], knot: Knot, point: Point) => {
+  const [moved] = movedStrand([chains[knot.chain]], { chain: 0, joint: knot.joint }, point)
+  return chains.map((each, index) => (index === knot.chain ? moved : each))
+}
+
+/** Her hair's strands, beside the figure. */
+export function HairBones({ name, strands, held, changed, onMore, onDrop, onRestore, onShake }: {
+  name: string
+  strands: number
+  held: Knot | null
+  changed: boolean
+  /** Puts one more by the one held; none with no room for it. */
+  onMore: (() => void) | undefined
+  /** Takes the one held away; none for the last of its layer. */
+  onDrop: (() => void) | undefined
+  onRestore: () => void
+  onShake: () => void
+}) {
+  return (
+    <BonesEditor name={name} aside={changed && <Link onClick={onRestore}>{copy.hairRestore}</Link>} says={copy.hairHow}>
+      <p className="bone-count">{copy.hairCount(strands)}</p>
+      <div className="bone-acts">
+        <Button disabled={!onMore} onClick={() => onMore?.()}>{copy.hairMore}</Button>
+        <Button tip={copy.shakeTip} onClick={onShake}>{copy.shake}</Button>
+      </div>
+      {held
+        ? (
+            <div className="bone-held">
+              <b>{held.joint === 0 ? copy.hairRoot : copy.hairTip}</b>
+              {onDrop && <Link onClick={onDrop}>{copy.hairDrop}</Link>}
+            </div>
+          )
+        : <p className="hint">{copy.boneTake}</p>}
+    </BonesEditor>
   )
 }
 

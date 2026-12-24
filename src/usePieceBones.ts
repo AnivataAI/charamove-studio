@@ -73,19 +73,18 @@ export function usePieceBones(on: boolean, stage: RefObject<Boned | null>, host:
     }
   }, [on, host, playback, atlasUrl, pieces])
 
-  /** What the player swings each layer by, as the package has it. */
-  const [own, setOwn] = useState<ReadonlyMap<string, readonly Chain[]> | null>(null)
+  /** What the player swings each layer by, as the package `of` has it: asked once, as the stage tells nothing while it takes a package in. */
+  const [asked, setAsked] = useState<{ of: Playback, own: ReadonlyMap<string, readonly Chain[]> } | null>(null)
   useEffect(() => {
-    if (!on) return setOwn(null)
-    const found = new Map<string, readonly Chain[]>()
-    for (const { row } of pieces) {
-      for (const layer of row?.layers ?? []) {
-        const chains = stage.current?.partChains(layer)
-        if (chains) found.set(layer, kept(chains.rest))
-      }
+    if (!on || !playback || asked?.of === playback) return
+    const own = new Map<string, readonly Chain[]>()
+    for (const { name } of playback.layers) {
+      const chains = stage.current?.partChains(name)
+      if (chains) own.set(name, kept(chains.rest))
     }
-    setOwn(found)
-  }, [on, stage, pieces])
+    setAsked({ of: playback, own })
+  }, [on, stage, playback, asked])
+  const own = asked && asked.of === playback ? asked.own : null
 
   return useMemo(() => (!on || !playback || !own ? [] : pieces.map(({ key, target, row, picture }): PieceBonesOf => {
     const points = read.get(key) ?? []
