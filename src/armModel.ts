@@ -16,6 +16,9 @@ export interface ArmModel {
   cuff?: number
   bare?: unknown
   bareShift?: number
+  radius?: readonly number[]
+  /** How far off its bone the raised forearm's sleeve is drawn, one for each ring of it. */
+  foreShift?: readonly number[]
   restFore?: number
   restCuff?: number
   cuffFrom?: number
@@ -68,13 +71,34 @@ function seenBone(a: P3, b: P3) {
   }
 }
 
-/** What was measured off the raised forearm's bone stays where it is drawn. */
+/** How far off `share` of the way is on the line through `points` (how far along, how far off), past its ends as at them. */
+function offAt(points: readonly (readonly [number, number])[], share: number): number {
+  for (let index = 1; index < points.length; index += 1) {
+    const [[a, from], [b, to]] = [points[index - 1], points[index]]
+    if (share < b) return share <= a ? from : from + (to - from) * ((share - a) / (b - a))
+  }
+  return points.at(-1)?.[1] ?? 0
+}
+
+/** What was measured off the raised forearm's bone stays where it is drawn: its sleeve's end, its bare skin, its sleeve. */
 function measuredRaised(model: ArmModel, was: Joints, is: Joints) {
   const [from, to] = [seenBone(was.e, was.w), seenBone(is.e, is.w)]
   const { cuff } = model
   if (!from || !to || cuff === undefined || same(was, is, ['e', 'w'])) return
-  model.cuff = clamp(to.place(from.at(cuff))[1], 0, MOST_ALONG)
+  // Off the bone a sleeve is worn less as the forearm turns toward the viewer: how much of its length the picture has.
+  const flat = ({ e, w }: Joints) => across(e, w) / lengthOf(e, w)
+  const ends = clamp(to.place(from.off(cuff, (model.foreShift?.at(-1) ?? 0) * flat(was)))[1], 0, MOST_ALONG)
+  model.cuff = ends
   if (model.bare !== undefined && model.bareShift !== undefined) model.bareShift = to.place(from.off((cuff + 1) / 2, model.bareShift))[0]
+  if (!model.radius || !model.foreShift) return
+  const widths = model.radius.length
+  const along = (index: number) => 2 * ((Math.floor(widths / 2) + index) / Math.max(1, widths - 1)) - 1
+  const drawn = [[0, 0], ...model.foreShift.map((shift, index) => [along(index) * cuff, shift * flat(was)])].map(([share, off]) => {
+    const [aside, down] = to.place(from.off(share, off))
+    return [down, aside] as const
+  })
+  // (The elbow's own, the first, is none.)
+  model.foreShift = model.foreShift.map((shift, index) => index ? offAt(drawn, along(index) * ends) / flat(is) : shift)
 }
 
 /** The same of the hanging arm: a standing figure's cuff, and how far the drawn arm reaches either side of its bones. */
@@ -136,6 +160,6 @@ export function withJoint<M extends ArmModel>(was: M, pose: 'rest' | 'raised', j
   measuredHanging(model, rest, hangs)
   model.rest = { ...was.rest, ...written(hangs) }
   model.raised = { ...was.raised, ...written(lifts) }
-  const held = [hangs, lifts].flatMap(({ s, e, w }) => [...s, ...e, ...w]).concat(model.upper, model.fore, model.restFore ?? 0, model.bareShift ?? 0, ...(model.restReach ?? []).flatMap(sides => sides ?? []))
+  const held = [hangs, lifts].flatMap(({ s, e, w }) => [...s, ...e, ...w]).concat(model.upper, model.fore, model.restFore ?? 0, model.bareShift ?? 0, ...(model.foreShift ?? []), ...(model.restReach ?? []).flatMap(sides => sides ?? []))
   return held.every(value => Number.isFinite(value) && Math.abs(value) <= FURTHEST) ? model : null
 }
