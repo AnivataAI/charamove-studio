@@ -1,4 +1,17 @@
-// The studio's icons: one size, one line. Only where a word would not fit or is there beside it.
+// The studio's icons: one line, on a square of 24. Only where a word would not fit or is there beside or
+// under it.
+
+/*!
+ * The hand, wind, colour, redraw and arm icons are from Lucide (https://lucide.dev), ISC License.
+ * Copyright (c) Lucide Contributors.
+ * Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is
+ * hereby granted, provided that the above copyright notice and this permission notice appear in all copies.
+ * THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE
+ * INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ * ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE,
+ * DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
+ * CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+ */
 
 const PATHS = {
   pick: <><path d="M4 7h9M17 7h3M4 17h3M11 17h9" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="17" r="2" /></>,
@@ -10,13 +23,32 @@ const PATHS = {
   close: <path d="M6 6l12 12M18 6L6 18" />,
   undo: <path d="M8 5L4 9l4 4M4 9h10a6 6 0 010 12h-3" />,
   redo: <path d="M16 5l4 4-4 4M20 9H10a6 6 0 000 12h3" />,
+  // What she is looked at with.
+  head: <><circle cx="12" cy="8.5" r="5.5" /><path d="M3 17c4.5 4.5 13.5 4.5 18 0M21 17l-.4 4M21 17l-4 .4" /></>,
+  hand: <path d="M18 11V6a2 2 0 00-4 0M14 10V4a2 2 0 00-4 0v2M10 10.5V6a2 2 0 00-4 0v8M18 8a2 2 0 114 0v6a8 8 0 01-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 012.83-2.82L7 15" />,
+  face: <><circle cx="12" cy="12" r="9" /><path d="M8 14c1.5 3 6.5 3 8 0M9 9v.01M15 9v.01" /></>,
+  mouth: <path d="M2.5 12c3-4 6-5.5 9.5-3.5 3.5-2 6.5-.5 9.5 3.5-3 4.5-6 6-9.5 6s-6.5-1.5-9.5-6zM7 12c3 1.8 7 1.8 10 0" />,
+  light: <><circle cx="12" cy="12" r="4" /><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4" /></>,
+  wind: <path d="M17.7 7.7a2.5 2.5 0 111.8 4.3H2M9.6 4.6A2 2 0 1111 8H2M12.6 19.4A2 2 0 1014 16H2" />,
+  shake: <><circle cx="12" cy="6" r="2.5" /><path d="M12 8.5v6M12 14.5l-3 6M12 14.5l3 6M5 8l-3 3.5L5 15M19 8l3 3.5-3 3.5" /></>,
+  tour: <path d="M3 5h12M3 11h7M3 17h7M14 11l7 4.5-7 4.5z" />,
+  rest: <path d="M4 12a8 8 0 108-8 8 8 0 00-6 2.7L4 9M4 4v5h5" />,
+  // What is changed of a piece.
+  colour: <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 011.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2zM13.5 6.5v.01M17.5 10.5v.01M8.5 7.5v.01M6.5 12.5v.01" />,
+  motion: <><path d="M4 3h16M12 3l4 10.5" /><circle cx="17.2" cy="17" r="3.5" /></>,
+  order: <path d="M12 3l9 5-9 5-9-5zM3 13l9 5 9-5" />,
+  redraw: <path d="M18.37 2.63L14 7l-1.59-1.59a2 2 0 00-2.82 0L8 7l9 9 1.59-1.59a2 2 0 000-2.82L17 10l4.37-4.37a2.12 2.12 0 10-3-3zM9 8c-2 3-4 3.5-7 4l8 10c2-1 6-5 6-7" />,
+  arm: <path d="M12.409 13.017A5 5 0 0122 15c0 3.866-4 7-9 7-4.077 0-8.153-.82-10.371-2.462-.426-.316-.631-.832-.62-1.362C2.118 12.723 2.627 2 10 2a3 3 0 013 3 2 2 0 01-2 2c-1.105 0-1.64-.444-2-1M15 14a5 5 0 00-7.584 2" />,
+  place: <path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3" />,
+  worn: <><path d="M12 21c-4-4.5-6.5-7.7-6.5-11a6.5 6.5 0 0113 0c0 3.3-2.5 6.5-6.5 11z" /><circle cx="12" cy="10" r="2.3" /></>,
+  kind: <path d="M3 4h8.5L21 13.5 13.5 21 3 11.5zM7.5 8.5v.01" />,
 }
 
 export type IconName = keyof typeof PATHS
 
-export function Icon({ name }: { name: IconName }) {
+export function Icon({ name, size = 20 }: { name: IconName, size?: number }) {
   return (
-    <svg aria-hidden width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" style={{ flex: 'none' }}>
+    <svg aria-hidden width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" style={{ flex: 'none' }}>
       {PATHS[name]}
     </svg>
   )

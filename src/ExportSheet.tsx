@@ -14,6 +14,7 @@ import { Button, Field, Segments } from './controls'
 import { copy } from './copy'
 import { ALL_FRAMES, CLIP_GROUPS, clipsOf, RATES, sizeOfFrames, WIDTHS } from './frames'
 import { isAtRest } from './looking'
+import { heldSaid } from './names'
 import { Sheet } from './Sheet'
 import { drawStill } from './still'
 
@@ -21,18 +22,6 @@ const CANCELLED = 'export-cancelled'
 
 function canvasOf(playback: Playback): { width: number, height: number } {
   return (playback as unknown as { pixelCanvas: { width: number, height: number } }).pixelCanvas
-}
-
-/** What is not as she stands, said: "Tilt left, Smile". */
-function poseSaid({ pose, headYaw, gesture, hand, face, mouth, wind, light }: Held): string {
-  return [
-    pose !== 'rest' ? copy.poses[pose] : headYaw !== 0 ? copy.turn : null,
-    gesture !== 'rest' ? `${copy.gestures[gesture]}${hand === 'both' ? '' : ` ${copy.hands[hand]}`}` : null,
-    face !== 'rest' ? copy.faces[face] : null,
-    mouth !== 'rest' ? `${copy.mouthName} ${mouth.toUpperCase()}` : null,
-    wind ? copy.wind : null,
-    light !== 'off' ? copy.lit(copy.lights[light]) : null,
-  ].filter(Boolean).join(copy.comma)
 }
 
 /** The package exported. */
@@ -156,7 +145,7 @@ export function ExportSheet({ host, name, target, held, version, dirty, onSave, 
     <Sheet title={copy.exportTitle(name)} onClose={onClose} onEnter={nothing ? undefined : () => run(false)}>
       <div className="export-what">
         <Segments name={copy.exportWhat} value={what} choices={[{ value: 'package', name: copy.exportPackage }, { value: 'engine', name: copy.exportEngine }, { value: 'picture', name: copy.exportPicture }]} onPick={setWhat} />
-        <p className="hint">{what === 'package' ? copy.exportPackageHow : what === 'engine' ? copy.exportEngineHow : copy.exportPictureHow(isAtRest(held) ? null : poseSaid(held))}</p>
+        <p className="hint">{what === 'package' ? copy.exportPackageHow : what === 'engine' ? copy.exportEngineHow : copy.exportPictureHow(isAtRest(held) ? null : heldSaid(held))}</p>
         {what === 'engine' && (
           <>
             <Field name={copy.exportFormat}>

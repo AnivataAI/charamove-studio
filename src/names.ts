@@ -1,7 +1,9 @@
 // What a piece is called on the screen.
 
 import type { PieceRow } from './edits'
+import type { Head, Held } from './looking'
 import { copy } from './copy'
+import { isTurned, posesOf } from './looking'
 
 export function rowName(row: PieceRow): string {
   if (row.role === 'handwear') return copy.armName(row.side!)
@@ -13,4 +15,27 @@ export function rowName(row: PieceRow): string {
 export function layerWord(row: PieceRow, index: number): string {
   const arm = row.arms?.[index]
   return arm ? `${copy.gestures[arm.gesture] ?? arm.gesture}${arm.hand ? copy.handAlone : ''}` : copy.layerOf(index + 1)
+}
+
+/** How her head is held, said; null when it is straight. */
+export function headSaid(head: Head): string | null {
+  return isTurned(head) ? posesOf(head).map(pose => copy.poses[pose]).join(copy.comma) || copy.slightly : null
+}
+
+/** What her hands do, said; null when they hang. */
+export function handsSaid({ gesture, hand }: Held): string | null {
+  return gesture === 'rest' ? null : `${copy.gestures[gesture]}${copy.comma}${copy.hands[hand]}`
+}
+
+/** What of her is not as she stands, said: "Tilt left, Smile". */
+export function heldSaid(held: Held): string {
+  const { face, mouth, wind, light } = held
+  return [
+    headSaid(held),
+    handsSaid(held),
+    face !== 'rest' ? copy.faces[face] : null,
+    mouth !== 'rest' ? `${copy.mouthName} ${mouth.toUpperCase()}` : null,
+    wind ? copy.wind : null,
+    light !== 'off' ? copy.lit(copy.lights[light]) : null,
+  ].filter(Boolean).join(copy.comma)
 }

@@ -86,6 +86,13 @@ export function outOfSight(playback: Playback, held: Pick<Held, 'gesture' | 'han
   return gestures.some(({ armVariant }) => armVariant?.model) ? 'below' : 'away'
 }
 
+/** The gesture that shows what is worn as `mount` on a hand, and the hand: the first it was drawn with a model of the arm for. */
+export function raisedFor(playback: Playback, mount: string): Pick<Held, 'gesture' | 'hand'> | null {
+  const side = sideOf(mount)
+  const up = playback.layers.find(each => each.role === 'arm-variant' && each.side === side && each.armVariant?.model)
+  return side && up ? { gesture: up.armVariant!.gesture as Held['gesture'], hand: side } : null
+}
+
 /** How a piece looks on the picture: where its picture's middle is, and how far it is turned (degrees). */
 export interface Look {
   at: Point

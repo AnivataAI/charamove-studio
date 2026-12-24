@@ -1,10 +1,10 @@
 // The controls every screen is made of. Their looks are in studio.css; nothing here knows figures.
 
-import type { CSSProperties, ReactNode } from 'react'
+import type { CSSProperties, KeyboardEvent, ReactNode } from 'react'
 import type { Rgb } from './colour'
 import type { IconName } from './Icon'
 import type { Command } from './keys'
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { css, hueRamp, turned } from './colour'
 import { copy } from './copy'
 import { Icon } from './Icon'
@@ -19,12 +19,14 @@ export function Caps({ command }: { command: Named }) {
 }
 
 /** Shown when the pointer rests on what it is in, or the keyboard comes to it. */
-export function Tip({ text, command, at = 'end' }: { text: string, command?: Named, at?: 'end' | 'start' | 'middle' | 'beside' }) {
+export function Tip({ text, command, at = 'end' }: { text: string, command?: Named, at?: 'end' | 'start' | 'middle' | 'beside' | 'above' }) {
   return <span className={`tip ${at}`} role="tooltip">{text}{command && <Caps command={command} />}</span>
 }
 
-export function Button({ children, main, quiet, busy, wide, disabled, tip, command, enter, tipAt, onClick }: {
+export function Button({ children, name, main, quiet, busy, wide, disabled, tip, command, enter, tipAt, onClick }: {
   children: ReactNode
+  /** What it is called, when its words alone do not say what it is for. */
+  name?: string
   /** The screen's one main action. */
   main?: boolean
   quiet?: boolean
@@ -35,15 +37,50 @@ export function Button({ children, main, quiet, busy, wide, disabled, tip, comma
   command?: Named
   /** Return does it too: said on the button itself. */
   enter?: boolean
-  tipAt?: 'end' | 'start' | 'middle'
+  tipAt?: 'end' | 'start' | 'middle' | 'above'
   onClick: () => void
 }) {
   return (
-    <button type="button" className={`button${main ? ' main' : ''}${quiet ? ' quiet' : ''}${wide ? ' wide' : ''}`} disabled={disabled || busy} aria-busy={busy} onClick={onClick}>
+    <button type="button" className={`button${main ? ' main' : ''}${quiet ? ' quiet' : ''}${wide ? ' wide' : ''}`} aria-label={name} disabled={disabled || busy} aria-busy={busy} onClick={onClick}>
       {busy && <span className="spin" aria-hidden />}
       {children}
       {enter && !busy && <span className="return" aria-hidden>{keyCaps('done', mac)}</span>}
       {tip && <Tip text={tip} command={command} at={tipAt} />}
+    </button>
+  )
+}
+
+/** On for as long as it is held down, by the pointer or with Space or Return. */
+export function HoldButton({ children, held, disabled, tip, onHold }: { children: ReactNode, held: boolean, disabled: boolean, tip: string, onHold: (held: boolean) => void }) {
+  const told = useRef(onHold)
+  told.current = onHold
+  // Taken away or put out of use under the finger, it is let go of.
+  useEffect(() => () => told.current(false), [disabled])
+  const isKey = (event: KeyboardEvent) => event.key === ' ' || event.key === 'Enter'
+  return (
+    <button
+      type="button"
+      className="button quiet hold"
+      aria-pressed={held}
+      disabled={disabled}
+      onPointerDown={event => {
+        if (event.button !== 0) return
+        event.currentTarget.setPointerCapture(event.pointerId)
+        onHold(true)
+      }}
+      onPointerUp={() => onHold(false)}
+      onLostPointerCapture={() => onHold(false)}
+      onKeyDown={event => {
+        // Another key with it is a shortcut: its letting go may not be told.
+        if (!isKey(event)) return onHold(false)
+        event.preventDefault()
+        if (!event.repeat) onHold(true)
+      }}
+      onKeyUp={event => { if (isKey(event)) onHold(false) }}
+      onBlur={() => onHold(false)}
+    >
+      {children}
+      <Tip text={tip} />
     </button>
   )
 }
@@ -65,8 +102,8 @@ export function IconButton({ icon, name, command, disabled, pressed, tipAt, onCl
   )
 }
 
-export function Link({ children, disabled, onClick }: { children: ReactNode, disabled?: boolean, onClick: () => void }) {
-  return <button type="button" className="link" disabled={disabled} onClick={onClick}>{children}</button>
+export function Link({ children, name, disabled, onClick }: { children: ReactNode, name?: string, disabled?: boolean, onClick: () => void }) {
+  return <button type="button" className="link" aria-label={name} disabled={disabled} onClick={onClick}>{children}</button>
 }
 
 export interface Choice<T extends string> {
@@ -76,6 +113,8 @@ export interface Choice<T extends string> {
   command?: Named
   disabled?: boolean
   busy?: boolean
+  /** Something is changed in it: a dot, and this said. */
+  changed?: string
 }
 
 /** A segment's padding, both sides, as studio.css gives it. */
@@ -114,6 +153,7 @@ export function Segments<T extends string>({ name, value, choices, onPick }: { n
             {choice.busy && <span className="spin" aria-hidden />}
             {choice.name}
           </span>
+          {choice.changed && <i className="dot change" role="img" aria-label={choice.changed} />}
           {choice.tip && <Tip text={choice.tip} command={choice.command} at="middle" />}
         </button>
       ))}
@@ -125,23 +165,33 @@ export function Segments<T extends string>({ name, value, choices, onPick }: { n
 const at = (share: number) => `calc(8px + (100% - 16px) * ${share.toFixed(4)})`
 
 /** A slider's track alone. `middle`: it goes both ways from its middle, which is marked. */
-export function Track({ name, value, min, max, step = 1, middle, disabled, onChange }: {
+/** `snap`: dragged this near 0, it is at 0; the arrow keys go on from there. */
+export function Track({ name, value, min, max, step = 1, middle, snap = 0, disabled, onChange }: {
   name: string
   value: number
   min: number
   max: number
   step?: number
   middle?: boolean
+  snap?: number
   disabled?: boolean
   onChange: (value: number) => void
 }) {
+  const byKey = useRef(false)
   const share = Math.min(1, Math.max(0, (value - min) / (max - min)))
   const [from, to] = middle ? [Math.min(share, 0.5), Math.max(share, 0.5)] : [0, share]
   return (
     <span className="track">
       <i className="fill" style={middle ? { left: at(from), width: `calc((100% - 16px) * ${(to - from).toFixed(4)})` } : { left: 0, width: at(to) }} />
       {middle && <i className="middle" />}
-      <input type="range" aria-label={name} min={min} max={max} step={step} value={value} disabled={disabled} onChange={event => onChange(Number(event.target.value))} />
+      <input type="range" aria-label={name} min={min} max={max} step={step} value={value} disabled={disabled}
+        onKeyDown={() => { byKey.current = true }}
+        onPointerDown={() => { byKey.current = false }}
+        onChange={event => {
+          const read = Number(event.target.value)
+          onChange(!byKey.current && Math.abs(read) < snap ? 0 : read)
+        }}
+      />
     </span>
   )
 }
@@ -202,11 +252,11 @@ export function Select({ name, value, onChange, children }: { name: string, valu
   )
 }
 
-/** A labelled part of a panel; `aside`: a word or a link at its right. */
-export function Field({ name, aside, children }: { name: string, aside?: ReactNode, children: ReactNode }) {
+/** A labelled part of a panel; `aside`: a word or a link at its right. `inline`: what it holds goes on the line of its name. */
+export function Field({ name, icon, inline, aside, children }: { name: string, icon?: IconName, inline?: boolean, aside?: ReactNode, children: ReactNode }) {
   return (
-    <div className="field">
-      <div className="title"><b>{name}</b>{typeof aside === 'string' ? <span>{aside}</span> : aside}</div>
+    <div className={inline ? 'field inline' : 'field'}>
+      <div className="title">{icon && <Icon name={icon} size={16} />}<b>{name}</b>{typeof aside === 'string' ? <span>{aside}</span> : aside}</div>
       {children}
     </div>
   )
