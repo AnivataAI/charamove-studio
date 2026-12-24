@@ -55,9 +55,13 @@ export function automaticChains(playback: Playback, row: PieceRow, points: reado
   })
 }
 
-/** The first chain of a piece that has none: from where it hangs to its far end. */
+/** The first chain of a piece that has none: from where it hangs, or its top, to its far end. */
 export function firstChain(row: PieceRow, points: readonly Point[]): Chain[] {
-  const root = row.motion?.anchor ?? row.hangsFrom
+  if (points.length === 0) return []
+  // Its rectangle may reach higher than what is drawn in it: from the middle of its highest row.
+  const top = Math.min(...points.map(([, y]) => y))
+  const across = points.filter(([, y]) => y === top).map(([x]) => x)
+  const root: Point = row.motion?.anchor ?? [half((Math.min(...across) + Math.max(...across)) / 2), half(top)]
   const tip = farthest(points, point => far(point, root))
   return tip ? [straight(root, tip, 3)] : []
 }

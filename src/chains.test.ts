@@ -37,5 +37,5 @@ test('what hangs is one bone from where it hangs, a still piece has none until o
   const motion = { motion: 'dangle', anchor: [0, 0], bone: 'head', material: 'metal', stiffness: 0.5, weight: 0.5 } as const
   assert.deepEqual(automaticChains(playback, { ...row, motion: { ...motion, anchor: [0, 0] } }, CROSS), [[[0, 0], [0, 20]]])
   assert.deepEqual(automaticChains(playback, row, CROSS), [])
-  assert.equal(firstChain(row, CROSS)[0].length, 4)
+  assert.deepEqual(firstChain({ ...row, hangsFrom: [0, -50] }, CROSS.map(([x, y]) => [x, y + 5])), [[[0, 5], [0, 11.5], [0, 18.5], [0, 25]]])
 })
