@@ -1,5 +1,5 @@
-// The studio's one window: the figures on the left, the figure in the middle with its tools, what the
-// tool changes on the right. Every change is previewed at once and saved as one edit record on the
+// The studio's one window: the figures on the left, the figure in the middle, the four
+// tools and what each changes on the right. Every change is previewed at once and saved as one edit record on the
 // figure's base.
 
 import type { BrushTool } from './Brush'
