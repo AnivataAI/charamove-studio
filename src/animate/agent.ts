@@ -271,7 +271,7 @@ export class Agent {
     // It may take the user from the film.
     if (!(await this.bench.free(HELD))) throw new NotDone('busy', MOVING)
     refuseCut(by.signal)
-    return this.her.open(figure, by)
+    return this.her.open(figure, by, () => this.bench.free(HELD))
   }
 
   private async look({ at, from, to, count = 12, view = 'whole', size = 1200 }: { at?: number[], from?: number, to?: number, count?: number, view?: 'whole' | 'her' | 'face', size?: number }): Promise<Done> {

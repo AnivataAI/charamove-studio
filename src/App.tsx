@@ -689,7 +689,7 @@ export function App({ host, desk, shown: onScreen, covered, switcher, agents, on
       draft,
       playback: opened.base.playback,
     },
-    busy: other => (busy !== null || dragged !== null ? 'moving' : sheet !== null ? 'under-a-sheet' : strokes.past.length > 0 && (other || tool === 'brush') ? 'painting' : null),
+    busy: other => (busy !== null || dragged !== null ? 'moving' : sheet !== null ? 'under-a-sheet' : strokes.present.length > 0 && (other || tool === 'brush') ? 'painting' : null),
     open: async (figure, signal) => {
       setBusy('working')
       try {

@@ -116,14 +116,16 @@ export class AgentFigure {
     }
   }
 
-  async open(figure: Figure, by: By): Promise<Done> {
+  /** `free`: whether the user can be taken from the film, where they may have begun to move something meanwhile. */
+  async open(figure: Figure, by: By, free: () => Promise<boolean>): Promise<Done> {
     const hands = this.desk?.hands
     if (!hands) throw new NotDone('busy', 'The studio is still opening. Try again in a few seconds.')
     const other = this.opened?.key !== figure.key
     await this.free(by, other)
     if (other) await hands.open(figure, by.signal)
+    const away = await free()
     refuseCut(by)
-    this.desk!.onShow()
+    if (away) this.desk!.onShow()
     return { data: { key: figure.key, source_name: this.out().out.name, ...await this.told() } }
   }
 

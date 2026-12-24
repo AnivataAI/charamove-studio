@@ -358,7 +358,10 @@ impl Library {
 
     /// The same for an AI to look at, on a shelf of its own: the trial the user has on the screen stays.
     pub fn look_record(&self, key: &str, shown: &str, record: &EditRecord) -> Result<Tried, String> {
-        self.still(key, shown)?;
+        // One of this computer's has its versions from here alone.
+        if self.away(key).is_some() {
+            self.still(key, shown)?;
+        }
         self.try_on("looks", key, record)
     }
 
