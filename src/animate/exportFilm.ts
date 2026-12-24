@@ -1,0 +1,149 @@
+// A film written as an MP4: every frame drawn in turn by a figure of its own (figureRun.ts), so it
+// is the same whatever the page showed, and written to the file as it comes.
+
+import type { StudioHost } from '../host.ts'
+import type { Film } from './document.ts'
+import type { FigureRun } from './figureRun.ts'
+import type { Pictures } from './compose.ts'
+import type { Sounds } from './sounds.ts'
+import { AudioBufferSource, EncodedPacket, EncodedVideoPacketSource, Mp4OutputFormat, Output, StreamTarget } from 'mediabunny'
+import { compose } from './compose.ts'
+import { mixed, RATE } from './sounds.ts'
+
+/** What went wrong, for the page to say in its own words. */
+export class ExportFailed extends Error {}
+
+/** So long (ms) without a frame is told of as stuck. */
+const STUCK = 30000
+
+const AUDIO_BITRATE = 192e3
+
+/** Turns until the page has had a go at everything else; not slowed in a window that is covered. */
+const turns: (() => void)[] = []
+let channel: MessageChannel | null = null
+export const breathe = () => new Promise<void>(resolve => {
+  if (!channel) {
+    channel = new MessageChannel()
+    channel.port1.onmessage = () => turns.shift()?.()
+  }
+  turns.push(resolve)
+  channel.port2.postMessage(0)
+})
+
+/** Bits a second for a picture so large: 1080p at 30 frames gets 12 Mbit/s. */
+const bitrateOf = ({ width, height, fps }: Film['frame']) => Math.round(Math.min(60e6, Math.max(2e6, width * height * fps * 0.19)))
+
+/** The H.264 level that holds such a picture. */
+function codecOf({ width, height, fps }: Film['frame']): string {
+  const [blocks, rate] = [Math.ceil(width / 16) * Math.ceil(height / 16), Math.ceil(width / 16) * Math.ceil(height / 16) * fps]
+  return `avc1.6400${blocks <= 8192 && rate <= 245760 ? '28' : blocks <= 8704 && rate <= 522240 ? '2a' : '33'}`
+}
+
+export async function exportFilm({ host, film, run, pictures, sounds, dir, name, signal, onProgress }: {
+  host: Pick<StudioHost, 'beginFile' | 'writeFile' | 'endFile'>
+  film: Film
+  /** Hers alone while it goes on; null for a film without a figure. */
+  run: FigureRun | null
+  pictures: Pictures
+  sounds: Sounds
+  dir: string
+  name: string
+  signal: AbortSignal
+  onProgress: (share: number) => void
+}): Promise<string> {
+  const { frame } = film
+  const count = Math.max(1, Math.round(film.seconds * frame.fps))
+  const canvas = document.createElement('canvas')
+  canvas.width = frame.width
+  canvas.height = frame.height
+  const context = canvas.getContext('2d', { alpha: false })!
+  const config: VideoEncoderConfig = { codec: codecOf(frame), width: frame.width, height: frame.height, bitrate: bitrateOf(frame), framerate: frame.fps, avc: { format: 'avc' } }
+  if (typeof VideoEncoder === 'undefined' || !(await VideoEncoder.isConfigSupported(config).catch(() => null))?.supported) throw new ExportFailed('no-encoder')
+  const heard = await mixed(film, sounds)
+  const aac = { codec: 'mp4a.40.2', sampleRate: RATE, numberOfChannels: 2, bitrate: AUDIO_BITRATE }
+  if (heard && (typeof AudioEncoder === 'undefined' || !(await AudioEncoder.isConfigSupported(aac).catch(() => null))?.supported)) throw new ExportFailed('no-sound-encoder')
+  if (signal.aborted) throw new ExportFailed('stopped')
+
+  const session = await host.beginFile(dir, name, 'mp4')
+  let kept = false
+  const output = new Output({
+    format: new Mp4OutputFormat({ fastStart: false }),
+    target: new StreamTarget(new WritableStream({ write: ({ data, position }) => host.writeFile(session, position, data) }), { chunked: true, chunkSize: 4 << 20 }),
+  })
+  let failed: unknown = null
+  const adding: Promise<void>[] = []
+  let last = performance.now()
+  const video = new EncodedVideoPacketSource('avc')
+  const encoder = new VideoEncoder({
+    output(chunk, about) {
+      last = performance.now()
+      // WebKit encodes in the narrow range and says it did not: players would show it washed out.
+      if (about?.decoderConfig) about.decoderConfig.colorSpace = { primaries: 'bt709', transfer: 'bt709', matrix: 'bt709', fullRange: false }
+      adding.push(video.add(EncodedPacket.fromEncodedChunk(chunk), about).catch(error => { failed ??= error }))
+    },
+    error(error) { failed ??= error },
+  })
+  try {
+    encoder.configure(config)
+    output.addVideoTrack(video, { frameRate: frame.fps })
+    const audio = heard && new AudioBufferSource({ codec: 'aac', bitrate: AUDIO_BITRATE })
+    if (audio) output.addAudioTrack(audio)
+    await output.start()
+    // The sound first, in pieces as the pictures come up to them: a file is read from its start.
+    let sounded = 0
+    const sound = async (until: number) => {
+      while (audio && sounded < heard.length && sounded / heard.sampleRate < until) {
+        const length = Math.min(heard.sampleRate, heard.length - sounded)
+        const piece = new AudioBuffer({ length, numberOfChannels: heard.numberOfChannels, sampleRate: heard.sampleRate })
+        for (let channel = 0; channel < heard.numberOfChannels; channel += 1) piece.copyToChannel(heard.getChannelData(channel).subarray(sounded, sounded + length), channel)
+        await audio.add(piece)
+        sounded += length
+      }
+    }
+    if (run) {
+      run.fit(film.stand.size * frame.height)
+      run.setFilm(film)
+      await run.shade(film)
+    }
+    const check = () => {
+      if (signal.aborted) throw new ExportFailed('stopped')
+      if (failed) throw failed
+      if (performance.now() - last > STUCK) throw new ExportFailed('stuck')
+    }
+    for (let index = 0; index < count; index += 1) {
+      const time = index / frame.fps
+      while (run && !run.go(time, 24)) {
+        last = performance.now()
+        await breathe()
+        check()
+      }
+      compose(context, film, time, run?.canvas ?? null, pictures)
+      const picture = new VideoFrame(canvas, { timestamp: Math.round(index * 1e6 / frame.fps), duration: Math.round(1e6 / frame.fps) })
+      encoder.encode(picture, { keyFrame: index % (2 * frame.fps) === 0 })
+      picture.close()
+      await sound(time + 1)
+      do {
+        await breathe()
+        check()
+      } while (encoder.encodeQueueSize > 4)
+      if (index % 5 === 0) onProgress(index / count)
+    }
+    await sound(Infinity)
+    await encoder.flush()
+    await Promise.all(adding)
+    check()
+    video.close()
+    audio?.close()
+    await output.finalize()
+    const path = await host.endFile(session, true)
+    kept = true
+    onProgress(1)
+    return path!
+  } finally {
+    if (encoder.state !== 'closed') encoder.close()
+    if (!kept) {
+      await output.cancel().catch(() => {})
+      await host.endFile(session, false).catch(() => {})
+    }
+  }
+}

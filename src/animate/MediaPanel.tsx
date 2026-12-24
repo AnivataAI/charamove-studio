@@ -1,0 +1,257 @@
+// What a film is made of: her, what is heard, what is said, and what stands behind her; and the
+// button that makes the first draft of it.
+
+import type { ReactNode } from 'react'
+import type { Figure, StudioHost } from '../host'
+import type { SiteState } from '../site'
+import type { Bench, BenchState } from './bench'
+import type { Film, Segment, Words } from './document'
+import { useEffect, useRef, useState } from 'react'
+import { Button, Field, IconButton, Link, Segments } from '../controls'
+import { copy } from '../copy'
+import { current } from '../host'
+import { portraitOf } from '../portraits'
+import { nameOf } from '../site'
+import { words } from './copy'
+import { languageOf, readingsOf } from './hearing'
+import { linesOf } from './speech'
+
+export interface Known {
+  figures: readonly Figure[]
+  site: SiteState
+}
+
+export function MediaPanel({ host, bench, state, film, known, onPut, onFigure, onDraft, onFit, onError }: {
+  host: StudioHost
+  bench: Bench
+  state: BenchState
+  film: Film | null
+  known: Known
+  onPut: (role: 'voice' | 'backing' | 'picture') => void
+  onFigure: (figure: Figure) => void
+  onDraft: (settings: Film['draft']) => void
+  onFit: () => void
+  onError: (error: unknown) => void
+}) {
+  const [renaming, setRenaming] = useState(false)
+  const create = () => {
+    let number = state.films.length + 1
+    while (state.films.some(({ name }) => name === words.untitled(number))) number += 1
+    bench.create(words.untitled(number)).catch(onError)
+  }
+  return (
+    <aside className="library film-media" aria-label={words.films}>
+      <header>
+        <h2>{words.films}</h2>
+        <Button tipAt="start" disabled={state.exporting !== null} onClick={create}>{words.newFilm}</Button>
+      </header>
+      <div className="lists">
+        {state.films.length === 0
+          ? <p className="hint">{words.filmsEmpty}</p>
+          : (
+              <ul className="films">
+                {state.films.map(({ id, name }) => (
+                  <li key={id}>
+                    {id === film?.id && renaming
+                      ? <FilmName value={film.name} onDone={name => {
+                          setRenaming(false)
+                          if (name && name !== film.name) bench.perform([{ do: 'film', set: { name } }], 'name')
+                        }} />
+                      : (
+                          <button
+                            type="button"
+                            className="row"
+                            aria-pressed={id === film?.id}
+                            disabled={state.exporting !== null}
+                            onClick={() => bench.open(id).then(lost => { if (lost > 0) onError(words.lost(lost)) }, onError)}
+                            onDoubleClick={() => { if (id === film?.id) setRenaming(true) }}
+                          >
+                            <span className="name">{id === film?.id ? film.name : name}</span>
+                          </button>
+                        )}
+                    {id === film?.id && !renaming && <Link onClick={() => setRenaming(true)}>{copy.figureRename}</Link>}
+                  </li>
+                ))}
+              </ul>
+            )}
+        {film && <Made host={host} bench={bench} state={state} film={film} known={known} onPut={onPut} onFigure={onFigure} onDraft={onDraft} onFit={onFit} onError={onError} />}
+      </div>
+    </aside>
+  )
+}
+
+function FilmName({ value, onDone }: { value: string, onDone: (name: string | null) => void }) {
+  const givenUp = useRef(false)
+  return (
+    <input
+      className="input"
+      defaultValue={value}
+      maxLength={200}
+      aria-label={words.filmName}
+      autoFocus
+      onFocus={event => event.currentTarget.select()}
+      onKeyDown={event => {
+        if (event.nativeEvent.isComposing || event.keyCode === 229 || (event.key !== 'Escape' && event.key !== 'Enter')) return
+        event.nativeEvent.stopPropagation()
+        givenUp.current = event.key === 'Escape'
+        event.currentTarget.blur()
+      }}
+      onBlur={event => onDone(givenUp.current ? null : event.currentTarget.value.trim() || null)}
+    />
+  )
+}
+
+function Made({ host, bench, state, film, known, onPut, onFigure, onDraft, onFit, onError }: { host: StudioHost, bench: Bench, state: BenchState, film: Film, known: Known, onPut: (role: 'voice' | 'backing' | 'picture') => void, onFigure: (figure: Figure) => void, onDraft: (settings: Film['draft']) => void, onFit: () => void, onError: (error: unknown) => void }) {
+  const [picking, setPicking] = useState(false)
+  const all = [...(known.site.state === 'there' ? known.site.shown.figures : []), ...known.figures.filter(({ aside }) => !aside)]
+  const own = film.figure && all.find(({ key }) => key === film.figure!.key)
+  const newer = own && current(own) !== film.figure!.package
+  const portrait = film.figure && portraitOf(film.figure.package)
+  const choosing = picking || film.figure === null
+  const drafted = film.segments.some(({ row, source }) => row === 'her' && source === 'auto')
+  const voice = film.segments.find(({ kind }) => kind === 'voice')
+  const settings = film.draft ?? { lively: 1, take: 0 }
+  const missing = (segment: Segment | undefined) => segment?.media !== undefined && state.missing.includes(segment.media)
+  const sound = (role: 'voice' | 'backing'): ReactNode => {
+    const segment = film.segments.find(({ kind }) => kind === role)
+    const media = segment && film.media[segment.media!]
+    return (
+      <Field name={words[role]} aside={segment ? undefined : words[`${role}How`]}>
+        {media && <p className={missing(segment) ? 'file bad' : 'file'} title={media.name}>{media.name}</p>}
+        <div className="under">
+          <Button wide={!media} main={role === 'voice' && !media && film.figure !== null} onClick={() => onPut(role)}>{media ? words.swap : words.put}</Button>
+          {segment && <Button quiet onClick={() => bench.perform([{ do: 'remove', id: segment.id }], 'remove')}>{words.takeOff}</Button>}
+        </div>
+      </Field>
+    )
+  }
+  return (
+    <div className="made">
+      <Field name={words.her} aside={film.figure && !choosing ? <Link onClick={() => setPicking(true)}>{words.swap}</Link> : picking ? <Link onClick={() => setPicking(false)}>{copy.close}</Link> : undefined}>
+        {!choosing && (
+          <div className="row still">
+            <span className="portrait" style={portrait ? { backgroundImage: `url(${portrait})` } : undefined} aria-hidden />
+            <span className="name">{own ? nameOf(own) : film.figure!.name}{newer && <small>{words.newer}</small>}</span>
+          </div>
+        )}
+        {!choosing && newer && <Button onClick={() => onFigure(own)}>{words.takeNewer}</Button>}
+        {choosing && all.length === 0 && <p className="hint">{words.noFigures}</p>}
+        {choosing && all.length > 0 && (
+          <ul className="choices">
+            {all.map(figure => {
+              const picture = portraitOf(current(figure))
+              return (
+                <li key={figure.key}>
+                  <button type="button" className="row" aria-pressed={figure.key === film.figure?.key} onClick={() => { setPicking(false); onFigure(figure) }}>
+                    <span className="portrait" style={picture ? { backgroundImage: `url(${picture})` } : undefined} aria-hidden />
+                    <span className="name">{nameOf(figure)}{figure.site && <small>{words.siteOf}</small>}</span>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </Field>
+      {sound('voice')}
+      <SaidField key={film.id} host={host} film={film} onError={onError} onWords={next => { if (bench.film?.id === film.id) bench.perform([{ do: 'film', set: { words: next } }], 'words', { key: 'words' }) }} onDone={() => {
+        const { words } = bench.film!
+        // Shaped by the words at once, where there is a voice to shape by them, or they have times.
+        if (film.segments.some(({ kind }) => kind === 'voice') || (words && linesOf(words.text).some(({ at }) => at !== undefined))) onFit()
+      }} />
+      <div className="field">
+        <Button main={!drafted && film.figure !== null && voice !== undefined} busy={state.hearing} disabled={state.hearing || (!voice && !film.words)} tip={words.draftHow} tipAt="start" onClick={() => onDraft(settings)}>{state.hearing ? words.fitting : drafted ? words.draftAgain : words.draft}</Button>
+        {drafted && (
+          <div className="again">
+            <Button quiet disabled={state.hearing || settings.lively <= 0} onClick={() => onDraft({ ...settings, lively: Math.max(0, settings.lively - 0.5) })}>{words.less}</Button>
+            <Button quiet disabled={state.hearing || settings.lively >= 2} onClick={() => onDraft({ ...settings, lively: Math.min(2, settings.lively + 0.5) })}>{words.more}</Button>
+            <Button quiet disabled={state.hearing} onClick={() => onDraft({ ...settings, take: settings.take + 1 })}>{words.another}</Button>
+          </div>
+        )}
+      </div>
+      {sound('backing')}
+      <Field name={words.picture} aside={words.pictureHow}><Button onClick={() => onPut('picture')}>{words.addPicture}</Button></Field>
+    </div>
+  )
+}
+
+/** How long (ms) after the last letter the words are kept. */
+const TYPED_AFTER = 400
+
+/** The words, and how they are read: kept as they are typed, the mouth fitted to them (`onDone`) once they are left. */
+function SaidField({ host, film, onWords, onDone, onError }: { host: StudioHost, film: Film, onWords: (words: Words | null) => void, onDone: () => void, onError: (error: unknown) => void }) {
+  const [text, setText] = useState(film.words?.text ?? '')
+  const [read, setRead] = useState<string[] | null>(null)
+  const [reading, setReading] = useState(false)
+  /** What was typed and is kept already: when it comes back as the film's, more may have been typed. */
+  const kept = useRef<string | null>(null)
+  // Changed elsewhere, by undoing or by an agent.
+  useEffect(() => {
+    const now = film.words?.text ?? ''
+    if (now === kept.current) return
+    kept.current = now
+    setText(now)
+  }, [film.words?.text])
+  useEffect(() => {
+    if (!reading || !film.words) return setRead(null)
+    let stale = false
+    readingsOf(host, film.words).then(lines => { if (!stale) setRead(lines) }, onError)
+    return () => { stale = true }
+  }, [host, reading, film.words, onError])
+  const keeping = useRef<ReturnType<typeof setTimeout> | null>(null)
+  /** What is typed and not kept yet. */
+  const pending = useRef<string | null>(null)
+  const before = useRef('')
+  const keep = (typed: string) => {
+    if (keeping.current !== null) clearTimeout(keeping.current)
+    pending.current = null
+    const text = typed.trim() === '' ? '' : typed
+    kept.current = text
+    if (text !== (film.words?.text ?? '')) onWords(text === '' ? null : { ...film.words, text, language: film.words?.language ?? languageOf(text) })
+  }
+  const latest = useRef(keep)
+  latest.current = keep
+  useEffect(() => () => { if (pending.current !== null) latest.current(pending.current) }, [])
+  const type = (typed: string) => {
+    setText(typed)
+    pending.current = typed
+    if (keeping.current !== null) clearTimeout(keeping.current)
+    keeping.current = setTimeout(() => latest.current(typed), TYPED_AFTER)
+  }
+  const change = (next: Words) => {
+    onWords(next)
+    onDone()
+  }
+  const readable = film.words && film.words.language !== 'en'
+  return (
+    <Field name={words.words} aside={readable ? <Link expanded={reading} onClick={() => setReading(!reading)}>{words.reading}</Link> : undefined}>
+      <textarea className="input words" rows={text === '' ? 3 : 6} placeholder={words.wordsPlace} aria-label={words.words} value={text} onChange={event => type(event.target.value)} onFocus={() => { before.current = text }} onBlur={() => { keep(text); if (text !== before.current) onDone() }} />
+      {film.words && (
+        <Segments name={words.wordsLanguage} value={film.words.language} choices={(['ja', 'zh', 'en'] as const).map(language => ({ value: language, name: words.languages[language] }))} onPick={language => change({ ...film.words!, language })} />
+      )}
+      {reading && read && (
+        <>
+          <p className="hint">{words.readingHow}</p>
+          <ul className="readings">
+            {linesOf(film.words!.text).map(({ text: line }, index) => (
+              <li key={index}>
+                <small>{line}</small>
+                <input
+                  className="input"
+                  aria-label={copy.setTo(line, words.reading)}
+                  key={read[index]}
+                  defaultValue={read[index]}
+                  onBlur={event => {
+                    const said = event.currentTarget.value.trim()
+                    if (said === read[index]) return
+                    const { [line]: _, ...others } = film.words!.readings ?? {}
+                    change({ ...film.words!, readings: said === '' ? others : { ...others, [line]: said } })
+                  }}
+                />
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </Field>
+  )
+}

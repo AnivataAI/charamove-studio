@@ -1,0 +1,92 @@
+/* The animation workspace; what it shares with the figure's is in ../studio.css. */
+.studio.animating { grid-template-rows: 52px minmax(0, 1fr) auto; }
+.studio[hidden] { display: none; }
+.film-area { position: absolute; inset: 16px; display: flex; align-items: center; justify-content: center; }
+.film-canvas { display: block; border-radius: 4px; box-shadow: 0 1px 3px var(--shade); }
+.top .going { font-variant-numeric: tabular-nums; }
+
+/* What it is made of */
+.film-media .films { flex: none; max-height: 132px; overflow: auto; }
+.film-media .films li { display: flex; align-items: center; gap: 4px; }
+.film-media .films .row { min-height: 32px; padding: 3px 8px; }
+.made { display: flex; flex-direction: column; gap: 16px; padding: 16px 4px 8px; border-top: 1px solid var(--line); }
+.made .field > .title span { font-size: 12px; text-align: end; text-wrap: balance; }
+.made .field > .title b { flex: none; }
+.made .field > .title .link { color: var(--ink); }
+.made .row.still { padding: 0; }
+.made .choices { max-height: 236px; overflow: auto; margin: 0 -4px; }
+.made .file { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.made .file.bad { color: var(--error); }
+.made .under { display: flex; gap: 4px; }
+.made .again { display: flex; gap: 2px; margin: 0 -4px; }
+.made .again .button { flex: 1; padding: 0 2px; font-size: 13px; }
+.words { height: auto; min-height: 72px; padding: 8px 10px; resize: vertical; font-size: 13px; line-height: 1.6; }
+.readings { display: flex; flex-direction: column; gap: 8px !important; max-height: 280px; overflow: auto; }
+.readings small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--dim); }
+.readings .input { height: 28px; padding: 0 8px; font-size: 13px; }
+
+/* What there is to change */
+.film-panel .panel-body { padding-top: 16px; }
+.film-panel > header + .panel-body { padding-top: 0; }
+.film-panel h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.film-panel .slider { --slider-name: 42px; }
+.film-panel .slider.bare { display: block; height: auto; }
+.film-panel .slider.bare .slider { --slider-name: 0px; gap: 0; }
+.film-panel .slider.bare .slider > span:first-child { overflow: hidden; white-space: nowrap; }
+.part-tabs { display: flex; margin: 0 -4px; }
+.part-tabs .look { flex: 1; min-width: 0; padding: 0 2px; }
+.part-tabs .look em { white-space: nowrap; }
+.moves { display: grid; grid-template-columns: repeat(auto-fill, minmax(68px, 1fr)); gap: 4px; }
+.moves button { height: 30px; padding: 0 1px; border: 0; border-radius: 6px; background: var(--well); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.moves button:hover { background: var(--press); }
+.moves button[aria-pressed="true"] { background: var(--tint); font-weight: 600; }
+.seconds { display: block; }
+.seconds .input { padding: 0 24px 0 44px; text-align: right; }
+.seconds i { position: absolute; right: 10px; top: 0; line-height: 32px; font-style: normal; font-size: 13px; color: var(--dim); }
+.keep { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ground { position: relative; width: 44px; height: 24px; border-radius: 6px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.14); cursor: pointer; }
+.ground input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.field.inline > .number, .field.inline > input.input { flex: 0 1 96px; width: 96px; text-align: right; }
+
+/* The timeline */
+.timeline { grid-column: 1 / -1; z-index: 2; display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-top: 1px solid var(--line); }
+.timeline > header { flex: none; display: flex; align-items: center; justify-content: space-between; height: 40px; padding: 0 12px; }
+.timeline > header > div { display: flex; align-items: center; gap: 4px; }
+.timeline .time { margin-left: 8px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.timeline .time i { margin-left: 6px; font-style: normal; color: var(--dim); }
+.timeline .rows { position: relative; max-height: min(264px, 36vh); overflow: auto; border-top: 1px solid var(--line); overscroll-behavior-x: contain; }
+.timeline .inside { position: relative; min-width: 100%; }
+.timeline .ruler { position: sticky; z-index: 3; top: 0; height: 22px; background: var(--panel); border-bottom: 1px solid var(--line); cursor: ew-resize; touch-action: none; }
+.timeline .ruler span:not(.corner) { position: absolute; top: 0; padding-left: 4px; border-left: 1px solid var(--rail); font-size: 11px; line-height: 21px; color: var(--dim); font-variant-numeric: tabular-nums; pointer-events: none; }
+.timeline .corner { position: sticky; z-index: 1; left: 0; display: block; width: 76px; height: 21px; background: var(--panel); }
+.line { position: relative; height: 26px; border-bottom: 1px solid var(--line); touch-action: none; }
+.line.tall { height: 36px; }
+.line > b { position: sticky; z-index: 2; left: 0; display: flex; align-items: center; width: 76px; height: 100%; padding-left: 12px; font-size: 12px; font-weight: 400; color: var(--dim); background: var(--panel); border-right: 1px solid var(--line); }
+.line .empty { position: absolute; top: 0; left: 88px; display: flex; align-items: center; height: 100%; }
+.segment { position: absolute; top: 2px; bottom: 2px; min-width: 3px; padding: 0; border: 0; border-radius: 4px; overflow: hidden; background: var(--rail); text-align: start; cursor: grab; touch-action: none; }
+.segment:active { cursor: grabbing; }
+/* Longer or shorter by its ends. */
+.segment::before, .segment::after { content: ""; position: absolute; z-index: 1; top: 0; bottom: 0; width: min(8px, 25%); cursor: ew-resize; }
+.segment::before { left: 0; }
+.segment::after { right: 0; }
+/* Placed by hand or kept: a darker edge at its foot. */
+.segment.own { box-shadow: inset 0 -2px 0 var(--tick); }
+.segment:hover { background: var(--tick); }
+.segment[aria-pressed="true"] { background: var(--tick); box-shadow: inset 0 0 0 1.5px var(--ink); }
+.segment:focus-visible { outline-offset: -2px; }
+.segment em { position: absolute; left: 6px; right: 4px; top: 50%; translate: 0 -50%; overflow: hidden; text-overflow: clip; white-space: nowrap; font-style: normal; font-size: 11px; line-height: 14px; pointer-events: none; }
+.segment.mouth em { left: 0; right: 0; text-align: center; }
+.segment.sound { background: var(--well); color: var(--tick); cursor: grab; }
+.segment.sound[aria-pressed="true"] { background: var(--press); color: var(--ink); }
+.segment.sound em { top: 3px; translate: none; color: var(--ink); }
+.segment canvas { position: absolute; top: 0; height: 100%; pointer-events: none; }
+.segment.upper { bottom: 50%; }
+.segment.lower { top: 50%; }
+.segment.in-head { bottom: 82%; }
+.segment.in-body { top: 18%; bottom: 66%; }
+.segment.in-face { top: 34%; bottom: 50%; }
+.segment.in-gaze { top: 50%; bottom: 34%; }
+.segment.in-gesture { top: 66%; bottom: 18%; }
+.segment.in-light { top: 82%; }
+.playhead { position: absolute; z-index: 1; top: 0; bottom: 0; left: 0; width: 1px; background: var(--error); pointer-events: none; will-change: transform; }
+.playhead::before { content: ""; position: sticky; display: block; top: 0; width: 9px; height: 9px; margin-left: -4px; border-radius: 2px 2px 5px 5px; background: var(--error); }

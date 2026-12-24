@@ -1,0 +1,128 @@
+// Everything that changes a film, as data: a button, a drag, a key and an agent ask for the same
+// steps, a batch of them is done whole or not at all, and is one step to undo.
+
+import type { Film, Media, Segment, Source, Words } from './document.ts'
+import { endOf, LONGEST, MOST_SEGMENTS, newId, SHORTEST, wrongWith } from './document.ts'
+
+/** A segment as one asks for it: what is left out is as usual. */
+export type Asked = Omit<Segment, 'id' | 'source' | 'amount'> & { id?: string, amount?: number }
+
+export type Step =
+  | { do: 'add', segment: Asked }
+  | { do: 'change', id: string, set: Partial<Omit<Segment, 'id' | 'source'>> }
+  | { do: 'remove', id: string }
+  | { do: 'split', id: string, at: number }
+  | { do: 'film', set: Partial<Pick<Film, 'name' | 'seconds' | 'frame' | 'seed' | 'figure' | 'stand' | 'mouthShift' | 'draft'>> & { words?: Words | null } }
+  | { do: 'media', id: string, media: Media | null }
+  /** All unlocked segments of a source on these rows, replaced by others: a first draft made again. */
+  | { do: 'redo', rows: readonly string[], segments: readonly Asked[], from?: number, to?: number }
+
+/** Why a batch was not done: which step, and what is wrong with it. */
+export class Refused extends Error {
+  constructor(readonly step: number, reason: string) {
+    super(reason)
+  }
+}
+
+const tidy = (value: number) => Math.round(value * 1000) / 1000
+const TIMES = ['start', 'duration', 'peak', 'fadeIn', 'fadeOut', 'into'] as const
+
+/** `segment` with times in thousandths, and none of what is not given. */
+function tidied(segment: Segment): Segment {
+  const next = Object.fromEntries(Object.entries(segment).filter(([, value]) => value !== undefined && value !== null)) as unknown as Segment
+  for (const name of TIMES) if (typeof next[name] === 'number') next[name] = tidy(next[name])
+  if (next.peak !== undefined && next.peak > next.duration) next.peak = next.duration
+  return next
+}
+
+/** `film` with `steps` done by `by`; throws Refused at the first that cannot be, and nothing is done. */
+export function done(film: Film, steps: readonly Step[], by: Source): Film {
+  let next = film
+  const order = new Map(film.segments.map((segment, index) => [segment.id, index]))
+  let segments: (Segment | null)[] = [...film.segments]
+  let count = segments.length
+  const taken = new Set(order.keys())
+  const add = (asked: Asked, at: number, source: Source) => {
+    if (asked.id !== undefined && taken.has(asked.id)) throw new Refused(at, `there is a segment ${asked.id} already`)
+    const segment = tidied({ amount: 1, ...asked, id: asked.id ?? newId({ segments: [] }, taken), source })
+    const wrong = wrongWith(segment, next)
+    if (wrong) throw new Refused(at, wrong)
+    taken.add(segment.id)
+    order.set(segment.id, segments.push(segment) - 1)
+    if (++count > MOST_SEGMENTS) throw new Refused(at, `more than ${MOST_SEGMENTS} segments`)
+  }
+  const find = (id: string, at: number) => {
+    const index = order.get(id)
+    const segment = index === undefined ? null : segments[index]
+    if (!segment) throw new Refused(at, `there is no segment ${id}`)
+    return [index!, segment] as const
+  }
+  for (const [at, step] of steps.entries()) {
+    if (step.do === 'add') {
+      add(step.segment, at, by)
+    } else if (step.do === 'change') {
+      const [index, segment] = find(step.id, at)
+      // What is changed by hand or by an agent is kept as it was put; a lock given or taken alone is only that.
+      const only = Object.keys(step.set).every(name => name === 'locked')
+      const changed = tidied({ ...segment, ...step.set, id: segment.id, source: only ? segment.source : by, ...(only || step.set.locked !== undefined ? {} : { locked: true }) })
+      const wrong = wrongWith(changed, next)
+      if (wrong) throw new Refused(at, wrong)
+      segments[index] = changed
+    } else if (step.do === 'remove') {
+      const [index] = find(step.id, at)
+      segments[index] = null
+      count -= 1
+    } else if (step.do === 'split') {
+      const [index, segment] = find(step.id, at)
+      if (!(step.at >= segment.start + SHORTEST && step.at <= endOf(segment) - SHORTEST)) throw new Refused(at, 'at must be within the segment')
+      const first = tidied({ ...segment, duration: step.at - segment.start, source: by, locked: true })
+      segments[index] = first
+      const { id: _, source: __, ...rest } = segment
+      add({ ...rest, start: step.at, duration: endOf(segment) - step.at, peak: undefined, locked: true, ...(segment.row === 'sound' ? { into: (segment.into ?? 0) + step.at - segment.start } : {}) }, at, by)
+    } else if (step.do === 'film') {
+      const { words, ...set } = step.set
+      if (set.seconds !== undefined && !(set.seconds >= SHORTEST && set.seconds <= LONGEST)) throw new Refused(at, `seconds must be ${SHORTEST} to ${LONGEST}`)
+      if (set.mouthShift !== undefined && !(Math.abs(set.mouthShift) <= 0.12)) throw new Refused(at, 'mouthShift must be −0.12 to 0.12 seconds')
+      if (set.frame && !(set.frame.width % 2 === 0 && set.frame.height % 2 === 0 && set.frame.width >= 16 && set.frame.height >= 16 && set.frame.width <= 3840 && set.frame.height <= 3840 && [24, 25, 30, 60].includes(set.frame.fps) && /^#[0-9a-f]{6}$/i.test(set.frame.background))) throw new Refused(at, 'frame must be even sizes of 16 to 3840, 24, 25, 30 or 60 fps, and a #rrggbb background')
+      if (set.stand && !(set.stand.x >= -1 && set.stand.x <= 2 && set.stand.y >= 0 && set.stand.y <= 3 && set.stand.size >= 0.1 && set.stand.size <= 5)) throw new Refused(at, 'stand must be x −1 to 2, y 0 to 3, size 0.1 to 5')
+      if (set.draft && !(set.draft.lively >= 0 && set.draft.lively <= 2 && Number.isInteger(set.draft.take))) throw new Refused(at, 'draft must be lively 0 to 2 and take a whole number')
+      if (set.name !== undefined && (typeof set.name !== 'string' || set.name.length > 200)) throw new Refused(at, 'name must be up to 200 letters')
+      next = { ...next, ...set, ...(words === undefined ? {} : { words: words ?? undefined }) }
+    } else if (step.do === 'media') {
+      if (step.media === null && segments.some(segment => segment?.media === step.id)) throw new Refused(at, `${step.id} is still on the timeline`)
+      const { [step.id]: _, ...others } = next.media
+      next = { ...next, media: step.media ? { ...others, [step.id]: step.media } : others }
+    } else if (step.do === 'redo') {
+      const [from, to] = [step.from ?? 0, step.to ?? Infinity]
+      for (const [index, segment] of segments.entries()) {
+        if (!segment || segment.locked || segment.source !== 'auto' || !step.rows.includes(segment.row) || segment.start < from || segment.start >= to) continue
+        segments[index] = null
+        count -= 1
+      }
+      for (const asked of step.segments) if (asked.start >= from && asked.start < to) add(asked, at, 'auto')
+    } else {
+      throw new Refused(at, `there is no step ${String((step as { do: unknown }).do)}`)
+    }
+  }
+  segments = segments.filter(segment => segment !== null)
+  const same = segments.length === film.segments.length && segments.every((segment, index) => segment === film.segments[index])
+  return { ...next, segments: same ? film.segments : segments as Segment[] }
+}
+
+/** Which segments, and which of the film's own fields (`film.name`), differ between two of its states. */
+export function touchedBetween(before: Film, after: Film): string[] {
+  const touched: string[] = []
+  if (before.segments !== after.segments) {
+    const was = new Map(before.segments.map(segment => [segment.id, segment]))
+    for (const segment of after.segments) {
+      const old = was.get(segment.id)
+      if (old !== segment && JSON.stringify(old) !== JSON.stringify(segment)) touched.push(segment.id)
+      was.delete(segment.id)
+    }
+    touched.push(...was.keys())
+  }
+  for (const name of new Set([...Object.keys(before), ...Object.keys(after)]) as Set<keyof Film>) {
+    if (name !== 'segments' && before[name] !== after[name] && JSON.stringify(before[name]) !== JSON.stringify(after[name])) touched.push(`film.${name}`)
+  }
+  return touched
+}

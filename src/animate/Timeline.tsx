@@ -1,0 +1,320 @@
+// The timeline: what is heard, her mouth and what she does, one row each, in segments that are
+// dragged, made longer and chosen. Only what is in view is on the page: a song has thousands.
+
+import type { PointerEvent as Press, ReactNode } from 'react'
+import type { Bench, BenchState } from './bench'
+import type { Film, Segment } from './document'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { IconButton, Link } from '../controls'
+import { copy } from '../copy'
+import { kindName, words } from './copy'
+import { endOf, laneOf, PARTS, SHORTEST } from './document'
+import { caught, roomFor } from './room'
+import { peakOf } from './sample'
+import { loudness } from './waveform'
+
+/** Beside the rows: their names. */
+const GUTTER = 76
+/** The widest a second is drawn, and how near (px) a time catches on another. */
+const WIDEST = 600
+const REACH = 6
+/** Seconds between two marks of the ruler: the first of these that leaves them this far apart. */
+const EVERY = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300]
+const MARKS_APART = 64
+
+interface Line {
+  key: string
+  name: string
+  holds: (segment: Segment) => boolean
+  tall?: boolean
+}
+
+/** One of her parts, each on its own row or all in one. */
+const partLine = (part: string): Line => ({ key: part, name: words.rows[part], holds: segment => segment.part === part })
+
+const clock = (time: number, fine: boolean) => {
+  const minutes = Math.floor(time / 60)
+  const seconds = time - minutes * 60
+  return `${minutes}:${fine ? seconds.toFixed(2).padStart(5, '0') : String(Math.floor(seconds + 0.001)).padStart(2, '0')}`
+}
+
+interface Drag {
+  id: string
+  way: 'move' | 'start' | 'end'
+  from: number
+  was: Segment
+  now: Segment
+  moved: boolean
+}
+
+export function Timeline({ bench, state, film, chosen, onChoose, onError, empty }: {
+  bench: Bench
+  state: BenchState
+  film: Film
+  chosen: string | null
+  onChoose: (id: string | null) => void
+  onError: (error: unknown) => void
+  /** What an empty row says or offers. */
+  empty: Partial<Record<string, ReactNode>>
+}) {
+  const box = useRef<HTMLDivElement>(null)
+  const head = useRef<HTMLDivElement>(null)
+  const readout = useRef<HTMLSpanElement>(null)
+  const [view, setView] = useState({ left: 0, width: 800 })
+  /** Pixels a second; null: the whole film in view. */
+  const [zoom, setZoom] = useState<number | null>(null)
+  const [unfolded, setUnfolded] = useState(true)
+  const [drag, setDrag] = useState<Drag | null>(null)
+  const room = Math.max(100, view.width - GUTTER - 24)
+  const whole = room / film.seconds
+  const scale = Math.max(whole, zoom ?? 0)
+
+  const lines = useMemo<Line[]>(() => {
+    const used = PARTS.filter(part => film.segments.some(segment => segment.part === part))
+    const hers: Line[] = unfolded && used.length > 0 ? used.map(partLine) : [{ key: 'her', name: words.rows.her, holds: ({ row }) => row === 'her' }]
+    return [
+      ...hers,
+      { key: 'mouth', name: words.rows.mouth, holds: ({ row }) => row === 'mouth' },
+      { key: 'voice', name: words.rows.voice, holds: ({ kind }) => kind === 'voice', tall: true },
+      { key: 'backing', name: words.rows.backing, holds: ({ kind }) => kind === 'backing', tall: true },
+      { key: 'backdrop', name: words.rows.backdrop, holds: ({ row }) => row === 'backdrop' },
+    ]
+  }, [film.segments, unfolded])
+
+  const see = useCallback(() => {
+    const element = box.current
+    if (element) setView(view => (view.left === element.scrollLeft && view.width === element.clientWidth ? view : { left: element.scrollLeft, width: element.clientWidth }))
+  }, [])
+  useLayoutEffect(() => {
+    const observer = new ResizeObserver(see)
+    observer.observe(box.current!)
+    return () => observer.disconnect()
+  }, [see])
+
+  // The playhead goes with the clock, not with the page.
+  const [scaleNow, playing] = [useRef(scale), state.playing]
+  scaleNow.current = scale
+  useEffect(() => {
+    let frame = 0
+    const put = () => {
+      const x = GUTTER + bench.time * scaleNow.current
+      head.current?.style.setProperty('transform', `translateX(${x}px)`)
+      if (readout.current) readout.current.textContent = clock(bench.time, true)
+      const element = box.current
+      if (!element || !bench.state.playing) return
+      // Followed a page at a time.
+      if (x > element.scrollLeft + element.clientWidth - 24 || x < element.scrollLeft + GUTTER) element.scrollLeft = x - GUTTER - 24
+    }
+    const go = () => {
+      put()
+      if (playing) frame = requestAnimationFrame(go)
+    }
+    go()
+    const off = bench.onMove(put)
+    return () => {
+      cancelAnimationFrame(frame)
+      off()
+    }
+  }, [bench, playing, scale])
+
+  /** Zooms, what is at `x` of the box staying where it is. */
+  const zoomTo = (next: number, x: number) => {
+    const element = box.current!
+    const to = Math.min(WIDEST, Math.max(whole, next))
+    const at = (element.scrollLeft + x - GUTTER) / scale
+    setZoom(to <= whole * 1.001 ? null : to)
+    requestAnimationFrame(() => {
+      element.scrollLeft = at * to + GUTTER - x
+      see()
+    })
+  }
+  const latestZoom = useRef(zoomTo)
+  latestZoom.current = zoomTo
+  useEffect(() => {
+    const element = box.current!
+    const wheel = (event: WheelEvent) => {
+      if (!event.ctrlKey && !event.metaKey) return
+      event.preventDefault()
+      latestZoom.current(scaleNow.current * Math.exp(-event.deltaY * 0.01), Math.max(GUTTER, event.clientX - element.getBoundingClientRect().left))
+    }
+    element.addEventListener('wheel', wheel, { passive: false })
+    return () => element.removeEventListener('wheel', wheel)
+  }, [])
+
+  const timeAt = (clientX: number) => (clientX - box.current!.getBoundingClientRect().left + box.current!.scrollLeft - GUTTER) / scale
+  const seekFrom = (event: Press<HTMLElement>) => {
+    if (event.button !== 0) return
+    const element = event.currentTarget
+    element.setPointerCapture(event.pointerId)
+    bench.seek(timeAt(event.clientX))
+    const move = (event: PointerEvent) => bench.seek(timeAt(event.clientX))
+    const end = () => {
+      element.removeEventListener('pointermove', move)
+      element.removeEventListener('pointerup', end)
+      element.removeEventListener('pointercancel', end)
+    }
+    element.addEventListener('pointermove', move)
+    element.addEventListener('pointerup', end)
+    element.addEventListener('pointercancel', end)
+  }
+
+  /** What times catch on: the playhead, the film's ends, and where the others begin, end and are at their fullest. */
+  const marks = useRef<number[]>([])
+  const take = (event: Press<HTMLElement>, segment: Segment) => {
+    if (event.button !== 0) return
+    event.stopPropagation()
+    onChoose(segment.id)
+    const rect = event.currentTarget.getBoundingClientRect()
+    const edge = Math.min(8, rect.width / 4)
+    const way = event.clientX - rect.left < edge ? 'start' : rect.right - event.clientX < edge ? 'end' : 'move'
+    marks.current = [0, film.seconds, bench.time, ...film.segments.filter(other => other.id !== segment.id && (segment.row !== 'mouth' || other.row === 'mouth')).flatMap(other => [other.start, endOf(other), peakOf(other)])]
+    event.currentTarget.setPointerCapture(event.pointerId)
+    setDrag({ id: segment.id, way, from: event.clientX, was: segment, now: segment, moved: false })
+  }
+  const dragTo = (event: Press<HTMLElement>) => {
+    if (!drag) return
+    const by = (event.clientX - drag.from) / scale
+    if (!drag.moved && Math.abs(event.clientX - drag.from) < 3) return
+    const { was } = drag
+    const reach = REACH / scale
+    let now = was
+    if (drag.way === 'move') {
+      let start = was.start + by
+      // Caught by when it is at its fullest, by its beginning, or by its end.
+      for (const offset of [peakOf(was) - was.start, 0, was.duration]) {
+        const mark = caught(start + offset, marks.current, reach)
+        if (mark === null) continue
+        start = mark - offset
+        break
+      }
+      now = { ...was, start: Math.max(0, Math.min(film.seconds - SHORTEST, start)) }
+    } else {
+      const edge = (drag.way === 'start' ? was.start : endOf(was)) + by
+      const at = caught(edge, marks.current, reach) ?? edge
+      if (drag.way === 'start') {
+        // A sound does not begin before its own beginning.
+        const least = was.row === 'sound' ? Math.max(0, was.start - (was.into ?? 0)) : 0
+        const start = Math.min(endOf(was) - SHORTEST, Math.max(least, at))
+        now = { ...was, start, duration: endOf(was) - start, ...(was.row === 'sound' ? { into: (was.into ?? 0) + start - was.start } : {}) }
+      } else {
+        const most = was.row === 'sound' ? (film.media[was.media!]?.seconds ?? Infinity) - (was.into ?? 0) : Infinity
+        now = { ...was, duration: Math.min(most, Math.max(SHORTEST, at - was.start)) }
+      }
+      if (now.peak !== undefined) now = { ...now, peak: Math.min(now.peak, now.duration) }
+    }
+    setDrag({ ...drag, now, moved: true })
+  }
+  const letGo = () => {
+    setDrag(null)
+    if (!drag?.moved) return
+    const { start, duration, into, peak } = drag.now
+    try {
+      bench.perform([{ do: 'change', id: drag.id, set: { start, duration, ...(into === undefined ? {} : { into }), ...(peak === undefined ? {} : { peak }) } }, ...roomFor(film, drag.now)], 'move')
+    } catch (error) {
+      onError(error)
+    }
+  }
+
+  const [from, to] = [(view.left - 80) / scale, (view.left + view.width) / scale]
+  const every = EVERY.find(each => each * scale >= MARKS_APART) ?? EVERY.at(-1)!
+  const ticks = []
+  for (let at = Math.max(0, Math.floor(from / every)) * every; at <= Math.min(film.seconds, to); at += every) ticks.push(at)
+  const width = GUTTER + film.seconds * scale + 24
+  const hasHers = film.segments.some(({ row }) => row === 'her')
+
+  return (
+    <section className="timeline" aria-label={words.timeline}>
+      <header>
+        <div>
+          <IconButton icon="toStart" name={words.toStart} tipAt="start" onClick={() => bench.seek(0)} />
+          <IconButton icon={state.playing ? 'pause' : 'play'} name={state.playing ? words.pause : words.play} command="play" tipAt="start" onClick={() => { if (state.playing) bench.pause(); else bench.play().catch(onError) }} />
+          <span className="time"><span ref={readout}>0:00.00</span><i>/ {clock(film.seconds, false)}</i></span>
+        </div>
+        <div>
+          {hasHers && <Link expanded={unfolded} onClick={() => setUnfolded(!unfolded)}>{unfolded ? words.fold : words.unfold}</Link>}
+          <IconButton icon="less" name={words.zoomOut} disabled={zoom === null} onClick={() => zoomTo(scale / 1.6, view.width / 2)} />
+          <IconButton icon="add" name={words.zoomIn} disabled={scale >= WIDEST} onClick={() => zoomTo(scale * 1.6, view.width / 2)} />
+        </div>
+      </header>
+      <div className="rows" ref={box} onScroll={see}>
+        <div className="inside" style={{ width }}>
+          <div className="ruler" onPointerDown={seekFrom}>
+            <span className="corner" />
+            {ticks.map(at => <span key={at} style={{ left: GUTTER + at * scale }}>{every < 1 ? clock(at, true) : clock(at, false)}</span>)}
+          </div>
+          {lines.map(line => {
+            const inLine = film.segments.filter(line.holds)
+            const shown = inLine.map(segment => (drag?.id === segment.id ? drag.now : segment)).filter(segment => segment.id === drag?.id || (endOf(segment) >= from && segment.start <= to))
+            return (
+              <div key={line.key} className={line.tall || (line.key !== 'her' && inLine.some(segment => halfOf(segment, inLine))) ? 'line tall' : 'line'} onPointerDown={event => { if (event.target === event.currentTarget) { onChoose(null); seekFrom(event) } }}>
+                <b>{line.name}</b>
+                {inLine.length === 0 && empty[line.key] && <span className="empty">{empty[line.key]}</span>}
+                {shown.map(segment => (
+                  <button
+                    key={segment.id}
+                    type="button"
+                    className={`segment ${segment.row}${line.key === 'her' ? ` in-${segment.part}` : halfOf(segment, inLine)}${segment.source === 'auto' && !segment.locked ? '' : ' own'}`}
+                    style={{ left: GUTTER + segment.start * scale, width: Math.max(3, segment.duration * scale - 1) }}
+                    aria-pressed={segment.id === chosen}
+                    title={titleOf(film, segment)}
+                    onPointerDown={event => take(event, segment)}
+                    onPointerMove={dragTo}
+                    onPointerUp={letGo}
+                    onPointerCancel={() => setDrag(null)}
+                    onLostPointerCapture={() => setDrag(null)}
+                    onClick={() => onChoose(segment.id)}
+                  >
+                    {segment.row === 'sound' && <Wave sound={bench.sounds.get(segment.media!)} segment={segment} scale={scale} from={from} to={to} />}
+                    {line.key !== 'her' && segment.duration * scale > 18 && <em>{titleOf(film, segment)}</em>}
+                  </button>
+                ))}
+              </div>
+            )
+          })}
+          <div className="playhead" ref={head} aria-hidden />
+        </div>
+      </div>
+    </section>
+  )
+}
+
+/** Those that go on at once on one row, one above the other: each hand, and the wind under a light. */
+function halfOf(segment: Segment, others: readonly Segment[]): string {
+  const lane = laneOf(segment)
+  if (segment.part !== 'gesture' && segment.part !== 'light') return ''
+  if (!others.some(other => laneOf(other) !== lane && other.start < endOf(segment) && segment.start < endOf(other))) return ''
+  return segment.side === 'R' || segment.kind === 'wind' ? ' lower' : ' upper'
+}
+
+function titleOf(film: Film, segment: Segment): string {
+  if (segment.media !== undefined) return film.media[segment.media]?.name ?? ''
+  if (segment.part === 'light' && segment.kind !== 'wind') return copy.lights[segment.kind as keyof typeof copy.lights] ?? segment.kind
+  const name = kindName(segment.kind, segment.part)
+  return segment.part === 'gesture' ? words.withSide(name, segment.side ?? 'both') : name
+}
+
+/** How loud a sound is over its segment, as far as it is in view. */
+function Wave({ sound, segment, scale, from, to }: { sound: AudioBuffer | undefined, segment: Segment, scale: number, from: number, to: number }) {
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const [start, end] = [Math.max(segment.start, from), Math.min(endOf(segment), to)]
+  const width = Math.max(1, Math.round((end - start) * scale))
+  useLayoutEffect(() => {
+    const element = canvas.current!
+    const ratio = window.devicePixelRatio
+    const height = element.clientHeight
+    element.width = Math.round(width * ratio)
+    element.height = Math.round(height * ratio)
+    const context = element.getContext('2d')!
+    context.clearRect(0, 0, element.width, element.height)
+    if (!sound) return
+    const loud = loudness(sound)
+    context.fillStyle = getComputedStyle(element).color
+    const middle = element.height / 2
+    for (let x = 0; x < element.width; x += 1) {
+      const at = (segment.into ?? 0) + start - segment.start + x / ratio / scale
+      const high = Math.max(ratio / 2, loud.between(at, at + 1 / ratio / scale) * middle * 0.92)
+      context.fillRect(x, middle - high, 1, high * 2)
+    }
+  }, [sound, segment, scale, start, width])
+  return <canvas ref={canvas} aria-hidden style={{ left: (start - segment.start) * scale, width }} />
+}

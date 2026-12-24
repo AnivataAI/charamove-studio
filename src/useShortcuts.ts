@@ -24,7 +24,10 @@ function isOwn(event: KeyboardEvent, command: Command): boolean {
     if (command === 'done') return field instanceof HTMLTextAreaElement
     return isPlain(command) || command === 'undo' || command === 'redo'
   }
-  return command === 'done' && target?.closest('button') !== null && target !== null
+  const button = target?.closest('button')
+  // Space presses a button only where the keyboard came to it: one that was clicked still has the focus on Windows.
+  if (command === 'play') return button?.matches(':focus-visible') ?? false
+  return command === 'done' && button !== null && button !== undefined
 }
 
 /** Tells `run` each command its keys are pressed for, until one is taken (true); nothing while `on` is false. */

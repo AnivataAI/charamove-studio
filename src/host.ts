@@ -3,6 +3,7 @@
 
 import type { EditRecord, Motion, Redrawn } from './edits'
 import { invoke } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 
 export interface Figure {
@@ -80,6 +81,46 @@ export interface LayerPut {
   needs: [number, number]
 }
 
+/** A film kept on this computer (./animate/document.ts), as the list has it; the one changed last first. */
+export interface FilmKept {
+  id: string
+  name: string
+  /** When it was last changed, ms since 1970. */
+  changed: number
+}
+
+/** A file taken in for a film: kept by its content, whatever becomes of the file. */
+export interface MediaKept {
+  hash: string
+  ext: string
+  name: string
+  kind: 'sound' | 'picture'
+  bytes: number
+}
+
+/** What an AI of the user's asks of the studio (src-tauri/src/bridge.rs); answered by `call`. */
+export interface AgentCall {
+  call: number
+  /** What its program calls itself. */
+  client: string
+  /** Which of those connected it is. */
+  from: number
+  tool: string
+  args: Record<string, unknown>
+}
+
+export type AgentAnswer =
+  | { ok: true, data: unknown, image?: { type: string, data: string } }
+  /** `how`: what to do about it, for the AI to read. */
+  | { ok: false, code: string, how: string, [more: string]: unknown }
+
+export interface AgentsPresent {
+  /** The names of the AIs' programs that are connected. */
+  clients: string[]
+  /** Cut off by the user, until they let them in again. */
+  cut: boolean
+}
+
 export interface StudioHost {
   figures(): Promise<Figure[]>
   importPackage(path: string): Promise<Figure>
@@ -133,6 +174,31 @@ export interface StudioHost {
   keepPicture(png: Uint8Array): Promise<{ image: KeptImage, left: number, top: number }>
   /** A kept image's straight (not premultiplied) 8-bit RGBA, rows top to bottom. */
   imagePixels(hash: string): Promise<{ width: number, height: number, pixels: Uint8ClampedArray }>
+  films(): Promise<FilmKept[]>
+  /** Film `id` as it was last written; what it was before is kept beside it. */
+  readFilm(id: string): Promise<unknown>
+  /** Writes a film whole; `film.id` says which. Refused when one of a newer format is there. */
+  writeFilm(film: { id: string }): Promise<void>
+  importMedia(path: string): Promise<MediaKept>
+  mediaBytes(hash: string, ext: string): Promise<ArrayBuffer>
+  /** How each of `lines`, Japanese, is said: in kana. */
+  readings(lines: string[]): Promise<string[]>
+  /** Keeps package `id`, one of the site's, on this computer for good: a film goes on with the figure as she was. */
+  keepPackage(id: string): Promise<void>
+  /** Begins a file of its own in `dir`, written in pieces and there under its name only once it is finished. */
+  beginFile(dir: string, name: string, ext: string): Promise<string>
+  writeFile(session: string, at: number, bytes: Uint8Array): Promise<void>
+  /** Finishes the file and gives where it is; not `keep`: it is taken away again. */
+  endFile(session: string, keep: boolean): Promise<string | null>
+  /** The user's own folder of films, where one goes when nobody chose. */
+  filmsFolder(): Promise<string>
+  /** Tells what AIs ask and who is there; from when it resolves, they are answered. */
+  agents(told: { onCall: (call: AgentCall) => void, onPresent: (present: AgentsPresent) => void }): Promise<AgentsPresent>
+  answerAgent(call: number, answer: AgentAnswer): Promise<void>
+  /** Cuts AIs off, or lets them in again. */
+  cutAgents(cut: boolean): Promise<AgentsPresent>
+  /** The path of the program an AI is to start. */
+  agentProgram(): Promise<string>
   /** Tells `told` of files dragged over the window until the function it gives is called. */
   onDropped(told: (dropped: Dropped) => void): () => void
 }
@@ -192,6 +258,24 @@ export const desktopHost: StudioHost = {
     const size = new DataView(bytes, 0, 8)
     return { width: size.getUint32(0, true), height: size.getUint32(4, true), pixels: new Uint8ClampedArray(bytes, 8) }
   },
+  films: () => invoke('films'),
+  readFilm: async id => JSON.parse(await invoke<string>('read_film', { id })),
+  writeFilm: film => invoke('write_film', { id: film.id, film: JSON.stringify(film) }),
+  importMedia: path => invoke('import_media', { path }),
+  mediaBytes: (hash, ext) => invoke('media_bytes', { hash, ext }),
+  readings: lines => invoke('readings', { lines }),
+  keepPackage: id => invoke('keep_package', { id }),
+  beginFile: (dir, name, ext) => invoke('begin_file', { dir, name, ext }),
+  writeFile: (session, at, bytes) => invoke('write_file', bytes, { headers: { 'x-file': session, 'x-at': String(at) } }),
+  endFile: (session, keep) => invoke('end_file', { session, keep }),
+  filmsFolder: () => invoke('films_folder'),
+  agents: async ({ onCall, onPresent }) => {
+    await Promise.all([listen<AgentCall>('ai-call', ({ payload }) => onCall(payload)), listen<AgentsPresent>('ai-present', ({ payload }) => onPresent(payload))])
+    return invoke('ai_ready')
+  },
+  answerAgent: (call, answer) => invoke('ai_answer', { call, answer }),
+  cutAgents: cut => invoke('ai_cut', { cut }),
+  agentProgram: () => invoke('ai_program'),
   onDropped: told => {
     const listening = getCurrentWebview().onDragDropEvent(({ payload }) => {
       if (payload.type === 'drop') told({ kind: 'drop', paths: payload.paths })

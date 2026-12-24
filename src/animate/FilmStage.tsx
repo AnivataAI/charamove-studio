@@ -1,0 +1,136 @@
+// The film as it is at the time looked at, drawn as the export draws it, at the size there is.
+
+import type { PointerEvent as Press } from 'react'
+import type { Bench, BenchState } from './bench'
+import type { Film } from './document'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { compose, placeOf } from './compose'
+import { words } from './copy'
+
+/** How long (ms) of a frame may go into moving her, and after how long she is said to be worked out. */
+const BUDGET = 11
+const STILL_BUDGET = 22
+const SAY_AFTER = 350
+
+export function FilmStage({ bench, state, film, shown, onError }: { bench: Bench, state: BenchState, film: Film, shown: boolean, onError: (error: unknown) => void }) {
+  const area = useRef<HTMLDivElement>(null)
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const [size, setSize] = useState({ width: 0, height: 0 })
+  const [late, setLate] = useState(false)
+  const { width, height } = film.frame
+  useLayoutEffect(() => {
+    const fit = () => {
+      const { clientWidth, clientHeight } = area.current!
+      const scale = Math.min(clientWidth / width, clientHeight / height)
+      setSize({ width: Math.floor(width * scale), height: Math.floor(height * scale) })
+    }
+    const observer = new ResizeObserver(fit)
+    observer.observe(area.current!)
+    return () => observer.disconnect()
+  }, [width, height])
+
+  const latest = useRef({ film, state })
+  latest.current = { film, state }
+  /** Something other than the time is new, and is to be drawn. */
+  const stale = useRef(true)
+  stale.current = true
+  useEffect(() => {
+    const element = canvas.current!
+    if (!shown || size.width === 0) return
+    const ratio = Math.min(window.devicePixelRatio, film.frame.width / size.width)
+    // What it showed stays, at the new size, until she is there again.
+    const before = element.width > 1 ? new OffscreenCanvas(element.width, element.height) : null
+    before?.getContext('2d')!.drawImage(element, 0, 0)
+    element.width = Math.round(size.width * ratio)
+    element.height = Math.round(size.height * ratio)
+    const context = element.getContext('2d', { alpha: false })!
+    if (before && Math.abs(before.width / before.height - element.width / element.height) < 0.01) context.drawImage(before, 0, 0, element.width, element.height)
+    else compose(context, latest.current.film, bench.time, null, bench.pictures)
+    const run = state.her?.run
+    run?.fit(film.stand.size * element.height)
+    stale.current = true
+    let [frame, drawnAt, since, nearAt] = [0, -1, 0, -1]
+    const go = (now: number) => {
+      frame = requestAnimationFrame(go)
+      const { film, state } = latest.current
+      const time = bench.tick()
+      if (time === drawnAt && !stale.current) return
+      let there = true
+      if (run) {
+        run.setFilm(film)
+        try {
+          // While it plays she is only ever a little behind; stood still, what was drawn before is shown at once.
+          const kept = state.playing || nearAt === time ? null : run.show(time)
+          if (kept === 'near') {
+            // As good as there: the last of it is worked out while it is looked at.
+            nearAt = time
+            compose(context, film, time, run.canvas, bench.pictures)
+            setLate(false)
+            return
+          }
+          there = kept === 'there' || run.go(time, state.playing ? BUDGET : STILL_BUDGET)
+        } catch (error) {
+          onError(error)
+        }
+      }
+      // On the way she is anywhere: what stood there stays until she arrives, but while it plays she goes on.
+      if (there || state.playing) {
+        compose(context, film, time, run?.canvas ?? null, bench.pictures)
+        since = 0
+        setLate(false)
+      } else {
+        since ||= now
+        if (nearAt !== time && now - since > SAY_AFTER) setLate(true)
+      }
+      if (there) {
+        drawnAt = time
+        nearAt = -1
+        stale.current = false
+      }
+    }
+    frame = requestAnimationFrame(go)
+    return () => cancelAnimationFrame(frame)
+  }, [bench, shown, size, state.her, film.stand.size, film.frame, onError])
+  // A light that falls on her may come later.
+  useEffect(() => { state.her?.run.shade(film).then(() => { stale.current = true }, () => {}) }, [state.her, film.segments])
+
+  /** She is put elsewhere by dragging her. */
+  const hold = (event: Press<HTMLCanvasElement>) => {
+    const { film, state } = latest.current
+    if (event.button !== 0 || !state.her) return
+    const element = event.currentTarget
+    const rect = element.getBoundingClientRect()
+    const at = { x: (event.clientX - rect.left) / rect.width * film.frame.width, y: (event.clientY - rect.top) / rect.height * film.frame.height }
+    const place = placeOf(film, state.her.run.size)
+    if (at.x < place.x || at.x > place.x + place.width || at.y < place.y) return
+    const from = { x: event.clientX, y: event.clientY, stand: film.stand }
+    const key = `stand ${performance.now()}`
+    element.setPointerCapture(event.pointerId)
+    const round = (value: number) => Math.round(value * 1000) / 1000
+    const move = (event: PointerEvent) => {
+      const by = { x: (event.clientX - from.x) / rect.width, y: (event.clientY - from.y) / rect.height }
+      if (Math.hypot(event.clientX - from.x, event.clientY - from.y) < 3) return
+      try {
+        bench.perform([{ do: 'film', set: { stand: { ...from.stand, x: round(Math.max(-0.5, Math.min(1.5, from.stand.x + by.x))), y: round(Math.max(0.2, Math.min(2.5, from.stand.y + by.y))) } } }], 'film', { key })
+      } catch (error) {
+        onError(error)
+      }
+    }
+    const end = () => {
+      element.removeEventListener('pointermove', move)
+      element.removeEventListener('pointerup', end)
+      element.removeEventListener('pointercancel', end)
+      bench.state.store?.settle()
+    }
+    element.addEventListener('pointermove', move)
+    element.addEventListener('pointerup', end)
+    element.addEventListener('pointercancel', end)
+  }
+
+  return (
+    <div className="film-area" ref={area}>
+      <canvas ref={canvas} className="film-canvas" width={1} height={1} style={size} onPointerDown={hold} />
+      {(state.loading || late || state.readying) && <div className="float preparing" role="status"><span className="spin" />{state.loading ? words.getting : words.computing}</div>}
+    </div>
+  )
+}

@@ -16,6 +16,7 @@ import type { Stroke } from './strokes'
 import type { Posing, Reach } from './reach'
 import type { Arms, Look } from './worn'
 import { open } from '@tauri-apps/plugin-dialog'
+import type { ReactNode } from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { useAddedPreview } from './addedPreview'
@@ -150,7 +151,17 @@ const TURN = 'bound:turn'
 const ARMS = 'bound:arms'
 const NONE_UP: { hand: ReturnType<typeof handsOf>[number], by: typeof NO_REACH }[] = []
 
-export function App({ host }: { host: StudioHost }) {
+/** The figure's workspace. */
+export function App({ host, shown: onScreen, covered, switcher, onKnown }: {
+  host: StudioHost
+  /** Not when the other workspace is: it stays as it is, and does not listen. */
+  shown: boolean
+  /** Something lies over the window. */
+  covered: boolean
+  switcher: ReactNode
+  /** Told of the figures there are, here and on the site. */
+  onKnown: (known: { figures: Figure[], site: SiteState }) => void
+}) {
   const [figures, setFigures] = useState<Figure[]>([])
   const [opened, setOpened] = useState<Open | null>(null)
   const [history, setHistory] = useState(() => startOf(NOTHING))
@@ -1024,10 +1035,12 @@ export function App({ host }: { host: StudioHost }) {
       default: return false
     }
   }
-  useShortcuts(command, sheet === null)
+  useShortcuts(command, onScreen && !covered && sheet === null)
+  useEffect(() => onKnown({ figures, site }), [figures, site, onKnown])
 
   const onDropped = useRef<(dropped: Dropped) => void>(() => {})
   onDropped.current = dropped => {
+    if (!onScreen) return
     const [path] = dropped.kind === 'away' ? [] : dropped.paths
     const kind = path === undefined ? null : dropKind(path)
     const takes = free && sheet === null && kind !== null
@@ -1206,10 +1219,11 @@ export function App({ host }: { host: StudioHost }) {
   const inTool = tool === 'brush' || tool === 'add' || tool === 'joint'
 
   return (
-    <div className={`studio${panels.left ? '' : ' no-left'}${panels.right ? '' : ' no-right'}`}>
+    <div className={`studio${panels.left ? '' : ' no-left'}${panels.right ? '' : ' no-right'}`} hidden={!onScreen}>
       <header className="top" data-tauri-drag-region>
         <div data-tauri-drag-region>
           <IconButton icon="left" name={copy.foldLeft} command="left" pressed={panels.left} tipAt="start" onClick={panels.toggleLeft} />
+          {switcher}
           <h1 data-tauri-drag-region>{name}</h1>
           {opened && <span className="hint" data-tauri-drag-region>{version}</span>}
           {touched && <span className="unsaved" data-tauri-drag-region>{dirty ? copy.unsaved : copy.looseShort}</span>}

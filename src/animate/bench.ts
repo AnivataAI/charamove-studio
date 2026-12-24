@@ -1,0 +1,535 @@
+// The film on the bench: what it is made of, loaded; its clock; its keeping and its export. Not a
+// component, so that an agent works on the same film as the page, whether or not the page looks.
+
+import type { Figure, FilmKept, StudioHost } from '../host.ts'
+import type { Gestures } from '../looking.ts'
+import type { Playback } from '../edits.ts'
+import type { Step } from './commands.ts'
+import type { By } from './filmStore.ts'
+import type { Film, Media } from './document.ts'
+import { current } from '../host.ts'
+import { gesturesOf } from '../looking.ts'
+import { breathe, exportFilm } from './exportFilm.ts'
+import { endOf, LONGEST, newFilm, readFilm } from './document.ts'
+import { FigureRun } from './figureRun.ts'
+import { FilmStore } from './filmStore.ts'
+import { draft } from './draft.ts'
+import { Hearing, saidOf } from './hearing.ts'
+import { mouthByTimes } from './mouth.ts'
+import { timedOf } from './speech.ts'
+import { Transport } from './sounds.ts'
+
+export const HAND: By = { source: 'hand' }
+/** How long (ms) after a change a film is written: soon, since the window may be closed right after it. */
+const WRITE_AFTER = 200
+/** No line goes on for longer (s): after it there is only music. */
+const LINE = 8
+/** Throws once the user has cut off the AI that asked. */
+export function refuseCut(signal: AbortSignal | undefined) {
+  if (signal?.aborted) throw new Error('cut')
+}
+/** Times are kept to the millisecond: what is put where the film is looked at then begins there, not a hair after. */
+const tidy = (time: number) => Math.round(time * 1000) / 1000
+
+/** The figure of a film, loaded. */
+export interface Her {
+  package: string
+  manifest: Record<string, unknown>
+  atlasUrl: string
+  gestures: Gestures
+  /** Moved for the preview. */
+  run: FigureRun
+}
+
+/** A figure made ready to be put in a film. */
+export interface Ready {
+  figure: NonNullable<Film['figure']>
+  /** Where one like her stands well. */
+  stand: Film['stand']
+}
+
+export interface Exporting {
+  share: number
+  stop: () => void
+}
+
+/** What the page shows of the bench, a new one at every change. */
+export interface BenchState {
+  films: readonly FilmKept[]
+  store: FilmStore | null
+  her: Her | null
+  /** Her package is being made ready; it could not be. */
+  loading: boolean
+  /** Media that could not be read, by id. */
+  missing: readonly string[]
+  playing: boolean
+  /** She is being brought to where it plays from. */
+  readying: boolean
+  /** The voice is being listened to. */
+  hearing: boolean
+  exporting: Exporting | null
+}
+
+export class Bench {
+  state: BenchState = { films: [], store: null, her: null, loading: false, missing: [], playing: false, readying: false, hearing: false, exporting: null }
+  readonly sounds = new Map<string, AudioBuffer>()
+  readonly pictures = new Map<string, ImageBitmap>()
+  readonly transport = new Transport()
+  private readonly hearing = new Hearing()
+  /** Where the film is looked at, seconds. */
+  time = 0
+  /** The segment the user has chosen. */
+  chosen: string | null = null
+  private readonly told = new Set<() => void>()
+  private readonly moved = new Set<() => void>()
+  private unwatch: (() => void) | null = null
+  private writing: ReturnType<typeof setTimeout> | null = null
+  private written: Film | null = null
+  private asked = 0
+  /** Names media had since the film was opened: one is not given again, a step back may still mean what had it. */
+  private readonly named = new Set<string>()
+  /** The package that could not be loaded: not tried again at every change. */
+  private failed: string | null = null
+
+  constructor(readonly host: StudioHost, private readonly onError: (error: unknown) => void) {}
+
+  readonly subscribe = (tell: () => void) => {
+    this.told.add(tell)
+    return () => { this.told.delete(tell) }
+  }
+
+  readonly snapshot = () => this.state
+
+  /** Tells `tell` whenever the time looked at is put elsewhere. */
+  onMove(tell: () => void): () => void {
+    this.moved.add(tell)
+    return () => { this.moved.delete(tell) }
+  }
+
+  private put(change: Partial<BenchState>): void {
+    this.state = { ...this.state, ...change }
+    for (const tell of this.told) tell()
+  }
+
+  get film(): Film | null {
+    return this.state.store?.film ?? null
+  }
+
+  /** The films there are, and the one made last opened, once; gives how much of it could not be read. */
+  start(): Promise<number> {
+    return this.started ??= this.list().then(films => (films[0] && !this.film ? this.open(films[0].id) : 0))
+  }
+  private started: Promise<number> | null = null
+
+  /** The user has something under the pointer, or it was let go. An agent waits with its changes until then. */
+  hold(held: boolean): void {
+    this.held = held
+    if (!held) for (const tell of this.letGo.splice(0)) tell()
+  }
+  private held = false
+  private readonly letGo: (() => void)[] = []
+
+  /** Resolves once nothing is held: false when it still is after `within` ms. */
+  async free(within: number): Promise<boolean> {
+    if (this.held) {
+      await new Promise<void>(resolve => {
+        const late = setTimeout(resolve, within)
+        this.letGo.push(() => {
+          clearTimeout(late)
+          resolve()
+        })
+      })
+    }
+    return !this.held
+  }
+
+  async list(): Promise<readonly FilmKept[]> {
+    this.put({ films: await this.host.films() })
+    return this.state.films
+  }
+
+  /** Begins a film, with `ready` in it, and opens it. */
+  async create(name: string, ready?: Ready, signal?: AbortSignal): Promise<Film> {
+    // Its pictures are drawn from until it is written.
+    if (this.state.exporting) throw new Error('busy')
+    await this.write()
+    const id = [...crypto.getRandomValues(new Uint8Array(8))].map(byte => byte.toString(16).padStart(2, '0')).join('')
+    const film = { ...newFilm(id, name), seed: 1 + crypto.getRandomValues(new Uint16Array(1))[0], ...ready }
+    refuseCut(signal)
+    await this.host.writeFilm(film)
+    await this.take(film, signal)
+    await this.list()
+    return film
+  }
+
+  /** Opens film `id`, what was changed of the one before written first; gives how much of it could not be read. */
+  async open(id: string, signal?: AbortSignal): Promise<number> {
+    if (this.film?.id === id) return 0
+    if (this.state.exporting) throw new Error('busy')
+    await this.write()
+    const read = readFilm(await this.host.readFilm(id))
+    if (!read) throw new Error('not-a-film')
+    await this.take(read.film, signal)
+    return read.lost
+  }
+
+  private async take(film: Film, signal?: AbortSignal): Promise<void> {
+    // What was changed while this one was got ready is written too, before it is let go.
+    await this.write()
+    refuseCut(signal)
+    if (this.state.exporting) throw new Error('busy')
+    this.pause()
+    this.unwatch?.()
+    this.sounds.clear()
+    for (const picture of this.pictures.values()) picture.close()
+    this.pictures.clear()
+    this.named.clear()
+    for (const id of Object.keys(film.media)) this.named.add(id)
+    this.failed = null
+    const store = new FilmStore(film)
+    this.written = film
+    this.time = 0
+    this.unwatch = store.subscribe(() => this.changed())
+    this.put({ store, missing: [], playing: false })
+    await Promise.all([this.loadFigure(), this.loadMedia()])
+  }
+
+  /** Changes the film; see FilmStore.perform. */
+  perform(steps: readonly Step[], label: string, more: { key?: string, by?: By, read?: number, auto?: boolean } = {}): string[] {
+    if (!this.state.store) throw new Error('no film is open')
+    refuseCut(more.by?.signal)
+    return this.state.store.perform(steps, { by: HAND, ...more, label, now: performance.now() })
+  }
+
+  /** The film the next change with `key` is done to: as it was before the drag or the key held began. */
+  from(key: string): Film {
+    return this.state.store!.from(key, performance.now())
+  }
+
+  private changed(): void {
+    if (this.writing === null) this.writing = setTimeout(() => { this.write().catch(this.onError) }, WRITE_AFTER)
+    this.time = Math.min(this.time, this.film!.seconds)
+    // Heard as it is now from where it is.
+    if (this.state.playing) this.play().catch(this.onError)
+    this.put({})
+    void this.loadFigure()
+    void this.loadMedia()
+  }
+
+  /** Writes what is not yet written, what is changed meanwhile too; one after another, so that the last stays. */
+  write(): Promise<void> {
+    if (this.writing !== null) clearTimeout(this.writing)
+    this.writing = null
+    const next = this.last.then(async () => {
+      let renamed = false
+      while (this.film && this.film !== this.written) {
+        const { film } = this
+        await this.host.writeFilm(film)
+        renamed ||= this.written?.name !== film.name
+        this.written = film
+      }
+      if (renamed) await this.list()
+    })
+    this.last = next.catch(() => {})
+    return next
+  }
+  private last: Promise<void> = Promise.resolve()
+
+  private async loadFigure(): Promise<void> {
+    const wanted = this.film?.figure?.package ?? null
+    if ((this.state.her?.package ?? null) === wanted && !this.state.loading) return
+    if (this.wanted === wanted) return
+    this.wanted = wanted
+    const turn = ++this.asked
+    const drop = (her: Her | null) => {
+      her?.run.dispose()
+      if (her) URL.revokeObjectURL(her.atlasUrl)
+    }
+    if (wanted === null || wanted === this.failed) {
+      this.wanted = undefined
+      if (this.state.her === null && !this.state.loading) return
+      drop(this.state.her)
+      return this.put({ her: null, loading: false })
+    }
+    this.put({ loading: true })
+    try {
+      const [manifest, atlasUrl] = await Promise.all([this.host.manifest(wanted), this.host.atlasUrl(wanted)])
+      const run = await FigureRun.make(manifest, atlasUrl)
+      const her: Her = { package: wanted, manifest, atlasUrl, gestures: gesturesOf(manifest.anime25dPlayback as Playback), run }
+      if (turn !== this.asked) return drop(her)
+      drop(this.state.her)
+      this.put({ her, loading: false })
+    } catch (error) {
+      if (turn !== this.asked) return
+      drop(this.state.her)
+      this.failed = wanted
+      this.put({ her: null, loading: false })
+      this.onError(error)
+    } finally {
+      if (turn === this.asked) this.wanted = undefined
+    }
+  }
+  private wanted: string | null | undefined = undefined
+
+  /** Resolves once the film's figure is there, or could not be loaded. */
+  async loaded(): Promise<void> {
+    while (this.state.loading) await new Promise<void>(resolve => { const off = this.subscribe(() => { if (!this.state.loading) { off(); resolve() } }) })
+  }
+
+  private readonly fetching = new Map<string, Promise<void>>()
+
+  /** Loads what is on the timeline and not loaded yet; resolves once it all is, or could not be. */
+  async loadMedia(): Promise<void> {
+    const { store } = this.state
+    if (!store) return
+    const { film } = store
+    await Promise.all([...new Set(film.segments.flatMap(({ media }) => media ?? []))].map(id => {
+      const media = film.media[id]
+      if (this.sounds.has(id) || this.pictures.has(id) || this.state.missing.includes(id)) return
+      const key = `${store.opening} ${id}`
+      let going = this.fetching.get(key)
+      if (!going) {
+        going = this.fetch(store, id, media).finally(() => this.fetching.delete(key))
+        this.fetching.set(key, going)
+      }
+      return going
+    }))
+  }
+
+  private async fetch(store: FilmStore, id: string, media: Media): Promise<void> {
+    try {
+      const loaded = await this.decode(media)
+      if (this.state.store !== store) return
+      if (loaded instanceof AudioBuffer) this.sounds.set(id, loaded)
+      else this.pictures.set(id, loaded)
+      this.put({})
+      for (const tell of this.moved) tell()
+    } catch {
+      if (this.state.store === store) this.put({ missing: [...this.state.missing, id] })
+    }
+  }
+
+  private async decode(media: Pick<Media, 'hash' | 'ext' | 'kind'>): Promise<AudioBuffer | ImageBitmap> {
+    const bytes = await this.host.mediaBytes(media.hash, media.ext)
+    return media.kind === 'sound' ? this.transport.decode(bytes) : createImageBitmap(new Blob([bytes]))
+  }
+
+  /** Has `figure` ready for a film, as she is now or as her version `id`; one of the site's is fetched first. */
+  async ready(figure: Figure, name: string, id?: string): Promise<Ready> {
+    if (figure.site) figure = await this.host.siteOpen(figure.key)
+    id ??= current(figure)
+    if (figure.site) await this.host.keepPackage(id)
+    const { anchors } = (await this.host.manifest(id)).anime25dPlayback as { anchors?: { groundY?: number } }
+    return {
+      figure: { key: figure.key, package: id, name },
+      // One cut off at the waist stands lower than the frame's foot, or its cut edge would be seen as it sways.
+      stand: typeof anchors?.groundY === 'number' ? { x: 0.5, y: 0.99, size: 0.97 } : { x: 0.5, y: 1.14, size: 1.1 },
+    }
+  }
+
+  /** Makes `figure` the film's, as she is now or as her version `id`. */
+  async setFigure(figure: Figure, name: string, { id, ...more }: { id?: string, by?: By, read?: number } = {}): Promise<void> {
+    const { store } = this.state
+    const ready = await this.ready(figure, name, id)
+    if (!store || this.state.store !== store) throw new Error('the film was closed')
+    await this.putFigure(ready, more)
+  }
+
+  /** Puts `ready` in the film: another figure where it stands well, the same one where she stood. */
+  async putFigure({ figure, stand }: Ready, more: { by?: By, read?: number } = {}): Promise<void> {
+    this.failed = null
+    this.perform([{ do: 'film', set: { figure, ...(this.film?.figure?.key === figure.key ? {} : { stand }) } }], 'figure', more)
+    void this.loadFigure()
+    await this.loaded()
+  }
+
+  /**
+   * Takes a file in and puts it on the timeline: a sound as the voice or what goes with it, in place of the one
+   * there; a picture behind her from where the film is looked at. The film is made as long as what is heard.
+   */
+  async addMedia(path: string, role: 'voice' | 'backing' | 'picture', { at, ...more }: { at?: number, by?: By, read?: number } = {}): Promise<{ media: string, segment: string }> {
+    const { store } = this.state
+    if (!store) throw new Error('no film is open')
+    const kept = await this.host.importMedia(path)
+    if ((kept.kind === 'sound') === (role === 'picture')) throw new Error(role === 'picture' ? 'not-a-picture' : 'not-a-sound')
+    const loaded = await this.decode(kept).catch(() => { throw new Error(kept.kind === 'sound' ? 'not-a-sound' : 'not-a-picture') })
+    if (this.state.store !== store) throw new Error('the film was closed')
+    if (loaded instanceof AudioBuffer && loaded.duration > LONGEST) throw new Error('too-long')
+    const { film } = store
+    const had = Object.entries(film.media).find(([, media]) => media.hash === kept.hash)?.[0]
+    let number = Object.keys(film.media).length + 1
+    while (this.named.has(`m${number}`)) number += 1
+    const id = had ?? `m${number}`
+    this.named.add(id)
+    const sound = loaded instanceof AudioBuffer ? loaded : null
+    const media: Media = { ...kept, ...(sound ? { seconds: Math.round(sound.duration * 1000) / 1000 } : { width: (loaded as ImageBitmap).width, height: (loaded as ImageBitmap).height }) }
+    if (sound) this.sounds.set(id, sound)
+    else this.pictures.set(id, loaded as ImageBitmap)
+    if (this.state.missing.includes(id)) this.put({ missing: this.state.missing.filter(each => each !== id) })
+    const steps: Step[] = had ? [] : [{ do: 'media', id, media }]
+    if (role === 'picture') {
+      const now = Math.max(0, Math.min(at ?? this.time, film.seconds - 0.1))
+      const after = film.segments.filter(({ row, start }) => row === 'backdrop' && start > now + 0.05).map(({ start }) => start)
+      const until = Math.min(film.seconds, ...after)
+      // One there now ends where this begins.
+      for (const each of film.segments) if (each.row === 'backdrop' && each.start < now - 0.05 && endOf(each) > now) steps.push({ do: 'change', id: each.id, set: { duration: now - each.start } })
+      for (const each of film.segments) if (each.row === 'backdrop' && Math.abs(each.start - now) <= 0.05) steps.push({ do: 'remove', id: each.id })
+      steps.push({ do: 'add', segment: { row: 'backdrop', kind: 'picture', start: now, duration: until - now, media: id } })
+    } else {
+      const others = film.segments.filter(({ row, kind }) => row === 'sound' && kind !== role)
+      for (const each of film.segments) if (each.row === 'sound' && each.kind === role) steps.push({ do: 'remove', id: each.id })
+      steps.push({ do: 'add', segment: { row: 'sound', kind: role, start: 0, duration: Math.max(0.05, sound!.duration), media: id } })
+      steps.push({ do: 'film', set: { seconds: Math.max(0.5, Math.round(sound!.duration * 1000) / 1000, ...others.map(endOf)) } })
+    }
+    const touched = this.perform(steps, role, more)
+    return { media: id, segment: touched.find(each => store.film.segments.some(({ id }) => id === each)) ?? '' }
+  }
+
+  /** Looks at `time`; what is heard goes on from there. */
+  seek(time: number): void {
+    this.time = tidy(Math.max(0, Math.min(this.film?.seconds ?? 0, time)))
+    if (this.state.playing) this.play().catch(this.onError)
+    for (const tell of this.moved) tell()
+  }
+
+  async play(): Promise<void> {
+    const { film } = this
+    if (!film) return
+    if (this.time >= film.seconds - 0.02) this.time = 0
+    this.transport.stop()
+    const turn = ++this.turn
+    if (!this.state.playing) this.put({ playing: true })
+    const run = this.state.her?.run
+    if (run) {
+      // Heard and seen begin together: she is brought there first.
+      run.setFilm(film)
+      const began = performance.now()
+      while (!run.go(this.time, 12)) {
+        await breathe()
+        if (turn !== this.turn) return
+        if (!this.state.readying && performance.now() - began > 200) this.put({ readying: true })
+      }
+    }
+    if (this.state.readying) this.put({ readying: false })
+    await this.transport.play(film, this.sounds, this.time)
+    if (turn !== this.turn) this.transport.stop()
+  }
+  private turn = 0
+
+  pause(): void {
+    const now = this.transport.time
+    if (now !== null) this.time = tidy(Math.min(now, this.film?.seconds ?? now))
+    this.turn += 1
+    this.transport.stop()
+    if (this.state.playing) this.put({ playing: false, readying: false })
+  }
+
+  /** Where the film is now, as it is heard; at its end it stops. */
+  tick(): number {
+    const now = this.transport.time
+    if (now === null) return this.time
+    this.time = now
+    if (now >= (this.film?.seconds ?? 0)) {
+      this.pause()
+      this.time = this.film?.seconds ?? 0
+    }
+    return this.time
+  }
+
+  /**
+   * Fits the mouth to the voice and the words, and with `whole` makes the first draft of all she does too. What was
+   * locked or placed by hand stays. `settings`: how the draft is made from now on. `read`: nothing is done when
+   * others changed the film since. One at a time: asked for while another goes on, it is done after it, for the words
+   * there are then. Gives how many mouth shapes there are, and whether it went by the words or by the sound alone.
+   */
+  fit(ask: { whole: boolean, mouth?: boolean, settings?: Film['draft'], by?: By, read?: number, from?: number, to?: number }): Promise<{ mouth: number, byWords: boolean }> {
+    const { store } = this.state
+    if (!store) return Promise.reject(new Error('no film is open'))
+    this.fits += 1
+    this.put({ hearing: true })
+    const next = this.fitted.then(() => this.fitNow(store, ask)).finally(() => {
+      this.fits -= 1
+      this.put({ hearing: this.fits > 0 })
+    })
+    this.fitted = next.catch(() => {})
+    return next
+  }
+  private fitted: Promise<unknown> = Promise.resolve()
+  private fits = 0
+
+  private async fitNow(store: FilmStore, { whole, mouth = true, settings: wanted, by = HAND, read, from, to }: Parameters<Bench['fit']>[0]): Promise<{ mouth: number, byWords: boolean }> {
+    const go = () => {
+      if (this.state.store !== store) throw new Error('the film was closed')
+      refuseCut(by.signal)
+      if (read !== undefined) store.refuseStale(read, by)
+    }
+    go()
+    await this.loadMedia()
+    const { film } = store
+    const words = film.words && film.words.text.trim() !== '' ? await saidOf(this.host, film.words) : null
+    const byWords = words !== null && words.said.some(({ sound }) => sound !== '_')
+    const told = await this.hearing.hear(film, this.sounds, { said: byWords ? words.said : null, lines: words?.lines ?? [], mouth })
+    const timed = words?.lines.some(({ at }) => at !== undefined) ?? false
+    if (!told && !(byWords && timed)) throw new Error(film.segments.some(({ kind }) => kind === 'backing') ? 'backing-only' : 'no-voice')
+    const row = told ? told.mouth : mouth ? mouthByTimes(words!.said, words!.lines, film.seconds) : []
+    const spoken = told ? told.phrases : timedOf(words!.lines, film.seconds).map(({ at, until }) => ({ start: at, end: Math.min(until, at + LINE) - 0.2, loud: 0 })).filter(({ start, end }) => end > start)
+    go()
+    const now = store.film
+    const steps: Step[] = []
+    const range = { ...(from === undefined ? {} : { from }), ...(to === undefined ? {} : { to }) }
+    if (mouth) {
+      // Where a shape was put by hand there is no room for another.
+      const own = now.segments.filter(each => each.row === 'mouth' && (each.locked || each.source !== 'auto'))
+      const free = row.filter(each => own.every(other => each.start + each.duration <= other.start + 0.01 || each.start >= endOf(other) - 0.01))
+      steps.push({ do: 'redo', rows: ['mouth'], segments: free, ...range })
+    }
+    if (whole) {
+      const settings = wanted ?? now.draft ?? { lively: 1, take: 0 }
+      if (wanted) steps.push({ do: 'film', set: { draft: wanted } })
+      const gestures = this.state.her?.gestures ?? { L: [], R: [] }
+      const own = now.segments.filter(each => each.row === 'her' && (each.locked || each.source !== 'auto'))
+      const all = draft(spoken, { seconds: now.seconds, seed: now.seed + settings.take * 7919, lively: settings.lively, gestures })
+      // Nor over what was put there: the same part of her does one thing at a time.
+      const free = all.filter(each => own.every(other => other.part !== each.part || each.start + each.duration <= other.start || each.start >= endOf(other)))
+      steps.push({ do: 'redo', rows: ['her'], segments: free, ...range })
+    }
+    this.perform(steps, whole ? 'draft' : 'mouth', { by, auto: true })
+    return { mouth: row.length, byWords }
+  }
+
+  /** Writes the film as an MP4 in `dir`; gives where. Aborting `signal` stops it, as its own `stop` does. */
+  async export(dir: string, name: string, signal?: AbortSignal): Promise<string> {
+    const { film } = this
+    if (!film || this.state.exporting) throw new Error('busy')
+    const stopping = new AbortController()
+    const stop = () => stopping.abort()
+    if (signal?.aborted) stop()
+    signal?.addEventListener('abort', stop)
+    this.put({ exporting: { share: 0, stop } })
+    let run: FigureRun | null = null
+    try {
+      this.pause()
+      await Promise.all([this.loaded(), this.loadMedia()])
+      if (film.segments.some(({ media }) => media !== undefined && this.state.missing.includes(media))) throw new Error('media-lost')
+      const { her } = this.state
+      if (film.figure && her?.package === film.figure.package) run = await FigureRun.make(her.manifest, her.atlasUrl, film.stand.size * film.frame.height)
+      else if (film.figure) throw new Error('figure-not-ready')
+      return await exportFilm({
+        host: this.host, film, run, dir, name, pictures: new Map(this.pictures), sounds: new Map(this.sounds), signal: stopping.signal,
+        onProgress: share => this.put({ exporting: { share, stop } }),
+      })
+    } finally {
+      signal?.removeEventListener('abort', stop)
+      run?.dispose()
+      this.put({ exporting: null })
+    }
+  }
+
+  dispose(): void {
+    this.write().catch(() => {})
+    this.unwatch?.()
+    this.transport.dispose()
+    this.hearing.dispose()
+    this.state.her?.run.dispose()
+  }
+}

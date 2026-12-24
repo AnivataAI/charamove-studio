@@ -1,0 +1,299 @@
+// The animation workspace: what the film is made of at the left, the film in the middle, what there
+// is to change at the right, and the timeline along the foot. What it does, it does through the
+// bench (bench.ts), as an agent does.
+
+import type { ReactNode } from 'react'
+import type { Command } from '../keys'
+import type { Dropped, Figure, StudioHost } from '../host'
+import type { AgentDesk } from './agentDesk'
+import type { Known } from './MediaPanel'
+import { open } from '@tauri-apps/plugin-dialog'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { Button, IconButton, Link } from '../controls'
+import { copy } from '../copy'
+import { nudgeOf } from '../keys'
+import { nameOf } from '../site'
+import { ShortcutsSheet } from '../ShortcutsSheet'
+import { usePanels } from '../usePanels'
+import { useShortcuts } from '../useShortcuts'
+import { Agent } from './agent'
+import { Bench } from './bench'
+import { said, words } from './copy'
+import { endOf, SHORTEST } from './document'
+import { FilmStage } from './FilmStage'
+import { Inspector } from './Inspector'
+import { MediaPanel } from './MediaPanel'
+import { roomFor } from './room'
+import { Timeline } from './Timeline'
+import './animate.css'
+
+export const SOUND_FILES = ['wav', 'mp3', 'm4a', 'aac', 'flac', 'ogg', 'opus']
+export const PICTURE_FILES = ['png', 'jpg', 'jpeg', 'webp']
+
+/** Takes what is being typed before what is pressed next: choosing something else would close the field first. */
+function leaveField(pressed: Element) {
+  const field = document.activeElement
+  if (field instanceof HTMLElement && field.matches('input, textarea') && !field.contains(pressed) && !pressed.closest('label')?.contains(field)) field.blur()
+}
+
+interface Message { text: string, bad?: boolean, good?: boolean }
+
+export function AnimationWorkspace({ host, desk, known, shown, covered, switcher, agents, onShow }: {
+  host: StudioHost
+  desk: AgentDesk
+  known: Known
+  shown: boolean
+  /** Something lies over the window. */
+  covered: boolean
+  switcher: ReactNode
+  /** What shows the AIs that are connected, and how to connect one. */
+  agents: ReactNode
+  /** Has this workspace shown. */
+  onShow: () => void
+}) {
+  const [messages, setMessages] = useState<Message[]>([])
+  const [chosen, setChosen] = useState<string | null>(null)
+  const [keys, setKeys] = useState(false)
+  const [dropping, setDropping] = useState<string | null>(null)
+  const panels = usePanels()
+  const fail = useCallback((error: unknown) => {
+    console.error(error)
+    const own = said(error)
+    setMessages([{ text: own ?? copy.failed(error instanceof Error ? error.message : String(error)), bad: true }])
+  }, [])
+  const say = useCallback((text: string, good = false) => setMessages([{ text, good }]), [])
+  const bench = useMemo(() => new Bench(host, fail), [host, fail])
+  const state = useSyncExternalStore(bench.subscribe, bench.snapshot)
+  const { film } = bench
+  const { store } = state
+
+  // The film made last is there when one comes back to it.
+  useEffect(() => {
+    bench.start().then(lost => { if (lost > 0) say(words.lost(lost)) }, fail)
+    const leave = () => { bench.write().catch(() => {}) }
+    window.addEventListener('pagehide', leave)
+    return () => window.removeEventListener('pagehide', leave)
+  }, [bench, fail, say])
+  useEffect(() => { if (!shown) bench.pause() }, [bench, shown])
+  // An AI works on the same bench, whichever workspace is looked at.
+  const latest = useRef({ known, onShow })
+  latest.current = { known, onShow }
+  useEffect(() => {
+    const agent = new Agent(host, bench, () => latest.current.known.site, () => latest.current.onShow())
+    const stop = desk.serve(call => agent.answer(call), () => agent.stop())
+    return () => {
+      stop()
+      agent.dispose()
+    }
+  }, [host, bench, desk])
+  useEffect(() => { bench.chosen = chosen }, [bench, chosen])
+  useEffect(() => {
+    const letGo = () => bench.hold(false)
+    window.addEventListener('pointerup', letGo)
+    window.addEventListener('pointercancel', letGo)
+    window.addEventListener('blur', letGo)
+    return () => {
+      window.removeEventListener('pointerup', letGo)
+      window.removeEventListener('pointercancel', letGo)
+      window.removeEventListener('blur', letGo)
+    }
+  }, [bench])
+  useEffect(() => setChosen(null), [film?.id])
+  useEffect(() => { if (state.missing.length > 0) setMessages([{ text: words.missing, bad: true }]) }, [state.missing.length])
+
+  const segment = film?.segments.find(({ id }) => id === chosen) ?? null
+  const act = (change: () => unknown) => {
+    try {
+      change()
+    } catch (error) {
+      fail(error)
+    }
+  }
+
+  const fit = async () => {
+    try {
+      const { mouth, byWords } = await bench.fit({ whole: false })
+      say(byWords ? words.fitted(mouth) : words.heardOnly, byWords)
+    } catch (error) {
+      fail(error)
+    }
+  }
+  const draft = async (settings = film?.draft) => {
+    try {
+      const { byWords } = await bench.fit({ whole: true, settings })
+      say(byWords ? words.drafted : `${words.drafted}${words.heardOnly}`, true)
+    } catch (error) {
+      fail(error)
+    }
+  }
+  /** With her and her voice there, and nothing made of them yet, the first draft is. */
+  const begin = async () => {
+    const { film } = bench
+    if (film?.figure && film.segments.some(({ kind }) => kind === 'voice') && !film.segments.some(({ row }) => row === 'her' || row === 'mouth')) await draft()
+  }
+  const takeIn = async (path: string, role: 'voice' | 'backing' | 'picture') => {
+    try {
+      await bench.addMedia(path, role)
+      if (role === 'voice') await begin()
+    } catch (error) {
+      fail(error)
+    }
+  }
+  const put = async (role: 'voice' | 'backing' | 'picture') => {
+    try {
+      const path = await open({ title: role === 'picture' ? words.addPicture : words[role], filters: [{ name: role === 'picture' ? words.picture : words[role], extensions: role === 'picture' ? PICTURE_FILES : SOUND_FILES }] })
+      if (typeof path === 'string') await takeIn(path, role)
+    } catch (error) {
+      fail(error)
+    }
+  }
+  const setFigure = async (figure: Figure) => {
+    try {
+      await bench.setFigure(figure, nameOf(figure))
+      await begin()
+    } catch (error) {
+      fail(error)
+    }
+  }
+  const exportFilm = async () => {
+    if (!film) return
+    try {
+      const dir = await open({ directory: true, title: words.exportHint })
+      if (typeof dir !== 'string') return
+      say(words.exportHow)
+      const path = await bench.export(dir, film.name)
+      say(words.exported(path), true)
+    } catch (error) {
+      if (error instanceof Error && error.message === 'stopped') say(words.errors.stopped)
+      else fail(error)
+    }
+  }
+
+  const undo = () => {
+    const undone = store?.undo()
+    if (!undone) return
+    const what = words.labels[undone.label] ?? undone.label
+    say(undone.by.source === 'agent' ? words.undoneOf(undone.by.name ?? 'AI', what) : words.undone(what))
+  }
+  const drop = () => {
+    if (!segment) return
+    act(() => bench.perform([{ do: 'remove', id: segment.id }], 'remove'))
+    setChosen(null)
+  }
+  const play = () => { if (state.playing) bench.pause(); else bench.play().catch(fail) }
+
+  const command = (what: Command, press: KeyboardEvent): boolean => {
+    if (what === 'keys') return setKeys(true), true
+    if (what === 'left') return panels.toggleLeft(), true
+    if (what === 'right') return panels.toggleRight(), true
+    if (what === 'both') return panels.toggleBoth(), true
+    if (!film) return false
+    switch (what) {
+      case 'play': return play(), true
+      case 'undo': return undo(), true
+      case 'redo': return store?.redo(), true
+      // It is kept as it goes: this only does it now.
+      case 'save':
+        // What is being typed is taken first.
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+        return void bench.write().catch(fail), true
+      case 'export': if (!state.exporting) void exportFilm(); return true
+      case 'leave': return segment ? (setChosen(null), true) : false
+      case 'remove': return segment ? (drop(), true) : false
+      case 'split':
+        if (!segment || bench.time <= segment.start + SHORTEST || bench.time >= endOf(segment) - SHORTEST) return false
+        return act(() => bench.perform([{ do: 'split', id: segment.id, at: bench.time }], 'split')), true
+      case 'nudge': {
+        const by = nudgeOf(press)
+        if (!by || by[0] === 0) return false
+        // A frame at a time, ten with Shift: the segment chosen, or else the time.
+        const step = by[0] / film.frame.fps
+        if (!segment) return bench.seek(Math.round((bench.time + step) * film.frame.fps) / film.frame.fps), true
+        const start = Math.max(0, segment.start + step)
+        const key = `nudge ${segment.id}`
+        return act(() => bench.perform([{ do: 'change', id: segment.id, set: { start } }, ...roomFor(bench.from(key), { ...segment, start })], 'move', { key })), true
+      }
+      default: return false
+    }
+  }
+  useShortcuts(command, shown && !keys && !covered)
+
+  const onDropped = useRef<(dropped: Dropped) => void>(() => {})
+  onDropped.current = dropped => {
+    if (!shown) return
+    const path = dropped.kind === 'away' ? undefined : dropped.paths[0]
+    const ending = path?.split('.').pop()?.toLowerCase() ?? ''
+    const role = SOUND_FILES.includes(ending) ? 'voice' : PICTURE_FILES.includes(ending) ? 'picture' : null
+    setDropping(dropped.kind === 'over' && role ? (film ? (role === 'voice' ? words.dropSound : words.dropPicture) : words.dropFirst) : null)
+    if (dropped.kind === 'drop' && role && path && film) void takeIn(path, role)
+  }
+  useEffect(() => host.onDropped(dropped => onDropped.current(dropped)), [host])
+
+  const hasVoice = film?.segments.some(({ kind }) => kind === 'voice')
+  return (
+    <div className={`studio animating${panels.left ? '' : ' no-left'}${panels.right ? '' : ' no-right'}`} hidden={!shown} onPointerDownCapture={event => { leaveField(event.target as Element); bench.hold(true) }}>
+      <header className="top" data-tauri-drag-region>
+        <div data-tauri-drag-region>
+          <IconButton icon="left" name={copy.foldLeft} command="left" pressed={panels.left} tipAt="start" onClick={panels.toggleLeft} />
+          {switcher}
+          {film && <h1 data-tauri-drag-region>{film.name}</h1>}
+        </div>
+        <div data-tauri-drag-region>
+          {agents}
+          {film && store && (
+            <>
+              <IconButton icon="undo" name={copy.undo} command="undo" disabled={!store.undoable} onClick={undo} />
+              <IconButton icon="redo" name={copy.redo} command="redo" disabled={!store.redoable} onClick={() => store.redo()} />
+              {state.exporting
+                ? <><span className="hint going" role="status">{words.exporting(Math.floor(state.exporting.share * 100))}</span><Button onClick={state.exporting.stop}>{words.stop}</Button></>
+                : <Button main={film.segments.length > 0} command="export" disabled={film.figure !== null && !state.her} onClick={() => void exportFilm()}>{words.export}</Button>}
+            </>
+          )}
+          <IconButton icon="right" name={copy.foldRight} command="right" pressed={panels.right} onClick={panels.toggleRight} />
+        </div>
+      </header>
+      {panels.left && <MediaPanel host={host} bench={bench} state={state} film={film} known={known} onPut={role => void put(role)} onFigure={figure => void setFigure(figure)} onDraft={settings => void draft(settings)} onFit={() => void fit()} onError={error => (typeof error === 'string' ? say(error) : fail(error))} />}
+      <main className={film ? 'stage' : 'stage empty'}>
+        {film
+          ? <FilmStage key={film.id} bench={bench} state={state} film={film} shown={shown} onError={fail} />
+          : (
+              <div className="start-page">
+                <h2>{words.start}</h2>
+                <p className="hint">{words.startHow}</p>
+                <div><Button main onClick={() => { bench.create(words.untitled(state.films.length + 1)).catch(fail) }}>{words.startNew}</Button></div>
+              </div>
+            )}
+      </main>
+      {messages.length > 0 && (
+        <div className="messages" role="status">
+          {messages.map(message => (
+            <div key={message.text} className={message.bad ? 'float message bad' : message.good ? 'float message good' : 'float message'}>
+              <span>{message.text}</span>
+              <IconButton icon="close" name={copy.close} onClick={() => setMessages([])} />
+            </div>
+          ))}
+        </div>
+      )}
+      {panels.right && film && <Inspector bench={bench} state={state} film={film} chosen={segment} onChoose={setChosen} onError={fail} />}
+      {panels.right && !film && <aside className="panel" />}
+      {film && (
+        <Timeline
+          bench={bench}
+          state={state}
+          film={film}
+          chosen={chosen}
+          onChoose={setChosen}
+          onError={fail}
+          empty={{
+            voice: <Link onClick={() => void put('voice')}>{words.put}</Link>,
+            backing: <Link onClick={() => void put('backing')}>{words.put}</Link>,
+            backdrop: <Link onClick={() => void put('picture')}>{words.put}</Link>,
+            mouth: hasVoice && <Link disabled={state.hearing} onClick={() => void fit()}>{state.hearing ? words.fitting : words.fitMouth}</Link>,
+          }}
+        />
+      )}
+      {dropping !== null && <div className="dropping">{dropping}</div>}
+      {keys && <ShortcutsSheet animating onClose={() => setKeys(false)} />}
+    </div>
+  )
+}
