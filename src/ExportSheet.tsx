@@ -32,7 +32,7 @@ export interface ExportTarget {
   atlasUrl: string
 }
 
-export function ExportSheet({ host, name, target, held, version, dirty, loose, onSave, onExported, onError, onClose }: {
+export function ExportSheet({ host, name, target, held, version, dirty, onSave, onExported, onError, onClose }: {
   host: StudioHost
   /** The figure's. */
   name: string
@@ -42,8 +42,6 @@ export function ExportSheet({ host, name, target, held, version, dirty, loose, o
   /** What the version `target` is called. */
   version: string
   dirty: boolean
-  /** Whether bones are put elsewhere, which cannot be saved yet. */
-  loose: boolean
   /** Saves first, and gives what was saved; null when it could not be (told already). */
   onSave: () => Promise<ExportTarget | null>
   /** `savedFirst`: what saving said is kept beside it. */
@@ -187,7 +185,6 @@ export function ExportSheet({ host, name, target, held, version, dirty, loose, o
         )}
       </div>
       {dirty && <p className="note">{copy.exportUnsaved(version)}</p>}
-      {loose && <p className="note">{copy.exportLoose}</p>}
       <div className="actions">
         <Button quiet onClick={onClose}>{copy.cancel}</Button>
         {dirty && <Button disabled={nothing} onClick={() => run(true)}>{copy.exportSaveFirst}</Button>}

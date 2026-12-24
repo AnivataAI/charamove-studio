@@ -105,6 +105,7 @@ test('the preview hides what is off, shifts what is recoloured and marks the cho
     hidden: ['earwear:birdcage@l'],
     recolor: [{ layers: ['topwear:cardigan', 'topwear:cardigan.lining'], piece: 'topwear:cardigan', hue: 30, saturation: 10, lightness: 0 }],
     selected: ['topwear:bow'],
+    chains: {},
   })
 })
 

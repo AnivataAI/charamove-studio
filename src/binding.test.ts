@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Playback } from './edits.ts'
 import { anchorAt, anchorsOf, withAnchors } from './anchors.ts'
-import { drawnArms, movedArm, withArm, withArms, withoutArm } from './armBind.ts'
+import { armPuts, drawnArms, movedArm, withArm, withArms, withoutArm } from './armBind.ts'
 import { boundBy } from './binding.ts'
 import { AS_FITTED, familyOf, stretched, turnedBox, turnKey, turnsOf } from './turnBind.ts'
 
@@ -42,26 +42,29 @@ test('an iris stays within its eye, and a lid line goes only up and down', () =>
   assert.deepEqual(anchorAt(playback, now, 'neckBottom', [0, 120]), [100, 120])
 })
 
-test('an arm point stays within its bones, and the shoulder is one for the side', () => {
+test('the shoulder is one for the side, and an elbow is where it is put', () => {
   const [wave] = drawnArms(playback)
   assert.deepEqual(wave.arm, { shoulder: [15, 100], elbow: [40, 140], wrist: [40, 100] })
-  for (const which of ['shoulder', 'elbow', 'wrist'] as const) {
-    const { shoulder, elbow, wrist } = movedArm(wave, which, [500, 500])
-    assert.ok(Math.hypot(elbow[0] - shoulder[0], elbow[1] - shoulder[1]) <= 50.01, which)
-    assert.ok(Math.hypot(wrist[0] - elbow[0], wrist[1] - elbow[1]) <= 40.01, which)
-  }
   const put = withArm(playback, {}, { ...wave, arm: movedArm(wave, 'shoulder', [20, 105]) })
   assert.deepEqual(drawnArms(withArms(playback, put)).map(({ arm }) => arm.shoulder), [[20, 105], [20, 105]])
   assert.deepEqual(drawnArms(withArms(playback, put))[1].arm.wrist, [40, 100])
+  const elbow = withArm(playback, {}, { ...wave, arm: movedArm(wave, 'elbow', [70, 170]) })
+  assert.deepEqual(drawnArms(withArms(playback, elbow)).map(({ arm }) => arm.elbow), [[70, 170], [40, 140]])
+  assert.deepEqual(armPuts(drawnArms(playback), elbow), [{ target: 'wave', side: 'L', pose: 'raised', joint: 'elbow', x: 70, y: 170 }])
 })
 
-test('an arm is rebuilt with bones of its own lengths', () => {
-  const put = { 'arm-wave': { shoulder: [15, 100] as [number, number], elbow: [38, 132] as [number, number], wrist: [44, 108] as [number, number] } }
-  const { upper, fore, raised } = withArms(playback, put).layers[2].armVariant!.model!
+test('an arm’s bones are as long as they are drawn, in both poses', () => {
+  const put = { 'arm-wave': { shoulder: [15, 100] as [number, number], elbow: [58, 162] as [number, number], wrist: [44, 108] as [number, number] } }
+  const { upper, fore, rest, raised } = withArms(playback, put).layers[2].armVariant!.model!
   const far = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
-  assert.ok(Math.abs(far(raised.shoulder, raised.elbow) - upper) < 1e-6)
-  assert.ok(Math.abs(far(raised.elbow, raised.wrist) - fore) < 1e-6)
+  for (const [bone, long] of [[far(rest.shoulder, rest.elbow), upper], [far(raised.shoulder, raised.elbow), upper], [far(rest.elbow, rest.wrist), fore], [far(raised.elbow, raised.wrist), fore]]) assert.ok(Math.abs(bone - long) < 1e-6)
   assert.ok(raised.wrist[2] < raised.elbow[2])
+})
+
+test('a joint put where the format has no place is put nowhere', () => {
+  const [wave] = drawnArms(playback)
+  const put = withArm(playback, {}, { ...wave, arm: movedArm(wave, 'elbow', [20000, 100]) })
+  assert.equal(withArms(playback, put), playback)
 })
 
 test('a part turns by its own key or the face’s, and its box is where it is drawn', () => {

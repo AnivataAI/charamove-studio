@@ -9,6 +9,8 @@ export const SPINE = ['bodyPivot', 'neckBottom', 'neckPivot'] as const
 /** On her face: the irises, the lines her lids close to (held by their outer ends), and the middle of her mouth. */
 export const FACE_POINTS = ['irisL', 'irisR', 'lidL', 'lidR', 'mouth'] as const
 export type Anchor = (typeof SPINE)[number] | (typeof FACE_POINTS)[number]
+/** Those that are a height alone. */
+export const HEIGHTS: readonly Anchor[] = ['neckBottom', 'lidL', 'lidR']
 export type Anchors = Partial<Record<Anchor, Point>>
 
 interface Box { x0: number, y0: number, x1: number, y1: number }
@@ -34,6 +36,8 @@ export function anchorsOf(playback: Playback, put: Anchors = {}): Anchors {
     ...put,
   }
   // Kept as a height alone: over what it goes with.
+  if (all.lidL && eyeL) all.lidL = [eyeL.x0, all.lidL[1]]
+  if (all.lidR && eyeR) all.lidR = [eyeR.x1, all.lidR[1]]
   if (all.neckBottom && all.neckPivot) all.neckBottom = [all.neckPivot[0], all.neckBottom[1]]
   return all
 }

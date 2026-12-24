@@ -1,0 +1,89 @@
+// What of a draft is about how she moves (./chains.ts, ./hair.ts, ./anchors.ts, ./armBind.ts, ./turnBind.ts), as steps
+// of the edit record (docs/edit-record.md §4.13–§4.17 in the player), and back.
+
+import type { Anchor } from './anchors.ts'
+import type { ArmPut } from './armBind.ts'
+import type { Chain } from './chains.ts'
+import type { Change, Draft, PieceRow } from './edits.ts'
+import type { Strand } from './hair.ts'
+import type { Turned, Way } from './turnBind.ts'
+import { FACE_POINTS, HEIGHTS, SPINE } from './anchors.ts'
+import { armPuts, withPut } from './armBind.ts'
+import { AS_FITTED, turnKey } from './turnBind.ts'
+
+export type BoundStep =
+  /** `target` is a layer's name. */
+  | { op: 'chain', target: string, chains: Chain[] | null }
+  | { op: 'strands', target: string, strands: Strand[] }
+  /** `target` is a gesture. */
+  | ({ op: 'arm' } & ArmPut)
+  /** `x` is left out of a height alone. */
+  | { op: 'anchor', target: string, x?: number, y: number }
+  /** `target` is a turn key's family. */
+  | ({ op: 'turn', target: string, way: Way } & Turned)
+
+const BOUND_OPS = ['chain', 'strands', 'arm', 'anchor', 'turn']
+const ANCHORS = [...SPINE, ...FACE_POINTS]
+
+export const isBoundStep = (step: { op: string }): step is BoundStep => BOUND_OPS.includes(step.op)
+
+/** Whether `change` has a piece not swing by itself: what bones it had put are then not used. */
+export const isStill = (change: Pick<Change, 'motion'> | undefined): boolean => change?.motion === null || change?.motion?.motion === 'rigid'
+
+/** The bones put by hand in pieces that are there and swing, by layer. */
+export function chainsOf({ chains, changes, added }: Draft, rows: readonly PieceRow[]): Record<string, Chain[]> {
+  const still = new Set([
+    ...rows.flatMap(({ target, layers }) => (changes[target]?.removed || isStill(changes[target]) ? layers : [])),
+    ...(added ?? []).filter(isStill).map(({ target }) => target),
+  ])
+  return Object.fromEntries(Object.entries(chains ?? {}).filter(([layer, own]) => own.length > 0 && !still.has(layer)))
+}
+
+const byName = <T>(all: Readonly<Record<string, T>> | undefined) => Object.entries(all ?? {}).sort(([a], [b]) => (a < b ? -1 : 1))
+
+export function boundSteps(draft: Draft, rows: readonly PieceRow[]): BoundStep[] {
+  return [
+    ...byName(chainsOf(draft, rows)).map(([target, chains]) => ({ op: 'chain' as const, target, chains })),
+    ...byName(draft.hair).map(([target, strands]) => ({ op: 'strands' as const, target, strands })),
+    ...armPuts(rows.flatMap(row => row.bones ?? []), draft.arms ?? {}).map(put => ({ op: 'arm' as const, ...put })),
+    ...byName(draft.anchors).map(([target, [x, y]]) => ({ op: 'anchor' as const, target, ...(HEIGHTS.includes(target as Anchor) ? {} : { x }), y })),
+    ...byName(draft.turns).map(([key, by]) => {
+      const cut = key.lastIndexOf(' ')
+      return { op: 'turn' as const, target: key.slice(0, cut), way: key.slice(cut + 1) as Way, ...by }
+    }),
+  ]
+}
+
+/** Puts in `draft` what `step` says; false for one that is of nothing changed here. */
+export function takeBound(draft: Draft, step: BoundStep, rows: readonly PieceRow[]): boolean {
+  switch (step.op) {
+    case 'chain': {
+      const { target, chains } = step
+      if (!chains || !(rows.some(row => !row.holdsSkin && row.layers.includes(target)) || draft.added?.some(piece => piece.target === target) || draft.assigned?.some(piece => piece.label !== undefined && piece.target === target))) return false
+      draft.chains = { ...draft.chains, [target]: chains }
+      return true
+    }
+    case 'strands':
+      if (step.strands.length === 0 || !rows.some(row => (row.role === 'front-hair' || row.role === 'back-hair') && row.layers.includes(step.target))) return false
+      draft.hair = { ...draft.hair, [step.target]: step.strands }
+      return true
+    case 'arm': {
+      const { op: _, ...put } = step
+      const arms = withPut(rows.flatMap(row => row.bones ?? []), draft.arms ?? {}, put)
+      if (arms) draft.arms = arms
+      return arms !== null
+    }
+    case 'anchor':
+      if (!(ANCHORS as readonly string[]).includes(step.target)) return false
+      draft.anchors = { ...draft.anchors, [step.target]: [step.x ?? 0, step.y] }
+      return true
+    case 'turn': {
+      const { target, way, x, y, wide, high } = step
+      const key = turnKey(target, way)
+      // Two of one part add up: each is from where the one before left it.
+      const was = draft.turns?.[key] ?? AS_FITTED
+      draft.turns = { ...draft.turns, [key]: { x: was.x + x, y: was.y + y, wide: was.wide * wide, high: was.high * high } }
+      return true
+    }
+  }
+}

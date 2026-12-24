@@ -38,7 +38,7 @@ test('a draft is not put on another picture', () => {
   assert.deepEqual(takeOver({ shown: 'first', master: 'picture', draft: {} as Draft }, now, rows), { state: 'unfit' })
 })
 
-test('bones put elsewhere, which cannot be saved yet, are left with the draft', () => {
+test('bones put elsewhere are left with the draft', () => {
   const moved = { ...now.saved, turns: { 'face up': { x: 4, y: 0, wide: 1, high: 1 } } }
   assert.deepEqual(readDraft(JSON.parse(JSON.stringify(moved)), rows)?.draft.turns, moved.turns)
   // Nothing else is changed, and it is still not what the site has.

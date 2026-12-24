@@ -4,13 +4,16 @@
 
 import type { Chain } from './chains'
 import type { Anchors } from './anchors'
-import type { DrawnArms } from './armBind'
+import type { DrawnArms, ModelledArm } from './armBind'
+import type { BoundStep } from './boundSteps'
 import type { HairRole, Strand } from './hair'
 import type { Turns } from './turnBind'
 import type { Hold, Reach, Reaches } from './reach'
 import type { Shape } from './shape'
 import type { Sleeve } from './sleeveMarks'
 import type { Rings } from './sleeves'
+import { drawnArms } from './armBind.ts'
+import { boundSteps, chainsOf, isBoundStep, takeBound } from './boundSteps.ts'
 import { HAIR } from './hair.ts'
 import { holdOf, reachOf } from './reach.ts'
 import { goesWith } from './shape.ts'
@@ -105,6 +108,8 @@ export interface PieceRow {
   side?: string
   /** An arm of hers (`armRows`): its pictures may be drawn over, and nothing else changed. What each of `layers` is. */
   arms?: readonly ArmPicture[]
+  /** Where the package has the bones of those that are modelled. */
+  bones?: readonly ModelledArm[]
 }
 
 /** One picture of an arm: hanging (`rest`) or held up for a gesture, and whether it is the hand by itself. */
@@ -217,7 +222,7 @@ export interface Draft {
   assigned?: Assigned[]
   /** Where joints are put, by name: canvas pixels. */
   joints?: Record<string, [number, number]>
-  /** Pieces' own bones put by hand, by target (./chains.ts). */
+  /** Pieces' own bones put by hand, by layer (./chains.ts). */
   chains?: Record<string, Chain[]>
   /** What her hair swings by, put by hand, by layer (./hair.ts). */
   hair?: Record<string, Strand[]>
@@ -247,6 +252,7 @@ export type Step =
   /** `target` is a layer's name. */
   | { op: 'replace', target: string, of: string, image: string }
   | { op: 'rename', target: string, label: string }
+  | BoundStep
 
 export interface Region { op: 'region', target: string, layer: string, mask: string, x: number, y: number }
 
@@ -342,6 +348,7 @@ export function armRows(playback: Playback): PieceRow[] {
       role: 'handwear' as const,
       layers: found.map(each => each.layer.name),
       arms: found.map(({ gesture, hand }) => ({ gesture, hand })),
+      bones: drawnArms(playback).filter(arm => arm.side === side),
       holdsSkin: true,
       mixedParts: false,
       hangsFrom: [0, 0] as [number, number],
@@ -443,6 +450,10 @@ export function draftFrom(record: EditRecord | undefined, rows: readonly PieceRo
       draft.reaches = { ...draft.reaches, [hold.key]: hold.reach }
       continue
     }
+    if (isBoundStep(step)) {
+      if (!takeBound(draft, step, rows)) draft.unmatched.push(step)
+      continue
+    }
     if (step.op === 'assign') {
       const { op: _, ...assigned } = step
       draft.assigned = [...(draft.assigned ?? []), assigned]
@@ -477,8 +488,8 @@ export function draftFrom(record: EditRecord | undefined, rows: readonly PieceRo
  * The whole record a draft is: pieces added and split off, then places, how pieces move and their
  * names, then what is taken off (so a place or motion given against a piece taken off still finds
  * it), then the layers drawn over (§4.9: what painted in a hole must not be there before the step
- * that makes the hole, nor after a colour), then colours, then the steps kept from the loaded record
- * that name nothing here. A target has at most one step of each kind (§4.2).
+ * that makes the hole, nor after a colour), then colours, then her joints and how she moves, then the
+ * steps kept from the loaded record that name nothing here. A target has at most one step of each kind (§4.2).
  */
 export function recordFrom(draft: Draft, rows: readonly PieceRow[], sourceMasterAssetId: string): EditRecord {
   const redrawn: Step[] = []
@@ -511,7 +522,7 @@ export function recordFrom(draft: Draft, rows: readonly PieceRow[], sourceMaster
   const assigns: Step[] = (draft.assigned ?? []).map(assigned => ({ op: 'assign', ...assigned }))
   const joints: Step[] = Object.entries(draft.joints ?? {}).map(([target, [x, y]]) => ({ op: 'joint', target, x, y }))
   const reaches: Step[] = Object.entries(draft.reaches ?? {}).sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, reach]) => ({ op: 'hold', ...holdOf(key, reach) }))
-  return { recordVersion: 1, basis: { sourceMasterAssetId }, steps: [...adds, ...assigns, ...orders, ...motions, ...renames, ...removes, ...redrawn, ...recolors, ...joints, ...reaches, ...draft.unmatched] }
+  return { recordVersion: 1, basis: { sourceMasterAssetId }, steps: [...adds, ...assigns, ...orders, ...motions, ...renames, ...removes, ...redrawn, ...recolors, ...joints, ...reaches, ...boundSteps(draft, rows), ...draft.unmatched] }
 }
 
 /** `rows` in their order, but each after those drawn only inside of it: it cannot be taken off while they are there (`holds-others`). */
@@ -536,7 +547,7 @@ export function withRegions(record: EditRecord, regions: readonly Region[]): Edi
 
 /** The steps a layer drawn over comes after: what the package they make has in the layer is what is drawn on (§4.9). */
 export function groundOf(draft: Draft, rows: readonly PieceRow[], sourceMasterAssetId: string): EditRecord {
-  const record = recordFrom({ ...draft, joints: undefined, reaches: undefined, unmatched: [] }, rows, sourceMasterAssetId)
+  const record = recordFrom({ ...draft, joints: undefined, reaches: undefined, chains: undefined, hair: undefined, anchors: undefined, arms: undefined, turns: undefined, unmatched: [] }, rows, sourceMasterAssetId)
   return { ...record, steps: record.steps.filter(step => step.op !== 'replace' && step.op !== 'recolor') }
 }
 
@@ -553,7 +564,7 @@ export function previewFrom(draft: Draft, rows: readonly PieceRow[], selected: s
     }
   }
   const chosen = rows.find(row => row.target === selected)
-  return { hidden, recolor, selected: chosen?.layers ?? [] }
+  return { hidden, recolor, selected: chosen?.layers ?? [], chains: chainsOf(draft, rows) }
 }
 
 /** The layers `row` is shown by: an arm as it hangs, not all it is ever held as at once. */
@@ -691,17 +702,6 @@ export function sizedAs(draft: Draft, known: Draft): Draft {
   if (!draft.added) return draft
   const sizes = new Map(known.added?.map(({ image, width, height }) => [image, { width, height }]))
   return { ...draft, added: draft.added.map(piece => (piece.width > 0 ? piece : { ...piece, ...sizes.get(piece.image) })) }
-}
-
-/** What of a draft no step holds yet (docs/edit-record.md): it is seen, and kept with the draft, but not saved. */
-const LOOSE = ['chains', 'hair', 'anchors', 'arms', 'turns'] as const
-
-export function looseOf(draft: Draft): Pick<Draft, typeof LOOSE[number]> {
-  return Object.fromEntries(LOOSE.flatMap(name => (draft[name] ? [[name, draft[name]]] : [])))
-}
-
-export function hasLoose(draft: Draft): boolean {
-  return LOOSE.some(name => draft[name] !== undefined)
 }
 
 /**

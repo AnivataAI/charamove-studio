@@ -42,7 +42,7 @@ function studio(site = false) {
   const put = (next: Draft) => { draft = next; log.see('mira p1', draft) }
   desk.hands = {
     log,
-    read: () => (open ? { figure, name: figure.name, version: figure.versions.at(-1)!, editable: true, unsaved: draft !== NOTHING, loose: false, rows: named(base, draft.changes), called: row => row.label ?? row.role, colourOf: async ({ role }) => (role === 'neckwear' ? '#6040c0' : null), references, draft, playback } : null),
+    read: () => (open ? { figure, name: figure.name, version: figure.versions.at(-1)!, editable: true, unsaved: draft !== NOTHING, rows: named(base, draft.changes), called: row => row.label ?? row.role, colourOf: async ({ role }) => (role === 'neckwear' ? '#6040c0' : null), references, draft, playback } : null),
     busy: () => busy,
     open: async () => { open = true; log.see('mira p1', draft) },
     change: (by, label, make) => log.as(by, label, () => put(make(draft))),

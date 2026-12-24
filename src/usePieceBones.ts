@@ -8,6 +8,8 @@ import type { Added, Assigned, Draft, PieceRow, Playback } from './edits'
 import type { StudioHost } from './host'
 import type { Point } from './skeleton'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { takesChains } from '../player/src/clothes/givenChains'
+import { isStill } from './boundSteps'
 import { firstChain, kept, whyNone } from './chains'
 import { rowName } from './names'
 import { pointsOf } from './pictures'
@@ -27,8 +29,8 @@ export interface PieceBonesOf {
   parts: readonly Swinging[]
   /** All of them, one after another. */
   chains: readonly Chain[]
-  /** Why there are none, when none can be put as it is. */
-  none: 'shared' | 'whole' | null
+  /** Why there are none: `whole` can be given some. */
+  none: 'shared' | 'cannot' | 'whole' | null
   /** Put by hand in the draft. */
   changed: boolean
 }
@@ -88,18 +90,18 @@ export function usePieceBones(on: boolean, stage: RefObject<Boned | null>, host:
 
   return useMemo(() => (!on || !playback || !own ? [] : pieces.map(({ key, target, row, picture }): PieceBonesOf => {
     const points = read.get(key) ?? []
-    const put = (layer: string, chains: readonly Chain[]): Swinging => ({ layer, chains: draft.chains?.[layer] ?? chains, changed: draft.chains?.[layer] !== undefined })
+    const put = (layer: string, chains: readonly Chain[], still: boolean): Swinging => (draft.chains?.[layer] && !still ? { layer, chains: draft.chains[layer], changed: true } : { layer, chains, changed: false })
     if (!row) {
       const as = asRow(picture.of, picture.motion, points)
       // Not on the stage as a layer that swings before it is saved: the one bone what hangs gets.
       const chains = picture.motion && picture.motion.motion !== 'rigid' ? firstChain(as, points).map(joints => [joints[0], joints.at(-1)!]) : []
-      const part = put(target, chains)
+      const part = put(target, chains, 'motion' in picture.of && isStill(picture.of))
       return { target, name: picture.of.label!, row: as, image: picture.image, points, parts: [part], chains: part.chains, none: null, changed: part.changed }
     }
     // Made still in the draft: it has none, whatever the package says.
-    const still = draft.changes[target]?.motion === null
-    const parts = row.layers.map(layer => put(layer, still ? [] : own.get(layer) ?? []))
+    const still = isStill(draft.changes[target])
+    const parts = row.layers.map(layer => put(layer, still ? [] : own.get(layer) ?? [], still))
     const chains = parts.flatMap(part => part.chains)
-    return { target, name: rowName(row), row, points, parts, chains, none: chains.length > 0 || still ? null : whyNone(playback, row), changed: parts.some(part => part.changed) }
+    return { target, name: rowName(row), row, points, parts, chains, none: chains.length > 0 ? null : whyNone(playback, row, playback.layers.some(layer => row.layers.includes(layer.name) && takesChains(layer as never))), changed: parts.some(part => part.changed) }
   })), [on, playback, pieces, read, own, draft])
 }
