@@ -29,7 +29,7 @@ const USUAL: readonly Asked[] = [{ head: 'straight' }, { head: 'turn-left' }, { 
 const WHY: Record<string, string> = {
   'holds-others': 'Another piece is drawn only inside of it: take that off too.',
   'target-missing': 'It is not there any more, or what it was to be put by is not.',
-  'out-of-range': 'It cannot go so far to the front or the back.',
+  'out-of-range': 'Its new place is out of range.',
   'too-many-parts': 'She has as many moving parts as there can be.',
 }
 

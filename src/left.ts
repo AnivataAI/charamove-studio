@@ -1,8 +1,10 @@
 // Reading a draft that was left unsaved, and taking it over to a figure the site has changed since.
 
 import type { Draft, PieceRow } from './edits.ts'
+import type { Strand } from './hair.ts'
 import { FACE_POINTS, SPINE } from './anchors.ts'
 import { ARM_POINTS } from './armBind.ts'
+import { LEAST_STRETCH, MOST_STRETCH } from './boundSteps.ts'
 import { MOST_CHAINS, MOST_JOINTS } from './chains.ts'
 import { JOINTS, recordFrom, sameDraft } from './edits.ts'
 import { MOST_STRANDS } from './hair.ts'
@@ -40,7 +42,9 @@ function keptAssigned(assigned: unknown): Pick<Draft, 'assigned'> {
   return found.length > 0 ? { assigned: found } : {}
 }
 
-const isNumber = (value: unknown) => typeof value === 'number' && Number.isFinite(value)
+/** A number the record has a place for (docs/edit-record.md §4). */
+const isNumber = (value: unknown): value is number => typeof value === 'number' && Math.abs(value) <= 16384
+const isStretch = (value: unknown) => isNumber(value) && value >= LEAST_STRETCH && value <= MOST_STRETCH
 const isPoint = (value: unknown) => Array.isArray(value) && value.length === 2 && value.every(isNumber)
 const isList = (value: unknown, least: number, most: number, each: (value: unknown) => boolean) => Array.isArray(value) && value.length >= least && value.length <= most && value.every(each)
 const has = (value: unknown, names: readonly string[], each: (value: unknown) => boolean) => typeof value === 'object' && value !== null && names.every(name => each((value as Record<string, unknown>)[name]))
@@ -48,10 +52,10 @@ const has = (value: unknown, names: readonly string[], each: (value: unknown) =>
 /** Whether bones put elsewhere read as such, by what they are of: what could not be written down was kept as null. */
 const READS: Record<'chains' | 'hair' | 'anchors' | 'arms' | 'turns', (value: unknown, name: string) => boolean> = {
   chains: value => isList(value, 1, MOST_CHAINS, chain => isList(chain, 2, MOST_JOINTS, isPoint)),
-  hair: value => isList(value, 1, MOST_STRANDS, strand => has(strand, ['x', 'rootY', 'tipY'], isNumber)),
+  hair: value => isList(value, 1, MOST_STRANDS, strand => has(strand, ['x', 'rootY', 'tipY'], isNumber) && (strand as Strand).rootY < (strand as Strand).tipY) && (value as Strand[]).every(({ x }, index, all) => index === 0 || all[index - 1].x < x),
   anchors: (value, name) => ([...SPINE, ...FACE_POINTS] as string[]).includes(name) && isPoint(value),
   arms: value => has(value, ARM_POINTS, isPoint),
-  turns: (value, name) => /^\S+ (?:minus|plus|up|down)$/.test(name) && has(value, ['x', 'y', 'wide', 'high'], isNumber),
+  turns: (value, name) => /^\S+ (?:minus|plus|up|down)$/.test(name) && has(value, ['x', 'y'], isNumber) && has(value, ['wide', 'high'], isStretch),
 }
 
 /** Bones a kept draft puts elsewhere, those that read as such. */

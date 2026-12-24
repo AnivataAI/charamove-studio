@@ -83,3 +83,25 @@ test('two turns of one part add up', () => {
 test('a layer is drawn over on her as she is, whatever moves by hand', () => {
   assert.deepEqual(groundOf(draft, rows, 'one').steps, [])
 })
+
+const readOf = (steps: unknown[]) => draftFrom({ recordVersion: 1, basis: { sourceMasterAssetId: 'one' }, steps } as EditRecord, rows)
+const written = (draft: Draft) => recordFrom(draft, rows, 'one').steps
+
+test('a step kept as it was does not undo what the draft says of the same since', () => {
+  const kept = [{ op: 'chain', target: 'neckwear:ribbon', chains: null }, { op: 'strands', target: 'front-hair', strands: [] }]
+  const read = readOf(kept)
+  assert.deepEqual(written(read), kept)
+  assert.deepEqual(written({ ...read, chains: draft.chains, hair: draft.hair }), steps.filter(({ op }) => op === 'chain' || op === 'strands'))
+})
+
+test('turns that make more together than one step may stay two', () => {
+  const turn = { op: 'turn', target: 'front-hair:2', way: 'plus', x: 1, y: 0, high: 1 }
+  assert.deepEqual(written(readOf([{ ...turn, wide: 2 }, { ...turn, wide: 1.5 }])), [{ ...turn, x: 2, wide: 3 }])
+  const far = [{ ...turn, wide: 3 }, { ...turn, wide: 2 }]
+  assert.deepEqual(written(readOf(far)), far)
+})
+
+test('bones put in a piece made still before them are not lost', () => {
+  const both = [{ op: 'motion', target: 'neckwear:ribbon', motion: null }, { op: 'chain', target: 'neckwear:ribbon', chains: [chain] }]
+  assert.deepEqual(written(readOf(both)), both)
+})

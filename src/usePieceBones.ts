@@ -54,8 +54,8 @@ const asRow = (piece: Pick<Assigned | Added, 'target' | 'label'>, motion: PieceR
   return { target: piece.target, role: piece.target.split(':')[0] as PieceRow['role'], label: piece.label, layers: [], holdsSkin: false, mixedParts: false, motion, hangsFrom: [Math.round((across[0] ?? 0) / 2 + (across.at(-1) ?? 0) / 2), Math.round(top)] }
 }
 
-/** `on`: only while `stage` shows the package itself, as it is asked then. */
-export function usePieceBones(on: boolean, stage: RefObject<Boned | null>, host: StudioHost, playback: Playback | undefined, atlasUrl: string | undefined, rows: readonly PieceRow[], draft: Draft): PieceBonesOf[] {
+/** `on`: only while `stage` shows the package itself, as it is asked then; `given`: the chains it is shown with that the package does not have. */
+export function usePieceBones(on: boolean, stage: RefObject<Boned | null>, host: StudioHost, playback: Playback | undefined, atlasUrl: string | undefined, rows: readonly PieceRow[], draft: Draft, given: Readonly<Record<string, unknown>>): PieceBonesOf[] {
   const [read, setRead] = useState<ReadonlyMap<string, readonly Point[]>>(new Map())
   const reading = useRef(new Set<string>())
   const pieces = useMemo(() => [
@@ -75,17 +75,18 @@ export function usePieceBones(on: boolean, stage: RefObject<Boned | null>, host:
     }
   }, [on, host, playback, atlasUrl, pieces])
 
-  /** What the player swings each layer by, as the package `of` has it: asked once, as the stage tells nothing while it takes a package in. */
+  /**
+   * What the player swings each layer by, as the package `of` has it: asked once, as the stage tells nothing while it
+   * takes a package in; of a layer shown with bones put by hand, only once those are gone from it.
+   */
   const [asked, setAsked] = useState<{ of: Playback, own: ReadonlyMap<string, readonly Chain[]> } | null>(null)
   useEffect(() => {
-    if (!on || !playback || asked?.of === playback) return
-    const own = new Map<string, readonly Chain[]>()
-    for (const { name } of playback.layers) {
-      const chains = stage.current?.partChains(name)
-      if (chains) own.set(name, kept(chains.rest))
-    }
-    setAsked({ of: playback, own })
-  }, [on, stage, playback, asked])
+    if (!on || !playback) return
+    const known = asked?.of === playback ? asked.own : null
+    const unknown = playback.layers.filter(({ name }) => !known?.has(name) && !given[name])
+    if (known && unknown.length === 0) return
+    setAsked({ of: playback, own: new Map([...known ?? [], ...unknown.map(({ name }) => [name, kept(stage.current?.partChains(name)?.rest ?? [])] as const)]) })
+  }, [on, stage, playback, asked, given])
   const own = asked && asked.of === playback ? asked.own : null
 
   return useMemo(() => (!on || !playback || !own ? [] : pieces.map(({ key, target, row, picture }): PieceBonesOf => {
@@ -102,6 +103,7 @@ export function usePieceBones(on: boolean, stage: RefObject<Boned | null>, host:
     const still = isStill(draft.changes[target])
     const parts = row.layers.map(layer => put(layer, still ? [] : own.get(layer) ?? [], still))
     const chains = parts.flatMap(part => part.chains)
-    return { target, name: rowName(row), row, points, parts, chains, none: chains.length > 0 ? null : whyNone(playback, row, playback.layers.some(layer => row.layers.includes(layer.name) && takesChains(layer as never))), changed: parts.some(part => part.changed) }
+    const why = whyNone(playback, row, playback.layers.some(layer => row.layers.includes(layer.name) && takesChains(layer as never)))
+    return { target, name: rowName(row), row, points, parts, chains, none: chains.length > 0 || (still && why === 'whole') ? null : why, changed: parts.some(part => part.changed) }
   })), [on, playback, pieces, read, own, draft])
 }

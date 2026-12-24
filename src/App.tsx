@@ -46,7 +46,7 @@ import { anchorAt, anchorsOf, FACE_POINTS, lidLines, SPINE } from './anchors'
 import type { ArmPoint } from './armBind'
 import { drawnArms, movedArm, withArm, withoutArm } from './armBind'
 import { armless, asDrawn, bindingOf, boundBy } from './binding'
-import { isStill } from './boundSteps'
+import { chainsOf, isStill } from './boundSteps'
 import type { FaceLook } from './BoundEditors'
 import { ArmBound, FaceBones, TurnBones } from './BoundEditors'
 import { TurnOverlay } from './TurnOverlay'
@@ -950,7 +950,9 @@ export function App({ host, desk, shown: onScreen, covered, switcher, agents, on
   /** The joints that are missing, where they would all be put at once. */
   const missingJoints = tool === 'joint' && opened && size ? restOfSkeleton({ ...skeleton, ...draft.joints }, bodyOf(opened.base.playback, size.exact)) : {}
 
-  const boned = usePieceBones(tool === 'joint' && opened !== null && showing === 'draft' && drawnOf === opened.base.playback, arms, host, opened?.base.playback, opened?.base.atlasUrl, rows, draft)
+  // (The stage has them by the time it is asked: it is a child, whose effects run first.)
+  const given = useMemo(() => chainsOf(comparing ? saved : draft, rows), [comparing, saved, draft, rows])
+  const boned = usePieceBones(tool === 'joint' && opened !== null && showing === 'draft' && drawnOf === opened.base.playback, arms, host, opened?.base.playback, opened?.base.atlasUrl, rows, draft, given)
   /** What the bones shown are of: the piece chosen, else the body, else the first piece. */
   const hair = useMemo(() => (tool === 'joint' && opened
     ? HAIR.map(role => ({ target: role, name: copy.hair[role], parts: hairOf(opened.base.playback, role, draft.hair) }))

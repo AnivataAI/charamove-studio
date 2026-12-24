@@ -23,6 +23,9 @@ export type BoundStep =
   | ({ op: 'turn', target: string, way: Way } & Turned)
 
 const BOUND_OPS = ['chain', 'strands', 'arm', 'anchor', 'turn']
+/** How far one step may stretch a part (docs/edit-record.md §4.17). */
+export const LEAST_STRETCH = 0.25
+export const MOST_STRETCH = 4
 const ANCHORS = [...SPINE, ...FACE_POINTS]
 
 export const isBoundStep = (step: { op: string }): step is BoundStep => BOUND_OPS.includes(step.op)
@@ -54,12 +57,20 @@ export function boundSteps(draft: Draft, rows: readonly PieceRow[]): BoundStep[]
   ]
 }
 
-/** Puts in `draft` what `step` says; false for one that is of nothing changed here. */
+/** `steps` kept as they were read, less those of what `draft` now says itself: coming after its own, they would undo them. */
+export function stillKept<S extends { op: string, target: string }>(steps: readonly S[], bound: readonly BoundStep[]): S[] {
+  const said = new Set(bound.filter(({ op }) => op === 'chain' || op === 'strands').map(({ op, target }) => `${op} ${target}`))
+  return steps.filter(({ op, target }) => !said.has(`${op} ${target}`))
+}
+
+/** Puts in `draft` what `step` says; false for one that is of nothing changed here, or that a draft cannot say. */
 export function takeBound(draft: Draft, step: BoundStep, rows: readonly PieceRow[]): boolean {
   switch (step.op) {
     case 'chain': {
       const { target, chains } = step
       if (!chains || !(rows.some(row => !row.holdsSkin && row.layers.includes(target)) || draft.added?.some(piece => piece.target === target) || draft.assigned?.some(piece => piece.label !== undefined && piece.target === target))) return false
+      // Made still before it, a piece swings by them all the same; of a draft it would not (chainsOf).
+      if (isStill(draft.added?.find(piece => piece.target === target)) || rows.some(row => row.layers.includes(target) && isStill(draft.changes[row.target]))) return false
       draft.chains = { ...draft.chains, [target]: chains }
       return true
     }
@@ -82,7 +93,10 @@ export function takeBound(draft: Draft, step: BoundStep, rows: readonly PieceRow
       const key = turnKey(target, way)
       // Two of one part add up: each is from where the one before left it.
       const was = draft.turns?.[key] ?? AS_FITTED
-      draft.turns = { ...draft.turns, [key]: { x: was.x + x, y: was.y + y, wide: was.wide * wide, high: was.high * high } }
+      const now = { x: was.x + x, y: was.y + y, wide: was.wide * wide, high: was.high * high }
+      // Further than one step may go: they stay two.
+      if (![now.wide, now.high].every(by => by >= LEAST_STRETCH && by <= MOST_STRETCH)) return false
+      draft.turns = { ...draft.turns, [key]: now }
       return true
     }
   }

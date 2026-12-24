@@ -13,7 +13,7 @@ import type { Shape } from './shape'
 import type { Sleeve } from './sleeveMarks'
 import type { Rings } from './sleeves'
 import { drawnArms } from './armBind.ts'
-import { boundSteps, chainsOf, isBoundStep, takeBound } from './boundSteps.ts'
+import { boundSteps, chainsOf, isBoundStep, stillKept, takeBound } from './boundSteps.ts'
 import { HAIR } from './hair.ts'
 import { holdOf, reachOf } from './reach.ts'
 import { goesWith } from './shape.ts'
@@ -522,7 +522,8 @@ export function recordFrom(draft: Draft, rows: readonly PieceRow[], sourceMaster
   const assigns: Step[] = (draft.assigned ?? []).map(assigned => ({ op: 'assign', ...assigned }))
   const joints: Step[] = Object.entries(draft.joints ?? {}).map(([target, [x, y]]) => ({ op: 'joint', target, x, y }))
   const reaches: Step[] = Object.entries(draft.reaches ?? {}).sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, reach]) => ({ op: 'hold', ...holdOf(key, reach) }))
-  return { recordVersion: 1, basis: { sourceMasterAssetId }, steps: [...adds, ...assigns, ...orders, ...motions, ...renames, ...removes, ...redrawn, ...recolors, ...joints, ...reaches, ...boundSteps(draft, rows), ...draft.unmatched] }
+  const bound = boundSteps(draft, rows)
+  return { recordVersion: 1, basis: { sourceMasterAssetId }, steps: [...adds, ...assigns, ...orders, ...motions, ...renames, ...removes, ...redrawn, ...recolors, ...joints, ...reaches, ...bound, ...stillKept(draft.unmatched, bound)] }
 }
 
 /** `rows` in their order, but each after those drawn only inside of it: it cannot be taken off while they are there (`holds-others`). */
