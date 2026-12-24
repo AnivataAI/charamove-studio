@@ -294,7 +294,11 @@ test('the bones of a new piece go with it: moved, sized, renamed, and dropped', 
   const other = { other: before.chains!.other }
   const after = (next: Added[]) => carried(before, { ...before, added: next }).chains
   assert.deepEqual(after([{ ...piece, x: 110, y: 45 }]), { ...other, 'headwear:added-a': [[[110, 45], [115, 65]]] })
-  assert.deepEqual(after([{ ...piece, width: 20, height: 40 }]), { ...other, 'headwear:added-a': [[[100, 50], [110, 90]]] })
+  // Drawn twice as large, turned a quarter and mirrored, about its middle (105, 60).
+  const shape = { image: 'one', width: 10, height: 20, scale: 100, turn: 0, flip: false }
+  assert.deepEqual(after([{ ...piece, image: 'two', width: 20, height: 40, x: 95, y: 40, shape: { ...shape, scale: 200, middle: [10, 20] } }]), { ...other, 'headwear:added-a': [[[95, 40], [105, 80]]] })
+  assert.deepEqual(after([{ ...piece, image: 'two', width: 20, height: 10, x: 95, y: 55, shape: { ...shape, turn: 90, middle: [10, 5] } }]), { ...other, 'headwear:added-a': [[[115, 55], [95, 60]]] })
+  assert.deepEqual(after([{ ...piece, image: 'two', shape: { ...shape, flip: true, middle: [5, 10] } }]), { ...other, 'headwear:added-a': [[[110, 50], [105, 70]]] })
   assert.deepEqual(after([{ ...piece, target: 'headwear:added-b@l' }]), { ...other, 'headwear:added-b@l': [[[100, 50], [105, 70]]] })
   assert.deepEqual(after([]), other)
   // Nothing of the pieces changed: the same draft.

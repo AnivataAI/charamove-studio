@@ -13,6 +13,7 @@ import type { Sleeve } from './sleeveMarks'
 import type { Rings } from './sleeves'
 import { HAIR } from './hair.ts'
 import { holdOf, reachOf } from './reach.ts'
+import { goesWith } from './shape.ts'
 
 export const EDITABLE_ROLES = ['headwear', 'earwear', 'neckwear', 'topwear', 'bottomwear', 'legwear', 'footwear', 'objects'] as const
 export type EditableRole = (typeof EDITABLE_ROLES)[number]
@@ -704,8 +705,8 @@ export function hasLoose(draft: Draft): boolean {
 }
 
 /**
- * `after` with the bones of its new pieces where the pieces are: moved and stretched as a piece was from what it
- * was in `before`, under its name when that changed, and gone with it, as its name is given to the next one.
+ * `after` with the bones of its new pieces where the pieces are: with a piece as it was moved, sized, turned or
+ * mirrored since `before`, under its name when that changed, and gone with it, as its name is given to the next one.
  */
 export function carried(before: Draft, after: Draft): Draft {
   if (!after.chains) return after
@@ -718,9 +719,8 @@ export function carried(before: Draft, after: Draft): Draft {
     if (!own || next === piece) continue
     delete chains[piece.target]
     if (!next) continue
-    const sized = piece.width > 0 && piece.height > 0 && next.width > 0 && next.height > 0
-    const [wide, high] = sized ? [next.width / piece.width, next.height / piece.height] : [1, 1]
-    chains[next.target] = own.map(joints => joints.map(([x, y]): [number, number] => [next.x + (x - piece.x) * wide, next.y + (y - piece.y) * high]))
+    const goes = goesWith(piece, next)
+    chains[next.target] = own.map(joints => joints.map(goes))
   }
   const split = (draft: Draft) => new Set(draft.assigned?.flatMap(({ target, label }) => (label === undefined ? [] : [target])))
   const left = split(after)

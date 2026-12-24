@@ -356,7 +356,7 @@ export function App({ host }: { host: StudioHost }) {
     setOpened(next)
     setTrial(null)
     // What could not be saved is still on her.
-    const over = same && !left ? looseOf(latest.current) : {}
+    const over = same && !left ? looseOf(carried(latest.current, { ...saved, ...looseOf(latest.current) })) : {}
     setShowing(left || Object.keys(over).length > 0 ? 'draft' : 'saved')
     setMessages(told)
     if (same) {
