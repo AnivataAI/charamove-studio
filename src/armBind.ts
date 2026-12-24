@@ -30,12 +30,15 @@ export function drawnArms(playback: Playback, put: DrawnArms = {}): ModelledArm[
   })
 }
 
+/** Whether two points are apart by more than reading them from two layers' corners makes. */
+const off = (a: Point, b: Point) => Math.abs(a[0] - b[0]) > 1e-6 || Math.abs(a[1] - b[1]) > 1e-6
+
 /** An arm with one point put at `to`. */
 export const movedArm = ({ arm }: Pick<ModelledArm, 'arm'>, which: ArmPoint, to: Point): DrawnArm => ({ ...arm, [which]: to })
 
 /** `put` with `arm` as it is now moved; its shoulder is that of all the gestures of its side. */
 export function withArm(playback: Playback, put: DrawnArms, moved: ModelledArm): DrawnArms {
-  const others = drawnArms(playback, put).filter(({ layer, side, arm }) => side === moved.side && layer !== moved.layer && arm.shoulder.some((at, index) => at !== moved.arm.shoulder[index]))
+  const others = drawnArms(playback, put).filter(({ layer, side, arm }) => side === moved.side && layer !== moved.layer && off(arm.shoulder, moved.arm.shoulder))
   return { ...put, ...Object.fromEntries(others.map(({ layer, arm }) => [layer, { ...arm, shoulder: moved.arm.shoulder }])), [moved.layer]: moved.arm }
 }
 
@@ -48,11 +51,9 @@ export function withoutArm(playback: Playback, put: DrawnArms, layer: string): D
     if (name === layer) return []
     if (own?.side !== side || !own) return [[name, arm]]
     const back = { ...arm, shoulder: own.arm.shoulder }
-    return ARM_POINTS.every(point => back[point].every((at, axis) => at === own.arm[point][axis])) ? [] : [[name, back]]
+    return ARM_POINTS.every(point => !off(back[point], own.arm[point])) ? [] : [[name, back]]
   }))
 }
-
-const off = (a: Point, b: Point) => Math.abs(a[0] - b[0]) > 1e-6 || Math.abs(a[1] - b[1]) > 1e-6
 
 /** What `put` changes of `arms`, those the package has: each side's shoulder, then each gesture's elbow and wrist. */
 export function armPuts(arms: readonly ModelledArm[], put: DrawnArms): ArmPut[] {
