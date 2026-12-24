@@ -43,6 +43,8 @@ const PATHS = {
   toStart: <path d="M6 5v14M19 5.5v13L9 12z" />,
   lock: <><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7.5a4 4 0 018 0V11" /></>,
   unlock: <><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7.5a4 4 0 017.7-1.5" /></>,
+  // A new name for a thing.
+  rename: <path d="M4 20l1-4.5L16.2 4.3a1.8 1.8 0 012.5 0l1 1a1.8 1.8 0 010 2.5L8.5 19 4 20zM14 6.5l3.5 3.5" />,
   // The film's picture.
   frame: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M7 9h3M7 9v3M17 15h-3M17 15v-3" /></>,
   wide: <rect x="2.5" y="6.5" width="19" height="11" rx="2" />,

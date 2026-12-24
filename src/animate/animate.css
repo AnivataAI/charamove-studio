@@ -22,6 +22,8 @@
 .film-media .films { flex: none; max-height: 132px; overflow: auto; }
 .film-media .films li { display: flex; align-items: center; gap: 4px; }
 .film-media .films .row { min-height: 32px; padding: 3px 8px; }
+/* Beside it: under it the list would cut it off. */
+.film-media .films .tip { top: 0; right: calc(100% + 6px); }
 .made { display: flex; flex-direction: column; gap: 16px; padding: 16px 4px 8px; border-top: 1px solid var(--line); }
 .made .field > .title span { font-size: 12px; text-align: end; text-wrap: balance; }
 .made .field > .title b { flex: none; }

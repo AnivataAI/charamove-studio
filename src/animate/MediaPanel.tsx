@@ -75,7 +75,7 @@ export function MediaPanel({ host, bench, state, film, known, taking, onPut, onF
                             <span className="name">{id === film?.id ? film.name : name}</span>
                           </button>
                         )}
-                    {id === film?.id && !renaming && <Link onClick={() => setRenaming(true)}>{copy.figureRename}</Link>}
+                    {id === film?.id && !renaming && <IconButton icon="rename" name={copy.figureRename} onClick={() => setRenaming(true)} />}
                   </li>
                 ))}
               </ul>
