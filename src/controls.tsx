@@ -123,6 +123,7 @@ export function Link({ children, name, expanded, disabled, onClick }: { children
 export interface Choice<T extends string> {
   value: T
   name: string
+  icon?: IconName
   tip?: string
   command?: Named
   disabled?: boolean
@@ -165,6 +166,7 @@ export function Segments<T extends string>({ name, value, choices, onPick }: { n
         <button key={choice.value} type="button" aria-pressed={choice.value === value} disabled={choice.disabled || choice.busy} onClick={() => onPick(choice.value)}>
           <span className="label">
             {choice.busy && <span className="spin" aria-hidden />}
+            {choice.icon && <Icon name={choice.icon} size={16} />}
             {choice.name}
           </span>
           {choice.changed && <i className="dot change" role="img" aria-label={choice.changed} />}

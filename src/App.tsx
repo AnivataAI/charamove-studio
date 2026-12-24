@@ -152,13 +152,15 @@ const ARMS = 'bound:arms'
 const NONE_UP: { hand: ReturnType<typeof handsOf>[number], by: typeof NO_REACH }[] = []
 
 /** The figure's workspace. */
-export function App({ host, shown: onScreen, covered, switcher, onKnown }: {
+export function App({ host, shown: onScreen, covered, switcher, agents, onKnown }: {
   host: StudioHost
   /** Not when the other workspace is: it stays as it is, and does not listen. */
   shown: boolean
   /** Something lies over the window. */
   covered: boolean
   switcher: ReactNode
+  /** The AIs that are connected, if any. */
+  agents: ReactNode
   /** Told of the figures there are, here and on the site. */
   onKnown: (known: { figures: Figure[], site: SiteState }) => void
 }) {
@@ -1229,6 +1231,7 @@ export function App({ host, shown: onScreen, covered, switcher, onKnown }: {
           {touched && <span className="unsaved" data-tauri-drag-region>{dirty ? copy.unsaved : copy.looseShort}</span>}
         </div>
         <div data-tauri-drag-region>
+          {agents}
           {opened && (
             <>
               {opened.editable && (

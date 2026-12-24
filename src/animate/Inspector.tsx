@@ -6,7 +6,7 @@ import type { IconName } from '../Icon'
 import type { Bench, BenchState } from './bench'
 import type { Step } from './commands'
 import type { Ease, Film, Part, Segment, Side } from './document'
-import { useCallback, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { Button, Field, IconButton, NumberInput, Segments, Slider } from '../controls'
 import { copy } from '../copy'
 import { Icon } from '../Icon'
@@ -15,11 +15,15 @@ import { usual } from './adding'
 import { kindName, words } from './copy'
 import { endOf, KINDS, PARTS, SHORTEST } from './document'
 import { MOUTH_SHAPES } from './mouthShapes'
+import { MoveIcon } from './MoveIcon'
 import { roomFor } from './room'
-import { ARM_TIME, fadesOf, swings } from './sample'
+import { ARM_TIME, fadesOf, peakOf, swings } from './sample'
 
-const PART_ICONS: Record<Part, IconName> = { head: 'head', body: 'body', face: 'face', gaze: 'gaze', gesture: 'hand', light: 'light' }
-const SIZES = ['1920x1080', '1080x1920', '1080x1080']
+export const PART_ICONS: Record<Part, IconName> = { head: 'head', body: 'body', face: 'face', gaze: 'gaze', gesture: 'hand', light: 'light' }
+const SIZES: Record<string, IconName> = { '1920x1080': 'wide', '1080x1920': 'tall', '1080x1080': 'square' }
+
+/** Which moves are picked, and in what order: the head's lie as she goes. */
+const AROUND = ['up-left', 'up', 'up-right', 'turn-left', '', 'turn-right', 'down-left', 'down', 'down-right']
 
 const nameOf = (part: string | undefined, kind: string) => (part === 'light' && kind !== 'wind' ? copy.lights[kind as (typeof LIGHTS)[number]] ?? kind : kindName(kind, part))
 
@@ -39,15 +43,15 @@ export function Inspector({ bench, state, film, chosen, onChoose, onError }: {
       return []
     }
   }
+  const [tab, setTab] = useState<'moves' | 'picture'>('moves')
   return (
     <aside className="panel film-panel" aria-label={chosen ? words.segment : words.addHere}>
       {chosen
         ? <Chosen key={chosen.id} bench={bench} state={state} film={film} segment={chosen} act={act} onChoose={onChoose} />
         : (
             <div className="panel-body">
-              <Moves bench={bench} state={state} film={film} act={act} onChoose={onChoose} />
-              <hr />
-              <Picture film={film} act={act} />
+              <Segments name={words.panel} value={tab} choices={[{ value: 'moves', name: words.moves }, { value: 'picture', name: words.film }]} onPick={setTab} />
+              {tab === 'moves' ? <Moves bench={bench} state={state} film={film} act={act} onChoose={onChoose} /> : <Picture film={film} act={act} />}
             </div>
           )}
     </aside>
@@ -56,31 +60,55 @@ export function Inspector({ bench, state, film, chosen, onChoose, onError }: {
 
 type Act = (steps: readonly Step[], label: string, key?: string) => string[]
 
-/** Every move she has, by part: a click puts one at the playhead. */
+/** Moves to pick one of, each with its picture; the head's ways as they lie. */
+function Kinds({ part, kinds, value, disabled, onPick }: { part: Part | undefined, kinds: readonly string[], value?: string, disabled?: boolean, onPick: (kind: string) => void }) {
+  const one = (kind: string) => (
+    <button key={kind} type="button" aria-pressed={value === undefined ? undefined : kind === value} disabled={disabled} onClick={() => onPick(kind)}>
+      <MoveIcon part={part} kind={kind} /><em>{nameOf(part, kind)}</em>
+    </button>
+  )
+  const around = part === 'head' ? AROUND : []
+  return (
+    <div className={part ? 'moves' : 'moves plain'} role="toolbar" aria-label={words.what}>
+      {around.length > 0 && <div className="around">{around.map(kind => (kind ? one(kind) : <i key="middle" />))}</div>}
+      {kinds.filter(kind => !around.includes(kind)).map(one)}
+    </div>
+  )
+}
+
+/** When a move is best looked at: a drawn arm is up later than it is asked for. */
+const seenAt = (segment: Segment) => (segment.part === 'gesture' ? segment.start + Math.min(ARM_TIME + 0.1, segment.duration / 2) : peakOf(segment))
+
+/** Every move she has, by part: a click has her do it at the playhead. */
 function Moves({ bench, state, film, act, onChoose }: { bench: Bench, state: BenchState, film: Film, act: Act, onChoose: (id: string | null) => void }) {
   const [part, setPart] = useState<Part>('head')
   const gestures = state.her?.gestures
+  const drawn = !gestures || gestures.L.length + gestures.R.length > 0
+  const parts = PARTS.filter(each => each !== 'gesture' || drawn)
   const kinds = (KINDS[part] as readonly string[]).filter(kind => part !== 'gesture' || !gestures || gestures.L.includes(kind as never) || gestures.R.includes(kind as never))
+  useEffect(() => { if (!drawn) setPart(part => (part === 'gesture' ? 'head' : part)) }, [drawn])
   const add = (kind: string) => {
-    const start = Math.min(bench.time, film.seconds - SHORTEST)
+    const now = Math.min(bench.time, film.seconds - SHORTEST)
     const side = part === 'gesture' && gestures ? handFor(gestures, kind as never, 'R') : null
-    const asked = { ...usual(part, kind, start), ...(side ? { side: side as Side } : {}) }
-    const [id] = act([{ do: 'add', segment: asked }], 'add')
-    if (id) onChoose(id)
+    const asked = { ...usual(part, kind, now), ...(side ? { side: side as Side } : {}) }
+    // At its fullest where the playhead is, so that it is seen.
+    const lead = seenAt(asked as Segment) - now
+    const start = Math.max(0, now - lead)
+    const [id] = act([{ do: 'add', segment: { ...asked, start } }], 'add')
+    if (!id) return
+    if (now < lead && !state.playing) bench.seek(Math.min(film.seconds, start + lead))
+    onChoose(id)
   }
   return (
     <Field name={words.addHere} aside={words.addHow}>
       <div className="part-tabs" role="toolbar" aria-label={words.addHere}>
-        {PARTS.map(each => (
+        {parts.map(each => (
           <button key={each} type="button" className="look" aria-pressed={each === part} onClick={() => setPart(each)}>
             <Icon name={PART_ICONS[each]} size={18} /><em>{words.rows[each]}</em>
           </button>
         ))}
       </div>
-      {kinds.length === 0 && <p className="hint">{words.noGestures}</p>}
-      <div className="moves">
-        {kinds.map(kind => <button key={kind} type="button" disabled={!film.figure} onClick={() => add(kind)}>{nameOf(part, kind)}</button>)}
-      </div>
+      <Kinds part={part} kinds={kinds} disabled={!film.figure} onPick={add} />
     </Field>
   )
 }
@@ -121,6 +149,8 @@ function Seconds({ name, value, min, max, onChange }: { name: string, value: num
 function Chosen({ bench, state, film, segment, act, onChoose }: { bench: Bench, state: BenchState, film: Film, segment: Segment, act: Act, onChoose: (id: string | null) => void }) {
   const { row, part, kind } = segment
   const set = (change: Partial<Omit<Segment, 'id' | 'source'>>, name: string) => {
+    // What is changed is looked at.
+    if ((row === 'her' || row === 'mouth') && !state.playing && (bench.time < segment.start || bench.time >= endOf(segment))) bench.seek(seenAt(segment))
     const next = { ...segment, ...change }
     const key = `${segment.id} ${name}`
     act([{ do: 'change', id: segment.id, set: change }, ...('start' in change || 'duration' in change ? roomFor(bench.from(key), next) : [])], 'change', key)
@@ -145,12 +175,14 @@ function Chosen({ bench, state, film, segment, act, onChoose }: { bench: Bench, 
     onChoose(null)
   }
   const percent = (value: number) => Math.round(value * 100)
+  /** How far it goes, above its times; the rest is below them. */
+  let far: ReactNode = null
   let body: ReactNode = null
   if (part) {
     const moves = kind !== 'blink'
+    far = moves && part !== 'gesture' && part !== 'light' && <Slider name={words.amount} value={percent(segment.amount)} min={0} max={100} onChange={value => set({ amount: value / 100 }, 'amount')} />
     body = (
       <>
-        {moves && part !== 'gesture' && part !== 'light' && <Slider name={words.amount} value={percent(segment.amount)} min={0} max={100} onChange={value => set({ amount: value / 100 }, 'amount')} />}
         {part === 'gesture' && gestures && <Segments name={words.side} value={segment.side ?? 'both'} choices={(['L', 'R', 'both'] as const).map(side => ({ value: side, name: words.sides[side], disabled: !canGesture(gestures, kind as never, side) }))} onPick={side => set({ side }, 'side')} />}
         {swings(kind) && <Slider name={words.times} value={segment.repeat ?? 1} min={1} max={12} onChange={repeat => set({ repeat }, 'repeat')} />}
         {/* A drawn arm is raised in the player's own time (ARM_TIME). */}
@@ -167,11 +199,11 @@ function Chosen({ bench, state, film, segment, act, onChoose }: { bench: Bench, 
       </>
     )
   } else if (row === 'mouth') {
-    body = kind !== 'closed' && <Slider name={words.open} value={percent(segment.amount)} min={0} max={100} onChange={value => set({ amount: value / 100 }, 'amount')} />
+    far = kind !== 'closed' && <Slider name={words.open} value={percent(segment.amount)} min={0} max={100} onChange={value => set({ amount: value / 100 }, 'amount')} />
   } else {
+    far = row === 'sound' && <Slider name={words.gain} value={percent(segment.gain ?? 1)} min={0} max={200} onChange={value => set({ gain: value / 100 }, 'gain')} />
     body = (
       <>
-        {row === 'sound' && <Slider name={words.gain} value={percent(segment.gain ?? 1)} min={0} max={200} onChange={value => set({ gain: value / 100 }, 'gain')} />}
         <div className="pair">
           <Seconds name={words.fadeIn} value={into} min={0} max={10} onChange={fadeIn => set({ fadeIn }, 'fadeIn')} />
           <Seconds name={words.fadeOut} value={out} min={0} max={10} onChange={fadeOut => set({ fadeOut }, 'fadeOut')} />
@@ -184,39 +216,30 @@ function Chosen({ bench, state, film, segment, act, onChoose }: { bench: Bench, 
     <>
       <header>
         <div>
+          {(part || row === 'mouth') && <Icon name={part ? PART_ICONS[part] : 'mouth'} size={18} />}
           <h2 title={file?.name}>{file?.name ?? `${words.rows[part ?? row] ?? ''} · ${nameOf(part, kind)}`}</h2>
+          {(row === 'her' || row === 'mouth') && segment.source === 'auto' && <IconButton icon={free ? 'unlock' : 'lock'} name={free ? words.free : words.locked} pressed={!free} onClick={() => act([{ do: 'change', id: segment.id, set: { locked: free } }], 'lock')} />}
           <IconButton icon="close" name={copy.close} command="leave" onClick={() => onChoose(null)} />
         </div>
       </header>
       <div className="panel-body">
         {usable.length > 0 && (
-          <div className="moves" role="toolbar" aria-label={words.what}>
-            {usable.map(each => (
-              <button
-                key={each}
-                type="button"
-                aria-pressed={each === kind}
-                onClick={() => {
-                  const side = part === 'gesture' && gestures ? handFor(gestures, each as never, segment.side ?? 'both') : null
-                  set({ kind: each, ...(side ? { side: side as Side } : {}) }, 'kind')
-                }}
-              >
-                {nameOf(part, each)}
-              </button>
-            ))}
-          </div>
+          <Kinds
+            part={part}
+            kinds={usable}
+            value={kind}
+            onPick={each => {
+              const side = part === 'gesture' && gestures ? handFor(gestures, each as never, segment.side ?? 'both') : null
+              set({ kind: each, ...(side ? { side: side as Side } : {}) }, 'kind')
+            }}
+          />
         )}
-        {body}
+        {far}
         <div className="pair">
           <Seconds name={words.from} value={segment.start} min={0} max={film.seconds} onChange={start => set({ start }, 'start')} />
           <Seconds name={words.long} value={segment.duration} min={part === 'gesture' ? ARM_TIME * 2 : SHORTEST} max={1200} onChange={duration => set({ duration, ...(segment.peak === undefined ? {} : { peak: Math.min(segment.peak, duration) }) }, 'duration')} />
         </div>
-        {(row === 'her' || row === 'mouth') && segment.source === 'auto' && (
-          <div className="keep">
-            <p className="hint">{free ? words.free : words.locked}</p>
-            <Button quiet onClick={() => act([{ do: 'change', id: segment.id, set: { locked: free } }], 'lock')}>{free ? words.lock : words.unlock}</Button>
-          </div>
-        )}
+        {body}
       </div>
       <footer>
         <Button wide disabled={!split} tipAt="above" tip={words.split} command="split" onClick={() => act([{ do: 'split', id: segment.id, at: bench.time }], 'split')}>{words.cut}</Button>
@@ -234,19 +257,19 @@ function Picture({ film, act }: { film: Film, act: Act }) {
   const share = (value: number) => Math.round(value * 100)
   return (
     <>
-      <Field name={words.size} icon="right">
+      <Field name={words.size} icon="frame">
         <Segments
           name={words.size}
           value={size}
-          choices={SIZES.map(each => ({ value: each, name: words.sizes[each], tip: each.replace('x', '×') }))}
+          choices={Object.entries(SIZES).map(([each, icon]) => ({ value: each, name: words.sizes[each], icon, tip: each.replace('x', '×') }))}
           onPick={each => {
             const [width, height] = each.split('x').map(Number)
             set({ frame: { ...frame, width, height } }, 'frame')
           }}
         />
       </Field>
-      <Field name={words.fps}><Segments name={words.fps} value={String(frame.fps)} choices={['24', '30', '60'].map(each => ({ value: each, name: each }))} onPick={each => set({ frame: { ...frame, fps: Number(each) } }, 'fps')} /></Field>
-      <Field name={words.colour} inline>
+      <Field name={words.fps} icon="rate"><Segments name={words.fps} value={String(frame.fps)} choices={['24', '30', '60'].map(each => ({ value: each, name: each }))} onPick={each => set({ frame: { ...frame, fps: Number(each) } }, 'fps')} /></Field>
+      <Field name={words.colour} icon="colour" inline>
         <label className="ground" style={{ background: frame.background }}><input type="color" aria-label={words.colour} value={frame.background} onChange={event => set({ frame: { ...frame, background: event.target.value } }, 'colour')} /></label>
       </Field>
       <Field name={words.stands} icon="place">
@@ -259,7 +282,7 @@ function Picture({ film, act }: { film: Film, act: Act }) {
           <Slider name={words.mouthShift} value={Math.round((film.mouthShift ?? 0) * 1000)} min={-120} max={120} middle onChange={value => set({ mouthShift: value / 1000 }, 'mouth')} />
         </div>
       </Field>
-      <Field name={words.length} inline>
+      <Field name={words.length} icon="length" inline>
         <NumberInput name={words.length} className="input" value={Math.round(film.seconds)} min={1} max={1200} onChange={seconds => set({ seconds }, 'seconds')} />
       </Field>
     </>

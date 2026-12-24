@@ -13,6 +13,8 @@
  * CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
  */
 
+import type { ReactNode } from 'react'
+
 const PATHS = {
   pick: <><path d="M4 7h9M17 7h3M4 17h3M11 17h9" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="17" r="2" /></>,
   brush: <><circle cx="6" cy="6" r="3" /><circle cx="6" cy="18" r="3" /><path d="M8.4 7.9L20 18M8.4 16.1L20 6" /></>,
@@ -39,6 +41,18 @@ const PATHS = {
   play: <path d="M7 4.5v15l12-7.5z" />,
   pause: <path d="M8 5v14M16 5v14" strokeWidth="2.6" />,
   toStart: <path d="M6 5v14M19 5.5v13L9 12z" />,
+  lock: <><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7.5a4 4 0 018 0V11" /></>,
+  unlock: <><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7.5a4 4 0 017.7-1.5" /></>,
+  // The film's picture.
+  frame: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M7 9h3M7 9v3M17 15h-3M17 15v-3" /></>,
+  wide: <rect x="2.5" y="6.5" width="19" height="11" rx="2" />,
+  tall: <rect x="6.5" y="2.5" width="11" height="19" rx="2" />,
+  square: <rect x="4.5" y="4.5" width="15" height="15" rx="2" />,
+  rate: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M7.5 4v16M16.5 4v16M3 9.300h4.500M3 14.700h4.500M16.5 9.300H21M16.5 14.700H21" /></>,
+  length: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3.5 2" /></>,
+  voice: <><rect x="9" y="2.5" width="6" height="11.5" rx="3" /><path d="M5 11a7 7 0 0014 0M12 18v3.5" /></>,
+  music: <><circle cx="6.5" cy="18" r="3" /><circle cx="17.5" cy="16" r="3" /><path d="M9.5 18V6l11-2.500V16" /></>,
+  picture: <><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="8.5" cy="9.5" r="1.5" /><path d="M3.5 17.500l5-4.5 3.5 3 3.5-3.5 5 5" /></>,
   gaze: <><path d="M2 12c3-4.7 6.3-7 10-7s7 2.3 10 7c-3 4.7-6.3 7-10 7s-7-2.3-10-7z" /><circle cx="12" cy="12" r="3" /></>,
   body: <><circle cx="12" cy="5" r="3" /><path d="M5 21v-3a7 7 0 0114 0v3" /></>,
   // What is changed of a piece.
@@ -55,9 +69,14 @@ const PATHS = {
 export type IconName = keyof typeof PATHS
 
 export function Icon({ name, size = 20 }: { name: IconName, size?: number }) {
+  return <Drawing size={size}>{PATHS[name]}</Drawing>
+}
+
+/** One line, as every icon is drawn. */
+export function Drawing({ size, children }: { size: number, children: ReactNode }) {
   return (
     <svg aria-hidden width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" style={{ flex: 'none' }}>
-      {PATHS[name]}
+      {children}
     </svg>
   )
 }

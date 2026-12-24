@@ -129,8 +129,8 @@ export function FilmStage({ bench, state, film, shown, onError }: { bench: Bench
 
   return (
     <div className="film-area" ref={area}>
-      <canvas ref={canvas} className="film-canvas" width={1} height={1} style={size} onPointerDown={hold} />
-      {(state.loading || late || state.readying) && <div className="float preparing" role="status"><span className="spin" />{state.loading ? words.getting : words.computing}</div>}
+      <canvas ref={canvas} className={state.her ? 'film-canvas hers' : 'film-canvas'} width={1} height={1} style={size} onPointerDown={hold} />
+      {(state.loading || late || state.readying || state.hearing) && <div className="float preparing" role="status"><span className="spin" />{state.loading ? words.getting : state.hearing ? words.fitting : words.computing}</div>}
     </div>
   )
 }

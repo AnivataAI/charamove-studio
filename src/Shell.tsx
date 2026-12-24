@@ -28,20 +28,22 @@ export function Shell({ host }: { host: StudioHost }) {
   // Asked for by an AI: not from under something the user has open, which would go on holding the window unseen.
   const onShow = () => { if (!document.querySelector('dialog[open]')) show('animation') }
   const segments = (
-    <Segments
-      name={words.workspace}
-      value={workspace}
-      choices={[{ value: 'figure', name: words.figure }, { value: 'animation', name: words.animation }]}
-      onPick={show}
-    />
+    <div className="workspaces">
+      <Segments
+        name={words.workspace}
+        value={workspace}
+        choices={[{ value: 'figure', name: words.figure }, { value: 'animation', name: words.animation }]}
+        onPick={show}
+      />
+    </div>
   )
   const mark = (always: boolean) => <AgentMark desk={desk} always={always} onOpen={() => setHelping(true)} />
   return (
     <>
-      <App host={host} shown={workspace === 'figure'} covered={helping} switcher={<div className="workspaces">{segments}{mark(false)}</div>} onKnown={setKnown} />
+      <App host={host} shown={workspace === 'figure'} covered={helping} switcher={segments} agents={mark(false)} onKnown={setKnown} />
       {begun && (
         <Suspense>
-          <AnimationWorkspace host={host} desk={desk} known={known} shown={workspace === 'animation'} covered={helping} switcher={<div className="workspaces">{segments}</div>} agents={mark(true)} onShow={onShow} />
+          <AnimationWorkspace host={host} desk={desk} known={known} shown={workspace === 'animation'} covered={helping} switcher={segments} agents={mark(true)} onShow={onShow} />
         </Suspense>
       )}
       {helping && <AgentSheet host={host} desk={desk} onClose={() => setHelping(false)} />}

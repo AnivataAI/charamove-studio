@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Button, Field, IconButton, Link, Segments } from '../controls'
 import { copy } from '../copy'
 import { current } from '../host'
+import { Icon } from '../Icon'
 import { portraitOf } from '../portraits'
 import { nameOf } from '../site'
 import { words } from './copy'
@@ -80,6 +81,32 @@ export function MediaPanel({ host, bench, state, film, known, onPut, onFigure, o
   )
 }
 
+/** The figures a film can be made with: the site's first. */
+const figuresOf = ({ figures, site }: Known) => [...(site.state === 'there' ? site.shown.figures : []), ...figures.filter(({ aside }) => !aside)]
+
+export function Figures({ known, chosen, onFigure }: { known: Known, chosen: string | undefined, onFigure: (figure: Figure) => void }) {
+  const all = figuresOf(known)
+  if (all.length === 0) return <p className="hint">{words.noFigures}</p>
+  return (
+    <ul className="choices">
+      {all.map(figure => {
+        const picture = portraitOf(current(figure))
+        return (
+          <li key={figure.key}>
+            <button type="button" className="row" aria-pressed={figure.key === chosen} onClick={() => onFigure(figure)}>
+              <span className="portrait" style={picture ? { backgroundImage: `url(${picture})` } : undefined} aria-hidden>{!picture && <Icon name="body" />}</span>
+              <span className="name">{nameOf(figure)}{figure.site && <small>{words.siteOf}</small>}</span>
+            </button>
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+/** How much she moves: a little, as usual, a lot. */
+const LIVELY = [0.3, 1, 1.8] as const
+
 function FilmName({ value, onDone }: { value: string, onDone: (name: string | null) => void }) {
   const givenUp = useRef(false)
   return (
@@ -103,7 +130,7 @@ function FilmName({ value, onDone }: { value: string, onDone: (name: string | nu
 
 function Made({ host, bench, state, film, known, onPut, onFigure, onDraft, onFit, onError }: { host: StudioHost, bench: Bench, state: BenchState, film: Film, known: Known, onPut: (role: 'voice' | 'backing' | 'picture') => void, onFigure: (figure: Figure) => void, onDraft: (settings: Film['draft']) => void, onFit: () => void, onError: (error: unknown) => void }) {
   const [picking, setPicking] = useState(false)
-  const all = [...(known.site.state === 'there' ? known.site.shown.figures : []), ...known.figures.filter(({ aside }) => !aside)]
+  const all = figuresOf(known)
   const own = film.figure && all.find(({ key }) => key === film.figure!.key)
   const newer = own && current(own) !== film.figure!.package
   const portrait = film.figure && portraitOf(film.figure.package)
@@ -111,23 +138,30 @@ function Made({ host, bench, state, film, known, onPut, onFigure, onDraft, onFit
   const drafted = film.segments.some(({ row, source }) => row === 'her' && source === 'auto')
   const voice = film.segments.find(({ kind }) => kind === 'voice')
   const settings = film.draft ?? { lively: 1, take: 0 }
+  /** An AI may have asked for something between. */
+  const level = String(LIVELY.reduce((near, each) => (Math.abs(each - settings.lively) < Math.abs(near - settings.lively) ? each : near)))
   const missing = (segment: Segment | undefined) => segment?.media !== undefined && state.missing.includes(segment.media)
   const sound = (role: 'voice' | 'backing'): ReactNode => {
     const segment = film.segments.find(({ kind }) => kind === role)
     const media = segment && film.media[segment.media!]
     return (
-      <Field name={words[role]} aside={segment ? undefined : words[`${role}How`]}>
-        {media && <p className={missing(segment) ? 'file bad' : 'file'} title={media.name}>{media.name}</p>}
-        <div className="under">
-          <Button wide={!media} main={role === 'voice' && !media && film.figure !== null} onClick={() => onPut(role)}>{media ? words.swap : words.put}</Button>
-          {segment && <Button quiet onClick={() => bench.perform([{ do: 'remove', id: segment.id }], 'remove')}>{words.takeOff}</Button>}
-        </div>
+      <Field name={words[role]} aside={<Link name={copy.setTo(words[role], media ? words.swap : words.put)} onClick={() => onPut(role)}>{media ? words.swap : words.put}</Link>}>
+        {segment && media
+          ? (
+              <div className={missing(segment) ? 'file bad' : 'file'}>
+                <Icon name={role === 'voice' ? 'voice' : 'music'} size={16} />
+                <span title={media.name}>{media.name}</span>
+                <IconButton icon="close" name={words.takeOff} onClick={() => bench.perform([{ do: 'remove', id: segment.id }], 'remove')} />
+              </div>
+            )
+          : <p className="hint">{words[`${role}How`]}</p>}
       </Field>
     )
   }
   return (
     <div className="made">
-      <Field name={words.her} aside={film.figure && !choosing ? <Link onClick={() => setPicking(true)}>{words.swap}</Link> : picking ? <Link onClick={() => setPicking(false)}>{copy.close}</Link> : undefined}>
+      {/* With nothing in the film yet she is chosen on the stage. */}
+      {(film.figure !== null || film.segments.length > 0) && <Field name={words.her} aside={film.figure && !choosing ? <Link onClick={() => setPicking(true)}>{words.swap}</Link> : picking ? <Link onClick={() => setPicking(false)}>{copy.close}</Link> : undefined}>
         {!choosing && (
           <div className="row still">
             <span className="portrait" style={portrait ? { backgroundImage: `url(${portrait})` } : undefined} aria-hidden />
@@ -135,23 +169,8 @@ function Made({ host, bench, state, film, known, onPut, onFigure, onDraft, onFit
           </div>
         )}
         {!choosing && newer && <Button onClick={() => onFigure(own)}>{words.takeNewer}</Button>}
-        {choosing && all.length === 0 && <p className="hint">{words.noFigures}</p>}
-        {choosing && all.length > 0 && (
-          <ul className="choices">
-            {all.map(figure => {
-              const picture = portraitOf(current(figure))
-              return (
-                <li key={figure.key}>
-                  <button type="button" className="row" aria-pressed={figure.key === film.figure?.key} onClick={() => { setPicking(false); onFigure(figure) }}>
-                    <span className="portrait" style={picture ? { backgroundImage: `url(${picture})` } : undefined} aria-hidden />
-                    <span className="name">{nameOf(figure)}{figure.site && <small>{words.siteOf}</small>}</span>
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
-        )}
-      </Field>
+        {choosing && <Figures known={known} chosen={film.figure?.key} onFigure={figure => { setPicking(false); onFigure(figure) }} />}
+      </Field>}
       {sound('voice')}
       <SaidField key={film.id} host={host} film={film} onError={onError} onWords={next => { if (bench.film?.id === film.id) bench.perform([{ do: 'film', set: { words: next } }], 'words', { key: 'words' }) }} onDone={() => {
         const { words } = bench.film!
@@ -159,17 +178,16 @@ function Made({ host, bench, state, film, known, onPut, onFigure, onDraft, onFit
         if (film.segments.some(({ kind }) => kind === 'voice') || (words && linesOf(words.text).some(({ at }) => at !== undefined))) onFit()
       }} />
       <div className="field">
-        <Button main={!drafted && film.figure !== null && voice !== undefined} busy={state.hearing} disabled={state.hearing || (!voice && !film.words)} tip={words.draftHow} tipAt="start" onClick={() => onDraft(settings)}>{state.hearing ? words.fitting : drafted ? words.draftAgain : words.draft}</Button>
         {drafted && (
-          <div className="again">
-            <Button quiet disabled={state.hearing || settings.lively <= 0} onClick={() => onDraft({ ...settings, lively: Math.max(0, settings.lively - 0.5) })}>{words.less}</Button>
-            <Button quiet disabled={state.hearing || settings.lively >= 2} onClick={() => onDraft({ ...settings, lively: Math.min(2, settings.lively + 0.5) })}>{words.more}</Button>
-            <Button quiet disabled={state.hearing} onClick={() => onDraft({ ...settings, take: settings.take + 1 })}>{words.another}</Button>
-          </div>
+          <>
+            <div className="title"><b>{words.lively}</b></div>
+            <Segments name={words.lively} value={level} choices={LIVELY.map(each => ({ value: String(each), name: words.livelies[each], disabled: state.hearing }))} onPick={each => onDraft({ ...settings, lively: Number(each) })} />
+          </>
         )}
+        <Button main={!drafted && film.figure !== null && voice !== undefined} busy={state.hearing} disabled={state.hearing || (!voice && !film.words)} tip={words.draftHow} tipAt="start" onClick={() => onDraft(drafted ? { ...settings, take: settings.take + 1 } : settings)}>{state.hearing ? words.fitting : drafted ? words.another : words.draft}</Button>
       </div>
       {sound('backing')}
-      <Field name={words.picture} aside={words.pictureHow}><Button onClick={() => onPut('picture')}>{words.addPicture}</Button></Field>
+      <Field name={words.picture} aside={<Link name={words.addPicture} onClick={() => onPut('picture')}>{words.put}</Link>}><p className="hint">{words.pictureHow}</p></Field>
     </div>
   )
 }
@@ -224,7 +242,7 @@ function SaidField({ host, film, onWords, onDone, onError }: { host: StudioHost,
   const readable = film.words && film.words.language !== 'en'
   return (
     <Field name={words.words} aside={readable ? <Link expanded={reading} onClick={() => setReading(!reading)}>{words.reading}</Link> : undefined}>
-      <textarea className="input words" rows={text === '' ? 3 : 6} placeholder={words.wordsPlace} aria-label={words.words} value={text} onChange={event => type(event.target.value)} onFocus={() => { before.current = text }} onBlur={() => { keep(text); if (text !== before.current) onDone() }} />
+      <textarea className="input words" rows={text === '' ? 3 : 4} placeholder={words.wordsPlace} aria-label={words.words} value={text} onChange={event => type(event.target.value)} onFocus={() => { before.current = text }} onBlur={() => { keep(text); if (text !== before.current) onDone() }} />
       {film.words && (
         <Segments name={words.wordsLanguage} value={film.words.language} choices={(['ja', 'zh', 'en'] as const).map(language => ({ value: language, name: words.languages[language] }))} onPick={language => change({ ...film.words!, language })} />
       )}

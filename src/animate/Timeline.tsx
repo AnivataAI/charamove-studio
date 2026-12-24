@@ -3,34 +3,42 @@
 
 import type { PointerEvent as Press, ReactNode } from 'react'
 import type { Bench, BenchState } from './bench'
-import type { Film, Segment } from './document'
+import type { IconName } from '../Icon'
+import type { Film, Part, Segment } from './document'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { IconButton, Link } from '../controls'
+import { IconButton } from '../controls'
 import { copy } from '../copy'
+import { Icon } from '../Icon'
 import { kindName, words } from './copy'
 import { endOf, laneOf, PARTS, SHORTEST } from './document'
+import { PART_ICONS } from './Inspector'
+import { MoveIcon } from './MoveIcon'
 import { caught, roomFor } from './room'
 import { peakOf } from './sample'
 import { loudness } from './waveform'
 
 /** Beside the rows: their names. */
-const GUTTER = 76
+const GUTTER = 92
 /** The widest a second is drawn, and how near (px) a time catches on another. */
 const WIDEST = 600
 const REACH = 6
 /** Seconds between two marks of the ruler: the first of these that leaves them this far apart. */
 const EVERY = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300]
-const MARKS_APART = 64
+const MARKS_APART = 72
+/** How high its rows are, kept for next time; and the least they are. */
+const HEIGHT = 'studio-timeline'
+const LOWEST = 96
 
 interface Line {
   key: string
   name: string
+  icon: IconName
   holds: (segment: Segment) => boolean
   tall?: boolean
 }
 
-/** One of her parts, each on its own row or all in one. */
-const partLine = (part: string): Line => ({ key: part, name: words.rows[part], holds: segment => segment.part === part })
+/** One of her parts. */
+const partLine = (part: Part): Line => ({ key: part, name: words.rows[part], icon: PART_ICONS[part], holds: segment => segment.part === part })
 
 const clock = (time: number, fine: boolean) => {
   const minutes = Math.floor(time / 60)
@@ -63,7 +71,7 @@ export function Timeline({ bench, state, film, chosen, onChoose, onError, empty 
   const [view, setView] = useState({ left: 0, width: 800 })
   /** Pixels a second; null: the whole film in view. */
   const [zoom, setZoom] = useState<number | null>(null)
-  const [unfolded, setUnfolded] = useState(true)
+  const [high, setHigh] = useState<number | null>(() => Number(localStorage.getItem(HEIGHT)) || null)
   const [drag, setDrag] = useState<Drag | null>(null)
   const room = Math.max(100, view.width - GUTTER - 24)
   const whole = room / film.seconds
@@ -71,15 +79,15 @@ export function Timeline({ bench, state, film, chosen, onChoose, onError, empty 
 
   const lines = useMemo<Line[]>(() => {
     const used = PARTS.filter(part => film.segments.some(segment => segment.part === part))
-    const hers: Line[] = unfolded && used.length > 0 ? used.map(partLine) : [{ key: 'her', name: words.rows.her, holds: ({ row }) => row === 'her' }]
+    const hers: Line[] = used.length > 0 ? used.map(partLine) : [{ key: 'her', name: words.rows.her, icon: 'body', holds: ({ row }) => row === 'her' }]
     return [
       ...hers,
-      { key: 'mouth', name: words.rows.mouth, holds: ({ row }) => row === 'mouth' },
-      { key: 'voice', name: words.rows.voice, holds: ({ kind }) => kind === 'voice', tall: true },
-      { key: 'backing', name: words.rows.backing, holds: ({ kind }) => kind === 'backing', tall: true },
-      { key: 'backdrop', name: words.rows.backdrop, holds: ({ row }) => row === 'backdrop' },
+      { key: 'mouth', name: words.rows.mouth, icon: 'mouth', holds: ({ row }) => row === 'mouth' },
+      { key: 'voice', name: words.rows.voice, icon: 'voice', holds: ({ kind }) => kind === 'voice', tall: true },
+      { key: 'backing', name: words.rows.backing, icon: 'music', holds: ({ kind }) => kind === 'backing', tall: true },
+      { key: 'backdrop', name: words.rows.backdrop, icon: 'picture', holds: ({ row }) => row === 'backdrop' },
     ]
-  }, [film.segments, unfolded])
+  }, [film.segments])
 
   const see = useCallback(() => {
     const element = box.current
@@ -220,10 +228,10 @@ export function Timeline({ bench, state, film, chosen, onChoose, onError, empty 
   const ticks = []
   for (let at = Math.max(0, Math.floor(from / every)) * every; at <= Math.min(film.seconds, to); at += every) ticks.push(at)
   const width = GUTTER + film.seconds * scale + 24
-  const hasHers = film.segments.some(({ row }) => row === 'her')
 
   return (
     <section className="timeline" aria-label={words.timeline}>
+      <Grip box={box} onHigh={setHigh} />
       <header>
         <div>
           <IconButton icon="toStart" name={words.toStart} tipAt="start" onClick={() => bench.seek(0)} />
@@ -231,12 +239,11 @@ export function Timeline({ bench, state, film, chosen, onChoose, onError, empty 
           <span className="time"><span ref={readout}>0:00.00</span><i>/ {clock(film.seconds, false)}</i></span>
         </div>
         <div>
-          {hasHers && <Link expanded={unfolded} onClick={() => setUnfolded(!unfolded)}>{unfolded ? words.fold : words.unfold}</Link>}
           <IconButton icon="less" name={words.zoomOut} disabled={zoom === null} onClick={() => zoomTo(scale / 1.6, view.width / 2)} />
           <IconButton icon="add" name={words.zoomIn} disabled={scale >= WIDEST} onClick={() => zoomTo(scale * 1.6, view.width / 2)} />
         </div>
       </header>
-      <div className="rows" ref={box} onScroll={see}>
+      <div className="rows" ref={box} style={high === null ? undefined : { maxHeight: `min(${high}px, 70vh)` }} onScroll={see}>
         <div className="inside" style={{ width }}>
           <div className="ruler" onPointerDown={seekFrom}>
             <span className="corner" />
@@ -246,14 +253,14 @@ export function Timeline({ bench, state, film, chosen, onChoose, onError, empty 
             const inLine = film.segments.filter(line.holds)
             const shown = inLine.map(segment => (drag?.id === segment.id ? drag.now : segment)).filter(segment => segment.id === drag?.id || (endOf(segment) >= from && segment.start <= to))
             return (
-              <div key={line.key} className={line.tall || (line.key !== 'her' && inLine.some(segment => halfOf(segment, inLine))) ? 'line tall' : 'line'} onPointerDown={event => { if (event.target === event.currentTarget) { onChoose(null); seekFrom(event) } }}>
-                <b>{line.name}</b>
+              <div key={line.key} className={line.tall || inLine.some(segment => halfOf(segment, inLine)) ? 'line tall' : 'line'} onPointerDown={event => { if (event.target === event.currentTarget) { onChoose(null); seekFrom(event) } }}>
+                <b><Icon name={line.icon} size={14} />{line.name}</b>
                 {inLine.length === 0 && empty[line.key] && <span className="empty">{empty[line.key]}</span>}
                 {shown.map(segment => (
                   <button
                     key={segment.id}
                     type="button"
-                    className={`segment ${segment.row}${line.key === 'her' ? ` in-${segment.part}` : halfOf(segment, inLine)}${segment.source === 'auto' && !segment.locked ? '' : ' own'}`}
+                    className={`segment ${segment.row}${halfOf(segment, inLine)}${segment.source === 'auto' && !segment.locked ? '' : ' own'}`}
                     style={{ left: GUTTER + segment.start * scale, width: Math.max(3, segment.duration * scale - 1) }}
                     aria-pressed={segment.id === chosen}
                     title={titleOf(film, segment)}
@@ -265,7 +272,7 @@ export function Timeline({ bench, state, film, chosen, onChoose, onError, empty 
                     onClick={() => onChoose(segment.id)}
                   >
                     {segment.row === 'sound' && <Wave sound={bench.sounds.get(segment.media!)} segment={segment} scale={scale} from={from} to={to} />}
-                    {line.key !== 'her' && segment.duration * scale > 18 && <em>{titleOf(film, segment)}</em>}
+                    {segment.duration * scale > 18 && <em>{segment.part && <MoveIcon part={segment.part} kind={segment.kind} size={13} />}{(!segment.part || segment.duration * scale > roomOf(titleOf(film, segment))) && <span>{titleOf(film, segment)}</span>}</em>}
                   </button>
                 ))}
               </div>
@@ -278,6 +285,42 @@ export function Timeline({ bench, state, film, chosen, onChoose, onError, empty 
   )
 }
 
+/** Its upper edge, dragged for more rows or fewer to be seen. */
+function Grip({ box, onHigh }: { box: { readonly current: HTMLDivElement | null }, onHigh: (high: number) => void }) {
+  const from = useRef<{ y: number, high: number } | null>(null)
+  const to = (high: number) => {
+    const next = Math.round(Math.max(LOWEST, Math.min(box.current!.scrollHeight, innerHeight * 0.7, high)))
+    onHigh(next)
+    try {
+      localStorage.setItem(HEIGHT, String(next))
+    } catch {
+      // Storage full or off: it is as usual next time.
+    }
+  }
+  return (
+    <div
+      className="grip"
+      role="separator"
+      aria-orientation="horizontal"
+      aria-label={words.height}
+      tabIndex={0}
+      onPointerDown={event => {
+        event.currentTarget.setPointerCapture(event.pointerId)
+        from.current = { y: event.clientY, high: box.current!.clientHeight }
+      }}
+      onPointerMove={event => { if (from.current) to(from.current.high + from.current.y - event.clientY) }}
+      onLostPointerCapture={() => { from.current = null }}
+      onKeyDown={event => {
+        const by = event.key === 'ArrowUp' ? 26 : event.key === 'ArrowDown' ? -26 : 0
+        if (by === 0) return
+        event.preventDefault()
+        event.stopPropagation()
+        to(box.current!.clientHeight + by)
+      }}
+    />
+  )
+}
+
 /** Those that go on at once on one row, one above the other: each hand, and the wind under a light. */
 function halfOf(segment: Segment, others: readonly Segment[]): string {
   const lane = laneOf(segment)
@@ -285,6 +328,9 @@ function halfOf(segment: Segment, others: readonly Segment[]): string {
   if (!others.some(other => laneOf(other) !== lane && other.start < endOf(segment) && segment.start < endOf(other))) return ''
   return segment.side === 'R' || segment.kind === 'wind' ? ' lower' : ' upper'
 }
+
+/** How wide (px) a segment is that has room for its picture and `title`. */
+const roomOf = (title: string) => 32 + [...title].reduce((sum, letter) => sum + (letter > '\u2E80' ? 11 : 6.5), 0)
 
 function titleOf(film: Film, segment: Segment): string {
   if (segment.media !== undefined) return film.media[segment.media]?.name ?? ''

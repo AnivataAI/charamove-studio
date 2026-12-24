@@ -11,6 +11,7 @@ import { open } from '@tauri-apps/plugin-dialog'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Button, IconButton, Link } from '../controls'
 import { copy } from '../copy'
+import { Icon } from '../Icon'
 import { nudgeOf } from '../keys'
 import { nameOf } from '../site'
 import { ShortcutsSheet } from '../ShortcutsSheet'
@@ -22,7 +23,7 @@ import { said, words } from './copy'
 import { endOf, SHORTEST } from './document'
 import { FilmStage } from './FilmStage'
 import { Inspector } from './Inspector'
-import { MediaPanel } from './MediaPanel'
+import { Figures, MediaPanel } from './MediaPanel'
 import { roomFor } from './room'
 import { Timeline } from './Timeline'
 import './animate.css'
@@ -149,6 +150,7 @@ export function AnimationWorkspace({ host, desk, known, shown, covered, switcher
   }
   const setFigure = async (figure: Figure) => {
     try {
+      if (!bench.film) await bench.create(words.untitled(state.films.length + 1))
       await bench.setFigure(figure, nameOf(figure))
       await begin()
     } catch (error) {
@@ -230,6 +232,10 @@ export function AnimationWorkspace({ host, desk, known, shown, covered, switcher
   useEffect(() => host.onDropped(dropped => onDropped.current(dropped)), [host])
 
   const hasVoice = film?.segments.some(({ kind }) => kind === 'voice')
+  /** Until she is in it there is nothing to look at: she is chosen there. */
+  const working = film !== null && (film.figure !== null || film.segments.length > 0)
+  /** With her there, a voice comes next. */
+  const offered = film?.figure && film.segments.length === 0 && !film.words
   return (
     <div className={`studio animating${panels.left ? '' : ' no-left'}${panels.right ? '' : ' no-right'}`} hidden={!shown} onPointerDownCapture={event => { leaveField(event.target as Element); bench.hold(true) }}>
       <header className="top" data-tauri-drag-region>
@@ -253,16 +259,17 @@ export function AnimationWorkspace({ host, desk, known, shown, covered, switcher
         </div>
       </header>
       {panels.left && <MediaPanel host={host} bench={bench} state={state} film={film} known={known} onPut={role => void put(role)} onFigure={figure => void setFigure(figure)} onDraft={settings => void draft(settings)} onFit={() => void fit()} onError={error => (typeof error === 'string' ? say(error) : fail(error))} />}
-      <main className={film ? 'stage' : 'stage empty'}>
-        {film
+      <main className={working ? 'stage' : 'stage empty'}>
+        {film && working
           ? <FilmStage key={film.id} bench={bench} state={state} film={film} shown={shown} onError={fail} />
           : (
-              <div className="start-page">
-                <h2>{words.start}</h2>
-                <p className="hint">{words.startHow}</p>
-                <div><Button main onClick={() => { bench.create(words.untitled(state.films.length + 1)).catch(fail) }}>{words.startNew}</Button></div>
+              <div className="choose-her">
+                <h2>{film ? words.pickHer : words.start}</h2>
+                {!film && <p className="hint">{words.startHow}</p>}
+                <Figures known={known} chosen={undefined} onFigure={figure => void setFigure(figure)} />
               </div>
             )}
+        {offered && <div className="stage-foot"><div className="float next"><Icon name="voice" /><span>{words.nextVoice}</span><Button main onClick={() => void put('voice')}>{words.put}</Button></div></div>}
       </main>
       {messages.length > 0 && (
         <div className="messages" role="status">
