@@ -1,22 +1,30 @@
 //! Myriad Figure Studio: the desktop shell. The page (src/) draws and edits; this side keeps the
 //! figures on disk (library.rs) and saves edits with the one edit program every host uses.
 
+mod animations;
+mod bridge;
 mod library;
+mod mcp;
 mod package_id;
+mod readings;
 mod site;
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use animations::{Animations, FilmKept, MediaKept};
+use bridge::{Bridge, Present, Tell};
 use library::{Figure, KeptImage, LayerPut, LayerTaken, Library, Redrawn, Taken, Tried};
 use myriad_figure_edit::EditRecord;
 use serde_json::{Value, json};
 use site::{Shown, Site, SystemKeys};
-use tauri::Manager;
 use tauri::ipc::Response;
+use tauri::{Emitter, Manager};
 
 type Shared<'a> = tauri::State<'a, Arc<Library>>;
 type SharedSite<'a> = tauri::State<'a, Arc<Site>>;
+type SharedFilms<'a> = tauri::State<'a, Arc<Animations>>;
+type SharedBridge<'a> = tauri::State<'a, Arc<Bridge>>;
 
 /// Runs `work` off the async workers: every command touches the disk, and reading, encoding and
 /// hashing a large atlas takes a while.
@@ -256,6 +264,117 @@ async fn export_engine_bundle(
     .await
 }
 
+/// `blocking`, with the films.
+async fn with_films<T: Send + 'static>(films: &Arc<Animations>, work: impl FnOnce(&Animations) -> Result<T, String> + Send + 'static) -> Result<T, String> {
+    let films = Arc::clone(films);
+    tauri::async_runtime::spawn_blocking(move || work(&films)).await.map_err(|error| error.to_string())?
+}
+
+/// Keeps a package of the site's here for good, for a film with her as she is now.
+#[tauri::command]
+async fn keep_package(library: Shared<'_>, id: String) -> Result<(), String> {
+    blocking(library.inner(), move |library| library.keep_for_good(&id)).await
+}
+
+#[tauri::command]
+async fn films(films: SharedFilms<'_>) -> Result<Vec<FilmKept>, String> {
+    with_films(films.inner(), |films| films.films()).await
+}
+
+/// The film's JSON text, as stored.
+#[tauri::command]
+async fn read_film(films: SharedFilms<'_>, id: String) -> Result<String, String> {
+    with_films(films.inner(), move |films| films.read(&id)).await
+}
+
+#[tauri::command]
+async fn write_film(films: SharedFilms<'_>, id: String, film: String) -> Result<(), String> {
+    with_films(films.inner(), move |films| films.write(&id, &film)).await
+}
+
+#[tauri::command]
+async fn import_media(films: SharedFilms<'_>, path: PathBuf) -> Result<MediaKept, String> {
+    with_films(films.inner(), move |films| films.import(&path)).await
+}
+
+#[tauri::command]
+async fn media_bytes(films: SharedFilms<'_>, hash: String, ext: String) -> Result<Response, String> {
+    Ok(Response::new(with_films(films.inner(), move |films| films.media(&hash, &ext)).await?))
+}
+
+#[tauri::command]
+async fn begin_file(films: SharedFilms<'_>, dir: PathBuf, name: String, ext: String) -> Result<String, String> {
+    with_films(films.inner(), move |films| films.begin(&dir, &name, &ext)).await
+}
+
+/// Writes the body into the file `x-file` begins, from byte `x-at` on.
+#[tauri::command]
+async fn write_file(films: SharedFilms<'_>, request: tauri::ipc::Request<'_>) -> Result<(), String> {
+    let header = |name: &str| request.headers().get(name).and_then(|value| value.to_str().ok()).map(str::to_owned).ok_or_else(|| format!("missing {name} header"));
+    let session = header("x-file")?;
+    let at = header("x-at")?.parse().map_err(|_| "bad x-at header")?;
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("expected raw file bytes".into());
+    };
+    let bytes = bytes.clone();
+    with_films(films.inner(), move |films| films.write_at(&session, at, &bytes)).await
+}
+
+#[tauri::command]
+async fn end_file(films: SharedFilms<'_>, session: String, keep: bool) -> Result<Option<PathBuf>, String> {
+    with_films(films.inner(), move |films| films.end(&session, keep)).await
+}
+
+/// How Japanese lines are said, in kana.
+#[tauri::command]
+async fn readings(lines: Vec<String>) -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || readings::readings(&lines)).await.map_err(|error| error.to_string())?
+}
+
+/// Where files go when nobody chose: the user's folder of films, else of downloads.
+#[tauri::command]
+fn films_folder(app: tauri::AppHandle) -> Result<PathBuf, String> {
+    let paths = app.path();
+    paths.video_dir().or_else(|_| paths.download_dir()).map_err(|error| error.to_string())
+}
+
+/// The page is there and does what AIs ask from now on.
+#[tauri::command]
+fn ai_ready(bridge: SharedBridge<'_>, animations: SharedFilms<'_>) -> Present {
+    // What the page before this one was writing no one goes on with.
+    animations.abandon();
+    bridge.page_ready();
+    bridge.present()
+}
+
+#[tauri::command]
+fn ai_answer(bridge: SharedBridge<'_>, call: u64, answer: Value) {
+    bridge.answer(call, answer);
+}
+
+#[tauri::command]
+fn ai_cut(bridge: SharedBridge<'_>, cut: bool) -> Result<Present, String> {
+    bridge.cut(cut)
+}
+
+/// What an AI's program starts to reach the studio: this program, with `--mcp`.
+#[tauri::command]
+fn ai_program() -> Result<PathBuf, String> {
+    mcp::program().map_err(|error| error.to_string())
+}
+
+/// Generated once: with the page in it, twice would be twice the program.
+fn context() -> tauri::Context {
+    tauri::generate_context!()
+}
+
+/// `--mcp`: speaks for the studio to the AI's program that started this, without a window (mcp.rs).
+pub fn run_mcp() -> Result<(), String> {
+    // Where Tauri has the app's data (`app_data_dir`), found without starting it.
+    let data = dirs::data_dir().ok_or("there is no folder for the studio's data")?.join(&context().config().identifier);
+    mcp::run(&data)
+}
+
 pub fn run() {
     tauri::Builder::default()
         // One window on one library: a second start would empty the first one's trials and race
@@ -269,6 +388,24 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let data = app.path().app_data_dir()?;
+            app.manage(Arc::new(Animations::open(data.join("library"))?));
+            let handle = app.handle().clone();
+            let bridge = Arc::new(Bridge::new(
+                data.join("ai-off"),
+                Box::new(move |tell| {
+                    let _ = match tell {
+                        Tell::Call(call) => handle.emit("ai-call", call),
+                        Tell::Present(present) => handle.emit("ai-present", present),
+                    };
+                }),
+            ));
+            app.manage(Arc::clone(&bridge));
+            let at = bridge::place(&data);
+            tauri::async_runtime::spawn(async move {
+                if let Err(error) = bridge.listen(at).await {
+                    eprintln!("AIs cannot reach the studio: {error}");
+                }
+            });
             app.manage(Arc::new(Library::open(data.join("library"))?));
             app.manage(Arc::new(Site::new(data.join("site.json"), Box::new(SystemKeys(app.config().identifier.clone())))));
             Ok(())
@@ -303,7 +440,28 @@ pub fn run() {
             write_bundle_frame_file,
             cleanup_bundle_frames,
             export_engine_bundle,
+            keep_package,
+            films,
+            read_film,
+            write_film,
+            import_media,
+            media_bytes,
+            begin_file,
+            write_file,
+            end_file,
+            readings,
+            films_folder,
+            ai_ready,
+            ai_answer,
+            ai_cut,
+            ai_program,
         ])
-        .run(tauri::generate_context!())
-        .expect("the studio could not start");
+        .build(context())
+        .expect("the studio could not start")
+        .run(|app, event| {
+            // The program ends without dropping anything.
+            if let tauri::RunEvent::Exit = event {
+                app.state::<Arc<Animations>>().abandon();
+            }
+        });
 }
