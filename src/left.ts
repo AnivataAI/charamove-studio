@@ -1,7 +1,7 @@
 // Reading a draft that was left unsaved, and taking it over to a figure the site has changed since.
 
 import type { Draft, PieceRow } from './edits.ts'
-import { JOINTS, recordFrom, sameDraft } from './edits.ts'
+import { hasLoose, JOINTS, looseOf, recordFrom, sameDraft } from './edits.ts'
 import { isReach, isReachKey } from './reach.ts'
 
 /** A draft on a figure of the site's: the package it was made looking at, and the picture that was made from. */
@@ -36,6 +36,16 @@ function keptAssigned(assigned: unknown): Pick<Draft, 'assigned'> {
   return found.length > 0 ? { assigned: found } : {}
 }
 
+/** Whether `value` is numbers, words and yes or no throughout: what could not be written down was kept as null. */
+function whole(value: unknown): boolean {
+  return typeof value === 'object' && value !== null ? Object.values(value).every(whole) : value !== null && value !== undefined
+}
+
+/** Bones a kept draft puts elsewhere, those written down whole. */
+function keptLoose(draft: Draft): Partial<Draft> {
+  return Object.fromEntries(Object.entries(looseOf(draft)).filter(([, value]) => typeof value === 'object' && !Array.isArray(value) && whole(value)))
+}
+
 /** The draft `kept` is, only for pieces still there; `lost`: how many pieces were changed that are not. */
 export function readDraft(kept: unknown, rows: readonly PieceRow[]): { draft: Draft, lost: number } | null {
   const found = kept as Draft | null
@@ -49,6 +59,7 @@ export function readDraft(kept: unknown, rows: readonly PieceRow[]): { draft: Dr
     ...keptAssigned(found.assigned),
     ...keptJoints(found.joints),
     ...keptReaches(found.reaches),
+    ...keptLoose(found),
     unmatched: found.unmatched,
   }
   try {
@@ -72,6 +83,6 @@ export type Taken =
 export function takeOver(left: Left, now: { shown: string, master: unknown, saved: Draft }, rows: readonly PieceRow[]): Taken {
   const read = left.master === now.master ? readDraft(left.draft, rows) : null
   if (!read) return { state: 'unfit' }
-  if (read.lost === 0 && sameDraft(read.draft, now.saved, rows)) return { state: 'saved' }
+  if (read.lost === 0 && !hasLoose(read.draft) && sameDraft(read.draft, now.saved, rows)) return { state: 'saved' }
   return { state: 'left', draft: read.draft, changed: left.shown !== now.shown, lost: read.lost }
 }

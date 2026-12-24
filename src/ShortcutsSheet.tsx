@@ -19,6 +19,7 @@ const RIGHT: [string, Line[]][] = [
   [copy.keysPick, [[copy.keyChoose, 'previous', 'next']]],
   [copy.keysAdd, [[copy.keyNudge, [copy.arrows]], [copy.keyNudgeFar, [mac ? '⇧' : 'Shift', copy.arrows]]]],
   [copy.keysBrush, [[copy.keyErase, 'erase'], [copy.keySize, 'smaller', 'larger']]],
+  [copy.keysBones, [[copy.keyBoneDrop, 'remove']]],
 ]
 
 function Column({ groups }: { groups: [string, Line[]][] }) {

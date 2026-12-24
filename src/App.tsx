@@ -32,7 +32,7 @@ import { Button, HoldButton, IconButton } from './controls'
 import { copy } from './copy'
 import { hasDraft, keepDraft, leftDraft, leftOnSite } from './drafts'
 import { takeOver } from './left'
-import { armRows, bodyReferences, draftFrom, groundOf, named, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, shownLayers, sizedAs, withChange, withRegions } from './edits'
+import { armRows, bodyReferences, draftFrom, groundOf, hasLoose, looseOf, named, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, shownLayers, sizedAs, withChange, withRegions } from './edits'
 import { HealthSheet } from './HealthSheet'
 import { ExportSheet } from './ExportSheet'
 import { FigureStage } from './FigureStage'
@@ -242,6 +242,9 @@ export function App({ host }: { host: StudioHost }) {
   const rows = useMemo(() => named(pieces, draft.changes), [pieces, draft.changes])
   const record = opened?.editable && typeof sourceMasterAssetId === 'string' ? recordFrom(draft, rows, sourceMasterAssetId) : null
   const dirty = record !== null && !sameDraft(saved, draft, rows)
+  /** Whether bones are put elsewhere, which cannot be saved yet. */
+  const loose = opened?.editable === true && hasLoose(draft)
+  const touched = dirty || loose
   const canJoint = opened !== null && hasAnchors(opened.base.playback)
   /** Whether there are bones to show at all: the body's, or a piece's own. */
   const canBone = canJoint || pieces.some(row => !row.arms && !row.holdsSkin)
@@ -259,9 +262,9 @@ export function App({ host }: { host: StudioHost }) {
   useEffect(() => {
     if (!opened?.editable) return
     const kept = opened.figure.site ? { shown: opened.shown.id, master: opened.base.manifest.sourceMasterAssetId, draft } : draft
-    if (keepDraft(opened.figure, opened.base.id, dirty ? kept : null) || !dirty) return
+    if (keepDraft(opened.figure, opened.base.id, touched ? kept : null) || !touched) return
     setMessages(messages => (messages.some(message => message.text === copy.draftNotKept) ? messages : [...messages, { text: copy.draftNotKept, bad: true }]))
-  }, [opened, draft, dirty])
+  }, [opened, draft, touched])
 
   /** Changes the draft, a step to undo; `key`: what was changed, for one that goes on (a slider dragged). */
   const edit = useCallback((next: (draft: Draft) => Draft, key?: string) => {
@@ -320,7 +323,7 @@ export function App({ host }: { host: StudioHost }) {
     const told: Message[] = []
     if (resume && next.editable && figure.site) {
       // The one on the screen, if it is open: it may be one that could not be kept.
-      const mine = opened?.editable && opened.figure.key === figure.key && dirty
+      const mine = opened?.editable && opened.figure.key === figure.key && touched
         ? { shown: opened.shown.id, master: opened.base.manifest.sourceMasterAssetId, draft: latest.current }
         : leftOnSite(figure)
       const taken = mine && takeOver(mine, { shown: id, master: base.manifest.sourceMasterAssetId, saved }, baseRows)
@@ -339,7 +342,7 @@ export function App({ host }: { host: StudioHost }) {
     } else if (resume && next.editable) {
       left = leftDraft(figure, base.id, baseRows)
       try {
-        if (left && sameDraft(left, saved, baseRows)) left = null
+        if (left && !hasLoose(left) && sameDraft(left, saved, baseRows)) left = null
       } catch {
         left = null
       }
@@ -348,12 +351,14 @@ export function App({ host }: { host: StudioHost }) {
     forget()
     setOpened(next)
     setTrial(null)
-    setShowing(left ? 'draft' : 'saved')
+    // What could not be saved is still on her.
+    const over = same && !left ? looseOf(latest.current) : {}
+    setShowing(left || Object.keys(over).length > 0 ? 'draft' : 'saved')
     setMessages(told)
     if (same) {
       // Opened again from its folder with a draft on it: that draft is the one here.
       // What is changed next is a step of its own, not more of what was saved.
-      if (!left) setHistory(history => settled(sameDraft(history.present, saved, baseRows) ? history : changed(history, saved)))
+      if (!left) setHistory(history => settled(sameDraft(history.present, saved, baseRows) ? history : changed(history, { ...saved, ...over })))
     } else {
       setHistory(startOf(left ?? saved))
       setStrokes(startOf([]))
@@ -363,7 +368,7 @@ export function App({ host }: { host: StudioHost }) {
     }
     setTool('pick')
     return next
-  }, [host, opened, dirty, forget])
+  }, [host, opened, touched, forget])
 
   /** Does `work` with nothing else started meanwhile; what goes wrong is told, and null given. */
   const run = useCallback(async <T,>(what: NonNullable<typeof busy>, work: () => Promise<T>): Promise<T | null> => {
@@ -429,7 +434,7 @@ export function App({ host }: { host: StudioHost }) {
       return void await show(figure, false)
     }
     // Its versions need not be made on one package, so what is unsaved could not be undone back to.
-    if (dirty) return setMessages([{ text: copy.siteVersionDirty, bad: true }])
+    if (touched) return setMessages([{ text: copy.siteVersionDirty, bad: true }])
     let figure
     try {
       figure = await host.useVersion(key, shown.id, id)
@@ -870,7 +875,7 @@ export function App({ host }: { host: StudioHost }) {
   const cutKnot = () => { if (knot && knot.joint > 0) changeBones(knot, (chains, knot) => ({ chains: shortened(chains, knot), knot: null })) }
 
   /** The hands held up that can be moved: on the draft, and on what is saved while the draft is the same. */
-  const reachable = showing === 'draft' || (showing === 'saved' && !dirty)
+  const reachable = showing === 'draft' || (showing === 'saved' && !touched)
   const hands = useMemo(() => opened && reachable ? handsOf(opened.base.playback, held) : [], [opened, reachable, held])
   /** The hand being dragged, and where to: the draft is changed once it is let go. */
   const [dragged, setDragged] = useState<{ key: string, reach: Partial<Reach> } | null>(null)
@@ -899,6 +904,7 @@ export function App({ host }: { host: StudioHost }) {
     switch (what) {
       case 'save':
         if (dirty || Object.keys(reshape.asked).length > 0) void save()
+        else if (loose) say(copy.looseHow)
         return true
       case 'try':
         if (showing === 'trial') look('draft')
@@ -1009,7 +1015,7 @@ export function App({ host }: { host: StudioHost }) {
   const untried = dirty && showing !== 'trial' ? needingTrial(draft) : []
   // Nothing changed is left and no tool is out: she is shown as she was saved, with what the draft cannot show of it.
   // Not at once, as a slider dragged back over where it was is about to change her again.
-  const clean = opened?.editable === true && showing === 'draft' && free && !dirty && Object.keys(reshape.asked).length === 0 && tool === 'pick' && !chosenAdded && needingTrial(saved).length > 0
+  const clean = opened?.editable === true && showing === 'draft' && free && !touched && Object.keys(reshape.asked).length === 0 && tool === 'pick' && !chosenAdded && needingTrial(saved).length > 0
   useEffect(() => {
     if (!clean) return
     const rested = setTimeout(() => setShowing('saved'), CLEAN_MS)
@@ -1101,6 +1107,7 @@ export function App({ host }: { host: StudioHost }) {
           change={draft.changes[chosen.target]}
           references={references}
           redraw={{ take: takeOut, put: putBack }}
+          onSplit={() => take('brush')}
           onChange={(change, key) => edit(draft => withChange(draft, chosen.target, change), key && `${chosen.target} ${key}`)}
         />
       )
@@ -1139,7 +1146,7 @@ export function App({ host }: { host: StudioHost }) {
           <IconButton icon="left" name={copy.foldLeft} command="left" pressed={panels.left} tipAt="start" onClick={panels.toggleLeft} />
           <h1 data-tauri-drag-region>{name}</h1>
           {opened && <span className="hint" data-tauri-drag-region>{version}</span>}
-          {dirty && <span className="unsaved" data-tauri-drag-region>{copy.unsaved}</span>}
+          {touched && <span className="unsaved" data-tauri-drag-region>{dirty ? copy.unsaved : copy.looseShort}</span>}
         </div>
         <div data-tauri-drag-region>
           {opened && (
@@ -1148,14 +1155,14 @@ export function App({ host }: { host: StudioHost }) {
                 <>
                   <IconButton icon="undo" name={copy.undo} command="undo" disabled={!free || !canUndo} onClick={undo} />
                   <IconButton icon="redo" name={copy.redo} command="redo" disabled={!free || !canRedo} onClick={redo} />
-                  {dirty && <HoldButton tip={copy.compareTip} disabled={!free || showing !== 'draft'} held={comparing} onHold={setComparing}>{copy.compare}</HoldButton>}
-                  {dirty && <Button quiet tip={copy.discardTip} disabled={!free} onClick={discard}>{copy.discard}</Button>}
+                  {touched && <HoldButton tip={copy.compareTip} disabled={!free || showing !== 'draft'} held={comparing} onHold={setComparing}>{copy.compare}</HoldButton>}
+                  {touched && <Button quiet tip={copy.discardTip} disabled={!free} onClick={discard}>{copy.discard}</Button>}
                 </>
               )}
               <Button quiet tip={copy.healthTip} disabled={!free} onClick={() => setSheet('health')}>{copy.health}</Button>
               <Button tip={copy.exportTip} command="export" disabled={!free} onClick={openExport}>{copy.exportShort}</Button>
               {opened.editable && (
-                <Button main={dirty && !inTool} tip={opened.figure.site ? copy.saveToSiteTip : copy.saveTip} command="save" busy={busy === 'saving'} disabled={!free || !dirty} onClick={() => void save()}>
+                <Button main={dirty && !inTool} tip={loose && !dirty ? copy.looseHow : opened.figure.site ? copy.saveToSiteTip : copy.saveTip} command="save" busy={busy === 'saving'} disabled={!free || !dirty} onClick={() => void save()}>
                   {busy === 'saving' ? copy.saving : opened.figure.site ? copy.saveToSite : dirty ? copy.saveAs(opened.figure.versions.length + 1) : copy.save}
                 </Button>
               )}
@@ -1170,7 +1177,7 @@ export function App({ host }: { host: StudioHost }) {
           figures={figures}
           site={site}
           opened={opened?.figure ?? null}
-          hasDraft={figure => (figure.key === opened?.figure.key ? dirty : hasDraft(figure))}
+          hasDraft={figure => (figure.key === opened?.figure.key ? touched : hasDraft(figure))}
           busy={!free}
           onOpen={openPackage}
           onShow={figure => { if (figure.site || figure.key !== opened?.figure.key) void openFigure(figure) }}
@@ -1353,6 +1360,7 @@ export function App({ host }: { host: StudioHost }) {
                         bound={boundTiles}
                         hair={hair}
                         pieces={boned}
+                        loose={boundOut !== undefined || hairHeld !== undefined || bonesOf !== undefined || draft.anchors !== undefined}
                         chosen={boundOut ?? hairHeld?.target ?? bonesOf?.target ?? BODY}
                         onChoose={chooseBones}
                         onDone={() => take('pick')}

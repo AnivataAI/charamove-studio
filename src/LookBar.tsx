@@ -59,15 +59,15 @@ export function LookBar({ held, gestures, stops, touring, open, onOpen, onHold, 
   }
 
   const made = GESTURES.filter(gesture => handFor(gestures, gesture, 'both'))
-  const chips: { looked: Looked, name: string, value: string | null }[] = [
+  const chips: { looked: Looked, name: string, tip?: string, value: string | null }[] = [
     // One drawn with no gestures has no hands to raise.
     ...(made.length > 1 ? [{ looked: 'hand' as const, name: copy.gestureName, value: handsSaid(held) }] : []),
     { looked: 'face', name: copy.faceName, value: held.face === 'rest' ? null : copy.faces[held.face] },
     { looked: 'mouth', name: copy.mouthName, value: held.mouth === 'rest' ? null : held.mouth.toUpperCase() },
     { looked: 'light', name: copy.lightName, value: held.light === 'off' ? null : copy.lights[held.light] },
   ]
-  const chip = ({ looked, name, value }: typeof chips[number]) => (
-    <Act key={looked} icon={looked} name={name} value={value} open={open === looked} onClick={() => onOpen(open === looked ? null : looked)} />
+  const chip = ({ looked, name, tip, value }: typeof chips[number]) => (
+    <Act key={looked} icon={looked} name={name} tip={value === null ? tip : undefined} value={value} open={open === looked} onClick={() => onOpen(open === looked ? null : looked)} />
   )
   return (
     <div className="stage-foot" ref={foot}>
@@ -88,7 +88,7 @@ export function LookBar({ held, gestures, stops, touring, open, onOpen, onHold, 
       {open === 'mouth' && <div className="float look-pop"><Segments name={copy.mouthName} value={held.mouth} choices={MOUTHS.map(value => ({ value, name: value === 'rest' ? copy.mouthRest : value.toUpperCase() }))} onPick={mouth => hold({ mouth })} /></div>}
       {open === 'light' && <div className="float look-pop"><Segments name={copy.lightName} value={held.light} choices={LIGHTS.map(value => ({ value, name: copy.lights[value] }))} onPick={light => hold({ light })} /></div>}
       <div className="float look-bar" role="toolbar" aria-label={copy.looking}>
-        {chip({ looked: 'head', name: copy.turn, value: headSaid(held) })}
+        {chip({ looked: 'head', name: copy.turn, tip: copy.headPad, value: headSaid(held) })}
         <Track name={copy.turn} min={-1} max={1} step={0.01} middle value={held.headYaw} snap={MIDDLE} onChange={headYaw => onHold(withinReach({ ...held, headYaw }, 'headYaw'))} />
         {chips.map(chip)}
         <Act icon="wind" name={copy.wind} value={held.wind ? copy.on : null} pressed={held.wind} onClick={() => hold({ wind: !held.wind })} />

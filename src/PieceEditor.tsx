@@ -21,7 +21,7 @@ import { TitleInput } from './TitleInput'
 /** What a changed colour starts from while the piece's own is being read. */
 const GREY: [number, number, number] = [150, 110, 200]
 
-export function PieceEditor({ host, playback, atlasUrl, row, change, references, redraw, onChange }: {
+export function PieceEditor({ host, playback, atlasUrl, row, change, references, redraw, onSplit, onChange }: {
   host: StudioHost
   playback: Playback
   atlasUrl: string
@@ -29,6 +29,8 @@ export function PieceEditor({ host, playback, atlasUrl, row, change, references,
   change: Change | undefined
   references: readonly Reference[]
   redraw: Redraw
+  /** Takes the brush out, to paint it off the skin. */
+  onSplit: () => void
   /** `key`: which control it came from, so a slider dragged is one step to undo. */
   onChange: (change: Change, key?: string) => void
 }) {
@@ -55,7 +57,7 @@ export function PieceEditor({ host, playback, atlasUrl, row, change, references,
           </Button>
         )}
       </header>
-      {row.holdsSkin && <p className="hint">{copy.holdsSkin}</p>}
+      {row.holdsSkin && <p className="hint">{copy.holdsSkin} <Link onClick={onSplit}>{copy.boneSplit}</Link></p>}
       {change?.removed && <p className="hint">{copy.removedHow}</p>}
       {!row.holdsSkin && !change?.removed && (
         <>

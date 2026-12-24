@@ -187,6 +187,7 @@ input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; marg
 
 /* Key caps and tooltips */
 kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 4px; border: 1px solid var(--line); border-bottom-width: 2px; background: var(--panel); color: var(--dim); font-size: 11px; font-weight: 400; line-height: 1; }
+.all-keys { display: flex; align-items: center; gap: 8px; }
 .caps { flex: none; display: inline-flex; gap: 4px; }
 .tip { position: absolute; z-index: 9; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border-radius: 8px; font-size: 13px; font-weight: 400; line-height: 1; white-space: nowrap; color: var(--ink); background: var(--raised); box-shadow: 0 0 0 1px var(--line), 0 6px 20px var(--shade); pointer-events: none; visibility: hidden; opacity: 0; }
 .tip:has(.caps) { padding-right: 8px; }
@@ -195,7 +196,8 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .tip.start { left: 0; top: calc(100% + 8px); }
 .tip.middle { left: 50%; top: calc(100% + 8px); transform: translateX(-50%); }
 .tip.above { left: 50%; bottom: calc(100% + 8px); transform: translateX(-50%); }
-button[aria-expanded="true"] > .tip { display: none; }
+/* Pressed, its words are over what the press opened (controls.tsx, Tip). */
+button:is([aria-expanded="true"], [data-told]) > .tip { display: none; }
 
 /* The window */
 .studio { display: grid; grid-template: 52px minmax(0, 1fr) / 236px minmax(0, 1fr) 336px; height: 100%; }
@@ -294,6 +296,8 @@ button[aria-expanded="true"] > .tip { display: none; }
 .panel > header { flex: none; padding: 12px 16px; }
 .panel > header > div { display: flex; align-items: center; justify-content: space-between; height: 32px; }
 .panel > header h2, .panel .then { font-size: 16px; }
+.panel > .panel-note { flex: none; margin: 0; padding: 12px 16px; border-top: 1px solid var(--line); }
+.panel > .panel-note + footer { padding-top: 0; border-top: 0; }
 .panel > footer { flex: none; display: flex; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line); }
 .panel-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 16px; padding: 12px 16px 16px; overflow: auto; }
 .panel-body > * { flex: none; }

@@ -71,7 +71,12 @@ export function PickPanel({ host, playback, atlasUrl, rows, draft, chosen, canJo
       )}
       {children ?? (
         <div className="editor panel-body">
-          {rows.every(row => row.arms) && added.length === 0 ? <Ways canJoint={canJoint} onTool={onTool} /> : <p className="hint">{copy.pickHow}</p>}
+          {rows.every(row => row.arms) && added.length === 0 ? <Ways canJoint={canJoint} onTool={onTool} /> : (
+            <>
+              <p className="hint">{copy.pickHow}</p>
+              <p className="hint all-keys"><Caps command="keys" />{copy.keysAny}</p>
+            </>
+          )}
           {draft.unmatched.length > 0 && <p className="note">{copy.unmatched(draft.unmatched.length)} <Link onClick={onClearUnmatched}>{copy.clearUnmatched}</Link></p>}
         </div>
       )}

@@ -20,7 +20,21 @@ export function Caps({ command }: { command: Named }) {
 
 /** Shown when the pointer rests on what it is in, or the keyboard comes to it. */
 export function Tip({ text, command, at = 'end' }: { text: string, command?: Named, at?: 'end' | 'start' | 'middle' | 'above' }) {
-  return <span className={`tip ${at}`} role="tooltip">{text}{command && <Caps command={command} />}</span>
+  const own = useRef<HTMLSpanElement>(null)
+  // Pressed, it has been read: out of the way until the pointer comes back.
+  useEffect(() => {
+    const button = own.current?.parentElement
+    if (!button) return
+    const press = () => { button.dataset.told = '' }
+    const leave = () => { delete button.dataset.told }
+    button.addEventListener('pointerdown', press)
+    button.addEventListener('pointerleave', leave)
+    return () => {
+      button.removeEventListener('pointerdown', press)
+      button.removeEventListener('pointerleave', leave)
+    }
+  }, [])
+  return <span ref={own} className={`tip ${at}`} role="tooltip">{text}{command && <Caps command={command} />}</span>
 }
 
 export function Button({ children, name, main, quiet, busy, wide, disabled, tip, command, enter, tipAt, onClick }: {

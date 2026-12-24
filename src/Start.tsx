@@ -33,7 +33,7 @@ export function Guide() {
           <li><div><b>{copy.save}</b><p className="hint">{copy.saveTip}</p></div><Caps command="save" /></li>
           <li><div><b>{copy.exportShort}</b><p className="hint">{copy.exportTip}</p></div><Caps command="export" /></li>
         </ul>
-        <p className="hint" style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 'auto', padding: 16 }}><Caps command="keys" />{copy.keysAny}</p>
+        <p className="hint all-keys" style={{ marginTop: 'auto', padding: 16 }}><Caps command="keys" />{copy.keysAny}</p>
       </div>
     </aside>
   )

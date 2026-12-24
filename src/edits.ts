@@ -678,6 +678,17 @@ export function sizedAs(draft: Draft, known: Draft): Draft {
   return { ...draft, added: draft.added.map(piece => (piece.width > 0 ? piece : { ...piece, ...sizes.get(piece.image) })) }
 }
 
+/** What of a draft no step holds yet (docs/edit-record.md): it is seen, and kept with the draft, but not saved. */
+const LOOSE = ['chains', 'hair', 'anchors', 'arms', 'turns'] as const
+
+export function looseOf(draft: Draft): Pick<Draft, typeof LOOSE[number]> {
+  return Object.fromEntries(LOOSE.flatMap(name => (draft[name] ? [[name, draft[name]]] : [])))
+}
+
+export function hasLoose(draft: Draft): boolean {
+  return LOOSE.some(name => draft[name] !== undefined)
+}
+
 /** Whether two drafts make the same record: what the save button asks. */
 export function sameDraft(a: Draft, b: Draft, rows: readonly PieceRow[]): boolean {
   return canonical(recordFrom(a, rows, '').steps) === canonical(recordFrom(b, rows, '').steps)
