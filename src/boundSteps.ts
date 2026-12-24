@@ -43,11 +43,39 @@ export function chainsOf({ chains, changes, added }: Draft, rows: readonly Piece
   return Object.fromEntries(Object.entries(chains ?? {}).filter(([layer, own]) => own.length > 0 && !still.has(layer)))
 }
 
+/** The layers whose own bones go with a piece made by hand to go with the body: a `motion` step leaves them be, and they would swing it. */
+const unboned = ({ changes }: Draft, rows: readonly PieceRow[]): Record<string, null> => Object.fromEntries(rows.flatMap(({ target, boned }) => {
+  const change = changes[target]
+  return change?.boneless && !change.removed && change.motion?.motion === 'rigid' ? (boned ?? []).map(layer => [layer, null]) : []
+}))
+
+/** The steps kept as they were read, without the bones they give a piece made still by hand since. */
+export function keptOf({ changes, added, unmatched }: Draft, rows: readonly PieceRow[]): Draft['unmatched'] {
+  const boneless = (change: Pick<Change, 'motion' | 'boneless'> | undefined) => change?.boneless && isStill(change)
+  const gone = new Set([
+    ...rows.flatMap(({ target, layers }) => (boneless(changes[target]) ? [target, ...layers] : [])),
+    ...(added ?? []).filter(boneless).map(({ target }) => target),
+  ])
+  return unmatched.filter(step => step.op !== 'chain' || !step.chains || !gone.has(step.target))
+}
+
+/** Reads back what `unboned` writes; bones a record says anything else of stay as it has them. */
+export function takeBoneless(draft: Draft, rows: readonly PieceRow[]): void {
+  for (const { target, layers, boned } of rows) {
+    const change = draft.changes[target]
+    if (!boned || change?.motion?.motion !== 'rigid') continue
+    const said = draft.unmatched.filter(step => step.op === 'chain' && (step.target === target || layers.includes(step.target)))
+    if (said.length !== boned.length || !boned.every(layer => said.some(step => step.op === 'chain' && step.target === layer && !step.chains))) continue
+    change.boneless = true
+    draft.unmatched = draft.unmatched.filter(step => !said.includes(step))
+  }
+}
+
 const byName = <T>(all: Readonly<Record<string, T>> | undefined) => Object.entries(all ?? {}).sort(([a], [b]) => (a < b ? -1 : 1))
 
 export function boundSteps(draft: Draft, rows: readonly PieceRow[]): BoundStep[] {
   return [
-    ...byName(chainsOf(draft, rows)).map(([target, chains]) => ({ op: 'chain' as const, target, chains })),
+    ...byName({ ...unboned(draft, rows), ...chainsOf(draft, rows) }).map(([target, chains]) => ({ op: 'chain' as const, target, chains })),
     ...byName(draft.hair).map(([target, strands]) => ({ op: 'strands' as const, target, strands })),
     ...armPuts(rows.flatMap(row => row.bones ?? []), draft.arms ?? {}).map(put => ({ op: 'arm' as const, ...put })),
     ...byName(draft.anchors).map(([target, [x, y]]) => ({ op: 'anchor' as const, target, ...(HEIGHTS.includes(target as Anchor) ? {} : { x }), y })),

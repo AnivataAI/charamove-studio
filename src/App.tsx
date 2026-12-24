@@ -1255,17 +1255,17 @@ export function App({ host, desk, shown: onScreen, covered, switcher, agents, on
         ? { x: chosenAdded.x, y: chosenAdded.y, w: chosenAdded.width, h: chosenAdded.height, label: copy.dragHere, dashed: true }
         : null
 
-  /** Where the chosen moving piece hangs from, to drag on the figure; none when it does not swing. */
+  /** Where the chosen moving piece hangs from, to drag on the figure; none when it does not swing, or swings by bones, held at their first joint. */
   const hanging = ((): { at: Motion['anchor'], put: (anchor: Motion['anchor']) => void } | null => {
     if (posed || !usable || showing !== 'draft') return null
     const swings = (motion: Motion | null | undefined): motion is Motion => motion != null && motion.motion !== 'rigid'
     if (tool === 'pick' && chosen && !chosen.mixedParts && !draft.changes[chosen.target]?.removed) {
       const change = draft.changes[chosen.target]
       const motion = change?.motion !== undefined ? change.motion : chosen.motion
-      if (!swings(motion)) return null
+      if (!swings(motion) || (chosen.swinging ?? chosen.layers).every(layer => given[layer] || chosen.boned?.includes(layer))) return null
       return { at: motion.anchor, put: anchor => edit(draft => withChange(draft, chosen.target, { ...draft.changes[chosen.target], motion: { ...motion, anchor } })) }
     }
-    if (tool === 'pick' && drawing && chosenAdded && swings(chosenAdded.motion)) {
+    if (tool === 'pick' && drawing && chosenAdded && swings(chosenAdded.motion) && !given[chosenAdded.target]) {
       const { target, motion } = chosenAdded
       return { at: motion.anchor, put: anchor => setAdded(added => added.map(piece => (piece.target === target ? { ...piece, motion: { ...motion, anchor } } : piece))) }
     }

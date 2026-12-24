@@ -7,6 +7,7 @@ import type { Shape } from './shape'
 import { Button, Field, Link, NumberInput, Select, Slider } from './controls'
 import { copy } from './copy'
 import { ADDED_CLASSES, addedRow, classOf, defaultMount, MAX_COORDINATE, mountsFor, mountTarget, moved, newPieceId } from './edits'
+import { isStill } from './boundSteps'
 import { AddedMotion } from './MotionField'
 import { PlaceSelect } from './PlaceSelect'
 import { isPlain, SCALE, shapeOf } from './shape'
@@ -88,7 +89,7 @@ export function AddedEditor({ piece, playback, others, references, asked, unseen
           <span>{copy.flip}</span>
         </label>
       </Field>
-      <AddedMotion row={{ ...addedRow(piece), motion: undefined }} motion={piece.motion} onChange={(motion, key) => onChange({ ...piece, motion }, key)} />
+      <AddedMotion row={{ ...addedRow(piece), motion: undefined }} motion={piece.motion} onChange={(motion, key) => onChange({ ...piece, motion, boneless: isStill({ motion }) || undefined }, key)} />
       <Field name={copy.place} icon="order" inline>
         <PlaceSelect place={piece.place} references={stack} onChange={place => { if (place) onChange({ ...piece, place }) }} />
       </Field>

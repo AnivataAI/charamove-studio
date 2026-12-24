@@ -1009,6 +1009,31 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn what_a_package_says_of_bones_and_sleeves_is_there_after_a_save() {
+        let home = tempfile::tempdir().unwrap();
+        let dir = home.path().join("Mira");
+        package(&dir);
+        let mut manifest: Value = serde_json::from_slice(&fs::read(dir.join(MANIFEST)).unwrap()).unwrap();
+        let playback = &mut manifest["anime25dPlayback"];
+        let model = json!({ "upper": 50, "fore": 40, "radius": [20, 20], "foreShift": [0, -9.5] });
+        playback["layers"].as_array_mut().unwrap().push(json!({ "name": "arm-variant-wave-left", "role": "arm-variant", "side": "L", "z": 2, "crop": [0, 0, 1, 1], "armVariant": { "gesture": "wave", "model": model } }));
+        let parts = json!([{ "name": "earwear", "layer": "earwear", "separate": true, "box": [0, 0, 1, 1], "anchor": [0.5, 0], "bone": "head",
+            "motion": "dangle", "material": "metal", "stiffness": 0.3, "weight": 0.3, "chains": [{ "joints": [[0.5, 0], [0.5, 1]] }] }]);
+        playback["partProfile"] = json!({ "version": 1, "source": "none", "parts": parts });
+        fs::write(dir.join(MANIFEST), serde_json::to_vec(&manifest).unwrap()).unwrap();
+
+        let library = Library::open(home.path().join("library")).unwrap();
+        let figure = library.import(&dir).unwrap();
+        let dyed = record(json!([{ "op": "recolor", "target": "earwear", "hue": 40, "saturation": 0, "lightness": 0 }]));
+        let saved = library.save(&figure.key, &dyed).unwrap();
+        assert_eq!(saved.outcomes, [Outcome::Done]);
+        assert_ne!(saved.figure.current(), figure.key);
+        let kept: Value = serde_json::from_slice(&library.manifest(saved.figure.current()).unwrap()).unwrap();
+        assert_eq!(kept.pointer("/anime25dPlayback/partProfile/parts").unwrap(), &parts);
+        assert_eq!(kept.pointer("/anime25dPlayback/layers/2/armVariant/model").unwrap(), &model);
+    }
+
+    #[test]
     fn a_trial_is_shown_not_kept_and_any_version_can_be_shown_again() {
         let home = tempfile::tempdir().unwrap();
         package(&home.path().join("Mira"));

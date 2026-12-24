@@ -13,7 +13,7 @@ import type { Shape } from './shape'
 import type { Sleeve } from './sleeveMarks'
 import type { Rings } from './sleeves'
 import { drawnArms } from './armBind.ts'
-import { boundSteps, chainsOf, isBoundStep, takeBound, withKept } from './boundSteps.ts'
+import { boundSteps, chainsOf, isBoundStep, isStill, keptOf, takeBound, takeBoneless, withKept } from './boundSteps.ts'
 import { HAIR } from './hair.ts'
 import { holdOf, reachOf } from './reach.ts'
 import { goesWith } from './shape.ts'
@@ -47,6 +47,8 @@ interface PlaybackLayer {
   z?: number
   /** Its cut in the atlas, shares of the atlas's width and height. */
   atlas?: { x: number, y: number, w: number, h: number }
+  fade?: unknown
+  phys?: unknown
   /** Where other pieces are in it (docs/format.md §5.14.2). */
   pieceRegions?: { piece: string }[]
 }
@@ -66,6 +68,8 @@ export interface Motion {
 
 interface Part extends Partial<Motion> {
   layer?: string | null
+  separate?: boolean
+  chains?: unknown
 }
 
 export interface Playback {
@@ -97,6 +101,10 @@ export interface PieceRow {
   holdsSkin: boolean
   /** How it moves now: its first moving part, when it has one. */
   motion?: Motion
+  /** Those of `layers` the package itself gives bones: they swing by them however the piece is said to move. */
+  boned?: readonly string[]
+  /** Those of `layers` that swing, `boned` among them; absent, none does. */
+  swinging?: readonly string[]
   /**
    * Its moving parts hang from different points or bones: a `motion` step would give them all
    * one (docs/edit-record.md §4.4), so only "as it is" and "still" are offered.
@@ -149,6 +157,8 @@ export interface Change {
   order?: { above: string } | { below: string }
   /** How it moves from now on; `null`: it does not move on its own. Absent: as it is. */
   motion?: Motion | null
+  /** It was made still by hand, and not only read as such: the bones the package or a record read gives it go too. */
+  boneless?: true
 }
 
 /** The classes a piece can be added as (docs/edit-record.md §4.5). */
@@ -192,6 +202,8 @@ export interface Added {
   mount: string
   place: { above: string } | { below: string }
   motion: Motion | null
+  /** As a change's (`Change`). */
+  boneless?: true
   /** How its picture was drawn from the one it came as; not part of the record. */
   shape?: Shape
   /** The shape its picture is still to be drawn in (./useFinish.ts), it being askew until then, and the bone of the arm it is on. Not part of the record. */
@@ -266,6 +278,12 @@ function isEditable(role: string | undefined): role is EditableRole {
   return (EDITABLE_ROLES as readonly string[]).includes(role ?? '')
 }
 
+/** Whether the player swings a layer by bones its part gives (docs/format.md §5.10.2). */
+function takesBones({ role, piece, fade, phys }: PlaybackLayer): boolean {
+  if (role === 'topwear' || role === 'bottomwear') return piece?.includes(':') ?? false
+  return ['headwear', 'earwear', 'neckwear', 'objects'].includes(role ?? '') && !fade && !phys
+}
+
 /** The pieces of `playback` one may change, in the order the package draws them. */
 export function pieceRows(playback: Playback): PieceRow[] {
   const pieces = (playback.version ?? 0) >= PIECES_VERSION
@@ -320,6 +338,14 @@ export function pieceRows(playback: Playback): PieceRow[] {
     }
     const own = parts.filter(part => part.layer != null && row.layers.includes(part.layer))
     if (own.length > 0) row.motion = motionOf(own[0])
+    const boned = playback.layers.filter(layer => row.layers.includes(layer.name) && takesBones(layer) && own.some(part => part.layer === layer.name && part.separate && part.chains !== undefined)).map(layer => layer.name)
+    const swinging = row.layers.filter(layer => boned.includes(layer) || own.some(part => part.layer === layer && part.motion !== 'rigid'))
+    if (swinging.length > 0) row.swinging = swinging
+    if (boned.length > 0) {
+      row.boned = boned
+      // Bones swing a part said to be still too (docs/format.md §5.10.2): it is shown as what it does.
+      if (row.motion?.motion === 'rigid') row.motion.motion = 'sway'
+    }
     row.mixedParts = new Set(own.map(part => `${part.bone}|${part.anchor[0]}|${part.anchor[1]}`)).size > 1
   }
   for (const role of EDITABLE_ROLES) {
@@ -481,6 +507,7 @@ export function draftFrom(record: EditRecord | undefined, rows: readonly PieceRo
     // Of a kind this does not know yet: kept as it is.
     else draft.unmatched.push(step)
   }
+  takeBoneless(draft, rows)
   return draft
 }
 
@@ -522,7 +549,7 @@ export function recordFrom(draft: Draft, rows: readonly PieceRow[], sourceMaster
   const assigns: Step[] = (draft.assigned ?? []).map(assigned => ({ op: 'assign', ...assigned }))
   const joints: Step[] = Object.entries(draft.joints ?? {}).map(([target, [x, y]]) => ({ op: 'joint', target, x, y }))
   const reaches: Step[] = Object.entries(draft.reaches ?? {}).sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, reach]) => ({ op: 'hold', ...holdOf(key, reach) }))
-  return { recordVersion: 1, basis: { sourceMasterAssetId }, steps: [...adds, ...assigns, ...orders, ...motions, ...renames, ...removes, ...redrawn, ...recolors, ...joints, ...reaches, ...withKept(boundSteps(draft, rows), draft.unmatched)] }
+  return { recordVersion: 1, basis: { sourceMasterAssetId }, steps: [...adds, ...assigns, ...orders, ...motions, ...renames, ...removes, ...redrawn, ...recolors, ...joints, ...reaches, ...withKept(boundSteps(draft, rows), keptOf(draft, rows))] }
 }
 
 /** `rows` in their order, but each after those drawn only inside of it: it cannot be taken off while they are there (`holds-others`). */
@@ -588,7 +615,10 @@ export function named(rows: readonly PieceRow[], changes: Draft['changes']): Pie
 export function withChange(draft: Draft, target: string, change: Change | undefined): Draft {
   const changes = { ...draft.changes }
   if (change === undefined || (!change.removed && !isShift(change.recolor) && !change.order && change.motion === undefined && change.name === undefined && Object.keys(change.redrawn ?? {}).length === 0)) delete changes[target]
-  else changes[target] = change
+  else {
+    const { boneless, ...said } = change
+    changes[target] = isStill(change) && (boneless || change.motion !== draft.changes[target]?.motion) ? { ...said, boneless: true } : said
+  }
   return { ...draft, changes }
 }
 

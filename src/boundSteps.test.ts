@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Draft, EditRecord, Playback } from './edits.ts'
-import { armRows, draftFrom, groundOf, hairRows, pieceRows, previewFrom, recordFrom, sameDraft } from './edits.ts'
+import { armRows, draftFrom, groundOf, hairRows, pieceRows, previewFrom, recordFrom, sameDraft, withChange } from './edits.ts'
 
 const model = { upper: 50, fore: 40, rest: { shoulder: [5, 0, 0], elbow: [0, 50, 0], wrist: [0, 90, 0] }, raised: { shoulder: [0, 0, 0], elbow: [30, 40, 0], wrist: [30, 0, -1] } }
 const arm = (gesture: string) => ({ name: `arm-variant-${gesture}-left`, role: 'arm-variant', side: 'L', x: 10, y: 100, w: 80, h: 90, armVariant: { gesture, model } })
@@ -121,4 +121,77 @@ test('a kept step of a whole role comes before the bones put in one of its layer
 test('turns that go further together than there is room stay two', () => {
   const far = [1, 2].map(() => ({ op: 'turn', target: 'front-hair:2', way: 'plus', x: 10000, y: 0, wide: 1, high: 1 }))
   assert.deepEqual(written(readOf(far)), far)
+})
+
+const bonedPart = { name: 'ribbon', layer: 'neckwear:ribbon', separate: true, box: [40, 80, 60, 110], anchor: [50, 80], bone: 'chest', motion: 'sway', material: 'ribbon', stiffness: 0.3, weight: 0.3, chains: [{ joints: chain }] }
+const bonedRows = (motion: string) => pieceRows({ ...playback, partProfile: { parts: [{ ...bonedPart, motion }] } } as unknown as Playback)
+const goes = (motion: string) => ({ motion: { motion, anchor: [50, 80], bone: 'chest', material: 'solid', stiffness: 0.9, weight: 0.5 } }) as Draft['changes'][string]
+
+test('a piece the package gives bones goes with the body once it is told to, and swings by them again when it is not', () => {
+  const rows = bonedRows('sway')
+  const still = withChange({ changes: {}, unmatched: [] }, 'neckwear:ribbon', goes('rigid'))
+  const steps = recordFrom(still, rows, 'one').steps
+  assert.deepEqual(steps.map(({ op }) => op), ['motion', 'chain'])
+  assert.deepEqual(steps[1], { op: 'chain', target: 'neckwear:ribbon', chains: null })
+  const read = draftFrom({ recordVersion: 1, basis: { sourceMasterAssetId: 'one' }, steps }, rows)
+  assert.deepEqual(read.unmatched, [])
+  assert.deepEqual(recordFrom(withChange(read, 'neckwear:ribbon', goes('dangle')), rows, 'one').steps.map(({ op }) => op), ['motion'])
+  assert.deepEqual(recordFrom(withChange(read, 'neckwear:ribbon', undefined), rows, 'one').steps, [])
+})
+
+test('a part said to be still that the package gives bones is shown swinging, as it does', () => {
+  assert.equal(bonedRows('rigid').find(({ target }) => target === 'neckwear:ribbon')!.motion!.motion, 'sway')
+})
+
+const pairOf = (parts: object[] = []) => pieceRows({ version: 7, layers: ['earwear.l', 'earwear.r'].map(name => ({ name, role: 'earwear', x: 0, y: 0, w: 10, h: 20 })), partProfile: { parts } } as unknown as Playback)
+const chainOf = (target: string, chains: typeof chain[] | null = [chain]) => ({ op: 'chain', target, chains })
+const motionOf = (target: string, motion: Draft['changes'][string]['motion']) => ({ op: 'motion', target, motion })
+const readOn = (rows: ReturnType<typeof pieceRows>, steps: object[]) => draftFrom({ recordVersion: 1, basis: { sourceMasterAssetId: 'one' }, steps } as EditRecord, rows)
+const stepsOn = (rows: ReturnType<typeof pieceRows>, draft: Draft) => recordFrom(draft, rows, 'one').steps as object[]
+
+test('bones kept from a record do not swing a piece made still since, and are there again when that is taken back', () => {
+  const rows = pairOf()
+  for (const kept of [[chainOf('earwear')], [motionOf('earwear', null), chainOf('earwear.l')]]) {
+    const read = readOn(rows, kept)
+    assert.deepEqual(stepsOn(rows, read), kept)
+    const swings = withChange(read, 'earwear', goes('sway'))
+    for (const still of [null, goes('rigid').motion]) assert.deepEqual(stepsOn(rows, withChange(swings, 'earwear', { motion: still })), [motionOf('earwear', still)])
+    // One made still another way than it was.
+    assert.deepEqual(stepsOn(rows, withChange(read, 'earwear', goes('rigid'))), [motionOf('earwear', goes('rigid').motion)])
+    assert.deepEqual(stepsOn(rows, withChange(withChange(read, 'earwear', { motion: null }), 'earwear', undefined)), kept.filter(({ op }) => op === 'chain'))
+  }
+})
+
+test('a record that says otherwise of the bones the package gives is written as it was read', () => {
+  const rigid = motionOf('neckwear:ribbon', goes('rigid').motion)
+  const other = [[60, 80], [60, 100]] as typeof chain
+  for (const steps of [
+    [rigid],
+    [rigid, chainOf('neckwear:ribbon', [other])],
+    [rigid, chainOf('neckwear:ribbon', null), chainOf('neckwear:ribbon', [other])],
+    [chainOf('neckwear:ribbon', null)],
+  ]) assert.deepEqual(stepsOn(bonedRows('sway'), readOn(bonedRows('sway'), steps)), steps)
+  const both = pairOf(['earwear.l', 'earwear.r'].map(layer => ({ ...bonedPart, layer })))
+  const whole = [motionOf('earwear', goes('rigid').motion), chainOf('earwear', null)]
+  assert.deepEqual(stepsOn(both, readOn(both, whole)), whole)
+  // And with another change made to it, it is not taken for made still by hand.
+  const read = readOn(bonedRows('sway'), [rigid])
+  const named = withChange(read, 'neckwear:ribbon', { ...read.changes['neckwear:ribbon'], name: 'x' })
+  assert.deepEqual(stepsOn(bonedRows('sway'), named), [rigid, { op: 'rename', target: 'neckwear:ribbon', label: 'x' }])
+})
+
+test('bones kept of a piece added go when it is made still', () => {
+  const add = { op: 'add', target: 'neckwear:new', label: 'n', image: 'i', x: 0, y: 0, mount: 'topwear', above: 'topwear' }
+  const read = readOn(rows, [add, chainOf('neckwear:new')])
+  assert.deepEqual(read.unmatched, [chainOf('neckwear:new')])
+  const still = { ...read, added: [{ ...read.added![0], motion: goes('rigid').motion!, boneless: true as const }] }
+  assert.deepEqual(stepsOn(rows, still), [{ ...add, motion: goes('rigid').motion }])
+})
+
+test('the layers a piece swings in, and those it has bones in, are told', () => {
+  const [row] = pairOf([{ ...bonedPart, layer: 'earwear.l' }, { ...bonedPart, layer: 'earwear.r', motion: 'rigid', chains: undefined }])
+  assert.deepEqual([row.boned, row.swinging], [['earwear.l'], ['earwear.l']])
+  // A shoe takes no bones, whatever its part says.
+  const [shoe] = pieceRows({ version: 7, layers: [{ name: 'footwear', role: 'footwear' }], partProfile: { parts: [{ ...bonedPart, layer: 'footwear', motion: 'rigid' }] } } as unknown as Playback)
+  assert.deepEqual([shoe.boned, shoe.motion!.motion], [undefined, 'rigid'])
 })
