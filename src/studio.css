@@ -196,7 +196,6 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .tip.middle { left: 50%; top: calc(100% + 8px); transform: translateX(-50%); }
 .tip.above { left: 50%; bottom: calc(100% + 8px); transform: translateX(-50%); }
 button[aria-expanded="true"] > .tip { display: none; }
-.tip.beside { left: calc(100% + 12px); top: calc(50% - 16px); }
 
 /* The window */
 .studio { display: grid; grid-template: 52px minmax(0, 1fr) / 236px minmax(0, 1fr) 336px; height: 100%; }
@@ -240,12 +239,13 @@ button[aria-expanded="true"] > .tip { display: none; }
 .marker { position: absolute; border: 2px solid var(--signal); border-radius: 8px; box-shadow: 0 0 0 1px rgb(255 255 255 / 0.7); }
 .marker.dashed { border-style: dashed; }
 .marker span { position: absolute; left: -2px; bottom: 100%; height: 24px; margin-bottom: 6px; padding: 0 8px; border-radius: 6px; font-size: 13px; line-height: 24px; white-space: nowrap; background: var(--signal); color: var(--on-signal); }
-.dock { position: absolute; z-index: 2; left: 16px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 2px; padding: 4px; }
-.tool { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; width: 56px; height: 56px; border: 1px solid transparent; border-radius: 8px; background: transparent; font-size: 13px; transition: background-color 0.12s; }
+/* The tools, in one row at the panel's head. */
+.tools { flex: none; display: flex; gap: 2px; padding: 8px; border-bottom: 1px solid var(--line); }
+.tool { position: relative; flex: 1 1 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px; height: 60px; border: 0; border-radius: 8px; background: transparent; font-size: 13px; line-height: 1; white-space: nowrap; transition: background-color 0.12s; }
+.tool > i { position: absolute; right: 8px; top: 7px; font-style: normal; font-size: 11px; font-weight: 400; color: var(--dim); }
 .tool:hover { background: var(--hover); }
 .tool:active { background: var(--press); }
 .tool[aria-pressed="true"] { background: var(--tint); font-weight: 600; }
-.tool > i { position: absolute; right: 5px; top: 5px; font-style: normal; font-size: 11px; font-weight: 400; color: var(--dim); }
 .stage-foot { position: absolute; z-index: 1; left: 16px; right: 16px; bottom: 16px; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
 .stage-foot > * { pointer-events: auto; }
 /* What she is looked over with: words under their icons, as the tools have them. */
@@ -264,8 +264,8 @@ button[aria-expanded="true"] > .tip { display: none; }
 .tour-way i { display: block; height: 100%; background: var(--accent); }
 .look-pop { display: flex; flex-direction: column; gap: 8px; max-width: 100%; padding: 8px; }
 .look-pop .segments button { padding: 0 10px; }
-/* At the side, clear of the legs of one that stands, and of the tools. */
-.look-pop.head { align-self: flex-start; width: 264px; margin-left: 72px; }
+/* At the side, clear of the legs of one that stands. */
+.look-pop.head { align-self: flex-start; width: 264px; }
 .head-pad { position: relative; height: 148px; border-radius: 8px; background: linear-gradient(var(--line), var(--line)) center / 84% 1px no-repeat, linear-gradient(var(--line), var(--line)) center / 1px 80% no-repeat, var(--well); touch-action: none; cursor: pointer; outline: none; }
 .head-pad:focus-visible { box-shadow: 0 0 0 2px var(--raised), 0 0 0 4px var(--signal); }
 .head-pad s { position: absolute; width: 4px; height: 4px; margin: -2px; border-radius: 50%; background: var(--tick); }
@@ -295,6 +295,7 @@ button[aria-expanded="true"] > .tip { display: none; }
 .panel-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 16px; padding: 4px 16px 16px; overflow: auto; }
 .panel-body > * { flex: none; }
 .panel-body.alone { padding-top: 16px; }
+.tools ~ .panel-body { padding-top: 12px; }
 .panel-body > hr { width: 100%; height: 1px; margin: 0; border: 0; flex: none; background: var(--line); }
 .panel-body > .field > ul { margin: 0 -8px; }
 /* Her pieces in a strip at the side, and beside it all there is to change of the one chosen. */
@@ -401,10 +402,6 @@ button[aria-expanded="true"] > .tip { display: none; }
   .look-bar .track { display: none; }
   .look-bar hr { margin: 0 2px; }
   .look { padding: 0 5px; }
-  /* Clear of the tools at the side. */
-  .stage-foot { align-items: flex-end; }
-  .tool { width: 40px; height: 40px; gap: 0; font-size: 0; }
-  .tool > i { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { transition: none !important; }

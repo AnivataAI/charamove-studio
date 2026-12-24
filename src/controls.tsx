@@ -19,7 +19,7 @@ export function Caps({ command }: { command: Named }) {
 }
 
 /** Shown when the pointer rests on what it is in, or the keyboard comes to it. */
-export function Tip({ text, command, at = 'end' }: { text: string, command?: Named, at?: 'end' | 'start' | 'middle' | 'beside' | 'above' }) {
+export function Tip({ text, command, at = 'end' }: { text: string, command?: Named, at?: 'end' | 'start' | 'middle' | 'above' }) {
   return <span className={`tip ${at}`} role="tooltip">{text}{command && <Caps command={command} />}</span>
 }
 

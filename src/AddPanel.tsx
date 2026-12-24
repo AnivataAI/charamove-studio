@@ -61,7 +61,6 @@ export function AddPanel({ host, figures, figure, onTake, onPicture, onError }: 
   const [from, setFrom] = useState<'figure' | 'picture'>('figure')
   return (
     <>
-      <header><h2>{copy.add}</h2></header>
       <div className="panel-body">
         <Segments name={copy.addFrom} value={from} choices={[{ value: 'figure', name: copy.fromFigure }, { value: 'picture', name: copy.fromPicture }]} onPick={setFrom} />
         {from === 'figure'
