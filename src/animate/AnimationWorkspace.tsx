@@ -6,6 +6,7 @@ import type { ReactNode } from 'react'
 import type { Command } from '../keys'
 import type { Dropped, Figure, StudioHost } from '../host'
 import type { AgentDesk } from './agentDesk'
+import type { Film } from './document'
 import type { Known } from './MediaPanel'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
@@ -158,9 +159,17 @@ export function AnimationWorkspace({ host, desk, known, shown, covered, switcher
     took.current = true
     setTaking(true)
     try {
-      if (bench.film) await bench.setFigure(figure, nameOf(figure))
-      // Begun once she is there: one that could not be fetched leaves no empty film behind.
-      else await bench.create(untitled(bench.state.films), await bench.ready(figure, nameOf(figure)))
+      if (bench.film) {
+        await bench.setFigure(figure, nameOf(figure))
+      } else {
+        // Begun once she is there: one that could not be fetched leaves no empty film behind.
+        const ready = await bench.ready(figure, nameOf(figure))
+        // Another was begun or opened meanwhile, by hand or by an AI: hers if it has no one yet.
+        const { film } = bench as { film: Film | null }
+        if (!film) await bench.create(untitled(bench.state.films), ready)
+        else if (film.figure === null) await bench.putFigure(ready)
+        else throw new Error('the film was closed')
+      }
     } catch (error) {
       return fail(error)
     } finally {

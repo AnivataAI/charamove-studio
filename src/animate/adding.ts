@@ -33,13 +33,18 @@ const over = (a: Segment, b: Segment) => laneOf(a) === laneOf(b) || (a.part === 
 
 /**
  * Where `asked` begins so that it is at its fullest at `time`, and when it then is: later than `time` where there
- * is no room for it to come before. It does not begin before another of its kind that has begun by then, which
+ * is no room for it to come before. It does not begin before another of its kind that begins by then, which
  * would hide it.
  */
 export function addedAt(film: Pick<Film, 'segments' | 'seconds'>, asked: Asked, time: number): { start: number, seen: number } {
   const now = Math.min(time, film.seconds - SHORTEST)
   const one = { amount: 1, ...asked, id: '', source: 'hand', start: 0 } as Segment
   const lead = seenAt(one)
-  const start = film.segments.reduce((from, other) => (other.row === 'her' && over(one, other) && other.start <= now ? Math.max(from, other.start) : from), Math.max(0, now - lead))
+  // An arm is lowered before the next gesture raises it.
+  const clear = asked.part === 'gesture' ? lead + ARM_TIME : lead
+  let start = Math.max(0, now - lead)
+  for (const other of film.segments.filter(other => other.row === 'her' && over(one, other)).sort((a, b) => a.start - b.start)) {
+    if (other.start <= now || other.start < start + clear) start = Math.max(start, other.start)
+  }
   return { start, seen: Math.min(film.seconds, start + lead) }
 }

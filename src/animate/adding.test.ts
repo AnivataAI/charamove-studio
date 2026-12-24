@@ -45,3 +45,14 @@ test('the one put last is the one seen, whatever was put there before', () => {
     assert.ok(value * way > 0.25, `${second} after ${first}: ${value}`)
   }
 })
+
+test('one that begins just after does not hide it either', () => {
+  const value = (film: Film, name: string, time: number) => (momentOf(film, time).driver as Record<string, number>)[name]
+  const begun = (part: Part, kind: string, start: number, side?: 'L') => ({ ...empty, segments: [{ amount: 1, ...usual(part, kind, start), id: 's1', source: 'auto', ...(side ? { side } : {}) } as Segment] })
+  const turned = put(begun('head', 'nod', 0.15), 'head', 'turn-left', 0)
+  assert.ok(value(turned.film, 'headYaw', turned.seen) < -0.35)
+  const [smiled, alone] = [put(begun('face', 'smile', 0.15), 'face', 'surprised', 0), put(empty, 'face', 'surprised', 0)]
+  assert.ok(Math.abs(value(smiled.film, 'eyeSmile', smiled.seen) - value(alone.film, 'eyeSmile', alone.seen)) < 0.1)
+  const raised = put(begun('gesture', 'chest', 5.2, 'L'), 'gesture', 'wave', 5)
+  assert.equal(value(raised.film, 'handWaveL', raised.seen), 1)
+})

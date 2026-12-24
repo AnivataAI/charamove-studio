@@ -88,7 +88,8 @@ export function peakOf(segment: Segment): number {
   if (segment.kind === 'nod') return segment.start + each * NOD_PEAK
   if (swings(segment.kind)) {
     // Fullest at a quarter and at three of each time: the first of those it has all come by, or the one it is most there at.
-    const [into, out] = fadesOf(segment)
+    const [into, going] = fadesOf(segment)
+    const out = segment.then === 'hold' ? 0 : going
     let [best, most] = [0, -1]
     for (let at = each / 4; at < segment.duration; at += each / 2) {
       const share = Math.min(1, into > 0 ? at / into : 1, out > 0 ? (segment.duration - at) / out : 1)

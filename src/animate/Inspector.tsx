@@ -91,7 +91,7 @@ function Moves({ bench, state, film, act, onChoose }: { bench: Bench, state: Ben
     const { start, seen } = addedAt(film, asked, bench.time)
     const [id] = act([{ do: 'add', segment: { ...asked, start } }], 'add')
     if (!id) return
-    if (seen > bench.time && !state.playing) bench.seek(seen)
+    if (Math.abs(seen - bench.time) > 0.005 && !state.playing) bench.seek(seen)
     onChoose(id)
   }
   return (
