@@ -161,6 +161,25 @@ const zh = {
   hairRoot: '发根',
   hairTip: '发梢',
   hairRestore: '恢复原样',
+  boundFace: '脸',
+  boundFaceHow: '眼珠、闭眼的线、嘴，对不上就直接拖。',
+  boundLook: '看效果',
+  boundLooks: { rest: '平常', half: '半闭眼', open: '张嘴' } as Record<string, string>,
+  boundTurn: '转头',
+  boundTurnHow: '头已经转到底。点画面选一块，拖框挪位置，拉角改大小。',
+  boundWays: { minus: '向左', plus: '向右', up: '抬头', down: '低头' } as Record<string, string>,
+  boundPart: '哪一块',
+  turnName: (family: string) => { const [part, which] = family.split(':'); const name = ({ 'front-hair': '前发', 'back-hair': '后发', headwear: '头饰', ears: '耳朵', earwear: '耳饰', face: '脸', brow: '眉毛', eye: '眼睛', iris: '眼珠', nose: '鼻子', mouth: '嘴', neck: '脖子', neckwear: '颈饰' } as Record<string, string>)[part] ?? part; return which === undefined ? name : which === 'L' || which === 'R' ? `${name}（画面${which === 'L' ? '左' : '右'}）` : `${name} ${which}` },
+  turnAcross: '左右',
+  turnAlong: '上下',
+  turnWide: '宽',
+  turnHigh: '高',
+  turnMove: (name: string) => `拖动：${name}`,
+  turnStretch: '拉动改大小',
+  boundArms: '抬起的手',
+  boundArmsHow: '肩、肘、腕要落在画的手臂上，歪了就拖正。肩是这一侧所有手势共用的。',
+  boundRestore: '恢复原样',
+  boundNames: { neckPivot: '头的转动点', neckBottom: '脖子根', bodyPivot: '身体的转动点', irisL: '眼珠（画面左）', irisR: '眼珠（画面右）', lidL: '闭眼的线（画面左）', lidR: '闭眼的线（画面右）', mouth: '嘴', shoulder: '肩', elbow: '肘', wrist: '腕' } as Record<string, string>,
   // What the stage says
   turn: '转头',
   /** The bar she is looked over with. */
@@ -333,6 +352,7 @@ const zh = {
   // Joints
   jointPart: (part: string) => ({ nose: '鼻子', eye: '眼睛', ear: '耳朵', shoulder: '肩', elbow: '手肘', wrist: '手腕', hip: '胯', knee: '膝盖', ankle: '脚踝', bigToe: '大脚趾', smallToe: '小脚趾', heel: '脚跟' } as Record<string, string>)[part] ?? part,
   jointName: (name: string) => {
+    if (copy.boundNames[name]) return copy.boundNames[name]
     const part = copy.jointPart(name === 'nose' ? name : name.slice(0, -1))
     return name === 'nose' ? part : `${part}（画面${name.endsWith('L') ? '左' : '右'}）`
   },
@@ -584,6 +604,25 @@ const ja: Copy = {
   hairRoot: '根元',
   hairTip: '毛先',
   hairRestore: '元に戻す',
+  boundFace: '顔',
+  boundFaceHow: '瞳、目を閉じる線、口がずれていたら、そのままドラッグします。',
+  boundLook: '見え方',
+  boundLooks: { rest: 'ふつう', half: '半目', open: '口を開く' },
+  boundTurn: '首の向き',
+  boundTurnHow: '首をいっぱいに向けています。画面でパーツを選び、枠を動かすと位置、角を引くと大きさが変わります。',
+  boundWays: { minus: '左', plus: '右', up: '上', down: '下' },
+  boundPart: 'パーツ',
+  turnName: family => { const [part, which] = family.split(':'); const name = ({ 'front-hair': '前髪', 'back-hair': '後ろ髪', headwear: '髪飾り', ears: '耳', earwear: '耳飾り', face: '顔', brow: '眉', eye: '目', iris: '瞳', nose: '鼻', mouth: '口', neck: '首', neckwear: '首飾り' } as Record<string, string>)[part] ?? part; return which === undefined ? name : which === 'L' || which === 'R' ? `${name}（画面の${which === 'L' ? '左' : '右'}）` : `${name} ${which}` },
+  turnAcross: '左右',
+  turnAlong: '上下',
+  turnWide: '幅',
+  turnHigh: '高さ',
+  turnMove: name => `動かす：${name}`,
+  turnStretch: '引いて大きさを変える',
+  boundArms: '上げた手',
+  boundArmsHow: '肩・肘・手首が腕の絵からずれていたら、ドラッグで合わせます。肩は同じ側のしぐさすべてで共通です。',
+  boundRestore: '元に戻す',
+  boundNames: { neckPivot: '頭の回転軸', neckBottom: '首の付け根', bodyPivot: '体の回転軸', irisL: '瞳（画面の左）', irisR: '瞳（画面の右）', lidL: '目を閉じる線（画面の左）', lidR: '目を閉じる線（画面の右）', mouth: '口', shoulder: '肩', elbow: '肘', wrist: '手首' },
   turn: '首',
   looking: '見る',
   setTo: (name, value) => `${name}：${value}`,
@@ -750,6 +789,7 @@ const ja: Copy = {
   flip: '左右反転',
   jointPart: part => ({ nose: '鼻', eye: '目', ear: '耳', shoulder: '肩', elbow: '肘', wrist: '手首', hip: '腰', knee: '膝', ankle: '足首', bigToe: '親指', smallToe: '小指', heel: 'かかと' } as Record<string, string>)[part] ?? part,
   jointName: name => {
+    if (copy.boundNames[name]) return copy.boundNames[name]
     const part = copy.jointPart(name === 'nose' ? name : name.slice(0, -1))
     return name === 'nose' ? part : `${part}（画面の${name.endsWith('L') ? '左' : '右'}）`
   },
@@ -995,6 +1035,25 @@ const en: Copy = {
   hairRoot: 'Root',
   hairTip: 'Tip',
   hairRestore: 'Put back',
+  boundFace: 'Face',
+  boundFaceHow: 'Drag an iris, a line the lids close to, or the mouth where it is off.',
+  boundLook: 'Look',
+  boundLooks: { rest: 'Rest', half: 'Half shut', open: 'Mouth open' },
+  boundTurn: 'Turns',
+  boundTurnHow: 'Her head is turned all the way. Press a part to choose it, drag its box to move it, a corner to resize it.',
+  boundWays: { minus: 'Left', plus: 'Right', up: 'Up', down: 'Down' },
+  boundPart: 'Part',
+  turnName: family => { const [part, which] = family.split(':'); const name = ({ 'front-hair': 'Front hair', 'back-hair': 'Back hair', headwear: 'Headwear', ears: 'Ears', earwear: 'Earwear', face: 'Face', brow: 'Eyebrow', eye: 'Eye', iris: 'Iris', nose: 'Nose', mouth: 'Mouth', neck: 'Neck', neckwear: 'Neckwear' } as Record<string, string>)[part] ?? part; return which === undefined ? name : which === 'L' || which === 'R' ? `${name} (picture ${which === 'L' ? 'left' : 'right'})` : `${name} ${which}` },
+  turnAcross: 'Across',
+  turnAlong: 'Down',
+  turnWide: 'Width',
+  turnHigh: 'Height',
+  turnMove: name => `Move: ${name}`,
+  turnStretch: 'Pull to resize',
+  boundArms: 'Raised arm',
+  boundArmsHow: 'The shoulder, elbow and wrist belong on the drawn arm: drag one that is off. The shoulder is shared by every gesture of its side.',
+  boundRestore: 'Put back',
+  boundNames: { neckPivot: 'Head pivot', neckBottom: 'Neck base', bodyPivot: 'Body pivot', irisL: 'Iris (picture left)', irisR: 'Iris (picture right)', lidL: 'Lid line (picture left)', lidR: 'Lid line (picture right)', mouth: 'Mouth', shoulder: 'Shoulder', elbow: 'Elbow', wrist: 'Wrist' },
   turn: 'Head',
   looking: 'Look her over',
   setTo: (name, value) => `${name}: ${value}`,
@@ -1161,6 +1220,7 @@ const en: Copy = {
   flip: 'Mirror',
   jointPart: part => ({ nose: 'Nose', eye: 'Eye', ear: 'Ear', shoulder: 'Shoulder', elbow: 'Elbow', wrist: 'Wrist', hip: 'Hip', knee: 'Knee', ankle: 'Ankle', bigToe: 'Big toe', smallToe: 'Small toe', heel: 'Heel' } as Record<string, string>)[part] ?? part,
   jointName: name => {
+    if (copy.boundNames[name]) return copy.boundNames[name]
     const part = copy.jointPart(name === 'nose' ? name : name.slice(0, -1))
     return name === 'nose' ? part : `${part} (picture ${name.endsWith('L') ? 'left' : 'right'})`
   },

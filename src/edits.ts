@@ -3,7 +3,10 @@
 // in the player). No drawing and no I/O here.
 
 import type { Chain } from './chains'
+import type { Anchors } from './anchors'
+import type { DrawnArms } from './armBind'
 import type { Strand } from './hair'
+import type { Turns } from './turnBind'
 import type { Hold, Reach, Reaches } from './reach'
 import type { Shape } from './shape'
 import type { Sleeve } from './sleeveMarks'
@@ -216,6 +219,12 @@ export interface Draft {
   chains?: Record<string, Chain[]>
   /** What her hair swings by, put by hand, by layer (./hair.ts). */
   hair?: Record<string, Strand[]>
+  /** The points she moves about (./anchors.ts). */
+  anchors?: Anchors
+  /** Her raised arms' bones, by layer (./armBind.ts). */
+  arms?: DrawnArms
+  /** How her head's parts turn, off how they were fitted (./turnBind.ts). */
+  turns?: Turns
   /** Where gestures hold her hands (./reach.ts). */
   reaches?: Reaches
   unmatched: Step[]

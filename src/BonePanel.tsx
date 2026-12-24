@@ -2,6 +2,7 @@
 // done with those chosen.
 
 import type { ReactNode } from 'react'
+import type { IconName } from './Icon'
 import type { Playback } from './edits'
 import type { StudioHost } from './host'
 import type { PieceBonesOf } from './usePieceBones'
@@ -13,12 +14,14 @@ import { KeptPicture } from './KeptPicture'
 import { GROUPS, Tile } from './PickPanel'
 import { PieceThumb } from './PieceThumb'
 
-export function BonePanel({ host, playback, atlasUrl, body, hair, pieces, chosen, onChoose, onDone, children }: {
+export function BonePanel({ host, playback, atlasUrl, body, bound, hair, pieces, chosen, onChoose, onDone, children }: {
   host: StudioHost
   playback: Playback
   atlasUrl: string
   /** Whether the body's can be put right. */
   body: boolean
+  /** What else she was bound by: how she is made to look and turn, and her raised arms. */
+  bound: readonly { target: string, name: string, icon: IconName, group: 'head' | 'arms', changed: boolean }[]
   /** Her hair, front and back, by its layers. */
   hair: readonly { target: string, name: string, layers: string[], changed: boolean }[]
   pieces: readonly PieceBonesOf[]
@@ -46,9 +49,11 @@ export function BonePanel({ host, playback, atlasUrl, body, hair, pieces, chosen
           {GROUPS.map(group => {
             const own = pieces.filter(piece => !piece.image && group.roles.includes(piece.row.role))
             const locks = group.name === 'head' ? hair : []
-            return own.length + locks.length > 0 && (
+            const others = bound.filter(each => each.group === group.name)
+            return own.length + locks.length + others.length > 0 && (
               <section key={group.name}>
                 <h3>{copy.groups[group.name]}</h3>
+                {others.map(({ target, name, icon, changed }) => <Tile key={target} name={name} state={changed ? 'changed' : undefined} chosen={target === chosen} onChoose={() => onChoose(target)}><Icon name={icon} /></Tile>)}
                 {locks.map(({ target, name, layers, changed }) => (
                   <Tile key={target} name={name} state={changed ? 'changed' : undefined} chosen={target === chosen} onChoose={() => onChoose(target)}>
                     <PieceThumb playback={playback} atlasUrl={atlasUrl} layers={layers} />

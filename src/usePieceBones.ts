@@ -12,8 +12,8 @@ import { firstChain, kept, whyNone } from './chains'
 import { rowName } from './names'
 import { pointsOf } from './pictures'
 
-/** What of the stage tells a layer's chains. */
-export type Boned = Pick<Anime25DStage<never>, 'partChains'>
+/** What of the stage tells a layer's chains, and what is drawn at a point. */
+export type Boned = Pick<Anime25DStage<never>, 'partChains' | 'pickPackageLayer'>
 
 export interface PieceBonesOf {
   target: string

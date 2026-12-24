@@ -15,11 +15,12 @@ export const BODY = 'body'
 /** The joint held: one of the body's by its name, or one of a piece's. */
 export type Held = string | Knot
 
-/** Bones drawn between the body's joints, so the skeleton reads as one. */
-const BONES: [string, string][] = [
+/** Bones drawn between the body's joints and down its middle, so the skeleton reads as one. */
+export const BONES: [string, string][] = [
   ['eyeL', 'eyeR'], ['eyeL', 'nose'], ['eyeR', 'nose'], ['earL', 'eyeL'], ['earR', 'eyeR'],
   ['shoulderL', 'shoulderR'], ['shoulderL', 'elbowL'], ['elbowL', 'wristL'], ['shoulderR', 'elbowR'], ['elbowR', 'wristR'],
   ['shoulderL', 'hipL'], ['shoulderR', 'hipR'], ['hipL', 'hipR'], ['hipL', 'kneeL'], ['kneeL', 'ankleL'], ['hipR', 'kneeR'], ['kneeR', 'ankleR'],
+  ['bodyPivot', 'neckBottom'], ['neckBottom', 'neckPivot'],
   ['ankleL', 'heelL'], ['ankleL', 'bigToeL'], ['bigToeL', 'smallToeL'], ['ankleR', 'heelR'], ['ankleR', 'bigToeR'], ['bigToeR', 'smallToeR'],
 ]
 
@@ -36,16 +37,27 @@ export interface BonedPart {
   hair?: boolean
 }
 
+/** Points told by name: the body's, those on her face, an arm's. */
+export interface NamedPoints {
+  target: string
+  name: string
+  points: Readonly<Record<string, Point>>
+  /** Bones between them, and lines that only show what they are for. */
+  bones?: readonly (readonly [string, string])[]
+  lines?: (points: Readonly<Record<string, Point>>) => readonly [Point, Point][]
+  /** Where all are once `name` is put at `point`. */
+  put: (name: string, point: Point) => Readonly<Record<string, Point>>
+  moved: ReadonlySet<string>
+  called: (name: string) => string
+}
+
 /** Every bone over the figure: those of what is chosen to be dragged, the rest faint, to be chosen. */
-export function BonesOverlay({ size, body, moved, parts, chosen, held, onChoose, onHold, onMove, onAdd }: {
+export function BonesOverlay({ size, named, parts, chosen, held, onChoose, onHold, onMove, onAdd }: {
   /** The package canvas's size. */
   size: { width: number, height: number }
-  /** Every joint of the body's, where it is now. */
-  body: Record<string, Point>
-  /** Those put elsewhere in the draft. */
-  moved: ReadonlySet<string>
+  named: readonly NamedPoints[]
   parts: readonly BonedPart[]
-  /** A piece's target, or `BODY`. */
+  /** The target of what is chosen. */
   chosen: string
   held: Held | null
   onChoose: (target: string) => void
@@ -59,8 +71,6 @@ export function BonesOverlay({ size, body, moved, parts, chosen, held, onChoose,
   /** Where the joint being dragged is, until it is let go: only then is the draft changed. */
   const [dragging, setDragging] = useState<{ joint: Held, point: Point } | null>(null)
   const radius = Math.max(size.width, size.height) / 128
-  const inBody = chosen === BODY
-  const joints = typeof dragging?.joint === 'string' ? { ...body, [dragging.joint]: dragging.point } : body
 
   const pointAt = (clientX: number, clientY: number): Point | null => {
     const rect = svg.current?.getBoundingClientRect()
@@ -90,8 +100,6 @@ export function BonesOverlay({ size, body, moved, parts, chosen, held, onChoose,
   )
   const halo = ([x, y]: Point) => <circle cx={x} cy={y} r={radius * 2.2} className="halo" />
 
-  const skeleton = BONES.filter(([a, b]) => joints[a] && joints[b])
-  const heldBody = typeof held === 'string' ? joints[held] : undefined
   return (
     <svg
       ref={svg}
@@ -120,12 +128,6 @@ export function BonesOverlay({ size, body, moved, parts, chosen, held, onChoose,
         setDragging(null)
       }}
     >
-      <g className={inBody ? undefined : 'faint'} onPointerDown={inBody ? undefined : event => { if (event.button === 0) onChoose(BODY) }}>
-        {!inBody && <title>{copy.boneBody}</title>}
-        {['bone-edge', 'bone'].map(line => skeleton.map(([a, b]) => (
-          <line key={`${line} ${a}-${b}`} x1={joints[a][0]} y1={joints[a][1]} x2={joints[b][0]} y2={joints[b][1]} className={line} strokeWidth={radius * (line === 'bone' ? 0.36 : 0.8)} />
-        )))}
-      </g>
       {[...parts].sort((a, b) => Number(a.target === chosen) - Number(b.target === chosen)).map(part => {
         const own = part.target === chosen
         const chains = own && dragging && typeof dragging.joint !== 'string' ? (part.hair ? movedAmong(part.chains, dragging.joint, dragging.point) : movedKnot(part.chains, dragging.joint, dragging.point)) : part.chains
@@ -154,8 +156,21 @@ export function BonesOverlay({ size, body, moved, parts, chosen, held, onChoose,
           </g>
         )
       })}
-      {inBody && heldBody && halo(heldBody)}
-      {inBody && Object.entries(joints).map(([name, point]) => joint(name, name, point, copy.jointName(name), moved.has(name) ? ' moved' : '', radius))}
+      {[...named].sort((a, b) => Number(a.target === chosen) - Number(b.target === chosen)).map(each => {
+        const own = each.target === chosen
+        const points = own && typeof dragging?.joint === 'string' ? each.put(dragging.joint, dragging.point) : each.points
+        const between = [...(each.bones ?? []).flatMap(([a, b]) => (points[a] && points[b] ? [[points[a], points[b]] as const] : [])), ...(each.lines?.(points) ?? [])]
+        return (
+          <g key={each.target} className={own ? undefined : 'faint'} onPointerDown={own ? undefined : event => { if (event.button === 0) onChoose(each.target) }}>
+            {!own && <title>{each.name}</title>}
+            {['bone-edge', 'bone'].map(line => between.map(([a, b], index) => (
+              <line key={`${line} ${index}`} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} className={line} strokeWidth={radius * (line === 'bone' ? 0.36 : 0.8)} />
+            )))}
+            {own && typeof held === 'string' && points[held] && halo(points[held])}
+            {own && Object.entries(points).map(([name, point]) => joint(name, name, point, each.called(name), each.moved.has(name) ? ' moved' : '', radius))}
+          </g>
+        )
+      })}
     </svg>
   )
 }
@@ -199,7 +214,7 @@ export function HairBones({ name, strands, held, changed, onMore, onDrop, onRest
 }
 
 /** The body's bones, beside the figure. */
-export function BodyBones({ held, found, moved, any, onPlaceAll, onRestore }: {
+export function BodyBones({ held, found, moved, any, onPlaceAll, onRestore, onShake }: {
   held: string | null
   /** Whether the package has the joint held, and whether the draft puts it elsewhere. */
   found: boolean
@@ -209,10 +224,12 @@ export function BodyBones({ held, found, moved, any, onPlaceAll, onRestore }: {
   /** Puts all those missing at once; none while there are none it could. */
   onPlaceAll: (() => void) | undefined
   onRestore: () => void
+  onShake: () => void
 }) {
   return (
     <BonesEditor name={copy.boneBody} says={copy.jointHow}>
       {onPlaceAll && <Button wide onClick={onPlaceAll}>{any ? copy.jointPlaceRest : copy.jointPlaceAll}</Button>}
+      <Button wide tip={copy.shakeTip} onClick={onShake}>{copy.shake}</Button>
       {held && (
         <div className="bone-held">
           <b>{copy.jointName(held)}</b>
@@ -276,7 +293,7 @@ export function PieceBones({ name, chains, none, held, changed, onSplit, onFirst
   )
 }
 
-function BonesEditor({ name, aside, says, children }: { name: string, aside?: ReactNode, says: string, children: ReactNode }) {
+export function BonesEditor({ name, aside, says, children }: { name: string, aside?: ReactNode, says: string, children: ReactNode }) {
   return (
     <div className="editor panel-body">
       <div className="field">

@@ -389,6 +389,8 @@ button[aria-expanded="true"] > .tip { display: none; }
 .joints .faint { opacity: 0.3; cursor: pointer; }
 .joints .faint:hover { opacity: 0.9; }
 .joints .faint .root { fill: var(--signal); }
+.turn-box .part { fill: transparent; stroke: var(--signal); cursor: move; }
+.turn-box .part-edge { fill: none; stroke: #fff; stroke-opacity: 0.7; }
 
 @media (max-width: 1100px) {
   /* The version is in the list beside it, while that is open. */
