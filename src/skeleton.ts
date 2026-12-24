@@ -12,10 +12,12 @@ export type Point = [number, number]
  * figures that stand facing with their arms down.
  */
 const NEXT: Record<string, [string, number, number]> = {
-  eye: ['nose', 0.04, -0.035], ear: ['eye', 0.055, 0.015], shoulder: ['ear', 0.04, 0.2], elbow: ['shoulder', 0.08, 0.24],
+  eye: ['nose', 0.04, -0.035], ear: ['eye', 0.055, 0.015], shoulder: ['ear', 0.04, 0.195], elbow: ['shoulder', 0.08, 0.24],
   wrist: ['elbow', 0.07, 0.225], hip: ['shoulder', -0.035, 0.5], knee: ['hip', -0.03, 0.33], ankle: ['knee', 0, 0.33],
   heel: ['ankle', -0.015, 0.045], bigToe: ['ankle', -0.03, 0.17], smallToe: ['bigToe', 0.062, -0.02],
 }
+/** An elbow on a figure not seen down to her feet: her arms hang closer. */
+const HALF_ELBOW: [string, number, number] = ['shoulder', 0.05, 0.215]
 
 /** The joints the package's skeleton has, where they are. */
 export function skeletonOf(playback: Playback): Record<string, Point> {
@@ -53,8 +55,12 @@ export interface Body {
   groundY?: number
 }
 
-/** How much wider than the face `Body.unit` is. */
+/** How much wider `Body.unit` is than her eyes are apart, and than the face: a package's face may take in some of the hair, its eyes are where they are. */
+const UNIT_PER_EYES = 10
 const UNIT_PER_FACE = 4.7
+
+/** How far off the picture, in shares of `Body.unit`, a joint may come and still be put, at its edge: the elbows of a half figure are close to it. */
+const NEAR = 0.1
 
 /**
  * The body as `playback`'s anchors (docs/format.md) tell it. A package may have no skeleton at all;
@@ -80,13 +86,16 @@ export function bodyOf(playback: Playback, size: { width: number, height: number
   }
   const width = (number('face', 'x1') ?? 0) - (number('face', 'x0') ?? 0)
   const groundY = anchors.groundY
-  return { unit: width > 0 ? width * UNIT_PER_FACE : size.width, size, face, ...(typeof groundY === 'number' ? { groundY } : {}) }
+  const eyes = eyeL && eyeR ? Math.hypot(eyeR[0] - eyeL[0], eyeR[1] - eyeL[1]) : 0
+  return { unit: eyes > 0 ? eyes * UNIT_PER_EYES : width > 0 ? width * UNIT_PER_FACE : size.width, size, face, ...(typeof groundY === 'number' ? { groundY } : {}) }
 }
 
 /** Where a missing joint is first put, on the picture. */
 export function placeMissing(name: string, at: Record<string, Point>, body: Body): Point {
-  const [x, y] = guess(name, at, body)
-  const { width, height } = body.size
+  return onPicture(guess(name, at, body), body.size)
+}
+
+function onPicture([x, y]: Point, { width, height }: Body['size']): Point {
   return [Math.min(width, Math.max(0, x)), Math.min(height, Math.max(0, y))]
 }
 
@@ -95,7 +104,7 @@ const HALF = /^(nose|eye|ear|shoulder|elbow)[LR]?$/
 
 /** The joints that `at` lacks, all put at once, to be dragged right: those a figure like her shows, and none off the picture. */
 export function restOfSkeleton(at: Record<string, Point>, body: Body): Record<string, Point> {
-  const { size, groundY, face } = body
+  const { size, unit, groundY, face } = body
   // Nothing to put them by.
   if (!at.nose && !face.nose) return {}
   const all = { ...at }
@@ -103,8 +112,9 @@ export function restOfSkeleton(at: Record<string, Point>, body: Body): Record<st
   for (const name of JOINTS) {
     if (at[name] || (groundY === undefined && !HALF.test(name))) continue
     const [x, y] = guess(name, all, body)
-    if (x < 0 || y < 0 || x > size.width || y > size.height) continue
-    all[name] = put[name] = [x, y]
+    const seen = onPicture([x, y], size)
+    if (Math.hypot(seen[0] - x, seen[1] - y) > NEAR * unit) continue
+    all[name] = put[name] = seen
   }
   return put
 }
@@ -115,7 +125,7 @@ function guess(name: string, at: Record<string, Point>, body: Body): Point {
   const { size, unit, groundY } = body
   const side = name.slice(-1)
   const joint = name.slice(0, -1)
-  const [from, dx, dy] = NEXT[joint] ?? ['', 0, 0]
+  const [from, dx, dy] = (joint === 'elbow' && groundY === undefined ? HALF_ELBOW : NEXT[joint]) ?? ['', 0, 0]
   // The nose has no side; a joint whose own is missing too is put by the one that one hangs from.
   const parent = from === 'nose' ? 'nose' : `${from}${side}`
   const by = from ? at[parent] ?? (from !== 'nose' || body.face.nose ? guess(parent, at, body) : null) : null

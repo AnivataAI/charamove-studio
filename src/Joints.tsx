@@ -123,7 +123,7 @@ export function JointsPanel({ found, moved, marked, onMark, onPlace, onPlaceAll,
     <>
       <div className="panel-body">
         <p className="hint">{copy.jointHow}</p>
-        {onPlaceAll && <Button wide onClick={onPlaceAll}>{copy.jointPlaceAll}</Button>}
+        {onPlaceAll && <Button wide onClick={onPlaceAll}>{Object.keys(found).length + Object.keys(moved).length > 0 ? copy.jointPlaceRest : copy.jointPlaceAll}</Button>}
         <div className="joint-table">
           <span />
           <span className="hint">{copy.hands.L}</span>
