@@ -6,6 +6,7 @@ export type Command =
   | 'pick' | 'brush' | 'add' | 'joint' | 'done' | 'leave'
   | 'left' | 'right' | 'both' | 'keys'
   | 'previous' | 'next' | 'erase' | 'smaller' | 'larger'
+  | 'closer' | 'farther' | 'whole'
   | 'nudge'
 
 /** What each command's keys are; `mod` is ⌘ on a Mac and Ctrl elsewhere. */
@@ -32,6 +33,9 @@ export const KEYS: Record<Exclude<Command, 'nudge'>, { key: string, mod?: true, 
   erase: { key: 'x' },
   smaller: { key: '[' },
   larger: { key: ']' },
+  closer: { key: '+', mod: true },
+  farther: { key: '-', mod: true },
+  whole: { key: '0', mod: true },
 }
 
 export interface KeyPress {
@@ -64,6 +68,8 @@ export function commandsOf(press: KeyPress, mac: boolean): Command[] {
   })
   // Windows also redoes with Ctrl+Y.
   if (!mac && mod && key === 'y' && !press.shiftKey) found.push('redo')
+  // Where + is under Shift on some keyboards and not on others, and = is the same key on most.
+  if (mod && (key === '+' ? press.shiftKey : key === '=')) found.push('closer')
   return nudgeOf(press) ? [...found, 'nudge'] : found
 }
 

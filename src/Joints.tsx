@@ -4,7 +4,8 @@
 import type { ReactNode } from 'react'
 import type { Chain, Knot } from './chains'
 import type { Point } from './skeleton'
-import { useRef, useState } from 'react'
+import { useContext, useRef, useState } from 'react'
+import { Zoom } from './zoom'
 import { boneCount, moved as movedKnot, MOST_CHAINS, MOST_JOINTS } from './chains'
 import { Button, Link } from './controls'
 import { copy } from './copy'
@@ -70,7 +71,7 @@ export function BonesOverlay({ size, named, parts, chosen, held, onChoose, onHol
   const drag = useRef<{ joint: Held, client: { x: number, y: number }, moving: boolean, point: Point | null } | null>(null)
   /** Where the joint being dragged is, until it is let go: only then is the draft changed. */
   const [dragging, setDragging] = useState<{ joint: Held, point: Point } | null>(null)
-  const radius = Math.max(size.width, size.height) / 128
+  const radius = Math.max(size.width, size.height) / 128 / useContext(Zoom)
 
   const pointAt = (clientX: number, clientY: number): Point | null => {
     const rect = svg.current?.getBoundingClientRect()

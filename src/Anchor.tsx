@@ -3,7 +3,8 @@
 // Only the point takes the pointer: a press anywhere else still picks a piece on the figure.
 
 import type { Point } from './skeleton'
-import { useRef, useState } from 'react'
+import { useContext, useRef, useState } from 'react'
+import { Zoom } from './zoom'
 import { copy } from './copy'
 
 /** How far (CSS pixels) the point must be dragged before it moves. */
@@ -20,7 +21,7 @@ export function AnchorMark({ size, at, onMove }: {
   const held = useRef<{ client: { x: number, y: number }, moving: boolean, point: Point | null } | null>(null)
   /** Where it is being dragged, until it is let go: only then is the draft changed. */
   const [dragging, setDragging] = useState<Point | null>(null)
-  const radius = Math.max(size.width, size.height) / 110
+  const radius = Math.max(size.width, size.height) / 110 / useContext(Zoom)
   const [x, y] = dragging ?? at
 
   const pointAt = (clientX: number, clientY: number): Point | null => {

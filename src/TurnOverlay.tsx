@@ -3,7 +3,8 @@
 
 import type { PointerEvent } from 'react'
 import type { Turned } from './turnBind'
-import { useRef, useState } from 'react'
+import { useContext, useRef, useState } from 'react'
+import { Zoom } from './zoom'
 import { copy } from './copy'
 
 const DRAG_START = 3
@@ -22,7 +23,7 @@ export function TurnOverlay({ size, box, name, by, onPick, onChange }: {
   const svg = useRef<SVGSVGElement>(null)
   const drag = useRef<{ corner: boolean, client: [number, number], from: [number, number], box: Box | null, to: Box | null } | null>(null)
   const [shown, setShown] = useState<Box | null>(null)
-  const radius = Math.max(size.width, size.height) / 128
+  const radius = Math.max(size.width, size.height) / 128 / useContext(Zoom)
   const at = shown ?? box
 
   const pointAt = (event: PointerEvent): [number, number] => {

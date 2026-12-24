@@ -233,6 +233,9 @@ button[aria-expanded="true"] > .tip { display: none; }
 /* A figure that stands on the ground stays clear of the bar below. */
 .figure-area.stands { bottom: 88px; align-items: center; }
 .figure-canvas { display: block; }
+.zoom-bar { position: absolute; z-index: 1; top: 12px; right: 12px; display: flex; align-items: center; padding: 2px; border-radius: 10px; }
+.zoom-bar .button { height: 28px; min-width: 28px; padding: 0; font-size: 12px; font-variant-numeric: tabular-nums; }
+.zoom-bar .button:not(.icon) { width: 46px; }
 .stage-overlay { position: absolute; }
 .stage-overlay.marks { pointer-events: none; }
 .preparing { position: absolute; z-index: 1; top: 50%; left: 50%; translate: -50% -50%; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 16px; font-size: 13px; white-space: nowrap; pointer-events: none; }

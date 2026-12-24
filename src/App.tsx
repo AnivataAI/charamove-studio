@@ -58,6 +58,7 @@ import type { Chain, Knot } from './chains'
 import { branched, firstChain, lengthened, moved as movedKnot, shortened, within } from './chains'
 import type { Boned } from './usePieceBones'
 import { usePieceBones } from './usePieceBones'
+import type { Nearer } from './useView'
 import { keyCaps, nudgeOf } from './keys'
 import { Library } from './Library'
 import { LookBar } from './LookBar'
@@ -275,6 +276,7 @@ export function App({ host }: { host: StudioHost }) {
 
   /** The arms of the figure on the stage. */
   const arms = useRef<Arms & Posing & Boned | null>(null)
+  const looks = useRef<((how: Nearer) => boolean) | null>(null)
 
   const reshape = useReshape(host, (target, drawn, key) => flushSync(() => edit(draft => ({
     ...draft,
@@ -887,6 +889,7 @@ export function App({ host }: { host: StudioHost }) {
     if (what === 'left') return panels.toggleLeft(), true
     if (what === 'right') return panels.toggleRight(), true
     if (what === 'both') return panels.toggleBoth(), true
+    if (what === 'closer' || what === 'farther' || what === 'whole') return looks.current?.(what) ?? false
     if (what === 'leave' && looked) return setLooked(null), true
     if (!free) return false
     if (what === 'open') return void openPackage(), true
@@ -1191,6 +1194,7 @@ export function App({ host }: { host: StudioHost }) {
                 light={light}
                 shakes={shakes}
                 arms={arms}
+                looks={looks}
                 pickable={pickable}
                 stands={'groundY' in bodyOf(opened.base.playback, size.exact)}
                 onPick={tool === 'pick' ? layer => { const row = layer === null ? undefined : rowOfLayer(rows, layer); if (row) choose(row.target); else setSelected(null) } : undefined}
