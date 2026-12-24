@@ -107,13 +107,15 @@ export function JointsOverlay({ size, at, moved, marked, onMark, onMove }: {
 const PAIRS = [...new Set(JOINTS.map(name => name.replace(/[LR]$/, '')))].map(part => ({ part, names: JOINTS.filter(name => name.replace(/[LR]$/, '') === part) }))
 
 /** Every joint, beside the figure: which were moved, and those not found. */
-export function JointsPanel({ found, moved, marked, onMark, onPlace, onRestore, onDone }: {
+export function JointsPanel({ found, moved, marked, onMark, onPlace, onPlaceAll, onRestore, onDone }: {
   /** The joints the package's skeleton has. */
   found: Record<string, Point>
   moved: Record<string, Point>
   marked: string | null
   onMark: (name: string | null) => void
   onPlace: (name: string) => void
+  /** Puts all those missing at once; none while there are none it could. */
+  onPlaceAll: (() => void) | undefined
   onRestore: (name: string) => void
   onDone: () => void
 }) {
@@ -121,6 +123,7 @@ export function JointsPanel({ found, moved, marked, onMark, onPlace, onRestore, 
     <>
       <div className="panel-body">
         <p className="hint">{copy.jointHow}</p>
+        {onPlaceAll && <Button wide onClick={onPlaceAll}>{copy.jointPlaceAll}</Button>}
         <div className="joint-table">
           <span />
           <span className="hint">{copy.hands.L}</span>

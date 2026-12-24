@@ -8,12 +8,13 @@ export type Point = [number, number]
 
 /**
  * A joint missing from the skeleton is put first by the one it hangs from: this far off, in shares
- * of `Body.unit`, outward (away from the middle of the picture) and down.
+ * of `Body.unit`, outward (away from the middle of the picture) and down. As imports find them on
+ * figures that stand facing with their arms down.
  */
 const NEXT: Record<string, [string, number, number]> = {
-  eye: ['nose', 0.04, -0.03], ear: ['eye', 0.07, 0.01], shoulder: ['ear', 0.08, 0.17], elbow: ['shoulder', 0.03, 0.2],
-  wrist: ['elbow', 0, 0.14], hip: ['shoulder', -0.05, 0.37], knee: ['hip', 0, 0.33], ankle: ['knee', 0, 0.33],
-  heel: ['ankle', 0, 0.035], bigToe: ['ankle', 0.02, 0.05], smallToe: ['bigToe', 0.02, 0],
+  eye: ['nose', 0.04, -0.035], ear: ['eye', 0.055, 0.015], shoulder: ['ear', 0.04, 0.2], elbow: ['shoulder', 0.08, 0.24],
+  wrist: ['elbow', 0.07, 0.225], hip: ['shoulder', -0.035, 0.5], knee: ['hip', -0.03, 0.33], ankle: ['knee', 0, 0.33],
+  heel: ['ankle', -0.015, 0.045], bigToe: ['ankle', -0.03, 0.17], smallToe: ['bigToe', 0.062, -0.02],
 }
 
 /** The joints the package's skeleton has, where they are. */
@@ -24,6 +25,13 @@ export function skeletonOf(playback: Playback): Record<string, Point> {
     if (JOINTS.includes(name) && typeof joint?.x === 'number' && typeof joint.y === 'number') found[name] = [joint.x, joint.y]
   }
   return found
+}
+
+/** The joints of `side`'s arm from the shoulder down, as far as they are known without a gap. */
+export function hangingBones(joints: Readonly<Record<string, Point>>, side: 'L' | 'R'): Point[] {
+  const arm = ['shoulder', 'elbow', 'wrist'].map(name => joints[`${name}${side}`])
+  const gap = arm.findIndex(joint => joint === undefined)
+  return gap < 0 ? arm : arm.slice(0, gap)
 }
 
 /** Whether `joint` steps can be applied: the package has an `anchors` record (§4.7). */
@@ -45,7 +53,7 @@ export interface Body {
   groundY?: number
 }
 
-/** How much wider than the face `Body.unit` is: the shoulders come to about 0.9 face widths out. */
+/** How much wider than the face `Body.unit` is. */
 const UNIT_PER_FACE = 4.7
 
 /**
@@ -75,8 +83,34 @@ export function bodyOf(playback: Playback, size: { width: number, height: number
   return { unit: width > 0 ? width * UNIT_PER_FACE : size.width, size, face, ...(typeof groundY === 'number' ? { groundY } : {}) }
 }
 
-/** Where a missing joint is first put. */
+/** Where a missing joint is first put, on the picture. */
 export function placeMissing(name: string, at: Record<string, Point>, body: Body): Point {
+  const [x, y] = guess(name, at, body)
+  const { width, height } = body.size
+  return [Math.min(width, Math.max(0, x)), Math.min(height, Math.max(0, y))]
+}
+
+/** What a figure that does not stand on her feet is seen of: the joints an import finds on one, too. */
+const HALF = /^(nose|eye|ear|shoulder|elbow)[LR]?$/
+
+/** The joints that `at` lacks, all put at once, to be dragged right: those a figure like her shows, and none off the picture. */
+export function restOfSkeleton(at: Record<string, Point>, body: Body): Record<string, Point> {
+  const { size, groundY, face } = body
+  // Nothing to put them by.
+  if (!at.nose && !face.nose) return {}
+  const all = { ...at }
+  const put: Record<string, Point> = {}
+  for (const name of JOINTS) {
+    if (at[name] || (groundY === undefined && !HALF.test(name))) continue
+    const [x, y] = guess(name, all, body)
+    if (x < 0 || y < 0 || x > size.width || y > size.height) continue
+    all[name] = put[name] = [x, y]
+  }
+  return put
+}
+
+/** Where a joint should be by those it hangs from, be it off the picture. */
+function guess(name: string, at: Record<string, Point>, body: Body): Point {
   if (body.face[name]) return body.face[name]
   const { size, unit, groundY } = body
   const side = name.slice(-1)
@@ -84,16 +118,13 @@ export function placeMissing(name: string, at: Record<string, Point>, body: Body
   const [from, dx, dy] = NEXT[joint] ?? ['', 0, 0]
   // The nose has no side; a joint whose own is missing too is put by the one that one hangs from.
   const parent = from === 'nose' ? 'nose' : `${from}${side}`
-  const by = from ? at[parent] ?? (from !== 'nose' || body.face.nose ? placeMissing(parent, at, body) : null) : null
+  const by = from ? at[parent] ?? (from !== 'nose' || body.face.nose ? guess(parent, at, body) : null) : null
   if (!by) return [Math.round(size.width / 2), Math.round(size.height / 2)]
   const out = side === 'L' ? -1 : 1
   // Legs differ most from figure to figure: a knee and an ankle go by what is left to the ground.
   const left = groundY !== undefined && groundY > by[1] ? groundY - by[1] : undefined
-  const down = left !== undefined && joint === 'knee' ? left * 0.47 : left !== undefined && joint === 'ankle' ? left * 0.85 : dy * unit
-  return [
-    Math.round(Math.min(size.width, Math.max(0, by[0] + dx * unit * out))),
-    Math.round(Math.min(size.height, Math.max(0, by[1] + down))),
-  ]
+  const down = left !== undefined && joint === 'knee' ? left * 0.35 : left !== undefined && joint === 'ankle' ? left * 0.65 : dy * unit
+  return [Math.round(by[0] + dx * unit * out), Math.round(by[1] + down)]
 }
 
 /**

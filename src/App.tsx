@@ -20,9 +20,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { useAddedPreview } from './addedPreview'
 import { AnchorMark } from './Anchor'
-import { ArmBones } from './ArmBones'
+import { ArmBones, HangingArm } from './ArmBones'
 import { ArmEditor } from './ArmEditor'
-import { AT_REST, canGesture, driverOf, gesturesOf, heldWith, isAtRest, isPosed, lightOf, tourOf } from './looking'
+import { AT_REST, canGesture, driverOf, gesturesOf, heldWith, isAtRest, isPosed, isTurned, lightOf, tourOf } from './looking'
 import { bentBy, between, handsOf, heldOff, NO_REACH, withReach } from './reach'
 import { lacking } from './accepted'
 import { AddedEditor } from './AddedEditor'
@@ -51,7 +51,7 @@ import { ShortcutsSheet } from './ShortcutsSheet'
 import { regionsOf, useSleeves } from './sleeveMarks'
 import { nameOf, siteError, versionName } from './site'
 import { SiteSheet } from './SiteSheet'
-import { bodyOf, hasAnchors, placeMissing, skeletonOf } from './skeleton'
+import { bodyOf, hangingBones, hasAnchors, placeMissing, restOfSkeleton, skeletonOf } from './skeleton'
 import { Guide, Start } from './Start'
 import { usePanels } from './usePanels'
 import { useFinish, wantOf } from './useFinish'
@@ -689,6 +689,9 @@ export function App({ host }: { host: StudioHost }) {
     return { ...draft, joints: Object.keys(joints).length > 0 ? joints : undefined }
   })
 
+  /** The joints that are missing, where they would all be put at once. */
+  const missingJoints = tool === 'joint' && opened && size ? restOfSkeleton({ ...skeleton, ...draft.joints }, bodyOf(opened.base.playback, size.exact)) : {}
+
   /** The hands held up that can be moved: on the draft, and on what is saved while the draft is the same. */
   const reachable = showing === 'draft' || (showing === 'saved' && !dirty)
   const hands = useMemo(() => opened && reachable ? handsOf(opened.base.playback, held) : [], [opened, reachable, held])
@@ -830,6 +833,9 @@ export function App({ host }: { host: StudioHost }) {
   const gesture = side && (held.hand === 'both' || held.hand === side) ? held.gesture : 'rest'
   const chosenHand = opened && side ? handsOf(opened.base.playback, held).find(hand => hand.side === side) : undefined
 
+  /** The arm chosen that hangs: its bones are where the portrait has them, so only while the head is straight. */
+  const hangingArm = usable && tool === 'pick' && tour.at === null && gesture === 'rest' && !isTurned(held) ? side : null
+
   /** Where the chosen piece is: the figure's rest place, so only while the head is straight. */
   const marker = posed || !usable || showing === 'trial'
     ? null
@@ -879,12 +885,14 @@ export function App({ host }: { host: StudioHost }) {
           gestures={gestures}
           gesture={gesture}
           hand={chosenHand}
+          boneless={canJoint && hangingBones({ ...skeleton, ...draft.joints }, side).length < 2}
           reaches={draft.reaches}
           redraw={{ take: takeOut, put: putBack }}
           // Both up, both change, where both can; otherwise the one chosen.
           onGesture={gesture => hold({ ...held, gesture, hand: held.gesture !== 'rest' && held.hand === 'both' && canGesture(gestures, gesture, 'both') ? 'both' : side })}
           onBend={(hand, bend) => edit(draft => ({ ...draft, reaches: withReach(draft.reaches, hand.key, bentBy(hand, bend)) }), `bend ${hand.key} ${Object.keys(bend)}`)}
           onPutBack={hand => edit(draft => ({ ...draft, reaches: withReach(draft.reaches, hand.key, undefined) }))}
+          onJoints={() => take('joint')}
           onChange={change => edit(draft => withChange(draft, chosen.target, change))}
         />
       )
@@ -1013,7 +1021,7 @@ export function App({ host }: { host: StudioHost }) {
                     // No portrait: its place stays empty.
                   }
                 }}
-                marks={!comparing && (marker || hanging || grips.length > 0) && (
+                marks={!comparing && (marker || hanging || hangingArm || grips.length > 0) && (
                   <>
                     {marker && (
                       <div
@@ -1024,6 +1032,7 @@ export function App({ host }: { host: StudioHost }) {
                       </div>
                     )}
                     {hanging && <AnchorMark size={size.exact} at={hanging.at} onMove={hanging.put} />}
+                    {hangingArm && <HangingArm size={size.exact} joints={{ ...skeleton, ...draft.joints }} side={hangingArm} />}
                     {grips.map(hand => (
                       <ArmBones
                         key={hand.key}
@@ -1133,6 +1142,7 @@ export function App({ host }: { host: StudioHost }) {
                         marked={joint}
                         onMark={setJoint}
                         onPlace={name => putJoint(name, placeMissing(name, { ...skeleton, ...draft.joints }, bodyOf(opened.base.playback, size.exact)))}
+                        onPlaceAll={Object.keys(missingJoints).length > 0 ? () => edit(draft => ({ ...draft, joints: { ...draft.joints, ...missingJoints } })) : undefined}
                         onRestore={name => putJoint(name, null)}
                         onDone={() => take('pick')}
                       />
