@@ -137,6 +137,10 @@ export interface StudioHost {
   save(key: string, shown: string, record: EditRecord): Promise<Saved>
   /** What saving `record` would make; shown, not kept. */
   tryEdits(key: string, record: EditRecord): Promise<Tried>
+  /** The same for an AI to look at: the trial the page shows is left alone. */
+  lookEdits(key: string, shown: string, record: EditRecord): Promise<Tried>
+  /** Saves `record`, made on figure `key` of the site's, on this computer as one called `name`; the site is not told. */
+  saveHere(key: string, shown: string, name: string, record: EditRecord): Promise<Saved>
   /** Shows version `id` again in place of `shown`; every version stays in the list. On the site, she wears it. */
   useVersion(key: string, shown: string, id: string): Promise<Figure>
   /** Calls figure `key`, one on this computer, `name`. */
@@ -224,6 +228,8 @@ export const desktopHost: StudioHost = {
   editBase: id => invoke('edit_base', { id }),
   save: (key, shown, record) => invoke('save_edits', { key, shown, record }),
   tryEdits: (key, record) => invoke('try_edits', { key, record }),
+  lookEdits: (key, shown, record) => invoke('look_edits', { key, shown, record }),
+  saveHere: (key, shown, name, record) => invoke('save_here', { key, shown, name, record }),
   useVersion: (key, shown, id) => invoke('use_version', { key, shown, id }),
   rename: (key, name) => invoke('rename_figure', { key, name }),
   setAside: (key, aside) => invoke('set_aside', { key, aside }),

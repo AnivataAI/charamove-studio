@@ -19,7 +19,7 @@ export function AgentMark({ desk, always, onOpen }: { desk: AgentDesk, always: b
   const who = named(clients)
   return (
     <Button quiet name={words.agentsThere(who)} tip={working ? words.agentsWorking(who) : words.agentsThere(who)} onClick={onOpen}>
-      <span className={working ? 'agent-there working' : 'agent-there'}>{who}</span>
+      <span className={`agent-there${working ? ' working' : ''}${always ? '' : ' beside'}`}><span>{who}</span></span>
     </Button>
   )
 }

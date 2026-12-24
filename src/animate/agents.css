@@ -3,6 +3,8 @@
 .agent-there::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--good); }
 .agent-there.cut::before { background: var(--tick); }
 .agent-there.working::before { animation: breathe 1.2s ease-in-out infinite alternate; }
+/* Where the figure's own buttons need the bar, the light alone; who it is, its tip says. */
+@media (max-width: 1360px) { .agent-there.beside > span { display: none; } }
 @keyframes breathe { to { opacity: 0.25; } }
 .agent-now { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 8px 8px 8px 16px; border-radius: 8px; background: var(--well); }
 .agent-setups > li { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); }

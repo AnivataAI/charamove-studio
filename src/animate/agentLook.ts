@@ -4,9 +4,9 @@
 import type { Bench } from './bench.ts'
 import type { Film } from './document.ts'
 import type { Sounds } from './sounds.ts'
+import { breathe } from '../breathe.ts'
 import { compose, placeOf } from './compose.ts'
 import { endOf } from './document.ts'
-import { breathe } from './exportFilm.ts'
 import { FigureRun } from './figureRun.ts'
 import { momentOf } from './sample.ts'
 import { loudness } from './waveform.ts'
@@ -27,7 +27,7 @@ const MOST_BYTES = 600_000
 /** How long (ms) her figure is kept for the next look. */
 const KEPT = 120_000
 const STRIP = 38
-const GAP = 6
+export const GAP = 6
 
 export function toldOf(film: Film, sounds: Sounds, time: number): Told {
   const on = film.segments.filter(segment => time >= segment.start && time < endOf(segment))
@@ -178,7 +178,7 @@ function write(context: CanvasRenderingContext2D, told: Told, x: number, y: numb
   context.restore()
 }
 
-async function jpeg(canvas: HTMLCanvasElement): Promise<{ type: string, data: string }> {
+export async function jpeg(canvas: HTMLCanvasElement): Promise<{ type: string, data: string }> {
   for (let quality = 0.86; ; quality -= 0.12) {
     const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', quality))
     if (!blob) throw new Error('the picture could not be made')

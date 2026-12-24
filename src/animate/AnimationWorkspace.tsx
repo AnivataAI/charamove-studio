@@ -5,6 +5,7 @@
 import type { ReactNode } from 'react'
 import type { Command } from '../keys'
 import type { Dropped, Figure, StudioHost } from '../host'
+import type { FigureDesk } from '../figureDesk'
 import type { AgentDesk } from './agentDesk'
 import type { Film } from './document'
 import type { Known } from './MediaPanel'
@@ -40,9 +41,11 @@ function leaveField(pressed: Element) {
 
 interface Message { text: string, bad?: boolean, good?: boolean }
 
-export function AnimationWorkspace({ host, desk, known, shown, covered, switcher, agents, onShow }: {
+export function AnimationWorkspace({ host, desk, figureDesk, known, shown, covered, switcher, agents, onShow }: {
   host: StudioHost
   desk: AgentDesk
+  /** Where an AI finds the figure that is open in the other workspace. */
+  figureDesk: FigureDesk
   known: Known
   shown: boolean
   /** Something lies over the window. */
@@ -86,13 +89,13 @@ export function AnimationWorkspace({ host, desk, known, shown, covered, switcher
   const latest = useRef({ known, onShow })
   latest.current = { known, onShow }
   useEffect(() => {
-    const agent = new Agent(host, bench, () => latest.current.known.site, () => latest.current.onShow())
+    const agent = new Agent(host, bench, () => latest.current.known.site, () => latest.current.onShow(), figureDesk)
     const stop = desk.serve(call => agent.answer(call), () => agent.stop())
     return () => {
       stop()
       agent.dispose()
     }
-  }, [host, bench, desk])
+  }, [host, bench, desk, figureDesk])
   useEffect(() => { bench.chosen = chosen }, [bench, chosen])
   useEffect(() => {
     const letGo = () => bench.hold(false)

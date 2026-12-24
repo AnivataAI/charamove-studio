@@ -35,8 +35,12 @@ const POSES = {
   'down-right': { headYaw: SLANTED, headPitch: -SLANTED },
 } as const satisfies Record<string, Partial<Head>>
 export type Pose = keyof typeof POSES
+export const POSE_NAMES = Object.keys(POSES) as Pose[]
 
 export const GESTURES = ['rest', ...ARM_VARIANT_GESTURES] as const
+/** Her head held as `pose` says, straight in the rest. */
+export const headOf = (pose: Pose): Head => ({ headYaw: 0, headPitch: 0, headRoll: 0, ...POSES[pose] })
+
 /** Which hand, as the picture is looked at. */
 export const HANDS = ['L', 'R', 'both'] as const
 export const LIGHTS = ['off', 'site', ...Object.keys(FIGURE_LIGHT_PRESETS) as FigureLightPreset[]] as const

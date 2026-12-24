@@ -9,6 +9,7 @@ import { AgentMark, AgentSheet } from './animate/AgentSheet'
 import { words } from './animate/copy'
 import { App } from './App'
 import { Segments } from './controls'
+import { FigureDesk } from './figureDesk'
 
 const AnimationWorkspace = lazy(async () => ({ default: (await import('./animate/AnimationWorkspace')).AnimationWorkspace }))
 
@@ -19,6 +20,7 @@ export function Shell({ host }: { host: StudioHost }) {
   const [known, setKnown] = useState<Known>({ figures: [], site: { state: 'none' } })
   const [helping, setHelping] = useState(false)
   const [desk] = useState(() => new AgentDesk(host))
+  const [figureDesk] = useState(() => new FigureDesk())
   // An AI's first call takes the animation up, not to the front: it may only ask what there is.
   useEffect(() => desk.start(() => setBegun(true)), [desk])
   const show = (next: 'figure' | 'animation') => {
@@ -26,7 +28,8 @@ export function Shell({ host }: { host: StudioHost }) {
     setWorkspace(next)
   }
   // Asked for by an AI: not from under something the user has open, which would go on holding the window unseen.
-  const onShow = () => { if (!document.querySelector('dialog[open]')) show('animation') }
+  const ask = (next: 'figure' | 'animation') => { if (!document.querySelector('dialog[open]')) show(next) }
+  figureDesk.onShow = () => ask('figure')
   const segments = (
     <div className="workspaces">
       <Segments
@@ -40,10 +43,10 @@ export function Shell({ host }: { host: StudioHost }) {
   const mark = (always: boolean) => <AgentMark desk={desk} always={always} onOpen={() => setHelping(true)} />
   return (
     <>
-      <App host={host} shown={workspace === 'figure'} covered={helping} switcher={segments} agents={mark(false)} onKnown={setKnown} />
+      <App host={host} desk={figureDesk} shown={workspace === 'figure'} covered={helping} switcher={segments} agents={mark(false)} onKnown={setKnown} />
       {begun && (
         <Suspense>
-          <AnimationWorkspace host={host} desk={desk} known={known} shown={workspace === 'animation'} covered={helping} switcher={segments} agents={mark(true)} onShow={onShow} />
+          <AnimationWorkspace host={host} desk={desk} figureDesk={figureDesk} known={known} shown={workspace === 'animation'} covered={helping} switcher={segments} agents={mark(true)} onShow={() => ask('animation')} />
         </Suspense>
       )}
       {helping && <AgentSheet host={host} desk={desk} onClose={() => setHelping(false)} />}

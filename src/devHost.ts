@@ -49,6 +49,8 @@ export const devHost: StudioHost = {
   },
   save: async () => { throw new Error('saving needs the desktop app') },
   tryEdits: async () => { throw new Error('trying needs the desktop app') },
+  lookEdits: async () => { throw new Error('looking needs the desktop app') },
+  saveHere: async () => { throw new Error('saving needs the desktop app') },
   useVersion: async () => { throw new Error('needs the desktop app') },
   rename: async (key, name) => { if (name.trim()) told.set(key, { ...told.get(key), name: name.trim() }) },
   setAside: async (key, aside) => { told.set(key, { ...told.get(key), aside }) },

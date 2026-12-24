@@ -2,6 +2,7 @@
 // the same bench as the page's own buttons, by the same steps, and answered in plain data. What it
 // says is for the AI to read, in English; the page's words are in copy.ts.
 
+import type { FigureDesk } from '../figureDesk.ts'
 import type { AgentAnswer, AgentCall, Figure, StudioHost } from '../host.ts'
 import type { SiteState } from '../site.ts'
 import type { Bench } from './bench.ts'
@@ -13,17 +14,19 @@ import tools from '../../src-tauri/src/tools.json' with { type: 'json' }
 import { canGesture, gesturesOf } from '../looking.ts'
 import { refuseCut } from './bench.ts'
 import { nameOfClient } from './agentDesk.ts'
+import { AgentFigure } from './agentFigure.ts'
 import { Looker } from './agentLook.ts'
 import { done, Refused, touchedBetween } from './commands.ts'
 import { endOf, KINDS, laneOf } from './document.ts'
 import { Conflict } from './filmStore.ts'
 import { languageOf, readingsOf } from './hearing.ts'
+import { NotDone } from './notDone.ts'
 import { linesOf } from './speech.ts'
 import { against } from './schema.ts'
 
-const SCHEMAS = new Map(tools.tools.map(({ name, inputSchema }) => [name, inputSchema as Schema]))
+const SCHEMAS = new Map(tools.tools.map(({ name, inputSchema }) => [name, inputSchema as unknown as Schema]))
 /** Those that wait for the user to let go of what is under the pointer. */
-const CHANGING = ['open_project', 'edit_timeline', 'add_media', 'draft_timeline', 'fit_mouth', 'undo']
+const CHANGING = ['open_project', 'edit_timeline', 'add_media', 'draft_timeline', 'fit_mouth']
 
 /** A call that takes longer (ms) goes on as a job; so long is one waited for at a time. */
 const AT_ONCE = 20_000
@@ -31,13 +34,7 @@ const WAITED = 25_000
 const HELD = 10_000
 const MOST_SEGMENTS = 300
 const MOST_LINES = 200
-
-/** Why a call was not done, and what to do about it. */
-class NotDone extends Error {
-  constructor(readonly code: string, readonly how: string, readonly more: Record<string, unknown> = {}) {
-    super(how)
-  }
-}
+const MOVING = 'The user is moving something just now. Try again in a few seconds.'
 
 /** What the bench and the shell say went wrong, for an AI. */
 const REASONS: Record<string, [string, string]> = {
@@ -61,6 +58,12 @@ const REASONS: Record<string, [string, string]> = {
   'film-newer': ['needs_update', 'This film was made with a newer studio. Ask the user to update.'],
   'no-encoder': ['cannot_do', 'This computer cannot make an MP4.'],
   'no-sound-encoder': ['cannot_do', 'This computer’s system cannot make an MP4 with sound. Ask the user to update it.'],
+  'draft-not-kept': ['cannot_do', 'There is no room on this computer to keep what is unsaved on the figure that is open. Ask the user to save it or discard it first.'],
+  'figure-closed': ['busy', 'The user opened another figure meanwhile. get_project tells which (figure_open).'],
+  'site-changed': ['cannot_do', 'She was changed on the site since she was opened here. Ask the user to open her again.'],
+  'site-gone': ['not_found', 'The site does not have this figure any more.'],
+  'site-unreachable': ['cannot_do', 'The site cannot be reached. Tell the user; try once more only if they say so.'],
+  'site-busy': ['busy', 'The site is busy. Try again in a minute.'],
   stopped: ['stopped', 'The export was stopped. No file was left.'],
   stuck: ['failed', 'The export stood still and was ended. No file was left. Try once more, then tell the user.'],
 }
@@ -79,6 +82,7 @@ interface Done { data: Record<string, unknown>, image?: { type: string, data: st
 
 export class Agent {
   private readonly looker = new Looker()
+  private readonly her: AgentFigure
   private jobs: Job[] = []
   private made = 0
 
@@ -89,7 +93,11 @@ export class Agent {
     private readonly site: () => SiteState,
     /** Has the page show the film. */
     private readonly onShow: () => void,
-  ) {}
+    /** Where the figure is that is open to be changed. */
+    desk: FigureDesk | null = null,
+  ) {
+    this.her = new AgentFigure(host, desk)
+  }
 
   /** Does what is asked for and gives its answer; what takes long goes on as a job. */
   async answer({ client, from, tool, args }: Pick<AgentCall, 'client' | 'from' | 'tool' | 'args'>): Promise<AgentAnswer> {
@@ -145,7 +153,7 @@ export class Agent {
     // What each takes, `answer` has seen to by tools.json.
     const args = checked as never
     await this.bench.start().catch(() => {})
-    if (CHANGING.includes(tool) && !(await this.bench.free(HELD))) throw new NotDone('busy', 'The user is moving something just now. Try again in a few seconds.')
+    if (CHANGING.includes(tool) && !(await this.bench.free(HELD))) throw new NotDone('busy', MOVING)
     refuseCut(by.signal)
     switch (tool) {
       case 'get_project': return this.project(args, by)
@@ -157,7 +165,11 @@ export class Agent {
       case 'draft_timeline': return this.fit(args, true, by)
       case 'fit_mouth': return this.fit(args, false, by)
       case 'export': return this.export(args, by)
-      case 'undo': return this.undo(by)
+      case 'undo': return this.undo(args, by)
+      case 'open_figure': return this.openFigure(args, by)
+      case 'edit_figure': return this.her.edit(args, by)
+      case 'look_figure': return this.her.look(args)
+      case 'save_figure': return this.her.save(args, by)
       default: throw new NotDone('not_found', `There is no tool ${tool}.`)
     }
   }
@@ -185,7 +197,9 @@ export class Agent {
   private async project({ rows, from = 0, to = Infinity }: { rows?: string[], from?: number, to?: number }, by: By): Promise<Done> {
     const jobs = this.jobs.filter(({ tool, from }) => tool !== 'get_project' && tool !== 'open_project' && from === by.id)
     const [{ here, site }, films] = [await this.figures(), await this.bench.list()]
+    const opened = this.her.shortly()
     const others = {
+      ...(opened ? { figure_open: opened } : {}),
       films: films.slice(0, 30).map(({ id, name }) => ({ id, source_name: name })),
       figures: [...here.map(figure => ({ key: figure.key, source_name: figure.name, versions: figure.versions.length })), ...site.map(figure => ({ key: figure.key, source_name: figure.name, on_the_site: true, worn: figure.site!.worn }))],
       ...(jobs.length > 0 ? { jobs: jobs.map(job => this.told(job)) } : {}),
@@ -226,13 +240,15 @@ export class Agent {
 
   private async figure({ figure: key }: { figure?: string }): Promise<Done> {
     const film = this.bench.film?.figure
-    key ??= film?.key
+    const { opened } = this.her
+    key ??= film?.key ?? opened?.key
     if (!key) throw new NotDone('cannot_do', 'The film has no figure. Name one by its key, from get_project.')
     const { here, site } = await this.figures()
     const figure = [...here, ...site].find(figure => figure.key === key)
     const shown = figure?.versions[figure.shown ?? figure.versions.length - 1]
-    const id = key === film?.key ? film.package : shown
-    if (figure?.site && key !== film?.key) return { data: { key, source_name: figure.name, on_the_site: true, how: 'What she can do is known once she is in a film: open_project with her key.' } }
+    const isOpen = key === opened?.key
+    const id = isOpen ? opened!.version : key === film?.key ? film.package : shown
+    if (figure?.site && key !== film?.key && !isOpen) return { data: { key, source_name: figure.name, on_the_site: true, how: 'What she can do is known once she is opened: open_figure, or open_project to put her in a film.' } }
     if (!id) throw new NotDone('not_found', `There is no figure ${key}. get_project lists them.`)
     const playback = (await this.host.manifest(id)).anime25dPlayback as Parameters<typeof gesturesOf>[0]
     const hands = gesturesOf(playback)
@@ -242,8 +258,20 @@ export class Agent {
         full_body: typeof (playback as { anchors?: { groundY?: unknown } }).anchors?.groundY === 'number',
         gestures: { L: hands.L, R: hands.R, ...(hands.L.length + hands.R.length === 0 ? { how: 'No gesture was drawn for her. Do without; the user can draw some on the website.' } : {}) },
         kinds: Object.fromEntries((Object.keys(KINDS) as Part[]).filter(part => part !== 'gesture').map(part => [part, KINDS[part]])),
+        ...(isOpen ? { edit: await this.her.told() } : opened ? { open_to_be_changed: { key: opened.key, source_name: opened.name, how: 'This is another figure than the one read here. To change that one, read it by its key.' } } : {}),
+        ...(isOpen && key === film?.key && film.package !== id ? { in_the_film: film.package } : {}),
       },
     }
+  }
+
+  private async openFigure({ figure: key }: { figure: string }, by: By): Promise<Done> {
+    const { here, site } = await this.figures()
+    const figure = [...here, ...site].find(figure => figure.key === key)
+    if (!figure) throw new NotDone('not_found', `There is no figure ${key}. get_project lists them.`)
+    // It may take the user from the film.
+    if (!(await this.bench.free(HELD))) throw new NotDone('busy', MOVING)
+    refuseCut(by.signal)
+    return this.her.open(figure, by, () => this.bench.free(HELD))
   }
 
   private async look({ at, from, to, count = 12, view = 'whole', size = 1200 }: { at?: number[], from?: number, to?: number, count?: number, view?: 'whole' | 'her' | 'face', size?: number }): Promise<Done> {
@@ -363,7 +391,10 @@ export class Agent {
     return { data: { path, seconds: film.seconds, frame: film.frame } }
   }
 
-  private undo(by: By): Done {
+  private async undo({ of = 'film' }: { of?: 'film' | 'figure' }, by: By): Promise<Done> {
+    if (of === 'figure') return this.her.undo(by)
+    if (!(await this.bench.free(HELD))) throw new NotDone('busy', MOVING)
+    refuseCut(by.signal)
     const store = this.store()
     const label = store.undoOwn(by)
     if (label === null) throw new NotDone('cannot_do', 'There is no change of yours left to undo.')
@@ -447,6 +478,7 @@ function refusal(error: unknown): AgentAnswer {
   const text = error instanceof Error ? error.message : String(error)
   const known = REASONS[text]
   if (known) return { ok: false, code: known[0], how: known[1] }
+  if (/^site-[a-z-]+$/.test(text)) return { ok: false, code: 'cannot_do', how: `The site did not give the figure (${text}). Tell the user to look at the connection to the site in the studio. Figures on this computer can still be changed.` }
   console.error(error)
   return { ok: false, code: 'failed', how: `It could not be done (${text.slice(0, 200)}).` }
 }
