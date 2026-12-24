@@ -91,7 +91,8 @@ export class AgentFigure {
     const rev = revOf(hands)
     const { opening, lately } = hands.log
     if (!editable) return { can_be_changed: false, how: 'She was changed elsewhere, on a package that is not here: she can only be looked at.' }
-    const colours = new Map(await Promise.all(rows.map(async row => [row.target, canDo(row).includes('colour') ? await out.colourOf(row).then(colour => colour ?? 'grey', () => undefined) : undefined] as const)))
+    // The package's own, which is not what a piece painted over is turned from.
+    const colours = new Map(await Promise.all(rows.map(async row => [row.target, canDo(row).includes('colour') && !draft.changes[row.target]?.redrawn ? await out.colourOf(row).then(colour => colour ?? 'grey', () => undefined) : undefined] as const)))
     // Those that can be changed are among the pieces already.
     const changeable = new Set(rows.filter(row => canDo(row).length > 0).map(({ target }) => target))
     return {
@@ -170,7 +171,7 @@ export class AgentFigure {
     const rev = revOf(hands)
     const { id, leftOut, notes } = saved ? { id: out.version, leftOut: [], notes: [] } : await hands.made()
     const image = await drawSheet(this.host, id, helds, names, { view, layers, playback: out.playback, size })
-    return { data: { rev, showing: saved ? 'as she is saved' : 'with what is unsaved', pictures: names, ...toldOf(leftOut, notes) }, image }
+    return { data: { rev, showing: saved || !out.unsaved ? 'as she is saved' : 'with what is unsaved', pictures: names, ...toldOf(leftOut, notes) }, image }
   }
 
   async save({ base_rev, name }: { base_rev: string, name?: string }, by: By): Promise<Done> {

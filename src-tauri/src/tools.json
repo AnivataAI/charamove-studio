@@ -49,7 +49,7 @@
               "properties": {
                 "do": { "enum": ["colour", "take_off", "put_on", "rename", "order", "motion", "reset"] },
                 "piece": { "type": "string", "description": "The piece's id." },
-                "hue": { "type": "integer", "minimum": -180, "maximum": 180, "description": "colour: turned by so many degrees from own_colour: a red piece turned 120 is green, -120 blue. What is left out of a colour stays as it is." },
+                "hue": { "type": "integer", "minimum": -180, "maximum": 180, "description": "colour: turned by so many degrees from own_colour: a red piece turned 120 is green, -120 blue. One the user has painted over has none: look at it first. What is left out of a colour stays as it is." },
                 "saturation": { "type": "integer", "minimum": -100, "maximum": 100, "description": "colour: 0 is its own, -100 grey." },
                 "lightness": { "type": "integer", "minimum": -100, "maximum": 100, "description": "colour: 0 is its own, -100 black, 100 white." },
                 "tint": { "type": "string", "description": "colour: #rrggbb it is dyed in after that, or none. Dyeing only darkens: a white piece takes the colour as it is; make a dark one lighter and a coloured one grey (saturation -100) first." },

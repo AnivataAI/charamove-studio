@@ -155,6 +155,15 @@ test('what the user has changed of her since is not changed over, nor taken back
   assert.notEqual(latest, next)
 })
 
+test('a piece the user has painted over has no colour to turn from', async () => {
+  const { did, put } = studio()
+  await did('open_figure', { figure: 'mira' })
+  put({ ...NOTHING, changes: { 'neckwear:bow': { redrawn: { x: { image: 'a' } } } } } as unknown as Draft)
+  const { edit } = await did('get_figure')
+  const bow = edit.pieces.find(({ id }: any) => id === 'neckwear:bow')
+  assert.deepEqual([bow.own_colour, bow.changed], [undefined, { drawn_over_by_the_user: true }])
+})
+
 test('what the user stepped back over is not in the way of what the AI takes back', async () => {
   const { did, put, draft } = studio()
   const { rev } = await did('open_figure', { figure: 'mira' })
