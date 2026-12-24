@@ -54,7 +54,10 @@ const asRow = (piece: Pick<Assigned | Added, 'target' | 'label'>, motion: PieceR
   return { target: piece.target, role: piece.target.split(':')[0] as PieceRow['role'], label: piece.label, layers: [], holdsSkin: false, mixedParts: false, motion, hangsFrom: [Math.round((across[0] ?? 0) / 2 + (across.at(-1) ?? 0) / 2), Math.round(top)] }
 }
 
-/** `on`: only while `stage` shows the package itself, as it is asked then; `ready`: the last package asked for is the one drawn; `given`: the chains it is shown with that the package does not have. */
+/**
+ * `on`: whether they are shown. `stage` is asked while it is `ready`: it draws the package itself, as it was last asked
+ * to. `given`: the chains it is shown with that the package does not have.
+ */
 export function usePieceBones(on: boolean, stage: RefObject<Boned | null>, host: StudioHost, playback: Playback | undefined, atlasUrl: string | undefined, rows: readonly PieceRow[], draft: Draft, ready: boolean, given: Readonly<Record<string, unknown>>): PieceBonesOf[] {
   const [read, setRead] = useState<ReadonlyMap<string, readonly Point[]>>(new Map())
   const reading = useRef(new Set<string>())
@@ -81,12 +84,12 @@ export function usePieceBones(on: boolean, stage: RefObject<Boned | null>, host:
    */
   const [asked, setAsked] = useState<{ of: Playback, own: ReadonlyMap<string, readonly Chain[]> } | null>(null)
   useEffect(() => {
-    if (!on || !ready || !playback) return
+    if (!ready || !playback) return
     const known = asked?.of === playback ? asked.own : null
     const unknown = playback.layers.filter(({ name }) => !known?.has(name) && !given[name])
     if (known && unknown.length === 0) return
     setAsked({ of: playback, own: new Map([...known ?? [], ...unknown.map(({ name }) => [name, kept(stage.current?.partChains(name)?.rest ?? [])] as const)]) })
-  }, [on, ready, stage, playback, asked, given])
+  }, [ready, stage, playback, asked, given])
   const own = asked && asked.of === playback ? asked.own : null
 
   return useMemo(() => (!on || !playback || !own ? [] : pieces.map(({ key, target, row, picture }): PieceBonesOf => {

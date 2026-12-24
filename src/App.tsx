@@ -956,7 +956,7 @@ export function App({ host, desk, shown: onScreen, covered, switcher, agents, on
 
   // (The stage has them by the time it is asked: it is a child, whose effects run first.)
   const given = useMemo(() => chainsOf(comparing ? saved : draft, rows), [comparing, saved, draft, rows])
-  const boned = usePieceBones(tool === 'joint' && opened !== null && showing === 'draft' && drawnOf === opened.base.playback, arms, host, opened?.base.playback, opened?.base.atlasUrl, rows, draft, landed === stagePackage?.manifest, given)
+  const boned = usePieceBones(tool === 'joint' && opened !== null && showing === 'draft' && drawnOf === opened.base.playback, arms, host, opened?.base.playback, opened?.base.atlasUrl, rows, draft, showing === 'draft' && drawnOf === opened?.base.playback && landed === stagePackage?.manifest, given)
   /** What the bones shown are of: the piece chosen, else the body, else the first piece. */
   const hair = useMemo(() => (tool === 'joint' && opened
     ? HAIR.map(role => ({ target: role, name: copy.hair[role], parts: hairOf(opened.base.playback, role, draft.hair) }))
