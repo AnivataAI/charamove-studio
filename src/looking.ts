@@ -10,11 +10,17 @@ import { FIGURE_LIGHT_PRESETS } from '@myriad-you/figure-player'
 import { ARM_VARIANT_DRIVERS, ARM_VARIANT_GESTURES } from '@myriad-you/figure-player/internals'
 import { FIGURE_FRAME_CLIPS } from '@myriad-you/figure-player/workbench'
 
+/** How the head is turned, each −1…1: right, up, tilted right. */
+export interface Head {
+  headYaw: number
+  headPitch: number
+  headRoll: number
+}
+
 export const FACES = ['rest', 'smile', 'angry', 'sad', 'surprised', 'blush', 'shut'] as const
 export const MOUTHS = ['rest', 'a', 'i', 'u', 'e', 'o'] as const
-/** The poses, each the head as far as it goes in what its name says and still in the rest. */
-const POSE_DRIVERS = {
-  'rest': {},
+/** The poses, each the head as far as it goes in what its name says and straight in the rest. */
+const POSES = {
   'turn-left': { headYaw: -1 },
   'turn-right': { headYaw: 1 },
   'pitch-up': { headPitch: 1 },
@@ -25,21 +31,17 @@ const POSE_DRIVERS = {
   'up-right': { headYaw: 1, headPitch: 1 },
   'down-left': { headYaw: -1, headPitch: -1 },
   'down-right': { headYaw: 1, headPitch: -1 },
-} as const satisfies Record<string, Partial<Anime25DDriver>>
-export type Pose = keyof typeof POSE_DRIVERS
-export const POSES = Object.keys(POSE_DRIVERS) as Pose[]
+} as const satisfies Record<string, Partial<Head>>
+export type Pose = keyof typeof POSES
 
 export const GESTURES = ['rest', ...ARM_VARIANT_GESTURES] as const
 /** Which hand, as the picture is looked at. */
 export const HANDS = ['L', 'R', 'both'] as const
 export const LIGHTS = ['off', 'site', ...Object.keys(FIGURE_LIGHT_PRESETS) as FigureLightPreset[]] as const
 
-export interface Held {
+export interface Held extends Head {
   face: (typeof FACES)[number]
   mouth: (typeof MOUTHS)[number]
-  pose: Pose
-  /** The head's turn, −1…1, when no pose is chosen. */
-  headYaw: number
   gesture: (typeof GESTURES)[number]
   /** The hand a gesture is made with. */
   hand: (typeof HANDS)[number]
@@ -47,7 +49,7 @@ export interface Held {
   light: (typeof LIGHTS)[number]
 }
 
-export const AT_REST: Held = { face: 'rest', mouth: 'rest', pose: 'rest', headYaw: 0, gesture: 'rest', hand: 'both', wind: false, light: 'off' }
+export const AT_REST: Held = { face: 'rest', mouth: 'rest', headYaw: 0, headPitch: 0, headRoll: 0, gesture: 'rest', hand: 'both', wind: false, light: 'off' }
 
 /** The gestures each hand was drawn with; none on most packages. */
 export type Gestures = Readonly<Record<Anime25DArmSide, readonly ArmVariantGesture[]>>
@@ -74,7 +76,25 @@ export function heldWith(held: Held, gestures: Gestures): Held {
 
 /** Whether anything is off its place, so what is drawn over the figure (a box, a point) would not fit. */
 export function isPosed(held: Held): boolean {
-  return held.pose !== 'rest' || held.headYaw !== 0 || held.gesture !== 'rest'
+  return isTurned(held) || held.gesture !== 'rest'
+}
+
+/** Whether the head is not straight. */
+export function isTurned({ headYaw, headPitch, headRoll }: Head): boolean {
+  return headYaw !== 0 || headPitch !== 0 || headRoll !== 0
+}
+
+/** The least a head is turned for it to be called so. */
+const TOLD = 0.2
+
+/** What the head's turns are called: how it is turned and lifted, then how it is tilted. None when it is as good as straight. */
+export function posesOf({ headYaw, headPitch, headRoll }: Head): Pose[] {
+  const way = <T extends string>(value: number, less: T, more: T) => (value <= -TOLD ? less : value >= TOLD ? more : null)
+  const [turn, lift, tilt] = [way(headYaw, 'left', 'right'), way(headPitch, 'down', 'up'), way(headRoll, 'left', 'right')]
+  return [
+    ...(turn && lift ? [`${lift}-${turn}` as const] : turn ? [`turn-${turn}` as const] : lift ? [`pitch-${lift}` as const] : []),
+    ...(tilt ? [`tilt-${tilt}` as const] : []),
+  ]
 }
 
 export function isAtRest(held: Held): boolean {
@@ -103,7 +123,8 @@ export function lightOf({ light }: Held): FigureLight | null {
 export function driverOf(held: Held): Partial<Anime25DDriver> {
   return {
     headYaw: held.headYaw,
-    ...POSE_DRIVERS[held.pose],
+    headPitch: held.headPitch,
+    headRoll: held.headRoll,
     ...(held.face === 'shut' ? { lidL: 0, lidR: 0, autoBlink: false } : clip(held.face)),
     ...(held.mouth === 'rest' ? {} : clip(`mouth-${held.mouth}`)),
     ...handsUp(held),
@@ -114,7 +135,7 @@ export function driverOf(held: Held): Partial<Anime25DDriver> {
 /** Everything in turn: each pose, each gesture she was drawn with, each face, each mouth. The wind and the light are as they are set. */
 export function tourOf(gestures: Gestures): readonly Held[] {
   return [
-    ...POSES.slice(1).map(pose => ({ ...AT_REST, pose })),
+    ...Object.values(POSES).map(head => ({ ...AT_REST, ...head })),
     ...ARM_VARIANT_GESTURES.flatMap(gesture => {
       const hand = handFor(gestures, gesture, 'both')
       return hand ? [{ ...AT_REST, gesture, hand }] : []

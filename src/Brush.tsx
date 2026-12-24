@@ -209,51 +209,57 @@ export function BrushPanel({ host, playback, atlasUrl, rows, assigned, taken, st
 
   return (
     <>
-      <header><div><h2>{copy.brush}</h2></div><p className="hint">{copy.brushHow}</p></header>
+      <header><h2>{copy.brush}</h2></header>
       <div className="panel-body">
-        <Field name={copy.stroke}>
+        <div className="field">
           <Segments name={copy.stroke} value={tool.erase ? 'erase' : 'paint'} choices={[{ value: 'paint', name: copy.paint }, { value: 'erase', name: copy.erase }]} onPick={value => onTool({ ...tool, erase: value === 'erase' })} />
           <Slider name={copy.size} {...RADIUS} value={tool.radius} onChange={radius => onTool({ ...tool, radius })} />
-        </Field>
-        {sources === null && <p className="note">{copy.nothingPainted}</p>}
+        </div>
+        {sources === null && <p className="hint">{copy.brushHow}</p>}
         {sources?.length === 0 && <p className="note">{copy.nothingUnder}</p>}
         {sources && sources.length > 0 && (
-          <Field name={copy.takenFrom} aside={from === sources[0].layer ? copy.takenMost : undefined}>
-            <Select name={copy.takenFrom} value={from ?? ''} onChange={setFrom}>
-              {sources.map(source => <option key={source.layer} value={source.layer}>{copy.sourceName(source.role, source.layer)}</option>)}
-            </Select>
-          </Field>
-        )}
-        <hr />
-        <Field name={copy.becomes}>
-          <Select name={copy.becomes} value={into} onChange={setInto}>
-            <option value="new">{copy.newPiece}</option>
-            {joinable.map(row => <option key={row.target} value={row.target}>{copy.joins(rowName(row))}</option>)}
-          </Select>
-        </Field>
-        {into === 'new' && (
-          <>
-            <Field name={copy.pieceName}>
-              <input className="input" value={label} maxLength={64} placeholder={copy.addedKinds[kind]} aria-label={copy.pieceName} onChange={event => setLabel(event.target.value)} />
-            </Field>
-            <Field name={copy.kind}>
-              <Segments
-                name={copy.kind}
-                value={kind}
-                choices={ADDED_CLASSES.map(each => ({ value: each, name: copy.addedKinds[each] }))}
-                onPick={next => {
-                  setKind(next)
-                  setMount(old => (mountsFor(next, playback).includes(old) ? old : defaultMount(next, playback) ?? ''))
-                }}
-              />
-            </Field>
-            <Field name={copy.wornOn}>
-              <Select name={copy.wornOn} value={mount} onChange={setMount}>
-                {mounts.map(each => <option key={each} value={each}>{copy.mounts[each] ?? each}</option>)}
+          <div className="lines">
+            <Field name={copy.takenFrom} inline>
+              <Select name={copy.takenFrom} value={from ?? ''} onChange={setFrom}>
+                {sources.map((source, index) => <option key={source.layer} value={source.layer}>{index === 0 ? copy.takenMost(copy.sourceName(source.role, source.layer)) : copy.sourceName(source.role, source.layer)}</option>)}
               </Select>
-              {mounts.length === 0 && <p className="hint">{copy.noMount}</p>}
             </Field>
-          </>
+            <Field name={copy.becomes} inline>
+              <Select name={copy.becomes} value={into} onChange={setInto}>
+                <option value="new">{copy.newPiece}</option>
+                {joinable.map(row => <option key={row.target} value={row.target}>{copy.joins(rowName(row))}</option>)}
+              </Select>
+            </Field>
+            {into === 'new' && (
+              <>
+                <Field name={copy.pieceName} inline>
+                  <input className="input" value={label} maxLength={64} placeholder={copy.addedKinds[kind]} aria-label={copy.pieceName} onChange={event => setLabel(event.target.value)} />
+                </Field>
+                <Field name={copy.kind} inline>
+                  <Select
+                    name={copy.kind}
+                    value={kind}
+                    onChange={value => {
+                      const next = value as AddedClass
+                      setKind(next)
+                      setMount(old => (mountsFor(next, playback).includes(old) ? old : defaultMount(next, playback) ?? ''))
+                    }}
+                  >
+                    {ADDED_CLASSES.map(each => <option key={each} value={each}>{copy.addedKinds[each]}</option>)}
+                  </Select>
+                </Field>
+                {mounts.length === 0
+                  ? <p className="hint">{copy.noMount}</p>
+                  : (
+                      <Field name={copy.wornOn} inline>
+                        <Select name={copy.wornOn} value={mount} onChange={setMount}>
+                          {mounts.map(each => <option key={each} value={each}>{copy.mounts[each] ?? each}</option>)}
+                        </Select>
+                      </Field>
+                    )}
+              </>
+            )}
+          </div>
         )}
         {assigned.length > 0 && (
           <>

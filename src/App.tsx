@@ -8,6 +8,8 @@ import type { Added, Draft, Motion, PieceRow, Playback, Step } from './edits'
 import type { ExportTarget } from './ExportSheet'
 import type { Dropped, Figure, Outcome, StudioHost } from './host'
 import type { Command } from './keys'
+import type { Held } from './looking'
+import type { Looked } from './LookBar'
 import type { Point } from './skeleton'
 import type { SiteState } from './site'
 import type { Stroke } from './strokes'
@@ -19,13 +21,14 @@ import { flushSync } from 'react-dom'
 import { useAddedPreview } from './addedPreview'
 import { AnchorMark } from './Anchor'
 import { ArmBones } from './ArmBones'
-import { Bench } from './Bench'
-import { AT_REST, driverOf, gesturesOf, heldWith, isAtRest, isPosed, lightOf, tourOf } from './looking'
-import { bendOf, bentBy, between, handsOf, heldOff, NO_REACH, withReach } from './reach'
+import { ArmEditor } from './ArmEditor'
+import { AT_REST, canGesture, driverOf, gesturesOf, heldWith, isAtRest, isPosed, lightOf, tourOf } from './looking'
+import { bentBy, between, handsOf, heldOff, NO_REACH, withReach } from './reach'
 import { lacking } from './accepted'
+import { AddedEditor } from './AddedEditor'
 import { AddPanel, pieceFromFigure, pieceFromPicture, PICTURES } from './AddPanel'
 import { BrushOverlay, BrushPanel, maskSize, RADIUS } from './Brush'
-import { Button, IconButton, Segments, Track } from './controls'
+import { Button, IconButton, Segments } from './controls'
 import { copy } from './copy'
 import { Dock } from './Dock'
 import { hasDraft, keepDraft, leftDraft, leftOnSite } from './drafts'
@@ -39,8 +42,10 @@ import { current, shownIndex } from './host'
 import { JointsOverlay, JointsPanel } from './Joints'
 import { nudgeOf } from './keys'
 import { Library } from './Library'
+import { LookBar } from './LookBar'
 import { rowName } from './names'
 import { listed, PickPanel } from './PickPanel'
+import { PieceEditor } from './PieceEditor'
 import { useLook } from './PieceThumb'
 import { keepPortrait, portraitOf } from './portraits'
 import { ShortcutsSheet } from './ShortcutsSheet'
@@ -50,15 +55,15 @@ import { SiteSheet } from './SiteSheet'
 import { bodyOf, hasAnchors, placeMissing, skeletonOf } from './skeleton'
 import { Guide, Start } from './Start'
 import { usePanels } from './usePanels'
-import { useDrawer } from './useDrawer'
 import { useFinish, wantOf } from './useFinish'
 import { useReshape } from './useReshape'
 import { useShortcuts } from './useShortcuts'
 import type { Ground } from './redraw'
 import { heldIn, layerName, takeLayer, withLayer } from './redraw'
 import { keepTaken, layerOfFile } from './taken'
+import { needingTrial } from './trial'
 import { useTour } from './useTour'
-import { finished, lookOf, outOfSight, putAt, STEADY, wornAs } from './worn'
+import { finished, lookOf, outOfSight, putAt, raisedFor, STEADY, wornAs } from './worn'
 
 /** A package as the page holds it. */
 type Loaded = ExportTarget
@@ -126,12 +131,11 @@ export function App({ host }: { host: StudioHost }) {
   /** The package a trial made, until the draft changes. */
   const [trial, setTrial] = useState<Loaded | null>(null)
   const [tool, setTool] = useState<Tool>('pick')
-  /** The piece chosen to change, and the added one. */
+  /** The piece chosen to change, one of hers or one added. */
   const [selected, setSelected] = useState<string | null>(null)
-  const [selectedAdded, setSelectedAdded] = useState<string | null>(null)
-  /** How she is held while she is looked over, and whether the panel for it is open. */
+  /** How she is held while she is looked over, and what of it is being chosen. */
   const [heldAsked, setHeld] = useState(AT_REST)
-  const [benchOpen, setBenchOpen] = useState(false)
+  const [looked, setLooked] = useState<Looked | null>(null)
   const [shakes, setShakes] = useState(0)
   /** What the page waits for; nothing else is started meanwhile. */
   const [busy, setBusy] = useState<'working' | 'saving' | 'trying' | 'splitting' | null>(null)
@@ -146,7 +150,6 @@ export function App({ host }: { host: StudioHost }) {
   /** Counts portraits taken, so the list shows a new one. */
   const [, setPortraits] = useState(0)
   const panels = usePanels()
-  const drawer = useDrawer()
 
   const shake = useCallback(() => setShakes(count => count + 1), [])
 
@@ -204,7 +207,7 @@ export function App({ host }: { host: StudioHost }) {
   const canJoint = opened !== null && hasAnchors(opened.base.playback)
   const added = draft.added ?? []
   const chosen = rows.find(row => row.target === selected) ?? null
-  const chosenAdded = added.find(piece => piece.target === selectedAdded) ?? null
+  const chosenAdded = added.find(piece => piece.target === selected) ?? null
 
   const { sleeves, find: findSleeves } = useSleeves(host, opened?.editable ? opened.base : null, pieces, draft, selected)
 
@@ -314,8 +317,8 @@ export function App({ host }: { host: StudioHost }) {
       setHistory(startOf(left ?? saved))
       setStrokes(startOf([]))
       setSelected(null)
-      setSelectedAdded(null)
       setHeld(AT_REST)
+      setLooked(null)
     }
     setTool('pick')
     return next
@@ -583,8 +586,8 @@ export function App({ host }: { host: StudioHost }) {
   const addPiece = (make: (added: Added[]) => Added) => {
     const piece = make(latest.current.added ?? [])
     setAdded(added => [...added, piece])
-    setSelectedAdded(piece.target)
-    setTool('add')
+    setSelected(piece.target)
+    setTool('pick')
     panels.openRight()
   }
 
@@ -610,12 +613,28 @@ export function App({ host }: { host: StudioHost }) {
   const gestures = useMemo(() => stagePackage ? gesturesOf(stagePackage.playback) : { L: [], R: [] }, [stagePackage])
   const held = useMemo(() => heldWith(heldAsked, gestures), [heldAsked, gestures])
   const stops = useMemo(() => tourOf(gestures), [gestures])
-  const tour = useTour(stops, benchOpen && !((tool === 'brush' || tool === 'joint') && showing === 'draft'), opened?.figure.key, setHeld, shake)
+  const tour = useTour(stops, !((tool === 'brush' || tool === 'joint') && showing === 'draft'), opened?.figure.key, setHeld, shake)
 
-  /** Opens or shuts the looking-over panel; shut, she is as she stands again but for her head, whose slider stays. */
-  const openBench = () => {
-    if (benchOpen) setHeld(held => ({ ...AT_REST, headYaw: held.headYaw }))
-    setBenchOpen(!benchOpen)
+  /** Holds her as asked. The hand chosen to change goes with the hand held up. */
+  const hold = (next: Held) => {
+    tour.stop()
+    setHeld(next)
+    if (chosen?.arms && next.gesture !== 'rest' && next.hand !== 'both' && next.hand !== chosen.side) {
+      const other = rows.find(row => row.arms && row.side === next.hand)
+      if (other) setSelected(other.target)
+    }
+  }
+
+  /** Chooses a piece to change, one of hers or one added. */
+  const choose = (target: string) => {
+    tour.stop()
+    setSelected(target)
+    const row = rows.find(row => row.target === target)
+    // An added one is moved on the figure, which only the draft has it on.
+    if (!row) return setShowing('draft')
+    // The gesture one hand holds up is held with the one chosen, where it can.
+    const side = row.arms && row.side as 'L' | 'R'
+    if (side && held.gesture !== 'rest' && held.hand !== 'both' && canGesture(gestures, held.gesture, side)) setHeld({ ...held, hand: side })
   }
 
   /** Puts what became of piece `was` in the draft; what a control asked for it is in what it asks for itself, if it does. */
@@ -680,6 +699,7 @@ export function App({ host }: { host: StudioHost }) {
     if (what === 'left') return panels.toggleLeft(), true
     if (what === 'right') return panels.toggleRight(), true
     if (what === 'both') return panels.toggleBoth(), true
+    if (what === 'leave' && looked) return setLooked(null), true
     if (!free) return false
     if (what === 'open') return void openPackage(), true
     if (!opened) return false
@@ -714,18 +734,19 @@ export function App({ host }: { host: StudioHost }) {
           const now = draft.changes[chosen.target]
           return edit(draft => withChange(draft, chosen.target, { ...now, removed: !now?.removed })), true
         }
-        if (tool === 'add' && chosenAdded) return dropAdded(chosenAdded.target), true
+        if (tool === 'pick' && chosenAdded) return dropAdded(chosenAdded.target), true
         return false
       case 'previous': case 'next': {
         const order = listed(rows)
-        if (tool !== 'pick' || order.length === 0) return false
+        // The arrows move an added one.
+        if (tool !== 'pick' || chosenAdded || order.length === 0) return false
         const index = order.findIndex(row => row.target === selected)
         const next = index < 0 ? (what === 'next' ? 0 : order.length - 1) : Math.min(order.length - 1, Math.max(0, index + (what === 'next' ? 1 : -1)))
-        return setSelected(order[next].target), true
+        return choose(order[next].target), true
       }
       case 'nudge': {
         const by = nudgeOf(press)
-        if (tool !== 'add' || !chosenAdded || !by) return false
+        if (tool !== 'pick' || !chosenAdded || !by) return false
         return nudge(chosenAdded, by), true
       }
       case 'erase':
@@ -766,8 +787,8 @@ export function App({ host }: { host: StudioHost }) {
   const still = (tool === 'brush' || tool === 'joint') && showing === 'draft'
   const posed = !still && isPosed(held)
   const pose = useMemo(() => driverOf(still ? AT_REST : held), [still, held])
-  /** Whether the hands up are held still, for pieces to be put on them: they wave. Not as she goes through her gestures. */
-  const steady = tool === 'add' && showing === 'draft' && opened?.editable === true && tour.at === null
+  /** Whether the hands up are held still, for the added piece chosen to be put on them: they wave. Not as she goes through her gestures. */
+  const steady = tool === 'pick' && chosenAdded !== null && showing === 'draft' && opened?.editable === true && tour.at === null
   const reaching = still ? [] : hands.flatMap(hand => {
     const kept = draft.reaches?.[hand.key]
     const reach = dragged?.key === hand.key ? { ...NO_REACH, ...kept, ...dragged.reach } : kept
@@ -776,25 +797,24 @@ export function App({ host }: { host: StudioHost }) {
     return by ? [{ hand, by }] : steady ? [{ hand, by: NO_REACH }] : []
   })
   const light = useMemo(() => lightOf(still ? AT_REST : held), [still, held])
-  const later = Object.values(draft.changes).some(change => change.order || change.motion !== undefined || change.redrawn) || draft.assigned !== undefined || draft.joints !== undefined || added.some(piece => piece.motion)
-  /** The hands to take hold of: those up, while nothing goes through her gestures and no tool is on her. */
-  const grips = usable && tool === 'pick' && tour.at === null ? hands : []
+  const untried = dirty && !trial ? needingTrial(draft) : []
+  /** The hands to take hold of: those up, while nothing goes through her gestures, no tool is on her and no added piece is being put. */
+  const grips = usable && tool === 'pick' && !chosenAdded && tour.at === null ? hands : []
   // A hand let go of as its point went (a tool taken out, a save) is where the draft has it.
   const noGrips = grips.length === 0
   useEffect(() => { if (noGrips) setDragged(null) }, [noGrips])
-  const unseen = opened && chosenAdded && outOfSight(opened.base.playback, held, chosenAdded, size.exact.height)
-  const hint = showing === 'trial'
-    ? copy.sayTrial
-    : showing === 'saved'
-      ? dirty ? copy.saySaved : grips.length > 0 ? copy.sayReach : copy.sayNothing
-      : tool === 'brush' ? copy.sayBrush : tool === 'joint' ? copy.sayJoint : tool === 'add' ? (unseen ? copy.sayUnseen[unseen] : hands.length > 0 ? copy.sayAddRaised : copy.sayAdd) : grips.length > 0 ? copy.sayReach : !dirty ? copy.sayNothing : later ? copy.sayLater : copy.sayDraft
+  const unseen = opened && chosenAdded && tour.at === null ? outOfSight(opened.base.playback, held, chosenAdded, size.exact.height) : null
+  /** What the hand chosen to change does, and the hand itself where it can be moved. */
+  const side = chosen?.arms ? chosen.side as 'L' | 'R' : null
+  const gesture = side && (held.hand === 'both' || held.hand === side) ? held.gesture : 'rest'
+  const chosenHand = opened && side ? handsOf(opened.base.playback, held).find(hand => hand.side === side) : undefined
 
   /** Where the chosen piece is: the figure's rest place, so only while the head is straight. */
   const marker = posed || !usable || showing === 'trial'
     ? null
     : tool === 'pick' && chosen && chosenLook && !draft.changes[chosen.target]?.removed
       ? { ...chosenLook.box, label: rowName(chosen), dashed: false }
-      : tool === 'add' && drawing && chosenAdded && chosenAdded.width > 0
+      : tool === 'pick' && drawing && chosenAdded && chosenAdded.width > 0
         ? { x: chosenAdded.x, y: chosenAdded.y, w: chosenAdded.width, h: chosenAdded.height, label: copy.dragHere, dashed: true }
         : null
 
@@ -808,7 +828,7 @@ export function App({ host }: { host: StudioHost }) {
       if (!swings(motion)) return null
       return { at: motion.anchor, put: anchor => edit(draft => withChange(draft, chosen.target, { ...draft.changes[chosen.target], motion: { ...motion, anchor } })) }
     }
-    if (tool === 'add' && drawing && chosenAdded && swings(chosenAdded.motion)) {
+    if (tool === 'pick' && drawing && chosenAdded && swings(chosenAdded.motion)) {
       const { target, motion } = chosenAdded
       return { at: motion.anchor, put: anchor => setAdded(added => added.map(piece => (piece.target === target ? { ...piece, motion: { ...motion, anchor } } : piece))) }
     }
@@ -817,10 +837,75 @@ export function App({ host }: { host: StudioHost }) {
 
   const references = opened
     ? [
-        ...rows.filter(row => !row.arms && (tool !== 'pick' || row !== chosen)).map(row => ({ target: row.target, name: rowName(row) })),
+        ...rows.filter(row => !row.arms && row !== chosen).map(row => ({ target: row.target, name: rowName(row) })),
         ...bodyReferences(opened.base.playback).map(name => ({ target: name, name: copy.hair[name] ?? name })),
       ]
     : []
+
+  /** Everything that can be changed of the piece chosen. */
+  const editor = () => {
+    if (!opened) return null
+    const { base: { playback, atlasUrl } } = opened
+    if (chosen && side) {
+      return (
+        <ArmEditor
+          key={chosen.target}
+          host={host}
+          playback={playback}
+          atlasUrl={atlasUrl}
+          row={{ ...chosen, side }}
+          change={draft.changes[chosen.target]}
+          gestures={gestures}
+          gesture={gesture}
+          hand={chosenHand}
+          reaches={draft.reaches}
+          redraw={{ take: takeOut, put: putBack }}
+          // Both up, both change, where both can; otherwise the one chosen.
+          onGesture={gesture => hold({ ...held, gesture, hand: held.gesture !== 'rest' && held.hand === 'both' && canGesture(gestures, gesture, 'both') ? 'both' : side })}
+          onBend={(hand, bend) => edit(draft => ({ ...draft, reaches: withReach(draft.reaches, hand.key, bentBy(hand, bend)) }), `bend ${hand.key} ${Object.keys(bend)}`)}
+          onPutBack={hand => edit(draft => ({ ...draft, reaches: withReach(draft.reaches, hand.key, undefined) }))}
+          onChange={change => edit(draft => withChange(draft, chosen.target, change))}
+        />
+      )
+    }
+    if (chosen) {
+      return (
+        <PieceEditor
+          key={chosen.target}
+          host={host}
+          playback={playback}
+          atlasUrl={atlasUrl}
+          row={chosen}
+          change={draft.changes[chosen.target]}
+          references={references}
+          redraw={{ take: takeOut, put: putBack }}
+          onChange={(change, key) => edit(draft => withChange(draft, chosen.target, change), key && `${chosen.target} ${key}`)}
+        />
+      )
+    }
+    if (!chosenAdded) return null
+    const { target } = chosenAdded
+    return (
+      <AddedEditor
+        key={added.indexOf(chosenAdded)}
+        piece={chosenAdded}
+        playback={playback}
+        others={added.filter(piece => piece !== chosenAdded)}
+        references={references}
+        asked={reshape.asked[target]?.shape ?? chosenAdded.asks?.shape}
+        unseen={unseen}
+        onRaise={() => { const up = raisedFor(playback, chosenAdded.mount); if (up) hold({ ...held, ...up }) }}
+        onChange={(next, key) => {
+          // Put on a hand held up, or taken off it, it stays where and as it is seen.
+          putPiece(target, wornAs(arms.current, chosenAdded, next, reshape.asked[target]?.shape), key && `${target} ${key}`)
+          setSelected(next.target)
+        }}
+        onShape={(shape, key) => reshape.ask(target, shape, key)}
+        onDrop={() => dropAdded(target)}
+        onError={fail}
+      />
+    )
+  }
   const version = opened ? versionName(opened.figure, shownIndex(opened.figure)) : ''
   const name = opened ? nameOf(opened.figure) : 'Figure Studio'
   const inTool = tool === 'brush' || tool === 'add' || tool === 'joint'
@@ -905,12 +990,12 @@ export function App({ host }: { host: StudioHost }) {
                 arms={arms}
                 pickable={pickable}
                 stands={'groundY' in bodyOf(opened.base.playback, size.exact)}
-                onPick={tool === 'pick' ? layer => setSelected(layer === null ? null : rowOfLayer(rows, layer)?.target ?? null) : undefined}
+                onPick={tool === 'pick' ? layer => { const row = layer === null ? undefined : rowOfLayer(rows, layer); if (row) choose(row.target); else setSelected(null) } : undefined}
                 onPickAddition={target => {
                   takeHold(target)
                   if (!free) return
-                  setSelectedAdded(target)
-                  if (tool !== 'add') take('add')
+                  if (tool !== 'pick') take('pick')
+                  choose(target)
                 }}
                 onMoveAddition={drawing ? dragTo : undefined}
                 onError={fail}
@@ -942,6 +1027,8 @@ export function App({ host }: { host: StudioHost }) {
                         hand={hand}
                         reach={draft.reaches?.[hand.key]}
                         holds={stagePackage ? heldOff(stagePackage.playback, hand.key) : undefined}
+                        faint={side !== null && side !== hand.side}
+                        onTake={() => { const row = rows.find(row => row.arms && row.side === hand.side); if (row) setSelected(row.target) }}
                         onDrag={reach => setDragged(reach && { key: hand.key, reach })}
                         onMove={reach => edit(draft => ({ ...draft, reaches: withReach(draft.reaches, hand.key, reach) }))}
                       />
@@ -957,29 +1044,15 @@ export function App({ host }: { host: StudioHost }) {
               {opened.editable && (
                 <Dock tool={tool} disabled={!free} unavailable={canJoint ? {} : { joint: copy.jointsNone }} onTool={take} />
               )}
-              <div className="stage-foot" ref={drawer}>
-                {!still && benchOpen && <Bench held={held} gestures={gestures} stops={stops.length} touring={tour.at} onHold={held => { tour.stop(); setHeld(held) }} onShake={() => { tour.stop(); shake() }} onTour={tour.at === null ? tour.start : tour.stop} arms={usable && tour.at === null ? hands.map(hand => ({ ...hand, bend: bendOf(hand, draft.reaches?.[hand.key]) })) : []} onBend={(hand, bend) => edit(draft => ({ ...draft, reaches: withReach(draft.reaches, hand.key, bentBy(hand, bend)) }), `bend ${hand.key} ${Object.keys(bend)}`)} onPutBack={usable && hands.some(hand => draft.reaches?.[hand.key]) ? () => edit(draft => ({ ...draft, reaches: hands.reduce((reaches, hand) => withReach(reaches, hand.key, undefined), draft.reaches) })) : undefined} />}
-                <div className="float stage-bar">
-                  {!still && (
-                    <>
-                      <label>
-                        <span>{copy.turn}</span>
-                        <Track name={copy.turn} min={-1} max={1} step={0.01} middle value={held.headYaw} onChange={headYaw => { tour.stop(); setHeld(held => ({ ...held, pose: 'rest', headYaw })) }} />
-                      </label>
-                      <button type="button" className="bench-open" aria-expanded={benchOpen} onClick={openBench}>{copy.bench}</button>
-                    </>
-                  )}
-                  <span className="hint">{hint}</span>
-                </div>
-              </div>
+              {!still && <LookBar held={held} gestures={gestures} stops={stops} touring={tour.at} open={looked} onOpen={setLooked} onHold={hold} onShake={() => { tour.stop(); shake() }} onTour={() => { setLooked(null); tour.start() }} onStop={tour.stop} />}
             </main>
           )}
 
       {panels.right && !opened && <Guide />}
       {panels.right && opened && (
-        <aside className="panel" aria-label={copy[tool]} inert={!free}>
+        <aside className="panel" aria-label={copy[tool]} inert={!free} onPointerDownCapture={() => { if (tour.at !== null) tour.stop() }}>
           {!opened.editable
-            ? <header><div><h2>{copy.pick}</h2></div><p className="hint">{copy.editedElsewhere}</p></header>
+            ? <div className="panel-body alone"><p className="hint">{copy.editedElsewhere}</p></div>
             : tool === 'pick'
               ? (
                   <PickPanel
@@ -988,16 +1061,18 @@ export function App({ host }: { host: StudioHost }) {
                     atlasUrl={opened.base.atlasUrl}
                     rows={rows}
                     draft={draft}
-                    chosen={chosen}
-                    references={references}
+                    chosen={selected}
                     canJoint={canJoint}
-                    redraw={{ take: takeOut, put: putBack }}
-                    onChoose={target => setSelected(target === selected ? null : target)}
-                    onChooseAdded={target => { setSelectedAdded(target); take('add') }}
-                    onChange={(target, change, key) => edit(draft => withChange(draft, target, change), key && `${target} ${key}`)}
+                    onChoose={choose}
+                    onSize={(image, width, height) => setHistory(history => throughout(history, draft => ({
+                      ...draft,
+                      added: draft.added?.map(piece => (piece.image === image ? { ...piece, width, height } : piece)),
+                    })))}
                     onClearUnmatched={() => edit(draft => ({ ...draft, unmatched: [] }))}
                     onTool={take}
-                  />
+                  >
+                    {editor()}
+                  </PickPanel>
                 )
               : tool === 'brush'
                 ? (
@@ -1040,31 +1115,12 @@ export function App({ host }: { host: StudioHost }) {
                       <AddPanel
                         key={`${opened.figure.key} ${opened.base.id}`}
                         host={host}
-                        playback={opened.base.playback}
                         // The site's has itself to take from, as one opened here has.
                         figures={opened.figure.site ? [...figures, opened.figure] : figures}
                         figure={opened.figure}
-                        added={added}
-                        chosen={chosenAdded}
-                        references={references}
                         onTake={takeFrom}
                         onPicture={pickPicture}
-                        onChoose={target => setSelectedAdded(target === selectedAdded ? null : target)}
-                        onChange={(was, next, key) => {
-                          const before = added.find(piece => piece.target === was)
-                          // Put on a hand held up, or taken off it, it stays where and as it is seen.
-                          putPiece(was, before ? wornAs(arms.current, before, next, reshape.asked[was]?.shape) : next, key && `${was} ${key}`)
-                          if (was === selectedAdded) setSelectedAdded(next.target)
-                        }}
-                        onDrop={dropAdded}
-                        asked={chosenAdded ? reshape.asked[chosenAdded.target]?.shape ?? chosenAdded.asks?.shape : undefined}
-                        onShape={reshape.ask}
-                        onSize={(image, width, height) => setHistory(history => throughout(history, draft => ({
-                          ...draft,
-                          added: draft.added?.map(piece => (piece.image === image ? { ...piece, width, height } : piece)),
-                        })))}
                         onError={fail}
-                        onDone={() => take('pick')}
                       />
                     )
                   : (
@@ -1078,6 +1134,12 @@ export function App({ host }: { host: StudioHost }) {
                         onDone={() => take('pick')}
                       />
                     )}
+          {untried.length > 0 && (
+            <div className="untried">
+              <span>{copy.untried(untried)}</span>
+              <Button busy={busy === 'trying'} onClick={() => look('trial')}>{copy.showTrial}</Button>
+            </div>
+          )}
         </aside>
       )}
 

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { FIGURE_LIGHT_PRESETS } from '@myriad-you/figure-player'
-import { AT_REST, canGesture, driverOf, gesturesOf, handFor, heldWith, isAtRest, isPosed, lightOf, LIGHTS, POSES, tourOf } from './looking.ts'
+import { AT_REST, canGesture, driverOf, gesturesOf, handFor, heldWith, isAtRest, isPosed, isTurned, lightOf, LIGHTS, posesOf, tourOf } from './looking.ts'
 
 const arm = (side: string, gesture: string) => ({ name: `${gesture}-${side}`, role: 'arm-variant', side, armVariant: { gesture } })
 const drawn = gesturesOf({ layers: [{ name: 'hand', role: 'handwear', side: 'L' }, arm('L', 'wave'), arm('R', 'wave'), arm('R', 'chin'), arm('R', 'unheard-of')] })
@@ -27,17 +27,29 @@ test('a gesture raises the chosen hand, or both', () => {
   assert.deepEqual(up({ gesture: 'chin' }), [['handChinL', 1], ['handChinR', 1]])
 })
 
-test('a pose moves the head as its name says and nothing else, one side the mirror of the other', () => {
-  const moved = (pose: (typeof POSES)[number]) => Object.entries(driverOf({ ...AT_REST, pose })).filter(([, value]) => typeof value === 'number' && value !== 0)
-  assert.deepEqual(moved('turn-left'), [['headYaw', -1]])
-  assert.deepEqual(moved('pitch-up'), [['headPitch', 1]])
-  assert.deepEqual(moved('pitch-down'), [['headPitch', -1]])
-  assert.deepEqual(moved('tilt-left'), [['headRoll', -1]])
-  assert.deepEqual(moved('up-left'), [['headYaw', -1], ['headPitch', 1]])
-  assert.deepEqual(moved('down-left'), [['headYaw', -1], ['headPitch', -1]])
-  for (const pose of POSES.filter(pose => pose.endsWith('left'))) {
-    assert.deepEqual(moved(pose.replace('left', 'right') as typeof pose), moved(pose).map(([name, value]) => [name, name === 'headPitch' ? value : -Number(value)]), pose)
-  }
+test('how the head is held is called by its turns, tilts and lifts apart, one side the mirror of the other', () => {
+  const called = (head: Partial<typeof AT_REST>) => posesOf({ ...AT_REST, ...head })
+  assert.deepEqual(called({}), [])
+  assert.deepEqual(called({ headYaw: -1 }), ['turn-left'])
+  assert.deepEqual(called({ headPitch: 1 }), ['pitch-up'])
+  assert.deepEqual(called({ headRoll: 0.5 }), ['tilt-right'])
+  assert.deepEqual(called({ headYaw: 1, headPitch: -1, headRoll: -1 }), ['down-right', 'tilt-left'])
+  // Barely turned: not straight, and not called anything.
+  assert.deepEqual(called({ headYaw: 0.1 }), [])
+  assert.equal(isTurned({ ...AT_REST, headYaw: 0.1 }), true)
+  assert.equal(isPosed({ ...AT_REST, headRoll: 0.1 }), true)
+})
+
+test('the head goes as it is held', () => {
+  const { headYaw, headPitch, headRoll } = driverOf({ ...AT_REST, headYaw: 0.4, headPitch: -1, headRoll: 0.2 })
+  assert.deepEqual([headYaw, headPitch, headRoll], [0.4, -1, 0.2])
+})
+
+test('going through all turns the head each way it is named, one at a time', () => {
+  const turned = tourOf(none).filter(held => isTurned(held)).map(held => posesOf(held))
+  assert.equal(new Set(turned.map(String)).size, 10)
+  assert.ok(turned.every(poses => poses.length === 1))
+  assert.deepEqual(turned.filter(([pose]) => pose.startsWith('tilt')), [['tilt-left'], ['tilt-right']])
 })
 
 test('a gesture kept from another figure is not held by one without it', () => {

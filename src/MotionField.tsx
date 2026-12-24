@@ -1,8 +1,9 @@
 // How a piece moves on its own: the choice in a piece's editor.
 
+import type { ReactNode } from 'react'
 import type { Motion, MotionKind, PieceRow } from './edits'
 import type { Choice } from './controls'
-import { Field, Link, Segments, Select, Track } from './controls'
+import { Field, Link, Segments, Track } from './controls'
 import { copy } from './copy'
 import { MOTION_KINDS, motionFor } from './edits'
 
@@ -13,30 +14,31 @@ const CHOICES: readonly Choice<Pick>[] = [
   ...MOTION_KINDS.map(kind => ({ value: kind, name: copy.motionKinds[kind] })),
 ]
 
-/** How springy and how heavy it is, and a word on where it hangs from (the point on the figure). */
-export function Springs({ motion, onChange }: { motion: Motion, onChange: (motion: Motion, key: string) => void }) {
+/** Which motion, and how springy and how heavy it is; where it hangs from is the point on the figure. */
+function Motions({ row, motion, aside, onPick, onChange }: { row: PieceRow, motion: Motion | null, aside?: ReactNode, onPick?: (value: Pick) => boolean, onChange: (motion: Motion | null, key?: string) => void }) {
   return (
-    <>
-      <div className="springs">
-        <span>{copy.soft}</span>
-        <Track name={copy.stiffness} min={0} max={100} value={Math.round(motion.stiffness * 100)} onChange={value => onChange({ ...motion, stiffness: value / 100 }, 'stiffness')} />
-        <span>{copy.stiff}</span>
-        <span>{copy.light}</span>
-        <Track name={copy.weight} min={0} max={100} value={Math.round(motion.weight * 100)} onChange={value => onChange({ ...motion, weight: value / 100 }, 'weight')} />
-        <span>{copy.heavy}</span>
-      </div>
-      <p className="hint">{copy.anchorHint}</p>
-    </>
+    <Field name={copy.motion} icon="motion" aside={aside}>
+      <Segments name={copy.motion} value={motion?.motion ?? 'none'} choices={CHOICES} onPick={value => { if (!onPick?.(value)) onChange(value === 'none' ? null : motionFor(row, value, motion ?? undefined)) }} />
+      {motion && motion.motion !== 'rigid' && (
+        <div className="springs">
+          <span>{copy.soft}</span>
+          <Track name={copy.stiffness} min={0} max={100} value={Math.round(motion.stiffness * 100)} onChange={value => onChange({ ...motion, stiffness: value / 100 }, 'stiffness')} />
+          <span>{copy.stiff}</span>
+          <span>{copy.light}</span>
+          <Track name={copy.weight} min={0} max={100} value={Math.round(motion.weight * 100)} onChange={value => onChange({ ...motion, weight: value / 100 }, 'weight')} />
+          <span>{copy.heavy}</span>
+        </div>
+      )}
+    </Field>
   )
 }
 
 /** For a piece the package has: `motion` absent is as the package has it, null is none of its own. */
 export function MotionField({ row, motion, onChange }: { row: PieceRow, motion: Motion | null | undefined, onChange: (motion: Motion | null | undefined, key?: string) => void }) {
-  const now = motion === undefined ? row.motion ?? null : motion
   const reset = motion !== undefined && <Link onClick={() => onChange(undefined)}>{copy.reset}</Link>
   if (row.mixedParts) {
     return (
-      <Field name={copy.motion} aside={reset}>
+      <Field name={copy.motion} icon="motion" aside={reset}>
         <Segments
           name={copy.motion}
           value={motion === undefined ? 'keep' : 'none'}
@@ -47,26 +49,23 @@ export function MotionField({ row, motion, onChange }: { row: PieceRow, motion: 
       </Field>
     )
   }
-  const pick = (value: Pick) => {
-    // Picked as the package has it: no change.
-    if (value === (row.motion?.motion ?? 'none')) return motion === undefined ? undefined : onChange(undefined)
-    onChange(value === 'none' ? null : motionFor(row, value, motion ?? undefined))
-  }
   return (
-    <Field name={copy.motion} aside={reset}>
-      <Segments name={copy.motion} value={now?.motion ?? 'none'} choices={CHOICES} onPick={pick} />
-      {now && now.motion !== 'rigid' && <Springs motion={now} onChange={onChange} />}
-    </Field>
+    <Motions
+      row={row}
+      motion={motion === undefined ? row.motion ?? null : motion}
+      aside={reset}
+      onPick={value => {
+        // Picked as the package has it: no change.
+        if (value !== (row.motion?.motion ?? 'none')) return false
+        if (motion !== undefined) onChange(undefined)
+        return true
+      }}
+      onChange={onChange}
+    />
   )
 }
 
-/** For a piece added: it has a motion or none (its springs are set below, across the panel). */
-export function AddedMotion({ row, motion, onChange }: { row: PieceRow, motion: Motion | null, onChange: (motion: Motion | null) => void }) {
-  return (
-    <Field name={copy.motion}>
-      <Select name={copy.motion} value={motion?.motion ?? 'none'} onChange={value => onChange(value === 'none' ? null : motionFor(row, value as MotionKind, motion ?? undefined))}>
-        {CHOICES.map(choice => <option key={choice.value} value={choice.value}>{choice.name}</option>)}
-      </Select>
-    </Field>
-  )
+/** For a piece added: it has a motion or none. */
+export function AddedMotion({ row, motion, onChange }: { row: PieceRow, motion: Motion | null, onChange: (motion: Motion | null, key?: string) => void }) {
+  return <Motions row={row} motion={motion} onChange={(motion, key) => onChange(motion, key ?? 'motion')} />
 }

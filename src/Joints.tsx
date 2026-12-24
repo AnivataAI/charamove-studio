@@ -3,10 +3,9 @@
 // a joint the import put wrong (an elbow on the sleeve's edge) makes them move wrongly.
 
 import type { Point } from './skeleton'
-import { useRef, useState } from 'react'
-import { Button, Field, Link } from './controls'
+import { Fragment, useRef, useState } from 'react'
+import { Button, Link } from './controls'
 import { copy } from './copy'
-import { Icon } from './Icon'
 import { JOINTS } from './edits'
 
 /** Bones drawn between joints, so the skeleton reads as one. */
@@ -104,6 +103,9 @@ export function JointsOverlay({ size, at, moved, marked, onMark, onMove }: {
   )
 }
 
+/** The joints as they go in pairs: one of each side, or one alone. */
+const PAIRS = [...new Set(JOINTS.map(name => name.replace(/[LR]$/, '')))].map(part => ({ part, names: JOINTS.filter(name => name.replace(/[LR]$/, '') === part) }))
+
 /** Every joint, beside the figure: which were moved, and those not found. */
 export function JointsPanel({ found, moved, marked, onMark, onPlace, onRestore, onDone }: {
   /** The joints the package's skeleton has. */
@@ -115,37 +117,30 @@ export function JointsPanel({ found, moved, marked, onMark, onPlace, onRestore, 
   onRestore: (name: string) => void
   onDone: () => void
 }) {
-  // Those moved first: they are what one comes back to.
-  const there = JOINTS.filter(name => found[name] || moved[name]).sort((a, b) => Number(b in moved) - Number(a in moved))
-  const missing = JOINTS.filter(name => !found[name] && !moved[name])
   return (
     <>
-      <header><div><h2>{copy.joint}</h2></div><p className="hint">{copy.jointHow}</p></header>
+      <header><h2>{copy.joint}</h2></header>
       <div className="panel-body">
-        {there.length > 0 && (
-          <ul className="joint-list">
-            {there.map(name => (
-              <li key={name} className={name === marked ? 'row chosen joint-row' : 'row joint-row'} onPointerEnter={() => onMark(name)} onPointerLeave={() => onMark(null)}>
-                <span className="name">{copy.jointName(name)}</span>
-                {moved[name]
-                  ? <Link onClick={() => onRestore(name)}>{found[name] ? copy.jointRestore : copy.jointDrop}</Link>
-                  : <span className="hint">{copy.jointFound}</span>}
-              </li>
-            ))}
-          </ul>
-        )}
-        {missing.length > 0 && (
-          <Field name={copy.jointMissing} aside={copy.jointMissingHow}>
-            <div className="strips">
-              {missing.map(name => (
-                <button key={name} type="button" className="row" onClick={() => onPlace(name)}>
-                  <span className="name">{copy.jointName(name)}</span>
-                  <span className="add" aria-hidden><Icon name="add" /></span>
-                </button>
+        <p className="hint">{copy.jointHow}</p>
+        <div className="joint-table">
+          <span />
+          <span className="hint">{copy.hands.L}</span>
+          <span className="hint">{copy.hands.R}</span>
+          {PAIRS.map(({ part, names }) => (
+            <Fragment key={part}>
+              <span>{copy.jointPart(part)}</span>
+              {names.map(name => (
+                <div key={name} className={`${names.length === 1 ? 'joint-cell alone' : 'joint-cell'}${name === marked ? ' marked' : ''}`} onPointerEnter={() => onMark(name)} onPointerLeave={() => onMark(null)}>
+                  {moved[name]
+                    ? <Link name={copy.setTo(copy.jointName(name), found[name] ? copy.jointRestore : copy.jointDrop)} onClick={() => onRestore(name)}>{found[name] ? copy.jointRestore : copy.jointDrop}</Link>
+                    : found[name]
+                      ? <span className="hint">{copy.jointFound}</span>
+                      : <Button name={copy.setTo(copy.jointName(name), copy.jointPlace)} onClick={() => onPlace(name)}>{copy.jointPlace}</Button>}
+                </div>
               ))}
-            </div>
-          </Field>
-        )}
+            </Fragment>
+          ))}
+        </div>
       </div>
       <footer><Button main wide enter onClick={onDone}>{copy.done}</Button></footer>
     </>

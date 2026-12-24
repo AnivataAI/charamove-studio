@@ -135,6 +135,14 @@ input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; marg
 .field > .title { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 20px; font-size: 13px; }
 .field > .title b { font-weight: 600; }
 .field > .title span { color: var(--dim); }
+.field > .title svg { color: var(--dim); }
+.field > .title svg + b { flex: 1; margin-left: -2px; }
+.field > .title .link { color: var(--change); }
+.field.inline { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 12px; min-height: 32px; }
+.field.inline > .title { flex: 1 0 auto; justify-content: flex-start; }
+.field.inline > :is(.select, .input) { flex: 0 1 168px; width: 168px; min-width: 0; }
+.lines { display: flex; flex-direction: column; gap: 8px; }
+.note.with-button { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 6px 6px 12px; }
 
 /* Rows and lists of them */
 .row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 3px 8px 3px 3px; border: 1px solid transparent; border-radius: 8px; background: transparent; text-align: start; transition: background-color 0.12s; }
@@ -193,6 +201,8 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .tip.end { right: 0; top: calc(100% + 8px); }
 .tip.start { left: 0; top: calc(100% + 8px); }
 .tip.middle { left: 50%; top: calc(100% + 8px); transform: translateX(-50%); }
+.tip.above { left: 50%; bottom: calc(100% + 8px); transform: translateX(-50%); }
+button[aria-expanded="true"] > .tip { display: none; }
 .tip.beside { left: calc(100% + 12px); top: calc(50% - 16px); }
 
 /* The window */
@@ -229,7 +239,7 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 /* Cut off at the waist, a figure goes on past the stage's foot, so its cut edge is not seen as it sways. */
 .figure-area { position: absolute; inset: 16px 16px -40px 88px; display: flex; align-items: flex-end; justify-content: center; }
 /* A figure that stands on the ground stays clear of the bar below. */
-.figure-area.stands { bottom: 64px; align-items: center; }
+.figure-area.stands { bottom: 88px; align-items: center; }
 .figure-canvas { display: block; }
 .stage-overlay { position: absolute; }
 .stage-overlay.marks { pointer-events: none; }
@@ -245,31 +255,38 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .tool > i { position: absolute; right: 5px; top: 5px; font-style: normal; font-size: 11px; font-weight: 400; color: var(--dim); }
 .stage-foot { position: absolute; z-index: 1; left: 16px; right: 16px; bottom: 16px; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
 .stage-foot > * { pointer-events: auto; }
-.stage-bar { display: flex; align-items: center; gap: 16px; width: max-content; max-width: 100%; min-height: 40px; padding: 0 16px; }
-.bench-open { flex: none; height: 28px; margin: 0 -8px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; white-space: nowrap; }
-.bench-open:hover { background: var(--hover); }
-.bench-open[aria-expanded="true"] { background: var(--tint); font-weight: 600; }
-.bench { display: flex; flex-direction: column; gap: 8px; width: 600px; max-width: 100%; padding: 12px 16px; }
-.bench-row { display: grid; grid-template-columns: 42px minmax(0, 1fr); align-items: center; gap: 12px; }
-.bench-row > span { font-size: 13px; color: var(--dim); }
-.bench-row.does-it { display: flex; flex-wrap: wrap; }
-.bench-hands { display: flex; align-items: flex-start; gap: 8px; }
-.bench-hands > .segments { flex: 1 1 0; min-width: 0; }
-.bench-hands > .segments:last-child { flex: 0 1 172px; }
-.bench-arm { display: flex; flex-wrap: wrap; gap: 0 24px; font-size: 13px; color: var(--dim); }
-.bench-arm > div { flex: 1 1 210px; display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; align-items: center; gap: 8px; min-height: 28px; }
-.bench-none { font-size: 13px; color: var(--dim); }
-/* Open, it is a drawer at the stage's foot, and the figure stands above it: what is looked over is not covered. */
-.stage:has(.bench) .stage-foot { left: 0; right: 0; bottom: 0; padding: 12px 16px; background: var(--panel); border-top: 1px solid var(--line); pointer-events: auto; }
-.stage:has(.bench) .bench { max-height: 48vh; overflow-y: auto; }
-.stage:has(.bench) .stage-foot > .float { padding: 0; background: none; box-shadow: none; }
-.stage:has(.bench) .figure-area { bottom: calc(var(--drawer) - 40px); }
-.stage:has(.bench) .figure-area.stands { bottom: calc(var(--drawer) + 16px); }
-.stage:has(.bench) .dock { top: calc((100% - var(--drawer)) / 2); }
-.stage-bar label { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 12px; white-space: nowrap; }
-.stage-bar .track { flex: 0 1 176px; width: 176px; min-width: 80px; }
-.stage-bar .hint { padding: 8px 0; line-height: 1.45; text-wrap: balance; }
-.stage-bar .bench-open + .hint { padding-left: 16px; background: linear-gradient(var(--line), var(--line)) left center / 1px 16px no-repeat; }
+/* What she is looked over with: words under their icons, as the tools have them. */
+.look-bar { display: flex; align-items: center; gap: 2px; max-width: 100%; padding: 4px; }
+.look { position: relative; flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-width: 44px; height: 48px; padding: 0 6px; border: 0; border-radius: 8px; background: transparent; white-space: nowrap; transition: background-color 0.12s; }
+.look:hover { background: var(--hover); }
+.look:active { background: var(--press); }
+.look:is([aria-expanded="true"], [aria-pressed="true"]) { background: var(--tint); }
+.look em { font-style: normal; font-size: 12px; line-height: 1; }
+.look-bar .track { flex: none; width: 112px; margin: 0 10px 0 4px; }
+.look-bar hr { flex: none; width: 1px; height: 32px; margin: 0 6px; border: 0; background: var(--line); }
+.look-bar.touring { gap: 12px; min-height: 56px; padding: 0 16px 0 12px; font-size: 13px; }
+.look-bar.touring b { min-width: 56px; font-weight: 600; text-align: center; white-space: nowrap; }
+.look-bar.touring .hint { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tour-way { flex: 0 1 160px; width: 160px; height: 4px; border-radius: 2px; background: var(--rail); overflow: hidden; }
+.tour-way i { display: block; height: 100%; background: var(--accent); }
+.look-pop { display: flex; flex-direction: column; gap: 8px; max-width: 100%; padding: 8px; }
+.look-pop .segments button { padding: 0 10px; }
+/* At the side, clear of the legs of one that stands, and of the tools. */
+.look-pop.head { align-self: flex-start; width: 264px; margin-left: 72px; }
+.head-pad { position: relative; height: 148px; border-radius: 8px; background: linear-gradient(var(--line), var(--line)) center / 84% 1px no-repeat, linear-gradient(var(--line), var(--line)) center / 1px 80% no-repeat, var(--well); touch-action: none; cursor: pointer; outline: none; }
+.head-pad:focus-visible { box-shadow: 0 0 0 2px var(--raised), 0 0 0 4px var(--signal); }
+.head-pad s { position: absolute; width: 4px; height: 4px; margin: -2px; border-radius: 50%; background: var(--tick); }
+.head-pad > i { position: absolute; width: 16px; height: 16px; margin: -8px; border-radius: 50%; background: #fff; box-shadow: var(--knob); }
+.head-pad span { position: absolute; font-size: 12px; line-height: 16px; color: var(--dim); pointer-events: none; }
+.head-pad .up { top: 1px; left: 53%; }
+.head-pad .down { bottom: 1px; left: 53%; }
+.head-pad .left { left: 6px; top: 54%; }
+.head-pad .right { right: 6px; top: 54%; }
+/* Something is set or changed: a dot in a corner. */
+.dot { position: absolute; right: 6px; top: 5px; width: 5px; height: 5px; border-radius: 50%; background: var(--ink); pointer-events: none; }
+.dot.change { background: var(--change); }
+.dot.good { background: var(--good); }
+.segments .dot { right: 3px; top: 3px; }
 .messages { grid-area: 2 / 2; z-index: 3; align-self: start; justify-self: center; display: flex; flex-direction: column; align-items: center; gap: 8px; max-width: min(560px, calc(100% - 32px)); margin-top: 16px; }
 .message { display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 4px 4px 4px 16px; font-size: 13px; overflow-wrap: anywhere; text-wrap: balance; user-select: text; -webkit-user-select: text; }
 .message::before { content: ""; flex: none; width: 8px; height: 8px; margin-right: -4px; border-radius: 50%; background: var(--tick); }
@@ -280,27 +297,58 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .panel[inert] { opacity: 0.6; }
 .panel > header { flex: none; padding: 12px 16px; }
 .panel > header > div { display: flex; align-items: center; justify-content: space-between; height: 32px; }
-.panel > header h2, .chosen-piece h2, .panel .then { font-size: 16px; }
+.panel > header h2, .panel .then { font-size: 16px; }
 .panel > header .mark { font-size: 13px; color: var(--change); }
 .panel > footer { flex: none; display: flex; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line); }
 .panel-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 16px; padding: 4px 16px 16px; overflow: auto; }
+.panel-body > * { flex: none; }
+.panel-body.alone { padding-top: 16px; }
 .panel-body > hr { width: 100%; height: 1px; margin: 0; border: 0; flex: none; background: var(--line); }
 .panel-body > .field > ul { margin: 0 -8px; }
-.pieces { flex: 1 1 140px; min-height: 140px; padding: 0 12px 8px; overflow: auto; }
-.pieces h3 { padding: 4px 4px 2px; font-weight: 400; }
-.pieces .note { margin: 8px 4px; }
-.chosen-piece { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 16px; padding: 12px 16px 16px; border-top: 1px solid var(--line); overflow: auto; }
-.chosen-piece > header { display: flex; align-items: center; gap: 12px; }
-.chosen-piece > header h2 { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+/* Her pieces in a strip at the side, and beside it all there is to change of the one chosen. */
+.pieces { flex: 1; min-height: 0; display: flex; }
+.piece-strip { flex: none; width: 68px; padding: 8px 4px; overflow: auto; border-right: 1px solid var(--line); scrollbar-width: none; }
+.piece-strip section + section { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
+.piece-strip h3 { padding: 0 0 2px 5px; font-size: 11px; font-weight: 400; line-height: 16px; color: var(--dim); }
+.tile { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; width: 100%; padding: 5px 0; border: 0; border-radius: 8px; background: transparent; transition: background-color 0.12s; }
+.tile + .tile { margin-top: 2px; }
+.tile:hover { background: var(--hover); }
+.tile[aria-pressed="true"] { background: var(--tint); }
+.tile:focus-visible { outline-offset: -2px; }
+.tile em { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; max-width: 58px; overflow: hidden; overflow-wrap: anywhere; font-style: normal; font-size: 11px; line-height: 13px; text-align: center; color: var(--dim); }
+.tile[aria-pressed="true"] em { color: var(--ink); }
+.tile .dot { right: 7px; width: 6px; height: 6px; }
+.tile.gone .picture { opacity: 0.35; }
+.tile.gone em { text-decoration: line-through; }
+.editor.panel-body { min-width: 0; gap: 18px; padding: 10px 12px 16px; }
+.editor > header { display: flex; align-items: center; gap: 12px; min-height: 32px; }
+.editor > header h2 { flex: 1; min-width: 0; font-size: 15px; overflow-wrap: anywhere; }
 /* A piece's name, that can be written over: a heading until it is pointed at. */
-.chosen-piece .input.title { flex: 1; min-width: 0; margin: 0 -8px; padding: 0 8px; border-color: transparent; background: transparent; font-size: 16px; font-weight: 600; text-overflow: ellipsis; }
-.chosen-piece .input.title:hover { border-color: var(--line); }
-.chosen-piece .input.title:focus { border-color: var(--signal); background: var(--raised); }
-.layers li { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 8px; padding: 4px 0; }
-.layers .name { flex: 1; min-width: 0; }
-.layers + .hint { margin-top: 4px; }
-.panel-body > .joint-list { margin: 0 -8px; }
-.joint-row { height: 36px; padding: 0 8px; }
+.editor .input.title { flex: 1; min-width: 0; margin-left: -8px; padding: 0 8px; border-color: transparent; background: transparent; font-size: 15px; font-weight: 600; text-overflow: ellipsis; }
+.editor .input.title:hover { border-color: var(--line); }
+.editor .input.title:focus { border-color: var(--signal); background: var(--raised); }
+.editor .slider { grid-template-columns: var(--slider-name, 28px) minmax(0, 1fr) 36px; gap: 10px; }
+.editor .tint { gap: 10px; }
+.editor .swatch { width: 16px; height: 16px; }
+.editor .segments button { padding: 0 6px; }
+.editor .springs { gap: 6px 10px; }
+.editor .tip { width: max-content; max-width: 190px; height: auto; min-height: 32px; padding: 6px 12px; line-height: 1.45; white-space: normal; text-align: start; }
+.redraw { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
+.redraw .button { height: 28px; padding: 0 9px; font-size: 13px; }
+.redraw .link { margin: 0; color: var(--change); }
+.redraw .tip.above { left: auto; right: 0; transform: none; }
+.panel-body > .field > .layers { display: flex; flex-direction: column; gap: 6px; margin: 0; }
+.layers .name { flex: 1; min-width: 0; font-size: 13px; color: var(--dim); }
+/* Changes that only a trial shows, whatever is open above. */
+.untried { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 16px; border-top: 1px solid var(--line); font-size: 13px; line-height: 1.45; color: var(--dim); }
+.untried .button { color: var(--ink); }
+.joint-table { display: grid; grid-template-columns: minmax(0, 1fr) 96px 96px; align-items: center; gap: 2px 8px; }
+.joint-table > .hint { text-align: center; }
+.joint-cell { display: flex; align-items: center; justify-content: center; min-height: 34px; border-radius: 8px; }
+.joint-cell.alone { grid-column: 2 / -1; }
+.joint-cell.marked { background: var(--tint); }
+.joint-cell .link { margin: 0; color: var(--change); }
+.joint-cell .button { width: 100%; height: 28px; padding: 0 6px; font-size: 13px; }
 .does { padding: 0 16px; }
 .does li { display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
 .does li > div { flex: 1; }
@@ -336,6 +384,7 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .anchor-cross { stroke: var(--signal); stroke-linecap: round; opacity: 0.8; }
 .anchor-point { fill: var(--signal); stroke: #fff; cursor: grab; pointer-events: all; touch-action: none; }
 .anchor-point.held { cursor: grabbing; fill: var(--change); }
+.arm-bones.faint { opacity: 0.55; }
 .anchor-point .anchor-reach { fill: transparent; stroke: none; }
 .arm-bones { overflow: hidden; }
 .arm-bones polyline { fill: none; stroke-linejoin: round; }
@@ -350,14 +399,21 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
   .top .shows, .top button[aria-pressed="true"] ~ h1 + .hint { display: none; }
   .top { grid-template-columns: minmax(0, 1fr) auto auto; gap: 12px; }
 }
-/* No room beside the slider for a word on what is shown: the bar would cover the figure. */
-@container (max-width: 520px) {
-  .stage-bar .bench-open + .hint { display: none; }
+/* The less room under the figure, the less of the bar: a shorter slider, then icons alone, then no slider. */
+@container (max-width: 660px) { .look-bar .track { width: 60px; margin: 0 6px 0 2px; } }
+@container (max-width: 560px) {
+  .look em { display: none; }
+  .look { min-width: 32px; height: 32px; }
+  .look .dot { right: 3px; top: 3px; }
 }
-/* Above the open drawer there is no height for the tools' names: their tips say them. */
-@media (max-height: 720px) {
-  .stage:has(.bench) .tool { width: 44px; height: 36px; font-size: 0; gap: 0; }
-  .stage:has(.bench) .tool > i { top: 2px; right: 3px; }
+@container (max-width: 520px) {
+  .look-bar .track { display: none; }
+  .look-bar hr { margin: 0 2px; }
+  .look { padding: 0 5px; }
+  /* Clear of the tools at the side. */
+  .stage-foot { align-items: flex-end; }
+  .tool { width: 40px; height: 40px; gap: 0; font-size: 0; }
+  .tool > i { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { transition: none !important; }

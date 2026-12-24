@@ -16,7 +16,7 @@ const DRAG_START = 3
 
 type Grip = 'hand' | 'elbow'
 
-export function ArmBones({ size, arms, hand, reach, holds, onDrag, onMove }: {
+export function ArmBones({ size, arms, hand, reach, holds, faint, onTake, onDrag, onMove }: {
   /** The package canvas's size. */
   size: { width: number, height: number }
   /** The arms of the figure on the stage. */
@@ -26,6 +26,10 @@ export function ArmBones({ size, arms, hand, reach, holds, onDrag, onMove }: {
   reach: Reach | undefined
   /** Where the package on the stage itself holds it. */
   holds: Reach | undefined
+  /** The other hand is the one being changed. */
+  faint: boolean
+  /** Told that it is taken hold of. */
+  onTake: () => void
   /** Told how it is dragged, before it is let go; null once it is. */
   onDrag: (reach: Partial<Reach> | null) => void
   onMove: (reach: Partial<Reach>) => void
@@ -85,6 +89,7 @@ export function ArmBones({ size, arms, hand, reach, holds, onDrag, onMove }: {
         event.stopPropagation()
         event.currentTarget.setPointerCapture(event.pointerId)
         drag.current = { client: [event.clientX, event.clientY], from, to: null }
+        onTake()
       }}
       onPointerMove={event => {
         const now = drag.current
@@ -108,7 +113,7 @@ export function ArmBones({ size, arms, hand, reach, holds, onDrag, onMove }: {
   )
 
   return (
-    <svg ref={svg} className="anchor arm-bones" viewBox={`0 0 ${size.width} ${size.height}`} preserveAspectRatio="none" style={{ visibility: 'hidden' }}>
+    <svg ref={svg} className={faint ? 'anchor arm-bones faint' : 'anchor arm-bones'} viewBox={`0 0 ${size.width} ${size.height}`} preserveAspectRatio="none" style={{ visibility: 'hidden' }}>
       {(['bone-edge', 'bone'] as const).map(line => [null, ...FINGERS].map((finger, index) => (
         <polyline key={`${line} ${index}`} className={line} strokeWidth={radius * (line === 'bone' ? 0.3 : 0.6) * (finger ? 0.7 : 1)} />
       )))}

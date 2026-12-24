@@ -1,0 +1,170 @@
+// The bar at the stage's foot: how she is held and lit while she is looked over. Nothing here changes
+// the figure. Each word opens a strip of choices above the bar; what is not as she stands has a dot.
+
+import type { PointerEvent } from 'react'
+import type { IconName } from './Icon'
+import type { Gestures, Head, Held } from './looking'
+import { useEffect, useRef } from 'react'
+import { Button, Segments, Tip, Track } from './controls'
+import { copy } from './copy'
+import { Icon } from './Icon'
+import { AT_REST, canGesture, FACES, GESTURES, handFor, HANDS, isAtRest, LIGHTS, MOUTHS } from './looking'
+import { handsSaid, headSaid, heldSaid } from './names'
+
+/** What of her a strip is open for. */
+export type Looked = 'head' | 'hand' | 'face' | 'mouth' | 'light'
+
+/** A slider let go this near its middle is at it. */
+const MIDDLE = 0.04
+
+export function LookBar({ held, gestures, stops, touring, open, onOpen, onHold, onShake, onTour, onStop }: {
+  held: Held
+  /** What her hands were drawn doing. */
+  gestures: Gestures
+  /** All there is to go through. */
+  stops: readonly Held[]
+  /** Which of them is shown, while they are gone through (./useTour.ts). */
+  touring: number | null
+  open: Looked | null
+  onOpen: (looked: Looked | null) => void
+  onHold: (held: Held) => void
+  onShake: () => void
+  onTour: () => void
+  onStop: () => void
+}) {
+  const foot = useRef<HTMLDivElement>(null)
+  const told = useRef(onOpen)
+  told.current = onOpen
+  // Pressed anywhere else, the strip is done with.
+  useEffect(() => {
+    if (!open) return
+    const press = (event: Event) => { if (event.target instanceof Node && !foot.current?.contains(event.target)) told.current(null) }
+    window.addEventListener('pointerdown', press, true)
+    return () => window.removeEventListener('pointerdown', press, true)
+  }, [open])
+
+  const hold = (next: Partial<Held>) => onHold({ ...held, ...next })
+  if (touring !== null) {
+    const at = Math.min(touring, stops.length - 1)
+    return (
+      <div className="stage-foot">
+        <div className="float look-bar touring">
+          <Button onClick={onStop}>{copy.tourStop}</Button>
+          <span className="tour-way"><i style={{ width: `${100 * (at + 1) / stops.length}%` }} /></span>
+          <b>{heldSaid({ ...stops[at], wind: false, light: 'off' })}</b>
+          <span className="hint">{at + 1} / {stops.length}</span>
+        </div>
+      </div>
+    )
+  }
+
+  const made = GESTURES.filter(gesture => handFor(gestures, gesture, 'both'))
+  const chips: { looked: Looked, name: string, value: string | null }[] = [
+    // One drawn with no gestures has no hands to raise.
+    ...(made.length > 1 ? [{ looked: 'hand' as const, name: copy.gestureName, value: handsSaid(held) }] : []),
+    { looked: 'face', name: copy.faceName, value: held.face === 'rest' ? null : copy.faces[held.face] },
+    { looked: 'mouth', name: copy.mouthName, value: held.mouth === 'rest' ? null : held.mouth.toUpperCase() },
+    { looked: 'light', name: copy.lightName, value: held.light === 'off' ? null : copy.lights[held.light] },
+  ]
+  const chip = ({ looked, name, value }: typeof chips[number]) => (
+    <Act key={looked} icon={looked} name={name} value={value} open={open === looked} onClick={() => onOpen(open === looked ? null : looked)} />
+  )
+  return (
+    <div className="stage-foot" ref={foot}>
+      {open === 'head' && (
+        <div className="float look-pop head" role="group" aria-label={copy.turn}>
+          <HeadPad head={held} onTurn={hold} />
+          <div className="slider ends"><span>{copy.tilt}</span><Track name={copy.tilt} min={-1} max={1} step={0.01} middle value={held.headRoll} onChange={value => hold({ headRoll: settled(value) })} /></div>
+        </div>
+      )}
+      {open === 'hand' && (
+        <div className="float look-pop">
+          {/* One the chosen hand was not drawn with is made with the hand that was. */}
+          <Segments name={copy.gestureName} value={held.gesture} choices={made.map(value => ({ value, name: copy.gestures[value] }))} onPick={gesture => hold({ gesture, hand: handFor(gestures, gesture, held.hand) ?? held.hand })} />
+          {held.gesture !== 'rest' && <Segments name={copy.handName} value={held.hand} choices={HANDS.map(value => ({ value, name: copy.hands[value], disabled: !canGesture(gestures, held.gesture, value) }))} onPick={hand => hold({ hand })} />}
+        </div>
+      )}
+      {open === 'face' && <div className="float look-pop"><Segments name={copy.faceName} value={held.face} choices={FACES.map(value => ({ value, name: copy.faces[value] }))} onPick={face => hold({ face })} /></div>}
+      {open === 'mouth' && <div className="float look-pop"><Segments name={copy.mouthName} value={held.mouth} choices={MOUTHS.map(value => ({ value, name: value === 'rest' ? copy.mouthRest : value.toUpperCase() }))} onPick={mouth => hold({ mouth })} /></div>}
+      {open === 'light' && <div className="float look-pop"><Segments name={copy.lightName} value={held.light} choices={LIGHTS.map(value => ({ value, name: copy.lights[value] }))} onPick={light => hold({ light })} /></div>}
+      <div className="float look-bar" role="toolbar" aria-label={copy.looking}>
+        {chip({ looked: 'head', name: copy.turn, value: headSaid(held) })}
+        <Track name={copy.turn} min={-1} max={1} step={0.01} middle value={held.headYaw} onChange={value => hold({ headYaw: settled(value) })} />
+        {chips.map(chip)}
+        <Act icon="wind" name={copy.wind} value={held.wind ? copy.on : null} pressed={held.wind} onClick={() => hold({ wind: !held.wind })} />
+        <hr />
+        <Act icon="shake" name={copy.shake} tip={copy.shakeTip} onClick={onShake} />
+        <Act icon="tour" name={copy.tour} tip={copy.tourTip} onClick={onTour} />
+        <Act icon="rest" name={copy.benchRest} disabled={isAtRest(held)} onClick={() => onHold(AT_REST)} />
+      </div>
+    </div>
+  )
+}
+
+const settled = (value: number) => (Math.abs(value) < MIDDLE ? 0 : value)
+
+/** A word under its icon; `value`: what it is set to, when that is not how she stands. */
+function Act({ icon, name, tip, value = null, open, pressed, disabled, onClick }: { icon: IconName, name: string, tip?: string, value?: string | null, open?: boolean, pressed?: boolean, disabled?: boolean, onClick: () => void }) {
+  const said = value === null ? name : copy.setTo(name, value)
+  return (
+    <button type="button" className="look" aria-label={said} aria-expanded={open} aria-pressed={pressed} disabled={disabled} onClick={onClick}>
+      <Icon name={icon} />
+      <em>{name}</em>
+      {value !== null && <i className="dot" />}
+      <Tip text={tip ?? said} at="above" />
+    </button>
+  )
+}
+
+/** Turned this near straight, or as far as it goes, the head is so. */
+const NEAR = 0.14
+const near = (value: number) => {
+  const inside = Math.max(-1, Math.min(1, value))
+  return [-1, 0, 1].find(stop => Math.abs(inside - stop) < NEAR) ?? Math.round(inside * 100) / 100
+}
+/** How far of the pad's half the head goes, across and down. */
+const ACROSS = 0.84
+const DOWN = 0.8
+
+/** The head turned and lifted at once: a point dragged on a pad, or moved with the arrow keys. */
+function HeadPad({ head, onTurn }: { head: Head, onTurn: (head: Partial<Head>) => void }) {
+  const turn = (event: PointerEvent<HTMLElement>) => {
+    const { left, top, width, height } = event.currentTarget.getBoundingClientRect()
+    onTurn({ headYaw: near(((event.clientX - left) / width * 2 - 1) / ACROSS), headPitch: near((1 - (event.clientY - top) / height * 2) / DOWN) })
+  }
+  const at = (x: number, y: number) => ({ left: `${50 + 50 * ACROSS * x}%`, top: `${50 - 50 * DOWN * y}%` })
+  return (
+    <div
+      className="head-pad"
+      role="slider"
+      tabIndex={0}
+      aria-label={copy.headPad}
+      aria-valuemin={-1}
+      aria-valuemax={1}
+      aria-valuenow={head.headYaw}
+      aria-valuetext={headSaid(head) ?? copy.mouthRest}
+      onPointerDown={event => {
+        if (event.button !== 0) return
+        event.currentTarget.setPointerCapture(event.pointerId)
+        turn(event)
+      }}
+      onPointerMove={event => { if (event.currentTarget.hasPointerCapture(event.pointerId)) turn(event) }}
+      onKeyDown={event => {
+        const by = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] } as Record<string, [number, number]>)[event.key]
+        if (!by || event.metaKey || event.ctrlKey || event.altKey) return
+        event.preventDefault()
+        // Not the studio's: there they choose a piece.
+        event.stopPropagation()
+        const step = (value: number, way: number) => Math.max(-1, Math.min(1, Math.round((value + way * 0.2) * 100) / 100))
+        onTurn({ headYaw: step(head.headYaw, by[0]), headPitch: step(head.headPitch, by[1]) })
+      }}
+    >
+      {[-1, 0, 1].flatMap(y => [-1, 0, 1].map(x => <s key={`${x} ${y}`} style={at(x, y)} />))}
+      <span className="up">{copy.poses['pitch-up']}</span>
+      <span className="down">{copy.poses['pitch-down']}</span>
+      <span className="left">{copy.leftward}</span>
+      <span className="right">{copy.rightward}</span>
+      <i style={at(head.headYaw, head.headPitch)} />
+    </div>
+  )
+}

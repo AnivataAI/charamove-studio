@@ -19,12 +19,14 @@ export function Caps({ command }: { command: Named }) {
 }
 
 /** Shown when the pointer rests on what it is in, or the keyboard comes to it. */
-export function Tip({ text, command, at = 'end' }: { text: string, command?: Named, at?: 'end' | 'start' | 'middle' | 'beside' }) {
+export function Tip({ text, command, at = 'end' }: { text: string, command?: Named, at?: 'end' | 'start' | 'middle' | 'beside' | 'above' }) {
   return <span className={`tip ${at}`} role="tooltip">{text}{command && <Caps command={command} />}</span>
 }
 
-export function Button({ children, main, quiet, busy, wide, disabled, tip, command, enter, tipAt, onClick }: {
+export function Button({ children, name, main, quiet, busy, wide, disabled, tip, command, enter, tipAt, onClick }: {
   children: ReactNode
+  /** What it is called, when its words alone do not say what it is for. */
+  name?: string
   /** The screen's one main action. */
   main?: boolean
   quiet?: boolean
@@ -35,11 +37,11 @@ export function Button({ children, main, quiet, busy, wide, disabled, tip, comma
   command?: Named
   /** Return does it too: said on the button itself. */
   enter?: boolean
-  tipAt?: 'end' | 'start' | 'middle'
+  tipAt?: 'end' | 'start' | 'middle' | 'above'
   onClick: () => void
 }) {
   return (
-    <button type="button" className={`button${main ? ' main' : ''}${quiet ? ' quiet' : ''}${wide ? ' wide' : ''}`} disabled={disabled || busy} aria-busy={busy} onClick={onClick}>
+    <button type="button" className={`button${main ? ' main' : ''}${quiet ? ' quiet' : ''}${wide ? ' wide' : ''}`} aria-label={name} disabled={disabled || busy} aria-busy={busy} onClick={onClick}>
       {busy && <span className="spin" aria-hidden />}
       {children}
       {enter && !busy && <span className="return" aria-hidden>{keyCaps('done', mac)}</span>}
@@ -65,8 +67,8 @@ export function IconButton({ icon, name, command, disabled, pressed, tipAt, onCl
   )
 }
 
-export function Link({ children, disabled, onClick }: { children: ReactNode, disabled?: boolean, onClick: () => void }) {
-  return <button type="button" className="link" disabled={disabled} onClick={onClick}>{children}</button>
+export function Link({ children, name, disabled, onClick }: { children: ReactNode, name?: string, disabled?: boolean, onClick: () => void }) {
+  return <button type="button" className="link" aria-label={name} disabled={disabled} onClick={onClick}>{children}</button>
 }
 
 export interface Choice<T extends string> {
@@ -76,6 +78,8 @@ export interface Choice<T extends string> {
   command?: Named
   disabled?: boolean
   busy?: boolean
+  /** Something is changed in it: a dot, and this said. */
+  changed?: string
 }
 
 /** A segment's padding, both sides, as studio.css gives it. */
@@ -114,6 +118,7 @@ export function Segments<T extends string>({ name, value, choices, onPick }: { n
             {choice.busy && <span className="spin" aria-hidden />}
             {choice.name}
           </span>
+          {choice.changed && <i className="dot change" role="img" aria-label={choice.changed} />}
           {choice.tip && <Tip text={choice.tip} command={choice.command} at="middle" />}
         </button>
       ))}
@@ -202,11 +207,11 @@ export function Select({ name, value, onChange, children }: { name: string, valu
   )
 }
 
-/** A labelled part of a panel; `aside`: a word or a link at its right. */
-export function Field({ name, aside, children }: { name: string, aside?: ReactNode, children: ReactNode }) {
+/** A labelled part of a panel; `aside`: a word or a link at its right. `inline`: what it holds goes on the line of its name. */
+export function Field({ name, icon, inline, aside, children }: { name: string, icon?: IconName, inline?: boolean, aside?: ReactNode, children: ReactNode }) {
   return (
-    <div className="field">
-      <div className="title"><b>{name}</b>{typeof aside === 'string' ? <span>{aside}</span> : aside}</div>
+    <div className={inline ? 'field inline' : 'field'}>
+      <div className="title">{icon && <Icon name={icon} size={16} />}<b>{name}</b>{typeof aside === 'string' ? <span>{aside}</span> : aside}</div>
       {children}
     </div>
   )
