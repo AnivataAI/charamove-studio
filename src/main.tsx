@@ -1,8 +1,8 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { App } from './App'
 import { devHost } from './devHost'
 import { desktopHost } from './host'
+import { Shell } from './Shell'
 import { desktop, mac } from './system'
 import './studio.css'
 
@@ -12,6 +12,6 @@ document.documentElement.classList.toggle('mac', desktop && mac)
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App host={host} />
+    <Shell host={host} />
   </StrictMode>,
 )

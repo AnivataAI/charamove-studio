@@ -1,0 +1,36 @@
+// From when on two states of a film differ in how she moves.
+
+import type { Film, Segment } from './document.ts'
+import { endOf } from './document.ts'
+import { fadesOf } from './sample.ts'
+
+/** How far before its segment a change may be seen: what is asked for ahead, and the one before that passes into it. */
+const BEFORE = 0.6
+/** The mouth takes over from the face so long before it is heard, its lead and shift with it. */
+const MOUTH_BEFORE = 1.3
+
+/** Since when (seconds) she moves otherwise in `after` than in `before`; Infinity for never. */
+export function changedFrom(before: Film, after: Film): number {
+  if (before.seed !== after.seed || before.mouthShift !== after.mouthShift) return 0
+  let from = before.seconds === after.seconds ? Infinity : Math.min(before.seconds, after.seconds)
+  if (before.segments === after.segments) return from
+  const hers = ({ row }: Segment) => row === 'her' || row === 'mouth'
+  const was = new Map(before.segments.filter(hers).map(segment => [segment.id, segment]))
+  const lanes = [before, after].map(film => film.segments.filter(hers))
+  const see = (segment: Segment) => {
+    let earliest = segment.start
+    // One that is held, or ends right before it, passes into it.
+    for (const lane of lanes) for (const each of lane) if (each.part === segment.part && each.row === segment.row && each.start < segment.start && endOf(each) >= segment.start - 0.2) earliest = Math.min(earliest, Math.max(each.start, endOf(each) - (each.row === 'her' ? fadesOf(each)[1] : 1)))
+    from = Math.min(from, Math.max(0, earliest - (segment.row === 'mouth' ? MOUTH_BEFORE : BEFORE) - (segment.kind === 'blink' ? 1.2 : 0)))
+  }
+  for (const segment of after.segments) {
+    if (!hers(segment)) continue
+    const old = was.get(segment.id)
+    was.delete(segment.id)
+    if (old === segment || JSON.stringify(old) === JSON.stringify(segment)) continue
+    see(segment)
+    if (old) see(old)
+  }
+  for (const segment of was.values()) see(segment)
+  return from
+}

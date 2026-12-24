@@ -246,6 +246,14 @@ impl Library {
         self.store("site", manifest_bytes, atlas, &manifest).map(drop)
     }
 
+    /// Keeps package `id`, here only for a figure of the site's, for good.
+    pub fn keep_for_good(&self, id: &str) -> Result<(), String> {
+        let manifest = self.package_file(id, MANIFEST)?;
+        let atlas = self.package_file(id, ATLAS)?;
+        let value = check_package(&manifest, &atlas)?;
+        self.store("packages", &manifest, &atlas, &value).map(drop)
+    }
+
     pub fn has_image(&self, hash: &str) -> bool {
         is_package_id(hash) && self.root.join("images").join(format!("{hash}.png")).is_file()
     }
@@ -782,7 +790,7 @@ fn png_of(picture: &image::RgbaImage) -> Result<Vec<u8>, String> {
 }
 
 /// A name no other write in flight has: the process, the time and a counter.
-fn unique() -> String {
+pub(crate) fn unique() -> String {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |time| time.as_nanos());
@@ -811,7 +819,7 @@ fn edit_refused(error: EditError) -> String {
 }
 
 /// Writes `bytes` to `path` and waits until they are on disk.
-fn write_synced(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub(crate) fn write_synced(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let mut file = fs::File::create(path)?;
     std::io::Write::write_all(&mut file, bytes)?;
     file.sync_all()
@@ -974,6 +982,23 @@ pub(crate) mod tests {
         assert!(library.use_version(&figure.key, &"0".repeat(64)).is_err());
         let reopened = Library::open(home.path().join("library")).unwrap();
         assert!(reopened.manifest(&tried.id).is_ok(), "the saved one is kept for good");
+    }
+
+    #[test]
+    fn a_package_of_the_sites_is_kept_for_good() {
+        let dir = tempfile::tempdir().unwrap();
+        package(&dir.path().join("in"));
+        let read = |file: &str| fs::read(dir.path().join("in").join(file)).unwrap();
+        let (manifest, atlas) = (read(MANIFEST), read(ATLAS));
+        let id = package_id(&atlas, &serde_json::from_slice(&manifest).unwrap());
+        let root = dir.path().join("library");
+        let library = Library::open(root.clone()).unwrap();
+        library.keep_from_site(&id, &manifest, &atlas).unwrap();
+        library.keep_for_good(&id).unwrap();
+        library.keep_for_good(&id).unwrap();
+        // What is only there for the site is gone when the studio is opened again.
+        assert_eq!(Library::open(root).unwrap().manifest(&id).unwrap(), manifest);
+        assert!(library.keep_for_good(&"0".repeat(64)).is_err());
     }
 
     #[test]

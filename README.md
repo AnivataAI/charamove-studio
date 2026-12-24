@@ -1,13 +1,13 @@
 # Myriad Figure Studio
 
-A desktop app for editing Myriad figures on your own computer. You open a figure package, change its pieces, and save it as a new package any Myriad player can draw.
+A desktop app for editing Myriad figures on your own computer, and for making short films with them. You open a figure package, change its pieces, and save it as a new package any Myriad player can draw; or you give her a voice and words, have her move and her mouth follow, and export an MP4.
 
 Private. It depends on two public parts of the player repository, both MIT:
 
 - the player (`player/`, a submodule pinned to a commit), built from source, for drawing and previewing;
 - the edit program `myriad-figure-edit`, a git dependency pinned to the same commit, for saving.
 
-## What it does
+## What it does with a figure
 
 - **Open** a package folder (`manifest.json` + `atlas.png`), for example one exported from the site, with *Open…* or by dropping the folder on the window. It is kept in the app's library, which is the list on the left. A package that was already edited somewhere else (it carries `editBase`) can be edited here only when the package it was made from has been opened here too; otherwise it can be looked at and exported.
 - **Rename** a figure on this computer or **take it off the list**, with the ⋯ beside it. Nothing of it is removed: it is put back, with its versions and any changes not saved, from the end of the list or by opening its package again.
@@ -29,12 +29,27 @@ Private. It depends on two public parts of the player repository, both MIT:
 - **Connect a site**: on the site, on her page in System Configuration under *Figure Studio*, the owner makes a connection code; pasted here, her figures there (the bust she wears, every full-body set) are listed on the left and opened like any other. *Save to site* sends the changes, not a package; the site makes the package with its own edit program and it is in use there at once. Its versions are the site's. A figure changed on the site since the draft was made is not saved over unasked: it is shown as it is now, with the changes still on it and that said. Changes the site's version does not take yet are named before anything is sent. A code edits her figure and nothing else, and is removed on the site or by disconnecting here; when the site cannot be told, that is said.
 - Every key is listed in a sheet (⌘/). In Chinese, Japanese and English, following the system.
 
+## What it does with a film
+
+The switch at the top left goes between *Figure* and *Animation*.
+
+- **Put in** a figure (a version stays the one the film was made with; one of a connected site's is copied to this computer), a voice, its words or an LRC, a backing and a picture behind her. They are copied into the app's folder.
+- **First draft**: moves of her head, body, face, eyes and hands by the voice's phrases and loudness, and the mouth by the words. Japanese is read by a dictionary, Chinese by pinyin, English by a pronouncing dictionary; a reading that is wrong is corrected beside the words. Without words the mouth goes by the sound alone. No model is used and nothing is downloaded.
+- **Timeline**: only segments, no keyframes. Drag one to another time or by its ends, split it, delete it; on the right are what it is, how far it goes and how it comes and goes. What was changed by hand is kept when the draft is made again.
+- **Export** an MP4 (H.264 and AAC; 24, 30 or 60 frames a second; wide, tall or square). What is exported is computed frame by frame from the same steps as what is looked at.
+- **Let an AI help**: an AI's program the user has (Claude, Codex, Cursor) starts this app with `--mcp` and is given eleven tools: it reads the film, looks at frames, changes the timeline, puts in media, drafts, exports, and undoes what it did itself. What the user changed since it last looked is not changed over. It cannot delete films or figures, nor save to a site. The user pastes one setting into that program, sees when one is connected, and can cut it off.
+
 Nothing needs an account, and only a connected site needs the network.
 
 ## How it is built
 
 - `src/`: the page (React + TypeScript). It reaches the shell only through `StudioHost` (`src/host.ts`), so the same page can sit on another host later, such as the site. `src/edits.ts` is the panel's logic as plain data (rows, draft, record, preview), with tests beside it.
-- `src-tauri/`: the shell (Tauri 2, Rust). `library.rs` keeps the packages and figures on disk; `package_id.rs` names packages; `site.rs` is the one place that talks to a site. Its key is in the system's key store, its address in `site.json`; what is fetched of its figures is emptied each time the app starts.
+- `src-tauri/`: the shell (Tauri 2, Rust). `library.rs` keeps the packages and figures on disk; `package_id.rs` names packages; `site.rs` is the one place that talks to a site. Its key is in the system's key store, its address in `site.json`; what is fetched of its figures is emptied each time the app starts. `animations.rs` keeps the films, `readings.rs` reads Japanese, `mcp.rs` is the program an AI's program starts (its tools are in `tools.json`) and `bridge.rs` the window's end of it: a socket only this user can open, no port.
+- `src/animate/`: the animation workspace. `document.ts` is a film as plain data and `commands.ts` every change to it, whoever makes it; `figureRun.ts` moves her in steps of 1/60 s; `align.ts` finds when each sound of the words is heard; `agent.ts` does what an AI asks.
+
+The first build of the shell downloads the Japanese dictionary it carries.
+
+Parts by others, besides the frameworks: Mediabunny (MPL-2.0), pinyin-pro (MIT), the CMU Pronouncing Dictionary (its own BSD-like licence; packed under ISC), jpreprocess with the NAIST Japanese dictionary (BSD-3-Clause). Their notices have to go along when the app is given to others.
 
 ### Package names
 

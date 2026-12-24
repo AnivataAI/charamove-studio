@@ -7,6 +7,7 @@ export type Command =
   | 'left' | 'right' | 'both' | 'keys'
   | 'previous' | 'next' | 'erase' | 'smaller' | 'larger'
   | 'closer' | 'farther' | 'whole'
+  | 'play' | 'split'
   | 'nudge'
 
 /** What each command's keys are; `mod` is ⌘ on a Mac and Ctrl elsewhere. */
@@ -36,6 +37,8 @@ export const KEYS: Record<Exclude<Command, 'nudge'>, { key: string, mod?: true, 
   closer: { key: '+', mod: true },
   farther: { key: '-', mod: true },
   whole: { key: '0', mod: true },
+  play: { key: ' ' },
+  split: { key: 's' },
 }
 
 export interface KeyPress {
@@ -78,7 +81,7 @@ export function isPlain(command: Command): boolean {
   return command === 'nudge' || !KEYS[command].mod
 }
 
-const NAMES: Record<string, string> = { Backspace: '⌫', Enter: '⏎', Escape: 'esc', ArrowUp: '↑', ArrowDown: '↓' }
+const NAMES: Record<string, string> = { Backspace: '⌫', Enter: '⏎', Escape: 'esc', ArrowUp: '↑', ArrowDown: '↓', ' ': 'Space' }
 
 /** How a command's keys are written, each a key cap. */
 export function keyCaps(command: Exclude<Command, 'nudge'>, mac: boolean): string[] {

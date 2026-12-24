@@ -3,7 +3,7 @@
 // atlas.png) and the pictures under its images/, read only. Saving needs the edit program, which
 // only the desktop shell runs.
 
-import type { Figure, SiteShown, StudioHost } from './host'
+import type { AgentAnswer, AgentsPresent, Figure, MediaKept, SiteShown, StudioHost } from './host'
 
 /** Whether the page was told to connect: to a stand-in that has the first package on it. */
 let connected = false
@@ -20,6 +20,13 @@ const made = new Map<string, Blob>()
 
 /** What figures were renamed or taken off the list, for as long as the page is open. */
 const told = new Map<string, Partial<Figure>>()
+
+/** Films and what was taken in for them, for as long as the page is open. */
+const films = new Map<string, { film: { id: string, name: string }, changed: number }>()
+const media = new Map<string, ArrayBuffer>()
+const asked = new Map<number, (answer: AgentAnswer) => void>()
+let agents: AgentsPresent = { clients: [], cut: false }
+let file: { name: string, pieces: [number, Uint8Array][] } = { name: '', pieces: [] }
 
 async function picture(hash: string): Promise<Blob> {
   return made.get(hash) ?? (await fetch(`${ROOT}/images/${hash}.png`)).blob()
@@ -85,5 +92,54 @@ export const devHost: StudioHost = {
     context.drawImage(bitmap, 0, 0)
     return { width: bitmap.width, height: bitmap.height, pixels: context.getImageData(0, 0, bitmap.width, bitmap.height).data }
   },
+  films: async () => [...films.values()].map(({ film, changed }) => ({ id: film.id, name: film.name, changed })).sort((a, b) => b.changed - a.changed),
+  readFilm: async id => JSON.parse(JSON.stringify(films.get(id)?.film)),
+  writeFilm: async film => { films.set(film.id, { film: JSON.parse(JSON.stringify(film)), changed: Date.now() }) },
+  // A URL here, where the desktop has a path.
+  importMedia: async path => {
+    const bytes = await (await fetch(path)).arrayBuffer()
+    const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(byte => byte.toString(16).padStart(2, '0')).join('')
+    const name = decodeURIComponent(path.split(/[\\/]/).pop()!)
+    const ext = name.split('.').pop()!.toLowerCase()
+    media.set(hash, bytes)
+    return { hash, ext, name, kind: ['png', 'jpg', 'jpeg', 'webp'].includes(ext) ? 'picture' : 'sound', bytes: bytes.byteLength } satisfies MediaKept
+  },
+  mediaBytes: async hash => media.get(hash)!.slice(0),
+  // The dictionary is the shell's: kanji are passed over here.
+  readings: async lines => lines,
+  keepPackage: async () => {},
+  // Written in memory, to be looked at as the last one made.
+  beginFile: async (_dir, name, ext) => {
+    file = { name: `${name}.${ext}`, pieces: [] }
+    return 'file'
+  },
+  writeFile: async (_session, at, bytes) => { file.pieces.push([at, bytes.slice()]) },
+  endFile: async (_session, keep) => {
+    if (!keep) return null
+    const whole = new Uint8Array(Math.max(0, ...file.pieces.map(([at, bytes]) => at + bytes.length)))
+    for (const [at, bytes] of file.pieces) whole.set(bytes, at)
+    ;(globalThis as { madeFile?: Blob }).madeFile = new Blob([whole])
+    return file.name
+  },
+  filmsFolder: async () => '/films',
+  // An AI's calls come from the page's console here: `await askStudio('get_project', {})`.
+  agents: async ({ onCall, onPresent }) => {
+    let count = 0
+    Object.assign(globalThis, {
+      askStudio: (tool: string, args: Record<string, unknown> = {}, client = 'claude-code') => new Promise<AgentAnswer>(resolve => {
+        onPresent(agents = { clients: [client], cut: agents.cut })
+        const call = ++count
+        asked.set(call, resolve)
+        onCall({ call, client, from: [...client].reduce((sum, one) => sum + one.charCodeAt(0), 0), tool, args })
+      }),
+    })
+    return agents
+  },
+  answerAgent: async (call, answer) => {
+    asked.get(call)?.(answer)
+    asked.delete(call)
+  },
+  cutAgents: async cut => (agents = { clients: [], cut }),
+  agentProgram: async () => '/Applications/Myriad Figure Studio.app/Contents/MacOS/myriad-figure-studio',
   onDropped: () => () => {},
 }

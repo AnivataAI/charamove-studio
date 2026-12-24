@@ -1,0 +1,230 @@
+// A film: a figure, what is heard and what stands behind her, and what she does when, as data.
+// What she does is segments on fixed rows, their times in seconds; there are no key frames. It is
+// kept as one file (animation.json, src-tauri/src/animations.rs): a newer format is refused there,
+// and what this one does not know of its own format is carried through as it was read.
+
+import { LIGHTS } from '../looking.ts'
+import { MOUTH_SHAPES } from './mouthShapes.ts'
+
+export const FORMAT = 'myriad-animation'
+export const VERSION = 1
+
+/** The rows of the timeline, top to bottom. */
+export const ROWS = ['her', 'mouth', 'backdrop', 'sound'] as const
+export type Row = (typeof ROWS)[number]
+
+/** What of her a segment moves: those of different parts go on at once, those of one part pass into each other. */
+export const PARTS = ['head', 'body', 'face', 'gaze', 'gesture', 'light'] as const
+export type Part = (typeof PARTS)[number]
+
+/** What each part can do. */
+export const KINDS = {
+  head: ['turn-left', 'turn-right', 'up', 'down', 'up-left', 'up-right', 'down-left', 'down-right', 'tilt-left', 'tilt-right', 'nod', 'shake'],
+  body: ['lean-left', 'lean-right', 'forward', 'back', 'rise', 'sink', 'sway'],
+  face: ['smile', 'angry', 'sad', 'surprised', 'blush', 'shut', 'blink'],
+  gaze: ['left', 'right', 'up', 'down'],
+  gesture: ['wave', 'point', 'chest', 'chin'],
+  light: [...LIGHTS.filter(light => light !== 'off'), 'wind'],
+} as const satisfies Record<Part, readonly string[]>
+
+/** What stands on the other rows. */
+export const SOUNDS = ['voice', 'backing'] as const
+
+export type Ease = 'soft' | 'crisp' | 'even'
+export type Side = 'L' | 'R' | 'both'
+/** Who made a segment as it is. */
+export type Source = 'auto' | 'hand' | 'agent'
+
+export interface Segment {
+  id: string
+  row: Row
+  /** On her row: what of her it moves. */
+  part?: Part
+  /** What it does: one of its part's, a mouth shape, a sound's role, or `picture`. */
+  kind: string
+  start: number
+  duration: number
+  /** When it is at its fullest, seconds from its start: a nod at its lowest, a hand up. */
+  peak?: number
+  /** How far, 0 to 1. */
+  amount: number
+  side?: Side
+  fadeIn?: number
+  fadeOut?: number
+  ease?: Ease
+  /** How often, for what goes to and fro. */
+  repeat?: number
+  /** After its end: back to rest, or held until the next of its part. */
+  then?: 'back' | 'hold'
+  source: Source
+  /** Not touched when a first draft is made again. */
+  locked?: boolean
+  /** The sound or picture shown, and how far into a sound it begins. */
+  media?: string
+  into?: number
+  /** A sound's loudness, 0 to 2. */
+  gain?: number
+  /** On the mouth row: what is said there, as it was written. */
+  text?: string
+}
+
+export interface Media {
+  /** Its content's SHA-256: what it is kept under. */
+  hash: string
+  /** Its file's ending, without the dot. */
+  ext: string
+  name: string
+  kind: 'sound' | 'picture'
+  bytes: number
+  seconds?: number
+  width?: number
+  height?: number
+}
+
+/** What is said or sung, to shape the mouth by. */
+export interface Words {
+  text: string
+  language: 'ja' | 'zh' | 'en'
+  /** How words are read where it is not as usual, by how they are written. */
+  readings?: Record<string, string>
+}
+
+export interface Film {
+  format: typeof FORMAT
+  version: number
+  id: string
+  name: string
+  seconds: number
+  frame: { width: number, height: number, fps: number, background: string }
+  /** Decides her blinks and how she sways. */
+  seed: number
+  /** The figure, as she was then: `package` is that version of her. */
+  figure: { key: string, package: string, name: string } | null
+  /** Where she stands: her canvas's middle across and bottom down the frame, 0 to 1, and its height by the frame's. */
+  stand: { x: number, y: number, size: number }
+  media: Record<string, Media>
+  words?: Words
+  /** How the first draft is made: how much she moves, 0 to 2 with 1 as usual, and which of its drafts. */
+  draft?: { lively: number, take: number }
+  /** The mouth's times moved as a whole, seconds. */
+  mouthShift?: number
+  segments: Segment[]
+}
+
+/** The longest a film is, seconds, and the shortest a segment. */
+export const LONGEST = 20 * 60
+export const SHORTEST = 0.04
+export const MOST_SEGMENTS = 20000
+
+export function newFilm(id: string, name: string): Film {
+  return {
+    format: FORMAT,
+    version: VERSION,
+    id,
+    name,
+    seconds: 10,
+    frame: { width: 1920, height: 1080, fps: 30, background: '#26272b' },
+    seed: 1,
+    figure: null,
+    stand: { x: 0.5, y: 1, size: 0.96 },
+    media: {},
+    segments: [],
+  }
+}
+
+/** The kinds a segment on `row`, of `part`, can be; null when there is no such place. */
+export function kindsOn(row: string, part: string | undefined): readonly string[] | null {
+  if (row === 'her') return part !== undefined && Object.hasOwn(KINDS, part) ? KINDS[part as Part] : null
+  if (part !== undefined) return null
+  return row === 'mouth' ? MOUTH_SHAPES : row === 'backdrop' ? ['picture'] : row === 'sound' ? SOUNDS : null
+}
+
+export const endOf = (segment: Segment) => segment.start + segment.duration
+
+/** What keeps two segments apart: those of one lane pass into each other or are one after another. */
+export function laneOf({ row, part, kind, side }: Pick<Segment, 'row' | 'part' | 'kind' | 'side'>): string {
+  if (row === 'sound') return `sound ${kind}`
+  if (part === 'gesture') return `gesture ${side ?? 'both'}`
+  // A blink goes over whatever face there is, the wind with whatever light.
+  if (kind === 'blink' || kind === 'wind') return kind
+  return part ?? row
+}
+
+const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
+const within = (value: unknown, least: number, most: number) => isNumber(value) && value >= least && value <= most
+
+/** What is wrong with `segment` in `film`, in words for whoever asked for it; null when it is sound. */
+export function wrongWith(segment: Segment, film: Pick<Film, 'media' | 'seconds'>): string | null {
+  const kinds = kindsOn(segment.row, segment.part)
+  if (!kinds) return segment.row === 'her' ? `part must be one of ${PARTS.join(', ')}` : `row ${String(segment.row)} takes no part, and must be one of ${ROWS.join(', ')}`
+  if (!kinds.includes(segment.kind)) return `kind ${String(segment.kind)} is not one of ${kinds.join(', ')}`
+  if (typeof segment.id !== 'string' || !/^[\w-]{1,40}$/.test(segment.id)) return 'id must be 1 to 40 letters, digits, - or _'
+  if (!within(segment.start, 0, LONGEST)) return `start must be 0 to ${LONGEST} seconds`
+  if (!within(segment.duration, SHORTEST, LONGEST)) return `duration must be ${SHORTEST} to ${LONGEST} seconds`
+  if (!within(segment.amount, 0, 1)) return 'amount must be 0 to 1'
+  for (const name of ['fadeIn', 'fadeOut'] as const) if (segment[name] !== undefined && !within(segment[name], 0, 10)) return `${name} must be 0 to 10 seconds`
+  if (segment.peak !== undefined && !within(segment.peak, 0, segment.duration)) return 'peak must be within the segment'
+  if (segment.repeat !== undefined && !(Number.isInteger(segment.repeat) && within(segment.repeat, 1, 500))) return 'repeat must be a whole number, 1 to 500'
+  if (segment.gain !== undefined && !within(segment.gain, 0, 2)) return 'gain must be 0 to 2'
+  if (segment.into !== undefined && !within(segment.into, 0, LONGEST)) return 'into must be seconds into the sound'
+  if (segment.ease !== undefined && !['soft', 'crisp', 'even'].includes(segment.ease)) return 'ease must be soft, crisp or even'
+  if (segment.then !== undefined && !['back', 'hold'].includes(segment.then)) return 'then must be back or hold'
+  if (segment.side !== undefined && !['L', 'R', 'both'].includes(segment.side)) return 'side must be L, R or both'
+  if (segment.row === 'backdrop' || segment.row === 'sound') {
+    const media = segment.media === undefined ? undefined : film.media[segment.media]
+    if (!media) return 'media must name one of the film’s'
+    if (media.kind !== (segment.row === 'sound' ? 'sound' : 'picture')) return `${segment.media} is a ${media.kind}`
+  }
+  return null
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/** A film read back. What is not sound in it is left out and counted; null when it is no film at all. */
+export function readFilm(value: unknown): { film: Film, lost: number } | null {
+  if (!isObject(value) || value.format !== FORMAT || typeof value.id !== 'string' || !Array.isArray(value.segments)) return null
+  const plain = newFilm(value.id, typeof value.name === 'string' ? value.name : '')
+  const frame = isObject(value.frame) ? value.frame : {}
+  const stand = isObject(value.stand) ? value.stand : {}
+  const figure = isObject(value.figure) && ['key', 'package', 'name'].every(name => typeof (value.figure as Record<string, unknown>)[name] === 'string') ? value.figure as Film['figure'] : null
+  const media = Object.fromEntries(Object.entries(isObject(value.media) ? value.media : {}).filter(([, each]) => isObject(each) && /^[0-9a-f]{64}$/.test(String(each.hash)) && /^[a-z0-9]{1,5}$/.test(String(each.ext)) && ['sound', 'picture'].includes(String(each.kind)))) as Film['media']
+  const film: Film = {
+    ...value,
+    ...plain,
+    version: isNumber(value.version) ? value.version : VERSION,
+    seconds: within(value.seconds, SHORTEST, LONGEST) ? value.seconds as number : plain.seconds,
+    frame: {
+      width: within(frame.width, 16, 3840) ? frame.width as number : plain.frame.width,
+      height: within(frame.height, 16, 3840) ? frame.height as number : plain.frame.height,
+      fps: [24, 25, 30, 60].includes(frame.fps as number) ? frame.fps as number : plain.frame.fps,
+      background: /^#[0-9a-f]{6}$/i.test(String(frame.background)) ? String(frame.background) : plain.frame.background,
+    },
+    seed: Number.isInteger(value.seed) ? value.seed as number : plain.seed,
+    figure,
+    stand: {
+      x: within(stand.x, -1, 2) ? stand.x as number : plain.stand.x,
+      y: within(stand.y, 0, 3) ? stand.y as number : plain.stand.y,
+      size: within(stand.size, 0.1, 5) ? stand.size as number : plain.stand.size,
+    },
+    media,
+    words: isObject(value.words) && typeof value.words.text === 'string' && ['ja', 'zh', 'en'].includes(String(value.words.language)) ? value.words as unknown as Words : undefined,
+    mouthShift: within(value.mouthShift, -0.12, 0.12) ? value.mouthShift as number : undefined,
+    draft: isObject(value.draft) && within(value.draft.lively, 0, 2) && Number.isInteger(value.draft.take) ? value.draft as Film['draft'] : undefined,
+    segments: [],
+  }
+  const taken = new Set<string>()
+  for (const each of value.segments as Segment[]) {
+    if (!isObject(each) || wrongWith(each, film) !== null || taken.has(each.id)) continue
+    taken.add(each.id)
+    film.segments.push(each)
+  }
+  return { film, lost: value.segments.length - film.segments.length }
+}
+
+/** An id none of `film`'s segments has. */
+export function newId(film: Pick<Film, 'segments'>, also: ReadonlySet<string> = new Set()): string {
+  const taken = new Set([...film.segments.map(({ id }) => id), ...also])
+  let number = film.segments.length + also.size + 1
+  while (taken.has(`s${number}`)) number += 1
+  return `s${number}`
+}

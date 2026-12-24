@@ -226,6 +226,11 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, reaching, light
     const { on } = packages.current
     if (!stage || !canvas || !on) return
     frame.current = requestAnimationFrame(tick)
+    // Off the screen, in the other workspace: she waits.
+    if (canvas.offsetParent === null) {
+      last.current = now
+      return
+    }
     if (latest.current.waiting && now - last.current < WAITING_MS) return
     if (shakenAt.current !== null) {
       const swung = shaken(latest.current.pose, (now - shakenAt.current) / 1000)

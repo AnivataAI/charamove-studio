@@ -1,0 +1,173 @@
+// The film being made and how it came to be so, outside the page's components: the page and an
+// agent change it at the same moment without either reading an old one. Every change is a step with
+// who made it; the page undoes them in turn, an agent only its own.
+
+import type { Step } from './commands.ts'
+import type { Film, Source } from './document.ts'
+import { done, touchedBetween } from './commands.ts'
+
+/** Who makes a change: the user, or an agent by the name it gave. */
+export interface By {
+  source: 'hand' | 'agent'
+  name?: string
+  /** Which one it is: two of the same name are not the same. */
+  id?: number
+  /** Aborted once it may not go on. */
+  signal?: AbortSignal
+}
+
+const same = (a: By, b: By) => a.source === b.source && a.id === b.id
+
+interface Made {
+  before: Film
+  after: Film
+  by: By
+  label: string
+  rev: number
+  touched: string[]
+  /** For a change that goes on, a drag: what it is made to and when, to join the next one to it. */
+  key?: string
+  at: number
+  /** It is an agent taking back a change of its own. */
+  back?: boolean
+}
+
+/** What was asked for touches what another changed since it was read. */
+export class Conflict extends Error {
+  constructor(readonly rev: number, readonly changed: { id: string, by: string, label: string }[]) {
+    super('conflict')
+  }
+}
+
+const RUN_GAP = 1000
+/** What sounds and pictures there are: each has a name of its own, so two who add some are not in each other's way, and one no longer used may be meant by another's segment. */
+const MEDIA = 'film.media'
+const STEPS_KEPT = 200
+
+export class FilmStore {
+  /** Counts the film's states, since it was opened: `opening` tells one time of that from another. */
+  rev = 1
+  readonly opening = Math.random().toString(36).slice(2, 6).padEnd(4, '0')
+  film: Film
+  private past: Made[] = []
+  private future: Made[] = []
+  private log: { rev: number, by: By, label: string, touched: string[] }[] = []
+  private readonly told = new Set<() => void>()
+
+  constructor(film: Film) {
+    this.film = film
+  }
+
+  readonly subscribe = (tell: () => void) => {
+    this.told.add(tell)
+    return () => { this.told.delete(tell) }
+  }
+
+  readonly snapshot = () => this.film
+
+  get undoable(): Pick<Made, 'by' | 'label'> | null { return this.past.at(-1) ?? null }
+  get redoable(): Pick<Made, 'by' | 'label'> | null { return this.future.at(-1) ?? null }
+  /** The latest changes, newest last. */
+  get recent(): readonly { rev: number, by: By, label: string, touched: string[] }[] { return this.log.slice(-20) }
+
+  /**
+   * Does `steps` as one change. `read`: the revision they were made for; when another has since changed what they
+   * touch, nothing is done and Conflict thrown. `key`: what goes on with, a drag or a key held: each is done to the
+   * film as it was before the first (`from`), so that what one passes over on the way is there again. Gives what was
+   * touched.
+   */
+  perform(steps: readonly Step[], { by, label, key, read, auto, now = 0 }: { by: By, label: string, key?: string, read?: number, auto?: boolean, now?: number }): string[] {
+    const source: Source = auto ? 'auto' : by.source
+    const goesOn = this.goesOn(key, by, now)
+    const before = goesOn ? this.past.at(-1)!.before : this.film
+    const after = done(before, steps, source)
+    const touched = touchedBetween(this.film, after)
+    if (touched.length === 0) return touched
+    if (read !== undefined) this.refuseStale(read, by, touched)
+    const all = goesOn ? [...new Set([...this.past.pop()!.touched, ...touched])] : touched
+    this.past.push({ before, after, by, label, key, at: now, rev: this.rev + 1, touched: all })
+    if (this.past.length > STEPS_KEPT) this.past.shift()
+    this.future = []
+    this.put(after, by, label, touched)
+    return touched
+  }
+
+  /** The film the next change with `key` is done to. */
+  from(key: string, now: number, by: By = { source: 'hand' }): Film {
+    return this.goesOn(key, by, now) ? this.past.at(-1)!.before : this.film
+  }
+
+  private goesOn(key: string | undefined, by: By, now: number): boolean {
+    const last = this.past.at(-1)
+    return key !== undefined && last?.key === key && same(last.by, by) && now - last.at < RUN_GAP && this.future.length === 0
+  }
+
+  /** Undoes the last change, whoever made it, and tells whose it was. */
+  undo(): Pick<Made, 'by' | 'label'> | null {
+    const last = this.past.pop()
+    if (!last) return null
+    this.future.push(last)
+    this.put(last.before, { source: 'hand' }, 'undo', last.touched)
+    return last
+  }
+
+  redo(): Pick<Made, 'by' | 'label'> | null {
+    const next = this.future.pop()
+    if (!next) return null
+    this.past.push(next)
+    this.put(next.after, { source: 'hand' }, 'redo', next.touched)
+    return next
+  }
+
+  /**
+   * Undoes the last change `by` made that is still as it left it, as a step of its own, whatever others changed
+   * elsewhere since. Null when there is none; Conflict when others changed the same.
+   */
+  undoOwn(by: By): string | null {
+    const index = this.past.findLastIndex(made => same(made.by, by) && !made.back && !this.taken.has(made.rev))
+    const made = this.past[index]
+    if (!made) return null
+    const since = touchedBetween(made.after, this.film)
+    const clash = made.touched.filter(id => id !== MEDIA && since.includes(id))
+    if (clash.length > 0) throw new Conflict(this.rev, clash.map(id => this.lastOn(id)))
+    const was = new Map(made.before.segments.map(segment => [segment.id, segment]))
+    const own = new Set(made.touched)
+    const next = { ...this.film, segments: [...this.film.segments.filter(({ id }) => !own.has(id)), ...made.touched.flatMap(id => was.get(id) ?? [])] }
+    for (const id of made.touched) if (id.startsWith('film.') && id !== MEDIA) Object.assign(next, { [id.slice(5)]: made.before[id.slice(5) as keyof Film] })
+    this.taken.add(made.rev)
+    this.past.push({ before: this.film, after: next, by, label: 'undo', at: 0, rev: this.rev + 1, touched: made.touched, back: true })
+    this.future = []
+    this.put(next, by, 'undo', made.touched)
+    return made.label
+  }
+
+  private readonly taken = new Set<number>()
+
+  /** The next change is a step of its own. */
+  settle(): void {
+    const last = this.past.at(-1)
+    if (last) last.key = undefined
+  }
+
+  private put(film: Film, by: By, label: string, touched: string[]) {
+    this.rev += 1
+    this.film = film
+    this.log = [...this.log, { rev: this.rev, by, label, touched }].slice(-400)
+    for (const tell of this.told) tell()
+  }
+
+  private lastOn(id: string) {
+    const entry = this.log.findLast(({ touched }) => touched.includes(id))
+    return { id, by: entry?.by.name ?? entry?.by.source ?? 'hand', label: entry?.label ?? '' }
+  }
+
+  /** Throws Conflict when others than `by` changed any of `touched` after revision `read`; without `touched`, anything. */
+  refuseStale(read: number, by: By, touched?: readonly string[]): void {
+    // Older than what is remembered: whatever is touched may have been changed.
+    if (read < (this.log[0]?.rev ?? this.rev + 1) - 1 && this.log.length >= 400) throw new Conflict(this.rev, (touched ?? this.log.at(-1)!.touched).map(id => this.lastOn(id)))
+    const others = new Set(this.log.filter(entry => entry.rev > read && !same(entry.by, by)).flatMap(({ touched }) => touched))
+    others.delete(MEDIA)
+    const clash = touched ? touched.filter(id => others.has(id)) : [...others]
+    if (clash.length > 0) throw new Conflict(this.rev, clash.map(id => this.lastOn(id)))
+  }
+}

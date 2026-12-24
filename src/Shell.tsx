@@ -1,0 +1,52 @@
+// The window: the figure's workspace and the animation's, one shown at a time. Both stay as they
+// are while the other is.
+
+import type { StudioHost } from './host'
+import type { Known } from './animate/MediaPanel'
+import { lazy, Suspense, useEffect, useState } from 'react'
+import { AgentDesk } from './animate/agentDesk'
+import { AgentMark, AgentSheet } from './animate/AgentSheet'
+import { words } from './animate/copy'
+import { App } from './App'
+import { Segments } from './controls'
+
+const AnimationWorkspace = lazy(async () => ({ default: (await import('./animate/AnimationWorkspace')).AnimationWorkspace }))
+
+export function Shell({ host }: { host: StudioHost }) {
+  const [workspace, setWorkspace] = useState<'figure' | 'animation'>('figure')
+  /** Taken up once it is first asked for, and there from then on. */
+  const [begun, setBegun] = useState(false)
+  const [known, setKnown] = useState<Known>({ figures: [], site: { state: 'none' } })
+  const [helping, setHelping] = useState(false)
+  const [desk] = useState(() => new AgentDesk(host))
+  // An AI's first call takes the animation up, not to the front: it may only ask what there is.
+  useEffect(() => desk.start(() => setBegun(true)), [desk])
+  const show = (next: 'figure' | 'animation') => {
+    setBegun(begun => begun || next === 'animation')
+    setWorkspace(next)
+  }
+  // Asked for by an AI: not from under something the user has open, which would go on holding the window unseen.
+  const onShow = () => { if (!document.querySelector('dialog[open]')) show('animation') }
+  const segments = (
+    <div className="workspaces">
+      <Segments
+        name={words.workspace}
+        value={workspace}
+        choices={[{ value: 'figure', name: words.figure }, { value: 'animation', name: words.animation }]}
+        onPick={show}
+      />
+    </div>
+  )
+  const mark = (always: boolean) => <AgentMark desk={desk} always={always} onOpen={() => setHelping(true)} />
+  return (
+    <>
+      <App host={host} shown={workspace === 'figure'} covered={helping} switcher={segments} agents={mark(false)} onKnown={setKnown} />
+      {begun && (
+        <Suspense>
+          <AnimationWorkspace host={host} desk={desk} known={known} shown={workspace === 'animation'} covered={helping} switcher={segments} agents={mark(true)} onShow={onShow} />
+        </Suspense>
+      )}
+      {helping && <AgentSheet host={host} desk={desk} onClose={() => setHelping(false)} />}
+    </>
+  )
+}

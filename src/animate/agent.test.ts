@@ -1,0 +1,261 @@
+import type { AgentAnswer, AgentCall, AgentsPresent, StudioHost } from '../host.ts'
+import type { Schema } from './schema.ts'
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import tools from '../../src-tauri/src/tools.json' with { type: 'json' }
+import { Agent } from './agent.ts'
+import { AgentDesk, nameOfClient } from './agentDesk.ts'
+import { acrossOf } from './agentLook.ts'
+import { setupsFor } from './agentSetups.ts'
+import { Bench, HAND } from './bench.ts'
+import { spoken } from './agent.ts'
+import { KINDS, newFilm, PARTS, ROWS } from './document.ts'
+import { FilmStore } from './filmStore.ts'
+import { MOUTH_SHAPES } from './mouthShapes.ts'
+import { roomFor } from './room.ts'
+import { against } from './schema.ts'
+
+/** A studio with one figure that draws nothing, and films kept in memory. */
+async function studio(gestures: ['L' | 'R', string][] = []) {
+  const films = new Map<string, { id: string, name?: string }>()
+  const host = {
+    films: async () => [...films.values()].map(({ id, name = '' }) => ({ id, name, changed: 0 })),
+    readFilm: async (id: string) => structuredClone(films.get(id)),
+    writeFilm: async (film: { id: string }) => { films.set(film.id, structuredClone(film)) },
+    figures: async () => [{ key: 'mira', name: 'Mira', versions: ['p1', 'p2'] }],
+    manifest: async () => ({ anime25dPlayback: { layers: gestures.map(([side, gesture]) => ({ role: 'arm-variant', side, armVariant: { gesture } })) } }),
+    readings: async (lines: string[]) => lines.map(() => 'ソラ'),
+  } as unknown as StudioHost
+  const bench = new Bench(host, () => {})
+  let shows = 0
+  const agent = new Agent(host, bench, () => ({ state: 'none' }), () => { shows += 1 })
+  const ask = async (tool: string, args: Record<string, unknown> = {}, client = 'claude-code') => agent.answer({ client, from: client.length, tool, args })
+  const did = async (tool: string, args: Record<string, unknown> = {}, client?: string) => {
+    const answer = await ask(tool, args, client)
+    assert.ok(answer.ok, JSON.stringify(answer))
+    return answer.data as Record<string, any>
+  }
+  const failed = async (tool: string, args: Record<string, unknown> = {}, client?: string) => {
+    const answer = await ask(tool, args, client)
+    assert.ok(!answer.ok, JSON.stringify(answer))
+    return answer
+  }
+  return { bench, agent, films, did, failed, shown: () => shows }
+}
+
+const nod = { row: 'her', part: 'head', kind: 'nod', start: 1, duration: 0.7, amount: 0.3 }
+
+test('every tool is told of as it is, and what it is told of is what there is', () => {
+  const segment = tools.tools.find(({ name }) => name === 'edit_timeline')!.inputSchema as any
+  const { properties } = segment.properties.steps.items.properties.segment
+  assert.deepEqual(properties.row.enum, ROWS)
+  assert.deepEqual(properties.part.enum, PARTS)
+  for (const shape of MOUTH_SHAPES) assert.match(properties.kind.description, new RegExp(`\\b${shape}\\b`))
+  // What has no hint is taken for the worst, and what is not refused is lost without a word.
+  for (const tool of tools.tools) assert.equal(tool.inputSchema.additionalProperties, false)
+})
+
+test('what is not as a tool takes it is told of by its place', () => {
+  const schema: Schema = { type: 'object', required: ['a'], additionalProperties: false, properties: { a: { type: 'number', minimum: 0 }, b: { type: 'array', maxItems: 1, items: { enum: ['x'] } }, c: { type: 'object', additionalProperties: { type: 'string' } } } }
+  assert.equal(against(schema, { a: 1, b: ['x'], c: { k: 'v' } }), null)
+  for (const [value, wrong] of [[{}, /a is needed/], [{ a: '1' }, /a must be a number/], [{ a: Number.NaN }, /a must be a number/], [{ a: -1 }, /at least 0/], [{ a: 1, b: ['y'] }, /b\[0\] must be one of x/], [{ a: 1, d: 1 }, /no d; there is a, b, c/], [{ a: 1, c: { k: 1 } }, /c\.k must be a string/], [[], /an object/]] as const) assert.match(against(schema, value)!, wrong)
+})
+
+test('an AI does with a film what a hand does', async () => {
+  const { bench, did, shown } = await studio()
+  assert.equal((await did('get_project')).project, null)
+  const begun = await did('open_project', { new: 'Song' })
+  assert.deepEqual([begun.project.source_name, shown()], ['Song', 1])
+  const steps = [{ do: 'add', segment: nod }, { do: 'film', set: { seconds: 12, frame: { background: '#ffffff' } } }]
+  const edited = await did('edit_timeline', { base_rev: begun.rev, label: '点头', steps })
+  assert.deepEqual([edited.changed[0].kind, edited.changed[0].by, edited.changed[0].locked, edited.film.frame.width], ['nod', 'agent', true, 1920])
+  const byAgent = bench.film!
+  bench.state.store!.undo()
+  bench.perform([{ do: 'add', segment: { ...nod, row: 'her', part: 'head', locked: true } }, { do: 'film', set: { seconds: 12, frame: { ...bench.film!.frame, background: '#ffffff' } } }], 'add')
+  assert.deepEqual({ ...bench.film!, segments: bench.film!.segments.map(segment => ({ ...segment, source: 'agent' })) }, byAgent)
+})
+
+test('a batch is done whole or not at all, and tried without being done', async () => {
+  const { bench, did, failed } = await studio()
+  const { rev } = await did('open_project', { new: 'a' })
+  const batch = (steps: unknown[], more = {}) => ({ base_rev: rev, label: 'x', steps, ...more })
+  const wrong = await failed('edit_timeline', batch([{ do: 'add', segment: nod }, { do: 'remove', id: 's9' }]))
+  assert.equal(wrong.code, 'bad_value')
+  assert.match(wrong.how, /steps\[1\].*s9.*Nothing was done/)
+  assert.match((await failed('edit_timeline', batch([{ do: 'add', segment: { ...nod, kind: 'jump' } }]))).how, /jump is not one of/)
+  assert.match((await failed('edit_timeline', batch([{ do: 'change', id: 's1', set: { seconds: 3 } }]))).how, /seconds cannot be set here/)
+  assert.match((await failed('edit_timeline', batch([{ do: 'media', id: 'm1' }]))).how, /must be one of add/)
+  assert.equal((await did('edit_timeline', batch([{ do: 'add', segment: nod }], { dry_run: true }))).changed.length, 1)
+  assert.equal(bench.film!.segments.length, 0)
+})
+
+test('what the user changed since is not changed over; anything else is', async () => {
+  const { bench, did, failed } = await studio()
+  let { rev } = await did('open_project', { new: 'a' })
+  ;({ rev } = await did('edit_timeline', { base_rev: rev, label: 'x', steps: [{ do: 'add', segment: nod }, { do: 'add', segment: { ...nod, start: 4 } }] }))
+  const [first, second] = bench.film!.segments.map(({ id }) => id)
+  bench.perform([{ do: 'change', id: first, set: { start: 2 } }], 'move', { by: HAND })
+  const change = (id: string) => ({ base_rev: rev, label: 'y', steps: [{ do: 'change', id, set: { amount: 1 } }] })
+  const clash = await failed('edit_timeline', change(first))
+  assert.deepEqual([clash.code, (clash.changed as { id: string, by: string }[])[0].id], ['changed_meanwhile', first])
+  await did('edit_timeline', change(second))
+  assert.deepEqual(bench.film!.segments.map(({ start, amount }) => [start, amount]), [[2, 0.3], [4, 1]])
+  // One of another film, or of the last time it was open.
+  assert.equal((await failed('edit_timeline', { ...change(second), base_rev: 'zzzz.1' })).code, 'changed_meanwhile')
+
+  // It undoes its own, not the user's.
+  assert.equal((await did('undo')).undone, 'y')
+  assert.deepEqual(bench.film!.segments.map(({ start, amount }) => [start, amount]).sort(), [[2, 0.3], [4, 0.3]])
+  assert.equal((await failed('undo')).code, 'changed_meanwhile')
+  assert.equal((await failed('undo', {}, 'codex')).code, 'cannot_do')
+})
+
+test('it waits for what the user has under the pointer', async () => {
+  const { bench, did } = await studio()
+  const { rev } = await did('open_project', { new: 'a' })
+  bench.hold(true)
+  let through = false
+  const going = did('edit_timeline', { base_rev: rev, label: 'x', steps: [{ do: 'add', segment: nod }] }).then(() => { through = true })
+  await did('get_project')
+  assert.equal(through, false)
+  bench.hold(false)
+  await going
+  assert.equal(bench.film!.segments.length, 1)
+})
+
+test('it is told what a figure can do, and how words are read', async () => {
+  const { bench, did, failed } = await studio([['R', 'wave']])
+  assert.equal((await failed('get_figure')).code, 'cannot_do')
+  const can = await did('get_figure', { figure: 'mira' })
+  assert.deepEqual([can.version, can.gestures.R, can.gestures.L, can.kinds.head], ['p2', ['wave'], [], KINDS.head])
+  assert.equal((await failed('get_figure', { figure: 'nobody' })).code, 'not_found')
+  assert.equal((await failed('open_project', { figure: 'nobody', new: 'b' })).code, 'not_found')
+  assert.equal(bench.film, null)
+  const { rev } = await did('open_project', { new: 'a' })
+  const { words } = await did('add_media', { as: 'words', text: '空\nあお', base_rev: rev })
+  assert.deepEqual([words.language, words.lines], ['ja', [{ source_text: '空', read_as: 'ソラ' }, { source_text: 'あお', read_as: 'あお' }]])
+  assert.equal((await failed('job', { job: 'j9' })).code, 'not_found')
+  assert.equal((await failed('draft_timeline', { base_rev: (await did('get_project')).rev })).code, 'cannot_do')
+})
+
+test('what is said is given in runs between its pauses', () => {
+  const shape = (start: number, text?: string) => ({ id: `m${start}`, row: 'mouth', kind: 'a', start, duration: 0.2, amount: 1, source: 'auto', text }) as const
+  assert.deepEqual(spoken([shape(0, 'あ'), shape(0.2), shape(0.45, 'お'), shape(2, 'い')]), [{ start: 0, end: 0.65, sounds: 'あお' }, { start: 2, end: 2.2, sounds: 'い' }])
+  assert.deepEqual(spoken([shape(0, 'あ'), shape(2, 'い')], 1), [{ start: 2, end: 2.2, sounds: 'い' }])
+})
+
+test('a sheet’s cells are as large as they can be', () => {
+  assert.deepEqual([acrossOf(1, 1.8), acrossOf(12, 16 / 9), acrossOf(12, 9 / 16), acrossOf(4, 1)], [1, 3, 4, 2])
+})
+
+test('what is pasted starts the studio wherever it is', () => {
+  const [code, desktop, codex] = setupsFor("/Applications/It's here/Studio")
+  assert.equal(code.text, "claude mcp add --transport stdio figure-studio -- '/Applications/It'\\''s here/Studio' --mcp")
+  assert.equal(JSON.parse(desktop.text).mcpServers['figure-studio'].command, "/Applications/It's here/Studio")
+  const windows = setupsFor('C:\\Program Files\\Studio.exe')
+  assert.match(windows[0].text, /-- "C:\\Program Files\\Studio\.exe" --mcp$/)
+  assert.match(windows[2].text, /command = "C:\\\\Program Files\\\\Studio\.exe"/)
+  assert.match(codex.text, /command = "\/Applications\/It's here\/Studio"/)
+})
+
+test('calls are kept until there is something to do them', async () => {
+  let tell: { onCall: (call: AgentCall) => void, onPresent: (present: AgentsPresent) => void }
+  const answers: [number, AgentAnswer][] = []
+  const desk = new AgentDesk({
+    agents: async (told: typeof tell) => { tell = told; return { clients: [], cut: false } },
+    answerAgent: async (call: number, answer: AgentAnswer) => { answers.push([call, answer]) },
+  } as unknown as StudioHost)
+  let asked = 0
+  desk.start(() => { asked += 1 })
+  tell!.onCall({ call: 1, client: 'x', from: 1, tool: 'look', args: {} })
+  assert.equal(asked, 1)
+  desk.serve(async ({ tool }) => { if (tool === 'bad') throw new Error('oh'); return { ok: true, data: tool } }, () => {})
+  tell!.onCall({ call: 2, client: 'x', from: 1, tool: 'bad', args: {} })
+  await new Promise(resolve => setTimeout(resolve, 5))
+  assert.deepEqual(answers.map(([call, { ok }]) => [call, ok]), [[1, true], [2, false]])
+  assert.deepEqual(['claude-code', 'claude-ai', 'codex-mcp-client', ' ', 'Some tool'].map(nameOfClient), ['Claude Code', 'Claude', 'Codex', 'AI', 'Some tool'])
+})
+
+test('what was changed just before another film is begun or opened is kept', async () => {
+  const { bench, films, did } = await studio()
+  const first = await bench.create('one')
+  bench.perform([{ do: 'film', set: { seconds: 33 } }], 'film')
+  const going = bench.create('two')
+  bench.perform([{ do: 'film', set: { mouthShift: 0.05 } }], 'film')
+  await going
+  assert.deepEqual([(films.get(first.id) as any).seconds, (films.get(first.id) as any).mouthShift, bench.film!.name], [33, 0.05, 'two'])
+  bench.perform([{ do: 'film', set: { seconds: 21 } }], 'film')
+  const second = bench.film!.id
+  await did('open_project', { project: first.id })
+  assert.equal((films.get(second) as any).seconds, 21)
+})
+
+test('cut off, it changes nothing any more', async () => {
+  const { bench, agent, did, failed } = await studio()
+  const { rev } = await did('open_project', { new: 'a' })
+  bench.hold(true)
+  const going = failed('edit_timeline', { base_rev: rev, label: 'x', steps: [{ do: 'add', segment: nod }] })
+  await did('get_project')
+  agent.stop()
+  bench.hold(false)
+  assert.equal((await going).code, 'off')
+  assert.equal(bench.film!.segments.length, 0)
+})
+
+test('one AI’s changes are not another’s of the same name, and what the user took away was taken away', async () => {
+  const { bench, agent, did, failed } = await studio()
+  const { rev } = await did('open_project', { new: 'a' })
+  const added = await did('edit_timeline', { base_rev: rev, label: 'x', steps: [{ do: 'add', segment: nod }, { do: 'add', segment: { ...nod, start: 5 } }] })
+  const other = await agent.answer({ client: 'claude-code', from: 99, tool: 'undo', args: {} })
+  assert.equal(other.ok, false)
+  const [{ id }, { id: second }] = added.changed
+  bench.perform([{ do: 'remove', id }], 'remove')
+  const change = { base_rev: added.rev, label: 'y', steps: [{ do: 'change', id, set: { amount: 1 } }] }
+  assert.equal((await failed('edit_timeline', change)).code, 'changed_meanwhile')
+  bench.perform([{ do: 'change', id: second, set: { amount: 0.9 } }], 'change')
+  assert.equal((await failed('edit_timeline', { ...change, dry_run: true, steps: [{ ...change.steps[0], id: second }] })).code, 'changed_meanwhile')
+  // Another figure is put in only what was read.
+  assert.equal((await failed('open_project', { figure: 'mira' })).code, 'bad_value')
+  assert.equal((await failed('open_project', { figure: 'mira', project: bench.film!.id })).code, 'bad_value')
+  const film = bench.film!.id
+  bench.perform([{ do: 'film', set: { figure: { key: 'own', package: 'p1', name: 'Own' } } }], 'figure')
+  assert.equal((await failed('open_project', { figure: 'mira', project: film, base_rev: added.rev })).code, 'changed_meanwhile')
+  await did('open_project', { new: 'b', figure: 'mira' })
+  assert.equal(bench.film!.figure!.key, 'mira')
+})
+
+test('what a segment passes over while its time is changed is there again after it', async () => {
+  const { bench } = await studio()
+  await bench.create('a')
+  const shape = (start: number) => ({ do: 'add', segment: { row: 'mouth', kind: 'a', start, duration: 0.2 } }) as const
+  const [first] = bench.perform([shape(0), shape(1), shape(2)], 'add')
+  const to = (start: number) => {
+    const now = bench.film!.segments.find(({ id }) => id === first)!
+    bench.perform([{ do: 'change', id: first, set: { start } }, ...roomFor(bench.from('k'), { ...now, start })], 'move', { key: 'k' })
+  }
+  for (const at of [0.5, 1, 1.5]) to(at)
+  assert.deepEqual(bench.film!.segments.map(({ start }) => start).sort(), [1, 1.5, 2])
+  bench.state.store!.undo()
+  assert.deepEqual(bench.film!.segments.map(({ start }) => start), [0, 1, 2])
+})
+
+test('cut off while a film is begun, none is; and a job is only for the one that asked', async () => {
+  const { bench, agent, films, did, failed } = await studio()
+  await did('open_project', { new: 'a' })
+  bench.perform([{ do: 'film', set: { seconds: 20 } }], 'film')
+  const going = failed('open_project', { new: 'b' })
+  await Promise.resolve()
+  agent.stop()
+  assert.equal((await going).code, 'off')
+  assert.deepEqual([films.size, bench.film!.name], [1, 'a'])
+})
+
+test('an AI undoes its picture and leaves what another shows of the same', async () => {
+  const store = new FilmStore(newFilm('a', 'a'))
+  const by = { source: 'agent', id: 1 } as const
+  const picture = (start: number) => ({ do: 'add', segment: { row: 'backdrop', kind: 'picture', start, duration: 1, media: 'm1' } }) as const
+  store.perform([{ do: 'media', id: 'm1', media: { hash: 'a'.repeat(64), ext: 'png', name: 'a', kind: 'picture' } as never }, picture(5)], { by, label: 'picture' })
+  store.perform([picture(0)], { by: HAND, label: 'picture' })
+  assert.equal(store.undoOwn(by), 'picture')
+  assert.deepEqual([store.film.segments.map(({ start }) => start), Object.keys(store.film.media)], [[0], ['m1']])
+})

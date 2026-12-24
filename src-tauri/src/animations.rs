@@ -1,0 +1,385 @@
+//! The films made with the figures (src/animate/document.ts), and the sounds and pictures in them.
+//!
+//! A film is `animations/<id>/animation.json`, written whole beside the one there and then put in its
+//! place; what it was is kept under `history/`, a few of them, some minutes apart. What the page does not
+//! know of a film it gives back as it read it, so this side only looks at the name and the format's version:
+//! one written by a newer studio is neither opened nor written over.
+//!
+//! What is taken in for a film is kept by its content under `media/<hash>.<ext>`, whatever becomes of the
+//! file it was, and never removed: any film may name it, and any step back in one.
+
+use std::collections::HashMap;
+use std::fs;
+use std::io::{Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use myriad_figure_export::safe_name;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+use crate::library::{unique, write_synced};
+use crate::package_id::is_package_id;
+
+/// The newest format of a film this studio knows.
+const VERSION: u64 = 1;
+const FILM: &str = "animation.json";
+const HISTORY_KEPT: usize = 12;
+const HISTORY_APART: Duration = Duration::from_secs(5 * 60);
+const MOST_BYTES: u64 = 1024 * 1024 * 1024;
+const SOUNDS: [&str; 8] = ["wav", "mp3", "m4a", "aac", "flac", "ogg", "opus", "aiff"];
+const PICTURES: [&str; 4] = ["png", "jpg", "jpeg", "webp"];
+/// What the page may write as a file of its own.
+const WRITTEN: [&str; 1] = ["mp4"];
+
+#[derive(Debug, Serialize)]
+pub struct FilmKept {
+    pub id: String,
+    pub name: String,
+    /// When it was last changed, ms since 1970.
+    pub changed: u64,
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+pub struct MediaKept {
+    pub hash: String,
+    pub ext: String,
+    pub name: String,
+    pub kind: &'static str,
+    pub bytes: u64,
+}
+
+/// A file being written: in `dir` under a name no one looks for, until it is finished.
+struct Begun {
+    file: fs::File,
+    partial: PathBuf,
+    dir: PathBuf,
+    name: String,
+    ext: String,
+}
+
+pub struct Animations {
+    root: PathBuf,
+    begun: Mutex<HashMap<String, Begun>>,
+    /// Held while a film is written: what is there is looked at first.
+    writing: Mutex<()>,
+}
+
+impl Animations {
+    /// `root`: the library's folder.
+    pub fn open(root: PathBuf) -> Result<Self, String> {
+        for shelf in ["animations", "media"] {
+            fs::create_dir_all(root.join(shelf)).map_err(|error| format!("cannot make the library: {error}"))?;
+        }
+        // Left by a studio that ended in the middle of taking something in.
+        let films = fs::read_dir(root.join("animations")).into_iter().flatten().flatten().map(|entry| entry.path());
+        for folder in films.chain([root.join("media")]) {
+            for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if name.starts_with('.') && name.ends_with(".partial") {
+                    let _ = fs::remove_file(entry.path());
+                }
+            }
+        }
+        Ok(Self { root, begun: Mutex::default(), writing: Mutex::default() })
+    }
+
+    /// Takes away what was begun and not finished: the page that wrote it is gone, or the studio ends.
+    pub fn abandon(&self) {
+        for (_, Begun { file, partial, .. }) in self.begun.lock().expect("files lock").drain() {
+            drop(file);
+            let _ = fs::remove_file(partial);
+        }
+    }
+
+    /// The films there are, the one changed last first.
+    pub fn films(&self) -> Result<Vec<FilmKept>, String> {
+        #[derive(Deserialize)]
+        struct Named {
+            #[serde(default)]
+            name: String,
+        }
+        let mut films = Vec::new();
+        for entry in fs::read_dir(self.root.join("animations")).map_err(|error| error.to_string())?.flatten() {
+            let id = entry.file_name().to_string_lossy().into_owned();
+            let path = entry.path().join(FILM);
+            let (true, Ok(bytes)) = (is_film_id(&id), fs::read(&path)) else { continue };
+            // One that cannot be read is listed all the same: it is there, and opening it says what is wrong.
+            let name = serde_json::from_slice::<Named>(&bytes).map(|film| film.name).unwrap_or_default();
+            films.push(FilmKept { id, name, changed: changed_at(&path).map_or(0, millis) });
+        }
+        films.sort_by_key(|film| std::cmp::Reverse(film.changed));
+        Ok(films)
+    }
+
+    /// Film `id`'s JSON text, as it was last written.
+    pub fn read(&self, id: &str) -> Result<String, String> {
+        let text = fs::read_to_string(self.folder(id)?.join(FILM)).map_err(|error| error.to_string())?;
+        match version_of(text.as_bytes()) {
+            Some(version) if version > VERSION => Err("film-newer".into()),
+            _ => Ok(text),
+        }
+    }
+
+    pub fn write(&self, id: &str, film: &str) -> Result<(), String> {
+        if version_of(film.as_bytes()).is_none_or(|version| version > VERSION) {
+            return Err("not a film".into());
+        }
+        let folder = self.folder(id)?;
+        let _held = self.writing.lock().expect("films lock");
+        fs::create_dir_all(folder.join("history")).map_err(|error| error.to_string())?;
+        let path = folder.join(FILM);
+        match fs::read(&path) {
+            Ok(there) => {
+                if version_of(&there).is_some_and(|version| version > VERSION) {
+                    return Err("film-newer".into());
+                }
+                keep_history(&folder.join("history"), &path, &there).map_err(|error| error.to_string())?;
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.to_string()),
+        }
+        let partial = folder.join(format!(".{}.partial", unique()));
+        write_synced(&partial, film.as_bytes()).and_then(|()| fs::rename(&partial, &path)).map_err(|error| {
+            let _ = fs::remove_file(&partial);
+            error.to_string()
+        })
+    }
+
+    /// Takes in the sound or picture at `path`. Whether it can be heard or seen is for the page to find out.
+    pub fn import(&self, path: &Path) -> Result<MediaKept, String> {
+        // The user may take one from a share; an AI may not name one (agent.ts).
+        if !path.is_absolute() {
+            return Err("media-path".into());
+        }
+        let ext = path.extension().map(|ext| ext.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+        let kind = if SOUNDS.contains(&ext.as_str()) {
+            "sound"
+        } else if PICTURES.contains(&ext.as_str()) {
+            "picture"
+        } else {
+            return Err("media-kind".into());
+        };
+        let about = fs::metadata(path).map_err(|_| "media-missing")?;
+        if !about.is_file() {
+            return Err("media-missing".into());
+        }
+        if about.len() > MOST_BYTES {
+            return Err("media-large".into());
+        }
+        let bytes = fs::read(path).map_err(|_| "media-missing")?;
+        let hash: String = Sha256::digest(&bytes).iter().map(|byte| format!("{byte:02x}")).collect();
+        let kept = self.root.join("media").join(format!("{hash}.{ext}"));
+        if !kept.is_file() {
+            let partial = self.root.join("media").join(format!(".{}.partial", unique()));
+            write_synced(&partial, &bytes).and_then(|()| fs::rename(&partial, &kept)).map_err(|error| {
+                let _ = fs::remove_file(&partial);
+                error.to_string()
+            })?;
+        }
+        let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+        Ok(MediaKept { hash, ext, name, kind, bytes: bytes.len() as u64 })
+    }
+
+    pub fn media(&self, hash: &str, ext: &str) -> Result<Vec<u8>, String> {
+        if !is_package_id(hash) || !(SOUNDS.contains(&ext) || PICTURES.contains(&ext)) {
+            return Err("no such media".into());
+        }
+        fs::read(self.root.join("media").join(format!("{hash}.{ext}"))).map_err(|error| error.to_string())
+    }
+
+    /// Begins a file of the page's in `dir`, to be called `name`.
+    pub fn begin(&self, dir: &Path, name: &str, ext: &str) -> Result<String, String> {
+        if !WRITTEN.contains(&ext) {
+            return Err("not a file the studio writes".into());
+        }
+        if !dir.is_absolute() {
+            return Err("not a whole path".into());
+        }
+        let session = unique();
+        let partial = dir.join(format!(".{session}.partial"));
+        let file = fs::File::create_new(&partial).map_err(|error| error.to_string())?;
+        let begun = Begun { file, partial, dir: dir.to_owned(), name: safe_name(name), ext: ext.to_owned() };
+        self.begun.lock().expect("files lock").insert(session.clone(), begun);
+        Ok(session)
+    }
+
+    pub fn write_at(&self, session: &str, at: u64, bytes: &[u8]) -> Result<(), String> {
+        let mut begun = self.begun.lock().expect("files lock");
+        let file = &mut begun.get_mut(session).ok_or("the file is not being written")?.file;
+        file.seek(SeekFrom::Start(at)).and_then(|_| file.write_all(bytes)).map_err(|error| error.to_string())
+    }
+
+    /// Finishes the file under its name, numbered when one of that name is there; or takes it away again.
+    pub fn end(&self, session: &str, keep: bool) -> Result<Option<PathBuf>, String> {
+        let Begun { file, partial, dir, name, ext } = self.begun.lock().expect("files lock").remove(session).ok_or("the file is not being written")?;
+        if !keep {
+            drop(file);
+            return fs::remove_file(&partial).map(|()| None).map_err(|error| error.to_string());
+        }
+        let finish = || {
+            file.sync_all()?;
+            drop(file);
+            let mut n = 1;
+            loop {
+                let target = dir.join(if n == 1 { format!("{name}.{ext}") } else { format!("{name} {n}.{ext}") });
+                // The name is taken first, so that nothing of that name can come between.
+                match fs::File::create_new(&target) {
+                    Ok(_) => return fs::rename(&partial, &target).map(|()| target.clone()).inspect_err(|_| drop(fs::remove_file(&target))),
+                    Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists && n < 1000 => n += 1,
+                    Err(error) => return Err(error),
+                }
+            }
+        };
+        finish().map(Some).map_err(|error| {
+            let _ = fs::remove_file(&partial);
+            error.to_string()
+        })
+    }
+
+    fn folder(&self, id: &str) -> Result<PathBuf, String> {
+        if is_film_id(id) { Ok(self.root.join("animations").join(id)) } else { Err("not a film's id".into()) }
+    }
+}
+
+fn is_film_id(id: &str) -> bool {
+    (1..=40).contains(&id.len()) && id.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+}
+
+/// The version of the format a film is written in; None when it is not a film.
+fn version_of(film: &[u8]) -> Option<u64> {
+    #[derive(Deserialize)]
+    struct Head {
+        format: String,
+        version: u64,
+    }
+    serde_json::from_slice::<Head>(film).ok().filter(|head| head.format == "myriad-animation").map(|head| head.version)
+}
+
+fn changed_at(path: &Path) -> Option<SystemTime> {
+    fs::metadata(path).and_then(|about| about.modified()).ok()
+}
+
+fn millis(time: SystemTime) -> u64 {
+    time.duration_since(UNIX_EPOCH).map_or(0, |since| since.as_millis() as u64)
+}
+
+/// Keeps `film`, there at `path` until now, by when it was written, unless one was kept only just before.
+fn keep_history(history: &Path, path: &Path, film: &[u8]) -> std::io::Result<()> {
+    let written = changed_at(path).map_or(0, millis);
+    let mut kept: Vec<u64> = fs::read_dir(history)?.flatten().filter_map(|entry| entry.file_name().to_str()?.strip_suffix(".json")?.parse().ok()).collect();
+    kept.sort_unstable();
+    if kept.last().is_some_and(|last| written < last + HISTORY_APART.as_millis() as u64) {
+        return Ok(());
+    }
+    write_synced(&history.join(format!("{written}.json")), film)?;
+    let over = (kept.len() + 1).saturating_sub(HISTORY_KEPT);
+    for old in &kept[..over] {
+        let _ = fs::remove_file(history.join(format!("{old}.json")));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn opened() -> (tempfile::TempDir, Animations) {
+        let dir = tempfile::tempdir().unwrap();
+        let animations = Animations::open(dir.path().join("library")).unwrap();
+        (dir, animations)
+    }
+
+    #[test]
+    fn a_film_is_written_whole_with_what_it_was_kept_beside_it() {
+        let (_dir, animations) = opened();
+        let film = |name: &str, more: &str| format!(r#"{{"format":"myriad-animation","version":1,"id":"a1","name":"{name}"{more}}}"#);
+        animations.write("a1", &film("one", "")).unwrap();
+        animations.write("a1", &film("two", r#","later":{"kept":[1]}"#)).unwrap();
+        animations.write("a1", &film("three", "")).unwrap();
+        assert_eq!(animations.read("a1").unwrap(), film("three", ""));
+        let films = animations.films().unwrap();
+        assert_eq!((films.len(), films[0].name.as_str()), (1, "three"));
+        // Only the first of those written at once.
+        let history: Vec<_> = fs::read_dir(animations.root.join("animations/a1/history")).unwrap().flatten().collect();
+        assert_eq!(history.len(), 1);
+        assert_eq!(fs::read_to_string(history[0].path()).unwrap(), film("one", ""));
+        for id in ["", "../a1", "A1", "a/b", ".."] {
+            assert!(animations.write(id, &film("x", "")).is_err(), "{id}");
+        }
+        assert!(animations.write("a2", "{}").is_err() && animations.write("a2", "not json").is_err());
+    }
+
+    #[test]
+    fn a_film_of_a_newer_studio_is_neither_opened_nor_written_over() {
+        let (_dir, animations) = opened();
+        let newer = r#"{"format":"myriad-animation","version":2,"id":"a1","name":"new"}"#;
+        fs::create_dir_all(animations.root.join("animations/a1")).unwrap();
+        fs::write(animations.root.join("animations/a1").join(FILM), newer).unwrap();
+        assert_eq!(animations.read("a1").unwrap_err(), "film-newer");
+        assert_eq!(animations.write("a1", r#"{"format":"myriad-animation","version":1}"#).unwrap_err(), "film-newer");
+        assert_eq!(fs::read_to_string(animations.root.join("animations/a1").join(FILM)).unwrap(), newer);
+        assert_eq!(animations.films().unwrap()[0].name, "new");
+    }
+
+    #[test]
+    fn no_more_than_a_few_pasts_of_a_film_are_kept_the_newest() {
+        let dir = tempfile::tempdir().unwrap();
+        for at in 1..=20u64 {
+            fs::write(dir.path().join(format!("{at}.json")), "{}").unwrap();
+        }
+        let film = dir.path().join("film");
+        fs::write(&film, "now").unwrap();
+        keep_history(dir.path(), &film, b"now").unwrap();
+        let mut kept: Vec<u64> = fs::read_dir(dir.path()).unwrap().flatten().filter_map(|entry| entry.file_name().to_str()?.strip_suffix(".json")?.parse().ok()).collect();
+        kept.sort_unstable();
+        assert_eq!((kept.len(), kept[0]), (HISTORY_KEPT, 10));
+    }
+
+    #[test]
+    fn sounds_and_pictures_are_kept_by_their_content_and_nothing_else_is() {
+        let (dir, animations) = opened();
+        let song = dir.path().join("歌 1.WAV");
+        fs::write(&song, b"RIFF").unwrap();
+        let kept = animations.import(&song).unwrap();
+        assert_eq!((kept.ext.as_str(), kept.name.as_str(), kept.kind, kept.bytes), ("wav", "歌 1.WAV", "sound", 4));
+        fs::remove_file(&song).unwrap();
+        assert_eq!(animations.media(&kept.hash, "wav").unwrap(), b"RIFF");
+        assert!(animations.media("../../figures", "json").is_err() && animations.media(&kept.hash, "json").is_err());
+        let secret = dir.path().join("notes.txt");
+        fs::write(&secret, "x").unwrap();
+        assert_eq!(animations.import(&secret).unwrap_err(), "media-kind");
+        assert_eq!(animations.import(&song).unwrap_err(), "media-missing");
+        assert_eq!(animations.import(Path::new("a.wav")).unwrap_err(), "media-path");
+    }
+
+    #[test]
+    fn a_file_is_there_once_it_is_finished_beside_those_of_its_name() {
+        let (dir, animations) = opened();
+        let out = dir.path().join("out");
+        fs::create_dir(&out).unwrap();
+        let there = |out: &Path| fs::read_dir(out).unwrap().count();
+        fs::write(out.join("a.mp4"), "old").unwrap();
+        let session = animations.begin(&out, "a", "mp4").unwrap();
+        animations.write_at(&session, 4, b"5678").unwrap();
+        animations.write_at(&session, 0, b"1234").unwrap();
+        let made = animations.end(&session, true).unwrap().unwrap();
+        assert_eq!((made.clone(), fs::read(&made).unwrap()), (out.join("a 2.mp4"), b"12345678".to_vec()));
+        assert_eq!(fs::read(out.join("a.mp4")).unwrap(), b"old");
+        let session = animations.begin(&out, "../up", "mp4").unwrap();
+        assert_eq!(there(&out), 3);
+        assert_eq!(animations.end(&session, false).unwrap(), None);
+        assert_eq!(there(&out), 2);
+        assert!(animations.write_at(&session, 0, b"x").is_err() && animations.end(&session, true).is_err());
+        assert!(animations.begin(&out, "a", "sh").is_err());
+        animations.begin(&out, "a", "mp4").unwrap();
+        animations.abandon();
+        assert_eq!(there(&out), 2, "one never finished is taken away");
+        assert!(animations.begin(Path::new("out"), "a", "mp4").is_err(), "a folder is named whole");
+        let left = animations.root.join("media/.x.partial");
+        fs::write(&left, "half").unwrap();
+        Animations::open(animations.root.clone()).unwrap();
+        assert!(!left.exists(), "nor is one left by a studio that ended in the middle of it");
+    }
+}

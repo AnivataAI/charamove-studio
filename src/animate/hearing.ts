@@ -1,0 +1,111 @@
+// The page's side of listening to a film's voice (hearing.worker.ts), and of reading its words.
+
+import type { StudioHost } from '../host.ts'
+import type { Film, Words } from './document.ts'
+import type { HearingAsked, HearingTold } from './hearing.worker.ts'
+import type { Sounds } from './sounds.ts'
+import type { Line, Readers, Said } from './speech.ts'
+import { voiceOf } from './sounds.ts'
+import { isKana, linesOf, saidIn, unitsOf } from './speech.ts'
+
+/** What language a text is in, by its letters. */
+export function languageOf(text: string): Words['language'] {
+  return /[ぁ-ヿ]/.test(text) ? 'ja' : /[\u3400-\u9FFF]/.test(text) ? 'zh' : 'en'
+}
+
+/** How each line of `words` is read: kana, or pinyin apart by spaces; what is in Latin letters as it is written. */
+export async function readingsOf(host: Pick<StudioHost, 'readings'>, words: Words): Promise<string[]> {
+  const lines = linesOf(words.text).map(({ text }) => text)
+  const own = words.readings ?? {}
+  if (words.language === 'en') return lines
+  if (words.language === 'zh') {
+    const { pinyin } = await import('pinyin-pro')
+    return lines.map(line => {
+      if (own[line] !== undefined) return own[line]
+      const read = pinyin(line, { toneType: 'none', type: 'array', v: true })
+      for (const [written, said] of Object.entries(own)) {
+        const syllables = said.trim().split(/\s+/)
+        for (let at = line.indexOf(written); at >= 0 && written !== '' && syllables.length === [...written].length; at = line.indexOf(written, at + 1)) read.splice([...line.slice(0, at)].length, syllables.length, ...syllables)
+      }
+      // What is not Chinese comes letter by letter, or not at all alike: it is taken from the line itself.
+      const letters = [...line]
+      if (read.length !== letters.length) return read.map(one => one.trim()).filter(Boolean).join(' ')
+      let at = 0
+      return unitsOf(line).map(unit => {
+        while (letters[at].trim() === '') at += 1
+        const own = read[at]
+        at += [...unit].length
+        return [...unit].length > 1 ? unit : own
+      }).join(' ')
+    })
+  }
+  const asked = lines.map(line => {
+    let said = line
+    // The longest first: one word may be in another.
+    if (own[line] === undefined) for (const written of Object.keys(own).sort((a, b) => b.length - a.length)) if (written !== '') said = said.replaceAll(written, own[written])
+    return own[line] ?? said
+  })
+  const kanji = asked.filter(line => !isKana(line))
+  const read = kanji.length > 0 ? await host.readings(kanji) : []
+  return asked.map(line => (isKana(line) ? line : read[kanji.indexOf(line)] ?? line))
+}
+
+/** The sounds of a film's words, and its lines. */
+export async function saidOf(host: Pick<StudioHost, 'readings'>, words: Words): Promise<{ said: Said[], lines: Line[] }> {
+  const lines = linesOf(words.text)
+  const read = await readingsOf(host, words)
+  const readers: Readers = {}
+  if (words.language === 'zh') readers.pinyin = text => read[lines.findIndex(line => line.text === text)]?.trim().split(/\s+/) ?? []
+  if (words.language === 'en' || read.some(line => /[a-z]{2}/i.test(line))) {
+    const { dictionary } = await import('cmu-pronouncing-dictionary')
+    readers.word = word => (Object.hasOwn(dictionary, word) ? dictionary[word] : undefined)
+  }
+  return { said: saidIn(words.language === 'ja' ? lines.map((line, index) => ({ ...line, text: read[index] })) : lines, words.language, readers), lines }
+}
+
+const RATE = 24000
+
+export class Hearing {
+  private worker: Worker | null = null
+  private readonly waiting = new Map<number, { resolve: (told: HearingTold) => void, reject: (error: Error) => void }>()
+  private count = 0
+  private sent: string | null = null
+
+  /** Listens to `film`'s voice; null when it has none. `said`: null for by the sound alone. */
+  async hear(film: Film, sounds: Sounds, ask: { said: Said[] | null, lines: Line[], mouth: boolean }): Promise<HearingTold | null> {
+    const segments = film.segments.filter(({ row, kind, media }) => row === 'sound' && kind === 'voice' && sounds.has(media!))
+    if (segments.length === 0) return null
+    const key = JSON.stringify([film.id, film.seconds, segments.map(({ media, start, duration, into }) => [film.media[media!].hash, start, duration, into ?? 0])])
+    const samples = this.sent === key ? undefined : await voiceOf(film, sounds, RATE)
+    const worker = this.worker ??= this.make()
+    const id = ++this.count
+    const asked: HearingAsked = { id, key, rate: RATE, ...ask, ...(samples ? { samples } : {}) }
+    const told = new Promise<HearingTold>((resolve, reject) => this.waiting.set(id, { resolve, reject }))
+    worker.postMessage(asked, samples ? [samples.buffer] : [])
+    this.sent = key
+    return told
+  }
+
+  private make(): Worker {
+    const worker = new Worker(new URL('./hearing.worker.ts', import.meta.url), { type: 'module' })
+    worker.onmessage = ({ data }: MessageEvent<HearingTold>) => {
+      const waits = this.waiting.get(data.id)
+      this.waiting.delete(data.id)
+      if (data.error) waits?.reject(new Error(data.error))
+      else waits?.resolve(data)
+    }
+    worker.onerror = event => {
+      this.dispose(new Error(event.message || 'the voice could not be listened to'))
+    }
+    return worker
+  }
+
+  /** Stops what goes on; what waited for it is told. */
+  dispose(why = new Error('stopped')): void {
+    this.worker?.terminate()
+    this.worker = null
+    this.sent = null
+    for (const { reject } of this.waiting.values()) reject(why)
+    this.waiting.clear()
+  }
+}
