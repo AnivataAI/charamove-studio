@@ -1015,8 +1015,13 @@ pub(crate) mod tests {
         package(&dir);
         let mut manifest: Value = serde_json::from_slice(&fs::read(dir.join(MANIFEST)).unwrap()).unwrap();
         let playback = &mut manifest["anime25dPlayback"];
+        // A pixel each: a colour is only changed where no other layer is cut from.
+        let layer = |name: &str, role: &str, x: f64| json!({ "name": name, "role": role, "z": 0, "x": 0, "y": 0, "w": 1, "h": 1, "atlas": { "x": x, "y": 0, "w": 0.25, "h": 1 } });
         let model = json!({ "upper": 50, "fore": 40, "radius": [20, 20], "foreShift": [0, -9.5] });
-        playback["layers"].as_array_mut().unwrap().push(json!({ "name": "arm-variant-wave-left", "role": "arm-variant", "side": "L", "z": 2, "crop": [0, 0, 1, 1], "armVariant": { "gesture": "wave", "model": model } }));
+        let mut arm = layer("arm-variant-wave-left", "arm-variant", 0.5);
+        arm["armVariant"] = json!({ "gesture": "wave", "model": model });
+        playback["layers"] = json!([layer("face", "face", 0.0), layer("earwear", "earwear", 0.25), arm]);
+        image::RgbaImage::from_pixel(4, 1, image::Rgba([200, 30, 40, 255])).save(dir.join(ATLAS)).unwrap();
         let parts = json!([{ "name": "earwear", "layer": "earwear", "separate": true, "box": [0, 0, 1, 1], "anchor": [0.5, 0], "bone": "head",
             "motion": "dangle", "material": "metal", "stiffness": 0.3, "weight": 0.3, "chains": [{ "joints": [[0.5, 0], [0.5, 1]] }] }]);
         playback["partProfile"] = json!({ "version": 1, "source": "none", "parts": parts });
