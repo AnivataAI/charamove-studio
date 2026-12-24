@@ -193,7 +193,7 @@ impl Library {
     pub fn open(root: PathBuf) -> Result<Self, String> {
         fs::create_dir_all(root.join("packages")).map_err(|error| format!("cannot make the library: {error}"))?;
         fs::create_dir_all(root.join("images")).map_err(|error| format!("cannot make the library: {error}"))?;
-        for shelf in ["trials", "grounds", "site"] {
+        for shelf in ["trials", "looks", "grounds", "site"] {
             let _ = fs::remove_dir_all(root.join(shelf));
             fs::create_dir_all(root.join(shelf)).map_err(|error| format!("cannot make the library: {error}"))?;
         }
@@ -353,12 +353,47 @@ impl Library {
     /// What saving `record` would make, kept as a trial and not added to the figure: so a place
     /// or a motion, which the player does not preview, can be seen before saving.
     pub fn try_record(&self, key: &str, record: &EditRecord) -> Result<Tried, String> {
+        self.try_on("trials", key, record)
+    }
+
+    /// The same for an AI to look at, on a shelf of its own: the trial the user has on the screen stays.
+    pub fn look_record(&self, key: &str, record: &EditRecord) -> Result<Tried, String> {
+        self.try_on("looks", key, record)
+    }
+
+    fn try_on(&self, shelf: &str, key: &str, record: &EditRecord) -> Result<Tried, String> {
         let (manifest, atlas, outcomes) = self.edit(key, record)?;
         let value: Value = serde_json::from_slice(&manifest).map_err(|error| error.to_string())?;
-        // One trial at a time: an atlas each would pile up over a session.
-        self.clear("trials");
-        let id = self.store("trials", &manifest, &atlas, &value)?;
+        // One at a time: an atlas each would pile up over a session.
+        self.clear(shelf);
+        let id = self.store(shelf, &manifest, &atlas, &value)?;
         Ok(Tried { id, outcomes })
+    }
+
+    /// Saves `record`, made on a figure of the site's, on this computer: as a figure `name` here, or as a version of
+    /// the one here that has the package shown there. Nothing is told to the site.
+    pub fn save_here(&self, key: &str, name: &str, record: &EditRecord) -> Result<Saved, String> {
+        let shown = self.away(key).ok_or("site-gone")?.current().to_owned();
+        let (manifest, atlas, outcomes) = self.edit(key, record)?;
+        let value: Value = serde_json::from_slice(&manifest).map_err(|error| error.to_string())?;
+        // What she was there is her first version here.
+        self.keep_for_good(&shown)?;
+        let id = self.store("packages", &manifest, &atlas, &value)?;
+        self.keep_base(&value)?;
+        let _held = self.figures.lock().expect("library lock");
+        let mut figures = self.read_figures()?;
+        let index = figures.figures.iter().position(|figure| figure.versions.contains(&shown)).unwrap_or_else(|| {
+            let name: String = name.trim().chars().take(MAX_NAME).collect();
+            let name = if name.is_empty() { format!("Figure {}", &shown[..8]) } else { name };
+            figures.figures.push(Figure { key: shown.clone(), name, versions: vec![shown.clone()], shown: None, aside: false, site: None });
+            figures.figures.len() - 1
+        });
+        let figure = &mut figures.figures[index];
+        figure.aside = false;
+        figure.show(&id);
+        let figure = figure.clone();
+        self.write_figures(&figures)?;
+        Ok(Saved { figure, outcomes })
     }
 
     /// Shows the figure's version `id` again; every version stays in the list.
@@ -668,13 +703,13 @@ impl Library {
         if !is_package_id(id) {
             return Err("not a package id".into());
         }
-        ["packages", "site", "trials", "grounds"]
+        ["packages", "site", "trials", "looks", "grounds"]
             .iter()
             .find_map(|shelf| fs::read(self.root.join(shelf).join(id).join(file)).ok())
             .ok_or_else(|| format!("package {id} is missing its {file}"))
     }
 
-    /// Keeps a package under its id on `shelf` (`packages`, `site`, `trials` or `grounds`) unless it is already kept for good.
+    /// Keeps a package under its id on `shelf` (`packages`, `site`, `trials`, `looks` or `grounds`) unless it is already kept for good.
     fn store(&self, shelf: &str, manifest_bytes: &[u8], atlas: &[u8], manifest: &Value) -> Result<String, String> {
         let id = package_id(atlas, manifest);
         let dir = self.root.join(shelf).join(&id);
@@ -982,6 +1017,45 @@ pub(crate) mod tests {
         assert!(library.use_version(&figure.key, &"0".repeat(64)).is_err());
         let reopened = Library::open(home.path().join("library")).unwrap();
         assert!(reopened.manifest(&tried.id).is_ok(), "the saved one is kept for good");
+    }
+
+    #[test]
+    fn what_an_ai_looks_at_leaves_the_trial_there() {
+        let home = tempfile::tempdir().unwrap();
+        package(&home.path().join("Mira"));
+        let library = Library::open(home.path().join("library")).unwrap();
+        let figure = library.import(&home.path().join("Mira")).unwrap();
+        let tried = library.try_record(&figure.key, &record(json!([{ "op": "order", "target": "face", "above": "earwear" }]))).unwrap();
+        let looked = library.look_record(&figure.key, &record(json!([{ "op": "remove", "target": "earwear" }]))).unwrap();
+        assert_ne!(tried.id, looked.id);
+        assert!(library.manifest(&tried.id).is_ok() && library.manifest(&looked.id).is_ok());
+        assert_eq!(library.figures().unwrap()[0].versions.len(), 1);
+    }
+
+    #[test]
+    fn a_figure_of_the_sites_is_saved_here_and_the_site_is_left() {
+        let dir = tempfile::tempdir().unwrap();
+        package(&dir.path().join("in"));
+        let read = |file: &str| fs::read(dir.path().join("in").join(file)).unwrap();
+        let (manifest, atlas) = (read(MANIFEST), read(ATLAS));
+        let id = package_id(&atlas, &serde_json::from_slice(&manifest).unwrap());
+        let root = dir.path().join("library");
+        let library = Library::open(root.clone()).unwrap();
+        library.keep_from_site(&id, &manifest, &atlas).unwrap();
+        let away = Figure { key: "site:bust".into(), name: String::new(), versions: vec![id.clone()], shown: None, aside: false, site: Some(OnSite { kind: "bust".into(), worn: true, made: vec![] }) };
+        library.set_away(vec![away.clone()]);
+        let off = record(json!([{ "op": "remove", "target": "earwear" }]));
+        let saved = library.save_here("site:bust", " Her ", &off).unwrap().figure;
+        assert_eq!((saved.name.as_str(), saved.versions.len(), saved.versions[0].as_str(), saved.site.is_none()), ("Her", 2, id.as_str(), true));
+        assert_eq!(library.away("site:bust").unwrap(), away);
+        // Saved again it is one more of her versions, and brings her back to the list.
+        library.set_aside(&saved.key, true).unwrap();
+        let again = library.save_here("site:bust", "Other", &record(json!([{ "op": "order", "target": "face", "above": "earwear" }]))).unwrap().figure;
+        assert_eq!((again.key.as_str(), again.name.as_str(), again.versions.len(), again.aside), (saved.key.as_str(), "Her", 3, false));
+        // What is only there for the site is gone when the studio is opened again; she is edited all the same.
+        let reopened = Library::open(root).unwrap();
+        assert_eq!(reopened.base_of(again.current()).unwrap(), Some(id));
+        assert!(reopened.save_here("site:bust", "x", &off).is_err());
     }
 
     #[test]

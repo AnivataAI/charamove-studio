@@ -29,6 +29,9 @@ export function hueRamp(colour: Rgb): string {
 /** A piece too grey to show a hue gets this one's track, so the slider still says what it does. */
 const FALLBACK: Rgb = [150, 110, 200]
 
+/** Whether a piece's colour (mainColour) is no colour of its own. */
+export const isGrey = (colour: Rgb) => colour === FALLBACK
+
 /**
  * The colour a picture is mostly in: the mean of its drawn pixels, the more colourful counting for
  * more (a white blouse with a red trim turns in its trim).

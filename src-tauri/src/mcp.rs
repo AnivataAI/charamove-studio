@@ -327,7 +327,7 @@ mod tests {
     fn the_tools_are_whole_and_say_what_they_do() {
         let Offered { instructions, tools } = offered();
         assert!(instructions.len() < 4000);
-        assert_eq!(tools.len(), 11);
+        assert_eq!(tools.len(), 15);
         for tool in &tools {
             let hints = tool.annotations.as_ref().unwrap();
             // Left out, each of these is taken for the worst.

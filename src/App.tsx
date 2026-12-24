@@ -6,6 +6,7 @@ import type { BrushTool } from './Brush'
 import type { Tool } from './ToolTabs'
 import type { Added, Change, Draft, Motion, PieceRow, Playback, Redrawn, Step } from './edits'
 import type { ExportTarget } from './ExportSheet'
+import type { FigureDesk, LeftOut } from './figureDesk'
 import type { Dropped, Figure, Outcome, StudioHost } from './host'
 import type { Command } from './keys'
 import type { Held } from './looking'
@@ -30,12 +31,15 @@ import { AddedEditor } from './AddedEditor'
 import { AddPanel, pieceFromFigure, pieceFromPicture, PICTURES } from './AddPanel'
 import { BrushOverlay, BrushPanel, maskSize, RADIUS } from './Brush'
 import { Button, HoldButton, IconButton } from './controls'
+import { isGrey } from './colour'
 import { copy } from './copy'
 import { hasDraft, keepDraft, leftDraft, leftOnSite } from './drafts'
 import { takeOver } from './left'
 import { armRows, bodyReferences, carried, draftFrom, groundOf, hairRows, hasLoose, isHair, looseOf, named, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, shownLayers, sizedAs, withChange, withRegions } from './edits'
 import { HealthSheet } from './HealthSheet'
 import { ExportSheet } from './ExportSheet'
+import { useHands } from './figureDesk'
+import { FigureLog } from './figureLog'
 import { FigureStage } from './FigureStage'
 import type { Anchor } from './anchors'
 import { anchorAt, anchorsOf, FACE_POINTS, lidLines, SPINE } from './anchors'
@@ -68,6 +72,7 @@ import { listed, PickPanel } from './PickPanel'
 import { PieceEditor } from './PieceEditor'
 import { useLook } from './PieceThumb'
 import { keepPortrait, portraitOf } from './portraits'
+import { lookOf as pictureOf } from './pictures'
 import { ShortcutsSheet } from './ShortcutsSheet'
 import { regionsOf, useSleeves } from './sleeveMarks'
 import { nameOf, siteError, versionName } from './site'
@@ -129,6 +134,11 @@ async function load(host: StudioHost, id: string): Promise<Loaded> {
 /** What the shell says of a file that is neither a package folder nor its manifest or atlas. */
 const NOT_A_PACKAGE = 'not-a-package'
 
+/** The steps that were not done, for an AI. */
+function leftOutOf(outcomes: readonly Outcome[], steps: readonly Step[]): LeftOut[] {
+  return outcomes.flatMap((outcome, index) => (outcome.status === 'skipped' ? [{ do: steps[index].op, piece: steps[index].target, why: outcome.reason }] : []))
+}
+
 /** What a path dropped on the window is: a package (its folder, manifest or atlas) or a picture to add. */
 function dropKind(path: string): 'package' | 'picture' {
   const name = path.split(/[\\/]/).pop()!
@@ -142,6 +152,11 @@ function changeable(playback: Playback): PieceRow[] {
   return [...hairRows(playback), ...pieceRows(playback), ...armRows(playback)]
 }
 
+/** Keeps what is unsaved on the figure open (null: nothing is); false when there is no room for it. */
+function keepUnsaved({ figure, shown, base }: Open, draft: Draft | null): boolean {
+  return keepDraft(figure, base.id, draft && figure.site ? { shown: shown.id, master: base.manifest.sourceMasterAssetId, draft } : draft)
+}
+
 /** How long (ms) a draft like what is saved rests before the saved figure is shown. */
 const CLEAN_MS = 600
 
@@ -152,8 +167,10 @@ const ARMS = 'bound:arms'
 const NONE_UP: { hand: ReturnType<typeof handsOf>[number], by: typeof NO_REACH }[] = []
 
 /** The figure's workspace. */
-export function App({ host, shown: onScreen, covered, switcher, agents, onKnown }: {
+export function App({ host, desk, shown: onScreen, covered, switcher, agents, onKnown }: {
   host: StudioHost
+  /** Where an AI finds the figure that is open. */
+  desk: FigureDesk
   /** Not when the other workspace is: it stays as it is, and does not listen. */
   shown: boolean
   /** Something lies over the window. */
@@ -200,6 +217,8 @@ export function App({ host, shown: onScreen, covered, switcher, agents, onKnown 
   const [armUp, setArmUp] = useState<string | null>(null)
   /** The package the stage has drawn last: what is read of the stage is of that one. */
   const [drawnOf, setDrawnOf] = useState<Playback | null>(null)
+  /** The hand being dragged, and where to: the draft is changed once it is let go. */
+  const [dragged, setDragged] = useState<{ key: string, reach: Partial<Reach> } | null>(null)
   const panels = usePanels()
 
   const shake = useCallback(() => setShakes(count => count + 1), [])
@@ -278,8 +297,7 @@ export function App({ host, shown: onScreen, covered, switcher, agents, onKnown 
   // An unsaved draft stays on this computer until it is saved or discarded.
   useEffect(() => {
     if (!opened?.editable) return
-    const kept = opened.figure.site ? { shown: opened.shown.id, master: opened.base.manifest.sourceMasterAssetId, draft } : draft
-    if (keepDraft(opened.figure, opened.base.id, touched ? kept : null) || !touched) return
+    if (keepUnsaved(opened, touched ? draft : null) || !touched) return
     setMessages(messages => (messages.some(message => message.text === copy.draftNotKept) ? messages : [...messages, { text: copy.draftNotKept, bad: true }]))
   }, [opened, draft, touched])
 
@@ -639,6 +657,91 @@ export function App({ host, shown: onScreen, covered, switcher, agents, onKnown 
     })
   })
 
+  // What an AI does with her is done here, on the draft on the screen.
+  const [log] = useState(() => new FigureLog())
+  const byAgent = (who: string | undefined, how: (who: string) => string) => setMessages(messages => [{ text: how(who ?? 'AI') }, ...messages.filter(({ bad }) => bad)])
+  /** Until the page has her as `there` says. */
+  const arrived = async (there: (now: Open | null) => boolean) => {
+    for (let turn = 0; turn < 200 && !there(now.current); turn += 1) await new Promise(rested => setTimeout(rested, 10))
+  }
+  const now = useRef(opened)
+  now.current = opened
+  useHands(desk, {
+    log,
+    read: () => opened && {
+      figure: shownFigure ?? opened.figure,
+      name: nameOf(shownFigure ?? opened.figure),
+      version: opened.shown.id,
+      editable: opened.editable,
+      unsaved: touched,
+      loose,
+      rows,
+      called: rowName,
+      colourOf: async ({ layers }) => {
+        const look = await pictureOf(opened.base.playback, opened.base.atlasUrl, layers)
+        return look && !isGrey(look.colour) ? `#${look.colour.map(value => value.toString(16).padStart(2, '0')).join('')}` : null
+      },
+      references: [...rows.filter(row => !row.arms && !isHair(row)).map(({ target }) => target), ...bodyReferences(opened.base.playback)],
+      draft,
+      playback: opened.base.playback,
+    },
+    busy: () => busy !== null || dragged !== null,
+    open: async (figure, signal) => {
+      if (document.querySelector('dialog[open]')) throw new Error('under-a-sheet')
+      if (strokes.past.length > 0) throw new Error('painting')
+      setBusy('working')
+      try {
+        await settle()
+        if (opened?.editable && touched && !keepUnsaved(opened, latest.current)) throw new Error('draft-not-kept')
+        const next = figure.site ? await host.siteOpen(figure.key) : figure
+        if (signal?.aborted) throw new Error('cut')
+        await show(next, true)
+        if (next.site) keepOnSite(next)
+      } finally {
+        setBusy(null)
+      }
+      await arrived(now => now?.figure.key === figure.key)
+    },
+    change: (by, label, make) => {
+      log.as(by, label, () => flushSync(() => edit(make)))
+      byAgent(by.name, who => copy.aiDid(who, label))
+    },
+    back: (by, label, make) => {
+      log.as(by, label, () => flushSync(() => edit(make)), true)
+      byAgent(by.name, who => copy.aiTookBack(who, label))
+    },
+    made: async () => {
+      const asked = await recordNow(null)
+      if (!opened) throw new Error('figure-closed')
+      if (!asked) return { id: opened.shown.id, leftOut: [], notes: [] }
+      const { id, outcomes } = await host.lookEdits(opened.figure.key, asked.record)
+      return { id, leftOut: leftOutOf(outcomes, asked.record.steps), notes: asked.notes.map(({ text }) => text) }
+    },
+    save: async (by, name) => {
+      setBusy('saving')
+      try {
+        const made = await recordNow(null)
+        if (by.signal?.aborted) throw new Error('cut')
+        if (!opened || !made) return null
+        const { record, notes } = made
+        const kept = opened.figure.site !== undefined
+        const { figure, outcomes } = kept ? await host.saveHere(opened.figure.key, name?.trim() || nameOf(opened.figure), record) : await host.save(opened.figure.key, opened.shown.id, record)
+        setFigures(await host.figures())
+        const left = [...notes, ...skipped(outcomes, record.steps)]
+        setLeftOut(all => ({ ...all, [current(figure)]: left.map(message => message.text) }))
+        if (!kept) {
+          await show(figure, false)
+          await arrived(now => now?.shown.id === current(figure))
+        }
+        const who = by.name ?? 'AI'
+        setMessages([{ text: kept ? copy.aiSavedHere(who, nameOf(figure)) : copy.aiSaved(who, shownIndex(figure) + 1), good: true }, ...left])
+        return { figure, leftOut: leftOutOf(outcomes, record.steps), notes: notes.map(({ text }) => text) }
+      } finally {
+        setBusy(null)
+      }
+    },
+  }, opened && `${opened.figure.key} ${opened.base.id}`, draft, onScreen)
+
   const look = (at: typeof showing) => {
     if (at === 'trial' && !trial) tryIt()
     else setShowing(at)
@@ -666,11 +769,12 @@ export function App({ host, shown: onScreen, covered, switcher, agents, onKnown 
     // What is not drawn yet is what is undone first.
     if (Object.keys(reshape.asked).length > 0) return forget()
     if (history.past.length === 0) return
+    const made = log.byAgent(history.present)
     setHistory(undone)
     letGo()
     setTrial(null)
     setShowing('draft')
-    setMessages([])
+    setMessages(made ? [{ text: copy.aiUndone(made.name, made.label) }] : [])
   }
   const redo = () => {
     if (strokesShown && strokes.future.length > 0) return setStrokes(redone)
@@ -956,9 +1060,6 @@ export function App({ host, shown: onScreen, covered, switcher, agents, onKnown 
   /** The hands held up that can be moved: on the draft, and on what is saved while the draft is the same. */
   const reachable = showing === 'draft' || (showing === 'saved' && !touched)
   const hands = useMemo(() => opened && reachable ? handsOf(opened.base.playback, held) : [], [opened, reachable, held])
-  /** The hand being dragged, and where to: the draft is changed once it is let go. */
-  const [dragged, setDragged] = useState<{ key: string, reach: Partial<Reach> } | null>(null)
-
   const splitOff = useRef<(() => void) | null>(null)
 
   const free = busy === null

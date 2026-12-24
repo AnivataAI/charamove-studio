@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use animations::{Animations, FilmKept, MediaKept};
 use bridge::{Bridge, Present, Tell};
-use library::{Figure, KeptImage, LayerPut, LayerTaken, Library, Redrawn, Taken, Tried};
+use library::{Figure, KeptImage, LayerPut, LayerTaken, Library, Redrawn, Saved, Taken, Tried};
 use myriad_figure_edit::EditRecord;
 use serde_json::{Value, json};
 use site::{Shown, Site, SystemKeys};
@@ -121,6 +121,18 @@ async fn save_edits(library: Shared<'_>, site: SharedSite<'_>, key: String, show
 #[tauri::command]
 async fn try_edits(library: Shared<'_>, key: String, record: EditRecord) -> Result<Tried, String> {
     blocking(library.inner(), move |library| library.try_record(&key, &record)).await
+}
+
+/// The same for an AI to look at; the trial on the screen is left alone.
+#[tauri::command]
+async fn look_edits(library: Shared<'_>, key: String, record: EditRecord) -> Result<Tried, String> {
+    blocking(library.inner(), move |library| library.look_record(&key, &record)).await
+}
+
+/// Saves what was changed of a figure of the site's on this computer, not on the site.
+#[tauri::command]
+async fn save_here(library: Shared<'_>, key: String, name: String, record: EditRecord) -> Result<Saved, String> {
+    blocking(library.inner(), move |library| library.save_here(&key, &name, &record)).await
 }
 
 #[tauri::command]
@@ -423,6 +435,8 @@ pub fn run() {
             edit_base,
             save_edits,
             try_edits,
+            look_edits,
+            save_here,
             use_version,
             rename_figure,
             set_aside,

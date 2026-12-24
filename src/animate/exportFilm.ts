@@ -7,6 +7,7 @@ import type { FigureRun } from './figureRun.ts'
 import type { Pictures } from './compose.ts'
 import type { Sounds } from './sounds.ts'
 import { AudioBufferSource, EncodedPacket, EncodedVideoPacketSource, Mp4OutputFormat, Output, StreamTarget } from 'mediabunny'
+import { breathe } from '../breathe.ts'
 import { compose } from './compose.ts'
 import { mixed, RATE } from './sounds.ts'
 
@@ -17,18 +18,6 @@ export class ExportFailed extends Error {}
 const STUCK = 30000
 
 const AUDIO_BITRATE = 192e3
-
-/** Turns until the page has had a go at everything else; not slowed in a window that is covered. */
-const turns: (() => void)[] = []
-let channel: MessageChannel | null = null
-export const breathe = () => new Promise<void>(resolve => {
-  if (!channel) {
-    channel = new MessageChannel()
-    channel.port1.onmessage = () => turns.shift()?.()
-  }
-  turns.push(resolve)
-  channel.port2.postMessage(0)
-})
 
 /** Bits a second for a picture so large: 1080p at 30 frames gets 12 Mbit/s. */
 const bitrateOf = ({ width, height, fps }: Film['frame']) => Math.round(Math.min(60e6, Math.max(2e6, width * height * fps * 0.19)))
