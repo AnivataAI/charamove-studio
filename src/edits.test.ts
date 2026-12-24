@@ -2,6 +2,7 @@ import type { Added, Draft, Playback } from './edits.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { carried, bodyReferences, defaultMount, draftFrom, hairRows, mountTarget, moved, motionFor, mountsFor, newPieceId, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, sitsOnHead, sizedAs, withChange } from './edits.ts'
+import { touchedBetween } from './figureLog.ts'
 
 /** A package split the old way, as the site's figures are today. */
 const coarse: Playback = {
@@ -83,8 +84,12 @@ test('a draft is one whole record: places, then what is off, then colours, then 
   const stored = JSON.parse(JSON.stringify(record, (_, value) => value && typeof value === 'object' && !Array.isArray(value)
     ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)))
     : value))
-  assert.deepEqual(draftFrom(stored, rows), draft)
+  const { boneless, ...bow } = draft.changes['topwear:bow']
+  assert.equal(boneless, true)
+  assert.deepEqual(draftFrom(stored, rows), { ...draft, changes: { ...draft.changes, 'topwear:bow': bow } })
   assert.ok(sameDraft(draftFrom(stored, rows), draft, rows))
+  // Nor does one who looks at who changed what see another change in it.
+  assert.deepEqual(touchedBetween(draft, draftFrom(stored, rows)), [])
   assert.ok(!sameDraft(draftFrom(undefined, rows), draft, rows))
 })
 
