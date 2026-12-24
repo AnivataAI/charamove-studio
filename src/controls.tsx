@@ -84,7 +84,8 @@ const SEGMENT_PADDING = 16
 /** A few to choose one of, in a strip: on one line when they fit, else in even rows. */
 export function Segments<T extends string>({ name, value, choices, onPick }: { name: string, value: T, choices: readonly Choice<T>[], onPick: (value: T) => void }) {
   const strip = useRef<HTMLDivElement>(null)
-  const [folded, setFolded] = useState(false)
+  /** How many a row when they do not go in one: half of them, or as many as the longest word lets. 0 is one row. */
+  const [across, setAcross] = useState(0)
   // Measured by the words, which folding does not change: the strip and each word are watched, as
   // a word grows when it is chosen (heavier) or busy. A pixel to spare for widths that are not whole.
   useLayoutEffect(() => {
@@ -93,8 +94,11 @@ export function Segments<T extends string>({ name, value, choices, onPick }: { n
     const labels = [...element.querySelectorAll<HTMLElement>(':scope > button > .label')]
     const measure = () => {
       const gap = 2
-      const needed = labels.reduce((sum, label) => sum + label.getBoundingClientRect().width + SEGMENT_PADDING, 0) + gap * (labels.length - 1) + 4
-      setFolded(needed > element.getBoundingClientRect().width + 1)
+      const words = labels.map(label => label.getBoundingClientRect().width)
+      const needed = words.reduce((sum, word) => sum + word + SEGMENT_PADDING, 0) + gap * (words.length - 1) + 4
+      const width = element.getBoundingClientRect().width
+      const longest = Math.floor((width - 4) / (Math.max(...words) + gap))
+      setAcross(needed <= width + 1 ? 0 : words.length === 3 ? 1 : Math.max(1, Math.min(Math.ceil(words.length / 2), longest)))
     }
     measure()
     const watch = new ResizeObserver(measure)
@@ -103,7 +107,7 @@ export function Segments<T extends string>({ name, value, choices, onPick }: { n
     return () => watch.disconnect()
   }, [choices.length])
   return (
-    <div ref={strip} className={folded ? 'segments folded' : 'segments'} role="group" aria-label={name} style={{ '--across': choices.length === 3 ? 1 : Math.ceil(choices.length / 2) } as CSSProperties}>
+    <div ref={strip} className={across ? 'segments folded' : 'segments'} role="group" aria-label={name} style={{ '--across': across || 1 } as CSSProperties}>
       {choices.map(choice => (
         <button key={choice.value} type="button" aria-pressed={choice.value === value} disabled={choice.disabled || choice.busy} onClick={() => onPick(choice.value)}>
           <span className="label">

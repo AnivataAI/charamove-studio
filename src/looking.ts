@@ -1,18 +1,33 @@
 // How the figure is held while it is looked over: a face, a mouth, a pose, a hand up, the wind, and
 // the light on her. Nothing here is saved; it is to see that what was changed still sits right
 // however she moves and is lit. Faces and mouths are the ones the sequence frames are recorded with,
-// poses the player's own extremes, lights the player's presets.
+// lights the player's presets.
 
 import type { Anime25DArmSide, Anime25DDriver, FigureLight, FigureLightPreset } from '@myriad-you/figure-player'
 import type { ArmVariantGesture } from '@myriad-you/figure-player/internals'
 import type { Playback } from './edits'
 import { FIGURE_LIGHT_PRESETS } from '@myriad-you/figure-player'
 import { ARM_VARIANT_DRIVERS, ARM_VARIANT_GESTURES } from '@myriad-you/figure-player/internals'
-import { ANIME25D_MOTION_ENVELOPE_PROBES, FIGURE_FRAME_CLIPS } from '@myriad-you/figure-player/workbench'
+import { FIGURE_FRAME_CLIPS } from '@myriad-you/figure-player/workbench'
 
 export const FACES = ['rest', 'smile', 'angry', 'sad', 'surprised', 'blush', 'shut'] as const
 export const MOUTHS = ['rest', 'a', 'i', 'u', 'e', 'o'] as const
-export const POSES = ['rest', 'turn-left', 'turn-right', 'pitch-up', 'pitch-down', 'full-left', 'full-right'] as const
+/** The poses, each the head as far as it goes in what its name says and still in the rest. */
+const POSE_DRIVERS = {
+  'rest': {},
+  'turn-left': { headYaw: -1 },
+  'turn-right': { headYaw: 1 },
+  'pitch-up': { headPitch: 1 },
+  'pitch-down': { headPitch: -1 },
+  'tilt-left': { headRoll: -1 },
+  'tilt-right': { headRoll: 1 },
+  'up-left': { headYaw: -1, headPitch: 1 },
+  'up-right': { headYaw: 1, headPitch: 1 },
+  'down-left': { headYaw: -1, headPitch: -1 },
+  'down-right': { headYaw: 1, headPitch: -1 },
+} as const satisfies Record<string, Partial<Anime25DDriver>>
+export type Pose = keyof typeof POSE_DRIVERS
+export const POSES = Object.keys(POSE_DRIVERS) as Pose[]
 
 export const GESTURES = ['rest', ...ARM_VARIANT_GESTURES] as const
 /** Which hand, as the picture is looked at. */
@@ -22,7 +37,7 @@ export const LIGHTS = ['off', 'site', ...Object.keys(FIGURE_LIGHT_PRESETS) as Fi
 export interface Held {
   face: (typeof FACES)[number]
   mouth: (typeof MOUTHS)[number]
-  pose: (typeof POSES)[number]
+  pose: Pose
   /** The head's turn, −1…1, when no pose is chosen. */
   headYaw: number
   gesture: (typeof GESTURES)[number]
@@ -88,7 +103,7 @@ export function lightOf({ light }: Held): FigureLight | null {
 export function driverOf(held: Held): Partial<Anime25DDriver> {
   return {
     headYaw: held.headYaw,
-    ...ANIME25D_MOTION_ENVELOPE_PROBES.find(each => each.id === held.pose)?.driver,
+    ...POSE_DRIVERS[held.pose],
     ...(held.face === 'shut' ? { lidL: 0, lidR: 0, autoBlink: false } : clip(held.face)),
     ...(held.mouth === 'rest' ? {} : clip(`mouth-${held.mouth}`)),
     ...handsUp(held),
