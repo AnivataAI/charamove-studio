@@ -12,7 +12,7 @@ const BUDGET = 11
 const STILL_BUDGET = 22
 const SAY_AFTER = 350
 
-export function FilmStage({ bench, state, film, shown, onError }: { bench: Bench, state: BenchState, film: Film, shown: boolean, onError: (error: unknown) => void }) {
+export function FilmStage({ bench, state, film, shown, taking, onError }: { bench: Bench, state: BenchState, film: Film, shown: boolean, taking: boolean, onError: (error: unknown) => void }) {
   const area = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const [size, setSize] = useState({ width: 0, height: 0 })
@@ -130,7 +130,7 @@ export function FilmStage({ bench, state, film, shown, onError }: { bench: Bench
   return (
     <div className="film-area" ref={area}>
       <canvas ref={canvas} className={state.her ? 'film-canvas hers' : 'film-canvas'} width={1} height={1} style={size} onPointerDown={hold} />
-      {(state.loading || late || state.readying || state.hearing) && <div className="float preparing" role="status"><span className="spin" />{state.loading ? words.getting : state.hearing ? words.fitting : words.computing}</div>}
+      {(state.loading || taking || late || state.readying || state.hearing) && <div className="float preparing" role="status"><span className="spin" />{state.loading || taking ? words.getting : state.hearing ? words.fitting : words.computing}</div>}
     </div>
   )
 }

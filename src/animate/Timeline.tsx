@@ -28,6 +28,17 @@ const MARKS_APART = 72
 /** How high its rows are, kept for next time; and the least they are. */
 const HEIGHT = 'studio-timeline'
 const LOWEST = 96
+/** As high as all its rows, however many there come to be. */
+const ALL = 9999
+
+function keptHeight(): number | null {
+  try {
+    const kept = Number(localStorage.getItem(HEIGHT))
+    return kept >= LOWEST ? Math.min(ALL, kept) : null
+  } catch {
+    return null
+  }
+}
 
 interface Line {
   key: string
@@ -71,7 +82,7 @@ export function Timeline({ bench, state, film, chosen, onChoose, onError, empty 
   const [view, setView] = useState({ left: 0, width: 800 })
   /** Pixels a second; null: the whole film in view. */
   const [zoom, setZoom] = useState<number | null>(null)
-  const [high, setHigh] = useState<number | null>(() => Number(localStorage.getItem(HEIGHT)) || null)
+  const [high, setHigh] = useState(keptHeight)
   const [drag, setDrag] = useState<Drag | null>(null)
   const room = Math.max(100, view.width - GUTTER - 24)
   const whole = room / film.seconds
@@ -231,7 +242,7 @@ export function Timeline({ bench, state, film, chosen, onChoose, onError, empty 
 
   return (
     <section className="timeline" aria-label={words.timeline}>
-      <Grip box={box} onHigh={setHigh} />
+      <Grip box={box} high={high} onHigh={setHigh} />
       <header>
         <div>
           <IconButton icon="toStart" name={words.toStart} tipAt="start" onClick={() => bench.seek(0)} />
@@ -286,10 +297,12 @@ export function Timeline({ bench, state, film, chosen, onChoose, onError, empty 
 }
 
 /** Its upper edge, dragged for more rows or fewer to be seen. */
-function Grip({ box, onHigh }: { box: { readonly current: HTMLDivElement | null }, onHigh: (high: number) => void }) {
-  const from = useRef<{ y: number, high: number } | null>(null)
+function Grip({ box, high, onHigh }: { box: { readonly current: HTMLDivElement | null }, high: number | null, onHigh: (high: number) => void }) {
+  const from = useRef<{ y: number, high: number, moved: boolean } | null>(null)
+  const most = Math.round(innerHeight * 0.7)
   const to = (high: number) => {
-    const next = Math.round(Math.max(LOWEST, Math.min(box.current!.scrollHeight, innerHeight * 0.7, high)))
+    const { scrollHeight, offsetHeight, clientHeight } = box.current!
+    const next = high >= Math.min(most, scrollHeight + offsetHeight - clientHeight) ? ALL : Math.round(Math.max(LOWEST, high))
     onHigh(next)
     try {
       localStorage.setItem(HEIGHT, String(next))
@@ -303,19 +316,28 @@ function Grip({ box, onHigh }: { box: { readonly current: HTMLDivElement | null 
       role="separator"
       aria-orientation="horizontal"
       aria-label={words.height}
+      aria-valuemin={LOWEST}
+      aria-valuemax={most}
+      aria-valuenow={Math.min(most, high ?? Math.min(300, Math.round(innerHeight * 0.4)))}
       tabIndex={0}
       onPointerDown={event => {
         event.currentTarget.setPointerCapture(event.pointerId)
-        from.current = { y: event.clientY, high: box.current!.clientHeight }
+        from.current = { y: event.clientY, high: box.current!.offsetHeight, moved: false }
       }}
-      onPointerMove={event => { if (from.current) to(from.current.high + from.current.y - event.clientY) }}
+      onPointerMove={event => {
+        const held = from.current
+        if (!held) return
+        const by = held.y - event.clientY
+        held.moved ||= Math.abs(by) >= 3
+        if (held.moved) to(held.high + by)
+      }}
       onLostPointerCapture={() => { from.current = null }}
       onKeyDown={event => {
         const by = event.key === 'ArrowUp' ? 26 : event.key === 'ArrowDown' ? -26 : 0
         if (by === 0) return
         event.preventDefault()
         event.stopPropagation()
-        to(box.current!.clientHeight + by)
+        to(box.current!.offsetHeight + by)
       }}
     />
   )

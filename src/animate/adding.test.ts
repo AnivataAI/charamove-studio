@@ -1,0 +1,47 @@
+import type { Film, Part, Segment } from './document.ts'
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { addedAt, usual } from './adding.ts'
+import { KINDS, newFilm } from './document.ts'
+import { momentOf } from './sample.ts'
+
+const DRIVEN: Partial<Record<Part, string[]>> = { head: ['headYaw', 'headPitch', 'headRoll'], body: ['bodyLean', 'bodyPitch', 'bodyLift'], gaze: ['gazeX', 'gazeY'] }
+
+/** `film` with `kind` put on it at `time`, and when it is to be looked at. */
+function put(film: Film, part: Part, kind: string, time: number): { film: Film, seen: number } {
+  const asked = usual(part, kind, 0)
+  const { start, seen } = addedAt(film, asked, time)
+  return { film: { ...film, segments: [...film.segments, { amount: 1, ...asked, start, id: `s${film.segments.length + 1}`, source: 'hand' } as Segment] }, seen }
+}
+const empty: Film = { ...newFilm('f', 'f'), seconds: 20 }
+/** How far from how she would be without it, of all that `part` moves. */
+const off = (film: Film, bare: Film, part: Part, time: number) => {
+  const [a, b] = [film, bare].map(each => momentOf(each, time).driver as Record<string, number>)
+  return Math.max(...DRIVEN[part]!.map(name => Math.abs(a[name] - b[name])))
+}
+
+test('whatever is put at the playhead is at its fullest there', () => {
+  for (const part of ['head', 'body', 'gaze'] as const) {
+    for (const kind of KINDS[part]) {
+      const { film, seen } = put(empty, part, kind, 5)
+      assert.equal(seen, 5, kind)
+      const most = Math.max(...[...Array(250).keys()].map(i => off(film, empty, part, 3 + i / 50)))
+      assert.ok(off(film, empty, part, seen) > 0.75 * most, `${kind}: ${off(film, empty, part, seen)} of ${most}`)
+    }
+  }
+})
+
+test('with no room before the playhead it is looked at once it is there', () => {
+  const { film, seen } = put(empty, 'head', 'up', 0)
+  assert.equal(film.segments[0].start, 0)
+  assert.ok(seen > 0.2)
+})
+
+test('the one put last is the one seen, whatever was put there before', () => {
+  for (const [part, first, second, name, way] of [['head', 'nod', 'turn-left', 'headYaw', -1], ['head', 'shake', 'nod', 'headPitch', -1], ['body', 'lean-left', 'sway', 'bodyLean', 1]] as const) {
+    const had = put(empty, part, first, 5)
+    const { film, seen } = put(had.film, part, second, had.seen)
+    const value = (momentOf(film, seen).driver as Record<string, number>)[name]
+    assert.ok(value * way > 0.25, `${second} after ${first}: ${value}`)
+  }
+})

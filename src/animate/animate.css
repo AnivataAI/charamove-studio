@@ -4,6 +4,7 @@
 .film-area { position: absolute; inset: 16px; display: flex; align-items: center; justify-content: center; }
 /* Not over her face. */
 .film-area .preparing { top: auto; bottom: 16px; translate: -50%; }
+.stage:has(> .stage-foot) .preparing { bottom: 76px; }
 .film-canvas { display: block; border-radius: 4px; box-shadow: 0 0 0 1px var(--halo), 0 1px 3px var(--shade); }
 .film-canvas.hers { cursor: move; }
 /* Before there is a film to look at: whose it is, and then her voice. */
@@ -27,7 +28,7 @@
 .made .field > .title .link { color: var(--ink); }
 .made .row.still { padding: 0; }
 .made .choices { max-height: 236px; overflow: auto; margin: 0 -4px; }
-.library .lists .library .lists .made .hint { padding: 0; }
+.library .lists .made .hint { padding: 0; }
 .made .file { display: flex; align-items: center; gap: 8px; height: 32px; margin: 0 -8px 0 0; font-size: 13px; }
 .made .file > svg { color: var(--dim); }
 .made .file > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -106,6 +107,7 @@
 .segment::after { right: 0; }
 /* Placed by hand or kept: more there than what was placed by itself. */
 .segment.own { background: var(--rail); color: var(--ink); }
+.segment:is(.her, .mouth).own:not([aria-pressed="true"]) { box-shadow: inset 0 -2px 0 var(--dim); }
 .segment:hover { background: var(--rail); color: var(--ink); }
 .segment[aria-pressed="true"] { background: var(--rail); color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--ink); }
 .segment:focus-visible { outline-offset: -2px; }

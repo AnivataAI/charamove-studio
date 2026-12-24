@@ -11,13 +11,13 @@ import { Button, Field, IconButton, NumberInput, Segments, Slider } from '../con
 import { copy } from '../copy'
 import { Icon } from '../Icon'
 import { canGesture, handFor, LIGHTS } from '../looking'
-import { usual } from './adding'
+import { addedAt, seenAt, usual } from './adding'
 import { kindName, words } from './copy'
 import { endOf, KINDS, PARTS, SHORTEST } from './document'
 import { MOUTH_SHAPES } from './mouthShapes'
 import { MoveIcon } from './MoveIcon'
 import { roomFor } from './room'
-import { ARM_TIME, fadesOf, peakOf, swings } from './sample'
+import { ARM_TIME, fadesOf, swings } from './sample'
 
 export const PART_ICONS: Record<Part, IconName> = { head: 'head', body: 'body', face: 'face', gaze: 'gaze', gesture: 'hand', light: 'light' }
 const SIZES: Record<string, IconName> = { '1920x1080': 'wide', '1080x1920': 'tall', '1080x1080': 'square' }
@@ -45,7 +45,7 @@ export function Inspector({ bench, state, film, chosen, onChoose, onError }: {
   }
   const [tab, setTab] = useState<'moves' | 'picture'>('moves')
   return (
-    <aside className="panel film-panel" aria-label={chosen ? words.segment : words.addHere}>
+    <aside className="panel film-panel" aria-label={chosen ? words.segment : words.panel}>
       {chosen
         ? <Chosen key={chosen.id} bench={bench} state={state} film={film} segment={chosen} act={act} onChoose={onChoose} />
         : (
@@ -76,9 +76,6 @@ function Kinds({ part, kinds, value, disabled, onPick }: { part: Part | undefine
   )
 }
 
-/** When a move is best looked at: a drawn arm is up later than it is asked for. */
-const seenAt = (segment: Segment) => (segment.part === 'gesture' ? segment.start + Math.min(ARM_TIME + 0.1, segment.duration / 2) : peakOf(segment))
-
 /** Every move she has, by part: a click has her do it at the playhead. */
 function Moves({ bench, state, film, act, onChoose }: { bench: Bench, state: BenchState, film: Film, act: Act, onChoose: (id: string | null) => void }) {
   const [part, setPart] = useState<Part>('head')
@@ -88,15 +85,13 @@ function Moves({ bench, state, film, act, onChoose }: { bench: Bench, state: Ben
   const kinds = (KINDS[part] as readonly string[]).filter(kind => part !== 'gesture' || !gestures || gestures.L.includes(kind as never) || gestures.R.includes(kind as never))
   useEffect(() => { if (!drawn) setPart(part => (part === 'gesture' ? 'head' : part)) }, [drawn])
   const add = (kind: string) => {
-    const now = Math.min(bench.time, film.seconds - SHORTEST)
     const side = part === 'gesture' && gestures ? handFor(gestures, kind as never, 'R') : null
-    const asked = { ...usual(part, kind, now), ...(side ? { side: side as Side } : {}) }
+    const asked = { ...usual(part, kind, 0), ...(side ? { side: side as Side } : {}) }
     // At its fullest where the playhead is, so that it is seen.
-    const lead = seenAt(asked as Segment) - now
-    const start = Math.max(0, now - lead)
+    const { start, seen } = addedAt(film, asked, bench.time)
     const [id] = act([{ do: 'add', segment: { ...asked, start } }], 'add')
     if (!id) return
-    if (now < lead && !state.playing) bench.seek(Math.min(film.seconds, start + lead))
+    if (seen > bench.time && !state.playing) bench.seek(seen)
     onChoose(id)
   }
   return (
@@ -149,11 +144,12 @@ function Seconds({ name, value, min, max, onChange }: { name: string, value: num
 function Chosen({ bench, state, film, segment, act, onChoose }: { bench: Bench, state: BenchState, film: Film, segment: Segment, act: Act, onChoose: (id: string | null) => void }) {
   const { row, part, kind } = segment
   const set = (change: Partial<Omit<Segment, 'id' | 'source'>>, name: string) => {
-    // What is changed is looked at.
-    if ((row === 'her' || row === 'mouth') && !state.playing && (bench.time < segment.start || bench.time >= endOf(segment))) bench.seek(seenAt(segment))
     const next = { ...segment, ...change }
     const key = `${segment.id} ${name}`
     act([{ do: 'change', id: segment.id, set: change }, ...('start' in change || 'duration' in change ? roomFor(bench.from(key), next) : [])], 'change', key)
+    // What was changed is looked at, where it is now.
+    const now = bench.film?.segments.find(({ id }) => id === segment.id)
+    if (bench.film !== film && now && (row === 'her' || row === 'mouth') && !state.playing && (bench.time < now.start || bench.time >= endOf(now))) bench.seek(Math.min(film.seconds, seenAt(now)))
   }
   const kinds: readonly string[] = part ? KINDS[part] : row === 'mouth' ? MOUTH_SHAPES : []
   const gestures = state.her?.gestures
@@ -218,7 +214,7 @@ function Chosen({ bench, state, film, segment, act, onChoose }: { bench: Bench, 
         <div>
           {(part || row === 'mouth') && <Icon name={part ? PART_ICONS[part] : 'mouth'} size={18} />}
           <h2 title={file?.name}>{file?.name ?? `${words.rows[part ?? row] ?? ''} · ${nameOf(part, kind)}`}</h2>
-          {(row === 'her' || row === 'mouth') && segment.source === 'auto' && <IconButton icon={free ? 'unlock' : 'lock'} name={free ? words.free : words.locked} pressed={!free} onClick={() => act([{ do: 'change', id: segment.id, set: { locked: free } }], 'lock')} />}
+          {(row === 'her' || row === 'mouth') && segment.source === 'auto' && <IconButton icon={free ? 'unlock' : 'lock'} name={free ? words.free : words.locked} onClick={() => act([{ do: 'change', id: segment.id, set: { locked: free } }], 'lock')} />}
           <IconButton icon="close" name={copy.close} command="leave" onClick={() => onChoose(null)} />
         </div>
       </header>

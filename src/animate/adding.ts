@@ -1,7 +1,9 @@
 // What a move is when it is put on the timeline and nothing more is said of it: how long and how far.
 
 import type { Asked } from './commands.ts'
-import type { Part } from './document.ts'
+import type { Film, Part, Segment } from './document.ts'
+import { laneOf, SHORTEST } from './document.ts'
+import { ARM_TIME, peakOf } from './sample.ts'
 
 const USUAL: Record<Part, { duration: number, amount: number }> = {
   head: { duration: 1.6, amount: 0.5 },
@@ -21,4 +23,23 @@ const OWN: Record<string, Partial<Asked>> = {
 
 export function usual(part: Part, kind: string, start: number): Asked {
   return { row: 'her', part, kind, start, ...USUAL[part], ...OWN[kind] }
+}
+
+/** When a move is best looked at: a drawn arm is up later than it is asked for. */
+export const seenAt = (segment: Segment) => (segment.part === 'gesture' ? segment.start + Math.min(ARM_TIME + 0.1, segment.duration / 2) : peakOf(segment))
+
+/** Whether the two are of one thing, of which the one that begins later is seen. */
+const over = (a: Segment, b: Segment) => laneOf(a) === laneOf(b) || (a.part === 'gesture' && b.part === 'gesture' && (!a.side || !b.side || a.side === 'both' || b.side === 'both'))
+
+/**
+ * Where `asked` begins so that it is at its fullest at `time`, and when it then is: later than `time` where there
+ * is no room for it to come before. It does not begin before another of its kind that has begun by then, which
+ * would hide it.
+ */
+export function addedAt(film: Pick<Film, 'segments' | 'seconds'>, asked: Asked, time: number): { start: number, seen: number } {
+  const now = Math.min(time, film.seconds - SHORTEST)
+  const one = { amount: 1, ...asked, id: '', source: 'hand', start: 0 } as Segment
+  const lead = seenAt(one)
+  const start = film.segments.reduce((from, other) => (other.row === 'her' && over(one, other) && other.start <= now ? Math.max(from, other.start) : from), Math.max(0, now - lead))
+  return { start, seen: Math.min(film.seconds, start + lead) }
 }
