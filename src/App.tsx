@@ -4,7 +4,7 @@
 
 import type { BrushTool } from './Brush'
 import type { Tool } from './ToolTabs'
-import type { Added, Draft, Motion, PieceRow, Playback, Step } from './edits'
+import type { Added, Change, Draft, Motion, PieceRow, Playback, Redrawn, Step } from './edits'
 import type { ExportTarget } from './ExportSheet'
 import type { Dropped, Figure, Outcome, StudioHost } from './host'
 import type { Command } from './keys'
@@ -32,7 +32,7 @@ import { Button, HoldButton, IconButton } from './controls'
 import { copy } from './copy'
 import { hasDraft, keepDraft, leftDraft, leftOnSite } from './drafts'
 import { takeOver } from './left'
-import { armRows, bodyReferences, draftFrom, groundOf, hasLoose, looseOf, named, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, shownLayers, sizedAs, withChange, withRegions } from './edits'
+import { armRows, bodyReferences, draftFrom, groundOf, hairRows, hasLoose, isHair, looseOf, named, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, shownLayers, sizedAs, withChange, withRegions } from './edits'
 import { HealthSheet } from './HealthSheet'
 import { ExportSheet } from './ExportSheet'
 import { FigureStage } from './FigureStage'
@@ -78,9 +78,9 @@ import { useFinish, wantOf } from './useFinish'
 import { useReshape } from './useReshape'
 import { useShortcuts } from './useShortcuts'
 import type { Ground } from './redraw'
-import { heldIn, layerName, takeLayer, withLayer } from './redraw'
+import { heldIn, layerName, takeLayers, withLayer } from './redraw'
 import { mac } from './system'
-import { keepTaken, layerOfFile } from './taken'
+import { fileOf, keepTaken, layerOfFile, layersOfFiles } from './taken'
 import { ToolTabs } from './ToolTabs'
 import { needingTrial } from './trial'
 import { useTour } from './useTour'
@@ -136,9 +136,9 @@ function dropKind(path: string): 'package' | 'picture' {
   return PICTURES.includes(extension) && name !== 'atlas.png' ? 'picture' : 'package'
 }
 
-/** What may be changed: her pieces, and the pictures of her arms. */
+/** What may be changed: her pieces, and the pictures of her hair and arms. */
 function changeable(playback: Playback): PieceRow[] {
-  return [...pieceRows(playback), ...armRows(playback)]
+  return [...hairRows(playback), ...pieceRows(playback), ...armRows(playback)]
 }
 
 /** How long (ms) a draft like what is saved rests before the saved figure is shown. */
@@ -555,21 +555,60 @@ export function App({ host }: { host: StudioHost }) {
     }
   }
 
-  /** Saves a layer's picture, to be drawn over in another program. */
-  const takeOut = (row: PieceRow, layer: string) => run('working', () => onGround(async (ground, base) => {
-    const held = heldIn(ground.playback, layer)
-    if (held.length > 0) {
-      const others = held.map(id => rows.find(row => row.target === id))
-      const names = held.map((id, index) => (others[index] ? rowName(others[index]) : ground.playback.pieces?.pieces?.find(piece => piece.id === id)?.label ?? id)).join(copy.comma)
-      // One with no layer of its own is not in the list to be taken off.
-      return setMessages([{ text: others.every(Boolean) ? copy.redrawHeld(names) : copy.redrawStuck(names), bad: true }])
-    }
+  /** Saves the pictures of `layers`, to be drawn over in another program. */
+  const takeOut = (row: PieceRow, layers: readonly string[]) => run('working', () => onGround(async (ground, base) => {
+    const held = [...new Set(layers.flatMap(layer => heldIn(ground.playback, layer)))]
+    const free = layers.filter(layer => heldIn(ground.playback, layer).length === 0)
+    const others = held.map(id => rows.find(row => row.target === id))
+    const names = held.map((id, index) => (others[index] ? rowName(others[index]) : ground.playback.pieces?.pieces?.find(piece => piece.id === id)?.label ?? id)).join(copy.comma)
+    // One with no layer of its own is not in the list to be taken off.
+    const stuck = held.length > 0 ? [{ text: others.every(Boolean) ? copy.redrawHeld(names) : copy.redrawStuck(names), bad: true }] : []
+    if (free.length === 0) return setMessages(stuck)
     const dir = await open({ directory: true, title: copy.redrawTo })
     if (typeof dir !== 'string') return
-    const path = await takeLayer(host, ground, layer, latest.current.changes[row.target]?.redrawn?.[layer], dir, layerName(row, layer))
-    keepTaken({ base, layer, path })
-    setMessages([{ text: copy.redrawTaken(path), good: true }])
+    const redrawn = latest.current.changes[row.target]?.redrawn
+    const written: string[] = []
+    await takeLayers(host, ground, free.map(layer => ({ layer, drawn: redrawn?.[layer], name: layerName(row, layer) })), dir, (layer, path, guide) => {
+      keepTaken({ base, layer: '', path: guide })
+      keepTaken({ base, layer, path })
+      written.push(path)
+    })
+    setMessages([{ text: written.length === 1 ? copy.redrawTaken(written[0]) : copy.redrawTakenAll(written.length, dir), good: true }, ...stuck])
   }))
+
+  /** Takes in the pictures of a piece's layers together, each known by its file. */
+  const putAllBack = (row: PieceRow) => run('working', async () => {
+    const paths = await open({ multiple: true, filters: [{ name: 'PNG', extensions: ['png'] }], title: copy.redrawFrom })
+    if (!Array.isArray(paths) || paths.length === 0) return
+    await onGround(async (ground, base) => {
+      const { found, twice, unknown } = layersOfFiles(base, paths, row.layers)
+      const put: { layer: string, drawn: Redrawn | undefined }[] = []
+      const off: string[] = []
+      const unread: string[] = []
+      let again = false
+      for (const [layer, path] of found) {
+        const made = await host.putLayer(base, ground.id, layer, path).catch(() => null)
+        if (!made) {
+          unread.push(fileOf(path))
+          continue
+        }
+        if (made.size[0] !== made.needs[0] || made.size[1] !== made.needs[1]) off.push(layerName(row, layer))
+        else put.push({ layer, drawn: made.image ? { of: made.of, image: made.image.hash } : undefined })
+        again ||= made.again
+      }
+      edit(draft => withChange(draft, row.target, put.reduce<Change | undefined>((change, { layer, drawn }) => withLayer(change, layer, drawn), draft.changes[row.target])))
+      const changed = put.filter(({ drawn }) => drawn).length
+      setMessages([
+        ...(changed > 0 ? [{ text: copy.redrawPutAll(changed) }] : put.length > 0 ? [{ text: copy.redrawSame }] : []),
+        ...(paths.length > 0 && found.size + twice.length + unknown.length === 0 ? [{ text: copy.redrawGuides, bad: true }] : []),
+        ...(twice.length > 0 ? [{ text: copy.redrawTwice(twice.map(layer => layerName(row, layer)).join(copy.comma)), bad: true }] : []),
+        ...(unread.length > 0 ? [{ text: copy.redrawUnread(unread.join(copy.comma)), bad: true }] : []),
+        ...(off.length > 0 ? [{ text: copy.redrawOff(off.join(copy.comma)), bad: true }] : []),
+        ...(unknown.length > 0 ? [{ text: copy.redrawUnknown(unknown.join(copy.comma)), bad: true }] : []),
+        ...(again ? [{ text: copy.redrawAgain, bad: true }] : []),
+      ])
+    })
+  })
 
   const putBack = (row: PieceRow, layer: string) => run('working', async () => {
     const path = await open({ filters: [{ name: 'PNG', extensions: ['png'] }], title: copy.redrawFrom })
@@ -1085,7 +1124,7 @@ export function App({ host }: { host: StudioHost }) {
 
   const references = opened
     ? [
-        ...rows.filter(row => !row.arms && row !== chosen).map(row => ({ target: row.target, name: rowName(row) })),
+        ...rows.filter(row => !row.arms && !isHair(row) && row !== chosen).map(row => ({ target: row.target, name: rowName(row) })),
         ...bodyReferences(opened.base.playback).map(name => ({ target: name, name: copy.hair[name] ?? name })),
       ]
     : []
@@ -1108,7 +1147,7 @@ export function App({ host }: { host: StudioHost }) {
           hand={chosenHand}
           boneless={canJoint && hangingBones({ ...skeleton, ...draft.joints }, side).length < 2}
           reaches={draft.reaches}
-          redraw={{ take: takeOut, put: putBack }}
+          redraw={{ take: takeOut, put: putBack, putAll: putAllBack }}
           // Both up, both change, where both can; otherwise the one chosen.
           onGesture={gesture => hold({ ...held, gesture, hand: held.gesture !== 'rest' && held.hand === 'both' && canGesture(gestures, gesture, 'both') ? 'both' : side })}
           onBend={(hand, bend) => edit(draft => ({ ...draft, reaches: withReach(draft.reaches, hand.key, bentBy(hand, bend)) }), `bend ${hand.key} ${Object.keys(bend)}`)}
@@ -1128,7 +1167,7 @@ export function App({ host }: { host: StudioHost }) {
           row={chosen}
           change={draft.changes[chosen.target]}
           references={references}
-          redraw={{ take: takeOut, put: putBack }}
+          redraw={{ take: takeOut, put: putBack, putAll: putAllBack }}
           onSplit={() => take('brush')}
           onChange={(change, key) => edit(draft => withChange(draft, chosen.target, change), key && `${chosen.target} ${key}`)}
         />

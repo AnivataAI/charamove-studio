@@ -5,12 +5,13 @@
 import type { Chain } from './chains'
 import type { Anchors } from './anchors'
 import type { DrawnArms } from './armBind'
-import type { Strand } from './hair'
+import type { HairRole, Strand } from './hair'
 import type { Turns } from './turnBind'
 import type { Hold, Reach, Reaches } from './reach'
 import type { Shape } from './shape'
 import type { Sleeve } from './sleeveMarks'
 import type { Rings } from './sleeves'
+import { HAIR } from './hair.ts'
 import { holdOf, reachOf } from './reach.ts'
 
 export const EDITABLE_ROLES = ['headwear', 'earwear', 'neckwear', 'topwear', 'bottomwear', 'legwear', 'footwear', 'objects'] as const
@@ -77,7 +78,7 @@ export interface Playback {
 export interface PieceRow {
   /** What a step names (docs/edit-record.md §2). */
   target: string
-  role: EditableRole | 'handwear'
+  role: EditableRole | 'handwear' | HairRole
   /** Its own name from the package's piece table, or the one it is given instead; absent, the package has none. */
   label?: string
   /** The package's own name for it, when `label` is another it is given. */
@@ -348,6 +349,18 @@ export function armRows(playback: Playback): PieceRow[] {
   })
 }
 
+/** Her hair, front and back: its pictures may be drawn over, and nothing else changed (docs/edit-record.md §4.9). */
+export function hairRows(playback: Playback): PieceRow[] {
+  return HAIR.flatMap(role => {
+    const layers = playback.layers.filter(layer => layer.role === role).map(layer => layer.name)
+    return layers.length > 0 ? [{ target: role, role, layers, holdsSkin: true, mixedParts: false, hangsFrom: [0, 0] as [number, number] }] : []
+  })
+}
+
+export function isHair(row: PieceRow): boolean {
+  return (HAIR as readonly string[]).includes(row.role)
+}
+
 const NO_SHIFT: Recolor = { hue: 0, saturation: 0, lightness: 0 }
 
 function isMotion<T>(value: T): value is T & Motion {
@@ -410,7 +423,8 @@ function shiftOf({ hue, saturation, lightness, tint }: Recolor): Recolor {
 
 /** The draft a stored record is, on these rows: a target's last step of each kind stands. */
 export function draftFrom(record: EditRecord | undefined, rows: readonly PieceRow[]): Draft {
-  const targets = new Set(rows.map(row => row.target))
+  // Only the pictures of her hair are changed: another step on it fits nothing.
+  const targets = new Set(rows.filter(row => !isHair(row)).map(row => row.target))
   const draft: Draft = { changes: {}, unmatched: [] }
   for (const step of record?.steps ?? []) {
     if (step.op === 'add' && (step.above !== undefined) !== (step.below !== undefined)) {

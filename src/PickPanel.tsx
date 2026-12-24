@@ -8,14 +8,14 @@ import type { StudioHost } from './host'
 import { useEffect, useMemo, useRef } from 'react'
 import { Caps, Link } from './controls'
 import { copy } from './copy'
-import { shownLayers } from './edits'
+import { isHair, shownLayers } from './edits'
 import { Icon } from './Icon'
 import { KeptPicture } from './KeptPicture'
 import { rowName } from './names'
 import { PieceThumb } from './PieceThumb'
 
 export const GROUPS: { name: 'head' | 'body' | 'arms' | 'legs', roles: readonly PieceRow['role'][] }[] = [
-  { name: 'head', roles: ['headwear', 'earwear'] },
+  { name: 'head', roles: ['front-hair', 'back-hair', 'headwear', 'earwear'] },
   { name: 'body', roles: ['topwear', 'neckwear', 'objects'] },
   { name: 'arms', roles: ['handwear'] },
   { name: 'legs', roles: ['bottomwear', 'legwear', 'footwear'] },
@@ -71,7 +71,7 @@ export function PickPanel({ host, playback, atlasUrl, rows, draft, chosen, canJo
       )}
       {children ?? (
         <div className="editor panel-body">
-          {rows.every(row => row.arms) && added.length === 0 ? <Ways canJoint={canJoint} onTool={onTool} /> : (
+          {rows.every(row => row.arms || isHair(row)) && added.length === 0 ? <Ways canJoint={canJoint} onTool={onTool} /> : (
             <>
               <p className="hint">{copy.pickHow}</p>
               <p className="hint all-keys"><Caps command="keys" />{copy.keysAny}</p>

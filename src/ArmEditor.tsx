@@ -64,7 +64,7 @@ export function ArmEditor({ host, playback, atlasUrl, row, change, gestures, ges
           : <p className="hint">{!modelled ? copy.armsFlat : gesture === 'rest' ? copy.armHangs : copy.armFlat}</p>}
         {boneless && gesture === 'rest' && <p className="hint">{copy.noBones} <Link onClick={onJoints}>{copy.placeJoints}</Link></p>}
       </Field>
-      <RedrawField host={host} playback={playback} atlasUrl={atlasUrl} row={row} layers={own.length > 1 ? layersOf(gesture) : row.layers} redrawn={change?.redrawn} redraw={redraw} onBack={layer => onChange(withLayer(change, layer, undefined))} />
+      <RedrawField host={host} playback={playback} atlasUrl={atlasUrl} row={row} layers={own.length > 1 ? layersOf(gesture) : row.layers} redrawn={change?.redrawn} redraw={redraw} onBack={layers => onChange(layers.reduce<Change | undefined>((change, layer) => withLayer(change, layer, undefined), change)!)} />
     </div>
   )
 }

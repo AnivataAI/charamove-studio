@@ -345,7 +345,8 @@ button:is([aria-expanded="true"], [data-told]) > .tip { display: none; }
 .redraw .link { margin: 0; color: var(--change); }
 .redraw .tip.above { left: auto; right: 0; transform: none; }
 .panel-body > .field > .layers { display: flex; flex-direction: column; gap: 6px; margin: 0; }
-.layers .name { flex: 1; min-width: 0; font-size: 13px; color: var(--dim); }
+.redraw .button.icon { width: 28px; padding: 0; }
+.layers .name { flex: 1; white-space: nowrap; min-width: 0; font-size: 13px; color: var(--dim); }
 /* Changes that only a trial shows, whatever is open above. */
 .untried { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 16px; border-top: 1px solid var(--line); font-size: 13px; line-height: 1.45; color: var(--dim); }
 .untried .button { color: var(--ink); }

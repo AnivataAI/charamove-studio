@@ -1219,6 +1219,39 @@ pub(crate) mod tests {
         assert!(library.take_layer(id, "gone", None, home.path(), "gone").is_err());
     }
 
+    /// All her hair drawn over in a real package, layer by layer: STUDIO_HAIR_PACKAGE its folder, STUDIO_HAIR_OUT where the one made goes.
+    #[test]
+    fn a_real_packages_hair_is_drawn_over() {
+        let Ok(dir) = std::env::var("STUDIO_HAIR_PACKAGE") else { return };
+        let home = tempfile::tempdir().unwrap();
+        let library = Library::open(home.path().join("library")).unwrap();
+        let figure = library.import(Path::new(&dir)).unwrap();
+        let id = figure.current();
+        let manifest: Value = serde_json::from_slice(&library.manifest(id).unwrap()).unwrap();
+        let hair = |layer: &&Value| matches!(layer["role"].as_str(), Some("front-hair" | "back-hair"));
+        let layers = manifest["anime25dPlayback"]["layers"].as_array().unwrap().iter().filter(hair);
+        let steps: Vec<Value> = layers
+            .map(|layer| {
+                let name = layer["name"].as_str().unwrap();
+                let taken = library.take_layer(id, name, None, home.path(), name).unwrap();
+                let mut picture = decoded(&fs::read(&taken.path).unwrap()).unwrap();
+                picture.pixels_mut().for_each(|pixel| pixel.0.swap(0, 2));
+                picture.save(&taken.path).unwrap();
+                let put = library.put_layer(id, id, name, &taken.path).unwrap();
+                assert_eq!(put.size, put.needs);
+                json!({ "op": "replace", "target": name, "of": put.of, "image": put.image.unwrap().hash })
+            })
+            .collect();
+        assert!(!steps.is_empty());
+        let record = serde_json::from_value(json!({ "recordVersion": 1, "basis": { "sourceMasterAssetId": manifest["sourceMasterAssetId"] }, "steps": steps })).unwrap();
+        let saved = library.save(&figure.key, &record).unwrap();
+        assert!(saved.outcomes.iter().all(|outcome| *outcome == Outcome::Done), "{:?}", saved.outcomes);
+        eprintln!("{} layers drawn over", steps.len());
+        if let Ok(out) = std::env::var("STUDIO_HAIR_OUT") {
+            library.export(saved.figure.current(), Path::new(&out), "hair").unwrap();
+        }
+    }
+
     #[test]
     fn a_picture_that_brings_back_what_was_split_off_is_told() {
         let (cloth, pin, clear, paint) = ([200, 90, 90, 255], [250, 180, 40, 255], [0; 4], [120, 60, 200, 255]);
