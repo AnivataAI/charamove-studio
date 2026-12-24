@@ -209,7 +209,6 @@ export function BrushPanel({ host, playback, atlasUrl, rows, assigned, taken, st
 
   return (
     <>
-      <header><h2>{copy.brush}</h2></header>
       <div className="panel-body">
         <div className="field">
           <Segments name={copy.stroke} value={tool.erase ? 'erase' : 'paint'} choices={[{ value: 'paint', name: copy.paint }, { value: 'erase', name: copy.erase }]} onPick={value => onTool({ ...tool, erase: value === 'erase' })} />

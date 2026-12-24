@@ -3,7 +3,7 @@
 
 import type { ReactNode } from 'react'
 import type { Added, Change, Draft, PieceRow, Playback } from './edits'
-import type { Tool } from './Dock'
+import type { Tool } from './ToolTabs'
 import type { StudioHost } from './host'
 import { useEffect, useMemo, useRef } from 'react'
 import { Caps, Link } from './controls'

@@ -2,7 +2,7 @@
 
 import { Button, Caps } from './controls'
 import { copy } from './copy'
-import { TOOLS, TOOL_TIPS } from './Dock'
+import { TOOLS, TOOL_TIPS } from './ToolTabs'
 import { Icon } from './Icon'
 
 export function Start({ any, busy, onOpen }: { any: boolean, busy: boolean, onOpen: () => void }) {

@@ -119,7 +119,6 @@ export function JointsPanel({ found, moved, marked, onMark, onPlace, onRestore, 
 }) {
   return (
     <>
-      <header><h2>{copy.joint}</h2></header>
       <div className="panel-body">
         <p className="hint">{copy.jointHow}</p>
         <div className="joint-table">

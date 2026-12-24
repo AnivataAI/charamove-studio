@@ -1,9 +1,9 @@
-// The studio's one window: the figures on the left, the figure in the middle with its tools, what the
-// tool changes on the right. Every change is previewed at once and saved as one edit record on the
+// The studio's one window: the figures on the left, the figure in the middle, the four
+// tools and what each changes on the right. Every change is previewed at once and saved as one edit record on the
 // figure's base.
 
 import type { BrushTool } from './Brush'
-import type { Tool } from './Dock'
+import type { Tool } from './ToolTabs'
 import type { Added, Draft, Motion, PieceRow, Playback, Step } from './edits'
 import type { ExportTarget } from './ExportSheet'
 import type { Dropped, Figure, Outcome, StudioHost } from './host'
@@ -30,7 +30,6 @@ import { AddPanel, pieceFromFigure, pieceFromPicture, PICTURES } from './AddPane
 import { BrushOverlay, BrushPanel, maskSize, RADIUS } from './Brush'
 import { Button, HoldButton, IconButton } from './controls'
 import { copy } from './copy'
-import { Dock } from './Dock'
 import { hasDraft, keepDraft, leftDraft, leftOnSite } from './drafts'
 import { takeOver } from './left'
 import { armRows, bodyReferences, draftFrom, groundOf, named, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, shownLayers, sizedAs, withChange, withRegions } from './edits'
@@ -62,6 +61,7 @@ import type { Ground } from './redraw'
 import { heldIn, layerName, takeLayer, withLayer } from './redraw'
 import { mac } from './system'
 import { keepTaken, layerOfFile } from './taken'
+import { ToolTabs } from './ToolTabs'
 import { needingTrial } from './trial'
 import { useTour } from './useTour'
 import { finished, lookOf, outOfSight, putAt, raisedFor, STEADY, wornAs } from './worn'
@@ -1046,9 +1046,6 @@ export function App({ host }: { host: StudioHost }) {
                     ? <JointsOverlay size={size.exact} at={{ ...skeleton, ...draft.joints }} moved={new Set(Object.keys(draft.joints ?? {}))} marked={joint} onMark={setJoint} onMove={putJoint} />
                     : undefined}
               />
-              {opened.editable && (
-                <Dock tool={tool} disabled={!free} unavailable={canJoint ? {} : { joint: copy.jointsNone }} onTool={take} />
-              )}
               {!still && <LookBar held={held} gestures={gestures} stops={stops} touring={tour.at} open={looked} onOpen={setLooked} onHold={hold} onShake={() => { tour.stop(); shake() }} onTour={() => { setLooked(null); tour.start() }} onStop={tour.stop} />}
             </main>
           )}
@@ -1056,6 +1053,7 @@ export function App({ host }: { host: StudioHost }) {
       {panels.right && !opened && <Guide />}
       {panels.right && opened && (
         <aside className="panel" aria-label={copy[tool]} inert={!free} onPointerDownCapture={() => { if (tour.at !== null) tour.stop() }}>
+          {opened.editable && <ToolTabs tool={tool} unavailable={canJoint ? {} : { joint: copy.jointsNone }} onTool={take} />}
           {!opened.editable
             ? <div className="panel-body alone"><p className="hint">{copy.editedElsewhere}</p></div>
             : tool === 'pick'
