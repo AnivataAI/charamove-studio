@@ -29,8 +29,12 @@ test('a gesture raises the chosen hand, or both', () => {
 
 test('a pose moves the head as its name says and nothing else, one side the mirror of the other', () => {
   const moved = (pose: (typeof POSES)[number]) => Object.entries(driverOf({ ...AT_REST, pose })).filter(([, value]) => typeof value === 'number' && value !== 0)
+  assert.deepEqual(moved('turn-left'), [['headYaw', -1]])
+  assert.deepEqual(moved('pitch-up'), [['headPitch', 1]])
+  assert.deepEqual(moved('pitch-down'), [['headPitch', -1]])
   assert.deepEqual(moved('tilt-left'), [['headRoll', -1]])
   assert.deepEqual(moved('up-left'), [['headYaw', -1], ['headPitch', 1]])
+  assert.deepEqual(moved('down-left'), [['headYaw', -1], ['headPitch', -1]])
   for (const pose of POSES.filter(pose => pose.endsWith('left'))) {
     assert.deepEqual(moved(pose.replace('left', 'right') as typeof pose), moved(pose).map(([name, value]) => [name, name === 'headPitch' ? value : -Number(value)]), pose)
   }
