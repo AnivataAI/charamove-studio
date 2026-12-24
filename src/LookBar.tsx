@@ -14,7 +14,7 @@ import { handsSaid, headSaid, heldSaid } from './names'
 /** What of her a strip is open for. */
 export type Looked = 'head' | 'hand' | 'face' | 'mouth' | 'light'
 
-/** A slider let go this near its middle is at it. */
+/** A slider dragged this near its middle is at it. */
 const MIDDLE = 0.04
 
 export function LookBar({ held, gestures, stops, touring, open, onOpen, onHold, onShake, onTour, onStop }: {
@@ -74,7 +74,7 @@ export function LookBar({ held, gestures, stops, touring, open, onOpen, onHold, 
       {open === 'head' && (
         <div className="float look-pop head" role="group" aria-label={copy.turn}>
           <HeadPad head={held} onTurn={hold} />
-          <div className="slider ends"><span>{copy.tilt}</span><Track name={copy.tilt} min={-1} max={1} step={0.01} middle value={held.headRoll} onChange={value => hold({ headRoll: settled(value) })} /></div>
+          <div className="slider ends"><span>{copy.tilt}</span><Track name={copy.tilt} min={-1} max={1} step={0.01} middle value={held.headRoll} snap={MIDDLE} onChange={headRoll => hold({ headRoll })} /></div>
         </div>
       )}
       {open === 'hand' && (
@@ -89,7 +89,7 @@ export function LookBar({ held, gestures, stops, touring, open, onOpen, onHold, 
       {open === 'light' && <div className="float look-pop"><Segments name={copy.lightName} value={held.light} choices={LIGHTS.map(value => ({ value, name: copy.lights[value] }))} onPick={light => hold({ light })} /></div>}
       <div className="float look-bar" role="toolbar" aria-label={copy.looking}>
         {chip({ looked: 'head', name: copy.turn, value: headSaid(held) })}
-        <Track name={copy.turn} min={-1} max={1} step={0.01} middle value={held.headYaw} onChange={value => hold({ headYaw: settled(value) })} />
+        <Track name={copy.turn} min={-1} max={1} step={0.01} middle value={held.headYaw} snap={MIDDLE} onChange={headYaw => hold({ headYaw })} />
         {chips.map(chip)}
         <Act icon="wind" name={copy.wind} value={held.wind ? copy.on : null} pressed={held.wind} onClick={() => hold({ wind: !held.wind })} />
         <hr />
@@ -100,8 +100,6 @@ export function LookBar({ held, gestures, stops, touring, open, onOpen, onHold, 
     </div>
   )
 }
-
-const settled = (value: number) => (Math.abs(value) < MIDDLE ? 0 : value)
 
 /** A word under its icon; `value`: what it is set to, when that is not how she stands. */
 function Act({ icon, name, tip, value = null, open, pressed, disabled, onClick }: { icon: IconName, name: string, tip?: string, value?: string | null, open?: boolean, pressed?: boolean, disabled?: boolean, onClick: () => void }) {

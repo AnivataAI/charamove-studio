@@ -63,7 +63,7 @@ export function AddedEditor({ piece, playback, others, references, asked, unseen
           {unseen === 'below' && <Button onClick={onRaise}>{copy.raise}</Button>}
         </div>
       )}
-      <Field name={copy.position} icon="place" aside={!isPlain(shape) && <Link onClick={() => ask({ scale: 100, turn: 0, flip: false })}>{copy.reset}</Link>}>
+      <Field name={copy.position} icon="place" aside={!isPlain(shape) && <Link onClick={() => ask({ scale: 100, turn: 0, flip: false })}>{copy.resetShape}</Link>}>
         <div className="pair">
           {(['x', 'y'] as const).map(axis => (
             <label key={axis} className="axis">

@@ -28,7 +28,7 @@ import { lacking } from './accepted'
 import { AddedEditor } from './AddedEditor'
 import { AddPanel, pieceFromFigure, pieceFromPicture, PICTURES } from './AddPanel'
 import { BrushOverlay, BrushPanel, maskSize, RADIUS } from './Brush'
-import { Button, IconButton, Segments } from './controls'
+import { Button, HoldButton, IconButton } from './controls'
 import { copy } from './copy'
 import { Dock } from './Dock'
 import { hasDraft, keepDraft, leftDraft, leftOnSite } from './drafts'
@@ -40,7 +40,7 @@ import { FigureStage } from './FigureStage'
 import { changed, redone, RUN_GAP, settled, startOf, throughout, undone } from './history'
 import { current, shownIndex } from './host'
 import { JointsOverlay, JointsPanel } from './Joints'
-import { nudgeOf } from './keys'
+import { keyCaps, nudgeOf } from './keys'
 import { Library } from './Library'
 import { LookBar } from './LookBar'
 import { rowName } from './names'
@@ -60,6 +60,7 @@ import { useReshape } from './useReshape'
 import { useShortcuts } from './useShortcuts'
 import type { Ground } from './redraw'
 import { heldIn, layerName, takeLayer, withLayer } from './redraw'
+import { mac } from './system'
 import { keepTaken, layerOfFile } from './taken'
 import { needingTrial } from './trial'
 import { useTour } from './useTour'
@@ -126,6 +127,8 @@ export function App({ host }: { host: StudioHost }) {
   const [history, setHistory] = useState(() => startOf(NOTHING))
   const draft = history.present
   const [showing, setShowing] = useState<'saved' | 'draft' | 'trial'>('saved')
+  /** Held down to see how she was last saved. */
+  const [comparing, setComparing] = useState(false)
   /** What saving or trying left undone, by the package it made. */
   const [leftOut, setLeftOut] = useState<Record<string, string[]>>({})
   /** The package a trial made, until the draft changes. */
@@ -532,9 +535,7 @@ export function App({ host }: { host: StudioHost }) {
 
   const discard = () => {
     forget()
-    // A picture's size is learnt when it is shown; one shown already is not shown anew.
-    const known = new Map(latest.current.added?.map(piece => [piece.image, piece]))
-    edit(() => ({ ...saved, ...(saved.added && { added: saved.added.map(piece => ({ ...piece, width: known.get(piece.image)?.width ?? piece.width, height: known.get(piece.image)?.height ?? piece.height })) }) }))
+    edit(() => saved)
     setShowing('saved')
     say(copy.discarded)
   }
@@ -568,6 +569,7 @@ export function App({ host }: { host: StudioHost }) {
     if (!opened?.editable || busy !== null || (next === 'joint' && !canJoint)) return
     setTool(next)
     setJoint(null)
+    setLooked(null)
     panels.openRight()
     if (next !== 'pick') setShowing('draft')
   }
@@ -616,8 +618,11 @@ export function App({ host }: { host: StudioHost }) {
   const tour = useTour(stops, !((tool === 'brush' || tool === 'joint') && showing === 'draft'), opened?.figure.key, setHeld, shake)
 
   /** Holds her as asked. The hand chosen to change goes with the hand held up. */
-  const hold = (next: Held) => {
+  const hold = (asked: Held) => {
     tour.stop()
+    const mine = chosen?.arms && chosen.side as 'L' | 'R'
+    // Raised from rest, it is the hand chosen, where that one can.
+    const next = mine && held.gesture === 'rest' && asked.gesture !== 'rest' && asked.hand !== 'both' && canGesture(gestures, asked.gesture, mine) ? { ...asked, hand: mine } : asked
     setHeld(next)
     if (chosen?.arms && next.gesture !== 'rest' && next.hand !== 'both' && next.hand !== chosen.side) {
       const other = rows.find(row => row.arms && row.side === next.hand)
@@ -691,7 +696,7 @@ export function App({ host }: { host: StudioHost }) {
 
   const free = busy === null
   const usable = free && opened?.editable === true
-  const drawing = showing === 'draft' && usable
+  const drawing = showing === 'draft' && usable && !comparing
 
   /** Does what a shortcut stands for; false when it means nothing now. */
   const command = (what: Command, press: KeyboardEvent): boolean => {
@@ -778,7 +783,10 @@ export function App({ host }: { host: StudioHost }) {
   /** What is looked over: the trial while it is shown, else the version. */
   const examined = opened && (showing === 'trial' && trial ? trial : opened.shown)
   const additions = useAddedPreview(host, draft.added, fail)
-  const preview = useMemo(() => (showing === 'draft' ? { ...previewFrom(draft, rows, null, sleeves), added: additions } : null), [draft, rows, showing, additions, sleeves])
+  const savedAdditions = useAddedPreview(host, saved.added, fail)
+  // How she was saved is shown on the package she is changed on: taking the saved one in takes seconds.
+  const [seen, seenAdditions] = comparing ? [saved, savedAdditions] : [draft, additions]
+  const preview = useMemo(() => (showing === 'draft' ? { ...previewFrom(seen, rows, null, sleeves), added: seenAdditions } : null), [seen, rows, showing, seenAdditions, sleeves])
   const pickable = useCallback((layer: string) => rowOfLayer(rows, layer) !== undefined, [rows])
   const chosenLayers = useMemo(() => chosen ? shownLayers(chosen) : undefined, [chosen])
   const chosenLook = useLook(opened?.base.playback, opened?.base.atlasUrl, chosenLayers)
@@ -790,7 +798,7 @@ export function App({ host }: { host: StudioHost }) {
   /** Whether the hands up are held still, for the added piece chosen to be put on them: they wave. Not as she goes through her gestures. */
   const steady = tool === 'pick' && chosenAdded !== null && showing === 'draft' && opened?.editable === true && tour.at === null
   const reaching = still ? [] : hands.flatMap(hand => {
-    const kept = draft.reaches?.[hand.key]
+    const kept = seen.reaches?.[hand.key]
     const reach = dragged?.key === hand.key ? { ...NO_REACH, ...kept, ...dragged.reach } : kept
     // The package on the stage may hold the hand off itself: only what is more than that is asked of it.
     const by = stagePackage && between(heldOff(stagePackage.playback, hand.key), reach)
@@ -920,29 +928,13 @@ export function App({ host }: { host: StudioHost }) {
           {dirty && <span className="unsaved" data-tauri-drag-region>{copy.unsaved}</span>}
         </div>
         <div data-tauri-drag-region>
-          {opened?.editable && (
-            <>
-              <span className="hint shows" data-tauri-drag-region>{copy.shows}</span>
-              <Segments
-                name={copy.shows}
-                value={showing}
-                choices={[
-                  { value: 'draft', name: copy.showDraft, tip: copy.showDraftTip, disabled: !free },
-                  { value: 'trial', name: copy.showTrial, tip: copy.showTrialTip, command: 'try', disabled: !free || !dirty, busy: busy === 'trying' },
-                  { value: 'saved', name: copy.showSaved, tip: copy.showSavedTip, disabled: !free },
-                ]}
-                onPick={look}
-              />
-            </>
-          )}
-        </div>
-        <div data-tauri-drag-region>
           {opened && (
             <>
               {opened.editable && (
                 <>
                   <IconButton icon="undo" name={copy.undo} command="undo" disabled={!free || !canUndo} onClick={undo} />
                   <IconButton icon="redo" name={copy.redo} command="redo" disabled={!free || !canRedo} onClick={redo} />
+                  {dirty && <HoldButton tip={copy.compareTip} disabled={!free || showing !== 'draft'} held={comparing} onHold={setComparing}>{copy.compare}</HoldButton>}
                   {dirty && <Button quiet tip={copy.discardTip} disabled={!free} onClick={discard}>{copy.discard}</Button>}
                 </>
               )}
@@ -1008,7 +1000,7 @@ export function App({ host }: { host: StudioHost }) {
                     // No portrait: its place stays empty.
                   }
                 }}
-                marks={(marker || hanging || grips.length > 0) && (
+                marks={!comparing && (marker || hanging || grips.length > 0) && (
                   <>
                     {marker && (
                       <div
@@ -1134,6 +1126,12 @@ export function App({ host }: { host: StudioHost }) {
                         onDone={() => take('pick')}
                       />
                     )}
+          {showing === 'trial' && (
+            <div className="untried">
+              <span>{copy.inTrial}</span>
+              <Button onClick={() => look('draft')}>{copy.toDraft}</Button>
+            </div>
+          )}
           {untried.length > 0 && (
             <div className="untried">
               <span>{copy.untried(untried)}</span>
@@ -1189,7 +1187,7 @@ export function App({ host }: { host: StudioHost }) {
           playback={examined.playback}
           atlasUrl={examined.atlasUrl}
           skipped={leftOut[examined.id] ?? []}
-          looking={examined === trial ? copy.healthTrial : dirty ? copy.healthUnsaved(version) : version}
+          looking={examined === trial ? copy.healthTrial : dirty ? copy.healthUnsaved(version, keyCaps('try', mac).join(mac ? '' : '+')) : version}
           onClose={() => setSheet(null)}
         />
       )}

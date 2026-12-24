@@ -1,10 +1,10 @@
 // The controls every screen is made of. Their looks are in studio.css; nothing here knows figures.
 
-import type { CSSProperties, ReactNode } from 'react'
+import type { CSSProperties, KeyboardEvent, ReactNode } from 'react'
 import type { Rgb } from './colour'
 import type { IconName } from './Icon'
 import type { Command } from './keys'
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { css, hueRamp, turned } from './colour'
 import { copy } from './copy'
 import { Icon } from './Icon'
@@ -46,6 +46,40 @@ export function Button({ children, name, main, quiet, busy, wide, disabled, tip,
       {children}
       {enter && !busy && <span className="return" aria-hidden>{keyCaps('done', mac)}</span>}
       {tip && <Tip text={tip} command={command} at={tipAt} />}
+    </button>
+  )
+}
+
+/** On for as long as it is held down, by the pointer or with Space or Return. */
+export function HoldButton({ children, held, disabled, tip, onHold }: { children: ReactNode, held: boolean, disabled: boolean, tip: string, onHold: (held: boolean) => void }) {
+  const told = useRef(onHold)
+  told.current = onHold
+  // Taken away or put out of use under the finger, it is let go of.
+  useEffect(() => () => told.current(false), [disabled])
+  const isKey = (event: KeyboardEvent) => event.key === ' ' || event.key === 'Enter'
+  return (
+    <button
+      type="button"
+      className="button quiet hold"
+      aria-pressed={held}
+      disabled={disabled}
+      onPointerDown={event => {
+        if (event.button !== 0) return
+        event.currentTarget.setPointerCapture(event.pointerId)
+        onHold(true)
+      }}
+      onPointerUp={() => onHold(false)}
+      onLostPointerCapture={() => onHold(false)}
+      onKeyDown={event => {
+        if (!isKey(event)) return
+        event.preventDefault()
+        if (!event.repeat) onHold(true)
+      }}
+      onKeyUp={event => { if (isKey(event)) onHold(false) }}
+      onBlur={() => onHold(false)}
+    >
+      {children}
+      <Tip text={tip} />
     </button>
   )
 }
@@ -130,23 +164,33 @@ export function Segments<T extends string>({ name, value, choices, onPick }: { n
 const at = (share: number) => `calc(8px + (100% - 16px) * ${share.toFixed(4)})`
 
 /** A slider's track alone. `middle`: it goes both ways from its middle, which is marked. */
-export function Track({ name, value, min, max, step = 1, middle, disabled, onChange }: {
+/** `snap`: dragged this near 0, it is at 0; the arrow keys go on from there. */
+export function Track({ name, value, min, max, step = 1, middle, snap = 0, disabled, onChange }: {
   name: string
   value: number
   min: number
   max: number
   step?: number
   middle?: boolean
+  snap?: number
   disabled?: boolean
   onChange: (value: number) => void
 }) {
+  const byKey = useRef(false)
   const share = Math.min(1, Math.max(0, (value - min) / (max - min)))
   const [from, to] = middle ? [Math.min(share, 0.5), Math.max(share, 0.5)] : [0, share]
   return (
     <span className="track">
       <i className="fill" style={middle ? { left: at(from), width: `calc((100% - 16px) * ${(to - from).toFixed(4)})` } : { left: 0, width: at(to) }} />
       {middle && <i className="middle" />}
-      <input type="range" aria-label={name} min={min} max={max} step={step} value={value} disabled={disabled} onChange={event => onChange(Number(event.target.value))} />
+      <input type="range" aria-label={name} min={min} max={max} step={step} value={value} disabled={disabled}
+        onKeyDown={() => { byKey.current = true }}
+        onPointerDown={() => { byKey.current = false }}
+        onChange={event => {
+          const read = Number(event.target.value)
+          onChange(!byKey.current && Math.abs(read) < snap ? 0 : read)
+        }}
+      />
     </span>
   )
 }
