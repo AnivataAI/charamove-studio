@@ -1,14 +1,19 @@
 // The pieces that can have bones of their own, and the bones each has now: the package's pieces, those the
 // brush split off and those added, the last two before they are saved too.
 
-import type { Chain } from './chains'
+import type { RefObject } from 'react'
+import type { Anime25DStage } from '@myriad-you/figure-player'
+import type { Chain, Swinging } from './chains'
 import type { Added, Assigned, Draft, PieceRow, Playback } from './edits'
 import type { StudioHost } from './host'
 import type { Point } from './skeleton'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { automaticChains } from './chains'
+import { firstChain, kept, whyNone } from './chains'
 import { rowName } from './names'
 import { pointsOf } from './pictures'
+
+/** What of the stage tells a layer's chains. */
+export type Boned = Pick<Anime25DStage<never>, 'partChains'>
 
 export interface PieceBonesOf {
   target: string
@@ -18,7 +23,12 @@ export interface PieceBonesOf {
   image?: string
   /** Where it is drawn; none until its pixels are read. */
   points: readonly Point[]
+  /** By the layer each is of. */
+  parts: readonly Swinging[]
+  /** All of them, one after another. */
   chains: readonly Chain[]
+  /** Why there are none, when none can be put as it is. */
+  none: 'shared' | 'whole' | null
   /** Put by hand in the draft. */
   changed: boolean
 }
@@ -42,7 +52,8 @@ const asRow = (piece: Pick<Assigned | Added, 'target' | 'label'>, motion: PieceR
   return { target: piece.target, role: piece.target.split(':')[0] as PieceRow['role'], label: piece.label, layers: [], holdsSkin: false, mixedParts: false, motion, hangsFrom: [Math.round((across[0] ?? 0) / 2 + (across.at(-1) ?? 0) / 2), Math.round(top)] }
 }
 
-export function usePieceBones(on: boolean, host: StudioHost, playback: Playback | undefined, atlasUrl: string | undefined, rows: readonly PieceRow[], draft: Draft): PieceBonesOf[] {
+/** `on`: only while `stage` shows the package itself, as it is asked then. */
+export function usePieceBones(on: boolean, stage: RefObject<Boned | null>, host: StudioHost, playback: Playback | undefined, atlasUrl: string | undefined, rows: readonly PieceRow[], draft: Draft): PieceBonesOf[] {
   const [read, setRead] = useState<ReadonlyMap<string, readonly Point[]>>(new Map())
   const reading = useRef(new Set<string>())
   const pieces = useMemo(() => [
@@ -62,11 +73,34 @@ export function usePieceBones(on: boolean, host: StudioHost, playback: Playback 
     }
   }, [on, host, playback, atlasUrl, pieces])
 
-  return useMemo(() => (!on || !playback ? [] : pieces.map(({ key, target, row, picture }) => {
+  /** What the player swings each layer by, as the package has it. */
+  const [own, setOwn] = useState<ReadonlyMap<string, readonly Chain[]> | null>(null)
+  useEffect(() => {
+    if (!on) return setOwn(null)
+    const found = new Map<string, readonly Chain[]>()
+    for (const { row } of pieces) {
+      for (const layer of row?.layers ?? []) {
+        const chains = stage.current?.partChains(layer)
+        if (chains) found.set(layer, kept(chains.rest))
+      }
+    }
+    setOwn(found)
+  }, [on, stage, pieces])
+
+  return useMemo(() => (!on || !playback || !own ? [] : pieces.map(({ key, target, row, picture }): PieceBonesOf => {
     const points = read.get(key) ?? []
-    const motion = draft.changes[target]?.motion
-    const as = row ? (motion === undefined ? row : { ...row, motion: motion ?? undefined }) : asRow(picture!.of, picture!.motion, points)
-    const own = draft.chains?.[target]
-    return { target, name: row ? rowName(row) : as.label!, row: as, image: picture?.image, points, chains: own ?? automaticChains(playback, as, points), changed: own !== undefined }
-  })), [on, playback, pieces, read, draft])
+    const put = (layer: string, chains: readonly Chain[]): Swinging => ({ layer, chains: draft.chains?.[layer] ?? chains, changed: draft.chains?.[layer] !== undefined })
+    if (!row) {
+      const as = asRow(picture.of, picture.motion, points)
+      // Not on the stage as a layer that swings before it is saved: the one bone what hangs gets.
+      const chains = picture.motion && picture.motion.motion !== 'rigid' ? firstChain(as, points).map(joints => [joints[0], joints.at(-1)!]) : []
+      const part = put(target, chains)
+      return { target, name: picture.of.label!, row: as, image: picture.image, points, parts: [part], chains: part.chains, none: null, changed: part.changed }
+    }
+    // Made still in the draft: it has none, whatever the package says.
+    const still = draft.changes[target]?.motion === null
+    const parts = row.layers.map(layer => put(layer, still ? [] : own.get(layer) ?? []))
+    const chains = parts.flatMap(part => part.chains)
+    return { target, name: rowName(row), row, points, parts, chains, none: chains.length > 0 || still ? null : whyNone(playback, row), changed: parts.some(part => part.changed) }
+  })), [on, playback, pieces, read, own, draft])
 }

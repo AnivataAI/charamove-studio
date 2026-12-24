@@ -177,12 +177,16 @@ export function BodyBones({ held, found, moved, any, onPlaceAll, onRestore }: {
 }
 
 /** A piece's own bones, beside the figure. */
-export function PieceBones({ name, chains, held, changed, onFirst, onLonger, onBranch, onShorter, onRestore }: {
+export function PieceBones({ name, chains, none, held, changed, onSplit, onFirst, onLonger, onBranch, onShorter, onRestore }: {
   name: string
   chains: readonly Chain[]
+  /** Why it has none, when none can be put as it is. */
+  none: 'shared' | 'whole' | null
   held: Knot | null
   /** They are put by hand in the draft. */
   changed: boolean
+  /** Goes to split it off what it is drawn with. */
+  onSplit: () => void
   /** Puts the first bones in a piece that has none; none while its pixels are not read. */
   onFirst: (() => void) | undefined
   onLonger: () => void
@@ -192,6 +196,13 @@ export function PieceBones({ name, chains, held, changed, onFirst, onLonger, onB
 }) {
   const own = held && chains[held.chain]
   const restore = changed && <Link onClick={onRestore}>{copy.boneAutomatic}</Link>
+  if (none) {
+    return (
+      <BonesEditor name={name} aside={restore} says={none === 'shared' ? copy.boneShared : copy.boneWhole}>
+        {none === 'shared' && <Button wide onClick={onSplit}>{copy.boneSplit}</Button>}
+      </BonesEditor>
+    )
+  }
   if (chains.length === 0) {
     return (
       <BonesEditor name={name} aside={restore} says={copy.boneNone}>

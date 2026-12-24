@@ -2,7 +2,7 @@ import type { Chain } from './chains.ts'
 import type { PieceRow, Playback } from './edits.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { automaticChains, boneCount, branched, firstChain, lengthened, MOST_CHAINS, MOST_JOINTS, moved, shortened } from './chains.ts'
+import { boneCount, branched, firstChain, lengthened, MOST_CHAINS, MOST_JOINTS, moved, shortened, whyNone, within } from './chains.ts'
 
 const TWO: Chain[] = [[[0, 0], [0, 10], [0, 20]], [[0, 0], [20, 0]]]
 /** A cross: down and to the right as TWO, and to the left. */
@@ -31,11 +31,22 @@ test('a new chain goes where the piece has no bone yet', () => {
   assert.equal(branched(Array.from({ length: MOST_CHAINS }, () => TWO[1]), { chain: 0, joint: 0 }, CROSS), null)
 })
 
-test('what hangs is one bone from where it hangs, a still piece has none until one is put', () => {
-  const row = { target: 'earwear', role: 'earwear', layers: ['earwear'], holdsSkin: false, mixedParts: false, hangsFrom: [0, 0] } as PieceRow
-  const playback = { layers: [{ name: 'earwear', role: 'earwear' }], anchors: { face: { y0: 0, y1: 100 } } } as Playback
-  const motion = { motion: 'dangle', anchor: [0, 0], bone: 'head', material: 'metal', stiffness: 0.5, weight: 0.5 } as const
-  assert.deepEqual(automaticChains(playback, { ...row, motion: { ...motion, anchor: [0, 0] } }, CROSS), [[[0, 0], [0, 20]]])
-  assert.deepEqual(automaticChains(playback, row, CROSS), [])
-  assert.deepEqual(firstChain({ ...row, hangsFrom: [0, -50] }, CROSS.map(([x, y]) => [x, y + 5])), [[[0, 5], [0, 11.5], [0, 18.5], [0, 25]]])
+test('a piece still so far gets its first chain from the top of what is drawn', () => {
+  const row = { target: 'objects', role: 'objects', layers: ['objects'], holdsSkin: false, mixedParts: false, hangsFrom: [0, -50] } as PieceRow
+  assert.deepEqual(firstChain(row, CROSS.map(([x, y]) => [x, y + 5])), [[[0, 5], [0, 11.5], [0, 18.5], [0, 25]]])
+})
+
+test('a joint counted over the whole piece is found in the layer it is of', () => {
+  const parts = [{ layer: 'a', chains: TWO, changed: false }, { layer: 'b', chains: [TWO[1]], changed: false }]
+  assert.deepEqual(within(parts, { chain: 2, joint: 1 }), { part: parts[1], knot: { chain: 0, joint: 1 }, start: 2 })
+  assert.equal(within(parts, { chain: 3, joint: 0 }), null)
+})
+
+test('a moving part drawn with other things is told from one that trails whole and from none', () => {
+  const row = { target: 'headwear', role: 'headwear', layers: ['headwear'], holdsSkin: false, mixedParts: false, hangsFrom: [0, 0] } as PieceRow
+  const having = (part: object) => ({ layers: [], partProfile: { parts: [part] } }) as Playback
+  assert.equal(whyNone(having({ layer: 'headwear', separate: false, motion: 'dangle' }), row), 'shared')
+  assert.equal(whyNone(having({ layer: 'headwear', separate: true, motion: 'sway' }), row), 'whole')
+  assert.equal(whyNone(having({ layer: 'headwear', separate: true, motion: 'rigid' }), row), null)
+  assert.equal(whyNone(having({ layer: 'other', separate: false, motion: 'dangle' }), row), null)
 })

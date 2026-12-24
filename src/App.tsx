@@ -41,8 +41,9 @@ import { current, shownIndex } from './host'
 import type { Held as HeldJoint } from './Joints'
 import { BODY, BodyBones, BonesOverlay, PieceBones } from './Joints'
 import { BonePanel } from './BonePanel'
-import type { Chain } from './chains'
-import { branched, firstChain, lengthened, moved as movedKnot, shortened } from './chains'
+import type { Chain, Knot } from './chains'
+import { branched, firstChain, lengthened, moved as movedKnot, shortened, within } from './chains'
+import type { Boned } from './usePieceBones'
 import { usePieceBones } from './usePieceBones'
 import { keyCaps, nudgeOf } from './keys'
 import { Library } from './Library'
@@ -160,6 +161,8 @@ export function App({ host }: { host: StudioHost }) {
   const [dropping, setDropping] = useState<string | null>(null)
   /** Counts portraits taken, so the list shows a new one. */
   const [, setPortraits] = useState(0)
+  /** The package the stage has drawn last: what is read of the stage is of that one. */
+  const [drawnOf, setDrawnOf] = useState<Playback | null>(null)
   const panels = usePanels()
 
   const shake = useCallback(() => setShakes(count => count + 1), [])
@@ -248,7 +251,7 @@ export function App({ host }: { host: StudioHost }) {
   }, [])
 
   /** The arms of the figure on the stage. */
-  const arms = useRef<Arms & Posing | null>(null)
+  const arms = useRef<Arms & Posing & Boned | null>(null)
 
   const reshape = useReshape(host, (target, drawn, key) => flushSync(() => edit(draft => ({
     ...draft,
@@ -703,25 +706,28 @@ export function App({ host }: { host: StudioHost }) {
   /** The joints that are missing, where they would all be put at once. */
   const missingJoints = tool === 'joint' && opened && size ? restOfSkeleton({ ...skeleton, ...draft.joints }, bodyOf(opened.base.playback, size.exact)) : {}
 
-  const boned = usePieceBones(tool === 'joint' && opened !== null, host, opened?.base.playback, opened?.base.atlasUrl, rows, draft)
+  const boned = usePieceBones(tool === 'joint' && opened !== null && drawnOf === opened.base.playback && stagePackage?.playback === drawnOf, arms, host, opened?.base.playback, opened?.base.atlasUrl, rows, draft)
   /** What the bones shown are of: the piece chosen, else the body, else the first piece. */
   const bonesOf = boned.find(piece => piece.target === selected) ?? (canJoint ? undefined : boned[0])
   const knot = typeof joint === 'string' ? null : joint
-  const putChains = (target: string, chains: readonly Chain[] | null) => edit(draft => {
-    const { [target]: _, ...others } = draft.chains ?? {}
-    const next = chains ? { ...others, [target]: [...chains] } : others
+  /** Puts chains in layers of a piece, or back as the player has them (null). */
+  const putChains = (put: Readonly<Record<string, readonly Chain[] | null>>) => edit(draft => {
+    const next = { ...draft.chains }
+    for (const [layer, chains] of Object.entries(put)) {
+      if (chains) next[layer] = [...chains]
+      else delete next[layer]
+    }
     return { ...draft, chains: Object.keys(next).length > 0 ? next : undefined }
   })
-  const grow = (grown: ReturnType<typeof lengthened>) => {
-    if (!grown || !bonesOf) return
-    putChains(bonesOf.target, grown.chains)
-    setJoint(grown.knot)
+  /** Changes the chains of the layer `at` is in, and holds the joint that gives. */
+  const changeBones = (at: Knot | null, how: (chains: readonly Chain[], knot: Knot) => { chains: readonly Chain[], knot: Knot | null } | null) => {
+    const found = at && bonesOf && within(bonesOf.parts, at)
+    const made = found && how(found.part.chains, found.knot)
+    if (!made) return
+    putChains({ [found.part.layer]: made.chains })
+    setJoint(made.knot && { chain: made.knot.chain + found.start, joint: made.knot.joint })
   }
-  const cutKnot = () => {
-    if (!bonesOf || !knot || knot.joint === 0) return
-    putChains(bonesOf.target, shortened(bonesOf.chains, knot))
-    setJoint(null)
-  }
+  const cutKnot = () => { if (knot && knot.joint > 0) changeBones(knot, (chains, knot) => ({ chains: shortened(chains, knot), knot: null })) }
 
   /** The hands held up that can be moved: on the draft, and on what is saved while the draft is the same. */
   const reachable = showing === 'draft' || (showing === 'saved' && !dirty)
@@ -1045,6 +1051,7 @@ export function App({ host }: { host: StudioHost }) {
                 onMoveAddition={drawing ? dragTo : undefined}
                 onError={fail}
                 onShown={canvas => {
+                  setDrawnOf(stagePackage.playback)
                   // As it was saved: not a draft on it, nor a trial.
                   const id = opened.shown.id
                   try {
@@ -1094,8 +1101,8 @@ export function App({ host }: { host: StudioHost }) {
                           held={joint}
                           onChoose={chooseBones}
                           onHold={setJoint}
-                          onMove={(joint, point) => (typeof joint === 'string' ? putJoint(joint, point) : bonesOf && putChains(bonesOf.target, movedKnot(bonesOf.chains, joint, point)))}
-                          onAdd={knot => bonesOf && grow(lengthened(bonesOf.chains, knot))}
+                          onMove={(joint, point) => (typeof joint === 'string' ? putJoint(joint, point) : changeBones(joint, (chains, knot) => ({ chains: movedKnot(chains, knot, point), knot })))}
+                          onAdd={knot => changeBones(knot, lengthened)}
                         />
                       )
                     : undefined}
@@ -1198,11 +1205,13 @@ export function App({ host }: { host: StudioHost }) {
                                 chains={bonesOf.chains}
                                 held={knot}
                                 changed={bonesOf.changed}
-                                onFirst={bonesOf.points.length > 0 ? () => putChains(bonesOf.target, firstChain(bonesOf.row, bonesOf.points)) : undefined}
-                                onLonger={() => knot && grow(lengthened(bonesOf.chains, knot))}
-                                onBranch={() => knot && grow(branched(bonesOf.chains, knot, bonesOf.points))}
+                                none={bonesOf.none}
+                                onSplit={() => take('brush')}
+                                onFirst={bonesOf.points.length > 0 ? () => putChains({ [bonesOf.parts[0].layer]: firstChain(bonesOf.row, bonesOf.points) }) : undefined}
+                                onLonger={() => changeBones(knot, lengthened)}
+                                onBranch={() => changeBones(knot, (chains, knot) => branched(chains, knot, bonesOf.points))}
                                 onShorter={cutKnot}
-                                onRestore={() => { putChains(bonesOf.target, null); setJoint(null) }}
+                                onRestore={() => { putChains(Object.fromEntries(bonesOf.parts.map(part => [part.layer, null]))); setJoint(null) }}
                               />
                             )
                           : (

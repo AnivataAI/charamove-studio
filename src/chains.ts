@@ -1,9 +1,7 @@
 // The bones of a piece's own: chains of joints it bends along, from where it is held to its tips.
 
-import type { Anime25DPart, Anime25DPartProfile, Anime25DPlaybackLayer } from '../player/src/package/types.ts'
 import type { PieceRow, Playback } from './edits.ts'
 import type { Point } from './skeleton.ts'
-import { piecePhysicsFor } from '../player/src/clothes/piecePhysics.ts'
 
 /** Joints from the one that stays where it is held to the tip, canvas pixels. */
 export type Chain = Point[]
@@ -29,30 +27,26 @@ function off([x, y]: Point, a: Point, b: Point): number {
 /** A chain from `root` to `tip`, `bones` long. */
 const straight = (root: Point, tip: Point, bones: number): Chain => Array.from({ length: bones + 1 }, (_, index) => between(root, tip, index / bones))
 
-/**
- * The chains the player swings a piece by when the package names none. Until the player tells them itself
- * (`partChains`), they are read out of its own reckoning, run on the piece's pixels: `points`, canvas pixels.
- */
-export function automaticChains(playback: Playback, row: PieceRow, points: readonly Point[]): Chain[] {
-  if (!row.motion || row.motion.motion === 'rigid' || points.length === 0) return []
-  const face = (playback as { anchors?: { face?: { y0: number, y1: number } } }).anchors?.face
-  const layers = playback.layers as unknown as Anime25DPlaybackLayer[]
-  for (const layer of layers) {
-    if (!face || !row.layers.includes(layer.name)) continue
-    const physics = piecePhysicsFor(layer, playback.partProfile as Anime25DPartProfile | undefined, row.ownLabel ?? row.label, new Float32Array(points.flat()), new Uint16Array(points.map((_, index) => index)), face)
-    const chains = (physics as unknown as { chains: { rest: Float32Array, count: number }[] } | null)?.chains
-    if (chains) return chains.map(({ rest, count }) => Array.from({ length: count }, (_, index): Point => [half(rest[index * 2]), half(rest[index * 2 + 1])]))
+/** What one layer of a piece swings by: chains are kept by the layer (docs/edit-record.md §7), or by the name of a piece not saved yet. */
+export interface Swinging { layer: string, chains: readonly Chain[], changed: boolean }
+
+/** The part of a piece `knot` is in, and the knot as that part counts it; `start`: the chains before it. */
+export function within(parts: readonly Swinging[], { chain, joint }: Knot): { part: Swinging, knot: Knot, start: number } | null {
+  let start = 0
+  for (const part of parts) {
+    if (chain < start + part.chains.length) return { part, knot: { chain: chain - start, joint }, start }
+    start += part.chains.length
   }
-  // What hangs in one swing: one bone for each thing that does, two in a layer of theirs each within its box.
-  const parts = ((playback.partProfile?.parts ?? []) as unknown as Anime25DPart[]).filter(part => part.motion !== 'rigid' && part.layer !== null && row.layers.includes(part.layer))
-  // Hung from elsewhere in the draft: all of it from there.
-  const [x0, y0] = row.motion.anchor
-  const own = row.mixedParts || parts.some(({ anchor }) => Math.round(anchor[0]) === Math.round(x0) && Math.round(anchor[1]) === Math.round(y0)) ? parts : [{ anchor: row.motion.anchor, box: null }]
-  return own.flatMap(({ anchor, box }) => {
-    const root: Point = [half(anchor[0]), half(anchor[1])]
-    const tip = farthest(box ? points.filter(([x, y]) => x >= box[0] && x <= box[2] && y >= box[1] && y <= box[3]) : points, point => far(point, root))
-    return tip ? [[root, [half(tip[0]), half(tip[1])] as Point]] : []
-  })
+  return null
+}
+
+/** Joints as the player gives them, to the half pixel they are kept in. */
+export const kept = (chains: readonly (readonly (readonly [number, number])[])[]): Chain[] => chains.map(joints => joints.map(([x, y]): Point => [half(x), half(y)]))
+
+/** Why a piece of the package that the player reads no chains of has none: its moving part is drawn with other things, or trails whole. */
+export function whyNone(playback: Playback, row: PieceRow): 'shared' | 'whole' | null {
+  const parts = ((playback.partProfile?.parts ?? []) as unknown as { layer: string | null, separate: boolean, motion: string }[]).filter(part => part.motion !== 'rigid' && part.layer !== null && row.layers.includes(part.layer))
+  return parts.some(part => !part.separate) ? 'shared' : parts.length > 0 ? 'whole' : null
 }
 
 /** The first chain of a piece that has none: from where it hangs, or its top, to its far end. */
