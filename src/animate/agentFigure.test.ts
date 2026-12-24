@@ -175,6 +175,16 @@ test('what the user stepped back over is not in the way of what the AI takes bac
   assert.deepEqual(draft().changes, {})
 })
 
+test('read while the film has another, she is pointed to', async () => {
+  const { agent, did } = studio()
+  await did('open_figure', { figure: 'mira' })
+  const other = { key: 'other', name: 'Other', package: 'p9' }
+  Object.defineProperty((agent as unknown as { bench: Bench }).bench, 'film', { get: () => ({ figure: other }) })
+  const read = await did('get_figure')
+  assert.deepEqual([read.key, read.edit, read.open_to_be_changed.key], ['other', undefined, 'mira'])
+  assert.ok((await did('get_figure', { figure: 'mira' })).edit.rev)
+})
+
 test('one of the site’s is saved here, and that is said', async () => {
   const { did } = studio(true)
   const { rev, on_the_site: there } = await did('open_figure', { figure: 'site:mira' })

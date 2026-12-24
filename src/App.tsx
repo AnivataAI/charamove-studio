@@ -668,6 +668,8 @@ export function App({ host, desk, shown: onScreen, covered, switcher, agents, on
   const arrived = async (there: (now: Open | null) => boolean) => {
     for (let turn = 0; turn < 200 && !there(now.current); turn += 1) await new Promise(rested => setTimeout(rested, 10))
   }
+  /** What an AI looked at last, which is kept until it looks at something else. */
+  const lookedAt = useRef<{ what: string, id: string, outcomes: Outcome[] } | null>(null)
   const now = useRef(opened)
   now.current = opened
   useHands(desk, {
@@ -716,7 +718,14 @@ export function App({ host, desk, shown: onScreen, covered, switcher, agents, on
       const asked = await recordNow(null)
       if (!opened) throw new Error('figure-closed')
       if (!asked) return { id: opened.shown.id, leftOut: [], notes: [] }
-      const { id, outcomes } = await host.lookEdits(opened.figure.key, opened.shown.id, asked.record)
+      // Looked at from another side, she is as she was made the last time.
+      const what = JSON.stringify([opened.figure.key, opened.shown.id, asked.record])
+      let looked = lookedAt.current
+      if (looked?.what !== what) {
+        lookedAt.current = null
+        lookedAt.current = looked = { what, ...await host.lookEdits(opened.figure.key, opened.shown.id, asked.record) }
+      }
+      const { id, outcomes } = looked
       return { id, leftOut: leftOutOf(outcomes, asked.record.steps), notes: asked.notes.map(({ text }) => text) }
     },
     save: async (by, name) => {

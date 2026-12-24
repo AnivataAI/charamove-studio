@@ -258,7 +258,7 @@ export class Agent {
         full_body: typeof (playback as { anchors?: { groundY?: unknown } }).anchors?.groundY === 'number',
         gestures: { L: hands.L, R: hands.R, ...(hands.L.length + hands.R.length === 0 ? { how: 'No gesture was drawn for her. Do without; the user can draw some on the website.' } : {}) },
         kinds: Object.fromEntries((Object.keys(KINDS) as Part[]).filter(part => part !== 'gesture').map(part => [part, KINDS[part]])),
-        ...(isOpen ? { edit: await this.her.told() } : {}),
+        ...(isOpen ? { edit: await this.her.told() } : opened ? { open_to_be_changed: { key: opened.key, source_name: opened.name, how: 'This is another figure than the one read here. To change that one, read it by its key.' } } : {}),
         ...(isOpen && key === film?.key && film.package !== id ? { in_the_film: film.package } : {}),
       },
     }
