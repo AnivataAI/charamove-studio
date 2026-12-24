@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { FIGURE_LIGHT_PRESETS } from '@myriad-you/figure-player'
-import { AT_REST, canGesture, driverOf, gesturesOf, handFor, heldWith, isAtRest, isPosed, isTurned, lightOf, LIGHTS, posesOf, tourOf } from './looking.ts'
+import { AT_REST, canGesture, driverOf, gesturesOf, handFor, heldWith, isAtRest, isPosed, isTurned, lightOf, LIGHTS, posesOf, tourOf, withinReach } from './looking.ts'
 
 const arm = (side: string, gesture: string) => ({ name: `${gesture}-${side}`, role: 'arm-variant', side, armVariant: { gesture } })
 const drawn = gesturesOf({ layers: [{ name: 'hand', role: 'handwear', side: 'L' }, arm('L', 'wave'), arm('R', 'wave'), arm('R', 'chin'), arm('R', 'unheard-of')] })
@@ -43,6 +43,14 @@ test('how the head is held is called by its turns, tilts and lifts apart, one si
 test('the head goes as it is held', () => {
   const { headYaw, headPitch, headRoll } = driverOf({ ...AT_REST, headYaw: 0.4, headPitch: -1, headRoll: 0.2 })
   assert.deepEqual([headYaw, headPitch, headRoll], [0.4, -1, 0.2])
+})
+
+test('turned and lifted at once the head goes no farther than either alone', () => {
+  for (const held of tourOf(none)) assert.equal(withinReach(held), held)
+  assert.deepEqual(withinReach({ headYaw: -1, headPitch: 1 }), { headYaw: -0.7, headPitch: 0.7 })
+  // The one moved stays, and the other gives way to it.
+  assert.deepEqual(withinReach({ ...AT_REST, headYaw: 1, headPitch: -0.7 }, 'headYaw'), { ...AT_REST, headYaw: 1 })
+  assert.deepEqual(withinReach({ headYaw: -0.7, headPitch: 0.8 }, 'headPitch'), { headYaw: -0.6, headPitch: 0.8 })
 })
 
 test('going through all turns the head each way it is named, one at a time', () => {

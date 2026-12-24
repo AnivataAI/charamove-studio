@@ -8,7 +8,7 @@ import { useEffect, useRef } from 'react'
 import { Button, Segments, Tip, Track } from './controls'
 import { copy } from './copy'
 import { Icon } from './Icon'
-import { AT_REST, canGesture, FACES, GESTURES, handFor, HANDS, isAtRest, LIGHTS, MOUTHS } from './looking'
+import { AT_REST, canGesture, FACES, GESTURES, handFor, HANDS, isAtRest, LIGHTS, MOUTHS, SLANTED, withinReach } from './looking'
 import { handsSaid, headSaid, heldSaid } from './names'
 
 /** What of her a strip is open for. */
@@ -89,7 +89,7 @@ export function LookBar({ held, gestures, stops, touring, open, onOpen, onHold, 
       {open === 'light' && <div className="float look-pop"><Segments name={copy.lightName} value={held.light} choices={LIGHTS.map(value => ({ value, name: copy.lights[value] }))} onPick={light => hold({ light })} /></div>}
       <div className="float look-bar" role="toolbar" aria-label={copy.looking}>
         {chip({ looked: 'head', name: copy.turn, value: headSaid(held) })}
-        <Track name={copy.turn} min={-1} max={1} step={0.01} middle value={held.headYaw} snap={MIDDLE} onChange={headYaw => hold({ headYaw })} />
+        <Track name={copy.turn} min={-1} max={1} step={0.01} middle value={held.headYaw} snap={MIDDLE} onChange={headYaw => onHold(withinReach({ ...held, headYaw }, 'headYaw'))} />
         {chips.map(chip)}
         <Act icon="wind" name={copy.wind} value={held.wind ? copy.on : null} pressed={held.wind} onClick={() => hold({ wind: !held.wind })} />
         <hr />
@@ -114,11 +114,18 @@ function Act({ icon, name, tip, value = null, open, pressed, disabled, onClick }
   )
 }
 
-/** Turned this near straight, or as far as it goes, the head is so. */
+/** Turned this near one of the pad's dots, the head is at it. */
 const NEAR = 0.14
-const near = (value: number) => {
-  const inside = Math.max(-1, Math.min(1, value))
-  return [-1, 0, 1].find(stop => Math.abs(inside - stop) < NEAR) ?? Math.round(inside * 100) / 100
+/** The pad's dots: straight, and as far as the head goes each way (looking.ts, withinReach). */
+const STOPS = [-1, 0, 1].flatMap(y => [-1, 0, 1].map(x => (x && y ? [x * SLANTED, y * SLANTED] : [x, y]) as [number, number]))
+
+/** The head where the pad is pressed: at the dot there, or level where it is all but level. */
+function pressed(x: number, y: number): Pick<Head, 'headYaw' | 'headPitch'> {
+  const { headYaw, headPitch } = withinReach({ headYaw: x, headPitch: y })
+  const stop = STOPS.find(([a, b]) => Math.hypot(headYaw - a, headPitch - b) < NEAR)
+  if (stop) return { headYaw: stop[0], headPitch: stop[1] }
+  const near = (value: number) => (Math.abs(value) < NEAR ? 0 : Math.round(value * 100) / 100)
+  return { headYaw: near(headYaw), headPitch: near(headPitch) }
 }
 /** How far of the pad's half the head goes, across and down. */
 const ACROSS = 0.84
@@ -128,7 +135,7 @@ const DOWN = 0.8
 function HeadPad({ head, onTurn }: { head: Head, onTurn: (head: Partial<Head>) => void }) {
   const turn = (event: PointerEvent<HTMLElement>) => {
     const { left, top, width, height } = event.currentTarget.getBoundingClientRect()
-    onTurn({ headYaw: near(((event.clientX - left) / width * 2 - 1) / ACROSS), headPitch: near((1 - (event.clientY - top) / height * 2) / DOWN) })
+    onTurn(pressed(((event.clientX - left) / width * 2 - 1) / ACROSS, (1 - (event.clientY - top) / height * 2) / DOWN))
   }
   const at = (x: number, y: number) => ({ left: `${50 + 50 * ACROSS * x}%`, top: `${50 - 50 * DOWN * y}%` })
   return (
@@ -154,10 +161,10 @@ function HeadPad({ head, onTurn }: { head: Head, onTurn: (head: Partial<Head>) =
         // Not the studio's: there they choose a piece.
         event.stopPropagation()
         const step = (value: number, way: number) => Math.max(-1, Math.min(1, Math.round((value + way * 0.2) * 100) / 100))
-        onTurn({ headYaw: step(head.headYaw, by[0]), headPitch: step(head.headPitch, by[1]) })
+        onTurn(withinReach({ headYaw: step(head.headYaw, by[0]), headPitch: step(head.headPitch, by[1]) }, by[0] ? 'headYaw' : 'headPitch'))
       }}
     >
-      {[-1, 0, 1].flatMap(y => [-1, 0, 1].map(x => <s key={`${x} ${y}`} style={at(x, y)} />))}
+      {STOPS.map(([x, y]) => <s key={`${x} ${y}`} style={at(x, y)} />)}
       <span className="up">{copy.poses['pitch-up']}</span>
       <span className="down">{copy.poses['pitch-down']}</span>
       <span className="left">{copy.leftward}</span>
