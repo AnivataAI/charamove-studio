@@ -4,6 +4,7 @@ import type { Draft, PieceRow } from './edits.ts'
 import type { Strand } from './hair.ts'
 import { FACE_POINTS, SPINE } from './anchors.ts'
 import { ARM_POINTS } from './armBind.ts'
+import { FURTHEST } from './armModel.ts'
 import { LEAST_STRETCH, MOST_STRETCH } from './boundSteps.ts'
 import { MOST_CHAINS, MOST_JOINTS } from './chains.ts'
 import { JOINTS, recordFrom, sameDraft } from './edits.ts'
@@ -43,7 +44,7 @@ function keptAssigned(assigned: unknown): Pick<Draft, 'assigned'> {
 }
 
 /** A number the record has a place for (docs/edit-record.md §4). */
-const isNumber = (value: unknown): value is number => typeof value === 'number' && Math.abs(value) <= 16384
+const isNumber = (value: unknown): value is number => typeof value === 'number' && Math.abs(value) <= FURTHEST
 const isStretch = (value: unknown) => isNumber(value) && value >= LEAST_STRETCH && value <= MOST_STRETCH
 const isPoint = (value: unknown) => Array.isArray(value) && value.length === 2 && value.every(isNumber)
 const isList = (value: unknown, least: number, most: number, each: (value: unknown) => boolean) => Array.isArray(value) && value.length >= least && value.length <= most && value.every(each)

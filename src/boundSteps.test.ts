@@ -105,3 +105,20 @@ test('bones put in a piece made still before them are not lost', () => {
   const both = [{ op: 'motion', target: 'neckwear:ribbon', motion: null }, { op: 'chain', target: 'neckwear:ribbon', chains: [chain] }]
   assert.deepEqual(written(readOf(both)), both)
 })
+
+test('bones a record takes away again are not brought back', () => {
+  const [put, bind] = [steps.find(({ op }) => op === 'chain'), steps.find(({ op }) => op === 'strands')]
+  const read = readOf([put, { op: 'chain', target: 'neckwear:ribbon', chains: null }, bind, { op: 'strands', target: 'front-hair', strands: [] }])
+  assert.deepEqual([read.chains, read.hair], [undefined, undefined])
+  assert.deepEqual(written(read), [{ op: 'chain', target: 'neckwear:ribbon', chains: null }, { op: 'strands', target: 'front-hair', strands: [] }])
+})
+
+test('a kept step of a whole role comes before the bones put in one of its layers', () => {
+  const whole = { op: 'chain', target: 'neckwear', chains: null }
+  assert.deepEqual(written({ ...readOf([whole]), chains: draft.chains }), [whole, { op: 'chain', target: 'neckwear:ribbon', chains: [chain] }])
+})
+
+test('turns that go further together than there is room stay two', () => {
+  const far = [1, 2].map(() => ({ op: 'turn', target: 'front-hair:2', way: 'plus', x: 10000, y: 0, wide: 1, high: 1 }))
+  assert.deepEqual(written(readOf(far)), far)
+})

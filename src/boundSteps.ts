@@ -9,6 +9,7 @@ import type { Strand } from './hair.ts'
 import type { Turned, Way } from './turnBind.ts'
 import { FACE_POINTS, HEIGHTS, SPINE } from './anchors.ts'
 import { armPuts, withPut } from './armBind.ts'
+import { FURTHEST } from './armModel.ts'
 import { AS_FITTED, turnKey } from './turnBind.ts'
 
 export type BoundStep =
@@ -57,10 +58,20 @@ export function boundSteps(draft: Draft, rows: readonly PieceRow[]): BoundStep[]
   ]
 }
 
-/** `steps` kept as they were read, less those of what `draft` now says itself: coming after its own, they would undo them. */
-export function stillKept<S extends { op: string, target: string }>(steps: readonly S[], bound: readonly BoundStep[]): S[] {
-  const said = new Set(bound.filter(({ op }) => op === 'chain' || op === 'strands').map(({ op, target }) => `${op} ${target}`))
-  return steps.filter(({ op, target }) => !said.has(`${op} ${target}`))
+/**
+ * `bound`, what a draft says, with the steps `kept` as they were read. Those of bones come before its own, and not where
+ * it says the same itself: after them they would undo them (one of a whole role takes away all its layers' bones).
+ */
+export function withKept<S extends { op: string, target: string }>(bound: readonly BoundStep[], kept: readonly S[]): (BoundStep | S)[] {
+  const ofBones = ({ op }: { op: string }) => op === 'chain' || op === 'strands'
+  const own = new Set(bound.map(({ op, target }) => `${op} ${target}`))
+  return [...kept.filter(step => ofBones(step) && !own.has(`${step.op} ${step.target}`)), ...bound, ...kept.filter(step => !ofBones(step))]
+}
+
+/** `all` without `name`; none when that was the last. */
+function without<T>(all: Record<string, T> | undefined, name: string): Record<string, T> | undefined {
+  const left = Object.entries(all ?? {}).filter(([each]) => each !== name)
+  return left.length > 0 ? Object.fromEntries(left) : undefined
 }
 
 /** Puts in `draft` what `step` says; false for one that is of nothing changed here, or that a draft cannot say. */
@@ -68,6 +79,8 @@ export function takeBound(draft: Draft, step: BoundStep, rows: readonly PieceRow
   switch (step.op) {
     case 'chain': {
       const { target, chains } = step
+      // Taken away again: none of its own is left before it.
+      if (!chains) draft.chains = without(draft.chains, target)
       if (!chains || !(rows.some(row => !row.holdsSkin && row.layers.includes(target)) || draft.added?.some(piece => piece.target === target) || draft.assigned?.some(piece => piece.label !== undefined && piece.target === target))) return false
       // Made still before it, a piece swings by them all the same; of a draft it would not (chainsOf).
       if (isStill(draft.added?.find(piece => piece.target === target)) || rows.some(row => row.layers.includes(target) && isStill(draft.changes[row.target]))) return false
@@ -75,6 +88,7 @@ export function takeBound(draft: Draft, step: BoundStep, rows: readonly PieceRow
       return true
     }
     case 'strands':
+      if (step.strands.length === 0) draft.hair = without(draft.hair, step.target)
       if (step.strands.length === 0 || !rows.some(row => (row.role === 'front-hair' || row.role === 'back-hair') && row.layers.includes(step.target))) return false
       draft.hair = { ...draft.hair, [step.target]: step.strands }
       return true
@@ -95,7 +109,7 @@ export function takeBound(draft: Draft, step: BoundStep, rows: readonly PieceRow
       const was = draft.turns?.[key] ?? AS_FITTED
       const now = { x: was.x + x, y: was.y + y, wide: was.wide * wide, high: was.high * high }
       // Further than one step may go: they stay two.
-      if (![now.wide, now.high].every(by => by >= LEAST_STRETCH && by <= MOST_STRETCH)) return false
+      if (![now.wide, now.high].every(by => by >= LEAST_STRETCH && by <= MOST_STRETCH) || Math.max(Math.abs(now.x), Math.abs(now.y)) > FURTHEST) return false
       draft.turns = { ...draft.turns, [key]: now }
       return true
     }

@@ -223,6 +223,8 @@ export function App({ host, desk, shown: onScreen, covered, switcher, agents, on
   const [armUp, setArmUp] = useState<string | null>(null)
   /** The package the stage has drawn last: what is read of the stage is of that one. */
   const [drawnOf, setDrawnOf] = useState<Playback | null>(null)
+  /** The one it has drawn since it was last asked for another; what it is shown with reaches it only then. */
+  const [landed, setLanded] = useState<Record<string, unknown> | null>(null)
   /** The hand being dragged, and where to: the draft is changed once it is let go. */
   const [dragged, setDragged] = useState<{ key: string, reach: Partial<Reach> } | null>(null)
   const panels = usePanels()
@@ -869,6 +871,8 @@ export function App({ host, desk, shown: onScreen, covered, switcher, agents, on
     return { ...opened.base, playback: made, manifest: { ...opened.base.manifest, anime25dPlayback: made } }
   }, [opened, asBound, armsOut, inBones])
   const stagePackage = opened ? (showing === 'trial' && trial ? trial : showing === 'draft' ? bound! : opened.shown) : null
+  // Asked for another meanwhile, one asked for again is taken in again.
+  useEffect(() => { setLanded(was => (was === stagePackage?.manifest ? was : null)) }, [stagePackage?.manifest])
   const gestures = useMemo(() => stagePackage ? gesturesOf(stagePackage.playback) : { L: [], R: [] }, [stagePackage])
   const held = useMemo(() => heldWith(heldAsked, gestures), [heldAsked, gestures])
   const stops = useMemo(() => tourOf(gestures), [gestures])
@@ -952,7 +956,7 @@ export function App({ host, desk, shown: onScreen, covered, switcher, agents, on
 
   // (The stage has them by the time it is asked: it is a child, whose effects run first.)
   const given = useMemo(() => chainsOf(comparing ? saved : draft, rows), [comparing, saved, draft, rows])
-  const boned = usePieceBones(tool === 'joint' && opened !== null && showing === 'draft' && drawnOf === opened.base.playback, arms, host, opened?.base.playback, opened?.base.atlasUrl, rows, draft, given)
+  const boned = usePieceBones(tool === 'joint' && opened !== null && showing === 'draft' && drawnOf === opened.base.playback, arms, host, opened?.base.playback, opened?.base.atlasUrl, rows, draft, landed === stagePackage?.manifest, given)
   /** What the bones shown are of: the piece chosen, else the body, else the first piece. */
   const hair = useMemo(() => (tool === 'joint' && opened
     ? HAIR.map(role => ({ target: role, name: copy.hair[role], parts: hairOf(opened.base.playback, role, draft.hair) }))
@@ -1425,6 +1429,7 @@ export function App({ host, desk, shown: onScreen, covered, switcher, agents, on
                 onMoveAddition={drawing ? dragTo : undefined}
                 onError={fail}
                 onShown={canvas => {
+                  setLanded(stagePackage.manifest)
                   setDrawnOf(showing === 'draft' ? opened.base.playback : stagePackage.playback)
                   // As it was saved: not a draft on it, nor a trial.
                   const id = opened.shown.id

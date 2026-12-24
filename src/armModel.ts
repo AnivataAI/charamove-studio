@@ -29,7 +29,8 @@ export interface ArmModel {
 const LEAST_BONE = 1
 const MOST_ALONG = 4
 const LEAST_CUFF = 0.1
-const FURTHEST = 16384
+/** The furthest a coordinate may be (docs/format.md §2.4). */
+export const FURTHEST = 16384
 
 const KEYS = { shoulder: 's', elbow: 'e', wrist: 'w' } as const
 
