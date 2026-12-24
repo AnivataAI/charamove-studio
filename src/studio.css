@@ -381,6 +381,7 @@ button[aria-expanded="true"] > .tip { display: none; }
 .arm-bones { overflow: hidden; }
 .arm-bones polyline { fill: none; stroke-linejoin: round; }
 .arm-bones .bone-edge, .joints .bone-edge { stroke: #fff; stroke-opacity: 0.7; stroke-linecap: round; }
+.arm-bones .knuckle { fill: var(--signal); stroke: #fff; }
 .arm-bones .bone, .joints .bone { stroke: var(--signal); stroke-linecap: round; }
 .joints .joint { fill: var(--signal); stroke: #fff; cursor: grab; }
 .joints .joint.moved { fill: var(--change); }

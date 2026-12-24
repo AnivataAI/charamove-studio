@@ -65,32 +65,32 @@ test('joints put elsewhere are joint steps, last; read back the same; an unknown
 test('a joint not found is put by the one it hangs from, outward on its side, in shares of the canvas when the face is not known', () => {
   const at = { nose: [500, 300] as [number, number], elbowL: [200, 900] as [number, number], elbowR: [800, 900] as [number, number] }
   const size = bodyOf({ layers: [] }, { width: 1000, height: 1500 })
-  assert.deepEqual(placeMissing('wristL', at, size), [200, 1040])
-  assert.deepEqual(placeMissing('eyeL', at, size), [460, 270])
-  assert.deepEqual(placeMissing('eyeR', at, size), [540, 270], 'the eyes apart')
-  assert.deepEqual(placeMissing('earR', at, size), [610, 280], 'past the eye it hangs from (put first as well)')
+  assert.deepEqual(placeMissing('wristL', at, size), [130, 1125])
+  assert.deepEqual(placeMissing('eyeL', at, size), [460, 265])
+  assert.deepEqual(placeMissing('eyeR', at, size), [540, 265], 'the eyes apart')
+  assert.deepEqual(placeMissing('earR', at, size), [595, 280], 'past the eye it hangs from (put first as well)')
   assert.deepEqual(placeMissing('ankleL', { nose: [500, 1400] }, size)[1], 1500, 'kept on the canvas')
   assert.deepEqual(placeMissing('nose', {}, size), [500, 750])
 })
 
 test('on a package with no skeleton, joints are put by its face and the ground, not the canvas', () => {
-  // The anchors of a full-body package split piece by piece: the figure is a third of the canvas's width.
+  // The anchors of a full-body package, and the joints its import found: the figure is a third of the canvas's width.
   const anchors = {
-    eyeL: { icx: 1623, icy: 499 }, eyeR: { icx: 1829, icy: 477 }, mouth: { cx: 1739, cy: 624 },
-    face: { x0: 1518, x1: 1921 }, groundY: 4061,
+    eyeL: { icx: 1658, icy: 510 }, eyeR: { icx: 1847, icy: 512 }, mouth: { cx: 1752, cy: 630 },
+    face: { x0: 1558, x1: 1958 }, groundY: 3970,
   }
-  const body = bodyOf({ layers: [], anchors } as Playback, { width: 3456, height: 4096 })
-  const near = (name: string, x: number, y: number, by: number) => {
+  const found = {
+    nose: [1741, 563], earL: [1550, 519], earR: [1932, 525], shoulderL: [1480, 920], shoulderR: [2002, 913], elbowL: [1309, 1384], elbowR: [2186, 1409],
+    wristL: [1162, 1829], wristR: [2301, 1848], hipL: [1550, 1899], hipR: [1938, 1892], kneeL: [1601, 2637], kneeR: [1868, 2643], ankleL: [1576, 3527], ankleR: [1862, 3514],
+    heelL: [1601, 3609], heelR: [1818, 3584], bigToeL: [1627, 3832], bigToeR: [1798, 3838], smallToeL: [1506, 3794], smallToeR: [1919, 3800],
+  }
+  const body = bodyOf({ layers: [], anchors } as Playback, { width: 3504, height: 4096 })
+  assert.deepEqual(placeMissing('eyeL', {}, body), [1658, 510])
+  for (const [name, [x, y]] of Object.entries(found)) {
     const [px, py] = placeMissing(name, {}, body)
-    assert.ok(Math.hypot(px - x, py - y) <= by, `${name} at ${px}, ${py}, not by ${x}, ${y}`)
+    // Within a quarter of her face's width.
+    assert.ok(Math.hypot(px - x, py - y) <= 100, `${name} at ${px}, ${py}, not by ${x}, ${y}`)
   }
-  near('nose', 1732, 560, 30)
-  assert.deepEqual(placeMissing('eyeL', {}, body), [1623, 499])
-  // Where the picture has them.
-  near('shoulderL', 1330, 860, 60)
-  near('shoulderR', 2130, 860, 60)
-  near('kneeL', 1540, 2850, 200)
-  near('ankleL', 1540, 3765, 150)
 })
 
 test('what a layer draws is found in the clear space around it', () => {

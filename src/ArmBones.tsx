@@ -7,6 +7,7 @@ import type { Point } from './skeleton'
 import { useEffect, useRef, useState } from 'react'
 import { copy } from './copy'
 import { draggedBy, palmOf } from './reach'
+import { hangingBones } from './skeleton'
 
 /** The points of a hand (docs/format.md §5.3.6) each finger's bones go through, from its root. */
 const FINGERS = [[0, 1, 2, 3, 4], [0, 5, 6, 7, 8], [0, 9, 10, 11, 12], [0, 13, 14, 15, 16], [0, 17, 18, 19, 20]]
@@ -119,6 +120,27 @@ export function ArmBones({ size, arms, hand, reach, holds, faint, onTake, onDrag
       )))}
       {point('elbow')}
       {point('hand')}
+    </svg>
+  )
+}
+
+/** The bones of an arm that hangs, as far as the package knows her joints (./skeleton.ts): to see only, for a gesture is what an arm is posed in. */
+export function HangingArm({ size, joints, side }: {
+  /** The package canvas's size. */
+  size: { width: number, height: number }
+  /** Every joint, where it is now. */
+  joints: Readonly<Record<string, Point>>
+  side: Hand['side']
+}) {
+  const radius = Math.max(size.width, size.height) / 110
+  const arm = hangingBones(joints, side)
+  if (arm.length < 2) return null
+  const points = arm.map(point => point.join(',')).join(' ')
+  return (
+    <svg className="anchor arm-bones" viewBox={`0 0 ${size.width} ${size.height}`} preserveAspectRatio="none">
+      <polyline points={points} className="bone-edge" strokeWidth={radius * 0.6} />
+      <polyline points={points} className="bone" strokeWidth={radius * 0.3} />
+      {arm.map(([x, y], index) => <circle key={index} cx={x} cy={y} r={radius * 0.6} className="knuckle" strokeWidth={radius * 0.2} />)}
     </svg>
   )
 }
