@@ -1009,6 +1009,36 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn what_a_package_says_of_bones_and_sleeves_is_there_after_a_save() {
+        let home = tempfile::tempdir().unwrap();
+        let dir = home.path().join("Mira");
+        package(&dir);
+        let mut manifest: Value = serde_json::from_slice(&fs::read(dir.join(MANIFEST)).unwrap()).unwrap();
+        let playback = &mut manifest["anime25dPlayback"];
+        // A pixel each: a colour is only changed where no other layer is cut from.
+        let layer = |name: &str, role: &str, x: f64| json!({ "name": name, "role": role, "z": 0, "x": 0, "y": 0, "w": 1, "h": 1, "atlas": { "x": x, "y": 0, "w": 0.25, "h": 1 } });
+        let model = json!({ "upper": 50, "fore": 40, "radius": [20, 20], "foreShift": [0, -9.5] });
+        let mut arm = layer("arm-variant-wave-left", "arm-variant", 0.5);
+        arm["armVariant"] = json!({ "gesture": "wave", "model": model });
+        playback["layers"] = json!([layer("face", "face", 0.0), layer("earwear", "earwear", 0.25), arm]);
+        image::RgbaImage::from_pixel(4, 1, image::Rgba([200, 30, 40, 255])).save(dir.join(ATLAS)).unwrap();
+        let parts = json!([{ "name": "earwear", "layer": "earwear", "separate": true, "box": [0, 0, 1, 1], "anchor": [0.5, 0], "bone": "head",
+            "motion": "dangle", "material": "metal", "stiffness": 0.3, "weight": 0.3, "chains": [{ "joints": [[0.5, 0], [0.5, 1]] }] }]);
+        playback["partProfile"] = json!({ "version": 1, "source": "none", "parts": parts });
+        fs::write(dir.join(MANIFEST), serde_json::to_vec(&manifest).unwrap()).unwrap();
+
+        let library = Library::open(home.path().join("library")).unwrap();
+        let figure = library.import(&dir).unwrap();
+        let dyed = record(json!([{ "op": "recolor", "target": "earwear", "hue": 40, "saturation": 0, "lightness": 0 }]));
+        let saved = library.save(&figure.key, &dyed).unwrap();
+        assert_eq!(saved.outcomes, [Outcome::Done]);
+        assert_ne!(saved.figure.current(), figure.key);
+        let kept: Value = serde_json::from_slice(&library.manifest(saved.figure.current()).unwrap()).unwrap();
+        assert_eq!(kept.pointer("/anime25dPlayback/partProfile/parts").unwrap(), &parts);
+        assert_eq!(kept.pointer("/anime25dPlayback/layers/2/armVariant/model").unwrap(), &model);
+    }
+
+    #[test]
     fn a_trial_is_shown_not_kept_and_any_version_can_be_shown_again() {
         let home = tempfile::tempdir().unwrap();
         package(&home.path().join("Mira"));

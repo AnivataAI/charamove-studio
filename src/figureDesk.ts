@@ -16,8 +16,6 @@ export interface FigureOut {
   editable: boolean
   /** Something is not saved. */
   unsaved: boolean
-  /** Bones the user has moved, which no save holds yet, nor a look. */
-  loose: boolean
   /** Her pieces, by the names they have in the draft. */
   rows: readonly PieceRow[]
   /** What a piece is called on the screen. */

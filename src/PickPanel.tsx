@@ -6,6 +6,7 @@ import type { Added, Change, Draft, PieceRow, Playback } from './edits'
 import type { Tool } from './ToolTabs'
 import type { StudioHost } from './host'
 import { useEffect, useMemo, useRef } from 'react'
+import { keptOf } from './boundSteps'
 import { Caps, Link } from './controls'
 import { copy } from './copy'
 import { isHair, shownLayers } from './edits'
@@ -44,6 +45,7 @@ export function PickPanel({ host, playback, atlasUrl, rows, draft, chosen, canJo
   children: ReactNode
 }) {
   const added = draft.added ?? []
+  const kept = keptOf(draft, rows).length
   return (
     <div className="pieces">
       {(rows.length > 0 || added.length > 0) && (
@@ -77,7 +79,7 @@ export function PickPanel({ host, playback, atlasUrl, rows, draft, chosen, canJo
               <p className="hint all-keys"><Caps command="keys" />{copy.keysAny}</p>
             </>
           )}
-          {draft.unmatched.length > 0 && <p className="note">{copy.unmatched(draft.unmatched.length)} <Link onClick={onClearUnmatched}>{copy.clearUnmatched}</Link></p>}
+          {kept > 0 && <p className="note">{copy.unmatched(kept)} <Link onClick={onClearUnmatched}>{copy.clearUnmatched}</Link></p>}
         </div>
       )}
     </div>

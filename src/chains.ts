@@ -43,10 +43,14 @@ export function within(parts: readonly Swinging[], { chain, joint }: Knot): { pa
 /** Joints as the player gives them, to the half pixel they are kept in. */
 export const kept = (chains: readonly (readonly (readonly [number, number])[])[]): Chain[] => chains.map(joints => joints.map(([x, y]): Point => [half(x), half(y)]))
 
-/** Why a piece of the package that the player reads no chains of has none: its moving part is drawn with other things, or trails whole. */
-export function whyNone(playback: Playback, row: PieceRow): 'shared' | 'whole' | null {
+/**
+ * Why a piece of the package has no chains the player tells of: what moves in it is drawn with other things (`shared`),
+ * it is of a kind that takes none (`cannot`), or it swings as one (`whole`), and can be given some.
+ */
+export function whyNone(playback: Playback, row: PieceRow, takes: boolean): 'shared' | 'cannot' | 'whole' | null {
   const parts = ((playback.partProfile?.parts ?? []) as unknown as { layer: string | null, separate: boolean, motion: string }[]).filter(part => part.motion !== 'rigid' && part.layer !== null && row.layers.includes(part.layer))
-  return parts.some(part => !part.separate) ? 'shared' : parts.length > 0 ? 'whole' : null
+  if (parts.some(part => !part.separate)) return 'shared'
+  return !takes ? 'cannot' : parts.length > 0 ? 'whole' : null
 }
 
 /** The first chain of a piece that has none: from where it hangs, or its top, to its far end. */

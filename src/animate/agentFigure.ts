@@ -29,7 +29,7 @@ const USUAL: readonly Asked[] = [{ head: 'straight' }, { head: 'turn-left' }, { 
 const WHY: Record<string, string> = {
   'holds-others': 'Another piece is drawn only inside of it: take that off too.',
   'target-missing': 'It is not there any more, or what it was to be put by is not.',
-  'out-of-range': 'It cannot go so far to the front or the back.',
+  'out-of-range': 'Its new place is out of range.',
   'too-many-parts': 'She has as many moving parts as there can be.',
 }
 
@@ -87,7 +87,7 @@ export class AgentFigure {
   /** What there is to change of the figure that is open. */
   async told(): Promise<Record<string, unknown>> {
     const { hands, out } = this.out()
-    const { rows, draft, editable, unsaved, loose, figure } = out
+    const { rows, draft, editable, unsaved, figure } = out
     const rev = revOf(hands)
     const { opening, lately } = hands.log
     if (!editable) return { can_be_changed: false, how: 'She was changed elsewhere, on a package that is not here: she can only be looked at.' }
@@ -99,7 +99,6 @@ export class AgentFigure {
       rev,
       unsaved,
       ...(figure.site ? { on_the_site: true } : {}),
-      ...(loose ? { not_saved_yet: 'The user has moved bones, which neither a save nor look_figure takes in yet. They stay in the draft.' } : {}),
       pieces: rows.map(row => {
         const change = draft.changes[row.target]
         return {

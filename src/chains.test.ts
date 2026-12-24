@@ -45,8 +45,9 @@ test('a joint counted over the whole piece is found in the layer it is of', () =
 test('a moving part drawn with other things is told from one that trails whole and from none', () => {
   const row = { target: 'headwear', role: 'headwear', layers: ['headwear'], holdsSkin: false, mixedParts: false, hangsFrom: [0, 0] } as PieceRow
   const having = (part: object) => ({ layers: [], partProfile: { parts: [part] } }) as Playback
-  assert.equal(whyNone(having({ layer: 'headwear', separate: false, motion: 'dangle' }), row), 'shared')
-  assert.equal(whyNone(having({ layer: 'headwear', separate: true, motion: 'sway' }), row), 'whole')
-  assert.equal(whyNone(having({ layer: 'headwear', separate: true, motion: 'rigid' }), row), null)
-  assert.equal(whyNone(having({ layer: 'other', separate: false, motion: 'dangle' }), row), null)
+  assert.equal(whyNone(having({ layer: 'headwear', separate: false, motion: 'dangle' }), row, true), 'shared')
+  assert.equal(whyNone(having({ layer: 'headwear', separate: true, motion: 'sway' }), row, true), 'whole')
+  assert.equal(whyNone(having({ layer: 'headwear', separate: true, motion: 'rigid' }), row, true), null)
+  assert.equal(whyNone(having({ layer: 'other', separate: false, motion: 'dangle' }), row, true), null)
+  assert.equal(whyNone(having({ layer: 'headwear', separate: true, motion: 'sway' }), row, false), 'cannot')
 })

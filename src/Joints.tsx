@@ -3,6 +3,7 @@
 
 import type { ReactNode } from 'react'
 import type { Chain, Knot } from './chains'
+import type { PieceBonesOf } from './usePieceBones'
 import type { Point } from './skeleton'
 import { useContext, useRef, useState } from 'react'
 import { Zoom } from './zoom'
@@ -245,8 +246,8 @@ export function BodyBones({ held, found, moved, any, onPlaceAll, onRestore, onSh
 export function PieceBones({ name, chains, none, held, changed, onSplit, onFirst, onLonger, onBranch, onShorter, onRestore }: {
   name: string
   chains: readonly Chain[]
-  /** Why it has none, when none can be put as it is. */
-  none: 'shared' | 'whole' | null
+  /** Why it has none: `whole` can be given some. */
+  none: PieceBonesOf['none']
   held: Knot | null
   /** They are put by hand in the draft. */
   changed: boolean
@@ -261,16 +262,16 @@ export function PieceBones({ name, chains, none, held, changed, onSplit, onFirst
 }) {
   const own = held && chains[held.chain]
   const restore = changed && <Link onClick={onRestore}>{copy.boneAutomatic}</Link>
-  if (none) {
+  if (none === 'shared' || none === 'cannot') {
     return (
-      <BonesEditor name={name} aside={restore} says={none === 'shared' ? copy.boneShared : copy.boneWhole}>
+      <BonesEditor name={name} aside={restore} says={none === 'shared' ? copy.boneShared : copy.boneCannot}>
         {none === 'shared' && <Button wide onClick={onSplit}>{copy.boneSplit}</Button>}
       </BonesEditor>
     )
   }
   if (chains.length === 0) {
     return (
-      <BonesEditor name={name} aside={restore} says={copy.boneNone}>
+      <BonesEditor name={name} aside={restore} says={none === 'whole' ? copy.boneWhole : copy.boneNone}>
         <Button wide disabled={!onFirst} onClick={() => onFirst?.()}>{copy.boneFirst}</Button>
       </BonesEditor>
     )

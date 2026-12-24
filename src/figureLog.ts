@@ -23,10 +23,10 @@ const HAND: By = { source: 'hand' }
 const KEPT = 400
 const same = (a: By, b: By) => a.source === b.source && a.id === b.id
 
-/** Two values alike whatever the order their fields were given in: what a save gives back has them sorted. */
+/** Two values alike whatever the order their fields were given in: what a save gives back has them sorted, and does not say what was made still by hand. */
 function alike(a: unknown, b: unknown): boolean {
   const sorted = (value: unknown) => JSON.stringify(value, (_, inner) => (inner && typeof inner === 'object' && !Array.isArray(inner)
-    ? Object.fromEntries(Object.entries(inner).filter(([, each]) => each !== undefined).sort(([x], [y]) => (x < y ? -1 : 1)))
+    ? Object.fromEntries(Object.entries(inner).filter(([name, each]) => each !== undefined && name !== 'boneless').sort(([x], [y]) => (x < y ? -1 : 1)))
     : inner)) ?? 'null'
   return a === b || sorted(a ?? null) === sorted(b ?? null)
 }

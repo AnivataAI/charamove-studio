@@ -42,7 +42,7 @@ function studio(site = false) {
   const put = (next: Draft) => { draft = next; log.see('mira p1', draft) }
   desk.hands = {
     log,
-    read: () => (open ? { figure, name: figure.name, version: figure.versions.at(-1)!, editable: true, unsaved: draft !== NOTHING, loose: false, rows: named(base, draft.changes), called: row => row.label ?? row.role, colourOf: async ({ role }) => (role === 'neckwear' ? '#6040c0' : null), references, draft, playback } : null),
+    read: () => (open ? { figure, name: figure.name, version: figure.versions.at(-1)!, editable: true, unsaved: draft !== NOTHING, rows: named(base, draft.changes), called: row => row.label ?? row.role, colourOf: async ({ role }) => (role === 'neckwear' ? '#6040c0' : null), references, draft, playback } : null),
     busy: () => busy,
     open: async () => { open = true; log.see('mira p1', draft) },
     change: (by, label, make) => log.as(by, label, () => put(make(draft))),
@@ -91,7 +91,7 @@ test('a piece is changed as its editor changes it', () => {
   // As the package has it is no change; how springy it is, is.
   assert.deepEqual(done(step('motion', 'earwear:ring', { motion: 'dangle' })), {})
   assert.deepEqual(done(step('motion', 'earwear:ring', { stiffness: 0.2 })), { 'earwear:ring': { motion: { ...swing, stiffness: 0.2 } } })
-  assert.deepEqual(done(step('motion', 'earwear:ring', { motion: 'none' })), { 'earwear:ring': { motion: null } })
+  assert.deepEqual(done(step('motion', 'earwear:ring', { motion: 'none' })), { 'earwear:ring': { motion: null, boneless: true } })
   assert.deepEqual(done(step('motion', 'earwear:ring', { motion: 'none' }), step('motion', 'earwear:ring', { motion: 'dangle' })), {})
   assert.deepEqual(done(step('motion', 'neckwear:bow', { motion: 'none' })), {})
   assert.deepEqual(done(step('colour', 'neckwear:bow', { hue: 9 }), step('order', 'neckwear:bow', { above: 'earwear:ring' }), step('reset', 'neckwear:bow', { what: 'colour' })), { 'neckwear:bow': { order: { above: 'earwear:ring' } } })

@@ -14,7 +14,7 @@ import { KeptPicture } from './KeptPicture'
 import { GROUPS, Tile } from './PickPanel'
 import { PieceThumb } from './PieceThumb'
 
-export function BonePanel({ host, playback, atlasUrl, body, bound, hair, pieces, loose, chosen, onChoose, onDone, children }: {
+export function BonePanel({ host, playback, atlasUrl, body, bound, hair, pieces, chosen, onChoose, onDone, children }: {
   host: StudioHost
   playback: Playback
   atlasUrl: string
@@ -25,8 +25,6 @@ export function BonePanel({ host, playback, atlasUrl, body, bound, hair, pieces,
   /** Her hair, front and back, by its layers. */
   hair: readonly { target: string, name: string, layers: string[], changed: boolean }[]
   pieces: readonly PieceBonesOf[]
-  /** Whether what is chosen can be seen but not saved yet. */
-  loose: boolean
   chosen: string
   onChoose: (target: string) => void
   onDone: () => void
@@ -68,7 +66,6 @@ export function BonePanel({ host, playback, atlasUrl, body, bound, hair, pieces,
         </nav>
         {children}
       </div>
-      {loose && <p className="hint panel-note">{copy.looseHow}</p>}
       <footer><Button main wide enter onClick={onDone}>{copy.done}</Button></footer>
     </>
   )
