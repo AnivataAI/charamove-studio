@@ -3,7 +3,6 @@
 
 import type { StudioHost } from './host'
 import type { Known } from './animate/MediaPanel'
-import type { SettingsPage } from './SettingsSheet'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { AgentDesk } from './animate/agentDesk'
 import { AgentMark, AgentSheet } from './animate/AgentSheet'
@@ -19,7 +18,7 @@ type Animation = typeof import('./animate/AnimationWorkspace').AnimationWorkspac
 export function Shell({ host }: { host: StudioHost }) {
   // Everything on the window is said anew in another language; nothing of it is begun again.
   useSyncExternalStore(onLanguage, () => language)
-  const [settings, setSettings] = useState<SettingsPage | null>(null)
+  const [settings, setSettings] = useState(false)
   const [workspace, setWorkspace] = useState<'figure' | 'animation'>('figure')
   /** Taken up once it is first asked for, and there from then on. */
   const [begun, setBegun] = useState(false)
@@ -63,7 +62,7 @@ export function Shell({ host }: { host: StudioHost }) {
     <>
       <App host={host} desk={figureDesk} shown={!animating} covered={helping} settings={settings} switcher={segments} agents={mark(false)} onSettings={setSettings} onKnown={setKnown} />
       {begun && AnimationWorkspace && (
-        <AnimationWorkspace host={host} desk={desk} figureDesk={figureDesk} known={known} shown={animating} covered={helping || settings !== null} switcher={segments} agents={mark(true)} onSettings={() => setSettings('general')} onReady={begin} onShow={() => ask('animation')} />
+        <AnimationWorkspace host={host} desk={desk} figureDesk={figureDesk} known={known} shown={animating} covered={helping || settings} switcher={segments} agents={mark(true)} onSettings={() => setSettings(true)} onReady={begin} onShow={() => ask('animation')} />
       )}
       {helping && <AgentSheet host={host} desk={desk} onClose={() => setHelping(false)} />}
     </>

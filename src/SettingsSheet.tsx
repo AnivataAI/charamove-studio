@@ -4,23 +4,19 @@ import type { Language } from './copy'
 import type { SiteLink } from './site'
 import { useEffect, useState } from 'react'
 import { Badge } from './Brand'
-import { Button, Caps, Field, Segments } from './controls'
+import { Button, Caps, Field, Link, Segments } from './controls'
 import { chooseLanguage, copy, languageChosen } from './copy'
 import { Sheet } from './Sheet'
 import { exposed, placeOf } from './site'
 
-export type SettingsPage = 'general' | 'links' | 'about'
-
 /** Each in its own words: found by whoever reads no other. */
 const LANGUAGES: readonly { value: Language, name: string }[] = [{ value: 'zh', name: '中文' }, { value: 'ja', name: '日本語' }, { value: 'en', name: 'English' }]
 
-export function SettingsSheet({ page, link, busy, version, onPage, onClose }: {
-  page: SettingsPage
+export function SettingsSheet({ link, busy, version, onClose }: {
   link: SiteLink
   /** Something else is being done: the site is not changed meanwhile. */
   busy: boolean
   version: () => Promise<string>
-  onPage: (page: SettingsPage) => void
   onClose: () => void
 }) {
   /** Connecting or leaving. */
@@ -28,13 +24,8 @@ export function SettingsSheet({ page, link, busy, version, onPage, onClose }: {
   return (
     <Sheet title={copy.settings} aside={<Caps command="settings" />} held={held} onClose={onClose}>
       <div className="settings">
-        <Segments
-          name={copy.settings}
-          value={page}
-          choices={(['general', 'links', 'about'] as const).map(value => ({ value, name: copy.settingsPages[value] }))}
-          onPick={next => { if (!held) onPage(next) }}
-        />
-        {page === 'general' && (
+        <section>
+          <h3>{copy.settingsGeneral}</h3>
           <Field name={copy.language}>
             <Segments
               name={copy.language}
@@ -43,9 +34,15 @@ export function SettingsSheet({ page, link, busy, version, onPage, onClose }: {
               onPick={value => chooseLanguage(value === 'system' ? null : value)}
             />
           </Field>
-        )}
-        {page === 'links' && <SiteSettings link={link} busy={busy} held={held} onHeld={setHeld} />}
-        {page === 'about' && <About version={version} />}
+        </section>
+        <section>
+          <h3>{copy.settingsLinks}</h3>
+          <SiteSettings link={link} busy={busy} held={held} onHeld={setHeld} />
+        </section>
+        <section>
+          <h3>{copy.settingsAbout}</h3>
+          <About version={version} />
+        </section>
       </div>
     </Sheet>
   )
@@ -110,20 +107,24 @@ function SiteSettings({ link: { address, problem, connect: onConnect, disconnect
 
 function About({ version: ask }: { version: () => Promise<string> }) {
   const [version, setVersion] = useState('')
+  const [shown, setShown] = useState(false)
   const [licences, setLicences] = useState<string | null>(null)
   useEffect(() => { ask().then(setVersion, console.error) }, [ask])
   useEffect(() => {
+    if (!shown || licences !== null) return
     fetch('/licences.txt').then(async answer => {
       if (!answer.ok) throw new Error(`licences.txt: ${answer.status}`)
       setLicences(await answer.text())
     }).catch(console.error)
-  }, [])
+  }, [shown, licences])
   return (
     <>
-      <div className="about-studio"><Badge /><span className="hint">{version && copy.version(version)}</span></div>
-      <Field name={copy.licences}>
-        <pre className="licences" tabIndex={0} aria-label={copy.licences}>{licences}</pre>
-      </Field>
+      <div className="about-studio">
+        <Badge />
+        <span className="hint">{version && copy.version(version)}</span>
+        <Link expanded={shown} onClick={() => setShown(!shown)}>{copy.licences}</Link>
+      </div>
+      {shown && <pre className="licences" tabIndex={0} aria-label={copy.licences}>{licences}</pre>}
     </>
   )
 }

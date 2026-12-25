@@ -12,7 +12,6 @@ import type { Command } from './keys'
 import type { Held } from './looking'
 import type { Looked } from './LookBar'
 import type { Point } from './skeleton'
-import type { SettingsPage } from './SettingsSheet'
 import type { SiteLink, SiteState } from './site'
 import type { Stroke } from './strokes'
 import type { Posing, Reach } from './reach'
@@ -183,12 +182,12 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
   shown: boolean
   /** Something lies over the window. */
   covered: boolean
-  /** The page of the settings that is open, over whichever workspace is shown. */
-  settings: SettingsPage | null
+  /** The settings are open, over whichever workspace is shown. */
+  settings: boolean
   switcher: ReactNode
   /** The AIs that are connected, if any. */
   agents: ReactNode
-  onSettings: (page: SettingsPage | null) => void
+  onSettings: (open: boolean) => void
   /** Told of the figures there are, here and on the site. */
   onKnown: (known: { figures: Figure[], site: SiteState }) => void
 }) {
@@ -718,7 +717,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
       draft,
       playback: opened.base.playback,
     },
-    busy: other => (busy !== null || dragged !== null || Object.keys(reshape.asked).length > 0 ? 'moving' : sheet !== null || settings !== null ? 'under-a-sheet' : strokes.present.length > 0 && (other || tool === 'brush') ? 'painting' : null),
+    busy: other => (busy !== null || dragged !== null || Object.keys(reshape.asked).length > 0 ? 'moving' : sheet !== null || settings ? 'under-a-sheet' : strokes.present.length > 0 && (other || tool === 'brush') ? 'painting' : null),
     open: async (figure, signal) => {
       setBusy('working')
       try {
@@ -1131,7 +1130,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
     // Held down to compare: nothing is changed unseen.
     if (comparing) return true
     if (what === 'keys') return setSheet('keys'), true
-    if (what === 'settings') return onSettings('general'), true
+    if (what === 'settings') return onSettings(true), true
     if (what === 'left') return panels.toggleLeft(), true
     if (what === 'right') return panels.toggleRight(), true
     if (what === 'both') return panels.toggleBoth(), true
@@ -1198,7 +1197,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
       default: return false
     }
   }
-  useShortcuts(command, onScreen && !covered && settings === null && sheet === null)
+  useShortcuts(command, onScreen && !covered && !settings && sheet === null)
   useEffect(() => onKnown({ figures, site }), [figures, site, onKnown])
 
   const onDropped = useRef<(dropped: Dropped) => void>(() => {})
@@ -1440,7 +1439,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
               )}
             </>
           )}
-          <IconButton icon="settings" name={copy.settings} command="settings" onClick={() => onSettings('general')} />
+          <IconButton icon="settings" name={copy.settings} command="settings" onClick={() => onSettings(true)} />
           <IconButton icon="right" name={copy.foldRight} command="right" pressed={panels.right} onClick={panels.toggleRight} />
         </div>
       </header>
@@ -1457,7 +1456,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
           onVersion={id => void wear(id)}
           onRename={(figure, name) => void rename(figure, name)}
           onAside={(figure, aside) => void setAside(figure, aside)}
-          onSite={() => onSettings('links')}
+          onSite={() => onSettings(true)}
           onRefresh={() => void run('working', lookAtSite)}
         />
       )}
@@ -1782,7 +1781,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
       )}
     </div>
     {/* Beside the workspace, not in it: it opens over the other one too. */}
-    {settings && <SettingsSheet page={settings} link={link} busy={!free} version={host.version} onPage={onSettings} onClose={() => onSettings(null)} />}
+    {settings && <SettingsSheet link={link} busy={!free} version={host.version} onClose={() => onSettings(false)} />}
     </>
   )
 }
