@@ -382,3 +382,15 @@ test('a piece the user made another kind of is the user’s: not taken back over
   assert.equal(draft().changes['neckwear:bow'].recolor?.hue, 20)
   assert.equal((await failed('edit_figure', { base_rev: read, label: 'x', steps: [step('place', 'objects:added-a', { x: 3 })] })).code, 'changed_meanwhile')
 })
+
+test('stepped back over by the user, an AI’s change of kind does not keep it from its earlier ones', async () => {
+  const { did, draft, put } = studio()
+  const { rev } = await did('open_figure', { figure: 'mira' })
+  const { rev: next } = await did('edit_figure', { base_rev: rev, label: '加', steps: [{ do: 'add', path: '/a/pin.png' }] })
+  const before = draft()
+  await did('edit_figure', { base_rev: next, label: '换', steps: [step('place', 'objects:added-a', { kind: 'headwear' })] })
+  assert.equal(draft().added![0].target, 'headwear:added-a')
+  put(before)
+  assert.equal((await did('undo', { of: 'figure' })).undone, '加')
+  assert.equal(draft().added, undefined)
+})

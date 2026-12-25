@@ -175,7 +175,7 @@ function placed(piece: Added, others: readonly Added[], step: FigureStep, at: nu
   if (step.width !== undefined) {
     shape.scale = Math.round(step.width / shape.width * 100)
     const [least, most] = [SCALE.min, SCALE.max].map(scale => Math.round(shape.width * scale / 100))
-    if (shape.scale < SCALE.min || shape.scale > SCALE.max) throw new Refused(at, `width must be ${least} to ${most}: its picture is ${shape.width} wide${shape.scale < SCALE.min ? '. To have it smaller, add it again with that width, and drop this one' : ''}`)
+    if (shape.scale < SCALE.min || shape.scale > SCALE.max) throw new Refused(at, `width must be ${least} to ${most}: its picture is ${shape.width} wide${step.do === 'place' && shape.scale < SCALE.min ? '. One added from a path can be smaller: drop it, and add it again with that width' : ''}`)
   }
   if (step.flip !== undefined) shape.flip = step.flip
   const { width, height } = canvasOf(playback)

@@ -131,7 +131,12 @@ export class FigureLog {
 
   /** The last change `by` made that still stands (the user may have stepped back over it), and the draft without it; `clash` when another has changed the same since. */
   own(by: By): { label: string, clash: Clash[], without: (draft: Draft) => Draft, taken: () => void } | null {
-    const made = this.made.findLast(made => same(made.by, by) && !made.back && !this.taken.has(made.rev) && !made.touched.every(id => alike(under(this.draft!, id), under(made.before, id)) && !renamedTo(made.after.added, this.draft!.added, id)))
+    // Under another name than before the change and after it, it is the user who gave it that: it stands. Under the one from before, they stepped back.
+    const renamed = ({ before, after }: Made, id: string) => {
+      const name = renamedTo(after.added, this.draft!.added, id)
+      return name !== null && !before.added?.some(({ target }) => target === name)
+    }
+    const made = this.made.findLast(made => same(made.by, by) && !made.back && !this.taken.has(made.rev) && !made.touched.every(id => alike(under(this.draft!, id), under(made.before, id)) && !renamed(made, id)))
     if (!made) return null
     const since = touchedBetween(made.after, this.draft!)
     return {
