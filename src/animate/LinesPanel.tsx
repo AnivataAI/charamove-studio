@@ -1,4 +1,4 @@
-// Lines of dialogue: their voices and what is said in each, at the left; and of the one chosen, at the right.
+// Lines of dialogue: their voices and what is said in each, or of the one chosen; both at the right.
 
 import type { ReactNode } from 'react'
 import type { Bench, BenchState } from './bench'
@@ -15,11 +15,12 @@ import { linesIn, withoutLine } from './lines'
 import { sayLine } from './lineWork'
 import { readText } from './readText'
 
-export function LinesField({ bench, state, film, chosen, onChoose, onVoices, onTable, onFit, onError, children }: {
+export function LinesField({ bench, state, film, last, onChoose, onVoices, onTable, onFit, onError, children }: {
   bench: Bench
   state: BenchState
   film: Film
-  chosen: string | null
+  /** The line looked at last: the list comes back to it. */
+  last: string | null
   onChoose: (id: string) => void
   onVoices: (folder: boolean) => void
   onTable: (table: string) => boolean
@@ -33,8 +34,12 @@ export function LinesField({ bench, state, film, chosen, onChoose, onVoices, onT
   const own = film.action!.lines!
   const busy = state.going !== null
   const list = useRef<HTMLUListElement>(null)
-  // Chosen on the timeline, it is seen here.
-  useEffect(() => { list.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' }) }, [chosen])
+  // While a line is chosen it is shown in place of the list, which begins anew after it.
+  useEffect(() => {
+    const all = list.current, row = all?.querySelector('[data-last]')
+    // Only the list is moved, not the panel it is in.
+    if (all && row) all.scrollTop += row.getBoundingClientRect().top - all.getBoundingClientRect().top - all.clientHeight / 2
+  }, [])
   return (
     <>
       <Field name={words.lineVoices} aside={lines.length > 0 ? words.linesCount(lines.length, clock(lines.reduce((sum, { duration }) => sum + duration, 0))) : undefined}>
@@ -44,7 +49,7 @@ export function LinesField({ bench, state, film, chosen, onChoose, onVoices, onT
               <ul className="captions lines" ref={list}>
                 {lines.map(line => (
                   <li key={line.id}>
-                    <button type="button" className={state.missing.includes(line.media!) ? 'row bad' : 'row'} aria-pressed={line.id === chosen} onClick={() => { bench.seek(line.start); onChoose(line.id) }}>
+                    <button type="button" className={state.missing.includes(line.media!) ? 'row bad' : 'row'} data-last={line.id === last || undefined} onClick={() => { bench.seek(line.start); onChoose(line.id) }}>
                       <span className="name">{line.name}<small>{line.text ?? words.noText}</small></span>
                       <time>{line.duration.toFixed(1)}</time>
                     </button>
