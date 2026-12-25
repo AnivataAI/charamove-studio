@@ -7,10 +7,12 @@ import { LIGHTS } from '../looking.ts'
 import { MOUTH_SHAPES } from './mouthShapes.ts'
 
 export const FORMAT = 'myriad-animation'
-export const VERSION = 1
+/** The newest there is. A film is of the first until there is something in it that the first does not know: captions. */
+export const VERSION = 2
+const FIRST = 1
 
 /** The rows of the timeline, top to bottom. */
-export const ROWS = ['her', 'mouth', 'backdrop', 'sound'] as const
+export const ROWS = ['her', 'mouth', 'caption', 'backdrop', 'sound'] as const
 export type Row = (typeof ROWS)[number]
 
 /** What of her a segment moves: those of different parts go on at once, those of one part pass into each other. */
@@ -40,7 +42,7 @@ export interface Segment {
   row: Row
   /** On her row: what of her it moves. */
   part?: Part
-  /** What it does: one of its part's, a mouth shape, a sound's role, or `picture`. */
+  /** What it does: one of its part's, a mouth shape, a sound's role, `line` or `picture`. */
   kind: string
   start: number
   duration: number
@@ -64,8 +66,12 @@ export interface Segment {
   into?: number
   /** A sound's loudness, 0 to 2. */
   gain?: number
-  /** On the mouth row: what is said there, as it was written. */
+  /** On the mouth row: what is said there, as it was written. Of a caption: what is seen. */
   text?: string
+  /** Of a caption: what it means in another language, smaller under it. */
+  under?: string
+  /** Of a caption made by itself and changed since: what it said, and when, to know its line again. */
+  of?: { text: string, start: number }
 }
 
 export interface Media {
@@ -87,6 +93,29 @@ export interface Words {
   language: 'ja' | 'zh' | 'en'
   /** How words are read where it is not as usual, by how they are written. */
   readings?: Record<string, string>
+}
+
+/** How the words that are seen look, all alike. */
+export interface Captions {
+  /** Where they stand: 0 left and top, 1 right and foot, of the room they leave. */
+  x: number
+  y: number
+  /** How large, by the frame's shorter side. */
+  size: number
+  font: 'sans' | 'serif'
+  colour: string
+  edge: 'outline' | 'shadow' | 'none'
+  /** All of them were taken out: none is made by itself any more. */
+  out?: true
+}
+
+/** How they look to begin with: at the foot, higher in a tall frame, where a phone has its own things there. */
+export const usualCaptions = ({ width, height }: { width: number, height: number }): Captions => ({ x: 0.5, y: height > width * 1.2 ? 0.84 : 1, size: 0.06, font: 'sans', colour: '#ffffff', edge: 'outline' })
+
+/** What is wrong with `captions`, or null. */
+export function wrongCaptions({ x, y, size, font, colour, edge }: Captions): string | null {
+  return within(x, 0, 1) && within(y, 0, 1) && within(size, 0.02, 0.2) && ['sans', 'serif'].includes(font) && /^#[0-9a-f]{6}$/i.test(colour) && ['outline', 'shadow', 'none'].includes(edge)
+    ? null : 'captions must be x and y 0 to 1, size 0.02 to 0.2, font sans or serif, colour #rrggbb, edge outline, shadow or none'
 }
 
 /**
@@ -120,6 +149,7 @@ export interface Film {
   /** The mouth's times moved as a whole, seconds. */
   mouthShift?: number
   action?: Action
+  captions?: Captions
   segments: Segment[]
 }
 
@@ -155,7 +185,7 @@ export function wrongAction({ action, seconds, frame }: Pick<Film, 'action' | 's
 export function newFilm(id: string, name: string): Film {
   return {
     format: FORMAT,
-    version: VERSION,
+    version: FIRST,
     id,
     name,
     seconds: 10,
@@ -172,7 +202,7 @@ export function newFilm(id: string, name: string): Film {
 export function kindsOn(row: string, part: string | undefined): readonly string[] | null {
   if (row === 'her') return part !== undefined && Object.hasOwn(KINDS, part) ? KINDS[part as Part] : null
   if (part !== undefined) return null
-  return row === 'mouth' ? MOUTH_SHAPES : row === 'backdrop' ? ['picture'] : row === 'sound' ? SOUNDS : null
+  return row === 'mouth' ? MOUTH_SHAPES : row === 'caption' ? ['line'] : row === 'backdrop' ? ['picture'] : row === 'sound' ? SOUNDS : null
 }
 
 export const endOf = (segment: Segment) => segment.start + segment.duration
@@ -186,12 +216,15 @@ export function laneOf({ row, part, kind, side }: Pick<Segment, 'row' | 'part' |
   return part ?? row
 }
 
+/** The most letters of a caption. */
+export const MOST_LETTERS = 500
+const isText = (value: unknown): value is string => typeof value === 'string' && value.length <= MOST_LETTERS
 const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
 const within = (value: unknown, least: number, most: number) => isNumber(value) && value >= least && value <= most
 
 /** What is wrong with `segment` in `film`, in words for whoever asked for it; null when it is sound. */
 export function wrongWith(segment: Segment, film: Pick<Film, 'media' | 'seconds' | 'action'>): string | null {
-  if (film.action && (segment.row === 'sound' || segment.row === 'backdrop')) return 'an action is she alone: it takes the rows her and mouth only'
+  if (film.action && segment.row !== 'her' && segment.row !== 'mouth') return 'an action is she alone: it takes the rows her and mouth only'
   const kinds = kindsOn(segment.row, segment.part)
   if (!kinds) return segment.row === 'her' ? `part must be one of ${PARTS.join(', ')}` : `row ${String(segment.row)} takes no part, and must be one of ${ROWS.join(', ')}`
   if (!kinds.includes(segment.kind)) return `kind ${String(segment.kind)} is not one of ${kinds.join(', ')}`
@@ -207,6 +240,7 @@ export function wrongWith(segment: Segment, film: Pick<Film, 'media' | 'seconds'
   if (segment.ease !== undefined && !['soft', 'crisp', 'even'].includes(segment.ease)) return 'ease must be soft, crisp or even'
   if (segment.then !== undefined && !['back', 'hold'].includes(segment.then)) return 'then must be back or hold'
   if (segment.side !== undefined && !['L', 'R', 'both'].includes(segment.side)) return 'side must be L, R or both'
+  if (segment.row === 'caption' && !(isText(segment.text) && segment.text.trim() !== '' && (segment.under === undefined || isText(segment.under)) && (segment.of === undefined || (isObject(segment.of) && isText(segment.of.text) && isNumber(segment.of.start))))) return `text must be 1 to ${MOST_LETTERS} letters, under as many at most`
   if (segment.row === 'backdrop' || segment.row === 'sound') {
     const media = segment.media === undefined ? undefined : film.media[segment.media]
     if (!media) return 'media must name one of the film’s'
@@ -228,7 +262,7 @@ export function readFilm(value: unknown): { film: Film, lost: number } | null {
   const film: Film = {
     ...value,
     ...plain,
-    version: isNumber(value.version) ? value.version : VERSION,
+    version: isNumber(value.version) ? value.version : FIRST,
     seconds: within(value.seconds, SHORTEST, LONGEST) ? value.seconds as number : plain.seconds,
     frame: {
       width: within(frame.width, 16, 3840) ? frame.width as number : plain.frame.width,
@@ -248,6 +282,7 @@ export function readFilm(value: unknown): { film: Film, lost: number } | null {
     mouthShift: within(value.mouthShift, -0.12, 0.12) ? value.mouthShift as number : undefined,
     action: actionOf(value.action),
     draft: isObject(value.draft) && within(value.draft.lively, 0, 2) && Number.isInteger(value.draft.take) ? value.draft as Film['draft'] : undefined,
+    captions: captionsIn(value.captions, frame),
     segments: [],
   }
   // As good as it can be made: a loop whose ends do not meet is none.
@@ -259,10 +294,28 @@ export function readFilm(value: unknown): { film: Film, lost: number } | null {
     taken.add(each.id)
     film.segments.push(each)
   }
+  // One made before there were captions does without until they are asked for.
+  if (!film.captions && !film.action && film.words && film.segments.some(({ source, row }) => source === 'auto' && row !== 'caption')) film.captions = { ...usualCaptions(film.frame), out: true }
+  withLook(film)
   return { film, lost: value.segments.length - film.segments.length }
 }
 
 const actionOf = (value: unknown): Action | undefined => (isObject(value) ? { clip: isClip(value.clip) ? value.clip : 'action', loop: value.loop === true } : undefined)
+
+/** `film`, which is changed, with a look for the captions there are and the version that has them. */
+export function withLook(film: Film, look?: Captions): Film {
+  if (!film.segments.some(({ row }) => row === 'caption')) return film
+  const { out: _, ...captions } = film.captions ?? look ?? usualCaptions(film.frame)
+  return Object.assign(film, { captions, version: Math.max(film.version, VERSION) })
+}
+
+function captionsIn(value: unknown, frame: Record<string, unknown>): Captions | undefined {
+  if (!isObject(value)) return undefined
+  const plain = usualCaptions({ width: Number(frame.width), height: Number(frame.height) })
+  const { out, ...given } = value
+  const all = { ...plain, ...given, ...(out === true ? { out } : {}) } as Captions
+  return wrongCaptions(all) === null ? all : plain
+}
 
 /** An id none of `film`'s segments has. */
 export function newId(film: Pick<Film, 'segments'>, also: ReadonlySet<string> = new Set()): string {

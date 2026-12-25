@@ -2,6 +2,7 @@
 // the sound alone; without a voice, by when an LRC says each line is.
 
 import type { Heard } from './align.ts'
+import type { LineHeard } from './captions.ts'
 import type { Asked } from './commands.ts'
 import type { Mouth } from './mouthShapes.ts'
 import type { Line, Said } from './speech.ts'
@@ -113,12 +114,31 @@ function shaped(said: readonly Said[], at: readonly number[]): Shaped[] {
   return shapes
 }
 
+/** When each line of `said` is heard, by when each of its sounds is. */
+function linesHeard(said: readonly Said[], at: readonly number[]): LineHeard[] {
+  const lines = new Map<number, LineHeard & { end: number }>()
+  for (const [index, { sound, line }] of said.entries()) {
+    if (sound === '_' || at[index + 1] <= at[index]) continue
+    const one = lines.get(line)
+    if (one) one.end = at[index + 1]
+    else lines.set(line, { line, start: at[index], end: at[index + 1] })
+  }
+  return [...lines.values()]
+}
+
+/** The mouth, and when each line is heard. */
+export interface Mouthed { mouth: Asked[], lines: LineHeard[] }
+
 /** By what is said, laid along the voice. With an LRC's times its lines are looked for about their own. */
-export function mouthByWords(heard: Heard, said: readonly Said[], lines: readonly Line[], onProgress: (share: number) => void = () => {}): Asked[] {
+export function mouthByWords(heard: Heard, said: readonly Said[], lines: readonly Line[], onProgress: (share: number) => void = () => {}): Mouthed {
   const total = heard.frames.length * HOP
   const timed = timedOf(lines, total)
-  if (timed.length === 0) return asSegments(shaped(said, align(heard, said)), heard.loud)
+  if (timed.length === 0) {
+    const at = align(heard, said)
+    return { mouth: asSegments(shaped(said, at), heard.loud), lines: linesHeard(said, at) }
+  }
   const shapes: Shaped[] = []
+  const found: LineHeard[] = []
   for (const [index, { at, until, first, past }] of timed.entries()) {
     const own = said.filter(({ line }) => line >= first && line < past)
     const from = Math.max(0, Math.floor((at - 0.4) / HOP))
@@ -127,18 +147,21 @@ export function mouthByWords(heard: Heard, said: readonly Said[], lines: readonl
     const units = [pause, ...own.filter(({ sound }, place) => sound !== '_' || (place > 0 && place < own.length - 1)), pause]
     if (to - from > units.length * 3) {
       const part: Heard = { frames: heard.frames.slice(from, to), loud: heard.loud.slice(from, to), shapes: heard.shapes.slice(from, to) }
-      shapes.push(...shaped(units, align(part, units).map(time => time + from * HOP)))
+      const times = align(part, units).map(time => time + from * HOP)
+      shapes.push(...shaped(units, times))
+      found.push(...linesHeard(units, times))
     }
     onProgress((index + 1) / timed.length)
   }
   shapes.sort((a, b) => a.start - b.start)
   for (const [index, each] of shapes.entries()) if (shapes[index + 1]) each.end = Math.min(each.end, shapes[index + 1].start)
-  return asSegments(shapes, heard.loud)
+  return { mouth: asSegments(shapes, heard.loud), lines: found }
 }
 
 /** By an LRC alone, for a song whose voice is not to be had by itself: each line's sounds spread over its time. */
-export function mouthByTimes(said: readonly Said[], lines: readonly Line[], seconds: number): Asked[] {
+export function mouthByTimes(said: readonly Said[], lines: readonly Line[], seconds: number): Mouthed {
   const shapes: Shaped[] = []
+  const found: LineHeard[] = []
   for (const { at, until, first, past } of timedOf(lines, seconds)) {
     const own = said.filter(({ line, sound }) => line >= first && line < past && sound !== '_')
     const lengths = own.map(({ sound, usual }) => ('aiueo'.includes(sound) ? usual : usual / 0.3))
@@ -147,8 +170,10 @@ export function mouthByTimes(said: readonly Said[], lines: readonly Line[], seco
     const times = [at]
     for (const length of lengths) times.push(times.at(-1)! + length * each)
     shapes.push(...shaped(own, times))
+    // How long it really is sung is not known: only the mouth ends here.
+    found.push(...linesHeard(own, times).map(line => ({ ...line, end: null })))
   }
-  return asSegments(shapes.filter(({ start }) => start < seconds), null)
+  return { mouth: asSegments(shapes.filter(({ start }) => start < seconds), null), lines: found }
 }
 
 /** By the sound alone. Lips shut for m, b and p make no sound of their own, so they are not here. */

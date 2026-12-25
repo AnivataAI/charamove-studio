@@ -19,7 +19,7 @@ test('what is too short to be seen gives way, never the shut lips', () => {
 
 test('an LRC alone gives each line a mouth in its own time', () => {
   const lines = linesOf('[00:01.00]まだ\n[00:03.00]そら')
-  const row = mouthByTimes(saidIn(lines, 'ja'), lines, 6)
+  const row = mouthByTimes(saidIn(lines, 'ja'), lines, 6).mouth
   assert.equal(row[0].kind, 'closed')
   assert.ok(row[0].start >= 0.9 && row[0].start <= 1.001)
   assert.ok(row.every(({ start, duration }) => start + duration < 1.9 || start >= 2.9))
@@ -62,7 +62,7 @@ test('a draft is sound, the same for the same seed, and hands are only those she
 test('an LRC longer than the voice, or with a line without a time, still goes by its times', () => {
   const heard = { loud: loud([[1, 1.6], [6, 6.6]], 8), frames: Array.from({ length: 800 }, () => new Float64Array(26)), shapes: Array.from({ length: 800 }, () => ({ open: 0, wide: 0, round: 0, narrow: 0 })) } as unknown as Heard
   const lines = linesOf('[00:01.00]あか\nあか\n[00:06.00]あか\n[00:09.00]あか')
-  const row = mouthByWords(heard, saidIn(lines, 'ja'), lines)
+  const row = mouthByWords(heard, saidIn(lines, 'ja'), lines).mouth
   assert.ok(row.some(({ start }) => start > 5.5) && row.filter(({ start }) => start < 5.5).length > 0)
   assert.ok(row.every(({ start, duration }) => start + duration <= 8.01))
 })

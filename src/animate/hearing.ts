@@ -8,11 +8,6 @@ import type { Line, Readers, Said } from './speech.ts'
 import { voiceOf } from './sounds.ts'
 import { isKana, linesOf, saidIn, unitsOf } from './speech.ts'
 
-/** What language a text is in, by its letters. */
-export function languageOf(text: string): Words['language'] {
-  return /[ぁ-ヿ]/.test(text) ? 'ja' : /[\u3400-\u9FFF]/.test(text) ? 'zh' : 'en'
-}
-
 /** How each line of `words` is read: kana, or pinyin apart by spaces; what is in Latin letters as it is written. */
 export async function readingsOf(host: Pick<StudioHost, 'readings'>, words: Words): Promise<string[]> {
   const lines = linesOf(words.text).map(({ text }) => text)
@@ -72,7 +67,7 @@ export class Hearing {
   private sent: string | null = null
 
   /** Listens to `film`'s voice; null when it has none. `said`: null for by the sound alone. */
-  async hear(film: Film, sounds: Sounds, ask: { said: Said[] | null, lines: Line[], mouth: boolean }): Promise<HearingTold | null> {
+  async hear(film: Film, sounds: Sounds, ask: { said: Said[] | null, lines: Line[], mouth: boolean, captions: boolean }): Promise<HearingTold | null> {
     const segments = film.segments.filter(({ row, kind, media }) => row === 'sound' && kind === 'voice' && sounds.has(media!))
     if (segments.length === 0) return null
     const key = JSON.stringify([film.id, film.seconds, segments.map(({ media, start, duration, into }) => [film.media[media!].hash, start, duration, into ?? 0])])

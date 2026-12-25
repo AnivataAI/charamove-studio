@@ -2,6 +2,7 @@
 
 import type { Asked } from './commands.ts'
 import type { Film, Part, Segment } from './document.ts'
+import { CAPTION_FADE } from './captions.ts'
 import { laneOf, SHORTEST } from './document.ts'
 import { ARM_TIME, peakOf } from './sample.ts'
 
@@ -25,8 +26,11 @@ export function usual(part: Part, kind: string, start: number): Asked {
   return { row: 'her', part, kind, start, ...USUAL[part], ...OWN[kind] }
 }
 
-/** When a move is best looked at: a drawn arm is up later than it is asked for. */
-export const seenAt = (segment: Segment) => (segment.part === 'gesture' ? segment.start + Math.min(ARM_TIME + 0.1, segment.duration / 2) : peakOf(segment))
+/** When a segment is best looked at: a drawn arm is up later than it is asked for, and a caption is there once it has come. */
+export function seenAt(segment: Segment): number {
+  if (segment.row === 'caption') return segment.start + Math.min((segment.fadeIn ?? CAPTION_FADE) + 0.02, segment.duration / 2)
+  return segment.part === 'gesture' ? segment.start + Math.min(ARM_TIME + 0.1, segment.duration / 2) : peakOf(segment)
+}
 
 /** Whether the two are of one thing, of which the one that begins later is seen. */
 const over = (a: Segment, b: Segment) => laneOf(a) === laneOf(b) || (a.part === 'gesture' && b.part === 'gesture' && (!a.side || !b.side || a.side === 'both' || b.side === 'both'))

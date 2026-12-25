@@ -1,7 +1,8 @@
-// One frame of a film on a canvas: what stands behind her, then her. The same for the preview at
+// One frame of a film on a canvas: what stands behind her, then her, then the words. The same for the preview at
 // its size and for the export at the film's. An action is she alone, on nothing.
 
 import type { Film } from './document.ts'
+import { drawCaption } from './captions.ts'
 import { endOf } from './document.ts'
 
 export type Pictures = ReadonlyMap<string, ImageBitmap>
@@ -54,4 +55,5 @@ export function compose(context: Context, film: Film, time: number, her: HTMLCan
     const place = placeOf(film, her)
     context.drawImage(her, place.x, place.y, place.width, place.height)
   }
+  drawCaption(context, film, time)
 }

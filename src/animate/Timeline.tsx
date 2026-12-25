@@ -51,8 +51,9 @@ interface Line {
 /** One of her parts. */
 const partLine = (part: Part): Line => ({ key: part, name: words.rows[part], icon: PART_ICONS[part], holds: segment => segment.part === part })
 
-/** What is heard and what stands behind her: an action has none. */
+/** What is read, what is heard and what stands behind her: an action has none. */
 const FILM_LINES: readonly Line[] = [
+  { key: 'caption', name: words.rows.caption, icon: 'caption', holds: ({ row }) => row === 'caption' },
   { key: 'voice', name: words.rows.voice, icon: 'voice', holds: ({ kind }) => kind === 'voice', tall: true },
   { key: 'backing', name: words.rows.backing, icon: 'music', holds: ({ kind }) => kind === 'backing', tall: true },
   { key: 'backdrop', name: words.rows.backdrop, icon: 'picture', holds: ({ row }) => row === 'backdrop' },
@@ -361,6 +362,7 @@ const roomOf = (title: string) => 32 + [...title].reduce((sum, letter) => sum + 
 
 function titleOf(film: Film, segment: Segment): string {
   if (segment.media !== undefined) return film.media[segment.media]?.name ?? ''
+  if (segment.row === 'caption') return segment.text ?? ''
   if (segment.part === 'light' && segment.kind !== 'wind') return copy.lights[segment.kind as keyof typeof copy.lights] ?? segment.kind
   const name = kindName(segment.kind, segment.part)
   return segment.part === 'gesture' ? words.withSide(name, segment.side ?? 'both') : name

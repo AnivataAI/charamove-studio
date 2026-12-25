@@ -6,7 +6,8 @@ import type { Film } from './document.ts'
 import type { Sounds } from './sounds.ts'
 import { breathe } from '../breathe.ts'
 import type { Found, Stood } from './checking.ts'
-import { cutOff, endsAt, jumps, mouthAgainst, seam, SIDE, stiff, unlike } from './checking.ts'
+import { laidOn } from './captions.ts'
+import { captionsWrong, cutOff, endsAt, jumps, mouthAgainst, seam, SIDE, stiff, unlike } from './checking.ts'
 import { compose, placeOf } from './compose.ts'
 import { framesOf } from './exportFrames.ts'
 import { loops } from './loop.ts'
@@ -81,6 +82,15 @@ function regionOf(film: Film, view: View, run: FigureRun | null): { x: number, y
   const [left, top] = [Math.max(0, box.x), Math.max(0, box.y)]
   const [right, bottom] = [Math.min(frame.width, box.x + box.width), Math.min(frame.height, box.y + box.height)]
   return right - left < 16 || bottom - top < 16 ? all : { x: left, y: top, width: right - left, height: bottom - top }
+}
+
+/** Her face in the frame, in its pixels, as she stands straight. */
+function faceIn(film: Film, run: FigureRun): { x: number, y: number, width: number, height: number } | null {
+  const { face } = run
+  if (!face) return null
+  const place = placeOf(film, run.size)
+  const scale = place.height / run.size.height
+  return { x: place.x + face.x * scale, y: place.y + face.y * scale, width: face.width * scale, height: face.height * scale }
 }
 
 /** How many across so that `count` cells of `aspect` (wide by high) fill a sheet best. */
@@ -218,7 +228,7 @@ export class Looker {
         if (up) for (const side of shown) cut.push({ time, side, ends: ends(side) })
       }
       const loud = voiceOver(film, bench.sounds)
-      const found = [...jumps(film, stood), ...(loud ? stiff(film, from, to, loud) : []), ...mouthAgainst(stood, loud), ...cutOff(film, still, cut)]
+      const found = [...jumps(film, stood), ...(loud ? stiff(film, from, to, loud) : []), ...mouthAgainst(stood, loud), ...cutOff(film, still, cut), ...captionsWrong(film, from, to, segment => laidOn(small, film, segment), faceIn(film, run))]
       if (loops(film) && from === 0 && to >= film.seconds) {
         // Its first pictures and its last, as they are exported.
         run.setFilm(film)

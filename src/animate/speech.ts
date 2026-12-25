@@ -2,6 +2,7 @@
 // English by how a dictionary has it. Kanji are read by the shell before this (host.readings).
 
 import type { Unit } from './align.ts'
+import type { Words } from './document.ts'
 import type { Mouth } from './mouthShapes.ts'
 
 /** A sound of what is said. */
@@ -16,8 +17,9 @@ export interface Said extends Unit {
 
 export interface Line {
   text: string
-  /** When it begins, where the text says (LRC), seconds. */
+  /** When it begins, where the text says (LRC, SRT), seconds; and when it ends. */
   at?: number
+  until?: number
 }
 
 const PAUSE: Omit<Said, 'line'> = { sound: '_', usual: 0.1, least: 6, skip: 25, shape: null }
@@ -25,21 +27,97 @@ const vowel = (sound: 'a' | 'i' | 'u' | 'e' | 'o', text?: string, usual = 1): Om
 const sound = (kind: 'M' | 'T' | 'D' | 'S' | 'R', shape: Mouth | null, usual = 0.06): Omit<Said, 'line'> => ({ sound: kind, usual, least: 2, shape })
 type Piece = Omit<Said, 'line'>
 
+/** What language a text is in, by its letters. */
+export function languageOf(text: string): Words['language'] {
+  return /[ぁ-ヿ]/.test(text) ? 'ja' : /[\u3400-\u9FFF]/.test(text) ? 'zh' : 'en'
+}
+
+const timeOf = (hours: string | undefined, minutes: string, seconds: string) => Number(hours ?? 0) * 3600 + Number(minutes) * 60 + Number(seconds.replace(/[,:]/, '.'))
+/** A line of an SRT that says from when to when. */
+const CUE = /^\s*(?:(\d{1,3}):)?(\d{1,2}):(\d{1,2}[,.]\d{1,3})\s*-->\s*(?:(\d{1,3}):)?(\d{1,2}):(\d{1,2}[,.]\d{1,3})/
+
+/** Whether two rows are of one language. A few kanji may only be a part of what is said in Japanese. */
+function isOne(a: string, b: string): boolean {
+  const [one, two] = [languageOf(a), languageOf(b)]
+  return one === two || (one !== 'en' && two !== 'en' && (one === 'zh' ? a : b).length < 4)
+}
+
 /**
- * The lines of what was pasted: an LRC's times are taken off and kept, its headings left out. One without a time
- * among those with stays after the one it was written under.
+ * The lines of an SRT, one for each of its times. Where at least half of those with several rows have them in other
+ * languages, a row of another language is a line of its own, with the same time; else they are one line's.
+ */
+function cuesOf(text: string): Line[] {
+  const cues: { at: number, until: number, rows: string[] }[] = []
+  let cue: (typeof cues)[number] | null = null
+  const all = text.split('\n')
+  for (const [index, raw] of all.entries()) {
+    const time = CUE.exec(raw)
+    if (time) {
+      cue = { at: timeOf(time[1], time[2], time[3]), until: timeOf(time[4], time[5], time[6]), rows: [] }
+      if (cue.until > cue.at) cues.push(cue)
+      continue
+    }
+    const row = raw.replace(/<[^>]*>|\{\\[^}]*\}/g, '').trim()
+    if (raw.trim() === '') cue = null
+    // The next one's number, where no empty row is between.
+    else if (cue && row !== '' && !(/^\d+$/.test(row) && CUE.test(all[index + 1] ?? ''))) cue.rows.push(row)
+  }
+  const spoken = cues.map(({ rows }) => new Set(rows.map(languageOf)))
+  const several = cues.filter(({ rows }) => rows.length > 1).length
+  const other = several > 0 && spoken.filter(({ size }) => size > 1).length * 2 >= several
+  // Of two rows of kanji alone the first is Japanese, where others are.
+  const both = other && spoken.some(languages => languages.has('ja') && languages.has('zh'))
+  return cues.sort((a, b) => a.at - b.at).flatMap(({ at, until, rows }) => {
+    const parts: string[] = []
+    // The last row of kanji alone is Chinese, however short, where the file has both.
+    const chinese = both ? rows.findLastIndex(row => languageOf(row) === 'zh') : -1
+    const kana = rows.some(row => languageOf(row) === 'ja')
+    for (const [index, row] of rows.entries()) {
+      const last = parts.at(-1)
+      const apart = last !== undefined && other && (!isOne(last, row) || (index === chinese && (languageOf(last) === 'ja' || !kana)))
+      if (last === undefined || apart) parts.push(row)
+      else parts[parts.length - 1] = `${last}${languageOf(row) === 'en' ? ' ' : ''}${row}`
+    }
+    return parts.map(text => ({ text, at, until }))
+  })
+}
+
+/**
+ * The lines of what was pasted: an LRC's times, or an SRT's, are taken off and kept, an LRC's headings left out. One
+ * without a time among those with stays after the one it was written under; a time with nothing said ends the one before.
  */
 export function linesOf(text: string): Line[] {
+  text = text.replace(/\r\n?/g, '\n')
+  if (text.split('\n').some(row => CUE.test(row))) return cuesOf(text)
   const lines: { line: Line, after: number }[] = []
+  const ends: number[] = []
   let after = 0
-  for (const raw of text.split(/\r?\n/)) {
-    const times = [...raw.matchAll(/\[(\d{1,3}):(\d{1,2}(?:[.:]\d{1,3})?)\]/g)].map(([, minutes, seconds]) => Number(minutes) * 60 + Number(seconds.replace(':', '.')))
+  for (const raw of text.split('\n')) {
+    const times = [...raw.matchAll(/\[(\d{1,3}):(\d{1,2}(?:[.:]\d{1,3})?)\]/g)].map(([, minutes, seconds]) => timeOf(undefined, minutes, seconds))
     const said = raw.replace(/\[[^\]]*\]|<\d{1,3}:[^>]*>/g, '').trim()
-    if (said === '') continue
+    if (said === '') {
+      ends.push(...times)
+      continue
+    }
     if (times.length === 0) lines.push({ line: { text: said }, after })
     for (const at of times) lines.push({ line: { text: said, at }, after: after = at })
   }
-  return lines.sort((a, b) => a.after - b.after).map(({ line }) => line)
+  const sorted = lines.sort((a, b) => a.after - b.after).map(({ line }) => line)
+  ends.sort((a, b) => a - b)
+  let [next, end] = [Infinity, ends.length - 1]
+  const untils = new Map<number, number>()
+  for (const { at } of sorted.toReversed()) {
+    if (at === undefined || untils.has(at)) continue
+    // The first of the ends between it and the next.
+    let until = Infinity
+    for (; end >= 0 && ends[end] > at; end -= 1) if (ends[end] < next) until = ends[end]
+    untils.set(at, until)
+    next = at
+  }
+  return sorted.map(line => {
+    const until = line.at === undefined ? Infinity : untils.get(line.at)!
+    return Number.isFinite(until) ? { ...line, until } : line
+  })
 }
 
 /**
@@ -50,7 +128,7 @@ export function timedOf(lines: readonly Line[], seconds: number): { at: number, 
   const starts = lines.flatMap(({ at }, index) => (at === undefined ? [] : [{ at, index }]))
   return starts.flatMap(({ at, index }, place) => {
     if (at >= seconds || starts[place - 1]?.at === at) return []
-    return [{ at, until: Math.min(seconds, starts.find(other => other.at > at)?.at ?? seconds), first: index, past: starts[place + 1]?.index ?? lines.length }]
+    return [{ at, until: Math.min(seconds, lines[index].until ?? seconds, starts.find(other => other.at > at)?.at ?? seconds), first: index, past: starts[place + 1]?.index ?? lines.length }]
   })
 }
 
