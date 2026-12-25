@@ -39,6 +39,8 @@ pub struct FilmKept {
     pub name: String,
     /// When it was last changed, ms since 1970.
     pub changed: u64,
+    /// It is an action, for a game.
+    pub action: bool,
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -99,6 +101,7 @@ impl Animations {
         struct Named {
             #[serde(default)]
             name: String,
+            action: Option<serde::de::IgnoredAny>,
         }
         let mut films = Vec::new();
         for entry in fs::read_dir(self.root.join("animations")).map_err(|error| error.to_string())?.flatten() {
@@ -106,8 +109,8 @@ impl Animations {
             let path = entry.path().join(FILM);
             let (true, Ok(bytes)) = (is_film_id(&id), fs::read(&path)) else { continue };
             // One that cannot be read is listed all the same: it is there, and opening it says what is wrong.
-            let name = serde_json::from_slice::<Named>(&bytes).map(|film| film.name).unwrap_or_default();
-            films.push(FilmKept { id, name, changed: changed_at(&path).map_or(0, millis) });
+            let (name, action) = serde_json::from_slice::<Named>(&bytes).map(|film| (film.name, film.action.is_some())).unwrap_or_default();
+            films.push(FilmKept { id, name, changed: changed_at(&path).map_or(0, millis), action });
         }
         films.sort_by_key(|film| std::cmp::Reverse(film.changed));
         Ok(films)
@@ -300,7 +303,10 @@ mod tests {
         animations.write("a1", &film("three", "")).unwrap();
         assert_eq!(animations.read("a1").unwrap(), film("three", ""));
         let films = animations.films().unwrap();
-        assert_eq!((films.len(), films[0].name.as_str()), (1, "three"));
+        assert_eq!((films.len(), films[0].name.as_str(), films[0].action), (1, "three", false));
+        animations.write("b1", &film("idle", r#","action":{"clip":"idle","loop":true}"#)).unwrap();
+        assert!(animations.films().unwrap().iter().any(|film| film.id == "b1" && film.action));
+        fs::remove_dir_all(animations.root.join("animations/b1")).unwrap();
         // Only the first of those written at once.
         let history: Vec<_> = fs::read_dir(animations.root.join("animations/a1/history")).unwrap().flatten().collect();
         assert_eq!(history.len(), 1);

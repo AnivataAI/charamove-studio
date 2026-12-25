@@ -1,5 +1,5 @@
 // One frame of a film on a canvas: what stands behind her, then her. The same for the preview at
-// its size and for the export at the film's.
+// its size and for the export at the film's. An action is she alone, on nothing.
 
 import type { Film } from './document.ts'
 import { endOf } from './document.ts'
@@ -25,6 +25,16 @@ export function compose(context: Context, film: Film, time: number, her: HTMLCan
   context.setTransform(width / frame.width, 0, 0, height / frame.height, 0, 0)
   context.globalAlpha = 1
   context.imageSmoothingQuality = 'high'
+  if (film.action) {
+    context.clearRect(0, 0, frame.width, frame.height)
+    if (!her) return
+    const place = placeOf(film, her)
+    // Drawn as large as she is seen, she is laid on whole pixels: between them she would be blurred.
+    const scale = height / frame.height
+    if (Math.abs(place.height * scale - her.height) >= 1) return context.drawImage(her, place.x, place.y, place.width, place.height)
+    context.setTransform(1, 0, 0, 1, 0, 0)
+    return context.drawImage(her, Math.round(place.x * scale), Math.round(place.y * scale))
+  }
   context.fillStyle = frame.background
   context.fillRect(0, 0, frame.width, frame.height)
   const behind = film.segments.filter(segment => segment.row === 'backdrop' && time >= segment.start && time < endOf(segment)).sort((a, b) => a.start - b.start)

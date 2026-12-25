@@ -5,12 +5,17 @@ import type { Figure, FilmKept, StudioHost } from '../host.ts'
 import type { Gestures } from '../looking.ts'
 import type { Playback } from '../edits.ts'
 import type { Step } from './commands.ts'
+import type { ReadyAction } from './readyActions.ts'
 import type { By } from './filmStore.ts'
 import type { Film, Media } from './document.ts'
 import { current } from '../host.ts'
 import { gesturesOf } from '../looking.ts'
 import { breathe } from '../breathe.ts'
+import { done } from './commands.ts'
 import { exportFilm } from './exportFilm.ts'
+import { exportFrames } from './exportFrames.ts'
+import { loops, once } from './loop.ts'
+import { frameOf, WHOLE } from './readyActions.ts'
 import { endOf, LONGEST, newFilm, readFilm } from './document.ts'
 import { FigureRun } from './figureRun.ts'
 import { FilmStore } from './filmStore.ts'
@@ -21,6 +26,8 @@ import { timedOf } from './speech.ts'
 import { Transport } from './sounds.ts'
 
 export const HAND: By = { source: 'hand' }
+/** How wide an action's pictures are at first, pixels: as an engine bundle's. */
+const ACTION_WIDTH = 768
 /** How long (ms) after a change a film is written: soon, since the window may be closed right after it. */
 const WRITE_AFTER = 200
 /** No line goes on for longer (s): after it there is only music. */
@@ -47,6 +54,8 @@ export interface Ready {
   figure: NonNullable<Film['figure']>
   /** Where one like her stands well. */
   stand: Film['stand']
+  /** Her own canvas, pixels. */
+  canvas: { width: number, height: number }
 }
 
 export interface Exporting {
@@ -151,15 +160,34 @@ export class Bench {
 
   /** Begins a film, with `ready` in it, and opens it. */
   async create(name: string, ready?: Ready, signal?: AbortSignal): Promise<Film> {
+    const { film, own } = this.begun(name, ready)
+    return this.begin({ ...film, ...own }, true, signal)
+  }
+
+  /**
+   * Begins an action from `from`, of the figure `ready`, and opens it. Unless `keep`, it is written once something of
+   * it is changed: one only looked at leaves nothing behind.
+   */
+  async act(name: string, from: ReadyAction, ready: Ready, { keep = false, signal }: { keep?: boolean, signal?: AbortSignal } = {}): Promise<Film> {
+    const { film } = this.begun(name)
+    const { clip, loop, seconds, segments } = from
+    const action = { ...film, figure: ready.figure, stand: WHOLE, frame: { ...film.frame, ...frameOf(ready.canvas, ACTION_WIDTH) }, seconds, action: { clip, loop } }
+    return this.begin(done(action, segments.map(segment => ({ do: 'add', segment })), 'auto'), keep, signal)
+  }
+
+  private begun(name: string, ready?: Ready) {
+    const id = [...crypto.getRandomValues(new Uint8Array(8))].map(byte => byte.toString(16).padStart(2, '0')).join('')
+    return { film: { ...newFilm(id, name), seed: 1 + crypto.getRandomValues(new Uint16Array(1))[0] }, own: ready ? { figure: ready.figure, stand: ready.stand } : {} }
+  }
+
+  private async begin(film: Film, keep: boolean, signal?: AbortSignal): Promise<Film> {
     // Its pictures are drawn from until it is written.
     if (this.state.exporting) throw new Error('busy')
     await this.write()
-    const id = [...crypto.getRandomValues(new Uint8Array(8))].map(byte => byte.toString(16).padStart(2, '0')).join('')
-    const film = { ...newFilm(id, name), seed: 1 + crypto.getRandomValues(new Uint16Array(1))[0], ...ready }
     refuseCut(signal)
-    await this.host.writeFilm(film)
+    if (keep) await this.host.writeFilm(film)
     await this.take(film, signal)
-    await this.list()
+    if (keep) await this.list()
     return film
   }
 
@@ -226,7 +254,7 @@ export class Bench {
       while (this.film && this.film !== this.written) {
         const { film } = this
         await this.host.writeFilm(film)
-        renamed ||= this.written?.name !== film.name
+        renamed ||= this.written?.name !== film.name || !this.state.films.some(({ id }) => id === film.id)
         this.written = film
       }
       if (renamed) await this.list()
@@ -320,12 +348,20 @@ export class Bench {
     if (figure.site) figure = await this.host.siteOpen(figure.key)
     id ??= current(figure)
     if (figure.site) await this.host.keepPackage(id)
-    const { anchors } = (await this.host.manifest(id)).anime25dPlayback as { anchors?: { groundY?: number } }
+    const { anchors, pixelCanvas } = (await this.host.manifest(id)).anime25dPlayback as { anchors?: { groundY?: number }, pixelCanvas: Ready['canvas'] }
     return {
       figure: { key: figure.key, package: id, name },
+      canvas: pixelCanvas,
       // One cut off at the waist stands lower than the frame's foot, or its cut edge would be seen as it sways.
       stand: typeof anchors?.groundY === 'number' ? { x: 0.5, y: 0.99, size: 0.97 } : { x: 0.5, y: 1.14, size: 1.1 },
     }
+  }
+
+  /** The film's own figure, ready for another; null when it has none, or she could not be loaded. */
+  async own(): Promise<Ready | null> {
+    await this.loaded()
+    const [figure, { her }] = [this.film?.figure, this.state]
+    return figure && her?.package === figure.package ? { figure, stand: this.film!.stand, canvas: her.run.size } : null
   }
 
   /** Makes `figure` the film's, as she is now or as her version `id`. */
@@ -337,9 +373,15 @@ export class Bench {
   }
 
   /** Puts `ready` in the film: another figure where it stands well, the same one where she stood. */
-  async putFigure({ figure, stand }: Ready, more: { by?: By, read?: number } = {}): Promise<void> {
+  async putFigure({ figure, stand, canvas }: Ready, more: { by?: By, read?: number } = {}): Promise<void> {
     this.failed = null
-    this.perform([{ do: 'film', set: { figure, ...(this.film?.figure?.key === figure.key ? {} : { stand }) } }], 'figure', more)
+    const { film } = this
+    const other = film?.figure?.key !== figure.key
+    const was = this.state.her?.run.size
+    // An action's frame is her canvas's shape, which another version of her may have otherwise.
+    const reshaped = film?.action && (other || (was && was.width * canvas.height !== was.height * canvas.width))
+    const frame = reshaped ? { frame: { ...film.frame, ...frameOf(canvas, film.frame.width) } } : {}
+    this.perform([{ do: 'film', set: { figure, ...(other ? { stand: film?.action ? WHOLE : stand } : {}), ...frame } }], 'figure', more)
     void this.loadFigure()
     await this.loaded()
   }
@@ -419,16 +461,17 @@ export class Bench {
 
   pause(): void {
     const now = this.transport.time
-    if (now !== null) this.time = tidy(Math.min(now, this.film?.seconds ?? now))
+    if (now !== null) this.time = tidy(this.film && loops(this.film) ? once(this.film, now) : Math.min(now, this.film?.seconds ?? now))
     this.turn += 1
     this.transport.stop()
     if (this.state.playing) this.put({ playing: false, readying: false })
   }
 
-  /** Where the film is now, as it is heard; at its end it stops. */
+  /** Where the film is now, as it is heard; at its end it stops, or goes round. */
   tick(): number {
     const now = this.transport.time
     if (now === null) return this.time
+    if (this.film && loops(this.film)) return this.time = once(this.film, now)
     this.time = now
     if (now >= (this.film?.seconds ?? 0)) {
       this.pause()
@@ -498,7 +541,7 @@ export class Bench {
     return { mouth: row.length, byWords }
   }
 
-  /** Writes the film as an MP4 in `dir`; gives where. Aborting `signal` stops it, as its own `stop` does. */
+  /** Writes the film as an MP4 in `dir`, an action as a folder of its frames there; gives where. Aborting `signal` stops it, as its own `stop` does. */
   async export(dir: string, name: string, signal?: AbortSignal): Promise<string> {
     const { film } = this
     if (!film || this.state.exporting) throw new Error('busy')
@@ -515,10 +558,12 @@ export class Bench {
       const { her } = this.state
       if (film.figure && her?.package === film.figure.package) run = await FigureRun.make(her.manifest, her.atlasUrl, film.stand.size * film.frame.height)
       else if (film.figure) throw new Error('figure-not-ready')
-      return await exportFilm({
-        host: this.host, film, run, dir, name, pictures: new Map(this.pictures), sounds: new Map(this.sounds), signal: stopping.signal,
-        onProgress: share => this.put({ exporting: { share, stop } }),
-      })
+      const more = { host: this.host, film, dir, name, signal: stopping.signal, onProgress: (share: number) => this.put({ exporting: { share, stop } }) }
+      if (film.action) {
+        if (!run) throw new Error('figure-not-ready')
+        return await exportFrames({ ...more, run })
+      }
+      return await exportFilm({ ...more, run, pictures: new Map(this.pictures), sounds: new Map(this.sounds) })
     } finally {
       signal?.removeEventListener('abort', stop)
       run?.dispose()

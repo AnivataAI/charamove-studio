@@ -49,7 +49,8 @@ export async function mixed(film: Film, sounds: Sounds): Promise<AudioBuffer | n
 export class Transport {
   private context: AudioContext | null = null
   private sources: AudioBufferSourceNode[] = []
-  private started: { when: number, from: number } | null = null
+  /** `silent`: nothing is heard, and the time is the computer's own. */
+  private started: { when: number, from: number, silent: boolean } | null = null
 
   /** Decodes a sound file's bytes. */
   decode(bytes: ArrayBuffer): Promise<AudioBuffer> {
@@ -62,13 +63,19 @@ export class Transport {
 
   /** What is heard now, seconds into the film; null while nothing plays. */
   get time(): number | null {
-    if (!this.started || !this.context) return null
+    if (!this.started) return null
+    if (this.started.silent) return this.started.from + performance.now() / 1000 - this.started.when
+    if (!this.context) return null
     const late = this.context.outputLatency || this.context.baseLatency || 0
     return Math.max(this.started.from, this.started.from + this.context.currentTime - this.started.when - late)
   }
 
   async play(film: Film, sounds: Sounds, from: number): Promise<void> {
     this.stop()
+    if (!film.segments.some(({ row }) => row === 'sound')) {
+      this.started = { when: performance.now() / 1000, from, silent: true }
+      return
+    }
     this.context ??= new AudioContext({ sampleRate: RATE, latencyHint: 'interactive' })
     const asked = ++this.asked
     if (this.context.state !== 'running') await this.context.resume()
@@ -76,7 +83,7 @@ export class Transport {
     if (asked !== this.asked || !this.context) return
     const when = this.context.currentTime + 0.06
     this.sources = place(this.context, this.context.destination, film, sounds, from, when)
-    this.started = { when, from }
+    this.started = { when, from, silent: false }
   }
 
   private asked = 0

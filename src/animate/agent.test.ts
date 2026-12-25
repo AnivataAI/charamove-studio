@@ -9,21 +9,22 @@ import { acrossOf } from './agentLook.ts'
 import { setupsFor } from './agentSetups.ts'
 import { Bench, HAND } from './bench.ts'
 import { spoken } from './agent.ts'
-import { KINDS, newFilm, PARTS, ROWS } from './document.ts'
+import { FRAME_RATES, KINDS, newFilm, PARTS, ROWS } from './document.ts'
 import { FilmStore } from './filmStore.ts'
 import { MOUTH_SHAPES } from './mouthShapes.ts'
+import { READY_ACTIONS } from './readyActions.ts'
 import { roomFor } from './room.ts'
 import { against } from './schema.ts'
 
 /** A studio with one figure that draws nothing, and films kept in memory. */
 async function studio(gestures: ['L' | 'R', string][] = []) {
-  const films = new Map<string, { id: string, name?: string }>()
+  const films = new Map<string, { id: string, name?: string, action?: unknown }>()
   const host = {
-    films: async () => [...films.values()].map(({ id, name = '' }) => ({ id, name, changed: 0 })),
+    films: async () => [...films.values()].map(({ id, name = '', action }) => ({ id, name, changed: 0, action: action !== undefined })),
     readFilm: async (id: string) => structuredClone(films.get(id)),
     writeFilm: async (film: { id: string }) => { films.set(film.id, structuredClone(film)) },
     figures: async () => [{ key: 'mira', name: 'Mira', versions: ['p1', 'p2'] }],
-    manifest: async () => ({ anime25dPlayback: { layers: gestures.map(([side, gesture]) => ({ role: 'arm-variant', side, armVariant: { gesture } })) } }),
+    manifest: async () => ({ anime25dPlayback: { pixelCanvas: { width: 1000, height: 1200 }, layers: gestures.map(([side, gesture]) => ({ role: 'arm-variant', side, armVariant: { gesture } })) } }),
     readings: async (lines: string[]) => lines.map(() => 'ソラ'),
   } as unknown as StudioHost
   const bench = new Bench(host, () => {})
@@ -51,6 +52,10 @@ test('every tool is told of as it is, and what it is told of is what there is', 
   assert.deepEqual(properties.row.enum, ROWS)
   assert.deepEqual(properties.part.enum, PARTS)
   for (const shape of MOUTH_SHAPES) assert.match(properties.kind.description, new RegExp(`\\b${shape}\\b`))
+  const { action } = tools.tools.find(({ name }) => name === 'open_project')!.inputSchema.properties as any
+  assert.deepEqual(action.enum, ['blank', ...READY_ACTIONS.map(({ clip }) => clip)])
+  const { set } = segment.properties.steps.items.properties
+  assert.deepEqual(set.properties.frame.properties.fps.enum, FRAME_RATES)
   // What has no hint is taken for the worst, and what is not refused is lost without a word.
   for (const tool of tools.tools) assert.equal(tool.inputSchema.additionalProperties, false)
 })
@@ -258,4 +263,51 @@ test('an AI undoes its picture and leaves what another shows of the same', async
   store.perform([picture(0)], { by: HAND, label: 'picture' })
   assert.equal(store.undoOwn(by), 'picture')
   assert.deepEqual([store.film.segments.map(({ start }) => start), Object.keys(store.film.media)], [[0], ['m1']])
+})
+
+test('an AI makes an action for a game: begun from a ready one, of hers alone, and changed like a film', async () => {
+  const { bench, films, did, failed } = await studio()
+  assert.match((await failed('open_project', { new: 'Talk', action: 'talk' })).how, /needs a figure/)
+  assert.match((await failed('open_project', { action: 'talk', figure: 'mira' })).how, /give new/)
+  assert.match((await failed('open_project', { new: 'Dance', action: 'dance', figure: 'mira' })).how, /must be one of/)
+  const begun = await did('open_project', { new: 'Talk', action: 'talk', figure: 'mira' })
+  assert.deepEqual(begun.project.action, { clip: 'talk', loop: true, frames: 102 })
+  assert.deepEqual([begun.project.frame.width, begun.project.frame.height, begun.project.seconds], [768, 922, 3.4])
+  assert.deepEqual([...films.values()].map(({ name, action }) => [name, action]), [['Talk', { clip: 'talk', loop: true }]])
+
+  const edit = (steps: unknown[]) => ({ base_rev: begun.rev, label: 'x', steps })
+  assert.match((await failed('edit_timeline', edit([{ do: 'film', set: { seconds: 5 } }]))).how, /whole breaths/)
+  assert.match((await failed('edit_timeline', edit([{ do: 'film', set: { action: { clip: 'No Way' } } }]))).how, /lower-case/)
+  const { film, ...told } = await did('edit_timeline', edit([{ do: 'film', set: { action: { clip: 'talk-long' }, seconds: 6.8, frame: { fps: 10 } } }, { do: 'add', segment: { row: 'her', part: 'light', kind: 'wind', start: 0, duration: 2 } }]))
+  assert.deepEqual(film.action, { clip: 'talk-long', loop: true })
+  for (const [tool, args] of [['draft_timeline', { base_rev: begun.rev }], ['add_media', { base_rev: begun.rev, as: 'words', text: 'x' }]] as const) assert.match((await failed(tool, args)).how, /is an action/, tool)
+  assert.match(JSON.stringify(told), /the wind never comes round/)
+
+  // A film is not made one.
+  const song = await did('open_project', { new: 'Song' })
+  await failed('edit_timeline', { base_rev: song.rev, label: 'x', steps: [{ do: 'film', set: { action: { clip: 'a', loop: true } } }] })
+  assert.equal(bench.film!.action, undefined)
+})
+
+test('an AI does not take back that a loop does not go round, once its length is no loop’s', async () => {
+  const { bench, did, failed } = await studio()
+  const { rev } = await did('open_project', { new: 'Talk', action: 'talk', figure: 'mira' })
+  await did('edit_timeline', { base_rev: rev, label: 'x', steps: [{ do: 'film', set: { action: { loop: false } } }] })
+  bench.perform([{ do: 'film', set: { seconds: 5 } }], 'film', { by: HAND })
+  assert.equal((await failed('undo')).code, 'changed_meanwhile')
+  assert.deepEqual([bench.film!.action!.loop, bench.film!.seconds], [false, 5])
+})
+
+test('an action only looked at is not kept, and is once it is changed', async () => {
+  const { bench, films, did } = await studio()
+  const ready = await bench.ready((await bench.host.figures())[0], 'Mira')
+  await bench.act('Idle', READY_ACTIONS[0], ready)
+  await bench.act('Smile', READY_ACTIONS[1], ready)
+  // An AI is told of it, and can go on with it.
+  assert.equal((await did('open_project', { project: bench.film!.id })).project.source_name, 'Smile')
+  assert.deepEqual([films.size, bench.state.films.length], [0, 0])
+  bench.perform([{ do: 'film', set: { action: { clip: 'smiling', loop: true } } }], 'film')
+  await bench.write()
+  assert.deepEqual([...films.values()].map(({ name }) => name), ['Smile'])
+  assert.deepEqual(bench.state.films.map(({ name, action }) => [name, action]), [['Smile', true]])
 })

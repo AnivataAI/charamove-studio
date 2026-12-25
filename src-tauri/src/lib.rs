@@ -233,8 +233,8 @@ async fn export_picture(library: Shared<'_>, request: tauri::ipc::Request<'_>) -
 }
 
 #[tauri::command]
-async fn begin_bundle_frames(library: Shared<'_>) -> Result<String, String> {
-    blocking(library.inner(), |library| library.begin_bundle_frames()).await
+async fn begin_bundle_frames(library: Shared<'_>, dir: Option<PathBuf>) -> Result<String, String> {
+    blocking(library.inner(), move |library| library.begin_bundle_frames(dir.as_deref())).await
 }
 
 #[tauri::command]
@@ -259,6 +259,11 @@ async fn write_bundle_frame_file(library: Shared<'_>, request: tauri::ipc::Reque
 #[tauri::command]
 async fn cleanup_bundle_frames(library: Shared<'_>, session: String) -> Result<(), String> {
     blocking(library.inner(), move |library| library.cleanup_bundle_frames(&session)).await
+}
+
+#[tauri::command]
+async fn export_frames(library: Shared<'_>, session: String, dir: PathBuf, name: String) -> Result<PathBuf, String> {
+    blocking(library.inner(), move |library| library.export_frames(&session, &dir, &name)).await
 }
 
 #[tauri::command]
@@ -453,6 +458,7 @@ pub fn run() {
             begin_bundle_frames,
             write_bundle_frame_file,
             cleanup_bundle_frames,
+            export_frames,
             export_engine_bundle,
             keep_package,
             films,

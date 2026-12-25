@@ -18,9 +18,12 @@ import { AgentFigure } from './agentFigure.ts'
 import { Looker } from './agentLook.ts'
 import { done, Refused, touchedBetween } from './commands.ts'
 import { endOf, KINDS, laneOf } from './document.ts'
+import { loops } from './loop.ts'
 import { Conflict } from './filmStore.ts'
+import { framesOf } from './exportFrames.ts'
 import { languageOf, readingsOf } from './hearing.ts'
 import { NotDone } from './notDone.ts'
+import { BLANK, readyAction } from './readyActions.ts'
 import { linesOf } from './speech.ts'
 import { against } from './schema.ts'
 
@@ -34,6 +37,7 @@ const WAITED = 25_000
 const HELD = 10_000
 const MOST_SEGMENTS = 300
 const MOST_LINES = 200
+const MOST_FOUND = 40
 const MOVING = 'The user is moving something just now. Try again in a few seconds.'
 
 /** What the bench and the shell say went wrong, for an AI. */
@@ -43,6 +47,7 @@ const REASONS: Record<string, [string, string]> = {
   'no-film': ['cannot_do', 'No film is open. Open or begin one with open_project.'],
   'film-changed': ['busy', 'The user opened another film meanwhile. Read the project again.'],
   'the film was closed': ['busy', 'The user opened another film meanwhile. Read the project again.'],
+  'no-figure': ['cannot_do', 'The film has no figure. Put one in with open_project.'],
   'figure-not-ready': ['cannot_do', 'The film’s figure could not be loaded. Put one in with open_project.'],
   'no-voice': ['cannot_do', 'There is no voice, and the words have no times. Put in the voice with add_media.'],
   'backing-only': ['cannot_do', 'There is only backing. Ask the user for the voice by itself, or for lyrics with times (LRC).'],
@@ -64,7 +69,7 @@ const REASONS: Record<string, [string, string]> = {
   'site-gone': ['not_found', 'The site does not have this figure any more.'],
   'site-unreachable': ['cannot_do', 'The site cannot be reached. Tell the user; try once more only if they say so.'],
   'site-busy': ['busy', 'The site is busy. Try again in a minute.'],
-  stopped: ['stopped', 'The export was stopped. No file was left.'],
+  stopped: ['stopped', 'It was stopped. Nothing of it is left.'],
   stuck: ['failed', 'The export stood still and was ended. No file was left. Try once more, then tell the user.'],
 }
 
@@ -140,7 +145,7 @@ export class Agent {
     const job = this.jobs.find(job => job.id === id && job.from === from)
     if (!job) return { ok: false, code: 'not_found', how: 'There is no such job: it was told of already, or the studio was opened again since. Read the project.' }
     if (action === 'cancel' && !job.answer) {
-      if (job.tool !== 'export') return { ok: false, code: 'cannot_do', how: 'Only an export can be stopped. This ends by itself soon.' }
+      if (job.tool !== 'export' && job.tool !== 'check') return { ok: false, code: 'cannot_do', how: 'Only an export or a check can be stopped. This ends by itself soon.' }
       job.stop()
     }
     if (action !== 'get') await settledWithin(job.ended, WAITED)
@@ -159,6 +164,7 @@ export class Agent {
       case 'get_project': return this.project(args, by)
       case 'get_figure': return this.figure(args)
       case 'look': return this.look(args)
+      case 'check': return this.check(args, by)
       case 'open_project': return this.open(args, by)
       case 'edit_timeline': return this.edit(args, by)
       case 'add_media': return this.addMedia(args, by)
@@ -200,7 +206,7 @@ export class Agent {
     const opened = this.her.shortly()
     const others = {
       ...(opened ? { figure_open: opened } : {}),
-      films: films.slice(0, 30).map(({ id, name }) => ({ id, source_name: name })),
+      films: films.slice(0, 30).map(({ id, name, action }) => ({ id, source_name: name, ...(action ? { action } : {}) })),
       figures: [...here.map(figure => ({ key: figure.key, source_name: figure.name, versions: figure.versions.length })), ...site.map(figure => ({ key: figure.key, source_name: figure.name, on_the_site: true, worn: figure.site!.worn }))],
       ...(jobs.length > 0 ? { jobs: jobs.map(job => this.told(job)) } : {}),
     }
@@ -214,7 +220,7 @@ export class Agent {
       data: {
         rev: revOf(store),
         project: {
-          id: film.id, source_name: film.name, seconds: film.seconds, frame: film.frame, stand: film.stand,
+          id: film.id, source_name: film.name, ...(film.action ? { action: { ...film.action, frames: framesOf(film) } } : {}), seconds: film.seconds, frame: film.frame, stand: film.stand,
           figure: film.figure ? { key: film.figure.key, source_name: film.figure.name, version: film.figure.package, ready: her !== null } : null,
           ...(film.mouthShift ? { mouthShift: film.mouthShift } : {}), ...(film.draft ? { draft: film.draft } : {}),
         },
@@ -290,9 +296,20 @@ export class Agent {
     return { data: { rev: revOf(this.store()), moments }, image }
   }
 
-  private async open({ project, new: name, figure: key, version, base_rev }: { project?: string, new?: string, figure?: string, version?: string, base_rev?: string }, by: By): Promise<Done> {
+  private async check({ from = 0, to = Infinity }: { from?: number, to?: number }, by: By): Promise<Done> {
+    const store = this.store()
+    const { film } = store
+    const [begin, end] = [Math.max(0, from), Math.min(film.seconds, to)]
+    if (end - begin < 0.1) throw new NotDone('bad_value', `from must be before to, and before the film’s end (${film.seconds} s).`)
+    const rev = revOf(store)
+    const found = await this.looker.check(this.bench, { from: begin, to: end, signal: by.signal })
+    return { data: { rev, checked: { from: begin, to: end }, found: found.slice(0, MOST_FOUND), ...(found.length > MOST_FOUND ? { more: found.length - MOST_FOUND } : {}), ...notesOn(film, film.segments.filter(segment => segment.start < end && endOf(segment) > begin)), how: found.length === 0 ? 'Nothing was measured to be wrong. Whether it looks right, only look tells.' : 'Look at each before you change it: what is measured may be meant.' } }
+  }
+
+  private async open({ project, new: name, figure: key, version, action, base_rev }: { project?: string, new?: string, figure?: string, version?: string, action?: string, base_rev?: string }, by: By): Promise<Done> {
     if (project !== undefined && name !== undefined) throw new NotDone('bad_value', 'Give project or new, not both.')
     if (project === undefined && name === undefined && key === undefined) throw new NotDone('bad_value', 'Give project, new or figure.')
+    if (action !== undefined && name === undefined) throw new NotDone('bad_value', 'action begins a new one: give new, its name, too.')
     const current = name === undefined && (project === undefined || project === this.bench.film?.id)
     const store = current ? this.store() : null
     if (current && key !== undefined && base_rev === undefined) throw new NotDone('bad_value', 'base_rev is needed to put another figure in the open film.')
@@ -301,12 +318,14 @@ export class Agent {
     const figure = [...here, ...site].find(figure => figure.key === key)
     if (key !== undefined && !figure) throw new NotDone('not_found', `There is no figure ${key}. get_project lists them.`)
     if (version !== undefined && !figure?.versions.includes(version)) throw new NotDone('not_found', 'That figure has no such version. get_figure lists them.')
-    if (project !== undefined && !(await this.bench.list()).some(({ id }) => id === project)) throw new NotDone('not_found', `There is no film ${project}. get_project lists them.`)
+    if (project !== undefined && !current && !(await this.bench.list()).some(({ id }) => id === project)) throw new NotDone('not_found', `There is no film ${project}. get_project lists them.`)
     // She is had first: a film is not begun for one that cannot be.
-    const ready = figure && await this.bench.ready(figure, figure.name, version)
+    const ready = (figure && await this.bench.ready(figure, figure.name, version)) ?? (action === undefined ? undefined : await this.bench.own())
+    if (action !== undefined && !ready) throw new NotDone('bad_value', 'An action needs a figure. Name one by its key, from get_project.')
     refuseCut(by.signal)
     if (store && this.bench.state.store !== store) throw new Error('film-changed')
-    if (name !== undefined) await this.bench.create(name.trim() || 'Film', ready, by.signal)
+    if (action !== undefined) await this.bench.act(name!.trim() || action, readyAction(action) ?? BLANK, ready!, { keep: true, signal: by.signal })
+    else if (name !== undefined) await this.bench.create(name.trim() || 'Film', ready ?? undefined, by.signal)
     else if (project !== undefined) await this.bench.open(project, by.signal)
     refuseCut(by.signal)
     this.onShow()
@@ -336,7 +355,7 @@ export class Agent {
         ...(dry_run ? { dry_run: true } : {}),
         changed: changed.map(plain),
         removed: touched.filter(id => !id.startsWith('film.') && !now.has(id)),
-        ...(touched.some(id => id.startsWith('film.')) ? { film: { source_name: after.name, seconds: after.seconds, frame: after.frame, stand: after.stand, mouthShift: after.mouthShift } } : {}),
+        ...(touched.some(id => id.startsWith('film.')) ? { film: { source_name: after.name, ...(after.action ? { action: after.action } : {}), seconds: after.seconds, frame: after.frame, stand: after.stand, mouthShift: after.mouthShift } } : {}),
         ...notesOn(after, changed),
       },
     }
@@ -351,8 +370,14 @@ export class Agent {
     }
   }
 
+  /** An action has nothing to be heard or seen but her. */
+  private refuseAction(film: Film) {
+    if (film.action) throw new NotDone('cannot_do', 'The open project is an action: she alone, for a game, without sounds, words or pictures. Place what she does with edit_timeline, or begin a film with open_project.')
+  }
+
   private async addMedia({ as: role, path, text, language, readings, at, base_rev }: { as: 'voice' | 'backing' | 'picture' | 'words', path?: string, text?: string, language?: 'ja' | 'zh' | 'en', readings?: Record<string, string>, at?: number, base_rev: string }, by: By): Promise<Done> {
     const store = this.store()
+    this.refuseAction(store.film)
     const read = this.read(base_rev)
     if (role === 'words') {
       if (text === undefined) throw new NotDone('bad_value', 'text is needed for words.')
@@ -368,6 +393,7 @@ export class Agent {
 
   private async fit({ base_rev, lively, take, from, to }: { base_rev: string, lively?: number, take?: number, from?: number, to?: number }, whole: boolean, by: By): Promise<Done> {
     const store = this.store()
+    this.refuseAction(store.film)
     const read = this.read(base_rev)
     await this.bench.loaded()
     if (whole && !store.film.figure) throw new NotDone('cannot_do', 'The film has no figure to make a draft for. Put one in with open_project.')
@@ -388,7 +414,7 @@ export class Agent {
     const { film } = this.store()
     if (dir !== undefined) refuseElsewhere(dir)
     const path = await this.bench.export(dir ?? await this.host.filmsFolder(), name?.trim() || film.name, by.signal)
-    return { data: { path, seconds: film.seconds, frame: film.frame } }
+    return { data: { path, seconds: film.seconds, frame: film.frame, ...(film.action ? { action: film.action, frames: framesOf(film), how: 'path is a folder: index.json, and the PNGs under the action’s name.' } : {}) } }
   }
 
   private async undo({ of = 'film' }: { of?: 'film' | 'figure' }, by: By): Promise<Done> {
@@ -428,8 +454,8 @@ function stepOf(step: { do: string, id?: string, at?: number, segment?: Segment,
     case 'remove': return { do: 'remove', id: need(step.id, 'id') }
     case 'split': return { do: 'split', id: need(step.id, 'id'), at: need(step.at, 'at') }
     default: {
-      const { frame, stand, ...set } = only(need(step.set, 'set'), ['name', 'seconds', 'frame', 'stand', 'mouthShift'], index) as Partial<Film>
-      return { do: 'film', set: { ...set, ...(frame ? { frame: { ...film.frame, ...frame } } : {}), ...(stand ? { stand: { ...film.stand, ...stand } } : {}) } }
+      const { frame, stand, action, ...set } = only(need(step.set, 'set'), ['name', 'seconds', 'frame', 'stand', 'mouthShift', 'action'], index) as Partial<Film>
+      return { do: 'film', set: { ...set, ...(frame ? { frame: { ...film.frame, ...frame } } : {}), ...(stand ? { stand: { ...film.stand, ...stand } } : {}), ...(action ? { action: film.action && { ...film.action, ...action } } : {}) } }
     }
   }
 }
@@ -464,7 +490,9 @@ export function spoken(mouth: readonly Segment[], from = 0, to = Infinity): { st
 function notesOn(film: Film, changed: readonly Segment[]): { notes?: string[] } {
   const notes: string[] = []
   for (const segment of changed.slice(0, 40)) {
-    if (endOf(segment) > film.seconds + 0.001) notes.push(`${segment.id} goes on after the film’s end (${film.seconds} s).`)
+    if (endOf(segment) > film.seconds + 0.001) notes.push(loops(film) ? segment.start >= film.seconds ? `${segment.id} begins after the loop’s end (${film.seconds} s): it is never seen.` : `${segment.id} goes on over the loop’s end, into its beginning.` : `${segment.id} goes on after the film’s end (${film.seconds} s).`)
+    if (segment.part === 'gesture' && loops(film) && (segment.then === 'hold' || segment.duration > film.seconds - 0.3)) notes.push(`${segment.id}: a hand cannot stay up all the way round a loop. It is lowered and raised again each time round.`)
+    if (segment.kind === 'wind' && loops(film)) notes.push(`${segment.id}: the wind never comes round again, so a loop leaves it out.`)
     const over = film.segments.find(other => other !== segment && laneOf(other) === laneOf(segment) && other.start < endOf(segment) - 0.01 && endOf(other) > segment.start + 0.01)
     if (over) notes.push(`${segment.id} and ${over.id} (${over.kind}, ${over.start} to ${Math.round(endOf(over) * 1000) / 1000}) move the same part at once: the later one takes over.`)
   }

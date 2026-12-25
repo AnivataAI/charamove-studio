@@ -8,7 +8,9 @@ import type { Dropped, Figure, StudioHost } from '../host'
 import type { FigureDesk } from '../figureDesk'
 import type { AgentDesk } from './agentDesk'
 import type { Film } from './document'
-import type { Known } from './MediaPanel'
+import type { Ready } from './bench'
+import type { ReadyAction } from './readyActions'
+import type { Kind, Known } from './MediaPanel'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Button, IconButton, Link } from '../controls'
@@ -19,6 +21,7 @@ import { nameOf } from '../site'
 import { ShortcutsSheet } from '../ShortcutsSheet'
 import { usePanels } from '../usePanels'
 import { useShortcuts } from '../useShortcuts'
+import { readyNameOf } from './ActionPanel'
 import { Agent } from './agent'
 import { Bench } from './bench'
 import { said, words } from './copy'
@@ -26,6 +29,7 @@ import { endOf, SHORTEST } from './document'
 import { FilmStage } from './FilmStage'
 import { Inspector } from './Inspector'
 import { Figures, MediaPanel, untitled } from './MediaPanel'
+import { BLANK, IDLE } from './readyActions'
 import { roomFor } from './room'
 import { Timeline } from './Timeline'
 import './animate.css'
@@ -157,12 +161,43 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
       fail(error)
     }
   }
+  /** Which of the works are listed: those the open one is of, until the others are asked for. */
+  const [kind, setKind] = useState<Kind>('film')
+  useEffect(() => { if (film) setKind(film.action ? 'action' : 'film') }, [film?.id])
+  /** An action to begin once it is said whose. */
+  const [wanted, setWanted] = useState<ReadyAction | null>(null)
+  useEffect(() => setWanted(null), [film?.id])
+  /** Begins one from `action` with `ready`, and has it go: it is there to be seen. */
+  const startAction = async (action: ReadyAction, ready: Ready) => {
+    const { films } = bench.state
+    const plain = action === BLANK ? words.untitledAction(films.filter(({ action }) => action).length + 1) : readyNameOf(action)
+    let [name, number] = [plain, 2]
+    while (films.some(each => each.name === name)) name = `${plain} ${number++}`
+    await bench.act(name, action, ready)
+    await bench.loaded()
+    await bench.play()
+  }
+  const beginAction = async (action: ReadyAction) => {
+    try {
+      const ready = await bench.own()
+      if (ready) await startAction(action, ready)
+      else setWanted(action)
+    } catch (error) {
+      fail(error)
+    }
+  }
   const setFigure = async (figure: Figure) => {
     if (took.current) return
     took.current = true
     setTaking(true)
     try {
-      if (bench.film) {
+      const action = wanted ?? (bench.film || kind === 'film' ? null : IDLE)
+      if (action) {
+        const at = bench.film?.id
+        const ready = await bench.ready(figure, nameOf(figure))
+        // Another was opened meanwhile: that is what is wanted now.
+        if (bench.film?.id === at) await startAction(action, ready)
+      } else if (bench.film) {
         await bench.setFigure(figure, nameOf(figure))
       } else {
         // Begun once she is there: one that could not be fetched leaves no empty film behind.
@@ -249,7 +284,8 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
     if (!shown) return
     const path = dropped.kind === 'away' ? undefined : dropped.paths[0]
     const ending = path?.split('.').pop()?.toLowerCase() ?? ''
-    const role = SOUND_FILES.includes(ending) ? 'voice' : PICTURE_FILES.includes(ending) ? 'picture' : null
+    // An action takes no sounds and no pictures.
+    const role = film?.action ? null : SOUND_FILES.includes(ending) ? 'voice' : PICTURE_FILES.includes(ending) ? 'picture' : null
     setDropping(dropped.kind === 'over' && role ? (film ? (role === 'voice' ? words.dropSound : words.dropPicture) : words.dropFirst) : null)
     if (dropped.kind === 'drop' && role && path && film) void takeIn(path, role)
   }
@@ -257,9 +293,9 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
 
   const hasVoice = film?.segments.some(({ kind }) => kind === 'voice')
   /** Until she is in it there is nothing to look at: she is chosen there. */
-  const working = film !== null && (film.figure !== null || film.segments.length > 0)
+  const working = wanted === null && film !== null && (film.figure !== null || film.segments.length > 0)
   /** With her there, a voice comes next. */
-  const offered = state.her && film?.segments.length === 0 && !film.words
+  const offered = working && state.her && film.segments.length === 0 && !film.words && !film.action
   return (
     <div className={`studio animating${panels.left ? '' : ' no-left'}${panels.right ? '' : ' no-right'}`} hidden={!shown} onPointerDownCapture={event => { leaveField(event.target as Element); bench.hold(true) }}>
       <header className="top" data-tauri-drag-region>
@@ -276,20 +312,20 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
               <IconButton icon="redo" name={copy.redo} command="redo" disabled={!store.redoable} onClick={() => store.redo()} />
               {state.exporting
                 ? <><span className="hint going" role="status">{words.exporting(Math.floor(state.exporting.share * 100))}</span><Button onClick={state.exporting.stop}>{words.stop}</Button></>
-                : <Button main={film.segments.length > 0} command="export" disabled={film.figure !== null && !state.her} onClick={() => void exportFilm()}>{words.export}</Button>}
+                : <Button main={film.segments.length > 0 || film.action !== undefined} command="export" disabled={film.figure !== null && !state.her} onClick={() => void exportFilm()}>{film.action ? words.exportAction : words.export}</Button>}
             </>
           )}
           <IconButton icon="right" name={copy.foldRight} command="right" pressed={panels.right} onClick={panels.toggleRight} />
         </div>
       </header>
-      {panels.left && <MediaPanel host={host} bench={bench} state={state} film={film} known={known} taking={taking} onPut={role => void put(role)} onFigure={figure => void setFigure(figure)} onDraft={settings => void draft(settings)} onFit={() => void fit()} onError={error => (typeof error === 'string' ? say(error) : fail(error))} />}
+      {panels.left && <MediaPanel host={host} bench={bench} state={state} film={film} known={known} taking={taking} kind={kind} onKind={kind => { setKind(kind); setWanted(null) }} onPut={role => void put(role)} onFigure={figure => void setFigure(figure)} onAct={action => void beginAction(action)} onDraft={settings => void draft(settings)} onFit={() => void fit()} onError={error => (typeof error === 'string' ? say(error) : fail(error))} />}
       <main className={working ? 'stage' : 'stage empty'}>
         {film && working
           ? <FilmStage key={film.id} bench={bench} state={state} film={film} shown={shown} taking={taking} onError={fail} />
           : begun && (
               <div className="choose-her">
-                <h2>{film ? words.pickHer : words.start}</h2>
-                {!film && <p className="hint">{words.startHow}</p>}
+                <h2>{film || wanted ? words.pickHer : kind === 'action' ? words.startAction : words.start}</h2>
+                {!film && !wanted && <p className="hint">{kind === 'action' ? words.startActionHow : words.startHow}</p>}
                 <Figures known={known} chosen={undefined} disabled={taking} onFigure={figure => void setFigure(figure)} />
                 {taking && <div className="float preparing" role="status"><span className="spin" />{words.getting}</div>}
               </div>

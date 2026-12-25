@@ -4,8 +4,13 @@ import { language } from '../copy'
 
 const zh = {
   workspace: '工作区', figure: '形象', animation: '动画',
+  action: '动作', filmsOnly: '成片', actionsEmpty: '还没有动作。从下面点一个开始。', untitledAction: (n: number) => `动作 ${n}`, exportAction: '导出序列帧',
+  ready: '现成动作', readyHow: '改了才会存',
+  groups: { idle: '待机，循环', talk: '说话，循环', mouth: '口型', face: '表情', look: '看向' } as Record<string, string>, calm: '平静', talking: '说话', still: '静止',
+  readyName: { idle: (kind: string | null) => (kind ? `${kind}待机` : '待机'), talk: (kind: string | null) => (kind ? `${kind}说话` : '说话'), mouth: (kind: string | null) => `口型 ${kind}`, face: (kind: string | null) => kind!, look: (kind: string | null) => `看向${kind!.replace('转', '')}` } as Record<string, (kind: string | null) => string>,
+  goes: '播完', goings: { loop: '循环', once: '停住' }, breaths: '按她的呼吸算，首尾才接得上', width: '宽度', clip: '引擎里的名字', clipHow: '小写字母、数字和 -', clipWrong: '只能用小写字母、数字和 -。', frames: (n: number) => `共 ${n} 帧`,
   films: '作品', newFilm: '新建', filmName: '作品的名字', untitled: (n: number) => `作品 ${n}`, filmsEmpty: '还没有作品。',
-  start: '做一段会唱歌、会说话的片子', startHow: '选一个形象，放一段声音，就会自动排出第一稿。',
+  start: '做一段会唱歌、会说话的片子', startHow: '选一个形象，放一段声音，就会自动排出第一稿。', startAction: '做给游戏用的动作', startActionHow: '选一个形象，先从待机开始。',
   her: '形象', pickHer: '选一个形象', noFigures: '先到「形象」那边打开一个形象包，或者连上站点。', newer: '形象有新的一版', takeNewer: '换到最新',
   siteOf: '站点',
   voice: '人声', voiceHow: '只有说话或唱歌的那条', backing: '伴奏', backingHow: '音乐或音效，嘴不跟它动',
@@ -48,8 +53,13 @@ type Words = typeof zh
 
 const ja: Words = {
   workspace: '作業', figure: 'フィギュア', animation: 'アニメ',
+  action: 'アクション', filmsOnly: '動画', actionsEmpty: 'アクションはまだありません。下から一つ選んで始めます。', untitledAction: n => `アクション ${n}`, exportAction: '連番 PNG を書き出す',
+  ready: '用意された動き', readyHow: '直すと保存',
+  groups: { idle: '待機・ループ', talk: '話す・ループ', mouth: '口の形', face: '表情', look: '見る向き' }, calm: 'ふつう', talking: '話す', still: '休み',
+  readyName: { idle: kind => (kind ? `待機・${kind}` : '待機'), talk: kind => (kind ? `話す・${kind}` : '話す'), mouth: kind => `口・${kind}`, face: kind => kind!, look: kind => `見る・${kind}` },
+  goes: '終わったら', goings: { loop: 'ループ', once: '止まる' }, breaths: '呼吸の長さに合わせると、つなぎ目が出ません', width: '幅', clip: 'エンジンでの名前', clipHow: '英小文字・数字・-', clipWrong: '英小文字・数字・- だけ使えます。', frames: n => `全 ${n} 枚`,
   films: '作品', newFilm: '新規', filmName: '作品の名前', untitled: n => `作品 ${n}`, filmsEmpty: '作品はまだありません。',
-  start: '歌ったり話したりする動画を作る', startHow: 'フィギュアを選んで音声を入れると、最初の案が自動でできます。',
+  start: '歌ったり話したりする動画を作る', startHow: 'フィギュアを選んで音声を入れると、最初の案が自動でできます。', startAction: 'ゲーム用のアクションを作る', startActionHow: 'フィギュアを選ぶと、待機から始まります。',
   her: 'フィギュア', pickHer: 'フィギュアを選ぶ', noFigures: '先に「フィギュア」でパッケージを開くか、サイトに接続してください。', newer: '新しい版があります', takeNewer: '最新にする',
   siteOf: 'サイト',
   voice: '声', voiceHow: '話し声や歌声だけのもの', backing: '伴奏', backingHow: '音楽や効果音。口は動きません',
@@ -91,8 +101,13 @@ const ja: Words = {
 
 const en: Words = {
   workspace: 'Workspace', figure: 'Figure', animation: 'Animation',
-  films: 'Films', newFilm: 'New', filmName: 'Name of the film', untitled: n => `Film ${n}`, filmsEmpty: 'No films yet.',
-  start: 'Make a film of her singing or talking', startHow: 'Choose a figure and put in a voice: a first draft is made for you.',
+  action: 'Actions', filmsOnly: 'Films', actionsEmpty: 'No actions yet. Begin with one from below.', untitledAction: n => `Action ${n}`, exportAction: 'Export frames',
+  ready: 'Ready-made', readyHow: 'Kept once changed',
+  groups: { idle: 'Idle, loops', talk: 'Talking, loops', mouth: 'Mouth', face: 'Face', look: 'Looking' }, calm: 'Calm', talking: 'Talking', still: 'At rest',
+  readyName: { idle: kind => (kind ? `Idle, ${kind.toLowerCase()}` : 'Idle'), talk: kind => (kind ? `Talking, ${kind.toLowerCase()}` : 'Talking'), mouth: kind => `Mouth ${kind}`, face: kind => kind!, look: kind => `Look: ${kind!.toLowerCase()}` },
+  goes: 'At its end', goings: { loop: 'Goes round', once: 'Stays' }, breaths: 'Whole breaths of hers, so that its ends meet', width: 'Width', clip: 'Name in the engine', clipHow: 'a-z, 0-9 and -', clipWrong: 'Only a-z, 0-9 and - can be used.', frames: n => `${n} frames`,
+  films: 'Projects', newFilm: 'New', filmName: 'Name of the film', untitled: n => `Film ${n}`, filmsEmpty: 'No films yet.',
+  start: 'Make a film of her singing or talking', startHow: 'Choose a figure and put in a voice: a first draft is made for you.', startAction: 'Make an action for a game', startActionHow: 'Choose a figure; it begins with her idle.',
   her: 'Figure', pickHer: 'Choose a figure', noFigures: 'First open a figure package under Figure, or connect a site.', newer: 'There is a newer version', takeNewer: 'Use the latest',
   siteOf: 'Site',
   voice: 'Voice', voiceHow: 'Only the talking or singing', backing: 'Backing', backingHow: 'Music or effects: her mouth does not follow it',

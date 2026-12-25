@@ -5,6 +5,7 @@
 import type { Step } from './commands.ts'
 import type { Film, Source } from './document.ts'
 import { done, touchedBetween } from './commands.ts'
+import { wrongAction } from './document.ts'
 
 /** Who makes a change: the user, or an agent by the name it gave. */
 export interface By {
@@ -134,6 +135,8 @@ export class FilmStore {
     const own = new Set(made.touched)
     const next = { ...this.film, segments: [...this.film.segments.filter(({ id }) => !own.has(id)), ...made.touched.flatMap(id => was.get(id) ?? [])] }
     for (const id of made.touched) if (id.startsWith('film.') && id !== MEDIA) Object.assign(next, { [id.slice(5)]: made.before[id.slice(5) as keyof Film] })
+    // Each may be free and the two not go together: how long it is now, and that it goes round.
+    if (wrongAction(next)) throw new Conflict(this.rev, ['film.action', 'film.seconds', 'film.frame'].filter(id => since.includes(id)).map(id => this.lastOn(id)))
     this.taken.add(made.rev)
     this.past.push({ before: this.film, after: next, by, label: 'undo', at: 0, rev: this.rev + 1, touched: made.touched, back: true })
     this.future = []

@@ -89,6 +89,17 @@ export interface Words {
   readings?: Record<string, string>
 }
 
+/**
+ * What makes a film an action: she alone, on nothing, for a game to play as sequence frames. It is one from its
+ * beginning or never.
+ */
+export interface Action {
+  /** What a game calls it, and its frames' folder: lower-case letters, digits and -. */
+  clip: string
+  /** Its end leads back to its beginning; else it goes from rest to where it stays. */
+  loop: boolean
+}
+
 export interface Film {
   format: typeof FORMAT
   version: number
@@ -108,6 +119,7 @@ export interface Film {
   draft?: { lively: number, take: number }
   /** The mouth's times moved as a whole, seconds. */
   mouthShift?: number
+  action?: Action
   segments: Segment[]
 }
 
@@ -115,6 +127,30 @@ export interface Film {
 export const LONGEST = 20 * 60
 export const SHORTEST = 0.04
 export const MOST_SEGMENTS = 20000
+/** Frames a second there may be; in a loop, those that come out whole on her breath. */
+export const FRAME_RATES = [10, 20, 24, 25, 30, 60]
+/** One breath of hers, seconds. A loop is whole breaths, or its ends would not meet. */
+export const BREATH = 3.4
+/** The longest an action is, seconds: each second is up to 60 pictures. */
+export const LONGEST_ACTION = 60
+
+/** So many seconds as whole breaths, one at least. */
+export const inBreaths = (seconds: number) => Math.round(Math.min(Math.floor(LONGEST_ACTION / BREATH), Math.max(1, Math.round(seconds / BREATH))) * BREATH * 1000) / 1000
+
+/** Whether a game can call an action so: also a folder's name on every system. */
+export const isClip = (clip: unknown): clip is string => typeof clip === 'string' && /^[a-z0-9][a-z0-9-]{0,63}$/.test(clip) && !/^(?:con|prn|aux|nul|com\d|lpt\d)$/.test(clip)
+
+/** What is wrong with a film as an action; null when nothing is, or it is none. */
+export function wrongAction({ action, seconds, frame }: Pick<Film, 'action' | 'seconds' | 'frame'>): string | null {
+  if (!action) return null
+  if (!isClip(action.clip)) return 'action.clip must be 1 to 64 lower-case letters, digits and -, and no name a system keeps for itself'
+  if (typeof action.loop !== 'boolean') return 'action.loop must be true or false'
+  if (seconds > LONGEST_ACTION) return `an action is at most ${LONGEST_ACTION} seconds long`
+  if (!action.loop) return null
+  if (Math.abs(seconds - inBreaths(seconds)) > 0.0005) return `a loop is whole breaths of hers, ${BREATH} seconds each: ${inBreaths(seconds)} seconds, for one`
+  const frames = seconds * frame.fps
+  return Math.abs(frames - Math.round(frames)) > 0.001 ? `a loop of ${seconds} seconds has no whole number of frames at ${frame.fps} a second; 10, 20, 30 and 60 always do` : null
+}
 
 export function newFilm(id: string, name: string): Film {
   return {
@@ -154,7 +190,8 @@ const isNumber = (value: unknown): value is number => typeof value === 'number' 
 const within = (value: unknown, least: number, most: number) => isNumber(value) && value >= least && value <= most
 
 /** What is wrong with `segment` in `film`, in words for whoever asked for it; null when it is sound. */
-export function wrongWith(segment: Segment, film: Pick<Film, 'media' | 'seconds'>): string | null {
+export function wrongWith(segment: Segment, film: Pick<Film, 'media' | 'seconds' | 'action'>): string | null {
+  if (film.action && (segment.row === 'sound' || segment.row === 'backdrop')) return 'an action is she alone: it takes the rows her and mouth only'
   const kinds = kindsOn(segment.row, segment.part)
   if (!kinds) return segment.row === 'her' ? `part must be one of ${PARTS.join(', ')}` : `row ${String(segment.row)} takes no part, and must be one of ${ROWS.join(', ')}`
   if (!kinds.includes(segment.kind)) return `kind ${String(segment.kind)} is not one of ${kinds.join(', ')}`
@@ -196,7 +233,7 @@ export function readFilm(value: unknown): { film: Film, lost: number } | null {
     frame: {
       width: within(frame.width, 16, 3840) ? frame.width as number : plain.frame.width,
       height: within(frame.height, 16, 3840) ? frame.height as number : plain.frame.height,
-      fps: [24, 25, 30, 60].includes(frame.fps as number) ? frame.fps as number : plain.frame.fps,
+      fps: FRAME_RATES.includes(frame.fps as number) ? frame.fps as number : plain.frame.fps,
       background: /^#[0-9a-f]{6}$/i.test(String(frame.background)) ? String(frame.background) : plain.frame.background,
     },
     seed: Number.isInteger(value.seed) ? value.seed as number : plain.seed,
@@ -209,9 +246,13 @@ export function readFilm(value: unknown): { film: Film, lost: number } | null {
     media,
     words: isObject(value.words) && typeof value.words.text === 'string' && ['ja', 'zh', 'en'].includes(String(value.words.language)) ? value.words as unknown as Words : undefined,
     mouthShift: within(value.mouthShift, -0.12, 0.12) ? value.mouthShift as number : undefined,
+    action: actionOf(value.action),
     draft: isObject(value.draft) && within(value.draft.lively, 0, 2) && Number.isInteger(value.draft.take) ? value.draft as Film['draft'] : undefined,
     segments: [],
   }
+  // As good as it can be made: a loop whose ends do not meet is none.
+  if (film.action) film.seconds = film.action.loop ? inBreaths(film.seconds) : Math.min(LONGEST_ACTION, film.seconds)
+  if (wrongAction(film)) film.frame.fps = plain.frame.fps
   const taken = new Set<string>()
   for (const each of value.segments as Segment[]) {
     if (!isObject(each) || wrongWith(each, film) !== null || taken.has(each.id)) continue
@@ -220,6 +261,8 @@ export function readFilm(value: unknown): { film: Film, lost: number } | null {
   }
   return { film, lost: value.segments.length - film.segments.length }
 }
+
+const actionOf = (value: unknown): Action | undefined => (isObject(value) ? { clip: isClip(value.clip) ? value.clip : 'action', loop: value.loop === true } : undefined)
 
 /** An id none of `film`'s segments has. */
 export function newId(film: Pick<Film, 'segments'>, also: ReadonlySet<string> = new Set()): string {

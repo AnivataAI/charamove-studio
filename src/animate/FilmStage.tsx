@@ -6,6 +6,7 @@ import type { Film } from './document'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { compose, placeOf } from './compose'
 import { words } from './copy'
+import { loops } from './loop'
 
 /** How long (ms) of a frame may go into moving her, and after how long she is said to be worked out. */
 const BUDGET = 11
@@ -43,7 +44,7 @@ export function FilmStage({ bench, state, film, shown, taking, onError }: { benc
     before?.getContext('2d')!.drawImage(element, 0, 0)
     element.width = Math.round(size.width * ratio)
     element.height = Math.round(size.height * ratio)
-    const context = element.getContext('2d', { alpha: false })!
+    const context = element.getContext('2d', { alpha: film.action !== undefined })!
     if (before && Math.abs(before.width / before.height - element.width / element.height) < 0.01) context.drawImage(before, 0, 0, element.width, element.height)
     else compose(context, latest.current.film, bench.time, null, bench.pictures)
     const run = state.her?.run
@@ -53,15 +54,18 @@ export function FilmStage({ bench, state, film, shown, taking, onError }: { benc
     const go = (now: number) => {
       frame = requestAnimationFrame(go)
       const { film, state } = latest.current
-      const time = bench.tick()
+      const at = bench.tick()
+      // An action is seen by its own frames a second, as a game shows it.
+      const time = film.action ? Math.floor(at * film.frame.fps + 1e-3) / film.frame.fps : at
       if (time === drawnAt && !stale.current) return
       let there = true
       if (run) {
         run.setFilm(film)
         try {
           // While it plays she is only ever a little behind; stood still, what was drawn before is shown at once.
-          const kept = state.playing || nearAt === time ? null : run.show(time)
-          if (kept === 'near') {
+          // Gone round once, a loop is there whole.
+          const kept = (state.playing && !loops(film)) || nearAt === time ? null : run.show(time)
+          if (kept === 'near' && !state.playing) {
             // As good as there: the last of it is worked out while it is looked at.
             nearAt = time
             compose(context, film, time, run.canvas, bench.pictures)
@@ -129,7 +133,7 @@ export function FilmStage({ bench, state, film, shown, taking, onError }: { benc
 
   return (
     <div className="film-area" ref={area}>
-      <canvas ref={canvas} className={state.her ? 'film-canvas hers' : 'film-canvas'} width={1} height={1} style={size} onPointerDown={hold} />
+      <canvas ref={canvas} className={`film-canvas${state.her ? ' hers' : ''}${film.action ? ' clear' : ''}`} width={1} height={1} style={size} onPointerDown={hold} />
       {(state.loading || taking || late || state.readying || state.hearing) && <div className="float preparing" role="status"><span className="spin" />{state.loading || taking ? words.getting : state.hearing ? words.fitting : words.computing}</div>}
     </div>
   )

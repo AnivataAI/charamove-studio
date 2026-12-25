@@ -87,6 +87,8 @@ export interface FilmKept {
   name: string
   /** When it was last changed, ms since 1970. */
   changed: number
+  /** It is an action, for a game. */
+  action: boolean
 }
 
 /** A file taken in for a film: kept by its content, whatever becomes of the file. */
@@ -157,9 +159,11 @@ export interface StudioHost {
   /** Fetches the site's figure `key` as it is now, to show and edit. */
   siteOpen(key: string): Promise<Figure>
   exportPackage(id: string, dir: string, name: string): Promise<string>
-  beginBundleFrames(): Promise<string>
+  beginBundleFrames(dir?: string): Promise<string>
   writeBundleFrameFile(session: string, path: string, bytes: Uint8Array): Promise<void>
   cleanupBundleFrames(session: string): Promise<void>
+  /** Puts what was written in `session`, sequence frames and their index, into a new folder `name` in `dir`; gives where. */
+  exportFrames(session: string, dir: string, name: string): Promise<string>
   exportEngineBundle(id: string, dir: string, name: string, zip: boolean, framesSession?: string): Promise<string>
   /** Writes a PNG named after the figure in `dir`; gives where. */
   exportPicture(dir: string, name: string, png: Uint8Array): Promise<string>
@@ -239,11 +243,12 @@ export const desktopHost: StudioHost = {
   siteFigures: () => invoke('site_figures'),
   siteOpen: key => invoke('site_open', { key }),
   exportPackage: (id, dir, name) => invoke('export_package', { id, dir, name }),
-  beginBundleFrames: () => invoke('begin_bundle_frames'),
+  beginBundleFrames: dir => invoke('begin_bundle_frames', { dir }),
   writeBundleFrameFile: (session, path, bytes) => invoke('write_bundle_frame_file', bytes, {
     headers: { 'x-frame-session': session, 'x-frame-path': path },
   }),
   cleanupBundleFrames: session => invoke('cleanup_bundle_frames', { session }),
+  exportFrames: (session, dir, name) => invoke('export_frames', { session, dir, name }),
   exportEngineBundle: (id, dir, name, zip, framesSession) => invoke('export_engine_bundle', { id, dir, name, zip, framesSession }),
   exportPicture: (dir, name, png) => invoke('export_picture', png, {
     // A header holds ASCII only.

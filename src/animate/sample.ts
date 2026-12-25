@@ -8,8 +8,10 @@ import type { Mouth } from './mouthShapes.ts'
 import { ARM_VARIANT_DRIVERS } from '@myriad-you/figure-player/internals'
 import { FIGURE_FRAME_CLIPS } from '@myriad-you/figure-player/workbench'
 import { SLANTED, withinReach } from '../looking.ts'
-import { endOf } from './document.ts'
+import { BREATH, endOf } from './document.ts'
+import { around, loops, once } from './loop.ts'
 import { mouthOf, SHUT } from './mouthShapes.ts'
+import { STEP, stepOf } from './runUp.ts'
 
 /** How long (s) each part takes to go to what is asked and back, where a segment does not say. */
 export const FADES: Record<Part, readonly [number, number]> = {
@@ -148,12 +150,14 @@ interface Lanes {
   blinks: readonly number[]
   mouth: { segment: Segment, on: number, off: number, first: boolean }[]
 }
-const kept = new WeakMap<readonly Segment[], { seed: number, seconds: number, shift: number, lanes: Lanes }>()
+const kept = new WeakMap<readonly Segment[], { seed: number, seconds: number, shift: number, way: string, lanes: Lanes }>()
+/** How a film ends: it stops, goes round, or stays where it is. */
+const wayOf = ({ action }: Film) => (!action ? 'stops' : action.loop ? 'round' : 'stays')
 
 function lanesOf(film: Film): Lanes {
-  const [had, shift] = [kept.get(film.segments), film.mouthShift ?? 0]
-  if (had && had.seed === film.seed && had.seconds === film.seconds && had.shift === shift) return had.lanes
-  const sorted = [...film.segments].sort((a, b) => a.start - b.start)
+  const [had, shift, way] = [kept.get(film.segments), film.mouthShift ?? 0, wayOf(film)]
+  if (had && had.seed === film.seed && had.seconds === film.seconds && had.shift === shift && had.way === way) return had.lanes
+  const sorted = [...around(film, 1, 1)].sort((a, b) => a.start - b.start)
   const her = sorted.filter(({ row }) => row === 'her')
   const of = (part: Part) => her.filter(each => each.part === part && each.kind !== 'blink' && each.kind !== 'wind')
   const asked = her.filter(({ kind }) => kind === 'blink').map(({ start }) => start)
@@ -163,14 +167,14 @@ function lanesOf(film: Film): Lanes {
     hands: { L: of('gesture').filter(({ side }) => side !== 'R'), R: of('gesture').filter(({ side }) => side !== 'L') },
     winds: her.filter(({ kind }) => kind === 'wind'),
     blinks: [...asked, ...ownBlinks(film).filter(at => asked.every(each => Math.abs(each - at) > 1.2) && shut.every(each => at < each.start - 0.3 || at > endOf(each) + 0.3))].sort((a, b) => a - b),
-    mouth: mouthTimes(sorted.filter(({ row }) => row === 'mouth'), shift),
+    mouth: mouthTimes(sorted.filter(({ row }) => row === 'mouth'), shift, way === 'stays' ? film.seconds : Infinity),
   }
-  kept.set(film.segments, { seed: film.seed, seconds: film.seconds, shift, lanes })
+  kept.set(film.segments, { seed: film.seed, seconds: film.seconds, shift, way, lanes })
   return lanes
 }
 
-/** When each shape of the mouth is asked for and let go of. */
-function mouthTimes(segments: readonly Segment[], shift: number): Lanes['mouth'] {
+/** When each shape of the mouth is asked for and let go of; one that goes on to `stays` is not. */
+function mouthTimes(segments: readonly Segment[], shift: number, stays: number): Lanes['mouth'] {
   const times = segments.map((segment, index) => {
     const first = index === 0 || segment.start - endOf(segments[index - 1]) >= PAUSE
     const lead = segment.kind === 'closed' ? SHUT_LEAD : first ? FIRST_LEAD : segment.kind === 'u' || segment.kind === 'o' ? ROUND_LEAD : VOWEL_LEAD
@@ -185,6 +189,8 @@ function mouthTimes(segments: readonly Segment[], shift: number): Lanes['mouth']
     if (!next.first) each.off = next.on
     else each.off = Math.min(each.off, next.on)
   }
+  const last = times.at(-1)
+  if (last && endOf(last.segment) >= stays - 0.001) last.off = Infinity
   return times
 }
 
@@ -200,10 +206,16 @@ export function chances(seed: number): () => number {
   }
 }
 
-/** When she blinks by herself: every three to six seconds, now and then twice. */
-function ownBlinks({ seed, seconds }: Film): number[] {
+/** When she blinks by herself: every three to six seconds, now and then twice; in a loop not where its ends meet. */
+function ownBlinks(film: Film): number[] {
+  const { seed, seconds, action } = film
+  if (action && !action.loop) return []
   const chance = chances(seed)
   const blinks: number[] = []
+  if (action) {
+    for (let at = 0.8 + 1.6 * chance(); at < seconds - 0.8; at += 2.6 + 3.4 * chance()) blinks.push(at)
+    return [-seconds, 0, seconds].flatMap(by => blinks.map(at => at + by))
+  }
   for (let at = 1 + 2 * chance(); at < seconds; at += 2.6 + 3.4 * chance()) {
     blinks.push(at)
     if (chance() < 0.12) blinks.push(at + 0.32)
@@ -217,6 +229,11 @@ function ownBlinks({ seed, seconds }: Film): number[] {
  */
 export function blinksIn(film: Film, from: number, to: number): boolean {
   const { blinks } = lanesOf(film)
+  if (loops(film)) {
+    // By whole steps: of times taken round, one would be passed over now and then.
+    const [round, begun, ended] = [film.seconds, from, to].map(stepOf)
+    return blinks.some(blink => { const since = (ended - Math.ceil(blink / STEP - 1e-6)) % round; return (since + round) % round < ended - begun })
+  }
   const last = blinks[lastBefore(blinks, to, at => at)]
   return last !== undefined && last > from
 }
@@ -240,7 +257,7 @@ function mouthAt(mouth: Lanes['mouth'], time: number): { set: ReturnType<typeof 
   const { segment, on } = now
   const since = time - on
   const opening = Math.min(1, 0.6 + 0.4 * since / OPENING)
-  const held = 1 - (1 - HELD_SHARE) * Math.max(0, Math.min(1, (since - LONG) / 0.3))
+  const held = now.off === Infinity ? 1 : 1 - (1 - HELD_SHARE) * Math.max(0, Math.min(1, (since - LONG) / 0.3))
   return { set: mouthOf(segment.kind as Mouth, segment.amount * opening * held), shape: segment.kind as Mouth }
 }
 
@@ -251,9 +268,17 @@ export interface Moment {
   mouth: Mouth | null
 }
 
+const NOTHING: Lanes = { parts: { head: [], body: [], face: [], gaze: [], light: [] }, hands: { L: [], R: [] }, winds: [], blinks: [], mouth: [] }
+
+/** Her own slow sway, each `[control, how far, how fast (radians a second), from where]`. */
+const SWAYS = [['headYaw', 0.1, 0.42, 0], ['headYaw', 0.04, 1.13, 0], ['headPitch', 0.07, 0.31, 1.7], ['headRoll', 0.1, 0.23, 0.5], ['bodyLean', 0.14, 0.19, 2.1]] as const
+
 /** What she is set to at `time` of `film`. */
 export function momentOf(film: Film, time: number): Moment {
-  const lanes = lanesOf(film)
+  const way = wayOf(film)
+  time = once(film, time)
+  // An action that does not go round begins at rest, whatever is asked for ahead: a game goes from one to another there.
+  const lanes = way === 'stays' && time <= 0 ? NOTHING : lanesOf(film)
   const values: Values = { headYaw: 0, headPitch: 0, headRoll: 0, bodyLean: 0, bodyPitch: 0, bodyLift: 0, gazeX: 0, gazeY: 0, lidL: 1, lidR: 1, eyeSmile: 0, eyeWide: 0, lipCurve: 0, browLift: 0, anger: 0, accentBlush: 0, ...SHUT, ...HANDS_DOWN }
   let moved = 0
   for (const part of ['head', 'body', 'face', 'gaze'] as const) {
@@ -274,10 +299,15 @@ export function momentOf(film: Film, time: number): Moment {
 
   // Her own slow sway, most of it gone while she is moved.
   const [sway, turn] = [1 - (1 - SWAY_LEFT) * moved, film.seed * 0.7]
-  values.headYaw! += sway * (0.1 * Math.sin(time * 0.42 + turn) + 0.04 * Math.sin(time * 1.13 + 2 * turn))
-  values.headPitch! += sway * 0.07 * Math.sin(time * 0.31 + 1.7 + turn)
-  values.headRoll! += sway * 0.1 * Math.sin(time * 0.23 + 0.5 + turn)
-  values.bodyLean! += sway * 0.14 * Math.sin(time * 0.19 + 2.1 + turn)
+  if (way === 'stops') {
+    for (const [name, far, fast, from] of SWAYS) values[name]! += sway * far * Math.sin(time * fast + from + (fast === 1.13 ? 2 : 1) * turn)
+  } else if (way === 'round') {
+    // Whole times to and fro in a loop, as fast as else and so not as far, from rest and back to it.
+    for (const [name, far, fast, from] of SWAYS) {
+      const round = Math.max(1, Math.round(fast * film.seconds / (2 * Math.PI))) * 2 * Math.PI / film.seconds
+      values[name]! += sway * far * Math.min(1, fast / round) * (Math.sin(time * round + from + turn) - Math.sin(from + turn))
+    }
+  }
 
   // What is said shapes the mouth, over what a face would do with it; its corners stay the face's.
   const said = mouthAt(lanes.mouth, time)
@@ -288,6 +318,7 @@ export function momentOf(film: Film, time: number): Moment {
     for (const [index, segment] of lane.entries()) {
       const name = ARM_VARIANT_DRIVERS[side][segment.kind as keyof typeof ARM_VARIANT_DRIVERS['L']]
       // Lowered before its end, or before the next one is raised.
+      // Held all the way round a loop too: the player has a hand held up sway in its own time, which would not meet there.
       const until = Math.min(segment.then === 'hold' ? Infinity : endOf(segment), lane[index + 1]?.start ?? Infinity) - ARM_TIME
       values[name] = Math.max(values[name] ?? 0, time >= segment.start && time < Math.max(until, segment.start + 0.05) ? 1 : 0)
     }
@@ -295,7 +326,7 @@ export function momentOf(film: Film, time: number): Moment {
   const head = withinReach({ headYaw: bounded(values.headYaw!), headPitch: bounded(values.headPitch!) })
   const light = lanes.parts.light.findLast(({ start }) => start <= time)
   return {
-    driver: { ...values, ...head, headRoll: bounded(values.headRoll!), idleSway: false, autoBlink: false, breathing: true, talking: false, hairWind: lanes.winds.some(wind => time >= wind.start && time < endOf(wind)) },
+    driver: { ...values, ...head, headRoll: bounded(values.headRoll!), idleSway: false, autoBlink: false, breathing: way !== 'stays' || film.seconds >= BREATH, talking: false, hairWind: way !== 'round' && lanes.winds.some(wind => time >= wind.start && time < endOf(wind)) },
     light: light && (light.then === 'hold' || time < endOf(light)) ? light.kind : null,
     mouth: said?.shape ?? null,
   }
