@@ -37,6 +37,11 @@ export function Shell({ host }: { host: StudioHost }) {
   // Asked for by an AI: not from under something the user has open, which would go on holding the window unseen.
   const ask = (next: 'figure' | 'animation') => { if (!document.querySelector('dialog[open]')) show(next) }
   figureDesk.onShow = () => ask('figure')
+  // Nor once it is ready, when something was opened while it was waited for.
+  const begin = () => {
+    if (document.querySelector('dialog[open]')) setWorkspace('figure')
+    setReady(true)
+  }
   const segments = (
     <div className="workspaces">
       <Badge />
@@ -53,7 +58,7 @@ export function Shell({ host }: { host: StudioHost }) {
     <>
       <App host={host} desk={figureDesk} shown={!animating} covered={helping} switcher={segments} agents={mark(false)} onKnown={setKnown} />
       {begun && AnimationWorkspace && (
-        <AnimationWorkspace host={host} desk={desk} figureDesk={figureDesk} known={known} shown={animating} covered={helping} switcher={segments} agents={mark(true)} onReady={() => setReady(true)} onShow={() => ask('animation')} />
+        <AnimationWorkspace host={host} desk={desk} figureDesk={figureDesk} known={known} shown={animating} covered={helping} switcher={segments} agents={mark(true)} onReady={begin} onShow={() => ask('animation')} />
       )}
       {helping && <AgentSheet host={host} desk={desk} onClose={() => setHelping(false)} />}
     </>

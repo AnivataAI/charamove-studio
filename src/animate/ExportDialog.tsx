@@ -48,7 +48,8 @@ export function ExportDialog({ bench, state, film, act, as, onAs, onExport, onCl
               maxLength={100}
               value={name}
               onChange={event => setName(event.target.value)}
-              onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) go() }}
+              // Return while a word is being chosen in an input method is the input method's.
+              onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.keyCode !== 229) go() }}
             />
           </Field>
           {action

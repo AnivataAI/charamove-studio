@@ -138,15 +138,22 @@ fn bring(from: &Places, to: &Places, still: Duration, is_open: impl Fn() -> bool
         // The page's own and the library's go together: a draft is saved out of the one into the other.
         let all = || Ok::<_, Error>((listing(&library)?, if paged { listing(&from.page)? } else { Listing::new() }));
         let had = all()?;
-        copy(&library, &had.0, &data.join(LIBRARY))?;
+        // Gone or grown since it was listed: not to be told of, but begun again.
+        let copied = |copied: Result<()>| match copied {
+            Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::ResourceBusy) => Ok(false),
+            copied => copied.map(|()| true),
+        };
+        if !copied(copy(&library, &had.0, &data.join(LIBRARY)))? {
+            return Ok(false);
+        }
         for name in BESIDE {
             let kept = from.data.join(name);
             if is_there(&kept)? {
                 fs::copy(&kept, data.join(name)).map_err(at(&kept))?;
             }
         }
-        if paged {
-            copy(&from.page, &had.1, &page)?;
+        if paged && !copied(copy(&from.page, &had.1, &page))? {
+            return Ok(false);
         }
         std::thread::sleep(still);
         if is_open() || all()? != had {
@@ -194,6 +201,7 @@ pub fn at_start(identifier: &str) -> bool {
             Ok(false) if is_open(&old) => ask(words.open, words.open_how, words.go_on, words.quit, || !waits_at(&old).exists()),
             Ok(false) if again < 5 => {
                 again += 1;
+                std::thread::sleep(STILL);
                 true
             }
             Ok(false) => ask(words.failed, words.failed_how, words.again, words.quit, || false),
@@ -330,8 +338,9 @@ mod asking {
             // SAFETY: `answer` outlives the call.
             let failed = unsafe { window.0.receive_response(0.0, &mut answer) } != 0;
             answered.store(true, Ordering::SeqCst);
-            // Its lowest two bits say which button; the first is 0.
-            gone.load(Ordering::SeqCst) || (!failed && answer & 3 == 0)
+            // Its lowest two bits say which button: 0 goes on, 1 leaves it, though the old one was closed that moment.
+            let said = if failed { 3 } else { answer & 3 };
+            said == 0 || (said != 1 && gone.load(Ordering::SeqCst))
         })
     }
 }

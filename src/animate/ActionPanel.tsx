@@ -98,7 +98,7 @@ function ClipName({ value, onTake }: { value: string, onTake: (clip: string) => 
         value={typed ?? value}
         onChange={event => setTyped(event.target.value.toLowerCase().replaceAll(/[\s_]+/g, '-'))}
         onKeyDown={event => {
-          if (event.nativeEvent.isComposing || (event.key !== 'Enter' && event.key !== 'Escape')) return
+          if (event.nativeEvent.isComposing || event.keyCode === 229 || (event.key !== 'Enter' && event.key !== 'Escape')) return
           event.nativeEvent.stopPropagation()
           givenUp.current = event.key === 'Escape'
           event.currentTarget.blur()

@@ -50,6 +50,21 @@ const BITS = { small: 0.4, standard: 1, high: 2.5 }
 /** Bits a second for a picture so large: 1080p at 30 frames gets 12 Mbit/s. */
 export const bitrateOf = ({ width, height, fps }: Size & { fps: number }, quality: Quality) => Math.round(Math.min(80e6, Math.max(1e6, Math.min(60e6, width * height * fps * 0.19) * BITS[quality])))
 
+/** H.264's levels: the most blocks of 16 × 16 in a picture, blocks a second and bits a second (High profile) of each. */
+const LEVELS: [name: string, blocks: number, rate: number, bits: number][] = [
+  ['28', 8192, 245760, 25e6],
+  ['2a', 8704, 522240, 62.5e6],
+  ['32', 22080, 589824, 168.75e6],
+  ['33', 36864, 983040, 300e6],
+  ['34', 36864, 2073600, 300e6],
+]
+/** H.264 of the lowest level that holds it. */
+export function codecOf({ width, height, fps }: Size & { fps: number }, bitrate: number): string {
+  const blocks = Math.ceil(width / 16) * Math.ceil(height / 16)
+  const level = LEVELS.find(([, most, rate, bits]) => blocks <= most && blocks * fps <= rate && bitrate <= bits) ?? LEVELS.at(-1)!
+  return `avc1.6400${level[0]}`
+}
+
 /** The most megabytes it comes to: a still picture takes far fewer bits than it may. */
 export function megabytesOf({ frame, seconds }: Pick<Film, 'frame' | 'seconds'>, { side, fps, quality, sound }: Written): number {
   return (bitrateOf({ ...sizedTo(frame, side), fps }, quality) + (sound ? AUDIO_BITRATE : 0)) * seconds / 8e6

@@ -313,15 +313,22 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
     }
     await begin()
   }
+  /** Where to is being asked for. */
+  const choosing = useRef(false)
   const canExport = film !== null && !state.exporting && (film.figure === null || state.her !== null) && (film.action?.lines === undefined || film.segments.some(({ kind }) => kind === 'voice'))
+  // Not to come up again by itself, over whatever is there by then.
+  useEffect(() => { if (!canExport || !shown) setAsking(false) }, [canExport, shown])
   const exportFilm = async (name: string) => {
-    if (!film) return
+    if (!film || choosing.current) return
+    choosing.current = true
     const as = asWanted(film, asked?.id === film.id ? asked.as : {})
     try {
       const dir = await open({ directory: true, title: words.exportHint })
       // Closed without one: what was asked for is still there.
       if (typeof dir !== 'string') return
       setAsking(false)
+      // An AI opened another meanwhile.
+      if (bench.film?.id !== film.id) throw new Error('the film was closed')
       say(words.exportHow)
       const { path, sheets } = await bench.export(dir, name, { as })
       const { width } = film.frame
@@ -329,6 +336,8 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
     } catch (error) {
       if (error instanceof Error && error.message === 'stopped') say(words.errors.stopped)
       else fail(error)
+    } finally {
+      choosing.current = false
     }
   }
 
@@ -473,7 +482,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
         />
       )}
       {dropping !== null && <div className="dropping">{dropping}</div>}
-      {asking && film && canExport && (
+      {asking && film && canExport && shown && (
         <ExportDialog
           bench={bench}
           state={state}

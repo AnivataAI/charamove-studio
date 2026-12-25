@@ -12,19 +12,13 @@ import { breathe } from '../breathe.ts'
 import { highAt } from './camera.ts'
 import { compose } from './compose.ts'
 import { mixed, RATE } from './sounds.ts'
-import { AUDIO_BITRATE, bitrateOf, sizedTo } from './written.ts'
+import { AUDIO_BITRATE, bitrateOf, codecOf, sizedTo } from './written.ts'
 
 /** What went wrong, for the page to say in its own words. */
 export class ExportFailed extends Error {}
 
 /** So long (ms) without a frame is told of as stuck. */
 const STUCK = 30000
-
-/** The H.264 level that holds such a picture. */
-function codecOf({ width, height, fps }: { width: number, height: number, fps: number }): string {
-  const [blocks, rate] = [Math.ceil(width / 16) * Math.ceil(height / 16), Math.ceil(width / 16) * Math.ceil(height / 16) * fps]
-  return `avc1.6400${blocks <= 8192 && rate <= 245760 ? '28' : blocks <= 8704 && rate <= 522240 ? '2a' : '33'}`
-}
 
 export async function exportFilm({ host, film, as, run, backdrops, sounds, dir, name, signal, onProgress }: {
   host: Pick<StudioHost, 'beginFile' | 'writeFile' | 'endFile'>
@@ -46,7 +40,8 @@ export async function exportFilm({ host, film, as, run, backdrops, sounds, dir, 
   canvas.width = frame.width
   canvas.height = frame.height
   const context = canvas.getContext('2d', { alpha: false })!
-  const config: VideoEncoderConfig = { codec: codecOf(frame), width: frame.width, height: frame.height, bitrate: bitrateOf(frame, as.quality), framerate: frame.fps, avc: { format: 'avc' } }
+  const bitrate = bitrateOf(frame, as.quality)
+  const config: VideoEncoderConfig = { codec: codecOf(frame, bitrate), width: frame.width, height: frame.height, bitrate, framerate: frame.fps, avc: { format: 'avc' } }
   if (typeof VideoEncoder === 'undefined' || !(await VideoEncoder.isConfigSupported(config).catch(() => null))?.supported) throw new ExportFailed('no-encoder')
   const heard = as.sound ? await mixed(film, sounds) : null
   const aac = { codec: 'mp4a.40.2', sampleRate: RATE, numberOfChannels: 2, bitrate: AUDIO_BITRATE }
