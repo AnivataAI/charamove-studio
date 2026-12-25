@@ -7,6 +7,7 @@ import type { Chain, Swinging } from './chains'
 import type { Added, Assigned, Draft, PieceRow, Playback } from './edits'
 import type { StudioHost } from './host'
 import type { Point } from './skeleton'
+import { language } from './copy'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { takesChains } from '../player/src/clothes/givenChains'
 import { isStill } from './boundSteps'
@@ -108,5 +109,5 @@ export function usePieceBones(on: boolean, stage: RefObject<Boned | null>, host:
     const chains = parts.flatMap(part => part.chains)
     const why = whyNone(playback, row, playback.layers.some(layer => row.layers.includes(layer.name) && takesChains(layer as never)))
     return { target, name: rowName(row), row, points, parts, chains, none: chains.length > 0 || (still && why === 'whole') ? null : why, changed: parts.some(part => part.changed) }
-  })), [on, playback, pieces, read, own, draft])
+  })), [on, playback, pieces, read, own, draft, language])
 }

@@ -55,7 +55,7 @@ function leaveField(pressed: Element) {
 
 interface Message { text: string, bad?: boolean, good?: boolean }
 
-export function AnimationWorkspace({ host, desk, figureDesk, known, shown, covered, switcher, agents, onReady, onShow }: {
+export function AnimationWorkspace({ host, desk, figureDesk, known, shown, covered, switcher, agents, onSettings, onReady, onShow }: {
   host: StudioHost
   desk: AgentDesk
   /** Where an AI finds the figure that is open in the other workspace. */
@@ -67,6 +67,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
   switcher: ReactNode
   /** What shows the AIs that are connected, and how to connect one. */
   agents: ReactNode
+  onSettings: () => void
   /** What there is has been looked for: it can be shown. */
   onReady: () => void
   /** Has this workspace shown. */
@@ -359,6 +360,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
 
   const command = (what: Command, press: KeyboardEvent): boolean => {
     if (what === 'keys') return setKeys(true), true
+    if (what === 'settings') return onSettings(), true
     if (what === 'left') return panels.toggleLeft(), true
     if (what === 'right') return panels.toggleRight(), true
     if (what === 'both') return panels.toggleBoth(), true
@@ -450,6 +452,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
                 : <Button main={film.segments.length > 0 || film.action !== undefined} command="export" disabled={!canExport} onClick={() => setAsking(true)}>{copy.exportShort}</Button>}
             </>
           )}
+          <IconButton icon="settings" name={copy.settings} command="settings" onClick={onSettings} />
           <IconButton icon="right" name={copy.foldRight} command="right" pressed={panels.right} onClick={panels.toggleRight} />
         </div>
       </header>

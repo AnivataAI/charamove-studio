@@ -3,18 +3,23 @@
 
 import type { StudioHost } from './host'
 import type { Known } from './animate/MediaPanel'
-import { useEffect, useState } from 'react'
+import type { SettingsPage } from './SettingsSheet'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { AgentDesk } from './animate/agentDesk'
 import { AgentMark, AgentSheet } from './animate/AgentSheet'
 import { words } from './animate/copy'
 import { App } from './App'
 import { Badge } from './Brand'
 import { Segments } from './controls'
+import { language, onLanguage } from './copy'
 import { FigureDesk } from './figureDesk'
 
 type Animation = typeof import('./animate/AnimationWorkspace').AnimationWorkspace
 
 export function Shell({ host }: { host: StudioHost }) {
+  // Everything on the window is said anew in another language; nothing of it is begun again.
+  useSyncExternalStore(onLanguage, () => language)
+  const [settings, setSettings] = useState<SettingsPage | null>(null)
   const [workspace, setWorkspace] = useState<'figure' | 'animation'>('figure')
   /** Taken up once it is first asked for, and there from then on. */
   const [begun, setBegun] = useState(false)
@@ -56,9 +61,9 @@ export function Shell({ host }: { host: StudioHost }) {
   const mark = (always: boolean) => <AgentMark desk={desk} always={always} onOpen={() => setHelping(true)} />
   return (
     <>
-      <App host={host} desk={figureDesk} shown={!animating} covered={helping} switcher={segments} agents={mark(false)} onKnown={setKnown} />
+      <App host={host} desk={figureDesk} shown={!animating} covered={helping} settings={settings} switcher={segments} agents={mark(false)} onSettings={setSettings} onKnown={setKnown} />
       {begun && AnimationWorkspace && (
-        <AnimationWorkspace host={host} desk={desk} figureDesk={figureDesk} known={known} shown={animating} covered={helping} switcher={segments} agents={mark(true)} onReady={begin} onShow={() => ask('animation')} />
+        <AnimationWorkspace host={host} desk={desk} figureDesk={figureDesk} known={known} shown={animating} covered={helping || settings !== null} switcher={segments} agents={mark(true)} onSettings={() => setSettings('general')} onReady={begin} onShow={() => ask('animation')} />
       )}
       {helping && <AgentSheet host={host} desk={desk} onClose={() => setHelping(false)} />}
     </>

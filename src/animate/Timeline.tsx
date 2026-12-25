@@ -9,6 +9,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { IconButton } from '../controls'
 import { copy } from '../copy'
 import { Icon } from '../Icon'
+import { language } from '../copy'
 import { kindName, words } from './copy'
 import { endOf, intoAfter, laneOf, PARTS, SHORTEST } from './document'
 import { seenAt } from './adding'
@@ -59,10 +60,10 @@ interface Line {
 const partLine = (part: Part): Line => ({ key: part, name: words.rows[part], icon: PART_ICONS[part], holds: segment => segment.part === part })
 
 /** What of the picture is seen: an action is all of it. */
-const SHOTS: Line = { key: 'camera', name: words.rows.camera, icon: 'camera', holds: ({ row }) => row === 'camera' }
+const shotsLine = (): Line => ({ key: 'camera', name: words.rows.camera, icon: 'camera', holds: ({ row }) => row === 'camera' })
 
 /** What is read, what is heard and what stands behind her: an action has none. */
-const FILM_LINES: readonly Line[] = [
+const filmLines = (): readonly Line[] => [
   { key: 'caption', name: words.rows.caption, icon: 'caption', holds: ({ row }) => row === 'caption' },
   { key: 'voice', name: words.rows.voice, icon: 'voice', holds: ({ kind }) => kind === 'voice', tall: true },
   { key: 'backing', name: words.rows.backing, icon: 'music', holds: ({ kind }) => kind === 'backing', tall: true },
@@ -110,12 +111,12 @@ export function Timeline({ bench, state, film, chosen, onChoose, onError, empty 
     const used = PARTS.filter(part => film.segments.some(segment => segment.part === part))
     const hers: Line[] = used.length > 0 ? used.map(partLine) : [{ key: 'her', name: words.rows.her, icon: 'body', holds: ({ row }) => row === 'her' }]
     return [
-      ...(film.action ? [] : [SHOTS]),
+      ...(film.action ? [] : [shotsLine()]),
       ...hers,
       { key: 'mouth', name: words.rows.mouth, icon: 'mouth', holds: ({ row }) => row === 'mouth' },
-      ...(film.action ? FILM_LINES.filter(({ key }) => film.action!.lines && key === 'voice') : FILM_LINES),
+      ...(film.action ? filmLines().filter(({ key }) => film.action!.lines && key === 'voice') : filmLines()),
     ]
-  }, [film.segments, film.action])
+  }, [film.segments, film.action, language])
 
   const pulse = useMemo(() => pulseOf(film), [film.segments, film.media, film.seconds])
   const opens = pulse?.bars.map(({ start }) => start) ?? []

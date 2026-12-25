@@ -1,6 +1,7 @@
 // The words of the animation workspace, in the page's language (../copy.ts).
 
-import { language } from '../copy'
+import type { Language } from '../copy'
+import { language, onLanguage } from '../copy'
 
 const zh = {
   workspace: '工作区', figure: '形象', animation: '动画',
@@ -192,7 +193,9 @@ const en: Words = {
   timeline: 'Timeline', keyStep: 'Move one frame (selected segment or playhead)', keyStepFar: 'Move ten frames',
 }
 
-export const words: Words = { zh, ja, en }[language]
+const WORDS: Record<Language, Words> = { zh, ja, en }
+export let words = WORDS[language]
+onLanguage(() => { words = WORDS[language] })
 
 /** A time as one reads it, to a tenth of a second. */
 export const clock = (time: number) => `${Math.floor(time / 60)}:${(time % 60).toFixed(1).padStart(4, '0')}`

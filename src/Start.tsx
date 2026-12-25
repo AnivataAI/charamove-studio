@@ -2,7 +2,7 @@
 
 import { Button, Caps } from './controls'
 import { copy } from './copy'
-import { TOOLS, TOOL_TIPS } from './ToolTabs'
+import { TOOLS, toolTips } from './ToolTabs'
 import { Icon } from './Icon'
 
 export function Start({ any, busy, onOpen }: { any: boolean, busy: boolean, onOpen: () => void }) {
@@ -24,7 +24,7 @@ export function Guide() {
       <div className="panel-body" style={{ padding: 0 }}>
         <ul className="does">
           {TOOLS.map(tool => (
-            <li key={tool}><Icon name={tool} /><div><b>{copy[tool]}</b><p className="hint">{TOOL_TIPS[tool]}</p></div><Caps command={tool} /></li>
+            <li key={tool}><Icon name={tool} /><div><b>{copy[tool]}</b><p className="hint">{toolTips()[tool]}</p></div><Caps command={tool} /></li>
           ))}
         </ul>
         <h2 className="then" style={{ padding: '0 16px' }}>{copy.then}</h2>

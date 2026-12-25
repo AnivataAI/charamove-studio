@@ -2,6 +2,7 @@
 // interface, so the same page can sit on another host (the site, later) with its own.
 
 import type { EditRecord, Motion, Redrawn } from './edits'
+import { getVersion } from '@tauri-apps/api/app'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
@@ -155,6 +156,8 @@ export interface StudioHost {
   rename(key: string, name: string): Promise<void>
   /** Takes figure `key`, one on this computer, off the list or puts it back; nothing of it is removed. */
   setAside(key: string, aside: boolean): Promise<void>
+  /** The studio's own version. */
+  version(): Promise<string>
   /** The address of the site connected to, asking it nothing; null when there is none. */
   siteAddress(): Promise<string | null>
   /** Connects by the code the site gave. */
@@ -247,6 +250,7 @@ export const desktopHost: StudioHost = {
   useVersion: (key, shown, id) => invoke('use_version', { key, shown, id }),
   rename: (key, name) => invoke('rename_figure', { key, name }),
   setAside: (key, aside) => invoke('set_aside', { key, aside }),
+  version: () => getVersion(),
   siteAddress: () => invoke('site_address'),
   siteConnect: code => invoke('site_connect', { code }),
   siteDisconnect: () => invoke('site_disconnect'),
