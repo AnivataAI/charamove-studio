@@ -1,7 +1,7 @@
 // What may be wrong with a film, measured on her as she moves: a part that jumps, a pose held too long
 // while she talks, a mouth that does not go with the voice, a loop whose ends do not meet, a hand cut
 // off where her picture ends, a caption that cannot be read or is over her face, a shot that is soft, gone too soon,
-// hardly another than the last, or without her face or her hand. It is told of and nothing is
+// hardly another than the last, or without her face or her hand, nods and sways that miss the music's beats. It is told of and nothing is
 // changed; whether it matters is for whoever looks.
 
 import type { Box, Drawn } from './camera.ts'
@@ -9,12 +9,14 @@ import type { Laid } from './captions.ts'
 import type { Film, Part, Segment } from './document.ts'
 import { carriedAt, comingOf, enlarged, faceIn, shotsOf, SOFT, viewAt } from './camera.ts'
 import { endOf } from './document.ts'
+import { nearest, pulseOf } from './pulse.ts'
+import { NOD_PEAK } from './sample.ts'
 
 /** Her controls at one moment, as she stands. */
 export interface Stood { time: number, driver: Readonly<Record<string, unknown>> }
 
 export interface Found {
-  what: 'jump' | 'stiff' | 'mouth_shut' | 'mouth_moves' | 'seam' | 'cut_off' | 'caption_fast' | 'caption_large' | 'caption_on_face' | 'shot_soft' | 'shot_short' | 'cut_alike' | 'face_out' | 'hand_near'
+  what: 'jump' | 'stiff' | 'mouth_shut' | 'mouth_moves' | 'seam' | 'cut_off' | 'caption_fast' | 'caption_large' | 'caption_on_face' | 'shot_soft' | 'shot_short' | 'cut_alike' | 'face_out' | 'hand_near' | 'off_beat'
   from: number
   to: number
   part?: Part | 'mouth'
@@ -209,6 +211,27 @@ export function shotsWrong(film: Film, from: number, to: number, her: Drawn): Fo
     if (hands.length > 0) found.push({ what: 'hand_near', ...at, segments: [shot.id, ...hands.map(({ id }) => id)], how: 'A hand is up in a shot this near: look whether it is in the picture. If not, a shot of the whole, or in a wide frame from the waist, has it.' })
   }
   return found
+}
+
+/** What goes again and again is seen to miss the music so far (s) from its beats. */
+const MISSED = 0.09
+
+/** Nods and sways that go on, and not with the music. One nod by itself is on a word, as like as not. */
+export function offBeat(film: Film, from: number, to: number): Found[] {
+  const pulse = pulseOf(film)
+  if (!pulse) return []
+  return film.segments.flatMap((segment): Found[] => {
+    const { id, part, kind, start, duration, repeat = 1, amount } = segment
+    if ((kind !== 'nod' && kind !== 'sway') || (kind === 'nod' && repeat < 2) || amount < SEEN || start >= to || endOf(segment) <= from) return []
+    const each = duration / repeat
+    const peaks = Array.from({ length: repeat }, (_, index) => (kind === 'nod' ? [index + NOD_PEAK] : [index + 0.25, index + 0.75])).flat().map(way => start + way * each)
+      .filter(at => at >= pulse.beats[0] && at <= pulse.beats.at(-1)!)
+    const off = peaks.map(at => at - nearest(pulse.beats, at, Infinity)!)
+    if (off.filter(by => Math.abs(by) > MISSED).length <= off.length / 4) return []
+    const first = nearest(pulse.beats, peaks[0], Infinity)!
+    const beats = Math.max(1, Math.round(each / pulse.each))
+    return [{ what: 'off_beat', part, from: round(start), to: round(endOf(segment)), segments: [id], how: `This ${kind} goes on beside the music's beats. Have it take ${beats} beats each time (duration ${round(beats * pulse.each * repeat)}) and begin at ${round(Math.max(0, first - beats * pulse.each * (kind === 'nod' ? NOD_PEAK : 0.25)))}.` }]
+  })
 }
 
 /** So many letters a second are read: of Chinese and Japanese, and of others. */

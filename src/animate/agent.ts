@@ -20,6 +20,8 @@ import { Looker } from './agentLook.ts'
 import { done, Refused, touchedBetween } from './commands.ts'
 import { endOf, KINDS, laneOf } from './document.ts'
 import { loops } from './loop.ts'
+import type { BeatFix } from './pulse.ts'
+import { perMinute, pulseOf } from './pulse.ts'
 import { Conflict } from './filmStore.ts'
 import { framesOf } from './exportFrames.ts'
 import { readingsOf } from './hearing.ts'
@@ -38,6 +40,7 @@ const WAITED = 25_000
 const HELD = 10_000
 const MOST_SEGMENTS = 300
 const MOST_LINES = 200
+const MOST_BARS = 120
 const MOST_FOUND = 40
 /** A hand is out of sight so long (s) after its gesture's end. */
 const LOWERED = 0.5
@@ -53,7 +56,7 @@ const REASONS: Record<string, [string, string]> = {
   'no-figure': ['cannot_do', 'The film has no figure. Put one in with open_project.'],
   'figure-not-ready': ['cannot_do', 'The film’s figure could not be loaded. Put one in with open_project.'],
   'no-voice': ['cannot_do', 'There is no voice, and the words have no times. Put in the voice with add_media.'],
-  'backing-only': ['cannot_do', 'There is only backing. Ask the user for the voice by itself, or for lyrics with times (LRC).'],
+  'backing-only': ['cannot_do', 'There is only backing, and nothing for the mouth to go by (draft_timeline moves her to its beat, when it has one that can be heard). Ask the user for the voice by itself, or for lyrics with times (LRC).'],
   'not-a-sound': ['bad_value', 'This file is no sound that can be read.'],
   'not-a-picture': ['bad_value', 'This file is no picture that can be read.'],
   'media-missing': ['not_found', 'There is no such file, or it may not be read.'],
@@ -232,6 +235,7 @@ export class Agent {
           ...(her && !film.action ? { shots: framingsOf(film, her.run) } : {}),
         },
         ...(film.words ? { words: await this.words(film) } : {}),
+        ...musicOf(film, from, to),
         media: Object.entries(film.media).map(([id, { name, kind, seconds, width, height }]) => ({ id, kind, source_name: name, seconds, width, height })),
         missing: this.bench.state.missing,
         segments: given.map(plain),
@@ -395,7 +399,7 @@ export class Agent {
     refuseElsewhere(path)
     const { media, segment } = await this.bench.addMedia(path, role, { at: at ?? 0, by, read })
     const { seconds, width, height } = store.film.media[media]
-    return { data: { rev: revOf(store), media, segment, seconds, width, height, film_seconds: store.film.seconds, ...(role === 'voice' ? { how: store.film.words ? 'Now draft_timeline.' : 'Put in the words too, then draft_timeline.' } : {}) } }
+    return { data: { rev: revOf(store), media, segment, seconds, width, height, film_seconds: store.film.seconds, ...(role === 'backing' ? musicOf(store.film) : {}), ...(role === 'voice' ? { how: store.film.words ? 'Now draft_timeline.' : 'Put in the words too, then draft_timeline.' } : {}) } }
   }
 
   private async fit({ base_rev, lively, take, captions, shots, from, to }: { base_rev: string, lively?: number, take?: number, captions?: boolean, shots?: boolean, from?: number, to?: number }, whole: boolean, by: By): Promise<Done> {
@@ -406,12 +410,12 @@ export class Agent {
     if (whole && !store.film.figure) throw new NotDone('cannot_do', 'The film has no figure to make a draft for. Put one in with open_project.')
     const had = store.film.draft ?? { lively: 1, take: 0 }
     const settings = lively === undefined && take === undefined ? undefined : { lively: lively ?? had.lively, take: take ?? had.take }
-    const { mouth, byWords, captions: seen, shots: taken } = await this.bench.fit({ whole, captions, shots, settings, by, read, from, to })
+    const { mouth, byWords, musicOnly, captions: seen, shots: taken } = await this.bench.fit({ whole, captions, shots, settings, by, read, from, to })
     const hers = store.film.segments.filter(({ row }) => row === 'her')
     return {
       data: {
         rev: revOf(store), by_words: byWords, mouth_shapes: mouth, captions: seen,
-        ...(byWords ? {} : { how: 'It went by loudness alone: the lips do not close on m, b and p. Put in the words with add_media.' }),
+        ...(musicOnly ? { how: 'There is no voice: she goes with the music alone, and her mouth stays as it is.' } : byWords ? {} : { how: 'It went by loudness alone: the lips do not close on m, b and p. Put in the words with add_media.' }),
         ...(whole ? { shots: taken, segments: hers.length, kept: hers.filter(({ locked }) => locked).length, first: hers.toSorted((a, b) => a.start - b.start).slice(0, 60).map(plain) } : {}),
       },
     }
@@ -447,7 +451,7 @@ function refuseElsewhere(path: string) {
 const revOf = (store: FilmStore) => `${store.opening}.${store.rev}`
 
 /** A step as the bench does it, of what an AI gave. */
-function stepOf(step: { do: string, id?: string, at?: number, segment?: Segment, set?: Record<string, unknown> }, index: number, film: Film): Step {
+function stepOf(step: { do: string, id?: string, at?: number, fix?: BeatFix, segment?: Segment, set?: Record<string, unknown> }, index: number, film: Film): Step {
   const need = <T>(value: T | undefined, name: string): T => {
     if (value === undefined) throw new Refused(index, `${name} is needed to ${step.do}`)
     return value
@@ -459,6 +463,11 @@ function stepOf(step: { do: string, id?: string, at?: number, segment?: Segment,
     }
     case 'change': return { do: 'change', id: need(step.id, 'id'), set: still(only(need(step.set, 'set'), ['move', 'zoom', 'x', 'y', 'part', 'kind', 'start', 'duration', 'amount', 'side', 'peak', 'fadeIn', 'fadeOut', 'ease', 'repeat', 'then', 'locked', 'media', 'into', 'gain', 'text', 'under'], index)) }
     case 'remove': return { do: 'remove', id: need(step.id, 'id') }
+    case 'beats': {
+      const backing = film.segments.find(({ kind, media }) => kind === 'backing' && film.media[media!]?.beats)
+      if (!backing) throw new Refused(index, 'the film has no music whose beats were found')
+      return { do: 'beats', media: backing.media!, fix: need(step.fix, 'fix') }
+    }
     case 'split': return { do: 'split', id: need(step.id, 'id'), at: need(step.at, 'at') }
     default: {
       const { frame, stand, action, captions, ...set } = only(need(step.set, 'set'), ['name', 'seconds', 'frame', 'stand', 'mouthShift', 'action', 'captions'], index) as Partial<Film>
@@ -480,6 +489,23 @@ function only(set: Record<string, unknown>, names: readonly string[], index: num
 function plain({ source, locked, of: _, ...segment }: Segment): Record<string, unknown> {
   return { ...segment, by: source, ...(locked ? { locked } : {}) }
 }
+
+/** The beats of the music in `film`, as an AI is told of them; nothing where there is no music. */
+function musicOf(film: Film, from = 0, to = Infinity): Record<string, unknown> {
+  const music = film.segments.filter(({ kind }) => kind === 'backing')
+  if (music.length === 0) return {}
+  const pulse = pulseOf(film)
+  if (!pulse) return { beats: null, ...(music.some(({ media }) => film.media[media!].beats === undefined) ? { beats_how: 'Not listened for yet: draft_timeline does.' } : {}) }
+  const loud: { from: number, to: number, is: string }[] = []
+  for (const { start, end, loud: level } of pulse.bars) {
+    const [is, last] = [['quiet', 'usual', 'loudest'][level], loud.at(-1)]
+    if (last?.is === is) last.to = thousandths(end)
+    else loud.push({ from: thousandths(start), to: thousandths(end), is })
+  }
+  const bars = pulse.bars.filter(({ start }) => start >= from && start < to)
+  return { beats: { a_minute: perMinute(pulse.each), seconds_apart: thousandths(pulse.each), in_a_bar: pulse.bar, loud, bars_begin: bars.slice(0, MOST_BARS).map(({ start }) => thousandths(start)), ...(bars.length > MOST_BARS ? { bars_go_on_from: thousandths(bars[MOST_BARS].start) } : {}) } }
+}
+const thousandths = (value: number) => Math.round(value * 1000) / 1000
 
 /** What is said when, by the mouth's shapes: together what goes on without a pause. */
 export function spoken(mouth: readonly Segment[], from = 0, to = Infinity): { start: number, end: number, sounds: string }[] {

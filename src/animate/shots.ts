@@ -1,13 +1,15 @@
 // The first draft of the shots, and putting them among those there are. Another shot comes where a phrase
-// begins, and stays for some time; louder is nearer; while a hand is up it is seen. Two that are nearly as
-// near pass into each other: cut from one to the other it would look like a mistake.
+// begins, on the bar where there is music, and stays for some time; louder is nearer; while a hand is up it is
+// seen. Two that are nearly as near pass into each other: cut from one to the other it would look like a mistake.
 
 import type { Asked, Step } from './commands.ts'
 import type { Phrase } from './draft.ts'
 import type { Film, Segment } from './document.ts'
 import type { Framing } from './camera.ts'
+import type { Pulse } from './pulse.ts'
 import { shotsOf } from './camera.ts'
 import { endOf, FRAMINGS, SHORTEST } from './document.ts'
+import { levelAt, nearest } from './pulse.ts'
 import { roomFor } from './room.ts'
 import { chances } from './sample.ts'
 
@@ -22,7 +24,7 @@ export const GLIDE = 0.9
 /** What is left of a shot shorter than this is no shot. */
 const TOO_SHORT = 1
 
-export function draftShots(phrases: readonly Phrase[], { seconds, seed, lively, framings, wide, hands }: {
+export function draftShots(phrases: readonly Phrase[], { seconds, seed, lively, framings, wide, hands, pulse = null }: {
   seconds: number
   seed: number
   lively: number
@@ -32,6 +34,8 @@ export function draftShots(phrases: readonly Phrase[], { seconds, seed, lively, 
   wide: boolean
   /** When a hand is up. */
   hands: readonly { start: number, end: number }[]
+  /** The music's beats: another shot comes with a bar, where one begins near. */
+  pulse?: Pulse | null
 }): Asked[] {
   const near = FRAMINGS.filter(kind => framings[kind] !== undefined)
   if (phrases.length === 0 || near.length < 2) return []
@@ -39,8 +43,10 @@ export function draftShots(phrases: readonly Phrase[], { seconds, seed, lively, 
   const between = (least: number, most: number) => least + (most - least) * chance()
   const starts = [0]
   let lasts = between(...LASTS)
+  const bars = pulse?.bars.map(({ start }) => start) ?? []
+  const reach = pulse ? Math.min(1.2, pulse.bar * pulse.each / 2) : 0
   for (const { start } of phrases.slice(1)) {
-    const at = Math.max(0, start - BEFORE)
+    const at = nearest(bars, start, reach) ?? Math.max(0, start - BEFORE)
     if (at - starts.at(-1)! < lasts / (0.7 + 0.3 * lively) || seconds - at < LAST) continue
     starts.push(at)
     lasts = between(...LASTS)
@@ -49,7 +55,8 @@ export function draftShots(phrases: readonly Phrase[], { seconds, seed, lively, 
   const [quietest, loudest] = [Math.min(...louds), Math.max(...louds)]
   const strongIn = (from: number, to: number) => {
     const said = phrases.filter(({ start, end }) => start < to && end > from)
-    return said.length === 0 || loudest - quietest < 2 ? 0.5 : (Math.max(...said.map(({ loud }) => loud)) - quietest) / (loudest - quietest)
+    const voice = said.length === 0 || loudest - quietest < 2 ? 0.5 : (Math.max(...said.map(({ loud }) => loud)) - quietest) / (loudest - quietest)
+    return pulse ? (voice + levelAt(pulse, from) / 2) / 2 : voice
   }
   const middles = near.filter(kind => kind === 'waist' || kind === 'bust')
   const shots: (Asked & { hand: boolean })[] = []

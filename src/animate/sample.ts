@@ -27,6 +27,8 @@ export const FADES: Record<Part, readonly [number, number]> = {
 export const ARM_TIME = 0.3
 /** How late the player is with each part, seconds. */
 const LEADS: Record<Part, number> = { head: 0.05, body: 0.07, face: 0.03, gaze: 0, gesture: 0, light: 0 }
+/** And how much later with what goes to and fro all along, which it never quite catches up with. */
+export const SWING_LEADS: Partial<Record<Part, number>> = { head: 0.09, body: 0.07 }
 
 /** How long before it is heard a vowel's shape is asked for; rounded lips take longer, the first after a pause longest. */
 const VOWEL_LEAD = 0.07
@@ -103,7 +105,8 @@ export function peakOf(segment: Segment): number {
   if (segment.row !== 'her') return segment.start
   return segment.start + fadesOf(segment)[0]
 }
-const NOD_PEAK = 0.4
+/** How far into a nod she is lowest. */
+export const NOD_PEAK = 0.4
 
 /** What a lane's segments hold at `time`: each with its share, the later over the earlier. */
 function active(lane: readonly Segment[], time: number): { segment: Segment, share: number }[] {
@@ -128,7 +131,7 @@ function asks(segment: Segment, time: number): Values {
   const { part, kind, amount } = segment
   if (swings(kind)) {
     const times = segment.repeat ?? 1
-    const u = Math.max(0, Math.min(1, (time - segment.start) / segment.duration)) * times
+    const u = Math.max(0, Math.min(1, (time + (SWING_LEADS[part!] ?? 0) - segment.start) / segment.duration)) * times
     const way = u - Math.floor(u)
     if (kind === 'shake') return { headYaw: amount * Math.sin(2 * Math.PI * way) }
     if (kind === 'sway') return { bodyLean: amount * Math.sin(2 * Math.PI * way), headRoll: 0.35 * amount * Math.sin(2 * Math.PI * way) }

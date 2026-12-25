@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { addedAt, usual } from './adding.ts'
 import { KINDS, newFilm } from './document.ts'
-import { momentOf } from './sample.ts'
+import { momentOf, SWING_LEADS, swings } from './sample.ts'
 
 const DRIVEN: Partial<Record<Part, string[]>> = { head: ['headYaw', 'headPitch', 'headRoll'], body: ['bodyLean', 'bodyPitch', 'bodyLift'], gaze: ['gazeX', 'gazeY'] }
 
@@ -26,7 +26,9 @@ test('whatever is put at the playhead is at its fullest there', () => {
       const { film, seen } = put(empty, part, kind, 5)
       assert.equal(seen, 5, kind)
       const most = Math.max(...[...Array(250).keys()].map(i => off(film, empty, part, 3 + i / 50)))
-      assert.ok(off(film, empty, part, seen) > 0.75 * most, `${kind}: ${off(film, empty, part, seen)} of ${most}`)
+      // What goes to and fro is asked for as much earlier as the player is late with it.
+      const there = off(film, empty, part, swings(kind) ? seen - (SWING_LEADS[part] ?? 0) : seen)
+      assert.ok(there > 0.75 * most, `${kind}: ${there} of ${most}`)
     }
   }
 })

@@ -2,10 +2,12 @@
 // steps, a batch of them is done whole or not at all, and is one step to undo.
 
 import type { Drawn } from './camera.ts'
+import type { Captions, Film, Media, Segment, Source, Words } from './document.ts'
+import type { BeatFix } from './pulse.ts'
 import { halvesOf } from './camera.ts'
 import { parted } from './captions.ts'
-import type { Captions, Film, Media, Segment, Source, Words } from './document.ts'
 import { endOf, FRAME_RATES, LONGEST, MOST_SEGMENTS, newId, SHORTEST, usualCaptions, versionFor, wrongAction, wrongCaptions, wrongWith } from './document.ts'
+import { mendable, mended } from './pulse.ts'
 
 /** A segment as one asks for it: what is left out is as usual. */
 export type Asked = Omit<Segment, 'id' | 'source' | 'amount'> & { id?: string, amount?: number }
@@ -17,6 +19,8 @@ export type Step =
   | { do: 'split', id: string, at: number, /** Who is in the film, for a moving shot to go on where it was. */ her?: Drawn }
   | { do: 'film', set: Partial<Pick<Film, 'name' | 'seconds' | 'frame' | 'seed' | 'figure' | 'stand' | 'mouthShift' | 'draft' | 'action' | 'noShots'>> & { words?: Words | null, captions?: Partial<Captions> } }
   | { do: 'media', id: string, media: Media | null }
+  /** Puts right what was heard wrong of a sound's beats. */
+  | { do: 'beats', media: string, fix: BeatFix }
   /** All unlocked segments of a source on these rows, replaced by others: a first draft made again. */
   | { do: 'redo', rows: readonly string[], segments: readonly Asked[], from?: number, to?: number, /** Those given are put in wherever they begin. */ all?: true }
 
@@ -118,6 +122,11 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       if (step.media === null && segments.some(segment => segment?.media === step.id)) throw new Refused(at, `${step.id} is still on the timeline`)
       const { [step.id]: _, ...others } = next.media
       next = { ...next, media: step.media ? { ...others, [step.id]: step.media } : others }
+    } else if (step.do === 'beats') {
+      const media = next.media[step.media]
+      if (!media?.beats) throw new Refused(at, `${step.media} has no beats that were found`)
+      if (!mendable(media.beats, step.fix)) throw new Refused(at, `its beats cannot be put right by ${step.fix}: they are so already, or would be faster or slower than anyone counts`)
+      next = { ...next, media: { ...next.media, [step.media]: { ...media, beats: mended(media.beats, step.fix) } } }
     } else if (step.do === 'redo') {
       const [from, to] = [step.from ?? 0, step.to ?? Infinity]
       for (const [index, segment] of segments.entries()) {

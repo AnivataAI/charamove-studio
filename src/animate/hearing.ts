@@ -1,11 +1,12 @@
 // The page's side of listening to a film's voice (hearing.worker.ts), and of reading its words.
 
 import type { StudioHost } from '../host.ts'
+import type { Beats } from './beats.ts'
 import type { Film, Words } from './document.ts'
 import type { HearingAsked, HearingTold } from './hearing.worker.ts'
 import type { Sounds } from './sounds.ts'
 import type { Line, Readers, Said } from './speech.ts'
-import { voiceOf } from './sounds.ts'
+import { oneChannel, voiceOf } from './sounds.ts'
 import { isKana, linesOf, saidIn, unitsOf } from './speech.ts'
 
 /** How each line of `words` is read: kana, or pinyin apart by spaces; what is in Latin letters as it is written. */
@@ -79,6 +80,21 @@ export class Hearing {
     worker.postMessage(asked, samples ? [samples.buffer] : [])
     this.sent = key
     return told
+  }
+
+  /** The beats of a piece of music; null where there are none to be sure of. */
+  async beatsOf(sound: AudioBuffer): Promise<Beats | null> {
+    const samples = await oneChannel(sound, RATE)
+    const worker = new Worker(new URL('./beats.worker.ts', import.meta.url), { type: 'module' })
+    try {
+      return await new Promise((resolve, reject) => {
+        worker.onmessage = ({ data }: MessageEvent<Beats | null>) => resolve(data)
+        worker.onerror = event => reject(new Error(event.message || 'the music could not be listened to'))
+        worker.postMessage({ samples, rate: RATE }, [samples.buffer])
+      })
+    } finally {
+      worker.terminate()
+    }
   }
 
   private make(): Worker {

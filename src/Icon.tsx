@@ -56,6 +56,7 @@ const PATHS = {
   voice: <><rect x="9" y="2.5" width="6" height="11.5" rx="3" /><path d="M5 11a7 7 0 0014 0M12 18v3.5" /></>,
   music: <><circle cx="6.5" cy="18" r="3" /><circle cx="17.5" cy="16" r="3" /><path d="M9.5 18V6l11-2.500V16" /></>,
   caption: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M7 11.5h10M7 15h4M14 15h3" /></>,
+  metronome: <><path d="M9 3h6l4 18H5zM6.5 14.500h11M12 14.500l6-9.500" /></>,
   picture: <><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="8.5" cy="9.5" r="1.5" /><path d="M3.5 17.500l5-4.5 3.5 3 3.5-3.5 5 5" /></>,
   gaze: <><path d="M2 12c3-4.7 6.3-7 10-7s7 2.3 10 7c-3 4.7-6.3 7-10 7s-7-2.3-10-7z" /><circle cx="12" cy="12" r="3" /></>,
   body: <><circle cx="12" cy="5" r="3" /><path d="M5 21v-3a7 7 0 0114 0v3" /></>,

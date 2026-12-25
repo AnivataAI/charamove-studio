@@ -70,7 +70,8 @@ export class Transport {
     return Math.max(this.started.from, this.started.from + this.context.currentTime - this.started.when - late)
   }
 
-  async play(film: Film, sounds: Sounds, from: number): Promise<void> {
+  /** `ticks`: a click is heard at each too, a higher one at those that begin a bar. */
+  async play(film: Film, sounds: Sounds, from: number, ticks: readonly { time: number, opens: boolean }[] = []): Promise<void> {
     this.stop()
     if (!film.segments.some(({ row }) => row === 'sound')) {
       this.started = { when: performance.now() / 1000, from, silent: true }
@@ -83,10 +84,19 @@ export class Transport {
     if (asked !== this.asked || !this.context) return
     const when = this.context.currentTime + 0.06
     this.sources = place(this.context, this.context.destination, film, sounds, from, when)
+    for (const { time, opens } of ticks) {
+      if (time < from || time >= film.seconds) continue
+      const source = this.context.createBufferSource()
+      source.buffer = this.clicks[opens ? 0 : 1] ??= click(this.context, opens ? 1800 : 1200)
+      source.connect(this.context.destination)
+      source.start(when + time - from)
+      this.sources.push(source)
+    }
     this.started = { when, from, silent: false }
   }
 
   private asked = 0
+  private readonly clicks: (AudioBuffer | undefined)[] = []
 
   stop(): void {
     this.asked += 1
@@ -111,4 +121,22 @@ export async function voiceOf(film: Film, sounds: Sounds, rate: number): Promise
   const context = new OfflineAudioContext(1, Math.max(1, Math.ceil(film.seconds * rate)), rate)
   place(context, context.destination, only, sounds, 0, 0)
   return (await context.startRendering()).getChannelData(0).slice()
+}
+
+/** All of `sound`, one channel: what its beats are looked for in. */
+export async function oneChannel(sound: AudioBuffer, rate: number): Promise<Float32Array> {
+  const context = new OfflineAudioContext(1, Math.max(1, Math.ceil(sound.duration * rate)), rate)
+  const source = context.createBufferSource()
+  source.buffer = sound
+  source.connect(context.destination)
+  source.start()
+  return (await context.startRendering()).getChannelData(0).slice()
+}
+
+/** A short click, `hertz` high. */
+function click(context: BaseAudioContext, hertz: number): AudioBuffer {
+  const made = context.createBuffer(1, Math.round(0.04 * RATE), RATE)
+  const samples = made.getChannelData(0)
+  for (let index = 0; index < samples.length; index += 1) samples[index] = 0.5 * Math.exp(-index / RATE / 0.008) * Math.sin(2 * Math.PI * hertz * index / RATE)
+  return made
 }

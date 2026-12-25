@@ -115,6 +115,9 @@
 .timeline .inside { position: relative; min-width: 100%; }
 .timeline .ruler { position: sticky; z-index: 3; top: 0; height: 22px; background: var(--panel); border-bottom: 1px solid var(--line); cursor: ew-resize; touch-action: none; }
 .timeline .ruler span:not(.corner) { position: absolute; top: 0; padding-left: 4px; border-left: 1px solid var(--rail); font-size: 11px; line-height: 21px; color: var(--dim); font-variant-numeric: tabular-nums; pointer-events: none; }
+.timeline .beats { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; }
+.timeline .beats path { fill: none; stroke: var(--dim); opacity: 0.5; }
+.timeline .beats .bars { opacity: 0.22; }
 .timeline .corner { position: sticky; z-index: 1; left: 0; display: block; width: 92px; height: 21px; background: var(--panel); }
 .line { position: relative; height: 26px; border-bottom: 1px solid var(--line); touch-action: none; }
 .line.tall { height: 36px; }

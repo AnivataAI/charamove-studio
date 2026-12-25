@@ -16,6 +16,7 @@ import { shotAt } from './camera'
 import { shotName, ShotIcon } from './CameraPanel'
 import { PART_ICONS } from './Inspector'
 import { MoveIcon } from './MoveIcon'
+import { pulseOf } from './pulse'
 import { caught } from './room'
 import { peakOf } from './sample'
 import { around } from './shots'
@@ -29,6 +30,8 @@ const REACH = 6
 /** Seconds between two marks of the ruler: the first of these that leaves them this far apart. */
 const EVERY = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300]
 const MARKS_APART = 72
+/** Beats are drawn, and caught on, where they are so far (px) apart; else only where bars begin, if those are. */
+const BEATS_APART = 14
 /** How high its rows are, kept for next time; and the least they are. */
 const HEIGHT = 'studio-timeline'
 const LOWEST = 96
@@ -114,6 +117,10 @@ export function Timeline({ bench, state, film, chosen, onChoose, onError, empty 
     ]
   }, [film.segments, film.action])
 
+  const pulse = useMemo(() => pulseOf(film), [film.segments, film.media, film.seconds])
+  const opens = pulse?.bars.map(({ start }) => start) ?? []
+  const beats = !pulse ? [] : pulse.each * scale >= BEATS_APART ? pulse.beats : pulse.each * pulse.bar * scale >= BEATS_APART ? opens : []
+
   const see = useCallback(() => {
     const element = box.current
     if (element) setView(view => (view.left === element.scrollLeft && view.width === element.clientWidth ? view : { left: element.scrollLeft, width: element.clientWidth }))
@@ -191,7 +198,7 @@ export function Timeline({ bench, state, film, chosen, onChoose, onError, empty 
     element.addEventListener('pointercancel', end)
   }
 
-  /** What times catch on: the playhead, the film's ends, and where the others begin, end and are at their fullest. */
+  /** What times catch on: the playhead, the film's ends, the beats, and where the others begin, end and are at their fullest. */
   const marks = useRef<number[]>([])
   const take = (event: Press<HTMLElement>, segment: Segment) => {
     if (event.button !== 0) return
@@ -200,7 +207,7 @@ export function Timeline({ bench, state, film, chosen, onChoose, onError, empty 
     const rect = event.currentTarget.getBoundingClientRect()
     const edge = Math.min(8, rect.width / 4)
     const way = event.clientX - rect.left < edge ? 'start' : rect.right - event.clientX < edge ? 'end' : 'move'
-    marks.current = [0, film.seconds, bench.time, ...film.segments.filter(other => other.id !== segment.id && (segment.row !== 'mouth' || other.row === 'mouth')).flatMap(other => [other.start, endOf(other), peakOf(other)])]
+    marks.current = [0, film.seconds, bench.time, ...(segment.row === 'mouth' || segment.kind === 'backing' ? [] : beats), ...film.segments.filter(other => other.id !== segment.id && (segment.row !== 'mouth' || other.row === 'mouth')).flatMap(other => [other.start, endOf(other), peakOf(other)])]
     event.currentTarget.setPointerCapture(event.pointerId)
     setDrag({ id: segment.id, way, from: event.clientX, was: segment, now: segment, moved: false })
   }
@@ -265,6 +272,7 @@ export function Timeline({ bench, state, film, chosen, onChoose, onError, empty 
         <div>
           <IconButton icon="toStart" name={words.toStart} tipAt="start" onClick={() => bench.seek(0)} />
           <IconButton icon={state.playing ? 'pause' : 'play'} name={state.playing ? words.pause : words.play} command="play" tipAt="start" onClick={() => { if (state.playing) bench.pause(); else bench.play().catch(onError) }} />
+          {pulse && <IconButton icon="metronome" name={words.tickBeats} pressed={state.ticking} tipAt="start" onClick={() => bench.tickBeats(!state.ticking)} />}
           <span className="time"><span ref={readout}>0:00.00</span><i>/ {clock(film.seconds, film.action !== undefined)}</i></span>
         </div>
         <div>
@@ -278,6 +286,7 @@ export function Timeline({ bench, state, film, chosen, onChoose, onError, empty 
             <span className="corner" />
             {ticks.map(at => <span key={at} style={{ left: GUTTER + at * scale }}>{every < 1 ? clock(at, true) : clock(at, false)}</span>)}
           </div>
+          {beats.length > 0 && <BeatMarks beats={beats} opens={opens} scale={scale} from={from} to={to} />}
           {lines.map(line => {
             const inLine = film.segments.filter(line.holds)
             const shown = inLine.map(segment => (drag?.id === segment.id ? drag.now : segment)).filter(segment => segment.id === drag?.id || (endOf(segment) >= from && segment.start <= to))
@@ -311,6 +320,17 @@ export function Timeline({ bench, state, film, chosen, onChoose, onError, empty 
         </div>
       </div>
     </section>
+  )
+}
+
+/** The music's beats: a small mark each on the ruler, and a line down the rows where a bar begins. */
+function BeatMarks({ beats, opens, scale, from, to }: { beats: readonly number[], opens: readonly number[], scale: number, from: number, to: number }) {
+  const at = (times: readonly number[], line: string) => times.filter(time => time >= from && time <= to).map(time => `M${Math.round(GUTTER + time * scale) + 0.5} ${line}`).join('')
+  return (
+    <svg className="beats" aria-hidden>
+      <path d={at(beats, '17v5')} />
+      <path className="bars" d={at(opens, '13v9999')} />
+    </svg>
   )
 }
 
