@@ -141,7 +141,7 @@ export function Segments<T extends string>({ name, value, choices, onPick }: { n
   /** How many a row when they do not go in one: half of them, or as many as the longest word lets. 0 is one row. */
   const [across, setAcross] = useState(0)
   // Measured by the words, which folding does not change: the strip and each word are watched, as
-  // a word grows when it is chosen (heavier) or busy. A pixel to spare for widths that are not whole.
+  // a word grows when it is chosen (heavier, in most fonts) or busy. A pixel to spare for widths that are not whole.
   useLayoutEffect(() => {
     const element = strip.current
     if (!element) return
