@@ -4,7 +4,7 @@
     {
       "name": "get_project",
       "title": "Read the film",
-      "description": "The film that is open: its length, frame, figure, words, media and segments, where the user is looking, who changed what lately, and running jobs. Also which films and figures there are; those of the user's site have on_the_site. only_looked_at: the user has opened a ready action and not changed it, and it is gone once another is opened. Call it first, and again after changed_meanwhile. Mouth shapes are only counted unless rows has mouth. At most 300 segments are given; next_from says where to go on.",
+      "description": "The film that is open: its length, frame, figure, words, media and segments, where the user is looking, who changed what lately, and running jobs. Also which films and figures there are; those of the user's site have on_the_site. only_looked_at: the user has opened a ready action and not changed it, and it is gone once another is opened. Call it first, and again after changed_meanwhile. beats is of the music (the backing): how many a minute, where bars begin (from and to choose which), and where it is quiet, as usual or loudest; null when none are to be sure of. Mouth shapes are only counted unless rows has mouth. At most 300 segments are given; next_from says where to go on.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -140,7 +140,7 @@
     {
       "name": "check",
       "title": "Measure what may be wrong",
-      "description": "Goes through the film as she moves in it and tells where: a part jumps, she stands stiff too long while she is heard, the mouth does not go with the voice, a loop's ends do not meet, a hand is cut off at the side of her picture, a caption is too short to read, too large or over her face, a shot is soft, too short, nearly the same as the last, or without her face or a raised hand. Each with from, to, the segments and what to do. It changes nothing, and finds nothing of how it looks: look too. A long film takes some minutes and gives a job, which can be cancelled; give from and to for a part of it.",
+      "description": "Goes through the film as she moves in it and tells where: a part jumps, she stands stiff too long while she is heard, the mouth does not go with the voice, a loop's ends do not meet, a hand is cut off at the side of her picture, a caption is too short to read, too large or over her face, a shot is soft, too short, nearly the same as the last, or without her face or a raised hand, nods and sways go beside the music's beats. Each with from, to, the segments and what to do. It changes nothing, and finds nothing of how it looks: look too. A long film takes some minutes and gives a job, which can be cancelled; give from and to for a part of it.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -172,7 +172,7 @@
     {
       "name": "edit_timeline",
       "title": "Change the timeline",
-      "description": "Does a batch of steps as one change: all of them, or none when one is wrong (the error names it). Steps: add (a segment), change (some of a segment's fields), remove, split (at a time), film (name, seconds, frame, stand, mouthShift, action, captions; the background is in frame). What you add or change is locked, so a new draft leaves it.",
+      "description": "Does a batch of steps as one change: all of them, or none when one is wrong (the error names it). Steps: add (a segment), change (some of a segment's fields), remove, split (at a time), beats (puts the music's beats right by fix, when the user hears that they are wrong), film (name, seconds, frame, stand, mouthShift, action, captions; the background is in frame). What you add or change is locked, so a new draft leaves it.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -186,9 +186,10 @@
             "items": {
               "type": "object",
               "properties": {
-                "do": { "enum": ["add", "change", "remove", "split", "film"] },
+                "do": { "enum": ["add", "change", "remove", "split", "beats", "film"] },
                 "id": { "type": "string", "description": "change, remove, split: the segment." },
                 "at": { "type": "number", "description": "split: when, seconds." },
+                "fix": { "enum": ["next", "half", "twice", "slower", "three", "four"], "description": "beats: next: the bar begins one beat later; half: all go half a beat aside; twice, slower: twice or half as many; three, four: so many in a bar. What was drafted stays where it is until draft_timeline." },
                 "segment": {
                   "description": "add: the segment; part too on the row her.",
                   "type": "object",
@@ -207,7 +208,7 @@
                     "fadeIn": { "type": "number", "minimum": 0, "maximum": 10, "description": "How long it takes to come. camera: passes over from the last shot in so long, 0.6 to 1.2 as usual; without it, a cut, best to one much nearer or farther." },
                     "fadeOut": { "type": "number", "minimum": 0, "maximum": 10 },
                     "ease": { "enum": ["soft", "crisp", "even"] },
-                    "repeat": { "type": "integer", "minimum": 1, "maximum": 500, "description": "nod, shake, sway: how often." },
+                    "repeat": { "type": "integer", "minimum": 1, "maximum": 500, "description": "nod, shake, sway: how often in its duration. To go with music, so many whole beats each time (0.8 to 2 s): a nod is lowest at 0.4 of each, a sway farthest at 0.25 and 0.75." },
                     "then": { "enum": ["back", "hold"], "description": "After its end: back to rest, or held until the next of its part." },
                     "locked": { "type": "boolean" },
                     "media": { "type": "string", "description": "backdrop, sound: which of the film's media." },
@@ -309,7 +310,7 @@
     {
       "name": "add_media",
       "title": "Put in a sound, a picture or the words",
-      "description": "voice: the singing or talking alone, without instruments; the mouth goes by it. backing: the music with it. These replace the one there, and set the film's length. picture: behind her, from at on. words: what is sung or said, one line a phrase, or an LRC or SRT with times; needed for a good mouth, and seen as captions. Files are copied; the originals are not touched.",
+      "description": "voice: the singing or talking alone, without instruments; the mouth goes by it. backing: the music with it; its beats are looked for, and given. These replace the one there, and set the film's length. picture: behind her, from at on. words: what is sung or said, one line a phrase, or an LRC or SRT with times; needed for a good mouth, and seen as captions. Files are copied; the originals are not touched.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -333,7 +334,7 @@
     {
       "name": "draft_timeline",
       "title": "Make a first draft",
-      "description": "Lays out all she does by the pauses in the voice, her mouth, the shots, and the captions: a first draft to work on. Replaces the last draft; what is locked stays. Needs a figure and a voice, or words with times.",
+      "description": "Lays out all she does by the pauses in the voice, her mouth, the shots, and the captions: a first draft to work on. Where there is music whose beats were found she sways and nods with them, more where it is louder, and shots change with the bars. Replaces the last draft; what is locked stays. Needs a figure and a voice, or words with times, or music with beats.",
       "inputSchema": {
         "type": "object",
         "properties": {

@@ -3,8 +3,10 @@
 // kept as one file (animation.json, src-tauri/src/animations.rs): a newer format is refused there,
 // and what this one does not know of its own format is carried through as it was read.
 
+import type { Beats } from './beats.ts'
 import { LIGHTS } from '../looking.ts'
 import { MOUTH_SHAPES } from './mouthShapes.ts'
+import { beatsIn } from './pulse.ts'
 
 export const FORMAT = 'myriad-animation'
 /** The newest there is. A film is of the first until there is something in it that the first does not know: captions, and then shots. */
@@ -100,6 +102,8 @@ export interface Media {
   seconds?: number
   width?: number
   height?: number
+  /** Of music: its beats, seconds into it; null where none were to be sure of, nothing where it was not listened to. */
+  beats?: Beats | null
 }
 
 /** What is said or sung, to shape the mouth by. */
@@ -281,7 +285,8 @@ export function readFilm(value: unknown): { film: Film, lost: number } | null {
   const frame = isObject(value.frame) ? value.frame : {}
   const stand = isObject(value.stand) ? value.stand : {}
   const figure = isObject(value.figure) && ['key', 'package', 'name'].every(name => typeof (value.figure as Record<string, unknown>)[name] === 'string') ? value.figure as Film['figure'] : null
-  const media = Object.fromEntries(Object.entries(isObject(value.media) ? value.media : {}).filter(([, each]) => isObject(each) && /^[0-9a-f]{64}$/.test(String(each.hash)) && /^[a-z0-9]{1,5}$/.test(String(each.ext)) && ['sound', 'picture'].includes(String(each.kind)))) as Film['media']
+  const media = Object.fromEntries(Object.entries(isObject(value.media) ? value.media : {}).filter(([, each]) => isObject(each) && /^[0-9a-f]{64}$/.test(String(each.hash)) && /^[a-z0-9]{1,5}$/.test(String(each.ext)) && ['sound', 'picture'].includes(String(each.kind)))
+    .map(([id, each]) => { const { beats, ...rest } = each as unknown as Media; const read = beatsIn(beats); return [id, read === undefined ? rest : { ...rest, beats: read }] })) as Film['media']
   const film: Film = {
     ...value,
     ...plain,

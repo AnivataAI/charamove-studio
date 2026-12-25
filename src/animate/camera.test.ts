@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { aimedBy, aimOf, enlarged, faceIn, framingsOf, highAt, nearestIn, viewAt } from './camera.ts'
+import { aimedBy, aimOf, calmed, enlarged, faceIn, framingsOf, highAt, nearestIn, viewAt } from './camera.ts'
 import { faceSeen, shotsWrong } from './checking.ts'
 import { done, Refused, type Step } from './commands.ts'
 import { type Film, newFilm, readFilm } from './document.ts'
@@ -52,6 +52,21 @@ test('a shot moves slowly all the while, and what is beside the picture is never
     near(by, move === 'left' || move === 'up' ? -0.4 : 0.4, 0.01)
     for (const { x, y, width, height } of [a, b]) assert.ok(x >= 0 && y >= 0 && x + width <= 1920.001 && y + height <= 1080.001)
   }
+})
+
+test('a sway to the beat is less in a near shot, so that she does not go across it; as it is in the whole', () => {
+  const her = { ...FULL, leans: { bodyLean: [{ x: -550, y: 60 }, { x: 550, y: 60 }] as const } }
+  const sway = (start: number) => ({ row: 'her', part: 'body', kind: 'sway', start, duration: 3, repeat: 2, amount: 0.4 } as const)
+  const shots = [{ row: 'camera', kind: 'whole', start: 0, duration: 6 }, { row: 'camera', kind: 'close', start: 6, duration: 6 }] as const
+  const [far, coming, close, lean] = calmed([sway(1), sway(3.3), sway(6), { ...sway(6), kind: 'lean-left' }], film(1), her, shots)
+  // The one that has but its end in the near shot stays.
+  assert.deepEqual([far.amount, coming.amount, lean.amount], [0.4, 0.4, 0.4])
+  const across = close.amount! * 1100 * 1080 / 4067 * framingsOf(film(1), her).close! / 1920
+  assert.ok(across > 0.06 && across <= 0.08, `${across}`)
+  const [loud, quiet] = calmed([sway(6), { ...sway(9), amount: 0.2 }], film(1), her, shots)
+  near(loud.amount! / quiet.amount!, 2, 0.05)
+  // One of whom it is not known how far she goes sways as asked.
+  assert.equal(calmed([sway(6)], film(1), FULL, shots)[0].amount, 0.4)
 })
 
 test('a near shot goes after her head as she leans, slowly and no further than she goes in the whole', () => {

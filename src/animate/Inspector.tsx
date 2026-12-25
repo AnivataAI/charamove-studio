@@ -5,6 +5,7 @@ import type { ReactNode } from 'react'
 import type { IconName } from '../Icon'
 import type { Bench, BenchState } from './bench'
 import type { Step } from './commands'
+import type { BeatFix } from './pulse'
 import type { Ease, Film, Part, Segment, Side } from './document'
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { Button, Field, IconButton, NumberInput, Segments, Slider } from '../controls'
@@ -21,6 +22,7 @@ import { endOf, KINDS, PARTS, SHORTEST } from './document'
 import { MOUTH_SHAPES } from './mouthShapes'
 import { MoveIcon } from './MoveIcon'
 import { loops } from './loop'
+import { BEAT_FIXES, mendable, perMinute, usualGap } from './pulse'
 import { ARM_TIME, fadesOf, swings } from './sample'
 import { Seconds } from './Seconds'
 import { around } from './shots'
@@ -59,7 +61,7 @@ export function Inspector({ bench, state, film, chosen, onChoose, onCaptions, on
   return (
     <aside className="panel film-panel" aria-label={chosen ? words.segment : words.panel}>
       {chosen
-        ? <Chosen key={chosen.id} bench={bench} state={state} film={film} segment={chosen} act={act} onChoose={onChoose} />
+        ? <Chosen key={chosen.id} bench={bench} state={state} film={film} segment={chosen} act={act} onChoose={onChoose} onError={onError} />
         : (
             <div className="panel-body">
               <Segments name={words.panel} value={shown} choices={[{ value: 'moves', name: words.moves }, ...(film.action ? [] : [{ value: 'shots' as const, name: words.shots }, { value: 'captions' as const, name: words.captions }]), { value: 'picture', name: words.film }]} onPick={setTab} />
@@ -121,7 +123,7 @@ function Moves({ bench, state, film, act, onChoose }: { bench: Bench, state: Ben
   )
 }
 
-function Chosen({ bench, state, film, segment, act, onChoose }: { bench: Bench, state: BenchState, film: Film, segment: Segment, act: Act, onChoose: (id: string | null) => void }) {
+function Chosen({ bench, state, film, segment, act, onChoose, onError }: { bench: Bench, state: BenchState, film: Film, segment: Segment, act: Act, onChoose: (id: string | null) => void, onError: (error: unknown) => void }) {
   const { row, part, kind } = segment
   const set = (change: Partial<Omit<Segment, 'id' | 'source'>>, name: string) => {
     const key = `${segment.id} ${name}`
@@ -189,6 +191,7 @@ function Chosen({ bench, state, film, segment, act, onChoose }: { bench: Bench, 
           <Seconds name={words.fadeIn} value={into} min={0} max={10} onChange={fadeIn => set({ fadeIn }, 'fadeIn')} />
           <Seconds name={words.fadeOut} value={out} min={0} max={10} onChange={fadeOut => set({ fadeOut }, 'fadeOut')} />
         </div>
+        {kind === 'backing' && <BeatSettings bench={bench} state={state} film={film} media={segment.media!} onError={onError} />}
       </>
     )
   }
@@ -227,6 +230,21 @@ function Chosen({ bench, state, film, segment, act, onChoose }: { bench: Bench, 
         <Button wide command="remove" tipAt="above" tip={words.remove} onClick={drop}>{words.remove}</Button>
       </footer>
     </>
+  )
+}
+
+/** The beats that were heard in the music, and what puts them right where they are not. */
+function BeatSettings({ bench, state, film, media, onError }: { bench: Bench, state: BenchState, film: Film, media: string, onError: (error: unknown) => void }) {
+  const { beats } = film.media[media]
+  if (!beats) return <Field name={words.beats}>{beats === null ? <p className="hint">{words.noBeats}</p> : <Button busy={state.hearing} onClick={() => bench.findBeats().catch(onError)}>{words.findBeats}</Button>}</Field>
+  const mend = (fix: BeatFix) => void bench.mendBeats(media, fix).catch(onError)
+  return (
+    <Field name={words.beats} aside={words.perMinute(perMinute(usualGap(beats)))}>
+      <Segments name={words.inBar} value={String(beats.bar)} choices={[3, 4].map(bar => ({ value: String(bar), name: words.barOf(bar) }))} onPick={bar => bar !== String(beats.bar) && !state.hearing && mend(bar === '3' ? 'three' : 'four')} />
+      <div className="pair">
+        {BEAT_FIXES.filter(fix => fix !== 'three' && fix !== 'four').map(fix => <Button key={fix} wide disabled={state.hearing || !mendable(beats, fix)} tip={words.mendsHow[fix]} tipAt="above" onClick={() => mend(fix)}>{words.mends[fix]}</Button>)}
+      </div>
+    </Field>
   )
 }
 

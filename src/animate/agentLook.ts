@@ -8,7 +8,7 @@ import { breathe } from '../breathe.ts'
 import type { Found, Stood } from './checking.ts'
 import { laidOn } from './captions.ts'
 import { highAt, placeOf, viewAt } from './camera.ts'
-import { captionsWrong, cutOff, endsAt, faceSeen, jumps, mouthAgainst, seam, shotsWrong, SIDE, stiff, unlike } from './checking.ts'
+import { captionsWrong, cutOff, endsAt, faceSeen, jumps, mouthAgainst, offBeat, seam, shotsWrong, SIDE, stiff, unlike } from './checking.ts'
 import { compose } from './compose.ts'
 import { framesOf } from './exportFrames.ts'
 import { loops } from './loop.ts'
@@ -227,7 +227,7 @@ export class Looker {
         }
       }
       const loud = voiceOver(film, bench.sounds)
-      const found = [...jumps(film, stood), ...(loud ? stiff(film, from, to, loud) : []), ...mouthAgainst(stood, loud), ...cutOff(film, still, cut), ...captionsWrong(film, from, to, segment => laidOn(small, film, segment), time => faceSeen(film, time, run)), ...shotsWrong(film, from, to, run)]
+      const found = [...jumps(film, stood), ...(loud ? stiff(film, from, to, loud) : []), ...mouthAgainst(stood, loud), ...cutOff(film, still, cut), ...captionsWrong(film, from, to, segment => laidOn(small, film, segment), time => faceSeen(film, time, run)), ...shotsWrong(film, from, to, run), ...offBeat(film, from, to)]
       if (loops(film) && from === 0 && to >= film.seconds) {
         // Its first pictures and its last, as they are exported.
         run.setFilm(film)

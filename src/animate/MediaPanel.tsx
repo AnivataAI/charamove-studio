@@ -17,6 +17,7 @@ import { nameOf } from '../site'
 import { ReadyActions } from './ActionPanel'
 import { words } from './copy'
 import { readingsOf } from './hearing'
+import { perMinute, pulseOf, usualGap } from './pulse'
 import { BLANK } from './readyActions'
 import { languageOf, linesOf } from './speech'
 
@@ -158,11 +159,12 @@ function Made({ host, bench, state, film, known, taking, onPut, onFigure, onDraf
   const choosing = picking || film.figure === null
   const drafted = film.segments.some(({ row, source }) => row === 'her' && source === 'auto')
   const voice = film.segments.find(({ kind }) => kind === 'voice')
+  const pulse = pulseOf(film)
   const settings = film.draft ?? { lively: 1, take: 0 }
   /** An AI may have asked for something between. */
   const level = String(LIVELY.reduce((near, each) => (Math.abs(each - settings.lively) < Math.abs(near - settings.lively) ? each : near)))
   /** Nothing to move her by, or it is being listened to. */
-  const waits = state.hearing || (!voice && !film.words)
+  const waits = state.hearing || (!voice && !film.words && !pulse)
   const missing = (segment: Segment | undefined) => segment?.media !== undefined && state.missing.includes(segment.media)
   const sound = (role: 'voice' | 'backing'): ReactNode => {
     const segment = film.segments.find(({ kind }) => kind === role)
@@ -178,6 +180,9 @@ function Made({ host, bench, state, film, known, taking, onPut, onFigure, onDraf
               </div>
             )
           : <p className="hint">{words[`${role}How`]}</p>}
+        {role === 'backing' && media && !missing(segment) && (media.beats
+          ? <p className="hint">{words.perMinute(perMinute(usualGap(media.beats)))}</p>
+          : media.beats === null ? <p className="hint">{words.noBeats}</p> : <Button busy={state.hearing} onClick={() => bench.findBeats().catch(onError)}>{words.findBeats}</Button>)}
       </Field>
     )
   }
@@ -208,7 +213,7 @@ function Made({ host, bench, state, film, known, taking, onPut, onFigure, onDraf
             <Segments name={words.lively} value={level} choices={LIVELY.map(each => ({ value: String(each), name: words.livelies[each], disabled: waits }))} onPick={each => { if (Number(each) !== settings.lively) onDraft({ ...settings, lively: Number(each) }) }} />
           </>
         )}
-        <Button main={!drafted && film.figure !== null && voice !== undefined} busy={state.hearing} disabled={waits} tip={words.draftHow} tipAt="start" onClick={() => onDraft(drafted ? { ...settings, take: settings.take + 1 } : settings)}>{state.hearing ? words.fitting : drafted ? words.another : words.draft}</Button>
+        <Button main={!drafted && film.figure !== null && (voice !== undefined || pulse !== null)} busy={state.hearing} disabled={waits} tip={words.draftHow} tipAt="start" onClick={() => onDraft(drafted ? { ...settings, take: settings.take + 1 } : settings)}>{state.hearing ? words.fitting : drafted ? words.another : words.draft}</Button>
       </div>
       {sound('backing')}
       <Field name={words.picture} aside={<Link name={words.addPicture} onClick={() => onPut('picture')}>{words.put}</Link>}><p className="hint">{words.pictureHow}</p></Field>

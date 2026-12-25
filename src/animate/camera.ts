@@ -4,6 +4,7 @@
 // they stay where they are in the frame. A near shot goes slowly after her head as she leans, so far that she goes no
 // further across the frame than she does in the whole picture.
 
+import type { Asked } from './commands.ts'
 import type { Film, Move, Segment } from './document.ts'
 import { endOf, FRAMINGS } from './document.ts'
 import { momentOf } from './sample.ts'
@@ -181,6 +182,26 @@ function during(film: Film, her: Drawn, shot: Segment, share: number): Box {
   const by = goneAfter(film, shot, shot.start + share * shot.duration, her)
   const at = middle(box)
   return boxAt(film, zoom, { x: at.x + by.x * (1 - 1 / zoom), y: at.y + by.y * (1 - 1 / zoom) })
+}
+
+/** Swaying to a beat she goes to and fro too fast for a shot to go after her: her face goes so far across at most, by the frame's longer side. */
+const ACROSS = 0.08
+/** Seen in a shot for less than this (s), a sway only comes or goes there. */
+const GLIMPSE = 0.5
+
+/** Her moves, with the sways in a near one of `shots` so much less that the farthest of them does not swing her across it; what was farther than another still is. */
+export function calmed<T extends Asked>(hers: readonly T[], film: Film, her: Drawn, shots: readonly Asked[]): T[] {
+  const [left, right] = her.leans?.bodyLean ?? [{ x: 0 }, { x: 0 }]
+  const swing = (Math.abs(left.x) + Math.abs(right.x)) * film.stand.size * film.frame.height / her.size.height
+  const farthest = Math.max(...hers.map(({ kind, amount = 0 }) => (kind === 'sway' ? amount : 0)))
+  const until = ({ start, duration }: Asked) => start + duration
+  return hers.map((each) => {
+    if (each.kind !== 'sway' || swing === 0) return each
+    const seen = shots.filter(shot => Math.min(until(each), until(shot)) - Math.max(each.start, shot.start) > GLIMPSE)
+    const zoom = Math.max(1, ...seen.flatMap(shot => [0, 1].map(share => film.frame.width / moved(film, her, shot as Segment, share).width)))
+    const most = ACROSS * Math.max(film.frame.width, film.frame.height) / (swing * zoom)
+    return farthest > most ? { ...each, amount: Math.max(0.01, Math.floor((each.amount ?? 0) * most / farthest * 1000) / 1000) } : each
+  })
 }
 
 /** What it is of by its own move alone. */

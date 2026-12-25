@@ -7,6 +7,7 @@ import type { Playback } from '../edits.ts'
 import type { Asked, Step } from './commands.ts'
 import type { ReadyAction } from './readyActions.ts'
 import type { By } from './filmStore.ts'
+import type { Beats } from './beats.ts'
 import type { Film, Media } from './document.ts'
 import { current } from '../host.ts'
 import { gesturesOf } from '../looking.ts'
@@ -23,8 +24,9 @@ import { draft } from './draft.ts'
 import { Hearing, saidOf } from './hearing.ts'
 import { captionsAmong, captionsOf } from './captions.ts'
 import { mouthByTimes } from './mouth.ts'
+import { pulseOf, withMusic, type BeatFix } from './pulse.ts'
 import { roomFor } from './room.ts'
-import { framingsOf, shotsOf } from './camera.ts'
+import { calmed, framingsOf, shotsOf } from './camera.ts'
 import { draftShots, shotsAmong } from './shots.ts'
 import { timedOf } from './speech.ts'
 import { Transport } from './sounds.ts'
@@ -63,7 +65,7 @@ export interface Ready {
 }
 
 /** What fitting came to: mouth shapes, captions and shots there are; whether it went by the words. */
-export interface Fitted { mouth: number, byWords: boolean, captions: number, shots: number }
+export interface Fitted { mouth: number, byWords: boolean, captions: number, shots: number, /** There is no voice: it went by the music alone. */ musicOnly: boolean }
 
 export interface Exporting {
   share: number
@@ -85,10 +87,12 @@ export interface BenchState {
   /** The voice is being listened to. */
   hearing: boolean
   exporting: Exporting | null
+  /** The beats are clicked while it plays. */
+  ticking: boolean
 }
 
 export class Bench {
-  state: BenchState = { films: [], store: null, her: null, loading: false, missing: [], playing: false, readying: false, hearing: false, exporting: null }
+  state: BenchState = { films: [], store: null, her: null, loading: false, missing: [], playing: false, readying: false, hearing: false, exporting: null, ticking: false }
   readonly sounds = new Map<string, AudioBuffer>()
   readonly pictures = new Map<string, ImageBitmap>()
   readonly transport = new Transport()
@@ -394,6 +398,48 @@ export class Bench {
     await this.loaded()
   }
 
+  /** The beats of `sound`; null where there are none to be sure of. */
+  private listened(sound: AudioBuffer): Promise<Beats | null> {
+    this.fits += 1
+    this.put({ hearing: true })
+    return this.hearing.beatsOf(sound).finally(() => {
+      this.fits -= 1
+      this.put({ hearing: this.fits > 0 })
+    })
+  }
+
+  /** What makes the beats known of music in the film that was not listened to yet: one put in before there was this. */
+  private async beatSteps(film: Film): Promise<Step[]> {
+    const ids = [...new Set(film.segments.filter(({ kind }) => kind === 'backing').map(({ media }) => media!))].filter(id => film.media[id].beats === undefined && this.sounds.has(id))
+    return Promise.all(ids.map(async id => ({ do: 'media' as const, id, media: { ...film.media[id], beats: await this.listened(this.sounds.get(id)!) } })))
+  }
+
+  /** Looks for the beats of the film's music, where that was not done; gives whether there are any. */
+  async findBeats(): Promise<boolean> {
+    const { store } = this.state
+    if (!store) throw new Error('no film is open')
+    await this.loadMedia()
+    const steps = await this.beatSteps(store.film)
+    if (this.state.store !== store) throw new Error('the film was closed')
+    if (steps.length > 0) this.perform(steps, 'beats')
+    return pulseOf(store.film) !== null
+  }
+
+  /** Puts the beats of `media` right. What was drafted by them goes by them as they are then, all in one step; the words stay. */
+  async mendBeats(media: string, fix: BeatFix): Promise<void> {
+    const { film } = this
+    if (!film) return
+    const first: Step[] = [{ do: 'beats', media, fix }]
+    if (film.segments.some(({ row, source, locked }) => row === 'her' && source === 'auto' && !locked)) await this.fit({ whole: true, mouth: false, captions: false, first })
+    else this.perform(first, 'beats')
+  }
+
+  /** Clicks the beats while it plays, or no more. */
+  tickBeats(on: boolean): void {
+    this.put({ ticking: on })
+    if (this.state.playing) this.seek(this.tick())
+  }
+
   /**
    * Takes a file in and puts it on the timeline: a sound as the voice or what goes with it, in place of the one
    * there; a picture behind her from where the film is looked at. The film is made as long as what is heard.
@@ -406,6 +452,9 @@ export class Bench {
     const loaded = await this.decode(kept).catch(() => { throw new Error(kept.kind === 'sound' ? 'not-a-sound' : 'not-a-picture') })
     if (this.state.store !== store) throw new Error('the film was closed')
     if (loaded instanceof AudioBuffer && loaded.duration > LONGEST) throw new Error('too-long')
+    const known = Object.values(store.film.media).find(({ hash }) => hash === kept.hash)
+    const beats = role === 'backing' && known?.beats === undefined ? await this.listened(loaded as AudioBuffer).catch(() => undefined) : known?.beats
+    if (this.state.store !== store) throw new Error('the film was closed')
     const { film } = store
     const had = Object.entries(film.media).find(([, media]) => media.hash === kept.hash)?.[0]
     let number = Object.keys(film.media).length + 1
@@ -413,11 +462,11 @@ export class Bench {
     const id = had ?? `m${number}`
     this.named.add(id)
     const sound = loaded instanceof AudioBuffer ? loaded : null
-    const media: Media = { ...kept, ...(sound ? { seconds: Math.round(sound.duration * 1000) / 1000 } : { width: (loaded as ImageBitmap).width, height: (loaded as ImageBitmap).height }) }
+    const media: Media = { ...kept, ...(sound ? { seconds: Math.round(sound.duration * 1000) / 1000 } : { width: (loaded as ImageBitmap).width, height: (loaded as ImageBitmap).height }), ...(beats === undefined ? {} : { beats }) }
     if (sound) this.sounds.set(id, sound)
     else this.pictures.set(id, loaded as ImageBitmap)
     if (this.state.missing.includes(id)) this.put({ missing: this.state.missing.filter(each => each !== id) })
-    const steps: Step[] = had ? [] : [{ do: 'media', id, media }]
+    const steps: Step[] = had && known?.beats === beats ? [] : [{ do: 'media', id, media }]
     if (role === 'picture') {
       const now = Math.max(0, Math.min(at ?? this.time, film.seconds - 0.1))
       const after = film.segments.filter(({ row, start }) => row === 'backdrop' && start > now + 0.05).map(({ start }) => start)
@@ -463,7 +512,9 @@ export class Bench {
       }
     }
     if (this.state.readying) this.put({ readying: false })
-    await this.transport.play(film, this.sounds, this.time)
+    const ticks = this.state.ticking ? pulseOf(film) : null
+    const opens = new Set(ticks?.bars.map(({ start }) => start))
+    await this.transport.play(film, this.sounds, this.time, ticks?.beats.map(time => ({ time, opens: opens.has(time) })))
     if (turn !== this.turn) this.transport.stop()
   }
   private turn = 0
@@ -506,14 +557,15 @@ export class Bench {
 
   /**
    * Fits the mouth to the voice and the words, and with `whole` makes the first draft of all she does too. What was
-   * locked or placed by hand stays. `settings`: how the draft is made from now on. `read`: nothing is done when
+   * locked or placed by hand stays. `settings`: how the draft is made from now on. `first`: done before it, in the same step. `read`: nothing is done when
    * others changed the film since. One at a time: asked for while another goes on, it is done after it, for the words
    * there are then. Gives how many mouth shapes there are, whether it went by the words or by the sound alone, and
    * how many captions there are, where they were made: `captions` true for them too, false for none; left out, a film that never had any
    * gets them, and one that has them gets them again. `shots` likewise; left out, they are made with a whole draft,
-   * unless all were taken out before. A film that is to have none keeps to it.
+   * unless all were taken out before. A film that is to have none keeps to it. With music whose beats are found, she
+   * and the shots go by them too; with that alone, by nothing else.
    */
-  fit(ask: { whole: boolean, mouth?: boolean, captions?: boolean, shots?: boolean, settings?: Film['draft'], by?: By, read?: number, from?: number, to?: number }): Promise<Fitted> {
+  fit(ask: { whole: boolean, mouth?: boolean, captions?: boolean, shots?: boolean, settings?: Film['draft'], first?: readonly Step[], by?: By, read?: number, from?: number, to?: number }): Promise<Fitted> {
     const { store } = this.state
     if (!store) return Promise.reject(new Error('no film is open'))
     this.fits += 1
@@ -528,7 +580,7 @@ export class Bench {
   private fitted: Promise<unknown> = Promise.resolve()
   private fits = 0
 
-  private async fitNow(store: FilmStore, { whole, mouth = true, captions, shots, settings: wanted, by = HAND, read, from, to }: Parameters<Bench['fit']>[0]): Promise<Fitted> {
+  private async fitNow(store: FilmStore, { whole, mouth = true, captions, shots, settings: wanted, first = [], by = HAND, read, from, to }: Parameters<Bench['fit']>[0]): Promise<Fitted> {
     const go = () => {
       if (this.state.store !== store) throw new Error('the film was closed')
       refuseCut(by.signal)
@@ -537,18 +589,24 @@ export class Bench {
     go()
     await this.loadMedia()
     const { film } = store
+    const heard = [...(whole || shots ? await this.beatSteps(film).catch(() => []) : []), ...first]
     const words = film.words && film.words.text.trim() !== '' ? await saidOf(this.host, film.words) : null
     const byWords = words !== null && words.said.some(({ sound }) => sound !== '_')
     const told = await this.hearing.hear(film, this.sounds, { said: byWords ? words.said : null, lines: words?.lines ?? [], mouth, captions: captions ?? true })
     const timed = words?.lines.some(({ at }) => at !== undefined) ?? false
-    if (!told && !timed) throw new Error(film.segments.some(({ kind }) => kind === 'backing') ? 'backing-only' : 'no-voice')
-    const { mouth: row, lines } = told ?? mouthByTimes(words!.said, words!.lines, film.seconds)
-    const spoken = told ? told.phrases : timedOf(words!.lines, film.seconds).map(({ at, until }) => ({ start: at, end: Math.min(until, at + LINE) - 0.2, loud: 0 })).filter(({ start, end }) => end > start)
     go()
     const now = store.film
-    const steps: Step[] = []
+    const pulse = pulseOf(done(now, heard, 'auto'))
+    const musicOnly = !told && !timed
+    // One that cannot be read is no film without a voice: what was made by it stays.
+    if (musicOnly && film.segments.some(({ kind, media }) => kind === 'voice' && this.state.missing.includes(media!))) throw new Error('media-lost')
+    if (musicOnly && !(pulse && (whole || shots))) throw new Error(film.segments.some(({ kind }) => kind === 'backing') ? 'backing-only' : 'no-voice')
+    const { mouth: row, lines } = told ?? (musicOnly ? { mouth: [], lines: [] } : mouthByTimes(words!.said, words!.lines, film.seconds))
+    const said = told ? told.phrases : musicOnly ? [] : timedOf(words!.lines, film.seconds).map(({ at, until }) => ({ start: at, end: Math.min(until, at + LINE) - 0.2, loud: 0 })).filter(({ start, end }) => end > start)
+    const spoken = pulse ? withMusic(said, pulse, now.seconds) : said
+    const steps: Step[] = [...heard]
     const range = { ...(from === undefined ? {} : { from }), ...(to === undefined ? {} : { to }) }
-    if (mouth) {
+    if (mouth && !musicOnly) {
       // Where a shape was put by hand there is no room for another.
       const own = now.segments.filter(each => each.row === 'mouth' && (each.locked || each.source !== 'auto'))
       const free = row.filter(each => own.every(other => each.start + each.duration <= other.start + 0.01 || each.start >= endOf(other) - 0.01))
@@ -556,35 +614,41 @@ export class Bench {
     }
     const had = now.segments.some(({ row }) => row === 'caption')
     const makes = captions ?? (had || (!now.captions?.out && words !== null))
-    if (makes) {
+    if (makes && !musicOnly) {
       const free = captionsAmong(captionsOf(words?.lines ?? [], lines, now.seconds), now.segments, from, to)
       if (had || free.length > 0) steps.push({ do: 'redo', rows: ['caption'], segments: free, ...range, all: true })
     }
     const settings = wanted ?? now.draft ?? { lively: 1, take: 0 }
     const seed = now.seed + settings.take * 7919
+    let drafted: readonly Asked[] | null = null
+    let shown: readonly Asked[] = shotsOf(now)
     let hers: readonly Asked[] = now.segments.filter(({ row }) => row === 'her')
     if (whole) {
       if (wanted) steps.push({ do: 'film', set: { draft: wanted } })
       const gestures = this.state.her?.gestures ?? { L: [], R: [] }
       const own = now.segments.filter(each => each.row === 'her' && (each.locked || each.source !== 'auto'))
-      const all = draft(spoken, { seconds: now.seconds, seed, lively: settings.lively, gestures })
+      const all = draft(spoken, { seconds: now.seconds, seed, lively: settings.lively, gestures, pulse })
       // Nor over what was put there: the same part of her does one thing at a time.
       const free = all.filter(each => own.every(other => other.part !== each.part || each.start + each.duration <= other.start || each.start >= endOf(other)))
-      steps.push({ do: 'redo', rows: ['her'], segments: free, ...range })
+      drafted = free
       hers = [...own, ...free]
     }
     const { her } = this.state
     if ((shots ?? (whole && !now.noShots)) && her) {
       const all = draftShots(spoken, {
         seconds: now.seconds, seed, lively: settings.lively, framings: framingsOf(now, her.run), wide: now.frame.width > now.frame.height * 1.3,
+        pulse,
         hands: hers.filter(({ part }) => part === 'gesture').map(({ start, duration }) => ({ start, end: start + duration })),
       })
-      steps.push({ do: 'redo', rows: ['camera'], segments: shotsAmong(all, now, from, to), ...range, all: true })
+      const free = shotsAmong(all, now, from, to)
+      steps.push({ do: 'redo', rows: ['camera'], segments: free, ...range, all: true })
+      shown = [...shotsOf(now).filter(({ locked, source, start }) => locked || source !== 'auto' || start < (from ?? 0) || start >= (to ?? Infinity)), ...free]
     }
+    if (drafted) steps.push({ do: 'redo', rows: ['her'], segments: pulse && her ? calmed(drafted, now, her.run, shown) : drafted, ...range })
     // Said, so that one that got none is not taken for one drafted before there were shots.
     if (whole && shotsOf(now).length === 0 && !now.noShots) steps.push({ do: 'film', set: { noShots: shots === false } })
-    this.perform(steps, whole ? 'draft' : mouth ? 'mouth' : shots ? 'shots' : 'captions', { by, auto: true })
-    return { mouth: row.length, byWords, shots: shotsOf(store.film).length, captions: makes ? store.film.segments.filter(({ row }) => row === 'caption').length : 0 }
+    this.perform(steps, first.length > 0 ? 'beats' : whole ? 'draft' : mouth ? 'mouth' : shots ? 'shots' : 'captions', { by, auto: true })
+    return { mouth: row.length, byWords, musicOnly, shots: shotsOf(store.film).length, captions: makes ? store.film.segments.filter(({ row }) => row === 'caption').length : 0 }
   }
 
   /** Writes the film as an MP4 in `dir`, an action as a folder of its frames there; gives where. Aborting `signal` stops it, as its own `stop` does. */

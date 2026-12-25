@@ -2,7 +2,7 @@ import type { Film, Segment } from './document.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { newFilm, readFilm, wrongWith } from './document.ts'
-import { blinksIn, momentOf, peakOf } from './sample.ts'
+import { blinksIn, momentOf, peakOf, SWING_LEADS } from './sample.ts'
 
 let ids = 0
 const seg = (over: Partial<Segment>): Segment => ({ id: `t${++ids}`, row: 'her', part: 'head', kind: 'turn-left', start: 1, duration: 2, amount: 1, source: 'hand', ...over })
@@ -33,7 +33,8 @@ test('parts go on at once; a nod is lowest at its peak', () => {
   const nod = seg({ kind: 'nod', amount: 0.5, start: 1, duration: 1, peak: 0.3, fadeIn: 0.01, fadeOut: 0.01 })
   const f = film(nod, seg({ part: 'face', kind: 'smile', amount: 1 }))
   const lowest = [...Array(100).keys()].map(i => 1 + i / 100).reduce((a, b) => (at(f, a).headPitch <= at(f, b).headPitch ? a : b))
-  near(lowest + 0.05, peakOf(nod), 0.03)
+  // Asked for as much earlier as the player is late.
+  near(lowest + 0.05 + SWING_LEADS.head!, peakOf(nod), 0.03)
   assert.ok(at(f, 2).eyeSmile > 0.8)
 })
 

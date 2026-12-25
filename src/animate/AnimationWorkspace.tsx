@@ -29,6 +29,7 @@ import { endOf, SHORTEST } from './document'
 import { FilmStage } from './FilmStage'
 import { Inspector } from './Inspector'
 import { Figures, MediaPanel, untitled } from './MediaPanel'
+import { perMinute, pulseOf } from './pulse'
 import { BLANK, IDLE } from './readyActions'
 import { around } from './shots'
 import { Timeline } from './Timeline'
@@ -151,8 +152,8 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
   const addCaption = () => act(() => setChosen(bench.addCaption(words.newCaption)))
   const draft = async (settings = film?.draft) => {
     try {
-      const { byWords } = await bench.fit({ whole: true, settings })
-      say(byWords ? words.drafted : `${words.drafted}${words.heardOnly}`, true)
+      const { byWords, musicOnly } = await bench.fit({ whole: true, settings })
+      say(musicOnly ? words.draftedMusic : byWords ? words.drafted : `${words.drafted}${words.heardOnly}`, true)
     } catch (error) {
       fail(error)
     }
@@ -166,6 +167,8 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
     try {
       await bench.addMedia(path, role)
       if (role === 'voice') await begin()
+      const pulse = role === 'backing' && bench.film ? pulseOf(bench.film) : null
+      if (pulse) say(words.heardBeats(perMinute(pulse.each), bench.film!.segments.some(({ row, source }) => row === 'her' && source === 'auto')), true)
     } catch (error) {
       fail(error)
     }
