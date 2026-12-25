@@ -7,19 +7,19 @@
 /* Not over her face. */
 .film-area .preparing { top: auto; bottom: 16px; translate: -50%; }
 .stage:has(> .stage-foot) .preparing { bottom: 76px; }
-.film-canvas { display: block; border-radius: 4px; box-shadow: 0 0 0 1px var(--halo), 0 1px 3px var(--shade); }
+.film-canvas { display: block; border-radius: 10px; box-shadow: 0 0 0 1px var(--halo); }
 /* On nothing: squares that say so. */
 .film-canvas.clear { background: repeating-conic-gradient(var(--well) 0 25%, var(--panel) 0 50%) 0 0 / 20px 20px; }
 .film-canvas.hers { cursor: move; }
 /* Before there is a film to look at: whose it is, and then her voice. */
 .choose-her { display: flex; flex-direction: column; align-items: center; gap: 8px; max-height: 100%; min-height: 0; text-align: center; }
-.choose-her h2 { font-size: 20px; line-height: 1.35; }
+.choose-her h2 { font-size: 24px; line-height: 1.35; }
 .choose-her .choices { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; max-width: 640px; min-height: 0; margin-top: 12px; overflow: auto; }
 .choose-her .row { flex-direction: column; gap: 6px; width: 120px; padding: 8px 6px; text-align: center; }
 .choose-her .portrait { width: 84px; height: 112px; }
 .choose-her .name { max-width: 100%; font-size: 13px; }
 .portrait:has(> svg) { display: grid; place-items: center; color: var(--tick); }
-.next { display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 16px; font-size: 13px; }
+.next { display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 20px; border-radius: 24px; font-size: 13px; }
 .top .going { font-variant-numeric: tabular-nums; }
 
 /* What it is made of */
@@ -47,7 +47,7 @@
 /* The ready actions, group by group */
 .ready { display: flex; flex-direction: column; gap: 4px; }
 .ready + .ready { margin-top: 8px; }
-:lang(en) .ready > .moves:not(.plain):not(:has(.around)) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+:lang(en) :is(.ready > .moves:not(.plain):not(:has(.around)), .moves.hands) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .ready > span { font-size: 12px; color: var(--dim); }
 
 /* What goes to the game with an action */
@@ -59,6 +59,7 @@
 .film-panel > header svg { color: var(--dim); }
 .film-panel h2 { flex: 1; margin: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .film-panel .slider { --slider-name: 42px; }
+:lang(en) .film-panel .slider { --slider-name: 48px; }
 .film-panel .slider.bare { display: block; height: auto; }
 .film-panel .slider.bare .slider { --slider-name: 0px; gap: 0; }
 .film-panel .slider.bare .slider > span:first-child { overflow: hidden; white-space: nowrap; }
@@ -67,17 +68,17 @@
 .part-tabs .look em { white-space: nowrap; }
 .moves { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px 4px; }
 .moves .around { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px 4px; }
-.moves button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-width: 0; height: 46px; padding: 0 2px; border: 0; border-radius: 8px; background: transparent; transition: background-color 0.12s; }
+.moves button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-width: 0; height: 46px; padding: 0; border: 0; border-radius: 12px; background: transparent; transition: background-color 0.12s; }
 .moves button svg { color: var(--dim); }
 .moves button:hover { background: var(--hover); }
 .moves button:active { background: var(--press); }
 .moves button[aria-pressed="true"] { background: var(--tint); }
 .moves button:is(:hover, [aria-pressed="true"]) svg { color: var(--ink); }
 .moves em { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-style: normal; font-size: 12px; line-height: 14px; }
-.moves.plain { gap: 2px; padding: 2px; border-radius: 8px; background: var(--well); }
-.moves.plain button { height: 28px; border-radius: 6px; color: var(--dim); }
+.moves.plain { gap: 2px; padding: 2px; border-radius: 16px; background: var(--well); }
+.moves.plain button { height: 28px; border-radius: 14px; color: var(--dim); }
 .moves.plain em { font-size: 13px; }
-.moves.plain button[aria-pressed="true"] { background: var(--raised); color: var(--ink); font-weight: 600; box-shadow: 0 0 0 1px var(--lift), 0 1px 2px var(--shade); }
+.moves.plain button[aria-pressed="true"] { background: var(--picked); color: var(--ink); font-weight: 700; }
 /* What a light looks like, near enough to tell it by. */
 .light-dot { flex: none; display: block; border-radius: 50%; background: var(--glow, #c9c9c9); box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.14); }
 .light-dot.site { --glow: radial-gradient(circle at 50% 60%, #8d8d8d 45%, #e6e6e6 75%); }

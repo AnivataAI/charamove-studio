@@ -89,7 +89,7 @@ function Kinds({ part, kinds, value, disabled, onPick }: { part: Part | undefine
   )
   const around = part === 'head' ? AROUND : []
   return (
-    <div className={part ? 'moves' : 'moves plain'} role="toolbar" aria-label={words.what}>
+    <div className={part === 'gesture' ? 'moves hands' : part ? 'moves' : 'moves plain'} role="toolbar" aria-label={words.what}>
       {around.length > 0 && <div className="around">{around.map(kind => (kind ? one(kind) : <i key="middle" />))}</div>}
       {kinds.filter(kind => !around.includes(kind)).map(one)}
     </div>

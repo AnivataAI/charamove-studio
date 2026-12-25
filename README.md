@@ -54,7 +54,7 @@ Nothing needs an account, and only a connected site needs the network.
 
 The first build of the shell downloads the Japanese dictionary it carries.
 
-Parts by others, besides the frameworks: Mediabunny (MPL-2.0), pinyin-pro (MIT), the CMU Pronouncing Dictionary (its own BSD-like licence; packed under ISC), jpreprocess with the NAIST Japanese dictionary (BSD-3-Clause). Their notices have to go along when the app is given to others.
+Parts by others, besides the frameworks: Mediabunny (MPL-2.0), pinyin-pro (MIT), the CMU Pronouncing Dictionary (its own BSD-like licence; packed under ISC), jpreprocess with the NAIST Japanese dictionary (BSD-3-Clause), and the Anivata Sans font (OFL 1.1, its licence packed beside it in `public/fonts`). Their notices have to go along when the app is given to others.
 
 ### The old name
 
