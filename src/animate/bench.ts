@@ -376,8 +376,12 @@ export class Bench {
   async putFigure({ figure, stand, canvas }: Ready, more: { by?: By, read?: number } = {}): Promise<void> {
     this.failed = null
     const { film } = this
-    const place = film?.action ? { stand: WHOLE, frame: { ...film.frame, ...frameOf(canvas, film.frame.width) } } : { stand }
-    this.perform([{ do: 'film', set: { figure, ...(film?.figure?.key === figure.key ? {} : place) } }], 'figure', more)
+    const other = film?.figure?.key !== figure.key
+    const was = this.state.her?.run.size
+    // An action's frame is her canvas's shape, which another version of her may have otherwise.
+    const reshaped = film?.action && (other || (was && was.width * canvas.height !== was.height * canvas.width))
+    const frame = reshaped ? { frame: { ...film.frame, ...frameOf(canvas, film.frame.width) } } : {}
+    this.perform([{ do: 'film', set: { figure, ...(other ? { stand: film?.action ? WHOLE : stand } : {}), ...frame } }], 'figure', more)
     void this.loadFigure()
     await this.loaded()
   }
@@ -555,7 +559,10 @@ export class Bench {
       if (film.figure && her?.package === film.figure.package) run = await FigureRun.make(her.manifest, her.atlasUrl, film.stand.size * film.frame.height)
       else if (film.figure) throw new Error('figure-not-ready')
       const more = { host: this.host, film, dir, name, signal: stopping.signal, onProgress: (share: number) => this.put({ exporting: { share, stop } }) }
-      if (film.action && run) return await exportFrames({ ...more, run })
+      if (film.action) {
+        if (!run) throw new Error('figure-not-ready')
+        return await exportFrames({ ...more, run })
+      }
       return await exportFilm({ ...more, run, pictures: new Map(this.pictures), sounds: new Map(this.sounds) })
     } finally {
       signal?.removeEventListener('abort', stop)

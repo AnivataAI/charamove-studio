@@ -28,7 +28,7 @@ const NEAR = 0.25
 /** She has done nothing for long after so many seconds; what is less than so much is not seen. */
 const HELD = 8
 const SEEN = 0.08
-/** The voice is heard over the first share of its loudest and not under the second; it is so long before it matters. */
+/** The voice is heard over the first share of the loudest of it all, and not under the second; it is so long before it matters. */
 const [HEARD, SILENT] = [0.3, 0.04]
 const OFF = 0.45
 /** How far the mouth is open when it is seen to be, and when it is as good as shut. */
@@ -89,11 +89,10 @@ export function stiff(film: Film, from: number, to: number, loud: (time: number)
   return found
 }
 
-/** Where she is heard with her mouth shut, and where it is open with nothing heard. */
-export function mouthAgainst(stood: readonly Stood[], loud: (time: number) => number): Found[] {
-  const loudest = Math.max(...stood.map(({ time }) => loud(time)))
-  if (!(loudest > 0)) return []
-  const heard = stood.map(({ time }) => loud(time) / loudest)
+/** Where she is heard with her mouth shut, and where it is open with nothing heard. `loud`: the voice at a time, 0 to 1; null for no voice. */
+export function mouthAgainst(stood: readonly Stood[], loud: ((time: number) => number) | null): Found[] {
+  if (!loud) return []
+  const heard = stood.map(({ time }) => loud(time))
   const open = (at: Stood) => valueOf(at, 'jaw')
   return [
     ...runsOf(stood, OFF, (at, index) => heard[index] > HEARD && open(at) < SHUT).map(([from, to]): Found => ({ what: 'mouth_shut', part: 'mouth', from: round(from), to: round(to), how: 'The voice is heard and the mouth stays shut. Look whether the words are all there and read right (read_as), then fit_mouth from and to here.' })),

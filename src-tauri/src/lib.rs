@@ -233,8 +233,8 @@ async fn export_picture(library: Shared<'_>, request: tauri::ipc::Request<'_>) -
 }
 
 #[tauri::command]
-async fn begin_bundle_frames(library: Shared<'_>) -> Result<String, String> {
-    blocking(library.inner(), |library| library.begin_bundle_frames()).await
+async fn begin_bundle_frames(library: Shared<'_>, dir: Option<PathBuf>) -> Result<String, String> {
+    blocking(library.inner(), move |library| library.begin_bundle_frames(dir.as_deref())).await
 }
 
 #[tauri::command]

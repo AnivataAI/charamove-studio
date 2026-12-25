@@ -625,8 +625,16 @@ impl Library {
     }
 
     /// Starts a temporary staging directory under `bundle-frames/` for sequence frames recorded before bundling.
-    pub fn begin_bundle_frames(&self) -> Result<String, String> {
+    /// `target` is the folder they will go to: that they can is seen now, not once all are drawn.
+    pub fn begin_bundle_frames(&self, target: Option<&Path>) -> Result<String, String> {
         let session = unique();
+        if let Some(target) = target {
+            if !target.is_absolute() {
+                return Err("not a whole path".into());
+            }
+            let tried = target.join(format!(".{session}.partial"));
+            fs::create_dir(&tried).and_then(|()| fs::remove_dir(&tried)).map_err(|error| error.to_string())?;
+        }
         let dir = self.bundle_frames_dir(&session)?;
         fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
         Ok(session)
@@ -1501,7 +1509,7 @@ pub(crate) mod tests {
         assert_eq!(zip2, dest.join("Mira _ game 2.zip"));
 
         // Staged sequence frames export & cleanup.
-        let session = library.begin_bundle_frames().unwrap();
+        let session = library.begin_bundle_frames(None).unwrap();
         let frame_png = fs::read(dir1.join("figure/atlas.png")).unwrap();
         library.write_bundle_frame_file(&session, "idle/0000.png", &frame_png).unwrap();
         let index = serde_json::to_vec(&json!({
@@ -1514,11 +1522,17 @@ pub(crate) mod tests {
         assert!(!library.bundle_frames_dir(&session).unwrap().exists(), "staging dir is cleaned up");
 
         // By themselves: a folder of them, never one that is there.
+        assert!(library.begin_bundle_frames(Some(&home.path().join("nowhere"))).is_err());
+        assert!(library.begin_bundle_frames(Some(Path::new("here"))).is_err());
+        let there = fs::read_dir(&dest).unwrap().count();
+        let session = library.begin_bundle_frames(Some(&dest)).unwrap();
+        library.cleanup_bundle_frames(&session).unwrap();
+        assert_eq!(fs::read_dir(&dest).unwrap().count(), there);
         for expected in ["Talk", "Talk 2"] {
-            let session = library.begin_bundle_frames().unwrap();
+            let session = library.begin_bundle_frames(None).unwrap();
             library.write_bundle_frame_file(&session, "idle/0000.png", &frame_png).unwrap();
             assert!(library.export_frames(&session, &home.path().join("nowhere"), "Talk").is_err());
-            let session = library.begin_bundle_frames().unwrap();
+            let session = library.begin_bundle_frames(None).unwrap();
             library.write_bundle_frame_file(&session, "idle/0000.png", &frame_png).unwrap();
             library.write_bundle_frame_file(&session, "index.json", &index).unwrap();
             let out = library.export_frames(&session, &dest, "Talk").unwrap();
@@ -1528,7 +1542,7 @@ pub(crate) mod tests {
         }
 
         // Error with active staging session still removes staging dir and leaves destination clean.
-        let failing_session = library.begin_bundle_frames().unwrap();
+        let failing_session = library.begin_bundle_frames(None).unwrap();
         library.write_bundle_frame_file(&failing_session, "index.json", b"{}").unwrap();
         let empty_dest = home.path().join("empty_after_fail");
         fs::create_dir_all(&empty_dest).unwrap();
@@ -1537,7 +1551,7 @@ pub(crate) mod tests {
         assert_eq!(fs::read_dir(&empty_dest).unwrap().count(), 0);
 
         // Path traversal, Windows reserved names, closed sessions & idempotent cleanup.
-        let bad_session = library.begin_bundle_frames().unwrap();
+        let bad_session = library.begin_bundle_frames(None).unwrap();
         assert!(library.write_bundle_frame_file(&bad_session, "../escape.png", &frame_png).is_err());
         assert!(library.write_bundle_frame_file(&bad_session, "IDLE/0000.png", &frame_png).is_err());
         assert!(library.write_bundle_frame_file(&bad_session, "con/0000.png", &frame_png).is_err());

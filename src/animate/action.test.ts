@@ -9,7 +9,7 @@ import { BREATH, inBreaths, isClip, newFilm, readFilm } from './document.ts'
 import { framesOf } from './exportFrames.ts'
 import { around, once } from './loop.ts'
 import { frameOf, GROUPS, READY_ACTIONS, WHOLE } from './readyActions.ts'
-import { beginFrom, nextBy, startFor, stepOf } from './runUp.ts'
+import { beginFrom, nextBy, startFor, STEP, stepOf } from './runUp.ts'
 import { blinksIn, momentOf } from './sample.ts'
 
 let ids = 0
@@ -20,6 +20,8 @@ const from = (clip: string): Film => {
   return done(action(ready.loop, ready.seconds), ready.segments.map(segment => ({ do: 'add', segment })), 'auto')
 }
 const at = (film: Film, time: number) => momentOf(film, time).driver as unknown as Record<string, number>
+/** When she blinks in the `round`th time round, seconds from its beginning. */
+const blinksOf = (film: Film, round: number) => [...Array(stepOf(film.seconds)).keys()].filter(step => blinksIn(film, (step - 1) * STEP + round * film.seconds, step * STEP + round * film.seconds)).map(step => step * STEP)
 const alike = (a: Record<string, unknown>, b: Record<string, unknown>, how: string) => {
   for (const name of Object.keys(a)) {
     if (typeof a[name] === 'number') assert.ok(Math.abs((a[name] as number) - (b[name] as number)) < 1e-6, `${how}: ${name} ${a[name]} is not ${b[name]}`)
@@ -42,10 +44,16 @@ test('a loop is the same each time round, in what goes over its end too', () => 
 test('she blinks once in a loop, away from its ends', () => {
   const film = from('idle')
   for (const seed of [1, 2, 3, 77, 60000]) {
-    const blinks = [...Array(341).keys()].slice(1).filter(index => blinksIn({ ...film, seed }, (index - 1) / 100, index / 100)).map(index => index / 100)
+    const blinks = blinksOf({ ...film, seed }, 1)
     assert.equal(blinks.length, 1)
     assert.ok(blinks[0] > 0.7 && blinks[0] < film.seconds - 0.7)
-    assert.ok(blinksIn({ ...film, seed }, blinks[0] + film.seconds - 0.02, blinks[0] + film.seconds))
+  }
+  // Asked for at any time, it is there once each time round.
+  for (const seconds of [3.4, 6.8, 10.2]) {
+    for (let start = 0; start < seconds - 0.01; start += 0.05) {
+      const asked = action(true, seconds, seg({ part: 'face', kind: 'blink', start: Math.round(start * 1000) / 1000, duration: 0.2 }))
+      for (const round of [0, 1, 7]) assert.equal(blinksOf(asked, round).filter(at => Math.abs(at - start) < 0.02).length, 1, `${start} of ${seconds}, round ${round}`)
+    }
   }
 })
 
@@ -138,7 +146,9 @@ test('checked: a jump, a stiff stretch, and a mouth that does not go with the vo
   assert.deepEqual(mouthAgainst(stood(6, () => ({ jaw: 0 })), heard).map(({ what }) => what), ['mouth_shut'])
   assert.deepEqual(mouthAgainst(stood(6, () => ({ jaw: 0.5 })), heard).map(({ what }) => what), ['mouth_moves'])
   assert.deepEqual(mouthAgainst(stood(6, time => ({ jaw: time < 3 ? 0.5 : 0 })), heard), [])
-  assert.deepEqual(mouthAgainst(stood(6, () => ({ jaw: 0.5 })), () => 0), [])
+  assert.deepEqual(mouthAgainst(stood(6, () => ({ jaw: 0.5 })), null), [])
+  // Only a hum in a quiet stretch is no voice.
+  assert.deepEqual(mouthAgainst(stood(6, () => ({ jaw: 0 })), () => 0.01), [])
 })
 
 test('checked: the ends of a loop', () => {

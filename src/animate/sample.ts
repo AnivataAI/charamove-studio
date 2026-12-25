@@ -11,6 +11,7 @@ import { SLANTED, withinReach } from '../looking.ts'
 import { BREATH, endOf } from './document.ts'
 import { around, loops, once } from './loop.ts'
 import { mouthOf, SHUT } from './mouthShapes.ts'
+import { STEP, stepOf } from './runUp.ts'
 
 /** How long (s) each part takes to go to what is asked and back, where a segment does not say. */
 export const FADES: Record<Part, readonly [number, number]> = {
@@ -228,7 +229,11 @@ function ownBlinks(film: Film): number[] {
  */
 export function blinksIn(film: Film, from: number, to: number): boolean {
   const { blinks } = lanesOf(film)
-  ;[from, to] = [once(film, to) - (to - from), once(film, to)]
+  if (loops(film)) {
+    // By whole steps: of times taken round, one would be passed over now and then.
+    const [round, begun, ended] = [film.seconds, from, to].map(stepOf)
+    return blinks.some(blink => { const since = (ended - Math.ceil(blink / STEP - 1e-6)) % round; return (since + round) % round < ended - begun })
+  }
   const last = blinks[lastBefore(blinks, to, at => at)]
   return last !== undefined && last > from
 }
@@ -313,6 +318,7 @@ export function momentOf(film: Film, time: number): Moment {
     for (const [index, segment] of lane.entries()) {
       const name = ARM_VARIANT_DRIVERS[side][segment.kind as keyof typeof ARM_VARIANT_DRIVERS['L']]
       // Lowered before its end, or before the next one is raised.
+      // Held all the way round a loop too: the player has a hand held up sway in its own time, which would not meet there.
       const until = Math.min(segment.then === 'hold' ? Infinity : endOf(segment), lane[index + 1]?.start ?? Infinity) - ARM_TIME
       values[name] = Math.max(values[name] ?? 0, time >= segment.start && time < Math.max(until, segment.start + 0.05) ? 1 : 0)
     }

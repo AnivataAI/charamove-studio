@@ -145,7 +145,7 @@ export class Agent {
     const job = this.jobs.find(job => job.id === id && job.from === from)
     if (!job) return { ok: false, code: 'not_found', how: 'There is no such job: it was told of already, or the studio was opened again since. Read the project.' }
     if (action === 'cancel' && !job.answer) {
-      if (job.tool !== 'export') return { ok: false, code: 'cannot_do', how: 'Only an export can be stopped. This ends by itself soon.' }
+      if (job.tool !== 'export' && job.tool !== 'check') return { ok: false, code: 'cannot_do', how: 'Only an export or a check can be stopped. This ends by itself soon.' }
       job.stop()
     }
     if (action !== 'get') await settledWithin(job.ended, WAITED)
@@ -318,7 +318,7 @@ export class Agent {
     const figure = [...here, ...site].find(figure => figure.key === key)
     if (key !== undefined && !figure) throw new NotDone('not_found', `There is no figure ${key}. get_project lists them.`)
     if (version !== undefined && !figure?.versions.includes(version)) throw new NotDone('not_found', 'That figure has no such version. get_figure lists them.')
-    if (project !== undefined && !(await this.bench.list()).some(({ id }) => id === project)) throw new NotDone('not_found', `There is no film ${project}. get_project lists them.`)
+    if (project !== undefined && !current && !(await this.bench.list()).some(({ id }) => id === project)) throw new NotDone('not_found', `There is no film ${project}. get_project lists them.`)
     // She is had first: a film is not begun for one that cannot be.
     const ready = (figure && await this.bench.ready(figure, figure.name, version)) ?? (action === undefined ? undefined : await this.bench.own())
     if (action !== undefined && !ready) throw new NotDone('bad_value', 'An action needs a figure. Name one by its key, from get_project.')
@@ -490,7 +490,8 @@ export function spoken(mouth: readonly Segment[], from = 0, to = Infinity): { st
 function notesOn(film: Film, changed: readonly Segment[]): { notes?: string[] } {
   const notes: string[] = []
   for (const segment of changed.slice(0, 40)) {
-    if (endOf(segment) > film.seconds + 0.001) notes.push(loops(film) ? `${segment.id} goes on over the loop’s end, into its beginning.` : `${segment.id} goes on after the film’s end (${film.seconds} s).`)
+    if (endOf(segment) > film.seconds + 0.001) notes.push(loops(film) ? segment.start >= film.seconds ? `${segment.id} begins after the loop’s end (${film.seconds} s): it is never seen.` : `${segment.id} goes on over the loop’s end, into its beginning.` : `${segment.id} goes on after the film’s end (${film.seconds} s).`)
+    if (segment.part === 'gesture' && loops(film) && (segment.then === 'hold' || segment.duration > film.seconds - 0.3)) notes.push(`${segment.id}: a hand cannot stay up all the way round a loop. It is lowered and raised again each time round.`)
     if (segment.kind === 'wind' && loops(film)) notes.push(`${segment.id}: the wind never comes round again, so a loop leaves it out.`)
     const over = film.segments.find(other => other !== segment && laneOf(other) === laneOf(segment) && other.start < endOf(segment) - 0.01 && endOf(other) > segment.start + 0.01)
     if (over) notes.push(`${segment.id} and ${over.id} (${over.kind}, ${over.start} to ${Math.round(endOf(over) * 1000) / 1000}) move the same part at once: the later one takes over.`)

@@ -78,6 +78,8 @@ function ClipName({ value, onTake }: { value: string, onTake: (clip: string) => 
   )
 }
 
+/** Frames a second it is offered at: in a loop these always come out whole. */
+const RATES = [10, 20, 30, 60]
 /** How many breaths a loop is offered as. */
 const BREATHS = [1, 2, 3, 4]
 
@@ -93,7 +95,7 @@ export function ActionSettings({ bench, film, act }: { bench: Bench, film: Film,
   return (
     <>
       <Field name={words.goes}>
-        <Segments name={words.goes} value={action.loop ? 'loop' : 'once'} choices={(['loop', 'once'] as const).map(each => ({ value: each, name: words.goings[each] }))} onPick={each => { const loop = each === 'loop'; if (loop !== action.loop) set({ action: { ...action, loop }, ...(loop ? { seconds: inBreaths(film.seconds) } : {}) }, 'loop') }} />
+        <Segments name={words.goes} value={action.loop ? 'loop' : 'once'} choices={(['loop', 'once'] as const).map(each => ({ value: each, name: words.goings[each] }))} onPick={each => { const loop = each === 'loop'; if (loop !== action.loop) set({ action: { ...action, loop }, ...(loop ? { seconds: inBreaths(film.seconds), frame: { ...frame, fps: RATES.includes(frame.fps) ? frame.fps : 30 } } : {}) }, 'loop') }} />
       </Field>
       {action.loop
         ? (
@@ -103,7 +105,7 @@ export function ActionSettings({ bench, film, act }: { bench: Bench, film: Film,
           )
         : <Seconds name={words.length} value={film.seconds} min={0.1} max={LONGEST_ACTION} onChange={seconds => set({ seconds }, 'seconds')} />}
       <Field name={words.fps} icon="rate" aside={words.frames(framesOf(film))}>
-        <Segments name={words.fps} value={String(frame.fps)} choices={[10, 20, 30, 60].map(each => ({ value: String(each), name: String(each) }))} onPick={each => set({ frame: { ...frame, fps: Number(each) } }, 'fps')} />
+        <Segments name={words.fps} value={String(frame.fps)} choices={RATES.map(each => ({ value: String(each), name: String(each) }))} onPick={each => set({ frame: { ...frame, fps: Number(each) } }, 'fps')} />
       </Field>
       <Field name={words.width} icon="frame" aside={`${frame.width} × ${frame.height}`}>
         <Segments name={words.width} value={String(frame.width)} choices={widths.map(each => ({ value: String(each), name: String(each) }))} onPick={each => set({ frame: { ...frame, ...frameOf(canvas, Number(each)) } }, 'frame')} />

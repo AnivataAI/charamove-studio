@@ -193,7 +193,10 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
     try {
       const action = wanted ?? (bench.film || kind === 'film' ? null : IDLE)
       if (action) {
-        await startAction(action, await bench.ready(figure, nameOf(figure)))
+        const at = bench.film?.id
+        const ready = await bench.ready(figure, nameOf(figure))
+        // Another was opened meanwhile: that is what is wanted now.
+        if (bench.film?.id === at) await startAction(action, ready)
       } else if (bench.film) {
         await bench.setFigure(figure, nameOf(figure))
       } else {

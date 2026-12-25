@@ -36,7 +36,8 @@ export async function exportFrames({ host, film, run, dir, name, signal, onProgr
   const context = canvas.getContext('2d')!
   const check = () => { if (signal.aborted) throw new ExportFailed('stopped') }
   check()
-  const session = await host.beginBundleFrames()
+  const session = await host.beginBundleFrames(dir)
+  const writing: Promise<void>[] = []
   try {
     run.fit(film.stand.size * frame.height)
     run.setFilm(film)
@@ -44,7 +45,6 @@ export async function exportFrames({ host, film, run, dir, name, signal, onProgr
     /** The first of each picture, by what is in it: one held is written once and named again. */
     const made = new Map<string, string>()
     const frames: string[] = []
-    const writing: Promise<void>[] = []
     for (let index = 0; index < count; index += 1) {
       while (!run.go(index / frame.fps, 24)) {
         await breathe()
@@ -80,6 +80,8 @@ export async function exportFrames({ host, film, run, dir, name, signal, onProgr
     onProgress(1)
     return path
   } finally {
+    // Those still being written would be there again after it.
+    await Promise.allSettled(writing)
     await host.cleanupBundleFrames(session).catch(() => {})
   }
 }

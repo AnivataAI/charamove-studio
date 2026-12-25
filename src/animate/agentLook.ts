@@ -35,16 +35,24 @@ const STRIP = 38
 const CHECKED = 384
 export const GAP = 6
 
+/** How loud the voice is at a time, 0 to 1 with the loudest of its sound 1; null when the film has none. */
+export function voiceOver(film: Film, sounds: Sounds): ((time: number) => number) | null {
+  const voices = film.segments.flatMap(segment => {
+    const sound = segment.row === 'sound' && segment.kind === 'voice' && sounds.get(segment.media!)
+    return sound ? [{ segment, loud: loudness(sound) }] : []
+  })
+  if (voices.length === 0) return null
+  return time => Math.max(0, ...voices.filter(({ segment }) => time >= segment.start && time < endOf(segment)).map(({ segment, loud }) => {
+    const at = (segment.into ?? 0) + time - segment.start
+    return loud.between(Math.max(0, at - 0.03), at + 0.03) * Math.min(1, segment.gain ?? 1)
+  }))
+}
+
 export function toldOf(film: Film, sounds: Sounds, time: number): Told {
   const on = film.segments.filter(segment => time >= segment.start && time < endOf(segment))
-  const voice = on.filter(({ kind, row }) => row === 'sound' && kind === 'voice').map(segment => {
-    const sound = sounds.get(segment.media!)
-    const at = (segment.into ?? 0) + time - segment.start
-    return sound ? loudness(sound).between(Math.max(0, at - 0.03), at + 0.03) * Math.min(1, segment.gain ?? 1) : 0
-  })
   return {
     at: Math.round(time * 1000) / 1000,
-    voice: Math.round(Math.max(0, ...voice) * 100) / 100,
+    voice: Math.round((voiceOver(film, sounds)?.(time) ?? 0) * 100) / 100,
     mouth: momentOf(film, time).mouth,
     doing: on.filter(({ row }) => row === 'her').map(({ part, kind, side, amount }) => `${part} ${kind}${side ? ` ${side}` : ''} ${amount}`),
     said: film.segments.filter(({ row, text, start }) => row === 'mouth' && text && start > time - 0.6 && start < time + 0.6).map(({ text }) => text).join(''),
@@ -162,19 +170,24 @@ export class Looker {
         small.drawImage(run.canvas, 0, 0)
         return small.getImageData(0, 0, small.canvas.width, small.canvas.height).data
       }
+      let breathed = performance.now()
       const at = async (time: number) => {
         while (!run.go(time, 12)) await breathe()
-        if (signal?.aborted) throw new Error('cut')
+        if (performance.now() - breathed > 12) {
+          await breathe()
+          breathed = performance.now()
+        }
+        if (signal?.aborted) throw new Error('stopped')
         if (bench.film?.id !== film.id) throw new Error('film-changed')
       }
       const stood: Stood[] = []
-      for (let time = from; time < to; time += 1 / 30) {
-        await at(time)
-        stood.push({ time, driver: run.driver })
-        if (stood.length % 30 === 0) await breathe()
+      // By whole steps of hers, or some would be as far again as others.
+      for (let index = Math.floor(from * 30); index / 30 < to; index += 1) {
+        await at(index / 30)
+        stood.push({ time: index / 30, driver: run.driver })
       }
-      const loud = (time: number) => toldOf(film, bench.sounds, time).voice
-      const found = [...jumps(film, stood), ...stiff(film, from, to, loud), ...mouthAgainst(stood, loud)]
+      const loud = voiceOver(film, bench.sounds)
+      const found = [...jumps(film, stood), ...(loud ? stiff(film, from, to, loud) : []), ...mouthAgainst(stood, loud)]
       if (loops(film) && from === 0 && to >= film.seconds) {
         // Its first pictures and its last, as they are exported.
         const count = framesOf(film)

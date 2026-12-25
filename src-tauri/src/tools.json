@@ -140,7 +140,7 @@
     {
       "name": "check",
       "title": "Measure what may be wrong",
-      "description": "Goes through the film as she moves in it and tells where: a part jumps, she stands stiff too long while she is heard, the mouth does not go with the voice, a loop's ends do not meet. Each with from, to, the segments and what to do. It changes nothing, and finds nothing of how it looks: look too. Takes some seconds a minute of film; gives a job when it takes long.",
+      "description": "Goes through the film as she moves in it and tells where: a part jumps, she stands stiff too long while she is heard, the mouth does not go with the voice, a loop's ends do not meet. Each with from, to, the segments and what to do. It changes nothing, and finds nothing of how it looks: look too. A long film takes some minutes and gives a job, which can be cancelled; give from and to for a part of it.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -356,7 +356,7 @@
     {
       "name": "job",
       "title": "Wait for a job",
-      "description": "How a call that gave a job is getting on. wait: up to 25 seconds, call it again when it still runs. When it is done, the result is what the call would have given. cancel stops an export; nothing of it is left.",
+      "description": "How a call that gave a job is getting on. wait: up to 25 seconds, call it again when it still runs. When it is done, the result is what the call would have given. cancel stops an export or a check; nothing of it is left.",
       "inputSchema": {
         "type": "object",
         "properties": { "job": {"type": "string"}, "action": {"enum": ["get", "wait", "cancel"], "description": "wait when left out."} },

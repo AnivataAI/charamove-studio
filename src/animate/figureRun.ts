@@ -168,7 +168,12 @@ export class FigureRun {
       this.advance()
       if (performance.now() >= until) break
     }
-    return this.at === step
+    if (this.at !== step) return false
+    // Drawn from its pose, without the glints of what she wears: they come when they will, and would be in a loop
+    // each time round, or cut off where it ends.
+    const pose = this.film.action ? this.player.getPose() : null
+    if (pose) this.player.renderPose(pose)
+    return true
   }
 
   private begin(step: number): void {

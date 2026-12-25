@@ -289,11 +289,22 @@ test('an AI makes an action for a game: begun from a ready one, of hers alone, a
   assert.equal(bench.film!.action, undefined)
 })
 
+test('an AI does not take back that a loop does not go round, once its length is no loop’s', async () => {
+  const { bench, did, failed } = await studio()
+  const { rev } = await did('open_project', { new: 'Talk', action: 'talk', figure: 'mira' })
+  await did('edit_timeline', { base_rev: rev, label: 'x', steps: [{ do: 'film', set: { action: { loop: false } } }] })
+  bench.perform([{ do: 'film', set: { seconds: 5 } }], 'film', { by: HAND })
+  assert.equal((await failed('undo')).code, 'changed_meanwhile')
+  assert.deepEqual([bench.film!.action!.loop, bench.film!.seconds], [false, 5])
+})
+
 test('an action only looked at is not kept, and is once it is changed', async () => {
-  const { bench, films } = await studio()
+  const { bench, films, did } = await studio()
   const ready = await bench.ready((await bench.host.figures())[0], 'Mira')
   await bench.act('Idle', READY_ACTIONS[0], ready)
   await bench.act('Smile', READY_ACTIONS[1], ready)
+  // An AI is told of it, and can go on with it.
+  assert.equal((await did('open_project', { project: bench.film!.id })).project.source_name, 'Smile')
   assert.deepEqual([films.size, bench.state.films.length], [0, 0])
   bench.perform([{ do: 'film', set: { action: { clip: 'smiling', loop: true } } }], 'film')
   await bench.write()

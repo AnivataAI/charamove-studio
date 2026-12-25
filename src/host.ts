@@ -159,7 +159,7 @@ export interface StudioHost {
   /** Fetches the site's figure `key` as it is now, to show and edit. */
   siteOpen(key: string): Promise<Figure>
   exportPackage(id: string, dir: string, name: string): Promise<string>
-  beginBundleFrames(): Promise<string>
+  beginBundleFrames(dir?: string): Promise<string>
   writeBundleFrameFile(session: string, path: string, bytes: Uint8Array): Promise<void>
   cleanupBundleFrames(session: string): Promise<void>
   /** Puts what was written in `session`, sequence frames and their index, into a new folder `name` in `dir`; gives where. */
@@ -243,7 +243,7 @@ export const desktopHost: StudioHost = {
   siteFigures: () => invoke('site_figures'),
   siteOpen: key => invoke('site_open', { key }),
   exportPackage: (id, dir, name) => invoke('export_package', { id, dir, name }),
-  beginBundleFrames: () => invoke('begin_bundle_frames'),
+  beginBundleFrames: dir => invoke('begin_bundle_frames', { dir }),
   writeBundleFrameFile: (session, path, bytes) => invoke('write_bundle_frame_file', bytes, {
     headers: { 'x-frame-session': session, 'x-frame-path': path },
   }),
