@@ -1,22 +1,29 @@
 // The window: the figure's workspace and the animation's, one shown at a time. Both stay as they
-// are while the other is.
+// are while the other is: the one behind keeps its size and its picture, so that coming back to it is at once.
 
 import type { StudioHost } from './host'
 import type { Known } from './animate/MediaPanel'
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { AgentDesk } from './animate/agentDesk'
 import { AgentMark, AgentSheet } from './animate/AgentSheet'
 import { words } from './animate/copy'
 import { App } from './App'
+import { Badge } from './Brand'
 import { Segments } from './controls'
 import { FigureDesk } from './figureDesk'
 
-const AnimationWorkspace = lazy(async () => ({ default: (await import('./animate/AnimationWorkspace')).AnimationWorkspace }))
+type Animation = typeof import('./animate/AnimationWorkspace').AnimationWorkspace
 
 export function Shell({ host }: { host: StudioHost }) {
   const [workspace, setWorkspace] = useState<'figure' | 'animation'>('figure')
   /** Taken up once it is first asked for, and there from then on. */
   const [begun, setBegun] = useState(false)
+  /** Fetched once the window is there. */
+  const [AnimationWorkspace, setAnimation] = useState<Animation | null>(null)
+  useEffect(() => { import('./animate/AnimationWorkspace').then(it => setAnimation(() => it.AnimationWorkspace), console.error) }, [])
+  /** The animation's has something to show. The figure's stays in front until it does. */
+  const [ready, setReady] = useState(false)
+  const animating = workspace === 'animation' && ready
   const [known, setKnown] = useState<Known>({ figures: [], site: { state: 'none' } })
   const [helping, setHelping] = useState(false)
   const [desk] = useState(() => new AgentDesk(host))
@@ -32,6 +39,7 @@ export function Shell({ host }: { host: StudioHost }) {
   figureDesk.onShow = () => ask('figure')
   const segments = (
     <div className="workspaces">
+      <Badge />
       <Segments
         name={words.workspace}
         value={workspace}
@@ -43,11 +51,9 @@ export function Shell({ host }: { host: StudioHost }) {
   const mark = (always: boolean) => <AgentMark desk={desk} always={always} onOpen={() => setHelping(true)} />
   return (
     <>
-      <App host={host} desk={figureDesk} shown={workspace === 'figure'} covered={helping} switcher={segments} agents={mark(false)} onKnown={setKnown} />
-      {begun && (
-        <Suspense>
-          <AnimationWorkspace host={host} desk={desk} figureDesk={figureDesk} known={known} shown={workspace === 'animation'} covered={helping} switcher={segments} agents={mark(true)} onShow={() => ask('animation')} />
-        </Suspense>
+      <App host={host} desk={figureDesk} shown={!animating} covered={helping} switcher={segments} agents={mark(false)} onKnown={setKnown} />
+      {begun && AnimationWorkspace && (
+        <AnimationWorkspace host={host} desk={desk} figureDesk={figureDesk} known={known} shown={animating} covered={helping} switcher={segments} agents={mark(true)} onReady={() => setReady(true)} onShow={() => ask('animation')} />
       )}
       {helping && <AgentSheet host={host} desk={desk} onClose={() => setHelping(false)} />}
     </>

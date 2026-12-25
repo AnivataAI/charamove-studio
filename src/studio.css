@@ -207,8 +207,10 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 /* Pressed, its words are over what the press opened (controls.tsx, Tip). */
 button:is([aria-expanded="true"], [data-told]) > .tip { display: none; }
 
-/* The window */
-.studio { display: grid; grid-template: 52px minmax(0, 1fr) / 236px minmax(0, 1fr) 336px; height: 100%; }
+/* The window. Its two workspaces lie on each other; the one behind is unseen, and as large. */
+#root { position: relative; isolation: isolate; }
+.studio { position: absolute; inset: 0; display: grid; grid-template: 52px minmax(0, 1fr) / 236px minmax(0, 1fr) 336px; }
+.studio[inert] { z-index: -1; visibility: hidden; }
 .studio.no-left { grid-template-columns: 0 minmax(0, 1fr) 336px; }
 .studio.no-right { grid-template-columns: 236px minmax(0, 1fr) 0; }
 .studio.no-left.no-right { grid-template-columns: 0 minmax(0, 1fr) 0; }
@@ -217,10 +219,16 @@ button:is([aria-expanded="true"], [data-told]) > .tip { display: none; }
 .mac .top { padding-left: 84px; }
 .top > div { display: flex; align-items: center; gap: 8px; white-space: nowrap; min-width: 0; }
 .top > div:last-child { justify-content: flex-end; }
-.workspaces { flex: none; margin-right: 8px; }
+.workspaces { flex: none; display: flex; align-items: center; gap: 16px; margin: 0 8px 0 4px; }
 .workspaces .segments button { padding: 0 12px; }
 .top h1, .top h1 + .hint { overflow: hidden; text-overflow: ellipsis; }
 .badge, .badge img { display: block; width: 104px; height: auto; }
+/* As far as Brand.tsx has the icon alone. */
+@media (max-width: 1179px) {
+  .badge, .badge img { width: 36px; }
+  .workspaces { gap: 12px; margin: 0; }
+  :is(.workspaces .segments button, .top .button:not(.icon)) { padding: 0 8px; }
+}
 .top .unsaved { overflow: hidden; text-overflow: ellipsis; font-size: 13px; color: var(--change); }
 .library { z-index: 2; grid-area: 2 / 1; display: flex; flex-direction: column; gap: 12px; min-height: 0; padding: 12px; background: var(--panel); border-right: 1px solid var(--line); }
 .library > header { display: flex; align-items: center; justify-content: space-between; min-height: 32px; padding-left: 4px; }

@@ -50,7 +50,7 @@ function leaveField(pressed: Element) {
 
 interface Message { text: string, bad?: boolean, good?: boolean }
 
-export function AnimationWorkspace({ host, desk, figureDesk, known, shown, covered, switcher, agents, onShow }: {
+export function AnimationWorkspace({ host, desk, figureDesk, known, shown, covered, switcher, agents, onReady, onShow }: {
   host: StudioHost
   desk: AgentDesk
   /** Where an AI finds the figure that is open in the other workspace. */
@@ -62,6 +62,8 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
   switcher: ReactNode
   /** What shows the AIs that are connected, and how to connect one. */
   agents: ReactNode
+  /** What there is has been looked for: it can be shown. */
+  onReady: () => void
   /** Has this workspace shown. */
   onShow: () => void
 }) {
@@ -88,7 +90,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
 
   // The film made last is there when one comes back to it.
   useEffect(() => {
-    bench.start().then(lost => { if (lost > 0) say(words.lost(lost)) }, fail).finally(() => setBegun(true))
+    bench.start().then(lost => { if (lost > 0) say(words.lost(lost)) }, fail).finally(() => { setBegun(true); onReady() })
     const leave = () => { bench.write().catch(() => {}) }
     window.addEventListener('pagehide', leave)
     return () => window.removeEventListener('pagehide', leave)
@@ -385,7 +387,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
   /** With her there, a voice comes next. */
   const offered = working && state.her && film.segments.length === 0 && !film.words && (!film.action || film.action.lines)
   return (
-    <div className={`studio animating${panels.left ? '' : ' no-left'}${panels.right ? '' : ' no-right'}`} hidden={!shown} onPointerDownCapture={event => { leaveField(event.target as Element); bench.hold(true) }}>
+    <div className={`studio animating${panels.left ? '' : ' no-left'}${panels.right ? '' : ' no-right'}`} inert={!shown} onPointerDownCapture={event => { leaveField(event.target as Element); bench.hold(true) }}>
       <header className="top" data-tauri-drag-region>
         <div data-tauri-drag-region>
           <IconButton icon="left" name={copy.foldLeft} command="left" pressed={panels.left} tipAt="start" onClick={panels.toggleLeft} />

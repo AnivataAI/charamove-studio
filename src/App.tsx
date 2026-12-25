@@ -29,7 +29,6 @@ import { bentBy, between, handsOf, heldOff, NO_REACH, withReach } from './reach'
 import { lacking } from './accepted'
 import { AddedEditor } from './AddedEditor'
 import { AddPanel, PICTURES } from './AddPanel'
-import { Badge } from './Brand'
 import { BrushOverlay, BrushPanel, maskSize, RADIUS } from './Brush'
 import { Button, HoldButton, IconButton } from './controls'
 import { isGrey } from './colour'
@@ -1378,12 +1377,12 @@ export function App({ host, desk, shown: onScreen, covered, switcher, agents, on
   const inTool = tool === 'brush' || tool === 'add' || tool === 'joint'
 
   return (
-    <div className={`studio${panels.left ? '' : ' no-left'}${panels.right ? '' : ' no-right'}`} hidden={!onScreen}>
+    <div className={`studio${panels.left ? '' : ' no-left'}${panels.right ? '' : ' no-right'}`} inert={!onScreen}>
       <header className="top" data-tauri-drag-region>
         <div data-tauri-drag-region>
           <IconButton icon="left" name={copy.foldLeft} command="left" pressed={panels.left} tipAt="start" onClick={panels.toggleLeft} />
           {switcher}
-          <h1 data-tauri-drag-region>{shownFigure ? name : <Badge />}</h1>
+          {shownFigure && <h1 data-tauri-drag-region>{name}</h1>}
           {opened && <span className="hint" data-tauri-drag-region>{version}</span>}
           {dirty && <span className="unsaved" data-tauri-drag-region>{copy.unsaved}</span>}
         </div>
