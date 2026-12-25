@@ -24,6 +24,11 @@ test('an SRT is lines with a beginning and an end, its other languages lines of 
   assert.deepEqual(linesOf('1\r\n00:00:01,500 --> 00:00:03,000\r\n<i>今日は</i>\r\n天気\r\n今天天气好\r\nNice\r\nday\r\n\r\n2\r\n00:01:00.000 --> 00:01:02.000\r\nHello\r\nthere\r\n'), [
     { text: '今日は天気', at: 1.5, until: 3 }, { text: '今天天气好', at: 1.5, until: 3 }, { text: 'Nice day', at: 1.5, until: 3 }, { text: 'Hello there', at: 60, until: 62 },
   ])
+  // Short ones too, where the file has two languages; a file of one has rows of kanji alone.
+  const cues = (...blocks: string[]) => linesOf(blocks.map((rows, index) => `${index + 1}\n00:00:0${index},000 --> 00:00:0${index + 1},000\n${rows}`).join('\n\n')).map(({ text }) => text)
+  assert.deepEqual(cues('さようなら\n再见', '大丈夫\n没关系'), ['さようなら', '再见', '大丈夫', '没关系'])
+  assert.deepEqual(cues('これは\n一期一会', 'きっと\nまた会える', 'その日まで\nさよなら'), ['これは一期一会', 'きっとまた会える', 'その日までさよなら'])
+  assert.deepEqual(linesOf('1\n00:00:01,000 --> 00:00:02,000\nHello\n2\n00:00:03,000 --> 00:00:04,000\nWorld\n42').map(({ text }) => text), ['Hello', 'World 42'])
   const [first] = captionsOf(linesOf('00:01.000 --> 00:02.000\n空'), [{ line: 0, start: 1.3, end: 4 }], 10)
   assert.deepEqual([first.start, first.duration], [1, 1])
 })
@@ -36,6 +41,10 @@ test('a long caption goes on rows that are even, parted after a mark, never with
   assert.equal(rows.map(({ text }) => text).join(''), said)
   assert.ok(x >= 54 - 0.01 && x + width <= 1080 - 54 + 0.01)
   assert.deepEqual(rowsOf(film, 'Hold on to the light that never fades away').rows.every(({ text }) => !/^\s|\s$/.test(text)), true)
+  // Kana that go on without a word's end are not cut within a word; a mark that opens goes with what it opens.
+  const tall = { ...film, frame: { ...film.frame, height: 1920 } }
+  for (const { text } of rowsOf(tall, 'どうしてもわすれられないあのひのことをいまもまだおぼえている').rows.slice(1)) assert.doesNotMatch(text, /^[っゃゅょーん]/)
+  for (const said of ['She looked at me and said "hold on to the light that never fades"', 'Y entonces me dijo ¿dónde estás ahora mi amor?']) assert.ok(rowsOf(tall, said).rows.every(({ text }) => !/[\s]?["¿]$/.test(text) || text.endsWith('fades"')))
   // One word longer than the frame is wide.
   assert.equal(rowsOf(film, 'x'.repeat(200)).rows.map(({ text }) => text).join('').length, 200)
   const two = rowsOf(film, 'a\nb', '译')
@@ -54,6 +63,10 @@ test('captions stay in the frame wherever they are put, and go with the hand', (
   const moved = { ...look, ...movedTo(film, look, laid, { x: -400, y: -300 }) }
   const there = layOut(film, moved, { text: 'さようなら' }, measure)
   assert.ok(Math.abs(there.x - laid.x + 400) < 2 && Math.abs(there.y - laid.y + 300) < 2)
+  // A long one that is nearly as wide as the frame does not take the short ones to its side.
+  const tall = { ...film, frame: { ...film.frame, width: 1080, height: 1920 } }
+  const long = layOut(tall, look, { text: '我们一起去看海记得带上相机吧' }, measure)
+  assert.equal(movedTo(tall, look, long, { x: -40, y: -300 }).x, 0.5)
   // Near the middle it is in the middle.
   assert.equal(movedTo(film, look, laid, { x: 20, y: 0 }).x, 0.5)
 })
@@ -73,7 +86,7 @@ test('a film has a look for its captions once it has one, and keeps it; a film b
   assert.deepEqual([back.film.captions, back.film.segments, back.lost], [put.captions, put.segments, 0])
   // Not wanted by one that was made before there were any.
   const old = { ...plain, words: { text: 'a', language: 'en' as const }, segments: [{ id: 's1', row: 'mouth', kind: 'a', start: 0, duration: 1, amount: 1, source: 'auto' }] }
-  assert.ok(readFilm(JSON.parse(JSON.stringify(old)))!.film.captions)
+  assert.equal(readFilm(JSON.parse(JSON.stringify(old)))!.film.captions!.out, true)
   assert.equal(readFilm(JSON.parse(JSON.stringify({ ...plain, words: old.words })))!.film.captions, undefined)
 })
 

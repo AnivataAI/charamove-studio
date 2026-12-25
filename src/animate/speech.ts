@@ -42,25 +42,41 @@ function isOne(a: string, b: string): boolean {
   return one === two || (one !== 'en' && two !== 'en' && (one === 'zh' ? a : b).length < 4)
 }
 
-/** The lines of an SRT, one for each of its times. Rows of another language are a line of their own, with the same time. */
+/**
+ * The lines of an SRT, one for each of its times. Where at least half of those with several rows have them in other
+ * languages, a row of another language is a line of its own, with the same time; else they are one line's.
+ */
 function cuesOf(text: string): Line[] {
-  const lines: Line[] = []
-  for (const block of text.split(/\n\s*\n/)) {
-    const rows = block.split('\n')
-    const head = rows.findIndex(row => CUE.test(row))
-    if (head < 0) continue
-    const [, h, m, s, toH, toM, toS] = CUE.exec(rows[head])!
-    const [at, until] = [timeOf(h, m, s), timeOf(toH, toM, toS)]
-    const said = rows.slice(head + 1).map(row => row.replace(/<[^>]*>|\{\\[^}]*\}/g, '').trim()).filter(row => row !== '')
-    if (said.length === 0 || until <= at) continue
-    const parts: string[] = []
-    for (const row of said) {
-      if (parts.length > 0 && isOne(parts.at(-1)!, row)) parts[parts.length - 1] += `${languageOf(row) === 'en' ? ' ' : ''}${row}`
-      else parts.push(row)
+  const cues: { at: number, until: number, rows: string[] }[] = []
+  let cue: (typeof cues)[number] | null = null
+  const all = text.split('\n')
+  for (const [index, raw] of all.entries()) {
+    const time = CUE.exec(raw)
+    if (time) {
+      cue = { at: timeOf(time[1], time[2], time[3]), until: timeOf(time[4], time[5], time[6]), rows: [] }
+      if (cue.until > cue.at) cues.push(cue)
+      continue
     }
-    lines.push(...parts.map(text => ({ text, at, until })))
+    const row = raw.replace(/<[^>]*>|\{\\[^}]*\}/g, '').trim()
+    if (raw.trim() === '') cue = null
+    // The next one's number, where no empty row is between.
+    else if (cue && row !== '' && !(/^\d+$/.test(row) && CUE.test(all[index + 1] ?? ''))) cue.rows.push(row)
   }
-  return lines.sort((a, b) => a.at! - b.at!)
+  const spoken = cues.map(({ rows }) => new Set(rows.map(languageOf)))
+  const several = cues.filter(({ rows }) => rows.length > 1).length
+  const other = several > 0 && spoken.filter(({ size }) => size > 1).length * 2 >= several
+  // Of two rows of kanji alone the first is Japanese, where others are.
+  const both = other && spoken.some(languages => languages.has('ja') && languages.has('zh'))
+  return cues.sort((a, b) => a.at - b.at).flatMap(({ at, until, rows }) => {
+    const parts: string[] = []
+    for (const row of rows) {
+      const last = parts.at(-1)
+      const apart = last !== undefined && other && (rows.length > 2 ? !isOne(last, row) : languageOf(last) !== languageOf(row) || (both && languageOf(row) === 'zh'))
+      if (last === undefined || apart) parts.push(row)
+      else parts[parts.length - 1] = `${last}${languageOf(row) === 'en' ? ' ' : ''}${row}`
+    }
+    return parts.map(text => ({ text, at, until }))
+  })
 }
 
 /**

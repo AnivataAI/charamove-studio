@@ -4,7 +4,7 @@
 import type { Asked } from './commands.ts'
 import type { Captions, Film, Segment, Words } from './document.ts'
 import type { Line } from './speech.ts'
-import { endOf } from './document.ts'
+import { endOf, MOST_LETTERS } from './document.ts'
 import { languageOf } from './speech.ts'
 
 type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
@@ -44,15 +44,18 @@ export const measureOn = (context: Context): Measure => (text, font) => {
 }
 
 const words = new Map<Language, Intl.Segmenter>()
-/** What is not parted at a row's end: a word with the marks and little words after it, and an opening mark with what it opens. */
-function pieces(text: string, language: Language): string[] {
+/** A mark that opens: a straight one does after a space. */
+const OPENS = /(?:[\p{Ps}\p{Pi}¿¡]|(?:^|\s)["'])$/u
+/** What is not parted at a row's end: a word with the marks and, for `little`, the little words after it, and an opening mark with what it opens. */
+function pieces(text: string, language: Language, little = true): string[] {
   let cut = words.get(language)
   if (!cut) words.set(language, cut = new Intl.Segmenter(language, { granularity: 'word' }))
   const found: string[] = []
   for (const { segment } of cut.segment(text)) {
     const last = found.at(-1)
-    const joins = /^[\s\p{Pe}\p{Pf}\p{Po}ーぁぃぅぇぉっゃゅょァィゥェォッャュョ～〜!?…]/u.test(segment) || (language === 'ja' && /^\p{sc=Hiragana}{1,2}$/u.test(segment))
-    if (last !== undefined && (joins || /[\p{Ps}\p{Pi}]$/u.test(last))) found[found.length - 1] = last + segment
+    const opens = /^[¿¡]/.test(segment) || (/^["']/.test(segment) && (last === undefined || /\s$/.test(last)))
+    const joins = !opens && /^[\s\p{Pe}\p{Pf}\p{Po}ーぁぃぅぇぉっゃゅょァィゥェォッャュョ～〜!?…]/u.test(segment) || (little && language === 'ja' && /^\p{sc=Hiragana}{1,2}$/u.test(segment))
+    if (last !== undefined && (joins || OPENS.test(last))) found[found.length - 1] = last + segment
     else found.push(segment)
   }
   return found
@@ -65,8 +68,9 @@ const BROKEN = 0.15
 function wrapped(text: string, width: number, language: Language, wide: (text: string) => number): string[] {
   const whole = wide(text)
   if (whole <= width) return [text]
+  const fits = (piece: string) => wide(piece.trimEnd()) <= width
   // A word too long for a row goes on in the next.
-  const parts = pieces(text, language).flatMap(piece => (wide(piece.trimEnd()) <= width ? [piece] : [...piece]))
+  const parts = pieces(text, language).flatMap(piece => (fits(piece) ? [piece] : pieces(piece, language, false).flatMap(word => (fits(word) ? [word] : [...word]))))
   const row = (from: number, to: number) => parts.slice(from, to).join('').trim()
   /** Best from each place on, on so many rows: how bad it is, and where its first row ends. */
   let best: ({ cost: number, ends: number[] } | null)[] = Array.from({ length: parts.length + 1 }, (_, at) => (at === parts.length ? { cost: 0, ends: [] } : null))
@@ -133,8 +137,10 @@ export function movedTo(film: Pick<Film, 'frame'>, look: Captions, laid: Laid, b
   const { width, height } = film.frame
   const margin = MARGIN * Math.min(width, height)
   const way = (now: number, room: number, by: number) => (room < 1 ? now : Math.round(Math.max(0, Math.min(1, now + by / room)) * 1000) / 1000)
-  const x = way(look.x, width - 2 * margin - laid.width, by.x)
-  return { x: Math.abs(x - 0.5) < 0.03 ? 0.5 : x, y: way(look.y, height - 2 * margin - laid.height, by.y) }
+  const room = width - 2 * margin - laid.width
+  // One that fills its row has nowhere to go to the side: the shorter ones, which are not seen now, would go far by it.
+  const x = room < width * 0.2 ? look.x : way(look.x, room, by.x)
+  return { x: Math.abs(x - 0.5) * room < Math.min(width, height) * 0.04 && room >= width * 0.2 ? 0.5 : x, y: way(look.y, height - 2 * margin - laid.height, by.y) }
 }
 
 /** The caption seen at `time`: of two at once the later. */
@@ -226,8 +232,8 @@ function letters(context: Context, film: Film, laid: Laid): void {
   context.restore()
 }
 
-/** When a line of the words is heard. */
-export interface LineHeard { line: number, start: number, end: number }
+/** When a line of the words is heard; `end` null: until when is not known. */
+export interface LineHeard { line: number, start: number, end: number | null }
 
 /** It is there so long before it is heard and after, seconds; two nearer than JOIN meet; none is shorter than LEAST where there is room. */
 const [LEAD, STAY, JOIN, LEAST] = [0.1, 0.4, 0.4, 0.8]
@@ -248,7 +254,7 @@ export function captionsOf(lines: readonly Line[], heard: readonly LineHeard[], 
     }
     const told = when.get(index)
     if (at === undefined && !told) continue
-    const caption: Found = { text, start: at ?? Math.max(0, told!.start - LEAD), end: told ? told.end + STAY : null, until }
+    const caption: Found = { text, start: at ?? Math.max(0, told!.start - LEAD), end: typeof told?.end === 'number' ? told.end + STAY : null, until }
     found.push(caption)
     if (at !== undefined) first = caption
   }
@@ -258,17 +264,82 @@ export function captionsOf(lines: readonly Line[], heard: readonly LineHeard[], 
     let to = until ?? Math.max(end ?? start + LONG, start + LEAST)
     if (until === undefined && next - to < JOIN && next < seconds) to = next
     to = Math.min(to, next)
-    return to - start < 0.1 ? [] : [{ row: 'caption' as const, kind: 'line', start, duration: to - start, text, ...(under ? { under } : {}) }]
+    if (to - start < 0.1) return []
+    let from = start
+    return shortened(text, under, to - start).map(({ share, ...said }) => {
+      const each = { row: 'caption' as const, kind: 'line', start: from, duration: (to - start) * share, ...said }
+      from += each.duration
+      return each
+    })
   })
 }
 
-/** `text` in two, about `share` of the way, between words where it can be; null when there is nothing to part. */
+/** So much is seen at once, a kanji for one: a line that is a whole paragraph is several captions. */
+const MOST_SEEN = 80
+const weight = (text: string) => [...text].reduce((sum, letter) => sum + (letter > '\u2E80' ? 1 : 0.5), 0)
+
+/** A line as captions that can be read, each with its share of the time. */
+function shortened(text: string, under: string | undefined, seconds: number): { text: string, under?: string, share: number }[] {
+  const is = (text: string, under: string | undefined, share: number) => [{ text: text.slice(0, MOST_LETTERS), ...(under ? { under: under.slice(0, MOST_LETTERS) } : {}), share }]
+  const long = (text: string, most: number) => text.length > MOST_LETTERS || weight(text) > most
+  const two = seconds >= 0.5 && (long(text, MOST_SEEN) || (under !== undefined && long(under, MOST_SEEN * 3))) ? parted(text, 0.5) : null
+  if (!two) return is(text, under, 1)
+  const first = weight(two[0]) / (weight(two[0]) + weight(two[1]))
+  // Each language of what it means goes in two.
+  const below = under?.split('\n').map(line => parted(line, first) ?? [line, ''])
+  return two.flatMap((half, index) => {
+    const share = index === 0 ? first : 1 - first
+    return shortened(half, below?.map(line => line[index]).filter(Boolean).join('\n') || undefined, seconds * share).map(each => ({ ...each, share: each.share * share }))
+  })
+}
+
+/**
+ * Those of `fresh` that go in where the captions of `there` that were made by themselves, and begin from `from` to
+ * `to`, are taken out: not one whose line is there still, however it was changed; and one that another reaches into
+ * gives way, but is not lost for it.
+ */
+export function captionsAmong(fresh: readonly Asked[], there: readonly Segment[], from = 0, to = Infinity): Asked[] {
+  const captions = there.filter(({ row }) => row === 'caption').sort((a, b) => a.start - b.start)
+  const goes = (segment: Segment) => !segment.locked && segment.source === 'auto' && segment.start >= from && segment.start < to
+  /** Which of `fresh` is of the same line: the nearest that says the same. */
+  const lineOf = ({ of, source, text, start }: Segment): number => {
+    const said = of ?? (source === 'auto' ? text : undefined)
+    let found = -1
+    for (const [index, each] of fresh.entries()) if (said !== undefined && each.text === said && (found < 0 || Math.abs(each.start - start) < Math.abs(fresh[found].start - start))) found = index
+    return found
+  }
+  const kept = captions.filter(segment => !goes(segment))
+  const answered = new Set(kept.map(lineOf))
+  const again = new Set(captions.filter(goes).map(lineOf))
+  return fresh.flatMap((each, index) => {
+    if (answered.has(index)) return []
+    const past = each.start + each.duration
+    if (!(each.start >= from && each.start < to) && !again.has(index)) return []
+    let [start, end] = [each.start, past]
+    for (const other of kept) {
+      if (endOf(other) <= start || other.start >= end) continue
+      if (other.start <= start + 0.1) start = endOf(other)
+      else if (endOf(other) >= end - 0.1) end = other.start
+    }
+    return end - start < each.duration / 2 ? [] : [{ ...each, start, duration: end - start }]
+  })
+}
+
+/** How far off a part may be for a sentence to end there, and for any mark. */
+const [WITHIN, AT_MARK] = [0.15, 0.05]
+
+/** `text` in two, about `share` of the way: after a mark or between words where it can be; null when there is nothing to part. */
 export function parted(text: string, share: number): [string, string] | null {
-  const all = pieces(text, languageOf(text))
-  const cuts = all.length > 1 ? all.slice(0, -1).map((_, index) => all.slice(0, index + 1).join('')) : [...text].slice(0, -1).map((_, index) => [...text].slice(0, index + 1).join(''))
-  if (cuts.length === 0) return null
-  const wanted = text.length * share
-  const first = cuts.reduce((near, each) => (Math.abs(each.length - wanted) < Math.abs(near.length - wanted) ? each : near))
-  const two: [string, string] = [first.trim(), text.slice(first.length).trim()]
+  const words = pieces(text, languageOf(text))
+  const all = words.length > 1 ? words : [...text]
+  let best: { at: number, off: number } | null = null
+  let at = 0
+  for (const piece of all.slice(0, -1)) {
+    at += piece.length
+    const off = Math.abs(at / text.length - share) + (/[。！？!?.…]["'”’」』）)]*\s*$/u.test(piece) ? 0 : /\p{P}\s*$/u.test(piece) ? AT_MARK : WITHIN)
+    if (!best || off < best.off) best = { at, off }
+  }
+  if (!best) return null
+  const two: [string, string] = [text.slice(0, best.at).trim(), text.slice(best.at).trim()]
   return two[0] && two[1] ? two : null
 }

@@ -21,7 +21,7 @@ import { FigureRun } from './figureRun.ts'
 import { FilmStore } from './filmStore.ts'
 import { draft } from './draft.ts'
 import { Hearing, saidOf } from './hearing.ts'
-import { captionsOf } from './captions.ts'
+import { captionsAmong, captionsOf } from './captions.ts'
 import { mouthByTimes } from './mouth.ts'
 import { roomFor } from './room.ts'
 import { timedOf } from './speech.ts'
@@ -537,7 +537,7 @@ export class Bench {
     const byWords = words !== null && words.said.some(({ sound }) => sound !== '_')
     const told = await this.hearing.hear(film, this.sounds, { said: byWords ? words.said : null, lines: words?.lines ?? [], mouth, captions: captions ?? true })
     const timed = words?.lines.some(({ at }) => at !== undefined) ?? false
-    if (!told && !(byWords && timed)) throw new Error(film.segments.some(({ kind }) => kind === 'backing') ? 'backing-only' : 'no-voice')
+    if (!told && !timed) throw new Error(film.segments.some(({ kind }) => kind === 'backing') ? 'backing-only' : 'no-voice')
     const { mouth: row, lines } = told ?? mouthByTimes(words!.said, words!.lines, film.seconds)
     const spoken = told ? told.phrases : timedOf(words!.lines, film.seconds).map(({ at, until }) => ({ start: at, end: Math.min(until, at + LINE) - 0.2, loud: 0 })).filter(({ start, end }) => end > start)
     go()
@@ -552,11 +552,11 @@ export class Bench {
     }
     const had = now.segments.some(({ row }) => row === 'caption')
     let seen = 0
-    if (captions ?? (had || (now.captions === undefined && words !== null))) {
+    if (captions ?? (had || (!now.captions?.out && words !== null))) {
       const own = now.segments.filter(each => each.row === 'caption' && (each.locked || each.source !== 'auto'))
-      const free = captionsOf(words?.lines ?? [], lines, now.seconds).filter(each => own.every(other => each.start + each.duration <= other.start + 0.01 || each.start >= endOf(other) - 0.01))
+      const free = captionsAmong(captionsOf(words?.lines ?? [], lines, now.seconds), now.segments, from, to)
       seen = free.length + own.length
-      if (had || seen > 0) steps.push({ do: 'redo', rows: ['caption'], segments: free, ...range })
+      if (had || seen > 0) steps.push({ do: 'redo', rows: ['caption'], segments: free, ...range, all: true })
     }
     if (whole) {
       const settings = wanted ?? now.draft ?? { lively: 1, take: 0 }

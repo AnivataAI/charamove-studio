@@ -301,13 +301,13 @@
     {
       "name": "add_media",
       "title": "Put in a sound, a picture or the words",
-      "description": "voice: the singing or talking alone, without instruments; the mouth goes by it. backing: the music with it. These replace the one there, and set the film's length. picture: behind her, from at on. words: what is sung or said, one line a phrase, or an LRC with times; or an SRT; needed for a good mouth, and seen as captions. Files are copied; the originals are not touched.",
+      "description": "voice: the singing or talking alone, without instruments; the mouth goes by it. backing: the music with it. These replace the one there, and set the film's length. picture: behind her, from at on. words: what is sung or said, one line a phrase, or an LRC or SRT with times; needed for a good mouth, and seen as captions. Files are copied; the originals are not touched.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "as": { "enum": ["voice", "backing", "picture", "words"] },
           "path": { "type": "string", "description": "The file's whole path on this computer. Sounds: wav, mp3, m4a, aac, flac, ogg, opus. Pictures: png, jpg, webp." },
-          "text": { "type": "string", "maxLength": 20000, "description": "words: the text." },
+          "text": { "type": "string", "maxLength": 200000, "description": "words: the text." },
           "language": { "enum": ["ja", "zh", "en"], "description": "words: found out by the letters when left out." },
           "readings": {
             "type": "object",
@@ -330,7 +330,7 @@
         "type": "object",
         "properties": {
           "base_rev": { "type": "string", "description": "The latest rev you read. When the user changed anything in the film since, nothing is done." },
-          "captions": { "type": "boolean", "description": "true makes the captions again, false leaves them alone. Left out: made the first time, and again where there are some." },
+          "captions": { "type": "boolean", "description": "true makes the captions again, false leaves them alone. Left out: made, unless all were removed before." },
           "lively": { "type": "number", "minimum": 0, "maximum": 2, "description": "How much she moves: 0 calm, 1 as usual, 2 lively." },
           "take": { "type": "integer", "minimum": 0, "maximum": 1000, "description": "Another number, another draft; the same number, the same draft." },
           "from": { "type": "number", "minimum": 0, "description": "Only from here on, seconds." },
@@ -349,7 +349,7 @@
         "type": "object",
         "properties": {
           "base_rev": { "type": "string", "description": "The latest rev you read. When the user changed anything in the film since, nothing is done." },
-          "captions": { "type": "boolean", "description": "true makes the captions again, false leaves them alone. Left out: made the first time, and again where there are some." },
+          "captions": { "type": "boolean", "description": "true makes the captions again, false leaves them alone. Left out: made, unless all were removed before." },
           "from": { "type": "number", "minimum": 0, "description": "Only from here on, seconds." },
           "to": { "type": "number", "minimum": 0, "description": "Only up to here, seconds." }
         },

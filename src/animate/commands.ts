@@ -16,7 +16,7 @@ export type Step =
   | { do: 'film', set: Partial<Pick<Film, 'name' | 'seconds' | 'frame' | 'seed' | 'figure' | 'stand' | 'mouthShift' | 'draft' | 'action'>> & { words?: Words | null, captions?: Partial<Captions> } }
   | { do: 'media', id: string, media: Media | null }
   /** All unlocked segments of a source on these rows, replaced by others: a first draft made again. */
-  | { do: 'redo', rows: readonly string[], segments: readonly Asked[], from?: number, to?: number }
+  | { do: 'redo', rows: readonly string[], segments: readonly Asked[], from?: number, to?: number, /** Those given are put in wherever they begin. */ all?: true }
 
 /** Why a batch was not done: which step, and what is wrong with it. */
 export class Refused extends Error {
@@ -66,7 +66,7 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       const [index, segment] = find(step.id, at)
       // What is changed by hand or by an agent is kept as it was put; a lock given or taken alone is only that.
       const only = Object.keys(step.set).every(name => name === 'locked')
-      const changed = tidied({ ...segment, ...step.set, id: segment.id, source: only ? segment.source : by, ...(only || step.set.locked !== undefined ? {} : { locked: true }) })
+      const changed = tidied({ ...segment, ...(only ? {} : lineOf(segment)), ...step.set, id: segment.id, source: only ? segment.source : by, ...(only || step.set.locked !== undefined ? {} : { locked: true }) })
       const wrong = wrongWith(changed, next)
       if (wrong) throw new Refused(at, wrong)
       segments[index] = changed
@@ -82,10 +82,10 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       const text = segment.row === 'caption' ? parted(segment.text!, share) : null
       const under = segment.under === undefined ? null : parted(segment.under, share)
       const half = (index: 0 | 1) => ({ ...(text ? { text: text[index] } : {}), ...(text && under ? { under: under[index] } : {}) })
-      const first = tidied({ ...segment, ...half(0), duration: step.at - segment.start, source: by, locked: true })
+      const first = tidied({ ...segment, ...lineOf(segment), ...half(0), duration: step.at - segment.start, source: by, locked: true })
       segments[index] = first
       const { id: _, source: __, ...rest } = segment
-      add({ ...rest, ...half(1), start: step.at, duration: endOf(segment) - step.at, peak: undefined, locked: true, ...(segment.row === 'sound' ? { into: (segment.into ?? 0) + step.at - segment.start } : {}) }, at, by)
+      add({ ...rest, ...lineOf(segment), ...half(1), start: step.at, duration: endOf(segment) - step.at, peak: undefined, locked: true, ...(segment.row === 'sound' ? { into: (segment.into ?? 0) + step.at - segment.start } : {}) }, at, by)
     } else if (step.do === 'film') {
       const { words, captions, ...set } = step.set
       if (set.seconds !== undefined && !(set.seconds >= SHORTEST && set.seconds <= LONGEST)) throw new Refused(at, `seconds must be ${SHORTEST} to ${LONGEST}`)
@@ -116,15 +116,27 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
         segments[index] = null
         count -= 1
       }
-      for (const asked of step.segments) if (asked.start >= from && asked.start < to) add(asked, at, 'auto')
+      for (const asked of step.segments) if (step.all || (asked.start >= from && asked.start < to)) add(asked, at, 'auto')
     } else {
       throw new Refused(at, `there is no step ${String((step as { do: unknown }).do)}`)
     }
   }
   segments = segments.filter(segment => segment !== null)
   const same = segments.length === film.segments.length && segments.every((segment, index) => segment === film.segments[index])
+  if (!same && next.captions) {
+    const some = (among: readonly (Segment | null)[]) => among.some(segment => segment?.row === 'caption')
+    if (some(segments)) {
+      const { out, ...captions } = next.captions
+      if (out) next = { ...next, captions }
+    } else if (some(film.segments) && steps.some(step => step.do === 'remove')) {
+      next = { ...next, captions: { ...next.captions, out: true } }
+    }
+  }
   return { ...next, segments: same ? film.segments : segments as Segment[] }
 }
+
+/** What a caption made by itself said, kept with it once it is changed. */
+const lineOf = ({ row, source, of, text }: Segment): { of?: string } => (row === 'caption' && of === undefined && source === 'auto' ? { of: text } : {})
 
 /** Which segments, and which of the film's own fields (`film.name`), differ between two of its states. */
 export function touchedBetween(before: Film, after: Film): string[] {

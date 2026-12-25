@@ -70,6 +70,8 @@ export interface Segment {
   text?: string
   /** Of a caption: what it means in another language, smaller under it. */
   under?: string
+  /** Of a caption made by itself and changed since: what it said, to know its line again. */
+  of?: string
 }
 
 export interface Media {
@@ -103,6 +105,8 @@ export interface Captions {
   font: 'sans' | 'serif'
   colour: string
   edge: 'outline' | 'shadow' | 'none'
+  /** All of them were taken out: none is made by itself any more. */
+  out?: true
 }
 
 /** How they look to begin with: at the foot, higher in a tall frame, where a phone has its own things there. */
@@ -145,7 +149,6 @@ export interface Film {
   /** The mouth's times moved as a whole, seconds. */
   mouthShift?: number
   action?: Action
-  /** There once it has had captions: with none on their row any more, they are not wanted. */
   captions?: Captions
   segments: Segment[]
 }
@@ -214,7 +217,7 @@ export function laneOf({ row, part, kind, side }: Pick<Segment, 'row' | 'part' |
 }
 
 /** The most letters of a caption. */
-const MOST_LETTERS = 500
+export const MOST_LETTERS = 500
 const isText = (value: unknown): value is string => typeof value === 'string' && value.length <= MOST_LETTERS
 const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
 const within = (value: unknown, least: number, most: number) => isNumber(value) && value >= least && value <= most
@@ -237,7 +240,7 @@ export function wrongWith(segment: Segment, film: Pick<Film, 'media' | 'seconds'
   if (segment.ease !== undefined && !['soft', 'crisp', 'even'].includes(segment.ease)) return 'ease must be soft, crisp or even'
   if (segment.then !== undefined && !['back', 'hold'].includes(segment.then)) return 'then must be back or hold'
   if (segment.side !== undefined && !['L', 'R', 'both'].includes(segment.side)) return 'side must be L, R or both'
-  if (segment.row === 'caption' && !(isText(segment.text) && segment.text.trim() !== '' && (segment.under === undefined || isText(segment.under)))) return `text must be 1 to ${MOST_LETTERS} letters, under as many at most`
+  if (segment.row === 'caption' && !(isText(segment.text) && segment.text.trim() !== '' && (segment.under === undefined || isText(segment.under)) && (segment.of === undefined || isText(segment.of)))) return `text must be 1 to ${MOST_LETTERS} letters, under as many at most`
   if (segment.row === 'backdrop' || segment.row === 'sound') {
     const media = segment.media === undefined ? undefined : film.media[segment.media]
     if (!media) return 'media must name one of the film’s'
@@ -292,16 +295,25 @@ export function readFilm(value: unknown): { film: Film, lost: number } | null {
     film.segments.push(each)
   }
   // One made before there were captions does without until they are asked for.
-  if (!film.captions && !film.action && film.words && film.segments.some(({ source }) => source === 'auto')) film.captions = usualCaptions(film.frame)
+  if (!film.captions && !film.action && film.words && film.segments.some(({ source, row }) => source === 'auto' && row !== 'caption')) film.captions = { ...usualCaptions(film.frame), out: true }
+  withLook(film)
   return { film, lost: value.segments.length - film.segments.length }
 }
 
 const actionOf = (value: unknown): Action | undefined => (isObject(value) ? { clip: isClip(value.clip) ? value.clip : 'action', loop: value.loop === true } : undefined)
 
+/** `film`, which is changed, with a look for the captions there are and the version that has them. */
+export function withLook(film: Film, look?: Captions): Film {
+  if (!film.segments.some(({ row }) => row === 'caption')) return film
+  const { out: _, ...captions } = film.captions ?? look ?? usualCaptions(film.frame)
+  return Object.assign(film, { captions, version: Math.max(film.version, VERSION) })
+}
+
 function captionsIn(value: unknown, frame: Record<string, unknown>): Captions | undefined {
   if (!isObject(value)) return undefined
   const plain = usualCaptions({ width: Number(frame.width), height: Number(frame.height) })
-  const all = { ...plain, ...value } as Captions
+  const { out, ...given } = value
+  const all = { ...plain, ...given, ...(out === true ? { out } : {}) } as Captions
   return wrongCaptions(all) === null ? all : plain
 }
 

@@ -72,6 +72,7 @@ export function CaptionText({ segment, onSee, onChange }: { segment: Segment, on
 function Typed({ name, value, needed, focus, onFocus, onType }: { name: string, value: string, needed?: boolean, focus?: boolean, onFocus: () => void, onType: (text: string) => void }) {
   const [typed, setTyped] = useState<string | null>(null)
   const field = useRef<HTMLTextAreaElement>(null)
+  const before = useRef(value)
   useEffect(() => {
     if (!focus) return
     field.current?.focus()
@@ -85,13 +86,16 @@ function Typed({ name, value, needed, focus, onFocus, onType }: { name: string, 
       maxLength={500}
       aria-label={name}
       value={typed ?? value}
-      onFocus={onFocus}
+      onFocus={() => { before.current = value; onFocus() }}
       onChange={event => {
         const text = event.target.value
         setTyped(text)
         if (text.trim() !== '' || !needed) onType(text.trim() === '' ? '' : text)
       }}
-      onBlur={() => setTyped(null)}
+      onBlur={() => {
+        if (needed && typed?.trim() === '' && before.current !== value) onType(before.current)
+        setTyped(null)
+      }}
     />
   )
 }

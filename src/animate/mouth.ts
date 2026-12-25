@@ -116,7 +116,7 @@ function shaped(said: readonly Said[], at: readonly number[]): Shaped[] {
 
 /** When each line of `said` is heard, by when each of its sounds is. */
 function linesHeard(said: readonly Said[], at: readonly number[]): LineHeard[] {
-  const lines = new Map<number, LineHeard>()
+  const lines = new Map<number, LineHeard & { end: number }>()
   for (const [index, { sound, line }] of said.entries()) {
     if (sound === '_' || at[index + 1] <= at[index]) continue
     const one = lines.get(line)
@@ -170,7 +170,8 @@ export function mouthByTimes(said: readonly Said[], lines: readonly Line[], seco
     const times = [at]
     for (const length of lengths) times.push(times.at(-1)! + length * each)
     shapes.push(...shaped(own, times))
-    found.push(...linesHeard(own, times))
+    // How long it really is sung is not known: only the mouth ends here.
+    found.push(...linesHeard(own, times).map(line => ({ ...line, end: null })))
   }
   return { mouth: asSegments(shapes.filter(({ start }) => start < seconds), null), lines: found }
 }
