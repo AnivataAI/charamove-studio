@@ -115,7 +115,11 @@ impl Painter {
             Service::Openai => "/models".into(),
             Service::Openrouter => "/key".into(),
         };
-        self.ask(chosen.service, key, &path, None)?;
+        match self.ask(chosen.service, key, &path, None) {
+            // A key made for some things only: known, and not let to list the models.
+            Err(why) if chosen.service == Service::Openai && why.contains("Missing scopes") => {}
+            answer => drop(answer?),
+        }
         let before = self.chosen();
         self.secrets.set(chosen.service.slot(), key).map_err(|_| "image-key-store")?;
         self.keep(&chosen)?;
@@ -204,9 +208,10 @@ fn refused(status: StatusCode, body: &Value, key: &str) -> String {
         401 => "image-key".into(),
         400 | 403 if has(&["api_key_invalid", "api key not valid"]) => "image-key".into(),
         400 | 403 if has(&["moderation_blocked", "content_policy", "\"safety\"", "image_safety", "prohibited_content", "\"refusal\""]) => "image-blocked".into(),
+        402 if has(&["in_flight"]) => "image-busy".into(),
         402 => "image-unpaid".into(),
-        // One service says so of a key without money too.
-        429 if has(&["insufficient_quota", "credit_balance", "spend_limit", "usage_limit"]) => "image-unpaid".into(),
+        // Said of a key without money too, and of one that is not paid for, which has no pictures at all.
+        429 if has(&["free_tier", "limit: 0", "insufficient_quota", "credit_balance", "spend_limit", "usage_limit"]) => "image-unpaid".into(),
         403 if has(&["key_limit"]) => "image-unpaid".into(),
         404 => "image-model".into(),
         429 | 503 => "image-busy".into(),

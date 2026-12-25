@@ -28,20 +28,20 @@
 }
 :root:lang(ja) { --text: "Hiragino Sans", "Yu Gothic UI", "Noto Sans JP", system-ui, sans-serif; }
 :root:lang(en) { --text: -apple-system, "Segoe UI", "Noto Sans", system-ui, sans-serif; --title: "Anivata Sans", var(--text); }
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --panel: #0B0B0D; --raised: #1A1A1D; --stage: #161618; --well: #1A1A1D; --hover: #1D1D20; --press: #2C2C30;
-    --line: #27272B; --rail: #3A3A40; --tick: #74767F; --ink: #FFFFFF; --dim: #A3A5AE; --dim-on-grey: #A3A5AE;
-    --accent: #FFFFFF; --accent-hover: #E4E4E8; --accent-press: #C9C9CF; --on-accent: #111111; --tint: #2A2A2E; --picked: #34343A;
-    --signal: #6EA8FF; --on-signal: #0B1A33; --signal-halo: rgb(110 168 255 / 0.26);
-    --change: #FDBA74; --good: #6EDB98; --error: #FF8A80;
-    --shade: rgb(0 0 0 / 0.5); --halo: rgb(255 255 255 / 0.12); --scrim: rgb(0 0 0 / 0.6);
-  }
-  /* What lies above the rest is lighter there, and what is on it goes by that. */
-  :is(.note, .agent-now) { --raised: #2A2A2E; --hover: #34343A; --press: #3E3E45; --line: #3A3A40; }
-  :is(.sheet, .float) { --hover: #252529; --press: #36363C; --line: #34343A; --well: #2A2A2E; --tint: #34343A; --picked: #48484F; }
+:root[data-look="dark"] {
+  color-scheme: dark;
+  --panel: #0B0B0D; --raised: #1A1A1D; --stage: #161618; --well: #1A1A1D; --hover: #1D1D20; --press: #2C2C30;
+  --line: #27272B; --rail: #3A3A40; --tick: #74767F; --ink: #FFFFFF; --dim: #A3A5AE; --dim-on-grey: #A3A5AE;
+  --accent: #FFFFFF; --accent-hover: #E4E4E8; --accent-press: #C9C9CF; --on-accent: #111111; --tint: #2A2A2E; --picked: #34343A;
+  --signal: #6EA8FF; --on-signal: #0B1A33; --signal-halo: rgb(110 168 255 / 0.26);
+  --change: #FDBA74; --good: #6EDB98; --error: #FF8A80;
+  --shade: rgb(0 0 0 / 0.5); --halo: rgb(255 255 255 / 0.12); --scrim: rgb(0 0 0 / 0.6);
 }
+/* What lies above the rest is lighter there, and what is on it goes by that. */
+:root[data-look="dark"] :is(.note, .agent-now) { --raised: #2A2A2E; --hover: #34343A; --press: #3E3E45; --line: #3A3A40; }
+:root[data-look="dark"] :is(.sheet, .float) { --hover: #252529; --press: #36363C; --line: #34343A; --well: #2A2A2E; --tint: #34343A; --picked: #48484F; }
+/* Before the page has said which (appearance.ts). */
+@media (prefers-color-scheme: dark) { :root:not([data-look]) { background: #0B0B0D; } }
 /* Grey words on a grey ground, dark enough to be read. */
 :is(.stage, .segments, .moves.plain, .head-pad, .axis, .note, .input, .select select, .segment, .bone-held, .row:is(:hover, [aria-pressed="true"], .chosen), .tool:is(:hover, [aria-pressed="true"]), .tile:is(:hover, [aria-pressed="true"]), .button.quiet:hover) { --dim: var(--dim-on-grey); }
 
@@ -422,6 +422,7 @@ button:is([aria-expanded="true"], [data-told]) > .tip { display: none; }
 .settings section + section { padding-top: 20px; border-top: 1px solid var(--line); }
 .settings h3 { font-family: var(--title); font-size: 16px; font-weight: 800; }
 .settings .field { gap: 10px; }
+.settings .only { font-size: 14px; }
 .settings .field.inline > .select { flex-basis: 240px; width: 240px; }
 .about-studio { display: flex; align-items: center; gap: 12px; }
 .about-studio .link { margin: 0 0 0 auto; padding-right: 0; }

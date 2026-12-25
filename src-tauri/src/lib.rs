@@ -239,6 +239,11 @@ async fn put_layer(library: Shared<'_>, base: String, id: String, layer: String,
     blocking(library.inner(), move |library| library.put_layer(&base, &id, &layer, &path)).await
 }
 
+#[tauri::command]
+async fn layers_as_made(library: Shared<'_>, base: String, id: String, look: String, layers: Vec<String>) -> Result<Vec<Option<LayerPut>>, String> {
+    blocking(library.inner(), move |library| library.layers_as_made(&base, &id, &look, &layers)).await
+}
+
 /// The image service in use and its model, without asking it anything.
 #[tauri::command]
 async fn image_service(library: Shared<'_>, painter: SharedPainter<'_>) -> Result<Option<Chosen>, String> {
@@ -551,6 +556,7 @@ pub fn run() {
             lay_ground,
             take_layer,
             put_layer,
+            layers_as_made,
             image_service,
             image_service_connect,
             image_service_model,

@@ -38,6 +38,12 @@ export function Sheet({ title, aside, held, onClose, onEnter, children }: {
         event.preventDefault()
         if (!held) onClose()
       }}
+      // Escape pressed again is not asked about by every browser: it is closed then, whatever was said.
+      onClose={event => {
+        if (event.target !== dialog.current || dialog.current.open) return
+        if (held) dialog.current.showModal()
+        else onClose()
+      }}
       onPointerDown={event => {
         if (event.target !== dialog.current || held) return
         // The dialog's own padding is the sheet; only outside its box is beside it.

@@ -89,6 +89,7 @@ export const devHost: StudioHost = {
   layGround: async () => { throw new Error('needs the desktop app') },
   takeLayer: async () => { throw new Error('needs the desktop app') },
   putLayer: async () => { throw new Error('needs the desktop app') },
+  layersAsMade: async (_base, _id, _look, layers) => layers.map(() => null),
   imageService: async () => painter,
   imageServiceConnect: async (chosen, key) => {
     if (key === 'bad') throw new Error('image-key')

@@ -189,6 +189,8 @@ export interface StudioHost {
   takeLayer(id: string, layer: string, drawn: Redrawn | null, dir: string, name: string): Promise<LayerTaken>
   /** Takes in the PNG at `path` as the new picture of that layer of package `id`, which was made from `base`. */
   putLayer(base: string, id: string, layer: string, path: string): Promise<LayerPut>
+  /** The pictures `layers` have in package `look`, taken in as `putLayer` does: how they look there. Null for one not in it. */
+  layersAsMade(base: string, id: string, look: string, layers: readonly string[]): Promise<(LayerPut | null)[]>
   /** The image service in use, asking it nothing; null when none is. */
   imageService(): Promise<ImageChosen | null>
   /** Takes one into use, once it has taken `key`; that is kept in the system's key store. */
@@ -287,6 +289,7 @@ export const desktopHost: StudioHost = {
   layGround: (key, record) => invoke('lay_ground', { key, record }),
   takeLayer: (id, layer, drawn, dir, name) => invoke('take_layer', { id, layer, drawn, dir, name }),
   putLayer: (base, id, layer, path) => invoke('put_layer', { base, id, layer, path }),
+  layersAsMade: (base, id, look, layers) => invoke('layers_as_made', { base, id, look, layers }),
   imageService: () => invoke('image_service'),
   imageServiceConnect: (chosen, key) => invoke('image_service_connect', { chosen, key }),
   imageServiceModel: model => invoke('image_service_model', { model }),

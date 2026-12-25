@@ -442,7 +442,7 @@ export function motionFor(row: PieceRow, kind: MotionKind, from: Motion | undefi
   return { motion: kind, anchor: row.hangsFrom, bone: boneOf(row), material: start.material, stiffness: start.stiffness, weight: start.weight }
 }
 
-function isShift(recolor: Recolor | undefined): recolor is Recolor {
+export function isShift(recolor: Recolor | undefined): recolor is Recolor {
   return recolor !== undefined && (recolor.hue !== 0 || recolor.saturation !== 0 || recolor.lightness !== 0 || isTint(recolor.tint))
 }
 

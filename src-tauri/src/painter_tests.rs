@@ -114,6 +114,13 @@ fn a_key_is_kept_once_the_service_took_it() {
     }
     assert!(!fs::read_to_string(home.dir.path().join("image-service.json")).unwrap().contains("secret"));
 
+    // One that may only draw is taken; one that may do nothing is not.
+    *home.answers.lock().unwrap() = (403, json!({ "error": { "message": "You have insufficient permissions for this operation. Missing scopes: api.model.read." } }));
+    assert!(home.painter.connect(chosen(Service::Openai), "secret-some").is_ok());
+    *home.answers.lock().unwrap() = (403, json!({ "error": { "message": "Country not supported" } }));
+    assert_eq!(home.painter.connect(chosen(Service::Openai), "secret-none").unwrap_err(), "image-refused Country not supported");
+    *home.answers.lock().unwrap() = (200, json!({}));
+
     // Another service: the key of the one before is forgotten.
     home.painter.connect(chosen(Service::Openrouter), "secret-two").unwrap();
     assert_eq!(home.keys.0.lock().unwrap().keys().collect::<Vec<_>>(), ["image-service:openrouter"]);
@@ -186,7 +193,9 @@ fn what_goes_wrong_is_told_and_the_key_is_not() {
     assert_eq!(said(401, json!({ "message": "Incorrect API key provided: secret" })), "image-key");
     assert_eq!(said(402, json!({})), "image-unpaid");
     assert_eq!(said(429, json!({ "code": "credit_balance_exhausted" })), "image-unpaid");
+    assert_eq!(said(429, json!({ "status": "RESOURCE_EXHAUSTED", "message": "Quota exceeded for metric: generate_content_free_tier_requests, limit: 0" })), "image-unpaid");
     assert_eq!(said(429, json!({ "code": "slow_down" })), "image-busy");
+    assert_eq!(said(402, json!({ "metadata": { "error_type": "openrouter_in_flight_budget" } })), "image-busy");
     assert_eq!(said(400, json!({ "code": "moderation_blocked" })), "image-blocked");
     assert_eq!(said(404, json!({ "code": "model_not_found" })), "image-model");
     assert_eq!(said(502, json!({})), "image-down");

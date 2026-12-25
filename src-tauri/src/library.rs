@@ -545,6 +545,16 @@ impl Library {
         self.put_picture(base, id, layer, paint(&picture, [now.x / width, now.y / height, now.w / width, now.h / height])?)
     }
 
+    /// The pictures `layers` have in package `look`, made from `base` too, each as `put_layer` takes one in: the way
+    /// they look now, their colour and all. `None`: not in it.
+    pub fn layers_as_made(&self, base: &str, id: &str, look: &str, layers: &[String]) -> Result<Vec<Option<LayerPut>>, String> {
+        let (manifest, atlas) = (self.manifest(look)?, self.atlas(look)?);
+        layers.iter().map(|layer| {
+            let Some(made) = layer_picture(&manifest, &atlas, layer).map_err(edit_refused)? else { return Ok(None) };
+            self.put_picture(base, id, layer, decoded(&made.png)?).map(Some)
+        }).collect()
+    }
+
     fn put_picture(&self, base: &str, id: &str, layer: &str, picture: image::RgbaImage) -> Result<LayerPut, String> {
         let now = self.layer_picture(id, layer)?;
         let had = decoded(&now.png)?;
@@ -1448,6 +1458,13 @@ pub(crate) mod tests {
         assert_eq!(painted.of, drawn.of);
         assert_eq!(decoded(&library.image(&painted.image.unwrap().hash).unwrap()).unwrap(), blue);
         assert_eq!(library.repaint_layer(id, id, "bow", None, |_, _| Err("image-busy".into())).err().unwrap(), "image-busy");
+        // As another package has it: taken in as one drawn over this one's.
+        let tinted = library.lay_ground(&figure.key, &record(json!([{ "op": "recolor", "target": "bow", "hue": 120, "saturation": 0, "lightness": 0 }]))).unwrap();
+        let made = library.layers_as_made(id, id, &tinted, &["bow".into(), "gone".into(), "face".into()]).unwrap();
+        let [Some(bow), None, Some(face)] = &made[..] else { panic!("{}", made.len()) };
+        assert!(bow.of == drawn.of && face.image.is_none(), "her face is as it was");
+        let [r, g, _, _] = decoded(&library.image(&bow.image.as_ref().unwrap().hash).unwrap()).unwrap().get_pixel(0, 0).0;
+        assert!(g > r, "the red one is green");
         // On the ground of a colour the layer holds other pixels, and the trial on the screen is still there.
         let steps = json!([{ "op": "replace", "target": "bow", "of": drawn.of, "image": drawn.image }]);
         let shown = library.try_record(&figure.key, &record(steps.clone())).unwrap().id;
