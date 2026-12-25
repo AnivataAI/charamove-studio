@@ -4,16 +4,19 @@
 import type { Bench } from './bench'
 import type { Step } from './commands'
 import type { Film } from './document'
+import type { FilmKept } from '../host'
 import type { ReadyAction } from './readyActions'
-import { useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Field, Segments, Slider } from '../controls'
 import { Icon } from '../Icon'
+import { Sheet } from '../Sheet'
 import { kindName, words } from './copy'
 import { BREATH, inBreaths, isClip, LONGEST_ACTION } from './document'
 import { framesOf } from './exportFrames'
 import { MoveIcon } from './MoveIcon'
-import { frameOf, GROUPS, READY_ACTIONS, WIDTHS } from './readyActions'
+import { frameOf, GROUPS, READY_ACTIONS, readyAction, WIDTHS } from './readyActions'
 import { Seconds } from './Seconds'
+import { fitting, rateFor } from './sheet'
 
 /** The ways she looks as they lie, her face in the middle. */
 const AROUND = ['nw', 'n', 'ne', 'w', '', 'e', 'sw', 's', 'se']
@@ -23,14 +26,22 @@ const labelOf = ({ group, kind }: ReadyAction): string => (kind === undefined ? 
 export const readyNameOf = (action: ReadyAction): string => words.readyName[action.group](action.kind === undefined ? null : labelOf(action))
 
 export function ReadyActions({ chosen, disabled, onPick }: { chosen: string | undefined, disabled: boolean, onPick: (action: ReadyAction) => void }) {
+  return (
+    <Field name={words.ready} aside={words.readyHow}>
+      <Ready pressed={clip => clip === chosen} disabled={() => disabled} onPick={onPick} />
+    </Field>
+  )
+}
+
+function Ready({ pressed, disabled, onPick }: { pressed: (clip: string) => boolean, disabled: (clip: string) => boolean, onPick: (action: ReadyAction) => void }) {
   const one = (action: ReadyAction) => (
-    <button key={action.clip} type="button" aria-pressed={action.clip === chosen} disabled={disabled} onClick={() => onPick(action)}>
+    <button key={action.clip} type="button" aria-pressed={pressed(action.clip)} disabled={disabled(action.clip)} onClick={() => onPick(action)}>
       {action.group !== 'mouth' && (action.kind === undefined ? <Icon name={action.group === 'talk' ? 'mouth' : 'body'} size={18} /> : <MoveIcon part={undefined} kind={action.kind} />)}
       <em>{labelOf(action)}</em>
     </button>
   )
   return (
-    <Field name={words.ready} aside={words.readyHow}>
+    <>
       {GROUPS.map(group => {
         const all = READY_ACTIONS.filter(action => action.group === group)
         return (
@@ -42,7 +53,32 @@ export function ReadyActions({ chosen, disabled, onPick }: { chosen: string | un
           </div>
         )
       })}
-    </Field>
+    </>
+  )
+}
+
+/** Which others go to the game with this one. */
+function Along({ bench, film, onSet, onClose }: { bench: Bench, film: Film, onSet: (names: readonly string[]) => void, onClose: () => void }) {
+  const [own, setOwn] = useState<readonly FilmKept[] | null>(null)
+  useEffect(() => { bench.others().then(setOwn, error => console.error(error)) }, [bench, film.id])
+  const names = film.action!.with ?? []
+  const turn = (name: string) => {
+    // What is gone goes with the first change, for there is nothing here to take it out by.
+    const kept = names.filter(each => own === null || readyAction(each) || own.some(({ id }) => id === each))
+    onSet(names.includes(name) ? kept.filter(each => each !== name) : [...kept, name])
+  }
+  return (
+    <Sheet title={words.along} onClose={onClose}>
+      <div className="along">
+        {own !== null && own.length > 0 && (
+          <div className="ready">
+            <span>{words.ownActions}</span>
+            <div className="moves plain">{own.map(({ id, name }) => <button key={id} type="button" aria-pressed={names.includes(id)} onClick={() => turn(id)}><em>{name}</em></button>)}</div>
+          </div>
+        )}
+        <Ready pressed={clip => names.includes(clip)} disabled={clip => clip === film.action!.clip && !names.includes(clip)} onPick={({ clip }) => turn(clip)} />
+      </div>
+    </Sheet>
   )
 }
 
@@ -92,8 +128,32 @@ export function ActionSettings({ bench, film, act }: { bench: Bench, film: Film,
   const share = (value: number) => Math.round(value * 100)
   /** Her canvas's own shape: at any width all of her is in it. */
   const canvas = bench.state.her?.run.size ?? frame
+  const [picking, setPicking] = useState(false)
+  const names = action.with ?? []
+  /** About how wide they would be on a sheet. */
+  const wide = useMemo(() => {
+    if (!film.action!.sheet) return film.frame.width
+    const box = bench.room(film)
+    const others = (film.action!.with ?? []).flatMap(name => readyAction(name) ?? [])
+    return fitting(film.frame, [framesOf(film), ...others.map(({ seconds }) => Math.round(seconds * film.frame.fps))].map(count => ({ count, box }))).width
+  }, [bench, film, bench.state.her])
+  const writeAs = (sheet: boolean) => {
+    if (sheet === (action.sheet ?? false)) return
+    const fps = sheet ? rateFor(bench.room(film), film.seconds, RATES, frame.fps) : frame.fps
+    set({ action: { ...action, sheet }, ...(fps === frame.fps ? {} : { frame: { ...frame, fps } }) }, 'sheet')
+  }
   return (
     <>
+      <Field name={words.writes}>
+        <Segments name={words.writes} value={action.sheet ? 'sheet' : 'frames'} choices={(['frames', 'sheet'] as const).map(each => ({ value: each, name: words.writings[each], tip: words.writingsHow[each] }))} onPick={each => writeAs(each === 'sheet')} />
+        {wide < frame.width && <p className="hint">{words.willShrink(wide)}</p>}
+      </Field>
+      {action.sheet && (
+        <Field name={words.along} aside={<button type="button" className="link" onClick={() => setPicking(true)}>{words.pickActions}</button>}>
+          <p className="hint">{names.length === 0 ? words.alone : names.map(name => { const ready = readyAction(name); return ready ? readyNameOf(ready) : bench.state.films.find(({ id }) => id === name)?.name ?? name }).join(words.comma)}</p>
+          {picking && <Along bench={bench} film={film} onSet={names => set({ action: { ...action, with: names } }, 'with')} onClose={() => setPicking(false)} />}
+        </Field>
+      )}
       <Field name={words.goes}>
         <Segments name={words.goes} value={action.loop ? 'loop' : 'once'} choices={(['loop', 'once'] as const).map(each => ({ value: each, name: words.goings[each] }))} onPick={each => { const loop = each === 'loop'; if (loop !== action.loop) set({ action: { ...action, loop }, ...(loop ? { seconds: inBreaths(film.seconds), frame: { ...frame, fps: RATES.includes(frame.fps) ? frame.fps : 30 } } : {}) }, 'loop') }} />
       </Field>

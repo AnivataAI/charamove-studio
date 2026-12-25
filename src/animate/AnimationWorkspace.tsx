@@ -242,8 +242,9 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
       const dir = await open({ directory: true, title: words.exportHint })
       if (typeof dir !== 'string') return
       say(words.exportHow)
-      const path = await bench.export(dir, film.name)
-      say(words.exported(path), true)
+      const { path, sheets } = await bench.export(dir, film.name)
+      const { width } = film.frame
+      say(words.exported(path) + (sheets && sheets[0].frame.width < width ? words.shrunk(width, sheets[0].frame.width) : ''), true)
     } catch (error) {
       if (error instanceof Error && error.message === 'stopped') say(words.errors.stopped)
       else fail(error)
@@ -334,7 +335,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
               <IconButton icon="redo" name={copy.redo} command="redo" disabled={!store.redoable} onClick={() => store.redo()} />
               {state.exporting
                 ? <><span className="hint going" role="status">{words.exporting(Math.floor(state.exporting.share * 100))}</span><Button onClick={state.exporting.stop}>{words.stop}</Button></>
-                : <Button main={film.segments.length > 0 || film.action !== undefined} command="export" disabled={film.figure !== null && !state.her} onClick={() => void exportFilm()}>{film.action ? words.exportAction : words.export}</Button>}
+                : <Button main={film.segments.length > 0 || film.action !== undefined} command="export" disabled={film.figure !== null && !state.her} onClick={() => void exportFilm()}>{film.action?.sheet ? words.exportSheet : film.action ? words.exportAction : words.export}</Button>}
             </>
           )}
           <IconButton icon="right" name={copy.foldRight} command="right" pressed={panels.right} onClick={panels.toggleRight} />

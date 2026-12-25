@@ -48,6 +48,9 @@
 :lang(en) .ready > .moves:not(.plain):not(:has(.around)) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .ready > span { font-size: 12px; color: var(--dim); }
 
+/* What goes to the game with an action */
+.along { display: flex; flex-direction: column; gap: 8px; }
+
 /* What there is to change */
 .film-panel .panel-body { padding-top: 16px; }
 .film-panel > header + .panel-body { padding-top: 0; }

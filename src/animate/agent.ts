@@ -27,6 +27,8 @@ import { framesOf } from './exportFrames.ts'
 import { readingsOf } from './hearing.ts'
 import { NotDone } from './notDone.ts'
 import { BLANK, readyAction } from './readyActions.ts'
+import type { Sheet } from './sheet.ts'
+import { FOR_GODOT } from './sheet.ts'
 import { languageOf, linesOf } from './speech.ts'
 import { against } from './schema.ts'
 
@@ -65,6 +67,8 @@ const REASONS: Record<string, [string, string]> = {
   'media-kind': ['bad_value', 'Not a kind of file that is taken. Sounds: wav, mp3, m4a, aac, flac, ogg, opus. Pictures: png, jpg, webp. Videos: mp4, mov, m4v, webm, mkv.'],
   'media-large': ['bad_value', 'The file is larger than 1 GB.'],
   'media-lost': ['cannot_do', 'A sound, picture or video on the timeline cannot be read (get_project: missing). Put it in again or take its segment away.'],
+  'action-lost': ['not_found', 'action.with names something that is neither a ready action nor one of the user’s own (get_project: films with action). Set it again.'],
+  'sheet-full': ['cannot_do', 'These are too many frames for one picture. Set a lower frame.fps or fewer seconds.'],
   'too-long': ['bad_value', 'The sound is longer than 20 minutes, the longest a film can be.'],
   'not-a-film': ['cannot_do', 'This film cannot be read.'],
   'film-newer': ['needs_update', 'This film was made with a newer studio. Ask the user to update.'],
@@ -78,6 +82,16 @@ const REASONS: Record<string, [string, string]> = {
   'site-busy': ['busy', 'The site is busy. Try again in a minute.'],
   stopped: ['stopped', 'It was stopped. Nothing of it is left.'],
   stuck: ['failed', 'It stood still and was ended. No file was left. Try once more, then tell the user.'],
+}
+
+/** What the sheets are, for the AI to tell the user or to go on with. */
+function sheetsTold(film: Film, sheets: readonly Sheet[]) {
+  const { width, height } = sheets[0].frame
+  return {
+    drawn_at: { width, height },
+    sheets: sheets.map(({ clip, fps, loop, cells, size, columns, rows, cell }) => ({ clip, fps, loop, frames: cells.length, size, columns, rows, cell })),
+    how: `path is a folder: for each action a PNG and a JSON with where its frames are, and ${FOR_GODOT}, all of them for Godot’s AnimatedSprite2D.${width < film.frame.width ? ` The frames did not go on one picture at ${film.frame.width} across, so all are ${width} across; a lower frame.fps leaves them larger.` : ''}`,
+  }
 }
 
 interface Job {
@@ -426,8 +440,8 @@ export class Agent {
   private async export({ dir, name }: { dir?: string, name?: string }, by: By): Promise<Done> {
     const { film } = this.store()
     if (dir !== undefined) refuseElsewhere(dir)
-    const path = await this.bench.export(dir ?? await this.host.filmsFolder(), name?.trim() || film.name, by.signal)
-    return { data: { path, seconds: film.seconds, frame: film.frame, ...(film.action ? { action: film.action, frames: framesOf(film), how: 'path is a folder: index.json, and the PNGs under the action’s name.' } : {}) } }
+    const { path, sheets } = await this.bench.export(dir ?? await this.host.filmsFolder(), name?.trim() || film.name, by.signal)
+    return { data: { path, seconds: film.seconds, frame: film.frame, ...(film.action ? { action: film.action, ...(sheets ? sheetsTold(film, sheets) : { frames: framesOf(film), how: 'path is a folder: index.json, and the PNGs under the action’s name.' }) } : {}) } }
   }
 
   private async undo({ of = 'film' }: { of?: 'film' | 'figure' }, by: By): Promise<Done> {
