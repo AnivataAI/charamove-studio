@@ -395,7 +395,9 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
       default: return false
     }
   }
-  useShortcuts(command, shown && !keys && !covered && !asking)
+  /** The keys are this workspace's: nothing lies over it. */
+  const keyed = shown && !keys && !covered && !asking
+  useShortcuts(command, keyed)
 
   const onDropped = useRef<(dropped: Dropped) => void>(() => {})
   onDropped.current = dropped => {
@@ -480,7 +482,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
           ))}
         </div>
       )}
-      {panels.right && film && <Inspector bench={bench} state={state} film={film} chosen={segment} beginning={beginning} ready={ready} source={last => <Source key={film.id} last={last} host={host} bench={bench} state={state} film={film} known={known} taking={taking} onPut={role => void put(role)} onFigure={figure => void setFigure(figure)} onDraft={settings => void draft(settings)} onFit={() => void (film.action?.lines ? fitText() : fit())} onChoose={setChosen} onVoices={folder => void putVoices(folder)} onTable={takeTable} onError={troubled} />} onChoose={setChosen} onCaptions={() => void caption()} onAddCaption={addCaption} onShots={() => void shoot()} onFitLine={id => void fitText([id])} onError={fail} />}
+      {panels.right && film && <Inspector bench={bench} state={state} film={film} chosen={segment} beginning={beginning} keyed={keyed} ready={ready} source={last => <Source key={film.id} last={last} host={host} bench={bench} state={state} film={film} known={known} taking={taking} onPut={role => void put(role)} onFigure={figure => void setFigure(figure)} onDraft={settings => void draft(settings)} onFit={() => void (film.action?.lines ? fitText() : fit())} onChoose={setChosen} onVoices={folder => void putVoices(folder)} onTable={takeTable} onError={troubled} />} onChoose={setChosen} onCaptions={() => void caption()} onAddCaption={addCaption} onShots={() => void shoot()} onFitLine={id => void fitText([id])} onError={fail} />}
       {panels.right && !film && <aside className="panel film-panel" aria-label={beginning ? words.panel : undefined}>{beginning && <div className="panel-body">{ready}</div>}</aside>}
       {film && (
         <Timeline

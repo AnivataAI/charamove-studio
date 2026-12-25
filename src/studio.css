@@ -264,10 +264,6 @@ button:is([aria-expanded="true"], [data-told]) > .tip { display: none; }
 .library .lists section > header { display: flex; align-items: center; gap: 12px; min-height: 24px; padding: 0 4px; }
 .library .lists h3 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 400; color: var(--dim); }
 .library .lists section > .link { align-self: flex-start; margin: 0; }
-.versions { flex: none; padding-top: 12px; border-top: 1px solid var(--line); }
-.versions h2 { padding: 0 4px 4px; font-size: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.versions ul { max-height: 160px; overflow: auto; }
-.versions li { display: flex; align-items: center; justify-content: space-between; height: 32px; padding: 0 4px; }
 .stage { container-type: inline-size; grid-area: 2 / 2; position: relative; overflow: hidden; background: var(--stage); }
 .stage.empty { display: flex; align-items: center; justify-content: center; padding: 16px; }
 /* Cut off at the waist, a figure goes on past the stage's foot, so its cut edge is not seen as it sways. */
@@ -291,8 +287,9 @@ button:is([aria-expanded="true"], [data-told]) > .tip { display: none; }
 .tool:hover { background: var(--hover); color: var(--ink); }
 .tool:active { background: var(--press); }
 .tool[aria-pressed="true"] { background: var(--tint); color: var(--ink); font-weight: 700; }
-.stage-foot { position: absolute; z-index: 1; left: 16px; right: 16px; bottom: 16px; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
-.stage-foot > * { pointer-events: auto; }
+.stage-foot { position: absolute; z-index: 1; left: 16px; right: 16px; bottom: 16px; display: flex; align-items: flex-end; justify-content: center; gap: 8px; pointer-events: none; }
+.looks { display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 0; }
+.stage-foot .float { pointer-events: auto; }
 /* What she is looked over with: words under their icons, as the tools have them. */
 .look-bar { display: flex; align-items: center; gap: 2px; max-width: 100%; padding: 4px 14px; border-radius: 28px; }
 .look { position: relative; flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-width: 44px; height: 48px; padding: 0 6px; border: 0; border-radius: 12px; background: transparent; white-space: nowrap; transition: background-color 0.12s; }
@@ -423,6 +420,47 @@ button:is([aria-expanded="true"], [data-told]) > .tip { display: none; }
 .key-lists h3 { margin-bottom: 4px; font-family: var(--title); font-size: 14px; font-weight: 800; }
 .key-lists li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 34px; border-bottom: 1px solid var(--line); }
 
+/* The versions, and two of them side by side */
+.history { flex: none; position: relative; }
+.history .look-bar { padding: 4px 8px; }
+.version-list { position: absolute; right: 0; bottom: calc(100% + 8px); display: flex; flex-direction: column; gap: 4px; width: min(420px, 100cqw - 32px); max-height: min(440px, 100vh - 200px); padding: 12px 8px 8px; }
+.version-list header { flex: none; display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 0 8px 4px; }
+.version-list h2 { font-size: 16px; }
+.version-list ul { min-height: 0; overflow: auto; }
+.version-list li { display: flex; align-items: center; gap: 10px; min-height: 60px; padding: 6px 4px 6px 8px; }
+.version-list li + li { border-top: 1px solid var(--line); }
+.version-list .portrait { width: 36px; height: 48px; }
+.version-list li > div { flex: 1; min-width: 0; }
+.version-list .head { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.version-list b { font-weight: 600; }
+.version-list small { font-size: 12px; color: var(--dim); }
+.version-list p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 12px; line-height: 1.5; color: var(--dim); overflow-wrap: anywhere; }
+.tag { padding: 2px 6px; border-radius: 6px; font-size: 11px; line-height: 1.3; background: var(--tint); }
+.sheet:has(.compare) { width: 1180px; padding: 24px 28px 28px; overflow: hidden; }
+.compare { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(280px, 0.95fr); gap: 16px; height: min(640px, 100vh - 150px); }
+.compared { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.nearer { flex: 1; position: relative; min-height: 0; overflow: hidden; border-radius: 16px; background: var(--stage); }
+.nearer > .hint { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 8px; }
+.nearer > div { position: absolute; left: 0; top: 0; transition: width 0.24s, height 0.24s, translate 0.24s; }
+.nearer canvas { display: block; width: 100%; height: 100%; }
+.nearer > div > span { position: absolute; inset: 0; }
+.nearer i { position: absolute; border: 2px solid var(--change); border-radius: 6px; }
+.differences { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.differences header { flex: none; display: flex; align-items: center; justify-content: space-between; min-height: 36px; padding: 0 8px; }
+.differences h3 { font-family: var(--title); font-size: 16px; font-weight: 800; }
+.differences > .hint { padding: 0 8px; }
+.differences ul { flex: 1; min-height: 0; overflow: auto; }
+.differences li > b { display: block; padding: 12px 8px 2px; font-size: 13px; font-weight: 600; }
+.differences li:first-child > b { padding-top: 0; }
+.differences li > :is(button, div) { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr) 16px minmax(0, 1.2fr); align-items: baseline; gap: 4px; width: 100%; padding: 6px 8px; border: 0; border-radius: 8px; background: transparent; text-align: left; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.differences button:hover { background: var(--hover); }
+.differences button:is(:hover, [aria-pressed="true"]) { --dim: var(--dim-on-grey); }
+.differences button[aria-pressed="true"] { background: var(--tint); }
+.differences :is(.of, .was) { color: var(--dim); }
+.differences .now { grid-column: 4; }
+.differences .now::before { content: '→'; position: absolute; margin-left: -18px; color: var(--dim); }
+.differences span i { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 50%; box-shadow: 0 0 0 1px var(--line); }
+
 /* Tools drawn over the figure */
 .brush-mask { display: block; opacity: 0.45; cursor: none; touch-action: none; }
 .brush-ring { position: absolute; border-radius: 50%; border: 2px solid var(--signal); box-shadow: 0 0 0 1px #fff, inset 0 0 0 1px #fff; transform: translate(-50%, -50%); pointer-events: none; }
@@ -450,21 +488,21 @@ button:is([aria-expanded="true"], [data-told]) > .tip { display: none; }
 .turn-box .part { fill: transparent; stroke: var(--signal); cursor: move; }
 .turn-box .part-edge { fill: none; stroke: #fff; stroke-opacity: 0.7; }
 
-@media (max-width: 1100px) {
-  /* The version is in the list beside it, while that is open. */
-  .top button[aria-pressed="true"] ~ h1 + .hint { display: none; }
-}
 /* The less room under the figure, the less of the bar: a shorter slider, then icons alone, then no slider. */
-@container (max-width: 660px) { .look-bar .track { width: 60px; margin: 0 6px 0 2px; } }
-@container (max-width: 584px) {
+@container (max-width: 740px) { .look-bar .track { width: 60px; margin: 0 6px 0 2px; } }
+@container (max-width: 664px) {
   .look em { display: none; }
   .look { min-width: 32px; height: 32px; }
   .look .dot { right: 3px; top: 3px; }
 }
-@container (max-width: 520px) {
+@container (max-width: 580px) {
   .look-bar .track { display: none; }
   .look-bar hr { margin: 0 2px; }
   .look { padding: 0 5px; }
+}
+@container (max-width: 420px) {
+  .stage-foot { left: 8px; right: 8px; }
+  .looks .look-bar { gap: 0; padding: 4px 6px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { transition: none !important; }

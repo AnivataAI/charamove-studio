@@ -31,7 +31,7 @@ const animatings = (): [string, Line[]][][] => [
   ],
   [
     [words.timeline, [[`${words.play} / ${words.pause}`, 'play'], [words.keyStep, ['←', '→']], [words.keyStepFar, [mac ? '⇧' : 'Shift', '←', '→']], [words.zoomIn, [mac ? '⌘' : 'Ctrl', copy.scroll]]]],
-    [copy.keysPanels, [[copy.foldLeft, 'left'], [copy.foldRight, 'right'], [copy.keyBoth, 'both'], [copy.settings, 'settings']]],
+    [copy.keysPanels, [[copy.keyTabs, ['1', '…', '5']], [copy.foldLeft, 'left'], [copy.foldRight, 'right'], [copy.keyBoth, 'both'], [copy.settings, 'settings']]],
   ],
 ]
 

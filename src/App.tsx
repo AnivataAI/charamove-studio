@@ -11,6 +11,7 @@ import type { Dropped, Figure, Outcome, StudioHost } from './host'
 import type { Command } from './keys'
 import type { Held } from './looking'
 import type { Looked } from './LookBar'
+import type { Side } from './VersionList'
 import type { Point } from './skeleton'
 import type { SiteLink, SiteState } from './site'
 import type { Stroke } from './strokes'
@@ -35,7 +36,7 @@ import { isGrey } from './colour'
 import { copy, language } from './copy'
 import { hasDraft, keepDraft, leftDraft, leftOnSite } from './drafts'
 import { takeOver } from './left'
-import { armRows, bodyReferences, carried, draftFrom, groundOf, hairRows, isHair, motionFor, named, pieceRows, previewFrom, recordFrom, renamedTo, rowOfLayer, sameDraft, shownLayers, sizedAs, withChange, withRegions } from './edits'
+import { bodyReferences, carried, draftFrom, groundOf, isHair, motionFor, named, previewFrom, recordFrom, renamedTo, rowOfLayer, sameDraft, shownLayers, sizedAs, withChange, withRegions } from './edits'
 import { HealthSheet } from './HealthSheet'
 import { ExportSheet } from './ExportSheet'
 import { useHands } from './figureDesk'
@@ -68,6 +69,9 @@ import type { Nearer } from './useView'
 import { keyCaps, nudgeOf } from './keys'
 import { Library } from './Library'
 import { LookBar } from './LookBar'
+import { VersionList } from './VersionList'
+import { CompareSheet } from './CompareSheet'
+import { changeable } from './versionRead'
 import { rowName } from './names'
 import { pieceFromFigure, pieceFromPicture } from './newPiece'
 import { listed, PickPanel } from './PickPanel'
@@ -149,11 +153,6 @@ function dropKind(path: string): 'package' | 'picture' {
   return PICTURES.includes(extension) && name !== 'atlas.png' ? 'picture' : 'package'
 }
 
-/** What may be changed: her pieces, and the pictures of her hair and arms. */
-function changeable(playback: Playback): PieceRow[] {
-  return [...hairRows(playback), ...pieceRows(playback), ...armRows(playback)]
-}
-
 /** Keeps what is unsaved on the figure open (null: nothing is); false when there is no room for it. */
 function keepUnsaved({ figure, shown, base }: Open, draft: Draft | null): boolean {
   return keepDraft(figure, base.id, draft && figure.site ? { shown: shown.id, master: base.manifest.sourceMasterAssetId, draft } : draft)
@@ -216,6 +215,9 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
   const [strokes, setStrokes] = useState(() => startOf<readonly Stroke[]>([]))
   const [joint, setJoint] = useState<HeldJoint | null>(null)
   const [sheet, setSheet] = useState<'export' | 'health' | 'keys' | null>(null)
+  /** The list of versions is open, and the two of them that are compared. */
+  const [listing, setListing] = useState(false)
+  const [compared, setCompared] = useState<readonly [Side, Side] | null>(null)
   const [site, setSite] = useState<SiteState>({ state: 'none' })
   /** What letting go of what is dragged over the window would do. */
   const [dropping, setDropping] = useState<string | null>(null)
@@ -696,6 +698,21 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
   }
   /** What an AI looked at last, which is kept until it looks at something else. */
   const lookedAt = useRef<{ what: string, id: string, outcomes: Outcome[] } | null>(null)
+  /** The package of the draft as it is now, made to be looked at: the one shown, when nothing is unsaved. */
+  const madeNow = async () => {
+    const asked = await recordNow(null)
+    if (!opened) throw new Error('figure-closed')
+    if (!asked) return { id: opened.shown.id, leftOut: [], notes: [] }
+    // Looked at from another side, she is as she was made the last time.
+    const what = JSON.stringify([opened.figure.key, opened.shown.id, asked.record])
+    let looked = lookedAt.current
+    if (looked?.what !== what) {
+      lookedAt.current = null
+      lookedAt.current = looked = { what, ...await host.lookEdits(opened.figure.key, opened.shown.id, asked.record) }
+    }
+    const { id, outcomes } = looked
+    return { id, leftOut: leftOutOf(outcomes, asked.record.steps), notes: asked.notes.map(({ text }) => text) }
+  }
   const now = useRef(opened)
   now.current = opened
   useHands(desk, {
@@ -717,7 +734,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
       draft,
       playback: opened.base.playback,
     },
-    busy: other => (busy !== null || dragged !== null || Object.keys(reshape.asked).length > 0 ? 'moving' : sheet !== null || settings ? 'under-a-sheet' : strokes.present.length > 0 && (other || tool === 'brush') ? 'painting' : null),
+    busy: other => (busy !== null || dragged !== null || Object.keys(reshape.asked).length > 0 ? 'moving' : sheet !== null || compared !== null || settings ? 'under-a-sheet' : strokes.present.length > 0 && (other || tool === 'brush') ? 'painting' : null),
     open: async (figure, signal) => {
       setBusy('working')
       try {
@@ -747,20 +764,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
       log.as(by, label, () => flushSync(() => editFollowed(make)), true)
       byAgent(by.name, who => copy.aiTookBack(who, label))
     },
-    made: async () => {
-      const asked = await recordNow(null)
-      if (!opened) throw new Error('figure-closed')
-      if (!asked) return { id: opened.shown.id, leftOut: [], notes: [] }
-      // Looked at from another side, she is as she was made the last time.
-      const what = JSON.stringify([opened.figure.key, opened.shown.id, asked.record])
-      let looked = lookedAt.current
-      if (looked?.what !== what) {
-        lookedAt.current = null
-        lookedAt.current = looked = { what, ...await host.lookEdits(opened.figure.key, opened.shown.id, asked.record) }
-      }
-      const { id, outcomes } = looked
-      return { id, leftOut: leftOutOf(outcomes, asked.record.steps), notes: asked.notes.map(({ text }) => text) }
-    },
+    made: madeNow,
     save: async (by, name) => {
       setBusy('saving')
       try {
@@ -1135,6 +1139,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
     if (what === 'right') return panels.toggleRight(), true
     if (what === 'both') return panels.toggleBoth(), true
     if (what === 'closer' || what === 'farther' || what === 'whole') return looks.current?.(what) ?? false
+    if (what === 'leave' && listing) return setListing(false), true
     if (what === 'leave' && looked) return setLooked(null), true
     if (!free) return false
     if (what === 'open') return void openPackage(), true
@@ -1197,7 +1202,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
       default: return false
     }
   }
-  useShortcuts(command, onScreen && !covered && !settings && sheet === null)
+  useShortcuts(command, onScreen && !covered && !settings && sheet === null && compared === null)
   useEffect(() => onKnown({ figures, site }), [figures, site, onKnown])
 
   const onDropped = useRef<(dropped: Dropped) => void>(() => {})
@@ -1205,7 +1210,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
     if (!onScreen) return
     const [path] = dropped.kind === 'away' ? [] : dropped.paths
     const kind = path === undefined ? null : dropKind(path)
-    const takes = free && !settings && sheet === null && kind !== null
+    const takes = free && !settings && sheet === null && compared === null && kind !== null
     const picture = kind === 'picture' && opened?.editable
     setDropping(dropped.kind === 'over' && takes ? (kind === 'package' ? copy.drop : picture ? copy.dropAdd : copy.dropNeedsFigure) : null)
     if (dropped.kind !== 'drop' || !takes || path === undefined) return
@@ -1453,7 +1458,6 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
           busy={!free}
           onOpen={openPackage}
           onShow={figure => { if (figure.site || figure.key !== opened?.figure.key) void openFigure(figure) }}
-          onVersion={id => void wear(id)}
           onRename={(figure, name) => void rename(figure, name)}
           onAside={(figure, aside) => void setAside(figure, aside)}
           onSite={() => onSettings(true)}
@@ -1546,7 +1550,23 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
                       )
                     : undefined}
               />
-              {!still && <LookBar held={held} gestures={gestures} stops={stops} touring={tour.at} open={looked} onOpen={setLooked} onHold={hold} onShake={() => { tour.stop(); shake() }} onTour={() => { setLooked(null); tour.start() }} onStop={tour.stop} />}
+              <div className="stage-foot">
+                {!still && <LookBar held={held} gestures={gestures} stops={stops} touring={tour.at} open={looked} onOpen={setLooked} onHold={hold} onShake={() => { tour.stop(); shake() }} onTour={() => { setLooked(null); tour.start() }} onStop={tour.stop} />}
+                <VersionList
+                  host={host}
+                  figure={shownFigure!}
+                  base={opened.base.id}
+                  rows={rows}
+                  saved={saved}
+                  draft={draft}
+                  dirty={dirty}
+                  busy={!free}
+                  open={listing}
+                  onOpen={setListing}
+                  onUse={id => void wear(id)}
+                  onCompare={(a, b) => setCompared([a, b])}
+                />
+              </div>
             </main>
           )}
 
@@ -1759,6 +1779,21 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
           skipped={leftOut[examined.id] ?? []}
           looking={examined === trial ? copy.healthTrial : dirty ? copy.healthUnsaved(version, keyCaps('try', mac).join(mac ? '' : '+')) : version}
           onClose={() => setSheet(null)}
+        />
+      )}
+      {compared && opened && (
+        <CompareSheet
+          host={host}
+          figure={shownFigure!}
+          held={still ? AT_REST : held}
+          base={opened.base.id}
+          rows={rows}
+          draft={draft}
+          dirty={dirty}
+          first={compared}
+          made={async () => (await madeNow()).id}
+          onError={error => siteError(saidBy(error)) ?? copy.failed(saidBy(error))}
+          onClose={() => setCompared(null)}
         />
       )}
       {sheet === 'export' && opened && (

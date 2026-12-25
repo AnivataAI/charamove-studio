@@ -1,15 +1,15 @@
-// The figures opened on this computer, those on the site connected to, and the versions of the one open.
+// The figures opened on this computer and those on the site connected to.
 
 import type { Figure } from './host'
 import type { SiteState } from './site'
 import { useRef, useState } from 'react'
 import { Button, IconButton, Link } from './controls'
 import { copy } from './copy'
-import { current, shownIndex } from './host'
+import { current } from './host'
 import { portraitOf } from './portraits'
-import { nameOf, placeOf, siteError, versionName } from './site'
+import { nameOf, placeOf, siteError } from './site'
 
-export function Library({ figures, site, opened, hasDraft, busy, onOpen, onShow, onVersion, onRename, onAside, onSite, onRefresh }: {
+export function Library({ figures, site, opened, hasDraft, busy, onOpen, onShow, onRename, onAside, onSite, onRefresh }: {
   /** Those on this computer, the ones taken off the list too. */
   figures: Figure[]
   site: SiteState
@@ -18,7 +18,6 @@ export function Library({ figures, site, opened, hasDraft, busy, onOpen, onShow,
   busy: boolean
   onOpen: () => void
   onShow: (figure: Figure) => void
-  onVersion: (id: string) => void
   onRename: (figure: Figure, name: string) => void
   /** Takes a figure off the list, or puts it back. */
   onAside: (figure: Figure, aside: boolean) => void
@@ -125,19 +124,6 @@ export function Library({ figures, site, opened, hasDraft, busy, onOpen, onShow,
           )}
         </section>
       </div>
-      {opened && (
-        <section className="versions">
-          <h2>{copy.versions(nameOf(opened))}</h2>
-          <ul>
-            {opened.versions.map((id, index) => (
-              <li key={id}>
-                {versionName(opened, index)}
-                {index === shownIndex(opened) ? <span className="hint">{opened.site ? copy.versionWorn : copy.versionNow}</span> : <Link disabled={busy} onClick={() => onVersion(id)}>{copy.useVersion}</Link>}
-              </li>
-            )).reverse()}
-          </ul>
-        </section>
-      )}
     </aside>
   )
 }

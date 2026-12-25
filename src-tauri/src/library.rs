@@ -423,6 +423,15 @@ impl Library {
         Ok(figure)
     }
 
+    /// When each version of figure `key` was kept here, ms since 1970, as its package's folder has it.
+    pub fn version_times(&self, key: &str) -> Result<Vec<Option<u64>>, String> {
+        let time = |id: &String| {
+            let kept = fs::metadata(self.root.join("packages").join(id)).and_then(|folder| folder.modified()).ok()?;
+            u64::try_from(kept.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis()).ok()
+        };
+        Ok(self.figure(key)?.versions.iter().map(time).collect())
+    }
+
     /// Calls the figure `name`; a blank one leaves it as it is.
     pub fn rename(&self, key: &str, name: &str) -> Result<(), String> {
         let name: String = name.trim().chars().take(MAX_NAME).collect();
@@ -1111,6 +1120,8 @@ pub(crate) mod tests {
         assert!(library.manifest(&tried.id).is_ok());
         let saved = library.save(&figure.key, &steps).unwrap();
         assert_eq!(saved.figure.current(), tried.id, "saving makes the package tried");
+        let times = library.version_times(&figure.key).unwrap();
+        assert!(times.len() == 2 && times.iter().all(Option::is_some), "each was kept some time");
         let again = library.use_version(&figure.key, &figure.key).unwrap();
         assert_eq!(again.versions, [figure.key.clone(), tried.id.clone()]);
         assert_eq!(again.current(), figure.key);

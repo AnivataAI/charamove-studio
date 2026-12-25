@@ -2,7 +2,7 @@
 // under it.
 
 /*!
- * The hand, wind, colour, redraw and arm icons are from Lucide (https://lucide.dev), ISC License.
+ * The hand, wind, colour, redraw, arm, source and moves icons are from Lucide (https://lucide.dev), ISC License.
  * Copyright (c) Lucide Contributors.
  * Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is
  * hereby granted, provided that the above copyright notice and this permission notice appear in all copies.
@@ -25,6 +25,7 @@ const PATHS = {
   right: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M15 4v16" /></>,
   more: <path d="M5 12v.01M12 12v.01M19 12v.01" strokeWidth="2.6" />,
   close: <path d="M6 6l12 12M18 6L6 18" />,
+  history: <path d="M3.5 12a8.5 8.5 0 108.5-8.5A8.5 8.5 0 005.6 6.4L3.5 8.5M3.5 3.5v5h5M12 7.5V12l3.2 2" />,
   settings: <><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-2.8 1.17V21a2 2 0 11-4 0v-.09a1.65 1.65 0 00-2.9-1.08l-.06.06a2 2 0 11-2.83-2.83l.06-.06A1.65 1.65 0 003.09 14H3a2 2 0 110-4h.09a1.65 1.65 0 001.08-2.9l-.06-.06a2 2 0 112.83-2.83l.06.06A1.65 1.65 0 0010 3.09V3a2 2 0 114 0v.09a1.65 1.65 0 002.9 1.08l.06-.06a2 2 0 112.83 2.83l-.06.06A1.65 1.65 0 0020.91 10H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z" /></>,
   undo: <path d="M8 5L4 9l4 4M4 9h10a6 6 0 010 12h-3" />,
   redo: <path d="M16 5l4 4-4 4M20 9H10a6 6 0 000 12h3" />,
@@ -38,6 +39,10 @@ const PATHS = {
   shake: <><circle cx="12" cy="6" r="2.5" /><path d="M12 8.5v6M12 14.5l-3 6M12 14.5l3 6M5 8l-3 3.5L5 15M19 8l3 3.5-3 3.5" /></>,
   tour: <path d="M3 5h12M3 11h7M3 17h7M14 11l7 4.5-7 4.5z" />,
   rest: <path d="M4 12a8 8 0 108-8 8 8 0 00-6 2.7L4 9M4 4v5h5" />,
+  // What the animation's panel shows.
+  source: <path d="M20 20a2 2 0 002-2V8a2 2 0 00-2-2h-7.9a2 2 0 01-1.69-.9L9.6 3.9A2 2 0 007.93 3H4a2 2 0 00-2 2v13a2 2 0 002 2z" />,
+  moves: <><circle cx="12" cy="4.5" r="1.8" /><path d="M9 20.5l3-6.5 3 6.5M5.5 8.5l6.5 2 6.5-2M12 10.5V14" /></>,
+  ready: <><rect x="3.5" y="3.5" width="7" height="7" rx="1.5" /><rect x="13.5" y="3.5" width="7" height="7" rx="1.5" /><rect x="3.5" y="13.5" width="7" height="7" rx="1.5" /><rect x="13.5" y="13.5" width="7" height="7" rx="1.5" /></>,
   // The timeline.
   play: <path d="M7 4.5v15l12-7.5z" />,
   pause: <path d="M8 5v14M16 5v14" strokeWidth="2.6" />,

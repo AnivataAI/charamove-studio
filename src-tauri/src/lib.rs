@@ -154,6 +154,20 @@ async fn use_version(library: Shared<'_>, site: SharedSite<'_>, key: String, sho
     .await
 }
 
+#[tauri::command]
+async fn version_times(library: Shared<'_>, key: String) -> Result<Vec<Option<u64>>, String> {
+    blocking(library.inner(), move |library| library.version_times(&key)).await
+}
+
+/// Has version `id` of a figure here to be read: one of the site's is fetched.
+#[tauri::command]
+async fn fetch_version(library: Shared<'_>, site: SharedSite<'_>, key: String, id: String) -> Result<(), String> {
+    with_site(library.inner(), site.inner(), move |library, site| {
+        if site::is_site_key(&key) { site.fetch_version(library, &key, &id) } else { Ok(()) }
+    })
+    .await
+}
+
 /// A picture taken in for an `add` step, and where its kept part sat in the file.
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -461,6 +475,8 @@ pub fn run() {
             look_edits,
             save_here,
             use_version,
+            version_times,
+            fetch_version,
             rename_figure,
             set_aside,
             import_image,

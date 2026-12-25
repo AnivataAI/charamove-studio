@@ -299,6 +299,14 @@ impl Site {
         Ok((figure, made.get("outcomes").cloned().unwrap_or_else(|| json!([]))))
     }
 
+    /// Fetches version `id` of figure `key`, as last listed, to be looked at; she goes on wearing the one she wears.
+    pub fn fetch_version(&self, library: &Library, key: &str, id: &str) -> Result<(), String> {
+        if !library.away(key).ok_or("site-gone")?.versions.iter().any(|version| version == id) {
+            return Err("not a version of this figure".into());
+        }
+        self.fetch(library, &self.link()?, id)
+    }
+
     /// Has her wear version `id` of figure `key` again, in place of `shown`.
     pub fn use_version(&self, library: &Library, key: &str, shown: &str, id: &str) -> Result<Figure, String> {
         let link = self.link()?;

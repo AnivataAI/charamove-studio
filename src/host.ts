@@ -152,6 +152,10 @@ export interface StudioHost {
   saveHere(key: string, shown: string, name: string, record: EditRecord): Promise<Saved>
   /** Shows version `id` again in place of `shown`; every version stays in the list. On the site, she wears it. */
   useVersion(key: string, shown: string, id: string): Promise<Figure>
+  /** When each version of figure `key` was kept, ms since 1970; for one of the site's, `site.made` says. */
+  versionTimes(key: string): Promise<(number | null)[]>
+  /** Has version `id` of figure `key` here, for `manifest` and `atlasUrl`: one of the site's is fetched. */
+  fetchVersion(key: string, id: string): Promise<void>
   /** Calls figure `key`, one on this computer, `name`. */
   rename(key: string, name: string): Promise<void>
   /** Takes figure `key`, one on this computer, off the list or puts it back; nothing of it is removed. */
@@ -248,6 +252,8 @@ export const desktopHost: StudioHost = {
   lookEdits: (key, shown, record) => invoke('look_edits', { key, shown, record }),
   saveHere: (key, shown, name, record) => invoke('save_here', { key, shown, name, record }),
   useVersion: (key, shown, id) => invoke('use_version', { key, shown, id }),
+  versionTimes: key => invoke('version_times', { key }),
+  fetchVersion: (key, id) => invoke('fetch_version', { key, id }),
   rename: (key, name) => invoke('rename_figure', { key, name }),
   setAside: (key, aside) => invoke('set_aside', { key, aside }),
   version: () => getVersion(),

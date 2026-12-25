@@ -3,7 +3,7 @@
 
 export type Command =
   | 'open' | 'save' | 'export' | 'undo' | 'redo' | 'try' | 'remove'
-  | 'pick' | 'brush' | 'add' | 'joint' | 'done' | 'leave'
+  | 'pick' | 'brush' | 'add' | 'joint' | 'fifth' | 'done' | 'leave'
   | 'left' | 'right' | 'both' | 'keys' | 'settings'
   | 'previous' | 'next' | 'erase' | 'smaller' | 'larger'
   | 'closer' | 'farther' | 'whole'
@@ -23,6 +23,7 @@ export const KEYS: Record<Exclude<Command, 'nudge'>, { key: string, mod?: true, 
   brush: { key: '2' },
   add: { key: '3' },
   joint: { key: '4' },
+  fifth: { key: '5' },
   done: { key: 'Enter' },
   leave: { key: 'Escape' },
   left: { key: '[', mod: true },

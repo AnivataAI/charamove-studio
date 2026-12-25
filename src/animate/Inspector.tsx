@@ -12,6 +12,8 @@ import { Button, Field, IconButton, NumberInput, Segments, Slider } from '../con
 import { copy } from '../copy'
 import { Icon } from '../Icon'
 import { canGesture, handFor, LIGHTS } from '../looking'
+import { PanelTabs } from '../ToolTabs'
+import { useShortcuts } from '../useShortcuts'
 import { ActionSettings, MouthShift } from './ActionPanel'
 import { lineAt } from './lines'
 import { LineChosen } from './LinesPanel'
@@ -38,14 +40,19 @@ const AROUND = ['up-left', 'up', 'up-right', 'turn-left', '', 'turn-right', 'dow
 const nameOf = (part: string | undefined, kind: string) => (part === 'light' && kind !== 'wind' ? copy.lights[kind as (typeof LIGHTS)[number]] ?? kind : kindName(kind, part))
 
 type Tab = 'ready' | 'source' | 'moves' | 'shots' | 'captions' | 'picture'
+const TAB_ICONS: Record<Tab, IconName> = { ready: 'ready', source: 'source', moves: 'moves', shots: 'camera', captions: 'caption', picture: 'frame' }
+/** The keys of the tabs, from the first on. */
+const TAB_KEYS = ['pick', 'brush', 'add', 'joint', 'fifth'] as const
 
-export function Inspector({ bench, state, film, chosen, beginning, ready, source, onChoose, onCaptions, onAddCaption, onShots, onFitLine, onError }: {
+export function Inspector({ bench, state, film, chosen, beginning, keyed, ready, source, onChoose, onCaptions, onAddCaption, onShots, onFitLine, onError }: {
   bench: Bench
   state: BenchState
   film: Film
   chosen: Segment | null
   /** Actions are listed and none is open: there are only the ready ones to begin from. */
   beginning: boolean
+  /** The keys are the workspace's: nothing lies over it. */
+  keyed: boolean
   ready: ReactNode
   /** What the film is made of; `last` is the line of dialogue that was looked at last. */
   source: (last: string | null) => ReactNode
@@ -73,6 +80,10 @@ export function Inspector({ bench, state, film, chosen, beginning, ready, source
   // An action has her alone: she is with its picture.
   const tabs: readonly Tab[] = !film.action ? ['source', 'moves', 'shots', 'captions', 'picture'] : film.action.lines ? ['source', 'moves', 'picture'] : ['ready', 'moves', 'picture']
   const shown = tabs.includes(tab) ? tab : tabs[0]
+  useShortcuts(what => {
+    const to = tabs[TAB_KEYS.findIndex(key => key === what)]
+    return to !== undefined && (setTab(to), true)
+  }, keyed && chosen === null && !beginning)
   return (
     <aside className="panel film-panel" aria-label={chosen ? words.segment : words.panel}>
       {/* Two films have segments of the same id: what is typed in one must not go on in the other. */}
@@ -83,22 +94,24 @@ export function Inspector({ bench, state, film, chosen, beginning, ready, source
         : beginning
         ? <div className="panel-body">{ready}</div>
         : (
-            <div className="panel-body">
-              <Segments name={words.panel} value={shown} choices={tabs.map(value => ({ value, name: words.tabs[value] }))} onPick={setTab} />
-              {shown === 'ready' && ready}
-              {shown === 'source' && source(last.current?.film === film.id ? last.current.line : null)}
-              {shown === 'moves' && <Moves bench={bench} state={state} film={film} act={act} onChoose={onChoose} />}
-              {shown === 'shots' && <ShotList bench={bench} state={state} film={film} act={act} onChoose={onChoose} onMake={onShots} />}
-              {shown === 'captions' && <CaptionList bench={bench} state={state} film={film} act={act} onChoose={onChoose} onMake={onCaptions} onAdd={onAddCaption} />}
-              {shown === 'picture' && (film.action
-                ? (
-                    <>
-                      {!film.action.lines && source(null)}
-                      <ActionSettings bench={bench} film={film} act={act} />
-                    </>
-                  )
-                : <Picture film={film} act={act} />)}
-            </div>
+            <>
+              <PanelTabs name={words.panel} value={shown} onPick={setTab} tabs={tabs.map((value, index) => ({ value, name: words.tabs[value], icon: TAB_ICONS[value], command: TAB_KEYS[index] }))} />
+              <div className="panel-body">
+                {shown === 'ready' && ready}
+                {shown === 'source' && source(last.current?.film === film.id ? last.current.line : null)}
+                {shown === 'moves' && <Moves bench={bench} state={state} film={film} act={act} onChoose={onChoose} />}
+                {shown === 'shots' && <ShotList bench={bench} state={state} film={film} act={act} onChoose={onChoose} onMake={onShots} />}
+                {shown === 'captions' && <CaptionList bench={bench} state={state} film={film} act={act} onChoose={onChoose} onMake={onCaptions} onAdd={onAddCaption} />}
+                {shown === 'picture' && (film.action
+                  ? (
+                      <>
+                        {!film.action.lines && source(null)}
+                        <ActionSettings bench={bench} film={film} act={act} />
+                      </>
+                    )
+                  : <Picture film={film} act={act} />)}
+              </div>
+            </>
           )}
     </aside>
   )
