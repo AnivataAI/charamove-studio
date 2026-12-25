@@ -59,7 +59,7 @@ impl SystemKeys {
         match keyring::Entry::new(name, site).and_then(|entry| entry.get_password()) {
             Ok(key) => Ok(Some(key)),
             Err(keyring::Error::NoEntry) => Ok(None),
-            Err(_) => Err("site-key-store".into()),
+            Err(_) => Err("site-key-read".into()),
         }
     }
 }
