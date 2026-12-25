@@ -39,11 +39,11 @@
     --shade: rgb(0 0 0 / 0.5); --halo: rgb(255 255 255 / 0.12); --scrim: rgb(0 0 0 / 0.6);
   }
   /* What lies above the rest is lighter there, and what is on it goes by that. */
-  .note { --raised: #2A2A2E; --hover: #34343A; --press: #3E3E45; --line: #3A3A40; }
+  :is(.note, .agent-now) { --raised: #2A2A2E; --hover: #34343A; --press: #3E3E45; --line: #3A3A40; }
   :is(.sheet, .float) { --hover: #252529; --press: #36363C; --line: #34343A; --well: #2A2A2E; --tint: #34343A; --picked: #48484F; }
 }
 /* Grey words on a grey ground, dark enough to be read. */
-:is(.stage, .segments, .moves.plain, .head-pad, .note, .input, .select select, .segment, .bone-held, .row:is(:hover, [aria-pressed="true"], .chosen), .tool:is(:hover, [aria-pressed="true"]), .tile:is(:hover, [aria-pressed="true"]), .button.quiet:hover) { --dim: var(--dim-on-grey); }
+:is(.stage, .segments, .moves.plain, .head-pad, .axis, .note, .input, .select select, .segment, .bone-held, .row:is(:hover, [aria-pressed="true"], .chosen), .tool:is(:hover, [aria-pressed="true"]), .tile:is(:hover, [aria-pressed="true"]), .button.quiet:hover) { --dim: var(--dim-on-grey); }
 
 *, ::before, ::after { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
@@ -82,7 +82,7 @@ button { margin: 0; padding: 0; font-size: 14px; line-height: 1; color: inherit;
 
 /*
  * One of a few is a strip: the chosen one lifted out of a sunken bar. Chosen in a list is a grey
- * ground and heavier words; no edge anywhere.
+ * ground, its words darker or, in a font that has it, heavier; no edge anywhere.
  */
 .segments { flex: none; display: flex; flex-wrap: wrap; gap: 2px; min-height: 32px; padding: 2px; border-radius: 16px; background: var(--well); }
 .segments button { position: relative; flex: 1 1 auto; display: flex; align-items: center; justify-content: center; gap: 6px; height: 28px; padding: 0 8px; border: 0; border-radius: 14px; background: transparent; font-family: var(--title); font-size: 13px; font-weight: 600; color: var(--dim); white-space: nowrap; transition: color 0.12s, background-color 0.12s; }
@@ -285,11 +285,11 @@ button:is([aria-expanded="true"], [data-told]) > .tip { display: none; }
 .marker span { position: absolute; left: -2px; bottom: 100%; height: 24px; margin-bottom: 6px; padding: 0 8px; border-radius: 6px; font-size: 13px; line-height: 24px; white-space: nowrap; background: var(--signal); color: var(--on-signal); }
 /* The tools, in one row at the panel's head. */
 .tools { flex: none; display: flex; gap: 2px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
-.tool { position: relative; flex: 1 1 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; height: 46px; border: 0; border-radius: 12px; background: transparent; font-family: var(--title); font-size: 12px; font-weight: 600; line-height: 1; white-space: nowrap; transition: background-color 0.12s; }
+.tool { position: relative; flex: 1 1 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; height: 46px; border: 0; border-radius: 12px; background: transparent; font-family: var(--title); font-size: 12px; font-weight: 600; line-height: 1; white-space: nowrap; color: var(--dim); transition: color 0.12s, background-color 0.12s; }
 .tool > i { position: absolute; right: 8px; top: 5px; font-family: var(--text); font-style: normal; font-size: 11px; font-weight: 400; color: var(--dim); }
-.tool:hover { background: var(--hover); }
+.tool:hover { background: var(--hover); color: var(--ink); }
 .tool:active { background: var(--press); }
-.tool[aria-pressed="true"] { background: var(--tint); font-weight: 700; }
+.tool[aria-pressed="true"] { background: var(--tint); color: var(--ink); font-weight: 700; }
 .stage-foot { position: absolute; z-index: 1; left: 16px; right: 16px; bottom: 16px; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
 .stage-foot > * { pointer-events: auto; }
 /* What she is looked over with: words under their icons, as the tools have them. */
@@ -445,7 +445,7 @@ button:is([aria-expanded="true"], [data-told]) > .tip { display: none; }
 }
 /* The less room under the figure, the less of the bar: a shorter slider, then icons alone, then no slider. */
 @container (max-width: 660px) { .look-bar .track { width: 60px; margin: 0 6px 0 2px; } }
-@container (max-width: 560px) {
+@container (max-width: 584px) {
   .look em { display: none; }
   .look { min-width: 32px; height: 32px; }
   .look .dot { right: 3px; top: 3px; }

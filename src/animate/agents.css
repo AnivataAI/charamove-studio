@@ -6,7 +6,7 @@
 /* Where the figure's own buttons need the bar, the light alone; who it is, its tip says. */
 @media (max-width: 1360px) { .agent-there.beside > span { display: none; } }
 @keyframes breathe { to { opacity: 0.25; } }
-.agent-now { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 8px 8px 8px 16px; border-radius: 8px; background: var(--well); }
+.agent-now { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 8px 8px 8px 16px; border-radius: 12px; background: var(--well); }
 .agent-setups > li { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); }
 .agent-setups > li:last-child { border-bottom: 1px solid var(--line); }
 .agent-setups > li > b { flex: none; width: 132px; }

@@ -77,8 +77,8 @@
 .moves em { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-style: normal; font-size: 12px; line-height: 14px; }
 .moves.plain { gap: 2px; padding: 2px; border-radius: 16px; background: var(--well); }
 .moves.plain button { height: 28px; border-radius: 14px; color: var(--dim); }
-.moves.plain em { font-size: 13px; }
-.moves.plain button[aria-pressed="true"] { background: var(--picked); color: var(--ink); font-weight: 700; }
+.moves.plain em { font-family: var(--title); font-size: 13px; font-weight: 600; }
+.moves.plain button[aria-pressed="true"] { background: var(--picked); color: var(--ink); }
 /* What a light looks like, near enough to tell it by. */
 .light-dot { flex: none; display: block; border-radius: 50%; background: var(--glow, #c9c9c9); box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.14); }
 .light-dot.site { --glow: radial-gradient(circle at 50% 60%, #8d8d8d 45%, #e6e6e6 75%); }
@@ -115,7 +115,7 @@
 .lines small { overflow: hidden; text-overflow: ellipsis; }
 .lines time { width: auto; }
 .lines .bad .name { color: var(--error); }
-.words.table { min-height: 240px; white-space: pre; tab-size: 16; }
+.words.table { min-height: 240px; font-family: ui-monospace, Menlo, Consolas, monospace; white-space: pre; tab-size: 16; }
 
 /* The timeline */
 .timeline { grid-column: 1 / -1; z-index: 2; display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-top: 1px solid var(--line); }
