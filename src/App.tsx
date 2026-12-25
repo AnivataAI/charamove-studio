@@ -36,7 +36,7 @@ import { isGrey } from './colour'
 import { copy, language } from './copy'
 import { hasDraft, keepDraft, leftDraft, leftOnSite } from './drafts'
 import { takeOver } from './left'
-import { bodyReferences, carried, draftFrom, groundOf, isHair, isShift, motionFor, named, previewFrom, recordFrom, renamedTo, rowOfLayer, sameDraft, shownLayers, sizedAs, withChange, withRegions } from './edits'
+import { bodyReferences, carried, draftFrom, groundOf, isHair, isShift, motionFor, named, previewFrom, recordFrom, renamedTo, rowOfLayer, sameDraft, shownLayers, sizedAs, tintOf, withChange, withRegions } from './edits'
 import { HealthSheet } from './HealthSheet'
 import { ExportSheet } from './ExportSheet'
 import { useHands } from './figureDesk'
@@ -224,9 +224,9 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
   const [listing, setListing] = useState(false)
   const [compared, setCompared] = useState<readonly [Side, Side] | null>(null)
   /** The layer an image service is to draw, and what was changed of its piece before. */
-  const [painted, setPainted] = useState<{ row: PieceRow, layer: string, was: Change | undefined } | null>(null)
+  const [painted, setPainted] = useState<{ row: PieceRow, layer: string, was: Change | undefined, tint: ReturnType<typeof tintOf> } | null>(null)
   /** How she and that piece's layers looked then, once it was asked. */
-  const seenAs = useRef<{ figure: Uint8Array, redrawn: Record<string, Redrawn> } | null>(null)
+  const seenAs = useRef<{ of: object, figure: Uint8Array, redrawn: Record<string, Redrawn> } | null>(null)
   /** Something lies over the workspace: its keys, what is dropped on it and an AI's changes wait. */
   const over = sheet !== null || compared !== null || painted !== null
   const [painter, setPainter] = useState<ImageChosen | null>(null)
@@ -664,28 +664,35 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
     const stuck = heldBy(ground, [layer])
     setMessages(stuck)
     if (stuck.length > 0) return
-    seenAs.current = null
-    setPainted({ row, layer, was: latest.current.changes[row.target] })
+    const { changes } = latest.current
+    const sleeves = Object.values(changes).some(({ recolor }) => isShift(recolor)) ? await findSleeves(latest.current).catch(() => null) : []
+    setPainted({ row, layer, was: changes[row.target], tint: tintOf(row, changes, ground.playback, sleeves) })
   }))
 
   /** Has the image service draw the layer by `words`: the piece as it is with that, or what went wrong. */
   const paint = async (words: string, given: () => boolean): Promise<{ image: string, change: Change } | string> => {
-    const { row, layer, was } = painted!
+    const { row, layer, was, tint } = painted!
     try {
       let made: { image: string, change: Change } | string = copy.redrawSame
       await onGround(async (ground, base) => {
-        // Drawn from what is on the screen: every change made so far is in the layer and in the picture beside it.
-        const seen = seenAs.current ??= await (async () => {
-          const { id } = await madeNow()
+        // Drawn from what is on the screen: every change made so far is in the layer and in the picture beside it. A
+        // colour that stays a change is put on what comes, so both are without it.
+        const seen = seenAs.current?.of === painted ? seenAs.current : seenAs.current = await (async () => {
+          const { id } = tint === 'stays' ? ground : await madeNow()
           const look = id === ground.id ? ground : await load(host, id)
           try {
             // An arm drawn for a gesture is there only while that is made.
             const up = look.playback.layers.find(({ name }) => name === layer)
             const figure = await drawFigure(look.manifest, look.atlasUrl, up?.armVariant ? { ...AT_REST, gesture: up.armVariant.gesture as Held['gesture'], hand: up.side as Held['hand'] } : AT_REST)
             const redrawn = { ...was?.redrawn }
-            const puts = id === ground.id ? [] : await host.layersAsMade(base, ground.id, id, row.layers)
-            puts.forEach((put, index) => { if (put?.image) redrawn[row.layers[index]] = { of: put.of, image: put.image.hash } })
-            return { figure: pngOf(figure), redrawn }
+            const asked = tint === 'folds' ? row.layers : [layer]
+            const puts = id === ground.id ? [] : await host.layersAsMade(base, ground.id, id, asked)
+            puts.forEach((put, index) => {
+              // Its colour would be lost with no word of it.
+              if (tint === 'folds' && (!put || String(put.size) !== String(put.needs))) throw new Error(asked[index])
+              if (put?.image) redrawn[asked[index]] = { of: put.of, image: put.image.hash }
+            })
+            return { of: painted!, figure: pngOf(figure), redrawn }
           } finally {
             if (look !== ground) URL.revokeObjectURL(look.atlasUrl)
           }
@@ -696,7 +703,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
         if (!image) return
         const drawn = { of, image: image.hash }
         // Its colour is in the pictures now, and is not put on them again.
-        made = { image: image.hash, change: isShift(was?.recolor) ? { ...was, recolor: undefined, redrawn: { ...seen.redrawn, [layer]: drawn } } : withLayer(was, layer, drawn) }
+        made = { image: image.hash, change: tint === 'folds' ? { ...was, recolor: undefined, redrawn: { ...seen.redrawn, [layer]: drawn } } : withLayer(was, layer, drawn) }
       })
       return made
     } catch (error) {
@@ -1895,7 +1902,8 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
           playback={opened.base.playback}
           atlasUrl={opened.base.atlasUrl}
           first={painted.was?.redrawn?.[painted.layer]}
-          recolor={isShift(painted.was?.recolor) ? painted.was?.recolor : undefined}
+          recolor={painted.tint === 'folds' ? painted.was?.recolor : undefined}
+          tint={painted.tint}
           chosen={painter}
           onPaint={paint}
           onPut={change => edit(draft => withChange(draft, painted.row.target, change ?? painted.was))}

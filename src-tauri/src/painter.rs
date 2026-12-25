@@ -203,8 +203,11 @@ fn refused(status: StatusCode, body: &Value, key: &str) -> String {
     let error = &body["error"];
     let said = error["message"].as_str().unwrap_or_default();
     let all = error.to_string().to_lowercase();
+    let told = || if said.is_empty() { format!("image-refused {status}") } else { format!("image-refused {}", said.replace(key, "…").chars().take(200).collect::<String>()) };
     let has = |words: &[&str]| words.iter().any(|word| all.contains(word));
     match status.as_u16() {
+        // A key made for some things only, not a wrong one.
+        401 | 403 if has(&["missing scopes"]) => told(),
         401 => "image-key".into(),
         400 | 403 if has(&["api_key_invalid", "api key not valid"]) => "image-key".into(),
         400 | 403 if has(&["moderation_blocked", "content_policy", "\"safety\"", "image_safety", "prohibited_content", "\"refusal\""]) => "image-blocked".into(),
@@ -216,8 +219,7 @@ fn refused(status: StatusCode, body: &Value, key: &str) -> String {
         404 => "image-model".into(),
         429 | 503 => "image-busy".into(),
         500..=599 => "image-down".into(),
-        _ if said.is_empty() => format!("image-refused {status}"),
-        _ => format!("image-refused {}", said.replace(key, "…").chars().take(200).collect::<String>()),
+        _ => told(),
     }
 }
 

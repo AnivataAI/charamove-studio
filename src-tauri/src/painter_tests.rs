@@ -191,6 +191,7 @@ fn a_frame_holds_all_that_is_drawn_in_a_size_the_services_take() {
 fn what_goes_wrong_is_told_and_the_key_is_not() {
     let said = |status: u16, error: Value| refused(StatusCode::from_u16(status).unwrap(), &json!({ "error": error }), "secret");
     assert_eq!(said(401, json!({ "message": "Incorrect API key provided: secret" })), "image-key");
+    assert_eq!(said(401, json!({ "message": "Missing scopes: api.model.images.request" })), "image-refused Missing scopes: api.model.images.request");
     assert_eq!(said(402, json!({})), "image-unpaid");
     assert_eq!(said(429, json!({ "code": "credit_balance_exhausted" })), "image-unpaid");
     assert_eq!(said(429, json!({ "status": "RESOURCE_EXHAUSTED", "message": "Quota exceeded for metric: generate_content_free_tier_requests, limit: 0" })), "image-unpaid");
