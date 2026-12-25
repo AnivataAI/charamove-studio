@@ -99,19 +99,21 @@ export function HoldButton({ children, held, disabled, tip, onHold }: { children
   )
 }
 
-export function IconButton({ icon, name, command, disabled, pressed, tipAt, onClick }: {
+export function IconButton({ icon, name, tip = name, command, disabled, pressed, tipAt, onClick }: {
   icon: IconName
   name: string
+  /** What it does, when that is more than its name. */
+  tip?: string
   command?: Named
   disabled?: boolean
   pressed?: boolean
-  tipAt?: 'end' | 'start'
+  tipAt?: 'end' | 'start' | 'above'
   onClick: () => void
 }) {
   return (
     <button type="button" className="button quiet icon" aria-label={name} aria-pressed={pressed} disabled={disabled} onClick={onClick}>
       <Icon name={icon} />
-      <Tip text={name} command={command} at={tipAt} />
+      <Tip text={tip} command={command} at={tipAt} />
     </button>
   )
 }
