@@ -1373,16 +1373,16 @@ export function App({ host, desk, shown: onScreen, covered, switcher, agents, on
     )
   }
   const version = opened ? versionName(opened.figure, shownIndex(opened.figure)) : ''
-  const name = shownFigure ? nameOf(shownFigure) : 'Figure Studio'
+  const name = shownFigure ? nameOf(shownFigure) : ''
   const inTool = tool === 'brush' || tool === 'add' || tool === 'joint'
 
   return (
-    <div className={`studio${panels.left ? '' : ' no-left'}${panels.right ? '' : ' no-right'}`} hidden={!onScreen}>
+    <div className={`studio${panels.left ? '' : ' no-left'}${panels.right ? '' : ' no-right'}`} inert={!onScreen}>
       <header className="top" data-tauri-drag-region>
         <div data-tauri-drag-region>
           <IconButton icon="left" name={copy.foldLeft} command="left" pressed={panels.left} tipAt="start" onClick={panels.toggleLeft} />
           {switcher}
-          <h1 data-tauri-drag-region>{name}</h1>
+          {shownFigure && <h1 data-tauri-drag-region>{name}</h1>}
           {opened && <span className="hint" data-tauri-drag-region>{version}</span>}
           {dirty && <span className="unsaved" data-tauri-drag-region>{copy.unsaved}</span>}
         </div>

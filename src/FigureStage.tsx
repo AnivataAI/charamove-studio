@@ -226,8 +226,8 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, reaching, light
     const { on } = packages.current
     if (!stage || !canvas || !on) return
     frame.current = requestAnimationFrame(tick)
-    // Off the screen, in the other workspace: she waits.
-    if (canvas.offsetParent === null) {
+    // In the workspace behind: she waits.
+    if (canvas.closest('[inert]')) {
       last.current = now
       return
     }

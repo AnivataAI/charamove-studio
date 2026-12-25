@@ -155,8 +155,8 @@ test('a sheet’s cells are as large as they can be', () => {
 
 test('what is pasted starts the studio wherever it is', () => {
   const [code, desktop, codex] = setupsFor("/Applications/It's here/Studio")
-  assert.equal(code.text, "claude mcp add --transport stdio figure-studio -- '/Applications/It'\\''s here/Studio' --mcp")
-  assert.equal(JSON.parse(desktop.text).mcpServers['figure-studio'].command, "/Applications/It's here/Studio")
+  assert.equal(code.text, "claude mcp add --transport stdio charamove-studio -- '/Applications/It'\\''s here/Studio' --mcp")
+  assert.equal(JSON.parse(desktop.text).mcpServers['charamove-studio'].command, "/Applications/It's here/Studio")
   const windows = setupsFor('C:\\Program Files\\Studio.exe')
   assert.match(windows[0].text, /-- "C:\\Program Files\\Studio\.exe" --mcp$/)
   assert.match(windows[2].text, /command = "C:\\\\Program Files\\\\Studio\.exe"/)

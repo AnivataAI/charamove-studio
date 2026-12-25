@@ -1,6 +1,8 @@
 /* The animation workspace; what it shares with the figure's is in ../studio.css. */
 .studio.animating { grid-template-rows: 52px minmax(0, 1fr) auto; }
-.studio[hidden] { display: none; }
+/* What it is exported as. */
+.export-film { display: flex; flex-direction: column; gap: 16px; }
+.export-film .field > .title .link { color: var(--ink); }
 .film-area { position: absolute; inset: 16px; display: flex; align-items: center; justify-content: center; }
 /* Not over her face. */
 .film-area .preparing { top: auto; bottom: 16px; translate: -50%; }

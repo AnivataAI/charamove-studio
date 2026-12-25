@@ -13,6 +13,8 @@ import type { ReadyAction } from './readyActions'
 import type { Kind, Known } from './MediaPanel'
 import type { Fitted } from './bench'
 import type { TakenLines } from './lineWork'
+import type { Act } from './Inspector'
+import type { Written } from './written'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Button, IconButton, Link } from '../controls'
@@ -26,6 +28,7 @@ import { useShortcuts } from '../useShortcuts'
 import { readyNameOf } from './ActionPanel'
 import { Agent } from './agent'
 import { Bench } from './bench'
+import { ExportDialog } from './ExportDialog'
 import { said, words } from './copy'
 import { endOf, SHORTEST } from './document'
 import { FilmStage } from './FilmStage'
@@ -37,6 +40,7 @@ import { perMinute, pulseOf } from './pulse'
 import { BLANK, IDLE } from './readyActions'
 import { around } from './shots'
 import { Timeline } from './Timeline'
+import { asWanted } from './written'
 import './animate.css'
 
 export const SOUND_FILES = ['wav', 'mp3', 'm4a', 'aac', 'flac', 'ogg', 'opus']
@@ -50,7 +54,7 @@ function leaveField(pressed: Element) {
 
 interface Message { text: string, bad?: boolean, good?: boolean }
 
-export function AnimationWorkspace({ host, desk, figureDesk, known, shown, covered, switcher, agents, onShow }: {
+export function AnimationWorkspace({ host, desk, figureDesk, known, shown, covered, switcher, agents, onReady, onShow }: {
   host: StudioHost
   desk: AgentDesk
   /** Where an AI finds the figure that is open in the other workspace. */
@@ -62,12 +66,17 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
   switcher: ReactNode
   /** What shows the AIs that are connected, and how to connect one. */
   agents: ReactNode
+  /** What there is has been looked for: it can be shown. */
+  onReady: () => void
   /** Has this workspace shown. */
   onShow: () => void
 }) {
   const [messages, setMessages] = useState<Message[]>([])
   const [chosen, setChosen] = useState<string | null>(null)
   const [keys, setKeys] = useState(false)
+  /** What it is to be exported as is asked for. */
+  const [asking, setAsking] = useState(false)
+  const [asked, setAsked] = useState<{ id: string, as: Partial<Written> } | null>(null)
   const [dropping, setDropping] = useState<string | null>(null)
   /** The films there are have been looked for, and the last one opened. */
   const [begun, setBegun] = useState(false)
@@ -88,7 +97,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
 
   // The film made last is there when one comes back to it.
   useEffect(() => {
-    bench.start().then(lost => { if (lost > 0) say(words.lost(lost)) }, fail).finally(() => setBegun(true))
+    bench.start().then(lost => { if (lost > 0) say(words.lost(lost)) }, fail).finally(() => { setBegun(true); onReady() })
     const leave = () => { bench.write().catch(() => {}) }
     window.addEventListener('pagehide', leave)
     return () => window.removeEventListener('pagehide', leave)
@@ -117,7 +126,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
       window.removeEventListener('blur', letGo)
     }
   }, [bench])
-  useEffect(() => setChosen(null), [film?.id])
+  useEffect(() => { setChosen(null); setAsking(false) }, [film?.id])
   useEffect(() => { if (state.missing.length > 0) setMessages([{ text: words.missing, bad: true }]) }, [state.missing.length])
 
   const segment = film?.segments.find(({ id }) => id === chosen) ?? null
@@ -128,6 +137,15 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
       change()
     } catch (error) {
       fail(error)
+    }
+  }
+
+  const tried: Act = (steps, label, key) => {
+    try {
+      return bench.perform(steps, label, { key })
+    } catch (error) {
+      fail(error)
+      return []
     }
   }
 
@@ -295,18 +313,31 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
     }
     await begin()
   }
-  const exportFilm = async () => {
-    if (!film) return
+  /** Where to is being asked for. */
+  const choosing = useRef(false)
+  const canExport = film !== null && !state.exporting && (film.figure === null || state.her !== null) && (film.action?.lines === undefined || film.segments.some(({ kind }) => kind === 'voice'))
+  // Not to come up again by itself, over whatever is there by then.
+  useEffect(() => { if (!canExport || !shown) setAsking(false) }, [canExport, shown])
+  const exportFilm = async (name: string) => {
+    if (!film || choosing.current) return
+    choosing.current = true
+    const as = asWanted(film, asked?.id === film.id ? asked.as : {})
     try {
       const dir = await open({ directory: true, title: words.exportHint })
+      // Closed without one: what was asked for is still there.
       if (typeof dir !== 'string') return
+      setAsking(false)
+      // An AI opened another meanwhile.
+      if (bench.film?.id !== film.id) throw new Error('the film was closed')
       say(words.exportHow)
-      const { path, sheets } = await bench.export(dir, film.name)
+      const { path, sheets } = await bench.export(dir, name, { as })
       const { width } = film.frame
       say(words.exported(path) + (sheets && sheets[0].frame.width < width ? words.shrunk(width, sheets[0].frame.width) : ''), true)
     } catch (error) {
       if (error instanceof Error && error.message === 'stopped') say(words.errors.stopped)
       else fail(error)
+    } finally {
+      choosing.current = false
     }
   }
 
@@ -338,7 +369,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
         // What is being typed is taken first.
         if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
         return void bench.write().catch(fail), true
-      case 'export': if (!state.exporting) void exportFilm(); return true
+      case 'export': if (canExport) setAsking(true); return true
       case 'leave': return segment ? (setChosen(null), true) : false
       case 'remove': return segment ? (drop(), true) : false
       case 'split':
@@ -359,7 +390,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
       default: return false
     }
   }
-  useShortcuts(command, shown && !keys && !covered)
+  useShortcuts(command, shown && !keys && !covered && !asking)
 
   const onDropped = useRef<(dropped: Dropped) => void>(() => {})
   onDropped.current = dropped => {
@@ -385,7 +416,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
   /** With her there, a voice comes next. */
   const offered = working && state.her && film.segments.length === 0 && !film.words && (!film.action || film.action.lines)
   return (
-    <div className={`studio animating${panels.left ? '' : ' no-left'}${panels.right ? '' : ' no-right'}`} hidden={!shown} onPointerDownCapture={event => { leaveField(event.target as Element); bench.hold(true) }}>
+    <div className={`studio animating${panels.left ? '' : ' no-left'}${panels.right ? '' : ' no-right'}`} inert={!shown} onPointerDownCapture={event => { leaveField(event.target as Element); bench.hold(true) }}>
       <header className="top" data-tauri-drag-region>
         <div data-tauri-drag-region>
           <IconButton icon="left" name={copy.foldLeft} command="left" pressed={panels.left} tipAt="start" onClick={panels.toggleLeft} />
@@ -400,7 +431,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
               <IconButton icon="redo" name={copy.redo} command="redo" disabled={!store.redoable} onClick={() => store.redo()} />
               {state.exporting
                 ? <><span className="hint going" role="status">{words.exporting(Math.floor(state.exporting.share * 100))}</span><Button onClick={state.exporting.stop}>{words.stop}</Button></>
-                : <Button main={film.segments.length > 0 || film.action !== undefined} command="export" disabled={(film.figure !== null && !state.her) || (film.action?.lines !== undefined && !hasVoice)} onClick={() => void exportFilm()}>{film.action?.lines ? words.exportLines : film.action?.sheet ? words.exportSheet : film.action ? words.exportAction : words.export}</Button>}
+                : <Button main={film.segments.length > 0 || film.action !== undefined} command="export" disabled={!canExport} onClick={() => setAsking(true)}>{copy.exportShort}</Button>}
             </>
           )}
           <IconButton icon="right" name={copy.foldRight} command="right" pressed={panels.right} onClick={panels.toggleRight} />
@@ -451,6 +482,18 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
         />
       )}
       {dropping !== null && <div className="dropping">{dropping}</div>}
+      {asking && film && canExport && shown && (
+        <ExportDialog
+          bench={bench}
+          state={state}
+          film={film}
+          act={tried}
+          as={asWanted(film, asked?.id === film.id ? asked.as : {})}
+          onAs={as => setAsked(asked => ({ id: film.id, as: { ...(asked?.id === film.id ? asked.as : {}), ...as } }))}
+          onExport={name => void exportFilm(name)}
+          onClose={() => setAsking(false)}
+        />
+      )}
       {keys && <ShortcutsSheet animating onClose={() => setKeys(false)} />}
     </div>
   )

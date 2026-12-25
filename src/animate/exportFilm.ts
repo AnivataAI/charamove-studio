@@ -6,11 +6,13 @@ import type { Film } from './document.ts'
 import type { FigureRun } from './figureRun.ts'
 import type { Backdrops } from './backdrops.ts'
 import type { Sounds } from './sounds.ts'
+import type { Written } from './written.ts'
 import { AudioBufferSource, EncodedPacket, EncodedVideoPacketSource, Mp4OutputFormat, Output, StreamTarget } from 'mediabunny'
 import { breathe } from '../breathe.ts'
 import { highAt } from './camera.ts'
 import { compose } from './compose.ts'
 import { mixed, RATE } from './sounds.ts'
+import { AUDIO_BITRATE, bitrateOf, codecOf, sizedTo } from './written.ts'
 
 /** What went wrong, for the page to say in its own words. */
 export class ExportFailed extends Error {}
@@ -18,20 +20,10 @@ export class ExportFailed extends Error {}
 /** So long (ms) without a frame is told of as stuck. */
 const STUCK = 30000
 
-const AUDIO_BITRATE = 192e3
-
-/** Bits a second for a picture so large: 1080p at 30 frames gets 12 Mbit/s. */
-const bitrateOf = ({ width, height, fps }: Film['frame']) => Math.round(Math.min(60e6, Math.max(2e6, width * height * fps * 0.19)))
-
-/** The H.264 level that holds such a picture. */
-function codecOf({ width, height, fps }: Film['frame']): string {
-  const [blocks, rate] = [Math.ceil(width / 16) * Math.ceil(height / 16), Math.ceil(width / 16) * Math.ceil(height / 16) * fps]
-  return `avc1.6400${blocks <= 8192 && rate <= 245760 ? '28' : blocks <= 8704 && rate <= 522240 ? '2a' : '33'}`
-}
-
-export async function exportFilm({ host, film, run, backdrops, sounds, dir, name, signal, onProgress }: {
+export async function exportFilm({ host, film, as, run, backdrops, sounds, dir, name, signal, onProgress }: {
   host: Pick<StudioHost, 'beginFile' | 'writeFile' | 'endFile'>
   film: Film
+  as: Written
   /** Hers alone while it goes on; null for a film without a figure. */
   run: FigureRun | null
   /** Its alone too. */
@@ -42,15 +34,16 @@ export async function exportFilm({ host, film, run, backdrops, sounds, dir, name
   signal: AbortSignal
   onProgress: (share: number) => void
 }): Promise<string> {
-  const { frame } = film
+  const frame = { ...sizedTo(film.frame, as.side), fps: as.fps }
   const count = Math.max(1, Math.round(film.seconds * frame.fps))
   const canvas = document.createElement('canvas')
   canvas.width = frame.width
   canvas.height = frame.height
   const context = canvas.getContext('2d', { alpha: false })!
-  const config: VideoEncoderConfig = { codec: codecOf(frame), width: frame.width, height: frame.height, bitrate: bitrateOf(frame), framerate: frame.fps, avc: { format: 'avc' } }
+  const bitrate = bitrateOf(frame, as.quality)
+  const config: VideoEncoderConfig = { codec: codecOf(frame, bitrate), width: frame.width, height: frame.height, bitrate, framerate: frame.fps, avc: { format: 'avc' } }
   if (typeof VideoEncoder === 'undefined' || !(await VideoEncoder.isConfigSupported(config).catch(() => null))?.supported) throw new ExportFailed('no-encoder')
-  const heard = await mixed(film, sounds)
+  const heard = as.sound ? await mixed(film, sounds) : null
   const aac = { codec: 'mp4a.40.2', sampleRate: RATE, numberOfChannels: 2, bitrate: AUDIO_BITRATE }
   if (heard && (typeof AudioEncoder === 'undefined' || !(await AudioEncoder.isConfigSupported(aac).catch(() => null))?.supported)) throw new ExportFailed('no-sound-encoder')
   if (signal.aborted) throw new ExportFailed('stopped')

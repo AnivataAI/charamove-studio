@@ -47,24 +47,45 @@ pub trait Secrets: Send + Sync {
     fn forget(&self, site: &str);
 }
 
-/// The system's key store, under the app's own name.
-pub struct SystemKeys(pub String);
+/// The system's key store, under the app's own name. One kept there under its old name (moved.rs) is taken over when
+/// it is first asked for: the system may ask the user about that, so not before.
+pub struct SystemKeys {
+    pub name: String,
+    pub before: Option<String>,
+}
+
+impl SystemKeys {
+    fn read(name: &str, site: &str) -> Result<Option<String>, String> {
+        match keyring::Entry::new(name, site).and_then(|entry| entry.get_password()) {
+            Ok(key) => Ok(Some(key)),
+            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(_) => Err("site-key-read".into()),
+        }
+    }
+}
 
 impl Secrets for SystemKeys {
     fn get(&self, site: &str) -> Result<Option<String>, String> {
-        match keyring::Entry::new(&self.0, site).and_then(|entry| entry.get_password()) {
-            Ok(key) => Ok(Some(key)),
-            Err(keyring::Error::NoEntry) => Ok(None),
-            Err(_) => Err("site-key-store".into()),
+        if let Some(key) = Self::read(&self.name, site)? {
+            return Ok(Some(key));
         }
+        let Some(before) = &self.before else { return Ok(None) };
+        let key = Self::read(before, site)?;
+        if let Some(key) = &key {
+            let _ = self.set(site, key);
+        }
+        Ok(key)
     }
 
     fn set(&self, site: &str, key: &str) -> Result<(), String> {
-        keyring::Entry::new(&self.0, site).and_then(|entry| entry.set_password(key)).map_err(|_| "site-key-store".into())
+        keyring::Entry::new(&self.name, site).and_then(|entry| entry.set_password(key)).map_err(|_| "site-key-store".into())
     }
 
     fn forget(&self, site: &str) {
-        let _ = keyring::Entry::new(&self.0, site).and_then(|entry| entry.delete_credential());
+        // Under the old name too: forgotten is forgotten.
+        for name in [Some(&self.name), self.before.as_ref()].into_iter().flatten() {
+            let _ = keyring::Entry::new(name, site).and_then(|entry| entry.delete_credential());
+        }
     }
 }
 
@@ -148,7 +169,7 @@ impl Site {
             // The key goes to the address it was made for and nowhere else.
             .max_redirects(0)
             .max_redirects_will_error(false)
-            .user_agent("myriad-figure-studio")
+            .user_agent("charamove-studio")
             .timeout_connect(Some(Duration::from_secs(10)))
             // The site makes the package before it answers a save.
             .timeout_per_read(Some(Duration::from_secs(120)))
