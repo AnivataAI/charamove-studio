@@ -7,8 +7,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, Tip } from './controls'
 import { copy, language } from './copy'
 import { summaryOf } from './differenceWords'
-import { differencesBetween } from './differences'
-import { draftFrom, named } from './edits'
+import { draftFrom } from './edits'
 import { shownIndex } from './host'
 import { Icon } from './Icon'
 import { portraitOf } from './portraits'
@@ -24,7 +23,7 @@ const NOTHING = ''
 export function VersionList({ host, figure, base, rows, saved, draft, dirty, busy, open, onOpen, onUse, onCompare }: {
   host: StudioHost
   figure: Figure
-  /** The package the figure open is changed on, and its pieces. */
+  /** The package the figure open is changed on, and its pieces as they are called there. */
   base: string
   rows: readonly PieceRow[]
   saved: Draft
@@ -37,6 +36,7 @@ export function VersionList({ host, figure, base, rows, saved, draft, dirty, bus
   onCompare: (a: Side, b: Side) => void
 }) {
   const box = useRef<HTMLDivElement>(null)
+  const opener = useRef<HTMLButtonElement>(null)
   const told = useRef(onOpen)
   told.current = onOpen
   useEffect(() => {
@@ -53,6 +53,7 @@ export function VersionList({ host, figure, base, rows, saved, draft, dirty, bus
   useEffect(() => {
     if (!open) return
     let current = true
+    setTimes([])
     if (!figure.site) host.versionTimes(figure.key).then(times => { if (current) setTimes(times) }, () => {})
     void (async () => {
       setChanged({})
@@ -68,7 +69,7 @@ export function VersionList({ host, figure, base, rows, saved, draft, dirty, bus
   const row = (id: string, name: string, tag: string | null, about: string | undefined, time: string | null, does: { use?: () => void, compare?: () => void }) => {
     const portrait = portraitOf(id)
     return (
-      <li key={name}>
+      <li key={id}>
         <span className="portrait" style={portrait ? { backgroundImage: `url(${portrait})` } : undefined} aria-hidden />
         <div>
           <span className="head"><b>{name}</b>{tag && <span className="tag">{tag}</span>}{time && <small>{time}</small>}</span>
@@ -83,12 +84,12 @@ export function VersionList({ host, figure, base, rows, saved, draft, dirty, bus
   const compare = (a: Side, b: Side) => () => { onOpen(false); onCompare(a, b) }
   const timeOf = (time: number | null | undefined) => (time ? new Date(time).toLocaleString(language, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : null)
   return (
-    <div className="history" ref={box} onKeyDown={event => { if (open && event.key === 'Escape') { event.stopPropagation(); onOpen(false) } }}>
+    <div className="history" ref={box} onKeyDown={event => { if (open && event.key === 'Escape') { event.stopPropagation(); onOpen(false); opener.current?.focus() } }}>
       {open && (
         <section className="float version-list" aria-label={copy.history}>
           <header><h2>{copy.history}</h2>{versions.length > 1 && <span className="hint">{copy.historySince}</span>}</header>
           <ul>
-            {dirty && row('draft', copy.versionUnsaved, null, summaryOf(differencesBetween(saved, draft, rows), rows) || undefined, null, { compare: compare(shown, 'draft') })}
+            {dirty && row('draft', copy.versionUnsaved, null, summaryOf(saved, draft, rows) || undefined, null, { compare: compare(shown, 'draft') })}
             {versions.map((id, index) => row(
               id,
               versionName(figure, index),
@@ -96,7 +97,7 @@ export function VersionList({ host, figure, base, rows, saved, draft, dirty, bus
               index === 0 ? copy.versionFirst : changed[id],
               figure.site ? null : timeOf(times[index]),
               {
-                compare: versions.length > 1 ? (index === at ? compare(versions[index > 0 ? index - 1 : 1], id) : index < at ? compare(id, shown) : compare(shown, id)) : undefined,
+                compare: versions.length > 1 ? (index === at ? (index > 0 ? compare(versions[index - 1], id) : compare(id, versions[1])) : index < at ? compare(id, shown) : compare(shown, id)) : undefined,
                 use: index === at ? undefined : () => onUse(id),
               },
             )).reverse()}
@@ -104,7 +105,7 @@ export function VersionList({ host, figure, base, rows, saved, draft, dirty, bus
         </section>
       )}
       <div className="float look-bar">
-        <button type="button" className="look" aria-expanded={open} onClick={() => onOpen(!open)}>
+        <button ref={opener} type="button" className="look" aria-expanded={open} onClick={() => onOpen(!open)}>
           <Icon name="history" />
           <em>{copy.history}</em>
           <Tip text={copy.historyTip} at="above" />
@@ -121,8 +122,7 @@ async function changesOf(host: StudioHost, key: string, before: string, id: stri
     if (was.base !== now.base) return NOTHING
     const rows = await piecesOf(host, key, now.base)
     if (!rows) return NOTHING
-    const [a, b] = [draftFrom(was.record, rows), draftFrom(now.record, rows)]
-    return summaryOf(differencesBetween(a, b, rows), named(rows, b.changes)) || copy.versionSame
+    return summaryOf(draftFrom(was.record, rows), draftFrom(now.record, rows), rows) || copy.versionSame
   } catch {
     return NOTHING
   }

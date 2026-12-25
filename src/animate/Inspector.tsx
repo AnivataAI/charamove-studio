@@ -81,6 +81,8 @@ export function Inspector({ bench, state, film, chosen, beginning, keyed, ready,
   const tabs: readonly Tab[] = !film.action ? ['source', 'moves', 'shots', 'captions', 'picture'] : film.action.lines ? ['source', 'moves', 'picture'] : ['ready', 'moves', 'picture']
   const shown = tabs.includes(tab) ? tab : tabs[0]
   useShortcuts(what => {
+    // A sheet of one of the tabs, the table of lines, would go with its tab.
+    if (document.querySelector('dialog[open]')) return false
     const to = tabs[TAB_KEYS.findIndex(key => key === what)]
     return to !== undefined && (setTab(to), true)
   }, keyed && chosen === null && !beginning)

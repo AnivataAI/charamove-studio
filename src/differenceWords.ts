@@ -1,10 +1,10 @@
 // What is otherwise between two versions (./differences.ts), said: of what, and what each has there.
 
 import type { Aspect, Difference } from './differences'
-import type { Motion, PieceRow, Step } from './edits'
+import type { Draft, Motion, PieceRow, Step } from './edits'
 import { copy } from './copy'
-import { pieceOf } from './differences'
-import { rowOfLayer } from './edits'
+import { differencesBetween, pieceOf } from './differences'
+import { named, rowOfLayer } from './edits'
 import { layerWord, rowName } from './names'
 
 export interface Value {
@@ -13,11 +13,11 @@ export interface Value {
   colour?: string
 }
 
-/** What is called by a target, by the rows and by what either version adds or splits off. */
+/** What a target is called, by the rows and by what `drafts` add or split off; the last of them that names it. */
 export type Namer = (target: string) => string
 
-export function namerOf(rows: readonly PieceRow[], differences: readonly (readonly Step[])[]): Namer {
-  const made = new Map(differences.flat().flatMap(step => ((step.op === 'add' || step.op === 'assign') && step.label ? [[step.target, step.label]] : [])))
+export function namerOf(rows: readonly PieceRow[], drafts: readonly Draft[]): Namer {
+  const made = new Map(drafts.flatMap(({ added = [], assigned = [] }) => [...added, ...assigned].flatMap(({ target, label }) => (label ? [[target, label]] : []))))
   return target => {
     const row = rows.find(row => row.target === target)
     return row ? rowName(row) : made.get(target) ?? copy.mounts[target] ?? copy.roles[target as never] ?? target
@@ -67,7 +67,7 @@ function valueOf(aspect: Aspect, steps: readonly Step[], called: Namer): Value {
     return { text: aspect === 'remove' ? copy.valueKept : aspect === 'add' || aspect === 'assign' ? copy.valueNone : copy.valueDefault }
   }
   switch (step.op) {
-    case 'remove': return { text: copy.removed }
+    case 'remove': return { text: copy.valueRemoved }
     case 'assign': return { text: copy.valueSplit }
     case 'replace': return { text: copy.valueRedrawn }
     case 'rename': return { text: step.label }
@@ -123,12 +123,15 @@ function valueOf(aspect: Aspect, steps: readonly Step[], called: Namer): Value {
 /** What each version has there. Two that would be said alike are not: what is otherwise is finer than the words. */
 export function valuesOf({ aspect, a, b }: Difference, called: Namer): [Value, Value] {
   const [was, now] = [valueOf(aspect, a, called), valueOf(aspect, b, called)]
-  return was.text === now.text ? [was, { ...now, text: copy.valueOther(now.text) }] : [was, now]
+  if (was.text !== now.text) return [was, now]
+  return [was, { ...now, text: now.text === copy.valueThere ? copy.valueChanged : copy.valueOther(now.text) }]
 }
 
-/** What was changed, in few words: each piece and what of it. */
-export function summaryOf(differences: readonly Difference[], rows: readonly PieceRow[]): string {
-  const called = namerOf(rows, differences.flatMap(({ a, b }) => [a, b]))
+/** What was changed from draft `a` to `b`, in few words: each piece, as `b` calls it, and what of it. */
+export function summaryOf(a: Draft, b: Draft, pieces: readonly PieceRow[]): string {
+  const rows = named(pieces, b.changes)
+  const differences = differencesBetween(a, b, rows)
+  const called = namerOf(rows, [a, b])
   const of = new Map<string, Set<string>>()
   for (const difference of differences) {
     const name = nameOf(difference, rows, called)

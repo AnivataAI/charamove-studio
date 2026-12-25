@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { around, changedBoxes, differencesBetween, layersAt, pointsAt } from './differences.ts'
 import { draftFrom, pieceRows } from './edits.ts'
+import { AT_REST } from './looking.ts'
 
 const playback: Playback = {
   version: 9,
@@ -48,12 +49,13 @@ test('a record read back from a package, its keys sorted, is no other', () => {
 
 test('where a difference is seen, a hand only while it is up', () => {
   const [bow] = differencesBetween(none, { ...none, changes: { 'topwear:bow': { recolor: red } } }, rows)
-  assert.deepEqual(layersAt(bow, playback, rows, 'rest'), ['topwear:bow'])
+  assert.deepEqual(layersAt(bow, playback, rows, AT_REST), ['topwear:bow'])
   const [hand] = differencesBetween(none, { ...none, reaches: { 'wave@l': { out: 0.1, up: 0 } } }, rows)
-  assert.deepEqual(layersAt(hand, playback, rows, 'rest'), [])
-  assert.deepEqual(layersAt(hand, playback, rows, 'wave'), ['arm-variant-wave-left'])
+  assert.deepEqual(layersAt(hand, playback, rows, AT_REST), [])
+  assert.deepEqual(layersAt(hand, playback, rows, { gesture: 'wave', hand: 'both' }), ['arm-variant-wave-left'])
+  assert.deepEqual(layersAt(hand, playback, rows, { gesture: 'wave', hand: 'R' }), [])
   const [joint] = differencesBetween({ ...none, joints: { nose: [1, 2] } }, { ...none, joints: { nose: [5, 9] } }, rows)
-  assert.deepEqual([layersAt(joint, playback, rows, 'rest'), around(pointsAt(joint))], [[], { x: 1, y: 2, w: 4, h: 7 }])
+  assert.deepEqual([layersAt(joint, playback, rows, AT_REST), around(pointsAt(joint))], [[], { x: 1, y: 2, w: 4, h: 7 }])
 })
 
 test('two pictures are not alike where they are not, and what is near is one box', () => {

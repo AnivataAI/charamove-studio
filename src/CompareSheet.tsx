@@ -53,24 +53,25 @@ function roomier(box: Box, by: number, least: number): Box {
   return { x: box.x + box.w / 2 - w / 2, y: box.y + box.h / 2 - h / 2, w, h }
 }
 
-export function CompareSheet({ host, figure, held, base, rows, draft, dirty, first, made, onError, onClose }: {
+export function CompareSheet({ host, figure, held: heldNow, base, rows, dirty, first, made, onError, onClose }: {
   host: StudioHost
   figure: Figure
   /** How she is held on the stage: so she is drawn. */
   held: Held
-  /** The package the figure open is changed on, its pieces, and the changes on the screen. */
+  /** The package the figure open is changed on, and its pieces as they are called there. */
   base: string
   rows: readonly PieceRow[]
-  draft: Draft
   dirty: boolean
   /** What is compared to begin with. */
   first: readonly [Side, Side]
-  /** Makes the package of the draft and gives its id. */
-  made: () => Promise<string>
+  /** Makes the package of the draft and gives its id, and the draft it was made of. */
+  made: () => Promise<{ id: string, draft: Draft }>
   onError: (error: unknown) => string
   onClose: () => void
 }) {
   const [sides, setSides] = useState(first)
+  /** Both are drawn alike, whatever is done with her behind the sheet. */
+  const [held] = useState(heldNow)
   const [shown, setShown] = useState<(Compared | null)[]>([null, null])
   const [failed, setFailed] = useState<string | null>(null)
   /** The difference looked at nearer, by its place in the list. */
@@ -78,22 +79,33 @@ export function CompareSheet({ host, figure, held, base, rows, draft, dirty, fir
   const kept = useRef(new Map<Side, Promise<Compared>>())
   /** The atlases read, let go with the sheet: where a piece is drawn is looked up in them. */
   const urls = useRef<string[]>([])
-  useEffect(() => () => urls.current.forEach(url => URL.revokeObjectURL(url)), [])
+  const gone = useRef(false)
+  useEffect(() => {
+    gone.current = false
+    return () => {
+      gone.current = true
+      urls.current.splice(0).forEach(url => URL.revokeObjectURL(url))
+    }
+  }, [])
 
   const latest = useRef({ made, onError })
   latest.current = { made, onError }
   useEffect(() => {
     let current = true
     const read = async (side: Side): Promise<Compared> => {
-      const id = side === 'draft' ? await latest.current.made() : side
-      const how = side === 'draft' ? null : await readVersion(host, figure.key, id, figure.site !== undefined)
-      const [manifest, atlasUrl] = await Promise.all([host.manifest(id), host.atlasUrl(id)])
-      urls.current.push(atlasUrl)
+      const drafted = side === 'draft' ? await latest.current.made() : null
+      const id = drafted?.id ?? side
+      const how = drafted ? null : await readVersion(host, figure.key, id, figure.site !== undefined)
+      const [manifest, atlasUrl] = await Promise.all([host.manifest(id), host.atlasUrl(id).then(url => {
+        if (gone.current) URL.revokeObjectURL(url)
+        else urls.current.push(url)
+        return url
+      })])
       const playback = how?.playback ?? readOf(id, manifest.anime25dPlayback as Playback).playback
       const own = how && how.base !== base ? await piecesOf(host, figure.key, how.base) : rows
       const picture = await drawFigure(manifest, atlasUrl, held)
       if (how && isAtRest(held) && !portraitOf(id)) keepPortrait(id, picture)
-      return { side, picture, playback, atlasUrl, base: how?.base ?? base, rows: own, draft: how ? draftFrom(how.record, own ?? []) : draft }
+      return { side, picture, playback, atlasUrl, base: how?.base ?? base, rows: own, draft: drafted?.draft ?? draftFrom(how?.record, own ?? []) }
     }
     setShown(shown => shown.map((one, index) => (one?.side === sides[index] ? one : null)))
     setFailed(null)
@@ -113,12 +125,13 @@ export function CompareSheet({ host, figure, held, base, rows, draft, dirty, fir
   }, [sides])
 
   const [a, b] = shown
-  const same = a !== null && b !== null && a.base === b.base && a.rows !== null
+  const alike = a !== null && b !== null && a.base === b.base
+  const same = alike && a.rows !== null
   const { list, pieces, called } = useMemo(() => {
     // Called as the right one calls them.
     const pieces = same ? named(a.rows!, b.draft.changes) : []
     const list = same ? differencesBetween(a.draft, b.draft, pieces) : []
-    return { list, pieces, called: namerOf(pieces, list.flatMap(({ a, b }) => [a, b])) }
+    return { list, pieces, called: namerOf(pieces, same ? [a.draft, b.draft] : []) }
   }, [a, b, same])
   /** Where each is on her, once that is found: around what is drawn there in both. */
   const [places, setPlaces] = useState<(Box | null)[]>([])
@@ -128,7 +141,7 @@ export function CompareSheet({ host, figure, held, base, rows, draft, dirty, fir
     let current = true
     void Promise.all(list.map(async difference => {
       const looks = await Promise.all([a, b].map(async ({ playback, atlasUrl }) => {
-        const layers = layersAt(difference, playback, pieces, held.gesture)
+        const layers = layersAt(difference, playback, pieces, held)
         return layers.length > 0 ? lookOf(playback, atlasUrl, layers) : null
       }))
       return around([...pointsAt(difference), ...looks.flatMap(look => (look ? [look.box] : []))])
@@ -136,7 +149,9 @@ export function CompareSheet({ host, figure, held, base, rows, draft, dirty, fir
     return () => { current = false }
   }, [list])
   const { whole, frames } = useMemo(() => framed(a?.picture, b?.picture), [a, b])
-  const place = near === null ? null : places[near]
+  const at = near === null ? null : places[near]
+  // Where a piece is painted, and what of it is moved from there as she is held.
+  const place = at && (isAtRest(held) ? at : around([at, ...frames.filter(frame => frame.x < at.x + at.w && at.x < frame.x + frame.w && frame.y < at.y + at.h && at.y < frame.y + frame.h)]))
   const least = (a ?? b) ? Math.max((a ?? b)!.picture.width, (a ?? b)!.picture.height) / 8 : 0
   const view = place ? roomier(place, 0.35, least) : whole && roomier(whole, 0.03, 0)
   const boxes = place ? [place] : frames
@@ -166,7 +181,7 @@ export function CompareSheet({ host, figure, held, base, rows, draft, dirty, fir
             {place && <Button quiet onClick={() => setNear(null)}>{copy.zoomWhole}</Button>}
           </header>
           {failed !== null && <p className="hint" role="alert">{failed}</p>}
-          {drawn && list.length === 0 && <p className="hint">{!same ? copy.comparePictures : frames.length > 0 ? copy.compareSeen : copy.compareNone}</p>}
+          {drawn && list.length === 0 && <p className="hint">{!alike ? copy.comparePictures : !same ? copy.compareUnread : frames.length > 0 ? copy.compareSeen : copy.compareNone}</p>}
           <ul key={language}>
             {list.map((difference, index) => <Row key={index} difference={difference} rows={pieces} called={called} first={index === 0 || differenceName(list[index - 1], pieces, called) !== differenceName(difference, pieces, called)} chosen={near === index} onLook={places[index] ? () => setNear(near === index ? null : index) : undefined} />)}
           </ul>

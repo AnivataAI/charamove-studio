@@ -359,6 +359,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
   const play = () => { if (state.playing) bench.pause(); else bench.play().catch(fail) }
 
   const command = (what: Command, press: KeyboardEvent): boolean => {
+    if (document.querySelector('dialog[open]')) return false
     if (what === 'keys') return setKeys(true), true
     if (what === 'settings') return onSettings(), true
     if (what === 'left') return panels.toggleLeft(), true

@@ -697,7 +697,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
     for (let turn = 0; turn < 200 && !there(now.current); turn += 1) await new Promise(rested => setTimeout(rested, 10))
   }
   /** What an AI looked at last, which is kept until it looks at something else. */
-  const lookedAt = useRef<{ what: string, id: string, outcomes: Outcome[] } | null>(null)
+  const lookedAt = useRef<{ what: string, made: Promise<{ id: string, outcomes: Outcome[] }> } | null>(null)
   /** The package of the draft as it is now, made to be looked at: the one shown, when nothing is unsaved. */
   const madeNow = async () => {
     const asked = await recordNow(null)
@@ -707,10 +707,16 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
     const what = JSON.stringify([opened.figure.key, opened.shown.id, asked.record])
     let looked = lookedAt.current
     if (looked?.what !== what) {
-      lookedAt.current = null
-      lookedAt.current = looked = { what, ...await host.lookEdits(opened.figure.key, opened.shown.id, asked.record) }
+      // One at a time: the next one made takes the place of the last.
+      const before = looked?.made.catch(() => {})
+      const made = (async () => {
+        await before
+        return host.lookEdits(opened.figure.key, opened.shown.id, asked.record)
+      })()
+      lookedAt.current = looked = { what, made }
+      made.catch(() => { if (lookedAt.current?.made === made) lookedAt.current = null })
     }
-    const { id, outcomes } = looked
+    const { id, outcomes } = await looked.made
     return { id, leftOut: leftOutOf(outcomes, asked.record.steps), notes: asked.notes.map(({ text }) => text) }
   }
   const now = useRef(opened)
@@ -1556,7 +1562,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
                   host={host}
                   figure={shownFigure!}
                   base={opened.base.id}
-                  rows={rows}
+                  rows={pieces}
                   saved={saved}
                   draft={draft}
                   dirty={dirty}
@@ -1564,7 +1570,10 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
                   open={listing}
                   onOpen={setListing}
                   onUse={id => void wear(id)}
-                  onCompare={(a, b) => setCompared([a, b])}
+                  onCompare={(a, b) => {
+                    tour.stop()
+                    setCompared([a, b])
+                  }}
                 />
               </div>
             </main>
@@ -1787,11 +1796,10 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
           figure={shownFigure!}
           held={still ? AT_REST : held}
           base={opened.base.id}
-          rows={rows}
-          draft={draft}
+          rows={pieces}
           dirty={dirty}
           first={compared}
-          made={async () => (await madeNow()).id}
+          made={async () => ({ id: (await madeNow()).id, draft: latest.current })}
           onError={error => siteError(saidBy(error)) ?? copy.failed(saidBy(error))}
           onClose={() => setCompared(null)}
         />

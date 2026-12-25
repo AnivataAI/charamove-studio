@@ -2,6 +2,7 @@
 // a record of changes (./edits.ts), so two made on one package are told apart by their records, step by step.
 
 import type { Draft, PieceRow, Playback, Step } from './edits.ts'
+import type { Held } from './looking.ts'
 import { recordFrom, rowOfLayer } from './edits.ts'
 
 /** What is otherwise: a step's kind, or a side of a piece that is added in both. */
@@ -90,8 +91,8 @@ export function pointsAt({ aspect, a, b }: Difference): Box[] {
   return [...a, ...b].flatMap(step => ('x' in step && 'y' in step && step.x !== undefined ? [{ x: step.x, y: step.y!, w: 0, h: 0 }] : []))
 }
 
-/** The layers of `playback` a difference is seen in, with her hands as `gesture` has them; none when it is of no one place, or of a hand that is not up. */
-export function layersAt(difference: Difference, playback: Playback, rows: readonly PieceRow[], gesture: string): string[] {
+/** The layers of `playback` a difference is seen in, with her hands held as `gesture` and `hand` have them; none when it is of no one place, or of a hand that is not up. */
+export function layersAt(difference: Difference, playback: Playback, rows: readonly PieceRow[], { gesture, hand }: Pick<Held, 'gesture' | 'hand'>): string[] {
   const { aspect, target, a, b } = difference
   if (aspect === 'joint' || aspect === 'anchor' || aspect === 'turn') return []
   const { side } = [...a, ...b][0] as { side?: string }
@@ -99,7 +100,8 @@ export function layersAt(difference: Difference, playback: Playback, rows: reado
   const named = aspect === 'replace' || aspect === 'chain' || aspect === 'strands' ? [target] : rows.find(row => row.target === target)?.layers ?? []
   return playback.layers.filter(layer => {
     // An arm drawn for a gesture is there only while that is made, and the hanging one while none is.
-    if (layer.armVariant ? layer.armVariant.gesture !== gesture : layer.role === 'handwear' && gesture !== 'rest') return false
+    const up = gesture !== 'rest' && (hand === 'both' || layer.side === hand)
+    if (layer.armVariant ? !up || layer.armVariant.gesture !== gesture : layer.role === 'handwear' && up) return false
     if (ofHand) return layer.armVariant?.gesture === target && layer.side === side
     return named.includes(layer.name) || layer.piece === target || layer.name === target
   }).map(({ name }) => name)
