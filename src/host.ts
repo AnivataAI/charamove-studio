@@ -5,6 +5,7 @@ import type { EditRecord, Motion, Redrawn } from './edits'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
+import { inHeader } from './inHeader.ts'
 
 export interface Figure {
   key: string
@@ -254,14 +255,13 @@ export const desktopHost: StudioHost = {
   exportPackage: (id, dir, name) => invoke('export_package', { id, dir, name }),
   beginBundleFrames: dir => invoke('begin_bundle_frames', { dir }),
   writeBundleFrameFile: (session, path, bytes) => invoke('write_bundle_frame_file', bytes, {
-    headers: { 'x-frame-session': session, 'x-frame-path': path },
+    headers: { 'x-frame-session': session, 'x-frame-path': inHeader(path) },
   }),
   cleanupBundleFrames: session => invoke('cleanup_bundle_frames', { session }),
   exportFrames: (session, dir, name) => invoke('export_frames', { session, dir, name }),
   exportEngineBundle: (id, dir, name, zip, framesSession) => invoke('export_engine_bundle', { id, dir, name, zip, framesSession }),
   exportPicture: (dir, name, png) => invoke('export_picture', png, {
-    // A header holds ASCII only.
-    headers: { 'x-picture': JSON.stringify([dir, name]).replace(/[^ -~]/g, char => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`) },
+    headers: { 'x-picture': inHeader([dir, name]) },
   }),
   layGround: (key, record) => invoke('lay_ground', { key, record }),
   takeLayer: (id, layer, drawn, dir, name) => invoke('take_layer', { id, layer, drawn, dir, name }),

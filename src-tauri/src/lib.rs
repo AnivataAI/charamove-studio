@@ -248,7 +248,8 @@ async fn write_bundle_frame_file(library: Shared<'_>, request: tauri::ipc::Reque
             .ok_or_else(|| format!("missing {name} header"))
     };
     let session = header("x-frame-session")?;
-    let rel_path = header("x-frame-path")?;
+    // A name may be in any script: JSON in ASCII, as `x-picture` is.
+    let rel_path: String = serde_json::from_str(&header("x-frame-path")?).map_err(|error| error.to_string())?;
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
         return Err("expected raw frame bytes".into());
     };
