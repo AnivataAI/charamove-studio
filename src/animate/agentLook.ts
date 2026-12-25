@@ -112,7 +112,7 @@ export class Looker {
 
   private async draw(bench: Bench, { times, view, size }: { times: readonly number[], view: View, size: number }) {
     const { film, run } = await this.ready(bench)
-    const backdrops = new Backdrops(bench.pictures, bench.videos, media => bench.lose(film, media))
+    const backdrops = new Backdrops(bench.pictures, bench.videos, (media, moving) => bench.lose(film, media, moving))
     try {
       const region = regionOf(film, view, run)
       const aspect = region.width / region.height

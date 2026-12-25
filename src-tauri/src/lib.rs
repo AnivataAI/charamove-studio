@@ -315,11 +315,6 @@ async fn import_media(films: SharedFilms<'_>, path: PathBuf) -> Result<MediaKept
 }
 
 #[tauri::command]
-async fn drop_media(films: SharedFilms<'_>, hash: String, ext: String) -> Result<(), String> {
-    with_films(films.inner(), move |films| films.drop_media(&hash, &ext)).await
-}
-
-#[tauri::command]
 async fn media_bytes(films: SharedFilms<'_>, hash: String, ext: String) -> Result<Response, String> {
     Ok(Response::new(with_films(films.inner(), move |films| films.media(&hash, &ext)).await?))
 }
@@ -475,7 +470,6 @@ pub fn run() {
             read_film,
             write_film,
             import_media,
-            drop_media,
             media_bytes,
             media_part,
             begin_file,

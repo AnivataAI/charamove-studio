@@ -77,7 +77,7 @@ const REASONS: Record<string, [string, string]> = {
   'site-unreachable': ['cannot_do', 'The site cannot be reached. Tell the user; try once more only if they say so.'],
   'site-busy': ['busy', 'The site is busy. Try again in a minute.'],
   stopped: ['stopped', 'It was stopped. Nothing of it is left.'],
-  stuck: ['failed', 'The export stood still and was ended. No file was left. Try once more, then tell the user.'],
+  stuck: ['failed', 'It stood still and was ended. No file was left. Try once more, then tell the user.'],
 }
 
 interface Job {

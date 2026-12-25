@@ -6,8 +6,7 @@
 //! one written by a newer studio is neither opened nor written over.
 //!
 //! What is taken in for a film is kept by its content under `media/<hash>.<ext>`, whatever becomes of the
-//! file it was, and not removed once a film has it: any
-//! may name it, and any step back in one.
+//! file it was, and never removed: any film may name it, and any step back in one.
 
 use std::collections::HashMap;
 use std::fs;
@@ -52,8 +51,6 @@ pub struct MediaKept {
     pub name: String,
     pub kind: &'static str,
     pub bytes: u64,
-    /// It was not there before.
-    pub fresh: bool,
 }
 
 /// A file being written: in `dir` under a name no one looks for, until it is finished.
@@ -181,21 +178,15 @@ impl Animations {
         let partial = self.root.join("media").join(format!(".{}.partial", unique()));
         let taken = copy_hashed(&mut from, &partial).and_then(|(hash, bytes)| {
             let kept = self.root.join("media").join(format!("{hash}.{ext}"));
-            let fresh = !kept.is_file();
-            if fresh { fs::rename(&partial, &kept)? } else { fs::remove_file(&partial)? }
-            Ok((hash, bytes, fresh))
+            if kept.is_file() { fs::remove_file(&partial)? } else { fs::rename(&partial, &kept)? }
+            Ok((hash, bytes))
         });
-        let (hash, bytes, fresh) = taken.map_err(|error| {
+        let (hash, bytes) = taken.map_err(|error| {
             let _ = fs::remove_file(&partial);
             error.to_string()
         })?;
         let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-        Ok(MediaKept { hash, ext, name, kind, bytes, fresh })
-    }
-
-    /// Removes one just taken in, and fresh, that the page can make nothing of: no film names it yet.
-    pub fn drop_media(&self, hash: &str, ext: &str) -> Result<(), String> {
-        fs::remove_file(self.media_path(hash, ext)?).map_err(|error| error.to_string())
+        Ok(MediaKept { hash, ext, name, kind, bytes })
     }
 
     pub fn media(&self, hash: &str, ext: &str) -> Result<Vec<u8>, String> {
@@ -392,9 +383,7 @@ mod tests {
         fs::write(&song, b"RIFF").unwrap();
         let kept = animations.import(&song).unwrap();
         assert_eq!((kept.ext.as_str(), kept.name.as_str(), kept.kind, kept.bytes), ("wav", "歌 1.WAV", "sound", 4));
-        assert!(kept.fresh);
-        let again = animations.import(&song).unwrap();
-        assert_eq!((again.hash.as_str(), again.fresh), (kept.hash.as_str(), false));
+        assert_eq!(animations.import(&song).unwrap(), kept);
         fs::remove_file(&song).unwrap();
         assert_eq!(animations.media(&kept.hash, "wav").unwrap(), b"RIFF");
         assert_eq!(fs::read_dir(animations.root.join("media")).unwrap().count(), 1);
@@ -404,8 +393,6 @@ mod tests {
         assert_eq!((video.kind, video.bytes), ("video", (1 << 20) + 3));
         assert_eq!(animations.media_part(&video.hash, "mp4", 1 << 20, 100).unwrap(), [7; 3]);
         assert_eq!(animations.media_part(&video.hash, "mp4", 5, 2).unwrap(), [7; 2]);
-        animations.drop_media(&video.hash, "mp4").unwrap();
-        assert!(animations.media_part(&video.hash, "mp4", 0, 9).is_err() && animations.drop_media("../../figures", "json").is_err());
         assert!(animations.media_part("../../figures", "json", 0, 9).is_err());
         assert!(animations.media("../../figures", "json").is_err() && animations.media(&kept.hash, "json").is_err());
         let secret = dir.path().join("notes.txt");

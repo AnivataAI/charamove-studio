@@ -98,8 +98,6 @@ export interface MediaKept {
   name: string
   kind: 'sound' | 'picture' | 'video'
   bytes: number
-  /** It was not there before. */
-  fresh: boolean
 }
 
 /** What an AI of the user's asks of the studio (src-tauri/src/bridge.rs); answered by `call`. */
@@ -190,8 +188,6 @@ export interface StudioHost {
   /** Writes a film whole; `film.id` says which. Refused when one of a newer format is there. */
   writeFilm(film: { id: string }): Promise<void>
   importMedia(path: string): Promise<MediaKept>
-  /** Lets go of one just taken in, and fresh, that is of no use. */
-  dropMedia(hash: string, ext: string): Promise<void>
   mediaBytes(hash: string, ext: string): Promise<ArrayBuffer>
   /** `length` bytes of it from byte `at` on, fewer where it ends. */
   mediaPart(hash: string, ext: string, at: number, length: number): Promise<ArrayBuffer>
@@ -279,7 +275,6 @@ export const desktopHost: StudioHost = {
   readFilm: async id => JSON.parse(await invoke<string>('read_film', { id })),
   writeFilm: film => invoke('write_film', { id: film.id, film: JSON.stringify(film) }),
   importMedia: path => invoke('import_media', { path }),
-  dropMedia: (hash, ext) => invoke('drop_media', { hash, ext }),
   mediaBytes: (hash, ext) => invoke('media_bytes', { hash, ext }),
   mediaPart: (hash, ext, at, length) => invoke('media_part', { hash, ext, at, length }),
   readings: lines => invoke('readings', { lines }),

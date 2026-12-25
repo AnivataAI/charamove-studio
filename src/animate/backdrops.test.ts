@@ -160,6 +160,20 @@ test('dragged backwards the picture goes along', async () => {
   assert.ok(shown.size > 30, `${shown.size}`)
 })
 
+test('gone on fast and a little back again, it shows the frame of where it stands', async () => {
+  for (let back = 0.2; back < 0.9; back += 0.05) {
+    const { moving } = video(evenly(3000, 30), 100)
+    const on = film(behind({ duration: 100 }))
+    const backdrops = new Backdrops(new Map(), new Map([['m1', moving]]), none)
+    await backdrops.ready(on, 10)
+    backdrops.ask(on, 10.9)
+    for (let turn = 0; turn < 20; turn += 1) await later()
+    await backdrops.ready(on, 10 + back)
+    const off = 10 + back - seen(backdrops, on)!
+    assert.ok(off > -0.005 && off < 0.036, `${back}: ${off}`)
+  }
+})
+
 test('one with many frames a second does not fall behind', async () => {
   const { lags } = await played(video(evenly(2400, 240), 10).moving, 0, 200, 1 / 30, 12)
   assert.ok(Math.max(...lags.slice(5)) < 0.1, `${Math.max(...lags.slice(5))}`)
@@ -199,4 +213,6 @@ test('a backdrop up to the film’s end still goes to it when the film is made l
 test('a backdrop put after the last one as the film is made longer meets it', () => {
   const both = done(film(behind()), [{ do: 'film', set: { seconds: 30 } }, { do: 'add', segment: behind({ id: 'w', start: 10, duration: 20 }) }], 'hand')
   assert.deepEqual(both.segments.map(segment => [segment.start, endOf(segment)]), [[0, 10], [10, 30]])
+  const said = done(film(behind()), [{ do: 'change', id: 'v', set: { duration: 15 } }, { do: 'film', set: { seconds: 30 } }], 'hand')
+  assert.equal(endOf(said.segments[0]), 15)
 })

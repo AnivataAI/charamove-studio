@@ -141,10 +141,10 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
     }
   }
   segments = segments.filter(segment => segment !== null)
-  // So does the backdrop, unless another is put after it at once.
+  // So does the backdrop, unless these say how long it is or another is put after it.
   const end = film.seconds - 0.002
   if (next.seconds > film.seconds && !segments.some(segment => segment?.row === 'backdrop' && segment.start > end)) {
-    segments = segments.map(segment => (segment?.row === 'backdrop' && endOf(segment) > end && endOf(segment) < next.seconds ? { ...segment, duration: tidy(next.seconds - segment.start) } : segment))
+    segments = segments.map(segment => (segment?.row === 'backdrop' && endOf(segment) > end && endOf(segment) < next.seconds && film.segments.some(({ id, start, duration }) => id === segment.id && start === segment.start && duration === segment.duration) ? { ...segment, duration: tidy(next.seconds - segment.start) } : segment))
   }
   const shots = (among: readonly (Segment | null)[]) => among.some(segment => segment?.row === 'camera')
   if (shots(segments)) {

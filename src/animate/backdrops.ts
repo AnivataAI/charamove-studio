@@ -45,6 +45,8 @@ export class Reel {
   shown: Frame | null = null
   /** What comes after it, as far as it is decoded. */
   private ahead: Frame[] = []
+  /** The last that came too late to be seen, and was let go. */
+  private dropped = -Infinity
   /** `shown` is of the decoding that goes on, not of one before it. */
   private landed = false
   /** Where the decoding that goes on was begun; one gone away from gives nothing more. */
@@ -81,7 +83,9 @@ export class Reel {
     } else if (this.landed) {
       // Behind by what it took to get here it would be so again: it goes on, and catches up.
       const reach = NEAR + 2 * this.took / 1000
-      if (time < this.shown!.at || time > Math.max((this.ahead.at(-1) ?? this.shown!).at, this.from) + reach) this.go(time)
+      // Of those let go one may be what is asked for now.
+      const missed = this.dropped > this.shown!.at && time >= this.shown!.at
+      if (missed || time < this.shown!.at || time > Math.max((this.ahead.at(-1) ?? this.shown!).at, this.from) + reach) this.go(time)
     }
     this.room()
     return this.landed && this.ahead.length > 0
@@ -96,6 +100,7 @@ export class Reel {
     for (const frame of this.ahead) frame.close()
     this.ahead = []
     this.landed = false
+    this.dropped = -Infinity
     this.from = time
     this.begun = performance.now()
     void this.run(++this.turn, time)
@@ -119,7 +124,11 @@ export class Reel {
           const at = count > 0 ? round * seconds + frame.at : first ? Math.min(time, round * seconds + frame.at) : round * seconds
           first = false
           // Late already: those before it are seen no more.
-          while (at <= this.asked && this.ahead.length > 0) this.ahead.pop()!.close()
+          while (at <= this.asked && this.ahead.length > 0) {
+            const late = this.ahead.pop()!
+            this.dropped = Math.max(this.dropped, late.at)
+            late.close()
+          }
           this.ahead.push({ ...frame, at })
           count += 1
           this.tell()
@@ -172,7 +181,7 @@ export class Backdrops {
   private readonly reels = new Map<string, { moving: Moving, reel: Reel }>()
 
   /** `onLost` is told of a video that can be read no more. */
-  constructor(private readonly pictures: Pictures, private readonly videos: Videos, private readonly onLost: (media: string) => void) {}
+  constructor(private readonly pictures: Pictures, private readonly videos: Videos, private readonly onLost: (media: string, moving: Moving) => void) {}
 
   /** What there is of `segment` now: of a video, what `ask` or `ready` last had shown. */
   still(segment: Segment): Still | null {
@@ -181,14 +190,19 @@ export class Backdrops {
     return this.reels.get(segment.id)?.reel.shown ?? null
   }
 
+  /** Whether there is something of all that is seen at `time`, be it of another moment. */
+  any(film: Film, time: number): boolean {
+    return this.reach(film, time, SOON).every(({ reel, now }) => !now || reel.shown)
+  }
+
   /** Whether all that is seen at `time` is there; what is not is being got, and with it what is seen soon after. */
   ask(film: Film, time: number): boolean {
     // Each is asked for, also when one before it is not there yet.
-    return this.reach(film, time, SOON).map(({ segment, reel, at, now }) => {
+    return this.reach(film, time, SOON).map(({ segment, moving, reel, at, now }) => {
       try {
         return reel.at(at) || !now
       } catch {
-        this.onLost(segment.media!)
+        this.onLost(segment.media!, moving)
         return true
       }
     }).every(there => there)
@@ -196,12 +210,14 @@ export class Backdrops {
 
   /** Settles once all that is seen at `time` is there; throws when some cannot be read. */
   async ready(film: Film, time: number): Promise<void> {
-    for (const { segment, reel, at } of this.reach(film, time, 0)) {
+    for (const { segment, moving, reel, at } of this.reach(film, time, 0)) {
       try {
         while (!reel.at(at)) await soon(reel.more())
-      } catch {
-        // Let go meanwhile it is not lost.
-        if (this.reels.get(segment.id)?.reel === reel) this.onLost(segment.media!)
+      } catch (error) {
+        // Slow is not lost.
+        if (error instanceof Error && error.message === 'stuck') throw error
+        // Nor is one that was let go meanwhile.
+        if (this.reels.get(segment.id)?.reel === reel) this.onLost(segment.media!, moving)
         throw new Error('media-lost')
       }
     }
@@ -218,7 +234,7 @@ export class Backdrops {
         had?.reel.dispose()
         this.reels.set(segment.id, had = { moving, reel: new Reel(moving) })
       }
-      return [{ segment, reel: had.reel, at: (segment.into ?? 0) + Math.max(0, time - segment.start), now: time >= segment.start }]
+      return [{ segment, moving, reel: had.reel, at: (segment.into ?? 0) + Math.max(0, time - segment.start), now: time >= segment.start }]
     })
     for (const [id, { reel }] of this.reels) {
       if (reached.some(({ segment }) => segment.id === id)) continue

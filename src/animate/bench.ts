@@ -1,6 +1,7 @@
 // The film on the bench: what it is made of, loaded; its clock; its keeping and its export. Not a
 // component, so that an agent works on the same film as the page, whether or not the page looks.
 
+import type { Moving } from './backdrops.ts'
 import type { Figure, FilmKept, StudioHost } from '../host.ts'
 import type { Gestures } from '../looking.ts'
 import type { Playback } from '../edits.ts'
@@ -99,7 +100,7 @@ export class Bench {
   readonly pictures = new Map<string, ImageBitmap>()
   readonly videos = new Map<string, Video>()
   /** Those the page shows. */
-  readonly backdrops = new Backdrops(this.pictures, this.videos, media => this.lose(this.film, media))
+  readonly backdrops = new Backdrops(this.pictures, this.videos, (media, moving) => this.lose(this.film, media, moving))
   readonly transport = new Transport()
   private readonly hearing = new Hearing()
   /** Where the film is looked at, seconds. */
@@ -357,8 +358,9 @@ export class Bench {
     }
   }
 
-  /** `media` of `film` could be read no more. */
-  lose(film: Pick<Film, 'id'> | null, media: string): void {
+  /** `media` of `film` could be read no more; `moving`, when it is not one of an export's own, unless it was put in again since. */
+  lose(film: Pick<Film, 'id'> | null, media: string, moving?: Moving): void {
+    if (moving && this.videos.get(media) !== moving) return
     if (film && this.film?.id === film.id && !this.state.missing.includes(media)) this.put({ missing: [...this.state.missing, media] })
   }
 
@@ -474,19 +476,14 @@ export class Bench {
   async addMedia(path: string, role: 'voice' | 'backing' | 'picture', { at, ...more }: { at?: number, by?: By, read?: number } = {}): Promise<{ media: string, segment: string }> {
     const { store } = this.state
     if (!store) throw new Error('no film is open')
-    const { fresh, ...kept } = await this.host.importMedia(path)
-    // What is not taken does not stay on the disk: a video is large.
-    const refuse = async (why: string): Promise<never> => {
-      if (fresh) await this.host.dropMedia(kept.hash, kept.ext).catch(() => {})
-      throw new Error(why)
-    }
-    if ((kept.kind === 'sound') === (role === 'picture')) return refuse(role === 'picture' ? 'not-a-picture' : 'not-a-sound')
-    const loaded = await this.decode(kept).catch(() => refuse(`not-a-${kept.kind}`))
+    const kept = await this.host.importMedia(path)
+    if ((kept.kind === 'sound') === (role === 'picture')) throw new Error(role === 'picture' ? 'not-a-picture' : 'not-a-sound')
+    const loaded = await this.decode(kept).catch(() => { throw new Error(`not-a-${kept.kind}`) })
     if (this.state.store !== store) {
       if (loaded instanceof Video) loaded.dispose()
-      return refuse('the film was closed')
+      throw new Error('the film was closed')
     }
-    if (loaded instanceof AudioBuffer && loaded.duration > LONGEST) return refuse('too-long')
+    if (loaded instanceof AudioBuffer && loaded.duration > LONGEST) throw new Error('too-long')
     const known = Object.values(store.film.media).find(({ hash }) => hash === kept.hash)
     const beats = role === 'backing' && known?.beats === undefined ? await this.listened(loaded as AudioBuffer).catch(() => undefined) : known?.beats
     if (this.state.store !== store) throw new Error('the film was closed')
