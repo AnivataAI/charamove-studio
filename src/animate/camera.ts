@@ -158,8 +158,16 @@ export function aimedBy(film: Pick<Film, 'frame' | 'stand'>, her: Drawn, aim: Ai
   const [width, height] = [film.frame.width / nearer, film.frame.height / nearer]
   // Nearer or farther, it is of as much aside as it was; else of what it was, moved.
   const wanted = by.zoom === undefined ? { x: middle(now).x + (by.x ?? 0) * now.width, y: middle(now).y + (by.y ?? 0) * now.height } : { x: at.x + (aim.x ?? 0) * width, y: at.y + (aim.y ?? 0) * height }
-  const there = middle(boxAt(film, nearer, wanted))
-  return { zoom, x: thousandths(bounded((there.x - at.x) / width, -NEAREST, NEAREST)), y: thousandths(bounded((there.y - at.y) / height, -NEAREST, NEAREST)) }
+  return { ...aimAt(film, her, aim.kind, boxAt(film, nearer, wanted)), zoom }
+}
+
+/** What to set of a shot of `kind` for it to be of `box`. */
+function aimAt(film: Pick<Film, 'frame' | 'stand'>, her: Drawn, kind: string, box: Box): Required<Pick<Segment, 'x' | 'y' | 'zoom'>> {
+  const face = faceIn(film, her)
+  const zoom = thousandths(film.frame.width / box.width / nearnessOf(film, face, kind))
+  const { at } = plainly(film, face, { kind, zoom })
+  const there = middle(box)
+  return { zoom, x: thousandths(bounded((there.x - at.x) / box.width, -NEAREST, NEAREST)), y: thousandths(bounded((there.y - at.y) / box.height, -NEAREST, NEAREST)) }
 }
 
 const ASIDES: Partial<Record<Move, readonly [number, number]>> = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] }
@@ -176,18 +184,20 @@ function during(film: Film, her: Drawn, shot: Segment, share: number): Box {
 }
 
 /** What it is of by its own move alone. */
-function moved(film: Pick<Film, 'frame' | 'stand'>, her: Drawn, shot: Segment, share: number): Box {
+const moved = (film: Pick<Film, 'frame' | 'stand'>, her: Drawn, shot: Segment, share: number): Box => movedBy(film, her, shot, soft(bounded(share, 0, 1), shot.ease))
+
+/** The same with `gone` of its way behind it. */
+function movedBy(film: Pick<Film, 'frame' | 'stand'>, her: Drawn, shot: Segment, gone: number): Box {
   const box = aimOf(film, her, shot)
   const { move, amount } = shot
   if (!move || amount === 0) return box
-  const gone = soft(bounded(share, 0, 1), shot.ease)
   const { width } = film.frame
   const aside = ASIDES[move]
   if (aside) {
     // There must be room beside it.
     const zoom = Math.max(width / box.width, 1 + ASIDE * amount)
-    // Across the whole it goes from side to side, wherever in it she stands.
-    const at = middle(aimOf(film, shot.kind === 'whole' ? { ...her, face: null } : her, { ...shot, zoom: (shot.zoom ?? 1) * zoom * box.width / width }))
+    // Across the whole picture it goes from side to side, wherever in it she stands.
+    const at = middle(aimOf(film, box.width > width - 0.5 ? { ...her, face: null } : her, { ...shot, zoom: (shot.zoom ?? 1) * zoom * box.width / width }))
     const by = ASIDE * amount * (gone - 0.5)
     return boxAt(film, zoom, { x: at.x + aside[0] * by * width / zoom, y: at.y + aside[1] * by * film.frame.height / zoom })
   }
@@ -223,21 +233,16 @@ export function shotAt(film: Pick<Film, 'segments' | 'seconds'>, time: number): 
 }
 
 /** What to set of the halves of a shot cut in two, `share` of it over: what was seen there still is, and the second does not come over again. */
-export function halvesOf({ move, amount, zoom = 1, x = 0, y = 0, ease, kind }: Segment, share: number): [Partial<Segment>, Partial<Segment>] {
+export function halvesOf(film: Pick<Film, 'frame' | 'stand'>, her: Drawn, shot: Segment, share: number): [Partial<Segment>, Partial<Segment>] {
+  const { move, amount } = shot
   if (!move || amount === 0) return [{}, { fadeIn: undefined }]
-  const gone = soft(share, ease)
-  const aside = ASIDES[move]
-  if (aside) {
-    const by = ASIDE * amount
-    // The whole is seen a little nearer to have room beside it.
-    const near = kind === 'whole' ? { zoom: thousandths(Math.max(zoom, 1 + by)) } : {}
-    const to = (at: number) => ({ ...near, x: thousandths(x + aside[0] * by * at), y: thousandths(y + aside[1] * by * at) })
-    return [{ ...to((gone - 1) / 2), amount: thousandths(amount * gone) }, { ...to(gone / 2), amount: thousandths(amount * (1 - gone)), fadeIn: undefined }]
-  }
-  const all = 1 + IN * amount
-  const far = (part: number) => thousandths((all ** part - 1) / IN)
-  const nearer = (part: number) => ({ zoom: thousandths(zoom * all ** part) })
-  return move === 'in' ? [{ amount: far(gone) }, { ...nearer(gone), amount: far(1 - gone), fadeIn: undefined }] : [{ ...nearer(1 - gone), amount: far(gone) }, { amount: far(1 - gone), fadeIn: undefined }]
+  const gone = soft(share, shot.ease)
+  const at = (gone: number) => aimAt(film, her, shot.kind, movedBy(film, her, shot, gone))
+  const fine = (value: number) => Math.round(value * 1e5) / 1e5
+  // Aside, each half goes to both sides of its own middle.
+  if (ASIDES[move]) return [{ ...at(gone / 2), amount: fine(amount * gone) }, { ...at((1 + gone) / 2), amount: fine(amount * (1 - gone)), fadeIn: undefined }]
+  const far = (part: number) => fine(((1 + IN * amount) ** part - 1) / IN)
+  return [{ ...(move === 'out' ? at(gone) : {}), amount: far(gone) }, { ...(move === 'in' ? at(gone) : {}), amount: far(1 - gone), fadeIn: undefined }]
 }
 
 /** How long a shot takes to come over from what was seen before: 0 for a cut. */

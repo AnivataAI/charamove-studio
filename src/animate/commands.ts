@@ -1,6 +1,7 @@
 // Everything that changes a film, as data: a button, a drag, a key and an agent ask for the same
 // steps, a batch of them is done whole or not at all, and is one step to undo.
 
+import type { Drawn } from './camera.ts'
 import { halvesOf } from './camera.ts'
 import { parted } from './captions.ts'
 import type { Captions, Film, Media, Segment, Source, Words } from './document.ts'
@@ -13,7 +14,7 @@ export type Step =
   | { do: 'add', segment: Asked }
   | { do: 'change', id: string, set: Partial<Omit<Segment, 'id' | 'source'>>, /** It gives way to another: it stays whose it was, and its lock as it is. */ beside?: true }
   | { do: 'remove', id: string }
-  | { do: 'split', id: string, at: number }
+  | { do: 'split', id: string, at: number, /** Who is in the film, for a moving shot to go on where it was. */ her?: Drawn }
   | { do: 'film', set: Partial<Pick<Film, 'name' | 'seconds' | 'frame' | 'seed' | 'figure' | 'stand' | 'mouthShift' | 'draft' | 'action' | 'noShots'>> & { words?: Words | null, captions?: Partial<Captions> } }
   | { do: 'media', id: string, media: Media | null }
   /** All unlocked segments of a source on these rows, replaced by others: a first draft made again. */
@@ -86,7 +87,7 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       const text = segment.row === 'caption' ? parted(segment.text!, share) : null
       const under = segment.under === undefined ? null : parted(segment.under, share)
       const half = (index: 0 | 1) => ({ ...(text ? { text: text[index] } : {}), ...(text && under ? { under: under[index] } : {}) })
-      const shots = segment.row === 'camera' ? halvesOf(segment, share) : [{}, {}]
+      const shots = segment.row !== 'camera' ? [{}, {}] : step.her ? halvesOf(next, step.her, segment, share) : [{}, { fadeIn: undefined }]
       const first = tidied({ ...segment, ...lineOf(segment), ...half(0), ...shots[0], duration: step.at - segment.start, source: by, locked: true })
       segments[index] = first
       const { id: _, source: __, ...rest } = segment
@@ -112,7 +113,7 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       const wrong = wrongAction(next)
       if (wrong) throw new Refused(at, wrong)
       // The shot that went on to the film's end still does.
-      if (set.seconds !== undefined && set.seconds > was) segments = segments.map(segment => (segment?.row === 'camera' && Math.abs(endOf(segment) - was) < 0.002 ? { ...segment, duration: tidy(set.seconds! - segment.start) } : segment))
+      if (set.seconds !== undefined && set.seconds > was && !segments.some(segment => segment?.row === 'camera' && segment.start > was - 0.002)) segments = segments.map(segment => (segment?.row === 'camera' && Math.abs(endOf(segment) - was) < 0.002 ? { ...segment, duration: tidy(set.seconds! - segment.start) } : segment))
     } else if (step.do === 'media') {
       if (step.media === null && segments.some(segment => segment?.media === step.id)) throw new Refused(at, `${step.id} is still on the timeline`)
       const { [step.id]: _, ...others } = next.media

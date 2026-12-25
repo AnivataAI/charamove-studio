@@ -213,17 +213,26 @@ test('the film\'s last moment, and those between two that meet, are seen by a sh
   const longer = made([{ do: 'film', set: { seconds: 14 } }], thirds)
   near(longer.segments[2].start + longer.segments[2].duration, 14, 0.002)
   assert.ok(zoomAt(longer, 13.9) > 1.1)
+  // Nor over one that is there already.
+  const both = made([shot(12, 3, 'bust'), { do: 'film', set: { seconds: 15 } }], thirds)
+  assert.deepEqual(both.segments.map(({ start }) => start).length, 4)
+  near(both.segments[2].start + both.segments[2].duration, 10, 0.002)
 })
 
 test('cut in two, a moving shot goes on where it was', () => {
-  for (const move of ['in', 'out', 'left', 'down'] as const) for (const kind of ['whole', 'close']) for (const ease of ['soft', 'even'] as const) {
-    const of = made([shot(0, 10, kind, { move, amount: 0.8, ease })])
-    const cut = made([{ do: 'split', id: of.segments[0].id, at: 4 }], of)
-    for (const time of [0, 3.999, 4, 9.999]) {
+  for (const move of ['in', 'out', 'left', 'up', 'down'] as const) for (const kind of ['whole', 'close']) for (const ease of ['soft', 'even'] as const) for (const [zoom, amount, at] of [[1, 0.8, 4], [1, 0.3, 0.05], [2, 0.3, 9.9], [7, 1, 5]]) {
+    const of = made([shot(0, 10, kind, { move, amount, ease, zoom: kind === 'whole' ? zoom : 1 })])
+    const cut = made([{ do: 'split', id: of.segments[0].id, at, her: HALF }], of)
+    for (const time of [0, at - 0.003, at, 9.999]) {
       const [a, b] = [viewAt(of, time, HALF), viewAt(cut, time, HALF)]
       for (const name of ['x', 'y', 'width'] as const) near(a[name], b[name], 6)
     }
   }
+})
+
+test('a sideways move leaves a nearer whole as high as it was', () => {
+  const plain = made([shot(0, 10, 'whole', { zoom: 2 })])
+  near(viewAt(made([shot(0, 10, 'whole', { zoom: 2, move: 'left' })]), 5, HALF).y, viewAt(plain, 5, HALF).y, 1)
 })
 
 test('what may be wrong with a shot is told of', () => {

@@ -289,7 +289,9 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
         if (!segment) return bench.seek(Math.round((bench.time + step) * film.frame.fps) / film.frame.fps), true
         const start = Math.max(0, segment.start + step)
         const key = `nudge ${segment.id}`
-        return act(() => bench.perform([{ do: 'change', id: segment.id, set: { start } }, ...around(bench.from(key), bench.from(key).segments.find(({ id }) => id === segment.id) ?? segment, { ...segment, start })], 'move', { key })), true
+        const from = bench.from(key)
+        const was = from.segments.find(({ id }) => id === segment.id) ?? segment
+        return act(() => bench.perform([{ do: 'change', id: segment.id, set: { start } }, ...around(from, was, { ...was, start })], 'move', { key })), true
       }
       default: return false
     }

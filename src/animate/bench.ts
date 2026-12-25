@@ -234,7 +234,8 @@ export class Bench {
   perform(steps: readonly Step[], label: string, more: { key?: string, by?: By, read?: number, auto?: boolean } = {}): string[] {
     if (!this.state.store) throw new Error('no film is open')
     refuseCut(more.by?.signal)
-    return this.state.store.perform(steps, { by: HAND, ...more, label, now: performance.now() })
+    const her = this.state.her?.run
+    return this.state.store.perform(her ? steps.map(step => (step.do === 'split' ? { ...step, her } : step)) : steps, { by: HAND, ...more, label, now: performance.now() })
   }
 
   /** The film the next change with `key` is done to: as it was before the drag or the key held began. */

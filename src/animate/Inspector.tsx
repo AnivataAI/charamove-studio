@@ -124,9 +124,11 @@ function Moves({ bench, state, film, act, onChoose }: { bench: Bench, state: Ben
 function Chosen({ bench, state, film, segment, act, onChoose }: { bench: Bench, state: BenchState, film: Film, segment: Segment, act: Act, onChoose: (id: string | null) => void }) {
   const { row, part, kind } = segment
   const set = (change: Partial<Omit<Segment, 'id' | 'source'>>, name: string) => {
-    const next = { ...segment, ...change }
     const key = `${segment.id} ${name}`
-    act([{ do: 'change', id: segment.id, set: change }, ...('start' in change || 'duration' in change ? around(bench.from(key), bench.from(key).segments.find(({ id }) => id === segment.id) ?? segment, next) : [])], 'change', key)
+    // As it was before the key was held: others gave way to it since, or it to them.
+    const from = bench.from(key)
+    const was = from.segments.find(({ id }) => id === segment.id) ?? segment
+    act([{ do: 'change', id: segment.id, set: change }, ...('start' in change || 'duration' in change ? around(from, was, { ...was, ...change }) : [])], 'change', key)
     // What was changed is looked at, where it is now.
     const now = bench.film?.segments.find(({ id }) => id === segment.id)
     if (bench.film !== film && now && row !== 'sound' && row !== 'backdrop' && !state.playing && (bench.time < now.start || bench.time >= endOf(now))) bench.seek(Math.min(film.seconds, seenAt(now)))
