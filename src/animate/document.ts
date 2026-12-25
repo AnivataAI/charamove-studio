@@ -148,6 +148,10 @@ export interface Action {
   clip: string
   /** Its end leads back to its beginning; else it goes from rest to where it stays. */
   loop: boolean
+  /** It is written as a sprite sheet, not as a picture for each frame. */
+  sheet?: boolean
+  /** What goes to the game with it, as sheets of one size: ready actions by their clips, the user's own by their ids. */
+  with?: readonly string[]
 }
 
 export interface Film {
@@ -182,6 +186,8 @@ export const SHORTEST = 0.04
 export const MOST_SEGMENTS = 20000
 /** Frames a second there may be; in a loop, those that come out whole on her breath. */
 export const FRAME_RATES = [10, 20, 24, 25, 30, 60]
+/** How many actions go with one. */
+export const MOST_WITH = 60
 /** One breath of hers, seconds. A loop is whole breaths, or its ends would not meet. */
 export const BREATH = 3.4
 /** The longest an action is, seconds: each second is up to 60 pictures. */
@@ -193,11 +199,15 @@ export const inBreaths = (seconds: number) => Math.round(Math.min(Math.floor(LON
 /** Whether a game can call an action so: also a folder's name on every system. */
 export const isClip = (clip: unknown): clip is string => typeof clip === 'string' && /^[a-z0-9][a-z0-9-]{0,63}$/.test(clip) && !/^(?:con|prn|aux|nul|com\d|lpt\d)$/.test(clip)
 
+const isWith = (value: unknown): value is readonly string[] => Array.isArray(value) && value.length <= MOST_WITH && new Set(value).size === value.length && value.every(isClip)
+
 /** What is wrong with a film as an action; null when nothing is, or it is none. */
 export function wrongAction({ action, seconds, frame }: Pick<Film, 'action' | 'seconds' | 'frame'>): string | null {
   if (!action) return null
   if (!isClip(action.clip)) return 'action.clip must be 1 to 64 lower-case letters, digits and -, and no name a system keeps for itself'
   if (typeof action.loop !== 'boolean') return 'action.loop must be true or false'
+  if (action.sheet !== undefined && typeof action.sheet !== 'boolean') return 'action.sheet must be true or false'
+  if (action.with !== undefined && !isWith(action.with)) return `action.with must be up to ${MOST_WITH} names of ready actions or ids of the user’s own, each once`
   if (seconds > LONGEST_ACTION) return `an action is at most ${LONGEST_ACTION} seconds long`
   if (!action.loop) return null
   if (Math.abs(seconds - inBreaths(seconds)) > 0.0005) return `a loop is whole breaths of hers, ${BREATH} seconds each: ${inBreaths(seconds)} seconds, for one`
@@ -344,7 +354,7 @@ export function readFilm(value: unknown): { film: Film, lost: number } | null {
   return { film, lost: value.segments.length - film.segments.length }
 }
 
-const actionOf = (value: unknown): Action | undefined => (isObject(value) ? { clip: isClip(value.clip) ? value.clip : 'action', loop: value.loop === true } : undefined)
+const actionOf = (value: unknown): Action | undefined => (isObject(value) ? { clip: isClip(value.clip) ? value.clip : 'action', loop: value.loop === true, ...(value.sheet === true ? { sheet: true } : {}), ...(isWith(value.with) && value.with.length > 0 ? { with: value.with } : {}) } : undefined)
 
 /** `film`, which is changed, with a look for the captions there are, and of the version that knows what is in it. */
 export function withLook(film: Film, look?: Captions): Film {

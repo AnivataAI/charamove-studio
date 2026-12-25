@@ -5,7 +5,8 @@
 import type { Asked } from './commands.ts'
 import type { Film, Part } from './document.ts'
 import { SLANTED } from '../looking.ts'
-import { BREATH } from './document.ts'
+import { done } from './commands.ts'
+import { BREATH, wrongAction } from './document.ts'
 import { MOUTH_SHAPES } from './mouthShapes.ts'
 
 export const GROUPS = ['idle', 'talk', 'mouth', 'face', 'look'] as const
@@ -83,6 +84,16 @@ export const IDLE = readyAction('idle')!
 
 /** One with nothing in it yet: she breathes and blinks. */
 export const BLANK: ReadyAction = { clip: 'action', group: 'idle', loop: true, seconds: BREATH, segments: [] }
+
+/** `action` with her seen as she is in `film`, and as often a second; where a loop of it does not come out whole at that, 30 times. */
+export function seenAs(film: Film, action: Film): Film {
+  const like = { ...action, figure: film.figure, stand: film.stand, frame: film.frame }
+  return wrongAction(like) ? { ...like, frame: { ...film.frame, fps: 30 } } : like
+}
+
+/** `ready` as an action of its own, of the same figure as `film` and seen as she is there. */
+export const likeThat = (film: Film, { clip, loop, seconds, segments }: ReadyAction): Film =>
+  done(seenAs(film, { ...film, seconds, segments: [], mouthShift: undefined, action: { clip, loop } }), segments.map(segment => ({ do: 'add', segment })), 'auto')
 
 /** How wide an action's pictures can be, pixels. */
 export const WIDTHS = [256, 512, 768, 1024] as const

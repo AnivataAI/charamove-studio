@@ -11,7 +11,7 @@ import { framesOf } from './exportFrames.ts'
 import { around, once } from './loop.ts'
 import { frameOf, GROUPS, READY_ACTIONS, WHOLE } from './readyActions.ts'
 import { beginFrom, nextBy, startFor, STEP, stepOf } from './runUp.ts'
-import { blinksIn, momentOf } from './sample.ts'
+import { blinksIn, momentOf, seenShut } from './sample.ts'
 
 let ids = 0
 const seg = (over: Partial<Segment>): Segment => ({ id: `t${++ids}`, row: 'her', part: 'head', kind: 'turn-left', start: 1, duration: 1, amount: 1, source: 'hand', ...over })
@@ -40,6 +40,18 @@ test('a loop is the same each time round, in what goes over its end too', () => 
   assert.ok(at(over, 0.05).jaw > 0.1)
   assert.equal(once(over, over.seconds + 0.5).toFixed(6), '0.500000')
   assert.equal(around(over, 1, 1).length, 9)
+})
+
+test('one frame of an action has both her eyes shut in a blink, however few there are', () => {
+  for (const fps of [10, 20, 24, 30, 60]) {
+    for (let at = 0; at < 3; at += 0.013) {
+      const step = Math.round(seenShut(at, fps) / STEP)
+      assert.ok(step >= 0 && Math.abs(step * STEP - at) <= 0.5 / fps + STEP, `${at} at ${fps}`)
+      assert.ok([...Array(200).keys()].some(frame => Math.round(frame / fps / STEP) === step + 5), `${at} at ${fps}`)
+    }
+  }
+  const film = from('blink')
+  assert.ok(changedFrom(film, { ...film, frame: { ...film.frame, fps: 10 } }) === 0)
 })
 
 test('she blinks once in a loop, away from its ends', () => {

@@ -153,13 +153,13 @@ interface Lanes {
   blinks: readonly number[]
   mouth: { segment: Segment, on: number, off: number, first: boolean }[]
 }
-const kept = new WeakMap<readonly Segment[], { seed: number, seconds: number, shift: number, way: string, lanes: Lanes }>()
+const kept = new WeakMap<readonly Segment[], { seed: number, seconds: number, shift: number, way: string, fps: number, lanes: Lanes }>()
 /** How a film ends: it stops, goes round, or stays where it is. */
 const wayOf = ({ action }: Film) => (!action ? 'stops' : action.loop ? 'round' : 'stays')
 
 function lanesOf(film: Film): Lanes {
-  const [had, shift, way] = [kept.get(film.segments), film.mouthShift ?? 0, wayOf(film)]
-  if (had && had.seed === film.seed && had.seconds === film.seconds && had.shift === shift && had.way === way) return had.lanes
+  const [had, shift, way, { fps }] = [kept.get(film.segments), film.mouthShift ?? 0, wayOf(film), film.frame]
+  if (had && had.seed === film.seed && had.seconds === film.seconds && had.shift === shift && had.way === way && had.fps === fps) return had.lanes
   const sorted = [...around(film, 1, 1)].sort((a, b) => a.start - b.start)
   const her = sorted.filter(({ row }) => row === 'her')
   const of = (part: Part) => her.filter(each => each.part === part && each.kind !== 'blink' && each.kind !== 'wind')
@@ -169,11 +169,23 @@ function lanesOf(film: Film): Lanes {
     parts: { head: of('head'), body: of('body'), face: of('face'), gaze: of('gaze'), light: of('light') },
     hands: { L: of('gesture').filter(({ side }) => side !== 'R'), R: of('gesture').filter(({ side }) => side !== 'L') },
     winds: her.filter(({ kind }) => kind === 'wind'),
-    blinks: [...asked, ...ownBlinks(film).filter(at => asked.every(each => Math.abs(each - at) > 1.2) && shut.every(each => at < each.start - 0.3 || at > endOf(each) + 0.3))].sort((a, b) => a - b),
+    blinks: [...asked, ...ownBlinks(film).filter(at => asked.every(each => Math.abs(each - at) > 1.2) && shut.every(each => at < each.start - 0.3 || at > endOf(each) + 0.3))].map(at => (film.action ? seenShut(at, fps) : at)).sort((a, b) => a - b),
     mouth: mouthTimes(sorted.filter(({ row }) => row === 'mouth'), shift, way === 'stays' ? film.seconds : Infinity),
   }
-  kept.set(film.segments, { seed: film.seed, seconds: film.seconds, shift, way, lanes })
+  kept.set(film.segments, { seed: film.seed, seconds: film.seconds, shift, way, fps, lanes })
   return lanes
+}
+
+/** So many steps after a blink begins both lids are shut, though one trails the other. */
+const UNTIL_SHUT = 5
+/**
+ * A blink at about `at`, so that one of the frames of an action has both eyes shut. Few as its frames are, a blink
+ * between two of them would be a wink that is held, or eyes half shut.
+ */
+export function seenShut(at: number, fps: number): number {
+  // In the middle between two it is the later, each time round.
+  const frame = Math.round((at + UNTIL_SHUT * STEP) * fps + 1e-6)
+  return (Math.round(frame / fps / STEP) - UNTIL_SHUT) * STEP
 }
 
 /** When each shape of the mouth is asked for and let go of; one that goes on to `stays` is not. */

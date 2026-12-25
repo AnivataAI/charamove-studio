@@ -640,7 +640,7 @@ impl Library {
         Ok(session)
     }
 
-    /// Writes one recorded frame file (`index.json` or `<clip>/<n>.png`) into a staging session.
+    /// Writes one recorded frame file (`index.json`, `<clip>/<n>.png`, or a sheet with what is beside it) into a staging session.
     pub fn write_bundle_frame_file(&self, session: &str, rel_path: &str, bytes: &[u8]) -> Result<(), String> {
         let dir = self.bundle_frames_dir(session)?;
         if !dir.is_dir() {
@@ -664,11 +664,11 @@ impl Library {
         }
     }
 
-    /// Puts the sequence frames of `session`, with their index, into a new folder `name` in `dir`. Never into one there.
+    /// Puts the sequence frames or sprite sheets of `session`, with their index, into a new folder `name` in `dir`. Never into one there.
     pub fn export_frames(&self, session: &str, dir: &Path, name: &str) -> Result<PathBuf, String> {
         let staged = self.bundle_frames_dir(session)?;
         let _cleanup = RemoveDirOnDrop(Some(staged.clone()));
-        if !staged.join("index.json").is_file() {
+        if !["index.json", "sprite-frames.tres"].iter().any(|index| staged.join(index).is_file()) {
             return Err("the frames have no index".into());
         }
         let root = safe_name(name);
@@ -919,7 +919,7 @@ fn safe_stage_path(rel: &str) -> Result<&str, String> {
     if rel == "index.json" {
         return Ok(rel);
     }
-    let valid = rel.ends_with(".png")
+    let valid = [".png", ".json", ".tres"].iter().any(|ending| rel.ends_with(ending))
         && rel.len() <= 200
         && rel.split('/').all(|part| {
             !part.is_empty()
@@ -1540,6 +1540,16 @@ pub(crate) mod tests {
             assert_eq!(Frames::read_dir(&out).unwrap().files.len(), 1);
             assert!(!library.bundle_frames_dir(&session).unwrap().exists());
         }
+
+        // Sprite sheets, of which one may be called as anything.
+        let session = library.begin_bundle_frames(None).unwrap();
+        for (path, bytes) in [("index.png", &frame_png[..]), ("index.json", b"{}"), ("talk.png", &frame_png), ("talk.json", b"{}")] {
+            library.write_bundle_frame_file(&session, path, bytes).unwrap();
+        }
+        library.write_bundle_frame_file(&session, "sprite-frames.tres", b"[gd_resource]").unwrap();
+        assert!(library.write_bundle_frame_file(&session, "talk.gd", b"x").is_err());
+        let out = library.export_frames(&session, &dest, "Talk").unwrap();
+        assert_eq!((out.clone(), fs::read_dir(&out).unwrap().count()), (dest.join("Talk 3"), 5));
 
         // Error with active staging session still removes staging dir and leaves destination clean.
         let failing_session = library.begin_bundle_frames(None).unwrap();

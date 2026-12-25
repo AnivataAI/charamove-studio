@@ -7,6 +7,9 @@ import type { Gestures } from '../looking.ts'
 import type { Playback } from '../edits.ts'
 import type { Asked, Step } from './commands.ts'
 import type { ReadyAction } from './readyActions.ts'
+import type { Box, Sheet } from './sheet.ts'
+import { boundsOf } from './sheet.ts'
+import { placeOf } from './camera.ts'
 import type { By } from './filmStore.ts'
 import type { Beats } from './beats.ts'
 import type { Film, Media } from './document.ts'
@@ -16,8 +19,9 @@ import { breathe } from '../breathe.ts'
 import { done } from './commands.ts'
 import { exportFilm } from './exportFilm.ts'
 import { exportFrames } from './exportFrames.ts'
+import { exportSheet } from './exportSheet.ts'
 import { loops, once } from './loop.ts'
-import { frameOf, WHOLE } from './readyActions.ts'
+import { frameOf, likeThat, readyAction, seenAs, WHOLE } from './readyActions.ts'
 import { endOf, LONGEST, newFilm, readFilm } from './document.ts'
 import { FigureRun } from './figureRun.ts'
 import { FilmStore } from './filmStore.ts'
@@ -682,8 +686,53 @@ export class Bench {
     return { mouth: row.length, byWords, musicOnly, shots: shotsOf(store.film).length, captions: makes ? store.film.segments.filter(({ row }) => row === 'caption').length : 0 }
   }
 
-  /** Writes the film as an MP4 in `dir`, an action as a folder of its frames there; gives where. Aborting `signal` stops it, as its own `stop` does. */
-  async export(dir: string, name: string, signal?: AbortSignal): Promise<string> {
+  /** The part of the frame she takes up, about, with some room to move; all of it while she is not there. */
+  room(film: Film): Box {
+    const whole = { x: 0, y: 0, width: film.frame.width, height: film.frame.height }
+    const canvas = this.state.her?.run.canvas
+    if (!canvas) return whole
+    const size = { width: Math.max(1, Math.round(160 * canvas.width / canvas.height)), height: 160 }
+    const context = Object.assign(document.createElement('canvas'), size).getContext('2d', { willReadFrequently: true })!
+    context.drawImage(canvas, 0, 0, size.width, size.height)
+    const box = boundsOf(context.getImageData(0, 0, size.width, size.height).data, size)
+    if (!box) return whole
+    const place = placeOf(film, canvas)
+    const [scale, spare] = [place.height / size.height, 0.01 * whole.height]
+    const [left, top] = [Math.max(0, place.x + box.x * scale - spare), Math.max(0, place.y + box.y * scale - spare)]
+    const [right, bottom] = [Math.min(whole.width, place.x + (box.x + box.width) * scale + spare), Math.min(whole.height, place.y + (box.y + box.height) * scale + spare)]
+    return right > left && bottom > top ? { x: left, y: top, width: right - left, height: bottom - top } : whole
+  }
+
+  /** How often a second film `id` was seen before it was made a sheet, and what that made of it. */
+  wasFrames: { id: string, fps: number, made: number } | null = null
+
+  /** The user's other actions of the figure that is open. */
+  async others(): Promise<FilmKept[]> {
+    const { film } = this
+    const all = (await this.list()).filter(({ id, action }) => action && id !== film?.id)
+    const read = await Promise.all(all.map(({ id }) => this.host.readFilm(id).then(readFilm).catch(() => null)))
+    return all.filter((_, index) => read[index]?.lost === 0 && read[index]!.film.figure?.key === film?.figure?.key)
+  }
+
+  /** The actions that `film` names to go with it, with her seen as she is in it. One that is gone, is of another figure or cannot be read whole is an error. */
+  async besides(film: Film): Promise<Film[]> {
+    const all: Film[] = []
+    for (const name of film.action!.with ?? []) {
+      const ready = readyAction(name)
+      if (ready) {
+        all.push(likeThat(film, ready))
+        continue
+      }
+      if (name === film.id) continue
+      const own = await this.host.readFilm(name).then(readFilm).catch(() => null)
+      if (!own?.film.action || own.lost > 0 || own.film.figure?.key !== film.figure?.key) throw new Error('action-lost')
+      all.push(seenAs(film, own.film))
+    }
+    return all
+  }
+
+  /** Writes the film as an MP4 in `dir`, an action as a folder of its frames or sheets there; gives where, and what the sheets are. Aborting `signal` stops it, as its own `stop` does. */
+  async export(dir: string, name: string, signal?: AbortSignal): Promise<{ path: string, sheets?: readonly Sheet[] }> {
     const { film } = this
     if (!film || this.state.exporting) throw new Error('busy')
     const stopping = new AbortController()
@@ -704,10 +753,11 @@ export class Bench {
       const more = { host: this.host, film, dir, name, signal: stopping.signal, onProgress: (share: number) => this.put({ exporting: { share, stop } }) }
       if (film.action) {
         if (!run) throw new Error('figure-not-ready')
-        return await exportFrames({ ...more, run })
+        if (film.action.sheet) return await exportSheet({ ...more, films: [film, ...await this.besides(film)], run })
+        return { path: await exportFrames({ ...more, run }) }
       }
       for (const media of new Set(film.segments.flatMap(({ kind, media }) => (kind === 'video' ? media! : [])))) videos.set(media, await this.video(film.media[media]).catch(() => { throw new Error('media-lost') }))
-      return await exportFilm({ ...more, run, backdrops, sounds: new Map(this.sounds) })
+      return { path: await exportFilm({ ...more, run, backdrops, sounds: new Map(this.sounds) }) }
     } finally {
       backdrops.dispose()
       for (const video of videos.values()) video.dispose()
