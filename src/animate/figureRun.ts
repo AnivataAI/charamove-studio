@@ -5,8 +5,10 @@
 
 import type { Anime25DPose, FigureLight, ResolvedFigureLight } from '@myriad-you/figure-player'
 import type { Playback } from '../edits.ts'
+import type { Leans } from './camera.ts'
 import type { Film } from './document.ts'
 import { FigurePlayer } from '@myriad-you/figure-player'
+import { LEANS } from './camera.ts'
 import { BREATH } from './document.ts'
 import { loops, once } from './loop.ts'
 import { lightAtlasOf, shades } from '../lightAtlas.ts'
@@ -78,6 +80,7 @@ export class FigureRun {
     try {
       run.fit(height ?? run.size.height)
       await run.player.loadAtlas(atlasUrl)
+      run.leans = run.measure()
       return run
     } catch (error) {
       run.dispose()
@@ -85,11 +88,49 @@ export class FigureRun {
     }
   }
 
+  /** Where her face goes, on her canvas, as she leans all the way; one from head to foot goes far. */
+  leans: Leans = {}
+
+  /** Has her lean each way, and looks where her face is then. */
+  private measure(): Leans {
+    const at = (driver: Record<string, number>) => {
+      this.player.set({ ...Object.fromEntries(LEANS.map(name => [name, 0])), idleSway: false, breathing: false, autoBlink: false, ...driver })
+      // A quarter of a second is the most that is played at once.
+      for (let index = 0; index < 4; index += 1) this.player.tick(0.25)
+      this.clock += Math.round(1 / STEP)
+      const seen = this.player.inspect()
+      const placed = seen.layers.find(({ role }) => role === 'face')?.placed
+      if (!placed?.length) return null
+      const sum = { x: 0, y: 0 }
+      for (let index = 0; index < placed.length; index += 2) {
+        const { x, y } = seen.draw({ x: placed[index], y: placed[index + 1] })
+        sum.x += x
+        sum.y += y
+      }
+      return { x: sum.x * 2 / placed.length, y: sum.y * 2 / placed.length }
+    }
+    const rest = at({})
+    const leans: Leans = {}
+    for (const name of LEANS) {
+      const [least, most] = [at({ [name]: -1 }), at({ [name]: 1 })]
+      if (rest && least && most) leans[name] = [{ x: least.x - rest.x, y: least.y - rest.y }, { x: most.x - rest.x, y: most.y - rest.y }]
+    }
+    at({})
+    return leans
+  }
+
   /** Draws her `height` pixels high from here on, twice her own size at most. */
   fit(height: number): void {
     const scale = Math.min(2, Math.max(16, height) / this.size.height)
-    this.player.resize(Math.round(this.size.width * scale), Math.round(this.size.height * scale), 1)
+    const [width, high] = [Math.round(this.size.width * scale), Math.round(this.size.height * scale)]
+    if (this.fitted === `${width} ${high}`) return
+    this.fitted = `${width} ${high}`
+    this.player.resize(width, high, 1)
+    this.bare = true
   }
+  private fitted = ''
+  /** Her canvas is of another size since she was drawn on it. */
+  private bare = false
 
   /** Has ready what a light that falls on her needs, when the film has one; without it she is lit by her outline alone. */
   async shade(film: Film): Promise<void> {
@@ -139,6 +180,7 @@ export class FigureRun {
     this.shone ??= structuredClone(this.player.light())
     this.player.setLight(asked(kept.light), { immediate: true })
     if (!this.player.renderPose(kept.pose)) return null
+    this.bare = false
     return kept.near ? 'near' : 'there'
   }
 
@@ -171,8 +213,9 @@ export class FigureRun {
     if (this.at !== step) return false
     // Drawn from its pose, without the glints of what she wears: they come when they will, and would be in a loop
     // each time round, or cut off where it ends.
-    const pose = this.film.action ? this.player.getPose() : null
+    const pose = this.film.action || this.bare ? this.player.getPose() : null
     if (pose) this.player.renderPose(pose)
+    this.bare = false
     return true
   }
 
@@ -203,6 +246,7 @@ export class FigureRun {
     this.set(this.at! * STEP)
     if (blinksIn(this.film!, (this.at! - 1) * STEP, this.at! * STEP)) this.player.blinkNow()
     this.player.tick(STEP)
+    this.bare = false
     this.clock += 1
     const [film, round] = [this.film!, stepOf(this.film!.seconds)]
     const at = loops(film) ? (this.at! % round + round) % round : this.at!

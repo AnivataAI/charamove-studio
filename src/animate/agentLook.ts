@@ -7,8 +7,9 @@ import type { Sounds } from './sounds.ts'
 import { breathe } from '../breathe.ts'
 import type { Found, Stood } from './checking.ts'
 import { laidOn } from './captions.ts'
-import { captionsWrong, cutOff, endsAt, jumps, mouthAgainst, seam, SIDE, stiff, unlike } from './checking.ts'
-import { compose, placeOf } from './compose.ts'
+import { highAt, placeOf, viewAt } from './camera.ts'
+import { captionsWrong, cutOff, endsAt, faceSeen, jumps, mouthAgainst, seam, shotsWrong, SIDE, stiff, unlike } from './checking.ts'
+import { compose } from './compose.ts'
 import { framesOf } from './exportFrames.ts'
 import { loops } from './loop.ts'
 import { endOf } from './document.ts'
@@ -59,7 +60,7 @@ export function toldOf(film: Film, sounds: Sounds, time: number): Told {
     at: Math.round(time * 1000) / 1000,
     voice: Math.round((voiceOver(film, sounds, true)?.(time) ?? 0) * 100) / 100,
     mouth: momentOf(film, time).mouth,
-    doing: on.filter(({ row }) => row === 'her').map(({ part, kind, side, amount }) => `${part} ${kind}${side ? ` ${side}` : ''} ${amount}`),
+    doing: [...on.filter(({ row }) => row === 'camera').slice(-1).map(({ kind, move }) => `shot ${kind}${move ? ` ${move}` : ''}`), ...on.filter(({ row }) => row === 'her').map(({ part, kind, side, amount }) => `${part} ${kind}${side ? ` ${side}` : ''} ${amount}`)],
     said: film.segments.filter(({ row, text, start }) => row === 'mouth' && text && start > time - 0.6 && start < time + 0.6).map(({ text }) => text).join(''),
   }
 }
@@ -82,15 +83,6 @@ function regionOf(film: Film, view: View, run: FigureRun | null): { x: number, y
   const [left, top] = [Math.max(0, box.x), Math.max(0, box.y)]
   const [right, bottom] = [Math.min(frame.width, box.x + box.width), Math.min(frame.height, box.y + box.height)]
   return right - left < 16 || bottom - top < 16 ? all : { x: left, y: top, width: right - left, height: bottom - top }
-}
-
-/** Her face in the frame, in its pixels, as she stands straight. */
-function faceIn(film: Film, run: FigureRun): { x: number, y: number, width: number, height: number } | null {
-  const { face } = run
-  if (!face) return null
-  const place = placeOf(film, run.size)
-  const scale = place.height / run.size.height
-  return { x: place.x + face.x * scale, y: place.y + face.y * scale, width: face.width * scale, height: face.height * scale }
 }
 
 /** How many across so that `count` cells of `aspect` (wide by high) fill a sheet best. */
@@ -139,15 +131,17 @@ export class Looker {
       whole.height = Math.max(1, Math.round(film.frame.height * scale))
       const into = whole.getContext('2d', { alpha: film.action !== undefined })!
       if (run) {
-        run.fit(film.stand.size * whole.height)
         run.setFilm(film)
         await run.shade(film)
       }
       const moments: Told[] = []
+      // She alone, or her face, is looked for where she stands: not as the shot there sees her.
+      const seen = view === 'whole' ? film : { ...film, segments: film.segments.filter(({ row }) => row !== 'camera') }
       for (const [index, time] of times.entries()) {
+        run?.fit(highAt(seen, time, run, whole.height))
         while (run && !run.go(time, 12)) await breathe()
         if (bench.film?.id !== film.id) throw new Error('film-changed')
-        compose(into, film, time, run?.canvas ?? null, bench.pictures)
+        compose(into, seen, time, run, bench.pictures)
         const [x, y] = [index % across * (width + GAP), Math.floor(index / across) * (height + strip + GAP)]
         if (film.action) {
           // On nothing, dark hair and light would be lost against the sheet.
@@ -200,13 +194,13 @@ export class Looker {
       const place = placeOf(film, run.size)
       const wide = Math.max(2, Math.ceil(SIDE * run.canvas.width))
       const strip = new OffscreenCanvas(wide, run.canvas.height).getContext('2d', { willReadFrequently: true })!
-      const ends = (side: 'left' | 'right') => {
+      const ends = (side: 'left' | 'right', view = { y: 0, height: film.frame.height }) => {
         const { width, height } = run.canvas
         strip.clearRect(0, 0, wide, height)
         strip.drawImage(run.canvas, side === 'left' ? 0 : width - wide, 0, wide, height, 0, 0, wide, height)
         const found = endsAt(strip.getImageData(0, 0, wide, height), side)
-        // Not what is above the frame or below it.
-        return found.fill(0, 0, Math.max(0, Math.ceil(-place.y / place.height * height))).fill(0, Math.max(0, Math.floor((film.frame.height - place.y) / place.height * height)))
+        // Not what is above what is seen or below it.
+        return found.fill(0, 0, Math.max(0, Math.ceil((view.y - place.y) / place.height * height))).fill(0, Math.max(0, Math.floor((view.y + view.height - place.y) / place.height * height)))
       }
       const raised = film.segments.filter(({ part }) => part === 'gesture')
       const shown = raised.length === 0 ? [] : [...(place.x + SIDE * place.width > 0 ? ['left' as const] : []), ...(place.x + (1 - SIDE) * place.width < film.frame.width ? ['right' as const] : [])]
@@ -225,10 +219,15 @@ export class Looker {
         stood.push({ time: index / 30, driver: run.driver })
         const time = index / 30
         const up = index % 3 === 0 && raised.some(segment => time >= segment.start && (segment.then === 'hold' || time < endOf(segment) + 0.5))
-        if (up) for (const side of shown) cut.push({ time, side, ends: ends(side) })
+        if (!up) continue
+        const view = viewAt(film, time, run)
+        for (const side of shown) {
+          const edge = place.x + (side === 'left' ? 0 : place.width)
+          if (edge > view.x && edge < view.x + view.width) cut.push({ time, side, ends: ends(side, view) })
+        }
       }
       const loud = voiceOver(film, bench.sounds)
-      const found = [...jumps(film, stood), ...(loud ? stiff(film, from, to, loud) : []), ...mouthAgainst(stood, loud), ...cutOff(film, still, cut), ...captionsWrong(film, from, to, segment => laidOn(small, film, segment), faceIn(film, run))]
+      const found = [...jumps(film, stood), ...(loud ? stiff(film, from, to, loud) : []), ...mouthAgainst(stood, loud), ...cutOff(film, still, cut), ...captionsWrong(film, from, to, segment => laidOn(small, film, segment), time => faceSeen(film, time, run)), ...shotsWrong(film, from, to, run)]
       if (loops(film) && from === 0 && to >= film.seconds) {
         // Its first pictures and its last, as they are exported.
         run.setFilm(film)

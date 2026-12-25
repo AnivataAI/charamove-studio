@@ -23,7 +23,7 @@ use crate::library::{unique, write_synced};
 use crate::package_id::is_package_id;
 
 /// The newest format of a film this studio knows.
-const VERSION: u64 = 2;
+const VERSION: u64 = 3;
 const FILM: &str = "animation.json";
 const HISTORY_KEPT: usize = 12;
 const HISTORY_APART: Duration = Duration::from_secs(5 * 60);
@@ -320,7 +320,7 @@ mod tests {
     #[test]
     fn a_film_of_a_newer_studio_is_neither_opened_nor_written_over() {
         let (_dir, animations) = opened();
-        let newer = r#"{"format":"myriad-animation","version":3,"id":"a1","name":"new"}"#;
+        let newer = r#"{"format":"myriad-animation","version":4,"id":"a1","name":"new"}"#;
         fs::create_dir_all(animations.root.join("animations/a1")).unwrap();
         fs::write(animations.root.join("animations/a1").join(FILM), newer).unwrap();
         assert_eq!(animations.read("a1").unwrap_err(), "film-newer");

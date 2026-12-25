@@ -50,7 +50,7 @@ export async function exportFrames({ host, film, run, dir, name, signal, onProgr
         await breathe()
         check()
       }
-      compose(context, film, index / frame.fps, run.canvas, new Map())
+      compose(context, film, index / frame.fps, run, new Map())
       const png = new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'))
       const before = writing.at(-1)
       writing.push((async () => {

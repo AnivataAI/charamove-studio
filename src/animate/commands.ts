@@ -3,7 +3,7 @@
 
 import { parted } from './captions.ts'
 import type { Captions, Film, Media, Segment, Source, Words } from './document.ts'
-import { endOf, FRAME_RATES, LONGEST, MOST_SEGMENTS, newId, SHORTEST, usualCaptions, VERSION, wrongAction, wrongCaptions, wrongWith } from './document.ts'
+import { endOf, FRAME_RATES, LONGEST, MOST_SEGMENTS, newId, SHORTEST, usualCaptions, versionFor, wrongAction, wrongCaptions, wrongWith } from './document.ts'
 
 /** A segment as one asks for it: what is left out is as usual. */
 export type Asked = Omit<Segment, 'id' | 'source' | 'amount'> & { id?: string, amount?: number }
@@ -13,7 +13,7 @@ export type Step =
   | { do: 'change', id: string, set: Partial<Omit<Segment, 'id' | 'source'>> }
   | { do: 'remove', id: string }
   | { do: 'split', id: string, at: number }
-  | { do: 'film', set: Partial<Pick<Film, 'name' | 'seconds' | 'frame' | 'seed' | 'figure' | 'stand' | 'mouthShift' | 'draft' | 'action'>> & { words?: Words | null, captions?: Partial<Captions> } }
+  | { do: 'film', set: Partial<Pick<Film, 'name' | 'seconds' | 'frame' | 'seed' | 'figure' | 'stand' | 'mouthShift' | 'draft' | 'action' | 'noShots'>> & { words?: Words | null, captions?: Partial<Captions> } }
   | { do: 'media', id: string, media: Media | null }
   /** All unlocked segments of a source on these rows, replaced by others: a first draft made again. */
   | { do: 'redo', rows: readonly string[], segments: readonly Asked[], from?: number, to?: number, /** Those given are put in wherever they begin. */ all?: true }
@@ -25,6 +25,8 @@ export class Refused extends Error {
   }
 }
 
+/** How far a shot moves where it is not said. */
+const A_LITTLE = 0.3
 const tidy = (value: number) => Math.round(value * 1000) / 1000
 const TIMES = ['start', 'duration', 'peak', 'fadeIn', 'fadeOut', 'into'] as const
 
@@ -45,12 +47,13 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
   const taken = new Set(order.keys())
   const add = (asked: Asked, at: number, source: Source) => {
     if (asked.id !== undefined && taken.has(asked.id)) throw new Refused(at, `there is a segment ${asked.id} already`)
-    const segment = tidied({ amount: 1, ...asked, id: asked.id ?? newId({ segments: [] }, taken), source })
+    const segment = tidied({ amount: asked.row === 'camera' ? A_LITTLE : 1, ...asked, id: asked.id ?? newId({ segments: [] }, taken), source })
     const wrong = wrongWith(segment, next)
     if (wrong) throw new Refused(at, wrong)
     taken.add(segment.id)
     order.set(segment.id, segments.push(segment) - 1)
-    if (segment.row === 'caption' && !(next.captions && next.version >= VERSION)) next = { ...next, version: Math.max(next.version, VERSION), captions: next.captions ?? usualCaptions(next.frame) }
+    if (next.version < versionFor(segment.row)) next = { ...next, version: versionFor(segment.row) }
+    if (segment.row === 'caption' && !next.captions) next = { ...next, captions: usualCaptions(next.frame) }
     if (++count > MOST_SEGMENTS) throw new Refused(at, `more than ${MOST_SEGMENTS} segments`)
   }
   const find = (id: string, at: number) => {
@@ -82,10 +85,12 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       const text = segment.row === 'caption' ? parted(segment.text!, share) : null
       const under = segment.under === undefined ? null : parted(segment.under, share)
       const half = (index: 0 | 1) => ({ ...(text ? { text: text[index] } : {}), ...(text && under ? { under: under[index] } : {}) })
+      // The second of a shot cut in two is there at once: it does not come over again.
+      const cut = segment.row === 'camera' ? { fadeIn: undefined } : {}
       const first = tidied({ ...segment, ...lineOf(segment), ...half(0), duration: step.at - segment.start, source: by, locked: true })
       segments[index] = first
       const { id: _, source: __, ...rest } = segment
-      add({ ...rest, ...lineOf(segment), ...half(1), start: step.at, duration: endOf(segment) - step.at, peak: undefined, locked: true, ...(segment.row === 'sound' ? { into: (segment.into ?? 0) + step.at - segment.start } : {}) }, at, by)
+      add({ ...rest, ...lineOf(segment), ...half(1), ...cut, start: step.at, duration: endOf(segment) - step.at, peak: undefined, locked: true, ...(segment.row === 'sound' ? { into: (segment.into ?? 0) + step.at - segment.start } : {}) }, at, by)
     } else if (step.do === 'film') {
       const { words, captions, ...set } = step.set
       if (set.seconds !== undefined && !(set.seconds >= SHORTEST && set.seconds <= LONGEST)) throw new Refused(at, `seconds must be ${SHORTEST} to ${LONGEST}`)
@@ -102,7 +107,7 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       if (captions) look = { ...(look ?? usualCaptions(set.frame ?? next.frame)), ...captions }
       const badly = captions && wrongCaptions(look!)
       if (badly) throw new Refused(at, badly)
-      next = { ...next, ...set, ...(look === next.captions ? {} : { captions: look }), ...(captions ? { version: Math.max(next.version, VERSION) } : {}), ...(words === undefined ? {} : { words: words ?? undefined }) }
+      next = { ...next, ...set, ...(look === next.captions ? {} : { captions: look }), ...(captions ? { version: Math.max(next.version, versionFor('caption')) } : {}), ...(words === undefined ? {} : { words: words ?? undefined }) }
       const wrong = wrongAction(next)
       if (wrong) throw new Refused(at, wrong)
     } else if (step.do === 'media') {
@@ -122,6 +127,12 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
     }
   }
   segments = segments.filter(segment => segment !== null)
+  const shots = (among: readonly (Segment | null)[]) => among.some(segment => segment?.row === 'camera')
+  if (shots(segments)) {
+    if (next.noShots) next = { ...next, noShots: undefined }
+  } else if (shots(film.segments) && steps.some(step => step.do === 'remove')) {
+    next = { ...next, noShots: true }
+  }
   const same = segments.length === film.segments.length && segments.every((segment, index) => segment === film.segments[index])
   if (!same && next.captions) {
     const some = (among: readonly (Segment | null)[]) => among.some(segment => segment?.row === 'caption')

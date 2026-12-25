@@ -14,6 +14,7 @@ import { canGesture, handFor, LIGHTS } from '../looking'
 import { ActionSettings } from './ActionPanel'
 import { CAPTION_FADE } from './captions'
 import { CaptionList, CaptionText } from './CaptionPanel'
+import { ShotComing, ShotFraming, ShotList } from './CameraPanel'
 import { addedAt, seenAt, usual } from './adding'
 import { kindName, words } from './copy'
 import { endOf, KINDS, PARTS, SHORTEST } from './document'
@@ -23,6 +24,7 @@ import { loops } from './loop'
 import { roomFor } from './room'
 import { ARM_TIME, fadesOf, swings } from './sample'
 import { Seconds } from './Seconds'
+import { besideShot } from './shots'
 
 export const PART_ICONS: Record<Part, IconName> = { head: 'head', body: 'body', face: 'face', gaze: 'gaze', gesture: 'hand', light: 'light' }
 const SIZES: Record<string, IconName> = { '1920x1080': 'wide', '1080x1920': 'tall', '1080x1080': 'square' }
@@ -32,7 +34,7 @@ const AROUND = ['up-left', 'up', 'up-right', 'turn-left', '', 'turn-right', 'dow
 
 const nameOf = (part: string | undefined, kind: string) => (part === 'light' && kind !== 'wind' ? copy.lights[kind as (typeof LIGHTS)[number]] ?? kind : kindName(kind, part))
 
-export function Inspector({ bench, state, film, chosen, onChoose, onCaptions, onAddCaption, onError }: {
+export function Inspector({ bench, state, film, chosen, onChoose, onCaptions, onAddCaption, onShots, onError }: {
   bench: Bench
   state: BenchState
   film: Film
@@ -41,6 +43,8 @@ export function Inspector({ bench, state, film, chosen, onChoose, onCaptions, on
   /** Has the captions made by the words and the voice. */
   onCaptions: () => void
   onAddCaption: () => void
+  /** Has the shots made by the pauses in what is said. */
+  onShots: () => void
   onError: (error: unknown) => void
 }) {
   const act = (steps: readonly Step[], label: string, key?: string): string[] => {
@@ -51,16 +55,16 @@ export function Inspector({ bench, state, film, chosen, onChoose, onCaptions, on
       return []
     }
   }
-  const [tab, setTab] = useState<'moves' | 'captions' | 'picture'>('moves')
-  const shown = film.action && tab === 'captions' ? 'moves' : tab
+  const [tab, setTab] = useState<'moves' | 'shots' | 'captions' | 'picture'>('moves')
+  const shown = film.action && tab !== 'picture' ? 'moves' : tab
   return (
     <aside className="panel film-panel" aria-label={chosen ? words.segment : words.panel}>
       {chosen
         ? <Chosen key={chosen.id} bench={bench} state={state} film={film} segment={chosen} act={act} onChoose={onChoose} />
         : (
             <div className="panel-body">
-              <Segments name={words.panel} value={shown} choices={[{ value: 'moves', name: words.moves }, ...(film.action ? [] : [{ value: 'captions' as const, name: words.captions }]), { value: 'picture', name: words.film }]} onPick={setTab} />
-              {shown === 'moves' ? <Moves bench={bench} state={state} film={film} act={act} onChoose={onChoose} /> : shown === 'captions' ? <CaptionList bench={bench} state={state} film={film} act={act} onChoose={onChoose} onMake={onCaptions} onAdd={onAddCaption} /> : film.action ? <ActionSettings bench={bench} film={film} act={act} /> : <Picture film={film} act={act} />}
+              <Segments name={words.panel} value={shown} choices={[{ value: 'moves', name: words.moves }, ...(film.action ? [] : [{ value: 'shots' as const, name: words.shots }, { value: 'captions' as const, name: words.captions }]), { value: 'picture', name: words.film }]} onPick={setTab} />
+              {shown === 'moves' ? <Moves bench={bench} state={state} film={film} act={act} onChoose={onChoose} /> : shown === 'shots' ? <ShotList bench={bench} state={state} film={film} act={act} onChoose={onChoose} onMake={onShots} /> : shown === 'captions' ? <CaptionList bench={bench} state={state} film={film} act={act} onChoose={onChoose} onMake={onCaptions} onAdd={onAddCaption} /> : film.action ? <ActionSettings bench={bench} film={film} act={act} /> : <Picture film={film} act={act} />}
             </div>
           )}
     </aside>
@@ -123,7 +127,7 @@ function Chosen({ bench, state, film, segment, act, onChoose }: { bench: Bench, 
   const set = (change: Partial<Omit<Segment, 'id' | 'source'>>, name: string) => {
     const next = { ...segment, ...change }
     const key = `${segment.id} ${name}`
-    act([{ do: 'change', id: segment.id, set: change }, ...('start' in change || 'duration' in change ? roomFor(bench.from(key), next) : [])], 'change', key)
+    act([{ do: 'change', id: segment.id, set: change }, ...('start' in change || 'duration' in change ? [...roomFor(bench.from(key), next), ...besideShot(bench.from(key), bench.from(key).segments.find(({ id }) => id === segment.id) ?? segment, next)] : [])], 'change', key)
     // What was changed is looked at, where it is now.
     const now = bench.film?.segments.find(({ id }) => id === segment.id)
     if (bench.film !== film && now && row !== 'sound' && row !== 'backdrop' && !state.playing && (bench.time < now.start || bench.time >= endOf(now))) bench.seek(Math.min(film.seconds, seenAt(now)))
@@ -144,7 +148,7 @@ function Chosen({ bench, state, film, segment, act, onChoose }: { bench: Bench, 
   }, [bench])
   const split = useSyncExternalStore(watch, () => bench.time > segment.start + SHORTEST && bench.time < endOf(segment) - SHORTEST)
   const drop = () => {
-    act([{ do: 'remove', id: segment.id }], 'remove')
+    act([{ do: 'remove', id: segment.id }, ...besideShot(film, segment, null)], 'remove')
     onChoose(null)
   }
   const percent = (value: number) => Math.round(value * 100)
@@ -171,6 +175,9 @@ function Chosen({ bench, state, film, segment, act, onChoose }: { bench: Bench, 
         {moves && !swings(kind) && <Field name={words.then}><Segments name={words.then} value={segment.then ?? 'back'} choices={(['back', 'hold'] as const).map(then => ({ value: then, name: words.thens[then] }))} onPick={then => set({ then }, 'then')} /></Field>}
       </>
     )
+  } else if (row === 'camera') {
+    far = <ShotFraming state={state} film={film} shot={segment} onChange={set} />
+    body = <ShotComing shot={segment} onChange={set} />
   } else if (row === 'mouth') {
     far = kind !== 'closed' && <Slider name={words.open} value={percent(segment.amount)} min={0} max={100} onChange={value => set({ amount: value / 100 }, 'amount')} />
   } else {
@@ -189,9 +196,9 @@ function Chosen({ bench, state, film, segment, act, onChoose }: { bench: Bench, 
     <>
       <header>
         <div>
-          {(part || row === 'mouth' || row === 'caption') && <Icon name={part ? PART_ICONS[part] : row === 'mouth' ? 'mouth' : 'caption'} size={18} />}
-          <h2 title={file?.name}>{file?.name ?? (row === 'caption' ? words.captions : `${words.rows[part ?? row] ?? ''} · ${nameOf(part, kind)}`)}</h2>
-          {(row === 'her' || row === 'mouth' || row === 'caption') && segment.source === 'auto' && !film.action && <IconButton icon={free ? 'unlock' : 'lock'} name={free ? words.free : words.locked} onClick={() => act([{ do: 'change', id: segment.id, set: { locked: free } }], 'lock')} />}
+          {(part || row === 'camera' || row === 'mouth' || row === 'caption') && <Icon name={part ? PART_ICONS[part] : row as 'camera' | 'mouth' | 'caption'} size={18} />}
+          <h2 title={file?.name}>{file?.name ?? (row === 'caption' ? words.captions : row === 'camera' ? words.shots : `${words.rows[part ?? row] ?? ''} · ${nameOf(part, kind)}`)}</h2>
+          {(row === 'camera' || row === 'her' || row === 'mouth' || row === 'caption') && segment.source === 'auto' && !film.action && <IconButton icon={free ? 'unlock' : 'lock'} name={free ? words.free : words.locked} onClick={() => act([{ do: 'change', id: segment.id, set: { locked: free } }], 'lock')} />}
           <IconButton icon="close" name={copy.close} command="leave" onClick={() => onChoose(null)} />
         </div>
       </header>

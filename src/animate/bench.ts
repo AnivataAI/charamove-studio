@@ -4,7 +4,7 @@
 import type { Figure, FilmKept, StudioHost } from '../host.ts'
 import type { Gestures } from '../looking.ts'
 import type { Playback } from '../edits.ts'
-import type { Step } from './commands.ts'
+import type { Asked, Step } from './commands.ts'
 import type { ReadyAction } from './readyActions.ts'
 import type { By } from './filmStore.ts'
 import type { Film, Media } from './document.ts'
@@ -24,6 +24,8 @@ import { Hearing, saidOf } from './hearing.ts'
 import { captionsAmong, captionsOf } from './captions.ts'
 import { mouthByTimes } from './mouth.ts'
 import { roomFor } from './room.ts'
+import { framingsOf, shotsOf } from './camera.ts'
+import { draftShots, shotsAmong } from './shots.ts'
 import { timedOf } from './speech.ts'
 import { Transport } from './sounds.ts'
 
@@ -60,8 +62,8 @@ export interface Ready {
   canvas: { width: number, height: number }
 }
 
-/** What fitting came to: mouth shapes, and captions there are; whether it went by the words. */
-export interface Fitted { mouth: number, byWords: boolean, captions: number }
+/** What fitting came to: mouth shapes, captions and shots there are; whether it went by the words. */
+export interface Fitted { mouth: number, byWords: boolean, captions: number, shots: number }
 
 export interface Exporting {
   share: number
@@ -507,9 +509,10 @@ export class Bench {
    * others changed the film since. One at a time: asked for while another goes on, it is done after it, for the words
    * there are then. Gives how many mouth shapes there are, whether it went by the words or by the sound alone, and
    * how many captions there are, where they were made: `captions` true for them too, false for none; left out, a film that never had any
-   * gets them, and one that has them gets them again.
+   * gets them, and one that has them gets them again. `shots` likewise; left out, they are made with a whole draft,
+   * unless all were taken out before. A film that is to have none keeps to it.
    */
-  fit(ask: { whole: boolean, mouth?: boolean, captions?: boolean, settings?: Film['draft'], by?: By, read?: number, from?: number, to?: number }): Promise<Fitted> {
+  fit(ask: { whole: boolean, mouth?: boolean, captions?: boolean, shots?: boolean, settings?: Film['draft'], by?: By, read?: number, from?: number, to?: number }): Promise<Fitted> {
     const { store } = this.state
     if (!store) return Promise.reject(new Error('no film is open'))
     this.fits += 1
@@ -524,7 +527,7 @@ export class Bench {
   private fitted: Promise<unknown> = Promise.resolve()
   private fits = 0
 
-  private async fitNow(store: FilmStore, { whole, mouth = true, captions, settings: wanted, by = HAND, read, from, to }: Parameters<Bench['fit']>[0]): Promise<Fitted> {
+  private async fitNow(store: FilmStore, { whole, mouth = true, captions, shots, settings: wanted, by = HAND, read, from, to }: Parameters<Bench['fit']>[0]): Promise<Fitted> {
     const go = () => {
       if (this.state.store !== store) throw new Error('the film was closed')
       refuseCut(by.signal)
@@ -556,18 +559,31 @@ export class Bench {
       const free = captionsAmong(captionsOf(words?.lines ?? [], lines, now.seconds), now.segments, from, to)
       if (had || free.length > 0) steps.push({ do: 'redo', rows: ['caption'], segments: free, ...range, all: true })
     }
+    const settings = wanted ?? now.draft ?? { lively: 1, take: 0 }
+    const seed = now.seed + settings.take * 7919
+    let hers: readonly Asked[] = now.segments.filter(({ row }) => row === 'her')
     if (whole) {
-      const settings = wanted ?? now.draft ?? { lively: 1, take: 0 }
       if (wanted) steps.push({ do: 'film', set: { draft: wanted } })
       const gestures = this.state.her?.gestures ?? { L: [], R: [] }
       const own = now.segments.filter(each => each.row === 'her' && (each.locked || each.source !== 'auto'))
-      const all = draft(spoken, { seconds: now.seconds, seed: now.seed + settings.take * 7919, lively: settings.lively, gestures })
+      const all = draft(spoken, { seconds: now.seconds, seed, lively: settings.lively, gestures })
       // Nor over what was put there: the same part of her does one thing at a time.
       const free = all.filter(each => own.every(other => other.part !== each.part || each.start + each.duration <= other.start || each.start >= endOf(other)))
       steps.push({ do: 'redo', rows: ['her'], segments: free, ...range })
+      hers = [...own, ...free]
     }
-    this.perform(steps, whole ? 'draft' : mouth ? 'mouth' : 'captions', { by, auto: true })
-    return { mouth: row.length, byWords, captions: makes ? store.film.segments.filter(({ row }) => row === 'caption').length : 0 }
+    const { her } = this.state
+    if ((shots ?? (whole && !now.noShots)) && her) {
+      const all = draftShots(spoken, {
+        seconds: now.seconds, seed, lively: settings.lively, framings: framingsOf(now, her.run), wide: now.frame.width > now.frame.height * 1.3,
+        hands: hers.filter(({ part }) => part === 'gesture').map(({ start, duration }) => ({ start, end: start + duration })),
+      })
+      steps.push({ do: 'redo', rows: ['camera'], segments: shotsAmong(all, now, from, to), ...range, all: true })
+    } else if (shots === false && whole && shotsOf(now).length === 0 && !now.noShots) {
+      steps.push({ do: 'film', set: { noShots: true } })
+    }
+    this.perform(steps, whole ? 'draft' : mouth ? 'mouth' : shots ? 'shots' : 'captions', { by, auto: true })
+    return { mouth: row.length, byWords, shots: shotsOf(store.film).length, captions: makes ? store.film.segments.filter(({ row }) => row === 'caption').length : 0 }
   }
 
   /** Writes the film as an MP4 in `dir`, an action as a folder of its frames there; gives where. Aborting `signal` stops it, as its own `stop` does. */

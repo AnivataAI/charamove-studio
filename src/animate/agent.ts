@@ -8,6 +8,7 @@ import type { SiteState } from '../site.ts'
 import type { Bench } from './bench.ts'
 import type { Step } from './commands.ts'
 import type { Film, Part, Segment } from './document.ts'
+import { framingsOf } from './camera.ts'
 import type { FilmStore, By } from './filmStore.ts'
 import type { Schema } from './schema.ts'
 import tools from '../../src-tauri/src/tools.json' with { type: 'json' }
@@ -227,6 +228,8 @@ export class Agent {
           id: film.id, source_name: film.name, ...(kept ? {} : { only_looked_at: true }), ...(film.action ? { action: { ...film.action, frames: framesOf(film) } } : {}), seconds: film.seconds, frame: film.frame, stand: film.stand,
           figure: film.figure ? { key: film.figure.key, source_name: film.figure.name, version: film.figure.package, ready: her !== null } : null,
           ...(film.mouthShift ? { mouthShift: film.mouthShift } : {}), ...(film.draft ? { draft: film.draft } : {}), ...(film.captions ? { captions: film.captions } : {}),
+          // The kinds of shots there are for her where she stands, and how many times nearer each is.
+          ...(her && !film.action ? { shots: framingsOf(film, her.run) } : {}),
         },
         ...(film.words ? { words: await this.words(film) } : {}),
         media: Object.entries(film.media).map(([id, { name, kind, seconds, width, height }]) => ({ id, kind, source_name: name, seconds, width, height })),
@@ -395,7 +398,7 @@ export class Agent {
     return { data: { rev: revOf(store), media, segment, seconds, width, height, film_seconds: store.film.seconds, ...(role === 'voice' ? { how: store.film.words ? 'Now draft_timeline.' : 'Put in the words too, then draft_timeline.' } : {}) } }
   }
 
-  private async fit({ base_rev, lively, take, captions, from, to }: { base_rev: string, lively?: number, take?: number, captions?: boolean, from?: number, to?: number }, whole: boolean, by: By): Promise<Done> {
+  private async fit({ base_rev, lively, take, captions, shots, from, to }: { base_rev: string, lively?: number, take?: number, captions?: boolean, shots?: boolean, from?: number, to?: number }, whole: boolean, by: By): Promise<Done> {
     const store = this.store()
     this.refuseAction(store.film)
     const read = this.read(base_rev)
@@ -403,13 +406,13 @@ export class Agent {
     if (whole && !store.film.figure) throw new NotDone('cannot_do', 'The film has no figure to make a draft for. Put one in with open_project.')
     const had = store.film.draft ?? { lively: 1, take: 0 }
     const settings = lively === undefined && take === undefined ? undefined : { lively: lively ?? had.lively, take: take ?? had.take }
-    const { mouth, byWords, captions: seen } = await this.bench.fit({ whole, captions, settings, by, read, from, to })
+    const { mouth, byWords, captions: seen, shots: taken } = await this.bench.fit({ whole, captions, shots, settings, by, read, from, to })
     const hers = store.film.segments.filter(({ row }) => row === 'her')
     return {
       data: {
         rev: revOf(store), by_words: byWords, mouth_shapes: mouth, captions: seen,
         ...(byWords ? {} : { how: 'It went by loudness alone: the lips do not close on m, b and p. Put in the words with add_media.' }),
-        ...(whole ? { segments: hers.length, kept: hers.filter(({ locked }) => locked).length, first: hers.toSorted((a, b) => a.start - b.start).slice(0, 60).map(plain) } : {}),
+        ...(whole ? { shots: taken, segments: hers.length, kept: hers.filter(({ locked }) => locked).length, first: hers.toSorted((a, b) => a.start - b.start).slice(0, 60).map(plain) } : {}),
       },
     }
   }
@@ -452,9 +455,9 @@ function stepOf(step: { do: string, id?: string, at?: number, segment?: Segment,
   switch (step.do) {
     case 'add': {
       const segment = need(step.segment, 'segment')
-      return { do: 'add', segment: { ...segment, locked: segment.locked ?? true } }
+      return { do: 'add', segment: { ...still(segment), locked: segment.locked ?? true } }
     }
-    case 'change': return { do: 'change', id: need(step.id, 'id'), set: only(need(step.set, 'set'), ['part', 'kind', 'start', 'duration', 'amount', 'side', 'peak', 'fadeIn', 'fadeOut', 'ease', 'repeat', 'then', 'locked', 'media', 'into', 'gain', 'text', 'under'], index) }
+    case 'change': return { do: 'change', id: need(step.id, 'id'), set: still(only(need(step.set, 'set'), ['move', 'zoom', 'x', 'y', 'part', 'kind', 'start', 'duration', 'amount', 'side', 'peak', 'fadeIn', 'fadeOut', 'ease', 'repeat', 'then', 'locked', 'media', 'into', 'gain', 'text', 'under'], index)) }
     case 'remove': return { do: 'remove', id: need(step.id, 'id') }
     case 'split': return { do: 'split', id: need(step.id, 'id'), at: need(step.at, 'at') }
     default: {
@@ -463,6 +466,9 @@ function stepOf(step: { do: string, id?: string, at?: number, segment?: Segment,
     }
   }
 }
+
+/** A shot said to stand still has no move. */
+const still = <T extends object>(set: T): T => ('move' in set && set.move === 'still' ? { ...set, move: undefined } : set)
 
 function only(set: Record<string, unknown>, names: readonly string[], index: number): Record<string, never> {
   const other = Object.keys(set).find(name => !names.includes(name))
@@ -501,7 +507,7 @@ function notesOn(film: Film, changed: readonly Segment[]): { notes?: string[] } 
     if (segment.part === 'gesture' && segment.duration < 1.5) notes.push(`${segment.id}: shorter than 1.5 s a hand is hardly up before it is lowered.`)
     if (segment.kind === 'wind' && loops(film)) notes.push(`${segment.id}: the wind never comes round again, so a loop leaves it out.`)
     const over = film.segments.find(other => other !== segment && laneOf(other) === laneOf(segment) && other.start < endOf(segment) - 0.01 && endOf(other) > segment.start + 0.01)
-    if (over) notes.push(`${segment.id} and ${over.id} (${over.kind}, ${over.start} to ${Math.round(endOf(over) * 1000) / 1000}) ${segment.row === 'caption' ? 'are there' : 'move the same part'} at once: the later one takes over.`)
+    if (over) notes.push(`${segment.id} and ${over.id} (${over.kind}, ${over.start} to ${Math.round(endOf(over) * 1000) / 1000}) ${segment.row === 'caption' || segment.row === 'camera' ? 'are there' : 'move the same part'} at once: the later one takes over.`)
   }
   return notes.length > 0 ? { notes: notes.slice(0, 12) } : {}
 }

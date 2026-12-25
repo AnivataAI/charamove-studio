@@ -106,7 +106,7 @@ test('a caption cut in two says a part in each; of two at once the later is seen
 test('a caption gone too soon, too large, or over her face is told of', () => {
   const film = done(newFilm('f', ''), [line(0, 0.5, 'これはとても長い言葉です'), line(1, 3, 'ok'), line(5, 2, 'a\nb\nc\nd'), line(7, 3, 'a\nb\nc', { under: 'd' })], 'hand')
   const face = { x: 860, y: 900, width: 200, height: 200 }
-  const told = (face: Parameters<typeof captionsWrong>[4]) => captionsWrong(film, 0, 10, segment => layOut(film, film.captions!, segment, measure), face).map(({ what, segments }) => [what, segments![0]])
+  const told = (face: ReturnType<Parameters<typeof captionsWrong>[4]>) => captionsWrong(film, 0, 10, segment => layOut(film, film.captions!, segment, measure), () => face).map(({ what, segments }) => [what, segments![0]])
   assert.deepEqual(told(null), [['caption_fast', 's1'], ['caption_large', 's3']])
   assert.ok(told(face).some(([what]) => what === 'caption_on_face'))
 })

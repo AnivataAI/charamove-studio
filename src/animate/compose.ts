@@ -1,7 +1,9 @@
-// One frame of a film on a canvas: what stands behind her, then her, then the words. The same for the preview at
-// its size and for the export at the film's. An action is she alone, on nothing.
+// One frame of a film on a canvas: what stands behind her, then her, both as the shot there is sees them; then the
+// words. The same for the preview at its size and for the export at the film's. An action is she alone, on nothing.
 
+import type { Drawn } from './camera.ts'
 import type { Film } from './document.ts'
+import { placeOf, viewAt } from './camera.ts'
 import { drawCaption } from './captions.ts'
 import { endOf } from './document.ts'
 
@@ -13,16 +15,13 @@ type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 /** How long a picture takes to come over the one before, seconds, when they meet and it does not say. */
 const MEETING = 0
 
-/** Where she stands in the frame, in its pixels. */
-export function placeOf(film: Pick<Film, 'frame' | 'stand'>, her: { width: number, height: number }): { x: number, y: number, width: number, height: number } {
-  const height = film.stand.size * film.frame.height
-  const width = height * her.width / her.height
-  return { x: film.stand.x * film.frame.width - width / 2, y: film.stand.y * film.frame.height - height, width, height }
-}
+/** She as she is drawn now, and what is known of her (figureRun.ts). */
+export type Shown = Drawn & { readonly canvas: HTMLCanvasElement }
 
-export function compose(context: Context, film: Film, time: number, her: HTMLCanvasElement | null, pictures: Pictures): void {
+export function compose(context: Context, film: Film, time: number, run: Shown | null, pictures: Pictures): void {
   const { width, height } = context.canvas
   const { frame } = film
+  const her = run?.canvas
   context.setTransform(width / frame.width, 0, 0, height / frame.height, 0, 0)
   context.globalAlpha = 1
   context.imageSmoothingQuality = 'high'
@@ -38,6 +37,9 @@ export function compose(context: Context, film: Film, time: number, her: HTMLCan
   }
   context.fillStyle = frame.background
   context.fillRect(0, 0, frame.width, frame.height)
+  const view = viewAt(film, time, run)
+  const [across, down] = [width / view.width, height / view.height]
+  context.setTransform(across, 0, 0, down, -view.x * across, -view.y * down)
   const behind = film.segments.filter(segment => segment.row === 'backdrop' && time >= segment.start && time < endOf(segment)).sort((a, b) => a.start - b.start)
   for (const segment of behind) {
     const picture = pictures.get(segment.media!)
@@ -55,5 +57,6 @@ export function compose(context: Context, film: Film, time: number, her: HTMLCan
     const place = placeOf(film, her)
     context.drawImage(her, place.x, place.y, place.width, place.height)
   }
+  context.setTransform(width / frame.width, 0, 0, height / frame.height, 0, 0)
   drawCaption(context, film, time)
 }
