@@ -3,7 +3,8 @@
 // (./history.ts) is the page's; this only watches the draft it gives.
 
 import type { By } from './animate/filmStore'
-import type { Draft } from './edits'
+import type { Draft } from './edits.ts'
+import { renamedTo } from './edits.ts'
 
 interface Made {
   rev: number
@@ -31,12 +32,16 @@ function alike(a: unknown, b: unknown): boolean {
   return a === b || sorted(a ?? null) === sorted(b ?? null)
 }
 
-/** What a draft has under an id `touchedBetween` gives: a change, a piece added, or a field. */
+/** What a draft has under an id `touchedBetween` gives: a change, a piece added with its bones, or a field. */
 function under(draft: Draft, id: string): unknown {
+  if (id === 'draft.chains') {
+    const others = Object.entries(draft.chains ?? {}).filter(([layer]) => !draft.added?.some(({ target }) => target === layer))
+    return others.length > 0 ? Object.fromEntries(others) : undefined
+  }
   if (id.startsWith('draft.')) return draft[id.slice(6) as keyof Draft]
   const piece = draft.added?.find(({ target }) => target === id)
   // Its picture tells how large it is; which one that was drawn from, a save does not keep.
-  return draft.changes[id] ?? (piece && { ...piece, width: undefined, height: undefined, shape: undefined })
+  return draft.changes[id] ?? (piece && { ...piece, width: undefined, height: undefined, shape: undefined, bones: draft.chains?.[id] })
 }
 
 /** The pieces changed between two drafts, those added too, and the other fields that were. */
@@ -46,7 +51,7 @@ export function touchedBetween(before: Draft, after: Draft): string[] {
   const fields = new Set([...Object.keys(before), ...Object.keys(after)] as (keyof Draft)[])
   return [
     ...[...pieces].filter(target => !alike(under(before, target), under(after, target))),
-    ...[...fields].filter(name => name !== 'changes' && name !== 'added' && !alike(before[name], after[name])).map(name => `draft.${name}`),
+    ...[...fields].filter(name => name !== 'changes' && name !== 'added').map(name => `draft.${name}`).filter(id => !alike(under(before, id), under(after, id))),
   ]
 }
 
@@ -126,7 +131,7 @@ export class FigureLog {
 
   /** The last change `by` made that still stands (the user may have stepped back over it), and the draft without it; `clash` when another has changed the same since. */
   own(by: By): { label: string, clash: Clash[], without: (draft: Draft) => Draft, taken: () => void } | null {
-    const made = this.made.findLast(made => same(made.by, by) && !made.back && !this.taken.has(made.rev) && !made.touched.every(id => alike(under(this.draft!, id), under(made.before, id))))
+    const made = this.made.findLast(made => same(made.by, by) && !made.back && !this.taken.has(made.rev) && !made.touched.every(id => alike(under(this.draft!, id), under(made.before, id)) && !renamedTo(made.after.added, this.draft!.added, id)))
     if (!made) return null
     const since = touchedBetween(made.after, this.draft!)
     return {
@@ -141,12 +146,15 @@ export class FigureLog {
         }
         const was = (made.before.added ?? []).filter(({ target }) => own.has(target))
         const now = draft.added ?? []
-        const added = now.flatMap(piece => (own.has(piece.target) ? was.filter(({ target }) => target === piece.target) : [piece]))
-        // What was taken away, where it was among the others.
-        for (const piece of was) if (!added.includes(piece)) added.splice(made.before.added!.indexOf(piece), 0, piece)
-        // Its bones went with it; those of one that is there go with it as it goes back.
-        const bones = was.flatMap(({ target }) => (now.some(piece => piece.target === target) || !made.before.chains?.[target] ? [] : [[target, made.before.chains[target]] as const]))
-        return { ...draft, changes, added: added.length > 0 ? added : undefined, ...(bones.length > 0 ? { chains: { ...draft.chains, ...Object.fromEntries(bones) } } : {}) }
+        const added = now.filter(({ target }) => !own.has(target))
+        // Each where it was among the others: that is how they are stacked.
+        for (const piece of was) added.splice(made.before.added!.indexOf(piece), 0, piece)
+        // Their bones as they were, and none of those that go.
+        const chains = Object.fromEntries([
+          ...Object.entries(draft.chains ?? {}).filter(([layer]) => !own.has(layer) || !now.some(({ target }) => target === layer)),
+          ...was.flatMap(({ target }) => (made.before.chains?.[target] ? [[target, made.before.chains[target]] as const] : [])),
+        ])
+        return { ...draft, changes, added: added.length > 0 ? added : undefined, chains: Object.keys(chains).length > 0 ? chains : undefined }
       },
       taken: () => { this.taken.add(made.rev) },
     }

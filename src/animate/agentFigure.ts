@@ -13,7 +13,7 @@ import { classOf, mountsFor, pieceRows } from '../edits.ts'
 import { touchedBetween } from '../figureLog.ts'
 import { AT_REST, canGesture, gesturesOf, handFor, headOf } from '../looking.ts'
 import { canvasOf } from '../newPiece.ts'
-import { drawShape, SCALE, shapeOf } from '../shape.ts'
+import { drawShape, shapeOf } from '../shape.ts'
 import { bodyOf, skeletonOf } from '../skeleton.ts'
 import { Refused } from './commands.ts'
 import { drawSheet, regionOf } from './figureSheet.ts'
@@ -155,6 +155,9 @@ export class AgentFigure {
     await this.free(by)
     const { hands, out } = this.out()
     const read = this.read(hands, out, base_rev)
+    // One that is gone, or has another id now, is no mistake of the AI's.
+    const there = new Set([...out.rows, ...out.draft.added ?? []].map(({ target }) => target))
+    refuseClash(out, hands.log.since(read, by, steps.flatMap(({ do: what, piece }) => (what === 'add' || piece === undefined || there.has(piece) ? [] : [piece]))))
     const done = (draft: Draft) => figureDone(draft, out.rows, out.references, steps, { playback: out.playback, brought, nameless: out.nameless })
     const after = done(out.draft)
     const touched = touchedBetween(out.draft, after)
@@ -185,6 +188,7 @@ export class AgentFigure {
       refuseCut(by)
       if (path !== undefined) {
         if (/^[\\/]{2}/.test(path)) throw new Refused(at, 'only files on this computer')
+        if (!/\.(?:png|jpe?g|webp)$/i.test(path)) throw new Refused(at, 'the picture must be a png, jpg or webp')
         const { image } = await this.host.importImage(path).catch(error => { throw new Refused(at, `the picture could not be taken in (${String(error).slice(0, 160)}); png, jpg and webp can be, by the file’s whole path`) })
         brought.set(at, { image: await this.fitting(image, width) })
         continue
@@ -203,10 +207,9 @@ export class AgentFigure {
 
   /** `image` no larger than there is use for on her: a picture is kept as large as it came, and can be made only so much smaller there. */
   private async fitting(image: KeptImage, width: number | undefined): Promise<KeptImage> {
-    const wanted = Math.max(1, width ?? canvasOf(this.out().out.playback).width / 3)
-    const scale = wanted / image.width * 100
-    if (scale >= 2 * SCALE.min) return image
-    const plain = { image: image.hash, ...image, scale: scale * 4, turn: 0, flip: false, middle: [image.width / 2, image.height / 2] as [number, number] }
+    const most = Math.max(1, width === undefined ? canvasOf(this.out().out.playback).width / 3 * 2 : width * 4)
+    if (image.width <= most * 1.25) return image
+    const plain = { image: image.hash, ...image, scale: most / image.width * 100, turn: 0, flip: false, middle: [image.width / 2, image.height / 2] as [number, number] }
     return (await drawShape(this.host, plain)).image
   }
 

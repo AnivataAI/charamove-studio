@@ -314,14 +314,15 @@ test('what cannot be taken in puts nothing on her', async () => {
     assert.match(answer.how, what)
     assert.deepEqual(draft(), NOTHING)
   }
-  await fails(/could not be taken in/, { do: 'add', path: '/a/pin.png' }, { do: 'add', path: '/a/notes.txt' })
+  await fails(/must be a png/, { do: 'add', path: '/a/pin.png' }, { do: 'add', path: '/a/notes.txt' })
+  await fails(/could not be taken in/, { do: 'add', path: '/a/broken.jpg' })
   await fails(/only files on this computer/, { do: 'add', path: '\\\\server\\pin.png' })
   await fails(/give path/, { do: 'add' })
   await fails(/give path/, { do: 'add', path: '/a/pin.png', figure: 'other', piece: 'earwear:ring' })
   await fails(/no figure nobody/, { do: 'add', figure: 'nobody', piece: 'earwear:ring' })
   await fails(/has no piece hat/, { do: 'add', figure: 'other', piece: 'hat' })
   await fails(/skin is drawn/, { do: 'add', figure: 'other', piece: 'topwear' })
-  assert.deepEqual(asked, ['/a/pin.png', '/a/notes.txt'])
+  assert.deepEqual(asked, ['/a/pin.png', '/a/broken.jpg'])
 })
 
 test('a picture drawn later as it was asked for is no change of the user’s', async () => {
@@ -345,4 +346,39 @@ test('a picture drawn later as it was asked for is no change of the user’s', a
   assert.deepEqual([draft().added![0].x, desk.hands!.log.byAgent(draft())?.label], [400, '挪'])
   await did('undo', { of: 'figure' })
   assert.equal(draft().added, undefined)
+})
+
+test('bones put by hand go with their piece, whatever else is done in the same batch', async () => {
+  const { did, failed, draft, put } = studio()
+  const pin = { do: 'add', path: '/a/pin.png' }
+  const { rev } = await did('open_figure', { figure: 'mira' })
+  const { rev: read } = await did('edit_figure', { base_rev: rev, label: '加两件', steps: [pin, { ...pin, kind: 'headwear' }] })
+  const [a, b] = draft().added!.map(({ target }) => target)
+  const bones = [[[450, 400], [450, 450]]] as never
+  put({ ...draft(), chains: { [a]: bones } })
+  // The user put them after it was read: it is not dropped from under them.
+  assert.deepEqual((await failed('edit_figure', { base_rev: read, label: 'x', steps: [step('drop', a)] }) as any).changed, [{ id: a, by: 'the user', label: '' }])
+  const now = async () => (await did('get_figure')).edit.rev
+  // Its name is given to the next one, its bones are not.
+  await did('edit_figure', { base_rev: await now(), label: '换', steps: [step('drop', a), pin] })
+  assert.deepEqual([draft().added!.map(({ target }) => target), draft().chains], [[b, a], undefined])
+  await did('undo', { of: 'figure' })
+  assert.deepEqual(draft().chains, { [a]: bones })
+  await did('edit_figure', { base_rev: await now(), label: '挪', steps: [step('place', a, { x: 500 }), step('place', a, { kind: 'neckwear' }), pin] })
+  assert.deepEqual(draft().chains, { 'neckwear:added-a': [[[500, 400], [500, 450]]] })
+  // Bones of another piece are no change of this one.
+  put({ ...draft(), chains: { ...draft().chains, [b]: bones } })
+  await did('undo', { of: 'figure' })
+  assert.deepEqual([draft().added!.map(({ target }) => target), draft().chains], [[a, b], { [a]: bones, [b]: bones }])
+})
+
+test('a piece the user made another kind of is the user’s: not taken back over, nor said to be missing', async () => {
+  const { did, failed, draft, put } = studio()
+  const { rev } = await did('open_figure', { figure: 'mira' })
+  const { rev: first } = await did('edit_figure', { base_rev: rev, label: '红', steps: [step('colour', 'neckwear:bow', { hue: 20 })] })
+  const { rev: read } = await did('edit_figure', { base_rev: first, label: '加', steps: [{ do: 'add', path: '/a/pin.png' }] })
+  put({ ...draft(), added: draft().added!.map(piece => ({ ...piece, target: 'neckwear:added-a' })) })
+  assert.equal((await failed('undo', { of: 'figure' })).code, 'changed_meanwhile')
+  assert.equal(draft().changes['neckwear:bow'].recolor?.hue, 20)
+  assert.equal((await failed('edit_figure', { base_rev: read, label: 'x', steps: [step('place', 'objects:added-a', { x: 3 })] })).code, 'changed_meanwhile')
 })

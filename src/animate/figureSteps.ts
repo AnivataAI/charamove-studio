@@ -4,7 +4,7 @@
 
 import type { Added, AddedClass, Change, Draft, MotionKind, PieceRow, Playback, Recolor } from '../edits.ts'
 import type { KeptImage, Taken } from '../host.ts'
-import { ADDED_CLASSES, addedRow, classOf, motionFor, mountsFor, mountTarget, NO_SHIFT, withChange } from '../edits.ts'
+import { ADDED_CLASSES, addedRow, carried, classOf, motionFor, mountsFor, mountTarget, NO_SHIFT, withChange } from '../edits.ts'
 import { isStill } from '../boundSteps.ts'
 import { canvasOf, pieceFromFigure, pieceFromPicture, pieceOfKind } from '../newPiece.ts'
 import { SCALE, shapeOf } from '../shape.ts'
@@ -72,32 +72,31 @@ export function canDo(row: PieceRow): FigureStep['do'][] {
 /** `draft` with `steps` done to it; throws Refused at the first that cannot be. `references`: what a piece may be put in front of or behind. */
 export function figureDone(draft: Draft, rows: readonly PieceRow[], references: readonly string[], steps: readonly FigureStep[], adding: Adding): Draft {
   let next = draft
-  for (const [at, step] of steps.entries()) {
-    refuseOther(step, at)
-    const added = next.added ?? []
-    if (step.do === 'add') {
-      next = { ...next, added: [...added, made(added, references, step, at, adding)] }
-      continue
-    }
-    if (step.piece === undefined) throw new Refused(at, `piece is needed to ${step.do}`)
-    const own = added.find(({ target }) => target === step.piece)
-    if (own) {
-      const others = added.filter(piece => piece !== own)
-      if (step.do === 'drop') next = { ...next, added: others.length > 0 ? others : undefined }
-      else {
-        const changed = addedBy(own, others, references, step, at, adding.playback)
-        next = { ...next, added: added.map(piece => (piece === own ? changed : piece)) }
-      }
-      continue
-    }
-    const row = rows.find(({ target }) => target === step.piece)
-    if (!row) throw new Refused(at, `there is no piece ${step.piece}`)
-    if (!canDo(row).includes(step.do)) throw new Refused(at, row.holdsSkin ? `${step.piece} cannot be changed here: skin or hair is drawn in one with it` : `${step.piece} cannot do ${step.do}; ${canDo(row).join(', ')} can be done${step.do === 'place' || step.do === 'drop' ? '. Only a piece that was added can be moved, or dropped' : ''}`)
-    const now = next.changes[step.piece]
-    if (now?.removed && !['put_on', 'take_off', 'reset'].includes(step.do)) throw new Refused(at, `${step.piece} is taken off: put_on first`)
-    next = withChange(next, step.piece, tidied(changedBy(now, row, references, step, at)))
-  }
+  // Bones go with their piece step by step: a name one step frees, the next may give to another.
+  for (const [at, step] of steps.entries()) next = carried(next, stepDone(next, rows, references, step, at, adding))
   return next
+}
+
+function stepDone(next: Draft, rows: readonly PieceRow[], references: readonly string[], step: FigureStep, at: number, adding: Adding): Draft {
+  refuseOther(step, at)
+  const added = next.added ?? []
+  if (step.do === 'add') {
+    return { ...next, added: [...added, made(added, references, step, at, adding)] }
+  }
+  if (step.piece === undefined) throw new Refused(at, `piece is needed to ${step.do}`)
+  const own = added.find(({ target }) => target === step.piece)
+  if (own) {
+    const others = added.filter(piece => piece !== own)
+    if (step.do === 'drop') return { ...next, added: others.length > 0 ? others : undefined }
+    const changed = addedBy(own, others, references, step, at, adding.playback)
+    return { ...next, added: added.map(piece => (piece === own ? changed : piece)) }
+  }
+  const row = rows.find(({ target }) => target === step.piece)
+  if (!row) throw new Refused(at, `there is no piece ${step.piece}`)
+  if (!canDo(row).includes(step.do)) throw new Refused(at, row.holdsSkin ? `${step.piece} cannot be changed here: skin or hair is drawn in one with it` : `${step.piece} cannot do ${step.do}; ${canDo(row).join(', ')} can be done${step.do === 'place' || step.do === 'drop' ? '. Only a piece that was added can be moved, or dropped' : ''}`)
+  const now = next.changes[step.piece]
+  if (now?.removed && !['put_on', 'take_off', 'reset'].includes(step.do)) throw new Refused(at, `${step.piece} is taken off: put_on first`)
+  return withChange(next, step.piece, tidied(changedBy(now, row, references, step, at)))
 }
 
 function refuseOther(step: FigureStep, at: number) {
@@ -176,7 +175,7 @@ function placed(piece: Added, others: readonly Added[], step: FigureStep, at: nu
   if (step.width !== undefined) {
     shape.scale = Math.round(step.width / shape.width * 100)
     const [least, most] = [SCALE.min, SCALE.max].map(scale => Math.round(shape.width * scale / 100))
-    if (shape.scale < SCALE.min || shape.scale > SCALE.max) throw new Refused(at, `width must be ${least} to ${most}: its picture is ${shape.width} wide`)
+    if (shape.scale < SCALE.min || shape.scale > SCALE.max) throw new Refused(at, `width must be ${least} to ${most}: its picture is ${shape.width} wide${shape.scale < SCALE.min ? '. To have it smaller, add it again with that width, and drop this one' : ''}`)
   }
   if (step.flip !== undefined) shape.flip = step.flip
   const { width, height } = canvasOf(playback)

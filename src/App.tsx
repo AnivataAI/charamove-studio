@@ -35,7 +35,7 @@ import { isGrey } from './colour'
 import { copy } from './copy'
 import { hasDraft, keepDraft, leftDraft, leftOnSite } from './drafts'
 import { takeOver } from './left'
-import { armRows, bodyReferences, carried, draftFrom, groundOf, hairRows, isHair, motionFor, named, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, shownLayers, sizedAs, withChange, withRegions } from './edits'
+import { armRows, bodyReferences, carried, draftFrom, groundOf, hairRows, isHair, motionFor, named, pieceRows, previewFrom, recordFrom, renamedTo, rowOfLayer, sameDraft, shownLayers, sizedAs, withChange, withRegions } from './edits'
 import { HealthSheet } from './HealthSheet'
 import { ExportSheet } from './ExportSheet'
 import { useHands } from './figureDesk'
@@ -317,6 +317,14 @@ export function App({ host, desk, shown: onScreen, covered, switcher, agents, on
     setShowing('draft')
     setMessages([])
   }, [])
+
+  /** Changes the draft for an AI; the piece chosen stays chosen when that gives it another name. */
+  const editFollowed = (next: (draft: Draft) => Draft) => {
+    const before = latest.current
+    const { added } = next(before)
+    edit(next)
+    setSelected(selected => (selected === null ? null : renamedTo(before.added, added, selected) ?? selected))
+  }
 
   /** The arms of the figure on the stage. */
   const arms = useRef<Arms & Posing & Boned | null>(null)
@@ -729,11 +737,11 @@ export function App({ host, desk, shown: onScreen, covered, switcher, agents, on
       }
     },
     change: (by, label, make) => {
-      log.as(by, label, () => flushSync(() => edit(make)))
+      log.as(by, label, () => flushSync(() => editFollowed(make)))
       byAgent(by.name, who => copy.aiDid(who, label))
     },
     back: (by, label, make) => {
-      log.as(by, label, () => flushSync(() => edit(make)), true)
+      log.as(by, label, () => flushSync(() => editFollowed(make)), true)
       byAgent(by.name, who => copy.aiTookBack(who, label))
     },
     made: async () => {
