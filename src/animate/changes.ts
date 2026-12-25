@@ -2,6 +2,7 @@
 
 import type { Film, Segment } from './document.ts'
 import { endOf } from './document.ts'
+import { loops } from './loop.ts'
 import { fadesOf } from './sample.ts'
 
 /** How far before its segment a change may be seen: what is asked for ahead, and the one before that passes into it. */
@@ -9,12 +10,16 @@ const BEFORE = 0.6
 /** The mouth takes over from the face so long before it is heard, its lead and shift with it. */
 const MOUTH_BEFORE = 1.3
 
+const hers = ({ row }: Segment) => row === 'her' || row === 'mouth'
+const touches = (before: Film, after: Film) => before.segments !== after.segments && JSON.stringify(before.segments.filter(hers)) !== JSON.stringify(after.segments.filter(hers))
+
 /** Since when (seconds) she moves otherwise in `after` than in `before`; Infinity for never. */
 export function changedFrom(before: Film, after: Film): number {
-  if (before.seed !== after.seed || before.mouthShift !== after.mouthShift) return 0
+  if (before.seed !== after.seed || before.mouthShift !== after.mouthShift || loops(before) !== loops(after)) return 0
   let from = before.seconds === after.seconds ? Infinity : Math.min(before.seconds, after.seconds)
+  // What is at the end of an action stays, or leads to its beginning; how long it is decides whether she breathes.
+  if (after.action && (from < Infinity || touches(before, after))) return 0
   if (before.segments === after.segments) return from
-  const hers = ({ row }: Segment) => row === 'her' || row === 'mouth'
   const was = new Map(before.segments.filter(hers).map(segment => [segment.id, segment]))
   const lanes = [before, after].map(film => film.segments.filter(hers))
   const see = (segment: Segment) => {

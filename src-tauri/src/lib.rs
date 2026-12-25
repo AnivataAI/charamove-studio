@@ -262,6 +262,11 @@ async fn cleanup_bundle_frames(library: Shared<'_>, session: String) -> Result<(
 }
 
 #[tauri::command]
+async fn export_frames(library: Shared<'_>, session: String, dir: PathBuf, name: String) -> Result<PathBuf, String> {
+    blocking(library.inner(), move |library| library.export_frames(&session, &dir, &name)).await
+}
+
+#[tauri::command]
 async fn export_engine_bundle(
     library: Shared<'_>,
     id: String,
@@ -453,6 +458,7 @@ pub fn run() {
             begin_bundle_frames,
             write_bundle_frame_file,
             cleanup_bundle_frames,
+            export_frames,
             export_engine_bundle,
             keep_package,
             films,

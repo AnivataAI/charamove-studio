@@ -6,6 +6,8 @@
 .film-area .preparing { top: auto; bottom: 16px; translate: -50%; }
 .stage:has(> .stage-foot) .preparing { bottom: 76px; }
 .film-canvas { display: block; border-radius: 4px; box-shadow: 0 0 0 1px var(--halo), 0 1px 3px var(--shade); }
+/* On nothing: squares that say so. */
+.film-canvas.clear { background: repeating-conic-gradient(var(--well) 0 25%, var(--panel) 0 50%) 0 0 / 20px 20px; }
 .film-canvas.hers { cursor: move; }
 /* Before there is a film to look at: whose it is, and then her voice. */
 .choose-her { display: flex; flex-direction: column; align-items: center; gap: 8px; max-height: 100%; min-height: 0; text-align: center; }
@@ -39,6 +41,12 @@
 .readings { display: flex; flex-direction: column; gap: 8px !important; max-height: 280px; overflow: auto; }
 .readings small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--dim); }
 .readings .input { height: 28px; padding: 0 8px; font-size: 13px; }
+
+/* The ready actions, group by group */
+.ready { display: flex; flex-direction: column; gap: 4px; }
+.ready + .ready { margin-top: 8px; }
+:lang(en) .ready > .moves:not(.plain):not(:has(.around)) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.ready > span { font-size: 12px; color: var(--dim); }
 
 /* What there is to change */
 .film-panel .panel-body { padding-top: 16px; }

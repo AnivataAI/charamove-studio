@@ -51,6 +51,13 @@ interface Line {
 /** One of her parts. */
 const partLine = (part: Part): Line => ({ key: part, name: words.rows[part], icon: PART_ICONS[part], holds: segment => segment.part === part })
 
+/** What is heard and what stands behind her: an action has none. */
+const FILM_LINES: readonly Line[] = [
+  { key: 'voice', name: words.rows.voice, icon: 'voice', holds: ({ kind }) => kind === 'voice', tall: true },
+  { key: 'backing', name: words.rows.backing, icon: 'music', holds: ({ kind }) => kind === 'backing', tall: true },
+  { key: 'backdrop', name: words.rows.backdrop, icon: 'picture', holds: ({ row }) => row === 'backdrop' },
+]
+
 const clock = (time: number, fine: boolean) => {
   const minutes = Math.floor(time / 60)
   const seconds = time - minutes * 60
@@ -94,11 +101,9 @@ export function Timeline({ bench, state, film, chosen, onChoose, onError, empty 
     return [
       ...hers,
       { key: 'mouth', name: words.rows.mouth, icon: 'mouth', holds: ({ row }) => row === 'mouth' },
-      { key: 'voice', name: words.rows.voice, icon: 'voice', holds: ({ kind }) => kind === 'voice', tall: true },
-      { key: 'backing', name: words.rows.backing, icon: 'music', holds: ({ kind }) => kind === 'backing', tall: true },
-      { key: 'backdrop', name: words.rows.backdrop, icon: 'picture', holds: ({ row }) => row === 'backdrop' },
+      ...(film.action ? [] : FILM_LINES),
     ]
-  }, [film.segments])
+  }, [film.segments, film.action])
 
   const see = useCallback(() => {
     const element = box.current
@@ -247,7 +252,7 @@ export function Timeline({ bench, state, film, chosen, onChoose, onError, empty 
         <div>
           <IconButton icon="toStart" name={words.toStart} tipAt="start" onClick={() => bench.seek(0)} />
           <IconButton icon={state.playing ? 'pause' : 'play'} name={state.playing ? words.pause : words.play} command="play" tipAt="start" onClick={() => { if (state.playing) bench.pause(); else bench.play().catch(onError) }} />
-          <span className="time"><span ref={readout}>0:00.00</span><i>/ {clock(film.seconds, false)}</i></span>
+          <span className="time"><span ref={readout}>0:00.00</span><i>/ {clock(film.seconds, film.action !== undefined)}</i></span>
         </div>
         <div>
           <IconButton icon="less" name={words.zoomOut} disabled={zoom === null} onClick={() => zoomTo(scale / 1.6, view.width / 2)} />

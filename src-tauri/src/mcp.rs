@@ -301,16 +301,21 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn what_a_page_left_unanswered_is_told_when_it_is_gone() {
         let dir = tempfile::tempdir().unwrap();
-        let (bridge, _) = studio(dir.path(), |_, _| {});
+        let come = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let (bridge, _) = studio(dir.path(), {
+            let come = Arc::clone(&come);
+            move |_, _| _ = come.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+        });
         bridge.page_ready();
         until(|| place(dir.path()).exists()).await;
         let relay = Arc::new(Relay::new(dir.path(), never));
-        for (gone, code) in [("page", "busy"), ("cut", "off")] {
+        for (nth, (gone, code)) in [("page", "busy"), ("cut", "off")].into_iter().enumerate() {
             let asked = tokio::spawn({
                 let relay = Arc::clone(&relay);
                 async move { relay.call("AI", "look", json!({})).await }
             });
-            tokio::time::sleep(Duration::from_millis(200)).await;
+            // The page has it, however slow this computer is just now.
+            until(|| come.load(std::sync::atomic::Ordering::SeqCst) > nth).await;
             if gone == "page" { bridge.page_ready() } else { drop(bridge.cut(true)) }
             assert_eq!(asked.await.unwrap()["code"], code);
         }
@@ -327,7 +332,7 @@ mod tests {
     fn the_tools_are_whole_and_say_what_they_do() {
         let Offered { instructions, tools } = offered();
         assert!(instructions.len() < 4000);
-        assert_eq!(tools.len(), 15);
+        assert_eq!(tools.len(), 16);
         for tool in &tools {
             let hints = tool.annotations.as_ref().unwrap();
             // Left out, each of these is taken for the worst.

@@ -1,0 +1,118 @@
+// What may be wrong with a film, measured on her as she moves: a part that jumps, a pose held too long
+// while she talks, a mouth that does not go with the voice, a loop whose ends do not meet. It is told
+// of and nothing is changed; whether it matters is for whoever looks.
+
+import type { Film, Part, Segment } from './document.ts'
+import { endOf } from './document.ts'
+
+/** Her controls at one moment, as she stands. */
+export interface Stood { time: number, driver: Readonly<Record<string, unknown>> }
+
+export interface Found {
+  what: 'jump' | 'stiff' | 'mouth_shut' | 'mouth_moves' | 'seam'
+  from: number
+  to: number
+  part?: Part | 'mouth'
+  /** The segments it is about. */
+  segments?: string[]
+  how: string
+}
+
+/** What a part is seen by, and how fast (its whole way a second) it goes at most when it is moved as people move. */
+const MOVED: readonly [Part, readonly string[], number][] = [
+  ['head', ['headYaw', 'headPitch', 'headRoll'], 7],
+  ['body', ['bodyLean', 'bodyPitch', 'bodyLift'], 5],
+]
+/** Two such within this long (s) are one. */
+const NEAR = 0.25
+/** She has done nothing for long after so many seconds; what is less than so much is not seen. */
+const HELD = 8
+const SEEN = 0.08
+/** The voice is heard over the first share of its loudest and not under the second; it is so long before it matters. */
+const [HEARD, SILENT] = [0.3, 0.04]
+const OFF = 0.45
+/** How far the mouth is open when it is seen to be, and when it is as good as shut. */
+const [OPEN, SHUT] = [0.12, 0.03]
+
+const round = (value: number) => Math.round(value * 100) / 100
+const valueOf = ({ driver }: Stood, name: string) => (typeof driver[name] === 'number' ? driver[name] as number : 0)
+
+const about = (film: Film, part: Part, from: number, to: number): string[] => film.segments
+  .filter((segment: Segment) => segment.part === part && segment.start <= to + 0.1 && endOf(segment) >= from - 0.5).map(({ id }) => id)
+
+/** Where she goes faster than anyone does. */
+export function jumps(film: Film, stood: readonly Stood[]): Found[] {
+  const found: Found[] = []
+  for (const [part, names, most] of MOVED) {
+    for (let index = 1; index < stood.length; index += 1) {
+      const [before, now] = [stood[index - 1], stood[index]]
+      const fast = Math.hypot(...names.map(name => valueOf(now, name) - valueOf(before, name))) / (now.time - before.time)
+      if (fast <= most) continue
+      const last = found.at(-1)
+      if (last?.part === part && before.time - last.to < NEAR) last.to = now.time
+      else found.push({ what: 'jump', part, from: before.time, to: now.time, how: `The ${part} moves too fast here. Give the segment a longer fadeIn or fadeOut, or a smaller amount, or leave more time between the two.` })
+    }
+  }
+  return found.map(each => ({ ...each, from: round(each.from), to: round(each.to), segments: about(film, each.part as Part, each.from, each.to) }))
+}
+
+/** Runs of moments where `is` holds, `least` seconds long or more. */
+function runsOf(stood: readonly Stood[], least: number, is: (at: Stood, index: number) => boolean): [number, number][] {
+  const runs: [number, number][] = []
+  let from: number | null = null
+  for (const [index, at] of stood.entries()) {
+    if (is(at, index)) from ??= at.time
+    else if (from !== null) {
+      if (at.time - from >= least) runs.push([from, at.time])
+      from = null
+    }
+  }
+  if (from !== null && stood.at(-1)!.time - from >= least) runs.push([from, stood.at(-1)!.time])
+  return runs
+}
+
+/** Where she does nothing for long while she is heard: her own sway goes on, and is not enough. `loud`: the voice at a time, 0 to 1. */
+export function stiff(film: Film, from: number, to: number, loud: (time: number) => number): Found[] {
+  // A nod goes on all along; else it is the going there and back that is seen.
+  const seen = film.segments.filter(({ part, amount }) => (part === 'head' || part === 'body' || part === 'gesture') && amount >= SEEN)
+    .flatMap(segment => (['nod', 'shake', 'sway', 'wave'].includes(segment.kind) ? [[segment.start, endOf(segment)]] : [segment.start, endOf(segment)].map(at => [at, at])))
+    .filter(([start, end]) => end > from && start < to).sort((a, b) => a[0] - b[0])
+  const found: Found[] = []
+  let last = from
+  for (const [start, end] of [...seen, [to, to]]) {
+    const times = Array.from({ length: Math.max(0, Math.ceil((start - last) * 10)) }, (_, index) => last + index / 10)
+    if (start - last >= HELD && times.filter(time => loud(time) > HEARD).length > times.length / 4) {
+      found.push({ what: 'stiff', from: round(last), to: round(start), how: 'She does nothing here for long while she is heard. A small nod or a slow lean would do.' })
+    }
+    last = Math.max(last, end)
+  }
+  return found
+}
+
+/** Where she is heard with her mouth shut, and where it is open with nothing heard. */
+export function mouthAgainst(stood: readonly Stood[], loud: (time: number) => number): Found[] {
+  const loudest = Math.max(...stood.map(({ time }) => loud(time)))
+  if (!(loudest > 0)) return []
+  const heard = stood.map(({ time }) => loud(time) / loudest)
+  const open = (at: Stood) => valueOf(at, 'jaw')
+  return [
+    ...runsOf(stood, OFF, (at, index) => heard[index] > HEARD && open(at) < SHUT).map(([from, to]): Found => ({ what: 'mouth_shut', part: 'mouth', from: round(from), to: round(to), how: 'The voice is heard and the mouth stays shut. Look whether the words are all there and read right (read_as), then fit_mouth from and to here.' })),
+    ...runsOf(stood, OFF, (at, index) => heard[index] < SILENT && open(at) > OPEN).map(([from, to]): Found => ({ what: 'mouth_moves', part: 'mouth', from: round(from), to: round(to), how: 'The mouth is open and nothing is heard. Take away the shapes here, or fit_mouth from and to here.' })),
+  ].sort((a, b) => a.from - b.from)
+}
+
+/** How unlike two pictures are: the share of their pixels that are seen to differ. */
+export function unlike(a: Uint8ClampedArray, b: Uint8ClampedArray): number {
+  let [other, all] = [0, 0]
+  for (let at = 0; at < a.length; at += 4) {
+    if (a[at + 3] === 0 && b[at + 3] === 0) continue
+    all += 1
+    if (Math.max(Math.abs(a[at] - b[at]), Math.abs(a[at + 1] - b[at + 1]), Math.abs(a[at + 2] - b[at + 2]), Math.abs(a[at + 3] - b[at + 3])) > 24) other += 1
+  }
+  return all === 0 ? 0 : other / all
+}
+
+/** A loop's ends do not meet when its beginning is further from what follows its end than any frame from the next. */
+export function seam(film: Film, apart: number, most: number): Found[] {
+  return apart > Math.max(0.002, most) ? [{ what: 'seam', from: film.seconds, to: film.seconds, how: 'The loop’s end does not lead to its beginning. Move what begins or ends near there further in.' }] : []
+}

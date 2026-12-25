@@ -5,7 +5,11 @@ import type { Bench } from './bench.ts'
 import type { Film } from './document.ts'
 import type { Sounds } from './sounds.ts'
 import { breathe } from '../breathe.ts'
+import type { Found, Stood } from './checking.ts'
+import { jumps, mouthAgainst, seam, stiff, unlike } from './checking.ts'
 import { compose, placeOf } from './compose.ts'
+import { framesOf } from './exportFrames.ts'
+import { loops } from './loop.ts'
 import { endOf } from './document.ts'
 import { FigureRun } from './figureRun.ts'
 import { momentOf } from './sample.ts'
@@ -27,6 +31,8 @@ const MOST_BYTES = 600_000
 /** How long (ms) her figure is kept for the next look. */
 const KEPT = 120_000
 const STRIP = 38
+/** How high (px) she is drawn to be checked. */
+const CHECKED = 384
 export const GAP = 6
 
 export function toldOf(film: Film, sounds: Sounds, time: number): Told {
@@ -90,18 +96,8 @@ export class Looker {
   }
 
   private async draw(bench: Bench, { times, view, size }: { times: readonly number[], view: View, size: number }) {
-    if (this.leaving !== null) clearTimeout(this.leaving)
-    await Promise.all([bench.loaded(), bench.loadMedia()])
-    const { film } = bench
-    const { her } = bench.state
-    if (!film) throw new Error('no-film')
-    if (film.figure && !her) throw new Error('figure-not-ready')
+    const { film, run } = await this.ready(bench)
     try {
-      if (this.run?.package !== her?.package) {
-        this.drop()
-        if (her) this.run = { package: her.package, run: await FigureRun.make(her.manifest, her.atlasUrl) }
-      }
-      const run = this.run?.run ?? null
       const region = regionOf(film, view, run)
       const aspect = region.width / region.height
       const across = acrossOf(times.length, aspect)
@@ -119,7 +115,7 @@ export class Looker {
       const whole = document.createElement('canvas')
       whole.width = Math.max(1, Math.round(film.frame.width * scale))
       whole.height = Math.max(1, Math.round(film.frame.height * scale))
-      const into = whole.getContext('2d', { alpha: false })!
+      const into = whole.getContext('2d', { alpha: film.action !== undefined })!
       if (run) {
         run.fit(film.stand.size * whole.height)
         run.setFilm(film)
@@ -131,6 +127,11 @@ export class Looker {
         if (bench.film?.id !== film.id) throw new Error('film-changed')
         compose(into, film, time, run?.canvas ?? null, bench.pictures)
         const [x, y] = [index % across * (width + GAP), Math.floor(index / across) * (height + strip + GAP)]
+        if (film.action) {
+          // On nothing, dark hair and light would be lost against the sheet.
+          context.fillStyle = '#84868c'
+          context.fillRect(x, y, width, height)
+        }
         context.drawImage(whole, region.x * scale, region.y * scale, region.width * scale, region.height * scale, x, y, width, height)
         const told = toldOf(film, bench.sounds, time)
         moments.push(told)
@@ -140,6 +141,69 @@ export class Looker {
     } finally {
       this.leaving = setTimeout(() => this.drop(), KEPT)
     }
+  }
+
+  /** Goes through the film from `from` to `to`, and tells what may be wrong there. Takes a while for a long one. */
+  check(bench: Bench, ask: { from: number, to: number, signal?: AbortSignal }): Promise<Found[]> {
+    const check = this.last.then(() => this.measure(bench, ask))
+    this.last = check.catch(() => {})
+    return check
+  }
+
+  private async measure(bench: Bench, { from, to, signal }: { from: number, to: number, signal?: AbortSignal }): Promise<Found[]> {
+    const { film, run } = await this.ready(bench)
+    if (!run) throw new Error('no-figure')
+    try {
+      run.fit(CHECKED)
+      run.setFilm(film)
+      const small = new OffscreenCanvas(run.canvas.width, run.canvas.height).getContext('2d', { willReadFrequently: true })!
+      const pixels = () => {
+        small.clearRect(0, 0, small.canvas.width, small.canvas.height)
+        small.drawImage(run.canvas, 0, 0)
+        return small.getImageData(0, 0, small.canvas.width, small.canvas.height).data
+      }
+      const at = async (time: number) => {
+        while (!run.go(time, 12)) await breathe()
+        if (signal?.aborted) throw new Error('cut')
+        if (bench.film?.id !== film.id) throw new Error('film-changed')
+      }
+      const stood: Stood[] = []
+      for (let time = from; time < to; time += 1 / 30) {
+        await at(time)
+        stood.push({ time, driver: run.driver })
+        if (stood.length % 30 === 0) await breathe()
+      }
+      const loud = (time: number) => toldOf(film, bench.sounds, time).voice
+      const found = [...jumps(film, stood), ...stiff(film, from, to, loud), ...mouthAgainst(stood, loud)]
+      if (loops(film) && from === 0 && to >= film.seconds) {
+        // Its first pictures and its last, as they are exported.
+        const count = framesOf(film)
+        const seen: Uint8ClampedArray[] = []
+        for (const frame of [0, 1, count - 2, count - 1]) {
+          await at(frame / film.frame.fps)
+          seen.push(pixels())
+        }
+        found.push(...seam(film, unlike(seen[3], seen[0]), 1.5 * Math.max(unlike(seen[0], seen[1]), unlike(seen[2], seen[3]))))
+      }
+      return found
+    } finally {
+      this.leaving = setTimeout(() => this.drop(), KEPT)
+    }
+  }
+
+  /** The film that is open, and a figure of its own to move through it. */
+  private async ready(bench: Bench): Promise<{ film: Film, run: FigureRun | null }> {
+    if (this.leaving !== null) clearTimeout(this.leaving)
+    await Promise.all([bench.loaded(), bench.loadMedia()])
+    const { film } = bench
+    const { her } = bench.state
+    if (!film) throw new Error('no-film')
+    if (film.figure && !her) throw new Error('figure-not-ready')
+    if (this.run?.package !== her?.package) {
+      this.drop()
+      if (her) this.run = { package: her.package, run: await FigureRun.make(her.manifest, her.atlasUrl) }
+    }
+    return { film, run: this.run?.run ?? null }
   }
 
   private drop() {

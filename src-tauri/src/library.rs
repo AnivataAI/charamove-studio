@@ -656,6 +656,31 @@ impl Library {
         }
     }
 
+    /// Puts the sequence frames of `session`, with their index, into a new folder `name` in `dir`. Never into one there.
+    pub fn export_frames(&self, session: &str, dir: &Path, name: &str) -> Result<PathBuf, String> {
+        let staged = self.bundle_frames_dir(session)?;
+        let _cleanup = RemoveDirOnDrop(Some(staged.clone()));
+        if !staged.join("index.json").is_file() {
+            return Err("the frames have no index".into());
+        }
+        let root = safe_name(name);
+        let mut n = 1;
+        let target = loop {
+            let target = dir.join(if n == 1 { root.clone() } else { format!("{root} {n}") });
+            // Made here, so that no other can take the name meanwhile.
+            match fs::create_dir(&target) {
+                Ok(()) => break target,
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists && n < 1000 => n += 1,
+                Err(error) => return Err(error.to_string()),
+            }
+        };
+        move_into(&staged, &target).map_err(|error| {
+            let _ = fs::remove_dir_all(&target);
+            error.to_string()
+        })?;
+        Ok(target)
+    }
+
     /// Exports package `id` as a game-engine bundle (`myriad-figure-export`), either as a folder or a zip,
     /// optionally including sequence frames from `frames_session`. Never overwrites an existing folder or zip.
     pub fn export_bundle(
@@ -896,6 +921,24 @@ fn safe_stage_path(rel: &str) -> Result<&str, String> {
                 && part.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_' | b'.'))
         });
     if valid { Ok(rel) } else { Err(format!("invalid frame path: {rel}")) }
+}
+
+/// Moves what is in `from` into `to`; copied where they are on different disks.
+fn move_into(from: &Path, to: &Path) -> std::io::Result<()> {
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let (path, target) = (entry.path(), to.join(entry.file_name()));
+        if fs::rename(&path, &target).is_ok() {
+            continue;
+        }
+        if entry.file_type()?.is_dir() {
+            fs::create_dir(&target)?;
+            move_into(&path, &target)?;
+        } else {
+            fs::copy(&path, &target)?;
+        }
+    }
+    Ok(())
 }
 
 struct RemoveDirOnDrop(Option<PathBuf>);
@@ -1469,6 +1512,20 @@ pub(crate) mod tests {
         let dir3 = library.export_bundle(figure.current(), &dest, "Mira / with frames", false, Some(&session)).unwrap();
         assert!(dir3.join("frames/index.json").is_file() && dir3.join("frames/idle/0000.png").is_file());
         assert!(!library.bundle_frames_dir(&session).unwrap().exists(), "staging dir is cleaned up");
+
+        // By themselves: a folder of them, never one that is there.
+        for expected in ["Talk", "Talk 2"] {
+            let session = library.begin_bundle_frames().unwrap();
+            library.write_bundle_frame_file(&session, "idle/0000.png", &frame_png).unwrap();
+            assert!(library.export_frames(&session, &home.path().join("nowhere"), "Talk").is_err());
+            let session = library.begin_bundle_frames().unwrap();
+            library.write_bundle_frame_file(&session, "idle/0000.png", &frame_png).unwrap();
+            library.write_bundle_frame_file(&session, "index.json", &index).unwrap();
+            let out = library.export_frames(&session, &dest, "Talk").unwrap();
+            assert_eq!(out, dest.join(expected));
+            assert_eq!(Frames::read_dir(&out).unwrap().files.len(), 1);
+            assert!(!library.bundle_frames_dir(&session).unwrap().exists());
+        }
 
         // Error with active staging session still removes staging dir and leaves destination clean.
         let failing_session = library.begin_bundle_frames().unwrap();

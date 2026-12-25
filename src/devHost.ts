@@ -22,10 +22,11 @@ const made = new Map<string, Blob>()
 const told = new Map<string, Partial<Figure>>()
 
 /** Films and what was taken in for them, for as long as the page is open. */
-const films = new Map<string, { film: { id: string, name: string }, changed: number }>()
+const films = new Map<string, { film: { id: string, name: string, action?: unknown }, changed: number }>()
 const media = new Map<string, ArrayBuffer>()
 const asked = new Map<number, (answer: AgentAnswer) => void>()
 let agents: AgentsPresent = { clients: [], cut: false }
+let frames = new Map<string, Blob>()
 let file: { name: string, pieces: [number, Uint8Array][] } = { name: '', pieces: [] }
 
 async function picture(hash: string): Promise<Blob> {
@@ -67,9 +68,17 @@ export const devHost: StudioHost = {
   siteFigures: standIn,
   siteOpen: async key => (await standIn()).figures.find(figure => figure.key === key)!,
   exportPackage: async () => { throw new Error('needs the desktop app') },
-  beginBundleFrames: async () => { throw new Error('needs the desktop app') },
-  writeBundleFrameFile: async () => { throw new Error('needs the desktop app') },
-  cleanupBundleFrames: async () => { throw new Error('needs the desktop app') },
+  // Written in memory, to be looked at as those made last.
+  beginBundleFrames: async () => {
+    frames = new Map()
+    return 'frames'
+  },
+  writeBundleFrameFile: async (_session, path, bytes) => { frames.set(path, new Blob([bytes.slice()])) },
+  cleanupBundleFrames: async () => { frames = new Map() },
+  exportFrames: async (_session, dir, name) => {
+    ;(globalThis as { madeFrames?: Map<string, Blob> }).madeFrames = frames
+    return `${dir}/${name}`
+  },
   exportEngineBundle: async () => { throw new Error('needs the desktop app') },
   exportPicture: async () => { throw new Error('needs the desktop app') },
   layGround: async () => { throw new Error('needs the desktop app') },
@@ -94,7 +103,7 @@ export const devHost: StudioHost = {
     context.drawImage(bitmap, 0, 0)
     return { width: bitmap.width, height: bitmap.height, pixels: context.getImageData(0, 0, bitmap.width, bitmap.height).data }
   },
-  films: async () => [...films.values()].map(({ film, changed }) => ({ id: film.id, name: film.name, changed })).sort((a, b) => b.changed - a.changed),
+  films: async () => [...films.values()].map(({ film, changed }) => ({ id: film.id, name: film.name, changed, action: film.action !== undefined })).sort((a, b) => b.changed - a.changed),
   readFilm: async id => JSON.parse(JSON.stringify(films.get(id)?.film)),
   writeFilm: async film => { films.set(film.id, { film: JSON.parse(JSON.stringify(film)), changed: Date.now() }) },
   // A URL here, where the desktop has a path.

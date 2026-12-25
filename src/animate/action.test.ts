@@ -1,0 +1,151 @@
+import type { Stood } from './checking.ts'
+import type { Film, Segment } from './document.ts'
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { jumps, mouthAgainst, seam, stiff, unlike } from './checking.ts'
+import { changedFrom } from './changes.ts'
+import { done } from './commands.ts'
+import { BREATH, inBreaths, isClip, newFilm, readFilm } from './document.ts'
+import { framesOf } from './exportFrames.ts'
+import { around, once } from './loop.ts'
+import { frameOf, GROUPS, READY_ACTIONS, WHOLE } from './readyActions.ts'
+import { beginFrom, nextBy, startFor, stepOf } from './runUp.ts'
+import { blinksIn, momentOf } from './sample.ts'
+
+let ids = 0
+const seg = (over: Partial<Segment>): Segment => ({ id: `t${++ids}`, row: 'her', part: 'head', kind: 'turn-left', start: 1, duration: 1, amount: 1, source: 'hand', ...over })
+const action = (loop: boolean, seconds: number, ...segments: Segment[]): Film => ({ ...newFilm('f', 'f'), stand: WHOLE, action: { clip: 'talk', loop }, seconds, segments })
+const from = (clip: string): Film => {
+  const ready = READY_ACTIONS.find(each => each.clip === clip)!
+  return done(action(ready.loop, ready.seconds), ready.segments.map(segment => ({ do: 'add', segment })), 'auto')
+}
+const at = (film: Film, time: number) => momentOf(film, time).driver as unknown as Record<string, number>
+const alike = (a: Record<string, unknown>, b: Record<string, unknown>, how: string) => {
+  for (const name of Object.keys(a)) {
+    if (typeof a[name] === 'number') assert.ok(Math.abs((a[name] as number) - (b[name] as number)) < 1e-6, `${how}: ${name} ${a[name]} is not ${b[name]}`)
+    else assert.deepEqual(a[name], b[name], `${how}: ${name}`)
+  }
+}
+
+test('a loop is the same each time round, in what goes over its end too', () => {
+  const over = action(true, inBreaths(BREATH), seg({ start: 2.9, duration: 1 }), seg({ row: 'mouth', part: undefined, kind: 'a', start: 3.3, duration: 0.3 }), seg({ part: 'face', kind: 'smile', start: 0, duration: 1, then: 'hold' }))
+  for (const film of [over, ...READY_ACTIONS.filter(({ loop }) => loop).map(({ clip }) => from(clip))]) {
+    for (let time = 0; time < film.seconds; time += 0.11) alike(at(film, time), at(film, time + film.seconds), `${film.action!.clip} at ${time}`)
+  }
+  // What goes over the end is there at the beginning.
+  assert.ok(at(over, 0.1).headYaw < -0.8)
+  assert.ok(at(over, 0.05).jaw > 0.1)
+  assert.equal(once(over, over.seconds + 0.5).toFixed(6), '0.500000')
+  assert.equal(around(over, 1, 1).length, 9)
+})
+
+test('she blinks once in a loop, away from its ends', () => {
+  const film = from('idle')
+  for (const seed of [1, 2, 3, 77, 60000]) {
+    const blinks = [...Array(341).keys()].slice(1).filter(index => blinksIn({ ...film, seed }, (index - 1) / 100, index / 100)).map(index => index / 100)
+    assert.equal(blinks.length, 1)
+    assert.ok(blinks[0] > 0.7 && blinks[0] < film.seconds - 0.7)
+    assert.ok(blinksIn({ ...film, seed }, blinks[0] + film.seconds - 0.02, blinks[0] + film.seconds))
+  }
+})
+
+test('one that ends begins at rest, and stays as it ends', () => {
+  const rest = at(action(false, 0.8), 0)
+  for (const { clip, loop, seconds, segments } of READY_ACTIONS) {
+    if (loop) continue
+    const film = from(clip)
+    alike(at(film, 0), rest, clip)
+    if (segments.length > 0 && clip !== 'blink') {
+      const [end, later] = [at(film, seconds - 1 / 30), at(film, seconds)]
+      assert.ok(Object.keys(rest).some(name => typeof rest[name] === 'number' && Math.abs(end[name] - rest[name]) > 0.3), `${clip} does nothing`)
+      for (const name of Object.keys(end)) if (typeof end[name] === 'number') assert.ok(Math.abs(end[name] - later[name]) < 0.08, `${clip} still goes at its end: ${name}`)
+    }
+  }
+})
+
+test('the ready ones: a name of its own that a game can take, and as an engine bundle names them', () => {
+  const clips = READY_ACTIONS.map(({ clip }) => clip)
+  assert.equal(new Set(clips).size, clips.length)
+  assert.ok(clips.every(isClip))
+  assert.ok(READY_ACTIONS.every(({ group }) => GROUPS.includes(group)))
+  for (const clip of ['idle', 'blink', 'mouth-a', 'mouth-o', 'smile', 'blush', 'look-n', 'look-se']) assert.ok(clips.includes(clip), clip)
+  // Read again as it was written.
+  const written = (film: Film) => JSON.parse(JSON.stringify(film))
+  for (const clip of clips) {
+    const { film, lost } = readFilm(written(from(clip)))!
+    assert.equal(lost, 0)
+    assert.deepEqual(written(film), written(from(clip)))
+  }
+})
+
+test('an action has no sound and no picture, and a film does not become one', () => {
+  const film = from('talk')
+  const refused = (steps: Parameters<typeof done>[1], of = film) => assert.throws(() => done(of, steps, 'hand'))
+  refused([{ do: 'add', segment: { row: 'sound', kind: 'voice', start: 0, duration: 1 } }])
+  refused([{ do: 'film', set: { action: { clip: 'Not This', loop: true } } }])
+  refused([{ do: 'film', set: { seconds: 2 } }])
+  refused([{ do: 'film', set: { action: { clip: 'talk', loop: true } } }], newFilm('g', 'g'))
+  assert.equal(done(film, [{ do: 'film', set: { seconds: inBreaths(7), action: { clip: 'talk-long', loop: true } } }], 'hand').seconds, 6.8)
+})
+
+test('whatever is changed of an action, all of it is drawn anew', () => {
+  const film = from('talk')
+  const [last] = film.segments.slice(-1)
+  assert.equal(changedFrom(film, done(film, [{ do: 'change', id: last.id, set: { amount: 0.9 } }], 'hand')), 0)
+})
+
+test('its pictures: even sizes, as many as its length has', () => {
+  assert.deepEqual(frameOf({ width: 1000, height: 1333 }, 768), { width: 768, height: 1024 })
+  assert.equal(framesOf({ seconds: 3.4, frame: { width: 1, height: 1, fps: 30, background: '#000000' } }), 102)
+})
+
+test('a loop is gone up to and round without beginning again', () => {
+  for (const film of [from('idle'), from('talk'), action(true, 6.8, seg({ part: 'gesture', kind: 'wave', side: 'R', start: 5.5, duration: 2 }), seg({ part: 'light', kind: 'warm', start: 1, duration: 2 }))]) {
+    const round = stepOf(film.seconds)
+    for (const wanted of [0, 7, round - 1]) {
+      const begun = startFor(film, wanted)
+      // From where she begins, a little at a time, she is there without another beginning.
+      for (let at = begun; at < wanted; at += 5) {
+        const next = nextBy(film, wanted, at, begun)
+        assert.equal(next, wanted)
+        assert.equal(beginFrom(film, next, at, begun), null)
+      }
+      // And round again from there.
+      const again = nextBy(film, wanted, wanted + 1, begun)
+      assert.equal(again, wanted + round)
+      assert.equal(beginFrom(film, again, wanted + 1, begun), null)
+    }
+  }
+})
+
+const stood = (seconds: number, of: (time: number) => Record<string, number>): Stood[] => Array.from({ length: Math.round(seconds * 30) }, (_, index) => ({ time: index / 30, driver: of(index / 30) }))
+
+test('checked: a jump, a stiff stretch, and a mouth that does not go with the voice', () => {
+  const film = action(false, 20, seg({ start: 4, duration: 1 }))
+  const [jump, ...others] = jumps(film, stood(8, time => ({ headYaw: time < 4 ? 0 : -1 })))
+  assert.equal(others.length, 0)
+  assert.deepEqual([jump.what, jump.part, jump.segments], ['jump', 'head', [film.segments[0].id]])
+  assert.ok(Math.abs(jump.from - 4) < 0.1)
+  assert.deepEqual(jumps(film, stood(8, time => ({ headYaw: Math.sin(time * 3) }))), [])
+
+  const loud = () => 1
+  assert.deepEqual(stiff(film, 0, 20, loud).map(({ from, to }) => [from, to]), [[5, 20]])
+  assert.deepEqual(stiff(film, 0, 12, loud), [])
+  assert.deepEqual(stiff(film, 0, 20, () => 0), [])
+  assert.deepEqual(stiff({ ...film, segments: [...film.segments, seg({ kind: 'nod', start: 6, duration: 12 })] }, 0, 20, loud), [])
+
+  const heard = (time: number) => (time < 3 ? 0.9 : 0)
+  assert.deepEqual(mouthAgainst(stood(6, () => ({ jaw: 0 })), heard).map(({ what }) => what), ['mouth_shut'])
+  assert.deepEqual(mouthAgainst(stood(6, () => ({ jaw: 0.5 })), heard).map(({ what }) => what), ['mouth_moves'])
+  assert.deepEqual(mouthAgainst(stood(6, time => ({ jaw: time < 3 ? 0.5 : 0 })), heard), [])
+  assert.deepEqual(mouthAgainst(stood(6, () => ({ jaw: 0.5 })), () => 0), [])
+})
+
+test('checked: the ends of a loop', () => {
+  const [plain, other] = [new Uint8ClampedArray(400).fill(200), new Uint8ClampedArray(400).fill(200)]
+  assert.equal(unlike(plain, other), 0)
+  other.fill(20, 0, 40)
+  assert.equal(unlike(plain, other), 0.1)
+  assert.equal(seam(from('idle'), 0.1, 0.02).length, 1)
+  assert.equal(seam(from('idle'), 0.01, 0.02).length, 0)
+})

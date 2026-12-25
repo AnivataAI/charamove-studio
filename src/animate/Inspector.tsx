@@ -11,13 +11,16 @@ import { Button, Field, IconButton, NumberInput, Segments, Slider } from '../con
 import { copy } from '../copy'
 import { Icon } from '../Icon'
 import { canGesture, handFor, LIGHTS } from '../looking'
+import { ActionSettings } from './ActionPanel'
 import { addedAt, seenAt, usual } from './adding'
 import { kindName, words } from './copy'
 import { endOf, KINDS, PARTS, SHORTEST } from './document'
 import { MOUTH_SHAPES } from './mouthShapes'
 import { MoveIcon } from './MoveIcon'
+import { loops } from './loop'
 import { roomFor } from './room'
 import { ARM_TIME, fadesOf, swings } from './sample'
+import { Seconds } from './Seconds'
 
 export const PART_ICONS: Record<Part, IconName> = { head: 'head', body: 'body', face: 'face', gaze: 'gaze', gesture: 'hand', light: 'light' }
 const SIZES: Record<string, IconName> = { '1920x1080': 'wide', '1080x1920': 'tall', '1080x1080': 'square' }
@@ -51,7 +54,7 @@ export function Inspector({ bench, state, film, chosen, onChoose, onError }: {
         : (
             <div className="panel-body">
               <Segments name={words.panel} value={tab} choices={[{ value: 'moves', name: words.moves }, { value: 'picture', name: words.film }]} onPick={setTab} />
-              {tab === 'moves' ? <Moves bench={bench} state={state} film={film} act={act} onChoose={onChoose} /> : <Picture film={film} act={act} />}
+              {tab === 'moves' ? <Moves bench={bench} state={state} film={film} act={act} onChoose={onChoose} /> : film.action ? <ActionSettings bench={bench} film={film} act={act} /> : <Picture film={film} act={act} />}
             </div>
           )}
     </aside>
@@ -82,7 +85,8 @@ function Moves({ bench, state, film, act, onChoose }: { bench: Bench, state: Ben
   const gestures = state.her?.gestures
   const drawn = !gestures || gestures.L.length + gestures.R.length > 0
   const parts = PARTS.filter(each => each !== 'gesture' || drawn)
-  const kinds = (KINDS[part] as readonly string[]).filter(kind => part !== 'gesture' || !gestures || gestures.L.includes(kind as never) || gestures.R.includes(kind as never))
+  // The wind does not come round again: a loop has none.
+  const kinds = (KINDS[part] as readonly string[]).filter(kind => !(kind === 'wind' && loops(film))).filter(kind => part !== 'gesture' || !gestures || gestures.L.includes(kind as never) || gestures.R.includes(kind as never))
   useEffect(() => { if (!drawn) setPart(part => (part === 'gesture' ? 'head' : part)) }, [drawn])
   const add = (kind: string) => {
     const side = part === 'gesture' && gestures ? handFor(gestures, kind as never, 'R') : null
@@ -105,39 +109,6 @@ function Moves({ bench, state, film, act, onChoose }: { bench: Bench, state: Ben
       </div>
       <Kinds part={part} kinds={kinds} disabled={!film.figure} onPick={add} />
     </Field>
-  )
-}
-
-/** A time: what is typed is taken with Return or once it is left, not figure by figure; the arrows change it at once. */
-function Seconds({ name, value, min, max, onChange }: { name: string, value: number, min: number, max: number, onChange: (value: number) => void }) {
-  const [typed, setTyped] = useState<string | null>(null)
-  const take = (next: number) => {
-    setTyped(null)
-    const to = Math.min(max, Math.max(min, Math.round(next * 1000) / 1000))
-    if (Number.isFinite(to) && to !== value) onChange(to)
-  }
-  return (
-    <label className="axis seconds">
-      <span>{name}</span>
-      <input
-        type="number"
-        className="input"
-        value={typed ?? value.toFixed(2)}
-        min={min}
-        max={max}
-        step={0.05}
-        onChange={event => setTyped(event.target.value)}
-        onBlur={event => { if (typed !== null) take(event.target.valueAsNumber) }}
-        onKeyDown={event => {
-          const way = event.key === 'ArrowUp' ? 0.05 : event.key === 'ArrowDown' ? -0.05 : 0
-          if (event.key !== 'Enter' && way === 0) return
-          event.preventDefault()
-          const now = typed === null ? value : event.currentTarget.valueAsNumber
-          take((Number.isNaN(now) ? value : now) + way)
-        }}
-      />
-      <i>{words.to}</i>
-    </label>
   )
 }
 
@@ -214,7 +185,7 @@ function Chosen({ bench, state, film, segment, act, onChoose }: { bench: Bench, 
         <div>
           {(part || row === 'mouth') && <Icon name={part ? PART_ICONS[part] : 'mouth'} size={18} />}
           <h2 title={file?.name}>{file?.name ?? `${words.rows[part ?? row] ?? ''} · ${nameOf(part, kind)}`}</h2>
-          {(row === 'her' || row === 'mouth') && segment.source === 'auto' && <IconButton icon={free ? 'unlock' : 'lock'} name={free ? words.free : words.locked} onClick={() => act([{ do: 'change', id: segment.id, set: { locked: free } }], 'lock')} />}
+          {(row === 'her' || row === 'mouth') && segment.source === 'auto' && !film.action && <IconButton icon={free ? 'unlock' : 'lock'} name={free ? words.free : words.locked} onClick={() => act([{ do: 'change', id: segment.id, set: { locked: free } }], 'lock')} />}
           <IconButton icon="close" name={copy.close} command="leave" onClick={() => onChoose(null)} />
         </div>
       </header>

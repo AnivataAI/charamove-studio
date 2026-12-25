@@ -2,7 +2,7 @@
 // steps, a batch of them is done whole or not at all, and is one step to undo.
 
 import type { Film, Media, Segment, Source, Words } from './document.ts'
-import { endOf, LONGEST, MOST_SEGMENTS, newId, SHORTEST, wrongWith } from './document.ts'
+import { endOf, FRAME_RATES, LONGEST, MOST_SEGMENTS, newId, SHORTEST, wrongAction, wrongWith } from './document.ts'
 
 /** A segment as one asks for it: what is left out is as usual. */
 export type Asked = Omit<Segment, 'id' | 'source' | 'amount'> & { id?: string, amount?: number }
@@ -12,7 +12,7 @@ export type Step =
   | { do: 'change', id: string, set: Partial<Omit<Segment, 'id' | 'source'>> }
   | { do: 'remove', id: string }
   | { do: 'split', id: string, at: number }
-  | { do: 'film', set: Partial<Pick<Film, 'name' | 'seconds' | 'frame' | 'seed' | 'figure' | 'stand' | 'mouthShift' | 'draft'>> & { words?: Words | null } }
+  | { do: 'film', set: Partial<Pick<Film, 'name' | 'seconds' | 'frame' | 'seed' | 'figure' | 'stand' | 'mouthShift' | 'draft' | 'action'>> & { words?: Words | null } }
   | { do: 'media', id: string, media: Media | null }
   /** All unlocked segments of a source on these rows, replaced by others: a first draft made again. */
   | { do: 'redo', rows: readonly string[], segments: readonly Asked[], from?: number, to?: number }
@@ -83,11 +83,14 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       const { words, ...set } = step.set
       if (set.seconds !== undefined && !(set.seconds >= SHORTEST && set.seconds <= LONGEST)) throw new Refused(at, `seconds must be ${SHORTEST} to ${LONGEST}`)
       if (set.mouthShift !== undefined && !(Math.abs(set.mouthShift) <= 0.12)) throw new Refused(at, 'mouthShift must be −0.12 to 0.12 seconds')
-      if (set.frame && !(set.frame.width % 2 === 0 && set.frame.height % 2 === 0 && set.frame.width >= 16 && set.frame.height >= 16 && set.frame.width <= 3840 && set.frame.height <= 3840 && [24, 25, 30, 60].includes(set.frame.fps) && /^#[0-9a-f]{6}$/i.test(set.frame.background))) throw new Refused(at, 'frame must be even sizes of 16 to 3840, 24, 25, 30 or 60 fps, and a #rrggbb background')
+      if (set.frame && !(set.frame.width % 2 === 0 && set.frame.height % 2 === 0 && set.frame.width >= 16 && set.frame.height >= 16 && set.frame.width <= 3840 && set.frame.height <= 3840 && FRAME_RATES.includes(set.frame.fps) && /^#[0-9a-f]{6}$/i.test(set.frame.background))) throw new Refused(at, `frame must be even sizes of 16 to 3840, ${FRAME_RATES.join(', ')} fps, and a #rrggbb background`)
       if (set.stand && !(set.stand.x >= -1 && set.stand.x <= 2 && set.stand.y >= 0 && set.stand.y <= 3 && set.stand.size >= 0.1 && set.stand.size <= 5)) throw new Refused(at, 'stand must be x −1 to 2, y 0 to 3, size 0.1 to 5')
       if (set.draft && !(set.draft.lively >= 0 && set.draft.lively <= 2 && Number.isInteger(set.draft.take))) throw new Refused(at, 'draft must be lively 0 to 2 and take a whole number')
       if (set.name !== undefined && (typeof set.name !== 'string' || set.name.length > 200)) throw new Refused(at, 'name must be up to 200 letters')
+      if ('action' in set && !(set.action && next.action)) throw new Refused(at, next.action ? 'an action stays one' : 'a film is an action from its beginning or never')
       next = { ...next, ...set, ...(words === undefined ? {} : { words: words ?? undefined }) }
+      const wrong = wrongAction(next)
+      if (wrong) throw new Refused(at, wrong)
     } else if (step.do === 'media') {
       if (step.media === null && segments.some(segment => segment?.media === step.id)) throw new Refused(at, `${step.id} is still on the timeline`)
       const { [step.id]: _, ...others } = next.media
