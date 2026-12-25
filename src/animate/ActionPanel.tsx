@@ -11,7 +11,7 @@ import { Field, Segments, Slider } from '../controls'
 import { Icon } from '../Icon'
 import { Sheet } from '../Sheet'
 import { kindName, words } from './copy'
-import { BREATH, inBreaths, isClip, LONGEST_ACTION } from './document'
+import { BREATH, inBreaths, isClip, LONGEST_ACTION, wrongAction } from './document'
 import { framesOf } from './exportFrames'
 import { MoveIcon } from './MoveIcon'
 import { frameOf, GROUPS, READY_ACTIONS, readyAction, WIDTHS } from './readyActions'
@@ -70,6 +70,7 @@ function Along({ bench, film, onSet, onClose }: { bench: Bench, film: Film, onSe
   return (
     <Sheet title={words.along} onClose={onClose}>
       <div className="along">
+        <p className="hint">{words.alongHow}</p>
         {own !== null && own.length > 0 && (
           <div className="ready">
             <span>{words.ownActions}</span>
@@ -143,13 +144,12 @@ export function ActionSettings({ bench, film, act }: { bench: Bench, film: Film,
     () => (film.action!.sheet ? fitting(film.frame, [{ count: Math.max(framesOf(film), longest), box: bench.room(film) }]).width : film.frame.width),
     [bench, film, longest, bench.state.her],
   )
-  /** How often a second it was before it was made a sheet, and what that made of it. */
-  const before = useRef<{ id: string, fps: number, made: number } | null>(null)
   const writeAs = (sheet: boolean) => {
     if (sheet === (action.sheet ?? false)) return
-    const was = before.current
-    const fps = sheet ? rateFor(bench.room(film), film.seconds, RATES, frame.fps) : was?.id === film.id && was.made === frame.fps ? was.fps : frame.fps
-    before.current = sheet ? { id: film.id, fps: frame.fps, made: fps } : null
+    const was = bench.wasFrames
+    const back = was?.id === film.id && was.made === frame.fps && !wrongAction({ ...film, frame: { ...frame, fps: was.fps } }) ? was.fps : frame.fps
+    const fps = sheet ? rateFor(bench.room(film), film.seconds, RATES, frame.fps) : back
+    bench.wasFrames = sheet ? { id: film.id, fps: frame.fps, made: fps } : null
     set({ action: { ...action, sheet }, ...(fps === frame.fps ? {} : { frame: { ...frame, fps } }) }, 'sheet')
   }
   return (

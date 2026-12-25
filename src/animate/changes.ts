@@ -17,6 +17,8 @@ const touches = (before: Film, after: Film) => before.segments !== after.segment
 export function changedFrom(before: Film, after: Film): number {
   if (before.seed !== after.seed || before.mouthShift !== after.mouthShift || loops(before) !== loops(after)) return 0
   let from = before.seconds === after.seconds ? Infinity : Math.min(before.seconds, after.seconds)
+  // Its blinks are where a frame sees them.
+  if (after.action && before.frame.fps !== after.frame.fps) return 0
   // What is at the end of an action stays, or leads to its beginning; how long it is decides whether she breathes.
   if (after.action && (from < Infinity || touches(before, after))) return 0
   if (before.segments === after.segments) return from

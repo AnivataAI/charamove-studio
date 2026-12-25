@@ -703,12 +703,15 @@ export class Bench {
     return right > left && bottom > top ? { x: left, y: top, width: right - left, height: bottom - top } : whole
   }
 
+  /** How often a second film `id` was seen before it was made a sheet, and what that made of it. */
+  wasFrames: { id: string, fps: number, made: number } | null = null
+
   /** The user's other actions of the figure that is open. */
   async others(): Promise<FilmKept[]> {
     const { film } = this
     const all = (await this.list()).filter(({ id, action }) => action && id !== film?.id)
     const read = await Promise.all(all.map(({ id }) => this.host.readFilm(id).then(readFilm).catch(() => null)))
-    return all.filter((_, index) => read[index]?.film.figure?.key === film?.figure?.key)
+    return all.filter((_, index) => read[index]?.lost === 0 && read[index]!.film.figure?.key === film?.figure?.key)
   }
 
   /** The actions that `film` names to go with it, with her seen as she is in it. One that is gone, is of another figure or cannot be read whole is an error. */
