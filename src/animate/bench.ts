@@ -21,7 +21,9 @@ import { FigureRun } from './figureRun.ts'
 import { FilmStore } from './filmStore.ts'
 import { draft } from './draft.ts'
 import { Hearing, saidOf } from './hearing.ts'
+import { captionsOf } from './captions.ts'
 import { mouthByTimes } from './mouth.ts'
+import { roomFor } from './room.ts'
 import { timedOf } from './speech.ts'
 import { Transport } from './sounds.ts'
 
@@ -57,6 +59,9 @@ export interface Ready {
   /** Her own canvas, pixels. */
   canvas: { width: number, height: number }
 }
+
+/** What fitting came to: mouth shapes, and captions there are; whether it went by the words. */
+export interface Fitted { mouth: number, byWords: boolean, captions: number }
 
 export interface Exporting {
   share: number
@@ -468,6 +473,21 @@ export class Bench {
     if (this.state.playing) this.put({ playing: false, readying: false })
   }
 
+  /** Puts a caption where the film is looked at, or after the one that is there; gives which. */
+  addCaption(text: string): string {
+    const { film } = this
+    if (!film) throw new Error('no film is open')
+    const captions = film.segments.filter(({ row }) => row === 'caption').sort((a, b) => a.start - b.start)
+    let start = Math.min(this.time, film.seconds - 0.5)
+    for (const each of captions) if (each.start <= start + 0.05 && endOf(each) > start) start = endOf(each)
+    start = Math.max(0, Math.min(start, film.seconds - 0.5))
+    const next = captions.find(each => each.start > start - 0.001)?.start ?? film.seconds
+    const asked = { row: 'caption' as const, kind: 'line', start, duration: Math.max(0.5, Math.min(2.5, next - start)), text }
+    this.perform([{ do: 'add', segment: asked }, ...roomFor(film, { ...asked, id: '', amount: 1, source: 'hand' })], 'caption')
+    if (!this.state.playing && (this.time < start || this.time > start + asked.duration)) this.seek(start + 0.2)
+    return this.film!.segments.find(({ id }) => film.segments.every(had => had.id !== id))!.id
+  }
+
   /** Where the film is now, as it is heard; at its end it stops, or goes round. */
   tick(): number {
     const now = this.transport.time
@@ -485,9 +505,11 @@ export class Bench {
    * Fits the mouth to the voice and the words, and with `whole` makes the first draft of all she does too. What was
    * locked or placed by hand stays. `settings`: how the draft is made from now on. `read`: nothing is done when
    * others changed the film since. One at a time: asked for while another goes on, it is done after it, for the words
-   * there are then. Gives how many mouth shapes there are, and whether it went by the words or by the sound alone.
+   * there are then. Gives how many mouth shapes there are, whether it went by the words or by the sound alone, and
+   * how many captions were made: `captions` true for them too, false for none; left out, a film that never had any
+   * gets them, and one that has them gets them again.
    */
-  fit(ask: { whole: boolean, mouth?: boolean, settings?: Film['draft'], by?: By, read?: number, from?: number, to?: number }): Promise<{ mouth: number, byWords: boolean }> {
+  fit(ask: { whole: boolean, mouth?: boolean, captions?: boolean, settings?: Film['draft'], by?: By, read?: number, from?: number, to?: number }): Promise<Fitted> {
     const { store } = this.state
     if (!store) return Promise.reject(new Error('no film is open'))
     this.fits += 1
@@ -502,7 +524,7 @@ export class Bench {
   private fitted: Promise<unknown> = Promise.resolve()
   private fits = 0
 
-  private async fitNow(store: FilmStore, { whole, mouth = true, settings: wanted, by = HAND, read, from, to }: Parameters<Bench['fit']>[0]): Promise<{ mouth: number, byWords: boolean }> {
+  private async fitNow(store: FilmStore, { whole, mouth = true, captions, settings: wanted, by = HAND, read, from, to }: Parameters<Bench['fit']>[0]): Promise<Fitted> {
     const go = () => {
       if (this.state.store !== store) throw new Error('the film was closed')
       refuseCut(by.signal)
@@ -513,10 +535,10 @@ export class Bench {
     const { film } = store
     const words = film.words && film.words.text.trim() !== '' ? await saidOf(this.host, film.words) : null
     const byWords = words !== null && words.said.some(({ sound }) => sound !== '_')
-    const told = await this.hearing.hear(film, this.sounds, { said: byWords ? words.said : null, lines: words?.lines ?? [], mouth })
+    const told = await this.hearing.hear(film, this.sounds, { said: byWords ? words.said : null, lines: words?.lines ?? [], mouth, captions: captions ?? true })
     const timed = words?.lines.some(({ at }) => at !== undefined) ?? false
     if (!told && !(byWords && timed)) throw new Error(film.segments.some(({ kind }) => kind === 'backing') ? 'backing-only' : 'no-voice')
-    const row = told ? told.mouth : mouth ? mouthByTimes(words!.said, words!.lines, film.seconds) : []
+    const { mouth: row, lines } = told ?? mouthByTimes(words!.said, words!.lines, film.seconds)
     const spoken = told ? told.phrases : timedOf(words!.lines, film.seconds).map(({ at, until }) => ({ start: at, end: Math.min(until, at + LINE) - 0.2, loud: 0 })).filter(({ start, end }) => end > start)
     go()
     const now = store.film
@@ -528,6 +550,14 @@ export class Bench {
       const free = row.filter(each => own.every(other => each.start + each.duration <= other.start + 0.01 || each.start >= endOf(other) - 0.01))
       steps.push({ do: 'redo', rows: ['mouth'], segments: free, ...range })
     }
+    const had = now.segments.some(({ row }) => row === 'caption')
+    let seen = 0
+    if (captions ?? (had || (now.captions === undefined && words !== null))) {
+      const own = now.segments.filter(each => each.row === 'caption' && (each.locked || each.source !== 'auto'))
+      const free = captionsOf(words?.lines ?? [], lines, now.seconds).filter(each => own.every(other => each.start + each.duration <= other.start + 0.01 || each.start >= endOf(other) - 0.01))
+      seen = free.length + own.length
+      if (had || seen > 0) steps.push({ do: 'redo', rows: ['caption'], segments: free, ...range })
+    }
     if (whole) {
       const settings = wanted ?? now.draft ?? { lively: 1, take: 0 }
       if (wanted) steps.push({ do: 'film', set: { draft: wanted } })
@@ -538,8 +568,8 @@ export class Bench {
       const free = all.filter(each => own.every(other => other.part !== each.part || each.start + each.duration <= other.start || each.start >= endOf(other)))
       steps.push({ do: 'redo', rows: ['her'], segments: free, ...range })
     }
-    this.perform(steps, whole ? 'draft' : 'mouth', { by, auto: true })
-    return { mouth: row.length, byWords }
+    this.perform(steps, whole ? 'draft' : mouth ? 'mouth' : 'captions', { by, auto: true })
+    return { mouth: row.length, byWords, captions: seen }
   }
 
   /** Writes the film as an MP4 in `dir`, an action as a folder of its frames there; gives where. Aborting `signal` stops it, as its own `stop` does. */

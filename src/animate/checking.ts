@@ -1,7 +1,9 @@
 // What may be wrong with a film, measured on her as she moves: a part that jumps, a pose held too long
 // while she talks, a mouth that does not go with the voice, a loop whose ends do not meet, a hand cut
-// off where her picture ends. It is told of and nothing is changed; whether it matters is for whoever looks.
+// off where her picture ends, a caption that cannot be read or is over her face. It is told of and nothing is
+// changed; whether it matters is for whoever looks.
 
+import type { Laid } from './captions.ts'
 import type { Film, Part, Segment } from './document.ts'
 import { endOf } from './document.ts'
 
@@ -9,7 +11,7 @@ import { endOf } from './document.ts'
 export interface Stood { time: number, driver: Readonly<Record<string, unknown>> }
 
 export interface Found {
-  what: 'jump' | 'stiff' | 'mouth_shut' | 'mouth_moves' | 'seam' | 'cut_off'
+  what: 'jump' | 'stiff' | 'mouth_shut' | 'mouth_moves' | 'seam' | 'cut_off' | 'caption_fast' | 'caption_large' | 'caption_on_face'
   from: number
   to: number
   part?: Part | 'mouth'
@@ -156,4 +158,30 @@ export function cutOff(film: Film, still: Record<'left' | 'right', Uint8Array>, 
 /** A loop's ends do not meet when its beginning is further from what follows its end than any frame from the next. */
 export function seam(film: Film, apart: number, most: number): Found[] {
   return apart > Math.max(0.002, most) ? [{ what: 'seam', from: film.seconds, to: film.seconds, how: 'The loop’s end does not lead to its beginning. Move what begins or ends near there further in.' }] : []
+}
+
+/** So many letters a second are read: of Chinese and Japanese, and of others. */
+const [READ, READ_LATIN] = [12, 22]
+/** A caption is on so many rows at most, and over so much of her face. */
+const ROWS = 3
+const OVER = 0.12
+
+/** Captions from `from` to `to` that are gone before they are read, too large, or over her face. `laid`: where one is in the frame. */
+export function captionsWrong(film: Film, from: number, to: number, laid: (segment: Segment) => Laid | null, face: { x: number, y: number, width: number, height: number } | null): Found[] {
+  const found: Found[] = []
+  for (const segment of film.segments) {
+    if (segment.row !== 'caption' || segment.start >= to || endOf(segment) <= from) continue
+    const at = { from: round(segment.start), to: round(endOf(segment)), segments: [segment.id] }
+    const letters = [...(segment.text ?? '').replace(/\s/g, '')]
+    const wide = letters.filter(letter => letter > '\u2E80').length
+    if (wide / READ + (letters.length - wide) / READ_LATIN > segment.duration) found.push({ what: 'caption_fast', ...at, how: 'This caption is gone before it is read. Let it stay longer, or put it together with the one beside it.' })
+    const place = laid(segment)
+    if (!place) continue
+    // What it means goes under it, smaller.
+    const rows = place.rows.filter(({ size }) => size === place.rows[0].size).length
+    if (rows > ROWS) found.push({ what: 'caption_large', ...at, how: `This caption is on ${rows} rows. Split it in two, or make the captions smaller (film: captions.size).` })
+    const over = face && Math.max(0, Math.min(place.x + place.width, face.x + face.width) - Math.max(place.x, face.x)) * Math.max(0, Math.min(place.y + place.height, face.y + face.height) - Math.max(place.y, face.y))
+    if (over && over > OVER * face.width * face.height) found.push({ what: 'caption_on_face', ...at, how: 'This caption is over her face. Put the captions elsewhere (film: captions.y), or her (stand).' })
+  }
+  return found
 }

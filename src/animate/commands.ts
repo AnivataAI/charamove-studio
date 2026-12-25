@@ -1,8 +1,9 @@
 // Everything that changes a film, as data: a button, a drag, a key and an agent ask for the same
 // steps, a batch of them is done whole or not at all, and is one step to undo.
 
-import type { Film, Media, Segment, Source, Words } from './document.ts'
-import { endOf, FRAME_RATES, LONGEST, MOST_SEGMENTS, newId, SHORTEST, wrongAction, wrongWith } from './document.ts'
+import { parted } from './captions.ts'
+import type { Captions, Film, Media, Segment, Source, Words } from './document.ts'
+import { endOf, FRAME_RATES, LONGEST, MOST_SEGMENTS, newId, SHORTEST, usualCaptions, VERSION, wrongAction, wrongCaptions, wrongWith } from './document.ts'
 
 /** A segment as one asks for it: what is left out is as usual. */
 export type Asked = Omit<Segment, 'id' | 'source' | 'amount'> & { id?: string, amount?: number }
@@ -12,7 +13,7 @@ export type Step =
   | { do: 'change', id: string, set: Partial<Omit<Segment, 'id' | 'source'>> }
   | { do: 'remove', id: string }
   | { do: 'split', id: string, at: number }
-  | { do: 'film', set: Partial<Pick<Film, 'name' | 'seconds' | 'frame' | 'seed' | 'figure' | 'stand' | 'mouthShift' | 'draft' | 'action'>> & { words?: Words | null } }
+  | { do: 'film', set: Partial<Pick<Film, 'name' | 'seconds' | 'frame' | 'seed' | 'figure' | 'stand' | 'mouthShift' | 'draft' | 'action'>> & { words?: Words | null, captions?: Partial<Captions> } }
   | { do: 'media', id: string, media: Media | null }
   /** All unlocked segments of a source on these rows, replaced by others: a first draft made again. */
   | { do: 'redo', rows: readonly string[], segments: readonly Asked[], from?: number, to?: number }
@@ -49,6 +50,7 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
     if (wrong) throw new Refused(at, wrong)
     taken.add(segment.id)
     order.set(segment.id, segments.push(segment) - 1)
+    if (segment.row === 'caption' && !(next.captions && next.version >= VERSION)) next = { ...next, version: Math.max(next.version, VERSION), captions: next.captions ?? usualCaptions(next.frame) }
     if (++count > MOST_SEGMENTS) throw new Refused(at, `more than ${MOST_SEGMENTS} segments`)
   }
   const find = (id: string, at: number) => {
@@ -75,12 +77,17 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
     } else if (step.do === 'split') {
       const [index, segment] = find(step.id, at)
       if (!(step.at >= segment.start + SHORTEST && step.at <= endOf(segment) - SHORTEST)) throw new Refused(at, 'at must be within the segment')
-      const first = tidied({ ...segment, duration: step.at - segment.start, source: by, locked: true })
+      // What a caption says goes in two with it.
+      const share = (step.at - segment.start) / segment.duration
+      const text = segment.row === 'caption' ? parted(segment.text!, share) : null
+      const under = segment.under === undefined ? null : parted(segment.under, share)
+      const half = (index: 0 | 1) => ({ ...(text ? { text: text[index] } : {}), ...(text && under ? { under: under[index] } : {}) })
+      const first = tidied({ ...segment, ...half(0), duration: step.at - segment.start, source: by, locked: true })
       segments[index] = first
       const { id: _, source: __, ...rest } = segment
-      add({ ...rest, start: step.at, duration: endOf(segment) - step.at, peak: undefined, locked: true, ...(segment.row === 'sound' ? { into: (segment.into ?? 0) + step.at - segment.start } : {}) }, at, by)
+      add({ ...rest, ...half(1), start: step.at, duration: endOf(segment) - step.at, peak: undefined, locked: true, ...(segment.row === 'sound' ? { into: (segment.into ?? 0) + step.at - segment.start } : {}) }, at, by)
     } else if (step.do === 'film') {
-      const { words, ...set } = step.set
+      const { words, captions, ...set } = step.set
       if (set.seconds !== undefined && !(set.seconds >= SHORTEST && set.seconds <= LONGEST)) throw new Refused(at, `seconds must be ${SHORTEST} to ${LONGEST}`)
       if (set.mouthShift !== undefined && !(Math.abs(set.mouthShift) <= 0.12)) throw new Refused(at, 'mouthShift must be −0.12 to 0.12 seconds')
       if (set.frame && !(set.frame.width % 2 === 0 && set.frame.height % 2 === 0 && set.frame.width >= 16 && set.frame.height >= 16 && set.frame.width <= 3840 && set.frame.height <= 3840 && FRAME_RATES.includes(set.frame.fps) && /^#[0-9a-f]{6}$/i.test(set.frame.background))) throw new Refused(at, `frame must be even sizes of 16 to 3840, ${FRAME_RATES.join(', ')} fps, and a #rrggbb background`)
@@ -88,7 +95,14 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       if (set.draft && !(set.draft.lively >= 0 && set.draft.lively <= 2 && Number.isInteger(set.draft.take))) throw new Refused(at, 'draft must be lively 0 to 2 and take a whole number')
       if (set.name !== undefined && (typeof set.name !== 'string' || set.name.length > 200)) throw new Refused(at, 'name must be up to 200 letters')
       if ('action' in set && !(set.action && next.action)) throw new Refused(at, next.action ? 'an action stays one' : 'a film is an action from its beginning or never')
-      next = { ...next, ...set, ...(words === undefined ? {} : { words: words ?? undefined }) }
+      if (captions && next.action) throw new Refused(at, 'an action has no captions')
+      let look = next.captions
+      // Where they were put by themselves they go by the frame.
+      if (set.frame && look && look.y === usualCaptions(next.frame).y) look = { ...look, y: usualCaptions(set.frame).y }
+      if (captions) look = { ...(look ?? usualCaptions(set.frame ?? next.frame)), ...captions }
+      const badly = captions && wrongCaptions(look!)
+      if (badly) throw new Refused(at, badly)
+      next = { ...next, ...set, ...(look === next.captions ? {} : { captions: look }), ...(captions ? { version: Math.max(next.version, VERSION) } : {}), ...(words === undefined ? {} : { words: words ?? undefined }) }
       const wrong = wrongAction(next)
       if (wrong) throw new Refused(at, wrong)
     } else if (step.do === 'media') {

@@ -9,16 +9,16 @@ import type { Film, Segment, Words } from './document'
 import type { ReadyAction } from './readyActions'
 import { useEffect, useRef, useState } from 'react'
 import { Button, Field, IconButton, Link, Segments } from '../controls'
-import { copy } from '../copy'
+import { copy, language } from '../copy'
 import { current } from '../host'
 import { Icon } from '../Icon'
 import { portraitOf } from '../portraits'
 import { nameOf } from '../site'
 import { ReadyActions } from './ActionPanel'
 import { words } from './copy'
-import { languageOf, readingsOf } from './hearing'
+import { readingsOf } from './hearing'
 import { BLANK } from './readyActions'
-import { linesOf } from './speech'
+import { languageOf, linesOf } from './speech'
 
 export interface Known {
   figures: readonly Figure[]
@@ -217,6 +217,20 @@ function Made({ host, bench, state, film, known, taking, onPut, onFigure, onDraf
   )
 }
 
+/** A text file's words; an old one may be in its language's own letters. */
+async function readText(file: File): Promise<string> {
+  const bytes = new Uint8Array(await file.arrayBuffer())
+  const wide = bytes[0] === 0xFF && bytes[1] === 0xFE ? 'utf-16le' : bytes[0] === 0xFE && bytes[1] === 0xFF ? 'utf-16be' : null
+  for (const letters of wide ? [wide] : ['utf-8', ...(language === 'ja' ? ['shift_jis', 'gb18030'] : ['gb18030', 'shift_jis'])]) {
+    try {
+      return new TextDecoder(letters, { fatal: true }).decode(bytes).slice(0, 20000)
+    } catch {
+      // Not in these.
+    }
+  }
+  return new TextDecoder().decode(bytes).slice(0, 20000)
+}
+
 /** How long (ms) after the last letter the words are kept. */
 const TYPED_AFTER = 400
 
@@ -264,9 +278,15 @@ function SaidField({ host, film, onWords, onDone, onError }: { host: StudioHost,
     onWords(next)
     onDone()
   }
+  const file = useRef<HTMLInputElement>(null)
   const readable = film.words && film.words.language !== 'en'
   return (
-    <Field name={words.words} aside={readable ? <Link expanded={reading} onClick={() => setReading(!reading)}>{words.reading}</Link> : undefined}>
+    <Field name={words.words} aside={readable ? <Link expanded={reading} onClick={() => setReading(!reading)}>{words.reading}</Link> : text === '' ? <Link onClick={() => file.current?.click()}>{words.fromFile}</Link> : undefined}>
+      <input ref={file} type="file" accept=".txt,.lrc,.srt,.vtt" hidden onChange={event => {
+        const [chosen] = event.currentTarget.files ?? []
+        event.currentTarget.value = ''
+        if (chosen) void readText(chosen).then(read => { keep(read); setText(read); onDone() }, onError)
+      }} />
       <textarea className="input words" rows={text === '' ? 3 : 4} placeholder={words.wordsPlace} aria-label={words.words} value={text} onChange={event => type(event.target.value)} onFocus={() => { before.current = text }} onBlur={() => { keep(text); if (text !== before.current) onDone() }} />
       {film.words && (
         <Segments name={words.wordsLanguage} value={film.words.language} choices={(['ja', 'zh', 'en'] as const).map(language => ({ value: language, name: words.languages[language] }))} onPick={language => change({ ...film.words!, language })} />

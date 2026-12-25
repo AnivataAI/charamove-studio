@@ -126,12 +126,21 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
 
   const fit = async () => {
     try {
-      const { mouth, byWords } = await bench.fit({ whole: false })
-      say(byWords ? words.fitted(mouth) : words.heardOnly, byWords)
+      const { mouth, byWords, captions } = await bench.fit({ whole: false })
+      say(byWords ? words.fitted(mouth, captions) : words.heardOnly, byWords)
     } catch (error) {
       fail(error)
     }
   }
+  const caption = async () => {
+    try {
+      const { captions } = await bench.fit({ whole: false, mouth: false, captions: true })
+      say(words.captioned(captions), captions > 0)
+    } catch (error) {
+      fail(error)
+    }
+  }
+  const addCaption = () => act(() => setChosen(bench.addCaption(words.newCaption)))
   const draft = async (settings = film?.draft) => {
     try {
       const { byWords } = await bench.fit({ whole: true, settings })
@@ -321,7 +330,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
       {panels.left && <MediaPanel host={host} bench={bench} state={state} film={film} known={known} taking={taking} kind={kind} onKind={kind => { setKind(kind); setWanted(null) }} onPut={role => void put(role)} onFigure={figure => void setFigure(figure)} onAct={action => void beginAction(action)} onDraft={settings => void draft(settings)} onFit={() => void fit()} onError={error => (typeof error === 'string' ? say(error) : fail(error))} />}
       <main className={working ? 'stage' : 'stage empty'}>
         {film && working
-          ? <FilmStage key={film.id} bench={bench} state={state} film={film} shown={shown} taking={taking} onError={fail} />
+          ? <FilmStage key={film.id} bench={bench} state={state} film={film} shown={shown} taking={taking} onChoose={setChosen} onError={fail} />
           : begun && (
               <div className="choose-her">
                 <h2>{film || wanted ? words.pickHer : kind === 'action' ? words.startAction : words.start}</h2>
@@ -342,7 +351,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
           ))}
         </div>
       )}
-      {panels.right && film && <Inspector bench={bench} state={state} film={film} chosen={segment} onChoose={setChosen} onError={fail} />}
+      {panels.right && film && <Inspector bench={bench} state={state} film={film} chosen={segment} onChoose={setChosen} onCaptions={() => void caption()} onAddCaption={addCaption} onError={fail} />}
       {panels.right && !film && <aside className="panel" />}
       {film && (
         <Timeline
@@ -355,6 +364,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
           empty={{
             voice: <Link onClick={() => void put('voice')}>{words.put}</Link>,
             backing: <Link onClick={() => void put('backing')}>{words.put}</Link>,
+            caption: film.words ? <Link disabled={state.hearing} onClick={() => void caption()}>{state.hearing ? words.fitting : words.makeCaptions}</Link> : <Link onClick={addCaption}>{words.addCaption}</Link>,
             backdrop: <Link onClick={() => void put('picture')}>{words.put}</Link>,
             mouth: hasVoice && <Link disabled={state.hearing} onClick={() => void fit()}>{state.hearing ? words.fitting : words.fitMouth}</Link>,
           }}

@@ -1,0 +1,96 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { captionAt, captionsOf, layOut, movedTo, parted } from './captions.ts'
+import { captionsWrong } from './checking.ts'
+import { done, Refused, type Step } from './commands.ts'
+import { type Film, newFilm, readFilm, usualCaptions } from './document.ts'
+import { linesOf } from './speech.ts'
+
+/** As wide as its letters: a kanji as its size, a Latin letter half of it. */
+const measure = (text: string, font: string) => [...text].reduce((sum, letter) => sum + (letter > '\u2E80' ? 1 : 0.5), 0) * Number(/([\d.]+)px/.exec(font)![1])
+const line = (start: number, duration: number, text: string, more = {}) => ({ do: 'add', segment: { row: 'caption', kind: 'line', start, duration, text, ...more } }) as Step
+const rowsOf = (film: Film, text: string, under?: string) => layOut(film, { ...usualCaptions(film.frame), ...film.captions }, { text, under }, measure)
+
+test('a caption is timed by when it is heard, or by its own time, and one with the same time is what it means', () => {
+  const plain = captionsOf(linesOf('a\nb\nc'), [{ line: 0, start: 1, end: 2 }, { line: 1, start: 2.5, end: 4 }, { line: 2, start: 7, end: 7.2 }], 10)
+  // There a little before and after; near ones meet; a short one stays long enough.
+  assert.deepEqual(plain.map(({ start, duration, text }) => [start, Math.round((start + duration) * 100) / 100, text]), [[0.9, 2.4, 'a'], [2.4, 4.4, 'b'], [6.9, 7.7, 'c']])
+  const timed = captionsOf(linesOf('[00:01]空\n[00:01]sky\n[00:04]海\n[00:06]\n[00:08]山'), [{ line: 0, start: 1.2, end: 2 }], 30)
+  assert.deepEqual(timed.map(({ start, duration, text, under }) => [start, Math.round((start + duration) * 100) / 100, text, under]), [[1, 2.4, '空', 'sky'], [4, 6, '海', undefined], [8, 16, '山', undefined]])
+  assert.deepEqual(captionsOf(linesOf('a'), [], 10), [])
+})
+
+test('an SRT is lines with a beginning and an end, its other languages lines of their own', () => {
+  assert.deepEqual(linesOf('1\r\n00:00:01,500 --> 00:00:03,000\r\n<i>今日は</i>\r\n天気\r\n今天天气好\r\nNice\r\nday\r\n\r\n2\r\n00:01:00.000 --> 00:01:02.000\r\nHello\r\nthere\r\n'), [
+    { text: '今日は天気', at: 1.5, until: 3 }, { text: '今天天气好', at: 1.5, until: 3 }, { text: 'Nice day', at: 1.5, until: 3 }, { text: 'Hello there', at: 60, until: 62 },
+  ])
+  const [first] = captionsOf(linesOf('00:01.000 --> 00:02.000\n空'), [{ line: 0, start: 1.3, end: 4 }], 10)
+  assert.deepEqual([first.start, first.duration], [1, 1])
+})
+
+test('a long caption goes on rows that are even, parted after a mark, never within a word, and all of it is there', () => {
+  const film = { ...newFilm('f', ''), frame: { width: 1080, height: 1080, fps: 30, background: '#000000' } }
+  const said = '我们一起去看海吧，记得带上你的相机和一件外套'
+  const { rows, width, x } = rowsOf(film, said)
+  assert.deepEqual(rows.map(({ text }) => text), ['我们一起去看海吧，', '记得带上你的相机和一件外套'])
+  assert.equal(rows.map(({ text }) => text).join(''), said)
+  assert.ok(x >= 54 - 0.01 && x + width <= 1080 - 54 + 0.01)
+  assert.deepEqual(rowsOf(film, 'Hold on to the light that never fades away').rows.every(({ text }) => !/^\s|\s$/.test(text)), true)
+  // One word longer than the frame is wide.
+  assert.equal(rowsOf(film, 'x'.repeat(200)).rows.map(({ text }) => text).join('').length, 200)
+  const two = rowsOf(film, 'a\nb', '译')
+  assert.deepEqual(two.rows.map(({ text }) => text), ['a', 'b', '译'])
+  assert.ok(two.rows[2].size < two.rows[0].size)
+})
+
+test('captions stay in the frame wherever they are put, and go with the hand', () => {
+  const film = newFilm('f', '')
+  for (const x of [0, 0.5, 1]) for (const y of [0, 1]) {
+    const laid = layOut(film, { ...usualCaptions(film.frame), x, y }, { text: 'さようなら' }, measure)
+    assert.ok(laid.x >= 53.9 && laid.y >= 53.9 && laid.x + laid.width <= 1920 - 53.9 && laid.y + laid.height <= 1080 - 53.9)
+  }
+  const look = usualCaptions(film.frame)
+  const laid = layOut(film, look, { text: 'さようなら' }, measure)
+  const moved = { ...look, ...movedTo(film, look, laid, { x: -400, y: -300 }) }
+  const there = layOut(film, moved, { text: 'さようなら' }, measure)
+  assert.ok(Math.abs(there.x - laid.x + 400) < 2 && Math.abs(there.y - laid.y + 300) < 2)
+  // Near the middle it is in the middle.
+  assert.equal(movedTo(film, look, laid, { x: 20, y: 0 }).x, 0.5)
+})
+
+test('a film has a look for its captions once it has one, and keeps it; a film before captions stays as it was', () => {
+  const plain = newFilm('f', '')
+  const film = done(plain, [line(0, 2, 'a')], 'hand')
+  assert.deepEqual([plain.version, plain.captions, film.version, film.captions], [1, undefined, 2, usualCaptions(plain.frame)])
+  const tall = done(film, [{ do: 'film', set: { frame: { ...film.frame, width: 1080, height: 1920 } } }], 'hand')
+  assert.equal(tall.captions!.y, 0.84)
+  // Put elsewhere by hand it stays there.
+  const put = done(film, [{ do: 'film', set: { captions: { y: 0.2 } } }, { do: 'film', set: { captions: { size: 0.1 }, frame: tall.frame } }], 'hand')
+  assert.deepEqual([put.captions!.y, put.captions!.size], [0.2, 0.1])
+  for (const captions of [{ size: 1 }, { colour: 'red' }, { font: 'x' }]) assert.throws(() => done(film, [{ do: 'film', set: { captions: captions as never } }], 'hand'), Refused)
+  for (const text of ['', '  ', 'x'.repeat(501), undefined]) assert.throws(() => done(film, [line(3, 1, text as string)], 'hand'), Refused)
+  const back = readFilm(JSON.parse(JSON.stringify(put)))!
+  assert.deepEqual([back.film.captions, back.film.segments, back.lost], [put.captions, put.segments, 0])
+  // Not wanted by one that was made before there were any.
+  const old = { ...plain, words: { text: 'a', language: 'en' as const }, segments: [{ id: 's1', row: 'mouth', kind: 'a', start: 0, duration: 1, amount: 1, source: 'auto' }] }
+  assert.ok(readFilm(JSON.parse(JSON.stringify(old)))!.film.captions)
+  assert.equal(readFilm(JSON.parse(JSON.stringify({ ...plain, words: old.words })))!.film.captions, undefined)
+})
+
+test('a caption cut in two says a part in each; of two at once the later is seen', () => {
+  const film = done(newFilm('f', ''), [line(0, 4, '今日はいい天気、散歩に行こう', { under: 'nice weather, a walk' }), { do: 'split', id: 's1', at: 2 }], 'hand')
+  assert.deepEqual(film.segments.map(({ text }) => text), ['今日はいい天気、', '散歩に行こう'])
+  assert.equal(film.segments.map(({ under }) => under).join(' '), 'nice weather, a walk')
+  assert.equal(parted('x', 0.5), null)
+  assert.equal(done(newFilm('f', ''), [line(0, 4, '空'), { do: 'split', id: 's1', at: 2 }], 'hand').segments[1].text, '空')
+  const over = done(newFilm('f', ''), [line(0, 4, 'a'), line(1, 1, 'b')], 'hand')
+  assert.deepEqual([0.5, 1.5, 3, 4].map(time => captionAt(over, time)?.text), ['a', 'b', 'a', undefined])
+})
+
+test('a caption gone too soon, too large, or over her face is told of', () => {
+  const film = done(newFilm('f', ''), [line(0, 0.5, 'これはとても長い言葉です'), line(1, 3, 'ok'), line(5, 2, 'a\nb\nc\nd'), line(7, 3, 'a\nb\nc', { under: 'd' })], 'hand')
+  const face = { x: 860, y: 900, width: 200, height: 200 }
+  const told = (face: Parameters<typeof captionsWrong>[4]) => captionsWrong(film, 0, 10, segment => layOut(film, film.captions!, segment, measure), face).map(({ what, segments }) => [what, segments![0]])
+  assert.deepEqual(told(null), [['caption_fast', 's1'], ['caption_large', 's3']])
+  assert.ok(told(face).some(([what]) => what === 'caption_on_face'))
+})

@@ -4,6 +4,7 @@ import type { PointerEvent as Press } from 'react'
 import type { Bench, BenchState } from './bench'
 import type { Film } from './document'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { captionAt, laidOn, movedTo } from './captions'
 import { compose, placeOf } from './compose'
 import { words } from './copy'
 import { loops } from './loop'
@@ -13,7 +14,7 @@ const BUDGET = 11
 const STILL_BUDGET = 22
 const SAY_AFTER = 350
 
-export function FilmStage({ bench, state, film, shown, taking, onError }: { bench: Bench, state: BenchState, film: Film, shown: boolean, taking: boolean, onError: (error: unknown) => void }) {
+export function FilmStage({ bench, state, film, shown, taking, onChoose, onError }: { bench: Bench, state: BenchState, film: Film, shown: boolean, taking: boolean, onChoose: (id: string) => void, onError: (error: unknown) => void }) {
   const area = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const [size, setSize] = useState({ width: 0, height: 0 })
@@ -98,15 +99,23 @@ export function FilmStage({ bench, state, film, shown, taking, onError }: { benc
   // A light that falls on her may come later.
   useEffect(() => { state.her?.run.shade(film).then(() => { stale.current = true }, () => {}) }, [state.her, film.segments])
 
-  /** She is put elsewhere by dragging her. */
+  /** She is put elsewhere by dragging her, and so are the captions; a click on one chooses it. */
   const hold = (event: Press<HTMLCanvasElement>) => {
     const { film, state } = latest.current
-    if (event.button !== 0 || !state.her) return
+    if (event.button !== 0) return
     const element = event.currentTarget
     const rect = element.getBoundingClientRect()
     const at = { x: (event.clientX - rect.left) / rect.width * film.frame.width, y: (event.clientY - rect.top) / rect.height * film.frame.height }
-    const place = placeOf(film, state.her.run.size)
-    if (at.x < place.x || at.x > place.x + place.width || at.y < place.y) return
+    const caption = captionAt(film, bench.time)
+    const laid = caption && laidOn(element.getContext('2d')!, film, caption)
+    const read = laid && at.x > laid.x - 8 && at.x < laid.x + laid.width + 8 && at.y > laid.y && at.y < laid.y + laid.height
+    if (read) {
+      onChoose(caption.id)
+    } else {
+      if (!state.her) return
+      const place = placeOf(film, state.her.run.size)
+      if (at.x < place.x || at.x > place.x + place.width || at.y < place.y) return
+    }
     const from = { x: event.clientX, y: event.clientY, stand: film.stand }
     const key = `stand ${performance.now()}`
     element.setPointerCapture(event.pointerId)
@@ -115,7 +124,8 @@ export function FilmStage({ bench, state, film, shown, taking, onError }: { benc
       const by = { x: (event.clientX - from.x) / rect.width, y: (event.clientY - from.y) / rect.height }
       if (Math.hypot(event.clientX - from.x, event.clientY - from.y) < 3) return
       try {
-        bench.perform([{ do: 'film', set: { stand: { ...from.stand, x: round(Math.max(-0.5, Math.min(1.5, from.stand.x + by.x))), y: round(Math.max(0.2, Math.min(2.5, from.stand.y + by.y))) } } }], 'film', { key })
+        if (read) bench.perform([{ do: 'film', set: { captions: movedTo(film, film.captions!, laid, { x: by.x * film.frame.width, y: by.y * film.frame.height }) } }], 'caption', { key })
+        else bench.perform([{ do: 'film', set: { stand: { ...from.stand, x: round(Math.max(-0.5, Math.min(1.5, from.stand.x + by.x))), y: round(Math.max(0.2, Math.min(2.5, from.stand.y + by.y))) } } }], 'film', { key })
       } catch (error) {
         onError(error)
       }
@@ -133,7 +143,7 @@ export function FilmStage({ bench, state, film, shown, taking, onError }: { benc
 
   return (
     <div className="film-area" ref={area}>
-      <canvas ref={canvas} className={`film-canvas${state.her ? ' hers' : ''}${film.action ? ' clear' : ''}`} width={1} height={1} style={size} onPointerDown={hold} />
+      <canvas ref={canvas} className={`film-canvas${state.her || film.captions ? ' hers' : ''}${film.action ? ' clear' : ''}`} width={1} height={1} style={size} onPointerDown={hold} />
       {(state.loading || taking || late || state.readying || state.hearing) && <div className="float preparing" role="status"><span className="spin" />{state.loading || taking ? words.getting : state.hearing ? words.fitting : words.computing}</div>}
     </div>
   )
