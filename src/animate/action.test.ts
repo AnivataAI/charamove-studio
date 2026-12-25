@@ -3,7 +3,7 @@ import type { Film, Segment } from './document.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { voiceOver } from './agentLook.ts'
-import { jumps, mouthAgainst, seam, stiff, unlike } from './checking.ts'
+import { cutOff, endsAt, jumps, mouthAgainst, seam, stiff, unlike } from './checking.ts'
 import { changedFrom } from './changes.ts'
 import { done } from './commands.ts'
 import { BREATH, inBreaths, isClip, newFilm, readFilm } from './document.ts'
@@ -171,4 +171,27 @@ test('a voice played softly is still heard as spoken, and one turned off is not'
   assert.ok(at(1) > 0.5)
   assert.equal(at(0), 0)
   assert.ok(Math.abs(at(0.1, true) - at(1) / 10) < 1e-6)
+})
+
+test('a hand cut off at the side of her picture is told of; a fingertip, soft hair and a shoulder that was there are not', () => {
+  const height = 700
+  // How far in she begins on each row, and how solid she is there.
+  const strip = (row: (y: number) => [number, number] | null) => {
+    const data = new Uint8ClampedArray(20 * height * 4)
+    for (let y = 0; y < height; y += 1) {
+      const at = row(y)
+      for (let x = at?.[0] ?? 20; x < 20; x += 1) data[(y * 20 + x) * 4 + 3] = x === at![0] ? at![1] : 255
+    }
+    return endsAt({ data, width: 20, height }, 'left')
+  }
+  const film = { ...newFilm('f', 'f'), segments: [seg({ part: 'gesture', kind: 'wave', side: 'L', start: 1, duration: 2 })].map((each, index) => ({ ...each, id: `s${index}` }) as Segment) }
+  const none = new Uint8Array(height)
+  const told = (ends: Uint8Array, still: Uint8Array = none) => cutOff(film, { left: still, right: none }, [1.4, 1.5].map(time => ({ time, side: 'left', ends })))
+  const hand = strip(y => (y >= 100 && y < 110 ? [6, 255] : y >= 95 && y < 120 ? [9, 255] : null))
+  const [found, ...more] = told(hand)
+  assert.deepEqual([found.what, found.from, found.to, found.segments, more], ['cut_off', 1.4, 1.5, ['s0'], []])
+  assert.deepEqual(told(strip(y => (Math.abs(y - 100) < 12 ? [6 + Math.round((y - 100) ** 2 / 12), 255] : null))), [])
+  assert.deepEqual(told(strip(y => (y > 40 && y < 200 ? [8, 120] : null))), [])
+  const shoulder = (from: number) => strip(y => (y >= from ? [6, 255] : null))
+  assert.deepEqual(told(shoulder(290), shoulder(300)), [])
 })

@@ -31,6 +31,17 @@ test('phrases are what is between pauses', () => {
   assert.deepEqual(phrases({ loud: loud([[1, 2], [2.2, 3], [4, 5]], 6) }).map(({ start, end }) => [start, Number(end.toFixed(2))]), [[1, 3], [4, 5]])
 })
 
+test('sentences said with hardly a pause are phrases of their own, and one without any is whole', () => {
+  const of = (spans: [number, number][], seconds: number) => phrases({ loud: loud(spans, seconds) }).map(({ start, end }) => [start, Number(end.toFixed(2))])
+  // Parted at the longest stop, and each again while it is long.
+  assert.deepEqual(of([[0, 1.8], [2, 4.2], [4.45, 6.1]], 7), [[0, 4.2], [4.45, 6.1]])
+  assert.deepEqual(of([[0, 2.4], [2.6, 5], [5.25, 7.5]], 8), [[0, 2.4], [2.6, 5], [5.25, 7.5]])
+  assert.deepEqual(of([[0, 6]], 7), [[0, 6]])
+  // A stop within a word is none, nor is a word of its own a phrase.
+  assert.deepEqual(of([[0, 3], [3.08, 6]], 7), [[0, 6]])
+  assert.deepEqual(of([[0, 0.5], [0.7, 6]], 7), [[0, 6]])
+})
+
 test('a draft is sound, the same for the same seed, and hands are only those she has', () => {
   const spans = Array.from({ length: 24 }, (_, index) => [index * 3, index * 3 + 2.4] as [number, number])
   const found = phrases({ loud: loud(spans, 75) })

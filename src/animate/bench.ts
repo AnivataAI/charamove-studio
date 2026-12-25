@@ -424,8 +424,9 @@ export class Bench {
       steps.push({ do: 'add', segment: { row: 'sound', kind: role, start: 0, duration: Math.max(0.05, sound!.duration), media: id } })
       steps.push({ do: 'film', set: { seconds: Math.max(0.5, Math.round(sound!.duration * 1000) / 1000, ...others.map(endOf)) } })
     }
-    const touched = this.perform(steps, role, more)
-    return { media: id, segment: touched.find(each => store.film.segments.some(({ id }) => id === each)) ?? '' }
+    this.perform(steps, role, more)
+    // Not one that only ends sooner for it.
+    return { media: id, segment: store.film.segments.find(({ id }) => film.segments.every(had => had.id !== id))?.id ?? '' }
   }
 
   /** Looks at `time`; what is heard goes on from there. */
