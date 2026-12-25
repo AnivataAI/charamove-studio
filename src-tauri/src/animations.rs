@@ -353,9 +353,9 @@ mod tests {
     #[test]
     fn a_film_of_a_newer_studio_is_neither_opened_nor_written_over() {
         let (_dir, animations) = opened();
-        let newer = r#"{"format":"myriad-animation","version":4,"id":"a1","name":"new"}"#;
+        let newer = format!(r#"{{"format":"myriad-animation","version":{},"id":"a1","name":"new"}}"#, VERSION + 1);
         fs::create_dir_all(animations.root.join("animations/a1")).unwrap();
-        fs::write(animations.root.join("animations/a1").join(FILM), newer).unwrap();
+        fs::write(animations.root.join("animations/a1").join(FILM), &newer).unwrap();
         assert_eq!(animations.read("a1").unwrap_err(), "film-newer");
         assert_eq!(animations.write("a1", r#"{"format":"myriad-animation","version":1}"#).unwrap_err(), "film-newer");
         assert_eq!(fs::read_to_string(animations.root.join("animations/a1").join(FILM)).unwrap(), newer);
@@ -386,7 +386,7 @@ mod tests {
         assert_eq!(animations.import(&song).unwrap(), kept);
         fs::remove_file(&song).unwrap();
         assert_eq!(animations.media(&kept.hash, "wav").unwrap(), b"RIFF");
-        assert_eq!(fs::read_dir(dir.path().join("animations/media")).unwrap().count(), 1);
+        assert_eq!(fs::read_dir(animations.root.join("media")).unwrap().count(), 1);
         let sea = dir.path().join("sea.MP4");
         fs::write(&sea, vec![7; (1 << 20) + 3]).unwrap();
         let video = animations.import(&sea).unwrap();
