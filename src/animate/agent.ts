@@ -441,7 +441,7 @@ export class Agent {
     if (text !== undefined && voices.length > 1) throw new NotDone('bad_value', 'text goes with one voice. For a folder, put the words in after it, as words: a table.')
     refuseCut(more.by.signal)
     if (this.bench.state.store !== store) throw new Error('film-changed')
-    const { added, again, same, lost, over } = await takeLines(this.bench, text === undefined ? voices : [{ ...voices[0], text }], more)
+    const { added, again, same, lost, over } = await takeLines(this.bench, text === undefined ? voices : [{ ...voices[0], text, given: true }], more)
     const { film } = store
     return {
       data: {

@@ -64,19 +64,19 @@ function opened(bench: Bench): { store: FilmStore, still: () => void } {
  * Takes in the voices `files`, a line for each, in the order of their names, all as one step. One called as a line
  * there is replaces its voice, unless it is the same one. What cannot be taken in is told of, and the others are.
  */
-export async function takeLines(bench: Bench, files: readonly { path: string, text?: string }[], more: More = {}): Promise<TakenLines> {
+export async function takeLines(bench: Bench, files: readonly { path: string, text?: string, given?: boolean }[], more: More = {}): Promise<TakenLines> {
   const { store, still } = opened(bench)
   if (bench.state.going) throw new Error('lines-busy')
   const taken: TakenLines = { added: [], again: [], same: 0, lost: [], over: 0 }
   const fileOf = (path: string) => path.split(/[\\/]/).pop()!
   const sorted = [...files].sort((a, b) => inOrder.compare(fileOf(a.path), fileOf(b.path)) || (a.path < b.path ? -1 : 1))
-  const voices: { name: string, media: Omit<Media, 'beats'>, sound: AudioBuffer, text?: string }[] = []
+  const voices: { name: string, media: Omit<Media, 'beats'>, sound: AudioBuffer, text?: string, given?: boolean }[] = []
   const names = new Set<string>()
   const had = new Set(linesIn(store.film).map(({ name }) => name?.toLowerCase()))
   /** What is left for new ones, seconds. */
   let room = LONGEST - store.film.seconds
   try {
-    for (const [index, { path, text }] of sorted.entries()) {
+    for (const [index, { path, text, given }] of sorted.entries()) {
       if (room <= 0 && !had.has(nameOfFile(path).toLowerCase())) {
         taken.over += 1
         continue
@@ -96,7 +96,7 @@ export async function takeLines(bench: Bench, files: readonly { path: string, te
         names.add(name.toLowerCase())
         if (!had.has(name.toLowerCase())) room -= sound.duration + GAP
         const said = text?.replace(/\s*\n\s*/g, ' ').trim().slice(0, 2000)
-        voices.push({ name, media: { ...kept, seconds: Math.round(sound.duration * 1000) / 1000 }, sound, ...(said ? { text: said } : {}) })
+        voices.push({ name, media: { ...kept, seconds: Math.round(sound.duration * 1000) / 1000 }, sound, ...(said ? { text: said, given } : {}) })
       } catch (error) {
         taken.lost.push({ name: fileOf(path), why: error instanceof Error ? error.message : String(error) })
       }
@@ -128,10 +128,11 @@ export async function takeLines(bench: Bench, files: readonly { path: string, te
   const again: string[] = []
   const known = new Map(linesIn(film).map(line => [line.name?.toLowerCase(), line.id]))
   for (const voice of voices) {
-    const { name, media: { hash, seconds }, text } = voice
+    const { name, media: { hash, seconds }, text, given } = voice
     const line = linesIn(film).find(({ id }) => id === known.get(name.toLowerCase()))
     // What the file beside it said already is not said again: it may have been put right here since.
-    const news = text && text !== line?.told ? { text, told: text } : {}
+    // Nor is what whoever puts it in says themselves held against that file.
+    const news = given ? (text === line?.text ? {} : { text }) : text && text !== line?.told ? { text, told: text } : {}
     if (!line) {
       fresh.push({ media: mediaOf(voice), seconds: seconds!, name, file: voice.media.name, text })
     } else if (film.media[line.media!].hash === hash) {

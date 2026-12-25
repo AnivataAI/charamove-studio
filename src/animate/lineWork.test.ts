@@ -184,6 +184,10 @@ test('what was put right here is not said as its text file has it again, until t
   sayLine(bench, lines()[0].id, 'put right')
   assert.deepEqual([(await put('old')).same, lines()[0].text], [1, 'put right'])
   assert.deepEqual([(await put('new')).again.length, lines()[0].text], [1, 'new'])
+  // What is said to be said in it, by whoever puts it in, is.
+  sayLine(bench, lines()[0].id, 'put right')
+  await takeLines(bench, [{ path: '/voices/a.wav', text: 'new', given: true }])
+  assert.equal(lines()[0].text, 'new')
 })
 
 test('two files with one sound are each called as they are', async () => {

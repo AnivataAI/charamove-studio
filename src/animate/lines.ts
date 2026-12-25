@@ -257,7 +257,11 @@ const SOUND_ENDING = /\.(?:wav|mp3|m4a|aac|flac|ogg|opus|aiff)$/i
 const plainName = (name: string) => name.normalize('NFC').trim().replace(/^.*[\\/]/, '').replace(SOUND_ENDING, '').toLowerCase()
 
 /** What a column is called that has what is said in it. */
-const SAID = /^(?:text|lines?|dialog(?:ue)?|subtitles?|transcript|script|content|台词|臺詞|對白|对白|文本|内容|內容|字幕|原文|译文|譯文|セリフ|せりふ|台詞|テキスト|本文)$/i
+const SAID = /^(?:text|dialog(?:ue)?|subtitles?|transcript|台词|臺詞|對白|对白|文本|字幕|原文|译文|譯文|セリフ|せりふ|台詞|テキスト|本文)$/i
+/** Or may have: a line's number is called so too. */
+const MAY_BE_SAID = /^(?:lines?|script|content|内容|內容)$/i
+/** A stop at the end, or within: a name has none, nor has a file's. */
+const STOP = /[。！？、，．…～」』!?~]|[.,](?:\s|["'”’)]|$)/
 /** How long `text` is, in letters of an alphabet: one of the others says more. */
 const lengthOf = (text: string) => [...text].reduce((sum, one) => sum + (/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(one) ? 2.5 : 1), 0)
 
@@ -288,20 +292,26 @@ export function matched(text: string, names: readonly string[]): Matched | null 
   const own = rows.filter(row => known.has(plainName(row[nameAt] ?? '')))
   // What the columns are called, where the first row says it.
   const head = own.includes(rows[0]) ? [] : rows[0]
-  // Not a number, and not who says it: a name has no stop at its end, and is the same again and again.
+  // Not a number.
   const says = (at: number) => {
     const cells = own.map(row => row[at] ?? '').filter(cell => /\p{L}/u.test(cell))
     const many = Math.max(1, cells.length)
-    return { at, some: cells.length, other: new Set(cells).size / many, stops: cells.filter(cell => /[。！？、，．…～」』.!?,~]/.test(cell)).length / many, long: cells.reduce((sum, cell) => sum + lengthOf(cell), 0) }
+    return { at, some: cells.length, other: new Set(cells).size / many, stops: cells.filter(cell => STOP.test(cell)).length / many, long: cells.reduce((sum, cell) => sum + lengthOf(cell), 0) }
   }
-  const others = columns.map((_, at) => at).filter(at => at !== nameAt).map(says).filter(({ some }) => some > 0)
-  const longest = others.toSorted((a, b) => b.long - a.long)[0]
-  if (!longest) return null
+  const all = columns.map((_, at) => at).filter(at => at !== nameAt).map(says).filter(({ some }) => some > 0)
+  if (all.length === 0) return null
+  const those = (among: typeof all, are: (one: typeof all[number]) => boolean) => (among.some(are) ? among.filter(are) : among)
+  // Not who says it, which is the same again and again and has no stop at its end, however long it is.
+  const often = Math.max(...all.map(({ some }) => some))
+  const apart = those(all, ({ some, other }) => some >= often / 2 && other > 0.6)
+  const stops = Math.max(...apart.map(({ stops }) => stops))
+  const spoken = stops >= 0.3 ? apart.filter(one => one.stops >= stops / 2) : apart
+  const longest = Math.max(...spoken.map(({ long }) => long))
   // Of two that may be it, one being the other in another language, the first.
-  const alike = ({ some, other, stops, long }: typeof longest) => some >= longest.some / 2 && other > 0.6 && (longest.stops > 0 ? stops >= longest.stops / 2 && long >= longest.long * 0.3 : long >= longest.long * 0.6)
-  const textAt = (others.find(({ at }) => SAID.test(head[at] ?? '')) ?? others.find(alike) ?? longest).at
+  const called = (names: RegExp) => ({ at }: { at: number }) => names.test(head[at] ?? '')
+  const textAt = (all.find(called(SAID)) ?? spoken.filter(({ long }) => long >= longest * 0.3).find(called(MAY_BE_SAID)) ?? spoken.find(({ long }) => long >= longest * (stops >= 0.3 ? 0.3 : 0.6))!).at
   // Commas in what is said, with no quotes round it, have made more cells of it.
-  const last = !text.includes('\t') && head.length <= textAt + 1 && Math.min(...own.map(row => row.length)) - 1 === textAt
+  const last = !text.includes('\t') && (head.length > 0 ? head.length <= textAt + 1 : Math.min(...own.map(row => row.length)) - 1 === textAt)
   const texts = new Map<string, string>()
   for (const row of own) {
     const said = (last ? row.slice(textAt).filter(Boolean).join(',') : row[textAt] ?? '').replace(/\s*\n\s*/g, ' ')

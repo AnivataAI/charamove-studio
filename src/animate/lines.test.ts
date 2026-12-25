@@ -192,6 +192,16 @@ test('who says it, and notes beside it, are not taken for what is said', () => {
   assert.deepEqual(said('id\t备注\t台词\na\t这一句要说得很轻很轻，像怕吵醒别人。\t早\nb\t喊出来！\t走', 'a', 'b'), ['早', '走'])
   assert.deepEqual(said('a\tHello there friend\twhisper\nb\tGood morning to you', 'a', 'b'), ['Hello there friend', 'Good morning to you'])
   assert.deepEqual(said('id,text,note\na,Hello there,whisper\nb,Good morning', 'a', 'b'), ['Hello there', 'Good morning'])
+  // One who speaks short, of a long name.
+  assert.deepEqual(said('a\tCaptain Alexander\tTake this!\nb\tCaptain Alexander\tFall back!\nc\tCaptain Alexander\tGet down!', 'a', 'b', 'c'), ['Take this!', 'Fall back!', 'Get down!'])
+  assert.deepEqual(said('a\tCaptain Alexander\tTake this\nb\tCaptain Alexander\tFall back', 'a', 'b'), ['Take this', 'Fall back'])
+  assert.deepEqual(said('a\tCaptain Alexander\tTake this!\nb\tLady Margaret\tFall back!', 'a', 'b'), ['Take this!', 'Fall back!'])
+  assert.deepEqual(said('ID\t話者\tボイス\na\tアレクサンダー\tくらえ！\nb\tアレクサンダー\t退け！', 'a', 'b'), ['くらえ！', '退け！'])
+  assert.deepEqual(said('a\t亚历山大船长\t接招！', 'a'), ['接招！'])
+  assert.deepEqual(said('a\tvoices/battle/a.wav\tTake this\nb\tvoices/battle/b.wav\tFall back!', 'a', 'b'), ['Take this', 'Fall back!'])
+  // Commas with no quotes round them, and lines that are numbered.
+  assert.deepEqual(said('id,text\na,Good morning, dear\nb,Stop, please', 'a', 'b').map(text => text.replace(/,\s*/, ', ')), ['Good morning, dear', 'Stop, please'])
+  assert.deepEqual(said('voice\tline\ttext\na\tL01\tHi\nb\tL02\tBye', 'a', 'b'), ['Hi', 'Bye'])
 })
 
 test('what lies between two lines belongs to one of them, and goes with it', () => {
