@@ -26,7 +26,7 @@ const RIGHT: [string, Line[]][] = [
 /** Those of the animation workspace. */
 const ANIMATING: [string, Line[]][][] = [
   [
-    [copy.keysFile, [[words.export, 'export']]],
+    [copy.keysFile, [[copy.exportShort, 'export']]],
     [copy.keysChange, [[copy.undo, 'undo'], [copy.redo, 'redo'], [words.remove, 'remove'], [words.split, 'split'], [copy.keyLeave, 'leave']]],
   ],
   [

@@ -1,6 +1,7 @@
 // The film on the bench: what it is made of, loaded; its clock; its keeping and its export. Not a
 // component, so that an agent works on the same film as the page, whether or not the page looks.
 
+import type { Written } from './written.ts'
 import type { Moving } from './backdrops.ts'
 import type { Figure, FilmKept, StudioHost } from '../host.ts'
 import type { Gestures } from '../looking.ts'
@@ -19,6 +20,7 @@ import { breathe } from '../breathe.ts'
 import { done } from './commands.ts'
 import { exportFilm } from './exportFilm.ts'
 import { exportFrames } from './exportFrames.ts'
+import { asItIs } from './written.ts'
 import { exportSheet } from './exportSheet.ts'
 import { exportMouths } from './exportMouths.ts'
 import { linesFile, writtenLines } from './lines.ts'
@@ -748,8 +750,8 @@ export class Bench {
     return all
   }
 
-  /** Writes the film as an MP4 in `dir`, an action as a folder of its frames or sheets there; gives where, and what the sheets are. Aborting `signal` stops it, as its own `stop` does. */
-  async export(dir: string, name: string, signal?: AbortSignal): Promise<{ path: string, sheets?: readonly Sheet[] }> {
+  /** Writes the film as an MP4 in `dir`, an action as a folder of its frames or sheets there; gives where, and what the sheets are. A film is as large and so on as `as` says. Aborting `signal` stops it, as its own `stop` does. */
+  async export(dir: string, name: string, { as, signal }: { as?: Written, signal?: AbortSignal } = {}): Promise<{ path: string, sheets?: readonly Sheet[] }> {
     const { film } = this
     if (!film || this.state.exporting) throw new Error('busy')
     const stopping = new AbortController()
@@ -782,7 +784,7 @@ export class Bench {
         return { path: await exportFrames({ ...more, films: [film], run }) }
       }
       for (const media of new Set(film.segments.flatMap(({ kind, media }) => (kind === 'video' ? media! : [])))) videos.set(media, await this.video(film.media[media]).catch(() => { throw new Error('media-lost') }))
-      return { path: await exportFilm({ ...more, run, backdrops, sounds: new Map(this.sounds) }) }
+      return { path: await exportFilm({ ...more, as: as ?? asItIs(film), run, backdrops, sounds: new Map(this.sounds) }) }
     } finally {
       backdrops.dispose()
       for (const video of videos.values()) video.dispose()

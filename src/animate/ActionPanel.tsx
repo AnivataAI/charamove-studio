@@ -1,22 +1,21 @@
 // What only an action has (document.ts): the ready ones to begin from, at the left, and how it ends,
-// how long and how large it is, at the right.
+// how long and how large it is, at the right. What a game gets of it is asked for by ExportDialog.tsx.
 
 import type { Bench } from './bench'
 import type { Step } from './commands'
 import type { Film } from './document'
 import type { FilmKept } from '../host'
 import type { ReadyAction } from './readyActions'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Field, Segments, Slider } from '../controls'
 import { Icon } from '../Icon'
 import { Sheet } from '../Sheet'
 import { kindName, words } from './copy'
-import { BREATH, inBreaths, isClip, LONGEST_ACTION, WRITTEN, wrongAction } from './document'
+import { BREATH, inBreaths, isClip, LONGEST_ACTION } from './document'
 import { framesOf } from './exportFrames'
 import { MoveIcon } from './MoveIcon'
 import { frameOf, GROUPS, READY_ACTIONS, readyAction, WIDTHS } from './readyActions'
 import { Seconds } from './Seconds'
-import { fitting, rateFor } from './sheet'
 
 /** The ways she looks as they lie, her face in the middle. */
 const AROUND = ['nw', 'n', 'ne', 'w', '', 'e', 'sw', 's', 'se']
@@ -58,7 +57,7 @@ function Ready({ pressed, disabled, onPick }: { pressed: (clip: string) => boole
 }
 
 /** Which others go to the game with this one. */
-function Along({ bench, film, onSet, onClose }: { bench: Bench, film: Film, onSet: (names: readonly string[]) => void, onClose: () => void }) {
+export function Along({ bench, film, onSet, onClose }: { bench: Bench, film: Film, onSet: (names: readonly string[]) => void, onClose: () => void }) {
   const [own, setOwn] = useState<readonly FilmKept[] | null>(null)
   useEffect(() => { bench.others().then(setOwn, error => console.error(error)) }, [bench, film.id])
   const names = film.action!.with ?? []
@@ -116,7 +115,9 @@ function ClipName({ value, onTake }: { value: string, onTake: (clip: string) => 
 }
 
 /** Frames a second it is offered at: in a loop these always come out whole. */
-const RATES = [10, 20, 30, 60]
+export const RATES = [10, 20, 30, 60]
+/** How wide it is offered at. */
+export const widthsFor = (width: number) => [...new Set([...WIDTHS, width])].sort((a, b) => a - b)
 /** How many breaths a loop is offered as. */
 const BREATHS = [1, 2, 3, 4]
 
@@ -136,33 +137,9 @@ export function ActionSettings({ bench, film, act }: { bench: Bench, film: Film,
   const action = film.action!
   const set = (change: Extract<Step, { do: 'film' }>['set'], name: string) => act([{ do: 'film', set: change }], 'film', `film ${name}`)
   const lengths = [...new Set([...BREATHS.map(count => inBreaths(count * BREATH)), ...(action.loop ? [film.seconds] : [])])].sort((a, b) => a - b)
-  const widths = [...new Set([...WIDTHS, frame.width])].sort((a, b) => a - b)
   const share = (value: number) => Math.round(value * 100)
   /** Her canvas's own shape: at any width all of her is in it. */
   const canvas = bench.state.her?.run.size ?? frame
-  const [picking, setPicking] = useState(false)
-  const names = action.with ?? []
-  /** The most frames that one of those to go with it has. */
-  const [longest, setLongest] = useState(0)
-  useEffect(() => {
-    let here = true
-    // One that is gone is told of by the export.
-    void bench.besides(film).then(all => { if (here) setLongest(Math.max(0, ...all.map(framesOf))) }, () => { if (here) setLongest(0) })
-    return () => { here = false }
-  }, [bench, film.id, film.action!.with, film.frame.fps])
-  /** About how wide they would be on a sheet. */
-  const wide = useMemo(
-    () => (film.action!.sheet ? fitting(film.frame, [{ count: Math.max(framesOf(film), longest), box: bench.room(film) }]).width : film.frame.width),
-    [bench, film, longest, bench.state.her],
-  )
-  const writeAs = (sheet: boolean) => {
-    if (sheet === (action.sheet ?? false)) return
-    const was = bench.wasFrames
-    const back = was?.id === film.id && was.made === frame.fps && !wrongAction({ ...film, frame: { ...frame, fps: was.fps } }) ? was.fps : frame.fps
-    const fps = sheet ? rateFor(bench.room(film), film.seconds, RATES, frame.fps) : back
-    bench.wasFrames = sheet ? { id: film.id, fps: frame.fps, made: fps } : null
-    set({ action: { ...action, sheet }, ...(fps === frame.fps ? {} : { frame: { ...frame, fps } }) }, 'sheet')
-  }
   const { lines } = action
   const rates = (
     <Field name={words.fps} icon="rate" aside={lines ? undefined : words.frames(framesOf(film))}>
@@ -171,7 +148,7 @@ export function ActionSettings({ bench, film, act }: { bench: Bench, film: Film,
   )
   const sizes = (
     <Field name={words.width} icon="frame" aside={`${frame.width} × ${frame.height}`}>
-      <Segments name={words.width} value={String(frame.width)} choices={widths.map(each => ({ value: String(each), name: String(each) }))} onPick={each => set({ frame: { ...frame, ...frameOf(canvas, Number(each)) } }, 'frame')} />
+      <Segments name={words.width} value={String(frame.width)} choices={widthsFor(frame.width).map(each => ({ value: String(each), name: String(each) }))} onPick={each => set({ frame: { ...frame, ...frameOf(canvas, Number(each)) } }, 'frame')} />
     </Field>
   )
   const stands = (
@@ -184,10 +161,6 @@ export function ActionSettings({ bench, film, act }: { bench: Bench, film: Film,
   if (lines) {
     return (
       <>
-        <Field name={words.linesWrite}>
-          <Segments name={words.linesWrite} value={lines.writes} choices={WRITTEN.map(each => ({ value: each, name: words.lineWritings[each] }))} onPick={writes => { if (writes !== lines.writes) set({ action: { ...action, lines: { ...lines, writes } } }, 'writes') }} />
-          <p className="hint">{words.lineWritingsHow[lines.writes]}</p>
-        </Field>
         {lines.writes !== 'cues' && rates}
         {sizes}
         {stands}
@@ -197,16 +170,6 @@ export function ActionSettings({ bench, film, act }: { bench: Bench, film: Film,
   }
   return (
     <>
-      <Field name={words.writes}>
-        <Segments name={words.writes} value={action.sheet ? 'sheet' : 'frames'} choices={(['frames', 'sheet'] as const).map(each => ({ value: each, name: words.writings[each], tip: words.writingsHow[each] }))} onPick={each => writeAs(each === 'sheet')} />
-        {wide < frame.width && <p className="hint">{words.willShrink(wide)}</p>}
-      </Field>
-      {action.sheet && (
-        <Field name={words.along} aside={<button type="button" className="link" onClick={() => setPicking(true)}>{words.pickActions}</button>}>
-          <p className="hint">{names.length === 0 ? words.alone : names.map(name => { const ready = readyAction(name); return ready ? readyNameOf(ready) : bench.state.films.find(({ id }) => id === name)?.name ?? words.gone }).join(words.comma)}</p>
-          {picking && <Along bench={bench} film={film} onSet={names => set({ action: { ...action, with: names } }, 'with')} onClose={() => setPicking(false)} />}
-        </Field>
-      )}
       <Field name={words.goes}>
         <Segments name={words.goes} value={action.loop ? 'loop' : 'once'} choices={(['loop', 'once'] as const).map(each => ({ value: each, name: words.goings[each] }))} onPick={each => { const loop = each === 'loop'; if (loop !== action.loop) set({ action: { ...action, loop }, ...(loop ? { seconds: inBreaths(film.seconds), frame: { ...frame, fps: RATES.includes(frame.fps) ? frame.fps : 30 } } : {}) }, 'loop') }} />
       </Field>

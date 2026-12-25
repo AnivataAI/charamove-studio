@@ -2,6 +2,7 @@
 // the same bench as the page's own buttons, by the same steps, and answered in plain data. What it
 // says is for the AI to read, in English; the page's words are in copy.ts.
 
+import type { Quality } from './written.ts'
 import type { Playback } from '../edits.ts'
 import type { FigureDesk } from '../figureDesk.ts'
 import type { AgentAnswer, AgentCall, Figure, StudioHost } from '../host.ts'
@@ -14,6 +15,7 @@ import type { FilmStore, By } from './filmStore.ts'
 import type { Schema } from './schema.ts'
 import tools from '../../src-tauri/src/tools.json' with { type: 'json' }
 import { canGesture, gesturesOf } from '../looking.ts'
+import { asWanted, sidesFor, sizedTo } from './written.ts'
 import { refuseCut } from './bench.ts'
 import { nameOfClient } from './agentDesk.ts'
 import { AgentFigure, takeable } from './agentFigure.ts'
@@ -495,16 +497,20 @@ export class Agent {
     }
   }
 
-  private async export({ dir, name }: { dir?: string, name?: string }, by: By): Promise<Done> {
+  private async export({ dir, name, short_side: side, fps, quality, sound }: { dir?: string, name?: string, short_side?: number, fps?: number, quality?: Quality, sound?: boolean }, by: By): Promise<Done> {
     const { film } = this.store()
     if (dir !== undefined) refuseElsewhere(dir)
-    const { path, sheets } = await this.bench.export(dir ?? await this.host.filmsFolder(), name?.trim() || film.name, by.signal)
+    const wanted = { ...(side ? { side } : {}), ...(fps ? { fps } : {}), ...(quality ? { quality } : {}), ...(sound === undefined ? {} : { sound }) }
+    if (film.action && Object.keys(wanted).length > 0) throw new NotDone('cannot_do', 'short_side, fps, quality and sound are for a film. An action is written as its own frame says: set that with edit_timeline, film.')
+    if (side && !sidesFor(film.frame).includes(side)) throw new NotDone('cannot_do', `This film can be written with a short_side of ${sidesFor(film.frame).join(', ')}.`)
+    const as = asWanted(film, wanted)
+    const { path, sheets } = await this.bench.export(dir ?? await this.host.filmsFolder(), name?.trim() || film.name, { as, signal: by.signal })
     if (film.action?.lines) {
       const { writes } = film.action.lines
       const lines = `${HOW_LINES} ${writes === 'cues' ? 'mouths has a picture of her for each shape. What else she does is not in it: for that set action.lines.writes to sheet or frames.' : writes === 'sheet' ? `Each line is a sheet too: ${sheets ? sheetsTold(film, sheets).how.replace(/^path is a folder: /, '') : ''}` : 'Each line is a folder of PNGs too.'}`
       return { data: { path, lines: linesIn(film).length, writes, ...(writes !== 'cues' ? { fps: film.frame.fps } : {}), ...(sheets ? { drawn_at: sheets[0].frame } : {}), how: lines } }
     }
-    return { data: { path, seconds: film.seconds, frame: film.frame, ...(film.action ? { action: film.action, ...(sheets ? sheetsTold(film, sheets) : { frames: framesOf(film), how: 'path is a folder: index.json, and the PNGs under the action’s name.' }) } : {}) } }
+    return { data: { path, seconds: film.seconds, frame: film.action ? film.frame : { ...film.frame, ...sizedTo(film.frame, as.side), fps: as.fps }, ...(film.action ? { action: film.action, ...(sheets ? sheetsTold(film, sheets) : { frames: framesOf(film), how: 'path is a folder: index.json, and the PNGs under the action’s name.' }) } : {}) } }
   }
 
   private async undo({ of = 'film' }: { of?: 'film' | 'figure' }, by: By): Promise<Done> {

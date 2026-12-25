@@ -388,7 +388,11 @@
         "type": "object",
         "properties": {
           "dir": { "type": "string", "description": "A folder that is there, its whole path. The user's folder of films when left out." },
-          "name": { "type": "string", "maxLength": 100, "description": "The file's name, without its ending; the film's name when left out." }
+          "name": { "type": "string", "maxLength": 100, "description": "The file's name, without its ending; the film's name when left out." },
+          "short_side": { "enum": [720, 1080, 1440, 2160], "description": "A film only, as the next three: the shorter side of the picture for this export. Its own when left out." },
+          "fps": { "enum": [24, 30, 60], "description": "Frames a second; the film's own when left out." },
+          "quality": { "enum": ["small", "standard", "high"], "description": "How many bits it may take: standard when left out." },
+          "sound": { "type": "boolean", "description": "false writes it without sound." }
         },
         "additionalProperties": false
       },
