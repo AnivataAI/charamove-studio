@@ -1,13 +1,19 @@
 // What an AI may change of a figure's pieces, as data: the same changes the piece's editor makes
-// (../PieceEditor.tsx), within the same bounds, a batch of them done whole or not at all.
+// (../PieceEditor.tsx) and that of one added (../AddedEditor.tsx), within the same bounds, a batch of
+// them done whole or not at all.
 
-import type { Change, Draft, MotionKind, PieceRow, Recolor } from '../edits.ts'
-import { motionFor, NO_SHIFT, withChange } from '../edits.ts'
+import type { Added, AddedClass, Change, Draft, MotionKind, PieceRow, Playback, Recolor } from '../edits.ts'
+import type { KeptImage, Taken } from '../host.ts'
+import { ADDED_CLASSES, addedRow, classOf, motionFor, mountsFor, mountTarget, NO_SHIFT, withChange } from '../edits.ts'
+import { isStill } from '../boundSteps.ts'
+import { canvasOf, pieceFromFigure, pieceFromPicture, pieceOfKind } from '../newPiece.ts'
+import { SCALE, shapeOf } from '../shape.ts'
+import { putAt } from '../worn.ts'
 import { Refused } from './commands.ts'
 
 export interface FigureStep {
-  do: 'colour' | 'take_off' | 'put_on' | 'rename' | 'order' | 'motion' | 'reset'
-  piece: string
+  do: 'colour' | 'take_off' | 'put_on' | 'rename' | 'order' | 'motion' | 'reset' | 'add' | 'place' | 'drop'
+  piece?: string
   hue?: number
   saturation?: number
   lightness?: number
@@ -20,6 +26,25 @@ export interface FigureStep {
   stiffness?: number
   weight?: number
   what?: 'colour' | 'name' | 'order' | 'motion' | 'all'
+  path?: string
+  figure?: string
+  kind?: AddedClass
+  worn_on?: string
+  x?: number
+  y?: number
+  width?: number
+  turn?: number
+  flip?: boolean
+}
+
+/** What a step `add` puts on her, taken in already: a picture, or a piece of the figure `from`. */
+export type Brought = { image: KeptImage } | { taken: Taken, from: Playback, name: string }
+
+/** What pieces are added to: the package she is changed on, what each step `add` brings (by its place among the steps), and what one with no name is called. */
+export interface Adding {
+  playback: Playback
+  brought: ReadonlyMap<number, Brought>
+  nameless: string
 }
 
 /** The steps that take fields, and which. */
@@ -31,7 +56,12 @@ const TAKES: Record<FigureStep['do'], readonly (keyof FigureStep)[]> = {
   order: ['above', 'below'],
   motion: ['motion', 'stiffness', 'weight'],
   reset: ['what'],
+  add: ['path', 'figure', 'name', 'kind', 'worn_on', 'x', 'y', 'width', 'turn', 'flip', 'above', 'below', 'motion', 'stiffness', 'weight'],
+  place: ['x', 'y', 'width', 'turn', 'flip', 'worn_on', 'kind'],
+  drop: [],
 }
+/** What may be done to a piece that was added. */
+export const ADDED_CAN = ['place', 'rename', 'order', 'motion', 'drop'] as const
 
 /** What may be done to a piece. */
 export function canDo(row: PieceRow): FigureStep['do'][] {
@@ -40,19 +70,122 @@ export function canDo(row: PieceRow): FigureStep['do'][] {
 }
 
 /** `draft` with `steps` done to it; throws Refused at the first that cannot be. `references`: what a piece may be put in front of or behind. */
-export function figureDone(draft: Draft, rows: readonly PieceRow[], references: readonly string[], steps: readonly FigureStep[]): Draft {
+export function figureDone(draft: Draft, rows: readonly PieceRow[], references: readonly string[], steps: readonly FigureStep[], adding: Adding): Draft {
   let next = draft
   for (const [at, step] of steps.entries()) {
+    refuseOther(step, at)
+    const added = next.added ?? []
+    if (step.do === 'add') {
+      next = { ...next, added: [...added, made(added, references, step, at, adding)] }
+      continue
+    }
+    if (step.piece === undefined) throw new Refused(at, `piece is needed to ${step.do}`)
+    const own = added.find(({ target }) => target === step.piece)
+    if (own) {
+      const others = added.filter(piece => piece !== own)
+      if (step.do === 'drop') next = { ...next, added: others.length > 0 ? others : undefined }
+      else {
+        const changed = addedBy(own, others, references, step, at, adding.playback)
+        next = { ...next, added: added.map(piece => (piece === own ? changed : piece)) }
+      }
+      continue
+    }
     const row = rows.find(({ target }) => target === step.piece)
     if (!row) throw new Refused(at, `there is no piece ${step.piece}`)
-    if (!canDo(row).includes(step.do)) throw new Refused(at, row.holdsSkin ? `${step.piece} cannot be changed here: skin or hair is drawn in one with it` : `${step.piece} cannot do ${step.do}; ${canDo(row).join(', ')} can be done`)
-    const other = (Object.keys(step) as (keyof FigureStep)[]).find(name => name !== 'do' && name !== 'piece' && step[name] !== undefined && !TAKES[step.do].includes(name))
-    if (other) throw new Refused(at, `${step.do} does not take ${other}${TAKES[step.do].length > 0 ? `; it takes ${TAKES[step.do].join(', ')}` : ''}`)
+    if (!canDo(row).includes(step.do)) throw new Refused(at, row.holdsSkin ? `${step.piece} cannot be changed here: skin or hair is drawn in one with it` : `${step.piece} cannot do ${step.do}; ${canDo(row).join(', ')} can be done${step.do === 'place' || step.do === 'drop' ? '. Only a piece that was added can be moved, or dropped' : ''}`)
     const now = next.changes[step.piece]
     if (now?.removed && !['put_on', 'take_off', 'reset'].includes(step.do)) throw new Refused(at, `${step.piece} is taken off: put_on first`)
     next = withChange(next, step.piece, tidied(changedBy(now, row, references, step, at)))
   }
   return next
+}
+
+function refuseOther(step: FigureStep, at: number) {
+  const other = (Object.keys(step) as (keyof FigureStep)[]).find(name => name !== 'do' && name !== 'piece' && step[name] !== undefined && !TAKES[step.do].includes(name))
+  if (other) throw new Refused(at, `${step.do} does not take ${other}${TAKES[step.do].length > 0 ? `; it takes ${TAKES[step.do].join(', ')}` : ''}`)
+  if (step.kind !== undefined && !ADDED_CLASSES.includes(step.kind)) throw new Refused(at, `kind must be one of ${ADDED_CLASSES.join(', ')}`)
+}
+
+/** The piece a step `add` puts on her. */
+function made(added: readonly Added[], references: readonly string[], step: FigureStep, at: number, { playback, brought, nameless }: Adding): Added {
+  const what = brought.get(at)
+  if (!what) throw new Refused(at, 'give path, a picture; or figure and piece, what is taken from which')
+  const piece = 'image' in what ? pieceFromPicture(playback, added, what.image, nameless, step.kind) : pieceFromFigure(playback, added, what.from, what.taken, what.name)
+  if (!piece) throw new Refused(at, `she has nothing a piece of ${step.kind ?? 'that kind'} is worn on`)
+  // A picture as large as it came may be larger than she is.
+  const most = Math.round(canvasOf(playback).width / 3)
+  const width = step.width ?? ('image' in what && piece.width > most ? most : undefined)
+  let next = placed(piece, added, { ...step, width }, at, playback)
+  if (step.name !== undefined) next = { ...next, label: named(step, at) }
+  if (step.above !== undefined || step.below !== undefined) next = { ...next, place: placeOf(next, references, step, at, playback) }
+  return step.motion !== undefined || step.stiffness !== undefined || step.weight !== undefined ? swung(next, step, at) : next
+}
+
+/** `piece`, which was added, with a step done to it. */
+function addedBy(piece: Added, others: readonly Added[], references: readonly string[], step: FigureStep, at: number, playback: Playback): Added {
+  switch (step.do) {
+    case 'rename': return { ...piece, label: named(step, at) }
+    case 'order': return { ...piece, place: placeOf(piece, references, step, at, playback) }
+    case 'motion': return swung(piece, step, at)
+    case 'place': {
+      if (TAKES.place.every(name => step[name] === undefined)) throw new Refused(at, `place needs one of ${TAKES.place.join(', ')}`)
+      return placed(piece, others, step, at, playback)
+    }
+    default: throw new Refused(at, `${piece.target} was added: ${ADDED_CAN.join(', ')} can be done${step.do === 'colour' ? '. Colour its picture before it is added' : step.do === 'take_off' ? '; drop takes it away' : ''}`)
+  }
+}
+
+function named({ name }: FigureStep, at: number): string {
+  const said = name?.trim()
+  if (!said) throw new Refused(at, 'name is needed to rename')
+  return said
+}
+
+function swung(piece: Added, step: FigureStep, at: number): Added {
+  const next = motion({ motion: piece.motion ?? undefined }, { ...addedRow(piece), motion: undefined }, step, at) ?? null
+  return { ...piece, motion: next, boneless: isStill({ motion: next }) || undefined }
+}
+
+/** Where `step` stacks `piece`: by a piece, or what it may be worn on. */
+function placeOf(piece: Added, references: readonly string[], step: FigureStep, at: number, playback: Playback): Added['place'] {
+  const by = step.above ?? step.below
+  if (by === undefined || (step.above !== undefined && step.below !== undefined)) throw new Refused(at, 'give above or below, one of them')
+  if (!references.includes(by) && !mountsFor(classOf(piece.target), playback).some(mount => mountTarget(mount, playback) === by)) throw new Refused(at, `a piece cannot be put by ${by}; order_by and the pieces of hers that can be changed are what there is`)
+  return step.above !== undefined ? { above: by } : { below: by }
+}
+
+/** `piece` where, as large, turned and worn as `step` says: x and y are where its middle is. */
+function placed(piece: Added, others: readonly Added[], step: FigureStep, at: number, playback: Playback): Added {
+  let next = piece
+  if (step.kind !== undefined || step.worn_on !== undefined) {
+    const kind = step.kind ?? classOf(piece.target)
+    const mounts = mountsFor(kind, playback)
+    if (step.worn_on !== undefined && !mounts.includes(step.worn_on)) throw new Refused(at, `a piece of ${kind} cannot be worn on ${step.worn_on}; ${mounts.join(', ') || 'nothing of hers'} can be`)
+    if (kind !== classOf(piece.target) || (step.worn_on !== undefined && step.worn_on !== piece.mount)) {
+      const other = pieceOfKind(piece, kind, step.worn_on ?? piece.mount, playback, others)
+      if (!other) throw new Refused(at, `she has nothing a piece of ${kind} is worn on`)
+      // By what it was worn on, unless it was put elsewhere: now by what it is.
+      const was = mountTarget(piece.mount, playback) ?? piece.mount
+      next = 'above' in piece.place && piece.place.above === was ? { ...other, place: { above: mountTarget(other.mount, playback) ?? other.mount } } : other
+    }
+  }
+  if ([step.x, step.y, step.width, step.turn, step.flip].every(value => value === undefined)) return next
+  if (next.width === 0) throw new Refused(at, `the picture of ${piece.target} cannot be read: it cannot be moved or sized`)
+  const drawn = shapeOf(next)
+  const shape = { ...(next.asks?.shape ?? drawn) }
+  if (step.width !== undefined) {
+    shape.scale = Math.round(step.width / shape.width * 100)
+    const [least, most] = [SCALE.min, SCALE.max].map(scale => Math.round(shape.width * scale / 100))
+    if (shape.scale < SCALE.min || shape.scale > SCALE.max) throw new Refused(at, `width must be ${least} to ${most}: its picture is ${shape.width} wide`)
+  }
+  if (step.flip !== undefined) shape.flip = step.flip
+  const { width, height } = canvasOf(playback)
+  const to = [step.x ?? next.x + drawn.middle[0], step.y ?? next.y + drawn.middle[1]] as const
+  for (const [name, value, whole] of [['x', step.x, width], ['y', step.y, height]] as const) {
+    // What a hand that hangs out of the picture wears is out of it too.
+    if (value !== undefined && !(value >= -whole / 2 && value <= whole * 1.5)) throw new Refused(at, `${name} is out of range: her canvas is ${width} by ${height}`)
+  }
+  return putAt(null, { ...next, asks: { shape } }, { at: [...to], turn: step.turn ?? shape.turn, up: false })
 }
 
 /** Without the fields that are absent: a change with none of its own is none. */
@@ -84,6 +217,7 @@ function changedBy(now: Change | undefined, row: PieceRow, references: readonly 
       if (what === 'all') return { redrawn: now?.redrawn }
       return { ...now, ...(what === 'colour' ? { recolor: undefined } : what === 'name' ? { name: undefined } : what === 'order' ? { order: undefined } : { motion: undefined }) }
     }
+    default: throw new Refused(at, `${step.do} is not for a piece of hers`)
   }
 }
 

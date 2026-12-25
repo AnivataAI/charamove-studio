@@ -28,7 +28,7 @@ import { AT_REST, canGesture, driverOf, gesturesOf, heldWith, isAtRest, isPosed,
 import { bentBy, between, handsOf, heldOff, NO_REACH, withReach } from './reach'
 import { lacking } from './accepted'
 import { AddedEditor } from './AddedEditor'
-import { AddPanel, pieceFromFigure, pieceFromPicture, PICTURES } from './AddPanel'
+import { AddPanel, PICTURES } from './AddPanel'
 import { BrushOverlay, BrushPanel, maskSize, RADIUS } from './Brush'
 import { Button, HoldButton, IconButton } from './controls'
 import { isGrey } from './colour'
@@ -69,6 +69,7 @@ import { keyCaps, nudgeOf } from './keys'
 import { Library } from './Library'
 import { LookBar } from './LookBar'
 import { rowName } from './names'
+import { pieceFromFigure, pieceFromPicture } from './newPiece'
 import { listed, PickPanel } from './PickPanel'
 import { PieceEditor } from './PieceEditor'
 import { useLook } from './PieceThumb'
@@ -325,11 +326,21 @@ export function App({ host, desk, shown: onScreen, covered, switcher, agents, on
     ...draft,
     added: draft.added?.map(piece => (piece.target === target ? finished(arms.current, piece, drawn) : piece)),
   }), key && `${target} ${key}`)), fail)
-  const finish = useFinish(host, draft.added, () => latest.current.added, (want, drawn) => flushSync(() => setHistory(history => throughout(history, draft => (
+  /** Who changed what of her: what an AI does with her is done on the draft on the screen. */
+  const [log] = useState(() => new FigureLog())
+  /** Learnt of the pieces added, and no change of anyone's. */
+  const learnt = (each: (draft: Draft) => Draft) => {
+    const once = log.through(each)
+    setHistory(history => throughout(history, once))
+  }
+  const finish = useFinish(host, draft.added, () => latest.current.added, (want, drawn) => flushSync(() => learnt(draft => (
     draft.added?.some(piece => wantOf(piece) === want)
       ? carried(draft, { ...draft, added: draft.added.map(piece => (wantOf(piece) === want ? finished(arms.current, piece, drawn) : piece)) })
       : draft
-  )))), fail)
+  ))), fail)
+  const sizeKnown = (image: string, width: number, height: number) => learnt(draft => (
+    draft.added?.some(piece => piece.image === image && piece.width !== width) ? { ...draft, added: draft.added.map(piece => (piece.image === image ? { ...piece, width, height } : piece)) } : draft
+  ))
   /** Until every picture asked for is drawn and in the draft. */
   const settle = async () => {
     await reshape.settle()
@@ -667,8 +678,6 @@ export function App({ host, desk, shown: onScreen, covered, switcher, agents, on
     })
   })
 
-  // What an AI does with her is done here, on the draft on the screen.
-  const [log] = useState(() => new FigureLog())
   const byAgent = (who: string | undefined, how: (who: string) => string) => setMessages(messages => [{ text: how(who ?? 'AI') }, ...messages.filter(({ bad }) => bad)])
   /** Until the page has her as `there` says. */
   const arrived = async (there: (now: Open | null) => boolean) => {
@@ -688,6 +697,7 @@ export function App({ host, desk, shown: onScreen, covered, switcher, agents, on
       unsaved: dirty,
       rows,
       called: rowName,
+      nameless: copy.addedName,
       colourOf: async ({ layers }) => {
         const look = await pictureOf(opened.base.playback, opened.base.atlasUrl, layers)
         return look && !isGrey(look.colour) ? `#${look.colour.map(value => value.toString(16).padStart(2, '0')).join('')}` : null
@@ -696,7 +706,7 @@ export function App({ host, desk, shown: onScreen, covered, switcher, agents, on
       draft,
       playback: opened.base.playback,
     },
-    busy: other => (busy !== null || dragged !== null ? 'moving' : sheet !== null ? 'under-a-sheet' : strokes.present.length > 0 && (other || tool === 'brush') ? 'painting' : null),
+    busy: other => (busy !== null || dragged !== null || Object.keys(reshape.asked).length > 0 ? 'moving' : sheet !== null ? 'under-a-sheet' : strokes.present.length > 0 && (other || tool === 'brush') ? 'painting' : null),
     open: async (figure, signal) => {
       setBusy('working')
       try {
@@ -710,6 +720,13 @@ export function App({ host, desk, shown: onScreen, covered, switcher, agents, on
         setBusy(null)
       }
       await arrived(now => now?.figure.key === figure.key)
+    },
+    ready: async () => {
+      // One whose picture is gone stays as it is: that is said where it is looked at.
+      await settle().catch(() => {})
+      for (const image of new Set(latest.current.added?.flatMap(piece => (piece.width > 0 ? [] : [piece.image])))) {
+        await host.imagePixels(image).then(({ width, height }) => flushSync(() => sizeKnown(image, width, height)), () => {})
+      }
     },
     change: (by, label, make) => {
       log.as(by, label, () => flushSync(() => edit(make)))
@@ -827,8 +844,9 @@ export function App({ host, desk, shown: onScreen, covered, switcher, agents, on
   }
 
   /** Puts a new piece in the draft, and it is the one chosen. */
-  const addPiece = (make: (added: Added[]) => Added) => {
+  const addPiece = (make: (added: Added[]) => Added | null) => {
     const piece = make(latest.current.added ?? [])
+    if (!piece) throw new Error(copy.noMount)
     setAdded(added => [...added, piece])
     setSelected(piece.target)
     setTool('pick')
@@ -838,7 +856,7 @@ export function App({ host, desk, shown: onScreen, covered, switcher, agents, on
   const addPicture = (path: string) => run('working', async () => {
     if (!opened) return
     const { image } = await host.importImage(path)
-    addPiece(added => pieceFromPicture(opened.base.playback, added, image))
+    addPiece(added => pieceFromPicture(opened.base.playback, added, image, copy.addedName))
   })
 
   const pickPicture = async () => {
@@ -1508,10 +1526,7 @@ export function App({ host, desk, shown: onScreen, covered, switcher, agents, on
                     chosen={selected}
                     canJoint={canJoint}
                     onChoose={choose}
-                    onSize={(image, width, height) => setHistory(history => throughout(history, draft => ({
-                      ...draft,
-                      added: draft.added?.map(piece => (piece.image === image ? { ...piece, width, height } : piece)),
-                    })))}
+                    onSize={sizeKnown}
                     onClearUnmatched={() => edit(draft => ({ ...draft, unmatched: [] }))}
                     onTool={take}
                   >

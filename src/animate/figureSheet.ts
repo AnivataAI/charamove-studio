@@ -20,13 +20,17 @@ export function roundOf(box: Box, room: number, size: { width: number, height: n
   return { x: within(box.x + box.width / 2, size.width), y: within(box.y + box.height / 2, size.height), width: side, height: side }
 }
 
-function regionOf(playback: Playback & { pixelCanvas: { width: number, height: number }, anchors?: { face?: { x0: number, x1: number, y0: number, y1: number } } }, view: 'whole' | 'face' | 'piece', layers: readonly string[] | undefined): Box {
+/** What of her canvas is shown: all, her face, or `piece`: its layers, or where it is. `on`: the package she is changed on, where her pieces are. */
+export function regionOf(on: Playback, view: 'whole' | 'face' | 'piece', piece: readonly string[] | Box | undefined): Box {
+  const playback = on as Playback & { pixelCanvas: { width: number, height: number }, anchors?: { face?: { x0: number, x1: number, y0: number, y1: number } } }
   const { pixelCanvas: size, anchors } = playback
   const all = { x: 0, y: 0, ...size }
   if (view === 'face') {
     const { x0, x1, y0, y1 } = anchors?.face ?? {}
     return x0 !== undefined && x1 !== undefined && y0 !== undefined && y1 !== undefined && x1 > x0 && y1 > y0 ? roundOf({ x: x0, y: y0, width: x1 - x0, height: y1 - y0 }, 1.7, size) : all
   }
+  if (view === 'piece' && piece && 'width' in piece) return roundOf(piece, 1.4, size)
+  const layers = piece as readonly string[] | undefined
   const drawn = view === 'piece' ? playback.layers.filter(({ name }) => layers?.includes(name)) : []
   if (drawn.length === 0) return all
   const [left, top] = [Math.min(...drawn.map(({ x = 0 }) => x)), Math.min(...drawn.map(({ y = 0 }) => y))]
@@ -34,8 +38,8 @@ function regionOf(playback: Playback & { pixelCanvas: { width: number, height: n
   return roundOf({ x: left, y: top, width: right - left, height: bottom - top }, 1.4, size)
 }
 
-/** Package `id` in each of `helds`. `playback`: the package she is changed on, where her pieces are. */
-export async function drawSheet(host: StudioHost, id: string, helds: readonly Held[], names: readonly string[], { view, layers, playback, size }: { view: 'whole' | 'face' | 'piece', layers?: readonly string[], playback: Playback, size: number }): Promise<{ type: string, data: string }> {
+/** `region` of package `id` in each of `helds`. */
+export async function drawSheet(host: StudioHost, id: string, helds: readonly Held[], names: readonly string[], { region, size }: { region: Box, size: number }): Promise<{ type: string, data: string }> {
   const manifest = await host.manifest(id)
   const atlasUrl = await host.atlasUrl(id)
   let drawn: HTMLCanvasElement[]
@@ -44,7 +48,6 @@ export async function drawSheet(host: StudioHost, id: string, helds: readonly He
   } finally {
     URL.revokeObjectURL(atlasUrl)
   }
-  const region = regionOf(playback as Parameters<typeof regionOf>[0], view, layers)
   const aspect = region.width / region.height
   const across = acrossOf(helds.length, aspect)
   const down = Math.ceil(helds.length / across)

@@ -18,10 +18,12 @@ export interface FigureOut {
   unsaved: boolean
   /** Her pieces, by the names they have in the draft. */
   rows: readonly PieceRow[]
-  /** What a piece is called on the screen. */
+  /** What a piece is called on the screen, hers or another figure's. */
   called: (row: PieceRow) => string
   /** The colour a piece of the package is mostly in, #rrggbb; null: it is grey, black or white. */
   colourOf: (row: PieceRow) => Promise<string | null>
+  /** What one added is called that was given no name. */
+  nameless: string
   /** What a piece may be put in front of or behind. */
   references: readonly string[]
   draft: Draft
@@ -38,6 +40,8 @@ export interface FigureHands {
   /** What the user is in the middle of with her, by its code; null: nothing. `other`: another figure is to be opened. */
   busy: (other: boolean) => 'moving' | 'under-a-sheet' | 'painting' | null
   open: (figure: Figure, signal: AbortSignal | undefined) => Promise<void>
+  /** Until what the pieces added ask for is drawn and how large they are is known, as far as it can be. */
+  ready: () => Promise<void>
   change: (by: By, label: string, make: (draft: Draft) => Draft) => void
   /** Takes back a change, as `change` makes one. */
   back: (by: By, label: string, make: (draft: Draft) => Draft) => void
@@ -78,6 +82,7 @@ export function useHands(desk: FigureDesk, hands: FigureHands, of: string | null
       read: () => latest.current.read(),
       busy: other => latest.current.busy(other),
       open: (...asked) => latest.current.open(...asked),
+      ready: () => latest.current.ready(),
       change: (...asked) => latest.current.change(...asked),
       back: (...asked) => latest.current.back(...asked),
       made: () => latest.current.made(),
