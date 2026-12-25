@@ -3,10 +3,10 @@
 
 import type { Step } from './commands.ts'
 import type { Film, Segment } from './document.ts'
-import { endOf, laneOf, SHORTEST } from './document.ts'
+import { endOf, intoAfter, laneOf, SHORTEST } from './document.ts'
 
 /** What must become of the others for `segment` to stand where it does. */
-export function roomFor(film: Pick<Film, 'segments'>, segment: Segment): Step[] {
+export function roomFor(film: Pick<Film, 'segments' | 'media'>, segment: Segment): Step[] {
   if (segment.row === 'her') return []
   const lane = laneOf(segment)
   const steps: Step[] = []
@@ -17,7 +17,7 @@ export function roomFor(film: Pick<Film, 'segments'>, segment: Segment): Step[] 
     if (before >= SHORTEST && before >= after) {
       steps.push({ do: 'change', id: other.id, set: { duration: before, ...kept(other) } })
     } else if (after >= SHORTEST) {
-      steps.push({ do: 'change', id: other.id, set: { start: endOf(segment), duration: after, ...(other.row === 'sound' ? { into: (other.into ?? 0) + endOf(segment) - other.start } : {}), ...kept(other) } })
+      steps.push({ do: 'change', id: other.id, set: { start: endOf(segment), duration: after, ...intoAfter(other, endOf(segment) - other.start, film), ...kept(other) } })
     } else {
       steps.push({ do: 'remove', id: other.id })
     }

@@ -10,7 +10,7 @@ import { IconButton } from '../controls'
 import { copy } from '../copy'
 import { Icon } from '../Icon'
 import { kindName, words } from './copy'
-import { endOf, laneOf, PARTS, SHORTEST } from './document'
+import { endOf, intoAfter, laneOf, PARTS, SHORTEST } from './document'
 import { seenAt } from './adding'
 import { shotAt } from './camera'
 import { shotName, ShotIcon } from './CameraPanel'
@@ -235,7 +235,7 @@ export function Timeline({ bench, state, film, chosen, onChoose, onError, empty 
         // A sound does not begin before its own beginning.
         const least = was.row === 'sound' ? Math.max(0, was.start - (was.into ?? 0)) : 0
         const start = Math.min(endOf(was) - SHORTEST, Math.max(least, at))
-        now = { ...was, start, duration: endOf(was) - start, ...(was.row === 'sound' ? { into: (was.into ?? 0) + start - was.start } : {}) }
+        now = { ...was, start, duration: endOf(was) - start, ...intoAfter(was, start - was.start, film) }
       } else {
         const most = was.row === 'sound' ? (film.media[was.media!]?.seconds ?? Infinity) - (was.into ?? 0) : Infinity
         now = { ...was, duration: Math.min(most, Math.max(SHORTEST, at - was.start)) }
@@ -309,6 +309,7 @@ export function Timeline({ bench, state, film, chosen, onChoose, onError, empty 
                     onLostPointerCapture={() => setDrag(null)}
                     onClick={() => onChoose(segment.id)}
                   >
+                    {segment.kind === 'video' && <Rounds long={film.media[segment.media!]?.seconds} segment={segment} scale={scale} from={from} to={to} />}
                     {segment.row === 'sound' && <Wave sound={bench.sounds.get(segment.media!)} segment={segment} scale={scale} from={from} to={to} />}
                     {segment.duration * scale > 18 && <em>{segment.row === 'camera' ? <ShotIcon kind={segment.kind} size={13} /> : segment.part && <MoveIcon part={segment.part} kind={segment.kind} size={13} />}{((!segment.part && segment.row !== 'camera') || segment.duration * scale > roomOf(titleOf(film, segment))) && <span>{titleOf(film, segment)}</span>}</em>}
                   </button>
@@ -399,6 +400,16 @@ function titleOf(film: Film, segment: Segment): string {
   if (segment.part === 'light' && segment.kind !== 'wind') return copy.lights[segment.kind as keyof typeof copy.lights] ?? segment.kind
   const name = kindName(segment.kind, segment.part)
   return segment.part === 'gesture' ? words.withSide(name, segment.side ?? 'both') : name
+}
+
+/** Where a video begins again within its segment. */
+function Rounds({ long = 0, segment, scale, from, to }: { long?: number, segment: Segment, scale: number, from: number, to: number }) {
+  // Nearer to each other they would be a grey field.
+  if (!(long * scale >= 6)) return null
+  const first = segment.start - (segment.into ?? 0)
+  let marks = ''
+  for (let round = Math.max(1, Math.ceil((from - first) / long)); first + round * long < Math.min(endOf(segment) - 0.05, to); round += 1) marks += `M${Math.round((first + round * long - segment.start) * scale) + 0.5} 0v99`
+  return <svg className="rounds" aria-hidden><path d={marks} /></svg>
 }
 
 /** How loud a sound is over its segment, as far as it is in view. */

@@ -5,6 +5,7 @@ import type { Bench } from './bench.ts'
 import type { Film } from './document.ts'
 import type { Sounds } from './sounds.ts'
 import { breathe } from '../breathe.ts'
+import { Backdrops } from './backdrops.ts'
 import type { Found, Stood } from './checking.ts'
 import { laidOn } from './captions.ts'
 import { highAt, placeOf, viewAt } from './camera.ts'
@@ -111,6 +112,7 @@ export class Looker {
 
   private async draw(bench: Bench, { times, view, size }: { times: readonly number[], view: View, size: number }) {
     const { film, run } = await this.ready(bench)
+    const backdrops = new Backdrops(bench.pictures, bench.videos, (media, moving) => bench.lose(film, media, moving))
     try {
       const region = regionOf(film, view, run)
       const aspect = region.width / region.height
@@ -141,7 +143,8 @@ export class Looker {
         run?.fit(highAt(seen, time, run, whole.height))
         while (run && !run.go(time, 12)) await breathe()
         if (bench.film?.id !== film.id) throw new Error('film-changed')
-        compose(into, seen, time, run, bench.pictures)
+        await backdrops.ready(seen, time).catch(error => { throw bench.film?.id === film.id ? error : new Error('film-changed') })
+        compose(into, seen, time, run, backdrops)
         const [x, y] = [index % across * (width + GAP), Math.floor(index / across) * (height + strip + GAP)]
         if (film.action) {
           // On nothing, dark hair and light would be lost against the sheet.
@@ -155,6 +158,7 @@ export class Looker {
       }
       return { image: await jpeg(sheet), moments }
     } finally {
+      backdrops.dispose()
       this.leaving = setTimeout(() => this.drop(), KEPT)
     }
   }

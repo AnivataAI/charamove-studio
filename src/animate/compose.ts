@@ -1,24 +1,20 @@
 // One frame of a film on a canvas: what stands behind her, then her, both as the shot there is sees them; then the
 // words. The same for the preview at its size and for the export at the film's. An action is she alone, on nothing.
 
+import type { Backdrops, Context } from './backdrops.ts'
 import type { Drawn } from './camera.ts'
 import type { Film } from './document.ts'
 import { placeOf, viewAt } from './camera.ts'
 import { drawCaption } from './captions.ts'
 import { endOf } from './document.ts'
 
-export type Pictures = ReadonlyMap<string, ImageBitmap>
-
-/** What is drawn into (a canvas's 2D context). */
-type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
-
-/** How long a picture takes to come over the one before, seconds, when they meet and it does not say. */
+/** How long a backdrop takes to come over the one before, seconds, when they meet and it does not say. */
 const MEETING = 0
 
 /** She as she is drawn now, and what is known of her (figureRun.ts). */
 export type Shown = Drawn & { readonly canvas: HTMLCanvasElement }
 
-export function compose(context: Context, film: Film, time: number, run: Shown | null, pictures: Pictures): void {
+export function compose(context: Context, film: Film, time: number, run: Shown | null, backdrops: Pick<Backdrops, 'still'> | null): void {
   const { width, height } = context.canvas
   const { frame } = film
   const her = run?.canvas
@@ -42,15 +38,15 @@ export function compose(context: Context, film: Film, time: number, run: Shown |
   context.setTransform(across, 0, 0, down, -view.x * across, -view.y * down)
   const behind = film.segments.filter(segment => segment.row === 'backdrop' && time >= segment.start && time < endOf(segment)).sort((a, b) => a.start - b.start)
   for (const segment of behind) {
-    const picture = pictures.get(segment.media!)
-    if (!picture) continue
+    const still = backdrops?.still(segment)
+    if (!still) continue
     const into = segment.fadeIn ?? MEETING
     const out = segment.fadeOut ?? 0
     context.globalAlpha = Math.max(0, Math.min(1, into > 0 ? (time - segment.start) / into : 1, out > 0 ? (endOf(segment) - time) / out : 1))
     // Filled, what is over cut off evenly.
-    const scale = Math.max(frame.width / picture.width, frame.height / picture.height)
-    const [w, h] = [picture.width * scale, picture.height * scale]
-    context.drawImage(picture, (frame.width - w) / 2, (frame.height - h) / 2, w, h)
+    const scale = Math.max(frame.width / still.width, frame.height / still.height)
+    const [w, h] = [still.width * scale, still.height * scale]
+    still.draw(context, (frame.width - w) / 2, (frame.height - h) / 2, w, h)
   }
   context.globalAlpha = 1
   if (her) {

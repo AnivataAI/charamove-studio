@@ -96,7 +96,7 @@ export interface MediaKept {
   hash: string
   ext: string
   name: string
-  kind: 'sound' | 'picture'
+  kind: 'sound' | 'picture' | 'video'
   bytes: number
 }
 
@@ -189,6 +189,8 @@ export interface StudioHost {
   writeFilm(film: { id: string }): Promise<void>
   importMedia(path: string): Promise<MediaKept>
   mediaBytes(hash: string, ext: string): Promise<ArrayBuffer>
+  /** `length` bytes of it from byte `at` on, fewer where it ends. */
+  mediaPart(hash: string, ext: string, at: number, length: number): Promise<ArrayBuffer>
   /** How each of `lines`, Japanese, is said: in kana. */
   readings(lines: string[]): Promise<string[]>
   /** Keeps package `id`, one of the site's, on this computer for good: a film goes on with the figure as she was. */
@@ -274,6 +276,7 @@ export const desktopHost: StudioHost = {
   writeFilm: film => invoke('write_film', { id: film.id, film: JSON.stringify(film) }),
   importMedia: path => invoke('import_media', { path }),
   mediaBytes: (hash, ext) => invoke('media_bytes', { hash, ext }),
+  mediaPart: (hash, ext, at, length) => invoke('media_part', { hash, ext, at, length }),
   readings: lines => invoke('readings', { lines }),
   keepPackage: id => invoke('keep_package', { id }),
   beginFile: (dir, name, ext) => invoke('begin_file', { dir, name, ext }),

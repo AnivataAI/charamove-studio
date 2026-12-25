@@ -113,9 +113,10 @@ export const devHost: StudioHost = {
     const name = decodeURIComponent(path.split(/[\\/]/).pop()!)
     const ext = name.split('.').pop()!.toLowerCase()
     media.set(hash, bytes)
-    return { hash, ext, name, kind: ['png', 'jpg', 'jpeg', 'webp'].includes(ext) ? 'picture' : 'sound', bytes: bytes.byteLength } satisfies MediaKept
+    return { hash, ext, name, kind: ['png', 'jpg', 'jpeg', 'webp'].includes(ext) ? 'picture' : ['mp4', 'mov', 'm4v', 'webm', 'mkv'].includes(ext) ? 'video' : 'sound', bytes: bytes.byteLength } satisfies MediaKept
   },
   mediaBytes: async hash => media.get(hash)!.slice(0),
+  mediaPart: async (hash, _ext, at, length) => media.get(hash)!.slice(at, at + length),
   // The dictionary is the shell's: kanji are passed over here.
   readings: async lines => lines,
   keepPackage: async () => {},

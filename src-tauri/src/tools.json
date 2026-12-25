@@ -198,7 +198,7 @@
                     "part": { "enum": ["head", "body", "face", "gaze", "gesture", "light"], "description": "On the row her only." },
                     "kind": {
                       "type": "string",
-                      "description": "What it is; get_figure lists each part's. mouth: a, i, u, e, o, closed, narrow. camera: whole, waist, bust, close. caption: line. backdrop: picture. sound: voice, backing."
+                      "description": "What it is; get_figure lists each part's. mouth: a, i, u, e, o, closed, narrow. camera: whole, waist, bust, close. caption: line. backdrop: picture, video. sound: voice, backing."
                     },
                     "start": { "type": "number", "minimum": 0 },
                     "duration": { "type": "number", "minimum": 0.04 },
@@ -212,7 +212,7 @@
                     "then": { "enum": ["back", "hold"], "description": "After its end: back to rest, or held until the next of its part." },
                     "locked": { "type": "boolean" },
                     "media": { "type": "string", "description": "backdrop, sound: which of the film's media." },
-                    "into": { "type": "number", "minimum": 0, "description": "sound: how far into it to begin, seconds." },
+                    "into": { "type": "number", "minimum": 0, "description": "sound, video: how far into it to begin, seconds." },
                     "gain": { "type": "number", "minimum": 0, "maximum": 2, "description": "sound: how loud." },
                     "text": { "type": "string", "maxLength": 500, "description": "caption: what is seen. A new line begins a row; long ones are laid on rows by themselves." },
                     "under": { "type": "string", "maxLength": 500, "description": "caption: what it means in another language, smaller under it." },
@@ -309,13 +309,13 @@
     },
     {
       "name": "add_media",
-      "title": "Put in a sound, a picture or the words",
-      "description": "voice: the singing or talking alone, without instruments; the mouth goes by it. backing: the music with it; its beats are looked for, and given. These replace the one there, and set the film's length. picture: behind her, from at on. words: what is sung or said, one line a phrase, or an LRC or SRT with times; needed for a good mouth, and seen as captions. Files are copied; the originals are not touched.",
+      "title": "Put in a sound, a picture, a video or the words",
+      "description": "voice: the singing or talking alone, without instruments; the mouth goes by it. backing: the music with it; its beats are looked for, and given. These replace the one there, and set the film's length. picture: a picture or a video behind her, from at on, filling the frame; a video begins again when it is over, and its own sound is not used. words: what is sung or said, one line a phrase, or an LRC or SRT with times; needed for a good mouth, and seen as captions. Files are copied; the originals are not touched.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "as": { "enum": ["voice", "backing", "picture", "words"] },
-          "path": { "type": "string", "description": "The file's whole path on this computer. Sounds: wav, mp3, m4a, aac, flac, ogg, opus. Pictures: png, jpg, webp." },
+          "path": { "type": "string", "description": "The file's whole path on this computer. Sounds: wav, mp3, m4a, aac, flac, ogg, opus. Pictures: png, jpg, webp. Videos: mp4, mov, m4v, webm, mkv." },
           "text": { "type": "string", "maxLength": 200000, "description": "words: the text." },
           "language": { "enum": ["ja", "zh", "en"], "description": "words: found out by the letters when left out." },
           "readings": {

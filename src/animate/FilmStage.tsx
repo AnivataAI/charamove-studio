@@ -49,7 +49,7 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
     element.height = Math.round(size.height * ratio)
     const context = element.getContext('2d', { alpha: film.action !== undefined })!
     if (before && Math.abs(before.width / before.height - element.width / element.height) < 0.01) context.drawImage(before, 0, 0, element.width, element.height)
-    else compose(context, latest.current.film, bench.time, null, bench.pictures)
+    else compose(context, latest.current.film, bench.time, null, bench.backdrops)
     const run = state.her?.run ?? null
     stale.current = true
     let [frame, drawnAt, since, nearAt] = [0, -1, 0, -1]
@@ -60,6 +60,7 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
       // An action is seen by its own frames a second, as a game shows it.
       const time = film.action ? Math.floor(at * film.frame.fps + 1e-3) / film.frame.fps : at
       if (time === drawnAt && !stale.current) return
+      const behind = bench.backdrops.ask(film, time)
       let there = true
       if (run) {
         run.setFilm(film)
@@ -71,7 +72,7 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
           if (kept === 'near' && !state.playing) {
             // As good as there: the last of it is worked out while it is looked at.
             nearAt = time
-            compose(context, film, time, run, bench.pictures)
+            compose(context, film, time, run, bench.backdrops)
             setLate(false)
             return
           }
@@ -81,8 +82,10 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
         }
       }
       // On the way she is anywhere: what stood there stays until she arrives, but while it plays she goes on.
+      // What is behind her may come later: she is drawn meanwhile before what was there.
+      if ((there && bench.backdrops.any(film, time)) || state.playing) compose(context, film, time, run, bench.backdrops)
+      there &&= behind
       if (there || state.playing) {
-        compose(context, film, time, run, bench.pictures)
         since = 0
         setLate(false)
       } else {
