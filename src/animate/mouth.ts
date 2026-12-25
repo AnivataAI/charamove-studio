@@ -195,8 +195,14 @@ export function mouthBySound({ loud, shapes }: Heard): Asked[] {
   return asSegments(found, loud)
 }
 
-/** What is said without a pause for longer than this (s) is more than one phrase where it stops at all, each of them so long at least. */
-const [RUN, BIT, STOP] = [4.5, 1, 0.12]
+/**
+ * What is said without a pause for longer than so many seconds is more than one phrase where it stops for so long:
+ * lips that shut within a word are quicker than the first, and are gone by only in what is far too long.
+ */
+const RUNS: readonly [number, number][] = [[7, 0.12], [4.5, 0.2]]
+const STOP = 0.12
+/** Each of them is so long at least. */
+const BIT = 1
 
 /** Where something is said: from one pause to the next, seconds. One who hardly stops between sentences is still heard to. */
 export function phrases({ loud }: Pick<Heard, 'loud'>, pause = PAUSE + 0.05): { start: number, end: number, loud: number }[] {
@@ -215,11 +221,12 @@ export function phrases({ loud }: Pick<Heard, 'loud'>, pause = PAUSE + 0.05): { 
   }
   const apart = (bits: typeof said): { start: number, end: number, loud: number }[] => {
     const [start, end] = [bits[0].start, bits.at(-1)!.end]
+    const least = RUNS.find(([long]) => end - start > long)?.[1]
     let [at, widest] = [0, 0]
-    if (end - start > RUN) {
+    if (least !== undefined) {
       for (let next = 1; next < bits.length; next += 1) {
         const gap = bits[next].start - bits[next - 1].end
-        if (gap > widest && bits[next - 1].end - start >= BIT && end - bits[next].start >= BIT) [at, widest] = [next, gap]
+        if (gap > widest && gap > least - HOP / 2 && bits[next - 1].end - start >= BIT && end - bits[next].start >= BIT) [at, widest] = [next, gap]
       }
     }
     return at === 0 ? [{ start, end, loud: 0 }] : [...apart(bits.slice(0, at)), ...apart(bits.slice(at))]

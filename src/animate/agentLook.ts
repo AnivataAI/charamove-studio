@@ -167,7 +167,9 @@ export class Looker {
     if (!run) throw new Error('no-figure')
     try {
       run.fit(CHECKED)
-      run.setFilm(film)
+      // How she moves is the same in any light; a glow would lie over where she is cut off.
+      const unlit = { ...film, segments: film.segments.filter(({ part }) => part !== 'light') }
+      run.setFilm(unlit)
       const small = new OffscreenCanvas(run.canvas.width, run.canvas.height).getContext('2d', { willReadFrequently: true })!
       const pixels = () => {
         small.clearRect(0, 0, small.canvas.width, small.canvas.height)
@@ -203,7 +205,7 @@ export class Looker {
         run.setFilm({ ...film, segments: [] })
         await at(0)
         for (const side of shown) still[side] = ends(side)
-        run.setFilm(film)
+        run.setFilm(unlit)
       }
       const cut: { time: number, side: 'left' | 'right', ends: Uint8Array }[] = []
       const stood: Stood[] = []
@@ -219,6 +221,7 @@ export class Looker {
       const found = [...jumps(film, stood), ...(loud ? stiff(film, from, to, loud) : []), ...mouthAgainst(stood, loud), ...cutOff(film, still, cut)]
       if (loops(film) && from === 0 && to >= film.seconds) {
         // Its first pictures and its last, as they are exported.
+        run.setFilm(film)
         const count = framesOf(film)
         const seen: Uint8ClampedArray[] = []
         for (const frame of [0, 1, count - 2, count - 1]) {
