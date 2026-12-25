@@ -4,6 +4,7 @@ import type { ReactNode } from 'react'
 import { useEffect, useRef } from 'react'
 import { IconButton } from './controls'
 import { copy } from './copy'
+import { useMenuEnds } from './Menu'
 import { WindowBar } from './WindowBar'
 
 export function Sheet({ title, aside, held, onClose, onEnter, children }: {
@@ -17,6 +18,8 @@ export function Sheet({ title, aside, held, onClose, onEnter, children }: {
   children: ReactNode
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
+  // One opened while this was waited for would be under it, and hold its keys.
+  useMenuEnds()
   useEffect(() => {
     const element = dialog.current!
     if (!element.open) element.showModal()

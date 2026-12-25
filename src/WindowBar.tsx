@@ -48,8 +48,9 @@ function Bar({ over }: { over: boolean }) {
     window.addEventListener('contextmenu', open)
     return () => window.removeEventListener('contextmenu', open)
   }, [over, most])
+  // The keyboard stays where it is.
   const button = (name: string, of: keyof typeof GLYPHS, what: Parameters<typeof act>[0]) => (
-    <button type="button" className={of} tabIndex={-1} aria-label={name} title={name} onClick={() => act(what)}><Glyph of={of} /></button>
+    <button type="button" className={of} tabIndex={-1} aria-label={name} title={name} onMouseDown={event => event.preventDefault()} onClick={() => act(what)}><Glyph of={of} /></button>
   )
   return (
     <div className="window-bar" data-tauri-drag-region={over || undefined}>

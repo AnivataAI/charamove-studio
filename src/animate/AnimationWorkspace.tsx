@@ -22,7 +22,7 @@ import { Button, IconButton, Link } from '../controls'
 import { copy } from '../copy'
 import { Icon } from '../Icon'
 import { nudgeOf } from '../keys'
-import { menuAt } from '../Menu'
+import { menuAt, useMenuOf } from '../Menu'
 import { LINE } from '../menuItems'
 import { nameOf } from '../site'
 import { ShortcutsSheet } from '../ShortcutsSheet'
@@ -360,7 +360,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
     setChosen(null)
   }
   const canSplit = (segment: Segment) => !isLineOf(segment) && bench.time > segment.start + SHORTEST && bench.time < endOf(segment) - SHORTEST
-  const split = ({ id }: Segment) => act(() => bench.perform([{ do: 'split', id, at: bench.time }], 'split'))
+  const split = (segment: Segment) => { if (canSplit(segment)) act(() => bench.perform([{ do: 'split', id: segment.id, at: bench.time }], 'split')) }
   const play = () => { if (state.playing) bench.pause(); else bench.play().catch(fail) }
 
   const command = (what: Command, press: KeyboardEvent): boolean => {
@@ -400,6 +400,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
       default: return false
     }
   }
+  useMenuOf([film, shown, state.her === null, state.playing, state.exporting !== null, state.going === null, state.hearing])
   /** What a right click on the timeline offers. */
   const lineMenu = (on: { segment: Segment } | { row: string | null, time: number }): Items => {
     if (!film) return []
@@ -409,12 +410,13 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
       return [
         { name: words.toBegin, run: () => bench.seek(segment.start) },
         LINE,
-        !isLineOf(segment) && { name: words.split, command: 'split', disabled: !canSplit(segment), run: () => split(segment) },
+        !isLineOf(segment) && { name: words.split, command: 'split', disabled: !state.playing && !canSplit(segment), run: () => split(segment) },
         segment.source === 'auto' && !film.action && ['camera', 'her', 'mouth', 'caption'].includes(segment.row) && { name: locked ? words.unlock : words.lock, run: () => act(() => bench.perform([{ do: 'change', id: segment.id, set: { locked: !locked } }], 'lock')) },
         { name: words.remove, command: 'remove', run: () => drop(segment) },
       ]
     }
     const { row, time } = on
+    const has = (role: 'voice' | 'backing') => film.segments.some(({ kind }) => kind === role)
     const from = (then: () => void) => () => {
       bench.seek(time)
       then()
@@ -432,9 +434,9 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
         : []),
       row === 'caption' && { name: words.addCaption, run: from(addCaption) },
       row === 'backdrop' && { name: words.addPicture, run: from(() => void put('picture')) },
-      row === 'voice' && !film.action && { name: copy.setTo(words.voice, words.put), run: () => void put('voice') },
+      row === 'voice' && !film.action && { name: copy.setTo(words.voice, has('voice') ? words.swap : words.put), run: () => void put('voice') },
       row === 'voice' && film.action && { name: words.putFiles, disabled: state.going !== null, run: () => void putVoices(false) },
-      row === 'backing' && { name: copy.setTo(words.backing, words.put), run: () => void put('backing') },
+      row === 'backing' && { name: copy.setTo(words.backing, has('backing') ? words.swap : words.put), run: () => void put('backing') },
       row === 'mouth' && hasVoice && { name: words.fitMouth, disabled: state.hearing, run: () => void (film.action ? fitText() : fit()) },
       LINE,
       { name: words.playHere, run: from(() => { bench.play().catch(fail) }) },

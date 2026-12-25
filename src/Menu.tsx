@@ -1,7 +1,7 @@
 // The menu a right click opens, or a button with three dots: one at a time, for the whole window. The web
 // view's own is only for text being typed or selected.
 
-import type { MouseEvent as Press } from 'react'
+import type { DependencyList, MouseEvent as Press } from 'react'
 import type { Items } from './menuItems'
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react'
 import { flushSync } from 'react-dom'
@@ -29,10 +29,11 @@ function put(next: Opened | null) {
 }
 
 /** A right click, as the page or React tells of it. */
-type Asked = Pick<MouseEvent, 'clientX' | 'clientY' | 'preventDefault' | 'stopPropagation'>
+type Asked = Pick<MouseEvent, 'target' | 'clientX' | 'clientY' | 'preventDefault' | 'stopPropagation'>
 
-/** Opens `items` of `of` where `event` was; nothing opens when there are none. */
+/** Opens `items` of `of` where `event` was; nothing opens when there are none, or where text is. */
 export function menuAt(event: Asked, items: Items, of: Element | EventTarget | null): void {
+  if (isText(event.target)) return
   event.preventDefault()
   event.stopPropagation()
   const kept = tidied(items)
@@ -56,6 +57,17 @@ function close() {
   if (had instanceof HTMLElement && had.isConnected && had !== document.body) had.focus({ preventScroll: true })
 }
 
+/** What a menu offered is of what was there then: once one of `of` is another, it closes. */
+export function useMenuOf(of: DependencyList): void {
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => () => { if (opened) put(null) }, of)
+}
+
+/** What is coming up over everything: one there closes. */
+export function useMenuEnds(): void {
+  useLayoutEffect(() => { if (opened) put(null) }, [])
+}
+
 /** Whether the web view's own menu is of use at `target`: to copy and paste. */
 function isText(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false
@@ -73,6 +85,8 @@ export function MenuHost() {
   return menu && <Menu key={`${menu.x} ${menu.y}`} menu={menu} />
 }
 
+const OWN = ['Escape', 'Tab', 'ArrowDown', 'ArrowUp', 'Home', 'End', 'Enter', ' ']
+
 function Menu({ menu }: { menu: Opened }) {
   const box = useRef<HTMLDivElement>(null)
   const go = (way: 1 | -1, from?: 'edge') => {
@@ -85,8 +99,11 @@ function Menu({ menu }: { menu: Opened }) {
     const { left, top } = placed(menu, { width, height }, { width: innerWidth, height: innerHeight })
     style.left = `${left}px`
     style.top = `${top}px`
-    // The keys are the menu's from the start; the studio's own wait until it is closed.
+    // Its own keys are the menu's from the start. Any other closes it, and does what it does without one: the menu
+    // shows what some do.
     const press = (event: KeyboardEvent) => {
+      if (['Meta', 'Control', 'Shift', 'Alt'].includes(event.key)) return
+      if (event.metaKey || event.ctrlKey || event.altKey || !OWN.includes(event.key)) return close()
       event.stopPropagation()
       if (event.key === 'Escape' || event.key === 'Tab') close()
       else if (event.key === 'ArrowDown') go(1)

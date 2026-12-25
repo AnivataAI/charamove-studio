@@ -97,7 +97,7 @@ import { useReshape } from './useReshape'
 import { useShortcuts } from './useShortcuts'
 import type { Ground } from './redraw'
 import { LINE } from './menuItems'
-import { menuAt } from './Menu'
+import { menuAt, useMenuOf } from './Menu'
 import { heldIn, layerName, takeLayers, withLayer } from './redraw'
 import { mac } from './system'
 import { fileOf, keepTaken, layerOfFile, layersOfFiles } from './taken'
@@ -1272,11 +1272,14 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
     { name: `${copy.exportShort}…`, command: 'export', run: openExport },
   ]
   /** What is pressed on is chosen first; the menu is then of what is there with it chosen. */
+  useMenuOf([draft, opened, busy, onScreen, tool, comparing, showing])
   const menus = useRef({ pieceMenu, jointMenu })
   menus.current = { pieceMenu, jointMenu }
   const openPieceMenu = (event: MouseEvent<HTMLElement>, target: string) => {
-    if (usable && !comparing) flushSync(() => choose(target))
-    menuAt(event, usable && !comparing ? menus.current.pieceMenu(target) : [], event.currentTarget)
+    // Where it cannot be changed, what there is of the whole figure opens.
+    if (!usable || comparing) return
+    flushSync(() => choose(target))
+    menuAt(event, menus.current.pieceMenu(target), event.currentTarget)
   }
 
   /** Does what a shortcut stands for; false when it means nothing now. */
