@@ -423,6 +423,15 @@ impl Library {
         Ok(figure)
     }
 
+    /// When each version of figure `key` was kept here, ms since 1970, as its package's folder has it.
+    pub fn version_times(&self, key: &str) -> Result<Vec<Option<u64>>, String> {
+        let time = |id: &String| {
+            let kept = fs::metadata(self.root.join("packages").join(id)).and_then(|folder| folder.modified()).ok()?;
+            u64::try_from(kept.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis()).ok()
+        };
+        Ok(self.figure(key)?.versions.iter().map(time).collect())
+    }
+
     /// Calls the figure `name`; a blank one leaves it as it is.
     pub fn rename(&self, key: &str, name: &str) -> Result<(), String> {
         let name: String = name.trim().chars().take(MAX_NAME).collect();
@@ -519,8 +528,35 @@ impl Library {
     /// Takes in the picture at `path` as the new one of that layer, kept whole and as 8-bit RGBA: what a `replace`
     /// step puts pixel for pixel in the old one's place. Package `id` is the ground laid on `base`.
     pub fn put_layer(&self, base: &str, id: &str, layer: &str, path: &Path) -> Result<LayerPut, String> {
+        self.put_picture(base, id, layer, decoded(&fs::read(path).map_err(|error| error.to_string())?)?)
+    }
+
+    /// `put_layer` with what `paint` makes of the layer's picture (the one `drawn` over it, when that was made from
+    /// it) and of where it lies: left, top, width and height, as shares of the canvas.
+    pub fn repaint_layer(&self, base: &str, id: &str, layer: &str, drawn: Option<&Redrawn>, paint: impl FnOnce(&image::RgbaImage, [f64; 4]) -> Result<image::RgbaImage, String>) -> Result<LayerPut, String> {
         let now = self.layer_picture(id, layer)?;
-        let picture = decoded(&fs::read(path).map_err(|error| error.to_string())?)?;
+        let picture = match drawn.filter(|drawn| drawn.of == now.of) {
+            Some(drawn) => decoded(&self.image(&drawn.image)?)?,
+            None => decoded(&now.png)?,
+        };
+        let manifest: Value = serde_json::from_slice(&self.manifest(id)?).map_err(|error| error.to_string())?;
+        let side = |name: &str| manifest["anime25dPlayback"]["pixelCanvas"][name].as_f64().filter(|side| *side > 0.0).ok_or("no canvas size");
+        let (width, height) = (side("width")?, side("height")?);
+        self.put_picture(base, id, layer, paint(&picture, [now.x / width, now.y / height, now.w / width, now.h / height])?)
+    }
+
+    /// The pictures `layers` have in package `look`, made from `base` too, each as `put_layer` takes one in: the way
+    /// they look now, their colour and all. `None`: not in it.
+    pub fn layers_as_made(&self, base: &str, id: &str, look: &str, layers: &[String]) -> Result<Vec<Option<LayerPut>>, String> {
+        let (manifest, atlas) = (self.manifest(look)?, self.atlas(look)?);
+        layers.iter().map(|layer| {
+            let Some(made) = layer_picture(&manifest, &atlas, layer).map_err(edit_refused)? else { return Ok(None) };
+            self.put_picture(base, id, layer, decoded(&made.png)?).map(Some)
+        }).collect()
+    }
+
+    fn put_picture(&self, base: &str, id: &str, layer: &str, picture: image::RgbaImage) -> Result<LayerPut, String> {
+        let now = self.layer_picture(id, layer)?;
         let had = decoded(&now.png)?;
         let (size, needs) = (picture.dimensions(), had.dimensions());
         let again = size == needs && base != id && self.layer_picture(base, layer).is_ok_and(|first| decoded(&first.png).is_ok_and(|first| holds_again(&picture, &had, &first)));
@@ -1111,6 +1147,8 @@ pub(crate) mod tests {
         assert!(library.manifest(&tried.id).is_ok());
         let saved = library.save(&figure.key, &steps).unwrap();
         assert_eq!(saved.figure.current(), tried.id, "saving makes the package tried");
+        let times = library.version_times(&figure.key).unwrap();
+        assert!(times.len() == 2 && times.iter().all(Option::is_some), "each was kept some time");
         let again = library.use_version(&figure.key, &figure.key).unwrap();
         assert_eq!(again.versions, [figure.key.clone(), tried.id.clone()]);
         assert_eq!(again.current(), figure.key);
@@ -1386,6 +1424,7 @@ pub(crate) mod tests {
         let mut manifest: Value = serde_json::from_slice(&fs::read(source.join(MANIFEST)).unwrap()).unwrap();
         let layer = |name: &str, role: &str, x: f64| json!({ "name": name, "role": role, "z": 0, "x": x * 8.0, "y": 0, "w": 4, "h": 4, "atlas": { "x": x, "y": 0, "w": 0.5, "h": 1 } });
         manifest["anime25dPlayback"]["layers"] = json!([layer("face", "face", 0.0), layer("bow", "neckwear", 0.5)]);
+        manifest["anime25dPlayback"]["pixelCanvas"] = json!({ "width": 8, "height": 16 });
         fs::write(source.join(MANIFEST), serde_json::to_vec(&manifest).unwrap()).unwrap();
         image::RgbaImage::from_pixel(2, 1, image::Rgba([200, 30, 40, 255])).save(source.join(ATLAS)).unwrap();
         let library = Library::open(home.path().join("library")).unwrap();
@@ -1410,6 +1449,22 @@ pub(crate) mod tests {
         assert_eq!(pixel(&library.take_layer(id, "bow", Some(&drawn), home.path(), "again").unwrap().path), [9, 8, 7, 255]);
         let other = Redrawn { of: "0".repeat(64), image: drawn.image.clone() };
         assert_eq!(pixel(&library.take_layer(id, "bow", Some(&other), home.path(), "other").unwrap().path), [200, 30, 40, 255]);
+        // Painted by words: from the one drawn over, told where it lies, and kept as a file put back is.
+        let blue = image::RgbaImage::from_pixel(1, 1, image::Rgba([0, 0, 250, 255]));
+        let painted = library.repaint_layer(id, id, "bow", Some(&drawn), |picture, place| {
+            assert_eq!((picture.get_pixel(0, 0).0, place), ([9, 8, 7, 255], [0.5, 0.0, 0.5, 0.25]));
+            Ok(blue.clone())
+        }).unwrap();
+        assert_eq!(painted.of, drawn.of);
+        assert_eq!(decoded(&library.image(&painted.image.unwrap().hash).unwrap()).unwrap(), blue);
+        assert_eq!(library.repaint_layer(id, id, "bow", None, |_, _| Err("image-busy".into())).err().unwrap(), "image-busy");
+        // As another package has it: taken in as one drawn over this one's.
+        let tinted = library.lay_ground(&figure.key, &record(json!([{ "op": "recolor", "target": "bow", "hue": 120, "saturation": 0, "lightness": 0 }]))).unwrap();
+        let made = library.layers_as_made(id, id, &tinted, &["bow".into(), "gone".into(), "face".into()]).unwrap();
+        let [Some(bow), None, Some(face)] = &made[..] else { panic!("{}", made.len()) };
+        assert!(bow.of == drawn.of && face.image.is_none(), "her face is as it was");
+        let [r, g, _, _] = decoded(&library.image(&bow.image.as_ref().unwrap().hash).unwrap()).unwrap().get_pixel(0, 0).0;
+        assert!(g > r, "the red one is green");
         // On the ground of a colour the layer holds other pixels, and the trial on the screen is still there.
         let steps = json!([{ "op": "replace", "target": "bow", "of": drawn.of, "image": drawn.image }]);
         let shown = library.try_record(&figure.key, &record(steps.clone())).unwrap().id;

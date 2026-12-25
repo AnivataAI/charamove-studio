@@ -7,10 +7,11 @@ import type { Tool } from './ToolTabs'
 import type { Added, Change, Draft, Motion, PieceRow, Playback, Redrawn, Step } from './edits'
 import type { ExportTarget } from './ExportSheet'
 import type { FigureDesk, LeftOut } from './figureDesk'
-import type { Dropped, Figure, Outcome, StudioHost } from './host'
+import type { Dropped, Figure, ImageChosen, Outcome, StudioHost } from './host'
 import type { Command } from './keys'
 import type { Held } from './looking'
 import type { Looked } from './LookBar'
+import type { Side } from './VersionList'
 import type { Point } from './skeleton'
 import type { SiteLink, SiteState } from './site'
 import type { Stroke } from './strokes'
@@ -35,7 +36,7 @@ import { isGrey } from './colour'
 import { copy, language } from './copy'
 import { hasDraft, keepDraft, leftDraft, leftOnSite } from './drafts'
 import { takeOver } from './left'
-import { armRows, bodyReferences, carried, draftFrom, groundOf, hairRows, isHair, motionFor, named, pieceRows, previewFrom, recordFrom, renamedTo, rowOfLayer, sameDraft, shownLayers, sizedAs, withChange, withRegions } from './edits'
+import { bodyReferences, carried, draftFrom, groundOf, isHair, isShift, motionFor, named, previewFrom, recordFrom, renamedTo, rowOfLayer, sameDraft, shownLayers, sizedAs, withChange, withRegions } from './edits'
 import { HealthSheet } from './HealthSheet'
 import { ExportSheet } from './ExportSheet'
 import { useHands } from './figureDesk'
@@ -68,6 +69,9 @@ import type { Nearer } from './useView'
 import { keyCaps, nudgeOf } from './keys'
 import { Library } from './Library'
 import { LookBar } from './LookBar'
+import { VersionList } from './VersionList'
+import { CompareSheet } from './CompareSheet'
+import { changeable } from './versionRead'
 import { rowName } from './names'
 import { pieceFromFigure, pieceFromPicture } from './newPiece'
 import { listed, PickPanel } from './PickPanel'
@@ -78,7 +82,12 @@ import { lookOf as pictureOf } from './pictures'
 import { ShortcutsSheet } from './ShortcutsSheet'
 import { regionsOf, useSleeves } from './sleeveMarks'
 import { nameOf, siteError, versionName } from './site'
+import type { ImageLink } from './imageService'
+import { imageError } from './imageService'
+import { pngOf } from './png'
+import { RepaintSheet } from './RepaintSheet'
 import { SettingsSheet } from './SettingsSheet'
+import { drawFigure } from './still'
 import { bodyOf, hangingBones, hasAnchors, restOfSkeleton, skeletonOf } from './skeleton'
 import { Guide, Start } from './Start'
 import { usePanels } from './usePanels'
@@ -149,11 +158,6 @@ function dropKind(path: string): 'package' | 'picture' {
   return PICTURES.includes(extension) && name !== 'atlas.png' ? 'picture' : 'package'
 }
 
-/** What may be changed: her pieces, and the pictures of her hair and arms. */
-function changeable(playback: Playback): PieceRow[] {
-  return [...hairRows(playback), ...pieceRows(playback), ...armRows(playback)]
-}
-
 /** Keeps what is unsaved on the figure open (null: nothing is); false when there is no room for it. */
 function keepUnsaved({ figure, shown, base }: Open, draft: Draft | null): boolean {
   return keepDraft(figure, base.id, draft && figure.site ? { shown: shown.id, master: base.manifest.sourceMasterAssetId, draft } : draft)
@@ -216,6 +220,17 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
   const [strokes, setStrokes] = useState(() => startOf<readonly Stroke[]>([]))
   const [joint, setJoint] = useState<HeldJoint | null>(null)
   const [sheet, setSheet] = useState<'export' | 'health' | 'keys' | null>(null)
+  /** The list of versions is open, and the two of them that are compared. */
+  const [listing, setListing] = useState(false)
+  const [compared, setCompared] = useState<readonly [Side, Side] | null>(null)
+  /** The layer an image service is to draw, and what was changed of its piece before. */
+  const [painted, setPainted] = useState<{ row: PieceRow, layer: string, was: Change | undefined } | null>(null)
+  /** How she and that piece's layers looked then, once it was asked. */
+  const seenAs = useRef<{ figure: Uint8Array, redrawn: Record<string, Redrawn> } | null>(null)
+  /** Something lies over the workspace: its keys, what is dropped on it and an AI's changes wait. */
+  const over = sheet !== null || compared !== null || painted !== null
+  const [painter, setPainter] = useState<ImageChosen | null>(null)
+  useEffect(() => { host.imageService().then(setPainter, console.error) }, [host])
   const [site, setSite] = useState<SiteState>({ state: 'none' })
   /** What letting go of what is dragged over the window would do. */
   const [dropping, setDropping] = useState<string | null>(null)
@@ -620,12 +635,8 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
 
   /** Saves the pictures of `layers`, to be drawn over in another program. */
   const takeOut = (row: PieceRow, layers: readonly string[]) => run('working', () => onGround(async (ground, base) => {
-    const held = [...new Set(layers.flatMap(layer => heldIn(ground.playback, layer)))]
     const free = layers.filter(layer => heldIn(ground.playback, layer).length === 0)
-    const others = held.map(id => rows.find(row => row.target === id))
-    const names = held.map((id, index) => (others[index] ? rowName(others[index]) : ground.playback.pieces?.pieces?.find(piece => piece.id === id)?.label ?? id)).join(copy.comma)
-    // One with no layer of its own is not in the list to be taken off.
-    const stuck = held.length > 0 ? [{ text: others.every(Boolean) ? copy.redrawHeld(names) : copy.redrawStuck(names), bad: true }] : []
+    const stuck = heldBy(ground, layers)
     if (free.length === 0) return setMessages(stuck)
     const dir = await open({ directory: true, title: copy.redrawTo })
     if (typeof dir !== 'string') return
@@ -638,6 +649,60 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
     })
     setMessages([{ text: written.length === 1 ? copy.redrawTaken(written[0]) : copy.redrawTakenAll(written.length, dir), good: true }, ...stuck])
   }))
+
+  /** Why `layers` cannot be drawn over on `ground`, for those that hold part of another piece. */
+  const heldBy = (ground: Ground, layers: readonly string[]): Message[] => {
+    const held = [...new Set(layers.flatMap(layer => heldIn(ground.playback, layer)))]
+    if (held.length === 0) return []
+    const others = held.map(id => rows.find(row => row.target === id))
+    const names = held.map((id, index) => (others[index] ? rowName(others[index]) : ground.playback.pieces?.pieces?.find(piece => piece.id === id)?.label ?? id)).join(copy.comma)
+    // One with no layer of its own is not in the list to be taken off.
+    return [{ text: others.every(Boolean) ? copy.redrawHeld(names) : copy.redrawStuck(names), bad: true }]
+  }
+
+  const askToPaint = (row: PieceRow, layer: string) => run('working', () => onGround(async ground => {
+    const stuck = heldBy(ground, [layer])
+    setMessages(stuck)
+    if (stuck.length > 0) return
+    seenAs.current = null
+    setPainted({ row, layer, was: latest.current.changes[row.target] })
+  }))
+
+  /** Has the image service draw the layer by `words`: the piece as it is with that, or what went wrong. */
+  const paint = async (words: string, given: () => boolean): Promise<{ image: string, change: Change } | string> => {
+    const { row, layer, was } = painted!
+    try {
+      let made: { image: string, change: Change } | string = copy.redrawSame
+      await onGround(async (ground, base) => {
+        // Drawn from what is on the screen: every change made so far is in the layer and in the picture beside it.
+        const seen = seenAs.current ??= await (async () => {
+          const { id } = await madeNow()
+          const look = id === ground.id ? ground : await load(host, id)
+          try {
+            // An arm drawn for a gesture is there only while that is made.
+            const up = look.playback.layers.find(({ name }) => name === layer)
+            const figure = await drawFigure(look.manifest, look.atlasUrl, up?.armVariant ? { ...AT_REST, gesture: up.armVariant.gesture as Held['gesture'], hand: up.side as Held['hand'] } : AT_REST)
+            const redrawn = { ...was?.redrawn }
+            const puts = id === ground.id ? [] : await host.layersAsMade(base, ground.id, id, row.layers)
+            puts.forEach((put, index) => { if (put?.image) redrawn[row.layers[index]] = { of: put.of, image: put.image.hash } })
+            return { figure: pngOf(figure), redrawn }
+          } finally {
+            if (look !== ground) URL.revokeObjectURL(look.atlasUrl)
+          }
+        })()
+        // Given up before anything was sent: nothing is to be paid for.
+        if (given()) return
+        const { of, image } = await host.repaintLayer(base, ground.id, layer, seen.redrawn[layer] ?? null, words, seen.figure)
+        if (!image) return
+        const drawn = { of, image: image.hash }
+        // Its colour is in the pictures now, and is not put on them again.
+        made = { image: image.hash, change: isShift(was?.recolor) ? { ...was, recolor: undefined, redrawn: { ...seen.redrawn, [layer]: drawn } } : withLayer(was, layer, drawn) }
+      })
+      return made
+    } catch (error) {
+      return imageError(saidBy(error)) ?? copy.failed(saidBy(error))
+    }
+  }
 
   /** Takes in the pictures of a piece's layers together, each known by its file. */
   const putAllBack = (row: PieceRow) => run('working', async () => {
@@ -695,7 +760,28 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
     for (let turn = 0; turn < 200 && !there(now.current); turn += 1) await new Promise(rested => setTimeout(rested, 10))
   }
   /** What an AI looked at last, which is kept until it looks at something else. */
-  const lookedAt = useRef<{ what: string, id: string, outcomes: Outcome[] } | null>(null)
+  const lookedAt = useRef<{ what: string, made: Promise<{ id: string, outcomes: Outcome[] }> } | null>(null)
+  /** The package of the draft as it is now, made to be looked at: the one shown, when nothing is unsaved. */
+  const madeNow = async () => {
+    const asked = await recordNow(null)
+    if (!opened) throw new Error('figure-closed')
+    if (!asked) return { id: opened.shown.id, leftOut: [], notes: [] }
+    // Looked at from another side, she is as she was made the last time.
+    const what = JSON.stringify([opened.figure.key, opened.shown.id, asked.record])
+    let looked = lookedAt.current
+    if (looked?.what !== what) {
+      // One at a time: the next one made takes the place of the last.
+      const before = looked?.made.catch(() => {})
+      const made = (async () => {
+        await before
+        return host.lookEdits(opened.figure.key, opened.shown.id, asked.record)
+      })()
+      lookedAt.current = looked = { what, made }
+      made.catch(() => { if (lookedAt.current?.made === made) lookedAt.current = null })
+    }
+    const { id, outcomes } = await looked.made
+    return { id, leftOut: leftOutOf(outcomes, asked.record.steps), notes: asked.notes.map(({ text }) => text) }
+  }
   const now = useRef(opened)
   now.current = opened
   useHands(desk, {
@@ -717,7 +803,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
       draft,
       playback: opened.base.playback,
     },
-    busy: other => (busy !== null || dragged !== null || Object.keys(reshape.asked).length > 0 ? 'moving' : sheet !== null || settings ? 'under-a-sheet' : strokes.present.length > 0 && (other || tool === 'brush') ? 'painting' : null),
+    busy: other => (busy !== null || dragged !== null || Object.keys(reshape.asked).length > 0 ? 'moving' : over || settings ? 'under-a-sheet' : strokes.present.length > 0 && (other || tool === 'brush') ? 'painting' : null),
     open: async (figure, signal) => {
       setBusy('working')
       try {
@@ -747,20 +833,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
       log.as(by, label, () => flushSync(() => editFollowed(make)), true)
       byAgent(by.name, who => copy.aiTookBack(who, label))
     },
-    made: async () => {
-      const asked = await recordNow(null)
-      if (!opened) throw new Error('figure-closed')
-      if (!asked) return { id: opened.shown.id, leftOut: [], notes: [] }
-      // Looked at from another side, she is as she was made the last time.
-      const what = JSON.stringify([opened.figure.key, opened.shown.id, asked.record])
-      let looked = lookedAt.current
-      if (looked?.what !== what) {
-        lookedAt.current = null
-        lookedAt.current = looked = { what, ...await host.lookEdits(opened.figure.key, opened.shown.id, asked.record) }
-      }
-      const { id, outcomes } = looked
-      return { id, leftOut: leftOutOf(outcomes, asked.record.steps), notes: asked.notes.map(({ text }) => text) }
-    },
+    made: madeNow,
     save: async (by, name) => {
       setBusy('saving')
       try {
@@ -1135,6 +1208,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
     if (what === 'right') return panels.toggleRight(), true
     if (what === 'both') return panels.toggleBoth(), true
     if (what === 'closer' || what === 'farther' || what === 'whole') return looks.current?.(what) ?? false
+    if (what === 'leave' && listing) return setListing(false), true
     if (what === 'leave' && looked) return setLooked(null), true
     if (!free) return false
     if (what === 'open') return void openPackage(), true
@@ -1197,7 +1271,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
       default: return false
     }
   }
-  useShortcuts(command, onScreen && !covered && !settings && sheet === null)
+  useShortcuts(command, onScreen && !covered && !settings && !over)
   useEffect(() => onKnown({ figures, site }), [figures, site, onKnown])
 
   const onDropped = useRef<(dropped: Dropped) => void>(() => {})
@@ -1205,7 +1279,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
     if (!onScreen) return
     const [path] = dropped.kind === 'away' ? [] : dropped.paths
     const kind = path === undefined ? null : dropKind(path)
-    const takes = free && !settings && sheet === null && kind !== null
+    const takes = free && !settings && !over && kind !== null
     const picture = kind === 'picture' && opened?.editable
     setDropping(dropped.kind === 'over' && takes ? (kind === 'package' ? copy.drop : picture ? copy.dropAdd : copy.dropNeedsFigure) : null)
     if (dropped.kind !== 'drop' || !takes || path === undefined) return
@@ -1327,7 +1401,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
           hand={chosenHand}
           boneless={canJoint && hangingBones({ ...skeleton, ...draft.joints }, side).length < 2}
           reaches={draft.reaches}
-          redraw={{ take: takeOut, put: putBack, putAll: putAllBack }}
+          redraw={{ take: takeOut, put: putBack, putAll: putAllBack, paint: askToPaint }}
           // Both up, both change, where both can; otherwise the one chosen.
           onGesture={gesture => hold({ ...held, gesture, hand: held.gesture !== 'rest' && held.hand === 'both' && canGesture(gestures, gesture, 'both') ? 'both' : side })}
           onBend={(hand, bend) => edit(draft => ({ ...draft, reaches: withReach(draft.reaches, hand.key, bentBy(hand, bend)) }), `bend ${hand.key} ${Object.keys(bend)}`)}
@@ -1347,7 +1421,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
           row={chosen}
           change={draft.changes[chosen.target]}
           references={references}
-          redraw={{ take: takeOut, put: putBack, putAll: putAllBack }}
+          redraw={{ take: takeOut, put: putBack, putAll: putAllBack, paint: askToPaint }}
           onSplit={() => take('brush')}
           onChange={(change, key) => edit(draft => withChange(draft, chosen.target, change), key && `${chosen.target} ${key}`)}
         />
@@ -1407,6 +1481,26 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
     },
   }
 
+  const image: ImageLink = (() => {
+    const during = async (work: () => Promise<ImageChosen | null>) => {
+      try {
+        setPainter(await work())
+        return null
+      } catch (error) {
+        return imageError(saidBy(error)) ?? copy.failed(saidBy(error))
+      }
+    }
+    return {
+      chosen: painter,
+      connect: (chosen, key) => during(() => host.imageServiceConnect(chosen, key)),
+      model: model => during(() => host.imageServiceModel(model)),
+      disconnect: () => during(async () => {
+        await host.imageServiceDisconnect()
+        return null
+      }),
+    }
+  })()
+
   return (
     <>
     <div className={`studio${panels.left ? '' : ' no-left'}${panels.right ? '' : ' no-right'}`} inert={!onScreen}>
@@ -1453,7 +1547,6 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
           busy={!free}
           onOpen={openPackage}
           onShow={figure => { if (figure.site || figure.key !== opened?.figure.key) void openFigure(figure) }}
-          onVersion={id => void wear(id)}
           onRename={(figure, name) => void rename(figure, name)}
           onAside={(figure, aside) => void setAside(figure, aside)}
           onSite={() => onSettings(true)}
@@ -1546,7 +1639,26 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
                       )
                     : undefined}
               />
-              {!still && <LookBar held={held} gestures={gestures} stops={stops} touring={tour.at} open={looked} onOpen={setLooked} onHold={hold} onShake={() => { tour.stop(); shake() }} onTour={() => { setLooked(null); tour.start() }} onStop={tour.stop} />}
+              <div className="stage-foot">
+                {!still && <LookBar held={held} gestures={gestures} stops={stops} touring={tour.at} open={looked} onOpen={setLooked} onHold={hold} onShake={() => { tour.stop(); shake() }} onTour={() => { setLooked(null); tour.start() }} onStop={tour.stop} />}
+                <VersionList
+                  host={host}
+                  figure={shownFigure!}
+                  base={opened.base.id}
+                  rows={pieces}
+                  saved={saved}
+                  draft={draft}
+                  dirty={dirty}
+                  busy={!free}
+                  open={listing}
+                  onOpen={setListing}
+                  onUse={id => void wear(id)}
+                  onCompare={(a, b) => {
+                    tour.stop()
+                    setCompared([a, b])
+                  }}
+                />
+              </div>
             </main>
           )}
 
@@ -1761,6 +1873,39 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
           onClose={() => setSheet(null)}
         />
       )}
+      {compared && opened && (
+        <CompareSheet
+          host={host}
+          figure={shownFigure!}
+          held={still ? AT_REST : held}
+          base={opened.base.id}
+          rows={pieces}
+          dirty={dirty}
+          first={compared}
+          made={async () => ({ id: (await madeNow()).id, draft: latest.current })}
+          onError={error => siteError(saidBy(error)) ?? copy.failed(saidBy(error))}
+          onClose={() => setCompared(null)}
+        />
+      )}
+      {painted && opened && (
+        <RepaintSheet
+          host={host}
+          name={layerName(painted.row, painted.layer)}
+          layer={painted.layer}
+          playback={opened.base.playback}
+          atlasUrl={opened.base.atlasUrl}
+          first={painted.was?.redrawn?.[painted.layer]}
+          recolor={isShift(painted.was?.recolor) ? painted.was?.recolor : undefined}
+          chosen={painter}
+          onPaint={paint}
+          onPut={change => edit(draft => withChange(draft, painted.row.target, change ?? painted.was))}
+          onSettings={() => {
+            setPainted(null)
+            onSettings(true)
+          }}
+          onClose={() => setPainted(null)}
+        />
+      )}
       {sheet === 'export' && opened && (
         <ExportSheet
           host={host}
@@ -1781,7 +1926,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
       )}
     </div>
     {/* Beside the workspace, not in it: it opens over the other one too. */}
-    {settings && <SettingsSheet link={link} busy={!free} version={host.version} onClose={() => onSettings(false)} />}
+    {settings && <SettingsSheet link={link} image={image} busy={!free} version={host.version} onClose={() => onSettings(false)} />}
     </>
   )
 }

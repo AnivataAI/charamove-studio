@@ -83,6 +83,9 @@ export interface LayerPut {
   needs: [number, number]
 }
 
+/** The image service in use, and which of its models draws. */
+export interface ImageChosen { service: 'google' | 'openai' | 'openrouter', model: string }
+
 /** A film kept on this computer (./animate/document.ts), as the list has it; the one changed last first. */
 export interface FilmKept {
   id: string
@@ -152,6 +155,10 @@ export interface StudioHost {
   saveHere(key: string, shown: string, name: string, record: EditRecord): Promise<Saved>
   /** Shows version `id` again in place of `shown`; every version stays in the list. On the site, she wears it. */
   useVersion(key: string, shown: string, id: string): Promise<Figure>
+  /** When each version of figure `key` was kept, ms since 1970; for one of the site's, `site.made` says. */
+  versionTimes(key: string): Promise<(number | null)[]>
+  /** Has version `id` of figure `key` here, for `manifest` and `atlasUrl`: one of the site's is fetched. */
+  fetchVersion(key: string, id: string): Promise<void>
   /** Calls figure `key`, one on this computer, `name`. */
   rename(key: string, name: string): Promise<void>
   /** Takes figure `key`, one on this computer, off the list or puts it back; nothing of it is removed. */
@@ -182,6 +189,16 @@ export interface StudioHost {
   takeLayer(id: string, layer: string, drawn: Redrawn | null, dir: string, name: string): Promise<LayerTaken>
   /** Takes in the PNG at `path` as the new picture of that layer of package `id`, which was made from `base`. */
   putLayer(base: string, id: string, layer: string, path: string): Promise<LayerPut>
+  /** The pictures `layers` have in package `look`, taken in as `putLayer` does: how they look there. Null for one not in it. */
+  layersAsMade(base: string, id: string, look: string, layers: readonly string[]): Promise<(LayerPut | null)[]>
+  /** The image service in use, asking it nothing; null when none is. */
+  imageService(): Promise<ImageChosen | null>
+  /** Takes one into use, once it has taken `key`; that is kept in the system's key store. */
+  imageServiceConnect(chosen: ImageChosen, key: string): Promise<ImageChosen>
+  imageServiceModel(model: string): Promise<ImageChosen>
+  imageServiceDisconnect(): Promise<void>
+  /** Has it draw that layer anew by `words`, from `drawn` when that was made from it, and takes that in as `putLayer` does. `figure`: a PNG of all of her on the canvas. */
+  repaintLayer(base: string, id: string, layer: string, drawn: Redrawn | null, words: string, figure: Uint8Array): Promise<LayerPut>
   /** Takes in a picture for a new piece; `left`, `top`: where its drawn part sat in the file. */
   importImage(path: string): Promise<{ image: KeptImage, left: number, top: number }>
   /** An object URL of a kept image; the caller revokes it. */
@@ -248,6 +265,8 @@ export const desktopHost: StudioHost = {
   lookEdits: (key, shown, record) => invoke('look_edits', { key, shown, record }),
   saveHere: (key, shown, name, record) => invoke('save_here', { key, shown, name, record }),
   useVersion: (key, shown, id) => invoke('use_version', { key, shown, id }),
+  versionTimes: key => invoke('version_times', { key }),
+  fetchVersion: (key, id) => invoke('fetch_version', { key, id }),
   rename: (key, name) => invoke('rename_figure', { key, name }),
   setAside: (key, aside) => invoke('set_aside', { key, aside }),
   version: () => getVersion(),
@@ -270,6 +289,14 @@ export const desktopHost: StudioHost = {
   layGround: (key, record) => invoke('lay_ground', { key, record }),
   takeLayer: (id, layer, drawn, dir, name) => invoke('take_layer', { id, layer, drawn, dir, name }),
   putLayer: (base, id, layer, path) => invoke('put_layer', { base, id, layer, path }),
+  layersAsMade: (base, id, look, layers) => invoke('layers_as_made', { base, id, look, layers }),
+  imageService: () => invoke('image_service'),
+  imageServiceConnect: (chosen, key) => invoke('image_service_connect', { chosen, key }),
+  imageServiceModel: model => invoke('image_service_model', { model }),
+  imageServiceDisconnect: () => invoke('image_service_disconnect'),
+  repaintLayer: (base, id, layer, drawn, words, figure) => invoke('repaint_layer', figure, {
+    headers: { 'x-layer': inHeader({ base, id, layer, drawn, words }) },
+  }),
   importImage: path => invoke('import_image', { path }),
   imageUrl: async hash => {
     const bytes = await invoke<ArrayBuffer>('image_bytes', { hash })

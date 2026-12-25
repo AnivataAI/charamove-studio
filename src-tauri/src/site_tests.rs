@@ -243,6 +243,16 @@ fn a_figure_of_the_sites_is_opened_saved_there_and_gone_back() {
     let back = site.use_version(library, &figure.key, &tried.id, &first).unwrap();
     assert_eq!(back.current(), first);
     assert_eq!(back.versions.len(), 2);
+
+    // An earlier one is fetched to be looked at, and she goes on wearing the one she wears.
+    for shelf in fs::read_dir(dir.path().join("library")).unwrap() {
+        fs::remove_dir_all(shelf.unwrap().path().join(&tried.id)).ok();
+    }
+    assert!(library.manifest(&tried.id).is_err());
+    site.fetch_version(library, &figure.key, &tried.id).unwrap();
+    assert!(library.manifest(&tried.id).is_ok() && library.atlas(&tried.id).is_ok());
+    assert_eq!(there.lock().unwrap().current, first);
+    assert!(site.fetch_version(library, &figure.key, "0000").is_err(), "none of hers");
     assert_eq!(there.lock().unwrap().current, first);
 
     // A picture is sent once, before the record that names it.

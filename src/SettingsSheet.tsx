@@ -1,19 +1,23 @@
-// The settings: the language, the site connected to, and what the studio is.
+// The settings: the language, light or dark, the site and the image service connected to, and what the studio is.
 
 import type { Language } from './copy'
+import type { ImageLink, ImageServiceName } from './imageService'
 import type { SiteLink } from './site'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Badge } from './Brand'
-import { Button, Caps, Field, Link, Segments } from './controls'
+import { Button, Caps, Field, Link, Segments, Select } from './controls'
+import { appearanceChosen, chooseAppearance, onAppearance } from './appearance'
 import { chooseLanguage, copy, language, languageChosen } from './copy'
+import { IMAGE_SERVICES } from './imageService'
 import { Sheet } from './Sheet'
 import { exposed, placeOf } from './site'
 
 /** Each in its own words: found by whoever reads no other. */
 const LANGUAGES: readonly { value: Language, name: string }[] = [{ value: 'zh', name: '中文' }, { value: 'ja', name: '日本語' }, { value: 'en', name: 'English' }]
 
-export function SettingsSheet({ link, busy, version, onClose }: {
+export function SettingsSheet({ link, image, busy, version, onClose }: {
   link: SiteLink
+  image: ImageLink
   /** Something else is being done: the site is not changed meanwhile. */
   busy: boolean
   version: () => Promise<string>
@@ -21,6 +25,7 @@ export function SettingsSheet({ link, busy, version, onClose }: {
 }) {
   /** Connecting or leaving. */
   const [held, setHeld] = useState(false)
+  const look = useSyncExternalStore(onAppearance, appearanceChosen)
   return (
     <Sheet title={copy.settings} aside={<Caps command="settings" />} held={held} onClose={onClose}>
       <div className="settings">
@@ -34,10 +39,19 @@ export function SettingsSheet({ link, busy, version, onClose }: {
               onPick={value => chooseLanguage(value === 'system' ? null : value)}
             />
           </Field>
+          <Field name={copy.appearance}>
+            <Segments
+              name={copy.appearance}
+              value={look ?? 'system'}
+              choices={[{ value: 'system' as const, name: copy.languageOfSystem }, { value: 'light' as const, name: copy.appearanceLight }, { value: 'dark' as const, name: copy.appearanceDark }]}
+              onPick={value => chooseAppearance(value === 'system' ? null : value)}
+            />
+          </Field>
         </section>
         <section>
           <h3>{copy.settingsLinks}</h3>
           <SiteSettings link={link} busy={busy} held={held} onHeld={setHeld} />
+          <ImageSettings link={image} held={held} onHeld={setHeld} />
         </section>
         <section>
           <h3>{copy.settingsAbout}</h3>
@@ -51,15 +65,18 @@ export function SettingsSheet({ link, busy, version, onClose }: {
 /** Connecting to the site, by the code it gives; and, once connected, leaving it. */
 function SiteSettings({ link: { address, problem, connect: onConnect, disconnect }, busy, held, onHeld }: { link: SiteLink, busy: boolean, held: boolean, onHeld: (held: boolean) => void }) {
   const [code, setCode] = useState('')
+  const [doing, setDoing] = useState(false)
   const [wrong, setWrong] = useState<string | null>(null)
   // What was said in the language before is not left standing.
   useEffect(() => setWrong(null), [language])
   const during = async (work: () => Promise<string | null>) => {
     onHeld(true)
+    setDoing(true)
     try {
       setWrong(await work())
     } finally {
       onHeld(false)
+      setDoing(false)
     }
   }
   const connect = () => {
@@ -70,7 +87,7 @@ function SiteSettings({ link: { address, problem, connect: onConnect, disconnect
       return wrong
     })
   }
-  const leave = <Button quiet={problem !== null} busy={held && problem === null} disabled={busy || held} onClick={() => void during(disconnect)}>{copy.siteLeave}</Button>
+  const leave = <Button quiet={problem !== null} busy={doing && problem === null} disabled={busy || held} onClick={() => void during(disconnect)}>{copy.siteLeave}</Button>
   // A connection that ended is made again by another code.
   if (address !== null && problem === null) {
     return (
@@ -101,8 +118,86 @@ function SiteSettings({ link: { address, problem, connect: onConnect, disconnect
       {wrong && <p className="note" role="alert">{wrong}</p>}
       <div className="actions">
         {address !== null && leave}
-        <Button main busy={held} disabled={busy || !code.trim()} onClick={connect}>{copy.siteConnectNow}</Button>
+        <Button main busy={doing} disabled={busy || held || !code.trim()} onClick={connect}>{copy.siteConnectNow}</Button>
       </div>
+    </Field>
+  )
+}
+
+/** Choosing the service that redraws, with a key of the user's own; and, once connected, its model. */
+function ImageSettings({ link: { chosen, connect: onConnect, model: onModel, disconnect }, held, onHeld }: { link: ImageLink, held: boolean, onHeld: (held: boolean) => void }) {
+  const [service, setService] = useState<ImageServiceName>(chosen?.service ?? 'google')
+  const [model, setModel] = useState(IMAGE_SERVICES[service].models[0].id)
+  const [key, setKey] = useState('')
+  const [doing, setDoing] = useState(false)
+  const [wrong, setWrong] = useState<string | null>(null)
+  useEffect(() => setWrong(null), [language])
+  const during = async (work: () => Promise<string | null>) => {
+    if (held) return
+    onHeld(true)
+    setDoing(true)
+    try {
+      setWrong(await work())
+    } finally {
+      onHeld(false)
+      setDoing(false)
+    }
+  }
+  const known = IMAGE_SERVICES[chosen?.service ?? service]
+  const models = (value: string, pick: (model: string) => void) => (
+    <Field name={copy.imageModel} inline>
+      {known.models.length > 1
+        ? <Select name={copy.imageModel} value={value} onChange={pick}>{known.models.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</Select>
+        : <span className="only">{known.models[0].name}</span>}
+    </Field>
+  )
+  const connect = () => {
+    if (!key.trim()) return
+    void during(async () => {
+      const wrong = await onConnect({ service, model }, key)
+      if (wrong === null) setKey('')
+      return wrong
+    })
+  }
+  if (chosen) {
+    return (
+      <Field name={copy.imageService}>
+        <div className="agent-now"><span className="agent-there">{copy.imageServiceOn(known.name)}</span><Button busy={doing} disabled={held} onClick={() => void during(disconnect)}>{copy.siteLeave}</Button></div>
+        {models(chosen.model, model => void during(() => onModel(model)))}
+        <p className="hint">{copy.imageServiceSends}</p>
+        {wrong && <p className="note" role="alert">{wrong}</p>}
+      </Field>
+    )
+  }
+  return (
+    <Field name={copy.imageService}>
+      <Segments
+        name={copy.imageService}
+        value={service}
+        choices={(Object.keys(IMAGE_SERVICES) as ImageServiceName[]).map(value => ({ value, name: IMAGE_SERVICES[value].name }))}
+        onPick={next => {
+          setService(next)
+          setModel(IMAGE_SERVICES[next].models[0].id)
+          setKey('')
+          setWrong(null)
+        }}
+      />
+      {models(model, setModel)}
+      <p className="hint">{copy.imageServiceHow(known.keys)}</p>
+      <input
+        className="input"
+        type="password"
+        aria-label={copy.imageKey}
+        placeholder={copy.imageKey}
+        value={key}
+        spellCheck={false}
+        autoComplete="off"
+        onChange={event => { setKey(event.target.value); setWrong(null) }}
+        onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) connect() }}
+      />
+      <p className="hint">{copy.imageServiceSends}</p>
+      {wrong && <p className="note" role="alert">{wrong}</p>}
+      <div className="actions"><Button main busy={doing} disabled={held || !key.trim()} onClick={connect}>{copy.siteConnectNow}</Button></div>
     </Field>
   )
 }

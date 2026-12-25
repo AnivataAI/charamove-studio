@@ -3,10 +3,12 @@
 // atlas.png) and the pictures under its images/, read only. Saving needs the edit program, which
 // only the desktop shell runs.
 
-import type { AgentAnswer, AgentsPresent, Figure, MediaKept, SiteShown, StudioHost, Voice } from './host'
+import type { AgentAnswer, AgentsPresent, Figure, ImageChosen, MediaKept, SiteShown, StudioHost, Voice } from './host'
 
 /** Whether the page was told to connect: to a stand-in that has the first package on it. */
 let connected = false
+/** The image service it was told of: any key does, and what it draws is a stand-in. */
+let painter: ImageChosen | null = null
 async function standIn(): Promise<SiteShown> {
   const [name] = await names()
   const made = ['2026-12-20T03:04:00Z']
@@ -53,6 +55,8 @@ export const devHost: StudioHost = {
   lookEdits: async () => { throw new Error('looking needs the desktop app') },
   saveHere: async () => { throw new Error('saving needs the desktop app') },
   useVersion: async () => { throw new Error('needs the desktop app') },
+  versionTimes: async () => [],
+  fetchVersion: async () => {},
   rename: async (key, name) => { if (name.trim()) told.set(key, { ...told.get(key), name: name.trim() }) },
   setAside: async (key, aside) => { told.set(key, { ...told.get(key), aside }) },
   version: async () => 'dev',
@@ -85,6 +89,26 @@ export const devHost: StudioHost = {
   layGround: async () => { throw new Error('needs the desktop app') },
   takeLayer: async () => { throw new Error('needs the desktop app') },
   putLayer: async () => { throw new Error('needs the desktop app') },
+  layersAsMade: async (_base, _id, _look, layers) => layers.map(() => null),
+  imageService: async () => painter,
+  imageServiceConnect: async (chosen, key) => {
+    if (key === 'bad') throw new Error('image-key')
+    return painter = chosen
+  },
+  imageServiceModel: async model => (painter = { ...painter!, model }),
+  imageServiceDisconnect: async () => { painter = null },
+  // The figure itself comes back, in another colour.
+  repaintLayer: async (_base, _id, _layer, _drawn, words, figure) => {
+    await new Promise(rested => setTimeout(rested, 2000))
+    if (words === 'bad') throw new Error('image-blocked')
+    const bitmap = await createImageBitmap(new Blob([figure.slice()]))
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height)
+    const context = canvas.getContext('2d')!
+    context.filter = `hue-rotate(${words.length * 40}deg)`
+    context.drawImage(bitmap, 0, 0)
+    const { image } = await devHost.keepPicture(new Uint8Array(await (await canvas.convertToBlob()).arrayBuffer()))
+    return { of: 'dev', image, again: false, size: [image.width, image.height], needs: [image.width, image.height] }
+  },
   importImage: async () => { throw new Error('needs the desktop app') },
   imageUrl: async hash => URL.createObjectURL(await picture(hash)),
   takePiece: async () => { throw new Error('needs the desktop app') },

@@ -47,7 +47,7 @@ export function LookBar({ held, gestures, stops, touring, open, onOpen, onHold, 
   if (touring !== null) {
     const at = Math.min(touring, stops.length - 1)
     return (
-      <div className="stage-foot">
+      <div className="looks">
         <div className="float look-bar touring">
           <Button onClick={onStop}>{copy.tourStop}</Button>
           <span className="tour-way"><i style={{ width: `${100 * (at + 1) / stops.length}%` }} /></span>
@@ -70,7 +70,7 @@ export function LookBar({ held, gestures, stops, touring, open, onOpen, onHold, 
     <Act key={looked} icon={looked} name={name} tip={value === null ? tip : undefined} value={value} open={open === looked} onClick={() => onOpen(open === looked ? null : looked)} />
   )
   return (
-    <div className="stage-foot" ref={foot}>
+    <div className="looks" ref={foot}>
       {open === 'head' && (
         <div className="float look-pop head" role="group" aria-label={copy.turn}>
           <HeadPad head={held} onTurn={hold} />

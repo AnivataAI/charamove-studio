@@ -7,6 +7,7 @@ mod library;
 mod mcp;
 mod moved;
 mod package_id;
+mod painter;
 mod readings;
 mod site;
 
@@ -17,6 +18,7 @@ use animations::{Animations, FilmKept, MediaKept};
 use bridge::{Bridge, Present, Tell};
 use library::{Figure, KeptImage, LayerPut, LayerTaken, Library, Redrawn, Saved, Taken, Tried};
 use myriad_figure_edit::EditRecord;
+use painter::{Chosen, Painter};
 use serde_json::{Value, json};
 use site::{Shown, Site, SystemKeys};
 use tauri::ipc::Response;
@@ -24,6 +26,7 @@ use tauri::{Emitter, Manager};
 
 type Shared<'a> = tauri::State<'a, Arc<Library>>;
 type SharedSite<'a> = tauri::State<'a, Arc<Site>>;
+type SharedPainter<'a> = tauri::State<'a, Arc<Painter>>;
 type SharedFilms<'a> = tauri::State<'a, Arc<Animations>>;
 type SharedBridge<'a> = tauri::State<'a, Arc<Bridge>>;
 
@@ -47,6 +50,16 @@ async fn with_site<T: Send + 'static>(
 ) -> Result<T, String> {
     let site = Arc::clone(site);
     blocking(library, move |library| work(library, &site)).await
+}
+
+/// `blocking`, with the image service.
+async fn with_painter<T: Send + 'static>(
+    library: &Arc<Library>,
+    painter: &Arc<Painter>,
+    work: impl FnOnce(&Library, &Painter) -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    let painter = Arc::clone(painter);
+    blocking(library, move |library| work(library, &painter)).await
 }
 
 /// The address of the site connected to, without asking it anything.
@@ -154,6 +167,20 @@ async fn use_version(library: Shared<'_>, site: SharedSite<'_>, key: String, sho
     .await
 }
 
+#[tauri::command]
+async fn version_times(library: Shared<'_>, key: String) -> Result<Vec<Option<u64>>, String> {
+    blocking(library.inner(), move |library| library.version_times(&key)).await
+}
+
+/// Has version `id` of a figure here to be read: one of the site's is fetched.
+#[tauri::command]
+async fn fetch_version(library: Shared<'_>, site: SharedSite<'_>, key: String, id: String) -> Result<(), String> {
+    with_site(library.inner(), site.inner(), move |library, site| {
+        if site::is_site_key(&key) { site.fetch_version(library, &key, &id) } else { Ok(()) }
+    })
+    .await
+}
+
 /// A picture taken in for an `add` step, and where its kept part sat in the file.
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -210,6 +237,60 @@ async fn take_layer(library: Shared<'_>, id: String, layer: String, drawn: Optio
 #[tauri::command]
 async fn put_layer(library: Shared<'_>, base: String, id: String, layer: String, path: PathBuf) -> Result<LayerPut, String> {
     blocking(library.inner(), move |library| library.put_layer(&base, &id, &layer, &path)).await
+}
+
+#[tauri::command]
+async fn layers_as_made(library: Shared<'_>, base: String, id: String, look: String, layers: Vec<String>) -> Result<Vec<Option<LayerPut>>, String> {
+    blocking(library.inner(), move |library| library.layers_as_made(&base, &id, &look, &layers)).await
+}
+
+/// The image service in use and its model, without asking it anything.
+#[tauri::command]
+async fn image_service(library: Shared<'_>, painter: SharedPainter<'_>) -> Result<Option<Chosen>, String> {
+    with_painter(library.inner(), painter.inner(), |_, painter| Ok(painter.chosen())).await
+}
+
+#[tauri::command]
+async fn image_service_connect(library: Shared<'_>, painter: SharedPainter<'_>, chosen: Chosen, key: String) -> Result<Chosen, String> {
+    with_painter(library.inner(), painter.inner(), move |_, painter| painter.connect(chosen, &key)).await
+}
+
+#[tauri::command]
+async fn image_service_model(library: Shared<'_>, painter: SharedPainter<'_>, model: String) -> Result<Chosen, String> {
+    with_painter(library.inner(), painter.inner(), move |_, painter| painter.draw_with(model)).await
+}
+
+#[tauri::command]
+async fn image_service_disconnect(library: Shared<'_>, painter: SharedPainter<'_>) -> Result<(), String> {
+    with_painter(library.inner(), painter.inner(), |_, painter| painter.disconnect()).await
+}
+
+/// What `repaint_layer` is asked, in its `x-layer` header.
+#[derive(serde::Deserialize)]
+struct Repaint {
+    base: String,
+    id: String,
+    layer: String,
+    drawn: Option<Redrawn>,
+    words: String,
+}
+
+/// Has the image service draw a layer anew by words, and takes that in as `put_layer` does a file. The body is a
+/// PNG of all of her on the canvas, drawn by the page; `x-layer` the rest, JSON in ASCII.
+#[tauri::command]
+async fn repaint_layer(library: Shared<'_>, painter: SharedPainter<'_>, request: tauri::ipc::Request<'_>) -> Result<LayerPut, String> {
+    let Repaint { base, id, layer, drawn, words } =
+        request.headers().get("x-layer").and_then(|value| serde_json::from_slice(value.as_bytes()).ok()).ok_or("missing x-layer header")?;
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("expected raw picture bytes".into());
+    };
+    let bytes = bytes.clone();
+    with_painter(library.inner(), painter.inner(), move |library, painter| {
+        let figure = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png).map_err(|error| error.to_string())?.to_rgba8();
+        let (width, height) = (f64::from(figure.width()), f64::from(figure.height()));
+        library.repaint_layer(&base, &id, &layer, drawn.as_ref(), |picture, [x, y, w, h]| painter.repaint(picture, &figure, [x * width, y * height, w * width, h * height], &words))
+    })
+    .await
 }
 
 #[tauri::command]
@@ -442,7 +523,9 @@ pub fn run() {
                 }
             });
             app.manage(Arc::new(Library::open(data.join("library"))?));
-            app.manage(Arc::new(Site::new(data.join("site.json"), Box::new(SystemKeys { before: moved::before(&app.config().identifier), name: app.config().identifier.clone() }))));
+            let keys = || Box::new(SystemKeys { before: moved::before(&app.config().identifier), name: app.config().identifier.clone() });
+            app.manage(Arc::new(Site::new(data.join("site.json"), keys())));
+            app.manage(Arc::new(Painter::new(data.join("image-service.json"), keys())));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -461,6 +544,8 @@ pub fn run() {
             look_edits,
             save_here,
             use_version,
+            version_times,
+            fetch_version,
             rename_figure,
             set_aside,
             import_image,
@@ -471,6 +556,12 @@ pub fn run() {
             lay_ground,
             take_layer,
             put_layer,
+            layers_as_made,
+            image_service,
+            image_service_connect,
+            image_service_model,
+            image_service_disconnect,
+            repaint_layer,
             export_package,
             export_picture,
             begin_bundle_frames,
