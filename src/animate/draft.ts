@@ -41,7 +41,8 @@ function swayBeats({ bar, each }: Pulse): number {
 function swaying(pulse: Pulse, seconds: number, chance: () => number, far: (amount: number) => number): Asked[] {
   const beats = swayBeats(pulse)
   const made: Asked[] = []
-  let still = 0
+  // As if she had just been at rest: she does not begin so.
+  let still = 1
   for (const part of partsOf(pulse)) {
     const { loud } = part[0]
     // At rest now and then, never for two parts.
@@ -52,14 +53,16 @@ function swaying(pulse: Pulse, seconds: number, chance: () => number, far: (amou
     }
     still = 0
     const own = part.flatMap(({ beats }) => beats)
-    const each = (part.at(-1)!.end - part[0].start) / own.length
+    // The last bar may be cut short by the film's end: not by how long the part is.
+    const each = own.length > 1 ? (own.at(-1)! - own[0]) / (own.length - 1) : pulse.each
     // One side on the bar's first beat, or the other; the last one is over by then.
     const last = made.at(-1)
     const early = part[0].start - each * beats / 4
     const start = other < 0.5 && early >= (last ? last.start + last.duration - 0.02 : 0) ? early : early + each * beats / 2
     let repeat = Math.floor((part.at(-1)!.end + each * beats * 0.3 - start) / (each * beats))
     if (less < 0.35 && repeat > 2) repeat -= 1
-    if (repeat < 1 || start + repeat * beats * each > seconds) continue
+    while (repeat > 0 && start + repeat * beats * each > seconds) repeat -= 1
+    if (repeat < 1) continue
     made.push({ row: 'her', part: 'body', kind: 'sway', start, duration: repeat * beats * each, repeat, amount: far(0.5 * FAR[loud] * (0.85 + 0.3 * more)), fadeIn: Math.min(1.6, each * beats * 0.75), fadeOut: Math.min(1.2, each * beats * 0.5) })
   }
   return made
@@ -80,11 +83,14 @@ export function draft(phrases: readonly Phrase[], { seconds, seed, lively, gestu
   })
   if (parts.length === 0) return made
   /** When she goes from one way to hold her head to the next: there on a beat, where one is near. */
-  const begins = parts.map(part => {
+  const begins: number[] = []
+  for (const part of parts) {
     const at = Math.max(0, part.start - 0.15)
     const beat = pulse && nearest(pulse.beats, at + COMES, REACH)
-    return beat === null ? at : Math.max(0, beat - COMES)
-  })
+    const on = beat === null ? at : Math.max(0, beat - COMES)
+    // Two short ones do not come on the same beat.
+    begins.push(on - (begins.at(-1) ?? -1) < 0.6 ? at : on)
+  }
   const loudest = Math.max(...parts.map(({ loud }) => loud))
   const quietest = Math.min(...parts.map(({ loud }) => loud))
   const bars = pulse?.bars.map(({ start }) => start) ?? []
@@ -137,9 +143,9 @@ export function draft(phrases: readonly Phrase[], { seconds, seed, lively, gestu
 }
 
 /** Nods on the beat from `from` to `to`, a few at most, and none where there is no room for one. */
-function nodding({ bars, each }: Pulse, from: number, to: number, amount: number, chance: number): Asked[] {
-  // On every beat of slow music; of any other on the first and the third, as one counts it.
-  const every = each >= NODS ? 1 : 2
+function nodding({ bars, bar, each }: Pulse, from: number, to: number, amount: number, chance: number): Asked[] {
+  // On every beat of slow music; of any other on the first and the third, as one counts it, or of three on the first.
+  const every = each >= NODS ? 1 : bar === 3 ? 3 : 2
   const long = every * each
   const on = bars.flatMap(({ beats }) => beats.filter((_, index) => index % every === 0)).filter(beat => beat - long * NOD_PEAK >= from + 0.2 && beat + long * (1 - NOD_PEAK) <= to)
   if (on.length === 0) return []

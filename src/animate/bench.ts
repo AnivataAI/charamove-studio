@@ -26,7 +26,7 @@ import { captionsAmong, captionsOf } from './captions.ts'
 import { mouthByTimes } from './mouth.ts'
 import { pulseOf, withMusic, type BeatFix } from './pulse.ts'
 import { roomFor } from './room.ts'
-import { framingsOf, shotsOf } from './camera.ts'
+import { calmed, framingsOf, shotsOf } from './camera.ts'
 import { draftShots, shotsAmong } from './shots.ts'
 import { timedOf } from './speech.ts'
 import { Transport } from './sounds.ts'
@@ -598,6 +598,8 @@ export class Bench {
     const now = store.film
     const pulse = pulseOf(done(now, heard, 'auto'))
     const musicOnly = !told && !timed
+    // One that cannot be read is no film without a voice: what was made by it stays.
+    if (musicOnly && film.segments.some(({ kind, media }) => kind === 'voice' && this.state.missing.includes(media!))) throw new Error('media-lost')
     if (musicOnly && !(pulse && (whole || shots))) throw new Error(film.segments.some(({ kind }) => kind === 'backing') ? 'backing-only' : 'no-voice')
     const { mouth: row, lines } = told ?? (musicOnly ? { mouth: [], lines: [] } : mouthByTimes(words!.said, words!.lines, film.seconds))
     const said = told ? told.phrases : musicOnly ? [] : timedOf(words!.lines, film.seconds).map(({ at, until }) => ({ start: at, end: Math.min(until, at + LINE) - 0.2, loud: 0 })).filter(({ start, end }) => end > start)
@@ -618,6 +620,8 @@ export class Bench {
     }
     const settings = wanted ?? now.draft ?? { lively: 1, take: 0 }
     const seed = now.seed + settings.take * 7919
+    let drafted: readonly Asked[] | null = null
+    let shown: readonly Asked[] = shotsOf(now)
     let hers: readonly Asked[] = now.segments.filter(({ row }) => row === 'her')
     if (whole) {
       if (wanted) steps.push({ do: 'film', set: { draft: wanted } })
@@ -626,7 +630,7 @@ export class Bench {
       const all = draft(spoken, { seconds: now.seconds, seed, lively: settings.lively, gestures, pulse })
       // Nor over what was put there: the same part of her does one thing at a time.
       const free = all.filter(each => own.every(other => other.part !== each.part || each.start + each.duration <= other.start || each.start >= endOf(other)))
-      steps.push({ do: 'redo', rows: ['her'], segments: free, ...range })
+      drafted = free
       hers = [...own, ...free]
     }
     const { her } = this.state
@@ -636,8 +640,11 @@ export class Bench {
         pulse,
         hands: hers.filter(({ part }) => part === 'gesture').map(({ start, duration }) => ({ start, end: start + duration })),
       })
-      steps.push({ do: 'redo', rows: ['camera'], segments: shotsAmong(all, now, from, to), ...range, all: true })
+      const free = shotsAmong(all, now, from, to)
+      steps.push({ do: 'redo', rows: ['camera'], segments: free, ...range, all: true })
+      shown = [...shotsOf(now).filter(({ locked, source, start }) => locked || source !== 'auto' || start < (from ?? 0) || start >= (to ?? Infinity)), ...free]
     }
+    if (drafted) steps.push({ do: 'redo', rows: ['her'], segments: pulse && her ? calmed(drafted, now, her.run, shown) : drafted, ...range })
     // Said, so that one that got none is not taken for one drafted before there were shots.
     if (whole && shotsOf(now).length === 0 && !now.noShots) steps.push({ do: 'film', set: { noShots: shots === false } })
     this.perform(steps, first.length > 0 ? 'beats' : whole ? 'draft' : mouth ? 'mouth' : shots ? 'shots' : 'captions', { by, auto: true })

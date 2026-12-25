@@ -37,9 +37,12 @@ export const usualGap = ({ at }: Pick<Beats, 'at'>) => usual(at)
 /** The beats of what goes with the voice in `film`; null when there is nothing, or none could be found in it. */
 export function pulseOf(film: Pick<Film, 'segments' | 'media' | 'seconds'>): Pulse | null {
   const made: Pulse = { beats: [], bars: [], bar: 4, each: 0.5 }
+  let until = 0
   for (const segment of film.segments.filter(({ kind }) => kind === 'backing').sort((a, b) => a.start - b.start)) {
     const beats = film.media[segment.media!]?.beats
-    if (!beats) continue
+    // Two at once have no beat to go by: the one there first has it.
+    if (!beats || segment.start < until - 0.05) continue
+    until = endOf(segment)
     const by = segment.start - (segment.into ?? 0)
     const [from, to] = [segment.start - 0.001, Math.min(endOf(segment), film.seconds)]
     ;[made.bar, made.each] = [beats.bar, usual(beats.at)]
@@ -77,9 +80,10 @@ export function mended(beats: Beats, fix: BeatFix): Beats {
   switch (fix) {
     case 'next': return levels({ at, bar, first: (first + 1) % bar })
     case 'half': {
-      // Back where there is room for it, so that twice is as it was.
       const gap = usual(at)
-      return at[0] >= gap / 2 ? levels({ at: at.map((time, index) => tidy(index === 0 ? time - gap / 2 : (time + at[index - 1]) / 2)), bar, first }) : levels({ at: at.map((time, index) => tidy((time + (at[index + 1] ?? time + gap)) / 2)), bar, first })
+      // On or back by where they are, so that twice is as it was; where the sound begins is no edge of it.
+      const way = (at[0] / gap) % 1
+      return (at[0] < gap ? way >= 0.5 : way >= 0.47 && way < 0.97) ? levels({ at: at.map((time, index) => tidy(index === 0 ? time - gap / 2 : (time + at[index - 1]) / 2)), bar, first }) : levels({ at: at.map((time, index) => tidy((time + (at[index + 1] ?? time + gap)) / 2)), bar, first })
     }
     case 'twice': return levels({ at: at.flatMap((time, index) => (index + 1 < at.length ? [time, tidy((time + at[index + 1]) / 2)] : [time])), bar, first: (first * 2) % bar })
     case 'slower': return levels({ at: at.filter((_, index) => index % 2 === first % 2), bar, first: ((first - first % 2) / 2) % bar })

@@ -178,3 +178,44 @@ test('nods that go on beside the beats are told of, one by itself is not', () =>
   assert.deepEqual(of({ start: Number(/begin at (\d+(?:\.\d+)?)/.exec(found.how)![1]), duration: Number(/duration (\d+(?:\.\d+)?)/.exec(found.how)![1]) }), [])
   assert.deepEqual(of({ start: 10.55, duration: 1, repeat: undefined }), [])
 })
+
+test('a sway goes on its beats to the end, wherever the music is cut short, and in three she nods on the first', () => {
+  for (const seconds of [37.1, 38.4, 39.9]) for (const bar of [3, 4] as const) {
+    const own = { ...film(), seconds, media: { m1: { ...SOUND, beats: { at: every(0.7, 0.3, 60), bar, first: 2, loud: every(0.7, 0.3, 60).map(() => 1) } } } }
+    const pulse = pulseOf(own)!
+    let nods = 0
+    for (let seed = 1; seed <= 30; seed += 1) {
+      const made = draft(withMusic([], pulse, seconds), { seconds, seed, lively: 1, gestures: { L: [], R: [] } as never, pulse })
+      assert.deepEqual(offBeat({ ...own, segments: done({ ...own, segments: [] }, made.map(segment => ({ do: 'add', segment })), 'auto').segments }, 0, seconds), [], `${seconds} ${bar} ${seed}`)
+      for (const { start, duration, repeat = 1 } of made.filter(({ kind }) => kind === 'nod')) {
+        nods += repeat
+        if (bar === 3) for (let time = 0; time < repeat; time += 1) assert.ok(nearest(pulse.bars.map(({ start }) => start), start + (time + NOD_PEAK) * duration / repeat, 0.01) !== null)
+      }
+    }
+    assert.ok(nods > 10, `${nods}`)
+  }
+})
+
+test('half a beat over and over again it is as it was, wherever the first beat is', () => {
+  for (const begin of [0, 0.1, 0.3, 0.5, 1, 1.2, 1.7, 2]) {
+    const own = { ...beats, at: every(0.5, begin, 40) }
+    const again = mended(mended(own, 'half'), 'half')
+    assert.ok(again.at.slice(0, -1).every((time, index) => Math.abs(time - own.at[index]) < 0.002) && again.first === own.first, `${begin}`)
+  }
+})
+
+test('beats the user has put right since are not put right again by one who read them before', () => {
+  const store = new FilmStore(film())
+  const read = store.rev
+  store.perform([{ do: 'film', set: { name: 'other' } }], { by: { source: 'hand' }, label: 'name' })
+  store.perform([{ do: 'beats', media: 'm1', fix: 'next' }], { by: { source: 'agent', id: 1 }, label: 'beats', read })
+  store.perform([{ do: 'beats', media: 'm1', fix: 'next' }], { by: { source: 'hand' }, label: 'beats' })
+  assert.throws(() => store.perform([{ do: 'beats', media: 'm1', fix: 'next' }], { by: { source: 'agent', id: 1 }, label: 'beats', read: read + 2 }), /conflict/)
+  assert.equal(store.film.media.m1.beats!.first, 3)
+  assert.equal('beats' in store.film, false)
+})
+
+test('two sounds at once have the beats of the one there first', () => {
+  const both = done(film(), [{ do: 'add', segment: { row: 'sound', kind: 'backing', start: 5.1, duration: 30, media: 'm1' } }], 'hand')
+  assert.deepEqual(pulseOf(both), pulseOf(film()))
+})

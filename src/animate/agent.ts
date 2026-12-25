@@ -367,6 +367,7 @@ export class Agent {
         changed: changed.map(plain),
         removed: touched.filter(id => !id.startsWith('film.') && !now.has(id)),
         ...(touched.some(id => id.startsWith('film.')) ? { film: { source_name: after.name, ...(after.action ? { action: after.action } : {}), seconds: after.seconds, frame: after.frame, stand: after.stand, mouthShift: after.mouthShift, ...(after.captions ? { captions: after.captions } : {}) } } : {}),
+        ...(touched.includes('film.beats') ? musicOf(after) : {}),
         ...notesOn(after, changed),
       },
     }

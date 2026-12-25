@@ -189,7 +189,7 @@
                 "do": { "enum": ["add", "change", "remove", "split", "beats", "film"] },
                 "id": { "type": "string", "description": "change, remove, split: the segment." },
                 "at": { "type": "number", "description": "split: when, seconds." },
-                "fix": { "enum": ["next", "half", "twice", "slower", "three", "four"], "description": "beats: next: the bar begins one beat later; half: all go half a beat aside; twice, slower: twice or half as many; three, four: so many in a bar." },
+                "fix": { "enum": ["next", "half", "twice", "slower", "three", "four"], "description": "beats: next: the bar begins one beat later; half: all go half a beat aside; twice, slower: twice or half as many; three, four: so many in a bar. What was drafted stays where it is until draft_timeline." },
                 "segment": {
                   "description": "add: the segment; part too on the row her.",
                   "type": "object",

@@ -17,7 +17,7 @@ import { nameOf } from '../site'
 import { ReadyActions } from './ActionPanel'
 import { words } from './copy'
 import { readingsOf } from './hearing'
-import { perMinute, pulseOf } from './pulse'
+import { perMinute, pulseOf, usualGap } from './pulse'
 import { BLANK } from './readyActions'
 import { languageOf, linesOf } from './speech'
 
@@ -180,8 +180,8 @@ function Made({ host, bench, state, film, known, taking, onPut, onFigure, onDraf
               </div>
             )
           : <p className="hint">{words[`${role}How`]}</p>}
-        {role === 'backing' && media && !missing(segment) && (pulse
-          ? <p className="hint">{words.perMinute(perMinute(pulse.each))}</p>
+        {role === 'backing' && media && !missing(segment) && (media.beats
+          ? <p className="hint">{words.perMinute(perMinute(usualGap(media.beats)))}</p>
           : media.beats === null ? <p className="hint">{words.noBeats}</p> : <Button busy={state.hearing} onClick={() => bench.findBeats().catch(onError)}>{words.findBeats}</Button>)}
       </Field>
     )

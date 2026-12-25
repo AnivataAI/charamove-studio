@@ -229,7 +229,8 @@ export function offBeat(film: Film, from: number, to: number): Found[] {
     const off = peaks.map(at => at - nearest(pulse.beats, at, Infinity)!)
     if (off.filter(by => Math.abs(by) > MISSED).length <= off.length / 4) return []
     const first = nearest(pulse.beats, peaks[0], Infinity)!
-    const beats = Math.max(1, Math.round(each / pulse.each))
+    // To one side and back: each on a beat.
+    const beats = kind === 'sway' ? Math.max(2, 2 * Math.round(each / pulse.each / 2)) : Math.max(1, Math.round(each / pulse.each))
     return [{ what: 'off_beat', part, from: round(start), to: round(endOf(segment)), segments: [id], how: `This ${kind} goes on beside the music's beats. Have it take ${beats} beats each time (duration ${round(beats * pulse.each * repeat)}) and begin at ${round(Math.max(0, first - beats * pulse.each * (kind === 'nod' ? NOD_PEAK : 0.25)))}.` }]
   })
 }

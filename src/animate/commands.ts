@@ -177,5 +177,7 @@ export function touchedBetween(before: Film, after: Film): string[] {
   for (const name of new Set([...Object.keys(before), ...Object.keys(after)]) as Set<keyof Film>) {
     if (name !== 'segments' && before[name] !== after[name] && JSON.stringify(before[name]) !== JSON.stringify(after[name])) touched.push(`film.${name}`)
   }
+  // Listened to for the first time it is as it was put in.
+  if (Object.entries(after.media).some(([id, { beats }]) => before.media[id]?.beats && JSON.stringify(before.media[id].beats) !== JSON.stringify(beats))) touched.push('film.beats')
   return touched
 }

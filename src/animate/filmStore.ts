@@ -43,6 +43,8 @@ export class Conflict extends Error {
 const RUN_GAP = 1000
 /** What sounds and pictures there are: each has a name of its own, so two who add some are not in each other's way, and one no longer used may be meant by another's segment. */
 const MEDIA = 'film.media'
+/** What was heard in one of them, put right: that is changed where it is. */
+const BEATS = 'film.beats'
 const STEPS_KEPT = 200
 
 export class FilmStore {
@@ -134,7 +136,7 @@ export class FilmStore {
     const was = new Map(made.before.segments.map(segment => [segment.id, segment]))
     const own = new Set(made.touched)
     const next = { ...this.film, segments: [...this.film.segments.filter(({ id }) => !own.has(id)), ...made.touched.flatMap(id => was.get(id) ?? [])] }
-    for (const id of made.touched) if (id.startsWith('film.') && id !== MEDIA) Object.assign(next, { [id.slice(5)]: made.before[id.slice(5) as keyof Film] })
+    for (const id of made.touched) if (id.startsWith('film.') && id !== MEDIA && id !== BEATS) Object.assign(next, { [id.slice(5)]: made.before[id.slice(5) as keyof Film] })
     // Sounds and pictures stay; what was put right of one's beats is as it was.
     for (const [id, media] of Object.entries(made.after.media)) {
       const was = made.before.media[id]
