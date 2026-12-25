@@ -72,7 +72,9 @@ export function useMenuEnds(): void {
 function isText(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false
   if (target.closest('textarea, input:not([type="range"], [type="checkbox"], [type="radio"], [type="color"])')) return true
-  return getSelection()?.isCollapsed === false && getComputedStyle(target).userSelect === 'text'
+  // WebKit has it under its own name alone.
+  const { userSelect, webkitUserSelect } = getComputedStyle(target)
+  return getSelection()?.isCollapsed === false && (userSelect || webkitUserSelect) === 'text'
 }
 
 export function MenuHost() {

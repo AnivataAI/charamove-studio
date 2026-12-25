@@ -1272,7 +1272,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
     { name: `${copy.exportShort}…`, command: 'export', run: openExport },
   ]
   /** What is pressed on is chosen first; the menu is then of what is there with it chosen. */
-  useMenuOf([draft, opened, busy, onScreen, tool, comparing, showing])
+  useMenuOf([draft, opened, busy, onScreen, tool, comparing])
   const menus = useRef({ pieceMenu, jointMenu })
   menus.current = { pieceMenu, jointMenu }
   const openPieceMenu = (event: MouseEvent<HTMLElement>, target: string) => {
