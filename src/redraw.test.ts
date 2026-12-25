@@ -1,7 +1,7 @@
 import type { PieceRow } from './edits.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { draftFrom, groundOf, named, recordFrom, sameDraft, withChange } from './edits.ts'
+import { draftFrom, groundOf, named, recordFrom, sameDraft, tintOf, withChange } from './edits.ts'
 
 const row = (target: string, layers: string[], label?: string): PieceRow => ({ target, role: 'topwear', label, layers, holdsSkin: false, mixedParts: false, hangsFrom: [0, 0] })
 const rows = [row('topwear', ['topwear']), row('topwear:coat', ['topwear:coat.front', 'topwear:coat.back'], 'Coat')]
@@ -44,4 +44,24 @@ test('a piece under a new name; an empty one is no name, and nothing left is no 
   assert.deepEqual(named(rows, { 'topwear:coat': { name: ' ' } })[1], rows[1])
   assert.deepEqual(recordFrom(withChange(none, 'topwear:coat', { name: ' ' }), rows, 'master').steps, [])
   assert.deepEqual(withChange(draft, 'topwear:coat', { name: undefined, redrawn: undefined }).changes, {})
+})
+
+test('a colour becomes part of what is drawn from words only where it is on those layers alone', () => {
+  const recolor = { hue: 120, saturation: 0, lightness: 0 }
+  const arm: PieceRow = { ...row('arm:L', ['arm-l', 'arm-l-up']), arms: [{ gesture: 'rest' }, { gesture: 'up' }] as never }
+  const playback = { layers: [{ name: 'topwear' }, { name: 'topwear:coat.front' }, { name: 'arm-l' }] } as never
+  const [shirt, coat] = rows
+  const sleeve = [{ target: 'topwear', layer: 'arm-l-up' }]
+  assert.equal(tintOf(coat, {}, playback, []), 'none')
+  assert.equal(tintOf(coat, { [coat.target]: { recolor } }, playback, sleeve), 'folds')
+  // The shirt's sleeves are in the arm's pictures: they go by its colour, whichever of the two is drawn.
+  assert.equal(tintOf(shirt, { topwear: { recolor } }, playback, sleeve), 'stays')
+  assert.equal(tintOf(arm, { topwear: { recolor } }, playback, sleeve), 'stays')
+  assert.equal(tintOf(arm, { [coat.target]: { recolor } }, playback, sleeve), 'none')
+  // Told by the package itself, or not to be found out.
+  const marked = { layers: [{ name: 'topwear', pieceRegions: [{ piece: coat.target }] }] } as never
+  assert.equal(tintOf(coat, { [coat.target]: { recolor } }, marked, []), 'stays')
+  assert.equal(tintOf(coat, { [coat.target]: { recolor } }, playback, null), 'stays')
+  assert.equal(tintOf(arm, { topwear: { recolor } }, playback, null), 'stays')
+  assert.equal(tintOf(shirt, { [coat.target]: { recolor } }, playback, null), 'none')
 })

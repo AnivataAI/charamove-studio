@@ -1,7 +1,7 @@
 // A layer redrawn by words: what it is now and what came of it side by side. What comes is on the
 // figure at once, as a change like any other; asked again, it is drawn from the one there was at first.
 
-import type { Change, Playback, Recolor, Redrawn } from './edits'
+import type { Change, Playback, Recolor, Redrawn, tintOf } from './edits'
 import type { ImageChosen, StudioHost } from './host'
 import { useEffect, useRef, useState } from 'react'
 import { recoloured } from './colour'
@@ -15,7 +15,7 @@ import { Sheet } from './Sheet'
 /** How large each picture is shown, CSS pixels. */
 const SHOWN = 300
 
-export function RepaintSheet({ host, name, layer, playback, atlasUrl, first, recolor, chosen, onPaint, onPut, onSettings, onClose }: {
+export function RepaintSheet({ host, name, layer, playback, atlasUrl, first, recolor, tint, chosen, onPaint, onPut, onSettings, onClose }: {
   host: StudioHost
   /** What the layer is called. */
   name: string
@@ -24,8 +24,9 @@ export function RepaintSheet({ host, name, layer, playback, atlasUrl, first, rec
   atlasUrl: string
   /** The picture drawn over it already. */
   first: Redrawn | undefined
-  /** The colour its piece is changed to. */
+  /** The colour both are shown in: the one that becomes part of the picture. */
   recolor: Recolor | undefined
+  tint: ReturnType<typeof tintOf>
   /** The service that draws; null when none is connected. */
   chosen: ImageChosen | null
   /** Has the layer drawn by `words`, from what it was at first: the picture and its piece with it, or what went wrong. Not sent any more once `given` up. */
@@ -90,7 +91,7 @@ export function RepaintSheet({ host, name, layer, playback, atlasUrl, first, rec
               <textarea ref={asking} data-first className="input words" rows={3} maxLength={1000} aria-label={copy.repaintWords} placeholder={copy.repaintExample} value={words} disabled={painting} onChange={event => setWords(event.target.value)} />
               {wrong && <p className="note" role="alert">{wrong}</p>}
               <div className="actions" ref={acts}>
-                <p className="hint" role="status">{painting ? copy.repaintWait : made ? copy.redrawPut : recolor ? copy.repaintTinted : copy.repaintHow(saidOf(chosen).split(' · ')[0])}</p>
+                <p className="hint" role="status">{painting ? copy.repaintWait : made ? copy.redrawPut : tint === 'folds' ? copy.repaintTinted : tint === 'stays' ? copy.repaintTintStays : copy.repaintHow(saidOf(chosen).split(' · ')[0])}</p>
                 {made && !painting && <Link onClick={() => { setMade(null); onPut(undefined) }}>{copy.repaintBack}</Link>}
                 {painting && <Button onClick={stop}>{copy.repaintStop}</Button>}
                 <Button main={!made} busy={painting} disabled={painting || !words.trim()} onClick={() => void paint()}>{made ? copy.repaintAgain : copy.repaintGo}</Button>

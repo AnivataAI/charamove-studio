@@ -578,6 +578,22 @@ export function groundOf(draft: Draft, rows: readonly PieceRow[], sourceMasterAs
   return { ...record, steps: record.steps.filter(step => step.op !== 'replace' && step.op !== 'recolor') }
 }
 
+/**
+ * What becomes of the colour a piece is changed to, when one of its layers is drawn from words. It `folds` into the
+ * pictures when it is on the piece's own layers alone. It `stays` a change of its own, put on what is drawn, when it is
+ * on others' too (its sleeves, in the arms) or when another piece's is on these: `sleeves` are those of the draft, null
+ * when they could not be looked for.
+ */
+export function tintOf(row: PieceRow, changes: Readonly<Record<string, Change>>, playback: Playback, sleeves: readonly { target: string, layer: string }[] | null): 'none' | 'folds' | 'stays' {
+  const own = isShift(changes[row.target]?.recolor)
+  const others = Object.entries(changes).some(([target, change]) => target !== row.target && isShift(change.recolor))
+  if (sleeves === null) return own || (others && row.arms) ? 'stays' : 'none'
+  if (sleeves.some(({ target, layer }) => target !== row.target && isShift(changes[target]?.recolor) && row.layers.includes(layer))) return 'stays'
+  if (!own) return 'none'
+  const elsewhere = playback.layers.some(({ name, pieceRegions }) => !row.layers.includes(name) && pieceRegions?.some(({ piece }) => piece === row.target))
+  return elsewhere || sleeves.some(({ target }) => target === row.target) ? 'stays' : 'folds'
+}
+
 /** What the player draws for a draft before it is saved (`Anime25DStage.previewEdits`). */
 export function previewFrom(draft: Draft, rows: readonly PieceRow[], selected: string | null, sleeves: readonly Sleeve[] = []) {
   const hidden: string[] = []
