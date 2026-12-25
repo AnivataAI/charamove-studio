@@ -9,7 +9,7 @@ import { MOTION_KINDS, motionFor } from './edits'
 
 type Pick = MotionKind | 'none'
 
-const CHOICES: readonly Choice<Pick>[] = [
+const choices = (): readonly Choice<Pick>[] => [
   { value: 'none', name: copy.motionNone },
   ...MOTION_KINDS.map(kind => ({ value: kind, name: copy.motionKinds[kind] })),
 ]
@@ -18,7 +18,7 @@ const CHOICES: readonly Choice<Pick>[] = [
 function Motions({ row, motion, aside, onPick, onChange }: { row: PieceRow, motion: Motion | null, aside?: ReactNode, onPick?: (value: Pick) => boolean, onChange: (motion: Motion | null, key?: string) => void }) {
   return (
     <Field name={copy.motion} icon="motion" aside={aside}>
-      <Segments name={copy.motion} value={motion?.motion ?? 'none'} choices={CHOICES} onPick={value => { if (!onPick?.(value)) onChange(value === 'none' ? null : motionFor(row, value, motion ?? undefined)) }} />
+      <Segments name={copy.motion} value={motion?.motion ?? 'none'} choices={choices()} onPick={value => { if (!onPick?.(value)) onChange(value === 'none' ? null : motionFor(row, value, motion ?? undefined)) }} />
       {motion && motion.motion !== 'rigid' && (
         <div className="springs">
           <span>{copy.soft}</span>

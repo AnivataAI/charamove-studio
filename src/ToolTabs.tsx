@@ -9,7 +9,7 @@ import { mac } from './system'
 export const TOOLS = ['pick', 'brush', 'add', 'joint'] as const
 export type Tool = (typeof TOOLS)[number]
 
-export const TOOL_TIPS: Record<Tool, string> = { pick: copy.pickTip, brush: copy.brushTip, add: copy.addTip, joint: copy.jointTip }
+export const toolTips = (): Record<Tool, string> => ({ pick: copy.pickTip, brush: copy.brushTip, add: copy.addTip, joint: copy.jointTip })
 
 export function ToolTabs({ tool, unavailable, onTool }: {
   tool: Tool
@@ -32,7 +32,7 @@ export function ToolTabs({ tool, unavailable, onTool }: {
           <Icon name={each} />
           {copy[each]}
           <i aria-hidden>{keyCaps(each, mac)}</i>
-          <Tip text={unavailable[each] ?? TOOL_TIPS[each]} />
+          <Tip text={unavailable[each] ?? toolTips()[each]} />
         </button>
       ))}
     </div>

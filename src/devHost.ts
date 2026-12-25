@@ -55,6 +55,7 @@ export const devHost: StudioHost = {
   useVersion: async () => { throw new Error('needs the desktop app') },
   rename: async (key, name) => { if (name.trim()) told.set(key, { ...told.get(key), name: name.trim() }) },
   setAside: async (key, aside) => { told.set(key, { ...told.get(key), aside }) },
+  version: async () => 'dev',
   siteAddress: async () => (connected ? 'https://site.example' : null),
   siteConnect: async code => {
     if (!code.includes('#mfs_')) throw new Error('site-code')

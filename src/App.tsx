@@ -12,7 +12,7 @@ import type { Command } from './keys'
 import type { Held } from './looking'
 import type { Looked } from './LookBar'
 import type { Point } from './skeleton'
-import type { SiteState } from './site'
+import type { SiteLink, SiteState } from './site'
 import type { Stroke } from './strokes'
 import type { Posing, Reach } from './reach'
 import type { Arms, Look } from './worn'
@@ -32,7 +32,7 @@ import { AddPanel, PICTURES } from './AddPanel'
 import { BrushOverlay, BrushPanel, maskSize, RADIUS } from './Brush'
 import { Button, HoldButton, IconButton } from './controls'
 import { isGrey } from './colour'
-import { copy } from './copy'
+import { copy, language } from './copy'
 import { hasDraft, keepDraft, leftDraft, leftOnSite } from './drafts'
 import { takeOver } from './left'
 import { armRows, bodyReferences, carried, draftFrom, groundOf, hairRows, isHair, motionFor, named, pieceRows, previewFrom, recordFrom, renamedTo, rowOfLayer, sameDraft, shownLayers, sizedAs, withChange, withRegions } from './edits'
@@ -78,7 +78,7 @@ import { lookOf as pictureOf } from './pictures'
 import { ShortcutsSheet } from './ShortcutsSheet'
 import { regionsOf, useSleeves } from './sleeveMarks'
 import { nameOf, siteError, versionName } from './site'
-import { SiteSheet } from './SiteSheet'
+import { SettingsSheet } from './SettingsSheet'
 import { bodyOf, hangingBones, hasAnchors, restOfSkeleton, skeletonOf } from './skeleton'
 import { Guide, Start } from './Start'
 import { usePanels } from './usePanels'
@@ -174,7 +174,7 @@ const ARMS = 'bound:arms'
 const NONE_UP: { hand: ReturnType<typeof handsOf>[number], by: typeof NO_REACH }[] = []
 
 /** The figure's workspace. */
-export function App({ host, desk, shown: onScreen, covered, switcher, agents, onKnown }: {
+export function App({ host, desk, shown: onScreen, covered, settings, switcher, agents, onSettings, onKnown }: {
   host: StudioHost
   /** Where an AI finds the figure that is open. */
   desk: FigureDesk
@@ -182,9 +182,12 @@ export function App({ host, desk, shown: onScreen, covered, switcher, agents, on
   shown: boolean
   /** Something lies over the window. */
   covered: boolean
+  /** The settings are open, over whichever workspace is shown. */
+  settings: boolean
   switcher: ReactNode
   /** The AIs that are connected, if any. */
   agents: ReactNode
+  onSettings: (open: boolean) => void
   /** Told of the figures there are, here and on the site. */
   onKnown: (known: { figures: Figure[], site: SiteState }) => void
 }) {
@@ -212,7 +215,7 @@ export function App({ host, desk, shown: onScreen, covered, switcher, agents, on
   const [brush, setBrush] = useState<BrushTool>({ radius: 12, erase: false })
   const [strokes, setStrokes] = useState(() => startOf<readonly Stroke[]>([]))
   const [joint, setJoint] = useState<HeldJoint | null>(null)
-  const [sheet, setSheet] = useState<'export' | 'health' | 'keys' | 'site' | null>(null)
+  const [sheet, setSheet] = useState<'export' | 'health' | 'keys' | null>(null)
   const [site, setSite] = useState<SiteState>({ state: 'none' })
   /** What letting go of what is dragged over the window would do. */
   const [dropping, setDropping] = useState<string | null>(null)
@@ -714,7 +717,7 @@ export function App({ host, desk, shown: onScreen, covered, switcher, agents, on
       draft,
       playback: opened.base.playback,
     },
-    busy: other => (busy !== null || dragged !== null || Object.keys(reshape.asked).length > 0 ? 'moving' : sheet !== null ? 'under-a-sheet' : strokes.present.length > 0 && (other || tool === 'brush') ? 'painting' : null),
+    busy: other => (busy !== null || dragged !== null || Object.keys(reshape.asked).length > 0 ? 'moving' : sheet !== null || settings ? 'under-a-sheet' : strokes.present.length > 0 && (other || tool === 'brush') ? 'painting' : null),
     open: async (figure, signal) => {
       setBusy('working')
       try {
@@ -988,7 +991,7 @@ export function App({ host, desk, shown: onScreen, covered, switcher, agents, on
     ? HAIR.map(role => ({ target: role, name: copy.hair[role], parts: hairOf(opened.base.playback, role, draft.hair) }))
         .filter(({ parts }) => parts.length > 0)
         .map(each => ({ ...each, hair: true, layers: each.parts.map(part => part.layer), chains: each.parts.flatMap(part => part.chains), changed: each.parts.some(part => part.changed) }))
-    : []), [tool, opened, draft.hair])
+    : []), [tool, opened, draft.hair, language])
   const hairHeld = hair.find(each => each.target === selected)
   const face = inBones && selected === FACE
   const turns = useMemo(() => (tool === 'joint' && opened ? turnsOf(opened.base.playback) : []), [tool, opened])
@@ -1127,6 +1130,7 @@ export function App({ host, desk, shown: onScreen, covered, switcher, agents, on
     // Held down to compare: nothing is changed unseen.
     if (comparing) return true
     if (what === 'keys') return setSheet('keys'), true
+    if (what === 'settings') return onSettings(true), true
     if (what === 'left') return panels.toggleLeft(), true
     if (what === 'right') return panels.toggleRight(), true
     if (what === 'both') return panels.toggleBoth(), true
@@ -1193,7 +1197,7 @@ export function App({ host, desk, shown: onScreen, covered, switcher, agents, on
       default: return false
     }
   }
-  useShortcuts(command, onScreen && !covered && sheet === null)
+  useShortcuts(command, onScreen && !covered && !settings && sheet === null)
   useEffect(() => onKnown({ figures, site }), [figures, site, onKnown])
 
   const onDropped = useRef<(dropped: Dropped) => void>(() => {})
@@ -1201,7 +1205,7 @@ export function App({ host, desk, shown: onScreen, covered, switcher, agents, on
     if (!onScreen) return
     const [path] = dropped.kind === 'away' ? [] : dropped.paths
     const kind = path === undefined ? null : dropKind(path)
-    const takes = free && sheet === null && kind !== null
+    const takes = free && !settings && sheet === null && kind !== null
     const picture = kind === 'picture' && opened?.editable
     setDropping(dropped.kind === 'over' && takes ? (kind === 'package' ? copy.drop : picture ? copy.dropAdd : copy.dropNeedsFigure) : null)
     if (dropped.kind !== 'drop' || !takes || path === undefined) return
@@ -1376,7 +1380,35 @@ export function App({ host, desk, shown: onScreen, covered, switcher, agents, on
   const name = shownFigure ? nameOf(shownFigure) : ''
   const inTool = tool === 'brush' || tool === 'add' || tool === 'joint'
 
+  const link: SiteLink = {
+    address: site.state === 'none' ? null : site.state === 'there' ? site.shown.url : site.address,
+    problem: site.state === 'failed' ? siteError(site.why) ?? site.why : null,
+    connect: async code => {
+      try {
+        const shown = await host.siteConnect(code)
+        seeSite({ state: 'there', shown })
+        // One of another site's cannot be saved any more.
+        if (opened?.figure.site && !opened.figure.key.startsWith(`site:${shown.url}:`)) putAway()
+        return null
+      } catch (error) {
+        return siteError(saidBy(error)) ?? copy.failed(saidBy(error))
+      }
+    },
+    disconnect: async () => {
+      try {
+        const told = await host.siteDisconnect()
+        seeSite({ state: 'none' })
+        if (opened?.figure.site) putAway()
+        return told ? null : copy.siteUntold
+      } catch (error) {
+        console.error(error)
+        return copy.failed(saidBy(error))
+      }
+    },
+  }
+
   return (
+    <>
     <div className={`studio${panels.left ? '' : ' no-left'}${panels.right ? '' : ' no-right'}`} inert={!onScreen}>
       <header className="top" data-tauri-drag-region>
         <div data-tauri-drag-region>
@@ -1407,6 +1439,7 @@ export function App({ host, desk, shown: onScreen, covered, switcher, agents, on
               )}
             </>
           )}
+          <IconButton icon="settings" name={copy.settings} command="settings" onClick={() => onSettings(true)} />
           <IconButton icon="right" name={copy.foldRight} command="right" pressed={panels.right} onClick={panels.toggleRight} />
         </div>
       </header>
@@ -1423,7 +1456,7 @@ export function App({ host, desk, shown: onScreen, covered, switcher, agents, on
           onVersion={id => void wear(id)}
           onRename={(figure, name) => void rename(figure, name)}
           onAside={(figure, aside) => void setAside(figure, aside)}
-          onSite={() => setSheet('site')}
+          onSite={() => onSettings(true)}
           onRefresh={() => void run('working', lookAtSite)}
         />
       )}
@@ -1718,34 +1751,6 @@ export function App({ host, desk, shown: onScreen, covered, switcher, agents, on
       )}
       {dropping !== null && <div className="dropping">{dropping}</div>}
       {sheet === 'keys' && <ShortcutsSheet onClose={() => setSheet(null)} />}
-      {sheet === 'site' && (
-        <SiteSheet
-          address={site.state === 'none' ? null : site.state === 'there' ? site.shown.url : site.address}
-          problem={site.state === 'failed' ? siteError(site.why) ?? site.why : null}
-          onConnect={async code => {
-            try {
-              const shown = await host.siteConnect(code)
-              seeSite({ state: 'there', shown })
-              // One of another site's cannot be saved any more.
-              if (opened?.figure.site && !opened.figure.key.startsWith(`site:${shown.url}:`)) putAway()
-              return null
-            } catch (error) {
-              return siteError(saidBy(error)) ?? copy.failed(saidBy(error))
-            }
-          }}
-          onDisconnect={async () => {
-            try {
-              const told = await host.siteDisconnect()
-              seeSite({ state: 'none' })
-              if (opened?.figure.site) putAway()
-              if (!told) setMessages([{ text: copy.siteUntold, bad: true }])
-            } catch (error) {
-              fail(error)
-            }
-          }}
-          onClose={() => setSheet(null)}
-        />
-      )}
       {sheet === 'health' && examined && opened && (
         <HealthSheet
           name={name}
@@ -1775,5 +1780,8 @@ export function App({ host, desk, shown: onScreen, covered, switcher, agents, on
         />
       )}
     </div>
+    {/* Beside the workspace, not in it: it opens over the other one too. */}
+    {settings && <SettingsSheet link={link} busy={!free} version={host.version} onClose={() => onSettings(false)} />}
+    </>
   )
 }

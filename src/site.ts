@@ -42,3 +42,15 @@ export function versionName(figure: Figure, index: number): string {
   // Two made in one minute are told apart.
   return made.some((other, at) => at !== index && named(other) === name) ? named(made[index], '2-digit') : name
 }
+
+/** The connection to a site as the settings show and change it. */
+export interface SiteLink {
+  /** The site connected to; null when none is. */
+  address: string | null
+  /** Why the site connected to cannot be read. */
+  problem: string | null
+  /** Connects by a code; what went wrong, or null. */
+  connect: (code: string) => Promise<string | null>
+  /** Leaves it; what is to be known of that, or null. */
+  disconnect: () => Promise<string | null>
+}

@@ -1,4 +1,4 @@
-// The studio's words, in the language the system asks for: Chinese, Japanese or English.
+// The studio's words, in the language chosen in the settings or else the system's: Chinese, Japanese or English.
 
 import type { FigureLightPreset } from '@myriad-you/figure-player'
 import type { EditableRole } from './edits'
@@ -41,8 +41,14 @@ const zh = {
   site: '站点',
   here: '本机',
   siteNone: '连接站点后可直接编辑站点形象，保存后立即生效。',
-  siteConnect: '连接站点',
-  siteConnectOpen: '连接站点…',
+  settings: '设置',
+  settingsGeneral: '通用',
+  settingsLinks: '连接',
+  settingsAbout: '关于',
+  language: '语言',
+  languageOfSystem: '跟随系统',
+  version: (version: string) => `版本 ${version}`,
+  licences: '开源许可',
   siteConnectNow: '连接',
   siteHow: '打开站点「系统配置」中的角色页面，在「Figure Studio」（站点仍使用旧名称）下生成连接码，粘贴到此处。连接码仅可用于编辑形象。',
   siteCode: '连接码',
@@ -524,8 +530,14 @@ const ja: Copy = {
   site: 'サイト',
   here: 'このパソコン',
   siteNone: 'サイトに接続すると、サイトのフィギュアを直接編集できます。保存後すぐに反映されます。',
-  siteConnect: 'サイトに接続',
-  siteConnectOpen: 'サイトに接続…',
+  settings: '設定',
+  settingsGeneral: '一般',
+  settingsLinks: '接続',
+  settingsAbout: '情報',
+  language: '言語',
+  languageOfSystem: 'システムに従う',
+  version: version => `バージョン ${version}`,
+  licences: 'オープンソースライセンス',
   siteConnectNow: '接続',
   siteHow: 'サイトの「システム設定」のキャラクターページにある「Figure Studio」（サイトでは旧名のまま）で接続コードを作成し、ここに貼り付けてください。コードで可能なのはフィギュアの編集のみです。',
   siteCode: '接続コード',
@@ -992,8 +1004,14 @@ const en: Copy = {
   site: 'Site',
   here: 'This computer',
   siteNone: 'Connect a site to edit its figure directly. Saved changes take effect at once.',
-  siteConnect: 'Connect a site',
-  siteConnectOpen: 'Connect a site…',
+  settings: 'Settings',
+  settingsGeneral: 'General',
+  settingsLinks: 'Connections',
+  settingsAbout: 'About',
+  language: 'Language',
+  languageOfSystem: 'System',
+  version: version => `Version ${version}`,
+  licences: 'Open-source licences',
   siteConnectNow: 'Connect',
   siteHow: 'In the site’s System Configuration, open the character’s page, create a connection code under “Figure Studio” (the site still uses the old name) and paste it here. The code only allows editing the figure.',
   siteCode: 'Connection code',
@@ -1426,12 +1444,51 @@ const en: Copy = {
   failed: why => `Failed: ${why}`,
 }
 
-function pick(): 'zh' | 'ja' | 'en' {
+export type Language = 'zh' | 'ja' | 'en'
+const KEPT = 'studio-language'
+
+/** The one the system asks for. */
+function ofSystem(): Language {
   const language = (navigator.languages?.[0] ?? navigator.language ?? 'zh').toLowerCase()
   return language.startsWith('ja') ? 'ja' : language.startsWith('en') ? 'en' : 'zh'
 }
 
-export const language = pick()
-export const copy = { zh, ja, en }[language]
+function kept(): Language | null {
+  try {
+    const kept = localStorage.getItem(KEPT)
+    return kept === 'zh' || kept === 'ja' || kept === 'en' ? kept : null
+  } catch {
+    return null
+  }
+}
+
+const COPIES: Record<Language, Copy> = { zh, ja, en }
+/** The one chosen in the settings; null follows the system. */
+export let languageChosen = kept()
+export let language = languageChosen ?? ofSystem()
+/** Read as the page is drawn, never kept: another language takes its place at once. */
+export let copy: Copy = COPIES[language]
 // The page's fonts go by its language (studio.css), and so does what a screen reader says.
-document.documentElement.lang = language === 'zh' ? 'zh-CN' : language
+const mark = () => { document.documentElement.lang = language === 'zh' ? 'zh-CN' : language }
+mark()
+
+const told = new Set<() => void>()
+/** Told of another language: first the other tables of words, then the window. */
+export function onLanguage(tell: () => void): () => void {
+  told.add(tell)
+  return () => { told.delete(tell) }
+}
+
+export function chooseLanguage(next: Language | null): void {
+  languageChosen = next
+  language = next ?? ofSystem()
+  copy = COPIES[language]
+  mark()
+  try {
+    if (next) localStorage.setItem(KEPT, next)
+    else localStorage.removeItem(KEPT)
+  } catch {
+    // Storage full or off: it is of this time only.
+  }
+  for (const tell of told) tell()
+}

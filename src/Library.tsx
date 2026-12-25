@@ -22,7 +22,7 @@ export function Library({ figures, site, opened, hasDraft, busy, onOpen, onShow,
   onRename: (figure: Figure, name: string) => void
   /** Takes a figure off the list, or puts it back. */
   onAside: (figure: Figure, aside: boolean) => void
-  /** Opens the sheet to connect to a site or leave it. */
+  /** Opens the settings where a site is connected to or left. */
   onSite: () => void
   onRefresh: () => void
 }) {
@@ -125,12 +125,6 @@ export function Library({ figures, site, opened, hasDraft, busy, onOpen, onShow,
           )}
         </section>
       </div>
-      {site.state === 'none' && (
-        <section className="connect">
-          <p className="hint">{copy.siteNone}</p>
-          <Button wide disabled={busy} onClick={onSite}>{copy.siteConnectOpen}</Button>
-        </section>
-      )}
       {opened && (
         <section className="versions">
           <h2>{copy.versions(nameOf(opened))}</h2>

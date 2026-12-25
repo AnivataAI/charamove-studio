@@ -9,13 +9,13 @@ import { mac } from './system'
 
 type Line = [string, Exclude<Command, 'nudge'>, Exclude<Command, 'nudge'>?] | [string, string[]]
 
-const LEFT: [string, Line[]][] = [
+const left = (): [string, Line[]][] => [
   [copy.keysFile, [[copy.openTip, 'open'], [copy.save, 'save'], [copy.exportShort, 'export']]],
   [copy.keysChange, [[copy.undo, 'undo'], [copy.redo, 'redo'], [copy.keyTry, 'try'], [copy.keyRemove, 'remove']]],
   [copy.keysView, [[copy.keyZoom, 'farther', 'closer'], [copy.zoomWhole, 'whole'], [copy.keyZoomHere, [mac ? '⌘' : 'Ctrl', copy.scroll]], [copy.keyPan, [copy.scroll]]]],
-  [copy.keysPanels, [[copy.foldLeft, 'left'], [copy.foldRight, 'right'], [copy.keyBoth, 'both']]],
+  [copy.keysPanels, [[copy.foldLeft, 'left'], [copy.foldRight, 'right'], [copy.keyBoth, 'both'], [copy.settings, 'settings']]],
 ]
-const RIGHT: [string, Line[]][] = [
+const right = (): [string, Line[]][] => [
   [copy.tools, [[copy.pick, 'pick'], [copy.brush, 'brush'], [copy.add, 'add'], [copy.joint, 'joint'], [copy.keyDone, 'done'], [copy.keyLeave, 'leave']]],
   [copy.keysPick, [[copy.keyChoose, 'previous', 'next']]],
   [copy.keysAdd, [[copy.keyNudge, [copy.arrows]], [copy.keyNudgeFar, [mac ? '⇧' : 'Shift', copy.arrows]]]],
@@ -24,14 +24,14 @@ const RIGHT: [string, Line[]][] = [
 ]
 
 /** Those of the animation workspace. */
-const ANIMATING: [string, Line[]][][] = [
+const animatings = (): [string, Line[]][][] => [
   [
     [copy.keysFile, [[copy.exportShort, 'export']]],
     [copy.keysChange, [[copy.undo, 'undo'], [copy.redo, 'redo'], [words.remove, 'remove'], [words.split, 'split'], [copy.keyLeave, 'leave']]],
   ],
   [
     [words.timeline, [[`${words.play} / ${words.pause}`, 'play'], [words.keyStep, ['←', '→']], [words.keyStepFar, [mac ? '⇧' : 'Shift', '←', '→']], [words.zoomIn, [mac ? '⌘' : 'Ctrl', copy.scroll]]]],
-    [copy.keysPanels, [[copy.foldLeft, 'left'], [copy.foldRight, 'right'], [copy.keyBoth, 'both']]],
+    [copy.keysPanels, [[copy.foldLeft, 'left'], [copy.foldRight, 'right'], [copy.keyBoth, 'both'], [copy.settings, 'settings']]],
   ],
 ]
 
@@ -58,10 +58,10 @@ function Column({ groups }: { groups: [string, Line[]][] }) {
 }
 
 export function ShortcutsSheet({ animating = false, onClose }: { animating?: boolean, onClose: () => void }) {
-  const [left, right] = animating ? ANIMATING : [LEFT, RIGHT]
+  const [first, second] = animating ? animatings() : [left(), right()]
   return (
     <Sheet title={copy.keys} aside={<Caps command="keys" />} onClose={onClose}>
-      <div className="key-lists"><Column groups={left} /><Column groups={right} /></div>
+      <div className="key-lists"><Column groups={first} /><Column groups={second} /></div>
       <p className="hint">{copy.keysHow}</p>
     </Sheet>
   )
