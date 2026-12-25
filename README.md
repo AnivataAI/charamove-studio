@@ -1,4 +1,4 @@
-# Myriad Figure Studio
+# Charamove Studio
 
 A desktop app for editing Myriad figures on your own computer, and for making short films with them. You open a figure package, change its pieces, and save it as a new package any Myriad player can draw; or you give her a voice and words, have her move and her mouth follow, and export an MP4; or you take one of her ready actions, change it, and export it as frames for a game; or you put in a folder of voices, and each becomes a line of dialogue.
 

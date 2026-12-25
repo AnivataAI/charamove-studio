@@ -1,4 +1,4 @@
-//! Myriad Figure Studio: the desktop shell. The page (src/) draws and edits; this side keeps the
+//! Charamove Studio: the desktop shell. The page (src/) draws and edits; this side keeps the
 //! figures on disk (library.rs) and saves edits with the one edit program every host uses.
 
 mod animations;

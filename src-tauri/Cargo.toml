@@ -1,7 +1,7 @@
 [package]
 name = "myriad-figure-studio"
 version = "0.1.0"
-description = "Myriad Figure Studio: edit and create figure packages on this computer"
+description = "Charamove Studio: edit and create figure packages on this computer"
 edition = "2024"
 rust-version = "1.99"
 publish = false

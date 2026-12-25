@@ -220,6 +220,7 @@ button:is([aria-expanded="true"], [data-told]) > .tip { display: none; }
 .workspaces { flex: none; margin-right: 8px; }
 .workspaces .segments button { padding: 0 12px; }
 .top h1, .top h1 + .hint { overflow: hidden; text-overflow: ellipsis; }
+.badge, .badge img { display: block; width: 104px; height: auto; }
 .top .unsaved { overflow: hidden; text-overflow: ellipsis; font-size: 13px; color: var(--change); }
 .library { z-index: 2; grid-area: 2 / 1; display: flex; flex-direction: column; gap: 12px; min-height: 0; padding: 12px; background: var(--panel); border-right: 1px solid var(--line); }
 .library > header { display: flex; align-items: center; justify-content: space-between; min-height: 32px; padding-left: 4px; }

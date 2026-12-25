@@ -127,7 +127,7 @@ export function describe(sheet: Sheet): object {
     }])),
     animations: { [clip]: cells.map((_, each) => String(each)) },
     meta: {
-      app: 'Myriad Figure Studio',
+      app: 'Charamove Studio',
       version: '1',
       image: `${clip}.png`,
       format: 'RGBA8888',
