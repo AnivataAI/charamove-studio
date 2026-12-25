@@ -27,6 +27,9 @@ test('an SRT is lines with a beginning and an end, its other languages lines of 
   // Short ones too, where the file has two languages; a file of one has rows of kanji alone.
   const cues = (...blocks: string[]) => linesOf(blocks.map((rows, index) => `${index + 1}\n00:00:0${index},000 --> 00:00:0${index + 1},000\n${rows}`).join('\n\n')).map(({ text }) => text)
   assert.deepEqual(cues('さようなら\n再见', '大丈夫\n没关系'), ['さようなら', '再见', '大丈夫', '没关系'])
+  assert.deepEqual(cues('さようなら\n再见\nGoodbye', '君を\n愛してる\n我爱你', '大丈夫\n没关系\nOK'), ['さようなら', '再见', 'Goodbye', '君を愛してる', '我爱你', '大丈夫', '没关系', 'OK'])
+  assert.deepEqual(cues('今天天气\n真好啊\nNice day', '走吧\nGo'), ['今天天气真好啊', 'Nice day', '走吧', 'Go'])
+  assert.deepEqual(linesOf('[00:01]a\n[00:03]\n[00:04]\n[00:05]b\n[00:09]').map(({ until }) => until), [3, 9])
   assert.deepEqual(cues('これは\n一期一会', 'きっと\nまた会える', 'その日まで\nさよなら'), ['これは一期一会', 'きっとまた会える', 'その日までさよなら'])
   assert.deepEqual(linesOf('1\n00:00:01,000 --> 00:00:02,000\nHello\n2\n00:00:03,000 --> 00:00:04,000\nWorld\n42').map(({ text }) => text), ['Hello', 'World 42'])
   const [first] = captionsOf(linesOf('00:01.000 --> 00:02.000\n空'), [{ line: 0, start: 1.3, end: 4 }], 10)

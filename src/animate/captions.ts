@@ -293,6 +293,34 @@ function shortened(text: string, under: string | undefined, seconds: number): { 
   })
 }
 
+/** Which of `fresh` is of the line each of `captions` was made of, by what it said and when. A line said again and again is told apart by its turn. */
+function linesAgain(fresh: readonly Asked[], captions: readonly Segment[]): Map<Segment, number> {
+  const said = new Map<string, number[]>()
+  for (const [index, { text }] of fresh.entries()) said.set(text!, [...said.get(text!) ?? [], index])
+  /** By what is said, those of one line by when it was: two that one was cut into are of the same. */
+  const were = new Map<string, Map<number, Segment[]>>()
+  for (const segment of captions) {
+    const { source, of = source === 'auto' ? { text: segment.text!, start: segment.start } : undefined } = segment
+    // Put right in the words as it was in the caption, it is still the same.
+    const text = of && [of.text, segment.text!].find(text => said.has(text))
+    if (!of || text === undefined) continue
+    const times = were.get(text) ?? new Map<number, Segment[]>()
+    were.set(text, times.set(of.start, [...times.get(of.start) ?? [], segment]))
+  }
+  const found = new Map<Segment, number>()
+  for (const [text, times] of were) {
+    const left = [...said.get(text)!]
+    const inTurn = times.size === left.length
+    for (const [start, segments] of [...times].sort(([a], [b]) => a - b)) {
+      if (left.length === 0) break
+      const place = inTurn ? 0 : left.reduce((near, index, at) => (Math.abs(fresh[index].start - start) < Math.abs(fresh[left[near]].start - start) ? at : near), 0)
+      const [index] = left.splice(place, 1)
+      for (const segment of segments) found.set(segment, index)
+    }
+  }
+  return found
+}
+
 /**
  * Those of `fresh` that go in where the captions of `there` that were made by themselves, and begin from `from` to
  * `to`, are taken out: not one whose line is there still, however it was changed; and one that another reaches into
@@ -301,16 +329,17 @@ function shortened(text: string, under: string | undefined, seconds: number): { 
 export function captionsAmong(fresh: readonly Asked[], there: readonly Segment[], from = 0, to = Infinity): Asked[] {
   const captions = there.filter(({ row }) => row === 'caption').sort((a, b) => a.start - b.start)
   const goes = (segment: Segment) => !segment.locked && segment.source === 'auto' && segment.start >= from && segment.start < to
-  /** Which of `fresh` is of the same line: the nearest that says the same. */
-  const lineOf = ({ of, source, text, start }: Segment): number => {
-    const said = of ?? (source === 'auto' ? text : undefined)
-    let found = -1
-    for (const [index, each] of fresh.entries()) if (said !== undefined && each.text === said && (found < 0 || Math.abs(each.start - start) < Math.abs(fresh[found].start - start))) found = index
-    return found
-  }
+  const lines = linesAgain(fresh, captions)
   const kept = captions.filter(segment => !goes(segment))
-  const answered = new Set(kept.map(lineOf))
-  const again = new Set(captions.filter(goes).map(lineOf))
+  const answered = new Set(kept.map(segment => lines.get(segment)))
+  const again = new Set(captions.filter(goes).map(segment => lines.get(segment)))
+  // One whose words were changed since is where it was, about.
+  for (const segment of captions) {
+    if (!goes(segment) || lines.has(segment)) continue
+    const shared = (each: Asked) => Math.min(endOf(segment), each.start + each.duration) - Math.max(segment.start, each.start)
+    const near = fresh.map((each, index) => ({ index, shared: answered.has(index) || again.has(index) ? 0 : shared(each) })).reduce((a, b) => (b.shared > a.shared ? b : a), { index: -1, shared: 0 })
+    if (near.shared > 0) again.add(near.index)
+  }
   return fresh.flatMap((each, index) => {
     if (answered.has(index)) return []
     const past = each.start + each.duration

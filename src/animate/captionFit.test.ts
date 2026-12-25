@@ -93,10 +93,38 @@ test('made again for a part, the lines of that part are there once, wherever the
 
 test('of a line said again and again, the one that was changed is the nearest', () => {
   const line = (start: number, more = {}) => ({ row: 'caption' as const, kind: 'line', start, duration: 2, text: 'ラララ', ...more })
-  const there = [{ ...line(10.2), id: 's1', amount: 1, source: 'hand' as const, locked: true, text: 'ららら', of: 'ラララ' }]
+  const there = [{ ...line(10.2), id: 's1', amount: 1, source: 'hand' as const, locked: true, text: 'ららら', of: { text: 'ラララ', start: 10 } }]
   assert.deepEqual(captionsAmong([line(0), line(10), line(20)], there).map(({ start }) => start), [0, 20])
+  // Dragged past the next, it is still the first; and all heard later are told apart by their turn.
+  const three = (first: object) => [{ ...there[0], start: 21, of: { text: 'ラララ', start: 0 }, ...first }, ...[10, 20].map((start, index) => ({ ...line(start), id: `a${index}`, amount: 1, source: 'auto' as const }))]
+  assert.deepEqual(captionsAmong([line(0), line(10), line(30)], three({})).map(({ start }) => start), [10, 30])
+  assert.deepEqual(captionsAmong([line(7), line(17), line(27)], three({ start: 0 })).map(({ start }) => start), [17, 27])
   // One put in over the middle of a long line takes nothing from it.
   assert.equal(captionsAmong([{ ...line(0), duration: 6 }], [{ ...there[0], start: 2, duration: 1, of: undefined }])[0].duration, 6)
+})
+
+test('the words put right since, its caption is made again for a part, and one put right as well is not there twice', async () => {
+  const { bench, hear, caps, idOf } = await studio('一\n二\n三')
+  hear([1, 2], [3.5, 5], [7, 8])
+  await bench.fit({ whole: false })
+  bench.perform([{ do: 'film', set: { words: { text: '一\n二改\n三', language: 'zh' } } }], 'words')
+  hear([1, 2], [2.8, 5], [7, 8])
+  assert.equal((await bench.fit({ whole: false, from: 3, to: 5.5 })).captions, 3)
+  assert.deepEqual(caps().map(([, , text]) => text), ['一', '二改', '三'])
+  bench.perform([{ do: 'change', id: idOf('三'), set: { text: '三改', duration: 0.5 } }], 'caption')
+  bench.perform([{ do: 'film', set: { words: { text: '一\n二改\n三改', language: 'zh' } } }], 'words')
+  await bench.fit({ whole: false })
+  assert.deepEqual(caps().map(([, , text]) => text), ['一', '二改', '三改'])
+})
+
+test('one put in and taken out before there are words does not keep the captions away', async () => {
+  const { bench, hear, caps } = await studio('')
+  bench.perform([{ do: 'film', set: { words: null } }], 'words')
+  bench.perform([{ do: 'remove', id: bench.addCaption('x') }], 'remove')
+  bench.perform([{ do: 'film', set: { words: { text: '一', language: 'zh' } } }], 'words')
+  hear([1, 2])
+  await bench.fit({ whole: false })
+  assert.equal(caps().length, 1)
 })
 
 test('a line that is a whole paragraph is several captions, and the mouth is not lost for it', async () => {

@@ -70,8 +70,8 @@ export interface Segment {
   text?: string
   /** Of a caption: what it means in another language, smaller under it. */
   under?: string
-  /** Of a caption made by itself and changed since: what it said, to know its line again. */
-  of?: string
+  /** Of a caption made by itself and changed since: what it said, and when, to know its line again. */
+  of?: { text: string, start: number }
 }
 
 export interface Media {
@@ -240,7 +240,7 @@ export function wrongWith(segment: Segment, film: Pick<Film, 'media' | 'seconds'
   if (segment.ease !== undefined && !['soft', 'crisp', 'even'].includes(segment.ease)) return 'ease must be soft, crisp or even'
   if (segment.then !== undefined && !['back', 'hold'].includes(segment.then)) return 'then must be back or hold'
   if (segment.side !== undefined && !['L', 'R', 'both'].includes(segment.side)) return 'side must be L, R or both'
-  if (segment.row === 'caption' && !(isText(segment.text) && segment.text.trim() !== '' && (segment.under === undefined || isText(segment.under)) && (segment.of === undefined || isText(segment.of)))) return `text must be 1 to ${MOST_LETTERS} letters, under as many at most`
+  if (segment.row === 'caption' && !(isText(segment.text) && segment.text.trim() !== '' && (segment.under === undefined || isText(segment.under)) && (segment.of === undefined || (isObject(segment.of) && isText(segment.of.text) && isNumber(segment.of.start))))) return `text must be 1 to ${MOST_LETTERS} letters, under as many at most`
   if (segment.row === 'backdrop' || segment.row === 'sound') {
     const media = segment.media === undefined ? undefined : film.media[segment.media]
     if (!media) return 'media must name one of the film’s'

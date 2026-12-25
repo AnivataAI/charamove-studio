@@ -127,7 +127,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
   const fit = async () => {
     try {
       const { mouth, byWords, captions } = await bench.fit({ whole: false })
-      say(byWords ? words.fitted(mouth, captions) : words.heardOnly, byWords)
+      say(byWords || captions > 0 ? words.fitted(mouth, captions) : words.heardOnly, byWords || captions > 0)
     } catch (error) {
       fail(error)
     }

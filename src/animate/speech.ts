@@ -69,9 +69,12 @@ function cuesOf(text: string): Line[] {
   const both = other && spoken.some(languages => languages.has('ja') && languages.has('zh'))
   return cues.sort((a, b) => a.at - b.at).flatMap(({ at, until, rows }) => {
     const parts: string[] = []
-    for (const row of rows) {
+    // The last row of kanji alone is Chinese, however short, where the file has both.
+    const chinese = both ? rows.findLastIndex(row => languageOf(row) === 'zh') : -1
+    const kana = rows.some(row => languageOf(row) === 'ja')
+    for (const [index, row] of rows.entries()) {
       const last = parts.at(-1)
-      const apart = last !== undefined && other && (rows.length > 2 ? !isOne(last, row) : languageOf(last) !== languageOf(row) || (both && languageOf(row) === 'zh'))
+      const apart = last !== undefined && other && (!isOne(last, row) || (index === chinese && (languageOf(last) === 'ja' || !kana)))
       if (last === undefined || apart) parts.push(row)
       else parts[parts.length - 1] = `${last}${languageOf(row) === 'en' ? ' ' : ''}${row}`
     }
@@ -100,10 +103,19 @@ export function linesOf(text: string): Line[] {
     for (const at of times) lines.push({ line: { text: said, at }, after: after = at })
   }
   const sorted = lines.sort((a, b) => a.after - b.after).map(({ line }) => line)
+  ends.sort((a, b) => a - b)
+  let [next, end] = [Infinity, ends.length - 1]
+  const untils = new Map<number, number>()
+  for (const { at } of sorted.toReversed()) {
+    if (at === undefined || untils.has(at)) continue
+    // The first of the ends between it and the next.
+    let until = Infinity
+    for (; end >= 0 && ends[end] > at; end -= 1) if (ends[end] < next) until = ends[end]
+    untils.set(at, until)
+    next = at
+  }
   return sorted.map(line => {
-    if (line.at === undefined || ends.length === 0) return line
-    const next = Math.min(...sorted.flatMap(({ at }) => (at !== undefined && at > line.at! ? [at] : [])))
-    const until = Math.min(...ends.filter(end => end > line.at! && end < next))
+    const until = line.at === undefined ? Infinity : untils.get(line.at)!
     return Number.isFinite(until) ? { ...line, until } : line
   })
 }

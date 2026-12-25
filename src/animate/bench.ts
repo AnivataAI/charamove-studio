@@ -506,7 +506,7 @@ export class Bench {
    * locked or placed by hand stays. `settings`: how the draft is made from now on. `read`: nothing is done when
    * others changed the film since. One at a time: asked for while another goes on, it is done after it, for the words
    * there are then. Gives how many mouth shapes there are, whether it went by the words or by the sound alone, and
-   * how many captions were made: `captions` true for them too, false for none; left out, a film that never had any
+   * how many captions there are, where they were made: `captions` true for them too, false for none; left out, a film that never had any
    * gets them, and one that has them gets them again.
    */
   fit(ask: { whole: boolean, mouth?: boolean, captions?: boolean, settings?: Film['draft'], by?: By, read?: number, from?: number, to?: number }): Promise<Fitted> {
@@ -551,12 +551,10 @@ export class Bench {
       steps.push({ do: 'redo', rows: ['mouth'], segments: free, ...range })
     }
     const had = now.segments.some(({ row }) => row === 'caption')
-    let seen = 0
-    if (captions ?? (had || (!now.captions?.out && words !== null))) {
-      const own = now.segments.filter(each => each.row === 'caption' && (each.locked || each.source !== 'auto'))
+    const makes = captions ?? (had || (!now.captions?.out && words !== null))
+    if (makes) {
       const free = captionsAmong(captionsOf(words?.lines ?? [], lines, now.seconds), now.segments, from, to)
-      seen = free.length + own.length
-      if (had || seen > 0) steps.push({ do: 'redo', rows: ['caption'], segments: free, ...range, all: true })
+      if (had || free.length > 0) steps.push({ do: 'redo', rows: ['caption'], segments: free, ...range, all: true })
     }
     if (whole) {
       const settings = wanted ?? now.draft ?? { lively: 1, take: 0 }
@@ -569,7 +567,7 @@ export class Bench {
       steps.push({ do: 'redo', rows: ['her'], segments: free, ...range })
     }
     this.perform(steps, whole ? 'draft' : mouth ? 'mouth' : 'captions', { by, auto: true })
-    return { mouth: row.length, byWords, captions: seen }
+    return { mouth: row.length, byWords, captions: makes ? store.film.segments.filter(({ row }) => row === 'caption').length : 0 }
   }
 
   /** Writes the film as an MP4 in `dir`, an action as a folder of its frames there; gives where. Aborting `signal` stops it, as its own `stop` does. */

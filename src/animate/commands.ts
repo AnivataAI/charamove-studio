@@ -128,7 +128,7 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
     if (some(segments)) {
       const { out, ...captions } = next.captions
       if (out) next = { ...next, captions }
-    } else if (some(film.segments) && steps.some(step => step.do === 'remove')) {
+    } else if (next.words && some(film.segments) && steps.some(step => step.do === 'remove')) {
       next = { ...next, captions: { ...next.captions, out: true } }
     }
   }
@@ -136,7 +136,7 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
 }
 
 /** What a caption made by itself said, kept with it once it is changed. */
-const lineOf = ({ row, source, of, text }: Segment): { of?: string } => (row === 'caption' && of === undefined && source === 'auto' ? { of: text } : {})
+const lineOf = ({ row, source, of, text, start }: Segment): Pick<Segment, 'of'> => (row === 'caption' && of === undefined && source === 'auto' ? { of: { text: text!, start } } : {})
 
 /** Which segments, and which of the film's own fields (`film.name`), differ between two of its states. */
 export function touchedBetween(before: Film, after: Film): string[] {
