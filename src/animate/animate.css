@@ -23,10 +23,13 @@
 .top .going { font-variant-numeric: tabular-nums; }
 
 /* The films there are */
-.film-media .films li { display: flex; align-items: center; gap: 4px; }
+.film-media .films li { position: relative; }
 .film-media .films .row { min-height: 32px; padding: 3px 8px; }
+/* The pencil is inside the row of the one that is open. */
+.film-media .films .row:not(:last-child) { padding-right: 34px; }
+.film-media .films .button.icon { position: absolute; top: 2px; right: 2px; width: 28px; height: 28px; border-radius: 10px; }
 /* Beside it: under it the list would cut it off. */
-.film-media .films .tip { top: 0; right: calc(100% + 6px); }
+.film-media .films .tip { top: -2px; right: calc(100% + 6px); }
 
 /* What one is made of */
 .made { display: flex; flex-direction: column; gap: 18px; }
