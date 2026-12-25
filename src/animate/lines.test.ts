@@ -182,3 +182,21 @@ test('a table: which column names the voices, and which is what they say', () =>
   assert.equal(matched('', all), null)
   assert.equal(matched('line_1\nline_2\nline_10', all), null)
 })
+
+test('who says it, and notes beside it, are not taken for what is said', () => {
+  const said = (text: string, ...names: string[]) => [...matched(text, names)!.texts.values()]
+  assert.deepEqual(said('a\tAlice\tHi there!\nb\tBobby\tGood day.\nc\tCarol\tWelcome!', 'a', 'b', 'c'), ['Hi there!', 'Good day.', 'Welcome!'])
+  assert.deepEqual(said('a\tアリス\tおはようございます\nb\tボブ\tこんばんは、元気？\nc\tキャロル\tまた明日ね', 'a', 'b', 'c'), ['おはようございます', 'こんばんは、元気？', 'また明日ね'])
+  assert.deepEqual(said('a\tアリス\tおはようございます', 'a'), ['おはようございます'])
+  assert.deepEqual(said('a\t早上好！\tGood morning!\nb\t走吧。\tLet us go.', 'a', 'b'), ['早上好！', '走吧。'])
+  assert.deepEqual(said('id\t备注\t台词\na\t这一句要说得很轻很轻，像怕吵醒别人。\t早\nb\t喊出来！\t走', 'a', 'b'), ['早', '走'])
+  assert.deepEqual(said('a\tHello there friend\twhisper\nb\tGood morning to you', 'a', 'b'), ['Hello there friend', 'Good morning to you'])
+  assert.deepEqual(said('id,text,note\na,Hello there,whisper\nb,Good morning', 'a', 'b'), ['Hello there', 'Good morning'])
+})
+
+test('what lies between two lines belongs to one of them, and goes with it', () => {
+  const film = done(put(empty(), ['a', 1.01], ['b', 3]), [{ do: 'add', segment: { row: 'her', part: 'head', kind: 'nod', start: 1.3, duration: 1 } }], 'hand')
+  const [a] = linesIn(film)
+  assert.equal(lineAt(film, 1.3), a)
+  assert.deepEqual(done(film, withoutLine(film, a), 'hand').segments.map(({ kind }) => kind), ['voice'])
+})

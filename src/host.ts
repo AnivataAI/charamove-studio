@@ -282,7 +282,11 @@ export const desktopHost: StudioHost = {
   readFilm: async id => JSON.parse(await invoke<string>('read_film', { id })),
   writeFilm: film => invoke('write_film', { id: film.id, film: JSON.stringify(film) }),
   importMedia: path => invoke('import_media', { path }),
-  voices: paths => invoke('voices', { paths }),
+  voices: async paths => Promise.all((await invoke<(Voice & { letters?: number[] })[]>('voices', { paths })).map(async ({ letters, ...voice }) => {
+    // One not in Unicode is read here, as those are that are chosen.
+    const text = letters && (await import('./animate/readText')).decoded(new Uint8Array(letters)).trim()
+    return text ? { ...voice, text } : voice
+  })),
   mediaBytes: (hash, ext) => invoke('media_bytes', { hash, ext }),
   mediaPart: (hash, ext, at, length) => invoke('media_part', { hash, ext, at, length }),
   readings: lines => invoke('readings', { lines }),

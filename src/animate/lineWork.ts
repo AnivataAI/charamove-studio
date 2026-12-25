@@ -4,7 +4,7 @@
 import type { Bench, Fitted } from './bench.ts'
 import type { By, FilmStore } from './filmStore.ts'
 import type { Asked, Step } from './commands.ts'
-import type { Film, Media, Segment } from './document.ts'
+import type { Film, Lines, Media, Segment } from './document.ts'
 import type { Phrase } from './draft.ts'
 import { Video } from './video.ts'
 import { done } from './commands.ts'
@@ -39,10 +39,19 @@ function languageAmong(texts: readonly string[]) {
 }
 
 /** What has the dialogue be in the language of `texts`, where nothing was said in it before. */
-function languageStep({ action, segments }: Film, texts: readonly string[]): Step[] {
-  if (texts.length === 0 || linesIn({ segments }).some(({ text }) => text)) return []
+function languageStep(film: Film, texts: readonly string[], own: Step[] = []): Step[] {
+  if (texts.length === 0 || linesIn(film).some(({ text }) => text)) return own
+  const { action } = own.length > 0 ? done(film, own, 'hand') : film
   const language = languageAmong(texts)
-  return language === action!.lines!.language ? [] : [{ do: 'film', set: { action: { ...action!, lines: { ...action!.lines!, language } } } }]
+  return language === action!.lines!.language ? own : [{ do: 'film', set: { action: { ...action!, lines: { ...action!.lines!, language } } } }]
+}
+
+/** What sets `set` of how the lines are read. */
+const setStep = ({ action }: Film, set: Partial<Lines>): Step[] => (Object.keys(set).length === 0 ? [] : [{ do: 'film', set: { action: { ...action!, lines: { ...action!.lines!, ...set } } } }])
+
+/** Sets how the lines are read. */
+export function readLinesAs(bench: Bench, set: Partial<Lines>, more: More = {}): void {
+  bench.perform(setStep(opened(bench).store.film, set), 'words', more)
 }
 
 function opened(bench: Bench): { store: FilmStore, still: () => void } {
@@ -105,7 +114,7 @@ export async function takeLines(bench: Bench, files: readonly { path: string, te
   }
   put(languageStep(film, voices.flatMap(({ text }) => text ?? [])))
   const ids = new Map(Object.entries(film.media).map(([id, { hash }]) => [hash, id]))
-  const fresh: { media: string, seconds: number, name: string, text?: string, sound: AudioBuffer }[] = []
+  const fresh: { media: string, seconds: number, name: string, file: string, text?: string }[] = []
   const mediaOf = ({ media, sound }: (typeof voices)[number]) => {
     let id = ids.get(media.hash)
     if (!id) {
@@ -121,22 +130,22 @@ export async function takeLines(bench: Bench, files: readonly { path: string, te
   for (const voice of voices) {
     const { name, media: { hash, seconds }, text } = voice
     const line = linesIn(film).find(({ id }) => id === known.get(name.toLowerCase()))
+    // What the file beside it said already is not said again: it may have been put right here since.
+    const news = text && text !== line?.told ? { text, told: text } : {}
     if (!line) {
-      fresh.push({ media: mediaOf(voice), seconds: seconds!, name, text, sound: voice.sound })
+      fresh.push({ media: mediaOf(voice), seconds: seconds!, name, file: voice.media.name, text })
     } else if (film.media[line.media!].hash === hash) {
-      if (text && text !== line.text) {
-        put([{ do: 'change', id: line.id, set: { text } }])
-        again.push(line.id)
-      } else {
-        taken.same += 1
-      }
+      const other = 'text' in news && news.text !== line.text
+      if ('text' in news) put([{ do: 'change', id: line.id, set: news }])
+      if (other) again.push(line.id)
+      else taken.same += 1
     } else {
       const longer = seconds! - line.duration
       if (film.seconds + longer > LONGEST) {
         taken.over += 1
         continue
       }
-      put(withVoice(film, line, mediaOf(voice), seconds!, text ? { text } : {}))
+      put(withVoice(film, line, mediaOf(voice), seconds!, { file: voice.media.name, ...news }))
       again.push(line.id)
     }
   }
@@ -163,13 +172,15 @@ export function sayLine(bench: Bench, id: string, text: string, more: More = {})
 }
 
 /** Puts what a table, or plain rows, say for the lines; gives which are other than before, how many rows went to a line and how many name none. */
-export function sayAll(bench: Bench, table: string, more: More = {}): { changed: string[], many: number, astray: number } {
+export function sayAll(bench: Bench, table: string, more: More = {}, set: Partial<Lines> = {}): { changed: string[], many: number, astray: number } {
   const { store } = opened(bench)
   const lines = linesIn(store.film)
   const found = matched(table, lines.map(({ name, id }) => name ?? id))
   if (!found) throw new Error('table-astray')
   const changed = lines.filter(({ name, id, text }) => { const said = found.texts.get(name ?? id); return said !== undefined && said !== (text ?? '') })
-  if (changed.length > 0) bench.perform([...languageStep(store.film, [...found.texts.values()]), ...changed.map(({ name, id }): Step => ({ do: 'change', id, set: { text: found.texts.get(name ?? id)! } }))], 'words', more)
+  const own = setStep(store.film, set)
+  const steps = [...(set.language ? own : [...languageStep(store.film, [...found.texts.values()], own)]), ...changed.map(({ name, id }): Step => ({ do: 'change', id, set: { text: found.texts.get(name ?? id)! } }))]
+  if (steps.length > 0) bench.perform(steps, 'words', more)
   return { changed: changed.map(({ id }) => id), many: found.texts.size, astray: found.astray }
 }
 
@@ -237,14 +248,15 @@ export async function fitLines(bench: Bench, store: FilmStore, go: () => void, {
   let shapes = 0
   for (const line of linesIn(now)) {
     const was = asked.find(({ id }) => id === line.id)
-    // Said or heard otherwise meanwhile: it is listened to again for that.
-    if (!was || was.media !== line.media || was.text !== line.text || was.duration !== line.duration) continue
+    // Heard otherwise meanwhile: it is listened to again for that.
+    if (!was || was.media !== line.media || was.duration !== line.duration) continue
     const { mouth: row, phrases } = heard.get(was)!
-    const { from, to } = spanOf(line)
+    const { from, to } = spanOf(now, line)
     const own = now.segments.filter(each => each.row !== 'sound' && each.start >= from && each.start < to && (each.locked || each.source !== 'auto'))
     const there = (each: Asked): Asked => ({ ...each, start: each.start + line.start })
     const clear = (each: Asked, other: Segment, by: number) => each.start + each.duration <= other.start + by || each.start >= endOf(other) - by
-    if (mouth) {
+    // What is said put right meanwhile: the mouth is fitted to that by whoever did; she moves all the same.
+    if (mouth && (was.text === line.text || !now.segments.some(({ row, start }) => row === 'mouth' && start >= from && start < to))) {
       const free = row.map(there).filter(each => own.every(other => other.row !== 'mouth' || clear(each, other, 0.01)))
       shapes += free.length
       steps.push({ do: 'redo', rows: ['mouth'], segments: free, from, to, all: true })

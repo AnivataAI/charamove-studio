@@ -35,12 +35,16 @@ export function lineAt(film: Pick<Film, 'segments'>, time: number): Segment | un
   return lines[past < 0 ? lines.length - 1 : Math.max(0, past - 1)]
 }
 
-/** Where on the timeline what belongs to `line` begins. */
-export const spanOf = (line: Segment) => ({ from: Math.max(0, line.start - GAP / 2), to: endOf(line) + GAP / 2 })
+/** Where on the timeline what belongs to `line` begins, as `lineAt` has it. */
+export function spanOf(film: Pick<Film, 'segments'>, line: Segment): { from: number, to: number } {
+  const lines = linesIn(film)
+  const at = lines.indexOf(line)
+  return { from: at <= 0 ? 0 : line.start - GAP / 2, to: at + 1 < lines.length ? lines[at + 1].start - GAP / 2 : Infinity }
+}
 /** All that belongs to `line`, itself left out. */
-const within = ({ segments }: Pick<Film, 'segments'>, line: Segment) => {
-  const { from, to } = spanOf(line)
-  return segments.filter(({ row, start }) => row !== 'sound' && start >= from && start < to)
+const within = (film: Pick<Film, 'segments'>, line: Segment) => {
+  const { from, to } = spanOf(film, line)
+  return film.segments.filter(({ row, start }) => row !== 'sound' && start >= from && start < to)
 }
 
 /** So long before a line's end the mouth begins to shut, seconds: a game may stay at its last frame. */
@@ -101,7 +105,7 @@ export function withoutLine(film: Film, line: Segment): Step[] {
 }
 
 /** What gives `line` another voice, `seconds` long: what was made for the other goes, and what was put there by hand past its end. */
-export function withVoice(film: Film, line: Segment, media: string, seconds: number, set: Partial<Pick<Segment, 'text' | 'name'>> = {}): Step[] {
+export function withVoice(film: Film, line: Segment, media: string, seconds: number, set: Partial<Pick<Segment, 'text' | 'file' | 'told'>> = {}): Step[] {
   const lines = linesIn(film)
   const next = lines[lines.indexOf(line) + 1]
   const end = line.start + seconds
@@ -116,11 +120,11 @@ export function withVoice(film: Film, line: Segment, media: string, seconds: num
 }
 
 /** What puts new lines after those there are. */
-export function withLines(film: Film, voices: readonly { media: string, seconds: number, name: string, text?: string }[]): { steps: Step[], seconds: number } {
+export function withLines(film: Film, voices: readonly { media: string, seconds: number, name: string, file?: string, text?: string }[]): { steps: Step[], seconds: number } {
   const last = linesIn(film).at(-1)
   let at = last ? after(endOf(last)) : 0
-  const steps: Step[] = voices.map(({ media, seconds, name, text }) => {
-    const segment: Asked = { row: 'sound', kind: 'voice', media, name, start: at, duration: Math.max(SHORTEST, seconds), ...(text ? { text } : {}) }
+  const steps: Step[] = voices.map(({ media, seconds, name, file, text }) => {
+    const segment: Asked = { row: 'sound', kind: 'voice', media, name, start: at, duration: Math.max(SHORTEST, seconds), ...(file ? { file } : {}), ...(text ? { text, told: text } : {}) }
     at = after(at + segment.duration)
     return { do: 'add', segment }
   })
@@ -174,9 +178,12 @@ export function cuesOf(film: Film, line: Segment): Cue[] {
   return cues
 }
 
+/** What the file is called that `line` was put in from. */
+const soundOf = (film: Film, line: Segment) => line.file ?? film.media[line.media!]?.name ?? ''
+
 /** A line's cues as a file: as Rhubarb Lip Sync writes them, and beside each what the studio calls its shape and how far it is open. */
 export const cueFile = (film: Film, line: Segment): object => ({
-  metadata: { soundFile: film.media[line.media!]?.name ?? '', duration: tidy(line.duration), ...(line.text ? { text: line.text } : {}) },
+  metadata: { soundFile: soundOf(film, line), duration: tidy(line.duration), ...(line.text ? { text: line.text } : {}) },
   mouthCues: cuesOf(film, line),
 })
 
@@ -200,7 +207,7 @@ export function linesFile(film: Film, lines: readonly WrittenLine[]): Map<string
   const { writes } = film.action!.lines!
   const all = lines.map(({ line, file }) => ({
     name: line.name ?? file,
-    sound: film.media[line.media!]?.name ?? '',
+    sound: soundOf(film, line),
     text: line.text ?? '',
     seconds: tidy(line.duration),
     cues: `cues/${file}.json`,
@@ -249,6 +256,11 @@ const SOUND_ENDING = /\.(?:wav|mp3|m4a|aac|flac|ogg|opus|aiff)$/i
 /** What a name is compared by. */
 const plainName = (name: string) => name.normalize('NFC').trim().replace(/^.*[\\/]/, '').replace(SOUND_ENDING, '').toLowerCase()
 
+/** What a column is called that has what is said in it. */
+const SAID = /^(?:text|lines?|dialog(?:ue)?|subtitles?|transcript|script|content|台词|臺詞|對白|对白|文本|内容|內容|字幕|原文|译文|譯文|セリフ|せりふ|台詞|テキスト|本文)$/i
+/** How long `text` is, in letters of an alphabet: one of the others says more. */
+const lengthOf = (text: string) => [...text].reduce((sum, one) => sum + (/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(one) ? 2.5 : 1), 0)
+
 export interface Matched {
   /** What is said in which line, by its name. */
   texts: Map<string, string>
@@ -274,18 +286,22 @@ export function matched(text: string, names: readonly string[]): Matched | null 
   }
   const nameAt = hits.indexOf(most)
   const own = rows.filter(row => known.has(plainName(row[nameAt] ?? '')))
-  // Not a number, and not who says it, which is the same again and again.
+  // What the columns are called, where the first row says it.
+  const head = own.includes(rows[0]) ? [] : rows[0]
+  // Not a number, and not who says it: a name has no stop at its end, and is the same again and again.
   const says = (at: number) => {
     const cells = own.map(row => row[at] ?? '').filter(cell => /\p{L}/u.test(cell))
-    return { at, some: cells.length, other: new Set(cells).size / Math.max(1, cells.length), long: cells.reduce((sum, cell) => sum + cell.length, 0) }
+    const many = Math.max(1, cells.length)
+    return { at, some: cells.length, other: new Set(cells).size / many, stops: cells.filter(cell => /[。！？、，．…～」』.!?,~]/.test(cell)).length / many, long: cells.reduce((sum, cell) => sum + lengthOf(cell), 0) }
   }
   const others = columns.map((_, at) => at).filter(at => at !== nameAt).map(says).filter(({ some }) => some > 0)
   const longest = others.toSorted((a, b) => b.long - a.long)[0]
   if (!longest) return null
   // Of two that may be it, one being the other in another language, the first.
-  const textAt = (others.find(({ some, other, long }) => some >= longest.some / 2 && other > 0.6 && long >= longest.long / 4) ?? longest).at
+  const alike = ({ some, other, stops, long }: typeof longest) => some >= longest.some / 2 && other > 0.6 && (longest.stops > 0 ? stops >= longest.stops / 2 && long >= longest.long * 0.3 : long >= longest.long * 0.6)
+  const textAt = (others.find(({ at }) => SAID.test(head[at] ?? '')) ?? others.find(alike) ?? longest).at
   // Commas in what is said, with no quotes round it, have made more cells of it.
-  const last = Math.min(...own.map(row => row.length)) - 1 === textAt
+  const last = !text.includes('\t') && head.length <= textAt + 1 && Math.min(...own.map(row => row.length)) - 1 === textAt
   const texts = new Map<string, string>()
   for (const row of own) {
     const said = (last ? row.slice(textAt).filter(Boolean).join(',') : row[textAt] ?? '').replace(/\s*\n\s*/g, ' ')

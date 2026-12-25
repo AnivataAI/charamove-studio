@@ -178,7 +178,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
       const { lost, over, same } = taken
       const names = lost.slice(0, 3).map(({ name }) => name).join(words.comma)
       setMessages([
-        { text: `${words.linesTaken(taken.added.length, taken.again.length, same)}${fitted ? unsaidOf(fitted) : ''}`, good: fresh.length > 0 },
+        ...(fresh.length + same > 0 ? [{ text: `${words.linesTaken(taken.added.length, taken.again.length, same)}${fitted ? unsaidOf(fitted) : ''}`, good: fresh.length > 0 }] : []),
         ...(lost.length > 0 ? [{ text: words.linesLost(lost.length, names), bad: true }] : []),
         ...(over > 0 ? [{ text: words.linesOver(over), bad: true }] : []),
       ])

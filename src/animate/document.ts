@@ -91,6 +91,10 @@ export interface Segment {
   text?: string
   /** Of a line of dialogue: what its file is called, without its ending. */
   name?: string
+  /** And whole: two files may be one sound. */
+  file?: string
+  /** And what the text file beside it said, when it was last put in: what is said may be otherwise since. */
+  told?: string
   /** Of a caption: what it means in another language, smaller under it. */
   under?: string
   /** Of a caption made by itself and changed since: what it said, and when, to know its line again. */
@@ -313,7 +317,7 @@ export function wrongWith(segment: Segment, film: Pick<Film, 'media' | 'seconds'
     if (segment.fadeOut !== undefined) return 'a shot has no fadeOut: the next one passes into it with its own fadeIn, or cuts without. To go back to the whole picture, add a shot of the kind whole'
   }
   if (segment.row === 'caption' && !(isText(segment.text) && segment.text.trim() !== '' && (segment.under === undefined || isText(segment.under)) && (segment.of === undefined || (isObject(segment.of) && isText(segment.of.text) && isNumber(segment.of.start))))) return `text must be 1 to ${MOST_LETTERS} letters, under as many at most`
-  if (segment.kind === 'voice' && ((segment.text !== undefined && !isSaid(segment.text)) || (segment.name !== undefined && !isText(segment.name)))) return `text must be up to ${MOST_SAID} letters`
+  if (segment.kind === 'voice' && ((segment.text !== undefined && !isSaid(segment.text)) || (segment.told !== undefined && !isSaid(segment.told)) || [segment.name, segment.file].some(name => name !== undefined && !isText(name)))) return `text must be up to ${MOST_SAID} letters`
   if (segment.row === 'backdrop' || segment.row === 'sound') {
     const media = segment.media === undefined ? undefined : film.media[segment.media]
     if (!media) return 'media must name one of the film’s'

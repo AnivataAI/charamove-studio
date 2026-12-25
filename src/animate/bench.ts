@@ -726,7 +726,7 @@ export class Bench {
   /** The user's other actions of the figure that is open. */
   async others(): Promise<FilmKept[]> {
     const { film } = this
-    const all = (await this.list()).filter(({ id, action }) => action && id !== film?.id)
+    const all = (await this.list()).filter(({ id, action, lines }) => action && !lines && id !== film?.id)
     const read = await Promise.all(all.map(({ id }) => this.host.readFilm(id).then(readFilm).catch(() => null)))
     return all.filter((_, index) => read[index]?.lost === 0 && read[index]!.film.figure?.key === film?.figure?.key)
   }
@@ -742,7 +742,7 @@ export class Bench {
       }
       if (name === film.id) continue
       const own = await this.host.readFilm(name).then(readFilm).catch(() => null)
-      if (!own?.film.action || own.lost > 0 || own.film.figure?.key !== film.figure?.key) throw new Error('action-lost')
+      if (!own?.film.action || own.film.action.lines || own.lost > 0 || own.film.figure?.key !== film.figure?.key) throw new Error('action-lost')
       all.push(seenAs(film, own.film))
     }
     return all

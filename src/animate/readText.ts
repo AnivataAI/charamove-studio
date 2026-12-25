@@ -13,7 +13,8 @@ export async function readText(file: File): Promise<string> {
   return text
 }
 
-function decoded(bytes: Uint8Array<ArrayBuffer>): string {
+/** Words of a file, by the letters they are in. */
+export function decoded(bytes: Uint8Array<ArrayBuffer>): string {
   const wide = bytes[0] === 0xFF && bytes[1] === 0xFE ? 'utf-16le' : bytes[0] === 0xFE && bytes[1] === 0xFF ? 'utf-16be' : null
   for (const letters of wide ? [wide] : ['utf-8', ...(language === 'ja' ? ['shift_jis', 'gb18030'] : ['gb18030', 'shift_jis'])]) {
     try {

@@ -52,6 +52,9 @@ pub struct Voice {
     pub path: PathBuf,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
+    /// The text file as it is, where it is not in UTF-8: the page knows the others.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub letters: Option<Vec<u8>>,
 }
 
 /// No one says so much in one line, bytes: it is a text of another kind.
@@ -80,10 +83,17 @@ pub fn voices(paths: &[PathBuf]) -> Result<Vec<Voice>, String> {
     let said = |path: &Path| {
         let beside = path.with_extension("txt");
         let few = fs::metadata(&beside).is_ok_and(|about| about.is_file() && about.len() <= MOST_SAID);
-        let text = fs::read_to_string(&beside).ok().filter(|_| few)?;
-        Some(text.trim_start_matches('\u{feff}').trim().to_owned()).filter(|text| !text.is_empty())
+        fs::read(&beside).ok().filter(|_| few).map(String::from_utf8)
     };
-    Ok(found.into_iter().map(|path| Voice { text: said(&path), path }).collect())
+    let told = |path: PathBuf| match said(&path) {
+        Some(Ok(text)) => {
+            let text = text.trim_start_matches('\u{feff}').trim().to_owned();
+            Voice { path, text: Some(text).filter(|text| !text.is_empty()), letters: None }
+        }
+        Some(Err(other)) => Voice { path, text: None, letters: Some(other.into_bytes()) },
+        None => Voice { path, text: None, letters: None },
+    };
+    Ok(found.into_iter().map(told).collect())
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -434,9 +444,12 @@ mod tests {
         }
         fs::write(folder.join("a.txt"), "\u{feff}おはよう。\n").unwrap();
         fs::write(folder.join("b 2.txt"), vec![b'x'; MOST_SAID as usize + 1]).unwrap();
+        // Shift_JIS.
+        fs::write(folder.join("あ.txt"), [0x82, 0xa0]).unwrap();
         let found = voices(std::slice::from_ref(&folder)).unwrap();
         let told: Vec<_> = found.iter().map(|voice| (voice.path.strip_prefix(&folder).unwrap().to_str().unwrap(), voice.text.as_deref())).collect();
         assert_eq!(told, [("a.wav", Some("おはよう。")), ("b 2.WAV", None), ("あ.mp3", None)]);
+        assert_eq!(found[2].letters.as_deref(), Some(&[0x82, 0xa0][..]));
         // One named and in its folder is there once; what is no sound is passed over.
         assert_eq!(voices(&[folder.join("a.wav"), folder.clone(), folder.join("cover.png")]).unwrap().len(), 3);
         assert!(voices(&["a.wav".into()]).is_err());

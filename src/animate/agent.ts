@@ -28,7 +28,7 @@ import { readingsOf, readLines } from './hearing.ts'
 import { NotDone } from './notDone.ts'
 import { BLANK, readyAction } from './readyActions.ts'
 import { DIALOGUE, lineAt, linesIn, withoutLine } from './lines.ts'
-import { sayAll, takeLines } from './lineWork.ts'
+import { readLinesAs, sayAll, takeLines } from './lineWork.ts'
 import type { Sheet } from './sheet.ts'
 import { FOR_GODOT } from './sheet.ts'
 import { languageOf, linesOf } from './speech.ts'
@@ -429,10 +429,9 @@ export class Agent {
     if (role !== 'voice' && role !== 'words') throw new NotDone('cannot_do', 'The open project is dialogue for a game: only voices, and words said in them, go in it.')
     if (role === 'words') {
       if (text === undefined && !language && !readings) throw new NotDone('bad_value', 'text is needed for words: a table of the lines’ names and what is said in them.')
-      const told = text === undefined ? null : sayAll(this.bench, text, more)
-      const { action } = store.film
-      const own = action!.lines!
-      if (language || readings) this.bench.perform([{ do: 'film', set: { action: { ...action!, lines: { ...own, ...(language ? { language } : {}), ...(readings ? { readings: { ...own.readings, ...readings } } : {}) } } } }], 'words', { by: more.by })
+      const set = { ...(language ? { language } : {}), ...(readings ? { readings: { ...store.film.action!.lines!.readings, ...readings } } : {}) }
+      const told = text === undefined ? null : sayAll(this.bench, text, more, set)
+      if (!told) readLinesAs(this.bench, set, more)
       return { data: { rev: revOf(store), ...(told ? { matched: told.many, changed: told.changed, rows_of_no_line: told.astray } : {}), ...(await this.lines(store.film)), how: 'Check read_as; correct a line with readings, by its whole source_text. Then draft_timeline, or fit_mouth when there is a draft.' } }
     }
     if (path === undefined) throw new NotDone('bad_value', 'path is needed for voice: a file, or a folder of them.')

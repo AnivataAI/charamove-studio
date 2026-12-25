@@ -6,7 +6,7 @@ import { test } from 'node:test'
 import { Agent } from './agent.ts'
 import { Bench } from './bench.ts'
 import { endOf } from './document.ts'
-import { linesIn } from './lines.ts'
+import { linesFile, linesIn, writtenLines } from './lines.ts'
 import { sayAll, sayLine, takeLines } from './lineWork.ts'
 
 /** As much of a sound as is asked of one here. */
@@ -45,7 +45,7 @@ async function studio(seconds: Record<string, number>, beside: Voice[] = []) {
   }
   await did('open_project', { new: 'talks', action: 'lines', figure: 'mira' })
   const lines = () => linesIn(bench.film!)
-  return { bench, heard, ask, did, lines, names: () => lines().map(({ name }) => name) }
+  return { bench, films, host, open, heard, ask, did, lines, names: () => lines().map(({ name }) => name) }
 }
 const files = (...names: string[]) => names.map(name => ({ path: `/voices/${name}` }))
 
@@ -148,4 +148,86 @@ test('an AI takes a folder in, says what is said, and changes and removes lines'
   assert.match(edited.notes.join(), /goes on after its line’s end/)
   assert.ok(bench.film!.segments.every(({ start }) => start < 1.5))
   assert.equal((await did('get_project')).films[0].dialogue, true)
+})
+
+test('dialogue is written as of the version that knows it, empty or not', async () => {
+  const { bench, films } = await studio({ 'a.wav': 1 })
+  const versions = () => [...films.values()].map(({ version }) => version)
+  assert.deepEqual(versions(), [5])
+  await takeLines(bench, files('a.wav'))
+  await bench.write()
+  assert.deepEqual(versions(), [5])
+})
+
+test('what is put right in a line while all are listened to first leaves none without her moves', async () => {
+  const { bench, open, lines } = await studio({ 'a.wav': 6, 'b.wav': 6, 'c.wav': 6 })
+  const { added } = await takeLines(bench, files('a.wav', 'b.wav', 'c.wav'))
+  const hear = open.hearing.hear
+  let [heard, other]: [number, Promise<unknown> | null] = [0, null]
+  open.hearing.hear = async (...asked) => {
+    heard += 1
+    if (heard === 2) {
+      sayLine(bench, added[1], 'hello there')
+      other = bench.fit({ whole: false, lines: [added[1]] })
+    }
+    return hear(...asked)
+  }
+  await bench.fit({ whole: true, lines: added })
+  await other
+  for (const line of lines()) for (const row of ['her', 'mouth']) assert.ok(bench.film!.segments.some(segment => segment.row === row && segment.start >= line.start && segment.start < endOf(line)), `${line.name} ${row}`)
+})
+
+test('what was put right here is not said as its text file has it again, until that file is another', async () => {
+  const { bench, lines } = await studio({ 'a.wav': 1 })
+  const put = (text: string) => takeLines(bench, [{ path: '/voices/a.wav', text }])
+  await put('old')
+  sayLine(bench, lines()[0].id, 'put right')
+  assert.deepEqual([(await put('old')).same, lines()[0].text], [1, 'put right'])
+  assert.deepEqual([(await put('new')).again.length, lines()[0].text], [1, 'new'])
+})
+
+test('two files with one sound are each called as they are', async () => {
+  const { bench, host } = await studio({ 'a.wav': 1, 'b.wav': 1 })
+  host.importMedia = async path => ({ hash: 'one', ext: 'wav', bytes: 1, name: path.split('/').pop()!, kind: 'sound' })
+  await takeLines(bench, files('a.wav', 'b.wav'))
+  const written = linesFile(bench.film!, writtenLines(bench.film!))
+  assert.deepEqual((written.get('lines.json') as { lines: { sound: string }[] }).lines.map(({ sound }) => sound), ['a.wav', 'b.wav'])
+  assert.equal((written.get('cues/b.json') as { metadata: { soundFile: string } }).metadata.soundFile, 'b.wav')
+})
+
+test('an AI does not undo lines from under what the user has put in one since', async () => {
+  const { bench, ask, did, lines, names } = await studio({ 'a.wav': 2, 'b.wav': 3, 'c.wav': 3 })
+  await takeLines(bench, files('a.wav', 'b.wav', 'c.wav'))
+  const without = async (id: string) => did('edit_timeline', { base_rev: (await did('get_project')).rev, label: 'x', steps: [{ do: 'remove', id }] })
+  const nod = (start: number) => bench.perform([{ do: 'add', segment: { row: 'her', part: 'head', kind: 'nod', start, duration: 1 } }], 'add')
+  await without(lines()[0].id)
+  nod(lines()[1].start + 0.5)
+  const refused = await ask('undo')
+  assert.deepEqual([refused.ok, names()], [false, ['b', 'c']])
+  // What lies before the line that went is not moved.
+  nod(0.5)
+  await without(lines()[1].id)
+  bench.perform([{ do: 'change', id: bench.film!.segments.find(({ start }) => start === 0.5)!.id, set: { amount: 0.4 } }], 'change')
+  assert.ok((await ask('undo')).ok)
+  assert.deepEqual(names(), ['b', 'c'])
+})
+
+test('dialogue goes with no other action', async () => {
+  const { bench, did, films } = await studio({ 'a.wav': 90 })
+  await takeLines(bench, files('a.wav'))
+  await bench.write()
+  const [id] = films.keys()
+  await did('open_project', { new: 'act', action: 'idle', figure: 'mira' })
+  assert.deepEqual(await bench.others(), [])
+  await assert.rejects(bench.besides({ ...bench.film!, action: { ...bench.film!.action!, sheet: true, with: [id] } }), /action-lost/)
+})
+
+test('words, their language and their readings are put in as one step', async () => {
+  const { bench, ask, did, lines } = await studio({ 'a.wav': 2 })
+  await takeLines(bench, files('a.wav'))
+  const { rev } = await did('get_project')
+  await did('add_media', { as: 'words', text: 'a\tHello', language: 'ja', readings: { Hello: 'ハロー' }, base_rev: rev })
+  assert.deepEqual([lines()[0].text, bench.film!.action!.lines], ['Hello', { language: 'ja', writes: 'cues', readings: { Hello: 'ハロー' } }])
+  assert.ok((await ask('undo')).ok)
+  assert.equal(lines()[0].text, undefined)
 })
