@@ -1,7 +1,7 @@
 // Changing her pieces: all of them in a strip at the side, always there, and beside it everything that
 // can be changed of the one chosen.
 
-import type { ReactNode } from 'react'
+import type { MouseEvent, ReactNode } from 'react'
 import type { Added, Change, Draft, PieceRow, Playback } from './edits'
 import type { Tool } from './ToolTabs'
 import type { StudioHost } from './host'
@@ -27,7 +27,7 @@ export function listed(rows: readonly PieceRow[]): PieceRow[] {
   return GROUPS.flatMap(group => rows.filter(row => group.roles.includes(row.role)))
 }
 
-export function PickPanel({ host, playback, atlasUrl, rows, draft, chosen, canJoint, onChoose, onSize, onClearUnmatched, onTool, children }: {
+export function PickPanel({ host, playback, atlasUrl, rows, draft, chosen, canJoint, onChoose, onMenu, onSize, onClearUnmatched, onTool, children }: {
   host: StudioHost
   playback: Playback
   atlasUrl: string
@@ -37,6 +37,8 @@ export function PickPanel({ host, playback, atlasUrl, rows, draft, chosen, canJo
   chosen: string | null
   canJoint: boolean
   onChoose: (target: string) => void
+  /** What can be done with the piece is asked for. */
+  onMenu: (event: MouseEvent<HTMLElement>, target: string) => void
   /** An added picture's size, learnt once it is shown: not part of the record, so not a change. */
   onSize: (image: string, width: number, height: number) => void
   onClearUnmatched: () => void
@@ -55,7 +57,7 @@ export function PickPanel({ host, playback, atlasUrl, rows, draft, chosen, canJo
             return own.length > 0 && (
               <section key={group.name}>
                 <h3>{copy.groups[group.name]}</h3>
-                {own.map(row => <RowTile key={row.target} playback={playback} atlasUrl={atlasUrl} row={row} changed={changeOf(row, draft)} recolor={draft.changes[row.target]?.recolor} chosen={row.target === chosen} onChoose={() => onChoose(row.target)} />)}
+                {own.map(row => <RowTile key={row.target} playback={playback} atlasUrl={atlasUrl} row={row} changed={changeOf(row, draft)} recolor={draft.changes[row.target]?.recolor} chosen={row.target === chosen} onChoose={() => onChoose(row.target)} onMenu={event => onMenu(event, row.target)} />)}
               </section>
             )
           })}
@@ -63,7 +65,7 @@ export function PickPanel({ host, playback, atlasUrl, rows, draft, chosen, canJo
             <section>
               <h3>{copy.groups.added}</h3>
               {added.map(piece => (
-                <Tile key={piece.target} name={piece.label} state="added" chosen={piece.target === chosen} onChoose={() => onChoose(piece.target)}>
+                <Tile key={piece.target} name={piece.label} state="added" chosen={piece.target === chosen} onChoose={() => onChoose(piece.target)} onMenu={event => onMenu(event, piece.target)}>
                   <KeptPicture host={host} image={piece.image} onSize={(width, height) => { if (piece.width !== width || piece.height !== height) onSize(piece.image, width, height) }} />
                 </Tile>
               ))}
@@ -95,22 +97,22 @@ function changeOf(row: PieceRow, { changes, reaches }: Draft): State | undefined
   return change || (row.arms && Object.keys(reaches ?? {}).some(key => key.endsWith(`@${row.side!.toLowerCase()}`))) ? 'changed' : undefined
 }
 
-export function RowTile({ playback, atlasUrl, row, recolor, changed, chosen, onChoose }: { playback: Playback, atlasUrl: string, row: PieceRow, recolor: Change['recolor'], changed: State | undefined, chosen: boolean, onChoose: () => void }) {
+export function RowTile({ playback, atlasUrl, row, recolor, changed, chosen, onChoose, onMenu }: { playback: Playback, atlasUrl: string, row: PieceRow, recolor: Change['recolor'], changed: State | undefined, chosen: boolean, onChoose: () => void, onMenu?: (event: MouseEvent<HTMLElement>) => void }) {
   const shown = useMemo(() => shownLayers(row), [row])
   return (
-    <Tile name={rowName(row)} state={changed} chosen={chosen} onChoose={onChoose}>
+    <Tile name={rowName(row)} state={changed} chosen={chosen} onChoose={onChoose} onMenu={onMenu}>
       <PieceThumb playback={playback} atlasUrl={atlasUrl} layers={shown} recolor={recolor} />
     </Tile>
   )
 }
 
-export function Tile({ name, state, chosen, onChoose, children }: { name: string, state: State | undefined, chosen: boolean, onChoose: () => void, children: ReactNode }) {
+export function Tile({ name, state, chosen, onChoose, onMenu, children }: { name: string, state: State | undefined, chosen: boolean, onChoose: () => void, onMenu?: (event: MouseEvent<HTMLElement>) => void, children: ReactNode }) {
   const button = useRef<HTMLButtonElement>(null)
   // Chosen on the figure or with the arrow keys: brought into sight.
   useEffect(() => { if (chosen) button.current?.scrollIntoView({ block: 'nearest' }) }, [chosen])
   const said = state ? copy.setTo(name, copy[state]) : name
   return (
-    <button ref={button} type="button" className={state === 'removed' ? 'tile gone' : 'tile'} aria-pressed={chosen} aria-label={said} title={said} onClick={onChoose}>
+    <button ref={button} type="button" className={state === 'removed' ? 'tile gone' : 'tile'} aria-pressed={chosen} aria-label={said} title={said} onClick={onChoose} onContextMenu={onMenu}>
       <span className="picture">{children}</span>
       <em>{name}</em>
       {(state === 'changed' || state === 'added') && <i className={state === 'added' ? 'dot good' : 'dot change'} />}

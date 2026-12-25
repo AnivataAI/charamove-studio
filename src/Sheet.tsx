@@ -4,6 +4,7 @@ import type { ReactNode } from 'react'
 import { useEffect, useRef } from 'react'
 import { IconButton } from './controls'
 import { copy } from './copy'
+import { WindowBar } from './WindowBar'
 
 export function Sheet({ title, aside, held, onClose, onEnter, children }: {
   title: string
@@ -51,6 +52,7 @@ export function Sheet({ title, aside, held, onClose, onEnter, children }: {
         if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) onClose()
       }}
     >
+      <WindowBar over />
       <div>
         <div className="head">
           <h2>{title}</h2>

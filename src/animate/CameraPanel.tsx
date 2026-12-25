@@ -47,7 +47,7 @@ function Picks<K extends string>({ name, kinds, names, value, disabled, onPick }
 }
 
 /** The kinds there are for her in this film, and `also` the one chosen. */
-function kindsOf(film: Film, her: BenchState['her'], also?: string): Framing[] {
+export function kindsOf(film: Film, her: BenchState['her'], also?: string): Framing[] {
   const framings = her ? framingsOf(film, her.run) : {}
   return FRAMINGS.filter(kind => kind === 'whole' || kind === also || framings[kind] !== undefined)
 }

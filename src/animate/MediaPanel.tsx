@@ -9,6 +9,7 @@ import type { ReadyAction } from './readyActions'
 import { useRef, useState } from 'react'
 import { Button, IconButton, Segments } from '../controls'
 import { copy } from '../copy'
+import { menuAt } from '../Menu'
 import { words } from './copy'
 import { DIALOGUE } from './lines'
 import { BLANK } from './readyActions'
@@ -42,9 +43,10 @@ export function MediaPanel({ bench, state, film, kind, onKind, onAct, onError }:
 }) {
   const [renaming, setRenaming] = useState(false)
   const listed = state.films.filter(({ action, lines }) => (lines ? 'lines' : action ? 'action' : 'film') === kind)
+  const openFilm = (id: string) => void bench.open(id).then(lost => { if (lost > 0) onError(words.lost(lost)) }, onError)
   const create = () => { if (kind !== 'film') onAct(kind === 'action' ? BLANK : DIALOGUE); else bench.create(untitled(state.films)).catch(onError) }
   return (
-    <aside className="library film-media" aria-label={words.films}>
+    <aside className="library film-media" aria-label={words.films} onContextMenu={event => menuAt(event, [{ name: words.newFilm, disabled: state.exporting !== null, run: create }], event.currentTarget)}>
       <header>
         <h2>{words.films}</h2>
         <Button tipAt="start" disabled={state.exporting !== null} onClick={create}>{words.newFilm}</Button>
@@ -56,7 +58,7 @@ export function MediaPanel({ bench, state, film, kind, onKind, onAct, onError }:
           : (
               <ul className="films">
                 {listed.map(({ id, name }) => (
-                  <li key={id}>
+                  <li key={id} onContextMenu={event => menuAt(event, [id === film?.id ? { name: copy.figureRename, run: () => setRenaming(true) } : { name: copy.menuOpen, disabled: state.exporting !== null, run: () => openFilm(id) }], event.currentTarget)}>
                     {id === film?.id && renaming
                       ? <FilmName value={film.name} onDone={name => {
                           setRenaming(false)
@@ -68,7 +70,7 @@ export function MediaPanel({ bench, state, film, kind, onKind, onAct, onError }:
                             className="row"
                             aria-pressed={id === film?.id}
                             disabled={state.exporting !== null}
-                            onClick={() => bench.open(id).then(lost => { if (lost > 0) onError(words.lost(lost)) }, onError)}
+                            onClick={() => openFilm(id)}
                             onDoubleClick={() => { if (id === film?.id) setRenaming(true) }}
                           >
                             <span className="name">{id === film?.id ? film.name : name}</span>

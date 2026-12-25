@@ -6,6 +6,8 @@ import { useRef, useState } from 'react'
 import { Button, IconButton, Link } from './controls'
 import { copy } from './copy'
 import { current } from './host'
+import { LINE } from './menuItems'
+import { menuAt, menuUnder } from './Menu'
 import { portraitOf } from './portraits'
 import { nameOf, placeOf, siteError } from './site'
 
@@ -25,8 +27,8 @@ export function Library({ figures, site, opened, hasDraft, busy, onOpen, onShow,
   onSite: () => void
   onRefresh: () => void
 }) {
-  /** The figure whose name or place in the list is being changed. */
-  const [changing, setChanging] = useState<{ key: string, naming: boolean } | null>(null)
+  /** The figure whose name is being changed. */
+  const [naming, setNaming] = useState<string | null>(null)
   const [asideShown, setAsideShown] = useState(false)
   const listed = figures.filter(figure => !figure.aside)
   const aside = figures.filter(figure => figure.aside)
@@ -34,30 +36,28 @@ export function Library({ figures, site, opened, hasDraft, busy, onOpen, onShow,
     const about = [...said, hasDraft(figure) && copy.hasDraft].filter(Boolean).join(' · ')
     const portrait = portraitOf(current(figure))
     const picture = <span className="portrait" style={portrait ? { backgroundImage: `url(${portrait})` } : undefined} aria-hidden />
-    const change = changing?.key === figure.key ? changing : null
-    if (change?.naming) {
+    if (naming === figure.key) {
       return (
         <li key={figure.key}>
           <div className="row chosen">
             {picture}
             <NameInput value={figure.name} busy={busy} onDone={name => {
-              setChanging(null)
+              setNaming(null)
               if (name !== null && name !== figure.name) onRename(figure, name)
             }} />
           </div>
         </li>
       )
     }
-    const turnMore = () => setChanging(change ? null : { key: figure.key, naming: false })
+    const more = [
+      figure.key !== opened?.key && { name: copy.menuOpen, run: () => onShow(figure) },
+      LINE,
+      ...(figure.site
+        ? [{ name: copy.siteRefresh, run: onRefresh }, { name: copy.siteManage, run: onSite }]
+        : [{ name: copy.figureRename, run: () => setNaming(figure.key) }, { name: copy.figureAside, run: () => onAside(figure, true) }]),
+    ] as const
     return (
-      <li
-        key={figure.key}
-        className={figure.site ? undefined : 'own'}
-        onContextMenu={figure.site || busy ? undefined : event => {
-          event.preventDefault()
-          turnMore()
-        }}
-      >
+      <li key={figure.key} className={figure.site ? undefined : 'own'} onContextMenu={event => menuAt(event, busy ? [] : more, event.currentTarget)}>
         <button type="button" className="row" aria-pressed={figure.key === opened?.key} disabled={busy} onClick={() => onShow(figure)}>
           {picture}
           <span className="name">
@@ -65,18 +65,12 @@ export function Library({ figures, site, opened, hasDraft, busy, onOpen, onShow,
             {about && <small>{about}</small>}
           </span>
         </button>
-        {!figure.site && <IconButton icon="more" name={copy.figureMore(nameOf(figure))} pressed={change !== null} disabled={busy} onClick={turnMore} />}
-        {change && (
-          <div className="about">
-            <Link disabled={busy} onClick={() => setChanging({ key: figure.key, naming: true })}>{copy.figureRename}</Link>
-            <Link disabled={busy} onClick={() => { setChanging(null); onAside(figure, true) }}>{copy.figureAside}</Link>
-          </div>
-        )}
+        {!figure.site && <IconButton icon="more" name={copy.figureMore(nameOf(figure))} disabled={busy} onClick={event => menuUnder(event, more)} />}
       </li>
     )
   }
   return (
-    <aside className="library" aria-label={copy.figures}>
+    <aside className="library" aria-label={copy.figures} onContextMenu={event => menuAt(event, [{ name: copy.openLong, command: 'open', disabled: busy, run: onOpen }], event.currentTarget)}>
       <header>
         <h2>{copy.figures}</h2>
         <Button tip={copy.openTip} command="open" tipAt="start" disabled={busy} onClick={onOpen}>{copy.open}</Button>
@@ -114,7 +108,7 @@ export function Library({ figures, site, opened, hasDraft, busy, onOpen, onShow,
               <p className="hint">{copy.figuresAsideHow}</p>
               <ul className="aside">
                 {aside.map(figure => (
-                  <li key={figure.key}>
+                  <li key={figure.key} onContextMenu={event => menuAt(event, [{ name: copy.figureBack, disabled: busy, run: () => onAside(figure, false) }], event.currentTarget)}>
                     <span title={figure.name}>{figure.name}</span>
                     <Link name={copy.setTo(figure.name, copy.figureBack)} disabled={busy} onClick={() => onAside(figure, false)}>{copy.figureBack}</Link>
                   </li>

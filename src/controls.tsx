@@ -1,6 +1,6 @@
 // The controls every screen is made of. Their looks are in studio.css; nothing here knows figures.
 
-import type { CSSProperties, KeyboardEvent, ReactNode } from 'react'
+import type { CSSProperties, KeyboardEvent, MouseEvent, ReactNode } from 'react'
 import type { Rgb } from './colour'
 import type { IconName } from './Icon'
 import type { Command } from './keys'
@@ -108,7 +108,7 @@ export function IconButton({ icon, name, tip = name, command, disabled, pressed,
   disabled?: boolean
   pressed?: boolean
   tipAt?: 'end' | 'start' | 'above'
-  onClick: () => void
+  onClick: (event: MouseEvent<HTMLButtonElement>) => void
 }) {
   return (
     <button type="button" className="button quiet icon" aria-label={name} aria-pressed={pressed} disabled={disabled} onClick={onClick}>
