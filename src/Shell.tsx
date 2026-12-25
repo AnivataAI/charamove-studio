@@ -10,14 +10,14 @@ import { words } from './animate/copy'
 import { App } from './App'
 import { Badge } from './Brand'
 import { Segments } from './controls'
-import { language, onLanguage } from './copy'
+import { language, languageChosen, onLanguage } from './copy'
 import { FigureDesk } from './figureDesk'
 
 type Animation = typeof import('./animate/AnimationWorkspace').AnimationWorkspace
 
 export function Shell({ host }: { host: StudioHost }) {
   // Everything on the window is said anew in another language; nothing of it is begun again.
-  useSyncExternalStore(onLanguage, () => language)
+  useSyncExternalStore(onLanguage, () => `${languageChosen} ${language}`)
   const [settings, setSettings] = useState(false)
   const [workspace, setWorkspace] = useState<'figure' | 'animation'>('figure')
   /** Taken up once it is first asked for, and there from then on. */

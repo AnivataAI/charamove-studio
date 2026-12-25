@@ -27,7 +27,7 @@ Private. It depends on two public parts of the player repository, both MIT:
 - **Save**: the whole list of changes (the edit record, see the player's `docs/edit-record.md`) is applied to the package as it was opened, and the result becomes a new version. Every version stays in the list under the figures; any of them can be shown again.
 - **Export** the version shown as a package folder, for a game engine (a folder or a ZIP, with sequence frames if wanted: which clips, how large and how many a second), or as one see-through PNG of her as she is held on the stage. With changes not saved, it says so and offers to save first.
 - **Connect a site** in Settings (⌘,): on the site, on her page in System Configuration under *Figure Studio*, the owner makes a connection code; pasted here, her figures there (the bust she wears, every full-body set) are listed on the left and opened like any other. *Save to site* sends the changes, not a package; the site makes the package with its own edit program and it is in use there at once. Its versions are the site's. A figure changed on the site since the draft was made is not saved over unasked: it is shown as it is now, with the changes still on it and that said. Changes the site's version does not take yet are named before anything is sent. A code edits her figure and nothing else, and is removed on the site or by disconnecting here; when the site cannot be told, that is said.
-- Every key is listed in a sheet (⌘/). In Chinese, Japanese and English, following the system.
+- Every key is listed in a sheet (⌘/). In Chinese, Japanese and English: the system's, or the one chosen in Settings.
 
 ## What it does with a film
 
@@ -54,7 +54,7 @@ Nothing needs an account, and only a connected site needs the network.
 
 The first build of the shell downloads the Japanese dictionary it carries.
 
-Parts by others, besides the frameworks: Mediabunny (MPL-2.0), pinyin-pro (MIT), the CMU Pronouncing Dictionary (its own BSD-like licence; packed under ISC), jpreprocess with the NAIST Japanese dictionary (BSD-3-Clause), and the Anivata Sans font (OFL 1.1, its licence packed beside it in `public/fonts`). Their notices have to go along when the app is given to others.
+Parts by others, besides the frameworks: Mediabunny (MPL-2.0), pinyin-pro (MIT), the CMU Pronouncing Dictionary (its own BSD-like licence; packed under ISC), jpreprocess with the NAIST Japanese dictionary (BSD-3-Clause), and the Anivata Sans font (OFL 1.1, its licence packed beside it in `public/fonts`). The licences of these and of everything else built in are in `public/licences.txt`, shown under Settings → About; `node tools/licences.mjs` writes it, after any dependency changes.
 
 ### The old name
 

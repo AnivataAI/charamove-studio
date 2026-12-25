@@ -5,7 +5,7 @@ import type { SiteLink } from './site'
 import { useEffect, useState } from 'react'
 import { Badge } from './Brand'
 import { Button, Caps, Field, Link, Segments } from './controls'
-import { chooseLanguage, copy, languageChosen } from './copy'
+import { chooseLanguage, copy, language, languageChosen } from './copy'
 import { Sheet } from './Sheet'
 import { exposed, placeOf } from './site'
 
@@ -52,6 +52,8 @@ export function SettingsSheet({ link, busy, version, onClose }: {
 function SiteSettings({ link: { address, problem, connect: onConnect, disconnect }, busy, held, onHeld }: { link: SiteLink, busy: boolean, held: boolean, onHeld: (held: boolean) => void }) {
   const [code, setCode] = useState('')
   const [wrong, setWrong] = useState<string | null>(null)
+  // What was said in the language before is not left standing.
+  useEffect(() => setWrong(null), [language])
   const during = async (work: () => Promise<string | null>) => {
     onHeld(true)
     try {
@@ -83,7 +85,7 @@ function SiteSettings({ link: { address, problem, connect: onConnect, disconnect
   return (
     <Field name={copy.site}>
       {problem && <p className="note">{problem}</p>}
-      <p className="hint">{copy.siteNone}</p>
+      {address === null && <p className="hint">{copy.siteNone}</p>}
       <p className="hint">{copy.siteHow}</p>
       <input
         className="input"
@@ -124,7 +126,7 @@ function About({ version: ask }: { version: () => Promise<string> }) {
         <span className="hint">{version && copy.version(version)}</span>
         <Link expanded={shown} onClick={() => setShown(!shown)}>{copy.licences}</Link>
       </div>
-      {shown && <pre className="licences" tabIndex={0} aria-label={copy.licences}>{licences}</pre>}
+      {shown && licences !== null && <pre className="licences" tabIndex={0} aria-label={copy.licences}>{licences}</pre>}
     </>
   )
 }

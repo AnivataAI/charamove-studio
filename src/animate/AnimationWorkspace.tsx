@@ -399,7 +399,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
 
   const onDropped = useRef<(dropped: Dropped) => void>(() => {})
   onDropped.current = dropped => {
-    if (!shown) return
+    if (!shown || covered) return
     if (film?.action?.lines) {
       const some = dropped.kind !== 'away' && dropped.paths.some(path => { const ending = /\.([^./\\]+)$/.exec(path)?.[1].toLowerCase(); return ending === undefined || SOUND_FILES.includes(ending) })
       setDropping(dropped.kind === 'over' && some ? words.dropLines : null)

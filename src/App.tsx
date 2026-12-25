@@ -32,7 +32,7 @@ import { AddPanel, PICTURES } from './AddPanel'
 import { BrushOverlay, BrushPanel, maskSize, RADIUS } from './Brush'
 import { Button, HoldButton, IconButton } from './controls'
 import { isGrey } from './colour'
-import { copy } from './copy'
+import { copy, language } from './copy'
 import { hasDraft, keepDraft, leftDraft, leftOnSite } from './drafts'
 import { takeOver } from './left'
 import { armRows, bodyReferences, carried, draftFrom, groundOf, hairRows, isHair, motionFor, named, pieceRows, previewFrom, recordFrom, renamedTo, rowOfLayer, sameDraft, shownLayers, sizedAs, withChange, withRegions } from './edits'
@@ -991,7 +991,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
     ? HAIR.map(role => ({ target: role, name: copy.hair[role], parts: hairOf(opened.base.playback, role, draft.hair) }))
         .filter(({ parts }) => parts.length > 0)
         .map(each => ({ ...each, hair: true, layers: each.parts.map(part => part.layer), chains: each.parts.flatMap(part => part.chains), changed: each.parts.some(part => part.changed) }))
-    : []), [tool, opened, draft.hair])
+    : []), [tool, opened, draft.hair, language])
   const hairHeld = hair.find(each => each.target === selected)
   const face = inBones && selected === FACE
   const turns = useMemo(() => (tool === 'joint' && opened ? turnsOf(opened.base.playback) : []), [tool, opened])
@@ -1205,7 +1205,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
     if (!onScreen) return
     const [path] = dropped.kind === 'away' ? [] : dropped.paths
     const kind = path === undefined ? null : dropKind(path)
-    const takes = free && sheet === null && kind !== null
+    const takes = free && !settings && sheet === null && kind !== null
     const picture = kind === 'picture' && opened?.editable
     setDropping(dropped.kind === 'over' && takes ? (kind === 'package' ? copy.drop : picture ? copy.dropAdd : copy.dropNeedsFigure) : null)
     if (dropped.kind !== 'drop' || !takes || path === undefined) return
