@@ -1,5 +1,5 @@
-// The animation workspace: what the film is made of at the left, the film in the middle, what there
-// is to change at the right, and the timeline along the foot. What it does, it does through the
+// The animation workspace: the films there are at the left, the one that is open in the middle, what
+// it is made of and what there is to change at the right, and the timeline along the foot. What it does, it does through the
 // bench (bench.ts), as an agent does.
 
 import type { ReactNode } from 'react'
@@ -418,8 +418,16 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
   const working = wanted === null && film !== null && (film.figure !== null || film.segments.length > 0)
   /** With her there, a voice comes next. */
   const offered = working && state.her && film.segments.length === 0 && !film.words && (!film.action || film.action.lines)
-  /** The actions are listed and none is open: it is begun at the right. */
-  const beginning = kind === 'action' && (!film || kindOf(film) !== 'action') && !segment
+  /** The actions are listed and none is open: one is begun at the right. */
+  const beginning = panels.left && kind === 'action' && (!film || kindOf(film) !== 'action') && !segment
+  const listed = (kind: Kind) => {
+    setKind(kind)
+    setWanted(null)
+    if (kind !== 'action') return
+    // The ready ones are at the right.
+    setChosen(null)
+    panels.openRight()
+  }
   /** One only looked at is in no list. */
   const lookedAt = film?.action && !state.films.some(({ id }) => id === film.id) ? film.action.clip : undefined
   const ready = <ReadyActions chosen={lookedAt} disabled={taking || state.exporting !== null} onPick={action => void beginAction(action)} />
@@ -445,7 +453,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
           <IconButton icon="right" name={copy.foldRight} command="right" pressed={panels.right} onClick={panels.toggleRight} />
         </div>
       </header>
-      {panels.left && <MediaPanel bench={bench} state={state} film={film} kind={kind} onKind={kind => { setKind(kind); setWanted(null) }} onAct={action => void beginAction(action)} onError={troubled} />}
+      {panels.left && <MediaPanel bench={bench} state={state} film={film} kind={kind} onKind={listed} onAct={action => void beginAction(action)} onError={troubled} />}
       <main className={working ? 'stage' : 'stage empty'}>
         {film && working
           ? <FilmStage key={film.id} bench={bench} state={state} film={film} shown={shown} taking={taking} chosen={segment} onChoose={setChosen} onError={fail} />
@@ -469,8 +477,8 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
           ))}
         </div>
       )}
-      {panels.right && film && !beginning && <Inspector bench={bench} state={state} film={film} chosen={segment} ready={ready} source={last => <Source key={film.id} last={last} host={host} bench={bench} state={state} film={film} known={known} taking={taking} onPut={role => void put(role)} onFigure={figure => void setFigure(figure)} onDraft={settings => void draft(settings)} onFit={() => void (film.action?.lines ? fitText() : fit())} onChoose={setChosen} onVoices={folder => void putVoices(folder)} onTable={takeTable} onError={troubled} />} onChoose={setChosen} onCaptions={() => void caption()} onAddCaption={addCaption} onShots={() => void shoot()} onFitLine={id => void fitText([id])} onError={fail} />}
-      {panels.right && (!film || beginning) && <aside className="panel film-panel" aria-label={words.panel}>{beginning && <div className="panel-body">{ready}</div>}</aside>}
+      {panels.right && film && <Inspector bench={bench} state={state} film={film} chosen={segment} beginning={beginning} ready={ready} source={last => <Source key={film.id} last={last} host={host} bench={bench} state={state} film={film} known={known} taking={taking} onPut={role => void put(role)} onFigure={figure => void setFigure(figure)} onDraft={settings => void draft(settings)} onFit={() => void (film.action?.lines ? fitText() : fit())} onChoose={setChosen} onVoices={folder => void putVoices(folder)} onTable={takeTable} onError={troubled} />} onChoose={setChosen} onCaptions={() => void caption()} onAddCaption={addCaption} onShots={() => void shoot()} onFitLine={id => void fitText([id])} onError={fail} />}
+      {panels.right && !film && <aside className="panel film-panel" aria-label={beginning ? words.panel : undefined}>{beginning && <div className="panel-body">{ready}</div>}</aside>}
       {film && (
         <Timeline
           bench={bench}

@@ -39,14 +39,15 @@ const nameOf = (part: string | undefined, kind: string) => (part === 'light' && 
 
 type Tab = 'ready' | 'source' | 'moves' | 'shots' | 'captions' | 'picture'
 
-export function Inspector({ bench, state, film, chosen, ready, source, onChoose, onCaptions, onAddCaption, onShots, onFitLine, onError }: {
+export function Inspector({ bench, state, film, chosen, beginning, ready, source, onChoose, onCaptions, onAddCaption, onShots, onFitLine, onError }: {
   bench: Bench
   state: BenchState
   film: Film
   chosen: Segment | null
-  /** The ready actions to begin from. */
+  /** Actions are listed and none is open: there are only the ready ones to begin from. */
+  beginning: boolean
   ready: ReactNode
-  /** What the film is made of; `last` is the segment that was chosen last. */
+  /** What the film is made of; `last` is the line of dialogue that was looked at last. */
   source: (last: string | null) => ReactNode
   onChoose: (id: string | null) => void
   /** Has the captions made by the words and the voice. */
@@ -67,22 +68,25 @@ export function Inspector({ bench, state, film, chosen, ready, source, onChoose,
     }
   }
   const [tab, setTab] = useState<Tab>('source')
-  const last = useRef<string | null>(null)
-  if (chosen) last.current = chosen.id
+  const last = useRef<{ film: string, line: string } | null>(null)
+  if (chosen?.row === 'sound') last.current = { film: film.id, line: chosen.id }
   // An action has her alone: she is with its picture.
   const tabs: readonly Tab[] = !film.action ? ['source', 'moves', 'shots', 'captions', 'picture'] : film.action.lines ? ['source', 'moves', 'picture'] : ['ready', 'moves', 'picture']
   const shown = tabs.includes(tab) ? tab : tabs[0]
   return (
     <aside className="panel film-panel" aria-label={chosen ? words.segment : words.panel}>
+      {/* Two films have segments of the same id: what is typed in one must not go on in the other. */}
       {chosen && film.action?.lines && chosen.row === 'sound'
-        ? <LineChosen key={chosen.id} bench={bench} state={state} film={film} line={chosen} onFit={onFitLine} onChoose={onChoose} onError={onError} />
+        ? <LineChosen key={`${film.id} ${chosen.id}`} bench={bench} state={state} film={film} line={chosen} onFit={onFitLine} onChoose={onChoose} onError={onError} />
         : chosen
-        ? <Chosen key={chosen.id} bench={bench} state={state} film={film} segment={chosen} act={act} onChoose={onChoose} onError={onError} />
+        ? <Chosen key={`${film.id} ${chosen.id}`} bench={bench} state={state} film={film} segment={chosen} act={act} onChoose={onChoose} onError={onError} />
+        : beginning
+        ? <div className="panel-body">{ready}</div>
         : (
             <div className="panel-body">
               <Segments name={words.panel} value={shown} choices={tabs.map(value => ({ value, name: words.tabs[value] }))} onPick={setTab} />
               {shown === 'ready' && ready}
-              {shown === 'source' && source(last.current)}
+              {shown === 'source' && source(last.current?.film === film.id ? last.current.line : null)}
               {shown === 'moves' && <Moves bench={bench} state={state} film={film} act={act} onChoose={onChoose} />}
               {shown === 'shots' && <ShotList bench={bench} state={state} film={film} act={act} onChoose={onChoose} onMake={onShots} />}
               {shown === 'captions' && <CaptionList bench={bench} state={state} film={film} act={act} onChoose={onChoose} onMake={onCaptions} onAdd={onAddCaption} />}
