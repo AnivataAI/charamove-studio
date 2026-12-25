@@ -4,6 +4,8 @@ import type { ReactNode } from 'react'
 import { useEffect, useRef } from 'react'
 import { IconButton } from './controls'
 import { copy } from './copy'
+import { useMenuEnds } from './Menu'
+import { WindowBar } from './WindowBar'
 
 export function Sheet({ title, aside, held, onClose, onEnter, children }: {
   title: string
@@ -16,6 +18,8 @@ export function Sheet({ title, aside, held, onClose, onEnter, children }: {
   children: ReactNode
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
+  // One opened while this was waited for would be under it, and hold its keys.
+  useMenuEnds()
   useEffect(() => {
     const element = dialog.current!
     if (!element.open) element.showModal()
@@ -51,6 +55,7 @@ export function Sheet({ title, aside, held, onClose, onEnter, children }: {
         if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) onClose()
       }}
     >
+      <WindowBar over />
       <div>
         <div className="head">
           <h2>{title}</h2>

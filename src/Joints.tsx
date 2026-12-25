@@ -1,7 +1,7 @@
 // Her bones, over the figure and beside it: the skeleton found on the portrait (docs/edit-record.md
 // §4.7), which decides where arms bend and the body turns, and each piece's own, which it swings along.
 
-import type { ReactNode } from 'react'
+import type { MouseEvent, ReactNode } from 'react'
 import type { Chain, Knot } from './chains'
 import type { PieceBonesOf } from './usePieceBones'
 import type { Point } from './skeleton'
@@ -54,7 +54,7 @@ export interface NamedPoints {
 }
 
 /** Every bone over the figure: those of what is chosen to be dragged, the rest faint, to be chosen. */
-export function BonesOverlay({ size, named, parts, chosen, held, onChoose, onHold, onMove, onAdd }: {
+export function BonesOverlay({ size, named, parts, chosen, held, onChoose, onHold, onMenu, onMove, onAdd }: {
   /** The package canvas's size. */
   size: { width: number, height: number }
   named: readonly NamedPoints[]
@@ -64,6 +64,8 @@ export function BonesOverlay({ size, named, parts, chosen, held, onChoose, onHol
   held: Held | null
   onChoose: (target: string) => void
   onHold: (joint: Held) => void
+  /** What can be done with a joint is asked for. */
+  onMenu: (event: MouseEvent<SVGElement>, joint: Held) => void
   onMove: (joint: Held, point: Point) => void
   /** Puts one more joint in the bone after `knot`. */
   onAdd: (knot: Knot) => void
@@ -96,6 +98,7 @@ export function BonesOverlay({ size, named, parts, chosen, held, onChoose, onHol
         drag.current = { joint: which, client: { x: event.clientX, y: event.clientY }, moving: false, point: null }
         onHold(which)
       }}
+      onContextMenu={event => onMenu(event, which)}
     >
       <title>{name}</title>
     </circle>

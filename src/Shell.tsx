@@ -12,6 +12,8 @@ import { Badge } from './Brand'
 import { Segments } from './controls'
 import { language, languageChosen, onLanguage } from './copy'
 import { FigureDesk } from './figureDesk'
+import { MenuHost } from './Menu'
+import { WindowBar } from './WindowBar'
 
 type Animation = typeof import('./animate/AnimationWorkspace').AnimationWorkspace
 
@@ -64,6 +66,8 @@ export function Shell({ host }: { host: StudioHost }) {
       {begun && AnimationWorkspace && (
         <AnimationWorkspace host={host} desk={desk} figureDesk={figureDesk} known={known} shown={animating} covered={helping || settings} switcher={segments} agents={mark(true)} onSettings={() => setSettings(true)} onReady={begin} onShow={() => ask('animation')} />
       )}
+      <WindowBar />
+      <MenuHost />
       {helping && <AgentSheet host={host} desk={desk} onClose={() => setHelping(false)} />}
     </>
   )

@@ -162,7 +162,7 @@ input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; marg
 
 /* Rows and lists of them */
 .row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 3px 8px 3px 3px; border: 1px solid transparent; border-radius: 12px; background: transparent; text-align: start; transition: background-color 0.12s; }
-.row:hover { background: var(--hover); }
+.row:hover, [data-menu] > .row { background: var(--hover); }
 .row[aria-pressed="true"], .row.chosen { background: var(--tint); }
 :is(.row[aria-pressed="true"], .row.chosen) .name { font-weight: 600; }
 .row .name { flex: 1; min-width: 0; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -172,8 +172,7 @@ input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; marg
 .library li.own { position: relative; }
 .library li.own > .row { padding-right: 40px; }
 .library li.own > .button.icon { position: absolute; top: 19px; right: 4px; opacity: 0; transition: opacity 0.12s; }
-.library li.own:hover > .button.icon, .library li.own > .button.icon:is(:focus-visible, [aria-pressed="true"]), .library li.own > .row[aria-pressed="true"] + .button.icon { opacity: 1; }
-.library .about { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 4px 8px 8px 63px; }
+.library li.own:hover > .button.icon, .library li.own[data-menu] > .button.icon, .library li.own > .button.icon:is(:focus-visible, [data-menu]), .library li.own > .row[aria-pressed="true"] + .button.icon { opacity: 1; }
 .library .row > .input { flex: 1; min-width: 0; }
 .library .aside li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; padding: 0 4px; }
 .library .aside span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); }
@@ -225,6 +224,26 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 /* Pressed, its words are over what the press opened (controls.tsx, Tip). */
 button:is([aria-expanded="true"], [data-told]) > .tip { display: none; }
 
+/* What scrolls, along or down, has one thin bar with nothing behind it, the same in every system. */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-button { display: none; }
+::-webkit-scrollbar-thumb { min-width: 40px; min-height: 40px; border: 3px solid transparent; border-radius: 5px; background: var(--rail) content-box; }
+::-webkit-scrollbar-thumb:hover { border-width: 2px; background-color: var(--tick); }
+::-webkit-scrollbar-thumb:active { border-width: 2px; background-color: var(--dim); }
+.sheet::-webkit-scrollbar-track { margin-block: 20px; }
+textarea::-webkit-scrollbar-track { margin-block: 6px; }
+
+/* A right click's menu, and under a button with three dots (Menu.tsx) */
+.menu-over { position: fixed; inset: 0; z-index: 20; }
+.menu { position: absolute; display: flex; flex-direction: column; min-width: 176px; max-width: 320px; max-height: calc(100vh - 16px); padding: 6px; border-radius: 14px; overflow: auto; outline: none; }
+.menu button { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 24px; min-height: 32px; padding: 0 6px 0 10px; border: 0; border-radius: 8px; background: transparent; font-size: 13px; text-align: start; }
+.menu button:focus { background: var(--tint); outline: none; }
+.menu button:active { background: var(--press); }
+.menu button > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 20px; }
+.menu hr { flex: none; height: 1px; margin: 6px 10px; border: 0; background: var(--line); }
+
 /* The window. Its two workspaces lie on each other; the one behind is unseen, and as large. */
 #root { position: relative; isolation: isolate; }
 .studio { position: absolute; inset: 0; display: grid; grid-template: 52px minmax(0, 1fr) / 236px minmax(0, 1fr) 336px; }
@@ -232,9 +251,18 @@ button:is([aria-expanded="true"], [data-told]) > .tip { display: none; }
 .studio.no-left { grid-template-columns: 0 minmax(0, 1fr) 336px; }
 .studio.no-right { grid-template-columns: 236px minmax(0, 1fr) 0; }
 .studio.no-left.no-right { grid-template-columns: 0 minmax(0, 1fr) 0; }
-.top { position: relative; z-index: 3; grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) max-content; align-items: center; gap: 16px; padding: 0 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.top { container-type: inline-size; position: relative; z-index: 3; grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) max-content; align-items: center; gap: 16px; padding: 0 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
 /* The window's own buttons sit in the bar on a Mac (tauri.conf.json: titleBarStyle). */
 .mac .top { padding-left: 84px; }
+/* And elsewhere the page draws them (WindowBar.tsx): as wide as Windows has them, as high as the bar. */
+.own-frame .top { padding-right: 146px; }
+.window-bar { position: fixed; z-index: 4; top: 0; right: 0; display: flex; justify-content: flex-end; height: 51px; }
+.sheet > .window-bar { flex-direction: row; gap: 0; left: 0; }
+.window-bar button { display: flex; align-items: center; justify-content: center; width: 46px; border: 0; background: transparent; }
+.window-bar button:hover { background: var(--press); }
+.window-bar button:active { background: var(--rail); }
+.window-bar button.close:hover { background: #C42B1C; color: #FFFFFF; }
+.window-bar button.close:active { background: #B0271A; color: #FFFFFF; }
 .top > div { display: flex; align-items: center; gap: 8px; white-space: nowrap; min-width: 0; }
 .top > div:last-child { justify-content: flex-end; }
 .top .button.quiet:not(.icon) { padding: 0 10px; }
@@ -243,11 +271,14 @@ button:is([aria-expanded="true"], [data-told]) > .tip { display: none; }
 .workspaces { flex: none; display: flex; align-items: center; gap: 16px; margin: 0 8px 0 4px; }
 .workspaces .segments button { padding: 0 12px; }
 .top h1, .top h1 + .hint { overflow: hidden; text-overflow: ellipsis; }
-.badge, .badge img { display: block; width: 104px; height: auto; }
+.badge, .badge .whole { display: block; width: 104px; height: auto; }
+.badge .alone { display: none; }
 .top .unsaved { overflow: hidden; text-overflow: ellipsis; font-size: 13px; color: var(--change); }
-/* As far as Brand.tsx has the icon alone. The room is the name's: which version it is, the button to save it says too. */
-@media (max-width: 1179px) {
-  .badge, .badge img { width: 36px; }
+/* Where the bar has no more room than this beside the window's buttons, the mark is its two figures alone. The room is the name's: which version it is, the button to save it says too. */
+@container (max-width: 1083px) {
+  .badge { width: 36px; }
+  .badge .whole { display: none; }
+  .badge .alone { display: block; width: 36px; }
   .workspaces { gap: 12px; margin: 0; }
   :is(.workspaces .segments button, .top .button:not(.icon), .top .button.quiet:not(.icon)) { padding: 0 8px; }
   .top h1 + .hint { display: none; }
@@ -256,7 +287,7 @@ button:is([aria-expanded="true"], [data-told]) > .tip { display: none; }
 .library { z-index: 2; grid-area: 2 / 1; display: flex; flex-direction: column; gap: 12px; min-height: 0; padding: 12px; background: var(--panel); border-right: 1px solid var(--line); }
 .library > header { display: flex; align-items: center; justify-content: space-between; min-height: 32px; padding-left: 4px; }
 .library > header h2 { font-size: 20px; }
-.library .lists { flex: 1; min-height: 0; margin: 0 -12px; padding: 0 12px; overflow: auto; display: flex; flex-direction: column; gap: 16px; }
+.library .lists { flex: 1; min-height: 0; margin: 0 -12px; padding: 0 12px; overflow: hidden auto; display: flex; flex-direction: column; gap: 16px; }
 .library .lists > * { flex: none; }
 .library .lists ul { display: flex; flex-direction: column; gap: 4px; }
 .library .lists .hint { padding: 0 4px; overflow-wrap: anywhere; }
@@ -336,7 +367,7 @@ button:is([aria-expanded="true"], [data-told]) > .tip { display: none; }
 .panel > .panel-note { flex: none; margin: 0; padding: 12px 16px; border-top: 1px solid var(--line); }
 .panel > .panel-note + footer { padding-top: 0; border-top: 0; }
 .panel > footer { flex: none; display: flex; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line); }
-.panel-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 16px; padding: 12px 16px 16px; overflow: auto; }
+.panel-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 16px; padding: 12px 16px 16px; overflow: hidden auto; }
 .panel-body > * { flex: none; }
 .panel-body.alone { padding-top: 16px; }
 .panel-body > hr { width: 100%; height: 1px; margin: 0; border: 0; flex: none; background: var(--line); }
@@ -344,6 +375,7 @@ button:is([aria-expanded="true"], [data-told]) > .tip { display: none; }
 /* Her pieces in a strip at the side, and beside it all there is to change of the one chosen. */
 .pieces { flex: 1; min-height: 0; display: flex; }
 .piece-strip { flex: none; width: 68px; padding: 8px 4px; overflow: auto; border-right: 1px solid var(--line); scrollbar-width: none; }
+.piece-strip::-webkit-scrollbar { display: none; }
 .piece-strip section + section { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
 .piece-strip h3 { padding: 0 0 2px 5px; font-size: 11px; font-weight: 400; line-height: 16px; color: var(--dim); }
 .tile { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; width: 100%; padding: 5px 0; border: 0; border-radius: 12px; background: transparent; transition: background-color 0.12s; }
@@ -398,7 +430,9 @@ button:is([aria-expanded="true"], [data-told]) > .tip { display: none; }
 .dropping { position: fixed; inset: 8px; z-index: 20; display: flex; align-items: center; justify-content: center; border-radius: 24px; border: 2px dashed var(--signal); background: color-mix(in srgb, var(--panel) 88%, transparent); font-family: var(--title); font-size: 26px; font-weight: 800; pointer-events: none; }
 
 /* Sheets */
-.sheet { width: 760px; max-width: calc(100vw - 32px); max-height: calc(100vh - 32px); padding: 32px; border: 0; border-radius: 24px; color: var(--ink); background: var(--raised); box-shadow: 0 0 0 1px var(--line), 0 24px 80px rgb(0 0 0 / 0.28); overflow: auto; }
+.sheet { width: 760px; max-width: calc(100vw - 32px); --room: 100vh; max-height: calc(var(--room) - 32px); padding: 32px; border: 0; border-radius: 24px; color: var(--ink); background: var(--raised); box-shadow: 0 0 0 1px var(--line), 0 24px 80px rgb(0 0 0 / 0.28); overflow: auto; }
+/* Under the bar, which stays in reach (WindowBar.tsx). */
+.own-frame .sheet { --room: calc(100vh - 35px); top: 51px; }
 .sheet:focus { outline: none; }
 .sheet::backdrop { background: var(--scrim); }
 .sheet > div { display: flex; flex-direction: column; gap: 16px; }
@@ -410,7 +444,7 @@ button:is([aria-expanded="true"], [data-told]) > .tip { display: none; }
 .repaint { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px; }
 .repaint figure { display: flex; flex-direction: column; gap: 8px; margin: 0; }
 .repaint figcaption { font-size: 13px; color: var(--dim); }
-.repaint figure > div { --dim: var(--dim-on-grey); display: flex; align-items: center; justify-content: center; height: min(332px, 100vh - 380px); border-radius: 16px; background: var(--stage); }
+.repaint figure > div { --dim: var(--dim-on-grey); display: flex; align-items: center; justify-content: center; height: min(332px, var(--room) - 380px); border-radius: 16px; background: var(--stage); }
 .repaint figure .hint { display: flex; align-items: center; gap: 8px; }
 .repaint canvas { max-width: 100%; max-height: calc(100% - 24px); object-fit: contain; }
 .sheet:has(.repaint) textarea { width: 100%; height: auto; min-height: 76px; padding: 8px 12px; line-height: 1.6; resize: vertical; }
@@ -450,7 +484,7 @@ button:is([aria-expanded="true"], [data-told]) > .tip { display: none; }
 .version-list p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 12px; line-height: 1.5; color: var(--dim); overflow-wrap: anywhere; }
 .tag { padding: 2px 6px; border-radius: 6px; font-size: 11px; line-height: 1.3; background: var(--tint); }
 .sheet:has(.compare) { width: 1180px; padding: 24px 28px 28px; overflow: hidden; }
-.compare { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(280px, 0.95fr); gap: 16px; height: min(640px, 100vh - 150px); }
+.compare { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(280px, 0.95fr); gap: 16px; height: min(640px, var(--room) - 150px); }
 .compared { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
 .nearer { flex: 1; position: relative; min-height: 0; overflow: hidden; border-radius: 16px; background: var(--stage); }
 .nearer > .hint { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 8px; }
@@ -517,6 +551,14 @@ button:is([aria-expanded="true"], [data-told]) > .tip { display: none; }
   .stage-foot { left: 8px; right: 8px; }
   .looks .look-bar { gap: 0; padding: 4px 6px; }
 }
+/* The bar of what scrolls comes and goes in the margin: what is beside it stays where it is. */
+@supports (scrollbar-gutter: stable) {
+  .panel-body, .library .lists, .sheet:not(:has(.compare)) { scrollbar-gutter: stable; }
+  .panel-body { padding-right: 6px; }
+  .library .lists, .editor.panel-body { padding-right: 2px; }
+  .sheet:not(:has(.compare)) { padding-right: 22px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { transition: none !important; }
   .spin, .progress i { animation-duration: 3s; }

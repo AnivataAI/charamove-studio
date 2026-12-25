@@ -11,9 +11,9 @@ import onLight from './brand/charamove-studio-badge-flat.svg'
 export function Badge() {
   const look = useSyncExternalStore(onAppearance, appearance)
   return (
-    <picture className="badge" data-tauri-drag-region>
-      <source srcSet={icon} media="(max-width: 1179px)" />
-      <img src={look === 'dark' ? onDark : onLight} alt="Charamove Studio" draggable={false} data-tauri-drag-region />
-    </picture>
+    <span className="badge" data-tauri-drag-region>
+      <img className="whole" src={look === 'dark' ? onDark : onLight} alt="Charamove Studio" draggable={false} data-tauri-drag-region />
+      <img className="alone" src={icon} alt="Charamove Studio" draggable={false} data-tauri-drag-region />
+    </span>
   )
 }

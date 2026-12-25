@@ -10,6 +10,7 @@ import type { FigureDesk, LeftOut } from './figureDesk'
 import type { Dropped, Figure, ImageChosen, Outcome, StudioHost } from './host'
 import type { Command } from './keys'
 import type { Held } from './looking'
+import type { Items } from './menuItems'
 import type { Looked } from './LookBar'
 import type { Side } from './VersionList'
 import type { Point } from './skeleton'
@@ -18,7 +19,7 @@ import type { Stroke } from './strokes'
 import type { Posing, Reach } from './reach'
 import type { Arms, Look } from './worn'
 import { open } from '@tauri-apps/plugin-dialog'
-import type { ReactNode } from 'react'
+import type { MouseEvent, ReactNode } from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { useAddedPreview } from './addedPreview'
@@ -62,7 +63,7 @@ import type { NamedPoints } from './Joints'
 import { BODY, BodyBones, BONES, BonesOverlay, HairBones, PieceBones } from './Joints'
 import { BonePanel } from './BonePanel'
 import type { Chain, Knot } from './chains'
-import { branched, firstChain, lengthened, moved as movedKnot, shortened, within } from './chains'
+import { branched, firstChain, lengthened, MOST_CHAINS, MOST_JOINTS, moved as movedKnot, shortened, within } from './chains'
 import type { Boned, PieceBonesOf } from './usePieceBones'
 import { usePieceBones } from './usePieceBones'
 import type { Nearer } from './useView'
@@ -95,6 +96,8 @@ import { useFinish, wantOf } from './useFinish'
 import { useReshape } from './useReshape'
 import { useShortcuts } from './useShortcuts'
 import type { Ground } from './redraw'
+import { LINE } from './menuItems'
+import { menuAt, useMenuOf } from './Menu'
 import { heldIn, layerName, takeLayers, withLayer } from './redraw'
 import { mac } from './system'
 import { fileOf, keepTaken, layerOfFile, layersOfFiles } from './taken'
@@ -1194,6 +1197,15 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
   const dropHair = heldStrand && heldStrand.part.chains.length > 1
     ? () => { putHair({ [heldStrand.part.layer]: heldStrand.part.chains.filter((_, index) => index !== heldStrand.knot.chain) }); setJoint(null) }
     : undefined
+  const growHair = heldStrand && moreHair ? () => { putHair({ [heldStrand.part.layer]: moreHair.chains }); setJoint({ chain: moreHair.knot.chain + heldStrand.start, joint: moreHair.knot.joint }) } : undefined
+  const restoreHair = () => { if (hairHeld) putHair(Object.fromEntries(hairHeld.layers.map(layer => [layer, null]))); setJoint(null) }
+  const branchKnot = () => { if (bonesOf) changeBones(knot, (chains, knot) => branched(chains, knot, bonesOf.points)) }
+  const restoreBones = () => { if (bonesOf) putChains(Object.fromEntries(bonesOf.parts.map(part => [part.layer, null]))); setJoint(null) }
+  const restoreJoint = (name: string) => {
+    if (isAnchor(name)) return putAnchors({ [name]: null })
+    putJoint(name, null)
+    if (!skeleton[name]) setJoint(null)
+  }
   const cutKnot = () => { if (knot && knot.joint > 0) changeBones(knot, (chains, knot) => ({ chains: shortened(chains, knot), knot: null })) }
 
   /** The hands held up that can be moved: on the draft, and on what is saved while the draft is the same. */
@@ -1204,6 +1216,71 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
   const free = busy === null
   const usable = free && opened?.editable === true
   const drawing = showing === 'draft' && usable && !comparing
+
+  /** What a right click on a piece offers: what its editor has, a press away. */
+  const pieceMenu = (target: string): Items => {
+    const bones = { name: copy.joint, command: 'joint', disabled: !canBone, run: () => take('joint') } as const
+    const row = rows.find(row => row.target === target)
+    if (!row) return [bones, LINE, { name: copy.remove, command: 'remove', run: () => dropAdded(target) }]
+    const change = draft.changes[target]
+    const put = (change: Change | undefined) => edit(draft => withChange(draft, target, change))
+    if (change?.removed) return [{ name: copy.restore, command: 'remove', run: () => put({ ...change, removed: false }) }]
+    return [
+      // A piece of several pictures has them listed beside it.
+      row.layers.length === 1 && { name: copy.menuRepaint, run: () => void askToPaint(row, row.layers[0]) },
+      !row.arms && { name: copy.brush, command: 'brush', run: () => take('brush') },
+      bones,
+      LINE,
+      change && !row.arms && { name: copy.menuReset, run: () => put(undefined) },
+      !row.holdsSkin && { name: copy.remove, command: 'remove', run: () => put({ ...change, removed: true }) },
+    ]
+  }
+  /** What one on the joint held offers. */
+  const jointMenu = (): Items => {
+    if (typeof joint === 'string') {
+      if (armOut || turnOut) return []
+      const found = isAnchor(joint) || skeleton[joint] !== undefined
+      return [{ name: found ? copy.jointRestore : copy.jointDrop, disabled: draft.joints?.[joint] === undefined && draft.anchors?.[joint as Anchor] === undefined, run: () => restoreJoint(joint) }]
+    }
+    if (hairHeld) {
+      return [
+        { name: copy.hairMore, disabled: !growHair, run: () => growHair?.() },
+        { name: copy.hairDrop, command: 'remove', disabled: !dropHair, run: () => dropHair?.() },
+        LINE,
+        { name: copy.hairRestore, disabled: !hairHeld.changed, run: restoreHair },
+      ]
+    }
+    if (!bonesOf || !knot) return []
+    const own = bonesOf.chains[knot.chain]
+    return [
+      { name: copy.boneLonger, disabled: !own || own.length >= MOST_JOINTS, run: () => changeBones(knot, lengthened) },
+      { name: copy.boneBranch, disabled: bonesOf.chains.length >= MOST_CHAINS, run: branchKnot },
+      { name: copy.boneShorter, command: 'remove', disabled: knot.joint === 0, run: cutKnot },
+      LINE,
+      { name: copy.boneAutomatic, disabled: !bonesOf.changed, run: restoreBones },
+    ]
+  }
+  /** What one beside everything offers. */
+  const stageMenu = (): Items => [
+    { name: copy.undo, command: 'undo', disabled: !canUndo, run: undo },
+    { name: copy.redo, command: 'redo', disabled: !canRedo, run: redo },
+    LINE,
+    { name: copy.zoomWhole, command: 'whole', run: () => looks.current?.('whole') },
+    !still && { name: copy.shake, run: () => { tour.stop(); shake() } },
+    LINE,
+    opened?.editable && { name: copy.save, command: 'save', disabled: !dirty, run: () => void save() },
+    { name: `${copy.exportShort}…`, command: 'export', run: openExport },
+  ]
+  /** What is pressed on is chosen first; the menu is then of what is there with it chosen. */
+  useMenuOf([draft, opened, busy, onScreen, tool, comparing])
+  const menus = useRef({ pieceMenu, jointMenu })
+  menus.current = { pieceMenu, jointMenu }
+  const openPieceMenu = (event: MouseEvent<HTMLElement>, target: string) => {
+    // Where it cannot be changed, what there is of the whole figure opens.
+    if (!usable || comparing) return
+    flushSync(() => choose(target))
+    menuAt(event, menus.current.pieceMenu(target), event.currentTarget)
+  }
 
   /** Does what a shortcut stands for; false when it means nothing now. */
   const command = (what: Command, press: KeyboardEvent): boolean => {
@@ -1564,7 +1641,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
       {!opened || !stagePackage
         ? <Start any={here.length > 0 || (site.state === 'there' && site.shown.figures.length > 0)} busy={!free} onOpen={openPackage} />
         : (
-            <main className="stage">
+            <main className="stage" onContextMenu={event => menuAt(event, free && !comparing ? stageMenu() : [], event.currentTarget)}>
               <FigureStage
                 key={opened.figure.key}
                 manifest={stagePackage.manifest}
@@ -1579,6 +1656,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
                 pickable={pickable}
                 stands={'groundY' in bodyOf(opened.base.playback, size.exact)}
                 onPick={tool === 'pick' ? layer => { const row = layer === null ? undefined : rowOfLayer(rows, layer); if (row) choose(row.target); else setSelected(null) } : undefined}
+                onMenu={tool === 'pick' ? (event, on) => { const target = 'added' in on ? on.added : rowOfLayer(rows, on.layer)?.target; if (target) openPieceMenu(event, target) } : undefined}
                 onPickAddition={target => {
                   takeHold(target)
                   if (!free) return
@@ -1640,6 +1718,10 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
                           held={joint}
                           onChoose={chooseBones}
                           onHold={setJoint}
+                          onMenu={(event, joint) => {
+                            flushSync(() => setJoint(joint))
+                            menuAt(event, menus.current.jointMenu(), event.currentTarget)
+                          }}
                           onMove={(joint, point) => (typeof joint === 'string' ? moveNamed(joint, point) : hairHeld ? moveHair(joint, point) : changeBones(joint, (chains, knot) => ({ chains: movedKnot(chains, knot, point), knot })))}
                           onAdd={knot => changeBones(knot, lengthened)}
                         />
@@ -1686,6 +1768,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
                     chosen={selected}
                     canJoint={canJoint}
                     onChoose={choose}
+                    onMenu={openPieceMenu}
                     onSize={sizeKnown}
                     onClearUnmatched={() => edit(draft => ({ ...draft, unmatched: [] }))}
                     onTool={take}
@@ -1802,9 +1885,9 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
                                 strands={hairHeld.chains.length}
                                 held={knot}
                                 changed={hairHeld.changed}
-                                onMore={moreHair ? () => { putHair({ [heldStrand.part.layer]: moreHair.chains }); setJoint({ chain: moreHair.knot.chain + heldStrand.start, joint: moreHair.knot.joint }) } : undefined}
+                                onMore={growHair}
                                 onDrop={dropHair}
-                                onRestore={() => { putHair(Object.fromEntries(hairHeld.layers.map(layer => [layer, null]))); setJoint(null) }}
+                                onRestore={restoreHair}
                                 onShake={shake}
                               />
                             )
@@ -1819,9 +1902,9 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
                                 onSplit={() => take('brush')}
                                 onFirst={bonesOf.points.length > 0 ? () => putFirst(bonesOf) : undefined}
                                 onLonger={() => changeBones(knot, lengthened)}
-                                onBranch={() => changeBones(knot, (chains, knot) => branched(chains, knot, bonesOf.points))}
+                                onBranch={branchKnot}
                                 onShorter={cutKnot}
-                                onRestore={() => { putChains(Object.fromEntries(bonesOf.parts.map(part => [part.layer, null]))); setJoint(null) }}
+                                onRestore={restoreBones}
                               />
                             )
                           : (
@@ -1832,7 +1915,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
                                 any={Object.keys({ ...skeleton, ...draft.joints }).length > 0}
                                 onPlaceAll={Object.keys(missingJoints).length > 0 ? () => edit(draft => ({ ...draft, joints: { ...draft.joints, ...missingJoints } })) : undefined}
                                 onShake={shake}
-                                onRestore={() => { if (typeof joint === 'string' && isAnchor(joint)) return putAnchors({ [joint]: null }); if (typeof joint === 'string') putJoint(joint, null); if (typeof joint === 'string' && !skeleton[joint]) setJoint(null) }}
+                                onRestore={() => { if (typeof joint === 'string') restoreJoint(joint) }}
                               />
                             )}
                       </BonePanel>

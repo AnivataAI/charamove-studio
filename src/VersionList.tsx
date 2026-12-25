@@ -10,6 +10,7 @@ import { summaryOf } from './differenceWords'
 import { draftFrom } from './edits'
 import { shownIndex } from './host'
 import { Icon } from './Icon'
+import { menuAt } from './Menu'
 import { portraitOf } from './portraits'
 import { versionName } from './site'
 import { piecesOf, readVersion } from './versionRead'
@@ -69,7 +70,7 @@ export function VersionList({ host, figure, base, rows, saved, draft, dirty, bus
   const row = (id: string, name: string, tag: string | null, about: string | undefined, time: string | null, does: { use?: () => void, compare?: () => void }) => {
     const portrait = portraitOf(id)
     return (
-      <li key={id}>
+      <li key={id} onContextMenu={event => menuAt(event, busy ? [] : [does.use && { name: copy.useVersion, run: does.use }, does.compare && { name: copy.versionCompare, run: does.compare }], event.currentTarget)}>
         <span className="portrait" style={portrait ? { backgroundImage: `url(${portrait})` } : undefined} aria-hidden />
         <div>
           <span className="head"><b>{name}</b>{tag && <span className="tag">{tag}</span>}{time && <small>{time}</small>}</span>

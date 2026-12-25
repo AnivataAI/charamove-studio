@@ -1,14 +1,17 @@
 // The timeline: what is heard, her mouth and what she does, one row each, in segments that are
 // dragged, made longer and chosen. Only what is in view is on the page: a song has thousands.
 
-import type { PointerEvent as Press, ReactNode } from 'react'
+import type { MouseEvent, PointerEvent as Press, ReactNode } from 'react'
 import type { Bench, BenchState } from './bench'
 import type { IconName } from '../Icon'
+import type { Items } from '../menuItems'
 import type { Film, Part, Segment } from './document'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { IconButton } from '../controls'
 import { copy } from '../copy'
 import { Icon } from '../Icon'
+import { menuAt } from '../Menu'
+import { LINE } from '../menuItems'
 import { language } from '../copy'
 import { kindName, words } from './copy'
 import { endOf, intoAfter, laneOf, PARTS, SHORTEST } from './document'
@@ -85,13 +88,15 @@ interface Drag {
   moved: boolean
 }
 
-export function Timeline({ bench, state, film, chosen, onChoose, onError, empty }: {
+export function Timeline({ bench, state, film, chosen, onChoose, onError, menuOf, empty }: {
   bench: Bench
   state: BenchState
   film: Film
   chosen: string | null
   onChoose: (id: string | null) => void
   onError: (error: unknown) => void
+  /** What a right click offers: on a segment, or at a time on a row (null: on the ruler). */
+  menuOf: (on: { segment: Segment } | { row: string | null, time: number }) => Items
   /** What an empty row says or offers. */
   empty: Partial<Record<string, ReactNode>>
 }) {
@@ -183,6 +188,11 @@ export function Timeline({ bench, state, film, chosen, onChoose, onError, empty 
   }, [])
 
   const timeAt = (clientX: number) => (clientX - box.current!.getBoundingClientRect().left + box.current!.scrollLeft - GUTTER) / scale
+  const openMenu = (event: MouseEvent<HTMLElement>, row: string | null) => menuAt(event, [
+    ...menuOf({ row, time: Math.max(0, Math.min(film.seconds, timeAt(event.clientX))) }),
+    LINE,
+    { name: words.wholeLine, disabled: zoom === null, run: () => setZoom(null) },
+  ], event.currentTarget)
   const seekFrom = (event: Press<HTMLElement>) => {
     if (event.button !== 0) return
     const element = event.currentTarget
@@ -286,7 +296,7 @@ export function Timeline({ bench, state, film, chosen, onChoose, onError, empty 
       </header>
       <div className="rows" ref={box} style={high === null ? undefined : { maxHeight: `min(${high}px, 70vh)` }} onScroll={see}>
         <div className="inside" style={{ width }}>
-          <div className="ruler" onPointerDown={seekFrom}>
+          <div className="ruler" onPointerDown={seekFrom} onContextMenu={event => openMenu(event, null)}>
             <span className="corner" />
             {ticks.map(at => <span key={at} style={{ left: GUTTER + at * scale }}>{every < 1 ? clock(at, true) : clock(at, false)}</span>)}
           </div>
@@ -295,7 +305,7 @@ export function Timeline({ bench, state, film, chosen, onChoose, onError, empty 
             const inLine = film.segments.filter(line.holds)
             const shown = inLine.map(segment => (drag?.id === segment.id ? drag.now : segment)).filter(segment => segment.id === drag?.id || (endOf(segment) >= from && segment.start <= to))
             return (
-              <div key={line.key} className={line.tall || inLine.some(segment => halfOf(segment, inLine)) ? 'line tall' : 'line'} onPointerDown={event => { if (event.target === event.currentTarget) { onChoose(null); seekFrom(event) } }}>
+              <div key={line.key} className={line.tall || inLine.some(segment => halfOf(segment, inLine)) ? 'line tall' : 'line'} onPointerDown={event => { if (event.target === event.currentTarget) { onChoose(null); seekFrom(event) } }} onContextMenu={event => openMenu(event, line.key)}>
                 <b><Icon name={line.icon} size={14} />{line.name}</b>
                 {inLine.length === 0 && empty[line.key] && <span className="empty">{empty[line.key]}</span>}
                 {shown.map(segment => (
@@ -312,6 +322,10 @@ export function Timeline({ bench, state, film, chosen, onChoose, onError, empty 
                     onPointerCancel={() => setDrag(null)}
                     onLostPointerCapture={() => setDrag(null)}
                     onClick={() => onChoose(segment.id)}
+                    onContextMenu={event => {
+                      onChoose(segment.id)
+                      menuAt(event, menuOf({ segment }), event.currentTarget)
+                    }}
                   >
                     {segment.kind === 'video' && <Rounds long={film.media[segment.media!]?.seconds} segment={segment} scale={scale} from={from} to={to} />}
                     {segment.row === 'sound' && <Wave sound={bench.sounds.get(segment.media!)} segment={segment} scale={scale} from={from} to={to} />}

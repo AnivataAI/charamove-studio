@@ -5,7 +5,7 @@
 import type { Anime25DBasicFigure, Anime25DDriver, FigureLight } from '@myriad-you/figure-player'
 import type { Anime25DEditPreview } from '@myriad-you/figure-player/workbench'
 import { Anime25DBasicDriving, Anime25DStage } from '@myriad-you/figure-player'
-import type { ReactNode } from 'react'
+import type { MouseEvent, ReactNode } from 'react'
 import type { Playback } from './edits'
 import type { Hand, Posing, Reach } from './reach'
 import type { Arms } from './worn'
@@ -40,6 +40,8 @@ interface Props {
   /** Which layers a click may pick. */
   pickable: (layerName: string) => boolean
   onPick?: (layerName: string | null) => void
+  /** What can be done with what was pressed on is asked for: an added piece by its target, or a package layer by its name. */
+  onMenu?: (event: MouseEvent<HTMLElement>, on: { added: string } | { layer: string }) => void
   /** An added piece was pressed on. */
   onPickAddition?: (target: string) => void
   /** Moves an added piece the pointer drags to (`x`, `y`), canvas pixels; absent, they are not dragged. */
@@ -70,7 +72,7 @@ const WAITING_MS = 100
 /** How long (ms) after she last came nearer she is drawn as finely as she is seen. */
 const FINE_AFTER = 160
 
-export function FigureStage({ manifest, atlasUrl, preview, pose, reaching, light, shakes, pickable, onPick, onPickAddition, onMoveAddition, onError, overlay, marks, stands, arms, looks, onShown }: Props) {
+export function FigureStage({ manifest, atlasUrl, preview, pose, reaching, light, shakes, pickable, onPick, onMenu, onPickAddition, onMoveAddition, onError, overlay, marks, stands, arms, looks, onShown }: Props) {
   const areaRef = useRef<HTMLDivElement>(null)
   /** Where the canvas is in its parent, for the overlay. */
   const [box, setBox] = useState<{ left: number, top: number, width: number, height: number } | null>(null)
@@ -342,6 +344,13 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, reaching, light
           if (drag.current) cancelAnimationFrame(drag.current.frame)
           drag.current = null
           event.currentTarget.style.cursor = ''
+        }}
+        onContextMenu={event => {
+          if (!onMenu || waiting) return
+          const hit = additionAt(event.clientX, event.clientY)
+          const layer = hit ? null : stageRef.current?.pickPackageLayer(event.clientX, event.clientY, picked => pickable(picked.name))
+          if (hit) onMenu(event, { added: hit.name })
+          else if (layer) onMenu(event, { layer: layer.name })
         }}
         onClick={event => {
           if (dragged.current) {
