@@ -25,7 +25,7 @@ import { nameOf } from '../site'
 import { ShortcutsSheet } from '../ShortcutsSheet'
 import { usePanels } from '../usePanels'
 import { useShortcuts } from '../useShortcuts'
-import { readyNameOf } from './ActionPanel'
+import { ReadyActions, readyNameOf } from './ActionPanel'
 import { Agent } from './agent'
 import { Bench } from './bench'
 import { ExportDialog } from './ExportDialog'
@@ -35,7 +35,8 @@ import { FilmStage } from './FilmStage'
 import { Inspector } from './Inspector'
 import { DIALOGUE, withoutLine } from './lines'
 import { sayAll, takeLines } from './lineWork'
-import { Figures, kindOf, MediaPanel, untitled } from './MediaPanel'
+import { kindOf, MediaPanel, untitled } from './MediaPanel'
+import { Figures, Source } from './SourcePanel'
 import { perMinute, pulseOf } from './pulse'
 import { BLANK, IDLE } from './readyActions'
 import { around } from './shots'
@@ -90,6 +91,8 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
     setMessages([{ text: own ?? copy.failed(error instanceof Error ? error.message : String(error)), bad: true }])
   }, [])
   const say = useCallback((text: string, good = false) => setMessages([{ text, good }]), [])
+  /** What is said in words of its own, or gone wrong. */
+  const troubled = useCallback((error: unknown) => (typeof error === 'string' ? say(error) : fail(error)), [say, fail])
   const bench = useMemo(() => new Bench(host, fail), [host, fail])
   const state = useSyncExternalStore(bench.subscribe, bench.snapshot)
   const { film } = bench
@@ -415,6 +418,11 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
   const working = wanted === null && film !== null && (film.figure !== null || film.segments.length > 0)
   /** With her there, a voice comes next. */
   const offered = working && state.her && film.segments.length === 0 && !film.words && (!film.action || film.action.lines)
+  /** The actions are listed and none is open: it is begun at the right. */
+  const beginning = kind === 'action' && (!film || kindOf(film) !== 'action') && !segment
+  /** One only looked at is in no list. */
+  const lookedAt = film?.action && !state.films.some(({ id }) => id === film.id) ? film.action.clip : undefined
+  const ready = <ReadyActions chosen={lookedAt} disabled={taking || state.exporting !== null} onPick={action => void beginAction(action)} />
   return (
     <div className={`studio animating${panels.left ? '' : ' no-left'}${panels.right ? '' : ' no-right'}`} inert={!shown} onPointerDownCapture={event => { leaveField(event.target as Element); bench.hold(true) }}>
       <header className="top" data-tauri-drag-region>
@@ -437,7 +445,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
           <IconButton icon="right" name={copy.foldRight} command="right" pressed={panels.right} onClick={panels.toggleRight} />
         </div>
       </header>
-      {panels.left && <MediaPanel host={host} bench={bench} state={state} film={film} known={known} taking={taking} kind={kind} onKind={kind => { setKind(kind); setWanted(null) }} onPut={role => void put(role)} onFigure={figure => void setFigure(figure)} onAct={action => void beginAction(action)} onDraft={settings => void draft(settings)} onFit={() => void (film?.action?.lines ? fitText() : fit())} chosen={chosen} onChoose={setChosen} onVoices={folder => void putVoices(folder)} onTable={takeTable} onError={error => (typeof error === 'string' ? say(error) : fail(error))} />}
+      {panels.left && <MediaPanel bench={bench} state={state} film={film} kind={kind} onKind={kind => { setKind(kind); setWanted(null) }} onAct={action => void beginAction(action)} onError={troubled} />}
       <main className={working ? 'stage' : 'stage empty'}>
         {film && working
           ? <FilmStage key={film.id} bench={bench} state={state} film={film} shown={shown} taking={taking} chosen={segment} onChoose={setChosen} onError={fail} />
@@ -461,8 +469,8 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
           ))}
         </div>
       )}
-      {panels.right && film && <Inspector bench={bench} state={state} film={film} chosen={segment} onChoose={setChosen} onCaptions={() => void caption()} onAddCaption={addCaption} onShots={() => void shoot()} onFitLine={id => void fitText([id])} onError={fail} />}
-      {panels.right && !film && <aside className="panel" />}
+      {panels.right && film && !beginning && <Inspector bench={bench} state={state} film={film} chosen={segment} ready={ready} source={last => <Source key={film.id} last={last} host={host} bench={bench} state={state} film={film} known={known} taking={taking} onPut={role => void put(role)} onFigure={figure => void setFigure(figure)} onDraft={settings => void draft(settings)} onFit={() => void (film.action?.lines ? fitText() : fit())} onChoose={setChosen} onVoices={folder => void putVoices(folder)} onTable={takeTable} onError={troubled} />} onChoose={setChosen} onCaptions={() => void caption()} onAddCaption={addCaption} onShots={() => void shoot()} onFitLine={id => void fitText([id])} onError={fail} />}
+      {panels.right && (!film || beginning) && <aside className="panel film-panel" aria-label={words.panel}>{beginning && <div className="panel-body">{ready}</div>}</aside>}
       {film && (
         <Timeline
           bench={bench}

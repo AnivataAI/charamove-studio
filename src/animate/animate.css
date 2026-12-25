@@ -22,19 +22,19 @@
 .next { display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 20px; border-radius: 24px; font-size: 13px; }
 .top .going { font-variant-numeric: tabular-nums; }
 
-/* What it is made of */
-.film-media .films { flex: none; max-height: 132px; overflow: auto; }
+/* The films there are */
 .film-media .films li { display: flex; align-items: center; gap: 4px; }
 .film-media .films .row { min-height: 32px; padding: 3px 8px; }
 /* Beside it: under it the list would cut it off. */
 .film-media .films .tip { top: 0; right: calc(100% + 6px); }
-.made { display: flex; flex-direction: column; gap: 16px; padding: 16px 4px 8px; border-top: 1px solid var(--line); }
+
+/* What one is made of */
+.made { display: flex; flex-direction: column; gap: 18px; }
 .made .field > .title span { font-size: 12px; text-align: end; text-wrap: balance; }
 .made .field > .title b { flex: none; }
 .made .field > .title .link { color: var(--ink); }
 .made .row.still { padding: 0; }
-.made .choices { max-height: 236px; overflow: auto; margin: 0 -4px; }
-.library .lists .made .hint { padding: 0; }
+.made .choices { display: flex; flex-direction: column; gap: 4px; max-height: 280px; overflow: auto; margin: 0 -8px; }
 .made .file { display: flex; align-items: center; gap: 8px; height: 32px; margin: 0 -8px 0 0; font-size: 13px; }
 .made .file > svg { color: var(--dim); }
 .made .file > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

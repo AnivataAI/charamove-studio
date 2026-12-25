@@ -1,5 +1,5 @@
-// What only an action has (document.ts): the ready ones to begin from, at the left, and how it ends,
-// how long and how large it is, at the right. What a game gets of it is asked for by ExportDialog.tsx.
+// What only an action has (document.ts): the ready ones to begin from, and how it ends, how long and
+// how large it is. What a game gets of it is asked for by ExportDialog.tsx.
 
 import type { Bench } from './bench'
 import type { Step } from './commands'

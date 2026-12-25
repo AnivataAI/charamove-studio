@@ -1,5 +1,5 @@
-// What there is to change: of the segment chosen; with none chosen, moves to add and the picture's
-// own settings.
+// What there is to change: of the segment chosen; with none chosen, what the film is made of, moves to
+// add and the picture's own settings.
 
 import type { ReactNode } from 'react'
 import type { IconName } from '../Icon'
@@ -7,7 +7,7 @@ import type { Bench, BenchState } from './bench'
 import type { Step } from './commands'
 import type { BeatFix } from './pulse'
 import type { Ease, Film, Part, Segment, Side } from './document'
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Button, Field, IconButton, NumberInput, Segments, Slider } from '../controls'
 import { copy } from '../copy'
 import { Icon } from '../Icon'
@@ -37,11 +37,17 @@ const AROUND = ['up-left', 'up', 'up-right', 'turn-left', '', 'turn-right', 'dow
 
 const nameOf = (part: string | undefined, kind: string) => (part === 'light' && kind !== 'wind' ? copy.lights[kind as (typeof LIGHTS)[number]] ?? kind : kindName(kind, part))
 
-export function Inspector({ bench, state, film, chosen, onChoose, onCaptions, onAddCaption, onShots, onFitLine, onError }: {
+type Tab = 'ready' | 'source' | 'moves' | 'shots' | 'captions' | 'picture'
+
+export function Inspector({ bench, state, film, chosen, ready, source, onChoose, onCaptions, onAddCaption, onShots, onFitLine, onError }: {
   bench: Bench
   state: BenchState
   film: Film
   chosen: Segment | null
+  /** The ready actions to begin from. */
+  ready: ReactNode
+  /** What the film is made of; `last` is the segment that was chosen last. */
+  source: (last: string | null) => ReactNode
   onChoose: (id: string | null) => void
   /** Has the captions made by the words and the voice. */
   onCaptions: () => void
@@ -60,8 +66,12 @@ export function Inspector({ bench, state, film, chosen, onChoose, onCaptions, on
       return []
     }
   }
-  const [tab, setTab] = useState<'moves' | 'shots' | 'captions' | 'picture'>('moves')
-  const shown = film.action && tab !== 'picture' ? 'moves' : tab
+  const [tab, setTab] = useState<Tab>('source')
+  const last = useRef<string | null>(null)
+  if (chosen) last.current = chosen.id
+  // An action has her alone: she is with its picture.
+  const tabs: readonly Tab[] = !film.action ? ['source', 'moves', 'shots', 'captions', 'picture'] : film.action.lines ? ['source', 'moves', 'picture'] : ['ready', 'moves', 'picture']
+  const shown = tabs.includes(tab) ? tab : tabs[0]
   return (
     <aside className="panel film-panel" aria-label={chosen ? words.segment : words.panel}>
       {chosen && film.action?.lines && chosen.row === 'sound'
@@ -70,8 +80,20 @@ export function Inspector({ bench, state, film, chosen, onChoose, onCaptions, on
         ? <Chosen key={chosen.id} bench={bench} state={state} film={film} segment={chosen} act={act} onChoose={onChoose} onError={onError} />
         : (
             <div className="panel-body">
-              <Segments name={words.panel} value={shown} choices={[{ value: 'moves', name: words.moves }, ...(film.action ? [] : [{ value: 'shots' as const, name: words.shots }, { value: 'captions' as const, name: words.captions }]), { value: 'picture', name: words.film }]} onPick={setTab} />
-              {shown === 'moves' ? <Moves bench={bench} state={state} film={film} act={act} onChoose={onChoose} /> : shown === 'shots' ? <ShotList bench={bench} state={state} film={film} act={act} onChoose={onChoose} onMake={onShots} /> : shown === 'captions' ? <CaptionList bench={bench} state={state} film={film} act={act} onChoose={onChoose} onMake={onCaptions} onAdd={onAddCaption} /> : film.action ? <ActionSettings bench={bench} film={film} act={act} /> : <Picture film={film} act={act} />}
+              <Segments name={words.panel} value={shown} choices={tabs.map(value => ({ value, name: words.tabs[value] }))} onPick={setTab} />
+              {shown === 'ready' && ready}
+              {shown === 'source' && source(last.current)}
+              {shown === 'moves' && <Moves bench={bench} state={state} film={film} act={act} onChoose={onChoose} />}
+              {shown === 'shots' && <ShotList bench={bench} state={state} film={film} act={act} onChoose={onChoose} onMake={onShots} />}
+              {shown === 'captions' && <CaptionList bench={bench} state={state} film={film} act={act} onChoose={onChoose} onMake={onCaptions} onAdd={onAddCaption} />}
+              {shown === 'picture' && (film.action
+                ? (
+                    <>
+                      {!film.action.lines && source(null)}
+                      <ActionSettings bench={bench} film={film} act={act} />
+                    </>
+                  )
+                : <Picture film={film} act={act} />)}
             </div>
           )}
     </aside>
