@@ -85,11 +85,15 @@ export const IDLE = readyAction('idle')!
 /** One with nothing in it yet: she breathes and blinks. */
 export const BLANK: ReadyAction = { clip: 'action', group: 'idle', loop: true, seconds: BREATH, segments: [] }
 
-/** `ready` as an action of its own, of the same figure as `film`, seen as she is there and as often a second. */
-export function likeThat(film: Film, { clip, loop, seconds, segments }: ReadyAction): Film {
-  const like = { ...film, seconds, segments: [], mouthShift: undefined, action: { clip, loop } }
-  return done(wrongAction(like) ? { ...like, frame: { ...film.frame, fps: 30 } } : like, segments.map(segment => ({ do: 'add', segment })), 'auto')
+/** `action` with her seen as she is in `film`, and as often a second; where a loop of it does not come out whole at that, 30 times. */
+export function seenAs(film: Film, action: Film): Film {
+  const like = { ...action, figure: film.figure, stand: film.stand, frame: film.frame }
+  return wrongAction(like) ? { ...like, frame: { ...film.frame, fps: 30 } } : like
 }
+
+/** `ready` as an action of its own, of the same figure as `film` and seen as she is there. */
+export const likeThat = (film: Film, { clip, loop, seconds, segments }: ReadyAction): Film =>
+  done(seenAs(film, { ...film, seconds, segments: [], mouthShift: undefined, action: { clip, loop } }), segments.map(segment => ({ do: 'add', segment })), 'auto')
 
 /** How wide an action's pictures can be, pixels. */
 export const WIDTHS = [256, 512, 768, 1024] as const

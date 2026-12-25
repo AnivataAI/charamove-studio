@@ -21,7 +21,7 @@ import { exportFilm } from './exportFilm.ts'
 import { exportFrames } from './exportFrames.ts'
 import { exportSheet } from './exportSheet.ts'
 import { loops, once } from './loop.ts'
-import { frameOf, likeThat, readyAction, WHOLE } from './readyActions.ts'
+import { frameOf, likeThat, readyAction, seenAs, WHOLE } from './readyActions.ts'
 import { endOf, LONGEST, newFilm, readFilm } from './document.ts'
 import { FigureRun } from './figureRun.ts'
 import { FilmStore } from './filmStore.ts'
@@ -711,8 +711,8 @@ export class Bench {
     return all.filter((_, index) => read[index]?.film.figure?.key === film?.figure?.key)
   }
 
-  /** The actions that `film` names to go with it, as large as it is and with her where she is in it. */
-  private async besides(film: Film): Promise<Film[]> {
+  /** The actions that `film` names to go with it, with her seen as she is in it. One that is gone, is of another figure or cannot be read whole is an error. */
+  async besides(film: Film): Promise<Film[]> {
     const all: Film[] = []
     for (const name of film.action!.with ?? []) {
       const ready = readyAction(name)
@@ -722,9 +722,8 @@ export class Bench {
       }
       if (name === film.id) continue
       const own = await this.host.readFilm(name).then(readFilm).catch(() => null)
-      if (!own?.film.action) throw new Error('action-lost')
-      const { width, height } = film.frame
-      all.push({ ...own.film, figure: film.figure, stand: film.stand, frame: { ...own.film.frame, width, height } })
+      if (!own?.film.action || own.lost > 0 || own.film.figure?.key !== film.figure?.key) throw new Error('action-lost')
+      all.push(seenAs(film, own.film))
     }
     return all
   }

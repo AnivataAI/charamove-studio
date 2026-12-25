@@ -67,7 +67,7 @@ const REASONS: Record<string, [string, string]> = {
   'media-kind': ['bad_value', 'Not a kind of file that is taken. Sounds: wav, mp3, m4a, aac, flac, ogg, opus. Pictures: png, jpg, webp. Videos: mp4, mov, m4v, webm, mkv.'],
   'media-large': ['bad_value', 'The file is larger than 1 GB.'],
   'media-lost': ['cannot_do', 'A sound, picture or video on the timeline cannot be read (get_project: missing). Put it in again or take its segment away.'],
-  'action-lost': ['not_found', 'action.with names something that is neither a ready action nor one of the user’s own (get_project: films with action). Set it again.'],
+  'action-lost': ['not_found', 'action.with names something that is neither a ready action nor one of the user’s own actions of this same figure that can be read whole. Set it again.'],
   'sheet-full': ['cannot_do', 'These are too many frames for one picture. Set a lower frame.fps or fewer seconds.'],
   'too-long': ['bad_value', 'The sound is longer than 20 minutes, the longest a film can be.'],
   'not-a-film': ['cannot_do', 'This film cannot be read.'],

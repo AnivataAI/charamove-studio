@@ -40,7 +40,7 @@ export async function exportSheet({ host, films, run, dir, name, signal, onProgr
   let past = 0
   /** Draws each frame of `film` that `wanted` says as large as `size`, in order. */
   const draw = async (film: Film, size: Size, wanted: (index: number) => boolean, seen: (context: CanvasRenderingContext2D, index: number) => void | Promise<void>) => {
-    const { context } = canvasOf(size)
+    const { canvas, context } = canvasOf(size)
     run.fit(film.stand.size * size.height)
     run.setFilm(film)
     await run.shade(film)
@@ -58,6 +58,7 @@ export async function exportSheet({ host, films, run, dir, name, signal, onProgr
       past += 1
       if (past % 5 === 0) onProgress(past / all)
     }
+    canvas.width = 0
   }
   const session = await host.beginBundleFrames(dir)
   try {
@@ -94,6 +95,8 @@ export async function exportSheet({ host, films, run, dir, name, signal, onProgr
         onto.drawImage(from, box.x, box.y, box.width, box.height, to.x, to.y, box.width, box.height)
       })
       const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'))
+      // So large, it is given back at once.
+      canvas.width = 0
       if (!blob) throw new Error('the picture could not be made')
       check()
       await host.writeBundleFrameFile(session, `${sheet.clip}.png`, new Uint8Array(await blob.arrayBuffer()))

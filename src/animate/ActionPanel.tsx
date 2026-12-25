@@ -130,16 +130,26 @@ export function ActionSettings({ bench, film, act }: { bench: Bench, film: Film,
   const canvas = bench.state.her?.run.size ?? frame
   const [picking, setPicking] = useState(false)
   const names = action.with ?? []
+  /** The most frames that one of those to go with it has. */
+  const [longest, setLongest] = useState(0)
+  useEffect(() => {
+    let here = true
+    // One that is gone is told of by the export.
+    void bench.besides(film).then(all => { if (here) setLongest(Math.max(0, ...all.map(framesOf))) }, () => { if (here) setLongest(0) })
+    return () => { here = false }
+  }, [bench, film.id, film.action!.with, film.frame.fps])
   /** About how wide they would be on a sheet. */
-  const wide = useMemo(() => {
-    if (!film.action!.sheet) return film.frame.width
-    const box = bench.room(film)
-    const others = (film.action!.with ?? []).flatMap(name => readyAction(name) ?? [])
-    return fitting(film.frame, [framesOf(film), ...others.map(({ seconds }) => Math.round(seconds * film.frame.fps))].map(count => ({ count, box }))).width
-  }, [bench, film, bench.state.her])
+  const wide = useMemo(
+    () => (film.action!.sheet ? fitting(film.frame, [{ count: Math.max(framesOf(film), longest), box: bench.room(film) }]).width : film.frame.width),
+    [bench, film, longest, bench.state.her],
+  )
+  /** How often a second it was before it was made a sheet, and what that made of it. */
+  const before = useRef<{ id: string, fps: number, made: number } | null>(null)
   const writeAs = (sheet: boolean) => {
     if (sheet === (action.sheet ?? false)) return
-    const fps = sheet ? rateFor(bench.room(film), film.seconds, RATES, frame.fps) : frame.fps
+    const was = before.current
+    const fps = sheet ? rateFor(bench.room(film), film.seconds, RATES, frame.fps) : was?.id === film.id && was.made === frame.fps ? was.fps : frame.fps
+    before.current = sheet ? { id: film.id, fps: frame.fps, made: fps } : null
     set({ action: { ...action, sheet }, ...(fps === frame.fps ? {} : { frame: { ...frame, fps } }) }, 'sheet')
   }
   return (
@@ -150,7 +160,7 @@ export function ActionSettings({ bench, film, act }: { bench: Bench, film: Film,
       </Field>
       {action.sheet && (
         <Field name={words.along} aside={<button type="button" className="link" onClick={() => setPicking(true)}>{words.pickActions}</button>}>
-          <p className="hint">{names.length === 0 ? words.alone : names.map(name => { const ready = readyAction(name); return ready ? readyNameOf(ready) : bench.state.films.find(({ id }) => id === name)?.name ?? name }).join(words.comma)}</p>
+          <p className="hint">{names.length === 0 ? words.alone : names.map(name => { const ready = readyAction(name); return ready ? readyNameOf(ready) : bench.state.films.find(({ id }) => id === name)?.name ?? words.gone }).join(words.comma)}</p>
           {picking && <Along bench={bench} film={film} onSet={names => set({ action: { ...action, with: names } }, 'with')} onClose={() => setPicking(false)} />}
         </Field>
       )}

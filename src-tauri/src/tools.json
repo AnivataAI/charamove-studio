@@ -277,7 +277,7 @@
                         "clip": { "type": "string", "maxLength": 64, "description": "What the game calls it: a-z, 0-9 and -." },
                         "loop": { "type": "boolean", "description": "It goes round and round. seconds must then be whole breaths: 3.4, 6.8, 10.2..." },
                         "sheet": { "type": "boolean", "description": "It is exported as a sprite sheet: one PNG with all frames, 4096 a side at most, a JSON (Aseprite's fields, for Phaser and PixiJS too) and a Godot SpriteFrames. Otherwise as a PNG for each frame. A sheet wants few frames: 10 a second for one that is idle, 20 for one that talks." },
-                        "with": { "type": "array", "maxItems": 60, "uniqueItems": true, "items": { "type": "string", "maxLength": 64 }, "description": "With sheet: which other actions go in the same export, of the same size and with her in the same place, so that a game can go from one to the other: names of ready ones (idle-smile, talk, blink...) and ids of the user's own. Replaces those there were." }
+                        "with": { "type": "array", "maxItems": 60, "uniqueItems": true, "items": { "type": "string", "maxLength": 64 }, "description": "With sheet: which other actions go in the same export, of the same size and with her in the same place, so that a game can go from one to the other: names of ready ones (idle-smile, talk, blink...) and ids of the user's own of the same figure. All are written at this one's frame.fps. Replaces those there were." }
                       },
                       "additionalProperties": false
                     },
