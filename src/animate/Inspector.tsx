@@ -21,10 +21,9 @@ import { endOf, KINDS, PARTS, SHORTEST } from './document'
 import { MOUTH_SHAPES } from './mouthShapes'
 import { MoveIcon } from './MoveIcon'
 import { loops } from './loop'
-import { roomFor } from './room'
 import { ARM_TIME, fadesOf, swings } from './sample'
 import { Seconds } from './Seconds'
-import { besideShot } from './shots'
+import { around } from './shots'
 
 export const PART_ICONS: Record<Part, IconName> = { head: 'head', body: 'body', face: 'face', gaze: 'gaze', gesture: 'hand', light: 'light' }
 const SIZES: Record<string, IconName> = { '1920x1080': 'wide', '1080x1920': 'tall', '1080x1080': 'square' }
@@ -127,7 +126,7 @@ function Chosen({ bench, state, film, segment, act, onChoose }: { bench: Bench, 
   const set = (change: Partial<Omit<Segment, 'id' | 'source'>>, name: string) => {
     const next = { ...segment, ...change }
     const key = `${segment.id} ${name}`
-    act([{ do: 'change', id: segment.id, set: change }, ...('start' in change || 'duration' in change ? [...roomFor(bench.from(key), next), ...besideShot(bench.from(key), bench.from(key).segments.find(({ id }) => id === segment.id) ?? segment, next)] : [])], 'change', key)
+    act([{ do: 'change', id: segment.id, set: change }, ...('start' in change || 'duration' in change ? around(bench.from(key), bench.from(key).segments.find(({ id }) => id === segment.id) ?? segment, next) : [])], 'change', key)
     // What was changed is looked at, where it is now.
     const now = bench.film?.segments.find(({ id }) => id === segment.id)
     if (bench.film !== film && now && row !== 'sound' && row !== 'backdrop' && !state.playing && (bench.time < now.start || bench.time >= endOf(now))) bench.seek(Math.min(film.seconds, seenAt(now)))
@@ -148,7 +147,7 @@ function Chosen({ bench, state, film, segment, act, onChoose }: { bench: Bench, 
   }, [bench])
   const split = useSyncExternalStore(watch, () => bench.time > segment.start + SHORTEST && bench.time < endOf(segment) - SHORTEST)
   const drop = () => {
-    act([{ do: 'remove', id: segment.id }, ...besideShot(film, segment, null)], 'remove')
+    act([{ do: 'remove', id: segment.id }, ...around(film, segment, null)], 'remove')
     onChoose(null)
   }
   const percent = (value: number) => Math.round(value * 100)

@@ -16,9 +16,9 @@ import { shotAt } from './camera'
 import { shotName, ShotIcon } from './CameraPanel'
 import { PART_ICONS } from './Inspector'
 import { MoveIcon } from './MoveIcon'
-import { caught, roomFor } from './room'
+import { caught } from './room'
 import { peakOf } from './sample'
-import { besideShot } from './shots'
+import { around } from './shots'
 import { loudness } from './waveform'
 
 /** Beside the rows: their names. */
@@ -246,7 +246,7 @@ export function Timeline({ bench, state, film, chosen, onChoose, onError, empty 
     if (!drag?.moved) return
     const { start, duration, into, peak } = drag.now
     try {
-      bench.perform([{ do: 'change', id: drag.id, set: { start, duration, ...(into === undefined ? {} : { into }), ...(peak === undefined ? {} : { peak }) } }, ...roomFor(film, drag.now), ...besideShot(film, drag.was, drag.now)], 'move')
+      bench.perform([{ do: 'change', id: drag.id, set: { start, duration, ...(into === undefined ? {} : { into }), ...(peak === undefined ? {} : { peak }) } }, ...around(film, drag.was, drag.now)], 'move')
     } catch (error) {
       onError(error)
     }

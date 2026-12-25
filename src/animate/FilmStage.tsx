@@ -119,7 +119,7 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
     const shot = run && !read ? shotAt(film, bench.time) : null
     if (run && !read && chosen?.row === 'camera' && chosen.id !== shot?.id) return bench.seek(seenAt(chosen))
     const base = shot && aimOf(film, run!, shot)
-    const aimed = base && base.width < film.frame.width * 0.98 ? { shot, run: run!, base } : null
+    const aimed = base && base.width < film.frame.width * 0.98 ? { shot, run: run!, less: shot.move === 'in' || shot.move === 'out' ? 1 : view.width / base.width } : null
     /** How much of the frame is seen: she is as much slower under the pointer. */
     const less = view.width / film.frame.width
     if (read) {
@@ -141,7 +141,7 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
       if (Math.hypot(event.clientX - from.x, event.clientY - from.y) < 3) return
       try {
         if (read) bench.perform([{ do: 'film', set: { captions: movedTo(film, film.captions!, laid, { x: by.x * film.frame.width, y: by.y * film.frame.height }) } }], 'caption', { key })
-        else if (aimed) bench.perform([{ do: 'change', id: aimed.shot.id, set: aimedBy(film, aimed.run, aimed.shot, { x: -by.x * view.width / aimed.base.width, y: -by.y * view.height / aimed.base.height }) }], 'shot', { key })
+        else if (aimed) bench.perform([{ do: 'change', id: aimed.shot.id, set: aimedBy(film, aimed.run, aimed.shot, { x: -by.x * aimed.less, y: -by.y * aimed.less }) }], 'shot', { key })
         else bench.perform([{ do: 'film', set: { stand: { ...from.stand, x: round(Math.max(-0.5, Math.min(1.5, from.stand.x + by.x * less))), y: round(Math.max(0.2, Math.min(2.5, from.stand.y + by.y * less))) } } }], 'film', { key })
       } catch (error) {
         onError(error)

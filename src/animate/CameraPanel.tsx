@@ -10,7 +10,7 @@ import { useMemo } from 'react'
 import { Button, Field, Segments, Slider } from '../controls'
 import { Drawing } from '../Icon'
 import { seenAt } from './adding'
-import { aimedBy, aimOf, enlarged, framingsOf, NEAREST, shotsOf, SOFT } from './camera'
+import { aimedBy, aimOf, enlarged, framingsOf, NEAREST, shotAt, shotsOf, SOFT } from './camera'
 import { clock, words } from './copy'
 import { FRAMINGS, MOVES } from './document'
 import { MoveIcon } from './MoveIcon'
@@ -59,7 +59,9 @@ export function ShotList({ bench, state, film, act, onChoose, onMake }: { bench:
   /** With something said, its pauses are where another shot may come. */
   const said = film.words !== undefined || film.segments.some(({ kind }) => kind === 'voice')
   const here = (kind: Framing) => {
-    const [id] = act(shotHere(film, kind, bench.time), 'shot').filter(id => bench.film!.segments.some(each => each.id === id && each.kind === kind && each.row === 'camera'))
+    const steps = shotHere(film, kind, bench.time)
+    // It is that already.
+    const [id] = steps.length === 0 ? [shotAt(film, bench.time)?.id] : act(steps, 'shot').filter(id => bench.film!.segments.some(each => each.id === id && each.kind === kind && each.row === 'camera'))
     if (id) onChoose(id)
   }
   return (

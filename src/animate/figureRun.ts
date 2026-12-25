@@ -78,9 +78,11 @@ export class FigureRun {
   static async make(manifest: Record<string, unknown>, atlasUrl: string, height?: number): Promise<FigureRun> {
     const run = new FigureRun(manifest, atlasUrl)
     try {
-      run.fit(height ?? run.size.height)
+      // Where her face goes is the same however small she is drawn.
+      run.fit(64)
       await run.player.loadAtlas(atlasUrl)
       run.leans = run.measure()
+      run.fit(height ?? run.size.height)
       return run
     } catch (error) {
       run.dispose()

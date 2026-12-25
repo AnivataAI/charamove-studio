@@ -46,13 +46,31 @@ export function faceIn(film: Pick<Film, 'frame' | 'stand'>, { size, face }: Draw
   return { x: place.x + face.x * scale, y: place.y + face.y * scale, width: face.width * scale, height: face.height * scale }
 }
 
+/** How she leans is worked out so often (s), and once; between it goes straight. */
+const EACH = 0.05
+const leant = new WeakMap<Film, Map<number, readonly number[]>>()
+function leanAt(film: Film, time: number): readonly number[] {
+  let known = leant.get(film)
+  if (!known) leant.set(film, known = new Map())
+  const at = Math.max(0, time) / EACH
+  const [a, b] = [Math.floor(at), Math.floor(at) + 1].map((index) => {
+    let values = known.get(index)
+    if (!values) {
+      const { driver } = momentOf(film, index * EACH)
+      known.set(index, values = LEANS.map(name => driver[name] ?? 0))
+    }
+    return values
+  })
+  return a.map((value, index) => value + (b[index] - value) * (at - Math.floor(at)))
+}
+
 /** How far her face is carried at `time`, in the frame's pixels, by what she is set to. */
 export function carriedAt(film: Film, time: number, { size, leans = {} }: Drawn): Point {
-  const { driver } = momentOf(film, Math.max(0, time))
+  const lean = leanAt(film, time)
   const scale = film.stand.size * film.frame.height / size.height
   const by = { x: 0, y: 0 }
-  for (const name of LEANS) {
-    const [value, ways] = [driver[name] ?? 0, leans[name]]
+  for (const [index, name] of LEANS.entries()) {
+    const [value, ways] = [lean[index], leans[name]]
     const way = ways?.[value < 0 ? 0 : 1]
     if (!way) continue
     by.x += Math.abs(value) * way.x * scale
@@ -157,6 +175,7 @@ function during(film: Film, her: Drawn, shot: Segment, share: number): Box {
   return boxAt(film, zoom, { x: at.x + by.x * (1 - 1 / zoom), y: at.y + by.y * (1 - 1 / zoom) })
 }
 
+/** What it is of by its own move alone. */
 function moved(film: Pick<Film, 'frame' | 'stand'>, her: Drawn, shot: Segment, share: number): Box {
   const box = aimOf(film, her, shot)
   const { move, amount } = shot
@@ -167,7 +186,8 @@ function moved(film: Pick<Film, 'frame' | 'stand'>, her: Drawn, shot: Segment, s
   if (aside) {
     // There must be room beside it.
     const zoom = Math.max(width / box.width, 1 + ASIDE * amount)
-    const at = middle(box)
+    // Across the whole it goes from side to side, wherever in it she stands.
+    const at = middle(aimOf(film, shot.kind === 'whole' ? { ...her, face: null } : her, { ...shot, zoom: (shot.zoom ?? 1) * zoom * box.width / width }))
     const by = ASIDE * amount * (gone - 0.5)
     return boxAt(film, zoom, { x: at.x + aside[0] * by * width / zoom, y: at.y + aside[1] * by * film.frame.height / zoom })
   }
@@ -196,25 +216,44 @@ export function shotsOf({ segments }: Pick<Film, 'segments'>): readonly Segment[
   return shots
 }
 
-/** The shot at `time`: of two at once the later. */
-export function shotAt(film: Pick<Film, 'segments'>, time: number): Segment | null {
-  return shotsOf(film).findLast(shot => shot.start <= time && time < endOf(shot)) ?? null
+/** The shot at `time`: of two at once the later. Times are kept to the thousandth, so one goes on for that much; the film's end is seen by its last. */
+export function shotAt(film: Pick<Film, 'segments' | 'seconds'>, time: number): Segment | null {
+  const at = Math.min(time, film.seconds - 0.001)
+  return shotsOf(film).findLast(shot => shot.start <= at && at < endOf(shot) + 0.002) ?? null
+}
+
+/** What to set of the halves of a shot cut in two, `share` of it over: what was seen there still is, and the second does not come over again. */
+export function halvesOf({ move, amount, zoom = 1, x = 0, y = 0, ease, kind }: Segment, share: number): [Partial<Segment>, Partial<Segment>] {
+  if (!move || amount === 0) return [{}, { fadeIn: undefined }]
+  const gone = soft(share, ease)
+  const aside = ASIDES[move]
+  if (aside) {
+    const by = ASIDE * amount
+    // The whole is seen a little nearer to have room beside it.
+    const near = kind === 'whole' ? { zoom: thousandths(Math.max(zoom, 1 + by)) } : {}
+    const to = (at: number) => ({ ...near, x: thousandths(x + aside[0] * by * at), y: thousandths(y + aside[1] * by * at) })
+    return [{ ...to((gone - 1) / 2), amount: thousandths(amount * gone) }, { ...to(gone / 2), amount: thousandths(amount * (1 - gone)), fadeIn: undefined }]
+  }
+  const all = 1 + IN * amount
+  const far = (part: number) => thousandths((all ** part - 1) / IN)
+  const nearer = (part: number) => ({ zoom: thousandths(zoom * all ** part) })
+  return move === 'in' ? [{ amount: far(gone) }, { ...nearer(gone), amount: far(1 - gone), fadeIn: undefined }] : [{ ...nearer(1 - gone), amount: far(gone) }, { amount: far(1 - gone), fadeIn: undefined }]
 }
 
 /** How long a shot takes to come over from what was seen before: 0 for a cut. */
 export const comingOf = ({ start, duration, fadeIn = 0 }: Segment) => (start < 0.001 ? 0 : Math.min(fadeIn, duration))
 
 /** What is seen right before `shot`. */
-function beforeIt(film: Film, her: Drawn, shot: Segment): Box {
+function beforeIt(film: Film, her: Drawn, shot: Segment, seen = during): Box {
   const last = shotsOf(film).findLast(each => each !== shot && each.start < shot.start && endOf(each) >= shot.start - 0.002)
-  return last ? during(film, her, last, (shot.start - last.start) / last.duration) : wholeOf(film)
+  return last ? seen(film, her, last, (shot.start - last.start) / last.duration) : wholeOf(film)
 }
 
 /** What of the picture is seen at `time`, in the frame's pixels. Without her there is nothing to be near to. */
 export function viewAt(film: Film, time: number, her: Drawn | null): Box {
   const shot = her && shotAt(film, time)
   if (!shot) return wholeOf(film)
-  const now = during(film, her, shot, (time - shot.start) / shot.duration)
+  const now = during(film, her, shot, bounded((time - shot.start) / shot.duration, 0, 1))
   const coming = comingOf(shot)
   const since = time - shot.start
   return since < coming ? between(film, beforeIt(film, her, shot), now, soft(since / coming, shot.ease)) : now
@@ -224,7 +263,8 @@ export function viewAt(film: Film, time: number, her: Drawn | null): Box {
 export function nearestIn(film: Film, time: number, her: Drawn): number {
   const shot = shotAt(film, time)
   if (!shot) return 1
-  const seen = [during(film, her, shot, 0), during(film, her, shot, 1), ...(comingOf(shot) > 0 ? [beforeIt(film, her, shot)] : [])]
+  // Going after her moves it, and makes it no nearer.
+  const seen = [moved(film, her, shot, 0), moved(film, her, shot, 1), ...(comingOf(shot) > 0 ? [beforeIt(film, her, shot, moved)] : [])]
   return film.frame.width / Math.min(...seen.map(({ width }) => width))
 }
 
@@ -232,6 +272,6 @@ export function nearestIn(film: Film, time: number, her: Drawn): number {
 export const highAt = (film: Film, time: number, her: Drawn, height: number) => film.stand.size * height * nearestIn(film, time, her)
 
 /** How many times larger than she was drawn she is seen in `shot`, exported: well over 1 she is soft. */
-export const enlarged = (film: Film, shot: Segment, her: Drawn) => film.stand.size * film.frame.height / her.size.height * film.frame.width / Math.min(during(film, her, shot, 0).width, during(film, her, shot, 1).width)
+export const enlarged = (film: Film, shot: Segment, her: Drawn) => film.stand.size * film.frame.height / her.size.height * film.frame.width / Math.min(moved(film, her, shot, 0).width, moved(film, her, shot, 1).width)
 /** From here on it is seen. */
 export const SOFT = 1.6

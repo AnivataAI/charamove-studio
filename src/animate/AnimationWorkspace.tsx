@@ -30,8 +30,7 @@ import { FilmStage } from './FilmStage'
 import { Inspector } from './Inspector'
 import { Figures, MediaPanel, untitled } from './MediaPanel'
 import { BLANK, IDLE } from './readyActions'
-import { roomFor } from './room'
-import { besideShot } from './shots'
+import { around } from './shots'
 import { Timeline } from './Timeline'
 import './animate.css'
 
@@ -256,7 +255,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
   }
   const drop = () => {
     if (!segment) return
-    act(() => bench.perform([{ do: 'remove', id: segment.id }, ...besideShot(film!, segment, null)], 'remove'))
+    act(() => bench.perform([{ do: 'remove', id: segment.id }, ...around(film!, segment, null)], 'remove'))
     setChosen(null)
   }
   const play = () => { if (state.playing) bench.pause(); else bench.play().catch(fail) }
@@ -290,7 +289,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
         if (!segment) return bench.seek(Math.round((bench.time + step) * film.frame.fps) / film.frame.fps), true
         const start = Math.max(0, segment.start + step)
         const key = `nudge ${segment.id}`
-        return act(() => bench.perform([{ do: 'change', id: segment.id, set: { start } }, ...roomFor(bench.from(key), { ...segment, start })], 'move', { key })), true
+        return act(() => bench.perform([{ do: 'change', id: segment.id, set: { start } }, ...around(bench.from(key), bench.from(key).segments.find(({ id }) => id === segment.id) ?? segment, { ...segment, start })], 'move', { key })), true
       }
       default: return false
     }

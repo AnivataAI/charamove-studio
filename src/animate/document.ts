@@ -165,8 +165,8 @@ export interface Film {
   mouthShift?: number
   action?: Action
   captions?: Captions
-  /** All shots were taken out: none is made by itself any more. */
-  noShots?: true
+  /** True once all shots were taken out: none is made by itself any more. A film drafted before there were any says nothing. */
+  noShots?: boolean
   segments: Segment[]
 }
 
@@ -306,7 +306,7 @@ export function readFilm(value: unknown): { film: Film, lost: number } | null {
     action: actionOf(value.action),
     draft: isObject(value.draft) && within(value.draft.lively, 0, 2) && Number.isInteger(value.draft.take) ? value.draft as Film['draft'] : undefined,
     captions: captionsIn(value.captions, frame),
-    noShots: value.noShots === true || undefined,
+    noShots: typeof value.noShots === 'boolean' ? value.noShots : undefined,
     segments: [],
   }
   // As good as it can be made: a loop whose ends do not meet is none.
@@ -319,12 +319,11 @@ export function readFilm(value: unknown): { film: Film, lost: number } | null {
     film.segments.push(each)
   }
   // One made before there were captions does without until they are asked for.
-  const drafted = !film.action && film.segments.some(({ source, row }) => source === 'auto' && (row === 'her' || row === 'mouth'))
-  if (!film.captions && drafted && film.words) film.captions = { ...usualCaptions(film.frame), out: true }
+  const auto = film.action ? [] : film.segments.filter(({ source }) => source === 'auto')
+  if (!film.captions && film.words && auto.some(({ row }) => row !== 'caption' && row !== 'camera')) film.captions = { ...usualCaptions(film.frame), out: true }
   // So it is with shots.
-  const shots = film.segments.some(({ row }) => row === 'camera')
-  if (shots) delete film.noShots
-  else if (drafted && film.version < versionFor('camera')) film.noShots = true
+  if (film.segments.some(({ row }) => row === 'camera')) film.noShots = false
+  else if (film.noShots === undefined && auto.some(({ row }) => row === 'her')) film.noShots = true
   withLook(film)
   return { film, lost: value.segments.length - film.segments.length }
 }

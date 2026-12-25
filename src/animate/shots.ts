@@ -8,6 +8,7 @@ import type { Film, Segment } from './document.ts'
 import type { Framing } from './camera.ts'
 import { shotsOf } from './camera.ts'
 import { endOf, FRAMINGS, SHORTEST } from './document.ts'
+import { roomFor } from './room.ts'
 import { chances } from './sample.ts'
 
 /** A shot lasts so long (s) at least, before another may come: from, to; and there is so much left for the last. */
@@ -123,37 +124,65 @@ export function shotHere(film: Pick<Film, 'segments' | 'seconds'>, kind: Framing
   const shots = shotsOf(film)
   const now = Math.max(0, Math.min(time, film.seconds - 0.5))
   const there = shots.findLast(shot => shot.start <= now + 0.05 && endOf(shot) > now + 0.05)
+  if (there?.kind === kind) return []
   // At its beginning it is that shot that is meant.
   if (there && now - there.start < 0.1) return [{ do: 'change', id: there.id, set: { kind, zoom: undefined, x: undefined, y: undefined } }]
   const next = shots.find(({ start }) => start > now + 0.05)
   const end = there ? endOf(there) : next?.start ?? film.seconds
   return [
-    ...(there ? [{ do: 'change' as const, id: there.id, set: { duration: now - there.start, locked: there.locked ?? false } }] : []),
+    ...(there ? [{ do: 'change' as const, id: there.id, set: { duration: now - there.start }, beside: true as const }] : []),
     { do: 'add', segment: { row: 'camera', kind, start: now, duration: Math.max(SHORTEST, Math.min(end, next?.start ?? end) - now) } },
   ]
 }
 
-const touches = (a: number, b: number) => Math.abs(a - b) < 0.02
+/** So short (s) is no hole, but what is left of rounding. */
+const HAIR = 0.0015
+/** What is left empty where one was moved from a side of the film, shorter than this, is not meant. */
+const SLIP = 1
 
-/** What becomes of the shots beside `was` once it is `now`: where two met they still do. */
-export function besideShot(film: Pick<Film, 'segments'>, was: Segment, now: Segment | null): Step[] {
-  if (was.row !== 'camera') return []
-  const others = shotsOf(film).filter(({ id }) => id !== was.id)
-  const before = others.findLast(shot => shot.start < was.start && touches(endOf(shot), was.start))
-  const after = others.find(shot => touches(shot.start, endOf(was)))
-  const steps: Step[] = []
-  const set = (shot: Segment, start: number, end: number) => {
-    if (end - start >= SHORTEST) steps.push({ do: 'change', id: shot.id, set: { start, duration: end - start, locked: shot.locked ?? false } })
+/**
+ * What becomes of the other shots once `was` is `now`, or is gone: they make room, and where there was a shot there is
+ * still one. They stay whose they were.
+ */
+function besideShot(film: Pick<Film, 'segments'>, was: Segment, now: Segment | null): Step[] {
+  const all = shotsOf(film)
+  const others = all.filter(({ id }) => id !== was.id).map(shot => ({ shot, start: shot.start, end: endOf(shot) }))
+  const own = now && { start: now.start, end: endOf(now) }
+  if (own) for (const other of others) {
+    if (other.start >= own.end - HAIR || other.end <= own.start + HAIR) continue
+    if (own.start - other.start >= Math.max(SHORTEST, other.end - own.end)) other.end = own.start
+    else other.start = own.end
   }
-  if (!now) {
-    // Taken away, the one before it goes on.
-    if (before) set(before, before.start, endOf(was))
-    else if (after) set(after, was.start, endOf(after))
-    return steps
+  const left = others.filter(({ start, end }) => end - start >= SHORTEST)
+  // Where one was, and none is now.
+  const holes: [number, number][] = all.map(shot => [shot.start, endOf(shot)])
+  for (const { start, end } of [...left, ...(own ? [own] : [])]) {
+    for (const hole of holes.splice(0)) {
+      if (start > hole[0]) holes.push([hole[0], Math.min(hole[1], start)])
+      if (end < hole[1]) holes.push([Math.max(hole[0], end), hole[1]])
+      if (start <= hole[0] && end >= hole[1]) continue
+    }
   }
-  // Only by an end: moved whole, it leaves its place.
-  const [start, end] = [touches(was.start, now.start), touches(endOf(was), endOf(now))]
-  if (start && !end && after && endOf(now) < after.start) set(after, endOf(now), endOf(after))
-  if (end && !start && before && now.start > endOf(before)) set(before, before.start, now.start)
-  return steps
+  const joined: [number, number][] = []
+  for (const [from, to] of holes.filter(([from, to]) => to - from > 0.0005).sort((a, b) => a[0] - b[0])) {
+    const last = joined.at(-1)
+    if (last && from <= last[1] + HAIR) last[1] = Math.max(last[1], to)
+    else joined.push([from, to])
+  }
+  const moved = own && Math.abs(own.start - was.start) > HAIR && Math.abs(own.end - endOf(was)) > HAIR
+  for (const [from, to] of joined) {
+    const before = left.find(({ end }) => Math.abs(end - from) < HAIR)
+    const after = left.find(({ start }) => Math.abs(start - to) < HAIR)
+    if (before) before.end = to
+    else if (after) after.start = from
+    else if (own && moved && to - from < SLIP) Object.assign(own, Math.abs(own.end - from) < HAIR ? { end: to } : Math.abs(own.start - to) < HAIR ? { start: from } : {})
+  }
+  const set = (shot: Segment, { start, end }: { start: number, end: number }): Step[] => (Math.abs(shot.start - start) < 0.0005 && Math.abs(endOf(shot) - end) < 0.0005 ? [] : [{ do: 'change', id: shot.id, set: { start, duration: end - start }, beside: true }])
+  return [
+    ...others.flatMap((other): Step[] => (left.includes(other) ? set(other.shot, other) : [{ do: 'remove', id: other.shot.id }])),
+    ...(now && own ? set(now, own) : []),
+  ]
 }
+
+/** What must become of the others once `was` stands as `now`, or is gone. */
+export const around = (film: Pick<Film, 'segments'>, was: Segment, now: Segment | null): Step[] => (was.row === 'camera' ? besideShot(film, was, now) : now ? roomFor(film, now) : [])

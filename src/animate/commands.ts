@@ -1,6 +1,7 @@
 // Everything that changes a film, as data: a button, a drag, a key and an agent ask for the same
 // steps, a batch of them is done whole or not at all, and is one step to undo.
 
+import { halvesOf } from './camera.ts'
 import { parted } from './captions.ts'
 import type { Captions, Film, Media, Segment, Source, Words } from './document.ts'
 import { endOf, FRAME_RATES, LONGEST, MOST_SEGMENTS, newId, SHORTEST, usualCaptions, versionFor, wrongAction, wrongCaptions, wrongWith } from './document.ts'
@@ -10,7 +11,7 @@ export type Asked = Omit<Segment, 'id' | 'source' | 'amount'> & { id?: string, a
 
 export type Step =
   | { do: 'add', segment: Asked }
-  | { do: 'change', id: string, set: Partial<Omit<Segment, 'id' | 'source'>> }
+  | { do: 'change', id: string, set: Partial<Omit<Segment, 'id' | 'source'>>, /** It gives way to another: it stays whose it was, and its lock as it is. */ beside?: true }
   | { do: 'remove', id: string }
   | { do: 'split', id: string, at: number }
   | { do: 'film', set: Partial<Pick<Film, 'name' | 'seconds' | 'frame' | 'seed' | 'figure' | 'stand' | 'mouthShift' | 'draft' | 'action' | 'noShots'>> & { words?: Words | null, captions?: Partial<Captions> } }
@@ -69,7 +70,7 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       const [index, segment] = find(step.id, at)
       // What is changed by hand or by an agent is kept as it was put; a lock given or taken alone is only that.
       const only = Object.keys(step.set).every(name => name === 'locked')
-      const changed = tidied({ ...segment, ...(only ? {} : lineOf(segment)), ...step.set, id: segment.id, source: only ? segment.source : by, ...(only || step.set.locked !== undefined ? {} : { locked: true }) })
+      const changed = tidied({ ...segment, ...(only ? {} : lineOf(segment)), ...step.set, id: segment.id, source: only || step.beside ? segment.source : by, ...(only || step.beside || step.set.locked !== undefined ? {} : { locked: true }) })
       const wrong = wrongWith(changed, next)
       if (wrong) throw new Refused(at, wrong)
       segments[index] = changed
@@ -85,14 +86,14 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       const text = segment.row === 'caption' ? parted(segment.text!, share) : null
       const under = segment.under === undefined ? null : parted(segment.under, share)
       const half = (index: 0 | 1) => ({ ...(text ? { text: text[index] } : {}), ...(text && under ? { under: under[index] } : {}) })
-      // The second of a shot cut in two is there at once: it does not come over again.
-      const cut = segment.row === 'camera' ? { fadeIn: undefined } : {}
-      const first = tidied({ ...segment, ...lineOf(segment), ...half(0), duration: step.at - segment.start, source: by, locked: true })
+      const shots = segment.row === 'camera' ? halvesOf(segment, share) : [{}, {}]
+      const first = tidied({ ...segment, ...lineOf(segment), ...half(0), ...shots[0], duration: step.at - segment.start, source: by, locked: true })
       segments[index] = first
       const { id: _, source: __, ...rest } = segment
-      add({ ...rest, ...lineOf(segment), ...half(1), ...cut, start: step.at, duration: endOf(segment) - step.at, peak: undefined, locked: true, ...(segment.row === 'sound' ? { into: (segment.into ?? 0) + step.at - segment.start } : {}) }, at, by)
+      add({ ...rest, ...lineOf(segment), ...half(1), ...shots[1], start: step.at, duration: endOf(segment) - step.at, peak: undefined, locked: true, ...(segment.row === 'sound' ? { into: (segment.into ?? 0) + step.at - segment.start } : {}) }, at, by)
     } else if (step.do === 'film') {
       const { words, captions, ...set } = step.set
+      const was = next.seconds
       if (set.seconds !== undefined && !(set.seconds >= SHORTEST && set.seconds <= LONGEST)) throw new Refused(at, `seconds must be ${SHORTEST} to ${LONGEST}`)
       if (set.mouthShift !== undefined && !(Math.abs(set.mouthShift) <= 0.12)) throw new Refused(at, 'mouthShift must be −0.12 to 0.12 seconds')
       if (set.frame && !(set.frame.width % 2 === 0 && set.frame.height % 2 === 0 && set.frame.width >= 16 && set.frame.height >= 16 && set.frame.width <= 3840 && set.frame.height <= 3840 && FRAME_RATES.includes(set.frame.fps) && /^#[0-9a-f]{6}$/i.test(set.frame.background))) throw new Refused(at, `frame must be even sizes of 16 to 3840, ${FRAME_RATES.join(', ')} fps, and a #rrggbb background`)
@@ -110,6 +111,8 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       next = { ...next, ...set, ...(look === next.captions ? {} : { captions: look }), ...(captions ? { version: Math.max(next.version, versionFor('caption')) } : {}), ...(words === undefined ? {} : { words: words ?? undefined }) }
       const wrong = wrongAction(next)
       if (wrong) throw new Refused(at, wrong)
+      // The shot that went on to the film's end still does.
+      if (set.seconds !== undefined && set.seconds > was) segments = segments.map(segment => (segment?.row === 'camera' && Math.abs(endOf(segment) - was) < 0.002 ? { ...segment, duration: tidy(set.seconds! - segment.start) } : segment))
     } else if (step.do === 'media') {
       if (step.media === null && segments.some(segment => segment?.media === step.id)) throw new Refused(at, `${step.id} is still on the timeline`)
       const { [step.id]: _, ...others } = next.media
@@ -129,7 +132,7 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
   segments = segments.filter(segment => segment !== null)
   const shots = (among: readonly (Segment | null)[]) => among.some(segment => segment?.row === 'camera')
   if (shots(segments)) {
-    if (next.noShots) next = { ...next, noShots: undefined }
+    if (next.noShots) next = { ...next, noShots: false }
   } else if (shots(film.segments) && steps.some(step => step.do === 'remove')) {
     next = { ...next, noShots: true }
   }

@@ -4,8 +4,7 @@ import { aimedBy, aimOf, enlarged, faceIn, framingsOf, highAt, nearestIn, viewAt
 import { faceSeen, shotsWrong } from './checking.ts'
 import { done, Refused, type Step } from './commands.ts'
 import { type Film, newFilm, readFilm } from './document.ts'
-import { roomFor } from './room.ts'
-import { besideShot, draftShots, shotHere, shotsAmong } from './shots.ts'
+import { around, draftShots, shotHere, shotsAmong } from './shots.ts'
 
 /** One to her waist, and one to her feet. */
 const HALF = { size: { width: 1133, height: 1511 }, face: { x: 367, y: 304, width: 433, height: 437 } }
@@ -115,13 +114,16 @@ test('a film has shots from version 3 on, and once all are taken out none comes 
   const with_ = made([shot(0, 5, 'close')])
   assert.deepEqual([plain.version, with_.version, with_.segments[0].amount], [1, 3, 0.3])
   const none = made([{ do: 'remove', id: with_.segments[0].id }], with_)
-  assert.deepEqual([none.noShots, made([shot(1, 2, 'bust')], none).noShots], [true, undefined])
+  assert.deepEqual([none.noShots, made([shot(1, 2, 'bust')], none).noShots], [true, false])
   assert.equal(readFilm(JSON.parse(JSON.stringify(none)))!.film.noShots, true)
   assert.deepEqual(readFilm(JSON.parse(JSON.stringify(with_)))!.film.segments, with_.segments)
-  // One drafted before there were shots does not get them unasked.
+  // One drafted before there were shots does not get them unasked; one with a mouth alone is still to be drafted.
   const nod = { do: 'add', segment: { row: 'her', part: 'head', kind: 'nod', start: 1, duration: 1 } } as Step
   const old = done(plain, [nod], 'auto')
   assert.deepEqual([readFilm(JSON.parse(JSON.stringify(old)))!.film.noShots, readFilm(JSON.parse(JSON.stringify(plain)))!.film.noShots], [true, undefined])
+  const mouth = done(plain, [{ do: 'add', segment: { row: 'mouth', kind: 'a', start: 1, duration: 0.2 } }], 'auto')
+  assert.equal(readFilm(JSON.parse(JSON.stringify(mouth)))!.film.noShots, undefined)
+  assert.equal(readFilm(JSON.parse(JSON.stringify({ ...old, noShots: false })))!.film.noShots, false)
   for (const wrong of [{ kind: 'near' }, { move: 'round' }, { zoom: 9 }, { fadeOut: 1 }, { x: Number.NaN }]) assert.throws(() => made([shot(0, 5, 'close', wrong)]), Refused)
   assert.throws(() => made([shot(0, 1, 'close')], { ...plain, action: { clip: 'idle', loop: true } } as Film), Refused)
 })
@@ -169,12 +171,59 @@ test('another shot from here on ends the one that is there, and next to one draw
   assert.deepEqual(made(shotHere(of, 'bust', 8), of).segments.map(({ kind }) => kind), ['whole', 'bust'])
   assert.deepEqual(made(shotHere(film(), 'bust', 3)).segments.map(({ start, duration }) => [start, duration]), [[3, 17]])
   const [first, second] = of.segments
-  const apply = (now: typeof first | null, was = first) => made([now ? { do: 'change', id: was.id, set: { start: now.start, duration: now.duration } } : { do: 'remove', id: was.id }, ...(now ? roomFor(of, now) : []), ...besideShot(of, was, now)], of).segments.map(({ start, duration }) => [start, duration])
+  const apply = (now: typeof first | null, was = first) => made([now ? { do: 'change', id: was.id, set: { start: now.start, duration: now.duration } } : { do: 'remove', id: was.id }, ...around(of, was, now)], of).segments.map(({ start, duration }) => [start, duration])
   assert.deepEqual(apply({ ...first, duration: 6 }), [[0, 6], [6, 10]])
   assert.deepEqual(apply({ ...first, duration: 10 }), [[0, 10], [10, 6]])
   assert.deepEqual(apply({ ...second, start: 10, duration: 6 }, second), [[0, 10], [10, 6]])
   assert.deepEqual(apply(null), [[0, 16]])
   assert.deepEqual(apply(null, second), [[0, 16]])
+  // The one beside it stays whose it was, and goes with another draft.
+  const auto = done(film(), [shot(0, 8, 'whole'), shot(8, 8, 'close')], 'auto')
+  const now = { ...auto.segments[0], duration: 6 }
+  const after = done(auto, [{ do: 'change', id: now.id, set: { duration: 6 } }, ...around(auto, auto.segments[0], now)], 'hand')
+  assert.deepEqual(after.segments.map(({ source, locked, start }) => [source, locked, start]), [['hand', true, 0], ['auto', undefined, 6]])
+  assert.deepEqual(shotHere(of, 'close', 10), [])
+})
+
+test('wherever a shot is moved to, there is one where there was one, and never two', () => {
+  const chance = (() => { let seed = 7; return () => (seed = seed * 16807 % 2147483647) / 2147483647 })()
+  for (let round = 0; round < 3000; round += 1) {
+    const of = made([shot(0, 8, 'bust'), shot(8, 8, 'close'), shot(16, 4, 'bust')], film())
+    const was = of.segments[Math.floor(chance() * 3)]
+    // Moved whole, a little or far.
+    const start = Math.max(0, Math.min(20 - was.duration, Math.round((was.start + (chance() - 0.5) * (chance() < 0.5 ? 0.4 : 30)) * 1000) / 1000))
+    const now = { ...was, start }
+    const next = made([{ do: 'change', id: was.id, set: { start } }, ...around(of, was, now)], of)
+    const all = next.segments.toSorted((a, b) => a.start - b.start)
+    const own = all.find(({ id }) => id === was.id)!
+    for (const [index, { start, duration }] of all.entries()) {
+      const following = all[index + 1]
+      if (following) near(start + duration, following.start, 0.0021)
+    }
+    // At the film's sides it is left empty only where that is seen to be so.
+    for (const hole of [all[0].start, 20 - all.at(-1)!.start - all.at(-1)!.duration]) assert.ok(hole < 0.0021 || hole >= 1, `${was.start} to ${start}: ${hole}`)
+    assert.ok(own.duration >= was.duration - 0.0021)
+  }
+})
+
+test('the film\'s last moment, and those between two that meet, are seen by a shot', () => {
+  const thirds = made([0, 1, 2].map(index => shot(index * 10 / 3, 10 / 3, index % 2 ? 'bust' : 'close')), { ...film(), seconds: 10 })
+  for (let frame = 0; frame <= 300; frame += 1) assert.ok(zoomAt(thirds, frame / 30) > 1.1, `${frame}`)
+  // Made longer, it goes on to the new end; one that ended before does not.
+  const longer = made([{ do: 'film', set: { seconds: 14 } }], thirds)
+  near(longer.segments[2].start + longer.segments[2].duration, 14, 0.002)
+  assert.ok(zoomAt(longer, 13.9) > 1.1)
+})
+
+test('cut in two, a moving shot goes on where it was', () => {
+  for (const move of ['in', 'out', 'left', 'down'] as const) for (const kind of ['whole', 'close']) for (const ease of ['soft', 'even'] as const) {
+    const of = made([shot(0, 10, kind, { move, amount: 0.8, ease })])
+    const cut = made([{ do: 'split', id: of.segments[0].id, at: 4 }], of)
+    for (const time of [0, 3.999, 4, 9.999]) {
+      const [a, b] = [viewAt(of, time, HALF), viewAt(cut, time, HALF)]
+      for (const name of ['x', 'y', 'width'] as const) near(a[name], b[name], 6)
+    }
+  }
 })
 
 test('what may be wrong with a shot is told of', () => {

@@ -579,9 +579,9 @@ export class Bench {
         hands: hers.filter(({ part }) => part === 'gesture').map(({ start, duration }) => ({ start, end: start + duration })),
       })
       steps.push({ do: 'redo', rows: ['camera'], segments: shotsAmong(all, now, from, to), ...range, all: true })
-    } else if (shots === false && whole && shotsOf(now).length === 0 && !now.noShots) {
-      steps.push({ do: 'film', set: { noShots: true } })
     }
+    // Said, so that one that got none is not taken for one drafted before there were shots.
+    if (whole && shotsOf(now).length === 0 && !now.noShots) steps.push({ do: 'film', set: { noShots: shots === false } })
     this.perform(steps, whole ? 'draft' : mouth ? 'mouth' : shots ? 'shots' : 'captions', { by, auto: true })
     return { mouth: row.length, byWords, shots: shotsOf(store.film).length, captions: makes ? store.film.segments.filter(({ row }) => row === 'caption').length : 0 }
   }
