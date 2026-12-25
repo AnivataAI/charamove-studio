@@ -218,4 +218,6 @@ test('beats the user has put right since are not put right again by one who read
 test('two sounds at once have the beats of the one there first', () => {
   const both = done(film(), [{ do: 'add', segment: { row: 'sound', kind: 'backing', start: 5.1, duration: 30, media: 'm1' } }], 'hand')
   assert.deepEqual(pulseOf(both), pulseOf(film()))
+  const next = pulseOf(done(film({ duration: 20 }), [{ do: 'add', segment: { row: 'sound', kind: 'backing', start: 19, duration: 25, media: 'm1' } }], 'hand'))!
+  assert.ok(next.beats.every((at, index) => index === 0 || at > next.beats[index - 1]) && next.beats.some(at => at > 20 && at < 20.8) && next.beats.at(-1)! > 43)
 })

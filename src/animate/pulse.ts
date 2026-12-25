@@ -40,11 +40,12 @@ export function pulseOf(film: Pick<Film, 'segments' | 'media' | 'seconds'>): Pul
   let until = 0
   for (const segment of film.segments.filter(({ kind }) => kind === 'backing').sort((a, b) => a.start - b.start)) {
     const beats = film.media[segment.media!]?.beats
-    // Two at once have no beat to go by: the one there first has it.
-    if (!beats || segment.start < until - 0.05) continue
-    until = endOf(segment)
+    if (!beats) continue
     const by = segment.start - (segment.into ?? 0)
-    const [from, to] = [segment.start - 0.001, Math.min(endOf(segment), film.seconds)]
+    // Two at once have no beat to go by: the one there first has it, and the next from where that ends.
+    const [from, to] = [Math.max(segment.start, until) - 0.001, Math.min(endOf(segment), film.seconds)]
+    if (to <= from) continue
+    until = to
     ;[made.bar, made.each] = [beats.bar, usual(beats.at)]
     for (const at of beats.at) if (at + by >= from && at + by < to) made.beats.push(at + by)
     for (let index = beats.first, bar = 0; index < beats.at.length; index += beats.bar, bar += 1) {
