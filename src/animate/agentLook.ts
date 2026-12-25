@@ -35,8 +35,11 @@ const STRIP = 38
 const CHECKED = 384
 export const GAP = 6
 
-/** How loud the voice is at a time, 0 to 1 with the loudest of its sound 1; null when the film has none. */
-export function voiceOver(film: Film, sounds: Sounds): ((time: number) => number) | null {
+/**
+ * How loud the voice is at a time, 0 to 1 with the loudest of its sound 1; null when the film has none. `mixed`: as
+ * loud as it is set in the film. Otherwise as it was spoken: her mouth goes by that, however softly it is played.
+ */
+export function voiceOver(film: Film, sounds: Sounds, mixed = false): ((time: number) => number) | null {
   const voices = film.segments.flatMap(segment => {
     const sound = segment.row === 'sound' && segment.kind === 'voice' && sounds.get(segment.media!)
     return sound ? [{ segment, loud: loudness(sound) }] : []
@@ -44,7 +47,8 @@ export function voiceOver(film: Film, sounds: Sounds): ((time: number) => number
   if (voices.length === 0) return null
   return time => Math.max(0, ...voices.filter(({ segment }) => time >= segment.start && time < endOf(segment)).map(({ segment, loud }) => {
     const at = (segment.into ?? 0) + time - segment.start
-    return loud.between(Math.max(0, at - 0.03), at + 0.03) * Math.min(1, segment.gain ?? 1)
+    const gain = Math.min(1, segment.gain ?? 1)
+    return loud.between(Math.max(0, at - 0.03), at + 0.03) * (mixed ? gain : Math.sign(gain))
   }))
 }
 
@@ -52,7 +56,7 @@ export function toldOf(film: Film, sounds: Sounds, time: number): Told {
   const on = film.segments.filter(segment => time >= segment.start && time < endOf(segment))
   return {
     at: Math.round(time * 1000) / 1000,
-    voice: Math.round((voiceOver(film, sounds)?.(time) ?? 0) * 100) / 100,
+    voice: Math.round((voiceOver(film, sounds, true)?.(time) ?? 0) * 100) / 100,
     mouth: momentOf(film, time).mouth,
     doing: on.filter(({ row }) => row === 'her').map(({ part, kind, side, amount }) => `${part} ${kind}${side ? ` ${side}` : ''} ${amount}`),
     said: film.segments.filter(({ row, text, start }) => row === 'mouth' && text && start > time - 0.6 && start < time + 0.6).map(({ text }) => text).join(''),

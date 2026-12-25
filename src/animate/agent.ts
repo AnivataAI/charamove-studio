@@ -69,7 +69,7 @@ const REASONS: Record<string, [string, string]> = {
   'site-gone': ['not_found', 'The site does not have this figure any more.'],
   'site-unreachable': ['cannot_do', 'The site cannot be reached. Tell the user; try once more only if they say so.'],
   'site-busy': ['busy', 'The site is busy. Try again in a minute.'],
-  stopped: ['stopped', 'The export was stopped. No file was left.'],
+  stopped: ['stopped', 'It was stopped. Nothing of it is left.'],
   stuck: ['failed', 'The export stood still and was ended. No file was left. Try once more, then tell the user.'],
 }
 

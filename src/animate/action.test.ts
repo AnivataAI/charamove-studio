@@ -2,6 +2,7 @@ import type { Stood } from './checking.ts'
 import type { Film, Segment } from './document.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { voiceOver } from './agentLook.ts'
 import { jumps, mouthAgainst, seam, stiff, unlike } from './checking.ts'
 import { changedFrom } from './changes.ts'
 import { done } from './commands.ts'
@@ -158,4 +159,16 @@ test('checked: the ends of a loop', () => {
   assert.equal(unlike(plain, other), 0.1)
   assert.equal(seam(from('idle'), 0.1, 0.02).length, 1)
   assert.equal(seam(from('idle'), 0.01, 0.02).length, 0)
+})
+
+test('a voice played softly is still heard as spoken, and one turned off is not', () => {
+  const sound = { sampleRate: 1000, length: 4000, numberOfChannels: 1, getChannelData: () => new Float32Array(4000).fill(0.8) } as unknown as AudioBuffer
+  const at = (gain: number, mixed?: boolean) => {
+    const film = { ...newFilm('f', 'f'), segments: [{ id: 's1', row: 'sound', kind: 'voice', media: 'm', start: 0, duration: 4, gain } as Segment] }
+    return voiceOver(film, new Map([['m', sound]]), mixed)!(2)
+  }
+  assert.equal(at(0.1), at(1))
+  assert.ok(at(1) > 0.5)
+  assert.equal(at(0), 0)
+  assert.ok(Math.abs(at(0.1, true) - at(1) / 10) < 1e-6)
 })
