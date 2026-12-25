@@ -89,7 +89,12 @@ export interface FilmKept {
   changed: number
   /** It is an action, for a game. */
   action: boolean
+  /** It is lines of dialogue, for a game: an action too. */
+  lines: boolean
 }
+
+/** A voice to be a line of dialogue, and what is said in it where a text file of the same name is beside it. */
+export interface Voice { path: string, text?: string }
 
 /** A file taken in for a film: kept by its content, whatever becomes of the file. */
 export interface MediaKept {
@@ -188,6 +193,8 @@ export interface StudioHost {
   /** Writes a film whole; `film.id` says which. Refused when one of a newer format is there. */
   writeFilm(film: { id: string }): Promise<void>
   importMedia(path: string): Promise<MediaKept>
+  /** The sounds among `paths`, and in the folders among them. */
+  voices(paths: string[]): Promise<Voice[]>
   mediaBytes(hash: string, ext: string): Promise<ArrayBuffer>
   /** `length` bytes of it from byte `at` on, fewer where it ends. */
   mediaPart(hash: string, ext: string, at: number, length: number): Promise<ArrayBuffer>
@@ -275,6 +282,7 @@ export const desktopHost: StudioHost = {
   readFilm: async id => JSON.parse(await invoke<string>('read_film', { id })),
   writeFilm: film => invoke('write_film', { id: film.id, film: JSON.stringify(film) }),
   importMedia: path => invoke('import_media', { path }),
+  voices: paths => invoke('voices', { paths }),
   mediaBytes: (hash, ext) => invoke('media_bytes', { hash, ext }),
   mediaPart: (hash, ext, at, length) => invoke('media_part', { hash, ext, at, length }),
   readings: lines => invoke('readings', { lines }),

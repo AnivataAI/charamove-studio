@@ -53,7 +53,7 @@ test('every tool is told of as it is, and what it is told of is what there is', 
   assert.deepEqual(properties.part.enum, PARTS)
   for (const shape of MOUTH_SHAPES) assert.match(properties.kind.description, new RegExp(`\\b${shape}\\b`))
   const { action } = tools.tools.find(({ name }) => name === 'open_project')!.inputSchema.properties as any
-  assert.deepEqual(action.enum, ['blank', ...READY_ACTIONS.map(({ clip }) => clip)])
+  assert.deepEqual(action.enum, ['blank', 'lines', ...READY_ACTIONS.map(({ clip }) => clip)])
   const { set } = segment.properties.steps.items.properties
   assert.deepEqual(set.properties.frame.properties.fps.enum, FRAME_RATES)
   // What has no hint is taken for the worst, and what is not refused is lost without a word.

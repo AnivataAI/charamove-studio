@@ -3,7 +3,7 @@
 // segments, to be changed like any other, and she moves by them as she does in a film.
 
 import type { Asked } from './commands.ts'
-import type { Film, Part } from './document.ts'
+import type { Film, Lines, Part } from './document.ts'
 import { SLANTED } from '../looking.ts'
 import { done } from './commands.ts'
 import { BREATH, wrongAction } from './document.ts'
@@ -20,6 +20,8 @@ export interface ReadyAction {
   loop: boolean
   seconds: number
   segments: readonly Asked[]
+  /** It is to be lines of dialogue. */
+  lines?: Lines
 }
 
 const FACES = ['smile', 'angry', 'sad', 'surprised', 'blush'] as const

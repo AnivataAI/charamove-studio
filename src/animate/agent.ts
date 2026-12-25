@@ -24,9 +24,11 @@ import type { BeatFix } from './pulse.ts'
 import { perMinute, pulseOf } from './pulse.ts'
 import { Conflict } from './filmStore.ts'
 import { framesOf } from './exportFrames.ts'
-import { readingsOf } from './hearing.ts'
+import { readingsOf, readLines } from './hearing.ts'
 import { NotDone } from './notDone.ts'
 import { BLANK, readyAction } from './readyActions.ts'
+import { DIALOGUE, lineAt, linesIn, withoutLine } from './lines.ts'
+import { sayAll, takeLines } from './lineWork.ts'
 import type { Sheet } from './sheet.ts'
 import { FOR_GODOT } from './sheet.ts'
 import { languageOf, linesOf } from './speech.ts'
@@ -40,6 +42,7 @@ const CHANGING = ['open_project', 'edit_timeline', 'add_media', 'draft_timeline'
 const AT_ONCE = 20_000
 const WAITED = 25_000
 const HELD = 10_000
+const HOW_LINES = 'path is a folder: lines.json tells what there is, by the voice files’ names; cues has for each line when its mouth has which shape (Rhubarb Lip Sync’s JSON, with shape and amount beside).'
 const MOST_SEGMENTS = 300
 const MOST_LINES = 200
 const MOST_BARS = 120
@@ -69,6 +72,9 @@ const REASONS: Record<string, [string, string]> = {
   'media-lost': ['cannot_do', 'A sound, picture or video on the timeline cannot be read (get_project: missing). Put it in again or take its segment away.'],
   'action-lost': ['not_found', 'action.with names something that is neither a ready action nor one of the user’s own actions of this same figure that can be read whole. Set it again.'],
   'sheet-full': ['cannot_do', 'These are too many frames for one picture. Set a lower frame.fps or fewer seconds.'],
+  'no-lines': ['cannot_do', 'There is no line of dialogue there. Put the voices in with add_media, as voice.'],
+  'lines-busy': ['busy', 'Other voices are being taken in. Try again in a few seconds.'],
+  'table-astray': ['bad_value', 'It cannot be told which row is of which line: no cell is the name of a line, and there are not as many rows as lines. get_project lists the lines. Nothing was done.'],
   'too-long': ['bad_value', 'The sound is longer than 20 minutes, the longest a film can be.'],
   'not-a-film': ['cannot_do', 'This film cannot be read.'],
   'film-newer': ['needs_update', 'This film was made with a newer studio. Ask the user to update.'],
@@ -227,7 +233,7 @@ export class Agent {
     const opened = this.her.shortly()
     const others = {
       ...(opened ? { figure_open: opened } : {}),
-      films: films.slice(0, 30).map(({ id, name, action }) => ({ id, source_name: name, ...(action ? { action } : {}) })),
+      films: films.slice(0, 30).map(({ id, name, action, lines }) => ({ id, source_name: name, ...(action ? { action } : {}), ...(lines ? { dialogue: true } : {}) })),
       figures: [...here.map(figure => ({ key: figure.key, source_name: figure.name, versions: figure.versions.length })), ...site.map(figure => ({ key: figure.key, source_name: figure.name, on_the_site: true, worn: figure.site!.worn }))],
       ...(jobs.length > 0 ? { jobs: jobs.map(job => this.told(job)) } : {}),
     }
@@ -236,20 +242,21 @@ export class Agent {
     const { film } = store
     // A ready action the user has opened and not changed: it is gone once another is opened.
     const kept = store.rev > 1 || films.some(({ id }) => id === film.id)
-    const inRange = film.segments.filter(segment => endOf(segment) > from && segment.start < to && (rows ? rows.includes(segment.row) : segment.row !== 'mouth')).sort((a, b) => a.start - b.start)
+    const inRange = film.segments.filter(segment => endOf(segment) > from && segment.start < to && (rows ? rows.includes(segment.row) : segment.row !== 'mouth' && !(film.action?.lines && segment.row === 'sound'))).sort((a, b) => a.start - b.start)
     const given = inRange.slice(0, MOST_SEGMENTS)
     const mouth = film.segments.filter(({ row }) => row === 'mouth')
     return {
       data: {
         rev: revOf(store),
         project: {
-          id: film.id, source_name: film.name, ...(kept ? {} : { only_looked_at: true }), ...(film.action ? { action: { ...film.action, frames: framesOf(film) } } : {}), seconds: film.seconds, frame: film.frame, stand: film.stand,
+          id: film.id, source_name: film.name, ...(kept ? {} : { only_looked_at: true }), ...(film.action ? { action: { ...film.action, ...(film.action.lines ? {} : { frames: framesOf(film) }) } } : {}), seconds: film.seconds, frame: film.frame, stand: film.stand,
           figure: film.figure ? { key: film.figure.key, source_name: film.figure.name, version: film.figure.package, ready: her !== null } : null,
           ...(film.mouthShift ? { mouthShift: film.mouthShift } : {}), ...(film.draft ? { draft: film.draft } : {}), ...(film.captions ? { captions: film.captions } : {}),
           // The kinds of shots there are for her where she stands, and how many times nearer each is.
           ...(her && !film.action ? { shots: framingsOf(film, her.run) } : {}),
         },
         ...(film.words ? { words: await this.words(film) } : {}),
+        ...(film.action?.lines ? await this.lines(film, from, to) : {}),
         ...musicOf(film, from, to),
         media: Object.entries(film.media).map(([id, { name, kind, seconds, width, height }]) => ({ id, kind, source_name: name, seconds, width, height })),
         missing: this.bench.state.missing,
@@ -268,6 +275,20 @@ export class Agent {
     const lines = linesOf(words!.text)
     const read = words!.language === 'en' ? null : await readingsOf(this.host, words!).catch(() => null)
     return { language: words!.language, lines: lines.slice(0, MOST_LINES).map(({ text, at }, index) => ({ source_text: text, ...(at === undefined ? {} : { at }), ...(read ? { read_as: read[index] } : {}) })), ...(words!.readings && Object.keys(words!.readings).length > 0 ? { readings: words!.readings } : {}) }
+  }
+
+  /** Lines of dialogue: where each is, and what is said in it. */
+  private async lines(film: Film, from = 0, to = Infinity): Promise<Record<string, unknown>> {
+    const all = linesIn(film)
+    const inRange = all.filter(line => endOf(line) > from && line.start < to)
+    const given = inRange.slice(0, MOST_LINES)
+    const own = film.action!.lines!
+    const texts = given.map(({ text }) => text ?? '')
+    const read = own.language === 'en' || !texts.some(Boolean) ? null : await readLines(this.host, texts, own).catch(() => null)
+    return {
+      lines: given.map(({ id, name, start, duration, text }, index) => ({ id, source_name: name, start, seconds: duration, ...(text ? { source_text: text, ...(read ? { read_as: read[index] } : {}) } : { by_sound_only: true }) })),
+      ...(inRange.length > given.length ? { lines_go_on_from: inRange[MOST_LINES].start } : {}),
+    }
   }
 
   private async figure({ figure: key }: { figure?: string }): Promise<Done> {
@@ -350,7 +371,7 @@ export class Agent {
     if (action !== undefined && !ready) throw new NotDone('bad_value', 'An action needs a figure. Name one by its key, from get_project.')
     refuseCut(by.signal)
     if (store && this.bench.state.store !== store) throw new Error('film-changed')
-    if (action !== undefined) await this.bench.act(name!.trim() || action, readyAction(action) ?? BLANK, ready!, { keep: true, signal: by.signal })
+    if (action !== undefined) await this.bench.act(name!.trim() || action, action === 'lines' ? DIALOGUE : readyAction(action) ?? BLANK, ready!, { keep: true, signal: by.signal })
     else if (name !== undefined) await this.bench.create(name.trim() || 'Film', ready ?? undefined, by.signal)
     else if (project !== undefined) await this.bench.open(project, by.signal)
     refuseCut(by.signal)
@@ -367,7 +388,7 @@ export class Agent {
     const { film } = store
     // One the user took away since is no mistake of the AI's.
     if (read !== undefined) store.refuseStale(read, by, steps.flatMap(({ id }) => (id !== undefined && !film.segments.some(segment => segment.id === id) ? id : [])))
-    const asked = steps.map((step, index) => stepOf(step, index, film))
+    const asked = film.action?.lines ? lineSteps(steps, film) : steps.map((step, index) => stepOf(step, index, film))
     const after = done(film, asked, 'agent')
     const touched = touchedBetween(film, after)
     const now = new Map(after.segments.map(segment => [segment.id, segment]))
@@ -402,10 +423,43 @@ export class Agent {
     if (film.action) throw new NotDone('cannot_do', 'The open project is an action: she alone, for a game, without sounds, words or pictures. Place what she does with edit_timeline, or begin a film with open_project.')
   }
 
+  /** Voices of dialogue, a line for each, or what is said in them. */
+  private async addLines({ as: role, path, text, language, readings }: { as: string, path?: string, text?: string, language?: 'ja' | 'zh' | 'en', readings?: Record<string, string> }, more: { by: By, read?: number }): Promise<Done> {
+    const store = this.store()
+    if (role !== 'voice' && role !== 'words') throw new NotDone('cannot_do', 'The open project is dialogue for a game: only voices, and words said in them, go in it.')
+    if (role === 'words') {
+      if (text === undefined && !language && !readings) throw new NotDone('bad_value', 'text is needed for words: a table of the lines’ names and what is said in them.')
+      const told = text === undefined ? null : sayAll(this.bench, text, more)
+      const { action } = store.film
+      const own = action!.lines!
+      if (language || readings) this.bench.perform([{ do: 'film', set: { action: { ...action!, lines: { ...own, ...(language ? { language } : {}), ...(readings ? { readings: { ...own.readings, ...readings } } : {}) } } } }], 'words', { by: more.by })
+      return { data: { rev: revOf(store), ...(told ? { matched: told.many, changed: told.changed, rows_of_no_line: told.astray } : {}), ...(await this.lines(store.film)), how: 'Check read_as; correct a line with readings, by its whole source_text. Then draft_timeline, or fit_mouth when there is a draft.' } }
+    }
+    if (path === undefined) throw new NotDone('bad_value', 'path is needed for voice: a file, or a folder of them.')
+    refuseElsewhere(path)
+    const voices = await this.host.voices([path])
+    if (voices.length === 0) throw new NotDone('not_found', 'There are no voices there: wav, mp3, m4a, aac, flac, ogg or opus.')
+    if (text !== undefined && voices.length > 1) throw new NotDone('bad_value', 'text goes with one voice. For a folder, put the words in after it, as words: a table.')
+    refuseCut(more.by.signal)
+    if (this.bench.state.store !== store) throw new Error('film-changed')
+    const { added, again, same, lost, over } = await takeLines(this.bench, text === undefined ? voices : [{ ...voices[0], text }], more)
+    const { film } = store
+    return {
+      data: {
+        rev: revOf(store), added, again, same,
+        ...(lost.length > 0 ? { not_taken: lost.slice(0, MOST_FOUND).map(({ name, why }) => ({ source_name: name, why: REASONS[why]?.[1] ?? why })) } : {}),
+        ...(over > 0 ? { no_room_for: over, no_room_how: 'One project holds 20 minutes. Begin another for the rest.' } : {}),
+        ...(await this.lines(film)), film_seconds: film.seconds,
+        how: linesIn(film).every(({ text }) => text) ? 'Now draft_timeline.' : 'Put in what is said too (as words, a table), or the lips do not close on m, b and p. Then draft_timeline.',
+      },
+    }
+  }
+
   private async addMedia({ as: role, path, text, language, readings, at, base_rev }: { as: 'voice' | 'backing' | 'picture' | 'words', path?: string, text?: string, language?: 'ja' | 'zh' | 'en', readings?: Record<string, string>, at?: number, base_rev: string }, by: By): Promise<Done> {
     const store = this.store()
-    this.refuseAction(store.film)
     const read = this.read(base_rev)
+    if (store.film.action?.lines) return this.addLines({ as: role, path, text, language, readings }, { by, read })
+    this.refuseAction(store.film)
     if (role === 'words') {
       if (text === undefined) throw new NotDone('bad_value', 'text is needed for words.')
       this.bench.perform([{ do: 'film', set: { words: text.trim() === '' ? null : { text, language: language ?? languageOf(text), ...(readings ? { readings } : {}) } } }], 'words', { by, read })
@@ -420,14 +474,17 @@ export class Agent {
 
   private async fit({ base_rev, lively, take, captions, shots, from, to }: { base_rev: string, lively?: number, take?: number, captions?: boolean, shots?: boolean, from?: number, to?: number }, whole: boolean, by: By): Promise<Done> {
     const store = this.store()
-    this.refuseAction(store.film)
+    if (!store.film.action?.lines) this.refuseAction(store.film)
     const read = this.read(base_rev)
     await this.bench.loaded()
     if (whole && !store.film.figure) throw new NotDone('cannot_do', 'The film has no figure to make a draft for. Put one in with open_project.')
     const had = store.film.draft ?? { lively: 1, take: 0 }
     const settings = lively === undefined && take === undefined ? undefined : { lively: lively ?? had.lively, take: take ?? had.take }
-    const { mouth, byWords, musicOnly, captions: seen, shots: taken } = await this.bench.fit({ whole, captions, shots, settings, by, read, from, to })
+    const { mouth, byWords, musicOnly, captions: seen, shots: taken, unsaid } = await this.bench.fit({ whole, captions, shots, settings, by, read, from, to })
     const hers = store.film.segments.filter(({ row }) => row === 'her')
+    if (unsaid !== undefined) {
+      return { data: { rev: revOf(store), mouth_shapes: mouth, ...(unsaid > 0 ? { by_sound_only: unsaid, how: 'Those lines have no words: the lips do not close on m, b and p. Put them in with add_media, as words.' } : {}), ...(whole ? { segments: hers.length, kept: hers.filter(({ locked }) => locked).length } : {}) } }
+    }
     return {
       data: {
         rev: revOf(store), by_words: byWords, mouth_shapes: mouth, captions: seen,
@@ -441,6 +498,11 @@ export class Agent {
     const { film } = this.store()
     if (dir !== undefined) refuseElsewhere(dir)
     const { path, sheets } = await this.bench.export(dir ?? await this.host.filmsFolder(), name?.trim() || film.name, by.signal)
+    if (film.action?.lines) {
+      const { writes } = film.action.lines
+      const lines = `${HOW_LINES} ${writes === 'cues' ? 'mouths has a picture of her for each shape. What else she does is not in it: for that set action.lines.writes to sheet or frames.' : writes === 'sheet' ? `Each line is a sheet too: ${sheets ? sheetsTold(film, sheets).how.replace(/^path is a folder: /, '') : ''}` : 'Each line is a folder of PNGs too.'}`
+      return { data: { path, lines: linesIn(film).length, writes, ...(writes !== 'cues' ? { fps: film.frame.fps } : {}), ...(sheets ? { drawn_at: sheets[0].frame } : {}), how: lines } }
+    }
     return { data: { path, seconds: film.seconds, frame: film.frame, ...(film.action ? { action: film.action, ...(sheets ? sheetsTold(film, sheets) : { frames: framesOf(film), how: 'path is a folder: index.json, and the PNGs under the action’s name.' }) } : {}) } }
   }
 
@@ -490,6 +552,26 @@ function stepOf(step: { do: string, id?: string, at?: number, fix?: BeatFix, seg
       return { do: 'film', set: { ...set, ...(frame ? { frame: { ...film.frame, ...frame } } : {}), ...(stand ? { stand: { ...film.stand, ...stand } } : {}), ...(captions ? { captions } : {}), ...(action ? { action: film.action && { ...film.action, ...action } } : {}) } }
     }
   }
+}
+
+/** Steps on lines of dialogue: a line goes with all that is in it, and what comes after closes up. */
+function lineSteps(steps: Parameters<typeof stepOf>[0][], film: Film): Step[] {
+  let now = film
+  return steps.flatMap((step, index) => {
+    const own = stepOf(step, index, now)
+    const line = 'id' in own ? linesIn(now).find(({ id }) => id === own.id) : undefined
+    if (own.do === 'add' && own.segment.row === 'sound') throw new Refused(index, 'a voice is put in with add_media')
+    if (own.do === 'split' && line) throw new Refused(index, 'a line of dialogue cannot be split')
+    if (own.do === 'change' && line && Object.keys(own.set).some(key => key !== 'text')) throw new Refused(index, 'of a line only its text can be changed; it lies after the one before it, as long as its voice')
+    if (own.do === 'film' && own.set.seconds !== undefined) throw new Refused(index, 'dialogue is as long as its lines')
+    const all = own.do === 'remove' && line ? withoutLine(now, line) : [own]
+    try {
+      now = done(now, all, 'agent')
+    } catch (error) {
+      throw error instanceof Refused ? new Refused(index, error.message) : error
+    }
+    return all
+  })
 }
 
 /** A shot said to stand still has no move. */
@@ -542,9 +624,13 @@ export function spoken(mouth: readonly Segment[], from = 0, to = Infinity): { st
 function notesOn(film: Film, changed: readonly Segment[]): { notes?: string[] } {
   const notes: string[] = []
   for (const segment of changed.slice(0, 40)) {
+    // What is in a line of dialogue ends with it.
+    const line = film.action?.lines && segment.row !== 'sound' ? lineAt(film, segment.start) : undefined
+    const ends = line ? endOf(line) : film.seconds
+    if (line && endOf(segment) > ends + 0.1) notes.push(`${segment.id} goes on after its line’s end (${thousandths(ends)} s) and is cut off there.`)
     if (endOf(segment) > film.seconds + 0.001) notes.push(loops(film) ? segment.start >= film.seconds ? `${segment.id} begins after the loop’s end (${film.seconds} s): it is never seen.` : `${segment.id} goes on over the loop’s end, into its beginning.` : `${segment.id} goes on after the film’s end (${film.seconds} s).`)
     if (segment.part === 'gesture' && loops(film) && (segment.then === 'hold' || segment.duration > film.seconds - 0.3)) notes.push(`${segment.id}: a hand cannot stay up all the way round a loop. It is lowered and raised again each time round.`)
-    if (segment.part === 'gesture' && film.action && !loops(film) && segment.then !== 'hold' && endOf(segment) > film.seconds - LOWERED + 0.01) notes.push(`${segment.id}: the hand is still coming down when the action ends. ${film.seconds - LOWERED - segment.start >= 1.5 ? `End it by ${Math.round((film.seconds - LOWERED) * 100) / 100} s, or make` : 'Make'} the action longer.`)
+    if (segment.part === 'gesture' && film.action && !loops(film) && segment.then !== 'hold' && endOf(segment) > ends - LOWERED + 0.01) notes.push(`${segment.id}: the hand is still coming down when the ${line ? 'line' : 'action'} ends. ${line ? `End it by ${thousandths(ends - LOWERED)} s, or leave it out of a line this short.` : `${ends - LOWERED - segment.start >= 1.5 ? `End it by ${Math.round((ends - LOWERED) * 100) / 100} s, or make` : 'Make'} the action longer.`}`)
     if (segment.part === 'gesture' && segment.amount < 1) notes.push(`${segment.id}: a gesture is as it was drawn; its amount changes nothing.`)
     if (segment.part === 'gesture' && segment.duration < 1.5) notes.push(`${segment.id}: shorter than 1.5 s a hand is hardly up before it is lowered.`)
     if (segment.kind === 'wind' && loops(film)) notes.push(`${segment.id}: the wind never comes round again, so a loop leaves it out.`)

@@ -12,6 +12,7 @@ import { highAt, placeOf, viewAt } from './camera.ts'
 import { captionsWrong, cutOff, endsAt, faceSeen, jumps, mouthAgainst, offBeat, seam, shotsWrong, SIDE, stiff, unlike } from './checking.ts'
 import { compose } from './compose.ts'
 import { framesOf } from './exportFrames.ts'
+import { lineAt } from './lines.ts'
 import { loops } from './loop.ts'
 import { endOf } from './document.ts'
 import { FigureRun } from './figureRun.ts'
@@ -56,13 +57,16 @@ export function voiceOver(film: Film, sounds: Sounds, mixed = false): ((time: nu
 }
 
 export function toldOf(film: Film, sounds: Sounds, time: number): Told {
+  // What is said in the next line of dialogue is not said yet.
+  const line = film.action?.lines && lineAt(film, time)
+  const [begins, ends] = line ? [line.start, endOf(line)] : [0, Infinity]
   const on = film.segments.filter(segment => time >= segment.start && time < endOf(segment))
   return {
     at: Math.round(time * 1000) / 1000,
     voice: Math.round((voiceOver(film, sounds, true)?.(time) ?? 0) * 100) / 100,
     mouth: momentOf(film, time).mouth,
     doing: [...on.filter(({ row }) => row === 'camera').slice(-1).map(({ kind, move }) => `shot ${kind}${move ? ` ${move}` : ''}`), ...on.filter(({ row }) => row === 'her').map(({ part, kind, side, amount }) => `${part} ${kind}${side ? ` ${side}` : ''} ${amount}`)],
-    said: film.segments.filter(({ row, text, start }) => row === 'mouth' && text && start > time - 0.6 && start < time + 0.6).map(({ text }) => text).join(''),
+    said: film.segments.filter(({ row, text, start }) => row === 'mouth' && text && start > time - 0.6 && start < time + 0.6 && start >= begins && start < ends).map(({ text }) => text).join(''),
   }
 }
 

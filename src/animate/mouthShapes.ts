@@ -6,6 +6,9 @@ import type { Anime25DDriver } from '@myriad-you/figure-player'
 export const MOUTH_SHAPES = ['a', 'i', 'u', 'e', 'o', 'closed', 'narrow'] as const
 export type Mouth = (typeof MOUTH_SHAPES)[number]
 
+/** A pause shorter than this (s) does not bring the mouth to rest. */
+export const PAUSE = 0.3
+
 type Set = Pick<Anime25DDriver, 'jaw' | 'mouthWide' | 'mouthRound' | 'mouthNarrow' | 'mouthSeal'>
 
 export const SHUT: Readonly<Set> = { jaw: 0, mouthWide: 0, mouthRound: 0, mouthNarrow: 0, mouthSeal: 0 }

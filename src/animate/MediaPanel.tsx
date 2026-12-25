@@ -9,7 +9,7 @@ import type { Film, Segment, Words } from './document'
 import type { ReadyAction } from './readyActions'
 import { useEffect, useRef, useState } from 'react'
 import { Button, Field, IconButton, Link, Segments } from '../controls'
-import { copy, language } from '../copy'
+import { copy } from '../copy'
 import { current } from '../host'
 import { Icon } from '../Icon'
 import { portraitOf } from '../portraits'
@@ -17,7 +17,10 @@ import { nameOf } from '../site'
 import { ReadyActions } from './ActionPanel'
 import { words } from './copy'
 import { readingsOf } from './hearing'
+import { DIALOGUE } from './lines'
+import { LinesField } from './LinesPanel'
 import { perMinute, pulseOf, usualGap } from './pulse'
+import { readText } from './readText'
 import { BLANK } from './readyActions'
 import { languageOf, linesOf } from './speech'
 
@@ -26,8 +29,9 @@ export interface Known {
   site: SiteState
 }
 
-/** Films, or actions for a game. */
-export type Kind = 'film' | 'action'
+/** Films, actions for a game, or lines of dialogue for one. */
+export type Kind = 'film' | 'action' | 'lines'
+export const kindOf = ({ action }: Film): Kind => (action?.lines ? 'lines' : action ? 'action' : 'film')
 
 /** A name for a new film that none of `films` has. */
 export function untitled(films: BenchState['films']): string {
@@ -36,12 +40,12 @@ export function untitled(films: BenchState['films']): string {
   return words.untitled(number)
 }
 
-export function MediaPanel({ host, bench, state, film, known, taking, kind, onKind, onPut, onFigure, onAct, onDraft, onFit, onError }: {
+export function MediaPanel({ host, bench, state, film, known, taking, kind, onKind, onPut, onFigure, onAct, onDraft, onFit, chosen, onChoose, onVoices, onTable, onError }: {
   host: StudioHost
   bench: Bench
   state: BenchState
   film: Film | null
-  /** Which of the two are listed. */
+  /** Which of the three are listed. */
   kind: Kind
   onKind: (kind: Kind) => void
   known: Known
@@ -53,13 +57,20 @@ export function MediaPanel({ host, bench, state, film, known, taking, kind, onKi
   onAct: (action: ReadyAction) => void
   onDraft: (settings: Film['draft']) => void
   onFit: () => void
+  /** The segment that is chosen, a line of dialogue too. */
+  chosen: string | null
+  onChoose: (id: string) => void
+  /** Has voices taken in as lines: files, or a folder of them. */
+  onVoices: (folder: boolean) => void
+  /** Takes what is said in them from a table; gives whether it could. */
+  onTable: (table: string) => boolean
   onError: (error: unknown) => void
 }) {
   const [renaming, setRenaming] = useState(false)
-  const listed = state.films.filter(({ action }) => action === (kind === 'action'))
+  const listed = state.films.filter(({ action, lines }) => (lines ? 'lines' : action ? 'action' : 'film') === kind)
   /** One only looked at is in no list. */
   const kept = state.films.some(({ id }) => id === film?.id)
-  const create = () => { if (kind === 'action') onAct(BLANK); else bench.create(untitled(state.films)).catch(onError) }
+  const create = () => { if (kind !== 'film') onAct(kind === 'action' ? BLANK : DIALOGUE); else bench.create(untitled(state.films)).catch(onError) }
   return (
     <aside className="library film-media" aria-label={words.films}>
       <header>
@@ -67,9 +78,9 @@ export function MediaPanel({ host, bench, state, film, known, taking, kind, onKi
         <Button tipAt="start" disabled={state.exporting !== null} onClick={create}>{words.newFilm}</Button>
       </header>
       <div className="lists">
-        <Segments name={words.films} value={kind} choices={[{ value: 'film', name: words.filmsOnly }, { value: 'action', name: words.action }]} onPick={onKind} />
+        <Segments name={words.films} value={kind} choices={[{ value: 'film', name: words.filmsOnly }, { value: 'action', name: words.action }, { value: 'lines', name: words.lines }]} onPick={onKind} />
         {listed.length === 0
-          ? <p className="hint">{kind === 'action' ? words.actionsEmpty : words.filmsEmpty}</p>
+          ? <p className="hint">{kind === 'action' ? words.actionsEmpty : kind === 'lines' ? words.linesEmpty : words.filmsEmpty}</p>
           : (
               <ul className="films">
                 {listed.map(({ id, name }) => (
@@ -97,7 +108,7 @@ export function MediaPanel({ host, bench, state, film, known, taking, kind, onKi
               </ul>
             )}
         {kind === 'action' && <div className="made"><ReadyActions chosen={film?.action && !kept ? film.action.clip : undefined} disabled={taking || state.exporting !== null} onPick={onAct} /></div>}
-        {film && (film.action !== undefined) === (kind === 'action') && <Made host={host} bench={bench} state={state} film={film} known={known} taking={taking} onPut={onPut} onFigure={onFigure} onDraft={onDraft} onFit={onFit} onError={onError} />}
+        {film && kindOf(film) === kind && <Made chosen={chosen} onChoose={onChoose} onVoices={onVoices} onTable={onTable} host={host} bench={bench} state={state} film={film} known={known} taking={taking} onPut={onPut} onFigure={onFigure} onDraft={onDraft} onFit={onFit} onError={onError} />}
       </div>
     </aside>
   )
@@ -150,7 +161,7 @@ function FilmName({ value, onDone }: { value: string, onDone: (name: string | nu
   )
 }
 
-function Made({ host, bench, state, film, known, taking, onPut, onFigure, onDraft, onFit, onError }: { host: StudioHost, bench: Bench, state: BenchState, film: Film, known: Known, taking: boolean, onPut: (role: 'voice' | 'backing' | 'picture') => void, onFigure: (figure: Figure) => void, onDraft: (settings: Film['draft']) => void, onFit: () => void, onError: (error: unknown) => void }) {
+function Made({ chosen, onChoose, onVoices, onTable, host, bench, state, film, known, taking, onPut, onFigure, onDraft, onFit, onError }: { chosen: string | null, onChoose: (id: string) => void, onVoices: (folder: boolean) => void, onTable: (table: string) => boolean, host: StudioHost, bench: Bench, state: BenchState, film: Film, known: Known, taking: boolean, onPut: (role: 'voice' | 'backing' | 'picture') => void, onFigure: (figure: Figure) => void, onDraft: (settings: Film['draft']) => void, onFit: () => void, onError: (error: unknown) => void }) {
   const [picking, setPicking] = useState(false)
   const all = figuresOf(known)
   const own = film.figure && all.find(({ key }) => key === film.figure!.key)
@@ -186,6 +197,18 @@ function Made({ host, bench, state, film, known, taking, onPut, onFigure, onDraf
       </Field>
     )
   }
+  /** The draft of what she does: how much of it, and another one. */
+  const making = (
+    <div className="field">
+      {drafted && (
+        <>
+          <div className="title"><b>{words.lively}</b></div>
+          <Segments name={words.lively} value={level} choices={LIVELY.map(each => ({ value: String(each), name: words.livelies[each], disabled: waits }))} onPick={each => { if (Number(each) !== settings.lively) onDraft({ ...settings, lively: Number(each) }) }} />
+        </>
+      )}
+      <Button main={!drafted && film.figure !== null && (voice !== undefined || pulse !== null)} busy={state.hearing} disabled={waits} tip={film.action?.lines ? undefined : words.draftHow} tipAt="start" onClick={() => onDraft(drafted ? { ...settings, take: settings.take + 1 } : settings)}>{state.going ? words.goingOn(state.going.at, state.going.of) : state.hearing ? words.fitting : drafted ? words.another : words.draft}</Button>
+    </div>
+  )
   return (
     <div className="made">
       {/* With nothing in the film yet she is chosen on the stage. */}
@@ -206,43 +229,13 @@ function Made({ host, bench, state, film, known, taking, onPut, onFigure, onDraf
         // Shaped by the words at once, where there is a voice to shape by them, or they have times.
         if (film.segments.some(({ kind }) => kind === 'voice') || (words && linesOf(words.text).some(({ at }) => at !== undefined))) onFit()
       }} />
-      <div className="field">
-        {drafted && (
-          <>
-            <div className="title"><b>{words.lively}</b></div>
-            <Segments name={words.lively} value={level} choices={LIVELY.map(each => ({ value: String(each), name: words.livelies[each], disabled: waits }))} onPick={each => { if (Number(each) !== settings.lively) onDraft({ ...settings, lively: Number(each) }) }} />
-          </>
-        )}
-        <Button main={!drafted && film.figure !== null && (voice !== undefined || pulse !== null)} busy={state.hearing} disabled={waits} tip={words.draftHow} tipAt="start" onClick={() => onDraft(drafted ? { ...settings, take: settings.take + 1 } : settings)}>{state.hearing ? words.fitting : drafted ? words.another : words.draft}</Button>
-      </div>
+      {making}
       {sound('backing')}
       <Field name={words.picture} aside={<Link name={words.addPicture} onClick={() => onPut('picture')}>{words.put}</Link>}><p className="hint">{words.pictureHow}</p></Field>
       </>}
+      {film.action?.lines && <LinesField bench={bench} state={state} film={film} chosen={chosen} onChoose={onChoose} onVoices={onVoices} onTable={onTable} onFit={onFit} onError={onError}>{voice && making}</LinesField>}
     </div>
   )
-}
-
-/** No words of twenty minutes are so many: it is another kind of file. */
-const [MOST_BYTES, MOST_LETTERS] = [1_000_000, 200_000]
-
-/** A text file's words; an old one may be in its language's own letters. */
-async function readText(file: File): Promise<string> {
-  if (file.size > MOST_BYTES) throw new Error('words-long')
-  const text = decoded(new Uint8Array(await file.arrayBuffer()))
-  if (text.length > MOST_LETTERS) throw new Error('words-long')
-  return text
-}
-
-function decoded(bytes: Uint8Array<ArrayBuffer>): string {
-  const wide = bytes[0] === 0xFF && bytes[1] === 0xFE ? 'utf-16le' : bytes[0] === 0xFE && bytes[1] === 0xFF ? 'utf-16be' : null
-  for (const letters of wide ? [wide] : ['utf-8', ...(language === 'ja' ? ['shift_jis', 'gb18030'] : ['gb18030', 'shift_jis'])]) {
-    try {
-      return new TextDecoder(letters, { fatal: true }).decode(bytes)
-    } catch {
-      // Not in these.
-    }
-  }
-  return new TextDecoder().decode(bytes)
 }
 
 /** How long (ms) after the last letter the words are kept. */

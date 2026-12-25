@@ -10,8 +10,10 @@ import { oneChannel, voiceOf } from './sounds.ts'
 import { isKana, linesOf, saidIn, unitsOf } from './speech.ts'
 
 /** How each line of `words` is read: kana, or pinyin apart by spaces; what is in Latin letters as it is written. */
-export async function readingsOf(host: Pick<StudioHost, 'readings'>, words: Words): Promise<string[]> {
-  const lines = linesOf(words.text).map(({ text }) => text)
+export const readingsOf = (host: Pick<StudioHost, 'readings'>, words: Words): Promise<string[]> => readLines(host, linesOf(words.text).map(({ text }) => text), words)
+
+/** How each of `lines` is read. */
+export async function readLines(host: Pick<StudioHost, 'readings'>, lines: string[], words: Omit<Words, 'text'>): Promise<string[]> {
   const own = words.readings ?? {}
   if (words.language === 'en') return lines
   if (words.language === 'zh') {
@@ -47,9 +49,8 @@ export async function readingsOf(host: Pick<StudioHost, 'readings'>, words: Word
 }
 
 /** The sounds of a film's words, and its lines. */
-export async function saidOf(host: Pick<StudioHost, 'readings'>, words: Words): Promise<{ said: Said[], lines: Line[] }> {
-  const lines = linesOf(words.text)
-  const read = await readingsOf(host, words)
+export async function saidOf(host: Pick<StudioHost, 'readings'>, words: Omit<Words, 'text'>, lines: Line[]): Promise<{ said: Said[], lines: Line[] }> {
+  const read = await readLines(host, lines.map(({ text }) => text), words)
   const readers: Readers = {}
   if (words.language === 'zh') readers.pinyin = text => read[lines.findIndex(line => line.text === text)]?.trim().split(/\s+/) ?? []
   if (words.language === 'en' || read.some(line => /[a-z]{2}/i.test(line))) {

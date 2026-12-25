@@ -23,7 +23,7 @@ use crate::library::{unique, write_synced};
 use crate::package_id::is_package_id;
 
 /// The newest format of a film this studio knows.
-const VERSION: u64 = 4;
+const VERSION: u64 = 5;
 const FILM: &str = "animation.json";
 const HISTORY_KEPT: usize = 12;
 const HISTORY_APART: Duration = Duration::from_secs(5 * 60);
@@ -42,6 +42,48 @@ pub struct FilmKept {
     pub changed: u64,
     /// It is an action, for a game.
     pub action: bool,
+    /// It is lines of dialogue, for a game: an action too.
+    pub lines: bool,
+}
+
+/// A voice to be a line of dialogue, and what is said in it where a text file of the same name is beside it.
+#[derive(Debug, Serialize, PartialEq)]
+pub struct Voice {
+    pub path: PathBuf,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+}
+
+/// No one says so much in one line, bytes: it is a text of another kind.
+const MOST_SAID: u64 = 20_000;
+
+fn is_sound(path: &Path) -> bool {
+    path.extension().is_some_and(|ext| SOUNDS.contains(&ext.to_string_lossy().to_ascii_lowercase().as_str()))
+}
+
+/// The sounds among `paths`, and in the folders among them, not in those within.
+pub fn voices(paths: &[PathBuf]) -> Result<Vec<Voice>, String> {
+    let mut found = Vec::new();
+    for path in paths {
+        if !path.is_absolute() {
+            return Err("media-path".into());
+        }
+        if path.is_dir() {
+            let inside = fs::read_dir(path).map_err(|_| "media-missing")?;
+            found.extend(inside.flatten().map(|entry| entry.path()).filter(|path| is_sound(path) && path.is_file() && !path.file_name().is_some_and(|name| name.to_string_lossy().starts_with('.'))));
+        } else if is_sound(path) {
+            found.push(path.clone());
+        }
+    }
+    found.sort();
+    found.dedup();
+    let said = |path: &Path| {
+        let beside = path.with_extension("txt");
+        let few = fs::metadata(&beside).is_ok_and(|about| about.is_file() && about.len() <= MOST_SAID);
+        let text = fs::read_to_string(&beside).ok().filter(|_| few)?;
+        Some(text.trim_start_matches('\u{feff}').trim().to_owned()).filter(|text| !text.is_empty())
+    };
+    Ok(found.into_iter().map(|path| Voice { text: said(&path), path }).collect())
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -102,7 +144,11 @@ impl Animations {
         struct Named {
             #[serde(default)]
             name: String,
-            action: Option<serde::de::IgnoredAny>,
+            action: Option<Action>,
+        }
+        #[derive(Deserialize)]
+        struct Action {
+            lines: Option<serde::de::IgnoredAny>,
         }
         let mut films = Vec::new();
         for entry in fs::read_dir(self.root.join("animations")).map_err(|error| error.to_string())?.flatten() {
@@ -110,8 +156,10 @@ impl Animations {
             let path = entry.path().join(FILM);
             let (true, Ok(bytes)) = (is_film_id(&id), fs::read(&path)) else { continue };
             // One that cannot be read is listed all the same: it is there, and opening it says what is wrong.
-            let (name, action) = serde_json::from_slice::<Named>(&bytes).map(|film| (film.name, film.action.is_some())).unwrap_or_default();
-            films.push(FilmKept { id, name, changed: changed_at(&path).map_or(0, millis), action });
+            let film = serde_json::from_slice::<Named>(&bytes).ok();
+            let lines = film.as_ref().and_then(|film| film.action.as_ref()).is_some_and(|action| action.lines.is_some());
+            let (name, action) = film.map(|film| (film.name, film.action.is_some())).unwrap_or_default();
+            films.push(FilmKept { id, name, changed: changed_at(&path).map_or(0, millis), action, lines });
         }
         films.sort_by_key(|film| std::cmp::Reverse(film.changed));
         Ok(films)
@@ -374,6 +422,24 @@ mod tests {
         let mut kept: Vec<u64> = fs::read_dir(dir.path()).unwrap().flatten().filter_map(|entry| entry.file_name().to_str()?.strip_suffix(".json")?.parse().ok()).collect();
         kept.sort_unstable();
         assert_eq!((kept.len(), kept[0]), (HISTORY_KEPT, 10));
+    }
+
+    #[test]
+    fn a_folder_of_voices_is_listed_with_what_is_said_beside_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("声");
+        fs::create_dir_all(folder.join("within")).unwrap();
+        for name in ["b 2.WAV", "あ.mp3", "a.wav", ".hidden.wav", "notes.txt", "cover.png", "within/deep.wav"] {
+            fs::write(folder.join(name), "x").unwrap();
+        }
+        fs::write(folder.join("a.txt"), "\u{feff}おはよう。\n").unwrap();
+        fs::write(folder.join("b 2.txt"), vec![b'x'; MOST_SAID as usize + 1]).unwrap();
+        let found = voices(std::slice::from_ref(&folder)).unwrap();
+        let told: Vec<_> = found.iter().map(|voice| (voice.path.strip_prefix(&folder).unwrap().to_str().unwrap(), voice.text.as_deref())).collect();
+        assert_eq!(told, [("a.wav", Some("おはよう。")), ("b 2.WAV", None), ("あ.mp3", None)]);
+        // One named and in its folder is there once; what is no sound is passed over.
+        assert_eq!(voices(&[folder.join("a.wav"), folder.clone(), folder.join("cover.png")]).unwrap().len(), 3);
+        assert!(voices(&["a.wav".into()]).is_err());
     }
 
     #[test]

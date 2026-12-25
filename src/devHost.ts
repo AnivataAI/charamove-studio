@@ -3,7 +3,7 @@
 // atlas.png) and the pictures under its images/, read only. Saving needs the edit program, which
 // only the desktop shell runs.
 
-import type { AgentAnswer, AgentsPresent, Figure, MediaKept, SiteShown, StudioHost } from './host'
+import type { AgentAnswer, AgentsPresent, Figure, MediaKept, SiteShown, StudioHost, Voice } from './host'
 
 /** Whether the page was told to connect: to a stand-in that has the first package on it. */
 let connected = false
@@ -22,7 +22,7 @@ const made = new Map<string, Blob>()
 const told = new Map<string, Partial<Figure>>()
 
 /** Films and what was taken in for them, for as long as the page is open. */
-const films = new Map<string, { film: { id: string, name: string, action?: unknown }, changed: number }>()
+const films = new Map<string, { film: { id: string, name: string, action?: { lines?: unknown } }, changed: number }>()
 const media = new Map<string, ArrayBuffer>()
 const asked = new Map<number, (answer: AgentAnswer) => void>()
 let agents: AgentsPresent = { clients: [], cut: false }
@@ -103,9 +103,11 @@ export const devHost: StudioHost = {
     context.drawImage(bitmap, 0, 0)
     return { width: bitmap.width, height: bitmap.height, pixels: context.getImageData(0, 0, bitmap.width, bitmap.height).data }
   },
-  films: async () => [...films.values()].map(({ film, changed }) => ({ id: film.id, name: film.name, changed, action: film.action !== undefined })).sort((a, b) => b.changed - a.changed),
+  films: async () => [...films.values()].map(({ film, changed }) => ({ id: film.id, name: film.name, changed, action: film.action !== undefined, lines: film.action?.lines !== undefined })).sort((a, b) => b.changed - a.changed),
   readFilm: async id => JSON.parse(JSON.stringify(films.get(id)?.film)),
   writeFilm: async film => { films.set(film.id, { film: JSON.parse(JSON.stringify(film)), changed: Date.now() }) },
+  // A folder is a list of its files here: `voices.json`, each `{ path, text? }`.
+  voices: async paths => (await Promise.all(paths.map(async path => (path.endsWith('/') ? (await fetch(`${path}voices.json`)).json() as Promise<Voice[]> : [{ path }])))).flat(),
   // A URL here, where the desktop has a path.
   importMedia: async path => {
     const bytes = await (await fetch(path)).arrayBuffer()

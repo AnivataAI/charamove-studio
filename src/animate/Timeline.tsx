@@ -113,7 +113,7 @@ export function Timeline({ bench, state, film, chosen, onChoose, onError, empty 
       ...(film.action ? [] : [SHOTS]),
       ...hers,
       { key: 'mouth', name: words.rows.mouth, icon: 'mouth', holds: ({ row }) => row === 'mouth' },
-      ...(film.action ? [] : FILM_LINES),
+      ...(film.action ? FILM_LINES.filter(({ key }) => film.action!.lines && key === 'voice') : FILM_LINES),
     ]
   }, [film.segments, film.action])
 
@@ -198,12 +198,15 @@ export function Timeline({ bench, state, film, chosen, onChoose, onError, empty 
     element.addEventListener('pointercancel', end)
   }
 
+  const fixed = (segment: Segment) => film.action?.lines !== undefined && segment.row === 'sound'
   /** What times catch on: the playhead, the film's ends, the beats, and where the others begin, end and are at their fullest. */
   const marks = useRef<number[]>([])
   const take = (event: Press<HTMLElement>, segment: Segment) => {
     if (event.button !== 0) return
     event.stopPropagation()
     onChoose(segment.id)
+    // A line of dialogue lies after the one before it.
+    if (fixed(segment)) return
     const rect = event.currentTarget.getBoundingClientRect()
     const edge = Math.min(8, rect.width / 4)
     const way = event.clientX - rect.left < edge ? 'start' : rect.right - event.clientX < edge ? 'end' : 'move'
@@ -273,7 +276,7 @@ export function Timeline({ bench, state, film, chosen, onChoose, onError, empty 
           <IconButton icon="toStart" name={words.toStart} tipAt="start" onClick={() => bench.seek(0)} />
           <IconButton icon={state.playing ? 'pause' : 'play'} name={state.playing ? words.pause : words.play} command="play" tipAt="start" onClick={() => { if (state.playing) bench.pause(); else bench.play().catch(onError) }} />
           {pulse && <IconButton icon="metronome" name={words.tickBeats} pressed={state.ticking} tipAt="start" onClick={() => bench.tickBeats(!state.ticking)} />}
-          <span className="time"><span ref={readout}>0:00.00</span><i>/ {clock(film.seconds, film.action !== undefined)}</i></span>
+          <span className="time"><span ref={readout}>0:00.00</span><i>/ {clock(film.seconds, film.action !== undefined && !film.action.lines)}</i></span>
         </div>
         <div>
           <IconButton icon="less" name={words.zoomOut} disabled={zoom === null} onClick={() => zoomTo(scale / 1.6, view.width / 2)} />
@@ -298,7 +301,7 @@ export function Timeline({ bench, state, film, chosen, onChoose, onError, empty 
                   <button
                     key={segment.id}
                     type="button"
-                    className={`segment ${segment.row}${halfOf(segment, inLine)}${segment.source === 'auto' && !segment.locked ? '' : ' own'}`}
+                    className={`segment ${segment.row}${halfOf(segment, inLine)}${segment.source === 'auto' && !segment.locked ? '' : ' own'}${fixed(segment) ? ' fixed' : ''}`}
                     style={{ left: GUTTER + segment.start * scale, width: Math.max(3, segment.duration * scale - 1) }}
                     aria-pressed={segment.id === chosen}
                     title={titleOf(film, segment)}
@@ -394,6 +397,7 @@ function halfOf(segment: Segment, others: readonly Segment[]): string {
 const roomOf = (title: string) => 32 + [...title].reduce((sum, letter) => sum + (letter > '\u2E80' ? 11 : 6.5), 0)
 
 function titleOf(film: Film, segment: Segment): string {
+  if (segment.name !== undefined) return segment.text ? `${segment.name} ${segment.text}` : segment.name
   if (segment.media !== undefined) return film.media[segment.media]?.name ?? ''
   if (segment.row === 'caption') return segment.text ?? ''
   if (segment.row === 'camera') return shotName(segment)
