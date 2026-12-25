@@ -11,7 +11,7 @@ import { Field, Segments, Slider } from '../controls'
 import { Icon } from '../Icon'
 import { Sheet } from '../Sheet'
 import { kindName, words } from './copy'
-import { BREATH, inBreaths, isClip, LONGEST_ACTION, wrongAction } from './document'
+import { BREATH, inBreaths, isClip, LONGEST_ACTION, WRITTEN, wrongAction } from './document'
 import { framesOf } from './exportFrames'
 import { MoveIcon } from './MoveIcon'
 import { frameOf, GROUPS, READY_ACTIONS, readyAction, WIDTHS } from './readyActions'
@@ -120,6 +120,17 @@ const RATES = [10, 20, 30, 60]
 /** How many breaths a loop is offered as. */
 const BREATHS = [1, 2, 3, 4]
 
+/** All her mouth does, earlier or later. */
+export function MouthShift({ film, onChange }: { film: Film, onChange: (seconds: number) => void }) {
+  return (
+    <Field name={words.mouthShift} icon="mouth" aside={words.mouthShiftHow}>
+      <div className="slider bare">
+        <Slider name={words.mouthShift} value={Math.round((film.mouthShift ?? 0) * 1000)} min={-120} max={120} middle onChange={value => onChange(value / 1000)} />
+      </div>
+    </Field>
+  )
+}
+
 export function ActionSettings({ bench, film, act }: { bench: Bench, film: Film, act: (steps: readonly Step[], label: string, key?: string) => string[] }) {
   const { frame, stand } = film
   const action = film.action!
@@ -152,6 +163,38 @@ export function ActionSettings({ bench, film, act }: { bench: Bench, film: Film,
     bench.wasFrames = sheet ? { id: film.id, fps: frame.fps, made: fps } : null
     set({ action: { ...action, sheet }, ...(fps === frame.fps ? {} : { frame: { ...frame, fps } }) }, 'sheet')
   }
+  const { lines } = action
+  const rates = (
+    <Field name={words.fps} icon="rate" aside={lines ? undefined : words.frames(framesOf(film))}>
+      <Segments name={words.fps} value={String(frame.fps)} choices={RATES.map(each => ({ value: String(each), name: String(each) }))} onPick={each => set({ frame: { ...frame, fps: Number(each) } }, 'fps')} />
+    </Field>
+  )
+  const sizes = (
+    <Field name={words.width} icon="frame" aside={`${frame.width} × ${frame.height}`}>
+      <Segments name={words.width} value={String(frame.width)} choices={widths.map(each => ({ value: String(each), name: String(each) }))} onPick={each => set({ frame: { ...frame, ...frameOf(canvas, Number(each)) } }, 'frame')} />
+    </Field>
+  )
+  const stands = (
+    <Field name={words.stands} icon="place">
+      <Slider name={words.large} value={share(stand.size)} min={30} max={300} onChange={value => set({ stand: { ...stand, size: value / 100 } }, 'size')} />
+      <Slider name={words.across} value={share(stand.x)} min={-20} max={120} onChange={value => set({ stand: { ...stand, x: value / 100 } }, 'x')} />
+      <Slider name={words.high} value={share(stand.y)} min={50} max={250} onChange={value => set({ stand: { ...stand, y: value / 100 } }, 'y')} />
+    </Field>
+  )
+  if (lines) {
+    return (
+      <>
+        <Field name={words.linesWrite}>
+          <Segments name={words.linesWrite} value={lines.writes} choices={WRITTEN.map(each => ({ value: each, name: words.lineWritings[each] }))} onPick={writes => { if (writes !== lines.writes) set({ action: { ...action, lines: { ...lines, writes } } }, 'writes') }} />
+          <p className="hint">{words.lineWritingsHow[lines.writes]}</p>
+        </Field>
+        {lines.writes !== 'cues' && rates}
+        {sizes}
+        {stands}
+        <MouthShift film={film} onChange={mouthShift => set({ mouthShift }, 'mouth')} />
+      </>
+    )
+  }
   return (
     <>
       <Field name={words.writes}>
@@ -174,18 +217,10 @@ export function ActionSettings({ bench, film, act }: { bench: Bench, film: Film,
             </Field>
           )
         : <Seconds name={words.length} value={film.seconds} min={0.1} max={LONGEST_ACTION} onChange={seconds => set({ seconds }, 'seconds')} />}
-      <Field name={words.fps} icon="rate" aside={words.frames(framesOf(film))}>
-        <Segments name={words.fps} value={String(frame.fps)} choices={RATES.map(each => ({ value: String(each), name: String(each) }))} onPick={each => set({ frame: { ...frame, fps: Number(each) } }, 'fps')} />
-      </Field>
-      <Field name={words.width} icon="frame" aside={`${frame.width} × ${frame.height}`}>
-        <Segments name={words.width} value={String(frame.width)} choices={widths.map(each => ({ value: String(each), name: String(each) }))} onPick={each => set({ frame: { ...frame, ...frameOf(canvas, Number(each)) } }, 'frame')} />
-      </Field>
+      {rates}
+      {sizes}
       <ClipName key={film.id} value={action.clip} onTake={clip => set({ action: { ...action, clip } }, 'clip')} />
-      <Field name={words.stands} icon="place">
-        <Slider name={words.large} value={share(stand.size)} min={30} max={300} onChange={value => set({ stand: { ...stand, size: value / 100 } }, 'size')} />
-        <Slider name={words.across} value={share(stand.x)} min={-20} max={120} onChange={value => set({ stand: { ...stand, x: value / 100 } }, 'x')} />
-        <Slider name={words.high} value={share(stand.y)} min={50} max={250} onChange={value => set({ stand: { ...stand, y: value / 100 } }, 'y')} />
-      </Field>
+      {stands}
     </>
   )
 }

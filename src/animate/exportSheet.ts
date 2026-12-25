@@ -4,12 +4,13 @@
 
 import type { StudioHost } from '../host.ts'
 import type { Film } from './document.ts'
+import type { Beside } from './exportFrames.ts'
 import type { FigureRun } from './figureRun.ts'
 import type { Box, Sheet, Size } from './sheet.ts'
 import { breathe } from '../breathe.ts'
 import { compose } from './compose.ts'
 import { ExportFailed } from './exportFilm.ts'
-import { framesOf } from './exportFrames.ts'
+import { framesOf, writeBeside } from './exportFrames.ts'
 import { apart, around, boundsOf, boxAt, describe, fitting, FOR_GODOT, forGodot, layout, placeIn } from './sheet.ts'
 
 const hex = (bytes: ArrayBuffer) => [...new Uint8Array(bytes)].map(byte => byte.toString(16).padStart(2, '0')).join('')
@@ -21,7 +22,7 @@ function canvasOf({ width, height }: Size) {
   return { canvas, context: canvas.getContext('2d', { willReadFrequently: true })! }
 }
 
-export async function exportSheet({ host, films, run, dir, name, signal, onProgress }: {
+export async function exportSheet({ host, films, run, dir, name, beside, signal, onProgress }: {
   host: Pick<StudioHost, 'beginBundleFrames' | 'writeBundleFrameFile' | 'cleanupBundleFrames' | 'exportFrames'>
   /** The actions, all with the frame's size and her place of the first. */
   films: readonly Film[]
@@ -29,6 +30,7 @@ export async function exportSheet({ host, films, run, dir, name, signal, onProgr
   run: FigureRun
   dir: string
   name: string
+  beside?: Beside
   signal: AbortSignal
   onProgress: (share: number) => void
 }): Promise<{ path: string, sheets: Sheet[] }> {
@@ -104,6 +106,7 @@ export async function exportSheet({ host, films, run, dir, name, signal, onProgr
       sheets.push(sheet)
     }
     await host.writeBundleFrameFile(session, FOR_GODOT, new TextEncoder().encode(forGodot(sheets)))
+    await writeBeside(host, session, beside)
     check()
     const path = await host.exportFrames(session, dir, name)
     onProgress(1)

@@ -668,7 +668,7 @@ impl Library {
     pub fn export_frames(&self, session: &str, dir: &Path, name: &str) -> Result<PathBuf, String> {
         let staged = self.bundle_frames_dir(session)?;
         let _cleanup = RemoveDirOnDrop(Some(staged.clone()));
-        if !["index.json", "sprite-frames.tres"].iter().any(|index| staged.join(index).is_file()) {
+        if !["index.json", "sprite-frames.tres", "lines.json"].iter().any(|index| staged.join(index).is_file()) {
             return Err("the frames have no index".into());
         }
         let root = safe_name(name);
@@ -920,13 +920,14 @@ fn safe_stage_path(rel: &str) -> Result<&str, String> {
         return Ok(rel);
     }
     let valid = [".png", ".json", ".tres"].iter().any(|ending| rel.ends_with(ending))
-        && rel.len() <= 200
+        && rel.len() <= 500
         && rel.split('/').all(|part| {
             !part.is_empty()
                 && !part.starts_with('.')
-                && !part.ends_with('.')
+                && !part.ends_with(['.', ' '])
+                && part.len() <= 250
                 && !reserved_on_windows(part)
-                && part.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_' | b'.'))
+                && !part.chars().any(|c| c.is_control() || matches!(c, '<' | '>' | ':' | '"' | '\\' | '|' | '?' | '*'))
         });
     if valid { Ok(rel) } else { Err(format!("invalid frame path: {rel}")) }
 }
@@ -1563,7 +1564,11 @@ pub(crate) mod tests {
         // Path traversal, Windows reserved names, closed sessions & idempotent cleanup.
         let bad_session = library.begin_bundle_frames(None).unwrap();
         assert!(library.write_bundle_frame_file(&bad_session, "../escape.png", &frame_png).is_err());
-        assert!(library.write_bundle_frame_file(&bad_session, "IDLE/0000.png", &frame_png).is_err());
+        for path in ["/etc/x.png", "a/../b.png", "a\\b.png", "a:b.png", "a /0000.png", "a\n.png", ".a/0000.png", "NUL.png"] {
+            assert!(library.write_bundle_frame_file(&bad_session, path, &frame_png).is_err(), "{path}");
+        }
+        // Called as the voice of a line is.
+        library.write_bundle_frame_file(&bad_session, "cues/第1句 「おはよう」.json", b"{}").unwrap();
         assert!(library.write_bundle_frame_file(&bad_session, "con/0000.png", &frame_png).is_err());
         assert!(library.write_bundle_frame_file("../bad", "index.json", &index).is_err());
         library.cleanup_bundle_frames(&bad_session).unwrap();

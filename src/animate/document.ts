@@ -9,10 +9,12 @@ import { MOUTH_SHAPES } from './mouthShapes.ts'
 import { beatsIn } from './pulse.ts'
 
 export const FORMAT = 'myriad-animation'
-/** The newest there is. A film is of the first until there is something in it that the first does not know: captions, then shots, then videos. */
-export const VERSION = 4
+/** The newest there is. A film is of the first until there is something in it that the first does not know: captions, then shots, then videos, then lines of dialogue. */
+export const VERSION = 5
 const FIRST = 1
 const KNOWN_SINCE: Partial<Record<Row, number>> = { caption: 2, camera: 3 }
+/** The version that knows of lines of dialogue. */
+export const LINES_SINCE = 5
 /** The version that knows what is on `row`. */
 export const versionFor = ({ row, kind }: { row: Row, kind?: string }): number => (kind === 'video' ? 4 : KNOWN_SINCE[row] ?? FIRST)
 
@@ -85,8 +87,14 @@ export interface Segment {
   y?: number
   /** A sound's loudness, 0 to 2. */
   gain?: number
-  /** On the mouth row: what is said there, as it was written. Of a caption: what is seen. */
+  /** On the mouth row: what is said there, as it was written. Of a caption: what is seen. Of a line of dialogue: what is said in it. */
   text?: string
+  /** Of a line of dialogue: what its file is called, without its ending. */
+  name?: string
+  /** And whole: two files may be one sound. */
+  file?: string
+  /** And what the text file beside it said, when it was last put in: what is said may be otherwise since. */
+  told?: string
   /** Of a caption: what it means in another language, smaller under it. */
   under?: string
   /** Of a caption made by itself and changed since: what it said, and when, to know its line again. */
@@ -152,6 +160,18 @@ export interface Action {
   sheet?: boolean
   /** What goes to the game with it, as sheets of one size: ready actions by their clips, the user's own by their ids. */
   with?: readonly string[]
+  /** It is lines of dialogue (lines.ts), a voice for each, one after another; and each is an action of its own to a game. */
+  lines?: Lines
+}
+
+/** What lines of dialogue can be written as: when the mouth has which shape, that with sheets, or with a picture for each frame. */
+export const WRITTEN = ['cues', 'sheet', 'frames'] as const
+
+export interface Lines {
+  language: Words['language']
+  /** As those of a film's words. */
+  readings?: Record<string, string>
+  writes: (typeof WRITTEN)[number]
 }
 
 export interface Film {
@@ -201,6 +221,10 @@ export const isClip = (clip: unknown): clip is string => typeof clip === 'string
 
 const isWith = (value: unknown): value is readonly string[] => Array.isArray(value) && value.length <= MOST_WITH && new Set(value).size === value.length && value.every(isClip)
 
+const LINES_WRONG = `action.lines must be language ja, zh or en, writes one of ${WRITTEN.join(', ')}, and readings: words, each with how it is said`
+const isLines = (value: unknown): value is Lines => isObject(value) && ['ja', 'zh', 'en'].includes(value.language as string) && WRITTEN.includes(value.writes as never)
+  && (value.readings === undefined || (isObject(value.readings) && Object.values(value.readings).every(read => typeof read === 'string')))
+
 /** What is wrong with a film as an action; null when nothing is, or it is none. */
 export function wrongAction({ action, seconds, frame }: Pick<Film, 'action' | 'seconds' | 'frame'>): string | null {
   if (!action) return null
@@ -208,6 +232,7 @@ export function wrongAction({ action, seconds, frame }: Pick<Film, 'action' | 's
   if (typeof action.loop !== 'boolean') return 'action.loop must be true or false'
   if (action.sheet !== undefined && typeof action.sheet !== 'boolean') return 'action.sheet must be true or false'
   if (action.with !== undefined && !isWith(action.with)) return `action.with must be up to ${MOST_WITH} names of ready actions or ids of the user’s own, each once`
+  if (action.lines !== undefined) return !isLines(action.lines) ? LINES_WRONG : action.loop ? 'lines of dialogue do not go round' : null
   if (seconds > LONGEST_ACTION) return `an action is at most ${LONGEST_ACTION} seconds long`
   if (!action.loop) return null
   if (Math.abs(seconds - inBreaths(seconds)) > 0.0005) return `a loop is whole breaths of hers, ${BREATH} seconds each: ${inBreaths(seconds)} seconds, for one`
@@ -260,13 +285,16 @@ export function laneOf({ row, part, kind, side }: Pick<Segment, 'row' | 'part' |
 
 /** The most letters of a caption. */
 export const MOST_LETTERS = 500
+/** And of what is said in a line of dialogue. */
+const MOST_SAID = 2000
+const isSaid = (value: unknown): value is string => typeof value === 'string' && value.length <= MOST_SAID
 const isText = (value: unknown): value is string => typeof value === 'string' && value.length <= MOST_LETTERS
 const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
 const within = (value: unknown, least: number, most: number) => isNumber(value) && value >= least && value <= most
 
 /** What is wrong with `segment` in `film`, in words for whoever asked for it; null when it is sound. */
 export function wrongWith(segment: Segment, film: Pick<Film, 'media' | 'seconds' | 'action'>): string | null {
-  if (film.action && segment.row !== 'her' && segment.row !== 'mouth') return 'an action is she alone: it takes the rows her and mouth only'
+  if (film.action && segment.row !== 'her' && segment.row !== 'mouth' && !(film.action.lines && segment.row === 'sound' && segment.kind === 'voice')) return film.action.lines ? 'lines of dialogue take the rows her, mouth and sound only, and of sounds only voices' : 'an action is she alone: it takes the rows her and mouth only'
   const kinds = kindsOn(segment.row, segment.part)
   if (!kinds) return segment.row === 'her' ? `part must be one of ${PARTS.join(', ')}` : `row ${String(segment.row)} takes no part, and must be one of ${ROWS.join(', ')}`
   if (!kinds.includes(segment.kind)) return `kind ${String(segment.kind)} is not one of ${kinds.join(', ')}`
@@ -289,6 +317,7 @@ export function wrongWith(segment: Segment, film: Pick<Film, 'media' | 'seconds'
     if (segment.fadeOut !== undefined) return 'a shot has no fadeOut: the next one passes into it with its own fadeIn, or cuts without. To go back to the whole picture, add a shot of the kind whole'
   }
   if (segment.row === 'caption' && !(isText(segment.text) && segment.text.trim() !== '' && (segment.under === undefined || isText(segment.under)) && (segment.of === undefined || (isObject(segment.of) && isText(segment.of.text) && isNumber(segment.of.start))))) return `text must be 1 to ${MOST_LETTERS} letters, under as many at most`
+  if (segment.kind === 'voice' && ((segment.text !== undefined && !isSaid(segment.text)) || (segment.told !== undefined && !isSaid(segment.told)) || [segment.name, segment.file].some(name => name !== undefined && !isText(name)))) return `text must be up to ${MOST_SAID} letters`
   if (segment.row === 'backdrop' || segment.row === 'sound') {
     const media = segment.media === undefined ? undefined : film.media[segment.media]
     if (!media) return 'media must name one of the film’s'
@@ -336,7 +365,7 @@ export function readFilm(value: unknown): { film: Film, lost: number } | null {
     segments: [],
   }
   // As good as it can be made: a loop whose ends do not meet is none.
-  if (film.action) film.seconds = film.action.loop ? inBreaths(film.seconds) : Math.min(LONGEST_ACTION, film.seconds)
+  if (film.action && !film.action.lines) film.seconds = film.action.loop ? inBreaths(film.seconds) : Math.min(LONGEST_ACTION, film.seconds)
   if (wrongAction(film)) film.frame.fps = plain.frame.fps
   const taken = new Set<string>()
   for (const each of value.segments as Segment[]) {
@@ -354,11 +383,11 @@ export function readFilm(value: unknown): { film: Film, lost: number } | null {
   return { film, lost: value.segments.length - film.segments.length }
 }
 
-const actionOf = (value: unknown): Action | undefined => (isObject(value) ? { clip: isClip(value.clip) ? value.clip : 'action', loop: value.loop === true, ...(value.sheet === true ? { sheet: true } : {}), ...(isWith(value.with) && value.with.length > 0 ? { with: value.with } : {}) } : undefined)
+const actionOf = (value: unknown): Action | undefined => (isObject(value) ? { clip: isClip(value.clip) ? value.clip : 'action', loop: value.loop === true, ...(value.sheet === true ? { sheet: true } : {}), ...(isWith(value.with) && value.with.length > 0 ? { with: value.with } : {}), ...(isLines(value.lines) ? { loop: false, lines: value.lines } : {}) } : undefined)
 
 /** `film`, which is changed, with a look for the captions there are, and of the version that knows what is in it. */
 export function withLook(film: Film, look?: Captions): Film {
-  film.version = film.segments.reduce((most, segment) => Math.max(most, versionFor(segment)), film.version)
+  film.version = film.segments.reduce((most, segment) => Math.max(most, versionFor(segment)), film.action?.lines ? Math.max(film.version, LINES_SINCE) : film.version)
   if (!film.segments.some(({ row }) => row === 'caption')) return film
   const { out: _, ...captions } = film.captions ?? look ?? usualCaptions(film.frame)
   return Object.assign(film, { captions })

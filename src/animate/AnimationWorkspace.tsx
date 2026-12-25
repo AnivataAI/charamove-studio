@@ -11,6 +11,8 @@ import type { Film } from './document'
 import type { Ready } from './bench'
 import type { ReadyAction } from './readyActions'
 import type { Kind, Known } from './MediaPanel'
+import type { Fitted } from './bench'
+import type { TakenLines } from './lineWork'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Button, IconButton, Link } from '../controls'
@@ -28,7 +30,9 @@ import { said, words } from './copy'
 import { endOf, SHORTEST } from './document'
 import { FilmStage } from './FilmStage'
 import { Inspector } from './Inspector'
-import { Figures, MediaPanel, untitled } from './MediaPanel'
+import { DIALOGUE, withoutLine } from './lines'
+import { sayAll, takeLines } from './lineWork'
+import { Figures, kindOf, MediaPanel, untitled } from './MediaPanel'
 import { perMinute, pulseOf } from './pulse'
 import { BLANK, IDLE } from './readyActions'
 import { around } from './shots'
@@ -117,6 +121,8 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
   useEffect(() => { if (state.missing.length > 0) setMessages([{ text: words.missing, bad: true }]) }, [state.missing.length])
 
   const segment = film?.segments.find(({ id }) => id === chosen) ?? null
+  /** A line of dialogue is chosen: it lies where it does, and is not cut. */
+  const isLine = film?.action?.lines !== undefined && segment?.row === 'sound'
   const act = (change: () => unknown) => {
     try {
       change()
@@ -149,10 +155,62 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
       fail(error)
     }
   }
+  /** Has the lines `ids` listened to: the mouth of each goes by what is said, and with `whole` she is drafted by it. */
+  const fitLines = async (ids: readonly string[] | undefined, whole: boolean) => bench.fit({ whole, ...(ids ? { lines: ids } : {}) })
+  const unsaidOf = ({ unsaid = 0 }: Fitted) => (unsaid > 0 ? words.linesUnsaid(unsaid) : '')
+  const fitText = async (ids?: readonly string[]) => {
+    try {
+      await fitLines(ids, false)
+    } catch (error) {
+      fail(error)
+    }
+  }
+  /** Takes the voices among `paths` in, and has all that is new made. */
+  const takeVoices = async (paths: string[]) => {
+    try {
+      const { store } = bench.state
+      const voices = await host.voices(paths)
+      if (bench.state.store !== store) throw new Error('the film was closed')
+      if (voices.length === 0) return say(words.noVoices)
+      const taken: TakenLines = await takeLines(bench, voices)
+      const fresh = [...taken.added, ...taken.again]
+      const fitted = fresh.length > 0 ? await fitLines(fresh, true) : null
+      const { lost, over, same } = taken
+      const names = lost.slice(0, 3).map(({ name }) => name).join(words.comma)
+      setMessages([
+        ...(fresh.length + same > 0 ? [{ text: `${words.linesTaken(taken.added.length, taken.again.length, same)}${fitted ? unsaidOf(fitted) : ''}`, good: fresh.length > 0 }] : []),
+        ...(lost.length > 0 ? [{ text: words.linesLost(lost.length, names), bad: true }] : []),
+        ...(over > 0 ? [{ text: words.linesOver(over), bad: true }] : []),
+      ])
+    } catch (error) {
+      fail(error)
+    }
+  }
+  const putVoices = async (folder: boolean) => {
+    try {
+      const path = folder ? await open({ directory: true, title: words.putFolder }) : await open({ multiple: true, title: words.putFiles, filters: [{ name: words.voice, extensions: SOUND_FILES }] })
+      const paths = typeof path === 'string' ? [path] : path ?? []
+      if (paths.length > 0) await takeVoices(paths)
+    } catch (error) {
+      fail(error)
+    }
+  }
+  const takeTable = (table: string): boolean => {
+    try {
+      const { changed, many, astray } = sayAll(bench, table)
+      say(words.tableTaken(many, astray), many > 0)
+      if (changed.length > 0) void fitText(changed)
+      return true
+    } catch (error) {
+      fail(error)
+      return false
+    }
+  }
   const addCaption = () => act(() => setChosen(bench.addCaption(words.newCaption)))
   const draft = async (settings = film?.draft) => {
     try {
       const { byWords, musicOnly } = await bench.fit({ whole: true, settings })
+      if (bench.film?.action?.lines) return say(words.linesDrafted, true)
       say(musicOnly ? words.draftedMusic : byWords ? words.drafted : `${words.drafted}${words.heardOnly}`, true)
     } catch (error) {
       fail(error)
@@ -183,19 +241,20 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
   }
   /** Which of the works are listed: those the open one is of, until the others are asked for. */
   const [kind, setKind] = useState<Kind>('film')
-  useEffect(() => { if (film) setKind(film.action ? 'action' : 'film') }, [film?.id])
+  useEffect(() => { if (film) setKind(kindOf(film)) }, [film?.id])
   /** An action to begin once it is said whose. */
   const [wanted, setWanted] = useState<ReadyAction | null>(null)
   useEffect(() => setWanted(null), [film?.id])
   /** Begins one from `action` with `ready`, and has it go: it is there to be seen. */
   const startAction = async (action: ReadyAction, ready: Ready) => {
     const { films } = bench.state
-    const plain = action === BLANK ? words.untitledAction(films.filter(({ action }) => action).length + 1) : readyNameOf(action)
+    const plain = action === DIALOGUE ? words.untitledLines(films.filter(({ lines }) => lines).length + 1) : action === BLANK ? words.untitledAction(films.filter(({ action, lines }) => action && !lines).length + 1) : readyNameOf(action)
     let [name, number] = [plain, 2]
     while (films.some(each => each.name === name)) name = `${plain} ${number++}`
     await bench.act(name, action, ready)
     await bench.loaded()
-    await bench.play()
+    // With nothing said yet there is nothing to be seen.
+    if (action !== DIALOGUE) await bench.play()
   }
   const beginAction = async (action: ReadyAction) => {
     try {
@@ -211,7 +270,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
     took.current = true
     setTaking(true)
     try {
-      const action = wanted ?? (bench.film || kind === 'film' ? null : IDLE)
+      const action = wanted ?? (bench.film || kind === 'film' ? null : kind === 'lines' ? DIALOGUE : IDLE)
       if (action) {
         const at = bench.film?.id
         const ready = await bench.ready(figure, nameOf(figure))
@@ -259,7 +318,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
   }
   const drop = () => {
     if (!segment) return
-    act(() => bench.perform([{ do: 'remove', id: segment.id }, ...around(film!, segment, null)], 'remove'))
+    act(() => bench.perform(isLine ? withoutLine(film!, segment) : [{ do: 'remove', id: segment.id }, ...around(film!, segment, null)], 'remove'))
     setChosen(null)
   }
   const play = () => { if (state.playing) bench.pause(); else bench.play().catch(fail) }
@@ -283,14 +342,14 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
       case 'leave': return segment ? (setChosen(null), true) : false
       case 'remove': return segment ? (drop(), true) : false
       case 'split':
-        if (!segment || bench.time <= segment.start + SHORTEST || bench.time >= endOf(segment) - SHORTEST) return false
+        if (!segment || isLine || bench.time <= segment.start + SHORTEST || bench.time >= endOf(segment) - SHORTEST) return false
         return act(() => bench.perform([{ do: 'split', id: segment.id, at: bench.time }], 'split')), true
       case 'nudge': {
         const by = nudgeOf(press)
         if (!by || by[0] === 0) return false
         // A frame at a time, ten with Shift: the segment chosen, or else the time.
         const step = by[0] / film.frame.fps
-        if (!segment) return bench.seek(Math.round((bench.time + step) * film.frame.fps) / film.frame.fps), true
+        if (!segment || isLine) return bench.seek(Math.round((bench.time + step) * film.frame.fps) / film.frame.fps), true
         const start = Math.max(0, segment.start + step)
         const key = `nudge ${segment.id}`
         const from = bench.from(key)
@@ -305,6 +364,12 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
   const onDropped = useRef<(dropped: Dropped) => void>(() => {})
   onDropped.current = dropped => {
     if (!shown) return
+    if (film?.action?.lines) {
+      const some = dropped.kind !== 'away' && dropped.paths.some(path => { const ending = /\.([^./\\]+)$/.exec(path)?.[1].toLowerCase(); return ending === undefined || SOUND_FILES.includes(ending) })
+      setDropping(dropped.kind === 'over' && some ? words.dropLines : null)
+      if (dropped.kind === 'drop' && some && !state.going) void takeVoices(dropped.paths)
+      return
+    }
     const path = dropped.kind === 'away' ? undefined : dropped.paths[0]
     const ending = path?.split('.').pop()?.toLowerCase() ?? ''
     // An action takes no sounds and no pictures.
@@ -318,7 +383,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
   /** Until she is in it there is nothing to look at: she is chosen there. */
   const working = wanted === null && film !== null && (film.figure !== null || film.segments.length > 0)
   /** With her there, a voice comes next. */
-  const offered = working && state.her && film.segments.length === 0 && !film.words && !film.action
+  const offered = working && state.her && film.segments.length === 0 && !film.words && (!film.action || film.action.lines)
   return (
     <div className={`studio animating${panels.left ? '' : ' no-left'}${panels.right ? '' : ' no-right'}`} hidden={!shown} onPointerDownCapture={event => { leaveField(event.target as Element); bench.hold(true) }}>
       <header className="top" data-tauri-drag-region>
@@ -335,25 +400,25 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
               <IconButton icon="redo" name={copy.redo} command="redo" disabled={!store.redoable} onClick={() => store.redo()} />
               {state.exporting
                 ? <><span className="hint going" role="status">{words.exporting(Math.floor(state.exporting.share * 100))}</span><Button onClick={state.exporting.stop}>{words.stop}</Button></>
-                : <Button main={film.segments.length > 0 || film.action !== undefined} command="export" disabled={film.figure !== null && !state.her} onClick={() => void exportFilm()}>{film.action?.sheet ? words.exportSheet : film.action ? words.exportAction : words.export}</Button>}
+                : <Button main={film.segments.length > 0 || film.action !== undefined} command="export" disabled={(film.figure !== null && !state.her) || (film.action?.lines !== undefined && !hasVoice)} onClick={() => void exportFilm()}>{film.action?.lines ? words.exportLines : film.action?.sheet ? words.exportSheet : film.action ? words.exportAction : words.export}</Button>}
             </>
           )}
           <IconButton icon="right" name={copy.foldRight} command="right" pressed={panels.right} onClick={panels.toggleRight} />
         </div>
       </header>
-      {panels.left && <MediaPanel host={host} bench={bench} state={state} film={film} known={known} taking={taking} kind={kind} onKind={kind => { setKind(kind); setWanted(null) }} onPut={role => void put(role)} onFigure={figure => void setFigure(figure)} onAct={action => void beginAction(action)} onDraft={settings => void draft(settings)} onFit={() => void fit()} onError={error => (typeof error === 'string' ? say(error) : fail(error))} />}
+      {panels.left && <MediaPanel host={host} bench={bench} state={state} film={film} known={known} taking={taking} kind={kind} onKind={kind => { setKind(kind); setWanted(null) }} onPut={role => void put(role)} onFigure={figure => void setFigure(figure)} onAct={action => void beginAction(action)} onDraft={settings => void draft(settings)} onFit={() => void (film?.action?.lines ? fitText() : fit())} chosen={chosen} onChoose={setChosen} onVoices={folder => void putVoices(folder)} onTable={takeTable} onError={error => (typeof error === 'string' ? say(error) : fail(error))} />}
       <main className={working ? 'stage' : 'stage empty'}>
         {film && working
           ? <FilmStage key={film.id} bench={bench} state={state} film={film} shown={shown} taking={taking} chosen={segment} onChoose={setChosen} onError={fail} />
           : begun && (
               <div className="choose-her">
-                <h2>{film || wanted ? words.pickHer : kind === 'action' ? words.startAction : words.start}</h2>
-                {!film && !wanted && <p className="hint">{kind === 'action' ? words.startActionHow : words.startHow}</p>}
+                <h2>{film || wanted ? words.pickHer : kind === 'action' ? words.startAction : kind === 'lines' ? words.startLines : words.start}</h2>
+                {!film && !wanted && <p className="hint">{kind === 'action' ? words.startActionHow : kind === 'lines' ? words.startLinesHow : words.startHow}</p>}
                 <Figures known={known} chosen={undefined} disabled={taking} onFigure={figure => void setFigure(figure)} />
                 {taking && <div className="float preparing" role="status"><span className="spin" />{words.getting}</div>}
               </div>
             )}
-        {offered && <div className="stage-foot"><div className="float next"><Icon name="voice" /><span>{words.nextVoice}</span><Button main onClick={() => void put('voice')}>{words.put}</Button></div></div>}
+        {offered && <div className="stage-foot"><div className="float next"><Icon name="voice" /><span>{film.action ? words.nextLines : words.nextVoice}</span><Button main disabled={state.going !== null} onClick={() => void (film.action ? putVoices(true) : put('voice'))}>{film.action ? words.putFolder : words.put}</Button></div></div>}
       </main>
       {messages.length > 0 && (
         <div className="messages" role="status">
@@ -365,7 +430,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
           ))}
         </div>
       )}
-      {panels.right && film && <Inspector bench={bench} state={state} film={film} chosen={segment} onChoose={setChosen} onCaptions={() => void caption()} onAddCaption={addCaption} onShots={() => void shoot()} onError={fail} />}
+      {panels.right && film && <Inspector bench={bench} state={state} film={film} chosen={segment} onChoose={setChosen} onCaptions={() => void caption()} onAddCaption={addCaption} onShots={() => void shoot()} onFitLine={id => void fitText([id])} onError={fail} />}
       {panels.right && !film && <aside className="panel" />}
       {film && (
         <Timeline
@@ -377,11 +442,11 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
           onError={fail}
           empty={{
             camera: state.her && (film.words || hasVoice) && <Link disabled={state.hearing} onClick={() => void shoot()}>{state.hearing ? words.fitting : words.makeShots}</Link>,
-            voice: <Link onClick={() => void put('voice')}>{words.put}</Link>,
+            voice: film.action ? undefined : <Link onClick={() => void put('voice')}>{words.put}</Link>,
             backing: <Link onClick={() => void put('backing')}>{words.put}</Link>,
             caption: film.words ? <Link disabled={state.hearing} onClick={() => void caption()}>{state.hearing ? words.fitting : words.makeCaptions}</Link> : <Link onClick={addCaption}>{words.addCaption}</Link>,
             backdrop: <Link onClick={() => void put('picture')}>{words.put}</Link>,
-            mouth: hasVoice && <Link disabled={state.hearing} onClick={() => void fit()}>{state.hearing ? words.fitting : words.fitMouth}</Link>,
+            mouth: hasVoice && <Link disabled={state.hearing} onClick={() => void (film.action ? fitText() : fit())}>{state.hearing ? words.fitting : words.fitMouth}</Link>,
           }}
         />
       )}

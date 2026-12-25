@@ -12,7 +12,9 @@ import { Button, Field, IconButton, NumberInput, Segments, Slider } from '../con
 import { copy } from '../copy'
 import { Icon } from '../Icon'
 import { canGesture, handFor, LIGHTS } from '../looking'
-import { ActionSettings } from './ActionPanel'
+import { ActionSettings, MouthShift } from './ActionPanel'
+import { lineAt } from './lines'
+import { LineChosen } from './LinesPanel'
 import { CAPTION_FADE } from './captions'
 import { CaptionList, CaptionText } from './CaptionPanel'
 import { ShotComing, ShotFraming, ShotList } from './CameraPanel'
@@ -35,7 +37,7 @@ const AROUND = ['up-left', 'up', 'up-right', 'turn-left', '', 'turn-right', 'dow
 
 const nameOf = (part: string | undefined, kind: string) => (part === 'light' && kind !== 'wind' ? copy.lights[kind as (typeof LIGHTS)[number]] ?? kind : kindName(kind, part))
 
-export function Inspector({ bench, state, film, chosen, onChoose, onCaptions, onAddCaption, onShots, onError }: {
+export function Inspector({ bench, state, film, chosen, onChoose, onCaptions, onAddCaption, onShots, onFitLine, onError }: {
   bench: Bench
   state: BenchState
   film: Film
@@ -46,6 +48,8 @@ export function Inspector({ bench, state, film, chosen, onChoose, onCaptions, on
   onAddCaption: () => void
   /** Has the shots made by the pauses in what is said. */
   onShots: () => void
+  /** Has the mouth of a line of dialogue go by what is said in it now. */
+  onFitLine: (id: string) => void
   onError: (error: unknown) => void
 }) {
   const act = (steps: readonly Step[], label: string, key?: string): string[] => {
@@ -60,7 +64,9 @@ export function Inspector({ bench, state, film, chosen, onChoose, onCaptions, on
   const shown = film.action && tab !== 'picture' ? 'moves' : tab
   return (
     <aside className="panel film-panel" aria-label={chosen ? words.segment : words.panel}>
-      {chosen
+      {chosen && film.action?.lines && chosen.row === 'sound'
+        ? <LineChosen key={chosen.id} bench={bench} state={state} film={film} line={chosen} onFit={onFitLine} onChoose={onChoose} onError={onError} />
+        : chosen
         ? <Chosen key={chosen.id} bench={bench} state={state} film={film} segment={chosen} act={act} onChoose={onChoose} onError={onError} />
         : (
             <div className="panel-body">
@@ -99,12 +105,14 @@ function Moves({ bench, state, film, act, onChoose }: { bench: Bench, state: Ben
   // The wind does not come round again: a loop has none.
   const kinds = (KINDS[part] as readonly string[]).filter(kind => !(kind === 'wind' && loops(film))).filter(kind => part !== 'gesture' || !gestures || gestures.L.includes(kind as never) || gestures.R.includes(kind as never))
   useEffect(() => { if (!drawn) setPart(part => (part === 'gesture' ? 'head' : part)) }, [drawn])
+  /** In dialogue, there is nothing to do before there is a line. */
+  const none = film.action?.lines !== undefined && !lineAt(film, 0)
   const add = (kind: string) => {
     const side = part === 'gesture' && gestures ? handFor(gestures, kind as never, 'R') : null
     const asked = { ...usual(part, kind, 0), ...(side ? { side: side as Side } : {}) }
     // At its fullest where the playhead is, so that it is seen.
-    const { start, seen } = addedAt(film, asked, bench.time)
-    const [id] = act([{ do: 'add', segment: { ...asked, start } }], 'add')
+    const { start, seen, duration } = addedAt(film, asked, bench.time)
+    const [id] = act([{ do: 'add', segment: { ...asked, start, duration } }], 'add')
     if (!id) return
     if (Math.abs(seen - bench.time) > 0.005 && !state.playing) bench.seek(seen)
     onChoose(id)
@@ -118,7 +126,7 @@ function Moves({ bench, state, film, act, onChoose }: { bench: Bench, state: Ben
           </button>
         ))}
       </div>
-      <Kinds part={part} kinds={kinds} disabled={!film.figure} onPick={add} />
+      <Kinds part={part} kinds={kinds} disabled={!film.figure || none} onPick={add} />
     </Field>
   )
 }
@@ -278,11 +286,7 @@ function Picture({ film, act }: { film: Film, act: Act }) {
         <Slider name={words.across} value={share(stand.x)} min={-20} max={120} onChange={value => set({ stand: { ...stand, x: value / 100 } }, 'x')} />
         <Slider name={words.high} value={share(stand.y)} min={50} max={250} onChange={value => set({ stand: { ...stand, y: value / 100 } }, 'y')} />
       </Field>
-      <Field name={words.mouthShift} icon="mouth" aside={words.mouthShiftHow}>
-        <div className="slider bare">
-          <Slider name={words.mouthShift} value={Math.round((film.mouthShift ?? 0) * 1000)} min={-120} max={120} middle onChange={value => set({ mouthShift: value / 1000 }, 'mouth')} />
-        </div>
-      </Field>
+      <MouthShift film={film} onChange={mouthShift => set({ mouthShift }, 'mouth')} />
       <Field name={words.length} icon="length" inline>
         <NumberInput name={words.length} className="input" value={Math.round(film.seconds)} min={1} max={1200} onChange={seconds => set({ seconds }, 'seconds')} />
       </Field>

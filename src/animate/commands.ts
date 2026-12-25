@@ -6,7 +6,7 @@ import type { Captions, Film, Media, Segment, Source, Words } from './document.t
 import type { BeatFix } from './pulse.ts'
 import { halvesOf } from './camera.ts'
 import { parted } from './captions.ts'
-import { endOf, FRAME_RATES, intoAfter, LONGEST, MOST_SEGMENTS, newId, SHORTEST, usualCaptions, versionFor, wrongAction, wrongCaptions, wrongWith } from './document.ts'
+import { endOf, FRAME_RATES, intoAfter, LINES_SINCE, LONGEST, MOST_SEGMENTS, newId, SHORTEST, usualCaptions, versionFor, wrongAction, wrongCaptions, wrongWith } from './document.ts'
 import { mendable, mended } from './pulse.ts'
 
 /** A segment as one asks for it: what is left out is as usual. */
@@ -146,6 +146,7 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
   if (next.seconds > film.seconds && !segments.some(segment => segment?.row === 'backdrop' && segment.start > end)) {
     segments = segments.map(segment => (segment?.row === 'backdrop' && endOf(segment) > end && endOf(segment) < next.seconds && film.segments.some(({ id, start, duration }) => id === segment.id && start === segment.start && duration === segment.duration) ? { ...segment, duration: tidy(next.seconds - segment.start) } : segment))
   }
+  if (next.action?.lines && next.version < LINES_SINCE) next = { ...next, version: LINES_SINCE }
   const shots = (among: readonly (Segment | null)[]) => among.some(segment => segment?.row === 'camera')
   if (shots(segments)) {
     if (next.noShots) next = { ...next, noShots: false }

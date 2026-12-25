@@ -9,8 +9,9 @@ import { ARM_VARIANT_DRIVERS } from '@myriad-you/figure-player/internals'
 import { FIGURE_FRAME_CLIPS } from '@myriad-you/figure-player/workbench'
 import { SLANTED, withinReach } from '../looking.ts'
 import { BREATH, endOf } from './document.ts'
+import { lineAt, partOf } from './lines.ts'
 import { around, loops, once } from './loop.ts'
-import { mouthOf, SHUT } from './mouthShapes.ts'
+import { mouthOf, PAUSE, SHUT } from './mouthShapes.ts'
 import { STEP, stepOf } from './runUp.ts'
 
 /** How long (s) each part takes to go to what is asked and back, where a segment does not say. */
@@ -37,8 +38,6 @@ const FIRST_LEAD = 0.12
 /** Lips are shut early and stay so until just before they burst open. */
 const SHUT_LEAD = 0.05
 const SHUT_TAIL = 0.015
-/** A pause shorter than this does not bring the mouth to rest. */
-export const PAUSE = 0.3
 /** A vowel opens within this long; held longer than LONG, it comes down a little. */
 const OPENING = 0.15
 const LONG = 0.35
@@ -243,6 +242,10 @@ function ownBlinks(film: Film): number[] {
  * eased, and in so short a time never shut.
  */
 export function blinksIn(film: Film, from: number, to: number): boolean {
+  if (film.action?.lines) {
+    const line = lineAt(film, to)
+    return line !== undefined && to <= endOf(line) && blinksIn(partOf(film, line), ...[from, to].map(time => Math.round((time - line.start) * 1e6) / 1e6) as [number, number])
+  }
   const { blinks } = lanesOf(film)
   if (loops(film)) {
     // By whole steps: of times taken round, one would be passed over now and then.
@@ -283,6 +286,7 @@ export interface Moment {
   mouth: Mouth | null
 }
 
+const NONE: Segment[] = []
 const NOTHING: Lanes = { parts: { head: [], body: [], face: [], gaze: [], light: [] }, hands: { L: [], R: [] }, winds: [], blinks: [], mouth: [] }
 
 /** Her own slow sway, each `[control, how far, how fast (radians a second), from where]`. */
@@ -290,6 +294,12 @@ const SWAYS = [['headYaw', 0.1, 0.42, 0], ['headYaw', 0.04, 1.13, 0], ['headPitc
 
 /** What she is set to at `time` of `film`. */
 export function momentOf(film: Film, time: number): Moment {
+  if (film.action?.lines) {
+    // What the line does as an action of its own; she is at rest between two. Her breath goes on, or it would jump there.
+    const line = lineAt(film, time)
+    const moment = momentOf(line ? partOf(film, line) : { ...film, segments: NONE, action: { clip: 'rest', loop: false } }, line && time < endOf(line) ? Math.round((time - line.start) * 1e6) / 1e6 : 0)
+    return { ...moment, driver: { ...moment.driver, breathing: true } }
+  }
   const way = wayOf(film)
   time = once(film, time)
   // An action that does not go round begins at rest, whatever is asked for ahead: a game goes from one to another there.

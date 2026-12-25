@@ -7,7 +7,7 @@ import type { Asked } from './commands.ts'
 import type { Mouth } from './mouthShapes.ts'
 import type { Line, Said } from './speech.ts'
 import { align, HOP } from './align.ts'
-import { PAUSE } from './sample.ts'
+import { PAUSE } from './mouthShapes.ts'
 import { timedOf } from './speech.ts'
 
 /** Lips are seen shut for this long, and no shape is shorter than the other, seconds. */

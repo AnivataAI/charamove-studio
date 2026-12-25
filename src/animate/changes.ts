@@ -2,6 +2,7 @@
 
 import type { Film, Segment } from './document.ts'
 import { endOf } from './document.ts'
+import { linesChangedFrom } from './lines.ts'
 import { loops } from './loop.ts'
 import { fadesOf } from './sample.ts'
 
@@ -19,6 +20,7 @@ export function changedFrom(before: Film, after: Film): number {
   let from = before.seconds === after.seconds ? Infinity : Math.min(before.seconds, after.seconds)
   // Its blinks are where a frame sees them.
   if (after.action && before.frame.fps !== after.frame.fps) return 0
+  if (after.action?.lines) return linesChangedFrom(before, after)
   // What is at the end of an action stays, or leads to its beginning; how long it is decides whether she breathes.
   if (after.action && (from < Infinity || touches(before, after))) return 0
   if (before.segments === after.segments) return from

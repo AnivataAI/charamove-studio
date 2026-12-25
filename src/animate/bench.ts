@@ -20,6 +20,8 @@ import { done } from './commands.ts'
 import { exportFilm } from './exportFilm.ts'
 import { exportFrames } from './exportFrames.ts'
 import { exportSheet } from './exportSheet.ts'
+import { exportMouths } from './exportMouths.ts'
+import { linesFile, writtenLines } from './lines.ts'
 import { loops, once } from './loop.ts'
 import { frameOf, likeThat, readyAction, seenAs, WHOLE } from './readyActions.ts'
 import { endOf, LONGEST, newFilm, readFilm } from './document.ts'
@@ -35,7 +37,8 @@ import { Backdrops } from './backdrops.ts'
 import { Video } from './video.ts'
 import { calmed, framingsOf, shotsOf } from './camera.ts'
 import { draftShots, shotsAmong } from './shots.ts'
-import { timedOf } from './speech.ts'
+import { linesOf, timedOf } from './speech.ts'
+import { fitLines } from './lineWork.ts'
 import { Transport } from './sounds.ts'
 
 export const HAND: By = { source: 'hand' }
@@ -72,7 +75,7 @@ export interface Ready {
 }
 
 /** What fitting came to: mouth shapes, captions and shots there are; whether it went by the words. */
-export interface Fitted { mouth: number, byWords: boolean, captions: number, shots: number, /** There is no voice: it went by the music alone. */ musicOnly: boolean }
+export interface Fitted { mouth: number, byWords: boolean, captions: number, shots: number, /** There is no voice: it went by the music alone. */ musicOnly: boolean, /** Of dialogue: lines that went by the sound alone. */ unsaid?: number }
 
 export interface Exporting {
   share: number
@@ -93,20 +96,22 @@ export interface BenchState {
   readying: boolean
   /** The voice is being listened to. */
   hearing: boolean
+  /** Of many lines of dialogue, at which it is: taking them in, or listening to them. */
+  going: { at: number, of: number } | null
   exporting: Exporting | null
   /** The beats are clicked while it plays. */
   ticking: boolean
 }
 
 export class Bench {
-  state: BenchState = { films: [], store: null, her: null, loading: false, missing: [], playing: false, readying: false, hearing: false, exporting: null, ticking: false }
+  state: BenchState = { films: [], store: null, her: null, loading: false, missing: [], playing: false, readying: false, hearing: false, going: null, exporting: null, ticking: false }
   readonly sounds = new Map<string, AudioBuffer>()
   readonly pictures = new Map<string, ImageBitmap>()
   readonly videos = new Map<string, Video>()
   /** Those the page shows. */
   readonly backdrops = new Backdrops(this.pictures, this.videos, (media, moving) => this.lose(this.film, media, moving))
   readonly transport = new Transport()
-  private readonly hearing = new Hearing()
+  readonly hearing = new Hearing()
   /** Where the film is looked at, seconds. */
   time = 0
   /** The segment the user has chosen. */
@@ -137,7 +142,7 @@ export class Bench {
     return () => { this.moved.delete(tell) }
   }
 
-  private put(change: Partial<BenchState>): void {
+  put(change: Partial<BenchState>): void {
     this.state = { ...this.state, ...change }
     for (const tell of this.told) tell()
   }
@@ -191,8 +196,8 @@ export class Bench {
    */
   async act(name: string, from: ReadyAction, ready: Ready, { keep = false, signal }: { keep?: boolean, signal?: AbortSignal } = {}): Promise<Film> {
     const { film } = this.begun(name)
-    const { clip, loop, seconds, segments } = from
-    const action = { ...film, figure: ready.figure, stand: WHOLE, frame: { ...film.frame, ...frameOf(ready.canvas, ACTION_WIDTH) }, seconds, action: { clip, loop } }
+    const { clip, loop, seconds, segments, lines } = from
+    const action = { ...film, figure: ready.figure, stand: WHOLE, frame: { ...film.frame, ...frameOf(ready.canvas, ACTION_WIDTH), ...(lines ? { fps: 20 } : {}) }, seconds, action: { clip, loop, ...(lines ? { lines } : {}) } }
     return this.begin(done(action, segments.map(segment => ({ do: 'add', segment })), 'auto'), keep, signal)
   }
 
@@ -252,7 +257,7 @@ export class Bench {
     if (!this.state.store) throw new Error('no film is open')
     refuseCut(more.by?.signal)
     const her = this.state.her?.run
-    return this.state.store.perform(her ? steps.map(step => (step.do === 'split' ? { ...step, her } : step)) : steps, { by: HAND, ...more, label, now: performance.now() })
+    return this.state.store.perform(her ? steps.map(step => (step.do === 'split' ? { ...step, her } : step)) : steps, { ...more, by: more.by ?? HAND, label, now: performance.now() })
   }
 
   /** The film the next change with `key` is done to: as it was before the drag or the key held began. */
@@ -264,7 +269,7 @@ export class Bench {
     if (this.writing === null) this.writing = setTimeout(() => { this.write().catch(this.onError) }, WRITE_AFTER)
     this.time = Math.min(this.time, this.film!.seconds)
     // Heard as it is now from where it is.
-    if (this.state.playing) this.play().catch(this.onError)
+    if (this.state.playing) this.play(this.until).catch(this.onError)
     this.put({})
     void this.loadFigure()
     void this.loadMedia()
@@ -368,7 +373,7 @@ export class Bench {
     if (film && this.film?.id === film.id && !this.state.missing.includes(media)) this.put({ missing: [...this.state.missing, media] })
   }
 
-  private keep(id: string, loaded: AudioBuffer | ImageBitmap | Video): void {
+  keep(id: string, loaded: AudioBuffer | ImageBitmap | Video): void {
     if (loaded instanceof AudioBuffer) return void this.sounds.set(id, loaded)
     if (loaded instanceof ImageBitmap) return void this.pictures.set(id, loaded)
     const had = this.videos.get(id)
@@ -382,7 +387,7 @@ export class Bench {
     return Video.open(bytes, (from, length) => this.host.mediaPart(hash, ext, from, length))
   }
 
-  private async decode(media: Pick<Media, 'hash' | 'ext' | 'kind' | 'bytes'>): Promise<AudioBuffer | ImageBitmap | Video> {
+  async decode(media: Pick<Media, 'hash' | 'ext' | 'kind' | 'bytes'>): Promise<AudioBuffer | ImageBitmap | Video> {
     if (media.kind === 'video') return this.video(media)
     const bytes = await this.host.mediaBytes(media.hash, media.ext)
     return media.kind === 'sound' ? this.transport.decode(bytes) : createImageBitmap(new Blob([bytes]))
@@ -480,6 +485,7 @@ export class Bench {
   async addMedia(path: string, role: 'voice' | 'backing' | 'picture', { at, ...more }: { at?: number, by?: By, read?: number } = {}): Promise<{ media: string, segment: string }> {
     const { store } = this.state
     if (!store) throw new Error('no film is open')
+    if (store.film.action?.lines) throw new Error('lines are taken in with their names')
     const kept = await this.host.importMedia(path)
     if ((kept.kind === 'sound') === (role === 'picture')) throw new Error(role === 'picture' ? 'not-a-picture' : 'not-a-sound')
     const loaded = await this.decode(kept).catch(() => { throw new Error(`not-a-${kept.kind}`) })
@@ -493,10 +499,7 @@ export class Bench {
     if (this.state.store !== store) throw new Error('the film was closed')
     const { film } = store
     const had = Object.entries(film.media).find(([, media]) => media.hash === kept.hash)?.[0]
-    let number = Object.keys(film.media).length + 1
-    while (this.named.has(`m${number}`)) number += 1
-    const id = had ?? `m${number}`
-    this.named.add(id)
+    const id = had ?? this.newMedia()
     const sound = loaded instanceof AudioBuffer ? loaded : null
     const media: Media = { ...kept, ...(sound ? { seconds: Math.round(sound.duration * 1000) / 1000 } : { width: (loaded as ImageBitmap | Video).width, height: (loaded as ImageBitmap | Video).height, ...(loaded instanceof Video ? { seconds: loaded.seconds } : {}) }), ...(beats === undefined ? {} : { beats }) }
     this.keep(id, loaded)
@@ -521,6 +524,14 @@ export class Bench {
     return { media: id, segment: store.film.segments.find(({ id }) => film.segments.every(had => had.id !== id))?.id ?? '' }
   }
 
+  /** An id for another sound or picture, which none had since the film was opened. */
+  newMedia(): string {
+    let number = Object.keys(this.film!.media).length + 1
+    while (this.named.has(`m${number}`)) number += 1
+    this.named.add(`m${number}`)
+    return `m${number}`
+  }
+
   /** Looks at `time`; what is heard goes on from there. */
   seek(time: number): void {
     this.time = tidy(Math.max(0, Math.min(this.film?.seconds ?? 0, time)))
@@ -528,9 +539,11 @@ export class Bench {
     for (const tell of this.moved) tell()
   }
 
-  async play(): Promise<void> {
+  /** `until`: it stops there, before the film's end. */
+  async play(until: number | null = null): Promise<void> {
     const { film } = this
     if (!film) return
+    this.until = until !== null && until > this.time ? until : null
     if (this.time >= film.seconds - 0.02) this.time = 0
     this.transport.stop()
     const turn = ++this.turn
@@ -553,6 +566,7 @@ export class Bench {
     if (turn !== this.turn) this.transport.stop()
   }
   private turn = 0
+  private until: number | null = null
 
   pause(): void {
     const now = this.transport.time
@@ -583,9 +597,10 @@ export class Bench {
     if (now === null) return this.time
     if (this.film && loops(this.film)) return this.time = once(this.film, now)
     this.time = now
-    if (now >= (this.film?.seconds ?? 0)) {
+    const end = Math.min(this.film?.seconds ?? 0, this.until ?? Infinity)
+    if (now >= end) {
       this.pause()
-      this.time = this.film?.seconds ?? 0
+      this.time = end
     }
     return this.time
   }
@@ -600,7 +615,7 @@ export class Bench {
    * unless all were taken out before. A film that is to have none keeps to it. With music whose beats are found, she
    * and the shots go by them too; with that alone, by nothing else.
    */
-  fit(ask: { whole: boolean, mouth?: boolean, captions?: boolean, shots?: boolean, settings?: Film['draft'], first?: readonly Step[], by?: By, read?: number, from?: number, to?: number }): Promise<Fitted> {
+  fit(ask: { whole: boolean, mouth?: boolean, captions?: boolean, shots?: boolean, settings?: Film['draft'], first?: readonly Step[], by?: By, read?: number, from?: number, to?: number, /** Of dialogue, these lines alone. */ lines?: readonly string[] }): Promise<Fitted> {
     const { store } = this.state
     if (!store) return Promise.reject(new Error('no film is open'))
     this.fits += 1
@@ -615,7 +630,8 @@ export class Bench {
   private fitted: Promise<unknown> = Promise.resolve()
   private fits = 0
 
-  private async fitNow(store: FilmStore, { whole, mouth = true, captions, shots, settings: wanted, first = [], by = HAND, read, from, to }: Parameters<Bench['fit']>[0]): Promise<Fitted> {
+  private async fitNow(store: FilmStore, ask: Parameters<Bench['fit']>[0]): Promise<Fitted> {
+    const { whole, mouth = true, captions, shots, settings: wanted, first = [], by = HAND, read, from, to } = ask
     const go = () => {
       if (this.state.store !== store) throw new Error('the film was closed')
       refuseCut(by.signal)
@@ -624,8 +640,9 @@ export class Bench {
     go()
     await this.loadMedia()
     const { film } = store
+    if (film.action?.lines) return fitLines(this, store, go, ask)
     const heard = [...(whole || shots ? await this.beatSteps(film).catch(() => []) : []), ...first]
-    const words = film.words && film.words.text.trim() !== '' ? await saidOf(this.host, film.words) : null
+    const words = film.words && film.words.text.trim() !== '' ? await saidOf(this.host, film.words, linesOf(film.words.text)) : null
     const byWords = words !== null && words.said.some(({ sound }) => sound !== '_')
     const told = await this.hearing.hear(film, this.sounds, { said: byWords ? words.said : null, lines: words?.lines ?? [], mouth, captions: captions ?? true })
     const timed = words?.lines.some(({ at }) => at !== undefined) ?? false
@@ -709,7 +726,7 @@ export class Bench {
   /** The user's other actions of the figure that is open. */
   async others(): Promise<FilmKept[]> {
     const { film } = this
-    const all = (await this.list()).filter(({ id, action }) => action && id !== film?.id)
+    const all = (await this.list()).filter(({ id, action, lines }) => action && !lines && id !== film?.id)
     const read = await Promise.all(all.map(({ id }) => this.host.readFilm(id).then(readFilm).catch(() => null)))
     return all.filter((_, index) => read[index]?.lost === 0 && read[index]!.film.figure?.key === film?.figure?.key)
   }
@@ -725,7 +742,7 @@ export class Bench {
       }
       if (name === film.id) continue
       const own = await this.host.readFilm(name).then(readFilm).catch(() => null)
-      if (!own?.film.action || own.lost > 0 || own.film.figure?.key !== film.figure?.key) throw new Error('action-lost')
+      if (!own?.film.action || own.film.action.lines || own.lost > 0 || own.film.figure?.key !== film.figure?.key) throw new Error('action-lost')
       all.push(seenAs(film, own.film))
     }
     return all
@@ -753,8 +770,16 @@ export class Bench {
       const more = { host: this.host, film, dir, name, signal: stopping.signal, onProgress: (share: number) => this.put({ exporting: { share, stop } }) }
       if (film.action) {
         if (!run) throw new Error('figure-not-ready')
+        if (film.action.lines) {
+          const lines = writtenLines(film)
+          if (lines.length === 0) throw new Error('no-lines')
+          const [films, beside] = [lines.map(({ part }) => part), linesFile(film, lines)]
+          if (film.action.lines.writes === 'cues') return { path: await exportMouths({ ...more, beside, run }) }
+          if (film.action.lines.writes === 'sheet') return await exportSheet({ ...more, films, beside, run })
+          return { path: await exportFrames({ ...more, films, beside, run }) }
+        }
         if (film.action.sheet) return await exportSheet({ ...more, films: [film, ...await this.besides(film)], run })
-        return { path: await exportFrames({ ...more, run }) }
+        return { path: await exportFrames({ ...more, films: [film], run }) }
       }
       for (const media of new Set(film.segments.flatMap(({ kind, media }) => (kind === 'video' ? media! : [])))) videos.set(media, await this.video(film.media[media]).catch(() => { throw new Error('media-lost') }))
       return { path: await exportFilm({ ...more, run, backdrops, sounds: new Map(this.sounds) }) }

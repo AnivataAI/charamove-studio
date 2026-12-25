@@ -314,6 +314,12 @@ async fn import_media(films: SharedFilms<'_>, path: PathBuf) -> Result<MediaKept
     with_films(films.inner(), move |films| films.import(&path)).await
 }
 
+/// The sounds among `paths` and in the folders among them, and what is said in each where that is written beside it.
+#[tauri::command]
+async fn voices(films: SharedFilms<'_>, paths: Vec<PathBuf>) -> Result<Vec<animations::Voice>, String> {
+    with_films(films.inner(), move |_| animations::voices(&paths)).await
+}
+
 #[tauri::command]
 async fn media_bytes(films: SharedFilms<'_>, hash: String, ext: String) -> Result<Response, String> {
     Ok(Response::new(with_films(films.inner(), move |films| films.media(&hash, &ext)).await?))
@@ -470,6 +476,7 @@ pub fn run() {
             read_film,
             write_film,
             import_media,
+            voices,
             media_bytes,
             media_part,
             begin_file,

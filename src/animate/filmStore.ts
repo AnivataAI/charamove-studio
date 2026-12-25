@@ -6,6 +6,7 @@ import type { Step } from './commands.ts'
 import type { Film, Media, Source } from './document.ts'
 import { done, touchedBetween } from './commands.ts'
 import { withLook, wrongAction } from './document.ts'
+import { GAP, linesIn } from './lines.ts'
 
 /** Who makes a change: the user, or an agent by the name it gave. */
 export interface By {
@@ -15,6 +16,22 @@ export interface By {
   id?: number
   /** Aborted once it may not go on. */
   signal?: AbortSignal
+}
+
+/**
+ * Lines of dialogue lie one after another: where the step from `before` to `after` put one in, took one out or made it
+ * longer, those after it moved. Of what was changed `since`, what lies there now: undone, the lines would go and it stay.
+ */
+function movedUnder(before: Film, after: Film, now: Film, since: readonly string[]): string[] {
+  if (!now.action?.lines) return []
+  const lines = (film: Film) => new Map(linesIn(film).map(line => [line.id, line]))
+  const [was, are] = [lines(before), lines(after)]
+  const apart = [...new Set([...was.keys(), ...are.keys()])].flatMap(id => {
+    const [a, b] = [was.get(id), are.get(id)]
+    return a?.start === b?.start && a?.duration === b?.duration ? [] : [Math.min(a?.start ?? Infinity, b?.start ?? Infinity)]
+  })
+  const from = Math.min(...apart) - GAP / 2
+  return now.segments.filter(({ id, start }) => since.includes(id) && start >= from).map(({ id }) => id)
 }
 
 const same = (a: By, b: By) => a.source === b.source && a.id === b.id
@@ -133,6 +150,8 @@ export class FilmStore {
     const since = touchedBetween(made.after, this.film)
     const clash = made.touched.filter(id => id !== MEDIA && since.includes(id))
     if (clash.length > 0) throw new Conflict(this.rev, clash.map(id => this.lastOn(id)))
+    const beside = movedUnder(made.before, made.after, this.film, since)
+    if (beside.length > 0) throw new Conflict(this.rev, beside.map(id => this.lastOn(id)))
     const was = new Map(made.before.segments.map(segment => [segment.id, segment]))
     const own = new Set(made.touched)
     const next = { ...this.film, segments: [...this.film.segments.filter(({ id }) => !own.has(id)), ...made.touched.flatMap(id => was.get(id) ?? [])] }
