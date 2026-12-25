@@ -6,7 +6,7 @@ import type { Film } from './document.ts'
 import type { Sounds } from './sounds.ts'
 import { breathe } from '../breathe.ts'
 import type { Found, Stood } from './checking.ts'
-import { jumps, mouthAgainst, seam, stiff, unlike } from './checking.ts'
+import { cutOff, endsAt, jumps, mouthAgainst, seam, SIDE, stiff, unlike } from './checking.ts'
 import { compose, placeOf } from './compose.ts'
 import { framesOf } from './exportFrames.ts'
 import { loops } from './loop.ts'
@@ -32,7 +32,7 @@ const MOST_BYTES = 600_000
 const KEPT = 120_000
 const STRIP = 38
 /** How high (px) she is drawn to be checked. */
-const CHECKED = 384
+const CHECKED = 640
 export const GAP = 6
 
 /**
@@ -167,7 +167,9 @@ export class Looker {
     if (!run) throw new Error('no-figure')
     try {
       run.fit(CHECKED)
-      run.setFilm(film)
+      // How she moves is the same in any light; a glow would lie over where she is cut off.
+      const unlit = { ...film, segments: film.segments.filter(({ part }) => part !== 'light') }
+      run.setFilm(unlit)
       const small = new OffscreenCanvas(run.canvas.width, run.canvas.height).getContext('2d', { willReadFrequently: true })!
       const pixels = () => {
         small.clearRect(0, 0, small.canvas.width, small.canvas.height)
@@ -184,16 +186,42 @@ export class Looker {
         if (signal?.aborted) throw new Error('stopped')
         if (bench.film?.id !== film.id) throw new Error('film-changed')
       }
+      // The sides of her picture that are in the frame, looked at while a hand is up.
+      const place = placeOf(film, run.size)
+      const wide = Math.max(2, Math.ceil(SIDE * run.canvas.width))
+      const strip = new OffscreenCanvas(wide, run.canvas.height).getContext('2d', { willReadFrequently: true })!
+      const ends = (side: 'left' | 'right') => {
+        const { width, height } = run.canvas
+        strip.clearRect(0, 0, wide, height)
+        strip.drawImage(run.canvas, side === 'left' ? 0 : width - wide, 0, wide, height, 0, 0, wide, height)
+        const found = endsAt(strip.getImageData(0, 0, wide, height), side)
+        // Not what is above the frame or below it.
+        return found.fill(0, 0, Math.max(0, Math.ceil(-place.y / place.height * height))).fill(0, Math.max(0, Math.floor((film.frame.height - place.y) / place.height * height)))
+      }
+      const raised = film.segments.filter(({ part }) => part === 'gesture')
+      const shown = raised.length === 0 ? [] : [...(place.x + SIDE * place.width > 0 ? ['left' as const] : []), ...(place.x + (1 - SIDE) * place.width < film.frame.width ? ['right' as const] : [])]
+      const still: Record<'left' | 'right', Uint8Array> = { left: new Uint8Array(run.canvas.height), right: new Uint8Array(run.canvas.height) }
+      if (shown.length > 0) {
+        run.setFilm({ ...film, segments: [] })
+        await at(0)
+        for (const side of shown) still[side] = ends(side)
+        run.setFilm(unlit)
+      }
+      const cut: { time: number, side: 'left' | 'right', ends: Uint8Array }[] = []
       const stood: Stood[] = []
       // By whole steps of hers, or some would be as far again as others.
       for (let index = Math.floor(from * 30); index / 30 < to; index += 1) {
         await at(index / 30)
         stood.push({ time: index / 30, driver: run.driver })
+        const time = index / 30
+        const up = index % 3 === 0 && raised.some(segment => time >= segment.start && (segment.then === 'hold' || time < endOf(segment) + 0.5))
+        if (up) for (const side of shown) cut.push({ time, side, ends: ends(side) })
       }
       const loud = voiceOver(film, bench.sounds)
-      const found = [...jumps(film, stood), ...(loud ? stiff(film, from, to, loud) : []), ...mouthAgainst(stood, loud)]
+      const found = [...jumps(film, stood), ...(loud ? stiff(film, from, to, loud) : []), ...mouthAgainst(stood, loud), ...cutOff(film, still, cut)]
       if (loops(film) && from === 0 && to >= film.seconds) {
         // Its first pictures and its last, as they are exported.
+        run.setFilm(film)
         const count = framesOf(film)
         const seen: Uint8ClampedArray[] = []
         for (const frame of [0, 1, count - 2, count - 1]) {

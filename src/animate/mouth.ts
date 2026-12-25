@@ -195,15 +195,43 @@ export function mouthBySound({ loud, shapes }: Heard): Asked[] {
   return asSegments(found, loud)
 }
 
-/** Where something is said: from one pause to the next, seconds. */
+/**
+ * What is said without a pause for longer than so many seconds is more than one phrase where it stops for so long:
+ * lips that shut within a word are quicker than the first, and are gone by only in what is far too long.
+ */
+const RUNS: readonly [number, number][] = [[7, 0.12], [4.5, 0.2]]
+const STOP = 0.12
+/** Each of them is so long at least. */
+const BIT = 1
+
+/** Where something is said: from one pause to the next, seconds. One who hardly stops between sentences is still heard to. */
 export function phrases({ loud }: Pick<Heard, 'loud'>, pause = PAUSE + 0.05): { start: number, end: number, loud: number }[] {
-  const found: { start: number, end: number, loud: number }[] = []
+  const said: { start: number, end: number }[] = []
   for (let t = 0; t < loud.length; t += 1) {
     if (loud[t] < QUIET + 4) continue
-    const [time, last] = [t * HOP, found.at(-1)]
-    if (last && time - last.end < pause) last.end = time + HOP
-    else found.push({ start: time, end: time + HOP, loud: 0 })
+    const [time, last] = [t * HOP, said.at(-1)]
+    if (last && time - last.end < STOP) last.end = time + HOP
+    else said.push({ start: time, end: time + HOP })
   }
+  const together: (typeof said)[] = []
+  for (const each of said) {
+    const last = together.at(-1)
+    if (last && each.start - last.at(-1)!.end < pause) last.push(each)
+    else together.push([each])
+  }
+  const apart = (bits: typeof said): { start: number, end: number, loud: number }[] => {
+    const [start, end] = [bits[0].start, bits.at(-1)!.end]
+    const least = RUNS.find(([long]) => end - start > long)?.[1]
+    let [at, widest] = [0, 0]
+    if (least !== undefined) {
+      for (let next = 1; next < bits.length; next += 1) {
+        const gap = bits[next].start - bits[next - 1].end
+        if (gap > widest && gap > least - HOP / 2 && bits[next - 1].end - start >= BIT && end - bits[next].start >= BIT) [at, widest] = [next, gap]
+      }
+    }
+    return at === 0 ? [{ start, end, loud: 0 }] : [...apart(bits.slice(0, at)), ...apart(bits.slice(at))]
+  }
+  const found = together.flatMap(apart)
   return found.filter(({ start, end }) => end - start > 0.12).map(each => {
     let [sum, count] = [0, 0]
     for (let t = Math.round(each.start / HOP); t < each.end / HOP && t < loud.length; t += 1, count += 1) sum += Math.max(-40, loud[t])

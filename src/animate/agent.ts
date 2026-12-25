@@ -38,6 +38,8 @@ const HELD = 10_000
 const MOST_SEGMENTS = 300
 const MOST_LINES = 200
 const MOST_FOUND = 40
+/** A hand is out of sight so long (s) after its gesture's end. */
+const LOWERED = 0.5
 const MOVING = 'The user is moving something just now. Try again in a few seconds.'
 
 /** What the bench and the shell say went wrong, for an AI. */
@@ -213,6 +215,8 @@ export class Agent {
     const { store, her, exporting, playing } = this.bench.state
     if (!store) return { data: { project: null, how: 'No film is open. Begin one with open_project.', ...others } }
     const { film } = store
+    // A ready action the user has opened and not changed: it is gone once another is opened.
+    const kept = store.rev > 1 || films.some(({ id }) => id === film.id)
     const inRange = film.segments.filter(segment => endOf(segment) > from && segment.start < to && (rows ? rows.includes(segment.row) : segment.row !== 'mouth')).sort((a, b) => a.start - b.start)
     const given = inRange.slice(0, MOST_SEGMENTS)
     const mouth = film.segments.filter(({ row }) => row === 'mouth')
@@ -220,7 +224,7 @@ export class Agent {
       data: {
         rev: revOf(store),
         project: {
-          id: film.id, source_name: film.name, ...(film.action ? { action: { ...film.action, frames: framesOf(film) } } : {}), seconds: film.seconds, frame: film.frame, stand: film.stand,
+          id: film.id, source_name: film.name, ...(kept ? {} : { only_looked_at: true }), ...(film.action ? { action: { ...film.action, frames: framesOf(film) } } : {}), seconds: film.seconds, frame: film.frame, stand: film.stand,
           figure: film.figure ? { key: film.figure.key, source_name: film.figure.name, version: film.figure.package, ready: her !== null } : null,
           ...(film.mouthShift ? { mouthShift: film.mouthShift } : {}), ...(film.draft ? { draft: film.draft } : {}),
         },
@@ -492,6 +496,9 @@ function notesOn(film: Film, changed: readonly Segment[]): { notes?: string[] } 
   for (const segment of changed.slice(0, 40)) {
     if (endOf(segment) > film.seconds + 0.001) notes.push(loops(film) ? segment.start >= film.seconds ? `${segment.id} begins after the loop’s end (${film.seconds} s): it is never seen.` : `${segment.id} goes on over the loop’s end, into its beginning.` : `${segment.id} goes on after the film’s end (${film.seconds} s).`)
     if (segment.part === 'gesture' && loops(film) && (segment.then === 'hold' || segment.duration > film.seconds - 0.3)) notes.push(`${segment.id}: a hand cannot stay up all the way round a loop. It is lowered and raised again each time round.`)
+    if (segment.part === 'gesture' && film.action && !loops(film) && segment.then !== 'hold' && endOf(segment) > film.seconds - LOWERED + 0.01) notes.push(`${segment.id}: the hand is still coming down when the action ends. ${film.seconds - LOWERED - segment.start >= 1.5 ? `End it by ${Math.round((film.seconds - LOWERED) * 100) / 100} s, or make` : 'Make'} the action longer.`)
+    if (segment.part === 'gesture' && segment.amount < 1) notes.push(`${segment.id}: a gesture is as it was drawn; its amount changes nothing.`)
+    if (segment.part === 'gesture' && segment.duration < 1.5) notes.push(`${segment.id}: shorter than 1.5 s a hand is hardly up before it is lowered.`)
     if (segment.kind === 'wind' && loops(film)) notes.push(`${segment.id}: the wind never comes round again, so a loop leaves it out.`)
     const over = film.segments.find(other => other !== segment && laneOf(other) === laneOf(segment) && other.start < endOf(segment) - 0.01 && endOf(other) > segment.start + 0.01)
     if (over) notes.push(`${segment.id} and ${over.id} (${over.kind}, ${over.start} to ${Math.round(endOf(over) * 1000) / 1000}) move the same part at once: the later one takes over.`)

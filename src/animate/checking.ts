@@ -1,6 +1,6 @@
 // What may be wrong with a film, measured on her as she moves: a part that jumps, a pose held too long
-// while she talks, a mouth that does not go with the voice, a loop whose ends do not meet. It is told
-// of and nothing is changed; whether it matters is for whoever looks.
+// while she talks, a mouth that does not go with the voice, a loop whose ends do not meet, a hand cut
+// off where her picture ends. It is told of and nothing is changed; whether it matters is for whoever looks.
 
 import type { Film, Part, Segment } from './document.ts'
 import { endOf } from './document.ts'
@@ -9,7 +9,7 @@ import { endOf } from './document.ts'
 export interface Stood { time: number, driver: Readonly<Record<string, unknown>> }
 
 export interface Found {
-  what: 'jump' | 'stiff' | 'mouth_shut' | 'mouth_moves' | 'seam'
+  what: 'jump' | 'stiff' | 'mouth_shut' | 'mouth_moves' | 'seam' | 'cut_off'
   from: number
   to: number
   part?: Part | 'mouth'
@@ -109,6 +109,48 @@ export function unlike(a: Uint8ClampedArray, b: Uint8ClampedArray): number {
     if (Math.max(Math.abs(a[at] - b[at]), Math.abs(a[at + 1] - b[at + 1]), Math.abs(a[at + 2] - b[at + 2]), Math.abs(a[at + 3] - b[at + 3])) > 24) other += 1
   }
   return all === 0 ? 0 : other / all
+}
+
+/** So much of a side of her picture is looked at, of its width: she is cut off within it, when she is. */
+export const SIDE = 0.03
+/** So long a straight end, of the picture's height, is no fingertip and no hair. */
+const CUT = 0.01
+/** What ends so when she only stands moves up and down a little with her. */
+const ABOUT = 0.06
+
+/** Down a side of her picture, `strip`, its pixels: where she ends all at once, and farthest out. 1 for each row where. */
+export function endsAt({ data, width, height }: Pick<ImageData, 'data' | 'width' | 'height'>, side: 'left' | 'right'): Uint8Array {
+  const ends = new Int16Array(height).fill(-1)
+  let farthest = width
+  for (let y = 0; y < height; y += 1) {
+    for (let out = 0; out < width; out += 1) {
+      const alpha = data[(y * width + (side === 'left' ? out : width - 1 - out)) * 4 + 3]
+      if (alpha < 16) continue
+      farthest = Math.min(farthest, out)
+      // Drawn ends are soft; one cut off is not.
+      if (alpha > 240) ends[y] = out
+      break
+    }
+  }
+  return Uint8Array.from(ends, end => (end === farthest ? 1 : 0))
+}
+
+/** Where a hand or a sleeve goes over a side of her picture, and is cut off straight. `still`: how she ends as she only stands. */
+export function cutOff(film: Film, still: Record<'left' | 'right', Uint8Array>, seen: readonly { time: number, side: 'left' | 'right', ends: Uint8Array }[]): Found[] {
+  const found: Found[] = []
+  for (const { time, side, ends } of seen) {
+    const about = Math.ceil(ABOUT * ends.length)
+    let [run, longest] = [0, 0]
+    for (const [y, is] of ends.entries()) {
+      run = is && !still[side].subarray(Math.max(0, y - about), y + about + 1).some(Boolean) ? run + 1 : 0
+      longest = Math.max(longest, run)
+    }
+    if (longest <= CUT * ends.length) continue
+    const last = found.at(-1)
+    if (last && time - last.to < 0.4) last.to = time
+    else found.push({ what: 'cut_off', from: time, to: time, how: `Her hand or sleeve goes over the ${side} side of her own picture and is cut off straight there. Look at it large. Have her lean the other way meanwhile, or make the gesture with the other hand, or place her (stand) so that this side is out of the frame.` })
+  }
+  return found.map(each => ({ ...each, from: round(each.from), to: round(each.to), segments: film.segments.filter(segment => (segment.part === 'gesture' || segment.part === 'body') && segment.start <= each.to && endOf(segment) >= each.from).map(({ id }) => id) }))
 }
 
 /** A loop's ends do not meet when its beginning is further from what follows its end than any frame from the next. */
