@@ -4,7 +4,7 @@
 import type { StudioHost } from '../host.ts'
 import type { Film } from './document.ts'
 import type { FigureRun } from './figureRun.ts'
-import type { Pictures } from './compose.ts'
+import type { Backdrops } from './backdrops.ts'
 import type { Sounds } from './sounds.ts'
 import { AudioBufferSource, EncodedPacket, EncodedVideoPacketSource, Mp4OutputFormat, Output, StreamTarget } from 'mediabunny'
 import { breathe } from '../breathe.ts'
@@ -29,12 +29,13 @@ function codecOf({ width, height, fps }: Film['frame']): string {
   return `avc1.6400${blocks <= 8192 && rate <= 245760 ? '28' : blocks <= 8704 && rate <= 522240 ? '2a' : '33'}`
 }
 
-export async function exportFilm({ host, film, run, pictures, sounds, dir, name, signal, onProgress }: {
+export async function exportFilm({ host, film, run, backdrops, sounds, dir, name, signal, onProgress }: {
   host: Pick<StudioHost, 'beginFile' | 'writeFile' | 'endFile'>
   film: Film
   /** Hers alone while it goes on; null for a film without a figure. */
   run: FigureRun | null
-  pictures: Pictures
+  /** Its alone too. */
+  backdrops: Backdrops
   sounds: Sounds
   dir: string
   name: string
@@ -107,7 +108,8 @@ export async function exportFilm({ host, film, run, pictures, sounds, dir, name,
         await breathe()
         check()
       }
-      compose(context, film, time, run, pictures)
+      await backdrops.ready(film, time)
+      compose(context, film, time, run, backdrops)
       const picture = new VideoFrame(canvas, { timestamp: Math.round(index * 1e6 / frame.fps), duration: Math.round(1e6 / frame.fps) })
       encoder.encode(picture, { keyFrame: index % (2 * frame.fps) === 0 })
       picture.close()

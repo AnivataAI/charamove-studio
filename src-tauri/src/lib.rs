@@ -320,6 +320,11 @@ async fn media_bytes(films: SharedFilms<'_>, hash: String, ext: String) -> Resul
 }
 
 #[tauri::command]
+async fn media_part(films: SharedFilms<'_>, hash: String, ext: String, at: u64, length: u64) -> Result<Response, String> {
+    Ok(Response::new(with_films(films.inner(), move |films| films.media_part(&hash, &ext, at, length)).await?))
+}
+
+#[tauri::command]
 async fn begin_file(films: SharedFilms<'_>, dir: PathBuf, name: String, ext: String) -> Result<String, String> {
     with_films(films.inner(), move |films| films.begin(&dir, &name, &ext)).await
 }
@@ -466,6 +471,7 @@ pub fn run() {
             write_film,
             import_media,
             media_bytes,
+            media_part,
             begin_file,
             write_file,
             end_file,

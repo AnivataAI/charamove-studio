@@ -6,7 +6,7 @@ import type { Captions, Film, Media, Segment, Source, Words } from './document.t
 import type { BeatFix } from './pulse.ts'
 import { halvesOf } from './camera.ts'
 import { parted } from './captions.ts'
-import { endOf, FRAME_RATES, LONGEST, MOST_SEGMENTS, newId, SHORTEST, usualCaptions, versionFor, wrongAction, wrongCaptions, wrongWith } from './document.ts'
+import { endOf, FRAME_RATES, intoAfter, LONGEST, MOST_SEGMENTS, newId, SHORTEST, usualCaptions, versionFor, wrongAction, wrongCaptions, wrongWith } from './document.ts'
 import { mendable, mended } from './pulse.ts'
 
 /** A segment as one asks for it: what is left out is as usual. */
@@ -58,7 +58,7 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
     if (wrong) throw new Refused(at, wrong)
     taken.add(segment.id)
     order.set(segment.id, segments.push(segment) - 1)
-    if (next.version < versionFor(segment.row)) next = { ...next, version: versionFor(segment.row) }
+    if (next.version < versionFor(segment)) next = { ...next, version: versionFor(segment) }
     if (segment.row === 'caption' && !next.captions) next = { ...next, captions: usualCaptions(next.frame) }
     if (++count > MOST_SEGMENTS) throw new Refused(at, `more than ${MOST_SEGMENTS} segments`)
   }
@@ -79,6 +79,7 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       const wrong = wrongWith(changed, next)
       if (wrong) throw new Refused(at, wrong)
       segments[index] = changed
+      if (next.version < versionFor(changed)) next = { ...next, version: versionFor(changed) }
     } else if (step.do === 'remove') {
       const [index] = find(step.id, at)
       segments[index] = null
@@ -95,7 +96,7 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       const first = tidied({ ...segment, ...lineOf(segment), ...half(0), ...shots[0], duration: step.at - segment.start, source: by, locked: true })
       segments[index] = first
       const { id: _, source: __, ...rest } = segment
-      add({ ...rest, ...lineOf(segment), ...half(1), ...shots[1], start: step.at, duration: endOf(segment) - step.at, peak: undefined, locked: true, ...(segment.row === 'sound' ? { into: (segment.into ?? 0) + step.at - segment.start } : {}) }, at, by)
+      add({ ...rest, ...lineOf(segment), ...half(1), ...shots[1], start: step.at, duration: endOf(segment) - step.at, peak: undefined, locked: true, ...intoAfter(segment, step.at - segment.start, next) }, at, by)
     } else if (step.do === 'film') {
       const { words, captions, ...set } = step.set
       const was = next.seconds
@@ -113,11 +114,11 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       if (captions) look = { ...(look ?? usualCaptions(set.frame ?? next.frame)), ...captions }
       const badly = captions && wrongCaptions(look!)
       if (badly) throw new Refused(at, badly)
-      next = { ...next, ...set, ...(look === next.captions ? {} : { captions: look }), ...(captions ? { version: Math.max(next.version, versionFor('caption')) } : {}), ...(words === undefined ? {} : { words: words ?? undefined }) }
+      next = { ...next, ...set, ...(look === next.captions ? {} : { captions: look }), ...(captions ? { version: Math.max(next.version, versionFor({ row: 'caption' })) } : {}), ...(words === undefined ? {} : { words: words ?? undefined }) }
       const wrong = wrongAction(next)
       if (wrong) throw new Refused(at, wrong)
-      // The shot that went on to the film's end still does.
-      if (set.seconds !== undefined && set.seconds > was && !segments.some(segment => segment?.row === 'camera' && segment.start > was - 0.002)) segments = segments.map(segment => (segment?.row === 'camera' && Math.abs(endOf(segment) - was) < 0.002 ? { ...segment, duration: tidy(set.seconds! - segment.start) } : segment))
+      // The shot and the backdrop that went on to the film's end still do.
+      for (const row of ['camera', 'backdrop'] as const) if (set.seconds !== undefined && set.seconds > was && !segments.some(segment => segment?.row === row && segment.start > was - 0.002)) segments = segments.map(segment => (segment?.row === row && Math.abs(endOf(segment) - was) < 0.002 ? { ...segment, duration: tidy(set.seconds! - segment.start) } : segment))
     } else if (step.do === 'media') {
       if (step.media === null && segments.some(segment => segment?.media === step.id)) throw new Refused(at, `${step.id} is still on the timeline`)
       const { [step.id]: _, ...others } = next.media

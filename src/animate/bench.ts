@@ -26,6 +26,8 @@ import { captionsAmong, captionsOf } from './captions.ts'
 import { mouthByTimes } from './mouth.ts'
 import { pulseOf, withMusic, type BeatFix } from './pulse.ts'
 import { roomFor } from './room.ts'
+import { Backdrops } from './backdrops.ts'
+import { Video } from './video.ts'
 import { calmed, framingsOf, shotsOf } from './camera.ts'
 import { draftShots, shotsAmong } from './shots.ts'
 import { timedOf } from './speech.ts'
@@ -95,6 +97,9 @@ export class Bench {
   state: BenchState = { films: [], store: null, her: null, loading: false, missing: [], playing: false, readying: false, hearing: false, exporting: null, ticking: false }
   readonly sounds = new Map<string, AudioBuffer>()
   readonly pictures = new Map<string, ImageBitmap>()
+  readonly videos = new Map<string, Video>()
+  /** Those the page shows. */
+  readonly backdrops = new Backdrops(this.pictures, this.videos, media => { if (!this.state.missing.includes(media)) this.put({ missing: [...this.state.missing, media] }) })
   readonly transport = new Transport()
   private readonly hearing = new Hearing()
   /** Where the film is looked at, seconds. */
@@ -223,6 +228,9 @@ export class Bench {
     this.sounds.clear()
     for (const picture of this.pictures.values()) picture.close()
     this.pictures.clear()
+    this.backdrops.dispose()
+    for (const video of this.videos.values()) video.dispose()
+    this.videos.clear()
     this.named.clear()
     for (const id of Object.keys(film.media)) this.named.add(id)
     this.failed = null
@@ -326,7 +334,7 @@ export class Bench {
     const { film } = store
     await Promise.all([...new Set(film.segments.flatMap(({ media }) => media ?? []))].map(id => {
       const media = film.media[id]
-      if (this.sounds.has(id) || this.pictures.has(id) || this.state.missing.includes(id)) return
+      if (this.sounds.has(id) || this.pictures.has(id) || this.videos.has(id) || this.state.missing.includes(id)) return
       const key = `${store.opening} ${id}`
       let going = this.fetching.get(key)
       if (!going) {
@@ -340,9 +348,8 @@ export class Bench {
   private async fetch(store: FilmStore, id: string, media: Media): Promise<void> {
     try {
       const loaded = await this.decode(media)
-      if (this.state.store !== store) return
-      if (loaded instanceof AudioBuffer) this.sounds.set(id, loaded)
-      else this.pictures.set(id, loaded)
+      if (this.state.store !== store) return loaded instanceof Video ? loaded.dispose() : undefined
+      this.keep(id, loaded)
       this.put({})
       for (const tell of this.moved) tell()
     } catch {
@@ -350,7 +357,22 @@ export class Bench {
     }
   }
 
-  private async decode(media: Pick<Media, 'hash' | 'ext' | 'kind'>): Promise<AudioBuffer | ImageBitmap> {
+  private keep(id: string, loaded: AudioBuffer | ImageBitmap | Video): void {
+    if (loaded instanceof AudioBuffer) return void this.sounds.set(id, loaded)
+    if (loaded instanceof ImageBitmap) return void this.pictures.set(id, loaded)
+    const had = this.videos.get(id)
+    // The one there is being shown, unless it could be read no more.
+    if (had && !this.state.missing.includes(id)) return loaded.dispose()
+    this.videos.set(id, loaded)
+    had?.dispose()
+  }
+
+  private video({ hash, ext, bytes }: Pick<Media, 'hash' | 'ext' | 'bytes'>): Promise<Video> {
+    return Video.open(bytes, (from, length) => this.host.mediaPart(hash, ext, from, length))
+  }
+
+  private async decode(media: Pick<Media, 'hash' | 'ext' | 'kind' | 'bytes'>): Promise<AudioBuffer | ImageBitmap | Video> {
+    if (media.kind === 'video') return this.video(media)
     const bytes = await this.host.mediaBytes(media.hash, media.ext)
     return media.kind === 'sound' ? this.transport.decode(bytes) : createImageBitmap(new Blob([bytes]))
   }
@@ -442,14 +464,14 @@ export class Bench {
 
   /**
    * Takes a file in and puts it on the timeline: a sound as the voice or what goes with it, in place of the one
-   * there; a picture behind her from where the film is looked at. The film is made as long as what is heard.
+   * there; a picture or a video behind her from where the film is looked at. The film is made as long as what is heard.
    */
   async addMedia(path: string, role: 'voice' | 'backing' | 'picture', { at, ...more }: { at?: number, by?: By, read?: number } = {}): Promise<{ media: string, segment: string }> {
     const { store } = this.state
     if (!store) throw new Error('no film is open')
     const kept = await this.host.importMedia(path)
     if ((kept.kind === 'sound') === (role === 'picture')) throw new Error(role === 'picture' ? 'not-a-picture' : 'not-a-sound')
-    const loaded = await this.decode(kept).catch(() => { throw new Error(kept.kind === 'sound' ? 'not-a-sound' : 'not-a-picture') })
+    const loaded = await this.decode(kept).catch(() => { throw new Error(`not-a-${kept.kind}`) })
     if (this.state.store !== store) throw new Error('the film was closed')
     if (loaded instanceof AudioBuffer && loaded.duration > LONGEST) throw new Error('too-long')
     const known = Object.values(store.film.media).find(({ hash }) => hash === kept.hash)
@@ -462,9 +484,8 @@ export class Bench {
     const id = had ?? `m${number}`
     this.named.add(id)
     const sound = loaded instanceof AudioBuffer ? loaded : null
-    const media: Media = { ...kept, ...(sound ? { seconds: Math.round(sound.duration * 1000) / 1000 } : { width: (loaded as ImageBitmap).width, height: (loaded as ImageBitmap).height }), ...(beats === undefined ? {} : { beats }) }
-    if (sound) this.sounds.set(id, sound)
-    else this.pictures.set(id, loaded as ImageBitmap)
+    const media: Media = { ...kept, ...(sound ? { seconds: Math.round(sound.duration * 1000) / 1000 } : { width: (loaded as ImageBitmap | Video).width, height: (loaded as ImageBitmap | Video).height, ...(loaded instanceof Video ? { seconds: loaded.seconds } : {}) }), ...(beats === undefined ? {} : { beats }) }
+    this.keep(id, loaded)
     if (this.state.missing.includes(id)) this.put({ missing: this.state.missing.filter(each => each !== id) })
     const steps: Step[] = had && known?.beats === beats ? [] : [{ do: 'media', id, media }]
     if (role === 'picture') {
@@ -474,7 +495,7 @@ export class Bench {
       // One there now ends where this begins.
       for (const each of film.segments) if (each.row === 'backdrop' && each.start < now - 0.05 && endOf(each) > now) steps.push({ do: 'change', id: each.id, set: { duration: now - each.start } })
       for (const each of film.segments) if (each.row === 'backdrop' && Math.abs(each.start - now) <= 0.05) steps.push({ do: 'remove', id: each.id })
-      steps.push({ do: 'add', segment: { row: 'backdrop', kind: 'picture', start: now, duration: until - now, media: id } })
+      steps.push({ do: 'add', segment: { row: 'backdrop', kind: kept.kind, start: now, duration: until - now, media: id } })
     } else {
       const others = film.segments.filter(({ row, kind }) => row === 'sound' && kind !== role)
       for (const each of film.segments) if (each.row === 'sound' && each.kind === role) steps.push({ do: 'remove', id: each.id })
@@ -661,6 +682,8 @@ export class Bench {
     signal?.addEventListener('abort', stop)
     this.put({ exporting: { share: 0, stop } })
     let run: FigureRun | null = null
+    const videos = new Map<string, Video>()
+    const backdrops = new Backdrops(new Map(this.pictures), videos)
     try {
       this.pause()
       await Promise.all([this.loaded(), this.loadMedia()])
@@ -673,8 +696,11 @@ export class Bench {
         if (!run) throw new Error('figure-not-ready')
         return await exportFrames({ ...more, run })
       }
-      return await exportFilm({ ...more, run, pictures: new Map(this.pictures), sounds: new Map(this.sounds) })
+      for (const media of new Set(film.segments.flatMap(({ kind, media }) => (kind === 'video' ? media! : [])))) videos.set(media, await this.video(film.media[media]).catch(() => { throw new Error('media-lost') }))
+      return await exportFilm({ ...more, run, backdrops, sounds: new Map(this.sounds) })
     } finally {
+      backdrops.dispose()
+      for (const video of videos.values()) video.dispose()
       signal?.removeEventListener('abort', stop)
       run?.dispose()
       this.put({ exporting: null })
@@ -686,6 +712,8 @@ export class Bench {
     this.unwatch?.()
     this.transport.dispose()
     this.hearing.dispose()
+    this.backdrops.dispose()
+    for (const video of this.videos.values()) video.dispose()
     this.state.her?.run.dispose()
   }
 }

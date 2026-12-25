@@ -185,8 +185,10 @@ function Chosen({ bench, state, film, segment, act, onChoose, onError }: { bench
     far = kind !== 'closed' && <Slider name={words.open} value={percent(segment.amount)} min={0} max={100} onChange={value => set({ amount: value / 100 }, 'amount')} />
   } else {
     far = row === 'caption' ? <CaptionText segment={segment} onSee={() => { if (!state.playing && (bench.time < segment.start || bench.time >= endOf(segment))) bench.seek(Math.min(film.seconds, seenAt(segment))) }} onChange={set} /> : row === 'sound' && <Slider name={words.gain} value={percent(segment.gain ?? 1)} min={0} max={200} onChange={value => set({ gain: value / 100 }, 'gain')} />
+    const long = kind === 'video' ? film.media[segment.media!].seconds! : 0
     body = (
       <>
+        {long > 0 && <Field name={words.videoLong(long)} aside={words.videoHow}><Seconds name={words.videoInto} value={segment.into ?? 0} min={0} max={Math.floor(long * 100) / 100} onChange={into => set({ into: into >= long ? 0 : into }, 'into')} /></Field>}
         <div className="pair">
           <Seconds name={words.fadeIn} value={into} min={0} max={10} onChange={fadeIn => set({ fadeIn }, 'fadeIn')} />
           <Seconds name={words.fadeOut} value={out} min={0} max={10} onChange={fadeOut => set({ fadeOut }, 'fadeOut')} />

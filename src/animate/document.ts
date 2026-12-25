@@ -9,12 +9,12 @@ import { MOUTH_SHAPES } from './mouthShapes.ts'
 import { beatsIn } from './pulse.ts'
 
 export const FORMAT = 'myriad-animation'
-/** The newest there is. A film is of the first until there is something in it that the first does not know: captions, and then shots. */
-export const VERSION = 3
+/** The newest there is. A film is of the first until there is something in it that the first does not know: captions, then shots, then videos. */
+export const VERSION = 4
 const FIRST = 1
 const KNOWN_SINCE: Partial<Record<Row, number>> = { caption: 2, camera: 3 }
 /** The version that knows what is on `row`. */
-export const versionFor = (row: Row): number => KNOWN_SINCE[row] ?? FIRST
+export const versionFor = ({ row, kind }: { row: Row, kind?: string }): number => (kind === 'video' ? 4 : KNOWN_SINCE[row] ?? FIRST)
 
 /** The rows of the timeline, top to bottom. */
 export const ROWS = ['camera', 'her', 'mouth', 'caption', 'backdrop', 'sound'] as const
@@ -36,6 +36,8 @@ export const KINDS = {
 
 /** What stands on the other rows. */
 export const SOUNDS = ['voice', 'backing'] as const
+/** What stands behind her. */
+export const BACKDROPS = ['picture', 'video'] as const
 
 /** How much of her a shot is of, each nearer than the one before; `whole` is the picture as it is. */
 export const FRAMINGS = ['whole', 'waist', 'bust', 'close'] as const
@@ -53,7 +55,7 @@ export interface Segment {
   row: Row
   /** On her row: what of her it moves. */
   part?: Part
-  /** What it does: one of its part's, a mouth shape, a sound's role, how near a shot is, `line` or `picture`. */
+  /** What it does: one of its part's, a mouth shape, a sound's role, how near a shot is, `line`, `picture` or `video`. */
   kind: string
   start: number
   duration: number
@@ -72,7 +74,7 @@ export interface Segment {
   source: Source
   /** Not touched when a first draft is made again. */
   locked?: boolean
-  /** The sound or picture shown, and how far into a sound it begins. */
+  /** The sound, picture or video, and how far into a sound or a video it begins. */
   media?: string
   into?: number
   /** Of a shot: how it moves, as far as `amount`; none stands still. */
@@ -97,7 +99,7 @@ export interface Media {
   /** Its file's ending, without the dot. */
   ext: string
   name: string
-  kind: 'sound' | 'picture'
+  kind: 'sound' | 'picture' | 'video'
   bytes: number
   seconds?: number
   width?: number
@@ -223,10 +225,19 @@ export function newFilm(id: string, name: string): Film {
 export function kindsOn(row: string, part: string | undefined): readonly string[] | null {
   if (row === 'her') return part !== undefined && Object.hasOwn(KINDS, part) ? KINDS[part as Part] : null
   if (part !== undefined) return null
-  return row === 'camera' ? FRAMINGS : row === 'mouth' ? MOUTH_SHAPES : row === 'caption' ? ['line'] : row === 'backdrop' ? ['picture'] : row === 'sound' ? SOUNDS : null
+  return row === 'camera' ? FRAMINGS : row === 'mouth' ? MOUTH_SHAPES : row === 'caption' ? ['line'] : row === 'backdrop' ? BACKDROPS : row === 'sound' ? SOUNDS : null
 }
 
 export const endOf = (segment: Segment) => segment.start + segment.duration
+
+/** How far into its sound or video `segment` is `by` seconds after its start; a video begins again when it is over. */
+export function intoAfter({ row, kind, into = 0, media }: Segment, by: number, film: Pick<Film, 'media'>): { into?: number } {
+  if (row === 'sound') return { into: into + by }
+  const long = kind === 'video' ? film.media[media!]?.seconds : undefined
+  if (!long) return {}
+  const at = Math.round((((into + by) % long) + long) % long * 1000) / 1000
+  return { into: at < long ? at : 0 }
+}
 
 /** What keeps two segments apart: those of one lane pass into each other or are one after another. */
 export function laneOf({ row, part, kind, side }: Pick<Segment, 'row' | 'part' | 'kind' | 'side'>): string {
@@ -257,7 +268,7 @@ export function wrongWith(segment: Segment, film: Pick<Film, 'media' | 'seconds'
   if (segment.peak !== undefined && !within(segment.peak, 0, segment.duration)) return 'peak must be within the segment'
   if (segment.repeat !== undefined && !(Number.isInteger(segment.repeat) && within(segment.repeat, 1, 500))) return 'repeat must be a whole number, 1 to 500'
   if (segment.gain !== undefined && !within(segment.gain, 0, 2)) return 'gain must be 0 to 2'
-  if (segment.into !== undefined && !within(segment.into, 0, LONGEST)) return 'into must be seconds into the sound'
+  if (segment.into !== undefined && !within(segment.into, 0, LONGEST)) return 'into must be seconds into the sound or the video'
   if (segment.ease !== undefined && !['soft', 'crisp', 'even'].includes(segment.ease)) return 'ease must be soft, crisp or even'
   if (segment.then !== undefined && !['back', 'hold'].includes(segment.then)) return 'then must be back or hold'
   if (segment.side !== undefined && !['L', 'R', 'both'].includes(segment.side)) return 'side must be L, R or both'
@@ -271,7 +282,7 @@ export function wrongWith(segment: Segment, film: Pick<Film, 'media' | 'seconds'
   if (segment.row === 'backdrop' || segment.row === 'sound') {
     const media = segment.media === undefined ? undefined : film.media[segment.media]
     if (!media) return 'media must name one of the film’s'
-    if (media.kind !== (segment.row === 'sound' ? 'sound' : 'picture')) return `${segment.media} is a ${media.kind}`
+    if (media.kind !== (segment.row === 'sound' ? 'sound' : segment.kind)) return `${segment.media} is a ${media.kind}`
   }
   return null
 }
@@ -285,7 +296,7 @@ export function readFilm(value: unknown): { film: Film, lost: number } | null {
   const frame = isObject(value.frame) ? value.frame : {}
   const stand = isObject(value.stand) ? value.stand : {}
   const figure = isObject(value.figure) && ['key', 'package', 'name'].every(name => typeof (value.figure as Record<string, unknown>)[name] === 'string') ? value.figure as Film['figure'] : null
-  const media = Object.fromEntries(Object.entries(isObject(value.media) ? value.media : {}).filter(([, each]) => isObject(each) && /^[0-9a-f]{64}$/.test(String(each.hash)) && /^[a-z0-9]{1,5}$/.test(String(each.ext)) && ['sound', 'picture'].includes(String(each.kind)))
+  const media = Object.fromEntries(Object.entries(isObject(value.media) ? value.media : {}).filter(([, each]) => isObject(each) && /^[0-9a-f]{64}$/.test(String(each.hash)) && /^[a-z0-9]{1,5}$/.test(String(each.ext)) && (['sound', 'picture'].includes(String(each.kind)) || (each.kind === 'video' && isNumber(each.seconds) && each.seconds > 0 && isNumber(each.bytes))))
     .map(([id, each]) => { const { beats, ...rest } = each as unknown as Media; const read = beatsIn(beats); return [id, read === undefined ? rest : { ...rest, beats: read }] })) as Film['media']
   const film: Film = {
     ...value,
@@ -337,7 +348,7 @@ const actionOf = (value: unknown): Action | undefined => (isObject(value) ? { cl
 
 /** `film`, which is changed, with a look for the captions there are, and of the version that knows what is in it. */
 export function withLook(film: Film, look?: Captions): Film {
-  film.version = film.segments.reduce((most, { row }) => Math.max(most, versionFor(row)), film.version)
+  film.version = film.segments.reduce((most, segment) => Math.max(most, versionFor(segment)), film.version)
   if (!film.segments.some(({ row }) => row === 'caption')) return film
   const { out: _, ...captions } = film.captions ?? look ?? usualCaptions(film.frame)
   return Object.assign(film, { captions })

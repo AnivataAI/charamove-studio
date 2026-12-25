@@ -19,12 +19,12 @@ test('a mouth shape made longer takes from its neighbour, and what it covers goe
 
 test('what of her goes on at once passes into the other instead', () => {
   const head = (id: string, start: number): Segment => ({ id, row: 'her', part: 'head', kind: 'up', start, duration: 2, amount: 1, source: 'hand' })
-  assert.deepEqual(roomFor({ segments: [head('a', 0), head('b', 1)] }, head('b', 1)), [])
+  assert.deepEqual(roomFor({ media: {}, segments: [head('a', 0), head('b', 1)] }, head('b', 1)), [])
 })
 
 test('a sound cut at its beginning goes on from the same place in it', () => {
   const sound = (id: string, start: number, duration: number, kind = 'voice'): Segment => ({ id, row: 'sound', kind, start, duration, amount: 1, source: 'hand', media: 'm1' })
-  const film = { segments: [sound('a', 0, 2), sound('b', 1.5, 4), sound('c', 0, 9, 'backing')] }
+  const film = { media: {}, segments: [sound('a', 0, 2), sound('b', 1.5, 4), sound('c', 0, 9, 'backing')] }
   assert.deepEqual(roomFor(film, film.segments[0]), [{ do: 'change', id: 'b', set: { start: 2, duration: 3.5, into: 0.5, locked: false } }])
 })
 

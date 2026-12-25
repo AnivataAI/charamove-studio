@@ -1,4 +1,4 @@
-//! The films made with the figures (src/animate/document.ts), and the sounds and pictures in them.
+//! The films made with the figures (src/animate/document.ts), and the sounds, pictures and videos in them.
 //!
 //! A film is `animations/<id>/animation.json`, written whole beside the one there and then put in its
 //! place; what it was is kept under `history/`, a few of them, some minutes apart. What the page does not
@@ -10,7 +10,7 @@
 
 use std::collections::HashMap;
 use std::fs;
-use std::io::{Seek, SeekFrom, Write};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -23,13 +23,14 @@ use crate::library::{unique, write_synced};
 use crate::package_id::is_package_id;
 
 /// The newest format of a film this studio knows.
-const VERSION: u64 = 3;
+const VERSION: u64 = 4;
 const FILM: &str = "animation.json";
 const HISTORY_KEPT: usize = 12;
 const HISTORY_APART: Duration = Duration::from_secs(5 * 60);
 const MOST_BYTES: u64 = 1024 * 1024 * 1024;
 const SOUNDS: [&str; 8] = ["wav", "mp3", "m4a", "aac", "flac", "ogg", "opus", "aiff"];
 const PICTURES: [&str; 4] = ["png", "jpg", "jpeg", "webp"];
+const VIDEOS: [&str; 5] = ["mp4", "mov", "m4v", "webm", "mkv"];
 /// What the page may write as a file of its own.
 const WRITTEN: [&str; 1] = ["mp4"];
 
@@ -150,7 +151,7 @@ impl Animations {
         })
     }
 
-    /// Takes in the sound or picture at `path`. Whether it can be heard or seen is for the page to find out.
+    /// Takes in the sound, picture or video at `path`. Whether it can be heard or seen is for the page to find out.
     pub fn import(&self, path: &Path) -> Result<MediaKept, String> {
         // The user may take one from a share; an AI may not name one (agent.ts).
         if !path.is_absolute() {
@@ -161,6 +162,8 @@ impl Animations {
             "sound"
         } else if PICTURES.contains(&ext.as_str()) {
             "picture"
+        } else if VIDEOS.contains(&ext.as_str()) {
+            "video"
         } else {
             return Err("media-kind".into());
         };
@@ -171,25 +174,38 @@ impl Animations {
         if about.len() > MOST_BYTES {
             return Err("media-large".into());
         }
-        let bytes = fs::read(path).map_err(|_| "media-missing")?;
-        let hash: String = Sha256::digest(&bytes).iter().map(|byte| format!("{byte:02x}")).collect();
-        let kept = self.root.join("media").join(format!("{hash}.{ext}"));
-        if !kept.is_file() {
-            let partial = self.root.join("media").join(format!(".{}.partial", unique()));
-            write_synced(&partial, &bytes).and_then(|()| fs::rename(&partial, &kept)).map_err(|error| {
-                let _ = fs::remove_file(&partial);
-                error.to_string()
-            })?;
-        }
+        let mut from = fs::File::open(path).map_err(|_| "media-missing")?;
+        let partial = self.root.join("media").join(format!(".{}.partial", unique()));
+        let taken = copy_hashed(&mut from, &partial).and_then(|(hash, bytes)| {
+            let kept = self.root.join("media").join(format!("{hash}.{ext}"));
+            if kept.is_file() { fs::remove_file(&partial)? } else { fs::rename(&partial, &kept)? }
+            Ok((hash, bytes))
+        });
+        let (hash, bytes) = taken.map_err(|error| {
+            let _ = fs::remove_file(&partial);
+            error.to_string()
+        })?;
         let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-        Ok(MediaKept { hash, ext, name, kind, bytes: bytes.len() as u64 })
+        Ok(MediaKept { hash, ext, name, kind, bytes })
     }
 
     pub fn media(&self, hash: &str, ext: &str) -> Result<Vec<u8>, String> {
-        if !is_package_id(hash) || !(SOUNDS.contains(&ext) || PICTURES.contains(&ext)) {
+        fs::read(self.media_path(hash, ext)?).map_err(|error| error.to_string())
+    }
+
+    /// `length` bytes of it from byte `at` on, fewer where it ends: a video is not read whole.
+    pub fn media_part(&self, hash: &str, ext: &str, at: u64, length: u64) -> Result<Vec<u8>, String> {
+        let mut file = fs::File::open(self.media_path(hash, ext)?).map_err(|error| error.to_string())?;
+        let mut bytes = Vec::new();
+        file.seek(SeekFrom::Start(at)).and_then(|_| file.take(length).read_to_end(&mut bytes)).map_err(|error| error.to_string())?;
+        Ok(bytes)
+    }
+
+    fn media_path(&self, hash: &str, ext: &str) -> Result<PathBuf, String> {
+        if !is_package_id(hash) || !(SOUNDS.contains(&ext) || PICTURES.contains(&ext) || VIDEOS.contains(&ext)) {
             return Err("no such media".into());
         }
-        fs::read(self.root.join("media").join(format!("{hash}.{ext}"))).map_err(|error| error.to_string())
+        Ok(self.root.join("media").join(format!("{hash}.{ext}")))
     }
 
     /// Begins a file of the page's in `dir`, to be called `name`.
@@ -244,6 +260,23 @@ impl Animations {
     fn folder(&self, id: &str) -> Result<PathBuf, String> {
         if is_film_id(id) { Ok(self.root.join("animations").join(id)) } else { Err("not a film's id".into()) }
     }
+}
+
+/// Copies `from` to `to` a piece at a time, a video may be large; gives its SHA-256 and how long it is.
+fn copy_hashed(from: &mut fs::File, to: &Path) -> std::io::Result<(String, u64)> {
+    let mut file = fs::File::create(to)?;
+    let (mut hasher, mut bytes, mut piece) = (Sha256::new(), 0, vec![0; 1 << 20]);
+    loop {
+        let read = from.read(&mut piece)?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&piece[..read]);
+        file.write_all(&piece[..read])?;
+        bytes += read as u64;
+    }
+    file.sync_all()?;
+    Ok((hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect(), bytes))
 }
 
 fn is_film_id(id: &str) -> bool {
@@ -350,8 +383,17 @@ mod tests {
         fs::write(&song, b"RIFF").unwrap();
         let kept = animations.import(&song).unwrap();
         assert_eq!((kept.ext.as_str(), kept.name.as_str(), kept.kind, kept.bytes), ("wav", "歌 1.WAV", "sound", 4));
+        assert_eq!(animations.import(&song).unwrap(), kept);
         fs::remove_file(&song).unwrap();
         assert_eq!(animations.media(&kept.hash, "wav").unwrap(), b"RIFF");
+        assert_eq!(fs::read_dir(dir.path().join("animations/media")).unwrap().count(), 1);
+        let sea = dir.path().join("sea.MP4");
+        fs::write(&sea, vec![7; (1 << 20) + 3]).unwrap();
+        let video = animations.import(&sea).unwrap();
+        assert_eq!((video.kind, video.bytes), ("video", (1 << 20) + 3));
+        assert_eq!(animations.media_part(&video.hash, "mp4", 1 << 20, 100).unwrap(), [7; 3]);
+        assert_eq!(animations.media_part(&video.hash, "mp4", 5, 2).unwrap(), [7; 2]);
+        assert!(animations.media_part("../../figures", "json", 0, 9).is_err());
         assert!(animations.media("../../figures", "json").is_err() && animations.media(&kept.hash, "json").is_err());
         let secret = dir.path().join("notes.txt");
         fs::write(&secret, "x").unwrap();

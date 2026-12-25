@@ -36,7 +36,7 @@ import { Timeline } from './Timeline'
 import './animate.css'
 
 export const SOUND_FILES = ['wav', 'mp3', 'm4a', 'aac', 'flac', 'ogg', 'opus']
-export const PICTURE_FILES = ['png', 'jpg', 'jpeg', 'webp']
+export const PICTURE_FILES = ['png', 'jpg', 'jpeg', 'webp', 'mp4', 'mov', 'm4v', 'webm', 'mkv']
 
 /** Takes what is being typed before what is pressed next: choosing something else would close the field first. */
 function leaveField(pressed: Element) {
