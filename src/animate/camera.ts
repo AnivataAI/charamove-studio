@@ -1,0 +1,282 @@
+// What of the picture is seen at a time: shots on the row `camera`, one after another. A shot is so near
+// her face, by its kind, so that it holds for whatever figure stands wherever; it may be aimed otherwise,
+// and move slowly while it lasts. Where there is none the whole picture is seen. Captions are no part of it:
+// they stay where they are in the frame. A near shot goes slowly after her head as she leans, so far that she goes no
+// further across the frame than she does in the whole picture.
+
+import type { Film, Move, Segment } from './document.ts'
+import { endOf, FRAMINGS } from './document.ts'
+import { momentOf } from './sample.ts'
+
+export type Framing = (typeof FRAMINGS)[number]
+export interface Box { x: number, y: number, width: number, height: number }
+/** What of hers carries her head along. */
+export const LEANS = ['bodyLean', 'bodyPitch', 'bodyLift'] as const
+type Point = { x: number, y: number }
+/** How far it carries her face, all the way the one way and the other. */
+export type Leans = { [Name in (typeof LEANS)[number]]?: readonly [Point, Point] }
+/** Her canvas's own size, where on it her face is, looking straight, and where that goes as she leans. */
+export interface Drawn { size: { width: number, height: number }, face: Box | null, leans?: Leans }
+
+/** How much of what is seen her face is, high and wide at most, and how far down its middle is. */
+const NEAR: Record<Exclude<Framing, 'whole'>, { high: number, wide: number, down: number }> = {
+  waist: { high: 0.24, wide: 0.36, down: 0.28 },
+  bust: { high: 0.42, wide: 0.5, down: 0.41 },
+  close: { high: 0.58, wide: 0.68, down: 0.44 },
+}
+/** The nearest there is, by the whole picture; and a kind that is not so much nearer is none for her. */
+export const NEAREST = 8
+const NEARER = 1.12
+/** How much nearer a shot comes that moves all the way in, and how far across what is seen one goes all the way aside. */
+const IN = 0.5
+const ASIDE = 0.4
+
+/** Where she stands in the frame, in its pixels. */
+export function placeOf(film: Pick<Film, 'frame' | 'stand'>, her: { width: number, height: number }): Box {
+  const height = film.stand.size * film.frame.height
+  const width = height * her.width / her.height
+  return { x: film.stand.x * film.frame.width - width / 2, y: film.stand.y * film.frame.height - height, width, height }
+}
+
+/** Her face in the picture, in the frame's pixels, as she stands straight. */
+export function faceIn(film: Pick<Film, 'frame' | 'stand'>, { size, face }: Drawn): Box | null {
+  if (!face) return null
+  const place = placeOf(film, size)
+  const scale = place.height / size.height
+  return { x: place.x + face.x * scale, y: place.y + face.y * scale, width: face.width * scale, height: face.height * scale }
+}
+
+/** How she leans is worked out so often (s), and once; between it goes straight. */
+const EACH = 0.05
+const leant = new WeakMap<Film, Map<number, readonly number[]>>()
+function leanAt(film: Film, time: number): readonly number[] {
+  let known = leant.get(film)
+  if (!known) leant.set(film, known = new Map())
+  const at = Math.max(0, time) / EACH
+  const [a, b] = [Math.floor(at), Math.floor(at) + 1].map((index) => {
+    let values = known.get(index)
+    if (!values) {
+      const { driver } = momentOf(film, index * EACH)
+      known.set(index, values = LEANS.map(name => driver[name] ?? 0))
+    }
+    return values
+  })
+  return a.map((value, index) => value + (b[index] - value) * (at - Math.floor(at)))
+}
+
+/** How far her face is carried at `time`, in the frame's pixels, by what she is set to. */
+export function carriedAt(film: Film, time: number, { size, leans = {} }: Drawn): Point {
+  const lean = leanAt(film, time)
+  const scale = film.stand.size * film.frame.height / size.height
+  const by = { x: 0, y: 0 }
+  for (const [index, name] of LEANS.entries()) {
+    const [value, ways] = [lean[index], leans[name]]
+    const way = ways?.[value < 0 ? 0 : 1]
+    if (!way) continue
+    by.x += Math.abs(value) * way.x * scale
+    by.y += Math.abs(value) * way.y * scale
+  }
+  return by
+}
+
+/** So long (s) before and after a moment is what a shot goes by when it goes after her, a sixth of it at a time. */
+const AFTER = 0.9
+const SLOW = [-3, -2, -1, 0, 1, 2, 3].map(at => [at / 3 * AFTER, 4 - Math.abs(at)] as const)
+
+/** How far a shot has gone after her at `time`: slowly, and at its beginning it is there. */
+function goneAfter(film: Film, shot: Segment, time: number, her: Drawn): Point {
+  if (!her.face || !her.leans) return { x: 0, y: 0 }
+  const by = { x: 0, y: 0 }
+  for (const [at, much] of SLOW) {
+    const { x, y } = carriedAt(film, bounded(time + at, shot.start, endOf(shot)), her)
+    by.x += x * much / 16
+    by.y += y * much / 16
+  }
+  return by
+}
+
+const wholeOf = ({ frame }: Pick<Film, 'frame'>): Box => ({ x: 0, y: 0, width: frame.width, height: frame.height })
+const bounded = (value: number, least: number, most: number) => Math.max(least, Math.min(most, value))
+const middle = (box: Box) => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 })
+
+/** `zoom` times nearer than the whole, about `at`, and never past the picture's sides: there is nothing there. */
+function boxAt({ frame }: Pick<Film, 'frame'>, zoom: number, at: { x: number, y: number }): Box {
+  const [width, height] = [frame.width / zoom, frame.height / zoom]
+  return { x: bounded(at.x - width / 2, 0, frame.width - width), y: bounded(at.y - height / 2, 0, frame.height - height), width, height }
+}
+
+/** How much nearer than the whole `kind` is for her where she stands. */
+function nearnessOf(film: Pick<Film, 'frame' | 'stand'>, face: Box | null, kind: string): number {
+  if (kind === 'whole' || !face) return 1
+  const { high, wide } = NEAR[kind as keyof typeof NEAR]
+  return bounded(Math.min(high * film.frame.height / face.height, wide * film.frame.width / face.width), 1, NEAREST)
+}
+
+/** The kinds that differ for her where she stands, each with how much nearer it is: one cut off at the waist has fewer. */
+export function framingsOf(film: Pick<Film, 'frame' | 'stand'>, her: Drawn): Partial<Record<Framing, number>> {
+  const face = faceIn(film, her)
+  let last = 1
+  return Object.fromEntries(FRAMINGS.flatMap(kind => {
+    const near = nearnessOf(film, face, kind)
+    if (kind !== 'whole' && near < last * NEARER) return []
+    last = near
+    return [[kind, Math.round(near * 100) / 100]]
+  }))
+}
+
+type Aim = Pick<Segment, 'kind' | 'zoom' | 'x' | 'y'>
+
+/** What a shot is of before it is moved aside, and how near. */
+function plainly(film: Pick<Film, 'frame' | 'stand'>, face: Box | null, { kind, zoom: own = 1 }: Aim): { zoom: number, at: { x: number, y: number } } {
+  const zoom = bounded(nearnessOf(film, face, kind) * own, 1, NEAREST)
+  const whole = middle(wholeOf(film))
+  if (!face) return { zoom, at: whole }
+  const { x, y } = middle(face)
+  // Nearer than the whole, her face stays where it is in the picture.
+  if (kind === 'whole') return { zoom, at: { x: x + (whole.x - x) / zoom, y: y + (whole.y - y) / zoom } }
+  return { zoom, at: { x, y: y + (0.5 - NEAR[kind as keyof typeof NEAR].down) * film.frame.height / zoom } }
+}
+
+/** What a shot is of, before it moves. */
+export function aimOf(film: Pick<Film, 'frame' | 'stand'>, her: Drawn, aim: Aim): Box {
+  const { zoom, at } = plainly(film, faceIn(film, her), aim)
+  return boxAt(film, zoom, { x: at.x + (aim.x ?? 0) * film.frame.width / zoom, y: at.y + (aim.y ?? 0) * film.frame.height / zoom })
+}
+
+const thousandths = (value: number) => Math.round(value * 1000) / 1000
+
+/**
+ * What to set of a shot for it to be of what is `by` further across and down, in shares of what is seen, and `zoom`
+ * times nearer than the whole picture. Not past the picture's sides: moved back, it comes at once.
+ */
+export function aimedBy(film: Pick<Film, 'frame' | 'stand'>, her: Drawn, aim: Aim, by: { x?: number, y?: number, zoom?: number }): Required<Pick<Segment, 'x' | 'y' | 'zoom'>> {
+  const face = faceIn(film, her)
+  const now = aimOf(film, her, aim)
+  const near = nearnessOf(film, face, aim.kind)
+  const zoom = thousandths(by.zoom === undefined ? aim.zoom ?? 1 : bounded(by.zoom, 1, NEAREST) / near)
+  const { zoom: nearer, at } = plainly(film, face, { kind: aim.kind, zoom })
+  const [width, height] = [film.frame.width / nearer, film.frame.height / nearer]
+  // Nearer or farther, it is of as much aside as it was; else of what it was, moved.
+  const wanted = by.zoom === undefined ? { x: middle(now).x + (by.x ?? 0) * now.width, y: middle(now).y + (by.y ?? 0) * now.height } : { x: at.x + (aim.x ?? 0) * width, y: at.y + (aim.y ?? 0) * height }
+  return { ...aimAt(film, her, aim.kind, boxAt(film, nearer, wanted)), zoom }
+}
+
+/** What to set of a shot of `kind` for it to be of `box`. */
+function aimAt(film: Pick<Film, 'frame' | 'stand'>, her: Drawn, kind: string, box: Box): Required<Pick<Segment, 'x' | 'y' | 'zoom'>> {
+  const face = faceIn(film, her)
+  const zoom = thousandths(film.frame.width / box.width / nearnessOf(film, face, kind))
+  const { at } = plainly(film, face, { kind, zoom })
+  const there = middle(box)
+  return { zoom, x: thousandths(bounded((there.x - at.x) / box.width, -NEAREST, NEAREST)), y: thousandths(bounded((there.y - at.y) / box.height, -NEAREST, NEAREST)) }
+}
+
+const ASIDES: Partial<Record<Move, readonly [number, number]>> = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] }
+const soft = (share: number, ease: Segment['ease']) => (ease === 'even' ? share : ease === 'crisp' ? 1 - (1 - share) ** 3 : share * share * (3 - 2 * share))
+
+/** What `shot` is of when `share` of it is over, gone after her. */
+function during(film: Film, her: Drawn, shot: Segment, share: number): Box {
+  const box = moved(film, her, shot, share)
+  const zoom = film.frame.width / box.width
+  if (zoom < 1.001) return box
+  const by = goneAfter(film, shot, shot.start + share * shot.duration, her)
+  const at = middle(box)
+  return boxAt(film, zoom, { x: at.x + by.x * (1 - 1 / zoom), y: at.y + by.y * (1 - 1 / zoom) })
+}
+
+/** What it is of by its own move alone. */
+const moved = (film: Pick<Film, 'frame' | 'stand'>, her: Drawn, shot: Segment, share: number): Box => movedBy(film, her, shot, soft(bounded(share, 0, 1), shot.ease))
+
+/** The same with `gone` of its way behind it. */
+function movedBy(film: Pick<Film, 'frame' | 'stand'>, her: Drawn, shot: Segment, gone: number): Box {
+  const box = aimOf(film, her, shot)
+  const { move, amount } = shot
+  if (!move || amount === 0) return box
+  const { width } = film.frame
+  const aside = ASIDES[move]
+  if (aside) {
+    // There must be room beside it.
+    const zoom = Math.max(width / box.width, 1 + ASIDE * amount)
+    // Across the whole picture it goes from side to side, wherever in it she stands.
+    const at = middle(aimOf(film, box.width > width - 0.5 ? { ...her, face: null } : her, { ...shot, zoom: (shot.zoom ?? 1) * zoom * box.width / width }))
+    const by = ASIDE * amount * (gone - 0.5)
+    return boxAt(film, zoom, { x: at.x + aside[0] * by * width / zoom, y: at.y + aside[1] * by * film.frame.height / zoom })
+  }
+  // Every moment as much nearer than the last, her face staying where it is in the picture.
+  const zoom = Math.min(NEAREST, width / box.width * (1 + IN * amount) ** (move === 'in' ? gone : 1 - gone))
+  const face = faceIn(film, her)
+  const about = face ? middle(face) : middle(box)
+  const [x, y] = [bounded(about.x, box.x, box.x + box.width), bounded(about.y, box.y, box.y + box.height)]
+  const less = width / zoom / box.width
+  return boxAt(film, zoom, { x: x + (middle(box).x - x) * less, y: y + (middle(box).y - y) * less })
+}
+
+/** What is seen `share` of the way from one to another: as fast all along as it looks, and straight there. */
+function between(film: Pick<Film, 'frame'>, from: Box, to: Box, share: number): Box {
+  const width = from.width * (to.width / from.width) ** share
+  const gone = Math.abs(to.width - from.width) < 0.01 * from.width ? share : (from.width - width) / (from.width - to.width)
+  const [a, b] = [middle(from), middle(to)]
+  return boxAt(film, film.frame.width / width, { x: a.x + (b.x - a.x) * gone, y: a.y + (b.y - a.y) * gone })
+}
+
+const kept = new WeakMap<readonly Segment[], readonly Segment[]>()
+/** The shots of a film, one after another. */
+export function shotsOf({ segments }: Pick<Film, 'segments'>): readonly Segment[] {
+  let shots = kept.get(segments)
+  if (!shots) kept.set(segments, shots = segments.filter(({ row }) => row === 'camera').sort((a, b) => a.start - b.start))
+  return shots
+}
+
+/** The shot at `time`: of two at once the later. Times are kept to the thousandth, so one goes on for that much; the film's end is seen by its last. */
+export function shotAt(film: Pick<Film, 'segments' | 'seconds'>, time: number): Segment | null {
+  const at = Math.min(time, film.seconds - 0.001)
+  return shotsOf(film).findLast(shot => shot.start <= at && at < endOf(shot) + 0.002) ?? null
+}
+
+/** What to set of the halves of a shot cut in two, `share` of it over: what was seen there still is, and the second does not come over again. */
+export function halvesOf(film: Pick<Film, 'frame' | 'stand'>, her: Drawn, shot: Segment, share: number): [Partial<Segment>, Partial<Segment>] {
+  const { move, amount } = shot
+  if (!move || amount === 0) return [{}, { fadeIn: undefined }]
+  const gone = soft(share, shot.ease)
+  const at = (gone: number) => aimAt(film, her, shot.kind, movedBy(film, her, shot, gone))
+  const fine = (value: number) => Math.round(value * 1e5) / 1e5
+  // Aside, each half goes to both sides of its own middle.
+  if (ASIDES[move]) return [{ ...at(gone / 2), amount: fine(amount * gone) }, { ...at((1 + gone) / 2), amount: fine(amount * (1 - gone)), fadeIn: undefined }]
+  const far = (part: number) => fine(((1 + IN * amount) ** part - 1) / IN)
+  return [{ ...(move === 'out' ? at(gone) : {}), amount: far(gone) }, { ...(move === 'in' ? at(gone) : {}), amount: far(1 - gone), fadeIn: undefined }]
+}
+
+/** How long a shot takes to come over from what was seen before: 0 for a cut. */
+export const comingOf = ({ start, duration, fadeIn = 0 }: Segment) => (start < 0.001 ? 0 : Math.min(fadeIn, duration))
+
+/** What is seen right before `shot`. */
+function beforeIt(film: Film, her: Drawn, shot: Segment, seen = during): Box {
+  const last = shotsOf(film).findLast(each => each !== shot && each.start < shot.start && endOf(each) >= shot.start - 0.002)
+  return last ? seen(film, her, last, (shot.start - last.start) / last.duration) : wholeOf(film)
+}
+
+/** What of the picture is seen at `time`, in the frame's pixels. Without her there is nothing to be near to. */
+export function viewAt(film: Film, time: number, her: Drawn | null): Box {
+  const shot = her && shotAt(film, time)
+  if (!shot) return wholeOf(film)
+  const now = during(film, her, shot, bounded((time - shot.start) / shot.duration, 0, 1))
+  const coming = comingOf(shot)
+  const since = time - shot.start
+  return since < coming ? between(film, beforeIt(film, her, shot), now, soft(since / coming, shot.ease)) : now
+}
+
+/** How near the picture is at most in the shot at `time`: she is drawn as large as that needs, once for all of it. */
+export function nearestIn(film: Film, time: number, her: Drawn): number {
+  const shot = shotAt(film, time)
+  if (!shot) return 1
+  // Going after her moves it, and makes it no nearer.
+  const seen = [moved(film, her, shot, 0), moved(film, her, shot, 1), ...(comingOf(shot) > 0 ? [beforeIt(film, her, shot, moved)] : [])]
+  return film.frame.width / Math.min(...seen.map(({ width }) => width))
+}
+
+/** How high (px) she is drawn at `time` for a frame `height` pixels high. */
+export const highAt = (film: Film, time: number, her: Drawn, height: number) => film.stand.size * height * nearestIn(film, time, her)
+
+/** How many times larger than she was drawn she is seen in `shot`, exported: well over 1 she is soft. */
+export const enlarged = (film: Film, shot: Segment, her: Drawn) => film.stand.size * film.frame.height / her.size.height * film.frame.width / Math.min(moved(film, her, shot, 0).width, moved(film, her, shot, 1).width)
+/** From here on it is seen. */
+export const SOFT = 1.6

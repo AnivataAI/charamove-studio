@@ -95,6 +95,8 @@
 .captions { display: flex; flex-direction: column; gap: 0; max-height: 300px; margin: 0 -8px; overflow: auto; }
 .captions .row { display: flex; align-items: baseline; gap: 10px; width: 100%; min-height: 30px; padding: 5px 8px; text-align: start; }
 .captions time { flex: none; width: 40px; font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums; }
+.shots .row { align-items: center; }
+.shots .row svg { flex: none; color: var(--dim); }
 .captions .name { flex: 1; min-width: 0; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; white-space: pre-line; }
 .captions small { display: block; font-size: 12px; color: var(--dim); }
 .words.short { min-height: 52px; }

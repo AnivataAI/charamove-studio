@@ -11,10 +11,14 @@ import { copy } from '../copy'
 import { Icon } from '../Icon'
 import { kindName, words } from './copy'
 import { endOf, laneOf, PARTS, SHORTEST } from './document'
+import { seenAt } from './adding'
+import { shotAt } from './camera'
+import { shotName, ShotIcon } from './CameraPanel'
 import { PART_ICONS } from './Inspector'
 import { MoveIcon } from './MoveIcon'
-import { caught, roomFor } from './room'
+import { caught } from './room'
 import { peakOf } from './sample'
+import { around } from './shots'
 import { loudness } from './waveform'
 
 /** Beside the rows: their names. */
@@ -50,6 +54,9 @@ interface Line {
 
 /** One of her parts. */
 const partLine = (part: Part): Line => ({ key: part, name: words.rows[part], icon: PART_ICONS[part], holds: segment => segment.part === part })
+
+/** What of the picture is seen: an action is all of it. */
+const SHOTS: Line = { key: 'camera', name: words.rows.camera, icon: 'camera', holds: ({ row }) => row === 'camera' }
 
 /** What is read, what is heard and what stands behind her: an action has none. */
 const FILM_LINES: readonly Line[] = [
@@ -100,6 +107,7 @@ export function Timeline({ bench, state, film, chosen, onChoose, onError, empty 
     const used = PARTS.filter(part => film.segments.some(segment => segment.part === part))
     const hers: Line[] = used.length > 0 ? used.map(partLine) : [{ key: 'her', name: words.rows.her, icon: 'body', holds: ({ row }) => row === 'her' }]
     return [
+      ...(film.action ? [] : [SHOTS]),
       ...hers,
       { key: 'mouth', name: words.rows.mouth, icon: 'mouth', holds: ({ row }) => row === 'mouth' },
       ...(film.action ? [] : FILM_LINES),
@@ -231,10 +239,14 @@ export function Timeline({ bench, state, film, chosen, onChoose, onError, empty 
   }
   const letGo = () => {
     setDrag(null)
+    if (drag && !drag.moved && !state.playing && drag.was.row === 'camera' && shotAt(film, bench.time)?.id !== drag.id) {
+      // What a shot is of is seen, and changed, only while it is on.
+      bench.seek(Math.min(film.seconds, seenAt(drag.was)))
+    }
     if (!drag?.moved) return
     const { start, duration, into, peak } = drag.now
     try {
-      bench.perform([{ do: 'change', id: drag.id, set: { start, duration, ...(into === undefined ? {} : { into }), ...(peak === undefined ? {} : { peak }) } }, ...roomFor(film, drag.now)], 'move')
+      bench.perform([{ do: 'change', id: drag.id, set: { start, duration, ...(into === undefined ? {} : { into }), ...(peak === undefined ? {} : { peak }) } }, ...around(film, drag.was, drag.now)], 'move')
     } catch (error) {
       onError(error)
     }
@@ -289,7 +301,7 @@ export function Timeline({ bench, state, film, chosen, onChoose, onError, empty 
                     onClick={() => onChoose(segment.id)}
                   >
                     {segment.row === 'sound' && <Wave sound={bench.sounds.get(segment.media!)} segment={segment} scale={scale} from={from} to={to} />}
-                    {segment.duration * scale > 18 && <em>{segment.part && <MoveIcon part={segment.part} kind={segment.kind} size={13} />}{(!segment.part || segment.duration * scale > roomOf(titleOf(film, segment))) && <span>{titleOf(film, segment)}</span>}</em>}
+                    {segment.duration * scale > 18 && <em>{segment.row === 'camera' ? <ShotIcon kind={segment.kind} size={13} /> : segment.part && <MoveIcon part={segment.part} kind={segment.kind} size={13} />}{((!segment.part && segment.row !== 'camera') || segment.duration * scale > roomOf(titleOf(film, segment))) && <span>{titleOf(film, segment)}</span>}</em>}
                   </button>
                 ))}
               </div>
@@ -363,6 +375,7 @@ const roomOf = (title: string) => 32 + [...title].reduce((sum, letter) => sum + 
 function titleOf(film: Film, segment: Segment): string {
   if (segment.media !== undefined) return film.media[segment.media]?.name ?? ''
   if (segment.row === 'caption') return segment.text ?? ''
+  if (segment.row === 'camera') return shotName(segment)
   if (segment.part === 'light' && segment.kind !== 'wind') return copy.lights[segment.kind as keyof typeof copy.lights] ?? segment.kind
   const name = kindName(segment.kind, segment.part)
   return segment.part === 'gesture' ? words.withSide(name, segment.side ?? 'both') : name

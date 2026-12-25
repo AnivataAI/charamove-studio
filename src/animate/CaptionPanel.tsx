@@ -6,9 +6,7 @@ import type { Act } from './Inspector'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button, Field, Link, Segments, Slider } from '../controls'
 import { seenAt } from './adding'
-import { words } from './copy'
-
-const clock = (time: number) => `${Math.floor(time / 60)}:${(time % 60).toFixed(1).padStart(4, '0')}`
+import { clock, words } from './copy'
 
 export function CaptionList({ bench, state, film, act, onChoose, onMake, onAdd }: { bench: Bench, state: BenchState, film: Film, act: Act, onChoose: (id: string) => void, onMake: () => void, onAdd: () => void }) {
   const captions = useMemo(() => film.segments.filter(({ row }) => row === 'caption').sort((a, b) => a.start - b.start), [film.segments])

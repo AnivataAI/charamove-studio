@@ -7,12 +7,15 @@ import { LIGHTS } from '../looking.ts'
 import { MOUTH_SHAPES } from './mouthShapes.ts'
 
 export const FORMAT = 'myriad-animation'
-/** The newest there is. A film is of the first until there is something in it that the first does not know: captions. */
-export const VERSION = 2
+/** The newest there is. A film is of the first until there is something in it that the first does not know: captions, and then shots. */
+export const VERSION = 3
 const FIRST = 1
+const KNOWN_SINCE: Partial<Record<Row, number>> = { caption: 2, camera: 3 }
+/** The version that knows what is on `row`. */
+export const versionFor = (row: Row): number => KNOWN_SINCE[row] ?? FIRST
 
 /** The rows of the timeline, top to bottom. */
-export const ROWS = ['her', 'mouth', 'caption', 'backdrop', 'sound'] as const
+export const ROWS = ['camera', 'her', 'mouth', 'caption', 'backdrop', 'sound'] as const
 export type Row = (typeof ROWS)[number]
 
 /** What of her a segment moves: those of different parts go on at once, those of one part pass into each other. */
@@ -32,6 +35,12 @@ export const KINDS = {
 /** What stands on the other rows. */
 export const SOUNDS = ['voice', 'backing'] as const
 
+/** How much of her a shot is of, each nearer than the one before; `whole` is the picture as it is. */
+export const FRAMINGS = ['whole', 'waist', 'bust', 'close'] as const
+/** How the picture goes on moving in a shot: nearer, farther, or to a side. */
+export const MOVES = ['in', 'out', 'left', 'right', 'up', 'down'] as const
+export type Move = (typeof MOVES)[number]
+
 export type Ease = 'soft' | 'crisp' | 'even'
 export type Side = 'L' | 'R' | 'both'
 /** Who made a segment as it is. */
@@ -42,7 +51,7 @@ export interface Segment {
   row: Row
   /** On her row: what of her it moves. */
   part?: Part
-  /** What it does: one of its part's, a mouth shape, a sound's role, `line` or `picture`. */
+  /** What it does: one of its part's, a mouth shape, a sound's role, how near a shot is, `line` or `picture`. */
   kind: string
   start: number
   duration: number
@@ -64,6 +73,12 @@ export interface Segment {
   /** The sound or picture shown, and how far into a sound it begins. */
   media?: string
   into?: number
+  /** Of a shot: how it moves, as far as `amount`; none stands still. */
+  move?: Move
+  /** Of a shot: how much nearer than its kind it is, and how far aside of it, in shares of what is seen. */
+  zoom?: number
+  x?: number
+  y?: number
   /** A sound's loudness, 0 to 2. */
   gain?: number
   /** On the mouth row: what is said there, as it was written. Of a caption: what is seen. */
@@ -150,6 +165,8 @@ export interface Film {
   mouthShift?: number
   action?: Action
   captions?: Captions
+  /** True once all shots were taken out: none is made by itself any more. A film drafted before there were any says nothing. */
+  noShots?: boolean
   segments: Segment[]
 }
 
@@ -202,7 +219,7 @@ export function newFilm(id: string, name: string): Film {
 export function kindsOn(row: string, part: string | undefined): readonly string[] | null {
   if (row === 'her') return part !== undefined && Object.hasOwn(KINDS, part) ? KINDS[part as Part] : null
   if (part !== undefined) return null
-  return row === 'mouth' ? MOUTH_SHAPES : row === 'caption' ? ['line'] : row === 'backdrop' ? ['picture'] : row === 'sound' ? SOUNDS : null
+  return row === 'camera' ? FRAMINGS : row === 'mouth' ? MOUTH_SHAPES : row === 'caption' ? ['line'] : row === 'backdrop' ? ['picture'] : row === 'sound' ? SOUNDS : null
 }
 
 export const endOf = (segment: Segment) => segment.start + segment.duration
@@ -240,6 +257,12 @@ export function wrongWith(segment: Segment, film: Pick<Film, 'media' | 'seconds'
   if (segment.ease !== undefined && !['soft', 'crisp', 'even'].includes(segment.ease)) return 'ease must be soft, crisp or even'
   if (segment.then !== undefined && !['back', 'hold'].includes(segment.then)) return 'then must be back or hold'
   if (segment.side !== undefined && !['L', 'R', 'both'].includes(segment.side)) return 'side must be L, R or both'
+  if (segment.row === 'camera') {
+    if (segment.move !== undefined && !MOVES.includes(segment.move)) return `move must be one of ${MOVES.join(', ')}, or left out for a shot that stands still`
+    if (segment.zoom !== undefined && !within(segment.zoom, 0.1, 8)) return 'zoom must be 0.1 to 8 times as near as its kind'
+    for (const name of ['x', 'y'] as const) if (segment[name] !== undefined && !within(segment[name], -8, 8)) return `${name} must be −8 to 8 times what is seen`
+    if (segment.fadeOut !== undefined) return 'a shot has no fadeOut: the next one passes into it with its own fadeIn, or cuts without. To go back to the whole picture, add a shot of the kind whole'
+  }
   if (segment.row === 'caption' && !(isText(segment.text) && segment.text.trim() !== '' && (segment.under === undefined || isText(segment.under)) && (segment.of === undefined || (isObject(segment.of) && isText(segment.of.text) && isNumber(segment.of.start))))) return `text must be 1 to ${MOST_LETTERS} letters, under as many at most`
   if (segment.row === 'backdrop' || segment.row === 'sound') {
     const media = segment.media === undefined ? undefined : film.media[segment.media]
@@ -283,6 +306,7 @@ export function readFilm(value: unknown): { film: Film, lost: number } | null {
     action: actionOf(value.action),
     draft: isObject(value.draft) && within(value.draft.lively, 0, 2) && Number.isInteger(value.draft.take) ? value.draft as Film['draft'] : undefined,
     captions: captionsIn(value.captions, frame),
+    noShots: typeof value.noShots === 'boolean' ? value.noShots : undefined,
     segments: [],
   }
   // As good as it can be made: a loop whose ends do not meet is none.
@@ -295,18 +319,23 @@ export function readFilm(value: unknown): { film: Film, lost: number } | null {
     film.segments.push(each)
   }
   // One made before there were captions does without until they are asked for.
-  if (!film.captions && !film.action && film.words && film.segments.some(({ source, row }) => source === 'auto' && row !== 'caption')) film.captions = { ...usualCaptions(film.frame), out: true }
+  const auto = film.action ? [] : film.segments.filter(({ source }) => source === 'auto')
+  if (!film.captions && film.words && auto.some(({ row }) => row !== 'caption' && row !== 'camera')) film.captions = { ...usualCaptions(film.frame), out: true }
+  // So it is with shots.
+  if (film.segments.some(({ row }) => row === 'camera')) film.noShots = false
+  else if (film.noShots === undefined && auto.some(({ row }) => row === 'her')) film.noShots = true
   withLook(film)
   return { film, lost: value.segments.length - film.segments.length }
 }
 
 const actionOf = (value: unknown): Action | undefined => (isObject(value) ? { clip: isClip(value.clip) ? value.clip : 'action', loop: value.loop === true } : undefined)
 
-/** `film`, which is changed, with a look for the captions there are and the version that has them. */
+/** `film`, which is changed, with a look for the captions there are, and of the version that knows what is in it. */
 export function withLook(film: Film, look?: Captions): Film {
+  film.version = film.segments.reduce((most, { row }) => Math.max(most, versionFor(row)), film.version)
   if (!film.segments.some(({ row }) => row === 'caption')) return film
   const { out: _, ...captions } = film.captions ?? look ?? usualCaptions(film.frame)
-  return Object.assign(film, { captions, version: Math.max(film.version, VERSION) })
+  return Object.assign(film, { captions })
 }
 
 function captionsIn(value: unknown, frame: Record<string, unknown>): Captions | undefined {

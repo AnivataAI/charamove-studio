@@ -1,17 +1,20 @@
 // What may be wrong with a film, measured on her as she moves: a part that jumps, a pose held too long
 // while she talks, a mouth that does not go with the voice, a loop whose ends do not meet, a hand cut
-// off where her picture ends, a caption that cannot be read or is over her face. It is told of and nothing is
+// off where her picture ends, a caption that cannot be read or is over her face, a shot that is soft, gone too soon,
+// hardly another than the last, or without her face or her hand. It is told of and nothing is
 // changed; whether it matters is for whoever looks.
 
+import type { Box, Drawn } from './camera.ts'
 import type { Laid } from './captions.ts'
 import type { Film, Part, Segment } from './document.ts'
+import { carriedAt, comingOf, enlarged, faceIn, shotsOf, SOFT, viewAt } from './camera.ts'
 import { endOf } from './document.ts'
 
 /** Her controls at one moment, as she stands. */
 export interface Stood { time: number, driver: Readonly<Record<string, unknown>> }
 
 export interface Found {
-  what: 'jump' | 'stiff' | 'mouth_shut' | 'mouth_moves' | 'seam' | 'cut_off' | 'caption_fast' | 'caption_large' | 'caption_on_face'
+  what: 'jump' | 'stiff' | 'mouth_shut' | 'mouth_moves' | 'seam' | 'cut_off' | 'caption_fast' | 'caption_large' | 'caption_on_face' | 'shot_soft' | 'shot_short' | 'cut_alike' | 'face_out' | 'hand_near'
   from: number
   to: number
   part?: Part | 'mouth'
@@ -160,14 +163,62 @@ export function seam(film: Film, apart: number, most: number): Found[] {
   return apart > Math.max(0.002, most) ? [{ what: 'seam', from: film.seconds, to: film.seconds, how: 'The loop’s end does not lead to its beginning. Move what begins or ends near there further in.' }] : []
 }
 
+/** How much two places have in common. */
+const shared = (a: Box, b: Box) => Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y))
+
+/** Where a face of the picture is in the frame, seen as the shot at `time` sees it. */
+export function faceSeen(film: Film, time: number, her: Drawn): Box | null {
+  const face = faceIn(film, her)
+  if (!face) return null
+  const view = viewAt(film, time, her)
+  const scale = film.frame.width / view.width
+  const by = carriedAt(film, time, her)
+  return { x: (face.x + by.x - view.x) * scale, y: (face.y + by.y - view.y) * scale, width: face.width * scale, height: face.height * scale }
+}
+
+/** A shot shorter (s) than this is gone before it is seen; one so little nearer or farther than the last looks like a mistake. */
+const BRIEF = 1.2
+const ALIKE = 1.25
+/** Her face takes up so much of the frame's height, or of its width, when a hand may be out of it. */
+const HANDS = { high: 0.32, wide: 0.42 }
+
+/** What may be wrong with the shots from `from` to `to`. */
+export function shotsWrong(film: Film, from: number, to: number, her: Drawn): Found[] {
+  const found: Found[] = []
+  const shots = shotsOf(film)
+  const { width, height } = film.frame
+  for (const [index, shot] of shots.entries()) {
+    if (shot.start >= to || endOf(shot) <= from) continue
+    const at = { from: round(shot.start), to: round(endOf(shot)), segments: [shot.id] }
+    if (enlarged(film, shot, her) > SOFT) found.push({ what: 'shot_soft', ...at, how: `She is seen ${enlarged(film, shot, her).toFixed(1)} times as large as she was drawn here: soft. A shot less near is sharper.` })
+    if (shot.duration < BRIEF) found.push({ what: 'shot_short', ...at, how: 'This shot is gone before it is seen. Let it stay longer, or leave it out.' })
+    const last = shots[index - 1]
+    if (last && comingOf(shot) === 0 && Math.abs(endOf(last) - shot.start) < 0.05) {
+      const [a, b] = [viewAt(film, Math.max(last.start, shot.start - 0.02), her), viewAt(film, shot.start, her)]
+      if (Math.max(a.width / b.width, b.width / a.width) < ALIKE && Math.hypot(a.x + a.width / 2 - b.x - b.width / 2, a.y + a.height / 2 - b.y - b.height / 2) < 0.25 * a.width) {
+        found.push({ what: 'cut_alike', ...at, from: round(shot.start), to: round(shot.start), segments: [last.id, shot.id], how: 'The shot before is nearly the same: cut from one to the other it looks like a mistake. Take one much nearer or farther, or give this one a fadeIn, which passes from one to the other.' })
+      }
+    }
+    const middle = Math.max(from, Math.min(to, shot.start + shot.duration / 2))
+    const face = faceSeen(film, middle, her)
+    if (face && shared(face, { x: 0, y: 0, width, height }) < 0.5 * face.width * face.height) found.push({ what: 'face_out', ...at, how: 'Her face is mostly out of the picture here. Set x and y of the shot nearer to 0.' })
+    // As near as the whole picture is, she stands so.
+    const nearer = width / viewAt(film, middle, her).width > 1.1
+    const hands = face && nearer && (face.height > HANDS.high * height || face.width > HANDS.wide * width)
+      ? film.segments.filter(({ part, start, ...rest }) => part === 'gesture' && Math.min(endOf(shot), start + rest.duration) - Math.max(shot.start, start) > 0.3) : []
+    if (hands.length > 0) found.push({ what: 'hand_near', ...at, segments: [shot.id, ...hands.map(({ id }) => id)], how: 'A hand is up in a shot this near: look whether it is in the picture. If not, a shot of the whole, or in a wide frame from the waist, has it.' })
+  }
+  return found
+}
+
 /** So many letters a second are read: of Chinese and Japanese, and of others. */
 const [READ, READ_LATIN] = [12, 22]
 /** A caption is on so many rows at most, and over so much of her face. */
 const ROWS = 3
 const OVER = 0.12
 
-/** Captions from `from` to `to` that are gone before they are read, too large, or over her face. `laid`: where one is in the frame. */
-export function captionsWrong(film: Film, from: number, to: number, laid: (segment: Segment) => Laid | null, face: { x: number, y: number, width: number, height: number } | null): Found[] {
+/** Captions from `from` to `to` that are gone before they are read, too large, or over her face. `laid`: where one is in the frame, and `faceAt` where her face is. */
+export function captionsWrong(film: Film, from: number, to: number, laid: (segment: Segment) => Laid | null, faceAt: (time: number) => Box | null): Found[] {
   const found: Found[] = []
   for (const segment of film.segments) {
     if (segment.row !== 'caption' || segment.start >= to || endOf(segment) <= from) continue
@@ -180,8 +231,11 @@ export function captionsWrong(film: Film, from: number, to: number, laid: (segme
     // What it means goes under it, smaller.
     const rows = place.rows.filter(({ size }) => size === place.rows[0].size).length
     if (rows > ROWS) found.push({ what: 'caption_large', ...at, how: `This caption is on ${rows} rows. Split it in two, or make the captions smaller (film: captions.size).` })
-    const over = face && Math.max(0, Math.min(place.x + place.width, face.x + face.width) - Math.max(place.x, face.x)) * Math.max(0, Math.min(place.y + place.height, face.y + face.height) - Math.max(place.y, face.y))
-    if (over && over > OVER * face.width * face.height) found.push({ what: 'caption_on_face', ...at, how: 'This caption is over her face. Put the captions elsewhere (film: captions.y), or her (stand).' })
+    // The picture may be nearer before it is over.
+    if ([0.1, 0.3, 0.5, 0.7, 0.9].some((share) => {
+      const face = faceAt(segment.start + share * segment.duration)
+      return face !== null && shared(place, face) > OVER * face.width * face.height
+    })) found.push({ what: 'caption_on_face', ...at, how: 'This caption is over her face. Put the captions elsewhere (film: captions.y), or her (stand).' })
   }
   return found
 }

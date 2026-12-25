@@ -8,6 +8,7 @@ import type { Pictures } from './compose.ts'
 import type { Sounds } from './sounds.ts'
 import { AudioBufferSource, EncodedPacket, EncodedVideoPacketSource, Mp4OutputFormat, Output, StreamTarget } from 'mediabunny'
 import { breathe } from '../breathe.ts'
+import { highAt } from './camera.ts'
 import { compose } from './compose.ts'
 import { mixed, RATE } from './sounds.ts'
 
@@ -90,7 +91,6 @@ export async function exportFilm({ host, film, run, pictures, sounds, dir, name,
       }
     }
     if (run) {
-      run.fit(film.stand.size * frame.height)
       run.setFilm(film)
       await run.shade(film)
     }
@@ -101,12 +101,13 @@ export async function exportFilm({ host, film, run, pictures, sounds, dir, name,
     }
     for (let index = 0; index < count; index += 1) {
       const time = index / frame.fps
+      run?.fit(highAt(film, time, run, frame.height))
       while (run && !run.go(time, 24)) {
         last = performance.now()
         await breathe()
         check()
       }
-      compose(context, film, time, run?.canvas ?? null, pictures)
+      compose(context, film, time, run, pictures)
       const picture = new VideoFrame(canvas, { timestamp: Math.round(index * 1e6 / frame.fps), duration: Math.round(1e6 / frame.fps) })
       encoder.encode(picture, { keyFrame: index % (2 * frame.fps) === 0 })
       picture.close()

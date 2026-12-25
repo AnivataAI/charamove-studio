@@ -52,6 +52,7 @@ const PATHS = {
   square: <rect x="4.5" y="4.5" width="15" height="15" rx="2" />,
   rate: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M7.5 4v16M16.5 4v16M3 9.300h4.500M3 14.700h4.500M16.5 9.300H21M16.5 14.700H21" /></>,
   length: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3.5 2" /></>,
+  camera: <><rect x="2" y="6" width="13.5" height="12" rx="2" /><path d="M15.500 10.800L22 7v10l-6.500-3.800" /></>,
   voice: <><rect x="9" y="2.5" width="6" height="11.5" rx="3" /><path d="M5 11a7 7 0 0014 0M12 18v3.5" /></>,
   music: <><circle cx="6.5" cy="18" r="3" /><circle cx="17.5" cy="16" r="3" /><path d="M9.5 18V6l11-2.500V16" /></>,
   caption: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M7 11.5h10M7 15h4M14 15h3" /></>,

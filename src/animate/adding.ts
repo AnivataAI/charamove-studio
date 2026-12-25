@@ -3,6 +3,7 @@
 import type { Asked } from './commands.ts'
 import type { Film, Part, Segment } from './document.ts'
 import { CAPTION_FADE } from './captions.ts'
+import { comingOf } from './camera.ts'
 import { laneOf, SHORTEST } from './document.ts'
 import { ARM_TIME, peakOf } from './sample.ts'
 
@@ -26,9 +27,10 @@ export function usual(part: Part, kind: string, start: number): Asked {
   return { row: 'her', part, kind, start, ...USUAL[part], ...OWN[kind] }
 }
 
-/** When a segment is best looked at: a drawn arm is up later than it is asked for, and a caption is there once it has come. */
+/** When a segment is best looked at: a drawn arm is up later than it is asked for, and a caption or a shot is there once it has come. */
 export function seenAt(segment: Segment): number {
   if (segment.row === 'caption') return segment.start + Math.min((segment.fadeIn ?? CAPTION_FADE) + 0.02, segment.duration / 2)
+  if (segment.row === 'camera') return segment.start + Math.min(comingOf(segment), segment.duration - SHORTEST / 2)
   return segment.part === 'gesture' ? segment.start + Math.min(ARM_TIME + 0.1, segment.duration / 2) : peakOf(segment)
 }
 

@@ -1,0 +1,145 @@
+// The shots: how near the picture is, from the playhead on, and each of them to go to; and what there is to
+// change of one.
+
+import type { ReactNode } from 'react'
+import type { Bench, BenchState } from './bench'
+import type { Framing } from './camera'
+import type { Film, Move, Segment } from './document'
+import type { Act } from './Inspector'
+import { useMemo } from 'react'
+import { Button, Field, Segments, Slider } from '../controls'
+import { Drawing } from '../Icon'
+import { seenAt } from './adding'
+import { aimedBy, aimOf, enlarged, framingsOf, NEAREST, shotAt, shotsOf, SOFT } from './camera'
+import { clock, words } from './copy'
+import { FRAMINGS, MOVES } from './document'
+import { MoveIcon } from './MoveIcon'
+import { Seconds } from './Seconds'
+import { GLIDE, shotHere } from './shots'
+
+/** Her in the picture's frame, as near as the shot is. */
+const FRAMED = (her: ReactNode) => <><rect x="2.5" y="4" width="19" height="16" rx="2" />{her}</>
+const DRAWN: Record<string, ReactNode> = {
+  whole: FRAMED(<><circle cx="12" cy="9.2" r="1.5" /><path d="M9 20v-4.200a3 3 0 016 0V20" /></>),
+  waist: FRAMED(<><circle cx="12" cy="9.8" r="2.4" /><path d="M7 20a5 5 0 0110 0" /></>),
+  bust: FRAMED(<><circle cx="12" cy="11" r="3.5" /><path d="M6 20c1.500-3.400 10.500-3.400 12 0" /></>),
+  close: FRAMED(<><circle cx="12" cy="12.2" r="5.4" /><path d="M10 11.500v.01M14 11.500v.01M10.500 14.500c.8.700 2.200.700 3 0" /></>),
+  still: <><rect x="4" y="6" width="16" height="12" rx="2" /><path d="M12 12v.01" strokeWidth="2.6" /></>,
+  in: <path d="M4 4l5.500 5.500M9.500 5.500v4h-4M20 4l-5.500 5.500M14.500 5.500v4h4M4 20l5.500-5.500M9.500 18.500v-4h-4M20 20l-5.500-5.500M14.500 18.500v-4h4" />,
+  out: <path d="M10 10L4 4M4 8V4h4M14 10l6-6M20 8V4h-4M10 14l-6 6M4 16v4h4M14 14l6 6M20 16v4h-4" />,
+}
+const ARROWS: Partial<Record<string, string>> = { left: 'turn-left', right: 'turn-right', up: 'up', down: 'down' }
+
+/** What a shot or its way of moving looks like. */
+export function ShotIcon({ kind, size = 18 }: { kind: string, size?: number }) {
+  return ARROWS[kind] ? <MoveIcon part="head" kind={ARROWS[kind]} size={size} /> : <Drawing size={size}>{DRAWN[kind]}</Drawing>
+}
+
+/** What a shot is called: how near it is, and how it moves. */
+export const shotName = ({ kind, move }: Pick<Segment, 'kind' | 'move'>) => (move ? `${words.framings[kind]} · ${words.shotMoves[move]}` : words.framings[kind])
+
+function Picks<K extends string>({ name, kinds, names, value, disabled, onPick }: { name: string, kinds: readonly K[], names: Record<string, string>, value?: K, disabled?: boolean, onPick: (kind: K) => void }) {
+  return (
+    <div className="moves" role="toolbar" aria-label={name}>
+      {kinds.map(kind => <button key={kind} type="button" aria-pressed={value === undefined ? undefined : kind === value} disabled={disabled} onClick={() => onPick(kind)}><ShotIcon kind={kind} /><em>{names[kind]}</em></button>)}
+    </div>
+  )
+}
+
+/** The kinds there are for her in this film, and `also` the one chosen. */
+function kindsOf(film: Film, her: BenchState['her'], also?: string): Framing[] {
+  const framings = her ? framingsOf(film, her.run) : {}
+  return FRAMINGS.filter(kind => kind === 'whole' || kind === also || framings[kind] !== undefined)
+}
+
+export function ShotList({ bench, state, film, act, onChoose, onMake }: { bench: Bench, state: BenchState, film: Film, act: Act, onChoose: (id: string) => void, onMake: () => void }) {
+  const shots = shotsOf(film)
+  const { her } = state
+  const kinds = useMemo(() => kindsOf(film, her), [film.frame, film.stand, her])
+  /** With something said, its pauses are where another shot may come. */
+  const said = film.words !== undefined || film.segments.some(({ kind }) => kind === 'voice')
+  const here = (kind: Framing) => {
+    const steps = shotHere(film, kind, bench.time)
+    // It is that already.
+    const [id] = steps.length === 0 ? [shotAt(film, bench.time)?.id] : act(steps, 'shot').filter(id => bench.film!.segments.some(each => each.id === id && each.kind === kind && each.row === 'camera'))
+    if (id) onChoose(id)
+  }
+  return (
+    <>
+      <Field name={words.shotHere} aside={words.shotHereHow}>
+        <Picks name={words.shotHere} kinds={kinds} names={words.framings} disabled={!her} onPick={here} />
+      </Field>
+      {shots.length === 0
+        ? said && (
+          <>
+            <p className="hint">{words.shotsHow}</p>
+            <Button main busy={state.hearing} disabled={state.hearing || !her} onClick={onMake}>{state.hearing ? words.fitting : words.makeShots}</Button>
+          </>
+        )
+        : (
+            <Field name={words.shots}>
+              <ul className="captions shots">
+                {shots.map(shot => (
+                  <li key={shot.id}>
+                    <button type="button" className="row" onClick={() => { bench.seek(Math.min(film.seconds, seenAt(shot))); onChoose(shot.id) }}>
+                      <time>{clock(shot.start)}</time><ShotIcon kind={shot.kind} size={16} /><span className="name">{shotName(shot)}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <div className="pair">
+                {said && <Button wide busy={state.hearing} disabled={state.hearing || !her} onClick={onMake}>{words.againShots}</Button>}
+                <Button wide onClick={() => act(shots.map(({ id }) => ({ do: 'remove', id })), 'remove')}>{words.noShots}</Button>
+              </div>
+            </Field>
+          )}
+    </>
+  )
+}
+
+type Change = (change: Partial<Omit<Segment, 'id' | 'source'>>, name: string) => void
+
+/** What a shot is of, how it moves and how it comes. */
+export function ShotFraming({ state, film, shot, onChange }: { state: BenchState, film: Film, shot: Segment, onChange: Change }) {
+  const her = state.her?.run ?? null
+  const seen = her && aimOf(film, her, shot)
+  const zoom = seen ? film.frame.width / seen.width : 1
+  const aim = (by: { x?: number, y?: number, zoom?: number }, name: string) => { if (her) onChange(aimedBy(film, her, shot, by), name) }
+  /** How far across the picture, or down it, the middle of what is seen is. */
+  const at = seen && { x: Math.round((seen.x + seen.width / 2) / film.frame.width * 100), y: Math.round((seen.y + seen.height / 2) / film.frame.height * 100) }
+  /** There is nothing beside the whole. */
+  const edge = 50 / zoom
+  const slides = zoom > 1.02
+  /** Well past her close-up there is little of her to see. */
+  const nearest = her ? Math.min(NEAREST, Math.max(zoom, 1.6 * Math.max(...Object.values(framingsOf(film, her))))) : NEAREST
+  return (
+    <>
+      <Picks name={words.what} kinds={kindsOf(film, state.her, shot.kind)} names={words.framings} value={shot.kind as Framing} onPick={kind => onChange({ kind, zoom: undefined, x: undefined, y: undefined }, 'kind')} />
+      {seen && at && (
+        <Field name={words.aim} aside={slides ? words.aimHow : undefined}>
+          <Slider name={words.near} value={Math.round(zoom * 100)} min={100} max={Math.round(nearest * 100)} onChange={value => aim({ zoom: value / 100 }, 'zoom')} />
+          {slides && <Slider name={words.across} value={at.x} min={Math.round(edge)} max={Math.round(100 - edge)} onChange={value => aim({ x: (value - at.x) / 100 * zoom }, 'x')} />}
+          {slides && <Slider name={words.high} value={at.y} min={Math.round(edge)} max={Math.round(100 - edge)} onChange={value => aim({ y: (value - at.y) / 100 * zoom }, 'y')} />}
+          {her && enlarged(film, shot, her) > SOFT && <p className="hint">{words.soft}</p>}
+        </Field>
+      )}
+      <Field name={words.shotMove}>
+        <Picks name={words.shotMove} kinds={['still', ...MOVES] as const} names={words.shotMoves} value={shot.move ?? 'still'} onPick={move => onChange({ move: move === 'still' ? undefined : move as Move }, 'move')} />
+        {shot.move && <Slider name={words.amount} value={Math.round(shot.amount * 100)} min={0} max={100} onChange={value => onChange({ amount: value / 100 }, 'amount')} />}
+      </Field>
+    </>
+  )
+}
+
+/** How it comes after the one before: at once, or passing into it. */
+export function ShotComing({ shot, onChange }: { shot: Segment, onChange: Change }) {
+  // The film begins with it: there is nothing before.
+  if (shot.start < 0.001) return null
+  const passes = (shot.fadeIn ?? 0) > 0
+  return (
+    <Field name={words.shotComes}>
+      <Segments name={words.shotComes} value={passes ? 'pass' : 'cut'} choices={(['cut', 'pass'] as const).map(way => ({ value: way, name: words.shotWays[way] }))} onPick={way => onChange({ fadeIn: way === 'cut' ? undefined : Math.min(GLIDE, shot.duration / 2) }, 'fadeIn')} />
+      {passes && <Seconds name={words.shotTakes} value={shot.fadeIn!} min={0.1} max={Math.min(10, shot.duration)} onChange={fadeIn => onChange({ fadeIn }, 'fadeIn')} />}
+    </Field>
+  )
+}
