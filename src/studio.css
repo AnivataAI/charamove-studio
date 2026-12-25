@@ -223,13 +223,15 @@ button:is([aria-expanded="true"], [data-told]) > .tip { display: none; }
 .workspaces .segments button { padding: 0 12px; }
 .top h1, .top h1 + .hint { overflow: hidden; text-overflow: ellipsis; }
 .badge, .badge img { display: block; width: 104px; height: auto; }
-/* As far as Brand.tsx has the icon alone. */
+.top .unsaved { overflow: hidden; text-overflow: ellipsis; font-size: 13px; color: var(--change); }
+/* As far as Brand.tsx has the icon alone. The room is the name's: which version it is, the button to save it says too. */
 @media (max-width: 1179px) {
   .badge, .badge img { width: 36px; }
   .workspaces { gap: 12px; margin: 0; }
   :is(.workspaces .segments button, .top .button:not(.icon)) { padding: 0 8px; }
+  .top h1 + .hint { display: none; }
+  .top .unsaved { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--change); font-size: 0; }
 }
-.top .unsaved { overflow: hidden; text-overflow: ellipsis; font-size: 13px; color: var(--change); }
 .library { z-index: 2; grid-area: 2 / 1; display: flex; flex-direction: column; gap: 12px; min-height: 0; padding: 12px; background: var(--panel); border-right: 1px solid var(--line); }
 .library > header { display: flex; align-items: center; justify-content: space-between; min-height: 32px; padding-left: 4px; }
 .library .lists { flex: 1; min-height: 0; margin: 0 -12px; padding: 0 12px; overflow: auto; display: flex; flex-direction: column; gap: 16px; }
