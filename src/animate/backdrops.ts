@@ -36,6 +36,9 @@ const EARLY = 0.004
 /** So long (s) before it is seen a video is made ready while the film plays. */
 const SOON = 1
 
+/** So long (ms) without a frame a video is taken for one that cannot be read. */
+const STUCK = 25000
+
 /** A video from where it was last looked at on. Its times go on when it begins again. */
 export class Reel {
   /** What is seen, until something of another time is there. */
@@ -47,8 +50,14 @@ export class Reel {
   /** Where the decoding that goes on was begun; one gone away from gives nothing more. */
   private from: number | null = null
   private turn = 0
+  /** When it was begun, and how long it took to its first frame (ms). */
+  private begun = 0
+  private took = 0
+  private asked = 0
   /** It has one frame only: nothing comes after it. */
   private single = false
+  /** What was asked for when the decoding broke. */
+  private broke: number | null = null
   private failure: unknown = null
   private waiting: (() => void)[] = []
   private emptied: (() => void) | null = null
@@ -59,17 +68,21 @@ export class Reel {
   at(time: number): boolean {
     if (this.failure) throw this.failure
     time += EARLY
-    while (this.ahead.length > 0 && this.ahead[0].at <= time) {
+    this.asked = time
+    // The first there is is shown even when another time is asked for by now, or nothing would move while one is dragged.
+    while (this.ahead.length > 0 && (!this.landed || this.ahead[0].at <= time)) {
       this.shown?.close()
       this.shown = this.ahead.shift()!
       this.landed = true
     }
     if (this.landed && this.single) return true
-    const first = this.landed ? this.shown! : this.ahead[0]
-    const newest = this.ahead.at(-1) ?? first
-    if (this.from === null) this.go(time)
-    // On its way to where it was asked for before: there first, or none would be seen while a time is dragged.
-    else if (first && (time < first.at || time > Math.max(newest.at, this.from) + NEAR)) this.go(time)
+    if (this.from === null) {
+      this.go(time)
+    } else if (this.landed) {
+      // Behind by what it took to get here it would be so again: it goes on, and catches up.
+      const reach = NEAR + 2 * this.took / 1000
+      if (time < this.shown!.at || time > Math.max((this.ahead.at(-1) ?? this.shown!).at, this.from) + reach) this.go(time)
+    }
     this.room()
     return this.landed && this.ahead.length > 0
   }
@@ -84,6 +97,7 @@ export class Reel {
     this.ahead = []
     this.landed = false
     this.from = time
+    this.begun = performance.now()
     void this.run(++this.turn, time)
   }
 
@@ -92,7 +106,7 @@ export class Reel {
     let round = Math.floor(time / seconds)
     let into = time - round * seconds
     try {
-      for (;; round += 1, into = 0) {
+      for (let first = true;; round += 1, into = 0) {
         let count = 0
         for await (const frame of this.moving.frames(into)) {
           // Some go on past what they say is their length.
@@ -100,13 +114,19 @@ export class Reel {
             frame.close()
             break
           }
-          this.ahead.push({ ...frame, at: round * seconds + frame.at })
+          if (first) this.took = performance.now() - this.begun
+          // The first one is there from where it was gone to, and that of a round from its beginning, whatever it says.
+          const at = count > 0 ? round * seconds + frame.at : first ? Math.min(time, round * seconds + frame.at) : round * seconds
+          first = false
+          // Late already: those before it are seen no more.
+          while (at <= this.asked && this.ahead.length > 0) this.ahead.pop()!.close()
+          this.ahead.push({ ...frame, at })
           count += 1
           this.tell()
           while (turn === this.turn && this.ahead.length >= AHEAD) await new Promise<void>(resolve => { this.emptied = resolve })
         }
         if (turn !== this.turn) return
-        if (count === 0) throw new Error('media-lost')
+        if (count === 0) throw new Error('no frames')
         if (count === 1 && into === 0) {
           this.single = true
           return this.tell()
@@ -114,7 +134,10 @@ export class Reel {
       }
     } catch (error) {
       if (turn !== this.turn) return
-      this.failure = error
+      // The system may take a decoder back, and give another: only what breaks twice at one place is broken.
+      if (this.broke !== null && Math.abs(this.asked - this.broke) < NEAR) this.failure = error
+      this.broke = this.asked
+      this.from = null
       this.tell()
     }
   }
@@ -148,8 +171,8 @@ export type Videos = ReadonlyMap<string, Moving>
 export class Backdrops {
   private readonly reels = new Map<string, { moving: Moving, reel: Reel }>()
 
-  /** `onLost` is told of a video that could be read no more; without it, `ready` throws. */
-  constructor(private readonly pictures: Pictures, private readonly videos: Videos, private readonly onLost?: (media: string, error: unknown) => void) {}
+  /** `onLost` is told of a video that can be read no more. */
+  constructor(private readonly pictures: Pictures, private readonly videos: Videos, private readonly onLost: (media: string) => void) {}
 
   /** What there is of `segment` now: of a video, what `ask` or `ready` last had shown. */
   still(segment: Segment): Still | null {
@@ -164,16 +187,24 @@ export class Backdrops {
     return this.reach(film, time, SOON).map(({ segment, reel, at, now }) => {
       try {
         return reel.at(at) || !now
-      } catch (error) {
-        this.onLost?.(segment.media!, error)
+      } catch {
+        this.onLost(segment.media!)
         return true
       }
     }).every(there => there)
   }
 
-  /** Settles once all that is seen at `time` is there. */
+  /** Settles once all that is seen at `time` is there; throws when some cannot be read. */
   async ready(film: Film, time: number): Promise<void> {
-    for (const { reel, at } of this.reach(film, time, 0)) while (!reel.at(at)) await reel.more()
+    for (const { segment, reel, at } of this.reach(film, time, 0)) {
+      try {
+        while (!reel.at(at)) await soon(reel.more())
+      } catch {
+        // Let go meanwhile it is not lost.
+        if (this.reels.get(segment.id)?.reel === reel) this.onLost(segment.media!)
+        throw new Error('media-lost')
+      }
+    }
   }
 
   /** The videos seen from `time` to `soon` after it, and where in them; the others are let go. */
@@ -198,7 +229,14 @@ export class Backdrops {
   }
 
   dispose(): void {
-    for (const { reel } of this.reels.values()) reel.dispose()
+    const reels = [...this.reels.values()]
     this.reels.clear()
+    for (const { reel } of reels) reel.dispose()
   }
+}
+
+/** `more`, unless it takes too long. */
+async function soon(more: Promise<void>): Promise<void> {
+  let timer: ReturnType<typeof setTimeout>
+  await Promise.race([more, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('stuck')), STUCK) })]).finally(() => clearTimeout(timer))
 }

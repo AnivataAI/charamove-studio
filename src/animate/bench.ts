@@ -99,7 +99,7 @@ export class Bench {
   readonly pictures = new Map<string, ImageBitmap>()
   readonly videos = new Map<string, Video>()
   /** Those the page shows. */
-  readonly backdrops = new Backdrops(this.pictures, this.videos, media => { if (!this.state.missing.includes(media)) this.put({ missing: [...this.state.missing, media] }) })
+  readonly backdrops = new Backdrops(this.pictures, this.videos, media => this.lose(this.film, media))
   readonly transport = new Transport()
   private readonly hearing = new Hearing()
   /** Where the film is looked at, seconds. */
@@ -357,6 +357,11 @@ export class Bench {
     }
   }
 
+  /** `media` of `film` could be read no more. */
+  lose(film: Pick<Film, 'id'> | null, media: string): void {
+    if (film && this.film?.id === film.id && !this.state.missing.includes(media)) this.put({ missing: [...this.state.missing, media] })
+  }
+
   private keep(id: string, loaded: AudioBuffer | ImageBitmap | Video): void {
     if (loaded instanceof AudioBuffer) return void this.sounds.set(id, loaded)
     if (loaded instanceof ImageBitmap) return void this.pictures.set(id, loaded)
@@ -469,11 +474,19 @@ export class Bench {
   async addMedia(path: string, role: 'voice' | 'backing' | 'picture', { at, ...more }: { at?: number, by?: By, read?: number } = {}): Promise<{ media: string, segment: string }> {
     const { store } = this.state
     if (!store) throw new Error('no film is open')
-    const kept = await this.host.importMedia(path)
-    if ((kept.kind === 'sound') === (role === 'picture')) throw new Error(role === 'picture' ? 'not-a-picture' : 'not-a-sound')
-    const loaded = await this.decode(kept).catch(() => { throw new Error(`not-a-${kept.kind}`) })
-    if (this.state.store !== store) throw new Error('the film was closed')
-    if (loaded instanceof AudioBuffer && loaded.duration > LONGEST) throw new Error('too-long')
+    const { fresh, ...kept } = await this.host.importMedia(path)
+    // What is not taken does not stay on the disk: a video is large.
+    const refuse = async (why: string): Promise<never> => {
+      if (fresh) await this.host.dropMedia(kept.hash, kept.ext).catch(() => {})
+      throw new Error(why)
+    }
+    if ((kept.kind === 'sound') === (role === 'picture')) return refuse(role === 'picture' ? 'not-a-picture' : 'not-a-sound')
+    const loaded = await this.decode(kept).catch(() => refuse(`not-a-${kept.kind}`))
+    if (this.state.store !== store) {
+      if (loaded instanceof Video) loaded.dispose()
+      return refuse('the film was closed')
+    }
+    if (loaded instanceof AudioBuffer && loaded.duration > LONGEST) return refuse('too-long')
     const known = Object.values(store.film.media).find(({ hash }) => hash === kept.hash)
     const beats = role === 'backing' && known?.beats === undefined ? await this.listened(loaded as AudioBuffer).catch(() => undefined) : known?.beats
     if (this.state.store !== store) throw new Error('the film was closed')
@@ -683,7 +696,7 @@ export class Bench {
     this.put({ exporting: { share: 0, stop } })
     let run: FigureRun | null = null
     const videos = new Map<string, Video>()
-    const backdrops = new Backdrops(new Map(this.pictures), videos)
+    const backdrops = new Backdrops(this.pictures, videos, media => this.lose(film, media))
     try {
       this.pause()
       await Promise.all([this.loaded(), this.loadMedia()])

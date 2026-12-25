@@ -112,7 +112,7 @@ export class Looker {
 
   private async draw(bench: Bench, { times, view, size }: { times: readonly number[], view: View, size: number }) {
     const { film, run } = await this.ready(bench)
-    const backdrops = new Backdrops(bench.pictures, bench.videos)
+    const backdrops = new Backdrops(bench.pictures, bench.videos, media => bench.lose(film, media))
     try {
       const region = regionOf(film, view, run)
       const aspect = region.width / region.height
@@ -143,7 +143,7 @@ export class Looker {
         run?.fit(highAt(seen, time, run, whole.height))
         while (run && !run.go(time, 12)) await breathe()
         if (bench.film?.id !== film.id) throw new Error('film-changed')
-        await backdrops.ready(seen, time)
+        await backdrops.ready(seen, time).catch(error => { throw bench.film?.id === film.id ? error : new Error('film-changed') })
         compose(into, seen, time, run, backdrops)
         const [x, y] = [index % across * (width + GAP), Math.floor(index / across) * (height + strip + GAP)]
         if (film.action) {

@@ -112,9 +112,11 @@ export const devHost: StudioHost = {
     const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(byte => byte.toString(16).padStart(2, '0')).join('')
     const name = decodeURIComponent(path.split(/[\\/]/).pop()!)
     const ext = name.split('.').pop()!.toLowerCase()
+    const fresh = !media.has(hash)
     media.set(hash, bytes)
-    return { hash, ext, name, kind: ['png', 'jpg', 'jpeg', 'webp'].includes(ext) ? 'picture' : ['mp4', 'mov', 'm4v', 'webm', 'mkv'].includes(ext) ? 'video' : 'sound', bytes: bytes.byteLength } satisfies MediaKept
+    return { hash, ext, name, kind: ['png', 'jpg', 'jpeg', 'webp'].includes(ext) ? 'picture' : ['mp4', 'mov', 'm4v', 'webm', 'mkv'].includes(ext) ? 'video' : 'sound', bytes: bytes.byteLength, fresh } satisfies MediaKept
   },
+  dropMedia: async hash => { media.delete(hash) },
   mediaBytes: async hash => media.get(hash)!.slice(0),
   mediaPart: async (hash, _ext, at, length) => media.get(hash)!.slice(at, at + length),
   // The dictionary is the shell's: kanji are passed over here.

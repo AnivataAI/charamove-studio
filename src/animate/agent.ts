@@ -59,7 +59,7 @@ const REASONS: Record<string, [string, string]> = {
   'backing-only': ['cannot_do', 'There is only backing, and nothing for the mouth to go by (draft_timeline moves her to its beat, when it has one that can be heard). Ask the user for the voice by itself, or for lyrics with times (LRC).'],
   'not-a-sound': ['bad_value', 'This file is no sound that can be read.'],
   'not-a-picture': ['bad_value', 'This file is no picture that can be read.'],
-  'not-a-video': ['bad_value', 'This computer cannot decode this video. H.264 in an MP4 always goes.'],
+  'not-a-video': ['bad_value', 'This computer cannot decode this video. H.264 in an MP4 usually can be.'],
   'media-missing': ['not_found', 'There is no such file, or it may not be read.'],
   'media-path': ['bad_value', 'path must be the whole path of a file on this computer.'],
   'media-kind': ['bad_value', 'Not a kind of file that is taken. Sounds: wav, mp3, m4a, aac, flac, ogg, opus. Pictures: png, jpg, webp. Videos: mp4, mov, m4v, webm, mkv.'],

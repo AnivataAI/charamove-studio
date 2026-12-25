@@ -82,9 +82,10 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
         }
       }
       // On the way she is anywhere: what stood there stays until she arrives, but while it plays she goes on.
+      // What is behind her may come later: she is drawn meanwhile before what was there.
+      if (there || state.playing) compose(context, film, time, run, bench.backdrops)
       there &&= behind
       if (there || state.playing) {
-        compose(context, film, time, run, bench.backdrops)
         since = 0
         setLate(false)
       } else {

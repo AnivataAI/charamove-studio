@@ -117,8 +117,8 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       next = { ...next, ...set, ...(look === next.captions ? {} : { captions: look }), ...(captions ? { version: Math.max(next.version, versionFor({ row: 'caption' })) } : {}), ...(words === undefined ? {} : { words: words ?? undefined }) }
       const wrong = wrongAction(next)
       if (wrong) throw new Refused(at, wrong)
-      // The shot and the backdrop that went on to the film's end still do.
-      for (const row of ['camera', 'backdrop'] as const) if (set.seconds !== undefined && set.seconds > was && !segments.some(segment => segment?.row === row && segment.start > was - 0.002)) segments = segments.map(segment => (segment?.row === row && Math.abs(endOf(segment) - was) < 0.002 ? { ...segment, duration: tidy(set.seconds! - segment.start) } : segment))
+      // The shot that went on to the film's end still does.
+      if (set.seconds !== undefined && set.seconds > was && !segments.some(segment => segment?.row === 'camera' && segment.start > was - 0.002)) segments = segments.map(segment => (segment?.row === 'camera' && Math.abs(endOf(segment) - was) < 0.002 ? { ...segment, duration: tidy(set.seconds! - segment.start) } : segment))
     } else if (step.do === 'media') {
       if (step.media === null && segments.some(segment => segment?.media === step.id)) throw new Refused(at, `${step.id} is still on the timeline`)
       const { [step.id]: _, ...others } = next.media
@@ -141,6 +141,11 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
     }
   }
   segments = segments.filter(segment => segment !== null)
+  // So does the backdrop, unless another is put after it at once.
+  const end = film.seconds - 0.002
+  if (next.seconds > film.seconds && !segments.some(segment => segment?.row === 'backdrop' && segment.start > end)) {
+    segments = segments.map(segment => (segment?.row === 'backdrop' && endOf(segment) > end && endOf(segment) < next.seconds ? { ...segment, duration: tidy(next.seconds - segment.start) } : segment))
+  }
   const shots = (among: readonly (Segment | null)[]) => among.some(segment => segment?.row === 'camera')
   if (shots(segments)) {
     if (next.noShots) next = { ...next, noShots: false }

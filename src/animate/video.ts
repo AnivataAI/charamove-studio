@@ -13,16 +13,18 @@ export class Video implements Moving {
     try {
       const track = await input.getPrimaryVideoTrack()
       if (!track || !(await track.canDecode())) throw new Error('not-a-video')
-      const [begins, ends, width, height] = await Promise.all([track.getFirstTimestamp(), track.computeDuration(), track.getDisplayWidth(), track.getDisplayHeight()])
-      const video = new Video(input, new VideoSampleSink(track), begins, width, height, Math.round((ends - begins) * 1000) / 1000)
-      if (!(video.seconds > 0)) throw new Error('not-a-video')
-      // What says it can be decoded may still not be: its first picture tells.
-      const frames = video.frames(0)
-      const first = await frames.next()
-      if (!first.done) first.value.close()
-      await frames.return(undefined)
-      if (first.done) throw new Error('not-a-video')
-      return video
+      const [starts, ends, width, height] = await Promise.all([track.getFirstTimestamp(), track.computeDuration(), track.getDisplayWidth(), track.getDisplayHeight()])
+      const sink = new VideoSampleSink(track)
+      // What is before 0 was cut off, and is not to be seen. What says it can be decoded may still not be: its first
+      // frame tells, and where it begins; one cut without a key frame has none for a while.
+      const samples = sink.samples(Math.max(0, starts))
+      const { value: first } = await samples.next()
+      const begins = first ? Math.max(0, starts, first.timestamp) : 0
+      first?.close()
+      await samples.return(undefined)
+      const seconds = Math.round((ends - begins) * 1000) / 1000
+      if (!first || !(seconds > 0)) throw new Error('not-a-video')
+      return new Video(input, sink, begins, width, height, seconds)
     } catch (error) {
       input.dispose()
       throw error
@@ -36,7 +38,7 @@ export class Video implements Moving {
         const { done, value: sample } = await samples.next()
         if (done) return
         yield {
-          at: sample.timestamp - this.begins,
+          at: Math.max(0, sample.timestamp - this.begins),
           width: sample.displayWidth,
           height: sample.displayHeight,
           draw: (context, x, y, width, height) => sample.draw(context, x, y, width, height),

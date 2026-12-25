@@ -108,7 +108,9 @@ export async function exportFilm({ host, film, run, backdrops, sounds, dir, name
         await breathe()
         check()
       }
-      await backdrops.ready(film, time)
+      // Looked up from now and then: it may be stopped meanwhile.
+      const ready = backdrops.ready(film, time).then(() => true)
+      while (!await Promise.race([ready, pause()])) check()
       compose(context, film, time, run, backdrops)
       const picture = new VideoFrame(canvas, { timestamp: Math.round(index * 1e6 / frame.fps), duration: Math.round(1e6 / frame.fps) })
       encoder.encode(picture, { keyFrame: index % (2 * frame.fps) === 0 })
@@ -139,3 +141,5 @@ export async function exportFilm({ host, film, run, backdrops, sounds, dir, name
     }
   }
 }
+
+const pause = () => new Promise<false>(resolve => { setTimeout(() => resolve(false), 200) })

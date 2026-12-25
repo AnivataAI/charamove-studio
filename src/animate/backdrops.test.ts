@@ -34,12 +34,13 @@ const evenly = (count: number, rate: number) => Array.from({ length: count }, (_
 const media: Media = { hash: 'a'.repeat(64), ext: 'mp4', name: 'sea.mp4', kind: 'video', bytes: 9, seconds: 2, width: 16, height: 9 }
 const behind = (more: Partial<Asked> = {}): Asked => ({ id: 'v', row: 'backdrop', kind: 'video', start: 0, duration: 10, media: 'm1', ...more } as Asked)
 const film = (...segments: Asked[]): Film => done(newFilm('f', ''), [{ do: 'media', id: 'm1', media }, { do: 'media', id: 'm2', media: { ...media, name: 'sky.png', kind: 'picture' } }, ...segments.map(segment => ({ do: 'add' as const, segment }))], 'hand')
+const none = () => assert.fail('lost')
 const seen = (backdrops: Backdrops, on: Film) => (backdrops.still(on.segments[0]) as Frame | null)?.at
 
 test('every frame of an export has the video’s own of that moment, round after round, each decoded once', async () => {
   const { moving, told } = video(evenly(60, 30), 2)
   const on = film(behind())
-  const backdrops = new Backdrops(new Map(), new Map([['m1', moving]]))
+  const backdrops = new Backdrops(new Map(), new Map([['m1', moving]]), none)
   for (let index = 0; index < 300; index += 1) {
     await backdrops.ready(on, index / 30)
     // Its times are rounded in the file, to either side.
@@ -54,7 +55,7 @@ test('every frame of an export has the video’s own of that moment, round after
 test('frames that come seldom stay until the next, and one frame alone stays for good', async () => {
   const seldom = video([0, 3, 3.5], 8)
   const on = film(behind())
-  const backdrops = new Backdrops(new Map(), new Map([['m1', seldom.moving]]))
+  const backdrops = new Backdrops(new Map(), new Map([['m1', seldom.moving]]), none)
   const got: number[] = []
   for (const time of [0, 1, 2.5, 2.9, 3, 3.4, 3.6, 7.9, 8, 9]) {
     await backdrops.ready(on, time)
@@ -63,7 +64,7 @@ test('frames that come seldom stay until the next, and one frame alone stays for
   assert.deepEqual(got, [0, 0, 0, 0, 3, 3, 3.5, 3.5, 8, 8])
   assert.ok(seldom.told.begun <= 4)
   const one = video([0], 0.04)
-  const still = new Backdrops(new Map(), new Map([['m1', one.moving]]))
+  const still = new Backdrops(new Map(), new Map([['m1', one.moving]]), none)
   for (const time of [0, 1, 9, 0.5]) await still.ready(on, time)
   assert.ok(one.told.begun <= 2)
   assert.ok(seen(still, on)! < 0.05)
@@ -72,7 +73,7 @@ test('frames that come seldom stay until the next, and one frame alone stays for
 test('dragged to and fro it shows where it is let go, and what was there until then', async () => {
   const { moving, told } = video(evenly(3000, 30), 100)
   const on = film(behind({ duration: 100, start: 0 }))
-  const backdrops = new Backdrops(new Map(), new Map([['m1', moving]]))
+  const backdrops = new Backdrops(new Map(), new Map([['m1', moving]]), none)
   await backdrops.ready(on, 50)
   for (const time of [20, 90, 3, 70, 41]) {
     assert.equal(backdrops.ask(on, time), false)
@@ -102,9 +103,66 @@ test('a video soon to be seen is made ready, one gone by is let go, and one that
   second.told.broken = true
   backdrops.ask(on, 9)
   for (let index = 0; index < 5; index += 1) await later()
+  // Once may be the system’s doing: it is tried again.
+  assert.deepEqual([backdrops.ask(on, 9), lost.length], [false, 0])
+  for (let index = 0; index < 5; index += 1) await later()
   assert.equal(backdrops.ask(on, 9), true)
   assert.deepEqual(lost.slice(0, 1), ['m3'])
-  await assert.rejects(backdrops.ready(on, 9), /broken/)
+  await assert.rejects(backdrops.ready(on, 9), /media-lost/)
+})
+
+test('a decoder taken back once is asked for again, and nothing is lost', async () => {
+  const { moving, told } = video(evenly(60, 30), 2)
+  const on = film(behind())
+  const backdrops = new Backdrops(new Map(), new Map([['m1', moving]]), none)
+  await backdrops.ready(on, 0.5)
+  told.broken = true
+  const ready = backdrops.ready(on, 1.5)
+  while (told.begun < 2) await later()
+  told.broken = false
+  await ready
+  assert.ok(Math.abs(seen(backdrops, on)! - 1.5) < 0.002)
+})
+
+test('a video whose first frame is late, or whose times do not round well, does not wait for ever', async () => {
+  const late = video([0.4, 0.5, 1], 2)
+  const on = film(behind())
+  const backdrops = new Backdrops(new Map(), new Map([['m1', late.moving]]), none)
+  for (const time of [0, 0.1, 0.45, 2, 2.1, 0.05]) await backdrops.ready(on, time)
+  assert.ok(late.told.begun <= 5, `${late.told.begun}`)
+  const short = video(evenly(6, 28), 0.214)
+  const odd = new Backdrops(new Map(), new Map([['m1', short.moving]]), none)
+  await odd.ready(on, 7.058)
+  assert.ok(short.told.begun <= 2)
+})
+
+/** Draws of `every` seconds, `turns` decoded frames between two; how far behind each was. */
+async function played(moving: Moving, from: number, count: number, step: number, turns: number) {
+  const on = film(behind({ duration: 100 }))
+  const backdrops = new Backdrops(new Map(), new Map([['m1', moving]]), none)
+  const lags: number[] = []
+  const shown = new Set<number>()
+  for (let index = 0; index < count; index += 1) {
+    const time = from + index * step
+    backdrops.ask(on, time)
+    const at = seen(backdrops, on)
+    if (at !== undefined) shown.add(at)
+    lags.push(at === undefined ? Infinity : time - at)
+    for (let turn = 0; turn < turns; turn += 1) await later()
+  }
+  backdrops.dispose()
+  return { lags, shown }
+}
+
+test('dragged backwards the picture goes along', async () => {
+  const { moving } = video(evenly(3000, 30), 100)
+  const { shown } = await played(moving, 60, 120, -0.05, 3)
+  assert.ok(shown.size > 30, `${shown.size}`)
+})
+
+test('one with many frames a second does not fall behind', async () => {
+  const { lags } = await played(video(evenly(2400, 240), 10).moving, 0, 200, 1 / 30, 12)
+  assert.ok(Math.max(...lags.slice(5)) < 0.1, `${Math.max(...lags.slice(5))}`)
 })
 
 test('split, or cut short by another, a video goes on as it did', () => {
@@ -136,4 +194,9 @@ test('a backdrop up to the film’s end still goes to it when the film is made l
   const longer = done(film(behind()), [{ do: 'film', set: { seconds: 30 } }], 'hand')
   assert.equal(endOf(longer.segments[0]), 30)
   assert.equal(endOf(done(film(behind({ duration: 6 })), [{ do: 'film', set: { seconds: 30 } }], 'hand').segments[0]), 6)
+})
+
+test('a backdrop put after the last one as the film is made longer meets it', () => {
+  const both = done(film(behind()), [{ do: 'film', set: { seconds: 30 } }, { do: 'add', segment: behind({ id: 'w', start: 10, duration: 20 }) }], 'hand')
+  assert.deepEqual(both.segments.map(segment => [segment.start, endOf(segment)]), [[0, 10], [10, 30]])
 })
