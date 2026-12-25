@@ -56,6 +56,10 @@ The first build of the shell downloads the Japanese dictionary it carries.
 
 Parts by others, besides the frameworks: Mediabunny (MPL-2.0), pinyin-pro (MIT), the CMU Pronouncing Dictionary (its own BSD-like licence; packed under ISC), jpreprocess with the NAIST Japanese dictionary (BSD-3-Clause). Their notices have to go along when the app is given to others.
 
+### The old name
+
+Until December 2026 the studio was called Myriad Figure Studio, and its identifier was `you.myriad.figure-studio`; the system calls an app's folders by it. On a Mac, the first start under the new identifier copies the library, the site's address, the page's storage (drafts not saved) and, when it is first needed, the site's key (`moved.rs`). The old ones stay as they were, and what is done in the old app afterwards does not come along. What an AI's program was given to start the studio names the old app: copy it again under *Let an AI help*, and take the old `figure-studio` entry out.
+
 ### Package names
 
 A package is kept under its id: the format's SHA-256 (`docs/format.md` §1.3), taken over the manifest as it appears in the file. The site takes the same hash after reading the manifest into its own typed form, which writes some numbers differently, so **a package folder exported from the site can get a different id here**; one already edited there names a base this app does not know, and can be looked at and exported here, not edited. A figure opened through a connected site has no such trouble: the site gives the manifest as it hashed it, so both sides name it the same.

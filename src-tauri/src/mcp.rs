@@ -181,7 +181,7 @@ fn told(mut answer: Value) -> CallToolResult {
 impl ServerHandler for Relay {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
-            .with_server_info(Implementation::new("myriad-figure-studio", env!("CARGO_PKG_VERSION")).with_title("Charamove Studio"))
+            .with_server_info(Implementation::new("charamove-studio", env!("CARGO_PKG_VERSION")).with_title("Charamove Studio"))
             .with_instructions(offered().instructions)
     }
 

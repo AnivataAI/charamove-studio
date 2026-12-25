@@ -5,6 +5,7 @@ mod animations;
 mod bridge;
 mod library;
 mod mcp;
+mod moved;
 mod package_id;
 mod readings;
 mod site;
@@ -405,6 +406,11 @@ pub fn run_mcp() -> Result<(), String> {
 }
 
 pub fn run() {
+    let context = context();
+    #[cfg(target_os = "macos")]
+    if !moved::at_start(&context.config().identifier) {
+        return;
+    }
     tauri::Builder::default()
         // One window on one library: a second start would empty the first one's trials and race
         // it over figures.json. It brings the open window forward instead.
@@ -436,7 +442,7 @@ pub fn run() {
                 }
             });
             app.manage(Arc::new(Library::open(data.join("library"))?));
-            app.manage(Arc::new(Site::new(data.join("site.json"), Box::new(SystemKeys(app.config().identifier.clone())))));
+            app.manage(Arc::new(Site::new(data.join("site.json"), Box::new(SystemKeys { before: moved::before(&app.config().identifier), name: app.config().identifier.clone() }))));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -490,7 +496,7 @@ pub fn run() {
             ai_cut,
             ai_program,
         ])
-        .build(context())
+        .build(context)
         .expect("the studio could not start")
         .run(|app, event| {
             // The program ends without dropping anything.

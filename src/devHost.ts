@@ -154,6 +154,6 @@ export const devHost: StudioHost = {
     asked.delete(call)
   },
   cutAgents: async cut => (agents = { clients: [], cut }),
-  agentProgram: async () => '/Applications/Charamove Studio.app/Contents/MacOS/myriad-figure-studio',
+  agentProgram: async () => '/Applications/Charamove Studio.app/Contents/MacOS/charamove-studio',
   onDropped: () => () => {},
 }

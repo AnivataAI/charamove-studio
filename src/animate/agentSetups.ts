@@ -8,7 +8,7 @@ export interface Setup {
   text: string
 }
 
-const NAME = 'figure-studio'
+const NAME = 'charamove-studio'
 
 export function setupsFor(program: string): Setup[] {
   const json = JSON.stringify({ mcpServers: { [NAME]: { command: program, args: ['--mcp'] } } }, null, 2)

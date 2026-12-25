@@ -1,5 +1,5 @@
 [package]
-name = "myriad-figure-studio"
+name = "charamove-studio"
 version = "0.1.0"
 description = "Charamove Studio: edit and create figure packages on this computer"
 edition = "2024"
@@ -37,6 +37,10 @@ jpreprocess = { version = "=0.17.0", features = ["naist-jdic"] }
 # The studio's tools for an AI of the user's (mcp.rs): the protocol over standard input and output alone.
 rmcp = { version = "=3.17.0", default-features = false, features = ["server", "transport-io"] }
 tokio = { version = "1", features = ["net", "io-util", "rt-multi-thread", "sync", "time", "macros"] }
+
+# Asking, before there is a window, what bringing the work over from the old name needs (moved.rs).
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFArray", "CFDate", "CFLocale", "CFString", "CFURL", "CFUserNotification"] }
 
 [dev-dependencies]
 tempfile = "3"
