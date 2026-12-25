@@ -178,6 +178,8 @@ const MAX_NAME: usize = 64;
 
 /// The largest side an image of a record may have (docs/edit-record.md §1).
 const MAX_IMAGE_SIDE: u32 = 8192;
+/// The largest file a picture is read from.
+const MAX_IMAGE_BYTES: u64 = 256 * 1024 * 1024;
 
 pub struct Library {
     root: PathBuf,
@@ -446,6 +448,13 @@ impl Library {
     /// Takes in a picture (PNG, JPEG or WebP) for an `add` step: as 8-bit RGBA, cut to what is not
     /// clear, kept by its hash. Also where it was cut from in the file, so it can be placed as drawn.
     pub fn import_image(&self, path: &Path) -> Result<(KeptImage, u32, u32), String> {
+        if !path.is_absolute() {
+            return Err("the picture's whole path is needed".into());
+        }
+        let about = fs::metadata(path).map_err(|error| error.to_string())?;
+        if !about.is_file() || about.len() > MAX_IMAGE_BYTES {
+            return Err("it is not a file, or too large for a picture".into());
+        }
         let bytes = fs::read(path).map_err(|error| error.to_string())?;
         self.import_image_bytes(&bytes)
     }
@@ -1338,6 +1347,8 @@ pub(crate) mod tests {
         assert_eq!(fs::read(&stored).unwrap(), whole, "a picture cut short is written again");
         image::RgbaImage::new(4, 4).save(&path).unwrap();
         assert!(library.import_image(&path).is_err(), "a clear picture is refused");
+        assert!(library.import_image(path.parent().unwrap()).is_err(), "a folder is no picture");
+        assert!(library.import_image(Path::new("Cargo.toml")).unwrap_err().contains("whole path"), "not from where the app happens to run");
     }
 
     #[test]

@@ -737,6 +737,7 @@ export function sizedAs(draft: Draft, known: Draft): Draft {
 /**
  * `after` with the bones of its new pieces where the pieces are: with a piece as it was moved, sized, turned or
  * mirrored since `before`, under its name when that changed, and gone with it, as its name is given to the next one.
+ * Bones that are others than before were put so: they stay. So what was carried is not carried twice.
  */
 export function carried(before: Draft, after: Draft): Draft {
   if (!after.chains) return after
@@ -746,7 +747,7 @@ export function carried(before: Draft, after: Draft): Draft {
     const own = chains[piece.target]
     // One renamed stays at its place in the list.
     const next = now.find(({ target }) => target === piece.target) ?? (now.length === was.length && now[index].image === piece.image ? now[index] : undefined)
-    if (!own || next === piece) continue
+    if (!own || next === piece || own !== before.chains?.[piece.target]) continue
     delete chains[piece.target]
     if (!next) continue
     const goes = goesWith(piece, next)
@@ -756,6 +757,13 @@ export function carried(before: Draft, after: Draft): Draft {
   const left = split(after)
   for (const target of split(before)) if (!left.has(target)) delete chains[target]
   return { ...after, chains: Object.keys(chains).length > 0 ? chains : undefined }
+}
+
+/** The name piece `target` of `was` has among `now`, when another kind or side has given it a new one; else null. */
+export function renamedTo(was: readonly Added[] = [], now: readonly Added[] = [], target: string): string | null {
+  const piece = was.find(each => each.target === target)
+  if (!piece || now.some(each => each.target === target)) return null
+  return now.find(each => each.image === piece.image && !was.some(({ target }) => target === each.target))?.target ?? null
 }
 
 /** Whether two drafts make the same record: what the save button asks. */

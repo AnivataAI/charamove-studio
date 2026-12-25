@@ -12,10 +12,12 @@ import { Bench } from './bench.ts'
 import { Refused } from './commands.ts'
 import { roundOf } from './figureSheet.ts'
 import { canDo, figureDone } from './figureSteps.ts'
+import { finished } from '../worn.ts'
 
 const swing = { motion: 'dangle', anchor: [5, 6], bone: 'head', material: 'metal', stiffness: 0.6, weight: 0.6 } as const
 const playback = {
   version: 9,
+  pixelCanvas: { width: 900, height: 1200 },
   layers: [
     { name: 'front-hair', role: 'front-hair' },
     { name: 'topwear', role: 'topwear' },
@@ -29,6 +31,7 @@ const playback = {
 const base = [...hairRows(playback), ...pieceRows(playback), ...armRows(playback)]
 const references = ['neckwear:bow', 'earwear:ring', 'front-hair']
 const NOTHING: Draft = { changes: {}, unmatched: [] }
+const ADDING = { playback, brought: new Map([[0, { image: { hash: 'pin', width: 200, height: 100 } }]]), nameless: '新部件' }
 
 /** A studio whose figure's workspace is a draft and no page. */
 function studio(site = false) {
@@ -39,24 +42,39 @@ function studio(site = false) {
   let open = false
   let busy: 'moving' | 'painting' | null = null
   const saves: string[] = []
+  let ready = () => {}
   const put = (next: Draft) => { draft = next; log.see('mira p1', draft) }
   desk.hands = {
     log,
-    read: () => (open ? { figure, name: figure.name, version: figure.versions.at(-1)!, editable: true, unsaved: draft !== NOTHING, rows: named(base, draft.changes), called: row => row.label ?? row.role, colourOf: async ({ role }) => (role === 'neckwear' ? '#6040c0' : null), references, draft, playback } : null),
+    read: () => (open ? { figure, name: figure.name, version: figure.versions.at(-1)!, editable: true, unsaved: draft !== NOTHING, rows: named(base, draft.changes), called: row => row.label ?? row.role, nameless: '新部件', colourOf: async ({ role }) => (role === 'neckwear' ? '#6040c0' : null), references, draft, playback } : null),
     busy: () => busy,
+    ready: async () => ready(),
     open: async () => { open = true; log.see('mira p1', draft) },
     change: (by, label, make) => log.as(by, label, () => put(make(draft))),
     back: (by, label, make) => log.as(by, label, () => put(make(draft)), true),
     made: async () => ({ id: 'look', leftOut: [], notes: [] }),
     save: async (_by, name) => {
-      if (Object.keys(draft.changes).length === 0) return null
+      if (Object.keys(draft.changes).length === 0 && !draft.added) return null
       saves.push(JSON.stringify(recordFrom(draft, base, '').steps))
       return { figure: { key: 'here', name: name ?? figure.name, versions: ['p1', 'p2'] }, leftOut: [{ do: 'remove', piece: 'neckwear:bow', why: 'holds-others' }], notes: [], known: false }
     },
   }
   let shows = 0
   desk.onShow = () => { shows += 1 }
-  const host = { films: async () => [], figures: async () => (site ? [] : [figure]), manifest: async () => ({ anime25dPlayback: playback }) } as unknown as StudioHost
+  const other: Figure = { key: 'other', name: 'Other', versions: ['o1', 'o2'], shown: 0 }
+  const asked: string[] = []
+  const host = {
+    films: async () => [], figures: async () => (site ? [] : [figure, other]), manifest: async () => ({ anime25dPlayback: playback }),
+    importImage: async (path: string) => {
+      asked.push(path)
+      if (!path.endsWith('.png')) throw new Error('not a picture')
+      return { image: { hash: path, width: 200, height: 100 }, left: 0, top: 0 }
+    },
+    takePiece: async (id: string, target: string) => {
+      asked.push(`${id} ${target}`)
+      return { image: { hash: 'ring', width: 20, height: 30 }, x: 300, y: 400, role: 'earwear', mount: 'front-hair', label: '银环', motion: { ...swing, anchor: [310, 400] } }
+    },
+  } as unknown as StudioHost
   const agent = new Agent(host, new Bench(host, () => {}), () => (site ? { state: 'there', shown: { url: '', accepted: [], figures: [figure] } } : { state: 'none' }), () => {}, desk)
   const ask = (tool: string, args: Record<string, unknown> = {}, from = 1) => agent.answer({ client: 'claude-code', from, tool, args })
   const did = async (tool: string, args: Record<string, unknown> = {}, from?: number) => {
@@ -69,7 +87,7 @@ function studio(site = false) {
     assert.ok(!answer.ok, JSON.stringify(answer))
     return answer
   }
-  return { agent, desk, log, saves, did, failed, put, draft: () => draft, shows: () => shows, hold: (held: typeof busy) => { busy = held } }
+  return { agent, desk, log, saves, asked, whenReady: (then: () => void) => { ready = then }, did, failed, put, draft: () => draft, shows: () => shows, hold: (held: typeof busy) => { busy = held } }
 }
 
 const step = (what: string, piece: string, more = {}) => ({ do: what, piece, ...more }) as never
@@ -81,7 +99,7 @@ test('what is told of poses is what there is', () => {
 })
 
 test('a piece is changed as its editor changes it', () => {
-  const done = (...steps: never[]) => figureDone(NOTHING, base, references, steps).changes
+  const done = (...steps: never[]) => figureDone(NOTHING, base, references, steps, ADDING).changes
   assert.deepEqual(done(step('colour', 'neckwear:bow', { hue: 30 }), step('colour', 'neckwear:bow', { tint: '#AABBCC' })), { 'neckwear:bow': { recolor: { hue: 30, saturation: 0, lightness: 0, tint: { color: '#aabbcc', strength: 100 } } } })
   assert.deepEqual(done(step('colour', 'neckwear:bow', { hue: 30 }), step('colour', 'neckwear:bow', { hue: 0 })), {})
   assert.deepEqual(done(step('take_off', 'neckwear:bow'), step('put_on', 'neckwear:bow')), {})
@@ -98,7 +116,7 @@ test('a piece is changed as its editor changes it', () => {
 })
 
 test('what cannot be changed is refused, by its step', () => {
-  const refused = (what: RegExp, ...steps: never[]) => assert.throws(() => figureDone(NOTHING, base, references, steps), (error: Error) => error instanceof Refused && what.test(error.message))
+  const refused = (what: RegExp, ...steps: never[]) => assert.throws(() => figureDone(NOTHING, base, references, steps, ADDING), (error: Error) => error instanceof Refused && what.test(error.message))
   refused(/no piece hat/, step('take_off', 'hat'))
   for (const piece of ['front-hair', 'topwear', 'handwear@l']) refused(/skin or hair/, step('colour', piece, { hue: 1 }))
   refused(/taken off: put_on/, step('take_off', 'neckwear:bow'), step('colour', 'neckwear:bow', { hue: 1 }))
@@ -230,4 +248,149 @@ test('what an AI made is known when the user steps back over it', () => {
 test('a small piece is shown with what is round it, within the canvas', () => {
   assert.deepEqual(roundOf({ x: 10, y: 10, width: 20, height: 20 }, 1.4, { width: 1000, height: 1500 }), { x: 0, y: 0, width: 160, height: 160 })
   assert.deepEqual(roundOf({ x: 400, y: 1400, width: 200, height: 100 }, 1.5, { width: 1000, height: 1500 }), { x: 350, y: 1200, width: 300, height: 300 })
+})
+
+test('a piece is added, placed and dropped as its editor has it', () => {
+  const done = (...steps: never[]) => figureDone(NOTHING, base, references, steps, ADDING).added
+  const add = (more = {}) => ({ do: 'add', path: 'pin', ...more }) as never
+  const [pin] = done(add())!
+  assert.deepEqual([pin.target, pin.label, pin.x, pin.y, pin.mount, pin.place, pin.motion, pin.asks], ['objects:added-a', '新部件', 350, 350, 'torso', { above: 'topwear' }, null, undefined])
+  // Its middle is what is put somewhere, and its picture is drawn as asked.
+  const [hat] = done(add({ kind: 'headwear', name: ' 帽子 ', x: 450, y: 200, width: 100, turn: 30, flip: true, motion: 'dangle', below: 'front-hair' }))!
+  assert.deepEqual([hat.target, hat.label, hat.mount, hat.place, hat.x + 100, hat.y + 50, hat.motion?.bone], ['headwear:added-a', '帽子', 'front-hair', { below: 'front-hair' }, 450, 200, 'head'])
+  assert.deepEqual([hat.asks!.shape.scale, hat.asks!.shape.turn, hat.asks!.shape.flip], [50, 30, true])
+  const [moved] = done(add(), step('place', 'objects:added-a', { x: 500 }), step('motion', 'objects:added-a', { motion: 'sway' }), step('rename', 'objects:added-a', { name: '胸针' }), step('order', 'objects:added-a', { above: 'neckwear:bow' }))!
+  assert.deepEqual([moved.x, moved.y, moved.label, moved.place, moved.motion?.motion], [400, 350, '胸针', { above: 'neckwear:bow' }, 'sway'])
+  // Worn on something else it is stacked by that, unless it was put elsewhere.
+  assert.deepEqual(done(add(), step('place', 'objects:added-a', { worn_on: 'front-hair' }))![0].place, { above: 'front-hair' })
+  assert.deepEqual(done(add({ above: 'neckwear:bow' }), step('place', 'objects:added-a', { worn_on: 'front-hair' }))![0].place, { above: 'neckwear:bow' })
+  // As it was again it is drawn as it was.
+  assert.equal(done(add(), step('place', 'objects:added-a', { width: 100 }), step('place', 'objects:added-a', { width: 200 }))![0].asks, undefined)
+  assert.equal(done(add(), step('drop', 'objects:added-a')), undefined)
+  const refused = (what: RegExp, ...steps: never[]) => assert.throws(() => done(...steps), (error: Error) => error instanceof Refused && what.test(error.message))
+  refused(/cannot be worn on torso; front-hair can be/, add({ kind: 'headwear', worn_on: 'torso' }))
+  refused(/nothing a piece of neckwear|kind must be/, add({ kind: 'shoes' }))
+  refused(/20 to 600/, add({ width: 700 }))
+  refused(/900 by 1200/, add({ x: 5000 }))
+  refused(/Colour its picture/, add(), step('colour', 'objects:added-a', { hue: 3 }))
+  refused(/drop takes it away/, add(), step('take_off', 'objects:added-a'))
+  refused(/Only a piece that was added/, step('place', 'neckwear:bow', { x: 3 }))
+  refused(/place needs one of/, add(), step('place', 'objects:added-a'))
+  refused(/cannot be put by nothing/, add({ above: 'nothing' }))
+  refused(/piece is needed/, { do: 'drop' } as never)
+})
+
+test('an AI puts a picture and another figure’s piece on her, and takes back its own', async () => {
+  const { did, failed, asked, put, draft } = studio()
+  const { rev, landmarks, worn_on: worn, canvas } = await did('open_figure', { figure: 'mira' })
+  assert.deepEqual([landmarks, worn['headwear, earwear'], canvas], [{}, ['front-hair'], { width: 900, height: 1200 }])
+  assert.deepEqual((await did('get_figure', { figure: 'other' })).pieces.map(({ id }: any) => id), ['neckwear:bow', 'earwear:ring'])
+  const pin = { do: 'add', path: '/a/pin.png', name: '胸针', x: 450, y: 600 }
+  const { changed, rev: next } = await did('edit_figure', { base_rev: rev, label: '加两件', steps: [pin, { do: 'add', figure: 'other', piece: 'earwear:ring' }] })
+  assert.deepEqual(asked, ['/a/pin.png', 'o1 earwear:ring'])
+  assert.deepEqual(changed.map(({ id, source_name: name, added }: any) => [id, name, added.x, added.y, added.width, added.worn_on, added.motion]), [['objects:added-a', '胸针', 450, 600, 200, 'torso', 'none'], ['earwear:added-a', '银环', 310, 415, 20, 'front-hair', 'dangle']])
+  const { edit } = await did('get_figure')
+  assert.deepEqual(edit.pieces.at(-1), { id: 'earwear:added-a', source_name: '银环', kind: 'earwear', added: changed[1].added, can: ['place', 'rename', 'order', 'motion', 'drop'] })
+  // The user moves one: that one is not moved from under them, the other may be.
+  put({ ...draft(), added: draft().added!.map(piece => (piece.target === 'objects:added-a' ? { ...piece, x: 1 } : piece)) })
+  const { code, changed: clash } = await failed('edit_figure', { base_rev: next, label: 'x', steps: [step('place', 'objects:added-a', { y: 500 })] })
+  assert.deepEqual([code, clash], ['changed_meanwhile', [{ id: 'objects:added-a', by: 'the user', label: '' }]])
+  await did('edit_figure', { base_rev: next, label: '拿掉', steps: [step('drop', 'earwear:added-a')] })
+  await did('undo', { of: 'figure' })
+  put({ ...draft(), added: draft().added!.toReversed() })
+  await did('edit_figure', { base_rev: (await did('get_figure')).edit.rev, label: '再拿掉', steps: [step('drop', 'earwear:added-a')] })
+  await did('undo', { of: 'figure' })
+  assert.equal(draft().added![0].target, 'earwear:added-a')
+  put({ ...draft(), added: draft().added!.toReversed() })
+  assert.deepEqual(draft().added!.map(({ target, x }) => [target, x]), [['objects:added-a', 1], ['earwear:added-a', 300]])
+  assert.equal((await failed('undo', { of: 'figure' })).code, 'changed_meanwhile')
+})
+
+test('what cannot be taken in puts nothing on her', async () => {
+  const { did, failed, draft, asked } = studio()
+  const { rev } = await did('open_figure', { figure: 'mira' })
+  const fails = async (what: RegExp, ...steps: object[]) => {
+    const answer = await failed('edit_figure', { base_rev: rev, label: 'x', steps }) as unknown as { how: string }
+    assert.match(answer.how, what)
+    assert.deepEqual(draft(), NOTHING)
+  }
+  await fails(/must be a png/, { do: 'add', path: '/a/pin.png' }, { do: 'add', path: '/a/notes.txt' })
+  await fails(/could not be taken in/, { do: 'add', path: '/a/broken.jpg' })
+  await fails(/only files on this computer/, { do: 'add', path: '\\\\server\\pin.png' })
+  await fails(/give path/, { do: 'add' })
+  await fails(/give path/, { do: 'add', path: '/a/pin.png', figure: 'other', piece: 'earwear:ring' })
+  await fails(/no figure nobody/, { do: 'add', figure: 'nobody', piece: 'earwear:ring' })
+  await fails(/has no piece hat/, { do: 'add', figure: 'other', piece: 'hat' })
+  await fails(/skin is drawn/, { do: 'add', figure: 'other', piece: 'topwear' })
+  assert.deepEqual(asked, ['/a/pin.png', '/a/broken.jpg'])
+})
+
+test('a picture drawn later as it was asked for is no change of the user’s', async () => {
+  const { did, log, desk, whenReady, draft, put } = studio()
+  const { rev } = await did('open_figure', { figure: 'mira' })
+  // As the page does: the picture is drawn, and put in every draft there was.
+  whenReady(() => {
+    const once = log.through(draft => (draft.added?.some(({ asks }) => asks) ? { ...draft, added: draft.added.map(piece => (piece.asks ? finished(null, piece, { shape: piece.asks.shape, image: { hash: 'small', width: 100, height: 50 }, middle: [50, 25] }) : piece)) } : draft))
+    put(once(draft()))
+  })
+  const { rev: next } = await did('edit_figure', { base_rev: rev, label: '加', steps: [{ do: 'add', path: '/a/pin.png', x: 450, y: 600, width: 100 }] })
+  const { edit } = await did('get_figure')
+  assert.deepEqual([edit.rev, draft().added![0].image, edit.lately.length], [next, 'small', 1])
+  assert.deepEqual(edit.pieces.at(-1).added, { x: 450, y: 600, width: 100, height: 50, worn_on: 'torso', above: 'topwear', motion: 'none' })
+  await did('edit_figure', { base_rev: next, label: '挪', steps: [step('place', 'objects:added-a', { x: 460 })] })
+  await did('save_figure', { base_rev: edit.rev })
+  // Read back from what was saved, it does not say what it was drawn from, nor how large it is.
+  put({ ...draft(), added: draft().added!.map(({ shape, ...piece }) => ({ ...piece, width: 0, height: 0 })) })
+  assert.equal((await did('get_figure')).edit.lately.length, 2)
+  await did('undo', { of: 'figure' })
+  assert.deepEqual([draft().added![0].x, desk.hands!.log.byAgent(draft())?.label], [400, '挪'])
+  await did('undo', { of: 'figure' })
+  assert.equal(draft().added, undefined)
+})
+
+test('bones put by hand go with their piece, whatever else is done in the same batch', async () => {
+  const { did, failed, draft, put } = studio()
+  const pin = { do: 'add', path: '/a/pin.png' }
+  const { rev } = await did('open_figure', { figure: 'mira' })
+  const { rev: read } = await did('edit_figure', { base_rev: rev, label: '加两件', steps: [pin, { ...pin, kind: 'headwear' }] })
+  const [a, b] = draft().added!.map(({ target }) => target)
+  const bones = [[[450, 400], [450, 450]]] as never
+  put({ ...draft(), chains: { [a]: bones } })
+  // The user put them after it was read: it is not dropped from under them.
+  assert.deepEqual((await failed('edit_figure', { base_rev: read, label: 'x', steps: [step('drop', a)] }) as any).changed, [{ id: a, by: 'the user', label: '' }])
+  const now = async () => (await did('get_figure')).edit.rev
+  // Its name is given to the next one, its bones are not.
+  await did('edit_figure', { base_rev: await now(), label: '换', steps: [step('drop', a), pin] })
+  assert.deepEqual([draft().added!.map(({ target }) => target), draft().chains], [[b, a], undefined])
+  await did('undo', { of: 'figure' })
+  assert.deepEqual(draft().chains, { [a]: bones })
+  await did('edit_figure', { base_rev: await now(), label: '挪', steps: [step('place', a, { x: 500 }), step('place', a, { kind: 'neckwear' }), pin] })
+  assert.deepEqual(draft().chains, { 'neckwear:added-a': [[[500, 400], [500, 450]]] })
+  // Bones of another piece are no change of this one.
+  put({ ...draft(), chains: { ...draft().chains, [b]: bones } })
+  await did('undo', { of: 'figure' })
+  assert.deepEqual([draft().added!.map(({ target }) => target), draft().chains], [[a, b], { [a]: bones, [b]: bones }])
+})
+
+test('a piece the user made another kind of is the user’s: not taken back over, nor said to be missing', async () => {
+  const { did, failed, draft, put } = studio()
+  const { rev } = await did('open_figure', { figure: 'mira' })
+  const { rev: first } = await did('edit_figure', { base_rev: rev, label: '红', steps: [step('colour', 'neckwear:bow', { hue: 20 })] })
+  const { rev: read } = await did('edit_figure', { base_rev: first, label: '加', steps: [{ do: 'add', path: '/a/pin.png' }] })
+  put({ ...draft(), added: draft().added!.map(piece => ({ ...piece, target: 'neckwear:added-a' })) })
+  assert.equal((await failed('undo', { of: 'figure' })).code, 'changed_meanwhile')
+  assert.equal(draft().changes['neckwear:bow'].recolor?.hue, 20)
+  assert.equal((await failed('edit_figure', { base_rev: read, label: 'x', steps: [step('place', 'objects:added-a', { x: 3 })] })).code, 'changed_meanwhile')
+})
+
+test('stepped back over by the user, an AI’s change of kind does not keep it from its earlier ones', async () => {
+  const { did, draft, put } = studio()
+  const { rev } = await did('open_figure', { figure: 'mira' })
+  const { rev: next } = await did('edit_figure', { base_rev: rev, label: '加', steps: [{ do: 'add', path: '/a/pin.png' }] })
+  const before = draft()
+  await did('edit_figure', { base_rev: next, label: '换', steps: [step('place', 'objects:added-a', { kind: 'headwear' })] })
+  assert.equal(draft().added![0].target, 'headwear:added-a')
+  put(before)
+  assert.equal((await did('undo', { of: 'figure' })).undone, '加')
+  assert.equal(draft().added, undefined)
 })

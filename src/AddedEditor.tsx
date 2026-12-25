@@ -6,9 +6,10 @@ import type { Reference } from './PlaceSelect'
 import type { Shape } from './shape'
 import { Button, Field, Link, NumberInput, Select, Slider } from './controls'
 import { copy } from './copy'
-import { ADDED_CLASSES, addedRow, classOf, defaultMount, MAX_COORDINATE, mountsFor, mountTarget, moved, newPieceId } from './edits'
+import { ADDED_CLASSES, addedRow, classOf, MAX_COORDINATE, mountsFor, mountTarget, moved } from './edits'
 import { isStill } from './boundSteps'
 import { AddedMotion } from './MotionField'
+import { pieceOfKind } from './newPiece'
 import { PlaceSelect } from './PlaceSelect'
 import { isPlain, SCALE, shapeOf } from './shape'
 import { TitleInput } from './TitleInput'
@@ -34,10 +35,10 @@ export function AddedEditor({ piece, playback, others, references, asked, unseen
 }) {
   const kind = classOf(piece.target)
   const withKind = (next: AddedClass, mount = piece.mount) => {
-    const worn = mountsFor(next, playback).includes(mount) ? mount : defaultMount(next, playback)
+    const made = pieceOfKind(piece, next, mount, playback, others)
     // A kind this figure has nowhere to wear is not taken: the step would be refused.
-    if (!worn) return onError(new Error(copy.noMount))
-    onChange({ ...piece, mount: worn, target: newPieceId(next, worn, playback, others) })
+    if (!made) return onError(new Error(copy.noMount))
+    onChange(made)
   }
   const names = new Map(references.map(reference => [reference.target, reference.name]))
   const mounts = mountsFor(kind, playback).flatMap(mount => {

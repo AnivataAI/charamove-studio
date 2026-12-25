@@ -3,7 +3,8 @@
 // (./history.ts) is the page's; this only watches the draft it gives.
 
 import type { By } from './animate/filmStore'
-import type { Draft } from './edits'
+import type { Draft } from './edits.ts'
+import { renamedTo } from './edits.ts'
 
 interface Made {
   rev: number
@@ -16,7 +17,7 @@ interface Made {
   back: boolean
 }
 
-/** One that another has changed: the piece, or a field of the draft that is of no piece (`draft.added`). */
+/** One that another has changed: the piece, or a field of the draft that is of no piece (`draft.joints`). */
 export interface Clash { id: string, by: string, label: string }
 
 const HAND: By = { source: 'hand' }
@@ -31,14 +32,26 @@ function alike(a: unknown, b: unknown): boolean {
   return a === b || sorted(a ?? null) === sorted(b ?? null)
 }
 
-/** The pieces changed between two drafts, and the other fields that were. */
+/** What a draft has under an id `touchedBetween` gives: a change, a piece added with its bones, or a field. */
+function under(draft: Draft, id: string): unknown {
+  if (id === 'draft.chains') {
+    const others = Object.entries(draft.chains ?? {}).filter(([layer]) => !draft.added?.some(({ target }) => target === layer))
+    return others.length > 0 ? Object.fromEntries(others) : undefined
+  }
+  if (id.startsWith('draft.')) return draft[id.slice(6) as keyof Draft]
+  const piece = draft.added?.find(({ target }) => target === id)
+  // Its picture tells how large it is; which one that was drawn from, a save does not keep.
+  return draft.changes[id] ?? (piece && { ...piece, width: undefined, height: undefined, shape: undefined, bones: draft.chains?.[id] })
+}
+
+/** The pieces changed between two drafts, those added too, and the other fields that were. */
 export function touchedBetween(before: Draft, after: Draft): string[] {
   if (before === after) return []
-  const pieces = new Set([...Object.keys(before.changes), ...Object.keys(after.changes)])
+  const pieces = new Set([before, after].flatMap(({ changes, added = [] }) => [...Object.keys(changes), ...added.map(({ target }) => target)]))
   const fields = new Set([...Object.keys(before), ...Object.keys(after)] as (keyof Draft)[])
   return [
-    ...[...pieces].filter(target => !alike(before.changes[target], after.changes[target])),
-    ...[...fields].filter(name => name !== 'changes' && !alike(before[name], after[name])).map(name => `draft.${name}`),
+    ...[...pieces].filter(target => !alike(under(before, target), under(after, target))),
+    ...[...fields].filter(name => name !== 'changes' && name !== 'added').map(name => `draft.${name}`).filter(id => !alike(under(before, id), under(after, id))),
   ]
 }
 
@@ -72,6 +85,21 @@ export class FigureLog {
     this.made = [...this.made, { rev: this.rev, ...this.now, before, after: draft, touched }].slice(-KEPT)
   }
 
+  /**
+   * `each` for every draft there was: for what is learnt of a piece later and no one has changed (its picture's size, the
+   * picture it asked for, drawn). Gives `each`, the same draft for the same one, for the page's history to go through too.
+   */
+  through(each: (draft: Draft) => Draft): (draft: Draft) => Draft {
+    const known = new Map<Draft, Draft>()
+    const once = (draft: Draft) => {
+      if (!known.has(draft)) known.set(draft, each(draft))
+      return known.get(draft)!
+    }
+    if (this.draft) this.draft = once(this.draft)
+    this.made = this.made.map(made => ({ ...made, before: once(made.before), after: once(made.after) }))
+    return once
+  }
+
   /** What `work` changes, `by` has changed. */
   as<T>(by: By, label: string, work: () => T, back = false): T {
     this.now = { by, label, back }
@@ -103,7 +131,12 @@ export class FigureLog {
 
   /** The last change `by` made that still stands (the user may have stepped back over it), and the draft without it; `clash` when another has changed the same since. */
   own(by: By): { label: string, clash: Clash[], without: (draft: Draft) => Draft, taken: () => void } | null {
-    const made = this.made.findLast(made => same(made.by, by) && !made.back && !this.taken.has(made.rev) && !made.touched.every(id => alike(this.draft!.changes[id], made.before.changes[id])))
+    // Under another name than before the change and after it, it is the user who gave it that: it stands. Under the one from before, they stepped back.
+    const renamed = ({ before, after }: Made, id: string) => {
+      const name = renamedTo(after.added, this.draft!.added, id)
+      return name !== null && !before.added?.some(({ target }) => target === name)
+    }
+    const made = this.made.findLast(made => same(made.by, by) && !made.back && !this.taken.has(made.rev) && !made.touched.every(id => alike(under(this.draft!, id), under(made.before, id)) && !renamed(made, id)))
     if (!made) return null
     const since = touchedBetween(made.after, this.draft!)
     return {
@@ -111,11 +144,22 @@ export class FigureLog {
       clash: made.touched.filter(id => since.includes(id)).map(id => this.lastOn(id)),
       without: draft => {
         const changes = { ...draft.changes }
-        for (const id of made.touched) {
+        const own = new Set(made.touched)
+        for (const id of own) {
           if (made.before.changes[id]) changes[id] = made.before.changes[id]
           else delete changes[id]
         }
-        return { ...draft, changes }
+        const was = (made.before.added ?? []).filter(({ target }) => own.has(target))
+        const now = draft.added ?? []
+        const added = now.filter(({ target }) => !own.has(target))
+        // Each where it was among the others: that is how they are stacked.
+        for (const piece of was) added.splice(made.before.added!.indexOf(piece), 0, piece)
+        // Their bones as they were, and none of those that go.
+        const chains = Object.fromEntries([
+          ...Object.entries(draft.chains ?? {}).filter(([layer]) => !own.has(layer) || !now.some(({ target }) => target === layer)),
+          ...was.flatMap(({ target }) => (made.before.chains?.[target] ? [[target, made.before.chains[target]] as const] : [])),
+        ])
+        return { ...draft, changes, added: added.length > 0 ? added : undefined, chains: Object.keys(chains).length > 0 ? chains : undefined }
       },
       taken: () => { this.taken.add(made.rev) },
     }
