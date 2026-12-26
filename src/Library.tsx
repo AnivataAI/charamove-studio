@@ -78,8 +78,7 @@ export function Library({ figures, site, opened, hasDraft, busy, onOpen, onConve
     <aside className="library" aria-label={copy.figures} onContextMenu={event => menuAt(event, ways, event.currentTarget)}>
       <header>
         <h2>{copy.figures}</h2>
-        <Button tip={copy.openTip} command="open" tipAt="start" disabled={busy} onClick={onOpen}>{copy.open}</Button>
-        <IconButton icon="more" name={copy.livliv.more} disabled={busy} onClick={event => menuUnder(event, ways)} />
+        <Button disabled={busy} onClick={event => menuUnder(event, ways)}>{copy.open}</Button>
       </header>
       <div className="lists">
         {site.state !== 'none' && (

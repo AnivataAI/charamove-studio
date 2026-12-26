@@ -1,4 +1,4 @@
-// The menu a right click opens, or a button with three dots: one at a time, for the whole window. The web
+// The menu a right click opens, or a button: one at a time, for the whole window. The web
 // view's own is only for text being typed or selected.
 
 import type { DependencyList, MouseEvent as Press } from 'react'
