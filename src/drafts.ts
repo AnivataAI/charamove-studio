@@ -3,8 +3,8 @@
 import type { Draft, PieceRow } from './edits'
 import type { Figure } from './host'
 import type { Left } from './left'
-import { readDraft } from './left'
-import { forgetPortraits } from './portraits'
+import { readDraft } from './left.ts'
+import { forgetPortraits } from './portraits.ts'
 
 /**
  * Where an unsaved draft of a figure is kept on this computer, by the package it is made on. One of the site's
@@ -21,6 +21,27 @@ export function hasDraft(figure: Figure): boolean {
   } catch {
     return false
   }
+}
+
+/** The names packages and pictures are kept by, wherever they are written in `value`. */
+export function namedIn(value: unknown): string[] {
+  return [...new Set((typeof value === 'string' ? value : JSON.stringify(value) ?? '').match(/(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])/g))]
+}
+
+/** What the drafts kept of `figure` name, and what those of every other figure do. */
+export function namedInDrafts(figure: Figure): { own: string[], others: string[] } {
+  const [own, others]: [string[], string[]] = [[], []]
+  for (const key of Object.keys(localStorage)) {
+    if (!key.startsWith('studio-draft:')) continue
+    if (key.startsWith(draftKey(figure, ''))) own.push(localStorage.getItem(key)!)
+    else others.push(key, localStorage.getItem(key)!)
+  }
+  return { own: namedIn(own), others: namedIn(others) }
+}
+
+/** Forgets what was left unsaved on `figure`, whichever package it was made on. */
+export function forgetDrafts(figure: Figure): void {
+  for (const key of Object.keys(localStorage)) if (key.startsWith(draftKey(figure, ''))) localStorage.removeItem(key)
 }
 
 /** Keeps `draft` (null: nothing is unsaved any more; for a figure of the site's, with what it was made on); false when it cannot be kept, even after the portraits make room. */

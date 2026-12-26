@@ -1,0 +1,36 @@
+// A piece taken out of a figure's package with the bones it swings by there, to be put on another
+// (./newPiece.ts): by the user (./App.tsx) or an AI (animate/agentFigure.ts).
+
+import type { Playback } from './edits'
+import type { StudioHost, Taken } from './host'
+import { Anime25DBasicDriving, Anime25DStage } from '@myriad-you/figure-player'
+import { armless } from './binding.ts'
+import { kept, MOST_CHAINS } from './chains.ts'
+import { layersToAsk } from './newPiece.ts'
+
+/**
+ * Takes `target` out of package `id`, whose manifest is `manifest`. A piece split out of a garment swings by bones the
+ * package does not have: the player works them out from what the piece is there (docs/format.md §5.10.1), and on
+ * another figure it would only swing whole. They are asked of the player, and go with it. `whole`: they could not be.
+ */
+export async function takenWithBones(host: StudioHost, id: string, manifest: Record<string, unknown>, target: string): Promise<Taken & { whole?: boolean }> {
+  const taken = await host.takePiece(id, target)
+  const layers = layersToAsk(manifest.anime25dPlayback as Playback, target)
+  if (layers.length === 0) return taken
+  const playback = armless(manifest.anime25dPlayback as Playback)
+  const atlasUrl = await host.atlasUrl(id)
+  const driving = new Anime25DBasicDriving()
+  let stage: Anime25DStage<never> | undefined
+  try {
+    stage = new Anime25DStage(document.createElement('canvas'), playback as never, { ...manifest, anime25dPlayback: playback } as never, driving as never, driving.shared as never)
+    await stage.loadAtlas(atlasUrl)
+    const chains = layers.flatMap(layer => kept(stage!.partChains(layer)?.rest ?? [])).slice(0, MOST_CHAINS)
+    return chains.length > 0 ? { ...taken, chains } : taken
+  } catch (error) {
+    console.error(error)
+    return { ...taken, whole: !taken.chains }
+  } finally {
+    stage?.dispose()
+    URL.revokeObjectURL(atlasUrl)
+  }
+}

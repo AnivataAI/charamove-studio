@@ -54,6 +54,8 @@ export interface Taken {
   y: number
   role: string
   motion: Motion | null
+  /** The bones the package gives it, each from its root to its tip, on that package's canvas. */
+  chains: [number, number][][] | null
   mount: string | null
   label: string | null
 }
@@ -163,6 +165,11 @@ export interface StudioHost {
   rename(key: string, name: string): Promise<void>
   /** Takes figure `key`, one on this computer, off the list or puts it back; nothing of it is removed. */
   setAside(key: string, aside: boolean): Promise<void>
+  /**
+   * Removes a figure for good, with the packages and pictures nothing else here names; `kept`: those the page still has
+   * a use for, `own`: the pictures only its drafts name. Gives its packages that are gone, and whether every file is.
+   */
+  removeFigure(key: string, kept: string[], own: string[]): Promise<{ packages: string[], whole: boolean }>
   /** The studio's own version. */
   version(): Promise<string>
   /** The address of the site connected to, asking it nothing; null when there is none. */
@@ -269,6 +276,7 @@ export const desktopHost: StudioHost = {
   fetchVersion: (key, id) => invoke('fetch_version', { key, id }),
   rename: (key, name) => invoke('rename_figure', { key, name }),
   setAside: (key, aside) => invoke('set_aside', { key, aside }),
+  removeFigure: (key, kept, own) => invoke('remove_figure', { key, kept, own }),
   version: () => getVersion(),
   siteAddress: () => invoke('site_address'),
   siteConnect: code => invoke('site_connect', { code }),

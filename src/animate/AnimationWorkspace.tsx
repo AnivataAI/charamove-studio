@@ -123,6 +123,11 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
       agent.dispose()
     }
   }, [host, bench, desk, figureDesk])
+  useEffect(() => {
+    bench.gone = figureDesk.gone
+    figureDesk.filmed = () => bench.packages
+    return () => { figureDesk.filmed = () => [] }
+  }, [figureDesk, bench])
   useEffect(() => { bench.chosen = chosen }, [bench, chosen])
   useEffect(() => {
     const letGo = () => bench.hold(false)

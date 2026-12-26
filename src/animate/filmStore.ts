@@ -85,6 +85,11 @@ export class FilmStore {
 
   readonly snapshot = () => this.film
 
+  /** The packages the figure is or was in the film as it is, and in what it can be stepped back or on to. */
+  get packages(): readonly string[] {
+    return [this.film, ...[...this.past, ...this.future].flatMap(({ before, after }) => [before, after])].flatMap(({ figure }) => figure?.package ?? [])
+  }
+
   get undoable(): Pick<Made, 'by' | 'label'> | null { return this.past.at(-1) ?? null }
   get redoable(): Pick<Made, 'by' | 'label'> | null { return this.future.at(-1) ?? null }
   /** The latest changes, newest last. */

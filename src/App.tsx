@@ -35,7 +35,7 @@ import { BrushOverlay, BrushPanel, maskSize, RADIUS } from './Brush'
 import { Button, HoldButton, IconButton } from './controls'
 import { isGrey } from './colour'
 import { copy, language } from './copy'
-import { hasDraft, keepDraft, leftDraft, leftOnSite } from './drafts'
+import { forgetDrafts, hasDraft, keepDraft, leftDraft, leftOnSite, namedIn, namedInDrafts } from './drafts'
 import { takeOver } from './left'
 import { bodyReferences, carried, draftFrom, groundOf, isHair, isShift, motionFor, named, previewFrom, recordFrom, renamedTo, rowOfLayer, sameDraft, shownLayers, sizedAs, tintOf, withChange, withRegions } from './edits'
 import { HealthSheet } from './HealthSheet'
@@ -74,11 +74,13 @@ import { VersionList } from './VersionList'
 import { CompareSheet } from './CompareSheet'
 import { changeable } from './versionRead'
 import { rowName } from './names'
-import { pieceFromFigure, pieceFromPicture } from './newPiece'
+import type { Arrived } from './newPiece'
+import { pieceFromFigure, pieceFromPicture, withPiece } from './newPiece'
+import { takenWithBones } from './takeOut'
 import { listed, PickPanel } from './PickPanel'
 import { PieceEditor } from './PieceEditor'
 import { useLook } from './PieceThumb'
-import { keepPortrait, portraitOf } from './portraits'
+import { forgetPortraitsOf, keepPortrait, portraitOf } from './portraits'
 import { lookOf as pictureOf } from './pictures'
 import { ShortcutsSheet } from './ShortcutsSheet'
 import { regionsOf, useSleeves } from './sleeveMarks'
@@ -86,6 +88,7 @@ import { nameOf, siteError, versionName } from './site'
 import type { ImageLink } from './imageService'
 import { imageError } from './imageService'
 import { pngOf } from './png'
+import { RemoveSheet } from './RemoveSheet'
 import { RepaintSheet } from './RepaintSheet'
 import { SettingsSheet } from './SettingsSheet'
 import { drawFigure } from './still'
@@ -226,12 +229,14 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
   /** The list of versions is open, and the two of them that are compared. */
   const [listing, setListing] = useState(false)
   const [compared, setCompared] = useState<readonly [Side, Side] | null>(null)
+  /** The figure it is asked whether to remove. */
+  const [removing, setRemoving] = useState<Figure | null>(null)
   /** The layer an image service is to draw, and what was changed of its piece before. */
   const [painted, setPainted] = useState<{ row: PieceRow, layer: string, was: Change | undefined, tint: ReturnType<typeof tintOf> } | null>(null)
   /** How she and that piece's layers looked then, once it was asked. */
   const seenAs = useRef<{ of: object, figure: Uint8Array, redrawn: Record<string, Redrawn> } | null>(null)
   /** Something lies over the workspace: its keys, what is dropped on it and an AI's changes wait. */
-  const over = sheet !== null || compared !== null || painted !== null
+  const over = sheet !== null || compared !== null || painted !== null || removing !== null
   const [painter, setPainter] = useState<ImageChosen | null>(null)
   useEffect(() => { host.imageService().then(setPainter, console.error) }, [host])
   const [site, setSite] = useState<SiteState>({ state: 'none' })
@@ -260,6 +265,8 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
   }, [])
 
   useEffect(() => { host.figures().then(setFigures, fail) }, [host, fail])
+  // One opened again is there again.
+  useEffect(() => { for (const { key } of figures) desk.gone.delete(key) }, [figures, desk])
 
   /** Counts what is asked of the site, so an answer that comes after a later question is dropped. */
   const asked = useRef(0)
@@ -320,6 +327,8 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
   /** The latest draft, for work that ends after it may have changed. */
   const latest = useRef(draft)
   latest.current = draft
+  const historyNow = useRef(history)
+  historyNow.current = history
 
   // An unsaved draft stays on this computer until it is saved or discarded.
   useEffect(() => {
@@ -510,6 +519,25 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
     await host.setAside(figure.key, aside)
     setFigures(await host.figures())
     if (aside && figure.key === opened?.figure.key) putAway()
+  })
+
+  /** Removes a figure from this computer for good; what a film, another figure or a step back still needs stays. */
+  const remove = (figure: Figure) => run('working', async () => {
+    const isOpen = figure.key === opened?.figure.key
+    // A picture that cannot be drawn is no reason to keep it.
+    if (isOpen) await settle().catch(() => {})
+    desk.gone.add(figure.key)
+    const { own, others } = namedInDrafts(figure)
+    const steps = namedIn(historyNow.current)
+    const { packages, whole } = await host.removeFigure(figure.key, [...others, ...desk.filmed(), ...isOpen ? [] : steps], [...own, ...isOpen ? steps : []]).catch(error => {
+      desk.gone.delete(figure.key)
+      throw error
+    })
+    if (isOpen) putAway()
+    forgetDrafts(figure)
+    setFigures(await host.figures())
+    forgetPortraitsOf(packages)
+    if (!whole) say(copy.removeLeft)
   })
 
   /** The site's list with `figure` as it is now. */
@@ -938,11 +966,11 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
   }
 
   /** Puts a new piece in the draft, and it is the one chosen. */
-  const addPiece = (make: (added: Added[]) => Added | null) => {
-    const piece = make(latest.current.added ?? [])
-    if (!piece) throw new Error(copy.noMount)
-    setAdded(added => [...added, piece])
-    setSelected(piece.target)
+  const addPiece = (make: (added: Added[]) => Arrived | null) => {
+    const came = make(latest.current.added ?? [])
+    if (!came) throw new Error(copy.noMount)
+    edit(draft => withPiece(draft, came))
+    setSelected(came.piece.target)
     setTool('pick')
     panels.openRight()
   }
@@ -950,7 +978,10 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
   const addPicture = (path: string) => run('working', async () => {
     if (!opened) return
     const { image } = await host.importImage(path)
-    addPiece(added => pieceFromPicture(opened.base.playback, added, image, copy.addedName))
+    addPiece(added => {
+      const piece = pieceFromPicture(opened.base.playback, added, image, copy.addedName)
+      return piece && { piece }
+    })
   })
 
   const pickPicture = async () => {
@@ -960,8 +991,11 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
 
   const takeFrom = (from: Figure, target: string, name: string) => run('working', async () => {
     if (!opened) return
-    const [taken, manifest] = await Promise.all([host.takePiece(current(from), target), host.manifest(current(from))])
+    const id = current(from)
+    const manifest = await host.manifest(id)
+    const taken = await takenWithBones(host, id, manifest, target)
     addPiece(added => pieceFromFigure(opened.base.playback, added, manifest.anime25dPlayback as Playback, taken, name))
+    if (taken.whole) say(copy.bonesLeft)
   })
 
   /** The package on the stage. */
@@ -1633,6 +1667,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
           onShow={figure => { if (figure.site || figure.key !== opened?.figure.key) void openFigure(figure) }}
           onRename={(figure, name) => void rename(figure, name)}
           onAside={(figure, aside) => void setAside(figure, aside)}
+          onRemove={setRemoving}
           onSite={() => onSettings(true)}
           onRefresh={() => void run('working', lookAtSite)}
         />
@@ -1975,6 +2010,17 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
           made={async () => ({ id: (await madeNow()).id, draft: latest.current })}
           onError={error => siteError(saidBy(error)) ?? copy.failed(saidBy(error))}
           onClose={() => setCompared(null)}
+        />
+      )}
+      {removing && (
+        <RemoveSheet
+          figure={removing}
+          dirty={removing.key === opened?.figure.key ? dirty : hasDraft(removing)}
+          onRemove={() => {
+            setRemoving(null)
+            void remove(removing)
+          }}
+          onClose={() => setRemoving(null)}
         />
       )}
       {painted && opened && (

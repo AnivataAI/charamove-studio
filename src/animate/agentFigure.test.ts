@@ -72,7 +72,7 @@ function studio(site = false) {
     },
     takePiece: async (id: string, target: string) => {
       asked.push(`${id} ${target}`)
-      return { image: { hash: 'ring', width: 20, height: 30 }, x: 300, y: 400, role: 'earwear', mount: 'front-hair', label: '银环', motion: { ...swing, anchor: [310, 400] } }
+      return { image: { hash: 'ring', width: 20, height: 30 }, x: 300, y: 400, role: 'earwear', mount: 'front-hair', label: '银环', motion: { ...swing, anchor: [310, 400] }, chains: [[[310, 400], [310, 415], [310, 430]]] }
     },
   } as unknown as StudioHost
   const agent = new Agent(host, new Bench(host, () => {}), () => (site ? { state: 'there', shown: { url: '', accepted: [], figures: [figure] } } : { state: 'none' }), () => {}, desk)
@@ -289,6 +289,7 @@ test('an AI puts a picture and another figure’s piece on her, and takes back i
   const { changed, rev: next } = await did('edit_figure', { base_rev: rev, label: '加两件', steps: [pin, { do: 'add', figure: 'other', piece: 'earwear:ring' }] })
   assert.deepEqual(asked, ['/a/pin.png', 'o1 earwear:ring'])
   assert.deepEqual(changed.map(({ id, source_name: name, added }: any) => [id, name, added.x, added.y, added.width, added.worn_on, added.motion]), [['objects:added-a', '胸针', 450, 600, 200, 'torso', 'none'], ['earwear:added-a', '银环', 310, 415, 20, 'front-hair', 'dangle']])
+  assert.deepEqual(draft().chains, { 'earwear:added-a': [[[310, 400], [310, 415], [310, 430]]] })
   const { edit } = await did('get_figure')
   assert.deepEqual(edit.pieces.at(-1), { id: 'earwear:added-a', source_name: '银环', kind: 'earwear', added: changed[1].added, can: ['place', 'rename', 'order', 'motion', 'drop'] })
   // The user moves one: that one is not moved from under them, the other may be.
