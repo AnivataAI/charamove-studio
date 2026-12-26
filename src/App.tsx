@@ -34,6 +34,7 @@ import { lacking } from './accepted'
 import { AddedEditor } from './AddedEditor'
 import { AddPanel, PICTURES } from './AddPanel'
 import { BrushOverlay, BrushPanel, RADIUS } from './Brush'
+import { MAKERS } from './characters'
 import { Button, HoldButton, IconButton } from './controls'
 import { isGrey } from './colour'
 import { ConvertSheet } from './ConvertSheet'
@@ -169,11 +170,12 @@ function leftOutOf(outcomes: readonly Outcome[], steps: readonly Step[]): LeftOu
   return outcomes.flatMap((outcome, index) => (outcome.status === 'skipped' ? [{ do: steps[index].op, piece: steps[index].target, why: outcome.reason, step: steps[index] }] : []))
 }
 
-/** What a path dropped on the window is: a package (its folder, manifest or atlas), a picture to add, or a LivLiv character. */
-function dropKind(path: string): 'package' | 'picture' | 'character' {
+/** What a path dropped on the window is: a package (its folder, manifest or atlas), a picture to add, a character to convert, or one there is no converting of. */
+function dropKind(path: string): 'package' | 'picture' | 'character' | 'film' {
   const name = path.split(/[\\/]/).pop()!
   const extension = name.includes('.') ? name.split('.').pop()!.toLowerCase() : ''
-  if (extension === 'livliv') return 'character'
+  if (extension === MAKERS.livliv.ending) return 'character'
+  if (extension === MAKERS.catchlight.ending) return 'film'
   // The atlas by its own name, as the shell takes it.
   return PICTURES.includes(extension) && name !== 'atlas.png' ? 'picture' : 'package'
 }
@@ -1624,10 +1626,11 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
     const kind = path === undefined ? null : dropKind(path)
     const takes = free && !settings && !over && kind !== null
     const picture = kind === 'picture' && opened?.editable
-    setDropping(dropped.kind === 'over' && takes ? (kind === 'package' ? copy.drop : kind === 'character' ? copy.livliv.drop : picture ? copy.dropAdd : copy.dropNeedsFigure) : null)
+    setDropping(dropped.kind === 'over' && takes ? (kind === 'package' ? copy.drop : kind === 'character' ? copy.livliv.drop : kind === 'film' ? copy.dropFilmsOnly : picture ? copy.dropAdd : copy.dropNeedsFigure) : null)
     if (dropped.kind !== 'drop' || !takes || path === undefined) return
     if (kind === 'package') return void openFrom(path)
     if (kind === 'character') return setConverting({ path })
+    if (kind === 'film') return say(copy.dropFilmsOnly)
     if (picture) void addPicture(path)
     else say(copy.dropNeedsFigure)
   }
