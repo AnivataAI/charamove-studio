@@ -6,7 +6,7 @@ import type { SceneParam, SceneValues } from './params.ts'
 import { wrongScene } from '../animate/document.ts'
 import { wrongValues } from './params.ts'
 import { SCENE_GROUPS } from './ready.ts'
-import { usesOf } from './uses.ts'
+import { onlySteers, usesOf } from './uses.ts'
 
 export const SCENE_FILE = 'charascene'
 const FORMAT = 'charamove-scene'
@@ -24,9 +24,6 @@ export interface KeptScene extends Scene { group: Group, values?: SceneValues, p
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 /** Whether a scene shows the words itself, as far as it says so in one plain line. */
 export const showsWords = (code: string): boolean => /^[ \t]*export\s+const\s+captions\s*=\s*false\b/m.test(code)
-/** Whether it takes the camera somewhere, and draws nothing. */
-export const onlySteers = (code: string): boolean => says(code, 'camera') && !says(code, 'draw')
-const says = (code: string, name: string) => new RegExp(`^[ \\t]*export\\s+(?:const|function)\\s+${name}\\b`, 'm').test(code)
 const joins = (code: string) => usesOf(code).some(use => use === 'before' || use === 'after')
 
 /** What a scene is for where nothing says it. */

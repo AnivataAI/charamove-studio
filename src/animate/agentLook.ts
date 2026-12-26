@@ -7,6 +7,7 @@ import type { Sounds } from './sounds.ts'
 import { breathe } from '../breathe.ts'
 import { Backdrops } from './backdrops.ts'
 import { Scenes } from '../scenes/scenes.ts'
+import { apart } from '../scenes/steer.ts'
 import type { Stopped } from './agentScenes.ts'
 import type { Found, Stood } from './checking.ts'
 import { laidOn } from './captions.ts'
@@ -160,7 +161,9 @@ export class Looker {
       const region = regionAt(film, times[0])
       const aspect = region.width / region.height
       // One after another in time: to go back she would have to be moved up to there again. The moments of a try stand side by side.
-      const films = tries ?? [film]
+      const films: Film[] = []
+      // She alone, or her face, is looked for where she stands: neither as the shot there sees her, nor as a scene does.
+      for (const each of tries ?? [film]) films.push(view === 'whole' ? await scenes.steered(each) : apart(each, false))
       const shown = times.flatMap((time, at) => films.map((film, index) => ({ film, time, cell: index * times.length + at, mark: tries ? `${index + 1} · ` : '' })))
       const across = tries ? times.length * acrossOf(tries.length, aspect * times.length) : acrossOf(shown.length, aspect)
       const down = Math.ceil(shown.length / across)
@@ -187,7 +190,6 @@ export class Looker {
       const moments: Told[] = []
       const stopped: Stopped[] = []
       let part: CanvasRenderingContext2D | undefined
-      // She alone, or her face, is looked for where she stands: not as the shot there sees her.
       for (const { film: wanted, time, cell: index, mark } of shown) {
         const seen = view === 'whole' ? wanted : { ...wanted, segments: wanted.segments.filter(({ row }) => row !== 'camera') }
         for (const { run: own, high } of run ? castFor(seen, run, time, whole.height) : []) {

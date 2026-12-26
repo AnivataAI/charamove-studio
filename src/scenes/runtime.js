@@ -62,7 +62,7 @@ function closeOff() {
 
 /** What the language itself does, held on to: a scene cannot put anything of its own under what is done here. */
 const { apply } = Reflect
-const HELD = [Object, Function, Array, String, Number, Boolean, Symbol, RegExp, Map, Set, WeakMap, WeakSet, Uint8Array, MessagePort, Math, JSON, Reflect]
+const HELD = [Object, Function, Array, String, Number, Boolean, Symbol, RegExp, Map, Set, WeakMap, WeakSet, Uint8Array, Float32Array, MessagePort, Math, JSON, Reflect]
 function holdOn() {
   const kinds = [...HELD, self.WebGL2RenderingContext, self.WebGLRenderingContext].filter(kind => kind)
   for (const kind of kinds) for (const each of [kind, kind === Object ? null : kind.prototype]) if (each) Object.freeze(each)
@@ -693,7 +693,7 @@ const answer = ({ id, ...ask }) => {
     const tell = (what, pass = []) => post({ id, ...what, said: said.splice(0) }, pass)
     try {
       const began = clock()
-      if (ask.load) return tell({ loaded: await load(ask.load, ask.uses), captions: of.module.captions !== false, camera: of.module.camera !== undefined })
+      if (ask.load) return tell({ loaded: await load(ask.load, ask.uses), captions: of.module.captions !== false, camera: of.module.camera !== undefined, draws: of.module.draw !== undefined })
       if (ask.tune) return tell({ tuned: of.tune(ask.tune) ?? true })
       if (ask.camera) {
         const way = of.way(ask.camera)

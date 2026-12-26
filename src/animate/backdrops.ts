@@ -186,7 +186,7 @@ export class Backdrops {
   private readonly reels = new Map<string, { moving: Moving, reel: Reel }>()
 
   /** `onLost` is told of a video that can be read no more. */
-  constructor(private readonly pictures: Pictures, private readonly videos: Videos, private readonly onLost: (media: string, moving: Moving) => void, /** Those drawn by code, behind her and before her. */ readonly scenes: Pick<Scenes, 'ask' | 'any' | 'ready' | 'says' | 'still' | 'work' | 'dispose'> | null = null) {}
+  constructor(private readonly pictures: Pictures, private readonly videos: Videos, private readonly onLost: (media: string, moving: Moving) => void, /** Those drawn by code, behind her and before her. */ readonly scenes: Pick<Scenes, 'ask' | 'any' | 'ready' | 'says' | 'steered' | 'still' | 'work' | 'dispose'> | null = null) {}
 
   /** What there is of `segment` now, `of` that side of a cut where it is on that by itself: of a video, what `ask` or `ready` last had shown. */
   still(segment: Segment, of?: Of): Still | null {
@@ -199,6 +199,11 @@ export class Backdrops {
   /** Whether a scene shows what is said at `time` itself: the captions stay away. */
   says(film: Film, time: number): boolean {
     return this.scenes?.says(film, time) ?? false
+  }
+
+  /** `film` once it is known where its scenes take the camera, to be drawn from its beginning. */
+  async steered(film: Film): Promise<Film> {
+    return await this.scenes?.steered(film) ?? film
   }
 
   /** Whether there is something of all that is seen at `time`, be it of another moment. */

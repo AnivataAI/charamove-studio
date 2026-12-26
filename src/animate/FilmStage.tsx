@@ -183,7 +183,10 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
     const shot = run && !read ? shotAt(film, bench.time) : null
     if (run && !read && chosen?.row === 'camera' && chosen.id !== shot?.id) return bench.seek(seenAt(chosen))
     const base = shot && aimOf(film, run!, shot)
-    const aimed = base && base.width < film.frame.width * 0.98 ? { shot, run: run!, less: pullOf(film, run!, shot, view) } : null
+    /** What is seen as the shot has it, and how much of that where a scene takes the camera nearer. */
+    const plain = shotViewAt(film, bench.time, run ?? null)
+    const pull = base && pullOf(film, run!, shot, plain)
+    const aimed = pull && base.width < film.frame.width * 0.98 ? { shot, run: run!, less: { x: pull.x * view.width / plain.width, y: pull.y * view.height / plain.height } } : null
     /** How much of the frame is seen: she is as much slower under the pointer. */
     const less = view.width / film.frame.width
     /** At the film's end, what is there last is seen. */

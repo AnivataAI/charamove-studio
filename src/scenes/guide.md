@@ -68,7 +68,7 @@ All these times are the scene's own, as `time` is.
 
 ## Moving the camera
 
-`camera(f)` gives where the picture is looked at from, on top of the shots and all the while the scene is on, on either row: { x, y, zoom }, each optional. `x`, `y`: aside and down, in shares of what is seen, within 0.3; `zoom`: so many times nearer than the shot, 0.5 to 3, never farther than the whole picture. It moves the backdrop and the figures; `front` scenes and words stay.
+`camera(f)` gives where the picture is looked at from, on top of the shots and all the while the scene is on: { x, y, zoom }, each optional. `x`, `y`: aside and down, in shares of what is seen, within 0.3; `zoom`: so many times nearer than the shot, 0.5 to 3, never farther than the whole picture. It moves the backdrop and the figures; `front` scenes and words stay. A scene with `camera` and no `draw` goes on `front`: on `backdrop` it would take the place of the backdrop.
 ```js
 export function camera({ beat, noise, time }) { return { x: (noise(time * .4) - .5) * .02, zoom: 1 + beat.pulse * .03 } }
 ```

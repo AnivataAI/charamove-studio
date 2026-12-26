@@ -91,6 +91,8 @@ export async function exportFilm({ host, film, as, run, backdrops, sounds, dir, 
       one.setFilm(own)
       await one.shade(own)
     }
+    // Where scenes take the camera is known first: how large all is drawn goes by it.
+    film = await backdrops.steered(film)
     await letteringFor(film)
     const check = () => {
       if (signal.aborted) throw new ExportFailed('stopped')
