@@ -693,7 +693,7 @@ test('an AI has one of them stand elsewhere for one time they are seen', async (
 })
 
 test('an AI says in one word how one comes on screen and goes off it', async () => {
-  const { did, bench } = await studio()
+  const { did, failed, bench } = await studio()
   const begun = await did('open_project', { new: 'One', figure: 'mira' })
   const first = () => { const { enter, leave, fadeIn, fadeOut } = bench.film!.segments.find(({ row }) => row === 'show')!; return [enter, leave, fadeIn, fadeOut] }
   const set = (base_rev: string, set: object) => did('edit_timeline', { base_rev, label: 'x', steps: [{ do: 'change', id: 'show-c1', set }] })
@@ -706,6 +706,7 @@ test('an AI says in one word how one comes on screen and goes off it', async () 
   assert.deepEqual(first(), [undefined, undefined, undefined, undefined])
   await did('edit_timeline', { base_rev: none.rev, label: 'x', steps: [{ do: 'add', segment: { row: 'show', kind: 'on', start: 5, duration: 2, enter: 'right', fadeIn: 1 } }] })
   assert.deepEqual([bench.film!.segments.at(-1)!.enter, bench.film!.segments.at(-1)!.fadeIn], ['right', 1])
+  assert.match(String((await failed('edit_timeline', { base_rev: (await did('get_project')).rev, label: 'x', steps: [{ do: 'add', segment: { ...nod, enter: 'cut', fadeIn: 0.5 } }] })).how), /enter/)
 })
 
 test('what an AI does for the first is hers, whomever the user works on', async () => {

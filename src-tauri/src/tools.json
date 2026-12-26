@@ -375,7 +375,7 @@
                     "side": { "enum": ["L", "R", "both"], "description": "gesture: which hand; both when left out." },
                     "peak": { "type": "number", "description": "Of a nod: when it is lowest, seconds from its start. Nothing else has one." },
                     "fadeIn": { "type": "number", "minimum": 0, "maximum": 10, "description": "How long it takes to come. camera: passes over from the last shot in so long, 0.6 to 1.2 as usual; without it, a cut, best to one much nearer or farther." },
-                    "enter": { "enum": ["cut", "fade", "left", "right", "below", "above", "pop"], "description": "show: how they come. cut: at once, as usual. fade. left, right, below, above: from beyond that edge of what is seen, to where they stand; head and body go with it. pop: growing from their foot. It takes fadeIn, or as long as is usual for it (0.45 to 0.75) where that is left out. above is for one seen from head to foot: the cut of one cut off at the waist would show." },
+                    "enter": { "enum": ["cut", "fade", "left", "right", "below", "above", "pop"], "description": "show: how they come. cut: at once, as usual. fade. left, right, below, above: from beyond that edge of what is seen, to where they stand; head and body go with it. pop: growing from their foot. It takes fadeIn, or as long as is usual for it (0.35 to 0.75) where that is left out. above is for one seen from head to foot: the cut of one cut off at the waist would show." },
                     "leave": { "enum": ["cut", "fade", "left", "right", "below", "above", "pop"], "description": "show: how they go, likewise, in fadeOut: to beyond that edge; pop shrinks." },
                     "stand": {
                       "type": "object",

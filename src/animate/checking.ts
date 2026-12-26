@@ -11,7 +11,7 @@ import type { Film, Part, Segment } from './document.ts'
 import { carriedAt, comingOf, enlarged, faceIn, placeOf, shotsOf, SOFT, viewAt } from './camera.ts'
 import { seenOf, standing, wholeFilm } from './cast.ts'
 import { endOf } from './document.ts'
-import { carried } from './entrances.ts'
+import { carried, stays } from './entrances.ts'
 import { nearest, pulseOf } from './pulse.ts'
 import { NOD_PEAK } from './sample.ts'
 
@@ -56,6 +56,8 @@ export function jumps(film: Film, stood: readonly Stood[]): Found[] {
   for (const [part, names, most] of MOVED) {
     for (let index = 1; index < stood.length; index += 1) {
       const [before, now] = [stood[index - 1], stood[index]]
+      // Nobody sees her go from how she went off to how she comes again.
+      if (!stays(film, before.time, now.time)) continue
       const fast = Math.hypot(...names.map(name => valueOf(now, name) - valueOf(before, name))) / (now.time - before.time)
       if (fast <= most) continue
       const last = found.at(-1)

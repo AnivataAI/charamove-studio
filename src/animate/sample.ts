@@ -384,7 +384,7 @@ function laid(own: Values, wanted: Values, under: Values, share: number): void {
 const SWAYS = [['headYaw', 0.1, 0.42, 0], ['headYaw', 0.04, 1.13, 0], ['headPitch', 0.07, 0.31, 1.7], ['headRoll', 0.1, 0.23, 0.5], ['bodyLean', 0.14, 0.19, 2.1]] as const
 
 /** What she is set to at `time` of `film`. `faces`: hers. */
-export function momentOf(film: Film, time: number, faces: Faces = USUAL): Moment {
+export function momentOf(film: Film, time: number, faces: Faces = USUAL, /** With how they come on screen and go off it. */ passes = true): Moment {
   if (film.action?.lines) {
     // What the line does as an action of its own; she is at rest between two. Her breath goes on, or it would jump there.
     const line = lineAt(film, time)
@@ -459,7 +459,7 @@ export function momentOf(film: Film, time: number, faces: Faces = USUAL): Moment
     }
   }
   // How they come on screen, or go off it, goes with all they do.
-  for (const [name, by] of Object.entries(swung(film, time) ?? {}) as [keyof Values, number][]) values[name] = bounded(values[name]! + by)
+  if (passes) for (const [name, by] of Object.entries(swung(film, time) ?? {}) as [keyof Values, number][]) values[name] = bounded(values[name]! + by)
   const head = withinReach({ headYaw: bounded(values.headYaw!), headPitch: bounded(values.headPitch!) })
   const light = lanes.parts.light.findLast(({ start }) => start <= time)
   return {

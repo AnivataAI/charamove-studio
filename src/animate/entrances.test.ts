@@ -3,9 +3,10 @@ import type { Asked, Step } from './commands.ts'
 import type { Film, Segment, Way } from './document.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { placeOf } from './camera.ts'
+import { placeOf, viewAt } from './camera.ts'
 import { filmOf, seenOf } from './cast.ts'
 import { changedFrom } from './changes.ts'
+import { jumps } from './checking.ts'
 import { done, Refused } from './commands.ts'
 import { newFilm, readFilm, WAYS } from './document.ts'
 import { carried, onWay, PASSAGES, passageOf, passing, swung } from './entrances.ts'
@@ -111,4 +112,55 @@ test('of several only the one who comes is moved, and drawn anew', () => {
 test('a film made longer keeps who was there to its end, but not where they come again', () => {
   const ends = (more: readonly Step[]) => made([{ do: 'film', set: { seconds: 24 } }, ...more], made([show({ start: 14 })])).segments.map(({ start, duration }) => start + duration)
   assert.deepEqual([ends([]), ends([show({ start: 20, duration: 4 })])], [[24], [20, 24]])
+})
+
+/** How the body and head go in `film`, looked at `each` seconds. */
+const stood = (film: Film, each = 1 / 30) => Array.from({ length: Math.round(film.seconds / each) }, (_, index) => ({ time: index * each, driver: momentOf(film, index * each).driver as unknown as Record<string, unknown> }))
+
+test('split, they come and go as before: once, and without a start', () => {
+  const of = made([show({ enter: 'left', leave: 'right' })])
+  for (const at of [2.75, 2.9, 4, 7.3]) {
+    const two = made([{ do: 'split', id: of.segments[0].id, at }], of)
+    assert.equal(two.segments.length, 2)
+    for (let time = 0; time < 10; time += 0.05) assert.deepEqual(swung(two, time), swung(of, time), `split at ${at}, at ${time}`)
+  }
+})
+
+test('where nobody sees them they go from how they went to how they will come', () => {
+  for (const gap of [0, 0.02, 0.2, 3]) {
+    const of = made([show({ enter: 'left', leave: 'left' }), show({ start: 8 + gap, enter: 'right', leave: 'pop' })])
+    assert.deepEqual(jumps(of, stood(of)), [], `${gap} s between`)
+    assert.deepEqual(swung(of, 19.9), null)
+  }
+  // What she does by herself is still told of.
+  const jump = done(made([show({ enter: 'left' })]), [{ do: 'add', segment: { row: 'her', part: 'head', kind: 'turn-left', start: 5, duration: 1, fadeIn: 0.02, fadeOut: 0.5, amount: 1 } }], 'hand')
+  assert.equal(jumps(jump, stood(jump)).length, 1)
+})
+
+test('a near shot does not go after how they come and go', () => {
+  const near = { ...her, face: { x: 200, y: 100, width: 200, height: 200 }, leans: { bodyLean: [{ x: -900, y: 0 }, { x: 900, y: 0 }] } } as unknown as Drawn
+  const shot: Step = { do: 'add', segment: { row: 'camera', kind: 'close', start: 0, duration: 20 } }
+  const [plain, comes] = [made([show(), shot]), made([show({ enter: 'left', leave: 'left' }), shot])]
+  for (const time of [1, 2.2, 5, 7.8, 15]) assert.deepEqual(viewAt(comes, time, near), viewAt(plain, time, near))
+})
+
+test('since when they move otherwise is never told too late', () => {
+  const ways = ['left', 'above', 'pop', undefined] as const
+  let seed = 7
+  const some = (most: number) => (seed = (seed * 48271) % 2147483647) / 2147483647 * most
+  for (let round = 0; round < 60; round += 1) {
+    const visits = Array.from({ length: 3 }, (_, index) => show({ start: Math.round((index * 6 + some(2)) * 10) / 10, duration: Math.round((1 + some(3)) * 10) / 10, enter: ways[Math.floor(some(4))], leave: ways[Math.floor(some(4))] }))
+    const all = made(visits)
+    const { id } = all.segments[Math.floor(some(3))]
+    const less = made([round % 2 ? { do: 'remove', id } : { do: 'change', id, set: { duration: 5.5 + some(0.3) } }], all)
+    const from = Math.min(changedFrom(all, less), changedFrom(less, all))
+    for (let time = 0; time < from; time += 0.05) assert.deepEqual(momentOf(less, time).driver, momentOf(all, time).driver, `round ${round}, at ${time}, told since ${from}`)
+  }
+})
+
+test('who was there to the end of a film goes at its end when it is made shorter', () => {
+  const of = made([show({ duration: 18, leave: 'left' })])
+  const [visit] = made([{ do: 'film', set: { seconds: 6 } }], of).segments
+  assert.deepEqual([visit.duration, visit.leave], [4, 'left'])
+  assert.equal(made([{ do: 'film', set: { seconds: 2 } }], of).segments[0].duration, 18)
 })

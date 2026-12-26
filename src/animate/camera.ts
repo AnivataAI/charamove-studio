@@ -66,7 +66,7 @@ export function faceIn(film: Pick<Film, 'frame' | 'stand'>, { size, face }: Draw
   return { x: place.x + face.x * scale, y: place.y + face.y * scale, width: face.width * scale, height: face.height * scale }
 }
 
-/** How she leans is worked out so often (s), and once; between it goes straight. */
+/** How she leans is worked out so often (s), and once; between it goes straight. No shot goes after how she comes on screen, or off it. */
 const EACH = 0.05
 const leant = new WeakMap<Film, Map<number, readonly number[]>>()
 function leanAt(film: Film, time: number): readonly number[] {
@@ -76,7 +76,7 @@ function leanAt(film: Film, time: number): readonly number[] {
   const [a, b] = [Math.floor(at), Math.floor(at) + 1].map((index) => {
     let values = known.get(index)
     if (!values) {
-      const { driver } = momentOf(film, index * EACH)
+      const { driver } = momentOf(film, index * EACH, undefined, false)
       known.set(index, values = LEANS.map(name => driver[name] ?? 0))
     }
     return values

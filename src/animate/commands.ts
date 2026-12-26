@@ -260,7 +260,8 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
   segments = segments.filter(segment => segment !== null)
   // So does whoever is seen until its end, unless they are seen again after it.
   const goesOn = (segment: Segment) => Math.abs(endOf(segment) - film.seconds) < 0.002 && !segments.some(other => other?.row === 'show' && other.who === segment.who && other.start > segment.start)
-  if (next.seconds > film.seconds) segments = segments.map(segment => (segment?.row === 'show' && goesOn(segment) ? { ...segment, duration: tidy(next.seconds - segment.start) } : segment))
+  // As with a longer film, so with a shorter one: how they go is at its end.
+  if (next.seconds !== film.seconds) segments = segments.map(segment => (segment?.row === 'show' && goesOn(segment) && next.seconds - segment.start >= SHORTEST ? { ...segment, duration: tidy(next.seconds - segment.start) } : segment))
   // So does the backdrop, unless these say how long it is or another is put after it.
   const end = film.seconds - 0.002
   if (next.seconds > film.seconds && !segments.some(segment => segment?.row === 'backdrop' && segment.start > end)) {

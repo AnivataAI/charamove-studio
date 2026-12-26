@@ -4,7 +4,7 @@
 
 import type { Box, Drawn } from './camera.ts'
 import type { Film, Segment, Way } from './document.ts'
-import { ofWhom, visitBy } from './cast.ts'
+import { ofWhom, showsOf, visitBy } from './cast.ts'
 import { endOf } from './document.ts'
 
 /** How long each takes where it is not said, seconds: to come, and to go. */
@@ -99,51 +99,86 @@ const soft = (value: number) => {
 const swell = (value: number) => (value > 0 && value < 1 ? Math.sin(Math.PI * value) ** 2 : 0)
 
 export type Swing = Partial<Record<'headYaw' | 'headPitch' | 'headRoll' | 'bodyLean' | 'bodyLift', number>>
-/** Before they are seen they are as they will come in; so long (s) before they go they turn to it. */
+/** Before they are seen they turn to how they come in for so long (s), and are at rest so long after they are gone; so long before they go they turn to it. */
 const READY = 0.5
+const RESTS = 0.5
 const TURNS = 0.3
 /** As fast as this (s) they swing as far as they do; slower, less. */
 const QUICK = 0.8
+
+/** A while one is on screen: the times they are seen that follow at once, without coming or going between, are one. */
+interface Stay { start: number, end: number, enter?: Way, leave?: Way, into: number, out: number }
+const known = new WeakMap<Film, Stay[]>()
+function staysOf(film: Film): Stay[] {
+  let stays = known.get(film)
+  if (stays) return stays
+  stays = []
+  for (const visit of film.action ? [] : showsOf(film, ofWhom(film))) {
+    const last = stays.at(-1)
+    const [into, out] = lengths(visit)
+    if (last && last.out === 0 && into === 0 && visit.start - last.end < 0.002) Object.assign(last, { end: endOf(visit), leave: visit.leave, out })
+    else stays.push({ start: visit.start, end: endOf(visit), enter: visit.enter, leave: visit.leave, into, out })
+  }
+  known.set(film, stays)
+  return stays
+}
+/** Whether what moves otherwise at `to` than at `from` is seen to: on screen at both, and all the time between. */
+export function stays(film: Film, from: number, to: number): boolean {
+  const all = staysOf(film)
+  return all.length === 0 || all.some(({ start, end }) => start <= from + 0.0005 && to < end - 0.0005)
+}
+
 /** What the way they come or go does to their body and head at `time`, added to all else. */
 export function swung(film: Film, time: number): Swing | null {
-  if (film.action) return null
-  const visit = visitBy(film, ofWhom(film), time)
-  if (!visit || !(visit.enter || visit.leave)) return null
-  const [into, out] = lengths(visit)
+  const all = staysOf(film)
+  let swing: Swing | null = null
+  for (const [index, stay] of all.entries()) {
+    if (!(stay.enter && stay.into > 0) && !(stay.leave && stay.out > 0)) continue
+    // While they are not seen they go from how they went to how they will come.
+    const [ready, rests] = [Math.min(READY, stay.start - (all[index - 1]?.end ?? -Infinity)), Math.min(RESTS, (all[index + 1]?.start ?? Infinity) - stay.end)]
+    const [before, after] = [stay.start - time, time - stay.end + 0.0005]
+    const share = before > 0.0005 ? (ready > 0.002 ? soft(1 - before / ready) : 0) : after >= 0 ? (rests > 0.002 ? 1 - soft(after / rests) : 0) : 1
+    if (!(share > 0)) continue
+    swing ??= {}
+    for (const [name, value] of Object.entries(during(stay, Math.max(stay.start, Math.min(stay.end, time)))) as [keyof Swing, number][]) swing[name] = (swing[name] ?? 0) + value * share
+  }
+  return swing
+}
+
+function during({ start, end, enter, leave, into, out }: Stay, time: number): Swing {
   const swing: Swing = {}
   const add = (more: Swing) => { for (const [name, value] of Object.entries(more) as [keyof Swing, number][]) swing[name] = (swing[name] ?? 0) + value }
-  const since = time - visit.start
-  if (visit.enter && into > 0) {
+  const since = time - start
+  if (enter && into > 0) {
     const at = since / into
     /** How fast they still go; and past it, that they stop. */
-    const going = since < 0 ? soft(1 + since / READY) : Math.max(0, 1 - at) ** 2
+    const going = Math.max(0, 1 - at) ** 2
     const stops = swell((since - 0.6 * into) / (0.4 * into + 0.55))
     const much = Math.max(0.4, Math.min(1, QUICK / into))
-    if (visit.enter === 'left' || visit.enter === 'right') {
-      const to = visit.enter === 'left' ? 1 : -1
-      const faces = since < 0 ? going : 1 - soft((at - 0.4) / 0.6)
-      add({ headYaw: to * 0.55 * faces, bodyLean: to * much * (0.45 * stops - 0.9 * going), headRoll: to * much * (0.28 * stops - 0.5 * going) })
-    } else if (visit.enter === 'above') {
+    if (enter === 'left' || enter === 'right') {
+      const to = enter === 'left' ? 1 : -1
+      add({ headYaw: to * 0.55 * (1 - soft((at - 0.4) / 0.6)), bodyLean: to * much * (0.45 * stops - 0.9 * going), headRoll: to * much * (0.28 * stops - 0.5 * going) })
+    } else if (enter === 'above') {
       const lands = swell((since - FALLS * into) / (0.28 * into + 0.35))
-      const falls = since < 0 ? going : 1 - soft((at - FALLS + 0.15) / 0.3)
+      const falls = 1 - soft((at - FALLS + 0.15) / 0.3)
       add({ bodyLift: 0.3 * falls - 0.6 * lands, headPitch: 0.25 * falls - 0.5 * lands })
     } else {
-      const far = visit.enter === 'pop' ? 0.6 : 1
+      const far = enter === 'pop' ? 0.6 : 1
       add({ bodyLift: far * much * (0.55 * stops - 0.7 * going), headPitch: far * much * (0.25 * stops - 0.45 * going) })
     }
   }
-  if (visit.leave && out > 0) {
-    const goes = time - endOf(visit) + out
+  if (leave && out > 0) {
+    const goes = time - end + out
     /** They turn to it, then are gone faster and faster. */
     const turns = soft((goes + TURNS) / (TURNS + 0.2 * out))
     const going = Math.max(0, Math.min(1, goes / out)) ** 2
     const much = Math.max(0.4, Math.min(1, QUICK / out))
-    if (visit.leave === 'left' || visit.leave === 'right') {
-      const to = visit.leave === 'left' ? -1 : 1
+    if (leave === 'left' || leave === 'right') {
+      const to = leave === 'left' ? -1 : 1
       add({ headYaw: to * 0.6 * turns, bodyLean: to * much * (0.4 * turns - 1.1 * going), headRoll: to * much * (0.15 * turns - 0.5 * going) })
     } else {
       // Down they duck, and to go up too, before they are off.
-      add(visit.leave === 'above' ? { bodyLift: 1.1 * going - 0.5 * turns, headPitch: 0.6 * going - 0.35 * turns } : { bodyLift: -0.5 * turns, headPitch: -0.35 * turns })
+      add(leave === 'above' ? { bodyLift: 1.1 * going - 0.5 * turns, headPitch: 0.6 * going - 0.35 * turns } : { bodyLift: -0.5 * turns, headPitch: -0.35 * turns })
     }
   }
   return swing

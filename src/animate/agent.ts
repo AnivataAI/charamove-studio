@@ -926,17 +926,17 @@ function stepOf(step: AskedStep, index: number, film: Film, canvas: Size = film.
       const who = whoOf(id)
       const amount = segment.row === 'her' && segment.amount === undefined && segment.part && segment.kind ? { amount: usual(segment.part, segment.kind, 0).amount } : {}
       const mouth = String(segment.mouth) === 'voice' ? { mouth: undefined } : {}
-      return { do: 'add', segment: { ...still(ways(plain as Segment)), ...(who === undefined ? {} : { who }), ...amount, ...mouth, ...(stand && Object.keys(stand).length > 0 ? { stand: { ...(otherOf(film, who) ?? film).stand, ...stand } } : {}), locked: segment.locked ?? true } }
+      return { do: 'add', segment: { ...still(ways(plain as Segment, segment.row)), ...(who === undefined ? {} : { who }), ...amount, ...mouth, ...(stand && Object.keys(stand).length > 0 ? { stand: { ...(otherOf(film, who) ?? film).stand, ...stand } } : {}), locked: segment.locked ?? true } }
     }
     case 'change': {
       const id = need(step.id, 'id')
-      const set = still(ways(only(need(step.set, 'set'), ['move', 'zoom', 'x', 'y', 'part', 'kind', 'start', 'duration', 'amount', 'side', 'peak', 'fadeIn', 'fadeOut', 'ease', 'curve', 'repeat', 'then', 'locked', 'media', 'mouth', 'into', 'gain', 'text', 'under', 'strong', 'take', 'layout', 'who', 'stand', 'enter', 'leave'], index)))
+      // One who is seen all along has no segment of it yet.
+      const was = lined(film).segments.find(segment => segment.id === id)
+      const set = still(ways(only(need(step.set, 'set'), ['move', 'zoom', 'x', 'y', 'part', 'kind', 'start', 'duration', 'amount', 'side', 'peak', 'fadeIn', 'fadeOut', 'ease', 'curve', 'repeat', 'then', 'locked', 'media', 'mouth', 'into', 'gain', 'text', 'under', 'strong', 'take', 'layout', 'who', 'stand', 'enter', 'leave'], index), was?.row))
       if ('who' in set) Object.assign(set, { who: whoOf(set.who) })
       if (String(set.layout) === '') Object.assign(set, { layout: undefined })
       if (set.take === 0) Object.assign(set, { take: undefined })
       if (String(set.mouth) === 'voice') Object.assign(set, { mouth: undefined })
-      // One who is seen all along has no segment of it yet.
-      const was = lined(film).segments.find(segment => segment.id === id)
       if (set.stand && Object.keys(set.stand).length > 0) Object.assign(set, { stand: { ...(was?.stand ?? (otherOf(film, 'who' in set ? set.who : was?.who) ?? film).stand), ...(set.stand as Partial<Film['stand']>) } })
       else if ('stand' in set) Object.assign(set, { stand: undefined })
       // What it was aimed at aside was aside of the other kind.
@@ -1040,7 +1040,8 @@ function stepsOf(steps: readonly AskedStep[], film: Film, canvas: Size | undefin
 }
 
 /** How one comes and goes, said by one word: at once, fading, or some way; as long as is usual for it, where that is not said. */
-function ways<T extends object>(set: T): T {
+function ways<T extends object>(set: T, row: string | undefined): T {
+  if (row !== 'show') return set
   let next = set
   for (const [name, long, out] of [['enter', 'fadeIn', false], ['leave', 'fadeOut', true]] as const) {
     const { [name]: way, [long]: takes } = set as Record<string, unknown>

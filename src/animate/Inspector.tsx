@@ -249,6 +249,8 @@ function Chosen({ bench, state, film, segment, act, onChoose, onError }: { bench
   const play = (out: boolean) => {
     const now = bench.view?.segments.find(({ id }) => id === segment.id)
     if (!now || state.playing || passageOf(now, out) === 'cut') return
+    // What is past the film's end is never seen.
+    if (out ? endOf(now) > film.seconds + 0.002 : now.start >= film.seconds) return
     bench.seek(out ? Math.max(0, endOf(now) - now.fadeOut! - 0.5) : now.start)
     bench.play(Math.min(film.seconds, out ? endOf(now) + 0.2 : now.start + now.fadeIn! + 0.7)).catch(onError)
   }
@@ -404,10 +406,10 @@ function Passing({ visit, out, cut, onChange, onPlay }: { visit: Segment, out: b
   const name = out ? 'leave' : 'enter'
   const long = out ? 'fadeOut' : 'fadeIn'
   return (
-    <Field name={words[name]} aside={way !== 'cut' && <span className="plays"><Link onClick={onPlay}>{words.playPassage}</Link></span>}>
+    <Field name={words[name]} aside={way !== 'cut' && <span className="plays"><Link name={words.playNamed(words[name])} onClick={onPlay}>{words.playPassage}</Link></span>}>
       <div className="moves" role="toolbar" aria-label={words[name]}>
         {PASSAGES.filter(each => each !== 'above' || each === way || !cut).map((each: Passage) => (
-          <button key={each} type="button" aria-pressed={each === way} onClick={() => onChange(passing(each, out), name)}><MoveIcon part={undefined} kind={`${name}-${each}`} size={20} /><em>{words.passages[each]}</em></button>
+          <button key={each} type="button" aria-pressed={each === way} onClick={() => onChange(passing(each, out), name)}><MoveIcon part={undefined} kind={`${name}-${each}`} size={20} /><em>{words.passages[out && each === 'fade' ? 'fadeOut' : each]}</em></button>
         ))}
       </div>
       {way !== 'cut' && <Seconds name={words.shotTakes} value={visit[long]!} min={0.1} max={Math.min(10, visit.duration)} onChange={value => onChange({ [long]: value }, long)} />}

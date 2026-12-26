@@ -477,7 +477,7 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
                       menuAt(event, menuOf({ segment }), event.currentTarget)
                     }}
                   >
-                    {segment.row === 'show' && [segment.fadeIn, segment.fadeOut].map((long, out) => long && <i key={out} className={out ? 'goes' : 'comes'} aria-hidden style={{ width: Math.min(long, segment.duration) * scale }} />)}
+                    {segment.row === 'show' && [segment.fadeIn, segment.fadeOut].map((long, out) => long! > 0 && <i key={out} className={out ? 'goes' : 'comes'} aria-hidden style={{ width: Math.min(long!, segment.duration) * scale }} />)}
                     {segment.kind === 'video' && <Rounds long={film.media[segment.media!]?.seconds} segment={segment} scale={scale} from={from} to={to} />}
                     {segment.row === 'sound' && <Wave sound={bench.sounds.get(segment.media!)} segment={segment} scale={scale} from={from} to={to} />}
                     {segment.row === 'show' ? segment.duration * scale > 18 && <Shown segment={segment} wide={segment.duration * scale} /> : segment.duration * scale > 18 && <em>{segment.row === 'camera' ? <ShotIcon kind={segment.kind} size={13} /> : segment.part && <MoveIcon part={segment.part} kind={segment.kind} size={13} />}{((!segment.part && segment.row !== 'camera') || segment.duration * scale > roomOf(titleOf(film, segment))) && <span>{titleOf(film, segment)}</span>}</em>}
@@ -577,7 +577,7 @@ function titleOf(film: Film, segment: Segment): string {
   if (segment.row === 'camera') return shotOf(film, segment)
   if (segment.row === 'show') {
     const [enter, leave] = [passageOf(segment, false), passageOf(segment, true)]
-    return [words.rows.show, ...(enter === 'cut' ? [] : [`${words.enter} ${words.passages[enter]}`]), ...(leave === 'cut' ? [] : [`${words.leave} ${words.passages[leave]}`])].join(' · ')
+    return [words.rows.show, ...(enter === 'cut' ? [] : [`${words.enter} ${words.passages[enter]}`]), ...(leave === 'cut' ? [] : [`${words.leave} ${words.passages[leave === 'fade' ? 'fadeOut' : leave]}`])].join(' · ')
   }
   if (segment.part === 'light' && segment.kind !== 'wind') return copy.lights[segment.kind as keyof typeof copy.lights] ?? segment.kind
   const name = kindName(segment.kind, segment.part)
