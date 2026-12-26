@@ -157,6 +157,7 @@ function Menu({ menu }: { menu: Opened }) {
                   item.run()
                 }}
               >
+                {item.mark && <span className="mark">{item.mark}</span>}
                 <span>{item.name}</span>
                 {item.command && <Caps command={item.command} />}
               </button>

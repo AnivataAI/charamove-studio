@@ -73,7 +73,7 @@ function leaveField(pressed: Element) {
 
 interface Message { text: string, bad?: boolean, good?: boolean }
 
-export function AnimationWorkspace({ host, desk, figureDesk, known, shown, covered, switcher, agents, onConnect, onSettings, onReady, onShow }: {
+export function AnimationWorkspace({ host, desk, figureDesk, known, shown, covered, switcher, agents, onConnect, onSettings, onReady, onShow, onFigures }: {
   host: StudioHost
   desk: AgentDesk
   /** Where an AI finds the figure that is open in the other workspace. */
@@ -92,6 +92,8 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
   onReady: () => void
   /** Has this workspace shown. */
   onShow: () => void
+  /** Has the other one shown, where figures are opened. */
+  onFigures: () => void
 }) {
   const [messages, setMessages] = useState<Message[]>([])
   /** The segments that are chosen, by id. */
@@ -377,8 +379,10 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
   const characters: Characters | null = wanted || film?.action || (!film && kind !== 'film') ? null : {
     all: state.characters,
     onCharacter: (character, add) => void putReady(() => bench.readyCharacter(character), add),
-    onOpen: add => {
-      open({ title: words.characterFile, filters: [{ name: words.characterFile, extensions: CHARACTER_FILES }] })
+    onOurs: onFigures,
+    onOpen: (kind, add) => {
+      const { name, ending } = MAKERS[kind]
+      open({ title: words.characterFile(name), filters: [{ name: words.characterFile(name), extensions: [ending] }] })
         .then(path => (typeof path === 'string' ? openCharacter(path, add) : undefined)).catch(fail)
     },
     onRemove: ({ hash }) => { bench.removeCharacter(hash).catch(fail) },
@@ -508,7 +512,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
       default: return false
     }
   }
-  useMenuOf([film, shown, state.her === null, state.playing, state.exporting !== null, state.going === null, state.hearing])
+  useMenuOf([film, shown, state.her === null, state.playing, state.exporting !== null, state.going === null, state.hearing, taking])
   /** Has `segments` done by another of them. */
   const toOther = (segments: readonly Segment[]): Items => (segments.length === 0 || !whole ? [] : everyone(whole).filter(each => each !== who).map(to => ({
     name: words.moveTo(callOf(whole, to)),

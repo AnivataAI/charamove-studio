@@ -241,7 +241,10 @@ textarea::-webkit-scrollbar-track { margin-block: 6px; }
 .menu button { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 24px; min-height: 32px; padding: 0 6px 0 10px; border: 0; border-radius: 8px; background: transparent; font-size: 13px; text-align: start; }
 .menu button:focus { background: var(--tint); outline: none; }
 .menu button:active { background: var(--press); }
-.menu button > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 20px; }
+.menu button > span:is(:first-child, .mark + span) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 20px; }
+.menu button:has(> .mark) { justify-content: flex-start; gap: 12px; padding-right: 12px; }
+.menu .mark { flex: none; width: 92px; }
+.menu:has(.mark) { max-width: 400px; }
 .menu hr { flex: none; height: 1px; margin: 6px 10px; border: 0; background: var(--line); }
 
 /* The window. Its two workspaces lie on each other; the one behind is unseen, and as large. */
@@ -628,6 +631,8 @@ textarea::-webkit-scrollbar-track { margin-block: 6px; }
 .terms small { display: block; color: var(--dim); }
 .character-terms { display: flex; flex-direction: column; gap: 8px; margin: 16px 0; }
 .character-terms details p { max-height: 160px; overflow: auto; margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Whose characters can be converted */
+.convertible { display: flex; align-items: center; gap: 10px; margin: 12px 0; font-size: 13px; }
 .characters { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin: 16px 0; max-height: 320px; overflow: auto; }
 .characters .portrait:has(> svg) { display: grid; place-items: center; color: var(--tick); }
 h3:has(+ ul.lost) { margin: 16px 0 0; }
