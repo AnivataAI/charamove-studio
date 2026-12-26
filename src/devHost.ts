@@ -31,6 +31,7 @@ const told = new Map<string, Partial<Figure>>()
 const films = new Map<string, { film: { id: string, name: string, figure?: { package: string } | null, others?: { figure: { package: string } }[], action?: { lines?: unknown } }, changed: number }>()
 const media = new Map<string, ArrayBuffer>()
 const characters = new Map<string, Character>()
+let scenes: { id: string, scene: unknown }[] = []
 const looked = new Map<string, ArrayBuffer>()
 const asked = new Map<number, (answer: AgentAnswer) => void>()
 const gone = new Set<string>()
@@ -160,6 +161,14 @@ export const devHost: StudioHost = {
     if ([...films.values()].some(({ film }) => [film, ...film.others ?? []].some(({ figure }) => figure?.package === hash))) throw new Error('livliv-used')
     characters.delete(hash)
   },
+  keptScenes: async () => scenes,
+  keepScene: async scene => {
+    const id = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(scene))))].map(byte => byte.toString(16).padStart(2, '0')).join('')
+    scenes = [{ id, scene: JSON.parse(JSON.stringify(scene)) }, ...scenes.filter(kept => kept.id !== id)]
+    return id
+  },
+  removeScene: async id => { scenes = scenes.filter(kept => kept.id !== id) },
+  sceneText: async path => (await fetch(path)).text(),
   films: async () => [...films.values()].map(({ film, changed }) => ({ id: film.id, name: film.name, changed, action: film.action !== undefined, lines: film.action?.lines !== undefined })).sort((a, b) => b.changed - a.changed),
   readFilm: async id => JSON.parse(JSON.stringify(films.get(id)?.film)),
   writeFilm: async film => { films.set(film.id, { film: JSON.parse(JSON.stringify(film)), changed: Date.now() }) },

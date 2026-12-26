@@ -39,8 +39,8 @@ export interface Around {
   look?: string
   /** What stands behind them, for what works on the whole picture. */
   stills?: Pick<Backdrops, 'still' | 'says'>
-  /** What works on the picture is only tried: on one that is always the same. */
-  card?: boolean
+  /** What works on the picture is only tried: on one that is always the same; `soft`: on one to look at. */
+  card?: boolean | 'soft'
 }
 
 export interface Kept {
@@ -461,7 +461,7 @@ export class Scenes {
     const { turned } = this
     let there = true
     for (const { segment, of } of around.card ? frontAt(film, time).filter(segment => worksOn(film, segment).length > 0).map(segment => ({ segment, of: undefined })) : this.turns(film, time)) {
-      const give = (across: number, down: number) => (around.card ? cardFor(worksOn(film, segment), across, down) : turned !== this.turned ? null : givenTo(segment, film, time, around.run, around.stills ?? this, clear => this.page(clear, across, down), of))
+      const give = (across: number, down: number) => (around.card ? cardFor(worksOn(film, segment), across, down, around.card === 'soft') : turned !== this.turned ? null : givenTo(segment, film, time, around.run, around.stills ?? this, clear => this.page(clear, across, down), of))
       if (this.of(segment, of).at({ film, segment, scene: film.scenes![segment.scene!], time: of?.at ?? time, around, work: { look, give } })) continue
       there = false
       if (!around.playing) break

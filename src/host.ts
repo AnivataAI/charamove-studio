@@ -233,6 +233,14 @@ export interface StudioHost {
   keepCharacter(character: Character): Promise<void>
   /** Refused while a film kept here has it, or had. */
   removeCharacter(hash: string): Promise<void>
+  /** The scenes kept apart from the films (./scenes/kept.ts), the one kept last first. */
+  keptScenes(): Promise<{ id: string, scene: unknown }[]>
+  /** Keeps one; gives its id, the same for the same. */
+  keepScene(scene: Record<string, unknown>): Promise<string>
+  /** Takes one off the list; its file is put aside. */
+  removeScene(id: string): Promise<void>
+  /** The text of the file at `path`, one a scene comes in. */
+  sceneText(path: string): Promise<string>
   films(): Promise<FilmKept[]>
   /** Film `id` as it was last written; what it was before is kept beside it. */
   readFilm(id: string): Promise<unknown>
@@ -363,6 +371,10 @@ export const desktopHost: StudioHost = {
   characterBytes: hash => invoke('character_bytes', { hash }),
   keepCharacter: character => invoke('keep_character', { character }),
   removeCharacter: hash => invoke('remove_character', { hash }),
+  keptScenes: () => invoke('kept_scenes'),
+  keepScene: scene => invoke('keep_scene', { scene }),
+  removeScene: id => invoke('remove_scene', { id }),
+  sceneText: path => invoke('scene_text', { path }),
   films: () => invoke('films'),
   readFilm: async id => JSON.parse(await invoke<string>('read_film', { id })),
   writeFilm: film => invoke('write_film', { id: film.id, film: JSON.stringify(film) }),

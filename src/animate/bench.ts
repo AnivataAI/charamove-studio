@@ -40,6 +40,7 @@ import { endOf, LONGEST, newFilm, readFilm, SHORTEST, withLook, wrongAction, new
 import { FigureRun } from './figureRun.ts'
 import { FilmStore } from './filmStore.ts'
 import { draft } from './draft.ts'
+import { KeptScenes } from './keptScenes.ts'
 import { Hearing, saidOf } from './hearing.ts'
 import { readFace } from './faceReader.ts'
 import { recordingOf } from './performance.ts'
@@ -183,7 +184,11 @@ export class Bench {
   /** The package that could not be loaded: not tried again at every change. */
   private failed: string | null = null
 
+  /** Those the user keeps to put in any film. */
+  readonly keptScenes: KeptScenes
+
   constructor(readonly host: StudioHost, private readonly onError: (error: unknown) => void) {
+    this.keptScenes = new KeptScenes(host, this)
     this.scenes.onChange = () => this.put({})
   }
 

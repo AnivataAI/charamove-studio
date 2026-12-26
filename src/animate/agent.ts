@@ -295,7 +295,7 @@ export class Agent {
       case 'open_project': return this.open(args, by)
       case 'edit_timeline': return this.edit(args, by)
       case 'write_scene': return this.writeScene(args, by)
-      case 'read_scene': return { data: await this.scenes.read(args as { scene?: string, example?: ReadyScene }, this.bench.state.store, by.id!) }
+      case 'read_scene': return { data: await this.scenes.read(args as { scene?: string, example?: ReadyScene, kept?: string }, this.bench.state.store, by.id!) }
       case 'add_media': return this.addMedia(args, by)
       case 'draft_timeline': return this.fit(args, true, by)
       case 'fit_mouth': return this.fit(args, false, by)

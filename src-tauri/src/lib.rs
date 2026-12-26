@@ -6,6 +6,7 @@ mod awake;
 mod bridge;
 mod chara_file;
 mod characters;
+mod kept_scenes;
 mod library;
 mod mcp;
 mod moved;
@@ -21,6 +22,7 @@ use std::sync::Arc;
 use animations::{Animations, FilmKept, MediaKept};
 use bridge::{Bridge, Present, Tell};
 use characters::Characters;
+use kept_scenes::{Kept, KeptScenes};
 use library::{Figure, KeptImage, LayerPut, LayerTaken, Library, Redrawn, Saved, Taken, Tried, read_picture as picture_at};
 use myriad_figure_edit::EditRecord;
 use painter::{Chosen, Painter};
@@ -463,6 +465,26 @@ async fn remove_character(characters: SharedCharacters<'_>, hash: String) -> Res
     with_characters(characters.inner(), move |characters| characters.remove(&hash)).await
 }
 
+#[tauri::command(async)]
+fn kept_scenes(scenes: tauri::State<'_, KeptScenes>) -> Result<Vec<Kept>, String> {
+    scenes.all()
+}
+
+#[tauri::command(async)]
+fn keep_scene(scenes: tauri::State<'_, KeptScenes>, scene: Value) -> Result<String, String> {
+    scenes.keep(&scene)
+}
+
+#[tauri::command(async)]
+fn remove_scene(scenes: tauri::State<'_, KeptScenes>, id: String) -> Result<(), String> {
+    scenes.remove(&id)
+}
+
+#[tauri::command(async)]
+fn scene_text(path: PathBuf) -> Result<String, String> {
+    kept_scenes::text_of(&path)
+}
+
 /// Keeps a package of the site's here for good, for a film with her as she is now.
 #[tauri::command]
 async fn keep_package(library: Shared<'_>, id: String) -> Result<(), String> {
@@ -621,6 +643,7 @@ pub fn run() {
             let data = app.path().app_data_dir()?;
             app.manage(Arc::new(Animations::open(data.join("library"))?));
             app.manage(Arc::new(Characters::open(data.join("library"))?));
+            app.manage(KeptScenes::open(&data.join("library"))?);
             let handle = app.handle().clone();
             let bridge = Arc::new(Bridge::new(
                 data.join("ai-off"),
@@ -696,6 +719,10 @@ pub fn run() {
             character_bytes,
             keep_character,
             remove_character,
+            kept_scenes,
+            keep_scene,
+            remove_scene,
+            scene_text,
             films,
             read_film,
             write_film,
