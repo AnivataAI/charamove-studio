@@ -1,0 +1,76 @@
+// What a film asks of her (sample.ts), in the words of LivLiv's player: her own ranges, the mouth by how loud and how
+// wide it is, and the faces that were drawn for her whole.
+
+import type { Params } from '@livliv-dev/player/runtime'
+import type { Segment } from '../animate/document.ts'
+import type { Moment } from '../animate/sample.ts'
+import type { Mouth } from '../animate/mouthShapes.ts'
+import { mouthOf } from '../animate/mouthShapes.ts'
+
+/** How open her mouth is for each shape at its fullest, and whether its corners are drawn in (−1) or apart (1). */
+const MOUTHS: Record<Mouth, { open: number, wide: number }> = {
+  a: { open: 0.95, wide: 0 },
+  i: { open: 0.42, wide: 0.9 },
+  u: { open: 0.42, wide: -0.9 },
+  // Half open: drawn wide, as for i, it would hardly be seen to be open.
+  e: { open: 0.45, wide: 0.5 },
+  o: { open: 0.7, wide: -0.8 },
+  closed: { open: 0, wide: 0 },
+  narrow: { open: 0.3, wide: 0.8 },
+}
+/** Below about this her player keeps the mouth shut: what is said softly is still seen to be said. */
+const SEEN = 0.2
+
+/** The faces of a film as LivLiv's characters have them drawn, by the ids that mean the same in all of them. */
+const DRAWN: Record<string, string> = { smile: 'smile', angry: 'angry', sad: 'sad', surprised: 'surprised', blush: 'shy' }
+
+/** From so much on a smile is the drawn one, with its eyes shut; less of it leaves them open, or she would sing a whole song without looking at anyone. */
+const LAUGHS = 0.75
+const SMILES = 0.46
+/** How much of its picture there is of a face that has fully come. */
+export const wholeOf = ({ kind, amount }: Pick<Segment, 'kind' | 'amount'>) => (kind === 'smile' && amount < LAUGHS ? SMILES : 1)
+
+/** The film's faces that are drawn among `faces`, a character's own. */
+export const drawnFaces = (faces: ReadonlySet<string>): ReadonlySet<string> => new Set(Object.keys(DRAWN).filter(kind => faces.has(DRAWN[kind])))
+
+export interface Pose {
+  params: Params
+  /** Faces drawn whole, by id, and how much of each is there; the smile is one of `params`. */
+  faces: Record<string, number>
+  move: { x: number, y: number, s: number }
+  /** How far she goes down in the knees, a share of her height, 0 or less. */
+  crouch: number
+}
+
+const bounded = (value: number, least: number, most: number) => Math.max(least, Math.min(most, value))
+
+/**
+ * `faces`: how much of each drawn face there is; `open`: her lids in a blink, 1 when there is none; `breath`: 0 to 1.
+ * `grounded`: she is drawn from head to foot, and stands: her feet stay where they are.
+ */
+export function poseOf({ driver, mouth }: Pick<Moment, 'driver' | 'mouth'>, { faces, open, breath, grounded }: { faces: ReadonlyMap<string, number>, open: number, breath: number, grounded: boolean }): Pose {
+  const { headYaw = 0, headPitch = 0, headRoll = 0, bodyLean = 0, bodyPitch = 0, bodyLift = 0, gazeX = 0, gazeY = 0, lidL = 1, lidR = 1, browLift = 0, anger = 0, jaw = 0, mouthWide = 0, mouthRound = 0 } = driver
+  let [opened, wide] = [jaw, mouthWide - mouthRound]
+  if (mouth) {
+    const full = mouthOf(mouth, 1).jaw
+    const share = full > 0 ? jaw / full : 0
+    opened = share < 0.02 ? 0 : SEEN + (MOUTHS[mouth].open - SEEN) * Math.min(1, share)
+    wide = MOUTHS[mouth].wide
+  }
+  const brows = bounded(browLift - 0.6 * anger, -1, 1)
+  const { smile = 0, ...others } = Object.fromEntries([...faces].map(([kind, share]) => [DRAWN[kind], share]))
+  return {
+    params: {
+      angleX: headYaw * 30, angleY: headPitch * 30, angleZ: headRoll * 30,
+      bodyX: 0, bodyZ: bounded(bodyLean, -1, 1) * 10, breath,
+      eyeLOpen: bounded(Math.min(lidL, open), 0, 1), eyeROpen: bounded(Math.min(lidR, open), 0, 1),
+      // Her player looks up where a film's driver looks down.
+      eyeBallX: bounded(gazeX, -1, 1), eyeBallY: bounded(-gazeY, -1, 1),
+      browLY: brows, browRY: brows,
+      mouthOpen: bounded(opened, 0, 1), vowel: bounded(wide, -1, 1), smile,
+    },
+    faces: others,
+    move: { x: 0, y: grounded ? 0 : 0.015 * bodyLift, s: 1 + (grounded ? 0.012 * Math.max(0, bodyLift) + 0.015 * bodyPitch : 0.03 * bodyPitch) },
+    crouch: grounded ? 0.03 * Math.min(0, bodyLift) : 0,
+  }
+}

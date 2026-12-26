@@ -1,0 +1,315 @@
+// A LivLiv character moved through a film: drawn by LivLiv's own player, with the same to ask of it as of a figure of
+// ours (../animate/figureRun.ts). Its steps are cheap and all it carries can be put back (state.ts), so no frames are
+// kept: it is put back to a little before a time, and played up to there. However a time is come to, it is the same.
+
+import type { Puppet } from '@livliv-dev/player/runtime'
+import type { Context } from '../animate/backdrops.ts'
+import type { Leans } from '../animate/camera.ts'
+import type { Film, Part } from '../animate/document.ts'
+import type { Run } from '../animate/figureRun.ts'
+import type { Moment } from '../animate/sample.ts'
+import type { LivLivFile } from './read.ts'
+import type { Stood } from './state.ts'
+import { LEANS } from '../animate/camera.ts'
+import { changedFrom } from '../animate/changes.ts'
+import { BREATH } from '../animate/document.ts'
+import { STEP, stepOf } from '../animate/runUp.ts'
+import { blinksIn, facesAt, momentOf } from '../animate/sample.ts'
+import { drawnFaces, poseOf, wholeOf } from './pose.ts'
+import { LivLivRefused, picturesOf } from './read.ts'
+import { putBack, seeded, taken } from './state.ts'
+
+/** Room about its own canvas, by its size: it turns and leans past the sides, and rises past the top. */
+const ASIDE = 0.15
+const ABOVE = 0.1
+/** A film asks for what she does so much ahead (s), as our own player eases into it; LivLiv's goes there at once. */
+const EASED = 0.05
+/** What it carries is kept every so many steps: two seconds. */
+const EVERY = 120
+/** The longest side it is drawn at, pixels. */
+const LARGEST = 4096
+/** The graphics are given back after a moment when they are taken away; longer than this (ms), they are not. */
+const LOST = 5000
+/** Where a film begins it has stood a whole breath. */
+const FIRST = -stepOf(BREATH)
+
+type Player = typeof import('@livliv-dev/player/runtime')
+
+/** What `faces` a character has drawn whole, by the names a film has for them. */
+export const facesOf = ({ model }: Pick<LivLivFile, 'model'>) => drawnFaces(new Set(model.layers.flatMap(({ role, param }) => (role === 'expr' ? [param ?? 'smile'] : []))))
+/** Whether it is drawn from head to foot. */
+export const isWhole = ({ model }: Pick<LivLivFile, 'model'>) => model.anchors.body !== undefined
+
+/** Its picture's size with the room about it. */
+export function roomOf({ model: { canvas: [width, height] } }: Pick<LivLivFile, 'model'>) {
+  return { width: Math.round(width * (1 + 2 * ASIDE)), height: Math.round(height * (1 + ABOVE)) }
+}
+
+/** Where one like it stands well in a film. */
+export function standFor(file: Pick<LivLivFile, 'model'>): Film['stand'] {
+  const { anchors: { top_y: top, body }, canvas: [, high] } = file.model
+  const { height } = roomOf(file)
+  // One cut off at the waist stands lower than the frame's foot, or its cut edge would be seen as it moves.
+  if (!body) return { x: 0.5, y: 1.14, size: 1.21 }
+  const size = Math.max(0.3, Math.min(3, 0.94 * height / Math.max(high / 4, body.ground_y - top)))
+  return { x: 0.5, y: Math.round((0.985 + size * (high - body.ground_y) / height) * 1000) / 1000, size: Math.round(size * 1000) / 1000 }
+}
+
+interface Kept { stood: Stood, blink: number | null }
+
+export class LivLivRun implements Run {
+  /** LivLiv's player has no hands drawn to be shown, and no light or wind to fall on it. */
+  readonly without: readonly Part[] = ['gesture', 'light']
+  readonly canvas = document.createElement('canvas')
+  readonly size: { width: number, height: number }
+  readonly face: Run['face']
+  leans: Leans = {}
+  private puppet: Puppet
+  private readonly drawn: ReadonlySet<string>
+  /** The film as it was given; and without the faces that are shown as they were drawn, for what is asked of the rest. */
+  private film: Film | null = null
+  private bare: Film | null = null
+  /** As it was loaded, before anything moved it. */
+  private rest!: Stood
+  private readonly kept = new Map<number, Kept>()
+  /** The step it stands at, counted from the film's beginning. */
+  private at: number | null = null
+  /** When it began to blink, a step; null when its eyes are open. */
+  private blink: number | null = null
+  private moment: Moment | null = null
+  /** What is on the canvas, by step and size. */
+  private shown = ''
+  private wanted = ''
+  /** Since when (ms) its canvas has no graphics; it is loaded again once they are back. */
+  private lost: number | null = null
+  private failed: unknown = null
+  private disposed = false
+
+  private constructor(private readonly player: Player, private readonly file: LivLivFile) {
+    const { canvas: [width, height], anchors: { face: [x0, y0, x1, y1] } } = file.model
+    this.size = roomOf(file)
+    this.face = x1 > x0 && y1 > y0 ? { x: x0 + ASIDE * width, y: y0 + ABOVE * height, width: x1 - x0, height: y1 - y0 } : null
+    this.drawn = facesOf(file)
+    this.puppet = this.anew()
+    this.canvas.addEventListener('webglcontextlost', event => {
+      event.preventDefault()
+      this.lost ??= performance.now()
+    })
+    this.canvas.addEventListener('webglcontextrestored', () => {
+      if (this.disposed) return
+      const puppet = this.puppet = this.anew()
+      this.fit(Number(this.wanted.split(' ')[1]))
+      this.load().then(() => {
+        // Taken away and given back once more meanwhile: that one is waited for.
+        if (puppet !== this.puppet) return
+        this.kept.clear()
+        this.at = null
+        this.shown = ''
+        this.lost = null
+      }, error => { if (puppet === this.puppet) this.failed = error ?? true })
+    })
+  }
+
+  private anew(): Puppet {
+    const puppet = new this.player.Puppet(this.canvas)
+    puppet.prewarm = true
+    puppet.partsSeed = 1
+    return puppet
+  }
+
+  static async make(file: LivLivFile, height?: number): Promise<LivLivRun> {
+    const player = await import('@livliv-dev/player/runtime')
+    const run = new LivLivRun(player, file)
+    try {
+      await run.load()
+      run.fit(64)
+      run.leans = run.measure()
+      run.fit(height ?? run.size.height)
+      return run
+    } catch (error) {
+      run.dispose()
+      const { code } = error as { code?: string }
+      throw code === 'too-large' ? new LivLivRefused('large', error) : error
+    }
+  }
+
+  private async load(): Promise<void> {
+    const { model, files, keyforms } = this.file
+    const { puppet } = this
+    const named = new Set(model.layers.flatMap(picturesOf))
+    await puppet.loadModel(model, path => {
+      const picture = named.has(path) ? files.get(path) : undefined
+      return picture ? this.player.loadBlob(picture).catch(error => { throw new LivLivRefused('broken', error) }) : Promise.reject(new LivLivRefused('broken'))
+    }, { keyforms })
+    seeded(puppet, 1)
+    puppet.fit = 'whole'
+    // Its cut edge may be seen in its own picture: where it stands in the film, it is below the frame.
+    puppet.cutBottom = false
+    // As large in the room about it as by itself, its foot on the foot.
+    puppet.zoom = 1 / Math.min(1 + 2 * ASIDE, 1 + ABOVE)
+    puppet.view = { x: 0, y: (puppet.zoom - 1) / 2, s: 1 }
+    this.rest = taken(puppet)
+  }
+
+  /** Has it lean each way, and looks where its head is then. */
+  private measure(): Leans {
+    const at = (driver: Moment['driver']) => {
+      putBack(this.puppet, this.rest)
+      this.take(poseOf({ driver, mouth: null }, { faces: new Map(), open: 1, breath: 0, grounded: isWhole(this.file) }))
+      for (let step = 0; step < 90; step += 1) this.step()
+      this.puppet.update(0)
+      this.puppet.render()
+      const head = this.puppet.anchor('head')
+      return head && { x: head.x * this.size.width, y: head.y * this.size.height }
+    }
+    const rest = at({})
+    const leans: Leans = {}
+    for (const name of LEANS) {
+      const [least, most] = [at({ [name]: -1 }), at({ [name]: 1 })]
+      if (rest && least && most) leans[name] = [{ x: least.x - rest.x, y: least.y - rest.y }, { x: most.x - rest.x, y: most.y - rest.y }]
+    }
+    return leans
+  }
+
+  fit(height: number): void {
+    const scale = Math.min(2, Math.max(16, height) / this.size.height, LARGEST / Math.max(this.size.width, this.size.height))
+    const [width, high] = [Math.round(this.size.width * scale), Math.round(this.size.height * scale)]
+    this.puppet.size = [width, high]
+    this.wanted = `${width} ${high}`
+  }
+
+  /** LivLiv's player has no light to fall on it. */
+  async shade(): Promise<void> {}
+
+  setFilm(film: Film): void {
+    if (film === this.film) return
+    const from = this.film ? changedFrom(this.film, film) : 0
+    this.film = film
+    this.bare = { ...film, segments: film.segments.filter(({ part, kind }) => part !== 'face' || !this.drawn.has(kind)) }
+    if (from === Infinity) return
+    const first = Math.max(0, stepOf(from))
+    for (const step of this.kept.keys()) if (step >= first) this.kept.delete(step)
+    if (first === 0) this.kept.clear()
+    if (this.at !== null && (this.at >= first || first === 0)) this.at = null
+    this.shown = ''
+  }
+
+  get gone(): boolean {
+    return this.failed !== null || (this.lost !== null && performance.now() - this.lost > LOST)
+  }
+
+  get time(): number | null {
+    return this.at === null ? null : Math.max(0, this.at * STEP)
+  }
+
+  get driver(): Readonly<Record<string, unknown>> {
+    return this.moment?.driver ?? {}
+  }
+
+  /** It is there soon enough: nothing is kept to be shown meanwhile. */
+  show(): null {
+    return null
+  }
+
+  go(time: number, budget: number): boolean {
+    if (!this.film) return false
+    if (this.puppet.gl.isContextLost()) this.lost ??= performance.now()
+    if (this.gone) throw new Error('figure-lost')
+    if (this.lost !== null) return false
+    const step = Math.max(0, stepOf(time))
+    this.begin(step)
+    const until = performance.now() + budget
+    while (this.at! < step) {
+      this.advance()
+      if (performance.now() >= until) break
+    }
+    if (this.at !== step) return false
+    const picture = `${step} ${this.wanted}`
+    if (picture === this.shown) return true
+    // Drawing smooths some of what it carries: drawn or not, it goes on the same.
+    const stood = taken(this.puppet)
+    this.puppet.update(0)
+    this.puppet.render()
+    putBack(this.puppet, stood)
+    this.shown = picture
+    return true
+  }
+
+  /** Puts it where it can go on to `step` from: where it stands, unless it was kept nearer, or stands past it. */
+  private begin(step: number): void {
+    let nearest: number | null = null
+    for (const each of this.kept.keys()) if (each <= step && (nearest === null || each > nearest)) nearest = each
+    if (this.at !== null && this.at <= step && (nearest === null || nearest <= this.at)) return
+    const kept = nearest === null ? { stood: this.rest, blink: null } : this.kept.get(nearest)!
+    putBack(this.puppet, kept.stood)
+    this.blink = kept.blink
+    this.at = nearest ?? FIRST
+    // What it was asked there is asked anew, for one who looks at it right there.
+    if (nearest !== null) this.ask()
+  }
+
+  /** A step on. Its soft parts go by the scale it was last drawn at: here always that of its own size, whatever was drawn, or not. */
+  private step(): void {
+    const { width, height } = this.size
+    this.puppet.lastView = [2 / width, 2 / height, 0, 0, width, height]
+    this.puppet.update(STEP, false)
+  }
+
+  private advance(): void {
+    this.at! += 1
+    this.ask()
+    this.step()
+    if (this.at! >= 0 && this.at! % EVERY === 0 && !this.kept.has(this.at!)) this.kept.set(this.at!, { stood: taken(this.puppet), blink: this.blink })
+  }
+
+  /** Has it asked for what the film has it do at the step it stands at. */
+  private ask(): void {
+    const [step, time] = [this.at!, Math.max(0, this.at! * STEP - EASED)]
+    if (this.blink !== step && blinksIn(this.film!, (step - 1) * STEP, step * STEP)) this.blink = step
+    const { BLINK_HOLD, blinkOpen, blinkOver } = this.player
+    const since = this.blink === null ? 0 : (step - this.blink) * STEP
+    if (this.blink !== null && blinkOver(since, BLINK_HOLD)) this.blink = null
+    this.moment = momentOf(this.bare!, time)
+    const faces = new Map([...facesAt(this.film!, time, wholeOf)].filter(([kind]) => this.drawn.has(kind)))
+    this.take(poseOf(this.moment, {
+      faces,
+      open: this.blink === null ? 1 : blinkOpen(since, BLINK_HOLD),
+      breath: 0.5 - 0.5 * Math.cos(2 * Math.PI * step * STEP / BREATH),
+      grounded: isWhole(this.file),
+    }))
+  }
+
+  private take({ params, faces, move, crouch }: ReturnType<typeof poseOf>): void {
+    const { puppet } = this
+    Object.assign(puppet.params, params)
+    puppet.expr = faces
+    puppet.move = move
+    puppet.actS = 1
+    puppet.crouch = crouch
+    puppet.dip = 0
+  }
+
+  /** The mark its file asks for, over the picture, as LivLiv has it on a video: the logo in the corner, its eye blinking by the film's own time. A `part` cut out of the frame has the middle's in it already, and would have it over her mouth. */
+  sign(context: Context, { frame }: Film, time: number, part = false): void {
+    const { brand } = this.player
+    const { kind, text, center } = this.file.about.watermark
+    if (kind === 'none') return
+    const { width, height } = context.canvas
+    const into = context as CanvasRenderingContext2D
+    const [scale, top] = [height / frame.height, height > width]
+    into.save()
+    into.setTransform(1, 0, 0, 1, 0, 0)
+    into.globalAlpha = 1
+    if (kind === 'text') brand.drawMarkText(into, width, height, text!, scale, top)
+    else if (center && !part) brand.drawWatermark(into, width, height, time * 1000, scale, top)
+    else brand.drawCornerLogo(into, width, height, time * 1000, scale, top)
+    into.restore()
+  }
+
+  dispose(): void {
+    this.disposed = true
+    this.kept.clear()
+    this.puppet.dispose()
+    this.puppet.gl.getExtension('WEBGL_lose_context')?.loseContext()
+  }
+}

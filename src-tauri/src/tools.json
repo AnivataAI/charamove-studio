@@ -22,7 +22,7 @@
     {
       "name": "get_figure",
       "title": "Read a figure",
-      "description": "What a figure can do in a film: the gestures drawn for each hand, and every kind each part takes. Its versions are given oldest first. Without figure, the one in the open film. For the one that is open to be changed (open_figure), also edit: the rev; user: what they have before them (the piece they chose, so what 'this' of theirs is; how she is held; what the studio told them); its pieces, where they are drawn (at: middle and size, on her canvas), how they move and what is changed of each; back_to_front: what is drawn over what in her package, before what is changed; what a piece can be put in front of or behind, landmarks (eyes, ears, shoulders... on her canvas) and what an added piece can be worn on. For another on this computer, the pieces that can be taken from her.",
+      "description": "What a figure can do in a film: the gestures drawn for each hand, and every kind each part takes; of a character of LivLiv's (livliv), also its author and terms. Its versions are given oldest first. Without figure, the one in the open film. For the one that is open to be changed (open_figure), also edit: the rev; user: what they have before them (the piece they chose, so what 'this' of theirs is; how she is held; what the studio told them); its pieces, where they are drawn (at: middle and size, on her canvas), how they move and what is changed of each; back_to_front: what is drawn over what in her package, before what is changed; what a piece can be put in front of or behind, landmarks (eyes, ears, shoulders... on her canvas) and what an added piece can be worn on. For another on this computer, the pieces that can be taken from her.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -224,7 +224,7 @@
     {
       "name": "manage_figure",
       "title": "Rename, put aside, go back",
-      "description": "What is done with figures beside changing one. rename; put_aside (off the list, all kept) and put_back; bring_in (a figure's package from a folder on this computer, as a figure of the user's); read_site (reads the site's figures again). Of the one that is open, with base_rev: use_version (she is shown as an earlier or later version of hers; all are kept; what is unsaved goes off her, and undo of figure brings it back) and discard (what is unsaved on her, the user's changes too; undo of figure brings it back). Deleting, and what the site has: ask_user.",
+      "description": "What is done with figures beside changing one. rename; put_aside (off the list, all kept) and put_back; bring_in (a figure's package from a folder on this computer, as a figure of the user's; or a LivLiv character's .livliv file, for films only); read_site (reads the site's figures again). Of the one that is open, with base_rev: use_version (she is shown as an earlier or later version of hers; all are kept; what is unsaved goes off her, and undo of figure brings it back) and discard (what is unsaved on her, the user's changes too; undo of figure brings it back). Deleting, and what the site has: ask_user.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -232,7 +232,7 @@
           "figure": { "type": "string", "description": "A figure's key, from get_project; the open one when left out." },
           "name": { "type": "string", "maxLength": 64, "description": "rename: what she is called from now on." },
           "version": { "type": "string", "description": "use_version: one of hers, from get_figure." },
-          "path": { "type": "string", "description": "bring_in: the package's folder, its whole path." },
+          "path": { "type": "string", "description": "bring_in: the package's folder, or the .livliv file, its whole path." },
           "base_rev": { "type": "string", "description": "use_version, discard: the latest rev of the figure you read." },
           "label": { "type": "string", "maxLength": 80, "description": "What this is, in a few words of the user's language: they see it." }
         },
@@ -303,7 +303,7 @@
           "project": { "type": "string", "description": "A film's id, from get_project. Leave it out to begin a new one or to change the open one's figure." },
           "new": { "type": "string", "maxLength": 200, "description": "The name of a new film or action to begin." },
           "action": { "enum": ["blank", "lines", "idle", "idle-smile", "idle-angry", "idle-sad", "idle-surprised", "idle-blush", "talk", "talk-smile", "mouth-a", "mouth-i", "mouth-u", "mouth-e", "mouth-o", "mouth-closed", "mouth-narrow", "mouth-rest", "smile", "angry", "sad", "surprised", "blush", "blink", "look-n", "look-ne", "look-e", "look-se", "look-s", "look-sw", "look-w", "look-nw"], "description": "With new: begins an action for a game, not a film, from this ready one. blank is a loop in which she only breathes and blinks. lines is dialogue, with nothing in it yet: put in the voices with add_media, a line for each file. Without figure, of the open one's." },
-          "figure": { "type": "string", "description": "The key of the figure to put in it. One of the site's is copied to this computer first; the site is not changed." },
+          "figure": { "type": "string", "description": "The key of the figure to put in it. One with livliv, a character of LivLiv's, is for films only and has no gestures and no light. One of the site's is copied to this computer first; the site is not changed." },
           "version": { "type": "string", "description": "One of that figure's versions; the one it shows now when left out." },
           "base_rev": { "type": "string", "description": "The latest rev you read. Needed to put another figure in the film that is open." }
         },

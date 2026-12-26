@@ -4,6 +4,9 @@
 import type { Written } from './written.ts'
 import type { Moving } from './backdrops.ts'
 import type { Figure, FilmKept, StudioHost } from '../host.ts'
+import type { Character } from '../livliv/about.ts'
+import type { LivLivFile } from '../livliv/read.ts'
+import type { Run } from './figureRun.ts'
 import type { Gestures } from '../looking.ts'
 import type { Playback } from '../edits.ts'
 import type { Asked, Step } from './commands.ts'
@@ -13,9 +16,10 @@ import { boundsOf, fitting, RATES, rateFor } from './sheet.ts'
 import { placeOf } from './camera.ts'
 import type { By } from './filmStore.ts'
 import type { Beats } from './beats.ts'
-import type { Film, Media } from './document.ts'
+import type { Film, Media, Part } from './document.ts'
 import { current } from '../host.ts'
 import { gesturesOf } from '../looking.ts'
+import { characterKey, isCharacter } from '../livliv/about.ts'
 import { breathe } from '../breathe.ts'
 import { done } from './commands.ts'
 import { exportFilm } from './exportFilm.ts'
@@ -26,7 +30,7 @@ import { exportMouths } from './exportMouths.ts'
 import { linesFile, writtenLines } from './lines.ts'
 import { loops, once } from './loop.ts'
 import { frameOf, likeThat, readyAction, seenAs, WHOLE } from './readyActions.ts'
-import { endOf, LONGEST, newFilm, readFilm, wrongAction } from './document.ts'
+import { endOf, LONGEST, newFilm, readFilm, withLook, wrongAction } from './document.ts'
 import { FigureRun } from './figureRun.ts'
 import { FilmStore } from './filmStore.ts'
 import { draft } from './draft.ts'
@@ -60,11 +64,15 @@ const tidy = (time: number) => Math.round(time * 1000) / 1000
 /** The figure of a film, loaded. */
 export interface Her {
   package: string
-  manifest: Record<string, unknown>
-  atlasUrl: string
   gestures: Gestures
+  /** The parts she cannot do at all, as whoever draws her says (Run). */
+  without: readonly Part[]
   /** Moved for the preview. */
-  run: FigureRun
+  run: Run
+  /** Another of her, moved by itself, `height` pixels high. */
+  make: (height?: number) => Promise<Run>
+  /** Lets go of what she is made from. */
+  leave: () => void
 }
 
 /** A figure made ready to be put in a film. */
@@ -87,6 +95,8 @@ export interface Exporting {
 /** What the page shows of the bench, a new one at every change. */
 export interface BenchState {
   films: readonly FilmKept[]
+  /** The LivLiv characters kept here. */
+  characters: readonly Character[]
   store: FilmStore | null
   her: Her | null
   /** Her package is being made ready; it could not be. */
@@ -106,7 +116,7 @@ export interface BenchState {
 }
 
 export class Bench {
-  state: BenchState = { films: [], store: null, her: null, loading: false, missing: [], playing: false, readying: false, hearing: false, going: null, exporting: null, ticking: false }
+  state: BenchState = { films: [], characters: [], store: null, her: null, loading: false, missing: [], playing: false, readying: false, hearing: false, going: null, exporting: null, ticking: false }
   readonly sounds = new Map<string, AudioBuffer>()
   readonly pictures = new Map<string, ImageBitmap>()
   readonly videos = new Map<string, Video>()
@@ -169,7 +179,7 @@ export class Bench {
 
   /** The films there are, and the one made last opened, once; gives how much of it could not be read. */
   start(): Promise<number> {
-    return this.started ??= this.list().then(films => (films[0] && !this.film ? this.open(films[0].id) : 0))
+    return this.started ??= Promise.all([this.list(), this.listCharacters().catch(this.onError)]).then(([films]) => (films[0] && !this.film ? this.open(films[0].id) : 0))
   }
   private started: Promise<number> | null = null
 
@@ -203,7 +213,7 @@ export class Bench {
   /** Begins a film, with `ready` in it, and opens it. */
   async create(name: string, ready?: Ready, signal?: AbortSignal): Promise<Film> {
     const { film, own } = this.begun(name, ready)
-    return this.begin({ ...film, ...own }, true, signal)
+    return this.begin(withLook({ ...film, ...own }), true, signal)
   }
 
   /**
@@ -212,6 +222,7 @@ export class Bench {
    */
   async act(name: string, from: ReadyAction, ready: Ready, { keep = false, signal }: { keep?: boolean, signal?: AbortSignal } = {}): Promise<Film> {
     this.refuseGone(ready)
+    if (ready.figure.kind === 'livliv') throw new Error('livliv-action')
     const { film } = this.begun(name)
     const { clip, loop, seconds, segments, lines } = from
     const action = { ...film, figure: ready.figure, stand: WHOLE, frame: { ...film.frame, ...frameOf(ready.canvas, ACTION_WIDTH), ...(lines ? { fps: 20 } : {}) }, seconds, action: { clip, loop, ...(lines ? { lines } : {}) } }
@@ -243,7 +254,14 @@ export class Bench {
 
   /** Opens film `id`, what was changed of the one before written first; gives how much of it could not be read. */
   async open(id: string, signal?: AbortSignal): Promise<number> {
-    if (this.film?.id === id) return 0
+    if (this.film?.id === id) {
+      const { her, loading } = this.state
+      if (this.film.figure && !loading && (!her || her.run.gone)) {
+        this.failed = null
+        await this.loadFigure()
+      }
+      return 0
+    }
     if (this.state.exporting) throw new Error('busy')
     await this.write()
     const read = readFilm(await this.host.readFilm(id))
@@ -320,13 +338,13 @@ export class Bench {
 
   private async loadFigure(): Promise<void> {
     const wanted = this.film?.figure?.package ?? null
-    if ((this.state.her?.package ?? null) === wanted && !this.state.loading) return
+    if ((this.state.her?.package ?? null) === wanted && !this.state.loading && !this.state.her?.run.gone) return
     if (this.wanted === wanted) return
     this.wanted = wanted
     const turn = ++this.asked
     const drop = (her: Her | null) => {
       her?.run.dispose()
-      if (her) URL.revokeObjectURL(her.atlasUrl)
+      her?.leave()
     }
     if (wanted === null || wanted === this.failed) {
       this.wanted = undefined
@@ -336,9 +354,7 @@ export class Bench {
     }
     this.put({ loading: true })
     try {
-      const [manifest, atlasUrl] = await Promise.all([this.host.manifest(wanted), this.host.atlasUrl(wanted)])
-      const run = await FigureRun.make(manifest, atlasUrl)
-      const her: Her = { package: wanted, manifest, atlasUrl, gestures: gesturesOf(manifest.anime25dPlayback as Playback), run }
+      const her = await (this.film!.figure!.kind === 'livliv' ? this.character(wanted) : this.ours(wanted))
       if (turn !== this.asked) return drop(her)
       drop(this.state.her)
       this.put({ her, loading: false })
@@ -353,6 +369,83 @@ export class Bench {
     }
   }
   private wanted: string | null | undefined = undefined
+
+  private async ours(id: string): Promise<Her> {
+    const [manifest, atlasUrl] = await Promise.all([this.host.manifest(id), this.host.atlasUrl(id)])
+    const make = (height?: number) => FigureRun.make(manifest, atlasUrl, height)
+    const leave = () => URL.revokeObjectURL(atlasUrl)
+    try {
+      const run = await make()
+      return { package: id, gestures: gesturesOf(manifest.anime25dPlayback as Playback), without: run.without, run, make, leave }
+    } catch (error) {
+      leave()
+      throw error
+    }
+  }
+
+  private async character(hash: string): Promise<Her> {
+    const file = await this.characterFile(hash)
+    const { LivLivRun } = await import('../livliv/run.ts')
+    const make = (height?: number) => LivLivRun.make(file, height)
+    const run = await make()
+    return { package: hash, gestures: { L: [], R: [] }, without: run.without, run, make, leave: () => {} }
+  }
+
+  /** The one read last: it is made ready for the film, and then loaded for it. */
+  private read: { hash: string, file: Promise<LivLivFile> } | null = null
+  private characterFile(hash: string): Promise<LivLivFile> {
+    if (this.read?.hash !== hash) {
+      const file = Promise.all([import('../livliv/read.ts'), this.host.characterBytes(hash)]).then(([{ readLivLiv }, bytes]) => readLivLiv(new Blob([bytes])))
+      const read = this.read = { hash, file }
+      file.catch(() => { if (this.read === read) this.read = null })
+    }
+    return this.read!.file
+  }
+
+  async listCharacters(): Promise<readonly Character[]> {
+    this.put({ characters: (await this.host.characters()).filter(isCharacter) })
+    return this.state.characters
+  }
+
+  /** Takes in the LivLiv character in the file at `path`, once it is seen that it can be read and drawn. */
+  async takeCharacter(path: string): Promise<Character> {
+    const hash = await this.host.importCharacter(path)
+    const known = this.state.characters.find(each => each.hash === hash)
+    if (known) return known
+    try {
+      const file = await this.characterFile(hash)
+      const { portraitIn } = await import('../livliv/portrait.ts')
+      const character = { hash, about: file.about, portrait: await portraitIn(file) }
+      await this.host.keepCharacter(character)
+      await this.listCharacters()
+      return character
+    } catch (error) {
+      await this.host.removeCharacter(hash).catch(() => {})
+      throw error
+    }
+  }
+
+  /** Takes a character off this computer; refused while a film has it, or had. */
+  async removeCharacter(hash: string): Promise<void> {
+    if (this.packages.includes(hash)) throw new Error('livliv-used')
+    await this.write()
+    await this.host.removeCharacter(hash)
+    if (this.read?.hash === hash) this.read = null
+    await this.listCharacters()
+  }
+
+  /** What can be done with one of LivLiv's: it is drawn from head to foot; the faces drawn for it. */
+  async characterCan(hash: string): Promise<{ whole: boolean, faces: readonly string[] }> {
+    const [file, { facesOf, isWhole }] = await Promise.all([this.characterFile(hash), import('../livliv/run.ts')])
+    return { whole: isWhole(file), faces: [...facesOf(file)] }
+  }
+
+  /** Has one of LivLiv's ready for a film. */
+  async readyCharacter({ hash, about }: Character): Promise<Ready> {
+    const file = await this.characterFile(hash)
+    const { roomOf, standFor } = await import('../livliv/run.ts')
+    return { figure: { key: characterKey(hash), package: hash, name: about.name, kind: 'livliv' }, canvas: roomOf(file), stand: standFor(file) }
+  }
 
   /** Resolves once the film's figure is there, or could not be loaded. */
   async loaded(): Promise<void> {
@@ -431,11 +524,11 @@ export class Bench {
     }
   }
 
-  /** The film's own figure, ready for another; null when it has none, or she could not be loaded. */
+  /** The film's own figure, ready for an action; null when it has none, she could not be loaded, or actions are not for her. */
   async own(): Promise<Ready | null> {
     await this.loaded()
     const [figure, { her }] = [this.film?.figure, this.state]
-    return figure && her?.package === figure.package ? { figure, stand: this.film!.stand, canvas: her.run.size } : null
+    return figure && figure.kind === undefined && her?.package === figure.package ? { figure, stand: this.film!.stand, canvas: her.run.size } : null
   }
 
   /** Makes `figure` the film's, as she is now or as her version `id`. */
@@ -452,6 +545,7 @@ export class Bench {
     const { figure, stand, canvas } = ready
     this.failed = null
     const { film } = this
+    if (film?.action && figure.kind === 'livliv') throw new Error('livliv-action')
     const other = film?.figure?.key !== figure.key
     const was = this.state.her?.run.size
     // An action's frame is her canvas's shape, which another version of her may have otherwise.
@@ -799,7 +893,7 @@ export class Bench {
     if (signal?.aborted) stop()
     signal?.addEventListener('abort', stop)
     this.put({ exporting: { share: 0, stop } })
-    let run: FigureRun | null = null
+    let run: Run | null = null
     const videos = new Map<string, Video>()
     const backdrops = new Backdrops(this.pictures, videos, media => this.lose(film, media))
     try {
@@ -807,7 +901,7 @@ export class Bench {
       await Promise.all([this.loaded(), this.loadMedia()])
       if (film.segments.some(({ media }) => media !== undefined && this.state.missing.includes(media))) throw new Error('media-lost')
       const { her } = this.state
-      if (film.figure && her?.package === film.figure.package) run = await FigureRun.make(her.manifest, her.atlasUrl, film.stand.size * film.frame.height)
+      if (film.figure && her?.package === film.figure.package) run = await her.make(film.stand.size * film.frame.height)
       else if (film.figure) throw new Error('figure-not-ready')
       const more = { host: this.host, film, dir, name, signal: stopping.signal, onProgress: (share: number) => this.put({ exporting: { share, stop } }) }
       if (film.action) {

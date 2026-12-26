@@ -23,7 +23,7 @@ use crate::library::{unique, write_synced};
 use crate::package_id::is_package_id;
 
 /// The newest format of a film this studio knows: `VERSION` of src/animate/document.ts, whose test reads this.
-const VERSION: u64 = 6;
+const VERSION: u64 = 7;
 const FILM: &str = "animation.json";
 const HISTORY_KEPT: usize = 12;
 const HISTORY_APART: Duration = Duration::from_secs(5 * 60);
@@ -343,7 +343,7 @@ impl Animations {
 }
 
 /// Copies `from` to `to` a piece at a time, a video may be large; gives its SHA-256 and how long it is.
-fn copy_hashed(from: &mut fs::File, to: &Path) -> std::io::Result<(String, u64)> {
+pub(crate) fn copy_hashed(from: &mut impl Read, to: &Path) -> std::io::Result<(String, u64)> {
     let mut file = fs::File::create(to)?;
     let (mut hasher, mut bytes, mut piece) = (Sha256::new(), 0, vec![0; 1 << 20]);
     loop {

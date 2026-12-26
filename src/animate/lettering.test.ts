@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { done } from './commands.ts'
-import { newFilm, readFilm, usualLettering, VERSION } from './document.ts'
+import { LETTERING_SINCE, newFilm, readFilm, usualLettering, VERSION } from './document.ts'
 import { BOARDS, CLEAR, DOWNWARDS, drawLettering, letteringFor, linesFor, planOf, roomBeside, stylesThere, styleOf } from './lettering.ts'
 import { LAYOUT_NAMES, STYLE_NAMES } from './letteringNames.ts'
 
@@ -36,7 +36,7 @@ test('the lines go where she is not', () => {
 test('lettering is put on, changed in part and taken off; a film with it is of the version that has it', () => {
   const on = done(film(), [{ do: 'film', set: { lettering: { direction: 'wa' } } }], 'hand')
   assert.deepEqual(on.lettering, { ...usualLettering, direction: 'wa' })
-  assert.equal(on.version, VERSION)
+  assert.equal(on.version, LETTERING_SINCE)
   assert.deepEqual(readFilm(JSON.parse(JSON.stringify(on)))!.film.lettering, on.lettering)
   const more = done(on, [{ do: 'film', set: { lettering: { take: 5 } } }], 'hand')
   assert.deepEqual(more.lettering, { ...usualLettering, direction: 'wa', take: 5 })

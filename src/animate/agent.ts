@@ -11,6 +11,7 @@ import type { SiteState } from '../site.ts'
 import type { Bench } from './bench.ts'
 import type { Step } from './commands.ts'
 import type { Film, Lettering, Part, Row, Segment } from './document.ts'
+import { characterKey } from '../livliv/about.ts'
 import { usual, usuals } from './adding.ts'
 import { aimOf, framingsOf } from './camera.ts'
 import { CAPTION_FADE } from './captions.ts'
@@ -119,9 +120,24 @@ const REASONS: Record<string, [string, string]> = {
   'site-busy': ['busy', 'The site is busy. Try again in a minute.'],
   stopped: ['stopped', 'It was stopped. Nothing of it is left.'],
   'asked-already': ['busy', 'The user is being asked something already. Try again once they have answered.'],
+  'livliv-action': ['cannot_do', 'A character of LivLiv’s is for films only: no actions, no lines of dialogue. Use one of the other figures.'],
+  'livliv-not-one': ['bad_value', 'This file is not a LivLiv character (.livliv).'],
+  'livliv-newer': ['needs_update', 'This character was made for a newer LivLiv player than the studio has.'],
+  'livliv-large': ['bad_value', 'This character’s file is larger than can be taken (256 MB).'],
+  'livliv-broken': ['bad_value', 'This character’s file is damaged: something it names is not in it, or cannot be read.'],
+  'figure-lost': ['failed', 'The computer took the graphics away. Try once more, then tell the user.'],
   covered: ['busy', 'The user has something open in the studio. Try again once they have closed it.'],
   stuck: ['failed', 'It stood still and was ended. No file was left. Try once more, then tell the user.'],
 }
+
+const NOT_FOR_CHARACTERS = 'A character of LivLiv’s has no hand gestures, and neither light nor wind.'
+
+/** A tool that changes or takes apart a figure has nothing to do with one of LivLiv's. */
+function refuseCharacter(tool: string, { figure }: Record<string, unknown>): void {
+  if (typeof figure === 'string' && figure.startsWith(characterKey('')) && tool !== 'open_project' && tool !== 'get_figure') throw new NotDone('cannot_do', 'A character of LivLiv’s can only be put in a film (open_project) and read (get_figure): it is not changed, exported or removed by you.')
+}
+
+const isCharacterFile = (args: Record<string, unknown>): args is { path: string } => args.action === 'bring_in' && typeof args.path === 'string' && /\.livliv$/i.test(args.path)
 
 /** What the sheets are, for the AI to tell the user or to go on with. */
 function sheetsTold(film: Film, sheets: readonly Sheet[]) {
@@ -223,6 +239,7 @@ export class Agent {
   private async run(tool: string, checked: Record<string, unknown>, by: By): Promise<Done> {
     // What each takes, `answer` has seen to by tools.json.
     const args = checked as never
+    refuseCharacter(tool, checked)
     await this.bench.start().catch(() => {})
     if (CHANGING.includes(tool) && !(await this.bench.free(HELD))) throw new NotDone('busy', MOVING)
     refuseCut(by.signal)
@@ -242,7 +259,7 @@ export class Agent {
       case 'edit_figure': return this.her.edit(args, by)
       case 'look_figure': return this.lookFigure(args)
       case 'export_figure': return this.exportFigure(args, by)
-      case 'manage_figure': return this.library.manage(args, by)
+      case 'manage_figure': return isCharacterFile(checked) ? this.bringCharacter(checked.path, by) : this.library.manage(args, by)
       case 'ask_user': return this.library.ask(args, by)
       case 'save_figure': return this.her.save(args, by)
       default: throw new NotDone('not_found', `There is no tool ${tool}.`)
@@ -283,7 +300,7 @@ export class Agent {
       ...(opened ? { figure_open: opened } : {}),
       films: films.slice(0, MOST_FILMS).map(({ id, name, action, lines }) => ({ id, source_name: name, ...(action ? { action } : {}), ...(lines ? { dialogue: true } : {}) })),
       ...(films.length > MOST_FILMS ? { films_left_out: films.length - MOST_FILMS } : {}),
-      figures: [...here.map(figure => ({ key: figure.key, source_name: figure.name, versions: figure.versions.length, ...unsavedOf(figure) })), ...site.map(figure => ({ key: figure.key, source_name: figure.name, on_the_site: true, worn: figure.site!.worn, kind: figure.site!.kind, ...unsavedOf(figure) }))],
+      figures: [...here.map(figure => ({ key: figure.key, source_name: figure.name, versions: figure.versions.length, ...unsavedOf(figure) })), ...site.map(figure => ({ key: figure.key, source_name: figure.name, on_the_site: true, worn: figure.site!.worn, kind: figure.site!.kind, ...unsavedOf(figure) })), ...this.bench.state.characters.map(({ hash, about }) => ({ key: characterKey(hash), source_name: about.name, livliv: true }))],
       ...(aside.length > 0 ? { figures_put_aside: aside.map(({ key, name }) => ({ key, source_name: name })) } : {}),
       ...(jobs.length > 0 ? { jobs: jobs.map(job => this.told(job)) } : {}),
     }
@@ -300,13 +317,15 @@ export class Agent {
     const own = film.figure && [...here, ...site].find(({ key }) => key === film.figure!.key)
     const newer = own && current(own) !== film.figure!.package ? current(own) : null
     const heard = sounds ? await this.heard(film, from, to) : null
+    // Put in for another figure: they stay, for when she is back.
+    const idle = her ? film.segments.filter(({ part }) => part && her.without.includes(part)).map(({ id }) => id) : []
     const written = film.action ? await this.written(film) : { mp4: { short_sides: sidesFor(film.frame), at_most_mb: Object.fromEntries(QUALITIES.map(quality => [quality, Math.ceil(megabytesOf(film, { ...asItIs(film), quality }))])) } }
     return {
       data: {
         rev,
         project: {
           id: film.id, source_name: film.name, ...(kept ? {} : { only_looked_at: true }), ...(film.action ? { action: { ...film.action, ...(film.action.lines ? {} : { frames: framesOf(film) }) } } : {}), seconds: film.seconds, frame: film.frame, stand: film.stand,
-          figure: film.figure ? { key: film.figure.key, source_name: film.figure.name, version: film.figure.package, ready: her !== null, ...(her ? {} : loading ? { loading: true } : { how: 'She could not be loaded. Put her in again with open_project.' }), ...(newer ? { newer_version: newer } : {}) } : null,
+          figure: film.figure ? { key: film.figure.key, source_name: film.figure.name, version: film.figure.package, ready: her !== null, ...(her ? {} : loading ? { loading: true } : { how: 'She could not be loaded. Put her in again with open_project.' }), ...(newer ? { newer_version: newer } : {}), ...(idle.length > 0 ? { does_not_do: idle.slice(0, MOST_NOTES), does_not_do_how: `${idle.length} segments of this film do nothing on her: ${NOT_FOR_CHARACTERS} They stay, for another figure. Tell the user.` } : {}) } : null,
           ...(film.mouthShift ? { mouthShift: film.mouthShift } : {}), ...(film.draft ? { draft: film.draft } : {}), ...(film.captions ? { captions: film.captions } : {}), ...(film.lettering ? { lettering: film.lettering } : {}), ...(film.noShots ? { no_shots: 'All were taken out: a draft makes none until shots is true.' } : {}),
           ...written,
           // The kinds of shots there are for her where she stands, and how many times nearer each is.
@@ -404,6 +423,7 @@ export class Agent {
     const film = this.bench.film?.figure
     const { opened } = this.her
     key ??= film?.key ?? opened?.key
+    if (key?.startsWith(characterKey(''))) return this.character(key)
     if (!key) throw new NotDone('cannot_do', 'The film has no figure. Name one by its key, from get_project.')
     const { here, site } = await this.figures()
     const figure = [...here, ...site].find(figure => figure.key === key)
@@ -432,6 +452,34 @@ export class Agent {
         ...(isOpen && key === film?.key && film.package !== id ? { in_the_film: film.package } : {}),
       },
     }
+  }
+
+  /** One of LivLiv's: what it can do in a film, and on what terms it is. */
+  private async character(key: string): Promise<Done> {
+    const film = this.bench.film?.figure
+    const about = this.bench.state.characters.find(({ hash }) => characterKey(hash) === key)?.about
+    const hash = about || film?.key === key ? key.slice(characterKey('').length) : null
+    if (hash === null) throw new NotDone('not_found', `There is no figure ${key}. get_project lists them.`)
+    const { whole, faces } = await this.bench.characterCan(hash)
+    return {
+      data: {
+        key, source_name: about?.name ?? film?.name, livliv: true, full_body: whole,
+        ...(about ? { source_author: about.author, source_license: about.license } : {}),
+        gestures: { L: [], R: [], how: NOT_FOR_CHARACTERS },
+        faces_drawn: faces,
+        kinds: Object.fromEntries((Object.keys(KINDS) as Part[]).filter(part => part !== 'gesture' && part !== 'light').map(part => [part, KINDS[part]])),
+        usual: { ...usuals(), caption: { fadeIn: CAPTION_FADE, fadeOut: CAPTION_FADE } },
+        how: 'A character of LivLiv’s, drawn by LivLiv’s own player: for films only, not for actions, and it cannot be changed here. The mark its file asks for is on the picture. Tell the user its author and terms (source_license) before the film is shown to others.',
+      },
+    }
+  }
+
+  private async bringCharacter(path: string, by: By): Promise<Done> {
+    refuseElsewhere(path)
+    if (!(await this.bench.free(HELD))) throw new NotDone('busy', MOVING)
+    refuseCut(by.signal)
+    const { hash } = await this.bench.takeCharacter(path)
+    return this.character(characterKey(hash))
   }
 
   private async lookFigure({ figure: key, ...asked }: Omit<Look, 'figure'> & { figure?: string }): Promise<Done> {
@@ -490,11 +538,13 @@ export class Agent {
     const read = current && key !== undefined ? this.read(base_rev) : undefined
     const { here, site } = await this.figures()
     const figure = [...here, ...site].find(figure => figure.key === key)
-    if (key !== undefined && !figure) throw new NotDone('not_found', `There is no figure ${key}. get_project lists them.`)
+    const character = this.bench.state.characters.find(({ hash }) => characterKey(hash) === key)
+    if (key !== undefined && !figure && !character) throw new NotDone('not_found', `There is no figure ${key}. get_project lists them.`)
+    if (character && (action !== undefined || (current && store!.film.action))) throw new Error('livliv-action')
     if (version !== undefined && !figure?.versions.includes(version)) throw new NotDone('not_found', 'That figure has no such version. get_figure lists them.')
     if (project !== undefined && !current && !(await this.bench.list()).some(({ id }) => id === project)) throw new NotDone('not_found', `There is no film ${project}. get_project lists them.`)
     // She is had first: a film is not begun for one that cannot be.
-    const ready = (figure && await this.bench.ready(figure, figure.name, version)) ?? (action === undefined ? undefined : await this.bench.own())
+    const ready = (figure ? await this.bench.ready(figure, figure.name, version) : character && await this.bench.readyCharacter(character)) ?? (action === undefined ? undefined : await this.bench.own())
     if (action !== undefined && !ready) throw new NotDone('bad_value', 'An action needs a figure. Name one by its key, from get_project.')
     refuseCut(by.signal)
     if (store && this.bench.state.store !== store) throw new Error('film-changed')
@@ -554,11 +604,12 @@ export class Agent {
     return fps === film.frame.fps ? step : { ...step, set: { ...step.set, frame: { ...frame, fps } } }
   }
 
-  /** A gesture she was not drawn with would do nothing. */
+  /** A gesture she was not drawn with would do nothing, nor would light on one it cannot fall on. */
   private refuseGestures(segments: readonly Segment[]) {
     const { her } = this.bench.state
     if (!her) return
     for (const { start, part, kind, side = 'both' } of segments) {
+      if (part && her.without.includes(part)) throw new NotDone('cannot_do', `The ${part} ${kind} at ${start} s: ${NOT_FOR_CHARACTERS} Nothing was done.`)
       if (part === 'gesture' && !canGesture(her.gestures, kind as never, side)) throw new NotDone('cannot_do', `The gesture ${kind} at ${start} s: it was not drawn for ${side === 'both' ? 'both hands' : `the hand ${side}`}. Drawn: L ${her.gestures.L.join(', ') || 'none'}; R ${her.gestures.R.join(', ') || 'none'}. Nothing was done.`)
     }
   }

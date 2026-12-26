@@ -2,6 +2,7 @@
 // interface, so the same page can sit on another host (the site, later) with its own.
 
 import type { EditRecord, Motion, Redrawn } from './edits'
+import type { Character } from './livliv/about'
 import { getVersion } from '@tauri-apps/api/app'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
@@ -215,6 +216,14 @@ export interface StudioHost {
   keepPicture(png: Uint8Array): Promise<{ image: KeptImage, left: number, top: number }>
   /** A kept image's straight (not premultiplied) 8-bit RGBA, rows top to bottom. */
   imagePixels(hash: string): Promise<{ width: number, height: number, pixels: Uint8ClampedArray }>
+  /** The LivLiv characters kept on this computer. */
+  characters(): Promise<Character[]>
+  /** Copies the character's file at `path` in, by its content; gives its SHA-256. It is one of `characters` once `keepCharacter` says what it is. */
+  importCharacter(path: string): Promise<string>
+  characterBytes(hash: string): Promise<ArrayBuffer>
+  keepCharacter(character: Character): Promise<void>
+  /** Refused while a film kept here has it, or had. */
+  removeCharacter(hash: string): Promise<void>
   films(): Promise<FilmKept[]>
   /** Film `id` as it was last written; what it was before is kept beside it. */
   readFilm(id: string): Promise<unknown>
@@ -319,6 +328,11 @@ export const desktopHost: StudioHost = {
     const size = new DataView(bytes, 0, 8)
     return { width: size.getUint32(0, true), height: size.getUint32(4, true), pixels: new Uint8ClampedArray(bytes, 8) }
   },
+  characters: () => invoke('characters'),
+  importCharacter: path => invoke('import_character', { path }),
+  characterBytes: hash => invoke('character_bytes', { hash }),
+  keepCharacter: character => invoke('keep_character', { character }),
+  removeCharacter: hash => invoke('remove_character', { hash }),
   films: () => invoke('films'),
   readFilm: async id => JSON.parse(await invoke<string>('read_film', { id })),
   writeFilm: film => invoke('write_film', { id: film.id, film: JSON.stringify(film) }),

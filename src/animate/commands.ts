@@ -6,7 +6,7 @@ import type { Captions, Film, Lettering, Media, Segment, Source, Words } from '.
 import type { BeatFix } from './pulse.ts'
 import { halvesOf } from './camera.ts'
 import { parted } from './captions.ts'
-import { endOf, FRAME_RATES, intoAfter, LETTERING_SINCE, LINES_SINCE, LONGEST, MOST_SEGMENTS, newId, SHORTEST, usualCaptions, usualLettering, versionFor, wrongAction, wrongCaptions, wrongLettering, wrongWith } from './document.ts'
+import { endOf, FRAME_RATES, intoAfter, LETTERING_SINCE, LIVLIV_SINCE, LINES_SINCE, LONGEST, MOST_SEGMENTS, newId, SHORTEST, usualCaptions, usualLettering, versionFor, wrongAction, wrongCaptions, wrongLettering, wrongWith } from './document.ts'
 import { mendable, mended } from './pulse.ts'
 
 /** A segment as one asks for it: what is left out is as usual. */
@@ -123,6 +123,7 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       const badly = captions && wrongCaptions(look!)
       if (badly) throw new Refused(at, badly)
       next = { ...next, ...set, ...(look === next.captions ? {} : { captions: look }), ...(captions ? { version: Math.max(next.version, versionFor({ row: 'caption' })) } : {}), ...(words === undefined ? {} : { words: words ?? undefined }) }
+      if (set.figure?.kind === 'livliv') next = { ...next, version: Math.max(next.version, LIVLIV_SINCE) }
       const wrong = wrongAction(next)
       if (wrong) throw new Refused(at, wrong)
       // The shot that went on to the film's end still does.

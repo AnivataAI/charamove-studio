@@ -3,6 +3,7 @@
 
 import type { ReactNode } from 'react'
 import type { Figure, StudioHost } from '../host'
+import type { About, Character } from '../livliv/about'
 import type { Bench, BenchState } from './bench'
 import type { Film, Segment, Words } from './document'
 import type { Known } from './MediaPanel'
@@ -11,6 +12,7 @@ import { Button, Field, IconButton, Link, Segments } from '../controls'
 import { copy } from '../copy'
 import { current } from '../host'
 import { Icon } from '../Icon'
+import { characterKey } from '../livliv/about'
 import { portraitOf } from '../portraits'
 import { nameOf } from '../site'
 import { words } from './copy'
@@ -23,10 +25,15 @@ import { languageOf, linesOf } from './speech'
 /** The figures a film can be made with: the site's first. */
 const figuresOf = ({ figures, site }: Known) => [...(site.state === 'there' ? site.shown.figures : []), ...figures.filter(({ aside }) => !aside)]
 
-export function Figures({ known, chosen, disabled, onFigure }: { known: Known, chosen: string | undefined, disabled: boolean, onFigure: (figure: Figure) => void }) {
+/** What can be done with LivLiv's characters: put one in, open the file of another, take one off this computer. */
+export interface Characters { all: readonly Character[], onCharacter: (character: Character) => void, onOpen: () => void, onRemove: (character: Character) => void }
+
+/** The figures there are to choose from; `characters` too, where one can be used. */
+export function Figures({ known, characters, chosen, disabled, onFigure }: { known: Known, characters: Characters | null, chosen: string | undefined, disabled: boolean, onFigure: (figure: Figure) => void }) {
   const all = figuresOf(known)
-  if (all.length === 0) return <p className="hint">{words.noFigures}</p>
   return (
+    <>
+    {all.length === 0 && !characters?.all.length && <p className="hint">{words.noFigures}</p>}
     <ul className="choices">
       {all.map(figure => {
         const picture = portraitOf(current(figure))
@@ -39,7 +46,33 @@ export function Figures({ known, chosen, disabled, onFigure }: { known: Known, c
           </li>
         )
       })}
+      {characters?.all.map(character => {
+        const { hash, about: { name }, portrait } = character
+        return (
+          <li key={hash} className="with-remove">
+            <button type="button" className="row" aria-pressed={characterKey(hash) === chosen} disabled={disabled} onClick={() => characters.onCharacter(character)}>
+              <span className="portrait" style={portrait ? { backgroundImage: `url(${portrait})` } : undefined} aria-hidden>{!portrait && <Icon name="body" />}</span>
+              <span className="name">{name}<small>LivLiv</small></span>
+            </button>
+            {characterKey(hash) !== chosen && <IconButton icon="close" name={words.removeCharacter(name)} disabled={disabled} onClick={() => characters.onRemove(character)} />}
+          </li>
+        )
+      })}
     </ul>
+    {characters && <Button disabled={disabled} onClick={characters.onOpen}>{words.openCharacter}</Button>}
+    </>
+  )
+}
+
+/** Who made one of LivLiv's characters, and on what terms, as its file says. */
+function Terms({ about: { author, license } }: { about: About }) {
+  return (
+    <dl className="terms">
+      <dt>{words.characterAuthor}</dt>
+      <dd>{author?.name ?? words.notSaid}{author?.url && <small>{author.url}</small>}</dd>
+      <dt>{words.characterTerms}</dt>
+      <dd>{license?.id || license?.text || words.notSaid}{license?.id && license.text && <small>{license.text}</small>}{license?.url && <small>{license.url}</small>}</dd>
+    </dl>
   )
 }
 
@@ -47,12 +80,13 @@ export function Figures({ known, chosen, disabled, onFigure }: { known: Known, c
 const LIVELY = [0.3, 1, 1.8] as const
 
 /** What the film that is open is made of. `last`: the line of dialogue that was looked at last. */
-export function Source({ last, onChoose, onVoices, onTable, host, bench, state, film, known, taking, onPut, onFigure, onDraft, onFit, onError }: { last: string | null, onChoose: (id: string) => void, onVoices: (folder: boolean) => void, onTable: (table: string) => boolean, host: StudioHost, bench: Bench, state: BenchState, film: Film, known: Known, taking: boolean, onPut: (role: 'voice' | 'backing' | 'picture') => void, onFigure: (figure: Figure) => void, onDraft: (settings: Film['draft']) => void, onFit: () => void, onError: (error: unknown) => void }) {
+export function Source({ last, onChoose, onVoices, onTable, host, bench, state, film, known, characters, taking, onPut, onFigure, onDraft, onFit, onError }: { last: string | null, onChoose: (id: string) => void, onVoices: (folder: boolean) => void, onTable: (table: string) => boolean, host: StudioHost, bench: Bench, state: BenchState, film: Film, known: Known, characters: Characters | null, taking: boolean, onPut: (role: 'voice' | 'backing' | 'picture') => void, onFigure: (figure: Figure) => void, onDraft: (settings: Film['draft']) => void, onFit: () => void, onError: (error: unknown) => void }) {
   const [picking, setPicking] = useState(false)
   const all = figuresOf(known)
   const own = film.figure && all.find(({ key }) => key === film.figure!.key)
   const newer = own && current(own) !== film.figure!.package
-  const portrait = film.figure && portraitOf(film.figure.package)
+  const character = film.figure?.kind === 'livliv' ? state.characters.find(({ hash }) => hash === film.figure!.package) : undefined
+  const portrait = film.figure && (character?.portrait ?? portraitOf(film.figure.package))
   const choosing = picking || film.figure === null
   const drafted = film.segments.some(({ row, source }) => row === 'her' && source === 'auto')
   const voice = film.segments.find(({ kind }) => kind === 'voice')
@@ -105,8 +139,9 @@ export function Source({ last, onChoose, onVoices, onTable, host, bench, state, 
             <span className="name">{own ? nameOf(own) : film.figure!.name}{newer && <small>{words.newer}</small>}</span>
           </div>
         )}
+        {!choosing && character && <Terms about={character.about} />}
         {!choosing && newer && <Button disabled={taking} onClick={() => onFigure(own)}>{words.takeNewer}</Button>}
-        {choosing && <Figures known={known} chosen={film.figure?.key} disabled={taking} onFigure={figure => { setPicking(false); onFigure(figure) }} />}
+        {choosing && <Figures known={known} characters={characters && { ...characters, onCharacter: character => { setPicking(false); characters.onCharacter(character) } }} chosen={film.figure?.key} disabled={taking} onFigure={figure => { setPicking(false); onFigure(figure) }} />}
       </Field>}
       {film.action === undefined && <>
       {sound('voice')}

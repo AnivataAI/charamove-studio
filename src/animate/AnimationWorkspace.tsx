@@ -39,6 +39,7 @@ import { Inspector } from './Inspector'
 import { DIALOGUE, withoutLine } from './lines'
 import { sayAll, takeLines } from './lineWork'
 import { kindOf, MediaPanel, untitled } from './MediaPanel'
+import type { Characters } from './SourcePanel'
 import { Figures, Source } from './SourcePanel'
 import { perMinute, pulseOf } from './pulse'
 import { BLANK, IDLE } from './readyActions'
@@ -50,6 +51,7 @@ import { asWanted } from './written'
 import './animate.css'
 
 export const SOUND_FILES = ['wav', 'mp3', 'm4a', 'aac', 'flac', 'ogg', 'opus']
+const CHARACTER_FILES = ['livliv']
 export const PICTURE_FILES = ['png', 'jpg', 'jpeg', 'webp', 'mp4', 'mov', 'm4v', 'webm', 'mkv']
 
 /** Takes what is being typed before what is pressed next: choosing something else would close the field first. */
@@ -295,6 +297,37 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
       fail(error)
     }
   }
+  /** Has `made` in the film that is open, or begins one with it. */
+  const putReady = async (made: () => Promise<Ready>) => {
+    if (took.current) return
+    took.current = true
+    setTaking(true)
+    try {
+      const { film: before } = bench
+      const ready = await made()
+      const { film } = bench
+      if (before ? film?.id !== before.id : film !== null && film.figure !== null) throw new Error('the film was closed')
+      if (film) await bench.putFigure(ready)
+      else await bench.create(untitled(bench.state.films), ready)
+    } catch (error) {
+      return fail(error)
+    } finally {
+      took.current = false
+      setTaking(false)
+    }
+    await begin()
+  }
+  const openCharacter = (path: string) => putReady(async () => bench.readyCharacter(await bench.takeCharacter(path)))
+  /** LivLiv's characters are for films, not for actions. */
+  const characters: Characters | null = wanted || film?.action || (!film && kind !== 'film') ? null : {
+    all: state.characters,
+    onCharacter: character => void putReady(() => bench.readyCharacter(character)),
+    onOpen: () => {
+      open({ title: words.characterFile, filters: [{ name: words.characterFile, extensions: CHARACTER_FILES }] })
+        .then(path => (typeof path === 'string' ? openCharacter(path) : undefined)).catch(fail)
+    },
+    onRemove: ({ hash }) => { bench.removeCharacter(hash).catch(fail) },
+  }
   const setFigure = async (figure: Figure) => {
     if (took.current) return
     took.current = true
@@ -474,6 +507,11 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
     }
     const path = dropped.kind === 'away' ? undefined : dropped.paths[0]
     const ending = path?.split('.').pop()?.toLowerCase() ?? ''
+    if (characters && CHARACTER_FILES.includes(ending)) {
+      setDropping(dropped.kind === 'over' ? words.dropCharacter : null)
+      if (dropped.kind === 'drop') void openCharacter(path!)
+      return
+    }
     // An action takes no sounds and no pictures.
     const role = film?.action ? null : SOUND_FILES.includes(ending) ? 'voice' : PICTURE_FILES.includes(ending) ? 'picture' : null
     setDropping(dropped.kind === 'over' && role ? (film ? (role === 'voice' ? words.dropSound : words.dropPicture) : words.dropFirst) : null)
@@ -530,7 +568,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
               <div className="choose-her">
                 <h2>{film || wanted ? words.pickHer : kind === 'action' ? words.startAction : kind === 'lines' ? words.startLines : words.start}</h2>
                 {!film && !wanted && <p className="hint">{kind === 'action' ? words.startActionHow : kind === 'lines' ? words.startLinesHow : words.startHow}</p>}
-                <Figures known={known} chosen={undefined} disabled={taking} onFigure={figure => void setFigure(figure)} />
+                <Figures known={known} characters={characters} chosen={undefined} disabled={taking} onFigure={figure => void setFigure(figure)} />
                 {taking && <div className="float preparing" role="status"><span className="spin" />{words.getting}</div>}
               </div>
             )}
@@ -546,7 +584,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
           ))}
         </div>
       )}
-      {panels.right && film && <Inspector bench={bench} state={state} film={film} chosen={segment} beginning={beginning} keyed={keyed} ready={ready} source={last => <Source key={film.id} last={last} host={host} bench={bench} state={state} film={film} known={known} taking={taking} onPut={role => void put(role)} onFigure={figure => void setFigure(figure)} onDraft={settings => void draft(settings)} onFit={() => void (film.action?.lines ? fitText() : fit())} onChoose={setChosen} onVoices={folder => void putVoices(folder)} onTable={takeTable} onError={troubled} />} onChoose={setChosen} onCaptions={() => void caption()} onAddCaption={addCaption} onShots={() => void shoot()} onFitLine={id => void fitText([id])} onError={fail} />}
+      {panels.right && film && <Inspector bench={bench} state={state} film={film} chosen={segment} beginning={beginning} keyed={keyed} ready={ready} source={last => <Source key={film.id} last={last} host={host} bench={bench} state={state} film={film} known={known} characters={characters} taking={taking} onPut={role => void put(role)} onFigure={figure => void setFigure(figure)} onDraft={settings => void draft(settings)} onFit={() => void (film.action?.lines ? fitText() : fit())} onChoose={setChosen} onVoices={folder => void putVoices(folder)} onTable={takeTable} onError={troubled} />} onChoose={setChosen} onCaptions={() => void caption()} onAddCaption={addCaption} onShots={() => void shoot()} onFitLine={id => void fitText([id])} onError={fail} />}
       {panels.right && !film && <aside className="panel film-panel" aria-label={beginning ? words.panel : undefined}>{beginning && <div className="panel-body">{ready}</div>}</aside>}
       {film && (
         <Timeline
