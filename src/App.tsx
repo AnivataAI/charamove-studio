@@ -904,7 +904,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
         return look && !isGrey(look.colour) ? `#${look.colour.map(value => value.toString(16).padStart(2, '0')).join('')}` : null
       },
       whereOf: layers => pictureOf(opened.base.playback, opened.base.atlasUrl, layers).then(look => look?.box ?? null, () => null),
-      onScreen: { chosen: selected, bones: tool !== 'joint' ? undefined : selected === FACE ? 'face' : selected === TURN ? 'turns' : selected === ARMS ? 'arms' : undefined, tool, showing, held: still ? AT_REST : held, messages: messages.map(({ text }) => text) },
+      onScreen: { chosen: selected, bones: tool !== 'joint' ? undefined : selected === FACE ? 'face' : selected === TURN ? 'turns' : selected === ARMS ? 'arms' : undefined, tool, showing, held: still ? resting : held, messages: messages.map(({ text }) => text) },
       leftOut: leftOut[opened.shown.id] ?? [],
       references: [...rows.filter(row => !row.arms && !isHair(row)).map(({ target }) => target), ...bodyReferences(opened.base.playback)],
       draft,
@@ -1610,7 +1610,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
   const chosenLayers = useMemo(() => chosen ? shownLayers(chosen) : undefined, [chosen])
   const chosenLook = useLook(opened?.base.playback, opened?.base.atlasUrl, chosenLayers)
 
-  // The head is held straight while a tool draws on the figure: what it draws is on the figure at rest.
+  // The head is held straight while a tool draws on the figure: what it draws is on the package's canvas, which is the figure at rest.
   const still = (tool === 'brush' || tool === 'joint') && showing === 'draft'
   /** How she is held for the bones that are out: her head turned, her eyes half shut, an arm up. */
   const [upGesture, upSide] = [armOut?.gesture, armOut?.side]
@@ -1620,8 +1620,10 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
     if (face && faceLook === 'open') return { ...AT_REST, mouth: 'a' }
     return upGesture ? { ...AT_REST, gesture: upGesture as Held['gesture'], hand: upSide! } : AT_REST
   }, [turnOut, turning.way, face, faceLook, upGesture, upSide])
+  /** At rest under the light she is in: what the tools that draw on her have her held as. */
+  const resting = useMemo((): Held => ({ ...AT_REST, light: held.light }), [held.light])
   /** How she is held in what is seen now. */
-  const heldNow = still ? forBones : held
+  const heldNow = still ? { ...forBones, light: held.light } : held
   /** Where the places marked on her are kept, while more are. */
   const remarking = marking && opened?.editable && !comparing ? ofFigure(opened.figure.key) : null
   /** What a place marked on her is of. */
@@ -1654,16 +1656,13 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
     setMarked(marked === id ? null : id)
   }
   const posed = !still && isPosed(held)
-  const pose = useMemo(() => {
-    if (!still) return driverOf(held)
-    // Not swaying by herself, or the points would not be on her.
-    const quiet = inBones ? { idleSway: false, breathing: false, autoBlink: false } : {}
-    return { ...driverOf(forBones), ...quiet }
-  }, [still, held, inBones, forBones])
+  /** Something is painted, put or marked on her: she does not sway, breathe or blink by herself, or it would not be where she is seen. */
+  const quiet = still || remarking !== null
+  const pose = useMemo(() => ({ ...driverOf(still ? forBones : held), ...(quiet ? { idleSway: false, breathing: false, autoBlink: false } : {}) }), [still, held, quiet, forBones])
   /** That hand, held still where it is drawn: it waves. */
   const upStill = useMemo(() => (upGesture && opened ? handsOf(opened.base.playback, { gesture: upGesture as Held['gesture'], hand: upSide! }).map(hand => ({ hand, by: NO_REACH })) : NONE_UP), [upGesture, upSide, opened])
-  /** Whether the hands up are held still, for the added piece chosen to be put on them: they wave. Not as she goes through her gestures. */
-  const steady = tool === 'pick' && chosenAdded !== null && showing === 'draft' && opened?.editable === true && tour.at === null
+  /** Whether the hands up are held still, for a place to be marked or the added piece chosen to be put on them: they wave. Not as she goes through her gestures. */
+  const steady = (remarking !== null || (tool === 'pick' && chosenAdded !== null && showing === 'draft' && opened?.editable === true)) && tour.at === null
   const reaching = still ? upStill : hands.flatMap(hand => {
     const kept = seen.reaches?.[hand.key]
     const reach = dragged?.key === hand.key ? { ...NO_REACH, ...kept, ...dragged.reach } : kept
@@ -1671,7 +1670,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
     const by = stagePackage && between(heldOff(stagePackage.playback, hand.key), reach)
     return by ? [{ hand, by }] : steady ? [{ hand, by: NO_REACH }] : []
   })
-  const light = useMemo(() => lightOf(still ? AT_REST : held), [still, held])
+  const light = useMemo(() => lightOf(held), [held])
   const untried = dirty && showing !== 'trial' ? needingTrial(draft) : []
   // Nothing changed is left and no tool is out: she is shown as she was saved, with what the draft cannot show of it.
   // Not at once, as a slider dragged back over where it was is about to change her again.
@@ -1996,7 +1995,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
               />
               {remarking && <RemarksBar about={remarking} chosen={marked} onChoose={goToMark} onLeave={() => mark(false)} onConnect={onConnect} />}
               <div className="stage-foot">
-                {!still && <LookBar held={held} gestures={gestures} stops={stops} touring={tour.at} open={looked} onOpen={setLooked} onHold={hold} onShake={() => { tour.stop(); shake() }} onTour={() => { setLooked(null); tour.start() }} onStop={tour.stop} />}
+                <LookBar lightOnly={still} held={held} gestures={gestures} stops={stops} touring={tour.at} open={looked} onOpen={setLooked} onHold={still ? setHeld : hold} onShake={() => { tour.stop(); shake() }} onTour={() => { setLooked(null); tour.start() }} onStop={tour.stop} />
                 <VersionList
                   host={host}
                   figure={shownFigure!}
@@ -2235,7 +2234,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
         <CompareSheet
           host={host}
           figure={shownFigure!}
-          held={still ? AT_REST : held}
+          held={still ? resting : held}
           base={opened.base.id}
           rows={pieces}
           dirty={dirty}
@@ -2338,7 +2337,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
           host={host}
           name={name}
           target={opened.shown}
-          held={still ? AT_REST : held}
+          held={still ? resting : held}
           version={version}
           dirty={dirty}
           onSave={async () => (await save())?.shown ?? null}

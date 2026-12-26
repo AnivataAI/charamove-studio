@@ -17,7 +17,7 @@ export type Looked = 'head' | 'hand' | 'face' | 'mouth' | 'light'
 /** A slider dragged this near its middle is at it. */
 const MIDDLE = 0.04
 
-export function LookBar({ held, gestures, stops, touring, open, onOpen, onHold, onShake, onTour, onStop }: {
+export function LookBar({ held, gestures, stops, touring, open: asked, lightOnly, onOpen, onHold, onShake, onTour, onStop }: {
   held: Held
   /** What her hands were drawn doing. */
   gestures: Gestures
@@ -26,12 +26,15 @@ export function LookBar({ held, gestures, stops, touring, open, onOpen, onHold, 
   /** Which of them is shown, while they are gone through (./useTour.ts). */
   touring: number | null
   open: Looked | null
+  /** A tool holds her as it needs her: only the light on her is for the user to set. */
+  lightOnly: boolean
   onOpen: (looked: Looked | null) => void
   onHold: (held: Held) => void
   onShake: () => void
   onTour: () => void
   onStop: () => void
 }) {
+  const open = lightOnly && asked !== 'light' ? null : asked
   const foot = useRef<HTMLDivElement>(null)
   const told = useRef(onOpen)
   told.current = onOpen
@@ -88,14 +91,22 @@ export function LookBar({ held, gestures, stops, touring, open, onOpen, onHold, 
       {open === 'mouth' && <div className="float look-pop"><Segments name={copy.mouthName} value={held.mouth} choices={MOUTHS.map(value => ({ value, name: value === 'rest' ? copy.mouthRest : value.toUpperCase() }))} onPick={mouth => hold({ mouth })} /></div>}
       {open === 'light' && <div className="float look-pop"><Segments name={copy.lightName} value={held.light} choices={LIGHTS.map(value => ({ value, name: copy.lights[value] }))} onPick={light => hold({ light })} /></div>}
       <div className="float look-bar" role="toolbar" aria-label={copy.looking}>
-        {chip({ looked: 'head', name: copy.turn, tip: copy.headPad, value: headSaid(held) })}
-        <Track name={copy.turn} min={-1} max={1} step={0.01} middle value={held.headYaw} snap={MIDDLE} onChange={headYaw => onHold(withinReach({ ...held, headYaw }, 'headYaw'))} />
-        {chips.map(chip)}
-        <Act icon="wind" name={copy.wind} value={held.wind ? copy.on : null} pressed={held.wind} onClick={() => hold({ wind: !held.wind })} />
-        <hr />
-        <Act icon="shake" name={copy.shake} tip={copy.shakeTip} onClick={onShake} />
-        <Act icon="tour" name={copy.tour} tip={copy.tourTip} onClick={onTour} />
-        <Act icon="rest" name={copy.benchRest} disabled={isAtRest(held)} onClick={() => onHold(AT_REST)} />
+        {!lightOnly && (
+          <>
+            {chip({ looked: 'head', name: copy.turn, tip: copy.headPad, value: headSaid(held) })}
+            <Track name={copy.turn} min={-1} max={1} step={0.01} middle value={held.headYaw} snap={MIDDLE} onChange={headYaw => onHold(withinReach({ ...held, headYaw }, 'headYaw'))} />
+          </>
+        )}
+        {chips.filter(({ looked }) => !lightOnly || looked === 'light').map(chip)}
+        {!lightOnly && (
+          <>
+            <Act icon="wind" name={copy.wind} value={held.wind ? copy.on : null} pressed={held.wind} onClick={() => hold({ wind: !held.wind })} />
+            <hr />
+            <Act icon="shake" name={copy.shake} tip={copy.shakeTip} onClick={onShake} />
+            <Act icon="tour" name={copy.tour} tip={copy.tourTip} onClick={onTour} />
+            <Act icon="rest" name={copy.benchRest} disabled={isAtRest(held)} onClick={() => onHold(AT_REST)} />
+          </>
+        )}
       </div>
     </div>
   )
