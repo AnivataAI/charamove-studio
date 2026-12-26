@@ -18,7 +18,7 @@ import { cardFor } from './card.ts'
 import { figuresAt } from './figures.ts'
 import { levelsOf } from './levels.ts'
 import { Room, SceneSlow, SceneWrong } from './room.ts'
-import { sheetOf, zeroOf } from './sheet.ts'
+import { roomsOf, sheetOf, zeroOf } from './sheet.ts'
 
 export interface Trouble {
   /** `wrong`: there is a mistake in it; `slow`: it did not come to an end; `held`: it was on when the studio's window broke down; `room`: it could not be begun. */
@@ -120,7 +120,7 @@ function aboutOf(film: Film) {
   let had = about.get(film)
   if (!had) {
     const heard = film.segments.filter(({ row }) => row === 'sound' || row === 'caption' || row === 'mouth').map(({ kind, row, start, duration, into, gain, media, who, text, under, strong }) => [row, kind, start, duration, into, gain, media, who, text, under, strong])
-    about.set(film, had = { said: hashOf(JSON.stringify([film.seconds, film.frame.width, film.frame.height, film.seed, heard, Object.entries(film.media).map(([id, { hash, beats }]) => [id, hash, beats])])), near: new Map() })
+    about.set(film, had = { said: hashOf(JSON.stringify([film.seconds, film.frame.width, film.frame.height, film.seed, heard, roomsOf(film), Object.entries(film.media).map(([id, { hash, beats }]) => [id, hash, beats])])), near: new Map() })
   }
   return had
 }

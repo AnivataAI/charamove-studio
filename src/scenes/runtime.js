@@ -4,6 +4,7 @@
 
 import { beatAt, hashed, lineAt, musicAt, noised, numbersFrom, voiceAt } from './sense.js'
 import { counted } from './shaders.js'
+import { languageOf, typeset } from './type.js'
 
 const clock = performance.now.bind(performance)
 const [Real, blobUrl, toWorker] = [Date, URL.createObjectURL.bind(URL), self.Worker]
@@ -224,6 +225,13 @@ function declared(params) {
   })
 }
 
+/** By the language of what is set: the same letter is not drawn the same in each. */
+const FACES = {
+  sans: { ja: '"Hiragino Sans","Yu Gothic","Noto Sans CJK JP",sans-serif', zh: '"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif', en: '"Helvetica Neue","Segoe UI",Arial,sans-serif' },
+  serif: { ja: '"Hiragino Mincho ProN","Yu Mincho","Noto Serif CJK JP",serif', zh: '"Songti SC","SimSun","Noto Serif CJK SC",serif', en: 'Georgia,"Times New Roman",serif' },
+}
+/** So many lines are kept as they were set. */
+const MOST_SET = 400
 const SANS = '"Hiragino Sans","PingFang SC","Yu Gothic","Microsoft YaHei","Noto Sans CJK JP",sans-serif'
 const SERIF = '"Hiragino Mincho ProN","Songti SC","Yu Mincho","SimSun","Noto Serif CJK JP",serif'
 
@@ -249,6 +257,7 @@ class Scene {
     this.state = undefined
     this.stepped = -1
     this.kept = new Map()
+    this.types = new Map()
     this.set = false
     this.drew = {}
     this.uses = module.uses === undefined ? [] : [module.uses].flat()
@@ -268,6 +277,9 @@ class Scene {
       random: (...keys) => hashed(scene.seed, ...keys),
       noise: noised,
       shade: (source, uniforms) => scene.shade(source, uniforms),
+      rooms: this.sheet.rooms,
+      type: (what, how) => scene.type(what, how),
+      write: (letters, how) => scene.write(letters, how),
     }, {
       beat: moment('beat'), music: moment('music'), voice: moment('voice'), line: moment('line'),
       ctx: { get: () => scene.flat() }, gl: { get: () => { scene.drew.taken = true; return scene.deep() } },
@@ -328,6 +340,66 @@ class Scene {
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
     }
     return this.gl
+  }
+
+  /** `what`, a line of `f.lines` or a text, set in type; each letter as it is said at this moment. */
+  type(what, how = {}) {
+    if (what === null || what === undefined) return { letters: [], rows: 0, size: 0, x: 0, y: 0, width: 0, height: 0 }
+    const text = String(typeof what === 'object' ? what.text : what)
+    const { width, height } = this
+    const { room, font = 'sans', weight = 800, down = false, align = 'middle', gap = 0, rows = 8 } = how
+    const { x = room?.x ?? width / 2, y = room?.y ?? height / 2, size = Math.min(width, height) * 0.12, leading = down ? 1.4 : 1.25 } = how
+    const [across, up] = [how.width ?? (room ? room.width * 0.86 : width * 0.86), how.height ?? (room ? room.height * 0.86 : height * 0.86)]
+    for (const [name, value] of Object.entries({ x, y, size, leading, gap, rows, width: across, height: up })) if (!Number.isFinite(value)) throw new Error(`f.type: ${name} must be a number`)
+    this.ja ??= this.sheet.lines.some(({ text }) => languageOf(text, false) === 'ja')
+    const language = languageOf(text, this.ja)
+    const face = `${weight} 100px ${FACES[font]?.[language] ?? font}`
+    const key = JSON.stringify([text, x, y, across, up, size, leading, gap, rows, align, down, face])
+    let set = this.types.get(key)
+    if (!set) {
+      this.ruler ??= new OffscreenCanvas(1, 1).getContext('2d')
+      this.ruler.font = face
+      set = typeset(text, { x, y, width: Math.max(1, across), height: Math.max(1, up), size: Math.max(1, size), align, down, leading, gap, rows }, language, letter => this.ruler.measureText(letter).width)
+      for (const letter of set.letters) letter.font = face
+      if (this.types.size >= MOST_SET) this.types.clear()
+      this.types.set(key, set)
+    }
+    const { time } = this.f
+    const said = typeof what === 'object' && Array.isArray(what.letters) ? what.letters : []
+    return { ...set, letters: set.letters.map((letter, index) => {
+      const { start = null, end = null } = said[index] ?? {}
+      return { ...letter, start, end, since: start === null ? 0 : time - start, progress: start === null ? 1 : Math.min(1, Math.max(0, (time - start) / Math.max(0.001, end - start))) }
+    }) }
+  }
+
+  /** Draws letters of `f.type` where they are set, or as `how` says. */
+  write(letters, { ctx = this.flat(), x = 0, y = 0, scale = 1, turn = 0, alpha = 1, fill = '#ffffff', stroke = null, line = 0.12 } = {}) {
+    for (const letter of Array.isArray(letters) ? letters : letters.letters ?? [letters]) {
+      ctx.save()
+      ctx.globalAlpha *= Math.min(1, Math.max(0, alpha))
+      ctx.translate(letter.x + x, letter.y + y)
+      ctx.rotate(turn)
+      const [wide, high] = Array.isArray(scale) ? scale : [scale, scale]
+      ctx.scale(wide * letter.size / 100, high * letter.size / 100)
+      ctx.translate(letter.dx * 100, letter.dy * 100)
+      if (letter.turned) ctx.rotate(Math.PI / 2)
+      ctx.font = letter.font
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'alphabetic'
+      // A square of these hangs so far under the line it is written on.
+      const low = letter.text.charCodeAt(0) < 0x2e80 ? 35 : 38
+      if (stroke) {
+        ctx.lineJoin = 'round'
+        ctx.lineWidth = line * 100
+        ctx.strokeStyle = stroke
+        ctx.strokeText(letter.text, 0, low)
+      }
+      if (fill) {
+        ctx.fillStyle = fill
+        ctx.fillText(letter.text, 0, low)
+      }
+      ctx.restore()
+    }
   }
 
   /** Draws the shader `source` over the whole picture, over what was drawn before. */
@@ -434,7 +506,7 @@ class Scene {
   /** Has it stand in a film of so large a frame, from `offset` on in it, with these `values`; what it made before for others it makes again. */
   tune({ width, height, sheet, seed, duration, into, offset, values, images }) {
     if (width !== this.width || height !== this.height) this.across = undefined
-    Object.assign(this, { width, height, sheet, seed, duration, into, offset, senses: undefined })
+    Object.assign(this, { width, height, sheet, seed, duration, into, offset, senses: undefined, ja: undefined })
     this.f = this.given()
     for (const [id, picture] of images) {
       const old = this.images.get(id)

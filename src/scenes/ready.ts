@@ -15,6 +15,10 @@ export const READY_SCENES = [
   { id: 'film', group: 'over', what: 'the look of the whole picture: warmth, contrast, grain, dark corners, bloom (uses picture)' },
   { id: 'focus', group: 'over', what: 'what is behind her out of focus, she sharp (uses behind, people)' },
   { id: 'outline', group: 'over', what: 'a line about her and light from behind her, on the beat (uses picture, people)' },
+  { id: 'sung', group: 'words', what: 'the words low in the picture, each letter coloured and hopping as it is sung (2D, f.type)' },
+  { id: 'columns', group: 'words', what: 'the words written downwards beside her, to one side and the other, each letter as it is sung (f.type with down, rooms)' },
+  { id: 'loom', group: 'words', what: 'word by word as large as there is room for, behind her (f.type, uses behind, people)' },
+  { id: 'orbit', group: 'words', what: 'the words on a ring about her that turns with the song, before her and behind (f.type, uses picture, people)' },
   { id: 'wipe', group: 'cut', what: 'a transition: bands that sweep over a cut (2D, by progress)' },
   { id: 'dissolve', group: 'cut', what: 'a transition: the next picture eats into the last along a noise (uses before, after)' },
   { id: 'push', group: 'cut', what: 'a transition: the next picture pushes the last out, blurred (uses before, after)' },
@@ -22,8 +26,8 @@ export const READY_SCENES = [
   { id: 'glitch', group: 'cut', what: 'a transition: torn bands and colours apart (uses before, after)' },
 ] as const
 export type ReadyScene = (typeof READY_SCENES)[number]['id']
-export const SCENE_GROUPS = ['behind', 'over', 'cut'] as const
-/** The row one of `group` is for. */
+export const SCENE_GROUPS = ['behind', 'over', 'words', 'cut'] as const
+/** The row one of `group` is for; `words` shows the words itself. */
 export const rowFor = (group: (typeof SCENE_GROUPS)[number]): 'backdrop' | 'front' => (group === 'behind' ? 'backdrop' : 'front')
 
 const TEXTS = {
@@ -31,6 +35,7 @@ const TEXTS = {
   rain: () => import('./ready/rain.js?raw'), grid: () => import('./ready/grid.js?raw'), rays: () => import('./ready/rays.js?raw'),
   spectrum: () => import('./ready/spectrum.js?raw'), glints: () => import('./ready/glints.js?raw'), wipe: () => import('./ready/wipe.js?raw'),
   film: () => import('./ready/film.js?raw'), focus: () => import('./ready/focus.js?raw'), outline: () => import('./ready/outline.js?raw'),
+  sung: () => import('./ready/sung.js?raw'), columns: () => import('./ready/columns.js?raw'), loom: () => import('./ready/loom.js?raw'), orbit: () => import('./ready/orbit.js?raw'),
   dissolve: () => import('./ready/dissolve.js?raw'), push: () => import('./ready/push.js?raw'), rush: () => import('./ready/rush.js?raw'), glitch: () => import('./ready/glitch.js?raw'),
 } satisfies Record<ReadyScene, () => Promise<{ default: string }>>
 

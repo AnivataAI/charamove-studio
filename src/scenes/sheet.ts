@@ -2,8 +2,9 @@
 
 import type { Film, Segment } from '../animate/document.ts'
 import type { Levels } from './levels.ts'
-import type { Letter, SaidLine, Sheet } from './sense.js'
+import type { Letter, Room, SaidLine, Sheet } from './sense.js'
 import { endOf } from '../animate/document.ts'
+import { roomBeside } from '../animate/lettering.ts'
 import { pulseOf } from '../animate/pulse.ts'
 import { RATE } from './levels.ts'
 import { BANDS } from './sense.js'
@@ -30,7 +31,14 @@ function lettersOf(line: Segment, mouth: readonly Segment[]): { letters: Letter[
   return { letters: letters.map((text, index) => ({ text, start: at(index / letters.length), end: at((index + 1) / letters.length) })), timed: said.length > 0 }
 }
 
-export function sheetOf(film: Pick<Film, 'segments' | 'media' | 'seconds'>, scene: Pick<Segment, 'start' | 'into' | 'duration'>, levels: ReadonlyMap<string, Levels>): Sheet {
+/** Beside whoever stands in `film`, by its middle, or all of the frame where nobody does. */
+export function roomsOf(film: Pick<Film, 'segments' | 'seconds' | 'stand' | 'frame' | 'figure'>): Room[] {
+  const { width, height } = film.frame
+  const free = film.figure ? roomBeside(film, [width, height]) : null
+  return (free ?? [{ x: 0, y: 0, w: width, h: height, side: 'all' }]).map(({ x, y, w, h, side = 'all' }) => ({ x: x + w / 2, y: y + h / 2, width: w, height: h, side }))
+}
+
+export function sheetOf(film: Pick<Film, 'segments' | 'media' | 'seconds' | 'stand' | 'frame' | 'figure'>, scene: Pick<Segment, 'start' | 'into' | 'duration'>, levels: ReadonlyMap<string, Levels>): Sheet {
   const zero = zeroOf(scene)
   const own = (time: number) => tidy(time - zero)
   const pulse = pulseOf(film)
@@ -56,6 +64,6 @@ export function sheetOf(film: Pick<Film, 'segments' | 'media' | 'seconds'>, scen
   })
   return {
     beats: pulse?.beats.map(own) ?? [], bars: pulse?.bars.map(({ start, end, loud }) => ({ start: own(start), end: own(end), loud })) ?? [],
-    inBar: pulse?.bar ?? 4, each: pulse?.each ?? 0.5, rate: RATE, lines, ...rows,
+    inBar: pulse?.bar ?? 4, each: pulse?.each ?? 0.5, rate: RATE, lines, rooms: roomsOf(film), ...rows,
   }
 }
