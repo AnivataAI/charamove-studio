@@ -16,13 +16,13 @@ export function Messages({ messages, shown, onGone, children }: {
   /** Said before them, for as long as it is so. */
   children?: ReactNode
 }) {
-  /** Pointed at: being read. */
+  /** Pointed at, or its button in focus: being read. */
   const [read, setRead] = useState(false)
-  // Gone from under the pointer, nothing says it left.
-  useEffect(() => { if (messages.length === 0) setRead(false) }, [messages.length])
+  // One gone from under the pointer or the focus, nothing says it left.
+  useEffect(() => setRead(false), [messages])
   if (messages.length === 0 && !children) return null
   return (
-    <div className="messages" role="status" onPointerEnter={() => setRead(true)} onPointerLeave={() => setRead(false)}>
+    <div className="messages" role="status" onPointerMove={() => setRead(true)} onPointerLeave={event => setRead(event.currentTarget.contains(document.activeElement))} onFocus={() => setRead(true)} onBlur={() => setRead(false)}>
       {children}
       {messages.map(message => <Said key={message.text} message={message} waits={!shown || read} onGone={onGone} />)}
     </div>

@@ -124,7 +124,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
   }, [])
   const say = useCallback((text: string, good = false, stays = false) => setMessages([{ text, good, stays }]), [])
   /** What is said in words of its own, or gone wrong. */
-  const troubled = useCallback((error: unknown) => (typeof error === 'string' ? say(error) : fail(error)), [say, fail])
+  const troubled = useCallback((error: unknown) => (typeof error === 'string' ? say(error, false, true) : fail(error)), [say, fail])
   const bench = useMemo(() => new Bench(host, fail), [host, fail])
   /** All of the bench; what is of one figure is looked at and changed as it is of the one that is worked on: `state` and `film` are of that one alone. */
   const all = useSyncExternalStore(bench.subscribe, bench.snapshot)
@@ -137,7 +137,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
 
   // The film made last is there when one comes back to it.
   useEffect(() => {
-    bench.start().then(lost => { if (lost > 0) say(words.lost(lost)) }, fail).finally(() => { setBegun(true); onReady() })
+    bench.start().then(lost => { if (lost > 0) say(words.lost(lost), false, true) }, fail).finally(() => { setBegun(true); onReady() })
     const leave = () => { bench.write().catch(() => {}) }
     window.addEventListener('pagehide', leave)
     return () => window.removeEventListener('pagehide', leave)
@@ -284,8 +284,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
     try {
       const { byWords, musicOnly } = await bench.fit({ whole: true, settings, who })
       if (bench.film?.action?.lines) return say(words.linesDrafted, true)
-      if (!musicOnly && !byWords) return say(words.heardOnly)
-      say(musicOnly ? words.draftedMusic : words.drafted, true)
+      say(musicOnly ? words.draftedMusic : byWords ? words.drafted : `${words.drafted}${words.space}${words.heardOnly}`, true)
     } catch (error) {
       fail(error)
     }

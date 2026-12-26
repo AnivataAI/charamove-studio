@@ -296,7 +296,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
 
   const shake = useCallback(() => setShakes(count => count + 1), [])
 
-  const say = useCallback((text: string) => setMessages([{ text }]), [])
+  const say = useCallback((text: string, stays = false) => setMessages([{ text, stays }]), [])
   /** What went wrong last, as it was told. */
   const wrong = useRef<string | undefined>(undefined)
   const fail = useCallback((error: unknown) => {
@@ -595,7 +595,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
     forgetDrafts(figure)
     setFigures(await host.figures())
     forgetPortraitsOf(packages)
-    if (!whole) say(copy.removeLeft)
+    if (!whole) say(copy.removeLeft, true)
     return true
   })
 
@@ -1231,7 +1231,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
     const manifest = await host.manifest(id)
     const taken = await takenWithBones(host, id, manifest, target)
     addPiece(added => pieceFromFigure(opened.base.playback, added, manifest.anime25dPlayback as Playback, taken, name))
-    if (taken.whole) say(copy.bonesLeft)
+    if (taken.whole) say(copy.bonesLeft, true)
   })
 
   /** The package on the stage. */
