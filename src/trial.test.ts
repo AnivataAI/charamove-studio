@@ -17,3 +17,8 @@ test('motion, order, redrawn pictures and joints do, also a motion taken away', 
 test('not those of a piece that is taken off', () => {
   assert.deepEqual(needingTrial(draft({ changes: { a: { removed: true, motion: null, order: { above: 'b' } } } })), [])
 })
+
+test('what was split off shows by itself once it is cut out', () => {
+  const pin = { target: 'objects:split-a', label: 'pin', from: 'topwear', mask: 'm', x: 1, y: 2 }
+  assert.deepEqual([needingTrial(draft({ assigned: [pin] })), needingTrial(draft({ assigned: [pin] }), true)], [['split'], []])
+})

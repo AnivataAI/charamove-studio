@@ -178,9 +178,12 @@ export class FigureLog {
     // A picture drawn over a layer goes by the layer as it was then: with what was split off it put back, it would be lost.
     const cut = new Set([made.before, made.after].flatMap(({ assigned = [] }) => assigned.filter(({ target }) => made.touched.includes(`draft.assigned ${target}`)).map(({ from }) => from)))
     const redrawn = since.filter(id => [...cut].some(layer => now.changes[id]?.redrawn?.[layer] && !alike(now.changes[id].redrawn[layer], made.after.changes[id]?.redrawn?.[layer])))
+    // What it split off goes back, and what was changed of that, or cut out of it, with it.
+    const fresh = new Set((made.after.assigned ?? []).flatMap(({ target }) => (splitOff(made.after, target) && !splitOff(made.before, target) ? [target] : [])))
+    const onSplit = since.filter(id => fresh.has(id) || (id.startsWith('draft.assigned ') && now.assigned?.some(({ target, from }) => id === `draft.assigned ${target}` && [...fresh].some(piece => from === piece || from.startsWith(`${piece}.brush`)))))
     return {
       label: made.label,
-      clash: [...new Set([...made.touched.filter(id => since.includes(id)), ...redrawn])].map(id => this.lastOn(id)),
+      clash: [...new Set([...made.touched.filter(id => since.includes(id)), ...redrawn, ...onSplit])].map(id => this.lastOn(id)),
       without: draft => {
         const changes = { ...draft.changes }
         const own = new Set(made.touched)

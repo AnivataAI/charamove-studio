@@ -121,6 +121,8 @@ export interface PieceRow {
   arms?: readonly ArmPicture[]
   /** Where the package has the bones of those that are modelled. */
   bones?: readonly ModelledArm[]
+  /** Split off with the brush in the draft: it is there only while its `assigned` is. */
+  split?: true
 }
 
 /** One picture of an arm: hanging (`rest`) or held up for a gesture, and whether it is the hand by itself. */
@@ -461,8 +463,48 @@ function shiftOf({ hue, saturation, lightness, tint }: Recolor): Recolor {
   return { hue, saturation, lightness, ...(isTint(tint) ? { tint: { color: tint.color, strength: tint.strength } } : {}) }
 }
 
+/** The pieces the brush makes in `draft`. */
+export const splitOff = ({ assigned }: Pick<Draft, 'assigned'>): Assigned[] => (assigned ?? []).filter(({ label }) => label !== undefined)
+
+/** Whether `layer` is one the edit program makes for an area moved into piece `target` (docs/edit-record.md §4.6). */
+const isJoined = (target: string, layer: string, assigned: readonly Assigned[] | undefined): boolean =>
+  layer.startsWith(`${target}.brush`) && assigned?.some(each => each.target === target) === true
+
+/**
+ * `rows` with the pieces `assigned` splits off: on a package that has them cut out already (`cutRecord`) they are there,
+ * and are only marked; on any other they are told from the steps, so that no change of them is lost for want of a row.
+ */
+export function withSplit(rows: readonly PieceRow[], assigned: readonly Assigned[] | undefined): readonly PieceRow[] {
+  const made = new Map(splitOff({ assigned: assigned as Assigned[] | undefined }).map(each => [each.target, each]))
+  if (made.size === 0) return rows
+  const there = new Set(rows.map(({ target }) => target))
+  return [
+    ...rows.map(row => (made.has(row.target) && !row.split ? { ...row, label: made.get(row.target)!.label, split: true as const } : row)),
+    ...[...made.values()].filter(({ target }) => !there.has(target)).map(({ target, label, x, y }): PieceRow => ({
+      target,
+      role: classOf(target),
+      label,
+      layers: [target],
+      holdsSkin: false,
+      mixedParts: false,
+      hangsFrom: [Math.round(x), Math.round(y)],
+      side: sideOf(target),
+      split: true,
+    })),
+  ]
+}
+
+/** Whether `row` is drawn as layers of `playback`: one split off is not while that is not cut out there yet, or could not be. */
+export const isCutOut = (row: PieceRow, playback: Playback): boolean => !row.split || playback.layers.some(({ name }) => row.layers.includes(name))
+
+/** The record of nothing but what the brush moved: what the package that is changed on is made by, so that a piece split off is one like the others. */
+export function cutRecord(assigned: readonly Assigned[], sourceMasterAssetId: string): EditRecord {
+  return { recordVersion: 1, basis: { sourceMasterAssetId }, steps: assigned.map(each => ({ op: 'assign', ...each })) }
+}
+
 /** The draft a stored record is, on these rows: a target's last step of each kind stands. */
-export function draftFrom(record: EditRecord | undefined, rows: readonly PieceRow[]): Draft {
+export function draftFrom(record: EditRecord | undefined, of: readonly PieceRow[]): Draft {
+  const rows = withSplit(of, record?.steps.flatMap(step => (step.op === 'assign' ? [step] : [])))
   // Only the pictures of her hair are changed: another step on it fits nothing.
   const targets = new Set(rows.filter(row => !isHair(row)).map(row => row.target))
   const draft: Draft = { changes: {}, unmatched: [] }
@@ -493,7 +535,7 @@ export function draftFrom(record: EditRecord | undefined, rows: readonly PieceRo
     }
     // A sleeve is found anew when a record is made; only one of what is not here stays as it was.
     if (step.op === 'region' && targets.has(step.target) && rowOfLayer(rows, step.layer)?.arms) continue
-    const drawn = step.op === 'replace' ? rowOfLayer(rows, step.target) : undefined
+    const drawn = step.op === 'replace' ? rowOfLayer(rows, step.target) ?? rows.find(row => isJoined(row.target, step.target, draft.assigned)) : undefined
     if (step.op === 'replace' && drawn) {
       const change = (draft.changes[drawn.target] ??= {})
       change.redrawn = { ...change.redrawn, [step.target]: { of: step.of, image: step.image } }
@@ -524,7 +566,8 @@ export function draftFrom(record: EditRecord | undefined, rows: readonly PieceRo
  * that makes the hole, nor after a colour), then colours, then her joints and how she moves, then the
  * steps kept from the loaded record that name nothing here. A target has at most one step of each kind (§4.2).
  */
-export function recordFrom(draft: Draft, rows: readonly PieceRow[], sourceMasterAssetId: string): EditRecord {
+export function recordFrom(draft: Draft, of: readonly PieceRow[], sourceMasterAssetId: string): EditRecord {
+  const rows = withSplit(of, draft.assigned)
   const redrawn: Step[] = []
   const recolors: Step[] = []
   const renames: Step[] = []
@@ -539,8 +582,9 @@ export function recordFrom(draft: Draft, rows: readonly PieceRow[], sourceMaster
       removed.push(row)
       continue
     }
-    for (const layer of layers) if (change.redrawn?.[layer]) redrawn.push({ op: 'replace', target: layer, ...change.redrawn[layer] })
-    if (change.name?.trim()) renames.push({ op: 'rename', target, label: change.name.trim() })
+    const joined = Object.keys(change.redrawn ?? {}).filter(layer => !layers.includes(layer) && isJoined(target, layer, draft.assigned))
+    for (const layer of [...layers, ...joined]) if (change.redrawn?.[layer]) redrawn.push({ op: 'replace', target: layer, ...change.redrawn[layer] })
+    if (change.name?.trim() && !row.split) renames.push({ op: 'rename', target, label: change.name.trim() })
     if (isShift(change.recolor)) recolors.push({ op: 'recolor', target, ...shiftOf(change.recolor) })
     if (change.order) orders.push({ op: 'order', target, ...change.order })
     if (change.motion !== undefined) motions.push({ op: 'motion', target, motion: change.motion })
@@ -552,7 +596,8 @@ export function recordFrom(draft: Draft, rows: readonly PieceRow[], sourceMaster
   }))
   // Pixels moved after the pieces added (one may be moved into a piece added), before any change
   // made to what they join.
-  const assigns: Step[] = (draft.assigned ?? []).map(assigned => ({ op: 'assign', ...assigned }))
+  // One split off is renamed where it is made: only from version 9 is there a table to rename it in.
+  const assigns: Step[] = (draft.assigned ?? []).map(assigned => ({ op: 'assign', ...assigned, ...(assigned.label === undefined ? {} : { label: draft.changes[assigned.target]?.name?.trim() || assigned.label }) }))
   const joints: Step[] = Object.entries(draft.joints ?? {}).map(([target, [x, y]]) => ({ op: 'joint', target, x, y }))
   const reaches: Step[] = Object.entries(draft.reaches ?? {}).sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, reach]) => ({ op: 'hold', ...holdOf(key, reach) }))
   return { recordVersion: 1, basis: { sourceMasterAssetId }, steps: [...adds, ...assigns, ...orders, ...motions, ...renames, ...removes, ...redrawn, ...recolors, ...joints, ...reaches, ...withKept(boundSteps(draft, rows), keptOf(draft, rows))] }
@@ -623,7 +668,9 @@ export function shownLayers(row: PieceRow): string[] {
 
 /** The row a package layer is drawn for. */
 export function rowOfLayer(rows: readonly PieceRow[], layer: string): PieceRow | undefined {
-  return rows.find(row => row.layers.includes(layer))
+  const own = rows.filter(row => row.layers.includes(layer))
+  // On an old package a class may take in what was split off, too.
+  return own.find(row => row.split) ?? own[0]
 }
 
 /** `rows` under the names the draft gives them; a row not renamed is the same object. */
@@ -662,12 +709,22 @@ export function addedRow(added: Added): PieceRow {
     motion: added.motion ?? undefined,
     mixedParts: false,
     hangsFrom: [Math.round(added.x + added.width / 2), Math.round(added.y)],
-    side: added.target.endsWith('@l') ? 'L' : added.target.endsWith('@r') ? 'R' : undefined,
+    side: sideOf(added.target),
   }
 }
 
 /** Whether pixels can join `row`: by its id or a coarse class (docs/edit-record.md §4.6), not a layer of a package split the old way. */
 export const joinable = (row: PieceRow): boolean => !row.holdsSkin && (row.target.includes(':') || row.target === row.role)
+
+/**
+ * What the brush may make on `playback`: any of them, but on a package without pieces none whose name is that of what
+ * she has of it as a whole, as a step on that would be on what was split off too (docs/edit-record.md §2).
+ */
+export function splitKinds(playback: Playback): readonly AddedClass[] {
+  if ((playback.version ?? 0) >= PIECES_VERSION) return ADDED_CLASSES
+  const free = ADDED_CLASSES.filter(kind => !playback.layers.some(({ name, role }) => role === kind && name.split('.')[0] === kind))
+  return free.length > 0 ? free : ['objects']
+}
 
 /** The mounts a piece of `kind` may be worn on (§4.5), among those the package has layers for. */
 export function mountsFor(kind: AddedClass, playback: Playback): string[] {
@@ -753,6 +810,9 @@ export function newPieceId(kind: AddedClass, mount: string, playback: Playback, 
   }
 }
 
+/** The side a piece id says. */
+const sideOf = (target: string): 'L' | 'R' | undefined => (target.endsWith('@l') ? 'L' : target.endsWith('@r') ? 'R' : undefined)
+
 /** The class of a piece id (its part before `:`). */
 export function classOf(target: string): AddedClass {
   const kind = target.split(':')[0]
@@ -771,7 +831,8 @@ export function sizedAs(draft: Draft, known: Draft): Draft {
  * mirrored since `before`, under its name when that changed, and gone with it, as its name is given to the next one.
  * Bones that are others than before were put so: they stay. So what was carried is not carried twice.
  */
-export function carried(before: Draft, after: Draft): Draft {
+export function carried(before: Draft, made: Draft): Draft {
+  const after = withoutUnsplit(before, made)
   if (!after.chains) return after
   const [was, now] = [before.added ?? [], after.added ?? []]
   const chains = { ...after.chains }
@@ -785,10 +846,36 @@ export function carried(before: Draft, after: Draft): Draft {
     const goes = goesWith(piece, next)
     chains[next.target] = own.map(joints => joints.map(goes))
   }
-  const split = (draft: Draft) => new Set(draft.assigned?.flatMap(({ target, label }) => (label === undefined ? [] : [target])))
-  const left = split(after)
-  for (const target of split(before)) if (!left.has(target)) delete chains[target]
   return { ...after, chains: Object.keys(chains).length > 0 ? chains : undefined }
+}
+
+/**
+ * `after` without what went with the areas put back since `before`: a piece split off takes along what was changed of
+ * it, its bones, its place in front of or behind another, and what was cut out of it or moved into it in turn.
+ */
+function withoutUnsplit(before: Draft, after: Draft): Draft {
+  if (before.assigned === after.assigned || !before.assigned) return after
+  const still = new Set(splitOff(after).map(({ target }) => target))
+  const gone = new Set(splitOff(before).flatMap(({ target }) => (still.has(target) ? [] : [target])))
+  const keyOf = ({ target, from, mask, x, y }: Assigned) => `${target} ${from} ${mask} ${x} ${y}`
+  const kept = new Set(after.assigned?.map(keyOf))
+  /** Pieces some area no longer goes into: the layers of those left there have other names now. */
+  const less = new Set(before.assigned.flatMap(each => (kept.has(keyOf(each)) || each.label !== undefined ? [] : [each.target])))
+  let left = after.assigned ?? []
+  for (;;) {
+    const next = left.filter(({ target, label, from }) => !(gone.has(target) && label === undefined) && !gone.has(from) && ![...gone, ...less].some(each => from.startsWith(`${each}.brush`)))
+    if (next.length === left.length) break
+    for (const each of left) if (!next.includes(each)) (each.label === undefined ? less : gone).add(each.target)
+    left = next
+  }
+  if (gone.size === 0 && left === after.assigned) return after
+  const without = <T>(all: Record<string, T>) => Object.fromEntries(Object.entries(all).filter(([name]) => ![...gone].some(target => name === target || name.startsWith(`${target}.brush`))))
+  const chains = without(after.chains ?? {})
+  let next: Draft = { ...after, assigned: left.length > 0 ? left : undefined, changes: without(after.changes), chains: Object.keys(chains).length > 0 ? chains : undefined }
+  for (const [target, change] of Object.entries(next.changes)) {
+    if (change.order && gone.has(Object.values(change.order)[0])) next = withChange(next, target, { ...change, order: undefined })
+  }
+  return next
 }
 
 /** The name piece `target` of `was` has among `now`, when another kind or side has given it a new one; else null. */

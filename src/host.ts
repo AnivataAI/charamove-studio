@@ -196,6 +196,8 @@ export interface StudioHost {
   exportPicture(dir: string, name: string, png: Uint8Array): Promise<string>
   /** Makes the package a layer is drawn over on: `record` applied, kept until the next is made. */
   layGround(key: string, record: EditRecord): Promise<string>
+  /** Makes the package a figure is changed on while something is split off her: `record`, those steps alone, applied; kept until the next is made. */
+  layCut(key: string, record: EditRecord): Promise<string>
   /** Writes layer `layer` of package `id` into `dir` as a PNG, whole; `drawn` instead, when that is one made from it. */
   takeLayer(id: string, layer: string, drawn: Redrawn | null, dir: string, name: string): Promise<LayerTaken>
   /** Takes in the PNG at `path` as the new picture of that layer of package `id`, which was made from `base`. */
@@ -324,6 +326,7 @@ export const desktopHost: StudioHost = {
     headers: { 'x-picture': inHeader([dir, name]) },
   }),
   layGround: (key, record) => invoke('lay_ground', { key, record }),
+  layCut: (key, record) => invoke('lay_cut', { key, record }),
   takeLayer: (id, layer, drawn, dir, name) => invoke('take_layer', { id, layer, drawn, dir, name }),
   putLayer: (base, id, layer, path) => invoke('put_layer', { base, id, layer, path }),
   putLayerPicture: (base, id, layer, png) => invoke('put_layer_picture', png, {

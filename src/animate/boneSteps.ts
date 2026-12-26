@@ -15,7 +15,7 @@ import { anchorAt, anchorsOf, FACE_POINTS, HEIGHTS, SPINE } from '../anchors.ts'
 import { ARM_POINTS, drawnArms, movedArm, withArm, withArms, withoutArm } from '../armBind.ts'
 import { isStill } from '../boundSteps.ts'
 import { MOST_CHAINS, MOST_JOINTS, whyNone } from '../chains.ts'
-import { addedRow, JOINTS, motionFor, withChange } from '../edits.ts'
+import { addedRow, isCutOut, JOINTS, motionFor, withChange } from '../edits.ts'
 import { HAIR, hairOf, MOST_STRANDS, strandsOf } from '../hair.ts'
 import { canvasOf } from '../newPiece.ts'
 import { bendOf, bentBy, FARTHEST, handsOf, reachKey, withReach } from '../reach.ts'
@@ -78,12 +78,10 @@ export function jointPut(draft: Draft, step: FigureStep, at: number, playback: P
 /** What swings by chains: the layers of a piece that take them, or a piece added or split off, which is one. */
 export function bonedLayers(draft: Draft, rows: readonly PieceRow[], playback: Playback, piece: string): string[] {
   const row = rows.find(({ target }) => target === piece)
-  if (!row) return [...draft.added ?? [], ...splitOff(draft)].some(({ target }) => target === piece) ? [piece] : []
+  if (!row) return draft.added?.some(({ target }) => target === piece) ? [piece] : []
+  if (!isCutOut(row, playback)) return [piece]
   return playback.layers.filter(layer => row.layers.includes(layer.name) && takesChains(layer as never)).map(({ name }) => name)
 }
-
-/** The pieces the brush made that are not saved yet. */
-export const splitOff = ({ assigned }: Draft) => (assigned ?? []).filter(({ label }) => label !== undefined)
 
 /** The bones a piece swings by, put as `chains`: also one that was made still. */
 export function bonesPut(draft: Draft, rows: readonly PieceRow[], step: FigureStep, at: number, playback: Playback): Draft {
@@ -255,7 +253,7 @@ export function boundTold(draft: Draft, rows: readonly PieceRow[], playback: Pla
   const listed = <T>(all: readonly T[], tell: (each: T) => [string, unknown]) => Object.fromEntries(all.map(tell))
   const pieces = [
     ...rows.filter(row => !row.arms && !row.holdsSkin && !draft.changes[row.target]?.removed).map(row => ({ piece: row.target, layers: bonedLayers(draft, rows, playback, row.target), none: whyNone(playback, row, bonedLayers(draft, rows, playback, row.target).length > 0), still: isStill(draft.changes[row.target]) })),
-    ...[...draft.added ?? [], ...splitOff(draft)].map(each => ({ piece: each.target, layers: [each.target], none: null, still: 'motion' in each && isStill(each) })),
+    ...(draft.added ?? []).map(each => ({ piece: each.target, layers: [each.target], none: null, still: isStill(each) })),
   ]
   return {
     ...(hasAnchors(playback)

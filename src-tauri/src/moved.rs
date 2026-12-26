@@ -42,7 +42,7 @@ fn beside(path: &Path, ending: &str) -> PathBuf {
 }
 
 /// Of the library, what is emptied at every start (library.rs).
-const EMPTIED: [&str; 5] = ["trials", "looks", "grounds", "site", "bundle-frames"];
+const EMPTIED: [&str; 6] = ["trials", "looks", "grounds", "cuts", "site", "bundle-frames"];
 
 /// How long what is copied has to stand still: an app that was just closed may be writing its last.
 const STILL: Duration = Duration::from_secs(1);

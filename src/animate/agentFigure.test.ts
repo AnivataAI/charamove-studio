@@ -58,7 +58,7 @@ function studio(site = false) {
   const put = (next: Draft) => { draft = next; log.see('mira p1', draft) }
   desk.hands = {
     log,
-    read: () => (open ? { figure, name: figure.name, version: figure.versions.at(-1)!, editable: true, unsaved: draft !== NOTHING, rows: named(base, draft.changes), called: row => row.label ?? row.role, nameless: '新部件', colourOf: async ({ role }) => (role === 'neckwear' ? '#6040c0' : null), references, draft, saved: NOTHING, playback, base: 'p1', whereOf: async layers => (layers.includes('earwear:ring') ? { x: 100, y: 200, w: 30, h: 50 } : null), onScreen, leftOut } : null),
+    read: () => (open ? { figure, name: figure.name, version: figure.versions.at(-1)!, editable: true, unsaved: draft !== NOTHING, rows: named(base, draft.changes), called: row => row.label ?? row.role, nameless: '新部件', colourOf: async ({ role }) => (role === 'neckwear' ? '#6040c0' : null), references, draft, saved: NOTHING, playback, base: 'p1', ground: 'p1', whereOf: async layers => (layers.includes('earwear:ring') ? { x: 100, y: 200, w: 30, h: 50 } : null), onScreen, leftOut } : null),
     busy: () => busy,
     ready: async () => ready(),
     open: async () => { open = true; log.see('mira p1', draft) },

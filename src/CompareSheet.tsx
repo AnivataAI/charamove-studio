@@ -11,7 +11,7 @@ import { Button, Select } from './controls'
 import { copy, language } from './copy'
 import { aspectOf, namerOf, nameOf as differenceName, valuesOf } from './differenceWords'
 import { around, changedBoxes, differencesBetween, layersAt, pointsAt } from './differences'
-import { draftFrom, named } from './edits'
+import { draftFrom, named, withSplit } from './edits'
 import { shownIndex } from './host'
 import { isAtRest } from './looking'
 import { drawnBounds } from './ownership'
@@ -129,7 +129,7 @@ export function CompareSheet({ host, figure, held: heldNow, base, rows, dirty, f
   const same = alike && a.rows !== null
   const { list, pieces, called } = useMemo(() => {
     // Called as the right one calls them.
-    const pieces = same ? named(a.rows!, b.draft.changes) : []
+    const pieces = same ? named(withSplit(withSplit(a.rows!, b.draft.assigned), a.draft.assigned), b.draft.changes) : []
     const list = same ? differencesBetween(a.draft, b.draft, pieces) : []
     return { list, pieces, called: namerOf(pieces, same ? [a.draft, b.draft] : []) }
   }, [a, b, same])

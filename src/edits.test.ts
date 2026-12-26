@@ -1,7 +1,7 @@
 import type { Added, Draft, Playback } from './edits.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { carried, bodyReferences, defaultMount, draftFrom, hairRows, mountTarget, moved, motionFor, mountsFor, newPieceId, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, sitsOnHead, sizedAs, withChange } from './edits.ts'
+import { carried, bodyReferences, defaultMount, draftFrom, hairRows, mountTarget, moved, motionFor, mountsFor, newPieceId, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, sitsOnHead, sizedAs, splitKinds, withChange, withSplit } from './edits.ts'
 import { touchedBetween } from './figureLog.ts'
 
 /** A package split the old way, as the site's figures are today. */
@@ -310,4 +310,56 @@ test('the bones of a new piece go with it: moved, sized, renamed, and dropped', 
   // Nothing of the pieces changed: the same draft.
   const same = { ...before, joints: { nose: [1, 1] as [number, number] } }
   assert.deepEqual(carried(before, same), same)
+})
+
+/** `split` with a brooch cut out of the cardigan, as the edit program leaves it. */
+const cutOut: Playback = {
+  version: 9,
+  layers: [...split.layers, { name: 'objects:split-a', role: 'objects', piece: 'objects:split-a' }, { name: 'objects:split-a.brush', role: 'objects', piece: 'objects:split-a' }],
+  pieces: { pieces: [...split.pieces!.pieces!, { id: 'objects:split-a', label: '胸针', kind: 'accessory' }] },
+}
+const brooch = { target: 'objects:split-a', label: '胸针', from: 'topwear:cardigan', mask: 'm', x: 10, y: 20, mount: 'torso' }
+
+test('what was split off is a row, whether or not the package has it cut out', () => {
+  const told = withSplit(pieceRows(split), [brooch])
+  const there = withSplit(pieceRows(cutOut), [brooch])
+  for (const rows of [told, there]) {
+    const row = rows.find(({ target }) => target === 'objects:split-a')!
+    assert.deepEqual([row.label, row.role, row.holdsSkin, row.split, row.layers[0]], ['胸针', 'objects', false, true, 'objects:split-a'])
+    assert.equal(rows.filter(({ split }) => split).length, 1)
+  }
+  assert.equal(withSplit(told, [brooch]).length, told.length)
+})
+
+test('its colour, its place and its being taken off are kept in the record, on the bare base too, and read back', () => {
+  const draft: Draft = { changes: { 'objects:split-a': { recolor: { hue: 40, saturation: 0, lightness: 0 }, order: { above: 'topwear:bow' }, name: '星星' } }, assigned: [brooch], unmatched: [] }
+  const bare = recordFrom(draft, pieceRows(split), 'm')
+  assert.deepEqual(bare.steps.map(step => step.op), ['assign', 'order', 'recolor'])
+  assert.deepEqual(bare.steps, recordFrom(draft, withSplit(pieceRows(cutOut), [brooch]), 'm').steps)
+  assert.equal(bare.steps[0].op === 'assign' && bare.steps[0].label, '星星', 'renamed where it is made')
+  const read = draftFrom(bare, pieceRows(split))
+  assert.deepEqual([read.unmatched, read.changes['objects:split-a'].recolor?.hue], [[], 40])
+  assert.ok(sameDraft(read, draft, pieceRows(split)))
+  const off = recordFrom({ ...draft, changes: { 'objects:split-a': { removed: true } } }, pieceRows(split), 'm')
+  assert.deepEqual(off.steps.map(step => step.op), ['assign', 'remove'])
+  assert.ok(draftFrom(off, pieceRows(split)).changes['objects:split-a'].removed)
+  // A layer more was moved into is drawn over by the name the edit program gives it.
+  const joined: Draft = { changes: { 'topwear:bow': { redrawn: { 'topwear:bow.brush': { of: 'a', image: 'b' } } } }, assigned: [{ target: 'topwear:bow', from: 'topwear:cardigan', mask: 'n', x: 1, y: 1 }], unmatched: [] }
+  assert.deepEqual(draftFrom(recordFrom(joined, pieceRows(split), 'm'), pieceRows(split)).changes, joined.changes)
+})
+
+test('put back, it takes along what was changed of it and what was cut out of it', () => {
+  const inner = { ...brooch, target: 'objects:split-b', from: 'objects:split-a' }
+  const draft: Draft = { changes: { 'objects:split-a': { removed: true }, 'topwear:bow': { order: { above: 'objects:split-a' }, recolor: { hue: 5, saturation: 0, lightness: 0 } } }, assigned: [brooch, inner], unmatched: [] }
+  const back = carried(draft, { ...draft, assigned: [inner] })
+  assert.deepEqual([back.assigned, back.changes], [undefined, { 'topwear:bow': { order: undefined, recolor: { hue: 5, saturation: 0, lightness: 0 } } }])
+  assert.deepEqual(carried(draft, { ...draft, assigned: [brooch] }).changes, draft.changes)
+  // The same areas as another object, such as those read back from a save, are not taken for others.
+  const again = structuredClone(draft)
+  assert.deepEqual(carried(draft, again), again)
+})
+
+test('on a package without pieces, what is split off is of no kind that is changed as a whole', () => {
+  assert.deepEqual(splitKinds(split), ['headwear', 'earwear', 'neckwear', 'objects'])
+  assert.deepEqual(splitKinds(coarse), ['earwear', 'objects'])
 })

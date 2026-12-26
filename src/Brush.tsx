@@ -10,7 +10,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useAlive } from './alive'
 import { Button, Field, Link, Segments, Select, Slider } from './controls'
 import { copy } from './copy'
-import { ADDED_CLASSES, defaultMount, joinable, mountsFor, newPieceId } from './edits'
+import { defaultMount, joinable, mountsFor, newPieceId, splitKinds } from './edits'
 import { KeptPicture } from './KeptPicture'
 import { rowName } from './names'
 import { atlasPixels, keepMask, maskSize, sourcesUnder } from './splitting'
@@ -128,9 +128,10 @@ export function BrushPanel({ host, playback, atlasUrl, rows, assigned, taken, st
   const [sources, setSources] = useState<Source[] | null>(null)
   const [from, setFrom] = useState<string | null>(null)
   const [into, setInto] = useState<'new' | string>('new')
-  const [kind, setKind] = useState<AddedClass>('objects')
+  const kinds = splitKinds(playback)
+  const [kind, setKind] = useState<AddedClass>(() => (kinds.includes('objects') ? 'objects' : kinds[0]))
   const [label, setLabel] = useState('')
-  const [mount, setMount] = useState(() => defaultMount('objects', playback) ?? '')
+  const [mount, setMount] = useState(() => defaultMount(kind, playback) ?? '')
   const [working, setWorking] = useState(false)
   /** False once the panel is gone (the figure changed while a mask was being kept). */
   const alive = useAlive()
@@ -225,7 +226,7 @@ export function BrushPanel({ host, playback, atlasUrl, rows, assigned, taken, st
                       setMount(old => (mountsFor(next, playback).includes(old) ? old : defaultMount(next, playback) ?? ''))
                     }}
                   >
-                    {ADDED_CLASSES.map(each => <option key={each} value={each}>{copy.addedKinds[each]}</option>)}
+                    {kinds.map(each => <option key={each} value={each}>{copy.addedKinds[each]}</option>)}
                   </Select>
                 </Field>
                 {mounts.length === 0
@@ -249,7 +250,7 @@ export function BrushPanel({ host, playback, atlasUrl, rows, assigned, taken, st
                 {assigned.map((each, index) => (
                   <li key={`${each.target}:${each.mask}`} className="row">
                     <span className="picture"><KeptPicture host={host} image={each.mask} /></span>
-                    <span className="name">{each.label ?? joinedName(rows, each.target)}</span>
+                    <span className="name">{pieceName(rows, each)}</span>
                     <Link onClick={() => onDrop(index)}>{copy.dropAssigned}</Link>
                   </li>
                 ))}
@@ -267,8 +268,8 @@ export function BrushPanel({ host, playback, atlasUrl, rows, assigned, taken, st
   )
 }
 
-/** The name of the piece pixels were moved into. */
-function joinedName(rows: readonly PieceRow[], target: string): string {
+/** The name of the piece pixels became, or were moved into. */
+function pieceName(rows: readonly PieceRow[], { target, label }: Assigned): string {
   const row = rows.find(each => each.target === target)
-  return row ? rowName(row) : target
+  return row ? rowName(row) : label ?? target
 }

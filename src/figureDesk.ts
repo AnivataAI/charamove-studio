@@ -54,10 +54,12 @@ export interface FigureOut {
   draft: Draft
   /** What she was saved with, on that same package. */
   saved: Draft
-  /** The package she is changed on. */
+  /** The package she is changed on, with what was split off cut out. */
   playback: Playback
-  /** What that one is kept by. */
+  /** What her base is kept by: the package she is changed on, before anything was split off. */
   base: string
+  /** What `playback` is kept by: her base, or that with what was split off cut out. */
+  ground: string
 }
 
 /** A step of the draft that was not done, by the edit program's word for why; `step`: the step itself. */

@@ -7,12 +7,12 @@ import type { KeptImage, Taken } from '../host.ts'
 import type { Arrived } from '../newPiece.ts'
 import type { Area, Cut } from '../splitting.ts'
 import type { Arms } from '../worn.ts'
-import { ADDED_CLASSES, addedRow, carried, classOf, defaultMount, joinable, motionFor, mountsFor, mountTarget, newPieceId, NO_SHIFT, withChange, withLayer } from '../edits.ts'
+import { ADDED_CLASSES, addedRow, carried, classOf, defaultMount, joinable, motionFor, mountsFor, mountTarget, newPieceId, NO_SHIFT, splitKinds, withChange, withLayer, withSplit } from '../edits.ts'
 import { isStill } from '../boundSteps.ts'
 import { canvasOf, pieceFromFigure, pieceFromPicture, pieceOfKind, withPiece } from '../newPiece.ts'
 import { SCALE, shapeOf } from '../shape.ts'
 import { lookOf, putAt, seenOn, STEADY } from '../worn.ts'
-import { armPut, bonesPut, boundReset, holdPut, jointPut, splitOff, strandsPut, turnPut } from './boneSteps.ts'
+import { armPut, bonesPut, boundReset, holdPut, jointPut, strandsPut, turnPut } from './boneSteps.ts'
 import { Refused } from './commands.ts'
 
 export interface FigureStep {
@@ -92,8 +92,6 @@ const TAKES: Record<FigureStep['do'], readonly (keyof FigureStep)[]> = {
 }
 /** What may be done to a piece that was added. */
 export const ADDED_CAN = ['place', 'rename', 'order', 'motion', 'bones', 'drop'] as const
-/** And to one split off and not saved yet. */
-export const SPLIT_CAN = ['bones', 'drop'] as const
 
 /** Bones say themselves where they hang from. */
 const BY_BONES = (piece: string) => `${piece} swings by its bones: where it hangs from is their first joint (bones), not x and y`
@@ -101,22 +99,24 @@ const BY_BONES = (piece: string) => `${piece} swings by its bones: where it hang
 /** What may be done to a piece. */
 export function canDo(row: PieceRow): FigureStep['do'][] {
   if (row.holdsSkin) return ['redraw', 'reset']
-  return ['colour', 'take_off', 'put_on', ...(row.label === undefined ? [] : ['rename' as const]), 'order', 'motion', 'bones', 'redraw', 'reset']
+  return ['colour', 'take_off', 'put_on', ...(row.label === undefined ? [] : ['rename' as const]), 'order', 'motion', 'bones', 'redraw', 'reset', ...(row.split ? ['drop' as const] : [])]
 }
 
 /** `draft` with `steps` done to it; throws Refused at the first that cannot be. `references`: what a piece may be put in front of or behind. */
 export function figureDone(draft: Draft, rows: readonly PieceRow[], references: readonly string[], steps: readonly FigureStep[], adding: Adding): Draft {
   let next = draft
   // Bones go with their piece step by step: a name one step frees, the next may give to another.
-  for (const [at, step] of steps.entries()) next = carried(next, stepDone(next, rows, references, step, at, adding, draft.assigned))
+  for (const [at, step] of steps.entries()) next = carried(next, stepDone(next, withSplit(rows, next.assigned), references, step, at, adding, draft.assigned))
   return next
 }
 
 function stepDone(next: Draft, rows: readonly PieceRow[], references: readonly string[], step: FigureStep, at: number, adding: Adding, were: readonly Assigned[] = []): Draft {
   refuseOther(step, at)
   const added = next.added ?? []
+  // They are put on her before anything is split off: they cannot be stacked by what is.
+  const byBase = references.filter(target => !rows.find(row => row.target === target)?.split)
   if (step.do === 'add') {
-    const [came, piece] = made(added, references, step, at, adding)
+    const [came, piece] = made(added, byBase, step, at, adding)
     const first = withPiece(next, came)
     // Its bones go with it to where the step puts it.
     return carried(first, { ...first, added: [...added, piece] })
@@ -138,22 +138,18 @@ function stepDone(next: Draft, rows: readonly PieceRow[], references: readonly s
   if (step.piece === undefined) throw new Refused(at, `piece is needed to ${step.do}`)
   if (next.changes[step.piece]?.removed && step.do === 'bones') throw new Refused(at, `${step.piece} is taken off: put_on first`)
   if (step.do === 'bones') return bonesPut(next, rows, step, at, playback)
-  if (splitOff(next).some(({ target }) => target === step.piece)) {
-    if (step.do !== 'drop') throw new Refused(at, `${step.piece} was split off and is not saved yet: ${SPLIT_CAN.join(', ')} can be done; the rest once she is saved`)
-    return withoutSplit(next, step.piece)
-  }
   const own = added.find(({ target }) => target === step.piece)
   if (own) {
     const others = added.filter(piece => piece !== own)
     if (step.do === 'drop') return { ...next, added: others.length > 0 ? others : undefined }
     if (step.do === 'motion' && (step.x !== undefined || step.y !== undefined) && next.chains?.[own.target]) throw new Refused(at, BY_BONES(own.target))
     const came = adding.brought.get(at)
-    const changed = addedBy(own, others, references, step, at, adding.playback, came && 'arms' in came ? came.arms : null)
+    const changed = addedBy(own, others, byBase, step, at, adding.playback, came && 'arms' in came ? came.arms : null)
     return { ...next, added: added.map(piece => (piece === own ? changed : piece)) }
   }
   const row = rows.find(({ target }) => target === step.piece)
   if (!row) throw new Refused(at, `there is no piece ${step.piece}`)
-  if (!canDo(row).includes(step.do)) throw new Refused(at, row.holdsSkin ? `${step.piece} cannot do ${step.do}: it is her hair, or skin is drawn in one with it. It can be drawn over (redraw), and what is not skin split off (split, without piece)` : `${step.piece} cannot do ${step.do}; ${canDo(row).join(', ')} can be done${step.do === 'place' || step.do === 'drop' ? '. Only a piece that was added can be moved, or dropped' : ''}`)
+  if (!canDo(row).includes(step.do)) throw new Refused(at, row.holdsSkin ? `${step.piece} cannot do ${step.do}: it is her hair, or skin is drawn in one with it. It can be drawn over (redraw), and what is not skin split off (split, without piece), then changed like any other` : `${step.piece} cannot do ${step.do}; ${canDo(row).join(', ')} can be done${step.do === 'place' || step.do === 'drop' ? '. Only a piece that was added can be moved; one that was added or split off, dropped' : ''}`)
   if (step.do === 'reset' && step.what === 'split') {
     if (step.index === undefined) return withoutSplit(next, step.piece)
     // By the areas there were before the call: that is how they were read.
@@ -163,6 +159,7 @@ function stepDone(next: Draft, rows: readonly PieceRow[], references: readonly s
     if (!next.assigned?.includes(area)) throw new Refused(at, `area ${step.index} went back already`)
     return withoutSplit(next, step.piece, area)
   }
+  if (step.do === 'drop') return withoutSplit(next, step.piece)
   if (step.index !== undefined) throw new Refused(at, 'index goes with what split')
   const now = next.changes[step.piece]
   if (now?.removed && !['put_on', 'take_off', 'reset'].includes(step.do)) throw new Refused(at, `${step.piece} is taken off: put_on first`)
@@ -204,7 +201,9 @@ function split(next: Draft, rows: readonly PieceRow[], step: FigureStep, at: num
     if (next.changes[step.piece]?.removed) throw new Refused(at, `${step.piece} is taken off: put_on first`)
     return { ...next, assigned: [...assigned, { target: step.piece, from, mask, x, y }] }
   }
-  const kind = step.kind ?? 'objects'
+  const kinds = splitKinds(playback)
+  const kind = step.kind ?? (kinds.includes('objects') ? 'objects' : kinds[0])
+  if (!kinds.includes(kind)) throw new Refused(at, `on her what is split off cannot be ${kind}: it would be changed with the rest of her ${kind}. ${kinds.join(', ')} can be, worn on the same`)
   const mounts = mountsFor(kind, playback)
   const worn = step.worn_on ?? defaultMount(kind, playback)
   if (worn === undefined || !mounts.includes(worn)) throw new Refused(at, `a piece of ${kind} cannot be worn on ${worn ?? 'anything of hers'}; ${mounts.join(', ') || 'nothing of hers'} can be`)

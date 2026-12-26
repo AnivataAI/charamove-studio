@@ -260,6 +260,12 @@ async fn lay_ground(library: Shared<'_>, key: String, record: EditRecord) -> Res
     blocking(library.inner(), move |library| library.lay_ground(&key, &record)).await
 }
 
+/// Makes the package a figure is changed on while something is split off her.
+#[tauri::command]
+async fn lay_cut(library: Shared<'_>, key: String, record: EditRecord) -> Result<String, String> {
+    blocking(library.inner(), move |library| library.lay_cut(&key, &record)).await
+}
+
 /// Writes a layer's picture out, to be drawn over in another program.
 #[tauri::command]
 async fn take_layer(library: Shared<'_>, id: String, layer: String, drawn: Option<Redrawn>, dir: PathBuf, name: String) -> Result<LayerTaken, String> {
@@ -661,6 +667,7 @@ pub fn run() {
             image_rgba,
             take_piece,
             lay_ground,
+            lay_cut,
             take_layer,
             put_layer,
             put_layer_picture,
