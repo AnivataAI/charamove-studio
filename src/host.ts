@@ -165,6 +165,11 @@ export interface StudioHost {
   rename(key: string, name: string): Promise<void>
   /** Takes figure `key`, one on this computer, off the list or puts it back; nothing of it is removed. */
   setAside(key: string, aside: boolean): Promise<void>
+  /**
+   * Removes a figure for good, with the packages and pictures nothing else here names; `kept`: those the page still has
+   * a use for, `own`: the pictures only its drafts name. False when some file could not be removed.
+   */
+  removeFigure(key: string, kept: string[], own: string[]): Promise<boolean>
   /** The studio's own version. */
   version(): Promise<string>
   /** The address of the site connected to, asking it nothing; null when there is none. */
@@ -271,6 +276,7 @@ export const desktopHost: StudioHost = {
   fetchVersion: (key, id) => invoke('fetch_version', { key, id }),
   rename: (key, name) => invoke('rename_figure', { key, name }),
   setAside: (key, aside) => invoke('set_aside', { key, aside }),
+  removeFigure: (key, kept, own) => invoke('remove_figure', { key, kept, own }),
   version: () => getVersion(),
   siteAddress: () => invoke('site_address'),
   siteConnect: code => invoke('site_connect', { code }),

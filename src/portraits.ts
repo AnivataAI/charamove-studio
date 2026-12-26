@@ -2,7 +2,7 @@
 // kept on this computer by package. They are only for telling the figures apart: one that is not
 // there, or cannot be kept, leaves its place empty.
 
-import { drawnBounds } from './ownership'
+import { drawnBounds } from './ownership.ts'
 
 const PREFIX = 'studio-portrait:'
 /** The ids kept, oldest first. */
@@ -54,6 +54,17 @@ export function keepPortrait(id: string, canvas: HTMLCanvasElement): boolean {
 function keptIds(): string[] {
   const kept: unknown = JSON.parse(localStorage.getItem(KEPT) ?? '[]')
   return Array.isArray(kept) ? kept.filter(each => typeof each === 'string') : []
+}
+
+/** Forgets the portraits of packages that are gone. */
+export function forgetPortraitsOf(ids: readonly string[]) {
+  try {
+    const kept = keptIds().filter(id => !ids.includes(id))
+    for (const id of ids) localStorage.removeItem(PREFIX + id)
+    localStorage.setItem(KEPT, JSON.stringify(kept))
+  } catch {
+    // They go when others need the room.
+  }
 }
 
 /** Forgets every portrait, to make room for what matters more. */

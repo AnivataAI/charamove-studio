@@ -27,6 +27,7 @@ const told = new Map<string, Partial<Figure>>()
 const films = new Map<string, { film: { id: string, name: string, action?: { lines?: unknown } }, changed: number }>()
 const media = new Map<string, ArrayBuffer>()
 const asked = new Map<number, (answer: AgentAnswer) => void>()
+const gone = new Set<string>()
 let agents: AgentsPresent = { clients: [], cut: false }
 let frames = new Map<string, Blob>()
 let file: { name: string, pieces: [number, Uint8Array][] } = { name: '', pieces: [] }
@@ -36,7 +37,7 @@ async function picture(hash: string): Promise<Blob> {
 }
 
 async function names(): Promise<string[]> {
-  return (await fetch(`${ROOT}/index.json`)).json()
+  return (await (await fetch(`${ROOT}/index.json`)).json() as string[]).filter(name => !gone.has(name))
 }
 
 export const devHost: StudioHost = {
@@ -59,6 +60,10 @@ export const devHost: StudioHost = {
   fetchVersion: async () => {},
   rename: async (key, name) => { if (name.trim()) told.set(key, { ...told.get(key), name: name.trim() }) },
   setAside: async (key, aside) => { told.set(key, { ...told.get(key), aside }) },
+  removeFigure: async key => {
+    gone.add(key)
+    return true
+  },
   version: async () => 'dev',
   siteAddress: async () => (connected ? 'https://site.example' : null),
   siteConnect: async code => {

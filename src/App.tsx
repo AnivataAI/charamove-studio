@@ -35,7 +35,7 @@ import { BrushOverlay, BrushPanel, maskSize, RADIUS } from './Brush'
 import { Button, HoldButton, IconButton } from './controls'
 import { isGrey } from './colour'
 import { copy, language } from './copy'
-import { hasDraft, keepDraft, leftDraft, leftOnSite } from './drafts'
+import { forgetDrafts, hasDraft, keepDraft, leftDraft, leftOnSite, namedIn, namedInDrafts } from './drafts'
 import { takeOver } from './left'
 import { bodyReferences, carried, draftFrom, groundOf, isHair, isShift, motionFor, named, previewFrom, recordFrom, renamedTo, rowOfLayer, sameDraft, shownLayers, sizedAs, tintOf, withChange, withRegions } from './edits'
 import { HealthSheet } from './HealthSheet'
@@ -80,7 +80,7 @@ import { takenWithBones } from './takeOut'
 import { listed, PickPanel } from './PickPanel'
 import { PieceEditor } from './PieceEditor'
 import { useLook } from './PieceThumb'
-import { keepPortrait, portraitOf } from './portraits'
+import { forgetPortraitsOf, keepPortrait, portraitOf } from './portraits'
 import { lookOf as pictureOf } from './pictures'
 import { ShortcutsSheet } from './ShortcutsSheet'
 import { regionsOf, useSleeves } from './sleeveMarks'
@@ -88,6 +88,7 @@ import { nameOf, siteError, versionName } from './site'
 import type { ImageLink } from './imageService'
 import { imageError } from './imageService'
 import { pngOf } from './png'
+import { RemoveSheet } from './RemoveSheet'
 import { RepaintSheet } from './RepaintSheet'
 import { SettingsSheet } from './SettingsSheet'
 import { drawFigure } from './still'
@@ -228,12 +229,14 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
   /** The list of versions is open, and the two of them that are compared. */
   const [listing, setListing] = useState(false)
   const [compared, setCompared] = useState<readonly [Side, Side] | null>(null)
+  /** The figure it is asked whether to remove. */
+  const [removing, setRemoving] = useState<Figure | null>(null)
   /** The layer an image service is to draw, and what was changed of its piece before. */
   const [painted, setPainted] = useState<{ row: PieceRow, layer: string, was: Change | undefined, tint: ReturnType<typeof tintOf> } | null>(null)
   /** How she and that piece's layers looked then, once it was asked. */
   const seenAs = useRef<{ of: object, figure: Uint8Array, redrawn: Record<string, Redrawn> } | null>(null)
   /** Something lies over the workspace: its keys, what is dropped on it and an AI's changes wait. */
-  const over = sheet !== null || compared !== null || painted !== null
+  const over = sheet !== null || compared !== null || painted !== null || removing !== null
   const [painter, setPainter] = useState<ImageChosen | null>(null)
   useEffect(() => { host.imageService().then(setPainter, console.error) }, [host])
   const [site, setSite] = useState<SiteState>({ state: 'none' })
@@ -322,6 +325,8 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
   /** The latest draft, for work that ends after it may have changed. */
   const latest = useRef(draft)
   latest.current = draft
+  const historyNow = useRef(history)
+  historyNow.current = history
 
   // An unsaved draft stays on this computer until it is saved or discarded.
   useEffect(() => {
@@ -512,6 +517,20 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
     await host.setAside(figure.key, aside)
     setFigures(await host.figures())
     if (aside && figure.key === opened?.figure.key) putAway()
+  })
+
+  /** Removes a figure from this computer for good; what a film, another figure or a step back still needs stays. */
+  const remove = (figure: Figure) => run('working', async () => {
+    const isOpen = figure.key === opened?.figure.key
+    if (isOpen) await settle()
+    const { own, others } = namedInDrafts(figure)
+    const steps = namedIn(historyNow.current)
+    const all = await host.removeFigure(figure.key, [...others, ...desk.filmed(), ...isOpen ? [] : steps], [...own, ...isOpen ? steps : []])
+    if (isOpen) putAway()
+    forgetDrafts(figure)
+    setFigures(await host.figures())
+    forgetPortraitsOf(figure.versions)
+    if (!all) say(copy.removeLeft)
   })
 
   /** The site's list with `figure` as it is now. */
@@ -1640,6 +1659,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
           onShow={figure => { if (figure.site || figure.key !== opened?.figure.key) void openFigure(figure) }}
           onRename={(figure, name) => void rename(figure, name)}
           onAside={(figure, aside) => void setAside(figure, aside)}
+          onRemove={setRemoving}
           onSite={() => onSettings(true)}
           onRefresh={() => void run('working', lookAtSite)}
         />
@@ -1982,6 +2002,17 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
           made={async () => ({ id: (await madeNow()).id, draft: latest.current })}
           onError={error => siteError(saidBy(error)) ?? copy.failed(saidBy(error))}
           onClose={() => setCompared(null)}
+        />
+      )}
+      {removing && (
+        <RemoveSheet
+          figure={removing}
+          dirty={removing.key === opened?.figure.key ? dirty : hasDraft(removing)}
+          onRemove={() => {
+            setRemoving(null)
+            void remove(removing)
+          }}
+          onClose={() => setRemoving(null)}
         />
       )}
       {painted && opened && (

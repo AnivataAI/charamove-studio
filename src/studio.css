@@ -450,6 +450,10 @@ textarea::-webkit-scrollbar-track { margin-block: 6px; }
 .sheet:has(.repaint) textarea { width: 100%; height: auto; min-height: 76px; padding: 8px 12px; line-height: 1.6; resize: vertical; }
 .sheet:has(.repaint) .actions { align-items: center; }
 .sheet:has(.repaint) .actions .hint { flex: 1; }
+.sheet:has(.removing) { width: 420px; }
+.removing { display: flex; flex-direction: column; gap: 6px; margin-bottom: 20px; }
+.removing p { margin: 0; }
+.actions .bad .button { color: var(--error); }
 .sheet:has(.settings) { width: 600px; }
 .settings { display: flex; flex-direction: column; gap: 20px; padding-top: 8px; }
 .settings section { display: flex; flex-direction: column; gap: 14px; }

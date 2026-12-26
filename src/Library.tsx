@@ -11,7 +11,7 @@ import { menuAt, menuUnder } from './Menu'
 import { portraitOf } from './portraits'
 import { nameOf, placeOf, siteError } from './site'
 
-export function Library({ figures, site, opened, hasDraft, busy, onOpen, onShow, onRename, onAside, onSite, onRefresh }: {
+export function Library({ figures, site, opened, hasDraft, busy, onOpen, onShow, onRename, onAside, onRemove, onSite, onRefresh }: {
   /** Those on this computer, the ones taken off the list too. */
   figures: Figure[]
   site: SiteState
@@ -23,6 +23,8 @@ export function Library({ figures, site, opened, hasDraft, busy, onOpen, onShow,
   onRename: (figure: Figure, name: string) => void
   /** Takes a figure off the list, or puts it back. */
   onAside: (figure: Figure, aside: boolean) => void
+  /** Asks whether a figure is to be removed for good. */
+  onRemove: (figure: Figure) => void
   /** Opens the settings where a site is connected to or left. */
   onSite: () => void
   onRefresh: () => void
@@ -53,8 +55,8 @@ export function Library({ figures, site, opened, hasDraft, busy, onOpen, onShow,
       figure.key !== opened?.key && { name: copy.menuOpen, run: () => onShow(figure) },
       LINE,
       ...(figure.site
-        ? [{ name: copy.siteRefresh, run: onRefresh }, { name: copy.siteManage, run: onSite }]
-        : [{ name: copy.figureRename, run: () => setNaming(figure.key) }, { name: copy.figureAside, run: () => onAside(figure, true) }]),
+        ? [{ name: copy.siteRefresh, run: onRefresh }, { name: copy.siteManage, run: onSite }] as const
+        : [{ name: copy.figureRename, run: () => setNaming(figure.key) }, { name: copy.figureAside, run: () => onAside(figure, true) }, LINE, { name: copy.figureRemove, run: () => onRemove(figure) }] as const),
     ] as const
     return (
       <li key={figure.key} className={figure.site ? undefined : 'own'} onContextMenu={event => menuAt(event, busy ? [] : more, event.currentTarget)}>
@@ -108,9 +110,10 @@ export function Library({ figures, site, opened, hasDraft, busy, onOpen, onShow,
               <p className="hint">{copy.figuresAsideHow}</p>
               <ul className="aside">
                 {aside.map(figure => (
-                  <li key={figure.key} onContextMenu={event => menuAt(event, [{ name: copy.figureBack, disabled: busy, run: () => onAside(figure, false) }], event.currentTarget)}>
+                  <li key={figure.key} onContextMenu={event => menuAt(event, [{ name: copy.figureBack, disabled: busy, run: () => onAside(figure, false) }, LINE, { name: copy.figureRemove, disabled: busy, run: () => onRemove(figure) }], event.currentTarget)}>
                     <span title={figure.name}>{figure.name}</span>
                     <Link name={copy.setTo(figure.name, copy.figureBack)} disabled={busy} onClick={() => onAside(figure, false)}>{copy.figureBack}</Link>
+                    <Link name={copy.setTo(figure.name, copy.figureRemove)} disabled={busy} onClick={() => onRemove(figure)}>{copy.figureRemove}</Link>
                   </li>
                 ))}
               </ul>

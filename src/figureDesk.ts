@@ -55,6 +55,8 @@ export class FigureDesk {
   hands: FigureHands | null = null
   /** Has the page show the figure's workspace. */
   onShow: () => void = () => {}
+  /** The packages the film that is open has or may step back to: they are not removed. */
+  filmed: () => readonly string[] = () => []
   private held = false
 
   hold(held: boolean) {
