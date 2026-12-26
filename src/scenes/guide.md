@@ -41,6 +41,25 @@ Using ctx and gl or shade together (taking `ctx` out of f is using it): the pict
 `bars`: { start, end, loud }.
 `music`: `loud`, `low`, `mid`, `high`, and `bands`, 16 of them from low to high; 0 to 1. `voice.loud` likewise.
 `lines`: the captions: { index, text, under, strong, start, end, letters: [{ text, start, end }] }. `line`: the one now or null, with `time`, `progress`, and `progress` of each letter: 0 before it is sung, 1 after. A letter begins when it is sung where `timed`, else evenly. When the words are the picture, draw them from these, never from a list of your own: the user may change them. Say `export const captions = false`, so that they are not there twice.
+
+### Words set in type
+
+`type(what, { x, y, width, height, room, size, font, weight, down, align, leading, gap, rows })` sets a line (`f.line`, one of `f.lines`) or any text: parted into rows between words, never before a mark that ends or after one that opens, as large as fits. You only move the letters. All of it is optional: `x`, `y` the middle (the frame's), `width`, `height` the room it has, or `room` for all four; `size` the largest a letter may be; `font` 'sans' or 'serif', `weight` 800, by the language of the words; `down: true` written downwards, columns from the right, marks and Latin turned as they should be; `align` 'start', 'middle', 'end'; `leading` from one row to the next, 1.25 of the size (downwards 1.4; under 1 they touch); `gap` besides between letters, 0; `rows` at most. It gives { letters, rows, size, x, y, width, height }.
+Each of `letters`: { text, x, y (its middle), width, height, size, index, word, row, column, start, end, progress 0 to 1 as it is sung, since: seconds since it began, negative before }. Of a plain text progress is 1 and since 0.
+`write(letters, { x, y, scale, turn, alpha, fill, stroke, line, glow, spread, ctx })` draws them, or one, where they are, moved by x, y, about its middle; `scale` a number or [across, up]; `fill` null for none; `line` how wide the stroke is, in shares of the size; `glow` a colour that shines around them, `spread` 0.3 how far. (Of your own, `ctx.shadowBlur` is in pixels: times `f.scale`.)
+`rooms`: where words go beside her, one to each side of her, or in a tall frame above and below: [{ x, y (the middle), width, height, side }]. They stay the same all through the film, so words by them do not tremble as she moves.
+```js
+export const captions = false
+export function draw(f) {
+  if (!f.line) return
+  const set = f.type(f.line, { room: f.rooms[f.line.index % f.rooms.length], down: true, font: 'serif' })
+  for (const letter of set.letters) f.write(letter, { alpha: Math.max(0, letter.since * 3), y: Math.max(0, 1 - letter.since * 3) * -40 })
+}
+```
+Strokes under all letters: write all with fill null and stroke first, then all with fill. Words behind her: uses behind and people. The user picks these like any other scene.
+One style for all of the film reads best, the words still where the picture moves and the picture still where the words do; make much of one word in a verse, not of each. A line may be read for half a second after its last letter came.
+Another style for some lines: end the one scene where the other begins, both by `segment`, so that no two show the same line. `f.lines` has all lines of the film: skip those whose `start` is past `f.duration`.
+
 All these times are the scene's own, as `time` is.
 
 `figures`: who is seen, back to front: { id, name, x, y, width, height, face: { x, y, width, height }, forehead to chin (a fringe hangs into it), or null, share (how much of them is there while they fade) }. `figure`: the first or null. In the scene's units: behind them as they stand, on `front` as the shot shows them. Only in draw; there may be none: give what goes by them a usual place.

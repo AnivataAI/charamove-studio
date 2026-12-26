@@ -18,7 +18,7 @@ import { cardFor } from './card.ts'
 import { figuresAt } from './figures.ts'
 import { levelsOf } from './levels.ts'
 import { Room, SceneSlow, SceneWrong } from './room.ts'
-import { sheetOf, zeroOf } from './sheet.ts'
+import { roomsOf, sheetOf, zeroOf } from './sheet.ts'
 
 export interface Trouble {
   /** `wrong`: there is a mistake in it; `slow`: it did not come to an end; `held`: it was on when the studio's window broke down; `room`: it could not be begun. */
@@ -125,6 +125,9 @@ function aboutOf(film: Film) {
   return had
 }
 
+/** Where there is room beside them, for a scene that asks: others are not begun again as they are moved. */
+const roomsFor = (film: Film, scene: Scene) => (scene.code.includes('rooms') ? JSON.stringify(roomsOf(film)) : '')
+
 /** `nearnessOf`, worked out once. */
 function nearerOf(film: Film, segment: Segment, run: Shown | null): number {
   const { near } = aboutOf(film)
@@ -192,7 +195,7 @@ class Running {
   /** What its picture goes by but for the time. */
   private keyOf({ film, segment, scene, around }: Wanted): string {
     const { start, duration, into, values, row } = segment
-    return JSON.stringify([around.run !== null, around.high, nearerOf(film, segment, around.run), start, duration, into, values, row, codeOf(scene)]) + this.sound(film) + aboutOf(film).said
+    return JSON.stringify([around.run !== null, around.high, nearerOf(film, segment, around.run), start, duration, into, values, row, codeOf(scene)]) + this.sound(film) + aboutOf(film).said + roomsFor(film, scene)
   }
 
   /** Whether that is the picture of `wanted`. */
@@ -251,7 +254,7 @@ class Running {
     const { room } = this
     const [across, down] = this.sizeOf(film, segment, around)
     // Of what it goes by all but how large it is.
-    const tuning = JSON.stringify([segment.start, segment.duration, segment.into, segment.values]) + this.sound(film) + aboutOf(film).said
+    const tuning = JSON.stringify([segment.start, segment.duration, segment.into, segment.values]) + this.sound(film) + aboutOf(film).said + roomsFor(film, scene)
     if (tuning !== this.tuned) {
       await room.tune(await this.placed(film, segment))
       ;[this.tuned, this.first] = [tuning, true]

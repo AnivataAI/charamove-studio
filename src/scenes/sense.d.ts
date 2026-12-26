@@ -13,7 +13,10 @@ export interface Sheet {
   bands: Uint8Array
   voice: Uint8Array
   lines: SaidLine[]
+  /** Where words go beside whoever stands there, in the frame's units: the same all through the film. */
+  rooms: Room[]
 }
+export interface Room { x: number, y: number, width: number, height: number, side: string }
 export const BANDS: number
 export function hashed(...keys: number[]): number
 export function numbersFrom(seed: number): () => number
