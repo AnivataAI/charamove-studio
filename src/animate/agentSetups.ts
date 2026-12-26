@@ -23,7 +23,7 @@ export function setupsFor(program: string): Setup[] {
   // TOML's basic strings escape as JSON's do.
   const toml = `[mcp_servers.${NAME}]\ncommand = ${JSON.stringify(program)}\nargs = ["--mcp"]\ntool_timeout_sec = 120`
   return [
-    { name: 'Claude Code', where: 'terminal', text: `claude mcp add --transport stdio ${NAME} -- ${quoted} --mcp` },
+    { name: 'Claude Code', where: 'terminal', text: `claude mcp add --scope user --transport stdio ${NAME} -- ${quoted} --mcp` },
     { name: 'Claude Desktop', where: 'desktop', file: desktop, text: json },
     { name: 'Codex', where: 'codex', text: toml },
     { name: 'Cursor', where: 'cursor', text: json },

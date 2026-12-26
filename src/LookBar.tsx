@@ -5,6 +5,7 @@ import type { PointerEvent } from 'react'
 import type { IconName } from './Icon'
 import type { Gestures, Head, Held } from './looking'
 import { useEffect, useRef } from 'react'
+import { kindName } from './animate/copy'
 import { Button, Segments, Tip, Track } from './controls'
 import { copy } from './copy'
 import { Icon } from './Icon'
@@ -17,7 +18,7 @@ export type Looked = 'head' | 'hand' | 'face' | 'mouth' | 'light'
 /** A slider dragged this near its middle is at it. */
 const MIDDLE = 0.04
 
-export function LookBar({ held, gestures, stops, touring, open: asked, lightOnly, onOpen, onHold, onShake, onTour, onStop }: {
+export function LookBar({ held, gestures, stops, touring, open: asked, lightOnly, quiet, onOpen, onHold, onShake, onTour, onStop }: {
   held: Held
   /** What her hands were drawn doing. */
   gestures: Gestures
@@ -28,6 +29,8 @@ export function LookBar({ held, gestures, stops, touring, open: asked, lightOnly
   open: Looked | null
   /** A tool holds her as it needs her: only the light on her is for the user to set. */
   lightOnly: boolean
+  /** She is held still, out of the wind too. */
+  quiet: boolean
   onOpen: (looked: Looked | null) => void
   onHold: (held: Held) => void
   onShake: () => void
@@ -66,7 +69,7 @@ export function LookBar({ held, gestures, stops, touring, open: asked, lightOnly
     // One drawn with no gestures has no hands to raise.
     ...(made.length > 1 ? [{ looked: 'hand' as const, name: copy.gestureName, value: handsSaid(held) }] : []),
     { looked: 'face', name: copy.faceName, value: held.face === 'rest' ? null : copy.faces[held.face] },
-    { looked: 'mouth', name: copy.mouthName, value: held.mouth === 'rest' ? null : held.mouth.toUpperCase() },
+    { looked: 'mouth', name: copy.mouthName, value: held.mouth === 'rest' ? null : kindName(held.mouth) },
     { looked: 'light', name: copy.lightName, value: held.light === 'off' ? null : copy.lights[held.light] },
   ]
   const chip = ({ looked, name, tip, value }: typeof chips[number]) => (
@@ -88,7 +91,7 @@ export function LookBar({ held, gestures, stops, touring, open: asked, lightOnly
         </div>
       )}
       {open === 'face' && <div className="float look-pop"><Segments name={copy.faceName} value={held.face} choices={FACES.map(value => ({ value, name: copy.faces[value] }))} onPick={face => hold({ face })} /></div>}
-      {open === 'mouth' && <div className="float look-pop"><Segments name={copy.mouthName} value={held.mouth} choices={MOUTHS.map(value => ({ value, name: value === 'rest' ? copy.mouthRest : value.toUpperCase() }))} onPick={mouth => hold({ mouth })} /></div>}
+      {open === 'mouth' && <div className="float look-pop"><Segments name={copy.mouthName} value={held.mouth} choices={MOUTHS.map(value => ({ value, name: value === 'rest' ? copy.mouthRest : kindName(value) }))} onPick={mouth => hold({ mouth })} /></div>}
       {open === 'light' && <div className="float look-pop"><Segments name={copy.lightName} value={held.light} choices={LIGHTS.map(value => ({ value, name: copy.lights[value] }))} onPick={light => hold({ light })} /></div>}
       <div className="float look-bar" role="toolbar" aria-label={copy.looking}>
         {!lightOnly && (
@@ -100,7 +103,7 @@ export function LookBar({ held, gestures, stops, touring, open: asked, lightOnly
         {chips.filter(({ looked }) => !lightOnly || looked === 'light').map(chip)}
         {!lightOnly && (
           <>
-            <Act icon="wind" name={copy.wind} value={held.wind ? copy.on : null} pressed={held.wind} onClick={() => hold({ wind: !held.wind })} />
+            <Act icon="wind" name={copy.wind} value={held.wind ? copy.on : null} pressed={held.wind} disabled={quiet} onClick={() => hold({ wind: !held.wind })} />
             <hr />
             <Act icon="shake" name={copy.shake} tip={copy.shakeTip} onClick={onShake} />
             <Act icon="tour" name={copy.tour} tip={copy.tourTip} onClick={onTour} />

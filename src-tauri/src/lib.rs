@@ -18,7 +18,7 @@ use std::sync::Arc;
 use animations::{Animations, FilmKept, MediaKept};
 use bridge::{Bridge, Present, Tell};
 use characters::Characters;
-use library::{Figure, KeptImage, LayerPut, LayerTaken, Library, Redrawn, Saved, Taken, Tried};
+use library::{Figure, KeptImage, LayerPut, LayerTaken, Library, Redrawn, Saved, Taken, Tried, read_picture as picture_at};
 use myriad_figure_edit::EditRecord;
 use painter::{Chosen, Painter};
 use serde_json::{Value, json};
@@ -203,6 +203,12 @@ struct Imported {
 async fn import_image(library: Shared<'_>, path: PathBuf) -> Result<Imported, String> {
     let (image, left, top) = blocking(library.inner(), move |library| library.import_image(&path)).await?;
     Ok(Imported { image, left, top })
+}
+
+/// A picture read for the page to place in a layer's box, not kept (`library::read_picture`).
+#[tauri::command]
+async fn read_picture(library: Shared<'_>, path: PathBuf) -> Result<Response, String> {
+    Ok(Response::new(blocking(library.inner(), move |_| picture_at(&path)).await?))
 }
 
 /// Keeps a picture the page made (a mask the brush painted), cut to what is drawn.
@@ -618,6 +624,7 @@ pub fn run() {
             set_aside,
             remove_figure,
             import_image,
+            read_picture,
             keep_picture,
             image_bytes,
             image_rgba,

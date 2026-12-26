@@ -79,6 +79,7 @@ export function FitSheet({ name, picture, part, size, needs, now, onPut, onClose
     <Sheet title={copy.fitTitle(name)} held={working} onClose={onClose} onEnter={() => void put()}>
       <div
         ref={area}
+        data-first
         className="fit"
         role="group"
         tabIndex={0}

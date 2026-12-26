@@ -118,6 +118,7 @@ export const devHost: StudioHost = {
     return { of: 'dev', image, again: false, size: [image.width, image.height], needs: [image.width, image.height] }
   },
   importImage: async () => { throw new Error('needs the desktop app') },
+  readPicture: async () => { throw new Error('needs the desktop app') },
   imageUrl: async hash => URL.createObjectURL(await picture(hash)),
   takePiece: async () => { throw new Error('needs the desktop app') },
   // Kept as made (not cut: the brush's masks come cut already).

@@ -2,6 +2,7 @@
 // interface, so the same page can sit on another host (the site, later) with its own.
 
 import type { EditRecord, Motion, Redrawn } from './edits'
+import type { Part, Size } from './fitting'
 import type { Character } from './livliv/about'
 import { getVersion } from '@tauri-apps/api/app'
 import { invoke } from '@tauri-apps/api/core'
@@ -211,6 +212,8 @@ export interface StudioHost {
   repaintLayer(base: string, id: string, layer: string, drawn: Redrawn | null, words: string, figure: Uint8Array): Promise<LayerPut>
   /** Takes in a picture for a new piece; `left`, `top`: where its drawn part sat in the file. */
   importImage(path: string): Promise<{ image: KeptImage, left: number, top: number }>
+  /** The picture at `path`, not kept: a PNG of its drawn part, where in the picture that is (its pixels), and the picture's size. */
+  readPicture(path: string): Promise<{ png: Uint8Array<ArrayBuffer>, part: Part, size: Size }>
   /** An object URL of a kept image; the caller revokes it. */
   imageUrl(hash: string): Promise<string>
   takePiece(id: string, target: string): Promise<Taken>
@@ -322,6 +325,12 @@ export const desktopHost: StudioHost = {
     headers: { 'x-layer': inHeader({ base, id, layer, drawn, words }) },
   }),
   importImage: path => invoke('import_image', { path }),
+  readPicture: async path => {
+    const bytes = await invoke<ArrayBuffer>('read_picture', { path })
+    const told = new DataView(bytes)
+    const [left, top, width, height, wide, high] = [0, 4, 8, 12, 16, 20].map(at => told.getUint32(at, true))
+    return { png: new Uint8Array(bytes, 24), part: { left, top, width, height }, size: { width: wide, height: high } }
+  },
   imageUrl: async hash => {
     const bytes = await invoke<ArrayBuffer>('image_bytes', { hash })
     return URL.createObjectURL(new Blob([bytes], { type: 'image/png' }))
