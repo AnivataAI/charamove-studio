@@ -250,7 +250,8 @@ export function captionsWrong(film: Film, from: number, to: number, laid: (segme
     const letters = [...(segment.text ?? '').replace(/\s/g, '')]
     const wide = letters.filter(letter => letter > '\u2E80').length
     if (wide / READ + (letters.length - wide) / READ_LATIN > segment.duration) found.push({ what: 'caption_fast', ...at, how: 'This caption is gone before it is read. Let it stay longer, or put it together with the one beside it.' })
-    const place = laid(segment)
+    // As lettering they go by a design of their own.
+    const place = film.lettering ? null : laid(segment)
     if (!place) continue
     // What it means goes under it, smaller.
     const rows = place.rows.filter(({ size }) => size === place.rows[0].size).length

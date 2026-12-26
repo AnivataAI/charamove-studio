@@ -18,7 +18,7 @@ import { ActionSettings, MouthShift } from './ActionPanel'
 import { lineAt } from './lines'
 import { LineChosen } from './LinesPanel'
 import { CAPTION_FADE } from './captions'
-import { CaptionList, CaptionText } from './CaptionPanel'
+import { CaptionLettering, CaptionList, CaptionText } from './CaptionPanel'
 import { ShotComing, ShotFraming, ShotList } from './CameraPanel'
 import { addedAt, seenAt, usual } from './adding'
 import { kindName, words } from './copy'
@@ -238,10 +238,12 @@ function Chosen({ bench, state, film, segment, act, onChoose, onError }: { bench
     body = (
       <>
         {long > 0 && <Field name={words.videoLong(long)} aside={words.videoHow}><Seconds name={words.videoInto} value={segment.into ?? 0} min={0} max={Math.floor(long * 100) / 100} onChange={into => set({ into: into >= long ? 0 : into }, 'into')} /></Field>}
-        <div className="pair">
-          <Seconds name={words.fadeIn} value={into} min={0} max={10} onChange={fadeIn => set({ fadeIn }, 'fadeIn')} />
-          <Seconds name={words.fadeOut} value={out} min={0} max={10} onChange={fadeOut => set({ fadeOut }, 'fadeOut')} />
-        </div>
+        {row === 'caption' && film.lettering ? <CaptionLettering segment={segment} look={film.lettering} onChange={set} /> : (
+          <div className="pair">
+            <Seconds name={words.fadeIn} value={into} min={0} max={10} onChange={fadeIn => set({ fadeIn }, 'fadeIn')} />
+            <Seconds name={words.fadeOut} value={out} min={0} max={10} onChange={fadeOut => set({ fadeOut }, 'fadeOut')} />
+          </div>
+        )}
         {kind === 'backing' && <BeatSettings bench={bench} state={state} film={film} media={segment.media!} onError={onError} />}
       </>
     )

@@ -21,6 +21,8 @@ const PATHS = {
   add: <path d="M12 5v14M5 12h14" />,
   less: <path d="M5 12h14" />,
   joint: <><circle cx="7" cy="17" r="3" /><path d="M7 14V3M10 17h11M12 5a8 8 0 017 7" /></>,
+  before: <path d="M14.5 6l-6 6 6 6" />,
+  after: <path d="M9.5 6l6 6-6 6" />,
   left: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16" /></>,
   right: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M15 4v16" /></>,
   more: <path d="M5 12v.01M12 12v.01M19 12v.01" strokeWidth="2.6" />,

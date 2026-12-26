@@ -9,6 +9,7 @@ import { seenAt } from './adding'
 import { aimedBy, aimOf, highAt, placeOf, shotAt, viewAt } from './camera'
 import { compose } from './compose'
 import { words } from './copy'
+import { letteringFor } from './lettering'
 import { loops } from './loop'
 
 /** How long (ms) of a frame may go into moving her, and after how long she is said to be worked out. */
@@ -101,6 +102,7 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
     frame = requestAnimationFrame(go)
     return () => cancelAnimationFrame(frame)
   }, [bench, shown, size, state.her, film.frame, onError])
+  useEffect(() => { letteringFor(film).then(() => { stale.current = true }, onError) }, [film.lettering !== undefined, onError])
   // A light that falls on her may come later.
   useEffect(() => { state.her?.run.shade(film).then(() => { stale.current = true }, () => {}) }, [state.her, film.segments])
 
@@ -114,7 +116,7 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
     const element = event.currentTarget
     const rect = element.getBoundingClientRect()
     const at = { x: (event.clientX - rect.left) / rect.width * film.frame.width, y: (event.clientY - rect.top) / rect.height * film.frame.height }
-    const caption = captionAt(film, bench.time)
+    const caption = film.lettering ? null : captionAt(film, bench.time)
     const laid = caption && laidOn(element.getContext('2d')!, film, caption)
     const read = laid && at.x > laid.x - 8 && at.x < laid.x + laid.width + 8 && at.y > laid.y && at.y < laid.y + laid.height
     const run = state.her?.run

@@ -10,7 +10,7 @@ import { current } from '../host.ts'
 import type { SiteState } from '../site.ts'
 import type { Bench } from './bench.ts'
 import type { Step } from './commands.ts'
-import type { Film, Part, Row, Segment } from './document.ts'
+import type { Film, Lettering, Part, Row, Segment } from './document.ts'
 import { usual, usuals } from './adding.ts'
 import { aimOf, framingsOf } from './camera.ts'
 import { CAPTION_FADE } from './captions.ts'
@@ -307,7 +307,7 @@ export class Agent {
         project: {
           id: film.id, source_name: film.name, ...(kept ? {} : { only_looked_at: true }), ...(film.action ? { action: { ...film.action, ...(film.action.lines ? {} : { frames: framesOf(film) }) } } : {}), seconds: film.seconds, frame: film.frame, stand: film.stand,
           figure: film.figure ? { key: film.figure.key, source_name: film.figure.name, version: film.figure.package, ready: her !== null, ...(her ? {} : loading ? { loading: true } : { how: 'She could not be loaded. Put her in again with open_project.' }), ...(newer ? { newer_version: newer } : {}) } : null,
-          ...(film.mouthShift ? { mouthShift: film.mouthShift } : {}), ...(film.draft ? { draft: film.draft } : {}), ...(film.captions ? { captions: film.captions } : {}), ...(film.noShots ? { no_shots: 'All were taken out: a draft makes none until shots is true.' } : {}),
+          ...(film.mouthShift ? { mouthShift: film.mouthShift } : {}), ...(film.draft ? { draft: film.draft } : {}), ...(film.captions ? { captions: film.captions } : {}), ...(film.lettering ? { lettering: film.lettering } : {}), ...(film.noShots ? { no_shots: 'All were taken out: a draft makes none until shots is true.' } : {}),
           ...written,
           // The kinds of shots there are for her where she stands, and how many times nearer each is.
           ...(her && !film.action ? { shots: framingsOf(film, her.run) } : {}),
@@ -536,7 +536,7 @@ export class Agent {
         ...(dry_run ? { dry_run: true } : {}),
         changed: changed.map(this.plainIn(after)),
         removed: touched.filter(id => !id.startsWith('film.') && !now.has(id)),
-        ...(touched.some(id => id.startsWith('film.')) ? { film: { source_name: after.name, ...(after.action ? { action: after.action } : {}), seconds: after.seconds, frame: after.frame, stand: after.stand, mouthShift: after.mouthShift, ...(after.captions ? { captions: after.captions } : {}), ...(after.action ? await this.written(after) : {}) } } : {}),
+        ...(touched.some(id => id.startsWith('film.')) ? { film: { source_name: after.name, ...(after.action ? { action: after.action } : {}), seconds: after.seconds, frame: after.frame, stand: after.stand, mouthShift: after.mouthShift, ...(after.captions ? { captions: after.captions } : {}), ...(after.lettering ? { lettering: after.lettering } : {}), ...(after.action ? await this.written(after) : {}) } } : {}),
         ...(touched.includes('film.beats') ? musicOf(after) : {}),
         ...notesOn(after, changed),
       },
@@ -725,7 +725,9 @@ function stepOf(step: AskedStep, index: number, film: Film, canvas: Size = film.
     }
     case 'change': {
       const id = need(step.id, 'id')
-      const set = still(only(need(step.set, 'set'), ['move', 'zoom', 'x', 'y', 'part', 'kind', 'start', 'duration', 'amount', 'side', 'peak', 'fadeIn', 'fadeOut', 'ease', 'repeat', 'then', 'locked', 'media', 'into', 'gain', 'text', 'under'], index))
+      const set = still(only(need(step.set, 'set'), ['move', 'zoom', 'x', 'y', 'part', 'kind', 'start', 'duration', 'amount', 'side', 'peak', 'fadeIn', 'fadeOut', 'ease', 'repeat', 'then', 'locked', 'media', 'into', 'gain', 'text', 'under', 'strong', 'take', 'layout'], index))
+      if (String(set.layout) === '') Object.assign(set, { layout: undefined })
+      if (set.take === 0) Object.assign(set, { take: undefined })
       const was = film.segments.find(segment => segment.id === id)
       // What it was aimed at aside was aside of the other kind.
       return { do: 'change', id, set: was?.row === 'camera' && set.kind !== undefined && set.kind !== was.kind ? { zoom: undefined, x: undefined, y: undefined, ...set } : set }
@@ -738,8 +740,8 @@ function stepOf(step: AskedStep, index: number, film: Film, canvas: Size = film.
     }
     case 'split': return { do: 'split', id: need(step.id, 'id'), at: need(step.at, 'at') }
     default: {
-      const { frame, stand, action, captions, ...set } = only(need(step.set, 'set'), ['name', 'seconds', 'frame', 'stand', 'mouthShift', 'action', 'captions'], index) as Partial<Film>
-      return { do: 'film', set: { ...set, ...(frame ? { frame: { ...film.frame, ...shaped(frame, film, canvas) } } : {}), ...(stand ? { stand: { ...film.stand, ...stand } } : {}), ...(captions ? { captions } : {}), ...(action ? { action: film.action && { ...film.action, ...action, ...(action.lines && film.action.lines ? { lines: { ...film.action.lines, ...action.lines, readings: corrected(film.action.lines.readings, action.lines.readings) } } : {}) } } : {}) } }
+      const { frame, stand, action, captions, lettering, ...set } = only(need(step.set, 'set'), ['name', 'seconds', 'frame', 'stand', 'mouthShift', 'action', 'captions', 'lettering'], index) as Partial<Film>
+      return { do: 'film', set: { ...set, ...(frame ? { frame: { ...film.frame, ...shaped(frame, film, canvas) } } : {}), ...(stand ? { stand: { ...film.stand, ...stand } } : {}), ...(captions ? { captions } : {}), ...(lettering ? { lettering: letteringAsked(lettering) } : {}), ...(action ? { action: film.action && { ...film.action, ...action, ...(action.lines && film.action.lines ? { lines: { ...film.action.lines, ...action.lines, readings: corrected(film.action.lines.readings, action.lines.readings) } } : {}) } } : {}) } }
     }
   }
 }
@@ -923,4 +925,10 @@ async function settledWithin(going: Promise<unknown>, within: number): Promise<b
   const settled = await Promise.race([going.then(() => true), new Promise<false>(resolve => { timer = setTimeout(resolve, within, false) })])
   clearTimeout(timer)
   return settled
+}
+
+/** The lettering as an agent asks for it: not `on` it is none, and what is empty is taken away. */
+function letteringAsked({ on, ...asked }: Partial<Lettering> & { on?: boolean }): Partial<Lettering> | null {
+  if (on === false) return null
+  return Object.fromEntries(Object.entries(asked).map(([name, value]) => [name, value === '' || (name === 'colours' && Object.keys(value as object).length === 0) ? undefined : value]))
 }

@@ -9,12 +9,14 @@ import { MOUTH_SHAPES } from './mouthShapes.ts'
 import { beatsIn } from './pulse.ts'
 
 export const FORMAT = 'myriad-animation'
-/** The newest there is. A film is of the first until there is something in it that the first does not know: captions, then shots, then videos, then lines of dialogue. */
-export const VERSION = 5
+/** The newest there is. A film is of the first until there is something in it that the first does not know: captions, then shots, then videos, then lines of dialogue, then lettering. */
+export const VERSION = 6
 const FIRST = 1
 const KNOWN_SINCE: Partial<Record<Row, number>> = { caption: 2, camera: 3 }
 /** The version that knows of lines of dialogue. */
 export const LINES_SINCE = 5
+/** And that of captions as lettering. */
+export const LETTERING_SINCE = 6
 /** The version that knows what is on `row`. */
 export const versionFor = ({ row, kind }: { row: Row, kind?: string }): number => (kind === 'video' ? 4 : KNOWN_SINCE[row] ?? FIRST)
 
@@ -97,6 +99,10 @@ export interface Segment {
   told?: string
   /** Of a caption: what it means in another language, smaller under it. */
   under?: string
+  /** Of a caption as lettering: which of its designs, how it is laid out, and whether it is one that matters. */
+  take?: number
+  layout?: string
+  strong?: boolean
   /** Of a caption made by itself and changed since: what it said, and when, to know its line again. */
   of?: { text: string, start: number }
 }
@@ -136,6 +142,33 @@ export interface Captions {
   edge: 'outline' | 'shadow' | 'none'
   /** All of them were taken out: none is made by itself any more. */
   out?: true
+}
+
+/** Which way its designs go; `free` is any. */
+export const DIRECTIONS = ['free', 'lyricpv', 'kinetic', 'wa', 'horror', 'pop', 'ballad'] as const
+/** Where the lettering is: beside her, behind her, or before her. */
+export const LETTERED = ['sides', 'behind', 'front'] as const
+
+/** The captions as moving lettering (lettering.ts). */
+export interface Lettering {
+  direction: (typeof DIRECTIONS)[number]
+  /** Which of its designs. */
+  take: number
+  place: (typeof LETTERED)[number]
+  /** How much goes on, 0 to 1 with 0.5 as designed. */
+  much: number
+  /** Another style than the design's own. */
+  style?: string
+  colours?: { ground: string, text: string, accent: string }
+}
+
+export const usualLettering: Lettering = { direction: 'free', take: 1, place: 'sides', much: 0.5 }
+const isKey = (value: unknown): value is string => typeof value === 'string' && /^\w{1,40}$/.test(value)
+const isColour = (value: unknown): value is string => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)
+/** What is wrong with `lettering`, or null. */
+export function wrongLettering({ direction, take, place, much, style, colours }: Lettering): string | null {
+  return DIRECTIONS.includes(direction) && Number.isInteger(take) && within(take, 1, 1e6) && LETTERED.includes(place) && within(much, 0, 1) && (style === undefined || isKey(style)) && (colours === undefined || (isObject(colours) && isColour(colours.ground) && isColour(colours.text) && isColour(colours.accent)))
+    ? null : `lettering must be direction one of ${DIRECTIONS.join(', ')}, take a whole number from 1, place one of ${LETTERED.join(', ')}, much 0 to 1, style the name of one, colours ground, text and accent as #rrggbb`
 }
 
 /** How they look to begin with: at the foot, higher in a tall frame, where a phone has its own things there. */
@@ -195,6 +228,7 @@ export interface Film {
   mouthShift?: number
   action?: Action
   captions?: Captions
+  lettering?: Lettering
   /** True once all shots were taken out: none is made by itself any more. A film drafted before there were any says nothing. */
   noShots?: boolean
   segments: Segment[]
@@ -317,6 +351,7 @@ export function wrongWith(segment: Segment, film: Pick<Film, 'media' | 'seconds'
     if (segment.fadeOut !== undefined) return 'a shot has no fadeOut: the next one passes into it with its own fadeIn, or cuts without. To go back to the whole picture, add a shot of the kind whole'
   }
   if (segment.row === 'caption' && !(isText(segment.text) && segment.text.trim() !== '' && (segment.under === undefined || isText(segment.under)) && (segment.of === undefined || (isObject(segment.of) && isText(segment.of.text) && isNumber(segment.of.start))))) return `text must be 1 to ${MOST_LETTERS} letters, under as many at most`
+  if ((segment.take !== undefined && !(Number.isInteger(segment.take) && within(segment.take, 1, 1e6))) || (segment.layout !== undefined && !isKey(segment.layout)) || (segment.strong !== undefined && typeof segment.strong !== 'boolean')) return 'take must be a whole number from 1, layout the name of one, strong true or false'
   if (segment.kind === 'voice' && ((segment.text !== undefined && !isSaid(segment.text)) || (segment.told !== undefined && !isSaid(segment.told)) || [segment.name, segment.file].some(name => name !== undefined && !isText(name)))) return `text must be up to ${MOST_SAID} letters`
   if (segment.row === 'backdrop' || segment.row === 'sound') {
     const media = segment.media === undefined ? undefined : film.media[segment.media]
@@ -361,6 +396,7 @@ export function readFilm(value: unknown): { film: Film, lost: number } | null {
     action: actionOf(value.action),
     draft: isObject(value.draft) && within(value.draft.lively, 0, 2) && Number.isInteger(value.draft.take) ? value.draft as Film['draft'] : undefined,
     captions: captionsIn(value.captions, frame),
+    lettering: isObject(value.lettering) && !isObject(value.action) ? letteringIn(value.lettering) : undefined,
     noShots: typeof value.noShots === 'boolean' ? value.noShots : undefined,
     segments: [],
   }
@@ -387,10 +423,15 @@ const actionOf = (value: unknown): Action | undefined => (isObject(value) ? { cl
 
 /** `film`, which is changed, with a look for the captions there are, and of the version that knows what is in it. */
 export function withLook(film: Film, look?: Captions): Film {
-  film.version = film.segments.reduce((most, segment) => Math.max(most, versionFor(segment)), film.action?.lines ? Math.max(film.version, LINES_SINCE) : film.version)
+  film.version = film.segments.reduce((most, segment) => Math.max(most, versionFor(segment)), Math.max(film.version, film.action?.lines ? LINES_SINCE : FIRST, film.lettering ? LETTERING_SINCE : FIRST))
   if (!film.segments.some(({ row }) => row === 'caption')) return film
   const { out: _, ...captions } = film.captions ?? look ?? usualCaptions(film.frame)
   return Object.assign(film, { captions })
+}
+
+function letteringIn(value: Record<string, unknown>): Lettering {
+  const all = { ...usualLettering, ...value } as Lettering
+  return wrongLettering(all) === null ? all : usualLettering
 }
 
 function captionsIn(value: unknown, frame: Record<string, unknown>): Captions | undefined {

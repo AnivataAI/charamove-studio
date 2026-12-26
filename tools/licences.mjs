@@ -76,6 +76,7 @@ for (const [name, source] of plain) add(name, MPL, mpl ? [mpl] : [], source)
 
 // What is here by itself.
 add('Anivata Sans', 'OFL-1.1', [readFileSync(join(root, 'public/fonts/OFL.txt'), 'utf8').trim()])
+add(`JIZURA ${readFileSync(join(root, 'vendor/jizura/VERSION'), 'utf8').trim()}`, 'MIT', [readFileSync(join(root, 'vendor/jizura/LICENSE'), 'utf8').replace(/\r\n?/g, '\n').trim()])
 add('Lucide icons', 'ISC', [/\/\*!\n([\s\S]*?)\*\//.exec(readFileSync(join(root, 'src/Icon.tsx'), 'utf8'))[1].replace(/^ \* ?/gm, '').trim()])
 add('Myriad Figure Player', 'see its repository', textsIn(join(root, 'player')))
 

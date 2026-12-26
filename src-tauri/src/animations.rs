@@ -22,8 +22,8 @@ use sha2::{Digest, Sha256};
 use crate::library::{unique, write_synced};
 use crate::package_id::is_package_id;
 
-/// The newest format of a film this studio knows.
-const VERSION: u64 = 5;
+/// The newest format of a film this studio knows: `VERSION` of src/animate/document.ts, whose test reads this.
+const VERSION: u64 = 6;
 const FILM: &str = "animation.json";
 const HISTORY_KEPT: usize = 12;
 const HISTORY_APART: Duration = Duration::from_secs(5 * 60);

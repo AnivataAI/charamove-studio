@@ -360,6 +360,9 @@
                     "gain": { "type": "number", "minimum": 0, "maximum": 2, "description": "sound: how loud." },
                     "text": { "type": "string", "maxLength": 500, "description": "caption: what is seen. A new line begins a row; long ones are laid on rows by themselves." },
                     "under": { "type": "string", "maxLength": 500, "description": "caption: what it means in another language, smaller under it." },
+                    "strong": { "type": "boolean", "description": "caption, with lettering: one of the few lines that matter: it is set in one piece, large, and lands hard." },
+                    "take": { "type": "integer", "minimum": 1, "maximum": 1000000, "description": "caption, with lettering: another design of this line alone; each number is one." },
+                    "layout": { "enum": ["center", "mixed", "vcols", "marquee", "tile", "scatter", "ring", "wave", "huge", "labels", "condensed", "gloss", "type", "diag", "circle", "stack", "pill"], "description": "caption, with lettering: how this line is laid out; vcols is written downwards, huge goes over the edges (not for place sides), type is typed." },
                     "move": { "enum": ["still", "in", "out", "left", "right", "up", "down"], "description": "camera: how the picture goes on moving, slowly, for as long as the shot lasts, as far as amount (0.2 to 0.4 as usual). still as usual." },
                     "zoom": { "type": "number", "minimum": 0.1, "maximum": 8, "description": "camera: so many times as near as its kind; 1 as usual." },
                     "x": { "type": "number", "minimum": -8, "maximum": 8, "description": "camera: aimed so far to the right of where its kind is, in shares of what is seen; 0 as usual." },
@@ -370,7 +373,7 @@
                 },
                 "set": {
                   "type": "object",
-                  "description": "change: the fields of the segment to set, as in segment. film: name, seconds (its length), frame, stand (where she stands), mouthShift, captions (how they all look), action (of an action only).",
+                  "description": "change: the fields of the segment to set, as in segment. film: name, seconds (its length), frame, stand (where she stands), mouthShift, captions (how they all look), lettering (the captions as moving type), action (of an action only).",
                   "properties": {
                     "part": { "enum": ["head", "body", "face", "gaze", "gesture", "light"] },
                     "kind": { "type": "string" },
@@ -390,6 +393,9 @@
                     "gain": { "type": "number", "minimum": 0, "maximum": 2 },
                     "text": { "type": "string", "maxLength": 2000, "description": "Of a caption 500 letters at most; of a line of dialogue 2000; an empty one takes what is said in it away." },
                     "under": { "type": "string", "maxLength": 500 },
+                    "strong": { "type": "boolean" },
+                    "take": { "type": "integer", "minimum": 0, "maximum": 1000000, "description": "0: as the design has it." },
+                    "layout": { "enum": ["", "center", "mixed", "vcols", "marquee", "tile", "scatter", "ring", "wave", "huge", "labels", "condensed", "gloss", "type", "diag", "circle", "stack", "pill"], "description": "An empty one: as the design has it." },
                     "move": { "enum": ["still", "in", "out", "left", "right", "up", "down"] },
                     "zoom": { "type": "number", "minimum": 0.1, "maximum": 8 },
                     "x": { "type": "number", "minimum": -8, "maximum": 8 },
@@ -437,6 +443,20 @@
                         "font": { "enum": ["sans", "serif"] },
                         "colour": { "type": "string", "description": "#rrggbb" },
                         "edge": { "enum": ["outline", "shadow", "none"], "description": "Around the letters: white around dark ones, dark around light ones." }
+                      },
+                      "additionalProperties": false
+                    },
+                    "lettering": {
+                      "type": "object",
+                      "description": "Shows the captions as a music video does: each line as large type that comes, moves and goes with the words and the beats, on a designed ground, or on the backdrop where there is one. {} turns it on as usual; what is left out stays as it is. The captions' texts and times stay theirs; captions (font, place, size) does not go for it. A line whose words are not all seen for long wants another take, or more time.",
+                      "properties": {
+                        "on": { "type": "boolean", "description": "false: the captions are plain ones again." },
+                        "direction": { "enum": ["free", "lyricpv", "kinetic", "wa", "horror", "pop", "ballad"], "description": "Which way the designs go: free any, lyricpv words set as in a lyric video, kinetic hard and fast, wa Japanese, ballad calm." },
+                        "take": { "type": "integer", "minimum": 1, "maximum": 1000000, "description": "Which design: each number is another whole one, colours, type and moves, and always the same. Try some, and look." },
+                        "place": { "enum": ["sides", "behind", "front"], "description": "sides: beside her, the middle left free (above and below her in a tall frame). behind: over the whole frame, behind her. front: before her." },
+                        "much": { "type": "number", "minimum": 0, "maximum": 1, "description": "How much goes on, 0.5 as designed." },
+                        "style": { "enum": ["", "noir", "crimson", "caution", "magenta", "paper", "hud", "mint", "specimen", "transit", "blueprint", "rouge", "mono", "hrRuin", "hrNightRec", "hrCurse", "sakura", "ocean", "sunset", "forest", "vapor", "newsprint", "synth80", "kraft", "candy", "acid", "sumi", "gold"], "description": "Colours, type and ground by this one. An empty one: the design's own." },
+                        "colours": { "type": "object", "properties": { "ground": { "type": "string" }, "text": { "type": "string" }, "accent": { "type": "string" } }, "additionalProperties": false, "description": "#rrggbb, all three. {}: the style's own." }
                       },
                       "additionalProperties": false
                     }
