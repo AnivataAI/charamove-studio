@@ -39,7 +39,7 @@ function languageAmong(texts: readonly string[]) {
 }
 
 /** What has the dialogue be in the language of `texts`, where nothing was said in it before. */
-function languageStep(film: Film, texts: readonly string[], own: Step[] = []): Step[] {
+export function languageStep(film: Film, texts: readonly string[], own: Step[] = []): Step[] {
   if (texts.length === 0 || linesIn(film).some(({ text }) => text)) return own
   const { action } = own.length > 0 ? done(film, own, 'hand') : film
   const language = languageAmong(texts)
@@ -162,11 +162,14 @@ export async function takeLines(bench: Bench, files: readonly { path: string, te
   return { ...taken, again, added: linesIn(store.film).filter(({ id }) => !before.has(id)).map(({ id }) => id) }
 }
 
+/** What is said in a line, on one row. */
+export const oneRow = (text: string) => text.replace(/\s*\n\s*/g, ' ').trim()
+
 /** Puts what is said in line `id`; nothing when that is empty. Gives whether it is another than before. */
 export function sayLine(bench: Bench, id: string, text: string, more: More = {}): boolean {
   const { store } = opened(bench)
   const line = linesIn(store.film).find(each => each.id === id)
-  const said = text.replace(/\s*\n\s*/g, ' ').trim()
+  const said = oneRow(text)
   if (!line || said === (line.text ?? '')) return false
   bench.perform([...languageStep(store.film, said ? [said] : []), { do: 'change', id, set: { text: said || undefined } }], 'words', more)
   return true

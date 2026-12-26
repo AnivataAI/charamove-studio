@@ -1,6 +1,7 @@
 // What an AI is shown of a figure: a package of hers drawn in each pose asked for, side by side, the
 // pose's name under each. Drawn by a figure of its own, so that the user's view stays where it is.
 
+import type { Box as Changed } from '../differences.ts'
 import type { Playback } from '../edits.ts'
 import type { StudioHost } from '../host.ts'
 import type { Chain } from '../chains.ts'
@@ -8,8 +9,10 @@ import type { Held } from '../looking.ts'
 import type { Point } from '../skeleton.ts'
 import { BONES } from '../skeleton.ts'
 import { asDrawn } from '../binding.ts'
+import { changedBoxes } from '../differences.ts'
 import { drawFigures, drawShaken } from '../still.ts'
 import { acrossOf, GAP, jpeg } from './agentLook.ts'
+import { NotDone } from './notDone.ts'
 
 const STRIP = 24
 /** The least a piece's picture shows of her, canvas pixels: a small one is seen with what is round it. */
@@ -124,11 +127,28 @@ function drawBones(context: CanvasRenderingContext2D, { points, chains, strands,
   context.restore()
 }
 
+/** How large two pictures are at most when they are held against each other, pixels. */
+const HELD_AGAINST = 640
+
+/** Where on her canvas two pictures of her are not alike. */
+function unlikeAt(a: HTMLCanvasElement, b: HTMLCanvasElement): Changed[] {
+  const scale = Math.min(1, HELD_AGAINST / Math.max(a.width, a.height))
+  const [width, height] = [Math.max(1, Math.round(a.width * scale)), Math.max(1, Math.round(a.height * scale))]
+  const read = (picture: HTMLCanvasElement) => {
+    const small = new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true })!
+    small.imageSmoothingQuality = 'high'
+    small.drawImage(picture, 0, 0, width, height)
+    return small.getImageData(0, 0, width, height).data
+  }
+  return changedBoxes(read(a), read(b), width, height).map(({ x, y, w, h }) => ({ x: x / scale, y: y / scale, w: w / scale, h: h / scale }))
+}
+
 /**
  * `region` of package `id` in each of `helds`; `shaken`: in the first of them, at those moments of a shake. With `bones`
- * a raised arm is where it was drawn, whatever holds it off there: that is where its joints are put.
+ * a raised arm is where it was drawn, whatever holds it off there: that is where its joints are put. `against`: another
+ * package of hers; `otherwise` is then where each picture is not alike with hers, and that is framed.
  */
-export async function drawSheet(host: StudioHost, id: string, helds: readonly Held[], names: readonly string[], { region, size, grid = false, bones, shaken }: { region: Box, size: number, grid?: boolean, bones?: Marks, shaken?: readonly number[] }): Promise<{ type: string, data: string }> {
+export async function drawSheet(host: StudioHost, id: string, helds: readonly Held[], names: readonly string[], { region, size, grid = false, bones, shaken, against }: { region: Box, size: number, grid?: boolean, bones?: Marks, shaken?: readonly number[], against?: string }): Promise<{ type: string, data: string, otherwise?: Changed[][] }> {
   const read = await host.manifest(id)
   const manifest = bones ? { ...read, anime25dPlayback: asDrawn(read.anime25dPlayback as Playback) } : read
   const atlasUrl = await host.atlasUrl(id)
@@ -137,6 +157,13 @@ export async function drawSheet(host: StudioHost, id: string, helds: readonly He
     drawn = await (shaken ? drawShaken(manifest, atlasUrl, helds[0], shaken) : drawFigures(manifest, atlasUrl, helds, bones !== undefined))
   } finally {
     URL.revokeObjectURL(atlasUrl)
+  }
+  let otherwise: Changed[][] | undefined
+  if (against !== undefined) {
+    const [other, url] = [await host.manifest(against), await host.atlasUrl(against)]
+    const was = await drawFigures(other, url, helds).finally(() => URL.revokeObjectURL(url))
+    if (was[0].width !== drawn[0].width || was[0].height !== drawn[0].height) throw new NotDone('cannot_do', 'The two are drawn on canvases of different sizes: they cannot be laid over each other. Look at each by itself.')
+    otherwise = drawn.map((picture, index) => unlikeAt(picture, was[index]))
   }
   const aspect = region.width / region.height
   const across = acrossOf(names.length, aspect)
@@ -159,7 +186,7 @@ export async function drawSheet(host: StudioHost, id: string, helds: readonly He
     context.fillStyle = '#b9bbc1'
     context.fillRect(x, y, width, height)
     context.drawImage(picture, region.x, region.y, region.width, region.height, x, y, width, height)
-    if (grid || bones) {
+    if (grid || bones || otherwise) {
       context.save()
       context.beginPath()
       context.rect(x, y, width, height)
@@ -167,11 +194,19 @@ export async function drawSheet(host: StudioHost, id: string, helds: readonly He
       const put = ([px, py]: Point): Point => [x + (px - region.x) * width / region.width, y + (py - region.y) * height / region.height]
       if (grid) drawGrid(context, region, put)
       if (bones) drawBones(context, bones, helds[index], put)
+      for (const box of otherwise?.[index] ?? []) {
+        const [[left, top], [right, bottom]] = [put([box.x, box.y]), put([box.x + box.w, box.y + box.h])]
+        for (const [width, colour] of [[4, 'rgba(255, 255, 255, 0.85)'], [2, '#d2461e']] as const) {
+          context.lineWidth = width
+          context.strokeStyle = colour
+          context.strokeRect(left, top, right - left, bottom - top)
+        }
+      }
       context.restore()
     }
     if (strip === 0) continue
     context.fillStyle = '#ffffff'
     context.fillText(names[index], x + 4, y + height + strip / 2)
   }
-  return jpeg(sheet)
+  return { ...await jpeg(sheet), ...(otherwise ? { otherwise } : {}) }
 }

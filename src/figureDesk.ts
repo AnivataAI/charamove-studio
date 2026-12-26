@@ -2,11 +2,29 @@
 // an AI has done to the figure (animate/agentFigure.ts) goes through them, on the draft the user sees.
 
 import type { By } from './animate/filmStore'
-import type { Draft, PieceRow, Playback } from './edits'
+import type { Draft, PieceRow, Playback, Step } from './edits'
 import type { FigureLog } from './figureLog'
 import type { Figure, LayerPut } from './host'
+import type { Held } from './looking'
 import type { SiteState } from './site'
 import { useEffect, useLayoutEffect, useRef } from 'react'
+
+/** What the user has before them of the figure that is open. */
+export interface OnScreen {
+  /** The piece chosen to be changed. */
+  chosen: string | null
+  /** Which bones that are of no piece are out. */
+  bones?: 'face' | 'turns' | 'arms'
+  tool: 'pick' | 'add' | 'brush' | 'joint'
+  /** Which package of hers is looked at. */
+  showing: 'saved' | 'draft' | 'trial'
+  held: Held
+  /** What the studio says over her. */
+  messages: readonly string[]
+}
+
+/** Where something is on her canvas, pixels. */
+export interface Placed { x: number, y: number, w: number, h: number }
 
 /** The figure that is open. */
 export interface FigureOut {
@@ -23,6 +41,11 @@ export interface FigureOut {
   called: (row: PieceRow) => string
   /** The colour a piece of the package is mostly in, #rrggbb; null: it is grey, black or white. */
   colourOf: (row: PieceRow) => Promise<string | null>
+  /** Where layers of the package are drawn, without what is clear about them; null: nothing of them is, or it is not known. */
+  whereOf: (layers: readonly string[]) => Promise<Placed | null>
+  onScreen: OnScreen
+  /** What saving left out of the version shown, as the user was told. */
+  leftOut: readonly string[]
   /** What one added is called that was given no name. */
   nameless: string
   /** What a piece may be put in front of or behind. */
@@ -36,8 +59,8 @@ export interface FigureOut {
   base: string
 }
 
-/** A step of the draft that was not done, by the edit program's word for why. */
-export interface LeftOut { do: string, piece: string, why: string }
+/** A step of the draft that was not done, by the edit program's word for why; `step`: the step itself. */
+export interface LeftOut { do: string, piece: string, why: string, step?: Step }
 
 /** Pictures of layers written to be drawn over, each with one of all of her there to draw by; `held`: the layers that cannot be, for the pieces they hold part of. */
 export interface LayersOut { written: { layer: string, path: string, guide: string }[], held: { layer: string, pieces: string[] }[] }
@@ -57,8 +80,10 @@ export type Asked =
   | { what: 'save-to-site' }
   | { what: 'use-on-site', version: string }
   | { what: 'repaint', row: PieceRow, layer: string, words: string }
-/** `failed`: they said yes and were told why it could not be done. */
+/** `failed`: they said yes and it could not be done. */
 export type Answered = 'yes' | 'no' | 'failed'
+/** `why`: what they were told of that. `words`: those by which the image service drew what is on her now. */
+export interface Answer { answered: Answered, why?: string, words?: string }
 
 export interface FigureHands {
   log: FigureLog
@@ -80,7 +105,13 @@ export interface FigureHands {
   /** Does `what`; gives the figure it brought, if it did. */
   manage: (by: By, label: string, what: Managed) => Promise<Figure | null>
   /** Asks the user, in a sheet of the studio's own that says who asks, and does it when they say yes. `held`: they were not asked, since the layer holds part of these pieces. */
-  ask: (by: By, asked: Asked) => Promise<Answered | { held: string[] }>
+  ask: (by: By, asked: Asked) => Promise<Answer | { held: string[] }>
+  /** Whether an image service is connected. */
+  painter: () => boolean
+  /** Whether something is unsaved on `figure`. */
+  unsavedOn: (figure: Figure) => boolean
+  /** Chooses a piece, for the user to see. */
+  choose: (piece: string) => void
   /** Reads the site's figures again: what came of it. */
   refresh: () => Promise<SiteState>
   /** Saves her on this computer; null when nothing is unsaved. `known`: that figure was on this computer already. */
@@ -91,6 +122,8 @@ export class FigureDesk {
   hands: FigureHands | null = null
   /** Has the page show the figure's workspace, unless something is open over what it shows; says whether it does. */
   onShow: () => boolean = () => true
+  /** Which workspace is in front, and the language the studio speaks. */
+  about: () => { front: 'figure' | 'film', language: string } | null = () => null
   /** The figures being removed, by key, and those that were: none is put in a film any more. */
   readonly gone = new Set<string>()
   /** The packages the film that is open has or may step back to: they are not removed. */
@@ -130,6 +163,9 @@ export function useHands(desk: FigureDesk, hands: FigureHands, of: string | null
       made: () => latest.current.made(),
       manage: (...asked) => latest.current.manage(...asked),
       ask: (...asked) => latest.current.ask(...asked),
+      painter: () => latest.current.painter(),
+      unsavedOn: figure => latest.current.unsavedOn(figure),
+      choose: piece => latest.current.choose(piece),
       refresh: () => latest.current.refresh(),
       save: (...asked) => latest.current.save(...asked),
     }

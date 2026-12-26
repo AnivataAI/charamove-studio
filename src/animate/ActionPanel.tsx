@@ -16,6 +16,7 @@ import { framesOf } from './exportFrames'
 import { MoveIcon } from './MoveIcon'
 import { frameOf, GROUPS, READY_ACTIONS, readyAction, WIDTHS } from './readyActions'
 import { Seconds } from './Seconds'
+import { RATES } from './sheet'
 
 /** The ways she looks as they lie, her face in the middle. */
 const AROUND = ['nw', 'n', 'ne', 'w', '', 'e', 'sw', 's', 'se']
@@ -114,8 +115,6 @@ function ClipName({ value, onTake }: { value: string, onTake: (clip: string) => 
   )
 }
 
-/** Frames a second it is offered at: in a loop these always come out whole. */
-export const RATES = [10, 20, 30, 60]
 /** How wide it is offered at. */
 export const widthsFor = (width: number) => [...new Set([...WIDTHS, width])].sort((a, b) => a - b)
 /** How many breaths a loop is offered as. */

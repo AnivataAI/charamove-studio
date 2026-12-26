@@ -46,8 +46,10 @@ interface Made {
   /** For a change that goes on, a drag: what it is made to and when, to join the next one to it. */
   key?: string
   at: number
-  /** It is an agent taking back a change of its own. */
-  back?: boolean
+  /** It is an agent taking back a change of its own: what that was called. */
+  back?: string
+  /** It is one doing again what it took back. */
+  again?: true
 }
 
 /** What was asked for touches what another changed since it was read. */
@@ -63,6 +65,17 @@ const MEDIA = 'film.media'
 /** What was heard in one of them, put right: that is changed where it is. */
 const BEATS = 'film.beats'
 const STEPS_KEPT = 200
+
+/** What was taken back in `mine`, one's changes in order, and can be done again, the next one last: a change made since ends that. */
+export function undoneIn<T extends { back?: unknown, again?: unknown }>(mine: readonly T[]): T[] {
+  const undone: T[] = []
+  for (const made of mine) {
+    if (made.back) undone.push(made)
+    else if (made.again) undone.pop()
+    else undone.length = 0
+  }
+  return undone
+}
 
 export class FilmStore {
   /** Counts the film's states, since it was opened: `opening` tells one time of that from another. */
@@ -146,12 +159,13 @@ export class FilmStore {
 
   /**
    * Undoes the last change `by` made that is still as it left it, as a step of its own, whatever others changed
-   * elsewhere since. Null when there is none; Conflict when others changed the same.
+   * elsewhere since. Null when there is none; Conflict when others changed the same. `again`: does again what `by`
+   * took back last, as long as it has changed nothing after that.
    */
-  undoOwn(by: By): string | null {
-    const index = this.past.findLastIndex(made => same(made.by, by) && !made.back && !this.taken.has(made.rev))
-    const made = this.past[index]
-    if (!made) return null
+  undoOwn(by: By, again = false): string | null {
+    const mine = this.past.filter(made => same(made.by, by))
+    const made = again ? undoneIn(mine).at(-1) : mine.findLast(({ back, rev }) => back === undefined && !this.taken.has(rev))
+    if (!made || this.taken.has(made.rev)) return null
     const since = touchedBetween(made.after, this.film)
     const clash = made.touched.filter(id => id !== MEDIA && since.includes(id))
     if (clash.length > 0) throw new Conflict(this.rev, clash.map(id => this.lastOn(id)))
@@ -174,10 +188,11 @@ export class FilmStore {
     // Each may be free and the two not go together: how long it is now, and that it goes round.
     if (wrongAction(next)) throw new Conflict(this.rev, ['film.action', 'film.seconds', 'film.frame'].filter(id => since.includes(id)).map(id => this.lastOn(id)))
     this.taken.add(made.rev)
-    this.past.push({ before: this.film, after: next, by, label: 'undo', at: 0, rev: this.rev + 1, touched: made.touched, back: true })
+    const label = made.back ?? made.label
+    this.past.push({ before: this.film, after: next, by, label: again ? label : 'undo', at: 0, rev: this.rev + 1, touched: made.touched, ...(again ? { again } : { back: label }) })
     this.future = []
-    this.put(next, by, 'undo', made.touched)
-    return made.label
+    this.put(next, by, again ? label : 'undo', made.touched)
+    return label
   }
 
   private readonly taken = new Set<number>()

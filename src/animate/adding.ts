@@ -6,7 +6,7 @@ import { CAPTION_FADE } from './captions.ts'
 import { comingOf } from './camera.ts'
 import { endOf, laneOf, SHORTEST } from './document.ts'
 import { lineAt } from './lines.ts'
-import { ARM_TIME, peakOf } from './sample.ts'
+import { ARM_TIME, FADES, peakOf } from './sample.ts'
 
 const USUAL: Record<Part, { duration: number, amount: number }> = {
   head: { duration: 1.6, amount: 0.5 },
@@ -27,6 +27,12 @@ const OWN: Record<string, Partial<Asked>> = {
 export function usual(part: Part, kind: string, start: number): Asked {
   return { row: 'her', part, kind, start, ...USUAL[part], ...OWN[kind] }
 }
+
+/** The same of every part, and of the kinds that are otherwise, in seconds and shares; and how long each takes to come and to go. */
+export const usuals = () => ({
+  ...Object.fromEntries((Object.keys(USUAL) as Part[]).map(part => [part, { ...USUAL[part], fadeIn: FADES[part][0], fadeOut: FADES[part][1] }])),
+  ...OWN,
+})
 
 /** When a segment is best looked at: a drawn arm is up later than it is asked for, and a caption or a shot is there once it has come. */
 export function seenAt(segment: Segment): number {

@@ -188,15 +188,16 @@ export function turnPut(draft: Draft, step: FigureStep, at: number, playback: Pl
 }
 
 /** Which one a `reset` of each may say. */
-const RESETS: Record<NonNullable<FigureStep['what']>, readonly string[]> = { colour: ['piece'], name: ['piece'], order: ['piece'], motion: ['piece'], split: ['piece'], all: ['piece'], picture: ['piece', 'layer'], bones: ['piece', 'layer'], strands: ['layer'], joints: ['joint'], arms: ['gesture', 'side'], hold: ['gesture', 'side'], turns: ['part', 'way'] }
+const RESETS: Record<NonNullable<FigureStep['what']>, readonly string[]> = { colour: ['piece'], name: ['piece'], order: ['piece'], motion: ['piece'], split: ['piece', 'index'], unmatched: [], all: ['piece'], picture: ['piece', 'layer'], bones: ['piece', 'layer'], strands: ['layer'], joints: ['joint'], arms: ['gesture', 'side'], hold: ['gesture', 'side'], turns: ['part', 'way'] }
 
 /** What a `reset` puts back of how she is bound; null for one that is of a piece. */
 export function boundReset(draft: Draft, rows: readonly PieceRow[], step: FigureStep, at: number, playback: Playback): Draft | null {
-  const { what = 'all', piece, joint, gesture, side, part, way, layer } = step
-  const other = Object.entries({ piece, layer, joint, gesture, side, part, way }).find(([name, value]) => value !== undefined && !RESETS[what].includes(name))
+  const { what = 'all', piece, joint, gesture, side, part, way, layer, index } = step
+  const other = Object.entries({ piece, layer, joint, gesture, side, part, way, index }).find(([name, value]) => value !== undefined && !RESETS[what].includes(name))
   if (other) throw new Refused(at, `reset ${what} takes no ${other[0]}; it takes ${RESETS[what].join(', ')}`)
   const only = <T>(all: Readonly<Record<string, T>> | undefined, goes: (name: string) => boolean) => some(Object.fromEntries(Object.entries(all ?? {}).filter(([name]) => !goes(name))))
   switch (what) {
+    case 'unmatched': return { ...draft, unmatched: [] }
     case 'joints': {
       if (joint !== undefined && !isPoint(joint) && !JOINTS.includes(joint)) throw new Refused(at, `there is no joint ${joint}`)
       const goes = (name: string) => joint === undefined || name === joint
@@ -239,6 +240,9 @@ export const holdTold = (reach: Reach | undefined, hand: Hand) => ({ out: reach?
 const near = ([x, y]: readonly number[]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10]
 export const plainChains = (chains: readonly (readonly (readonly number[])[])[]) => chains.map(chain => chain.map(near))
 
+/** A box by its middle and size, as an AI is told it. */
+export const middled = (box: { x: number, y: number, w: number, h: number } | null) => box && { x: Math.round(box.x + box.w / 2), y: Math.round(box.y + box.h / 2), width: Math.round(box.w), height: Math.round(box.h) }
+
 /** How she is bound, for an AI to read, in the words of edit_figure; `chains`: what each layer swings by, as she is now. */
 export function boundTold(draft: Draft, rows: readonly PieceRow[], playback: Playback, chains: ReadonlyMap<string, readonly Chain[]>): Record<string, unknown> {
   const found = skeletonOf(playback)
@@ -258,6 +262,7 @@ export function boundTold(draft: Draft, rows: readonly PieceRow[], playback: Pla
       ? {
           joints: listed(Object.entries(joints), ([name, at]) => [name, near(at)]),
           joints_missing: Object.keys(restOfSkeleton(joints, bodyOf(playback, canvas))),
+          moved_by_hand: [...Object.keys(draft.joints ?? {}), ...Object.keys(draft.anchors ?? {})],
           points: listed(Object.entries(points), ([name, at]) => [name, HEIGHTS.includes(name as Anchor) ? { y: near(at)[1] } : near(at)]),
         }
       : { joints: null }),
@@ -273,6 +278,6 @@ export function boundTold(draft: Draft, rows: readonly PieceRow[], playback: Pla
     strands: listed(HAIR.flatMap(role => hairOf(playback, role, draft.hair)), ({ layer, chains, changed }) => [layer, { strands: strandsOf(chains).map(({ x, rootY, tipY }) => ({ x: near([x, 0])[0], root: near([rootY, 0])[0], tip: near([tipY, 0])[0] })), ...(changed ? { put_by_hand: true } : {}) }]),
     raised_arms: arms.map(({ gesture, side, layer, arm }) => ({ gesture, side, ...Object.fromEntries(ARM_POINTS.map(point => [point, near(arm[point])])), ...(draft.arms?.[layer] ? { changed: true } : {}) })),
     holds: hands.map(hand => ({ gesture: hand.gesture, side: hand.side, arm_length: Math.round(hand.arm), ...holdTold(draft.reaches?.[hand.key], hand) })),
-    turns: { parts: parts.map(({ family, ways }) => ({ part: family, ways })), most: turnMost(playback), changed: listed(Object.entries(draft.turns ?? {}), each => each) },
+    turns: { parts: parts.map(({ family, ways }) => ({ part: family, ways, drawn_at: listed(ways, way => [way, middled(turnedBox(playback, family, way, draft.turns?.[turnKey(family, way)]))]) })), most: turnMost(playback), changed: listed(Object.entries(draft.turns ?? {}), each => each) },
   }
 }

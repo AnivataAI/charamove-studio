@@ -6,7 +6,7 @@ import type { BrushTool } from './Brush'
 import type { Tool } from './ToolTabs'
 import type { Added, Change, Draft, Motion, PieceRow, Playback, Redrawn, Step } from './edits'
 import type { ExportTarget } from './exporting'
-import type { Answered, Asked, FigureDesk, LayersOut, LeftOut } from './figureDesk'
+import type { Answer, Answered, Asked, FigureDesk, LayersOut, LeftOut } from './figureDesk'
 import type { Dropped, Figure, ImageChosen, Outcome, StudioHost } from './host'
 import type { Command } from './keys'
 import type { Held } from './looking'
@@ -155,7 +155,7 @@ const NOT_A_PACKAGE = 'not-a-package'
 
 /** The steps that were not done, for an AI. */
 function leftOutOf(outcomes: readonly Outcome[], steps: readonly Step[]): LeftOut[] {
-  return outcomes.flatMap((outcome, index) => (outcome.status === 'skipped' ? [{ do: steps[index].op, piece: steps[index].target, why: outcome.reason }] : []))
+  return outcomes.flatMap((outcome, index) => (outcome.status === 'skipped' ? [{ do: steps[index].op, piece: steps[index].target, why: outcome.reason, step: steps[index] }] : []))
 }
 
 /** What a path dropped on the window is: a package (its folder, manifest or atlas) or a picture to add. */
@@ -186,7 +186,7 @@ const ARMS = 'bound:arms'
 const NONE_UP: { hand: ReturnType<typeof handsOf>[number], by: typeof NO_REACH }[] = []
 
 /** The figure's workspace. */
-interface Asking { going: boolean, /** What the service drew last came to nothing. */ wrong?: boolean, end: (answered: Answered | { held: string[] }) => void }
+interface Asking { going: boolean, /** Why what the service drew last came to nothing. */ wrong?: string, /** By which words what is on her was drawn. */ words?: string, end: (answered: Answer | { held: string[] }) => void }
 
 export function App({ host, desk, shown: onScreen, covered, settings, switcher, agents, onSettings, onKnown }: {
   host: StudioHost
@@ -269,9 +269,12 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
   const shake = useCallback(() => setShakes(count => count + 1), [])
 
   const say = useCallback((text: string) => setMessages([{ text }]), [])
+  /** What went wrong last, as it was told. */
+  const wrong = useRef<string | undefined>(undefined)
   const fail = useCallback((error: unknown) => {
     const said = saidBy(error)
-    setMessages([{ text: said === NOT_A_PACKAGE ? copy.notPackage : said === 'no-master' ? copy.noMaster : siteError(said) ?? copy.failed(said), bad: true }])
+    wrong.current = said === NOT_A_PACKAGE ? copy.notPackage : said === 'no-master' ? copy.noMaster : siteError(said) ?? copy.failed(said)
+    setMessages([{ text: wrong.current, bad: true }])
   }, [])
 
   useEffect(() => { host.figures().then(setFigures, fail) }, [host, fail])
@@ -880,6 +883,9 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
         const look = await pictureOf(opened.base.playback, opened.base.atlasUrl, layers)
         return look && !isGrey(look.colour) ? `#${look.colour.map(value => value.toString(16).padStart(2, '0')).join('')}` : null
       },
+      whereOf: layers => pictureOf(opened.base.playback, opened.base.atlasUrl, layers).then(look => look?.box ?? null, () => null),
+      onScreen: { chosen: selected, bones: tool !== 'joint' ? undefined : selected === FACE ? 'face' : selected === TURN ? 'turns' : selected === ARMS ? 'arms' : undefined, tool, showing, held: still ? AT_REST : held, messages: messages.map(({ text }) => text) },
+      leftOut: leftOut[opened.shown.id] ?? [],
       references: [...rows.filter(row => !row.arms && !isHair(row)).map(({ target }) => target), ...bodyReferences(opened.base.playback)],
       draft,
       saved,
@@ -949,6 +955,15 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
       return figure ?? null
     },
     refresh: () => withBusy(lookAtSite),
+    painter: () => painter !== null,
+    unsavedOn: figure => unsavedOn(figure),
+    choose: piece => flushSync(() => {
+      setTool('pick')
+      setLooked(null)
+      setSelected(piece)
+      setShowing(showing => (showing === 'saved' && dirty ? 'draft' : showing))
+      panels.openRight()
+    }),
     ask: (by, asked) => new Promise((resolve, reject) => {
       if (asking.current) throw new Error('asked-already')
       const over = () => {
@@ -1028,12 +1043,13 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
   const unsavedOn = (figure: Figure) => (figure.key === opened?.figure.key ? dirty : hasDraft(figure))
 
   /** Closes what an AI had asked and tells it; `work`: what the user said yes to, which gives nothing when it could not be done. */
-  const answer = async (answered: Answered, work?: () => Promise<unknown>) => {
+  const answer = async (answered: Answered, work?: () => Promise<unknown>, why?: string) => {
     const mine = asking.current
     if (mine) mine.going = true
     setQuestion(null)
+    wrong.current = why
     const done = answered !== 'yes' || !work || await work()
-    mine?.end(done ? answered : 'failed')
+    mine?.end({ answered: done ? answered : 'failed', why: done && answered === 'yes' ? undefined : wrong.current, words: mine.words })
   }
 
   // Another AI may put her away in the same moment: what was asked of her could never be answered.
@@ -1041,7 +1057,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
     if (opened || !asking.current || !(painted || (question && question.asked.what !== 'remove'))) return
     setQuestion(null)
     setPainted(null)
-    asking.current.end('failed')
+    asking.current.end({ answered: 'failed' })
   }, [opened, painted, question])
 
   const look = (at: typeof showing) => {
@@ -2214,9 +2230,16 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
           onPaint={async (words, given) => {
             // From here on it costs the user: the AI does not close it any more.
             const mine = asking.current
-            if (mine) mine.going = true
+            if (mine) {
+              mine.going = true
+              mine.wrong = undefined
+            }
             const came = await paint(words, given)
-            if (mine) mine.wrong = typeof came === 'string'
+            // Given up, it is neither on her nor told.
+            if (mine && !given()) {
+              if (typeof came === 'string') mine.wrong = came
+              else mine.words = words
+            }
             return came
           }}
           asked={painted.asked}
@@ -2231,7 +2254,8 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
           }}
           onClose={() => {
             setPainted(null)
-            void answer(repainted.current ? 'yes' : asking.current?.wrong ? 'failed' : 'no')
+            const why = asking.current?.wrong
+            void answer(repainted.current ? 'yes' : why ? 'failed' : 'no', undefined, why)
           }}
         />
       )}

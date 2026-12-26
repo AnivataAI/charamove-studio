@@ -136,6 +136,7 @@ export const devHost: StudioHost = {
   films: async () => [...films.values()].map(({ film, changed }) => ({ id: film.id, name: film.name, changed, action: film.action !== undefined, lines: film.action?.lines !== undefined })).sort((a, b) => b.changed - a.changed),
   readFilm: async id => JSON.parse(JSON.stringify(films.get(id)?.film)),
   writeFilm: async film => { films.set(film.id, { film: JSON.parse(JSON.stringify(film)), changed: Date.now() }) },
+  wordsIn: async path => (await fetch(path)).text(),
   // A folder is a list of its files here: `voices.json`, each `{ path, text? }`.
   voices: async paths => (await Promise.all(paths.map(async path => (path.endsWith('/') ? (await fetch(`${path}voices.json`)).json() as Promise<Voice[]> : [{ path }])))).flat(),
   // A URL here, where the desktop has a path.

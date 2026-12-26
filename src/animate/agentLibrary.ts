@@ -3,7 +3,7 @@
 // others or costs something it only asks for: the studio's own sheet asks the user, and they press.
 
 import type { Draft, Playback } from '../edits.ts'
-import type { Wanted } from '../exporting.ts'
+import type { Doing, Wanted } from '../exporting.ts'
 import type { Asked, Managed } from '../figureDesk.ts'
 import type { FrameChoice } from '../frames.ts'
 import type { Figure, StudioHost } from '../host.ts'
@@ -11,11 +11,13 @@ import type { AgentFigure, Asked as Pose, Done } from './agentFigure.ts'
 import type { By } from './filmStore.ts'
 import { differencesBetween, pieceOf } from '../differences.ts'
 import { draftFrom, named } from '../edits.ts'
-import { ALL_FRAMES } from '../frames.ts'
+import { FIGURE_FRAME_CLIPS } from '@myriad-you/figure-player/workbench'
+import { ALL_FRAMES, sizeOfFrames } from '../frames.ts'
 import { healthOf } from '../health.ts'
 import { gesturesOf } from '../looking.ts'
+import { canvasOf } from '../newPiece.ts'
 import { piecesOf, readVersion } from '../versionRead.ts'
-import { heldOf } from './agentFigure.ts'
+import { heldOf, loaded, STEP_NAMES } from './agentFigure.ts'
 import { NotDone, refuseElsewhere } from './notDone.ts'
 
 export interface Managing { figure?: string, action: 'rename' | 'put_aside' | 'put_back' | 'use_version' | 'discard' | 'bring_in' | 'read_site', name?: string, version?: string, path?: string, base_rev?: string, label?: string }
@@ -24,16 +26,21 @@ export interface Exporting { what?: 'layers' | 'package' | 'engine' | 'picture',
 
 /** The most of what is otherwise that is told at once. */
 const MOST = 200
+/** Of how many versions, the latest ones, it is told what they changed. */
+const MOST_READ = 30
 
 const HEALTH: Record<string, string> = {
   whole: 'She is not split piece by piece: whole kinds of clothes are changed at once.',
-  holdsSkin: 'Skin is drawn in one with these: they cannot be taken off, only seen.',
+  holdsSkin: 'Skin is drawn in one with these: they cannot be coloured or taken off. They can be drawn over (redraw), and what is not skin split off.',
   hidden: 'What lies under these is not drawn: taking off what covers them may show a hole.',
   noTurn: 'No turned pictures of her head were made: it turns less well.',
   noAnchors: 'Her points were not found: some movements are left out.',
 }
 
 export class AgentLibrary {
+  /** How much of the frames for a game engine is recorded, 0 to 1, while they are. */
+  recorded: number | null = null
+
   constructor(
     private readonly host: StudioHost,
     private readonly her: AgentFigure,
@@ -83,9 +90,9 @@ export class AgentLibrary {
       if (version === undefined || !figure.versions.includes(version)) throw new NotDone(version === undefined ? 'bad_value' : 'not_found', 'version must be one of hers: get_figure with versions lists them.')
       if (figure.site) throw new NotDone('cannot_do', 'On the site a version is seen by others at once: ask_user for use_version.')
       if (version === this.her.opened!.version) throw new NotDone('cannot_do', 'She is shown as that version already.')
-      if (this.her.opened!.unsaved) throw new NotDone('cannot_do', 'Something of her is unsaved. Save it or discard it first.')
+      const { unsaved } = this.her.opened!
       await does({ do: 'use', version })
-      return { data: { ...this.her.shortly(), version, how: 'All other versions are kept.' } }
+      return { data: { ...this.her.shortly(), version, how: `All other versions are kept.${unsaved ? ' What was unsaved is off her now, and is not saved: undo with of figure brings it back.' : ''}` } }
     }
     const figure = named
     if (figure.site) throw new NotDone('cannot_do', 'She is one of the site’s: that is done on the website.')
@@ -136,11 +143,13 @@ export class AgentLibrary {
       if (out.unsaved) throw new NotDone('cannot_do', 'Something of her is unsaved. Save it or discard it first.')
       return { what: 'use-on-site', version }
     })()
-    const answered = await hands.ask(by, asked)
-    if (typeof answered === 'object') throw new NotDone('cannot_do', `The user was not asked: the layer holds part of ${answered.held.join(', ')}. Take that off, or split it off, first.`)
+    const said = await hands.ask(by, asked)
+    if ('held' in said) throw new NotDone('cannot_do', `The user was not asked: the layer holds part of ${said.held.join(', ')}. Take that off, or split it off, first.`)
     const now = this.her.shortly()
-    if (answered === 'failed') throw new NotDone('failed', 'The user agreed, but it did not go through to the end; the studio has told them why. Ask them what it says, and look at what there is now before you ask again: some of it may have been done.')
-    return { data: { answered, ...(now ? { figure_open: now } : {}), how: answered === 'yes' ? what === 'redraw' ? 'The layer is drawn anew in her draft, with the words the user sent, which may be others than yours. Look at her.' : 'It is done.' : 'The user did not want it. Nothing was done. Do not ask again unless they say so.' } }
+    const { why, words: sent } = said
+    if (said.answered === 'failed') throw new NotDone('failed', `The user agreed, but it did not go through to the end${why === undefined ? '; the studio has told them why. Ask them what it says' : `. The studio told them: ${why.slice(0, 300)}`}. Look at what there is now before you ask again: some of it may have been done.`)
+    const { answered } = said
+    return { data: { answered, ...(answered === 'yes' && sent !== undefined ? { words_sent: sent } : {}), ...(now ? { figure_open: now } : {}), how: answered === 'yes' ? what === 'redraw' ? 'The layer is drawn anew in her draft, by words_sent, which may be others than yours. Look at her.' : 'It is done.' : 'The user did not want it. Nothing was done. Do not ask again unless they say so.' } }
   }
 
   /** What get_figure says beside what she can do: her versions with their times, two compared, how full she is. */
@@ -157,7 +166,23 @@ export class AgentLibrary {
   private async made(figure: Figure) {
     const times = figure.site ? figure.site.made : (await this.host.versionTimes(figure.key)).map(time => (time === null ? null : new Date(time).toISOString()))
     const shown = figure.shown ?? figure.versions.length - 1
-    return figure.versions.map((version, index) => ({ version, ...(times[index] ? { at: times[index] } : {}), ...(index === shown ? { shown: true } : {}) }))
+    const changed = await this.changedBy(figure)
+    return figure.versions.map((version, index) => ({ version, ...(times[index] ? { at: times[index] } : {}), ...(index === shown ? { shown: true } : {}), ...(changed.has(version) ? { changed: changed.get(version) } : {}) }))
+  }
+
+  /** How much each version changed of the one before it, by the steps' names; those that cannot be told are left out. */
+  private async changedBy(figure: Figure): Promise<Map<string, Record<string, number>>> {
+    const changed = new Map<string, Record<string, number>>()
+    for (const [index, version] of figure.versions.entries()) {
+      if (index === 0 || index < figure.versions.length - MOST_READ) continue
+      const [was, now] = await Promise.all([figure.versions[index - 1], version].map(id => readVersion(this.host, figure.key, id, false).catch(() => null)))
+      const rows = was && now && was.base === now.base ? await piecesOf(this.host, figure.key, now.base) : null
+      if (!rows) continue
+      const counts: Record<string, number> = {}
+      for (const { aspect } of differencesBetween(draftFrom(was!.record, rows), draftFrom(now!.record, rows), rows)) counts[STEP_NAMES[aspect] ?? aspect] = (counts[STEP_NAMES[aspect] ?? aspect] ?? 0) + 1
+      changed.set(version, counts)
+    }
+    return changed
   }
 
   private async compared(figure: Figure, [first, second]: [string, string]) {
@@ -183,17 +208,19 @@ export class AgentLibrary {
       differences: all.slice(0, MOST).map(difference => {
         const piece = pieceOf(difference, rows)
         const label = called.get(piece)
-        return { what: difference.aspect, of: difference.target, ...(piece === difference.target ? {} : { piece }), ...(label === undefined ? {} : { source_name: label }), first: plain(difference.a), second: plain(difference.b) }
+        return { what: STEP_NAMES[difference.aspect] ?? difference.aspect, of: difference.target, ...(piece === difference.target ? {} : { piece }), ...(label === undefined ? {} : { source_name: label }), first: plain(difference.a), second: plain(difference.b) }
       }),
       ...(all.length > MOST ? { more: all.length - MOST } : {}),
-      how: all.length === 0 ? 'They are alike.' : 'An empty first or second: there it is as the package has it. Hue is in degrees; lengths are pixels on her canvas.',
+      how: all.length === 0 ? 'No change of one is not in the other. The pictures can still differ, when the package was made anew: look_figure with against shows it.' : 'An empty first or second: there it is as the package has it. Hue is in degrees; lengths are pixels on her canvas.',
     }
   }
 
   private async health(figure: Figure) {
-    const id = figure.key === this.her.opened?.key ? this.her.opened.version : figure.versions[figure.shown ?? figure.versions.length - 1]
-    if (figure.site) await this.host.fetchVersion(figure.key, id)
-    const [manifest, url] = await Promise.all([this.host.manifest(id), this.host.atlasUrl(id)])
+    const { opened } = this.her
+    const draft = figure.key === opened?.key && opened.unsaved
+    const id = draft ? null : figure.key === opened?.key ? opened.version : figure.versions[figure.shown ?? figure.versions.length - 1]
+    if (figure.site && id !== null) await this.host.fetchVersion(figure.key, id)
+    const { manifest, url } = await (id === null ? this.her.drafted() : loaded(this.host, id))
     const size = await fetch(url).then(got => got.blob()).then(createImageBitmap).finally(() => URL.revokeObjectURL(url))
     const { counts, notes, largest } = healthOf(manifest.anime25dPlayback as Playback, size)
     size.close()
@@ -201,26 +228,29 @@ export class AgentLibrary {
       counts: counts.map(({ of, value, limit, close }) => ({ of: of === 'atlas' ? 'atlas, longer side' : of, value, limit, ...(close ? { close: true } : {}) })),
       notes: notes.map(note => ({ ...('rows' in note ? { pieces: note.rows.map(({ target }) => target) } : {}), how: HEALTH[note.kind] })),
       largest: largest.map(({ row, share }) => ({ piece: row.target, percent_of_atlas: Math.round(share * 1000) / 10 })),
-      of: 'the version she is shown as; what is unsaved is not in it',
+      of: draft ? 'her with what is unsaved, as a save would make her' : 'the version she is shown as',
     }
   }
 
   /** Writes the version that is saved out: a package, a game engine's bundle, or a picture. */
-  async export({ what, name, pose = {}, zip = true, frames = {} }: Exporting, dir: string, by: By): Promise<Done> {
+  async export({ what, name, pose = {}, zip = false, frames }: Exporting, dir: string, by: By): Promise<Done> {
     await this.her.free(by)
     const { out } = this.her.out()
-    const wanted: Wanted = what === 'package' ? { what } : what === 'picture' ? { what, held: heldOf(pose, gesturesOf(out.playback)) } : {
+    const wanted: Wanted = what === 'package' ? { what } : what === 'picture' ? { what, held: heldOf(pose, gesturesOf(out.playback), out.onScreen.held) } : {
       what: 'engine', zip,
-      frames: frames.none ? null : { groups: frames.groups ?? ALL_FRAMES.groups, width: String(frames.width ?? ALL_FRAMES.width) as FrameChoice['width'], fps: String(frames.fps ?? ALL_FRAMES.fps) as FrameChoice['fps'] },
+      frames: !frames || frames.none ? null : { groups: frames.groups ?? ALL_FRAMES.groups, width: String(frames.width ?? ALL_FRAMES.width) as FrameChoice['width'], fps: String(frames.fps ?? ALL_FRAMES.fps) as FrameChoice['fps'] },
     }
     const { version, unsaved } = out
     const atlasUrl = await this.host.atlasUrl(version)
     try {
       const manifest = await this.host.manifest(version)
       const { writeOut } = await import('../exporting.ts')
-      const path = await writeOut(this.host, { id: version, manifest, playback: manifest.anime25dPlayback as Playback, atlasUrl }, name?.trim() || out.name, dir, wanted, { gone: () => by.signal?.aborted ?? false }).catch(error => { throw by.signal?.aborted ? new Error('stopped') : error })
-      return { data: { path, version, ...(unsaved ? { how: 'This is the version that was saved last: what is unsaved is not in it. save_figure first to have it.' } : {}) } }
+      const size = wanted.what === 'engine' && wanted.frames ? sizeOfFrames(FIGURE_FRAME_CLIPS, wanted.frames, canvasOf(manifest.anime25dPlayback as Playback)) : null
+      const onDoing = (doing: Doing) => { this.recorded = size && typeof doing === 'object' ? doing.recorded / size.frames : null }
+      const path = await writeOut(this.host, { id: version, manifest, playback: manifest.anime25dPlayback as Playback, atlasUrl }, name?.trim() || out.name, dir, wanted, { gone: () => by.signal?.aborted ?? false, onDoing }).catch(error => { throw by.signal?.aborted ? new Error('stopped') : error })
+      return { data: { path, version, ...(size ? { frames: size.frames, frames_mb_about: size.megabytes } : {}), ...(unsaved ? { how: 'This is the version that was saved last: what is unsaved is not in it. save_figure first to have it.' } : {}) } }
     } finally {
+      this.recorded = null
       URL.revokeObjectURL(atlasUrl)
     }
   }

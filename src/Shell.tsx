@@ -47,6 +47,7 @@ export function Shell({ host }: { host: StudioHost }) {
     return true
   }
   figureDesk.onShow = () => ask('figure')
+  figureDesk.about = () => ({ front: animating ? 'film' : 'figure', language })
   // Nor once it is ready, when something was opened while it was waited for.
   const begin = () => {
     if (document.querySelector('dialog[open]')) setWorkspace('figure')
