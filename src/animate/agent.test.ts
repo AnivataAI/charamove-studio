@@ -12,8 +12,10 @@ import { Bench, HAND } from './bench.ts'
 import { spoken } from './agent.ts'
 import { FRAME_RATES, KINDS, newFilm, PARTS, ROWS } from './document.ts'
 import { FilmStore } from './filmStore.ts'
+import { linesIn, withLines } from './lines.ts'
 import { MOUTH_SHAPES } from './mouthShapes.ts'
 import { READY_ACTIONS } from './readyActions.ts'
+import { SCORES } from './face.ts'
 import { roomFor } from './room.ts'
 import { against } from './schema.ts'
 
@@ -27,6 +29,7 @@ async function studio(gestures: ['L' | 'R', string][] = []) {
     figures: async () => [{ key: 'mira', name: 'Mira', versions: ['p1', 'p2'] }],
     manifest: async () => ({ anime25dPlayback: { pixelCanvas: { width: 1000, height: 1200 }, layers: gestures.map(([side, gesture]) => ({ role: 'arm-variant', side, armVariant: { gesture } })) } }),
     readings: async (lines: string[]) => lines.map(() => 'ソラ'),
+    lookAtVideo: async (path: string) => ({ name: path.split('/').pop(), bytes: 9 }),
     wordsIn: async (path: string) => { if (!path.endsWith('.lrc')) throw new Error('words-kind'); return '[00:01.00]空\n[00:03.00]' },
   } as unknown as StudioHost
   const bench = new Bench(host, () => {})
@@ -631,4 +634,125 @@ test('one of Catchlight’s is told of as one, and that its file does not say on
   const parts = bench.film!.segments.flatMap(({ part }) => part ?? [])
   assert.ok(parts.includes('head') && !parts.includes('body'), parts.join())
   assert.match((await failed('edit_timeline', { base_rev: (await did('get_project')).rev, label: 'x', steps: [{ do: 'add', segment: { row: 'mouth', kind: 'a', start: 0, duration: 0.2 } }] })).how, /cannot do: mouth/)
+})
+
+/** A face that is seen for all of `seconds`, straight on and still. */
+const still = (seconds: number) => ({ seconds, seen: Array.from({ length: Math.round(seconds * 30) }, (_, index) => ({ at: index / 30, face: { matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], scores: Object.fromEntries(SCORES.map(name => [name, name === 'mouthSmileLeft' && index > 60 ? 0.7 : 0])) as never } })) })
+
+test('what a face does in a video is put in, made more or less, cut, and the later one counts', async () => {
+  const { bench, did, failed } = await studio()
+  let rev = (await did('open_project', { new: 'x', figure: 'mira' })).rev
+  bench.face = async () => still(20)
+  let put = await did('add_media', { as: 'performance', path: '/v/me.mov', at: 2, base_rev: rev })
+  // Nothing is heard in it yet: it is as long as it takes.
+  assert.equal(put.film_seconds, 22)
+  assert.deepEqual([put.segment.part, put.segment.start, put.segment.duration, put.segment.by], ['performance', 2, 20, 'agent'])
+  const told = await did('get_project')
+  assert.deepEqual(told.recordings, [{ id: 'r1', source_name: 'me.mov', seconds: 20 }])
+  assert.equal(JSON.stringify(told).includes('curves'), false)
+  const id = put.segment.id
+  rev = put.rev
+  ;({ rev } = await did('edit_timeline', { base_rev: rev, label: 'x', steps: [{ do: 'change', id, set: { amount: 1.5, mouth: 'own' } }] }))
+  assert.deepEqual([bench.film!.segments[0].amount, bench.film!.segments[0].mouth], [1.5, 'own'])
+  ;({ rev } = await did('edit_timeline', { base_rev: rev, label: 'x', steps: [{ do: 'change', id, set: { mouth: 'voice' } }] }))
+  assert.equal('mouth' in bench.film!.segments[0], false)
+  // More than all the way is for a performance alone, and no longer than it was.
+  for (const step of [{ do: 'add', segment: { ...nod, amount: 1.5 } }, { do: 'change', id, set: { duration: 25 } }, { do: 'add', segment: { row: 'her', part: 'performance', kind: 'recorded', recording: 'r9', start: 0, duration: 1 } }]) assert.equal((await failed('edit_timeline', { base_rev: rev, label: 'x', steps: [step] })).code, 'bad_value')
+  bench.face = async () => still(4)
+  put = await did('add_media', { as: 'performance', path: '/v/again.mov', at: 6, base_rev: rev })
+  assert.deepEqual(bench.film!.segments.filter(({ part }) => part === 'performance').map(({ recording, start, duration, into = 0 }) => [recording, start, duration, into]).sort((a, b) => Number(a[1]) - Number(b[1])), [['r1', 2, 4, 0], ['r2', 6, 4, 0], ['r1', 10, 12, 8]])
+  assert.equal(put.film_seconds, 22)
+  await did('undo')
+  assert.equal(bench.film!.segments.length, 1)
+})
+
+test('one of the user’s own actions brings along what was recorded for it, under a name of its own', async () => {
+  const { bench, did } = await studio()
+  const { rev } = await did('open_project', { new: 'wave', action: 'blank', figure: 'mira' })
+  bench.face = async () => still(2)
+  await did('add_media', { as: 'performance', path: '/v/action.mov', at: 0, base_rev: rev })
+  bench.perform([{ do: 'change', id: bench.film!.segments[0].id, set: { mouth: 'own' } }], 'x', { by: HAND })
+  const action = bench.film!.id
+  await did('open_project', { new: 'x', figure: 'mira' })
+  bench.face = async () => still(20)
+  await did('add_media', { as: 'performance', path: '/v/film.mov', at: 0, base_rev: (await did('get_project')).rev })
+  bench.seek(5)
+  const ids = await bench.putAction(action)
+  const { segments, recordings } = bench.film!
+  assert.deepEqual(Object.entries(recordings!).map(([id, { name }]) => [id, name]), [['r1', 'film.mov'], ['r2', 'action.mov']])
+  assert.deepEqual(segments.filter(({ id }) => ids.includes(id)).map(({ recording }) => recording), ['r2'])
+  const lane = segments.filter(({ part }) => part === 'performance').sort((a, b) => a.start - b.start)
+  for (const [index, each] of lane.slice(1).entries()) assert.ok(each.start >= lane[index].start + lane[index].duration - 0.001)
+  // Where what is heard says how long the film is, it cuts what is there; the rest of that is not chosen with it, and the voice keeps the mouth.
+  bench.state.store!.undo()
+  const media = { hash: 'a'.repeat(64), ext: 'wav', name: 'a.wav', kind: 'sound' as const, bytes: 9, seconds: 20 }
+  bench.perform([{ do: 'media', id: 'a', media }, { do: 'add', segment: { row: 'sound', kind: 'voice', media: 'a', start: 0, duration: 20, amount: 1 } }, { do: 'add', segment: { row: 'mouth', kind: 'a', start: 6, duration: 0.4 } }], 'x', { by: HAND })
+  bench.seek(5)
+  const chosen = await bench.putAction(action)
+  assert.equal(chosen.length, 1)
+  const [mine] = bench.film!.segments.filter(({ id }) => chosen.includes(id))
+  assert.deepEqual([mine.recording, mine.start, mine.duration, mine.mouth], ['r2', 5, 2, undefined])
+  assert.deepEqual(bench.film!.segments.filter(({ recording }) => recording === 'r1').map(({ start, duration }) => [start, duration]), [[0, 5], [7, 13]])
+})
+
+test('where a performance begins: as asked, in the line that is looked at, and never with next to nothing of it', async () => {
+  const { bench, did, failed } = await studio()
+  let rev = (await did('open_project', { new: 'x', figure: 'mira' })).rev
+  bench.face = async () => still(20)
+  // After the end of a silent film too: it is made as long as that takes.
+  let put = await did('add_media', { as: 'performance', path: '/v/me.mov', at: 40, base_rev: rev })
+  assert.deepEqual([put.segment.start, put.segment.duration, put.film_seconds, put.video_seconds], [40, 20, 60, 20])
+  // One in the middle of another leaves both its sides, and what is added with it is another still.
+  ;({ rev } = await did('edit_timeline', { base_rev: put.rev, label: 'x', steps: [
+    { do: 'add', make_room: true, segment: { row: 'her', part: 'performance', kind: 'recorded', recording: 'r1', start: 45, duration: 3 } }, { do: 'add', segment: nod },
+  ] }))
+  assert.equal(bench.film!.segments.length, 4)
+  assert.equal(new Set(bench.film!.segments.map(({ id }) => id)).size, 4)
+  // Nor is one named as one that was just taken out.
+  const gone = bench.film!.segments.find(({ part }) => part === 'head')!.id
+  await did('edit_timeline', { base_rev: rev, label: 'x', steps: [{ do: 'remove', id: gone }, { do: 'add', make_room: true, segment: { row: 'her', part: 'performance', kind: 'recorded', recording: 'r1', start: 50, duration: 3 } }] })
+
+  ;({ rev } = await did('open_project', { new: 'talks', action: 'lines', figure: 'mira' }))
+  const media = { hash: 'a'.repeat(64), ext: 'wav', name: 'a.wav', kind: 'sound' as const, bytes: 9, seconds: 3 }
+  bench.perform([{ do: 'media', id: 'a', media }, { do: 'media', id: 'b', media: { ...media, hash: 'b'.repeat(64) } }], 'x', { by: HAND })
+  bench.perform(withLines(bench.film!, ['a', 'b'].map(id => ({ media: id, seconds: 3, name: id }))).steps, 'x', { by: HAND })
+  const [first, second] = linesIn(bench.film!)
+  const began = async (time: number) => {
+    bench.seek(time)
+    const { segment, seconds } = await bench.addPerformance('/v/me.mov')
+    const { start } = bench.film!.segments.find(({ id }) => id === segment)!
+    bench.state.store!.undo()
+    return [start, seconds]
+  }
+  assert.deepEqual(await began(1), [1, 2])
+  assert.deepEqual(await began(first.start + 3.1), [first.start, 3])
+  assert.deepEqual(await began(second.start + 2.9), [second.start, 3])
+  assert.deepEqual(await began(bench.film!.seconds), [second.start, 3])
+  // What is heard says how long a film is.
+  ;({ rev } = await did('open_project', { new: 'song', figure: 'mira' }))
+  bench.perform([{ do: 'media', id: 'a', media }, { do: 'film', set: { seconds: 3 } }, { do: 'add', segment: { row: 'sound', kind: 'voice', media: 'a', start: 0, duration: 3, amount: 1 } }], 'x', { by: HAND })
+  // Known before it is read.
+  bench.face = async () => assert.fail()
+  assert.match((await failed('add_media', { as: 'performance', path: '/v/me.mov', at: 2.7, base_rev: (await did('get_project')).rev })).how, /Less than half a second/)
+})
+
+test('reading a face is told of as it goes, one at a time, and can be stopped', async () => {
+  const { bench, agent, did, failed } = await studio()
+  const { rev } = await did('open_project', { new: 'x', figure: 'mira' })
+  bench.face = (_size, _read, { signal, onShare }) => {
+    onShare(0.25)
+    return new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('cut'))))
+  }
+  const going = agent.answer({ client: 'claude-code', from: 11, tool: 'add_media', args: { as: 'performance', path: '/v/me.mov', base_rev: rev } })
+  while (!bench.state.reading?.share) await new Promise(resolve => setTimeout(resolve))
+  const job = (await did('get_project')).jobs[0]
+  assert.deepEqual([job.tool, job.done], ['add_media', 0.25])
+  assert.equal((await failed('add_media', { as: 'performance', path: '/v/b.mov', base_rev: rev })).code, 'busy')
+  assert.equal((await failed('job', { job: job.job, action: 'cancel' })).code, 'stopped')
+  assert.equal((await going).ok, false)
+  assert.equal(bench.state.reading, null)
+  assert.equal(bench.film!.segments.length, 0)
+  bench.face = async () => ({ seconds: 5, seen: [] })
+  assert.match((await failed('add_media', { as: 'performance', path: '/v/me.mov', base_rev: rev })).how, /No face/)
+  assert.equal(bench.state.reading, null)
 })

@@ -4,10 +4,12 @@
 import type { Drawn } from './camera.ts'
 import type { Captions, Curve, Film, Lettering, Media, Segment, Source, Words } from './document.ts'
 import type { BeatFix } from './pulse.ts'
+import type { Recording } from './recording.ts'
 import { halvesOf } from './camera.ts'
 import { parted } from './captions.ts'
 import { endOf, figureSince, FRAME_RATES, intoAfter, LETTERING_SINCE, LINES_SINCE, LONGEST, MOST_SEGMENTS, newId, SHORTEST, usualCaptions, usualLettering, versionFor, wrongAction, wrongCaptions, wrongLettering, wrongWith } from './document.ts'
 import { mendable, mended } from './pulse.ts'
+import { wrongRecording } from './recording.ts'
 
 /** A segment as one asks for it: what is left out is as usual. */
 export type Asked = Omit<Segment, 'id' | 'source' | 'amount'> & { id?: string, amount?: number }
@@ -19,6 +21,8 @@ export type Step =
   | { do: 'split', id: string, at: number, /** The id of the second half; made up when left out. */ as?: string, /** Who is in the film, for a moving shot to go on where it was. */ her?: Drawn }
   | { do: 'film', set: Partial<Pick<Film, 'name' | 'seconds' | 'frame' | 'seed' | 'figure' | 'stand' | 'mouthShift' | 'draft' | 'action' | 'noShots'>> & { words?: Words | null, captions?: Partial<Captions>, lettering?: Partial<Lettering> | null } }
   | { do: 'media', id: string, media: Media | null }
+  /** Takes in what was recorded of a face, under a name of its own. */
+  | { do: 'recording', id: string, recording: Recording }
   /** Puts right what was heard wrong of a sound's beats. */
   | { do: 'beats', media: string, fix: BeatFix }
   /** All unlocked segments of a source on these rows, replaced by others: a first draft made again. */
@@ -154,6 +158,11 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       if (step.media === null && segments.some(segment => segment?.media === step.id)) throw new Refused(at, `${step.id} is still on the timeline`)
       const { [step.id]: _, ...others } = next.media
       next = { ...next, media: step.media ? { ...others, [step.id]: step.media } : others }
+    } else if (step.do === 'recording') {
+      if (next.recordings && Object.hasOwn(next.recordings, step.id)) throw new Refused(at, `there is a recording ${step.id} already`)
+      const wrong = wrongRecording(step.recording)
+      if (wrong) throw new Refused(at, wrong)
+      next = { ...next, recordings: { ...next.recordings, [step.id]: step.recording } }
     } else if (step.do === 'beats') {
       const media = next.media[step.media]
       if (!media?.beats) throw new Refused(at, `${step.media} has no beats that were found`)

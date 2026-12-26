@@ -31,6 +31,7 @@ const told = new Map<string, Partial<Figure>>()
 const films = new Map<string, { film: { id: string, name: string, figure?: { package: string } | null, action?: { lines?: unknown } }, changed: number }>()
 const media = new Map<string, ArrayBuffer>()
 const characters = new Map<string, Character>()
+const looked = new Map<string, ArrayBuffer>()
 const asked = new Map<number, (answer: AgentAnswer) => void>()
 const gone = new Set<string>()
 let agents: AgentsPresent = { clients: [], cut: false }
@@ -175,6 +176,12 @@ export const devHost: StudioHost = {
   },
   mediaBytes: async hash => media.get(hash)!.slice(0),
   mediaPart: async (hash, _ext, at, length) => media.get(hash)!.slice(at, at + length),
+  lookAtVideo: async path => {
+    const bytes = await (await fetch(path)).arrayBuffer()
+    looked.set(path, bytes)
+    return { name: decodeURIComponent(path.split(/[\\/]/).pop()!), bytes: bytes.byteLength }
+  },
+  videoPart: async (path, at, length) => looked.get(path)!.slice(at, at + length),
   // The dictionary is the shell's: kanji are passed over here.
   readings: async lines => lines,
   keepPackage: async () => {},

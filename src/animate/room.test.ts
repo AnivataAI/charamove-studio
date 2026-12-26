@@ -62,6 +62,20 @@ test('several go together as they lie, and only as far as all of them can', () =
   assert.deepEqual(after.segments.map(({ id, start }) => [id, start]), [['a', 0.5], ['b', 0.7], ['c', 0.9], ['h', 0.3]])
 })
 
+test('performances moved together with others cut what was recorded there, and leave both its sides', () => {
+  const recording = { name: '', seconds: 20, curves: {}, blinks: [] }
+  const performed = (id: string, of: string, start: number, duration: number): Segment => ({ id, row: 'her', part: 'performance', kind: 'recorded', recording: of, start, duration, amount: 1, source: 'hand' })
+  const film = { ...newFilm('f', ''), seconds: 30, recordings: { r1: recording, r2: recording }, segments: [performed('s1', 'r1', 5, 20), performed('s2', 'r2', 0, 3), mouth('s3', 1, 0.2)] }
+  const after = done(film, shifted(film, new Set(['s2', 's3']), 8), 'hand')
+  const [first, moved, , rest] = after.segments
+  assert.deepEqual([first, moved, rest].map(({ recording, start, duration, into = 0 }) => [recording, start, duration, into]), [['r1', 5, 3, 0], ['r2', 8, 3, 0], ['r1', 11, 14, 6]])
+  assert.equal(new Set(after.segments.map(({ id }) => id)).size, 4)
+  // One cuts off a piece, the next covers that whole, and a third cuts off another.
+  const more = { ...film, seconds: 40, segments: [performed('s1', 'r1', 0, 12), performed('s2', 'r1', 12, 8), performed('s3', 'r2', 23, 2), performed('s4', 'r2', 25, 7), performed('s5', 'r2', 34, 2)] }
+  const lane = done(more, shifted(more, new Set(['s3', 's4', 's5']), -20), 'hand').segments.sort((a, b) => a.start - b.start)
+  assert.deepEqual(lane.map(({ recording, start, duration }) => [recording, start, duration]), [['r1', 0, 3], ['r2', 3, 2], ['r2', 5, 7], ['r1', 12, 2], ['r2', 14, 2], ['r1', 16, 4]])
+})
+
 test('an edge goes no farther than leaves the neighbour there', () => {
   const caption = (id: string, start: number, duration: number): Segment => ({ id, row: 'caption', kind: 'line', text: id, start, duration, amount: 1, source: 'hand' })
   const film = { ...newFilm('f', ''), segments: [mouth('a', 0, 0.2), mouth('b', 0.2, 0.2), mouth('c', 0.4, 0.2), caption('x', 0, 2), caption('y', 2, 2)] }

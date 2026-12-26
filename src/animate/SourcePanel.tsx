@@ -71,7 +71,7 @@ export function Figures({ known, characters, chosen, disabled, onFigure }: { kno
 const LIVELY = [0.3, 1, 1.8] as const
 
 /** What the film that is open is made of. `last`: the line of dialogue that was looked at last. */
-export function Source({ last, onChoose, onVoices, onTable, host, bench, state, film, known, characters, taking, onPut, onFigure, onDraft, onFit, onError }: { last: string | null, onChoose: (id: string) => void, onVoices: (folder: boolean) => void, onTable: (table: string) => boolean, host: StudioHost, bench: Bench, state: BenchState, film: Film, known: Known, characters: Characters | null, taking: boolean, onPut: (role: 'voice' | 'backing' | 'picture') => void, onFigure: (figure: Figure) => void, onDraft: (settings: Film['draft']) => void, onFit: () => void, onError: (error: unknown) => void }) {
+export function Source({ last, onChoose, onVoices, onTable, host, bench, state, film, known, characters, taking, onPut, onFigure, onDraft, onFit, onError }: { last: string | null, onChoose: (id: string) => void, onVoices: (folder: boolean) => void, onTable: (table: string) => boolean, host: StudioHost, bench: Bench, state: BenchState, film: Film, known: Known, characters: Characters | null, taking: boolean, onPut: (role: 'voice' | 'backing' | 'picture' | 'performance') => void, onFigure: (figure: Figure) => void, onDraft: (settings: Film['draft']) => void, onFit: () => void, onError: (error: unknown) => void }) {
   const [picking, setPicking] = useState(false)
   const all = figuresOf(known)
   const own = film.figure && all.find(({ key }) => key === film.figure!.key)
@@ -121,6 +121,18 @@ export function Source({ last, onChoose, onVoices, onTable, host, bench, state, 
       <Button main={!drafted && film.figure !== null && (voice !== undefined || pulse !== null)} busy={state.hearing} disabled={waits} tip={film.action?.lines ? undefined : words.draftHow} tipAt="above" onClick={() => onDraft(drafted ? { ...settings, take: settings.take + 1 } : settings)}>{state.going ? words.goingOn(state.going.at, state.going.of) : state.hearing ? words.fitting : drafted ? words.another : words.draft}</Button>
     </div>
   )
+  /** What a face did in a video. */
+  const performance = film.figure !== null && (
+    <Field name={words.rows.performance} aside={<Link name={words.addPerformance} disabled={state.reading !== null} onClick={() => onPut('performance')}>{words.put}</Link>}>
+      {state.reading ? (
+        <div className="file">
+          <Icon name="performance" size={16} />
+          <span role="status">{words.readingFace(Math.floor(state.reading.share * 100))}</span>
+          <IconButton icon="close" name={words.stop} onClick={state.reading.stop} />
+        </div>
+      ) : <p className="hint">{words.performanceHow}</p>}
+    </Field>
+  )
   return (
     <div className="made">
       {/* With nothing in the film yet she is chosen on the stage. */}
@@ -144,10 +156,12 @@ export function Source({ last, onChoose, onVoices, onTable, host, bench, state, 
         if (film.segments.some(({ kind }) => kind === 'voice') || (words && linesOf(words.text).some(({ at }) => at !== undefined))) onFit()
       }} />
       {making}
+      {performance}
       {sound('backing')}
       <Field name={words.picture} aside={<Link name={words.addPicture} onClick={() => onPut('picture')}>{words.put}</Link>}><p className="hint">{words.pictureHow}</p></Field>
       </>}
-      {film.action?.lines && <LinesField bench={bench} state={state} film={film} last={last} onChoose={onChoose} onVoices={onVoices} onTable={onTable} onFit={onFit} onError={onError}>{voice && making}</LinesField>}
+      {film.action?.lines && <LinesField bench={bench} state={state} film={film} last={last} onChoose={onChoose} onVoices={onVoices} onTable={onTable} onFit={onFit} onError={onError}>{voice && making}{voice && performance}</LinesField>}
+      {film.action && !film.action.lines && performance}
     </div>
   )
 }

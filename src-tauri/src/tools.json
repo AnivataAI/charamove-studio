@@ -4,7 +4,7 @@
     {
       "name": "get_project",
       "title": "Read the film",
-      "description": "The film that is open: its length, frame, figure, words, media and segments, where the user is looking and what they have chosen (one segment, or a list of them), who changed what lately, and running jobs. Also which films and figures there are; those of the user's site have on_the_site, and unsaved is said of those with something unsaved. site and image_service: whether those are connected; user_is_in: which workspace the user has before them; language: theirs. only_looked_at: the user has opened a ready action and not changed it, and it is gone once another is opened. Call it first, and again after changed_meanwhile. beats is of the music (the backing): how many a minute, where bars begin (from and to choose which), and where it is quiet, as usual or loudest; null when none are to be sure of. Mouth shapes are only counted unless rows has mouth. Of dialogue, lines are its voices, one after another, and what is said in each; from and to choose which. At most 300 segments are given; next_from says where to go on. For the voice, sounds: true tells where something is said and how loud each sound is.",
+      "description": "The film that is open: its length, frame, figure, words, media, recordings (what was read off videos of a face) and segments, where the user is looking and what they have chosen (one segment, or a list of them), who changed what lately, and running jobs. Also which films and figures there are; those of the user's site have on_the_site, and unsaved is said of those with something unsaved. site and image_service: whether those are connected; user_is_in: which workspace the user has before them; language: theirs. only_looked_at: the user has opened a ready action and not changed it, and it is gone once another is opened. Call it first, and again after changed_meanwhile. beats is of the music (the backing): how many a minute, where bars begin (from and to choose which), and where it is quiet, as usual or loudest; null when none are to be sure of. Mouth shapes are only counted unless rows has mouth. Of dialogue, lines are its voices, one after another, and what is said in each; from and to choose which. At most 300 segments are given; next_from says where to go on. For the voice, sounds: true tells where something is said and how loud each sound is.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -350,7 +350,7 @@
                 "do": { "enum": ["add", "change", "remove", "split", "beats", "film"] },
                 "id": { "type": "string", "description": "change, remove, split: the segment. beats: the music's, when there are several." },
                 "row": { "enum": ["camera", "her", "mouth", "caption", "backdrop", "sound"], "description": "remove, instead of id: all that is on this row." },
-                "make_room": { "type": "boolean", "description": "add, change, remove: what is beside it on the rows camera, caption, backdrop, sound and mouth is cut short, moved up or taken out so that none lie over each other, and shots close up. Otherwise only this one is touched." },
+                "make_room": { "type": "boolean", "description": "add, change, remove: what is beside it on the rows camera, caption, backdrop, sound and mouth, and of performances, is cut short, moved up or taken out so that none lie over each other, and shots close up. Otherwise only this one is touched." },
                 "at": { "type": "number", "description": "split: when, seconds." },
                 "fix": { "enum": ["next", "half", "twice", "slower", "three", "four"], "description": "beats: next: the bar begins one beat later; half: all go half a beat aside; twice, slower: twice or half as many; three, four: so many in a bar. What was drafted stays where it is until draft_timeline." },
                 "segment": {
@@ -358,14 +358,14 @@
                   "type": "object",
                   "properties": {
                     "row": { "enum": ["camera", "her", "mouth", "caption", "backdrop", "sound"] },
-                    "part": { "enum": ["head", "body", "face", "gaze", "gesture", "light"], "description": "On the row her only." },
+                    "part": { "enum": ["performance", "head", "body", "face", "gaze", "gesture", "light"], "description": "On the row her only. performance: what a face did in a video (add_media reads it): her head, eyes, brows and mouth at once. A move of another part laid over it takes its place while it lasts, in what that move is of." },
                     "kind": {
                       "type": "string",
-                      "description": "What it is; get_figure lists each part's. mouth: a, i, u, e, o, closed, narrow. camera: whole, waist, bust, close. caption: line. backdrop: picture, video. sound: voice, backing."
+                      "description": "What it is; get_figure lists each part's. mouth: a, i, u, e, o, closed, narrow. camera: whole, waist, bust, close. caption: line. backdrop: picture, video. sound: voice, backing. performance: recorded."
                     },
                     "start": { "type": "number", "minimum": 0 },
                     "duration": { "type": "number", "minimum": 0.04 },
-                    "amount": { "type": "number", "minimum": 0, "maximum": 1, "description": "How far; as usual for its kind when left out (get_figure: usual). Nothing for a gesture. camera: how far it moves, 0.3 as usual." },
+                    "amount": { "type": "number", "minimum": 0, "maximum": 2, "description": "How far, 1 at most; as usual for its kind when left out (get_figure: usual). Nothing for a gesture. camera: how far it moves, 0.3 as usual. performance: 1 as it was done, up to 2 for more." },
                     "side": { "enum": ["L", "R", "both"], "description": "gesture: which hand; both when left out." },
                     "peak": { "type": "number", "description": "Of a nod: when it is lowest, seconds from its start. Nothing else has one." },
                     "fadeIn": { "type": "number", "minimum": 0, "maximum": 10, "description": "How long it takes to come. camera: passes over from the last shot in so long, 0.6 to 1.2 as usual; without it, a cut, best to one much nearer or farther." },
@@ -376,7 +376,9 @@
                     "then": { "enum": ["back", "hold"], "description": "After its end: back to rest, or held until the next of its part." },
                     "locked": { "type": "boolean" },
                     "media": { "type": "string", "description": "backdrop, sound: which of the film's media." },
-                    "into": { "type": "number", "minimum": 0, "description": "sound, video: how far into it to begin, seconds." },
+                    "recording": { "type": "string", "description": "performance: which of the film's recordings." },
+                    "mouth": { "enum": ["voice", "own"], "description": "performance: what moves her mouth where there are mouth shapes too: they do (voice, as usual), or what was recorded (own). Where there are none it is what was recorded." },
+                    "into": { "type": "number", "minimum": 0, "description": "sound, video, performance: how far into it to begin, seconds." },
                     "gain": { "type": "number", "minimum": 0, "maximum": 2, "description": "sound: how loud." },
                     "text": { "type": "string", "maxLength": 500, "description": "caption: what is seen. A new line begins a row; long ones are laid on rows by themselves." },
                     "under": { "type": "string", "maxLength": 500, "description": "caption: what it means in another language, smaller under it." },
@@ -395,11 +397,11 @@
                   "type": "object",
                   "description": "change: the fields of the segment to set, as in segment. film: name, seconds (its length), frame, stand (where she stands), mouthShift, captions (how they all look), lettering (the captions as moving type), action (of an action only).",
                   "properties": {
-                    "part": { "enum": ["head", "body", "face", "gaze", "gesture", "light"] },
+                    "part": { "enum": ["performance", "head", "body", "face", "gaze", "gesture", "light"] },
                     "kind": { "type": "string" },
                     "start": { "type": "number", "minimum": 0 },
                     "duration": { "type": "number", "minimum": 0.04 },
-                    "amount": { "type": "number", "minimum": 0, "maximum": 1 },
+                    "amount": { "type": "number", "minimum": 0, "maximum": 2 },
                     "side": { "enum": ["L", "R", "both"] },
                     "peak": { "type": "number" },
                     "fadeIn": { "type": "number", "minimum": 0, "maximum": 10 },
@@ -410,6 +412,7 @@
                     "then": { "enum": ["back", "hold"] },
                     "locked": { "type": "boolean" },
                     "media": { "type": "string" },
+                    "mouth": { "enum": ["voice", "own"] },
                     "into": { "type": "number", "minimum": 0 },
                     "gain": { "type": "number", "minimum": 0, "maximum": 2 },
                     "text": { "type": "string", "maxLength": 2000, "description": "Of a caption 500 letters at most; of a line of dialogue 2000; an empty one takes what is said in it away." },
@@ -498,11 +501,11 @@
     {
       "name": "add_media",
       "title": "Put in a sound, a picture, a video or the words",
-      "description": "voice: the singing or talking alone, without instruments; the mouth goes by it. backing: the music with it; its beats are looked for, and given. When there is only the finished song, put it in as backing, and its words with times (LRC): her mouth then goes by those. These replace the one there, and set the film's length. picture: a picture or a video behind her, from at on, filling the frame; a video begins again when it is over, and its own sound is not used. words: what is sung or said, one line a phrase, or an LRC or SRT with times; needed for a good mouth, and seen as captions. The words stay in the language they were put in with when they are mended. Files are copied; the originals are not touched. In dialogue (action lines) voice is a file or a folder of them: each is a line, called as its file is, and one of a name there is takes that line's place; a .txt of the same name beside it is what is said in it. words is then a table, a row for each line: its name, a tab, what is said; or, with no names, as many rows as there are lines.",
+      "description": "voice: the singing or talking alone, without instruments; the mouth goes by it. backing: the music with it; its beats are looked for, and given. When there is only the finished song, put it in as backing, and its words with times (LRC): her mouth then goes by those. These replace the one there, and set the film's length. picture: a picture or a video behind her, from at on, filling the frame; a video begins again when it is over, and its own sound is not used. words: what is sung or said, one line a phrase, or an LRC or SRT with times; needed for a good mouth, and seen as captions. The words stay in the language they were put in with when they are mended. performance: a video of a face, from at on: what the head, eyes, brows and mouth do is read off it, on this computer, and she does it. It is a segment of its own that can be moved, cut and made more or less; the video itself is not kept, and its sound is not used (put it in as voice). One reading takes about as long as the video lasts and gives a job, which can be cancelled. In an action and in dialogue too. Files are copied; the originals are not touched. In dialogue (action lines) voice is a file or a folder of them: each is a line, called as its file is, and one of a name there is takes that line's place; a .txt of the same name beside it is what is said in it. words is then a table, a row for each line: its name, a tab, what is said; or, with no names, as many rows as there are lines.",
       "inputSchema": {
         "type": "object",
         "properties": {
-          "as": { "enum": ["voice", "backing", "picture", "words"] },
+          "as": { "enum": ["voice", "backing", "picture", "words", "performance"] },
           "path": { "type": "string", "description": "The file's whole path on this computer; in dialogue a folder's too. Sounds: wav, mp3, m4a, aac, flac, ogg, opus. Pictures: png, jpg, webp. Videos: mp4, mov, m4v, webm, mkv. words: a text file instead of text: txt, lrc, srt or vtt; in dialogue also csv or tsv." },
           "text": { "type": "string", "maxLength": 200000, "description": "words: the text; without it and path, the words stay and only language or readings change; an empty one takes them out (of dialogue, edit_timeline does, line by line). The readings there are stay. In dialogue also with voice, of one file: what is said in it." },
           "language": { "enum": ["ja", "zh", "en"], "description": "words: found out by the letters when left out." },
@@ -511,7 +514,7 @@
             "additionalProperties": { "type": "string" },
             "description": "words: how a word is said where it is not as usual, by how it is written: kana for Japanese, pinyin for Chinese. Left out of the text's own, they are added to those there are; an empty one takes it away."
           },
-          "at": { "type": "number", "minimum": 0, "description": "picture: from when on, seconds; 0 when left out." },
+          "at": { "type": "number", "minimum": 0, "description": "picture, performance: from when on, seconds; 0 when left out." },
           "base_rev": { "type": "string", "description": "The rev you last read." }
         },
         "required": ["as", "base_rev"],
@@ -594,7 +597,7 @@
     {
       "name": "job",
       "title": "Wait for a job",
-      "description": "How a call that gave a job is getting on. wait: up to 25 seconds, call it again when it still runs. When it is done, the result is what the call would have given. cancel stops an export, a check, or a question the user has not said yes to; nothing of it is left but the pictures of layers written by then.",
+      "description": "How a call that gave a job is getting on. wait: up to 25 seconds, call it again when it still runs. When it is done, the result is what the call would have given. cancel stops an export, a check, a performance being read, or a question the user has not said yes to; nothing of it is left but the pictures of layers written by then.",
       "inputSchema": {
         "type": "object",
         "properties": { "job": {"type": "string"}, "action": {"enum": ["get", "wait", "cancel"], "description": "wait when left out."} },

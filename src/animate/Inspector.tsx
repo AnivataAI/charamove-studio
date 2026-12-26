@@ -36,7 +36,7 @@ import { Seconds } from './Seconds'
 import { fitted } from './room'
 import { around } from './shots'
 
-export const PART_ICONS: Record<Part, IconName> = { head: 'head', body: 'body', face: 'face', gaze: 'gaze', gesture: 'hand', light: 'light' }
+export const PART_ICONS: Record<Part, IconName> = { performance: 'performance', head: 'head', body: 'body', face: 'face', gaze: 'gaze', gesture: 'hand', light: 'light' }
 const SIZES: Record<string, IconName> = { '1920x1080': 'wide', '1080x1920': 'tall', '1080x1080': 'square' }
 
 /** Which moves are picked, and in what order: the head's lie as she goes. */
@@ -171,7 +171,7 @@ function Moves({ bench, state, film, act, onChoose, onPick, onError }: { bench: 
   const drawn = !gestures || gestures.L.length + gestures.R.length > 0
   /** What whoever draws her has nothing for is seen, and said not to be for her. */
   const without = state.her?.without ?? NONE
-  const parts = PARTS.filter(each => each !== 'gesture' || drawn || without.includes(each))
+  const parts = PARTS.filter(each => each !== 'performance' && (each !== 'gesture' || drawn || without.includes(each)))
   // The wind does not come round again: a loop has none.
   const kinds = (KINDS[part] as readonly string[]).filter(kind => !(kind === 'wind' && loops(film))).filter(kind => part !== 'gesture' || !gestures || gestures.L.includes(kind as never) || gestures.R.includes(kind as never))
   useEffect(() => {
@@ -225,7 +225,8 @@ function Chosen({ bench, state, film, segment, act, onChoose, onError }: { bench
     const now = bench.film?.segments.find(({ id }) => id === segment.id)
     if (bench.film !== film && now && row !== 'sound' && row !== 'backdrop' && !state.playing && (bench.time < now.start || bench.time >= endOf(now))) bench.seek(Math.min(film.seconds, seenAt(now)))
   }
-  const kinds: readonly string[] = part ? KINDS[part] : row === 'mouth' ? MOUTH_SHAPES : []
+  const recording = segment.recording === undefined ? undefined : film.recordings?.[segment.recording]
+  const kinds: readonly string[] = recording ? [] : part ? KINDS[part] : row === 'mouth' ? MOUTH_SHAPES : []
   const gestures = state.her?.gestures
   const usable = part === 'gesture' && gestures ? kinds.filter(each => gestures.L.includes(each as never) || gestures.R.includes(each as never)) : kinds
   const [into, out] = part ? fadesOf(segment) : [segment.fadeIn ?? (row === 'caption' ? CAPTION_FADE : 0), segment.fadeOut ?? (row === 'caption' ? CAPTION_FADE : 0)]
@@ -248,7 +249,21 @@ function Chosen({ bench, state, film, segment, act, onChoose, onError }: { bench
   /** How far it goes, above its times; the rest is below them. */
   let far: ReactNode = null
   let body: ReactNode = null
-  if (part) {
+  if (recording) {
+    far = <Slider name={words.amount} value={percent(segment.amount)} min={0} max={200} onChange={value => set({ amount: value / 100 }, 'amount')} />
+    /** Something is said while it lasts: one of the two shapes the mouth. */
+    const said = film.segments.some(each => each.row === 'mouth' && each.start < endOf(segment) && endOf(each) > segment.start)
+    body = (
+      <>
+        {said && <Field name={words.rows.mouth}><Segments name={words.rows.mouth} value={segment.mouth ?? 'voice'} choices={(['voice', 'own'] as const).map(whose => ({ value: whose, name: words.mouths[whose] }))} onPick={whose => set({ mouth: whose === 'own' ? 'own' : undefined }, 'mouth')} /></Field>}
+        <Field name={words.videoLong(recording.seconds)}><Seconds name={words.videoInto} value={segment.into ?? 0} min={0} max={Math.max(0, Math.floor((recording.seconds - segment.duration) * 100) / 100)} onChange={into => set({ into }, 'into')} /></Field>
+        <div className="pair">
+          <Seconds name={words.fadeIn} value={into} min={0} max={5} onChange={fadeIn => set({ fadeIn }, 'fadeIn')} />
+          <Seconds name={words.fadeOut} value={out} min={0} max={5} onChange={fadeOut => set({ fadeOut }, 'fadeOut')} />
+        </div>
+      </>
+    )
+  } else if (part) {
     const moves = kind !== 'blink'
     far = moves && part !== 'gesture' && part !== 'light' && <Slider name={words.amount} value={percent(segment.amount)} min={0} max={100} onChange={value => set({ amount: value / 100 }, 'amount')} />
     body = (
@@ -300,7 +315,7 @@ function Chosen({ bench, state, film, segment, act, onChoose, onError }: { bench
       <header>
         <div>
           {(part || row === 'camera' || row === 'mouth' || row === 'caption') && <Icon name={part ? PART_ICONS[part] : row as 'camera' | 'mouth' | 'caption'} size={18} />}
-          <h2 title={file?.name}>{file?.name ?? (row === 'caption' ? words.captions : row === 'camera' ? words.shots : `${words.rows[part ?? row] ?? ''} · ${nameOf(part, kind)}`)}</h2>
+          <h2 title={file?.name ?? recording?.name}>{file?.name ?? recording?.name ?? (row === 'caption' ? words.captions : row === 'camera' ? words.shots : `${words.rows[part ?? row] ?? ''} · ${nameOf(part, kind)}`)}</h2>
           {(row === 'camera' || row === 'her' || row === 'mouth' || row === 'caption') && segment.source === 'auto' && !film.action && <IconButton icon={free ? 'unlock' : 'lock'} name={free ? words.free : words.locked} onClick={() => act([{ do: 'change', id: segment.id, set: { locked: free } }], 'lock')} />}
           <IconButton icon="close" name={copy.close} command="leave" onClick={() => onChoose(null)} />
         </div>
@@ -320,7 +335,7 @@ function Chosen({ bench, state, film, segment, act, onChoose, onError }: { bench
         {far}
         <div className="pair">
           <Seconds name={words.from} value={segment.start} min={0} max={film.seconds} onChange={start => set({ start }, 'start')} />
-          <Seconds name={words.long} value={segment.duration} min={part === 'gesture' ? ARM_TIME * 2 : SHORTEST} max={1200} onChange={duration => set({ duration, ...(segment.peak === undefined ? {} : { peak: Math.min(segment.peak, duration) }) }, 'duration')} />
+          <Seconds name={words.long} value={segment.duration} min={part === 'gesture' ? ARM_TIME * 2 : SHORTEST} max={recording ? Math.floor((recording.seconds - (segment.into ?? 0)) * 100) / 100 : 1200} onChange={duration => set({ duration, ...(segment.peak === undefined ? {} : { peak: Math.min(segment.peak, duration) }) }, 'duration')} />
         </div>
         {body}
       </div>

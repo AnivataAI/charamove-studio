@@ -45,7 +45,7 @@ const round = (value: number) => Math.round(value * 100) / 100
 const valueOf = ({ driver }: Stood, name: string) => (typeof driver[name] === 'number' ? driver[name] as number : 0)
 
 const about = (film: Film, part: Part, from: number, to: number): string[] => film.segments
-  .filter((segment: Segment) => segment.part === part && segment.start <= to + 0.1 && endOf(segment) >= from - 0.5).map(({ id }) => id)
+  .filter((segment: Segment) => (segment.part === part || segment.part === 'performance') && segment.start <= to + 0.1 && endOf(segment) >= from - 0.5).map(({ id }) => id)
 
 /** Where she goes faster than anyone does. */
 export function jumps(film: Film, stood: readonly Stood[]): Found[] {
@@ -81,8 +81,8 @@ function runsOf(stood: readonly Stood[], least: number, is: (at: Stood, index: n
 /** Where she does nothing for long while she is heard: her own sway goes on, and is not enough. `loud`: the voice at a time, 0 to 1. */
 export function stiff(film: Film, from: number, to: number, loud: (time: number) => number): Found[] {
   // A nod goes on all along; else it is the going there and back that is seen.
-  const seen = film.segments.filter(({ part, amount }) => (part === 'head' || part === 'body' || part === 'gesture') && amount >= SEEN)
-    .flatMap(segment => (['nod', 'shake', 'sway', 'wave'].includes(segment.kind) ? [[segment.start, endOf(segment)]] : [segment.start, endOf(segment)].map(at => [at, at])))
+  const seen = film.segments.filter(({ part, amount }) => (part === 'performance' || part === 'head' || part === 'body' || part === 'gesture') && amount >= SEEN)
+    .flatMap(segment => (['nod', 'shake', 'sway', 'wave', 'recorded'].includes(segment.kind) ? [[segment.start, endOf(segment)]] : [segment.start, endOf(segment)].map(at => [at, at])))
     .filter(([start, end]) => end > from && start < to).sort((a, b) => a[0] - b[0])
   const found: Found[] = []
   let last = from
@@ -102,7 +102,7 @@ export function mouthAgainst(stood: readonly Stood[], loud: ((time: number) => n
   const heard = stood.map(({ time }) => loud(time))
   const open = (at: Stood) => valueOf(at, 'jaw')
   return [
-    ...runsOf(stood, OFF, (at, index) => heard[index] > HEARD && open(at) < SHUT).map(([from, to]): Found => ({ what: 'mouth_shut', part: 'mouth', from: round(from), to: round(to), how: 'The voice is heard and the mouth stays shut. Look whether the words are all there and read right (read_as), then fit_mouth from and to here.' })),
+    ...runsOf(stood, OFF, (at, index) => heard[index] > HEARD && open(at) < SHUT).map(([from, to]): Found => ({ what: 'mouth_shut', part: 'mouth', from: round(from), to: round(to), how: 'The voice is heard and the mouth stays shut. Look whether the words are all there and read right (read_as), then fit_mouth from and to here; where it is a performance’s mouth, mouth: voice has the shapes move it.' })),
     ...runsOf(stood, OFF, (at, index) => heard[index] < SILENT && open(at) > OPEN).map(([from, to]): Found => ({ what: 'mouth_moves', part: 'mouth', from: round(from), to: round(to), how: 'The mouth is open and nothing is heard. Take away the shapes here, or fit_mouth from and to here.' })),
   ].sort((a, b) => a.from - b.from)
 }

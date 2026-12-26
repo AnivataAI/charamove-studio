@@ -146,6 +146,11 @@ const REASONS: Record<string, [string, string]> = {
   'catchlight-still': ['bad_value', 'This character has none of the controls of Catchlight’s that a film moves (mouth_open, and those of the head, body, brows, cheeks and gaze), so nothing of it would move. Whoever made it can add them in Catchlight.'],
   'figure-lost': ['failed', 'The computer took the graphics away. Try once more, then tell the user.'],
   covered: ['busy', 'The user has something open in the studio. Try again once they have closed it.'],
+  'no-face': ['bad_value', 'No face is seen in this video for long enough. One face, seen from the front and well lit, is read best.'],
+  'performance-long': ['bad_value', 'The video is longer than 10 minutes. Ask the user for a shorter one.'],
+  'face-reader': ['failed', 'What reads a face could not be started. Ask the user to open the studio again.'],
+  'after-end': ['bad_value', 'Less than half a second is left from at on: the film is as long as what is heard in it, or the action as it was set. Give an earlier one.'],
+  'reading-busy': ['busy', 'Another performance is being read. Try again when it is done.'],
   stuck: ['failed', 'It stood still and was ended. No file was left. Try once more, then tell the user.'],
 }
 
@@ -180,6 +185,8 @@ interface Job {
   from: number
   stop: (why?: typeof CANCELLED) => void
   answer: AgentAnswer | null
+  /** A face is read off a video for it. */
+  reads?: boolean
   ended: Promise<unknown>
 }
 
@@ -218,7 +225,7 @@ export class Agent {
     const stopping = new AbortController()
     const by: By = { source: 'agent', name: nameOfClient(client), id: from, signal: stopping.signal }
     if (tool === 'job') return this.job(args as { job: string, action?: string }, from)
-    const job: Job = { id: `j${++this.made}`, tool, from, stop: why => stopping.abort(why), answer: null, ended: Promise.resolve() }
+    const job: Job = { id: `j${++this.made}`, tool, from, stop: why => stopping.abort(why), answer: null, ...(tool === 'add_media' && args.as === 'performance' ? { reads: true } : {}), ended: Promise.resolve() }
     const going = this.run(tool, args, by).then(({ data, image }): AgentAnswer => ({ ok: true, data, ...(image ? { image } : {}) }), error => refusal(error, stopping.signal.reason === CANCELLED)).then(answer => (job.answer = answer))
     job.ended = going
     this.jobs.push(job)
@@ -241,8 +248,8 @@ export class Agent {
     this.jobs = []
   }
 
-  private told({ id, tool, answer }: Job): Record<string, unknown> {
-    const share = tool === 'export' ? this.bench.state.exporting?.share : tool === 'export_figure' ? this.library.recorded ?? undefined : undefined
+  private told({ id, tool, answer, reads }: Job): Record<string, unknown> {
+    const share = tool === 'export' ? this.bench.state.exporting?.share : tool === 'export_figure' ? this.library.recorded ?? undefined : reads ? this.bench.state.reading?.share : undefined
     const going = ['add_media', 'draft_timeline', 'fit_mouth'].includes(tool) ? this.bench.state.going : null
     return answer ? { job: id, tool, state: 'done' } : { job: id, tool, state: 'running', ...(share === undefined ? {} : { done: Math.round(share * 100) / 100 }), ...(going ? { line: going.at, of: going.of } : {}), how: `Call job with action wait.${tool === 'export' ? ' Tell the user not to minimise the studio’s window meanwhile: it slows the export.' : ''}` }
   }
@@ -251,7 +258,7 @@ export class Agent {
     const job = this.jobs.find(job => job.id === id && job.from === from)
     if (!job) return { ok: false, code: 'not_found', how: 'There is no such job: it was told of already, or the studio was opened again since. Read the project.' }
     if (action === 'cancel' && !job.answer) {
-      if (!STOPPABLE.includes(job.tool)) return { ok: false, code: 'cannot_do', how: 'Only an export, a check or a question to the user can be stopped. This ends by itself soon.' }
+      if (!STOPPABLE.includes(job.tool) && !job.reads) return { ok: false, code: 'cannot_do', how: 'Only an export, a check, a performance being read or a question to the user can be stopped. This ends by itself soon.' }
       job.stop(CANCELLED)
     }
     if (action !== 'get') await settledWithin(job.ended, WAITED)
@@ -362,6 +369,7 @@ export class Agent {
         ...musicOf(film, from, to),
         ...heard,
         media: Object.entries(film.media).map(([id, { name, kind, seconds, width, height }]) => ({ id, kind, source_name: name, seconds, width, height })),
+        ...(film.recordings ? { recordings: Object.entries(film.recordings).map(([id, { name, seconds }]) => ({ id, source_name: name, seconds })) } : {}),
         missing: this.bench.state.missing,
         segments: given.map(this.plainIn(film)),
         ...(inRange.length > given.length ? { next_from: inRange[MOST_SEGMENTS].start } : {}),
@@ -727,9 +735,19 @@ export class Agent {
     return words
   }
 
-  private async addMedia({ as: role, path, text: given, language, readings, at, base_rev }: { as: 'voice' | 'backing' | 'picture' | 'words', path?: string, text?: string, language?: 'ja' | 'zh' | 'en', readings?: Record<string, string>, at?: number, base_rev: string }, by: By): Promise<Done> {
+  private async addMedia({ as: role, path, text: given, language, readings, at, base_rev }: { as: 'voice' | 'backing' | 'picture' | 'words' | 'performance', path?: string, text?: string, language?: 'ja' | 'zh' | 'en', readings?: Record<string, string>, at?: number, base_rev: string }, by: By): Promise<Done> {
     const store = this.store()
     const read = this.read(base_rev)
+    if (role === 'performance') {
+      if (path === undefined) throw new NotDone('bad_value', 'path is needed for performance.')
+      refuseElsewhere(path)
+      const { segment, recording, unseen } = await this.bench.addPerformance(path, { at: at ?? 0, by, read }).catch(error => {
+        if (!(error instanceof Error && error.message === 'cut') || (by.signal?.aborted && by.signal.reason !== CANCELLED)) throw error
+        throw new NotDone('stopped', by.signal?.aborted ? 'It was stopped. Nothing was put in.' : 'The user stopped it. Nothing was put in.')
+      })
+      const made = store.film.segments.find(({ id }) => id === segment)!
+      return { data: { rev: revOf(store), segment: plain(made), video_seconds: recording.seconds, film_seconds: store.film.seconds, ...(unseen > 0 ? { no_face_for: unseen } : {}), how: 'Look at some moments of it. amount makes it more or less; into, start and duration cut it.', ...notesOn(store.film, [made]) } }
+    }
     if (store.film.action?.lines) return this.addLines({ as: role, path, text: given, language, readings }, { by, read })
     this.refuseAction(store.film)
     if (role === 'words') {
@@ -839,13 +857,15 @@ function stepOf(step: AskedStep, index: number, film: Film, canvas: Size = film.
       const segment = need(step.segment, 'segment')
       // As far as is usual where it is not said: all the way is rarely meant.
       const amount = segment.row === 'her' && segment.amount === undefined && segment.part && segment.kind ? { amount: usual(segment.part, segment.kind, 0).amount } : {}
-      return { do: 'add', segment: { ...still(segment), ...amount, locked: segment.locked ?? true } }
+      const mouth = String(segment.mouth) === 'voice' ? { mouth: undefined } : {}
+      return { do: 'add', segment: { ...still(segment), ...amount, ...mouth, locked: segment.locked ?? true } }
     }
     case 'change': {
       const id = need(step.id, 'id')
-      const set = still(only(need(step.set, 'set'), ['move', 'zoom', 'x', 'y', 'part', 'kind', 'start', 'duration', 'amount', 'side', 'peak', 'fadeIn', 'fadeOut', 'ease', 'curve', 'repeat', 'then', 'locked', 'media', 'into', 'gain', 'text', 'under', 'strong', 'take', 'layout'], index))
+      const set = still(only(need(step.set, 'set'), ['move', 'zoom', 'x', 'y', 'part', 'kind', 'start', 'duration', 'amount', 'side', 'peak', 'fadeIn', 'fadeOut', 'ease', 'curve', 'repeat', 'then', 'locked', 'media', 'mouth', 'into', 'gain', 'text', 'under', 'strong', 'take', 'layout'], index))
       if (String(set.layout) === '') Object.assign(set, { layout: undefined })
       if (set.take === 0) Object.assign(set, { take: undefined })
+      if (String(set.mouth) === 'voice') Object.assign(set, { mouth: undefined })
       const was = film.segments.find(segment => segment.id === id)
       // What it was aimed at aside was aside of the other kind.
       return { do: 'change', id, set: was?.row === 'camera' && set.kind !== undefined && set.kind !== was.kind ? { zoom: undefined, x: undefined, y: undefined, ...set } : set }
@@ -925,10 +945,12 @@ function stepsOf(steps: readonly AskedStep[], film: Film, canvas: Size | undefin
       if (step.make_room && !line) {
         const id = own.do === 'add' ? own.segment.id : (own as { id: string }).id
         const [was, put] = [now, next].map(({ segments }) => segments.find(segment => segment.id === id))
-        all = [...all, ...(was ? around(now, was, put ?? null) : roomFor(now, put!))]
+        all = [...all, ...(was ? around(now, was, put ?? null, used) : roomFor(now, put!, used))]
         next = done(now, all, 'agent')
       }
       now = next
+      // Some are made by making room.
+      for (const { id } of now.segments) used.add(id)
     } catch (error) {
       throw error instanceof Refused ? new Refused(index, error.message) : error
     }
@@ -1019,6 +1041,7 @@ function notesOn(film: Film, changed: readonly Segment[]): { notes?: string[] } 
     const lasts = segment.row === 'sound' ? film.media[segment.media!]?.seconds : undefined
     const past = lasts === undefined ? 0 : (segment.into ?? 0) + segment.duration - lasts
     if (past > 0.05) notes.push(`${segment.id} goes on ${thousandths(past)} s after its sound is over: there is nothing to be heard.`)
+    if (segment.part === 'performance' && segment.mouth === undefined && film.segments.some(each => each.row === 'mouth' && each.start < endOf(segment) && endOf(each) > segment.start)) notes.push(`${segment.id}: where there are mouth shapes they move her mouth, not what was recorded. mouth: own has it the other way.`)
     const over = overs.get(segment.id)
     if (over) notes.push(`${segment.id} and ${over.id} (${over.kind}, ${over.start} to ${Math.round(endOf(over) * 1000) / 1000}) ${segment.row === 'caption' || segment.row === 'camera' ? 'are there' : 'move the same part'} at once: the later one takes over.`)
   }

@@ -39,7 +39,8 @@ for (const [path, { version, dev, license }] of Object.entries(lock)) {
   // (Types are gone once it is built.)
   if (path === '' || dev || name.startsWith('@types/')) continue
   const { repository } = JSON.parse(readFileSync(join(root, path, 'package.json'), 'utf8'))
-  const source = (repository?.url ?? repository)?.replace(/^git\+/, '')
+  // (MediaPipe's package does not say where it is from.)
+  const source = name.startsWith('@mediapipe/') ? 'https://github.com/google-ai-edge/mediapipe' : (repository?.url ?? repository)?.replace(/^git\+/, '')
   const texts = textsIn(join(root, path))
   add(`${name} ${version}`, license, texts.length > 0 ? texts : keptOf(source), source)
 }
@@ -77,6 +78,7 @@ for (const [name, source] of plain) add(name, MPL, mpl ? [mpl] : [], source)
 // What is here by itself.
 add('Anivata Sans', 'OFL-1.1', [readFileSync(join(root, 'public/fonts/OFL.txt'), 'utf8').trim()])
 add(`JIZURA ${readFileSync(join(root, 'vendor/jizura/VERSION'), 'utf8').trim()}`, 'MIT', [readFileSync(join(root, 'vendor/jizura/LICENSE'), 'utf8').replace(/\r\n?/g, '\n').trim()])
+add('MediaPipe Face Landmarker (vendor/mediapipe)', 'Apache-2.0', [readFileSync(join(root, 'vendor/mediapipe/LICENSE'), 'utf8').replace(/\r\n?/g, '\n').trim()])
 add('Lucide icons', 'ISC', [/\/\*!\n([\s\S]*?)\*\//.exec(readFileSync(join(root, 'src/Icon.tsx'), 'utf8'))[1].replace(/^ \* ?/gm, '').trim()])
 add('Myriad Figure Player', 'see its repository', textsIn(join(root, 'player')))
 

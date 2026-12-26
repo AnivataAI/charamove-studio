@@ -62,6 +62,9 @@ export class Conflict extends Error {
 const RUN_GAP = 1000
 /** What sounds and pictures there are: each has a name of its own, so two who add some are not in each other's way, and one no longer used may be meant by another's segment. */
 const MEDIA = 'film.media'
+/** So it is with what was recorded. */
+const RECORDINGS = 'film.recordings'
+const ADDED: ReadonlySet<string> = new Set([MEDIA, RECORDINGS])
 /** What was heard in one of them, put right: that is changed where it is. */
 const BEATS = 'film.beats'
 const STEPS_KEPT = 200
@@ -167,14 +170,14 @@ export class FilmStore {
     const made = again ? undoneIn(mine).at(-1) : mine.findLast(({ back, rev }) => back === undefined && !this.taken.has(rev))
     if (!made || this.taken.has(made.rev)) return null
     const since = touchedBetween(made.after, this.film)
-    const clash = made.touched.filter(id => id !== MEDIA && since.includes(id))
+    const clash = made.touched.filter(id => !ADDED.has(id) && since.includes(id))
     if (clash.length > 0) throw new Conflict(this.rev, clash.map(id => this.lastOn(id)))
     const beside = movedUnder(made.before, made.after, this.film, since)
     if (beside.length > 0) throw new Conflict(this.rev, beside.map(id => this.lastOn(id)))
     const was = new Map(made.before.segments.map(segment => [segment.id, segment]))
     const own = new Set(made.touched)
     const next = { ...this.film, segments: [...this.film.segments.filter(({ id }) => !own.has(id)), ...made.touched.flatMap(id => was.get(id) ?? [])] }
-    for (const id of made.touched) if (id.startsWith('film.') && id !== MEDIA && id !== BEATS) Object.assign(next, { [id.slice(5)]: made.before[id.slice(5) as keyof Film] })
+    for (const id of made.touched) if (id.startsWith('film.') && !ADDED.has(id) && id !== BEATS) Object.assign(next, { [id.slice(5)]: made.before[id.slice(5) as keyof Film] })
     // Sounds and pictures stay; what was put right of one's beats is as it was.
     for (const [id, media] of Object.entries(made.after.media)) {
       const was = made.before.media[id]
@@ -220,7 +223,7 @@ export class FilmStore {
     // Older than what is remembered: whatever is touched may have been changed.
     if (read < (this.log[0]?.rev ?? this.rev + 1) - 1 && this.log.length >= 400) throw new Conflict(this.rev, (touched ?? this.log.at(-1)!.touched).map(id => this.lastOn(id)))
     const others = new Set(this.log.filter(entry => entry.rev > read && !same(entry.by, by)).flatMap(({ touched }) => touched))
-    others.delete(MEDIA)
+    for (const id of ADDED) others.delete(id)
     const clash = touched ? touched.filter(id => others.has(id)) : [...others]
     if (clash.length > 0) throw new Conflict(this.rev, clash.map(id => this.lastOn(id)))
   }

@@ -23,7 +23,7 @@ use crate::library::{unique, write_synced};
 use crate::package_id::is_package_id;
 
 /// The newest format of a film this studio knows: `VERSION` of src/animate/document.ts, whose test reads this.
-const VERSION: u64 = 10;
+const VERSION: u64 = 11;
 const FILM: &str = "animation.json";
 const HISTORY_KEPT: usize = 12;
 const HISTORY_APART: Duration = Duration::from_secs(5 * 60);
@@ -33,6 +33,12 @@ const PICTURES: [&str; 4] = ["png", "jpg", "jpeg", "webp"];
 const VIDEOS: [&str; 5] = ["mp4", "mov", "m4v", "webm", "mkv"];
 /// What the page may write as a file of its own.
 const WRITTEN: [&str; 1] = ["mp4"];
+
+#[derive(Debug, Serialize)]
+pub struct Looked {
+    pub name: String,
+    pub bytes: u64,
+}
 
 #[derive(Debug, Serialize)]
 pub struct FilmKept {
@@ -269,16 +275,24 @@ impl Animations {
         Ok(MediaKept { hash, ext, name, kind, bytes })
     }
 
+    /// What the video at `path` is called and how large it is: one a face is read off (`look_part`), which is not kept.
+    pub fn look(path: &Path) -> Result<Looked, String> {
+        let bytes = fs::metadata(looked(path)?).ok().filter(fs::Metadata::is_file).ok_or("media-missing")?.len();
+        Ok(Looked { name: path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default(), bytes })
+    }
+
+    /// `length` bytes of it from byte `at` on, fewer where it ends.
+    pub fn look_part(path: &Path, at: u64, length: u64) -> Result<Vec<u8>, String> {
+        part_of(looked(path)?, at, length)
+    }
+
     pub fn media(&self, hash: &str, ext: &str) -> Result<Vec<u8>, String> {
         fs::read(self.media_path(hash, ext)?).map_err(|error| error.to_string())
     }
 
     /// `length` bytes of it from byte `at` on, fewer where it ends: a video is not read whole.
     pub fn media_part(&self, hash: &str, ext: &str, at: u64, length: u64) -> Result<Vec<u8>, String> {
-        let mut file = fs::File::open(self.media_path(hash, ext)?).map_err(|error| error.to_string())?;
-        let mut bytes = Vec::new();
-        file.seek(SeekFrom::Start(at)).and_then(|_| file.take(length).read_to_end(&mut bytes)).map_err(|error| error.to_string())?;
-        Ok(bytes)
+        part_of(&self.media_path(hash, ext)?, at, length)
     }
 
     fn media_path(&self, hash: &str, ext: &str) -> Result<PathBuf, String> {
@@ -340,6 +354,22 @@ impl Animations {
     fn folder(&self, id: &str) -> Result<PathBuf, String> {
         if is_film_id(id) { Ok(self.root.join("animations").join(id)) } else { Err("not a film's id".into()) }
     }
+}
+
+fn part_of(path: &Path, at: u64, length: u64) -> Result<Vec<u8>, String> {
+    let mut file = fs::File::open(path).map_err(|error| error.to_string())?;
+    let mut bytes = Vec::new();
+    file.seek(SeekFrom::Start(at)).and_then(|_| file.take(length).read_to_end(&mut bytes)).map_err(|error| error.to_string())?;
+    Ok(bytes)
+}
+
+/// `path`, when it is a video's that the page may read where it is.
+fn looked(path: &Path) -> Result<&Path, String> {
+    if !path.is_absolute() {
+        return Err("media-path".into());
+    }
+    let ext = path.extension().map(|ext| ext.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    if VIDEOS.contains(&ext.as_str()) { Ok(path) } else { Err("not-a-video".into()) }
 }
 
 /// Copies `from` to `to` a piece at a time, a video may be large; gives its SHA-256 and how long it is.
@@ -510,6 +540,18 @@ mod tests {
         assert_eq!(animations.media_part(&video.hash, "mp4", 1 << 20, 100).unwrap(), [7; 3]);
         assert_eq!(animations.media_part(&video.hash, "mp4", 5, 2).unwrap(), [7; 2]);
         assert!(animations.media_part("../../figures", "json", 0, 9).is_err());
+        // One a face is read off is read where it is, and only a video is.
+        let there = dir.path().join("me.MOV");
+        fs::write(&there, [1, 2, 3, 4]).unwrap();
+        let looked = Animations::look(&there).unwrap();
+        assert_eq!((looked.name.as_str(), looked.bytes), ("me.MOV", 4));
+        assert_eq!(Animations::look_part(&there, 1, 2).unwrap(), [2, 3]);
+        let other = dir.path().join("secret.txt");
+        fs::write(&other, "no").unwrap();
+        for path in [other.as_path(), Path::new("me.mov"), &dir.path().join("none.mov"), dir.path()] {
+            assert!(Animations::look(path).is_err(), "{}", path.display());
+        }
+        assert!(Animations::look_part(&other, 0, 2).is_err());
         assert!(animations.media("../../figures", "json").is_err() && animations.media(&kept.hash, "json").is_err());
         let secret = dir.path().join("notes.txt");
         fs::write(&secret, "x").unwrap();

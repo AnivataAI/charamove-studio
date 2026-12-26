@@ -244,6 +244,9 @@ export interface StudioHost {
   mediaBytes(hash: string, ext: string): Promise<ArrayBuffer>
   /** `length` bytes of it from byte `at` on, fewer where it ends. */
   mediaPart(hash: string, ext: string, at: number, length: number): Promise<ArrayBuffer>
+  /** What the video at `path` is called and how large it is; it is read where it is, by `videoPart`, and not taken in. */
+  lookAtVideo(path: string): Promise<{ name: string, bytes: number }>
+  videoPart(path: string, at: number, length: number): Promise<ArrayBuffer>
   /** How each of `lines`, Japanese, is said: in kana. */
   readings(lines: string[]): Promise<string[]>
   /** Keeps package `id`, one of the site's, on this computer for good: a film goes on with the figure as she was. */
@@ -372,6 +375,8 @@ export const desktopHost: StudioHost = {
   })),
   mediaBytes: (hash, ext) => invoke('media_bytes', { hash, ext }),
   mediaPart: (hash, ext, at, length) => invoke('media_part', { hash, ext, at, length }),
+  lookAtVideo: path => invoke('look_at_video', { path }),
+  videoPart: (path, at, length) => invoke('video_part', { path, at, length }),
   readings: lines => invoke('readings', { lines }),
   keepPackage: id => invoke('keep_package', { id }),
   beginFile: (dir, name, ext) => invoke('begin_file', { dir, name, ext }),

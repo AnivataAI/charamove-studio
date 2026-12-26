@@ -5,6 +5,7 @@
 import type { Anime25DDriver } from '@myriad-you/figure-player'
 import type { Film, Part, Segment } from './document.ts'
 import type { Faces } from '../faces.ts'
+import type { Curve } from './recording.ts'
 import type { Mouth } from './mouthShapes.ts'
 import { ARM_VARIANT_DRIVERS } from '@myriad-you/figure-player/internals'
 import { DRAWN_WHOLE, USUAL } from '../faces.ts'
@@ -14,10 +15,12 @@ import { curveAt } from './curve.ts'
 import { lineAt, partOf } from './lines.ts'
 import { around, loops, once } from './loop.ts'
 import { mouthOf, PAUSE, SHUT } from './mouthShapes.ts'
+import { limited, recordedAt, restOf } from './recording.ts'
 import { STEP, stepOf } from './runUp.ts'
 
 /** How long (s) each part takes to go to what is asked and back, where a segment does not say. */
 export const FADES: Record<Part, readonly [number, number]> = {
+  performance: [0.3, 0.3],
   head: [0.3, 0.4],
   body: [0.45, 0.6],
   face: [0.2, 0.3],
@@ -29,9 +32,18 @@ export const FADES: Record<Part, readonly [number, number]> = {
 /** How long the player takes to raise or lower a drawn arm, seconds. */
 export const ARM_TIME = 0.3
 /** How late the player is with each part, seconds. */
-const LEADS: Record<Part, number> = { head: 0.05, body: 0.07, face: 0.03, gaze: 0, gesture: 0, light: 0 }
+const LEADS: Record<Part, number> = { performance: 0, head: 0.05, body: 0.07, face: 0.03, gaze: 0, gesture: 0, light: 0 }
 /** And how much later with what goes to and fro all along, which it never quite catches up with. */
 export const SWING_LEADS: Partial<Record<Part, number>> = { head: 0.09, body: 0.07 }
+
+/** What was recorded is of these parts, each control with how late the player is with it as it goes on moving, seconds, as measured. */
+const RECORDED: Record<'head' | 'face' | 'gaze', readonly (readonly [Exclude<Curve, 'here'>, number])[]> = {
+  head: [['headYaw', 0.11], ['headPitch', 0.11], ['headRoll', 0.11]],
+  face: [['lidL', 0.055], ['lidR', 0.055], ['browLift', 0.055], ['eyeSmile', 0.055], ['eyeWide', 0.055], ['lipCurve', 0.085], ['jaw', 0.06], ['mouthWide', 0.045], ['mouthRound', 0.045]],
+  gaze: [['gazeX', 0.02], ['gazeY', 0.02]],
+}
+/** However little of what was recorded is asked for, eyes that are shut are: all the way from this much on. */
+const LIDS_FROM = 0.25
 
 /** How long before it is heard a vowel's shape is asked for; rounded lips take longer, the first after a pause longest. */
 const VOWEL_LEAD = 0.07
@@ -104,7 +116,8 @@ export function peakOf(segment: Segment): number {
     }
     return segment.start + best
   }
-  if (segment.row !== 'her') return segment.start
+  // What was recorded is put by where it begins.
+  if (segment.row !== 'her' || segment.part === 'performance') return segment.start
   return segment.start + fadesOf(segment)[0]
 }
 /** How far into a nod she is lowest. */
@@ -150,8 +163,26 @@ function asks(segment: Segment, time: number, faces: Faces): Values {
   }))
 }
 
+/** What was recorded, of `part`, as `segment` has it at `time`. */
+function recorded(film: Film, segment: Segment, part: keyof typeof RECORDED, time: number): Values {
+  const recording = film.recordings![segment.recording!]
+  const into = (segment.into ?? 0) + time - segment.start
+  const wanted: Values = {}
+  for (const [name, late] of RECORDED[part]) {
+    const by = name === 'lidL' || name === 'lidR' ? Math.min(1, segment.amount / LIDS_FROM) : segment.amount
+    wanted[name] = limited(name, restOf(name) + (recordedAt(recording, name, into + late) - restOf(name)) * by)
+  }
+  return wanted
+}
+
+/** What was made by itself gives way to what was recorded; what was put there, or is kept, goes over it. */
+const yields = ({ source, locked }: Segment) => source === 'auto' && !locked
+/** What of a part's `lane` goes over `performance`: one that was held before it began is over then. */
+const ontop = (lane: readonly Segment[], performance: Segment) => lane.filter(each => !yields(each) && (each.then !== 'hold' || each.start >= performance.start))
+
 /** A film's segments by lane, in time; the same for the same segments. */
 interface Lanes {
+  performances: Segment[]
   parts: Record<'head' | 'body' | 'face' | 'gaze' | 'light', Segment[]>
   hands: Record<'L' | 'R', Segment[]>
   winds: Segment[]
@@ -168,13 +199,21 @@ function lanesOf(film: Film): Lanes {
   const sorted = [...around(film, 1, 1)].sort((a, b) => a.start - b.start)
   const her = sorted.filter(({ row }) => row === 'her')
   const of = (part: Part) => her.filter(each => each.part === part && each.kind !== 'blink' && each.kind !== 'wind')
-  const asked = her.filter(({ kind }) => kind === 'blink').map(({ start }) => start)
+  const performances = of('performance')
   const shut = her.filter(({ kind }) => kind === 'shut' || kind === 'laugh')
+  // Where no face was seen, or nothing of it is wanted, she does as she does by herself.
+  const during = (at: number) => performances.some(each => each.amount > 0 && at > each.start - 0.4 && at < endOf(each) + 0.1 && recordedAt(film.recordings![each.recording!], 'here', (each.into ?? 0) + Math.max(0, Math.min(at - each.start, each.duration))) > 0.5)
+  const asked = her.filter(({ kind }) => kind === 'blink')
+  // A blink that was recorded is known by when the eyes are shut.
+  const seen = performances.flatMap(each => (each.amount === 0 ? [] : film.recordings![each.recording!].blinks.map(at => at - (each.into ?? 0)).filter(at => at >= 0 && at <= each.duration).map(at => each.start + at - UNTIL_SHUT * STEP)))
+  const hidden = (at: number, by = shut) => by.some(each => at >= each.start - 0.3 && at <= endOf(each) + 0.3)
+  const firm = shut.filter(each => !yields(each))
   const lanes: Lanes = {
+    performances,
     parts: { head: of('head'), body: of('body'), face: of('face'), gaze: of('gaze'), light: of('light') },
     hands: { L: of('gesture').filter(({ side }) => side !== 'R'), R: of('gesture').filter(({ side }) => side !== 'L') },
     winds: her.filter(({ kind }) => kind === 'wind'),
-    blinks: [...asked, ...ownBlinks(film).filter(at => asked.every(each => Math.abs(each - at) > 1.2) && shut.every(each => at < each.start - 0.3 || at > endOf(each) + 0.3))].map(at => (film.action ? seenShut(at, fps) : at)).sort((a, b) => a - b),
+    blinks: [...asked.filter(each => !(yields(each) && during(each.start))).map(({ start }) => start), ...seen.filter(at => asked.every(each => yields(each) || Math.abs(each.start - at) > 0.3) && !hidden(at, firm)), ...ownBlinks(film).filter(at => asked.every(each => Math.abs(each.start - at) > 1.2) && !hidden(at) && !during(at))].map(at => (film.action ? seenShut(at, fps) : at)).sort((a, b) => a - b),
     mouth: mouthTimes(sorted.filter(({ row }) => row === 'mouth'), shift, way === 'stays' ? film.seconds : Infinity),
   }
   kept.set(film.segments, { seed: film.seed, seconds: film.seconds, shift, way, fps, lanes })
@@ -294,18 +333,51 @@ export interface Moment {
 
 /** How much there is of each face at `time`, `whole` when it has fully come: for one whose faces are pictures. As one comes the one before it goes. */
 export function facesAt(film: Film, time: number, whole: (segment: Segment) => number): ReadonlyMap<string, number> {
-  const faces = new Map<string, number>()
+  const lanes = lanesOf(film)
   const now = time + LEADS.face
-  for (const { segment, share } of active(lanesOf(film).parts.face, now)) {
-    const mine = segment.amount > 0 ? bounded(share, 0) : 0
-    for (const [kind, had] of faces) faces.set(kind, had * (1 - mine))
-    faces.set(segment.kind, Math.max(faces.get(segment.kind) ?? 0, mine * whole(segment)))
+  const over = (lane: readonly Segment[], faces: Map<string, number>) => {
+    for (const { segment, share } of active(lane, now)) {
+      const mine = segment.amount > 0 ? bounded(share, 0) : 0
+      for (const [kind, had] of faces) faces.set(kind, had * (1 - mine))
+      faces.set(segment.kind, Math.max(faces.get(segment.kind) ?? 0, mine * whole(segment)))
+    }
+    return faces
+  }
+  const faces = over(lanes.parts.face, new Map())
+  // Of what was recorded there is a picture of the smile: as far as it goes with open eyes, which are recorded too.
+  const performances = performedAt(film, lanes, time)
+  const taken = performances.reduce((sum, { by }) => sum + by, 0)
+  for (const [kind, had] of faces) faces.set(kind, had * Math.max(0, 1 - taken))
+  for (const { segment, by } of performances) {
+    const smile = Math.max(0, Math.min(1, recorded(film, segment, 'face', time).lipCurve ?? 0)) * whole({ ...segment, kind: 'smile', amount: 0 })
+    for (const [kind, share] of over(ontop(lanes.parts.face, segment), new Map([['smile', smile]]))) faces.set(kind, (faces.get(kind) ?? 0) + share * by)
   }
   return faces
 }
 
+/** What was recorded that she does at `time`, and how much of her is each one's: a later one takes from the earlier, whether a face is seen in it yet or not. */
+function performedAt(film: Film, lanes: Lanes, time: number): { segment: Segment, by: number }[] {
+  const found: { segment: Segment, by: number }[] = []
+  for (const { segment, share } of active(lanes.performances, time)) {
+    for (const each of found) each.by *= 1 - share
+    found.push({ segment, by: share * recordedAt(film.recordings![segment.recording!], 'here', (segment.into ?? 0) + time - segment.start) })
+  }
+  return found
+}
+
 const NONE: Segment[] = []
-const NOTHING: Lanes = { parts: { head: [], body: [], face: [], gaze: [], light: [] }, hands: { L: [], R: [] }, winds: [], blinks: [], mouth: [] }
+/** How long a mouth that was recorded takes to pass to the one that is said, seconds. */
+const MOUTH_PASS = 0.25
+const NOTHING: Lanes = { performances: [], parts: { head: [], body: [], face: [], gaze: [], light: [] }, hands: { L: [], R: [] }, winds: [], blinks: [], mouth: [] }
+
+/** Has `own` go to what is `wanted`, `share` of the way; what is not said there goes to what is `under` it, or to rest. */
+function laid(own: Values, wanted: Values, under: Values, share: number): void {
+  for (const name of new Set([...Object.keys(own), ...Object.keys(wanted)]) as Set<keyof Values>) {
+    const rest = RESTS[name] ?? 0
+    const from = own[name] ?? rest
+    own[name] = from + ((wanted[name] ?? under[name] ?? rest) - from) * share
+  }
+}
 
 /** Her own slow sway, each `[control, how far, how fast (radians a second), from where]`. */
 const SWAYS = [['headYaw', 0.1, 0.42, 0], ['headYaw', 0.04, 1.13, 0], ['headPitch', 0.07, 0.31, 1.7], ['headRoll', 0.1, 0.23, 0.5], ['bodyLean', 0.14, 0.19, 2.1]] as const
@@ -324,37 +396,56 @@ export function momentOf(film: Film, time: number, faces: Faces = USUAL): Moment
   const lanes = way === 'stays' && time <= 0 ? NOTHING : lanesOf(film)
   const values: Values = { headYaw: 0, headPitch: 0, headRoll: 0, bodyLean: 0, bodyPitch: 0, bodyLift: 0, gazeX: 0, gazeY: 0, lidL: 1, lidR: 1, eyeSmile: 0, eyeWide: 0, lipCurve: 0, browLift: 0, anger: 0, browTilt: 0, browTiltL: 0, browTiltR: 0, accentBlush: 0, eyeSqueeze: 0, maniac: 0, ...SHUT, ...HANDS_DOWN }
   let moved = 0
+  const performances = performedAt(film, lanes, time)
+  /** How much of her is recorded, and how much with its own mouth. */
+  const taken = Math.min(1, performances.reduce((sum, { by }) => sum + by, 0))
+  const mouthed = Math.min(1, performances.reduce((sum, { segment, by }) => sum + (segment.mouth === 'own' ? by : 0), 0))
   for (const part of ['head', 'body', 'face', 'gaze'] as const) {
     const at = time + LEADS[part]
     // Each part by itself, over rest; then what two parts both move is added.
     const own: Values = {}
     for (const { segment, share } of active(lanes.parts[part], at)) {
-      const wanted = asks(segment, at, faces)
-      for (const name of new Set([...Object.keys(own), ...Object.keys(wanted)]) as Set<keyof Values>) {
-        const rest = RESTS[name] ?? 0
-        const from = own[name] ?? rest
-        own[name] = from + ((wanted[name] ?? rest) - from) * share
-      }
+      laid(own, asks(segment, at, faces), {}, share)
       if (part === 'head' || part === 'body') moved = Math.max(moved, bounded(share))
+    }
+    // As far as she does what was recorded, it is that with what is put over it, and nothing of what is under it.
+    if (part !== 'body' && performances.length > 0) {
+      const whole = performances.map(({ segment, by }) => {
+        const wanted = recorded(film, segment, part, time)
+        const set = { ...wanted }
+        for (const each of active(ontop(lanes.parts[part], segment), at)) laid(set, asks(each.segment, at, faces), wanted, each.share)
+        return { set, by }
+      })
+      for (const name of new Set([own, ...whole.map(({ set }) => set)].flatMap(set => Object.keys(set))) as Set<keyof Values>) {
+        const rest = RESTS[name] ?? 0
+        own[name] = whole.reduce((sum, { set, by }) => sum + (set[name] ?? rest) * by, (own[name] ?? rest) * (1 - taken))
+      }
     }
     for (const [name, value] of Object.entries(own) as [keyof Values, number][]) values[name] = (values[name] ?? 0) + bounded(value, BOTH_WAYS.has(name) ? -1 : 0) - (RESTS[name] ?? 0)
   }
 
   // Her own slow sway, most of it gone while she is moved.
-  const [sway, turn] = [1 - (1 - SWAY_LEFT) * moved, film.seed * 0.7]
+  const [swayed, turn] = [1 - (1 - SWAY_LEFT) * moved, film.seed * 0.7]
+  // A head that was recorded sways as it did.
+  const sway = (name: string) => (name === 'bodyLean' ? swayed : swayed * (1 - taken))
   if (way === 'stops') {
-    for (const [name, far, fast, from] of SWAYS) values[name]! += sway * far * Math.sin(time * fast + from + (fast === 1.13 ? 2 : 1) * turn)
+    for (const [name, far, fast, from] of SWAYS) values[name]! += sway(name) * far * Math.sin(time * fast + from + (fast === 1.13 ? 2 : 1) * turn)
   } else if (way === 'round') {
     // Whole times to and fro in a loop, as fast as else and so not as far, from rest and back to it.
     for (const [name, far, fast, from] of SWAYS) {
       const round = Math.max(1, Math.round(fast * film.seconds / (2 * Math.PI))) * 2 * Math.PI / film.seconds
-      values[name]! += sway * far * Math.min(1, fast / round) * (Math.sin(time * round + from + turn) - Math.sin(from + turn))
+      values[name]! += sway(name) * far * Math.min(1, fast / round) * (Math.sin(time * round + from + turn) - Math.sin(from + turn))
     }
   }
 
   // What is said shapes the mouth, over what a face would do with it; its corners stay the face's.
   const said = mouthAt(lanes.mouth, time)
-  if (said && (said.shape !== null || lanes.mouth.some(({ on, off }) => time > on - 1 && time < off + 1))) Object.assign(values, said.set, { maniac: 0 })
+  if (said && (said.shape !== null || lanes.mouth.some(({ on, off }) => time > on - 1 && time < off + 1))) {
+    // A mouth that was recorded may be moving there: it passes to the voice's and back.
+    const near = taken > 0 ? Math.max(...lanes.mouth.map(({ on, off }) => Math.min(time - on + 1, off + 1 - time))) : MOUTH_PASS
+    const share = (1 - mouthed) * (1 - taken * (1 - Math.max(0, Math.min(1, near / MOUTH_PASS))))
+    for (const [name, value] of Object.entries({ ...said.set, maniac: 0 }) as [keyof Values, number][]) values[name] = values[name]! + (value - values[name]!) * share
+  }
 
   for (const side of ['L', 'R'] as const) {
     const lane = lanes.hands[side]
@@ -371,7 +462,7 @@ export function momentOf(film: Film, time: number, faces: Faces = USUAL): Moment
   return {
     driver: { ...values, ...head, headRoll: bounded(values.headRoll!), idleSway: false, autoBlink: false, breathing: way !== 'stays' || film.seconds >= BREATH, talking: false, hairWind: way !== 'round' && lanes.winds.some(wind => time >= wind.start && time < endOf(wind)) },
     light: light && (light.then === 'hold' || time < endOf(light)) ? light.kind : null,
-    mouth: said?.shape ?? null,
+    mouth: mouthed > 0.5 ? null : said?.shape ?? null,
   }
 }
 

@@ -193,7 +193,7 @@ function besideShot(film: Pick<Film, 'segments'>, was: Segment, now: Segment | n
 }
 
 /** What must become of the others once `was` stands as `now`, or is gone. */
-export const around = (film: Pick<Film, 'segments' | 'media'>, was: Segment, now: Segment | null): Step[] => (was.row === 'camera' ? besideShot(film, was, now) : now ? roomFor(film, now) : [])
+export const around = (film: Pick<Film, 'segments' | 'media'>, was: Segment, now: Segment | null, taken?: Iterable<string>): Step[] => (was.row === 'camera' ? besideShot(film, was, now) : now ? roomFor(film, now, taken) : [])
 
 const alone = (film: Pick<Film, 'segments'>, ids: ReadonlySet<string>) => film.segments.filter(({ id }) => ids.has(id))
 
@@ -204,8 +204,10 @@ export function shifted(film: Film, ids: ReadonlySet<string>, by: number): Step[
   if (all.length === 1) return [...steps, ...around(film, all[0], { ...all[0], start: all[0].start + by })]
   let now = done(film, steps, 'hand')
   const shots = all.filter(({ row }) => row === 'camera').length
-  for (const { id, row } of all) {
-    if (row === 'her' || row === 'mouth' || row === 'caption') continue
+  // All these are done as one, in which no name is given twice: not that of one that has gone since either.
+  const used = new Set(film.segments.map(({ id }) => id))
+  for (const { id, row, part } of all) {
+    if ((row === 'her' && part !== 'performance') || row === 'mouth' || row === 'caption') continue
     if (row === 'camera' && shots === 1) {
       // As when it is moved by itself.
       const was = film.segments.find(segment => segment.id === id)!
@@ -215,9 +217,10 @@ export function shifted(film: Film, ids: ReadonlySet<string>, by: number): Step[
       continue
     }
     const own = now.segments.find(segment => segment.id === id)!
-    const more = roomFor({ media: now.media, segments: now.segments.filter(segment => !ids.has(segment.id)) }, own).map((step): Step => (row === 'camera' && step.do === 'change' ? { ...step, beside: true } : step))
+    const more = roomFor({ media: now.media, segments: now.segments.filter(segment => !ids.has(segment.id)) }, own, used).map((step): Step => (row === 'camera' && step.do === 'change' ? { ...step, beside: true } : step))
     if (more.length === 0) continue
     now = done(now, more, 'hand')
+    for (const { id } of now.segments) used.add(id)
     steps.push(...more)
   }
   return steps
