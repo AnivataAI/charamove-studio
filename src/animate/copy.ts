@@ -1,7 +1,7 @@
 // The words of the animation workspace, in the page's language (../copy.ts).
 
 import type { Language } from '../copy'
-import { language, onLanguage } from '../copy'
+import { language, onLanguage } from '../copy.ts'
 
 const zh = {
   workspace: '工作区', figure: '形象', animation: '动画',
@@ -64,8 +64,24 @@ const zh = {
   labels: { figure: '更换形象', voice: '添加人声', backing: '添加伴奏', picture: '添加背景', draft: '生成初稿', mouth: '生成口型', captions: '生成字幕', caption: '更改字幕', shots: '生成镜头', shot: '更改镜头', beats: '更改节拍', add: '添加动作', move: '移动', change: '更改', remove: '删除', split: '分割', film: '更改画面', words: '更改台词', name: '重命名', lock: '锁定', undo: '撤销', redo: '重做' } as Record<string, string>,
   lost: (n: number) => `${n} 个片段无法读取，未载入。`, missing: '部分素材无法读取。',
   errors: { 'livliv-not-one': '此文件不是 LivLiv 角色。', 'livliv-newer': '此角色需要更新版本的 Studio。', 'livliv-large': '角色文件过大，无法打开。', 'livliv-broken': '角色文件已损坏。', 'livliv-used': '有作品正在使用此角色，无法移除。', 'livliv-action': 'LivLiv 角色仅可用于动画，不可用于动作。', 'figure-lost': '显卡中断，画面无法继续。请重新打开作品。', 'action-lost': '同时导出的动作中有一个已丢失或无法读取。请在「选择动作…」中重新选择。', 'sheet-full': '帧数过多，单张图放不下。请降低帧率或缩短时长。', 'words-long': '文件过大，不是台词或歌词。', 'media-kind': '不支持此类文件。', 'media-missing': '找不到文件。', 'media-path': '找不到文件。', 'media-large': '文件超过 1 GB。', 'not-a-sound': '无法读取此音频。', 'not-a-picture': '无法读取此图片。', 'not-a-video': '无法读取此视频。请转换为 H.264 MP4。', 'not-a-film': '无法读取此作品。', 'film-newer': '此作品由更新版本的 Studio 创建，请更新后打开。', 'no-encoder': '此系统无法编码 MP4。', stopped: '已停止导出，未生成文件。', stuck: '导出超过 30 秒无进展，已停止，未生成文件。请重试。', 'no-voice': '请先添加人声。', 'backing-only': '仅有伴奏，无法生成口型。请添加单独的人声或带时间的歌词（LRC）。', 'figure-not-ready': '形象尚未就绪，请在画面显示后导出。', busy: '正在导出，请等待完成。', 'the film was closed': '已切换作品，操作未执行。', 'the figure was deleted': '形象已删除，操作未执行。', 'media-lost': '时间轴中有素材无法读取。请重新添加，或删除该片段后重试。', 'no-lines': '请先添加语音。', 'lines-busy': '正在添加语音，请等待完成。', 'table-astray': '无法对应：表中没有这些语音的文件名，行数与句数也不同。', 'too-long': '声音超过 20 分钟，无法添加。', 'no-sound-encoder': '此系统无法编码含声音的 MP4，请更新系统后重试。' } as Record<string, string>,
-  agents: 'AI 协作', agentsHow: '复制所用 AI 对应的内容，放到指定位置。AI 可查看当前作品和形象，生成动作、口型并导出；可更改服装和配饰的颜色、前后、动态，移除、添加或拆分部件，重绘图层，调整骨骼，在本机保存为新版本，并管理版本、导出形象。每步操作均可见。', agentsNot: '删除形象、保存到站点和重绘服务须经你确认。AI 无法删除作品。',
+  agents: 'AI 协作', agentsHow: '将说明粘贴给能操作文件或终端的 AI，由其自行接入。接入后可查看和编辑当前作品与形象，每步操作均可见。', agentsAsk: '复制给 AI 的说明', agentsManual: '手动添加', agentsNot: '删除形象、保存到站点和重绘服务须经你确认。AI 无法删除作品。',
   agentsWhere: { terminal: '在终端中运行', desktop: '设置 → 开发者 → 编辑配置，添加后重新启动', codex: '添加到 ~/.codex/config.toml', cursor: '添加到 ~/.cursor/mcp.json' } as Record<string, string>,
+  agentsWords: (server: string, program: string, setups: string) => `请将 Charamove Studio 接入你自己。它是本机的 2.5D 角色编辑器，通过 MCP（stdio）供 AI 查看和编辑角色与动画。
+
+服务器名：${server}
+启动命令：${program}
+参数：--mcp
+
+从下列方式中选择你所属的程序；不在其中时，按该程序自己的 MCP 配置方式添加：
+
+${setups}
+
+要求：
+1. 写入前先查看现有的 MCP 配置，保留已有内容。
+2. 只添加 ${server} 这一项；已有同名项时只更新该项。不改动其他配置。
+3. 完成后告诉我改了哪里，以及是否需要重新启动。
+4. 接入后调用工具 get_project，确认已连接。Charamove Studio 须处于打开状态。
+`,
   agentsThere: (who: string) => `${who} 已连接`, agentsWorking: (who: string) => `${who} 正在编辑`, agentsCut: '已断开，AI 无法访问', agentsCutOff: '断开', agentsLetIn: '重新连接', copy: '复制', copied: '已复制', copyFor: (name: string) => `复制 ${name} 配置`,
   dropSound: '松开以添加为人声', dropPicture: '松开以添加为背景', dropFirst: '请先新建或打开作品',
   timeline: '时间轴', keyStep: '移动一帧（选中片段或播放头）', keyStepFar: '移动十帧',
@@ -133,8 +149,24 @@ const ja: Words = {
   labels: { figure: 'フィギュアの変更', voice: '声の追加', backing: '伴奏の追加', picture: '背景の追加', draft: '初稿の生成', mouth: '口形の生成', captions: '字幕の生成', caption: '字幕の変更', shots: 'カメラの生成', shot: 'カットの変更', beats: '拍の変更', add: '動きの追加', move: '移動', change: '変更', remove: '削除', split: '分割', film: '画面の変更', words: '台詞の変更', name: '名前の変更', lock: 'ロック', undo: '取り消し', redo: 'やり直し' },
   lost: n => `${n} 個の区間を読み込めませんでした。`, missing: '一部の素材を読み込めません。',
   errors: { 'livliv-not-one': 'LivLiv キャラクターのファイルではありません。', 'livliv-newer': 'このキャラクターには新しい版の Studio が必要です。', 'livliv-large': 'ファイルが大きすぎて開けません。', 'livliv-broken': 'キャラクターのファイルが壊れています。', 'livliv-used': '作品で使用中のため取り除けません。', 'livliv-action': 'LivLiv キャラクターは動画専用です。アクションには使えません。', 'figure-lost': 'グラフィックスが中断しました。作品を開き直してください。', 'action-lost': 'まとめて書き出すアクションの 1 つが見つからないか、読み込めません。「選択…」で選び直してください。', 'sheet-full': 'フレームが多く 1 枚に収まりません。フレームレートを下げるか、短くしてください。', 'words-long': 'ファイルが大きすぎます。台詞や歌詞ではありません。', 'media-kind': '未対応のファイル形式です。', 'media-missing': 'ファイルが見つかりません。', 'media-path': 'ファイルが見つかりません。', 'media-large': 'ファイルが 1 GB を超えています。', 'not-a-sound': '音声を読み込めません。', 'not-a-picture': '画像を読み込めません。', 'not-a-video': '動画を読み込めません。H.264 の MP4 に変換してください。', 'not-a-film': '作品を読み込めません。', 'film-newer': '新しい版の Studio で作成された作品です。更新してから開いてください。', 'no-encoder': 'このシステムでは MP4 を作成できません。', stopped: '書き出しを中止しました。ファイルは作成していません。', stuck: '30 秒以上進まないため、書き出しを停止しました。ファイルは作成していません。再試行してください。', 'no-voice': '先に声を追加してください。', 'backing-only': '伴奏のみでは口形を生成できません。声のみの音源、または時間つきの歌詞（LRC）を追加してください。', 'figure-not-ready': 'フィギュアを準備中です。表示後に書き出してください。', busy: '書き出し中です。完了までお待ちください。', 'the film was closed': '作品が切り替わったため、実行していません。', 'the figure was deleted': 'フィギュアが削除されたため、実行していません。', 'media-lost': 'タイムラインに読み込めない素材があります。追加し直すか、区間を削除して再試行してください。', 'no-lines': '先に音声を追加してください。', 'lines-busy': '音声を追加中です。完了までお待ちください。', 'table-astray': '対応しません。表に音声のファイル名がなく、行数も台詞の数と異なります。', 'too-long': '20 分を超える音声は追加できません。', 'no-sound-encoder': 'このシステムでは音声つき MP4 を作成できません。更新後に再試行してください。' },
-  agents: 'AI 連携', agentsHow: '使用する AI の内容をコピーし、指定の場所に追加します。AI は開いている作品とフィギュアを参照し、動きと口形の生成、書き出しができます。服や飾りの色・前後・動きの変更、パーツの追加・取り外し・分割、レイヤーの描き直し、ボーンの調整、新しい版としての保存（このパソコンのみ）、版の管理、フィギュアの書き出しも可能です。すべての操作を確認できます。', agentsNot: 'フィギュアの削除、サイトへの保存、描き直しサービスの利用には確認が必要です。作品の削除はできません。',
+  agents: 'AI 連携', agentsHow: 'ファイルやターミナルを操作できる AI に説明を貼り付けると、AI が自分で接続します。接続後は開いている作品とフィギュアの参照と編集が可能です。すべての操作を確認できます。', agentsAsk: 'AI への説明をコピー', agentsManual: '手動で追加', agentsNot: 'フィギュアの削除、サイトへの保存、描き直しサービスの利用には確認が必要です。作品の削除はできません。',
   agentsWhere: { terminal: 'ターミナルで実行', desktop: '設定 → 開発者 → 構成を編集。追加後に再起動', codex: '~/.codex/config.toml に追加', cursor: '~/.cursor/mcp.json に追加' },
+  agentsWords: (server, program, setups) => `Charamove Studio をあなた自身に接続してください。このパソコンにある 2.5D キャラクターエディターで、MCP（stdio）を通じて AI がキャラクターとアニメーションを参照・編集できます。
+
+サーバー名：${server}
+起動コマンド：${program}
+引数：--mcp
+
+次の中から、あなたが動作しているプログラムの方法を選んでください。該当がない場合は、そのプログラムの MCP 設定方法に従って追加してください。
+
+${setups}
+
+条件：
+1. 書き込む前に現在の MCP 設定を確認し、既存の内容を残すこと。
+2. 追加するのは ${server} の 1 項目のみ。同名の項目がある場合は、その項目だけを更新すること。ほかの設定は変更しないこと。
+3. 完了後、変更した場所と、再起動が必要かどうかを伝えること。
+4. 接続後にツール get_project を呼び出し、接続を確認すること。Charamove Studio は開いておく必要があります。
+`,
   agentsThere: who => `${who} が接続中`, agentsWorking: who => `${who} が編集中`, agentsCut: '切断済み。AI はアクセスできません', agentsCutOff: '切断', agentsLetIn: '再接続', copy: 'コピー', copied: 'コピーしました', copyFor: name => `${name} の設定をコピー`,
   dropSound: '離して声として追加', dropPicture: '離して背景として追加', dropFirst: '先に作品を作成または開いてください',
   timeline: 'タイムライン', keyStep: '1 フレーム移動（選択した区間または再生位置）', keyStepFar: '10 フレーム移動',
@@ -201,8 +233,24 @@ const en: Words = {
   labels: { beats: 'change beat', figure: 'change figure', voice: 'add voice', backing: 'add backing', picture: 'add backdrop', draft: 'generate draft', mouth: 'generate mouth', captions: 'generate captions', caption: 'change caption', shots: 'generate shots', shot: 'change shot', add: 'add move', move: 'move', change: 'change', remove: 'delete', split: 'split', film: 'change picture', words: 'change lines', name: 'rename', lock: 'lock', undo: 'undo', redo: 'redo' },
   lost: n => `${n} segments could not be read and were not loaded.`, missing: 'Some media cannot be read.',
   errors: { 'livliv-not-one': 'Not a LivLiv character.', 'livliv-newer': 'This character needs a newer Studio.', 'livliv-large': 'The file is too large to open.', 'livliv-broken': 'The character’s file is damaged.', 'livliv-used': 'A film uses this character; it cannot be removed.', 'livliv-action': 'LivLiv characters are for films, not for actions.', 'figure-lost': 'The graphics were interrupted. Open the film again.', 'action-lost': 'An action in the export is missing or unreadable. Choose them again under “Choose…”.', 'sheet-full': 'Too many frames for one picture. Lower the frame rate or shorten it.', 'words-long': 'File too large for lines or lyrics.', 'media-kind': 'Unsupported file type.', 'media-missing': 'File not found.', 'media-path': 'File not found.', 'media-large': 'File exceeds 1 GB.', 'not-a-sound': 'Cannot read this sound.', 'not-a-picture': 'Cannot read this picture.', 'not-a-video': 'Cannot read this video. Convert it to H.264 MP4.', 'not-a-film': 'Cannot read this film.', 'film-newer': 'Made with a newer Studio. Update to open it.', 'no-encoder': 'This system cannot encode MP4.', stopped: 'Export stopped. No file was created.', stuck: 'No progress for 30 seconds; export stopped. No file was created. Retry.', 'no-voice': 'Add a voice first.', 'backing-only': 'Backing alone cannot generate a mouth. Add a separate voice or timed lyrics (LRC).', 'figure-not-ready': 'The figure is not ready. Export once it is shown.', busy: 'Exporting. Wait until it is done.', 'the film was closed': 'Another film was opened; not done.', 'the figure was deleted': 'The figure was deleted; not done.', 'media-lost': 'Unreadable media on the timeline. Add it again or delete the segment, then retry.', 'no-lines': 'Add voices first.', 'lines-busy': 'Adding voices. Wait until it is done.', 'table-astray': 'No match: the table has none of these file names, and the number of rows differs.', 'too-long': 'Sounds over 20 minutes cannot be added.', 'no-sound-encoder': 'This system cannot encode MP4 with sound. Update it and retry.' },
-  agents: 'AI access', agentsHow: 'Copy the entry for your AI and add it where shown. The AI can see the open film and figure, generate moves and mouth shapes, and export. It can also change the colour, order and motion of clothes and accessories, add, remove or split pieces, redraw layers, adjust bones, save a new version on this computer, manage versions and export the figure. Every step is visible.', agentsNot: 'Deleting a figure, saving to the site and using the redraw service need your confirmation. It cannot delete films.',
+  agents: 'AI access', agentsHow: 'Paste the instructions to an AI that can use files or a terminal; it connects itself. It can then see and edit the open film and figure. Every step is visible.', agentsAsk: 'Copy instructions for AI', agentsManual: 'Add manually', agentsNot: 'Deleting a figure, saving to the site and using the redraw service need your confirmation. It cannot delete films.',
   agentsWhere: { terminal: 'Run in a terminal', desktop: 'Settings → Developer → Edit config; add, then restart', codex: 'Add to ~/.codex/config.toml', cursor: 'Add to ~/.cursor/mcp.json' },
+  agentsWords: (server, program, setups) => `Please connect Charamove Studio to yourself. It is a 2.5D character editor on this computer that lets an AI see and edit characters and animations through MCP (stdio).
+
+Server name: ${server}
+Command: ${program}
+Argument: --mcp
+
+Choose the entry for the program you run in. If it is not listed, add the server the way that program configures MCP:
+
+${setups}
+
+Requirements:
+1. Before writing, read the existing MCP configuration and keep what is there.
+2. Add only the ${server} entry; if there is one of that name, update only that one. Change no other settings.
+3. When done, tell me what you changed and whether a restart is needed.
+4. Once connected, call the tool get_project to confirm the connection. Charamove Studio must be open.
+`,
   agentsThere: who => `${who} connected`, agentsWorking: who => `${who} is editing`, agentsCut: 'Disconnected; AI has no access', agentsCutOff: 'Disconnect', agentsLetIn: 'Reconnect', copy: 'Copy', copied: 'Copied', copyFor: name => `Copy for ${name}`,
   dropSound: 'Release to add as voice', dropPicture: 'Release to add as backdrop', dropFirst: 'Create or open a film first',
   timeline: 'Timeline', keyStep: 'Move one frame (selected segment or playhead)', keyStepFar: 'Move ten frames',
