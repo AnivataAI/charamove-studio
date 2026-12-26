@@ -9,7 +9,7 @@ import type { Playback } from '../edits.ts'
 import type { Asked, Step } from './commands.ts'
 import type { ReadyAction } from './readyActions.ts'
 import type { Box, Sheet } from './sheet.ts'
-import { boundsOf } from './sheet.ts'
+import { boundsOf, fitting, RATES, rateFor } from './sheet.ts'
 import { placeOf } from './camera.ts'
 import type { By } from './filmStore.ts'
 import type { Beats } from './beats.ts'
@@ -19,14 +19,14 @@ import { gesturesOf } from '../looking.ts'
 import { breathe } from '../breathe.ts'
 import { done } from './commands.ts'
 import { exportFilm } from './exportFilm.ts'
-import { exportFrames } from './exportFrames.ts'
+import { exportFrames, framesOf } from './exportFrames.ts'
 import { asItIs } from './written.ts'
 import { exportSheet } from './exportSheet.ts'
 import { exportMouths } from './exportMouths.ts'
 import { linesFile, writtenLines } from './lines.ts'
 import { loops, once } from './loop.ts'
 import { frameOf, likeThat, readyAction, seenAs, WHOLE } from './readyActions.ts'
-import { endOf, LONGEST, newFilm, readFilm } from './document.ts'
+import { endOf, LONGEST, newFilm, readFilm, wrongAction } from './document.ts'
 import { FigureRun } from './figureRun.ts'
 import { FilmStore } from './filmStore.ts'
 import { draft } from './draft.ts'
@@ -748,7 +748,22 @@ export class Bench {
   }
 
   /** How often a second film `id` was seen before it was made a sheet, and what that made of it. */
-  wasFrames: { id: string, fps: number, made: number } | null = null
+  private wasFrames: { id: string, fps: number, made: number } | null = null
+
+  /** The frames a second action `film` is to have once it is written as a sheet, few enough to go on one; or, as frames again, as it had before. `only`: it is asked, and not done. */
+  rateAs(film: Film, sheet: boolean, only = false): number {
+    const { id, frame } = film
+    const was = this.wasFrames
+    const back = was?.id === id && was.made === frame.fps && !wrongAction({ ...film, frame: { ...frame, fps: was.fps } }) ? was.fps : frame.fps
+    const fps = sheet ? rateFor(this.room(film), film.seconds, RATES, frame.fps) : back
+    if (!only) this.wasFrames = sheet ? { id, fps: frame.fps, made: fps } : null
+    return fps
+  }
+
+  /** How large the frames of `film` can be for all that go on its sheets, those in `beside` too. */
+  drawnAt(film: Film, beside: readonly Film[]): { width: number, height: number } {
+    return fitting(film.frame, [{ count: Math.max(framesOf(film), ...beside.map(framesOf)), box: this.room(film) }])
+  }
 
   /** The user's other actions of the figure that is open. */
   async others(): Promise<FilmKept[]> {

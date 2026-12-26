@@ -24,7 +24,7 @@ export type View = 'whole' | 'her' | 'face'
 /** What there is at a moment, in words. */
 export interface Told {
   at: number
-  /** How loud the voice is, 0 to 1. */
+  /** How loud the voice is, 0 to 1, over that where it is played louder than it is. */
   voice: number
   mouth: string | null
   doing: string[]
@@ -41,7 +41,7 @@ export const GAP = 6
 
 /**
  * How loud the voice is at a time, 0 to 1 with the loudest of its sound 1; null when the film has none. `mixed`: as
- * loud as it is set in the film. Otherwise as it was spoken: her mouth goes by that, however softly it is played.
+ * loud as it is set in the film, over 1 where that is more than its own. Otherwise as it was spoken: her mouth goes by that, however softly it is played.
  */
 export function voiceOver(film: Film, sounds: Sounds, mixed = false): ((time: number) => number) | null {
   const voices = film.segments.flatMap(segment => {
@@ -51,7 +51,7 @@ export function voiceOver(film: Film, sounds: Sounds, mixed = false): ((time: nu
   if (voices.length === 0) return null
   return time => Math.max(0, ...voices.filter(({ segment }) => time >= segment.start && time < endOf(segment)).map(({ segment, loud }) => {
     const at = (segment.into ?? 0) + time - segment.start
-    const gain = Math.min(1, segment.gain ?? 1)
+    const gain = segment.gain ?? 1
     return loud.between(Math.max(0, at - 0.03), at + 0.03) * (mixed ? gain : Math.sign(gain))
   }))
 }

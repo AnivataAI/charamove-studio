@@ -77,6 +77,9 @@ export function fitting(frame: Size, drawings: readonly Drawing[]): Size {
   return sizeAt(frame, 16)
 }
 
+/** Frames a second an action is offered at: in a loop these always come out whole. */
+export const RATES = [10, 20, 30, 60]
+
 /** `fps`, or the most frames a second of `rates` below it, at which `seconds` go on one sheet with `box` of each as large as it is; the fewest when none do. */
 export const rateFor = (box: Size, seconds: number, rates: readonly number[], fps: number) => [...rates.filter(rate => rate < fps), fps].filter(rate => layout(Math.round(seconds * rate), box)).at(-1) ?? rates[0]
 

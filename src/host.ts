@@ -223,6 +223,8 @@ export interface StudioHost {
   importMedia(path: string): Promise<MediaKept>
   /** The sounds among `paths`, and in the folders among them. */
   voices(paths: string[]): Promise<Voice[]>
+  /** The words in the text file at `path`, whatever letters it is in. */
+  wordsIn(path: string): Promise<string>
   mediaBytes(hash: string, ext: string): Promise<ArrayBuffer>
   /** `length` bytes of it from byte `at` on, fewer where it ends. */
   mediaPart(hash: string, ext: string, at: number, length: number): Promise<ArrayBuffer>
@@ -321,6 +323,10 @@ export const desktopHost: StudioHost = {
   readFilm: async id => JSON.parse(await invoke<string>('read_film', { id })),
   writeFilm: film => invoke('write_film', { id: film.id, film: JSON.stringify(film) }),
   importMedia: path => invoke('import_media', { path }),
+  wordsIn: async path => {
+    const bytes = new Uint8Array(await invoke<ArrayBuffer>('words_in', { path }))
+    return (await import('./animate/readText')).decoded(bytes)
+  },
   voices: async paths => Promise.all((await invoke<(Voice & { letters?: number[] })[]>('voices', { paths })).map(async ({ letters, ...voice }) => {
     // One not in Unicode is read here, as those are that are chosen.
     const text = letters && (await import('./animate/readText')).decoded(new Uint8Array(letters)).trim()

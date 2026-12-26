@@ -96,6 +96,28 @@ pub fn voices(paths: &[PathBuf]) -> Result<Vec<Voice>, String> {
     Ok(found.into_iter().map(told).collect())
 }
 
+/// What words are read from, and how large such a file is at most, bytes: a larger one is of another kind.
+const WORDS: [&str; 6] = ["txt", "lrc", "srt", "vtt", "csv", "tsv"];
+const MOST_WORDS: u64 = 1_000_000;
+
+/// The text file at `path`.
+pub fn words_in(path: &Path) -> Result<Vec<u8>, String> {
+    if !path.is_absolute() {
+        return Err("media-path".into());
+    }
+    if !path.extension().is_some_and(|ext| WORDS.contains(&ext.to_string_lossy().to_ascii_lowercase().as_str())) {
+        return Err("words-kind".into());
+    }
+    let about = fs::metadata(path).map_err(|_| "media-missing")?;
+    if !about.is_file() {
+        return Err("media-missing".into());
+    }
+    if about.len() > MOST_WORDS {
+        return Err("words-long".into());
+    }
+    fs::read(path).map_err(|_| "media-missing".into())
+}
+
 #[derive(Debug, Serialize, PartialEq)]
 pub struct MediaKept {
     pub hash: String,
@@ -432,6 +454,21 @@ mod tests {
         let mut kept: Vec<u64> = fs::read_dir(dir.path()).unwrap().flatten().filter_map(|entry| entry.file_name().to_str()?.strip_suffix(".json")?.parse().ok()).collect();
         kept.sort_unstable();
         assert_eq!((kept.len(), kept[0]), (HISTORY_KEPT, 10));
+    }
+
+    #[test]
+    fn words_are_read_from_a_text_file_and_no_other() {
+        let folder = std::env::temp_dir().join(format!("studio-words-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("a.LRC"), "[00:01.00]空").unwrap();
+        fs::write(folder.join("key.pem"), "x").unwrap();
+        fs::write(folder.join("long.txt"), vec![b'a'; MOST_WORDS as usize + 1]).unwrap();
+        assert_eq!(words_in(&folder.join("a.LRC")).unwrap(), "[00:01.00]空".as_bytes());
+        for (name, why) in [("key.pem", "words-kind"), ("long.txt", "words-long"), ("b.txt", "media-missing")] {
+            assert_eq!(words_in(&folder.join(name)).unwrap_err(), why);
+        }
+        assert_eq!(words_in(Path::new("a.txt")).unwrap_err(), "media-path");
+        fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]

@@ -10,12 +10,12 @@ import { useEffect, useMemo, useState } from 'react'
 import { Button, Field, Segments } from '../controls'
 import { copy } from '../copy'
 import { Sheet } from '../Sheet'
-import { Along, RATES, readyNameOf, widthsFor } from './ActionPanel'
+import { Along, readyNameOf, widthsFor } from './ActionPanel'
 import { words } from './copy'
-import { WRITTEN, wrongAction } from './document'
+import { WRITTEN } from './document'
 import { framesOf } from './exportFrames'
 import { frameOf, readyAction } from './readyActions'
-import { fitting, rateFor } from './sheet'
+import { fitting, RATES } from './sheet'
 import { megabytesOf, QUALITIES, ratesFor, sidesFor, sizedTo } from './written'
 
 const choicesOf = (all: readonly number[], name: (each: number) => string = String) => all.map(each => ({ value: String(each), name: name(each) }))
@@ -111,10 +111,7 @@ function ForAGame({ bench, state, film, set, onPick }: { bench: Bench, state: Be
   )
   const writeAs = (sheet: boolean) => {
     if (sheet === (action.sheet ?? false)) return
-    const was = bench.wasFrames
-    const back = was?.id === film.id && was.made === frame.fps && !wrongAction({ ...film, frame: { ...frame, fps: was.fps } }) ? was.fps : frame.fps
-    const fps = sheet ? rateFor(bench.room(film), film.seconds, RATES, frame.fps) : back
-    bench.wasFrames = sheet ? { id: film.id, fps: frame.fps, made: fps } : null
+    const fps = bench.rateAs(film, sheet)
     set({ action: { ...action, sheet }, ...(fps === frame.fps ? {} : { frame: { ...frame, fps } }) }, 'sheet')
   }
   return (

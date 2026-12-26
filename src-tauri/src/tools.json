@@ -4,14 +4,16 @@
     {
       "name": "get_project",
       "title": "Read the film",
-      "description": "The film that is open: its length, frame, figure, words, media and segments, where the user is looking, who changed what lately, and running jobs. Also which films and figures there are; those of the user's site have on_the_site. only_looked_at: the user has opened a ready action and not changed it, and it is gone once another is opened. Call it first, and again after changed_meanwhile. beats is of the music (the backing): how many a minute, where bars begin (from and to choose which), and where it is quiet, as usual or loudest; null when none are to be sure of. Mouth shapes are only counted unless rows has mouth. Of dialogue, lines are its voices, one after another, and what is said in each; from and to choose which. At most 300 segments are given; next_from says where to go on.",
+      "description": "The film that is open: its length, frame, figure, words, media and segments, where the user is looking, who changed what lately, and running jobs. Also which films and figures there are; those of the user's site have on_the_site. only_looked_at: the user has opened a ready action and not changed it, and it is gone once another is opened. Call it first, and again after changed_meanwhile. beats is of the music (the backing): how many a minute, where bars begin (from and to choose which), and where it is quiet, as usual or loudest; null when none are to be sure of. Mouth shapes are only counted unless rows has mouth. Of dialogue, lines are its voices, one after another, and what is said in each; from and to choose which. At most 300 segments are given; next_from says where to go on. For the voice, sounds: true tells where something is said and how loud each sound is.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "rows": { "type": "array", "items": {"enum": ["camera", "her", "mouth", "caption", "backdrop", "sound"]}, "description": "Only these rows." },
           "from": { "type": "number", "minimum": 0, "description": "Only segments that go on after this time, seconds." },
           "to": { "type": "number", "minimum": 0, "description": "Only segments that begin before this time, seconds." },
-          "words_from": { "type": "integer", "minimum": 0, "description": "Lines of the words from this one on: 200 are given at once, words_go_on_from says where to go on." }
+          "words_from": { "type": "integer", "minimum": 0, "description": "Lines of the words from this one on: 200 are given at once, words_go_on_from says where to go on." },
+          "words_whole": { "type": "boolean", "description": "Also the words as they were put in, times and empty lines too, in words.source_text: to mend them and put them in again." },
+          "sounds": { "type": "boolean", "description": "Also, in sounds, what is heard of each between from and to: levels, 0 to 1, one for each levels_each seconds from levels_from on; and of a voice said, from one pause to the next, with how loud (db). Set captions, gestures and shots by them." }
         },
         "additionalProperties": false
       },
@@ -285,7 +287,7 @@
     {
       "name": "open_project",
       "title": "Open or begin a film",
-      "description": "Opens a film or an action for a game, or begins a new one, or puts another figure in the open one. The user's view changes with it. The film that was open is kept as it was, but not one that get_project says is only_looked_at.",
+      "description": "Opens a film or an action for a game, or begins a new one, or puts another figure in the open one. The user's view changes with it. lost_segments: so many could not be read. The film that was open is kept as it was, but not one that get_project says is only_looked_at.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -303,7 +305,7 @@
     {
       "name": "edit_timeline",
       "title": "Change the timeline",
-      "description": "Does a batch of steps as one change: all of them, or none when one is wrong (the error names it). Steps: add (a segment), change (some of a segment's fields), remove, split (at a time), beats (puts the music's beats right by fix, when the user hears that they are wrong), film (name, seconds, frame, stand, mouthShift, action, captions; the background is in frame). What you add or change is locked, so a new draft leaves it. In dialogue a line (get_project: lines) can be removed, with all in it, or its text changed: then fit_mouth from its start to its end. What she does in it is given at the timeline's times.",
+      "description": "Does a batch of steps as one change: all of them, or none when one is wrong (the error names it). Steps: add (a segment), change (some of a segment's fields), remove, split (at a time), beats (puts the music's beats right by fix, when the user hears that they are wrong; id: which music, when there are several), film (name, seconds, frame, stand, mouthShift, action, captions; the background is in frame). What you add or change is locked, so a new draft leaves it; locked: false does not give it back to the draft, removing it does. In dialogue a line (get_project: lines) can be removed, with all in it, or its text changed: then fit_mouth from its start to its end. What she does in it is given at the timeline's times.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -318,7 +320,7 @@
               "type": "object",
               "properties": {
                 "do": { "enum": ["add", "change", "remove", "split", "beats", "film"] },
-                "id": { "type": "string", "description": "change, remove, split: the segment." },
+                "id": { "type": "string", "description": "change, remove, split: the segment. beats: the music's, when there are several." },
                 "row": { "enum": ["camera", "her", "mouth", "caption", "backdrop", "sound"], "description": "remove, instead of id: all that is on this row." },
                 "make_room": { "type": "boolean", "description": "add, change, remove: what is beside it on the rows camera, caption, backdrop, sound and mouth is cut short, moved up or taken out so that none lie over each other, and shots close up, as when the user does it. Otherwise only this one is touched." },
                 "at": { "type": "number", "description": "split: when, seconds." },
@@ -335,9 +337,9 @@
                     },
                     "start": { "type": "number", "minimum": 0 },
                     "duration": { "type": "number", "minimum": 0.04 },
-                    "amount": { "type": "number", "minimum": 0, "maximum": 1, "description": "How far. Nothing for a gesture. camera: how far it moves, 0.3 as usual." },
-                    "side": { "enum": ["L", "R", "both"], "description": "gesture: which hand." },
-                    "peak": { "type": "number", "description": "When it is at its fullest, seconds from its start." },
+                    "amount": { "type": "number", "minimum": 0, "maximum": 1, "description": "How far; as usual for its kind when left out (get_figure: usual). Nothing for a gesture. camera: how far it moves, 0.3 as usual." },
+                    "side": { "enum": ["L", "R", "both"], "description": "gesture: which hand; both when left out." },
+                    "peak": { "type": "number", "description": "Of a nod: when it is lowest, seconds from its start. Nothing else has one." },
                     "fadeIn": { "type": "number", "minimum": 0, "maximum": 10, "description": "How long it takes to come. camera: passes over from the last shot in so long, 0.6 to 1.2 as usual; without it, a cut, best to one much nearer or farther." },
                     "fadeOut": { "type": "number", "minimum": 0, "maximum": 10 },
                     "ease": { "enum": ["soft", "crisp", "even"] },
@@ -377,7 +379,7 @@
                     "media": { "type": "string" },
                     "into": { "type": "number", "minimum": 0 },
                     "gain": { "type": "number", "minimum": 0, "maximum": 2 },
-                    "text": { "type": "string", "maxLength": 2000, "description": "Of a caption 500 letters at most; of a line of dialogue 2000." },
+                    "text": { "type": "string", "maxLength": 2000, "description": "Of a caption 500 letters at most; of a line of dialogue 2000; an empty one takes what is said in it away." },
                     "under": { "type": "string", "maxLength": 500 },
                     "move": { "enum": ["still", "in", "out", "left", "right", "up", "down"] },
                     "zoom": { "type": "number", "minimum": 0.1, "maximum": 8 },
@@ -388,7 +390,7 @@
                     "frame": {
                       "type": "object",
                       "properties": {
-                        "width": { "type": "integer", "minimum": 16, "maximum": 3840 },
+                        "width": { "type": "integer", "minimum": 16, "maximum": 3840, "description": "Of an action, with width or height alone the other goes with it, as her canvas is." },
                         "height": { "type": "integer", "minimum": 16, "maximum": 3840 },
                         "fps": { "enum": [10, 20, 24, 25, 30, 60] },
                         "background": { "type": "string", "description": "#rrggbb" }
@@ -398,9 +400,9 @@
                     "stand": {
                       "type": "object",
                       "properties": {
-                        "x": { "type": "number", "description": "Her middle across the frame, 0 to 1." },
-                        "y": { "type": "number", "description": "Her picture's foot down the frame, 0 to 1." },
-                        "size": { "type": "number", "description": "Her picture's height by the frame's." }
+                        "x": { "type": "number", "description": "Her middle across the frame: 0 its left side, 1 its right; -1 to 2." },
+                        "y": { "type": "number", "description": "Her picture's foot down the frame: 1 is the frame's foot; 0 to 3. One cut off at the waist stands lower, 1.14 as usual, or the cut is seen." },
+                        "size": { "type": "number", "description": "Her picture's height by the frame's, 0.1 to 5; 0.97 as usual, 1.1 for one cut off at the waist." }
                       },
                       "additionalProperties": false
                     },
@@ -409,9 +411,9 @@
                       "properties": {
                         "clip": { "type": "string", "maxLength": 64, "description": "What the game calls it: a-z, 0-9 and -." },
                         "loop": { "type": "boolean", "description": "It goes round and round. seconds must then be whole breaths: 3.4, 6.8, 10.2..." },
-                        "sheet": { "type": "boolean", "description": "It is exported as a sprite sheet: one PNG with all frames, 4096 a side at most, a JSON (Aseprite's fields, for Phaser and PixiJS too) and a Godot SpriteFrames. Otherwise as a PNG for each frame. A sheet wants few frames: 10 a second for one that is idle, 20 where she talks if they are not too many." },
-                        "lines": { "type": "object", "description": "Of dialogue only; all three are given. writes: what is exported. cues: for each line when the mouth has which shape (JSON as Rhubarb Lip Sync writes it), and 8 pictures of her for a game to change by it, without her other moves. sheet, frames: each line as an animation, with its cues too; 20 frames a second as usual, and long lines make small pictures on a sheet.", "properties": { "language": { "enum": ["ja", "zh", "en"] }, "writes": { "enum": ["cues", "sheet", "frames"] }, "readings": { "type": "object", "additionalProperties": { "type": "string" }, "description": "How a line, by its whole text, or a word is said where it is not as usual: kana, or pinyin." } }, "required": ["language", "writes"], "additionalProperties": false },
-                        "with": { "type": "array", "maxItems": 60, "uniqueItems": true, "items": { "type": "string", "maxLength": 64 }, "description": "With sheet: which other actions go in the same export, of the same size and with her in the same place, so that a game can go from one to the other: names of ready ones (idle-smile, talk, blink...) and ids of the user's own of the same figure. All are written at this one's frame.fps. Replaces those there were." }
+                        "sheet": { "type": "boolean", "description": "It is exported as a sprite sheet: one PNG with all frames, 4096 a side at most, a JSON (Aseprite's fields, for Phaser and PixiJS too) and a Godot SpriteFrames. Otherwise as a PNG for each frame. A sheet wants few frames: 10 a second for one that is idle, 20 where she talks if they are not too many. Turned on without frame.fps, that is made as low as it takes; the answer says it, and drawn_at, how large each frame can be." },
+                        "lines": { "type": "object", "description": "Of dialogue only; what is left out stays. writes: what is exported. cues: for each line when the mouth has which shape (JSON as Rhubarb Lip Sync writes it), and 8 pictures of her for a game to change by it, without her other moves. sheet, frames: each line as an animation, with its cues too; 20 frames a second as usual, and long lines make small pictures on a sheet.", "properties": { "language": { "enum": ["ja", "zh", "en"] }, "writes": { "enum": ["cues", "sheet", "frames"] }, "readings": { "type": "object", "additionalProperties": { "type": "string" }, "description": "How a line, by its whole text, or a word is said where it is not as usual: kana, or pinyin. They are added to those there are; an empty one takes it away." } }, "additionalProperties": false },
+                        "with": { "type": "array", "maxItems": 60, "uniqueItems": true, "items": { "type": "string", "maxLength": 64 }, "description": "With sheet: which other actions go in the same export, of the same size and with her in the same place, so that a game can go from one to the other: names of ready ones (idle-smile, talk, blink...) and ids of the user's own of the same figure (get_project: can_go_with). All are written at this one's frame.fps. Replaces those there were." }
                       },
                       "additionalProperties": false
                     },
@@ -446,13 +448,13 @@
     {
       "name": "add_media",
       "title": "Put in a sound, a picture, a video or the words",
-      "description": "voice: the singing or talking alone, without instruments; the mouth goes by it. backing: the music with it; its beats are looked for, and given. These replace the one there, and set the film's length. picture: a picture or a video behind her, from at on, filling the frame; a video begins again when it is over, and its own sound is not used. words: what is sung or said, one line a phrase, or an LRC or SRT with times; needed for a good mouth, and seen as captions. Files are copied; the originals are not touched. In dialogue (action lines) voice is a file or a folder of them: each is a line, called as its file is, and one of a name there is takes that line's place; a .txt of the same name beside it is what is said in it. words is then a table, a row for each line: its name, a tab, what is said; or, with no names, as many rows as there are lines.",
+      "description": "voice: the singing or talking alone, without instruments; the mouth goes by it. backing: the music with it; its beats are looked for, and given. These replace the one there, and set the film's length. picture: a picture or a video behind her, from at on, filling the frame; a video begins again when it is over, and its own sound is not used. words: what is sung or said, one line a phrase, or an LRC or SRT with times; needed for a good mouth, and seen as captions. The words stay in the language they were put in with when they are mended. Files are copied; the originals are not touched. In dialogue (action lines) voice is a file or a folder of them: each is a line, called as its file is, and one of a name there is takes that line's place; a .txt of the same name beside it is what is said in it. words is then a table, a row for each line: its name, a tab, what is said; or, with no names, as many rows as there are lines.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "as": { "enum": ["voice", "backing", "picture", "words"] },
-          "path": { "type": "string", "description": "The file's whole path on this computer; in dialogue a folder's too. Sounds: wav, mp3, m4a, aac, flac, ogg, opus. Pictures: png, jpg, webp. Videos: mp4, mov, m4v, webm, mkv." },
-          "text": { "type": "string", "maxLength": 200000, "description": "words: the text; left out, the words stay and only language or readings change. In dialogue also with voice, of one file: what is said in it." },
+          "path": { "type": "string", "description": "The file's whole path on this computer; in dialogue a folder's too. Sounds: wav, mp3, m4a, aac, flac, ogg, opus. Pictures: png, jpg, webp. Videos: mp4, mov, m4v, webm, mkv. words: a text file instead of text: txt, lrc, srt, vtt, csv or tsv." },
+          "text": { "type": "string", "maxLength": 200000, "description": "words: the text; without it and path, the words stay and only language or readings change; an empty one takes them out. The readings there are stay. In dialogue also with voice, of one file: what is said in it." },
           "language": { "enum": ["ja", "zh", "en"], "description": "words: found out by the letters when left out." },
           "readings": {
             "type": "object",
@@ -539,7 +541,7 @@
       "name": "undo",
       "title": "Undo your last change",
       "description": "Undoes the last change that you made and that still stands, and only that; call it again for the one before. When the user has since changed the same, nothing is done.",
-      "inputSchema": { "type": "object", "properties": {"of": {"enum": ["film", "figure"], "description": "What you changed; the film when left out. A version of a figure that was saved is not taken back."}}, "additionalProperties": false },
+      "inputSchema": { "type": "object", "properties": {"of": {"enum": ["film", "figure"], "description": "What you changed; the film when left out. A version of a figure that was saved is not taken back."}, "again": {"type": "boolean", "description": "Does again what you undid last, as long as you have changed nothing since."}}, "additionalProperties": false },
       "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false }
     }
   ]

@@ -399,15 +399,17 @@ export class AgentFigure {
     }
   }
 
-  async undo(by: By): Promise<Done> {
+  /** Takes back the last change `by` made to her; `again`: does again what it took back last. */
+  async undo(by: By, again = false): Promise<Done> {
     await this.free(by)
     const { hands, out } = this.out()
-    const own = hands.log.own(by)
-    if (!own) throw new NotDone('cannot_do', 'There is no change of yours to her left to undo.')
+    const own = hands.log.own(by, again)
+    if (!own) throw new NotDone('cannot_do', again ? 'There is nothing you undid on her to do again, or you have changed something since.' : 'There is no change of yours to her left to undo.')
     refuseClash(out, own.clash)
-    hands.back(by, own.label, own.without)
+    if (again) hands.change(by, own.label, own.without)
+    else hands.back(by, own.label, own.without)
     own.taken()
-    return { data: { rev: revOf(hands), undone: own.label } }
+    return { data: { rev: revOf(hands), [again ? 'done_again' : 'undone']: own.label } }
   }
 }
 

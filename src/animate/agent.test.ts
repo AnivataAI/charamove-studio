@@ -26,6 +26,7 @@ async function studio(gestures: ['L' | 'R', string][] = []) {
     figures: async () => [{ key: 'mira', name: 'Mira', versions: ['p1', 'p2'] }],
     manifest: async () => ({ anime25dPlayback: { pixelCanvas: { width: 1000, height: 1200 }, layers: gestures.map(([side, gesture]) => ({ role: 'arm-variant', side, armVariant: { gesture } })) } }),
     readings: async (lines: string[]) => lines.map(() => 'ソラ'),
+    wordsIn: async (path: string) => { if (!path.endsWith('.lrc')) throw new Error('words-kind'); return '[00:01.00]空\n[00:03.00]' },
   } as unknown as StudioHost
   const bench = new Bench(host, () => {})
   let shows = 0
@@ -373,4 +374,89 @@ test('words are read in parts, and their language and readings are changed alone
   ;({ rev } = await did('add_media', { as: 'words', readings: { line: 'a', x: 'b' }, base_rev: rev }))
   ;({ rev } = await did('add_media', { as: 'words', readings: { x: '' }, language: 'ja', base_rev: rev }))
   assert.deepEqual([bench.film!.words!.text, bench.film!.words!.language, bench.film!.words!.readings], [text, 'ja', { line: 'a' }])
+})
+
+test('mended words keep how they are read and their language, and may come from a file', async () => {
+  const { bench, did, failed } = await studio()
+  let { rev } = await did('open_project', { new: 'a' })
+  ;({ rev } = await did('add_media', { as: 'words', text: '行く空', readings: { 行く: 'いく' }, base_rev: rev }))
+  ;({ rev } = await did('add_media', { as: 'words', text: '行く空と', readings: { 空: 'そら' }, base_rev: rev }))
+  assert.deepEqual(bench.film!.words, { text: '行く空と', language: bench.film!.words!.language, readings: { 行く: 'いく', 空: 'そら' } })
+  ;({ rev } = await did('add_media', { as: 'words', language: 'zh', base_rev: rev }))
+  const read = await did('add_media', { as: 'words', path: '/a/song.lrc', base_rev: rev })
+  assert.deepEqual([bench.film!.words!.text, read.words.lines[0].at, read.words.lines[0].until], ['[00:01.00]空\n[00:03.00]', 1, 3])
+  assert.equal((await did('get_project', { words_whole: true })).words.source_text, '[00:01.00]空\n[00:03.00]')
+  assert.match((await failed('add_media', { as: 'words', path: '/a/key.pem', base_rev: read.rev })).how, /txt, lrc/)
+  assert.match((await failed('add_media', { as: 'words', path: '/a/b.lrc', text: 'x', base_rev: read.rev })).how, /not both/)
+  assert.match((await failed('add_media', { as: 'words', path: '\\\\far\\b.lrc', base_rev: read.rev })).how, /this computer/)
+})
+
+test('it does again what it undid, until it changes something else', async () => {
+  const { bench, did, failed } = await studio()
+  let { rev } = await did('open_project', { new: 'a' })
+  const add = async (start: number) => { ({ rev } = await did('edit_timeline', { base_rev: rev, label: `${start}`, steps: [{ do: 'add', segment: { ...nod, start } }] })) }
+  const starts = () => bench.film!.segments.map(({ start }) => start).sort()
+  await add(1)
+  await add(4)
+  assert.equal((await failed('undo', { again: true })).code, 'cannot_do')
+  await did('undo')
+  await did('undo')
+  assert.deepEqual(starts(), [])
+  assert.deepEqual([(await did('undo', { again: true })).done_again, (await did('undo', { again: true })).done_again, starts()], ['1', '4', [1, 4]])
+  assert.equal((await failed('undo', { again: true })).code, 'cannot_do')
+  assert.deepEqual([(await did('undo')).undone, starts()], ['4', [1]])
+  ;({ rev } = await did('get_project'))
+  await add(6)
+  assert.equal((await failed('undo', { again: true })).code, 'cannot_do')
+  // What the user did meanwhile stays.
+  bench.perform([{ do: 'add', segment: { ...nod, row: 'her', part: 'head', start: 8 } }], 'add', { by: HAND })
+  await did('undo')
+  await did('undo', { again: true })
+  assert.deepEqual(starts(), [1, 6, 8])
+})
+
+test('what is left out of a step is as usual', async () => {
+  const { bench, did } = await studio()
+  let { rev } = await did('open_project', { new: 'a' })
+  const { amount: _, ...bare } = nod
+  const { usual } = await did('get_figure', { figure: 'mira' })
+  const shot = { do: 'add', segment: { row: 'camera', kind: 'close', start: 0, duration: 3, zoom: 2, x: 0.3 } }
+  ;({ rev } = await did('edit_timeline', { base_rev: rev, label: 'x', steps: [{ do: 'add', segment: bare }, shot] }))
+  const [one, other] = bench.film!.segments
+  assert.deepEqual([one.amount, usual.nod.amount, usual.head.fadeIn > 0], [0.45, 0.45, true])
+  // Another kind of shot is aimed anew.
+  await did('edit_timeline', { base_rev: rev, label: 'x', steps: [{ do: 'change', id: other.id, set: { kind: 'waist' } }] })
+  assert.deepEqual([bench.film!.segments[1].kind, bench.film!.segments[1].zoom, bench.film!.segments[1].x], ['waist', undefined, undefined])
+})
+
+test('an action keeps her shape at another width, and few enough frames for a sheet', async () => {
+  const { bench, did } = await studio()
+  let { rev } = await did('open_project', { new: 'Talk', action: 'talk', figure: 'mira' })
+  const set = async (what: object, more = {}) => did('edit_timeline', { base_rev: rev, label: 'x', steps: [{ do: 'film', set: what }], ...more })
+  ;({ rev } = await set({ frame: { width: 500 } }))
+  assert.deepEqual([bench.film!.frame.width, bench.film!.frame.height], [500, 600])
+  assert.equal((await set({ action: { sheet: true } }, { dry_run: true })).film.frame.fps < 30, true)
+  assert.equal(bench.film!.frame.fps, 30)
+  const sheet = await set({ action: { sheet: true } })
+  rev = sheet.rev
+  assert.ok(bench.film!.frame.fps < 30 && sheet.film.drawn_at.width <= 500)
+  assert.deepEqual((await did('get_project')).project.can_go_with, [])
+  await set({ action: { sheet: false } })
+  assert.equal(bench.film!.frame.fps, 30)
+})
+
+test('it is told how loud a sound is, and where something is said', async () => {
+  const { bench, did } = await studio()
+  await did('open_project', { new: 'a' })
+  bench.perform([{ do: 'media', id: 'm1', media: { name: 'v.wav', hash: 'v', kind: 'sound', seconds: 4 } as never }, { do: 'add', segment: { row: 'sound', kind: 'voice', media: 'm1', start: 1, duration: 4 } }], 'x')
+  const samples = new Float32Array(4000).fill(0.8, 2000)
+  bench.sounds.set('m1', { sampleRate: 1000, length: 4000, numberOfChannels: 1, getChannelData: () => samples } as never)
+  ;(bench as any).hearing.hear = async () => ({ mouth: [], lines: [], phrases: [{ start: 3, end: 5, loud: -12.34 }] })
+  ;(bench as any).loadMedia = async () => {}
+  const { sounds } = await did('get_project', { sounds: true, from: 2, to: 4 })
+  assert.deepEqual([sounds[0].said, sounds[0].levels_from, sounds[0].levels.length, sounds[0].levels[0], sounds[0].levels.at(-1)], [[{ start: 3, end: 5, db: -12.3 }], 2, 20, 0, 1])
+  assert.equal((await did('get_project')).sounds, undefined)
+  const { id } = bench.film!.segments[0]
+  const { rev } = await did('get_project')
+  assert.match(JSON.stringify((await did('edit_timeline', { base_rev: rev, label: 'x', steps: [{ do: 'change', id, set: { duration: 6 } }] })).notes), /goes on 2 s after its sound is over/)
 })

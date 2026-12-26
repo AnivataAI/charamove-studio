@@ -409,6 +409,12 @@ async fn voices(films: SharedFilms<'_>, paths: Vec<PathBuf>) -> Result<Vec<anima
     with_films(films.inner(), move |_| animations::voices(&paths)).await
 }
 
+/// The text file at `path`, as it is: the page knows what letters it is in.
+#[tauri::command]
+async fn words_in(films: SharedFilms<'_>, path: PathBuf) -> Result<Response, String> {
+    Ok(Response::new(with_films(films.inner(), move |_| animations::words_in(&path)).await?))
+}
+
 #[tauri::command]
 async fn media_bytes(films: SharedFilms<'_>, hash: String, ext: String) -> Result<Response, String> {
     Ok(Response::new(with_films(films.inner(), move |films| films.media(&hash, &ext)).await?))
@@ -582,6 +588,7 @@ pub fn run() {
             write_film,
             import_media,
             voices,
+            words_in,
             media_bytes,
             media_part,
             begin_file,

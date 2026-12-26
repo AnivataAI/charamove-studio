@@ -15,6 +15,8 @@ interface Made {
   touched: string[]
   /** It is an AI taking back a change of its own. */
   back: boolean
+  /** It is an AI doing again what it took back. */
+  again?: true
 }
 
 /** One that another has changed: the piece, or what of the draft is of no piece (`draft.joints elbowL`: one joint). */
@@ -158,15 +160,15 @@ export class FigureLog {
     return (touched ? touched.filter(id => others.has(id)) : [...others]).map(id => this.lastOn(id))
   }
 
-  /** The last change `by` made that still stands (the user may have stepped back over it), and the draft without it; `clash` when another has changed the same since. */
-  own(by: By): { label: string, clash: Clash[], without: (draft: Draft) => Draft, taken: () => void } | null {
+  /** The last change `by` made that still stands (the user may have stepped back over it), and the draft without it; `clash` when another has changed the same since. `again`: of the last it took back instead, as long as it has changed nothing after that. */
+  own(by: By, again = false): { label: string, clash: Clash[], without: (draft: Draft) => Draft, taken: () => void } | null {
     // Under another name than before the change and after it, it is the user who gave it that: it stands. Under the one from before, they stepped back.
     const renamed = ({ before, after }: Made, id: string) => {
       const name = renamedTo(after.added, this.draft!.added, id)
       return name !== null && !before.added?.some(({ target }) => target === name)
     }
-    const made = this.made.findLast(made => same(made.by, by) && !made.back && !this.taken.has(made.rev) && !made.touched.every(id => alike(under(this.draft!, id), under(made.before, id)) && !renamed(made, id)))
-    if (!made) return null
+    const made = this.made.findLast(made => same(made.by, by) && (again ? !made.again : !made.back) && !this.taken.has(made.rev) && !made.touched.every(id => alike(under(this.draft!, id), under(made.before, id)) && !renamed(made, id)))
+    if (!made || (again && !made.back)) return null
     const now = this.draft!
     const since = touchedBetween(made.after, now)
     // A picture drawn over a layer goes by the layer as it was then: with what was split off it put back, it would be lost.
@@ -218,7 +220,10 @@ export class FigureLog {
         for (const of of NAMED) if (back[of] && Object.keys(back[of]!).length === 0) back[of] = undefined
         return back
       },
-      taken: () => { this.taken.add(made.rev) },
+      taken: () => {
+        this.taken.add(made.rev)
+        if (again) this.made.at(-1)!.again = true
+      },
     }
   }
 
