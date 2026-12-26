@@ -11,7 +11,7 @@ import { laidOn } from './captions.ts'
 import { highAt, placeOf, viewAt } from './camera.ts'
 import { captionsWrong, cutOff, endsAt, faceSeen, jumps, mouthAgainst, letteringOver, offBeat, seam, shotsWrong, SIDE, stiff, unlike } from './checking.ts'
 import type { Who } from './cast.ts'
-import { everyone, filmOf, idOf, seenOf, showsOf } from './cast.ts'
+import { everyone, filmOf, idOf, seenOf, showsOf, standing } from './cast.ts'
 import { compose, onStage } from './compose.ts'
 import { drawLettering, letteringFor } from './lettering.ts'
 import { framesOf } from './exportFrames.ts'
@@ -146,7 +146,9 @@ export class Looker {
     if (tries?.some(({ id }) => id !== film.id)) throw new Error('film-changed')
     const backdrops = new Backdrops(bench.pictures, bench.videos, (media, moving) => bench.lose(film, media, moving))
     try {
-      const region = regionOf(filmOf(film, who), view, run && one(run, who))
+      // They may stand elsewhere at another of the times: each picture is of where they are then, on as much room as the first.
+      const regionAt = (film: Film, time: number) => regionOf(standing(filmOf(film, who), time), view, run && one(run, who))
+      const region = regionAt(film, times[0])
       const aspect = region.width / region.height
       // One after another in time: to go back she would have to be moved up to there again. The moments of a try stand side by side.
       const films = tries ?? [film]
@@ -162,7 +164,7 @@ export class Looker {
       const context = sheet.getContext('2d', { alpha: false })!
       context.fillStyle = '#17181b'
       context.fillRect(0, 0, sheet.width, sheet.height)
-      const scale = Math.min(2, width / region.width)
+      const scale = Math.min(2, Math.max(...times.map(time => width / regionAt(film, time).width)))
       const whole = document.createElement('canvas')
       whole.width = Math.max(1, Math.round(film.frame.width * scale))
       whole.height = Math.max(1, Math.round(film.frame.height * scale))
@@ -188,12 +190,16 @@ export class Looker {
         await backdrops.ready(seen, time).catch(error => { throw bench.film?.id === film.id ? error : new Error('film-changed') })
         compose(into, seen, time, run, backdrops)
         const [x, y] = [index % across * (width + GAP), Math.floor(index / across) * (height + strip + GAP)]
+        const region = regionAt(wanted, time)
+        const near = Math.min(width / region.width, height / region.height)
+        const [w, h] = [region.width * near, region.height * near]
+        const [left, top] = [x + (width - w) / 2, y + (height - h) / 2]
         if (film.action) {
           // On nothing, dark hair and light would be lost against the sheet.
           context.fillStyle = '#84868c'
           context.fillRect(x, y, width, height)
         }
-        context.drawImage(whole, region.x * scale, region.y * scale, region.width * scale, region.height * scale, x, y, width, height)
+        context.drawImage(whole, region.x * scale, region.y * scale, region.width * scale, region.height * scale, left, top, w, h)
         // The corner its mark is in is not in a part of the frame: that part has it too.
         const signer = run && one(run, who)
         if (view !== 'whole' && signer?.sign) {
@@ -203,7 +209,7 @@ export class Looker {
           context.drawImage(part.canvas, x, y)
         }
         if (framed) {
-          const put = (px: number, py: number): [number, number] => [x + (px - region.x) * width / region.width, y + (py - region.y) * height / region.height]
+          const put = (px: number, py: number): [number, number] => [left + (px - region.x) * near, top + (py - region.y) * near]
           drawFrame(context, put(framed.x, framed.y), put(framed.x + framed.width, framed.y + framed.height))
         }
         const told = toldOf(film, bench.sounds, time, who)
@@ -251,10 +257,11 @@ export class Looker {
         if (bench.film?.id !== film.id) throw new Error('film-changed')
       }
       // The sides of her picture that are in the frame, looked at while a hand is up.
-      const place = placeOf(film, run.size)
+      const placeAt = (time: number) => placeOf(standing(film, time), run.size)
+      const places = [placeAt(from), ...showsOf(whole, who).filter(({ start }) => start > from && start < to).map(({ start }) => placeAt(start))]
       const wide = Math.max(2, Math.ceil(SIDE * run.canvas.width))
       const strip = new OffscreenCanvas(wide, run.canvas.height).getContext('2d', { willReadFrequently: true })!
-      const ends = (side: 'left' | 'right', view = { y: 0, height: film.frame.height }) => {
+      const ends = (side: 'left' | 'right', place = places[0], view = { y: 0, height: film.frame.height }) => {
         const { width, height } = run.canvas
         strip.clearRect(0, 0, wide, height)
         strip.drawImage(run.canvas, side === 'left' ? 0 : width - wide, 0, wide, height, 0, 0, wide, height)
@@ -263,7 +270,7 @@ export class Looker {
         return found.fill(0, 0, Math.max(0, Math.ceil((view.y - place.y) / place.height * height))).fill(0, Math.max(0, Math.floor((view.y + view.height - place.y) / place.height * height)))
       }
       const raised = film.segments.filter(({ part }) => part === 'gesture')
-      const shown = raised.length === 0 ? [] : [...(place.x + SIDE * place.width > 0 ? ['left' as const] : []), ...(place.x + (1 - SIDE) * place.width < film.frame.width ? ['right' as const] : [])]
+      const shown = raised.length === 0 ? [] : [...(places.some(place => place.x + SIDE * place.width > 0) ? ['left' as const] : []), ...(places.some(place => place.x + (1 - SIDE) * place.width < film.frame.width) ? ['right' as const] : [])]
       const still: Record<'left' | 'right', Uint8Array> = { left: new Uint8Array(run.canvas.height), right: new Uint8Array(run.canvas.height) }
       if (shown.length > 0) {
         run.setFilm({ ...film, segments: [] })
@@ -281,9 +288,10 @@ export class Looker {
         const up = index % 3 === 0 && raised.some(segment => time >= segment.start && (segment.then === 'hold' || time < endOf(segment) + 0.5))
         if (!up) continue
         const view = viewAt(film, time, run)
+        const place = placeAt(time)
         for (const side of shown) {
           const edge = place.x + (side === 'left' ? 0 : place.width)
-          if (edge > view.x && edge < view.x + view.width) cut.push({ time, side, ends: ends(side, view) })
+          if (edge > view.x && edge < view.x + view.width) cut.push({ time, side, ends: ends(side, place, view) })
         }
       }
       // Another's voice is no fault of one who only listens to it.

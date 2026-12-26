@@ -34,7 +34,7 @@ export function usual(part: Part, kind: string, start: number): Asked {
 
 /** The same of every part, and of the kinds that are otherwise, in seconds and shares; and how long each takes to come and to go. */
 export const usuals = () => ({
-  ...Object.fromEntries((Object.keys(USUAL) as Part[]).filter(part => part !== 'performance').map(part => [part, { ...USUAL[part], fadeIn: FADES[part][0], fadeOut: FADES[part][1] }])),
+  ...Object.fromEntries((Object.keys(USUAL) as Part[]).filter(part => part !== 'performance').map(part => [part, { ...USUAL[part], ...(part === 'light' ? {} : { fadeIn: FADES[part][0], fadeOut: FADES[part][1] }) }])),
   ...OWN,
 })
 

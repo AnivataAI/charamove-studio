@@ -52,7 +52,7 @@ import { actionAt } from './adding.ts'
 import { Backdrops } from './backdrops.ts'
 import { Video } from './video.ts'
 import { calmed, framingsOf, shotsOf } from './camera.ts'
-import { everyone, filmOf, lined, otherOf, placed } from './cast.ts'
+import { everyone, filmOf, lined, otherOf, placed, showsOf } from './cast.ts'
 import { onStage } from './compose.ts'
 import { draftShots, shotsAmong } from './shots.ts'
 import { linesOf, timedOf } from './speech.ts'
@@ -711,7 +711,8 @@ export class Bench {
     if (who !== undefined) {
       this.lost.delete(figure.package)
       const had = this.film && otherOf(this.film, who)
-      this.perform([{ do: 'cast', who, set: { figure, ...(had && had.figure.key !== figure.key ? { stand: { ...stand, x: had.stand.x } } : {}) } }], 'figure', { ...more, said: true })
+      const other = had && had.figure.key !== figure.key ? had : null
+      this.perform([{ do: 'cast', who, set: { figure, ...(other ? { stand: { ...stand, x: other.stand.x } } : {}) } }, ...(other ? this.visitsFrom(who, other.stand, stand) : [])], 'figure', { ...more, said: true })
       return this.loaded()
     }
     this.failed = null
@@ -722,9 +723,15 @@ export class Bench {
     // An action's frame is her canvas's shape, which another version of her may have otherwise.
     const reshaped = film?.action && (other || (was && was.width * canvas.height !== was.height * canvas.width))
     const frame = reshaped ? { frame: { ...film.frame, ...frameOf(canvas, film.frame.width) } } : {}
-    this.perform([{ do: 'film', set: { figure, ...(other ? { stand: film?.action ? WHOLE : film?.others ? { ...stand, x: film.stand.x } : stand } : {}), ...frame } }], 'figure', { ...more, said: true })
+    this.perform([{ do: 'film', set: { figure, ...(other ? { stand: film?.action ? WHOLE : film?.others ? { ...stand, x: film.stand.x } : stand } : {}), ...frame } }, ...(other && film?.figure ? this.visitsFrom(undefined, film.stand, stand) : [])], 'figure', { ...more, said: true })
     void this.loadFigure()
     await this.loaded()
+  }
+
+  /** Another figure in `who`'s place is not as high or as low in its picture: where they stand each time goes from `had`, how that one stood, to `now`. */
+  private visitsFrom(who: Who, had: Film['stand'], now: Film['stand']): Step[] {
+    const fine = (value: number, least: number, most: number) => Math.round(Math.max(least, Math.min(most, value)) * 1000) / 1000
+    return showsOf(this.film!, who).flatMap(({ id, stand }): Step[] => (stand ? [{ do: 'change', id, set: { stand: { x: stand.x, y: fine(stand.y + now.y - had.y, 0, 3), size: fine(stand.size * now.size / had.size, 0.1, 5) } } }] : []))
   }
 
   /** The beats of `sound`; null where there are none to be sure of. */

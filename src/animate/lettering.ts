@@ -4,6 +4,7 @@
 
 import type { Context } from './backdrops.ts'
 import type { Film, Lettering, Segment } from './document.ts'
+import { standsMost } from './cast.ts'
 import { endOf } from './document.ts'
 import { pulseOf } from './pulse.ts'
 
@@ -229,7 +230,8 @@ const [COMING, GOING] = [0.3, 0.2]
 
 function planned(film: Film, J: Engine): Plan {
   const { lettering, frame } = film
-  const looks = JSON.stringify([lettering, frame.width, frame.height, frame.fps, film.seconds, film.words?.language, lettering!.place !== 'behind' && film.stand])
+  const stand = standsMost(film)
+  const looks = JSON.stringify([lettering, frame.width, frame.height, frame.fps, film.seconds, film.words?.language, lettering!.place !== 'behind' && stand])
   const same = made.find(each => each.segments === film.segments && each.media === film.media && each.looks === looks)
   if (same) {
     if (made[0] !== same) made = [same, ...made.filter(each => each !== same)]
@@ -238,9 +240,9 @@ function planned(film: Film, J: Engine): Plan {
   const { lines, of } = linesFor(film)
   const beats = pulseOf(film)?.beats ?? []
   const [width, height] = designed(frame)
-  beside = lettering!.place === 'sides' ? roomBeside(film, [width, height]) : null
+  beside = lettering!.place === 'sides' ? roomBeside({ ...film, stand }, [width, height]) : null
   // Before her the letters keep under her face, laid out for a frame that is only so high.
-  const y = lettering!.place === 'front' ? underFace(film.stand, [width, height]) : 0
+  const y = lettering!.place === 'front' ? underFace(stand, [width, height]) : 0
   const key = JSON.stringify([lines, of.map(segment => segment && [segment.id, segment.take, segment.layout]), beats, beside, y])
   const plan = made.find(each => each.looks === looks && each.key === key)?.plan ?? under(asOneself(J, projectOf(film, lettering!, lines, of, J, [width, height - y]), of, project => J.plan(project, beats.length > 1 ? { beats, duration: film.seconds } : null)), y)
   read(plan)

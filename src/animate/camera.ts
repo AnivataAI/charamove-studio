@@ -7,7 +7,7 @@
 import type { Who } from './cast.ts'
 import type { Asked } from './commands.ts'
 import type { Film, Move, Segment } from './document.ts'
-import { filmOf, wholeFilm } from './cast.ts'
+import { filmOf, standing, wholeFilm } from './cast.ts'
 import { endOf, FRAMINGS } from './document.ts'
 import { momentOf } from './sample.ts'
 
@@ -39,12 +39,16 @@ const ASIDE = 0.4
 /** Not there yet: nothing to be near to. */
 const NO_ONE: Drawn = { size: { width: 1, height: 1 }, face: null }
 type Stage = Pick<Film, 'frame' | 'stand'>
-/** The film and the figure that a shot goes by: whom it is near to, whoever's view of the film this is. */
-function whom<T extends Stage>(film: T, her: Drawn, { who }: { who?: string }): [T, Drawn] {
+/**
+ * The film and the figure that a shot goes by: whom it is near to, whoever's view of the film this is, and where they
+ * stand as it begins. It stays there: put elsewhere before it is over, they go out of it.
+ */
+function whom<T extends Stage>(film: T, her: Drawn, { who, start }: { who?: string, start?: number }): [T, Drawn] {
+  const there = (film: Film) => (start === undefined || !film.segments ? film : standing(film, start)) as unknown as T
   const { others } = wholeFilm(film as unknown as Film)
-  if (!others) return [film, her]
+  if (!others) return [there(film as unknown as Film), her]
   const one = others.some(({ id }) => id === who) ? who : undefined
-  return [filmOf(film as unknown as Film, one) as unknown as T, her.cast?.get(one) ?? NO_ONE]
+  return [there(filmOf(film as unknown as Film, one)), her.cast?.get(one) ?? NO_ONE]
 }
 
 /** Where she stands in the frame, in its pixels. */
@@ -140,7 +144,7 @@ export function framingsOf(film: Pick<Film, 'frame' | 'stand'>, her: Drawn): Par
   }))
 }
 
-type Aim = Pick<Segment, 'kind' | 'zoom' | 'x' | 'y' | 'who'>
+type Aim = Pick<Segment, 'kind' | 'zoom' | 'x' | 'y' | 'who'> & { start?: number }
 
 /** What a shot is of before it is moved aside, and how near. */
 function plainly(film: Pick<Film, 'frame' | 'stand'>, face: Box | null, { kind, zoom: own = 1 }: Aim): { zoom: number, at: { x: number, y: number } } {
@@ -210,10 +214,10 @@ const GLIMPSE = 0.5
 /** Her moves, with the sways in a near one of `shots` so much less that the farthest of them does not swing her across it; what was farther than another still is. */
 export function calmed<T extends Asked>(hers: readonly T[], film: Film, her: Drawn, shots: readonly Asked[]): T[] {
   const [left, right] = her.leans?.bodyLean ?? [{ x: 0 }, { x: 0 }]
-  const swing = (Math.abs(left.x) + Math.abs(right.x)) * film.stand.size * film.frame.height / her.size.height
   const farthest = Math.max(...hers.map(({ kind, amount = 0 }) => (kind === 'sway' ? amount : 0)))
   const until = ({ start, duration }: Asked) => start + duration
   return hers.map((each) => {
+    const swing = (Math.abs(left.x) + Math.abs(right.x)) * standing(film, each.start).stand.size * film.frame.height / her.size.height
     if (each.kind !== 'sway' || swing === 0) return each
     const seen = shots.filter(shot => Math.min(until(each), until(shot)) - Math.max(each.start, shot.start) > GLIMPSE)
     const zoom = Math.max(1, ...seen.flatMap(shot => [0, 1].map(share => film.frame.width / moved(film, her, shot as Segment, share).width)))
@@ -315,20 +319,24 @@ export function shotAt(film: Pick<Film, 'segments' | 'seconds'>, time: number): 
 
 /** What to set of the halves of a shot cut in two, `share` of it over: what was seen there still is, and the second does not come over again. */
 export function halvesOf(film: Pick<Film, 'frame' | 'stand'>, her: Drawn, shot: Segment, share: number): [Partial<Segment>, Partial<Segment>] {
+  const [then] = whom(film, her, { ...shot, start: shot.start + share * shot.duration })
   ;[film, her] = whom(film, her, shot)
   const { move, amount } = shot
-  if (!move || amount === 0) return [{}, { fadeIn: undefined }]
+  // Whom it is of may stand elsewhere as the second begins: that one is aimed by where they are then.
+  const elsewhere = then.stand !== film.stand
+  const aimed = (box: Box) => aimAt(elsewhere ? then : film, her, shot.kind, box)
+  if (!move || amount === 0) return [{}, { ...(elsewhere ? aimed(aimOf(film, her, shot)) : {}), fadeIn: undefined }]
   const gone = soft(share, shot.ease)
-  const at = (gone: number) => aimAt(film, her, shot.kind, movedBy(film, her, shot, gone))
+  const now = movedBy(film, her, shot, gone)
   const fine = (value: number) => Math.round(value * 1e5) / 1e5
   if (ASIDES[move]) {
     // The second goes from where it is then to where it went.
-    const [then, end] = [movedBy(film, her, shot, gone), movedBy(film, her, shot, 1)]
-    const left = ASIDES[move]![0] ? Math.abs(middle(end).x - middle(then).x) / end.width : Math.abs(middle(end).y - middle(then).y) / end.height
-    return [{ amount: fine(amount * gone) }, { ...at(gone), amount: fine(Math.min(1, left / ASIDE)), fadeIn: undefined }]
+    const end = movedBy(film, her, shot, 1)
+    const left = ASIDES[move]![0] ? Math.abs(middle(end).x - middle(now).x) / end.width : Math.abs(middle(end).y - middle(now).y) / end.height
+    return [{ amount: fine(amount * gone) }, { ...aimed(now), amount: fine(Math.min(1, left / ASIDE)), fadeIn: undefined }]
   }
   const far = (part: number) => fine(((1 + IN * amount) ** part - 1) / IN)
-  return [{ ...(move === 'out' ? at(gone) : {}), amount: far(gone) }, { ...(move === 'in' ? at(gone) : {}), amount: far(1 - gone), fadeIn: undefined }]
+  return [{ ...(move === 'out' ? aimAt(film, her, shot.kind, now) : {}), amount: far(gone) }, { ...(move === 'in' ? aimed(now) : elsewhere ? aimed(aimOf(film, her, shot)) : {}), amount: far(1 - gone), fadeIn: undefined }]
 }
 
 /** How long a shot takes to come over from what was seen before: 0 for a cut. */
@@ -359,14 +367,14 @@ export function nearestIn(film: Film, time: number, her: Drawn): number {
   if (!shot) return 1
   // Going after her moves it, and makes it no nearer.
   const seen = [moved(film, her, shot, 0), moved(film, her, shot, 1), ...(comingOf(shot) > 0 ? [beforeIt(film, her, shot, moved)] : [])]
-  const place = placeOf(film, her.size)
+  const place = placeOf(standing(film, time), her.size)
   const [aside, over] = [place.width * BEYOND, place.height * BEYOND]
   const hers = seen.filter(box => box.x < place.x + place.width + aside && box.x + box.width > place.x - aside && box.y < place.y + place.height + over && box.y + box.height > place.y - over)
   return film.frame.width / Math.min(film.frame.width, ...hers.map(({ width }) => width))
 }
 
 /** How high (px) she is drawn at `time` for a frame `height` pixels high. */
-export const highAt = (film: Film, time: number, her: Drawn, height: number) => film.stand.size * height * nearestIn(film, time, her)
+export const highAt = (film: Film, time: number, her: Drawn, height: number) => standing(film, time).stand.size * height * nearestIn(film, time, her)
 
 /** How many times larger than she was drawn she is seen in `shot`, exported: well over 1 she is soft. */
 export function enlarged(film: Film, shot: Segment, her: Drawn): number {

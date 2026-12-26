@@ -10,7 +10,7 @@ import type { BeatFix } from './pulse'
 import type { Ease, Film, Part, Segment, Side } from './document'
 import type { Lack } from './figureRun'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { Button, Field, IconButton, NumberInput, Segments, Slider } from '../controls'
+import { Button, Field, IconButton, Link, NumberInput, Segments, Slider } from '../controls'
 import { copy } from '../copy'
 import { Icon } from '../Icon'
 import { canGesture, handFor, LIGHTS } from '../looking'
@@ -273,8 +273,8 @@ function Chosen({ bench, state, film, segment, act, onChoose, onError }: { bench
         {state.her?.without.includes(part) && <p className="hint">{words.characterCannot(state.her.without)}</p>}
         {part === 'gesture' && gestures && <Segments name={words.side} value={segment.side ?? 'both'} choices={(['L', 'R', 'both'] as const).map(side => ({ value: side, name: words.sides[side], disabled: !canGesture(gestures, kind as never, side) }))} onPick={side => set({ side }, 'side')} />}
         {swings(kind) && <Slider name={words.times} value={segment.repeat ?? 1} min={1} max={12} onChange={repeat => set({ repeat }, 'repeat')} />}
-        {/* A drawn arm is raised in the player's own time (ARM_TIME). */}
-        {moves && !swings(kind) && part !== 'gesture' && (
+        {/* A drawn arm is raised in the player's own time (ARM_TIME), and a light comes in it. */}
+        {moves && !swings(kind) && part !== 'gesture' && part !== 'light' && (
           <>
             <Field name={words.ease}>
               <Segments<Ease | 'own'> name={words.ease} value={segment.curve ? 'own' : segment.ease ?? 'soft'} choices={(['soft', 'crisp', 'even'] as const).map(ease => ({ value: ease, name: words.eases[ease] }))} onPick={ease => set({ ease: ease as Ease }, 'ease')} />
@@ -307,6 +307,7 @@ function Chosen({ bench, state, film, segment, act, onChoose, onError }: { bench
             <Seconds name={words.fadeOut} value={out} min={0} max={10} onChange={fadeOut => set({ fadeOut }, 'fadeOut')} />
           </div>
         )}
+        {row === 'show' && <Place film={film} visit={segment} onChange={set} onAll={stand => act([{ do: 'film', set: { stand } }], 'film', 'film stand')} />}
         {kind === 'backing' && <BeatSettings bench={bench} state={state} film={film} media={segment.media!} onError={onError} />}
       </>
     )
@@ -364,6 +365,28 @@ function BeatSettings({ bench, state, film, media, onError }: { bench: Bench, st
   )
 }
 
+/** Where one stands: how large, how far across and how high. */
+function Standing({ stand, onChange }: { stand: Film['stand'], onChange: (stand: Film['stand'], name: string) => void }) {
+  const share = (value: number) => Math.round(value * 100)
+  return (
+    <>
+      <Slider name={words.large} value={share(stand.size)} min={30} max={300} onChange={value => onChange({ ...stand, size: value / 100 }, 'size')} />
+      <Slider name={words.across} value={share(stand.x)} min={-20} max={120} onChange={value => onChange({ ...stand, x: value / 100 }, 'x')} />
+      <Slider name={words.high} value={share(stand.y)} min={50} max={250} onChange={value => onChange({ ...stand, y: value / 100 }, 'y')} />
+    </>
+  )
+}
+
+/** Where one stands for one time they are seen; seen all along, it is where they stand in the film. */
+function Place({ film, visit, onChange, onAll }: { film: Film, visit: Segment, onChange: (change: Partial<Segment>, key: string) => void, onAll: (stand: Film['stand']) => void }) {
+  const along = isAlong(film, visit)
+  return (
+    <Field name={words.stands} icon="place" aside={visit.stand && <Link onClick={() => onChange({ stand: undefined }, 'stand')}>{words.standsUsual}</Link>}>
+      <Standing stand={visit.stand ?? film.stand} onChange={(stand, name) => (along ? onAll(stand) : onChange({ stand }, name))} />
+    </Field>
+  )
+}
+
 /** The film's picture: its size, its ground, where she stands and when her mouth moves. */
 function Picture({ bench, film, act }: { bench: Bench, film: Film, act: Act }) {
   const { frame, stand } = film
@@ -392,9 +415,7 @@ function Picture({ bench, film, act }: { bench: Bench, film: Film, act: Act }) {
         <label className="ground" style={{ background: frame.background }}><input type="color" aria-label={words.colour} value={frame.background} onChange={event => set({ frame: { ...frame, background: event.target.value } }, 'colour')} /></label>
       </Field>
       <Field name={words.stands} icon="place" aside={order.length > 1 ? callOf(wholeFilm(film), who) : undefined}>
-        <Slider name={words.large} value={share(stand.size)} min={30} max={300} onChange={value => set({ stand: { ...stand, size: value / 100 } }, 'size')} />
-        <Slider name={words.across} value={share(stand.x)} min={-20} max={120} onChange={value => set({ stand: { ...stand, x: value / 100 } }, 'x')} />
-        <Slider name={words.high} value={share(stand.y)} min={50} max={250} onChange={value => set({ stand: { ...stand, y: value / 100 } }, 'y')} />
+        <Standing stand={stand} onChange={(stand, name) => set({ stand }, name)} />
         {order.length > 1 && (
           <div className="pair">
             <Button wide disabled={at === 0} onClick={() => step(-1)}>{words.backward}</Button>

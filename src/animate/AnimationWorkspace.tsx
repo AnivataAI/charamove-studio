@@ -49,7 +49,7 @@ import { BLANK, IDLE } from './readyActions'
 import { shotAt } from './camera'
 import { kindsOf } from './CameraPanel'
 import { barred, shiftOf } from './room'
-import { callOf, everyone, filmOf, idOf, isAlong, lined, showsOf, visitAt, whoOf } from './cast'
+import { callOf, everyone, filmOf, idOf, isAlong, lined, showsOf, standing, visitAt, whoOf } from './cast'
 import type { Who } from './cast'
 import type { Step } from './commands'
 import { done } from './commands'
@@ -534,8 +534,9 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
       setPicks(ids)
     }),
   })))
-  const showAll = (who: Who) => {
-    act(() => bench.perform(showsOf(film!, who).map(({ id }) => ({ do: 'remove', id })), 'change'))
+  const showAll = ({ who, stand }: Segment) => {
+    // They stay where they stand this time.
+    act(() => bench.perform([...showsOf(film!, who).map(({ id }): Step => ({ do: 'remove', id })), ...(stand ? [who === undefined ? { do: 'film' as const, set: { stand } } : { do: 'cast' as const, who, set: { stand } }] : [])], 'change'))
     setChosen(null)
   }
   /** What a right click on the timeline offers. */
@@ -561,7 +562,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
         !isLineOf(segment) && { name: words.split, command: 'split', disabled: !state.playing && !canSplit(segment), run: () => split(segment) },
         segment.source === 'auto' && !film.action && ['camera', 'her', 'mouth', 'caption'].includes(segment.row) && { name: locked ? words.unlock : words.lock, run: () => act(() => bench.perform([{ do: 'change', id: segment.id, set: { locked: !locked } }], 'lock')) },
         ...(segment.row === 'her' || segment.row === 'mouth' ? toOther([segment]) : []),
-        segment.row === 'show' && { name: words.showAll, disabled: along, run: () => showAll(segment.who) },
+        segment.row === 'show' && { name: words.showAll, disabled: along, run: () => showAll(segment) },
         { name: words.remove, command: 'remove', disabled: along, run: () => drop(segment) },
       ]
     }
@@ -573,7 +574,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
     }
     return [
       ...(row === 'camera' && state.her
-        ? kindsOf(film, state.her.run).map(kind => ({
+        ? kindsOf(standing(film, time), state.her.run).map(kind => ({
             name: copy.setTo(words.shotHere, words.framings[kind]),
             run: from(() => act(() => {
               const steps = shotHere(film, kind, time, who)

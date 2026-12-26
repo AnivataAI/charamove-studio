@@ -12,7 +12,7 @@ import { Button, Field, Segments, Slider } from '../controls'
 import { Drawing } from '../Icon'
 import { seenAt } from './adding'
 import { aimedBy, aimOf, enlarged, framingsOf, nearestFor, shotAt, shotsOf, SOFT } from './camera'
-import { callOf, everyone, filmOf, idOf, wholeFilm, whoOf } from './cast'
+import { callOf, everyone, filmOf, idOf, standing, wholeFilm, whoOf } from './cast'
 import { clock, words } from './copy'
 import { FRAMINGS, MOVES } from './document'
 import { MoveIcon } from './MoveIcon'
@@ -120,7 +120,7 @@ export function ShotFraming({ state, film, shot, onChange }: { state: BenchState
           <Segments name={words.shotOf} value={idOf(shot.who)} choices={all.map(who => ({ value: idOf(who), name: callOf(wholeFilm(film), who) }))} onPick={id => onChange({ who: whoOf(id), zoom: undefined, x: undefined, y: undefined }, 'who')} />
         </Field>
       )}
-      <Picks name={words.what} kinds={kindsOf(filmOf(film, shot.who), her?.cast?.get(shot.who) ?? her, shot.kind)} names={words.framings} value={shot.kind as Framing} onPick={kind => onChange({ kind, zoom: undefined, x: undefined, y: undefined }, 'kind')} />
+      <Picks name={words.what} kinds={kindsOf(standing(filmOf(film, shot.who), shot.start), her?.cast?.get(shot.who) ?? her, shot.kind)} names={words.framings} value={shot.kind as Framing} onPick={kind => onChange({ kind, zoom: undefined, x: undefined, y: undefined }, 'kind')} />
       {her && seen && at && (
         <Field name={words.aim} aside={slides ? words.aimHow : words.nearHow}>
           <Slider name={words.near} value={Math.round(zoom * 100)} min={100} max={Math.round(nearestFor(film, her, shot) * 100)} onChange={value => aim({ zoom: value / 100 }, 'zoom')} />
