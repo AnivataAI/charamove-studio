@@ -235,7 +235,7 @@ button:is([aria-expanded="true"], [data-told]) > .tip { display: none; }
 .sheet::-webkit-scrollbar-track { margin-block: 20px; }
 textarea::-webkit-scrollbar-track { margin-block: 6px; }
 
-/* A right click's menu, and under a button with three dots (Menu.tsx) */
+/* A right click's menu, and under a button (Menu.tsx) */
 .menu-over { position: fixed; inset: 0; z-index: 20; }
 .menu { position: absolute; display: flex; flex-direction: column; min-width: 176px; max-width: 320px; max-height: calc(100vh - 16px); padding: 6px; border-radius: 14px; overflow: auto; outline: none; }
 .menu button { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 24px; min-height: 32px; padding: 0 6px 0 10px; border: 0; border-radius: 8px; background: transparent; font-size: 13px; text-align: start; }

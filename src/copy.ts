@@ -7,7 +7,7 @@ import type { NeedsTrial } from './trial'
 const zh = {
   // Opening
   livliv: {
-    title: '转换其他平台角色', file: 'LivLiv 角色', takes: '目前支持 .livliv 文件', menu: '转换其他平台角色…', drop: '松开以转换为可编辑的形象', more: '其他打开方式',
+    title: '转换其他平台角色', file: 'LivLiv 角色', takes: '目前支持 .livliv 文件', menu: '转换其他平台角色…', drop: '松开以转换为可编辑的形象',
     how: '转换后可以修改部件和骨骼，也可用于影片和游戏动作。原角色保持不变。',
     choose: '选择文件…', reading: '正在读取角色…', making: '正在转换…',
     titleOf: (name: string) => `转换「${name}」`,
@@ -35,7 +35,7 @@ const zh = {
     staysOn: '此形象由其他格式的角色转换而来，部件受原许可约束，不能用在其他形象上。',
     errors: { 'livliv-not-one': '此文件不是 LivLiv 角色。', 'livliv-newer': '此角色需要更新版本的 Studio。', 'livliv-large': '角色过大。', 'livliv-figure-large': '角色图片过大，无法转换。', 'livliv-figure-slow': '转换超时，未生成形象。', 'livliv-broken': '角色文件已损坏。', 'livliv-no-face': '此角色没有单独的脸部图层，无法转换。', 'livliv-no-figure': '此角色的结构无法转换。', 'media-missing': '找不到文件。' } as Record<string, string>,
   },
-  open: '打开…',
+  open: '打开',
   openLong: '打开形象包…',
   openTip: '打开形象包',
   openHint: '选择形象包文件夹（含 manifest.json 和 atlas.png）。',
@@ -644,7 +644,7 @@ type Copy = typeof zh
 // Written out whole, not over the Chinese: a word missing here does not compile.
 const ja: Copy = {
   livliv: {
-    title: '他のプラットフォームのキャラクターを変換', file: 'LivLiv キャラクター', takes: '現在は .livliv ファイルに対応', menu: '他のプラットフォームのキャラクターを変換…', drop: '離して編集できるフィギュアに変換', more: 'ほかの開き方',
+    title: '他のプラットフォームのキャラクターを変換', file: 'LivLiv キャラクター', takes: '現在は .livliv ファイルに対応', menu: '他のプラットフォームのキャラクターを変換…', drop: '離して編集できるフィギュアに変換',
     how: '変換すると、パーツやボーンを編集でき、動画やゲーム用アクションにも使えます。元のキャラクターは変わりません。',
     choose: 'ファイルを選択…', reading: 'キャラクターを読み込み中…', making: '変換中…',
     titleOf: name => `「${name}」を変換`,
@@ -672,7 +672,7 @@ const ja: Copy = {
     staysOn: '別の形式のキャラクターから変換したフィギュアです。元のライセンスのため、パーツをほかのフィギュアには使えません。',
     errors: { 'livliv-not-one': 'LivLiv キャラクターのファイルではありません。', 'livliv-newer': 'このキャラクターには新しい版の Studio が必要です。', 'livliv-large': 'キャラクターが大きすぎます。', 'livliv-figure-large': 'キャラクターの画像が大きすぎて変換できません。', 'livliv-figure-slow': '時間がかかりすぎたため、変換を中止しました。', 'livliv-broken': 'キャラクターのファイルが壊れています。', 'livliv-no-face': '顔だけのレイヤーがないため、変換できません。', 'livliv-no-figure': 'このキャラクターの構造は変換できません。', 'media-missing': 'ファイルが見つかりません。' },
   },
-  open: '開く…',
+  open: '開く',
   openLong: 'フィギュアパッケージを開く…',
   openTip: 'フィギュアパッケージを開く',
   openHint: 'パッケージのフォルダ（manifest.json と atlas.png を含む）を選択してください。',
@@ -1262,7 +1262,7 @@ const ja: Copy = {
 
 const en: Copy = {
   livliv: {
-    title: 'Convert character from another platform', file: 'LivLiv character', takes: 'Takes .livliv files for now', menu: 'Convert character from another platform…', drop: 'Release to convert to an editable figure', more: 'More ways to open',
+    title: 'Convert character from another platform', file: 'LivLiv character', takes: 'Takes .livliv files for now', menu: 'Convert character from another platform…', drop: 'Release to convert to an editable figure',
     how: 'Once converted, its pieces and bones can be edited, and it can be used in films and game actions. The original stays as it is.',
     choose: 'Choose file…', reading: 'Reading the character…', making: 'Converting…',
     titleOf: name => `Convert ${name}`,
@@ -1290,7 +1290,7 @@ const en: Copy = {
     staysOn: 'This figure was converted from a character in another format. Its licence covers its pieces, so they cannot be used on other figures.',
     errors: { 'livliv-not-one': 'Not a LivLiv character.', 'livliv-newer': 'This character needs a newer Studio.', 'livliv-large': 'The character is too large.', 'livliv-figure-large': 'The character’s pictures are too large to convert.', 'livliv-figure-slow': 'Converting took too long and was stopped.', 'livliv-broken': 'The character’s file is damaged.', 'livliv-no-face': 'The character has no separate face layer and cannot be converted.', 'livliv-no-figure': 'This character’s structure cannot be converted.', 'media-missing': 'The file was not found.' },
   },
-  open: 'Open…',
+  open: 'Open',
   openLong: 'Open a figure package…',
   openTip: 'Open a figure package',
   openHint: 'Choose the package folder (with manifest.json and atlas.png).',
