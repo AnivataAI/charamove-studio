@@ -444,7 +444,12 @@ export class AgentFigure {
 
   /** The package that a save would make now. */
   drafted(): Promise<{ manifest: Record<string, unknown>, url: string }> {
-    return this.inTurn(async () => loaded(this.host, (await this.out().hands.made()).id))
+    const { key } = this.out().out.figure
+    return this.inTurn(async () => {
+      const { hands, out } = this.out()
+      if (out.figure.key !== key) throw new NotDone('busy', 'The user opened another figure meanwhile. Read the project again.')
+      return loaded(this.host, (await hands.made()).id)
+    })
   }
 
   private async picture({ figure: other, poses: asked, view = 'whole', piece, x, y, width, height, saved = false, version, against, shake = false, over, size = 1200 }: Look): Promise<Done> {

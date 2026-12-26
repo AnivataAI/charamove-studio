@@ -170,8 +170,8 @@ export class FigureLog {
     }
     const stands = (made: Made) => !made.touched.every(id => alike(under(this.draft!, id), under(made.before, id)) && !renamed(made, id))
     const mine = this.made.filter(made => same(made.by, by))
-    // One that the user stepped back over is as if it was not made.
-    const made = again ? undoneIn(mine.filter(made => made.back || made.again || this.taken.has(made.rev) || stands(made))).at(-1) : mine.findLast(made => !made.back && !this.taken.has(made.rev) && stands(made))
+    // One that the user stepped back over, a taking back too, is as if it was not made.
+    const made = again ? undoneIn(mine.filter(made => this.taken.has(made.rev) || stands(made))).at(-1) : mine.findLast(made => !made.back && !this.taken.has(made.rev) && stands(made))
     if (!made || this.taken.has(made.rev) || !stands(made)) return null
     const now = this.draft!
     const since = touchedBetween(made.after, now)
