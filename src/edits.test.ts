@@ -1,7 +1,7 @@
 import type { Added, Assigned, Draft, Playback } from './edits.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { carried, bodyReferences, cutOtherwise, defaultMount, draftFrom, hairRows, mountTarget, moved, motionFor, mountsFor, newPieceId, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, sitsOnHead, sizedAs, splitKinds, withChange, withSplit } from './edits.ts'
+import { areaIds, carried, bodyReferences, cutOtherwise, defaultMount, draftFrom, hairRows, joinedLayers, mountTarget, moved, motionFor, mountsFor, newPieceId, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, sitsOnHead, sizedAs, splitKinds, withChange, withSplit } from './edits.ts'
 import { touchedBetween } from './figureLog.ts'
 
 /** A package split the old way, as the site's figures are today. */
@@ -414,4 +414,52 @@ test('a piece changed in what is saved is not shown on one other parts of it are
   assert.equal(cutOtherwise(saved, { ...saved, assigned: [{ ...brooch, from: 'topwear:bow' }] }, rows), false)
   const cut = { ...saved, assigned: [brooch], changes: { 'objects:split-a': { removed: true } } } as Draft
   assert.deepEqual([cutOtherwise(cut, structuredClone(cut), rows), cutOtherwise(cut, { ...cut, assigned: undefined }, rows)], [false, true])
+})
+
+test('what was cut out of a layer moved into a piece is the same area whatever that layer is called', () => {
+  const [a, b] = [into('a'), into('b')]
+  const c: Assigned = { target: 'headwear:star', from: 'topwear:bow.brush-b', mask: 'c', x: 2, y: 2 }
+  const saved: Draft = {
+    changes: { 'headwear:star': { redrawn: { 'headwear:star.brush': { of: '1', image: 'one' } } } },
+    chains: { 'headwear:star.brush': BONES },
+    assigned: [a, b, c],
+    unmatched: [],
+  }
+  const back = carried(saved, { ...saved, assigned: [b, c] })
+  assert.deepEqual([back.assigned, back.changes, back.chains], [[b, { ...c, from: 'topwear:bow.brush' }], saved.changes, saved.chains])
+  assert.deepEqual(carried(saved, back), back)
+  assert.deepEqual(carried(back, saved), saved)
+  // The first put in its place again, as an AI's change is taken back.
+  assert.deepEqual(carried(back, { ...back, assigned: [a, ...back.assigned!] }).assigned, saved.assigned)
+})
+
+test('whatever areas are put back in whatever order, going back to what was saved gives just that', () => {
+  let seed = 7
+  const any = (n: number) => (seed = (seed * 48271) % 2147483647) % n
+  const pieces = ['topwear:bow', 'topwear:cardigan', 'headwear:star']
+  const plain = (draft: Draft) => JSON.parse(JSON.stringify(draft)) as Draft
+  for (let round = 0; round < 1500; round += 1) {
+    const assigned: Assigned[] = []
+    for (let n = 0; n < 2 + any(5); n += 1) {
+      const made = [...joinedLayers(assigned).values(), ...assigned.flatMap(({ target, label }) => (label ? [target] : []))]
+      const from = made.length > 0 && any(2) ? made[any(made.length)] : pieces[any(3)]
+      assigned.push({ from, mask: `m${any(20)}`, x: n, y: 0, ...(any(3) === 0 ? { target: `objects:split-${n}`, label: 'x' } : { target: pieces[any(3)] }) })
+    }
+    const saved: Draft = { changes: {}, chains: {}, assigned, unmatched: [] }
+    // Each layer has bones that say which area it is of.
+    for (const [area, layer] of joinedLayers(assigned)) saved.chains![layer] = [[[area.x, 0], [1, 1]]]
+    if (Object.keys(saved.chains!).length === 0) delete saved.chains
+    let draft = saved
+    for (let n = 0; n < 1 + any(3) && draft.assigned; n += 1) {
+      const without = draft.assigned.filter((_, index) => index !== any(draft.assigned!.length))
+      const next = carried(draft, { ...draft, assigned: without.length > 0 ? without : undefined })
+      assert.deepEqual(plain(carried(draft, next)), plain(next), 'carried twice is carried once')
+      // Every layer left has the bones it had, and no other has any.
+      const bones = [...joinedLayers(next.assigned)].map(([area, layer]) => [layer, [[[area.x, 0], [1, 1]]]])
+      assert.deepEqual(next.chains ?? {}, Object.fromEntries(bones))
+      draft = next
+    }
+    assert.deepEqual(plain(carried(draft, saved)), plain(saved))
+    assert.ok([...areaIds(draft.assigned).values()].every(id => [...areaIds(saved.assigned).values()].includes(id)))
+  }
 })

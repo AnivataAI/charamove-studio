@@ -7,7 +7,7 @@ import type { KeptImage, Taken } from '../host.ts'
 import type { Arrived } from '../newPiece.ts'
 import type { Area, Cut } from '../splitting.ts'
 import type { Arms } from '../worn.ts'
-import { ADDED_CLASSES, addedRow, carried, classOf, defaultMount, joinable, motionFor, mountsFor, mountTarget, newPieceId, NO_SHIFT, splitKinds, splitOff, withChange, withLayer, withSplit } from '../edits.ts'
+import { areaIds, ADDED_CLASSES, addedRow, carried, classOf, defaultMount, joinable, motionFor, mountsFor, mountTarget, newPieceId, NO_SHIFT, splitKinds, splitOff, withChange, withLayer, withSplit } from '../edits.ts'
 import { isStill } from '../boundSteps.ts'
 import { canvasOf, pieceFromFigure, pieceFromPicture, pieceOfKind, withPiece } from '../newPiece.ts'
 import { SCALE, shapeOf } from '../shape.ts'
@@ -157,8 +157,11 @@ function stepDone(next: Draft, rows: readonly PieceRow[], references: readonly s
     const areas = were.filter(({ target }) => target === step.piece)
     const area = areas[step.index]
     if (!area) throw new Refused(at, areas.length === 0 ? `nothing was split into ${step.piece}` : `index must be 0 to ${areas.length - 1}`)
-    if (!next.assigned?.includes(area)) throw new Refused(at, `area ${step.index} went back already`)
-    return withoutSplit(next, step.piece, area)
+    // The layer it was cut out of may have got another name since.
+    const id = areaIds(were).get(area)
+    const now = [...areaIds(next.assigned)].find(([, each]) => each === id)?.[0]
+    if (!now) throw new Refused(at, `area ${step.index} went back already`)
+    return withoutSplit(next, step.piece, now)
   }
   if (step.do === 'drop') return withoutSplit(next, step.piece)
   if (step.index !== undefined) throw new Refused(at, 'index goes with what split')
@@ -170,7 +173,7 @@ function stepDone(next: Draft, rows: readonly PieceRow[], references: readonly s
     const came = adding.brought.get(at)
     if (step.do === 'redraw' && (!came || !('drawn' in came))) throw new Refused(at, 'give path, the picture drawn')
     const drawn = came && 'drawn' in came ? came.drawn : undefined
-    return withChange(next, step.piece, (layer === undefined ? row.layers : [layer]).reduce<Change | undefined>((change, each) => withLayer(change, each, drawn), now))
+    return withChange(next, step.piece, (layer === undefined ? row.layers : [layer]).reduce<Change | undefined>((change, each) => withLayer(change, each, drawn && { ...drawn }), now))
   }
   if (step.do === 'motion' && (step.x !== undefined || step.y !== undefined) && (row.swinging ?? row.layers).every(layer => next.chains?.[layer] || row.boned?.includes(layer))) throw new Refused(at, BY_BONES(step.piece))
   return withChange(next, step.piece, tidied(changedBy(now, row, references, step, at, playback)))

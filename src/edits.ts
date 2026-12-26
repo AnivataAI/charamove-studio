@@ -466,8 +466,8 @@ function shiftOf({ hue, saturation, lightness, tint }: Recolor): Recolor {
 /** The pieces the brush makes in `draft`. */
 export const splitOff = ({ assigned }: Pick<Draft, 'assigned'>): Assigned[] => (assigned ?? []).filter(({ label }) => label !== undefined)
 
-/** What tells an area from another, whatever made it. */
-export const areaKey = ({ target, from, mask, x, y }: Assigned): string => JSON.stringify([target, from, mask, x, y])
+/** How many areas can be moved into one piece: the edit program has names for no more. */
+const MOST_JOINED = 26
 
 /** The layer the edit program makes of each area moved into a piece there is (docs/edit-record.md §4.6): each takes the next name. */
 export function joinedLayers(assigned: readonly Assigned[] | undefined): Map<Assigned, string> {
@@ -477,9 +477,31 @@ export function joinedLayers(assigned: readonly Assigned[] | undefined): Map<Ass
     if (each.label !== undefined) continue
     const before = into.get(each.target) ?? 0
     into.set(each.target, before + 1)
-    layers.set(each, `${each.target}.brush${before === 0 ? '' : `-${String.fromCharCode(97 + before)}`}`)
+    if (before < MOST_JOINED) layers.set(each, `${each.target}.brush${before === 0 ? '' : `-${String.fromCharCode(97 + before)}`}`)
   }
   return layers
+}
+
+/** An area as it is written down. */
+const areaKey = ({ target, from, mask, x, y }: Assigned): string => JSON.stringify([target, from, mask, x, y])
+
+/**
+ * What tells each area from the others, whatever the layer it was cut out of is called by now: one cut out of what
+ * another moved is told by that. `known`: those of areas as they were written before the layers had other names.
+ */
+export function areaIds(assigned: readonly Assigned[] | undefined, known?: ReadonlyMap<string, string>): Map<Assigned, string> {
+  const ids = new Map<Assigned, string>()
+  const makers = new Map([...joinedLayers(assigned)].map(([each, layer]) => [layer, each]))
+  const met = new Map<string, number>()
+  for (const each of assigned ?? []) {
+    const maker = makers.get(each.from)
+    const id = known?.get(areaKey(each)) ?? areaKey({ ...each, from: (maker && ids.get(maker)) ?? each.from })
+    // The same twice.
+    const before = met.get(id) ?? 0
+    met.set(id, before + 1)
+    ids.set(each, before === 0 ? id : `${id} ${before}`)
+  }
+  return ids
 }
 
 /**
@@ -511,31 +533,33 @@ export function withSplit(rows: readonly PieceRow[], assigned: readonly Assigned
 /** Where a piece split off is taken to hang from until it is cut out: a corner of what was painted. */
 const cornerOf = ({ x, y }: Pick<Assigned, 'x' | 'y'>): [number, number] => [Math.round(x), Math.round(y)]
 
-/** `rows` as they are once all of `assigned` is cut out: with what was moved into a piece as layers of it, too. */
-export function withCut(rows: readonly PieceRow[], assigned: readonly Assigned[] | undefined): readonly PieceRow[] {
+/** `rows` with the layers of what `drafts` move into them. */
+const withJoined = (rows: readonly PieceRow[], ...drafts: (readonly Assigned[] | undefined)[]): readonly PieceRow[] => drafts.reduce((rows, assigned) => {
   const joined = [...joinedLayers(assigned)]
-  const split = withSplit(rows, assigned)
-  if (joined.length === 0) return split
-  return split.map(row => {
+  return joined.length === 0 ? rows : rows.map(row => {
     const more = joined.flatMap(([{ target }, layer]) => (target === row.target && !row.layers.includes(layer) ? [layer] : []))
     return more.length > 0 ? { ...row, layers: [...row.layers, ...more] } : row
   })
-}
+}, rows)
+
+/** `rows` as they are once all of `assigned` is cut out: with what was moved into a piece as layers of it, too. */
+export const withCut = (rows: readonly PieceRow[], assigned: readonly Assigned[] | undefined): readonly PieceRow[] => withJoined(withSplit(rows, assigned), assigned)
 
 /** `rows` with what either of two drafts splits off, under the name the later one has for it. */
 export const withBoth = (rows: readonly PieceRow[], was: Draft, now: Draft): readonly PieceRow[] =>
-  withCut(rows, [...(now.assigned ?? []), ...(was.assigned ?? []).filter(each => !now.assigned?.some(other => areaKey(other) === areaKey(each)))])
+  withJoined(withSplit(rows, [...splitOff(was).filter(({ target }) => !splitOff(now).some(each => each.target === target)), ...splitOff(now)]), was.assigned, now.assigned)
 
 /**
  * Whether what `saved` changed is not to be seen on a package cut as `draft` says: something was split off, or moved
  * into, a piece it changed, that is not so there.
  */
 export function cutOtherwise(saved: Draft, draft: Draft, rows: readonly PieceRow[]): boolean {
-  const [was, now] = [saved, draft].map(({ assigned = [] }) => new Map(assigned.map(each => [areaKey(each), each])))
-  const otherwise = [...was].filter(([key]) => !now.has(key)).concat([...now].filter(([key]) => !was.has(key)))
+  const [was, now] = [saved, draft].map(({ assigned }) => new Map([...areaIds(assigned)].map(([each, id]) => [id, each])))
+  const otherwise = [...was].filter(([id]) => !now.has(id)).concat([...now].filter(([id]) => !was.has(id)))
   if (otherwise.length === 0) return false
   const all = withBoth(rows, saved, draft)
-  return otherwise.some(([, { target, from }]) => [target, rowOfLayer(all, from)?.target].some(each => each !== undefined && saved.changes[each] !== undefined))
+  return otherwise.some(([, { target, from }]) => [all.find(row => row.target === target), rowOfLayer(all, from)]
+    .some(row => row && (saved.changes[row.target] !== undefined || row.layers.some(layer => saved.chains?.[layer] || saved.hair?.[layer]))))
 }
 
 /** Whether `row` is drawn as layers of `playback`: one split off is not while that is not cut out there yet, or could not be. */
@@ -906,38 +930,45 @@ export function carried(before: Draft, made: Draft): Draft {
  */
 function withoutUnsplit(before: Draft, after: Draft): Draft {
   if (before.assigned === after.assigned || !before.assigned) return after
-  const had = new Map(before.assigned.map(each => [areaKey(each), each]))
+  const idsWere = areaIds(before.assigned)
+  // One as it was written in `before` is that one, though the layers may be called otherwise among those left.
+  const ids = areaIds(after.assigned, new Map([...idsWere].reverse().map(([each, id]) => [areaKey(each), id])))
   const layersWere = joinedLayers(before.assigned)
-  const makerOf = new Map([...layersWere].map(([each, layer]) => [layer, each]))
+  const makerWas = new Map([...layersWere].map(([each, layer]) => [layer, idsWere.get(each)!]))
+  /** The area that moved in what another was cut out of, by the other's. */
+  const makers = new Map([...idsWere].flatMap(([each, id]) => (makerWas.has(each.from) ? [[id, makerWas.get(each.from)!] as const] : [])))
   const still = new Set(splitOff(after).map(({ target }) => target))
   const gone = new Set(splitOff(before).flatMap(({ target }) => (still.has(target) ? [] : [target])))
   let left = after.assigned ?? []
   for (;;) {
-    const keys = new Set(left.map(areaKey))
+    const there = new Set(left.map(each => ids.get(each)!))
     const next = left.filter(each => {
       if (gone.has(each.from) || (each.label === undefined && gone.has(each.target))) return false
-      const maker = had.has(areaKey(each)) ? makerOf.get(each.from) : undefined
-      return !maker || keys.has(areaKey(maker))
+      const maker = makers.get(ids.get(each)!)
+      return maker === undefined || there.has(maker)
     })
     if (next.length === left.length) break
     for (const each of left) if (each.label !== undefined && !next.includes(each)) gone.add(each.target)
     left = next
   }
-  const layersAre = new Map([...joinedLayers(left)].map(([each, layer]) => [areaKey(each), layer]))
+  const layersAre = new Map([...joinedLayers(left)].map(([each, layer]) => [ids.get(each)!, layer]))
   /** The name each layer there was has now; null for one that went. */
   const names = new Map([...layersWere].flatMap(([each, layer]) => {
-    const now = layersAre.get(areaKey(each)) ?? null
+    const now = layersAre.get(idsWere.get(each)!) ?? null
     return now === layer ? [] : [[layer, now] as const]
   }))
   if (gone.size === 0 && names.size === 0 && left.length === (after.assigned?.length ?? 0)) return after
-  /** `all`, by layer, under the names of now; `was`: as `before` had it. */
+  /** `all`, by layer, under the names of now, but for what is not as `was`, what `before` had: that has them already. */
   const renamed = <T>(all: Record<string, T>, was: Record<string, T> | undefined): Record<string, T> => {
-    const isIts = (layer: string) => names.has(layer) && was?.[layer] !== undefined && canonical(was[layer]) === canonical(all[layer])
+    const isIts = (layer: string) => names.has(layer) && all[layer] === was?.[layer]
     const moved = Object.entries(all).flatMap(([layer, value]) => (isIts(layer) && names.get(layer) ? [[names.get(layer)!, value] as const] : []))
     return Object.fromEntries([...Object.entries(all).filter(([layer]) => !isIts(layer)), ...moved])
   }
   const some = <T>(all: Record<string, T>) => (Object.keys(all).length > 0 ? all : undefined)
-  const assigned = left.map(each => (had.has(areaKey(each)) && names.get(each.from) ? { ...each, from: names.get(each.from)! } : each))
+  const assigned = left.map(each => {
+    const from = layersAre.get(makers.get(ids.get(each)!) ?? '') ?? each.from
+    return from === each.from ? each : { ...each, from }
+  })
   let next: Draft = {
     ...after,
     assigned: assigned.length > 0 ? assigned : undefined,

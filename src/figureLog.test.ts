@@ -75,5 +75,6 @@ test('what the user has since done with what an AI split off, or moved into a pi
   assert.deepEqual(clash(pin, { changes: { headwear: { order: { above: 'objects:split-a' } } } }), ['headwear'])
   assert.deepEqual(clash(joined, { changes: { headwear: { redrawn: { 'headwear.brush': { of: 'a', image: 'b' } } } } }), ['headwear'])
   assert.deepEqual(clash(joined, { changes: { headwear: { redrawn: { headwear: { of: 'a', image: 'b' } } } } }), [])
+  assert.deepEqual(clash(joined, { assigned: [...joined, { ...pin[0], from: 'headwear.brush' }] }), ['draft.assigned objects:split-a'])
   assert.deepEqual(clash(joined, { chains: { 'headwear.brush': [[[1, 2], [3, 4]]] } }), ['draft.chains headwear.brush'])
 })

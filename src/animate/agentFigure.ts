@@ -343,9 +343,10 @@ export class AgentFigure {
   /** What the steps `add` put on her: pictures taken in, and pieces out of other figures. */
   private async bring(steps: readonly FigureStep[], by: By, stages: Stages): Promise<Map<number, Brought>> {
     const brought = new Map<number, Brought>()
+    const marked: { from: string, mask: ImageData }[] = []
     for (const [at, { do: what, path, figure: key, piece: target, width }] of steps.entries()) {
       if (what === 'split') {
-        brought.set(at, await this.cut(steps[at], at))
+        brought.set(at, await this.cut(steps[at], at, marked))
         continue
       }
       if (what === 'place' && steps[at].gesture !== undefined) {
@@ -381,8 +382,8 @@ export class AgentFigure {
     return brought
   }
 
-  /** What `step` marks, cut out of the layer it says or, when it says none, the one seen there. */
-  private async cut({ area, from }: FigureStep, at: number): Promise<{ cut: Cut, under: string[] }> {
+  /** What `step` marks, cut out of the layer it says or, when it says none, the one seen there. `marked`: what the steps before it have cut out; it is told of this one. */
+  private async cut({ area, from }: FigureStep, at: number, marked: { from: string, mask: ImageData }[]): Promise<{ cut: Cut, under: string[] }> {
     const { out } = this.out()
     if (!area?.some(({ erase }) => !erase)) throw new Refused(at, 'area is needed: what is to be split off')
     for (const { points, radius } of area) if (points.some(point => point.length !== 2) || (radius === undefined && points.length < 3)) throw new Refused(at, 'a point is [x, y]; what has no radius goes round with 3 points at least')
@@ -393,9 +394,14 @@ export class AgentFigure {
     const sources = sourcesUnder(out.playback, mask, atlas, from === undefined ? out.rows.flatMap(row => (out.draft.changes[row.target]?.removed ? row.layers : [])) : [])
     if (sources.length === 0) throw new Refused(at, 'nothing that can be split off is drawn there: only what is worn or held, and hair, can be')
     if (from !== undefined && !sources.some(({ layer }) => layer === from)) throw new Refused(at, `${from} draws nothing there; ${sources.map(({ layer }) => layer).join(', ')} do`)
+    const source = from ?? sources[0].layer
+    const rest = new ImageData(mask.data.slice(), mask.width, mask.height)
+    for (const before of marked) if (before.from === source) for (let i = 3; i < rest.data.length; i += 4) if (before.mask.data[i] >= 128) rest.data[i] = 0
+    if (!sourcesUnder(out.playback, rest, atlas).some(({ layer }) => layer === source)) throw new Refused(at, `all that ${source} draws there is split off by a step before this one`)
+    marked.push({ from: source, mask })
     const kept = await keepMask(this.host, mask)
     if (!kept) throw new Refused(at, 'the area is empty')
-    const cut = { from: from ?? sources[0].layer, ...kept }
+    const cut = { from: source, ...kept }
     return { cut, under: from === undefined ? sources.slice(1).map(({ layer }) => layer) : [] }
   }
 
