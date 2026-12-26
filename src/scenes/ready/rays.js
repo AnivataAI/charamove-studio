@@ -44,4 +44,4 @@ export function draw({ ctx, width, height, time, params, figure, beat, bars }) {
 }
 
 // From behind her, brighter on the beat.
-export const light = ({ params: { ground, lit }, beat }) => ({ from: 90, colour: ground, dark: '#c98a5a', strength: 0.3 * lit, shade: 0.5 * lit, rim: (0.8 + 0.5 * beat.pulse) * lit, tint: 0.3 * lit })
+export const light = ({ params: { ground, lit }, beat }) => ({ from: 90, colour: ground, dark: '#c98a5a', strength: 0.3 * lit, shade: 0.5 * lit, rim: (0.8 + 0.5 * beat.pulse) * lit, around: 1, tint: 0.3 * lit })

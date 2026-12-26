@@ -590,13 +590,14 @@ class Scene {
   }
 
   /** Where it takes the camera, or how it lights the figures (`what`), so many times (`each` a second) from where it begins on. */
-  told({ what, count, each }) {
+  tell({ what, count, each }) {
     const parts = TELLS[what]
     const all = new Float32Array(count * parts.many)
     for (let index = 0; index < count; index += 1) {
       turn += 1
       this.moment(this.into + index / each, 4)
-      const told = this.module[what](this.f) ?? {}
+      const given = this.module[what](this.f)
+      const told = given ?? parts.none ?? {}
       if (typeof told !== 'object' || typeof told.then === 'function') throw new Wrong(`${what} must give { ${Object.keys(parts.usual).join(', ')} }, and not later`)
       const read = {}
       for (const name of Object.keys(parts.usual)) {
@@ -675,7 +676,7 @@ const partsOf = colour => [1, 3, 5].map(at => parseInt(colour.slice(at, at + 2),
 /** What is told beforehand: what there is of it with what is usual, and the numbers (`many`) it is told in. */
 const TELLS = {
   camera: { many: 3, usual: { x: 0, y: 0, zoom: 1 }, as: ({ x, y, zoom }) => [x, y, zoom] },
-  light: { many: 12, usual: { strength: 0.5, shade: 0.4, rim: 0.5, tint: 0.2, from: 90, colour: '#ffffff', dark: '#5a5aa0' }, as: ({ strength, shade, rim, tint, from, colour, dark }) => [strength, shade, rim, tint, Math.cos(from * Math.PI / 180), Math.sin(from * Math.PI / 180), ...partsOf(colour), ...partsOf(dark)] },
+  light: { many: 13, none: { strength: 0, shade: 0, rim: 0, tint: 0 }, usual: { strength: 0.5, shade: 0.4, rim: 0.5, tint: 0.2, around: 0.2, from: 90, colour: '#ffffff', dark: '#5a5aa0' }, as: ({ strength, shade, rim, tint, around, from, colour, dark }) => [strength, shade, rim, tint, around, Math.cos(from * Math.PI / 180), Math.sin(from * Math.PI / 180), ...partsOf(colour), ...partsOf(dark)] },
 }
 
 let settle = null
@@ -707,7 +708,7 @@ const answer = ({ id, ...ask }) => {
       if (ask.load) return tell({ loaded: await load(ask.load, ask.uses), captions: of.module.captions !== false, camera: of.module.camera !== undefined, light: of.module.light !== undefined, draws: of.module.draw !== undefined })
       if (ask.tune) return tell({ tuned: of.tune(ask.tune) ?? true })
       if (ask.told) {
-        const told = of.told(ask.told)
+        const told = of.tell(ask.told)
         return tell({ told, took: clock() - began }, [told.buffer])
       }
       const picture = await of.draw(ask.draw, () => post({ id, going: true }))

@@ -47,4 +47,4 @@ export function draw({ ctx, width, height, time, params, random, music }) {
 }
 
 // Soft daylight; over another picture it leaves her as she is.
-export const light = ({ params: { clear, lit } }) => (clear ? { strength: 0, shade: 0, rim: 0, tint: 0 } : { from: 110, colour: '#fff1ea', dark: '#c9a0c8', strength: 0.5 * lit, shade: 0.5 * lit, rim: 0.8 * lit, tint: 0.2 * lit })
+export const light = ({ params: { clear, lit } }) => (clear ? null : { from: 110, colour: '#fff1ea', dark: '#c9a0c8', strength: 0.5 * lit, shade: 0.5 * lit, rim: 0.8 * lit, tint: 0.2 * lit })

@@ -1,0 +1,100 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { resolveFigureLight, type FigureLight, type ResolvedFigureLight } from '@myriad-you/figure-player'
+import { easeFigureLight } from '../../player/src/light/light.ts'
+import { LIT, lights, litOf } from '../scenes/lights.ts'
+import type { Film, Segment } from './document.ts'
+import { FigureRun } from './figureRun.ts'
+
+// How she is lit on her way through a film. Her player's lights are its own; nothing is drawn.
+class Player {
+  asked = resolveFigureLight(null)
+  now = resolveFigureLight(null)
+  setLight(light: FigureLight | null, { immediate = false } = {}) {
+    this.asked = resolveFigureLight(light)
+    if (immediate) this.now = structuredClone(this.asked)
+  }
+  light() { return this.now }
+  tick(seconds: number) { for (let left = seconds; left > 1e-9; left -= 0.1) easeFigureLight(this.now, this.asked, Math.min(0.1, left)) }
+  getPose() { return { driver: {} } }
+  renderPose() { return true }
+  set() {}
+  blinkNow() {}
+}
+Object.assign(globalThis, { document: { createElement: () => ({}) } })
+const made = () => {
+  const player = new Player()
+  const run = Reflect.construct(FigureRun, [{ anime25dPlayback: { pixelCanvas: { width: 100, height: 100 } } }, '', player]) as FigureRun
+  return { player, run }
+}
+/** As she is lit in `film` at `time`, come to it for the first time: so it is in a file. */
+const fresh = (film: Film, time: number): ResolvedFigureLight => {
+  const { player, run } = made()
+  run.setFilm(film)
+  assert.ok(run.go(time, Infinity))
+  return structuredClone(player.light())
+}
+const alike = (one: ResolvedFigureLight, other: ResolvedFigureLight, within = 1e-3) => {
+  for (const name of ['keyStrength', 'rimStrength', 'gradeAmount', 'towardX', 'towardY'] as const) assert.ok(Math.abs(one[name] - other[name]) < within, `${name} ${one[name]} ${other[name]}`)
+  for (const at of [0, 1, 2]) assert.ok(Math.abs(one.keyColor[at] - other.keyColor[at]) < within, `keyColor ${one.keyColor} ${other.keyColor}`)
+}
+
+const scene = (id: string, more: Partial<Segment> = {}) => ({ id, row: 'backdrop', kind: 'code', scene: 'a', start: 0, duration: 24, ...more }) as Segment
+const own = (id: string, start: number, duration: number, more: Partial<Segment> = {}) => ({ id, row: 'her', part: 'light', kind: 'warm', start, duration, amount: 1, ...more }) as Segment
+const filmOf = (...segments: Segment[]) => ({ id: 'f', seconds: 24, seed: 1, frame: { width: 1920, height: 1080, fps: 30 }, media: {}, scenes: { a: { name: 'a', code: 'light' } }, segments }) as unknown as Film
+const told = (r: number, g: number, x = 1) => litOf(new Float32Array(Array.from({ length: 24 * 60 + 1 }, () => [1, 0.5, 0.5, 0.2, 0.2, x, 0, r, g, 0, 0, 0, 0]).flat()))
+const light = (film: Film, segment: Segment, by = told(1, 0)) => lights.put(segment, film.scenes!.a, by)
+
+test('the scenes light her at once, and a cut of theirs is one for her', () => {
+  const [one, two] = [scene('one', { duration: 5 }), scene('two', { start: 5, duration: 5 })]
+  const film = filmOf(one, two)
+  light(film, one)
+  light(film, two, told(0, 1, -1))
+  assert.deepEqual(fresh(film, 4.99).keyColor, [1, 0, 0])
+  assert.deepEqual(fresh(film, 5.01).keyColor, [0, 1, 0])
+  assert.equal(fresh(film, 11).keyStrength, 0)
+  // Between two steps of hers it is the time that counts.
+  assert.deepEqual(fresh(filmOf(...film.segments), 4.9965).keyColor, [1, 0, 0])
+})
+
+test('the user’s light goes before that of the scenes, and goes over into it without a step', () => {
+  const back = scene('back')
+  const film = filmOf(back, own('mine', 5, 3))
+  light(film, back)
+  assert.ok(fresh(film, 7.9).keyColor[0] !== 1 || fresh(film, 7.9).keyStrength < 0.2)
+  const { player, run } = made()
+  run.setFilm(film)
+  let [before, most] = [0, 0]
+  for (let time = 7.5; time < 17; time += 1 / 30) {
+    assert.ok(run.go(time, Infinity))
+    if (time > 7.6) most = Math.max(most, Math.abs(player.light().keyStrength - before))
+    before = player.light().keyStrength
+  }
+  assert.ok(most < 0.04, String(most))
+  assert.ok(Math.abs(before - 0.8) < 1e-3)
+})
+
+test('kept frames are lit as the film is now: another light, none, and back again', () => {
+  const back = scene('back')
+  const film = filmOf(back, own('mine', 5, 3))
+  light(film, back)
+  const { player, run } = made()
+  const seen = (film: Film, time: number) => {
+    run.setFilm(film)
+    if (run.show(time) === null) assert.ok(run.go(time, Infinity))
+    return player.light()
+  }
+  run.setFilm(film)
+  for (let time = 0; time < 12; time += 1 / 30) run.go(time, Infinity)
+  const without = { ...film, segments: film.segments.slice(1) }
+  const other = { ...film, segments: [{ ...back }, film.segments[1]] }
+  light(other, other.segments[0], told(0, 1))
+  for (const film_ of [other, film, without, film]) for (const time of [5.5, 9, 3, 11, 5.5]) alike(seen(film_, time), fresh(film_, time), 5e-3)
+})
+
+test('of the user’s lights the last that began is what counts', () => {
+  const back = scene('back')
+  const film = filmOf(back, own('held', 0, 2, { then: 'hold' }), own('mine', 5, 2))
+  light(film, back)
+  assert.ok(Math.abs(fresh(film, 15).keyStrength - 0.8) < 1e-6)
+})

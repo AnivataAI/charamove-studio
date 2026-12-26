@@ -65,7 +65,7 @@ export function fromFile(file: string, name: string): KeptScene {
   if (!name.toLowerCase().endsWith(`.${SCENE_FILE}`)) {
     const scene = { name: name.replace(/\.[^.]+$/, '').slice(0, 100), code: text }
     // Any program may end so: a scene has a draw.
-    if (wrongScene(scene) !== null || !/\bexport\b[^;]*\b(draw|camera)\b/.test(text)) throw new Error('scene-not-one')
+    if (wrongScene(scene) !== null || !/\bexport\b[^;]*\b(draw|camera|light)\b/.test(text)) throw new Error('scene-not-one')
     return { ...scene, group: groupOf(text) }
   }
   let value: unknown

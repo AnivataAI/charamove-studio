@@ -79,21 +79,25 @@ Keep it light. What shakes or beats: 0.01 aside, 1.03 nearer; slow and round rat
 
 ## Lighting the figures
 
-`light(f)` gives the light the scene throws on the figures while it is on, so that they stand in the picture and not before it. All optional:
+`light(f)` gives the light the scene throws on the figures while it is on, so that they stand in the picture and not before it:
 ```js
-export function light({ params, beat }) {
+export function light({ params, beat, bars, lines }) {
   return {
     from: 160,           // degrees: 0 from the right, 90 from above, 180 from the left, 270 from below
     colour: '#ffb27a',   // of the light
-    strength: .5,        // 0 to 1: how much brighter the side toward it is
-    shade: .4,           // 0 to 1: how much darker the far side is
-    dark: '#5a5aa0',     // the colour of that
-    rim: .5 + .3 * beat.pulse,  // 0 to 1: along the outline
-    tint: .2,            // 0 to 1: all of them toward the colour
+    strength: .5,        // how much brighter the side toward it is
+    shade: .4,           // how much darker the far side is
+    dark: '#5a5aa0',     // what the far side goes toward: a middle tone like this hardly darkens it, #1f1a52 clearly does
+    rim: .5 + .3 * beat.pulse,  // along the outline
+    around: .2,          // how much of the rim goes all round the outline, not only where the light comes from
+    tint: .2,            // all of them toward the colour, no darker
   }
 }
 ```
-Told beforehand as `camera` is: by `time`, the music, the words, `params`, `random`, `noise`. Give a backdrop one that fits what it shows: from where its brightest part is, in that colour. A slider for how much of it is good to have. Of backdrops the one on top counts; a `front` scene's light goes over it. The user's own light on a figure (part `light`) goes before all of them. Characters of other makers' formats are not lit.
+All but `from` and the colours go from 0 to 1, and more counts as 1. What you leave out is as written here (`from` 90, `colour` white, `rim` .5); give nothing back and there is no light.
+Soft: strength and shade .3. To see which side a lamp is on: strength .7, shade .6, a dark `dark`; over .8 the edges between locks of hair and sleeves show. From behind: `from: 90`, strength .2, shade .6 with a dark `dark`, rim 1, around 1. It is laid over their own colours, and one opposite to them (cyan on pink hair) goes toward grey: take it deeper than the lamp in the picture.
+It is told beforehand as `camera` is: by `time`, `beat`, `bars`, `lines`, `music`, `params`, `random`, `noise`. There is one light at a time. To go from one lamp to another, let `from` pass over 90 in some tenths of a second and mix the colour meanwhile, by the same numbers as the picture.
+Give a backdrop the light that fits what it shows: from where its brightest part is, in that colour, with a slider for how much. Of backdrops the one on top counts. The light of a `front` scene takes the place of the backdrop's while it has any. A light the user put on a figure (part `light` in the timeline) is seen in place of all of them while it is on. Characters of other makers' formats are not lit.
 
 ## Working on the picture itself
 

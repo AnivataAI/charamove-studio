@@ -49,7 +49,7 @@ Object.assign(globalThis, {
           if (ask.tune) set = ask.tune.values?.much ?? 1
           if (ask.told && set === 0) return void port.postMessage({ id: ask.id, said: [], wrong: { message: 'camera gave zoom Infinity' } })
           asked.push(ask)
-          setTimeout(() => port.postMessage({ id: ask.id, said: [], ...(ask.load ? { loaded: [], captions: !ask.load.includes('captions = false'), camera: ask.load.includes('camera'), light: ask.load.includes('light('), draws: ask.load.includes('draw') } : ask.tune ? { tuned: true } : ask.told ? { told: new Float32Array(Array.from({ length: ask.told.count }, () => (ask.told!.what === 'camera' ? [0, 0, 2] : [0.5, 0.5, 0.5, 0.2, 1, 0, 1, 0, 0, 0, 0, 1])).flat()) } : { picture: new Picture(), took: 1 }) }), ask.draw ? slow : ask.load ? loading : 0)
+          setTimeout(() => port.postMessage({ id: ask.id, said: [], ...(ask.load ? { loaded: [], captions: !ask.load.includes('captions = false'), camera: ask.load.includes('camera'), light: ask.load.includes('light('), draws: ask.load.includes('draw') } : ask.tune ? { tuned: true } : ask.told ? { told: new Float32Array(Array.from({ length: ask.told.count }, () => (ask.told!.what === 'camera' ? [0, 0, 2] : [0.5, 0.5, 0.5, 0.2, 0.2, 1, 0, 1, 0, 0, 0, 0, 1])).flat()) } : { picture: new Picture(), took: 1 }) }), ask.draw ? slow : ask.load ? loading : 0)
         }
       } },
     }),
