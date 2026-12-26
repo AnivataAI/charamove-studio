@@ -1,6 +1,7 @@
 // From when on two states of a film differ in how she moves.
 
 import type { Film, Segment } from './document.ts'
+import { ofWhom, showsOf } from './cast.ts'
 import { endOf } from './document.ts'
 import { linesChangedFrom } from './lines.ts'
 import { loops } from './loop.ts'
@@ -24,16 +25,18 @@ export function changedFrom(before: Film, after: Film): number {
   // What is at the end of an action stays, or leads to its beginning; how long it is decides whether she breathes.
   if (after.action && (from < Infinity || touches(before, after))) return 0
   if (before.segments === after.segments) return from
-  const was = new Map(before.segments.filter(hers).map(segment => [segment.id, segment]))
-  const lanes = [before, after].map(film => film.segments.filter(hers))
+  // When one is seen is nothing to how they move, unless they come or go some way.
+  const own = [before, after].map(film => showsOf(film, ofWhom(film)))
+  const ways = own.some(shows => shows.some(({ enter, leave }) => enter || leave))
+  const lanes = [before, after].map((film, index) => [...film.segments.filter(hers), ...(ways ? own[index] : [])])
+  const was = new Map(lanes[0].map(segment => [segment.id, segment]))
   const see = (segment: Segment) => {
     let earliest = segment.start
     // One that is held, or ends right before it, passes into it.
     for (const lane of lanes) for (const each of lane) if (each.part === segment.part && each.row === segment.row && each.start < segment.start && endOf(each) >= segment.start - 0.2) earliest = Math.min(earliest, Math.max(each.start, endOf(each) - (each.row === 'her' ? fadesOf(each)[1] : 1)))
     from = Math.min(from, Math.max(0, earliest - (segment.row === 'mouth' ? MOUTH_BEFORE : BEFORE) - (segment.kind === 'blink' ? 1.2 : 0)))
   }
-  for (const segment of after.segments) {
-    if (!hers(segment)) continue
+  for (const segment of lanes[1]) {
     const old = was.get(segment.id)
     was.delete(segment.id)
     if (old === segment || JSON.stringify(old) === JSON.stringify(segment)) continue

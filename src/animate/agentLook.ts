@@ -11,7 +11,8 @@ import { laidOn } from './captions.ts'
 import { highAt, placeOf, viewAt } from './camera.ts'
 import { captionsWrong, cutOff, endsAt, faceSeen, jumps, mouthAgainst, letteringOver, offBeat, seam, shotsWrong, SIDE, stiff, unlike } from './checking.ts'
 import type { Who } from './cast.ts'
-import { everyone, filmOf, idOf, seenOf, showsOf, standing } from './cast.ts'
+import { alike, everyone, filmOf, idOf, seenOf, showsOf, standing } from './cast.ts'
+import { onWay } from './entrances.ts'
 import { compose, onStage } from './compose.ts'
 import { drawLettering, letteringFor } from './lettering.ts'
 import { framesOf } from './exportFrames.ts'
@@ -76,6 +77,10 @@ export function toldOf(film: Film, sounds: Sounds, time: number, who?: Who): Tol
     mouth: momentOf(theirs, time).mouth,
     doing: [
       ...(film.others ? [`seen ${everyone(film).filter(who => seenOf(film, who, time) > 0).map(idOf).join(' ') || 'no one'}`] : []),
+      ...on.filter(({ row }) => row === 'show').flatMap(visit => {
+        const now = onWay(visit, time)
+        return now ? [`${film.others ? `${idOf(visit.who)} ` : ''}${now.out ? 'leaves' : 'enters'} ${now.way}`] : []
+      }),
       ...on.filter(({ row }) => row === 'camera').slice(-1).map(({ kind, move, who }) => `shot ${kind}${move ? ` ${move}` : ''}${who ? ` of ${who}` : ''}`),
       ...on.filter(({ row }) => row === 'her').map(({ part, kind, side, amount, who }) => `${film.others ? `${idOf(who)} ` : ''}${part} ${kind}${side ? ` ${side}` : ''} ${amount}`),
     ],
@@ -238,7 +243,7 @@ export class Looker {
     try {
       run.fit(CHECKED)
       // How she moves is the same in any light; a glow would lie over where she is cut off.
-      const unlit = { ...film, segments: film.segments.filter(({ part }) => part !== 'light') }
+      const unlit = alike(film, { ...film, segments: film.segments.filter(({ part }) => part !== 'light') })
       run.setFilm(unlit)
       const small = new OffscreenCanvas(run.canvas.width, run.canvas.height).getContext('2d', { willReadFrequently: true })!
       const pixels = () => {

@@ -654,7 +654,7 @@ test('an AI has several figures in a film, each with what they do and when they 
     { do: 'cast', who: 'c2', set: { stand: { size: 0.8 } } }, { do: 'cast', who: 'c2', set: { stand: { y: 1.1 }, step: 'back' } },
   ] })
   assert.deepEqual(edited.changed.map(({ who }: any) => who), ['c2', undefined, 'c2'])
-  assert.deepEqual([edited.film.cast[1].seen, edited.film.cast[1].stand, edited.film.drawn_from_back_to_front], [[{ from: 2, to: 6 }], { ...both.cast[1].stand, size: 0.8, y: 1.1 }, ['c2', 'c1']])
+  assert.deepEqual([edited.film.cast[1].seen, edited.film.cast[1].stand, edited.film.drawn_from_back_to_front], [[{ from: 2, to: 6, enter: 'fade' }], { ...both.cast[1].stand, size: 0.8, y: 1.1 }, ['c2', 'c1']])
   // Given to the other, and taken from one alone.
   const id = edited.changed[0].id
   const given = await did('edit_timeline', { base_rev: edited.rev, label: 'x', steps: [{ do: 'change', id, set: { who: 'c1', start: 5 } }, { do: 'remove', row: 'show', who: 'c2' }] })
@@ -690,6 +690,23 @@ test('an AI has one of them stand elsewhere for one time they are seen', async (
   assert.equal(bench.film!.segments.at(-1)!.stand, undefined)
   await did('edit_timeline', { base_rev: twice.rev, label: 'x', steps: [{ do: 'change', id: visit, set: { stand: {} } }] })
   assert.equal(bench.film!.segments.find(({ id }) => id === visit)!.stand, undefined)
+})
+
+test('an AI says in one word how one comes on screen and goes off it', async () => {
+  const { did, failed, bench } = await studio()
+  const begun = await did('open_project', { new: 'One', figure: 'mira' })
+  const first = () => { const { enter, leave, fadeIn, fadeOut } = bench.film!.segments.find(({ row }) => row === 'show')!; return [enter, leave, fadeIn, fadeOut] }
+  const set = (base_rev: string, set: object) => did('edit_timeline', { base_rev, label: 'x', steps: [{ do: 'change', id: 'show-c1', set }] })
+  const put = await set(begun.rev, { enter: 'left', leave: 'pop', fadeOut: 0.8 })
+  assert.deepEqual(first(), ['left', 'pop', 0.7, 0.8])
+  // Another way takes as long as is usual for it; faded, or at once, it is no way at all.
+  const other = await set(put.rev, { enter: 'pop', leave: 'fade' })
+  assert.deepEqual(first(), ['pop', undefined, 0.45, 0.4])
+  const none = await set(other.rev, { enter: 'cut', leave: 'cut' })
+  assert.deepEqual(first(), [undefined, undefined, undefined, undefined])
+  await did('edit_timeline', { base_rev: none.rev, label: 'x', steps: [{ do: 'add', segment: { row: 'show', kind: 'on', start: 5, duration: 2, enter: 'right', fadeIn: 1 } }] })
+  assert.deepEqual([bench.film!.segments.at(-1)!.enter, bench.film!.segments.at(-1)!.fadeIn], ['right', 1])
+  assert.match(String((await failed('edit_timeline', { base_rev: (await did('get_project')).rev, label: 'x', steps: [{ do: 'add', segment: { ...nod, enter: 'cut', fadeIn: 0.5 } }] })).how), /enter/)
 })
 
 test('what an AI does for the first is hers, whomever the user works on', async () => {

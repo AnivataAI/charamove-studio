@@ -21,6 +21,7 @@ import { callOf, everyone, idOf, isAlong, wholeFilm } from './cast'
 import { kindName, words } from './copy'
 import { endOf, intoAfter, laneOf, PARTS, SHORTEST } from './document'
 import { seenAt } from './adding'
+import { passageOf } from './entrances'
 import { shotAt } from './camera'
 import { shotName, ShotIcon } from './CameraPanel'
 import { PART_ICONS } from './Inspector'
@@ -476,9 +477,10 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
                       menuAt(event, menuOf({ segment }), event.currentTarget)
                     }}
                   >
+                    {segment.row === 'show' && [segment.fadeIn, segment.fadeOut].map((long, out) => long! > 0 && <i key={out} className={out ? 'goes' : 'comes'} aria-hidden style={{ width: Math.min(long!, segment.duration) * scale }} />)}
                     {segment.kind === 'video' && <Rounds long={film.media[segment.media!]?.seconds} segment={segment} scale={scale} from={from} to={to} />}
                     {segment.row === 'sound' && <Wave sound={bench.sounds.get(segment.media!)} segment={segment} scale={scale} from={from} to={to} />}
-                    {segment.duration * scale > 18 && <em>{segment.row === 'camera' ? <ShotIcon kind={segment.kind} size={13} /> : segment.part && <MoveIcon part={segment.part} kind={segment.kind} size={13} />}{((!segment.part && segment.row !== 'camera') || segment.duration * scale > roomOf(titleOf(film, segment))) && <span>{titleOf(film, segment)}</span>}</em>}
+                    {segment.row === 'show' ? segment.duration * scale > 18 && <Shown segment={segment} wide={segment.duration * scale} /> : segment.duration * scale > 18 && <em>{segment.row === 'camera' ? <ShotIcon kind={segment.kind} size={13} /> : segment.part && <MoveIcon part={segment.part} kind={segment.kind} size={13} />}{((!segment.part && segment.row !== 'camera') || segment.duration * scale > roomOf(titleOf(film, segment))) && <span>{titleOf(film, segment)}</span>}</em>}
                   </button>
                 ))}
               </div>
@@ -573,10 +575,25 @@ function titleOf(film: Film, segment: Segment): string {
   if (segment.recording !== undefined) return film.recordings?.[segment.recording]?.name ?? ''
   if (segment.row === 'caption') return segment.text ?? ''
   if (segment.row === 'camera') return shotOf(film, segment)
-  if (segment.row === 'show') return words.rows.show
+  if (segment.row === 'show') {
+    const [enter, leave] = [passageOf(segment, false), passageOf(segment, true)]
+    return [words.rows.show, ...(enter === 'cut' ? [] : [`${words.enter} ${words.passages[enter]}`]), ...(leave === 'cut' ? [] : [`${words.leave} ${words.passages[leave === 'fade' ? 'fadeOut' : leave]}`])].join(' · ')
+  }
   if (segment.part === 'light' && segment.kind !== 'wind') return copy.lights[segment.kind as keyof typeof copy.lights] ?? segment.kind
   const name = kindName(segment.kind, segment.part)
   return segment.part === 'gesture' ? words.withSide(name, segment.side ?? 'both') : name
+}
+
+/** A time that one is seen: by which way they come, and go, at its ends. */
+function Shown({ segment, wide }: { segment: Segment, wide: number }) {
+  const [enter, leave] = [passageOf(segment, false), passageOf(segment, true)]
+  return (
+    <em className="shown">
+      {enter !== 'cut' && <MoveIcon part={undefined} kind={`enter-${enter}`} size={14} />}
+      {wide > 80 && <span>{words.rows.show}</span>}
+      {leave !== 'cut' && wide > 44 && <MoveIcon part={undefined} kind={`leave-${leave}`} size={14} />}
+    </em>
+  )
 }
 
 /** Where a video begins again within its segment. */

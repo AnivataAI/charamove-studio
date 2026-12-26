@@ -62,6 +62,10 @@ export class CatchlightRun implements Run {
   readonly size: { width: number, height: number }
   readonly face: Run['face']
   readonly leans: Leans
+  readonly fills: Run['fills']
+  get cut(): boolean {
+    return !this.room.whole
+  }
   readonly room: Room
   private readonly context = this.canvas.getContext('2d')!
   /** Which way it goes when its body is rolled: not all go the same. */
@@ -87,6 +91,8 @@ export class CatchlightRun implements Run {
     this.without = withoutIn(names)
     const room = this.room = roomFor(bounds, head)
     const scale = TALL / room.height
+    const [left, bottom, right, top] = bounds
+    this.fills = { x: (left - room.left) / room.width, y: (room.top - top) / room.height, width: (right - left) / room.width, height: (top - bottom) / room.height }
     this.size = { width: Math.max(1, Math.round(room.width * scale)), height: TALL }
     // What is its head has the hair on it and the neck in it: its face is about so much of that.
     const [wide, high] = head ? [head[2] - head[0], head[3] - head[1]] : [0, 0]

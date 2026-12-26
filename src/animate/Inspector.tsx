@@ -27,6 +27,8 @@ import { callOf, filmOf, inOrder, isAlong, wholeFilm } from './cast'
 import { kindName, words } from './copy'
 import { CURVED, endOf, KINDS, PARTS, SHORTEST } from './document'
 import { EaseCurve } from './EaseCurve'
+import type { Passage } from './entrances'
+import { PASSAGES, passageOf, passing } from './entrances'
 import { CURVES } from './curve'
 import { MOUTH_SHAPES } from './mouthShapes'
 import { MoveIcon } from './MoveIcon'
@@ -243,6 +245,15 @@ function Chosen({ bench, state, film, segment, act, onChoose, onError }: { bench
     }
   }, [bench])
   const split = useSyncExternalStore(watch, () => bench.time > segment.start + SHORTEST && bench.time < endOf(segment) - SHORTEST)
+  /** Whether it is within the film that they come, or go. */
+  const seenTo = (out: boolean) => (out ? endOf(segment) <= film.seconds + 0.002 : segment.start < film.seconds)
+  /** Plays how they come, or go. */
+  const play = (out: boolean) => {
+    const now = bench.view?.segments.find(({ id }) => id === segment.id)
+    if (!now || state.playing || passageOf(now, out) === 'cut') return
+    bench.seek(out ? Math.max(0, endOf(now) - now.fadeOut! - 0.5) : now.start)
+    bench.play(Math.min(film.seconds, out ? endOf(now) + 0.2 : now.start + now.fadeIn! + 0.7)).catch(onError)
+  }
   const drop = () => {
     act([{ do: 'remove', id: segment.id }, ...around(film, segment, null)], 'remove')
     onChoose(null)
@@ -301,7 +312,9 @@ function Chosen({ bench, state, film, segment, act, onChoose, onError }: { bench
     body = (
       <>
         {long > 0 && <Field name={words.videoLong(long)} aside={words.videoHow}><Seconds name={words.videoInto} value={segment.into ?? 0} min={0} max={Math.floor(long * 100) / 100} onChange={into => set({ into: into >= long ? 0 : into }, 'into')} /></Field>}
-        {row === 'caption' && film.lettering ? <CaptionLettering segment={segment} look={film.lettering} onChange={set} /> : (
+        {row === 'show' ? ([false, true] as const).map(out => (
+          <Passing key={String(out)} visit={segment} out={out} cut={(state.her?.run.cast?.get(segment.who) ?? state.her?.run)?.cut ?? true} onChange={(change, name) => { set(change, name); if (seenTo(out)) play(out) }} onPlay={seenTo(out) ? () => play(out) : null} />
+        )) : row === 'caption' && film.lettering ? <CaptionLettering segment={segment} look={film.lettering} onChange={set} /> : (
           <div className="pair">
             <Seconds name={words.fadeIn} value={into} min={0} max={10} onChange={fadeIn => set({ fadeIn }, 'fadeIn')} />
             <Seconds name={words.fadeOut} value={out} min={0} max={10} onChange={fadeOut => set({ fadeOut }, 'fadeOut')} />
@@ -383,6 +396,23 @@ function Place({ film, visit, onChange, onAll }: { film: Film, visit: Segment, o
   return (
     <Field name={words.stands} icon="place" aside={visit.stand && <Link onClick={() => onChange({ stand: undefined }, 'stand')}>{words.standsUsual}</Link>}>
       <Standing stand={visit.stand ?? filmOf(film, visit.who).stand} onChange={(stand, name) => (along ? onAll(stand) : onChange({ stand }, name))} />
+    </Field>
+  )
+}
+
+/** How one comes on screen for a time, or goes off it (`out`), and how long that takes. */
+function Passing({ visit, out, cut, onChange, onPlay }: { visit: Segment, out: boolean, /** Their picture ends at the waist: from above, that would be seen. */ cut: boolean, onChange: (change: Partial<Segment>, key: string) => void, /** None for what is past the film's end. */ onPlay: (() => void) | null }) {
+  const way = passageOf(visit, out)
+  const name = out ? 'leave' : 'enter'
+  const long = out ? 'fadeOut' : 'fadeIn'
+  return (
+    <Field name={words[name]} aside={way !== 'cut' && onPlay && <span className="plays"><Link name={words.playNamed(words[name])} onClick={onPlay}>{words.playPassage}</Link></span>}>
+      <div className="moves" role="toolbar" aria-label={words[name]}>
+        {PASSAGES.filter(each => each !== 'above' || each === way || !cut).map((each: Passage) => (
+          <button key={each} type="button" aria-pressed={each === way} onClick={() => onChange(passing(each, out), name)}><MoveIcon part={undefined} kind={`${name}-${each}`} size={20} /><em>{words.passages[out && each === 'fade' ? 'fadeOut' : each]}</em></button>
+        ))}
+      </div>
+      {way !== 'cut' && <Seconds name={words.shotTakes} value={visit[long]!} min={0.1} max={Math.min(10, visit.duration)} onChange={value => onChange({ [long]: value }, long)} />}
     </Field>
   )
 }
