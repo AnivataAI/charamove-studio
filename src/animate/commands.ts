@@ -9,7 +9,7 @@ import { halvesOf } from './camera.ts'
 import { alongIn, everyone, idOf, moved, otherOf, whoOf } from './cast.ts'
 import { parted } from './captions.ts'
 import { passing } from './entrances.ts'
-import { CAST_SINCE, CODE_SINCE, endOf, figureSince, FRAME_RATES, intoAfter, LETTERING_SINCE, LINES_SINCE, LONGEST, MOST_CAST, MOST_SCENES, MOST_SEGMENTS, newId, SHORTEST, usualCaptions, usualLettering, versionFor, wrongAction, wrongCaptions, wrongLettering, wrongScene, wrongWith, wrongStand } from './document.ts'
+import { CAST_SINCE, CODE_SINCE, endOf, figureSince, FRAME_RATES, intoAfter, LETTERING_SINCE, LINES_SINCE, LONGEST, MOST_CAST, MOST_SCENES, MOST_SEGMENTS, mostOf, newId, SHORTEST, usualCaptions, usualLettering, versionFor, wrongAction, wrongCaptions, wrongLettering, wrongScene, wrongWith, wrongStand } from './document.ts'
 import { mendable, mended } from './pulse.ts'
 import { wrongRecording } from './recording.ts'
 
@@ -135,10 +135,11 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       const [index, segment] = find(step.id, at)
       // What is changed by hand or by an agent is kept as it was put; a lock given or taken alone is only that.
       const only = Object.keys(step.set).every(name => name === 'locked')
+      // Of a kind that does not go as far, it is all there is.
       // An ease that is picked takes the place of a curve.
       // Of what is set of a scene only that is changed which is given; another scene knows none of it.
       const values = step.set.values || (step.set.scene !== undefined && step.set.scene !== segment.scene) ? { values: valuesWith(step.set.scene === undefined || step.set.scene === segment.scene ? segment.values : undefined, step.set.values) } : {}
-      const changed = tidied({ ...segment, ...(only ? {} : lineOf(segment)), ...(step.set.ease ? { curve: undefined } : {}), ...step.set, ...values, id: segment.id, source: only || step.beside ? segment.source : by, ...(only || step.beside || step.set.locked !== undefined ? {} : { locked: true }) })
+      const changed = tidied({ ...segment, ...(only ? {} : lineOf(segment)), ...(step.set.ease ? { curve: undefined } : {}), ...step.set, ...values, ...(step.set.kind !== undefined && step.set.amount === undefined ? { amount: Math.min(segment.amount, mostOf(step.set.kind)) } : {}), id: segment.id, source: only || step.beside ? segment.source : by, ...(only || step.beside || step.set.locked !== undefined ? {} : { locked: true }) })
       const wrong = wrongWith(changed, next)
       if (wrong) throw new Refused(at, wrong)
       segments[index] = changed

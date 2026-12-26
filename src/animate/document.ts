@@ -38,8 +38,9 @@ const VISITS_SINCE = 13
 const WAYS_SINCE = 14
 /** And that of scenes drawn by code. */
 export const CODE_SINCE = 15
+const RISE_SINCE = 15
 /** The version that knows what is on `row`. */
-export const versionFor = ({ row, kind, curve, who, stand, enter, leave }: { row: Row, kind?: string, curve?: Curve, who?: string, stand?: Film['stand'], enter?: Way, leave?: Way }): number => (kind === 'code' || row === 'front' ? CODE_SINCE : enter || leave ? WAYS_SINCE : stand ? VISITS_SINCE : row === 'show' || who !== undefined ? CAST_SINCE : kind === 'recorded' ? RECORDED_SINCE : row === 'her' && kind === 'laugh' ? LAUGH_SINCE : curve ? CURVE_SINCE : kind === 'video' ? 4 : KNOWN_SINCE[row] ?? OLDEST)
+export const versionFor = ({ row, kind, amount, curve, who, stand, enter, leave }: { row: Row, kind?: string, amount?: number, curve?: Curve, who?: string, stand?: Film['stand'], enter?: Way, leave?: Way }): number => (kind === 'code' || row === 'front' ? CODE_SINCE : rises(kind) && amount! > 1 ? RISE_SINCE : enter || leave ? WAYS_SINCE : stand ? VISITS_SINCE : row === 'show' || who !== undefined ? CAST_SINCE : kind === 'recorded' ? RECORDED_SINCE : row === 'her' && kind === 'laugh' ? LAUGH_SINCE : curve ? CURVE_SINCE : kind === 'video' ? 4 : KNOWN_SINCE[row] ?? OLDEST)
 
 /** The rows of the timeline, top to bottom; `show` is when a figure is seen, `front` what is before them all, under the words. */
 export const ROWS = ['camera', 'show', 'her', 'mouth', 'caption', 'front', 'backdrop', 'sound'] as const
@@ -392,6 +393,13 @@ export function intoAfter({ row, kind, into = 0, media }: Segment, by: number, f
   return { into: at < long ? at : 0 }
 }
 
+/** What goes on past 1, as far as the figure's body gives (risesOf in ../looking.ts). */
+export const rises = (kind: string | undefined): boolean => kind === 'rise' || kind === 'sink'
+/** The most any figure rises or sinks, as the player has it. */
+const MOST_RISE = 2.4
+/** The most `amount` of a segment of this kind. */
+export const mostOf = (kind: string | undefined): number => (kind === 'recorded' ? 2 : rises(kind) ? MOST_RISE : 1)
+
 /** What keeps two segments apart: those of one lane pass into each other or are one after another. */
 export function laneOf({ who, ...what }: Pick<Segment, 'row' | 'part' | 'kind' | 'side' | 'who'>): string {
   // There is one row of shots, and one of captions, whoever they are of.
@@ -426,7 +434,8 @@ export function wrongWith(segment: Segment, film: Pick<Film, 'media' | 'recordin
   if (!within(segment.start, 0, LONGEST)) return `start must be 0 to ${LONGEST} seconds`
   if (!within(segment.duration, SHORTEST, LONGEST)) return `duration must be ${SHORTEST} to ${LONGEST} seconds`
   const recorded = segment.kind === 'recorded'
-  if (!within(segment.amount, 0, recorded ? 2 : 1)) return `amount must be 0 to ${recorded ? 2 : 1}`
+  const most = mostOf(segment.kind)
+  if (!within(segment.amount, 0, most)) return `amount must be 0 to ${most}`
   for (const name of ['fadeIn', 'fadeOut'] as const) if (segment[name] !== undefined && !within(segment[name], 0, 10)) return `${name} must be 0 to 10 seconds`
   if (segment.peak !== undefined && !within(segment.peak, 0, segment.duration)) return 'peak must be within the segment'
   if (segment.repeat !== undefined && !(Number.isInteger(segment.repeat) && within(segment.repeat, 1, 500))) return 'repeat must be a whole number, 1 to 500'

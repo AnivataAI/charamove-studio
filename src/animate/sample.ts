@@ -397,6 +397,8 @@ export function momentOf(film: Film, time: number, faces: Faces = USUAL, /** Wit
   const lanes = way === 'stays' && time <= 0 ? NOTHING : lanesOf(film)
   const values: Values = { headYaw: 0, headPitch: 0, headRoll: 0, bodyLean: 0, bodyPitch: 0, bodyLift: 0, gazeX: 0, gazeY: 0, lidL: 1, lidR: 1, eyeSmile: 0, eyeWide: 0, lipCurve: 0, browLift: 0, anger: 0, browTilt: 0, browTiltL: 0, browTiltR: 0, accentBlush: 0, eyeSqueeze: 0, maniac: 0, ...SHUT, ...HANDS_DOWN }
   let moved = 0
+  /** As far as she rises or sinks, past 1 only when that was asked for: a curve goes over what it goes to. It passes from one move to the next as they do. */
+  let risen = 1
   const performances = performedAt(film, lanes, time)
   /** How much of her is recorded, and how much with its own mouth. */
   const taken = Math.min(1, performances.reduce((sum, { by }) => sum + by, 0))
@@ -406,8 +408,10 @@ export function momentOf(film: Film, time: number, faces: Faces = USUAL, /** Wit
     // Each part by itself, over rest; then what two parts both move is added.
     const own: Values = {}
     for (const { segment, share } of active(lanes.parts[part], at)) {
-      laid(own, asks(segment, at, faces), {}, share)
+      const wanted = asks(segment, at, faces)
+      laid(own, wanted, {}, share)
       if (part === 'head' || part === 'body') moved = Math.max(moved, bounded(share))
+      if (part === 'body') risen += (Math.max(1, Math.abs(wanted.bodyLift ?? 0)) - risen) * bounded(share, 0)
     }
     // As far as she does what was recorded, it is that with what is put over it, and nothing of what is under it.
     if (part !== 'body' && performances.length > 0) {
@@ -422,7 +426,7 @@ export function momentOf(film: Film, time: number, faces: Faces = USUAL, /** Wit
         own[name] = whole.reduce((sum, { set, by }) => sum + (set[name] ?? rest) * by, (own[name] ?? rest) * (1 - taken))
       }
     }
-    for (const [name, value] of Object.entries(own) as [keyof Values, number][]) values[name] = (values[name] ?? 0) + bounded(value, BOTH_WAYS.has(name) ? -1 : 0) - (RESTS[name] ?? 0)
+    for (const [name, value] of Object.entries(own) as [keyof Values, number][]) values[name] = (values[name] ?? 0) + (name === 'bodyLift' ? within(value, risen) : bounded(value, BOTH_WAYS.has(name) ? -1 : 0)) - (RESTS[name] ?? 0)
   }
 
   // Her own slow sway, most of it gone while she is moved.
@@ -459,7 +463,9 @@ export function momentOf(film: Film, time: number, faces: Faces = USUAL, /** Wit
     }
   }
   // How they come on screen, or go off it, goes with all they do.
-  if (passes) for (const [name, by] of Object.entries(swung(film, time) ?? {}) as [keyof Values, number][]) values[name] = bounded(values[name]! + by)
+  if (passes) for (const [name, by] of Object.entries(swung(film, time) ?? {}) as [keyof Values, number][]) {
+    values[name] = within(values[name]! + by, name === 'bodyLift' ? risen : 1)
+  }
   const head = withinReach({ headYaw: bounded(values.headYaw!), headPitch: bounded(values.headPitch!) })
   const light = lanes.parts.light.findLast(({ start }) => start <= time)
   return {
@@ -469,4 +475,5 @@ export function momentOf(film: Film, time: number, faces: Faces = USUAL, /** Wit
   }
 }
 
+const within = (value: number, most: number) => Math.max(-most, Math.min(most, value))
 const bounded = (value: number, least = -1) => Math.max(least, Math.min(1, value))

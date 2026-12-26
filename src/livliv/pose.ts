@@ -49,7 +49,9 @@ const bounded = (value: number, least: number, most: number) => Math.max(least, 
  * `grounded`: she is drawn from head to foot, and stands: her feet stay where they are.
  */
 export function poseOf({ driver, mouth }: Pick<Moment, 'driver' | 'mouth'>, { faces, open, breath, grounded }: { faces: ReadonlyMap<string, number>, open: number, breath: number, grounded: boolean }): Pose {
-  const { headYaw = 0, headPitch = 0, headRoll = 0, bodyLean = 0, bodyPitch = 0, bodyLift = 0, gazeX = 0, gazeY = 0, lidL = 1, lidR = 1, browLift = 0, anger = 0, jaw = 0, mouthWide = 0, mouthRound = 0 } = driver
+  const { headYaw = 0, headPitch = 0, headRoll = 0, bodyLean = 0, bodyPitch = 0, bodyLift: lift = 0, gazeX = 0, gazeY = 0, lidL = 1, lidR = 1, browLift = 0, anger = 0, jaw = 0, mouthWide = 0, mouthRound = 0 } = driver
+  // It rises as far as anyone, and no farther.
+  const bodyLift = Math.max(-1, Math.min(1, lift))
   let [opened, wide] = [jaw, mouthWide - mouthRound]
   if (mouth) {
     const full = mouthOf(mouth, 1).jaw

@@ -25,7 +25,7 @@ import { PASSAGES, passageOf, passing } from './entrances.ts'
 import type { FilmStore, By } from './filmStore.ts'
 import type { Schema } from './schema.ts'
 import tools from '../../src-tauri/src/tools.json' with { type: 'json' }
-import { canGesture, gesturesOf } from '../looking.ts'
+import { AS_ANYONE, canGesture, gesturesOf, type Rises, risesOf } from '../looking.ts'
 import { asItIs, asWanted, megabytesOf, QUALITIES, sidesFor, sizedTo } from './written.ts'
 import { refuseCut } from './bench.ts'
 import { nameOfClient } from './agentDesk.ts'
@@ -404,6 +404,14 @@ export class Agent {
     return all.length === 0 ? {} : { does_not_do: all.slice(0, MOST_NOTES), does_not_do_how: `${all.length} segments of this film do nothing on ${film.others ? idOf(who) : 'her'}: ${notFor(without)} They stay, for another figure. Tell the user.` }
   }
 
+  private notesOn(film: Film, changed: readonly Segment[]): { notes?: string[] } {
+    // Of one that is not loaded yet nothing is known.
+    return notesOn(film, changed, (who) => {
+      const run = this.bench.member(who)?.run
+      return run ? run.rises ?? AS_ANYONE : null
+    })
+  }
+
   /** Everyone in the film, where they stand and when they are seen. */
   private cast(film: Film, from = 0, to = Infinity): object[] {
     return everyone(film).map(who => {
@@ -531,6 +539,7 @@ export class Agent {
         ...(flat.L.length + flat.R.length > 0 ? { drawn_flat: { ...flat, how: 'These arms have no bones: they are seen as they were drawn, and what is worn on the hand is not.' } } : {}),
         ...madeTold(playback),
         kinds: Object.fromEntries((Object.keys(KINDS) as Part[]).filter(part => part !== 'gesture').map(part => [part, KINDS[part]])),
+        rises_to: risesOf(playback as Playback),
         usual: { ...usuals(), caption: { fadeIn: CAPTION_FADE, fadeOut: CAPTION_FADE } },
         ...told,
         ...(isOpen ? { edit: await this.her.told(bones) } : opened ? { open_to_be_changed: { key: opened.key, source_name: opened.name, how: 'This is another figure than the one read here. To change that one, read it by its key.' } } : {}),
@@ -554,6 +563,7 @@ export class Agent {
         gestures: { L: [], R: [], how: notFor(without) },
         ...(kind === 'livliv' ? { faces_drawn: faces } : {}),
         kinds: Object.fromEntries((Object.keys(KINDS) as Part[]).filter(part => !without.includes(part)).map(part => [part, KINDS[part]])),
+        rises_to: AS_ANYONE,
         usual: { ...usuals(), caption: { fadeIn: CAPTION_FADE, fadeOut: CAPTION_FADE } },
         how: `A character of ${MAKERS[kind].name}’s, drawn by ${MAKERS[kind].name}’s own player: for films only, not for actions, and it cannot be changed here${kind === 'livliv' ? `; manage_figure with convert makes a figure of it that can.${about?.watermark.kind === 'other' ? MARKS.other : ' The mark its file asks for is on the picture.'} Tell the user its author and terms (source_license) before the film is shown to others.` : '. Its file does not say who made it or on what terms: tell the user to make sure of that before the film is shown to others.'}`,
       },
@@ -665,7 +675,7 @@ export class Agent {
       const seen = found.filter(({ what, from, to }) => !(/^(caption|lettering)_/.test(what) && scenes.says.some(span => from >= span.from && to <= span.to)))
       found.splice(0, found.length, ...seen, ...scenes.found)
     }
-    return { data: { rev, checked: { from: begin, to: end }, found: found.slice(0, MOST_FOUND), ...(found.length > MOST_FOUND ? { more: found.length - MOST_FOUND } : {}), ...notesOn(film, film.segments.filter(segment => segment.start < end && endOf(segment) > begin)), how: found.length === 0 ? 'Nothing was measured to be wrong. Whether it looks right, only look tells.' : 'Look at each before you change it: what is measured may be meant.' } }
+    return { data: { rev, checked: { from: begin, to: end }, found: found.slice(0, MOST_FOUND), ...(found.length > MOST_FOUND ? { more: found.length - MOST_FOUND } : {}), ...this.notesOn(film, film.segments.filter(segment => segment.start < end && endOf(segment) > begin)), how: found.length === 0 ? 'Nothing was measured to be wrong. Whether it looks right, only look tells.' : 'Look at each before you change it: what is measured may be meant.' } }
   }
 
   private async open({ project, new: name, figure: key, version, action, beside = false, who: id, base_rev }: { project?: string, new?: string, figure?: string, version?: string, action?: string, beside?: boolean, who?: string, base_rev?: string }, by: By): Promise<Done> {
@@ -737,7 +747,7 @@ export class Agent {
         removed: touched.filter(id => !id.startsWith('film.') && !now.has(id)),
         ...(touched.some(id => id.startsWith('film.')) ? { film: { source_name: after.name, ...(after.action ? { action: after.action } : {}), seconds: after.seconds, frame: after.frame, stand: after.stand, ...(after.others ? { cast: this.cast(after), drawn_from_back_to_front: inOrder(after).map(idOf) } : {}), mouthShift: after.mouthShift, ...(after.captions ? { captions: after.captions } : {}), ...(after.lettering ? { lettering: after.lettering, ...designOf(after) } : {}), ...(after.action ? await this.written(after) : {}) } } : {}),
         ...(touched.includes('film.beats') ? musicOf(after) : {}),
-        ...notesOn(after, changed),
+        ...this.notesOn(after, changed),
       },
     }
   }
@@ -829,7 +839,7 @@ export class Agent {
         throw new NotDone('stopped', by.signal?.aborted ? 'It was stopped. Nothing was put in.' : 'The user stopped it. Nothing was put in.')
       })
       const made = store.film.segments.find(({ id }) => id === segment)!
-      return { data: { rev: revOf(store), segment: plain(made), video_seconds: recording.seconds, film_seconds: store.film.seconds, ...(unseen > 0 ? { no_face_for: unseen } : {}), how: 'Look at some moments of it. amount makes it more or less; into, start and duration cut it.', ...notesOn(store.film, [made]) } }
+      return { data: { rev: revOf(store), segment: plain(made), video_seconds: recording.seconds, film_seconds: store.film.seconds, ...(unseen > 0 ? { no_face_for: unseen } : {}), how: 'Look at some moments of it. amount makes it more or less; into, start and duration cut it.', ...this.notesOn(store.film, [made]) } }
     }
     if (store.film.action?.lines) return this.addLines({ as: role, path, text: given, language, readings }, { by, read })
     this.refuseAction(store.film)
@@ -1145,7 +1155,7 @@ function oversIn(film: Film): Map<string, Segment> {
 const MOST_NOTES = 20
 
 /** What may not be meant about `changed` in `film`. */
-function notesOn(film: Film, changed: readonly Segment[]): { notes?: string[] } {
+function notesOn(film: Film, changed: readonly Segment[], most: (who: Who) => Rises | null): { notes?: string[] } {
   const notes: string[] = []
   const overs = oversIn(film)
   for (const segment of changed) {
@@ -1156,6 +1166,8 @@ function notesOn(film: Film, changed: readonly Segment[]): { notes?: string[] } 
     if (endOf(segment) > film.seconds + 0.001) notes.push(loops(film) ? segment.start >= film.seconds ? `${segment.id} begins after the loop’s end (${film.seconds} s): it is never seen.` : `${segment.id} goes on over the loop’s end, into its beginning.` : `${segment.id} goes on after the film’s end (${film.seconds} s).`)
     if (segment.part === 'gesture' && loops(film) && (segment.then === 'hold' || segment.duration > film.seconds - 0.3)) notes.push(`${segment.id}: a hand cannot stay up all the way round a loop. It is lowered and raised again each time round.`)
     if (segment.part === 'gesture' && film.action && !loops(film) && segment.then !== 'hold' && endOf(segment) > ends - LOWERED + 0.01) notes.push(`${segment.id}: the hand is still coming down when the ${line ? 'line' : 'action'} ends. ${line ? `End it by ${thousandths(ends - LOWERED)} s, or leave it out of a line this short.` : `${ends - LOWERED - segment.start >= 1.5 ? `End it by ${Math.round((ends - LOWERED) * 100) / 100} s, or make` : 'Make'} the action longer.`}`)
+    const far = segment.kind === 'rise' || segment.kind === 'sink' ? most(segment.who)?.[segment.kind] : undefined
+    if (far !== undefined && segment.amount > far) notes.push(`${segment.id}: this figure goes no further than ${far}: more changes nothing.`)
     if (segment.part === 'gesture' && segment.amount < 1) notes.push(`${segment.id}: a gesture is as it was drawn; its amount changes nothing.`)
     if (segment.part === 'gesture' && segment.duration < 1.5) notes.push(`${segment.id}: shorter than 1.5 s a hand is hardly up before it is lowered.`)
     if (segment.row === 'caption' && segment.amount < 1) notes.push(`${segment.id}: the amount of a caption changes nothing. Taken out, it is not seen.`)
