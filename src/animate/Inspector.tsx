@@ -279,7 +279,10 @@ function Chosen({ bench, state, film, segment, act, onChoose, onError }: { bench
     )
   } else if (part) {
     const moves = kind !== 'blink'
-    far = moves && part !== 'gesture' && part !== 'light' && <Slider name={words.amount} value={percent(segment.amount)} min={0} max={100} onChange={value => set({ amount: value / 100 }, 'amount')} />
+    // A rise as far as this figure's body gives; what is asked past it is drawn as that.
+    const run = bench.member(segment.who)?.run
+    const farthest = kind !== 'rise' && kind !== 'sink' ? 100 : run ? percent(run.rises?.[kind] ?? 1) : Math.max(100, percent(segment.amount))
+    far = moves && part !== 'gesture' && part !== 'light' && <Slider name={words.amount} value={Math.min(percent(segment.amount), farthest)} min={0} max={farthest} onChange={value => set({ amount: value / 100 }, 'amount')} />
     body = (
       <>
         {state.her?.without.includes(part) && <p className="hint">{words.characterCannot(state.her.without)}</p>}

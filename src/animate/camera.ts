@@ -7,6 +7,7 @@
 import type { Who } from './cast.ts'
 import type { Asked } from './commands.ts'
 import type { Film, Move, Segment } from './document.ts'
+import { AS_ANYONE, type Rises } from '../looking.ts'
 import { filmOf, standing, wholeFilm } from './cast.ts'
 import { endOf, FRAMINGS } from './document.ts'
 import { momentOf } from './sample.ts'
@@ -19,7 +20,7 @@ type Point = { x: number, y: number }
 /** How far it carries her face, all the way the one way and the other. */
 export type Leans = { [Name in (typeof LEANS)[number]]?: readonly [Point, Point] }
 /** Her canvas's own size, where on it her face is, looking straight, and where that goes as she leans. */
-export interface Drawn { size: { width: number, height: number }, face: Box | null, leans?: Leans, /** What of her canvas she takes up as she stands, in shares of it; all of it, where it is not known. */ readonly fills?: Box, /** Everyone who is in the film with her, she too; nothing where she is alone. */ readonly cast?: ReadonlyMap<Who, Drawn> }
+export interface Drawn { size: { width: number, height: number }, face: Box | null, leans?: Leans, /** How far it rises and sinks, where that is past 1. */ readonly rises?: Rises, /** What of her canvas she takes up as she stands, in shares of it; all of it, where it is not known. */ readonly fills?: Box, /** Everyone who is in the film with her, she too; nothing where she is alone. */ readonly cast?: ReadonlyMap<Who, Drawn> }
 
 /** How much of what is seen her face is, high and wide at most, and how far down its middle is. */
 const NEAR: Record<Exclude<Framing, 'whole'>, { high: number, wide: number, down: number }> = {
@@ -85,12 +86,13 @@ function leanAt(film: Film, time: number): readonly number[] {
 }
 
 /** How far her face is carried at `time`, in the frame's pixels, by what she is set to. */
-export function carriedAt(film: Film, time: number, { size, leans = {} }: Drawn): Point {
+export function carriedAt(film: Film, time: number, { size, leans = {}, rises = AS_ANYONE }: Drawn): Point {
   const lean = leanAt(film, time)
   const scale = film.stand.size * film.frame.height / size.height
   const by = { x: 0, y: 0 }
   for (const [index, name] of LEANS.entries()) {
-    const [value, ways] = [lean[index], leans[name]]
+    const [asked, ways] = [lean[index], leans[name]]
+    const value = name === 'bodyLift' ? bounded(asked, -rises.sink, rises.rise) : asked
     const way = ways?.[value < 0 ? 0 : 1]
     if (!way) continue
     by.x += Math.abs(value) * way.x * scale

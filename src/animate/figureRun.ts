@@ -16,7 +16,7 @@ import { LEANS } from './camera.ts'
 import { BREATH } from './document.ts'
 import { loops, once } from './loop.ts'
 import { lightAtlasOf, shades } from '../lightAtlas.ts'
-import { lightOf, AT_REST } from '../looking.ts'
+import { lightOf, AT_REST, risesOf, type Rises } from '../looking.ts'
 import { facesOf, followed } from '../faces.ts'
 import { madeOf } from '../livliv/made.ts'
 import { brand, signOn } from '../livliv/sign.ts'
@@ -61,6 +61,8 @@ export interface Run extends Shown {
   /** What there is nothing for in whoever draws her: it is not offered for her, nor taken. */
   readonly without: readonly Lack[]
   readonly leans: Leans
+  /** How far it rises and sinks; 1 where nothing is said. */
+  readonly rises?: Rises
   /** Their picture ends at the waist: from above, or higher up, the cut would be seen. */
   readonly cut: boolean
   /** Everyone who is moved through the film with her, she too. */
@@ -108,6 +110,7 @@ export class FigureRun implements Run {
   private brand: Brand | null = null
 
   private constructor(private readonly manifest: Record<string, unknown>, private readonly atlasUrl: string) {
+    this.rises = risesOf(manifest.anime25dPlayback as Playback)
     this.canvas = document.createElement('canvas')
     this.player = new FigurePlayer(this.canvas, manifest.anime25dPlayback as never, manifest as never, chances(1))
   }
@@ -156,6 +159,7 @@ export class FigureRun implements Run {
 
   /** Where her face goes, on her canvas, as she leans all the way; one from head to foot goes far. */
   leans: Leans = {}
+  readonly rises: Rises
   fills?: Box
 
   /** Has her lean each way, and looks where her face is then. */
@@ -317,7 +321,8 @@ export class FigureRun implements Run {
 
   private set(time: number, immediate = false): void {
     const moment = momentOf(this.film!, loops(this.film!) ? time : Math.max(0, time), facesOf(this.manifest.anime25dPlayback as object))
-    this.player.set(followed(this.manifest.anime25dPlayback as object, moment.driver))
+    const bodyLift = Math.max(-this.rises.sink, Math.min(this.rises.rise, (moment.driver.bodyLift as number | undefined) ?? 0))
+    this.player.set(followed(this.manifest.anime25dPlayback as object, { ...moment.driver, bodyLift }))
     if (moment.light !== this.light || immediate) {
       this.light = moment.light
       this.player.setLight(this.lit(moment.light), { immediate })

@@ -5,10 +5,12 @@
 
 import type { Anime25DArmSide, Anime25DDriver, FigureLight, FigureLightPreset } from '@myriad-you/figure-player'
 import type { ArmVariantGesture } from '@myriad-you/figure-player/internals'
+import type { Anime25DBodyLiftAnchors } from '../player/src/body/bodyLift'
 import type { Playback } from './edits'
 import type { Faces } from './faces'
-import { FIGURE_LIGHT_PRESETS } from '@myriad-you/figure-player'
+import { bodyLiftLimit, FIGURE_LIGHT_PRESETS } from '@myriad-you/figure-player'
 import { ARM_VARIANT_DRIVERS, ARM_VARIANT_GESTURES } from '@myriad-you/figure-player/internals'
+import { bodyLiftField } from '../player/src/body/bodyLift.ts'
 import { USUAL } from './faces.ts'
 
 /** How the head is turned, each −1…1: right, up, tilted right. */
@@ -66,6 +68,20 @@ export type Gestures = Readonly<Record<Anime25DArmSide, readonly ArmVariantGestu
 export function gesturesOf(playback: Playback): Gestures {
   const of = (side: Anime25DArmSide) => ARM_VARIANT_GESTURES.filter(gesture => playback.layers.some(layer => layer.role === 'arm-variant' && layer.side === side && layer.armVariant?.gesture === gesture))
   return { L: of('L'), R: of('R') }
+}
+
+/** How far one rises and sinks, 1 being as far as anyone does. */
+export interface Rises { readonly rise: number, readonly sink: number }
+export const AS_ANYONE: Rises = { rise: 1, sink: 1 }
+
+/** The same of the figure with this `playback`: as far as its body gives, and up only while its hair is not cut off by the top of its picture. In hundredths, none more than it can. */
+export function risesOf(playback: Playback): Rises {
+  const { anchors, layers } = playback as { anchors?: Anime25DBodyLiftAnchors, layers: readonly { y?: number }[] }
+  if (!anchors) return AS_ANYONE
+  const down = (value: number) => Math.floor(value * 100) / 100
+  const most = bodyLiftLimit(anchors)
+  const above = Math.min(...layers.map(({ y }) => y ?? Infinity))
+  return { rise: Math.max(1, down(Math.min(most, above / bodyLiftField(anchors).full))), sink: down(most) }
 }
 
 /** Whether `hand` can make `gesture`: both can when each was drawn with it. */

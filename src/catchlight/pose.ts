@@ -33,7 +33,9 @@ export const canMove = (controls: readonly string[]) => withoutIn(controls).leng
 
 /** `open`: her lids in a blink, 1 when there is none; `breath`: 0 to 1; `lean`: which way a lean goes in her, 1 or −1. */
 export function poseOf({ driver, mouth }: Pick<Moment, 'driver' | 'mouth'>, { breath, lean }: { breath: number, lean: number }): Pose {
-  const { headYaw = 0, headPitch = 0, headRoll = 0, bodyLean = 0, bodyPitch = 0, bodyLift = 0, gazeX = 0, gazeY = 0, lidL = 1, lidR = 1, eyeWide = 0, eyeSmile = 0, browLift = 0, anger = 0, lipCurve = 0, accentBlush = 0, jaw = 0, mouthRound = 0 } = driver
+  const { headYaw = 0, headPitch = 0, headRoll = 0, bodyLean = 0, bodyPitch = 0, bodyLift: lift = 0, gazeX = 0, gazeY = 0, lidL = 1, lidR = 1, eyeWide = 0, eyeSmile = 0, browLift = 0, anger = 0, lipCurve = 0, accentBlush = 0, jaw = 0, mouthRound = 0 } = driver
+  // It rises as far as anyone, and no farther.
+  const bodyLift = Math.max(-1, Math.min(1, lift))
   // Lips drawn down without anger: she is sad.
   const sad = anger > 0 ? 0 : Math.max(0, -lipCurve)
   const lids = (lid: number) => lid - 1 + 0.95 * eyeWide - 0.15 * eyeSmile * lid - 0.25 * anger - 0.25 * sad

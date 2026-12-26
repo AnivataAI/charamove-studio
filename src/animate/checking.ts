@@ -10,7 +10,7 @@ import type { Who } from './cast.ts'
 import type { Film, Part, Segment } from './document.ts'
 import { carriedAt, comingOf, enlarged, faceIn, placeOf, shotsOf, SOFT, viewAt } from './camera.ts'
 import { seenOf, standing, wholeFilm } from './cast.ts'
-import { endOf } from './document.ts'
+import { endOf, rises } from './document.ts'
 import { carried, stays } from './entrances.ts'
 import { nearest, pulseOf } from './pulse.ts'
 import { NOD_PEAK } from './sample.ts'
@@ -50,6 +50,9 @@ const valueOf = ({ driver }: Stood, name: string) => (typeof driver[name] === 'n
 const about = (film: Film, part: Part, from: number, to: number): string[] => film.segments
   .filter((segment: Segment) => (segment.part === part || segment.part === 'performance') && segment.start <= to + 0.1 && endOf(segment) >= from - 0.5).map(({ id }) => id)
 
+/** How far a rise or a sink that goes past 1 is asked to go about `time`: its whole way, by which it is fast or not. */
+const farAt = (film: Film, time: number): number => film.segments.reduce((most, segment) => (rises(segment.kind) && segment.amount > most && time > segment.start - 0.5 && (segment.then === 'hold' || time < endOf(segment) + 1) ? segment.amount : most), 1)
+
 /** Where she goes faster than anyone does. */
 export function jumps(film: Film, stood: readonly Stood[]): Found[] {
   const found: Found[] = []
@@ -58,7 +61,7 @@ export function jumps(film: Film, stood: readonly Stood[]): Found[] {
       const [before, now] = [stood[index - 1], stood[index]]
       // Nobody sees her go from how she went off to how she comes again.
       if (!stays(film, before.time, now.time)) continue
-      const fast = Math.hypot(...names.map(name => valueOf(now, name) - valueOf(before, name))) / (now.time - before.time)
+      const fast = Math.hypot(...names.map(name => (valueOf(now, name) - valueOf(before, name)) / (name === 'bodyLift' ? farAt(film, now.time) : 1))) / (now.time - before.time)
       if (fast <= most) continue
       const last = found.at(-1)
       if (last?.part === part && before.time - last.to < NEAR) last.to = now.time
