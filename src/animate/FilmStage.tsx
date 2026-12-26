@@ -64,10 +64,13 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
   latest.current = { film, state, chosen, onChoose, onError }
   /** Something other than the time is new, and is to be drawn. */
   const stale = useRef(true)
-  /** Another each time that is so. */
+  /** Another each time that is so, but for what is only said about it beside. */
   const look = useRef(0)
   const renew = () => { stale.current = true; look.current += 1 }
-  renew()
+  const seen = useRef<{ film: Film, state: BenchState } | null>(null)
+  if (seen.current?.film !== film || seen.current.state !== state) renew()
+  stale.current = true
+  seen.current = { film, state }
   useEffect(() => {
     const element = canvas.current!
     if (!shown || size.width === 0) return

@@ -231,6 +231,16 @@ export class Backdrops {
 
   /** Settles once all that is seen at `time` is there, with those of `run` as they stand now; throws when some cannot be read. */
   async ready(film: Film, time: number, around: Around = alone(film)): Promise<void> {
+    const videos = this.moved(film, time)
+    const drawn = this.scenes?.ready(film, time, this.with(around), videos)
+    // Waited for below, after the others.
+    drawn?.catch(() => {})
+    await videos
+    await drawn
+  }
+
+  /** Settles once the videos seen at `time` are there. */
+  private async moved(film: Film, time: number): Promise<void> {
     for (const { segment, moving, reel, at } of this.reach(film, time, 0)) {
       try {
         while (!reel.at(at)) await soon(reel.more())
@@ -242,7 +252,6 @@ export class Backdrops {
         throw new Error('media-lost')
       }
     }
-    await this.scenes?.ready(film, time, this.with(around))
   }
 
   /** The videos seen from `time` to `soon` after it, and where in them; the others are let go. */

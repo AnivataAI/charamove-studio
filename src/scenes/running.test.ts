@@ -12,20 +12,24 @@ import { shifted } from '../animate/shots.ts'
 
 interface Asked { id: number, load?: string, tune?: object, draw?: { time: number, cut?: number, figures: { x: number }[], pictures?: Record<string, object> } }
 const asked: Asked[] = []
-let [rooms, slow] = [0, 0]
+let [rooms, slow, loading] = [0, 0, 0]
 const heard = new Set<(event: object) => void>()
-class Picture { width = 1; height = 1; close() {} }
+class Picture { width = 1; height = 1; drawn = ''; close() {} }
 class Port {
   other: Port | null = null
   onmessage: ((event: { data: unknown }) => void) | null = null
   postMessage(data: unknown) { queueMicrotask(() => this.other!.onmessage?.({ data })) }
   close() {}
 }
-/** A canvas that only gives pictures. */
+/** A canvas that only gives pictures, and knows of them how she stood in them. */
 class Page {
+  drawn = ''
   constructor(public width: number, public height: number) {}
-  getContext() { return new Proxy({ canvas: this } as Record<PropertyKey, unknown>, { get: (own, name) => (name in own ? own[name] : () => {}) }) }
-  transferToImageBitmap() { return new Picture() }
+  getContext() {
+    const draw = ({ pose }: { pose?: number }) => { if (pose !== undefined) this.drawn = String(pose) }
+    return new Proxy({ canvas: this, drawImage: draw } as Record<PropertyKey, unknown>, { get: (own, name) => (name in own ? own[name] : () => {}) })
+  }
+  transferToImageBitmap() { return Object.assign(new Picture(), { drawn: this.drawn }) }
 }
 Object.assign(globalThis, {
   OffscreenCanvas: Page,
@@ -40,7 +44,7 @@ Object.assign(globalThis, {
         port.onmessage = ({ data }) => {
           const ask = data as Asked
           asked.push(ask)
-          setTimeout(() => port.postMessage({ id: ask.id, said: [], ...(ask.load ? { loaded: [] } : ask.tune ? { tuned: true } : { picture: new Picture(), took: 1 }) }), ask.draw ? slow : 0)
+          setTimeout(() => port.postMessage({ id: ask.id, said: [], ...(ask.load ? { loaded: [], captions: !ask.load.includes('captions = false') } : ask.tune ? { tuned: true } : { picture: new Picture(), took: 1 }) }), ask.draw ? slow : ask.load ? loading : 0)
         }
       } },
     }),
@@ -96,9 +100,9 @@ test('one before everyone is moved and leaves those under it as they are', () =>
   assert.notEqual(moved.segments.find(({ id }) => id === over.id)!.start, over.film.segments.find(({ id }) => id === over.id)!.start)
 })
 
-const takes = (uses: string[]) => `export const uses = ${JSON.stringify(uses)}\nexport function draw() {}`
-const lay = (film: Film, uses: string[], start: number, duration: number) => {
-  const { id, steps } = sceneIn(film, { name: `${uses} ${start}`, code: takes(uses) }, 'front', start)
+const takes = (uses: string[], more = '') => `export const uses = ${JSON.stringify(uses)}\nexport function draw() {}${more}`
+const lay = (film: Film, uses: string[], start: number, duration: number, more = '') => {
+  const { id, steps } = sceneIn(film, { name: `${uses} ${start}`, code: takes(uses, more) }, 'front', start)
   return { id, film: done(film, [...steps, { do: 'change', id, set: { start, duration } }], 'hand') }
 }
 
@@ -162,4 +166,58 @@ test('a blur behind them is on both sides of a cut, and a look over what comes o
   assert.equal(rooms, 3)
   scenes.dispose()
   assert.equal(rooms, 0)
+})
+
+/** One who stands as `pose` says. */
+const posed = { canvas: { width: 100, height: 200, pose: 0 }, size: { width: 100, height: 200 }, face: { x: 40, y: 10, width: 20, height: 20 }, leans: {} }
+const stood = () => asked.flatMap(({ draw }) => { const people = (draw?.pictures as Record<string, Picture> | undefined)?.people; return people ? [Number(people.drawn)] : [] })
+const seenAs = { run: posed as unknown as Around['run'], high: 1080, look: 'a' }
+
+test('she moves on in both sides of a cut', async () => {
+  const two = put(put(plain, 'one', 'backdrop', 0).film, 'two', 'backdrop', 6)
+  const { film } = lay(lay(two.film, ['behind', 'people'], 0, 20).film, ['before', 'after'], 5.5, 1)
+  const scenes = new Scenes(kept)
+  for (const time of [5.6, 5.7, 5.6]) {
+    asked.length = 0
+    posed.canvas.pose = time
+    while (!scenes.ask(film, time, seenAs) || !scenes.work(film, time, seenAs)) await wait(2)
+    assert.deepEqual(stood(), [time, time])
+  }
+  scenes.dispose()
+})
+
+test('what works on the picture is never given her as she stands at another moment', async () => {
+  const { film } = lay(put(plain, 'one', 'backdrop', 0).film, ['picture', 'people'], 0, 20)
+  const scenes = new Scenes(kept)
+  const at = async (time: number) => { while (!scenes.ask(film, time, seenAs)) await wait(1) }
+  loading = 50
+  posed.canvas.pose = 1
+  await at(1)
+  asked.length = 0
+  scenes.work(film, 1, seenAs)
+  // Looked on before it was there, and back: she is on her way.
+  posed.canvas.pose = 2
+  await at(2)
+  await at(1)
+  await wait(100)
+  assert.deepEqual(stood(), [])
+  posed.canvas.pose = 1
+  while (!scenes.work(film, 1, seenAs)) await wait(1)
+  assert.deepEqual(stood(), [1])
+  scenes.dispose()
+  loading = 0
+})
+
+test('that one over it shows the words itself is known to what lies under it from the first picture on', async () => {
+  const low = lay(put(plain, 'one', 'backdrop', 0).film, ['behind', 'people'], 0, 20)
+  const { film } = lay(low.film, ['picture'], 0, 20, '\nexport const captions = false')
+  const scenes = new Scenes(kept)
+  const told: boolean[] = []
+  const stills = { still: scenes.still.bind(scenes), says: (film: Film, time: number) => { told.push(scenes.says(film, time)); return told.at(-1)! } }
+  await scenes.ready(film, 1, { ...seenAs, stills })
+  assert.equal(told.at(-1), true)
+  told.length = 0
+  await scenes.ready(film, 1.04, { ...seenAs, stills })
+  assert.deepEqual([...new Set(told)], [true])
+  scenes.dispose()
 })

@@ -69,7 +69,7 @@ export class AgentScenes {
     const asWished = values
     if (values || kept?.values) values = { ...kept?.values, ...values }
     if (!place && on.length === 0) {
-      if (film.segments.some(({ row }) => row === 'backdrop')) throw new NotDone('bad_value', 'Give place: row, start and duration. There is a backdrop in this film already, and what is there makes room.')
+      if (usesOf(next.code).length === 0 && film.segments.some(({ row }) => row === 'backdrop')) throw new NotDone('bad_value', 'Give place: row, start and duration. There is a backdrop in this film already, and what is there makes room.')
       place = {}
     }
     /** What becomes of `film` for it, and what the segment is called that is put in: while it is tried the user may put in others. */
@@ -77,7 +77,7 @@ export class AgentScenes {
     const stepsIn = (film: Film): Step[] => {
       const steps: Step[] = [{ do: 'scene', id, scene: next }]
       if (place) {
-        const { row = 'backdrop', start = 0, duration = Math.max(0.1, film.seconds - start), ...more } = place
+        const { row = usesOf(next.code).length > 0 ? 'front' : 'backdrop', start = 0, duration = Math.max(0.1, film.seconds - start), ...more } = place
         const segment = { ...more, id: added(film)!, row, kind: 'code', start, duration, scene: id, locked: true, ...(values ? { values: Object.fromEntries(Object.entries(values).filter(([, value]) => value !== null)) as Segment['values'] } : {}) }
         steps.push({ do: 'add', segment }, ...roomFor(film, { ...segment, amount: 1, source: 'agent' }))
       } else if (values) steps.push(...on.map((segment): Step => ({ do: 'change', id: segment.id, set: { values: values as Segment['values'] } })))
@@ -90,6 +90,7 @@ export class AgentScenes {
     // What was set is kept with it only once the scene is known to have it.
     const draft: Draft = { opening: store.opening, fresh: !had, ...next, ...(place ? { place } : {}) }
     this.drafts.set(`${by.id} ${id}`, draft)
+    if (usesOf(next.code).length > 0 && (place ? place.row === 'backdrop' : on.every(({ row }) => row === 'backdrop'))) throw new NotDone('bad_value', `It has uses, and there is nothing under the row backdrop for it to work on. What you wrote is kept as scene ${id}: send place with row front for it.`)
 
     const wrong = (trouble: Trouble, said: readonly string[] = [], at?: number) => new NotDone('scene_wrong', `${had ? 'The film has the scene as it was.' : 'It is not in the film.'} What you wrote is kept as scene ${id}: send edits for it, not all of it again.`, { scene: id, ...told(trouble, next.code), ...(at === undefined ? {} : { at }), ...(said.length > 0 ? { console: said } : {}) })
     const params = await paramsOf(next).catch(error => { throw wrong(troubleOf(error)) })
@@ -238,7 +239,11 @@ async function tryOut(bench: Bench, film: Film, segment: Segment): Promise<{ tro
     const took: number[] = []
     let [plain, before] = [true, new Uint8ClampedArray()]
     // One that works on the picture is seen by what it makes of it.
-    if (uses.length > 0) small.drawImage(cardFor(uses, small.canvas.width, small.canvas.height).picture!, 0, 0)
+    if (uses.length > 0) {
+      const given = cardFor(uses, small.canvas.width, small.canvas.height)
+      small.drawImage(given.picture!, 0, 0)
+      for (const picture of Object.values(given)) picture.close()
+    }
     const card = small.getImageData(0, 0, small.canvas.width, small.canvas.height).data
     let idle = uses.length > 0
     for (const time of times) {
@@ -253,7 +258,6 @@ async function tryOut(bench: Bench, film: Film, segment: Segment): Promise<{ tro
     const notes: string[] = []
     if (plain) notes.push('Every moment that was tried is one plain colour, or nothing: was anything drawn?')
     if (idle) notes.push('At every moment that was tried it leaves the picture as it was: does it do anything?')
-    if (segment.row === 'backdrop' && usesOf(film.scenes![segment.scene!].code).length > 0) notes.push('It has uses, and is on the row backdrop, where there is nothing under it: f.picture and the others are null there. Put it on the row front.')
     if (uses.some(use => use === 'before' || use === 'after') && cutUnder(film, segment) === null) notes.push('Nothing changes under it: before and after are the same picture. Put it over where a shot or a backdrop begins, that about its middle.')
     await other.ready(alone, times.at(-1)!, around)
     const again = seen(other)

@@ -8,6 +8,8 @@ import { wholeFilm } from './cast.ts'
 
 /** The last moment (s) before a cut: times are kept to a thousandth. */
 const RIGHT_BEFORE = 0.001
+/** Nearer (s) than this they are one: where one ends is worked out, and may be a hair off where the next begins. */
+const SAME = 0.0005
 
 /** What `segment` works on, of all that is seen; nothing when it only draws. */
 export function worksOn(film: Pick<Film, 'scenes'>, segment: Segment): readonly Use[] {
@@ -43,15 +45,14 @@ export function sidesFor(film: Film, segment: Segment, time: number): Of[] {
 
 /** When what is seen changes, the time next to `time` of those `among` allows; null where there is none. */
 function cutBy(film: Film, time: number, among: (at: number) => boolean): number | null {
-  let best: number | null = null
+  const all: number[] = []
   for (const { row, start, duration } of wholeFilm(film).segments) {
     if (row !== 'camera' && row !== 'backdrop' && row !== 'show') continue
     // A shot goes on until the next: only where one begins is another picture.
-    for (const at of row === 'camera' ? [start] : [start, start + duration]) {
-      if (among(at) && (best === null || Math.abs(at - time) < Math.abs(best - time))) best = at
-    }
+    for (const at of row === 'camera' ? [start] : [start, start + duration]) if (among(at)) all.push(at)
   }
-  return best
+  const best = all.reduce<number | null>((best, at) => (best === null || Math.abs(at - time) < Math.abs(best - time) ? at : best), null)
+  return best === null ? null : Math.max(...all.filter(at => Math.abs(at - best) < SAME))
 }
 /** The change under `segment` next to its middle, or null where there is none. */
 export const cutUnder = (film: Film, segment: Segment): number | null => cutBy(film, segment.start + segment.duration / 2, at => at > segment.start + 0.01 && at < endOf(segment) - 0.01)

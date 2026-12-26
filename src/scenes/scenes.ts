@@ -125,8 +125,8 @@ function nearerOf(film: Film, segment: Segment, run: Shown | null): number {
   return nearer
 }
 
-/** `work`: of what works on the picture, which picture it is, and how to have it; `warm`: it only gets ready. */
-interface Wanted { film: Film, segment: Segment, scene: Scene, time: number, around: Around, work?: { look: string, give: (across: number, down: number) => Pictures }, warm?: boolean }
+/** `work`: of what works on the picture, which picture it is, and how to have it, null once another moment is looked at; `warm`: it only gets ready. */
+interface Wanted { film: Film, segment: Segment, scene: Scene, time: number, around: Around, work?: { look: string, give: (across: number, down: number) => Pictures | null }, warm?: boolean }
 
 /** One scene where it stands on the timeline. */
 class Running {
@@ -250,7 +250,13 @@ class Running {
     // It gets ready anew for another size, too.
     if (this.sized !== `${across} ${down}`) [this.sized, this.first] = [`${across} ${down}`, true]
     const seen = this.seenOf(wanted)
-    const { took, picture } = await room.draw(this.momentOf(film, segment, time, around, across, down), this.first ? FIRST_WITHIN : this.within, wanted.work?.give(across, down) ?? (wanted.warm ? cardFor(worksOn(film, segment), 16, 9) : undefined))
+    const pictures = wanted.work ? wanted.work.give(across, down) : wanted.warm ? cardFor(worksOn(film, segment), 16, 9) : undefined
+    if (pictures === null) {
+      // They stand as at another moment by now: it is asked for again when that is there.
+      if (this.wanted === wanted) this.wanted = null
+      return
+    }
+    const { took, picture } = await room.draw(this.momentOf(film, segment, time, around, across, down), this.first ? FIRST_WITHIN : this.within, pictures)
     if (this.gone) return picture.close()
     this.first = false
     if (wanted.warm) {
@@ -375,8 +381,14 @@ export class Scenes {
   /** `needed`: each picture is waited for longer; `whole`: a film with one that is not to be had is none. */
   constructor(private readonly kept: Kept, private readonly as: { needed?: boolean, whole?: boolean } = {}) {}
 
+  /** What is looked at, and how often that was another: what works on the picture is given that of this moment, or none. */
+  private moment = ''
+  private turned = 0
+
   /** Asks for all scenes seen at `time`, and with `soon` those seen a little later; gives whether they are there. The others are let go. */
   ask(film: Film, time: number, around: Around, soon = 0): boolean {
+    const moment = `${numberOf(film)} ${time}`
+    if (moment !== this.moment) [this.moment, this.turned] = [moment, this.turned + 1]
     let there = true
     const reached = new Set<string>()
     const also = alsoAt(film, time)
@@ -393,6 +405,20 @@ export class Scenes {
       if (!running.at({ film, segment, scene, time: seen ?? segment.start, around }) && seen !== null) there = false
     }
     for (const { segment, of } of this.turns(film, time)) reached.add(keyFor(segment, of))
+    // What a side of a cut has on it by itself is drawn by one more: that gets ready beforehand, too.
+    if (soon > 0) {
+      for (const over of film.segments) {
+        if (over.row !== 'front' || over.start > time + soon || time >= endOf(over)) continue
+        for (const of of sidesFor(film, over, cutOf(film, over)).filter(({ at }) => at >= time)) {
+          for (const segment of onSide(film, of.at)) {
+            const key = keyFor(segment, of)
+            if (reached.has(key)) continue
+            reached.add(key)
+            this.of(segment, of).at({ film, segment, scene: film.scenes![segment.scene!], time: of.at, around, warm: true })
+          }
+        }
+      }
+    }
     // One that is not seen is kept as long as it is there: what went wrong with it is still told.
     const left = new Set(film.segments.filter(({ kind }) => kind === 'code').map(({ id }) => id))
     for (const [id, running] of this.all) {
@@ -421,10 +447,12 @@ export class Scenes {
 
   /** Has those that work on the picture at `time` do so, the lowest first, each on what the one under it made; gives whether all did. What `ask` asks for is there. */
   work(film: Film, time: number, around: Around): boolean {
-    const look = `${numberOf(film)} ${around.look ?? ''}`
+    // Of a side of a cut the time stays, while they move on.
+    const look = `${numberOf(film)} ${time} ${around.look ?? ''}`
+    const { turned } = this
     let there = true
     for (const { segment, of } of around.card ? frontAt(film, time).filter(segment => worksOn(film, segment).length > 0).map(segment => ({ segment, of: undefined })) : this.turns(film, time)) {
-      const give = (across: number, down: number) => (around.card ? cardFor(worksOn(film, segment), across, down) : givenTo(segment, film, time, around.run, around.stills ?? this, clear => this.page(clear, across, down), of))
+      const give = (across: number, down: number) => (around.card ? cardFor(worksOn(film, segment), across, down) : turned !== this.turned ? null : givenTo(segment, film, time, around.run, around.stills ?? this, clear => this.page(clear, across, down), of))
       if (this.of(segment, of).at({ film, segment, scene: film.scenes![segment.scene!], time: of?.at ?? time, around, work: { look, give } })) continue
       there = false
       if (!around.playing) break
@@ -447,8 +475,8 @@ export class Scenes {
     return scenesIn(film).every(({ segment }) => time < segment.start || time >= endOf(segment) || !this.all.has(segment.id) || this.all.get(segment.id)!.shown !== null || this.all.get(segment.id)!.known.trouble !== null)
   }
 
-  /** Settles once all that is seen at `time` is there, or is not to be had. */
-  async ready(film: Film, time: number, around: Around): Promise<void> {
+  /** Settles once all that is seen at `time` is there, or is not to be had; `others`: when the videos are. */
+  async ready(film: Film, time: number, around: Around, others?: Promise<void>): Promise<void> {
     const also = alsoAt(film, time)
     const now = scenesIn(film).filter(({ segment }) => seenAt(segment, time, also) !== null)
     const { round } = this
@@ -457,10 +485,16 @@ export class Scenes {
       // Let go of meanwhile: nothing is begun again for it.
       if (this.round !== round) throw new Error('stopped')
     }
-    const looked = { ...around, look: `ready ${++this.looks}` }
-    while (!this.work(film, time, looked)) {
-      await Promise.race(this.turns(film, time).flatMap(({ segment, of }) => this.all.get(keyFor(segment, of))?.more() ?? []))
-      if (this.round !== round) throw new Error('stopped')
+    await others
+    if (this.round !== round) throw new Error('stopped')
+    // Whether one shows the words itself is known once it was read: what lies under it is made again without them then.
+    for (let says: boolean | null = null; says !== this.says(film, time);) {
+      says = this.says(film, time)
+      const looked = { ...around, look: `ready ${++this.looks}` }
+      while (!this.work(film, time, looked)) {
+        await Promise.race(this.turns(film, time).flatMap(({ segment, of }) => this.all.get(keyFor(segment, of))?.more() ?? []))
+        if (this.round !== round) throw new Error('stopped')
+      }
     }
     if (!this.as.whole) return
     for (const { segment, of } of [...now, ...this.turns(film, time)] as { segment: Segment, of?: Of }[]) {
@@ -476,14 +510,21 @@ export class Scenes {
   private readonly params = new Map<string, Known>()
   /** What is known of the scene on `segment`, since it was last drawn. */
   known(segment: string): Known | null {
-    return this.all.get(segment)?.known ?? this.params.get(segment) ?? null
+    const known = this.all.get(segment)?.known ?? this.params.get(segment) ?? null
+    const trouble = known?.trouble ?? this.allOf(segment).find(({ known }) => known.trouble)?.known.trouble ?? null
+    return known && trouble !== known.trouble ? { ...known, trouble } : known
+  }
+
+  /** What draws it, and what does for a side of a cut. */
+  private allOf(segment: string): Running[] {
+    return [...this.all].flatMap(([key, running]) => (key === segment || key.startsWith(`${segment} `) ? [running] : []))
   }
 
   /** Begins one again that was stopped. */
   again(segment: string, scene: Scene): void {
     held.delete(codeOf(scene))
     mark()
-    this.all.get(segment)?.again()
+    for (const running of this.allOf(segment)) running.again()
   }
 
   /** Whether a scene that is seen at `time` shows what is said itself, in the captions' place. */

@@ -44,3 +44,10 @@ test('a segment is seen at its end while a side of a cut shows it', () => {
   const one = { start: 2, duration: 3 } as Segment
   assert.deepEqual([seenAt(one, 3, []), seenAt(one, 6, []), seenAt(one, 6, [4.999]), seenAt(one, 1, [2])], [3, null, 4.999, 2])
 })
+
+test('where one backdrop ends and the next begins is one cut, with the next on after it', () => {
+  // 0.111 + 0.7 is a hair less than 0.811.
+  const film = { ...plain, segments: [{ row: 'backdrop', start: 0.111, duration: 0.7 }, { row: 'backdrop', start: 0.811, duration: 5 }] } as unknown as Film
+  assert.ok(0.111 + 0.7 < 0.811)
+  assert.equal(cutOf(film, { row: 'front', start: 0.111, duration: 1 } as Segment), 0.811)
+})
