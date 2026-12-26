@@ -1,6 +1,6 @@
-// In front of or behind what a piece is put: a select over the other pieces and her own parts.
+// In front of or behind what a piece is put: which of the other pieces and her own parts, and on which side of it.
 
-import { Select } from './controls'
+import { Segments, Select } from './controls'
 import { copy } from './copy'
 
 export type Place = { above: string } | { below: string }
@@ -11,19 +11,18 @@ export interface Reference {
   name: string
 }
 
-const valueOf = (place: Place | undefined) => (place === undefined ? '' : 'above' in place ? `above:${place.above}` : `below:${place.below}`)
-
 /** `free`: it may also stay as the package has it, which is undefined. */
 export function PlaceSelect({ place, references, free, onChange }: { place: Place | undefined, references: readonly Reference[], free?: boolean, onChange: (place: Place | undefined) => void }) {
+  const side = place && 'below' in place ? 'below' : 'above'
+  const target = place === undefined ? '' : 'above' in place ? place.above : place.below
+  const put = (side: 'above' | 'below', target: string) => onChange(target === '' ? undefined : side === 'above' ? { above: target } : { below: target })
   return (
-    <Select name={copy.place} value={valueOf(place)} onChange={value => onChange(value === '' ? undefined : value.startsWith('above:') ? { above: value.slice(6) } : { below: value.slice(6) })}>
-      {free && <option value="">{copy.placeNone}</option>}
-      {references.map(reference => (
-        <optgroup key={reference.target} label={reference.name}>
-          <option value={`above:${reference.target}`}>{copy.above(reference.name)}</option>
-          <option value={`below:${reference.target}`}>{copy.below(reference.name)}</option>
-        </optgroup>
-      ))}
-    </Select>
+    <div className="place">
+      <Select name={copy.placeOf} value={target} onChange={target => put(side, target)}>
+        {free && <option value="">{copy.placeNone}</option>}
+        {references.map(({ target, name }) => <option key={target} value={target}>{name}</option>)}
+      </Select>
+      {place && <Segments name={copy.place} value={side} choices={[{ value: 'above', name: copy.inFront }, { value: 'below', name: copy.behind }]} onPick={side => put(side, target)} />}
+    </div>
   )
 }
