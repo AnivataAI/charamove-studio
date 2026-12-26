@@ -38,6 +38,11 @@ test('what shows the words is there once', () => {
   const short = done(one, [{ do: 'change', id: one.segments[0].id, set: { start: 4, duration: 6 } }], 'hand')
   assert.deepEqual(seen(show(short, 'b', 15)).at(-1), ['front', 'x2', 10, 10])
   assert.deepEqual(seen(show(short, 'b', 1)).at(-1), ['front', 'x2', 0, 4])
+  // Behind everyone it shows them too; and where there is no room beside it, it is the one that goes.
+  const behind = done(one, sceneTo(one, one.segments[0], 'backdrop'), 'hand')
+  assert.deepEqual(seen(show(behind, 'b', 3)), [['front', 'x2', 0, 20]])
+  const most = done(one, [{ do: 'change', id: one.segments[0].id, set: { duration: 19.97 } }], 'hand')
+  assert.deepEqual(seen(show(most, 'b', 20)), [['front', 'x2', 0, 19.97]])
 })
 
 test('another in its place knows nothing of what was set, and one goes before them and back', () => {

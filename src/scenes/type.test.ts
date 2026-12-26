@@ -39,6 +39,9 @@ test('downwards the first column is to the right, and what lies on its side does
   assert.ok(letters[0].x > letters[3].x && letters[0].y < letters[1].y && height > 0 && width > 0)
   assert.deepEqual(letters.map(({ text, turned }) => [text, turned]), [['空', false], ['ー', true], ['、', false], ['っ', false], ['「', true], ['a', false], ['」', true]])
   assert.deepEqual(set('ＬＯＶＥ love', { down: true }).letters.map(({ turned }) => turned), [false, false, false, false, true, true, true, true])
+  // Marks after no Latin word stand, each in a square of its own.
+  assert.deepEqual(set('好き!?', { down: true }).letters.map(({ turned, height }) => [turned, height]), [[false, 100], [false, 100], [false, 100], [false, 100]])
+  assert.deepEqual(set('love!!', { down: true }).letters.map(({ turned }) => turned), [true, true, true, true, true, true])
   assert.ok(letters[2].dx > 0.4 && letters[2].dy < -0.4 && letters[3].dx > 0)
 })
 

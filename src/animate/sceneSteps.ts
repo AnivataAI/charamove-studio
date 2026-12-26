@@ -41,12 +41,14 @@ export function sceneIn(film: Film, scene: Set, row: 'backdrop' | 'front', time:
 /** Has `scene` show the words: in place of the one that does at `time`, or else for as long as none does. They are shown once. */
 export function wordsIn(film: Film, scene: Set, time: number): { id: string, steps: Step[] } {
   const at = Math.max(0, Math.min(time, film.seconds - 0.001))
-  const others = film.segments.filter(({ row, kind, scene: of }) => row === 'front' && kind === 'code' && showsWords(film.scenes?.[of!]?.code ?? ''))
-  const had = others.findLast(each => isOn(each, at))
-  if (had) return { id: had.id, steps: sceneInstead(film, had, scene) }
-  const { id, steps } = sceneIn(film, scene, 'front', 0)
+  const others = film.segments.filter(({ kind, scene: of }) => kind === 'code' && showsWords(film.scenes?.[of!]?.code ?? ''))
   const start = Math.max(0, ...others.map(endOf).filter(end => end <= at))
   const until = Math.min(film.seconds, ...others.map(({ start }) => start).filter(start => start > at))
+  // Where there is no room between two, the one next to it.
+  const had = others.findLast(each => isOn(each, at)) ?? (until - start < SHORTEST ? others.find(each => endOf(each) === start || each.start === until) : undefined)
+  // One behind everyone comes before them, where all of them can be.
+  if (had) return { id: had.id, steps: [...sceneInstead(film, had, scene), ...(had.row === 'front' ? [] : sceneTo(film, had, 'front'))] }
+  const { id, steps } = sceneIn(film, scene, 'front', 0)
   return { id, steps: steps.map(step => (step.do === 'add' ? { ...step, segment: { ...step.segment, start, duration: until - start } } : step)) }
 }
 

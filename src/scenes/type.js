@@ -61,15 +61,17 @@ function parted(longs, count) {
  */
 export function typeset(text, { x, y, width, height, size, align, down, leading, gap, rows: most }, language, wide) {
   const [along, across] = down ? [height, width] : [width, height]
-  /** Of each letter how far it takes one on, in shares of its size. */
-  const far = (letter, alone) => (down && !(PLAIN.test(letter) && !alone) ? (letter.trim() === '' ? 0.4 : 1) : wide(letter) / 100) + gap
+  /** Of each letter how far it takes one on, in shares of its size; `lies`: on its side with its word. */
+  const far = (letter, lies) => (down && !lies ? (letter.trim() === '' ? 0.4 : 1) : wide(letter) / 100) + gap
   const lines = text.split('\n').map(line => line.trim()).filter(line => line !== '')
   if (lines.length === 0) return { letters: [], rows: 0, size: 0, x, y, width: 0, height: 0 }
   let word = 0
   const set = lines.map(line => piecesOf(line, language).map(piece => {
     const own = lettersIn(piece)
-    const alone = own.filter(letter => PLAIN.test(letter)).length === 1
-    const letters = own.map(letter => ({ text: letter, far: far(letter, alone), word, turned: down && (TURNED.test(letter) || (PLAIN.test(letter) && !alone)) }))
+    const plain = own.filter(letter => PLAIN.test(letter))
+    // One alone stands, and so do marks after what is no word of these letters.
+    const lying = plain.length > 1 && plain.some(letter => !/^[!?]/.test(letter)) ? PLAIN : null
+    const letters = own.map(letter => { const lies = lying?.test(letter) ?? false; return { text: letter, far: far(letter, lies), word, turned: down && (TURNED.test(letter) || lies) } })
     word += 1
     return letters
   }))
