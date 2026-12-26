@@ -1608,7 +1608,7 @@ const en: Copy = {
   tints: { '#e6a0b4': 'Pink', '#c8323c': 'Red', '#f0a050': 'Orange', '#f0d264': 'Yellow', '#8cc88c': 'Green', '#82b4e6': 'Blue', '#b496dc': 'Purple', '#a07850': 'Brown' },
   numberOf: name => `${name} value`,
   place: 'Order', placeOf: 'Relative to',
-  placeNone: 'Default', inFront: 'Front', behind: 'Behind',
+  placeNone: 'Default', inFront: 'In front', behind: 'Behind',
   above: name => `In front of ${name}`,
   below: name => `Behind ${name}`,
   motion: 'Motion',
