@@ -10,7 +10,7 @@ import { useMemo } from 'react'
 import { Button, Field, Segments, Slider } from '../controls'
 import { Drawing } from '../Icon'
 import { seenAt } from './adding'
-import { aimedBy, aimOf, enlarged, framingsOf, NEAREST, shotAt, shotsOf, SOFT } from './camera'
+import { aimedBy, aimOf, enlarged, framingsOf, nearestFor, shotAt, shotsOf, SOFT } from './camera'
 import { clock, words } from './copy'
 import { FRAMINGS, MOVES } from './document'
 import { MoveIcon } from './MoveIcon'
@@ -110,17 +110,15 @@ export function ShotFraming({ state, film, shot, onChange }: { state: BenchState
   /** There is nothing beside the whole. */
   const edge = 50 / zoom
   const slides = zoom > 1.02
-  /** Well past her close-up there is little of her to see. */
-  const nearest = her ? Math.min(NEAREST, Math.max(zoom, 1.6 * Math.max(...Object.values(framingsOf(film, her))))) : NEAREST
   return (
     <>
       <Picks name={words.what} kinds={kindsOf(film, state.her, shot.kind)} names={words.framings} value={shot.kind as Framing} onPick={kind => onChange({ kind, zoom: undefined, x: undefined, y: undefined }, 'kind')} />
-      {seen && at && (
-        <Field name={words.aim} aside={slides ? words.aimHow : undefined}>
-          <Slider name={words.near} value={Math.round(zoom * 100)} min={100} max={Math.round(nearest * 100)} onChange={value => aim({ zoom: value / 100 }, 'zoom')} />
+      {her && seen && at && (
+        <Field name={words.aim} aside={slides ? words.aimHow : words.nearHow}>
+          <Slider name={words.near} value={Math.round(zoom * 100)} min={100} max={Math.round(nearestFor(film, her, shot) * 100)} onChange={value => aim({ zoom: value / 100 }, 'zoom')} />
           {slides && <Slider name={words.across} value={at.x} min={Math.round(edge)} max={Math.round(100 - edge)} onChange={value => aim({ x: (value - at.x) / 100 * zoom }, 'x')} />}
           {slides && <Slider name={words.high} value={at.y} min={Math.round(edge)} max={Math.round(100 - edge)} onChange={value => aim({ y: (value - at.y) / 100 * zoom }, 'y')} />}
-          {her && enlarged(film, shot, her) > SOFT && <p className="hint">{words.soft}</p>}
+          {enlarged(film, shot, her) > SOFT && <p className="hint">{words.soft}</p>}
         </Field>
       )}
       <Field name={words.shotMove}>

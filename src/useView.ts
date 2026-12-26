@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import { WHOLE, within, ZOOM_STEP, zoomedAt } from './zoom'
 
 /** What the web view of a Mac tells a pinch by. */
-interface Pinch extends UIEvent { scale: number, clientX: number, clientY: number }
+export interface Pinch extends UIEvent { scale: number, clientX: number, clientY: number }
 
 export type Nearer = 'closer' | 'farther' | 'whole'
 

@@ -382,7 +382,7 @@
                     "strong": { "type": "boolean", "description": "caption, with lettering: one of the few lines that matter: it is set in one piece, large, and lands hard." },
                     "take": { "type": "integer", "minimum": 1, "maximum": 1000000, "description": "caption, with lettering: another design of this line alone; each number is one." },
                     "layout": { "enum": ["center", "mixed", "vcols", "marquee", "tile", "scatter", "ring", "wave", "huge", "labels", "condensed", "gloss", "type", "diag", "circle", "stack", "pill"], "description": "caption, with lettering: how this line is laid out; vcols is written downwards, huge goes over the edges (not for place sides), type is typed." },
-                    "move": { "enum": ["still", "in", "out", "left", "right", "up", "down"], "description": "camera: how the picture goes on moving, slowly, for as long as the shot lasts, as far as amount (0.2 to 0.4 as usual). still as usual." },
+                    "move": { "enum": ["still", "in", "out", "left", "right", "up", "down"], "description": "camera: how the picture goes on moving from what the shot is of, slowly, for as long as it lasts, as far as amount (0.2 to 0.4 as usual). still as usual." },
                     "zoom": { "type": "number", "minimum": 0.1, "maximum": 8, "description": "camera: so many times as near as its kind; 1 as usual." },
                     "x": { "type": "number", "minimum": -8, "maximum": 8, "description": "camera: aimed so far to the right of where its kind is, in shares of what is seen; 0 as usual." },
                     "y": { "type": "number", "minimum": -8, "maximum": 8, "description": "camera: likewise, down." }
