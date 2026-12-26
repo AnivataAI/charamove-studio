@@ -7,10 +7,11 @@ import type { Sounds } from './sounds.ts'
 import { breathe } from '../breathe.ts'
 import { Backdrops } from './backdrops.ts'
 import { Scenes } from '../scenes/scenes.ts'
+import { apart } from '../scenes/steer.ts'
 import type { Stopped } from './agentScenes.ts'
 import type { Found, Stood } from './checking.ts'
 import { laidOn } from './captions.ts'
-import { placeOf, viewAt } from './camera.ts'
+import { placeOf, shotViewAt, viewAt } from './camera.ts'
 import { captionsWrong, cutOff, endsAt, faceSeen, jumps, mouthAgainst, letteringOver, offBeat, seam, shotsWrong, SIDE, stiff, unlike } from './checking.ts'
 import type { Who } from './cast.ts'
 import { alike, everyone, filmOf, idOf, seenOf, showsOf, standing } from './cast.ts'
@@ -160,7 +161,13 @@ export class Looker {
       const region = regionAt(film, times[0])
       const aspect = region.width / region.height
       // One after another in time: to go back she would have to be moved up to there again. The moments of a try stand side by side.
-      const films = tries ?? [film]
+      const films: Film[] = []
+      // She alone, or her face, is looked for where she stands: neither as the shot there sees her, nor as a scene does.
+      for (const each of tries ?? [film]) {
+        const same = tries?.indexOf(tries.find(({ segments, scenes, words }) => segments === each.segments && scenes === each.scenes && words === each.words)!) ?? -1
+        // Their lettering alone is another: their scenes are the same.
+        films.push(films[same] ? { ...each, segments: films[same].segments } : view === 'whole' ? await scenes.steered(each) : apart(each, false))
+      }
       const shown = times.flatMap((time, at) => films.map((film, index) => ({ film, time, cell: index * times.length + at, mark: tries ? `${index + 1} · ` : '' })))
       const across = tries ? times.length * acrossOf(tries.length, aspect * times.length) : acrossOf(shown.length, aspect)
       const down = Math.ceil(shown.length / across)
@@ -187,7 +194,6 @@ export class Looker {
       const moments: Told[] = []
       const stopped: Stopped[] = []
       let part: CanvasRenderingContext2D | undefined
-      // She alone, or her face, is looked for where she stands: not as the shot there sees her.
       for (const { film: wanted, time, cell: index, mark } of shown) {
         const seen = view === 'whole' ? wanted : { ...wanted, segments: wanted.segments.filter(({ row }) => row !== 'camera') }
         for (const { run: own, high } of run ? castFor(seen, run, time, whole.height) : []) {
@@ -227,6 +233,9 @@ export class Looker {
           drawFrame(context, put(framed.x, framed.y), put(framed.x + framed.width, framed.y + framed.height))
         }
         const told = toldOf(film, bench.sounds, time, who)
+        // Where a scene takes the camera, no row says how near it is.
+        const [taken, shot] = [viewAt(film, time, run), shotViewAt(film, time, run)]
+        if (taken.width !== shot.width || taken.x !== shot.x || taken.y !== shot.y) told.doing.push(`camera ${Math.round(film.frame.width / taken.width * 100) / 100}x`)
         moments.push(told)
         if (strip) write(context, told, x, y + height, width, mark)
       }
@@ -301,7 +310,7 @@ export class Looker {
         const time = index / 30
         const up = index % 3 === 0 && raised.some(segment => time >= segment.start && (segment.then === 'hold' || time < endOf(segment) + 0.5))
         if (!up) continue
-        const view = viewAt(film, time, run)
+        const view = shotViewAt(film, time, run)
         const place = placeAt(time)
         for (const side of shown) {
           const edge = place.x + (side === 'left' ? 0 : place.width)

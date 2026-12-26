@@ -4,10 +4,12 @@
 
 import type { SceneParam } from './params.ts'
 import type { Sheet } from './sense.js'
+import type { Way } from './steer.ts'
 import type { Use } from './uses.ts'
 import { convertFileSrc } from '@tauri-apps/api/core'
 import { breathe } from '../breathe.ts'
 import { paramsIn } from './params.ts'
+import { STEERS, TOLD, wayOf } from './steer.ts'
 import { usesOf } from './uses.ts'
 
 export interface Placed { width: number, height: number, seed: number, duration: number, into: number, offset: number, sheet: Sheet, values: Readonly<Record<string, unknown>>, images: readonly (readonly [string, ImageBitmap])[] }
@@ -34,7 +36,7 @@ const ALL_WITHIN = 60000
 
 const address = () => ('__TAURI_INTERNALS__' in window ? convertFileSrc('', 'scene') : '/@scene/')
 
-interface Answer { id?: unknown, going?: unknown, loaded?: unknown, captions?: unknown, tuned?: unknown, picture?: unknown, took?: unknown, wrong?: { reset?: unknown, message?: unknown, line?: unknown, column?: unknown }, said?: unknown }
+interface Answer { id?: unknown, going?: unknown, loaded?: unknown, captions?: unknown, tuned?: unknown, picture?: unknown, took?: unknown, camera?: unknown, draws?: unknown, way?: unknown, wrong?: { reset?: unknown, message?: unknown, line?: unknown, column?: unknown }, said?: unknown }
 
 const number = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : undefined)
 
@@ -49,6 +51,10 @@ export class Room {
   said: string[] = []
   /** It shows what is said itself: the film's captions stay away while it is on. */
   says = false
+  /** It takes the camera somewhere. */
+  steers = false
+  /** It draws; one that does not only does what else it says. */
+  draws = true
 
   constructor() {
     const { port1, port2 } = new MessageChannel()
@@ -133,13 +139,25 @@ export class Room {
 
   /** Reads `code`; gives what can be set of it. */
   async load(code: string): Promise<SceneParam[]> {
-    const { loaded, captions } = await this.ask({ load: code, uses: usesOf(code).length > 0 }, LOAD_WITHIN)
+    const { loaded, captions, camera, draws } = await this.ask({ load: code, uses: usesOf(code).length > 0 }, LOAD_WITHIN)
     this.says = captions === false
+    this.steers = camera === true
+    this.draws = draws !== false
     return paramsIn(loaded)
   }
 
   async tune(placed: Placed): Promise<void> {
     await this.ask({ tune: placed }, LOAD_WITHIN, placed.images.map(([, image]) => image))
+  }
+
+  /** Where it takes the camera for so long (s), as it is set. */
+  async way(seconds: number): Promise<Way> {
+    const count = Math.ceil(seconds * STEERS) + 1
+    const { way } = await this.ask({ camera: { count, each: STEERS } }, LOAD_WITHIN)
+    // What is not as it was asked for is not even looked through.
+    const read = way instanceof Float32Array && way.length === count * TOLD ? wayOf(way) : null
+    if (!read) throw new SceneWrong('camera gave no way')
+    return read
   }
 
   /** The picture of a moment, and how long (ms) it took. */

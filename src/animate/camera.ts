@@ -7,6 +7,7 @@
 import type { Who } from './cast.ts'
 import type { Asked } from './commands.ts'
 import type { Film, Move, Segment } from './document.ts'
+import { nearestBy, steeredBox } from '../scenes/steer.ts'
 import { AS_ANYONE, type Rises } from '../looking.ts'
 import { filmOf, standing, wholeFilm } from './cast.ts'
 import { endOf, FRAMINGS } from './document.ts'
@@ -350,8 +351,11 @@ function beforeIt(film: Film, her: Drawn, shot: Segment, seen = during): Box {
   return last ? seen(film, her, last, (shot.start - last.start) / last.duration) : wholeOf(film)
 }
 
-/** What of the picture is seen at `time`, in the frame's pixels. Without her there is nothing to be near to. */
-export function viewAt(film: Film, time: number, her: Drawn | null): Box {
+/** What of the picture is seen at `time`, in the frame's pixels: as its shot has it, and where a scene takes it from there (../scenes/steer.ts). */
+export const viewAt = (film: Film, time: number, her: Drawn | null): Box => steeredBox(film, time, shotViewAt(film, time, her))
+
+/** What the shot at `time` shows. Without her there is nothing to be near to. */
+export function shotViewAt(film: Film, time: number, her: Drawn | null): Box {
   const shot = her && shotAt(film, time)
   if (!shot) return wholeOf(film)
   const now = during(film, her, shot, bounded((time - shot.start) / shot.duration, 0, 1))
@@ -366,13 +370,13 @@ const BEYOND = 0.2
 /** How near the picture is at most in the shot at `time` while she is in it: she is drawn as large as that needs, once for all of it. */
 export function nearestIn(film: Film, time: number, her: Drawn): number {
   const shot = shotAt(film, time)
-  if (!shot) return 1
+  if (!shot) return nearestBy(film, Math.min(time, film.seconds - 0.001), time + 0.001)
   // Going after her moves it, and makes it no nearer.
   const seen = [moved(film, her, shot, 0), moved(film, her, shot, 1), ...(comingOf(shot) > 0 ? [beforeIt(film, her, shot, moved)] : [])]
   const place = placeOf(standing(film, time), her.size)
   const [aside, over] = [place.width * BEYOND, place.height * BEYOND]
   const hers = seen.filter(box => box.x < place.x + place.width + aside && box.x + box.width > place.x - aside && box.y < place.y + place.height + over && box.y + box.height > place.y - over)
-  return film.frame.width / Math.min(film.frame.width, ...hers.map(({ width }) => width))
+  return Math.min(NEAREST, film.frame.width / Math.min(film.frame.width, ...hers.map(({ width }) => width)) * nearestBy(film, shot.start, endOf(shot)))
 }
 
 /** How high (px) she is drawn at `time` for a frame `height` pixels high. */

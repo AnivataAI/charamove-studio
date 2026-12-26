@@ -10,7 +10,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { captionAt, laidOn, movedTo } from './captions'
 import { carried } from './entrances'
 import { seenAt } from './adding'
-import { aimedBy, aimOf, highAt, nearestFor, placeOf, pullOf, shotAt, viewAt, zoomedOn } from './camera'
+import { aimedBy, aimOf, highAt, nearestFor, placeOf, pullOf, shotAt, shotViewAt, viewAt, zoomedOn } from './camera'
 import { filmOf, visitBy } from './cast'
 import { endOf } from './document'
 import { castFor, compose, onStage } from './compose'
@@ -183,7 +183,10 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
     const shot = run && !read ? shotAt(film, bench.time) : null
     if (run && !read && chosen?.row === 'camera' && chosen.id !== shot?.id) return bench.seek(seenAt(chosen))
     const base = shot && aimOf(film, run!, shot)
-    const aimed = base && base.width < film.frame.width * 0.98 ? { shot, run: run!, less: pullOf(film, run!, shot, view) } : null
+    /** What is seen as the shot has it, and how much of that where a scene takes the camera nearer. */
+    const plain = shotViewAt(film, bench.time, run ?? null)
+    const pull = base && pullOf(film, run!, shot, plain)
+    const aimed = pull && base.width < film.frame.width * 0.98 ? { shot, run: run!, less: { x: pull.x * view.width / plain.width, y: pull.y * view.height / plain.height } } : null
     /** How much of the frame is seen: she is as much slower under the pointer. */
     const less = view.width / film.frame.width
     /** At the film's end, what is there last is seen. */
@@ -274,9 +277,11 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
       if (going && going.shot.id !== shot.id) end()
       if (!going || Math.hypot(clientX - going.client.x, clientY - going.client.y) > 3) {
         const rect = element.getBoundingClientRect()
-        const on = { x: (clientX - rect.left) / rect.width, y: (clientY - rect.top) / rect.height }
+        // Where that is in what the shot shows by itself: a scene may take the camera from there.
+        const [seen, view] = [viewAt(film, bench.time, run), shotViewAt(film, bench.time, run)]
+        const on = { x: (seen.x + (clientX - rect.left) / rect.width * seen.width - view.x) / view.width, y: (seen.y + (clientY - rect.top) / rect.height * seen.height - view.y) / view.height }
         if (!going) onChoose(shot.id)
-        going = { key: going?.key ?? `scroll ${performance.now()}`, shot, view: viewAt(film, bench.time, run), on, client: { x: clientX, y: clientY }, zoom: film.frame.width / aimOf(film, run, shot).width, nearest: nearestFor(film, run, shot), rev: state.store!.rev }
+        going = { key: going?.key ?? `scroll ${performance.now()}`, shot, view, on, client: { x: clientX, y: clientY }, zoom: film.frame.width / aimOf(film, run, shot).width, nearest: nearestFor(film, run, shot), rev: state.store!.rev }
       }
       clearTimeout(over)
       over = window.setTimeout(end, SCROLL_OVER)

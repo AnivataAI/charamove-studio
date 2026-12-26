@@ -526,7 +526,7 @@
       "name": "read_scene",
       "title": "Read a scene, or how one is written",
       "description": "Without anything: how a scene is written (all it is given: time, beats, loudness, words letter by letter, where the figures and their faces are, the shot, chance, the film's picture itself), which examples there are, the film's scenes, and its words with when each letter is sung. Read that before the first write_scene. With scene: its code whole, its params and where it stands; one that write_scene did not take, as you wrote it last. With example: the code of one that is ready; with kept, of one the user keeps to use in any film.",
-      "inputSchema": { "type": "object", "properties": {"scene": {"type": "string", "description": "One of the film's, as x1."}, "example": {"enum": ["flow", "stars", "petals", "rain", "grid", "rays", "spectrum", "glints", "film", "focus", "outline", "sung", "columns", "loom", "orbit", "wipe", "dissolve", "push", "rush", "glitch"]}, "kept": {"type": "string", "description": "One the user keeps, by its id, as k1a2b3c4d."}}, "additionalProperties": false },
+      "inputSchema": { "type": "object", "properties": {"scene": {"type": "string", "description": "One of the film's, as x1."}, "example": {"enum": ["flow", "stars", "petals", "rain", "grid", "rays", "spectrum", "glints", "film", "focus", "outline", "sung", "columns", "loom", "orbit", "handheld", "beat", "drift", "wipe", "dissolve", "push", "rush", "glitch"]}, "kept": {"type": "string", "description": "One the user keeps, by its id, as k1a2b3c4d."}}, "additionalProperties": false },
       "annotations": { "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false }
     },
     {

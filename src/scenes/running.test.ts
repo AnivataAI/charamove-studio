@@ -9,10 +9,11 @@ import { done } from '../animate/commands.ts'
 import { newFilm } from '../animate/document.ts'
 import { sceneIn } from '../animate/sceneSteps.ts'
 import { shifted } from '../animate/shots.ts'
+import { viewAt } from '../animate/camera.ts'
 
-interface Asked { id: number, load?: string, tune?: object, draw?: { time: number, cut?: number, figures: { x: number }[], pictures?: Record<string, object> } }
+interface Asked { id: number, load?: string, tune?: { values?: Record<string, number> }, camera?: { count: number }, draw?: { time: number, cut?: number, figures: { x: number }[], pictures?: Record<string, object> } }
 const asked: Asked[] = []
-let [rooms, slow, loading] = [0, 0, 0]
+let [rooms, slow, loading, set] = [0, 0, 0, 1]
 const heard = new Set<(event: object) => void>()
 class Picture { width = 1; height = 1; drawn = ''; close() {} }
 class Port {
@@ -44,8 +45,10 @@ Object.assign(globalThis, {
         port.onmessage = ({ data }) => {
           const ask = data as Asked
           if (ask.load?.includes('BAD')) return void port.postMessage({ id: ask.id, said: [], wrong: { message: 'bad' } })
+          if (ask.tune) set = ask.tune.values?.much ?? 1
+          if (ask.camera && set === 0) return void port.postMessage({ id: ask.id, said: [], wrong: { message: 'camera gave zoom Infinity' } })
           asked.push(ask)
-          setTimeout(() => port.postMessage({ id: ask.id, said: [], ...(ask.load ? { loaded: [], captions: !ask.load.includes('captions = false') } : ask.tune ? { tuned: true } : { picture: new Picture(), took: 1 }) }), ask.draw ? slow : ask.load ? loading : 0)
+          setTimeout(() => port.postMessage({ id: ask.id, said: [], ...(ask.load ? { loaded: [], captions: !ask.load.includes('captions = false'), camera: ask.load.includes('camera'), draws: ask.load.includes('draw') } : ask.tune ? { tuned: true } : ask.camera ? { way: new Float32Array(Array.from({ length: ask.camera.count }, () => [0, 0, 2]).flat()) } : { picture: new Picture(), took: 1 }) }), ask.draw ? slow : ask.load ? loading : 0)
         }
       } },
     }),
@@ -259,4 +262,71 @@ test('what an AI writes to work on the picture goes before everyone, and what wa
   await assert.rejects(other.write({ code: takes(['picture']), place: { row: 'backdrop', start: 4, duration: 1 } }), /row front/)
   await other.write({ scene: 'x2', place: { row: 'front' } })
   assert.deepEqual(rows(other.store.film), ['backdrop 0+20', 'front 4+1'])
+})
+
+const CAMERA = 'export function camera() { return { zoom: 2 } }'
+const moves = (film: Film, code = CAMERA) => {
+  const { id, steps } = sceneIn(film, { name: 'near', code }, 'front', 0)
+  return { id, film: done(film, steps, 'hand') }
+}
+
+test('where the camera goes is known before the first picture, and what is behind is as large as it is seen then', async () => {
+  const { film } = moves(put(plain, 'under', 'backdrop', 0).film)
+  const scenes = new Scenes(kept, { needed: true, whole: true })
+  const own = await scenes.steered(film)
+  assert.equal(rooms, 0)
+  assert.equal(viewAt(own, 5, run).width, viewAt(film, 5, null).width)
+  assert.equal(viewAt(own, 5, null).width, film.frame.width / 2)
+  asked.length = 0
+  await scenes.ready(own, 0, { run, high: 1080 })
+  const wide = asked.flatMap(({ draw }) => (draw ? [(draw as unknown as { across: number }).across] : []))
+  // What only moves the camera has nothing drawn.
+  assert.deepEqual(wide.sort((a, b) => a - b), [1, 3840])
+  scenes.dispose()
+})
+
+test('a camera taken out of the code moves nothing any more', async () => {
+  const { film, id } = moves(plain, `${CAMERA}\nexport function draw() {}`)
+  const scenes = new Scenes(kept)
+  await scenes.ready(film, 5, { run, high: 1080 })
+  assert.equal(viewAt(film, 5, null).width, film.frame.width / 2)
+  const { scene } = film.segments.find(each => each.id === id)!
+  const without = done(film, [{ do: 'scene', id: scene!, scene: { name: 'near', code: 'export function draw() {}' } }], 'hand')
+  await scenes.ready(without, 5, { run, high: 1080 })
+  assert.equal(viewAt(without, 5, null).width, film.frame.width)
+  scenes.dispose()
+})
+
+test('one whose camera went wrong is told how it is set again once that is put right', async () => {
+  const { film, id } = moves(plain, `${CAMERA}\nexport function draw() {}`)
+  const scenes = new Scenes(kept)
+  const much = (value: number) => done(film, [{ do: 'change', id, set: { values: { much: value } } }], 'hand')
+  for (const [value, trouble] of [[1, undefined], [0, 'wrong'], [1, undefined]] as const) {
+    await scenes.ready(much(value), 5, { run, high: 1080 })
+    assert.deepEqual([scenes.known(id)?.trouble?.kind, set], [trouble, value])
+  }
+  scenes.dispose()
+})
+
+test('what works on the picture has it whole though it draws nothing', async () => {
+  const { film } = moves(plain, `export const uses = ['picture']\n${CAMERA}`)
+  const scenes = new Scenes(kept)
+  asked.length = 0
+  await scenes.ready(film, 5, { run, high: 1080 })
+  assert.deepEqual(asked.flatMap(({ draw }) => (draw ? [(draw as unknown as { across: number }).across] : [])), [1920])
+  scenes.dispose()
+})
+
+test('no more cameras are read once it is stopped', async () => {
+  let film = plain
+  for (let index = 0; index < 4; index += 1) ({ film } = moves(film, `${CAMERA} // ${index}`))
+  ;[asked.length, loading] = [0, 40]
+  const stopping = new AbortController()
+  const reading = new Scenes(kept).steered(film, stopping.signal)
+  await wait(20)
+  stopping.abort()
+  await reading
+  loading = 0
+  assert.equal(asked.filter(({ load }) => load).length, 1)
+  assert.equal(rooms, 0)
 })

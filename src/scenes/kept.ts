@@ -6,7 +6,7 @@ import type { SceneParam, SceneValues } from './params.ts'
 import { wrongScene } from '../animate/document.ts'
 import { wrongValues } from './params.ts'
 import { SCENE_GROUPS } from './ready.ts'
-import { usesOf } from './uses.ts'
+import { onlySteers, usesOf } from './uses.ts'
 
 export const SCENE_FILE = 'charascene'
 const FORMAT = 'charamove-scene'
@@ -27,13 +27,13 @@ export const showsWords = (code: string): boolean => /^[ \t]*export\s+const\s+ca
 const joins = (code: string) => usesOf(code).some(use => use === 'before' || use === 'after')
 
 /** What a scene is for where nothing says it. */
-const groupOf = (code: string): Group => (joins(code) ? 'cut' : showsWords(code) ? 'words' : usesOf(code).length > 0 ? 'over' : 'behind')
+const groupOf = (code: string): Group => (joins(code) ? 'cut' : showsWords(code) ? 'words' : onlySteers(code) ? 'camera' : usesOf(code).length > 0 ? 'over' : 'behind')
 
 /** The scene on `segment` as one kept apart; `params`: what can be set of it. */
 export function keptOf(film: Film, segment: Segment, params: readonly SceneParam[]): KeptScene {
   const { name, code } = film.scenes![segment.scene!]
   const values = Object.entries(segment.values ?? {}).filter(([key]) => params.some(param => param.key === key && param.kind !== 'image'))
-  const group = joins(code) || (segment.row === 'front' && segment.duration <= PASSING) ? 'cut' : segment.row === 'front' ? (showsWords(code) ? 'words' : 'over') : 'behind'
+  const group = onlySteers(code) ? 'camera' : joins(code) || (segment.row === 'front' && segment.duration <= PASSING) ? 'cut' : segment.row === 'front' ? (showsWords(code) ? 'words' : 'over') : 'behind'
   return { name, code, group, ...(values.length > 0 ? { values: Object.fromEntries(values) } : {}) }
 }
 
@@ -65,7 +65,7 @@ export function fromFile(file: string, name: string): KeptScene {
   if (!name.toLowerCase().endsWith(`.${SCENE_FILE}`)) {
     const scene = { name: name.replace(/\.[^.]+$/, '').slice(0, 100), code: text }
     // Any program may end so: a scene has a draw.
-    if (wrongScene(scene) !== null || !/\bexport\b[^;]*\bdraw\b/.test(text)) throw new Error('scene-not-one')
+    if (wrongScene(scene) !== null || !/\bexport\b[^;]*\b(draw|camera)\b/.test(text)) throw new Error('scene-not-one')
     return { ...scene, group: groupOf(text) }
   }
   let value: unknown
