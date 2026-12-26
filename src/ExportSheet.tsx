@@ -79,6 +79,8 @@ export function ExportSheet({ host, name, target, held, version, dirty, onSave, 
 
   const much = sizeOfFrames(FIGURE_FRAME_CLIPS, frames, canvasOf(target.playback))
   const made = madeOf(target.playback)
+  /** What it was made on stays here. */
+  const edited = target.playback.editBase !== undefined
   const nothing = what === 'engine' && withFrames && frames.groups.length === 0
 
   if (doing !== null) {
@@ -101,6 +103,7 @@ export function ExportSheet({ host, name, target, held, version, dirty, onSave, 
         {what === 'package' && (
           <Field name={copy.exportFormat}>
             <Segments name={copy.exportFormat} value={folder ? 'folder' : 'file'} choices={[{ value: 'file', name: copy.exportOneFile }, { value: 'folder', name: copy.exportFolder }]} onPick={value => setFolder(value === 'folder')} />
+            {edited && <p className="hint">{copy.exportPackageEdited}</p>}
           </Field>
         )}
         {what === 'engine' && (

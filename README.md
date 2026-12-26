@@ -94,7 +94,7 @@ Builds are not signed. If you pass one on, macOS and Windows warn the person who
 
 ## Make your first video
 
-1. Under **Figure**, choose **Open** and select a `.chara` file.
+1. Under **Figure**, choose **Open** and select a `.chara` file. For a figure folder, choose **Open figure folder…** or drop it on the window.
 2. Switch to **Animation**. Under **Films**, choose **New**.
 3. Choose the figure in the middle of the window, then add a voice under **Source** on the right. A draft is made at once.
 4. Enter what is said under **Lines or lyrics**, one sentence per line. The mouth and captions follow the text. For different movement, choose **Regenerate**.

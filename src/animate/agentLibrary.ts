@@ -22,6 +22,13 @@ import { piecesOf, readVersion } from '../versionRead.ts'
 import { heldOf, loaded, STEP_NAMES } from './agentFigure.ts'
 import { NotDone, refuseElsewhere } from './notDone.ts'
 
+/** Why a .chara file was not brought in, by what the shell says. */
+const NOT_IN: Readonly<Record<string, string>> = {
+  'chara-not-one': 'This file is not a Charamove figure: other programs end files of their own the same.',
+  'chara-broken': 'This file is damaged: it has to be got again.',
+  'chara-large': 'What is in this file is too large to open.',
+}
+
 export interface Managing { figure?: string, action: 'rename' | 'put_aside' | 'put_back' | 'use_version' | 'discard' | 'bring_in' | 'convert' | 'read_site', name?: string, version?: string, path?: string, base_rev?: string, label?: string }
 export interface Asking { for: 'remove' | 'save_to_site' | 'use_version' | 'redraw', figure?: string, version?: string, piece?: string, layer?: string, words?: string, base_rev?: string }
 export interface Exporting { what?: 'layers' | 'package' | 'engine' | 'picture', name?: string, pose?: Pose, folder?: boolean, zip?: boolean, frames?: { groups?: FrameChoice['groups'], width?: number, fps?: number, none?: boolean } }
@@ -101,7 +108,10 @@ export class AgentLibrary {
       if (path === undefined) throw new NotDone('bad_value', 'path is needed: a figure’s .chara file, or the folder of its package.')
       refuseElsewhere(path)
       await this.her.free(by, true)
-      const figure = await does({ do: 'import', path }).catch(error => { throw new NotDone('bad_value', `It could not be brought in (${String(error instanceof Error ? error.message : error).slice(0, 160)}). path must be the whole path of a figure’s .chara file (other programs end files of their own the same) or of the folder of its package.`) })
+      const figure = await does({ do: 'import', path }).catch((error) => {
+        const said = String(error instanceof Error ? error.message : error)
+        throw new NotDone('bad_value', NOT_IN[said] ?? `It could not be brought in (${said.slice(0, 160)}). path must be the whole path of a figure’s .chara file or of the folder of its package.`)
+      })
       return { data: { key: figure!.key, source_name: figure!.name, versions: figure!.versions.length, how: 'Open her with open_figure to change her, or put her in a film with open_project.' } }
     }
     if (action === 'convert') {

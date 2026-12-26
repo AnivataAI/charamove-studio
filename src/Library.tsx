@@ -19,8 +19,8 @@ export function Library({ figures, site, opened, hasDraft, busy, onOpen, onOpenF
   hasDraft: (figure: Figure) => boolean
   busy: boolean
   onOpen: () => void
-  /** Makes a figure of a LivLiv character. */
   onOpenFolder: () => void
+  /** Makes a figure of a LivLiv character. */
   onConvert: () => void
   onShow: (figure: Figure) => void
   onRename: (figure: Figure, name: string) => void
