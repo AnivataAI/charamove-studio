@@ -503,6 +503,17 @@ async fn media_part(films: SharedFilms<'_>, hash: String, ext: String, at: u64, 
     Ok(Response::new(with_films(films.inner(), move |films| films.media_part(&hash, &ext, at, length)).await?))
 }
 
+/// What a video the user gave is, for a face to be read off it where it is: it is not taken in.
+#[tauri::command]
+async fn look_at_video(films: SharedFilms<'_>, path: PathBuf) -> Result<animations::Looked, String> {
+    with_films(films.inner(), move |_| animations::Animations::look(&path)).await
+}
+
+#[tauri::command]
+async fn video_part(films: SharedFilms<'_>, path: PathBuf, at: u64, length: u64) -> Result<Response, String> {
+    Ok(Response::new(with_films(films.inner(), move |_| animations::Animations::look_part(&path, at, length)).await?))
+}
+
 #[tauri::command]
 async fn begin_file(films: SharedFilms<'_>, dir: PathBuf, name: String, ext: String) -> Result<String, String> {
     with_films(films.inner(), move |films| films.begin(&dir, &name, &ext)).await
@@ -678,6 +689,8 @@ pub fn run() {
             words_in,
             media_bytes,
             media_part,
+            look_at_video,
+            video_part,
             begin_file,
             write_file,
             end_file,

@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
+import type { Film } from '../animate/document.ts'
 import { done } from '../animate/commands.ts'
-import { newFilm, readFilm, VERSION } from '../animate/document.ts'
+import { CATCHLIGHT_SINCE, newFilm, readFilm } from '../animate/document.ts'
+import { lengthFor } from '../animate/recording.ts'
 import { momentOf } from '../animate/sample.ts'
 import { characterOf, kindOfFile, MAKERS } from '../characters.ts'
 import { characterKey, isCharacter } from '../livliv/about.ts'
@@ -76,7 +78,7 @@ test('a film with one says so, and which version knows of it', () => {
   assert.ok(isCharacter({ hash: HASH, kind: 'catchlight', about: { name: 'a', author: null, license: null } }) && !isCharacter({ hash: HASH, kind: 'other', about: { name: 'a', author: null, license: null } }))
   const figure = { key, package: HASH, name: 'A', kind: 'catchlight' as const }
   const put = done(newFilm('a', ''), [{ do: 'film', set: { figure } }], 'hand')
-  assert.equal(put.version, VERSION)
+  assert.equal(put.version, CATCHLIGHT_SINCE)
   assert.deepEqual(readFilm(JSON.parse(JSON.stringify(put)))!.film.figure, figure)
   assert.equal(readFilm({ ...put, figure: { ...figure, kind: 'other' } })!.film.figure, null)
   for (const other of [{ package: '../a' }, { package: 'b'.repeat(64) }, { key: 'site:3' }, { kind: 'livliv' }]) assert.equal(readFilm({ ...put, figure: { ...figure, ...other } })!.film.figure, null)
@@ -200,4 +202,19 @@ test('where it stands goes by how much of it there is, and where its head goes b
   // Its feet are a little above the frame's foot.
   const { y, size } = standFor({ whole: true })
   assert.ok(Math.abs(y - size * 0.02 / 1.12 - 0.985) < 0.002)
+})
+
+test('what was recorded of a face moves her too, the mouth by the voice or as it was recorded', () => {
+  const curve = (value: number) => Array.from({ length: lengthFor(10) }, () => value * 1000)
+  const recording = { name: 'me.mov', seconds: 10, blinks: [], curves: { headYaw: curve(0.5), lidL: curve(0), jaw: curve(0.6) } }
+  const taken = (mouth?: 'own') => done({ ...newFilm('f', 'f'), seconds: 10 }, [
+    { do: 'recording', id: 'r1', recording }, { do: 'add', segment: { row: 'her', part: 'performance', kind: 'recorded', recording: 'r1', start: 0, duration: 10, ...(mouth ? { mouth } : {}) } },
+    { do: 'add', segment: { row: 'mouth', kind: 'u', start: 5, duration: 0.5, amount: 1 } },
+  ], 'hand')
+  const pose = (film: Film, time: number) => poseOf(momentOf(film, time), { breath: 0, lean: 1 })
+  const silent = pose(taken(), 2)
+  assert.deepEqual([silent.head_yaw, silent.eye_left_open, silent.eye_right_open].map(value => Math.round(value * 100) / 100), [0.5, -1, 0])
+  assert.ok(silent.mouth_open > 0.8 && silent.mouth_funnel === 0)
+  assert.ok(pose(taken(), 5.25).mouth_funnel > 0.8)
+  assert.ok(pose(taken('own'), 5.25).mouth_funnel === 0 && pose(taken('own'), 5.25).mouth_open > 0.8)
 })

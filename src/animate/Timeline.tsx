@@ -281,12 +281,12 @@ export function Timeline({ bench, state, film, picked, onPick, onError, menuOf, 
       const [first, last] = reachOf(film, was)
       const at = Math.max(first, Math.min(last, caught(edge, marks.current, reach) ?? edge))
       if (drag.way === 'start') {
-        // A sound does not begin before its own beginning.
-        const least = was.row === 'sound' ? Math.max(0, was.start - (was.into ?? 0)) : 0
+        // A sound does not begin before its own beginning, nor does what was recorded.
+        const least = was.row === 'sound' || was.kind === 'recorded' ? Math.max(0, was.start - (was.into ?? 0)) : 0
         const start = Math.min(endOf(was) - SHORTEST, Math.max(least, at))
         now = { ...was, start, duration: endOf(was) - start, ...intoAfter(was, start - was.start, film) }
       } else {
-        const most = was.row === 'sound' ? (film.media[was.media!]?.seconds ?? Infinity) - (was.into ?? 0) : Infinity
+        const most = was.row === 'sound' ? (film.media[was.media!]?.seconds ?? Infinity) - (was.into ?? 0) : was.kind === 'recorded' ? film.recordings![was.recording!].seconds - (was.into ?? 0) : Infinity
         now = { ...was, duration: Math.min(most, Math.max(SHORTEST, at - was.start)) }
       }
       if (now.peak !== undefined) now = { ...now, peak: Math.min(now.peak, now.duration) }
@@ -546,6 +546,7 @@ const roomOf = (title: string) => 32 + [...title].reduce((sum, letter) => sum + 
 function titleOf(film: Film, segment: Segment): string {
   if (segment.name !== undefined) return segment.text ? `${segment.name} ${segment.text}` : segment.name
   if (segment.media !== undefined) return film.media[segment.media]?.name ?? ''
+  if (segment.recording !== undefined) return film.recordings?.[segment.recording]?.name ?? ''
   if (segment.row === 'caption') return segment.text ?? ''
   if (segment.row === 'camera') return shotName(segment)
   if (segment.part === 'light' && segment.kind !== 'wind') return copy.lights[segment.kind as keyof typeof copy.lights] ?? segment.kind

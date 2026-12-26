@@ -44,6 +44,7 @@ const DRAWN: Record<string, ReactNode> = {
 /** A move's own picture; none for a mouth shape, whose name is its picture. */
 export function MoveIcon({ part, kind, size = 18 }: { part: string | undefined, kind: string, size?: number }) {
   if (kind === 'wind') return <Icon name="wind" size={size} />
+  if (kind === 'recorded') return <Icon name="performance" size={size} />
   // A light is told by its colour.
   if (part === 'light') return <i className={`light-dot ${kind}`} style={{ width: size - 4, height: size - 4 }} aria-hidden />
   const drawn = DRAWN[part === 'gaze' && (kind === 'up' || kind === 'down') ? `gaze-${kind}` : kind]

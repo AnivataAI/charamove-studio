@@ -18,6 +18,7 @@ import { placeOf } from './camera.ts'
 import type { By } from './filmStore.ts'
 import type { Beats } from './beats.ts'
 import type { Film, Media, Part } from './document.ts'
+import type { Recording } from './recording.ts'
 import { current } from '../host.ts'
 import { gesturesOf } from '../looking.ts'
 import { characterOf, kindOfFile, openCharacter } from '../characters.ts'
@@ -31,14 +32,17 @@ import { exportFrames, framesOf } from './exportFrames.ts'
 import { asItIs } from './written.ts'
 import { exportSheet } from './exportSheet.ts'
 import { exportMouths } from './exportMouths.ts'
-import { linesFile, writtenLines } from './lines.ts'
+import { lineAt, linesFile, writtenLines } from './lines.ts'
 import { loops, once } from './loop.ts'
 import { frameOf, likeThat, readyAction, seenAs, WHOLE } from './readyActions.ts'
-import { endOf, LONGEST, newFilm, readFilm, withLook, wrongAction } from './document.ts'
+import { endOf, LONGEST, newFilm, readFilm, SHORTEST, withLook, wrongAction, newId } from './document.ts'
 import { FigureRun } from './figureRun.ts'
 import { FilmStore } from './filmStore.ts'
 import { draft } from './draft.ts'
 import { Hearing, saidOf } from './hearing.ts'
+import { readFace } from './faceReader.ts'
+import { recordingOf } from './performance.ts'
+import { RECORDED_RATE } from './recording.ts'
 import { captionsAmong, captionsOf } from './captions.ts'
 import { mouthByTimes } from './mouth.ts'
 import { pulseOf, withMusic, type BeatFix } from './pulse.ts'
@@ -118,12 +122,33 @@ export interface BenchState {
   /** Of many lines of dialogue, at which it is: taking them in, or listening to them. */
   going: { at: number, of: number } | null
   exporting: Exporting | null
+  /** A face is being read off a video. */
+  reading: Exporting | null
   /** The beats are clicked while it plays. */
   ticking: boolean
 }
 
+/** A name for a recording that `film` has none of, nor of the `more` after it. */
+function newRecording({ recordings }: Film, more = 0): string {
+  let number = Object.keys(recordings ?? {}).length + 1
+  for (let left = more; ; number += 1) if (!recordings || !Object.hasOwn(recordings, `r${number}`)) if (left-- === 0) return `r${number}`
+}
+
+/** Where in `film` a performance begins that is put in while it is `looked` at, or `at`; and how far it may go on. */
+function beginningIn(film: Film, looked: number, at?: number): { start: number, ends: number, grows: boolean } {
+  const line = film.action?.lines && lineAt(film, at ?? looked)
+  if (film.action?.lines && !line) throw new Error('no-lines')
+  const [begins, ends] = line ? [line.start, endOf(line)] : [0, film.seconds]
+  // One in which nothing is heard is made longer.
+  const grows = !film.action && !film.segments.some(({ row }) => row === 'sound')
+  if (at !== undefined && !line && at > Math.max(begins, (grows ? LONGEST : ends) - 0.5)) throw new Error('after-end')
+  // From the beginning where next to nothing would go on it, as at the end of what was just played.
+  const wanted = at ?? looked
+  return { start: tidy(wanted < begins || (wanted > ends - 0.5 && !(grows && at !== undefined)) ? begins : wanted), ends, grows }
+}
+
 export class Bench {
-  state: BenchState = { films: [], characters: [], store: null, her: null, loading: false, missing: [], playing: false, readying: false, hearing: false, going: null, exporting: null, ticking: false }
+  state: BenchState = { films: [], characters: [], store: null, her: null, loading: false, missing: [], playing: false, readying: false, hearing: false, going: null, exporting: null, reading: null, ticking: false }
   readonly sounds = new Map<string, AudioBuffer>()
   readonly pictures = new Map<string, ImageBitmap>()
   readonly videos = new Map<string, Video>()
@@ -147,6 +172,9 @@ export class Bench {
   private failed: string | null = null
 
   constructor(readonly host: StudioHost, private readonly onError: (error: unknown) => void) {}
+
+  /** Reads a face off a video. */
+  face = readFace
 
   readonly subscribe = (tell: () => void) => {
     this.told.add(tell)
@@ -283,6 +311,8 @@ export class Bench {
     refuseCut(signal)
     if (this.state.exporting) throw new Error('busy')
     this.pause()
+    // It was for the one that is let go.
+    this.state.reading?.stop()
     this.unwatch?.()
     this.sounds.clear()
     for (const picture of this.pictures.values()) picture.close()
@@ -651,6 +681,55 @@ export class Bench {
     return { media: id, segment: store.film.segments.find(({ id }) => film.segments.every(had => had.id !== id))?.id ?? '' }
   }
 
+  /**
+   * Reads the face in the video at `path` and has her do what it does, from where the film is looked at or from `at`:
+   * over what was recorded there before. The video is not taken in. A film in which nothing is heard is made as long
+   * as it takes. In dialogue it is the line's that is looked at. Gives what came of it: `seconds`, how much of it there was
+   * room for, and `unseen`, for how long of that no face was found.
+   */
+  async addPerformance(path: string, { at, onShare, ...more }: { at?: number, by?: By, read?: number, onShare?: (share: number) => void } = {}): Promise<{ segment: string, recording: Recording, seconds: number, unseen: number }> {
+    const { store } = this.state
+    if (!store) throw new Error('no film is open')
+    if (this.state.reading) throw new Error('reading-busy')
+    const looked = this.time
+    // Refused before it is read, which takes its time.
+    beginningIn(store.film, looked, at)
+    const stopping = new AbortController()
+    const stop = () => stopping.abort()
+    more.by?.signal?.addEventListener('abort', stop, { once: true })
+    if (more.by?.signal?.aborted) stop()
+    this.put({ reading: { share: 0, stop } })
+    let recording: Recording
+    try {
+      const { name, bytes } = await this.host.lookAtVideo(path)
+      const { seen, seconds } = await this.face(bytes, (from, length) => this.host.videoPart(path, from, length), {
+        signal: stopping.signal,
+        onShare: share => {
+          onShare?.(share)
+          this.put({ reading: { share, stop } })
+        },
+      })
+      recording = recordingOf(seen, seconds, name)
+    } finally {
+      more.by?.signal?.removeEventListener('abort', stop)
+      this.put({ reading: null })
+    }
+    if (this.state.store !== store) throw new Error('the film was closed')
+    const { film } = store
+    const { start, ends, grows } = beginningIn(film, looked, at)
+    const longer = grows && start + recording.seconds > film.seconds ? Math.min(LONGEST, Math.ceil((start + recording.seconds) * 10 - 1e-6) / 10) : null
+    const id = newRecording(film)
+    const asked = { row: 'her' as const, part: 'performance' as const, kind: 'recorded', recording: id, start, duration: Math.max(SHORTEST, Math.min(recording.seconds, (longer ?? ends) - start)) }
+    this.perform([
+      ...(longer === null ? [] : [{ do: 'film' as const, set: { seconds: longer } }]),
+      { do: 'recording', id, recording },
+      ...roomFor(film, { ...asked, id: '', amount: 1, source: 'hand' }),
+      { do: 'add', segment: asked },
+    ], 'performance', more)
+    const here = (recording.curves.here ?? []).slice(0, Math.ceil(asked.duration * RECORDED_RATE))
+    return { segment: store.film.segments.find(({ recording }) => recording === id)!.id, recording, seconds: asked.duration, unseen: tidy(here.filter(value => value < 500).length / RECORDED_RATE) }
+  }
+
   /** An id for another sound or picture, which none had since the film was opened. */
   newMedia(): string {
     let number = Object.keys(this.film!.media).length + 1
@@ -882,10 +961,27 @@ export class Bench {
     // It may have been changed meanwhile.
     const now = this.film
     const { segments, start, seconds, steps } = actionAt(now, read.film, this.time)
-    const had = new Set(now.segments.map(({ id }) => id))
-    this.perform([...(seconds > now.seconds ? [{ do: 'film' as const, set: { seconds } }] : []), ...steps, ...segments.map(segment => ({ do: 'add' as const, segment }))], 'add')
+    // What was recorded for it comes along, under a name the film has none of.
+    const names = new Map<string, string>()
+    for (const { recording } of segments) if (recording !== undefined && !names.has(recording)) names.set(recording, newRecording(now, names.size))
+    const brought = [...names].map(([of, id]) => ({ do: 'recording' as const, id, recording: read.film.recordings![of] }))
+    // Named beforehand: what they cut in two gets a name as well, and is none of them.
+    const used = new Set(now.segments.map(({ id }) => id))
+    const adds = segments.map(segment => {
+      const id = newId({ segments: [] }, used)
+      used.add(id)
+      return { ...segment, id, ...(segment.recording === undefined ? {} : { recording: names.get(segment.recording)! }) }
+    })
+    let left = now
+    const room = adds.filter(({ part }) => part === 'performance').flatMap(each => {
+      const steps = roomFor(left, { ...each, amount: 1, source: 'hand' }, used)
+      left = done(left, steps, 'hand')
+      for (const { id } of left.segments) used.add(id)
+      return steps
+    })
+    this.perform([...(seconds > now.seconds ? [{ do: 'film' as const, set: { seconds } }] : []), ...steps, ...brought, ...room, ...adds.map(segment => ({ do: 'add' as const, segment }))], 'add')
     if (!this.state.playing) this.seek(start)
-    return this.film.segments.flatMap(({ id }) => (had.has(id) ? [] : id))
+    return adds.map(({ id }) => id)
   }
 
   /** The actions that `film` names to go with it, with her seen as she is in it. One that is gone, is of another figure or cannot be read whole is an error. */

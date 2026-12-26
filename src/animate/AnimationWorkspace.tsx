@@ -36,7 +36,7 @@ import { ExportDialog } from './ExportDialog'
 import { ofFilm } from '../remarks'
 import { RemarksBar } from '../RemarkStage'
 import { said, words } from './copy'
-import { endOf, SHORTEST } from './document'
+import { endOf, PARTS, SHORTEST } from './document'
 import { FilmStage } from './FilmStage'
 import { Inspector } from './Inspector'
 import { DIALOGUE, withoutLine } from './lines'
@@ -56,7 +56,8 @@ import './animate.css'
 
 export const SOUND_FILES = ['wav', 'mp3', 'm4a', 'aac', 'flac', 'ogg', 'opus']
 const CHARACTER_FILES = Object.values(MAKERS).map(({ ending }) => ending)
-export const PICTURE_FILES = ['png', 'jpg', 'jpeg', 'webp', 'mp4', 'mov', 'm4v', 'webm', 'mkv']
+const VIDEO_FILES = ['mp4', 'mov', 'm4v', 'webm', 'mkv']
+export const PICTURE_FILES = ['png', 'jpg', 'jpeg', 'webp', ...VIDEO_FILES]
 
 /** Takes what is being typed before what is pressed next: choosing something else would close the field first. */
 function leaveField(pressed: Element) {
@@ -288,7 +289,20 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
       fail(error)
     }
   }
-  const put = async (role: 'voice' | 'backing' | 'picture') => {
+  const perform = async () => {
+    try {
+      const path = await open({ title: words.addPerformance, filters: [{ name: words.rows.performance, extensions: VIDEO_FILES }] })
+      if (typeof path !== 'string') return
+      const { segment, recording, seconds, unseen } = await bench.addPerformance(path)
+      setChosen(segment)
+      say(words.performed(seconds, recording.seconds, unseen), true)
+    } catch (error) {
+      if (error instanceof Error && error.message === 'cut') say(words.readingStopped)
+      else fail(error)
+    }
+  }
+  const put = async (role: 'voice' | 'backing' | 'picture' | 'performance') => {
+    if (role === 'performance') return perform()
     try {
       const path = await open({ title: role === 'picture' ? words.addPicture : words[role], filters: [{ name: role === 'picture' ? words.picture : words[role], extensions: role === 'picture' ? PICTURE_FILES : SOUND_FILES }] })
       if (typeof path === 'string') await takeIn(path, role)
@@ -513,6 +527,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
             })),
           }))
         : []),
+      (row === 'her' || PARTS.includes(row as never)) && film.figure !== null && !(film.action?.lines && !hasVoice) && { name: words.addPerformance, disabled: state.reading !== null, run: from(() => void perform()) },
       row === 'caption' && { name: words.addCaption, run: from(addCaption) },
       row === 'backdrop' && { name: words.addPicture, run: from(() => void put('picture')) },
       row === 'voice' && !film.action && { name: copy.setTo(words.voice, has('voice') ? words.swap : words.put), run: () => void put('voice') },
