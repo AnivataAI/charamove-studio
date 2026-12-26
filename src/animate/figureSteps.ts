@@ -2,7 +2,7 @@
 // (../PieceEditor.tsx) and that of one added (../AddedEditor.tsx), within the same bounds, a batch of
 // them done whole or not at all.
 
-import type { Added, AddedClass, Change, Draft, Motion, MotionKind, PieceRow, Playback, Recolor, Redrawn } from '../edits.ts'
+import type { Added, AddedClass, Assigned, Change, Draft, Motion, MotionKind, PieceRow, Playback, Recolor, Redrawn } from '../edits.ts'
 import type { KeptImage, Taken } from '../host.ts'
 import type { Arrived } from '../newPiece.ts'
 import type { Area, Cut } from '../splitting.ts'
@@ -108,11 +108,11 @@ export function canDo(row: PieceRow): FigureStep['do'][] {
 export function figureDone(draft: Draft, rows: readonly PieceRow[], references: readonly string[], steps: readonly FigureStep[], adding: Adding): Draft {
   let next = draft
   // Bones go with their piece step by step: a name one step frees, the next may give to another.
-  for (const [at, step] of steps.entries()) next = carried(next, stepDone(next, rows, references, step, at, adding))
+  for (const [at, step] of steps.entries()) next = carried(next, stepDone(next, rows, references, step, at, adding, draft.assigned))
   return next
 }
 
-function stepDone(next: Draft, rows: readonly PieceRow[], references: readonly string[], step: FigureStep, at: number, adding: Adding): Draft {
+function stepDone(next: Draft, rows: readonly PieceRow[], references: readonly string[], step: FigureStep, at: number, adding: Adding, were: readonly Assigned[] = []): Draft {
   refuseOther(step, at)
   const added = next.added ?? []
   if (step.do === 'add') {
@@ -155,9 +155,13 @@ function stepDone(next: Draft, rows: readonly PieceRow[], references: readonly s
   if (!row) throw new Refused(at, `there is no piece ${step.piece}`)
   if (!canDo(row).includes(step.do)) throw new Refused(at, row.holdsSkin ? `${step.piece} cannot do ${step.do}: it is her hair, or skin is drawn in one with it. It can be drawn over (redraw), and what is not skin split off (split, without piece)` : `${step.piece} cannot do ${step.do}; ${canDo(row).join(', ')} can be done${step.do === 'place' || step.do === 'drop' ? '. Only a piece that was added can be moved, or dropped' : ''}`)
   if (step.do === 'reset' && step.what === 'split') {
-    const many = next.assigned?.filter(({ target }) => target === step.piece).length ?? 0
-    if (step.index !== undefined && step.index >= many) throw new Refused(at, many === 0 ? `nothing was split into ${step.piece}` : `index must be 0 to ${many - 1}`)
-    return withoutSplit(next, step.piece, step.index)
+    if (step.index === undefined) return withoutSplit(next, step.piece)
+    // By the areas there were before the call: that is how they were read.
+    const areas = were.filter(({ target }) => target === step.piece)
+    const area = areas[step.index]
+    if (!area) throw new Refused(at, areas.length === 0 ? `nothing was split into ${step.piece}` : `index must be 0 to ${areas.length - 1}`)
+    if (!next.assigned?.includes(area)) throw new Refused(at, `area ${step.index} went back already`)
+    return withoutSplit(next, step.piece, area)
   }
   if (step.index !== undefined) throw new Refused(at, 'index goes with what split')
   const now = next.changes[step.piece]
@@ -207,14 +211,9 @@ function split(next: Draft, rows: readonly PieceRow[], step: FigureStep, at: num
   return { ...next, assigned: [...assigned, { target: newPieceId(kind, worn, playback, [...next.added ?? [], ...assigned], 'split'), label: step.name === undefined ? nameless : named(step, at), from, mask, x, y, mount: worn }] }
 }
 
-/** `draft` with what was split into `target` back where it came from; `index`: that one of its areas alone. */
-function withoutSplit(draft: Draft, target: string, index?: number): Draft {
-  let at = -1
-  const left = (draft.assigned ?? []).filter(each => {
-    if (each.target !== target) return true
-    at += 1
-    return index !== undefined && at !== index
-  })
+/** `draft` with what was split into `target` back where it came from; `area`: that one alone. */
+function withoutSplit(draft: Draft, target: string, area?: Assigned): Draft {
+  const left = (draft.assigned ?? []).filter(each => (area ? each !== area : each.target !== target))
   return { ...draft, assigned: left.length > 0 ? left : undefined }
 }
 
@@ -307,7 +306,7 @@ function placed(piece: Added, others: readonly Added[], step: FigureStep, at: nu
     // What a hand that hangs out of the picture wears is out of it too.
     if (value !== undefined && !(value >= -whole / 2 && value <= whole * 1.5)) throw new Refused(at, `${name} is out of range: her canvas is ${width} by ${height}`)
   }
-  if (seen) return putAt(arms, { ...next, asks: { shape } }, { at: [step.x ?? seen.at[0], step.y ?? seen.at[1]], turn: step.turn ?? seen.turn, up: true }, undefined, STEADY)
+  if (seen) return putAt(arms, { ...next, asks: { shape } }, { at: [step.x ?? seen.at[0], step.y ?? seen.at[1]], turn: step.turn ?? seen.turn, up: true }, undefined, step.turn === undefined ? STEADY : 0)
   return putAt(null, { ...next, asks: { shape } }, { at: [step.x ?? next.x + drawn.middle[0], step.y ?? next.y + drawn.middle[1]], turn: step.turn ?? shape.turn, up: false })
 }
 

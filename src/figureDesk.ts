@@ -13,6 +13,8 @@ import { useEffect, useLayoutEffect, useRef } from 'react'
 export interface OnScreen {
   /** The piece chosen to be changed. */
   chosen: string | null
+  /** Which bones that are of no piece are out. */
+  bones?: 'face' | 'turns' | 'arms'
   tool: 'pick' | 'add' | 'brush' | 'joint'
   /** Which package of hers is looked at. */
   showing: 'saved' | 'draft' | 'trial'
@@ -80,7 +82,7 @@ export type Asked =
   | { what: 'repaint', row: PieceRow, layer: string, words: string }
 /** `failed`: they said yes and it could not be done. */
 export type Answered = 'yes' | 'no' | 'failed'
-/** `why`: what they were told of that. `words`: those sent to the image service last. */
+/** `why`: what they were told of that. `words`: those by which the image service drew what is on her now. */
 export interface Answer { answered: Answered, why?: string, words?: string }
 
 export interface FigureHands {

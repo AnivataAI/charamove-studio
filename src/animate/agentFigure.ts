@@ -82,7 +82,21 @@ const UNSEEN = {
   away: 'The hand hangs out of her picture, and no gesture of hers would show it.',
 }
 
+/** Her arms in each gesture that pieces are put on hands in, while a call is done. */
+type Stages = Map<string, { arms: Arms, done: () => void }>
+const MOST_STAGES = 2
+
 const TOOLS = { pick: 'choosing and changing pieces', add: 'adding a piece', brush: 'splitting', joint: 'bones' }
+const BONES = { face: 'those of her face', turns: 'how the parts of her head turn', arms: 'those of her raised arms' }
+
+/** The piece the user has chosen; one that is there no more is none. */
+const chosenOf = ({ onScreen: { chosen }, rows, draft }: FigureOut) => ([...rows, ...draft.added ?? [], ...splitOff(draft)].some(({ target }) => target === chosen) ? chosen : null)
+
+/** A package's manifest, and its picture's address: to be let go of. */
+export async function loaded(host: StudioHost, id: string): Promise<{ manifest: Record<string, unknown>, url: string }> {
+  const manifest = await host.manifest(id)
+  return { manifest, url: await host.atlasUrl(id) }
+}
 
 const BUSY = {
   'moving': 'The user is doing something with the figure just now. Try again in a few seconds.',
@@ -140,7 +154,8 @@ export class AgentFigure {
   shortly(): Record<string, unknown> | null {
     const hands = this.desk?.hands
     const out = hands?.read()
-    return hands && out ? { key: out.figure.key, source_name: out.name, rev: revOf(hands), unsaved: out.unsaved, ...(out.onScreen.chosen === null ? {} : { user_has_chosen: out.onScreen.chosen }) } : null
+    const chosen = out && chosenOf(out)
+    return hands && out ? { key: out.figure.key, source_name: out.name, rev: revOf(hands), unsaved: out.unsaved, ...(chosen === null ? {} : { user_has_chosen: chosen }) } : null
   }
 
   /** What there is beside the figures: which workspace the user is in, their language, whether layers can be drawn by words, and which figures have something unsaved. */
@@ -153,9 +168,10 @@ export class AgentFigure {
   }
 
   /** What the user has before them of her, as an AI says it. */
-  private seen({ onScreen: { chosen, tool, showing, held, messages }, unsaved, leftOut }: FigureOut): Record<string, unknown> {
+  private seen(out: FigureOut): Record<string, unknown> {
+    const { onScreen: { bones, tool, showing, held, messages }, unsaved, leftOut } = out
     return {
-      chosen, tool: TOOLS[tool],
+      chosen: chosenOf(out), tool: TOOLS[tool], ...(bones ? { bones: BONES[bones] } : {}),
       showing: showing === 'saved' && unsaved ? 'her as she was saved last' : showing === 'trial' ? 'her as a save would make her' : 'her as she is now',
       pose: poseTold(held),
       ...(messages.length > 0 ? { told_by_the_studio: messages } : {}),
@@ -254,16 +270,16 @@ export class AgentFigure {
   }
 
   async edit(asked: { base_rev: string, label: string, dry_run?: boolean, steps: FigureStep[] }, by: By): Promise<Done> {
-    const stages: (() => void)[] = []
+    const stages: Stages = new Map()
     try {
       return await this.editNow(asked, by, stages)
     } finally {
-      for (const done of stages) done()
+      for (const { done } of stages.values()) done()
     }
   }
 
   /** `stages`: what is to be let go of once it is done. */
-  private async editNow({ base_rev, label, dry_run = false, steps }: { base_rev: string, label: string, dry_run?: boolean, steps: FigureStep[] }, by: By, stages: (() => void)[]): Promise<Done> {
+  private async editNow({ base_rev, label, dry_run = false, steps }: { base_rev: string, label: string, dry_run?: boolean, steps: FigureStep[] }, by: By, stages: Stages): Promise<Done> {
     await this.free(by)
     const { hands: { ready } } = this.out()
     if (!this.out().out.editable) throw new NotDone('cannot_do', 'She can only be looked at.')
@@ -317,7 +333,7 @@ export class AgentFigure {
   }
 
   /** What the steps `add` put on her: pictures taken in, and pieces out of other figures. */
-  private async bring(steps: readonly FigureStep[], by: By, stages: (() => void)[]): Promise<Map<number, Brought>> {
+  private async bring(steps: readonly FigureStep[], by: By, stages: Stages): Promise<Map<number, Brought>> {
     const brought = new Map<number, Brought>()
     for (const [at, { do: what, path, figure: key, piece: target, width }] of steps.entries()) {
       if (what === 'split') {
@@ -325,9 +341,8 @@ export class AgentFigure {
         continue
       }
       if (what === 'place' && steps[at].gesture !== undefined) {
-        const { arms, done } = await this.armsUp(steps[at], at)
-        stages.push(done)
-        brought.set(at, { arms })
+        if (steps.slice(0, at).some(({ do: what, what: back = 'all', piece }) => ['hold', 'arm', 'joint'].includes(what) || (what === 'reset' && piece === undefined && ['hold', 'arms', 'joints'].includes(back)))) throw new Refused(at, 'gesture goes by her arms as they are before this call: put them right in one call, and the piece in the next')
+        brought.set(at, { arms: await this.armsUp(steps[at], at, stages) })
         continue
       }
       if (what === 'redraw') {
@@ -375,15 +390,23 @@ export class AgentFigure {
   }
 
   /** Her arms with the hand up that a step puts a piece on. */
-  private async armsUp({ gesture, piece, worn_on: mount }: FigureStep, at: number): Promise<{ arms: Arms, done: () => void }> {
-    const { hands, out } = this.out()
+  private async armsUp({ gesture, piece, worn_on: mount }: FigureStep, at: number, stages: Stages): Promise<Arms> {
+    const { out } = this.out()
     const worn = out.draft.added?.find(({ target }) => target === piece)
     if (!worn) throw new Refused(at, `gesture: there is no added piece ${piece}. One added in this call is put on a raised hand in the next`)
     const on = mount ?? worn.mount
     const held = heldOf({ gesture: gesture as Held['gesture'], ...(/^handwear@[lr]$/.test(on) ? { hand: on.endsWith('l') ? 'L' : 'R' } : {}) }, gesturesOf(out.playback))
-    const { id } = await hands.made()
-    const [manifest, url] = await Promise.all([this.host.manifest(id), this.host.atlasUrl(id)])
-    return armsHeld(manifest, url, held).finally(() => URL.revokeObjectURL(url))
+    const key = `${held.gesture} ${held.hand}`
+    const there = stages.get(key)
+    if (there) return there.arms
+    // Each is a figure of its own on the graphics card.
+    if (stages.size === MOST_STAGES) throw new Refused(at, `pieces are put on her hands in ${MOST_STAGES} gestures at most in one call`)
+    // Where nothing of her arms was changed, they are those of the package she is changed on.
+    const { arms, reaches, joints, anchors } = out.draft
+    const { manifest, url } = await ([arms, reaches, joints, anchors].some(some => some && Object.keys(some).length > 0) ? this.drafted() : loaded(this.host, out.base))
+    const stage = await armsHeld(manifest, url, held).finally(() => URL.revokeObjectURL(url))
+    stages.set(key, stage)
+    return stage.arms
   }
 
   /** The picture at a step's path as its layer drawn over. */
@@ -409,9 +432,19 @@ export class AgentFigure {
   }
 
   look(asked: Look): Promise<Done> {
-    const looked = this.looking.then(() => this.picture(asked))
-    this.looking = looked.catch(() => {})
-    return looked
+    return this.inTurn(() => this.picture(asked))
+  }
+
+  /** Does `work` once what was asked for before is done: a package made to be looked at is there until the next is. */
+  private inTurn<T>(work: () => Promise<T>): Promise<T> {
+    const done = this.looking.then(work)
+    this.looking = done.catch(() => {})
+    return done
+  }
+
+  /** The package that a save would make now. */
+  drafted(): Promise<{ manifest: Record<string, unknown>, url: string }> {
+    return this.inTurn(async () => loaded(this.host, (await this.out().hands.made()).id))
   }
 
   private async picture({ figure: other, poses: asked, view = 'whole', piece, x, y, width, height, saved = false, version, against, shake = false, over, size = 1200 }: Look): Promise<Done> {
@@ -447,7 +480,7 @@ export class AgentFigure {
     const { id, leftOut, notes } = old !== undefined ? { id: old, leftOut: [], notes: [] } : saved ? { id: now!.out.version, leftOut: [], notes: [] } : await now!.hands.made()
     const region = view === 'area' ? within(box!, canvasOf(playback)) : regionOf(playback, view, box)
     const marks = over === 'grid' ? { grid: true } : over === 'bones' ? { bones: await this.marksOf(saved ? { ...now!.out, draft: now!.out.saved } : now!.out, view === 'piece' ? piece : undefined) } : {}
-    const { otherwise, ...image } = await drawSheet(this.host, id, helds, names, { region, size, ...marks, ...(shake ? { shaken: SHAKEN } : {}), ...(against === undefined ? {} : { against: against === 'saved' && now ? now.out.version : await versionOf(against) }) })
+    const { otherwise, ...image } = await drawSheet(this.host, id, helds, names, { region, size, ...marks, ...(shake ? { shaken: SHAKEN } : {}), ...(against === undefined ? {} : { against: against !== 'saved' ? await versionOf(against) : now ? now.out.version : await versionOf(current(figure)) }) })
     const unseen = old === undefined && !saved && !shake ? unseenOf(now!.out, helds, names) : []
     return {
       data: {

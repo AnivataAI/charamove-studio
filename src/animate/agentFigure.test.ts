@@ -585,3 +585,38 @@ test('why what they agreed to did not go through is told, and the words that wer
   saying('failed', { why: '额度用完了' })
   assert.match((await failed('ask_user', redraw) as unknown as { how: string }).how, /额度用完了/)
 })
+
+test('areas go back by the places they were read at, however many in one call', () => {
+  const area = (from: string) => ({ target: 'neckwear:bow', from, mask: from, x: 0, y: 0 })
+  const draft = { ...NOTHING, assigned: [area('a'), area('b'), area('c')] } as unknown as Draft
+  const back = (index: number) => step('reset', 'neckwear:bow', { what: 'split', index })
+  assert.deepEqual(figureDone(draft, base, references, [back(0), back(1)], ADDING).assigned?.map(({ from }) => from), ['c'])
+  assert.throws(() => figureDone(draft, base, references, [back(1), back(1)], ADDING), /went back already/)
+})
+
+test('a piece is not put on a raised hand by arms that the same call changes', async () => {
+  const { did, failed } = await opened()
+  const { rev } = await did('edit_figure', { base_rev: (await did('get_figure')).edit.rev, label: 'x', steps: [{ do: 'add', path: '/a/pin.png' }] })
+  const answer = await failed('edit_figure', { base_rev: rev, label: 'x', steps: [{ do: 'reset', what: 'hold' }, step('place', 'objects:added-a', { gesture: 'wave', x: 5, y: 5 })] })
+  assert.match((answer as unknown as { how: string }).how, /as they are before this call/)
+})
+
+test('a piece that is there no more is not the one the user has chosen', async () => {
+  const { did, onScreen } = await opened()
+  onScreen({ chosen: 'bound:face', bones: 'face', tool: 'joint' })
+  const { edit } = await did('get_figure')
+  assert.deepEqual([edit.user.chosen, edit.user.bones], [null, 'those of her face'])
+  assert.equal((await did('get_project')).figure_open.user_has_chosen, undefined)
+})
+
+test('it does again what it undid, but nothing from before what it has changed since', async () => {
+  const { did, failed, draft } = await opened()
+  const colour = async (hue: number) => did('edit_figure', { base_rev: (await did('get_figure')).edit.rev, label: `${hue}`, steps: [step('colour', 'neckwear:bow', { hue })] })
+  await colour(10)
+  await did('undo', { of: 'figure' })
+  await colour(20)
+  await did('undo', { of: 'figure' })
+  assert.equal((await did('undo', { of: 'figure', again: true })).done_again, '20')
+  assert.equal(draft().changes['neckwear:bow'].recolor?.hue, 20)
+  assert.equal((await failed('undo', { of: 'figure', again: true })).code, 'cannot_do')
+})

@@ -186,7 +186,7 @@ const ARMS = 'bound:arms'
 const NONE_UP: { hand: ReturnType<typeof handsOf>[number], by: typeof NO_REACH }[] = []
 
 /** The figure's workspace. */
-interface Asking { going: boolean, /** Why what the service drew last came to nothing. */ wrong?: string, /** What it was asked for last. */ words?: string, end: (answered: Answer | { held: string[] }) => void }
+interface Asking { going: boolean, /** Why what the service drew last came to nothing. */ wrong?: string, /** By which words what is on her was drawn. */ words?: string, end: (answered: Answer | { held: string[] }) => void }
 
 export function App({ host, desk, shown: onScreen, covered, settings, switcher, agents, onSettings, onKnown }: {
   host: StudioHost
@@ -884,7 +884,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
         return look && !isGrey(look.colour) ? `#${look.colour.map(value => value.toString(16).padStart(2, '0')).join('')}` : null
       },
       whereOf: layers => pictureOf(opened.base.playback, opened.base.atlasUrl, layers).then(look => look?.box ?? null, () => null),
-      onScreen: { chosen: selected, tool, showing, held: still ? AT_REST : held, messages: messages.map(({ text }) => text) },
+      onScreen: { chosen: selected, bones: tool !== 'joint' ? undefined : selected === FACE ? 'face' : selected === TURN ? 'turns' : selected === ARMS ? 'arms' : undefined, tool, showing, held: still ? AT_REST : held, messages: messages.map(({ text }) => text) },
       leftOut: leftOut[opened.shown.id] ?? [],
       references: [...rows.filter(row => !row.arms && !isHair(row)).map(({ target }) => target), ...bodyReferences(opened.base.playback)],
       draft,
@@ -2230,11 +2230,15 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
           onPaint={async (words, given) => {
             // From here on it costs the user: the AI does not close it any more.
             const mine = asking.current
-            if (mine) mine.going = true
-            const came = await paint(words, given)
             if (mine) {
-              mine.words = words
-              mine.wrong = typeof came === 'string' ? came : undefined
+              mine.going = true
+              mine.wrong = undefined
+            }
+            const came = await paint(words, given)
+            // Given up, it is neither on her nor told.
+            if (mine && !given()) {
+              if (typeof came === 'string') mine.wrong = came
+              else mine.words = words
             }
             return came
           }}

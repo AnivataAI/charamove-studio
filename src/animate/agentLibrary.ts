@@ -17,7 +17,7 @@ import { healthOf } from '../health.ts'
 import { gesturesOf } from '../looking.ts'
 import { canvasOf } from '../newPiece.ts'
 import { piecesOf, readVersion } from '../versionRead.ts'
-import { heldOf, STEP_NAMES } from './agentFigure.ts'
+import { heldOf, loaded, STEP_NAMES } from './agentFigure.ts'
 import { NotDone, refuseElsewhere } from './notDone.ts'
 
 export interface Managing { figure?: string, action: 'rename' | 'put_aside' | 'put_back' | 'use_version' | 'discard' | 'bring_in' | 'read_site', name?: string, version?: string, path?: string, base_rev?: string, label?: string }
@@ -175,7 +175,7 @@ export class AgentLibrary {
     const changed = new Map<string, Record<string, number>>()
     for (const [index, version] of figure.versions.entries()) {
       if (index === 0 || index < figure.versions.length - MOST_READ) continue
-      const [was, now] = await Promise.all([figure.versions[index - 1], version].map(id => readVersion(this.host, figure.key, id, figure.site !== undefined).catch(() => null)))
+      const [was, now] = await Promise.all([figure.versions[index - 1], version].map(id => readVersion(this.host, figure.key, id, false).catch(() => null)))
       const rows = was && now && was.base === now.base ? await piecesOf(this.host, figure.key, now.base) : null
       if (!rows) continue
       const counts: Record<string, number> = {}
@@ -217,10 +217,10 @@ export class AgentLibrary {
 
   private async health(figure: Figure) {
     const { opened } = this.her
-    const draft = figure.key === opened?.key && opened.unsaved ? await this.her.out().hands.made() : null
-    const id = draft ? draft.id : figure.key === opened?.key ? opened.version : figure.versions[figure.shown ?? figure.versions.length - 1]
-    if (figure.site && !draft) await this.host.fetchVersion(figure.key, id)
-    const [manifest, url] = await Promise.all([this.host.manifest(id), this.host.atlasUrl(id)])
+    const draft = figure.key === opened?.key && opened.unsaved
+    const id = draft ? null : figure.key === opened?.key ? opened.version : figure.versions[figure.shown ?? figure.versions.length - 1]
+    if (figure.site && id !== null) await this.host.fetchVersion(figure.key, id)
+    const { manifest, url } = await (id === null ? this.her.drafted() : loaded(this.host, id))
     const size = await fetch(url).then(got => got.blob()).then(createImageBitmap).finally(() => URL.revokeObjectURL(url))
     const { counts, notes, largest } = healthOf(manifest.anime25dPlayback as Playback, size)
     size.close()

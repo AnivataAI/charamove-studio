@@ -4,6 +4,7 @@
 
 import type { By } from './animate/filmStore'
 import type { Draft } from './edits.ts'
+import { undoneIn } from './animate/filmStore.ts'
 import { renamedTo } from './edits.ts'
 
 interface Made {
@@ -167,8 +168,11 @@ export class FigureLog {
       const name = renamedTo(after.added, this.draft!.added, id)
       return name !== null && !before.added?.some(({ target }) => target === name)
     }
-    const made = this.made.findLast(made => same(made.by, by) && (again ? !made.again : !made.back) && !this.taken.has(made.rev) && !made.touched.every(id => alike(under(this.draft!, id), under(made.before, id)) && !renamed(made, id)))
-    if (!made || (again && !made.back)) return null
+    const stands = (made: Made) => !made.touched.every(id => alike(under(this.draft!, id), under(made.before, id)) && !renamed(made, id))
+    const mine = this.made.filter(made => same(made.by, by))
+    // One that the user stepped back over is as if it was not made.
+    const made = again ? undoneIn(mine.filter(made => made.back || made.again || this.taken.has(made.rev) || stands(made))).at(-1) : mine.findLast(made => !made.back && !this.taken.has(made.rev) && stands(made))
+    if (!made || this.taken.has(made.rev) || !stands(made)) return null
     const now = this.draft!
     const since = touchedBetween(made.after, now)
     // A picture drawn over a layer goes by the layer as it was then: with what was split off it put back, it would be lost.

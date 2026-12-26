@@ -28,7 +28,7 @@
         "properties": {
           "figure": { "type": "string", "description": "A figure's key, from get_project." },
           "bones": { "type": "boolean", "description": "Also how the one that is open is bound, in edit.bones, as the steps joint, bones, strands, arm, hold and turn of edit_figure take it: her joints (joints_missing: those that show and have none) and points, the chains each piece swings by, the strands of her hair, the arms drawn raised, how far a raised hand is held off, and the parts of her head that turn. Positions are x, y on her canvas." },
-          "versions": { "type": "boolean", "description": "Also, in made, her versions with when each was made, which is shown, and changed: how many changes of each kind it has over the one before it." },
+          "versions": { "type": "boolean", "description": "Also, in made, her versions with when each was made, which is shown, and changed: how many changes of each kind it has over the one before it; not told of one of the site's that is not on this computer." },
           "compare": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "string" }, "description": "Also, in compared, what is otherwise in the second than in the first: two of her versions, or a version and draft, what is unsaved on the open one. To see where they are not drawn alike: look_figure with against." },
           "health": { "type": "boolean", "description": "Also how near her package is to its limits (of the open one with what is unsaved), what in it is in the way of changing her, and which pieces take the most room." }
         },
@@ -69,7 +69,7 @@
                 "x": { "type": "number", "description": "add, place: where its middle is on her canvas, pixels from the left, as she stands with her arms down. Go by landmarks and at in get_figure, and by look_figure. joint, arm: where it is put. motion: where the piece hangs from. turn: how far right the part is moved, pixels." },
                 "y": { "type": "number", "description": "The same, from the top; turn: how far down." },
                 "width": { "type": "number", "exclusiveMinimum": 0, "description": "add, place: how wide it is on her canvas before it is turned, to a whole percent of its picture; its height goes with it. A picture much wider than her canvas's third is made that wide when left out." },
-                "turn": { "type": "integer", "minimum": -180, "maximum": 180, "description": "add, place: degrees it is turned from how it came, clockwise." },
+                "turn": { "type": "integer", "minimum": -180, "maximum": 180, "description": "add, place: degrees it is turned from how it came, clockwise; with gesture, as it is seen on the raised hand." },
                 "flip": { "type": "boolean", "description": "add, place: mirrored left to right." },
                 "hue": { "type": "integer", "minimum": -180, "maximum": 180, "description": "colour: turned by so many degrees from own_colour: a red piece turned 120 is green, -120 blue. One the user has painted over has none: look at it first. What is left out of a colour stays as it is." },
                 "saturation": { "type": "integer", "minimum": -100, "maximum": 100, "description": "colour: 0 is its own, -100 grey." },
@@ -462,8 +462,8 @@
         "type": "object",
         "properties": {
           "as": { "enum": ["voice", "backing", "picture", "words"] },
-          "path": { "type": "string", "description": "The file's whole path on this computer; in dialogue a folder's too. Sounds: wav, mp3, m4a, aac, flac, ogg, opus. Pictures: png, jpg, webp. Videos: mp4, mov, m4v, webm, mkv. words: a text file instead of text: txt, lrc, srt, vtt, csv or tsv." },
-          "text": { "type": "string", "maxLength": 200000, "description": "words: the text; without it and path, the words stay and only language or readings change; an empty one takes them out. The readings there are stay. In dialogue also with voice, of one file: what is said in it." },
+          "path": { "type": "string", "description": "The file's whole path on this computer; in dialogue a folder's too. Sounds: wav, mp3, m4a, aac, flac, ogg, opus. Pictures: png, jpg, webp. Videos: mp4, mov, m4v, webm, mkv. words: a text file instead of text: txt, lrc, srt or vtt; in dialogue also csv or tsv." },
+          "text": { "type": "string", "maxLength": 200000, "description": "words: the text; without it and path, the words stay and only language or readings change; an empty one takes them out (of dialogue, edit_timeline does, line by line). The readings there are stay. In dialogue also with voice, of one file: what is said in it." },
           "language": { "enum": ["ja", "zh", "en"], "description": "words: found out by the letters when left out." },
           "readings": {
             "type": "object",

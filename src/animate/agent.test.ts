@@ -42,7 +42,7 @@ async function studio(gestures: ['L' | 'R', string][] = []) {
     assert.ok(!answer.ok, JSON.stringify(answer))
     return answer
   }
-  return { bench, agent, films, did, failed, shown: () => shows }
+  return { bench, agent, films, host, did, failed, shown: () => shows }
 }
 
 const nod = { row: 'her', part: 'head', kind: 'nod', start: 1, duration: 0.7, amount: 0.3 }
@@ -459,4 +459,50 @@ test('it is told how loud a sound is, and where something is said', async () => 
   const { id } = bench.film!.segments[0]
   const { rev } = await did('get_project')
   assert.match(JSON.stringify((await did('edit_timeline', { base_rev: rev, label: 'x', steps: [{ do: 'change', id, set: { duration: 6 } }] })).notes), /goes on 2 s after its sound is over/)
+})
+
+test('an undone change is not done again past one made since', async () => {
+  const { did, failed } = await studio()
+  let { rev } = await did('open_project', { new: 'a' })
+  const add = async (start: number) => { ({ rev } = await did('edit_timeline', { base_rev: rev, label: `${start}`, steps: [{ do: 'add', segment: { ...nod, start } }] })) }
+  await add(1)
+  ;({ rev } = await did('undo'))
+  await add(4)
+  await did('undo')
+  assert.equal((await did('undo', { again: true })).done_again, '4')
+  assert.equal((await failed('undo', { again: true })).code, 'cannot_do')
+})
+
+test('a sheet goes by the steps before it, and a refused one leaves nothing behind', async () => {
+  const { bench, did, failed } = await studio()
+  let { rev } = await did('open_project', { new: 'Talk', action: 'talk', figure: 'mira' })
+  const film = (set: object) => ({ do: 'film', set })
+  await failed('edit_timeline', { base_rev: rev, label: 'x', steps: [film({ action: { sheet: true } }), { do: 'remove', id: 'none' }] })
+  assert.equal((bench as any).wasFrames, null)
+  ;({ rev } = await did('edit_timeline', { base_rev: rev, label: 'x', steps: [film({ frame: { width: 400 } }), film({ action: { sheet: true } })] }))
+  const { frame, action } = bench.film!
+  assert.deepEqual([frame.width, frame.height, action!.sheet, frame.fps < 30], [400, 480, true, true])
+  await did('edit_timeline', { base_rev: rev, label: 'x', steps: [film({ action: { sheet: false } })] })
+  assert.equal(bench.film!.frame.fps, 30)
+})
+
+test('words of a file go in the film they were asked for, and no other', async () => {
+  const { bench, host, did, failed } = await studio()
+  const { rev } = await did('open_project', { new: 'a' })
+  const read = host.wordsIn
+  host.wordsIn = async path => {
+    await bench.create('b')
+    return read(path)
+  }
+  assert.equal((await failed('add_media', { base_rev: rev, as: 'words', path: '/a/x.lrc' })).code, 'busy')
+  assert.deepEqual([bench.film!.name, bench.film!.words ?? null], ['b', null])
+  assert.equal((await failed('add_media', { base_rev: (await did('get_project')).rev, as: 'words', path: '/a/x.csv' })).code, 'bad_value')
+})
+
+test('a project is told with the rev it had, whatever is done while it is listened to', async () => {
+  const { bench, did } = await studio()
+  const { rev } = await did('open_project', { new: 'a' })
+  ;(bench as any).loadMedia = async () => { if (bench.film!.segments.length === 0) bench.perform([{ do: 'add', segment: nod as never }], 'add', { by: HAND }) }
+  const told = await did('get_project', { sounds: true })
+  assert.deepEqual([told.rev, told.segments.length, bench.film!.segments.length], [rev, 0, 1])
 })

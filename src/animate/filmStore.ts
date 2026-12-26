@@ -66,6 +66,17 @@ const MEDIA = 'film.media'
 const BEATS = 'film.beats'
 const STEPS_KEPT = 200
 
+/** What was taken back in `mine`, one's changes in order, and can be done again, the next one last: a change made since ends that. */
+export function undoneIn<T extends { back?: unknown, again?: unknown }>(mine: readonly T[]): T[] {
+  const undone: T[] = []
+  for (const made of mine) {
+    if (made.back) undone.push(made)
+    else if (made.again) undone.pop()
+    else undone.length = 0
+  }
+  return undone
+}
+
 export class FilmStore {
   /** Counts the film's states, since it was opened: `opening` tells one time of that from another. */
   rev = 1
@@ -152,9 +163,9 @@ export class FilmStore {
    * took back last, as long as it has changed nothing after that.
    */
   undoOwn(by: By, again = false): string | null {
-    const mine = this.past.filter(made => same(made.by, by) && !this.taken.has(made.rev))
-    const made = again ? mine.findLast(({ again }) => !again) : mine.findLast(({ back }) => back === undefined)
-    if (!made || (again && made.back === undefined)) return null
+    const mine = this.past.filter(made => same(made.by, by))
+    const made = again ? undoneIn(mine).at(-1) : mine.findLast(({ back, rev }) => back === undefined && !this.taken.has(rev))
+    if (!made || this.taken.has(made.rev)) return null
     const since = touchedBetween(made.after, this.film)
     const clash = made.touched.filter(id => id !== MEDIA && since.includes(id))
     if (clash.length > 0) throw new Conflict(this.rev, clash.map(id => this.lastOn(id)))
