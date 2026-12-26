@@ -58,8 +58,8 @@ export function LinesField({ bench, state, film, last, onChoose, onVoices, onTab
               </ul>
             )}
         <div className="pair">
-          <Button wide main={lines.length === 0 && film.figure !== null} busy={busy} disabled={busy} onClick={() => onVoices(true)}>{state.going ? words.goingOn(state.going.at, state.going.of) : words.putFolder}</Button>
-          <Button wide disabled={busy} onClick={() => onVoices(false)}>{words.putFiles}</Button>
+          <Button wide main={lines.length === 0 && film.figure !== null} busy={busy} disabled={busy} onClick={() => onVoices(false)}>{state.going ? words.goingOn(state.going.at, state.going.of) : words.putFiles}</Button>
+          <Button wide disabled={busy} onClick={() => onVoices(true)}>{words.putFolder}</Button>
         </div>
       </Field>
       {lines.length > 0 && (
