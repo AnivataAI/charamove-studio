@@ -12,6 +12,7 @@ import type { Bench } from './bench.ts'
 import type { Step } from './commands.ts'
 import type { Film, Lettering, Part, Row, Segment } from './document.ts'
 import { characterKey } from '../livliv/about.ts'
+import { madeOf } from '../livliv/made.ts'
 import { usual, usuals } from './adding.ts'
 import { aimOf, framingsOf } from './camera.ts'
 import { CAPTION_FADE } from './captions.ts'
@@ -25,7 +26,7 @@ import { nameOfClient } from './agentDesk.ts'
 import { AgentFigure, takeable } from './agentFigure.ts'
 import type { Look } from './agentFigure.ts'
 import type { Asking, Exporting, Managing } from './agentLibrary.ts'
-import { AgentLibrary } from './agentLibrary.ts'
+import { AgentLibrary, madeTold, MARKS } from './agentLibrary.ts'
 import { Looker } from './agentLook.ts'
 import { done, Refused, touchedBetween } from './commands.ts'
 import { endOf, KINDS, laneOf, newId } from './document.ts'
@@ -129,7 +130,11 @@ const REASONS: Record<string, [string, string]> = {
   'livliv-action': ['cannot_do', 'A character of LivLiv’s is for films only: no actions, no lines of dialogue. Use one of the other figures.'],
   'livliv-not-one': ['bad_value', 'This file is not a LivLiv character (.livliv).'],
   'livliv-newer': ['needs_update', 'This character was made for a newer LivLiv player than the studio has.'],
-  'livliv-large': ['bad_value', 'This character’s file is larger than can be taken (256 MB).'],
+  'livliv-large': ['bad_value', 'This character is larger than can be taken: its file (256 MB at most), or its pictures once unpacked.'],
+  'livliv-figure-large': ['cannot_do', 'This character’s pictures are too large for a figure to be made of it. It can still be put in a film as it is.'],
+  'livliv-figure-slow': ['cannot_do', 'Making a figure of this character took more than three minutes and was stopped. Nothing was made. It can still be put in a film as it is.'],
+  'livliv-no-face': ['cannot_do', 'This character’s face is not drawn apart from the rest: no figure can be made of it. It can still be put in a film as it is.'],
+  'livliv-no-figure': ['cannot_do', 'No figure can be made of this character, by how it is put together. It can still be put in a film as it is.'],
   'livliv-broken': ['bad_value', 'This character’s file is damaged: something it names is not in it, or cannot be read.'],
   'figure-lost': ['failed', 'The computer took the graphics away. Try once more, then tell the user.'],
   covered: ['busy', 'The user has something open in the studio. Try again once they have closed it.'],
@@ -139,8 +144,8 @@ const REASONS: Record<string, [string, string]> = {
 const NOT_FOR_CHARACTERS = 'A character of LivLiv’s has no hand gestures, and neither light nor wind.'
 
 /** A tool that changes or takes apart a figure has nothing to do with one of LivLiv's. */
-function refuseCharacter(tool: string, { figure }: Record<string, unknown>): void {
-  if (typeof figure === 'string' && figure.startsWith(characterKey('')) && tool !== 'open_project' && tool !== 'get_figure') throw new NotDone('cannot_do', 'A character of LivLiv’s can only be put in a film (open_project) and read (get_figure): it is not changed, exported or removed by you.')
+function refuseCharacter(tool: string, { figure, action }: Record<string, unknown>): void {
+  if (typeof figure === 'string' && figure.startsWith(characterKey('')) && tool !== 'open_project' && tool !== 'get_figure' && action !== 'convert') throw new NotDone('cannot_do', 'A character of LivLiv’s can only be put in a film (open_project) and read (get_figure): it is not changed, exported or removed by you. manage_figure with convert makes a figure of it that can be changed.')
 }
 
 const isCharacterFile = (args: Record<string, unknown>): args is { path: string } => args.action === 'bring_in' && typeof args.path === 'string' && /\.livliv$/i.test(args.path)
@@ -455,11 +460,12 @@ export class Agent {
         full_body: typeof (playback as { anchors?: { groundY?: unknown } }).anchors?.groundY === 'number',
         gestures: { L: hands.L, R: hands.R, ...(hands.L.length + hands.R.length === 0 ? { how: 'No gesture was drawn for her. Do without; the user can draw some on the website.' } : {}) },
         ...(flat.L.length + flat.R.length > 0 ? { drawn_flat: { ...flat, how: 'These arms have no bones: they are seen as they were drawn, and what is worn on the hand is not.' } } : {}),
+        ...madeTold(playback),
         kinds: Object.fromEntries((Object.keys(KINDS) as Part[]).filter(part => part !== 'gesture').map(part => [part, KINDS[part]])),
         usual: { ...usuals(), caption: { fadeIn: CAPTION_FADE, fadeOut: CAPTION_FADE } },
         ...told,
         ...(isOpen ? { edit: await this.her.told(bones) } : opened ? { open_to_be_changed: { key: opened.key, source_name: opened.name, how: 'This is another figure than the one read here. To change that one, read it by its key.' } } : {}),
-        ...(!isOpen && here.some(figure => figure.key === key) ? { pieces: takeable(playback as Playback), how: 'These can be put on another figure with edit_figure: add, with this figure’s key and the piece’s id.' } : {}),
+        ...(!isOpen && here.some(figure => figure.key === key) ? { pieces: takeable(playback as Playback), how: madeOf(playback) ? 'Its licence keeps these to figures made of the same character: they cannot be put on another.' : 'These can be put on another figure with edit_figure: add, with this figure’s key and the piece’s id.' } : {}),
         ...(isOpen && key === film?.key && film.package !== id ? { in_the_film: film.package } : {}),
       },
     }
@@ -480,7 +486,7 @@ export class Agent {
         faces_drawn: faces,
         kinds: Object.fromEntries((Object.keys(KINDS) as Part[]).filter(part => part !== 'gesture' && part !== 'light').map(part => [part, KINDS[part]])),
         usual: { ...usuals(), caption: { fadeIn: CAPTION_FADE, fadeOut: CAPTION_FADE } },
-        how: 'A character of LivLiv’s, drawn by LivLiv’s own player: for films only, not for actions, and it cannot be changed here. The mark its file asks for is on the picture. Tell the user its author and terms (source_license) before the film is shown to others.',
+        how: `A character of LivLiv’s, drawn by LivLiv’s own player: for films only, not for actions, and it cannot be changed here; manage_figure with convert makes a figure of it that can.${about?.watermark.kind === 'other' ? MARKS.other : ' The mark its file asks for is on the picture.'} Tell the user its author and terms (source_license) before the film is shown to others.`,
       },
     }
   }
@@ -782,7 +788,10 @@ export class Agent {
   private async exportFigure({ dir, piece, layers, ...asked }: Exporting & { piece?: string, layers?: string[], dir?: string }, by: By): Promise<Done> {
     if (dir !== undefined) refuseElsewhere(dir)
     const where = dir ?? await this.host.filmsFolder()
-    if (asked.what === undefined || asked.what === 'layers') return this.her.layersOut({ piece, layers }, where, by)
+    if (asked.what === undefined || asked.what === 'layers') {
+      const done = await this.her.layersOut({ piece, layers }, where, by)
+      return { ...done, data: { ...done.data as object, ...madeTold(this.her.out().out.playback) } }
+    }
     if (piece !== undefined || layers) throw new NotDone('bad_value', `piece and layers go with layers, not with ${asked.what}.`)
     return this.library.export(asked, where, by)
   }

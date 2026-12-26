@@ -5,6 +5,7 @@ import type { Written } from './written.ts'
 import type { Moving } from './backdrops.ts'
 import type { Figure, FilmKept, StudioHost } from '../host.ts'
 import type { Character } from '../livliv/about.ts'
+import type { MadeOf } from '../livliv/made.ts'
 import type { LivLivFile } from '../livliv/read.ts'
 import type { Run } from './figureRun.ts'
 import type { Gestures } from '../looking.ts'
@@ -20,6 +21,8 @@ import type { Film, Media, Part } from './document.ts'
 import { current } from '../host.ts'
 import { gesturesOf } from '../looking.ts'
 import { characterKey, isCharacter } from '../livliv/about.ts'
+import { madeOf } from '../livliv/made.ts'
+import { inTurn } from '../livliv/take.ts'
 import { breathe } from '../breathe.ts'
 import { done } from './commands.ts'
 import { exportFilm } from './exportFilm.ts'
@@ -65,6 +68,8 @@ const tidy = (time: number) => Math.round(time * 1000) / 1000
 /** The figure of a film, loaded. */
 export interface Her {
   package: string
+  /** The character she was made of, when she was. */
+  made: MadeOf | null
   gestures: Gestures
   /** The parts she cannot do at all, as whoever draws her says (Run). */
   without: readonly Part[]
@@ -377,7 +382,7 @@ export class Bench {
     const leave = () => URL.revokeObjectURL(atlasUrl)
     try {
       const run = await make()
-      return { package: id, gestures: gesturesOf(manifest.anime25dPlayback as Playback), without: run.without, run, make, leave }
+      return { package: id, made: madeOf(manifest.anime25dPlayback as Playback), gestures: gesturesOf(manifest.anime25dPlayback as Playback), without: run.without, run, make, leave }
     } catch (error) {
       leave()
       throw error
@@ -389,7 +394,7 @@ export class Bench {
     const { LivLivRun } = await import('../livliv/run.ts')
     const make = (height?: number) => LivLivRun.make(file, height)
     const run = await make()
-    return { package: hash, gestures: { L: [], R: [] }, without: run.without, run, make, leave: () => {} }
+    return { package: hash, made: null, gestures: { L: [], R: [] }, without: run.without, run, make, leave: () => {} }
   }
 
   /** The one read last: it is made ready for the film, and then loaded for it. */
@@ -409,7 +414,7 @@ export class Bench {
   }
 
   /** Takes in the LivLiv character in the file at `path`, once it is seen that it can be read and drawn. */
-  async takeCharacter(path: string): Promise<Character> {
+  takeCharacter = (path: string): Promise<Character> => inTurn(async () => {
     const hash = await this.host.importCharacter(path)
     const known = this.state.characters.find(each => each.hash === hash)
     if (known) return known
@@ -424,7 +429,7 @@ export class Bench {
       await this.host.removeCharacter(hash).catch(() => {})
       throw error
     }
-  }
+  })
 
   /** Takes a character off this computer; refused while a film has it, or had. */
   async removeCharacter(hash: string): Promise<void> {

@@ -1,17 +1,18 @@
 // Nothing open yet: how to open a figure, and what can be done with one.
 
-import { Button, Caps } from './controls'
+import { Button, Caps, Link } from './controls'
 import { copy } from './copy'
 import { TOOLS, toolTips } from './ToolTabs'
 import { Icon } from './Icon'
 
-export function Start({ any, busy, onOpen }: { any: boolean, busy: boolean, onOpen: () => void }) {
+export function Start({ any, busy, onOpen, onConvert }: { any: boolean, busy: boolean, onOpen: () => void, onConvert: () => void }) {
   return (
     <main className="stage empty">
       <div className="start-page">
         <h2>{any ? copy.startPick : copy.startTitle}</h2>
         <p className="hint">{copy.startHow}</p>
         <div><Button main busy={busy} onClick={onOpen}>{copy.openLong}</Button><Caps command="open" /></div>
+        <Link disabled={busy} onClick={onConvert}>{copy.livliv.menu}</Link>
       </div>
     </main>
   )

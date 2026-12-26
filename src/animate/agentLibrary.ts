@@ -14,13 +14,15 @@ import { draftFrom, named } from '../edits.ts'
 import { FIGURE_FRAME_CLIPS } from '@myriad-you/figure-player/workbench'
 import { ALL_FRAMES, sizeOfFrames } from '../frames.ts'
 import { healthOf } from '../health.ts'
+import { characterKey } from '../livliv/about.ts'
+import { alikeIn, faceName, forbidsChanges, madeOf } from '../livliv/made.ts'
 import { gesturesOf } from '../looking.ts'
 import { canvasOf } from '../newPiece.ts'
 import { piecesOf, readVersion } from '../versionRead.ts'
 import { heldOf, loaded, STEP_NAMES } from './agentFigure.ts'
 import { NotDone, refuseElsewhere } from './notDone.ts'
 
-export interface Managing { figure?: string, action: 'rename' | 'put_aside' | 'put_back' | 'use_version' | 'discard' | 'bring_in' | 'read_site', name?: string, version?: string, path?: string, base_rev?: string, label?: string }
+export interface Managing { figure?: string, action: 'rename' | 'put_aside' | 'put_back' | 'use_version' | 'discard' | 'bring_in' | 'convert' | 'read_site', name?: string, version?: string, path?: string, base_rev?: string, label?: string }
 export interface Asking { for: 'remove' | 'save_to_site' | 'use_version' | 'redraw', figure?: string, version?: string, piece?: string, layer?: string, words?: string, base_rev?: string }
 export interface Exporting { what?: 'layers' | 'package' | 'engine' | 'picture', name?: string, pose?: Pose, zip?: boolean, frames?: { groups?: FrameChoice['groups'], width?: number, fps?: number, none?: boolean } }
 
@@ -35,6 +37,34 @@ const HEALTH: Record<string, string> = {
   hidden: 'What lies under these is not drawn: taking off what covers them may show a hole.',
   noTurn: 'No turned pictures of her head were made: it turns less well.',
   noAnchors: 'Her points were not found: some movements are left out.',
+}
+
+const PUT_ON = ' The mark its file asks for is put on films, pictures and frames.'
+export const MARKS = { none: '', livliv: PUT_ON, text: PUT_ON, other: ' It asks for a mark to be shown that the studio cannot draw: the user adds it before anything is published.' }
+
+/** Of a figure made of a character in another format, LivLiv's as a rule: on what terms it is, and what of the character it has not. */
+export function madeTold(playback: object) {
+  const made = madeOf(playback)
+  if (!made) return {}
+  const { format, about, lost } = made
+  return {
+    made_from: {
+      source_format: format,
+      source_name: about.name,
+      source_author: about.author ?? null,
+      source_license: about.license ?? null,
+      terms: `${forbidsChanges(about) ? 'This licence forbids passing on what was changed: the figure is for the user alone.' : 'The licence of the character is that of the figure too: before it is published or passed on, the user checks that it allows changes and passing on.'}${MARKS[about.watermark.kind]}`,
+      ...(format !== 'livliv' ? {} : { lost: {
+        source_faces_only_alike: alikeIn(lost).alike.map(face => faceName(face, 'en')),
+        source_faces_gone: alikeIn(lost).gone.map(face => faceName(face, 'en')),
+        laugh_as_drawn: lost.laugh,
+        switches_fixed: lost.toggles,
+        parts_no_longer_moving_alone: lost.parts,
+        ornaments_no_longer_swaying: lost.chains,
+        also: 'The clothes are one layer with the skin: they cannot be coloured or taken off, but the layer can be drawn over (edit_figure: redraw). She has no hand gestures. A wide turn or tilt of the head may show small marks along the hair and clothes.',
+      } }),
+    },
+  }
 }
 
 export class AgentLibrary {
@@ -73,6 +103,15 @@ export class AgentLibrary {
       await this.her.free(by, true)
       const figure = await does({ do: 'import', path }).catch(error => { throw new NotDone('bad_value', `It could not be brought in (${String(error instanceof Error ? error.message : error).slice(0, 160)}). path must be the whole path of a folder that is a figure’s package.`) })
       return { data: { key: figure!.key, source_name: figure!.name, versions: figure!.versions.length, how: 'Open her with open_figure to change her, or put her in a film with open_project.' } }
+    }
+    if (action === 'convert') {
+      const kept = key?.startsWith(characterKey('')) ? key.slice(characterKey('').length) : null
+      if (kept === null && path === undefined) throw new NotDone('bad_value', 'figure (the key of a LivLiv character, from get_project) or path (its .livliv file) is needed.')
+      if (kept === null) refuseElsewhere(path!)
+      await this.her.free(by, true)
+      const figure = (await does({ do: 'convert', whence: kept === null ? { path: path! } : { hash: kept } }))!
+      const { anime25dPlayback } = await this.host.manifest(figure.versions[0])
+      return { data: { key: figure.key, source_name: figure.name, versions: figure.versions.length, ...madeTold(anime25dPlayback as object), how: 'Tell the user what is lost and the terms. Open her with open_figure to change her, or put her in a film with open_project. The LivLiv character itself is as it was.' } }
     }
     const named = await this.named(key)
     // Waited for before anything is looked at: from here on the user does nothing in between.
@@ -248,7 +287,7 @@ export class AgentLibrary {
       const size = wanted.what === 'engine' && wanted.frames ? sizeOfFrames(FIGURE_FRAME_CLIPS, wanted.frames, canvasOf(manifest.anime25dPlayback as Playback)) : null
       const onDoing = (doing: Doing) => { this.recorded = size && typeof doing === 'object' ? doing.recorded / size.frames : null }
       const path = await writeOut(this.host, { id: version, manifest, playback: manifest.anime25dPlayback as Playback, atlasUrl }, name?.trim() || out.name, dir, wanted, { gone: () => by.signal?.aborted ?? false, onDoing }).catch(error => { throw by.signal?.aborted ? new Error('stopped') : error })
-      return { data: { path, version, ...(size ? { frames: size.frames, frames_mb_about: size.megabytes } : {}), ...(unsaved ? { how: 'This is the version that was saved last: what is unsaved is not in it. save_figure first to have it.' } : {}) } }
+      return { data: { path, version, ...(size ? { frames: size.frames, frames_mb_about: size.megabytes } : {}), ...madeTold(out.playback), ...(unsaved ? { how: 'This is the version that was saved last: what is unsaved is not in it. save_figure first to have it.' } : {}) } }
     } finally {
       this.recorded = null
       URL.revokeObjectURL(atlasUrl)

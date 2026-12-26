@@ -146,7 +146,8 @@ function unlikeAt(a: HTMLCanvasElement, b: HTMLCanvasElement): Changed[] {
 /**
  * `region` of package `id` in each of `helds`; `shaken`: in the first of them, at those moments of a shake. With `bones`
  * a raised arm is where it was drawn, whatever holds it off there: that is where its joints are put. `against`: another
- * package of hers; `otherwise` is then where each picture is not alike with hers, and that is framed.
+ * package of hers; `otherwise` is then where each picture is not alike with hers, and that is framed. Nothing of it is
+ * for keeping: the mark a LivLiv character asks for is on what is exported.
  */
 export async function drawSheet(host: StudioHost, id: string, helds: readonly Held[], names: readonly string[], { region, size, grid = false, bones, shaken, against, framed = [] }: { /** Drawn over her, so that they are seen. */ framed?: readonly Box[],  region: Box, size: number, grid?: boolean, bones?: Marks, shaken?: readonly number[], against?: string }): Promise<{ type: string, data: string, otherwise?: Changed[][] }> {
   const read = await host.manifest(id)

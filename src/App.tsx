@@ -36,11 +36,14 @@ import { AddPanel, PICTURES } from './AddPanel'
 import { BrushOverlay, BrushPanel, RADIUS } from './Brush'
 import { Button, HoldButton, IconButton } from './controls'
 import { isGrey } from './colour'
+import { ConvertSheet } from './ConvertSheet'
 import { copy, language } from './copy'
 import { forgetDrafts, hasDraft, keepDraft, leftDraft, leftOnSite, namedIn, namedInDrafts } from './drafts'
 import { takeOver } from './left'
 import { bodyReferences, carried, draftFrom, groundOf, isHair, isShift, motionFor, named, previewFrom, recordFrom, renamedTo, rowOfLayer, sameDraft, shownLayers, sizedAs, tintOf, withChange, withLayer, withRegions } from './edits'
+import { facesOf, followed } from './faces'
 import { HealthSheet } from './HealthSheet'
+import { readFrom, takeAsFigure } from './livliv/take'
 import { ExportSheet } from './ExportSheet'
 import { useHands } from './figureDesk'
 import { FigureLog } from './figureLog'
@@ -166,10 +169,11 @@ function leftOutOf(outcomes: readonly Outcome[], steps: readonly Step[]): LeftOu
   return outcomes.flatMap((outcome, index) => (outcome.status === 'skipped' ? [{ do: steps[index].op, piece: steps[index].target, why: outcome.reason, step: steps[index] }] : []))
 }
 
-/** What a path dropped on the window is: a package (its folder, manifest or atlas) or a picture to add. */
-function dropKind(path: string): 'package' | 'picture' {
+/** What a path dropped on the window is: a package (its folder, manifest or atlas), a picture to add, or a LivLiv character. */
+function dropKind(path: string): 'package' | 'picture' | 'character' {
   const name = path.split(/[\\/]/).pop()!
   const extension = name.includes('.') ? name.split('.').pop()!.toLowerCase() : ''
+  if (extension === 'livliv') return 'character'
   // The atlas by its own name, as the shell takes it.
   return PICTURES.includes(extension) && name !== 'atlas.png' ? 'picture' : 'package'
 }
@@ -249,6 +253,8 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
   const [compared, setCompared] = useState<readonly [Side, Side] | null>(null)
   /** The figure it is asked whether to remove. */
   const [removing, setRemoving] = useState<Figure | null>(null)
+  /** A LivLiv character is being made a figure of; `path`: its file, where that is known already. */
+  const [converting, setConverting] = useState<{ path: string | null } | null>(null)
   /** The layer an image service is to draw, and what was changed of its piece before. */
   const [painted, setPainted] = useState<{ row: PieceRow, layer: string, was: Change | undefined, tint: ReturnType<typeof tintOf>, /** The layer's own picture; null when it could not be told. */ of: string | null, asked?: { who: string, words: string } } | null>(null)
   /** A picture of another size for a layer, to be put in its place; `from`: the layer its file was written for. */
@@ -266,7 +272,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
   /** How she and that piece's layers looked then, once it was asked. */
   const seenAs = useRef<{ of: object, figure: Uint8Array, redrawn: Record<string, Redrawn> } | null>(null)
   /** Something lies over the workspace: its keys, what is dropped on it and an AI's changes wait. */
-  const over = sheet !== null || compared !== null || painted !== null || fitting !== null || removing !== null || question !== null
+  const over = sheet !== null || compared !== null || painted !== null || fitting !== null || removing !== null || question !== null || converting !== null
   const [painter, setPainter] = useState<ImageChosen | null>(null)
   useEffect(() => { host.imageService().then(setPainter, console.error) }, [host])
   const [site, setSite] = useState<SiteState>({ state: 'none' })
@@ -991,6 +997,11 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
             setFigures(await host.figures())
             return figure
           }
+          case 'convert': {
+            const { figure } = await takeAsFigure(host, await readFrom(host, what.whence), by.signal)
+            setFigures(await host.figures())
+            return figure
+          }
         }
       })
       byAgent(by.name, who => copy.aiDid(who, label))
@@ -1613,9 +1624,10 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
     const kind = path === undefined ? null : dropKind(path)
     const takes = free && !settings && !over && kind !== null
     const picture = kind === 'picture' && opened?.editable
-    setDropping(dropped.kind === 'over' && takes ? (kind === 'package' ? copy.drop : picture ? copy.dropAdd : copy.dropNeedsFigure) : null)
+    setDropping(dropped.kind === 'over' && takes ? (kind === 'package' ? copy.drop : kind === 'character' ? copy.livliv.drop : picture ? copy.dropAdd : copy.dropNeedsFigure) : null)
     if (dropped.kind !== 'drop' || !takes || path === undefined) return
     if (kind === 'package') return void openFrom(path)
+    if (kind === 'character') return setConverting({ path })
     if (picture) void addPicture(path)
     else say(copy.dropNeedsFigure)
   }
@@ -1680,7 +1692,8 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
   const posed = !still && isPosed(held)
   /** Something is painted, put or marked on her: she does not sway, breathe or blink by herself, nor the wind blow, or it would not be where she is seen. */
   const quiet = still || remarking !== null
-  const pose = useMemo(() => ({ ...driverOf(still ? forBones : held), ...(quiet ? { idleSway: false, breathing: false, autoBlink: false, hairWind: false } : {}) }), [still, held, quiet, forBones])
+  const playbackHeld = opened?.base.playback
+  const pose = useMemo(() => ({ ...(still || !playbackHeld ? driverOf(still ? forBones : held) : followed(playbackHeld, driverOf(held, facesOf(playbackHeld)))), ...(quiet ? { idleSway: false, breathing: false, autoBlink: false, hairWind: false } : {}) }), [still, held, playbackHeld, quiet, forBones])
   /** That hand, held still where it is drawn: it waves. */
   const upStill = useMemo(() => (upGesture && opened ? handsOf(opened.base.playback, { gesture: upGesture as Held['gesture'], hand: upSide! }).map(hand => ({ hand, by: NO_REACH })) : NONE_UP), [upGesture, upSide, opened])
   /** Whether the hands up are held still, for a place to be marked or the added piece chosen to be put on them: they wave. Not as she goes through her gestures. */
@@ -1914,6 +1927,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
           hasDraft={unsavedOn}
           busy={!free}
           onOpen={openPackage}
+          onConvert={() => setConverting({ path: null })}
           onShow={figure => { if (figure.site || figure.key !== opened?.figure.key) void openFigure(figure) }}
           onRename={(figure, name) => void rename(figure, name)}
           onAside={(figure, aside) => void setAside(figure, aside)}
@@ -1924,7 +1938,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
       )}
 
       {!opened || !stagePackage
-        ? <Start any={here.length > 0 || (site.state === 'there' && site.shown.figures.length > 0)} busy={!free} onOpen={openPackage} />
+        ? <Start any={here.length > 0 || (site.state === 'there' && site.shown.figures.length > 0)} busy={!free} onOpen={openPackage} onConvert={() => setConverting({ path: null })} />
         : (
             <main className="stage" onContextMenu={event => menuAt(event, free && !comparing ? stageMenu() : [], event.currentTarget)}>
               <FigureStage
@@ -2111,6 +2125,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
                         // The site's has itself to take from, as one opened here has.
                         figures={opened.figure.site ? [...here, opened.figure] : here}
                         figure={opened.figure}
+                        onto={opened.base.playback}
                         onTake={takeFrom}
                         onPicture={pickPicture}
                         onError={fail}
@@ -2266,6 +2281,18 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
           made={async () => ({ id: (await madeNow()).id, draft: latest.current })}
           onError={error => siteError(saidBy(error)) ?? copy.failed(saidBy(error))}
           onClose={() => setCompared(null)}
+        />
+      )}
+      {converting && (
+        <ConvertSheet
+          host={host}
+          path={converting.path}
+          onMade={async () => setFigures(await host.figures())}
+          onOpen={figure => {
+            setConverting(null)
+            void openFigure(figure)
+          }}
+          onClose={() => setConverting(null)}
         />
       )}
       {removing && (

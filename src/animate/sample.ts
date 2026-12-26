@@ -4,9 +4,10 @@
 
 import type { Anime25DDriver } from '@myriad-you/figure-player'
 import type { Film, Part, Segment } from './document.ts'
+import type { Faces } from '../faces.ts'
 import type { Mouth } from './mouthShapes.ts'
 import { ARM_VARIANT_DRIVERS } from '@myriad-you/figure-player/internals'
-import { FIGURE_FRAME_CLIPS } from '@myriad-you/figure-player/workbench'
+import { DRAWN_WHOLE, USUAL } from '../faces.ts'
 import { SLANTED, withinReach } from '../looking.ts'
 import { BREATH, endOf } from './document.ts'
 import { curveAt } from './curve.ts'
@@ -66,8 +67,6 @@ const RESTS: Values = { lidL: 1, lidR: 1 }
 const BOTH_WAYS: ReadonlySet<string> = new Set<keyof Values>(['headYaw', 'headPitch', 'headRoll', 'bodyLean', 'bodyPitch', 'bodyLift', 'gazeX', 'gazeY', 'lipCurve', 'browLift'])
 
 const HANDS_DOWN: Values = Object.fromEntries(Object.values(ARM_VARIANT_DRIVERS).flatMap(side => Object.values(side).map(name => [name, 0])))
-
-const faces = new Map(FIGURE_FRAME_CLIPS.map(({ name, set }) => [name, set as Values]))
 
 function eased(share: number, { ease, curve }: Pick<Segment, 'ease' | 'curve'>): number {
   const x = Math.max(0, Math.min(1, share))
@@ -133,7 +132,7 @@ function active(lane: readonly Segment[], time: number): { segment: Segment, sha
 }
 
 /** What `segment` asks for at `time`, at its fullest. */
-function asks(segment: Segment, time: number): Values {
+function asks(segment: Segment, time: number, faces: Faces): Values {
   const { part, kind, amount } = segment
   if (swings(kind)) {
     const times = segment.repeat ?? 1
@@ -144,10 +143,10 @@ function asks(segment: Segment, time: number): Values {
     const lowest = segment.peak !== undefined ? Math.max(0.15, Math.min(0.85, segment.peak * times / segment.duration)) : NOD_PEAK
     return { headPitch: -amount * Math.sin(Math.PI / 2 * (way < lowest ? way / lowest : (1 - way) / (1 - lowest))) ** 2 }
   }
-  const full = part === 'gaze' ? GAZES[kind] : part === 'face' ? (kind === 'shut' ? { lidL: 0, lidR: 0 } : faces.get(kind)) : POSES[kind]
+  const full = part === 'gaze' ? GAZES[kind] : part === 'face' ? faces[kind] : POSES[kind]
   return Object.fromEntries(Object.entries(full ?? {}).map(([name, value]) => {
     const rest = RESTS[name as keyof Values] ?? 0
-    return [name, rest + ((value as number) - rest) * amount]
+    return [name, rest + ((value as number) - rest) * (DRAWN_WHOLE.has(name) && amount > 0 ? 1 : amount)]
   }))
 }
 
@@ -170,7 +169,7 @@ function lanesOf(film: Film): Lanes {
   const her = sorted.filter(({ row }) => row === 'her')
   const of = (part: Part) => her.filter(each => each.part === part && each.kind !== 'blink' && each.kind !== 'wind')
   const asked = her.filter(({ kind }) => kind === 'blink').map(({ start }) => start)
-  const shut = her.filter(({ kind }) => kind === 'shut')
+  const shut = her.filter(({ kind }) => kind === 'shut' || kind === 'laugh')
   const lanes: Lanes = {
     parts: { head: of('head'), body: of('body'), face: of('face'), gaze: of('gaze'), light: of('light') },
     hands: { L: of('gesture').filter(({ side }) => side !== 'R'), R: of('gesture').filter(({ side }) => side !== 'L') },
@@ -311,26 +310,26 @@ const NOTHING: Lanes = { parts: { head: [], body: [], face: [], gaze: [], light:
 /** Her own slow sway, each `[control, how far, how fast (radians a second), from where]`. */
 const SWAYS = [['headYaw', 0.1, 0.42, 0], ['headYaw', 0.04, 1.13, 0], ['headPitch', 0.07, 0.31, 1.7], ['headRoll', 0.1, 0.23, 0.5], ['bodyLean', 0.14, 0.19, 2.1]] as const
 
-/** What she is set to at `time` of `film`. */
-export function momentOf(film: Film, time: number): Moment {
+/** What she is set to at `time` of `film`. `faces`: hers. */
+export function momentOf(film: Film, time: number, faces: Faces = USUAL): Moment {
   if (film.action?.lines) {
     // What the line does as an action of its own; she is at rest between two. Her breath goes on, or it would jump there.
     const line = lineAt(film, time)
-    const moment = momentOf(line ? partOf(film, line) : { ...film, segments: NONE, action: { clip: 'rest', loop: false } }, line && time < endOf(line) ? Math.round((time - line.start) * 1e6) / 1e6 : 0)
+    const moment = momentOf(line ? partOf(film, line) : { ...film, segments: NONE, action: { clip: 'rest', loop: false } }, line && time < endOf(line) ? Math.round((time - line.start) * 1e6) / 1e6 : 0, faces)
     return { ...moment, driver: { ...moment.driver, breathing: true } }
   }
   const way = wayOf(film)
   time = once(film, time)
   // An action that does not go round begins at rest, whatever is asked for ahead: a game goes from one to another there.
   const lanes = way === 'stays' && time <= 0 ? NOTHING : lanesOf(film)
-  const values: Values = { headYaw: 0, headPitch: 0, headRoll: 0, bodyLean: 0, bodyPitch: 0, bodyLift: 0, gazeX: 0, gazeY: 0, lidL: 1, lidR: 1, eyeSmile: 0, eyeWide: 0, lipCurve: 0, browLift: 0, anger: 0, accentBlush: 0, ...SHUT, ...HANDS_DOWN }
+  const values: Values = { headYaw: 0, headPitch: 0, headRoll: 0, bodyLean: 0, bodyPitch: 0, bodyLift: 0, gazeX: 0, gazeY: 0, lidL: 1, lidR: 1, eyeSmile: 0, eyeWide: 0, lipCurve: 0, browLift: 0, anger: 0, browTilt: 0, browTiltL: 0, browTiltR: 0, accentBlush: 0, eyeSqueeze: 0, maniac: 0, ...SHUT, ...HANDS_DOWN }
   let moved = 0
   for (const part of ['head', 'body', 'face', 'gaze'] as const) {
     const at = time + LEADS[part]
     // Each part by itself, over rest; then what two parts both move is added.
     const own: Values = {}
     for (const { segment, share } of active(lanes.parts[part], at)) {
-      const wanted = asks(segment, at)
+      const wanted = asks(segment, at, faces)
       for (const name of new Set([...Object.keys(own), ...Object.keys(wanted)]) as Set<keyof Values>) {
         const rest = RESTS[name] ?? 0
         const from = own[name] ?? rest
@@ -355,7 +354,7 @@ export function momentOf(film: Film, time: number): Moment {
 
   // What is said shapes the mouth, over what a face would do with it; its corners stay the face's.
   const said = mouthAt(lanes.mouth, time)
-  if (said && (said.shape !== null || lanes.mouth.some(({ on, off }) => time > on - 1 && time < off + 1))) Object.assign(values, said.set)
+  if (said && (said.shape !== null || lanes.mouth.some(({ on, off }) => time > on - 1 && time < off + 1))) Object.assign(values, said.set, { maniac: 0 })
 
   for (const side of ['L', 'R'] as const) {
     const lane = lanes.hands[side]

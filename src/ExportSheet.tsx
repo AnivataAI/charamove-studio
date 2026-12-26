@@ -16,6 +16,8 @@ import { CANCELLED, canvasOf, writeOut } from './exporting'
 import { ALL_FRAMES, CLIP_GROUPS, RATES, sizeOfFrames, WIDTHS } from './frames'
 import { isAtRest } from './looking'
 import { heldSaid } from './names'
+import { CharacterTerms } from './CharacterTerms'
+import { madeOf } from './livliv/made'
 import { Sheet } from './Sheet'
 
 export function ExportSheet({ host, name, target, held, version, dirty, onSave, onExported, onError, onClose }: {
@@ -75,6 +77,7 @@ export function ExportSheet({ host, name, target, held, version, dirty, onSave, 
   }
 
   const much = sizeOfFrames(FIGURE_FRAME_CLIPS, frames, canvasOf(target.playback))
+  const made = madeOf(target.playback)
   const nothing = what === 'engine' && withFrames && frames.groups.length === 0
 
   if (doing !== null) {
@@ -132,6 +135,7 @@ export function ExportSheet({ host, name, target, held, version, dirty, onSave, 
           </>
         )}
       </div>
+      {made && <CharacterTerms about={made.about} whole={made.terms} />}
       {dirty && <p className="note">{copy.exportUnsaved(version)}</p>}
       <div className="actions">
         <Button quiet onClick={onClose}>{copy.cancel}</Button>

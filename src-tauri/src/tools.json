@@ -129,7 +129,7 @@
               "properties": {
                 "as_the_user": { "type": "boolean", "description": "As the user holds her now; what else is given goes over that." },
                 "head": { "enum": ["straight", "turn-left", "turn-right", "pitch-up", "pitch-down", "tilt-left", "tilt-right", "up-left", "up-right", "down-left", "down-right"] },
-                "face": { "enum": ["rest", "smile", "angry", "sad", "surprised", "blush", "shut", "half-shut"] },
+                "face": { "enum": ["rest", "smile", "laugh", "angry", "sad", "surprised", "blush", "shut", "half-shut"] },
                 "gesture": { "enum": ["rest", "wave", "point", "chest", "chin"], "description": "Only those drawn for her; get_figure says which." },
                 "hand": { "enum": ["L", "R", "both"], "description": "Which hand the gesture is made with." },
                 "yaw": { "type": "number", "minimum": -1, "maximum": 1, "description": "Instead of head, how far it is turned: -1 all the way left, 1 right." },
@@ -175,7 +175,7 @@
           "properties": {
             "as_the_user": { "type": "boolean", "description": "As the user holds her now; what else is given goes over that." },
             "head": { "enum": ["straight", "turn-left", "turn-right", "pitch-up", "pitch-down", "tilt-left", "tilt-right", "up-left", "up-right", "down-left", "down-right"] },
-            "face": { "enum": ["rest", "smile", "angry", "sad", "surprised", "blush", "shut", "half-shut"] },
+            "face": { "enum": ["rest", "smile", "laugh", "angry", "sad", "surprised", "blush", "shut", "half-shut"] },
             "gesture": { "enum": ["rest", "wave", "point", "chest", "chin"], "description": "Only those drawn for her; get_figure says which." },
             "hand": { "enum": ["L", "R", "both"], "description": "Which hand the gesture is made with." },
             "yaw": { "type": "number", "minimum": -1, "maximum": 1, "description": "Instead of head, how far it is turned: -1 all the way left, 1 right." },
@@ -225,15 +225,15 @@
     {
       "name": "manage_figure",
       "title": "Rename, put aside, go back",
-      "description": "What is done with figures beside changing one. rename; put_aside (off the list, all kept) and put_back; bring_in (a figure's package from a folder on this computer, as a figure of the user's; or a LivLiv character's .livliv file, for films only); read_site (reads the site's figures again). Of the one that is open, with base_rev: use_version (she is shown as an earlier or later version of hers; all are kept; what is unsaved goes off her, and undo of figure brings it back) and discard (what is unsaved on her, the user's changes too; undo of figure brings it back). Deleting, and what the site has: ask_user.",
+      "description": "What is done with figures beside changing one. rename; put_aside (off the list, all kept) and put_back; bring_in (a figure's package from a folder on this computer, as a figure of the user's; or a LivLiv character's .livliv file, for films only); convert (makes a figure that can be changed, used in actions and exported of a LivLiv character, and tells what is lost and on what terms it is: tell the user); read_site (reads the site's figures again). Of the one that is open, with base_rev: use_version (she is shown as an earlier or later version of hers; all are kept; what is unsaved goes off her, and undo of figure brings it back) and discard (what is unsaved on her, the user's changes too; undo of figure brings it back). Deleting, and what the site has: ask_user.",
       "inputSchema": {
         "type": "object",
         "properties": {
-          "action": { "enum": ["rename", "put_aside", "put_back", "use_version", "discard", "bring_in", "read_site"] },
-          "figure": { "type": "string", "description": "A figure's key, from get_project; the open one when left out." },
+          "action": { "enum": ["rename", "put_aside", "put_back", "use_version", "discard", "bring_in", "convert", "read_site"] },
+          "figure": { "type": "string", "description": "A figure's key, from get_project; the open one when left out. convert: a LivLiv character's." },
           "name": { "type": "string", "maxLength": 64, "description": "rename: what she is called from now on." },
           "version": { "type": "string", "description": "use_version: one of hers, from get_figure." },
-          "path": { "type": "string", "description": "bring_in: the package's folder, or the .livliv file, its whole path." },
+          "path": { "type": "string", "description": "bring_in: the package's folder, or the .livliv file, its whole path. convert: the .livliv file, when it is not one of get_project's." },
           "base_rev": { "type": "string", "description": "use_version, discard: the latest rev of the figure you read." },
           "label": { "type": "string", "maxLength": 80, "description": "What this is, in a few words of the user's language: they see it." }
         },

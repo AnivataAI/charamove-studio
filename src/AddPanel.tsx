@@ -10,17 +10,19 @@ import { nameOf } from './site'
 import { Icon } from './Icon'
 import { pieceRows } from './edits'
 import { current } from './host'
+import { mayGoOn } from './livliv/made'
 import { rowName } from './names'
 import { PieceThumb } from './PieceThumb'
 
 /** The kinds of picture a piece can be made from. */
 export const PICTURES = ['png', 'jpg', 'jpeg', 'webp']
 
-export function AddPanel({ host, figures, figure, onTake, onPicture, onError }: {
+export function AddPanel({ host, figures, figure, onto, onTake, onPicture, onError }: {
   host: StudioHost
   figures: Figure[]
   /** The figure open. */
   figure: Figure
+  onto: Playback
   onTake: (from: Figure, target: string, name: string) => void
   onPicture: () => void
   onError: (error: unknown) => void
@@ -31,7 +33,7 @@ export function AddPanel({ host, figures, figure, onTake, onPicture, onError }: 
       <div className="panel-body">
         <Segments name={copy.addFrom} value={from} choices={[{ value: 'figure', name: copy.fromFigure }, { value: 'picture', name: copy.fromPicture }]} onPick={setFrom} />
         {from === 'figure'
-          ? <TakeFrom host={host} figures={figures} figure={figure} onTake={onTake} onError={onError} />
+          ? <TakeFrom host={host} figures={figures} figure={figure} onto={onto} onTake={onTake} onError={onError} />
           : (
               <div className="field">
                 <Button onClick={onPicture}>{copy.pickPicture}</Button>
@@ -44,7 +46,7 @@ export function AddPanel({ host, figures, figure, onTake, onPicture, onError }: 
 }
 
 /** The pieces of a figure in the library, to take one from. */
-function TakeFrom({ host, figures, figure, onTake, onError }: { host: StudioHost, figures: Figure[], figure: Figure, onTake: (from: Figure, target: string, name: string) => void, onError: (error: unknown) => void }) {
+function TakeFrom({ host, figures, figure, onto, onTake, onError }: { host: StudioHost, figures: Figure[], figure: Figure, onto: Playback, onTake: (from: Figure, target: string, name: string) => void, onError: (error: unknown) => void }) {
   // The others first: a piece is most often wanted from one of them.
   const choices = [...figures.filter(each => each.key !== figure.key), ...figures.filter(each => each.key === figure.key)]
   const [key, setKey] = useState(choices[0]?.key ?? '')
@@ -71,14 +73,15 @@ function TakeFrom({ host, figures, figure, onTake, onError }: { host: StudioHost
   }, [host, id])
 
   const shown = source && source.id === id ? source : null
+  const bound = shown !== null && !mayGoOn(shown.playback, onto)
   return (
     <div className="field">
       <Select name={copy.pickFigure} value={key} onChange={setKey}>
         {choices.map(each => <option key={each.key} value={each.key}>{nameOf(each)}</option>)}
       </Select>
-      {shown && shown.rows.length === 0 && <p className="hint">{copy.nothingToTake}</p>}
+      {bound ? <p className="hint">{copy.livliv.staysOn}</p> : shown?.rows.length === 0 && <p className="hint">{copy.nothingToTake}</p>}
       <div className="strips">
-        {shown?.rows.map(row => (
+        {!bound && shown?.rows.map(row => (
           <button key={row.target} type="button" className="row" onClick={() => from && onTake(from, row.target, rowName(row))}>
             <span className="picture"><PieceThumb playback={shown.playback} atlasUrl={shown.atlasUrl} layers={row.layers} size={28} /></span>
             <span className="name">{rowName(row)}</span>

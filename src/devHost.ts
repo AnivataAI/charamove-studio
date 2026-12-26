@@ -21,6 +21,9 @@ const ROOT = '/@studio-dev-packages'
 /** Pictures the page made here, by hash, for as long as the page is open (nothing is written). */
 const made = new Map<string, Blob>()
 
+/** Figures the page made of LivLiv characters, for as long as it is open. */
+const converted = new Map<string, { manifest: Record<string, unknown>, atlas: string }>()
+
 /** What figures were renamed or taken off the list, for as long as the page is open. */
 const told = new Map<string, Partial<Figure>>()
 
@@ -43,11 +46,21 @@ async function names(): Promise<string[]> {
 }
 
 export const devHost: StudioHost = {
-  figures: async () => (await names()).map((name): Figure => ({ key: name, name, versions: [name], ...told.get(name) })),
+  figures: async () => [...await names(), ...converted.keys()].filter(name => !gone.has(name)).map((name): Figure => ({ key: name, name, versions: [name], ...told.get(name) })),
   importPackage: async () => { throw new Error('opening a package needs the desktop app') },
-  manifest: async id => (await fetch(`${ROOT}/${id}/manifest.json`)).json(),
-  atlasUrl: async id => `${ROOT}/${id}/atlas.png`,
+  importMade: async (name, manifest, atlas) => {
+    const key = [...new Uint8Array(await crypto.subtle.digest('SHA-256', atlas.slice()))].map(byte => byte.toString(16).padStart(2, '0')).join('')
+    converted.set(key, { manifest, atlas: URL.createObjectURL(new Blob([atlas.slice()], { type: 'image/png' })) })
+    told.set(key, { name, ...told.get(key) })
+    return { key, name, versions: [key] }
+  },
+  manifest: async id => structuredClone(converted.get(id)?.manifest) ?? (await fetch(`${ROOT}/${id}/manifest.json`)).json(),
+  atlasUrl: async id => {
+    const there = converted.get(id)
+    return there ? URL.createObjectURL(await (await fetch(there.atlas)).blob()) : `${ROOT}/${id}/atlas.png`
+  },
   editBase: async id => {
+    if (converted.has(id)) return id
     const manifest = await (await fetch(`${ROOT}/${id}/manifest.json`)).json()
     const base = manifest.anime25dPlayback?.editBase
     if (base === undefined) return id

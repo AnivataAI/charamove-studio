@@ -5,7 +5,9 @@ import type { FrameChoice } from './frames.ts'
 import type { StudioHost } from './host.ts'
 import type { Held } from './looking.ts'
 import { FIGURE_FRAME_CLIPS, recordFigureFrames } from '@myriad-you/figure-player/workbench'
+import { clipsFor } from './faces.ts'
 import { clipsOf } from './frames.ts'
+import { signed } from './livliv/sign.ts'
 import { drawStill } from './still.ts'
 
 export const CANCELLED = 'export-cancelled'
@@ -36,7 +38,7 @@ export async function writeOut(host: StudioHost, target: ExportTarget, name: str
   }
   if (wanted.what === 'picture') {
     onDoing('drawing')
-    const png = await drawStill(target.manifest, target.atlasUrl, wanted.held)
+    const png = await signed(target.playback, await drawStill(target.manifest, target.atlasUrl, wanted.held))
     refuseGone()
     return host.exportPicture(dir, name, png)
   }
@@ -62,12 +64,12 @@ async function record(host: StudioHost, { manifest, playback, atlasUrl }: Export
   const rig = Array.isArray(manifest.bones) && Array.isArray(manifest.parts) ? manifest : undefined
   let recorded = 0
   const index = await recordFigureFrames(playback as never, atlasUrl, rig as never, {
-    clips: clipsOf(FIGURE_FRAME_CLIPS, frames),
+    clips: clipsFor(playback, clipsOf(FIGURE_FRAME_CLIPS, frames)),
     fps: Number(frames.fps),
     width: Math.min(Number(frames.width), canvasOf(playback).width),
     onFrame: async (path, png) => {
       refuseGone()
-      await host.writeBundleFrameFile(session, path, png)
+      await host.writeBundleFrameFile(session, path, await signed(playback, png))
       recorded += 1
       onDoing({ recorded })
     },

@@ -193,6 +193,8 @@ impl Images for Store<'_> {
     }
 }
 
+/// The longest side an atlas may have (docs/format.md §1.1).
+const MOST_ATLAS: u32 = 8192;
 /// The most characters a figure's name has.
 const MAX_NAME: usize = 64;
 
@@ -307,12 +309,28 @@ impl Library {
         };
         let manifest_bytes = fs::read(dir.join(MANIFEST)).map_err(|_| format!("no {MANIFEST} in {}", dir.display()))?;
         let atlas = fs::read(dir.join(ATLAS)).map_err(|_| format!("no {ATLAS} in {}", dir.display()))?;
-        let manifest = check_package(&manifest_bytes, &atlas)?;
+        self.take_in(dir.file_name().and_then(|name| name.to_str()).unwrap_or_default(), &manifest_bytes, &atlas)
+    }
+
+    /// Takes in a package the page made (of a LivLiv character, src/livliv/figure.ts) as a figure `name`; the figure it
+    /// already is when it was made before.
+    pub fn import_made(&self, name: &str, manifest: &[u8], atlas: &[u8]) -> Result<Figure, String> {
+        let (width, height) = image::ImageReader::with_format(std::io::Cursor::new(atlas), image::ImageFormat::Png)
+            .into_dimensions()
+            .map_err(|error| error.to_string())?;
+        if width.max(height) > MOST_ATLAS {
+            return Err("livliv-figure-large".into());
+        }
+        let name: String = name.trim().chars().take(MAX_NAME).collect();
+        self.take_in(&name, manifest, atlas)
+    }
+
+    fn take_in(&self, name: &str, manifest_bytes: &[u8], atlas: &[u8]) -> Result<Figure, String> {
+        let manifest = check_package(manifest_bytes, atlas)?;
         // Held from here on: a package found kept is not removed before the figure is there.
         let _held = self.figures.lock().expect("library lock");
-        let id = self.store("packages", &manifest_bytes, &atlas, &manifest)?;
+        let id = self.store("packages", manifest_bytes, atlas, &manifest)?;
         self.keep_base(&manifest)?;
-        let name = dir.file_name().and_then(|name| name.to_str()).map(str::to_owned).unwrap_or_else(|| id[..8].to_owned());
         let mut figures = self.read_figures()?;
         if let Some(found) = figures.figures.iter_mut().find(|figure| figure.versions.contains(&id)) {
             let was_aside = std::mem::take(&mut found.aside);
@@ -322,7 +340,7 @@ impl Library {
             }
             return Ok(found);
         }
-        let name = if is_package_id(&name) { format!("Figure {}", &id[..8]) } else { name };
+        let name = if name.is_empty() || is_package_id(name) { format!("Figure {}", &id[..8]) } else { name.to_owned() };
         let figure = Figure { key: id.clone(), name, versions: vec![id], shown: None, aside: false, site: None };
         figures.figures.push(figure.clone());
         self.write_figures(&figures)?;
@@ -1511,6 +1529,24 @@ pub(crate) mod tests {
         assert_eq!(library.import(&source.join(MANIFEST)).unwrap(), figure);
         assert_eq!(library.import(&source.join(ATLAS)).unwrap(), figure);
         assert_eq!(library.import(&source.join("notes.zip")).unwrap_err(), "not-a-package");
+    }
+
+    #[test]
+    fn a_package_the_page_made_is_taken_in_once_and_can_be_changed() {
+        let home = tempfile::tempdir().unwrap();
+        let source = home.path().join("Mira");
+        package(&source);
+        let (manifest, atlas) = (fs::read(source.join(MANIFEST)).unwrap(), fs::read(source.join(ATLAS)).unwrap());
+        let library = Library::open(home.path().join("library")).unwrap();
+        let figure = library.import_made(&format!(" {} ", "名".repeat(80)), &manifest, &atlas).unwrap();
+        assert_eq!(figure.name, "名".repeat(MAX_NAME));
+        assert_eq!(library.import_made("Again", &manifest, &atlas).unwrap(), figure, "it is the figure it was");
+        assert_eq!(library.figures().unwrap().len(), 1);
+        assert!(library.save(&figure.key, &record(json!([{ "op": "remove", "target": "earwear" }]))).is_ok());
+        for (manifest, atlas) in [(&b"{}"[..], &atlas[..]), (&b"x"[..], &atlas[..]), (&manifest[..], &b"x"[..])] {
+            assert!(library.import_made("Bad", manifest, atlas).is_err());
+        }
+        assert_eq!(library.figures().unwrap().len(), 1);
     }
 
     #[test]

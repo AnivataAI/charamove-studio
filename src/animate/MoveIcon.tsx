@@ -26,6 +26,7 @@ const DRAWN: Record<string, ReactNode> = {
   rise: moved('M19 20V6M15.8 9.2L19 6l3.2 3.2'), sink: moved('M19 6v14M15.8 16.8L19 20l3.2-3.2'),
   sway: <><g transform="translate(3 -2.4) scale(0.75)" strokeWidth="2.4">{BODY}</g><path d="M4 19c4.5 3 11.5 3 16 0M4 19l.3 3.400M4 19l3.4-.3M20 19l-.3 3.400M20 19l-3.4-.3" /></>,
   smile: face(<path d={`M8 14c1.5 3 6.5 3 8 0${EYES}`} />),
+  laugh: face(<path d="M7 10.500c.8-1.500 2.700-1.500 3.500 0M13.500 10.500c.8-1.500 2.700-1.500 3.500 0M8 13.500h8c-.3 5-7.700 5-8 0z" />),
   angry: face(<path d="M7.5 8l3 1.700M16.5 8l-3 1.700M9 11.500v.01M15 11.500v.01M8.5 16.500c1.7-1.7 5.3-1.7 7 0" />),
   sad: face(<path d="M7.5 9.200l2.8-1.400M16.5 9.200l-2.8-1.400M9 11.500v.01M15 11.500v.01M9 16.500c1.3-1.5 4.7-1.5 6 0" />),
   surprised: face(<><path d="M9 9v.01M15 9v.01" /><ellipse cx="12" cy="15" rx="2" ry="2.6" /></>),

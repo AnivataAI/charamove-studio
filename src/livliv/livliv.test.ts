@@ -75,7 +75,7 @@ test('she looks, leans and speaks as the film has it, in the player’s own rang
 })
 
 test('a face that is drawn is there whole, and goes as another comes', () => {
-  assert.deepEqual([...drawnFaces(new Set(['smile', 'shy', 'cry']))], ['smile', 'blush'])
+  assert.deepEqual([...drawnFaces(new Set(['smile', 'shy', 'cry']))], ['smile', 'laugh', 'blush'])
   const film = done({ ...newFilm('a', ''), seconds: 10 }, [add('face', 'smile', 1, 2, 0.4), add('face', 'angry', 3, 2), add('face', 'sad', 7, 1, 0)], 'hand')
   assert.equal(facesAt(film, 0.5, wholeOf).size, 0)
   assert.ok(facesAt(film, 2, wholeOf).get('smile')! < 0.48, 'her eyes stay open')

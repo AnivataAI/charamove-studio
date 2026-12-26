@@ -6,9 +6,10 @@
 import type { Anime25DArmSide, Anime25DDriver, FigureLight, FigureLightPreset } from '@myriad-you/figure-player'
 import type { ArmVariantGesture } from '@myriad-you/figure-player/internals'
 import type { Playback } from './edits'
+import type { Faces } from './faces'
 import { FIGURE_LIGHT_PRESETS } from '@myriad-you/figure-player'
 import { ARM_VARIANT_DRIVERS, ARM_VARIANT_GESTURES } from '@myriad-you/figure-player/internals'
-import { FIGURE_FRAME_CLIPS } from '@myriad-you/figure-player/workbench'
+import { USUAL } from './faces.ts'
 
 /** How the head is turned, each −1…1: right, up, tilted right. */
 export interface Head {
@@ -17,7 +18,7 @@ export interface Head {
   headRoll: number
 }
 
-export const FACES = ['rest', 'smile', 'angry', 'sad', 'surprised', 'blush', 'shut'] as const
+export const FACES = ['rest', 'smile', 'laugh', 'angry', 'sad', 'surprised', 'blush', 'shut'] as const
 export const MOUTHS = ['rest', 'a', 'i', 'u', 'e', 'o'] as const
 /** How far across and how far up a head goes both ways at once: as far from straight as it goes one way (withinReach). */
 export const SLANTED = 0.7
@@ -124,8 +125,6 @@ export function isAtRest(held: Held): boolean {
   return !isPosed(held) && held.face === 'rest' && held.mouth === 'rest' && !held.wind && held.light === 'off'
 }
 
-const clip = (name: string): Partial<Anime25DDriver> => FIGURE_FRAME_CLIPS.find(each => each.name === name)?.set ?? {}
-
 function handsUp({ gesture, hand }: Held): Partial<Anime25DDriver> {
   if (gesture === 'rest') return {}
   return Object.fromEntries((['L', 'R'] as const).filter(side => hand === 'both' || hand === side).map(side => [ARM_VARIANT_DRIVERS[side][gesture], 1]))
@@ -142,15 +141,17 @@ export function lightOf({ light }: Held): FigureLight | null {
   return light === 'off' ? null : light === 'site' ? SITE_LIGHT : FIGURE_LIGHT_PRESETS[light]
 }
 
-/** What the driving is set to for `held`, over how it is made. */
-export function driverOf(held: Held): Partial<Anime25DDriver> {
+/** What the driving is set to for `held`, over how it is made. `faces`: hers (./faces.ts). */
+export function driverOf(held: Held, faces: Faces = USUAL): Partial<Anime25DDriver> {
   return {
     headYaw: held.headYaw,
     headPitch: held.headPitch,
     headRoll: held.headRoll,
-    ...(held.face === 'shut' ? { lidL: 0, lidR: 0, autoBlink: false } : clip(held.face)),
+    ...faces[held.face],
+    ...(held.face === 'shut' ? { autoBlink: false } : {}),
     ...(held.lids === undefined ? {} : { lidL: held.lids, lidR: held.lids, autoBlink: false }),
-    ...(held.mouth === 'rest' ? {} : clip(`mouth-${held.mouth}`)),
+    // A laughing mouth that is a drawing gives way to one that says something.
+    ...(held.mouth === 'rest' ? {} : { ...(faces[held.face]?.maniac ? { maniac: 0 } : {}), ...faces[`mouth-${held.mouth}`] }),
     ...handsUp(held),
     hairWind: held.wind,
   }

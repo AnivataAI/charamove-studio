@@ -9,8 +9,8 @@ import { MOUTH_SHAPES } from './mouthShapes.ts'
 import { beatsIn } from './pulse.ts'
 
 export const FORMAT = 'myriad-animation'
-/** The newest there is. A film is of the first until there is something in it that the first does not know: captions, then shots, then videos, then lines of dialogue, then lettering, then a LivLiv character, then a curve of one's own. */
-export const VERSION = 8
+/** The newest there is. A film is of the first until there is something in it that the first does not know: captions, then shots, then videos, then lines of dialogue, then lettering, then a LivLiv character, then a curve of one's own, then a laugh. */
+export const VERSION = 9
 const FIRST = 1
 const KNOWN_SINCE: Partial<Record<Row, number>> = { caption: 2, camera: 3 }
 /** The version that knows of lines of dialogue. */
@@ -21,8 +21,9 @@ export const LETTERING_SINCE = 6
 export const LIVLIV_SINCE = 7
 /** And that of moves that come by a curve. */
 export const CURVE_SINCE = 8
+const LAUGH_SINCE = 9
 /** The version that knows what is on `row`. */
-export const versionFor = ({ row, kind, curve }: { row: Row, kind?: string, curve?: Curve }): number => (curve ? CURVE_SINCE : kind === 'video' ? 4 : KNOWN_SINCE[row] ?? FIRST)
+export const versionFor = ({ row, kind, curve }: { row: Row, kind?: string, curve?: Curve }): number => (row === 'her' && kind === 'laugh' ? LAUGH_SINCE : curve ? CURVE_SINCE : kind === 'video' ? 4 : KNOWN_SINCE[row] ?? FIRST)
 
 /** The rows of the timeline, top to bottom. */
 export const ROWS = ['camera', 'her', 'mouth', 'caption', 'backdrop', 'sound'] as const
@@ -36,7 +37,7 @@ export type Part = (typeof PARTS)[number]
 export const KINDS = {
   head: ['turn-left', 'turn-right', 'up', 'down', 'up-left', 'up-right', 'down-left', 'down-right', 'tilt-left', 'tilt-right', 'nod', 'shake'],
   body: ['lean-left', 'lean-right', 'forward', 'back', 'rise', 'sink', 'sway'],
-  face: ['smile', 'angry', 'sad', 'surprised', 'blush', 'shut', 'blink'],
+  face: ['smile', 'laugh', 'angry', 'sad', 'surprised', 'blush', 'shut', 'blink'],
   gaze: ['left', 'right', 'up', 'down'],
   gesture: ['wave', 'point', 'chest', 'chin'],
   light: [...LIGHTS.filter(light => light !== 'off'), 'wind'],
