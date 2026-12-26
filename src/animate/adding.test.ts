@@ -1,7 +1,7 @@
 import type { Film, Part, Segment } from './document.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { addedAt, usual } from './adding.ts'
+import { actionAt, addedAt, lengthFor, usual } from './adding.ts'
 import { KINDS, newFilm } from './document.ts'
 import { momentOf, SWING_LEADS, swings } from './sample.ts'
 
@@ -57,4 +57,55 @@ test('one that begins just after does not hide it either', () => {
   assert.ok(Math.abs(value(smiled.film, 'eyeSmile', smiled.seen) - value(alone.film, 'eyeSmile', alone.seen)) < 0.1)
   const raised = put(begun('gesture', 'chest', 5.2, 'L'), 'gesture', 'wave', 5)
   assert.equal(value(raised.film, 'handWaveL', raised.seen), 1)
+})
+
+test('one is put after another of its kind that someone put there, and the film gets longer for it', () => {
+  const film: Film = { ...empty, seconds: 3.4, action: { clip: 'a', loop: true } }
+  const first = put(film, 'head', 'up', 0)
+  const second = addedAt(first.film, usual('head', 'down', 0), first.seen)
+  assert.deepEqual([second.start, second.seconds], [1.6, 3.4])
+  const third = addedAt({ ...first.film, segments: [...first.film.segments, { ...first.film.segments[0], id: 's2', start: 1.6 }] }, usual('head', 'down', 0), second.seen)
+  assert.deepEqual([third.start, third.seconds], [3.2, 6.8])
+  // Another part goes on beside it.
+  assert.ok(addedAt(first.film, usual('body', 'forward', 0), first.seen).start < 0.5)
+  // What was made by itself is gone over, and no film gets longer than what is heard in it.
+  const auto = { ...first.film, segments: first.film.segments.map(segment => ({ ...segment, source: 'auto' as const })) }
+  assert.ok(addedAt(auto, usual('head', 'down', 0), first.seen).start < 0.5)
+  const sound: Segment = { id: 'v', row: 'sound', kind: 'voice', media: 'm', start: 0, duration: 1.7, amount: 1, source: 'hand' }
+  assert.equal(addedAt({ ...empty, seconds: 1.7, segments: [...first.film.segments, sound] }, usual('head', 'down', 0), 0.4).seconds, 1.7)
+})
+
+test('nor does one made by itself that begins right after that hide it', () => {
+  const head = (id: string, kind: string, start: number, source: Segment['source']): Segment => ({ id, row: 'her', part: 'head', kind, start, duration: 2, amount: 1, source })
+  const film = { ...empty, segments: [head('o', 'up', 0, 'hand'), head('x', 'turn-left', 2.1, 'auto')] }
+  const { film: after, seen } = put(film, 'head', 'turn-right', 1)
+  assert.ok((momentOf(after, seen).driver as Record<string, number>).headYaw > 0.35)
+})
+
+test('a loop gets longer by whole pictures too', () => {
+  const film: Film = { ...empty, frame: { ...empty.frame, fps: 24 }, seconds: 17, action: { clip: 'a', loop: true } }
+  assert.equal(lengthFor(film, 18), 17)
+  assert.equal(lengthFor({ ...film, frame: { ...empty.frame, fps: 30 } }, 18), 20.4)
+})
+
+test('an action of the user’s own is put in a film once through', () => {
+  const own = (segments: Partial<Segment>[]): Film => ({ ...empty, seconds: 3.4, action: { clip: 'a', loop: true }, segments: segments.map((each, index) => ({ id: `s${index}`, row: 'her', part: 'head', kind: 'up', start: 0, duration: 1, amount: 1, source: 'hand', ...each }) as Segment) })
+  const action = own([{ kind: 'left', then: 'hold' }, { start: 2, duration: 5 }, { row: 'mouth', part: undefined, kind: 'a', start: 1, duration: 0.2 }, { start: 3.38 }])
+  const first = actionAt({ ...empty, seconds: 5 }, action, 2)
+  assert.deepEqual([first.start, first.seconds], [2, 5.4])
+  assert.deepEqual(first.segments.map(({ start, duration, then }) => [start, Math.round(duration * 1000) / 1000, then]), [[2, 2, undefined], [4, 1.4, undefined], [3, 0.2, undefined]])
+  // Put there again, it comes after itself; what is said there already stays.
+  const film = { ...empty, segments: first.segments.map((each, index) => ({ ...each, id: `t${index}`, source: 'hand' }) as Segment) }
+  assert.equal(actionAt(film, action, 2.5).start, 5.4)
+  const said = { ...empty, segments: [{ id: 'm', row: 'mouth', kind: 'o', start: 0, duration: 9, amount: 1, source: 'auto' } as Segment] }
+  assert.equal(actionAt(said, action, 1).segments.length, 2)
+  // Nothing of it lies beyond the end, and what is made by itself in the midst of it gives way.
+  const heard = { ...said, seconds: 10, segments: [{ id: 'v', row: 'sound', kind: 'voice', media: 'm', start: 0, duration: 10, amount: 1, source: 'hand' } as Segment] }
+  const late = actionAt(heard, action, 9)
+  assert.ok(late.segments.length > 0 && late.segments.every(({ start, duration }) => start + duration <= 10.0005))
+  const auto = (id: string, start: number, more: Partial<Segment> = {}) => ({ id, row: 'her', part: 'head', kind: 'down', start, duration: 1, amount: 1, source: 'auto', ...more }) as Segment
+  assert.deepEqual(actionAt({ ...empty, segments: [auto('a', 1), auto('b', 3), auto('c', 5), auto('d', 3, { part: 'body', kind: 'left' })] }, action, 2).steps, [
+    { do: 'remove', id: 'b' },
+    { do: 'change', id: 'c', set: { start: 5.4, duration: 0.6 }, beside: true },
+  ].map(step => ('set' in step ? { ...step, set: { start: 5.4, duration: 6 - 5.4 } } : step)))
 })

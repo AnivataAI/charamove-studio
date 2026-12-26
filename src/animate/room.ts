@@ -10,8 +10,9 @@ export function roomFor(film: Pick<Film, 'segments' | 'media'>, segment: Segment
   if (segment.row === 'her') return []
   const lane = laneOf(segment)
   const steps: Step[] = []
+  const least = STANDS[segment.row] === undefined ? HAIR : TOUCH
   for (const other of film.segments) {
-    if (other.id === segment.id || laneOf(other) !== lane || other.start >= endOf(segment) - 0.0005 || endOf(other) <= segment.start + 0.0005) continue
+    if (other.id === segment.id || laneOf(other) !== lane || other.start >= endOf(segment) - least || endOf(other) <= segment.start + least) continue
     const before = segment.start - other.start
     const after = endOf(other) - endOf(segment)
     if (before >= SHORTEST && before >= after) {
@@ -27,6 +28,93 @@ export function roomFor(film: Pick<Film, 'segments' | 'media'>, segment: Segment
 
 /** Cut short by another, a segment is no more its maker's choice than it was: its lock stays as it is. */
 const kept = ({ locked }: Segment) => ({ locked: locked ?? false })
+
+/** On these rows none gives way to one that is dragged over it: what is said there would be lost. How much (s) of one is left at least when its neighbour is made longer. */
+const STANDS: Partial<Record<Segment['row'], number>> = { mouth: SHORTEST, caption: 0.3 }
+/** So near (s) two only touch. */
+const HAIR = 0.0005
+
+/** Two of these that lie on each other by no more than this (s) only touch: times are kept to a thousandth, each on its own. */
+const TOUCH = 0.002
+
+type Span = [number, number]
+/** `spans` with those in one that touch, or lie on each other by more than `least`, in order. */
+function joined(spans: Span[], least: number): Span[] {
+  const found: Span[] = []
+  for (const [from, to] of spans.sort((a, b) => a[0] - b[0])) {
+    const last = found.at(-1)
+    if (last && from < last[1] - least) last[1] = Math.max(last[1], to)
+    else found.push([from, to])
+  }
+  return found
+}
+
+/** By how much (s) `ids` cannot be moved together, from and to, in order: one of them would lie on one that stands. */
+export function barred({ segments }: Pick<Film, 'segments'>, ids: ReadonlySet<string>): readonly [number, number][] {
+  const all: Span[] = []
+  /** Between where one is moved over the other. */
+  const between = (own: Span, other: Span) => {
+    const [from, to] = [other[0] - own[1], other[1] - own[0]]
+    // Two that only touch are kept from each other from where they are now.
+    all.push([from < 0 && from >= -TOUCH ? 0 : from, to > 0 && to <= TOUCH ? 0 : to])
+  }
+  for (const row of Object.keys(STANDS)) {
+    const [own, others]: [Span[], Span[]] = [[], []]
+    for (const segment of segments) if (segment.row === row) (ids.has(segment.id) ? own : others).push([segment.start, endOf(segment)])
+    if (own.length === 0) continue
+    // Two that lie on each other already are not kept apart.
+    const on = (a: Span, b: Span) => a[0] < b[1] - TOUCH && b[0] < a[1] - TOUCH
+    own.sort((a, b) => a[0] - b[0])
+    /** Until when the first ones of them go on. */
+    const ends: number[] = []
+    for (const [, to] of own) ends.push(Math.max(to, ends.at(-1) ?? 0))
+    const free: Span[] = []
+    for (const other of others) {
+      let [begun, last] = [0, own.length]
+      while (begun < last) {
+        const middle = (begun + last) >> 1
+        if (own[middle][0] < other[1] - TOUCH) begun = middle + 1
+        else last = middle
+      }
+      if (begun === 0 || ends[begun - 1] <= other[0] + TOUCH) free.push(other)
+      else for (const each of own) if (!on(each, other)) between(each, other)
+    }
+    // Many in a row are as one: what nothing fits between.
+    const rows = (spans: Span[]) => joined(spans.map(([from, to]): Span => [from, to]), -HAIR)
+    for (const each of rows(own)) for (const other of rows(free)) between(each, other)
+  }
+  return joined(all, HAIR)
+}
+
+/** How far `ids` go when they are moved `by` seconds: as near to it as there is room for them. */
+export function shiftOf({ segments, seconds }: Pick<Film, 'segments' | 'seconds'>, ids: ReadonlySet<string>, bars: readonly [number, number][], by: number): number {
+  const starts = segments.filter(({ id }) => ids.has(id)).map(({ start }) => start)
+  const [least, most] = [0 - Math.min(...starts), Math.max(0, seconds - SHORTEST - Math.max(...starts))]
+  const wanted = Math.max(least, Math.min(most, by))
+  const bar = bars.find(([from, to]) => wanted > from + HAIR && wanted < to - HAIR)
+  if (!bar) return wanted
+  return bar.filter(edge => edge >= least && edge <= most).sort((a, b) => Math.abs(a - wanted) - Math.abs(b - wanted))[0] ?? 0
+}
+
+/** Between when `segment` can be made to begin and to end: its neighbours get shorter for it, and are not covered. */
+export function reachOf({ segments }: Pick<Film, 'segments'>, segment: Segment): [number, number] {
+  const least = STANDS[segment.row]
+  if (least === undefined) return [0, Infinity]
+  const others = segments.filter(({ row, id }) => row === segment.row && id !== segment.id)
+  const left = ({ duration }: Segment) => Math.min(least + 0.001, duration)
+  return [
+    Math.max(0, ...others.filter(({ start }) => start < segment.start).map(other => other.start + left(other))),
+    Math.min(Infinity, ...others.filter(other => endOf(other) > endOf(segment)).map(other => endOf(other) - left(other))),
+  ]
+}
+
+/** `change` of when `was` is, as it can be among the others. */
+export function fitted<T extends Partial<Segment>>(film: Pick<Film, 'segments' | 'seconds'>, was: Segment, change: T): T {
+  if (STANDS[was.row] === undefined) return change
+  const ids = new Set([was.id])
+  const start = change.start === undefined ? was.start : was.start + shiftOf(film, ids, barred(film, ids), change.start - was.start)
+  return { ...change, ...(change.start === undefined ? {} : { start }), ...(change.duration === undefined ? {} : { duration: Math.max(SHORTEST, Math.min(change.duration, reachOf(film, { ...was, start })[1] - start)) }) }
+}
 
 /** Where a moved time may catch: the nearest of `marks` within `reach` of `at`, or null. */
 export function caught(at: number, marks: readonly number[], reach: number): number | null {

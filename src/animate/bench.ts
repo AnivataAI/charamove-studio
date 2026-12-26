@@ -39,6 +39,7 @@ import { captionsAmong, captionsOf } from './captions.ts'
 import { mouthByTimes } from './mouth.ts'
 import { pulseOf, withMusic, type BeatFix } from './pulse.ts'
 import { roomFor } from './room.ts'
+import { actionAt } from './adding.ts'
 import { Backdrops } from './backdrops.ts'
 import { Video } from './video.ts'
 import { calmed, framingsOf, shotsOf } from './camera.ts'
@@ -126,8 +127,8 @@ export class Bench {
   readonly hearing = new Hearing()
   /** Where the film is looked at, seconds. */
   time = 0
-  /** The segment the user has chosen. */
-  chosen: string | null = null
+  /** The segment the user has chosen, or those. */
+  chosen: string | readonly string[] | null = null
   private readonly told = new Set<() => void>()
   private readonly moved = new Set<() => void>()
   private unwatch: (() => void) | null = null
@@ -865,6 +866,21 @@ export class Bench {
     const all = (await this.list()).filter(({ id, action, lines }) => action && !lines && id !== film?.id)
     const read = await Promise.all(all.map(({ id }) => this.host.readFilm(id).then(readFilm).catch(() => null)))
     return all.filter((_, index) => read[index]?.lost === 0 && read[index]!.film.figure?.key === film?.figure?.key)
+  }
+
+  /** Puts the user's own action `id`, one of `others`, in the film where it is looked at; gives its segments there. */
+  async putAction(id: string): Promise<string[]> {
+    const { film } = this
+    const read = readFilm(await this.host.readFilm(id))
+    if (!film || this.film?.id !== film.id) throw new Error('the film was closed')
+    if (!read?.film.action || read.lost > 0 || read.film.figure?.key !== film.figure?.key) throw new Error('not-a-film')
+    // It may have been changed meanwhile.
+    const now = this.film
+    const { segments, start, seconds, steps } = actionAt(now, read.film, this.time)
+    const had = new Set(now.segments.map(({ id }) => id))
+    this.perform([...(seconds > now.seconds ? [{ do: 'film' as const, set: { seconds } }] : []), ...steps, ...segments.map(segment => ({ do: 'add' as const, segment }))], 'add')
+    if (!this.state.playing) this.seek(start)
+    return this.film.segments.flatMap(({ id }) => (had.has(id) ? [] : id))
   }
 
   /** The actions that `film` names to go with it, with her seen as she is in it. One that is gone, is of another figure or cannot be read whole is an error. */

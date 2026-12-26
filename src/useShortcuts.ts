@@ -20,9 +20,9 @@ function isOwn(event: KeyboardEvent, command: Command): boolean {
     if (type === 'color') return command === 'done'
     // A list: its own arrows, letters and Return; no undo of its own.
     if (field instanceof HTMLSelectElement) return isPlain(command)
-    // Typing: its own letters and its own undo; Return only in a box of several lines.
+    // Typing: its own letters, its own undo and all of what is typed; Return only in a box of several lines.
     if (command === 'done') return field instanceof HTMLTextAreaElement
-    return isPlain(command) || command === 'undo' || command === 'redo'
+    return isPlain(command) || command === 'undo' || command === 'redo' || command === 'all'
   }
   const button = target?.closest('button')
   // Space presses a button only where the keyboard came to it: one that was clicked still has the focus on Windows.

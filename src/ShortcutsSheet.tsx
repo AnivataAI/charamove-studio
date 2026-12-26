@@ -27,10 +27,10 @@ const right = (): [string, Line[]][] => [
 const animatings = (): [string, Line[]][][] => [
   [
     [copy.keysFile, [[copy.exportShort, 'export']]],
-    [copy.keysChange, [[copy.undo, 'undo'], [copy.redo, 'redo'], [words.remove, 'remove'], [words.split, 'split'], [copy.remarks, 'remark'], [copy.keyLeave, 'leave']]],
+    [copy.keysChange, [[copy.undo, 'undo'], [copy.redo, 'redo'], [words.remove, 'remove'], [words.split, 'split'], [words.pickAll, 'all'], [copy.remarks, 'remark'], [copy.keyLeave, 'leave']]],
   ],
   [
-    [words.timeline, [[`${words.play} / ${words.pause}`, 'play'], [words.keyStep, ['←', '→']], [words.keyStepFar, [mac ? '⇧' : 'Shift', '←', '→']], [words.zoomIn, [mac ? '⌘' : 'Ctrl', copy.scroll]]]],
+    [words.timeline, [[`${words.play} / ${words.pause}`, 'play'], [words.keyStep, ['←', '→']], [words.keyStepFar, [mac ? '⇧' : 'Shift', '←', '→']], [words.zoomIn, [mac ? '⌘' : 'Ctrl', copy.scroll]], [words.pickSome, [words.dragEmpty]], [words.pickMore, ['Shift', words.click]], [words.pan, [words.dragRight]]]],
     [copy.keysPanels, [[copy.keyTabs, ['1', '…', '5']], [copy.foldLeft, 'left'], [copy.foldRight, 'right'], [copy.keyBoth, 'both'], [copy.settings, 'settings']]],
   ],
 ]

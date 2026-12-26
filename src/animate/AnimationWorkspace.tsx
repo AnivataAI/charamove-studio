@@ -47,7 +47,8 @@ import { perMinute, pulseOf } from './pulse'
 import { BLANK, IDLE } from './readyActions'
 import { shotAt } from './camera'
 import { kindsOf } from './CameraPanel'
-import { around, shotHere } from './shots'
+import { barred, shiftOf } from './room'
+import { around, shifted, shotHere, without } from './shots'
 import { Timeline } from './Timeline'
 import { asWanted } from './written'
 import './animate.css'
@@ -87,7 +88,9 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
   onShow: () => void
 }) {
   const [messages, setMessages] = useState<Message[]>([])
-  const [chosen, setChosen] = useState<string | null>(null)
+  /** The segments that are chosen, by id. */
+  const [picks, setPicks] = useState<readonly string[]>([])
+  const setChosen = useCallback((id: string | null) => setPicks(id === null ? [] : [id]), [])
   /** Places are marked for an AI to change, and which of them is chosen. */
   const [marking, setMarking] = useState(false)
   const [marked, setMarked] = useState<number | null>(null)
@@ -143,7 +146,6 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
     figureDesk.filmed = () => bench.packages
     return () => { figureDesk.filmed = () => [] }
   }, [figureDesk, bench])
-  useEffect(() => { bench.chosen = chosen }, [bench, chosen])
   useEffect(() => {
     const letGo = () => bench.hold(false)
     window.addEventListener('pointerup', letGo)
@@ -158,7 +160,16 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
   useEffect(() => { setChosen(null); setAsking(false) }, [film?.id])
   useEffect(() => { if (state.missing.length > 0) setMessages([{ text: words.missing, bad: true }]) }, [state.missing.length])
 
-  const segment = film?.segments.find(({ id }) => id === chosen) ?? null
+  /** Those that are still there. */
+  const picked = useMemo(() => {
+    const ids = new Set(picks)
+    return new Set(ids.size === 0 ? [] : film?.segments.flatMap(({ id }) => (ids.has(id) ? [id] : [])))
+  }, [picks, film?.segments])
+  const many = picked.size > 1 ? picked.size : 0
+  /** What is in the way of those that are moved with the arrow keys, from where they were when the key went down. */
+  const nudged = useRef<{ from: Film, key: string, bars: ReturnType<typeof barred> } | null>(null)
+  const segment = picked.size === 1 ? film!.segments.find(({ id }) => picked.has(id))! : null
+  useEffect(() => { bench.chosen = many ? [...picked] : segment?.id ?? null }, [bench, picked])
   const act = (change: () => unknown) => {
     try {
       change()
@@ -410,6 +421,10 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
     act(() => bench.perform(isLineOf(segment) ? withoutLine(film!, segment) : [{ do: 'remove', id: segment.id }, ...around(film!, segment, null)], 'remove'))
     setChosen(null)
   }
+  const dropAll = () => {
+    act(() => bench.perform(without(film!, picked), 'remove'))
+    setChosen(null)
+  }
   const canSplit = (segment: Segment) => !isLineOf(segment) && bench.time > segment.start + SHORTEST && bench.time < endOf(segment) - SHORTEST
   const split = (segment: Segment) => { if (canSplit(segment)) act(() => bench.perform([{ do: 'split', id: segment.id, at: bench.time }], 'split')) }
   const play = () => { if (state.playing) bench.pause(); else bench.play().catch(fail) }
@@ -433,21 +448,26 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
         return void bench.write().catch(fail), true
       case 'export': if (canExport) setAsking(true); return true
       case 'remark': return working ? (mark(!marking), true) : false
-      case 'leave': return marking ? (mark(false), true) : segment ? (setChosen(null), true) : false
-      case 'remove': return segment ? (drop(segment), true) : false
+      case 'leave': return marking ? (mark(false), true) : picked.size > 0 ? (setChosen(null), true) : false
+      case 'remove': return many ? (dropAll(), true) : segment ? (drop(segment), true) : false
+      case 'all': return setPicks(film.segments.filter(each => !isLineOf(each)).map(({ id }) => id)), true
       case 'split':
         return segment && canSplit(segment) ? (split(segment), true) : false
       case 'nudge': {
         const by = nudgeOf(press)
         if (!by || by[0] === 0) return false
-        // A frame at a time, ten with Shift: the segment chosen, or else the time.
+        // A frame at a time, ten with Shift: what is chosen, or else the time.
         const step = by[0] / film.frame.fps
-        if (!segment || isLineOf(segment)) return bench.seek(Math.round((bench.time + step) * film.frame.fps) / film.frame.fps), true
-        const start = Math.max(0, segment.start + step)
-        const key = `nudge ${segment.id}`
+        if (picked.size === 0 || isLineOf(segment)) return bench.seek(Math.round((bench.time + step) * film.frame.fps) / film.frame.fps), true
+        const key = `nudge ${[...picked].join()}`
         const from = bench.from(key)
-        const was = from.segments.find(({ id }) => id === segment.id) ?? segment
-        return act(() => bench.perform([{ do: 'change', id: segment.id, set: { start } }, ...around(from, was, { ...was, start })], 'move', { key })), true
+        // What is in their way stays the same while the key is held.
+        if (nudged.current?.from !== from || nudged.current.key !== key) nudged.current = { from, key, bars: barred(from, picked) }
+        const held = nudged.current
+        // As far as they went since then, and a step more.
+        const one = film.segments.find(({ id }) => picked.has(id))!
+        const gone = one.start - (from.segments.find(({ id }) => id === one.id) ?? one).start
+        return act(() => bench.perform(shifted(from, picked, shiftOf(from, picked, held.bars, gone + step)), 'move', { key })), true
       }
       default: return false
     }
@@ -458,6 +478,14 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
     if (!film) return []
     if ('segment' in on) {
       const { segment } = on
+      if (many && picked.has(segment.id)) {
+        const own = film.segments.filter(({ id, source, row }) => picked.has(id) && source === 'auto' && !film.action && ['camera', 'her', 'mouth', 'caption'].includes(row))
+        const lock = own.some(({ locked }) => !locked)
+        return [
+          own.length > 0 && { name: lock ? words.lock : words.unlock, run: () => act(() => bench.perform(own.map(({ id }) => ({ do: 'change' as const, id, set: { locked: lock } })), 'lock')) },
+          { name: words.remove, command: 'remove', run: dropAll },
+        ]
+      }
       const locked = segment.source !== 'auto' || segment.locked
       return [
         { name: words.toBegin, run: () => bench.seek(segment.start) },
@@ -542,7 +570,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
   /** With her there, a voice comes next. */
   const offered = working && state.her && film.segments.length === 0 && !film.words && (!film.action || film.action.lines)
   /** The actions are listed and none is open: one is begun at the right. */
-  const beginning = panels.left && kind === 'action' && (!film || kindOf(film) !== 'action') && !segment
+  const beginning = panels.left && kind === 'action' && (!film || kindOf(film) !== 'action') && picked.size === 0
   const listed = (kind: Kind) => {
     setKind(kind)
     setWanted(null)
@@ -614,15 +642,15 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
           ))}
         </div>
       )}
-      {panels.right && film && <Inspector bench={bench} state={state} film={film} chosen={segment} beginning={beginning} keyed={keyed} ready={ready} source={last => <Source key={film.id} last={last} host={host} bench={bench} state={state} film={film} known={known} characters={characters} taking={taking} onPut={role => void put(role)} onFigure={figure => void setFigure(figure)} onDraft={settings => void draft(settings)} onFit={() => void (film.action?.lines ? fitText() : fit())} onChoose={setChosen} onVoices={folder => void putVoices(folder)} onTable={takeTable} onError={troubled} />} onChoose={setChosen} onCaptions={() => void caption()} onAddCaption={addCaption} onShots={() => void shoot()} onFitLine={id => void fitText([id])} onError={fail} />}
+      {panels.right && film && <Inspector bench={bench} state={state} film={film} chosen={segment} many={many} onPick={setPicks} onDrop={dropAll} beginning={beginning} keyed={keyed} ready={ready} source={last => <Source key={film.id} last={last} host={host} bench={bench} state={state} film={film} known={known} characters={characters} taking={taking} onPut={role => void put(role)} onFigure={figure => void setFigure(figure)} onDraft={settings => void draft(settings)} onFit={() => void (film.action?.lines ? fitText() : fit())} onChoose={setChosen} onVoices={folder => void putVoices(folder)} onTable={takeTable} onError={troubled} />} onChoose={setChosen} onCaptions={() => void caption()} onAddCaption={addCaption} onShots={() => void shoot()} onFitLine={id => void fitText([id])} onError={fail} />}
       {panels.right && !film && <aside className="panel film-panel" aria-label={beginning ? words.panel : undefined}>{beginning && <div className="panel-body">{ready}</div>}</aside>}
       {film && (
         <Timeline
           bench={bench}
           state={state}
           film={film}
-          chosen={chosen}
-          onChoose={setChosen}
+          picked={picked}
+          onPick={setPicks}
           onError={fail}
           marking={marking}
           onMark={() => mark(!marking)}

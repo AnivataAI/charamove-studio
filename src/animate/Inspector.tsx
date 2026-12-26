@@ -4,6 +4,7 @@
 import type { ReactNode } from 'react'
 import type { IconName } from '../Icon'
 import type { Bench, BenchState } from './bench'
+import type { FilmKept } from '../host'
 import type { Step } from './commands'
 import type { BeatFix } from './pulse'
 import type { Ease, Film, Part, Segment, Side } from './document'
@@ -29,6 +30,7 @@ import { loops } from './loop'
 import { BEAT_FIXES, mendable, perMinute, usualGap } from './pulse'
 import { ARM_TIME, fadesOf, swings } from './sample'
 import { Seconds } from './Seconds'
+import { fitted } from './room'
 import { around } from './shots'
 
 export const PART_ICONS: Record<Part, IconName> = { head: 'head', body: 'body', face: 'face', gaze: 'gaze', gesture: 'hand', light: 'light' }
@@ -44,11 +46,13 @@ const TAB_ICONS: Record<Tab, IconName> = { ready: 'ready', source: 'source', mov
 /** The keys of the tabs, from the first on. */
 const TAB_KEYS = ['pick', 'brush', 'add', 'joint', 'fifth'] as const
 
-export function Inspector({ bench, state, film, chosen, beginning, keyed, ready, source, onChoose, onCaptions, onAddCaption, onShots, onFitLine, onError }: {
+export function Inspector({ bench, state, film, chosen, many, beginning, keyed, ready, source, onChoose, onPick, onDrop, onCaptions, onAddCaption, onShots, onFitLine, onError }: {
   bench: Bench
   state: BenchState
   film: Film
   chosen: Segment | null
+  /** So many are chosen together, 0 when one or none is. */
+  many: number
   /** Actions are listed and none is open: there are only the ready ones to begin from. */
   beginning: boolean
   /** The keys are the workspace's: nothing lies over it. */
@@ -57,6 +61,9 @@ export function Inspector({ bench, state, film, chosen, beginning, keyed, ready,
   /** What the film is made of; `last` is the line of dialogue that was looked at last. */
   source: (last: string | null) => ReactNode
   onChoose: (id: string | null) => void
+  onPick: (ids: readonly string[]) => void
+  /** Takes out those that are chosen together. */
+  onDrop: () => void
   /** Has the captions made by the words and the voice. */
   onCaptions: () => void
   onAddCaption: () => void
@@ -85,11 +92,19 @@ export function Inspector({ bench, state, film, chosen, beginning, keyed, ready,
     if (document.querySelector('dialog[open]')) return false
     const to = tabs[TAB_KEYS.findIndex(key => key === what)]
     return to !== undefined && (setTab(to), true)
-  }, keyed && chosen === null && !beginning)
+  }, keyed && chosen === null && many === 0 && !beginning)
   return (
-    <aside className="panel film-panel" aria-label={chosen ? words.segment : words.panel}>
+    <aside className="panel film-panel" aria-label={chosen || many ? words.segment : words.panel}>
       {/* Two films have segments of the same id: what is typed in one must not go on in the other. */}
-      {chosen && film.action?.lines && chosen.row === 'sound'
+      {many > 0
+        ? (
+            <>
+              <header><div><h2>{words.picked(many)}</h2><IconButton icon="close" name={copy.close} command="leave" onClick={() => onChoose(null)} /></div></header>
+              <div className="panel-body"><p className="hint">{words.pickedHow}</p></div>
+              <footer><Button wide command="remove" tipAt="above" tip={words.remove} onClick={onDrop}>{words.remove}</Button></footer>
+            </>
+          )
+        : chosen && film.action?.lines && chosen.row === 'sound'
         ? <LineChosen key={`${film.id} ${chosen.id}`} bench={bench} state={state} film={film} line={chosen} onFit={onFitLine} onChoose={onChoose} onError={onError} />
         : chosen
         ? <Chosen key={`${film.id} ${chosen.id}`} bench={bench} state={state} film={film} segment={chosen} act={act} onChoose={onChoose} onError={onError} />
@@ -101,7 +116,7 @@ export function Inspector({ bench, state, film, chosen, beginning, keyed, ready,
               <div className="panel-body">
                 {shown === 'ready' && ready}
                 {shown === 'source' && source(last.current?.film === film.id ? last.current.line : null)}
-                {shown === 'moves' && <Moves bench={bench} state={state} film={film} act={act} onChoose={onChoose} />}
+                {shown === 'moves' && <Moves bench={bench} state={state} film={film} act={act} onChoose={onChoose} onPick={onPick} onError={onError} />}
                 {shown === 'shots' && <ShotList bench={bench} state={state} film={film} act={act} onChoose={onChoose} onMake={onShots} />}
                 {shown === 'captions' && <CaptionList bench={bench} state={state} film={film} act={act} onChoose={onChoose} onMake={onCaptions} onAdd={onAddCaption} />}
                 {shown === 'picture' && (film.action
@@ -140,8 +155,15 @@ function Kinds({ part, kinds, value, disabled, onPick }: { part: Part | undefine
 const NONE: readonly Part[] = []
 
 /** Every move she has, by part: a click has her do it at the playhead. */
-function Moves({ bench, state, film, act, onChoose }: { bench: Bench, state: BenchState, film: Film, act: Act, onChoose: (id: string | null) => void }) {
+function Moves({ bench, state, film, act, onChoose, onPick, onError }: { bench: Bench, state: BenchState, film: Film, act: Act, onChoose: (id: string | null) => void, onPick: (ids: readonly string[]) => void, onError: (error: unknown) => void }) {
   const [part, setPart] = useState<Part>('head')
+  /** The user's own actions of her. */
+  const [own, setOwn] = useState<readonly FilmKept[]>([])
+  useEffect(() => {
+    let there = true
+    bench.others().then(all => { if (there) setOwn(all) }, error => console.error(error))
+    return () => { there = false }
+  }, [bench, film.id, film.figure?.key])
   const gestures = state.her?.gestures
   const drawn = !gestures || gestures.L.length + gestures.R.length > 0
   /** What whoever draws her has nothing for is seen, and said not to be for her. */
@@ -156,8 +178,9 @@ function Moves({ bench, state, film, act, onChoose }: { bench: Bench, state: Ben
     const side = part === 'gesture' && gestures ? handFor(gestures, kind as never, 'R') : null
     const asked = { ...usual(part, kind, 0), ...(side ? { side: side as Side } : {}) }
     // At its fullest where the playhead is, so that it is seen.
-    const { start, seen, duration } = addedAt(film, asked, bench.time)
-    const [id] = act([{ do: 'add', segment: { ...asked, start, duration } }], 'add')
+    const { start, seen, duration, seconds } = addedAt(film, asked, bench.time)
+    act([...(seconds > film.seconds ? [{ do: 'film' as const, set: { seconds } }] : []), { do: 'add', segment: { ...asked, start, duration } }], 'add')
+    const id = bench.film?.segments.find(({ id }) => film.segments.every(had => had.id !== id))?.id
     if (!id) return
     if (Math.abs(seen - bench.time) > 0.005 && !state.playing) bench.seek(seen)
     onChoose(id)
@@ -173,17 +196,24 @@ function Moves({ bench, state, film, act, onChoose }: { bench: Bench, state: Ben
       </div>
       <Kinds part={part} kinds={kinds} disabled={!film.figure || none} onPick={add} />
       {without.length > 0 && <p className="hint">{words.characterCannot}</p>}
+      {film.figure && !film.action?.lines && own.length > 0 && (
+        <>
+          <span className="hint">{words.ownActions}</span>
+          <div className="moves plain" role="toolbar" aria-label={words.ownActions}>{own.map(({ id, name }) => <button key={id} type="button" onClick={() => { bench.putAction(id).then(onPick, onError) }}><em>{name}</em></button>)}</div>
+        </>
+      )}
     </Field>
   )
 }
 
 function Chosen({ bench, state, film, segment, act, onChoose, onError }: { bench: Bench, state: BenchState, film: Film, segment: Segment, act: Act, onChoose: (id: string | null) => void, onError: (error: unknown) => void }) {
   const { row, part, kind } = segment
-  const set = (change: Partial<Omit<Segment, 'id' | 'source'>>, name: string) => {
+  const set = (asked: Partial<Omit<Segment, 'id' | 'source'>>, name: string) => {
     const key = `${segment.id} ${name}`
     // As it was before the key was held: others gave way to it since, or it to them.
     const from = bench.from(key)
     const was = from.segments.find(({ id }) => id === segment.id) ?? segment
+    const change = fitted(from, was, asked)
     act([{ do: 'change', id: segment.id, set: change }, ...('start' in change || 'duration' in change ? around(from, was, { ...was, ...change }) : [])], 'change', key)
     // What was changed is looked at, where it is now.
     const now = bench.film?.segments.find(({ id }) => id === segment.id)
