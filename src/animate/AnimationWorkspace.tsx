@@ -358,9 +358,8 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
     if (took.current) return
     took.current = true
     setTaking(true)
-    const { who } = bench
+    const { who, film: before } = bench
     try {
-      const { film: before } = bench
       const ready = await made()
       const { film } = bench
       if (before ? film?.id !== before.id : film !== null && film.figure !== null) throw new Error('the film was closed')
@@ -375,9 +374,10 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
     }
     // One who is put beside another does nothing until it is said: what is heard may not be theirs.
     if (!add) await begin(who)
-    else if (bench.film) seeAll(bench.film)
+    // Another may have been opened while they were made ready.
+    else if (bench.film && bench.film.id === before?.id) seeAll(bench.film)
   }
-  /** Goes to where all who are in `film` are seen, when the shot that is on is of one of them. */
+  /** Goes to a shot of the whole picture when the one that is on is nearer: who was just put in may not be in it. */
   const seeAll = (film: Film) => {
     const near = (shot: Segment | null) => shot !== null && shot.kind !== 'whole'
     if (bench.state.playing || !near(shotAt(film, bench.time))) return
@@ -485,8 +485,10 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
     if (what === 'keys') return setKeys(true), true
     if (what === 'settings') return onSettings(), true
     if (what === 'left') return panels.toggleLeft(), true
-    if (what === 'right') return panels.toggleRight(), true
-    if (what === 'both') return panels.toggleBoth(), true
+    // With nothing at the right there is nothing to fold there.
+    const right = film !== null || beginning
+    if (what === 'right') return right && panels.toggleRight(), true
+    if (what === 'both') return right ? panels.toggleBoth() : panels.toggleLeft(), true
     if (!film) return false
     switch (what) {
       case 'play': return play(), true
