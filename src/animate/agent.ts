@@ -86,6 +86,7 @@ const REASONS: Record<string, [string, string]> = {
   'no-sound-encoder': ['cannot_do', 'This computer’s system cannot make an MP4 with sound. Ask the user to update it.'],
   'draft-not-kept': ['cannot_do', 'There is no room on this computer to keep what is unsaved on the figure that is open. Ask the user to save it or discard it first.'],
   'figure-closed': ['busy', 'The user opened another figure meanwhile. get_project tells which (figure_open).'],
+  'no-master': ['cannot_do', 'This package does not say what it was made from: her pictures cannot be drawn over.'],
   'site-changed': ['cannot_do', 'She was changed on the site since she was opened here. Ask the user to open her again.'],
   'site-gone': ['not_found', 'The site does not have this figure any more.'],
   'site-unreachable': ['cannot_do', 'The site cannot be reached. Tell the user; try once more only if they say so.'],
@@ -206,6 +207,7 @@ export class Agent {
       case 'open_figure': return this.openFigure(args, by)
       case 'edit_figure': return this.her.edit(args, by)
       case 'look_figure': return this.her.look(args)
+      case 'export_figure': return this.exportFigure(args, by)
       case 'save_figure': return this.her.save(args, by)
       default: throw new NotDone('not_found', `There is no tool ${tool}.`)
     }
@@ -295,7 +297,7 @@ export class Agent {
     }
   }
 
-  private async figure({ figure: key }: { figure?: string }): Promise<Done> {
+  private async figure({ figure: key, bones }: { figure?: string, bones?: boolean }): Promise<Done> {
     const film = this.bench.film?.figure
     const { opened } = this.her
     key ??= film?.key ?? opened?.key
@@ -304,6 +306,7 @@ export class Agent {
     const figure = [...here, ...site].find(figure => figure.key === key)
     const shown = figure?.versions[figure.shown ?? figure.versions.length - 1]
     const isOpen = key === opened?.key
+    if (bones && !isOpen) throw new NotDone('cannot_do', 'Bones are read of the figure that is open to be changed: open_figure first.')
     const id = isOpen ? opened!.version : key === film?.key ? film.package : shown
     if (figure?.site && key !== film?.key && !isOpen) return { data: { key, source_name: figure.name, on_the_site: true, how: 'What she can do is known once she is opened: open_figure, or open_project to put her in a film.' } }
     if (!id) throw new NotDone('not_found', `There is no figure ${key}. get_project lists them.`)
@@ -315,7 +318,7 @@ export class Agent {
         full_body: typeof (playback as { anchors?: { groundY?: unknown } }).anchors?.groundY === 'number',
         gestures: { L: hands.L, R: hands.R, ...(hands.L.length + hands.R.length === 0 ? { how: 'No gesture was drawn for her. Do without; the user can draw some on the website.' } : {}) },
         kinds: Object.fromEntries((Object.keys(KINDS) as Part[]).filter(part => part !== 'gesture').map(part => [part, KINDS[part]])),
-        ...(isOpen ? { edit: await this.her.told() } : opened ? { open_to_be_changed: { key: opened.key, source_name: opened.name, how: 'This is another figure than the one read here. To change that one, read it by its key.' } } : {}),
+        ...(isOpen ? { edit: await this.her.told(bones) } : opened ? { open_to_be_changed: { key: opened.key, source_name: opened.name, how: 'This is another figure than the one read here. To change that one, read it by its key.' } } : {}),
         ...(!isOpen && here.some(figure => figure.key === key) ? { pieces: takeable(playback as Playback), how: 'These can be put on another figure with edit_figure: add, with this figure’s key and the piece’s id.' } : {}),
         ...(isOpen && key === film?.key && film.package !== id ? { in_the_film: film.package } : {}),
       },
@@ -512,6 +515,11 @@ export class Agent {
       return { data: { path, lines: linesIn(film).length, writes, ...(writes !== 'cues' ? { fps: film.frame.fps } : {}), ...(sheets ? { drawn_at: sheets[0].frame } : {}), how: lines } }
     }
     return { data: { path, seconds: film.seconds, frame: film.action ? film.frame : { ...film.frame, ...sizedTo(film.frame, as.side), fps: as.fps }, ...(film.action ? { action: film.action, ...(sheets ? sheetsTold(film, sheets) : { frames: framesOf(film), how: 'path is a folder: index.json, and the PNGs under the action’s name.' }) } : {}) } }
+  }
+
+  private async exportFigure({ dir, ...what }: { piece: string, layers?: string[], dir?: string }, by: By): Promise<Done> {
+    if (dir !== undefined) refuseElsewhere(dir)
+    return this.her.layersOut(what, dir ?? await this.host.filmsFolder(), by)
   }
 
   private async undo({ of = 'film' }: { of?: 'film' | 'figure' }, by: By): Promise<Done> {

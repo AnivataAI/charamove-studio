@@ -17,15 +17,6 @@ export const BODY = 'body'
 /** The joint held: one of the body's by its name, or one of a piece's. */
 export type Held = string | Knot
 
-/** Bones drawn between the body's joints and down its middle, so the skeleton reads as one. */
-export const BONES: [string, string][] = [
-  ['eyeL', 'eyeR'], ['eyeL', 'nose'], ['eyeR', 'nose'], ['earL', 'eyeL'], ['earR', 'eyeR'],
-  ['shoulderL', 'shoulderR'], ['shoulderL', 'elbowL'], ['elbowL', 'wristL'], ['shoulderR', 'elbowR'], ['elbowR', 'wristR'],
-  ['shoulderL', 'hipL'], ['shoulderR', 'hipR'], ['hipL', 'hipR'], ['hipL', 'kneeL'], ['kneeL', 'ankleL'], ['hipR', 'kneeR'], ['kneeR', 'ankleR'],
-  ['bodyPivot', 'neckBottom'], ['neckBottom', 'neckPivot'],
-  ['ankleL', 'heelL'], ['ankleL', 'bigToeL'], ['bigToeL', 'smallToeL'], ['ankleR', 'heelR'], ['ankleR', 'bigToeR'], ['bigToeR', 'smallToeR'],
-]
-
 /** How far (CSS pixels) a joint must be dragged before it moves. */
 const DRAG_START = 3
 

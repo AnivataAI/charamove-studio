@@ -4,7 +4,7 @@
 import type { By } from './animate/filmStore'
 import type { Draft, PieceRow, Playback } from './edits'
 import type { FigureLog } from './figureLog'
-import type { Figure } from './host'
+import type { Figure, LayerPut } from './host'
 import { useEffect, useLayoutEffect, useRef } from 'react'
 
 /** The figure that is open. */
@@ -27,12 +27,19 @@ export interface FigureOut {
   /** What a piece may be put in front of or behind. */
   references: readonly string[]
   draft: Draft
+  /** What she was saved with, on that same package. */
+  saved: Draft
   /** The package she is changed on. */
   playback: Playback
+  /** What that one is kept by. */
+  base: string
 }
 
 /** A step of the draft that was not done, by the edit program's word for why. */
 export interface LeftOut { do: string, piece: string, why: string }
+
+/** Pictures of layers written to be drawn over, each with one of all of her there to draw by; `held`: the layers that cannot be, for the pieces they hold part of. */
+export interface LayersOut { written: { layer: string, path: string, guide: string }[], held: { layer: string, pieces: string[] }[] }
 
 export interface FigureHands {
   log: FigureLog
@@ -45,6 +52,10 @@ export interface FigureHands {
   change: (by: By, label: string, make: (draft: Draft) => Draft) => void
   /** Takes back a change, as `change` makes one. */
   back: (by: By, label: string, make: (draft: Draft) => Draft) => void
+  /** Writes the pictures of layers of a piece into `dir`, as the draft leaves them, to be drawn over; no more once `signal` says so. */
+  takeLayers: (row: PieceRow, layers: readonly string[], dir: string, signal: AbortSignal | undefined) => Promise<LayersOut>
+  /** Takes in the picture at `path` for `layer`. `held`: the pieces the layer holds part of, for which it cannot be. */
+  putLayer: (layer: string, path: string) => Promise<LayerPut | { held: string[] }>
   /** The package she would be saved as. */
   made: () => Promise<{ id: string, leftOut: LeftOut[], notes: string[] }>
   /** Saves her on this computer; null when nothing is unsaved. `known`: that figure was on this computer already. */
@@ -89,6 +100,8 @@ export function useHands(desk: FigureDesk, hands: FigureHands, of: string | null
       ready: () => latest.current.ready(),
       change: (...asked) => latest.current.change(...asked),
       back: (...asked) => latest.current.back(...asked),
+      takeLayers: (...asked) => latest.current.takeLayers(...asked),
+      putLayer: (...asked) => latest.current.putLayer(...asked),
       made: () => latest.current.made(),
       save: (...asked) => latest.current.save(...asked),
     }

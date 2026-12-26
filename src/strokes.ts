@@ -6,6 +6,8 @@ export interface Stroke {
   erase: boolean
   /** The points it went through, package canvas pixels. */
   points: readonly (readonly [number, number])[]
+  /** What the points go round is painted, and no line along them. */
+  filled?: boolean
 }
 
 type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
@@ -23,6 +25,11 @@ export function drawStroke(context: Context, stroke: Stroke, from = 0) {
   const start = Math.max(0, from - 1)
   const [x, y] = stroke.points[start]
   context.beginPath()
+  if (stroke.filled) {
+    for (const [px, py] of stroke.points) context.lineTo(px, py)
+    context.fill()
+    return
+  }
   if (stroke.points.length - start === 1) {
     context.arc(x, y, stroke.radius, 0, Math.PI * 2)
     context.fill()
@@ -40,7 +47,7 @@ export function drawStrokes(context: Context, strokes: readonly Stroke[]) {
 }
 
 /** The mask the strokes make, `width` × `height` pixels. */
-export function maskOf(strokes: readonly Stroke[], size: { width: number, height: number }): ImageData {
+export function drawnMask(strokes: readonly Stroke[], size: { width: number, height: number }): ImageData {
   const context = new OffscreenCanvas(size.width, size.height).getContext('2d', { willReadFrequently: true })!
   drawStrokes(context, strokes)
   return context.getImageData(0, 0, size.width, size.height)

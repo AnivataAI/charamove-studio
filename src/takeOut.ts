@@ -1,6 +1,7 @@
 // A piece taken out of a figure's package with the bones it swings by there, to be put on another
 // (./newPiece.ts): by the user (./App.tsx) or an AI (animate/agentFigure.ts).
 
+import type { Chain } from './chains'
 import type { Playback } from './edits'
 import type { StudioHost, Taken } from './host'
 import { Anime25DBasicDriving, Anime25DStage } from '@myriad-you/figure-player'
@@ -17,6 +18,18 @@ export async function takenWithBones(host: StudioHost, id: string, manifest: Rec
   const taken = await host.takePiece(id, target)
   const layers = layersToAsk(manifest.anime25dPlayback as Playback, target)
   if (layers.length === 0) return taken
+  try {
+    const own = await swungBy(host, id, manifest, layers)
+    const chains = layers.flatMap(layer => own.get(layer) ?? []).slice(0, MOST_CHAINS)
+    return chains.length > 0 ? { ...taken, chains } : taken
+  } catch (error) {
+    console.error(error)
+    return { ...taken, whole: !taken.chains }
+  }
+}
+
+/** The bones the player swings each of `layers` of package `id` by, those it works out for itself too. */
+export async function swungBy(host: StudioHost, id: string, manifest: Record<string, unknown>, layers: readonly string[]): Promise<Map<string, Chain[]>> {
   const playback = armless(manifest.anime25dPlayback as Playback)
   const atlasUrl = await host.atlasUrl(id)
   const driving = new Anime25DBasicDriving()
@@ -24,11 +37,7 @@ export async function takenWithBones(host: StudioHost, id: string, manifest: Rec
   try {
     stage = new Anime25DStage(document.createElement('canvas'), playback as never, { ...manifest, anime25dPlayback: playback } as never, driving as never, driving.shared as never)
     await stage.loadAtlas(atlasUrl)
-    const chains = layers.flatMap(layer => kept(stage!.partChains(layer)?.rest ?? [])).slice(0, MOST_CHAINS)
-    return chains.length > 0 ? { ...taken, chains } : taken
-  } catch (error) {
-    console.error(error)
-    return { ...taken, whole: !taken.chains }
+    return new Map(layers.map(layer => [layer, kept(stage!.partChains(layer)?.rest ?? [])]))
   } finally {
     stage?.dispose()
     URL.revokeObjectURL(atlasUrl)

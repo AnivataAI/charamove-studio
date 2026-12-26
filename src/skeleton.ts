@@ -152,3 +152,12 @@ export function shiftBetween(from: Playback, to: Playback, onHead: boolean): Poi
   const [a, b] = [at(from), at(to)]
   return a && b ? [Math.round(b[0] - a[0]), Math.round(b[1] - a[1])] : [0, 0]
 }
+
+/** Bones drawn between the body's joints and down its middle, so the skeleton reads as one. */
+export const BONES: [string, string][] = [
+  ['eyeL', 'eyeR'], ['eyeL', 'nose'], ['eyeR', 'nose'], ['earL', 'eyeL'], ['earR', 'eyeR'],
+  ['shoulderL', 'shoulderR'], ['shoulderL', 'elbowL'], ['elbowL', 'wristL'], ['shoulderR', 'elbowR'], ['elbowR', 'wristR'],
+  ['shoulderL', 'hipL'], ['shoulderR', 'hipR'], ['hipL', 'hipR'], ['hipL', 'kneeL'], ['kneeL', 'ankleL'], ['hipR', 'kneeR'], ['kneeR', 'ankleR'],
+  ['bodyPivot', 'neckBottom'], ['neckBottom', 'neckPivot'],
+  ['ankleL', 'heelL'], ['ankleL', 'bigToeL'], ['bigToeL', 'smallToeL'], ['ankleR', 'heelR'], ['ankleR', 'bigToeR'], ['bigToeR', 'smallToeR'],
+]

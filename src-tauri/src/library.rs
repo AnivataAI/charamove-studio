@@ -566,15 +566,7 @@ impl Library {
     /// Takes in a picture (PNG, JPEG or WebP) for an `add` step: as 8-bit RGBA, cut to what is not
     /// clear, kept by its hash. Also where it was cut from in the file, so it can be placed as drawn.
     pub fn import_image(&self, path: &Path) -> Result<(KeptImage, u32, u32), String> {
-        if !path.is_absolute() {
-            return Err("the picture's whole path is needed".into());
-        }
-        let about = fs::metadata(path).map_err(|error| error.to_string())?;
-        if !about.is_file() || about.len() > MAX_IMAGE_BYTES {
-            return Err("it is not a file, or too large for a picture".into());
-        }
-        let bytes = fs::read(path).map_err(|error| error.to_string())?;
-        self.import_image_bytes(&bytes)
+        self.import_image_bytes(&picture_file(path)?)
     }
 
     /// As `import_image`, for a picture the page made (a mask the brush painted).
@@ -626,6 +618,9 @@ impl Library {
     /// Writes the picture of `layer` of package `id` into `dir`, to be drawn over in another program; when `drawn`
     /// was made from it, that one, to be gone on with.
     pub fn take_layer(&self, id: &str, layer: &str, drawn: Option<&Redrawn>, dir: &Path, name: &str) -> Result<LayerTaken, String> {
+        if !dir.is_absolute() {
+            return Err("the folder's whole path is needed".into());
+        }
         let taken = self.layer_picture(id, layer)?;
         let (width, height) = decoded(&taken.png)?.dimensions();
         let path = match drawn.filter(|drawn| drawn.of == taken.of) {
@@ -638,7 +633,7 @@ impl Library {
     /// Takes in the picture at `path` as the new one of that layer, kept whole and as 8-bit RGBA: what a `replace`
     /// step puts pixel for pixel in the old one's place. Package `id` is the ground laid on `base`.
     pub fn put_layer(&self, base: &str, id: &str, layer: &str, path: &Path) -> Result<LayerPut, String> {
-        self.put_picture(base, id, layer, decoded(&fs::read(path).map_err(|error| error.to_string())?)?)
+        self.put_picture(base, id, layer, decoded(&picture_file(path)?)?)
     }
 
     /// `put_layer` with what `paint` makes of the layer's picture (the one `drawn` over it, when that was made from
@@ -1025,6 +1020,18 @@ fn edit_base(manifest: &[u8]) -> Result<Option<String>, serde_json::Error> {
 /// The packages and images a file names: every SHA-256 written in it.
 fn hashes(bytes: &[u8]) -> impl Iterator<Item = String> + '_ {
     bytes.split(|byte| !byte.is_ascii_hexdigit()).filter(|word| word.len() == 64).filter_map(|word| String::from_utf8(word.to_vec()).ok())
+}
+
+/// The bytes of the picture file at `path`: a whole path, of a file no larger than a picture is.
+fn picture_file(path: &Path) -> Result<Vec<u8>, String> {
+    if !path.is_absolute() {
+        return Err("the picture's whole path is needed".into());
+    }
+    let about = fs::metadata(path).map_err(|error| error.to_string())?;
+    if !about.is_file() || about.len() > MAX_IMAGE_BYTES {
+        return Err("it is not a file, or too large for a picture".into());
+    }
+    fs::read(path).map_err(|error| error.to_string())
 }
 
 /// A picture file's pixels, 8-bit RGBA.
@@ -1647,6 +1654,8 @@ pub(crate) mod tests {
         // Of another size: said, not kept.
         image::RgbaImage::from_pixel(2, 1, image::Rgba([1, 2, 3, 255])).save(&taken.path).unwrap();
         let large = library.put_layer(id, id, "bow", &taken.path).unwrap();
+        assert!(library.put_layer(id, id, "bow", home.path()).is_err() && library.put_layer(id, id, "bow", Path::new("bow.png")).is_err());
+        assert!(library.take_layer(id, "bow", None, Path::new("here"), "bow").is_err());
         assert!(large.image.is_none() && large.size == [2, 1] && large.needs == [1, 1]);
         // Drawn over, in a file without alpha: kept as RGBA, and what the step puts in the atlas.
         image::RgbImage::from_pixel(1, 1, image::Rgb([9, 8, 7])).save(&taken.path).unwrap();

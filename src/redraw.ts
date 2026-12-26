@@ -1,6 +1,6 @@
 // A layer's picture taken out to be drawn over in another program, and put back (docs/edit-record.md §4.9).
 
-import type { Change, PieceRow, Playback, Redrawn } from './edits'
+import type { PieceRow, Playback, Redrawn } from './edits'
 import type { StudioHost } from './host'
 import { copy } from './copy'
 import { AT_REST } from './looking'
@@ -50,11 +50,4 @@ export async function takeLayers(host: StudioHost, ground: Ground, outs: readonl
     cut.getContext('2d')!.drawImage(figure, taken.x * across, taken.y * down, taken.w * across, taken.h * down, 0, 0, cut.width, cut.height)
     onWritten(layer, taken.path, await host.exportPicture(dir, copy.redrawGuide(name), pngOf(cut)))
   }
-}
-
-/** `change` with `layer` drawn over, or as the package has it. */
-export function withLayer(change: Change | undefined, layer: string, drawn: Redrawn | undefined): Change {
-  const { [layer]: _, ...others } = change?.redrawn ?? {}
-  const redrawn = drawn ? { ...others, [layer]: drawn } : others
-  return { ...change, redrawn: Object.keys(redrawn).length > 0 ? redrawn : undefined }
 }

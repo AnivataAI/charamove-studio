@@ -2,18 +2,20 @@
 // (../PieceEditor.tsx) and that of one added (../AddedEditor.tsx), within the same bounds, a batch of
 // them done whole or not at all.
 
-import type { Added, AddedClass, Change, Draft, MotionKind, PieceRow, Playback, Recolor } from '../edits.ts'
+import type { Added, AddedClass, Change, Draft, Motion, MotionKind, PieceRow, Playback, Recolor, Redrawn } from '../edits.ts'
 import type { KeptImage, Taken } from '../host.ts'
 import type { Arrived } from '../newPiece.ts'
-import { ADDED_CLASSES, addedRow, carried, classOf, motionFor, mountsFor, mountTarget, NO_SHIFT, withChange } from '../edits.ts'
+import type { Area, Cut } from '../splitting.ts'
+import { ADDED_CLASSES, addedRow, carried, classOf, defaultMount, joinable, motionFor, mountsFor, mountTarget, newPieceId, NO_SHIFT, withChange, withLayer } from '../edits.ts'
 import { isStill } from '../boundSteps.ts'
 import { canvasOf, pieceFromFigure, pieceFromPicture, pieceOfKind, withPiece } from '../newPiece.ts'
 import { SCALE, shapeOf } from '../shape.ts'
 import { putAt } from '../worn.ts'
+import { armPut, bonesPut, boundReset, holdPut, jointPut, splitOff, strandsPut, turnPut } from './boneSteps.ts'
 import { Refused } from './commands.ts'
 
 export interface FigureStep {
-  do: 'colour' | 'take_off' | 'put_on' | 'rename' | 'order' | 'motion' | 'reset' | 'add' | 'place' | 'drop'
+  do: 'colour' | 'take_off' | 'put_on' | 'rename' | 'order' | 'motion' | 'reset' | 'add' | 'place' | 'drop' | 'split' | 'redraw' | 'bones' | 'strands' | 'joint' | 'arm' | 'hold' | 'turn'
   piece?: string
   hue?: number
   saturation?: number
@@ -26,7 +28,7 @@ export interface FigureStep {
   motion?: MotionKind | 'none'
   stiffness?: number
   weight?: number
-  what?: 'colour' | 'name' | 'order' | 'motion' | 'all'
+  what?: 'colour' | 'name' | 'order' | 'motion' | 'picture' | 'split' | 'bones' | 'strands' | 'joints' | 'arms' | 'hold' | 'turns' | 'all'
   path?: string
   figure?: string
   kind?: AddedClass
@@ -36,10 +38,26 @@ export interface FigureStep {
   width?: number
   turn?: number
   flip?: boolean
+  layer?: string
+  area?: Area
+  from?: string
+  chains?: [number, number][][]
+  strands?: { x: number, root: number, tip: number }[]
+  joint?: string
+  gesture?: string
+  side?: 'L' | 'R'
+  out?: number
+  up?: number
+  forward?: number
+  elbow?: number
+  part?: string
+  way?: string
+  wide?: number
+  high?: number
 }
 
-/** What a step `add` puts on her, taken in already: a picture, or a piece of the figure `from`. */
-export type Brought = { image: KeptImage } | { taken: Taken, from: Playback, name: string }
+/** What a step brings, taken in already: a picture or a piece of the figure `from` to add, what a `split` cuts out of which layer, or a layer drawn over. */
+export type Brought = { image: KeptImage } | { taken: Taken, from: Playback, name: string } | { cut: Cut } | { layer: string, drawn: Redrawn | undefined, again?: boolean }
 
 /** What pieces are added to: the package she is changed on, what each step `add` brings (by its place among the steps), and what one with no name is called. */
 export interface Adding {
@@ -55,19 +73,29 @@ const TAKES: Record<FigureStep['do'], readonly (keyof FigureStep)[]> = {
   put_on: [],
   rename: ['name'],
   order: ['above', 'below'],
-  motion: ['motion', 'stiffness', 'weight'],
-  reset: ['what'],
+  motion: ['motion', 'stiffness', 'weight', 'x', 'y'],
+  reset: ['what', 'layer', 'joint', 'gesture', 'side', 'part', 'way'],
   add: ['path', 'figure', 'name', 'kind', 'worn_on', 'x', 'y', 'width', 'turn', 'flip', 'above', 'below', 'motion', 'stiffness', 'weight'],
   place: ['x', 'y', 'width', 'turn', 'flip', 'worn_on', 'kind'],
   drop: [],
+  split: ['area', 'from', 'name', 'kind', 'worn_on'],
+  redraw: ['layer', 'path'],
+  bones: ['layer', 'chains'],
+  strands: ['layer', 'strands'],
+  joint: ['joint', 'x', 'y'],
+  arm: ['gesture', 'side', 'joint', 'x', 'y'],
+  hold: ['gesture', 'side', 'out', 'up', 'forward', 'elbow'],
+  turn: ['part', 'way', 'x', 'y', 'wide', 'high'],
 }
 /** What may be done to a piece that was added. */
-export const ADDED_CAN = ['place', 'rename', 'order', 'motion', 'drop'] as const
+export const ADDED_CAN = ['place', 'rename', 'order', 'motion', 'bones', 'drop'] as const
+/** And to one split off and not saved yet. */
+export const SPLIT_CAN = ['bones', 'drop'] as const
 
 /** What may be done to a piece. */
 export function canDo(row: PieceRow): FigureStep['do'][] {
-  if (row.holdsSkin) return []
-  return ['colour', 'take_off', 'put_on', ...(row.label === undefined ? [] : ['rename' as const]), 'order', 'motion', 'reset']
+  if (row.holdsSkin) return ['redraw', 'reset']
+  return ['colour', 'take_off', 'put_on', ...(row.label === undefined ? [] : ['rename' as const]), 'order', 'motion', 'bones', 'redraw', 'reset']
 }
 
 /** `draft` with `steps` done to it; throws Refused at the first that cannot be. `references`: what a piece may be put in front of or behind. */
@@ -87,7 +115,27 @@ function stepDone(next: Draft, rows: readonly PieceRow[], references: readonly s
     // Its bones go with it to where the step puts it.
     return carried(first, { ...first, added: [...added, piece] })
   }
+  const { playback } = adding
+  switch (step.do) {
+    case 'joint': return jointPut(next, bare(step, at), at, playback)
+    case 'arm': return armPut(next, bare(step, at), at, playback)
+    case 'hold': return holdPut(next, bare(step, at), at, playback)
+    case 'turn': return turnPut(next, bare(step, at), at, playback)
+    case 'strands': return strandsPut(next, bare(step, at), at, playback)
+    case 'split': return split(next, rows, step, at, adding)
+    case 'reset': {
+      const back = boundReset(next, rows, step, at, playback)
+      if (back) return back
+      break
+    }
+  }
   if (step.piece === undefined) throw new Refused(at, `piece is needed to ${step.do}`)
+  if (next.changes[step.piece]?.removed && step.do === 'bones') throw new Refused(at, `${step.piece} is taken off: put_on first`)
+  if (step.do === 'bones') return bonesPut(next, rows, step, at, playback)
+  if (splitOff(next).some(({ target }) => target === step.piece)) {
+    if (step.do !== 'drop') throw new Refused(at, `${step.piece} was split off and is not saved yet: ${SPLIT_CAN.join(', ')} can be done; the rest once she is saved`)
+    return withoutSplit(next, step.piece)
+  }
   const own = added.find(({ target }) => target === step.piece)
   if (own) {
     const others = added.filter(piece => piece !== own)
@@ -98,9 +146,57 @@ function stepDone(next: Draft, rows: readonly PieceRow[], references: readonly s
   const row = rows.find(({ target }) => target === step.piece)
   if (!row) throw new Refused(at, `there is no piece ${step.piece}`)
   if (!canDo(row).includes(step.do)) throw new Refused(at, row.holdsSkin ? `${step.piece} cannot be changed here: skin or hair is drawn in one with it` : `${step.piece} cannot do ${step.do}; ${canDo(row).join(', ')} can be done${step.do === 'place' || step.do === 'drop' ? '. Only a piece that was added can be moved, or dropped' : ''}`)
+  if (step.do === 'reset' && step.what === 'split') return withoutSplit(next, step.piece)
   const now = next.changes[step.piece]
   if (now?.removed && !['put_on', 'take_off', 'reset'].includes(step.do)) throw new Refused(at, `${step.piece} is taken off: put_on first`)
+  if (step.do === 'redraw' || (step.do === 'reset' && step.what === 'picture')) {
+    const layer = step.do === 'redraw' ? layerOf(row, step, at) : step.layer
+    if (layer !== undefined && !row.layers.includes(layer)) throw new Refused(at, `layer must be one of ${row.layers.join(', ')}`)
+    const came = adding.brought.get(at)
+    if (step.do === 'redraw' && (!came || !('drawn' in came))) throw new Refused(at, 'give path, the picture drawn')
+    const drawn = came && 'drawn' in came ? came.drawn : undefined
+    return withChange(next, step.piece, (layer === undefined ? row.layers : [layer]).reduce<Change | undefined>((change, each) => withLayer(change, each, drawn), now))
+  }
   return withChange(next, step.piece, tidied(changedBy(now, row, references, step, at)))
+}
+
+/** `step`, which is of her and no piece. */
+function bare(step: FigureStep, at: number): FigureStep {
+  if (step.piece !== undefined) throw new Refused(at, `${step.do} takes no piece`)
+  return step
+}
+
+/** The layer of `row` a step is of: the only one, or as it says. */
+export function layerOf(row: PieceRow, { layer }: FigureStep, at: number): string {
+  if (layer === undefined && row.layers.length > 1) throw new Refused(at, `${row.target} has several layers: say which of ${row.layers.join(', ')}`)
+  if (layer !== undefined && !row.layers.includes(layer)) throw new Refused(at, `layer must be one of ${row.layers.join(', ')}`)
+  return layer ?? row.layers[0]
+}
+
+/** Moves what was marked out of a layer into a piece of its own, or into `step.piece`, which she has. */
+function split(next: Draft, rows: readonly PieceRow[], step: FigureStep, at: number, { playback, brought, nameless }: Adding): Draft {
+  const came = brought.get(at)
+  if (!came || !('cut' in came)) throw new Refused(at, 'give area, what is to be split off')
+  const { from, mask, x, y } = came.cut
+  const assigned = next.assigned ?? []
+  if (step.piece !== undefined) {
+    if (step.name !== undefined || step.kind !== undefined || step.worn_on !== undefined) throw new Refused(at, 'what goes into a piece she has takes no name, kind or worn_on')
+    const row = rows.find(({ target }) => target === step.piece)
+    if (!row || !joinable(row)) throw new Refused(at, `it can go into ${rows.filter(joinable).map(({ target }) => target).join(', ') || 'no piece of hers'}, or, without piece, become one`)
+    if (next.changes[step.piece]?.removed) throw new Refused(at, `${step.piece} is taken off: put_on first`)
+    return { ...next, assigned: [...assigned, { target: step.piece, from, mask, x, y }] }
+  }
+  const kind = step.kind ?? 'objects'
+  const mounts = mountsFor(kind, playback)
+  const worn = step.worn_on ?? defaultMount(kind, playback)
+  if (worn === undefined || !mounts.includes(worn)) throw new Refused(at, `a piece of ${kind} cannot be worn on ${worn ?? 'anything of hers'}; ${mounts.join(', ') || 'nothing of hers'} can be`)
+  return { ...next, assigned: [...assigned, { target: newPieceId(kind, worn, playback, [...next.added ?? [], ...assigned], 'split'), label: step.name === undefined ? nameless : named(step, at), from, mask, x, y, mount: worn }] }
+}
+
+/** `draft` with what was split into `target` back where it came from. */
+function withoutSplit(draft: Draft, target: string): Draft {
+  const left = (draft.assigned ?? []).filter(each => each.target !== target)
+  return { ...draft, assigned: left.length > 0 ? left : undefined }
 }
 
 function refuseOther(step: FigureStep, at: number) {
@@ -112,7 +208,7 @@ function refuseOther(step: FigureStep, at: number) {
 /** The piece a step `add` puts on her, as it came and as the step has it. */
 function made(added: readonly Added[], references: readonly string[], step: FigureStep, at: number, { playback, brought, nameless }: Adding): [Arrived, Added] {
   const what = brought.get(at)
-  if (!what) throw new Refused(at, 'give path, a picture; or figure and piece, what is taken from which')
+  if (!what || !('image' in what || 'taken' in what)) throw new Refused(at, 'give path, a picture; or figure and piece, what is taken from which')
   const came = 'image' in what ? arrived(pieceFromPicture(playback, added, what.image, nameless, step.kind)) : pieceFromFigure(playback, added, what.from, what.taken, what.name)
   if (!came) throw new Refused(at, `she has nothing a piece of ${step.kind ?? 'that kind'} is worn on`)
   const { piece } = came
@@ -122,7 +218,7 @@ function made(added: readonly Added[], references: readonly string[], step: Figu
   let next = placed(piece, added, { ...step, width }, at, playback)
   if (step.name !== undefined) next = { ...next, label: named(step, at) }
   if (step.above !== undefined || step.below !== undefined) next = { ...next, place: placeOf(next, references, step, at, playback) }
-  return [came, step.motion !== undefined || step.stiffness !== undefined || step.weight !== undefined ? swung(next, step, at) : next]
+  return [came, step.motion !== undefined || step.stiffness !== undefined || step.weight !== undefined ? swung(next, { ...step, x: undefined, y: undefined }, at) : next]
 }
 
 const arrived = (piece: Added | null): Arrived | null => piece && { piece }
@@ -149,7 +245,7 @@ function named({ name }: FigureStep, at: number): string {
 
 function swung(piece: Added, step: FigureStep, at: number): Added {
   const next = motion({ motion: piece.motion ?? undefined }, { ...addedRow(piece), motion: undefined }, step, at) ?? null
-  return { ...piece, motion: next, boneless: isStill({ motion: next }) || undefined }
+  return { ...piece, motion: next && hung(next, step), boneless: isStill({ motion: next }) || undefined }
 }
 
 /** Where `step` stacks `piece`: by a piece, or what it may be worn on. */
@@ -219,7 +315,7 @@ function changedBy(now: Change | undefined, row: PieceRow, references: readonly 
     case 'motion': return { ...now, motion: motion(now, row, step, at) }
     case 'reset': {
       const what = step.what ?? 'all'
-      // Pictures drawn over by hand are no change of an AI's to put back.
+      // As the button in its panel does: what was drawn over is put back by itself.
       if (what === 'all') return { redrawn: now?.redrawn }
       return { ...now, ...(what === 'colour' ? { recolor: undefined } : what === 'name' ? { name: undefined } : what === 'order' ? { order: undefined } : { motion: undefined }) }
     }
@@ -236,18 +332,22 @@ function colour(now: Recolor, { hue, saturation, lightness, tint, tint_strength:
   return next.hue === 0 && next.saturation === 0 && next.lightness === 0 && !next.tint ? undefined : next
 }
 
-function motion(now: Change | undefined, row: PieceRow, { motion: kind, stiffness, weight }: FigureStep, at: number): Change['motion'] {
+/** `motion` hanging from where `step` says. */
+const hung = (motion: Motion, { x, y }: FigureStep): Motion => (x === undefined && y === undefined ? motion : { ...motion, anchor: [x ?? motion.anchor[0], y ?? motion.anchor[1]] })
+
+function motion(now: Change | undefined, row: PieceRow, step: FigureStep, at: number): Change['motion'] {
+  const { motion: kind, stiffness, weight, x, y } = step
   const has = now?.motion !== undefined ? now.motion : row.motion ?? null
   const wanted = kind ?? has?.motion
   if (wanted === undefined) throw new Refused(at, 'motion is needed: she has none of her own there')
   if (wanted === 'none') {
-    if (stiffness !== undefined || weight !== undefined) throw new Refused(at, 'motion none has no stiffness or weight')
+    if ([stiffness, weight, x, y].some(value => value !== undefined)) throw new Refused(at, 'motion none has no stiffness, weight or place it hangs from')
     // As the package has it: no change.
     return row.motion || row.mixedParts ? null : undefined
   }
   if (row.mixedParts) throw new Refused(at, `${row.target} has several moving parts that hang from different places: only none can be asked for, or reset`)
   // As the package has it, or as it is now of that kind, else as is usual for the kind.
   const from = motionFor(row, wanted, row.motion?.motion === wanted && has?.motion !== wanted ? row.motion : has ?? undefined)
-  const next = { ...from, stiffness: stiffness ?? from.stiffness, weight: weight ?? from.weight }
+  const next = hung({ ...from, stiffness: stiffness ?? from.stiffness, weight: weight ?? from.weight }, step)
   return row.motion && JSON.stringify(next) === JSON.stringify({ ...next, ...row.motion }) ? undefined : next
 }
