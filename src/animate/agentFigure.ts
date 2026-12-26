@@ -21,7 +21,7 @@ import { classOf, mountsFor, pieceRows, rowOfLayer } from '../edits.ts'
 import { touchedBetween } from '../figureLog.ts'
 import { HAIR, hairOf } from '../hair.ts'
 import { current } from '../host.ts'
-import { AT_REST, canGesture, gesturesOf, handFor, headOf, isAtRest, isTurned, withinReach } from '../looking.ts'
+import { AT_REST, canGesture, gesturesOf, handFor, headOf, heldWith, isAtRest, isTurned, withinReach } from '../looking.ts'
 import { canvasOf } from '../newPiece.ts'
 import { drawShape, SCALE, shapeOf } from '../shape.ts'
 import { handsOf } from '../reach.ts'
@@ -33,6 +33,8 @@ import { layerOfFile } from '../taken.ts'
 import { changeable } from '../versionRead.ts'
 import { outOfSight, raisedFor } from '../worn.ts'
 import { bonedLayers, boundTold, holdTold, middled, splitOff } from './boneSteps.ts'
+import { boxIn, ofFigure, openRemarks } from '../remarks.ts'
+import { aboutBox, remarkOf, remarksTold } from './agentRemarks.ts'
 import { Refused } from './commands.ts'
 import { drawSheet, regionOf } from './figureSheet.ts'
 import { ADDED_CAN, canDo, figureDone, layerOf, SPLIT_CAN } from './figureSteps.ts'
@@ -43,7 +45,7 @@ const HELD = 10_000
 
 /** How she is held in a picture, as an AI says it. */
 export interface Asked { as_the_user?: boolean, head?: 'straight' | Pose, yaw?: number, pitch?: number, roll?: number, face?: Held['face'] | 'half-shut', mouth?: Held['mouth'], gesture?: Held['gesture'], hand?: Held['hand'], light?: Held['light'], wind?: boolean }
-export interface Look { /** Another than the one that is open. */ figure?: Figure, poses?: readonly Asked[], view?: 'whole' | 'face' | 'piece' | 'area', piece?: string, x?: number, y?: number, width?: number, height?: number, saved?: boolean, version?: string, against?: string, shake?: boolean, over?: 'bones' | 'grid', size?: number }
+export interface Look { /** Another than the one that is open. */ figure?: Figure, poses?: readonly Asked[], view?: 'whole' | 'face' | 'piece' | 'area', piece?: string, x?: number, y?: number, width?: number, height?: number, /** Where the user marked that one, as she was held then. */ remark?: number, saved?: boolean, version?: string, against?: string, shake?: boolean, over?: 'bones' | 'grid', size?: number }
 export interface Done { data: Record<string, unknown>, image?: { type: string, data: string } }
 
 /** As much of her as tells whether what was changed sits right, when nothing is asked for. */
@@ -155,7 +157,7 @@ export class AgentFigure {
     const hands = this.desk?.hands
     const out = hands?.read()
     const chosen = out && chosenOf(out)
-    return hands && out ? { key: out.figure.key, source_name: out.name, rev: revOf(hands), unsaved: out.unsaved, ...(chosen === null ? {} : { user_has_chosen: chosen }) } : null
+    return hands && out ? { key: out.figure.key, source_name: out.name, rev: revOf(hands), unsaved: out.unsaved, ...(chosen === null ? {} : { user_has_chosen: chosen }), ...(openRemarks(ofFigure(out.figure.key)).length > 0 ? { remarks: openRemarks(ofFigure(out.figure.key)).length } : {}) } : null
   }
 
   /** What there is beside the figures: which workspace the user is in, their language, whether layers can be drawn by words, and which figures have something unsaved. */
@@ -227,6 +229,7 @@ export class AgentFigure {
       unsaved,
       ...(figure.site ? { on_the_site: true } : {}),
       user: this.seen(out),
+      ...remarksTold(ofFigure(figure.key), canvasOf(playback), ({ held = AT_REST, pieces = [] }) => ({ pose: poseTold(held), pieces: pieces.filter(id => [...rows, ...draft.added ?? [], ...splitOff(draft)].some(({ target }) => target === id)) })),
       pieces: rows.map(row => {
         const change = draft.changes[row.target]
         return {
@@ -452,12 +455,13 @@ export class AgentFigure {
     })
   }
 
-  private async picture({ figure: other, poses: asked, view = 'whole', piece, x, y, width, height, saved = false, version, against, shake = false, over, size = 1200 }: Look): Promise<Done> {
+  private async picture({ figure: other, remark: number, poses: asked, view = 'whole', piece, x, y, width, height, saved = false, version, against, shake = false, over, size = 1200 }: Look): Promise<Done> {
     if (shake && (asked?.length ?? 1) > 1) throw new NotDone('bad_value', 'shake takes one pose: she is shown in it at several moments.')
     if (over && shake) throw new NotDone('bad_value', 'over is drawn on her at rest, not while she is shaken.')
     if (against !== undefined && (shake || over)) throw new NotDone('bad_value', 'against goes with neither shake nor over.')
     if (view === 'area' ? [x, y, width, height].some(value => value === undefined) : [x, y, width, height].some(value => value !== undefined)) throw new NotDone('bad_value', 'x, y, width and height go with the view area, all four.')
-    const poses = asked ?? (shake || over ? [{}] : USUAL)
+    if (number !== undefined && (asked || view !== 'whole' || piece !== undefined || shake || against !== undefined)) throw new NotDone('bad_value', 'remark shows where that one is, as she was held then: give no poses, view, piece, shake or against with it.')
+    const poses = asked ?? (shake || over || number !== undefined ? [{}] : USUAL)
     if (other && this.desk?.hands?.read()?.figure.key === other.key) other = undefined
     if (other && (saved || over === 'bones' || poses.some(({ as_the_user: seen }) => seen))) throw new NotDone('bad_value', 'saved, over bones and as_the_user are of the figure that is open: open_figure first.')
     await this.desk?.hands?.ready()
@@ -478,20 +482,22 @@ export class AgentFigure {
     const box = view === 'area' ? { x: x!, y: y!, width: width!, height: height! } : view === 'piece' ? await this.boxOfPiece(piece, old === undefined ? now!.out : null, playback) : undefined
     const held = now ? now.out.onScreen.held : AT_REST
     const gestures = gesturesOf(playback)
-    const helds = poses.map(pose => heldOf(pose, gestures, held))
+    const remark = number === undefined ? null : remarkOf(ofFigure(figure.key), number)
+    const helds = remark ? [heldWith(remark.held ?? AT_REST, gestures)] : poses.map(pose => heldOf(pose, gestures, held))
     if (over === 'bones' && helds.some(isTurned)) throw new NotDone('bad_value', 'over bones is drawn where she is at rest: the head must be straight.')
-    const names = shake ? SHAKEN.map(at => `${at} s`) : poses.map((pose, index) => nameOf(pose, helds[index]))
+    const names = remark ? [`remark ${remark.id}`] : shake ? SHAKEN.map(at => `${at} s`) : poses.map((pose, index) => nameOf(pose, helds[index]))
     const rev = now && revOf(now.hands)
     const { id, leftOut, notes } = old !== undefined ? { id: old, leftOut: [], notes: [] } : saved ? { id: now!.out.version, leftOut: [], notes: [] } : await now!.hands.made()
-    const region = view === 'area' ? within(box!, canvasOf(playback)) : regionOf(playback, view, box)
+    const framed = remark && boxIn(remark.area, canvasOf(playback))
+    const region = framed ? aboutBox(framed, canvasOf(playback)) : view === 'area' ? within(box!, canvasOf(playback)) : regionOf(playback, view, box)
     const marks = over === 'grid' ? { grid: true } : over === 'bones' ? { bones: await this.marksOf(saved ? { ...now!.out, draft: now!.out.saved } : now!.out, view === 'piece' ? piece : undefined) } : {}
-    const { otherwise, ...image } = await drawSheet(this.host, id, helds, names, { region, size, ...marks, ...(shake ? { shaken: SHAKEN } : {}), ...(against === undefined ? {} : { against: against !== 'saved' ? await versionOf(against) : now ? now.out.version : await versionOf(current(figure)) }) })
+    const { otherwise, ...image } = await drawSheet(this.host, id, helds, names, { region, size, ...marks, ...(framed ? { framed: [framed] } : {}), ...(shake ? { shaken: SHAKEN } : {}), ...(against === undefined ? {} : { against: against !== 'saved' ? await versionOf(against) : now ? now.out.version : await versionOf(current(figure)) }) })
     const unseen = old === undefined && !saved && !shake ? unseenOf(now!.out, helds, names) : []
     return {
       data: {
         ...(rev ? { rev } : { figure: figure.key }),
         showing: old !== undefined ? version === undefined ? 'as she is saved' : 'as she was in that version' : saved || !now!.out.unsaved ? 'as she is saved' : 'with what is unsaved',
-        pictures: names, shows: rounded(region),
+        pictures: names, shows: rounded(region), ...(remark ? { framed, words: remark.words } : {}),
         ...(otherwise ? { otherwise: otherwise.map((boxes, index) => ({ picture: names[index], boxes: boxes.map(({ x, y, w, h }) => rounded({ x, y, width: w, height: h })) })), ...(otherwise.every(boxes => boxes.length === 0) ? { how: 'In these poses the two look alike.' } : {}) } : {}),
         ...(unseen.length > 0 ? { not_seen: unseen } : {}),
         ...toldOf(leftOut, notes),

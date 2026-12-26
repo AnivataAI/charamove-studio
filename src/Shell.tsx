@@ -64,12 +64,14 @@ export function Shell({ host }: { host: StudioHost }) {
       />
     </div>
   )
+  const alone = useSyncExternalStore(desk.subscribe, () => desk.snapshot().clients.length === 0)
+  const connect = alone ? () => setHelping(true) : null
   const mark = (always: boolean) => <AgentMark desk={desk} always={always} onOpen={() => setHelping(true)} />
   return (
     <>
-      <App host={host} desk={figureDesk} shown={!animating} covered={helping} settings={settings} switcher={segments} agents={mark(false)} onSettings={setSettings} onKnown={setKnown} />
+      <App host={host} desk={figureDesk} shown={!animating} covered={helping} settings={settings} switcher={segments} agents={mark(false)} onConnect={connect} onSettings={setSettings} onKnown={setKnown} />
       {begun && AnimationWorkspace && (
-        <AnimationWorkspace host={host} desk={desk} figureDesk={figureDesk} known={known} shown={animating} covered={helping || settings} switcher={segments} agents={mark(true)} onSettings={() => setSettings(true)} onReady={begin} onShow={() => ask('animation')} />
+        <AnimationWorkspace host={host} desk={desk} figureDesk={figureDesk} known={known} shown={animating} covered={helping || settings} switcher={segments} agents={mark(true)} onConnect={connect} onSettings={() => setSettings(true)} onReady={begin} onShow={() => ask('animation')} />
       )}
       <WindowBar />
       <MenuHost />

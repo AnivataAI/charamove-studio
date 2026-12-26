@@ -11,7 +11,9 @@ import { AT_REST, FACES, GESTURES, HANDS, POSE_NAMES } from '../looking.ts'
 import { Agent } from './agent.ts'
 import { heldOf, stackOf } from './agentFigure.ts'
 import { Bench } from './bench.ts'
+import { addRemark, ofFigure, remarksOf } from '../remarks.ts'
 import { Refused } from './commands.ts'
+import { aboutBox } from './agentRemarks.ts'
 import { roundOf } from './figureSheet.ts'
 import { canDo, figureDone } from './figureSteps.ts'
 import { finished } from '../worn.ts'
@@ -619,4 +621,23 @@ test('it does again what it undid, but nothing from before what it has changed s
   assert.equal((await did('undo', { of: 'figure', again: true })).done_again, '20')
   assert.equal(draft().changes['neckwear:bow'].recolor?.hue, 20)
   assert.equal((await failed('undo', { of: 'figure', again: true })).code, 'cannot_do')
+})
+
+test('the places the user marked on her are told with how she was held and what is there', async () => {
+  const { did, failed } = await opened()
+  const about = ofFigure('mira')
+  addRemark(about, { words: 'smaller', area: { x: 0, y: 0, w: 0.5, h: 0.5 }, held: { ...AT_REST, headYaw: 1 }, pieces: ['neckwear:bow', 'gone'] })
+  const { edit } = await did('get_figure')
+  assert.deepEqual([edit.remarks[0].words, edit.remarks[0].pose, edit.remarks[0].pieces, edit.remarks[0].width], ['smaller', { yaw: 1, pitch: 0, roll: 0 }, ['neckwear:bow'], edit.canvas.width / 2])
+  assert.equal((await did('get_project')).figure_open.remarks, 1)
+  assert.equal((await failed('look_figure', { remark: 1, view: 'face' })).code, 'bad_value')
+  assert.equal((await failed('look_figure', { remark: 2 })).code, 'not_found')
+  assert.deepEqual((await did('finish_remark', { of: 'mira', remark: 1, said: '缩小了' })).left, [])
+  assert.deepEqual([remarksOf(about)[0].done, remarksOf(about)[0].said, (await did('get_figure')).edit.remarks], [true, '缩小了', undefined])
+})
+
+test('a marked place is shown with what is about it, within the picture', () => {
+  const size = { width: 1000, height: 2000 }
+  assert.deepEqual(aboutBox({ x: 0, y: 1900, width: 100, height: 100 }, size), { x: 0, y: 2000 - 1000 / 3, width: 1000 / 3, height: 1000 / 3 })
+  assert.deepEqual(aboutBox({ x: 0, y: 100, width: 1000, height: 1700 }, size), { x: 0, y: 0, width: 1000, height: 2000 })
 })

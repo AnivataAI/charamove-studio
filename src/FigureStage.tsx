@@ -49,6 +49,8 @@ interface Props {
   onError: (error: unknown) => void
   /** Drawn over the figure, its box the canvas's (a tool painting on the figure). */
   overlay?: ReactNode
+  /** `overlay` is there also while another figure is made ready: words are being written in it. */
+  overlayStays?: boolean
   /** As `overlay`, but only looked at: the pointer goes through to the figure. */
   marks?: ReactNode
   /** The figure stands on the ground: kept clear of what floats at the stage's foot. */
@@ -57,6 +59,8 @@ interface Props {
   arms?: RefObject<Arms & Posing & Boned | null>
   /** Set to what looks nearer or farther at her while she is there. */
   looks?: RefObject<((how: Nearer) => boolean) | null>
+  /** Set to what tells what of her is seen at a point of the screen, while she is there. */
+  seenAt?: RefObject<((x: number, y: number) => { added: string } | { layer: string } | null) | null>
   /** Told once the package has been drawn a while, to take its portrait. */
   onShown?: (canvas: HTMLCanvasElement) => void
 }
@@ -72,7 +76,7 @@ const WAITING_MS = 100
 /** How long (ms) after she last came nearer she is drawn as finely as she is seen. */
 const FINE_AFTER = 160
 
-export function FigureStage({ manifest, atlasUrl, preview, pose, reaching, light, shakes, pickable, onPick, onMenu, onPickAddition, onMoveAddition, onError, overlay, marks, stands, arms, looks, onShown }: Props) {
+export function FigureStage({ manifest, atlasUrl, preview, pose, reaching, light, shakes, pickable, onPick, onMenu, onPickAddition, onMoveAddition, onError, overlay, overlayStays, marks, stands, arms, looks, seenAt, onShown }: Props) {
   const areaRef = useRef<HTMLDivElement>(null)
   /** Where the canvas is in its parent, for the overlay. */
   const [box, setBox] = useState<{ left: number, top: number, width: number, height: number } | null>(null)
@@ -130,6 +134,14 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, reaching, light
       if (image.pixels[(py * image.width + px) * 4 + 3] >= GRAB_ALPHA) return { name, point }
     }
     return null
+  }
+
+  if (seenAt) {
+    seenAt.current = (x, y) => {
+      const hit = additionAt(x, y)
+      const layer = hit ? null : stageRef.current?.pickPackageLayer(x, y, picked => latest.current.pickable(picked.name))
+      return hit ? { added: hit.name } : layer ? { layer: layer.name } : null
+    }
   }
 
   /** The light atlas of the package drawn, when the light goes by one. */
@@ -275,6 +287,7 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, reaching, light
       stageRef.current = null
       if (arms) arms.current = null
       if (looks) looks.current = null
+      if (seenAt) seenAt.current = null
       packages.current = new OnStage()
       shadedRef.current = null
       drivingRef.current = null
@@ -363,7 +376,7 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, reaching, light
         }}
       />
       {marks && box && !swinging && !waiting && <div className="stage-overlay marks" style={box}>{marks}</div>}
-      {overlay && box && !waiting && <div className="stage-overlay" style={box}>{overlay}</div>}
+      {overlay && box && (!waiting || overlayStays) && <div className="stage-overlay" style={box}>{overlay}</div>}
     </div>
     {waiting && failed !== manifest && <div className="float preparing" role="status"><i className="spin" />{copy.preparing}</div>}
     <div className="float zoom-bar">

@@ -11,13 +11,20 @@ import { compose } from './compose'
 import { words } from './copy'
 import { letteringFor } from './lettering'
 import { loops } from './loop'
+import { ofFilm } from '../remarks'
+import { RemarksOverlay } from '../RemarkStage'
 
 /** How long (ms) of a frame may go into moving her, and after how long she is said to be worked out. */
 const BUDGET = 11
 const STILL_BUDGET = 22
 const SAY_AFTER = 350
+/** Times are kept to a millisecond: so near (frames) the next frame it is that one. */
+const FRAME_NEAR = 0.07
 
-export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose, onError }: { bench: Bench, state: BenchState, film: Film, shown: boolean, taking: boolean, chosen: Segment | null, onChoose: (id: string) => void, onError: (error: unknown) => void }) {
+/** How far (s) from the moment a place was marked at it is still seen. */
+const MARK_SEEN = 0.2
+
+export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose, onError, marking, marked, onMarked }: { bench: Bench, state: BenchState, film: Film, shown: boolean, taking: boolean, chosen: Segment | null, onChoose: (id: string) => void, /** Places are marked, and the one chosen. */ marking: boolean, marked: number | null, onMarked: (id: number | null) => void, onError: (error: unknown) => void }) {
   const area = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const [size, setSize] = useState({ width: 0, height: 0 })
@@ -59,7 +66,7 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
       const { film, state } = latest.current
       const at = bench.tick()
       // An action is seen by its own frames a second, as a game shows it.
-      const time = film.action ? Math.floor(at * film.frame.fps + 1e-3) / film.frame.fps : at
+      const time = film.action ? Math.floor(at * film.frame.fps + FRAME_NEAR) / film.frame.fps : at
       if (time === drawnAt && !stale.current) return
       const behind = bench.backdrops.ask(film, time)
       let there = true
@@ -166,7 +173,35 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
   return (
     <div className="film-area" ref={area}>
       <canvas ref={canvas} className={`film-canvas${state.her || film.captions ? ' hers' : ''}${film.action ? ' clear' : ''}`} width={1} height={1} style={size} onPointerDown={hold} />
+      {marking && <div className="stage-overlay" style={size}><Marked bench={bench} film={film} playing={state.playing} chosen={marked} onChoose={onMarked} /></div>}
       {(state.loading || taking || late || state.readying || state.hearing) && <div className="float preparing" role="status"><span className="spin" />{state.loading || taking ? words.getting : state.hearing ? words.fitting : words.computing}</div>}
     </div>
+  )
+}
+
+/** The places marked in the film at the moment looked at. */
+function Marked({ bench, film, playing, chosen, onChoose }: { bench: Bench, film: Film, playing: boolean, chosen: number | null, onChoose: (id: number | null) => void }) {
+  const { fps } = film.frame
+  const [at, setAt] = useState(bench.time)
+  useEffect(() => {
+    let frame = 0
+    const go = () => {
+      frame = requestAnimationFrame(go)
+      setAt(bench.time)
+    }
+    go()
+    return () => cancelAnimationFrame(frame)
+  }, [bench])
+  return (
+    <RemarksOverlay
+      about={ofFilm(film.id)}
+      // The film may have been made shorter since.
+      seen={remark => !playing && Math.abs(Math.min(film.seconds, remark.at ?? 0) - at) < MARK_SEEN}
+      chosen={chosen}
+      onChoose={onChoose}
+      onBegin={() => bench.pause()}
+      // The frame that is shown: an action's is held until its next.
+      onBox={() => ({ at: (film.action ? Math.floor(bench.time * fps + FRAME_NEAR) : Math.round(bench.time * fps)) / fps })}
+    />
   )
 }

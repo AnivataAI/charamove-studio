@@ -11,7 +11,7 @@ import { BONES } from '../skeleton.ts'
 import { asDrawn } from '../binding.ts'
 import { changedBoxes } from '../differences.ts'
 import { drawFigures, drawShaken } from '../still.ts'
-import { acrossOf, GAP, jpeg } from './agentLook.ts'
+import { acrossOf, drawFrame, GAP, jpeg } from './agentLook.ts'
 import { NotDone } from './notDone.ts'
 
 const STRIP = 24
@@ -148,7 +148,7 @@ function unlikeAt(a: HTMLCanvasElement, b: HTMLCanvasElement): Changed[] {
  * a raised arm is where it was drawn, whatever holds it off there: that is where its joints are put. `against`: another
  * package of hers; `otherwise` is then where each picture is not alike with hers, and that is framed.
  */
-export async function drawSheet(host: StudioHost, id: string, helds: readonly Held[], names: readonly string[], { region, size, grid = false, bones, shaken, against }: { region: Box, size: number, grid?: boolean, bones?: Marks, shaken?: readonly number[], against?: string }): Promise<{ type: string, data: string, otherwise?: Changed[][] }> {
+export async function drawSheet(host: StudioHost, id: string, helds: readonly Held[], names: readonly string[], { region, size, grid = false, bones, shaken, against, framed = [] }: { /** Drawn over her, so that they are seen. */ framed?: readonly Box[],  region: Box, size: number, grid?: boolean, bones?: Marks, shaken?: readonly number[], against?: string }): Promise<{ type: string, data: string, otherwise?: Changed[][] }> {
   const read = await host.manifest(id)
   const manifest = bones ? { ...read, anime25dPlayback: asDrawn(read.anime25dPlayback as Playback) } : read
   const atlasUrl = await host.atlasUrl(id)
@@ -186,7 +186,7 @@ export async function drawSheet(host: StudioHost, id: string, helds: readonly He
     context.fillStyle = '#b9bbc1'
     context.fillRect(x, y, width, height)
     context.drawImage(picture, region.x, region.y, region.width, region.height, x, y, width, height)
-    if (grid || bones || otherwise) {
+    if (grid || bones || otherwise || framed.length > 0) {
       context.save()
       context.beginPath()
       context.rect(x, y, width, height)
@@ -194,14 +194,8 @@ export async function drawSheet(host: StudioHost, id: string, helds: readonly He
       const put = ([px, py]: Point): Point => [x + (px - region.x) * width / region.width, y + (py - region.y) * height / region.height]
       if (grid) drawGrid(context, region, put)
       if (bones) drawBones(context, bones, helds[index], put)
-      for (const box of otherwise?.[index] ?? []) {
-        const [[left, top], [right, bottom]] = [put([box.x, box.y]), put([box.x + box.w, box.y + box.h])]
-        for (const [width, colour] of [[4, 'rgba(255, 255, 255, 0.85)'], [2, '#d2461e']] as const) {
-          context.lineWidth = width
-          context.strokeStyle = colour
-          context.strokeRect(left, top, right - left, bottom - top)
-        }
-      }
+      for (const { x, y, w, h } of otherwise?.[index] ?? []) drawFrame(context, put([x, y]), put([x + w, y + h]))
+      for (const { x, y, width, height } of framed) drawFrame(context, put([x, y]), put([x + width, y + height]))
       context.restore()
     }
     if (strip === 0) continue

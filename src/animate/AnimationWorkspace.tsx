@@ -32,6 +32,8 @@ import { ReadyActions, readyNameOf } from './ActionPanel'
 import { Agent } from './agent'
 import { Bench } from './bench'
 import { ExportDialog } from './ExportDialog'
+import { ofFilm } from '../remarks'
+import { RemarksBar } from '../RemarkStage'
 import { said, words } from './copy'
 import { endOf, SHORTEST } from './document'
 import { FilmStage } from './FilmStage'
@@ -57,12 +59,14 @@ export const PICTURE_FILES = ['png', 'jpg', 'jpeg', 'webp', 'mp4', 'mov', 'm4v',
 /** Takes what is being typed before what is pressed next: choosing something else would close the field first. */
 function leaveField(pressed: Element) {
   const field = document.activeElement
+  // What is marked in the picture takes its own words, and its buttons are of them.
+  if (pressed.closest('.remark, .remarks-bar, .remark-said') && field?.closest('.remark-said')) return
   if (field instanceof HTMLElement && field.matches('input, textarea') && !field.contains(pressed) && !pressed.closest('label')?.contains(field)) field.blur()
 }
 
 interface Message { text: string, bad?: boolean, good?: boolean }
 
-export function AnimationWorkspace({ host, desk, figureDesk, known, shown, covered, switcher, agents, onSettings, onReady, onShow }: {
+export function AnimationWorkspace({ host, desk, figureDesk, known, shown, covered, switcher, agents, onConnect, onSettings, onReady, onShow }: {
   host: StudioHost
   desk: AgentDesk
   /** Where an AI finds the figure that is open in the other workspace. */
@@ -74,6 +78,8 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
   switcher: ReactNode
   /** What shows the AIs that are connected, and how to connect one. */
   agents: ReactNode
+  /** Connects an AI, while none is. */
+  onConnect: (() => void) | null
   onSettings: () => void
   /** What there is has been looked for: it can be shown. */
   onReady: () => void
@@ -82,6 +88,13 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
 }) {
   const [messages, setMessages] = useState<Message[]>([])
   const [chosen, setChosen] = useState<string | null>(null)
+  /** Places are marked for an AI to change, and which of them is chosen. */
+  const [marking, setMarking] = useState(false)
+  const [marked, setMarked] = useState<number | null>(null)
+  const mark = (on: boolean) => {
+    setMarking(on)
+    setMarked(null)
+  }
   const [keys, setKeys] = useState(false)
   /** What it is to be exported as is asked for. */
   const [asking, setAsking] = useState(false)
@@ -419,7 +432,8 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
         if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
         return void bench.write().catch(fail), true
       case 'export': if (canExport) setAsking(true); return true
-      case 'leave': return segment ? (setChosen(null), true) : false
+      case 'remark': return working ? (mark(!marking), true) : false
+      case 'leave': return marking ? (mark(false), true) : segment ? (setChosen(null), true) : false
       case 'remove': return segment ? (drop(segment), true) : false
       case 'split':
         return segment && canSplit(segment) ? (split(segment), true) : false
@@ -484,6 +498,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
     ? [
         { name: state.playing ? words.pause : words.play, command: 'play', run: play },
         { name: words.toStart, run: () => bench.seek(0) },
+        { name: copy.remarks, command: 'remark', run: () => mark(!marking) },
         LINE,
         { name: copy.undo, command: 'undo', disabled: !store.undoable, run: undo },
         { name: copy.redo, command: 'redo', disabled: !store.redoable, run: () => store.redo() },
@@ -491,6 +506,8 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
         { name: `${copy.exportShort}…`, command: 'export', disabled: !canExport, run: () => setAsking(true) },
       ]
     : []
+
+  useEffect(() => setMarked(null), [film?.id])
 
   /** The keys are this workspace's: nothing lies over it. */
   const keyed = shown && !keys && !covered && !asking
@@ -563,7 +580,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
       {panels.left && <MediaPanel bench={bench} state={state} film={film} kind={kind} onKind={listed} onAct={action => void beginAction(action)} onError={troubled} />}
       <main className={working ? 'stage' : 'stage empty'} onContextMenu={event => menuAt(event, working ? stageMenu() : [], event.currentTarget)}>
         {film && working
-          ? <FilmStage key={film.id} bench={bench} state={state} film={film} shown={shown} taking={taking} chosen={segment} onChoose={setChosen} onError={fail} />
+          ? <FilmStage key={film.id} bench={bench} state={state} film={film} shown={shown} taking={taking} chosen={segment} onChoose={setChosen} onError={fail} marking={marking} marked={marked} onMarked={setMarked} />
           : begun && (
               <div className="choose-her">
                 <h2>{film || wanted ? words.pickHer : kind === 'action' ? words.startAction : kind === 'lines' ? words.startLines : words.start}</h2>
@@ -572,6 +589,19 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
                 {taking && <div className="float preparing" role="status"><span className="spin" />{words.getting}</div>}
               </div>
             )}
+        {film && working && marking && (
+          <RemarksBar
+            about={ofFilm(film.id)}
+            chosen={marked}
+            onChoose={({ id, at = 0 }) => {
+              bench.pause()
+              bench.seek(at)
+              setMarked(marked === id ? null : id)
+            }}
+            onLeave={() => mark(false)}
+            onConnect={onConnect}
+          />
+        )}
         {offered && <div className="stage-foot"><div className="float next"><Icon name="voice" /><span>{film.action ? words.nextLines : words.nextVoice}</span><Button main disabled={state.going !== null} onClick={() => void (film.action ? putVoices(true) : put('voice'))}>{film.action ? words.putFolder : words.put}</Button></div></div>}
       </main>
       {messages.length > 0 && (
@@ -594,6 +624,8 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
           chosen={chosen}
           onChoose={setChosen}
           onError={fail}
+          marking={marking}
+          onMark={() => mark(!marking)}
           menuOf={lineMenu}
           empty={{
             camera: state.her && (film.words || hasVoice) && <Link disabled={state.hearing} onClick={() => void shoot()}>{state.hearing ? words.fitting : words.makeShots}</Link>,

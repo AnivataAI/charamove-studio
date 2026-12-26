@@ -100,6 +100,10 @@ import { Guide, Start } from './Start'
 import { usePanels } from './usePanels'
 import { useFinish, wantOf } from './useFinish'
 import { useReshape } from './useReshape'
+import type { Remark } from './remarks'
+import { heldAlike, ofFigure, thereIn } from './remarks'
+import type { Seen } from './RemarkStage'
+import { RemarksBar, RemarksOpener, RemarksOverlay } from './RemarkStage'
 import { useShortcuts } from './useShortcuts'
 import type { Ground } from './redraw'
 import { LINE } from './menuItems'
@@ -190,7 +194,7 @@ const NONE_UP: { hand: ReturnType<typeof handsOf>[number], by: typeof NO_REACH }
 /** The figure's workspace. */
 interface Asking { going: boolean, /** Why what the service drew last came to nothing. */ wrong?: string, /** By which words what is on her was drawn. */ words?: string, end: (answered: Answer | { held: string[] }) => void }
 
-export function App({ host, desk, shown: onScreen, covered, settings, switcher, agents, onSettings, onKnown }: {
+export function App({ host, desk, shown: onScreen, covered, settings, switcher, agents, onConnect, onSettings, onKnown }: {
   host: StudioHost
   /** Where an AI finds the figure that is open. */
   desk: FigureDesk
@@ -203,6 +207,8 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
   switcher: ReactNode
   /** The AIs that are connected, if any. */
   agents: ReactNode
+  /** Connects an AI, while none is. */
+  onConnect: (() => void) | null
   onSettings: (open: boolean) => void
   /** Told of the figures there are, here and on the site. */
   onKnown: (known: { figures: Figure[], site: SiteState }) => void
@@ -225,6 +231,10 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
   const [heldAsked, setHeld] = useState(AT_REST)
   const [looked, setLooked] = useState<Looked | null>(null)
   const [shakes, setShakes] = useState(0)
+  /** Places are marked for an AI to change, and which of them is chosen. */
+  const [marking, setMarking] = useState(false)
+  const [marked, setMarked] = useState<number | null>(null)
+  const seenAt = useRef<((x: number, y: number) => { added: string } | { layer: string } | null) | null>(null)
   /** What the page waits for; nothing else is started meanwhile. */
   const [busy, setBusy] = useState<'working' | 'saving' | 'trying' | 'splitting' | null>(null)
   const [messages, setMessages] = useState<Message[]>([])
@@ -1127,6 +1137,12 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
     if (next !== 'pick') setShowing('draft')
   }
 
+  const mark = (on: boolean) => {
+    setMarking(on)
+    setMarked(null)
+    setLooked(null)
+  }
+
   const setAdded = (next: (added: Added[]) => Added[], key?: string) => edit(draft => {
     const added = next(draft.added ?? [])
     return { ...draft, added: added.length > 0 ? added : undefined }
@@ -1472,6 +1488,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
     { name: copy.redo, command: 'redo', disabled: !canRedo, run: redo },
     LINE,
     { name: copy.zoomWhole, command: 'whole', run: () => looks.current?.('whole') },
+    opened?.editable && { name: copy.remarks, command: 'remark', run: () => mark(!marking) },
     !still && { name: copy.shake, run: () => { tour.stop(); shake() } },
     LINE,
     opened?.editable && { name: copy.save, command: 'save', disabled: !dirty, run: () => void save() },
@@ -1500,12 +1517,14 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
     if (what === 'closer' || what === 'farther' || what === 'whole') return looks.current?.(what) ?? false
     if (what === 'leave' && listing) return setListing(false), true
     if (what === 'leave' && looked) return setLooked(null), true
+    if (what === 'leave' && marking) return mark(false), true
     if (!free) return false
     if (what === 'open') return void openPackage(), true
     if (!opened) return false
     if (what === 'export') return openExport(), true
     if (!opened.editable) return false
     switch (what) {
+      case 'remark': return mark(!marking), true
       case 'save':
         if (dirty || Object.keys(reshape.asked).length > 0) void save()
         return true
@@ -1561,6 +1580,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
       default: return false
     }
   }
+  useEffect(() => setMarked(null), [opened?.figure.key])
   useShortcuts(command, onScreen && !covered && !settings && !over)
   useEffect(() => onKnown({ figures, site }), [figures, site, onKnown])
 
@@ -1592,19 +1612,54 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
 
   // The head is held straight while a tool draws on the figure: what it draws is on the figure at rest.
   const still = (tool === 'brush' || tool === 'joint') && showing === 'draft'
-  const posed = !still && isPosed(held)
   /** How she is held for the bones that are out: her head turned, her eyes half shut, an arm up. */
   const [upGesture, upSide] = [armOut?.gesture, armOut?.side]
+  const forBones = useMemo((): Held => {
+    if (turnOut) return { ...AT_REST, headYaw: turning.way === 'plus' ? 1 : turning.way === 'minus' ? -1 : 0, headPitch: turning.way === 'up' ? 1 : turning.way === 'down' ? -1 : 0 }
+    if (face && faceLook === 'half') return { ...AT_REST, lids: 0.5 }
+    if (face && faceLook === 'open') return { ...AT_REST, mouth: 'a' }
+    return upGesture ? { ...AT_REST, gesture: upGesture as Held['gesture'], hand: upSide! } : AT_REST
+  }, [turnOut, turning.way, face, faceLook, upGesture, upSide])
+  /** How she is held in what is seen now. */
+  const heldNow = still ? forBones : held
+  /** Where the places marked on her are kept, while more are. */
+  const remarking = marking && opened?.editable && !comparing ? ofFigure(opened.figure.key) : null
+  /** What a place marked on her is of. */
+  const markOf = (box: DOMRect): Seen => {
+    try {
+      const pieces = thereIn((x, y) => {
+        const there = seenAt.current?.(box.left + x * box.width, box.top + y * box.height)
+        return !there ? null : 'added' in there ? there.added : rowOfLayer(rows, there.layer)?.target ?? null
+      })
+      return { held: heldNow, pieces }
+    } catch {
+      // The picture shows it without.
+      return { held: heldNow }
+    }
+  }
+  /** Chooses one, with her held as she was when it was made. */
+  const goToMark = ({ id, area, held: asked = AT_REST }: Remark) => {
+    const was = heldWith(asked, gestures)
+    tour.stop()
+    // Looked at nearer, it may be past the stage's edge.
+    const [stage, picture] = ['.stage', '.figure-canvas'].map(part => document.querySelector(`.studio:not([inert]) ${part}`)?.getBoundingClientRect())
+    if (stage && picture) {
+      const [x, y] = [picture.left + (area.x + area.w / 2) * picture.width, picture.top + (area.y + area.h / 2) * picture.height]
+      if (x < stage.left || x > stage.right || y < stage.top || y > stage.bottom) looks.current?.('whole')
+    }
+    if (!heldAlike(was, heldNow)) {
+      if (still) take('pick')
+      setHeld(was)
+    }
+    setMarked(marked === id ? null : id)
+  }
+  const posed = !still && isPosed(held)
   const pose = useMemo(() => {
     if (!still) return driverOf(held)
     // Not swaying by herself, or the points would not be on her.
     const quiet = inBones ? { idleSway: false, breathing: false, autoBlink: false } : {}
-    if (turnOut) return { ...quiet, ...driverOf({ ...AT_REST, headYaw: turning.way === 'plus' ? 1 : turning.way === 'minus' ? -1 : 0, headPitch: turning.way === 'up' ? 1 : turning.way === 'down' ? -1 : 0 }) }
-    if (face && faceLook === 'half') return { ...driverOf(AT_REST), ...quiet, lidL: 0.5, lidR: 0.5 }
-    if (face && faceLook === 'open') return { ...driverOf({ ...AT_REST, mouth: 'a' }), ...quiet }
-    if (upGesture) return { ...driverOf({ ...AT_REST, gesture: upGesture as Held['gesture'], hand: upSide! }), ...quiet }
-    return { ...driverOf(AT_REST), ...quiet }
-  }, [still, held, inBones, turnOut, turning.way, face, faceLook, upGesture, upSide])
+    return { ...driverOf(forBones), ...quiet }
+  }, [still, held, inBones, forBones])
   /** That hand, held still where it is drawn: it waves. */
   const upStill = useMemo(() => (upGesture && opened ? handsOf(opened.base.playback, { gesture: upGesture as Held['gesture'], hand: upSide! }).map(hand => ({ hand, by: NO_REACH })) : NONE_UP), [upGesture, upSide, opened])
   /** Whether the hands up are held still, for the added piece chosen to be put on them: they wave. Not as she goes through her gestures. */
@@ -1860,6 +1915,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
                 shakes={shakes}
                 arms={arms}
                 looks={looks}
+                seenAt={seenAt}
                 pickable={pickable}
                 stands={'groundY' in bodyOf(opened.base.playback, size.exact)}
                 onPick={tool === 'pick' ? layer => { const row = layer === null ? undefined : rowOfLayer(rows, layer); if (row) choose(row.target); else setSelected(null) } : undefined}
@@ -1911,7 +1967,10 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
                     ))}
                   </>
                 )}
-                overlay={tool === 'brush' && drawing
+                overlayStays={remarking !== null}
+                overlay={remarking
+                  ? <RemarksOverlay about={remarking} seen={({ held: was = AT_REST }) => heldAlike(heldWith(was, gestures), heldNow)} chosen={marked} onChoose={setMarked} onBegin={tour.stop} onBox={markOf} />
+                  : tool === 'brush' && drawing
                   ? <BrushOverlay size={size} tool={brush} strokes={strokes.present} onStroke={stroke => setStrokes(history => changed(history, [...history.present, stroke]))} />
                   : turnOut && drawing
                     ? <TurnOverlay size={size.exact} box={turnBox} name={copy.turnName(turnFamily)} by={turnedNow} onPick={pickTurned} onChange={({ wide, high, ...by }) => putTurn(turnBox && wide !== undefined && high !== undefined ? stretched(opened!.base.playback, turnFamily, turning.way, turnedNow, turnBox, { wide, high }) : by)} />
@@ -1935,6 +1994,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
                       )
                     : undefined}
               />
+              {remarking && <RemarksBar about={remarking} chosen={marked} onChoose={goToMark} onLeave={() => mark(false)} onConnect={onConnect} />}
               <div className="stage-foot">
                 {!still && <LookBar held={held} gestures={gestures} stops={stops} touring={tour.at} open={looked} onOpen={setLooked} onHold={hold} onShake={() => { tour.stop(); shake() }} onTour={() => { setLooked(null); tour.start() }} onStop={tour.stop} />}
                 <VersionList
@@ -1953,6 +2013,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
                     tour.stop()
                     setCompared([a, b])
                   }}
+                  beside={opened.editable && <RemarksOpener about={ofFigure(opened.figure.key)} open={marking} onOpen={() => mark(!marking)} />}
                 />
               </div>
             </main>

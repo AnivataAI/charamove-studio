@@ -7,7 +7,7 @@ export type Command =
   | 'left' | 'right' | 'both' | 'keys' | 'settings'
   | 'previous' | 'next' | 'erase' | 'smaller' | 'larger'
   | 'closer' | 'farther' | 'whole'
-  | 'play' | 'split'
+  | 'play' | 'split' | 'remark'
   | 'nudge'
 
 /** What each command's keys are; `mod` is ⌘ on a Mac and Ctrl elsewhere. */
@@ -41,6 +41,7 @@ export const KEYS: Record<Exclude<Command, 'nudge'>, { key: string, mod?: true, 
   whole: { key: '0', mod: true },
   play: { key: ' ' },
   split: { key: 's' },
+  remark: { key: 'n' },
 }
 
 export interface KeyPress {
