@@ -55,21 +55,46 @@ test('a scene is told of the film by its own time, and of sounds as loud as they
 })
 
 test('every loop of a shader ends, whatever it says', () => {
-  const rounds = (source: string) => counted(source, 'N').split(`if(++N>${MOST_ROUNDS})break;`).length - 1
+  const rounds = (source: string) => counted(source, 'N').split(/if\(\+\+N>\d+\)break;|\+\+N<=\d+&&\(/).length - 1
   assert.equal(counted('void main() {}', 'N'), 'void main() {}')
   assert.equal(rounds('void main() { for (;;) { x += 1.; } }'), 1)
   assert.equal(rounds('void main() { for (int i=0;i<3;i++) for (;;) x += 1.; }'), 2)
   assert.equal(rounds('void main() { do { while (true); } while (true); }'), 2)
   assert.equal(rounds('void main() { if (a) for(;;) x++; else while(b) { x--; } }'), 2)
+  assert.match(counted('void main() { while (a(b)) x++; }', 'N'), new RegExp(`while \\(\\+\\+N<=${MOST_ROUNDS}&&\\(a\\(b\\)\\)\\) x\\+\\+;`))
   // What only looks like one is none, and what is hidden is found.
   assert.equal(rounds('// for (;;) {}\nvoid main() { float format = 1.; /* while */ }'), 0)
   // One written over two lines is none any more: it is not put together again.
   assert.doesNotMatch(counted('void main() { f\\\nor(;;) {} }', 'N'), /for|\\/)
-  for (const hidden of ['#define L for(;;)\nvoid main() { L; }', '#define B {\nvoid main() { while(true) B } }', '#define while if\nvoid main() {}', 'void main() { for (;; }']) assert.throws(() => counted(hidden, 'N'), hidden)
-  // Lines stay where they were, for what the compiler says of them.
-  const text = '#version 300 es\nvoid main() {\n  for (;;) {\n    x;\n  }\n}'
-  const at = counted(text, 'N').split('\n').findIndex(line => line.includes('x;'))
-  assert.equal(at, 3)
+  for (const hidden of [
+    '#define L for(;;)\nvoid main() { L; }', '\f#define L for(;;)\nvoid main() { L; for(;;); }', '#define B {\nvoid main() { while(true) B } }', '#define while if\nvoid main() {}', 'void main() { for (;; }', '#define J(a,b) a##b\nvoid main() { for (;;); }',
+    'void main() { for(;;\n#if 0\n) x; (\n#endif\n) { y; } }', 'void main() { for(;;)\n#if 0\n{ x; }\n#endif\n{ y; } }', 'void main() { while\n#if 0\n(a)\n#endif\n(true) y; }', 'void main() {\n#if 0\n{\n#endif\nfor(;;) x; }',
+  ]) assert.throws(() => counted(hidden, 'N'), hidden)
+  // Which while ends a do is not gone by: one that is not there takes no count away.
+  assert.equal(rounds('void main() {\n#if 0\ndo {}\n#endif\nx; while(true) { y; } }'), 1)
+  assert.equal(rounds('#define D(a)\nvoid main() { D(do {}) x; while(true) { y; } }'), 1)
+})
+
+test('what counts a shader’s loops leaves its lines where they were, and comes where it is always there', () => {
+  /** The line, as the compiler counts them, that has `what`. */
+  const lineOf = (made: string, what: string) => {
+    let line = 0
+    for (const row of made.split('\n')) {
+      const said = /^#line (\d+)/.exec(row)
+      line = said ? Number(said[1]) - 1 : line + 1
+      if (row.includes(what)) return line
+    }
+  }
+  const loop = 'void main() {\n  for (;;) {\n    x;\n  }\n}'
+  for (const [before, line] of [['', 3], ['#version 300 es\n', 4], ['#version 300 es\n#define PI 3.14\n', 5], ['#ifdef GL_ES\nprecision highp float;\n#endif\n', 6], ['#version 300 es\n#ifdef A\n#extension A : enable\n#endif\nprecision highp float;\n', 8]] as const) {
+    const made = counted(before + loop, 'N')
+    assert.equal(lineOf(made, 'x;'), line, before)
+    // Every # is the first on its line, the version first of all, and the count is told of in no branch.
+    assert.ok(made.split('\n').every(row => !/\S.*#/.test(row)), before)
+    assert.ok(!before.startsWith('#version') || made.startsWith('#version'), before)
+    const until = made.slice(0, made.indexOf('int N=0'))
+    assert.equal(until.split('#if').length, until.split('#endif').length, before)
+  }
 })
 
 test('what a scene says can be set is taken only as far as it is sound', () => {

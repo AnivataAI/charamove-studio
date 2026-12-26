@@ -15,6 +15,7 @@ export const params = {
 export function setup(f) { return { /* made once: positions, paths, canvases */ } }   // optional
 export function step(state, f) { /* moves state on by f.dt, 1/60 s */ }                // optional: only for what builds on itself
 export function draw(f, state) { /* one moment, from nothing */ }                      // needed
+export const captions = false    // only where the scene shows the words itself: the film's own captions stay away while it is on
 ```
 
 **A moment is always the same picture.** Frames are drawn in any order, some again, some never. So `draw` works everything out from `f.time` and never adds up from frame to frame: no counters at the top of the module, nothing changed in `state` by `draw`. Math.random() gives the same numbers in the same order for each call of setup, step and draw; Date and performance.now() are the scene's time. What must build on itself (springs, flocks, water) goes in `step`: it is called for every 1/60 s from 0, so keep it light; state of plain data (numbers, arrays, objects, typed arrays) lets it go back without starting over.
@@ -30,20 +31,20 @@ Time, seconds: `time` from the scene's start; `duration`; `progress` 0 to 1 over
 ```glsl
 void main() { colour = vec4(uv, .5 + .5 * sin(time), 1.); }
 ```
-There already (GLSL ES 3.00; no #version, no precision lines): `uv` 0 to 1 from the top left, `at` in the frame's units, `size`, `time`, `progress`, `duration`, `beat` (goes on by 1 each beat), `pulse`, `bar`, `loud`, `low`, `mid`, `high`, `voice`. Set `colour` (alpha apart, not multiplied in). Declare your own: `uniform vec3 tint;` with `f.shade(SRC, { tint: f.params.tint })`; numbers, lists, #rrggbb as vec3, a picture or OffscreenCanvas as sampler2D (its top at y 0). Loops end after 20000 rounds in all; a loop or a brace in a #define is refused.
+There already (GLSL ES 3.00; no #version, no precision lines): `uv` 0 to 1 from the top left, `at` in the frame's units, `size`, `time`, `progress`, `duration`, `beat` (goes on by 1 each beat), `pulse`, `bar`, `loud`, `low`, `mid`, `high`, `voice`. Set `colour` (alpha apart, not multiplied in). These names are taken: call your own otherwise. Declare your own: `uniform vec3 tint;` with `f.shade(SRC, { tint: f.params.tint })`; numbers, lists, #rrggbb as vec3, a picture or OffscreenCanvas as sampler2D (its top at y 0). Loops end after 20000 rounds in all; a loop or a brace in a #define is refused.
 `gl`: WebGL2 itself, for geometry and your own passes. Cleared at each draw; viewport in real pixels (`gl.drawingBufferWidth`). Make programs and buffers in setup. A shader that does not compile is told of by itself. What you put on the screen is taken with alpha multiplied in.
-Using ctx and gl or shade together: the picture is the 2D one; put the other on it with `ctx.drawImage(f.gl.canvas, 0, 0, f.width, f.height)`.
+Using ctx and gl or shade together (taking `ctx` out of f is using it): the picture is the 2D one; put the other on it with `ctx.drawImage(f.gl.canvas, 0, 0, f.width, f.height)`.
 
 `random(...keys)`: a number 0 to 1 that is always the same for these keys: `f.random(i, 1)`. `noise(x, y, z)`: smooth, 0 to 1.
 
 `beat`: of the music. `pulse` 1 on the beat, falling to 0; `index`, `phase` 0 to 1 to the next, `since` seconds; `bar`, `inBar` (0 is the first beat), `barPhase`, `perBar`, `seconds` between beats; `loud` 0 quiet passage, 1 usual, 2 loudest; `known` false where no beats were found: pulse is 0 then. Work out what happened n beats ago from `beats` (times) rather than remembering it.
 `bars`: { start, end, loud }.
 `music`: `loud`, `low`, `mid`, `high`, and `bands`, 16 of them from low to high; 0 to 1. `voice.loud` likewise.
-`lines`: the captions: { index, text, under, strong, start, end, letters: [{ text, start, end }] }. `line`: the one now or null, with `time`, `progress`, and `progress` of each letter: 0 before it is sung, 1 after. A letter begins when it is sung where `timed`, else evenly.
+`lines`: the captions: { index, text, under, strong, start, end, letters: [{ text, start, end }] }. `line`: the one now or null, with `time`, `progress`, and `progress` of each letter: 0 before it is sung, 1 after. A letter begins when it is sung where `timed`, else evenly. When the words are the picture, draw them from these, never from a list of your own: the user may change them. Say `export const captions = false`, so that they are not there twice.
 All these times are the scene's own, as `time` is.
 
-`figures`: who is seen, back to front: { id, name, x, y, width, height, face: { x, y, width, height } or null, share (how much of them is there while they fade) }. `figure`: the first or null. In the scene's units: behind them as they stand, on `front` as the shot shows them. Only in draw.
-`view`: { x, y, width, height, zoom }: what of a scene behind them the shot sees now. A backdrop is moved and cropped with the camera by itself; `front` is not.
+`figures`: who is seen, back to front: { id, name, x, y, width, height, face: { x, y, width, height } or null, share (how much of them is there while they fade) }. `figure`: the first or null. In the scene's units: behind them as they stand, on `front` as the shot shows them. Only in draw; there may be none: give what goes by them a usual place.
+`view`: { x, y, width, height, zoom }: what of a scene behind them the shot sees now. A backdrop is moved and cropped with the camera by itself; `front` is not. Of several on `front` the one that begins later is on top.
 
 ## So that it looks right
 

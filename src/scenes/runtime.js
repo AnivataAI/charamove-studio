@@ -13,15 +13,20 @@ const STEPS = 60
 const [KEPT_EACH, KEPT_MOST] = [300, 60]
 /** So long (ms) one frame's drawing on the graphics card may take in all. */
 const DRAWN_WITHIN = 1500
-const MOST_POINTS = 2e7
+/** So many different shaders of `f.shade` are kept. */
+const MOST_PROGRAMS = 64
+const MOST_POINTS = 5e6
 const RESET = 'the graphics card was reset: it was given too much to draw, or a shader took too long'
 /** What a scene writes to the console, so much of it. */
 const [MOST_SAID, LONGEST_SAID] = [40, 300]
 
 /** What went wrong, and in which line of the scene. */
 class Wrong extends Error {}
+/** The graphics card was: nothing can be drawn here any more. */
+class Reset extends Wrong {}
 
-let port = null
+/** Tells the studio's page something. */
+let post = () => {}
 let of = null
 let said = []
 
@@ -46,12 +51,32 @@ function closeOff() {
   Object.defineProperty(performance, 'now', { value: () => instant })
   // None of these leads anywhere from here; without them a scene that tries is told so at once. What draws on the
   // graphics card otherwise than below could not be kept from never ending.
-  for (const name of ['fetch', 'XMLHttpRequest', 'WebSocket', 'WebTransport', 'EventSource', 'importScripts', 'indexedDB', 'caches', 'Worker', 'SharedWorker', 'BroadcastChannel', 'Notification', 'crypto', 'postMessage', 'close', 'GPU', 'Cache', 'CacheStorage']) {
-    try { Object.defineProperty(self, name, { value: undefined, configurable: false, writable: false }) } catch { /* It has none. */ }
+  for (const name of ['fetch', 'XMLHttpRequest', 'WebSocket', 'WebTransport', 'EventSource', 'importScripts', 'indexedDB', 'caches', 'Worker', 'SharedWorker', 'BroadcastChannel', 'Notification', 'crypto', 'postMessage', 'close', 'ShadowRealm', 'GPU', 'Cache', 'CacheStorage']) {
+    hide(self, name)
   }
-  for (const name of ['gpu', 'storage', 'locks', 'serviceWorker', 'sendBeacon', 'connection']) {
-    try { Object.defineProperty(navigator, name, { value: undefined, configurable: false }) } catch { /* Nor of this. */ }
+  for (const name of ['gpu', 'ml', 'storage', 'locks', 'serviceWorker', 'sendBeacon', 'connection']) {
+    hide(navigator, name)
   }
+}
+
+/** What the language itself does, held on to: a scene cannot put anything of its own under what is done here. */
+const { apply } = Reflect
+const HELD = [Object, Function, Array, String, Number, Boolean, Symbol, RegExp, Map, Set, WeakMap, WeakSet, Uint8Array, MessagePort, Math, JSON, Reflect]
+function holdOn() {
+  const kinds = [...HELD, self.WebGL2RenderingContext, self.WebGLRenderingContext].filter(kind => kind)
+  for (const kind of kinds) for (const each of [kind, kind === Object ? null : kind.prototype]) if (each) Object.freeze(each)
+  // What every object has may be another for one of the scene's; there comes no more to it, as what lists would be read by.
+  Object.preventExtensions(Object.prototype)
+  for (const all of [[], '', new Map(), new Set(), /x/g[Symbol.matchAll]('x')]) Object.freeze(Object.getPrototypeOf(all[Symbol.iterator]()))
+  for (const { name } of HELD) if (name) lock(self, name, self[name])
+  for (const name of ['Math', 'JSON', 'Reflect']) lock(self, name, self[name])
+}
+function lock(object, name, value) {
+  try { Object.defineProperty(object, name, { value, configurable: false, writable: false }) } catch { /* It is so already. */ }
+}
+/** Takes `name` away from `object` and all it has it from. */
+function hide(object, name) {
+  for (let each = object; each && each !== Object.prototype; each = Object.getPrototypeOf(each)) if (each === object || Object.hasOwn(each, name)) lock(each, name, undefined)
 }
 
 /** So that nothing drawn on the graphics card goes on without end: it is waited for, the more often the longer it takes. */
@@ -60,54 +85,64 @@ function guardGraphics(kind, name) {
   const own = kind.prototype
   const wrote = new WeakMap()
   const keeps = new WeakMap()
-  const { shaderSource, getShaderSource, compileShader, getExtension, getShaderParameter, getShaderInfoLog } = own
+  /** What it does itself, whatever the scene has put on a context since. */
+  const does = Object.fromEntries(['shaderSource', 'getShaderSource', 'compileShader', 'getExtension', 'getShaderParameter', 'getShaderInfoLog', 'createFramebuffer', 'createTexture', 'getParameter', 'bindTexture', 'texImage2D', 'bindFramebuffer', 'framebufferTexture2D', 'readPixels', 'isContextLost', 'bindBuffer'].map(what => [what, (gl, ...given) => apply(natives[what], gl, given)]))
+  const natives = Object.fromEntries(Object.keys(does).map(what => [what, own[what]]))
+  const IS = Object.fromEntries(['COMPILE_STATUS', 'FRAMEBUFFER', 'READ_FRAMEBUFFER', 'FRAMEBUFFER_BINDING', 'READ_FRAMEBUFFER_BINDING', 'TEXTURE_BINDING_2D', 'TEXTURE_2D', 'COLOR_ATTACHMENT0', 'RGBA', 'UNSIGNED_BYTE', 'PIXEL_PACK_BUFFER', 'PIXEL_PACK_BUFFER_BINDING'].map(what => [what, own[what]]))
   own.shaderSource = function (shader, source) {
-    wrote.set(shader, String(source))
-    return shaderSource.call(this, shader, counted(source, name))
+    const text = String(source)
+    does.shaderSource(this, shader, counted(text, name))
+    wrote.set(shader, text)
   }
-  own.getShaderSource = function (shader) { return wrote.get(shader) ?? getShaderSource.call(this, shader) }
-  own.getExtension = function (what) { return /debug_shaders/i.test(what) ? null : getExtension.call(this, what) }
+  own.getShaderSource = function (shader) { return wrote.get(shader) ?? does.getShaderSource(this, shader) }
+  // Those that draw by themselves would not be waited for; that which tells what was put in is nobody's business.
+  own.getExtension = function (what) { const asked = String(what); return /debug_shaders|multi_draw|instanced|base_vertex/i.test(asked) ? null : does.getExtension(this, asked) }
+  own.getSupportedExtensions = (all => function () { return apply(all, this, [])?.filter(each => !/debug_shaders|multi_draw|instanced|base_vertex/i.test(each)) ?? null })(own.getSupportedExtensions)
   own.compileShader = function (shader) {
-    compileShader.call(this, shader)
-    if (!getShaderParameter.call(this, shader, this.COMPILE_STATUS) && !this.isContextLost()) throw new Error(`shader: ${told(getShaderInfoLog.call(this, shader), wrote.get(shader))}`)
+    does.compileShader(this, shader)
+    if (!does.getShaderParameter(this, shader, IS.COMPILE_STATUS) && !does.isContextLost(this)) throw new Error(`shader: ${told(does.getShaderInfoLog(this, shader), wrote.get(shader))}`)
   }
   /** Has the card come to the end of what it was given. */
   const settle = gl => {
     let own = keeps.get(gl)
     if (!own) {
-      const [frame, texture] = [gl.createFramebuffer(), gl.createTexture()]
-      const [framed, bound] = [gl.getParameter(gl.FRAMEBUFFER_BINDING), gl.getParameter(gl.TEXTURE_BINDING_2D)]
-      gl.bindTexture(gl.TEXTURE_2D, texture)
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
-      gl.bindFramebuffer(gl.FRAMEBUFFER, frame)
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0)
-      gl.bindFramebuffer(gl.FRAMEBUFFER, framed)
-      gl.bindTexture(gl.TEXTURE_2D, bound)
-      keeps.set(gl, own = { frame, since: 0, each: 1, spent: 0, turn, from: clock(), pixel: new Uint8Array(4) })
+      const [frame, texture] = [does.createFramebuffer(gl), does.createTexture(gl)]
+      const [framed, bound] = [does.getParameter(gl, IS.FRAMEBUFFER_BINDING), does.getParameter(gl, IS.TEXTURE_BINDING_2D)]
+      does.bindTexture(gl, IS.TEXTURE_2D, texture)
+      does.texImage2D(gl, IS.TEXTURE_2D, 0, IS.RGBA, 1, 1, 0, IS.RGBA, IS.UNSIGNED_BYTE, null)
+      does.bindFramebuffer(gl, IS.FRAMEBUFFER, frame)
+      does.framebufferTexture2D(gl, IS.FRAMEBUFFER, IS.COLOR_ATTACHMENT0, IS.TEXTURE_2D, texture, 0)
+      does.bindFramebuffer(gl, IS.FRAMEBUFFER, framed)
+      does.bindTexture(gl, IS.TEXTURE_2D, bound)
+      keeps.set(gl, own = { frame, since: 0, each: 1, spent: 0, turn, pixel: new Uint8Array(4) })
     }
-    if (own.turn !== turn) Object.assign(own, { turn, spent: 0, from: clock() })
-    const read = gl.READ_FRAMEBUFFER ?? gl.FRAMEBUFFER
-    const framed = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING ?? gl.FRAMEBUFFER_BINDING)
-    const packed = gl.PIXEL_PACK_BUFFER ? gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) : null
-    if (packed) gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null)
-    gl.bindFramebuffer(read, own.frame)
+    if (own.turn !== turn) [own.turn, own.spent] = [turn, 0]
+    const read = IS.READ_FRAMEBUFFER ?? IS.FRAMEBUFFER
+    const framed = does.getParameter(gl, IS.READ_FRAMEBUFFER_BINDING ?? IS.FRAMEBUFFER_BINDING)
+    const packed = IS.PIXEL_PACK_BUFFER ? does.getParameter(gl, IS.PIXEL_PACK_BUFFER_BINDING) : null
+    if (packed) does.bindBuffer(gl, IS.PIXEL_PACK_BUFFER, null)
+    does.bindFramebuffer(gl, read, own.frame)
     const began = clock()
-    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, own.pixel)
+    does.readPixels(gl, 0, 0, 1, 1, IS.RGBA, IS.UNSIGNED_BYTE, own.pixel)
     const took = clock() - began
-    if (gl.isContextLost()) throw new Wrong(RESET)
-    gl.bindFramebuffer(read, framed)
-    if (packed) gl.bindBuffer(gl.PIXEL_PACK_BUFFER, packed)
+    if (does.isContextLost(gl)) throw new Reset(RESET)
+    does.bindFramebuffer(gl, read, framed)
+    if (packed) does.bindBuffer(gl, IS.PIXEL_PACK_BUFFER, packed)
     own.since = 0
     own.each = took < 2 ? Math.min(256, own.each * 2) : 1
     own.spent += took
-    if (own.spent > DRAWN_WITHIN || clock() - own.from > 2 * DRAWN_WITHIN) throw new Wrong('the graphics card takes too long over one frame: fewer rounds in the shaders’ loops, or fewer things drawn')
+    if (own.spent > DRAWN_WITHIN) throw new Wrong('the graphics card takes too long over one frame: fewer rounds in the shaders’ loops, or fewer things drawn')
   }
+  // How long one of these takes is not known before it is done: one with far too much in it has the system reset the card,
+  // and the scene is stopped for it (Reset).
   for (const [draws, points] of [['drawArrays', (_, __, count) => count], ['drawElements', (_, count) => count], ['drawRangeElements', (_, __, ___, count) => count], ['drawArraysInstanced', (_, __, count, times) => count * times], ['drawElementsInstanced', (_, count, ___, ____, times) => count * times]]) {
     const draw = own[draws]
     if (!draw) continue
     own[draws] = function (...given) {
-      if (!(points(...given) <= MOST_POINTS)) throw new Wrong(`${draws}: more than ${MOST_POINTS} points at once`)
-      draw.apply(this, given)
+      // Numbers from here on: what is asked for its number twice could give another.
+      const numbers = given.map(Number)
+      if (!(points(...numbers) <= MOST_POINTS)) throw new Wrong(`${draws}: more than ${MOST_POINTS} points at once`)
+      apply(draw, this, numbers)
       const keep = keeps.get(this)
       if (!keep || ++keep.since >= keep.each) settle(this)
     }
@@ -137,15 +172,15 @@ function placeOf(error, url) {
   return error instanceof SyntaxError && Number.isInteger(error.line) ? { line: error.line, column: error.column ?? 0 } : {}
 }
 
-/** Chromium does not say where what cannot be read is; begun as a program of its own it does. It is only read so: what is in it is never called. */
+/** Chromium does not say where what cannot be read is; begun as a program of its own it does. It is only read so: nothing of it is come to. */
 function unread(code) {
   return new Promise(resolve => {
-    const never = '(async () => {'
+    const never = 'throw 0;(async () => {'
     const plain = code.replace(/^([ \t]*)export([ \t]+default)?(?=[ \t]+(?:async|function|const|let|var|class)\b)/gm, whole => ' '.repeat(whole.length)).replace(/^[ \t]*export[ \t]*\{[^}]*\}/gm, whole => whole.replace(/[^\n]/g, ' '))
     const trial = new toWorker(blobUrl(new Blob([`${never}${plain}\n})`], { type: 'text/javascript' })))
     const done = found => { trial.terminate(); resolve(found) }
     setTimeout(() => done({}), 1000)
-    trial.onerror = event => { event.preventDefault(); done(event.lineno ? { line: event.lineno, column: event.lineno === 1 ? Math.max(0, event.colno - never.length) : event.colno } : {}) }
+    trial.onerror = event => { event.preventDefault(); done(event.lineno && /SyntaxError/.test(event.message) ? { line: event.lineno, column: event.lineno === 1 ? Math.max(0, event.colno - never.length) : event.colno } : {}) }
   })
 }
 
@@ -164,7 +199,7 @@ function declared(params) {
     if (kind === 'number') {
       const [min, max] = [Number(about.min ?? Math.min(0, value)), Number(about.max ?? Math.max(1, value * 2))]
       if (!(Number.isFinite(value) && min < max)) throw new Wrong(`params.${key}: a number needs value, and min below max`)
-      return { key, name, kind, value, min, max, step: Number(about.step) > 0 ? Number(about.step) : (max - min) / 100 }
+      return { key, name, kind, value, min, max, step: Number(about.step) > 0 ? Number(about.step) : Number(((max - min) / 100).toPrecision(3)) }
     }
     if (kind === 'choice' && !(Array.isArray(about.choices) && about.choices.length > 0)) throw new Wrong(`params.${key}: choices must be a list`)
     return { key, name, kind, value: kind === 'image' ? (typeof value === 'string' ? value : null) : value, ...(kind === 'choice' ? { choices: about.choices.map(String).slice(0, 40), value: String(value ?? about.choices[0]) } : {}) }
@@ -187,7 +222,8 @@ class Scene {
     this.declared = declared(module.params)
     this.images = new Map()
     this.programs = new Map()
-    this.textures = new Map()
+    // Of those made for one frame none is kept.
+    this.textures = new WeakMap()
     this.state = undefined
     this.stepped = -1
     this.kept = new Map()
@@ -209,7 +245,7 @@ class Scene {
       shade: (source, uniforms) => scene.shade(source, uniforms),
     }, {
       beat: moment('beat'), music: moment('music'), voice: moment('voice'), line: moment('line'),
-      ctx: { get: () => scene.flat() }, gl: { get: () => scene.deep() },
+      ctx: { get: () => scene.flat() }, gl: { get: () => { scene.drew.taken = true; return scene.deep() } },
     })
   }
 
@@ -260,7 +296,7 @@ class Scene {
     if (!this.drew.deep) {
       this.drew.deep = true
       const { gl } = this
-      if (gl.isContextLost()) throw new Wrong(RESET)
+      if (gl.isContextLost()) throw new Reset(RESET)
       gl.bindFramebuffer(gl.FRAMEBUFFER, null)
       gl.viewport(0, 0, this.across, this.down)
       gl.clearColor(0, 0, 0, 0)
@@ -272,8 +308,15 @@ class Scene {
   /** Draws the shader `source` over the whole picture, over what was drawn before. */
   shade(source, uniforms = {}) {
     const gl = this.deep()
+    this.drew.shaded = true
     let made = this.programs.get(source)
-    if (!made) this.programs.set(source, made = this.program(gl, source))
+    if (!made) {
+      if (this.programs.size >= MOST_PROGRAMS) {
+        for (const { program } of this.programs.values()) gl.deleteProgram(program)
+        this.programs.clear()
+      }
+      this.programs.set(source, made = this.program(gl, source))
+    }
     const { program, places } = made
     const { f } = this
     const [beat, music] = [f.beat, f.music]
@@ -358,7 +401,14 @@ class Scene {
     if (width !== this.width || height !== this.height) this.across = undefined
     Object.assign(this, { width, height, sheet, seed, duration, into, offset, senses: undefined })
     this.f = this.given()
-    for (const [id, picture] of images) this.images.set(id, picture)
+    for (const [id, picture] of images) {
+      const old = this.images.get(id)
+      if (old) {
+        if (this.textures.has(old)) this.gl.deleteTexture(this.textures.get(old))
+        old.close()
+      }
+      this.images.set(id, picture)
+    }
     const params = {}
     for (const { key, kind, value, min, max, choices } of this.declared) {
       const given = Object.hasOwn(values, key) ? values[key] : value
@@ -387,6 +437,7 @@ class Scene {
     this.drew = {}
     this.moment(0, 1)
     this.kept.clear()
+    this.keeps = true
     this.stepped = -1
     this.state = this.module.setup ? await this.module.setup(this.f) : {}
     this.set = true
@@ -407,9 +458,13 @@ class Scene {
       const next = await this.module.step(this.state, this.f)
       if (next !== undefined) this.state = next
       this.stepped = step
-      if (step % KEPT_EACH === 0 && !this.kept.has(step) && this.kept.size < KEPT_MOST) {
-        // One that holds what cannot be copied goes from its beginning each time.
-        try { this.kept.set(step, structuredClone(this.state)) } catch { this.kept.clear() }
+      if (this.keeps && step % KEPT_EACH === 0 && !this.kept.has(step) && this.kept.size < KEPT_MOST) {
+        // One that holds what is not whole once it is copied goes from its beginning each time.
+        if (isPlain(this.state)) this.kept.set(step, structuredClone(this.state))
+        else {
+          this.keeps = false
+          this.kept.clear()
+        }
       }
       if (clock() - last > 200) {
         last = clock()
@@ -427,7 +482,11 @@ class Scene {
     Object.assign(this.f, { view, figures, figure: figures[0] ?? null })
     this.drew = {}
     await this.module.draw(this.f, this.state)
-    const { flat, deep } = this.drew
+    const { flat, deep, shaded, taken } = this.drew
+    if (flat && shaded && !taken && !this.told) {
+      this.told = true
+      console.warn('f.shade was used and f.ctx was taken too, so the 2D picture is what is seen and the shader is not. Do not take ctx, or lay the shader on it: ctx.drawImage(f.gl.canvas, 0, 0, f.width, f.height)')
+    }
     if (!flat && !deep) this.flat()
     if (deep) settle(this.gl)
     // Where both were drawn on, the flat one is the picture: what is of the other a scene lays on it itself.
@@ -435,6 +494,21 @@ class Scene {
   }
 }
 const USUAL = new Set(['size', 'time', 'progress', 'duration', 'beat', 'pulse', 'bar', 'loud', 'low', 'mid', 'high', 'voice'])
+
+/** Whether a copy of `value` is all it is: of things of a class it is not. */
+function isPlain(value, seen = new Set()) {
+  if (typeof value === 'function' || typeof value === 'symbol') return false
+  if (typeof value !== 'object' || value === null || seen.has(value)) return true
+  seen.add(value)
+  const from = Object.getPrototypeOf(value)
+  if (from === Map.prototype) return [...value].every(pair => isPlain(pair, seen))
+  if (from === Set.prototype) return [...value].every(each => isPlain(each, seen))
+  if (from === ArrayBuffer.prototype || (ArrayBuffer.isView(value) && NUMBERS.has(from))) return true
+  if (from !== Object.prototype && from !== Array.prototype && from !== null) return false
+  // One that is worked out when it is asked for would be copied as what it was.
+  return Reflect.ownKeys(value).every(key => { const { get, set, value: held } = Object.getOwnPropertyDescriptor(value, key); return !get && !set && typeof key === 'string' && isPlain(held, seen) })
+}
+const NUMBERS = new Set([Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, Uint16Array, Int32Array, Uint32Array, Float32Array, Float64Array, BigInt64Array, BigUint64Array].map(kind => kind.prototype))
 
 let settle = null
 
@@ -458,25 +532,27 @@ async function load(code) {
 let last = Promise.resolve()
 const answer = ({ id, ...ask }) => {
   last = last.then(async () => {
-    const tell = (what, pass = []) => port.postMessage({ id, ...what, said: said.splice(0) }, pass)
+    const tell = (what, pass = []) => post({ id, ...what, said: said.splice(0) }, pass)
     try {
       const began = clock()
-      if (ask.load) return tell({ loaded: await load(ask.load) })
+      if (ask.load) return tell({ loaded: await load(ask.load), captions: of.module.captions !== false })
       if (ask.tune) return tell({ tuned: of.tune(ask.tune) ?? true })
-      const picture = await of.draw(ask.draw, () => port.postMessage({ id, going: true }))
+      const picture = await of.draw(ask.draw, () => post({ id, going: true }))
       tell({ picture, took: clock() - began }, [picture])
     } catch (error) {
-      tell({ wrong: { message: (error instanceof Wrong ? error.message : plainly(error)).slice(0, 2000), ...(error?.place ?? placeOf(error, of?.url ?? 'blob:')) } })
+      tell({ wrong: { reset: error instanceof Reset, message: (error instanceof Wrong ? error.message : plainly(error)).slice(0, 2000), ...(error?.place ?? placeOf(error, of?.url ?? 'blob:')) } })
     }
   })
 }
 
 self.onmessage = ({ ports }) => {
   self.onmessage = null
-  ;[port] = ports
+  const [port] = ports
+  post = port.postMessage.bind(port)
   const name = `rounds_${Array.from(crypto.getRandomValues(new Uint32Array(3)), part => part.toString(36)).join('')}`
   settle = guardGraphics(self.WebGL2RenderingContext, name)
   guardGraphics(self.WebGLRenderingContext, name)
   closeOff()
+  holdOn()
   port.onmessage = ({ data }) => answer(data)
 }

@@ -158,7 +158,12 @@ function useTrouble(bench: Bench, scene: Scene, segment: Segment) {
     paramsOf(scene).catch(error => { if (!stale) setUnread(troubleOf(error)) })
     return () => { stale = true }
   }, [scene.code])
-  return { trouble: known?.trouble ?? unread, said: known?.said ?? [], again: () => { bench.scenes.again(segment.id); setUnread(null) } }
+  return { trouble: known?.trouble ?? unread, said: known?.said ?? [], again: () => {
+    bench.scenes.again(segment.id, scene)
+    setUnread(null)
+    // It is drawn only where it is seen.
+    if (!isOn(segment, bench.time)) bench.seek(segment.start + segment.duration / 2)
+  } }
 }
 
 /** Where the scene on `segment` stands and what it is written as. */
@@ -170,21 +175,26 @@ export function SceneCode({ bench, film, segment, act }: { bench: Bench, film: F
   const numbers = useRef<HTMLPreElement>(null)
   const latest = useRef({ text, was: scene.code })
   latest.current.text = text
-  // Changed elsewhere: undone, or by an agent.
+  const [other, setOther] = useState(false)
+  // Changed elsewhere: undone, or by an agent. What was typed meanwhile stays, and that is said.
   useEffect(() => {
-    if (scene.code === latest.current.was) return
+    const { text, was } = latest.current
+    if (scene.code === was) return
     latest.current.was = scene.code
-    setText(scene.code)
+    if (text === was) setText(scene.code)
+    else setOther(text !== scene.code)
   }, [scene.code])
   const keep = () => {
     const { text, was } = latest.current
     if (text === was || text.trim() === '') return
     latest.current.was = text
+    setOther(false)
     act([{ do: 'scene', id: segment.scene!, scene: { ...scene, code: text } }], 'code')
   }
   const leave = useRef(keep)
   leave.current = keep
-  useEffect(() => () => { if (bench.film?.scenes?.[segment.scene!]) leave.current() }, [])
+  // Not into another film that was opened meanwhile: its scenes are called the same.
+  useEffect(() => () => { if (bench.film?.id === film.id && bench.film.scenes?.[segment.scene!]) leave.current() }, [])
   const lines = text.split('\n').length
   return (
     <>
@@ -194,7 +204,7 @@ export function SceneCode({ bench, film, segment, act }: { bench: Bench, film: F
           <>
             <div className="code">
               <pre ref={numbers} aria-hidden>{Array.from({ length: lines }, (_, index) => <span key={index} className={trouble?.line === index + 1 && text === scene.code ? 'bad' : undefined}>{index + 1}{'\n'}</span>)}</pre>
-              <textarea wrap="off" spellCheck={false} autoCapitalize="off" autoCorrect="off" aria-label={words.sceneCode} maxLength={MOST_CODE} value={text} onChange={event => setText(event.target.value)} onScroll={event => { numbers.current!.scrollTop = event.currentTarget.scrollTop }} onKeyDown={event => {
+              <textarea wrap="off" spellCheck={false} autoCapitalize="off" autoCorrect="off" aria-label={words.sceneCode} maxLength={MOST_CODE} value={text} onChange={event => setText(event.target.value)} onBlur={() => { if (document.hasFocus()) keep() }} onScroll={event => { numbers.current!.scrollTop = event.currentTarget.scrollTop }} onKeyDown={event => {
                 if (event.nativeEvent.isComposing) return
                 if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
                   event.preventDefault()
@@ -207,6 +217,7 @@ export function SceneCode({ bench, film, segment, act }: { bench: Bench, film: F
                 }
               }} />
             </div>
+            {other && text !== scene.code && <p className="hint">{words.sceneOther}</p>}
             {said.length > 0 && <pre className="scene-said">{said.join('\n')}</pre>}
             <Button wide disabled={text === scene.code || text.trim() === ''} onClick={keep}>{words.sceneTake}</Button>
           </>

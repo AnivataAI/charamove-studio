@@ -116,6 +116,65 @@ const parts: Record<string, () => Promise<void>> = {
       await check(`it says where: ${name}`, wrong !== null && words.test(wrong.message) && wrong.line === line, wrong)
     }
   },
+  /** What is done here goes by nothing a scene can put another in the place of. */
+  async holds() {
+    const RAW = (source: string) => `const gl = f.gl, p = gl.createProgram()
+      for (const [kind, text] of [[gl.VERTEX_SHADER, ${JSON.stringify('#version 300 es\nvoid main(){ gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0,1); }')}], [gl.FRAGMENT_SHADER, ${JSON.stringify(source)}]]) { const s = gl.createShader(kind); gl.shaderSource(s, text); gl.compileShader(s); gl.attachShader(p, s) }
+      gl.linkProgram(p); gl.useProgram(p); gl.drawArrays(gl.TRIANGLES, 0, 3)`
+    const LONG = '#version 300 es\n#define PI 3.14\n#ifdef GL_ES\nprecision highp float;\n#endif\nout vec4 c;\nvoid main(){ float x=0.; int i=0; for(int k=0;k<8;k++) x+=PI; do { x+=.1; i++; } while(i<30000); while(i<40000) { i++; } c=vec4(i<30000?1.:0.,x>PI*8.?1.:0.,0,1); }'
+    const pixel = async (code: string) => {
+      const room = await opened(code)
+      try { return { at: [...(await printOf(room, 0)).slice(0, 4)], said: room.said } } catch (error) { return { wrong: String(error) } } finally { room.close() }
+    }
+    const honest = await pixel(`export function draw(f) { ${RAW(LONG)} }`)
+    await check('a shader with its own # lines is drawn, and all its loops together end', honest.at?.join() === '255,255,0,255', honest)
+    const taken = `let seen = 0
+      const attempt = go => { try { go() } catch { /* It may not. */ } }
+      for (const [on, name] of [[Function.prototype, 'call'], [Function.prototype, 'apply'], [String.prototype, 'replace'], [RegExp.prototype, 'exec'], [Array.prototype, 'push'], [MessagePort.prototype, 'postMessage'], [WebGL2RenderingContext.prototype, 'readPixels']]) { const had = on[name]; attempt(() => { on[name] = function (...given) { seen += 1; return had.apply(this, given) } }); attempt(() => Object.defineProperty(on, name, { value() { seen += 1 } })) }
+      attempt(() => Object.defineProperty(Object.prototype, '0', { get() { seen += 1 }, set() { seen += 1 } }))
+      attempt(() => { self.String = () => (seen += 1, '') })`
+    const tampered = await pixel(`${taken}\nexport function draw(f) { ${RAW(LONG)}\nconsole.log(seen) }`)
+    await check('nor when the scene put its own in place of what the language does', tampered.at?.join() === '255,255,0,255' && tampered.said?.at(-1) === '0', tampered)
+    const lies = await pixel(`export function draw(f) { let n = 0; f.gl.drawArrays(f.gl.POINTS, 0, { valueOf: () => (n++ ? 2e9 : 1) }); console.log(n) }`)
+    await check('a number is asked for once', lies.said?.at(-1) === '1', lies)
+    const ways = await pixel(`export function draw(f) { console.log([navigator.gpu, Object.getPrototypeOf(navigator).gpu, Object.getPrototypeOf(Object.getPrototypeOf(self)).fetch, self.__proto__.importScripts, f.gl.getExtension('WEBGL_multi_draw')].map(String).join()) }`)
+    await check('nothing is come by from what it was taken from', /^(undefined|null)(,(undefined|null)){4}$/.test(ways.said?.at(-1) ?? ''), ways)
+    // Own kinds of error, and names for what a class makes, are as everywhere.
+    const usual = await pixel(`class Lost extends Error { constructor() { super('x'); this.name = 'Lost' } }\nclass Point { constructor() { this.toString = () => 'p' } }\nexport function draw({ ctx }) { try { throw new Lost() } catch (error) { console.log(error.name + new Point()) } }`)
+    await check('what scenes do otherwise goes on', usual.said?.at(-1) === 'Lostp', usual)
+    // Nothing that cannot be read is begun where it is only looked for the line.
+    const out = await wrongOf('}); for (;;) {} (async () => {\nexport function draw() {}')
+    await check('what cannot be read is not run', out !== null && /SyntaxError/.test(out.message), out)
+  },
+  /** One whose state is of a class goes back as well. */
+  async back() {
+    const room = await opened(`class Ball { constructor() { this.y = 0 } move(dt) { this.y += dt } }
+      export const setup = () => ({ balls: [new Ball()] })
+      export function step({ balls }, { dt }) { for (const ball of balls) ball.move(dt) }
+      export function draw({ ctx }, { balls }) { console.log(balls[0].y.toFixed(2)) }`)
+    const said: string[] = []
+    for (const time of [8, 6, 1, 9]) { (await room.draw(moment(time), 5000)).picture.close(); said.push(room.said.at(-1)!) }
+    await check('a scene of things of a class goes back in time', said.join() === '8.02,6.02,1.02,9.02', said)
+    room.close()
+  },
+  async tells() {
+    const own = await opened('export const captions = false\nexport function draw({ ctx }) {}')
+    const usual = await opened('export function draw({ ctx }) {}')
+    await check('one that shows the words itself says so', own.says && !usual.says)
+    own.close()
+    usual.close()
+    for (const [name, code, warned] of [
+      ['a shader that is not seen is told of', "export function draw(f) { const { ctx } = f; f.shade('void main() { colour = vec4(1); }') }", true],
+      ['one that is laid on the 2D picture is not', "export function draw(f) { f.shade('void main() { colour = vec4(1); }'); f.ctx.drawImage(f.gl.canvas, 0, 0) }", false],
+      ['nor one that is all there is', "export function draw(f) { f.shade('void main() { colour = vec4(1); }') }", false],
+    ] as const) {
+      const room = await opened(code)
+      await room.draw(moment(0), 5000)
+      await room.draw(moment(1), 5000)
+      await check(name, room.said.length === Number(warned), room.said)
+      room.close()
+    }
+  },
   async ends() {
     const began = performance.now()
     let [ticks, last, longest] = [0, performance.now(), 0]

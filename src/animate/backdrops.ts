@@ -185,7 +185,7 @@ export class Backdrops {
   private readonly reels = new Map<string, { moving: Moving, reel: Reel }>()
 
   /** `onLost` is told of a video that can be read no more. */
-  constructor(private readonly pictures: Pictures, private readonly videos: Videos, private readonly onLost: (media: string, moving: Moving) => void, /** Those drawn by code, behind her and before her. */ readonly scenes: Pick<Scenes, 'ask' | 'any' | 'ready' | 'still' | 'dispose'> | null = null) {}
+  constructor(private readonly pictures: Pictures, private readonly videos: Videos, private readonly onLost: (media: string, moving: Moving) => void, /** Those drawn by code, behind her and before her. */ readonly scenes: Pick<Scenes, 'ask' | 'any' | 'ready' | 'says' | 'still' | 'dispose'> | null = null) {}
 
   /** What there is of `segment` now: of a video, what `ask` or `ready` last had shown. */
   still(segment: Segment): Still | null {
@@ -193,6 +193,11 @@ export class Backdrops {
     const picture = this.pictures.get(segment.media!)
     if (picture) return { width: picture.width, height: picture.height, draw: (context, x, y, width, height) => context.drawImage(picture, x, y, width, height) }
     return this.reels.get(segment.id)?.reel.shown ?? null
+  }
+
+  /** Whether a scene shows what is said at `time` itself: the captions stay away. */
+  says(film: Film, time: number): boolean {
+    return this.scenes?.says(film, time) ?? false
   }
 
   /** Whether there is something of all that is seen at `time`, be it of another moment. */

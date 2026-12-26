@@ -14,13 +14,15 @@ import { NotDone } from './notDone.ts'
 import { roomFor } from './room.ts'
 import { wrongValue } from '../scenes/params.ts'
 import { READY_SCENES, readyScene, sceneGuide, type ReadyScene } from '../scenes/ready.ts'
+import { sheetOf } from '../scenes/sheet.ts'
 import { knownParams, paramsOf, Scenes, troubleOf } from '../scenes/scenes.ts'
 
 /** Where a scene stands, as an AI asks for it. */
 export interface Place { row?: 'backdrop' | 'front', start?: number, duration?: number, into?: number, fadeIn?: number, fadeOut?: number }
 type Values = Record<string, number | string | boolean | null>
 export interface Writing { scene?: string, name?: string, code?: string, edits?: { old: string, new: string, all?: boolean }[], place?: Place, values?: Values, look?: number[], label?: string }
-interface Draft { opening: string, name: string, code: string, place?: Place, values?: Values }
+/** `fresh`: there was no such scene in the film when it was begun. */
+interface Draft { opening: string, fresh: boolean, name: string, code: string, place?: Place, values?: Values }
 
 /** So many moments of a scene are tried, and so many shown. */
 const [TRIED, SHOWN] = [6, 4]
@@ -44,6 +46,13 @@ export class AgentScenes {
     const { film } = store
     if (film.action) throw new NotDone('cannot_do', 'An action is she alone: scenes are for films.')
     const kept = asked === undefined ? undefined : this.draft(by.id!, asked, store.opening)
+    // One the user put in meanwhile may be called the same: it is not what was written here.
+    if (kept?.fresh && film.scenes?.[asked!]) {
+      this.drafts.delete(`${by.id} ${asked}`)
+      const id = this.newScene(film)
+      this.drafts.set(`${by.id} ${id}`, kept)
+      return this.write({ scene: id, name, code, edits, place, values, look, label }, { store, read, by })
+    }
     const had = asked === undefined ? undefined : film.scenes?.[asked]
     if (asked !== undefined && !kept && !had) throw new NotDone('not_found', `There is no scene ${asked}. Read_scene lists them; to write a new one leave scene out.`)
     if (code !== undefined && edits) throw new NotDone('bad_value', 'Give code or edits, not both.')
@@ -54,19 +63,20 @@ export class AgentScenes {
     const id = asked ?? this.newScene(film)
     const on = film.segments.filter(({ scene }) => scene === id)
     place ??= kept?.place
+    const asWished = values
     if (values || kept?.values) values = { ...kept?.values, ...values }
     if (!place && on.length === 0) {
       if (film.segments.some(({ row }) => row === 'backdrop')) throw new NotDone('bad_value', 'Give place: row, start and duration. There is a backdrop in this film already, and what is there makes room.')
       place = {}
     }
-    /** What becomes of `film` for it; the segment put in is named here, to be the same one when it is done. */
-    const added = place ? newId(film) : undefined
+    /** What becomes of `film` for it, and what the segment is called that is put in: while it is tried the user may put in others. */
+    const added = (film: Film) => (place ? newId(film) : undefined)
     const stepsIn = (film: Film): Step[] => {
       const steps: Step[] = [{ do: 'scene', id, scene: next }]
       if (place) {
         const { row = 'backdrop', start = 0, duration = Math.max(0.1, film.seconds - start), ...more } = place
-        const segment = { ...more, id: added!, row, kind: 'code', start, duration, scene: id, locked: true, ...(values ? { values: Object.fromEntries(Object.entries(values).filter(([, value]) => value !== null)) as Segment['values'] } : {}) }
-        steps.push({ do: 'add', segment }, ...(row === 'backdrop' ? roomFor(film, { ...segment, amount: 1, source: 'agent' }) : []))
+        const segment = { ...more, id: added(film)!, row, kind: 'code', start, duration, scene: id, locked: true, ...(values ? { values: Object.fromEntries(Object.entries(values).filter(([, value]) => value !== null)) as Segment['values'] } : {}) }
+        steps.push({ do: 'add', segment }, ...roomFor(film, { ...segment, amount: 1, source: 'agent' }))
       } else if (values) steps.push(...on.map((segment): Step => ({ do: 'change', id: segment.id, set: { values: values as Segment['values'] } })))
       return steps
     }
@@ -74,13 +84,17 @@ export class AgentScenes {
     const after = done(film, steps, 'agent')
     const touched = touchedBetween(film, after)
     if (read !== undefined) store.refuseStale(read, by, touched)
-    const draft: Draft = { opening: store.opening, ...next, ...(place ? { place } : {}), ...(values ? { values } : {}) }
+    // What was set is kept with it only once the scene is known to have it.
+    const draft: Draft = { opening: store.opening, fresh: !had, ...next, ...(place ? { place } : {}) }
     this.drafts.set(`${by.id} ${id}`, draft)
 
     const wrong = (trouble: Trouble, said: readonly string[] = [], at?: number) => new NotDone('scene_wrong', `${had ? 'The film has the scene as it was.' : 'It is not in the film.'} What you wrote is kept as scene ${id}: send edits for it, not all of it again.`, { scene: id, ...told(trouble, next.code), ...(at === undefined ? {} : { at }), ...(said.length > 0 ? { console: said } : {}) })
     const params = await paramsOf(next).catch(error => { throw wrong(troubleOf(error)) })
-    const segment = after.segments.find(each => each.id === (added ?? on[0].id))!
+    const segment = after.segments.find(each => each.id === (added(film) ?? on[0].id))!
+    // Those of an earlier try may be of what is no more in it.
+    if (kept?.values && values) values = Object.fromEntries(Object.entries(values).filter(([key]) => (asWished !== undefined && Object.hasOwn(asWished, key)) || params.some(param => param.key === key)))
     this.refuseValues(params, values ?? {}, after, id)
+    if (values) draft.values = values
     const found = await tryOut(this.bench, after, segment)
     if (found.trouble) throw wrong(found.trouble, found.said, found.at)
     refuseCut(by)
@@ -133,7 +147,7 @@ export class AgentScenes {
   async read({ scene: id, example }: { scene?: string, example?: ReadyScene }, store: FilmStore | null, from: number): Promise<Record<string, unknown>> {
     if (example !== undefined) return { example, code: (await readyScene(example)).code, how: 'To put it in, give this code to write_scene, changed as you like.' }
     const film = store?.film
-    if (id === undefined) return { guide: await sceneGuide(), examples: READY_SCENES, ...(film ? { scenes: this.list(film) } : {}), how: 'Then write_scene. For how one is done read an example by its id.' }
+    if (id === undefined) return { guide: await sceneGuide(), examples: READY_SCENES, ...(film ? { scenes: this.list(film), lines: linesOf(film) } : {}), how: 'Then write_scene. For how one is done read an example by its id.' }
     const draft = store ? this.draft(from, id, store.opening) : undefined
     const scene = draft ?? film?.scenes?.[id]
     if (!scene) throw new NotDone('not_found', `There is no scene ${id}. There is ${Object.keys(film?.scenes ?? {}).join(', ') || 'none'}.`)
@@ -156,21 +170,27 @@ export class AgentScenes {
     })
   }
 
-  /** What is wrong with the scenes of `film` between two times. */
-  async check(film: Film, from: number, to: number, signal?: AbortSignal): Promise<object[]> {
-    const found: object[] = []
+  /** What is wrong with the scenes of `film` between two times, and when one shows what is said itself. */
+  async check(film: Film, from: number, to: number, signal?: AbortSignal): Promise<{ found: Seen[], says: { from: number, to: number }[] }> {
+    const [found, says]: [Seen[], { from: number, to: number }[]] = [[], []]
     for (const segment of film.segments.filter(({ kind, start }) => kind === 'code' && start < to).filter(segment => endOf(segment) > from)) {
       if (signal?.aborted) throw new Error('stopped')
-      const { trouble, notes, at } = await tryOut(this.bench, film, segment)
+      const { trouble, notes, at, own } = await tryOut(this.bench, film, segment)
       const about = { from: segment.start, to: endOf(segment), segments: [segment.id] }
+      if (own) says.push(about)
       if (trouble) found.push({ what: 'scene_stopped', ...about, ...(at === undefined ? {} : { at }), ...told(trouble, film.scenes![segment.scene!].code), how: 'It is not seen, and the film cannot be exported with it. Put it right with write_scene.' })
       for (const how of notes) found.push({ what: 'scene', ...about, how })
     }
-    return found
+    return { found, says }
   }
 }
 
+/** Something that was measured, and when. */
+export interface Seen { what: string, from: number, to: number, who?: string, how?: string }
 export interface Stopped { segment: string, at: number, trouble: Trouble }
+
+/** What is said when, in the film's time, each letter by when it begins: as scenes are told it (f.lines). */
+const linesOf = (film: Film): object[] => sheetOf(film, { start: 0, duration: 0.1 }, new Map()).lines.map(({ text, under, start, end, letters }) => ({ text, ...(under ? { under } : {}), start, end, letters_at: letters.map(({ start }) => Math.round(start * 100) / 100) }))
 
 const refuseCut = (by: By) => { if (by.signal?.aborted) throw new Error('cut') }
 
@@ -198,9 +218,10 @@ export function told({ kind, message, line, column }: Trouble, code: string): Re
 const plainParam = ({ name, ...param }: SceneParam) => ({ ...param, ...(typeof name === 'string' && name !== param.key ? { name } : {}) })
 
 /** Draws `segment` at some moments all over it, and one of them again in another room: whatever goes wrong, and whether a moment is always the same. */
-async function tryOut(bench: Bench, film: Film, segment: Segment): Promise<{ trouble: Trouble | null, at?: number, said: readonly string[], took: number, notes: string[] }> {
+async function tryOut(bench: Bench, film: Film, segment: Segment): Promise<{ trouble: Trouble | null, at?: number, said: readonly string[], took: number, /** It shows what is said itself. */ own?: boolean, notes: string[] }> {
   const alone: Film = { ...film, segments: film.segments.filter(({ kind, id }) => kind !== 'code' || id === segment.id) }
-  const around: Around = { run: null, high: film.frame.height }
+  // Those the page shows say where everyone is: nothing of them is drawn for it.
+  const around: Around = { run: film.figure ? bench.state.her?.run ?? null : null, high: film.frame.height }
   const times = Array.from({ length: TRIED }, (_, index) => segment.start + (segment.duration - 1 / film.frame.fps) * index / (TRIED - 1)).filter(time => time >= 0)
   const small = new OffscreenCanvas(COMPARED, Math.max(1, Math.round(COMPARED * film.frame.height / film.frame.width))).getContext('2d', { willReadFrequently: true })!
   const seen = (scenes: Scenes) => {
@@ -228,7 +249,7 @@ async function tryOut(bench: Bench, film: Film, segment: Segment): Promise<{ tro
     if (apart > ALIKE || other.known(segment.id)?.trouble) notes.push('The same moment is another picture when it is come to another way: draw changes something that stays (a variable of the module, or state). So the export will not be what the preview shows. Work it out from time, or move it on in step.')
     const usual = took.slice(1).sort((a, b) => a - b)[(took.length - 1) >> 1] ?? took[0]
     if (usual > SMOOTH) notes.push(`A picture takes ${Math.round(usual)} ms at the film’s size: the preview will not keep up, and the export takes ${Math.ceil(usual * segment.duration * film.frame.fps / 1000)} s longer.`)
-    return { trouble: null, said: one.known(segment.id)?.said ?? [], took: usual, notes }
+    return { trouble: null, said: one.known(segment.id)?.said ?? [], took: usual, own: one.known(segment.id)?.says ?? false, notes }
   } finally {
     one.dispose()
     other.dispose()

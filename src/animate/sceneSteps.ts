@@ -27,7 +27,7 @@ export function sceneIn(film: Film, scene: Scene, row: 'backdrop' | 'front', tim
   const next = film.segments.filter(each => each.row === row && each.start > now + SHORTEST).map(({ start }) => start)
   const until = passing ? Math.min(film.seconds, now + PASSING) : Math.min(film.seconds, ...next)
   const segment = { id, row, kind: 'code', scene: of, start: now, duration: until - now }
-  return { id, steps: [...steps, { do: 'add', segment }, ...(row === 'backdrop' ? roomFor(film, { ...segment, amount: 1, source: 'hand' }) : [])] }
+  return { id, steps: [...steps, { do: 'add', segment }, ...roomFor(film, { ...segment, amount: 1, source: 'hand' })] }
 }
 
 /** Draws `scene` where `segment` is: as it is by itself. */
@@ -38,7 +38,7 @@ export function sceneInstead(film: Film, segment: Segment, scene: Scene): Step[]
 
 /** Has `segment` go behind everyone, or before them. */
 export const sceneTo = (film: Film, segment: Segment, row: 'backdrop' | 'front'): Step[] =>
-  [{ do: 'change', id: segment.id, set: { row } }, ...(row === 'backdrop' ? roomFor(film, { ...segment, row }) : [])]
+  [{ do: 'change', id: segment.id, set: { row } }, ...roomFor(film, { ...segment, row })]
 
 /** Whether `segment` is seen at `time`. */
 export const isOn = (segment: Segment, time: number) => time >= segment.start && time < endOf(segment)

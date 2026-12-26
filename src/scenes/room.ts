@@ -18,7 +18,7 @@ export class SceneWrong extends Error {
 }
 /** It did not come to an end in time, and was stopped. */
 export class SceneSlow extends Error {
-  constructor(readonly seconds: number) { super(`stopped: no picture within ${seconds} seconds`) }
+  constructor(seconds: number, message = `stopped: no picture within ${seconds} seconds`) { super(message) }
 }
 /** The room itself could not be had, or was closed meanwhile. */
 export class RoomClosed extends Error {}
@@ -30,7 +30,7 @@ const ALL_WITHIN = 60000
 
 const address = () => ('__TAURI_INTERNALS__' in window ? convertFileSrc('', 'scene') : '/@scene/')
 
-interface Answer { id?: unknown, going?: unknown, loaded?: unknown, tuned?: unknown, picture?: unknown, took?: unknown, wrong?: { message?: unknown, line?: unknown, column?: unknown }, said?: unknown }
+interface Answer { id?: unknown, going?: unknown, loaded?: unknown, captions?: unknown, tuned?: unknown, picture?: unknown, took?: unknown, wrong?: { reset?: unknown, message?: unknown, line?: unknown, column?: unknown }, said?: unknown }
 
 const number = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : undefined)
 
@@ -43,6 +43,8 @@ export class Room {
   private readonly open: Promise<void>
   /** What it wrote to its console, the last of it. */
   said: string[] = []
+  /** It shows what is said itself: the film's captions stay away while it is on. */
+  says = false
 
   constructor() {
     const { port1, port2 } = new MessageChannel()
@@ -111,6 +113,8 @@ export class Room {
         this.port.postMessage({ id, ...what }, pass)
       }).then(answer => {
         const { wrong } = answer
+        // Nothing can be drawn on the graphics card in that room again: it is as one that took too long.
+        if (wrong?.reset === true) throw new SceneSlow(0, String(wrong.message).slice(0, 2000))
         if (wrong) throw new SceneWrong(String(wrong.message).slice(0, 2000), number(wrong.line), number(wrong.column))
         return answer
       })
@@ -125,7 +129,9 @@ export class Room {
 
   /** Reads `code`; gives what can be set of it. */
   async load(code: string): Promise<SceneParam[]> {
-    return paramsIn((await this.ask({ load: code }, LOAD_WITHIN)).loaded)
+    const { loaded, captions } = await this.ask({ load: code }, LOAD_WITHIN)
+    this.says = captions === false
+    return paramsIn(loaded)
   }
 
   async tune(placed: Placed): Promise<void> {

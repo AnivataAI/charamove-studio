@@ -2,10 +2,11 @@ import type { Film, Segment } from './document.ts'
 import type { StudioHost } from '../host.ts'
 import type { Context } from './backdrops.ts'
 import assert from 'node:assert/strict'
+import { compose } from './compose.ts'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { done } from './commands.ts'
-import { LETTERING_SINCE, newFilm, readFilm, usualLettering, VERSION } from './document.ts'
+import { usualCaptions, LETTERING_SINCE, newFilm, readFilm, usualLettering, VERSION } from './document.ts'
 import { Agent } from './agent.ts'
 import { Bench } from './bench.ts'
 import { letteringOver } from './checking.ts'
@@ -260,4 +261,14 @@ test('an agent looks at several designs beside each other, and the film stays as
 test('nothing written downwards goes where the room is low, or where she is', () => onPage(() => {
   for (const place of ['behind', 'front'] as const) for (const take of TAKES) assert.ok(!planOf(lettered({ take, place }))!.cuts.some(({ layout }) => DOWNWARDS.includes(layout)))
   for (const take of TAKES) assert.deepEqual(planOf(lettered({ take }, { frame: { ...film().frame, width: 1080, height: 1920 } }))!.cuts.map(({ layout }) => layout).filter(layout => DOWNWARDS.includes(layout)), [])
+}))
+
+test('where a scene shows the words itself, neither the lettering nor the captions do', () => onPage((page, written) => {
+  const film = lettered({}, { segments: [caption('a', 0, 4, '夜明け')], captions: usualCaptions(newFilm('f', '').frame) })
+  const told = (says: boolean, lettering: Film['lettering']) => {
+    written.length = 0
+    compose(page, { ...film, lettering }, 2, null, { still: () => null, says: () => says })
+    return written.length > 0
+  }
+  assert.deepEqual([told(false, film.lettering), told(true, film.lettering), told(false, undefined), told(true, undefined)], [true, false, true, false])
 }))

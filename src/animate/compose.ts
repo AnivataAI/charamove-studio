@@ -29,7 +29,7 @@ export function onStage<T extends Shown>(film: Film, run: T, time: number, soon 
   })
 }
 
-export function compose(context: Context, film: Film, time: number, run: Shown | null, backdrops: Pick<Backdrops, 'still'> | null): void {
+export function compose(context: Context, film: Film, time: number, run: Shown | null, backdrops: Pick<Backdrops, 'still' | 'says'> | null): void {
   const { width, height } = context.canvas
   const { frame } = film
   const her = run?.canvas
@@ -61,7 +61,9 @@ export function compose(context: Context, film: Film, time: number, run: Shown |
     return Math.max(0, Math.min(1, into > 0 ? (time - segment.start) / into : 1, out > 0 ? (endOf(segment) - time) / out : 1))
   }
   // Lettering has a ground of its own where no backdrop covers it. Beside or before her it goes in parts, her between.
-  const { lettering } = film
+  // Neither it nor captions where a scene shows the words itself.
+  const says = backdrops?.says(film, time) ?? false
+  const lettering = says ? undefined : film.lettering
   const letters = (pass: Pass, share?: number) => lettering && drawLettering(context, film, time, pass, share)
   const covered = Math.max(0, ...behind.map(segment => (backdrops?.still(segment) ? share(segment) : 0)))
   if (behind.length === 0 && lettering?.place === 'behind') letters('all')
@@ -91,7 +93,7 @@ export function compose(context: Context, film: Film, time: number, run: Shown |
   context.setTransform(width / frame.width, 0, 0, height / frame.height, 0, 0)
   for (const segment of on('front')) lay(segment)
   context.globalAlpha = 1
-  if (!lettering) drawCaption(context, film, time)
+  if (!lettering) { if (!says) drawCaption(context, film, time) }
   else if (lettering.place !== 'behind') letters('front')
   // Over all else, and of the whole picture: a near shot would cut it off with her. Once for each file that asks for it.
   const signed = new Set<string | undefined>()

@@ -24,7 +24,7 @@ export interface Trouble {
   column?: number
 }
 /** What is known of a scene once it ran. */
-export interface Known { params: readonly SceneParam[], /** The last of what it wrote to its console. */ said: readonly string[], /** How long (ms) its last picture took. */ took: number, trouble: Trouble | null }
+export interface Known { params: readonly SceneParam[], /** The last of what it wrote to its console. */ said: readonly string[], /** How long (ms) its last picture took. */ took: number, /** It shows what is said itself. */ says: boolean, trouble: Trouble | null }
 
 /** How the film is looked at: who is drawn in it, how high (px) the whole picture is, and whether it plays. */
 export interface Around { run: Shown | null, high: number, playing?: boolean }
@@ -57,7 +57,7 @@ const hashOf = (code: string) => {
   for (let index = 0; index < code.length; index += 1) [a, b] = [Math.imul(a ^ code.charCodeAt(index), 2654435761), Math.imul(b ^ code.charCodeAt(index), 1597334677)]
   return ((a ^ b >>> 15) >>> 0).toString(36) + ((b ^ a >>> 13) >>> 0).toString(36)
 }
-const mark = () => { try { localStorage.setItem(MARK, JSON.stringify([...on.keys()])) } catch { /* It is only not known then. */ } }
+const mark = () => { try { localStorage.setItem(MARK, JSON.stringify([...new Set([...held, ...on.keys()])])) } catch { /* It is only not known then. */ } }
 /** The window broke down and was opened again: what was drawn then is not drawn by itself. */
 export function cameBack(): void {
   try { for (const hash of JSON.parse(localStorage.getItem(MARK) ?? '[]')) held.add(String(hash)) } catch { /* There was none. */ }
@@ -103,8 +103,8 @@ interface Wanted { film: Film, segment: Segment, scene: Scene, time: number, aro
 
 /** One scene where it stands on the timeline. */
 class Running {
-  shown: { picture: ImageBitmap, time: number, key: string } | null = null
-  known: Known = { params: [], said: [], took: 0, trouble: null }
+  shown: { picture: ImageBitmap, time: number, key: string, seen: string } | null = null
+  known: Known = { params: [], said: [], took: 0, says: false, trouble: null }
   /** A picture it draws with cannot be read. */
   lost = false
   private room: Room | null = null
@@ -112,6 +112,9 @@ class Running {
   private hash = ''
   private tuned = ''
   private failed: { code: string, key: string } | null = null
+  /** How large it was drawn last, and which pictures it was given. */
+  private sized = ''
+  private given = new Map<string, ImageBitmap>()
   private first = true
   private wanted: Wanted | null = null
   private going = false
@@ -126,8 +129,7 @@ class Running {
     if (wanted.around.playing) wanted = { ...wanted, time: Math.min(endOf(wanted.segment) - 0.001, wanted.time + Math.min(AHEAD, (this.known.took + 8) / 1000)) }
     this.wanted = wanted
     if (this.stopped(wanted)) return true
-    const { time, key } = this.shown ?? {}
-    if (time === wanted.time && key === this.keyOf(wanted)) return true
+    if (this.isShown(wanted)) return true
     void this.go()
     return false
   }
@@ -137,7 +139,6 @@ class Running {
   }
 
   again(): void {
-    held.delete(hashOf(this.code ?? this.wanted?.scene.code ?? ''))
     this.failed = null
     this.put({ trouble: null })
   }
@@ -153,7 +154,18 @@ class Running {
   /** What its picture goes by but for the time. */
   private keyOf({ film, segment, scene, around }: Wanted): string {
     const { start, duration, into, values, row } = segment
-    return JSON.stringify([around.high, nearerOf(film, segment, around.run), start, duration, into, values, row, codeOf(scene)]) + this.sound(film) + aboutOf(film).said
+    return JSON.stringify([around.run !== null, around.high, nearerOf(film, segment, around.run), start, duration, into, values, row, codeOf(scene)]) + this.sound(film) + aboutOf(film).said
+  }
+
+  /** Whether that is the picture of `wanted`. */
+  private isShown(wanted: Wanted): boolean {
+    return this.shown?.time === wanted.time && this.shown.key === this.keyOf(wanted) && this.shown.seen === this.seenOf(wanted)
+  }
+
+  /** Where everyone is in it, and what the shot shows: they may be moved while the time stays. */
+  private seenOf({ film, segment, time, around }: Wanted): string {
+    const { figures, view } = this.momentOf(film, segment, time, around, 1, 1)
+    return JSON.stringify([figures, view])
   }
 
   /** Which of the sounds and pictures there are: they come one after another. */
@@ -168,7 +180,7 @@ class Running {
       while (this.wanted && !this.gone) {
         const wanted = this.wanted
         const key = this.keyOf(wanted)
-        if (this.stopped(wanted) || (this.shown?.time === wanted.time && this.shown.key === key)) break
+        if (this.stopped(wanted) || this.isShown(wanted)) break
         try {
           await this.get(wanted, key)
         } catch (error) {
@@ -183,18 +195,19 @@ class Running {
     }
   }
 
-  private async get({ film, segment, scene, time, around }: Wanted, key: string): Promise<void> {
+  private async get(wanted: Wanted, key: string): Promise<void> {
+    const { film, segment, scene, time, around } = wanted
     if (this.code !== scene.code || !this.room) {
       this.leave()
       const hash = codeOf(scene)
       if (held.has(hash)) throw new Held()
-      ;[this.hash, this.code, this.room, this.first, this.tuned] = [hash, scene.code, new Room(), true, '']
+      ;[this.hash, this.code, this.room, this.tuned, this.given] = [hash, scene.code, new Room(), '', new Map()]
       begins(hash)
       const params = await this.room.load(scene.code)
       if (this.gone) return
       declares.set(hash, Promise.resolve(params))
       declared.set(hash, params)
-      this.put({ params, trouble: null })
+      this.put({ params, says: this.room.says, trouble: null })
     }
     const { room } = this
     const [across, down] = this.sizeOf(film, segment, around)
@@ -202,13 +215,16 @@ class Running {
     const tuning = JSON.stringify([segment.start, segment.duration, segment.into, segment.values]) + this.sound(film) + aboutOf(film).said
     if (tuning !== this.tuned) {
       await room.tune(await this.placed(film, segment))
-      this.tuned = tuning
+      ;[this.tuned, this.first] = [tuning, true]
     }
+    // It gets ready anew for another size, too.
+    if (this.sized !== `${across} ${down}`) [this.sized, this.first] = [`${across} ${down}`, true]
+    const seen = this.seenOf(wanted)
     const { took, picture } = await room.draw(this.momentOf(film, segment, time, around, across, down), this.first ? FIRST_WITHIN : this.within)
     if (this.gone) return picture.close()
     this.first = false
     this.shown?.picture.close()
-    this.shown = { picture, time, key }
+    this.shown = { picture, time, key, seen }
     this.known = { ...this.known, took, said: room.said }
   }
 
@@ -230,8 +246,11 @@ class Running {
     for (const id of new Set(named)) {
       if (!this.kept.pictures.has(id)) await this.kept.want?.(id)
       const picture = this.kept.pictures.get(id)
-      if (picture) images.push([id, await createImageBitmap(picture)])
-      else this.lost = true
+      if (!picture) this.lost = true
+      else if (this.given.get(id) !== picture) {
+        images.push([id, await createImageBitmap(picture)])
+        this.given.set(id, picture)
+      }
     }
     const { width, height } = film.frame
     return { width, height, seed: film.seed, duration: segment.duration, into: segment.into ?? 0, offset: zeroOf(segment), sheet: sheetOf(film, segment, levels), values: segment.values ?? {}, images }
@@ -351,7 +370,12 @@ export class Scenes {
   /** Settles once all that is seen at `time` is there, or is not to be had. */
   async ready(film: Film, time: number, around: Around): Promise<void> {
     const now = scenesIn(film).filter(({ segment }) => time >= segment.start && time < endOf(segment))
-    while (!this.ask(film, time, around)) await Promise.race(now.map(({ segment }) => this.all.get(segment.id)!.more()))
+    const { round } = this
+    while (!this.ask(film, time, around)) {
+      await Promise.race(now.map(({ segment }) => this.all.get(segment.id)!.more()))
+      // Let go of meanwhile: nothing is begun again for it.
+      if (this.round !== round) throw new Error('stopped')
+    }
     if (!this.as.whole) return
     for (const { segment } of now) {
       const running = this.all.get(segment.id)
@@ -360,6 +384,8 @@ export class Scenes {
     }
   }
 
+  /** Counts how often all were let go. */
+  private round = 0
   private readonly params = new Map<string, Known>()
   /** What is known of the scene on `segment`, since it was last drawn. */
   known(segment: string): Known | null {
@@ -367,8 +393,15 @@ export class Scenes {
   }
 
   /** Begins one again that was stopped. */
-  again(segment: string): void {
+  again(segment: string, scene: Scene): void {
+    held.delete(codeOf(scene))
+    mark()
     this.all.get(segment)?.again()
+  }
+
+  /** Whether a scene that is seen at `time` shows what is said itself, in the captions' place. */
+  says(film: Film, time: number): boolean {
+    return scenesIn(film).some(({ segment: { id, start, duration } }) => { const running = this.all.get(id); return time >= start && time < start + duration && running?.shown != null && running.known.says })
   }
 
   still(segment: Segment): Still | null {
@@ -377,6 +410,7 @@ export class Scenes {
   }
 
   dispose(): void {
+    this.round += 1
     for (const running of this.all.values()) running.dispose()
     this.all.clear()
     this.params.clear()

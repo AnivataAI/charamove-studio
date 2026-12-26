@@ -9,6 +9,8 @@ import { endOf, intoAfter, laneOf, newId, SHORTEST } from './document.ts'
 /** What must become of the others for `segment` to stand where it does; a new one is named as none of `taken` is. */
 export function roomFor(film: Pick<Film, 'segments' | 'media'>, segment: Segment, taken: Iterable<string> = []): Step[] {
   if (segment.row === 'her' && segment.part !== 'performance') return []
+  // Those before everyone lie over each other.
+  if (segment.row === 'front') return []
   const lane = laneOf(segment)
   const steps: Step[] = []
   const least = STANDS[segment.row] === undefined ? HAIR : TOUCH

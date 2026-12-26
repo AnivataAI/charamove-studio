@@ -35,7 +35,7 @@ import type { Asking, Exporting, Managing } from './agentLibrary.ts'
 import { AgentLibrary, madeTold, MARKS } from './agentLibrary.ts'
 import { Looker } from './agentLook.ts'
 import type { Place, Writing } from './agentScenes.ts'
-import { AgentScenes, told as stoppedAs } from './agentScenes.ts'
+import { AgentScenes, told as stoppedAs, type Seen } from './agentScenes.ts'
 import { SceneStopped } from '../scenes/scenes.ts'
 import type { ReadyScene } from '../scenes/ready.ts'
 import { done, Refused, touchedBetween } from './commands.ts'
@@ -648,7 +648,7 @@ export class Agent {
     const [begin, end] = [Math.max(0, from), Math.min(film.seconds, to)]
     if (end - begin < 0.1) throw new NotDone('bad_value', `from must be before to, and before the film’s end (${film.seconds} s).`)
     const rev = revOf(store)
-    const found: object[] = []
+    const found: Seen[] = []
     /** What is of the film is found of each of them. */
     const known = new Set<string>()
     for (const who of id === undefined ? everyone(film) : [this.whoIn(film, id)]) {
@@ -659,7 +659,12 @@ export class Agent {
         found.push(film.others ? { ...each, who: idOf(who) } : each)
       }
     }
-    if (id === undefined) found.push(...await this.scenes.check(film, begin, end, by.signal))
+    if (id === undefined) {
+      const scenes = await this.scenes.check(film, begin, end, by.signal)
+      // Captions that a scene shows itself are not where they would be.
+      const seen = found.filter(({ what, from, to }) => !(/^(caption|lettering)_/.test(what) && scenes.says.some(span => from >= span.from && to <= span.to)))
+      found.splice(0, found.length, ...seen, ...scenes.found)
+    }
     return { data: { rev, checked: { from: begin, to: end }, found: found.slice(0, MOST_FOUND), ...(found.length > MOST_FOUND ? { more: found.length - MOST_FOUND } : {}), ...notesOn(film, film.segments.filter(segment => segment.start < end && endOf(segment) > begin)), how: found.length === 0 ? 'Nothing was measured to be wrong. Whether it looks right, only look tells.' : 'Look at each before you change it: what is measured may be meant.' } }
   }
 
@@ -1124,6 +1129,8 @@ function oversIn(film: Film): Map<string, Segment> {
   /** The one that goes on longest so far. */
   const lasts = new Map<string, Segment>()
   for (const segment of film.segments.toSorted((a, b) => a.start - b.start)) {
+    // Those before everyone lie over each other.
+    if (segment.row === 'front') continue
     const lane = String(laneOf(segment))
     const last = lasts.get(lane)
     if (last && endOf(last) > segment.start + 0.01) {
@@ -1151,6 +1158,7 @@ function notesOn(film: Film, changed: readonly Segment[]): { notes?: string[] } 
     if (segment.part === 'gesture' && film.action && !loops(film) && segment.then !== 'hold' && endOf(segment) > ends - LOWERED + 0.01) notes.push(`${segment.id}: the hand is still coming down when the ${line ? 'line' : 'action'} ends. ${line ? `End it by ${thousandths(ends - LOWERED)} s, or leave it out of a line this short.` : `${ends - LOWERED - segment.start >= 1.5 ? `End it by ${Math.round((ends - LOWERED) * 100) / 100} s, or make` : 'Make'} the action longer.`}`)
     if (segment.part === 'gesture' && segment.amount < 1) notes.push(`${segment.id}: a gesture is as it was drawn; its amount changes nothing.`)
     if (segment.part === 'gesture' && segment.duration < 1.5) notes.push(`${segment.id}: shorter than 1.5 s a hand is hardly up before it is lowered.`)
+    if (segment.row === 'caption' && segment.amount < 1) notes.push(`${segment.id}: the amount of a caption changes nothing. Taken out, it is not seen.`)
     if (segment.kind === 'wind' && loops(film)) notes.push(`${segment.id}: the wind never comes round again, so a loop leaves it out.`)
     const lasts = segment.row === 'sound' ? film.media[segment.media!]?.seconds : undefined
     const past = lasts === undefined ? 0 : (segment.into ?? 0) + segment.duration - lasts

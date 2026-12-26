@@ -322,7 +322,7 @@ function Chosen({ bench, state, film, segment, act, onChoose, onError }: { bench
           </div>
         )}
         {row === 'show' && <Place film={film} visit={segment} onChange={set} onAll={stand => act([segment.who === undefined ? { do: 'film', set: { stand } } : { do: 'cast', who: segment.who, set: { stand } }], 'film', 'film stand', true)} />}
-        {kind === 'code' && <SceneCode bench={bench} film={film} segment={segment} act={act} />}
+        {kind === 'code' && <SceneCode key={`${film.id} ${segment.id}`} bench={bench} film={film} segment={segment} act={act} />}
         {kind === 'backing' && <BeatSettings bench={bench} state={state} film={film} media={segment.media!} onError={onError} />}
       </>
     )
