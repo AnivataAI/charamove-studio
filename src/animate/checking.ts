@@ -9,7 +9,7 @@ import type { Laid } from './captions.ts'
 import type { Who } from './cast.ts'
 import type { Film, Part, Segment } from './document.ts'
 import { carriedAt, comingOf, enlarged, faceIn, shotsOf, SOFT, viewAt } from './camera.ts'
-import { seenOf, wholeFilm } from './cast.ts'
+import { seenOf, standing, wholeFilm } from './cast.ts'
 import { endOf } from './document.ts'
 import { nearest, pulseOf } from './pulse.ts'
 import { NOD_PEAK } from './sample.ts'
@@ -172,6 +172,7 @@ const shared = (a: Box, b: Box) => Math.max(0, Math.min(a.x + a.width, b.x + b.w
 
 /** Where a face of the picture is in the frame, seen as the shot at `time` sees it. */
 export function faceSeen(film: Film, time: number, her: Drawn, who?: Who): Box | null {
+  film = standing(film, time)
   const face = seenOf(wholeFilm(film), who, time) > 0 ? faceIn(film, her) : null
   if (!face) return null
   const view = viewAt(film, time, her)

@@ -466,7 +466,11 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
                     onPointerUp={letGo}
                     onPointerCancel={() => setDrag(null)}
                     onLostPointerCapture={() => setDrag(null)}
-                    onClick={event => { if (event.detail === 0) pickOf(event, segment) }}
+                    onClick={event => {
+                      if (event.detail !== 0) return
+                      if (segment.row === 'show' && !adds(event)) onWork(segment.who)
+                      pickOf(event, segment)
+                    }}
                     onContextMenu={event => {
                       if (!picked.has(segment.id)) onPick([segment.id])
                       menuAt(event, menuOf({ segment }), event.currentTarget)

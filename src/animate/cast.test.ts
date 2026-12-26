@@ -3,9 +3,9 @@ import type { Shown } from './compose.ts'
 import type { Film } from './document.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { nearestIn, viewAt } from './camera.ts'
+import { aimOf, halvesOf, highAt, nearestIn, viewAt } from './camera.ts'
 import { shotsWrong } from './checking.ts'
-import { allAlong, callOf, comes, everyone, filmOf, inOrder, isAlong, lined, placed, seenOf, visitAt, wholeFilm } from './cast.ts'
+import { allAlong, callOf, comes, everyone, filmOf, inOrder, isAlong, lined, placed, seenOf, placesOf, standing, standsMost, visitAt, visitBy, wholeFilm } from './cast.ts'
 import { done, Refused } from './commands.ts'
 import { onStage } from './compose.ts'
 import { CAST_SINCE, MOST_CAST, newFilm, readFilm } from './document.ts'
@@ -198,4 +198,77 @@ test('what an AI takes back leaves nothing of one who is not there', () => {
   first.undo()
   first.undoOwn(by)
   assert.deepEqual([first.film.figure!.name, first.film.others!.length], ['a', 1])
+})
+
+const there = { x: 0.2, y: 1.2, size: 0.6 }
+
+test('each time one is seen may have a place of its own', () => {
+  const film = made([show(2, 3), show(8, 4, { stand: there }), show(0, 4, { who: 'c2' })], two())
+  assert.equal(film.version, 13)
+  const at = (time: number, of = film) => standing(filmOf(of, undefined), time).stand
+  // Before they come, and between two times, they are where they next will be; after the last, where they were.
+  assert.deepEqual([0, 2, 4.9, 5, 9, 12, 20].map(time => at(time).x), [0.5, 0.5, 0.5, 0.2, 0.2, 0.2, 0.2])
+  assert.deepEqual(standing(filmOf(film, 'c2'), 9).stand.x, 0.7)
+  // The same one each time, and the same again of one that is it; whole, it is the film.
+  const second = standing(filmOf(film, undefined), 9)
+  assert.equal(standing(film.others ? filmOf(film, undefined) : film, 10), second)
+  assert.equal(standing(second, 9), second)
+  assert.equal(standing(second, 3), filmOf(film, undefined))
+  assert.equal(wholeFilm(second), film)
+  assert.equal(filmOf(second, undefined), filmOf(film, undefined))
+  assert.equal(standing(lined(filmOf(film, 'c2')), 9).stand.x, 0.7)
+  // Where one time ends and the next begins, it is the next.
+  const met = made([show(0, 5, { stand: there }), show(5, 5)])
+  assert.deepEqual([4.9, 5].map(time => visitBy(met, undefined, time)!.start), [0, 5])
+  assert.deepEqual(placesOf(met), [stand, there])
+  // Alone in a film too.
+  const one = made([show(2, 3, { stand: there })])
+  assert.equal(standing(one, 3).stand.x, 0.2)
+  assert.equal(wholeFilm(standing(one, 3)), one)
+  assert.deepEqual([standsMost(film), standsMost(alone())], [there, stand])
+  // Read again from its file, a place said twice is still one place.
+  const twice = made([show(0, 3.5, { stand: there }), show(3.5, 3.5, { stand: there }), show(7, 3)])
+  assert.deepEqual([twice, JSON.parse(JSON.stringify(twice)) as Film].map(standsMost), [there, there])
+  assert.deepEqual([highAt(one, 3, { size: { width: 1, height: 1 }, face: null }, 100), highAt(alone(), 3, { size: { width: 1, height: 1 }, face: null }, 100)], [60, 90])
+})
+
+test('they are drawn where they stand then, and a shot stays aimed at where they stood as it began', () => {
+  const run = { canvas: {} as never, size: { width: 500, height: 1000 }, face: { x: 200, y: 100, width: 100, height: 120 } } as unknown as Shown
+  const film = made([show(0, 5), show(5, 5, { stand: there }), add({ row: 'camera', kind: 'bust', start: 0, duration: 10 })])
+  assert.deepEqual([1, 6].map(time => onStage(film, run, time)[0].film.stand.x), [0.5, 0.2])
+  const shot = film.segments.find(({ row }) => row === 'camera')!
+  assert.deepEqual(viewAt(film, 1, run), viewAt(film, 6, run))
+  // Cut in two where they stand elsewhere since, nothing is seen otherwise than it was; moving out about her face, nearly.
+  for (const move of [{}, { move: 'in' as const, amount: 0.5 }, { move: 'out' as const, amount: 0.5 }]) {
+    const moving = { ...film, segments: film.segments.map(each => (each === shot ? { ...each, ease: 'even' as const, ...move } : each)) }
+    const [, second] = halvesOf(moving, run, { ...shot, ease: 'even', ...move }, 0.7)
+    const then = { ...shot, ease: 'even' as const, ...move, ...second, start: 7, duration: 3 }
+    const was = viewAt(moving, 7, run)
+    const now = viewAt({ ...moving, segments: [...film.segments.filter(each => each !== shot), then] }, 7, run)
+    for (const side of ['x', 'y', 'width', 'height'] as const) assert.ok(Math.abs(was[side] - now[side]) < (move.move === 'out' ? 20 : 6), `${move.move} ${side} ${was[side]} ${now[side]}`)
+  }
+  assert.ok(aimOf(film, run, { ...shot, start: 5 }).x < aimOf(film, run, shot).x)
+  // Also where the time they are seen is moved in the same change.
+  const [visit] = film.segments.slice(1)
+  const moved = made([{ do: 'change', id: visit.id, set: { start: 2, duration: 8 } }], film)
+  const both = made([{ do: 'change', id: visit.id, set: { start: 2, duration: 8 } }, { do: 'split', id: shot.id, at: 7, her: run }], film)
+  assert.ok(Math.abs(viewAt(moved, 7, run).x - viewAt(both, 7, run).x) < 6)
+})
+
+test('a place of their own is of the row show, is read back, and one that is not sound is left out', () => {
+  assert.throws(() => made([add({ ...nod(1), stand: there })]), Refused)
+  assert.throws(() => made([show(0, 2, { stand: { ...there, size: 9 } })]), Refused)
+  const film = made([show(0, 4, { stand: there })])
+  assert.deepEqual(JSON.parse(JSON.stringify(readFilm(JSON.parse(JSON.stringify(film)))!.film)), JSON.parse(JSON.stringify(film)))
+  const [segment] = film.segments
+  assert.equal(readFilm({ ...film, segments: [{ ...segment, stand: { x: 'a' } }] })!.lost, 1)
+  // Split, both have it; taken away, they stand as they do in the film.
+  const cut = made([{ do: 'split', id: segment.id, at: 2 }], film)
+  assert.deepEqual(cut.segments.map(({ stand }) => stand), [there, there])
+  assert.equal(standing(made([{ do: 'change', id: segment.id, set: { stand: undefined } }], film), 1).stand, film.stand)
+})
+
+test('there is nothing to say of how a light comes and goes', () => {
+  const film = made([add({ row: 'her', part: 'light', kind: 'sunset', start: 0, duration: 2, fadeIn: 1, fadeOut: 1, ease: 'crisp' })])
+  assert.deepEqual(Object.keys(film.segments[0]).filter(name => /fade|ease/.test(name)), [])
 })

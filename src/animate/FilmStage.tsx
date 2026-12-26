@@ -10,7 +10,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { captionAt, laidOn, movedTo } from './captions'
 import { seenAt } from './adding'
 import { aimedBy, aimOf, highAt, nearestFor, placeOf, pullOf, shotAt, viewAt, zoomedOn } from './camera'
-import { filmOf } from './cast'
+import { filmOf, visitBy } from './cast'
+import { endOf } from './document'
 import { compose, onStage } from './compose'
 import { words } from './copy'
 import { letteringFor } from './lettering'
@@ -171,6 +172,10 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
     const aimed = base && base.width < film.frame.width * 0.98 ? { shot, run: run!, less: pullOf(film, run!, shot, view) } : null
     /** How much of the frame is seen: she is as much slower under the pointer. */
     const less = view.width / film.frame.width
+    /** At the film's end, what is there last is seen. */
+    const now = Math.min(bench.time, film.seconds - 0.001)
+    /** Whom it is that is dragged. */
+    let held: ReturnType<typeof onStage<Run>>[number] | null = null
     if (read) {
       onChoose(caption.id)
     } else if (aimed) {
@@ -179,15 +184,21 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
       if (!run) return
       const on = { x: view.x + at.x * less, y: view.y + at.y * less }
       // The one before the others who is there; of whom nothing is there, only their picture's room, the one worked on.
-      const those = onStage(film, run, bench.time).reverse().filter(({ film, run }) => {
+      const those = onStage(film, run, now).reverse().filter(({ film, run }) => {
         const place = placeOf(film, run.size)
         return on.x >= place.x && on.x <= place.x + place.width && on.y >= place.y
       })
       const hit = those.find(each => touches(each, on)) ?? those.find(({ who }) => who === bench.who)
+      // A time they are seen that is chosen is gone to first, as a shot is: it is then that they are put elsewhere.
+      if (chosen?.row === 'show' && (!hit || hit.who === chosen.who) && (now < chosen.start || now >= endOf(chosen))) return bench.seek(seenAt(chosen))
       if (!hit) return
       bench.workOn(hit.who)
+      held = hit
     }
-    const from = { x: event.clientX, y: event.clientY, stand: bench.view!.stand }
+    const from = { x: event.clientX, y: event.clientY, stand: held?.film.stand ?? film.stand }
+    /** Put elsewhere for this time alone: when it is the one chosen, or has a place of its own already. */
+    const by = held && visitBy(film, held.who, now)
+    const visit = by && (by.stand || by.id === chosen?.id) ? by : null
     const key = `stand ${performance.now()}`
     element.setPointerCapture(event.pointerId)
     const round = (value: number) => Math.round(value * 1000) / 1000
@@ -197,7 +208,10 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
       try {
         if (read) bench.perform([{ do: 'film', set: { captions: movedTo(film, film.captions!, laid, { x: by.x * film.frame.width, y: by.y * film.frame.height }) } }], 'caption', { key })
         else if (aimed) bench.perform([{ do: 'change', id: aimed.shot.id, set: aimedBy(film, aimed.run, aimed.shot, { x: -by.x * aimed.less.x, y: -by.y * aimed.less.y }) }], 'shot', { key })
-        else bench.perform([{ do: 'film', set: { stand: { ...from.stand, x: round(Math.max(-0.5, Math.min(1.5, from.stand.x + by.x * less))), y: round(Math.max(0.2, Math.min(2.5, from.stand.y + by.y * less))) } } }], 'film', { key })
+        else {
+          const stand = { ...from.stand, x: round(Math.max(-0.5, Math.min(1.5, from.stand.x + by.x * less))), y: round(Math.max(0.2, Math.min(2.5, from.stand.y + by.y * less))) }
+          bench.perform([visit ? { do: 'change', id: visit.id, set: { stand } } : { do: 'film', set: { stand } }], 'film', { key })
+        }
       } catch (error) {
         onError(error)
       }

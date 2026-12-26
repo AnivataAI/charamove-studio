@@ -12,7 +12,7 @@ import { wrongRecording } from './recording.ts'
 
 export const FORMAT = 'myriad-animation'
 /** The newest there is. A film is of the first until there is something in it that the first does not know: captions, then shots, then videos, then lines of dialogue, then lettering, then a LivLiv character, then a curve of one's own, then a laugh, then a Catchlight character, then what was recorded of a face, then more than one figure, or when each is seen. */
-export const VERSION = 12
+export const VERSION = 13
 const OLDEST = 1
 const KNOWN_SINCE: Partial<Record<Row, number>> = { caption: 2, camera: 3 }
 /** The version that knows of lines of dialogue. */
@@ -30,8 +30,10 @@ export const CATCHLIGHT_SINCE = 10
 const RECORDED_SINCE = 11
 /** And that of more than one figure, and of when each is seen. */
 export const CAST_SINCE = 12
+/** And that of a place of its own for one time that a figure is seen. */
+const VISITS_SINCE = 13
 /** The version that knows what is on `row`. */
-export const versionFor = ({ row, kind, curve, who }: { row: Row, kind?: string, curve?: Curve, who?: string }): number => (row === 'show' || who !== undefined ? CAST_SINCE : kind === 'recorded' ? RECORDED_SINCE : row === 'her' && kind === 'laugh' ? LAUGH_SINCE : curve ? CURVE_SINCE : kind === 'video' ? 4 : KNOWN_SINCE[row] ?? OLDEST)
+export const versionFor = ({ row, kind, curve, who, stand }: { row: Row, kind?: string, curve?: Curve, who?: string, stand?: Film['stand'] }): number => (stand ? VISITS_SINCE : row === 'show' || who !== undefined ? CAST_SINCE : kind === 'recorded' ? RECORDED_SINCE : row === 'her' && kind === 'laugh' ? LAUGH_SINCE : curve ? CURVE_SINCE : kind === 'video' ? 4 : KNOWN_SINCE[row] ?? OLDEST)
 
 /** The rows of the timeline, top to bottom; `show` is when a figure is seen. */
 export const ROWS = ['camera', 'show', 'her', 'mouth', 'caption', 'backdrop', 'sound'] as const
@@ -78,6 +80,8 @@ export interface Segment {
   row: Row
   /** On the rows show, her and mouth, of a voice and of a caption: whose it is; of a shot: whom it is near to. Nothing for the first figure (cast.ts). */
   who?: string
+  /** On the row show: where they stand for that time, instead of where they stand in the film. */
+  stand?: Film['stand']
   /** On her row: what of her it moves. */
   part?: Part
   /** What it does: one of its part's, a mouth shape, a sound's role, how near a shot is, `line`, `picture`, `video` or `on`. */
@@ -406,6 +410,8 @@ export function wrongWith(segment: Segment, film: Pick<Film, 'media' | 'recordin
     for (const name of ['x', 'y'] as const) if (segment[name] !== undefined && !within(segment[name], -8, 8)) return `${name} must be −8 to 8 times what is seen`
     if (segment.fadeOut !== undefined) return 'a shot has no fadeOut: the next one passes into it with its own fadeIn, or cuts without. To go back to the whole picture, add a shot of the kind whole'
   }
+  if (segment.stand !== undefined && (segment.row !== 'show' || !isObject(segment.stand))) return 'stand is for the row show only: x, y and size'
+  if (segment.stand !== undefined && wrongStand(segment.stand)) return wrongStand(segment.stand)
   if (segment.row === 'caption' && !(isText(segment.text) && segment.text.trim() !== '' && (segment.under === undefined || isText(segment.under)) && (segment.of === undefined || (isObject(segment.of) && isText(segment.of.text) && isNumber(segment.of.start))))) return `text must be 1 to ${MOST_LETTERS} letters, under as many at most`
   if ((segment.take !== undefined && !(Number.isInteger(segment.take) && within(segment.take, 1, 1e6))) || (segment.layout !== undefined && !isKey(segment.layout)) || (segment.strong !== undefined && typeof segment.strong !== 'boolean')) return 'take must be a whole number from 1, layout the name of one, strong true or false'
   if (segment.kind === 'voice' && ((segment.text !== undefined && !isSaid(segment.text)) || (segment.told !== undefined && !isSaid(segment.told)) || [segment.name, segment.file].some(name => name !== undefined && !isText(name)))) return `text must be up to ${MOST_SAID} letters`
@@ -437,6 +443,8 @@ function figureIn(value: unknown, action: boolean): Film['figure'] {
   if (value.kind !== undefined && !((value.kind === 'livliv' || value.kind === 'catchlight') && /^[0-9a-f]{64}$/.test(String(value.package)) && value.key === `${value.kind}:${value.package}` && !action)) return null
   return value as Film['figure']
 }
+
+export const wrongStand = (stand: Film['stand']) => (within(stand.x, -1, 2) && within(stand.y, 0, 3) && within(stand.size, 0.1, 5) ? null : 'stand must be x −1 to 2, y 0 to 3, size 0.1 to 5')
 
 function standIn(value: unknown, plain: Film['stand']): Film['stand'] {
   const stand = isObject(value) ? value : {}

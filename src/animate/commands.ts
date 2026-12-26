@@ -8,7 +8,7 @@ import type { Recording } from './recording.ts'
 import { halvesOf } from './camera.ts'
 import { alongIn, everyone, idOf, moved, otherOf, whoOf } from './cast.ts'
 import { parted } from './captions.ts'
-import { CAST_SINCE, endOf, figureSince, FRAME_RATES, intoAfter, LETTERING_SINCE, LINES_SINCE, LONGEST, MOST_CAST, MOST_SEGMENTS, newId, SHORTEST, usualCaptions, usualLettering, versionFor, wrongAction, wrongCaptions, wrongLettering, wrongWith } from './document.ts'
+import { CAST_SINCE, endOf, figureSince, FRAME_RATES, intoAfter, LETTERING_SINCE, LINES_SINCE, LONGEST, MOST_CAST, MOST_SEGMENTS, newId, SHORTEST, usualCaptions, usualLettering, versionFor, wrongAction, wrongCaptions, wrongLettering, wrongWith, wrongStand } from './document.ts'
 import { mendable, mended } from './pulse.ts'
 import { wrongRecording } from './recording.ts'
 
@@ -34,7 +34,6 @@ export type Step =
   /** All unlocked segments of a source on these rows, replaced by others: a first draft made again. */
   | { do: 'redo', rows: readonly string[], segments: readonly Asked[], /** Of this figure alone. */ who?: string, from?: number, to?: number, /** Those given are put in wherever they begin. */ all?: true }
 
-const wrongStand = (stand: Film['stand']) => (stand.x >= -1 && stand.x <= 2 && stand.y >= 0 && stand.y <= 3 && stand.size >= 0.1 && stand.size <= 5 ? null : 'stand must be x −1 to 2, y 0 to 3, size 0.1 to 5')
 const wrongDraft = (draft: NonNullable<Film['draft']>) => (draft.lively >= 0 && draft.lively <= 2 && Number.isInteger(draft.take) ? null : 'draft must be lively 0 to 2 and take a whole number')
 /** An id no figure of `film` has or had: what a segment or a step back says of one is not of another. */
 const newWho = ({ others = [], segments }: Pick<Film, 'others' | 'segments'>) => `c${1 + Math.max(1, ...others.map(({ id }) => Number(id.slice(1))), ...segments.flatMap(({ who }) => (who ? Number(who.slice(1)) : [])))}`
@@ -57,6 +56,8 @@ function tidied(segment: Segment): Segment {
   for (const name of TIMES) if (typeof next[name] === 'number') next[name] = tidy(next[name])
   if (Array.isArray(next.curve)) next.curve = next.curve.map(tidy) as unknown as Curve
   if (next.peak !== undefined && next.peak > next.duration) next.peak = next.duration
+  // A light, and the wind, come and go by themselves: there is nothing to say of how.
+  if (next.part === 'light') for (const name of ['fadeIn', 'fadeOut', 'ease'] as const) delete next[name]
   return next
 }
 
@@ -136,7 +137,7 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       const text = segment.row === 'caption' ? parted(segment.text!, share) : null
       const under = segment.under === undefined ? null : parted(segment.under, share)
       const half = (index: 0 | 1) => ({ ...(text ? { text: text[index] } : {}), ...(text && under ? { under: under[index] } : {}) })
-      const shots = segment.row !== 'camera' ? [{}, {}] : step.her ? halvesOf(next, step.her, segment, share) : [{}, { fadeIn: undefined }]
+      const shots = segment.row !== 'camera' ? [{}, {}] : step.her ? halvesOf({ ...next, segments: segments.filter(segment => segment !== null) }, step.her, segment, share) : [{}, { fadeIn: undefined }]
       const first = tidied({ ...segment, ...lineOf(segment), ...half(0), ...shots[0], duration: step.at - segment.start, source: by, locked: true })
       segments[index] = first
       const { id: _, source: __, ...rest } = segment

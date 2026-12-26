@@ -34,7 +34,7 @@ export function usual(part: Part, kind: string, start: number): Asked {
 
 /** The same of every part, and of the kinds that are otherwise, in seconds and shares; and how long each takes to come and to go. */
 export const usuals = () => ({
-  ...Object.fromEntries((Object.keys(USUAL) as Part[]).filter(part => part !== 'performance').map(part => [part, { ...USUAL[part], fadeIn: FADES[part][0], fadeOut: FADES[part][1] }])),
+  ...Object.fromEntries((Object.keys(USUAL) as Part[]).filter(part => part !== 'performance').map(part => [part, { ...USUAL[part], ...(part === 'light' ? {} : { fadeIn: FADES[part][0], fadeOut: FADES[part][1] }) }])),
   ...OWN,
 })
 
@@ -42,6 +42,7 @@ export const usuals = () => ({
 export function seenAt(segment: Segment): number {
   if (segment.row === 'caption') return segment.start + Math.min((segment.fadeIn ?? CAPTION_FADE) + 0.02, segment.duration / 2)
   if (segment.row === 'camera') return segment.start + Math.min(comingOf(segment), segment.duration - SHORTEST / 2)
+  if (segment.row === 'show') return segment.start + Math.min(segment.fadeIn ?? 0, segment.duration / 2)
   return segment.part === 'gesture' ? segment.start + Math.min(ARM_TIME + 0.1, segment.duration / 2) : peakOf(segment)
 }
 

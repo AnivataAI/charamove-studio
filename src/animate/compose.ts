@@ -7,7 +7,7 @@ import type { Film, Segment } from './document.ts'
 import type { Who } from './cast.ts'
 import { placeOf, viewAt } from './camera.ts'
 import { drawCaption } from './captions.ts'
-import { comes, filmOf, inOrder, seenOf, wholeFilm } from './cast.ts'
+import { comes, filmOf, inOrder, seenOf, standing, wholeFilm } from './cast.ts'
 import { endOf } from './document.ts'
 import { drawLettering, type Pass } from './lettering.ts'
 
@@ -17,14 +17,14 @@ const MEETING = 0
 /** She as she is drawn now, and what is known of her (figureRun.ts); `sign` puts the mark on the picture that her maker asks for, or only on `part` of it. */
 export type Shown = Drawn & { readonly canvas: HTMLCanvasElement, sign?: (context: Context, film: Film, time: number, part?: boolean) => void, readonly cast?: ReadonlyMap<Who, Shown> }
 
-/** Those of `run`'s film who are seen at `time`, or with `soon` come right after, the farthest back first, each with the film as it is of them. */
+/** Those of `run`'s film who are seen at `time`, or with `soon` come right after, the farthest back first, each with the film as it is of them, where they stand then. */
 export function onStage<T extends Shown>(film: Film, run: T, time: number, soon = false): { who: Who, run: T, film: Film, share: number }[] {
   film = wholeFilm(film)
   if (film.action) return [{ who: undefined, run, film, share: 1 }]
   return inOrder(film).flatMap(who => {
     const one = who === undefined ? run : run.cast?.get(who) as T | undefined
     const share = seenOf(film, who, time)
-    return one && (share > 0 || (soon && comes(film, who, time))) ? [{ who, run: one, film: filmOf(film, who), share }] : []
+    return one && (share > 0 || (soon && comes(film, who, time))) ? [{ who, run: one, film: standing(filmOf(film, who), time), share }] : []
   })
 }
 

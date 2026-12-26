@@ -55,6 +55,8 @@ export function isOf(segment: Segment, who: Who, segments: readonly Segment[]): 
 
 const wholes = new WeakMap<Film, Film>()
 const views = new WeakMap<Film, Map<Who, Film>>()
+/** Of whom a view is; of one that is not in it, the first. */
+const whose = new WeakMap<Film, Who>()
 const parts = new WeakMap<readonly Segment[], Map<Who, Segment[]>>()
 
 /** The film that `film` is one's view of; itself when it is whole. */
@@ -77,6 +79,7 @@ export function filmOf(film: Film, who: Who): Film {
   const own = other && { figure: other.figure, stand: other.stand, seed: other.seed, draft: other.draft, words: hasOwnVoice(whole.segments, who) ? other.words : whole.words }
   const view: Film = { ...whole, ...own, segments }
   wholes.set(view, whole)
+  whose.set(view, who)
   known.set(who, view)
   return view
 }
@@ -85,13 +88,60 @@ export function filmOf(film: Film, who: Who): Film {
 export const showsOf = ({ segments }: Pick<Film, 'segments'>, who: Who): Segment[] => segments.filter(segment => segment.row === 'show' && segment.who === who).sort((a, b) => a.start - b.start)
 
 const shows = new WeakMap<readonly Segment[], Map<Who, Segment[]>>()
-/** How much of `who` is seen at `time`, 0 to 1: they come and go by the fades of when they are seen. */
-export function seenOf(film: Film, who: Who, time: number): number {
-  const { segments, seconds } = film
-  let known = shows.get(segments)
-  if (!known) shows.set(segments, known = new Map())
+function visitsOf(film: Pick<Film, 'segments'>, who: Who): Segment[] {
+  let known = shows.get(film.segments)
+  if (!known) shows.set(film.segments, known = new Map())
   let all = known.get(who)
   if (!all) known.set(who, all = showsOf(film, who))
+  return all
+}
+
+/** The time `who` is seen that says where they stand at `time`: that one, or else the next, or else the last. */
+export function visitBy(film: Pick<Film, 'segments'>, who: Who, time: number): Segment | undefined {
+  const all = visitsOf(film, who)
+  return all.find(each => time < endOf(each) - 0.0005) ?? all.at(-1)
+}
+
+const plains = new WeakMap<Film, Film>()
+const stood = new WeakMap<Film, Map<string, Film>>()
+/**
+ * `film`, as it is of one, with them where they stand at `time`: each time they are seen may have a place of its own.
+ * Not seen then, they are where they next will be, or were last. The same one each time, for the same place.
+ */
+export function standing(film: Film, time: number): Film {
+  film = plains.get(film) ?? film
+  const who = whose.get(film)
+  const visit = visitBy(film, who, time)
+  if (!visit?.stand) return film
+  let known = stood.get(film)
+  if (!known) stood.set(film, known = new Map())
+  let there = known.get(visit.id)
+  if (!there) {
+    known.set(visit.id, there = { ...film, stand: visit.stand })
+    wholes.set(there, wholeFilm(film))
+    whose.set(there, who)
+    plains.set(there, film)
+  }
+  return there
+}
+
+/** Everywhere the one `film` is of stands in it. */
+export const placesOf = (film: Film): Film['stand'][] => [film.stand, ...visitsOf(film, whose.get(film)).flatMap(({ stand }) => stand ?? [])]
+
+/** Where they stand for the most of it. */
+export function standsMost(film: Film): Film['stand'] {
+  const long = new Map<string, { stand: Film['stand'], for: number }>()
+  for (const { stand = film.stand, duration } of visitsOf(film, whose.get(film))) {
+    const key = `${stand.x} ${stand.y} ${stand.size}`
+    long.set(key, { stand: long.get(key)?.stand ?? stand, for: (long.get(key)?.for ?? 0) + duration })
+  }
+  return [...long.values()].sort((a, b) => b.for - a.for)[0]?.stand ?? film.stand
+}
+
+/** How much of `who` is seen at `time`, 0 to 1: they come and go by the fades of when they are seen. */
+export function seenOf(film: Film, who: Who, time: number): number {
+  const { seconds } = film
+  const all = visitsOf(film, who)
   if (all.length === 0) return 1
   // Times are kept to a thousandth; the film's end is seen by what is there last.
   const at = Math.min(time, seconds - 0.001)
@@ -128,7 +178,10 @@ export function lined(film: Film): Film {
   const along = film.action ? [] : everyone(wholeFilm(film)).flatMap(who => alongIn(film, who) ?? [])
   const all = along.length === 0 ? film : { ...film, segments: [...film.segments, ...along] }
   lines.set(film, all)
-  if (all !== film) wholes.set(all, wholeFilm(film))
+  if (all !== film) {
+    wholes.set(all, wholeFilm(film))
+    whose.set(all, whose.get(film))
+  }
   return all
 }
 /** Whether `segment` says no more than that one is seen all along. */
