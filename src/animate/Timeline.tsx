@@ -6,6 +6,7 @@ import type { Bench, BenchState } from './bench'
 import type { IconName } from '../Icon'
 import type { Items } from '../menuItems'
 import type { Film, Part, Segment } from './document'
+import type { Who } from './cast'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { IconButton } from '../controls'
 import { copy } from '../copy'
@@ -16,6 +17,7 @@ import { LINE } from '../menuItems'
 import { language } from '../copy'
 import { ofFilm } from '../remarks'
 import { RemarkDot, useRemarks } from '../RemarkStage'
+import { callOf, everyone, idOf, isAlong, wholeFilm } from './cast'
 import { kindName, words } from './copy'
 import { endOf, intoAfter, laneOf, PARTS, SHORTEST } from './document'
 import { seenAt } from './adding'
@@ -60,7 +62,12 @@ interface Line {
   icon: IconName
   holds: (segment: Segment) => boolean
   tall?: boolean
+  /** Whose it is, when it says when they are seen. */
+  of?: { who: Who }
 }
+
+/** When each of them is seen. */
+const castLines = (film: Film): Line[] => everyone(film).map(who => ({ key: `show ${idOf(who)}`, name: callOf(film, who), icon: 'body', holds: segment => segment.row === 'show' && segment.who === who, of: { who } }))
 
 /** One of her parts. */
 const partLine = (part: Part): Line => ({ key: part, name: words.rows[part], icon: PART_ICONS[part], holds: segment => segment.part === part })
@@ -105,10 +112,13 @@ interface Net {
 
 const adds = ({ shiftKey, metaKey, ctrlKey }: { shiftKey: boolean, metaKey: boolean, ctrlKey: boolean }) => shiftKey || (mac ? metaKey : ctrlKey)
 
-export function Timeline({ bench, state, film, picked, onPick, onError, menuOf, empty, marking, onMark }: {
+export function Timeline({ bench, state, film, who, onWork, picked, onPick, onError, menuOf, empty, marking, onMark }: {
   bench: Bench
   state: BenchState
+  /** As it is of whom the user works on (`who`): the others are in it by when they are seen. */
   film: Film
+  who: Who
+  onWork: (who: Who) => void
   /** The segments that are chosen. */
   picked: ReadonlySet<string>
   onPick: (ids: readonly string[]) => void
@@ -140,12 +150,12 @@ export function Timeline({ bench, state, film, picked, onPick, onError, menuOf, 
     const used = PARTS.filter(part => film.segments.some(segment => segment.part === part))
     const hers: Line[] = used.length > 0 ? used.map(partLine) : [{ key: 'her', name: words.rows.her, icon: 'body', holds: ({ row }) => row === 'her' }]
     return [
-      ...(film.action ? [] : [shotsLine()]),
+      ...(film.action ? [] : [shotsLine(), ...castLines(wholeFilm(film))]),
       ...hers,
       { key: 'mouth', name: words.rows.mouth, icon: 'mouth', holds: ({ row }) => row === 'mouth' },
       ...(film.action ? filmLines().filter(({ key }) => film.action!.lines && key === 'voice') : filmLines()),
     ]
-  }, [film.segments, film.action, language])
+  }, [film.segments, film.action, film.figure, film.others, language])
 
   const pulse = useMemo(() => pulseOf(film), [film.segments, film.media, film.seconds])
   const opens = pulse?.bars.map(({ start }) => start) ?? []
@@ -246,6 +256,8 @@ export function Timeline({ bench, state, film, picked, onPick, onError, menuOf, 
     if (event.button !== 0) return
     event.stopPropagation()
     const among = picked.has(segment.id)
+    // Theirs is what is under it then; with others chosen too it is only one more of them.
+    if (segment.row === 'show' && !adds(event) && !among) onWork(segment.who)
     if (adds(event) && !fixed(segment)) return pickOf(event, segment)
     // Of several the one that is pressed is chosen alone once it is let go: it may be dragged with the others.
     if (!among) onPick([segment.id])
@@ -437,13 +449,15 @@ export function Timeline({ bench, state, film, picked, onPick, onError, menuOf, 
             const shown = inLine.map(segment => (!drag?.ids.has(segment.id) ? segment : segment.id === drag.id ? drag.now : { ...segment, start: segment.start + drag.now.start - drag.was.start })).filter(segment => segment.id === drag?.id || (endOf(segment) >= from && segment.start <= to))
             return (
               <div key={line.key} className={line.tall || inLine.some(segment => halfOf(segment, inLine)) ? 'line tall' : 'line'} onPointerDown={event => { if (event.target === event.currentTarget) draw(event) }} onContextMenu={event => openMenu(event, line.key)}>
-                <b><Icon name={line.icon} size={14} />{line.name}</b>
+                {line.of
+                  ? <button type="button" className="whose" aria-pressed={line.of.who === who} title={line.name} onPointerDown={event => event.stopPropagation()} onClick={() => onWork(line.of!.who)}><Icon name={line.icon} size={14} /><span>{line.name}</span></button>
+                  : <b><Icon name={line.icon} size={14} />{line.name}</b>}
                 {inLine.length === 0 && empty[line.key] && <span className="empty">{empty[line.key]}</span>}
                 {shown.map(segment => (
                   <button
                     key={segment.id}
                     type="button"
-                    className={`segment ${segment.row}${halfOf(segment, inLine)}${segment.source === 'auto' && !segment.locked ? '' : ' own'}${fixed(segment) ? ' fixed' : ''}`}
+                    className={`segment ${segment.row}${halfOf(segment, inLine)}${(segment.source === 'auto' && !segment.locked) || (segment.row === 'show' && isAlong(film, segment)) ? '' : ' own'}${fixed(segment) ? ' fixed' : ''}`}
                     style={{ left: GUTTER + segment.start * scale, width: Math.max(3, segment.duration * scale - 1) }}
                     aria-pressed={picked.has(segment.id)}
                     title={titleOf(film, segment)}
@@ -543,12 +557,19 @@ function halfOf(segment: Segment, others: readonly Segment[]): string {
 /** How wide (px) a segment is that has room for its picture and `title`. */
 const roomOf = (title: string) => 32 + [...title].reduce((sum, letter) => sum + (letter > '\u2E80' ? 11 : 6.5), 0)
 
+/** What a shot is of, and of whom, where there are several. */
+function shotOf(film: Film, shot: Segment): string {
+  const { others } = film
+  return others && shot.kind !== 'whole' ? `${shotName(shot)} · ${callOf(wholeFilm(film), shot.who)}` : shotName(shot)
+}
+
 function titleOf(film: Film, segment: Segment): string {
   if (segment.name !== undefined) return segment.text ? `${segment.name} ${segment.text}` : segment.name
   if (segment.media !== undefined) return film.media[segment.media]?.name ?? ''
   if (segment.recording !== undefined) return film.recordings?.[segment.recording]?.name ?? ''
   if (segment.row === 'caption') return segment.text ?? ''
-  if (segment.row === 'camera') return shotName(segment)
+  if (segment.row === 'camera') return shotOf(film, segment)
+  if (segment.row === 'show') return words.rows.show
   if (segment.part === 'light' && segment.kind !== 'wind') return copy.lights[segment.kind as keyof typeof copy.lights] ?? segment.kind
   const name = kindName(segment.kind, segment.part)
   return segment.part === 'gesture' ? words.withSide(name, segment.side ?? 'both') : name

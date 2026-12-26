@@ -3,13 +3,15 @@
 import type { PointerEvent as Press } from 'react'
 import type { Bench, BenchState } from './bench'
 import type { Pinch } from '../useView'
+import type { Run } from './figureRun'
 import type { Box } from './camera'
 import type { Film, Segment } from './document'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { captionAt, laidOn, movedTo } from './captions'
 import { seenAt } from './adding'
 import { aimedBy, aimOf, highAt, nearestFor, placeOf, pullOf, shotAt, viewAt, zoomedOn } from './camera'
-import { compose } from './compose'
+import { filmOf } from './cast'
+import { compose, onStage } from './compose'
 import { words } from './copy'
 import { letteringFor } from './lettering'
 import { loops } from './loop'
@@ -30,6 +32,15 @@ const SCROLL_OVER = 400
 
 /** How far (s) from the moment a place was marked at it is still seen. */
 const MARK_SEEN = 0.2
+
+/** Whether there is anything of them at `on` of the frame. */
+function touches({ film, run: { canvas, size } }: { film: Film, run: Run }, on: { x: number, y: number }): boolean {
+  const place = placeOf(film, size)
+  const [x, y] = [(on.x - place.x) / place.width * canvas.width, (on.y - place.y) / place.height * canvas.height]
+  const dot = new OffscreenCanvas(1, 1).getContext('2d')!
+  dot.drawImage(canvas, x - 2, y - 2, 4, 4, 0, 0, 1, 1)
+  return dot.getImageData(0, 0, 1, 1).data[3] > 20
+}
 
 export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose, onError, marking, marked, onMarked }: { bench: Bench, state: BenchState, film: Film, shown: boolean, taking: boolean, chosen: Segment | null, onChoose: (id: string) => void, /** Places are marked, and the one chosen. */ marking: boolean, marked: number | null, onMarked: (id: number | null) => void, onError: (error: unknown) => void }) {
   const area = useRef<HTMLDivElement>(null)
@@ -67,7 +78,9 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
     else compose(context, latest.current.film, bench.time, null, bench.backdrops)
     const run = state.her?.run ?? null
     stale.current = true
-    let [frame, drawnAt, since, nearAt] = [0, -1, 0, -1]
+    let [frame, drawnAt, since] = [0, -1, 0]
+    /** When each was shown last as they nearly were. */
+    const nearAt = new Map<Run, number>()
     const go = (now: number) => {
       frame = requestAnimationFrame(go)
       const { film, state } = latest.current
@@ -76,25 +89,39 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
       const time = film.action ? Math.floor(at * film.frame.fps + FRAME_NEAR) / film.frame.fps : at
       if (time === drawnAt && !stale.current) return
       const behind = bench.backdrops.ask(film, time)
-      let there = true
-      if (run) {
-        run.setFilm(film)
-        run.fit(highAt(film, time, run, element.height))
+      let [there, near] = [true, false]
+      // One alone goes step by step, and is there at once when it stops; several may be too much for that.
+      const live = state.playing && film.others !== undefined
+      const cast = run ? onStage(film, run, time, state.playing) : []
+      for (const { run: one, film: own, share } of cast) {
+        one.setFilm(own)
+        // Several larger than they are cost more than is seen of it while it plays.
+        one.fit(Math.min(highAt(own, time, one, element.height), live && cast.length > 1 ? one.size.height : Infinity))
+        const budget = (state.playing ? BUDGET : STILL_BUDGET) / cast.length
         try {
+          // Not seen yet, and soon to be: brought on the way meanwhile.
+          if (share === 0) {
+            one.go(time, budget, live)
+            continue
+          }
           // While it plays she is only ever a little behind; stood still, what was drawn before is shown at once.
           // Gone round once, a loop is there whole.
-          const kept = (state.playing && !loops(film)) || nearAt === time ? null : run.show(time)
+          const kept = (state.playing && !loops(film)) || nearAt.get(one) === time ? null : one.show(time)
           if (kept === 'near' && !state.playing) {
             // As good as there: the last of it is worked out while it is looked at.
-            nearAt = time
-            compose(context, film, time, run, bench.backdrops)
-            setLate(false)
-            return
+            nearAt.set(one, time)
+            near = true
+          } else if (kept !== 'there' && !one.go(time, budget, live)) {
+            there = false
           }
-          there = kept === 'there' || run.go(time, state.playing ? BUDGET : STILL_BUDGET)
         } catch (error) {
           onError(error)
         }
+      }
+      if (there && near) {
+        compose(context, film, time, run, bench.backdrops)
+        setLate(false)
+        return
       }
       // On the way she is anywhere: what stood there stays until she arrives, but while it plays she goes on.
       // What is behind her may come later: she is drawn meanwhile before what was there.
@@ -105,20 +132,23 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
         setLate(false)
       } else {
         since ||= now
-        if (nearAt !== time && now - since > SAY_AFTER) setLate(true)
+        if (now - since > SAY_AFTER && !cast.some(({ run }) => nearAt.get(run) === time)) setLate(true)
       }
       if (there) {
         drawnAt = time
-        nearAt = -1
+        nearAt.clear()
         stale.current = false
       }
     }
     frame = requestAnimationFrame(go)
     return () => cancelAnimationFrame(frame)
-  }, [bench, shown, size, state.her, film.frame, onError])
+  }, [bench, shown, size, state.her, state.others, film.frame, onError])
   useEffect(() => { letteringFor(film).then(() => { stale.current = true }, onError) }, [film.lettering !== undefined, onError])
   // A light that falls on her may come later.
-  useEffect(() => { state.her?.run.shade(film).then(() => { stale.current = true }, () => {}) }, [state.her, film.segments])
+  useEffect(() => {
+    const all = [[undefined, state.her] as const, ...state.others]
+    for (const [who, her] of all) her?.run.shade(filmOf(film, who)).then(() => { stale.current = true }, () => {})
+  }, [state.her, state.others, film.segments])
 
   /**
    * She is put elsewhere by dragging her, and so are the captions; a click on one chooses it. In a shot of less than the
@@ -147,11 +177,17 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
       onChoose(aimed.shot.id)
     } else {
       if (!run) return
-      const place = placeOf(film, run.size)
       const on = { x: view.x + at.x * less, y: view.y + at.y * less }
-      if (on.x < place.x || on.x > place.x + place.width || on.y < place.y) return
+      // The one before the others who is there; of whom nothing is there, only their picture's room, the one worked on.
+      const those = onStage(film, run, bench.time).reverse().filter(({ film, run }) => {
+        const place = placeOf(film, run.size)
+        return on.x >= place.x && on.x <= place.x + place.width && on.y >= place.y
+      })
+      const hit = those.find(each => touches(each, on)) ?? those.find(({ who }) => who === bench.who)
+      if (!hit) return
+      bench.workOn(hit.who)
     }
-    const from = { x: event.clientX, y: event.clientY, stand: film.stand }
+    const from = { x: event.clientX, y: event.clientY, stand: bench.view!.stand }
     const key = `stand ${performance.now()}`
     element.setPointerCapture(event.pointerId)
     const round = (value: number) => Math.round(value * 1000) / 1000

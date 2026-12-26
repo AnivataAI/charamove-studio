@@ -2,12 +2,13 @@
 // steps, a batch of them is done whole or not at all, and is one step to undo.
 
 import type { Drawn } from './camera.ts'
-import type { Captions, Curve, Film, Lettering, Media, Segment, Source, Words } from './document.ts'
+import type { Captions, Curve, Film, Lettering, Media, Other, Segment, Source, Words } from './document.ts'
 import type { BeatFix } from './pulse.ts'
 import type { Recording } from './recording.ts'
 import { halvesOf } from './camera.ts'
+import { alongIn, everyone, idOf, moved, otherOf, whoOf } from './cast.ts'
 import { parted } from './captions.ts'
-import { endOf, figureSince, FRAME_RATES, intoAfter, LETTERING_SINCE, LINES_SINCE, LONGEST, MOST_SEGMENTS, newId, SHORTEST, usualCaptions, usualLettering, versionFor, wrongAction, wrongCaptions, wrongLettering, wrongWith } from './document.ts'
+import { CAST_SINCE, endOf, figureSince, FRAME_RATES, intoAfter, LETTERING_SINCE, LINES_SINCE, LONGEST, MOST_CAST, MOST_SEGMENTS, newId, SHORTEST, usualCaptions, usualLettering, versionFor, wrongAction, wrongCaptions, wrongLettering, wrongWith } from './document.ts'
 import { mendable, mended } from './pulse.ts'
 import { wrongRecording } from './recording.ts'
 
@@ -20,13 +21,23 @@ export type Step =
   | { do: 'remove', id: string }
   | { do: 'split', id: string, at: number, /** The id of the second half; made up when left out. */ as?: string, /** Who is in the film, for a moving shot to go on where it was. */ her?: Drawn }
   | { do: 'film', set: Partial<Pick<Film, 'name' | 'seconds' | 'frame' | 'seed' | 'figure' | 'stand' | 'mouthShift' | 'draft' | 'action' | 'noShots'>> & { words?: Words | null, captions?: Partial<Captions>, lettering?: Partial<Lettering> | null } }
+  /** Another figure is in it, and one leaves it with all they do; the first gives their place to the next. */
+  | { do: 'join', /** Made up when left out. */ id?: string, figure: Other['figure'], stand: Film['stand'], seed?: number }
+  | { do: 'leave', who?: string }
+  /** What is of one of them. */
+  | { do: 'cast', who?: string, set: Partial<Pick<Film, 'figure' | 'stand' | 'draft'>> & { words?: Words | null, /** One farther forward, or back. */ step?: 1 | -1 } }
   | { do: 'media', id: string, media: Media | null }
   /** Takes in what was recorded of a face, under a name of its own. */
   | { do: 'recording', id: string, recording: Recording }
   /** Puts right what was heard wrong of a sound's beats. */
   | { do: 'beats', media: string, fix: BeatFix }
   /** All unlocked segments of a source on these rows, replaced by others: a first draft made again. */
-  | { do: 'redo', rows: readonly string[], segments: readonly Asked[], from?: number, to?: number, /** Those given are put in wherever they begin. */ all?: true }
+  | { do: 'redo', rows: readonly string[], segments: readonly Asked[], /** Of this figure alone. */ who?: string, from?: number, to?: number, /** Those given are put in wherever they begin. */ all?: true }
+
+const wrongStand = (stand: Film['stand']) => (stand.x >= -1 && stand.x <= 2 && stand.y >= 0 && stand.y <= 3 && stand.size >= 0.1 && stand.size <= 5 ? null : 'stand must be x −1 to 2, y 0 to 3, size 0.1 to 5')
+const wrongDraft = (draft: NonNullable<Film['draft']>) => (draft.lively >= 0 && draft.lively <= 2 && Number.isInteger(draft.take) ? null : 'draft must be lively 0 to 2 and take a whole number')
+/** An id no figure of `film` has or had: what a segment or a step back says of one is not of another. */
+const newWho = ({ others = [], segments }: Pick<Film, 'others' | 'segments'>) => `c${1 + Math.max(1, ...others.map(({ id }) => Number(id.slice(1))), ...segments.flatMap(({ who }) => (who ? Number(who.slice(1)) : [])))}`
 
 /** Why a batch was not done: which step, and what is wrong with it. */
 export class Refused extends Error {
@@ -88,6 +99,13 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
     if (++count > MOST_SEGMENTS) throw new Refused(at, `more than ${MOST_SEGMENTS} segments`)
   }
   const find = (id: string, at: number) => {
+    if (!order.has(id)) {
+      // One who is seen all along has no segment that says so until it is changed.
+      const along = everyone(next).map(who => alongIn({ ...next, segments: segments.filter(segment => segment !== null) }, who)).find(along => along?.id === id)
+      if (along) {
+        add(along, at, by)
+      }
+    }
     const index = order.get(id)
     const segment = index === undefined ? null : segments[index]
     if (!segment) throw new Refused(at, `there is no segment ${id}`)
@@ -129,8 +147,9 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       if (set.seconds !== undefined && !(set.seconds >= SHORTEST && set.seconds <= LONGEST)) throw new Refused(at, `seconds must be ${SHORTEST} to ${LONGEST}`)
       if (set.mouthShift !== undefined && !(Math.abs(set.mouthShift) <= 0.12)) throw new Refused(at, 'mouthShift must be −0.12 to 0.12 seconds')
       if (set.frame && !(set.frame.width % 2 === 0 && set.frame.height % 2 === 0 && set.frame.width >= 16 && set.frame.height >= 16 && set.frame.width <= 3840 && set.frame.height <= 3840 && FRAME_RATES.includes(set.frame.fps) && /^#[0-9a-f]{6}$/i.test(set.frame.background))) throw new Refused(at, `frame must be even sizes of 16 to 3840, ${FRAME_RATES.join(', ')} fps, and a #rrggbb background`)
-      if (set.stand && !(set.stand.x >= -1 && set.stand.x <= 2 && set.stand.y >= 0 && set.stand.y <= 3 && set.stand.size >= 0.1 && set.stand.size <= 5)) throw new Refused(at, 'stand must be x −1 to 2, y 0 to 3, size 0.1 to 5')
-      if (set.draft && !(set.draft.lively >= 0 && set.draft.lively <= 2 && Number.isInteger(set.draft.take))) throw new Refused(at, 'draft must be lively 0 to 2 and take a whole number')
+      const bad = (set.stand && wrongStand(set.stand)) || (set.draft && wrongDraft(set.draft))
+      if (bad) throw new Refused(at, bad)
+      if (set.figure === null && next.others?.length) throw new Refused(at, 'the film has other figures: take the first one out with leave')
       if (set.name !== undefined && (typeof set.name !== 'string' || set.name.length > 200)) throw new Refused(at, 'name must be up to 200 letters')
       if ('action' in set && !(set.action && next.action)) throw new Refused(at, next.action ? 'an action stays one' : 'a film is an action from its beginning or never')
       if ((captions || lettering) && next.action) throw new Refused(at, 'an action has no captions')
@@ -154,6 +173,46 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       if (wrong) throw new Refused(at, wrong)
       // The shot that went on to the film's end still does.
       if (set.seconds !== undefined && set.seconds > was && !segments.some(segment => segment?.row === 'camera' && segment.start > was - 0.002)) segments = segments.map(segment => (segment?.row === 'camera' && Math.abs(endOf(segment) - was) < 0.002 ? { ...segment, duration: tidy(set.seconds! - segment.start) } : segment))
+    } else if (step.do === 'join') {
+      if (next.action) throw new Refused(at, 'an action is of one figure alone')
+      if (!next.figure) throw new Refused(at, 'the film has no figure yet: put the first one in')
+      if ((next.others?.length ?? 0) + 1 >= MOST_CAST) throw new Refused(at, `a film has ${MOST_CAST} figures at most`)
+      const id = step.id ?? newWho({ others: next.others, segments: segments.filter(segment => segment !== null) })
+      if (everyone(next).some(who => idOf(who) === id)) throw new Refused(at, `there is a figure ${id} already`)
+      const bad = wrongStand(step.stand)
+      if (bad) throw new Refused(at, bad)
+      next = { ...next, version: Math.max(next.version, CAST_SINCE), others: [...next.others ?? [], { id, figure: step.figure, stand: step.stand, seed: step.seed ?? next.seed + 1009 * Number(id.slice(1)) }], ...(next.order ? { order: [...next.order, id] } : {}) }
+    } else if (step.do === 'leave') {
+      const who = whoOf(step.who)
+      const { others = [] } = next
+      const left = who === undefined ? others[0] : otherOf(next, who)
+      if (!left) throw new Refused(at, who === undefined ? 'she is the only one in the film' : `there is no figure ${who}`)
+      const rest = others.filter(each => each !== left)
+      const order = next.order?.flatMap(id => (id === idOf(who) ? [] : who === undefined && id === left.id ? [idOf(undefined)] : [id]))
+      next = { ...next, others: rest.length > 0 ? rest : undefined, order: rest.length > 0 ? order : undefined, ...(who === undefined ? { figure: left.figure, stand: left.stand, seed: left.seed, draft: left.draft } : {}) }
+      // Taking the first one's place, a voice of their own is the film's, and what is said in it.
+      if (who === undefined && segments.some(segment => segment?.kind === 'voice' && segment.who === left.id)) next = { ...next, words: left.words }
+      const ownVoice = segments.some(segment => segment?.kind === 'voice' && segment.who === left.id)
+      segments = segments.map(segment => {
+        if (!segment) return null
+        // The voice of the first is anyone's who has none of their own; captions stay; a shot is then of the first.
+        const goes = segment.who === who && (['show', 'her', 'mouth'].includes(segment.row) || (segment.kind === 'voice' && (who !== undefined || ownVoice)))
+        if (goes) return null
+        const { who: whose, ...plain } = segment
+        return whose !== undefined && whose === (who === undefined ? left.id : who) ? plain : segment
+      })
+      count = segments.filter(segment => segment !== null).length
+    } else if (step.do === 'cast') {
+      const who = whoOf(step.who)
+      const { step: by, ...set } = step.set
+      const bad = (set.stand && wrongStand(set.stand)) || (set.draft && wrongDraft(set.draft))
+      if (bad) throw new Refused(at, bad)
+      if (who !== undefined && !otherOf(next, who)) throw new Refused(at, `there is no figure ${who}`)
+      if (who === undefined && Object.keys(set).length > 0) throw new Refused(at, 'what is of the first figure is set of the film')
+      if (set.figure === null) throw new Refused(at, 'one is taken out with leave')
+      const { words, figure, ...rest } = set
+      if (Object.keys(set).length > 0) next = { ...next, others: next.others!.map(other => (other.id === who ? { ...other, ...rest, ...(figure ? { figure } : {}), ...(words === undefined ? {} : { words: words ?? undefined }) } : other)) }
+      if (by !== undefined && next.others) next = { ...next, order: moved(next, who, by) }
     } else if (step.do === 'media') {
       if (step.media === null && segments.some(segment => segment?.media === step.id)) throw new Refused(at, `${step.id} is still on the timeline`)
       const { [step.id]: _, ...others } = next.media
@@ -172,7 +231,7 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       const [from, to] = [step.from ?? 0, step.to ?? Infinity]
       const were: Segment[] = []
       for (const [index, segment] of segments.entries()) {
-        if (!segment || segment.locked || segment.source !== 'auto' || !step.rows.includes(segment.row) || segment.start < from || segment.start >= to) continue
+        if (!segment || segment.locked || segment.source !== 'auto' || !step.rows.includes(segment.row) || (segment.row !== 'camera' && segment.who !== step.who) || segment.start < from || segment.start >= to) continue
         segments[index] = null
         count -= 1
         if (segment.row === 'caption') were.push(segment)
@@ -182,13 +241,15 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       for (const asked of put) {
         const id = again.get(asked)
         if (id !== undefined) taken.delete(id)
-        add(id === undefined ? asked : { ...asked, id }, at, 'auto')
+        add({ ...asked, ...(id === undefined ? {} : { id }), ...(step.who === undefined ? {} : { who: step.who }) }, at, 'auto')
       }
     } else {
       throw new Refused(at, `there is no step ${String((step as { do: unknown }).do)}`)
     }
   }
   segments = segments.filter(segment => segment !== null)
+  // So does whoever is seen until its end.
+  if (next.seconds > film.seconds) segments = segments.map(segment => (segment?.row === 'show' && Math.abs(endOf(segment) - film.seconds) < 0.002 ? { ...segment, duration: tidy(next.seconds - segment.start) } : segment))
   // So does the backdrop, unless these say how long it is or another is put after it.
   const end = film.seconds - 0.002
   if (next.seconds > film.seconds && !segments.some(segment => segment?.row === 'backdrop' && segment.start > end)) {

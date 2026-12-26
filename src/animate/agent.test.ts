@@ -16,6 +16,7 @@ import { linesIn, withLines } from './lines.ts'
 import { MOUTH_SHAPES } from './mouthShapes.ts'
 import { READY_ACTIONS } from './readyActions.ts'
 import { SCORES } from './face.ts'
+import { shifted } from './shots.ts'
 import { roomFor } from './room.ts'
 import { against } from './schema.ts'
 
@@ -26,7 +27,7 @@ async function studio(gestures: ['L' | 'R', string][] = []) {
     films: async () => [...films.values()].map(({ id, name = '', action }) => ({ id, name, changed: 0, action: action !== undefined })),
     readFilm: async (id: string) => structuredClone(films.get(id)),
     writeFilm: async (film: { id: string }) => { films.set(film.id, structuredClone(film)) },
-    figures: async () => [{ key: 'mira', name: 'Mira', versions: ['p1', 'p2'] }],
+    figures: async () => [{ key: 'mira', name: 'Mira', versions: ['p1', 'p2'] }, { key: 'otto', name: 'Otto', versions: ['o1'] }],
     manifest: async () => ({ anime25dPlayback: { pixelCanvas: { width: 1000, height: 1200 }, layers: gestures.map(([side, gesture]) => ({ role: 'arm-variant', side, armVariant: { gesture } })) } }),
     readings: async (lines: string[]) => lines.map(() => 'ソラ'),
     lookAtVideo: async (path: string) => ({ name: path.split('/').pop(), bytes: 9 }),
@@ -634,6 +635,47 @@ test('one of Catchlight’s is told of as one, and that its file does not say on
   const parts = bench.film!.segments.flatMap(({ part }) => part ?? [])
   assert.ok(parts.includes('head') && !parts.includes('body'), parts.join())
   assert.match((await failed('edit_timeline', { base_rev: (await did('get_project')).rev, label: 'x', steps: [{ do: 'add', segment: { row: 'mouth', kind: 'a', start: 0, duration: 0.2 } }] })).how, /cannot do: mouth/)
+  // Beside another, that is said of her alone.
+  const beside = await did('open_project', { figure: 'mira', beside: true, base_rev: (await did('get_project')).rev })
+  const hers = await did('edit_timeline', { base_rev: beside.rev, label: 'x', steps: [{ do: 'add', segment: { row: 'mouth', kind: 'a', start: 0, duration: 0.2, who: 'c2' } }] })
+  assert.match((await failed('edit_timeline', { base_rev: hers.rev, label: 'x', steps: [{ do: 'change', id: hers.changed[0].id, set: { who: 'c1' } }] })).how, /cannot do: mouth/)
+})
+
+test('an AI has several figures in a film, each with what they do and when they are seen', async () => {
+  const { did, failed, bench } = await studio()
+  const begun = await did('open_project', { new: 'Two', figure: 'mira' })
+  assert.equal(begun.cast, undefined)
+  assert.match(String((await failed('open_project', { figure: 'mira', beside: true })).how), /base_rev/)
+  const both = await did('open_project', { figure: 'mira', beside: true, base_rev: begun.rev })
+  assert.deepEqual(both.cast.map(({ id, stand, seen }: any) => [id, stand.x, seen]), [['c1', 0.3, 'all along'], ['c2', 0.7, 'all along']])
+  const edited = await did('edit_timeline', { base_rev: both.rev, label: 'x', steps: [
+    { do: 'add', segment: { ...nod, who: 'c2' } }, { do: 'add', segment: { ...nod, who: 'c1' } },
+    { do: 'add', segment: { row: 'show', kind: 'on', start: 2, duration: 4, fadeIn: 0.5, who: 'c2' } },
+    { do: 'cast', who: 'c2', set: { stand: { size: 0.8 } } }, { do: 'cast', who: 'c2', set: { stand: { y: 1.1 }, step: 'back' } },
+  ] })
+  assert.deepEqual(edited.changed.map(({ who }: any) => who), ['c2', undefined, 'c2'])
+  assert.deepEqual([edited.film.cast[1].seen, edited.film.cast[1].stand, edited.film.drawn_from_back_to_front], [[{ from: 2, to: 6 }], { ...both.cast[1].stand, size: 0.8, y: 1.1 }, ['c2', 'c1']])
+  // Given to the other, and taken from one alone.
+  const id = edited.changed[0].id
+  const given = await did('edit_timeline', { base_rev: edited.rev, label: 'x', steps: [{ do: 'change', id, set: { who: 'c1', start: 5 } }, { do: 'remove', row: 'show', who: 'c2' }] })
+  assert.deepEqual([bench.film!.segments.map(({ row, who }) => [row, who]), given.removed.length], [[['her', undefined], ['her', undefined]], 1])
+  assert.match(String((await failed('edit_timeline', { base_rev: given.rev, label: 'x', steps: [{ do: 'add', segment: { ...nod, who: 'c7' } }] })).how), /c1, c2/)
+  assert.match(String((await failed('draft_timeline', { base_rev: given.rev, who: 'c7' })).how), /c1, c2/)
+  assert.match(String((await failed('add_media', { base_rev: given.rev, as: 'words', text: 'あ', who: 'c2' })).how), /no voice of their own/)
+  const gone = await did('edit_timeline', { base_rev: given.rev, label: 'x', steps: [{ do: 'leave', who: 'c1' }] })
+  assert.deepEqual([bench.film!.others, bench.film!.figure!.name, bench.film!.segments.length, gone.film.cast], [undefined, 'Mira', 0, undefined])
+})
+
+test('what an AI does for the first is hers, whomever the user works on', async () => {
+  const { did, bench } = await studio()
+  const begun = await did('open_project', { new: 'Two', figure: 'mira' })
+  const both = await did('open_project', { figure: 'mira', beside: true, base_rev: begun.rev })
+  assert.equal(bench.who, 'c2')
+  const swapped = await did('open_project', { figure: 'otto', base_rev: both.rev })
+  assert.deepEqual(swapped.cast.map(({ source_name: name }: any) => name), ['Otto', 'Mira'])
+  // One step after another: what is set then is of whom it is then.
+  const left = await did('edit_timeline', { base_rev: swapped.rev, label: 'x', steps: [{ do: 'leave', who: 'c1' }, { do: 'film', set: { stand: { size: 0.8 } } }] })
+  assert.deepEqual([bench.film!.figure!.name, left.film.stand], ['Mira', { ...both.cast[1].stand, size: 0.8 }])
 })
 
 /** A face that is seen for all of `seconds`, straight on and still. */
@@ -755,4 +797,34 @@ test('reading a face is told of as it goes, one at a time, and can be stopped', 
   bench.face = async () => ({ seconds: 5, seen: [] })
   assert.match((await failed('add_media', { as: 'performance', path: '/v/me.mov', base_rev: rev })).how, /No face/)
   assert.equal(bench.state.reading, null)
+})
+
+test('a performance is of one figure, and what the others do stays', async () => {
+  const { bench, did } = await studio()
+  const begun = await did('open_project', { new: 'Two', figure: 'mira' })
+  const both = await did('open_project', { figure: 'mira', beside: true, base_rev: begun.rev })
+  bench.face = async () => still(20)
+  const first = await did('add_media', { as: 'performance', path: '/v/a.mov', at: 0, base_rev: both.rev })
+  // The user works on the second: read off for the first it was hers all the same.
+  assert.deepEqual([bench.who, bench.film!.segments.map(({ who }) => who)], ['c2', [undefined]])
+  const second = await did('add_media', { as: 'performance', path: '/v/b.mov', at: 0, who: 'c2', base_rev: first.rev })
+  assert.deepEqual([second.segment.who, bench.film!.segments.map(({ who, start, duration }) => [who, start, duration])], ['c2', [[undefined, 0, 20], ['c2', 0, 20]]])
+  // By hand it is of whom the user works on; what is cut in two by it is named as none of the others is.
+  bench.face = async () => still(4)
+  bench.seek(8)
+  await bench.addPerformance('/v/c.mov')
+  const of = (who?: string) => bench.film!.segments.filter(segment => segment.who === who).map(({ start, duration }) => [start, duration]).sort((a, b) => a[0] - b[0])
+  assert.deepEqual([of(), of('c2')], [[[0, 20]], [[0, 8], [8, 4], [12, 8]]])
+  assert.equal(new Set(bench.film!.segments.map(({ id }) => id)).size, 4)
+  const { id } = bench.view!.segments.find(({ duration }) => duration === 4)!
+  bench.perform(shifted(bench.view!, new Set([id]), -5), 'move')
+  assert.deepEqual([of().length, new Set(bench.film!.segments.map(({ id }) => id)).size], [1, bench.film!.segments.length])
+  // One who is taken out while it is read gets none, nor does who has their name then.
+  bench.face = async () => {
+    bench.perform([{ do: 'leave' }], 'leave', { said: true })
+    return still(4)
+  }
+  const { segments } = bench.film!
+  await assert.rejects(bench.addPerformance('/v/d.mov', { who: undefined }), /figure-left/)
+  assert.ok(bench.film!.segments.length < segments.length && bench.film!.segments.every(({ who }) => who === undefined))
 })

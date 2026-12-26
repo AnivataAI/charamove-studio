@@ -4,8 +4,10 @@
 import type { Backdrops, Context } from './backdrops.ts'
 import type { Drawn } from './camera.ts'
 import type { Film, Segment } from './document.ts'
+import type { Who } from './cast.ts'
 import { placeOf, viewAt } from './camera.ts'
 import { drawCaption } from './captions.ts'
+import { comes, filmOf, inOrder, seenOf, wholeFilm } from './cast.ts'
 import { endOf } from './document.ts'
 import { drawLettering, type Pass } from './lettering.ts'
 
@@ -13,7 +15,18 @@ import { drawLettering, type Pass } from './lettering.ts'
 const MEETING = 0
 
 /** She as she is drawn now, and what is known of her (figureRun.ts); `sign` puts the mark on the picture that her maker asks for, or only on `part` of it. */
-export type Shown = Drawn & { readonly canvas: HTMLCanvasElement, sign?: (context: Context, film: Film, time: number, part?: boolean) => void }
+export type Shown = Drawn & { readonly canvas: HTMLCanvasElement, sign?: (context: Context, film: Film, time: number, part?: boolean) => void, readonly cast?: ReadonlyMap<Who, Shown> }
+
+/** Those of `run`'s film who are seen at `time`, or with `soon` come right after, the farthest back first, each with the film as it is of them. */
+export function onStage<T extends Shown>(film: Film, run: T, time: number, soon = false): { who: Who, run: T, film: Film, share: number }[] {
+  film = wholeFilm(film)
+  if (film.action) return [{ who: undefined, run, film, share: 1 }]
+  return inOrder(film).flatMap(who => {
+    const one = who === undefined ? run : run.cast?.get(who) as T | undefined
+    const share = seenOf(film, who, time)
+    return one && (share > 0 || (soon && comes(film, who, time))) ? [{ who, run: one, film: filmOf(film, who), share }] : []
+  })
+}
 
 export function compose(context: Context, film: Film, time: number, run: Shown | null, backdrops: Pick<Backdrops, 'still'> | null): void {
   const { width, height } = context.canvas
@@ -63,13 +76,21 @@ export function compose(context: Context, film: Film, time: number, run: Shown |
   context.globalAlpha = 1
   if (covered > 0) letters('back', covered)
   if (behind.length > 0 && lettering?.place === 'behind') letters('front')
-  if (her) {
-    const place = placeOf(film, her)
-    context.drawImage(her, place.x, place.y, place.width, place.height)
+  const seen = run ? onStage(film, run, time) : []
+  for (const { film, run: { canvas }, share } of seen) {
+    const place = placeOf(film, canvas)
+    context.globalAlpha = share
+    context.drawImage(canvas, place.x, place.y, place.width, place.height)
   }
+  context.globalAlpha = 1
   context.setTransform(width / frame.width, 0, 0, height / frame.height, 0, 0)
   if (!lettering) drawCaption(context, film, time)
   else if (lettering.place !== 'behind') letters('front')
-  // Over all else, and of the whole picture: a near shot would cut it off with her.
-  run?.sign?.(context, film, time)
+  // Over all else, and of the whole picture: a near shot would cut it off with her. Once for each file that asks for it.
+  const signed = new Set<string | undefined>()
+  for (const { film, run } of seen) {
+    if (signed.has(film.figure?.package)) continue
+    signed.add(film.figure?.package)
+    run.sign?.(context, film, time)
+  }
 }

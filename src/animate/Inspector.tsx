@@ -23,6 +23,7 @@ import { CAPTION_FADE } from './captions'
 import { CaptionLettering, CaptionList, CaptionText } from './CaptionPanel'
 import { ShotComing, ShotFraming, ShotList } from './CameraPanel'
 import { addedAt, seenAt, usual } from './adding'
+import { callOf, inOrder, isAlong, wholeFilm } from './cast'
 import { kindName, words } from './copy'
 import { CURVED, endOf, KINDS, PARTS, SHORTEST } from './document'
 import { EaseCurve } from './EaseCurve'
@@ -76,9 +77,9 @@ export function Inspector({ bench, state, film, chosen, many, beginning, keyed, 
   onFitLine: (id: string) => void
   onError: (error: unknown) => void
 }) {
-  const act = (steps: readonly Step[], label: string, key?: string): string[] => {
+  const act: Act = (steps, label, key, said) => {
     try {
-      return bench.perform(steps, label, { key })
+      return bench.perform(steps, label, { key, ...(said ? { said } : {}) })
     } catch (error) {
       onError(error)
       return []
@@ -129,7 +130,7 @@ export function Inspector({ bench, state, film, chosen, many, beginning, keyed, 
                         <ActionSettings bench={bench} film={film} act={act} />
                       </>
                     )
-                  : <Picture film={film} act={act} />)}
+                  : <Picture bench={bench} film={film} act={act} />)}
               </div>
             </>
           )}
@@ -137,7 +138,8 @@ export function Inspector({ bench, state, film, chosen, many, beginning, keyed, 
   )
 }
 
-export type Act = (steps: readonly Step[], label: string, key?: string) => string[]
+/** `said`: the steps say all of it themselves, whose it is too (Bench.perform). */
+export type Act = (steps: readonly Step[], label: string, key?: string, said?: true) => string[]
 
 /** Moves to pick one of, each with its picture; the head's ways as they lie. */
 function Kinds({ part, kinds, value, disabled, onPick }: { part: Part | undefined, kinds: readonly string[], value?: string, disabled?: boolean, onPick: (kind: string) => void }) {
@@ -186,7 +188,7 @@ function Moves({ bench, state, film, act, onChoose, onPick, onError }: { bench: 
     // At its fullest where the playhead is, so that it is seen.
     const { start, seen, duration, seconds } = addedAt(film, asked, bench.time)
     act([...(seconds > film.seconds ? [{ do: 'film' as const, set: { seconds } }] : []), { do: 'add', segment: { ...asked, start, duration } }], 'add')
-    const id = bench.film?.segments.find(({ id }) => film.segments.every(had => had.id !== id))?.id
+    const id = bench.view?.segments.find(({ id }) => film.segments.every(had => had.id !== id))?.id
     if (!id) return
     if (Math.abs(seen - bench.time) > 0.005 && !state.playing) bench.seek(seen)
     onChoose(id)
@@ -222,8 +224,8 @@ function Chosen({ bench, state, film, segment, act, onChoose, onError }: { bench
     const change = fitted(from, was, asked)
     act([{ do: 'change', id: segment.id, set: change }, ...('start' in change || 'duration' in change ? around(from, was, { ...was, ...change }) : [])], 'change', key)
     // What was changed is looked at, where it is now.
-    const now = bench.film?.segments.find(({ id }) => id === segment.id)
-    if (bench.film !== film && now && row !== 'sound' && row !== 'backdrop' && !state.playing && (bench.time < now.start || bench.time >= endOf(now))) bench.seek(Math.min(film.seconds, seenAt(now)))
+    const now = bench.view?.segments.find(({ id }) => id === segment.id)
+    if (bench.view !== film && now && row !== 'sound' && row !== 'backdrop' && row !== 'show' && !state.playing && (bench.time < now.start || bench.time >= endOf(now))) bench.seek(Math.min(film.seconds, seenAt(now)))
   }
   const recording = segment.recording === undefined ? undefined : film.recordings?.[segment.recording]
   const kinds: readonly string[] = recording ? [] : part ? KINDS[part] : row === 'mouth' ? MOUTH_SHAPES : []
@@ -314,8 +316,8 @@ function Chosen({ bench, state, film, segment, act, onChoose, onError }: { bench
     <>
       <header>
         <div>
-          {(part || row === 'camera' || row === 'mouth' || row === 'caption') && <Icon name={part ? PART_ICONS[part] : row as 'camera' | 'mouth' | 'caption'} size={18} />}
-          <h2 title={file?.name ?? recording?.name}>{file?.name ?? recording?.name ?? (row === 'caption' ? words.captions : row === 'camera' ? words.shots : `${words.rows[part ?? row] ?? ''} · ${nameOf(part, kind)}`)}</h2>
+          {(part || row === 'camera' || row === 'mouth' || row === 'caption' || row === 'show') && <Icon name={part ? PART_ICONS[part] : row === 'show' ? 'body' : row as 'camera' | 'mouth' | 'caption'} size={18} />}
+          <h2 title={file?.name ?? recording?.name}>{file?.name ?? recording?.name ?? (row === 'caption' ? words.captions : row === 'camera' ? words.shots : row === 'show' ? `${words.rows.show} · ${callOf(wholeFilm(film), segment.who)}` : `${words.rows[part ?? row] ?? ''} · ${nameOf(part, kind)}`)}</h2>
           {(row === 'camera' || row === 'her' || row === 'mouth' || row === 'caption') && segment.source === 'auto' && !film.action && <IconButton icon={free ? 'unlock' : 'lock'} name={free ? words.free : words.locked} onClick={() => act([{ do: 'change', id: segment.id, set: { locked: free } }], 'lock')} />}
           <IconButton icon="close" name={copy.close} command="leave" onClick={() => onChoose(null)} />
         </div>
@@ -341,7 +343,7 @@ function Chosen({ bench, state, film, segment, act, onChoose, onError }: { bench
       </div>
       <footer>
         <Button wide disabled={!split} tipAt="above" tip={words.split} command="split" onClick={() => act([{ do: 'split', id: segment.id, at: bench.time }], 'split')}>{words.cut}</Button>
-        <Button wide command="remove" tipAt="above" tip={words.remove} onClick={drop}>{words.remove}</Button>
+        <Button wide command="remove" disabled={isAlong(film, segment)} tipAt="above" tip={words.remove} onClick={drop}>{words.remove}</Button>
       </footer>
     </>
   )
@@ -363,8 +365,12 @@ function BeatSettings({ bench, state, film, media, onError }: { bench: Bench, st
 }
 
 /** The film's picture: its size, its ground, where she stands and when her mouth moves. */
-function Picture({ film, act }: { film: Film, act: Act }) {
+function Picture({ bench, film, act }: { bench: Bench, film: Film, act: Act }) {
   const { frame, stand } = film
+  const { who } = bench
+  const order = film.others ? inOrder(wholeFilm(film)) : []
+  const at = order.indexOf(who)
+  const step = (by: 1 | -1) => act([{ do: 'cast', ...(who === undefined ? {} : { who }), set: { step: by } }], 'cast', undefined, true)
   const size = `${frame.width}x${frame.height}`
   const set = (change: Extract<Step, { do: 'film' }>['set'], name: string) => act([{ do: 'film', set: change }], 'film', `film ${name}`)
   const share = (value: number) => Math.round(value * 100)
@@ -385,10 +391,16 @@ function Picture({ film, act }: { film: Film, act: Act }) {
       <Field name={words.colour} icon="colour" inline>
         <label className="ground" style={{ background: frame.background }}><input type="color" aria-label={words.colour} value={frame.background} onChange={event => set({ frame: { ...frame, background: event.target.value } }, 'colour')} /></label>
       </Field>
-      <Field name={words.stands} icon="place">
+      <Field name={words.stands} icon="place" aside={order.length > 1 ? callOf(wholeFilm(film), who) : undefined}>
         <Slider name={words.large} value={share(stand.size)} min={30} max={300} onChange={value => set({ stand: { ...stand, size: value / 100 } }, 'size')} />
         <Slider name={words.across} value={share(stand.x)} min={-20} max={120} onChange={value => set({ stand: { ...stand, x: value / 100 } }, 'x')} />
         <Slider name={words.high} value={share(stand.y)} min={50} max={250} onChange={value => set({ stand: { ...stand, y: value / 100 } }, 'y')} />
+        {order.length > 1 && (
+          <div className="pair">
+            <Button wide disabled={at === 0} onClick={() => step(-1)}>{words.backward}</Button>
+            <Button wide disabled={at === order.length - 1} onClick={() => step(1)}>{words.forward}</Button>
+          </div>
+        )}
       </Field>
       <MouthShift film={film} onChange={mouthShift => set({ mouthShift }, 'mouth')} />
       <Field name={words.length} icon="length" inline>

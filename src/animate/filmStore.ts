@@ -103,7 +103,7 @@ export class FilmStore {
 
   /** The packages the figure is or was in the film as it is, and in what it can be stepped back or on to. */
   get packages(): readonly string[] {
-    return [this.film, ...[...this.past, ...this.future].flatMap(({ before, after }) => [before, after])].flatMap(({ figure }) => figure?.package ?? [])
+    return [this.film, ...[...this.past, ...this.future].flatMap(({ before, after }) => [before, after])].flatMap(({ figure, others = [] }) => [figure, ...others.map(({ figure }) => figure)]).flatMap(figure => figure?.package ?? [])
   }
 
   get undoable(): Pick<Made, 'by' | 'label'> | null { return this.past.at(-1) ?? null }
@@ -190,6 +190,14 @@ export class FilmStore {
     withLook(next, this.film.captions)
     // Each may be free and the two not go together: how long it is now, and that it goes round.
     if (wrongAction(next)) throw new Conflict(this.rev, ['film.action', 'film.seconds', 'film.frame'].filter(id => since.includes(id)).map(id => this.lastOn(id)))
+    // What is done by one who is not in the film then would be done by another.
+    const gone = next.segments.filter(({ who }) => who !== undefined && !next.others?.some(({ id }) => id === who))
+    if (gone.length > 0) throw new Conflict(this.rev, gone.map(({ id }) => this.lastOn(since.includes(id) ? id : 'film.others')))
+    // Another is the first by it: what was given to the first since is not theirs.
+    if (made.before.seed !== made.after.seed) {
+      const later = this.film.segments.filter(({ id, row, kind, who }) => who === undefined && (['show', 'her', 'mouth'].includes(row) || kind === 'voice') && made.after.segments.every(had => had.id !== id))
+      if (later.length > 0) throw new Conflict(this.rev, later.map(({ id }) => this.lastOn(id)))
+    }
     this.taken.add(made.rev)
     const label = made.back ?? made.label
     this.past.push({ before: this.film, after: next, by, label: again ? label : 'undo', at: 0, rev: this.rev + 1, touched: made.touched, ...(again ? { again } : { back: label }) })

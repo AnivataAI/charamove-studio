@@ -47,6 +47,11 @@
 .made .tip { width: max-content; max-width: 280px; height: auto; min-height: 32px; padding: 6px 12px; line-height: 1.45; white-space: normal; text-align: start; }
 .made .row.still { padding: 0; }
 .made .choices { display: flex; flex-direction: column; gap: 4px; max-height: 280px; overflow: auto; margin: 0 -8px; }
+.made .cast { display: flex; flex-direction: column; gap: 2px; margin: 0 -8px; }
+.made .cast li { position: relative; }
+.made .cast .row { padding-right: 40px; }
+.made .cast .portrait { width: 36px; height: 48px; }
+.made .cast li > .button.icon { position: absolute; top: 50%; right: 4px; translate: 0 -50%; }
 .made .file { display: flex; align-items: center; gap: 8px; height: 32px; margin: 0 -8px 0 0; font-size: 13px; }
 .made .file > svg { color: var(--dim); }
 .made .file > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -181,6 +186,12 @@
 .line { position: relative; height: 26px; border-bottom: 1px solid var(--line); touch-action: none; }
 .line.tall { height: 36px; }
 .line > b { position: sticky; z-index: 2; left: 0; display: flex; align-items: center; gap: 6px; width: 92px; height: 100%; padding-left: 12px; font-size: 12px; font-weight: 400; color: var(--dim); background: var(--panel); border-right: 1px solid var(--line); }
+.line > .whose { position: sticky; z-index: 2; left: 0; display: flex; align-items: center; gap: 6px; width: 92px; height: 100%; padding: 0 6px 0 12px; border: 0; border-right: 1px solid var(--line); border-radius: 0; font-size: 12px; color: var(--dim); background: var(--panel); text-align: start; }
+.line > .whose svg { flex: none; }
+.line > .whose span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.line > .whose:hover, .line > .whose[aria-pressed="true"] { color: var(--ink); }
+.line > .whose[aria-pressed="true"] { font-weight: 600; box-shadow: inset 2px 0 0 var(--ink); }
+.line > .whose:focus-visible { outline-offset: -2px; }
 .line .empty { position: absolute; top: 0; left: 104px; display: flex; align-items: center; height: 100%; }
 .segment { position: absolute; top: 2px; bottom: 2px; min-width: 3px; padding: 0; border: 0; border-radius: 4px; overflow: hidden; background: var(--press); color: var(--dim); text-align: start; cursor: grab; touch-action: none; }
 .segment:active { cursor: grabbing; }

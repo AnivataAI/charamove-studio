@@ -11,9 +11,9 @@ import { beatsIn } from './pulse.ts'
 import { wrongRecording } from './recording.ts'
 
 export const FORMAT = 'myriad-animation'
-/** The newest there is. A film is of the first until there is something in it that the first does not know: captions, then shots, then videos, then lines of dialogue, then lettering, then a LivLiv character, then a curve of one's own, then a laugh, then a Catchlight character, then what was recorded of a face. */
-export const VERSION = 11
-const FIRST = 1
+/** The newest there is. A film is of the first until there is something in it that the first does not know: captions, then shots, then videos, then lines of dialogue, then lettering, then a LivLiv character, then a curve of one's own, then a laugh, then a Catchlight character, then what was recorded of a face, then more than one figure, or when each is seen. */
+export const VERSION = 12
+const OLDEST = 1
 const KNOWN_SINCE: Partial<Record<Row, number>> = { caption: 2, camera: 3 }
 /** The version that knows of lines of dialogue. */
 export const LINES_SINCE = 5
@@ -28,11 +28,13 @@ const LAUGH_SINCE = 9
 export const CATCHLIGHT_SINCE = 10
 /** And that of what was recorded of a face. */
 const RECORDED_SINCE = 11
+/** And that of more than one figure, and of when each is seen. */
+export const CAST_SINCE = 12
 /** The version that knows what is on `row`. */
-export const versionFor = ({ row, kind, curve }: { row: Row, kind?: string, curve?: Curve }): number => (kind === 'recorded' ? RECORDED_SINCE : row === 'her' && kind === 'laugh' ? LAUGH_SINCE : curve ? CURVE_SINCE : kind === 'video' ? 4 : KNOWN_SINCE[row] ?? FIRST)
+export const versionFor = ({ row, kind, curve, who }: { row: Row, kind?: string, curve?: Curve, who?: string }): number => (row === 'show' || who !== undefined ? CAST_SINCE : kind === 'recorded' ? RECORDED_SINCE : row === 'her' && kind === 'laugh' ? LAUGH_SINCE : curve ? CURVE_SINCE : kind === 'video' ? 4 : KNOWN_SINCE[row] ?? OLDEST)
 
-/** The rows of the timeline, top to bottom. */
-export const ROWS = ['camera', 'her', 'mouth', 'caption', 'backdrop', 'sound'] as const
+/** The rows of the timeline, top to bottom; `show` is when a figure is seen. */
+export const ROWS = ['camera', 'show', 'her', 'mouth', 'caption', 'backdrop', 'sound'] as const
 export type Row = (typeof ROWS)[number]
 
 /** What of her a segment moves: those of different parts go on at once, those of one part pass into each other. */
@@ -74,9 +76,11 @@ export type Source = 'auto' | 'hand' | 'agent'
 export interface Segment {
   id: string
   row: Row
+  /** On the rows show, her and mouth, of a voice and of a caption: whose it is; of a shot: whom it is near to. Nothing for the first figure (cast.ts). */
+  who?: string
   /** On her row: what of her it moves. */
   part?: Part
-  /** What it does: one of its part's, a mouth shape, a sound's role, how near a shot is, `line`, `picture` or `video`. */
+  /** What it does: one of its part's, a mouth shape, a sound's role, how near a shot is, `line`, `picture`, `video` or `on`. */
   kind: string
   start: number
   duration: number
@@ -230,6 +234,22 @@ export interface Lines {
   writes: (typeof WRITTEN)[number]
 }
 
+/** What the first figure is called where one is named; it is never written in a film. */
+export const FIRST = 'c1'
+/** How many figures a film has at most. */
+export const MOST_CAST = 6
+
+/** One beside the first. */
+export interface Other {
+  id: string
+  figure: NonNullable<Film['figure']>
+  stand: Film['stand']
+  seed: number
+  draft?: Film['draft']
+  /** What is said in a voice of their own. */
+  words?: Words
+}
+
 export interface Film {
   format: typeof FORMAT
   version: number
@@ -243,6 +263,9 @@ export interface Film {
   figure: { key: string, package: string, name: string, kind?: 'livliv' | 'catchlight' } | null
   /** Where she stands: her canvas's middle across and bottom down the frame, 0 to 1, and its height by the frame's. */
   stand: { x: number, y: number, size: number }
+  /** Who is there besides, and who stands before whom, by their ids, the farthest back first (cast.ts). */
+  others?: readonly Other[]
+  order?: readonly string[]
   media: Record<string, Media>
   recordings?: Record<string, Recording>
   words?: Words
@@ -301,7 +324,7 @@ export function wrongAction({ action, seconds, frame }: Pick<Film, 'action' | 's
 export function newFilm(id: string, name: string): Film {
   return {
     format: FORMAT,
-    version: FIRST,
+    version: OLDEST,
     id,
     name,
     seconds: 10,
@@ -318,7 +341,7 @@ export function newFilm(id: string, name: string): Film {
 export function kindsOn(row: string, part: string | undefined): readonly string[] | null {
   if (row === 'her') return part !== undefined && Object.hasOwn(KINDS, part) ? KINDS[part as Part] : null
   if (part !== undefined) return null
-  return row === 'camera' ? FRAMINGS : row === 'mouth' ? MOUTH_SHAPES : row === 'caption' ? ['line'] : row === 'backdrop' ? BACKDROPS : row === 'sound' ? SOUNDS : null
+  return row === 'camera' ? FRAMINGS : row === 'mouth' ? MOUTH_SHAPES : row === 'caption' ? ['line'] : row === 'backdrop' ? BACKDROPS : row === 'sound' ? SOUNDS : row === 'show' ? ['on'] : null
 }
 
 export const endOf = (segment: Segment) => segment.start + segment.duration
@@ -333,7 +356,11 @@ export function intoAfter({ row, kind, into = 0, media }: Segment, by: number, f
 }
 
 /** What keeps two segments apart: those of one lane pass into each other or are one after another. */
-export function laneOf({ row, part, kind, side }: Pick<Segment, 'row' | 'part' | 'kind' | 'side'>): string {
+export function laneOf({ who, ...what }: Pick<Segment, 'row' | 'part' | 'kind' | 'side' | 'who'>): string {
+  // There is one row of shots, and one of captions, whoever they are of.
+  return who === undefined || what.row === 'camera' || what.row === 'caption' ? laneIn(what) : `${who} ${laneIn(what)}`
+}
+function laneIn({ row, part, kind, side }: Pick<Segment, 'row' | 'part' | 'kind' | 'side'>): string {
   if (row === 'sound') return `sound ${kind}`
   if (part === 'gesture') return `gesture ${side ?? 'both'}`
   // A blink goes over whatever face there is, the wind with whatever light.
@@ -352,11 +379,12 @@ const within = (value: unknown, least: number, most: number) => isNumber(value) 
 const isCurve = (value: unknown): value is Curve => Array.isArray(value) && value.length === 4 && value.every((each, index) => (index % 2 ? within(each, -0.5, 1.5) : within(each, 0, 1)))
 
 /** What is wrong with `segment` in `film`, in words for whoever asked for it; null when it is sound. */
-export function wrongWith(segment: Segment, film: Pick<Film, 'media' | 'recordings' | 'seconds' | 'action'>): string | null {
+export function wrongWith(segment: Segment, film: Pick<Film, 'media' | 'recordings' | 'seconds' | 'action' | 'others'>): string | null {
   if (film.action && segment.row !== 'her' && segment.row !== 'mouth' && !(film.action.lines && segment.row === 'sound' && segment.kind === 'voice')) return film.action.lines ? 'lines of dialogue take the rows her, mouth and sound only, and of sounds only voices' : 'an action is she alone: it takes the rows her and mouth only'
   const kinds = kindsOn(segment.row, segment.part)
   if (!kinds) return segment.row === 'her' ? `part must be one of ${PARTS.join(', ')}` : `row ${String(segment.row)} takes no part, and must be one of ${ROWS.join(', ')}`
   if (!kinds.includes(segment.kind)) return `kind ${String(segment.kind)} is not one of ${kinds.join(', ')}`
+  if (segment.who !== undefined && !(film.others?.some(({ id }) => id === segment.who) && (OF_ONE.includes(segment.row) || segment.kind === 'voice'))) return film.others?.some(({ id }) => id === segment.who) ? 'who is for the rows show, her, mouth, camera and caption, and for a voice' : `who must be one of the film’s figures: ${[FIRST, ...(film.others ?? []).map(({ id }) => id)].join(', ')}`
   if (typeof segment.id !== 'string' || !/^[\w-]{1,40}$/.test(segment.id)) return 'id must be 1 to 40 letters, digits, - or _'
   if (!within(segment.start, 0, LONGEST)) return `start must be 0 to ${LONGEST} seconds`
   if (!within(segment.duration, SHORTEST, LONGEST)) return `duration must be ${SHORTEST} to ${LONGEST} seconds`
@@ -398,6 +426,9 @@ export function wrongWith(segment: Segment, film: Pick<Film, 'media' | 'recordin
   return null
 }
 
+/** The rows of which each segment is of one figure. */
+const OF_ONE: readonly Row[] = ['camera', 'show', 'her', 'mouth', 'caption']
+
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 function figureIn(value: unknown, action: boolean): Film['figure'] {
@@ -407,20 +438,46 @@ function figureIn(value: unknown, action: boolean): Film['figure'] {
   return value as Film['figure']
 }
 
+function standIn(value: unknown, plain: Film['stand']): Film['stand'] {
+  const stand = isObject(value) ? value : {}
+  return {
+    x: within(stand.x, -1, 2) ? stand.x as number : plain.x,
+    y: within(stand.y, 0, 3) ? stand.y as number : plain.y,
+    size: within(stand.size, 0.1, 5) ? stand.size as number : plain.size,
+  }
+}
+const wordsIn = (value: unknown): Words | undefined => (isObject(value) && typeof value.text === 'string' && ['ja', 'zh', 'en'].includes(String(value.language)) ? value as unknown as Words : undefined)
+const draftIn = (value: unknown): Film['draft'] => (isObject(value) && within(value.lively, 0, 2) && Number.isInteger(value.take) ? value as Film['draft'] : undefined)
+
+/** Whether `id` can be another's. */
+export const isWho = (id: unknown): id is string => typeof id === 'string' && /^c[1-9]\d{0,3}$/.test(id) && id !== FIRST
+
+function othersIn(value: unknown, plain: Film['stand']): Other[] {
+  const others: Other[] = []
+  for (const each of Array.isArray(value) ? value : []) {
+    const figure = isObject(each) ? figureIn(each.figure, false) : null
+    if (!figure || !isWho(each.id) || others.some(({ id }) => id === each.id) || others.length >= MOST_CAST - 1) continue
+    const [draft, words] = [draftIn(each.draft), wordsIn(each.words)]
+    others.push({ id: each.id, figure, stand: standIn(each.stand, plain), seed: Number.isInteger(each.seed) ? each.seed : 1, ...(draft ? { draft } : {}), ...(words ? { words } : {}) })
+  }
+  return others
+}
+
 /** A film read back. What is not sound in it is left out and counted; null when it is no film at all. */
 export function readFilm(value: unknown): { film: Film, lost: number } | null {
   if (!isObject(value) || value.format !== FORMAT || typeof value.id !== 'string' || !Array.isArray(value.segments)) return null
   const plain = newFilm(value.id, typeof value.name === 'string' ? value.name : '')
   const frame = isObject(value.frame) ? value.frame : {}
-  const stand = isObject(value.stand) ? value.stand : {}
   const figure = figureIn(value.figure, isObject(value.action))
+  // An action is one alone; and with no first there are no others.
+  const others = figure && !isObject(value.action) ? othersIn(value.others, plain.stand) : []
   const media = Object.fromEntries(Object.entries(isObject(value.media) ? value.media : {}).filter(([, each]) => isObject(each) && /^[0-9a-f]{64}$/.test(String(each.hash)) && /^[a-z0-9]{1,5}$/.test(String(each.ext)) && (['sound', 'picture'].includes(String(each.kind)) || (each.kind === 'video' && isNumber(each.seconds) && each.seconds > 0 && isNumber(each.bytes))))
     .map(([id, each]) => { const { beats, ...rest } = each as unknown as Media; const read = beatsIn(beats); return [id, read === undefined ? rest : { ...rest, beats: read }] })) as Film['media']
   const recordings = Object.fromEntries(Object.entries(isObject(value.recordings) ? value.recordings : {}).filter(([id, each]) => isKey(id) && wrongRecording(each) === null)) as Film['recordings']
   const film: Film = {
     ...value,
     ...plain,
-    version: isNumber(value.version) ? value.version : FIRST,
+    version: isNumber(value.version) ? value.version : OLDEST,
     seconds: within(value.seconds, SHORTEST, LONGEST) ? value.seconds as number : plain.seconds,
     frame: {
       width: within(frame.width, 16, 3840) ? frame.width as number : plain.frame.width,
@@ -430,17 +487,15 @@ export function readFilm(value: unknown): { film: Film, lost: number } | null {
     },
     seed: Number.isInteger(value.seed) ? value.seed as number : plain.seed,
     figure,
-    stand: {
-      x: within(stand.x, -1, 2) ? stand.x as number : plain.stand.x,
-      y: within(stand.y, 0, 3) ? stand.y as number : plain.stand.y,
-      size: within(stand.size, 0.1, 5) ? stand.size as number : plain.stand.size,
-    },
+    stand: standIn(value.stand, plain.stand),
+    others: others.length > 0 ? others : undefined,
+    order: others.length > 0 && Array.isArray(value.order) ? value.order.filter(id => id === FIRST || others.some(other => other.id === id)) : undefined,
     media,
     recordings,
-    words: isObject(value.words) && typeof value.words.text === 'string' && ['ja', 'zh', 'en'].includes(String(value.words.language)) ? value.words as unknown as Words : undefined,
+    words: wordsIn(value.words),
     mouthShift: within(value.mouthShift, -0.12, 0.12) ? value.mouthShift as number : undefined,
     action: actionOf(value.action),
-    draft: isObject(value.draft) && within(value.draft.lively, 0, 2) && Number.isInteger(value.draft.take) ? value.draft as Film['draft'] : undefined,
+    draft: draftIn(value.draft),
     captions: captionsIn(value.captions, frame),
     lettering: isObject(value.lettering) && !isObject(value.action) ? letteringIn(value.lettering) : undefined,
     noShots: typeof value.noShots === 'boolean' ? value.noShots : undefined,
@@ -471,11 +526,11 @@ export function readFilm(value: unknown): { film: Film, lost: number } | null {
 const actionOf = (value: unknown): Action | undefined => (isObject(value) ? { clip: isClip(value.clip) ? value.clip : 'action', loop: value.loop === true, ...(value.sheet === true ? { sheet: true } : {}), ...(isWith(value.with) && value.with.length > 0 ? { with: value.with } : {}), ...(isLines(value.lines) ? { loop: false, lines: value.lines } : {}) } : undefined)
 
 /** The version that knows of such a figure. */
-export const figureSince = (figure: Film['figure'] | undefined): number => (figure?.kind === 'catchlight' ? CATCHLIGHT_SINCE : figure?.kind === 'livliv' ? LIVLIV_SINCE : FIRST)
+export const figureSince = (figure: Film['figure'] | undefined): number => (figure?.kind === 'catchlight' ? CATCHLIGHT_SINCE : figure?.kind === 'livliv' ? LIVLIV_SINCE : OLDEST)
 
 /** `film`, which is changed, with a look for the captions there are, and of the version that knows what is in it. */
 export function withLook(film: Film, look?: Captions): Film {
-  film.version = film.segments.reduce((most, segment) => Math.max(most, versionFor(segment)), Math.max(film.version, film.action?.lines ? LINES_SINCE : FIRST, film.lettering ? LETTERING_SINCE : FIRST, figureSince(film.figure)))
+  film.version = film.segments.reduce((most, segment) => Math.max(most, versionFor(segment)), Math.max(film.version, film.action?.lines ? LINES_SINCE : OLDEST, film.lettering ? LETTERING_SINCE : OLDEST, figureSince(film.figure), ...(film.others ?? []).map(({ figure }) => figureSince(figure)), film.others?.length ? CAST_SINCE : OLDEST))
   if (!film.segments.some(({ row }) => row === 'caption')) return film
   const { out: _, ...captions } = film.captions ?? look ?? usualCaptions(film.frame)
   return Object.assign(film, { captions })

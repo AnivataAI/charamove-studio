@@ -49,6 +49,10 @@ import { BLANK, IDLE } from './readyActions'
 import { shotAt } from './camera'
 import { kindsOf } from './CameraPanel'
 import { barred, shiftOf } from './room'
+import { callOf, everyone, filmOf, idOf, isAlong, lined, showsOf, visitAt, whoOf } from './cast'
+import type { Who } from './cast'
+import type { Step } from './commands'
+import { done } from './commands'
 import { around, shifted, shotHere, without } from './shots'
 import { Timeline } from './Timeline'
 import { asWanted } from './written'
@@ -120,9 +124,14 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
   /** What is said in words of its own, or gone wrong. */
   const troubled = useCallback((error: unknown) => (typeof error === 'string' ? say(error) : fail(error)), [say, fail])
   const bench = useMemo(() => new Bench(host, fail), [host, fail])
-  const state = useSyncExternalStore(bench.subscribe, bench.snapshot)
-  const { film } = bench
-  const { store } = state
+  /** All of the bench; what is of one figure is looked at and changed as it is of the one that is worked on: `state` and `film` are of that one alone. */
+  const all = useSyncExternalStore(bench.subscribe, bench.snapshot)
+  const { film: whole, who, view: film } = bench
+  const { store } = all
+  const own = bench.member(who)
+  const state = useMemo(() => ({ ...all, her: own }), [all, own])
+  /** With when each of them is seen, those too who are seen all along. */
+  const line = film && lined(film)
 
   // The film made last is there when one comes back to it.
   useEffect(() => {
@@ -165,12 +174,12 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
   /** Those that are still there. */
   const picked = useMemo(() => {
     const ids = new Set(picks)
-    return new Set(ids.size === 0 ? [] : film?.segments.flatMap(({ id }) => (ids.has(id) ? [id] : [])))
-  }, [picks, film?.segments])
+    return new Set(ids.size === 0 ? [] : line?.segments.flatMap(({ id }) => (ids.has(id) ? [id] : [])))
+  }, [picks, line?.segments])
   const many = picked.size > 1 ? picked.size : 0
   /** What is in the way of those that are moved with the arrow keys, from where they were when the key went down. */
   const nudged = useRef<{ from: Film, key: string, bars: ReturnType<typeof barred> } | null>(null)
-  const segment = picked.size === 1 ? film!.segments.find(({ id }) => picked.has(id))! : null
+  const segment = picked.size === 1 ? line!.segments.find(({ id }) => picked.has(id))! : null
   useEffect(() => { bench.chosen = many ? [...picked] : segment?.id ?? null }, [bench, picked])
   const act = (change: () => unknown) => {
     try {
@@ -180,18 +189,20 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
     }
   }
 
-  const tried: Act = (steps, label, key) => {
+  const tried: Act = (steps, label, key, said) => {
     try {
-      return bench.perform(steps, label, { key })
+      return bench.perform(steps, label, { key, ...(said ? { said } : {}) })
     } catch (error) {
       fail(error)
       return []
     }
   }
 
-  const fit = async () => {
+  /** `of`: for whom; the first one's `who` is undefined, which is not the same as none said. */
+  const fit = async (of: { who: Who } = bench) => {
+    const { who } = of
     try {
-      const { mouth, byWords, captions } = await bench.fit({ whole: false })
+      const { mouth, byWords, captions } = await bench.fit({ whole: false, who })
       say(byWords || captions > 0 ? words.fitted(mouth, captions) : words.heardOnly, byWords || captions > 0)
     } catch (error) {
       fail(error)
@@ -265,9 +276,10 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
     }
   }
   const addCaption = () => act(() => setChosen(bench.addCaption(words.newCaption)))
-  const draft = async (settings = film?.draft) => {
+  const draft = async (settings: Film['draft'], of: { who: Who } = bench) => {
+    const { who } = of
     try {
-      const { byWords, musicOnly } = await bench.fit({ whole: true, settings })
+      const { byWords, musicOnly } = await bench.fit({ whole: true, settings, who })
       if (bench.film?.action?.lines) return say(words.linesDrafted, true)
       say(musicOnly ? words.draftedMusic : byWords ? words.drafted : `${words.drafted}${words.heardOnly}`, true)
     } catch (error) {
@@ -275,14 +287,15 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
     }
   }
   /** With her and her voice there, and nothing made of them yet, the first draft is. */
-  const begin = async () => {
-    const { film } = bench
-    if (film?.figure && film.segments.some(({ kind }) => kind === 'voice') && !film.segments.some(({ row }) => row === 'her' || row === 'mouth')) await draft()
+  const begin = async (who: Who) => {
+    const film = bench.film && filmOf(bench.film, who)
+    if (film?.figure && film.segments.some(({ kind }) => kind === 'voice') && !film.segments.some(({ row }) => row === 'her' || row === 'mouth')) await draft(film.draft, { who })
   }
   const takeIn = async (path: string, role: 'voice' | 'backing' | 'picture') => {
+    const { who } = bench
     try {
-      await bench.addMedia(path, role)
-      if (role === 'voice') await begin()
+      await bench.addMedia(path, role, { who })
+      if (role === 'voice') await begin(who)
       const pulse = role === 'backing' && bench.film ? pulseOf(bench.film) : null
       if (pulse) say(words.heardBeats(perMinute(pulse.each), bench.film!.segments.some(({ row, source }) => row === 'her' && source === 'auto')), true)
     } catch (error) {
@@ -337,16 +350,18 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
     }
   }
   /** Has `made` in the film that is open, or begins one with it. */
-  const putReady = async (made: () => Promise<Ready>) => {
+  const putReady = async (made: () => Promise<Ready>, add = false) => {
     if (took.current) return
     took.current = true
     setTaking(true)
+    const { who } = bench
     try {
       const { film: before } = bench
       const ready = await made()
       const { film } = bench
       if (before ? film?.id !== before.id : film !== null && film.figure !== null) throw new Error('the film was closed')
-      if (film) await bench.putFigure(ready)
+      if (film && add) await bench.joinFigure(ready)
+      else if (film) await bench.putFigure(ready, { who })
       else await bench.create(untitled(bench.state.films), ready)
     } catch (error) {
       return fail(error)
@@ -354,16 +369,17 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
       took.current = false
       setTaking(false)
     }
-    await begin()
+    // One who is put beside another does nothing until it is said: what is heard may not be theirs.
+    if (!add) await begin(who)
   }
-  const openCharacter = (path: string) => putReady(async () => bench.readyCharacter(await bench.takeCharacter(path)))
+  const openCharacter = (path: string, add = false) => putReady(async () => bench.readyCharacter(await bench.takeCharacter(path)), add)
   /** Others' characters are for films, not for actions. */
   const characters: Characters | null = wanted || film?.action || (!film && kind !== 'film') ? null : {
     all: state.characters,
-    onCharacter: character => void putReady(() => bench.readyCharacter(character)),
-    onOpen: () => {
+    onCharacter: (character, add) => void putReady(() => bench.readyCharacter(character), add),
+    onOpen: add => {
       open({ title: words.characterFile, filters: [{ name: words.characterFile, extensions: CHARACTER_FILES }] })
-        .then(path => (typeof path === 'string' ? openCharacter(path) : undefined)).catch(fail)
+        .then(path => (typeof path === 'string' ? openCharacter(path, add) : undefined)).catch(fail)
     },
     onRemove: ({ hash }) => { bench.removeCharacter(hash).catch(fail) },
   }
@@ -371,6 +387,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
     if (took.current) return
     took.current = true
     setTaking(true)
+    const { who } = bench
     try {
       const action = wanted ?? (bench.film || kind === 'film' ? null : kind === 'lines' ? DIALOGUE : IDLE)
       if (action) {
@@ -395,11 +412,13 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
       took.current = false
       setTaking(false)
     }
-    await begin()
+    await begin(who)
   }
+  const join = (figure: Figure) => putReady(() => bench.ready(figure, nameOf(figure)), true)
+  const leave = (who: Who) => act(() => bench.leaveFigure(who))
   /** Where to is being asked for. */
   const choosing = useRef(false)
-  const canExport = film !== null && !state.exporting && (film.figure === null || state.her !== null) && (film.action?.lines === undefined || film.segments.some(({ kind }) => kind === 'voice'))
+  const canExport = film !== null && !state.exporting && (film.figure === null || bench.complete) && (film.action?.lines === undefined || film.segments.some(({ kind }) => kind === 'voice'))
   // Not to come up again by itself, over whatever is there by then.
   useEffect(() => { if (!canExport || !shown) setAsking(false) }, [canExport, shown])
   const exportFilm = async (name: string) => {
@@ -433,6 +452,8 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
   }
   const isLineOf = (segment: Segment | null) => film?.action?.lines !== undefined && segment?.row === 'sound'
   const drop = (segment: Segment) => {
+    // They are seen all along: there is nothing to take out.
+    if (isAlong(film!, segment)) return
     act(() => bench.perform(isLineOf(segment) ? withoutLine(film!, segment) : [{ do: 'remove', id: segment.id }, ...around(film!, segment, null)], 'remove'))
     setChosen(null)
   }
@@ -465,7 +486,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
       case 'remark': return working ? (mark(!marking), true) : false
       case 'leave': return marking ? (mark(false), true) : picked.size > 0 ? (setChosen(null), true) : false
       case 'remove': return many ? (dropAll(), true) : segment ? (drop(segment), true) : false
-      case 'all': return setPicks(film.segments.filter(each => !isLineOf(each)).map(({ id }) => id)), true
+      case 'all': return setPicks(film.segments.filter(each => !isLineOf(each) && (each.row !== 'show' || each.who === who)).map(({ id }) => id)), true
       case 'split':
         return segment && canSplit(segment) ? (split(segment), true) : false
       case 'nudge': {
@@ -480,7 +501,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
         if (nudged.current?.from !== from || nudged.current.key !== key) nudged.current = { from, key, bars: barred(from, picked) }
         const held = nudged.current
         // As far as they went since then, and a step more.
-        const one = film.segments.find(({ id }) => picked.has(id))!
+        const one = line!.segments.find(({ id }) => picked.has(id))!
         const gone = one.start - (from.segments.find(({ id }) => id === one.id) ?? one).start
         return act(() => bench.perform(shifted(from, picked, shiftOf(from, picked, held.bars, gone + step)), 'move', { key })), true
       }
@@ -488,6 +509,31 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
     }
   }
   useMenuOf([film, shown, state.her === null, state.playing, state.exporting !== null, state.going === null, state.hearing])
+  /** Has `segments` done by another of them. */
+  const toOther = (segments: readonly Segment[]): Items => (segments.length === 0 || !whole ? [] : everyone(whole).filter(each => each !== who).map(to => ({
+    name: words.moveTo(callOf(whole, to)),
+    run: () => act(() => {
+      const ids = segments.map(({ id }) => id)
+      let now = whole
+      // None is named as one that was taken out on the way.
+      const used = new Set(whole.segments.map(({ id }) => id))
+      // What they do there already gives way to each in turn, as it does to one that is dragged there.
+      const steps = segments.flatMap((segment) => {
+        const come = { ...segment, who: to }
+        const own: Step[] = [{ do: 'change', id: segment.id, set: { who: to } }, ...around(filmOf(now, to), come, come, used)]
+        now = done(now, own, 'hand')
+        for (const { id } of now.segments) used.add(id)
+        return own
+      })
+      bench.perform(steps, 'move')
+      bench.workOn(to)
+      setPicks(ids)
+    }),
+  })))
+  const showAll = (who: Who) => {
+    act(() => bench.perform(showsOf(film!, who).map(({ id }) => ({ do: 'remove', id })), 'change'))
+    setChosen(null)
+  }
   /** What a right click on the timeline offers. */
   const lineMenu = (on: { segment: Segment } | { row: string | null, time: number }): Items => {
     if (!film) return []
@@ -496,18 +542,23 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
       if (many && picked.has(segment.id)) {
         const own = film.segments.filter(({ id, source, row }) => picked.has(id) && source === 'auto' && !film.action && ['camera', 'her', 'mouth', 'caption'].includes(row))
         const lock = own.some(({ locked }) => !locked)
+        const theirs = film.segments.filter(({ id, row }) => picked.has(id) && (row === 'her' || row === 'mouth'))
         return [
+          ...toOther(theirs),
           own.length > 0 && { name: lock ? words.lock : words.unlock, run: () => act(() => bench.perform(own.map(({ id }) => ({ do: 'change' as const, id, set: { locked: lock } })), 'lock')) },
           { name: words.remove, command: 'remove', run: dropAll },
         ]
       }
       const locked = segment.source !== 'auto' || segment.locked
+      const along = isAlong(film, segment)
       return [
         { name: words.toBegin, run: () => bench.seek(segment.start) },
         LINE,
         !isLineOf(segment) && { name: words.split, command: 'split', disabled: !state.playing && !canSplit(segment), run: () => split(segment) },
         segment.source === 'auto' && !film.action && ['camera', 'her', 'mouth', 'caption'].includes(segment.row) && { name: locked ? words.unlock : words.lock, run: () => act(() => bench.perform([{ do: 'change', id: segment.id, set: { locked: !locked } }], 'lock')) },
-        { name: words.remove, command: 'remove', run: () => drop(segment) },
+        ...(segment.row === 'her' || segment.row === 'mouth' ? toOther([segment]) : []),
+        segment.row === 'show' && { name: words.showAll, disabled: along, run: () => showAll(segment.who) },
+        { name: words.remove, command: 'remove', disabled: along, run: () => drop(segment) },
       ]
     }
     const { row, time } = on
@@ -518,16 +569,22 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
     }
     return [
       ...(row === 'camera' && state.her
-        ? kindsOf(film, state.her).map(kind => ({
+        ? kindsOf(film, state.her.run).map(kind => ({
             name: copy.setTo(words.shotHere, words.framings[kind]),
             run: from(() => act(() => {
-              const steps = shotHere(film, kind, time)
+              const steps = shotHere(film, kind, time, who)
               if (steps.length > 0) bench.perform(steps, 'shot')
               setChosen(shotAt(bench.film!, time)?.id ?? null)
             })),
           }))
         : []),
       (row === 'her' || PARTS.includes(row as never)) && film.figure !== null && !(film.action?.lines && !hasVoice) && { name: words.addPerformance, disabled: state.reading !== null, run: from(() => void perform()) },
+      ...(row?.startsWith('show ') ? [{ name: words.showHere, disabled: visitAt(film, whoOf(row.slice(5)), time) === null, run: from(() => act(() => {
+        const who = whoOf(row.slice(5))
+        const visit = visitAt(film, who, time)
+        bench.workOn(who)
+        if (visit) setChosen(bench.perform([{ do: 'add', segment: { row: 'show', kind: 'on', ...visit } }], 'add').at(-1) ?? null)
+      })) }] : []),
       row === 'caption' && { name: words.addCaption, run: from(addCaption) },
       row === 'backdrop' && { name: words.addPicture, run: from(() => void put('picture')) },
       row === 'voice' && !film.action && { name: copy.setTo(words.voice, has('voice') ? words.swap : words.put), run: () => void put('voice') },
@@ -624,7 +681,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
       {panels.left && <MediaPanel bench={bench} state={state} film={film} kind={kind} onKind={listed} onAct={action => void beginAction(action)} onError={troubled} />}
       <main className={working ? 'stage' : 'stage empty'} onContextMenu={event => menuAt(event, working ? stageMenu() : [], event.currentTarget)}>
         {film && working
-          ? <FilmStage key={film.id} bench={bench} state={state} film={film} shown={shown} taking={taking} chosen={segment} onChoose={setChosen} onError={fail} marking={marking} marked={marked} onMarked={setMarked} />
+          ? <FilmStage key={film.id} bench={bench} state={all} film={whole!} shown={shown} taking={taking} chosen={segment} onChoose={setChosen} onError={fail} marking={marking} marked={marked} onMarked={setMarked} />
           : begun && (
               <div className="choose-her">
                 <h2>{film || wanted ? words.pickHer : kind === 'action' ? words.startAction : kind === 'lines' ? words.startLines : words.start}</h2>
@@ -658,13 +715,15 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
           ))}
         </div>
       )}
-      {panels.right && film && <Inspector bench={bench} state={state} film={film} chosen={segment} many={many} onPick={setPicks} onDrop={dropAll} beginning={beginning} keyed={keyed} ready={ready} source={last => <Source key={film.id} last={last} host={host} bench={bench} state={state} film={film} known={known} characters={characters} taking={taking} onPut={role => void put(role)} onFigure={figure => void setFigure(figure)} onDraft={settings => void draft(settings)} onFit={() => void (film.action?.lines ? fitText() : fit())} onChoose={setChosen} onVoices={folder => void putVoices(folder)} onTable={takeTable} onError={troubled} />} onChoose={setChosen} onCaptions={() => void caption()} onAddCaption={addCaption} onShots={() => void shoot()} onFitLine={id => void fitText([id])} onError={fail} />}
+      {panels.right && film && <Inspector bench={bench} state={state} film={film} chosen={segment} many={many} onPick={setPicks} onDrop={dropAll} beginning={beginning} keyed={keyed} ready={ready} source={last => <Source key={film.id} last={last} onJoin={figure => void join(figure)} onLeave={leave} host={host} bench={bench} state={state} film={film} known={known} characters={characters} taking={taking} onPut={role => void put(role)} onFigure={figure => void setFigure(figure)} onDraft={settings => void draft(settings)} onFit={who => void (film.action?.lines ? fitText() : fit({ who }))} onChoose={setChosen} onVoices={folder => void putVoices(folder)} onTable={takeTable} onError={troubled} />} onChoose={setChosen} onCaptions={() => void caption()} onAddCaption={addCaption} onShots={() => void shoot()} onFitLine={id => void fitText([id])} onError={fail} />}
       {panels.right && !film && <aside className="panel film-panel" aria-label={beginning ? words.panel : undefined}>{beginning && <div className="panel-body">{ready}</div>}</aside>}
       {film && (
         <Timeline
           bench={bench}
           state={state}
-          film={film}
+          film={line!}
+          who={who}
+          onWork={who => { bench.workOn(who) }}
           picked={picked}
           onPick={setPicks}
           onError={fail}
@@ -685,8 +744,8 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
       {asking && film && canExport && shown && (
         <ExportDialog
           bench={bench}
-          state={state}
-          film={film}
+          state={all}
+          film={whole!}
           act={tried}
           as={asWanted(film, asked?.id === film.id ? asked.as : {})}
           onAs={as => setAsked(asked => ({ id: film.id, as: { ...(asked?.id === film.id ? asked.as : {}), ...as } }))}

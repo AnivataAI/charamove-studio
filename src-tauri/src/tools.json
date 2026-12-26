@@ -8,7 +8,7 @@
       "inputSchema": {
         "type": "object",
         "properties": {
-          "rows": { "type": "array", "items": {"enum": ["camera", "her", "mouth", "caption", "backdrop", "sound"]}, "description": "Only these rows." },
+          "rows": { "type": "array", "items": {"enum": ["camera", "show", "her", "mouth", "caption", "backdrop", "sound"]}, "description": "Only these rows." },
           "from": { "type": "number", "minimum": 0, "description": "Only segments that go on after this time, seconds." },
           "to": { "type": "number", "minimum": 0, "description": "Only segments that begin before this time, seconds." },
           "words_from": { "type": "integer", "minimum": 0, "description": "Lines of the words from this one on: 200 are given at once, words_go_on_from says where to go on." },
@@ -274,6 +274,7 @@
           "to": { "type": "number", "minimum": 0 },
           "count": { "type": "integer", "minimum": 2, "maximum": 24, "description": "How many moments between from and to; 12 as usual." },
           "view": { "enum": ["whole", "her", "face"], "description": "The whole frame, her alone, or her face close up (to check mouth and eyes); these two are not by the shots." },
+          "who": { "type": "string", "description": "With view her or face: which figure of the film, as c2; c1 when left out." },
           "remark": { "type": "integer", "minimum": 1, "description": "Instead of at: a place the user marked, by its number in get_project, framed, at its moment." },
           "size": { "type": "integer", "minimum": 320, "maximum": 1600, "description": "The picture's longer side, pixels; 1200 as usual." },
           "tries": {
@@ -305,6 +306,7 @@
       "inputSchema": {
         "type": "object",
         "properties": {
+          "who": { "type": "string", "description": "Only this figure of the film, as c2; each of them when left out." },
           "from": { "type": "number", "minimum": 0, "description": "Only from here, seconds." },
           "to": { "type": "number", "minimum": 0, "description": "Only up to here." }
         },
@@ -315,7 +317,7 @@
     {
       "name": "open_project",
       "title": "Open or begin a film",
-      "description": "Opens a film or an action for a game, or begins a new one, or puts another figure in the open one. The user's view changes with it. lost_segments: so many could not be read. The film that was open is kept as it was, but not one that get_project says is only_looked_at.",
+      "description": "Opens a film or an action for a game, or begins a new one, or puts another figure in the open one, or one more beside those in it. The user's view changes with it. lost_segments: so many could not be read. The film that was open is kept as it was, but not one that get_project says is only_looked_at.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -324,7 +326,9 @@
           "action": { "enum": ["blank", "lines", "idle", "idle-smile", "idle-angry", "idle-sad", "idle-surprised", "idle-blush", "talk", "talk-smile", "mouth-a", "mouth-i", "mouth-u", "mouth-e", "mouth-o", "mouth-closed", "mouth-narrow", "mouth-rest", "smile", "angry", "sad", "surprised", "blush", "blink", "look-n", "look-ne", "look-e", "look-se", "look-s", "look-sw", "look-w", "look-nw"], "description": "With new: begins an action for a game, not a film, from this ready one. blank is a loop in which she only breathes and blinks. lines is dialogue, with nothing in it yet: put in the voices with add_media, a line for each file. Without figure, of the open one's." },
           "figure": { "type": "string", "description": "The key of the figure to put in it. One with livliv or catchlight, a character of others', is for films only and has no gestures and no light. One of the site's is copied to this computer first; the site is not changed." },
           "version": { "type": "string", "description": "One of that figure's versions; the one it shows now when left out." },
-          "base_rev": { "type": "string", "description": "The latest rev you read. Needed to put another figure in the film that is open." }
+          "beside": { "type": "boolean", "description": "figure is put in the open film beside those who are in it, not in anyone’s place: another character. They then stand beside each other. Films only, 6 at most." },
+          "who": { "type": "string", "description": "In whose place figure is put, where the film has several: c1 when left out." },
+          "base_rev": { "type": "string", "description": "The latest rev you read. Needed to put a figure in the film that is open." }
         },
         "additionalProperties": false
       },
@@ -333,7 +337,7 @@
     {
       "name": "edit_timeline",
       "title": "Change the timeline",
-      "description": "Does a batch of steps as one change: all of them, or none when one is wrong (the error names it). Steps: add (a segment), change (some of a segment's fields), remove, split (at a time), beats (puts the music's beats right by fix, when the user hears that they are wrong; id: which music, when there are several), film (name, seconds, frame, stand, mouthShift, action, captions; the background is in frame). What you add or change is locked, so a new draft leaves it; locked: false does not give it back to the draft, removing it does. In dialogue a line (get_project: lines) can be removed, with all in it, or its text changed: then fit_mouth from its start to its end. What she does in it is given at the timeline's times.",
+      "description": "Does a batch of steps as one change: all of them, or none when one is wrong (the error names it). Steps: add (a segment), change (some of a segment's fields), remove, split (at a time), beats (puts the music's beats right by fix, when the user hears that they are wrong; id: which music, when there are several), film (name, seconds, frame, stand, mouthShift, action, captions; the background is in frame), cast (stand, and step: who stands before whom), leave (a figure goes out of the film with all it does; the figure itself stays). A film can have up to 6 figures: get_project lists them in cast, as c1 (the first), c2 and so on; open_project puts one in beside the others. Each segment on the rows her, mouth and show, each shot, and a voice of their own, is of one of them: who; without it, of c1. The row show is when one is seen: kind on, with fadeIn and fadeOut; one without any is seen all along. What you add or change is locked, so a new draft leaves it; locked: false does not give it back to the draft, removing it does. In dialogue a line (get_project: lines) can be removed, with all in it, or its text changed: then fit_mouth from its start to its end. What she does in it is given at the timeline's times.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -347,9 +351,10 @@
             "items": {
               "type": "object",
               "properties": {
-                "do": { "enum": ["add", "change", "remove", "split", "beats", "film"] },
+                "do": { "enum": ["add", "change", "remove", "split", "beats", "film", "cast", "leave"] },
+                "who": { "type": "string", "description": "cast, leave: which figure of the film, as c2. remove with row: of this one alone." },
                 "id": { "type": "string", "description": "change, remove, split: the segment. beats: the music's, when there are several." },
-                "row": { "enum": ["camera", "her", "mouth", "caption", "backdrop", "sound"], "description": "remove, instead of id: all that is on this row." },
+                "row": { "enum": ["camera", "show", "her", "mouth", "caption", "backdrop", "sound"], "description": "remove, instead of id: all that is on this row." },
                 "make_room": { "type": "boolean", "description": "add, change, remove: what is beside it on the rows camera, caption, backdrop, sound and mouth, and of performances, is cut short, moved up or taken out so that none lie over each other, and shots close up. Otherwise only this one is touched." },
                 "at": { "type": "number", "description": "split: when, seconds." },
                 "fix": { "enum": ["next", "half", "twice", "slower", "three", "four"], "description": "beats: next: the bar begins one beat later; half: all go half a beat aside; twice, slower: twice or half as many; three, four: so many in a bar. What was drafted stays where it is until draft_timeline." },
@@ -357,11 +362,12 @@
                   "description": "add: the segment; part too on the row her.",
                   "type": "object",
                   "properties": {
-                    "row": { "enum": ["camera", "her", "mouth", "caption", "backdrop", "sound"] },
+                    "row": { "enum": ["camera", "show", "her", "mouth", "caption", "backdrop", "sound"] },
+                    "who": { "type": "string", "description": "show, her, mouth, camera, caption, and a voice: which figure of the film it is of, as c2; c1 when left out." },
                     "part": { "enum": ["performance", "head", "body", "face", "gaze", "gesture", "light"], "description": "On the row her only. performance: what a face did in a video (add_media reads it): her head, eyes, brows and mouth at once. A move of another part laid over it takes its place while it lasts, in what that move is of." },
                     "kind": {
                       "type": "string",
-                      "description": "What it is; get_figure lists each part's. mouth: a, i, u, e, o, closed, narrow. camera: whole, waist, bust, close. caption: line. backdrop: picture, video. sound: voice, backing. performance: recorded."
+                      "description": "What it is; get_figure lists each part's. mouth: a, i, u, e, o, closed, narrow. camera: whole, waist, bust, close. show: on. caption: line. backdrop: picture, video. sound: voice, backing. performance: recorded."
                     },
                     "start": { "type": "number", "minimum": 0 },
                     "duration": { "type": "number", "minimum": 0.04 },
@@ -397,6 +403,8 @@
                   "type": "object",
                   "description": "change: the fields of the segment to set, as in segment. film: name, seconds (its length), frame, stand (where she stands), mouthShift, captions (how they all look), lettering (the captions as moving type), action (of an action only).",
                   "properties": {
+                    "who": { "type": "string", "description": "Another figure does it from now on; c1: the first." },
+                    "step": { "enum": ["forward", "back"], "description": "cast: one step before the others, or behind them." },
                     "part": { "enum": ["performance", "head", "body", "face", "gaze", "gesture", "light"] },
                     "kind": { "type": "string" },
                     "start": { "type": "number", "minimum": 0 },
@@ -505,6 +513,7 @@
       "inputSchema": {
         "type": "object",
         "properties": {
+          "who": { "type": "string", "description": "voice, words: whose voice it is, where the film has several figures: one without a voice of their own goes by that of c1. performance: who does it. c1 when left out." },
           "as": { "enum": ["voice", "backing", "picture", "words", "performance"] },
           "path": { "type": "string", "description": "The file's whole path on this computer; in dialogue a folder's too. Sounds: wav, mp3, m4a, aac, flac, ogg, opus. Pictures: png, jpg, webp. Videos: mp4, mov, m4v, webm, mkv. words: a text file instead of text: txt, lrc, srt or vtt; in dialogue also csv or tsv." },
           "text": { "type": "string", "maxLength": 200000, "description": "words: the text; without it and path, the words stay and only language or readings change; an empty one takes them out (of dialogue, edit_timeline does, line by line). The readings there are stay. In dialogue also with voice, of one file: what is said in it." },
@@ -529,6 +538,7 @@
       "inputSchema": {
         "type": "object",
         "properties": {
+          "who": { "type": "string", "description": "For which figure of the film, as c2; c1 when left out. Another than c1 gets captions only for a voice of their own, and shots only when shots is true." },
           "base_rev": { "type": "string", "description": "The latest rev you read. When the user changed anything in the film since, nothing is done." },
           "shots": { "type": "boolean", "description": "true makes the shots again, false leaves them alone and makes none in a film that has none. Left out: made, unless all were removed before." },
           "captions": { "type": "boolean", "description": "true makes the captions again, false leaves them alone. Left out: made, unless all were removed before." },
@@ -550,6 +560,7 @@
       "inputSchema": {
         "type": "object",
         "properties": {
+          "who": { "type": "string", "description": "For which figure of the film, as c2; c1 when left out." },
           "base_rev": { "type": "string", "description": "The latest rev you read. When the user changed anything in the film since, nothing is done." },
           "captions": { "type": "boolean", "description": "true makes the captions again, false leaves them alone. Left out: made, unless all were removed before." },
           "from": { "type": "number", "minimum": 0, "description": "Only from here on, seconds." },

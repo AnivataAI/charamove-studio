@@ -17,6 +17,8 @@ import { characterKey } from '../livliv/about.ts'
 import { madeOf } from '../livliv/made.ts'
 import { usual, usuals } from './adding.ts'
 import { aimOf, framingsOf } from './camera.ts'
+import type { Who } from './cast.ts'
+import { everyone, filmOf, idOf, inOrder, otherOf, showsOf, whoOf } from './cast.ts'
 import { CAPTION_FADE } from './captions.ts'
 import type { FilmStore, By } from './filmStore.ts'
 import type { Schema } from './schema.ts'
@@ -94,6 +96,7 @@ const REASONS: Record<string, [string, string]> = {
   'no-film': ['cannot_do', 'No film is open. Open or begin one with open_project.'],
   'film-changed': ['busy', 'The user opened another film meanwhile. Read the project again.'],
   'the film was closed': ['busy', 'The user opened another film meanwhile. Read the project again.'],
+  'figure-left': ['busy', 'The figure it was for was taken out of the film meanwhile. Nothing was put in.'],
   'the figure was deleted': ['not_found', 'The user has deleted this figure. Read what there is with get_project.'],
   'no-figure': ['cannot_do', 'The film has no figure. Put one in with open_project.'],
   'figure-not-ready': ['cannot_do', 'The film’s figure could not be loaded. Put one in with open_project.'],
@@ -144,6 +147,7 @@ const REASONS: Record<string, [string, string]> = {
   'catchlight-large': ['bad_value', 'This character is larger than can be taken: its file (256 MB), or what is in it once unpacked.'],
   'catchlight-broken': ['bad_value', 'This character’s file is damaged, or Catchlight’s player cannot read it.'],
   'catchlight-still': ['bad_value', 'This character has none of the controls of Catchlight’s that a film moves (mouth_open, and those of the head, body, brows, cheeks and gaze), so nothing of it would move. Whoever made it can add them in Catchlight.'],
+  'action-alone': ['cannot_do', 'An action is of one figure alone. Begin a film with open_project for several.'],
   'figure-lost': ['failed', 'The computer took the graphics away. Try once more, then tell the user.'],
   covered: ['busy', 'The user has something open in the studio. Try again once they have closed it.'],
   'no-face': ['bad_value', 'No face is seen in this video for long enough. One face, seen from the front and well lit, is read best.'],
@@ -209,6 +213,7 @@ export class Agent {
     /** Where the figure is that is open to be changed. */
     desk: FigureDesk | null = null,
   ) {
+    bench.onExport = () => this.looker.leave()
     this.her = new AgentFigure(host, desk)
     this.library = new AgentLibrary(host, this.her, async () => {
       const site = this.site()
@@ -346,24 +351,23 @@ export class Agent {
     const kept = store.rev > 1 || films.some(({ id }) => id === film.id)
     const inRange = film.segments.filter(segment => endOf(segment) > from && segment.start < to && (rows ? rows.includes(segment.row) : segment.row !== 'mouth' && !(film.action?.lines && segment.row === 'sound'))).sort((a, b) => a.start - b.start)
     const given = inRange.slice(0, MOST_SEGMENTS)
-    const mouth = film.segments.filter(({ row }) => row === 'mouth')
+    const mouth = film.segments.filter(({ row, who }) => row === 'mouth' && who === undefined)
     const own = film.figure && [...here, ...site].find(({ key }) => key === film.figure!.key)
     const newer = own && current(own) !== film.figure!.package ? current(own) : null
     const heard = sounds ? await this.heard(film, from, to) : null
-    // Put in for another figure: they stay, for when she is back.
-    const idle = her ? film.segments.filter(({ part }) => part && her.without.includes(part)).map(({ id }) => id) : []
     const written = film.action ? await this.written(film) : { mp4: { short_sides: sidesFor(film.frame), at_most_mb: Object.fromEntries(QUALITIES.map(quality => [quality, Math.ceil(megabytesOf(film, { ...asItIs(film), quality }))])) } }
     return {
       data: {
         rev,
         project: {
           id: film.id, source_name: film.name, ...(kept ? {} : { only_looked_at: true }), ...(film.action ? { action: { ...film.action, ...(film.action.lines ? {} : { frames: framesOf(film) }) } } : {}), seconds: film.seconds, frame: film.frame, stand: film.stand,
-          figure: film.figure ? { key: film.figure.key, source_name: film.figure.name, version: film.figure.package, ready: her !== null, ...(her ? {} : loading ? { loading: true } : { how: 'She could not be loaded. Put her in again with open_project.' }), ...(newer ? { newer_version: newer } : {}), ...(idle.length > 0 ? { does_not_do: idle.slice(0, MOST_NOTES), does_not_do_how: `${idle.length} segments of this film do nothing on her: ${notFor(her!.without)} They stay, for another figure. Tell the user.` } : {}), ...(mouth.length > 0 ? muteOf(her) : {}) } : null,
+          figure: film.figure ? { key: film.figure.key, source_name: film.figure.name, version: film.figure.package, ready: her !== null, ...(her ? {} : loading ? { loading: true } : { how: 'She could not be loaded. Put her in again with open_project.' }), ...(newer ? { newer_version: newer } : {}), ...this.idle(film, undefined), ...(mouth.length > 0 ? muteOf(her) : {}) } : null,
           ...(film.mouthShift ? { mouthShift: film.mouthShift } : {}), ...(film.draft ? { draft: film.draft } : {}), ...(film.captions ? { captions: film.captions } : {}), ...(film.lettering ? { lettering: film.lettering, ...designOf(film) } : {}), ...(film.noShots ? { no_shots: 'All were taken out: a draft makes none until shots is true.' } : {}),
           ...written,
           // The kinds of shots there are for her where she stands, and how many times nearer each is.
           ...(her && !film.action ? { shots: framingsOf(film, her.run) } : {}),
         },
+        ...(film.others ? { cast: this.cast(film, from, to), drawn_from_back_to_front: inOrder(film).map(idOf) } : {}),
         ...(film.words ? { words: await this.words(film, wordsFrom, whole) } : {}),
         ...(film.action?.lines ? await this.lines(film, from, to) : {}),
         ...musicOf(film, from, to),
@@ -380,6 +384,39 @@ export class Agent {
         ...others,
       },
     }
+  }
+
+  /** What `film` has for `who` that there is nothing for in them: put in for another figure, it stays, for when that one is back. */
+  private idle(film: Film, who: Who): object {
+    const without = this.bench.member(who)?.without ?? []
+    const all = film.segments.filter(segment => segment.who === who && segment.part && without.includes(segment.part)).map(({ id }) => id)
+    return all.length === 0 ? {} : { does_not_do: all.slice(0, MOST_NOTES), does_not_do_how: `${all.length} segments of this film do nothing on ${film.others ? idOf(who) : 'her'}: ${notFor(without)} They stay, for another figure. Tell the user.` }
+  }
+
+  /** Everyone in the film, where they stand and when they are seen. */
+  private cast(film: Film, from = 0, to = Infinity): object[] {
+    return everyone(film).map(who => {
+      const own = filmOf(film, who)
+      const her = this.bench.member(who)
+      const shows = showsOf(film, who)
+      const mouth = own.segments.filter(({ row }) => row === 'mouth')
+      return {
+        id: idOf(who), key: own.figure!.key, source_name: own.figure!.name, version: own.figure!.package, ready: her !== null, stand: own.stand,
+        seen: shows.length === 0 ? 'all along' : shows.map(({ start, duration }) => ({ from: start, to: thousandths(start + duration) })),
+        voice: own.segments.some(({ kind, who: whose }) => kind === 'voice' && whose === who) ? 'their own' : own.segments.some(({ kind }) => kind === 'voice') ? 'goes by that of c1' : null,
+        ...(own.draft ? { draft: own.draft } : {}), ...(who !== undefined && own.words && own.words !== film.words ? { source_words: own.words.text } : {}),
+        ...(her ? { shots: framingsOf(own, her.run) } : {}),
+        ...(who === undefined ? {} : this.idle(film, who)),
+        ...(mouth.length > 0 ? { mouth: { shapes: mouth.length, spoken: spoken(mouth, from, to) }, ...(who === undefined ? {} : muteOf(her)) } : {}),
+      }
+    })
+  }
+
+  /** Whom `id` names in `film`. */
+  private whoIn(film: Film, id: string | undefined): Who {
+    const who = whoOf(id)
+    if (who !== undefined && !otherOf(film, who)) throw new NotDone('not_found', `There is no figure ${id} in the film: ${everyone(film).map(idOf).join(', ') || 'it has none'}. get_project lists them in cast.`)
+    return who
   }
 
   private async words(film: Film, from = 0, whole = false): Promise<Record<string, unknown>> {
@@ -543,8 +580,10 @@ export class Agent {
     return { data: finishRemark([ofFilm(of), ofFigure(of)].find(about => remarksOf(about).length > 0) ?? ofFilm(of), remark, said, by) }
   }
 
-  private async look({ at, from, to, count = 12, view = 'whole', size = 1200, tries, remark: number }: { remark?: number, tries?: Try[], at?: number[], from?: number, to?: number, count?: number, view?: 'whole' | 'her' | 'face', size?: number }): Promise<Done> {
+  private async look({ at, from, to, count = 12, view = 'whole', size = 1200, tries, remark: number, who: id }: { who?: string, remark?: number, tries?: Try[], at?: number[], from?: number, to?: number, count?: number, view?: 'whole' | 'her' | 'face', size?: number }): Promise<Done> {
     const { film } = this.store()
+    const who = this.whoIn(film, id)
+    if (who !== undefined && view === 'whole') throw new NotDone('bad_value', 'who goes with view her or face.')
     const last = Math.max(0, film.seconds - 1 / film.frame.fps)
     if (number !== undefined && [at, from, to, tries].some(given => given !== undefined)) throw new NotDone('bad_value', 'remark shows its own moment: give no at, from, to or tries with it.')
     if (number !== undefined && view !== 'whole') throw new NotDone('bad_value', 'remark is a place in the whole frame: give no other view with it.')
@@ -564,13 +603,13 @@ export class Agent {
       if (tries.length * times.length > 24) throw new NotDone('bad_value', `${tries.length} tries at ${times.length} moments are more than 24 pictures. Give fewer.`)
       const films = tries.map((each, index) => this.tried(film, each, index))
       await designed(films[0])
-      const { image } = await this.looker.look(this.bench, { times, view, size, tries: films })
+      const { image } = await this.looker.look(this.bench, { times, view, who, size, tries: films })
       // What is on at those moments: for the whole of each there is get_project.
       const on = (film: Film) => [...cutsOf(film)].flatMap(([segment, cuts]) => cuts.filter(({ from, to }) => times.some(time => time >= from && time < to)).map(cut => ({ segment, ...cut })))
       return { data: { rev, tries: films.map((film, index) => ({ try: index + 1, ...designOf(film), cuts: on(film) })), how: 'Nothing was changed. Set the one you take with edit_timeline.' }, image }
     }
     const framed = remark && boxIn(remark.area, film.frame)
-    const { image, moments } = await this.looker.look(this.bench, { times, view, size, ...(framed ? { framed } : {}) })
+    const { image, moments } = await this.looker.look(this.bench, { times, view, who, size, ...(framed ? { framed } : {}) })
     return { data: { rev, moments, ...(framed ? { framed, words: remark.words } : {}) }, image }
   }
 
@@ -587,22 +626,36 @@ export class Agent {
     return tried
   }
 
-  private async check({ from = 0, to = Infinity }: { from?: number, to?: number }, by: By): Promise<Done> {
+  private async check({ from = 0, to = Infinity, who: id }: { from?: number, to?: number, who?: string }, by: By): Promise<Done> {
     const store = this.store()
     const { film } = store
     const [begin, end] = [Math.max(0, from), Math.min(film.seconds, to)]
     if (end - begin < 0.1) throw new NotDone('bad_value', `from must be before to, and before the film’s end (${film.seconds} s).`)
     const rev = revOf(store)
-    const found = await this.looker.check(this.bench, { from: begin, to: end, signal: by.signal })
+    const found: object[] = []
+    /** What is of the film is found of each of them. */
+    const known = new Set<string>()
+    for (const who of id === undefined ? everyone(film) : [this.whoIn(film, id)]) {
+      for (const each of await this.looker.check(this.bench, { from: begin, to: end, who, signal: by.signal })) {
+        const same = JSON.stringify(each)
+        if (known.has(same)) continue
+        known.add(same)
+        found.push(film.others ? { ...each, who: idOf(who) } : each)
+      }
+    }
     return { data: { rev, checked: { from: begin, to: end }, found: found.slice(0, MOST_FOUND), ...(found.length > MOST_FOUND ? { more: found.length - MOST_FOUND } : {}), ...notesOn(film, film.segments.filter(segment => segment.start < end && endOf(segment) > begin)), how: found.length === 0 ? 'Nothing was measured to be wrong. Whether it looks right, only look tells.' : 'Look at each before you change it: what is measured may be meant.' } }
   }
 
-  private async open({ project, new: name, figure: key, version, action, base_rev }: { project?: string, new?: string, figure?: string, version?: string, action?: string, base_rev?: string }, by: By): Promise<Done> {
+  private async open({ project, new: name, figure: key, version, action, beside = false, who: id, base_rev }: { project?: string, new?: string, figure?: string, version?: string, action?: string, beside?: boolean, who?: string, base_rev?: string }, by: By): Promise<Done> {
     if (project !== undefined && name !== undefined) throw new NotDone('bad_value', 'Give project or new, not both.')
     if (project === undefined && name === undefined && key === undefined) throw new NotDone('bad_value', 'Give project, new or figure.')
     if (action !== undefined && name === undefined) throw new NotDone('bad_value', 'action begins a new one: give new, its name, too.')
     const current = name === undefined && (project === undefined || project === this.bench.film?.id)
     const store = current ? this.store() : null
+    if ((beside || id !== undefined) && !(current && key !== undefined)) throw new NotDone('bad_value', 'beside and who go with figure, for the film that is open.')
+    if (beside && id !== undefined) throw new NotDone('bad_value', 'Give beside or who, not both.')
+    if (beside && store!.film.action) throw new Error('action-alone')
+    const who = store ? this.whoIn(store.film, id) : undefined
     if (current && key !== undefined && base_rev === undefined) throw new NotDone('bad_value', 'base_rev is needed to put another figure in the open film.')
     const read = current && key !== undefined ? this.read(base_rev) : undefined
     const { here, site } = await this.figures()
@@ -622,7 +675,10 @@ export class Agent {
     const lost = project !== undefined ? await this.bench.open(project, by.signal) : 0
     refuseCut(by.signal)
     this.onShow()
-    if (ready && name === undefined) await this.bench.putFigure(ready, { by, read })
+    if (ready && name === undefined) {
+      if (beside && this.bench.film?.figure) await this.bench.joinFigure(ready, { by, read })
+      else await this.bench.putFigure(ready, { by, read, who })
+    }
     await Promise.all([this.bench.loaded(), this.bench.loadMedia()])
     const { data } = await this.project({}, by)
     return { data: { ...data, ...(lost > 0 ? { lost_segments: lost, lost_how: 'So many segments of this film could not be read, and are not in it. Tell the user.' } : {}) } }
@@ -638,12 +694,12 @@ export class Agent {
     const { her } = this.bench.state
     const rated: (() => void)[] = []
     const written = (step: AskedStep, now: Film) => this.asWritten(step, now, her?.run.size, rated)
-    const asked = (film.action?.lines || steps.some(({ make_room: room, row }) => room || row !== undefined) || steps.filter(({ do: what }) => what === 'film').length > 1 ? stepsOf(steps, film, her?.run.size, written) : steps.map((step, index) => stepOf(written(step, film), index, film, her?.run.size))).map(step => (her && step.do === 'split' ? { ...step, her: her.run } : step))
+    const asked = (film.action?.lines || steps.some(({ make_room: room, row }) => room || row !== undefined) || steps.filter(({ do: what }) => what === 'film' || what === 'cast' || what === 'leave').length > 1 ? stepsOf(steps, film, her?.run.size, written) : steps.map((step, index) => stepOf(written(step, film), index, film, her?.run.size))).map(step => (her && step.do === 'split' ? { ...step, her: her.run } : step))
     const after = done(film, asked, 'agent')
     const touched = touchedBetween(film, after)
     const now = new Map(after.segments.map(segment => [segment.id, segment]))
     const changed = touched.flatMap(id => now.get(id) ?? [])
-    this.refuseGestures(changed)
+    this.refuseGestures(changed, after)
     if (dry_run) store.refuseStale(read!, by, touched)
     else {
       this.bench.perform(asked, label.trim() || 'change', { by, read })
@@ -656,7 +712,7 @@ export class Agent {
         ...(dry_run ? { dry_run: true } : {}),
         changed: changed.map(this.plainIn(after)),
         removed: touched.filter(id => !id.startsWith('film.') && !now.has(id)),
-        ...(touched.some(id => id.startsWith('film.')) ? { film: { source_name: after.name, ...(after.action ? { action: after.action } : {}), seconds: after.seconds, frame: after.frame, stand: after.stand, mouthShift: after.mouthShift, ...(after.captions ? { captions: after.captions } : {}), ...(after.lettering ? { lettering: after.lettering, ...designOf(after) } : {}), ...(after.action ? await this.written(after) : {}) } } : {}),
+        ...(touched.some(id => id.startsWith('film.')) ? { film: { source_name: after.name, ...(after.action ? { action: after.action } : {}), seconds: after.seconds, frame: after.frame, stand: after.stand, ...(after.others ? { cast: this.cast(after), drawn_from_back_to_front: inOrder(after).map(idOf) } : {}), mouthShift: after.mouthShift, ...(after.captions ? { captions: after.captions } : {}), ...(after.lettering ? { lettering: after.lettering, ...designOf(after) } : {}), ...(after.action ? await this.written(after) : {}) } } : {}),
         ...(touched.includes('film.beats') ? musicOf(after) : {}),
         ...notesOn(after, changed),
       },
@@ -675,10 +731,13 @@ export class Agent {
   }
 
   /** A gesture she was not drawn with would do nothing, nor would light on one it cannot fall on. */
-  private refuseGestures(segments: readonly Segment[]) {
-    const { her } = this.bench.state
-    if (!her) return
-    for (const { row, start, part, kind, side = 'both' } of segments) {
+  private refuseGestures(segments: readonly Segment[], film: Film) {
+    // One may have taken another's place in `film`.
+    const all = everyone(this.bench.film!).flatMap(who => this.bench.member(who) ?? [])
+    for (const { row, start, part, kind, side = 'both', who } of segments) {
+      const figure = who === undefined ? film.figure : otherOf(film, who)?.figure
+      const her = all.find(each => each.package === figure?.package)
+      if (!her) continue
       const lack = part ?? (row === 'mouth' ? row : undefined)
       if (lack && her.without.includes(lack)) throw new NotDone('cannot_do', `The ${lack} ${kind} at ${start} s: ${notFor(her.without)} Nothing was done.`)
       if (part === 'gesture' && !canGesture(her.gestures, kind as never, side)) throw new NotDone('cannot_do', `The gesture ${kind} at ${start} s: it was not drawn for ${side === 'both' ? 'both hands' : `the hand ${side}`}. Drawn: L ${her.gestures.L.join(', ') || 'none'}; R ${her.gestures.R.join(', ') || 'none'}. Nothing was done.`)
@@ -735,13 +794,14 @@ export class Agent {
     return words
   }
 
-  private async addMedia({ as: role, path, text: given, language, readings, at, base_rev }: { as: 'voice' | 'backing' | 'picture' | 'words' | 'performance', path?: string, text?: string, language?: 'ja' | 'zh' | 'en', readings?: Record<string, string>, at?: number, base_rev: string }, by: By): Promise<Done> {
+  private async addMedia({ as: role, path, text: given, language, readings, at, who: id, base_rev }: { who?: string, as: 'voice' | 'backing' | 'picture' | 'words' | 'performance', path?: string, text?: string, language?: 'ja' | 'zh' | 'en', readings?: Record<string, string>, at?: number, base_rev: string }, by: By): Promise<Done> {
     const store = this.store()
     const read = this.read(base_rev)
+    const who = this.whoIn(store.film, id)
     if (role === 'performance') {
       if (path === undefined) throw new NotDone('bad_value', 'path is needed for performance.')
       refuseElsewhere(path)
-      const { segment, recording, unseen } = await this.bench.addPerformance(path, { at: at ?? 0, by, read }).catch(error => {
+      const { segment, recording, unseen } = await this.bench.addPerformance(path, { at: at ?? 0, by, read, who }).catch(error => {
         if (!(error instanceof Error && error.message === 'cut') || (by.signal?.aborted && by.signal.reason !== CANCELLED)) throw error
         throw new NotDone('stopped', by.signal?.aborted ? 'It was stopped. Nothing was put in.' : 'The user stopped it. Nothing was put in.')
       })
@@ -750,49 +810,53 @@ export class Agent {
     }
     if (store.film.action?.lines) return this.addLines({ as: role, path, text: given, language, readings }, { by, read })
     this.refuseAction(store.film)
+    if (who !== undefined && role !== 'voice' && role !== 'words') throw new NotDone('bad_value', `who goes with voice, words and performance: ${role} is of the whole film.`)
     if (role === 'words') {
       const text = await this.wordsIn(store, given, path)
       refuseCut(by.signal)
-      const had = store.film.words
+      if (who !== undefined && !store.film.segments.some(segment => segment.kind === 'voice' && segment.who === who)) throw new NotDone('cannot_do', `${id} has no voice of their own and goes by that of c1: its words are put in without who.`)
+      const had = filmOf(store.film, who).words
       if (text === undefined && !(had && (language || readings))) throw new NotDone('bad_value', had ? 'Give text, language or readings.' : 'text is needed for words.')
       // Without text they are the same words, read otherwise; a reading of nothing is as usual again.
       const words = text === undefined ? { ...had!, ...(language ? { language } : {}), ...(readings ? { readings: corrected(had!.readings, readings) } : {}) } : text.trim() === '' ? null : {
         // Mended words are in the language they were in, and read as they were put right.
         text, language: language ?? (had && languageOf(had.text) === languageOf(text) ? had.language : languageOf(text)), ...(had?.readings || readings ? { readings: corrected(had?.readings, readings) } : {}),
       }
-      this.bench.perform([{ do: 'film', set: { words } }], 'words', { by, read })
-      return { data: { rev: revOf(store), ...(store.film.words ? { words: await this.words(store.film) } : {}), how: 'Check read_as; correct it with readings. Then draft_timeline, or fit_mouth when there is a draft.' } }
+      this.bench.perform([who === undefined ? { do: 'film', set: { words } } : { do: 'cast', who, set: { words } }], 'words', { by, read })
+      const now = filmOf(store.film, who)
+      return { data: { rev: revOf(store), ...(now.words ? { words: await this.words(now) } : {}), how: 'Check read_as; correct it with readings. Then draft_timeline, or fit_mouth when there is a draft.' } }
     }
     if (path === undefined) throw new NotDone('bad_value', `path is needed for ${role}.`)
     refuseElsewhere(path)
-    const { media, segment } = await this.bench.addMedia(path, role, { at: at ?? 0, by, read })
+    const { media, segment } = await this.bench.addMedia(path, role, { at: at ?? 0, by, read, who })
     const { seconds, width, height } = store.film.media[media]
     return { data: { rev: revOf(store), media, segment, seconds, width, height, film_seconds: store.film.seconds, ...(role === 'backing' ? musicOf(store.film) : {}), ...(role === 'voice' ? { how: store.film.words ? 'Now draft_timeline.' : 'Put in the words too, then draft_timeline.' } : {}) } }
   }
 
-  private async fit({ base_rev, only: one, lively, take, captions, shots, from, to }: { base_rev: string, only?: 'shots' | 'captions' | 'beats', lively?: number, take?: number, captions?: boolean, shots?: boolean, from?: number, to?: number }, whole: boolean, by: By): Promise<Done> {
+  private async fit({ base_rev, only: one, lively, take, captions, shots, from, to, who: id }: { who?: string, base_rev: string, only?: 'shots' | 'captions' | 'beats', lively?: number, take?: number, captions?: boolean, shots?: boolean, from?: number, to?: number }, whole: boolean, by: By): Promise<Done> {
     const store = this.store()
     if (!store.film.action?.lines) this.refuseAction(store.film)
     const read = this.read(base_rev)
     await this.bench.loaded()
+    const who = this.whoIn(store.film, id)
     if (one) {
       if (lively !== undefined || take !== undefined || captions !== undefined || shots !== undefined) throw new NotDone('bad_value', 'only goes without lively, take, captions and shots.')
       if (store.film.action) throw new NotDone('cannot_do', 'only is for a film.')
       if (one === 'beats') return { data: { found: await this.bench.findBeats({ by, read }), rev: revOf(store), ...musicOf(store.film) } }
-      const { shots: taken, captions: seen } = await this.bench.fit({ whole: false, mouth: false, captions: one === 'captions', shots: one === 'shots', by, read, from, to })
+      const { shots: taken, captions: seen } = await this.bench.fit({ whole: false, mouth: false, captions: one === 'captions', shots: one === 'shots', by, read, from, to, who })
       return { data: { rev: revOf(store), [one]: one === 'shots' ? taken : seen, ...(one === 'shots' && taken === 0 ? { how: NO_SHOTS } : one === 'captions' && seen === 0 ? { how: NO_CAPTIONS } : {}), segments: store.film.segments.filter(({ row }) => row === (one === 'shots' ? 'camera' : 'caption')).map(this.plainIn(store.film)).slice(0, MOST_SEGMENTS) } }
     }
     if (whole && !store.film.figure) throw new NotDone('cannot_do', 'The film has no figure to make a draft for. Put one in with open_project.')
-    const had = store.film.draft ?? { lively: 1, take: 0 }
+    const had = filmOf(store.film, who).draft ?? { lively: 1, take: 0 }
     const settings = lively === undefined && take === undefined ? undefined : { lively: lively ?? had.lively, take: take ?? had.take }
-    const { mouth, byWords, musicOnly, captions: seen, shots: taken, unsaid } = await this.bench.fit({ whole, captions, shots, settings, by, read, from, to })
-    const hers = store.film.segments.filter(({ row }) => row === 'her')
+    const { mouth, byWords, musicOnly, captions: seen, shots: taken, unsaid } = await this.bench.fit({ whole, captions, shots, settings, by, read, from, to, who })
+    const hers = store.film.segments.filter(segment => segment.row === 'her' && segment.who === who)
     if (unsaid !== undefined) {
       return { data: { rev: revOf(store), mouth_shapes: mouth, ...(unsaid > 0 ? { by_sound_only: unsaid, how: 'Those lines have no words: the lips do not close on m, b and p. Put them in with add_media, as words.' } : {}), ...(whole ? { segments: hers.length, kept: hers.filter(({ locked }) => locked).length } : {}) } }
     }
     return {
       data: {
-        rev: revOf(store), by_words: byWords, mouth_shapes: mouth, captions: seen, ...muteOf(this.bench.state.her),
+        rev: revOf(store), by_words: byWords, mouth_shapes: mouth, captions: seen, ...muteOf(this.bench.member(who)),
         ...(seen > 0 && !store.film.lettering && store.film.segments.some(({ kind }) => kind === 'backing') ? { captions_how: 'They are plain captions now. For a song, lettering makes them the moving type of a music video: see edit_timeline, film.' } : {}),
         ...(musicOnly ? { how: 'There is no voice: she goes with the music alone, and her mouth stays as it is.' } : byWords ? {} : { how: 'It went by loudness alone: the lips do not close on m, b and p. Put in the words with add_media.' }),
         ...(whole ? { shots: taken, segments: hers.length, kept: hers.filter(({ locked }) => locked).length, first: hers.toSorted((a, b) => a.start - b.start).slice(0, 60).map(plain) } : {}),
@@ -844,7 +908,7 @@ export class Agent {
 
 const revOf = (store: FilmStore) => `${store.opening}.${store.rev}`
 
-interface AskedStep { do: string, id?: string, row?: Row, make_room?: boolean, at?: number, fix?: BeatFix, segment?: Segment, set?: Record<string, unknown> }
+interface AskedStep { do: string, id?: string, who?: string, row?: Row, make_room?: boolean, at?: number, fix?: BeatFix, segment?: Segment, set?: Record<string, unknown> }
 
 /** A step as the bench does it, of what an AI gave. */
 function stepOf(step: AskedStep, index: number, film: Film, canvas: Size = film.frame): Step {
@@ -856,13 +920,16 @@ function stepOf(step: AskedStep, index: number, film: Film, canvas: Size = film.
     case 'add': {
       const segment = need(step.segment, 'segment')
       // As far as is usual where it is not said: all the way is rarely meant.
+      const { who: id, ...plain } = segment
+      const who = whoOf(id)
       const amount = segment.row === 'her' && segment.amount === undefined && segment.part && segment.kind ? { amount: usual(segment.part, segment.kind, 0).amount } : {}
       const mouth = String(segment.mouth) === 'voice' ? { mouth: undefined } : {}
-      return { do: 'add', segment: { ...still(segment), ...amount, ...mouth, locked: segment.locked ?? true } }
+      return { do: 'add', segment: { ...still(plain as Segment), ...(who === undefined ? {} : { who }), ...amount, ...mouth, locked: segment.locked ?? true } }
     }
     case 'change': {
       const id = need(step.id, 'id')
-      const set = still(only(need(step.set, 'set'), ['move', 'zoom', 'x', 'y', 'part', 'kind', 'start', 'duration', 'amount', 'side', 'peak', 'fadeIn', 'fadeOut', 'ease', 'curve', 'repeat', 'then', 'locked', 'media', 'mouth', 'into', 'gain', 'text', 'under', 'strong', 'take', 'layout'], index))
+      const set = still(only(need(step.set, 'set'), ['move', 'zoom', 'x', 'y', 'part', 'kind', 'start', 'duration', 'amount', 'side', 'peak', 'fadeIn', 'fadeOut', 'ease', 'curve', 'repeat', 'then', 'locked', 'media', 'mouth', 'into', 'gain', 'text', 'under', 'strong', 'take', 'layout', 'who'], index))
+      if ('who' in set) Object.assign(set, { who: whoOf(set.who) })
       if (String(set.layout) === '') Object.assign(set, { layout: undefined })
       if (set.take === 0) Object.assign(set, { take: undefined })
       if (String(set.mouth) === 'voice') Object.assign(set, { mouth: undefined })
@@ -877,6 +944,15 @@ function stepOf(step: AskedStep, index: number, film: Film, canvas: Size = film.
       return { do: 'beats', media: backing.media!, fix: need(step.fix, 'fix') }
     }
     case 'split': return { do: 'split', id: need(step.id, 'id'), at: need(step.at, 'at') }
+    case 'leave': return { do: 'leave', who: whoOf(need(step.who, 'who')) }
+    case 'cast': {
+      const who = whoOf(need(step.who, 'who'))
+      const { stand, step: way } = only(need(step.set, 'set'), ['stand', 'step'], index) as { stand?: Partial<Film['stand']>, step?: string }
+      if (stand && who === undefined) throw new Refused(index, 'where c1 stands is set with film')
+      const own = who === undefined ? undefined : otherOf(film, who)
+      if (who !== undefined && !own) throw new Refused(index, `there is no figure ${who}`)
+      return { do: 'cast', who, set: { ...(stand ? { stand: { ...own!.stand, ...stand } } : {}), ...(way === undefined ? {} : { step: way === 'forward' ? 1 : -1 }) } }
+    }
     default: {
       const { frame, stand, action, captions, lettering, ...set } = only(need(step.set, 'set'), ['name', 'seconds', 'frame', 'stand', 'mouthShift', 'action', 'captions', 'lettering'], index) as Partial<Film>
       return { do: 'film', set: { ...set, ...(frame ? { frame: { ...film.frame, ...shaped(frame, film, canvas) } } : {}), ...(stand ? { stand: { ...film.stand, ...stand } } : {}), ...(captions ? { captions } : {}), ...(lettering ? { lettering: letteringAsked(lettering) } : {}), ...(action ? { action: film.action && { ...film.action, ...action, ...(action.lines && film.action.lines ? { lines: { ...film.action.lines, ...action.lines, readings: corrected(film.action.lines.readings, action.lines.readings) } } : {}) } } : {}) } }
@@ -918,7 +994,7 @@ function stepsOf(steps: readonly AskedStep[], film: Film, canvas: Size | undefin
     if (step.row !== undefined) {
       if (step.do !== 'remove' || step.id !== undefined || step.make_room) throw new Refused(index, 'row goes with remove alone, without id: all that is on it is taken out')
       if (dialogue && step.row === 'sound') throw new Refused(index, 'lines of dialogue are taken out one by one, by id')
-      const all = now.segments.filter(({ row }) => row === step.row).map(({ id }): Step => ({ do: 'remove', id }))
+      const all = now.segments.filter(({ row, who }) => row === step.row && (step.who === undefined || who === whoOf(step.who))).map(({ id }): Step => ({ do: 'remove', id }))
       now = done(now, all, 'agent')
       return all
     }
@@ -1041,7 +1117,7 @@ function notesOn(film: Film, changed: readonly Segment[]): { notes?: string[] } 
     const lasts = segment.row === 'sound' ? film.media[segment.media!]?.seconds : undefined
     const past = lasts === undefined ? 0 : (segment.into ?? 0) + segment.duration - lasts
     if (past > 0.05) notes.push(`${segment.id} goes on ${thousandths(past)} s after its sound is over: there is nothing to be heard.`)
-    if (segment.part === 'performance' && segment.mouth === undefined && film.segments.some(each => each.row === 'mouth' && each.start < endOf(segment) && endOf(each) > segment.start)) notes.push(`${segment.id}: where there are mouth shapes they move her mouth, not what was recorded. mouth: own has it the other way.`)
+    if (segment.part === 'performance' && segment.mouth === undefined && film.segments.some(each => each.row === 'mouth' && each.who === segment.who && each.start < endOf(segment) && endOf(each) > segment.start)) notes.push(`${segment.id}: where there are mouth shapes they move her mouth, not what was recorded. mouth: own has it the other way.`)
     const over = overs.get(segment.id)
     if (over) notes.push(`${segment.id} and ${over.id} (${over.kind}, ${over.start} to ${Math.round(endOf(over) * 1000) / 1000}) ${segment.row === 'caption' || segment.row === 'camera' ? 'are there' : 'move the same part'} at once: the later one takes over.`)
   }
