@@ -239,8 +239,10 @@ const parts: Record<string, () => Promise<void>> = {
     const wrong = await wrongOf('export function draw(f) {\n  const s = f.gl.createShader(f.gl.FRAGMENT_SHADER)\n  f.gl.shaderSource(s, `#version 300 es\n#define L for(;;)\nvoid main() { L; }`)\n}')
     await check('a loop hidden in a macro is refused', /#define/.test(wrong?.message ?? ''), wrong)
     const room = await opened('export function draw(f) { for (let i = 0; i < 1e6; i++) f.shade(`void main() { float x = 0.; for (int i = 0; i < 3000; i++) x += sin(x + uv.x); colour = vec4(x); }`) }')
+    const b0 = performance.now()
     const many = await room.draw(moment(0), 20000).then(() => null, error => error)
-    await check('so much drawn that the card does not keep up is ended', many instanceof SceneWrong && /graphics card/.test(many.message), String(many))
+    const ms = Math.round(performance.now() - b0)
+    await check('so much drawn that the card does not keep up is ended', many instanceof SceneWrong && /graphics card/.test(many.message), { many: String(many), ms })
     room.close()
   },
 }

@@ -86,9 +86,9 @@ function guardGraphics(kind, name) {
   const wrote = new WeakMap()
   const keeps = new WeakMap()
   /** What it does itself, whatever the scene has put on a context since. */
-  const does = Object.fromEntries(['shaderSource', 'getShaderSource', 'compileShader', 'getExtension', 'getShaderParameter', 'getShaderInfoLog', 'createFramebuffer', 'createTexture', 'getParameter', 'bindTexture', 'texImage2D', 'bindFramebuffer', 'framebufferTexture2D', 'readPixels', 'isContextLost', 'bindBuffer'].map(what => [what, (gl, ...given) => apply(natives[what], gl, given)]))
+  const does = Object.fromEntries(['shaderSource', 'getShaderSource', 'compileShader', 'getExtension', 'getShaderParameter', 'getShaderInfoLog', 'createFramebuffer', 'createTexture', 'getParameter', 'bindTexture', 'texImage2D', 'bindFramebuffer', 'framebufferTexture2D', 'readPixels', 'isContextLost', 'bindBuffer', 'isEnabled', 'enable', 'disable', 'colorMask', 'clearColor', 'clear'].map(what => [what, (gl, ...given) => apply(natives[what], gl, given)]))
   const natives = Object.fromEntries(Object.keys(does).map(what => [what, own[what]]))
-  const IS = Object.fromEntries(['COMPILE_STATUS', 'FRAMEBUFFER', 'READ_FRAMEBUFFER', 'FRAMEBUFFER_BINDING', 'READ_FRAMEBUFFER_BINDING', 'TEXTURE_BINDING_2D', 'TEXTURE_2D', 'COLOR_ATTACHMENT0', 'RGBA', 'UNSIGNED_BYTE', 'PIXEL_PACK_BUFFER', 'PIXEL_PACK_BUFFER_BINDING'].map(what => [what, own[what]]))
+  const IS = Object.fromEntries(['COMPILE_STATUS', 'FRAMEBUFFER', 'READ_FRAMEBUFFER', 'FRAMEBUFFER_BINDING', 'READ_FRAMEBUFFER_BINDING', 'TEXTURE_BINDING_2D', 'TEXTURE_2D', 'COLOR_ATTACHMENT0', 'RGBA', 'UNSIGNED_BYTE', 'PIXEL_PACK_BUFFER', 'PIXEL_PACK_BUFFER_BINDING', 'SCISSOR_TEST', 'RASTERIZER_DISCARD', 'COLOR_WRITEMASK', 'COLOR_CLEAR_VALUE', 'COLOR_BUFFER_BIT'].map(what => [what, own[what]]))
   own.shaderSource = function (shader, source) {
     const text = String(source)
     does.shaderSource(this, shader, counted(text, name))
@@ -114,24 +114,36 @@ function guardGraphics(kind, name) {
       does.framebufferTexture2D(gl, IS.FRAMEBUFFER, IS.COLOR_ATTACHMENT0, IS.TEXTURE_2D, texture, 0)
       does.bindFramebuffer(gl, IS.FRAMEBUFFER, framed)
       does.bindTexture(gl, IS.TEXTURE_2D, bound)
-      keeps.set(gl, own = { frame, since: 0, each: 1, spent: 0, turn, pixel: new Uint8Array(4) })
+      keeps.set(gl, own = { frame, since: 0, each: 1, spent: 0, turn, from: clock(), pixel: new Uint8Array(4) })
     }
-    if (own.turn !== turn) [own.turn, own.spent] = [turn, 0]
-    const read = IS.READ_FRAMEBUFFER ?? IS.FRAMEBUFFER
-    const framed = does.getParameter(gl, IS.READ_FRAMEBUFFER_BINDING ?? IS.FRAMEBUFFER_BINDING)
+    if (own.turn !== turn) [own.turn, own.spent, own.from] = [turn, 0, clock()]
+    const framed = does.getParameter(gl, IS.FRAMEBUFFER_BINDING)
+    const from = IS.READ_FRAMEBUFFER ? does.getParameter(gl, IS.READ_FRAMEBUFFER_BINDING) : null
     const packed = IS.PIXEL_PACK_BUFFER ? does.getParameter(gl, IS.PIXEL_PACK_BUFFER_BINDING) : null
     if (packed) does.bindBuffer(gl, IS.PIXEL_PACK_BUFFER, null)
-    does.bindFramebuffer(gl, read, own.frame)
+    does.bindFramebuffer(gl, IS.FRAMEBUFFER, own.frame)
+    // A pixel nobody drew on is there at once, whatever waits: so one is drawn after all else, and read.
+    const off = [IS.SCISSOR_TEST, IS.RASTERIZER_DISCARD].filter(each => each && does.isEnabled(gl, each))
+    const [mask, clears] = [does.getParameter(gl, IS.COLOR_WRITEMASK), does.getParameter(gl, IS.COLOR_CLEAR_VALUE)]
+    for (const each of off) does.disable(gl, each)
+    does.colorMask(gl, true, true, true, true)
+    does.clearColor(gl, 1, 1, 1, 1)
     const began = clock()
+    does.clear(gl, IS.COLOR_BUFFER_BIT)
     does.readPixels(gl, 0, 0, 1, 1, IS.RGBA, IS.UNSIGNED_BYTE, own.pixel)
     const took = clock() - began
     if (does.isContextLost(gl)) throw new Reset(RESET)
-    does.bindFramebuffer(gl, read, framed)
+    for (const each of off) does.enable(gl, each)
+    does.colorMask(gl, ...mask)
+    does.clearColor(gl, ...clears)
+    does.bindFramebuffer(gl, IS.FRAMEBUFFER, framed)
+    if (IS.READ_FRAMEBUFFER) does.bindFramebuffer(gl, IS.READ_FRAMEBUFFER, from)
     if (packed) does.bindBuffer(gl, IS.PIXEL_PACK_BUFFER, packed)
     own.since = 0
     own.each = took < 2 ? Math.min(256, own.each * 2) : 1
     own.spent += took
-    if (own.spent > DRAWN_WITHIN) throw new Wrong('the graphics card takes too long over one frame: fewer rounds in the shaders’ loops, or fewer things drawn')
+    // Where it has too much waiting it is what gives it more that waits, and not the reading: the time in all counts too.
+    if (own.spent > DRAWN_WITHIN || clock() - own.from > 2 * DRAWN_WITHIN) throw new Wrong('the graphics card takes too long over one frame: fewer rounds in the shaders’ loops, or fewer things drawn')
   }
   // How long one of these takes is not known before it is done: one with far too much in it has the system reset the card,
   // and the scene is stopped for it (Reset).
@@ -149,7 +161,7 @@ function guardGraphics(kind, name) {
   }
   return settle
 }
-/** Counts the frames drawn: how long the card takes is of one. */
+/** Counts the frames drawn, and what is done to get ready for one: how long the card takes is of each by itself. */
 let turn = 0
 
 /** The errors of a shader, each with the line it is in. */
@@ -434,6 +446,7 @@ class Scene {
   }
 
   async begin() {
+    turn += 1
     this.drew = {}
     this.moment(0, 1)
     this.kept.clear()
@@ -454,6 +467,7 @@ class Scene {
     let last = clock()
     while (this.stepped < wanted) {
       const step = this.stepped + 1
+      turn += 1
       this.moment(step / STEPS, 2, step)
       const next = await this.module.step(this.state, this.f)
       if (next !== undefined) this.state = next
@@ -474,13 +488,13 @@ class Scene {
   }
 
   async draw({ time, across, down, view, figures }, going) {
-    turn += 1
     this.sized(across, down)
     if (!this.set) await this.begin()
     if (this.module.step) await this.stepTo(time, going)
     this.moment(time, 3)
     Object.assign(this.f, { view, figures, figure: figures[0] ?? null })
     this.drew = {}
+    turn += 1
     await this.module.draw(this.f, this.state)
     const { flat, deep, shaded, taken } = this.drew
     if (flat && shaded && !taken && !this.told) {

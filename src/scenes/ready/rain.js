@@ -12,14 +12,16 @@ export function draw({ ctx, width, height, time, params, random, beat, music }) 
   const unit = Math.min(width, height) / 1080
   // Lights out of focus, far down the street.
   ctx.globalCompositeOperation = 'lighter'
-  for (let i = 0; i < 34; i++) {
-    const size = (26 + 90 * random(i, 0)) * unit
-    const [x, y] = [random(i, 1) * width, height * (0.3 + 0.55 * random(i, 2))]
-    ctx.globalAlpha = (0.1 + 0.22 * random(i, 3)) * (0.85 + 0.15 * Math.sin(time * random(i, 4) * 2 + i)) * (1 + 0.5 * beat.pulse * (i % 3 === 0 ? 1 : 0))
-    ctx.fillStyle = random(i, 5) < 0.6 ? params.light : params.other
-    ctx.beginPath()
-    ctx.arc(x, y, size, 0, 7)
-    ctx.fill()
+  for (let i = 0; i < 40; i++) {
+    const size = (18 + 95 * random(i, 0) ** 1.6) * unit
+    const [x, y] = [random(i, 1) * width, height * (0.06 + 0.86 * random(i, 2))]
+    ctx.globalAlpha = (0.1 + 0.3 * random(i, 3)) * (0.85 + 0.15 * Math.sin(time * random(i, 4) * 2 + i)) * (1 + 0.5 * beat.pulse * (i % 3 === 0 ? 1 : 0))
+    const colour = random(i, 5) < 0.6 ? params.light : params.other
+    // As a lens has them: a little brighter at the rim, which is soft.
+    const glow = ctx.createRadialGradient(x, y, 0, x, y, size)
+    for (const [at, share] of [[0, '88'], [0.8, 'bb'], [0.9, 'dd'], [1, '00']]) glow.addColorStop(at, colour + share)
+    ctx.fillStyle = glow
+    ctx.fillRect(x - size, y - size, size * 2, size * 2)
   }
   // Rain: the nearer, the longer and faster.
   ctx.strokeStyle = '#cfe4f2'
