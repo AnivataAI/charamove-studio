@@ -16,7 +16,7 @@ import { NOD_PEAK } from './sample.ts'
 export interface Stood { time: number, driver: Readonly<Record<string, unknown>> }
 
 export interface Found {
-  what: 'jump' | 'stiff' | 'mouth_shut' | 'mouth_moves' | 'seam' | 'cut_off' | 'caption_fast' | 'caption_large' | 'caption_on_face' | 'shot_soft' | 'shot_short' | 'cut_alike' | 'face_out' | 'hand_near' | 'off_beat'
+  what: 'jump' | 'stiff' | 'mouth_shut' | 'mouth_moves' | 'seam' | 'cut_off' | 'caption_fast' | 'caption_large' | 'caption_on_face' | 'lettering_on_face' | 'shot_soft' | 'shot_short' | 'cut_alike' | 'face_out' | 'hand_near' | 'off_beat'
   from: number
   to: number
   part?: Part | 'mouth'
@@ -235,11 +235,32 @@ export function offBeat(film: Film, from: number, to: number): Found[] {
   })
 }
 
+/** Where the letters are over her face: `over` tells what share of it at a time. What only passes is left out, unless it hides most of it. */
+export function letteringOver(film: Film, from: number, to: number, over: (time: number) => number): Found[] {
+  const found: Found[] = []
+  for (const segment of film.segments) {
+    if (segment.row !== 'caption') continue
+    const [begin, end] = [Math.max(from, segment.start), Math.min(to, endOf(segment))]
+    const times: number[] = []
+    let most = 0
+    for (let time = begin; time < end; time += 0.1) {
+      const share = over(time)
+      if (share <= STROKES) continue
+      times.push(time)
+      most = Math.max(most, share)
+    }
+    if (times.length > 3 || most > 0.5) found.push({ what: 'lettering_on_face', from: round(times[0]), to: round(Math.min(end, times.at(-1)! + 0.1)), segments: [segment.id], how: 'The lettering, or how it comes, is over her face here. Give this caption another take or layout (look with tries shows several), or have her face in the middle of a near shot here: the letters go by where she stands, not by the shots.' })
+  }
+  return found
+}
+
 /** So many letters a second are read: of Chinese and Japanese, and of others. */
 const [READ, READ_LATIN] = [12, 22]
 /** A caption is on so many rows at most, and over so much of her face. */
 const ROWS = 3
 const OVER = 0.12
+/** Lettering is strokes with her seen between them: so much of her face under those is as bad. */
+const STROKES = 0.05
 
 /** Captions from `from` to `to` that are gone before they are read, too large, or over her face. `laid`: where one is in the frame, and `faceAt` where her face is. */
 export function captionsWrong(film: Film, from: number, to: number, laid: (segment: Segment) => Laid | null, faceAt: (time: number) => Box | null): Found[] {

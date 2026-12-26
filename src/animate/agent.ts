@@ -29,6 +29,7 @@ import { AgentLibrary } from './agentLibrary.ts'
 import { Looker } from './agentLook.ts'
 import { done, Refused, touchedBetween } from './commands.ts'
 import { endOf, KINDS, laneOf, newId } from './document.ts'
+import { cutsOf, letteringFor, styleOf } from './lettering.ts'
 import { loops } from './loop.ts'
 import type { BeatFix } from './pulse.ts'
 import { perMinute, pulseOf } from './pulse.ts'
@@ -48,6 +49,8 @@ import { against } from './schema.ts'
 import { loudness } from './waveform.ts'
 
 const SCHEMAS = new Map(tools.tools.map(({ name, inputSchema }) => [name, inputSchema as unknown as Schema]))
+/** The lettering of a film, as edit_timeline takes it. */
+const LETTERING = tools.tools.find(({ name }) => name === 'edit_timeline')!.inputSchema.properties.steps!.items.properties!.set!.properties!.lettering as unknown as Schema
 /** Those that wait for the user to let go of what is under the pointer. */
 const CHANGING = ['open_project', 'edit_timeline', 'add_media', 'draft_timeline', 'fit_mouth', 'ask_user']
 
@@ -290,6 +293,7 @@ export class Agent {
   private async project({ rows, from = 0, to = Infinity, words_from: wordsFrom = 0, words_whole: whole = false, sounds = false }: { rows?: string[], from?: number, to?: number, words_from?: number, words_whole?: boolean, sounds?: boolean }, by: By): Promise<Done> {
     const jobs = this.jobs.filter(({ tool, from }) => tool !== 'get_project' && tool !== 'open_project' && from === by.id)
     const [{ here, site, aside }, films] = [await this.figures(), await this.bench.list()]
+    if (this.bench.film) await designed(this.bench.film)
     const opened = this.her.shortly()
     const about = this.her.about([...here, ...site])
     const unsavedOf = (figure: Figure) => (about.unsaved.has(figure.key) ? { unsaved: true } : {})
@@ -326,7 +330,7 @@ export class Agent {
         project: {
           id: film.id, source_name: film.name, ...(kept ? {} : { only_looked_at: true }), ...(film.action ? { action: { ...film.action, ...(film.action.lines ? {} : { frames: framesOf(film) }) } } : {}), seconds: film.seconds, frame: film.frame, stand: film.stand,
           figure: film.figure ? { key: film.figure.key, source_name: film.figure.name, version: film.figure.package, ready: her !== null, ...(her ? {} : loading ? { loading: true } : { how: 'She could not be loaded. Put her in again with open_project.' }), ...(newer ? { newer_version: newer } : {}), ...(idle.length > 0 ? { does_not_do: idle.slice(0, MOST_NOTES), does_not_do_how: `${idle.length} segments of this film do nothing on her: ${NOT_FOR_CHARACTERS} They stay, for another figure. Tell the user.` } : {}) } : null,
-          ...(film.mouthShift ? { mouthShift: film.mouthShift } : {}), ...(film.draft ? { draft: film.draft } : {}), ...(film.captions ? { captions: film.captions } : {}), ...(film.lettering ? { lettering: film.lettering } : {}), ...(film.noShots ? { no_shots: 'All were taken out: a draft makes none until shots is true.' } : {}),
+          ...(film.mouthShift ? { mouthShift: film.mouthShift } : {}), ...(film.draft ? { draft: film.draft } : {}), ...(film.captions ? { captions: film.captions } : {}), ...(film.lettering ? { lettering: film.lettering, ...designOf(film) } : {}), ...(film.noShots ? { no_shots: 'All were taken out: a draft makes none until shots is true.' } : {}),
           ...written,
           // The kinds of shots there are for her where she stands, and how many times nearer each is.
           ...(her && !film.action ? { shots: framingsOf(film, her.run) } : {}),
@@ -411,7 +415,9 @@ export class Agent {
   /** Has a segment of `film` told as `plain` does, a shot with what of the frame it is of, before it moves. */
   private plainIn(film: Film): (segment: Segment) => Record<string, unknown> {
     const her = this.bench.state.her?.run
+    const cuts = cutsOf(film)
     return segment => {
+      if (segment.row === 'caption' && cuts.has(segment.id)) return { ...plain(segment), cuts: cuts.get(segment.id) }
       if (segment.row !== 'camera' || !her) return plain(segment)
       const { x, y, width, height } = aimOf(film, her, segment)
       const share = (value: number, of: number) => Math.round(value / of * 1000) / 1000
@@ -500,7 +506,7 @@ export class Agent {
     return this.her.open(figure, by, () => this.bench.free(HELD), show)
   }
 
-  private async look({ at, from, to, count = 12, view = 'whole', size = 1200 }: { at?: number[], from?: number, to?: number, count?: number, view?: 'whole' | 'her' | 'face', size?: number }): Promise<Done> {
+  private async look({ at, from, to, count = 12, view = 'whole', size = 1200, tries }: { tries?: Try[], at?: number[], from?: number, to?: number, count?: number, view?: 'whole' | 'her' | 'face', size?: number }): Promise<Done> {
     const { film } = this.store()
     const last = Math.max(0, film.seconds - 1 / film.frame.fps)
     let times = at ?? [this.bench.time]
@@ -514,8 +520,30 @@ export class Agent {
     times = [...new Set(times.map(time => Math.round(Math.min(last, time) * fps) / fps))].sort((a, b) => a - b)
     // The user goes on while it is drawn.
     const rev = revOf(this.store())
+    if (tries) {
+      if (tries.length * times.length > 24) throw new NotDone('bad_value', `${tries.length} tries at ${times.length} moments are more than 24 pictures. Give fewer.`)
+      const films = tries.map((each, index) => this.tried(film, each, index))
+      await designed(films[0])
+      const { image } = await this.looker.look(this.bench, { times, view, size, tries: films })
+      // What is on at those moments: for the whole of each there is get_project.
+      const on = (film: Film) => [...cutsOf(film)].flatMap(([segment, cuts]) => cuts.filter(({ from, to }) => times.some(time => time >= from && time < to)).map(cut => ({ segment, ...cut })))
+      return { data: { rev, tries: films.map((film, index) => ({ try: index + 1, ...designOf(film), cuts: on(film) })), how: 'Nothing was changed. Set the one you take with edit_timeline.' }, image }
+    }
     const { image, moments } = await this.looker.look(this.bench, { times, view, size })
     return { data: { rev, moments }, image }
+  }
+
+  /** `film` as it would be with one of what is tried. */
+  private tried(film: Film, { lettering, id, ...own }: Try, index: number): Film {
+    const steps: AskedStep[] = [...(lettering ? [{ do: 'film', set: { lettering } }] : []), ...(id === undefined ? [] : [{ do: 'change', id, set: own }])] as AskedStep[]
+    const wrong = lettering && against(LETTERING, lettering, `lettering of try ${index + 1}`)
+    if (wrong) throw new NotDone('bad_value', wrong)
+    if (steps.length === 0 && Object.keys(own).length === 0) throw new NotDone('bad_value', `Try ${index + 1} is empty: give lettering, or the id of a caption with take, layout or strong.`)
+    if (id === undefined && Object.keys(own).length > 0) throw new NotDone('bad_value', `Try ${index + 1}: ${Object.keys(own).join(', ')} is of one caption: give its id. A take of the whole film goes in lettering.`)
+    if (id !== undefined && !film.segments.some(segment => segment.id === id && segment.row === 'caption')) throw new NotDone('not_found', `There is no caption ${id}.`)
+    const tried = steps.reduce((now, step) => done(now, [stepOf(step, index, now)], 'agent'), film)
+    if (!tried.lettering) throw new NotDone('bad_value', 'The captions are plain ones: give lettering in the tries, {} as usual.')
+    return tried
   }
 
   private async check({ from = 0, to = Infinity }: { from?: number, to?: number }, by: By): Promise<Done> {
@@ -580,13 +608,14 @@ export class Agent {
       this.bench.perform(asked, label.trim() || 'change', { by, read })
       for (const keep of rated) keep()
     }
+    await designed(after)
     return {
       data: {
         rev: revOf(store),
         ...(dry_run ? { dry_run: true } : {}),
         changed: changed.map(this.plainIn(after)),
         removed: touched.filter(id => !id.startsWith('film.') && !now.has(id)),
-        ...(touched.some(id => id.startsWith('film.')) ? { film: { source_name: after.name, ...(after.action ? { action: after.action } : {}), seconds: after.seconds, frame: after.frame, stand: after.stand, mouthShift: after.mouthShift, ...(after.captions ? { captions: after.captions } : {}), ...(after.lettering ? { lettering: after.lettering } : {}), ...(after.action ? await this.written(after) : {}) } } : {}),
+        ...(touched.some(id => id.startsWith('film.')) ? { film: { source_name: after.name, ...(after.action ? { action: after.action } : {}), seconds: after.seconds, frame: after.frame, stand: after.stand, mouthShift: after.mouthShift, ...(after.captions ? { captions: after.captions } : {}), ...(after.lettering ? { lettering: after.lettering, ...designOf(after) } : {}), ...(after.action ? await this.written(after) : {}) } } : {}),
         ...(touched.includes('film.beats') ? musicOf(after) : {}),
         ...notesOn(after, changed),
       },
@@ -712,6 +741,7 @@ export class Agent {
     return {
       data: {
         rev: revOf(store), by_words: byWords, mouth_shapes: mouth, captions: seen,
+        ...(seen > 0 && !store.film.lettering && store.film.segments.some(({ kind }) => kind === 'backing') ? { captions_how: 'They are plain captions now. For a song, lettering makes them the moving type of a music video: see edit_timeline, film.' } : {}),
         ...(musicOnly ? { how: 'There is no voice: she goes with the music alone, and her mouth stays as it is.' } : byWords ? {} : { how: 'It went by loudness alone: the lips do not close on m, b and p. Put in the words with add_media.' }),
         ...(whole ? { shots: taken, segments: hers.length, kept: hers.filter(({ locked }) => locked).length, first: hers.toSorted((a, b) => a.start - b.start).slice(0, 60).map(plain) } : {}),
       },
@@ -976,6 +1006,18 @@ async function settledWithin(going: Promise<unknown>, within: number): Promise<b
   const settled = await Promise.race([going.then(() => true), new Promise<false>(resolve => { timer = setTimeout(resolve, within, false) })])
   clearTimeout(timer)
   return settled
+}
+
+/** One of several designs to be looked at beside each other: of the whole film, or of one caption. */
+interface Try { lettering?: object, id?: string, take?: number, layout?: string, strong?: boolean }
+
+/** Settles once the design of `film` can be told of; without the engine it is left out. */
+const designed = (film: Film) => letteringFor(film).catch(() => {})
+
+/** The style and the colours that the design of `film` came to. */
+function designOf(film: Film): Record<string, unknown> {
+  const own = styleOf(film)
+  return own ? { design: { style: own.key, colours: { ground: own.colours.bg, text: own.colours.fg, accent: own.colours.accent } } } : {}
 }
 
 /** The lettering as an agent asks for it: not `on` it is none, and what is empty is taken away. */

@@ -1,11 +1,15 @@
 import type { Film, Segment } from './document.ts'
+import type { StudioHost } from '../host.ts'
 import type { Context } from './backdrops.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { done } from './commands.ts'
 import { LETTERING_SINCE, newFilm, readFilm, usualLettering, VERSION } from './document.ts'
-import { BOARDS, CLEAR, DOWNWARDS, drawLettering, letteringFor, linesFor, planOf, roomBeside, stylesThere, styleOf } from './lettering.ts'
+import { Agent } from './agent.ts'
+import { Bench } from './bench.ts'
+import { letteringOver } from './checking.ts'
+import { BOARDS, CLEAR, cutsOf, DOWNWARDS, drawLettering, letteringFor, linesFor, planOf, roomBeside, stylesThere, styleOf } from './lettering.ts'
 import { LAYOUT_NAMES, STYLE_NAMES } from './letteringNames.ts'
 
 const caption = (id: string, start: number, duration: number, text: string, more: Partial<Segment> = {}): Segment => ({ id, row: 'caption', kind: 'line', start, duration, amount: 1, source: 'hand', text, ...more })
@@ -174,6 +178,83 @@ test('before her, neither a cut nor a board covers her', () => onPage(async () =
     assert.deepEqual([plan.W, plan.H], [width, height])
     assert.ok(plan.cuts.every(({ zone }) => zone && zone.y > 0.4 * height && zone.y + zone.h === height && zone.w === width))
   }
+}))
+
+test('a caption made into two leaves nearly all others their design', () => onPage(() => {
+  const song = ['夜明けの色を覚えてる', 'ほどけた声が遠くで鳴った', 'まだ間に合うかな', '透明なままじゃ終われない', 'となりでいま生きている', '机の上でも手のひらでも', 'きみのそばで揺れていたい'].map((text, index) => caption(`s${index}`, 1 + index * 3, 2.9, text))
+  const layouts = (film: Film) => new Map([...cutsOf(film)].map(([id, cuts]) => [id, cuts.map(({ pattern }) => pattern).join()]))
+  let [same, all] = [0, 0]
+  for (const take of TAKES) {
+    const [before, after] = [song, song.toSpliced(3, 1, { ...song[3], duration: 1.4, text: '透明なままじゃ' }, caption('s9', song[3].start + 1.5, 1.4, '終われない'))].map(segments => layouts(lettered({ take, place: 'behind' }, { seconds: 24, segments })))
+    for (const [id, layout] of before) {
+      if (id === 's3') continue
+      all += 1
+      if (after.get(id) === layout) same += 1
+    }
+  }
+  assert.ok(same > 0.8 * all, `${same} of ${all}`)
+}))
+
+test('captions made again keep their design, and what is drawn is not of an older film', () => onPage(() => {
+  const texts = ['夜明けの色を覚えてる', 'ほどけた声が遠くで鳴った', 'まだ間に合うかな', '透明なままじゃ終われない']
+  const made = (texts: string[], off = 0) => texts.map((text, index) => { const { id: _, source: __, ...asked } = caption('x', 1 + index * 3 + off, 2.9, text); return asked })
+  const redo = (film: Film, texts: string[], off?: number) => done(film, [{ do: 'redo', rows: ['caption'], segments: made(texts, off), all: true }], 'auto')
+  const first = redo(lettered({ take: 5 }, { seconds: 14, segments: [] }), texts)
+  const ids = (film: Film) => film.segments.map(({ id }) => id)
+  const again = redo(first, texts, 0.1)
+  assert.deepEqual(ids(again), ids(first))
+  assert.deepEqual([...cutsOf(again).values()].flat().map(({ pattern }) => pattern), [...cutsOf(first).values()].flat().map(({ pattern }) => pattern))
+  // One left out: the others are theirs still.
+  assert.deepEqual(ids(redo(again, texts.slice(1), 3)), ids(first).slice(1))
+  // All of them later by more than half a line, and one put otherwise.
+  assert.deepEqual(ids(redo(first, texts, 1.8)), ids(first))
+  assert.deepEqual(ids(redo(first, ['夜明けの色を覚えている', ...texts.slice(1)])), ids(first))
+  // The same words at the same times, but others' ones.
+  const others = { ...first, segments: first.segments.map(segment => ({ ...segment, id: `${segment.id}x` })) }
+  assert.notDeepEqual(planOf(others), planOf(first))
+}))
+
+test('an agent is told what became of each caption, and where the letters are over her face', () => onPage(() => {
+  const told = cutsOf(lettered({}))
+  assert.deepEqual([...told.keys()], ['a', 'b', 'c'])
+  // Beside her a line is parted where the user broke it.
+  assert.deepEqual(told.get('a')!.map(({ words }) => words), [['夜明けの', '色を覚えてる']])
+  assert.ok([...told.values()].flat().every(({ from, to, pattern }) => to > from && pattern))
+  assert.deepEqual(cutsOf(film()).size, 0)
+  const over = letteringOver(film(), 0, 12, time => (time > 2.5 && time < 3 ? 0.3 : 0))
+  assert.deepEqual(over.map(({ what, segments }) => [what, segments]), [['lettering_on_face', ['a']]])
+  assert.deepEqual(letteringOver(film(), 0, 12, time => (time > 2.5 && time < 2.7 ? 0.3 : 0)), [])
+}))
+
+test('an agent looks at several designs beside each other, and the film stays as it is', () => onPage(async () => {
+  const films = new Map<string, Film>()
+  const host = { films: async () => [], readFilm: async (id: string) => structuredClone(films.get(id)), writeFilm: async (film: Film) => { films.set(film.id, structuredClone(film)) }, figures: async () => [] } as unknown as StudioHost
+  const bench = new Bench(host, () => {})
+  const agent = new Agent(host, bench, () => ({ state: 'none' }) as never, () => {})
+  const seen: Film[][] = []
+  ;(agent as unknown as { looker: object }).looker = { look: async (_: Bench, { tries }: { tries: Film[] }) => { seen.push(tries); return { image: { type: 'image/jpeg', data: '' }, moments: [] } } }
+  const ask = async (tool: string, args: object) => (await agent.answer({ client: 'x', from: 1, tool, args } as never)) as { ok: boolean, data: Record<string, never> & { tries: { design: { style: string }, cuts: { segment: string }[] }[] } }
+  await bench.create('f')
+  bench.perform([{ do: 'film', set: { seconds: 12 } }], 'length')
+  const { data } = await ask('get_project', {})
+  const put = await ask('edit_timeline', { base_rev: data.rev, label: 'x', steps: [{ do: 'add', segment: { row: 'caption', kind: 'line', start: 2, duration: 2, text: '夜明けの色を覚えてる' } }] })
+  const [{ id }] = bench.film!.segments
+  const before = structuredClone(bench.film)
+
+  const told = await ask('look', { at: [3], tries: [{ lettering: { take: 1 } }, { lettering: { take: 2, direction: 'wa' }, id, strong: true }] })
+  assert.ok(told.ok)
+  assert.deepEqual(told.data.tries.map(({ design, cuts }) => [typeof design.style, cuts[0].segment]), [['string', id], ['string', id]])
+  assert.deepEqual(seen[0].map(film => [film.lettering!.take, film.lettering!.direction, film.segments[0].strong]), [[1, 'free', undefined], [2, 'wa', true]])
+  // Nothing to try, nothing lettering has, no such caption, plain captions, a caption's own without which, no such layout, or more pictures than a sheet has.
+  for (const wrong of [{ tries: [{}] }, { tries: [{ lettering: { size: 2 } }] }, { tries: [{ lettering: {}, id: 'none', take: 1 }] }, { tries: [{ id, take: 1 }] }, { tries: [{ lettering: {}, take: 9 }] }, { tries: [{ lettering: {}, id, layout: 'nosuch' }] }, { at: [1, 2, 3], tries: Array(9).fill({ lettering: {} }) }]) assert.equal((await ask('look', { at: [3], ...wrong })).ok, false)
+  assert.equal(seen.length, 1)
+  assert.deepEqual(bench.film, before)
+
+  // Turned on, the design and the caption's cuts are told.
+  const on = await ask('edit_timeline', { base_rev: put.data.rev, label: 'x', steps: [{ do: 'film', set: { lettering: {} } }] }) as unknown as { data: { film: { design: { style: string } } } }
+  assert.equal(on.data.film.design.style, styleOf(bench.film!)!.key)
+  const { data: { segments } } = await ask('get_project', { rows: ['caption'] }) as unknown as { data: { segments: { cuts: object[] }[] } }
+  assert.deepEqual(segments[0].cuts, cutsOf(bench.film!).get(id))
 }))
 
 test('nothing written downwards goes where the room is low, or where she is', () => onPage(() => {

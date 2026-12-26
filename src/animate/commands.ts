@@ -44,6 +44,26 @@ function tidied(segment: Segment): Segment {
   return next
 }
 
+/**
+ * Which of the captions `were` those `put` in their place are: the ones that say the same, the nearest first, then those
+ * that are where one was. They stay the same ones, and with them how their lettering is designed.
+ */
+function againAs(put: readonly Asked[], were: readonly Segment[]): Map<Asked, string> {
+  const again = new Map<Asked, string>()
+  const left = new Set(were)
+  const captions = put.filter(({ row }) => row === 'caption')
+  const pair = (fits: (asked: Asked, was: Segment) => boolean) => {
+    const pairs = captions.flatMap(asked => (again.has(asked) ? [] : [...left].filter(was => fits(asked, was)).map(was => ({ asked, was, off: Math.abs(was.start - asked.start) }))))
+    for (const { asked, was } of pairs.sort((a, b) => a.off - b.off)) {
+      if (again.has(asked) || !left.delete(was)) continue
+      again.set(asked, was.id)
+    }
+  }
+  pair((asked, was) => asked.text === was.text)
+  pair((asked, was) => Math.min(endOf(was), asked.start + asked.duration) - Math.max(was.start, asked.start) > 0.5 * Math.max(was.duration, asked.duration))
+  return again
+}
+
 /** `film` with `steps` done by `by`; throws Refused at the first that cannot be, and nothing is done. */
 export function done(film: Film, steps: readonly Step[], by: Source): Film {
   let next = film
@@ -139,12 +159,20 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       next = { ...next, media: { ...next.media, [step.media]: { ...media, beats: mended(media.beats, step.fix) } } }
     } else if (step.do === 'redo') {
       const [from, to] = [step.from ?? 0, step.to ?? Infinity]
+      const were: Segment[] = []
       for (const [index, segment] of segments.entries()) {
         if (!segment || segment.locked || segment.source !== 'auto' || !step.rows.includes(segment.row) || segment.start < from || segment.start >= to) continue
         segments[index] = null
         count -= 1
+        if (segment.row === 'caption') were.push(segment)
       }
-      for (const asked of step.segments) if (step.all || (asked.start >= from && asked.start < to)) add(asked, at, 'auto')
+      const put = step.segments.filter(asked => step.all || (asked.start >= from && asked.start < to))
+      const again = againAs(put, were)
+      for (const asked of put) {
+        const id = again.get(asked)
+        if (id !== undefined) taken.delete(id)
+        add(id === undefined ? asked : { ...asked, id }, at, 'auto')
+      }
     } else {
       throw new Refused(at, `there is no step ${String((step as { do: unknown }).do)}`)
     }
