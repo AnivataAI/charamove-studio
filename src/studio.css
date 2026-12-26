@@ -505,6 +505,18 @@ textarea::-webkit-scrollbar-track { margin-block: 6px; }
 .settings .field.inline > .select { flex-basis: 240px; width: 240px; }
 .about-studio { display: flex; align-items: center; gap: 12px; }
 .about-studio .link { margin: 0 0 0 auto; padding-right: 0; }
+/* Whose player draws a character (PlayerMark.tsx): ours the largest */
+.player-mark { display: block; width: auto; height: 14px; }
+.player-mark.ours { width: 92px; height: auto; }
+/* With the word “player” they are longer and reach below the line: their letters stay as large. */
+.player-mark.whole { height: 18px; }
+.player-mark.ours.whole { width: 132px; height: auto; }
+.player-mark.catchlight { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; line-height: 1; color: var(--ink); }
+.player-mark.catchlight img { width: 13px; height: 13px; }
+.players { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; }
+.players li { display: flex; align-items: center; gap: 8px; }
+.players .hint, .about-studio .hint { font-size: 12px; }
+.about-studio .badge, .about-studio .badge .whole { width: 90px; }
 .licences { height: 195px; margin: 0; padding: 12px 14px; overflow: auto; border-radius: 12px; font: 12px/1.6 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--dim-on-grey); background: var(--well); user-select: text; -webkit-user-select: text; }
 .licences:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
 .key-lists { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px; }

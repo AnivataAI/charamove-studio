@@ -62,7 +62,7 @@ Nothing needs an account, and only a connected site or image service needs the n
 
 The first build of the shell downloads the Japanese dictionary it carries.
 
-Parts by others, besides the frameworks: Mediabunny (MPL-2.0), pinyin-pro (MIT), the CMU Pronouncing Dictionary (its own BSD-like licence; packed under ISC), jpreprocess with the NAIST Japanese dictionary (BSD-3-Clause), JIZURA (MIT; its sources as they are, in `vendor/jizura`), MediaPipe with its face landmarker (Apache-2.0; the model in `vendor/mediapipe`), and the Anivata Sans font (OFL 1.1, its licence packed beside it in `public/fonts`). The licences of these and of everything else built in are in `public/licences.txt`, shown under Settings → About; `node tools/licences.mjs` writes it, after any dependency changes.
+Parts by others, besides the frameworks: Mediabunny (MPL-2.0), pinyin-pro (MIT), the CMU Pronouncing Dictionary (its own BSD-like licence; packed under ISC), jpreprocess with the NAIST Japanese dictionary (BSD-3-Clause), JIZURA (MIT; its sources as they are, in `vendor/jizura`), MediaPipe with its face landmarker (Apache-2.0; the model in `vendor/mediapipe`), and the Anivata Sans font (OFL 1.1, its licence packed beside it in `public/fonts`). The licences of these and of everything else built in are in `public/licences.txt`, shown under Settings → About; `node tools/licences.mjs` writes it, after any dependency changes. `src/brand/players/` has the studio’s own mark and those of LivLiv and Catchlight, which are their owners’ and only say whose a character is: LivLiv’s as its player draws it, Catchlight’s from its repository.
 
 ### The old name
 

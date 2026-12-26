@@ -9,6 +9,7 @@ import { Button, Caps, Field, Link, Segments, Select } from './controls'
 import { appearanceChosen, chooseAppearance, onAppearance } from './appearance'
 import { chooseLanguage, copy, language, languageChosen } from './copy'
 import { IMAGE_SERVICES } from './imageService'
+import { Players } from './PlayerMark'
 import { Sheet } from './Sheet'
 import { exposed, placeOf } from './site'
 
@@ -221,6 +222,7 @@ function About({ version: ask }: { version: () => Promise<string> }) {
         <span className="hint">{version && copy.version(version)}</span>
         <Link expanded={shown} onClick={() => setShown(!shown)}>{copy.licences}</Link>
       </div>
+      <Players />
       {shown && licences !== null && <pre className="licences" tabIndex={0} aria-label={copy.licences}>{licences}</pre>}
     </>
   )
