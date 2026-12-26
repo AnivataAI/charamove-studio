@@ -13,6 +13,8 @@ import { Icon } from '../Icon'
 import { menuAt } from '../Menu'
 import { LINE } from '../menuItems'
 import { language } from '../copy'
+import { ofFilm } from '../remarks'
+import { RemarkDot, useRemarks } from '../RemarkStage'
 import { kindName, words } from './copy'
 import { endOf, intoAfter, laneOf, PARTS, SHORTEST } from './document'
 import { seenAt } from './adding'
@@ -88,7 +90,7 @@ interface Drag {
   moved: boolean
 }
 
-export function Timeline({ bench, state, film, chosen, onChoose, onError, menuOf, empty }: {
+export function Timeline({ bench, state, film, chosen, onChoose, onError, menuOf, empty, marking, onMark }: {
   bench: Bench
   state: BenchState
   film: Film
@@ -99,7 +101,11 @@ export function Timeline({ bench, state, film, chosen, onChoose, onError, menuOf
   menuOf: (on: { segment: Segment } | { row: string | null, time: number }) => Items
   /** What an empty row says or offers. */
   empty: Partial<Record<string, ReactNode>>
+  /** Places are marked in the picture. */
+  marking: boolean
+  onMark: () => void
 }) {
+  const remarks = useRemarks(ofFilm(film.id))
   const box = useRef<HTMLDivElement>(null)
   const head = useRef<HTMLDivElement>(null)
   const readout = useRef<HTMLSpanElement>(null)
@@ -290,6 +296,7 @@ export function Timeline({ bench, state, film, chosen, onChoose, onError, menuOf
           <span className="time"><span ref={readout}>0:00.00</span><i>/ {clock(film.seconds, film.action !== undefined && !film.action.lines)}</i></span>
         </div>
         <div>
+          <span className="dotted"><IconButton icon="remark" name={copy.remarks} tip={copy.remarksTip} command="remark" pressed={marking} onClick={onMark} /><RemarkDot all={remarks} /></span>
           <IconButton icon="less" name={words.zoomOut} disabled={zoom === null} onClick={() => zoomTo(scale / 1.6, view.width / 2)} />
           <IconButton icon="add" name={words.zoomIn} disabled={scale >= WIDEST} onClick={() => zoomTo(scale * 1.6, view.width / 2)} />
         </div>

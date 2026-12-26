@@ -311,6 +311,29 @@ textarea::-webkit-scrollbar-track { margin-block: 6px; }
 .marker { position: absolute; border: 2px solid var(--signal); border-radius: 8px; box-shadow: 0 0 0 1px rgb(255 255 255 / 0.7); }
 .marker.dashed { border-style: dashed; }
 .marker span { position: absolute; left: -2px; bottom: 100%; height: 24px; margin-bottom: 6px; padding: 0 8px; border-radius: 6px; font-size: 13px; line-height: 24px; white-space: nowrap; background: var(--signal); color: var(--on-signal); }
+/* Places marked in a picture, for an AI to change what is there. */
+.remarks { position: absolute; inset: 0; cursor: crosshair; touch-action: none; }
+.remark { position: absolute; border: 1.5px solid var(--signal); border-radius: 6px; box-shadow: 0 0 0 1px rgb(255 255 255 / 0.7); pointer-events: none; }
+.remark.chosen { border-width: 2.5px; }
+.remark.done { border-color: var(--good); }
+.remark > button { position: absolute; left: -10px; top: -10px; min-width: 20px; height: 20px; padding: 0 5px; border: 0; border-radius: 10px; font-size: 12px; font-weight: 700; line-height: 1; background: var(--signal); color: var(--on-signal); box-shadow: 0 0 0 1px rgb(255 255 255 / 0.7); pointer-events: auto; }
+.remark.done > button { background: var(--good); color: var(--raised); }
+.remark-said { position: absolute; z-index: 2; display: flex; flex-direction: column; gap: 6px; width: 340px; padding: 8px; cursor: default; user-select: text; -webkit-user-select: text; }
+.remark-said > div { display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
+.remark-said .input { flex: 1; min-width: 0; }
+.remark-said p { margin: 0; padding: 0 4px; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.remarks-bar { position: absolute; z-index: 2; top: 12px; left: 50%; translate: -50%; display: flex; align-items: center; gap: 10px; max-width: calc(100% - 24px); height: 36px; padding: 0 4px 0 16px; border-radius: 18px; font-size: 13px; }
+@container (max-width: 760px) { .stage:has(> .remarks-bar) .zoom-bar { top: 56px; } }
+/* What an AI says it did is not over the bar that tells what there is to do. */
+.studio:has(.remarks-bar) > .messages { margin-top: 56px; }
+.remarks-bar .hint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.remarks-bar .numbers { display: flex; gap: 2px; min-width: 60px; overflow-x: auto; scrollbar-width: none; }
+.remarks-bar .numbers::-webkit-scrollbar { display: none; }
+.remarks-bar .numbers button { flex: none; min-width: 26px; height: 26px; padding: 0 6px; border: 0; border-radius: 13px; background: transparent; font-size: 13px; }
+.remarks-bar .numbers button:hover { background: var(--hover); }
+.remarks-bar .numbers button[aria-pressed="true"] { background: var(--tint); font-weight: 700; }
+.remarks-bar .numbers .done { color: var(--good); }
+.dotted { position: relative; display: inline-flex; }
 /* The tools, in one row at the panel's head. */
 .tools { flex: none; display: flex; gap: 2px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
 .tool { position: relative; flex: 1 1 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; height: 46px; border: 0; border-radius: 12px; background: transparent; font-family: var(--title); font-size: 12px; font-weight: 600; line-height: 1; white-space: nowrap; color: var(--dim); transition: color 0.12s, background-color 0.12s; }

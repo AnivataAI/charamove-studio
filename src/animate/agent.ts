@@ -44,6 +44,8 @@ import { DIALOGUE, lineAt, linesIn, withoutLine } from './lines.ts'
 import { languageStep, oneRow, readLinesAs, sayAll, takeLines } from './lineWork.ts'
 import type { Sheet } from './sheet.ts'
 import { FOR_GODOT } from './sheet.ts'
+import { boxIn, ofFigure, ofFilm, remarksOf } from '../remarks.ts'
+import { finishRemark, remarkOf, remarksTold } from './agentRemarks.ts'
 import { languageOf, linesOf } from './speech.ts'
 import { against } from './schema.ts'
 import { loudness } from './waveform.ts'
@@ -265,6 +267,7 @@ export class Agent {
       case 'manage_figure': return isCharacterFile(checked) ? this.bringCharacter(checked.path, by) : this.library.manage(args, by)
       case 'ask_user': return this.library.ask(args, by)
       case 'save_figure': return this.her.save(args, by)
+      case 'finish_remark': return this.finish(args, by)
       default: throw new NotDone('not_found', `There is no tool ${tool}.`)
     }
   }
@@ -345,6 +348,7 @@ export class Agent {
         ...(inRange.length > given.length ? { next_from: inRange[MOST_SEGMENTS].start } : {}),
         mouth: { shapes: mouth.length, ...(mouth.length > 0 ? { spoken: spoken(mouth, from, to) } : {}) },
         user: { looks_at: this.bench.time, playing, chosen: this.bench.chosen, exporting: exporting !== null },
+        ...remarksTold(ofFilm(film.id), film.frame, ({ at = 0 }) => ({ at: Math.round(at * 1000) / 1000, on_then: film.segments.filter(segment => segment.row !== 'mouth' && segment.row !== 'sound' && at >= segment.start && at < endOf(segment)).slice(0, 12).map(({ id }) => id) })),
         lately: store.recent.slice(-8).map(({ rev, by, label, touched }) => ({ rev: `${store.opening}.${rev}`, by: by.name ?? 'the user', label, touched: touched.slice(0, 8) })),
         ...others,
       },
@@ -506,10 +510,19 @@ export class Agent {
     return this.her.open(figure, by, () => this.bench.free(HELD), show)
   }
 
-  private async look({ at, from, to, count = 12, view = 'whole', size = 1200, tries }: { tries?: Try[], at?: number[], from?: number, to?: number, count?: number, view?: 'whole' | 'her' | 'face', size?: number }): Promise<Done> {
+  /** One the user marked is done. */
+  private async finish({ of, remark, said }: { of: string, remark: number, said: string }, by: By): Promise<Done> {
+    // Named, not whichever is open: the user may have opened another since.
+    return { data: finishRemark([ofFilm(of), ofFigure(of)].find(about => remarksOf(about).length > 0) ?? ofFilm(of), remark, said, by) }
+  }
+
+  private async look({ at, from, to, count = 12, view = 'whole', size = 1200, tries, remark: number }: { remark?: number, tries?: Try[], at?: number[], from?: number, to?: number, count?: number, view?: 'whole' | 'her' | 'face', size?: number }): Promise<Done> {
     const { film } = this.store()
     const last = Math.max(0, film.seconds - 1 / film.frame.fps)
-    let times = at ?? [this.bench.time]
+    if (number !== undefined && [at, from, to, tries].some(given => given !== undefined)) throw new NotDone('bad_value', 'remark shows its own moment: give no at, from, to or tries with it.')
+    if (number !== undefined && view !== 'whole') throw new NotDone('bad_value', 'remark is a place in the whole frame: give no other view with it.')
+    const remark = number === undefined ? null : remarkOf(ofFilm(film.id), number)
+    let times = at ?? [remark?.at ?? this.bench.time]
     if (!at && (from !== undefined || to !== undefined)) {
       const [begin, end] = [Math.min(last, from ?? 0), Math.min(last, to ?? last)]
       if (end <= begin) throw new NotDone('bad_value', `from must be before to, and before the film’s end (${film.seconds} s).`)
@@ -529,8 +542,9 @@ export class Agent {
       const on = (film: Film) => [...cutsOf(film)].flatMap(([segment, cuts]) => cuts.filter(({ from, to }) => times.some(time => time >= from && time < to)).map(cut => ({ segment, ...cut })))
       return { data: { rev, tries: films.map((film, index) => ({ try: index + 1, ...designOf(film), cuts: on(film) })), how: 'Nothing was changed. Set the one you take with edit_timeline.' }, image }
     }
-    const { image, moments } = await this.looker.look(this.bench, { times, view, size })
-    return { data: { rev, moments }, image }
+    const framed = remark && boxIn(remark.area, film.frame)
+    const { image, moments } = await this.looker.look(this.bench, { times, view, size, ...(framed ? { framed } : {}) })
+    return { data: { rev, moments, ...(framed ? { framed, words: remark.words } : {}) }, image }
   }
 
   /** `film` as it would be with one of what is tried. */

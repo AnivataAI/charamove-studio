@@ -22,7 +22,7 @@ import { loudness } from './waveform.ts'
 
 export type View = 'whole' | 'her' | 'face'
 /** `tries`: the film as it might be, each to be seen at each of the times, in place of the one that is open. */
-interface Asked { times: readonly number[], view: View, size: number, tries?: readonly Film[] }
+interface Asked { times: readonly number[], view: View, size: number, tries?: readonly Film[], /** A place in the whole frame, its pixels, to be drawn over it. */ framed?: { x: number, y: number, width: number, height: number } }
 
 /** What there is at a moment, in words. */
 export interface Told {
@@ -95,6 +95,15 @@ function regionOf(film: Film, view: View, run: Run | null): { x: number, y: numb
   return right - left < 16 || bottom - top < 16 ? all : { x: left, y: top, width: right - left, height: bottom - top }
 }
 
+/** A frame on a picture, seen on whatever it lies. */
+export function drawFrame(context: CanvasRenderingContext2D, [left, top]: readonly [number, number], [right, bottom]: readonly [number, number]) {
+  for (const [width, colour] of [[4, 'rgba(255, 255, 255, 0.85)'], [2, '#d2461e']] as const) {
+    context.lineWidth = width
+    context.strokeStyle = colour
+    context.strokeRect(left, top, right - left, bottom - top)
+  }
+}
+
 /** How many across so that `count` cells of `aspect` (wide by high) fill a sheet best. */
 export function acrossOf(count: number, aspect: number): number {
   let [best, most] = [1, 0]
@@ -119,7 +128,7 @@ export class Looker {
     return look
   }
 
-  private async draw(bench: Bench, { times, view, size, tries }: Asked) {
+  private async draw(bench: Bench, { times, view, size, tries, framed }: Asked) {
     const { film, run } = await this.ready(bench)
     // While another look or check went on, another may have been opened.
     if (tries?.some(({ id }) => id !== film.id)) throw new Error('film-changed')
@@ -176,6 +185,10 @@ export class Looker {
           part.drawImage(sheet, x, y, width, height, 0, 0, width, height)
           run.sign(part, film, time, true)
           context.drawImage(part.canvas, x, y)
+        }
+        if (framed) {
+          const put = (px: number, py: number): [number, number] => [x + (px - region.x) * width / region.width, y + (py - region.y) * height / region.height]
+          drawFrame(context, put(framed.x, framed.y), put(framed.x + framed.width, framed.y + framed.height))
         }
         const told = toldOf(film, bench.sounds, time)
         moments.push(told)

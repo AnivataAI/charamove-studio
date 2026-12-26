@@ -6,6 +6,7 @@ import type { Left } from './left'
 import { readDraft } from './left.ts'
 import { forgetPaintings, PAINTED } from './paintings.ts'
 import { forgetPortraits } from './portraits.ts'
+import { forgetRemarks, ofFigure } from './remarks.ts'
 
 /**
  * Where an unsaved draft of a figure is kept on this computer, by the package it is made on. One of the site's
@@ -40,10 +41,11 @@ export function namedInDrafts(figure: Figure): { own: string[], others: string[]
   return { own: namedIn(own), others: namedIn(others) }
 }
 
-/** Forgets what was left unsaved on `figure`, whichever package it was made on, and what was drawn for it. */
+/** Forgets what was left unsaved on `figure`, whichever package it was made on, what was drawn for it, and what was marked on it. */
 export function forgetDrafts(figure: Figure): void {
   for (const key of Object.keys(localStorage)) if (key.startsWith(draftKey(figure, ''))) localStorage.removeItem(key)
   forgetPaintings(figure.key)
+  forgetRemarks(ofFigure(figure.key))
 }
 
 /** Keeps `draft` (null: nothing is unsaved any more; for a figure of the site's, with what it was made on); false when it cannot be kept, even after the portraits make room. */

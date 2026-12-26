@@ -12,7 +12,7 @@ type Line = [string, Exclude<Command, 'nudge'>, Exclude<Command, 'nudge'>?] | [s
 const left = (): [string, Line[]][] => [
   [copy.keysFile, [[copy.openTip, 'open'], [copy.save, 'save'], [copy.exportShort, 'export']]],
   [copy.keysChange, [[copy.undo, 'undo'], [copy.redo, 'redo'], [copy.keyTry, 'try'], [copy.keyRemove, 'remove']]],
-  [copy.keysView, [[copy.keyZoom, 'farther', 'closer'], [copy.zoomWhole, 'whole'], [copy.keyZoomHere, [mac ? '⌘' : 'Ctrl', copy.scroll]], [copy.keyPan, [copy.scroll]]]],
+  [copy.keysView, [[copy.keyZoom, 'farther', 'closer'], [copy.zoomWhole, 'whole'], [copy.keyZoomHere, [mac ? '⌘' : 'Ctrl', copy.scroll]], [copy.keyPan, [copy.scroll]], [copy.remarks, 'remark']]],
   [copy.keysPanels, [[copy.foldLeft, 'left'], [copy.foldRight, 'right'], [copy.keyBoth, 'both'], [copy.settings, 'settings']]],
 ]
 const right = (): [string, Line[]][] => [
@@ -27,7 +27,7 @@ const right = (): [string, Line[]][] => [
 const animatings = (): [string, Line[]][][] => [
   [
     [copy.keysFile, [[copy.exportShort, 'export']]],
-    [copy.keysChange, [[copy.undo, 'undo'], [copy.redo, 'redo'], [words.remove, 'remove'], [words.split, 'split'], [copy.keyLeave, 'leave']]],
+    [copy.keysChange, [[copy.undo, 'undo'], [copy.redo, 'redo'], [words.remove, 'remove'], [words.split, 'split'], [copy.remarks, 'remark'], [copy.keyLeave, 'leave']]],
   ],
   [
     [words.timeline, [[`${words.play} / ${words.pause}`, 'play'], [words.keyStep, ['←', '→']], [words.keyStepFar, [mac ? '⇧' : 'Shift', '←', '→']], [words.zoomIn, [mac ? '⌘' : 'Ctrl', copy.scroll]]]],

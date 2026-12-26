@@ -3,6 +3,7 @@
 
 import type { Draft, PieceRow } from './edits'
 import type { Figure, StudioHost } from './host'
+import type { ReactNode } from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { Link, Tip } from './controls'
 import { copy, language } from './copy'
@@ -21,7 +22,7 @@ export type Side = string | 'draft'
 /** What is said of a version when it changed nothing that can be told, or cannot be read. */
 const NOTHING = ''
 
-export function VersionList({ host, figure, base, rows, saved, draft, dirty, busy, open, onOpen, onUse, onCompare }: {
+export function VersionList({ host, figure, base, rows, saved, draft, dirty, busy, open, onOpen, onUse, onCompare, beside }: {
   host: StudioHost
   figure: Figure
   /** The package the figure open is changed on, and its pieces as they are called there. */
@@ -35,6 +36,8 @@ export function VersionList({ host, figure, base, rows, saved, draft, dirty, bus
   onOpen: (open: boolean) => void
   onUse: (id: string) => void
   onCompare: (a: Side, b: Side) => void
+  /** Beside its button, in the same bar. */
+  beside?: ReactNode
 }) {
   const box = useRef<HTMLDivElement>(null)
   const opener = useRef<HTMLButtonElement>(null)
@@ -111,6 +114,7 @@ export function VersionList({ host, figure, base, rows, saved, draft, dirty, bus
           <em>{copy.history}</em>
           <Tip text={copy.historyTip} at="above" />
         </button>
+        {beside}
       </div>
     </div>
   )

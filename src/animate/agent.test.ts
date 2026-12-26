@@ -1,6 +1,7 @@
 import type { AgentAnswer, AgentCall, AgentsPresent, StudioHost } from '../host.ts'
 import type { Schema } from './schema.ts'
 import assert from 'node:assert/strict'
+import { addRemark, changeRemark, ofFilm, openRemarks } from '../remarks.ts'
 import { test } from 'node:test'
 import tools from '../../src-tauri/src/tools.json' with { type: 'json' }
 import { Agent } from './agent.ts'
@@ -534,4 +535,39 @@ test('a character of LivLiv’s goes in a film, and is told of with its terms an
   const { figure } = (await did('get_project')).project
   assert.deepEqual(figure.does_not_do, bench.film!.segments.map(({ id }) => id))
   assert.match(figure.does_not_do_how, /^1 segments? /)
+})
+
+test('it is told of the places the user marked, and says when one is done', async () => {
+  const { bench, did, failed } = await studio()
+  let { rev } = await did('open_project', { new: 'a' })
+  assert.equal((await did('get_project')).remarks, undefined)
+  ;({ rev } = await did('edit_timeline', { base_rev: rev, label: 'x', steps: [{ do: 'add', segment: { ...nod, start: 1 } }] }))
+  const about = ofFilm(bench.film!.id)
+  const area = { x: 0.5, y: 0.25, w: 0.1, h: 0.5 }
+  addRemark(about, { words: 'less', area, at: 1.1 })
+  addRemark(about, { words: 'larger', area, at: 9 })
+  const { width, height } = bench.film!.frame
+  const { remarks } = await did('get_project')
+  assert.deepEqual(remarks[0], { id: 1, words: 'less', x: width / 2, y: height / 4, width: width / 10, height: height / 2, at: 1.1, on_then: [bench.film!.segments[0].id] })
+  assert.deepEqual(remarks[1].on_then, [])
+  const { id: of } = bench.film!
+  assert.deepEqual((await did('finish_remark', { of, remark: 1, said: ' Nods less. ' })).left, [2])
+  assert.deepEqual((await did('get_project')).remarks.map(({ id }: { id: number }) => id), [2])
+  // The user is not content with it.
+  changeRemark(about, 1, { done: undefined })
+  assert.equal((await did('get_project')).remarks[0].asked_again.said, 'Nods less.')
+  assert.equal((await failed('finish_remark', { of, remark: 7, said: 'x' })).code, 'not_found')
+  assert.equal((await failed('finish_remark', { of: 'none', remark: 1, said: 'x' })).code, 'not_found')
+  // Changed by the user since it was read: what was done is not what is asked now. Read again, it can be done.
+  changeRemark(about, 2, { words: 'smaller' })
+  assert.equal((await failed('finish_remark', { of, remark: 2, said: 'x' })).code, 'changed_meanwhile')
+  assert.equal(openRemarks(about).length, 2)
+  assert.equal((await failed('look', { remark: 7 })).code, 'not_found')
+  assert.equal((await failed('look', { remark: 1, at: [2] })).code, 'bad_value')
+  // Another film is opened, with one of its own of that number: the one that was done is marked.
+  await did('open_project', { new: 'b' })
+  const other = ofFilm(bench.film!.id)
+  addRemark(other, { words: 'another', area, at: 0 })
+  assert.deepEqual((await did('finish_remark', { of, remark: 2, said: 'x' })).left, [1])
+  assert.equal(openRemarks(other).length, 1)
 })
