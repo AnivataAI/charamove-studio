@@ -179,6 +179,25 @@ export class Reel {
 /** A film looked at as it is, without anyone in it. */
 const alone = ({ frame }: Film): Around => ({ run: null, high: frame.height })
 
+/** The longest side (px) a picture is looked at with to mask by it. */
+const MASKED = 2048
+const masks = new WeakMap<ImageBitmap, OffscreenCanvas>()
+/** `picture` as what is seen through it: all where it is white, nothing where it is black or see-through. */
+function maskOf(picture: ImageBitmap): OffscreenCanvas {
+  let mask = masks.get(picture)
+  if (mask) return mask
+  const scale = Math.min(1, MASKED / Math.max(picture.width, picture.height))
+  mask = new OffscreenCanvas(Math.max(1, Math.round(picture.width * scale)), Math.max(1, Math.round(picture.height * scale)))
+  const context = mask.getContext('2d', { willReadFrequently: true })!
+  context.drawImage(picture, 0, 0, mask.width, mask.height)
+  const pixels = context.getImageData(0, 0, mask.width, mask.height)
+  const { data } = pixels
+  for (let at = 0; at < data.length; at += 4) data[at + 3] *= (0.2126 * data[at] + 0.7152 * data[at + 1] + 0.0722 * data[at + 2]) / 255
+  context.putImageData(pixels, 0, 0)
+  masks.set(picture, mask)
+  return mask
+}
+
 export type Pictures = ReadonlyMap<string, ImageBitmap>
 export type Videos = ReadonlyMap<string, Moving>
 
@@ -194,6 +213,12 @@ export class Backdrops {
     const picture = this.pictures.get(segment.media!)
     if (picture) return { width: picture.width, height: picture.height, draw: (context, x, y, width, height) => context.drawImage(picture, x, y, width, height) }
     return this.reels.get(segment.id)?.reel.shown ?? null
+  }
+
+  /** The film's picture `media` as a mask, once it is there. */
+  mask(media: string): OffscreenCanvas | null {
+    const picture = this.pictures.get(media)
+    return picture ? maskOf(picture) : null
   }
 
   /** Whether a scene shows what is said at `time` itself: the captions stay away. */

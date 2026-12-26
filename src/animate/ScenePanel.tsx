@@ -9,6 +9,7 @@ import type { ReadyScene } from '../scenes/ready'
 import type { Trouble } from '../scenes/scenes'
 import type { Kept } from './keptScenes'
 import type { Group, KeptScene } from '../scenes/kept'
+import type { ReactNode } from 'react'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Button, Field, IconButton, Link, Segments, Select, Track } from '../controls'
@@ -238,8 +239,8 @@ function useTrouble(bench: Bench, scene: Scene, segment: Segment) {
   } }
 }
 
-/** Where the scene on `segment` stands and what it is written as. */
-export function SceneCode({ bench, film, segment, act }: { bench: Bench, film: Film, segment: Segment, act: Act }) {
+/** Where the scene on `segment` stands and what it is written as; between them how it lies there. */
+export function SceneCode({ bench, film, segment, act, children }: { bench: Bench, film: Film, segment: Segment, act: Act, children?: ReactNode }) {
   const scene = film.scenes![segment.scene!]
   const [shown, setShown] = useState(false)
   const [text, setText] = useState(scene.code)
@@ -271,6 +272,7 @@ export function SceneCode({ bench, film, segment, act }: { bench: Bench, film: F
   return (
     <>
       {(segment.row !== 'front' || !drawsNothing(scene.code)) && <Field name={words.scenePlace} inline><Segments name={words.scenePlace} value={segment.row as 'backdrop' | 'front'} choices={(['backdrop', 'front'] as const).map(row => ({ value: row, name: words.rows[row] }))} onPick={row => { if (row !== segment.row) act(sceneTo(bench.film!, segment, row), 'change') }} /></Field>}
+      {children}
       <Field name={words.sceneCode} aside={<span className="links"><Link expanded={shown} onClick={() => setShown(!shown)}>{shown ? copy.close : words.sceneShow}</Link></span>}>
         {shown && (
           <>

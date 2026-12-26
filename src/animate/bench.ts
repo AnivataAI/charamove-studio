@@ -36,7 +36,7 @@ import { exportMouths } from './exportMouths.ts'
 import { lineAt, linesFile, writtenLines } from './lines.ts'
 import { loops, once } from './loop.ts'
 import { frameOf, likeThat, readyAction, seenAs, WHOLE } from './readyActions.ts'
-import { endOf, LONGEST, newFilm, readFilm, SHORTEST, withLook, wrongAction, newId } from './document.ts'
+import { endOf, LONGEST, mediaOf, newFilm, readFilm, SHORTEST, withLook, wrongAction, newId } from './document.ts'
 import { FigureRun } from './figureRun.ts'
 import { FilmStore } from './filmStore.ts'
 import { draft } from './draft.ts'
@@ -48,6 +48,7 @@ import { RECORDED_RATE } from './recording.ts'
 import { captionsAmong, captionsOf } from './captions.ts'
 import { mouthByTimes } from './mouth.ts'
 import { pulseOf, withMusic, type BeatFix } from './pulse.ts'
+import { layerOver } from './layers.ts'
 import { roomFor } from './room.ts'
 import { actionAt } from './adding.ts'
 import { Backdrops } from './backdrops.ts'
@@ -605,7 +606,7 @@ export class Bench {
     const { store } = this.state
     if (!store) return
     const { film } = store
-    await Promise.all([...new Set([...film.segments.flatMap(({ media }) => media ?? []), ...this.inScenes])].map(id => {
+    await Promise.all([...new Set([...film.segments.flatMap(mediaOf), ...this.inScenes])].map(id => {
       const media = film.media[id]
       if (!media || this.sounds.has(id) || this.pictures.has(id) || this.videos.has(id) || this.state.missing.includes(id)) return
       const key = `${store.opening} ${id}`
@@ -832,10 +833,7 @@ export class Bench {
       const now = Math.max(0, Math.min(at ?? this.time, film.seconds - 0.1))
       const after = film.segments.filter(({ row, start }) => row === 'backdrop' && start > now + 0.05).map(({ start }) => start)
       const until = Math.min(film.seconds, ...after)
-      // One there now ends where this begins.
-      for (const each of film.segments) if (each.row === 'backdrop' && each.start < now - 0.05 && endOf(each) > now) steps.push({ do: 'change', id: each.id, set: { duration: now - each.start } })
-      for (const each of film.segments) if (each.row === 'backdrop' && Math.abs(each.start - now) <= 0.05) steps.push({ do: 'remove', id: each.id })
-      steps.push({ do: 'add', segment: { row: 'backdrop', kind: kept.kind, start: now, duration: until - now, media: id } })
+      steps.push({ do: 'add', segment: { row: 'backdrop', kind: kept.kind, start: now, duration: until - now, media: id, ...layerOver(film, 'backdrop', now, until) } })
     } else {
       // Each has a voice of their own.
       const whose = role === 'voice' ? who : undefined
@@ -1199,7 +1197,7 @@ export class Bench {
     try {
       this.pause()
       await Promise.all([this.loaded(), this.loadMedia()])
-      if (film.segments.some(({ media }) => media !== undefined && this.state.missing.includes(media))) throw new Error('media-lost')
+      if (film.segments.some(segment => mediaOf(segment).some(id => this.state.missing.includes(id)))) throw new Error('media-lost')
       const { her } = this.state
       if (film.figure && her?.package === film.figure.package) run = await her.make(film.stand.size * film.frame.height)
       else if (film.figure) throw new Error('figure-not-ready')

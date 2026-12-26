@@ -1,16 +1,16 @@
-// Making room on the rows where only one thing can be at a time: the mouth, what was recorded, what
-// stands behind her and each kind of sound. What comes over a neighbour cuts it short; what it covers whole goes.
+// Making room on the rows where only one thing can be at a time: the mouth, what was recorded, each kind of sound, and,
+// where it is asked for, what stands behind her. What comes over a neighbour cuts it short; what it covers whole goes.
 
 import type { Step } from './commands.ts'
 import type { Film, Segment } from './document.ts'
 import { wholeFilm } from './cast.ts'
 import { endOf, intoAfter, laneOf, newId, SHORTEST } from './document.ts'
 
-/** What must become of the others for `segment` to stand where it does; a new one is named as none of `taken` is. */
-export function roomFor(film: Pick<Film, 'segments' | 'media'>, segment: Segment, taken: Iterable<string> = []): Step[] {
+/** What must become of the others for `segment` to stand where it does; a new one is named as none of `taken` is. `asked`: backdrops of its layer make room too. */
+export function roomFor(film: Pick<Film, 'segments' | 'media'>, segment: Segment, taken: Iterable<string> = [], asked = false): Step[] {
   if (segment.row === 'her' && segment.part !== 'performance') return []
-  // Those before everyone lie over each other.
-  if (segment.row === 'front') return []
+  // Those before everyone lie over each other, and those behind them.
+  if (segment.row === 'front' || (segment.row === 'backdrop' && !asked)) return []
   const lane = laneOf(segment)
   const steps: Step[] = []
   const least = STANDS[segment.row] === undefined ? HAIR : TOUCH

@@ -4,6 +4,7 @@
 import type { FigureLight, ResolvedFigureLight } from '@myriad-you/figure-player'
 import type { Film, Segment } from '../animate/document.ts'
 import { endOf } from '../animate/document.ts'
+import { behindAt, frontAt } from '../animate/sides.ts'
 import { Told, toldAt } from './told.ts'
 
 /** What is told each time: how strong, how dark the far side, how much on her outline and over all of her, how much of the outline goes all round her; which way it comes from; its colour and that of the shade. */
@@ -29,7 +30,6 @@ export function mostOf({ told }: Lit): { strength: number, shade: number, rim: n
   return { strength, shade, rim, tint }
 }
 
-const on = (segment: Segment, time: number) => time >= segment.start && time < endOf(segment)
 /** How much of `segment` there is at `time`, while it comes or goes. */
 const shareOf = (segment: Segment, time: number) => share(Math.min(segment.fadeIn ? (time - segment.start) / segment.fadeIn : 1, segment.fadeOut ? (endOf(segment) - time) / segment.fadeOut : 1))
 
@@ -41,26 +41,28 @@ function over(under: number[] | null, above: number[] | null, much: number): num
   return a.map((value, index) => (index < WAY - 1 ? (under ? value : 0) * (1 - much) + (above ? b[index] : 0) * much : value + (b[index] - value) * much))
 }
 
+/** And so much of a backdrop's. */
+const SOME = 0.05
 /** So much of a light before her has all its say; with less, what is under it is seen through it: one that dies away does not leave her dark. */
 const PLAIN = 0.5
 
 /** How the scenes of `film` light her at `time`; null where none does. */
 export function lightAt(film: Pick<Film, 'scenes' | 'segments'>, time: number): FigureLight | null {
   if (!lights.any) return null
-  const now = film.segments.filter(segment => (segment.row === 'backdrop' || segment.row === 'front') && on(segment, time)).sort((a, b) => a.start - b.start)
   let light: number[] | null = null
-  for (const row of ['backdrop', 'front'] as const) {
-    for (const segment of now) {
-      if (segment.row !== row) continue
-      const lit = lights.of(film, segment)
-      const told = lit ? toldAt(lit.told, LIT, time - segment.start) : null
-      // A backdrop that lights nothing hides one that does; what is before her leaves it.
-      if (row === 'backdrop') light = over(light, told, shareOf(segment, time))
-      else if (told) light = over(light, told, shareOf(segment, time) * Math.min(1, Math.max(...told.slice(0, WAY - 1)) / PLAIN))
-    }
+  for (const segment of [...behindAt(film, time), ...frontAt(film, time)]) {
+    const lit = lights.of(film, segment)
+    const told = lit ? toldAt(lit.told, LIT, time - segment.start) : null
+    const much = shareOf(segment, time) * (segment.opacity ?? 1)
+    // What lights nothing leaves the light of what is under it, but a picture hides it.
+    if (hides(segment)) light = over(light, null, much)
+    else if (told) light = over(light, told, much * Math.min(1, Math.max(...told.slice(0, WAY - 1)) / (segment.row === 'front' ? PLAIN : SOME)))
   }
   return light && made(light)
 }
+
+/** Whether `segment` is a picture, or a video, over what lights her. */
+const hides = ({ row, kind, blend, mask }: Segment) => row === 'backdrop' && kind !== 'code' && !blend && !mask
 
 const marks = new WeakMap<Lit, string>()
 /** The same for all that tell the same. */
@@ -89,11 +91,11 @@ export function lightingOf(film: Pick<Film, 'scenes' | 'segments'>): Lighting {
   for (const segment of film.segments) {
     if (segment.row !== 'backdrop' && segment.row !== 'front') continue
     const lit = lights.of(film, segment)
-    // Of two that begin at once, the later in the film is on top.
-    const place = `${segment.row} ${segment.start}`
+    // Of two of a layer that begin at once, the later in the film is on top.
+    const place = `${segment.row} ${segment.layer ?? 0} ${segment.start}`
     const nth = begun.get(place) ?? 0
     begun.set(place, nth + 1)
-    if (lit || segment.row === 'backdrop') all.set(JSON.stringify([place, nth, segment.duration, segment.fadeIn, segment.fadeOut, lit && markOf(lit)]), { from: segment.start, to: endOf(segment), lit: !!lit })
+    if (lit || hides(segment)) all.set(JSON.stringify([place, nth, segment.duration, segment.fadeIn, segment.fadeOut, segment.opacity, lit && markOf(lit)]), { from: segment.start, to: endOf(segment), lit: !!lit })
   }
   known.set(film, { turns: lights.turns, all })
   return all

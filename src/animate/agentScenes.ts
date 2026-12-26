@@ -11,6 +11,7 @@ import type { SceneParam } from '../scenes/params.ts'
 import { done, touchedBetween } from './commands.ts'
 import { endOf, MOST_CODE, newId } from './document.ts'
 import { NotDone } from './notDone.ts'
+import { layerOver } from './layers.ts'
 import { roomFor } from './room.ts'
 import { wrongValue } from '../scenes/params.ts'
 import { mostOf } from '../scenes/lights.ts'
@@ -23,7 +24,7 @@ import type { Kept } from './keptScenes.ts'
 import { cutUnder, worksOn } from './sides.ts'
 
 /** Where a scene stands, as an AI asks for it. */
-export interface Place { row?: 'backdrop' | 'front', start?: number, duration?: number, into?: number, fadeIn?: number, fadeOut?: number }
+export interface Place { row?: 'backdrop' | 'front', start?: number, duration?: number, into?: number, fadeIn?: number, fadeOut?: number, layer?: number, opacity?: number, blend?: Segment['blend'], mask?: string }
 type Values = Record<string, number | string | boolean | null>
 export interface Writing { scene?: string, from?: string, keep?: boolean, name?: string, code?: string, edits?: { old: string, new: string, all?: boolean }[], place?: Place, values?: Values, look?: number[], label?: string }
 /** `fresh`: there was no such scene in the film when it was begun. */
@@ -92,8 +93,8 @@ export class AgentScenes {
       const steps: Step[] = [{ do: 'scene', id, scene: next }]
       if (place) {
         const { row = inFront(next.code) === null ? 'backdrop' : 'front', start = 0, duration = Math.max(0.1, film.seconds - start), ...more } = place
-        const segment = { ...more, id: added(film)!, row, kind: 'code', start, duration, scene: id, locked: true, ...(values ? { values: Object.fromEntries(Object.entries(values).filter(([, value]) => value !== null)) as Segment['values'] } : {}) }
-        steps.push({ do: 'add', segment }, ...roomFor(film, { ...segment, amount: 1, source: 'agent' }))
+        const segment = { ...(row === 'front' ? layerOver(film, row, start, start + duration) : {}), ...more, id: added(film)!, row, kind: 'code', start, duration, scene: id, locked: true, ...(values ? { values: Object.fromEntries(Object.entries(values).filter(([, value]) => value !== null)) as Segment['values'] } : {}) }
+        steps.push({ do: 'add', segment }, ...roomFor(film, { ...segment, amount: 1, source: 'agent' }, [], true))
       } else if (values) steps.push(...on.map((segment): Step => ({ do: 'change', id: segment.id, set: { values: values as Segment['values'] } })))
       return steps
     }

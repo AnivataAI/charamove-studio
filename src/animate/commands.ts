@@ -9,7 +9,7 @@ import { halvesOf } from './camera.ts'
 import { alongIn, everyone, idOf, moved, otherOf, whoOf } from './cast.ts'
 import { parted } from './captions.ts'
 import { passing } from './entrances.ts'
-import { CAST_SINCE, endOf, figureSince, FRAME_RATES, intoAfter, LETTERING_SINCE, LINES_SINCE, LONGEST, MOST_CAST, MOST_SCENES, MOST_SEGMENTS, mostOf, newId, sceneSince, SHORTEST, usualCaptions, usualLettering, versionFor, wrongAction, wrongCaptions, wrongLettering, wrongScene, wrongWith, wrongStand } from './document.ts'
+import { CAST_SINCE, endOf, figureSince, FRAME_RATES, intoAfter, isByFigures, isLaid, LETTERING_SINCE, LINES_SINCE, LONGEST, MOST_CAST, MOST_SCENES, MOST_SEGMENTS, mediaOf, mostOf, newId, sceneSince, SHORTEST, usualCaptions, usualLettering, versionFor, wrongAction, wrongCaptions, wrongLettering, wrongScene, wrongWith, wrongStand } from './document.ts'
 import { mendable, mended } from './pulse.ts'
 import { wrongRecording } from './recording.ts'
 
@@ -61,6 +61,13 @@ function tidied(segment: Segment): Segment {
   if (next.peak !== undefined && next.peak > next.duration) next.peak = next.duration
   // A light, and the wind, come and go by themselves: there is nothing to say of how.
   if (next.part === 'light') for (const name of ['fadeIn', 'fadeOut', 'ease'] as const) delete next[name]
+  // As usual is not said.
+  if (isLaid(next.row)) {
+    if (next.layer === 0) delete next.layer
+    if (next.opacity === 1) delete next.opacity
+    if (String(next.blend) === 'normal') delete next.blend
+    if (next.mask === 'none') delete next.mask
+  }
   // Coming or going some way takes a while: as long as is usual, where it is not said.
   if (next.row === 'show') {
     if (next.enter && next.fadeIn === undefined) Object.assign(next, passing(next.enter, false))
@@ -139,7 +146,9 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       // An ease that is picked takes the place of a curve.
       // Of what is set of a scene only that is changed which is given; another scene knows none of it.
       const values = step.set.values || (step.set.scene !== undefined && step.set.scene !== segment.scene) ? { values: valuesWith(step.set.scene === undefined || step.set.scene === segment.scene ? segment.values : undefined, step.set.values) } : {}
-      const changed = tidied({ ...segment, ...(only ? {} : lineOf(segment)), ...(step.set.ease ? { curve: undefined } : {}), ...step.set, ...values, ...(step.set.kind !== undefined && step.set.amount === undefined ? { amount: Math.min(segment.amount, mostOf(step.set.kind)) } : {}), id: segment.id, source: only || step.beside ? segment.source : by, ...(only || step.beside || step.set.locked !== undefined ? {} : { locked: true }) })
+      // What stands behind the figures is not masked by them.
+      const behind = step.set.row === 'backdrop' && isByFigures(segment.mask) ? { mask: undefined } : {}
+      const changed = tidied({ ...segment, ...behind, ...(only ? {} : lineOf(segment)), ...(step.set.ease ? { curve: undefined } : {}), ...step.set, ...values, ...(step.set.kind !== undefined && step.set.amount === undefined ? { amount: Math.min(segment.amount, mostOf(step.set.kind)) } : {}), id: segment.id, source: only || step.beside ? segment.source : by, ...(only || step.beside || step.set.locked !== undefined ? {} : { locked: true }) })
       const wrong = wrongWith(changed, next)
       if (wrong) throw new Refused(at, wrong)
       segments[index] = changed
@@ -235,7 +244,7 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       if (Object.keys(set).length > 0) next = { ...next, others: next.others!.map(other => (other.id === who ? { ...other, ...rest, ...(figure ? { figure } : {}), ...(words === undefined ? {} : { words: words ?? undefined }) } : other)) }
       if (by !== undefined && next.others) next = { ...next, order: moved(next, who, by) }
     } else if (step.do === 'media') {
-      if (step.media === null && segments.some(segment => segment?.media === step.id)) throw new Refused(at, `${step.id} is still on the timeline`)
+      if (step.media === null && segments.some(segment => segment && mediaOf(segment).includes(step.id))) throw new Refused(at, `${step.id} is still on the timeline`)
       const { [step.id]: _, ...others } = next.media
       next = { ...next, media: step.media ? { ...others, [step.id]: step.media } : others }
     } else if (step.do === 'recording') {

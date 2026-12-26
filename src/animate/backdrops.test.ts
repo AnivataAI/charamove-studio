@@ -184,7 +184,7 @@ test('split, or cut short by another, a video goes on as it did', () => {
   const split = done(on, [{ do: 'split', id: 'v', at: 4.2 }], 'hand').segments
   assert.deepEqual(split.map(({ start, duration, into }) => [start, Math.round(duration * 1000) / 1000, into]), [[0, 4.2, 0.5], [4.2, 5.8, 0.7]])
   const over = { ...on.segments[0], id: 'w', duration: 6 }
-  assert.deepEqual(roomFor({ media: on.media, segments: [on.segments[0]] }, { ...over, start: 0 })[0], { do: 'change', id: 'v', set: { start: 6, duration: 4, into: 0.5, locked: false } })
+  assert.deepEqual(roomFor({ media: on.media, segments: [on.segments[0]] }, { ...over, start: 0 }, [], true)[0], { do: 'change', id: 'v', set: { start: 6, duration: 4, into: 0.5, locked: false } })
   // A picture has nothing to go on from.
   const picture = film(behind({ kind: 'picture', media: 'm2' }))
   assert.ok(done(picture, [{ do: 'split', id: 'v', at: 4 }], 'hand').segments.every(({ into }) => into === undefined))

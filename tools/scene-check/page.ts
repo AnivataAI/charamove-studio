@@ -1,6 +1,10 @@
 // Checks the rooms that scenes run in, in a real browser: what they cannot reach, that what never ends is ended, where a
 // mistake is, that a moment is always the same, and how fast it goes. Run by run.mjs.
 
+import type { Film, Segment } from '../../src/animate/document.ts'
+import { Backdrops } from '../../src/animate/backdrops.ts'
+import { compose, type Shown } from '../../src/animate/compose.ts'
+import { newFilm } from '../../src/animate/document.ts'
 import { mostOf } from '../../src/scenes/lights.ts'
 import { readyScene, READY_SCENES } from '../../src/scenes/ready.ts'
 import { Room, SceneSlow, SceneWrong, type Pictures, type Placed } from '../../src/scenes/room.ts'
@@ -234,6 +238,63 @@ const parts: Record<string, () => Promise<void>> = {
     }
     await check('they are let go of', lost === null, { many, lost: String(lost) })
     room.close()
+  },
+  /** How what is drawn lies over what is under it: how much there is of it, how the colours go together, and where it is seen. */
+  async layers() {
+    const filled = async (across: number, down: number, ...parts: [colour: string, x: number, width: number][]) => {
+      const context = new OffscreenCanvas(across, down).getContext('2d')!
+      for (const [colour, x, width] of parts) { context.fillStyle = colour; context.fillRect(x * across, 0, width * across, down) }
+      return createImageBitmap(context.canvas)
+    }
+    // Seen at the left where it is white, by half in the middle, and not where it is black or see-through.
+    const pictures = new Map([['under', await filled(64, 36, ['rgb(100 50 200)', 0, 1])], ['over', await filled(64, 36, ['rgb(200 100 50)', 0, 1])], ['mask', await filled(64, 36, ['#fff', 0, 0.25], ['#808080', 0.25, 0.25], ['#000', 0.5, 0.25])]])
+    const backdrops = new Backdrops(pictures, new Map(), () => {})
+    // She fills the middle: green, from a fourth of the height on.
+    const canvas = Object.assign(document.createElement('canvas'), { width: 100, height: 100 })
+    const context = canvas.getContext('2d')!
+    context.fillStyle = 'rgb(0 200 0)'
+    context.fillRect(0, 0, 100, 100)
+    const run = { canvas, size: { width: 100, height: 100 }, face: null, leans: {} } as unknown as Shown
+    const base = newFilm('f', '')
+    const film = (more: Partial<Segment>) => ({ ...base, seconds: 10, figure: { key: 'k', package: 'p', name: 'n' }, frame: { ...base.frame, width: 1920, height: 1080 }, stand: { x: 0.5, y: 1, size: 0.75 }, media: {}, segments: [{ id: 'a', row: 'backdrop', kind: 'picture', media: 'under', start: 0, duration: 10 }, { id: 'b', row: 'front', kind: 'picture', media: 'over', start: 0, duration: 10, ...more }] }) as unknown as Film
+    const drawn = (more: Partial<Segment>, across = 640, time = 5) => {
+      const page = new OffscreenCanvas(across, across * 9 / 16).getContext('2d', { willReadFrequently: true })!
+      compose(page, film(more), time, run, backdrops)
+      return (x: number, y: number) => [...page.getImageData(Math.round(x * across), Math.round(y * across * 9 / 16), 1, 1).data.slice(0, 3)]
+    }
+    const near = (one: number[], other: number[], by = 2) => one.every((value, at) => Math.abs(value - other[at]) <= by)
+    const [under, over, her] = [[100, 50, 200], [200, 100, 50], [0, 200, 0]]
+    const [aside, on] = [[0.05, 0.5], [0.5, 0.6]] as const
+    for (const [name, more, beside, onHer] of [
+      ['over all', {}, over, over],
+      ['behind them', { row: 'backdrop' }, over, her],
+      ['by half', { opacity: 0.5 }, [150, 75, 125], [100, 150, 25]],
+      ['none of it', { opacity: 0 }, under, her],
+      ['overlay', { blend: 'overlay' }, [157, 39, 167], [0, 188, 0]],
+      ['soft-light', { blend: 'soft-light' }, [134, 41, 174], null],
+      ['screen', { blend: 'screen' }, [222, 130, 211], [200, 222, 50]],
+      ['add', { blend: 'add' }, [255, 150, 250], [200, 255, 50]],
+      ['multiply', { blend: 'multiply' }, [78, 20, 39], [0, 78, 0]],
+      ['on them alone', { mask: 'figures' }, under, over],
+      ['around them', { mask: 'around' }, over, her],
+      ['on them alone, by half and multiplied', { mask: 'figures', opacity: 0.5, blend: 'multiply' }, under, [0, 139, 0]],
+    ] as [string, Partial<Segment>, number[], number[] | null][]) {
+      const at = drawn(more)
+      await check(`a layer ${name}`, near(at(...aside), beside) && (!onHer || near(at(...on), onHer)), [at(...aside), at(...on)])
+    }
+    const masked = drawn({ mask: 'mask' })
+    await check('a layer where a picture is light', near(masked(0.05, 0.1), over) && near(masked(0.3, 0.1), [150, 75, 125], 3) && near(masked(0.6, 0.1), under) && near(masked(0.95, 0.1), under), [masked(0.05, 0.1), masked(0.3, 0.1), masked(0.6, 0.1), masked(0.95, 0.1)])
+    const coming = drawn({ mask: 'around', opacity: 0.5, fadeIn: 2 }, 640, 1)
+    await check('a layer that comes, by as much as there is of it', near(coming(...aside), [125, 63, 163]) && near(coming(...on), her), [coming(...aside), coming(...on)])
+    for (const [name, more] of [['plain', {}], ['blended', { blend: 'overlay' }], ['on them alone', { mask: 'figures' }], ['by a picture', { mask: 'mask' }]] as [string, Partial<Segment>][]) {
+      const page = new OffscreenCanvas(1920, 1080).getContext('2d')!
+      compose(page, film(more), 5, run, backdrops)
+      page.getImageData(0, 0, 1, 1)
+      const began = performance.now()
+      for (let index = 0; index < 100; index += 1) compose(page, film(more), index / 20, run, backdrops)
+      page.getImageData(0, 0, 1, 1)
+      await tell({ speed: `a layer ${name}, 1920 × 1080`, frames: Math.round(100 / (performance.now() - began) * 1000) })
+    }
   },
   async reach() {
     const frame = new Room()

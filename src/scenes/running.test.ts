@@ -57,12 +57,15 @@ Object.assign(globalThis, {
   },
 })
 const { Scenes } = await import('./scenes.ts')
+const { roomFor } = await import('../animate/room.ts')
 const { AgentScenes } = await import('../animate/agentScenes.ts')
 
 const plain = { ...newFilm('f', ''), seconds: 20, figure: { key: 'k', package: 'p', name: 'n' } } as unknown as Film
 const put = (film: Film, name: string, row: 'backdrop' | 'front', time: number, passing = false) => {
   const { id, steps } = sceneIn(film, { name, code: `export function draw() { /* ${name} */ }` }, row, time, passing)
-  return { id, film: done(film, steps, 'hand') }
+  const over = done(film, steps, 'hand')
+  // Of backdrops one begins where the other ends.
+  return { id, film: done(over, roomFor(film, over.segments.find(each => each.id === id)!, [], true), 'hand') }
 }
 const kept = { sounds: new Map(), pictures: new Map<string, ImageBitmap>() }
 const run = { canvas: { width: 100, height: 200 }, size: { width: 100, height: 200 }, face: { x: 40, y: 10, width: 20, height: 20 }, leans: {} } as unknown as Around['run']

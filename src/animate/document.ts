@@ -42,9 +42,11 @@ export const CODE_SINCE = 15
 const RISE_SINCE = 15
 /** And that of one that works on the picture under it. */
 const EFFECTS_SINCE = 16
+/** And that of how what is drawn lies over what is under it. */
+const LAID_SINCE = 16
 export const sceneSince = ({ code }: Scene): number => (usesOf(code).length > 0 ? EFFECTS_SINCE : CODE_SINCE)
 /** The version that knows what is on `row`. */
-export const versionFor = ({ row, kind, amount, curve, who, stand, enter, leave }: { row: Row, kind?: string, amount?: number, curve?: Curve, who?: string, stand?: Film['stand'], enter?: Way, leave?: Way }): number => (kind === 'code' || row === 'front' ? CODE_SINCE : rises(kind) && amount! > 1 ? RISE_SINCE : enter || leave ? WAYS_SINCE : stand ? VISITS_SINCE : row === 'show' || who !== undefined ? CAST_SINCE : kind === 'recorded' ? RECORDED_SINCE : row === 'her' && kind === 'laugh' ? LAUGH_SINCE : curve ? CURVE_SINCE : kind === 'video' ? 4 : KNOWN_SINCE[row] ?? OLDEST)
+export const versionFor = ({ row, kind, amount, curve, who, stand, enter, leave, layer, opacity, blend, mask }: { row: Row, kind?: string, amount?: number, curve?: Curve, who?: string, stand?: Film['stand'], enter?: Way, leave?: Way, layer?: number, opacity?: number, blend?: Blend, mask?: string }): number => (layer !== undefined || opacity !== undefined || blend || mask ? LAID_SINCE : kind === 'code' || row === 'front' ? CODE_SINCE : rises(kind) && amount! > 1 ? RISE_SINCE : enter || leave ? WAYS_SINCE : stand ? VISITS_SINCE : row === 'show' || who !== undefined ? CAST_SINCE : kind === 'recorded' ? RECORDED_SINCE : row === 'her' && kind === 'laugh' ? LAUGH_SINCE : curve ? CURVE_SINCE : kind === 'video' ? 4 : KNOWN_SINCE[row] ?? OLDEST)
 
 /** The rows of the timeline, top to bottom; `show` is when a figure is seen, `front` what is before them all, under the words. */
 export const ROWS = ['camera', 'show', 'her', 'mouth', 'caption', 'front', 'backdrop', 'sound'] as const
@@ -81,6 +83,18 @@ export type Move = (typeof MOVES)[number]
 /** Where one comes in from, and goes off to: an edge of what is seen, or none, growing where they stand. */
 export const WAYS = ['left', 'right', 'below', 'above', 'pop'] as const
 export type Way = (typeof WAYS)[number]
+
+/** The rows of what is drawn in layers: behind everyone, and before them. */
+export const LAID = ['backdrop', 'front'] as const
+export const isLaid = (row: string): row is (typeof LAID)[number] => LAID.includes(row as never)
+/** How the colours of one go with those under it; laid over them as it is, when it is not said. */
+export const BLENDS = ['overlay', 'soft-light', 'screen', 'add', 'multiply'] as const
+export type Blend = (typeof BLENDS)[number]
+/** Where one before them is seen: on the figures alone, or everywhere but on them. */
+export const MASKS = ['figures', 'around'] as const
+export const isByFigures = (mask: string | undefined): mask is (typeof MASKS)[number] => MASKS.includes(mask as never)
+/** The highest layer there is. */
+export const MOST_LAYERS = 100
 
 export type Ease = 'soft' | 'crisp' | 'even'
 /** Two points a curve from 0, 0 to 1, 1 goes by, x1, y1, x2, y2 (a cubic Bézier): x is time, 0 to 1; y how much is there, −0.5 to 1.5. */
@@ -131,6 +145,13 @@ export interface Segment {
   scene?: string
   /** What is set of it, by the names it has for that; the others are as it says itself. */
   values?: SceneValues
+  /** On the rows backdrop and front: the higher lies over the lower, 0 when it is not said; of those alike, the one that begins later. */
+  layer?: number
+  /** How much of it there is, 0 to 1; all of it when it is not said. */
+  opacity?: number
+  blend?: Blend
+  /** Where it is seen: by the figures (MASKS), or where one of the film's pictures, called by its id, is light. */
+  mask?: string
   /** What was recorded, one of the film's; `into` is how far into it this begins. */
   recording?: string
   /** Of what was recorded: whose mouth it is where something is said. `own`: the one recorded; else the voice shapes it. */
@@ -405,17 +426,21 @@ const MOST_RISE = 2.4
 export const mostOf = (kind: string | undefined): number => (kind === 'recorded' ? 2 : rises(kind) ? MOST_RISE : 1)
 
 /** What keeps two segments apart: those of one lane pass into each other or are one after another. */
-export function laneOf({ who, ...what }: Pick<Segment, 'row' | 'part' | 'kind' | 'side' | 'who'>): string {
+export function laneOf({ who, ...what }: Pick<Segment, 'row' | 'part' | 'kind' | 'side' | 'who' | 'layer'>): string {
   // There is one row of shots, and one of captions, whoever they are of.
   return who === undefined || what.row === 'camera' || what.row === 'caption' ? laneIn(what) : `${who} ${laneIn(what)}`
 }
-function laneIn({ row, part, kind, side }: Pick<Segment, 'row' | 'part' | 'kind' | 'side'>): string {
+function laneIn({ row, part, kind, side, layer }: Pick<Segment, 'row' | 'part' | 'kind' | 'side' | 'layer'>): string {
   if (row === 'sound') return `sound ${kind}`
+  if (layer) return `${row} ${layer}`
   if (part === 'gesture') return `gesture ${side ?? 'both'}`
   // A blink goes over whatever face there is, the wind with whatever light.
   if (kind === 'blink' || kind === 'wind') return kind
   return part ?? row
 }
+
+/** What of the film's media `segment` needs to be seen or heard; the pictures a scene draws with it asks for itself. */
+export const mediaOf = ({ media, mask }: Pick<Segment, 'media' | 'mask'>): string[] => [...(media === undefined ? [] : [media]), ...(mask === undefined || isByFigures(mask) ? [] : [mask])]
 
 /** The most letters of a caption. */
 export const MOST_LETTERS = 500
@@ -459,6 +484,12 @@ export function wrongWith(segment: Segment, film: Pick<Film, 'media' | 'recordin
   if (segment.stand !== undefined && (segment.row !== 'show' || !isObject(segment.stand))) return 'stand is for the row show only: x, y and size'
   if (segment.stand !== undefined && wrongStand(segment.stand)) return wrongStand(segment.stand)
   for (const name of ['enter', 'leave'] as const) if (segment[name] !== undefined && !(segment.row === 'show' && WAYS.includes(segment[name]))) return `${name} is for the row show only: ${WAYS.join(', ')}`
+  for (const name of ['layer', 'opacity', 'blend', 'mask'] as const) if (segment[name] !== undefined && !isLaid(segment.row)) return `${name} is for the rows ${LAID.join(' and ')} only`
+  if (segment.layer !== undefined && !(Number.isInteger(segment.layer) && within(segment.layer, 0, MOST_LAYERS))) return `layer must be a whole number, 0 to ${MOST_LAYERS}`
+  if (segment.opacity !== undefined && !within(segment.opacity, 0, 1)) return 'opacity must be 0 to 1'
+  if (segment.blend !== undefined && !BLENDS.includes(segment.blend)) return `blend must be one of ${BLENDS.join(', ')}, or normal`
+  if (isByFigures(segment.mask) && segment.row !== 'front') return `mask ${segment.mask} is for the row front: what stands behind the figures is hidden by them as it is`
+  if (segment.mask !== undefined && !isByFigures(segment.mask) && !(typeof segment.mask === 'string' && Object.hasOwn(film.media, segment.mask) && film.media[segment.mask].kind === 'picture')) return `mask must be ${MASKS.join(' or ')}, or one of the film’s pictures by its id in media, or none`
   if (segment.row === 'caption' && !(isText(segment.text) && segment.text.trim() !== '' && (segment.under === undefined || isText(segment.under)) && (segment.of === undefined || (isObject(segment.of) && isText(segment.of.text) && isNumber(segment.of.start))))) return `text must be 1 to ${MOST_LETTERS} letters, under as many at most`
   if ((segment.take !== undefined && !(Number.isInteger(segment.take) && within(segment.take, 1, 1e6))) || (segment.layout !== undefined && !isKey(segment.layout)) || (segment.strong !== undefined && typeof segment.strong !== 'boolean')) return 'take must be a whole number from 1, layout the name of one, strong true or false'
   if (segment.kind === 'voice' && ((segment.text !== undefined && !isSaid(segment.text)) || (segment.told !== undefined && !isSaid(segment.told)) || [segment.name, segment.file].some(name => name !== undefined && !isText(name)))) return `text must be up to ${MOST_SAID} letters`

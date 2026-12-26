@@ -195,7 +195,7 @@ function besideShot(film: Pick<Film, 'segments'>, was: Segment, now: Segment | n
 }
 
 /** What must become of the others once `was` stands as `now`, or is gone. */
-export const around = (film: Pick<Film, 'segments' | 'media'>, was: Segment, now: Segment | null, taken?: Iterable<string>): Step[] => (was.row === 'camera' ? besideShot(film, was, now) : now ? roomFor(film, now, taken) : [])
+export const around = (film: Pick<Film, 'segments' | 'media'>, was: Segment, now: Segment | null, taken?: Iterable<string>, asked?: boolean): Step[] => (was.row === 'camera' ? besideShot(film, was, now) : now ? roomFor(film, now, taken, asked) : [])
 
 const alone = (film: Pick<Film, 'segments'>, ids: ReadonlySet<string>) => film.segments.filter(({ id }) => ids.has(id))
 
