@@ -19,6 +19,7 @@ import type { Nearer } from './useView'
 import { useView } from './useView'
 import { drawnFor, MOST_ZOOM, Zoom } from './zoom'
 import type { Boned } from './usePieceBones'
+import type { Seeing } from './follow'
 import { OnStage } from './onStage'
 import { aimMoved } from './reach'
 import { gone, seenOn } from './worn'
@@ -56,7 +57,7 @@ interface Props {
   /** The figure stands on the ground: kept clear of what floats at the stage's foot. */
   stands?: boolean
   /** Set to the stage's arms and bones while there is one. */
-  arms?: RefObject<Arms & Posing & Boned | null>
+  arms?: RefObject<Arms & Posing & Boned & Seeing | null>
   /** Set to what looks nearer or farther at her while she is there. */
   looks?: RefObject<((how: Nearer) => boolean) | null>
   /** Set to what tells what of her is seen at a point of the screen, while she is there. */
