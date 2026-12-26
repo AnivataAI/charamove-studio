@@ -3,11 +3,12 @@
 
 import type { ReactNode } from 'react'
 import type { Figure, StudioHost } from '../host'
-import type { About, Character } from '../livliv/about'
+import type { Character } from '../livliv/about'
 import type { Bench, BenchState } from './bench'
 import type { Film, Segment, Words } from './document'
 import type { Known } from './MediaPanel'
 import { useEffect, useRef, useState } from 'react'
+import { CharacterTerms, Terms } from '../CharacterTerms'
 import { Button, Field, IconButton, Link, Segments } from '../controls'
 import { copy } from '../copy'
 import { current } from '../host'
@@ -64,18 +65,6 @@ export function Figures({ known, characters, chosen, disabled, onFigure }: { kno
   )
 }
 
-/** Who made one of LivLiv's characters, and on what terms, as its file says. */
-function Terms({ about: { author, license } }: { about: About }) {
-  return (
-    <dl className="terms">
-      <dt>{words.characterAuthor}</dt>
-      <dd>{author?.name ?? words.notSaid}{author?.url && <small>{author.url}</small>}</dd>
-      <dt>{words.characterTerms}</dt>
-      <dd>{license?.id || license?.text || words.notSaid}{license?.id && license.text && <small>{license.text}</small>}{license?.url && <small>{license.url}</small>}</dd>
-    </dl>
-  )
-}
-
 /** How much she moves: a little, as usual, a lot. */
 const LIVELY = [0.3, 1, 1.8] as const
 
@@ -86,6 +75,7 @@ export function Source({ last, onChoose, onVoices, onTable, host, bench, state, 
   const own = film.figure && all.find(({ key }) => key === film.figure!.key)
   const newer = own && current(own) !== film.figure!.package
   const character = film.figure?.kind === 'livliv' ? state.characters.find(({ hash }) => hash === film.figure!.package) : undefined
+  const made = film.figure && state.her?.package === film.figure.package ? state.her.made : null
   const portrait = film.figure && (character?.portrait ?? portraitOf(film.figure.package))
   const choosing = picking || film.figure === null
   const drafted = film.segments.some(({ row, source }) => row === 'her' && source === 'auto')
@@ -140,6 +130,7 @@ export function Source({ last, onChoose, onVoices, onTable, host, bench, state, 
           </div>
         )}
         {!choosing && character && <Terms about={character.about} />}
+        {!choosing && made && <CharacterTerms about={made.about} whole={made.terms} />}
         {!choosing && newer && <Button disabled={taking} onClick={() => onFigure(own)}>{words.takeNewer}</Button>}
         {choosing && <Figures known={known} characters={characters && { ...characters, onCharacter: character => { setPicking(false); characters.onCharacter(character) } }} chosen={film.figure?.key} disabled={taking} onFigure={figure => { setPicking(false); onFigure(figure) }} />}
       </Field>}

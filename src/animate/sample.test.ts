@@ -1,6 +1,7 @@
 import type { Film, Segment } from './document.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { facesOf } from '../faces.ts'
 import { done, Refused } from './commands.ts'
 import { curveAt, CURVES } from './curve.ts'
 import { CURVE_SINCE, type Curve, newFilm, readFilm, wrongWith } from './document.ts'
@@ -140,4 +141,18 @@ test('a film whose moves have a curve is of the version that has it; picking an 
   for (const curve of [[0, 0, 1], [-0.1, 0, 1, 1], [0, 0, 1, 1.6], [0, Number.NaN, 1, 1], 'soft']) assert.throws(() => change({ curve }), Refused)
   // A shot, a light and a hand do not come by one.
   for (const other of [{ row: 'camera', part: undefined, kind: 'close' }, { part: 'light', kind: 'warm' }, { part: 'gesture', kind: 'wave' }] as Partial<Segment>[]) assert.throws(() => done(film(), [add({ ...other, curve: PAST })], 'agent'), /curve is for the parts/)
+})
+
+test('a laugh is all there from its first moment, gives way to what is said, and needs a studio that knows it', () => {
+  const faces = facesOf({ layers: [{ role: 'eye-squeeze' }, { role: 'mouth-maniac' }], madeFrom: { format: 'livliv' } })
+  const laughing = done({ ...newFilm('a', ''), seconds: 10 }, [{ do: 'add', segment: { row: 'her', part: 'face', kind: 'laugh', start: 1, duration: 4, amount: 0.3, fadeIn: 0.2, fadeOut: 0.2 } }, { do: 'add', segment: { row: 'mouth', kind: 'a', start: 3, duration: 0.5, amount: 1 } }], 'hand')
+  const seen = (time: number) => momentOf(laughing, time, faces).driver as Record<string, number>
+  assert.deepEqual([seen(0.5).eyeSqueeze, seen(0.5).maniac], [0, 0])
+  assert.ok(seen(1.6).eyeSqueeze > 0.99 && seen(1.6).maniac > 0.99 && seen(1.6).accentBlush < 0.1)
+  assert.equal(seen(3.25).maniac, 0)
+  assert.ok(seen(3.25).eyeSqueeze > 0.99)
+  assert.equal(blinksIn(laughing, 1.2, 4.8), false)
+  assert.equal(laughing.version, 9)
+  // One with no such drawings shuts its own eyes.
+  assert.ok((momentOf(laughing, 1.6).driver as Record<string, number>).eyeSqueeze === 0)
 })

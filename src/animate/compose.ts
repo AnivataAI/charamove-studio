@@ -24,13 +24,16 @@ export function compose(context: Context, film: Film, time: number, run: Shown |
   context.imageSmoothingQuality = 'high'
   if (film.action) {
     context.clearRect(0, 0, frame.width, frame.height)
-    if (!her) return
+    if (!her || !run) return
     const place = placeOf(film, her)
     // Drawn as large as she is seen, she is laid on whole pixels: between them she would be blurred.
     const scale = height / frame.height
-    if (Math.abs(place.height * scale - her.height) >= 1) return context.drawImage(her, place.x, place.y, place.width, place.height)
-    context.setTransform(1, 0, 0, 1, 0, 0)
-    return context.drawImage(her, Math.round(place.x * scale), Math.round(place.y * scale))
+    if (Math.abs(place.height * scale - her.height) >= 1) context.drawImage(her, place.x, place.y, place.width, place.height)
+    else {
+      context.setTransform(1, 0, 0, 1, 0, 0)
+      context.drawImage(her, Math.round(place.x * scale), Math.round(place.y * scale))
+    }
+    return run.sign?.(context, film, time)
   }
   context.fillStyle = frame.background
   context.fillRect(0, 0, frame.width, frame.height)

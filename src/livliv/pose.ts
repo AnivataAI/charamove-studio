@@ -21,8 +21,8 @@ const MOUTHS: Record<Mouth, { open: number, wide: number }> = {
 /** Below about this her player keeps the mouth shut: what is said softly is still seen to be said. */
 const SEEN = 0.2
 
-/** The faces of a film as LivLiv's characters have them drawn, by the ids that mean the same in all of them. */
-const DRAWN: Record<string, string> = { smile: 'smile', angry: 'angry', sad: 'sad', surprised: 'surprised', blush: 'shy' }
+/** The faces of a film as LivLiv's characters have them drawn, by the ids that mean the same in all of them: what they call a smile is a laugh, with its eyes shut. */
+const DRAWN: Record<string, string> = { smile: 'smile', laugh: 'smile', angry: 'angry', sad: 'sad', surprised: 'surprised', blush: 'shy' }
 
 /** From so much on a smile is the drawn one, with its eyes shut; less of it leaves them open, or she would sing a whole song without looking at anyone. */
 const LAUGHS = 0.75
@@ -58,7 +58,7 @@ export function poseOf({ driver, mouth }: Pick<Moment, 'driver' | 'mouth'>, { fa
     wide = MOUTHS[mouth].wide
   }
   const brows = bounded(browLift - 0.6 * anger, -1, 1)
-  const { smile = 0, ...others } = Object.fromEntries([...faces].map(([kind, share]) => [DRAWN[kind], share]))
+  const { smile = 0, ...others } = [...faces].reduce<Record<string, number>>((drawn, [kind, share]) => ({ ...drawn, [DRAWN[kind]]: Math.max(drawn[DRAWN[kind]] ?? 0, share) }), {})
   return {
     params: {
       angleX: headYaw * 30, angleY: headPitch * 30, angleZ: headRoll * 30,

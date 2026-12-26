@@ -140,6 +140,8 @@ export interface AgentsPresent {
 export interface StudioHost {
   figures(): Promise<Figure[]>
   importPackage(path: string): Promise<Figure>
+  /** Takes in a package the page made as a figure called `name`; `atlas`: a PNG. */
+  importMade(name: string, manifest: Record<string, unknown>, atlas: Uint8Array): Promise<Figure>
   /** The manifest of package `id`, parsed. */
   manifest(id: string): Promise<Record<string, unknown>>
   /** An object URL of package `id`'s atlas; the caller revokes it. */
@@ -277,6 +279,14 @@ export function current(figure: Figure): string {
 export const desktopHost: StudioHost = {
   figures: () => invoke('figures'),
   importPackage: path => invoke('import_package', { path }),
+  importMade: (name, manifest, atlas) => {
+    const said = new TextEncoder().encode(JSON.stringify(manifest))
+    const bytes = new Uint8Array(4 + said.length + atlas.length)
+    new DataView(bytes.buffer).setUint32(0, said.length, true)
+    bytes.set(said, 4)
+    bytes.set(atlas, 4 + said.length)
+    return invoke('import_made', bytes, { headers: { 'x-name': inHeader(name) } })
+  },
   manifest: async id => JSON.parse(await invoke<string>('package_manifest', { id })),
   atlasUrl: async id => {
     const bytes = await invoke<ArrayBuffer>('package_atlas', { id })

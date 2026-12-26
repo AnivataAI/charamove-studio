@@ -1,0 +1,218 @@
+import type { ModelDef } from '@livliv-dev/player/runtime'
+import type { Picture } from './picture.ts'
+import type { Measure } from './turns.ts'
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { isAnime25DPlayback } from '@myriad-you/figure-player'
+import { FIGURE_FRAME_CLIPS } from '@myriad-you/figure-player/workbench'
+import { pieceRows } from '../edits.ts'
+import { clipsFor, facesOf, followed, USUAL } from '../faces.ts'
+import { aboutOf } from './about.ts'
+import { convert } from './convert.ts'
+import { alikeIn, faceName, forbidsChanges, madeOf, mayGoOn, sourceOf } from './made.ts'
+import { refuseLarge } from './making.ts'
+import { modelOf } from './model.ts'
+import { signed } from './sign.ts'
+import { inTurn, readFrom } from './take.ts'
+
+const layer = (id: string, [x, y, w, h]: number[], more = {}) => ({ id, texture: `${id}.png`, x, y, w, h, group: 'head', depth: 0, ...more })
+const eye = (side: string, x: number) => [
+  layer(`eye_${side}`, [x, 140, 40, 30], { role: `eye_${side}`, mask: 'mask.png' }),
+  layer(`iris_${side}`, [x + 10, 142, 20, 24], { role: `iris_${side}` }),
+  layer(`lid_${side}`, [x, 150, 40, 20], { role: `lid_${side}` }),
+]
+/** A character put together as LivLiv's are. */
+const model = (more = {}) => ({
+  format: 'livliv-model', version: 4, name: 'Liv', canvas: [400, 600],
+  meta: { author: { name: 'Someone' }, license: { id: 'CC-BY-NC-ND-4.0' }, watermark: { kind: 'livliv', center: false } },
+  rig: { chains: [{ id: 'lock' }, { id: 'cord' }, { id: 'loose' }], parts: [{}] },
+  toggles: [{ id: 'cap' }, { id: 'hat', group: 'top' }, { id: 'veil', group: 'top' }, { id: 'coat', default: false }],
+  expressions: [{ id: 'smile', label: 'Smile' }, { id: 'angry', label: 'Angry', labels: { 'zh-CN': '生气', en: 'Angry' } }],
+  anchors: { head: { cx: 200, cy: 150, rx: 70, ry: 90 }, neck_y: 240, brows: [[150, 120, 190, 128], [210, 120, 250, 128]] },
+  layers: [
+    layer('hair', [110, 40, 180, 260], { group: 'hair_back', bones: ['lock'] }),
+    layer('body', [40, 230, 320, 370], { group: 'body', bones: ['cord'] }),
+    layer('face', [130, 70, 140, 170]),
+    ...eye('L', 150), ...eye('R', 210),
+    layer('mouth', [180, 195, 40, 24], { role: 'mouth', frames: ['shut.png', 'half.png', 'open.png'] }),
+    layer('angry', [130, 70, 140, 170], { role: 'expr', param: 'angry' }),
+    layer('coat', [40, 230, 320, 370], { group: 'body', toggle: 'coat' }),
+    layer('veil', [110, 30, 180, 90], { group: 'hair_front', toggle: 'veil' }),
+  ],
+  ...more,
+}) as unknown as ModelDef
+const COLOURS: Record<string, number[]> = { 'hair.png': [60, 50, 70], 'body.png': [40, 70, 120], 'face.png': [250, 225, 210], 'iris_L.png': [50, 90, 160], 'iris_R.png': [50, 90, 160] }
+const pictureOf = ({ w, h }: { w: number, h: number }, path: string): Picture => {
+  const data = new Uint8ClampedArray(w * h * 4)
+  // An eye, a lid and a mouth are a line on a patch of skin, the eye white under its own.
+  const patch = /^(?:eye|lid)_|^(?:shut|half|open|mouth)\./.test(path)
+  if (path === 'mask.png') {
+    for (let at = 0; at < data.length; at += 4) data.fill(at / 4 % w > 14 && at / 4 % w < 26 && at / 4 > 14 * w && at / 4 < 20 * w ? 255 : 0, at, at + 4)
+    return { width: w, height: h, data }
+  }
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      const inside = x >= 6 && x < w - 6 && y >= 6 && y < h - 6
+      const colour = COLOURS[path] ?? (!patch ? [90, 40, 40] : !inside ? COLOURS['face.png'] : path.startsWith('eye') && y >= 9 ? [255, 255, 255] : y < 9 || path === 'open.png' ? [70, 30, 40] : COLOURS['face.png'])
+      data.set([...colour, 255], (y * w + x) * 4)
+    }
+  }
+  return { width: w, height: h, data }
+}
+/** Each layer a square, which slides a little as the head turns. */
+const measure: Measure = (angleX, angleY) => model().layers.map(({ id, x, y, w, h }) => {
+  const rest = Float32Array.from([x, y, x + w, y, x + w, y + h, x, y + h])
+  return { id, rest, out: rest.map((value, at) => value + (at % 2 === 0 ? angleX : angleY) / 3), tri: Uint32Array.from([0, 1, 2, 0, 2, 3]) }
+})
+const made = (of = model()) => convert(modelOf({ model: of, about: aboutOf(of) }), pictureOf, measure)
+
+test('a character becomes a figure the player takes, the same each time', () => {
+  const { playback, atlas } = made()
+  assert.ok(isAnime25DPlayback(playback))
+  const roles = new Set((playback.layers as { role: string }[]).map(({ role }) => role))
+  for (const role of ['back-hair', 'topwear', 'face', 'irides', 'eyewhite', 'eye-close', 'mouth-close', 'mouth-open']) assert.ok(roles.has(role), `${role} of ${[...roles]}`)
+  assert.equal(atlas.data.length, atlas.width * atlas.height * 4)
+  const again = made()
+  assert.deepEqual([again.playback, again.atlas.data.every((value, at) => value === atlas.data[at])], [playback, true])
+})
+
+test('it carries whose it is, on what terms, the mark asked for and what was lost', () => {
+  const { playback } = made()
+  const { about, lost } = madeOf(JSON.parse(JSON.stringify(playback)))!
+  assert.deepEqual([about.name, about.author, about.license, about.watermark], ['Liv', { name: 'Someone' }, { id: 'CC-BY-NC-ND-4.0' }, { kind: 'livliv', center: false }])
+  assert.deepEqual([lost.laugh, lost.toggles, lost.parts, lost.chains], [false, 4, 1, 1])
+  const angry = lost.faces.find(({ id }) => id === 'angry')!
+  assert.deepEqual([faceName(angry, 'zh'), faceName(angry, 'ja')], ['生气', 'Angry'])
+  assert.deepEqual(alikeIn({ ...lost, faces: [angry, { id: 'x_1', names: {} }] }), { alike: [angry], gone: [{ id: 'x_1', names: {} }] })
+  assert.ok(forbidsChanges(about) && !forbidsChanges({ ...about, license: { id: 'CC-BY-NC-SA-4.0' } }) && !forbidsChanges({ ...about, license: null }))
+  assert.equal(madeOf({ layers: [] }), null)
+})
+
+test('what a package says of a character is not trusted', () => {
+  const { about, lost } = madeOf({ madeFrom: { format: 'livliv', name: 7, author: 'x', license: { url: 'javascript:alert(1)' }, watermark: 3, lost: { faces: [null, { id: 'a', names: { en: {} } }, { id: 3 }], toggles: -4, parts: 1e9, chains: 'x' } } })!
+  assert.deepEqual([about.name, about.author, about.license], ['LivLiv', null, null])
+  assert.equal(lost.faces.length, 1)
+  assert.deepEqual([lost.laugh, lost.toggles, lost.parts, lost.chains], [false, 0, 9999, 0])
+  assert.deepEqual(madeOf({ madeFrom: {} })!.lost.faces, [])
+})
+
+test('what is worn at first is what is made', () => {
+  const ids = modelOf({ model: model(), about: aboutOf(model()) }).layers.map(({ id }) => id)
+  assert.ok(!ids.includes('coat') && !ids.includes('veil') && ids.includes('face'))
+  const edge = modelOf({ model: model({ layers: [layer('face', [-10.5, 580.2, 50, 50]), layer('out', [500, 0, 9, 9])] }), about: aboutOf(model()) }).layers
+  assert.deepEqual(edge.map(({ x, y, w, h }) => [x, y, w, h]), [[0, 580, 40, 20]])
+})
+
+test('one no figure can be made of is refused, with why', () => {
+  assert.throws(() => made(model({ canvas: [9000, 600] })), { message: 'livliv-figure-large' })
+  assert.throws(() => made(model({ layers: [layer('body', [40, 230, 320, 370], { group: 'body' })] })), { message: 'livliv-no-face' })
+})
+
+test('only a figure made of a character frowns and droops all it can; each laughs by what was drawn for it', () => {
+  const usual = { layers: [{ role: 'face' }] }
+  assert.deepEqual([facesOf(usual).angry, facesOf(usual).sad, facesOf(usual).laugh], [USUAL.angry, USUAL.sad, USUAL.laugh])
+  assert.ok(facesOf(usual).laugh.lidL === 0 && facesOf(usual).laugh.maniac === undefined)
+  assert.equal(facesOf({ layers: [{ role: 'mouth-maniac' }, { role: 'eye-squeeze' }] }).laugh, USUAL.laugh, 'they are other faces there')
+  const strong = facesOf({ layers: [{ role: 'eye-squeeze' }, { role: 'mouth-maniac' }], madeFrom: { format: 'livliv' } })
+  assert.ok(strong.angry.lipCurve === -1 && strong.sad.browTilt === -1)
+  assert.deepEqual([strong.laugh.eyeSqueeze, strong.laugh.maniac, strong.laugh.lidL], [1, 1, undefined])
+  assert.deepEqual(strong.smile, USUAL.smile)
+  assert.deepEqual([followed(usual, { headRoll: 1 }).headRoll, followed({ madeFrom: { format: 'livliv' } }, { headRoll: -1 }).headRoll], [1, -0.65])
+})
+
+test('a picture of a figure that asks for no mark is left as it is', async () => {
+  const png = new Uint8Array([1, 2, 3])
+  assert.equal(await signed({ layers: [] }, png), png)
+  assert.equal(await signed({ madeFrom: { format: 'livliv', watermark: { kind: 'none' } } }, png), png)
+})
+
+test('its faces are recorded for a game as they are seen in the studio, and those of other figures as they were', () => {
+  const { playback } = made()
+  const set = (clips: typeof FIGURE_FRAME_CLIPS, name: string) => clips.find(clip => clip.name === name)!.set
+  assert.deepEqual(clipsFor({ layers: [] }, FIGURE_FRAME_CLIPS), FIGURE_FRAME_CLIPS)
+  const own = clipsFor(playback, FIGURE_FRAME_CLIPS)
+  assert.deepEqual([set(own, 'angry'), set(own, 'sad')], [facesOf(playback).angry, facesOf(playback).sad])
+  assert.notDeepEqual(set(own, 'angry'), set(FIGURE_FRAME_CLIPS, 'angry'))
+  assert.deepEqual([set(own, 'mouth-a'), own.length], [set(FIGURE_FRAME_CLIPS, 'mouth-a'), FIGURE_FRAME_CLIPS.length])
+})
+
+test('a piece of it goes on figures of the same character only', () => {
+  const { playback } = made()
+  const again = JSON.parse(JSON.stringify(playback))
+  const other = made(model({ name: 'Other' })).playback
+  assert.deepEqual([mayGoOn(playback, again), mayGoOn({}, playback), mayGoOn({}, {}), mayGoOn(playback, {}), mayGoOn(playback, other)], [true, true, true, false, false])
+})
+
+test('an eye or a mouth too large to be worked over is refused before anything is', () => {
+  const of = (role: string, side: number) => modelOf({ model: model({ canvas: [4000, 4000], layers: [layer('one', [0, 0, side, side], { role })] }), about: aboutOf(model()) })
+  for (const role of ['eye_L', 'lid_R', 'mouth']) assert.throws(() => refuseLarge(of(role, 2000)), { message: 'livliv-figure-large' })
+  refuseLarge(of('eye_L', 1000))
+  refuseLarge(of('', 2000))
+  assert.throws(() => refuseLarge(modelOf({ model: model({ canvas: [8000, 8000], layers: [0, 1].map(at => layer(`${at}`, [0, 0, 8000, 8000])) }), about: aboutOf(model()) })), { message: 'livliv-figure-large' })
+})
+
+test('characters are taken in one after the other, and one that could not be keeps none waiting', async () => {
+  const done: string[] = []
+  const first = inTurn(async () => {
+    await new Promise(resolve => setTimeout(resolve, 5))
+    done.push('first')
+    throw new Error('no')
+  })
+  const removed: string[] = []
+  const host = { importCharacter: async () => (done.push('second'), 'a'), characterBytes: async () => new ArrayBuffer(4), characters: async () => [null], removeCharacter: async (hash: string) => void removed.push(hash) } as never
+  await Promise.all([assert.rejects(first), assert.rejects(readFrom(host, { path: '/a.livliv' }))])
+  assert.deepEqual([done, removed], [['first', 'second'], ['a']])
+})
+
+test('its neck is drawn in one with the collar, and is not coloured or taken off with it', () => {
+  const { playback } = made()
+  const neck = (of: object) => pieceRows(of as never).find(row => row.target === 'neckwear')?.holdsSkin
+  assert.deepEqual([neck(playback), neck({ ...playback, madeFrom: undefined })], [true, false])
+})
+
+test('its package says it in the words of the file, as the format has it', () => {
+  const { playback } = made()
+  const { lost, ...from } = playback.madeFrom as Record<string, unknown>
+  assert.deepEqual(from, { format: 'livliv', name: 'Liv', author: { name: 'Someone' }, license: { id: 'CC-BY-NC-ND-4.0' }, watermark: { kind: 'livliv', center: false } })
+  assert.equal((playback.credits as unknown[]).length, 1, 'the character is not among what the package is made with')
+  const of = (license: object | undefined, more = {}) => {
+    const file = model({ meta: { license }, ...more })
+    return sourceOf(file, aboutOf(file))
+  }
+  assert.deepEqual(of(undefined), { format: 'livliv', name: 'Liv', watermark: { kind: 'none' } })
+  assert.deepEqual(of({ id: '', url: 'https://a.example/' }).license, { url: 'https://a.example/' })
+  const terms = `First.\n${'Second. '.repeat(500)}`
+  assert.deepEqual(of({ text: terms }).license, { text: terms })
+  const long = of({ text: '😀'.repeat(40000) }).license!.text!
+  assert.ok(long.length <= 65536 && long.endsWith('[shortened: the rest is with the character]') && long.isWellFormed())
+  const read = madeOf({ madeFrom: of({ text: terms }) })!
+  assert.deepEqual([read.about.license!.id, read.terms], ['', terms.trim()])
+  assert.equal(madeOf(playback)!.terms, null)
+})
+
+test('a figure made of a character in another format keeps its terms, and is otherwise like any', () => {
+  const other = { layers: [], madeFrom: { format: 'vrm', name: 'V', license: { url: 'https://a.example/' }, watermark: { kind: 'livliv' }, lost: { faces: [{ id: 'x' }], toggles: 3 } } }
+  const { about, lost } = madeOf(other)!
+  assert.deepEqual([about.license, about.watermark.kind, lost.faces, lost.toggles], [{ id: '', url: 'https://a.example/' }, 'other', [], 0])
+  assert.equal(facesOf(other).angry, USUAL.angry)
+  assert.equal(mayGoOn(other, {}), false)
+  assert.equal(madeOf({ madeFrom: { format: 'livliv', watermark: { kind: 'seal' } } })!.about.watermark.kind, 'other')
+})
+
+test('nothing that is said of a character is lost by how it is written', () => {
+  const of = (meta: object) => {
+    const file = model({ meta })
+    const about = aboutOf(file)
+    return { about, from: sourceOf(file, about), read: madeOf({ madeFrom: sourceOf(file, about) })! }
+  }
+  assert.deepEqual(of({ watermark: { kind: 'seal', text: 'S', center: false } }).from.watermark, { kind: 'seal', text: 'S', center: false })
+  assert.equal(of({ watermark: { kind: 'seal' } }).read.about.watermark.kind, 'other')
+  assert.deepEqual(of({ watermark: { kind: 'text', text: 'x'.repeat(100) } }).from.watermark, { kind: 'text', text: 'x'.repeat(100) })
+  for (const text of [`${'\n'.repeat(4000)}No use.`, `ok${' '.repeat(4000)}No use.`]) assert.match(of({ license: { text } }).read.about.license!.text!, /No use\.$/)
+  assert.deepEqual(of({ license: { id: 'A', text: 'A' } }).read.terms, null)
+  const plain = of({ license: { url: 'http://creativecommons.org/licenses/by-nd/4.0/' } }).read.about.license
+  assert.deepEqual(plain, { id: '', url: 'http://creativecommons.org/licenses/by-nd/4.0/' })
+  assert.ok(forbidsChanges(of({ license: { id: 'CC BY-ND 4.0' } }).about))
+  const other = madeOf({ madeFrom: { format: 'livliv\u0000', watermark: { kind: 'text' } } })!
+  assert.deepEqual([other.format, other.about.name, other.about.watermark.kind], ['', '', 'other'])
+})

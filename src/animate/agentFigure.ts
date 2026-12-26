@@ -22,6 +22,7 @@ import { touchedBetween } from '../figureLog.ts'
 import { HAIR, hairOf } from '../hair.ts'
 import { current } from '../host.ts'
 import { AT_REST, canGesture, gesturesOf, handFor, headOf, heldWith, isAtRest, isTurned, withinReach } from '../looking.ts'
+import { mayGoOn } from '../livliv/made.ts'
 import { canvasOf } from '../newPiece.ts'
 import { drawShape, SCALE, shapeOf } from '../shape.ts'
 import { handsOf } from '../reach.ts'
@@ -370,6 +371,7 @@ export class AgentFigure {
       const playback = manifest.anime25dPlayback as Playback
       const row = pieceRows(playback).find(row => row.target === target)
       if (!row || row.holdsSkin) throw new Refused(at, row ? `${target} cannot be taken: skin is drawn in one with it` : `${from.name} has no piece ${target} as she was saved last; get_figure with her key lists them`)
+      if (!mayGoOn(playback, out.playback)) throw new Refused(at, `${key} was made of a character whose terms and mark would not go with a piece of it: that can only be put on a figure of the same character, and is not to be brought in as a picture either`)
       brought.set(at, { taken: await takenWithBones(this.host, id, manifest, target!), from: playback, name: out.called(row) })
     }
     return brought

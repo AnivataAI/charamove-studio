@@ -6,6 +6,7 @@ import type { Arms } from './worn'
 import { Anime25DBasicDriving, Anime25DStage } from '@myriad-you/figure-player'
 import { breathe } from './breathe.ts'
 import { lightAtlasOf, shades } from './lightAtlas.ts'
+import { facesOf, followed } from './faces.ts'
 import { driverOf, lightOf, shaken } from './looking.ts'
 import { pngOf } from './png.ts'
 import { aimMoved, NO_REACH } from './reach.ts'
@@ -44,7 +45,7 @@ export async function armsHeld(manifest: Record<string, unknown>, atlasUrl: stri
   try {
     player.resize(playback.pixelCanvas.width, playback.pixelCanvas.height, 1)
     await player.loadAtlas(atlasUrl)
-    driving.set({ ...driving.target, ...driverOf(held), autoBlink: false, idleSway: false, breathing: false })
+    driving.set({ ...driving.target, ...followed(playback, driverOf(held, facesOf(playback))), autoBlink: false, idleSway: false, breathing: false })
     let turn = performance.now()
     for (let clock = -SETTLE; clock < 0; clock += STEP) {
       player.tick(STEP)
@@ -74,7 +75,7 @@ async function drawn(manifest: Record<string, unknown>, atlasUrl: string, helds:
       const light = lightOf(held)
       player.setLight(null, { immediate: true })
       // Held still: a picture is not to be caught in a blink or a breath.
-      const still = { ...rest, ...driverOf(held), autoBlink: false, idleSway: false, breathing: false }
+      const still = { ...rest, ...followed(playback, driverOf(held, facesOf(playback))), autoBlink: false, idleSway: false, breathing: false }
       if (!times || index === 0) driving.set(still)
       let turn = performance.now()
       if (!times) clock = -SETTLE

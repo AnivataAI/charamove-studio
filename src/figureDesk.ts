@@ -1,6 +1,7 @@
 // Where an AI reaches the figure that is open: the figure's workspace puts its hands here, and what
 // an AI has done to the figure (animate/agentFigure.ts) goes through them, on the draft the user sees.
 
+import type { Whence } from './livliv/take'
 import type { By } from './animate/filmStore'
 import type { Draft, PieceRow, Playback, Step } from './edits'
 import type { FigureLog } from './figureLog'
@@ -73,6 +74,8 @@ export type Managed =
   | { do: 'use', version: string }
   | { do: 'discard' }
   | { do: 'import', path: string }
+  /** A LivLiv character made a figure of. */
+  | { do: 'convert', whence: Whence }
 
 /** What is the user's to say yes to: it cannot be taken back, is seen by others, or costs them. */
 export type Asked =

@@ -37,6 +37,8 @@ const references = ['neckwear:bow', 'earwear:ring', 'front-hair']
 const NOTHING: Draft = { changes: {}, unmatched: [] }
 const ADDING = { playback, brought: new Map([[0, { image: { hash: 'pin', width: 200, height: 100 } }]]), nameless: '新部件' }
 
+const LIV = { format: 'livliv', name: 'Liv', author: { name: 'Someone' }, license: { id: 'CC-BY-ND-4.0' }, watermark: { kind: 'livliv' }, lost: { faces: [{ id: 'shy', names: { en: 'Shy' } }], laugh: true, toggles: 2, parts: 0, chains: 3 } }
+
 /** A studio whose figure's workspace is a draft and no page. */
 function studio(site = false) {
   const figure: Figure = { key: site ? 'site:mira' : 'mira', name: 'Mira', versions: ['p1'], ...(site ? { site: { kind: 'bust', worn: true, made: [] } } : {}) }
@@ -68,7 +70,7 @@ function studio(site = false) {
     manage: async (by, label, what) => {
       managed.push(what)
       if (what.do === 'discard') log.as(by, label, () => put(NOTHING))
-      return what.do === 'import' ? { key: 'new', name: 'New', versions: ['n1'] } : null
+      return what.do === 'import' ? { key: 'new', name: 'New', versions: ['n1'] } : what.do === 'convert' ? { key: 'liv', name: 'Liv', versions: ['l1'] } : null
     },
     ask: (by, asked) => new Promise((resolve, reject) => {
       questions.push(asked)
@@ -89,9 +91,10 @@ function studio(site = false) {
   let shows = 0
   desk.onShow = () => { shows += 1; return true }
   const other: Figure = { key: 'other', name: 'Other', versions: ['o1', 'o2'], shown: 0 }
+  const here = [figure, other]
   const asked: string[] = []
   const host = {
-    films: async () => [], figures: async () => (site ? [] : [figure, other]), manifest: async () => ({ anime25dPlayback: playback }),
+    films: async () => [], figures: async () => (site ? [] : here), manifest: async (id: string) => ({ anime25dPlayback: id === 'l1' ? { ...playback, madeFrom: LIV } : playback }),
     importImage: async (path: string) => {
       asked.push(path)
       if (!path.endsWith('.png')) throw new Error('not a picture')
@@ -114,7 +117,7 @@ function studio(site = false) {
     assert.ok(!answer.ok, JSON.stringify(answer))
     return answer
   }
-  return { agent, desk, log, saves, asked, managed, questions, saying: (answer: typeof says, also: typeof more = {}) => { says = answer; more = also },
+  return { agent, desk, here, log, saves, asked, managed, questions, saying: (answer: typeof says, also: typeof more = {}) => { says = answer; more = also },
     onScreen: (next: Partial<OnScreen>, left: string[] = []) => { onScreen = { ...onScreen, ...next }; leftOut = left }, whenReady: (then: () => void) => { ready = then }, did, failed, put, draft: () => draft, shows: () => shows, hold: (held: typeof busy) => { busy = held } }
 }
 
@@ -316,7 +319,7 @@ test('a piece is added, placed and dropped as its editor has it', () => {
 })
 
 test('an AI puts a picture and another figure’s piece on her, and takes back its own', async () => {
-  const { did, failed, asked, put, draft } = studio()
+  const { did, failed, asked, put, draft, here } = studio()
   const { rev, landmarks, worn_on: worn, canvas } = await did('open_figure', { figure: 'mira' })
   assert.deepEqual([landmarks, worn['headwear, earwear'], canvas], [{}, ['front-hair'], { width: 900, height: 1200 }])
   assert.deepEqual((await did('get_figure', { figure: 'other' })).pieces.map(({ id }: any) => id), ['neckwear:bow', 'earwear:ring'])
@@ -331,6 +334,10 @@ test('an AI puts a picture and another figure’s piece on her, and takes back i
   put({ ...draft(), added: draft().added!.map(piece => (piece.target === 'objects:added-a' ? { ...piece, x: 1 } : piece)) })
   const { code, changed: clash } = await failed('edit_figure', { base_rev: next, label: 'x', steps: [step('place', 'objects:added-a', { y: 500 })] })
   assert.deepEqual([code, clash], ['changed_meanwhile', [{ id: 'objects:added-a', by: 'the user', label: '' }]])
+  here.push({ key: 'liv', name: 'Liv', versions: ['l1'], shown: 0 })
+  const theirs = await failed('edit_figure', { base_rev: next, label: 'x', steps: [{ do: 'add', figure: 'liv', piece: 'earwear:ring' }] })
+  assert.match(JSON.stringify(theirs), /only be put on a figure of the same character/)
+  assert.match((await did('get_figure', { figure: 'liv' })).how, /cannot be put on another/)
   await did('edit_figure', { base_rev: next, label: '拿掉', steps: [step('drop', 'earwear:added-a')] })
   await did('undo', { of: 'figure' })
   put({ ...draft(), added: draft().added!.toReversed() })
@@ -429,6 +436,20 @@ test('stepped back over by the user, an AI’s change of kind does not keep it f
   put(before)
   assert.equal((await did('undo', { of: 'figure' })).undone, '加')
   assert.equal(draft().added, undefined)
+})
+
+test('a LivLiv character is made a figure of, and what is lost and its terms are told', async () => {
+  const { did, failed, managed } = await opened()
+  const made = await did('manage_figure', { action: 'convert', path: '/a/liv.livliv', label: '转换' })
+  assert.equal(made.key, 'liv')
+  assert.deepEqual([made.made_from.source_author, made.made_from.source_license], [{ name: 'Someone' }, { id: 'CC-BY-ND-4.0' }])
+  assert.match(made.made_from.terms, /forbids passing on.*The mark/)
+  assert.deepEqual([made.made_from.lost.source_faces_only_alike, made.made_from.lost.laugh_as_drawn, made.made_from.lost.switches_fixed], [['Shy'], true, 2])
+  const hash = 'b'.repeat(64)
+  await did('manage_figure', { action: 'convert', figure: `livliv:${hash}`, label: '转换' })
+  assert.deepEqual(managed, [{ do: 'convert', whence: { path: '/a/liv.livliv' } }, { do: 'convert', whence: { hash } }])
+  for (const args of [{}, { figure: 'other' }, { path: '//there/share/a.livliv' }]) assert.equal((await failed('manage_figure', { action: 'convert', label: 'x', ...args })).code, 'bad_value')
+  assert.equal((await failed('manage_figure', { action: 'rename', figure: `livliv:${hash}`, name: 'x', label: 'x' })).code, 'cannot_do')
 })
 
 test('figures are named, put aside and gone back on; what a version needs is told', async () => {

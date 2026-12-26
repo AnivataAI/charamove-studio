@@ -608,3 +608,15 @@ textarea::-webkit-scrollbar-track { margin-block: 6px; }
   *, ::before, ::after { transition: none !important; }
   .spin, .progress i { animation-duration: 3s; }
 }
+
+/* A LivLiv character made a figure of (ConvertSheet.tsx), and its terms wherever they are told */
+.terms { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 8px 0 0; }
+.terms dt { color: var(--dim); }
+.terms dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.terms small { display: block; color: var(--dim); }
+.character-terms { display: flex; flex-direction: column; gap: 8px; margin: 16px 0; }
+.character-terms details p { max-height: 160px; overflow: auto; margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.characters { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin: 16px 0; max-height: 320px; overflow: auto; }
+.characters .portrait:has(> svg) { display: grid; place-items: center; color: var(--tick); }
+h3:has(+ ul.lost) { margin: 16px 0 0; }
+ul.lost { margin: 4px 0 0; padding-left: 20px; list-style: disc; line-height: 1.7; }

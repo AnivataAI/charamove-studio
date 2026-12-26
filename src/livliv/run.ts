@@ -16,6 +16,7 @@ import { BREATH } from '../animate/document.ts'
 import { STEP, stepOf } from '../animate/runUp.ts'
 import { blinksIn, facesAt, momentOf } from '../animate/sample.ts'
 import { drawnFaces, poseOf, wholeOf } from './pose.ts'
+import { signOn } from './sign.ts'
 import { LivLivRefused, picturesOf } from './read.ts'
 import { putBack, seeded, taken } from './state.ts'
 
@@ -289,21 +290,9 @@ export class LivLivRun implements Run {
     puppet.dip = 0
   }
 
-  /** The mark its file asks for, over the picture, as LivLiv has it on a video: the logo in the corner, its eye blinking by the film's own time. A `part` cut out of the frame has the middle's in it already, and would have it over her mouth. */
+  /** The mark its file asks for, over the picture. */
   sign(context: Context, { frame }: Film, time: number, part = false): void {
-    const { brand } = this.player
-    const { kind, text, center } = this.file.about.watermark
-    if (kind === 'none') return
-    const { width, height } = context.canvas
-    const into = context as CanvasRenderingContext2D
-    const [scale, top] = [height / frame.height, height > width]
-    into.save()
-    into.setTransform(1, 0, 0, 1, 0, 0)
-    into.globalAlpha = 1
-    if (kind === 'text') brand.drawMarkText(into, width, height, text!, scale, top)
-    else if (center && !part) brand.drawWatermark(into, width, height, time * 1000, scale, top)
-    else brand.drawCornerLogo(into, width, height, time * 1000, scale, top)
-    into.restore()
+    signOn(this.player.brand, context, this.file.about.watermark, time, context.canvas.height / frame.height, part)
   }
 
   dispose(): void {

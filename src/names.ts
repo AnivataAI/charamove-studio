@@ -9,7 +9,7 @@ import { isTurned, posesOf } from './looking'
 export function rowName(row: PieceRow): string {
   if (row.role === 'handwear') return copy.armName(row.side!)
   if (row.role === 'front-hair' || row.role === 'back-hair') return copy.hair[row.role]
-  const name = row.label ?? copy.roles[row.role]
+  const name = row.label ?? (row.made ? copy.rolesMade[row.role] : undefined) ?? copy.roles[row.role]
   return row.ordinal === undefined ? name : `${name} ${row.ordinal}`
 }
 

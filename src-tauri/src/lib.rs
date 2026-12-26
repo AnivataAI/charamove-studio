@@ -102,6 +102,23 @@ async fn import_package(library: Shared<'_>, path: PathBuf) -> Result<Figure, St
     blocking(library.inner(), move |library| library.import(&path)).await
 }
 
+/// Takes in a package the page made. The body is the manifest's length, four bytes, the least first, then the manifest
+/// and the atlas; `x-name` the figure's name, a JSON string in ASCII.
+#[tauri::command]
+async fn import_made(library: Shared<'_>, request: tauri::ipc::Request<'_>) -> Result<Figure, String> {
+    let name: String = request.headers().get("x-name").and_then(|value| serde_json::from_slice(value.as_bytes()).ok()).ok_or("missing x-name header")?;
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("expected raw package bytes".into());
+    };
+    let bytes = bytes.clone();
+    blocking(library.inner(), move |library| {
+        let (length, rest) = bytes.split_first_chunk().ok_or("no package")?;
+        let (manifest, atlas) = rest.split_at_checked(u32::from_le_bytes(*length) as usize).ok_or("no package")?;
+        library.import_made(&name, manifest, atlas)
+    })
+    .await
+}
+
 /// The manifest's JSON text, as stored.
 #[tauri::command]
 async fn package_manifest(library: Shared<'_>, id: String) -> Result<String, String> {
@@ -610,6 +627,7 @@ pub fn run() {
             site_open,
             figures,
             import_package,
+            import_made,
             package_manifest,
             package_atlas,
             edit_base,

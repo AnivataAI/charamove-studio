@@ -5,8 +5,10 @@
 
 import type { Anime25DPose, FigureLight, ResolvedFigureLight } from '@myriad-you/figure-player'
 import type { Playback } from '../edits.ts'
+import type { Context } from './backdrops.ts'
 import type { Leans } from './camera.ts'
 import type { Shown } from './compose.ts'
+import type { Brand } from '../livliv/sign.ts'
 import type { Film, Part } from './document.ts'
 import { FigurePlayer } from '@myriad-you/figure-player'
 import { LEANS } from './camera.ts'
@@ -14,6 +16,9 @@ import { BREATH } from './document.ts'
 import { loops, once } from './loop.ts'
 import { lightAtlasOf, shades } from '../lightAtlas.ts'
 import { lightOf, AT_REST } from '../looking.ts'
+import { facesOf, followed } from '../faces.ts'
+import { madeOf } from '../livliv/made.ts'
+import { brand, signOn } from '../livliv/sign.ts'
 import { changedFrom } from './changes.ts'
 import { beginFrom, nextBy, startFor, STEP, stepOf } from './runUp.ts'
 import { blinksIn, chances, momentOf } from './sample.ts'
@@ -83,6 +88,8 @@ export class FigureRun implements Run {
   /** `near`: drawn on the way up to a time, when what hangs was not yet quite where it would be. */
   private kept = new Map<number, { pose: Anime25DPose, light: ResolvedFigureLight, near: boolean }>()
   private disposed = false
+  /** What draws the mark asked for by the LivLiv character she was made of. */
+  private brand: Brand | null = null
 
   private constructor(private readonly manifest: Record<string, unknown>, private readonly atlasUrl: string) {
     this.canvas = document.createElement('canvas')
@@ -92,6 +99,15 @@ export class FigureRun implements Run {
   /** Her canvas's own size. */
   get size(): { width: number, height: number } {
     return (this.manifest.anime25dPlayback as { pixelCanvas: { width: number, height: number } }).pixelCanvas
+  }
+
+  private get watermark() {
+    return madeOf(this.manifest.anime25dPlayback as object)?.about.watermark ?? { kind: 'none' as const, center: false }
+  }
+
+  /** A film's mark goes by its time; in an action it is still, or it would be in a loop at another moment each time round. */
+  sign(context: Context, film: Film, time: number, part = false): void {
+    if (this.brand) signOn(this.brand, context, this.watermark, film.action ? 0 : time, context.canvas.height / film.frame.height, part)
   }
 
   /** Where her face is on her canvas, looking straight. */
@@ -106,6 +122,7 @@ export class FigureRun implements Run {
     try {
       // Where her face goes is the same however small she is drawn.
       run.fit(64)
+      if (run.watermark.kind !== 'none') run.brand = await brand()
       await run.player.loadAtlas(atlasUrl)
       run.leans = run.measure()
       run.fit(height ?? run.size.height)
@@ -122,7 +139,7 @@ export class FigureRun implements Run {
   /** Has her lean each way, and looks where her face is then. */
   private measure(): Leans {
     const at = (driver: Record<string, number>) => {
-      this.player.set({ ...Object.fromEntries(LEANS.map(name => [name, 0])), idleSway: false, breathing: false, autoBlink: false, ...driver })
+      this.player.set({ ...Object.fromEntries(LEANS.map(name => [name, 0])), idleSway: false, breathing: false, autoBlink: false, ...followed(this.manifest.anime25dPlayback as object, driver) })
       // A quarter of a second is the most that is played at once.
       for (let index = 0; index < 4; index += 1) this.player.tick(0.25)
       this.clock += Math.round(1 / STEP)
@@ -261,8 +278,8 @@ export class FigureRun implements Run {
   }
 
   private set(time: number, immediate = false): void {
-    const moment = momentOf(this.film!, loops(this.film!) ? time : Math.max(0, time))
-    this.player.set(moment.driver)
+    const moment = momentOf(this.film!, loops(this.film!) ? time : Math.max(0, time), facesOf(this.manifest.anime25dPlayback as object))
+    this.player.set(followed(this.manifest.anime25dPlayback as object, moment.driver))
     if (moment.light !== this.light || immediate) {
       this.light = moment.light
       this.player.setLight(this.lit(moment.light), { immediate })

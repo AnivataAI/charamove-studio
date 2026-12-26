@@ -11,7 +11,7 @@ import { menuAt, menuUnder } from './Menu'
 import { portraitOf } from './portraits'
 import { nameOf, placeOf, siteError } from './site'
 
-export function Library({ figures, site, opened, hasDraft, busy, onOpen, onShow, onRename, onAside, onRemove, onSite, onRefresh }: {
+export function Library({ figures, site, opened, hasDraft, busy, onOpen, onConvert, onShow, onRename, onAside, onRemove, onSite, onRefresh }: {
   /** Those on this computer, the ones taken off the list too. */
   figures: Figure[]
   site: SiteState
@@ -19,6 +19,8 @@ export function Library({ figures, site, opened, hasDraft, busy, onOpen, onShow,
   hasDraft: (figure: Figure) => boolean
   busy: boolean
   onOpen: () => void
+  /** Makes a figure of a LivLiv character. */
+  onConvert: () => void
   onShow: (figure: Figure) => void
   onRename: (figure: Figure, name: string) => void
   /** Takes a figure off the list, or puts it back. */
@@ -71,11 +73,13 @@ export function Library({ figures, site, opened, hasDraft, busy, onOpen, onShow,
       </li>
     )
   }
+  const ways = [{ name: copy.openLong, command: 'open', disabled: busy, run: onOpen }, { name: copy.livliv.menu, disabled: busy, run: onConvert }] as const
   return (
-    <aside className="library" aria-label={copy.figures} onContextMenu={event => menuAt(event, [{ name: copy.openLong, command: 'open', disabled: busy, run: onOpen }], event.currentTarget)}>
+    <aside className="library" aria-label={copy.figures} onContextMenu={event => menuAt(event, ways, event.currentTarget)}>
       <header>
         <h2>{copy.figures}</h2>
         <Button tip={copy.openTip} command="open" tipAt="start" disabled={busy} onClick={onOpen}>{copy.open}</Button>
+        <IconButton icon="more" name={copy.livliv.more} disabled={busy} onClick={event => menuUnder(event, ways)} />
       </header>
       <div className="lists">
         {site.state !== 'none' && (

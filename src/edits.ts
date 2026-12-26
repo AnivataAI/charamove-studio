@@ -16,6 +16,7 @@ import { drawnArms } from './armBind.ts'
 import { boundSteps, chainsOf, isBoundStep, isStill, keptOf, takeBound, takeBoneless, withKept } from './boundSteps.ts'
 import { HAIR } from './hair.ts'
 import { holdOf, reachOf } from './reach.ts'
+import { isOfLivLiv } from './livliv/made.ts'
 import { goesWith } from './shape.ts'
 
 export const EDITABLE_ROLES = ['headwear', 'earwear', 'neckwear', 'topwear', 'bottomwear', 'legwear', 'footwear', 'objects'] as const
@@ -84,6 +85,8 @@ export interface Playback {
 
 /** One thing in the panel: a piece, or (on a package split the old way) a layer. */
 export interface PieceRow {
+  /** Of a figure made of a LivLiv character, whose clothes are one: what its kinds are called is not what they are elsewhere. */
+  made?: boolean
   /** What a step names (docs/edit-record.md §2). */
   target: string
   role: EditableRole | 'handwear' | HairRole
@@ -289,6 +292,7 @@ export function pieceRows(playback: Playback): PieceRow[] {
   const pieces = (playback.version ?? 0) >= PIECES_VERSION
   const table = new Map((playback.pieces?.pieces ?? []).map(piece => [piece.id, piece]))
   const rows = new Map<string, PieceRow>()
+  const made = isOfLivLiv(playback)
   /** Rows of layers that name no piece. */
   const coarse = new Set<string>()
   for (const layer of playback.layers) {
@@ -307,10 +311,12 @@ export function pieceRows(playback: Playback): PieceRow[] {
       role: layer.role,
       label: piece === undefined ? undefined : table.get(piece)?.label,
       layers: [layer.name],
-      holdsSkin: piece === undefined && HOLDS_SKIN.includes(layer.role),
+      // Of a LivLiv character the neck itself is drawn in what it has there.
+      holdsSkin: piece === undefined && (HOLDS_SKIN.includes(layer.role) || (made && layer.role === 'neckwear')),
       mixedParts: false,
       hangsFrom: [Math.round((layer.x ?? 0) + (layer.w ?? 0) / 2), Math.round(layer.y ?? 0)],
       side: layer.side ?? undefined,
+      ...(made ? { made } : {}),
     })
   }
   // On a package split the old way, a target that is a role's own name is the whole coarse class
