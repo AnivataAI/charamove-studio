@@ -17,6 +17,8 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::sync::{mpsc, oneshot, watch};
 
+use crate::awake::Awake;
+
 /// What both ends of the channel have to agree on: raised when what goes over it changes.
 pub const LINK: u32 = 1;
 /// How long the page, started just now, is waited for.
@@ -147,6 +149,8 @@ impl Bridge {
         if tokio::time::timeout(PAGE_WITHIN, ready.wait_for(|ready| *ready)).await.is_err() {
             return refused("starting", "The studio is still starting. Try again in a few seconds.");
         }
+        // Whoever asks is in front of the studio's window more often than not.
+        let _awake = Awake::new("Working for an AI", false);
         let call = self.next.fetch_add(1, Ordering::Relaxed);
         let (send, answer) = oneshot::channel();
         self.waiting.lock().expect("bridge lock").insert(call, send);

@@ -17,7 +17,7 @@
 //! the library opens: nothing names it, and saving makes the same package again.
 
 use std::borrow::Cow;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -28,6 +28,7 @@ use myriad_figure_export::{ExportError, Frames, Options, Package, bundle, safe_n
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::awake::Awake;
 use crate::package_id::{is_package_id, package_id};
 
 const MANIFEST: &str = "manifest.json";
@@ -211,6 +212,8 @@ pub struct Library {
     away: Mutex<Vec<Figure>>,
     /// Packages of the site's that cannot be edited here: a picture their record names is not to be had.
     view_only: Mutex<std::collections::HashSet<String>>,
+    /// The frames being drawn, by their session: the window may be covered meanwhile.
+    drawing: Mutex<HashMap<String, Awake>>,
 }
 
 impl Library {
@@ -223,7 +226,7 @@ impl Library {
         }
         let _ = fs::remove_dir_all(root.join("bundle-frames"));
         fs::create_dir_all(root.join("bundle-frames")).map_err(|error| format!("cannot make the library: {error}"))?;
-        Ok(Self { root, figures: Mutex::new(()), away: Mutex::default(), view_only: Mutex::default() })
+        Ok(Self { root, figures: Mutex::new(()), away: Mutex::default(), view_only: Mutex::default(), drawing: Mutex::default() })
     }
 
     /// Takes `figures` for those of the site's. One that was fetched stays as it was: what is on the screen is
@@ -806,7 +809,18 @@ impl Library {
         }
         let dir = self.bundle_frames_dir(&session)?;
         fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+        self.drawing.lock().expect("library lock").insert(session.clone(), Awake::new("Writing frames", true));
         Ok(session)
+    }
+
+    /// No more frames are drawn of what was begun: the page that drew them is gone.
+    pub fn abandon_bundle_frames(&self) {
+        self.drawing.lock().expect("library lock").clear();
+    }
+
+    /// The frames of `session` are all drawn; the studio is kept awake until what this gives is dropped.
+    fn drawn(&self, session: &str) -> Option<Awake> {
+        self.drawing.lock().expect("library lock").remove(session)
     }
 
     /// Writes one recorded frame file (`index.json`, `<clip>/<n>.png`, or a sheet with what is beside it) into a staging session.
@@ -825,6 +839,7 @@ impl Library {
 
     /// Removes a temporary frame staging session directory, ignoring one already gone.
     pub fn cleanup_bundle_frames(&self, session: &str) -> Result<(), String> {
+        drop(self.drawn(session));
         let dir = self.bundle_frames_dir(session)?;
         match fs::remove_dir_all(&dir) {
             Ok(()) => Ok(()),
@@ -835,6 +850,7 @@ impl Library {
 
     /// Puts the sequence frames or sprite sheets of `session`, with their index, into a new folder `name` in `dir`. Never into one there.
     pub fn export_frames(&self, session: &str, dir: &Path, name: &str) -> Result<PathBuf, String> {
+        let _awake = self.drawn(session);
         let staged = self.bundle_frames_dir(session)?;
         let _cleanup = RemoveDirOnDrop(Some(staged.clone()));
         if !["index.json", "sprite-frames.tres", "lines.json"].iter().any(|index| staged.join(index).is_file()) {
@@ -868,6 +884,7 @@ impl Library {
         zip: bool,
         frames_session: Option<&str>,
     ) -> Result<PathBuf, String> {
+        let _awake = frames_session.and_then(|session| self.drawn(session));
         let frames_dir = frames_session.map(|session| self.bundle_frames_dir(session)).transpose()?;
         let _cleanup = RemoveDirOnDrop(frames_dir.clone());
         let (manifest, atlas) = (self.manifest(id)?, self.atlas(id)?);
@@ -1897,6 +1914,7 @@ pub(crate) mod tests {
         let dir3 = library.export_bundle(figure.current(), &dest, "Mira / with frames", false, Some(&session)).unwrap();
         assert!(dir3.join("frames/index.json").is_file() && dir3.join("frames/idle/0000.png").is_file());
         assert!(!library.bundle_frames_dir(&session).unwrap().exists(), "staging dir is cleaned up");
+        assert!(library.drawing.lock().unwrap().is_empty());
 
         // By themselves: a folder of them, never one that is there.
         assert!(library.begin_bundle_frames(Some(&home.path().join("nowhere"))).is_err());
