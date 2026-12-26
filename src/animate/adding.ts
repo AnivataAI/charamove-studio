@@ -46,6 +46,13 @@ export function seenAt(segment: Segment): number {
   return segment.part === 'gesture' ? segment.start + Math.min(ARM_TIME + 0.1, segment.duration / 2) : peakOf(segment)
 }
 
+/** Where to go from `time` for `segment` to be seen; null: it is seen there. Just begun, there is nothing of it yet. */
+export function toSee(segment: Segment, time: number): number | null {
+  // A sound is heard, and a backdrop there, from where it begins.
+  const best = segment.row === 'sound' || segment.row === 'backdrop' ? segment.start : seenAt(segment)
+  return time >= Math.min(best, segment.start + 0.1) && time < endOf(segment) ? null : best
+}
+
 /** Whether the two are of one thing, of which the one that begins later is seen. */
 const over = (a: Segment, b: Segment) => laneOf(a) === laneOf(b) || (a.part === 'gesture' && b.part === 'gesture' && (!a.side || !b.side || a.side === 'both' || b.side === 'both'))
 
