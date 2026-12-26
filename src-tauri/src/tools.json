@@ -163,7 +163,7 @@
     {
       "name": "export_figure",
       "title": "Write a figure out",
-      "description": "Writes the open figure out, to a file or folder at the path given back. what package: her package, to bring in elsewhere. engine: a bundle for a game engine (Godot, Unity, Unreal, Cocos), with her frames recorded too when frames is given. picture: one see-through PNG of her in a pose. These three are of the version saved last, not of what is unsaved. what layers, as when it is left out: writes layers of a piece as PNGs, as they are in her draft, each with a picture of all of her at that place to draw by. To change what is drawn: draw over the layer's file with a program of yours, the same size, clear where nothing is, and put it back with edit_figure, redraw.",
+      "description": "Writes the open figure out, to a file or folder at the path given back. what package: all of her in one .chara file, to bring in elsewhere; with folder, as a folder instead. engine: a bundle for a game engine (Godot, Unity, Unreal, Cocos), with her frames recorded too when frames is given. picture: one see-through PNG of her in a pose. These three are of the version saved last, not of what is unsaved. what layers, as when it is left out: writes layers of a piece as PNGs, as they are in her draft, each with a picture of all of her at that place to draw by. To change what is drawn: draw over the layer's file with a program of yours, the same size, clear where nothing is, and put it back with edit_figure, redraw.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -187,6 +187,7 @@
           },
           "additionalProperties": false
         },
+          "folder": { "type": "boolean", "description": "package: true for a folder with manifest.json and atlas.png, which players and engines read." },
           "zip": { "type": "boolean", "description": "engine: true for one zip; a folder as usual." },
           "frames": {
             "description": "engine: which frames are recorded with it, {} for all; none when left out. All of them take long and much room.",
@@ -225,7 +226,7 @@
     {
       "name": "manage_figure",
       "title": "Rename, put aside, go back",
-      "description": "What is done with figures beside changing one. rename; put_aside (off the list, all kept) and put_back; bring_in (a figure's package from a folder on this computer, as a figure of the user's; or a LivLiv character's .livliv or a Catchlight one's .clm file, for films only); convert (makes a figure that can be changed, used in actions and exported of a LivLiv character, and tells what is lost and on what terms it is: tell the user); read_site (reads the site's figures again). Of the one that is open, with base_rev: use_version (she is shown as an earlier or later version of hers; all are kept; what is unsaved goes off her, and undo of figure brings it back) and discard (what is unsaved on her, the user's changes too; undo of figure brings it back). Deleting, and what the site has: ask_user.",
+      "description": "What is done with figures beside changing one. rename; put_aside (off the list, all kept) and put_back; bring_in (a figure from its .chara file, or its package's folder, on this computer, as a figure of the user's; or a LivLiv character's .livliv or a Catchlight one's .clm file, for films only); convert (makes a figure that can be changed, used in actions and exported of a LivLiv character, and tells what is lost and on what terms it is: tell the user); read_site (reads the site's figures again). Of the one that is open, with base_rev: use_version (she is shown as an earlier or later version of hers; all are kept; what is unsaved goes off her, and undo of figure brings it back) and discard (what is unsaved on her, the user's changes too; undo of figure brings it back). Deleting, and what the site has: ask_user.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -233,7 +234,7 @@
           "figure": { "type": "string", "description": "A figure's key, from get_project; the open one when left out. convert: a LivLiv character's." },
           "name": { "type": "string", "maxLength": 64, "description": "rename: what she is called from now on." },
           "version": { "type": "string", "description": "use_version: one of hers, from get_figure." },
-          "path": { "type": "string", "description": "bring_in: the package's folder, or the .livliv or .clm file, its whole path. convert: the .livliv file, when it is not one of get_project's." },
+          "path": { "type": "string", "description": "bring_in: the .chara file or the package's folder, or the .livliv or .clm file, its whole path. convert: the .livliv file, when it is not one of get_project's." },
           "base_rev": { "type": "string", "description": "use_version, discard: the latest rev of the figure you read." },
           "label": { "type": "string", "maxLength": 80, "description": "What this is, in a few words of the user's language: they see it." }
         },

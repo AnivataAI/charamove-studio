@@ -46,7 +46,7 @@ Charamove Studio 编辑的对象叫**形象**：把平面立绘分成图层后�
 
 - 把三十个预设动作或自己制作的动作导出为 PNG 序列帧，或附带 Godot 资源文件的精灵表。
 - 把一个文件夹里的语音批量做成对白素材，附带 [Rhubarb Lip Sync](https://github.com/DanielSWolf/rhubarb-lip-sync) 格式的口型 JSON。
-- 导出形象本身（Charamove 格式），用 Charamove Player（绘制形象的播放器）的 Godot 扩展在 Godot 4 中实时显示。其他引擎可以使用序列帧和精灵表。
+- 把形象本身导出为 `.chara` 文件；或导出为文件夹，用 Charamove Player（绘制形象的播放器）的 Godot 扩展在 Godot 4 中实时显示。其他引擎可以使用序列帧和精灵表。
 
 **与 AI 协作**
 
@@ -61,7 +61,7 @@ Charamove Studio 编辑的对象叫**形象**：把平面立绘分成图层后�
 
 | 来源 | 编辑 | 用于视频 |
 | --- | --- | --- |
-| Charamove 格式的形象：含 `manifest.json` 和 `atlas.png` 的文件夹 | 可以 | 可以 |
+| Charamove 形象：`.chara` 文件，或含 `manifest.json` 和 `atlas.png` 的文件夹 | 可以 | 可以 |
 | [LivLiv](https://github.com/livliv-dev) 角色（`.livliv`） | 转换后可以 | 可以 |
 | [Catchlight](https://github.com/hyperlogue/catchlight) 角色（`.clm`） | 不可以 | 可以 |
 
@@ -94,7 +94,7 @@ npm run tauri build
 
 ## 制作第一个视频
 
-1. 在「形象」中点击「打开」，选择 Charamove 形象的文件夹。
+1. 在「形象」中点击「打开」，选择 `.chara` 文件。
 2. 切换到「动画」，在「成片」下点击「新建」。
 3. 在窗口中间选择形象，再到右侧「素材」中添加人声，初稿会自动生成。
 4. 在「台词或歌词」中填写内容，每行一句，口型和字幕会随之更新。想换一版动作，点击「重新生成」。

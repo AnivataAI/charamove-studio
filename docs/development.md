@@ -69,7 +69,7 @@ The page works with files, packages, sites and services only through `StudioHost
 
 | File | Purpose |
 | --- | --- |
-| `library.rs`, `package_id.rs` | Packages and figures on disk |
+| `library.rs`, `package_id.rs`, `chara_file.rs` | Packages and figures on disk, and the `.chara` file |
 | `animations.rs`, `characters.rs` | Films, media and other platforms' characters |
 | `site.rs` | The only code that connects to a site |
 | `painter.rs` | The only code that connects to an image service |
@@ -89,6 +89,8 @@ To update it, check out the new commit in `player/` and set the same commit for 
 ## Package ids
 
 A package is stored under the SHA-256 defined in the Charamove format (`player/docs/format.md`, §1.3; that document still uses an earlier name), taken over the manifest as it is in the file.
+
+A `.chara` file is a ZIP with the package's two files at its root: `manifest.json`, deflated, and `atlas.png`, stored. The bytes are those of the folder, so both have the same id. The player's readers take the folder only.
 
 ## Third-party work
 

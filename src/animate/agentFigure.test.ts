@@ -94,7 +94,7 @@ function studio(site = false) {
   const here = [figure, other]
   const asked: string[] = []
   const host = {
-    films: async () => [], figures: async () => (site ? [] : here), manifest: async (id: string) => ({ anime25dPlayback: id === 'l1' ? { ...playback, madeFrom: LIV } : playback }),
+    films: async () => [], figures: async () => (site ? [] : here), atlasUrl: async () => 'blob:none', exportPackage: async (id: string, dir: string, name: string, folder: boolean) => { asked.push(`${id} ${folder}`); return `${dir}/${name}${folder ? '' : '.chara'}` }, manifest: async (id: string) => ({ anime25dPlayback: id === 'l1' ? { ...playback, madeFrom: LIV } : playback }),
     importImage: async (path: string) => {
       asked.push(path)
       if (!path.endsWith('.png')) throw new Error('not a picture')
@@ -517,6 +517,13 @@ test('what the user does while they are waited for is seen before anything is do
     assert.equal((await answer).code, 'changed_meanwhile')
   }
   assert.deepEqual([draft().changes, managed, questions], [theirs.changes, [], []])
+})
+
+test('she is written out as one file, or as a folder when that is asked for', async () => {
+  const { did, asked } = await opened()
+  assert.equal((await did('export_figure', { what: 'package', dir: '/out' })).path, '/out/Mira.chara')
+  assert.equal((await did('export_figure', { what: 'package', folder: true, name: 'For Godot', dir: '/out' })).path, '/out/For Godot')
+  assert.deepEqual(asked, ['p1 false', 'p1 true'])
 })
 
 test('a package is brought in from this computer alone, and what is stopped is told as that', async () => {

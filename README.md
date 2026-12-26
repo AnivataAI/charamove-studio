@@ -46,7 +46,7 @@ Charamove Studio works with **figures**: flat drawings split into layers, which 
 
 - Export thirty preset actions, or your own, as PNG sequences, or as sprite sheets with a resource file for Godot.
 - Turn a folder of voice files into dialogue, with mouth cues in the JSON format of [Rhubarb Lip Sync](https://github.com/DanielSWolf/rhubarb-lip-sync).
-- Export the figure itself in the Charamove format and draw it live in Godot 4 with the extension from Charamove Player, the library that draws figures. Other engines can use the PNG sequences and sprite sheets.
+- Export the figure itself as a `.chara` file. Exported as a folder, it can be drawn live in Godot 4 with the extension from Charamove Player, the library that draws figures. Other engines can use the PNG sequences and sprite sheets.
 
 **Work with an AI**
 
@@ -61,7 +61,7 @@ The app edits figures that already exist. It does not turn a drawing into a figu
 
 | Source | Edit | Use in a video |
 | --- | --- | --- |
-| A figure in the Charamove format: a folder with `manifest.json` and `atlas.png` | Yes | Yes |
+| A Charamove figure: a `.chara` file, or a folder with `manifest.json` and `atlas.png` | Yes | Yes |
 | A [LivLiv](https://github.com/livliv-dev) character (`.livliv`) | After conversion | Yes |
 | A [Catchlight](https://github.com/hyperlogue/catchlight) character (`.clm`) | No | Yes |
 
@@ -94,7 +94,7 @@ Builds are not signed. If you pass one on, macOS and Windows warn the person who
 
 ## Make your first video
 
-1. Under **Figure**, choose **Open** and select the folder of a Charamove figure.
+1. Under **Figure**, choose **Open** and select a `.chara` file.
 2. Switch to **Animation**. Under **Films**, choose **New**.
 3. Choose the figure in the middle of the window, then add a voice under **Source** on the right. A draft is made at once.
 4. Enter what is said under **Lines or lyrics**, one sentence per line. The mouth and captions follow the text. For different movement, choose **Regenerate**.

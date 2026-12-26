@@ -1,4 +1,4 @@
-// Exports the version shown: as a figure package, or as a game engine bundle (myriad-figure-export)
+// Exports the version shown: as a figure package in one .chara file or a folder, or as a game engine bundle (myriad-figure-export)
 // in a folder or a zip, with see-through PNG sequence frames recorded by the player when wanted, or as
 // one see-through picture of her as she is held.
 
@@ -38,6 +38,7 @@ export function ExportSheet({ host, name, target, held, version, dirty, onSave, 
   onClose: () => void
 }) {
   const [what, setWhat] = useState<'package' | 'engine' | 'picture'>('package')
+  const [folder, setFolder] = useState(false)
   const [zip, setZip] = useState(false)
   const [withFrames, setWithFrames] = useState(false)
   const [frames, setFrames] = useState<FrameChoice>(ALL_FRAMES)
@@ -62,7 +63,7 @@ export function ExportSheet({ host, name, target, held, version, dirty, onSave, 
       const exported = saveFirst ? await onSave() : target
       if (!exported) return onClose()
       if (!alive.current) return
-      const wanted = what === 'package' ? { what } : what === 'picture' ? { what, held } : { what, zip, frames: withFrames ? frames : null }
+      const wanted = what === 'package' ? { what, folder } : what === 'picture' ? { what, held } : { what, zip, frames: withFrames ? frames : null }
       const path = await writeOut(host, exported, name, dir, wanted, { gone: () => !alive.current, onDoing: say })
       if (!alive.current) return
       onExported(path, saveFirst)
@@ -96,7 +97,12 @@ export function ExportSheet({ host, name, target, held, version, dirty, onSave, 
     <Sheet title={copy.exportTitle(name)} onClose={onClose} onEnter={nothing ? undefined : () => run(false)}>
       <div className="export-what">
         <Segments name={copy.exportWhat} value={what} choices={[{ value: 'package', name: copy.exportPackage }, { value: 'engine', name: copy.exportEngine }, { value: 'picture', name: copy.exportPicture }]} onPick={setWhat} />
-        <p className="hint">{what === 'package' ? copy.exportPackageHow : what === 'engine' ? copy.exportEngineHow : copy.exportPictureHow(isAtRest(held) ? null : heldSaid(held))}</p>
+        <p className="hint">{what === 'package' ? (folder ? copy.exportPackageFolderHow : copy.exportPackageHow) : what === 'engine' ? copy.exportEngineHow : copy.exportPictureHow(isAtRest(held) ? null : heldSaid(held))}</p>
+        {what === 'package' && (
+          <Field name={copy.exportFormat}>
+            <Segments name={copy.exportFormat} value={folder ? 'folder' : 'file'} choices={[{ value: 'file', name: copy.exportOneFile }, { value: 'folder', name: copy.exportFolder }]} onPick={value => setFolder(value === 'folder')} />
+          </Field>
+        )}
         {what === 'engine' && (
           <>
             <Field name={copy.exportFormat}>
