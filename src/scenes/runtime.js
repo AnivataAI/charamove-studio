@@ -86,9 +86,9 @@ function guardGraphics(kind, name) {
   const wrote = new WeakMap()
   const keeps = new WeakMap()
   /** What it does itself, whatever the scene has put on a context since. */
-  const does = Object.fromEntries(['shaderSource', 'getShaderSource', 'compileShader', 'getExtension', 'getShaderParameter', 'getShaderInfoLog', 'createFramebuffer', 'createTexture', 'getParameter', 'bindTexture', 'texImage2D', 'bindFramebuffer', 'framebufferTexture2D', 'readPixels', 'isContextLost', 'bindBuffer', 'isEnabled', 'enable', 'disable', 'colorMask', 'clearColor', 'clear'].map(what => [what, (gl, ...given) => apply(natives[what], gl, given)]))
+  const does = Object.fromEntries(['shaderSource', 'getShaderSource', 'compileShader', 'getExtension', 'getShaderParameter', 'getShaderInfoLog', 'createFramebuffer', 'createTexture', 'getParameter', 'bindTexture', 'texImage2D', 'bindFramebuffer', 'framebufferTexture2D', 'readPixels', 'isContextLost', 'bindBuffer', 'isEnabled', 'enable', 'disable', 'colorMask', 'clearColor', 'clear', 'pixelStorei'].map(what => [what, (gl, ...given) => apply(natives[what], gl, given)]))
   const natives = Object.fromEntries(Object.keys(does).map(what => [what, own[what]]))
-  const IS = Object.fromEntries(['COMPILE_STATUS', 'FRAMEBUFFER', 'READ_FRAMEBUFFER', 'FRAMEBUFFER_BINDING', 'READ_FRAMEBUFFER_BINDING', 'TEXTURE_BINDING_2D', 'TEXTURE_2D', 'COLOR_ATTACHMENT0', 'RGBA', 'UNSIGNED_BYTE', 'PIXEL_PACK_BUFFER', 'PIXEL_PACK_BUFFER_BINDING', 'SCISSOR_TEST', 'RASTERIZER_DISCARD', 'COLOR_WRITEMASK', 'COLOR_CLEAR_VALUE', 'COLOR_BUFFER_BIT'].map(what => [what, own[what]]))
+  const IS = Object.fromEntries(['COMPILE_STATUS', 'FRAMEBUFFER', 'READ_FRAMEBUFFER', 'FRAMEBUFFER_BINDING', 'READ_FRAMEBUFFER_BINDING', 'TEXTURE_BINDING_2D', 'TEXTURE_2D', 'COLOR_ATTACHMENT0', 'RGBA', 'UNSIGNED_BYTE', 'PIXEL_PACK_BUFFER', 'PIXEL_PACK_BUFFER_BINDING', 'SCISSOR_TEST', 'RASTERIZER_DISCARD', 'COLOR_WRITEMASK', 'COLOR_CLEAR_VALUE', 'COLOR_BUFFER_BIT', 'PACK_ROW_LENGTH', 'PACK_SKIP_ROWS', 'PACK_SKIP_PIXELS'].map(what => [what, own[what]]))
   own.shaderSource = function (shader, source) {
     const text = String(source)
     does.shaderSource(this, shader, counted(text, name))
@@ -114,9 +114,9 @@ function guardGraphics(kind, name) {
       does.framebufferTexture2D(gl, IS.FRAMEBUFFER, IS.COLOR_ATTACHMENT0, IS.TEXTURE_2D, texture, 0)
       does.bindFramebuffer(gl, IS.FRAMEBUFFER, framed)
       does.bindTexture(gl, IS.TEXTURE_2D, bound)
-      keeps.set(gl, own = { frame, since: 0, each: 1, spent: 0, turn, from: clock(), pixel: new Uint8Array(4) })
+      keeps.set(gl, own = { frame, since: 0, each: 1, spent: 0, turn, pixel: new Uint8Array(4) })
     }
-    if (own.turn !== turn) [own.turn, own.spent, own.from] = [turn, 0, clock()]
+    if (own.turn !== turn) [own.turn, own.spent] = [turn, 0]
     const framed = does.getParameter(gl, IS.FRAMEBUFFER_BINDING)
     const from = IS.READ_FRAMEBUFFER ? does.getParameter(gl, IS.READ_FRAMEBUFFER_BINDING) : null
     const packed = IS.PIXEL_PACK_BUFFER ? does.getParameter(gl, IS.PIXEL_PACK_BUFFER_BINDING) : null
@@ -125,6 +125,9 @@ function guardGraphics(kind, name) {
     // A pixel nobody drew on is there at once, whatever waits: so one is drawn after all else, and read.
     const off = [IS.SCISSOR_TEST, IS.RASTERIZER_DISCARD].filter(each => each && does.isEnabled(gl, each))
     const [mask, clears] = [does.getParameter(gl, IS.COLOR_WRITEMASK), does.getParameter(gl, IS.COLOR_CLEAR_VALUE)]
+    // Nor is one read that would lie outside of what it is read into.
+    const packs = [IS.PACK_ROW_LENGTH, IS.PACK_SKIP_ROWS, IS.PACK_SKIP_PIXELS].filter(each => each).map(each => [each, does.getParameter(gl, each)])
+    for (const [each] of packs) does.pixelStorei(gl, each, 0)
     for (const each of off) does.disable(gl, each)
     does.colorMask(gl, true, true, true, true)
     does.clearColor(gl, 1, 1, 1, 1)
@@ -133,17 +136,17 @@ function guardGraphics(kind, name) {
     does.readPixels(gl, 0, 0, 1, 1, IS.RGBA, IS.UNSIGNED_BYTE, own.pixel)
     const took = clock() - began
     if (does.isContextLost(gl)) throw new Reset(RESET)
+    for (const [each, had] of packs) does.pixelStorei(gl, each, had)
     for (const each of off) does.enable(gl, each)
-    does.colorMask(gl, ...mask)
-    does.clearColor(gl, ...clears)
+    does.colorMask(gl, mask[0], mask[1], mask[2], mask[3])
+    does.clearColor(gl, clears[0], clears[1], clears[2], clears[3])
     does.bindFramebuffer(gl, IS.FRAMEBUFFER, framed)
     if (IS.READ_FRAMEBUFFER) does.bindFramebuffer(gl, IS.READ_FRAMEBUFFER, from)
     if (packed) does.bindBuffer(gl, IS.PIXEL_PACK_BUFFER, packed)
     own.since = 0
     own.each = took < 2 ? Math.min(256, own.each * 2) : 1
     own.spent += took
-    // Where it has too much waiting it is what gives it more that waits, and not the reading: the time in all counts too.
-    if (own.spent > DRAWN_WITHIN || clock() - own.from > 2 * DRAWN_WITHIN) throw new Wrong('the graphics card takes too long over one frame: fewer rounds in the shaders’ loops, or fewer things drawn')
+    if (own.spent > DRAWN_WITHIN) throw new Wrong('the graphics card takes too long over one frame: fewer rounds in the shaders’ loops, or fewer things drawn')
   }
   // How long one of these takes is not known before it is done: one with far too much in it has the system reset the card,
   // and the scene is stopped for it (Reset).
@@ -154,8 +157,11 @@ function guardGraphics(kind, name) {
       // Numbers from here on: what is asked for its number twice could give another.
       const numbers = given.map(Number)
       if (!(points(...numbers) <= MOST_POINTS)) throw new Wrong(`${draws}: more than ${MOST_POINTS} points at once`)
+      const began = clock()
       apply(draw, this, numbers)
       const keep = keeps.get(this)
+      // Where the card has too much waiting it is here that it is waited for.
+      if (keep && keep.turn === turn) keep.spent += clock() - began
       if (!keep || ++keep.since >= keep.each) settle(this)
     }
   }

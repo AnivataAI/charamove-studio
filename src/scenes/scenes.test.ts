@@ -69,7 +69,9 @@ test('every loop of a shader ends, whatever it says', () => {
   for (const hidden of [
     '#define L for(;;)\nvoid main() { L; }', '\f#define L for(;;)\nvoid main() { L; for(;;); }', '#define B {\nvoid main() { while(true) B } }', '#define while if\nvoid main() {}', 'void main() { for (;; }', '#define J(a,b) a##b\nvoid main() { for (;;); }',
     'void main() { for(;;\n#if 0\n) x; (\n#endif\n) { y; } }', 'void main() { for(;;)\n#if 0\n{ x; }\n#endif\n{ y; } }', 'void main() { while\n#if 0\n(a)\n#endif\n(true) y; }', 'void main() {\n#if 0\n{\n#endif\nfor(;;) x; }',
+    '#define Z(a)\n#define break Z(\u2028)\nvoid main() { for(;;) { x; } }', '#define Z(a)\n#define L for(;;) Z(\u2028)\nvoid main() { L x; }', '#define Z(a)\nvoid main() { Z(\n\u00a0# ) for(;;) { x; } }',
   ]) assert.throws(() => counted(hidden, 'N'), hidden)
+  assert.doesNotThrow(() => counted('// 光\u2028\nvoid main() { for (;;) x; }', 'N'))
   // Which while ends a do is not gone by: one that is not there takes no count away.
   assert.equal(rounds('void main() {\n#if 0\ndo {}\n#endif\nx; while(true) { y; } }'), 1)
   assert.equal(rounds('#define D(a)\nvoid main() { D(do {}) x; while(true) { y; } }'), 1)

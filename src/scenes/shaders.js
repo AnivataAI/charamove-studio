@@ -65,6 +65,8 @@ function headOf(text) {
 export function counted(source, name) {
   // A line that goes on in the next is one: as many lines are put after it, so that errors stay where they are.
   const text = bare(String(source).replace(/\r\n?/g, '\n')).replace(/(?:[^\n]*\\\n)+[^\n]*/g, joined => joined.replace(/\\\n/g, '  ') + '\n'.repeat(joined.split('\\\n').length - 1))
+  // What is a space or the end of a line is not the same here and there but for these; comments are gone by now.
+  if (/[^\t\n\v\f\x20-\x7e]/.test(text)) throw new Error('outside its comments a shader is written in plain ASCII')
   if (text.includes(name)) throw new Error('a shader may not use this name')
   if (!LOOPS.test(text) && !text.includes('##')) return text
   const head = headOf(text)

@@ -135,6 +135,12 @@ const parts: Record<string, () => Promise<void>> = {
       attempt(() => { self.String = () => (seen += 1, '') })`
     const tampered = await pixel(`${taken}\nexport function draw(f) { ${RAW(LONG)}\nconsole.log(seen) }`)
     await check('nor when the scene put its own in place of what the language does', tampered.at?.join() === '255,255,0,255' && tampered.said?.at(-1) === '0', tampered)
+    // Reading made to fail, or the pixel it goes by taken away: it is waited for all the same.
+    const HEAVY = "for (let i = 0; i < 1e5; i++) f.shade('void main() { float x = 0.; for (int i = 0; i < 9000; i++) x += sin(x + uv.x); colour = vec4(x); }')"
+    for (const [name, first] of [['reading made to fail', 'f.gl.pixelStorei(f.gl.PACK_SKIP_PIXELS, 1000)'], ['its own way to go through numbers', "const all = Object.getPrototypeOf(Float32Array.prototype); all[Symbol.iterator] = function* () { f.gl.framebufferTexture2D(f.gl.FRAMEBUFFER, f.gl.COLOR_ATTACHMENT0, f.gl.TEXTURE_2D, null, 0); yield* [0, 0, 0, 0] }"]]) {
+      const heavy = await pixel(`export function draw(f) { ${first}; ${HEAVY} }`)
+      await check(`too much drawn is ended with ${name}`, /takes too long over one frame/.test(heavy.wrong ?? ''), heavy)
+    }
     const lies = await pixel(`export function draw(f) { let n = 0; f.gl.drawArrays(f.gl.POINTS, 0, { valueOf: () => (n++ ? 2e9 : 1) }); console.log(n) }`)
     await check('a number is asked for once', lies.said?.at(-1) === '1', lies)
     const ways = await pixel(`export function draw(f) { console.log([navigator.gpu, Object.getPrototypeOf(navigator).gpu, Object.getPrototypeOf(Object.getPrototypeOf(self)).fetch, self.__proto__.importScripts, f.gl.getExtension('WEBGL_multi_draw')].map(String).join()) }`)

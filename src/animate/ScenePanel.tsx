@@ -204,7 +204,7 @@ export function SceneCode({ bench, film, segment, act }: { bench: Bench, film: F
           <>
             <div className="code">
               <pre ref={numbers} aria-hidden>{Array.from({ length: lines }, (_, index) => <span key={index} className={trouble?.line === index + 1 && text === scene.code ? 'bad' : undefined}>{index + 1}{'\n'}</span>)}</pre>
-              <textarea wrap="off" spellCheck={false} autoCapitalize="off" autoCorrect="off" aria-label={words.sceneCode} maxLength={MOST_CODE} value={text} onChange={event => setText(event.target.value)} onBlur={() => { if (document.hasFocus()) keep() }} onScroll={event => { numbers.current!.scrollTop = event.currentTarget.scrollTop }} onKeyDown={event => {
+              <textarea wrap="off" spellCheck={false} autoCapitalize="off" autoCorrect="off" aria-label={words.sceneCode} maxLength={MOST_CODE} value={text} onChange={event => setText(event.target.value)} onBlur={() => { if (document.hasFocus() && !other) keep() }} onScroll={event => { numbers.current!.scrollTop = event.currentTarget.scrollTop }} onKeyDown={event => {
                 if (event.nativeEvent.isComposing) return
                 if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
                   event.preventDefault()
