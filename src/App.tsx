@@ -74,7 +74,9 @@ import { VersionList } from './VersionList'
 import { CompareSheet } from './CompareSheet'
 import { changeable } from './versionRead'
 import { rowName } from './names'
-import { pieceFromFigure, pieceFromPicture } from './newPiece'
+import type { Arrived } from './newPiece'
+import { pieceFromFigure, pieceFromPicture, withPiece } from './newPiece'
+import { takenWithBones } from './takeOut'
 import { listed, PickPanel } from './PickPanel'
 import { PieceEditor } from './PieceEditor'
 import { useLook } from './PieceThumb'
@@ -938,11 +940,11 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
   }
 
   /** Puts a new piece in the draft, and it is the one chosen. */
-  const addPiece = (make: (added: Added[]) => Added | null) => {
-    const piece = make(latest.current.added ?? [])
-    if (!piece) throw new Error(copy.noMount)
-    setAdded(added => [...added, piece])
-    setSelected(piece.target)
+  const addPiece = (make: (added: Added[]) => Arrived | null) => {
+    const came = make(latest.current.added ?? [])
+    if (!came) throw new Error(copy.noMount)
+    edit(draft => withPiece(draft, came))
+    setSelected(came.piece.target)
     setTool('pick')
     panels.openRight()
   }
@@ -950,7 +952,10 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
   const addPicture = (path: string) => run('working', async () => {
     if (!opened) return
     const { image } = await host.importImage(path)
-    addPiece(added => pieceFromPicture(opened.base.playback, added, image, copy.addedName))
+    addPiece(added => {
+      const piece = pieceFromPicture(opened.base.playback, added, image, copy.addedName)
+      return piece && { piece }
+    })
   })
 
   const pickPicture = async () => {
@@ -960,7 +965,9 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
 
   const takeFrom = (from: Figure, target: string, name: string) => run('working', async () => {
     if (!opened) return
-    const [taken, manifest] = await Promise.all([host.takePiece(current(from), target), host.manifest(current(from))])
+    const id = current(from)
+    const manifest = await host.manifest(id)
+    const taken = await takenWithBones(host, id, manifest, target)
     addPiece(added => pieceFromFigure(opened.base.playback, added, manifest.anime25dPlayback as Playback, taken, name))
   })
 

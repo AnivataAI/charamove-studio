@@ -4,9 +4,10 @@
 
 import type { Added, AddedClass, Change, Draft, MotionKind, PieceRow, Playback, Recolor } from '../edits.ts'
 import type { KeptImage, Taken } from '../host.ts'
+import type { Arrived } from '../newPiece.ts'
 import { ADDED_CLASSES, addedRow, carried, classOf, motionFor, mountsFor, mountTarget, NO_SHIFT, withChange } from '../edits.ts'
 import { isStill } from '../boundSteps.ts'
-import { canvasOf, pieceFromFigure, pieceFromPicture, pieceOfKind } from '../newPiece.ts'
+import { canvasOf, pieceFromFigure, pieceFromPicture, pieceOfKind, withPiece } from '../newPiece.ts'
 import { SCALE, shapeOf } from '../shape.ts'
 import { putAt } from '../worn.ts'
 import { Refused } from './commands.ts'
@@ -81,7 +82,10 @@ function stepDone(next: Draft, rows: readonly PieceRow[], references: readonly s
   refuseOther(step, at)
   const added = next.added ?? []
   if (step.do === 'add') {
-    return { ...next, added: [...added, made(added, references, step, at, adding)] }
+    const [came, piece] = made(added, references, step, at, adding)
+    const first = withPiece(next, came)
+    // Its bones go with it to where the step puts it.
+    return carried(first, { ...first, added: [...added, piece] })
   }
   if (step.piece === undefined) throw new Refused(at, `piece is needed to ${step.do}`)
   const own = added.find(({ target }) => target === step.piece)
@@ -105,20 +109,23 @@ function refuseOther(step: FigureStep, at: number) {
   if (step.kind !== undefined && !ADDED_CLASSES.includes(step.kind)) throw new Refused(at, `kind must be one of ${ADDED_CLASSES.join(', ')}`)
 }
 
-/** The piece a step `add` puts on her. */
-function made(added: readonly Added[], references: readonly string[], step: FigureStep, at: number, { playback, brought, nameless }: Adding): Added {
+/** The piece a step `add` puts on her, as it came and as the step has it. */
+function made(added: readonly Added[], references: readonly string[], step: FigureStep, at: number, { playback, brought, nameless }: Adding): [Arrived, Added] {
   const what = brought.get(at)
   if (!what) throw new Refused(at, 'give path, a picture; or figure and piece, what is taken from which')
-  const piece = 'image' in what ? pieceFromPicture(playback, added, what.image, nameless, step.kind) : pieceFromFigure(playback, added, what.from, what.taken, what.name)
-  if (!piece) throw new Refused(at, `she has nothing a piece of ${step.kind ?? 'that kind'} is worn on`)
+  const came = 'image' in what ? arrived(pieceFromPicture(playback, added, what.image, nameless, step.kind)) : pieceFromFigure(playback, added, what.from, what.taken, what.name)
+  if (!came) throw new Refused(at, `she has nothing a piece of ${step.kind ?? 'that kind'} is worn on`)
+  const { piece } = came
   // A picture as large as it came may be larger than she is.
   const most = Math.round(canvasOf(playback).width / 3)
   const width = step.width ?? ('image' in what && piece.width > most ? most : undefined)
   let next = placed(piece, added, { ...step, width }, at, playback)
   if (step.name !== undefined) next = { ...next, label: named(step, at) }
   if (step.above !== undefined || step.below !== undefined) next = { ...next, place: placeOf(next, references, step, at, playback) }
-  return step.motion !== undefined || step.stiffness !== undefined || step.weight !== undefined ? swung(next, step, at) : next
+  return [came, step.motion !== undefined || step.stiffness !== undefined || step.weight !== undefined ? swung(next, step, at) : next]
 }
+
+const arrived = (piece: Added | null): Arrived | null => piece && { piece }
 
 /** `piece`, which was added, with a step done to it. */
 function addedBy(piece: Added, others: readonly Added[], references: readonly string[], step: FigureStep, at: number, playback: Playback): Added {

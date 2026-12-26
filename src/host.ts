@@ -54,6 +54,8 @@ export interface Taken {
   y: number
   role: string
   motion: Motion | null
+  /** The bones the package gives it, each from its root to its tip, on that package's canvas. */
+  chains: [number, number][][] | null
   mount: string | null
   label: string | null
 }

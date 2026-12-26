@@ -14,6 +14,7 @@ import { touchedBetween } from '../figureLog.ts'
 import { AT_REST, canGesture, gesturesOf, handFor, headOf } from '../looking.ts'
 import { canvasOf } from '../newPiece.ts'
 import { drawShape, shapeOf } from '../shape.ts'
+import { takenWithBones } from '../takeOut.ts'
 import { bodyOf, skeletonOf } from '../skeleton.ts'
 import { Refused } from './commands.ts'
 import { drawSheet, regionOf } from './figureSheet.ts'
@@ -197,10 +198,11 @@ export class AgentFigure {
       const from = key === out.figure.key ? out.figure : (await this.host.figures()).find(figure => figure.key === key && !figure.aside)
       if (!from) throw new Refused(at, `there is no figure ${key} on this computer to take from; get_project lists them`)
       const id = key === out.figure.key ? out.version : from.versions[from.shown ?? from.versions.length - 1]
-      const playback = (await this.host.manifest(id)).anime25dPlayback as Playback
+      const manifest = await this.host.manifest(id)
+      const playback = manifest.anime25dPlayback as Playback
       const row = pieceRows(playback).find(row => row.target === target)
       if (!row || row.holdsSkin) throw new Refused(at, row ? `${target} cannot be taken: skin is drawn in one with it` : `${from.name} has no piece ${target} as she was saved last; get_figure with her key lists them`)
-      brought.set(at, { taken: await this.host.takePiece(id, target!), from: playback, name: out.called(row) })
+      brought.set(at, { taken: await takenWithBones(this.host, id, manifest, target!), from: playback, name: out.called(row) })
     }
     return brought
   }

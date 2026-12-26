@@ -127,6 +127,8 @@ pub struct Taken {
     pub motion: Option<PartMotion>,
     pub mount: Option<String>,
     pub label: Option<String>,
+    /// The bones the package gives it, each from its root to its tip, on its canvas.
+    pub chains: Option<Vec<Vec<[f64; 2]>>>,
 }
 
 /// A layer already drawn over: the kept picture, and the fingerprint of the one it was made from.
@@ -573,6 +575,7 @@ impl Library {
         Store(&self.root.join("images")).png(hash).map(Cow::into_owned).ok_or_else(|| format!("image {hash} is not here"))
     }
 
+            chains: taken.chains,
     /// A kept image decoded, for the page to preview: its width and height (little-endian u32), then
     /// its straight 8-bit RGBA, rows top to bottom — the pixels an `add` step puts on the canvas.
     pub fn image_rgba(&self, hash: &str) -> Result<Vec<u8>, String> {
@@ -1228,6 +1231,7 @@ pub(crate) mod tests {
         library.rename(&figure.key, "  Mira, evening ").unwrap();
         library.rename(&figure.key, "   ").unwrap();
         assert_eq!(library.figures().unwrap()[0].name, "Mira, evening", "a blank name is not taken");
+        assert_eq!(library.take(saved.figure.current(), "earwear").unwrap().chains, Some(vec![vec![[0.5, 0.0], [0.5, 1.0]]]), "it takes its bones along");
         library.rename(&figure.key, &"名".repeat(80)).unwrap();
         assert_eq!(library.figures().unwrap()[0].name.chars().count(), MAX_NAME);
         library.rename(&figure.key, "Mira, evening").unwrap();
