@@ -2,7 +2,7 @@
 // steps, a batch of them is done whole or not at all, and is one step to undo.
 
 import type { Drawn } from './camera.ts'
-import type { Captions, Film, Lettering, Media, Segment, Source, Words } from './document.ts'
+import type { Captions, Curve, Film, Lettering, Media, Segment, Source, Words } from './document.ts'
 import type { BeatFix } from './pulse.ts'
 import { halvesOf } from './camera.ts'
 import { parted } from './captions.ts'
@@ -40,6 +40,7 @@ const TIMES = ['start', 'duration', 'peak', 'fadeIn', 'fadeOut', 'into'] as cons
 function tidied(segment: Segment): Segment {
   const next = Object.fromEntries(Object.entries(segment).filter(([, value]) => value !== undefined && value !== null)) as unknown as Segment
   for (const name of TIMES) if (typeof next[name] === 'number') next[name] = tidy(next[name])
+  if (Array.isArray(next.curve)) next.curve = next.curve.map(tidy) as unknown as Curve
   if (next.peak !== undefined && next.peak > next.duration) next.peak = next.duration
   return next
 }
@@ -95,7 +96,8 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       const [index, segment] = find(step.id, at)
       // What is changed by hand or by an agent is kept as it was put; a lock given or taken alone is only that.
       const only = Object.keys(step.set).every(name => name === 'locked')
-      const changed = tidied({ ...segment, ...(only ? {} : lineOf(segment)), ...step.set, id: segment.id, source: only || step.beside ? segment.source : by, ...(only || step.beside || step.set.locked !== undefined ? {} : { locked: true }) })
+      // An ease that is picked takes the place of a curve.
+      const changed = tidied({ ...segment, ...(only ? {} : lineOf(segment)), ...(step.set.ease ? { curve: undefined } : {}), ...step.set, id: segment.id, source: only || step.beside ? segment.source : by, ...(only || step.beside || step.set.locked !== undefined ? {} : { locked: true }) })
       const wrong = wrongWith(changed, next)
       if (wrong) throw new Refused(at, wrong)
       segments[index] = changed

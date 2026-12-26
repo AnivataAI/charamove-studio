@@ -444,7 +444,7 @@ test('it does again what it undid, until it changes something else', async () =>
 })
 
 test('what is left out of a step is as usual', async () => {
-  const { bench, did } = await studio()
+  const { bench, did, failed } = await studio()
   let { rev } = await did('open_project', { new: 'a' })
   const { amount: _, ...bare } = nod
   const { usual } = await did('get_figure', { figure: 'mira' })
@@ -455,6 +455,11 @@ test('what is left out of a step is as usual', async () => {
   // Another kind of shot is aimed anew.
   await did('edit_timeline', { base_rev: rev, label: 'x', steps: [{ do: 'change', id: other.id, set: { kind: 'waist' } }] })
   assert.deepEqual([bench.film!.segments[1].kind, bench.film!.segments[1].zoom, bench.film!.segments[1].x], ['waist', undefined, undefined])
+  // Moves of hers may have a curve; a shot is told that it has none.
+  const lean = { do: 'add', segment: { row: 'her', part: 'body', kind: 'lean-left', start: 1, duration: 2, curve: [0.3, 0, 0.6, 1.3] } }
+  const { rev: now } = await did('edit_timeline', { base_rev: (await did('get_project')).rev, label: 'x', steps: [lean] })
+  assert.deepEqual(bench.film!.segments[2].curve, [0.3, 0, 0.6, 1.3])
+  assert.match((await failed('edit_timeline', { base_rev: now, label: 'x', steps: [{ do: 'change', id: other.id, set: { curve: [0.3, 0, 0.6, 1.3] } }] })).how, /curve is for the parts/)
 })
 
 test('an action keeps her shape at another width, and few enough frames for a sheet', async () => {

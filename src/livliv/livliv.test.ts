@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { done } from '../animate/commands.ts'
-import { newFilm, readFilm, VERSION } from '../animate/document.ts'
+import { LIVLIV_SINCE, newFilm, readFilm } from '../animate/document.ts'
 import { facesAt, momentOf } from '../animate/sample.ts'
 import { aboutOf, characterKey, isCharacter } from './about.ts'
 import { drawnFaces, poseOf, wholeOf } from './pose.ts'
@@ -99,8 +99,8 @@ test('one cut off at the waist stands with its edge below the frame, one drawn w
 test('a film with a character is of the version that knows of them; an action has none', () => {
   const figure = { key: characterKey(HASH), package: HASH, name: 'A', kind: 'livliv' as const }
   const film = done(newFilm('a', ''), [{ do: 'film', set: { figure } }], 'hand')
-  assert.equal(film.version, VERSION)
+  assert.equal(film.version, LIVLIV_SINCE)
   const read = (change: object) => readFilm(JSON.parse(JSON.stringify({ ...film, ...change })))!.film
-  assert.deepEqual([read({}).figure, read({}).version], [figure, VERSION])
+  assert.deepEqual([read({}).figure, read({}).version], [figure, LIVLIV_SINCE])
   for (const change of [{ figure: { ...figure, package: '../a' } }, { figure: { ...figure, kind: 'other' } }, { action: { clip: 'idle', loop: true } }]) assert.equal(read(change).figure, null)
 })

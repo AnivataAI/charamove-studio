@@ -9,8 +9,8 @@ import { MOUTH_SHAPES } from './mouthShapes.ts'
 import { beatsIn } from './pulse.ts'
 
 export const FORMAT = 'myriad-animation'
-/** The newest there is. A film is of the first until there is something in it that the first does not know: captions, then shots, then videos, then lines of dialogue, then lettering, then a LivLiv character. */
-export const VERSION = 7
+/** The newest there is. A film is of the first until there is something in it that the first does not know: captions, then shots, then videos, then lines of dialogue, then lettering, then a LivLiv character, then a curve of one's own. */
+export const VERSION = 8
 const FIRST = 1
 const KNOWN_SINCE: Partial<Record<Row, number>> = { caption: 2, camera: 3 }
 /** The version that knows of lines of dialogue. */
@@ -19,8 +19,10 @@ export const LINES_SINCE = 5
 export const LETTERING_SINCE = 6
 /** And that of LivLiv's characters. */
 export const LIVLIV_SINCE = 7
+/** And that of moves that come by a curve. */
+export const CURVE_SINCE = 8
 /** The version that knows what is on `row`. */
-export const versionFor = ({ row, kind }: { row: Row, kind?: string }): number => (kind === 'video' ? 4 : KNOWN_SINCE[row] ?? FIRST)
+export const versionFor = ({ row, kind, curve }: { row: Row, kind?: string, curve?: Curve }): number => (curve ? CURVE_SINCE : kind === 'video' ? 4 : KNOWN_SINCE[row] ?? FIRST)
 
 /** The rows of the timeline, top to bottom. */
 export const ROWS = ['camera', 'her', 'mouth', 'caption', 'backdrop', 'sound'] as const
@@ -52,6 +54,10 @@ export const MOVES = ['in', 'out', 'left', 'right', 'up', 'down'] as const
 export type Move = (typeof MOVES)[number]
 
 export type Ease = 'soft' | 'crisp' | 'even'
+/** Two points a curve from 0, 0 to 1, 1 goes by, x1, y1, x2, y2 (a cubic Bézier): x is time, 0 to 1; y how much is there, −0.5 to 1.5. */
+export type Curve = readonly [number, number, number, number]
+/** What comes by one, where it is given. */
+export const CURVED: readonly (Part | undefined)[] = ['head', 'body', 'face', 'gaze']
 export type Side = 'L' | 'R' | 'both'
 /** Who made a segment as it is. */
 export type Source = 'auto' | 'hand' | 'agent'
@@ -73,6 +79,8 @@ export interface Segment {
   fadeIn?: number
   fadeOut?: number
   ease?: Ease
+  /** Instead of `ease`. */
+  curve?: Curve
   /** How often, for what goes to and fro. */
   repeat?: number
   /** After its end: back to rest, or held until the next of its part. */
@@ -327,6 +335,7 @@ const isSaid = (value: unknown): value is string => typeof value === 'string' &&
 const isText = (value: unknown): value is string => typeof value === 'string' && value.length <= MOST_LETTERS
 const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
 const within = (value: unknown, least: number, most: number) => isNumber(value) && value >= least && value <= most
+const isCurve = (value: unknown): value is Curve => Array.isArray(value) && value.length === 4 && value.every((each, index) => (index % 2 ? within(each, -0.5, 1.5) : within(each, 0, 1)))
 
 /** What is wrong with `segment` in `film`, in words for whoever asked for it; null when it is sound. */
 export function wrongWith(segment: Segment, film: Pick<Film, 'media' | 'seconds' | 'action'>): string | null {
@@ -344,6 +353,8 @@ export function wrongWith(segment: Segment, film: Pick<Film, 'media' | 'seconds'
   if (segment.gain !== undefined && !within(segment.gain, 0, 2)) return 'gain must be 0 to 2'
   if (segment.into !== undefined && !within(segment.into, 0, LONGEST)) return 'into must be seconds into the sound or the video'
   if (segment.ease !== undefined && !['soft', 'crisp', 'even'].includes(segment.ease)) return 'ease must be soft, crisp or even'
+  if (segment.curve !== undefined && !CURVED.includes(segment.part)) return `curve is for the parts ${CURVED.join(', ')} only`
+  if (segment.curve !== undefined && !isCurve(segment.curve)) return 'curve must be x1, y1, x2, y2: x 0 to 1, y −0.5 to 1.5'
   if (segment.then !== undefined && !['back', 'hold'].includes(segment.then)) return 'then must be back or hold'
   if (segment.side !== undefined && !['L', 'R', 'both'].includes(segment.side)) return 'side must be L, R or both'
   if (segment.row === 'camera') {

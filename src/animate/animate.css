@@ -102,6 +102,21 @@
 .light-dot.sunset { --glow: linear-gradient(180deg, #ffb45c, #c04668); }
 .light-dot.stage { --glow: radial-gradient(circle at 50% 0, #fff 18%, #7a55c7 70%); }
 .light-dot.atmosphere { --glow: radial-gradient(circle at 32% 34%, #fff 12%, transparent 15%), radial-gradient(circle at 68% 62%, #fff 14%, transparent 17%), radial-gradient(circle at 70% 24%, #fff 8%, transparent 11%), #6b7f9c; }
+/* The curve a move comes by: across is time, up is how much of it is there; past either end there is room to go over. */
+.ease-curve { position: relative; height: 96px; margin-top: 2px; padding: 8px 10px; border-radius: 10px; background: var(--well); }
+.ease-curve > div { position: relative; height: 100%; }
+.ease-curve svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.ease-curve path { fill: none; stroke: var(--ink); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.ease-curve .ends { stroke: var(--rail); stroke-width: 1; }
+.ease-curve .arms { stroke: var(--tick); stroke-width: 1; }
+.ease-curve i { position: absolute; width: 12px; height: 12px; margin: -6px; border-radius: 50%; background: #fff; box-shadow: var(--knob); cursor: grab; touch-action: none; outline: none; }
+/* Easier to take hold of than it is large. */
+.ease-curve i::before { content: ""; position: absolute; inset: -6px; border-radius: 50%; }
+.ease-curve i:active { cursor: grabbing; }
+.ease-curve i:focus-visible { box-shadow: 0 0 0 2px var(--well), 0 0 0 4px var(--signal); }
+.ease-curve span { position: absolute; font-size: 12px; line-height: 16px; color: var(--dim-on-grey); pointer-events: none; }
+.ease-curve span:first-child { top: 4px; left: 8px; }
+.ease-curve span:nth-child(2) { right: 8px; bottom: 4px; }
 .seconds { display: block; }
 .seconds .input { padding: 0 24px 0 44px; text-align: right; }
 .seconds i { position: absolute; right: 10px; top: 0; line-height: 32px; font-style: normal; font-size: 13px; color: var(--dim); }

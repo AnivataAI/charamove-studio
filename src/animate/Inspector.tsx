@@ -23,7 +23,9 @@ import { CaptionLettering, CaptionList, CaptionText } from './CaptionPanel'
 import { ShotComing, ShotFraming, ShotList } from './CameraPanel'
 import { addedAt, seenAt, usual } from './adding'
 import { kindName, words } from './copy'
-import { endOf, KINDS, PARTS, SHORTEST } from './document'
+import { CURVED, endOf, KINDS, PARTS, SHORTEST } from './document'
+import { EaseCurve } from './EaseCurve'
+import { CURVES } from './curve'
 import { MOUTH_SHAPES } from './mouthShapes'
 import { MoveIcon } from './MoveIcon'
 import { loops } from './loop'
@@ -253,7 +255,10 @@ function Chosen({ bench, state, film, segment, act, onChoose, onError }: { bench
         {/* A drawn arm is raised in the player's own time (ARM_TIME). */}
         {moves && !swings(kind) && part !== 'gesture' && (
           <>
-            <Field name={words.ease}><Segments name={words.ease} value={segment.ease ?? 'soft'} choices={(['soft', 'crisp', 'even'] as Ease[]).map(ease => ({ value: ease, name: words.eases[ease] }))} onPick={ease => set({ ease }, 'ease')} /></Field>
+            <Field name={words.ease}>
+              <Segments<Ease | 'own'> name={words.ease} value={segment.curve ? 'own' : segment.ease ?? 'soft'} choices={(['soft', 'crisp', 'even'] as const).map(ease => ({ value: ease, name: words.eases[ease] }))} onPick={ease => set({ ease: ease as Ease }, 'ease')} />
+              {CURVED.includes(part) && <EaseCurve curve={segment.curve ?? CURVES[segment.ease ?? 'soft']} onChange={curve => set({ curve }, 'curve')} onEnd={() => bench.state.store?.settle()} />}
+            </Field>
             <div className="pair">
               <Seconds name={words.fadeIn} value={into} min={0} max={5} onChange={fadeIn => set({ fadeIn }, 'fadeIn')} />
               <Seconds name={words.fadeOut} value={out} min={0} max={5} onChange={fadeOut => set({ fadeOut }, 'fadeOut')} />

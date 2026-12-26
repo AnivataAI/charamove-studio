@@ -821,7 +821,7 @@ function stepOf(step: AskedStep, index: number, film: Film, canvas: Size = film.
     }
     case 'change': {
       const id = need(step.id, 'id')
-      const set = still(only(need(step.set, 'set'), ['move', 'zoom', 'x', 'y', 'part', 'kind', 'start', 'duration', 'amount', 'side', 'peak', 'fadeIn', 'fadeOut', 'ease', 'repeat', 'then', 'locked', 'media', 'into', 'gain', 'text', 'under', 'strong', 'take', 'layout'], index))
+      const set = still(only(need(step.set, 'set'), ['move', 'zoom', 'x', 'y', 'part', 'kind', 'start', 'duration', 'amount', 'side', 'peak', 'fadeIn', 'fadeOut', 'ease', 'curve', 'repeat', 'then', 'locked', 'media', 'into', 'gain', 'text', 'under', 'strong', 'take', 'layout'], index))
       if (String(set.layout) === '') Object.assign(set, { layout: undefined })
       if (set.take === 0) Object.assign(set, { take: undefined })
       const was = film.segments.find(segment => segment.id === id)
