@@ -2000,10 +2000,10 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
                     // No portrait: its place stays empty.
                   }
                 }}
-                marks={!comparing && (marker || hanging || hangingArm || grips.length > 0) && (
+                marks={onScreen && !comparing && (marker || hanging || hangingArm || grips.length > 0) && (
                   <>
                     {marker && <Marker size={size.exact} stage={arms} {...marker} />}
-                    {hanging && <AnchorMark size={size.exact} stage={arms} layers={hanging.layers} at={hanging.at} onMove={hanging.put} />}
+                    {hanging && <AnchorMark key={selected} size={size.exact} stage={arms} layers={hanging.layers} at={hanging.at} onMove={hanging.put} />}
                     {hangingArm && <HangingArm size={size.exact} stage={arms} layers={chosenLayers ?? []} joints={{ ...skeleton, ...draft.joints }} side={hangingArm} />}
                     {grips.map(hand => (
                       <ArmBones
