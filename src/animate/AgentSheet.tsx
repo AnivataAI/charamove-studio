@@ -3,10 +3,10 @@
 import type { StudioHost } from '../host'
 import type { AgentDesk } from './agentDesk'
 import { useEffect, useState, useSyncExternalStore } from 'react'
-import { Button } from '../controls'
+import { Button, Field } from '../controls'
 import { Sheet } from '../Sheet'
 import { nameOfClient } from './agentDesk'
-import { setupsFor } from './agentSetups'
+import { askedOfAgent, setupsFor } from './agentSetups'
 import { words } from './copy'
 import './agents.css'
 
@@ -45,21 +45,24 @@ export function AgentSheet({ host, desk, onClose }: { host: StudioHost, desk: Ag
   return (
     <Sheet title={words.agents} onClose={onClose}>
       <p>{words.agentsHow}</p>
+      <div><Button main disabled={program === null} onClick={() => { if (program !== null) void copy('', askedOfAgent(program, words)) }}>{copied === '' ? words.copied : words.agentsAsk}</Button></div>
       {(clients.length > 0 || cut) && (
         <div className="agent-now">
           <span className={cut ? 'agent-there cut' : 'agent-there'}>{cut ? words.agentsCut : words.agentsThere(named(clients))}</span>
           <Button onClick={() => { desk.cut(!cut).catch(fail) }}>{cut ? words.agentsLetIn : words.agentsCutOff}</Button>
         </div>
       )}
-      <ul className="agent-setups">
-        {program !== null && setupsFor(program).map(({ name, where, text }) => (
-          <li key={name}>
-            <b>{name}</b>
-            <span className="hint">{words.agentsWhere[where]}</span>
-            <Button name={words.copyFor(name)} onClick={() => void copy(name, text)}>{copied === name ? words.copied : words.copy}</Button>
-          </li>
-        ))}
-      </ul>
+      <Field name={words.agentsManual}>
+        <ul className="agent-setups">
+          {program !== null && setupsFor(program).map(({ name, where, text }) => (
+            <li key={name}>
+              <b>{name}</b>
+              <span className="hint">{words.agentsWhere[where]}</span>
+              <Button name={words.copyFor(name)} onClick={() => void copy(name, text)}>{copied === name ? words.copied : words.copy}</Button>
+            </li>
+          ))}
+        </ul>
+      </Field>
       <p className="hint">{words.agentsNot}</p>
       {failed !== null && <p className="error" role="alert">{failed}</p>}
     </Sheet>

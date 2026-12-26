@@ -18,7 +18,7 @@ use std::sync::Arc;
 use animations::{Animations, FilmKept, MediaKept};
 use bridge::{Bridge, Present, Tell};
 use characters::Characters;
-use library::{Figure, KeptImage, LayerPut, LayerTaken, Library, Redrawn, Saved, Taken, Tried};
+use library::{Figure, KeptImage, LayerPut, LayerTaken, Library, Redrawn, Saved, Taken, Tried, read_picture as picture_at};
 use myriad_figure_edit::EditRecord;
 use painter::{Chosen, Painter};
 use serde_json::{Value, json};
@@ -205,6 +205,12 @@ async fn import_image(library: Shared<'_>, path: PathBuf) -> Result<Imported, St
     Ok(Imported { image, left, top })
 }
 
+/// A picture read for the page to place in a layer's box, not kept (`library::read_picture`).
+#[tauri::command]
+async fn read_picture(library: Shared<'_>, path: PathBuf) -> Result<Response, String> {
+    Ok(Response::new(blocking(library.inner(), move |_| picture_at(&path)).await?))
+}
+
 /// Keeps a picture the page made (a mask the brush painted), cut to what is drawn.
 #[tauri::command]
 async fn keep_picture(library: Shared<'_>, bytes: Vec<u8>) -> Result<Imported, String> {
@@ -246,6 +252,27 @@ async fn take_layer(library: Shared<'_>, id: String, layer: String, drawn: Optio
 #[tauri::command]
 async fn put_layer(library: Shared<'_>, base: String, id: String, layer: String, path: PathBuf) -> Result<LayerPut, String> {
     blocking(library.inner(), move |library| library.put_layer(&base, &id, &layer, &path)).await
+}
+
+/// What `put_layer_picture` is asked, in its `x-layer` header.
+#[derive(serde::Deserialize)]
+struct Placed {
+    base: String,
+    id: String,
+    layer: String,
+}
+
+/// `put_layer` with a picture the page made: a file's fitted to the layer. The body is a PNG; `x-layer` the rest,
+/// JSON in ASCII.
+#[tauri::command]
+async fn put_layer_picture(library: Shared<'_>, request: tauri::ipc::Request<'_>) -> Result<LayerPut, String> {
+    let Placed { base, id, layer } =
+        request.headers().get("x-layer").and_then(|value| serde_json::from_slice(value.as_bytes()).ok()).ok_or("missing x-layer header")?;
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("expected raw picture bytes".into());
+    };
+    let bytes = bytes.clone();
+    blocking(library.inner(), move |library| library.put_layer_bytes(&base, &id, &layer, &bytes)).await
 }
 
 #[tauri::command]
@@ -597,6 +624,7 @@ pub fn run() {
             set_aside,
             remove_figure,
             import_image,
+            read_picture,
             keep_picture,
             image_bytes,
             image_rgba,
@@ -604,6 +632,7 @@ pub fn run() {
             lay_ground,
             take_layer,
             put_layer,
+            put_layer_picture,
             layers_as_made,
             image_service,
             image_service_connect,

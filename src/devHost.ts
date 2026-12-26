@@ -96,6 +96,7 @@ export const devHost: StudioHost = {
   layGround: async () => { throw new Error('needs the desktop app') },
   takeLayer: async () => { throw new Error('needs the desktop app') },
   putLayer: async () => { throw new Error('needs the desktop app') },
+  putLayerPicture: async () => { throw new Error('needs the desktop app') },
   layersAsMade: async (_base, _id, _look, layers) => layers.map(() => ({ of: 'dev', image: null, again: false, size: [1, 1], needs: [1, 1] })),
   imageService: async () => painter,
   imageServiceConnect: async (chosen, key) => {
@@ -117,6 +118,7 @@ export const devHost: StudioHost = {
     return { of: 'dev', image, again: false, size: [image.width, image.height], needs: [image.width, image.height] }
   },
   importImage: async () => { throw new Error('needs the desktop app') },
+  readPicture: async () => { throw new Error('needs the desktop app') },
   imageUrl: async hash => URL.createObjectURL(await picture(hash)),
   takePiece: async () => { throw new Error('needs the desktop app') },
   // Kept as made (not cut: the brush's masks come cut already).

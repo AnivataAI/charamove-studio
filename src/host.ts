@@ -2,6 +2,7 @@
 // interface, so the same page can sit on another host (the site, later) with its own.
 
 import type { EditRecord, Motion, Redrawn } from './edits'
+import type { Part, Size } from './fitting'
 import type { Character } from './livliv/about'
 import { getVersion } from '@tauri-apps/api/app'
 import { invoke } from '@tauri-apps/api/core'
@@ -197,6 +198,8 @@ export interface StudioHost {
   takeLayer(id: string, layer: string, drawn: Redrawn | null, dir: string, name: string): Promise<LayerTaken>
   /** Takes in the PNG at `path` as the new picture of that layer of package `id`, which was made from `base`. */
   putLayer(base: string, id: string, layer: string, path: string): Promise<LayerPut>
+  /** The same with a picture the page made (a PNG): a file's fitted to that layer. */
+  putLayerPicture(base: string, id: string, layer: string, png: Uint8Array): Promise<LayerPut>
   /** The pictures `layers` have in package `look`, taken in as `putLayer` does: how they look there. Null for one not in it. */
   layersAsMade(base: string, id: string, look: string, layers: readonly string[]): Promise<(LayerPut | null)[]>
   /** The image service in use, asking it nothing; null when none is. */
@@ -209,6 +212,8 @@ export interface StudioHost {
   repaintLayer(base: string, id: string, layer: string, drawn: Redrawn | null, words: string, figure: Uint8Array): Promise<LayerPut>
   /** Takes in a picture for a new piece; `left`, `top`: where its drawn part sat in the file. */
   importImage(path: string): Promise<{ image: KeptImage, left: number, top: number }>
+  /** The picture at `path`, not kept: a PNG of its drawn part, where in the picture that is (its pixels), and the picture's size. */
+  readPicture(path: string): Promise<{ png: Uint8Array<ArrayBuffer>, part: Part, size: Size }>
   /** An object URL of a kept image; the caller revokes it. */
   imageUrl(hash: string): Promise<string>
   takePiece(id: string, target: string): Promise<Taken>
@@ -308,6 +313,9 @@ export const desktopHost: StudioHost = {
   layGround: (key, record) => invoke('lay_ground', { key, record }),
   takeLayer: (id, layer, drawn, dir, name) => invoke('take_layer', { id, layer, drawn, dir, name }),
   putLayer: (base, id, layer, path) => invoke('put_layer', { base, id, layer, path }),
+  putLayerPicture: (base, id, layer, png) => invoke('put_layer_picture', png, {
+    headers: { 'x-layer': inHeader({ base, id, layer }) },
+  }),
   layersAsMade: (base, id, look, layers) => invoke('layers_as_made', { base, id, look, layers }),
   imageService: () => invoke('image_service'),
   imageServiceConnect: (chosen, key) => invoke('image_service_connect', { chosen, key }),
@@ -317,6 +325,12 @@ export const desktopHost: StudioHost = {
     headers: { 'x-layer': inHeader({ base, id, layer, drawn, words }) },
   }),
   importImage: path => invoke('import_image', { path }),
+  readPicture: async path => {
+    const bytes = await invoke<ArrayBuffer>('read_picture', { path })
+    const told = new DataView(bytes)
+    const [left, top, width, height, wide, high] = [0, 4, 8, 12, 16, 20].map(at => told.getUint32(at, true))
+    return { png: new Uint8Array(bytes, 24), part: { left, top, width, height }, size: { width: wide, height: high } }
+  },
   imageUrl: async hash => {
     const bytes = await invoke<ArrayBuffer>('image_bytes', { hash })
     return URL.createObjectURL(new Blob([bytes], { type: 'image/png' }))

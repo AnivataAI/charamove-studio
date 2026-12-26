@@ -7,7 +7,7 @@ import tools from '../../src-tauri/src/tools.json' with { type: 'json' }
 import { Agent } from './agent.ts'
 import { AgentDesk, nameOfClient } from './agentDesk.ts'
 import { acrossOf } from './agentLook.ts'
-import { setupsFor } from './agentSetups.ts'
+import { askedOfAgent, setupsFor } from './agentSetups.ts'
 import { Bench, HAND } from './bench.ts'
 import { spoken } from './agent.ts'
 import { FRAME_RATES, KINDS, newFilm, PARTS, ROWS } from './document.ts'
@@ -157,12 +157,39 @@ test('a sheet’s cells are as large as they can be', () => {
 
 test('what is pasted starts the studio wherever it is', () => {
   const [code, desktop, codex] = setupsFor("/Applications/It's here/Studio")
-  assert.equal(code.text, "claude mcp add --transport stdio charamove-studio -- '/Applications/It'\\''s here/Studio' --mcp")
+  assert.equal(code.text, "claude mcp add --scope user --transport stdio charamove-studio -- '/Applications/It'\\''s here/Studio' --mcp")
   assert.equal(JSON.parse(desktop.text).mcpServers['charamove-studio'].command, "/Applications/It's here/Studio")
   const windows = setupsFor('C:\\Program Files\\Studio.exe')
   assert.match(windows[0].text, /-- "C:\\Program Files\\Studio\.exe" --mcp$/)
   assert.match(windows[2].text, /command = "C:\\\\Program Files\\\\Studio\.exe"/)
   assert.match(codex.text, /command = "\/Applications\/It's here\/Studio"/)
+})
+
+test('an AI is told all it needs to add the studio by itself, in each language', async () => {
+  // The words mark the page with their language.
+  Object.assign(globalThis, { document: { documentElement: {} } })
+  try {
+    const { chooseLanguage } = await import('../copy.ts')
+    const page = await import('./copy.ts')
+    for (const each of ['zh', 'ja', 'en'] as const) {
+      chooseLanguage(each)
+      for (const program of ["/Applications/It's here/Studio", 'C:\\Program Files\\Charamove Studio\\studio.exe']) {
+        const said = askedOfAgent(program, page.words)
+        // As it is, and as each program reads it.
+        assert.ok(said.split('\n').some(line => line.endsWith(program)))
+        for (const { name, where, text } of setupsFor(program)) {
+          assert.ok(said.includes(name) && said.includes(page.words.agentsWhere[where]))
+          assert.ok(said.includes(`\n\`\`\`\n${text}\n\`\`\``), text)
+        }
+        const [, json] = /```\n(\{[^]*?\n\})\n```/.exec(said)!
+        assert.deepEqual(JSON.parse(json).mcpServers['charamove-studio'], { command: program, args: ['--mcp'] })
+        assert.match(said, /get_project/)
+        assert.equal(said.includes('%APPDATA%\\Claude\\claude_desktop_config.json'), !program.startsWith('/'))
+      }
+    }
+  } finally {
+    Reflect.deleteProperty(globalThis, 'document')
+  }
 })
 
 test('calls are kept until there is something to do them', async () => {

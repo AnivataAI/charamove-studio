@@ -471,6 +471,16 @@ textarea::-webkit-scrollbar-track { margin-block: 6px; }
 .repaint figure .hint { display: flex; align-items: center; gap: 8px; }
 .repaint canvas { max-width: 100%; max-height: calc(100% - 24px); object-fit: contain; }
 .repaint:has(+ .drawn) { margin-bottom: 0; }
+/* A picture of another size, moved under the layer's box: what is outside it is not taken. */
+.sheet:has(.fit) { width: 640px; }
+.fit { position: relative; height: min(440px, var(--room) - 300px); overflow: hidden; border-radius: 16px; background: var(--stage); touch-action: none; cursor: move; outline: none; }
+.fit:focus-visible { box-shadow: 0 0 0 2px var(--raised), 0 0 0 4px var(--signal); }
+.fit > img { position: absolute; max-width: none; }
+.fit > div { position: absolute; box-shadow: 0 0 0 1px var(--ink), 0 0 0 2000px color-mix(in srgb, var(--stage) 72%, transparent); pointer-events: none; }
+.fit > div > img { display: block; width: 100%; height: 100%; opacity: 0.4; }
+.slider.fit-scale { grid-template-columns: auto minmax(0, 1fr) 48px; }
+.fit-scale > :last-child { text-align: end; font-variant-numeric: tabular-nums; }
+.sheet:has(.fit) .actions .hint { flex: 1; }
 .drawn { display: flex; align-items: center; gap: 12px; }
 .drawn .hint { flex: none; }
 .drawn div { display: flex; gap: 6px; min-width: 0; padding: 2px; overflow-x: auto; }

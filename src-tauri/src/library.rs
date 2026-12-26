@@ -568,19 +568,7 @@ impl Library {
 
     /// As `import_image`, for a picture the page made (a mask the brush painted).
     pub fn import_image_bytes(&self, bytes: &[u8]) -> Result<(KeptImage, u32, u32), String> {
-        let picture = decoded(bytes)?;
-        let (width, height) = picture.dimensions();
-        let opaque = |x: u32, y: u32| picture.get_pixel(x, y)[3] > 0;
-        let rows: Vec<u32> = (0..height).filter(|&y| (0..width).any(|x| opaque(x, y))).collect();
-        let columns: Vec<u32> = (0..width).filter(|&x| (0..height).any(|y| opaque(x, y))).collect();
-        let (Some(&top), Some(&bottom), Some(&left), Some(&right)) = (rows.first(), rows.last(), columns.first(), columns.last())
-        else {
-            return Err("the picture is clear all over".into());
-        };
-        let cut = image::imageops::crop_imm(&picture, left, top, right - left + 1, bottom - top + 1).to_image();
-        if cut.width() > MAX_IMAGE_SIDE || cut.height() > MAX_IMAGE_SIDE {
-            return Err(format!("the picture is larger than {MAX_IMAGE_SIDE} pixels on a side"));
-        }
+        let (cut, left, top) = drawn_part(&decoded(bytes)?)?;
         Ok((self.keep_image(&png_of(&cut)?, cut.width(), cut.height())?, left, top))
     }
 
@@ -631,6 +619,11 @@ impl Library {
     /// step puts pixel for pixel in the old one's place. Package `id` is the ground laid on `base`.
     pub fn put_layer(&self, base: &str, id: &str, layer: &str, path: &Path) -> Result<LayerPut, String> {
         self.put_picture(base, id, layer, decoded(&picture_file(path)?)?)
+    }
+
+    /// As `put_layer`, for a picture the page made (a file's fitted to the layer).
+    pub fn put_layer_bytes(&self, base: &str, id: &str, layer: &str, bytes: &[u8]) -> Result<LayerPut, String> {
+        self.put_picture(base, id, layer, decoded(bytes)?)
     }
 
     /// `put_layer` with what `paint` makes of the layer's picture (the one `drawn` over it, when that was made from
@@ -1060,6 +1053,33 @@ fn decoded(bytes: &[u8]) -> Result<image::RgbaImage, String> {
         .decode()
         .map_err(|error| format!("cannot read the picture: {error}"))?
         .to_rgba8())
+}
+
+/// `picture` cut to what is not clear, and where that was in it.
+fn drawn_part(picture: &image::RgbaImage) -> Result<(image::RgbaImage, u32, u32), String> {
+    let (width, height) = picture.dimensions();
+    let opaque = |x: u32, y: u32| picture.get_pixel(x, y)[3] > 0;
+    let rows: Vec<u32> = (0..height).filter(|&y| (0..width).any(|x| opaque(x, y))).collect();
+    let columns: Vec<u32> = (0..width).filter(|&x| (0..height).any(|y| opaque(x, y))).collect();
+    let (Some(&top), Some(&bottom), Some(&left), Some(&right)) = (rows.first(), rows.last(), columns.first(), columns.last())
+    else {
+        return Err("the picture is clear all over".into());
+    };
+    let cut = image::imageops::crop_imm(picture, left, top, right - left + 1, bottom - top + 1).to_image();
+    if cut.width() > MAX_IMAGE_SIDE || cut.height() > MAX_IMAGE_SIDE {
+        return Err(format!("the picture is larger than {MAX_IMAGE_SIDE} pixels on a side"));
+    }
+    Ok((cut, left, top))
+}
+
+/// The picture at `path` for the page to place, not kept: its drawn part's left, top, width and height in it and its
+/// own width and height (little-endian u32), then that part as a PNG.
+pub fn read_picture(path: &Path) -> Result<Vec<u8>, String> {
+    let picture = decoded(&picture_file(path)?)?;
+    let (cut, left, top) = drawn_part(&picture)?;
+    let mut bytes: Vec<u8> = [left, top, cut.width(), cut.height(), picture.width(), picture.height()].into_iter().flat_map(u32::to_le_bytes).collect();
+    bytes.extend(png_of(&cut)?);
+    Ok(bytes)
 }
 
 fn png_of(picture: &image::RgbaImage) -> Result<Vec<u8>, String> {
@@ -1611,6 +1631,14 @@ pub(crate) mod tests {
         assert_eq!(&rgba[8 + (2 * 3 + 2) * 4..], &[0, 255, 0, 128], "half clear, not premultiplied");
         assert_eq!(library.import_image(&path).unwrap().0, kept, "the same picture is the same image");
         assert_eq!(library.import_image_bytes(&fs::read(&path).unwrap()).unwrap(), (kept.clone(), 3, 2), "from bytes as from a file");
+        // Only read: the same part, told where it is, and nothing more in the library.
+        let read = read_picture(&path).unwrap();
+        assert_eq!(read[..24].chunks(4).map(|word| u32::from_le_bytes(word.try_into().unwrap())).collect::<Vec<_>>(), [3, 2, 3, 3, 10, 8]);
+        assert_eq!(&read[24..], &library.image(&kept.hash).unwrap()[..]);
+        let other = home.path().join("other.png");
+        image::RgbaImage::from_pixel(2, 2, image::Rgba([1, 2, 3, 255])).save(&other).unwrap();
+        read_picture(&other).unwrap();
+        assert_eq!(fs::read_dir(home.path().join("library").join("images")).unwrap().count(), 1);
         let stored = home.path().join("library").join("images").join(format!("{}.png", kept.hash));
         let whole = fs::read(&stored).unwrap();
         fs::write(&stored, &whole[..whole.len() / 2]).unwrap();
@@ -1618,6 +1646,7 @@ pub(crate) mod tests {
         assert_eq!(fs::read(&stored).unwrap(), whole, "a picture cut short is written again");
         image::RgbaImage::new(4, 4).save(&path).unwrap();
         assert!(library.import_image(&path).is_err(), "a clear picture is refused");
+        assert!(read_picture(&path).is_err());
         assert!(library.import_image(path.parent().unwrap()).is_err(), "a folder is no picture");
         assert!(library.import_image(Path::new("Cargo.toml")).unwrap_err().contains("whole path"), "not from where the app happens to run");
     }
@@ -1678,6 +1707,7 @@ pub(crate) mod tests {
         // Drawn over, in a file without alpha: kept as RGBA, and what the step puts in the atlas.
         image::RgbImage::from_pixel(1, 1, image::Rgb([9, 8, 7])).save(&taken.path).unwrap();
         let put = library.put_layer(id, id, "bow", &taken.path).unwrap();
+        assert_eq!(library.put_layer_bytes(id, id, "bow", &fs::read(&taken.path).unwrap()).unwrap().image, put.image);
         let drawn = Redrawn { of: put.of, image: put.image.unwrap().hash };
         // Taken out again: the one drawn over, to go on with; the package's own, once it is not made from that.
         let pixel = |path: &Path| decoded(&fs::read(path).unwrap()).unwrap().get_pixel(0, 0).0;

@@ -602,7 +602,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
             onConnect={onConnect}
           />
         )}
-        {offered && <div className="stage-foot"><div className="float next"><Icon name="voice" /><span>{film.action ? words.nextLines : words.nextVoice}</span><Button main disabled={state.going !== null} onClick={() => void (film.action ? putVoices(true) : put('voice'))}>{film.action ? words.putFolder : words.put}</Button></div></div>}
+        {offered && <div className="stage-foot"><div className="float next"><Icon name="voice" /><span>{film.action ? words.nextLines : words.nextVoice}</span><Button main disabled={state.going !== null} onClick={() => void (film.action ? putVoices(false) : put('voice'))}>{film.action ? words.putFiles : words.put}</Button>{film.action && <Button disabled={state.going !== null} onClick={() => void putVoices(true)}>{words.putFolder}</Button>}</div></div>}
       </main>
       {messages.length > 0 && (
         <div className="messages" role="status">

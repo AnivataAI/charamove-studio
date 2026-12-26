@@ -20,6 +20,14 @@
 .choose-her .name { max-width: 100%; font-size: 13px; }
 .portrait:has(> svg) { display: grid; place-items: center; color: var(--tick); }
 .next { display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 20px; border-radius: 24px; font-size: 13px; }
+/* Two buttons do not fit beside the words there. */
+@container (max-width: 640px) {
+  .next:has(.button + .button) { flex-wrap: wrap; gap: 8px 12px; max-width: 360px; padding: 12px 8px 8px; }
+  .next:has(.button + .button) > span { flex: 1 1 calc(100% - 64px); }
+  .next:has(.button + .button) > .button { flex: 1 1 0; padding: 0 12px; }
+  .next:has(.button + .button) > svg { margin-left: 12px; }
+  .stage:has(.next .button + .button) .preparing { bottom: 112px; }
+}
 .top .going { font-variant-numeric: tabular-nums; }
 
 /* The films there are */

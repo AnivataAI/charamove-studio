@@ -2,6 +2,7 @@
 
 import type { PieceRow } from './edits'
 import type { Head, Held } from './looking'
+import { kindName } from './animate/copy'
 import { copy } from './copy'
 import { isTurned, posesOf } from './looking'
 
@@ -35,7 +36,7 @@ export function heldSaid(held: Held): string {
     headSaid(held),
     handsSaid(held),
     face !== 'rest' ? copy.faces[face] : null,
-    mouth !== 'rest' ? `${copy.mouthName} ${mouth.toUpperCase()}` : null,
+    mouth !== 'rest' ? `${copy.mouthName} ${kindName(mouth)}` : null,
     wind ? copy.wind : null,
     light !== 'off' ? copy.lit(copy.lights[light]) : null,
   ].filter(Boolean).join(copy.comma)
