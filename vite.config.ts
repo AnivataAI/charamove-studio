@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { createReadStream, existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -42,8 +43,25 @@ function devPackages(): Plugin {
   }
 }
 
+/** Serves the room that scenes run in (src/scenes/room.html) under `npm run dev`, with the policy the shell gives it (src-tauri/src/scenes.rs). */
+function devRoom(): Plugin {
+  return {
+    name: 'studio-dev-room',
+    apply: 'serve',
+    configureServer(server) {
+      server.middlewares.use('/@scene/', (_, response) => {
+        const page = readFileSync(new URL('./src/scenes/room.html', import.meta.url), 'utf8')
+        const hash = createHash('sha256').update(page.slice(page.indexOf('<script>') + 8, page.indexOf('</script>'))).digest('base64')
+        response.setHeader('content-type', 'text/html; charset=utf-8')
+        response.setHeader('content-security-policy', readFileSync(new URL('./src/scenes/policy.txt', import.meta.url), 'utf8').trim().replace('HASH', hash))
+        response.end(page)
+      })
+    },
+  }
+}
+
 export default defineConfig({
-  plugins: [react(), devPackages()],
+  plugins: [react(), devPackages(), devRoom()],
   clearScreen: false,
   define: {
     PLAYER_VERSIONS: JSON.stringify({ ours: versionIn('player'), livliv: versionIn('node_modules/@livliv-dev/player'), catchlight: versionIn('node_modules/@catchlight/player') }),

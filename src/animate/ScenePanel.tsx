@@ -1,0 +1,228 @@
+// Scenes drawn by code, at the right: those that are there to begin with, and of the one chosen what can be set of
+// it, what it is written as, and what is wrong with it.
+
+import type { Act } from './Inspector'
+import type { Bench } from './bench'
+import type { Film, Scene, Segment } from './document'
+import type { SceneParam } from '../scenes/params'
+import type { ReadyScene } from '../scenes/ready'
+import type { Trouble } from '../scenes/scenes'
+import { open } from '@tauri-apps/plugin-dialog'
+import { useEffect, useRef, useState } from 'react'
+import { Button, Field, Link, Segments, Select, Track } from '../controls'
+import { copy, language } from '../copy'
+import { paramName } from '../scenes/params'
+import { READY_SCENES, readyScene } from '../scenes/ready'
+import { knownParams, paramsOf, troubleOf } from '../scenes/scenes'
+import { words } from './copy'
+import { MOST_CODE } from './document'
+import { isOn, sceneIn, sceneInstead, sceneTo } from './sceneSteps'
+import './scenes.css'
+
+const PICTURES = import.meta.glob<string>('../scenes/ready/*.webp', { eager: true, query: '?url', import: 'default' })
+
+/** Where one of one's own begins. */
+const BLANK = `export const params = {
+  colour: '#7c9cff',
+}
+
+export function draw({ ctx, width, height, time, beat, params }) {
+  ctx.fillStyle = params.colour
+  ctx.beginPath()
+  ctx.arc(width / 2 + Math.sin(time) * 200, height / 2, 120 + 40 * beat.pulse, 0, 7)
+  ctx.fill()
+}
+`
+
+/** What is there to begin with, each by its picture. */
+function Ready({ disabled, onPick }: { disabled?: boolean, onPick: (id: ReadyScene) => void }) {
+  return (
+    <div className="ready-scenes" role="toolbar" aria-label={words.scenes}>
+      {READY_SCENES.map(({ id }) => (
+        <button key={id} type="button" disabled={disabled} onClick={() => onPick(id)}>
+          <img src={PICTURES[`../scenes/ready/${id}.webp`]} alt="" draggable={false} /><em>{words.sceneNames[id]}</em>
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** On the page of what the film is made of: puts one in where the film is looked at. */
+export function SceneField({ bench, onChoose, onError }: { bench: Bench, onChoose: (id: string) => void, onError: (error: unknown) => void }) {
+  const put = (scene: Scene, row: 'backdrop' | 'front', passing = false) => {
+    const { film } = bench
+    if (!film) return
+    const { id, steps } = sceneIn(film, scene, row, bench.time, passing)
+    bench.perform(steps, 'scene')
+    const put = bench.film!.segments.find(each => each.id === id)
+    if (put && !isOn(put, bench.time) && !bench.state.playing) bench.seek(put.start)
+    onChoose(id)
+  }
+  const act = (run: () => void) => { try { run() } catch (error) { onError(error) } }
+  return (
+    <Field name={words.scenes} aside={<Link onClick={() => act(() => put({ name: words.sceneOwn, code: BLANK }, 'backdrop'))}>{words.sceneNew}</Link>}>
+      <Ready onPick={id => {
+        const { film } = bench
+        readyScene(id, words.sceneNames[id]).then(scene => { if (bench.film?.id === film?.id) put(scene, READY_SCENES.find(each => each.id === id)!.row, id === 'wipe') }).catch(onError)
+      }} />
+    </Field>
+  )
+}
+
+/** What can be set of a scene: a number from one to another, whole or not. */
+function NumberParam({ param, name, value, onChange }: { param: SceneParam & { kind: 'number' }, name: string, value: number, onChange: (value: number) => void }) {
+  const [typed, setTyped] = useState<string | null>(null)
+  const { min, max, step } = param
+  const shown = String(Math.round(value * 1000) / 1000)
+  return (
+    <div className="slider">
+      <span title={name}>{name}</span>
+      <Track name={name} value={value} min={min} max={max} step={step} onChange={onChange} />
+      <input type="number" className="number" aria-label={copy.numberOf(name)} value={typed ?? shown} min={min} max={max} step={step} onBlur={() => setTyped(null)} onChange={event => {
+        setTyped(event.target.value)
+        const read = event.target.valueAsNumber
+        if (Number.isFinite(read)) onChange(Math.min(max, Math.max(min, read)))
+      }} />
+    </div>
+  )
+}
+
+/** The scene on `segment`: what can be set of it. */
+export function SceneSettings({ bench, film, segment, act, onError }: { bench: Bench, film: Film, segment: Segment, act: Act, onError: (error: unknown) => void }) {
+  const scene = film.scenes![segment.scene!]
+  const [params, setParams] = useState<readonly SceneParam[]>(() => knownParams(scene) ?? [])
+  const [other, setOther] = useState(false)
+  useEffect(() => {
+    let stale = false
+    // What is wrong with it is said below.
+    paramsOf(scene).then(read => { if (!stale) setParams(read) }, () => {})
+    return () => { stale = true }
+  }, [scene.code])
+  const set = (key: string, value: number | string | boolean | null) => {
+    act([{ do: 'change', id: segment.id, set: { values: { [key]: value } as Segment['values'] } }], 'change', `${segment.id} value ${key}`)
+    if (!bench.state.playing && !isOn(segment, bench.time)) bench.seek(segment.start + segment.duration / 2)
+  }
+  const { trouble, again } = useTrouble(bench, scene, segment)
+  const pictures = Object.entries(film.media).filter(([, { kind }]) => kind === 'picture')
+  const one = (param: SceneParam) => {
+    const { key } = param
+    const name = paramName(param, language)
+    const now = segment.values?.[key] ?? param.value
+    if (param.kind === 'number') return <NumberParam key={key} param={param} name={name} value={typeof now === 'number' ? now : param.value} onChange={value => set(key, value)} />
+    if (param.kind === 'colour') return <Field key={key} name={name} inline><label className="ground" style={{ background: String(now) }}><input type="color" aria-label={name} value={String(now)} onChange={event => set(key, event.target.value)} /></label></Field>
+    if (param.kind === 'toggle') return <Field key={key} name={name} inline><Segments name={name} value={now === true ? 'on' : 'off'} choices={(['off', 'on'] as const).map(value => ({ value, name: words.sceneToggle[value] }))} onPick={value => set(key, value === 'on')} /></Field>
+    if (param.kind === 'choice') return <Field key={key} name={name} inline><Select name={name} value={String(now)} onChange={value => set(key, value)}>{param.choices.map(choice => <option key={choice} value={choice}>{choice}</option>)}</Select></Field>
+    if (param.kind === 'image') {
+      const add = async () => {
+        const path = await open({ title: name, filters: [{ name, extensions: ['png', 'jpg', 'jpeg', 'webp'] }] })
+        if (typeof path !== 'string') return
+        const { media } = await bench.addMedia(path, 'image')
+        set(key, media)
+      }
+      return (
+        <Field key={key} name={name} aside={<Link name={copy.setTo(name, words.put)} onClick={() => { add().catch(onError) }}>{words.put}</Link>}>
+          {pictures.length > 0 && <Select name={name} value={typeof now === 'string' ? now : ''} onChange={value => set(key, value === '' ? null : value)}><option value="">{words.sceneNone}</option>{pictures.map(([id, media]) => <option key={id} value={id}>{media.name}</option>)}</Select>}
+        </Field>
+      )
+    }
+    return <Field key={key} name={name}><input className="input" aria-label={name} maxLength={500} value={String(now)} onChange={event => set(key, event.target.value)} /></Field>
+  }
+  const changed = segment.values !== undefined && Object.keys(segment.values).length > 0
+  return (
+    <>
+      {trouble && (
+        <div className="scene-wrong" role="alert">
+          <p>{troubleSaid(trouble)}</p>
+          {trouble.kind !== 'wrong' && <Button onClick={again}>{words.sceneAgain}</Button>}
+        </div>
+      )}
+      <Field name={words.sceneSet} aside={<span className="links">{changed && <Link onClick={() => act([{ do: 'change', id: segment.id, set: { values: Object.fromEntries(Object.keys(segment.values!).map(key => [key, null])) as unknown as Segment['values'] } }], 'change')}>{words.asStyled}</Link>}<Link expanded={other} onClick={() => setOther(!other)}>{words.swap}</Link></span>}>
+        {other && <Ready onPick={id => { readyScene(id, words.sceneNames[id]).then(scene => { setOther(false); act(sceneInstead(bench.film!, segment, scene), 'scene') }).catch(onError) }} />}
+        {params.length === 0 && !other && !trouble && <p className="hint">{words.sceneNothing}</p>}
+      </Field>
+      {params.map(one)}
+    </>
+  )
+}
+
+/** What is wrong with a scene, in the page's words but for what the code itself says. */
+const troubleSaid = ({ kind, message, line }: Trouble) => (kind === 'wrong' ? words.sceneWrong(line, message) : words.sceneTroubles[kind])
+
+/** What became of the scene on `segment`: read for it alone where it was not looked at yet. */
+function useTrouble(bench: Bench, scene: Scene, segment: Segment) {
+  const known = bench.scenes.known(segment.id)
+  const [unread, setUnread] = useState<Trouble | null>(null)
+  useEffect(() => {
+    let stale = false
+    setUnread(null)
+    paramsOf(scene).catch(error => { if (!stale) setUnread(troubleOf(error)) })
+    return () => { stale = true }
+  }, [scene.code])
+  return { trouble: known?.trouble ?? unread, said: known?.said ?? [], again: () => {
+    bench.scenes.again(segment.id, scene)
+    setUnread(null)
+    // It is drawn only where it is seen.
+    if (!isOn(segment, bench.time)) bench.seek(segment.start + segment.duration / 2)
+  } }
+}
+
+/** Where the scene on `segment` stands and what it is written as. */
+export function SceneCode({ bench, film, segment, act }: { bench: Bench, film: Film, segment: Segment, act: Act }) {
+  const scene = film.scenes![segment.scene!]
+  const [shown, setShown] = useState(false)
+  const [text, setText] = useState(scene.code)
+  const { trouble, said } = useTrouble(bench, scene, segment)
+  const numbers = useRef<HTMLPreElement>(null)
+  const latest = useRef({ text, was: scene.code })
+  latest.current.text = text
+  const [other, setOther] = useState(false)
+  // Changed elsewhere: undone, or by an agent. What was typed meanwhile stays, and that is said.
+  useEffect(() => {
+    const { text, was } = latest.current
+    if (scene.code === was) return
+    latest.current.was = scene.code
+    if (text === was) setText(scene.code)
+    else setOther(text !== scene.code)
+  }, [scene.code])
+  const keep = () => {
+    const { text, was } = latest.current
+    if (text === was || text.trim() === '') return
+    latest.current.was = text
+    setOther(false)
+    act([{ do: 'scene', id: segment.scene!, scene: { ...scene, code: text } }], 'code')
+  }
+  const leave = useRef(keep)
+  leave.current = keep
+  // Not into another film that was opened meanwhile: its scenes are called the same.
+  useEffect(() => () => { if (bench.film?.id === film.id && bench.film.scenes?.[segment.scene!]) leave.current() }, [])
+  const lines = text.split('\n').length
+  return (
+    <>
+      <Field name={words.scenePlace} inline><Segments name={words.scenePlace} value={segment.row as 'backdrop' | 'front'} choices={(['backdrop', 'front'] as const).map(row => ({ value: row, name: words.rows[row] }))} onPick={row => { if (row !== segment.row) act(sceneTo(bench.film!, segment, row), 'change') }} /></Field>
+      <Field name={words.sceneCode} aside={<span className="links"><Link expanded={shown} onClick={() => setShown(!shown)}>{shown ? copy.close : words.sceneShow}</Link></span>}>
+        {shown && (
+          <>
+            <div className="code">
+              <pre ref={numbers} aria-hidden>{Array.from({ length: lines }, (_, index) => <span key={index} className={trouble?.line === index + 1 && text === scene.code ? 'bad' : undefined}>{index + 1}{'\n'}</span>)}</pre>
+              <textarea wrap="off" spellCheck={false} autoCapitalize="off" autoCorrect="off" aria-label={words.sceneCode} maxLength={MOST_CODE} value={text} onChange={event => setText(event.target.value)} onBlur={() => { if (document.hasFocus() && !other) keep() }} onScroll={event => { numbers.current!.scrollTop = event.currentTarget.scrollTop }} onKeyDown={event => {
+                if (event.nativeEvent.isComposing) return
+                if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  keep()
+                } else if (event.key === 'Tab' && !event.shiftKey) {
+                  event.preventDefault()
+                  // As typed: it can be undone as the rest is.
+                  document.execCommand('insertText', false, '  ')
+                }
+              }} />
+            </div>
+            {other && text !== scene.code && <p className="hint">{words.sceneOther}</p>}
+            {said.length > 0 && <pre className="scene-said">{said.join('\n')}</pre>}
+            <Button wide disabled={text === scene.code || text.trim() === ''} onClick={keep}>{words.sceneTake}</Button>
+          </>
+        )}
+      </Field>
+    </>
+  )
+}

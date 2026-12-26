@@ -50,6 +50,7 @@ import { pulseOf, withMusic, type BeatFix } from './pulse.ts'
 import { roomFor } from './room.ts'
 import { actionAt } from './adding.ts'
 import { Backdrops } from './backdrops.ts'
+import { Scenes } from '../scenes/scenes.ts'
 import { Video } from './video.ts'
 import { calmed, framingsOf, shotsOf } from './camera.ts'
 import { everyone, filmOf, lined, otherOf, placed, showsOf, standsMost } from './cast.ts'
@@ -163,7 +164,8 @@ export class Bench {
   readonly pictures = new Map<string, ImageBitmap>()
   readonly videos = new Map<string, Video>()
   /** Those the page shows. */
-  readonly backdrops = new Backdrops(this.pictures, this.videos, (media, moving) => this.lose(this.film, media, moving))
+  readonly scenes = new Scenes(this)
+  readonly backdrops = new Backdrops(this.pictures, this.videos, (media, moving) => this.lose(this.film, media, moving), this.scenes)
   readonly transport = new Transport()
   readonly hearing = new Hearing()
   /** Where the film is looked at, seconds. */
@@ -181,7 +183,9 @@ export class Bench {
   /** The package that could not be loaded: not tried again at every change. */
   private failed: string | null = null
 
-  constructor(readonly host: StudioHost, private readonly onError: (error: unknown) => void) {}
+  constructor(readonly host: StudioHost, private readonly onError: (error: unknown) => void) {
+    this.scenes.onChange = () => this.put({})
+  }
 
   /** Reads a face off a video. */
   face = readFace
@@ -367,6 +371,7 @@ export class Bench {
     this.sounds.clear()
     for (const picture of this.pictures.values()) picture.close()
     this.pictures.clear()
+    this.inScenes.clear()
     this.backdrops.dispose()
     for (const video of this.videos.values()) video.dispose()
     this.videos.clear()
@@ -595,9 +600,9 @@ export class Bench {
     const { store } = this.state
     if (!store) return
     const { film } = store
-    await Promise.all([...new Set(film.segments.flatMap(({ media }) => media ?? []))].map(id => {
+    await Promise.all([...new Set([...film.segments.flatMap(({ media }) => media ?? []), ...this.inScenes])].map(id => {
       const media = film.media[id]
-      if (this.sounds.has(id) || this.pictures.has(id) || this.videos.has(id) || this.state.missing.includes(id)) return
+      if (!media || this.sounds.has(id) || this.pictures.has(id) || this.videos.has(id) || this.state.missing.includes(id)) return
       const key = `${store.opening} ${id}`
       let going = this.fetching.get(key)
       if (!going) {
@@ -606,6 +611,14 @@ export class Bench {
       }
       return going
     }))
+  }
+
+  /** Pictures that scenes draw with: they are on no row of their own. */
+  private readonly inScenes = new Set<string>()
+  async want(id: string): Promise<void> {
+    if (this.film?.media[id]?.kind !== 'picture') return
+    this.inScenes.add(id)
+    await this.loadMedia()
   }
 
   private async fetch(store: FilmStore, id: string, media: Media): Promise<void> {
@@ -780,15 +793,15 @@ export class Bench {
 
   /**
    * Takes a file in and puts it on the timeline: a sound as the voice or what goes with it, in place of the one
-   * there; a picture or a video behind her from where the film is looked at. The film is made as long as what is heard.
+   * there; a picture or a video behind her from where the film is looked at, or as `image` only kept, for a scene to draw with. The film is made as long as what is heard.
    */
-  async addMedia(path: string, role: 'voice' | 'backing' | 'picture', asked: { at?: number, by?: By, read?: number, /** Whom the user works on when left out. */ who?: Who } = {}): Promise<{ media: string, segment: string }> {
+  async addMedia(path: string, role: 'voice' | 'backing' | 'picture' | 'image', asked: { at?: number, by?: By, read?: number, /** Whom the user works on when left out. */ who?: Who } = {}): Promise<{ media: string, segment: string }> {
     const { at, who, ...more } = { who: this.who, ...asked }
     const { store } = this.state
     if (!store) throw new Error('no film is open')
     if (store.film.action?.lines) throw new Error('lines are taken in with their names')
     const kept = await this.host.importMedia(path)
-    if ((kept.kind === 'sound') === (role === 'picture')) throw new Error(role === 'picture' ? 'not-a-picture' : 'not-a-sound')
+    if (role === 'image' ? kept.kind !== 'picture' : (kept.kind === 'sound') === (role === 'picture')) throw new Error(role === 'picture' || role === 'image' ? 'not-a-picture' : 'not-a-sound')
     const loaded = await this.decode(kept).catch(() => { throw new Error(`not-a-${kept.kind}`) })
     if (this.state.store !== store) {
       if (loaded instanceof Video) loaded.dispose()
@@ -806,6 +819,10 @@ export class Bench {
     this.keep(id, loaded)
     if (this.state.missing.includes(id)) this.put({ missing: this.state.missing.filter(each => each !== id) })
     const steps: Step[] = had && known?.beats === beats ? [] : [{ do: 'media', id, media }]
+    if (role === 'image') {
+      if (steps.length > 0) this.perform(steps, 'picture', { ...more, said: true })
+      return { media: id, segment: '' }
+    }
     if (role === 'picture') {
       const now = Math.max(0, Math.min(at ?? this.time, film.seconds - 0.1))
       const after = film.segments.filter(({ row, start }) => row === 'backdrop' && start > now + 0.05).map(({ start }) => start)
@@ -1173,7 +1190,7 @@ export class Bench {
     this.onExport()
     let run: Run | null = null
     const videos = new Map<string, Video>()
-    const backdrops = new Backdrops(this.pictures, videos, media => this.lose(film, media))
+    const backdrops = new Backdrops(this.pictures, videos, media => this.lose(film, media), new Scenes(this, { needed: true, whole: true }))
     try {
       this.pause()
       await Promise.all([this.loaded(), this.loadMedia()])

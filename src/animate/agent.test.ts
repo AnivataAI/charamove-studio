@@ -14,6 +14,7 @@ import { FRAME_RATES, KINDS, newFilm, PARTS, ROWS } from './document.ts'
 import { FilmStore } from './filmStore.ts'
 import { linesIn, withLines } from './lines.ts'
 import { MOUTH_SHAPES } from './mouthShapes.ts'
+import { READY_SCENES } from '../scenes/ready.ts'
 import { READY_ACTIONS } from './readyActions.ts'
 import { SCORES } from './face.ts'
 import { shifted } from './shots.ts'
@@ -60,6 +61,8 @@ test('every tool is told of as it is, and what it is told of is what there is', 
   for (const shape of MOUTH_SHAPES) assert.match(properties.kind.description, new RegExp(`\\b${shape}\\b`))
   const { action } = tools.tools.find(({ name }) => name === 'open_project')!.inputSchema.properties as any
   assert.deepEqual(action.enum, ['blank', 'lines', ...READY_ACTIONS.map(({ clip }) => clip)])
+  const { example } = tools.tools.find(({ name }) => name === 'read_scene')!.inputSchema.properties as any
+  assert.deepEqual(example.enum, READY_SCENES.map(({ id }) => id))
   const { set } = segment.properties.steps.items.properties
   assert.deepEqual(set.properties.frame.properties.fps.enum, FRAME_RATES)
   // What has no hint is taken for the worst, and what is not refused is lost without a word.

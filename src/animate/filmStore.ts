@@ -4,7 +4,7 @@
 
 import type { Step } from './commands.ts'
 import type { Film, Media, Source } from './document.ts'
-import { done, touchedBetween } from './commands.ts'
+import { done, SCENE, touchedBetween } from './commands.ts'
 import { withLook, wrongAction } from './document.ts'
 import { GAP, linesIn } from './lines.ts'
 
@@ -178,6 +178,11 @@ export class FilmStore {
     const own = new Set(made.touched)
     const next = { ...this.film, segments: [...this.film.segments.filter(({ id }) => !own.has(id)), ...made.touched.flatMap(id => was.get(id) ?? [])] }
     for (const id of made.touched) if (id.startsWith('film.') && !ADDED.has(id) && id !== BEATS) Object.assign(next, { [id.slice(5)]: made.before[id.slice(5) as keyof Film] })
+    // A scene written anew is as it was; one that came with it stays, for others may show it by now.
+    for (const id of made.touched) {
+      const was = id.startsWith(SCENE) ? made.before.scenes?.[id.slice(SCENE.length)] : undefined
+      if (was) next.scenes = { ...next.scenes, [id.slice(SCENE.length)]: was }
+    }
     // Sounds and pictures stay; what was put right of one's beats is as it was.
     for (const [id, media] of Object.entries(made.after.media)) {
       const was = made.before.media[id]

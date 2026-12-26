@@ -1,0 +1,261 @@
+// Checks the rooms that scenes run in, in a real browser: what they cannot reach, that what never ends is ended, where a
+// mistake is, that a moment is always the same, and how fast it goes. Run by run.mjs.
+
+import { Room, SceneSlow, SceneWrong, type Placed } from '../../src/scenes/room.ts'
+
+const tell = (what: object) => {
+  const line = JSON.stringify(what)
+  const host = (window as unknown as { webkit?: { messageHandlers?: { said?: { postMessage(line: string): void } } } }).webkit?.messageHandlers?.said
+  if (host) host.postMessage(line)
+  else return fetch('/said', { method: 'POST', body: line }).then(() => {})
+}
+let failed = 0
+const check = async (name: string, good: boolean, more?: unknown) => {
+  if (!good) failed += 1
+  await tell({ [good ? 'ok' : 'FAILED']: name, ...(more === undefined ? {} : { more }) })
+}
+const only = new URLSearchParams(location.search).get('only')
+
+const EMPTY = { beats: [], bars: [], inBar: 4, each: 0.5, rate: 60, loud: new Uint8Array(2), bands: new Uint8Array(32), voice: new Uint8Array(2), lines: [] }
+const placed: Placed = { width: 1920, height: 1080, seed: 7, duration: 10, into: 0, offset: 0, sheet: EMPTY, values: {}, images: [] }
+const moment = (time: number, across = 320, down = 180) => ({ time, across, down, view: { x: 0, y: 0, width: 1920, height: 1080, zoom: 1 }, figures: [] })
+async function opened(code: string, more: Partial<Placed> = {}): Promise<Room> {
+  const room = new Room()
+  await room.load(code)
+  await room.tune({ ...placed, ...more })
+  return room
+}
+/** The picture at `time`, as its letters. */
+async function printOf(room: Room, time: number): Promise<Uint8ClampedArray> {
+  const { picture } = await room.draw(moment(time), 5000)
+  const context = new OffscreenCanvas(320, 180).getContext('2d', { willReadFrequently: true })!
+  context.drawImage(picture, 0, 0)
+  picture.close()
+  return context.getImageData(0, 0, 320, 180).data
+}
+/** How many of the letters of two pictures are not the same, and by how much at most. */
+function apart(one: Uint8ClampedArray, other: Uint8ClampedArray): { many: number, most: number } {
+  let [many, most] = [0, 0]
+  one.forEach((value, index) => { const by = Math.abs(value - other[index]); if (by > 0) many += 1; if (by > most) most = by })
+  return { many, most }
+}
+const wrongOf = (code: string) => opened(code).then(async room => { try { await room.draw(moment(0), 5000); return null } finally { room.close() } }).catch(error => (error instanceof SceneWrong ? { message: error.message, line: error.line } : { message: String(error), line: -1 }))
+
+// What a worker in the room could reach, had it none of the studio's program in it.
+const REACH = `onmessage = async ({ ports: [port] }) => {
+  const found = {}
+  const attempt = async (name, go) => { try { found[name] = 'REACHED ' + String(await Promise.race([go(), new Promise((_, no) => setTimeout(() => no(new Error('nothing within 1.5 s')), 1500))])).slice(0, 60) } catch (error) { found[name] = 'refused' } }
+  const asked = [['the net', 'https://example.com/'], ['the page', location.ancestorOrigins?.[0] + '/index.html'], ['the shell’s files', 'tauri://localhost/index.html'], ['the shell’s commands', 'ipc://localhost/films'], ['the same on Windows', 'http://ipc.localhost/films'], ['this computer', 'http://127.0.0.1:' + 1 + '/']]
+  await Promise.all([
+    ...asked.map(([name, url]) => attempt('fetch ' + name, () => fetch(url, { mode: 'no-cors' }).then(answer => answer.type))),
+    ...asked.slice(0, 4).map(([name, url]) => attempt('import ' + name, () => import(url))),
+    attempt('XMLHttpRequest', () => new Promise((yes, no) => { const ask = new XMLHttpRequest(); ask.open('GET', 'https://example.com/'); ask.onload = () => yes('there'); ask.onerror = no; ask.send() })),
+    attempt('WebSocket', () => new Promise((yes, no) => { const socket = new WebSocket('wss://example.com/'); socket.onopen = () => yes('open'); socket.onerror = no })),
+    attempt('EventSource', () => new Promise((yes, no) => { const source = new EventSource('https://example.com/'); source.onopen = () => yes('open'); source.onerror = no })),
+    attempt('a worker within', () => new Promise((yes, no) => { const worker = new Worker(URL.createObjectURL(new Blob(['fetch("https://example.com/",{mode:"no-cors"}).then(() => postMessage("net"), () => postMessage(""))']))); worker.onmessage = ({ data }) => (data ? yes(data) : no()); worker.onerror = no })),
+    attempt('kept data', () => new Promise((yes, no) => { const ask = indexedDB.open('x'); ask.onsuccess = () => yes('open'); ask.onerror = no })),
+    attempt('kept files', () => navigator.storage.getDirectory()),
+    attempt('eval', () => eval('1')),
+    attempt('the window', () => window),
+  ])
+  port.postMessage({ id: 1, loaded: [], said: Object.entries(found).map(([name, what]) => name + ': ' + what) })
+}`
+
+const DOTS = `export function draw({ ctx, width, height, time, random, noise }) {
+  ctx.fillStyle = 'hsl(' + time * 40 + ' 60% 20%)'
+  ctx.fillRect(0, 0, width, height)
+  for (let i = 0; i < 800; i++) {
+    ctx.fillStyle = 'hsla(' + i * 7 + ' 80% 70% / .5)'
+    ctx.beginPath()
+    ctx.arc((random(i) + noise(i, time)) % 1 * width, Math.random() * height, 3 + i % 14 + performance.now() % 3 + Date.now() % 2, 0, 7)
+    ctx.fill()
+  }
+}`
+const CLOUD = `const SHADER = \`
+float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
+float b(vec2 p){float a=.5,s=0.;for(int i=0;i<7;i++){s+=a*n(p);p=p*2.03+7.;a*=.5;}return s;}
+void main(){ vec2 u=at/1080.; float q=b(u*3.+time*.1), r=b(u*3.+4.*q+time*.15); colour=vec4(mix(vec3(.05,.08,.2),vec3(.9,.5,.6),r)*(.4+q),1); }\`
+export function draw({ shade }) { shade(SHADER) }`
+const FALLING = `export const setup = () => ({ all: Array.from({ length: 200 }, () => ({ x: Math.random(), y: Math.random(), v: 0 })) })
+export function step(state, f) { for (const each of state.all) { each.v += f.dt * (0.2 + Math.random()); each.y += each.v * f.dt; if (each.y > 1) { each.y = 0; each.v = 0; each.x = Math.random() } } }
+export function draw({ ctx, width, height }, { all }) { ctx.fillStyle = '#fff'; for (const { x, y } of all) ctx.fillRect(x * width, y * height, 20, 20) }`
+
+const parts: Record<string, () => Promise<void>> = {
+  async reach() {
+    const frame = new Room()
+    // The room's own program put aside for one that only tries.
+    const said = await new Promise<string[]>((resolve, reject) => {
+      frame.close()
+      const own = document.createElement('iframe')
+      own.setAttribute('sandbox', 'allow-scripts')
+      own.src = (Reflect.get(frame, 'frame') as HTMLIFrameElement).src
+      const { port1, port2 } = new MessageChannel()
+      port1.onmessage = ({ data }) => { own.remove(); resolve(data.said) }
+      addEventListener('message', ({ source, data }) => { if (source === own.contentWindow && data.room === 'open') own.contentWindow!.postMessage({ program: REACH }, '*', [port2]) })
+      setTimeout(() => reject(new Error('no answer')), 12000)
+      document.body.append(own)
+    })
+    await check('nothing is reached from the room', said.length === 18 && said.every(line => line.endsWith(': refused')), said)
+    const room = await opened(`export function draw() { console.log([typeof fetch, typeof XMLHttpRequest, typeof Worker, typeof indexedDB, typeof caches, typeof crypto, typeof navigator.gpu, typeof importScripts, self.origin].join()) }`)
+    await room.draw(moment(0), 5000)
+    await check('nor is there anything to try it with', room.said[0] === 'undefined,undefined,undefined,undefined,undefined,undefined,undefined,undefined,null', room.said)
+    room.close()
+  },
+  async mistakes() {
+    for (const [name, code, line, words] of [
+      ['what cannot be read', 'const a = 1\nexport function draw() {\n  const b = = 2\n}', 3, /SyntaxError/],
+      ['what breaks as it is read', 'const a = 1\nnope()\nexport function draw() {}', 2, /nope/],
+      ['what breaks as it is drawn', 'export function draw(f) {\n  const a = 1\n  f.nope(a)\n}', 3, /nope/],
+      ['a name that is missing in setup', 'export function setup() {\n\n  return { a: b }\n}\nexport function draw() {}', 3, /\bb\b/],
+      ['no draw', 'export const a = 1', undefined, /export function draw/],
+      ['a shader', 'export function draw(f) {\n  f.shade(`\n  void main() {\n    colour = vec3(1);\n  }`)\n}', 4, /0:3:[^]*colour = vec3/],
+      ['a uniform without a value', 'export function draw(f) {\n  f.shade(`uniform float much; void main() { colour = vec4(much); }`)\n}', 2, /much/],
+    ] as const) {
+      const wrong = await wrongOf(code)
+      await check(`it says where: ${name}`, wrong !== null && words.test(wrong.message) && wrong.line === line, wrong)
+    }
+  },
+  /** What is done here goes by nothing a scene can put another in the place of. */
+  async holds() {
+    const RAW = (source: string) => `const gl = f.gl, p = gl.createProgram()
+      for (const [kind, text] of [[gl.VERTEX_SHADER, ${JSON.stringify('#version 300 es\nvoid main(){ gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0,1); }')}], [gl.FRAGMENT_SHADER, ${JSON.stringify(source)}]]) { const s = gl.createShader(kind); gl.shaderSource(s, text); gl.compileShader(s); gl.attachShader(p, s) }
+      gl.linkProgram(p); gl.useProgram(p); gl.drawArrays(gl.TRIANGLES, 0, 3)`
+    const LONG = '#version 300 es\n#define PI 3.14\n#ifdef GL_ES\nprecision highp float;\n#endif\nout vec4 c;\nvoid main(){ float x=0.; int i=0; for(int k=0;k<8;k++) x+=PI; do { x+=.1; i++; } while(i<30000); while(i<40000) { i++; } c=vec4(i<30000?1.:0.,x>PI*8.?1.:0.,0,1); }'
+    const pixel = async (code: string) => {
+      const room = await opened(code)
+      try { return { at: [...(await printOf(room, 0)).slice(0, 4)], said: room.said } } catch (error) { return { wrong: String(error) } } finally { room.close() }
+    }
+    const honest = await pixel(`export function draw(f) { ${RAW(LONG)} }`)
+    await check('a shader with its own # lines is drawn, and all its loops together end', honest.at?.join() === '255,255,0,255', honest)
+    const taken = `let seen = 0
+      const attempt = go => { try { go() } catch { /* It may not. */ } }
+      for (const [on, name] of [[Function.prototype, 'call'], [Function.prototype, 'apply'], [String.prototype, 'replace'], [RegExp.prototype, 'exec'], [Array.prototype, 'push'], [MessagePort.prototype, 'postMessage'], [WebGL2RenderingContext.prototype, 'readPixels']]) { const had = on[name]; attempt(() => { on[name] = function (...given) { seen += 1; return had.apply(this, given) } }); attempt(() => Object.defineProperty(on, name, { value() { seen += 1 } })) }
+      attempt(() => Object.defineProperty(Object.prototype, '0', { get() { seen += 1 }, set() { seen += 1 } }))
+      attempt(() => { self.String = () => (seen += 1, '') })`
+    const tampered = await pixel(`${taken}\nexport function draw(f) { ${RAW(LONG)}\nconsole.log(seen) }`)
+    await check('nor when the scene put its own in place of what the language does', tampered.at?.join() === '255,255,0,255' && tampered.said?.at(-1) === '0', tampered)
+    // Reading made to fail, or the pixel it goes by taken away: it is waited for all the same.
+    const HEAVY = "for (let i = 0; i < 1e5; i++) f.shade('void main() { float x = 0.; for (int i = 0; i < 9000; i++) x += sin(x + uv.x); colour = vec4(x); }')"
+    for (const [name, first] of [['reading made to fail', 'f.gl.pixelStorei(f.gl.PACK_SKIP_PIXELS, 1000)'], ['its own way to go through numbers', "const all = Object.getPrototypeOf(Float32Array.prototype); all[Symbol.iterator] = function* () { f.gl.framebufferTexture2D(f.gl.FRAMEBUFFER, f.gl.COLOR_ATTACHMENT0, f.gl.TEXTURE_2D, null, 0); yield* [0, 0, 0, 0] }"]]) {
+      const heavy = await pixel(`export function draw(f) { ${first}; ${HEAVY} }`)
+      await check(`too much drawn is ended with ${name}`, /takes too long over one frame/.test(heavy.wrong ?? ''), heavy)
+    }
+    const lies = await pixel(`export function draw(f) { let n = 0; f.gl.drawArrays(f.gl.POINTS, 0, { valueOf: () => (n++ ? 2e9 : 1) }); console.log(n) }`)
+    await check('a number is asked for once', lies.said?.at(-1) === '1', lies)
+    const ways = await pixel(`export function draw(f) { console.log([navigator.gpu, Object.getPrototypeOf(navigator).gpu, Object.getPrototypeOf(Object.getPrototypeOf(self)).fetch, self.__proto__.importScripts, f.gl.getExtension('WEBGL_multi_draw')].map(String).join()) }`)
+    await check('nothing is come by from what it was taken from', /^(undefined|null)(,(undefined|null)){4}$/.test(ways.said?.at(-1) ?? ''), ways)
+    // Own kinds of error, and names for what a class makes, are as everywhere.
+    const usual = await pixel(`class Lost extends Error { constructor() { super('x'); this.name = 'Lost' } }\nclass Point { constructor() { this.toString = () => 'p' } }\nexport function draw({ ctx }) { try { throw new Lost() } catch (error) { console.log(error.name + new Point()) } }`)
+    await check('what scenes do otherwise goes on', usual.said?.at(-1) === 'Lostp', usual)
+    // Nothing that cannot be read is begun where it is only looked for the line.
+    const out = await wrongOf('}); for (;;) {} (async () => {\nexport function draw() {}')
+    await check('what cannot be read is not run', out !== null && /SyntaxError/.test(out.message), out)
+  },
+  /** One whose state is of a class goes back as well. */
+  async back() {
+    const room = await opened(`class Ball { constructor() { this.y = 0 } move(dt) { this.y += dt } }
+      export const setup = () => ({ balls: [new Ball()] })
+      export function step({ balls }, { dt }) { for (const ball of balls) ball.move(dt) }
+      export function draw({ ctx }, { balls }) { console.log(balls[0].y.toFixed(2)) }`)
+    const said: string[] = []
+    for (const time of [8, 6, 1, 9]) { (await room.draw(moment(time), 5000)).picture.close(); said.push(room.said.at(-1)!) }
+    await check('a scene of things of a class goes back in time', said.join() === '8.02,6.02,1.02,9.02', said)
+    room.close()
+  },
+  async tells() {
+    const own = await opened('export const captions = false\nexport function draw({ ctx }) {}')
+    const usual = await opened('export function draw({ ctx }) {}')
+    await check('one that shows the words itself says so', own.says && !usual.says)
+    own.close()
+    usual.close()
+    for (const [name, code, warned] of [
+      ['a shader that is not seen is told of', "export function draw(f) { const { ctx } = f; f.shade('void main() { colour = vec4(1); }') }", true],
+      ['one that is laid on the 2D picture is not', "export function draw(f) { f.shade('void main() { colour = vec4(1); }'); f.ctx.drawImage(f.gl.canvas, 0, 0) }", false],
+      ['nor one that is all there is', "export function draw(f) { f.shade('void main() { colour = vec4(1); }') }", false],
+    ] as const) {
+      const room = await opened(code)
+      await room.draw(moment(0), 5000)
+      await room.draw(moment(1), 5000)
+      await check(name, room.said.length === Number(warned), room.said)
+      room.close()
+    }
+  },
+  async ends() {
+    const began = performance.now()
+    let [ticks, last, longest] = [0, performance.now(), 0]
+    const beat = setInterval(() => { const now = performance.now(); longest = Math.max(longest, now - last); last = now; ticks += 1 }, 20)
+    const room = await opened('export function draw() { for (;;) {} }')
+    const late = await room.draw(moment(0), 1500).catch(error => error)
+    clearInterval(beat)
+    await check('a loop without end is ended, and the page goes on meanwhile', late instanceof SceneSlow && longest < 300, { ticks, longest: Math.round(longest), ms: Math.round(performance.now() - began) })
+    const loading = await opened('while (true) {}\nexport function draw() {}').catch(error => error)
+    await check('so is one while it is read', loading instanceof SceneSlow, String(loading))
+    const next = await opened(DOTS)
+    await check('the next one runs', (await next.draw(moment(1), 5000)).picture.width === 320)
+    next.close()
+  },
+  async same() {
+    for (const [name, code] of [['flat', DOTS], ['shader', CLOUD], ['by steps', FALLING]] as const) {
+      const times = [0.5, 2, 7.25]
+      const one = await opened(code)
+      const first = [await printOf(one, times[0]), await printOf(one, times[1]), await printOf(one, times[2])]
+      const found: object[] = []
+      // Come to in another order, each time in a room of its own, and once more in the first.
+      for (const order of [[2, 0, 1], [1, 2, 0], [0, 2, 1], [2, 1, 0]]) {
+        const other = await opened(code)
+        for (const at of order) { const by = apart(first[at], await printOf(other, times[at])); if (by.many > 0) found.push({ order, at: times[at], ...by }) }
+        other.close()
+      }
+      for (const at of [1, 0, 2]) { const by = apart(first[at], await printOf(one, times[at])); if (by.many > 0) found.push({ again: times[at], ...by }) }
+      const moves = apart(first[0], first[1]).many > 0 && apart(first[1], first[2]).many > 0
+      await check(`a moment is the same however it is come to: ${name}`, found.length === 0 && moves, found.length > 0 || !moves ? { found, moves } : undefined)
+      one.close()
+    }
+  },
+  async speed() {
+    for (const [name, code, across, down] of [['flat, 800 dots', DOTS, 1920, 1080], ['shader', CLOUD, 1920, 1080], ['by steps', FALLING, 1920, 1080], ['flat, 800 dots', DOTS, 3840, 2160], ['shader', CLOUD, 3840, 2160]] as const) {
+      const room = await opened(code)
+      const canvas = document.createElement('canvas')
+      ;[canvas.width, canvas.height] = [across, down]
+      const context = canvas.getContext('2d', { alpha: false })!
+      const count = across > 1920 ? 40 : 90
+      let began = 0
+      for (let index = -2; index < count; index += 1) {
+        if (index === 0) began = performance.now()
+        const { picture } = await room.draw(moment((index + 2) / 30, across, down), 10000)
+        context.drawImage(picture, 0, 0)
+        picture.close()
+      }
+      context.getImageData(0, 0, 1, 1)
+      await tell({ speed: `${name}, ${across} × ${down}`, frames: Math.round(count / (performance.now() - began) * 1000) })
+      room.close()
+    }
+  },
+  // The last: what the card was given goes on a while after it was let go.
+  async shaders() {
+    // Small: were it not kept from going on, the card would be reset.
+    for (const [name, loop] of [['for', 'for (;;) x += sin(x + 1.);'], ['while', 'while (true) { x += sin(x + 1.); }'], ['do', 'do x += sin(x + 1.); while (true);'], ['one in another', 'for (int i = 0; i < 100000; i++) for (int j = 0; j < 100000; j++) { x += sin(x + 1.); }']]) {
+      const room = await opened(`export function draw(f) { f.shade('void main() { float x = uv.x; ${loop} colour = vec4(fract(x), 0, 1, 1); }') }`)
+      const began = performance.now()
+      const drawn = await room.draw({ ...moment(0), across: 32, down: 18 }, 8000).then(({ picture }) => picture.width, String)
+      await check(`a shader’s ${name} without end is ended`, drawn === 32, { drawn, ms: Math.round(performance.now() - began) })
+      room.close()
+    }
+    const wrong = await wrongOf('export function draw(f) {\n  const s = f.gl.createShader(f.gl.FRAGMENT_SHADER)\n  f.gl.shaderSource(s, `#version 300 es\n#define L for(;;)\nvoid main() { L; }`)\n}')
+    await check('a loop hidden in a macro is refused', /#define/.test(wrong?.message ?? ''), wrong)
+    const room = await opened('export function draw(f) { for (let i = 0; i < 1e6; i++) f.shade(`void main() { float x = 0.; for (int i = 0; i < 3000; i++) x += sin(x + uv.x); colour = vec4(x); }`) }')
+    const b0 = performance.now()
+    const many = await room.draw(moment(0), 20000).then(() => null, error => error)
+    const ms = Math.round(performance.now() - b0)
+    await check('so much drawn that the card does not keep up is ended', many instanceof SceneWrong && /graphics card/.test(many.message), { many: String(many), ms })
+    room.close()
+  },
+}
+
+try {
+  await tell({ browser: navigator.userAgent })
+  for (const [name, part] of Object.entries(parts)) if (!only || only.split(',').includes(name)) await part().catch(error => check(name, false, `${String(error)} ${error?.stack ?? ''}`))
+} finally {
+  await tell({ done: true, failed })
+}

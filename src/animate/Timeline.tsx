@@ -81,6 +81,7 @@ const filmLines = (): readonly Line[] => [
   { key: 'caption', name: words.rows.caption, icon: 'caption', holds: ({ row }) => row === 'caption' },
   { key: 'voice', name: words.rows.voice, icon: 'voice', holds: ({ kind }) => kind === 'voice', tall: true },
   { key: 'backing', name: words.rows.backing, icon: 'music', holds: ({ kind }) => kind === 'backing', tall: true },
+  { key: 'front', name: words.rows.front, icon: 'picture', holds: ({ row }) => row === 'front' },
   { key: 'backdrop', name: words.rows.backdrop, icon: 'picture', holds: ({ row }) => row === 'backdrop' },
 ]
 
@@ -154,7 +155,7 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
       ...(film.action ? [] : [shotsLine(), ...castLines(wholeFilm(film))]),
       ...hers,
       { key: 'mouth', name: words.rows.mouth, icon: 'mouth', holds: ({ row }) => row === 'mouth' },
-      ...(film.action ? filmLines().filter(({ key }) => film.action!.lines && key === 'voice') : filmLines()),
+      ...(film.action ? filmLines().filter(({ key }) => film.action!.lines && key === 'voice') : filmLines().filter(({ key, holds }) => key !== 'front' || film.segments.some(holds))),
     ]
   }, [film.segments, film.action, film.figure, film.others, language])
 
@@ -462,7 +463,7 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
                   <button
                     key={segment.id}
                     type="button"
-                    className={`segment ${segment.row}${halfOf(segment, inLine)}${(segment.source === 'auto' && !segment.locked) || (segment.row === 'show' && isAlong(film, segment)) ? '' : ' own'}${fixed(segment) ? ' fixed' : ''}`}
+                    className={`segment ${segment.row}${halfOf(segment, inLine)}${(segment.source === 'auto' && !segment.locked) || (segment.row === 'show' && isAlong(film, segment)) ? '' : ' own'}${fixed(segment) ? ' fixed' : ''}${segment.kind === 'code' && bench.scenes.known(segment.id)?.trouble ? ' bad' : ''}`}
                     style={{ left: GUTTER + segment.start * scale, width: Math.max(3, segment.duration * scale - 1) }}
                     aria-pressed={picked.has(segment.id)}
                     title={titleOf(film, segment)}
@@ -578,6 +579,7 @@ function titleOf(film: Film, segment: Segment): string {
   if (segment.name !== undefined) return segment.text ? `${segment.name} ${segment.text}` : segment.name
   if (segment.media !== undefined) return film.media[segment.media]?.name ?? ''
   if (segment.recording !== undefined) return film.recordings?.[segment.recording]?.name ?? ''
+  if (segment.kind === 'code') return film.scenes?.[segment.scene!]?.name ?? ''
   if (segment.row === 'caption') return segment.text ?? ''
   if (segment.row === 'camera') return shotOf(film, segment)
   if (segment.row === 'show') {

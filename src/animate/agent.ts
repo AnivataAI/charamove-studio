@@ -34,6 +34,10 @@ import type { Look } from './agentFigure.ts'
 import type { Asking, Exporting, Managing } from './agentLibrary.ts'
 import { AgentLibrary, madeTold, MARKS } from './agentLibrary.ts'
 import { Looker } from './agentLook.ts'
+import type { Place, Writing } from './agentScenes.ts'
+import { AgentScenes, told as stoppedAs, type Seen } from './agentScenes.ts'
+import { SceneStopped } from '../scenes/scenes.ts'
+import type { ReadyScene } from '../scenes/ready.ts'
 import { done, Refused, touchedBetween } from './commands.ts'
 import { endOf, KINDS, laneOf, newId } from './document.ts'
 import { cutsOf, letteringFor, styleOf } from './lettering.ts'
@@ -61,7 +65,7 @@ const SCHEMAS = new Map(tools.tools.map(({ name, inputSchema }) => [name, inputS
 /** The lettering of a film, as edit_timeline takes it. */
 const LETTERING = tools.tools.find(({ name }) => name === 'edit_timeline')!.inputSchema.properties.steps!.items.properties!.set!.properties!.lettering as unknown as Schema
 /** Those that wait for the user to let go of what is under the pointer. */
-const CHANGING = ['open_project', 'edit_timeline', 'add_media', 'draft_timeline', 'fit_mouth', 'ask_user']
+const CHANGING = ['open_project', 'edit_timeline', 'write_scene', 'add_media', 'draft_timeline', 'fit_mouth', 'ask_user']
 
 /** Jobs an AI can end. */
 const STOPPABLE = ['export', 'check', 'export_figure', 'ask_user']
@@ -200,6 +204,7 @@ interface Done { data: Record<string, unknown>, image?: { type: string, data: st
 
 export class Agent {
   private readonly looker = new Looker()
+  private readonly scenes: AgentScenes
   private readonly her: AgentFigure
   private readonly library: AgentLibrary
   private jobs: Job[] = []
@@ -216,6 +221,7 @@ export class Agent {
     desk: FigureDesk | null = null,
   ) {
     bench.onExport = () => this.looker.leave()
+    this.scenes = new AgentScenes(bench, this.looker)
     this.her = new AgentFigure(host, desk)
     this.library = new AgentLibrary(host, this.her, async () => {
       const site = this.site()
@@ -288,6 +294,8 @@ export class Agent {
       case 'check': return this.check(args, by)
       case 'open_project': return this.open(args, by)
       case 'edit_timeline': return this.edit(args, by)
+      case 'write_scene': return this.writeScene(args, by)
+      case 'read_scene': return { data: await this.scenes.read(args as { scene?: string, example?: ReadyScene }, this.bench.state.store, by.id!) }
       case 'add_media': return this.addMedia(args, by)
       case 'draft_timeline': return this.fit(args, true, by)
       case 'fit_mouth': return this.fit(args, false, by)
@@ -377,6 +385,7 @@ export class Agent {
         media: Object.entries(film.media).map(([id, { name, kind, seconds, width, height }]) => ({ id, kind, source_name: name, seconds, width, height })),
         ...(film.recordings ? { recordings: Object.entries(film.recordings).map(([id, { name, seconds }]) => ({ id, source_name: name, seconds })) } : {}),
         missing: this.bench.state.missing,
+        ...(film.scenes ? { scenes: this.scenes.list(film) } : {}),
         segments: given.map(this.plainIn(film)),
         ...(inRange.length > given.length ? { next_from: inRange[MOST_SEGMENTS].start } : {}),
         mouth: { shapes: mouth.length, ...(mouth.length > 0 ? { spoken: spoken(mouth, from, to) } : {}) },
@@ -611,8 +620,8 @@ export class Agent {
       return { data: { rev, tries: films.map((film, index) => ({ try: index + 1, ...designOf(film), cuts: on(film) })), how: 'Nothing was changed. Set the one you take with edit_timeline.' }, image }
     }
     const framed = remark && boxIn(remark.area, film.frame)
-    const { image, moments } = await this.looker.look(this.bench, { times, view, who, size, ...(framed ? { framed } : {}) })
-    return { data: { rev, moments, ...(framed ? { framed, words: remark.words } : {}) }, image }
+    const { image, moments, stopped } = await this.looker.look(this.bench, { times, view, who, size, ...(framed ? { framed } : {}) })
+    return { data: { rev, moments, ...(stopped.length > 0 ? { scenes_not_seen: stopped.map(({ segment, at, trouble }) => ({ segment, at: thousandths(at), ...stoppedAs(trouble, codeOn(film, segment)) })) } : {}), ...(framed ? { framed, words: remark.words } : {}) }, image }
   }
 
   /** `film` as it would be with one of what is tried. */
@@ -628,13 +637,18 @@ export class Agent {
     return tried
   }
 
+  private async writeScene({ base_rev, ...asked }: Writing & { base_rev: string, place?: Place }, by: By): Promise<Done> {
+    await this.bench.loaded()
+    return this.scenes.write(asked, { store: this.store(), read: this.read(base_rev), by })
+  }
+
   private async check({ from = 0, to = Infinity, who: id }: { from?: number, to?: number, who?: string }, by: By): Promise<Done> {
     const store = this.store()
     const { film } = store
     const [begin, end] = [Math.max(0, from), Math.min(film.seconds, to)]
     if (end - begin < 0.1) throw new NotDone('bad_value', `from must be before to, and before the film’s end (${film.seconds} s).`)
     const rev = revOf(store)
-    const found: object[] = []
+    const found: Seen[] = []
     /** What is of the film is found of each of them. */
     const known = new Set<string>()
     for (const who of id === undefined ? everyone(film) : [this.whoIn(film, id)]) {
@@ -644,6 +658,12 @@ export class Agent {
         known.add(same)
         found.push(film.others ? { ...each, who: idOf(who) } : each)
       }
+    }
+    if (id === undefined) {
+      const scenes = await this.scenes.check(film, begin, end, by.signal)
+      // Captions that a scene shows itself are not where they would be.
+      const seen = found.filter(({ what, from, to }) => !(/^(caption|lettering)_/.test(what) && scenes.says.some(span => from >= span.from && to <= span.to)))
+      found.splice(0, found.length, ...seen, ...scenes.found)
     }
     return { data: { rev, checked: { from: begin, to: end }, found: found.slice(0, MOST_FOUND), ...(found.length > MOST_FOUND ? { more: found.length - MOST_FOUND } : {}), ...notesOn(film, film.segments.filter(segment => segment.start < end && endOf(segment) > begin)), how: found.length === 0 ? 'Nothing was measured to be wrong. Whether it looks right, only look tells.' : 'Look at each before you change it: what is measured may be meant.' } }
   }
@@ -702,6 +722,7 @@ export class Agent {
     const now = new Map(after.segments.map(segment => [segment.id, segment]))
     const changed = touched.flatMap(id => now.get(id) ?? [])
     this.refuseGestures(changed, after)
+    await this.scenes.refuseWrong(after, new Map(asked.flatMap((step, index): [string, Record<string, never>][] => (step.do === 'change' && step.set.values ? [[step.id, step.set.values as never]] : step.do === 'add' && step.segment.values ? [[changed.find(segment => segment.scene === step.segment.scene && segment.start === step.segment.start && !film.segments.some(({ id }) => id === segment.id))?.id ?? `steps[${index}]`, step.segment.values as never]] : []))))
     if (dry_run) store.refuseStale(read!, by, touched)
     else {
       this.bench.perform(asked, label.trim() || 'change', { by, read })
@@ -796,7 +817,7 @@ export class Agent {
     return words
   }
 
-  private async addMedia({ as: role, path, text: given, language, readings, at, who: id, base_rev }: { who?: string, as: 'voice' | 'backing' | 'picture' | 'words' | 'performance', path?: string, text?: string, language?: 'ja' | 'zh' | 'en', readings?: Record<string, string>, at?: number, base_rev: string }, by: By): Promise<Done> {
+  private async addMedia({ as: role, path, text: given, language, readings, at, who: id, base_rev }: { who?: string, as: 'voice' | 'backing' | 'picture' | 'image' | 'words' | 'performance', path?: string, text?: string, language?: 'ja' | 'zh' | 'en', readings?: Record<string, string>, at?: number, base_rev: string }, by: By): Promise<Done> {
     const store = this.store()
     const read = this.read(base_rev)
     const who = this.whoIn(store.film, id)
@@ -832,6 +853,7 @@ export class Agent {
     refuseElsewhere(path)
     const { media, segment } = await this.bench.addMedia(path, role, { at: at ?? 0, by, read, who })
     const { seconds, width, height } = store.film.media[media]
+    if (role === 'image') return { data: { rev: revOf(store), media, width, height, how: 'It is on no row. A scene with a param of the type image draws with it: set that to this media, in values.' } }
     return { data: { rev: revOf(store), media, segment, seconds, width, height, film_seconds: store.film.seconds, ...(role === 'backing' ? musicOf(store.film) : {}), ...(role === 'voice' ? { how: store.film.words ? 'Now draft_timeline.' : 'Put in the words too, then draft_timeline.' } : {}) } }
   }
 
@@ -908,6 +930,8 @@ export class Agent {
   }
 }
 
+/** The code of the scene that is on `segment` of `film`. */
+const codeOn = (film: Film, segment: string) => film.scenes?.[film.segments.find(({ id }) => id === segment)?.scene ?? '']?.code ?? ''
 const revOf = (store: FilmStore) => `${store.opening}.${store.rev}`
 
 interface AskedStep { do: string, id?: string, who?: string, row?: Row, make_room?: boolean, at?: number, fix?: BeatFix, segment?: Segment, set?: Record<string, unknown> }
@@ -932,7 +956,7 @@ function stepOf(step: AskedStep, index: number, film: Film, canvas: Size = film.
       const id = need(step.id, 'id')
       // One who is seen all along has no segment of it yet.
       const was = lined(film).segments.find(segment => segment.id === id)
-      const set = still(ways(only(need(step.set, 'set'), ['move', 'zoom', 'x', 'y', 'part', 'kind', 'start', 'duration', 'amount', 'side', 'peak', 'fadeIn', 'fadeOut', 'ease', 'curve', 'repeat', 'then', 'locked', 'media', 'mouth', 'into', 'gain', 'text', 'under', 'strong', 'take', 'layout', 'who', 'stand', 'enter', 'leave'], index), was?.row))
+      const set = still(ways(only(need(step.set, 'set'), ['move', 'zoom', 'x', 'y', 'part', 'kind', 'start', 'duration', 'amount', 'side', 'peak', 'fadeIn', 'fadeOut', 'ease', 'curve', 'repeat', 'then', 'locked', 'media', 'mouth', 'into', 'gain', 'text', 'under', 'strong', 'take', 'layout', 'who', 'stand', 'enter', 'leave', 'scene', 'values'], index), was?.row))
       if ('who' in set) Object.assign(set, { who: whoOf(set.who) })
       if (String(set.layout) === '') Object.assign(set, { layout: undefined })
       if (set.take === 0) Object.assign(set, { take: undefined })
@@ -1105,6 +1129,8 @@ function oversIn(film: Film): Map<string, Segment> {
   /** The one that goes on longest so far. */
   const lasts = new Map<string, Segment>()
   for (const segment of film.segments.toSorted((a, b) => a.start - b.start)) {
+    // Those before everyone lie over each other.
+    if (segment.row === 'front') continue
     const lane = String(laneOf(segment))
     const last = lasts.get(lane)
     if (last && endOf(last) > segment.start + 0.01) {
@@ -1132,6 +1158,7 @@ function notesOn(film: Film, changed: readonly Segment[]): { notes?: string[] } 
     if (segment.part === 'gesture' && film.action && !loops(film) && segment.then !== 'hold' && endOf(segment) > ends - LOWERED + 0.01) notes.push(`${segment.id}: the hand is still coming down when the ${line ? 'line' : 'action'} ends. ${line ? `End it by ${thousandths(ends - LOWERED)} s, or leave it out of a line this short.` : `${ends - LOWERED - segment.start >= 1.5 ? `End it by ${Math.round((ends - LOWERED) * 100) / 100} s, or make` : 'Make'} the action longer.`}`)
     if (segment.part === 'gesture' && segment.amount < 1) notes.push(`${segment.id}: a gesture is as it was drawn; its amount changes nothing.`)
     if (segment.part === 'gesture' && segment.duration < 1.5) notes.push(`${segment.id}: shorter than 1.5 s a hand is hardly up before it is lowered.`)
+    if (segment.row === 'caption' && segment.amount < 1) notes.push(`${segment.id}: the amount of a caption changes nothing. Taken out, it is not seen.`)
     if (segment.kind === 'wind' && loops(film)) notes.push(`${segment.id}: the wind never comes round again, so a loop leaves it out.`)
     const lasts = segment.row === 'sound' ? film.media[segment.media!]?.seconds : undefined
     const past = lasts === undefined ? 0 : (segment.into ?? 0) + segment.duration - lasts
@@ -1147,6 +1174,7 @@ function refusal(error: unknown, cancelled = false): AgentAnswer {
   if (error instanceof NotDone) return { ok: false, code: error.code, how: error.how, ...error.more }
   if (error instanceof Refused) return { ok: false, code: 'bad_value', how: `steps[${error.step}]: ${error.message}. Nothing was done.` }
   if (error instanceof Conflict) return { ok: false, code: 'changed_meanwhile', how: 'Someone has changed the same since you read it. Read the project again and decide from what is there now; when in doubt, ask the user. Nothing was done.', changed: error.changed.slice(0, 20) }
+  if (error instanceof SceneStopped) return { ok: false, code: 'cannot_do', how: `The scene on ${error.segment} cannot be drawn at ${thousandths(error.time)} s (${error.trouble.message.slice(0, 300)}). Put it right with write_scene, or take it out. No file was left.` }
   const text = error instanceof Error ? error.message : String(error)
   if (text === 'cut' && cancelled) return { ok: false, code: 'stopped', how: 'It was stopped. Pictures of layers written before that are still there.' }
   const known = REASONS[text]

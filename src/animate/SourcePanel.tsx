@@ -30,6 +30,7 @@ import { readingsOf } from './hearing'
 import { LinesField } from './LinesPanel'
 import { perMinute, pulseOf, usualGap } from './pulse'
 import { readText } from './readText'
+import { SceneField } from './ScenePanel'
 import { languageOf, linesOf } from './speech'
 
 /** The figures a film can be made with: the site's first. */
@@ -219,6 +220,7 @@ export function Source({ last, onChoose, onVoices, onTable, host, bench, state, 
       {performance}
       {sound('backing')}
       <Field name={words.picture} aside={<Link name={words.addPicture} onClick={() => onPut('picture')}>{words.put}</Link>}><p className="hint">{words.pictureHow}</p></Field>
+      <SceneField bench={bench} onChoose={onChoose} onError={onError} />
       </>}
       {film.action?.lines && <LinesField bench={bench} state={state} film={film} last={last} onChoose={onChoose} onVoices={onVoices} onTable={onTable} onFit={() => onFit(who)} onError={onError}>{voice && making}{voice && performance}</LinesField>}
       {film.action && !film.action.lines && performance}

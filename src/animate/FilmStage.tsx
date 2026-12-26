@@ -89,7 +89,7 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
       // An action is seen by its own frames a second, as a game shows it.
       const time = film.action ? Math.floor(at * film.frame.fps + FRAME_NEAR) / film.frame.fps : at
       if (time === drawnAt && !stale.current) return
-      const behind = bench.backdrops.ask(film, time)
+      const behind = bench.backdrops.ask(film, time, { run, high: element.height, playing: state.playing })
       let [there, near] = [true, false]
       // One alone goes step by step, and is there at once when it stops; several may be too much for that.
       const live = state.playing && film.others !== undefined

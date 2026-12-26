@@ -1,8 +1,9 @@
-// What stands behind her at a time: a picture, or that frame of a video. A video is decoded as it goes on, a few
+// What stands behind her at a time: a picture, that frame of a video, or what a scene draws then (../scenes/). A video is decoded as it goes on, a few
 // frames ahead of what is seen, and begins again when it is over. Whoever draws a film has backdrops of their own:
 // each is at another place in the video.
 
 import type { Film, Segment } from './document.ts'
+import type { Around, Scenes } from '../scenes/scenes.ts'
 import { endOf } from './document.ts'
 
 /** What is drawn into (a canvas's 2D context). */
@@ -174,6 +175,9 @@ export class Reel {
   }
 }
 
+/** A film looked at as it is, without anyone in it. */
+const alone = ({ frame }: Film): Around => ({ run: null, high: frame.height })
+
 export type Pictures = ReadonlyMap<string, ImageBitmap>
 export type Videos = ReadonlyMap<string, Moving>
 
@@ -181,22 +185,29 @@ export class Backdrops {
   private readonly reels = new Map<string, { moving: Moving, reel: Reel }>()
 
   /** `onLost` is told of a video that can be read no more. */
-  constructor(private readonly pictures: Pictures, private readonly videos: Videos, private readonly onLost: (media: string, moving: Moving) => void) {}
+  constructor(private readonly pictures: Pictures, private readonly videos: Videos, private readonly onLost: (media: string, moving: Moving) => void, /** Those drawn by code, behind her and before her. */ readonly scenes: Pick<Scenes, 'ask' | 'any' | 'ready' | 'says' | 'still' | 'dispose'> | null = null) {}
 
   /** What there is of `segment` now: of a video, what `ask` or `ready` last had shown. */
   still(segment: Segment): Still | null {
+    if (segment.kind === 'code') return this.scenes?.still(segment) ?? null
     const picture = this.pictures.get(segment.media!)
     if (picture) return { width: picture.width, height: picture.height, draw: (context, x, y, width, height) => context.drawImage(picture, x, y, width, height) }
     return this.reels.get(segment.id)?.reel.shown ?? null
   }
 
+  /** Whether a scene shows what is said at `time` itself: the captions stay away. */
+  says(film: Film, time: number): boolean {
+    return this.scenes?.says(film, time) ?? false
+  }
+
   /** Whether there is something of all that is seen at `time`, be it of another moment. */
   any(film: Film, time: number): boolean {
-    return this.reach(film, time, SOON).every(({ reel, now }) => !now || reel.shown)
+    return this.reach(film, time, SOON).every(({ reel, now }) => !now || reel.shown) && (this.scenes?.any(film, time) ?? true)
   }
 
   /** Whether all that is seen at `time` is there; what is not is being got, and with it what is seen soon after. */
-  ask(film: Film, time: number): boolean {
+  ask(film: Film, time: number, around: Around = alone(film)): boolean {
+    const drawn = this.scenes?.ask(film, time, around, around.playing ? SOON : 0) ?? true
     // Each is asked for, also when one before it is not there yet.
     return this.reach(film, time, SOON).map(({ segment, moving, reel, at, now }) => {
       try {
@@ -205,11 +216,14 @@ export class Backdrops {
         this.onLost(segment.media!, moving)
         return true
       }
-    }).every(there => there)
+    }).every(there => there) && drawn
   }
 
   /** Settles once all that is seen at `time` is there; throws when some cannot be read. */
-  async ready(film: Film, time: number): Promise<void> {
+  async ready(film: Film, time: number, around: Around = alone(film)): Promise<void> {
+    const drawn = this.scenes?.ready(film, time, around)
+    // Waited for below, after the others.
+    drawn?.catch(() => {})
     for (const { segment, moving, reel, at } of this.reach(film, time, 0)) {
       try {
         while (!reel.at(at)) await soon(reel.more())
@@ -221,6 +235,7 @@ export class Backdrops {
         throw new Error('media-lost')
       }
     }
+    await drawn
   }
 
   /** The videos seen from `time` to `soon` after it, and where in them; the others are let go. */
@@ -248,6 +263,7 @@ export class Backdrops {
     const reels = [...this.reels.values()]
     this.reels.clear()
     for (const { reel } of reels) reel.dispose()
+    this.scenes?.dispose()
   }
 }
 

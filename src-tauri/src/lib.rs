@@ -11,6 +11,7 @@ mod moved;
 mod package_id;
 mod painter;
 mod readings;
+mod scenes;
 mod site;
 
 use std::path::PathBuf;
@@ -601,7 +602,11 @@ pub fn run() {
     if !moved::at_start(&context.config().identifier) {
         return;
     }
-    tauri::Builder::default()
+    let studio = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let studio = studio.on_web_content_process_terminate(scenes::open_again);
+    studio
+        .register_uri_scheme_protocol(scenes::SCHEME, |_, request| scenes::answer(&request))
         // One window on one library: a second start would empty the first one's trials and race
         // it over figures.json. It brings the open window forward instead.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
