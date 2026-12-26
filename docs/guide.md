@@ -1,0 +1,199 @@
+# User guide
+
+This guide describes the main features of Charamove Studio. For what it is and how to install it, see the [README](../README.md).
+
+- [The window](#the-window)
+- [Figures](#figures): [open](#open-and-manage), [edit](#edit), [split](#split), [add](#add), [bones](#bones), [redraw](#redraw), [look over](#look-the-figure-over), [versions](#save-and-versions), [export](#export-a-figure)
+- [Animation](#animation): [source](#source), [first draft](#first-draft), [timeline](#timeline), [several characters](#several-characters), [camera](#camera), [captions](#captions), [performance](#performance), [code scenes](#code-scenes), [export](#export-a-video)
+- [Game assets](#game-assets): [actions](#actions), [dialogue](#dialogue)
+- [Notes and AI access](#notes-and-ai-access)
+- [Characters from other platforms](#characters-from-other-platforms)
+
+## The window
+
+The switch at the top left chooses between **Figure** and **Animation**. The list is on the left, the tools are on the right, and both panels can be folded.
+
+- Undo and redo every change with ⌘Z and ⇧⌘Z. On Windows and Linux, use Ctrl in place of ⌘ throughout.
+- ⌘/ lists all shortcuts. ⌘, opens the settings.
+- Right-click a figure, version, piece, joint, film, segment or picture to see its actions.
+- The app is in English, Chinese and Japanese, and has a light and a dark appearance.
+
+## Figures
+
+A figure is made of **pieces**, such as a necklace or a blouse. Each piece is drawn on one or more **layers**, which are pictures stacked in order.
+
+### Open and manage
+
+Choose **Open › Open a figure package…**, or drop the package folder on the window. The package is copied into the app's library, and the original stays as it was.
+
+The ⋯ beside a figure renames, hides or deletes it. Hidden figures are restored from the end of the list. Deleting is permanent and asks first; versions that a film or another figure still needs are kept.
+
+To edit a package that was already edited elsewhere, first open the original package it was made from. Without it, the edited package can only be viewed and exported.
+
+### Edit
+
+Choose a piece in the list or on the figure, then:
+
+- **Remove** it.
+- Change its hue, saturation and lightness. A tint colours white, grey and black pieces.
+- Move it in front of or behind another piece.
+- Set its motion: still, with the body, sway, dangle or flutter, with its softness and weight. The point it hangs from can be dragged on the figure.
+- Rename it, when the package lists its pieces.
+
+Sleeves are part of the arm pictures. On a package split into pieces they are found automatically and change colour with the garment.
+
+### Split
+
+Paint over something that was drawn into another layer, such as a brooch on a blouse. The layer is guessed from what you paint and can be changed. The result becomes a piece of its own or joins an existing piece.
+
+Nothing is drawn under a piece that was split off. If you remove or move it, fill the gap by [redrawing](#redraw) the layer below.
+
+### Add
+
+Add a piece from another figure, with the bones it swings by, or from a PNG, JPEG or WebP picture. Pieces of a figure that was converted from a LivLiv character cannot be used on another figure. Set its name, its kind and what it is worn on. Then move, scale, rotate or mirror it, set its order, and give it a motion.
+
+To place something on a raised hand, choose that hand under **Worn on** and drag the piece into place. This needs a figure whose raised arms are 3D models.
+
+### Bones
+
+The skeleton found on the figure is drawn over it. You can:
+
+- Drag a joint to where it belongs, or add joints that were not found.
+- Edit the bones that clothes and ornaments bend by, and the strands the hair swings by.
+- Move the pivot points of the head, body, eyes and mouth.
+- Adjust the joints of raised arms, and how each part of the head lies at a full turn.
+
+Changes show at once.
+
+### Redraw
+
+There are two ways to replace the picture of a layer, for clothes and ornaments as well as hair:
+
+- **Export…** and **Replace…**: save the layer as a PNG, change it in a drawing app and put it back. A picture of the whole figure is saved beside it for reference. All layers of a piece can be exported and replaced together.
+- **Generate…**: describe the change, and an image service redraws the layer. Connect Google, OpenAI or OpenRouter in the settings with your own key. Your description, the layer and a picture of the figure are sent to that service, which charges you directly.
+
+A redrawn layer replaces the layer as it was when you exported it. If you later split something off that layer, export and redraw it again.
+
+### Look the figure over
+
+The bar under the figure turns the head and plays gestures, expressions, mouth shapes, light and wind. **Shake** shows how loose parts swing, and **Play all** goes through everything. None of this is saved.
+
+With a gesture held, drag the point on the hand to correct where it goes. This needs 3D arms.
+
+**Check** shows how close the package is to the format's limits, which pieces use the most texture space, and what may cause trouble later.
+
+### Save and versions
+
+**Preview** (⌘T) shows exactly what saving would produce. **Save** makes a new version, and older ones are kept. Unsaved changes are restored the next time the app opens.
+
+**History**, beside the bar, lists every version with its changes. Return to any version, or compare two of them side by side with a list of the differences.
+
+### Export a figure
+
+- A **figure package**, for any app that uses Charamove Player.
+- A **game engine bundle**, as a folder or ZIP, with PNG sequences if wanted. The player's Godot extension (`player/engines/godot`) draws the figure live from it.
+- A **picture**: one transparent PNG in the pose and light on screen.
+
+## Animation
+
+### Source
+
+Add these under **Source**. Files are copied into the app, and the originals are not changed. A file can be up to 1 GB.
+
+| Item | Notes |
+| --- | --- |
+| Figure | The film keeps the version it was made with. |
+| Voice | Speech or singing without instruments. |
+| Lines or lyrics | Typed, or from a text, LRC or SRT file. |
+| Backing | Music or effects. Its beats are detected. |
+| Backdrop | A picture, or a video (MP4, MOV, M4V, WebM, MKV) that repeats without sound. |
+
+### First draft
+
+**Generate draft** lays out head, body, expressions, gaze, hands, mouth, camera and captions from the voice and its text. It is made by itself when you first add a voice; **Regenerate** makes another.
+
+- Japanese is read with a dictionary, Chinese by pinyin, and English with a pronouncing dictionary. Wrong readings can be corrected beside the text.
+- Without text, the mouth follows the sound alone and may miss sounds made with closed lips (m, b, p).
+- With music, movement follows the beat: smaller in quiet passages, larger in loud ones. If the beat was detected wrongly, correct its position, speed or bar length. Music alone gives a draft with the mouth still.
+- No AI model is used. Anything you changed by hand is kept when you generate again.
+
+### Timeline
+
+The timeline holds segments, not keyframes. Drag a segment to move it, drag its ends to change its length, or split or delete it. The panel on the right sets its amount, start, length, easing, and how it fades in and out. Segments snap to the beats. A film can be up to 20 minutes long.
+
+Amounts go up to 100. Two body movements, **Rise** (stretching up) and **Sink** (lowering), go further, to the limit of each figure.
+
+### Several characters
+
+A film holds up to six characters. Each has a place, movement, mouth and, if wanted, a voice and text. Without a voice of their own, they follow the first character's.
+
+Each character's bar on the timeline sets when they are on screen. They can appear at once, fade in, grow in place, or enter from an edge of the picture, and leave in the same ways. Each time on screen can have its own place.
+
+### Camera
+
+Shots show the whole figure, the figure from the waist or chest up, or the face. Scroll on the picture to move closer, drag to aim, and choose a slow movement or a transition. The panel says when a shot is enlarged so far that it becomes blurry.
+
+### Captions
+
+Captions are made from the text with the draft. An LRC or SRT file supplies its own times, and a second language at the same time is shown below in smaller type. Font, size, colour, outline and position apply to all captions. For songs, captions can also be shown as animated lettering, made with [JIZURA](https://github.com/852wa/JIZURA).
+
+### Performance
+
+Add a video of a face, up to ten minutes long. The movement of its head, eyes, brows and mouth becomes a segment that can be moved, trimmed, split and scaled. Movements placed by hand take priority over it. When the film has a voice, the mouth follows the voice unless you choose the mouth from the video.
+
+The video is read on your computer with MediaPipe and is not kept. Body movement is not read, and there is no live camera input.
+
+### Code scenes
+
+A code scene is a JavaScript module that draws part of the picture, behind or in front of the characters, with canvas 2D or WebGL2. It can respond to the time, the beat, the loudness and pitch of the music, the lyrics, and where the characters are. Nine are included, and others can be written by hand or by an AI. The full interface is in [src/scenes/guide.md](../src/scenes/guide.md).
+
+Scenes run in a sandbox without access to the network, files, keys or the rest of the app. One that does not finish in time is stopped, and a film with a scene that fails is not exported.
+
+### Export a video
+
+Export an MP4 (H.264 and AAC) in landscape, portrait or square, from 720p to 4K. Frames are computed one by one, so the export matches the preview. Encoding is done by the system, and an older system may not be able to encode video or sound.
+
+## Game assets
+
+### Actions
+
+**Actions** offers thirty presets: idle and talking loops, mouth shapes, expressions and gaze directions. A preset becomes your own once you change it. Loops are seamless. An action can be up to 60 seconds long.
+
+Export an action as:
+
+- **Frames**: a folder of transparent PNGs and an `index.json`, described in `player/docs/engine-export.md`.
+- **Sprite sheet**: one PNG for each action, at most 4096 pixels a side, with a JSON file that uses Aseprite's fields and `sprite-frames.tres` for Godot's AnimatedSprite2D. Several actions can be exported together at the same size and position. Frames that do not fit are made smaller.
+
+Frame names repeat between sheets, so play them through the sheet's `animations`.
+
+### Dialogue
+
+**Dialogue** turns a folder of voice files into lines, one for each file. The text comes from a `.txt` file of the same name, from a table pasted out of a spreadsheet, or from typing. Each line gets its own draft. A new recording with the same file name replaces the old one and keeps the changes you made by hand. All lines together can be up to 20 minutes long.
+
+The export contains:
+
+- `lines.json`: the name, sound, text and length of each line.
+- `cues/<line>.json`: mouth shapes over time, in Rhubarb Lip Sync's JSON format (`A` to `F` and `X`), with the app's own shape and opening beside them.
+- The pictures, in one of three forms: eight pictures, one for each mouth shape; a sprite sheet for each line; or the frames of each line.
+
+## Notes and AI access
+
+An AI program that supports [MCP](https://modelcontextprotocol.io), such as Claude, Codex or Cursor, can work in the app with you. In **Animation**, choose **AI access** in the top bar, copy the instructions and paste them to your AI, or add the connection by hand. The top bar shows when a program is connected, and you can disconnect it there.
+
+With **Notes** (N), mark a place on the picture and write what should change. Then tell your AI “handle my notes”, and it works through them.
+
+The AI can do most of what you can: read and change the open figure or film, look at frames, check for problems such as stiff movement or a mouth out of step with the voice, write code scenes, export, and undo its own steps. It works on the same draft that you see, and does not overwrite changes you made since it last looked. It can also save a new version on this computer and write files without asking. Those are not undone, but older versions are always kept.
+
+It must ask you before it deletes a figure, saves to a connected site, changes the version that site shows, or uses a paid image service. It cannot change settings. Films cannot be deleted in the app yet, by you or by an AI.
+
+## Characters from other platforms
+
+| | LivLiv (`.livliv`) | Catchlight (`.clm`) |
+| --- | --- | --- |
+| In films | Yes, drawn by LivLiv's player, without gestures or light | Yes, drawn by Catchlight's player, with the movements the file provides |
+| In actions and dialogue | After conversion | No |
+| Editing | After conversion | No |
+
+**Open › Convert character from another platform…** turns a LivLiv character into a figure. Head turns, blinks, mouth shapes and the laugh keep the original drawings. Other expressions are approximate or missing, clothes share one layer with the skin, and nothing swings by itself. The app lists what is missing after converting.
+
+The character's author, licence and watermark stay with the converted figure. The watermark is drawn on films, pictures and frames. If the app cannot draw a watermark, it tells you, and you must add it yourself before publishing. The terms are shown under **Source** and when you export the figure.
