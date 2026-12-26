@@ -2,11 +2,11 @@
 // steps, a batch of them is done whole or not at all, and is one step to undo.
 
 import type { Drawn } from './camera.ts'
-import type { Captions, Film, Media, Segment, Source, Words } from './document.ts'
+import type { Captions, Film, Lettering, Media, Segment, Source, Words } from './document.ts'
 import type { BeatFix } from './pulse.ts'
 import { halvesOf } from './camera.ts'
 import { parted } from './captions.ts'
-import { endOf, FRAME_RATES, intoAfter, LINES_SINCE, LONGEST, MOST_SEGMENTS, newId, SHORTEST, usualCaptions, versionFor, wrongAction, wrongCaptions, wrongWith } from './document.ts'
+import { endOf, FRAME_RATES, intoAfter, LETTERING_SINCE, LINES_SINCE, LONGEST, MOST_SEGMENTS, newId, SHORTEST, usualCaptions, usualLettering, versionFor, wrongAction, wrongCaptions, wrongLettering, wrongWith } from './document.ts'
 import { mendable, mended } from './pulse.ts'
 
 /** A segment as one asks for it: what is left out is as usual. */
@@ -17,7 +17,7 @@ export type Step =
   | { do: 'change', id: string, set: Partial<Omit<Segment, 'id' | 'source'>>, /** It gives way to another: it stays whose it was, and its lock as it is. */ beside?: true }
   | { do: 'remove', id: string }
   | { do: 'split', id: string, at: number, /** The id of the second half; made up when left out. */ as?: string, /** Who is in the film, for a moving shot to go on where it was. */ her?: Drawn }
-  | { do: 'film', set: Partial<Pick<Film, 'name' | 'seconds' | 'frame' | 'seed' | 'figure' | 'stand' | 'mouthShift' | 'draft' | 'action' | 'noShots'>> & { words?: Words | null, captions?: Partial<Captions> } }
+  | { do: 'film', set: Partial<Pick<Film, 'name' | 'seconds' | 'frame' | 'seed' | 'figure' | 'stand' | 'mouthShift' | 'draft' | 'action' | 'noShots'>> & { words?: Words | null, captions?: Partial<Captions>, lettering?: Partial<Lettering> | null } }
   | { do: 'media', id: string, media: Media | null }
   /** Puts right what was heard wrong of a sound's beats. */
   | { do: 'beats', media: string, fix: BeatFix }
@@ -98,7 +98,7 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       const { id: _, source: __, ...rest } = segment
       add({ ...rest, ...lineOf(segment), ...half(1), ...shots[1], start: step.at, duration: endOf(segment) - step.at, peak: undefined, locked: true, ...intoAfter(segment, step.at - segment.start, next), id: step.as }, at, by)
     } else if (step.do === 'film') {
-      const { words, captions, ...set } = step.set
+      const { words, captions, lettering, ...set } = step.set
       const was = next.seconds
       if (set.seconds !== undefined && !(set.seconds >= SHORTEST && set.seconds <= LONGEST)) throw new Refused(at, `seconds must be ${SHORTEST} to ${LONGEST}`)
       if (set.mouthShift !== undefined && !(Math.abs(set.mouthShift) <= 0.12)) throw new Refused(at, 'mouthShift must be −0.12 to 0.12 seconds')
@@ -107,7 +107,15 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       if (set.draft && !(set.draft.lively >= 0 && set.draft.lively <= 2 && Number.isInteger(set.draft.take))) throw new Refused(at, 'draft must be lively 0 to 2 and take a whole number')
       if (set.name !== undefined && (typeof set.name !== 'string' || set.name.length > 200)) throw new Refused(at, 'name must be up to 200 letters')
       if ('action' in set && !(set.action && next.action)) throw new Refused(at, next.action ? 'an action stays one' : 'a film is an action from its beginning or never')
-      if (captions && next.action) throw new Refused(at, 'an action has no captions')
+      if ((captions || lettering) && next.action) throw new Refused(at, 'an action has no captions')
+      if (lettering) {
+        const all = Object.fromEntries(Object.entries({ ...(next.lettering ?? usualLettering), ...lettering }).filter(([, value]) => value !== undefined && value !== null)) as unknown as Lettering
+        const wrong = wrongLettering(all)
+        if (wrong) throw new Refused(at, wrong)
+        next = { ...next, lettering: all, version: Math.max(next.version, LETTERING_SINCE) }
+      } else if (lettering === null) {
+        next = { ...next, lettering: undefined }
+      }
       let look = next.captions
       // Where they were put by themselves they go by the frame.
       if (set.frame && look && look.y === usualCaptions(next.frame).y) look = { ...look, y: usualCaptions(set.frame).y }

@@ -10,6 +10,7 @@ import type { Written } from './written.ts'
 import { AudioBufferSource, EncodedPacket, EncodedVideoPacketSource, Mp4OutputFormat, Output, StreamTarget } from 'mediabunny'
 import { breathe } from '../breathe.ts'
 import { highAt } from './camera.ts'
+import { letteringFor } from './lettering.ts'
 import { compose } from './compose.ts'
 import { mixed, RATE } from './sounds.ts'
 import { AUDIO_BITRATE, bitrateOf, codecOf, sizedTo } from './written.ts'
@@ -88,6 +89,7 @@ export async function exportFilm({ host, film, as, run, backdrops, sounds, dir, 
       run.setFilm(film)
       await run.shade(film)
     }
+    await letteringFor(film)
     const check = () => {
       if (signal.aborted) throw new ExportFailed('stopped')
       if (failed) throw failed

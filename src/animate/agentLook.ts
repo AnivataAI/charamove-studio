@@ -11,6 +11,7 @@ import { laidOn } from './captions.ts'
 import { highAt, placeOf, viewAt } from './camera.ts'
 import { captionsWrong, cutOff, endsAt, faceSeen, jumps, mouthAgainst, offBeat, seam, shotsWrong, SIDE, stiff, unlike } from './checking.ts'
 import { compose } from './compose.ts'
+import { letteringFor } from './lettering.ts'
 import { framesOf } from './exportFrames.ts'
 import { lineAt } from './lines.ts'
 import { loops } from './loop.ts'
@@ -140,6 +141,7 @@ export class Looker {
         run.setFilm(film)
         await run.shade(film)
       }
+      await letteringFor(film)
       const moments: Told[] = []
       // She alone, or her face, is looked for where she stands: not as the shot there sees her.
       const seen = view === 'whole' ? film : { ...film, segments: film.segments.filter(({ row }) => row !== 'camera') }
