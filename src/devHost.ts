@@ -108,6 +108,7 @@ export const devHost: StudioHost = {
   exportEngineBundle: async () => { throw new Error('needs the desktop app') },
   exportPicture: async () => { throw new Error('needs the desktop app') },
   layGround: async () => { throw new Error('needs the desktop app') },
+  layCut: async () => { throw new Error('needs the desktop app') },
   takeLayer: async () => { throw new Error('needs the desktop app') },
   putLayer: async () => { throw new Error('needs the desktop app') },
   putLayerPicture: async () => { throw new Error('needs the desktop app') },

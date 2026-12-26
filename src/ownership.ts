@@ -28,9 +28,9 @@ export type AtlasAlpha = (x: number, y: number) => number
  * them first (one paints what one sees: the back hair behind a whole blouse is not what was meant),
  * then by how many they draw, then the topmost: the brush takes from the first unless told otherwise. A point counts
  * for a layer when the atlas pixel the layer draws there is not clear (§4.6's mapping of a cut to
- * its rectangle).
+ * its rectangle). None of `hidden` is seen: what is taken off.
  */
-export function rankSources(playback: Playback, points: readonly { x: number, y: number }[], alpha: AtlasAlpha, atlasSize: { width: number, height: number }): Source[] {
+export function rankSources(playback: Playback, points: readonly { x: number, y: number }[], alpha: AtlasAlpha, atlasSize: { width: number, height: number }, hidden: readonly string[] = []): Source[] {
   const pieces = (playback.version ?? 0) >= PIECES_VERSION
   const body = new Set(pieces ? (playback.pieces?.pieces ?? []).filter(piece => piece.kind === 'body').map(piece => piece.id) : [])
   const ranked: (Source & { z: number })[] = []
@@ -38,7 +38,7 @@ export function rankSources(playback: Playback, points: readonly { x: number, y:
   const top: (Source & { z: number })[] = []
   playback.layers.forEach((layer, index) => {
     const { x, y, w, h, atlas } = layer
-    if (!SOURCE_ROLES.has(layer.role ?? '') || (pieces && layer.piece && body.has(layer.piece))) return
+    if (!SOURCE_ROLES.has(layer.role ?? '') || (pieces && layer.piece && body.has(layer.piece)) || hidden.includes(layer.name)) return
     if (x === undefined || y === undefined || !w || !h || !atlas) return
     const x0 = Math.round(atlas.x * atlasSize.width)
     const y0 = Math.round(atlas.y * atlasSize.height)

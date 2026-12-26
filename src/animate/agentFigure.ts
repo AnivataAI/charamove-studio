@@ -17,7 +17,7 @@ import type { By } from './filmStore.ts'
 import { anchorsOf } from '../anchors.ts'
 import { drawnArms } from '../armBind.ts'
 import { isStill } from '../boundSteps.ts'
-import { classOf, mountsFor, pieceRows, rowOfLayer } from '../edits.ts'
+import { classOf, isCutOut, mountsFor, pieceRows, rowOfLayer, splitOff } from '../edits.ts'
 import { touchedBetween } from '../figureLog.ts'
 import { HAIR, hairOf } from '../hair.ts'
 import { current } from '../host.ts'
@@ -33,12 +33,12 @@ import { swungBy, takenWithBones } from '../takeOut.ts'
 import { layerOfFile } from '../taken.ts'
 import { changeable } from '../versionRead.ts'
 import { outOfSight, raisedFor } from '../worn.ts'
-import { bonedLayers, boundTold, holdTold, middled, splitOff } from './boneSteps.ts'
+import { bonedLayers, boundTold, holdTold, middled } from './boneSteps.ts'
 import { boxIn, ofFigure, openRemarks } from '../remarks.ts'
 import { aboutBox, remarkOf, remarksTold } from './agentRemarks.ts'
 import { Refused } from './commands.ts'
 import { drawSheet, regionOf } from './figureSheet.ts'
-import { ADDED_CAN, canDo, figureDone, layerOf, SPLIT_CAN } from './figureSteps.ts'
+import { ADDED_CAN, canDo, figureDone, layerOf } from './figureSteps.ts'
 import { NotDone } from './notDone.ts'
 
 /** How long (ms) the user is waited for. */
@@ -92,8 +92,11 @@ const MOST_STAGES = 2
 const TOOLS = { pick: 'choosing and changing pieces', add: 'adding a piece', brush: 'splitting', joint: 'bones' }
 const BONES = { face: 'those of her face', turns: 'how the parts of her head turn', arms: 'those of her raised arms' }
 
+/** Where the piece `target`, split off in `draft`, was drawn, and what it goes along with. */
+const splitTold = (draft: Draft, target: string) => { const piece = splitOff(draft).find(each => each.target === target); return { from: piece?.from, worn_on: piece?.mount } }
+
 /** The piece the user has chosen; one that is there no more is none. */
-const chosenOf = ({ onScreen: { chosen }, rows, draft }: FigureOut) => ([...rows, ...draft.added ?? [], ...splitOff(draft)].some(({ target }) => target === chosen) ? chosen : null)
+const chosenOf = ({ onScreen: { chosen }, rows, draft }: FigureOut) => ([...rows, ...draft.added ?? []].some(({ target }) => target === chosen) ? chosen : null)
 
 /** A package's manifest, and its picture's address: to be let go of. */
 export async function loaded(host: StudioHost, id: string): Promise<{ manifest: Record<string, unknown>, url: string }> {
@@ -200,7 +203,7 @@ export class AgentFigure {
 
   /** What the player swings the layers of the package she is changed on by, as it is; asked once of each. */
   private swung: { base: string, chains: Promise<Map<string, Chain[]>> } | null = null
-  private chainsOf({ base, playback, rows, draft }: FigureOut): Promise<Map<string, Chain[]>> {
+  private chainsOf({ ground: base, playback, rows, draft }: FigureOut): Promise<Map<string, Chain[]>> {
     if (this.swung?.base === base) return this.swung.chains
     const layers = rows.filter(row => !row.arms && !row.holdsSkin).flatMap(row => bonedLayers(draft, rows, playback, row.target))
     const chains = layers.length === 0 ? Promise.resolve(new Map<string, Chain[]>()) : this.host.manifest(base).then(manifest => swungBy(this.host, base, manifest, layers))
@@ -230,7 +233,7 @@ export class AgentFigure {
       unsaved,
       ...(figure.site ? { on_the_site: true } : {}),
       user: this.seen(out),
-      ...remarksTold(ofFigure(figure.key), canvasOf(playback), ({ held = AT_REST, pieces = [] }) => ({ pose: poseTold(held), pieces: pieces.filter(id => [...rows, ...draft.added ?? [], ...splitOff(draft)].some(({ target }) => target === id)) })),
+      ...remarksTold(ofFigure(figure.key), canvasOf(playback), ({ held = AT_REST, pieces = [] }) => ({ pose: poseTold(held), pieces: pieces.filter(id => [...rows, ...draft.added ?? []].some(({ target }) => target === id)) })),
       pieces: rows.map(row => {
         const change = draft.changes[row.target]
         return {
@@ -239,11 +242,12 @@ export class AgentFigure {
           can: canDo(row).filter(what => what !== (change?.removed ? 'take_off' : 'put_on')),
           ...(row.arms ? { layers: row.layers.map((layer, index) => ({ layer, gesture: row.arms![index].gesture })) } : { at: places.get(row.target), ...(row.layers.length > 1 ? { layers: row.layers } : {}) }),
           ...(row.arms || row.holdsSkin ? {} : { motion: row.mixedParts ? 'several' : row.motion ? motionTold(row.motion, hangsByBones(row.swinging ?? row.layers, draft, row.boned)) : 'none' }),
-          ...(areas.has(row.target) ? { split_into_it: areas.get(row.target)!.map((area, index) => ({ index, ...area })) } : {}),
+          ...(row.split ? { split_off: splitTold(draft, row.target) } : {}),
+          ...((areas.get(row.target)?.length ?? 0) > (row.split ? 1 : 0) ? { split_into_it: areas.get(row.target)!.map((area, index) => ({ index, ...area })) } : {}),
           ...(row.mixedParts ? { how: 'Its parts hang from different places: motion can only be none, or reset.' } : {}),
           ...(change ? { changed: plain(change) } : {}),
         }
-      }).concat((draft.added ?? []).map(piece => ({ id: piece.target, source_name: piece.label, kind: classOf(piece.target), added: plainAdded(piece, draft), can: [...ADDED_CAN] }) as never)).concat(splitOff(draft).map(piece => ({ id: piece.target, source_name: piece.label, at: areas.get(piece.target)?.[0]?.at, split_off: { from: piece.from, worn_on: piece.mount }, can: [...SPLIT_CAN] }) as never)),
+      }).concat((draft.added ?? []).map(piece => ({ id: piece.target, source_name: piece.label, kind: classOf(piece.target), added: plainAdded(piece, draft), can: [...ADDED_CAN] }) as never)),
       ...(chains ? { bones: boundTold(draft, rows, playback, chains) } : {}),
       order_by: out.references.filter(name => !changeable.has(name)),
       ...(order ? { back_to_front: order } : {}),
@@ -267,7 +271,7 @@ export class AgentFigure {
     if (away) this.desk!.onShow()
     if (piece !== undefined) {
       const { out } = this.out()
-      if (![...out.rows, ...out.draft.added ?? [], ...splitOff(out.draft)].some(({ target }) => target === piece)) throw new NotDone('not_found', `She is open, but has no piece ${piece}. get_figure lists them.`)
+      if (![...out.rows, ...out.draft.added ?? []].some(({ target }) => target === piece)) throw new NotDone('not_found', `She is open, but has no piece ${piece}. get_figure lists them.`)
       hands.choose(piece)
     }
     return { data: { key: figure.key, source_name: this.out().out.name, ...await this.told() } }
@@ -295,7 +299,7 @@ export class AgentFigure {
     const { hands, out } = this.out()
     const read = this.read(hands, out, base_rev)
     // One that is gone, or has another id now, is no mistake of the AI's.
-    const there = new Set([...out.rows, ...out.draft.added ?? [], ...splitOff(out.draft)].map(({ target }) => target))
+    const there = new Set([...out.rows, ...out.draft.added ?? []].map(({ target }) => target))
     refuseClash(out, hands.log.since(read, by, steps.flatMap(({ do: what, piece }) => (what === 'add' || piece === undefined || there.has(piece) ? [] : [piece, `draft.assigned ${piece}`]))))
     if (steps.some(({ do: what }) => what === 'redraw') && steps.some(({ do: what, what: back = 'all' }) => GROUND.includes(what) || (what === 'reset' && ['split', 'all'].includes(back)))) throw new NotDone('bad_value', 'redraw goes by the layers as they are now: do it in a call of its own, after those that split, add or take off.')
     const done = (draft: Draft) => figureDone(draft, out.rows, out.references, steps, { playback: out.playback, brought, nameless: out.nameless })
@@ -339,9 +343,10 @@ export class AgentFigure {
   /** What the steps `add` put on her: pictures taken in, and pieces out of other figures. */
   private async bring(steps: readonly FigureStep[], by: By, stages: Stages): Promise<Map<number, Brought>> {
     const brought = new Map<number, Brought>()
+    const marked: { from: string, mask: ImageData }[] = []
     for (const [at, { do: what, path, figure: key, piece: target, width }] of steps.entries()) {
       if (what === 'split') {
-        brought.set(at, await this.cut(steps[at], at))
+        brought.set(at, await this.cut(steps[at], at, marked))
         continue
       }
       if (what === 'place' && steps[at].gesture !== undefined) {
@@ -377,20 +382,26 @@ export class AgentFigure {
     return brought
   }
 
-  /** What `step` marks, cut out of the layer it says or, when it says none, the one seen there. */
-  private async cut({ area, from }: FigureStep, at: number): Promise<{ cut: Cut, under: string[] }> {
+  /** What `step` marks, cut out of the layer it says or, when it says none, the one seen there. `marked`: what the steps before it have cut out; it is told of this one. */
+  private async cut({ area, from }: FigureStep, at: number, marked: { from: string, mask: ImageData }[]): Promise<{ cut: Cut, under: string[] }> {
     const { out } = this.out()
     if (!area?.some(({ erase }) => !erase)) throw new Refused(at, 'area is needed: what is to be split off')
     for (const { points, radius } of area) if (points.some(point => point.length !== 2) || (radius === undefined && points.length < 3)) throw new Refused(at, 'a point is [x, y]; what has no radius goes round with 3 points at least')
-    const url = await this.host.atlasUrl(out.base)
+    const url = await this.host.atlasUrl(out.ground)
     const atlas = await atlasPixels(url).finally(() => URL.revokeObjectURL(url))
     const mask = maskOfArea(area, out.playback)
-    const sources = sourcesUnder(out.playback, mask, atlas)
+    // What is taken off is not seen there; said by name, it is what is meant.
+    const sources = sourcesUnder(out.playback, mask, atlas, from === undefined ? out.rows.flatMap(row => (out.draft.changes[row.target]?.removed ? row.layers : [])) : [])
     if (sources.length === 0) throw new Refused(at, 'nothing that can be split off is drawn there: only what is worn or held, and hair, can be')
     if (from !== undefined && !sources.some(({ layer }) => layer === from)) throw new Refused(at, `${from} draws nothing there; ${sources.map(({ layer }) => layer).join(', ')} do`)
+    const source = from ?? sources[0].layer
+    const rest = new ImageData(mask.data.slice(), mask.width, mask.height)
+    for (const before of marked) if (before.from === source) for (let i = 3; i < rest.data.length; i += 4) if (before.mask.data[i] >= 128) rest.data[i] = 0
+    if (!sourcesUnder(out.playback, rest, atlas).some(({ layer }) => layer === source)) throw new Refused(at, `all that ${source} draws there is split off by a step before this one`)
+    marked.push({ from: source, mask })
     const kept = await keepMask(this.host, mask)
     if (!kept) throw new Refused(at, 'the area is empty')
-    const cut = { from: from ?? sources[0].layer, ...kept }
+    const cut = { from: source, ...kept }
     return { cut, under: from === undefined ? sources.slice(1).map(({ layer }) => layer) : [] }
   }
 
@@ -512,7 +523,7 @@ export class AgentFigure {
   private async boxOfPiece(piece: string | undefined, out: FigureOut | null, playback: Playback): Promise<Box> {
     if (piece === undefined) throw new NotDone('bad_value', 'piece is needed for the view piece.')
     const row = (out?.rows ?? changeable(playback)).find(({ target }) => target === piece)
-    if (row) {
+    if (row && isCutOut(row, playback)) {
       const drawn = await out?.whereOf(row.layers)
       if (drawn) return { x: drawn.x, y: drawn.y, width: drawn.w, height: drawn.h }
       const { x, y, width, height } = boxOf(playback, row.layers)
@@ -546,7 +557,7 @@ export class AgentFigure {
   private async marksOf(out: FigureOut, piece: string | undefined): Promise<Marks> {
     const { draft, rows, playback } = out
     const own = await this.chainsOf(out)
-    const targets = [...rows.filter(row => !row.arms && !row.holdsSkin && !draft.changes[row.target]?.removed), ...draft.added ?? [], ...splitOff(draft)].map(({ target }) => target).filter(target => piece === undefined || target === piece)
+    const targets = [...rows.filter(row => !row.arms && !row.holdsSkin && !draft.changes[row.target]?.removed), ...draft.added ?? []].map(({ target }) => target).filter(target => piece === undefined || target === piece)
     const still = new Set([...rows.filter(row => isStill(draft.changes[row.target])).map(({ target }) => target), ...(draft.added ?? []).filter(isStill).map(({ target }) => target)])
     return {
       points: piece === undefined ? { ...skeletonOf(playback), ...draft.joints, ...anchorsOf(playback, draft.anchors) } : {},

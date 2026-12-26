@@ -10,7 +10,7 @@ import type { Figure, StudioHost } from '../host.ts'
 import type { AgentFigure, Asked as Pose, Done } from './agentFigure.ts'
 import type { By } from './filmStore.ts'
 import { differencesBetween, pieceOf } from '../differences.ts'
-import { draftFrom, named } from '../edits.ts'
+import { draftFrom, named, withBoth } from '../edits.ts'
 import { FIGURE_FRAME_CLIPS } from '@myriad-you/figure-player/workbench'
 import { ALL_FRAMES, sizeOfFrames } from '../frames.ts'
 import { healthOf } from '../health.ts'
@@ -33,7 +33,7 @@ const MOST_READ = 30
 
 const HEALTH: Record<string, string> = {
   whole: 'She is not split piece by piece: whole kinds of clothes are changed at once.',
-  holdsSkin: 'Skin is drawn in one with these: they cannot be coloured or taken off. They can be drawn over (redraw), and what is not skin split off.',
+  holdsSkin: 'Skin is drawn in one with these: they cannot be coloured or taken off. They can be drawn over (redraw), and what is not skin split off, which can then be coloured or taken off.',
   hidden: 'What lies under these is not drawn: taking off what covers them may show a hole.',
   noTurn: 'No turned pictures of her head were made: it turns less well.',
   noAnchors: 'Her points were not found: some movements are left out.',
@@ -61,7 +61,7 @@ export function madeTold(playback: object) {
         switches_fixed: lost.toggles,
         parts_no_longer_moving_alone: lost.parts,
         ornaments_no_longer_swaying: lost.chains,
-        also: 'The clothes are one layer with the skin: they cannot be coloured or taken off, but the layer can be drawn over (edit_figure: redraw). She has no hand gestures. A wide turn or tilt of the head may show small marks along the hair and clothes.',
+        also: 'The clothes are one layer with the skin: what is not skin is split off (edit_figure: split) before it can be coloured or taken off, and where it is taken off nothing is drawn under it. The layer can also be drawn over (redraw). She has no hand gestures. A wide turn or tilt of the head may show small marks along the hair and clothes.',
       } }),
     },
   }
@@ -241,7 +241,7 @@ export class AgentLibrary {
     const rows = a.base === b.base ? await piecesOf(this.host, figure.key, a.base) : null
     if (!rows) return { how: 'They were not made on one package, so what is otherwise cannot be listed. Look at each: look_figure with version.' }
     const [was, now] = [a.draft(rows), b.draft(rows)]
-    const called = new Map(named(rows, now.changes).map(({ target, label }) => [target, label]))
+    const called = new Map(named(withBoth(rows, was, now), now.changes).map(({ target, label }) => [target, label]))
     const all = differencesBetween(was, now, rows)
     const plain = (steps: readonly object[]) => steps.map(step => Object.fromEntries(Object.entries(step).filter(([name]) => name !== 'op' && name !== 'target')))
     return {

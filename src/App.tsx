@@ -41,7 +41,7 @@ import { ConvertSheet } from './ConvertSheet'
 import { copy, language } from './copy'
 import { forgetDrafts, hasDraft, keepDraft, leftDraft, leftOnSite, namedIn, namedInDrafts } from './drafts'
 import { takeOver } from './left'
-import { bodyReferences, carried, draftFrom, groundOf, isHair, isShift, motionFor, named, previewFrom, recordFrom, renamedTo, rowOfLayer, sameDraft, shownLayers, sizedAs, tintOf, withChange, withLayer, withRegions } from './edits'
+import { bodyReferences, carried, cutOtherwise, draftFrom, groundOf, isHair, isShift, motionFor, named, previewFrom, recordFrom, renamedTo, rowOfLayer, sameDraft, shownLayers, sizedAs, splitOff, tintOf, withChange, withLayer, withRegions, withSplit } from './edits'
 import { facesOf, followed } from './faces'
 import { HealthSheet } from './HealthSheet'
 import { readFrom, takeAsFigure } from './livliv/take'
@@ -120,6 +120,7 @@ import { fileOf, keepTaken, layerOfFile, layersOfFiles } from './taken'
 import { ToolTabs } from './ToolTabs'
 import { needingTrial } from './trial'
 import { maskSize } from './splitting'
+import { useCut } from './useCut'
 import { useTour } from './useTour'
 import { finished, lookOf, outOfSight, putAt, raisedFor, STEADY, wornAs } from './worn'
 
@@ -222,9 +223,12 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
   onKnown: (known: { figures: Figure[], site: SiteState }) => void
 }) {
   const [figures, setFigures] = useState<Figure[]>([])
-  const [opened, setOpened] = useState<Open | null>(null)
+  const [openedAs, setOpened] = useState<Open | null>(null)
   const [history, setHistory] = useState(() => startOf(NOTHING))
   const draft = history.present
+  const { ground, cut, settle: settleCut } = useCut(host, load, openedAs?.editable ? openedAs.figure.key : undefined, openedAs?.base, draft)
+  /** She as she is changed: on her base with what was split off cut out. What is made of her is made of `made`, the base itself. */
+  const opened = useMemo(() => (openedAs && ground ? { ...openedAs, base: ground, made: openedAs.base } : null), [openedAs, ground])
   const [showing, setShowing] = useState<'saved' | 'draft' | 'trial'>('saved')
   /** Held down to see how she was last saved. */
   const [comparing, setComparing] = useState(false)
@@ -342,13 +346,20 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
 
   // Every opening loads its own atlases; they go when another is opened or the window closes.
   useEffect(() => () => {
-    for (const url of new Set([opened?.shown.atlasUrl, opened?.base.atlasUrl])) if (url) URL.revokeObjectURL(url)
-  }, [opened])
+    for (const url of new Set([openedAs?.shown.atlasUrl, openedAs?.base.atlasUrl])) if (url) URL.revokeObjectURL(url)
+  }, [openedAs])
 
-  const pieces = useMemo(() => (opened ? changeable(opened.base.playback) : []), [opened])
+  const basePieces = useMemo(() => (openedAs ? changeable(openedAs.base.playback) : []), [openedAs])
+  const pieces = useMemo(() => {
+    if (!opened || opened.base === opened.made) return withSplit(basePieces, draft.assigned)
+    // One put back a moment ago may still be cut out there.
+    const own = new Set([...basePieces, ...splitOff(draft)].map(({ target }) => target))
+    return withSplit(changeable(opened.base.playback).filter(({ target }) => own.has(target)), draft.assigned)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [opened, basePieces, draft.assigned])
   const skeleton = useMemo(() => (opened ? skeletonOf(opened.base.playback) : {}), [opened])
   const size = useMemo(() => maskSize(opened?.base.playback ?? { layers: [] }), [opened])
-  const saved = useMemo(() => draftFrom(opened?.shown.playback.editRecord, pieces), [opened, pieces])
+  const saved = useMemo(() => draftFrom(openedAs?.shown.playback.editRecord, basePieces), [openedAs, basePieces])
   const sourceMasterAssetId = opened?.base.manifest.sourceMasterAssetId
   const rows = useMemo(() => named(pieces, draft.changes), [pieces, draft.changes])
   const record = opened?.editable && typeof sourceMasterAssetId === 'string' ? recordFrom(draft, rows, sourceMasterAssetId) : null
@@ -365,6 +376,9 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
   const chosenAdded = added.find(piece => piece.target === selected) ?? null
 
   const { sleeves, find: findSleeves } = useSleeves(host, opened?.editable ? opened.base : null, pieces, draft, selected)
+  /** The same once what was split off is cut out (`settle`), for work begun before that. */
+  const onCut = useRef({ rows, findSleeves })
+  onCut.current = { rows, findSleeves }
 
   /** The latest draft, for work that ends after it may have changed. */
   const latest = useRef(draft)
@@ -374,10 +388,10 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
 
   // An unsaved draft stays on this computer until it is saved or discarded.
   useEffect(() => {
-    if (!opened?.editable) return
-    if (keepUnsaved(opened, dirty ? draft : null) || !dirty) return
+    if (!openedAs?.editable) return
+    if (keepUnsaved(openedAs, dirty ? draft : null) || !dirty) return
     setMessages(messages => (messages.some(message => message.text === copy.draftNotKept) ? messages : [...messages, { text: copy.draftNotKept, bad: true }]))
-  }, [opened, draft, dirty])
+  }, [openedAs, draft, dirty])
 
   /** Changes the draft, a step to undo; `key`: what was changed, for one that goes on (a slider dragged). */
   const edit = useCallback((next: (draft: Draft) => Draft, key?: string) => {
@@ -425,6 +439,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
   const settle = async () => {
     await reshape.settle()
     await finish()
+    await settleCut(latest.current)
   }
   const { forget } = reshape
 
@@ -453,7 +468,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
     const next: Open = { figure, shown, base, editable: baseId !== null }
     const baseRows = changeable(base.playback)
     const saved = draftFrom(shown.playback.editRecord, baseRows)
-    const same = opened?.figure.key === figure.key && opened.base.id === base.id
+    const same = opened?.figure.key === figure.key && opened.made.id === base.id
     let left: Draft | null = null
     const told: Message[] = []
     if (resume && next.editable && figure.site) {
@@ -557,7 +572,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
     if (aside && figure.key === opened?.figure.key) {
       await settle()
       // A draft there is no room to keep would go with it.
-      if (dirty && !keepDraft(figure, opened.base.id, latest.current)) throw new Error('draft-not-kept')
+      if (dirty && !keepDraft(figure, opened.made.id, latest.current)) throw new Error('draft-not-kept')
     }
     await host.setAside(figure.key, aside)
     setFigures(await host.figures())
@@ -648,6 +663,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
   const recordNow = async (takes: readonly string[] | null) => {
     await settle()
     const now = latest.current
+    const { rows, findSleeves } = onCut.current
     if (!opened?.editable || typeof sourceMasterAssetId !== 'string' || sameDraft(saved, now, rows)) return null
     const record = recordFrom(now, rows, sourceMasterAssetId)
     const recoloured = new Set(record.steps.flatMap(step => (step.op === 'recolor' ? [step.target] : [])))
@@ -707,11 +723,11 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
     await settle()
     if (!opened) throw new Error('figure-closed')
     if (typeof sourceMasterAssetId !== 'string') throw new Error('no-master')
-    const record = groundOf(latest.current, rows, sourceMasterAssetId)
-    if (record.steps.length === 0) return work(opened.base, opened.base.id)
+    const record = groundOf(latest.current, onCut.current.rows, sourceMasterAssetId)
+    if (record.steps.length === 0) return work(opened.made, opened.made.id)
     const ground = await load(host, await host.layGround(opened.figure.key, record))
     try {
-      return await work(ground, opened.base.id)
+      return await work(ground, opened.made.id)
     } finally {
       URL.revokeObjectURL(ground.atlasUrl)
     }
@@ -754,7 +770,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
   /** Opens the sheet to have `layer` drawn by words; `asked`: by an AI, and then `front` says at last whether it still may be. */
   const layPaint = async (ground: Ground, base: string, row: PieceRow, layer: string, asked?: { who: string, words: string }, front?: () => void) => {
     const { changes } = latest.current
-    const sleeves = Object.values(changes).some(({ recolor }) => isShift(recolor)) ? await findSleeves(latest.current).catch(() => null) : []
+    const sleeves = Object.values(changes).some(({ recolor }) => isShift(recolor)) ? await onCut.current.findSleeves(latest.current).catch(() => null) : []
     const [own] = await host.layersAsMade(base, ground.id, ground.id, [layer]).catch(() => [])
     front?.()
     repainted.current = false
@@ -940,14 +956,15 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
       draft,
       saved,
       playback: opened.base.playback,
-      base: opened.base.id,
+      base: opened.made.id,
+      ground: opened.base.id,
     },
     busy: other => (busy !== null || dragged !== null || Object.keys(reshape.asked).length > 0 ? 'moving' : over || settings ? 'under-a-sheet' : strokes.present.length > 0 && (other || tool === 'brush') ? 'painting' : null),
     open: async (figure, signal) => {
       setBusy('working')
       try {
         await settle()
-        if (opened?.editable && dirty && !keepUnsaved(opened, latest.current)) throw new Error('draft-not-kept')
+        if (openedAs?.editable && dirty && !keepUnsaved(openedAs, latest.current)) throw new Error('draft-not-kept')
         const next = figure.site ? await host.siteOpen(figure.key) : figure
         if (signal?.aborted) throw new Error('cut')
         await show(next, true, false, signal)
@@ -1093,7 +1110,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
         setBusy(null)
       }
     },
-  }, opened && `${opened.figure.key} ${opened.base.id}`, draft, onScreen)
+  }, opened && `${opened.figure.key} ${opened.made.id}`, draft, onScreen)
 
   const unsavedOn = (figure: Figure) => (figure.key === opened?.figure.key ? dirty : hasDraft(figure))
 
@@ -1239,7 +1256,9 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
     else if (inBones && !armsOut) made = armless(made)
     return { ...opened.base, playback: made, manifest: { ...opened.base.manifest, anime25dPlayback: made } }
   }, [opened, asBound, armsOut, inBones])
-  const stagePackage = opened ? (showing === 'trial' && trial ? trial : showing === 'draft' ? bound! : opened.shown) : null
+  // A piece changed in what is saved cannot be shown so where other parts of it are split off.
+  const comparesSaved = comparing && cutOtherwise(saved, draft, basePieces)
+  const stagePackage = opened ? (showing === 'trial' && trial ? trial : showing === 'draft' && !comparesSaved ? bound! : opened.shown) : null
   // Asked for another meanwhile, one asked for again is taken in again.
   useEffect(() => { setLanded(was => (was === stagePackage?.manifest ? was : null)) }, [stagePackage?.manifest])
   const gestures = useMemo(() => stagePackage ? gesturesOf(stagePackage.playback) : { L: [], R: [] }, [stagePackage])
@@ -1468,7 +1487,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
   /** The hands held up that can be moved: on the draft, and on what is saved while the draft is the same. */
   const reachable = showing === 'draft' || (showing === 'saved' && !dirty)
   const hands = useMemo(() => bound && reachable ? handsOf(bound.playback, held) : [], [bound, reachable, held])
-  const splitOff = useRef<(() => void) | null>(null)
+  const makeSplit = useRef<(() => void) | null>(null)
 
   const free = busy === null
   const usable = free && opened?.editable === true
@@ -1571,7 +1590,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
       case 'redo': return redo(), true
       case 'pick': case 'brush': case 'add': case 'joint': return take(what), true
       case 'done':
-        if (tool === 'brush') splitOff.current?.()
+        if (tool === 'brush') makeSplit.current?.()
         else if (tool !== 'pick') take('pick')
         else return false
         return true
@@ -1642,7 +1661,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
   const savedAdditions = useAddedPreview(host, saved.added, fail)
   // How she was saved is shown on the package she is changed on: taking the saved one in takes seconds.
   const [seen, seenAdditions] = comparing ? [saved, savedAdditions] : [draft, additions]
-  const preview = useMemo(() => (showing === 'draft' ? { ...previewFrom(seen, rows, null, sleeves), added: seenAdditions } : null), [seen, rows, showing, seenAdditions, sleeves])
+  const preview = useMemo(() => (showing === 'draft' && !comparesSaved ? { ...previewFrom(seen, rows, null, sleeves), added: seenAdditions } : null), [seen, rows, showing, comparesSaved, seenAdditions, sleeves])
   const pickable = useCallback((layer: string) => rowOfLayer(rows, layer) !== undefined, [rows])
   const chosenLayers = useMemo(() => chosen ? shownLayers(chosen) : undefined, [chosen])
   const chosenLook = useLook(opened?.base.playback, opened?.base.atlasUrl, chosenLayers)
@@ -1711,10 +1730,10 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
     return by ? [{ hand, by }] : steady ? [{ hand, by: NO_REACH }] : []
   }) : waving.map(hand => ({ hand, by: NO_REACH }))
   const light = useMemo(() => lightOf(held), [held])
-  const untried = dirty && showing !== 'trial' ? needingTrial(draft) : []
+  const untried = dirty && showing !== 'trial' ? needingTrial(draft, cut) : []
   // Nothing changed is left and no tool is out: she is shown as she was saved, with what the draft cannot show of it.
   // Not at once, as a slider dragged back over where it was is about to change her again.
-  const clean = opened?.editable === true && showing === 'draft' && free && !dirty && Object.keys(reshape.asked).length === 0 && tool === 'pick' && !chosenAdded && needingTrial(saved).length > 0
+  const clean = opened?.editable === true && showing === 'draft' && free && !dirty && Object.keys(reshape.asked).length === 0 && tool === 'pick' && !chosenAdded && needingTrial(saved, cut).length > 0
   useEffect(() => {
     if (!clean) return
     const rested = setTimeout(() => setShowing('saved'), CLEAN_MS)
@@ -1819,7 +1838,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
         piece={chosenAdded}
         playback={playback}
         others={added.filter(piece => piece !== chosenAdded)}
-        references={references}
+        references={references.filter(({ target }) => !rows.find(row => row.target === target)?.split)}
         asked={reshape.asked[target]?.shape ?? chosenAdded.asks?.shape}
         unseen={unseen}
         onRaise={() => { const up = raisedFor(playback, chosenAdded.mount); if (up) hold({ ...held, ...up }) }}
@@ -1970,7 +1989,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
                 onError={fail}
                 onShown={canvas => {
                   setLanded(stagePackage.manifest)
-                  setDrawnOf(showing === 'draft' ? opened.base.playback : stagePackage.playback)
+                  setDrawnOf(showing === 'draft' && !comparesSaved ? opened.base.playback : stagePackage.playback)
                   // As it was saved: not a draft on it, nor a trial.
                   const id = opened.shown.id
                   try {
@@ -2040,7 +2059,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
                 <VersionList
                   host={host}
                   figure={shownFigure!}
-                  base={opened.base.id}
+                  base={opened.made.id}
                   rows={pieces}
                   saved={saved}
                   draft={draft}
@@ -2087,16 +2106,17 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
               : tool === 'brush'
                 ? (
                     <BrushPanel
-                      key={`${opened.figure.key} ${opened.base.id}`}
+                      key={`${opened.figure.key} ${opened.made.id}`}
                       host={host}
                       playback={opened.base.playback}
                       atlasUrl={opened.base.atlasUrl}
                       rows={rows}
+                      hidden={rows.flatMap(row => (draft.changes[row.target]?.removed ? row.layers : []))}
                       assigned={draft.assigned ?? []}
                       taken={[...added, ...(draft.assigned ?? [])]}
                       strokes={strokes.present}
                       tool={brush}
-                      make={splitOff}
+                      make={makeSplit}
                       onTool={setBrush}
                       onMade={assigned => {
                         edit(draft => ({ ...draft, assigned: [...(draft.assigned ?? []), assigned] }))
@@ -2123,7 +2143,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
                 : tool === 'add'
                   ? (
                       <AddPanel
-                        key={`${opened.figure.key} ${opened.base.id}`}
+                        key={`${opened.figure.key} ${opened.made.id}`}
                         host={host}
                         // The site's has itself to take from, as one opened here has.
                         figures={opened.figure.site ? [...here, opened.figure] : here}
@@ -2277,7 +2297,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
           host={host}
           figure={shownFigure!}
           held={still ? resting : held}
-          base={opened.base.id}
+          base={opened.made.id}
           rows={pieces}
           dirty={dirty}
           first={compared}

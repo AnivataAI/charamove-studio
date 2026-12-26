@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Draft, Playback } from '../edits.ts'
 import type { FigureStep } from './figureSteps.ts'
-import { armRows, hairRows, pieceRows } from '../edits.ts'
+import { armRows, hairRows, pieceRows, withChange, withSplit } from '../edits.ts'
 import { FigureLog, touchedBetween } from '../figureLog.ts'
 import { gridStep } from './figureSheet.ts'
 import { boundTold } from './boneSteps.ts'
@@ -88,7 +88,28 @@ test('what is marked becomes a piece of its own, which can be given bones and dr
   assert.equal(from(into, { do: 'reset', what: 'split', piece: 'headwear:star' }).assigned, undefined)
   refused(/it can go into neckwear:ribbon, headwear:star/, { do: 'split', piece: 'front-hair' })
   refused(/takes no name/, { do: 'split', piece: 'headwear:star', name: 'x' })
-  assert.throws(() => from(split, { do: 'colour', piece: piece.target, hue: 3 }), /not saved yet/)
+})
+
+test('what was split off is changed like any other piece, and put back with all that was', () => {
+  const split = done({ do: 'split', name: '发夹' })
+  const [{ target }] = split.assigned!
+  const changed = figureDone(split, rows, [target], [{ do: 'colour', piece: target, hue: 30 }, { do: 'order', piece: 'headwear:star', above: target }, { do: 'rename', piece: target, name: '星星' }], ADDING)
+  assert.deepEqual([changed.changes[target].recolor?.hue, changed.changes[target].name], [30, '星星'])
+  assert.ok(from(split, { do: 'take_off', piece: target }).changes[target].removed)
+  assert.throws(() => from(split, { do: 'take_off', piece: target }, { do: 'colour', piece: target, hue: 3 }), /put_on first/)
+  // A piece added is put on her before it is there.
+  assert.throws(() => figureDone(split, rows, [target], [{ do: 'add', path: 'p', above: target }], { ...ADDING, brought: new Map([[0, { image: { hash: 'h', width: 9, height: 9 } }]]) } as never), /cannot be put by/)
+  const dropped = from(changed, { do: 'drop', piece: target })
+  assert.deepEqual([dropped.changes, dropped.assigned], [{}, undefined])
+  // Dropped, it is no piece any more to the steps after, whose name the next one split off gets.
+  const cutAway = withSplit(rows, split.assigned)
+  for (const step of [{ do: 'colour', piece: target, hue: 3 }, { do: 'order', piece: 'headwear:star', above: target }] as FigureStep[]) {
+    assert.throws(() => figureDone(split, cutAway, [target], [{ do: 'drop', piece: target }, step], ADDING), /there is no piece|cannot be put by/)
+  }
+  // What was cut out of it goes back with it.
+  const twice = figureDone(split, rows, [], [{ do: 'split' }], { ...ADDING, brought: new Map([[0, { cut: { ...cut.cut, from: target } }]]) })
+  assert.equal(twice.assigned?.length, 2)
+  assert.equal(from(twice, { do: 'drop', piece: target }).assigned, undefined)
 })
 
 test('a layer drawn over is in the piece’s change, and is put back', () => {
@@ -130,6 +151,8 @@ test('bones the user gives what an AI split off, and pictures they draw over wha
   assert.deepEqual(undone(from(split, { do: 'bones', piece: split.assigned![0].target, chains: [ribbon] })).clash.map(({ id }) => id), [id])
   assert.deepEqual(undone({ ...split, changes: { 'front-hair': { redrawn: { 'front-hair': { of: 'a', image: 'b' } } } } }).clash.map(({ id }) => id), ['front-hair'])
   assert.deepEqual(undone({ ...split, changes: { 'headwear:star': { redrawn: { 'headwear:star': { of: 'a', image: 'b' } } } } }).clash, [])
+  // A colour the user gave it since would be lost with it.
+  assert.deepEqual(undone(withChange(split, split.assigned![0].target, { removed: true })).clash.map(({ id }) => id), [split.assigned![0].target])
   // Bones an AI itself gave it since come back when the drop is taken back.
   const boned = from(split, { do: 'bones', piece: split.assigned![0].target, chains: [ribbon] })
   const log = new FigureLog()

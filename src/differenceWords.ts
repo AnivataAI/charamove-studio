@@ -68,7 +68,7 @@ function valueOf(aspect: Aspect, steps: readonly Step[], called: Namer): Value {
   }
   switch (step.op) {
     case 'remove': return { text: copy.valueRemoved }
-    case 'assign': return { text: copy.valueSplit }
+    case 'assign': return { text: aspect === 'rename' && step.label !== undefined ? step.label : copy.valueSplit }
     case 'replace': return { text: copy.valueRedrawn }
     case 'rename': return { text: step.label }
     case 'recolor': {

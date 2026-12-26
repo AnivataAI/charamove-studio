@@ -12,6 +12,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { takesChains } from '../player/src/clothes/givenChains'
 import { isStill } from './boundSteps'
 import { firstChain, kept, whyNone } from './chains'
+import { isCutOut, splitOff } from './edits'
 import { rowName } from './names'
 import { pointsOf } from './pictures'
 
@@ -63,10 +64,11 @@ export function usePieceBones(on: boolean, stage: RefObject<Boned | null>, host:
   const [read, setRead] = useState<ReadonlyMap<string, readonly Point[]>>(new Map())
   const reading = useRef(new Set<string>())
   const pieces = useMemo(() => [
-    ...rows.filter(row => !row.arms && !row.holdsSkin && !draft.changes[row.target]?.removed).map(row => ({ key: `${atlasUrl} ${row.target}`, target: row.target, row, picture: undefined })),
-    ...(draft.assigned ?? []).filter(each => each.label !== undefined).map(each => ({ key: `${each.mask} ${each.x} ${each.y}`, target: each.target, row: undefined, picture: { of: each, image: each.mask, motion: undefined } })),
+    ...rows.filter(row => !row.arms && !row.holdsSkin && !draft.changes[row.target]?.removed && (!playback || isCutOut(row, playback))).map(row => ({ key: `${atlasUrl} ${row.target}`, target: row.target, row, picture: undefined })),
+    // What was split off is a piece like the others once it is cut out of the package.
+    ...splitOff(draft).filter(({ target }) => !draft.changes[target]?.removed && playback && !playback.layers.some(({ name }) => name === target)).map(each => ({ key: `${each.mask} ${each.x} ${each.y}`, target: each.target, row: undefined, picture: { of: each, image: each.mask, motion: undefined } })),
     ...(draft.added ?? []).map(each => ({ key: `${each.image} ${each.x} ${each.y}`, target: each.target, row: undefined, picture: { of: each, image: each.image, motion: each.motion ?? undefined } })),
-  ], [rows, draft, atlasUrl])
+  ], [rows, draft, atlasUrl, playback])
 
   useEffect(() => {
     if (!on || !playback || !atlasUrl) return

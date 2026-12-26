@@ -32,9 +32,9 @@ export async function atlasPixels(atlasUrl: string): Promise<ImageData> {
   return context.getImageData(0, 0, context.canvas.width, context.canvas.height)
 }
 
-/** The layers `mask` may be cut out of, the one that is seen there first. */
-export const sourcesUnder = (playback: Playback, mask: ImageData, atlas: ImageData): Source[] =>
-  rankSources(playback, paintedPoints(mask), (x, y) => atlas.data[(y * atlas.width + x) * 4 + 3] ?? 0, atlas)
+/** The layers `mask` may be cut out of, the one that is seen there first; none of `hidden`, what is taken off. */
+export const sourcesUnder = (playback: Playback, mask: ImageData, atlas: ImageData, hidden: readonly string[] = []): Source[] =>
+  rankSources(playback, paintedPoints(mask), (x, y) => atlas.data[(y * atlas.width + x) * 4 + 3] ?? 0, atlas, hidden)
 
 /** Keeps `mask` as the picture a step names; null when nothing is painted. */
 export async function keepMask(host: StudioHost, mask: ImageData): Promise<Omit<Cut, 'from'> | null> {

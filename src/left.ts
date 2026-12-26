@@ -7,7 +7,7 @@ import { ARM_POINTS } from './armBind.ts'
 import { FURTHEST } from './armModel.ts'
 import { LEAST_STRETCH, MOST_STRETCH } from './boundSteps.ts'
 import { MOST_CHAINS, MOST_JOINTS } from './chains.ts'
-import { JOINTS, recordFrom, sameDraft } from './edits.ts'
+import { JOINTS, recordFrom, sameDraft, withSplit } from './edits.ts'
 import { MOST_STRANDS } from './hair.ts'
 import { isReach, isReachKey } from './reach.ts'
 
@@ -73,13 +73,14 @@ function keptBones(draft: Draft): Partial<Draft> {
 export function readDraft(kept: unknown, rows: readonly PieceRow[]): { draft: Draft, lost: number } | null {
   const found = kept as Draft | null
   if (typeof found?.changes !== 'object' || found.changes === null || !Array.isArray(found.unmatched)) return null
-  const targets = new Set(rows.map(row => row.target))
+  const { assigned } = keptAssigned(found.assigned)
+  const targets = new Set(withSplit(rows, assigned).map(row => row.target))
   const changes = Object.entries(found.changes)
   const there = changes.filter(([target]) => targets.has(target))
   const draft: Draft = {
     changes: Object.fromEntries(there),
     ...(Array.isArray(found.added) && found.added.length > 0 ? { added: found.added } : {}),
-    ...keptAssigned(found.assigned),
+    ...(assigned ? { assigned } : {}),
     ...keptJoints(found.joints),
     ...keptReaches(found.reaches),
     ...keptBones(found),

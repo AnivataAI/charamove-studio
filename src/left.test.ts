@@ -59,3 +59,9 @@ test('bones the record has no room for are left out, not kept to make every save
   const read = readDraft({ ...NONE, turns: { 'face up': turn, 'face down': { ...turn, wide: 9 } }, hair: { a: [strand, { ...strand, x: 2 }], b: [strand, strand], c: [{ ...strand, tipY: 0 }] }, anchors: { mouth: [1, 2], neckPivot: [99999, 2] } }, rows)?.draft
   assert.deepEqual([read?.turns, Object.keys(read?.hair ?? {}), read?.anchors], [{ 'face up': turn }, ['a'], { mouth: [1, 2] }])
 })
+
+test('changes of what was split off are of a piece that is there', () => {
+  const assigned = [{ target: 'objects:split-a', label: 'pin', from: 'neckwear', mask: 'm', x: 1, y: 2 }]
+  const read = readDraft({ ...off('objects:split-a'), assigned }, rows)
+  assert.deepEqual([read?.lost, read?.draft.changes, read?.draft.assigned], [0, off('objects:split-a').changes, assigned])
+})

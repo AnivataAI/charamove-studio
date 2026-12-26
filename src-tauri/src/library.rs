@@ -220,7 +220,7 @@ impl Library {
     pub fn open(root: PathBuf) -> Result<Self, String> {
         fs::create_dir_all(root.join("packages")).map_err(|error| format!("cannot make the library: {error}"))?;
         fs::create_dir_all(root.join("images")).map_err(|error| format!("cannot make the library: {error}"))?;
-        for shelf in ["trials", "looks", "grounds", "site", "gone"] {
+        for shelf in ["trials", "looks", "grounds", "cuts", "site", "gone"] {
             let _ = fs::remove_dir_all(root.join(shelf));
             fs::create_dir_all(root.join(shelf)).map_err(|error| format!("cannot make the library: {error}"))?;
         }
@@ -525,7 +525,7 @@ impl Library {
         // What of hers was only tried or looked at goes too.
         let mut images: HashSet<String> = own.iter().cloned().collect();
         let mut folders: Vec<PathBuf> = Vec::new();
-        for shelf in ["packages", "site", "trials", "looks", "grounds"] {
+        for shelf in ["packages", "site", "trials", "looks", "grounds", "cuts"] {
             for entry in entries(&self.root.join(shelf))? {
                 let Some(manifest) = read_if_there(&entry.join(MANIFEST))? else { continue };
                 let id = entry.file_name().and_then(|name| name.to_str()).unwrap_or_default();
@@ -615,10 +615,13 @@ impl Library {
     /// The package a layer of the figure is drawn over on: `record`, the steps before the `replace`, applied
     /// (docs/edit-record.md §4.9). One is kept at a time; a trial on the screen is left alone.
     pub fn lay_ground(&self, key: &str, record: &EditRecord) -> Result<String, String> {
-        let (manifest, atlas, _) = self.edit(key, record)?;
-        let value: Value = serde_json::from_slice(&manifest).map_err(|error| error.to_string())?;
-        self.clear("grounds");
-        self.store("grounds", &manifest, &atlas, &value)
+        self.try_on("grounds", key, record).map(|laid| laid.id)
+    }
+
+    /// The package the figure is changed on while something is split off it: `record`, those `assign` steps alone,
+    /// applied. One is kept at a time, beside the ground a layer of it is drawn over on.
+    pub fn lay_cut(&self, key: &str, record: &EditRecord) -> Result<String, String> {
+        self.try_on("cuts", key, record).map(|laid| laid.id)
     }
 
     /// Writes the picture of `layer` of package `id` into `dir`, to be drawn over in another program; when `drawn`
@@ -933,13 +936,13 @@ impl Library {
         if !is_package_id(id) {
             return Err("not a package id".into());
         }
-        ["packages", "site", "trials", "looks", "grounds"]
+        ["packages", "site", "trials", "looks", "grounds", "cuts"]
             .iter()
             .find_map(|shelf| fs::read(self.root.join(shelf).join(id).join(file)).ok())
             .ok_or_else(|| format!("package {id} is missing its {file}"))
     }
 
-    /// Keeps a package under its id on `shelf` (`packages`, `site`, `trials`, `looks` or `grounds`) unless it is already kept for good.
+    /// Keeps a package under its id on `shelf` (`packages`, `site`, `trials`, `looks`, `grounds` or `cuts`) unless it is already kept for good.
     fn store(&self, shelf: &str, manifest_bytes: &[u8], atlas: &[u8], manifest: &Value) -> Result<String, String> {
         let id = package_id(atlas, manifest);
         let dir = self.root.join(shelf).join(&id);
@@ -1728,6 +1731,44 @@ pub(crate) mod tests {
         assert_eq!((taken.image.width, taken.image.height), (2, 2));
         assert_eq!((taken.x, taken.y), (105.0, 203.0), "where it was drawn, not the layer's corner");
         assert_eq!(taken.label.as_deref(), Some("charm"));
+    }
+
+    #[test]
+    fn what_is_split_off_is_cut_out_to_be_changed_on_and_then_like_any_piece() {
+        let home = tempfile::tempdir().unwrap();
+        // A coat of two pixels, the right one its brooch.
+        let source = home.path().join("Mira");
+        package(&source);
+        let mut manifest: Value = serde_json::from_slice(&fs::read(source.join(MANIFEST)).unwrap()).unwrap();
+        manifest["textures"][0]["width"] = json!(2);
+        manifest["textures"][0]["height"] = json!(1);
+        manifest["anime25dPlayback"]["layers"] = json!([{ "name": "topwear", "role": "topwear", "z": 0, "x": 0, "y": 0, "w": 2, "h": 1, "atlas": { "x": 0, "y": 0, "w": 1, "h": 1 } }]);
+        manifest["anime25dPlayback"]["pixelCanvas"] = json!({ "width": 8, "height": 16 });
+        fs::write(source.join(MANIFEST), serde_json::to_vec(&manifest).unwrap()).unwrap();
+        image::RgbaImage::from_pixel(2, 1, image::Rgba([200, 30, 40, 255])).save(source.join(ATLAS)).unwrap();
+        let library = Library::open(home.path().join("library")).unwrap();
+        let figure = library.import(&source).unwrap();
+        let mut png = Vec::new();
+        image::RgbaImage::from_pixel(1, 1, image::Rgba([255; 4])).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+        let mask = library.import_image_bytes(&png).unwrap().0.hash;
+        let assign = json!({ "op": "assign", "target": "objects:split-a", "label": "pin", "from": "topwear", "mask": mask, "x": 1, "y": 0, "mount": "torso" });
+        let record = |steps: Value| -> EditRecord { serde_json::from_value(json!({ "recordVersion": 1, "basis": { "sourceMasterAssetId": manifest["sourceMasterAssetId"] }, "steps": steps })).unwrap() };
+        let layers = |id: &str| -> Vec<Value> { serde_json::from_slice::<Value>(&library.manifest(id).unwrap()).unwrap()["anime25dPlayback"]["layers"].as_array().unwrap().clone() };
+        let cut = library.lay_cut(&figure.key, &record(json!([assign]))).unwrap();
+        assert!(layers(&cut).iter().any(|layer| layer["name"] == "objects:split-a"));
+        // A ground laid beside it leaves it there; the next cut takes its place.
+        library.lay_ground(&figure.key, &record(json!([assign, { "op": "remove", "target": "objects:split-a" }]))).unwrap();
+        assert!(library.atlas(&cut).is_ok());
+        // What is changed of it is a record on the base itself.
+        let recolor = json!({ "op": "recolor", "target": "objects:split-a", "hue": 120, "saturation": 0, "lightness": 0 });
+        let coloured = library.save(&figure.key, &record(json!([assign, recolor]))).unwrap();
+        assert_eq!(coloured.outcomes, [Outcome::Done, Outcome::Done]);
+        assert_ne!(library.atlas(coloured.figure.current()).unwrap(), library.atlas(&cut).unwrap());
+        let off = library.save(&figure.key, &record(json!([assign, { "op": "remove", "target": "objects:split-a" }]))).unwrap();
+        assert_eq!(off.outcomes, [Outcome::Done, Outcome::Done]);
+        let left = layers(off.figure.current());
+        assert_eq!((left.len(), &left[0]["name"]), (1, &json!("topwear")));
+        assert!(library.lay_cut(&figure.key, &record(json!([{ "op": "joint", "target": "nose", "x": 1, "y": 1 }]))).is_ok() && library.atlas(&cut).is_err());
     }
 
     #[test]

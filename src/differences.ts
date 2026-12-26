@@ -63,6 +63,11 @@ export function differencesBetween(a: Draft, b: Draft, rows: readonly PieceRow[]
     if (canonical(before) === canonical(after)) return []
     const { op, target } = (before[0] ?? after[0])
     if (op === 'add' && before.length === 1 && after.length === 1) return between(before[0] as Of<'add'>, after[0] as Of<'add'>)
+    if (op === 'assign' && before.length > 0 && after.length > 0) {
+      const [was, now] = [before, after].map(steps => (steps as Of<'assign'>[]).map(({ label, ...area }) => ({ label, area })))
+      const sides: [Aspect, boolean][] = [['assign', canonical(was.map(({ area }) => area)) !== canonical(now.map(({ area }) => area))], ['rename', was[0].label !== now[0].label]]
+      return sides.filter(([, otherwise]) => otherwise).map(([aspect]) => ({ aspect, target, a: before, b: after }))
+    }
     return [{ aspect: op, target, a: before, b: after }]
   })
   // Of a piece only one of them has, that is all there is to say.
