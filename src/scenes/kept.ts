@@ -65,6 +65,6 @@ export function fromFile(text: string, name: string): KeptScene {
     return { ...scene, group: groupOf(text) }
   }
   let value: unknown
-  try { value = JSON.parse(text) } catch { throw new Error('scene-not-one') }
+  try { value = JSON.parse(text.replace(/^\uFEFF/, '')) } catch { throw new Error('scene-not-one') }
   return readKept(value)
 }

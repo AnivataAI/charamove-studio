@@ -5,7 +5,7 @@ import type { Film, Segment } from '../animate/document.ts'
 import type { SceneParam } from './params.ts'
 import { done } from '../animate/commands.ts'
 import { newFilm } from '../animate/document.ts'
-import { KeptScenes } from '../animate/keptScenes.ts'
+import { KeptScenes, shown } from '../animate/keptScenes.ts'
 import { sceneIn, sceneInstead } from '../animate/sceneSteps.ts'
 import { fromFile, isSame, keptOf, readKept, written } from './kept.ts'
 
@@ -29,6 +29,16 @@ test('one is kept as it is set, without the pictures of the film it is from', ()
   assert.ok(!isSame(kept, { ...kept, values: { speed: 4 } }))
 })
 
+test('the small picture that goes out with one shows nothing of the film but its music', () => {
+  const [plain, segment] = film(PLAIN, { values: { speed: 3, photo: 'm1' } })
+  const sound = { id: 's2', row: 'sound', kind: 'backing', start: 0, duration: 5, media: 'm2' } as Segment
+  const own = { ...plain, media: { m1: { kind: 'picture' }, m2: { kind: 'sound' } }, words: { source: 'secret' }, segments: [segment, sound, { ...segment, id: 's3', row: 'caption', kind: 'line', text: 'secret' }, { ...segment, id: 's4', scene: 'x1' }] } as unknown as Film
+  const seen = shown(keptOf(own, segment, params), { film: own, segment })
+  assert.deepEqual([seen.segment.values, Object.keys(seen.film.media), seen.film.words], [{ speed: 3 }, ['m2'], undefined])
+  assert.deepEqual(seen.film.segments.map(({ id }) => id), ['s2', 's1', 'sung'])
+  assert.ok(!JSON.stringify(seen).includes('secret'))
+})
+
 test('what a file says is taken only as far as it is sound', () => {
   const good = written({ name: 'a', code: PLAIN, group: 'over' })
   const read = (change: object) => readKept({ ...good, ...change })
@@ -48,7 +58,7 @@ test('a program alone is a scene too, by what it works on', () => {
   assert.equal(fromFile(PLAIN, 'a.mjs').group, 'behind')
   assert.throws(() => fromFile('console.log(1)', 'a.js'), /scene-not-one/)
   assert.throws(() => fromFile('{', 'a.charascene'), /scene-not-one/)
-  assert.equal(fromFile(JSON.stringify(written({ name: 'b', code: PLAIN, group: 'cut' })), 'a.CharaScene').name, 'b')
+  assert.equal(fromFile('\uFEFF' + JSON.stringify(written({ name: 'b', code: PLAIN, group: 'cut' })), 'a.CharaScene').name, 'b')
 })
 
 test('one goes into a film as it was set, and in the place of another with nothing of that', () => {

@@ -650,7 +650,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
       if (dropped.kind === 'drop') void openCharacter(path!)
       return
     }
-    if (film && !film.action && ending === SCENE_FILE) {
+    if (!film?.action && ending === SCENE_FILE) {
       setDropping(dropped.kind === 'over' ? words.dropScene : null)
       if (dropped.kind === 'drop') bench.keptScenes.take(path!).then(({ scene }) => say(words.keptTaken(scene.name), true)).catch(fail)
       return

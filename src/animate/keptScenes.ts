@@ -8,7 +8,7 @@ import type { KeptScene } from '../scenes/kept.ts'
 import { cardFor } from '../scenes/card.ts'
 import { fromFile, isSame, keptOf, readKept, SCENE_FILE, written } from '../scenes/kept.ts'
 import { rowFor } from '../scenes/ready.ts'
-import { Scenes } from '../scenes/scenes.ts'
+import { paramsOf, Scenes } from '../scenes/scenes.ts'
 import { usesOf } from '../scenes/uses.ts'
 import { newFilm } from './document.ts'
 
@@ -55,8 +55,8 @@ export class KeptScenes {
   }
 
   /** Keeps the scene on `segment` as it is set there. */
-  async keep(film: Film, segment: Segment, params: Parameters<typeof keptOf>[2]): Promise<Kept> {
-    return this.add(keptOf(film, segment, params), { film, segment })
+  async keep(film: Film, segment: Segment): Promise<Kept> {
+    return this.add(keptOf(film, segment, await paramsOf(film.scenes![segment.scene!])), { film, segment })
   }
 
   /** Takes in the scene in the file at `path`. */
@@ -69,6 +69,9 @@ export class KeptScenes {
     const had = this.had(scene)
     if (had) return had
     const picture = scene.picture ?? await this.pictureOf(scene, at)
+    // It may have been kept while that was drawn.
+    const meanwhile = this.had(scene)
+    if (meanwhile) return meanwhile
     const id = await this.host.keepScene(written({ ...scene, ...(picture ? { picture } : {}) }))
     return (await this.list()).find(kept => kept.id === id)!
   }
@@ -97,12 +100,11 @@ export class KeptScenes {
 
   /** How `scene` looks: where it stands in a film, by its music, or by itself. None where it cannot be drawn. */
   private async pictureOf(scene: KeptScene, at?: { film: Film, segment: Segment }): Promise<string | undefined> {
-    const { film, segment } = at ?? alone(scene)
-    const only: Film = { ...film, segments: film.segments.filter(({ kind, id }) => kind !== 'code' || id === segment.id) }
+    const { film, segment } = at ? shown(scene, at) : alone(scene)
     const scenes = new Scenes(this.bench, { needed: true })
     try {
       const time = segment.start + (scene.group === 'cut' ? segment.duration * (usesOf(scene.code).length > 0 ? 0.45 : 0.3) : Math.min(INTO, segment.duration * 0.6))
-      await scenes.ready(only, time, { run: null, high: DRAWN, card: 'soft' })
+      await scenes.ready(film, time, { run: null, high: DRAWN, card: 'soft' })
       const still = scenes.still(segment)
       if (!still) return undefined
       const small = new OffscreenCanvas(WIDE, HIGH)
@@ -124,11 +126,21 @@ export class KeptScenes {
   }
 }
 
+/** What is sung where a scene shows the words. */
+const SUNG = 'La la la'
+
+/** `film` as far as the small picture of `scene` may show it: its music, and `segment` as it is kept. It goes out with the scene: the film's pictures and words do not. */
+export function shown({ values }: KeptScene, { film, segment: { values: _, ...segment } }: { film: Film, segment: Segment }): { film: Film, segment: Segment } {
+  const own: Segment = { ...segment, ...(values ? { values } : {}) }
+  const sung: Segment = { id: 'sung', row: 'caption', kind: 'line', start: own.start, duration: own.duration, text: SUNG, amount: 1, source: 'hand' }
+  return { segment: own, film: { ...film, words: undefined, media: Object.fromEntries(Object.entries(film.media).filter(([, { kind }]) => kind === 'sound')), segments: [...film.segments.filter(({ row }) => row === 'sound' || row === 'camera'), own, sung] } }
+}
+
 /** A film with nothing but `scene`. */
 function alone({ name, code, group, values }: KeptScene): { film: Film, segment: Segment } {
   const duration = group === 'cut' ? 1 : 10
-  const segment = { id: 's1', row: rowFor(group), kind: 'code', start: 0, duration, scene: 'x1', amount: 1, source: 'hand', ...(values ? { values } : {}) } as Segment
-  return { film: { ...newFilm('kept', ''), seconds: duration, scenes: { x1: { name, code } }, segments: [segment] }, segment }
+  const segment = { id: 's1', row: rowFor(group), kind: 'code', start: 0, duration, scene: 'x1', amount: 1, source: 'hand' } as Segment
+  return shown({ name, code, group, ...(values ? { values } : {}) }, { film: { ...newFilm('kept', ''), seconds: duration, scenes: { x1: { name, code } }, segments: [] }, segment })
 }
 
 const asUrl = (blob: Blob): Promise<string> => new Promise((resolve, reject) => {
