@@ -57,7 +57,7 @@ export function ExportSheet({ host, name, target, held, version, dirty, onSave, 
   const run = async (saveFirst: boolean) => {
     try {
       // Where to first: closing that window leaves everything as it was, unsaved too.
-      const dir = await open({ directory: true })
+      const dir = await open({ directory: true, title: copy.exportHint })
       if (!alive.current || typeof dir !== 'string') return
       setDoing(saveFirst ? copy.saving : copy.exportPacking)
       const exported = saveFirst ? await onSave() : target
