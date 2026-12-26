@@ -12,6 +12,7 @@ import { DRAWN_WHOLE, USUAL } from '../faces.ts'
 import { SLANTED, withinReach } from '../looking.ts'
 import { BREATH, endOf } from './document.ts'
 import { curveAt } from './curve.ts'
+import { swung } from './entrances.ts'
 import { lineAt, partOf } from './lines.ts'
 import { around, loops, once } from './loop.ts'
 import { mouthOf, PAUSE, SHUT } from './mouthShapes.ts'
@@ -457,6 +458,8 @@ export function momentOf(film: Film, time: number, faces: Faces = USUAL): Moment
       values[name] = Math.max(values[name] ?? 0, time >= segment.start && time < Math.max(until, segment.start + 0.05) ? 1 : 0)
     }
   }
+  // How they come on screen, or go off it, goes with all they do.
+  for (const [name, by] of Object.entries(swung(film, time) ?? {}) as [keyof Values, number][]) values[name] = bounded(values[name]! + by)
   const head = withinReach({ headYaw: bounded(values.headYaw!), headPitch: bounded(values.headPitch!) })
   const light = lanes.parts.light.findLast(({ start }) => start <= time)
   return {

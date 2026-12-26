@@ -7,6 +7,7 @@ import type { Film, Segment } from './document.ts'
 import type { Who } from './cast.ts'
 import { placeOf, viewAt } from './camera.ts'
 import { drawCaption } from './captions.ts'
+import { carried } from './entrances.ts'
 import { comes, filmOf, inOrder, seenOf, standing, wholeFilm } from './cast.ts'
 import { endOf } from './document.ts'
 import { drawLettering, type Pass } from './lettering.ts'
@@ -77,8 +78,10 @@ export function compose(context: Context, film: Film, time: number, run: Shown |
   if (covered > 0) letters('back', covered)
   if (behind.length > 0 && lettering?.place === 'behind') letters('front')
   const seen = run ? onStage(film, run, time) : []
-  for (const { film, run: { canvas }, share } of seen) {
-    const place = placeOf(film, canvas)
+  for (const { film, run, share } of seen) {
+    const { canvas } = run
+    const stands = placeOf(film, canvas)
+    const place = carried(film, run, stands, time, view)(stands)
     context.globalAlpha = share
     context.drawImage(canvas, place.x, place.y, place.width, place.height)
   }

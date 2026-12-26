@@ -8,6 +8,7 @@ import type { Recording } from './recording.ts'
 import { halvesOf } from './camera.ts'
 import { alongIn, everyone, idOf, moved, otherOf, whoOf } from './cast.ts'
 import { parted } from './captions.ts'
+import { passing } from './entrances.ts'
 import { CAST_SINCE, endOf, figureSince, FRAME_RATES, intoAfter, LETTERING_SINCE, LINES_SINCE, LONGEST, MOST_CAST, MOST_SEGMENTS, newId, SHORTEST, usualCaptions, usualLettering, versionFor, wrongAction, wrongCaptions, wrongLettering, wrongWith, wrongStand } from './document.ts'
 import { mendable, mended } from './pulse.ts'
 import { wrongRecording } from './recording.ts'
@@ -58,6 +59,13 @@ function tidied(segment: Segment): Segment {
   if (next.peak !== undefined && next.peak > next.duration) next.peak = next.duration
   // A light, and the wind, come and go by themselves: there is nothing to say of how.
   if (next.part === 'light') for (const name of ['fadeIn', 'fadeOut', 'ease'] as const) delete next[name]
+  // Coming or going some way takes a while: as long as is usual, where it is not said.
+  if (next.row === 'show') {
+    if (next.enter && next.fadeIn === undefined) Object.assign(next, passing(next.enter, false))
+    if (next.leave && next.fadeOut === undefined) Object.assign(next, passing(next.leave, true))
+    if (next.fadeIn === 0) delete next.enter
+    if (next.fadeOut === 0) delete next.leave
+  }
   return next
 }
 
@@ -137,7 +145,8 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       const text = segment.row === 'caption' ? parted(segment.text!, share) : null
       const under = segment.under === undefined ? null : parted(segment.under, share)
       const half = (index: 0 | 1) => ({ ...(text ? { text: text[index] } : {}), ...(text && under ? { under: under[index] } : {}) })
-      const shots = segment.row !== 'camera' ? [{}, {}] : step.her ? halvesOf({ ...next, segments: segments.filter(segment => segment !== null) }, step.her, segment, share) : [{}, { fadeIn: undefined }]
+      // One who is seen on goes on being seen: they come once, and go once.
+      const shots = segment.row === 'show' ? [{ fadeOut: undefined, leave: undefined }, { fadeIn: undefined, enter: undefined }] : segment.row !== 'camera' ? [{}, {}] : step.her ? halvesOf({ ...next, segments: segments.filter(segment => segment !== null) }, step.her, segment, share) : [{}, { fadeIn: undefined }]
       const first = tidied({ ...segment, ...lineOf(segment), ...half(0), ...shots[0], duration: step.at - segment.start, source: by, locked: true })
       segments[index] = first
       const { id: _, source: __, ...rest } = segment
@@ -249,8 +258,9 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
     }
   }
   segments = segments.filter(segment => segment !== null)
-  // So does whoever is seen until its end.
-  if (next.seconds > film.seconds) segments = segments.map(segment => (segment?.row === 'show' && Math.abs(endOf(segment) - film.seconds) < 0.002 ? { ...segment, duration: tidy(next.seconds - segment.start) } : segment))
+  // So does whoever is seen until its end, unless they are seen again after it.
+  const goesOn = (segment: Segment) => Math.abs(endOf(segment) - film.seconds) < 0.002 && !segments.some(other => other?.row === 'show' && other.who === segment.who && other.start > segment.start)
+  if (next.seconds > film.seconds) segments = segments.map(segment => (segment?.row === 'show' && goesOn(segment) ? { ...segment, duration: tidy(next.seconds - segment.start) } : segment))
   // So does the backdrop, unless these say how long it is or another is put after it.
   const end = film.seconds - 0.002
   if (next.seconds > film.seconds && !segments.some(segment => segment?.row === 'backdrop' && segment.start > end)) {

@@ -6,7 +6,7 @@
 import type { Anime25DPose, FigureLight, ResolvedFigureLight } from '@myriad-you/figure-player'
 import type { Playback } from '../edits.ts'
 import type { Context } from './backdrops.ts'
-import type { Leans } from './camera.ts'
+import type { Box, Leans } from './camera.ts'
 import type { Who } from './cast.ts'
 import type { Shown } from './compose.ts'
 import type { Brand } from '../livliv/sign.ts'
@@ -21,6 +21,7 @@ import { facesOf, followed } from '../faces.ts'
 import { madeOf } from '../livliv/made.ts'
 import { brand, signOn } from '../livliv/sign.ts'
 import { changedFrom } from './changes.ts'
+import { filled } from './fills.ts'
 import { beginFrom, nextBy, startFor, STEP, stepOf } from './runUp.ts'
 import { blinksIn, chances, momentOf } from './sample.ts'
 
@@ -60,6 +61,8 @@ export interface Run extends Shown {
   /** What there is nothing for in whoever draws her: it is not offered for her, nor taken. */
   readonly without: readonly Lack[]
   readonly leans: Leans
+  /** Their picture ends at the waist: from above, or higher up, the cut would be seen. */
+  readonly cut: boolean
   /** Everyone who is moved through the film with her, she too. */
   cast?: ReadonlyMap<Who, Run>
   /** The time she stands at; null when nowhere. */
@@ -123,6 +126,10 @@ export class FigureRun implements Run {
     if (this.brand) signOn(this.brand, context, this.watermark, film.action ? 0 : time, context.canvas.height / film.frame.height, part)
   }
 
+  get cut(): boolean {
+    return typeof (this.manifest.anime25dPlayback as { anchors?: { groundY?: unknown } }).anchors?.groundY !== 'number'
+  }
+
   /** Where her face is on her canvas, looking straight. */
   get face(): { x: number, y: number, width: number, height: number } | null {
     const face = (this.manifest.anime25dPlayback as { anchors?: { face?: { x0?: number, x1?: number, y0?: number, y1?: number } } }).anchors?.face
@@ -138,6 +145,7 @@ export class FigureRun implements Run {
       if (run.watermark.kind !== 'none') run.brand = await brand()
       await run.player.loadAtlas(atlasUrl)
       run.leans = run.measure()
+      run.fills = filled(run.canvas) ?? undefined
       run.fit(height ?? run.size.height)
       return run
     } catch (error) {
@@ -148,6 +156,7 @@ export class FigureRun implements Run {
 
   /** Where her face goes, on her canvas, as she leans all the way; one from head to foot goes far. */
   leans: Leans = {}
+  fills?: Box
 
   /** Has her lean each way, and looks where her face is then. */
   private measure(): Leans {

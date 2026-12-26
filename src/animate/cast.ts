@@ -4,6 +4,7 @@
 
 import type { Film, Other, Segment } from './document.ts'
 import { endOf, FIRST, SHORTEST } from './document.ts'
+import { shareOf } from './entrances.ts'
 
 /** Who is worked on or framed: the id of one of the others, nothing for the first. */
 export type Who = string | undefined
@@ -61,6 +62,18 @@ const parts = new WeakMap<readonly Segment[], Map<Who, Segment[]>>()
 
 /** The film that `film` is one's view of; itself when it is whole. */
 export const wholeFilm = (film: Film): Film => wholes.get(film) ?? film
+
+/** Of whom `film` is, where it is one's view; of a whole one, the first. */
+export const ofWhom = (film: Film): Who => whose.get(film)
+/** `next`, made of the view `film`: of the same one. */
+export function alike(film: Film, next: Film): Film {
+  const whole = wholes.get(film)
+  if (whole) {
+    wholes.set(next, whole)
+    whose.set(next, whose.get(film))
+  }
+  return next
+}
 
 /** `film` as it is of `who` alone: with their figure, where they stand, and what they do; the others are only named. The same one each time, for the same film. */
 export function filmOf(film: Film, who: Who): Film {
@@ -138,7 +151,7 @@ export function standsMost(film: Film): Film['stand'] {
   return [...long.values()].sort((a, b) => b.for - a.for)[0]?.stand ?? film.stand
 }
 
-/** How much of `who` is seen at `time`, 0 to 1: they come and go by the fades of when they are seen. */
+/** How much of `who` is seen at `time`, 0 to 1: they come and go as is said of when they are seen (entrances.ts). */
 export function seenOf(film: Film, who: Who, time: number): number {
   const { seconds } = film
   const all = visitsOf(film, who)
@@ -148,8 +161,7 @@ export function seenOf(film: Film, who: Who, time: number): number {
   let most = 0
   for (const each of all) {
     if (at < each.start - 0.0005 || at >= endOf(each) - 0.0005) continue
-    const { fadeIn = 0, fadeOut = 0 } = each
-    most = Math.max(most, Math.min(1, fadeIn > 0 ? (at - each.start) / fadeIn : 1, fadeOut > 0 ? (endOf(each) - at) / fadeOut : 1))
+    most = Math.max(most, shareOf(each, at))
   }
   return Math.max(0, most)
 }

@@ -19,7 +19,7 @@ type Point = { x: number, y: number }
 /** How far it carries her face, all the way the one way and the other. */
 export type Leans = { [Name in (typeof LEANS)[number]]?: readonly [Point, Point] }
 /** Her canvas's own size, where on it her face is, looking straight, and where that goes as she leans. */
-export interface Drawn { size: { width: number, height: number }, face: Box | null, leans?: Leans, /** Everyone who is in the film with her, she too; nothing where she is alone. */ readonly cast?: ReadonlyMap<Who, Drawn> }
+export interface Drawn { size: { width: number, height: number }, face: Box | null, leans?: Leans, /** What of her canvas she takes up as she stands, in shares of it; all of it, where it is not known. */ readonly fills?: Box, /** Everyone who is in the film with her, she too; nothing where she is alone. */ readonly cast?: ReadonlyMap<Who, Drawn> }
 
 /** How much of what is seen her face is, high and wide at most, and how far down its middle is. */
 const NEAR: Record<Exclude<Framing, 'whole'>, { high: number, wide: number, down: number }> = {

@@ -20,6 +20,8 @@ import { aimOf, framingsOf } from './camera.ts'
 import type { Who } from './cast.ts'
 import { everyone, filmOf, idOf, inOrder, lined, otherOf, showsOf, standsMost, whoOf } from './cast.ts'
 import { CAPTION_FADE } from './captions.ts'
+import type { Passage } from './entrances.ts'
+import { PASSAGES, passageOf, passing } from './entrances.ts'
 import type { FilmStore, By } from './filmStore.ts'
 import type { Schema } from './schema.ts'
 import tools from '../../src-tauri/src/tools.json' with { type: 'json' }
@@ -402,7 +404,7 @@ export class Agent {
       const mouth = own.segments.filter(({ row }) => row === 'mouth')
       return {
         id: idOf(who), key: own.figure!.key, source_name: own.figure!.name, version: own.figure!.package, ready: her !== null, stand: own.stand,
-        seen: shows.length === 0 ? 'all along' : shows.map(({ start, duration, stand }) => ({ from: start, to: thousandths(start + duration), ...(stand ? { stand, ...(her ? { shots: framingsOf({ ...own, stand }, her.run) } : {}) } : {}) })),
+        seen: shows.length === 0 ? 'all along' : shows.map(({ start, duration, stand, ...rest }) => ({ from: start, to: thousandths(start + duration), ...comesAndGoes(rest), ...(stand ? { stand, ...(her ? { shots: framingsOf({ ...own, stand }, her.run) } : {}) } : {}) })),
         voice: own.segments.some(({ kind, who: whose }) => kind === 'voice' && whose === who) ? 'their own' : own.segments.some(({ kind }) => kind === 'voice') ? 'goes by that of c1' : null,
         ...(own.draft ? { draft: own.draft } : {}), ...(who !== undefined && own.words && own.words !== film.words ? { source_words: own.words.text } : {}),
         ...(her ? { shots: framingsOf({ ...own, stand: standsMost(own) }, her.run) } : {}),
@@ -924,11 +926,11 @@ function stepOf(step: AskedStep, index: number, film: Film, canvas: Size = film.
       const who = whoOf(id)
       const amount = segment.row === 'her' && segment.amount === undefined && segment.part && segment.kind ? { amount: usual(segment.part, segment.kind, 0).amount } : {}
       const mouth = String(segment.mouth) === 'voice' ? { mouth: undefined } : {}
-      return { do: 'add', segment: { ...still(plain as Segment), ...(who === undefined ? {} : { who }), ...amount, ...mouth, ...(stand && Object.keys(stand).length > 0 ? { stand: { ...(otherOf(film, who) ?? film).stand, ...stand } } : {}), locked: segment.locked ?? true } }
+      return { do: 'add', segment: { ...still(ways(plain as Segment)), ...(who === undefined ? {} : { who }), ...amount, ...mouth, ...(stand && Object.keys(stand).length > 0 ? { stand: { ...(otherOf(film, who) ?? film).stand, ...stand } } : {}), locked: segment.locked ?? true } }
     }
     case 'change': {
       const id = need(step.id, 'id')
-      const set = still(only(need(step.set, 'set'), ['move', 'zoom', 'x', 'y', 'part', 'kind', 'start', 'duration', 'amount', 'side', 'peak', 'fadeIn', 'fadeOut', 'ease', 'curve', 'repeat', 'then', 'locked', 'media', 'mouth', 'into', 'gain', 'text', 'under', 'strong', 'take', 'layout', 'who', 'stand'], index))
+      const set = still(ways(only(need(step.set, 'set'), ['move', 'zoom', 'x', 'y', 'part', 'kind', 'start', 'duration', 'amount', 'side', 'peak', 'fadeIn', 'fadeOut', 'ease', 'curve', 'repeat', 'then', 'locked', 'media', 'mouth', 'into', 'gain', 'text', 'under', 'strong', 'take', 'layout', 'who', 'stand', 'enter', 'leave'], index)))
       if ('who' in set) Object.assign(set, { who: whoOf(set.who) })
       if (String(set.layout) === '') Object.assign(set, { layout: undefined })
       if (set.take === 0) Object.assign(set, { take: undefined })
@@ -1036,6 +1038,19 @@ function stepsOf(steps: readonly AskedStep[], film: Film, canvas: Size | undefin
     return all
   })
 }
+
+/** How one comes and goes, said by one word: at once, fading, or some way; as long as is usual for it, where that is not said. */
+function ways<T extends object>(set: T): T {
+  let next = set
+  for (const [name, long, out] of [['enter', 'fadeIn', false], ['leave', 'fadeOut', true]] as const) {
+    const { [name]: way, [long]: takes } = set as Record<string, unknown>
+    if (PASSAGES.includes(way as Passage)) next = { ...next, ...passing(way as Passage, out), ...(takes === undefined || way === 'cut' ? {} : { [long]: takes }) }
+  }
+  return next
+}
+
+/** What is said of how one comes and goes; nothing of what is at once. */
+const comesAndGoes = (visit: Parameters<typeof passageOf>[0]) => Object.fromEntries(([['enter', false], ['leave', true]] as const).map(([name, out]) => [name, passageOf(visit, out)]).filter(([, way]) => way !== 'cut'))
 
 /** A shot said to stand still has no move. */
 const still = <T extends object>(set: T): T => ('move' in set && set.move === 'still' ? { ...set, move: undefined } : set)

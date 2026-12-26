@@ -4,15 +4,17 @@
 
 import type { Puppet } from '@livliv-dev/player/runtime'
 import type { Context } from '../animate/backdrops.ts'
-import type { Leans } from '../animate/camera.ts'
+import type { Box, Leans } from '../animate/camera.ts'
 import type { Film, Part } from '../animate/document.ts'
 import type { Run } from '../animate/figureRun.ts'
 import type { Moment } from '../animate/sample.ts'
 import type { LivLivFile } from './read.ts'
 import type { Stood } from './state.ts'
 import { LEANS } from '../animate/camera.ts'
+import { alike } from '../animate/cast.ts'
 import { changedFrom } from '../animate/changes.ts'
 import { BREATH } from '../animate/document.ts'
+import { filled } from '../animate/fills.ts'
 import { STEP, stepOf } from '../animate/runUp.ts'
 import { blinksIn, facesAt, momentOf } from '../animate/sample.ts'
 import { drawnFaces, poseOf, wholeOf } from './pose.ts'
@@ -67,6 +69,10 @@ export class LivLivRun implements Run {
   readonly size: { width: number, height: number }
   readonly face: Run['face']
   leans: Leans = {}
+  fills?: Box
+  get cut(): boolean {
+    return !isWhole(this.file)
+  }
   private puppet: Puppet
   private readonly drawn: ReadonlySet<string>
   /** The film as it was given; and without the faces that are shown as they were drawn, for what is asked of the rest. */
@@ -127,6 +133,7 @@ export class LivLivRun implements Run {
       await run.load()
       run.fit(64)
       run.leans = run.measure()
+      run.fills = filled(run.canvas) ?? undefined
       run.fit(height ?? run.size.height)
       return run
     } catch (error) {
@@ -171,6 +178,8 @@ export class LivLivRun implements Run {
       const [least, most] = [at({ [name]: -1 }), at({ [name]: 1 })]
       if (rest && least && most) leans[name] = [{ x: least.x - rest.x, y: least.y - rest.y }, { x: most.x - rest.x, y: most.y - rest.y }]
     }
+    // It stands straight again, for what it takes up of its canvas to be seen.
+    at({})
     return leans
   }
 
@@ -188,7 +197,7 @@ export class LivLivRun implements Run {
     if (film === this.film) return
     const from = this.film ? changedFrom(this.film, film) : 0
     this.film = film
-    this.bare = { ...film, segments: film.segments.filter(({ part, kind }) => part !== 'face' || !this.drawn.has(kind)) }
+    this.bare = alike(film, { ...film, segments: film.segments.filter(({ part, kind }) => part !== 'face' || !this.drawn.has(kind)) })
     if (from === Infinity) return
     const first = Math.max(0, stepOf(from))
     for (const step of this.kept.keys()) if (step >= first) this.kept.delete(step)

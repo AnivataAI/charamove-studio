@@ -12,7 +12,7 @@ import { wrongRecording } from './recording.ts'
 
 export const FORMAT = 'myriad-animation'
 /** The newest there is. A film is of the first until there is something in it that the first does not know: captions, then shots, then videos, then lines of dialogue, then lettering, then a LivLiv character, then a curve of one's own, then a laugh, then a Catchlight character, then what was recorded of a face, then more than one figure, or when each is seen. */
-export const VERSION = 13
+export const VERSION = 14
 const OLDEST = 1
 const KNOWN_SINCE: Partial<Record<Row, number>> = { caption: 2, camera: 3 }
 /** The version that knows of lines of dialogue. */
@@ -32,8 +32,10 @@ const RECORDED_SINCE = 11
 export const CAST_SINCE = 12
 /** And that of a place of its own for one time that a figure is seen. */
 const VISITS_SINCE = 13
+/** And that of the ways one comes on screen and goes off it. */
+const WAYS_SINCE = 14
 /** The version that knows what is on `row`. */
-export const versionFor = ({ row, kind, curve, who, stand }: { row: Row, kind?: string, curve?: Curve, who?: string, stand?: Film['stand'] }): number => (stand ? VISITS_SINCE : row === 'show' || who !== undefined ? CAST_SINCE : kind === 'recorded' ? RECORDED_SINCE : row === 'her' && kind === 'laugh' ? LAUGH_SINCE : curve ? CURVE_SINCE : kind === 'video' ? 4 : KNOWN_SINCE[row] ?? OLDEST)
+export const versionFor = ({ row, kind, curve, who, stand, enter, leave }: { row: Row, kind?: string, curve?: Curve, who?: string, stand?: Film['stand'], enter?: Way, leave?: Way }): number => (enter || leave ? WAYS_SINCE : stand ? VISITS_SINCE : row === 'show' || who !== undefined ? CAST_SINCE : kind === 'recorded' ? RECORDED_SINCE : row === 'her' && kind === 'laugh' ? LAUGH_SINCE : curve ? CURVE_SINCE : kind === 'video' ? 4 : KNOWN_SINCE[row] ?? OLDEST)
 
 /** The rows of the timeline, top to bottom; `show` is when a figure is seen. */
 export const ROWS = ['camera', 'show', 'her', 'mouth', 'caption', 'backdrop', 'sound'] as const
@@ -65,6 +67,9 @@ export const FRAMINGS = ['whole', 'waist', 'bust', 'close'] as const
 /** How the picture goes on moving in a shot: nearer, farther, or to a side. */
 export const MOVES = ['in', 'out', 'left', 'right', 'up', 'down'] as const
 export type Move = (typeof MOVES)[number]
+/** Where one comes in from, and goes off to: an edge of what is seen, or none, growing where they stand. */
+export const WAYS = ['left', 'right', 'below', 'above', 'pop'] as const
+export type Way = (typeof WAYS)[number]
 
 export type Ease = 'soft' | 'crisp' | 'even'
 /** Two points a curve from 0, 0 to 1, 1 goes by, x1, y1, x2, y2 (a cubic Bézier): x is time, 0 to 1; y how much is there, −0.5 to 1.5. */
@@ -82,6 +87,9 @@ export interface Segment {
   who?: string
   /** On the row show: where they stand for that time, instead of where they stand in the film. */
   stand?: Film['stand']
+  /** On the row show: how they come while `fadeIn` lasts, and go while `fadeOut` does; fading, when it is not said. */
+  enter?: Way
+  leave?: Way
   /** On her row: what of her it moves. */
   part?: Part
   /** What it does: one of its part's, a mouth shape, a sound's role, how near a shot is, `line`, `picture`, `video` or `on`. */
@@ -412,6 +420,7 @@ export function wrongWith(segment: Segment, film: Pick<Film, 'media' | 'recordin
   }
   if (segment.stand !== undefined && (segment.row !== 'show' || !isObject(segment.stand))) return 'stand is for the row show only: x, y and size'
   if (segment.stand !== undefined && wrongStand(segment.stand)) return wrongStand(segment.stand)
+  for (const name of ['enter', 'leave'] as const) if (segment[name] !== undefined && !(segment.row === 'show' && WAYS.includes(segment[name]))) return `${name} is for the row show only: ${WAYS.join(', ')}`
   if (segment.row === 'caption' && !(isText(segment.text) && segment.text.trim() !== '' && (segment.under === undefined || isText(segment.under)) && (segment.of === undefined || (isObject(segment.of) && isText(segment.of.text) && isNumber(segment.of.start))))) return `text must be 1 to ${MOST_LETTERS} letters, under as many at most`
   if ((segment.take !== undefined && !(Number.isInteger(segment.take) && within(segment.take, 1, 1e6))) || (segment.layout !== undefined && !isKey(segment.layout)) || (segment.strong !== undefined && typeof segment.strong !== 'boolean')) return 'take must be a whole number from 1, layout the name of one, strong true or false'
   if (segment.kind === 'voice' && ((segment.text !== undefined && !isSaid(segment.text)) || (segment.told !== undefined && !isSaid(segment.told)) || [segment.name, segment.file].some(name => name !== undefined && !isText(name)))) return `text must be up to ${MOST_SAID} letters`

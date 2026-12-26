@@ -11,6 +11,8 @@ const tilted = (by: number) => <><ellipse cx="12" cy="8.5" rx="4.6" ry="6" trans
 const BODY = <><circle cx="12" cy="6" r="3" /><path d="M6 21v-3a6 6 0 0112 0v3" /></>
 /** Her upper body, small, with what it does beside it. */
 const moved = (beside: string) => <><g transform="translate(-4.5 0)">{BODY}</g><path d={beside} /></>
+/** Them, small, and beside them which way they come or go. */
+const passes = (x: number, y: number, way: string) => <><g transform={`translate(${x} ${y}) scale(0.7)`} strokeWidth="2.5">{BODY}</g><path d={way} /></>
 const face = (features: ReactNode) => <><circle cx="12" cy="12" r="9" />{features}</>
 const eye = (x: number, y: number) => <><path d="M2 12c3-4.7 6.3-7 10-7s7 2.3 10 7c-3 4.7-6.3 7-10 7s-7-2.3-10-7z" /><circle cx={x} cy={y} r="2.6" fill="currentColor" stroke="none" /></>
 const EYES = 'M9 9.5v.01M15 9.5v.01'
@@ -21,6 +23,13 @@ const DRAWN: Record<string, ReactNode> = {
   'tilt-left': tilted(-24), 'tilt-right': tilted(24), nod: turned(BOTH, 0), shake: turned(BOTH, 90),
   'lean-left': <g transform="rotate(-20 12 21)">{BODY}</g>, 'lean-right': <g transform="rotate(20 12 21)">{BODY}</g>,
   // Nearer she is larger, farther smaller.
+  'enter-cut': BODY, 'leave-cut': BODY,
+  'enter-fade': <g strokeDasharray="2.2 2.6">{BODY}</g>, 'leave-fade': <g strokeDasharray="2.2 2.6">{BODY}</g>,
+  'enter-left': passes(7.6, 3.6, 'M1.5 12h7M5.6 8.9L8.700 12l-3.100 3.1'), 'leave-left': passes(7.6, 3.6, 'M8.700 12h-7M4.6 8.9L1.500 12l3.100 3.1'),
+  'enter-right': passes(-0.4, 3.6, 'M22.500 12h-7M18.400 8.9L15.300 12l3.100 3.1'), 'leave-right': passes(-0.4, 3.6, 'M15.300 12h7M19.400 8.9L22.500 12l-3.100 3.1'),
+  'enter-below': passes(3.6, -0.6, 'M12 22.500v-6M9.200 18.900l2.800-2.800 2.800 2.800'), 'leave-below': passes(3.6, -0.6, 'M12 16.500v6M9.200 19.900l2.800 2.800 2.800-2.800'),
+  'enter-above': passes(3.6, 7.8, 'M12 1.500v6M9.200 4.900L12 7.700l2.800-2.800'), 'leave-above': passes(3.6, 7.8, 'M12 7.700v-6M9.200 4.300L12 1.500l2.800 2.800'),
+  'enter-pop': passes(3.6, 4.4, 'M6 6L2.500 2.500M18 6l3.500-3.500M4 13H1M20 13h3'), 'leave-pop': passes(3.6, 4.4, 'M2.500 2.500L6 6M3.400 6H6V3.400M21.500 2.500L18 6M20.600 6H18V3.400'),
   forward: <><circle cx="12" cy="8" r="4.6" /><path d="M2.5 21.5a9.5 7 0 0119 0" /></>,
   back: <><path d="M3 8V3h5M21 8V3h-5M3 16v5h5M21 16v5h-5" /><g transform="translate(4.8 4.8) scale(0.6)" strokeWidth="2.8">{BODY}</g></>,
   rise: moved('M19 20V6M15.8 9.2L19 6l3.2 3.2'), sink: moved('M19 6v14M15.8 16.8L19 20l3.2-3.2'),

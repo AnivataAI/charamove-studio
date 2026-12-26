@@ -8,6 +8,7 @@ import type { Box } from './camera'
 import type { Film, Segment } from './document'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { captionAt, laidOn, movedTo } from './captions'
+import { carried } from './entrances'
 import { seenAt } from './adding'
 import { aimedBy, aimOf, highAt, nearestFor, placeOf, pullOf, shotAt, viewAt, zoomedOn } from './camera'
 import { filmOf, visitBy } from './cast'
@@ -35,8 +36,7 @@ const SCROLL_OVER = 400
 const MARK_SEEN = 0.2
 
 /** Whether there is anything of them at `on` of the frame. */
-function touches({ film, run: { canvas, size } }: { film: Film, run: Run }, on: { x: number, y: number }): boolean {
-  const place = placeOf(film, size)
+function touches({ canvas }: Run, place: Box, on: { x: number, y: number }): boolean {
   const [x, y] = [(on.x - place.x) / place.width * canvas.width, (on.y - place.y) / place.height * canvas.height]
   const dot = new OffscreenCanvas(1, 1).getContext('2d')!
   dot.drawImage(canvas, x - 2, y - 2, 4, 4, 0, 0, 1, 1)
@@ -184,11 +184,13 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
       if (!run) return
       const on = { x: view.x + at.x * less, y: view.y + at.y * less }
       // The one before the others who is there; of whom nothing is there, only their picture's room, the one worked on.
-      const those = onStage(film, run, now).reverse().filter(({ film, run }) => {
-        const place = placeOf(film, run.size)
+      const those = onStage(film, run, now).reverse().map(each => {
+        const stands = placeOf(each.film, each.run.size)
+        return { ...each, place: carried(each.film, each.run, stands, now, view)(stands) }
+      }).filter(({ place }) => {
         return on.x >= place.x && on.x <= place.x + place.width && on.y >= place.y
       })
-      const hit = those.find(each => touches(each, on)) ?? those.find(({ who }) => who === bench.who)
+      const hit = those.find(({ run, place }) => touches(run, place, on)) ?? those.find(({ who }) => who === bench.who)
       // A time they are seen that is chosen is gone to first, as a shot is: it is then that they are put elsewhere.
       if (chosen?.row === 'show' && (!hit || hit.who === chosen.who) && (now < chosen.start || now >= endOf(chosen))) return bench.seek(seenAt(chosen))
       if (!hit) return

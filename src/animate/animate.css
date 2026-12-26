@@ -216,6 +216,13 @@
 .segment.sound { background: var(--well); color: var(--tick); cursor: grab; }
 .segment.sound[aria-pressed="true"] { background: var(--press); color: var(--ink); }
 .segment.sound em { top: 2px; left: 2px; right: auto; max-width: calc(100% - 4px); padding: 0 4px; border-radius: 3px; translate: none; color: var(--ink); background: color-mix(in srgb, var(--well) 82%, transparent); }
+/* It changes nothing, as what is in that colour does. */
+.field > .title .plays .link { color: var(--ink); }
+/* How long one comes and goes, as the slope of their bar. */
+.segment :is(.comes, .goes) { position: absolute; top: 0; bottom: 0; pointer-events: none; background: color-mix(in srgb, var(--dim) 45%, transparent); }
+.segment .comes { left: 0; clip-path: polygon(0 0, 100% 0, 0 100%); }
+.segment .goes { right: 0; clip-path: polygon(0 0, 100% 0, 100% 100%); }
+.segment .shown > :last-child:not(:first-child, span) { margin-inline-start: auto; }
 .segment .rounds { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .segment .rounds path { fill: none; stroke: var(--dim); opacity: 0.5; }
 .segment canvas { position: absolute; top: 0; height: 100%; pointer-events: none; }
