@@ -116,7 +116,7 @@ function staysOf(film: Film): Stay[] {
   for (const visit of film.action ? [] : showsOf(film, ofWhom(film))) {
     const last = stays.at(-1)
     const [into, out] = lengths(visit)
-    if (last && last.out === 0 && into === 0 && visit.start - last.end < 0.002) Object.assign(last, { end: endOf(visit), leave: visit.leave, out })
+    if (last && last.out === 0 && into === 0 && visit.start - last.end < 0.002) Object.assign(last, { end: Math.max(last.end, endOf(visit)), leave: visit.leave, out })
     else stays.push({ start: visit.start, end: endOf(visit), enter: visit.enter, leave: visit.leave, into, out })
   }
   known.set(film, stays)
@@ -157,7 +157,7 @@ function during({ start, end, enter, leave, into, out }: Stay, time: number): Sw
     const much = Math.max(0.4, Math.min(1, QUICK / into))
     if (enter === 'left' || enter === 'right') {
       const to = enter === 'left' ? 1 : -1
-      add({ headYaw: to * 0.55 * (1 - soft((at - 0.4) / 0.6)), bodyLean: to * much * (0.45 * stops - 0.9 * going), headRoll: to * much * (0.28 * stops - 0.5 * going) })
+      add({ headYaw: to * 0.55 * (1 - soft((at - 0.4) / 0.6)), bodyLean: to * much * (0.3 * stops - 0.9 * going), headRoll: to * much * (0.28 * stops - 0.5 * going) })
     } else if (enter === 'above') {
       const lands = swell((since - FALLS * into) / (0.28 * into + 0.35))
       const falls = 1 - soft((at - FALLS + 0.15) / 0.3)
