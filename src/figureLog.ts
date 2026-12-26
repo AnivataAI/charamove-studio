@@ -17,7 +17,7 @@ interface Made {
   back: boolean
 }
 
-/** One that another has changed: the piece, or a field of the draft that is of no piece (`draft.joints`). */
+/** One that another has changed: the piece, or what of the draft is of no piece (`draft.joints elbowL`: one joint). */
 export interface Clash { id: string, by: string, label: string }
 
 const HAND: By = { source: 'hand' }
@@ -32,13 +32,32 @@ function alike(a: unknown, b: unknown): boolean {
   return a === b || sorted(a ?? null) === sorted(b ?? null)
 }
 
+/** What of a draft is kept by names of its own, each changed by itself: joints, layers, gestures. */
+const NAMED = ['joints', 'chains', 'hair', 'anchors', 'arms', 'turns', 'reaches', 'assigned'] as const
+type Named = (typeof NAMED)[number]
+const isNamed = (of: string): of is Named => (NAMED as readonly string[]).includes(of)
+
+/** The field of a draft an id is of, and the name in it; null for one of a piece. */
+function fieldOf(id: string): { of: Named, name: string } | { of: keyof Draft, name?: undefined } | null {
+  if (!id.startsWith('draft.')) return null
+  const [of] = id.slice(6).split(' ', 1)
+  return isNamed(of) ? { of, name: id.slice(7 + of.length) } : { of: of as keyof Draft }
+}
+
+/** Whether `target` is a piece split off in `draft`, and not one she had. */
+const splitOff = ({ assigned }: Draft, target: string) => assigned?.some(each => each.target === target && each.label !== undefined) === true
+
+/** What `draft` has of `of`, by name: what was split off by what it became, with its bones; so no bones of that, nor of a piece added, by themselves. */
+function keptIn(draft: Draft, of: Named): Record<string, unknown> {
+  if (of === 'assigned') return Object.fromEntries((draft.assigned ?? []).map(({ target }) => [target, { cuts: draft.assigned!.filter(each => each.target === target), bones: splitOff(draft, target) ? draft.chains?.[target] : undefined }]))
+  const all = draft[of] ?? {}
+  return of === 'chains' ? Object.fromEntries(Object.entries(all).filter(([layer]) => !splitOff(draft, layer) && !draft.added?.some(({ target }) => target === layer))) : all
+}
+
 /** What a draft has under an id `touchedBetween` gives: a change, a piece added with its bones, or a field. */
 function under(draft: Draft, id: string): unknown {
-  if (id === 'draft.chains') {
-    const others = Object.entries(draft.chains ?? {}).filter(([layer]) => !draft.added?.some(({ target }) => target === layer))
-    return others.length > 0 ? Object.fromEntries(others) : undefined
-  }
-  if (id.startsWith('draft.')) return draft[id.slice(6) as keyof Draft]
+  const field = fieldOf(id)
+  if (field) return field.name === undefined ? draft[field.of] : keptIn(draft, field.of)[field.name]
   const piece = draft.added?.find(({ target }) => target === id)
   // Its picture tells how large it is; which one that was drawn from, a save does not keep.
   return draft.changes[id] ?? (piece && { ...piece, width: undefined, height: undefined, shape: undefined, bones: draft.chains?.[id] })
@@ -51,7 +70,7 @@ export function touchedBetween(before: Draft, after: Draft): string[] {
   const fields = new Set([...Object.keys(before), ...Object.keys(after)] as (keyof Draft)[])
   return [
     ...[...pieces].filter(target => !alike(under(before, target), under(after, target))),
-    ...[...fields].filter(name => name !== 'changes' && name !== 'added').map(name => `draft.${name}`).filter(id => !alike(under(before, id), under(after, id))),
+    ...[...fields].filter(name => name !== 'changes' && name !== 'added').flatMap(of => (isNamed(of) ? [...new Set([before, after].flatMap(draft => Object.keys(keptIn(draft, of))))].map(name => `draft.${of} ${name}`) : [`draft.${of}`])).filter(id => !alike(under(before, id), under(after, id))),
   ]
 }
 
@@ -138,10 +157,14 @@ export class FigureLog {
     }
     const made = this.made.findLast(made => same(made.by, by) && !made.back && !this.taken.has(made.rev) && !made.touched.every(id => alike(under(this.draft!, id), under(made.before, id)) && !renamed(made, id)))
     if (!made) return null
-    const since = touchedBetween(made.after, this.draft!)
+    const now = this.draft!
+    const since = touchedBetween(made.after, now)
+    // A picture drawn over a layer goes by the layer as it was then: with what was split off it put back, it would be lost.
+    const cut = new Set([made.before, made.after].flatMap(({ assigned = [] }) => assigned.filter(({ target }) => made.touched.includes(`draft.assigned ${target}`)).map(({ from }) => from)))
+    const redrawn = since.filter(id => [...cut].some(layer => now.changes[id]?.redrawn?.[layer] && !alike(now.changes[id].redrawn[layer], made.after.changes[id]?.redrawn?.[layer])))
     return {
       label: made.label,
-      clash: made.touched.filter(id => since.includes(id)).map(id => this.lastOn(id)),
+      clash: [...new Set([...made.touched.filter(id => since.includes(id)), ...redrawn])].map(id => this.lastOn(id)),
       without: draft => {
         const changes = { ...draft.changes }
         const own = new Set(made.touched)
@@ -159,7 +182,31 @@ export class FigureLog {
           ...Object.entries(draft.chains ?? {}).filter(([layer]) => !own.has(layer) || !now.some(({ target }) => target === layer)),
           ...was.flatMap(({ target }) => (made.before.chains?.[target] ? [[target, made.before.chains[target]] as const] : [])),
         ])
-        return { ...draft, changes, added: added.length > 0 ? added : undefined, chains: Object.keys(chains).length > 0 ? chains : undefined }
+        const back: Draft = { ...draft, changes, added: added.length > 0 ? added : undefined, chains }
+        for (const id of own) {
+          const field = fieldOf(id)
+          if (!field) continue
+          if (field.name === undefined) {
+            Object.assign(back, { [field.of]: made.before[field.of] })
+          } else if (field.of === 'assigned') {
+            const { name } = field
+            // Each where it was: a later one may be cut out of what an earlier one left.
+            const left = (back.assigned ?? []).filter(({ target }) => target !== name)
+            for (const each of made.before.assigned?.filter(({ target }) => target === name) ?? []) left.splice(made.before.assigned!.indexOf(each), 0, each)
+            back.assigned = left
+            if (splitOff(made.before, name) || splitOff(made.after, name)) {
+              const { [name]: _, ...others } = back.chains ?? {}
+              const had = splitOff(made.before, name) ? made.before.chains?.[name] : undefined
+              back.chains = had ? { ...others, [name]: had } : others
+            }
+          } else {
+            const { [field.name]: _, ...rest } = (back[field.of] ?? {}) as Record<string, unknown>
+            const was = keptIn(made.before, field.of)[field.name]
+            Object.assign(back, { [field.of]: was === undefined ? rest : { ...rest, [field.name]: was } })
+          }
+        }
+        for (const of of NAMED) if (back[of] && Object.keys(back[of]!).length === 0) back[of] = undefined
+        return back
       },
       taken: () => { this.taken.add(made.rev) },
     }

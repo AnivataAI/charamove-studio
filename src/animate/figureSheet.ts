@@ -3,8 +3,12 @@
 
 import type { Playback } from '../edits.ts'
 import type { StudioHost } from '../host.ts'
+import type { Chain } from '../chains.ts'
 import type { Held } from '../looking.ts'
-import { drawFigures } from '../still.ts'
+import type { Point } from '../skeleton.ts'
+import { BONES } from '../skeleton.ts'
+import { asDrawn } from '../binding.ts'
+import { drawFigures, drawShaken } from '../still.ts'
 import { acrossOf, GAP, jpeg } from './agentLook.ts'
 
 const STRIP = 24
@@ -38,20 +42,106 @@ export function regionOf(on: Playback, view: 'whole' | 'face' | 'piece', piece: 
   return roundOf({ x: left, y: top, width: right - left, height: bottom - top }, 1.4, size)
 }
 
-/** `region` of package `id` in each of `helds`. */
-export async function drawSheet(host: StudioHost, id: string, helds: readonly Held[], names: readonly string[], { region, size }: { region: Box, size: number }): Promise<{ type: string, data: string }> {
-  const manifest = await host.manifest(id)
+/** Her bones, to be drawn over her at rest: `points` by their names; `arms`: each only where its gesture is made. */
+export interface Marks {
+  points: Readonly<Record<string, Point>>
+  chains: readonly Chain[]
+  strands: readonly Chain[]
+  arms: readonly { gesture: string, side: 'L' | 'R', joints: readonly Point[] }[]
+}
+
+/** How far apart the lines of a grid are, canvas pixels: about ten go across. */
+export function gridStep(across: number): number {
+  const steps = [5, 10, 20, 25, 50, 100, 200, 250, 500]
+  return steps.find(step => across / step <= 12) ?? 1000
+}
+
+type Placing = (point: Point) => Point
+
+function drawGrid(context: CanvasRenderingContext2D, { x, y, width, height }: Box, put: Placing) {
+  const step = gridStep(Math.max(width, height))
+  context.save()
+  context.font = '600 11px system-ui, sans-serif'
+  context.lineWidth = 1
+  const line = (from: Point, to: Point, name: number) => {
+    const [[ax, ay], [bx, by]] = [put(from), put(to)]
+    context.strokeStyle = 'rgba(20, 90, 220, 0.45)'
+    context.beginPath()
+    context.moveTo(ax, ay)
+    context.lineTo(bx, by)
+    context.stroke()
+    written(context, String(name), ax + 3, ay + 8, '#1450c8')
+  }
+  for (let at = Math.ceil(x / step) * step; at <= x + width; at += step) line([at, y], [at, y + height], at)
+  for (let at = Math.ceil(y / step) * step; at <= y + height; at += step) line([x, at], [x + width, at], at)
+  context.restore()
+}
+
+function written(context: CanvasRenderingContext2D, text: string, x: number, y: number, colour: string) {
+  context.lineWidth = 3
+  context.strokeStyle = 'rgba(255, 255, 255, 0.85)'
+  context.strokeText(text, x, y)
+  context.fillStyle = colour
+  context.fillText(text, x, y)
+}
+
+function drawBones(context: CanvasRenderingContext2D, { points, chains, strands, arms }: Marks, held: Held, put: Placing) {
+  context.save()
+  context.font = '600 11px system-ui, sans-serif'
+  context.lineCap = 'round'
+  const bones = (joints: readonly Point[], colour: string) => {
+    for (const [width, style] of [[5, 'rgba(255, 255, 255, 0.8)'], [2, colour]] as const) {
+      context.lineWidth = width
+      context.strokeStyle = style
+      context.beginPath()
+      for (const joint of joints) context.lineTo(...put(joint))
+      context.stroke()
+    }
+    for (const [index, joint] of joints.entries()) dot(joint, colour, index === 0 ? 5 : 3.5)
+  }
+  const dot = (point: Point, colour: string, size: number) => {
+    context.beginPath()
+    context.arc(...put(point), size, 0, Math.PI * 2)
+    context.fillStyle = colour
+    context.fill()
+    context.lineWidth = 1.5
+    context.strokeStyle = '#ffffff'
+    context.stroke()
+  }
+  for (const strand of strands) bones(strand, '#0a8f5b')
+  for (const chain of chains) bones(chain, '#d2461e')
+  const up = arms.filter(({ gesture, side }) => gesture === held.gesture && (held.hand === 'both' || held.hand === side))
+  for (const { joints } of up) bones(joints, '#7a35c9')
+  // Of an arm held up, where it hangs is not where it is.
+  const hidden = (name: string) => up.some(({ side }) => /^(?:elbow|wrist)/.test(name) && name.endsWith(side))
+  for (const [from, to] of BONES) if (points[from] && points[to] && !hidden(from) && !hidden(to)) bones([points[from], points[to]], '#1450c8')
+  for (const [name, point] of Object.entries(points)) {
+    if (hidden(name)) continue
+    dot(point, '#1450c8', 4)
+    const [x, y] = put(point)
+    written(context, name, x + 7, y, '#1450c8')
+  }
+  context.restore()
+}
+
+/**
+ * `region` of package `id` in each of `helds`; `shaken`: in the first of them, at those moments of a shake. With `bones`
+ * a raised arm is where it was drawn, whatever holds it off there: that is where its joints are put.
+ */
+export async function drawSheet(host: StudioHost, id: string, helds: readonly Held[], names: readonly string[], { region, size, grid = false, bones, shaken }: { region: Box, size: number, grid?: boolean, bones?: Marks, shaken?: readonly number[] }): Promise<{ type: string, data: string }> {
+  const read = await host.manifest(id)
+  const manifest = bones ? { ...read, anime25dPlayback: asDrawn(read.anime25dPlayback as Playback) } : read
   const atlasUrl = await host.atlasUrl(id)
   let drawn: HTMLCanvasElement[]
   try {
-    drawn = await drawFigures(manifest, atlasUrl, helds)
+    drawn = await (shaken ? drawShaken(manifest, atlasUrl, helds[0], shaken) : drawFigures(manifest, atlasUrl, helds, bones !== undefined))
   } finally {
     URL.revokeObjectURL(atlasUrl)
   }
   const aspect = region.width / region.height
-  const across = acrossOf(helds.length, aspect)
-  const down = Math.ceil(helds.length / across)
-  const strip = helds.length > 1 ? STRIP : 0
+  const across = acrossOf(names.length, aspect)
+  const down = Math.ceil(names.length / across)
+  const strip = names.length > 1 ? STRIP : 0
   const width = Math.floor(Math.min((size - GAP * (across - 1)) / across, ((size - GAP * (down - 1)) / down - strip) * aspect))
   const height = Math.round(width / aspect)
   const sheet = document.createElement('canvas')
@@ -69,6 +159,16 @@ export async function drawSheet(host: StudioHost, id: string, helds: readonly He
     context.fillStyle = '#b9bbc1'
     context.fillRect(x, y, width, height)
     context.drawImage(picture, region.x, region.y, region.width, region.height, x, y, width, height)
+    if (grid || bones) {
+      context.save()
+      context.beginPath()
+      context.rect(x, y, width, height)
+      context.clip()
+      const put = ([px, py]: Point): Point => [x + (px - region.x) * width / region.width, y + (py - region.y) * height / region.height]
+      if (grid) drawGrid(context, region, put)
+      if (bones) drawBones(context, bones, helds[index], put)
+      context.restore()
+    }
     if (strip === 0) continue
     context.fillStyle = '#ffffff'
     context.fillText(names[index], x + 4, y + height + strip / 2)

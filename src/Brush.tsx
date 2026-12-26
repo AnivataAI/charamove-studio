@@ -10,11 +10,11 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useAlive } from './alive'
 import { Button, Field, Link, Segments, Select, Slider } from './controls'
 import { copy } from './copy'
-import { ADDED_CLASSES, defaultMount, mountsFor, newPieceId } from './edits'
+import { ADDED_CLASSES, defaultMount, joinable, mountsFor, newPieceId } from './edits'
 import { KeptPicture } from './KeptPicture'
 import { rowName } from './names'
-import { paintedPoints, rankSources } from './ownership'
-import { cutMask, drawStroke, drawStrokes, maskOf } from './strokes'
+import { atlasPixels, keepMask, maskSize, sourcesUnder } from './splitting'
+import { drawnMask, drawStroke, drawStrokes } from './strokes'
 
 export interface BrushTool {
   radius: number
@@ -22,13 +22,6 @@ export interface BrushTool {
 }
 
 export const RADIUS = { min: 2, max: 80 }
-
-/** The package canvas's size (`exact`), and in whole pixels (the mask's). */
-export function maskSize(playback: Playback): { width: number, height: number, exact: { width: number, height: number } } {
-  const canvas = (playback as { pixelCanvas?: { width: number, height: number } }).pixelCanvas
-  const exact = { width: canvas?.width ?? 1, height: canvas?.height ?? 1 }
-  return { width: Math.ceil(exact.width), height: Math.ceil(exact.height), exact }
-}
 
 /** What is painted, over the figure (one mask pixel to one package canvas pixel), and the brush under the pointer. */
 export function BrushOverlay({ size, tool, strokes, onStroke }: {
@@ -104,16 +97,7 @@ export function BrushOverlay({ size, tool, strokes, onStroke }: {
 function useAtlasPixels(atlasUrl: string) {
   const loaded = useRef<{ url: string, read: Promise<ImageData> } | null>(null)
   return () => {
-    if (loaded.current?.url !== atlasUrl) {
-      const read = (async () => {
-        const bitmap = await createImageBitmap(await (await fetch(atlasUrl)).blob(), { premultiplyAlpha: 'none' })
-        const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d', { willReadFrequently: true })!
-        context.drawImage(bitmap, 0, 0)
-        bitmap.close()
-        return context.getImageData(0, 0, context.canvas.width, context.canvas.height)
-      })()
-      loaded.current = { url: atlasUrl, read }
-    }
+    if (loaded.current?.url !== atlasUrl) loaded.current = { url: atlasUrl, read: atlasPixels(atlasUrl) }
     return loaded.current.read
   }
 }
@@ -140,7 +124,7 @@ export function BrushPanel({ host, playback, atlasUrl, rows, assigned, taken, st
   onBusy: (busy: boolean) => void
   onError: (error: unknown) => void
 }) {
-  const atlasPixels = useAtlasPixels(atlasUrl)
+  const readAtlas = useAtlasPixels(atlasUrl)
   const [sources, setSources] = useState<Source[] | null>(null)
   const [from, setFrom] = useState<string | null>(null)
   const [into, setInto] = useState<'new' | string>('new')
@@ -158,10 +142,10 @@ export function BrushPanel({ host, playback, atlasUrl, rows, assigned, taken, st
       return
     }
     let gone = false
-    const points = paintedPoints(maskOf(strokes, maskSize(playback)))
-    atlasPixels().then(atlas => {
+    const mask = drawnMask(strokes, maskSize(playback))
+    readAtlas().then(atlas => {
       if (gone) return
-      const ranked = rankSources(playback, points, (x, y) => atlas.data[(y * atlas.width + x) * 4 + 3] ?? 0, atlas)
+      const ranked = sourcesUnder(playback, mask, atlas)
       setSources(ranked)
       setFrom(old => (old && ranked.some(source => source.layer === old) ? old : ranked[0]?.layer ?? null))
     }, onError)
@@ -171,8 +155,7 @@ export function BrushPanel({ host, playback, atlasUrl, rows, assigned, taken, st
   }, [strokes, playback])
 
   const mounts = mountsFor(kind, playback)
-  // Pixels join a piece by its id or a coarse class (§4.6), not a layer of a package split the old way.
-  const joinable = rows.filter(row => !row.holdsSkin && (row.target.includes(':') || row.target === row.role))
+  const joined = rows.filter(joinable)
   const ready = !working && from !== null && (into !== 'new' || mounts.length > 0)
 
   const split = useCallback(async () => {
@@ -180,11 +163,9 @@ export function BrushPanel({ host, playback, atlasUrl, rows, assigned, taken, st
     setWorking(true)
     onBusy(true)
     try {
-      const cut = await cutMask(maskOf(strokes, maskSize(playback)))
-      if (!cut) return
-      const { image, left, top } = await host.keepPicture(cut.png)
-      if (!alive.current) return
-      const at = { from, mask: image.hash, x: cut.x + left, y: cut.y + top }
+      const cut = await keepMask(host, drawnMask(strokes, maskSize(playback)))
+      if (!cut || !alive.current) return
+      const at = { from, ...cut }
       if (into === 'new') {
         const worn = mounts.includes(mount) ? mount : defaultMount(kind, playback)
         onMade({ target: newPieceId(kind, worn ?? 'torso', playback, taken, 'split'), label: label.trim() || copy.addedKinds[kind], ...at, ...(worn ? { mount: worn } : {}) })
@@ -226,7 +207,7 @@ export function BrushPanel({ host, playback, atlasUrl, rows, assigned, taken, st
             <Field name={copy.becomes} inline>
               <Select name={copy.becomes} value={into} onChange={setInto}>
                 <option value="new">{copy.newPiece}</option>
-                {joinable.map(row => <option key={row.target} value={row.target}>{copy.joins(rowName(row))}</option>)}
+                {joined.map(row => <option key={row.target} value={row.target}>{copy.joins(rowName(row))}</option>)}
               </Select>
             </Field>
             {into === 'new' && (

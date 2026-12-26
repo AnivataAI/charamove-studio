@@ -46,12 +46,14 @@ function studio(site = false) {
   const put = (next: Draft) => { draft = next; log.see('mira p1', draft) }
   desk.hands = {
     log,
-    read: () => (open ? { figure, name: figure.name, version: figure.versions.at(-1)!, editable: true, unsaved: draft !== NOTHING, rows: named(base, draft.changes), called: row => row.label ?? row.role, nameless: '新部件', colourOf: async ({ role }) => (role === 'neckwear' ? '#6040c0' : null), references, draft, playback } : null),
+    read: () => (open ? { figure, name: figure.name, version: figure.versions.at(-1)!, editable: true, unsaved: draft !== NOTHING, rows: named(base, draft.changes), called: row => row.label ?? row.role, nameless: '新部件', colourOf: async ({ role }) => (role === 'neckwear' ? '#6040c0' : null), references, draft, saved: NOTHING, playback, base: 'p1' } : null),
     busy: () => busy,
     ready: async () => ready(),
     open: async () => { open = true; log.see('mira p1', draft) },
     change: (by, label, make) => log.as(by, label, () => put(make(draft))),
     back: (by, label, make) => log.as(by, label, () => put(make(draft)), true),
+    takeLayers: async (_row, layers, dir) => ({ written: layers.filter(layer => layer !== 'topwear').map(layer => ({ layer, path: `${dir}/${layer}.png`, guide: `${dir}/${layer} guide.png` })), held: layers.includes('topwear') ? [{ layer: 'topwear', pieces: ['neckwear:bow'] }] : [] }),
+    putLayer: async (layer, path) => (layer === 'topwear' ? { held: ['neckwear:bow'] } : { of: 'was', image: path.endsWith('small.png') ? null : { hash: path, width: 20, height: 20 }, again: false, size: path.endsWith('small.png') ? [3, 3] : [20, 20], needs: [20, 20] }),
     made: async () => ({ id: 'look', leftOut: [], notes: [] }),
     save: async (_by, name) => {
       if (Object.keys(draft.changes).length === 0 && !draft.added) return null
@@ -127,7 +129,7 @@ test('what cannot be changed is refused, by its step', () => {
   refused(/one of them/, step('order', 'neckwear:bow', { above: 'front-hair', below: 'front-hair' }))
   refused(/does not take hue/, step('order', 'neckwear:bow', { hue: 3, above: 'front-hair' }))
   refused(/none of her own/, step('motion', 'neckwear:bow', { stiffness: 0.5 }))
-  assert.deepEqual(canDo(base.find(({ target }) => target === 'topwear')!), [])
+  assert.deepEqual(canDo(base.find(({ target }) => target === 'topwear')!), ['redraw', 'reset'])
 })
 
 test('an AI changes the figure the user has open, and saves her here', async () => {
@@ -179,7 +181,7 @@ test('a piece the user has painted over has no colour to turn from', async () =>
   put({ ...NOTHING, changes: { 'neckwear:bow': { redrawn: { x: { image: 'a' } } } } } as unknown as Draft)
   const { edit } = await did('get_figure')
   const bow = edit.pieces.find(({ id }: any) => id === 'neckwear:bow')
-  assert.deepEqual([bow.own_colour, bow.changed], [undefined, { drawn_over_by_the_user: true }])
+  assert.deepEqual([bow.own_colour, bow.changed], [undefined, { drawn_over: ['x'] }])
 })
 
 test('what the user stepped back over is not in the way of what the AI takes back', async () => {
@@ -291,7 +293,7 @@ test('an AI puts a picture and another figure’s piece on her, and takes back i
   assert.deepEqual(changed.map(({ id, source_name: name, added }: any) => [id, name, added.x, added.y, added.width, added.worn_on, added.motion]), [['objects:added-a', '胸针', 450, 600, 200, 'torso', 'none'], ['earwear:added-a', '银环', 310, 415, 20, 'front-hair', 'dangle']])
   assert.deepEqual(draft().chains, { 'earwear:added-a': [[[310, 400], [310, 415], [310, 430]]] })
   const { edit } = await did('get_figure')
-  assert.deepEqual(edit.pieces.at(-1), { id: 'earwear:added-a', source_name: '银环', kind: 'earwear', added: changed[1].added, can: ['place', 'rename', 'order', 'motion', 'drop'] })
+  assert.deepEqual(edit.pieces.at(-1), { id: 'earwear:added-a', source_name: '银环', kind: 'earwear', added: changed[1].added, can: ['place', 'rename', 'order', 'motion', 'bones', 'drop'] })
   // The user moves one: that one is not moved from under them, the other may be.
   put({ ...draft(), added: draft().added!.map(piece => (piece.target === 'objects:added-a' ? { ...piece, x: 1 } : piece)) })
   const { code, changed: clash } = await failed('edit_figure', { base_rev: next, label: 'x', steps: [step('place', 'objects:added-a', { y: 500 })] })

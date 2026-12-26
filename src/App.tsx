@@ -6,7 +6,7 @@ import type { BrushTool } from './Brush'
 import type { Tool } from './ToolTabs'
 import type { Added, Change, Draft, Motion, PieceRow, Playback, Redrawn, Step } from './edits'
 import type { ExportTarget } from './ExportSheet'
-import type { FigureDesk, LeftOut } from './figureDesk'
+import type { FigureDesk, LayersOut, LeftOut } from './figureDesk'
 import type { Dropped, Figure, ImageChosen, Outcome, StudioHost } from './host'
 import type { Command } from './keys'
 import type { Held } from './looking'
@@ -31,13 +31,13 @@ import { bentBy, between, handsOf, heldOff, NO_REACH, withReach } from './reach'
 import { lacking } from './accepted'
 import { AddedEditor } from './AddedEditor'
 import { AddPanel, PICTURES } from './AddPanel'
-import { BrushOverlay, BrushPanel, maskSize, RADIUS } from './Brush'
+import { BrushOverlay, BrushPanel, RADIUS } from './Brush'
 import { Button, HoldButton, IconButton } from './controls'
 import { isGrey } from './colour'
 import { copy, language } from './copy'
 import { forgetDrafts, hasDraft, keepDraft, leftDraft, leftOnSite, namedIn, namedInDrafts } from './drafts'
 import { takeOver } from './left'
-import { bodyReferences, carried, draftFrom, groundOf, isHair, isShift, motionFor, named, previewFrom, recordFrom, renamedTo, rowOfLayer, sameDraft, shownLayers, sizedAs, tintOf, withChange, withRegions } from './edits'
+import { bodyReferences, carried, draftFrom, groundOf, isHair, isShift, motionFor, named, previewFrom, recordFrom, renamedTo, rowOfLayer, sameDraft, shownLayers, sizedAs, tintOf, withChange, withLayer, withRegions } from './edits'
 import { HealthSheet } from './HealthSheet'
 import { ExportSheet } from './ExportSheet'
 import { useHands } from './figureDesk'
@@ -60,7 +60,7 @@ import { changed, redone, RUN_GAP, settled, startOf, throughout, undone } from '
 import { current, shownIndex } from './host'
 import type { Held as HeldJoint } from './Joints'
 import type { NamedPoints } from './Joints'
-import { BODY, BodyBones, BONES, BonesOverlay, HairBones, PieceBones } from './Joints'
+import { BODY, BodyBones, BonesOverlay, HairBones, PieceBones } from './Joints'
 import { BonePanel } from './BonePanel'
 import type { Chain, Knot } from './chains'
 import { branched, firstChain, lengthened, MOST_CHAINS, MOST_JOINTS, moved as movedKnot, shortened, within } from './chains'
@@ -92,7 +92,7 @@ import { RemoveSheet } from './RemoveSheet'
 import { RepaintSheet } from './RepaintSheet'
 import { SettingsSheet } from './SettingsSheet'
 import { drawFigure } from './still'
-import { bodyOf, hangingBones, hasAnchors, restOfSkeleton, skeletonOf } from './skeleton'
+import { bodyOf, BONES, hangingBones, hasAnchors, restOfSkeleton, skeletonOf } from './skeleton'
 import { Guide, Start } from './Start'
 import { usePanels } from './usePanels'
 import { useFinish, wantOf } from './useFinish'
@@ -101,11 +101,12 @@ import { useShortcuts } from './useShortcuts'
 import type { Ground } from './redraw'
 import { LINE } from './menuItems'
 import { menuAt, useMenuOf } from './Menu'
-import { heldIn, layerName, takeLayers, withLayer } from './redraw'
+import { heldIn, layerName, takeLayers } from './redraw'
 import { mac } from './system'
 import { fileOf, keepTaken, layerOfFile, layersOfFiles } from './taken'
 import { ToolTabs } from './ToolTabs'
 import { needingTrial } from './trial'
+import { maskSize } from './splitting'
 import { useTour } from './useTour'
 import { finished, lookOf, outOfSight, putAt, raisedFor, STEADY, wornAs } from './worn'
 
@@ -261,7 +262,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
   const say = useCallback((text: string) => setMessages([{ text }]), [])
   const fail = useCallback((error: unknown) => {
     const said = saidBy(error)
-    setMessages([{ text: said === NOT_A_PACKAGE ? copy.notPackage : siteError(said) ?? copy.failed(said), bad: true }])
+    setMessages([{ text: said === NOT_A_PACKAGE ? copy.notPackage : said === 'no-master' ? copy.noMaster : siteError(said) ?? copy.failed(said), bad: true }])
   }, [])
 
   useEffect(() => { host.figures().then(setFigures, fail) }, [host, fail])
@@ -651,14 +652,15 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
   })
 
   /** Does `work` on the package a layer is drawn over on, for the draft as it is now. */
-  const onGround = async (work: (ground: Ground, base: string) => Promise<void>) => {
+  const onGround = async <T,>(work: (ground: Ground, base: string) => Promise<T>): Promise<T> => {
     await settle()
-    if (!opened || typeof sourceMasterAssetId !== 'string') return
+    if (!opened) throw new Error('figure-closed')
+    if (typeof sourceMasterAssetId !== 'string') throw new Error('no-master')
     const record = groundOf(latest.current, rows, sourceMasterAssetId)
     if (record.steps.length === 0) return work(opened.base, opened.base.id)
     const ground = await load(host, await host.layGround(opened.figure.key, record))
     try {
-      await work(ground, opened.base.id)
+      return await work(ground, opened.base.id)
     } finally {
       URL.revokeObjectURL(ground.atlasUrl)
     }
@@ -671,15 +673,22 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
     if (free.length === 0) return setMessages(stuck)
     const dir = await open({ directory: true, title: copy.redrawTo })
     if (typeof dir !== 'string') return
+    const written = await writeLayers(ground, base, row, free, dir)
+    setMessages([{ text: written.length === 1 ? copy.redrawTaken(written[0].path) : copy.redrawTakenAll(written.length, dir), good: true }, ...stuck])
+  }))
+
+  /** Writes the pictures of `layers` into `dir`, each remembered by its file. */
+  const writeLayers = async (ground: Ground, base: string, row: PieceRow, layers: readonly string[], dir: string, signal?: AbortSignal) => {
     const redrawn = latest.current.changes[row.target]?.redrawn
-    const written: string[] = []
-    await takeLayers(host, ground, free.map(layer => ({ layer, drawn: redrawn?.[layer], name: layerName(row, layer) })), dir, (layer, path, guide) => {
+    const written: LayersOut['written'] = []
+    await takeLayers(host, ground, layers.map(layer => ({ layer, drawn: redrawn?.[layer], name: layerName(row, layer) })), dir, (layer, path, guide) => {
       keepTaken({ base, layer: '', path: guide })
       keepTaken({ base, layer, path })
-      written.push(path)
+      written.push({ layer, path, guide })
+      if (signal?.aborted) throw new Error('cut')
     })
-    setMessages([{ text: written.length === 1 ? copy.redrawTaken(written[0]) : copy.redrawTakenAll(written.length, dir), good: true }, ...stuck])
-  }))
+    return written
+  }
 
   /** Why `layers` cannot be drawn over on `ground`, for those that hold part of another piece. */
   const heldBy = (ground: Ground, layers: readonly string[]): Message[] => {
@@ -792,6 +801,15 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
     })
   })
 
+  /** Does `work` for an AI with nothing else started meanwhile. */
+  const withBusy = async <T,>(work: () => Promise<T>): Promise<T> => {
+    setBusy('working')
+    try {
+      return await work()
+    } finally {
+      setBusy(null)
+    }
+  }
   const byAgent = (who: string | undefined, how: (who: string) => string) => setMessages(messages => [{ text: how(who ?? 'AI') }, ...messages.filter(({ bad }) => bad)])
   /** Until the page has her as `there` says. */
   const arrived = async (there: (now: Open | null) => boolean) => {
@@ -839,7 +857,9 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
       },
       references: [...rows.filter(row => !row.arms && !isHair(row)).map(({ target }) => target), ...bodyReferences(opened.base.playback)],
       draft,
+      saved,
       playback: opened.base.playback,
+      base: opened.base.id,
     },
     busy: other => (busy !== null || dragged !== null || Object.keys(reshape.asked).length > 0 ? 'moving' : over || settings ? 'under-a-sheet' : strokes.present.length > 0 && (other || tool === 'brush') ? 'painting' : null),
     open: async (figure, signal) => {
@@ -871,6 +891,14 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
       log.as(by, label, () => flushSync(() => editFollowed(make)), true)
       byAgent(by.name, who => copy.aiTookBack(who, label))
     },
+    takeLayers: (row, layers, dir, signal) => withBusy(() => onGround(async (ground, base) => {
+      const held = layers.flatMap(layer => { const pieces = heldIn(ground.playback, layer); return pieces.length > 0 ? [{ layer, pieces }] : [] })
+      return { held, written: await writeLayers(ground, base, row, layers.filter(layer => !held.some(each => each.layer === layer)), dir, signal) }
+    })),
+    putLayer: (layer, path) => withBusy(() => onGround(async (ground, base) => {
+      const held = heldIn(ground.playback, layer)
+      return held.length > 0 ? { held } : host.putLayer(base, ground.id, layer, path)
+    })),
     made: madeNow,
     save: async (by, name) => {
       setBusy('saving')

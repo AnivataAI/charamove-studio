@@ -8,10 +8,10 @@ import type { Bend, Hand, Reaches } from './reach'
 import type { Redraw } from './RedrawField'
 import { Field, Link, Segments, Track } from './controls'
 import { copy } from './copy'
+import { withLayer } from './edits'
 import { GESTURES } from './looking'
 import { rowName } from './names'
 import { bendOf, handsOf, reachKey } from './reach'
-import { withLayer } from './redraw'
 import { RedrawField } from './RedrawField'
 
 export function ArmEditor({ host, playback, atlasUrl, row, change, gestures, gesture, hand, boneless, reaches, redraw, onGesture, onBend, onPutBack, onJoints, onChange }: {

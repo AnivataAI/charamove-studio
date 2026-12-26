@@ -638,6 +638,13 @@ export function withChange(draft: Draft, target: string, change: Change | undefi
   return { ...draft, changes }
 }
 
+/** `change` with `layer` drawn over, or as the package has it. */
+export function withLayer(change: Change | undefined, layer: string, drawn: Redrawn | undefined): Change {
+  const { [layer]: _, ...others } = change?.redrawn ?? {}
+  const redrawn = drawn ? { ...others, [layer]: drawn } : others
+  return { ...change, redrawn: Object.keys(redrawn).length > 0 ? redrawn : undefined }
+}
+
 /** An added piece as a row, for the motion it may be given (`motionFor`). */
 export function addedRow(added: Added): PieceRow {
   return {
@@ -652,6 +659,9 @@ export function addedRow(added: Added): PieceRow {
     side: added.target.endsWith('@l') ? 'L' : added.target.endsWith('@r') ? 'R' : undefined,
   }
 }
+
+/** Whether pixels can join `row`: by its id or a coarse class (docs/edit-record.md §4.6), not a layer of a package split the old way. */
+export const joinable = (row: PieceRow): boolean => !row.holdsSkin && (row.target.includes(':') || row.target === row.role)
 
 /** The mounts a piece of `kind` may be worn on (§4.5), among those the package has layers for. */
 export function mountsFor(kind: AddedClass, playback: Playback): string[] {
