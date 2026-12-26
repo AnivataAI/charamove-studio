@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
-const NAMED = /^(licen[cs]e|copying|notice|copyright|unlicense)([-_.].*)?$/i
+const NAMED = /^(licen[cs]e|copying|notice|copyright|unlicense|third-party-notices)([-_.].*)?$/i
 const textsIn = folder => readdirSync(folder, { withFileTypes: true })
   .filter(entry => entry.isFile() && NAMED.test(entry.name))
   .map(entry => readFileSync(join(folder, entry.name), 'utf8').replace(/\r\n?/g, '\n').trim())

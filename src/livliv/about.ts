@@ -12,10 +12,12 @@ export interface About {
   watermark: { kind: 'livliv' | 'text' | 'none' | 'other', text?: string, center: boolean }
 }
 
-/** A character that is kept here: what its file is, and what it says of itself. */
+/** A character that is kept here, LivLiv's or another's (../characters.ts): what its file is, and what it says of itself. */
 export interface Character {
   /** Its file's SHA-256: what it is kept under. */
   hash: string
+  /** Whose it is; LivLiv's when it does not say. */
+  kind?: 'catchlight'
   about: About
   /** A small picture of it, as a data URL the page made. */
   portrait?: string
@@ -26,6 +28,7 @@ const isTold = (value: unknown, ...lines: string[]): value is Record<string, unk
 /** Whether what was kept of one can be shown: the file it was in may be damaged. */
 export function isCharacter(value: unknown): value is Character {
   if (!isTold(value, 'hash') || !isTold(value.about, 'name')) return false
+  if (value.kind !== undefined && value.kind !== 'catchlight') return false
   const { author, license } = value.about
   const maybe = (value: unknown) => value === undefined || typeof value === 'string'
   return (author === null || (isTold(author, 'name') && maybe(author.url))) && (license === null || (isTold(license, 'id') && maybe(license.text) && maybe(license.url)))
@@ -33,7 +36,7 @@ export function isCharacter(value: unknown): value is Character {
 }
 
 /** What a film calls one by. */
-export const characterKey = (hash: string) => `livliv:${hash}`
+export const characterKey = ({ hash, kind }: Pick<Character, 'hash' | 'kind'>) => `${kind ?? 'livliv'}:${hash}`
 
 /** The most that is read of a text, letters of it or not. */
 export const MOST_READ = 65536
@@ -57,7 +60,7 @@ function address(value: unknown): string | undefined {
 }
 
 /** What `model` says of itself. */
-export function aboutOf({ name, meta, watermark }: Pick<ModelDef, 'name' | 'meta' | 'watermark'>): About {
+export function aboutOf({ name, meta, watermark }: Pick<ModelDef, 'name'> & Partial<Pick<ModelDef, 'meta' | 'watermark'>>): About {
   const [author, license] = [line(meta?.author?.name, 80), line(meta?.license?.id, 60)]
   const [home, terms, text] = [address(meta?.author?.url), address(meta?.license?.url), line(meta?.license?.text, 1000)]
   // As the player reads it: before there was `meta`, the mark was a word of its own.

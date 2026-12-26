@@ -34,6 +34,9 @@ const LOST = 5000
 /** Where a film begins it has stood a whole breath. */
 const FIRST = -stepOf(BREATH)
 
+/** LivLiv's player has no hands drawn to be shown, and no light or wind to fall on it. */
+export const WITHOUT: readonly Part[] = ['gesture', 'light']
+
 type Player = typeof import('@livliv-dev/player/runtime')
 
 /** What `faces` a character has drawn whole, by the names a film has for them. */
@@ -59,8 +62,7 @@ export function standFor(file: Pick<LivLivFile, 'model'>): Film['stand'] {
 interface Kept { stood: Stood, blink: number | null }
 
 export class LivLivRun implements Run {
-  /** LivLiv's player has no hands drawn to be shown, and no light or wind to fall on it. */
-  readonly without: readonly Part[] = ['gesture', 'light']
+  readonly without = WITHOUT
   readonly canvas = document.createElement('canvas')
   readonly size: { width: number, height: number }
   readonly face: Run['face']

@@ -9,10 +9,11 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "check": "tsc --noEmit && node --experimental-transform-types --import ./test-player.mjs --test src/*.test.ts src/animate/*.test.ts src/livliv/*.test.ts",
+    "check": "tsc --noEmit && node --experimental-transform-types --import ./test-player.mjs --test src/*.test.ts src/animate/*.test.ts src/livliv/*.test.ts src/catchlight/*.test.ts",
     "tauri": "tauri"
   },
   "dependencies": {
+    "@catchlight/player": "0.15.0",
     "@livliv-dev/player": "0.7.4",
     "@tauri-apps/api": "2.13.0",
     "@tauri-apps/plugin-dialog": "2.9.0",

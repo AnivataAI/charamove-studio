@@ -423,7 +423,7 @@ async fn with_films<T: Send + 'static>(films: &Arc<Animations>, work: impl FnOnc
     tauri::async_runtime::spawn_blocking(move || work(&films)).await.map_err(|error| error.to_string())?
 }
 
-/// `blocking`, with LivLiv's characters.
+/// `blocking`, with the characters of others'.
 async fn with_characters<T: Send + 'static>(characters: &Arc<Characters>, work: impl FnOnce(&Characters) -> Result<T, String> + Send + 'static) -> Result<T, String> {
     let characters = Arc::clone(characters);
     tauri::async_runtime::spawn_blocking(move || work(&characters)).await.map_err(|error| error.to_string())?

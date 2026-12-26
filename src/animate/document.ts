@@ -9,8 +9,8 @@ import { MOUTH_SHAPES } from './mouthShapes.ts'
 import { beatsIn } from './pulse.ts'
 
 export const FORMAT = 'myriad-animation'
-/** The newest there is. A film is of the first until there is something in it that the first does not know: captions, then shots, then videos, then lines of dialogue, then lettering, then a LivLiv character, then a curve of one's own, then a laugh. */
-export const VERSION = 9
+/** The newest there is. A film is of the first until there is something in it that the first does not know: captions, then shots, then videos, then lines of dialogue, then lettering, then a LivLiv character, then a curve of one's own, then a laugh, then a Catchlight character. */
+export const VERSION = 10
 const FIRST = 1
 const KNOWN_SINCE: Partial<Record<Row, number>> = { caption: 2, camera: 3 }
 /** The version that knows of lines of dialogue. */
@@ -22,6 +22,8 @@ export const LIVLIV_SINCE = 7
 /** And that of moves that come by a curve. */
 export const CURVE_SINCE = 8
 const LAUGH_SINCE = 9
+/** And that of a Catchlight character. */
+export const CATCHLIGHT_SINCE = 10
 /** The version that knows what is on `row`. */
 export const versionFor = ({ row, kind, curve }: { row: Row, kind?: string, curve?: Curve }): number => (row === 'her' && kind === 'laugh' ? LAUGH_SINCE : curve ? CURVE_SINCE : kind === 'video' ? 4 : KNOWN_SINCE[row] ?? FIRST)
 
@@ -227,8 +229,8 @@ export interface Film {
   frame: { width: number, height: number, fps: number, background: string }
   /** Decides her blinks and how she sways. */
   seed: number
-  /** The figure, as she was then: `package` is that version of her. A LivLiv character's (../livliv/) is its file's SHA-256. */
-  figure: { key: string, package: string, name: string, kind?: 'livliv' } | null
+  /** The figure, as she was then: `package` is that version of her. A character's of others' (../characters.ts) is its file's SHA-256. */
+  figure: { key: string, package: string, name: string, kind?: 'livliv' | 'catchlight' } | null
   /** Where she stands: her canvas's middle across and bottom down the frame, 0 to 1, and its height by the frame's. */
   stand: { x: number, y: number, size: number }
   media: Record<string, Media>
@@ -380,7 +382,7 @@ const isObject = (value: unknown): value is Record<string, unknown> => typeof va
 function figureIn(value: unknown, action: boolean): Film['figure'] {
   if (!isObject(value) || !['key', 'package', 'name'].every(name => typeof value[name] === 'string')) return null
   // An action is of a figure of ours.
-  if (value.kind !== undefined && !(value.kind === 'livliv' && /^[0-9a-f]{64}$/.test(String(value.package)) && !action)) return null
+  if (value.kind !== undefined && !((value.kind === 'livliv' || value.kind === 'catchlight') && /^[0-9a-f]{64}$/.test(String(value.package)) && value.key === `${value.kind}:${value.package}` && !action)) return null
   return value as Film['figure']
 }
 
@@ -442,9 +444,12 @@ export function readFilm(value: unknown): { film: Film, lost: number } | null {
 
 const actionOf = (value: unknown): Action | undefined => (isObject(value) ? { clip: isClip(value.clip) ? value.clip : 'action', loop: value.loop === true, ...(value.sheet === true ? { sheet: true } : {}), ...(isWith(value.with) && value.with.length > 0 ? { with: value.with } : {}), ...(isLines(value.lines) ? { loop: false, lines: value.lines } : {}) } : undefined)
 
+/** The version that knows of such a figure. */
+export const figureSince = (figure: Film['figure'] | undefined): number => (figure?.kind === 'catchlight' ? CATCHLIGHT_SINCE : figure?.kind === 'livliv' ? LIVLIV_SINCE : FIRST)
+
 /** `film`, which is changed, with a look for the captions there are, and of the version that knows what is in it. */
 export function withLook(film: Film, look?: Captions): Film {
-  film.version = film.segments.reduce((most, segment) => Math.max(most, versionFor(segment)), Math.max(film.version, film.action?.lines ? LINES_SINCE : FIRST, film.lettering ? LETTERING_SINCE : FIRST, film.figure?.kind === 'livliv' ? LIVLIV_SINCE : FIRST))
+  film.version = film.segments.reduce((most, segment) => Math.max(most, versionFor(segment)), Math.max(film.version, film.action?.lines ? LINES_SINCE : FIRST, film.lettering ? LETTERING_SINCE : FIRST, figureSince(film.figure)))
   if (!film.segments.some(({ row }) => row === 'caption')) return film
   const { out: _, ...captions } = film.captions ?? look ?? usualCaptions(film.frame)
   return Object.assign(film, { captions })

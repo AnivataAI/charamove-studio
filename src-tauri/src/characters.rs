@@ -1,6 +1,7 @@
-//! LivLiv's characters (src/livliv/) the user has taken in to be in their films.
+//! The characters of others', LivLiv's (src/livliv/) and Catchlight's (src/catchlight/), the user has taken in to be
+//! in their films.
 //!
-//! One is kept as the file it was, by its content, under `characters/<hash>.livliv`, and beside it in
+//! One is kept as the file it was, by its content, under `characters/<hash>.livliv` or `.clm`, and beside it in
 //! `<hash>.json` what the page read of it: its name, who made it, on what terms, and a small picture. The page reads
 //! and checks what is in the file; until it has told what that is, the character is not one of those there are.
 
@@ -18,7 +19,37 @@ use crate::package_id::is_package_id;
 const MOST_BYTES: u64 = 256 * 1024 * 1024;
 /// What is told of one, at most, bytes.
 const MOST_TOLD: usize = 128 * 1024;
-const ENDING: &str = "livliv";
+
+/// What one comes in: how its file ends and begins, and what is said of one that is not such, or too large.
+struct Kind {
+    ending: &'static str,
+    head: &'static [u8],
+    not_one: &'static str,
+    large: &'static str,
+}
+
+/// As in src/characters.ts.
+const KINDS: [Kind; 2] = [
+    Kind {
+        ending: "livliv",
+        head: b"PK\x03\x04",
+        not_one: "livliv-not-one",
+        large: "livliv-large",
+    },
+    Kind {
+        ending: "clm",
+        head: b"NYANPASU",
+        not_one: "catchlight-not-one",
+        large: "catchlight-large",
+    },
+];
+
+fn kind_of(path: &Path) -> Option<&'static Kind> {
+    let ending = path.extension()?;
+    KINDS
+        .iter()
+        .find(|kind| ending.eq_ignore_ascii_case(kind.ending))
+}
 
 pub struct Characters {
     root: PathBuf,
@@ -38,7 +69,8 @@ impl Characters {
             .map(|entry| entry.path())
         {
             let half = path.extension().is_some_and(|ext| {
-                ext == "partial" || (ext == ENDING && !path.with_extension("json").exists())
+                ext == "partial"
+                    || (kind_of(&path).is_some() && !path.with_extension("json").exists())
             });
             if half {
                 let _ = fs::remove_file(path);
@@ -51,12 +83,18 @@ impl Characters {
         self.root.join("characters")
     }
 
-    fn file(&self, hash: &str) -> Result<PathBuf, String> {
+    /// Where one is told of, by its hash.
+    fn told(&self, hash: &str) -> Result<PathBuf, String> {
         if is_package_id(hash) {
-            Ok(self.shelf().join(format!("{hash}.{ENDING}")))
+            Ok(self.shelf().join(format!("{hash}.json")))
         } else {
             Err("not a character's hash".into())
         }
+    }
+
+    /// Its file, whichever kind it is.
+    fn file(&self, hash: &str) -> Result<PathBuf, String> {
+        file_of(&self.told(hash)?).ok_or_else(|| "media-missing".into())
     }
 
     /// What was told of each there is, the one taken in last first.
@@ -67,9 +105,7 @@ impl Characters {
             .flatten()
             .map(|entry| entry.path())
         {
-            if path.extension().is_none_or(|ext| ext != "json")
-                || !path.with_extension(ENDING).exists()
-            {
+            if path.extension().is_none_or(|ext| ext != "json") || file_of(&path).is_none() {
                 continue;
             }
             let Some(told) = fs::read(&path)
@@ -92,24 +128,19 @@ impl Characters {
         if !path.is_absolute() {
             return Err("media-path".into());
         }
-        if !path
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case(ENDING))
-        {
-            return Err("livliv-not-one".into());
-        }
+        let kind = kind_of(path).ok_or("livliv-not-one")?;
         let mut file = fs::File::open(path).map_err(|_| "media-missing")?;
         let about = file.metadata().map_err(|_| "media-missing")?;
         if !about.is_file() {
             return Err("media-missing".into());
         }
         if about.len() > MOST_BYTES {
-            return Err("livliv-large".into());
+            return Err(kind.large.into());
         }
-        let mut head = [0; 4];
-        file.read_exact(&mut head).map_err(|_| "livliv-not-one")?;
-        if head != *b"PK\x03\x04" {
-            return Err("livliv-not-one".into());
+        let mut head = vec![0; kind.head.len()];
+        file.read_exact(&mut head).map_err(|_| kind.not_one)?;
+        if head != kind.head {
+            return Err(kind.not_one.into());
         }
         let partial = self.shelf().join(format!(".{}.partial", unique()));
         let mut copy = || -> Result<String, String> {
@@ -118,9 +149,10 @@ impl Characters {
             let (hash, bytes) = copy_hashed(&mut (&mut file).take(MOST_BYTES + 1), &partial)
                 .map_err(|error| error.to_string())?;
             if bytes > MOST_BYTES {
-                return Err("livliv-large".into());
+                return Err(kind.large.into());
             }
-            fs::rename(&partial, self.file(&hash)?).map_err(|error| error.to_string())?;
+            fs::rename(&partial, self.told(&hash)?.with_extension(kind.ending))
+                .map_err(|error| error.to_string())?;
             Ok(hash)
         };
         copy().inspect_err(|_| {
@@ -136,9 +168,6 @@ impl Characters {
     pub fn keep(&self, told: &Value) -> Result<(), String> {
         let hash = told.get("hash").and_then(Value::as_str).unwrap_or_default();
         let file = self.file(hash)?;
-        if !file.exists() {
-            return Err("media-missing".into());
-        }
         let bytes = serde_json::to_vec(told).map_err(|error| error.to_string())?;
         if bytes.len() > MOST_TOLD {
             return Err("livliv-broken".into());
@@ -154,13 +183,14 @@ impl Characters {
 
     /// Takes one away, unless a film has it or had.
     pub fn remove(&self, hash: &str) -> Result<(), String> {
-        let file = self.file(hash)?;
+        let told = self.told(hash)?;
         for film in film_files(&self.root)? {
             if read_if_there(&film)?.is_some_and(|film| hashes(&film).any(|named| named == hash)) {
                 return Err("livliv-used".into());
             }
         }
-        for path in [file.with_extension("json"), file] {
+        let files = KINDS.iter().map(|kind| told.with_extension(kind.ending));
+        for path in std::iter::once(told.clone()).chain(files) {
             match fs::remove_file(path) {
                 Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
                     return Err(error.to_string());
@@ -170,6 +200,14 @@ impl Characters {
         }
         Ok(())
     }
+}
+
+/// The file of the one that is told of in `told`.
+fn file_of(told: &Path) -> Option<PathBuf> {
+    KINDS
+        .iter()
+        .map(|kind| told.with_extension(kind.ending))
+        .find(|file| file.exists())
 }
 
 #[cfg(test)]
@@ -217,12 +255,37 @@ mod tests {
     }
 
     #[test]
+    fn one_of_catchlights_is_kept_as_one_of_livlivs_is() {
+        let (dir, characters) = opened();
+        let path = dir.path().join("a.clm");
+        fs::write(&path, b"NYANPASU and more").unwrap();
+        let hash = characters.import(&path).unwrap();
+        let told = json!({ "hash": hash, "kind": "catchlight" });
+        characters.keep(&told).unwrap();
+        let characters = Characters::open(characters.root.clone()).unwrap();
+        assert_eq!(
+            (characters.all().unwrap(), characters.bytes(&hash).unwrap()),
+            (vec![told], b"NYANPASU and more".to_vec())
+        );
+        characters.remove(&hash).unwrap();
+        assert!(characters.all().unwrap().is_empty() && characters.bytes(&hash).is_err());
+        assert_eq!(fs::read_dir(characters.shelf()).unwrap().count(), 0);
+    }
+
+    #[test]
     fn what_is_no_character_is_not_taken() {
         let (dir, characters) = opened();
         let path = |name: &str| dir.path().join(name);
         fs::write(path("a.zip"), b"PK\x03\x04").unwrap();
         fs::write(path("b.livliv"), b"<html>").unwrap();
         fs::write(path("c.livliv"), b"PK").unwrap();
+        fs::write(path("a.clm"), b"PK\x03\x04").unwrap();
+        fs::write(path("b.clm"), b"NYANPAS").unwrap();
+        fs::write(path("c"), b"NYANPASU").unwrap();
+        fs::File::create(path("d.clm"))
+            .unwrap()
+            .set_len(MOST_BYTES + 1)
+            .unwrap();
         fs::create_dir(path("d.livliv")).unwrap();
         fs::File::create(path("e.livliv"))
             .unwrap()
@@ -235,6 +298,10 @@ mod tests {
             ("d.livliv", "media-missing"),
             ("e.livliv", "livliv-large"),
             ("f.livliv", "media-missing"),
+            ("a.clm", "catchlight-not-one"),
+            ("b.clm", "catchlight-not-one"),
+            ("c", "livliv-not-one"),
+            ("d.clm", "catchlight-large"),
         ] {
             assert_eq!(characters.import(&path(name)).unwrap_err(), why, "{name}");
         }

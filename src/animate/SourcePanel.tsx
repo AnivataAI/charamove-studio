@@ -13,6 +13,7 @@ import { Button, Field, IconButton, Link, Segments } from '../controls'
 import { copy } from '../copy'
 import { current } from '../host'
 import { Icon } from '../Icon'
+import { MAKERS } from '../characters'
 import { characterKey } from '../livliv/about'
 import { portraitOf } from '../portraits'
 import { nameOf } from '../site'
@@ -26,7 +27,7 @@ import { languageOf, linesOf } from './speech'
 /** The figures a film can be made with: the site's first. */
 const figuresOf = ({ figures, site }: Known) => [...(site.state === 'there' ? site.shown.figures : []), ...figures.filter(({ aside }) => !aside)]
 
-/** What can be done with LivLiv's characters: put one in, open the file of another, take one off this computer. */
+/** What can be done with others' characters: put one in, open the file of another, take one off this computer. */
 export interface Characters { all: readonly Character[], onCharacter: (character: Character) => void, onOpen: () => void, onRemove: (character: Character) => void }
 
 /** The figures there are to choose from; `characters` too, where one can be used. */
@@ -48,14 +49,15 @@ export function Figures({ known, characters, chosen, disabled, onFigure }: { kno
         )
       })}
       {characters?.all.map(character => {
-        const { hash, about: { name }, portrait } = character
+        const { hash, kind, about: { name }, portrait } = character
+        const key = characterKey(character)
         return (
           <li key={hash} className="with-remove">
-            <button type="button" className="row" aria-pressed={characterKey(hash) === chosen} disabled={disabled} onClick={() => characters.onCharacter(character)}>
+            <button type="button" className="row" aria-pressed={key === chosen} disabled={disabled} onClick={() => characters.onCharacter(character)}>
               <span className="portrait" style={portrait ? { backgroundImage: `url(${portrait})` } : undefined} aria-hidden>{!portrait && <Icon name="body" />}</span>
-              <span className="name">{name}<small>LivLiv</small></span>
+              <span className="name">{name}<small>{MAKERS[kind ?? 'livliv'].name}</small></span>
             </button>
-            {characterKey(hash) !== chosen && <IconButton icon="close" name={words.removeCharacter(name)} disabled={disabled} onClick={() => characters.onRemove(character)} />}
+            {key !== chosen && <IconButton icon="close" name={words.removeCharacter(name)} disabled={disabled} onClick={() => characters.onRemove(character)} />}
           </li>
         )
       })}
@@ -74,7 +76,7 @@ export function Source({ last, onChoose, onVoices, onTable, host, bench, state, 
   const all = figuresOf(known)
   const own = film.figure && all.find(({ key }) => key === film.figure!.key)
   const newer = own && current(own) !== film.figure!.package
-  const character = film.figure?.kind === 'livliv' ? state.characters.find(({ hash }) => hash === film.figure!.package) : undefined
+  const character = film.figure?.kind ? state.characters.find(({ hash }) => hash === film.figure!.package) : undefined
   const made = film.figure && state.her?.package === film.figure.package ? state.her.made : null
   const portrait = film.figure && (character?.portrait ?? portraitOf(film.figure.package))
   const choosing = picking || film.figure === null
