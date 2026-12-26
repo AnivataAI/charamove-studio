@@ -4,6 +4,7 @@ import type { Draft, PieceRow } from './edits'
 import type { Figure } from './host'
 import type { Left } from './left'
 import { readDraft } from './left.ts'
+import { forgetPaintings, PAINTED } from './paintings.ts'
 import { forgetPortraits } from './portraits.ts'
 
 /**
@@ -28,20 +29,21 @@ export function namedIn(value: unknown): string[] {
   return [...new Set((typeof value === 'string' ? value : JSON.stringify(value) ?? '').match(/(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])/g))]
 }
 
-/** What the drafts kept of `figure` name, and what those of every other figure do. */
+/** What the drafts kept of `figure` and the pictures drawn for it name, and what those of every other figure do. */
 export function namedInDrafts(figure: Figure): { own: string[], others: string[] } {
   const [own, others]: [string[], string[]] = [[], []]
   for (const key of Object.keys(localStorage)) {
-    if (!key.startsWith('studio-draft:')) continue
-    if (key.startsWith(draftKey(figure, ''))) own.push(localStorage.getItem(key)!)
+    if (!key.startsWith('studio-draft:') && !key.startsWith(PAINTED)) continue
+    if (key.startsWith(draftKey(figure, '')) || key === PAINTED + figure.key) own.push(localStorage.getItem(key)!)
     else others.push(key, localStorage.getItem(key)!)
   }
   return { own: namedIn(own), others: namedIn(others) }
 }
 
-/** Forgets what was left unsaved on `figure`, whichever package it was made on. */
+/** Forgets what was left unsaved on `figure`, whichever package it was made on, and what was drawn for it. */
 export function forgetDrafts(figure: Figure): void {
   for (const key of Object.keys(localStorage)) if (key.startsWith(draftKey(figure, ''))) localStorage.removeItem(key)
+  forgetPaintings(figure.key)
 }
 
 /** Keeps `draft` (null: nothing is unsaved any more; for a figure of the site's, with what it was made on); false when it cannot be kept, even after the portraits make room. */
