@@ -1,6 +1,7 @@
 // Checks the rooms that scenes run in, in a real browser: what they cannot reach, that what never ends is ended, where a
 // mistake is, that a moment is always the same, and how fast it goes. Run by run.mjs.
 
+import { mostOf } from '../../src/scenes/lights.ts'
 import { readyScene, READY_SCENES } from '../../src/scenes/ready.ts'
 import { Room, SceneSlow, SceneWrong, type Pictures, type Placed } from '../../src/scenes/room.ts'
 
@@ -155,6 +156,34 @@ const parts: Record<string, () => Promise<void>> = {
     const slow = await never.way(1).then(() => false, error => error instanceof SceneSlow)
     await check('a camera that never ends is ended', slow)
     never.close()
+  },
+
+  /** How a scene lights the figures is told beforehand too. */
+  async lights() {
+    const beats = { ...EMPTY, beats: [0.5, 1, 1.5, 2], bars: [{ start: 0.5, end: 2.5, loud: 1 }] }
+    for (const { id } of READY_SCENES.filter(({ group }) => group === 'behind')) {
+      const room = await opened((await readyScene(id)).code, { sheet: beats })
+      const [one, again] = room.lights ? [await room.lit(8), await room.lit(8)] : [null, null]
+      if (one) await check(`${id} lights the figures, always the same way`, one.told.length === (8 * 60 + 1) * 13 && one.told.every((value, index) => value === again!.told[index]) && mostOf(one).rim > 0.1, mostOf(one))
+      room.close()
+    }
+    const room = await opened("export const params = { hue: { value: '#ff8000' } }\nexport const light = ({ params, time }) => ({ from: 180, colour: params.hue, strength: time })")
+    const { told } = await room.lit(1)
+    room.close()
+    const [first, last] = [told.slice(0, 13), told.slice(-13)]
+    await check('what it says is what is told, and the rest is usual', first[0] === 0 && Math.abs(last[0] - 1) < 1e-6 && Math.abs(first[5] + 1) < 1e-6 && Math.abs(first[8] - 128 / 255) < 1e-6 && Math.abs(first[1] - 0.4) < 1e-6, [...first, ...last])
+    const now = await opened('export const light = ({ time }) => (time > 0.5 ? { rim: 1 } : null)')
+    const flashes = (await now.lit(1)).told
+    now.close()
+    await check('nothing given back is no light', flashes.slice(0, 4).every(value => value === 0) && flashes.at(-11) === 1, [...flashes.slice(0, 4), flashes.at(-11)])
+    for (const [name, code, says] of [
+      ['no colour', "export const light = () => ({ colour: 'red' })", 'light gave colour'],
+      ['no number', "export const light = () => ({ rim: '1' })", 'light gave rim'],
+      ['no function', 'export const light = 3; export function draw() {}', 'light must be a function'],
+    ] as const) {
+      const told = await opened(code).then(async room => { try { await room.lit(1); return '' } finally { room.close() } }).catch(error => (error instanceof SceneWrong ? error.message : `? ${error}`))
+      await check(`a light that gives ${name} is told of`, told.includes(says), told)
+    }
   },
 
   /** What works on the film's picture is given it, and it is let go of again. */

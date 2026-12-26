@@ -4,6 +4,7 @@ export const params = {
   cool: { name: { zh: '冷色', ja: '寒色', en: 'Cool' }, value: '#5a8dee' },
   speed: { name: { zh: '速度', ja: '速さ', en: 'Speed' }, value: 1, min: 0, max: 4 },
   music: { name: { zh: '音乐', ja: '音楽', en: 'Music' }, value: 0.5, min: 0, max: 1 },
+  lit: { name: { zh: '角色受光', ja: 'キャラへの光', en: 'Light on character' }, value: 0.7, min: 0, max: 1 },
 }
 
 const FLOW = `
@@ -34,3 +35,6 @@ void main() {
 }`
 
 export const draw = ({ shade, params }) => shade(FLOW, params)
+
+// Lit by its colours, more as the low notes come.
+export const light = ({ params: { warm, cool, lit }, music }) => ({ from: 60, colour: warm, dark: cool, strength: (0.5 + 0.3 * music.low) * lit, shade: 0.8 * lit, rim: (0.9 + 0.4 * music.low) * lit, tint: 0.45 * lit })

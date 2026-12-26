@@ -3,6 +3,7 @@ export const params = {
   bar: { name: { zh: '颜色', ja: '色', en: 'Colour' }, value: '#e4572e' },
   second: { name: { zh: '副色', ja: '副色', en: 'Second' }, value: '#17324d' },
   height: { name: { zh: '高度', ja: '高さ', en: 'Height' }, value: 0.55, min: 0.1, max: 1 },
+  lit: { name: { zh: '角色受光', ja: 'キャラへの光', en: 'Light on character' }, value: 0.7, min: 0, max: 1 },
 }
 
 export function draw({ ctx, width, height, params, music, beat }) {
@@ -28,3 +29,6 @@ export function draw({ ctx, width, height, params, music, beat }) {
     ctx.fill()
   }
 }
+
+// From below, as loud as the low notes are.
+export const light = ({ params: { bar, lit }, music }) => ({ from: 270, colour: bar, dark: '#8a90b0', strength: 0.4 * music.low * lit, shade: 0.35 * lit, rim: (0.3 + 0.8 * music.low) * lit, tint: 0.12 * lit })

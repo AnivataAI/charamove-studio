@@ -10,6 +10,7 @@ import type { Context, Still } from '../animate/backdrops.ts'
 import type { Levels } from './levels.ts'
 import type { SceneParam } from './params.ts'
 import type { Moment, Pictures, Placed } from './room.ts'
+import type { Lit } from './lights.ts'
 import type { Way } from './steer.ts'
 import { comingOf, shotsOf, shotViewAt, viewAt } from '../animate/camera.ts'
 import { givenTo, isSeen } from '../animate/compose.ts'
@@ -21,8 +22,9 @@ import { figuresAt } from './figures.ts'
 import { levelsOf } from './levels.ts'
 import { Room, SceneSlow, SceneWrong } from './room.ts'
 import { roomsOf, sheetOf, zeroOf } from './sheet.ts'
+import { lights } from './lights.ts'
 import { apart, nearestBy, steer, steered } from './steer.ts'
-import { onlySteers } from './uses.ts'
+import { drawsNothing } from './uses.ts'
 
 export interface Trouble {
   /** `wrong`: there is a mistake in it; `slow`: it did not come to an end; `held`: it was on when the studio's window broke down; `room`: it could not be begun. */
@@ -154,6 +156,8 @@ class Running {
   private given = new Map<string, ImageBitmap>()
   /** Where it takes the camera, set as it is. */
   way: Way | null = null
+  /** How it lights the figures, so set. */
+  lit: Lit | null = null
   private first = true
   /** What it got ready for. */
   private warmed = ''
@@ -170,7 +174,7 @@ class Running {
     if (wanted.around.playing && !wanted.work && !wanted.warm) wanted = { ...wanted, time: Math.min(endOf(wanted.segment) - 0.001, wanted.time + Math.min(AHEAD, (this.known.took + 8) / 1000)) }
     this.wanted = wanted
     // Another film may have the same of it, and says so of a segment of its own.
-    if (this.way && this.code === wanted.scene.code && this.tuned === this.tuningOf(wanted)) steer(wanted.segment, wanted.scene, this.way)
+    if ((this.way || this.lit) && this.code === wanted.scene.code && this.tuned === this.tuningOf(wanted)) this.say(wanted)
     if (this.stopped(wanted)) return true
     if (this.isShown(wanted)) return true
     void this.go()
@@ -251,7 +255,7 @@ class Running {
       this.leave()
       const hash = codeOf(scene)
       if (held.has(hash)) throw new Held()
-      ;[this.hash, this.code, this.room, this.tuned, this.given, this.way] = [hash, scene.code, new Room(), '', new Map(), null]
+      ;[this.hash, this.code, this.room, this.tuned, this.given, this.way, this.lit] = [hash, scene.code, new Room(), '', new Map(), null, null]
       begins(hash)
       const params = await this.room.load(scene.code)
       if (this.gone) return false
@@ -269,10 +273,21 @@ class Running {
     if (room.steers) {
       const way = await room.way(segment.duration)
       if (this.gone) return false
-      steer(segment, scene, this.way = way)
+      this.way = way
     }
+    if (room.lights) {
+      const lit = await room.lit(segment.duration)
+      if (this.gone) return false
+      this.lit = lit
+    }
+    this.say(wanted)
     this.tuned = tuning
     return true
+  }
+
+  private say({ segment, scene }: Pick<Wanted, 'segment' | 'scene'>): void {
+    if (this.way) steer(segment, scene, this.way)
+    if (this.lit) lights.put(segment, scene, this.lit)
   }
 
   private async get(wanted: Wanted, key: string): Promise<void> {
@@ -417,12 +432,12 @@ export class Scenes {
   /** `needed`: each picture is waited for longer; `whole`: a film with one that is not to be had is none. */
   constructor(private readonly kept: Kept, private readonly as: { needed?: boolean, whole?: boolean } = {}) {}
 
-  /** `film` as a copy of its own, once it is known where its scenes take the camera: what is drawn of it before is as large as it is seen then. What is wrong with one is told when it is drawn. */
-  async steered(film: Film, signal?: AbortSignal): Promise<Film> {
-    const own = apart(film)
+  /** `film` as a copy of its own, once it is known where its scenes take the camera and how they light her: she is drawn before they are. What is wrong with one is told when it is drawn. `moves`: whether the camera goes anywhere. */
+  async steered(film: Film, moves = true, signal?: AbortSignal): Promise<Film> {
+    const own = apart(film, moves)
     const { round } = this
     for (const { segment, scene } of scenesIn(own)) {
-      if (!/\bcamera\b/.test(scene.code)) continue
+      if (!/\b(camera|light)\b/.test(scene.code)) continue
       if (this.round !== round || signal?.aborted) break
       const running = new Running(this.kept, NEXT_WITHIN.needed, () => {})
       const stop = () => running.dispose()
@@ -574,6 +589,11 @@ export class Scenes {
     return this.all.get(segment)?.way ?? null
   }
 
+  /** How the scene on `segment` lights the figures, once it was read. */
+  lightOf(segment: string): Lit | null {
+    return this.all.get(segment)?.lit ?? null
+  }
+
   /** What draws it, and what does for a side of a cut. */
   private allOf(segment: string): Running[] {
     return [...this.all].flatMap(([key, running]) => (key === segment || key.startsWith(`${segment} `) ? [running] : []))
@@ -608,7 +628,7 @@ export class Scenes {
 export const BEFOREHAND = SOON
 
 /** What lies on a side of a cut, but for what draws nothing. */
-const drawnOn = (film: Film, at: number) => onSide(film, at).filter(({ kind, scene }) => kind !== 'code' || !onlySteers(film.scenes?.[scene!]?.code ?? ''))
+const drawnOn = (film: Film, at: number) => onSide(film, at).filter(({ kind, scene }) => kind !== 'code' || !drawsNothing(film.scenes?.[scene!]?.code ?? ''))
 
 const scenesIn = (film: Film) => film.segments.flatMap(segment => {
   const scene = segment.kind === 'code' ? film.scenes?.[segment.scene!] : undefined

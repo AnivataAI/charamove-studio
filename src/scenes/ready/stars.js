@@ -4,6 +4,7 @@ export const params = {
   count: { name: { zh: '数量', ja: '数', en: 'Count' }, value: 420, min: 20, max: 1200, step: 10 },
   drift: { name: { zh: '流动', ja: '流れ', en: 'Drift' }, value: 1, min: 0, max: 6 },
   meteors: { name: { zh: '流星', ja: '流星', en: 'Meteors' }, value: true },
+  lit: { name: { zh: '角色受光', ja: 'キャラへの光', en: 'Light on character' }, value: 0.7, min: 0, max: 1 },
 }
 
 export function draw({ ctx, width, height, time, params, random, music, beat }) {
@@ -51,3 +52,6 @@ export function draw({ ctx, width, height, time, params, random, music, beat }) 
   ctx.lineTo(x + width * 0.12, y - height * 0.09)
   ctx.stroke()
 }
+
+// Pale light from above.
+export const light = ({ params: { lit } }) => ({ from: 75, colour: '#c0ccff', dark: '#6066c8', strength: 0.35 * lit, shade: 0.9 * lit, rim: lit, tint: 0.7 * lit })

@@ -13,7 +13,8 @@ import { endOf, MOST_CODE, newId } from './document.ts'
 import { NotDone } from './notDone.ts'
 import { roomFor } from './room.ts'
 import { wrongValue } from '../scenes/params.ts'
-import { onlySteers, usesOf } from '../scenes/uses.ts'
+import { mostOf } from '../scenes/lights.ts'
+import { drawsNothing, usesOf } from '../scenes/uses.ts'
 import { READY_SCENES, readyScene, sceneGuide, type ReadyScene } from '../scenes/ready.ts'
 import { sheetOf } from '../scenes/sheet.ts'
 import { cardFor } from '../scenes/card.ts'
@@ -29,7 +30,7 @@ export interface Writing { scene?: string, from?: string, keep?: boolean, name?:
 interface Draft { opening: string, fresh: boolean, name: string, code: string, place?: Place, values?: Values }
 
 /** Why a scene goes before them all, and never behind; null where it may. */
-const inFront = (code: string): string | null => (usesOf(code).length > 0 ? 'It has uses, and there is nothing under the row backdrop for it to work on: f.picture and the others are null there.' : onlySteers(code) ? 'It only moves the camera, and would take the place of the backdrop there.' : null)
+const inFront = (code: string): string | null => (usesOf(code).length > 0 ? 'It has uses, and there is nothing under the row backdrop for it to work on: f.picture and the others are null there.' : drawsNothing(code) ? 'It draws nothing, and would take the place of the backdrop there.' : null)
 
 /** So many moments of a scene are tried, and so many shown. */
 const [TRIED, SHOWN] = [6, 4]
@@ -133,7 +134,7 @@ export class AgentScenes {
         rev: `${store.opening}.${store.rev}`, scene: id, segments: store.film.segments.filter(({ scene }) => scene === id).map(({ id, row, start, duration, values }) => ({ id, row, start, duration, ...(values ? { values } : {}) })),
         ...(keep ? { kept: keptAs ?? 'It could not be kept; it is in the film.' } : {}),
         ...(params.length > 0 ? { params: params.map(plainParam) } : {}), ms_a_picture: Math.round(found.took * 10) / 10,
-        ...(found.said.length > 0 ? { console: found.said } : {}), ...(seen.moments.length > 0 ? { moments: seen.moments.map(({ at }) => at) } : {}), ...(found.notes.length > 0 ? { notes: found.notes } : {}),
+        ...(found.said.length > 0 ? { console: found.said } : {}), ...(seen.moments.length > 0 ? { moments: seen.moments.map(({ at }) => at) } : {}), ...(found.notes.length + found.facts.length > 0 ? { notes: [...found.facts, ...found.notes] } : {}),
       },
       ...(seen.image ? { image: seen.image } : {}),
     }
@@ -251,11 +252,12 @@ export function told({ kind, message, line, column }: Trouble, code: string): Re
 const plainParam = ({ name, ...param }: SceneParam) => ({ ...param, ...(typeof name === 'string' && name !== param.key ? { name } : {}) })
 
 /** Draws `segment` at some moments all over it, and one of them again in another room: whatever goes wrong, and whether a moment is always the same. */
-async function tryOut(bench: Bench, film: Film, segment: Segment): Promise<{ trouble: Trouble | null, at?: number, said: readonly string[], took: number, /** It shows what is said itself. */ own?: boolean, notes: string[] }> {
+async function tryOut(bench: Bench, film: Film, segment: Segment): Promise<{ trouble: Trouble | null, at?: number, said: readonly string[], took: number, /** It shows what is said itself. */ own?: boolean, /** What is wrong with it, or may be. */ notes: string[], /** How it is, and nothing to do about it. */ facts: string[] }> {
   const alone: Film = { ...film, segments: film.segments.filter(({ kind, id }) => kind !== 'code' || id === segment.id) }
   // Those the page shows say where everyone is: nothing of them is drawn for it.
   const around: Around = { run: film.figure ? bench.state.her?.run ?? null : null, high: film.frame.height, card: true }
   const uses = worksOn(film, segment)
+  const facts: string[] = []
   const notes = segment.row === 'backdrop' && inFront(film.scenes![segment.scene!].code) !== null ? [`It is on the row backdrop. ${inFront(film.scenes![segment.scene!].code)} Put it on the row front.`] : []
   const times = Array.from({ length: TRIED }, (_, index) => segment.start + (segment.duration - 1 / film.frame.fps) * index / (TRIED - 1)).filter(time => time >= 0)
   const small = new OffscreenCanvas(COMPARED, Math.max(1, Math.round(COMPARED * film.frame.height / film.frame.width))).getContext('2d', { willReadFrequently: true })!
@@ -279,7 +281,7 @@ async function tryOut(bench: Bench, film: Film, segment: Segment): Promise<{ tro
     for (const time of times) {
       await one.ready(alone, time, around)
       const known = one.known(segment.id)
-      if (known?.trouble) return { trouble: known.trouble, at: Math.round(time * 1000) / 1000, said: known.said, took: 0, notes }
+      if (known?.trouble) return { trouble: known.trouble, at: Math.round(time * 1000) / 1000, said: known.said, took: 0, notes, facts }
       took.push(known?.took ?? 0)
       before = seen(one)
       plain &&= before.every((value, index) => value === before[index % 4])
@@ -289,19 +291,26 @@ async function tryOut(bench: Bench, film: Film, segment: Segment): Promise<{ tro
     if (way) {
       const share = (value: number) => `${Math.round(value * 1000) / 10}%`
       const far = Math.max(way.aside, way.down)
-      notes.push(way.aside + way.down === 0 && way.nearest === 1 && way.farthest === 1 ? 'Its camera stays where the shots have it.' : `Its camera goes up to ${share(way.aside)} of what is seen aside, ${share(way.down)} up or down, and is ${Math.round(way.farthest * 1000) / 1000} to ${Math.round(way.nearest * 1000) / 1000} times as near.${far > 0.03 || way.nearest > 1.15 ? ' That is a lot for all of a film.' : ''}`)
+      const much = far > 0.03 || way.nearest > 1.15
+      ;(much ? notes : facts).push(way.aside + way.down === 0 && way.nearest === 1 && way.farthest === 1 ? 'Its camera stays where the shots have it.' : `Its camera goes up to ${share(way.aside)} of what is seen aside, ${share(way.down)} up or down, and is ${Math.round(way.farthest * 1000) / 1000} to ${Math.round(way.nearest * 1000) / 1000} times as near.${much ? ' That is a lot for all of a film.' : ''}`)
     }
-    if (plain && !way) notes.push('Every moment that was tried is one plain colour, or nothing: was anything drawn?')
+    const lit = one.lightOf(segment.id)
+    if (lit) {
+      const all = Object.entries(mostOf(lit))
+      if (all.every(([, value]) => value < 0.01)) notes.push('It has light, and lights the figures not at all.')
+      else facts.push(`It lights the figures: at most ${all.map(([name, value]) => `${name} ${value}`).join(', ')}.${film.segments.some(each => each.part === 'light' && each.kind !== 'wind' && each.start < endOf(segment) && endOf(each) > segment.start) ? ' Where a light of the user’s is on one, that is seen in its place.' : ''}`)
+    }
+    if (plain && !drawsNothing(film.scenes![segment.scene!].code)) notes.push('Every moment that was tried is one plain colour, or nothing: was anything drawn?')
     if (idle) notes.push('At every moment that was tried it leaves the picture as it was: does it do anything?')
     if (uses.some(use => use === 'before' || use === 'after') && cutUnder(film, segment) === null) notes.push('Nothing changes under it: before and after are the same picture. Put it over where a shot or a backdrop begins, that about its middle.')
     await other.ready(alone, times.at(-1)!, around)
     const again = seen(other)
     const apart = again.reduce((many, value, index) => many + (Math.abs(value - before[index]) > 12 ? 1 : 0), 0) / again.length
-    const theirs = other.wayOf(segment.id)
-    if (apart > ALIKE || (way && !(theirs?.told.length === way.told.length && theirs.told.every((value, index) => value === way.told[index]))) || other.known(segment.id)?.trouble) notes.push('The same moment is another picture when it is come to another way: draw changes something that stays (a variable of the module, or state). So the export will not be what the preview shows. Work it out from time, or move it on in step.')
+    const same = (a?: Float32Array, b?: Float32Array) => a?.length === b?.length && (a?.every((value, index) => value === b![index]) ?? true)
+    if (apart > ALIKE || !same(way?.told, other.wayOf(segment.id)?.told) || !same(lit?.told, other.lightOf(segment.id)?.told) || other.known(segment.id)?.trouble) notes.push('The same moment is another picture when it is come to another way: draw changes something that stays (a variable of the module, or state). So the export will not be what the preview shows. Work it out from time, or move it on in step.')
     const usual = took.slice(1).sort((a, b) => a - b)[(took.length - 1) >> 1] ?? took[0]
     if (usual > SMOOTH) notes.push(`A picture takes ${Math.round(usual)} ms at the film’s size: the preview will not keep up, and the export takes ${Math.ceil(usual * segment.duration * film.frame.fps / 1000)} s longer.`)
-    return { trouble: null, said: one.known(segment.id)?.said ?? [], took: usual, own: one.known(segment.id)?.says ?? false, notes }
+    return { trouble: null, said: one.known(segment.id)?.said ?? [], took: usual, own: one.known(segment.id)?.says ?? false, notes, facts }
   } finally {
     one.dispose()
     other.dispose()

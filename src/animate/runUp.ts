@@ -9,7 +9,7 @@ export const STEP = 1 / 60
 /** She is run up from at least this long before, seconds; what hangs is then where it would be. */
 const RUN_UP = 3
 /** A light passes into the next for so long after (seconds) before that is no longer seen. */
-const LIGHT_PASSES = 7
+export const LIGHT_PASSES = 7
 /** Where the film begins she has stood a whole breath. */
 const STOOD = BREATH
 /** A loop is run up over two: its first frame and its last are then hers as she goes round and round. */

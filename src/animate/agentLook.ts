@@ -7,7 +7,6 @@ import type { Sounds } from './sounds.ts'
 import { breathe } from '../breathe.ts'
 import { Backdrops } from './backdrops.ts'
 import { Scenes } from '../scenes/scenes.ts'
-import { apart } from '../scenes/steer.ts'
 import type { Stopped } from './agentScenes.ts'
 import type { Found, Stood } from './checking.ts'
 import { laidOn } from './captions.ts'
@@ -166,7 +165,7 @@ export class Looker {
       for (const each of tries ?? [film]) {
         const same = tries?.indexOf(tries.find(({ segments, scenes, words }) => segments === each.segments && scenes === each.scenes && words === each.words)!) ?? -1
         // Their lettering alone is another: their scenes are the same.
-        films.push(films[same] ? { ...each, segments: films[same].segments } : view === 'whole' ? await scenes.steered(each) : apart(each, false))
+        films.push(films[same] ? { ...each, segments: films[same].segments } : await scenes.steered(each, view === 'whole'))
       }
       const shown = times.flatMap((time, at) => films.map((film, index) => ({ film, time, cell: index * times.length + at, mark: tries ? `${index + 1} · ` : '' })))
       const across = tries ? times.length * acrossOf(tries.length, aspect * times.length) : acrossOf(shown.length, aspect)
@@ -186,7 +185,7 @@ export class Looker {
       whole.height = Math.max(1, Math.round(film.frame.height * scale))
       const into = whole.getContext('2d', { alpha: film.action !== undefined })!
       for (const each of run ? run.cast?.keys() ?? [undefined] : []) {
-        const [own, theirs] = [one(run!, each), filmOf(film, each)]
+        const [own, theirs] = [one(run!, each), filmOf(films[0], each)]
         own.setFilm(theirs)
         await own.shade(theirs)
       }
@@ -261,7 +260,7 @@ export class Looker {
     try {
       run.fit(CHECKED)
       // How she moves is the same in any light; a glow would lie over where she is cut off.
-      const unlit = alike(film, { ...film, segments: film.segments.filter(({ part }) => part !== 'light') })
+      const unlit = alike(film, { ...film, segments: film.segments.filter(({ part, kind }) => part !== 'light' && kind !== 'code') })
       run.setFilm(unlit)
       const small = new OffscreenCanvas(run.canvas.width, run.canvas.height).getContext('2d', { willReadFrequently: true })!
       const pixels = () => {

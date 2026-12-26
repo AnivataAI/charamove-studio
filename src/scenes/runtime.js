@@ -589,21 +589,26 @@ class Scene {
     }
   }
 
-  /** Where it takes the camera: aside, down and how much nearer, so many times (`each` a second) from where it begins on. */
-  way({ count, each }) {
-    const way = new Float32Array(count * 3)
+  /** Where it takes the camera, or how it lights the figures (`what`), so many times (`each` a second) from where it begins on. */
+  tell({ what, count, each }) {
+    const parts = TELLS[what]
+    const all = new Float32Array(count * parts.many)
     for (let index = 0; index < count; index += 1) {
       turn += 1
       this.moment(this.into + index / each, 4)
-      const told = this.module.camera(this.f) ?? {}
-      if (typeof told !== 'object' || typeof told.then === 'function') throw new Wrong('camera must give { x, y, zoom }, and not later')
-      for (const [at, name, usual] of [[0, 'x', 0], [1, 'y', 0], [2, 'zoom', 1]]) {
-        const value = told[name] ?? usual
-        if (typeof value !== 'number' || !Number.isFinite(value)) throw new Wrong(`camera gave ${name} ${plainly(value)}: it must be a number`)
-        way[index * 3 + at] = value
+      const given = this.module[what](this.f)
+      const told = given ?? parts.none ?? {}
+      if (typeof told !== 'object' || typeof told.then === 'function') throw new Wrong(`${what} must give { ${Object.keys(parts.usual).join(', ')} }, and not later`)
+      const read = {}
+      for (const name of Object.keys(parts.usual)) {
+        const value = told[name] ?? parts.usual[name]
+        const colour = typeof parts.usual[name] === 'string'
+        if (colour ? !isColour(value) : typeof value !== 'number' || !Number.isFinite(value)) throw new Wrong(`${what} gave ${name} ${plainly(value)}: it must be a ${colour ? 'colour, #rrggbb' : 'number'}`)
+        read[name] = value
       }
+      all.set(parts.as(read), index * parts.many)
     }
-    return way
+    return all
   }
 
   async draw({ pictures, ...asked }, going) {
@@ -667,6 +672,13 @@ function isPlain(value, seen = new Set()) {
 }
 const NUMBERS = new Set([Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, Uint16Array, Int32Array, Uint32Array, Float32Array, Float64Array, BigInt64Array, BigUint64Array].map(kind => kind.prototype))
 
+const partsOf = colour => [1, 3, 5].map(at => parseInt(colour.slice(at, at + 2), 16) / 255)
+/** What is told beforehand: what there is of it with what is usual, and the numbers (`many`) it is told in. */
+const TELLS = {
+  camera: { many: 3, usual: { x: 0, y: 0, zoom: 1 }, as: ({ x, y, zoom }) => [x, y, zoom] },
+  light: { many: 13, none: { strength: 0, shade: 0, rim: 0, tint: 0 }, usual: { strength: 0.5, shade: 0.4, rim: 0.5, tint: 0.2, around: 0.2, from: 90, colour: '#ffffff', dark: '#5a5aa0' }, as: ({ strength, shade, rim, tint, around, from, colour, dark }) => [strength, shade, rim, tint, around, Math.cos(from * Math.PI / 180), Math.sin(from * Math.PI / 180), ...partsOf(colour), ...partsOf(dark)] },
+}
+
 let settle = null
 
 async function load(code, plain) {
@@ -679,8 +691,8 @@ async function load(code, plain) {
     const place = placeOf(error, url)
     throw Object.assign(new Wrong(plainly(error)), { place: place.line || !(error instanceof SyntaxError) ? place : await unread(code) })
   }
-  if (typeof module.draw !== 'function' && (module.draw !== undefined || typeof module.camera !== 'function')) throw new Wrong('a scene must have: export function draw(f) { … }')
-  for (const name of ['setup', 'step', 'camera']) if (module[name] !== undefined && typeof module[name] !== 'function') throw new Wrong(`${name} must be a function`)
+  if (typeof module.draw !== 'function' && (module.draw !== undefined || (typeof module.camera !== 'function' && typeof module.light !== 'function'))) throw new Wrong('a scene must have: export function draw(f) { … }')
+  for (const name of ['setup', 'step', 'camera', 'light']) if (module[name] !== undefined && typeof module[name] !== 'function') throw new Wrong(`${name} must be a function`)
   of = new Scene(module, url, code)
   if (of.uses.length > 0 && !plain) throw new Wrong(`write uses as one plain line: export const uses = ${JSON.stringify(of.uses)}`)
   return of.declared
@@ -693,11 +705,11 @@ const answer = ({ id, ...ask }) => {
     const tell = (what, pass = []) => post({ id, ...what, said: said.splice(0) }, pass)
     try {
       const began = clock()
-      if (ask.load) return tell({ loaded: await load(ask.load, ask.uses), captions: of.module.captions !== false, camera: of.module.camera !== undefined, draws: of.module.draw !== undefined })
+      if (ask.load) return tell({ loaded: await load(ask.load, ask.uses), captions: of.module.captions !== false, camera: of.module.camera !== undefined, light: of.module.light !== undefined, draws: of.module.draw !== undefined })
       if (ask.tune) return tell({ tuned: of.tune(ask.tune) ?? true })
-      if (ask.camera) {
-        const way = of.way(ask.camera)
-        return tell({ way, took: clock() - began }, [way.buffer])
+      if (ask.told) {
+        const told = of.tell(ask.told)
+        return tell({ told, took: clock() - began }, [told.buffer])
       }
       const picture = await of.draw(ask.draw, () => post({ id, going: true }))
       tell({ picture, took: clock() - began }, [picture])
