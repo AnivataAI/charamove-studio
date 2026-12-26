@@ -1,13 +1,18 @@
 // Reads a LivLiv character's file (.livliv, a ZIP). It comes from anyone: LivLiv's own reader holds it to so many
 // files, so many bytes in all, and to paths within it, and its model to so many layers and images, before anything of
-// it is drawn; here it is seen to that the pictures it names are there.
+// it is drawn; here it is seen to that the pictures it names are there, and not too large once unpacked.
 
 import type { KeyformFile, ModelDef } from '@livliv-dev/player/runtime'
 import type { About } from './about.ts'
 import { aboutOf } from './about.ts'
+import { sizeOf } from './size.ts'
 
 /** The most a file may be, bytes: as much as LivLiv's reader unpacks. As in src-tauri/src/characters.rs. */
 export const MOST_BYTES = 256 * 1024 * 1024
+
+/** The most a picture may have to a side, and all of them together, pixels: half a gigabyte once unpacked. */
+export const LARGEST_SIDE = 8192
+export const MOST_PIXELS = 128 * 1024 * 1024
 
 export interface LivLivFile {
   /** What is in it, by path from the folder its model.json is in. */
@@ -48,7 +53,13 @@ export async function readLivLiv(file: Blob): Promise<LivLivFile> {
   } catch (error) {
     throw error instanceof SyntaxError ? new LivLivRefused('not-one', error) : refused(error)
   }
-  if (model.layers.some(layer => picturesOf(layer).some(path => !files.has(path)))) throw new LivLivRefused('broken')
+  let pixels = 0
+  for (const path of new Set(model.layers.flatMap(picturesOf))) {
+    const size = await sizeOf(files.get(path) ?? new Blob())
+    if (!size) throw new LivLivRefused('broken')
+    pixels += size[0] * size[1]
+    if (Math.max(...size) > LARGEST_SIDE || pixels > MOST_PIXELS) throw new LivLivRefused('large')
+  }
   const turns = model.keyforms === undefined ? undefined : files.get(model.keyforms)
   // Without them it turns by its rig alone, as in LivLiv's player.
   const keyforms = turns && turns.size <= LIMITS.keyforms ? await turns.text().then(JSON.parse, () => undefined).catch(() => undefined) as KeyformFile | undefined : undefined

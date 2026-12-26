@@ -9,6 +9,7 @@ import { aboutOf, characterKey } from './about.ts'
 import { drawnFaces, poseOf, wholeOf } from './pose.ts'
 import { MOST_BYTES, picturesOf, readLivLiv } from './read.ts'
 import { roomOf, standFor } from './run.ts'
+import { sizeOf } from './size.ts'
 
 const add = (part: string, kind: string, start: number, duration: number, amount = 1) => ({ do: 'add' as const, segment: { row: 'her' as const, part: part as never, kind, start, duration, amount, fadeIn: 0.1, fadeOut: 0.1 } })
 const HASH = 'a'.repeat(64)
@@ -31,6 +32,22 @@ test('what is no character is refused, with why', async () => {
   await assert.rejects(readLivLiv({ size: MOST_BYTES + 1 } as Blob), { message: 'livliv-large' })
   assert.match(readFileSync(new URL('../../src-tauri/src/characters.rs', import.meta.url), 'utf8'), new RegExp(`MOST_BYTES: u64 = ${MOST_BYTES / 1024 / 1024} \\* 1024 \\* 1024;`))
   assert.deepEqual(picturesOf({ texture: 'a.png', frames: ['b.png'], mask: 'm.png', webp: true } as never), ['a.webp', 'b.webp', 'm.webp'])
+})
+
+test('how large a picture is is told before it is unpacked, and what is no picture is not one', async () => {
+  const head = (put: (view: DataView, word: (at: number, text: string) => void) => void) => {
+    const view = new DataView(new ArrayBuffer(30))
+    put(view, (at, text) => [...text].forEach((letter, by) => view.setUint8(at + by, letter.charCodeAt(0))))
+    return sizeOf(new Blob([view]))
+  }
+  const webp = (kind: string, put: (view: DataView) => void) => head((view, word) => { word(0, 'RIFF'); word(8, 'WEBP'); word(12, kind); put(view) })
+  assert.deepEqual(await head((view, word) => { view.setUint32(0, 0x89504e47); word(12, 'IHDR'); view.setUint32(16, 60000); view.setUint32(20, 7) }), [60000, 7])
+  assert.deepEqual(await webp('VP8X', view => { view.setUint16(24, 0xffff, true); view.setUint8(26, 1); view.setUint16(27, 99, true) }), [131072, 100])
+  assert.deepEqual(await webp('VP8L', view => view.setUint32(21, 1186 | (299 << 14), true)), [1187, 300])
+  assert.deepEqual(await webp('VP8 ', view => { view.setUint16(26, 640, true); view.setUint16(28, 480, true) }), [640, 480])
+  assert.equal(await webp('ANIM', () => {}), undefined)
+  assert.equal(await sizeOf(new Blob(['<svg xmlns="http://www.w3.org/2000/svg" width="9"/>'])), undefined)
+  assert.equal(await sizeOf(new Blob(['x'])), undefined)
 })
 
 test('the player is held to the version whose insides are known', () => {
