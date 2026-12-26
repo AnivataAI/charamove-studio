@@ -18,12 +18,13 @@ import { READY_SCENES, readyScene, sceneGuide, type ReadyScene } from '../scenes
 import { sheetOf } from '../scenes/sheet.ts'
 import { cardFor } from '../scenes/card.ts'
 import { knownParams, paramsOf, Scenes, troubleOf } from '../scenes/scenes.ts'
+import type { Kept } from './keptScenes.ts'
 import { cutUnder, worksOn } from './sides.ts'
 
 /** Where a scene stands, as an AI asks for it. */
 export interface Place { row?: 'backdrop' | 'front', start?: number, duration?: number, into?: number, fadeIn?: number, fadeOut?: number }
 type Values = Record<string, number | string | boolean | null>
-export interface Writing { scene?: string, name?: string, code?: string, edits?: { old: string, new: string, all?: boolean }[], place?: Place, values?: Values, look?: number[], label?: string }
+export interface Writing { scene?: string, from?: string, keep?: boolean, name?: string, code?: string, edits?: { old: string, new: string, all?: boolean }[], place?: Place, values?: Values, look?: number[], label?: string }
 /** `fresh`: there was no such scene in the film when it was begun. */
 interface Draft { opening: string, fresh: boolean, name: string, code: string, place?: Place, values?: Values }
 
@@ -33,6 +34,9 @@ const [TRIED, SHOWN] = [6, 4]
 const SMOOTH = 25
 /** How wide what is compared is, and how much of it (of 1) may be another by how a graphics card rounds. */
 const [COMPARED, ALIKE] = [160, 0.004]
+
+/** How one the user keeps is called here. */
+const idOf = ({ id }: Kept) => `k${id.slice(0, 8)}`
 
 export class AgentScenes {
   private readonly drafts = new Map<string, Draft>()
@@ -45,7 +49,7 @@ export class AgentScenes {
   }
 
   /** Writes a scene anew or changes one, has it drawn, and puts it in the film when nothing is wrong with it. */
-  async write({ scene: asked, name, code, edits, place, values, look, label }: Writing, { store, read, by }: { store: FilmStore, read: number | undefined, by: By }): Promise<{ data: Record<string, unknown>, image?: { type: string, data: string } }> {
+  async write({ scene: asked, from, keep, name, code, edits, place, values, look, label }: Writing, { store, read, by }: { store: FilmStore, read: number | undefined, by: By }): Promise<{ data: Record<string, unknown>, image?: { type: string, data: string } }> {
     const { film } = store
     if (film.action) throw new NotDone('cannot_do', 'An action is she alone: scenes are for films.')
     const kept = asked === undefined ? undefined : this.draft(by.id!, asked, store.opening)
@@ -54,12 +58,14 @@ export class AgentScenes {
       this.drafts.delete(`${by.id} ${asked}`)
       const id = this.newScene(film)
       this.drafts.set(`${by.id} ${id}`, kept)
-      return this.write({ scene: id, name, code, edits, place, values, look, label }, { store, read, by })
+      return this.write({ scene: id, keep, name, code, edits, place, values, look, label }, { store, read, by })
     }
     const had = asked === undefined ? undefined : film.scenes?.[asked]
     if (asked !== undefined && !kept && !had) throw new NotDone('not_found', `There is no scene ${asked}. Read_scene lists them; to write a new one leave scene out.`)
     if (code !== undefined && edits) throw new NotDone('bad_value', 'Give code or edits, not both.')
-    const [was, whole] = [kept ?? had, kept?.code ?? had?.code]
+    if (from !== undefined && (asked !== undefined || code !== undefined)) throw new NotDone('bad_value', 'from begins a new scene with one that is there: give no scene and no code with it.')
+    const begun = from === undefined ? undefined : await this.from(from)
+    const [was, whole] = [begun ?? kept ?? had, begun?.code ?? kept?.code ?? had?.code]
     if (whole === undefined && code === undefined) throw new NotDone('bad_value', 'A new scene needs code. read_scene without anything tells how one is written.')
     const next: Scene = { name: name?.trim() || was?.name || 'Scene', code: edits ? edited(whole!, edits) : code ?? whole! }
     if (next.code.length > MOST_CODE) throw new NotDone('bad_value', `A scene has ${MOST_CODE} letters at most.`)
@@ -70,7 +76,8 @@ export class AgentScenes {
     /** Where it was asked to be put: what is taken where nothing was said is not kept, for the next try may be of another kind. */
     const asPlaced = place
     const asWished = values
-    if (values || kept?.values) values = { ...kept?.values, ...values }
+    const before = begun?.values ?? kept?.values
+    if (values || before) values = { ...before, ...values }
     if (!place && on.length === 0) {
       if (usesOf(next.code).length === 0 && film.segments.some(({ row }) => row === 'backdrop')) throw new NotDone('bad_value', 'Give place: row, start and duration. There is a backdrop in this film already, and what is there makes room.')
       place = {}
@@ -91,7 +98,7 @@ export class AgentScenes {
     const touched = touchedBetween(film, after)
     if (read !== undefined) store.refuseStale(read, by, touched)
     // What was set is kept with it only once the scene is known to have it.
-    const draft: Draft = { opening: store.opening, fresh: !had, ...next, ...(asPlaced ? { place: asPlaced } : {}) }
+    const draft: Draft = { opening: store.opening, fresh: !had, ...next, ...(asPlaced ? { place: asPlaced } : {}), ...(begun?.values ? { values: begun.values } : {}) }
     this.drafts.set(`${by.id} ${id}`, draft)
     if (usesOf(next.code).length > 0 && (place ? place.row === 'backdrop' : on.every(({ row }) => row === 'backdrop'))) throw new NotDone('bad_value', `It has uses, and there is nothing under the row backdrop for it to work on. What you wrote is kept as scene ${id}: send place with row front for it.`)
 
@@ -99,7 +106,7 @@ export class AgentScenes {
     const params = await paramsOf(next).catch(error => { throw wrong(troubleOf(error)) })
     const segment = after.segments.find(each => each.id === (added(film) ?? (usesOf(next.code).length > 0 ? on.find(({ row }) => row === 'front')! : on[0]).id))!
     // Those of an earlier try may be of what is no more in it.
-    if (kept?.values && values) values = Object.fromEntries(Object.entries(values).filter(([key]) => (asWished !== undefined && Object.hasOwn(asWished, key)) || params.some(param => param.key === key)))
+    if (before && values) values = Object.fromEntries(Object.entries(values).filter(([key, value]) => (asWished !== undefined && Object.hasOwn(asWished, key)) || params.some(param => param.key === key && (value === null || wrongValue(param, value, id => film.media[id]?.kind === 'picture') === null))))
     this.refuseValues(params, values ?? {}, after, id)
     if (values) draft.values = values
     const found = await tryOut(this.bench, after, segment)
@@ -115,14 +122,26 @@ export class AgentScenes {
     if (this.bench.state.store !== store) throw new Error('film-changed')
     this.bench.perform(stepsIn(store.film), label?.trim() || next.name, { by, read })
     this.drafts.delete(`${by.id} ${id}`)
+    const now = store.film.segments.find(each => each.id === segment.id && each.scene === id) ?? store.film.segments.find(each => each.scene === id)
+    // It is in the film by now: that it could not be kept too is said beside it.
+    const keptAs = keep && now ? await this.bench.keptScenes.keep(store.film, now).then(idOf, error => { console.error(error) }) : undefined
     return {
       data: {
         rev: `${store.opening}.${store.rev}`, scene: id, segments: store.film.segments.filter(({ scene }) => scene === id).map(({ id, row, start, duration, values }) => ({ id, row, start, duration, ...(values ? { values } : {}) })),
+        ...(keep ? { kept: keptAs ?? 'It could not be kept; it is in the film.' } : {}),
         ...(params.length > 0 ? { params: params.map(plainParam) } : {}), ms_a_picture: Math.round(found.took * 10) / 10,
         ...(found.said.length > 0 ? { console: found.said } : {}), ...(seen.moments.length > 0 ? { moments: seen.moments.map(({ at }) => at) } : {}), ...(found.notes.length > 0 ? { notes: found.notes } : {}),
       },
       ...(seen.image ? { image: seen.image } : {}),
     }
+  }
+
+  /** The one that is ready, or that the user keeps, called `id`. */
+  private async from(id: string): Promise<Scene & { values?: Values }> {
+    if (READY_SCENES.some(ready => ready.id === id)) return readyScene(id as ReadyScene)
+    const kept = (await this.bench.keptScenes.read()).find(kept => idOf(kept) === id)
+    if (!kept) throw new NotDone('not_found', `There is no example and nothing the user keeps called ${id}. read_scene without anything lists them.`)
+    return kept.scene
   }
 
   private newScene(film: Film): string {
@@ -151,10 +170,14 @@ export class AgentScenes {
   }
 
   /** How scenes are written and which there are; or one of them, whole; or one that is ready. */
-  async read({ scene: id, example }: { scene?: string, example?: ReadyScene }, store: FilmStore | null, from: number): Promise<Record<string, unknown>> {
-    if (example !== undefined) return { example, code: (await readyScene(example)).code, how: 'To put it in, give this code to write_scene, changed as you like.' }
+  async read({ scene: id, example, kept }: { scene?: string, example?: ReadyScene, kept?: string }, store: FilmStore | null, from: number): Promise<Record<string, unknown>> {
+    if (kept !== undefined) {
+      const { name, code, values } = await this.from(kept)
+      return { kept, source_name: name, code, ...(values ? { values } : {}), how: 'write_scene with from puts it in; edits with it change it as it goes in.' }
+    }
+    if (example !== undefined) return { example, code: (await readyScene(example)).code, how: 'To put it in, give write_scene this id as from, with edits for what is to be otherwise.' }
     const film = store?.film
-    if (id === undefined) return { guide: await sceneGuide(), examples: READY_SCENES, ...(film ? { scenes: this.list(film), lines: linesOf(film) } : {}), how: 'Then write_scene. For how one is done read an example by its id.' }
+    if (id === undefined) return { guide: await sceneGuide(), examples: READY_SCENES, ...await this.bench.keptScenes.read().then(all => (all.length > 0 ? { kept: all.map(kept => ({ id: idOf(kept), source_name: kept.scene.name, group: kept.scene.group })) } : {}), () => ({})), ...(film ? { scenes: this.list(film), lines: linesOf(film) } : {}), how: 'Then write_scene. For how one is done read an example by its id.' }
     const draft = store ? this.draft(from, id, store.opening) : undefined
     const scene = draft ?? film?.scenes?.[id]
     if (!scene) throw new NotDone('not_found', `There is no scene ${id}. There is ${Object.keys(film?.scenes ?? {}).join(', ') || 'none'}.`)

@@ -5,12 +5,22 @@ import type { Use } from './uses.ts'
 
 type Page = OffscreenCanvasRenderingContext2D
 
-const ground = (page: Page, width: number, height: number, from: number) => {
+const ground = (page: Page, width: number, height: number, from: number, soft: boolean) => {
   const slope = page.createLinearGradient(0, 0, width, height)
   slope.addColorStop(0, `hsl(${from} 60% 25%)`)
   slope.addColorStop(1, `hsl(${from + 80} 70% 70%)`)
   page.fillStyle = slope
   page.fillRect(0, 0, width, height)
+  if (soft) {
+    // Lights at night: to be seen, not to be compared by.
+    for (let index = 0; index < 22; index += 1) {
+      page.fillStyle = `hsl(${from + index * 23} 80% 78% / ${0.2 + index % 4 * 0.12})`
+      page.beginPath()
+      page.arc(index * 0.618 % 1 * width, (0.1 + index * 0.382 % 1 * 0.8) * height, height * (0.02 + index % 5 * 0.012), 0, 7)
+      page.fill()
+    }
+    return
+  }
   for (let index = 0; index < 12; index += 1) {
     page.fillStyle = `hsl(${from + index * 30} 70% ${index % 2 ? 30 : 75}%)`
     page.fillRect((index % 4 + 0.2) * width / 4, (Math.floor(index / 4) + 0.2) * height / 3, width / 9, height / 7)
@@ -31,7 +41,8 @@ const person = (page: Page, width: number, height: number) => {
 /** One for all of them: WebKit has only so many canvases. */
 let sheet: Page | null = null
 
-export function cardFor(uses: readonly Use[], width: number, height: number): Pictures {
+/** `soft`: one that is good to look at. */
+export function cardFor(uses: readonly Use[], width: number, height: number, soft = false): Pictures {
   const drawn = (...parts: ((page: Page, width: number, height: number) => void)[]) => {
     sheet ??= new OffscreenCanvas(width, height).getContext('2d')!
     const page = sheet
@@ -41,7 +52,7 @@ export function cardFor(uses: readonly Use[], width: number, height: number): Pi
     for (const part of parts) part(page, width, height)
     return canvas.transferToImageBitmap()
   }
-  const [here, there] = [220, 20].map(from => (page: Page, width: number, height: number) => ground(page, width, height, from))
+  const [here, there] = [220, 20].map(from => (page: Page, width: number, height: number) => ground(page, width, height, from, soft))
   return {
     picture: drawn(here, person),
     ...(uses.includes('before') ? { before: drawn(here, person) } : {}),

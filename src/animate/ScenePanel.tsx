@@ -7,10 +7,14 @@ import type { Film, Scene, Segment } from './document'
 import type { SceneParam } from '../scenes/params'
 import type { ReadyScene } from '../scenes/ready'
 import type { Trouble } from '../scenes/scenes'
+import type { Kept } from './keptScenes'
+import type { KeptScene } from '../scenes/kept'
 import { open } from '@tauri-apps/plugin-dialog'
-import { useEffect, useRef, useState } from 'react'
-import { Button, Field, Link, Segments, Select, Track } from '../controls'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { Button, Field, IconButton, Link, Segments, Select, Track } from '../controls'
 import { copy, language } from '../copy'
+import { menuAt, menuUnder } from '../Menu'
+import { isSame, keptOf, SCENE_FILE } from '../scenes/kept'
 import { paramName } from '../scenes/params'
 import { READY_SCENES, readyScene, rowFor, SCENE_GROUPS } from '../scenes/ready'
 import { knownParams, paramsOf, troubleOf } from '../scenes/scenes'
@@ -34,6 +38,47 @@ export function draw({ ctx, width, height, time, beat, params }) {
 }
 `
 
+const none = () => {}
+/** Those the user keeps; empty until they were read. */
+function useKept({ keptScenes }: Bench): readonly Kept[] {
+  const all = useSyncExternalStore(keptScenes.subscribe, keptScenes.snapshot)
+  // Without them there are those that are there to begin with.
+  useEffect(() => { keptScenes.read().catch(none) }, [keptScenes])
+  return all ?? []
+}
+
+/** Those the user keeps, each by its picture. `onError`: they can be given away and taken off here too. */
+function Own({ bench, onPick, onError }: { bench: Bench, onPick: (scene: KeptScene) => void, onError?: (error: unknown) => void }) {
+  const all = useKept(bench)
+  const [gone, setGone] = useState<KeptScene | null>(null)
+  const { keptScenes } = bench
+  if (all.length === 0 && !gone) return null
+  const more = ({ id, scene }: Kept) => [
+    { name: words.keptGive, run: () => {
+      open({ directory: true, title: words.keptWhere }).then(async dir => {
+        // Said as something done, not as something gone wrong.
+        if (typeof dir === 'string') onError!(words.exported(await keptScenes.write(scene, dir)))
+      }).catch(onError)
+    } },
+    { name: words.keptRemove, run: () => { keptScenes.remove(id).then(() => setGone(scene), onError) } },
+  ]
+  return (
+    <div className="ready" role="group" aria-label={words.kept}>
+      <span>{words.kept}{gone && !keptScenes.had(gone) && <Link name={words.keptBackOf(gone.name)} onClick={() => { keptScenes.back(gone).then(() => setGone(null)).catch(onError) }}>{words.keptBack}</Link>}</span>
+      <div className="ready-scenes">
+        {all.map(kept => (
+          <div key={kept.id} className="own-scene" onContextMenu={onError && (event => menuAt(event, more(kept), event.currentTarget))}>
+            <button type="button" title={kept.scene.name} onClick={() => onPick(kept.scene)}>
+              {kept.scene.picture ? <img src={kept.scene.picture} alt="" draggable={false} /> : <i aria-hidden />}<em>{kept.scene.name}</em>
+            </button>
+            {onError && <IconButton icon="more" name={copy.figureMore(kept.scene.name)} onClick={event => menuUnder(event, more(kept))} />}
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 /** What is there to begin with, each by its picture. */
 function Ready({ disabled, onPick }: { disabled?: boolean, onPick: (id: ReadyScene) => void }) {
   return (
@@ -56,7 +101,7 @@ function Ready({ disabled, onPick }: { disabled?: boolean, onPick: (id: ReadySce
 
 /** On the page of what the film is made of: puts one in where the film is looked at. */
 export function SceneField({ bench, onChoose, onError }: { bench: Bench, onChoose: (id: string) => void, onError: (error: unknown) => void }) {
-  const put = (scene: Scene, row: 'backdrop' | 'front', passing = false) => {
+  const put = (scene: Scene & Pick<KeptScene, 'values'>, row: 'backdrop' | 'front', passing = false) => {
     const { film } = bench
     if (!film) return
     const { id, steps } = sceneIn(film, scene, row, bench.time, passing)
@@ -66,8 +111,13 @@ export function SceneField({ bench, onChoose, onError }: { bench: Bench, onChoos
     onChoose(id)
   }
   const act = (run: () => void) => { try { run() } catch (error) { onError(error) } }
+  const take = async () => {
+    const path = await open({ title: words.keptOpen, filters: [{ name: words.kept, extensions: [SCENE_FILE, 'js', 'mjs'] }] })
+    if (typeof path === 'string') onError(words.keptTaken((await bench.keptScenes.take(path)).scene.name))
+  }
   return (
-    <Field name={words.scenes} aside={<Link onClick={() => act(() => put({ name: words.sceneOwn, code: BLANK }, 'backdrop'))}>{words.sceneNew}</Link>}>
+    <Field name={words.scenes} aside={<span className="links"><Link name={words.keptOpen} onClick={() => { take().catch(onError) }}>{words.keptTake}</Link><Link onClick={() => act(() => put({ name: words.sceneOwn, code: BLANK }, 'backdrop'))}>{words.sceneNew}</Link></span>}>
+      <Own bench={bench} onError={onError} onPick={scene => act(() => put(scene, rowFor(scene.group), scene.group === 'cut'))} />
       <Ready onPick={id => {
         const { film } = bench
         readyScene(id, words.sceneNames[id]).then(scene => { if (bench.film?.id !== film?.id) return
@@ -137,6 +187,13 @@ export function SceneSettings({ bench, film, segment, act, onError }: { bench: B
     }
     return <Field key={key} name={name}><input className="input" aria-label={name} maxLength={500} value={String(now)} onChange={event => set(key, event.target.value)} /></Field>
   }
+  const kept = useKept(bench)
+  const [keeping, setKeeping] = useState(false)
+  const has = knownParams(scene) !== null && kept.some(({ scene }) => isSame(scene, keptOf(film, segment, params)))
+  const keep = () => {
+    setKeeping(true)
+    bench.keptScenes.keep(film, segment).catch(onError).finally(() => setKeeping(false))
+  }
   const changed = segment.values !== undefined && Object.keys(segment.values).length > 0
   return (
     <>
@@ -146,7 +203,8 @@ export function SceneSettings({ bench, film, segment, act, onError }: { bench: B
           {trouble.kind !== 'wrong' && <Button onClick={again}>{words.sceneAgain}</Button>}
         </div>
       )}
-      <Field name={words.sceneSet} aside={<span className="links">{changed && <Link onClick={() => act([{ do: 'change', id: segment.id, set: { values: Object.fromEntries(Object.keys(segment.values!).map(key => [key, null])) as unknown as Segment['values'] } }], 'change')}>{words.asStyled}</Link>}<Link expanded={other} onClick={() => setOther(!other)}>{words.swap}</Link></span>}>
+      <Field name={words.sceneSet} aside={<span className="links">{changed && <Link onClick={() => act([{ do: 'change', id: segment.id, set: { values: Object.fromEntries(Object.keys(segment.values!).map(key => [key, null])) as unknown as Segment['values'] } }], 'change')}>{words.asStyled}</Link>}<Link name={has ? words.keptDone : words.keptKeep} disabled={has || keeping || trouble !== null} onClick={keep}>{has ? words.keptDone : words.keptKeep}</Link><Link expanded={other} onClick={() => setOther(!other)}>{words.swap}</Link></span>}>
+        {other && <Own bench={bench} onPick={scene => { setOther(false); act(sceneInstead(bench.film!, segment, scene), 'scene') }} />}
         {other && <Ready onPick={id => { readyScene(id, words.sceneNames[id]).then(scene => { setOther(false); act(sceneInstead(bench.film!, segment, scene), 'scene') }).catch(onError) }} />}
         {params.length === 0 && !other && !trouble && <p className="hint">{words.sceneNothing}</p>}
       </Field>

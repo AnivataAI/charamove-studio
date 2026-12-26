@@ -33,7 +33,7 @@ const SOUNDS: [&str; 8] = ["wav", "mp3", "m4a", "aac", "flac", "ogg", "opus", "a
 const PICTURES: [&str; 4] = ["png", "jpg", "jpeg", "webp"];
 const VIDEOS: [&str; 5] = ["mp4", "mov", "m4v", "webm", "mkv"];
 /// What the page may write as a file of its own.
-const WRITTEN: [&str; 1] = ["mp4"];
+const WRITTEN: [&str; 2] = ["mp4", "charascene"];
 
 #[derive(Debug, Serialize)]
 pub struct Looked {

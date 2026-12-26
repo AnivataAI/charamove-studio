@@ -30,6 +30,7 @@ import { Messages } from '../Messages'
 import { nameOf } from '../site'
 import { ShortcutsSheet } from '../ShortcutsSheet'
 import { PanelEdge } from '../PanelEdge'
+import { SCENE_FILE } from '../scenes/kept'
 import { usePanels } from '../usePanels'
 import { useShortcuts } from '../useShortcuts'
 import { ReadyActions, readyNameOf } from './ActionPanel'
@@ -647,6 +648,11 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
     if (characters && CHARACTER_FILES.includes(ending)) {
       setDropping(dropped.kind === 'over' ? words.dropCharacter : null)
       if (dropped.kind === 'drop') void openCharacter(path!)
+      return
+    }
+    if (!film?.action && ending === SCENE_FILE) {
+      setDropping(dropped.kind === 'over' ? words.dropScene : null)
+      if (dropped.kind === 'drop') bench.keptScenes.take(path!).then(({ scene }) => say(words.keptTaken(scene.name), true)).catch(fail)
       return
     }
     // An action takes no sounds and no pictures.

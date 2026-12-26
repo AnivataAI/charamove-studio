@@ -1,10 +1,17 @@
 /* Scenes drawn by code: those that are there, and one as it is written. */
 .ready-scenes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 6px; }
-.ready-scenes button { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 0; border: 0; border-radius: 8px; background: none; text-align: center; }
+.ready-scenes button:not(.icon) { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 0; border: 0; border-radius: 8px; background: none; text-align: center; }
 .ready-scenes img { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 8px; object-fit: cover; box-shadow: 0 0 0 1px var(--line); }
 .ready-scenes button:hover img { box-shadow: 0 0 0 1px var(--tick); }
 .ready-scenes em { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-style: normal; font-size: 12px; line-height: 16px; color: var(--dim); }
 .ready-scenes button:hover em { color: var(--ink); }
+.own-scene { position: relative; min-width: 0; }
+.own-scene > button:first-child { width: 100%; }
+.own-scene i { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 8px; background: var(--well); }
+/* Over the picture, once it is pointed at or reached by the keyboard. */
+.own-scene > .button.icon { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; min-width: 0; padding: 0; border-radius: 6px; background: var(--panel); opacity: 0; }
+.own-scene:is(:hover, :focus-within, :has([data-menu])) > .button.icon { opacity: 1; }
+.ready > span:has(> .link) { display: flex; justify-content: space-between; }
 .links { display: inline-flex; gap: 12px; }
 .scene-wrong { position: sticky; z-index: 1; top: -12px; margin: -12px 0 0; padding: 12px 0 8px; background: var(--panel); display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .scene-wrong p { color: var(--error); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
