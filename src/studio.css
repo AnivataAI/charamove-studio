@@ -621,13 +621,12 @@ textarea::-webkit-scrollbar-track { margin-block: 6px; }
   .stage-foot { left: 8px; right: 8px; }
   .looks .look-bar { gap: 0; padding: 4px 6px; }
 }
-/* The bar of what scrolls comes and goes in the margin: what is beside it stays where it is. */
-@supports (scrollbar-gutter: stable) {
-  .panel-body, .library .lists, .sheet:not(:has(.compare)) { scrollbar-gutter: stable; }
-  .panel-body { padding-right: 6px; }
-  .library .lists, .editor.panel-body { padding-right: 2px; }
-  .sheet:not(:has(.compare)) { padding-right: 22px; }
-}
+/* The bar of what scrolls comes and goes in the margin: what is beside it stays where it is. (Its room is kept by the bar
+ * itself, unseen while there is nothing to scroll: the Mac's web view does not keep it for scrollbar-gutter.) */
+.panel-body, .library .lists, .sheet:not(:has(.compare)) { overflow-y: scroll; }
+.panel-body { padding-right: 6px; }
+.library .lists, .editor.panel-body { padding-right: 2px; }
+.sheet:not(:has(.compare)) { padding-right: 22px; }
 
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { transition: none !important; }
