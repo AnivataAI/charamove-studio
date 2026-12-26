@@ -226,6 +226,9 @@ test('each time one is seen may have a place of its own', () => {
   assert.equal(standing(one, 3).stand.x, 0.2)
   assert.equal(wholeFilm(standing(one, 3)), one)
   assert.deepEqual([standsMost(film), standsMost(alone())], [there, stand])
+  // Read again from its file, a place said twice is still one place.
+  const twice = made([show(0, 3.5, { stand: there }), show(3.5, 3.5, { stand: there }), show(7, 3)])
+  assert.deepEqual([twice, JSON.parse(JSON.stringify(twice)) as Film].map(standsMost), [there, there])
   assert.deepEqual([highAt(one, 3, { size: { width: 1, height: 1 }, face: null }, 100), highAt(alone(), 3, { size: { width: 1, height: 1 }, face: null }, 100)], [60, 90])
 })
 

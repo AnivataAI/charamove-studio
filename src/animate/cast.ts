@@ -130,9 +130,12 @@ export const placesOf = (film: Film): Film['stand'][] => [film.stand, ...visitsO
 
 /** Where they stand for the most of it. */
 export function standsMost(film: Film): Film['stand'] {
-  const long = new Map<Film['stand'], number>()
-  for (const { stand = film.stand, duration } of visitsOf(film, whose.get(film))) long.set(stand, (long.get(stand) ?? 0) + duration)
-  return [...long].sort((a, b) => b[1] - a[1])[0]?.[0] ?? film.stand
+  const long = new Map<string, { stand: Film['stand'], for: number }>()
+  for (const { stand = film.stand, duration } of visitsOf(film, whose.get(film))) {
+    const key = `${stand.x} ${stand.y} ${stand.size}`
+    long.set(key, { stand: long.get(key)?.stand ?? stand, for: (long.get(key)?.for ?? 0) + duration })
+  }
+  return [...long.values()].sort((a, b) => b.for - a.for)[0]?.stand ?? film.stand
 }
 
 /** How much of `who` is seen at `time`, 0 to 1: they come and go by the fades of when they are seen. */

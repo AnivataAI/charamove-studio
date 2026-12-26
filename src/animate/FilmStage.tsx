@@ -172,6 +172,8 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
     const aimed = base && base.width < film.frame.width * 0.98 ? { shot, run: run!, less: pullOf(film, run!, shot, view) } : null
     /** How much of the frame is seen: she is as much slower under the pointer. */
     const less = view.width / film.frame.width
+    /** At the film's end, what is there last is seen. */
+    const now = Math.min(bench.time, film.seconds - 0.001)
     /** Whom it is that is dragged. */
     let held: ReturnType<typeof onStage<Run>>[number] | null = null
     if (read) {
@@ -182,20 +184,20 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
       if (!run) return
       const on = { x: view.x + at.x * less, y: view.y + at.y * less }
       // The one before the others who is there; of whom nothing is there, only their picture's room, the one worked on.
-      const those = onStage(film, run, bench.time).reverse().filter(({ film, run }) => {
+      const those = onStage(film, run, now).reverse().filter(({ film, run }) => {
         const place = placeOf(film, run.size)
         return on.x >= place.x && on.x <= place.x + place.width && on.y >= place.y
       })
       const hit = those.find(each => touches(each, on)) ?? those.find(({ who }) => who === bench.who)
       // A time they are seen that is chosen is gone to first, as a shot is: it is then that they are put elsewhere.
-      if (chosen?.row === 'show' && (!hit || hit.who === chosen.who) && (bench.time < chosen.start || bench.time >= endOf(chosen))) return bench.seek(seenAt(chosen))
+      if (chosen?.row === 'show' && (!hit || hit.who === chosen.who) && (now < chosen.start || now >= endOf(chosen))) return bench.seek(seenAt(chosen))
       if (!hit) return
       bench.workOn(hit.who)
       held = hit
     }
     const from = { x: event.clientX, y: event.clientY, stand: held?.film.stand ?? film.stand }
     /** Put elsewhere for this time alone: when it is the one chosen, or has a place of its own already. */
-    const by = held && visitBy(film, held.who, Math.min(bench.time, film.seconds - 0.001))
+    const by = held && visitBy(film, held.who, now)
     const visit = by && (by.stand || by.id === chosen?.id) ? by : null
     const key = `stand ${performance.now()}`
     element.setPointerCapture(event.pointerId)
