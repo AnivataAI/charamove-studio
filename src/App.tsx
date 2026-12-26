@@ -7,7 +7,8 @@ import type { Tool } from './ToolTabs'
 import type { Added, Change, Draft, Motion, PieceRow, Playback, Redrawn, Step } from './edits'
 import type { ExportTarget } from './exporting'
 import type { Answer, Answered, Asked, FigureDesk, LayersOut, LeftOut } from './figureDesk'
-import type { Dropped, Figure, ImageChosen, Outcome, StudioHost } from './host'
+import type { Part, Size } from './fitting'
+import type { Dropped, Figure, ImageChosen, LayerPut, Outcome, StudioHost } from './host'
 import type { Command } from './keys'
 import type { Painting } from './paintings'
 import type { Held } from './looking'
@@ -83,7 +84,7 @@ import { listed, PickPanel } from './PickPanel'
 import { PieceEditor } from './PieceEditor'
 import { useLook } from './PieceThumb'
 import { forgetPortraitsOf, keepPortrait, portraitOf } from './portraits'
-import { lookOf as pictureOf } from './pictures'
+import { layerPicture, lookOf as pictureOf } from './pictures'
 import { ShortcutsSheet } from './ShortcutsSheet'
 import { regionsOf, useSleeves } from './sleeveMarks'
 import { nameOf, siteError, versionName } from './site'
@@ -108,6 +109,7 @@ import { useShortcuts } from './useShortcuts'
 import type { Ground } from './redraw'
 import { LINE } from './menuItems'
 import { menuAt, useMenuOf } from './Menu'
+import { FitSheet } from './FitSheet'
 import { heldIn, layerName, takeLayers } from './redraw'
 import { mac } from './system'
 import { fileOf, keepTaken, layerOfFile, layersOfFiles } from './taken'
@@ -249,6 +251,8 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
   const [removing, setRemoving] = useState<Figure | null>(null)
   /** The layer an image service is to draw, and what was changed of its piece before. */
   const [painted, setPainted] = useState<{ row: PieceRow, layer: string, was: Change | undefined, tint: ReturnType<typeof tintOf>, /** The layer's own picture; null when it could not be told. */ of: string | null, asked?: { who: string, words: string } } | null>(null)
+  /** A picture of another size for a layer, to be put in its place; `from`: the layer its file was written for. */
+  const [fitting, setFitting] = useState<{ row: PieceRow, layer: string, from: string | undefined, picture: string, part: Part, size: Size, needs: Size, now: string } | null>(null)
   /** Every one drawn is told of here, for those kept to be read again. */
   const [, setDrawn] = useState(0)
   const nowPainted = useRef(painted)
@@ -262,7 +266,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
   /** How she and that piece's layers looked then, once it was asked. */
   const seenAs = useRef<{ of: object, figure: Uint8Array, redrawn: Record<string, Redrawn> } | null>(null)
   /** Something lies over the workspace: its keys, what is dropped on it and an AI's changes wait. */
-  const over = sheet !== null || compared !== null || painted !== null || removing !== null || question !== null
+  const over = sheet !== null || compared !== null || painted !== null || fitting !== null || removing !== null || question !== null
   const [painter, setPainter] = useState<ImageChosen | null>(null)
   useEffect(() => { host.imageService().then(setPainter, console.error) }, [host])
   const [site, setSite] = useState<SiteState>({ state: 'none' })
@@ -837,17 +841,34 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
     const path = await open({ filters: [{ name: 'PNG', extensions: ['png'] }], title: copy.redrawFrom })
     if (typeof path !== 'string') return
     await onGround(async (ground, base) => {
-      const { of, image, again, size, needs } = await host.putLayer(base, ground.id, layer, path)
-      if (size[0] !== needs[0] || size[1] !== needs[1]) return setMessages([{ text: copy.redrawSize(...size, ...needs), bad: true }])
-      edit(draft => withChange(draft, row.target, withLayer(draft.changes[row.target], layer, image ? { of, image: image.hash } : undefined)))
+      const put = await host.putLayer(base, ground.id, layer, path)
       const from = layerOfFile(base, path)
-      const other = from === undefined || from === layer ? undefined : rowOfLayer(rows, from)
-      setMessages([
-        { text: image ? copy.redrawPut : copy.redrawSame },
-        ...(other ? [{ text: copy.redrawOther(layerName(other, from!)), bad: true }] : again ? [{ text: copy.redrawAgain, bad: true }] : []),
-      ])
+      if (String(put.size) === String(put.needs)) return takeIn(row, layer, from, put)
+      // Of another size: put in its place by hand.
+      const { image, left, top } = await host.importImage(path)
+      const [size, needs] = [put.size, put.needs].map(([width, height]) => ({ width, height }))
+      const redrawn = latest.current.changes[row.target]?.redrawn?.[layer]
+      const now = redrawn?.of === put.of ? await host.imageUrl(redrawn.image) : await layerPicture(ground.playback, ground.atlasUrl, layer, needs)
+      setMessages([])
+      setFitting({ row, layer, from, picture: await host.imageUrl(image.hash), part: { left, top, width: image.width, height: image.height }, size, needs, now })
     })
   })
+  /** Has `layer` drawn as `put`, a picture taken in for it; `from`: the layer its file was written for. */
+  const takeIn = (row: PieceRow, layer: string, from: string | undefined, { of, image, again, size, needs }: LayerPut) => {
+    if (String(size) !== String(needs)) return setMessages([{ text: copy.redrawSize(...size, ...needs), bad: true }])
+    edit(draft => withChange(draft, row.target, withLayer(draft.changes[row.target], layer, image ? { of, image: image.hash } : undefined)))
+    const other = from === undefined || from === layer ? undefined : rowOfLayer(rows, from)
+    setMessages([
+      { text: image ? copy.redrawPut : copy.redrawSame },
+      ...(other ? [{ text: copy.redrawOther(layerName(other, from!)), bad: true }] : again ? [{ text: copy.redrawAgain, bad: true }] : []),
+    ])
+  }
+  const endFitting = () => {
+    if (!fitting) return
+    URL.revokeObjectURL(fitting.picture)
+    URL.revokeObjectURL(fitting.now)
+    setFitting(null)
+  }
 
   /** Does `work` for an AI with nothing else started meanwhile. */
   const withBusy = async <T,>(work: () => Promise<T>): Promise<T> => {
@@ -2330,6 +2351,22 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
             const why = asking.current?.wrong
             void answer(repainted.current ? 'yes' : why ? 'failed' : 'no', undefined, why)
           }}
+        />
+      )}
+      {fitting && opened && (
+        <FitSheet
+          name={layerName(fitting.row, fitting.layer)}
+          picture={fitting.picture}
+          part={fitting.part}
+          size={fitting.size}
+          needs={fitting.needs}
+          now={fitting.now}
+          onPut={async drawn => {
+            const { row, layer, from } = fitting
+            await run('working', () => onGround(async (ground, base) => takeIn(row, layer, from, await host.putLayerPicture(base, ground.id, layer, pngOf(drawn)))))
+            endFitting()
+          }}
+          onClose={endFitting}
         />
       )}
       {sheet === 'export' && opened && (

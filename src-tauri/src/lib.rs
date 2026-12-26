@@ -248,6 +248,27 @@ async fn put_layer(library: Shared<'_>, base: String, id: String, layer: String,
     blocking(library.inner(), move |library| library.put_layer(&base, &id, &layer, &path)).await
 }
 
+/// What `put_layer_picture` is asked, in its `x-layer` header.
+#[derive(serde::Deserialize)]
+struct Placed {
+    base: String,
+    id: String,
+    layer: String,
+}
+
+/// `put_layer` with a picture the page made: a file's fitted to the layer. The body is a PNG; `x-layer` the rest,
+/// JSON in ASCII.
+#[tauri::command]
+async fn put_layer_picture(library: Shared<'_>, request: tauri::ipc::Request<'_>) -> Result<LayerPut, String> {
+    let Placed { base, id, layer } =
+        request.headers().get("x-layer").and_then(|value| serde_json::from_slice(value.as_bytes()).ok()).ok_or("missing x-layer header")?;
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("expected raw picture bytes".into());
+    };
+    let bytes = bytes.clone();
+    blocking(library.inner(), move |library| library.put_layer_bytes(&base, &id, &layer, &bytes)).await
+}
+
 #[tauri::command]
 async fn layers_as_made(library: Shared<'_>, base: String, id: String, look: String, layers: Vec<String>) -> Result<Vec<Option<LayerPut>>, String> {
     blocking(library.inner(), move |library| library.layers_as_made(&base, &id, &look, &layers)).await
@@ -604,6 +625,7 @@ pub fn run() {
             lay_ground,
             take_layer,
             put_layer,
+            put_layer_picture,
             layers_as_made,
             image_service,
             image_service_connect,

@@ -104,6 +104,19 @@ export async function paintPiece(canvas: HTMLCanvasElement, playback: Playback, 
   return context.getImageData(0, 0, wide, wide)
 }
 
+/** The whole picture `layer` has in the package, as large as `size`: a URL of it; an empty one for a layer that has none. */
+export async function layerPicture(playback: Playback, atlasUrl: string, layer: string, size: { width: number, height: number }): Promise<string> {
+  const image = await atlasOf(atlasUrl).image
+  const canvas = document.createElement('canvas')
+  canvas.width = size.width
+  canvas.height = size.height
+  const [part] = placed(playback, [layer])
+  if (!part) return ''
+  const { x, y, w, h } = part.atlas!
+  canvas.getContext('2d')!.drawImage(image, x * image.naturalWidth, y * image.naturalHeight, w * image.naturalWidth, h * image.naturalHeight, 0, 0, size.width, size.height)
+  return canvas.toDataURL('image/png')
+}
+
 /** How fine a piece's shape is read for its bones: points along its longer side. */
 const FINE = 96
 

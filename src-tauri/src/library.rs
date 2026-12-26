@@ -633,6 +633,11 @@ impl Library {
         self.put_picture(base, id, layer, decoded(&picture_file(path)?)?)
     }
 
+    /// As `put_layer`, for a picture the page made (a file's fitted to the layer).
+    pub fn put_layer_bytes(&self, base: &str, id: &str, layer: &str, bytes: &[u8]) -> Result<LayerPut, String> {
+        self.put_picture(base, id, layer, decoded(bytes)?)
+    }
+
     /// `put_layer` with what `paint` makes of the layer's picture (the one `drawn` over it, when that was made from
     /// it) and of where it lies: left, top, width and height, as shares of the canvas.
     pub fn repaint_layer(&self, base: &str, id: &str, layer: &str, drawn: Option<&Redrawn>, paint: impl FnOnce(&image::RgbaImage, [f64; 4]) -> Result<image::RgbaImage, String>) -> Result<LayerPut, String> {
@@ -1678,6 +1683,7 @@ pub(crate) mod tests {
         // Drawn over, in a file without alpha: kept as RGBA, and what the step puts in the atlas.
         image::RgbImage::from_pixel(1, 1, image::Rgb([9, 8, 7])).save(&taken.path).unwrap();
         let put = library.put_layer(id, id, "bow", &taken.path).unwrap();
+        assert_eq!(library.put_layer_bytes(id, id, "bow", &fs::read(&taken.path).unwrap()).unwrap().image, put.image);
         let drawn = Redrawn { of: put.of, image: put.image.unwrap().hash };
         // Taken out again: the one drawn over, to go on with; the package's own, once it is not made from that.
         let pixel = |path: &Path| decoded(&fs::read(path).unwrap()).unwrap().get_pixel(0, 0).0;
