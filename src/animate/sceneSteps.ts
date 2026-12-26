@@ -3,6 +3,7 @@
 import type { Step } from './commands.ts'
 import type { Film, Scene, Segment } from './document.ts'
 import type { SceneValues } from '../scenes/params.ts'
+import { showsWords } from '../scenes/kept.ts'
 import { wholeFilm } from './cast.ts'
 import { endOf, newId, SHORTEST } from './document.ts'
 import { cutNear } from './sides.ts'
@@ -35,6 +36,18 @@ export function sceneIn(film: Film, scene: Set, row: 'backdrop' | 'front', time:
   const until = passing ? Math.min(film.seconds, now + PASSING) : Math.min(film.seconds, ...next)
   const segment = { id, row, kind: 'code', scene: of, start: now, duration: until - now, ...(scene.values ? { values: scene.values } : {}) }
   return { id, steps: [...steps, { do: 'add', segment }, ...roomFor(film, { ...segment, amount: 1, source: 'hand' })] }
+}
+
+/** Has `scene` show the words: in place of the one that does at `time`, or else for as long as none does. They are shown once. */
+export function wordsIn(film: Film, scene: Set, time: number): { id: string, steps: Step[] } {
+  const at = Math.max(0, Math.min(time, film.seconds - 0.001))
+  const others = film.segments.filter(({ row, kind, scene: of }) => row === 'front' && kind === 'code' && showsWords(film.scenes?.[of!]?.code ?? ''))
+  const had = others.findLast(each => isOn(each, at))
+  if (had) return { id: had.id, steps: sceneInstead(film, had, scene) }
+  const { id, steps } = sceneIn(film, scene, 'front', 0)
+  const start = Math.max(0, ...others.map(endOf).filter(end => end <= at))
+  const until = Math.min(film.seconds, ...others.map(({ start }) => start).filter(start => start > at))
+  return { id, steps: steps.map(step => (step.do === 'add' ? { ...step, segment: { ...step.segment, start, duration: until - start } } : step)) }
 }
 
 /** Draws `scene` where `segment` is: with nothing of what was set there. */

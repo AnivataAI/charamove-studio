@@ -14,13 +14,13 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Button, Field, IconButton, Link, Segments, Select, Track } from '../controls'
 import { copy, language } from '../copy'
 import { menuAt, menuUnder } from '../Menu'
-import { isSame, keptOf, SCENE_FILE, showsWords } from '../scenes/kept'
+import { isSame, keptOf, SCENE_FILE } from '../scenes/kept'
 import { paramName } from '../scenes/params'
 import { READY_SCENES, readyScene, rowFor, SCENE_GROUPS } from '../scenes/ready'
 import { knownParams, paramsOf, troubleOf } from '../scenes/scenes'
 import { words } from './copy'
 import { MOST_CODE } from './document'
-import { isOn, sceneIn, sceneInstead, sceneTo } from './sceneSteps'
+import { isOn, sceneIn, sceneInstead, sceneTo, wordsIn } from './sceneSteps'
 import './scenes.css'
 
 const PICTURES = import.meta.glob<string>('../scenes/ready/*.webp', { eager: true, query: '?url', import: 'default' })
@@ -104,9 +104,7 @@ export function SceneField({ bench, onChoose, onError }: { bench: Bench, onChoos
   const put = (scene: Scene & Pick<KeptScene, 'values'>, group: Group) => {
     const { film } = bench
     if (!film) return
-    // The words are shown once: another way to show them takes the place of the one there.
-    const had = group === 'words' ? film.segments.find(each => each.row === 'front' && each.kind === 'code' && isOn(each, bench.time) && showsWords(film.scenes![each.scene!].code)) : undefined
-    const { id, steps } = had ? { id: had.id, steps: sceneInstead(film, had, scene) } : sceneIn(film, scene, rowFor(group), group === 'words' ? 0 : bench.time, group === 'cut')
+    const { id, steps } = group === 'words' ? wordsIn(film, scene, bench.time) : sceneIn(film, scene, rowFor(group), bench.time, group === 'cut')
     bench.perform(steps, 'scene')
     const put = bench.film!.segments.find(each => each.id === id)
     if (put && !isOn(put, bench.time) && !bench.state.playing) bench.seek(put.start)

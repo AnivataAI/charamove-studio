@@ -12,19 +12,33 @@ const over = value => { const x = Math.min(1, Math.max(0, value)); return 1 + 2.
 
 // Word by word, as large as there is room for, to one side of her and to the other.
 export function draw(f) {
-  const { ctx, width, height, time, params, line, rooms, beat, random } = f
+  const { ctx, width, height, time, params, line, beat, random } = f
   ctx.drawImage(f.behind, 0, 0, width, height)
-  // What is free beside her, nearer than usual or not.
+  // Where she fills a tall frame there is no room but under her face, before her.
+  const full = f.rooms[0].side === 'top' && width < height && f.rooms[0].y > f.rooms[0].height / 2 + 1
+  const rooms = full ? [f.rooms[1]] : f.rooms
+  if (full) ctx.drawImage(f.people, 0, 0, width, height)
+  // What is free beside her, nearer than usual or not; it goes by how large she is seen, not by how she moves.
   const face = f.figure?.face
+  const [one, other] = rooms
+  const middle = other ? (one.x + one.width / 2 + other.x - other.width / 2) / 2 : width / 2
   const free = room => {
-    if (!face || (room.side !== 'left' && room.side !== 'right')) return room
-    const [middle, half] = [face.x + face.width / 2, face.width * 1.05]
+    if (!face || full) return room
+    const half = face.width * 1.05
+    if (room.side === 'top' || room.side === 'bottom') {
+      // Halves of what is to one side of her.
+      if (width < height) return room
+      const her = f.figure.x + f.figure.width / 2
+      const [from, to] = room.x > width / 2 ? [Math.min(width * 0.7, Math.max(room.x - room.width / 2, her + half)), width] : [0, Math.max(width * 0.3, Math.min(room.x + room.width / 2, her - half))]
+      return { ...room, x: (from + to) / 2, width: to - from }
+    }
+    if (!other) return room
     const wide = Math.min(room.width, Math.max(width * 0.16, room.side === 'left' ? middle - half : width - middle - half))
     return { ...room, width: wide, x: room.side === 'left' ? wide / 2 : width - wide / 2 }
   }
   if (line) {
     const come = Math.min(1, line.time / 0.25, Math.max(0, line.end - time) / 0.2)
-    ctx.fillStyle = `rgba(8, 6, 20, ${params.dim * come})`
+    ctx.fillStyle = `rgba(8, 6, 20, ${full ? 0 : params.dim * come})`
     ctx.fillRect(0, 0, width, height)
     // Its words, each from when its first letter is sung to when its last is.
     const words = []
@@ -50,9 +64,9 @@ export function draw(f) {
       ctx.rotate(lean)
       ctx.scale(grown * (1 + 0.03 * beat.pulse), grown * (1 + 0.03 * beat.pulse))
       ctx.translate(-room.x, -room.y)
-      f.write(set, { fill: index % 2 ? params.other : params.colour, alpha: left * (last ? 1 : 0.45) })
+      f.write(set, { ...(full ? { glow: 'rgba(8, 6, 20, 0.8)', spread: 0.25 } : {}), fill: index % 2 ? params.other : params.colour, alpha: left * (last ? 1 : 0.45) })
       ctx.restore()
     })
   }
-  ctx.drawImage(f.people, 0, 0, width, height)
+  if (!full) ctx.drawImage(f.people, 0, 0, width, height)
 }

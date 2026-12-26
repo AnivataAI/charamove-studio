@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { newFilm } from '../animate/document.ts'
 import type { Film } from '../animate/document.ts'
 import { roomsOf } from './sheet.ts'
-import { languageOf, typeset } from './type.js'
+import { languageOf, piecesOf, typeset } from './type.js'
 
 const room = { x: 500, y: 300, width: 800, height: 400, size: 100, align: 'middle', down: false, leading: 1.25, gap: 0, rows: 8 }
 // Square letters, and Latin ones half as wide.
@@ -28,16 +28,24 @@ test('a long one is parted between words, and no row begins with a mark', () => 
   assert.ok(rowsOf(set('夜の窓に星が降るように君の声を探してる', { rows: 1 })).length === 1)
 })
 
+test('little words go with what they follow, others begin anew', () => {
+  assert.deepEqual(piecesOf('夜には星が降るから', 'ja').at(0), '夜には')
+  assert.ok(piecesOf('ひとりぼっちのよるにはほしをかぞえて', 'ja').length > 2)
+  assert.deepEqual(piecesOf('She said "hello to you" #one', 'en').map(piece => piece.trim()), ['She', 'said', '"hello', 'to', 'you"', '#one'])
+})
+
 test('downwards the first column is to the right, and what lies on its side does', () => {
   const { letters, width, height } = set('空ー、\nっ「a」', { down: true })
   assert.ok(letters[0].x > letters[3].x && letters[0].y < letters[1].y && height > 0 && width > 0)
   assert.deepEqual(letters.map(({ text, turned }) => [text, turned]), [['空', false], ['ー', true], ['、', false], ['っ', false], ['「', true], ['a', false], ['」', true]])
+  assert.deepEqual(set('ＬＯＶＥ love', { down: true }).letters.map(({ turned }) => turned), [false, false, false, false, true, true, true, true])
   assert.ok(letters[2].dx > 0.4 && letters[2].dy < -0.4 && letters[3].dx > 0)
 })
 
 test('each letter that is seen has its number, as the times of a line go by', () => {
   assert.deepEqual(set('ab c\nd').letters.map(({ text, index, word }) => [text, index, word]), [['a', 0, 0], ['b', 1, 0], ['c', 2, 1], ['d', 3, 2]])
   assert.deepEqual(set('  \n ').letters, [])
+  assert.deepEqual(set('❤️é👨‍👩‍👧').letters.map(({ text }) => text), ['❤️', 'é', '👨‍👩‍👧'])
 })
 
 test('the rooms are beside her, and all of the frame without her', () => {

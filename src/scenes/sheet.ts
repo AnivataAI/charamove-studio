@@ -4,10 +4,12 @@ import type { Film, Segment } from '../animate/document.ts'
 import type { Levels } from './levels.ts'
 import type { Letter, Room, SaidLine, Sheet } from './sense.js'
 import { endOf } from '../animate/document.ts'
+import { standsMost } from '../animate/cast.ts'
 import { roomBeside } from '../animate/lettering.ts'
 import { pulseOf } from '../animate/pulse.ts'
 import { RATE } from './levels.ts'
 import { BANDS } from './sense.js'
+import { lettersIn } from './type.js'
 
 const tidy = (value: number) => Math.round(value * 10000) / 10000
 
@@ -19,7 +21,7 @@ const SOONER = 0.15
 
 /** The letters of a line, each with when it is said: by how the mouth goes meanwhile, one after another, or where it does not, evenly. */
 function lettersOf(line: Segment, mouth: readonly Segment[]): { letters: Letter[], timed: boolean } {
-  const letters = [...line.text!].filter(letter => letter.trim() !== '')
+  const letters = lettersIn(line.text!).filter(letter => letter.trim() !== '')
   const said = mouth.filter(({ start, who }) => who === line.who && start >= line.start - SOONER && start < endOf(line))
     .flatMap(({ text, start, duration }) => [...text!].map((_, index, all) => [start + duration * index / all.length, start + duration * (index + 1) / all.length]))
   const at = (share: number) => {
@@ -31,10 +33,10 @@ function lettersOf(line: Segment, mouth: readonly Segment[]): { letters: Letter[
   return { letters: letters.map((text, index) => ({ text, start: at(index / letters.length), end: at((index + 1) / letters.length) })), timed: said.length > 0 }
 }
 
-/** Beside whoever stands in `film`, by its middle, or all of the frame where nobody does. */
+/** Beside whoever stands in `film`, where they do the longest, or all of the frame where nobody does. */
 export function roomsOf(film: Pick<Film, 'segments' | 'seconds' | 'stand' | 'frame' | 'figure'>): Room[] {
   const { width, height } = film.frame
-  const free = film.figure ? roomBeside(film, [width, height]) : null
+  const free = film.figure ? roomBeside({ ...film, stand: standsMost(film as Film) }, [width, height]) : null
   return (free ?? [{ x: 0, y: 0, w: width, h: height, side: 'all' }]).map(({ x, y, w, h, side = 'all' }) => ({ x: x + w / 2, y: y + h / 2, width: w, height: h, side }))
 }
 

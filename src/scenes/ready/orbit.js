@@ -19,7 +19,7 @@ export function draw(f) {
   if (!line) return
   const unit = Math.min(width, height)
   const face = figure?.face ?? { x: width * 0.4, y: height * 0.3, width: width * 0.2, height: height * 0.3 }
-  const set = f.type(line, { size: unit * 0.13 * params.size, width: width * 40, height, rows: 1, gap: 0.05 })
+  const set = f.type({ ...line, text: line.text.replace(/\s*\n\s*/g, ' ') }, { size: unit * 0.13 * params.size, width: width * 40, height, rows: 1, gap: 0.05 })
   const across = width * 0.36 * params.wide
   const [x, y] = [face.x + face.width / 2, Math.min(height - set.size * 1.4, face.y + face.height * 1.75)]
   const count = set.letters.length
@@ -27,14 +27,16 @@ export function draw(f) {
   // Where on the line the song is, between one letter and the next.
   const place = index => (set.letters[Math.min(count - 1, Math.max(0, index))].x - set.x)
   const now = place(Math.floor(at - 0.5)) + (place(Math.floor(at - 0.5) + 1) - place(Math.floor(at - 0.5))) * (((at - 0.5) % 1 + 1) % 1)
-  const step = Math.max(1, set.width / (Math.PI * 1.8 * across)) * across
+  // A long line is as much smaller as it takes to go round.
+  const small = Math.min(1, Math.PI * 1.8 * across / set.width)
+  const step = across / small
   const come = ease(line.time / 0.5) * ease((line.end - time) / 0.3)
   const all = set.letters.map(letter => {
     const round = (letter.x - set.x - now) / step + (1 - ease(line.time / 0.9)) * 0.9
     const near = Math.cos(round)
     const side = Math.sin(round) * across
     // Narrower where the ring turns away.
-    return [letter, near, { x: x + side * Math.cos(params.tilt) - letter.x, y: y + near * across * 0.16 + side * Math.sin(params.tilt) - letter.y, turn: params.tilt * 0.6 - Math.sin(round) * 0.12, scale: [(0.78 + 0.3 * near) * Math.max(0.12, Math.abs(near)), 0.78 + 0.3 * near], alpha: come * (0.35 + 0.65 * (near + 1) / 2) }]
+    return [letter, near, { x: x + side * Math.cos(params.tilt) - letter.x, y: y + near * across * 0.16 + side * Math.sin(params.tilt) - letter.y, turn: params.tilt * 0.6 - Math.sin(round) * 0.12, scale: [small * (0.78 + 0.3 * near) * Math.max(0.12, Math.abs(near)), small * (0.78 + 0.3 * near)], alpha: come * (0.35 + 0.65 * (near + 1) / 2) }]
   }).sort((one, other) => one[1] - other[1])
   const put = some => {
     for (const [letter, , how] of some) f.write(letter, { ...how, fill: null, stroke: params.edge, line: 0.2 })

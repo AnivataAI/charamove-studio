@@ -359,7 +359,7 @@ class Scene {
     if (!set) {
       this.ruler ??= new OffscreenCanvas(1, 1).getContext('2d')
       this.ruler.font = face
-      set = typeset(text, { x, y, width: Math.max(1, across), height: Math.max(1, up), size: Math.max(1, size), align, down, leading, gap, rows }, language, letter => this.ruler.measureText(letter).width)
+      set = typeset(text, { x, y, width: Math.max(1, across), height: Math.max(1, up), size: Math.max(1, size), align, down, leading: Math.max(0.8, leading), gap, rows }, language, letter => this.ruler.measureText(letter).width)
       for (const letter of set.letters) letter.font = face
       if (this.types.size >= MOST_SET) this.types.clear()
       this.types.set(key, set)
@@ -373,7 +373,7 @@ class Scene {
   }
 
   /** Draws letters of `f.type` where they are set, or as `how` says. */
-  write(letters, { ctx = this.flat(), x = 0, y = 0, scale = 1, turn = 0, alpha = 1, fill = '#ffffff', stroke = null, line = 0.12 } = {}) {
+  write(letters, { ctx = this.flat(), x = 0, y = 0, scale = 1, turn = 0, alpha = 1, fill = '#ffffff', stroke = null, line = 0.12, glow = null, spread = 0.3 } = {}) {
     for (const letter of Array.isArray(letters) ? letters : letters.letters ?? [letters]) {
       ctx.save()
       ctx.globalAlpha *= Math.min(1, Math.max(0, alpha))
@@ -386,6 +386,12 @@ class Scene {
       ctx.font = letter.font
       ctx.textAlign = 'center'
       ctx.textBaseline = 'alphabetic'
+      if (glow) {
+        ctx.shadowColor = glow
+        // It is in the page's own pixels, whatever is drawn.
+        const { c, d } = ctx.getTransform()
+        ctx.shadowBlur = spread * 100 * Math.hypot(c, d)
+      }
       // A square of these hangs so far under the line it is written on.
       const low = letter.text.charCodeAt(0) < 0x2e80 ? 35 : 38
       if (stroke) {

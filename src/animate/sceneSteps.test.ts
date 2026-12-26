@@ -5,7 +5,7 @@ import { done, touchedBetween } from './commands.ts'
 import { newFilm, readFilm } from './document.ts'
 import type { Film, Scene } from './document.ts'
 import { FilmStore } from './filmStore.ts'
-import { sceneIn, sceneInstead, sceneTo } from './sceneSteps.ts'
+import { sceneIn, sceneInstead, sceneTo, wordsIn } from './sceneSteps.ts'
 
 const scene = (name: string): Scene => ({ name, code: `export function draw() { /* ${name} */ }` })
 const put = (film: Film, name: string, row: 'backdrop' | 'front', time: number, passing = false) => {
@@ -26,6 +26,18 @@ test('a scene stands from where the film is looked at, and what was there makes 
   // Before them all others stay; a transition is about the moment, and within the film.
   assert.deepEqual(seen(put(one.film, 't', 'front', 5, true).film).at(-1), ['front', 'x2', 4.5, 1])
   assert.deepEqual(seen(put(one.film, 't', 'front', 20, true).film).at(-1), ['front', 'x2', 19.5, 0.5])
+})
+
+test('what shows the words is there once', () => {
+  const said = (name: string): Scene => ({ name, code: `export const captions = false\n/* ${name} */ export function draw() {}` })
+  const show = (film: Film, name: string, time: number) => done(film, wordsIn(film, said(name), time).steps, 'hand')
+  const one = show({ ...newFilm('f', ''), seconds: 20 }, 'a', 7)
+  assert.deepEqual(seen(one), [['front', 'x1', 0, 20]])
+  // At the film's very end too.
+  assert.deepEqual(seen(show(one, 'b', 20)), [['front', 'x2', 0, 20]])
+  const short = done(one, [{ do: 'change', id: one.segments[0].id, set: { start: 4, duration: 6 } }], 'hand')
+  assert.deepEqual(seen(show(short, 'b', 15)).at(-1), ['front', 'x2', 10, 10])
+  assert.deepEqual(seen(show(short, 'b', 1)).at(-1), ['front', 'x2', 0, 4])
 })
 
 test('another in its place knows nothing of what was set, and one goes before them and back', () => {

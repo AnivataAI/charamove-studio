@@ -3,16 +3,22 @@
 
 /** What no row begins with, and what none ends with. */
 const FOLLOWS = /^[\s\p{Pe}\p{Pf}\p{Po}ーぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮ々～〜!?…]/u
-const OPENS = /[\p{Ps}\p{Pi}¿¡]$/u
+const OPENS = /([\p{Ps}\p{Pi}¿¡]|(^|\s)["'#@&*]+)$/u
+/** Little words of two letters that go with the one before them; any of one letter does. */
+const LITTLE = /^(から|まで|ので|のに|です|ます|ない|たい|って|だけ|ほど|より|でも|では|には|とは|へは|なら|たら|ても|とか|しか|など|れる|せる|てる|でる|たり|ながら|かな|よね|まま)$/u
 /** Written downwards these lie on their side; these are moved within their square; and these are small in it. */
 const TURNED = /^[ー～〜…‥—–\-_=:;：；｜|~→←\p{Ps}\p{Pe}]$/u
 const STOPS = /^[、。，．]$/u
 const SMALL = /^[ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮ]$/u
-const PLAIN = /^[\p{Script=Latin}\p{Nd}'’.,&%+]$/u
+const PLAIN = /^(?![\uff00-\uffef])[!-~\p{Script=Latin}\p{Nd}’“”]\p{M}*$/u
 /** The most rows a line is set on. */
 const MOST_ROWS = 8
 
 export const languageOf = (text, ja) => (/[\p{sc=Hiragana}\p{sc=Katakana}]/u.test(text) ? 'ja' : /\p{sc=Han}/u.test(text) ? (ja ? 'ja' : 'zh') : 'en')
+
+/** The letters of `text`, each with the marks that belong to it. */
+const letterCutter = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+export const lettersIn = text => Array.from(letterCutter.segment(text), ({ segment }) => segment)
 
 const cutters = new Map()
 /** `text` in the pieces that a row is not parted within: words, with the marks and the little words that follow them. */
@@ -22,7 +28,7 @@ export function piecesOf(text, language) {
   const found = []
   for (const { segment } of cutter.segment(text)) {
     const last = found.at(-1)
-    if (last !== undefined && (FOLLOWS.test(segment) || OPENS.test(last) || (language === 'ja' && /^\p{sc=Hiragana}{1,2}$/u.test(segment)))) found[found.length - 1] = last + segment
+    if (last !== undefined && ((FOLLOWS.test(segment) && !(/^["'#@&*]/.test(segment) && /\s$/.test(last))) || OPENS.test(last) || (language === 'ja' && (/^\p{sc=Hiragana}$/u.test(segment) || LITTLE.test(segment))))) found[found.length - 1] = last + segment
     else found.push(segment)
   }
   return found
@@ -61,7 +67,7 @@ export function typeset(text, { x, y, width, height, size, align, down, leading,
   if (lines.length === 0) return { letters: [], rows: 0, size: 0, x, y, width: 0, height: 0 }
   let word = 0
   const set = lines.map(line => piecesOf(line, language).map(piece => {
-    const own = [...piece]
+    const own = lettersIn(piece)
     const alone = own.filter(letter => PLAIN.test(letter)).length === 1
     const letters = own.map(letter => ({ text: letter, far: far(letter, alone), word, turned: down && (TURNED.test(letter) || (PLAIN.test(letter) && !alone)) }))
     word += 1

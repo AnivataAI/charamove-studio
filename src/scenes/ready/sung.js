@@ -15,7 +15,10 @@ export function draw(f) {
   const { ctx, width, height, time, params, line } = f
   if (!line) return
   const unit = Math.min(width, height)
-  const set = f.type(line, { y: height * params.high, height: height * 0.24, size: unit * 0.1 * params.size, rows: 2, gap: 0.04 })
+  const how = { height: height * 0.24, size: unit * 0.1 * params.size, rows: 2, gap: 0.04 }
+  // All of it stays in the picture, with what stands under it.
+  const low = height * 0.97 - (line.under ? unit * 0.066 : 0)
+  const set = f.type(line, { ...how, y: Math.min(height * params.high, low - f.type(line, how).height / 2) })
   const gone = 1 - ease((time - line.end + 0.2) / 0.2)
   const put = (letters, more) => { for (const letter of letters) {
     const here = ease((line.time - letter.index * 0.02) / 0.3)
