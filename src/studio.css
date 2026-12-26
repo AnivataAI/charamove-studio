@@ -156,7 +156,11 @@ input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; marg
 .field > .title .link { color: var(--change); }
 .field.inline { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 12px; min-height: 32px; }
 .field.inline > .title { flex: 1 0 auto; justify-content: flex-start; }
-.field.inline > :is(.select, .input) { flex: 0 1 168px; width: 168px; min-width: 0; }
+.field.inline > :is(.select, .input, .place) { flex: 0 1 168px; width: 168px; min-width: 0; }
+/* On which side is under of what: its name stays by the first. */
+.field.inline:has(> .place) { align-items: flex-start; }
+.field.inline:has(> .place) > .title { min-height: 32px; }
+.place { display: flex; flex-direction: column; gap: 6px; }
 .lines { display: flex; flex-direction: column; gap: 8px; }
 .note.with-button { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 6px 6px 12px; }
 
