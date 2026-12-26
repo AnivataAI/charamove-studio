@@ -506,3 +506,27 @@ test('a project is told with the rev it had, whatever is done while it is listen
   const told = await did('get_project', { sounds: true })
   assert.deepEqual([told.rev, told.segments.length, bench.film!.segments.length], [rev, 0, 1])
 })
+
+test('a character of LivLiv’s goes in a film, and is told of with its terms and what it cannot do', async () => {
+  const { bench, host, did, failed } = await studio([['R', 'wave']])
+  const [hash, about] = ['b'.repeat(64), { name: 'Liv', author: { name: 'Someone' }, license: { id: 'CC-BY-4.0' }, watermark: { kind: 'livliv' as const, center: false } }]
+  const key = `livliv:${hash}`
+  Object.assign(host, { characters: async () => [{ hash, about }] })
+  await bench.listCharacters()
+  // Read and drawn only where there is a page.
+  Object.assign(bench, {
+    characterCan: async () => ({ whole: false, faces: ['smile'] }), takeCharacter: async () => ({ hash, about }),
+    readyCharacter: async () => ({ figure: { key, package: hash, name: 'Liv', kind: 'livliv' }, canvas: { width: 10, height: 10 }, stand: { x: 0.5, y: 1, size: 1 } }),
+  })
+  assert.ok((await did('get_project')).figures.some((figure: { key: string, livliv?: boolean }) => figure.key === key && figure.livliv))
+  const can = await did('get_figure', { figure: key })
+  assert.deepEqual([can.source_license, can.source_author, can.faces_drawn, 'light' in can.kinds, can.gestures.R], [about.license, about.author, ['smile'], false, []])
+  assert.equal((await did('manage_figure', { action: 'bring_in', path: '/a/b.livliv', label: 'x' })).key, key)
+  assert.equal((await did('open_project', { new: 'Song', figure: key })).project.figure.key, key)
+  assert.deepEqual([bench.film!.figure!.kind, bench.film!.version], ['livliv', 7])
+  assert.equal((await failed('open_project', { new: 'Idle', figure: key, action: 'idle' })).code, 'cannot_do')
+  for (const [tool, args] of [['open_figure', { figure: key }], ['manage_figure', { action: 'rename', figure: key, name: 'x', label: 'x' }], ['look_figure', { figure: key }]] as const) assert.match((await failed(tool, args)).how, /only be put in a film/)
+  bench.put({ her: { package: hash, gestures: { L: [], R: [] }, lit: false, run: { size: { width: 10, height: 10 }, face: null, leans: {} }, make: async () => { throw new Error('no page') }, leave: () => {} } as never, loading: false })
+  const { rev } = await did('get_project')
+  for (const segment of [{ row: 'her', part: 'light', kind: 'wind', start: 1, duration: 1 }, { row: 'her', part: 'gesture', kind: 'wave', side: 'R', start: 1, duration: 2 }]) assert.match((await failed('edit_timeline', { base_rev: rev, label: 'x', steps: [{ do: 'add', segment }] })).how, /neither light nor wind/)
+})

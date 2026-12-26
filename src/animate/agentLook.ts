@@ -16,7 +16,7 @@ import { framesOf } from './exportFrames.ts'
 import { lineAt } from './lines.ts'
 import { loops } from './loop.ts'
 import { endOf } from './document.ts'
-import { FigureRun } from './figureRun.ts'
+import type { Run } from './figureRun.ts'
 import { momentOf } from './sample.ts'
 import { loudness } from './waveform.ts'
 
@@ -72,7 +72,7 @@ export function toldOf(film: Film, sounds: Sounds, time: number): Told {
 }
 
 /** What of the frame is seen, in its pixels. */
-function regionOf(film: Film, view: View, run: FigureRun | null): { x: number, y: number, width: number, height: number } {
+function regionOf(film: Film, view: View, run: Run | null): { x: number, y: number, width: number, height: number } {
   const { frame } = film
   const all = { x: 0, y: 0, width: frame.width, height: frame.height }
   if (view === 'whole' || !run) return all
@@ -104,7 +104,7 @@ export function acrossOf(count: number, aspect: number): number {
 }
 
 export class Looker {
-  private run: { package: string, run: FigureRun } | null = null
+  private run: { package: string, run: Run } | null = null
   private leaving: ReturnType<typeof setTimeout> | null = null
   private last: Promise<unknown> = Promise.resolve()
 
@@ -256,7 +256,7 @@ export class Looker {
   }
 
   /** The film that is open, and a figure of its own to move through it. */
-  private async ready(bench: Bench): Promise<{ film: Film, run: FigureRun | null }> {
+  private async ready(bench: Bench): Promise<{ film: Film, run: Run | null }> {
     if (this.leaving !== null) clearTimeout(this.leaving)
     await Promise.all([bench.loaded(), bench.loadMedia()])
     const { film } = bench
@@ -265,7 +265,7 @@ export class Looker {
     if (film.figure && !her) throw new Error('figure-not-ready')
     if (this.run?.package !== her?.package) {
       this.drop()
-      if (her) this.run = { package: her.package, run: await FigureRun.make(her.manifest, her.atlasUrl) }
+      if (her) this.run = { package: her.package, run: await her.make() }
     }
     return { film, run: this.run?.run ?? null }
   }

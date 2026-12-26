@@ -9,14 +9,16 @@ import { MOUTH_SHAPES } from './mouthShapes.ts'
 import { beatsIn } from './pulse.ts'
 
 export const FORMAT = 'myriad-animation'
-/** The newest there is. A film is of the first until there is something in it that the first does not know: captions, then shots, then videos, then lines of dialogue, then lettering. */
-export const VERSION = 6
+/** The newest there is. A film is of the first until there is something in it that the first does not know: captions, then shots, then videos, then lines of dialogue, then lettering, then a LivLiv character. */
+export const VERSION = 7
 const FIRST = 1
 const KNOWN_SINCE: Partial<Record<Row, number>> = { caption: 2, camera: 3 }
 /** The version that knows of lines of dialogue. */
 export const LINES_SINCE = 5
 /** And that of captions as lettering. */
 export const LETTERING_SINCE = 6
+/** And that of LivLiv's characters. */
+export const LIVLIV_SINCE = 7
 /** The version that knows what is on `row`. */
 export const versionFor = ({ row, kind }: { row: Row, kind?: string }): number => (kind === 'video' ? 4 : KNOWN_SINCE[row] ?? FIRST)
 
@@ -216,8 +218,8 @@ export interface Film {
   frame: { width: number, height: number, fps: number, background: string }
   /** Decides her blinks and how she sways. */
   seed: number
-  /** The figure, as she was then: `package` is that version of her. */
-  figure: { key: string, package: string, name: string } | null
+  /** The figure, as she was then: `package` is that version of her. A LivLiv character's (../livliv/) is its file's SHA-256. */
+  figure: { key: string, package: string, name: string, kind?: 'livliv' } | null
   /** Where she stands: her canvas's middle across and bottom down the frame, 0 to 1, and its height by the frame's. */
   stand: { x: number, y: number, size: number }
   media: Record<string, Media>
@@ -363,13 +365,20 @@ export function wrongWith(segment: Segment, film: Pick<Film, 'media' | 'seconds'
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
+function figureIn(value: unknown, action: boolean): Film['figure'] {
+  if (!isObject(value) || !['key', 'package', 'name'].every(name => typeof value[name] === 'string')) return null
+  // An action is of a figure of ours.
+  if (value.kind !== undefined && !(value.kind === 'livliv' && /^[0-9a-f]{64}$/.test(String(value.package)) && !action)) return null
+  return value as Film['figure']
+}
+
 /** A film read back. What is not sound in it is left out and counted; null when it is no film at all. */
 export function readFilm(value: unknown): { film: Film, lost: number } | null {
   if (!isObject(value) || value.format !== FORMAT || typeof value.id !== 'string' || !Array.isArray(value.segments)) return null
   const plain = newFilm(value.id, typeof value.name === 'string' ? value.name : '')
   const frame = isObject(value.frame) ? value.frame : {}
   const stand = isObject(value.stand) ? value.stand : {}
-  const figure = isObject(value.figure) && ['key', 'package', 'name'].every(name => typeof (value.figure as Record<string, unknown>)[name] === 'string') ? value.figure as Film['figure'] : null
+  const figure = figureIn(value.figure, isObject(value.action))
   const media = Object.fromEntries(Object.entries(isObject(value.media) ? value.media : {}).filter(([, each]) => isObject(each) && /^[0-9a-f]{64}$/.test(String(each.hash)) && /^[a-z0-9]{1,5}$/.test(String(each.ext)) && (['sound', 'picture'].includes(String(each.kind)) || (each.kind === 'video' && isNumber(each.seconds) && each.seconds > 0 && isNumber(each.bytes))))
     .map(([id, each]) => { const { beats, ...rest } = each as unknown as Media; const read = beatsIn(beats); return [id, read === undefined ? rest : { ...rest, beats: read }] })) as Film['media']
   const film: Film = {
@@ -423,7 +432,7 @@ const actionOf = (value: unknown): Action | undefined => (isObject(value) ? { cl
 
 /** `film`, which is changed, with a look for the captions there are, and of the version that knows what is in it. */
 export function withLook(film: Film, look?: Captions): Film {
-  film.version = film.segments.reduce((most, segment) => Math.max(most, versionFor(segment)), Math.max(film.version, film.action?.lines ? LINES_SINCE : FIRST, film.lettering ? LETTERING_SINCE : FIRST))
+  film.version = film.segments.reduce((most, segment) => Math.max(most, versionFor(segment)), Math.max(film.version, film.action?.lines ? LINES_SINCE : FIRST, film.lettering ? LETTERING_SINCE : FIRST, film.figure?.kind === 'livliv' ? LIVLIV_SINCE : FIRST))
   if (!film.segments.some(({ row }) => row === 'caption')) return film
   const { out: _, ...captions } = film.captions ?? look ?? usualCaptions(film.frame)
   return Object.assign(film, { captions })

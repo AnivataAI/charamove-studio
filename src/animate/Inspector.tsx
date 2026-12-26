@@ -142,10 +142,13 @@ function Moves({ bench, state, film, act, onChoose }: { bench: Bench, state: Ben
   const [part, setPart] = useState<Part>('head')
   const gestures = state.her?.gestures
   const drawn = !gestures || gestures.L.length + gestures.R.length > 0
-  const parts = PARTS.filter(each => each !== 'gesture' || drawn)
+  /** On one of LivLiv's neither falls light, nor are hands drawn for it: they are seen, and said not to be for it. */
+  const lit = state.her?.lit ?? true
+  const parts = PARTS.filter(each => each !== 'gesture' || drawn || !lit)
+  const cannot = (part: Part) => !lit && (part === 'gesture' || part === 'light')
   // The wind does not come round again: a loop has none.
   const kinds = (KINDS[part] as readonly string[]).filter(kind => !(kind === 'wind' && loops(film))).filter(kind => part !== 'gesture' || !gestures || gestures.L.includes(kind as never) || gestures.R.includes(kind as never))
-  useEffect(() => { if (!drawn) setPart(part => (part === 'gesture' ? 'head' : part)) }, [drawn])
+  useEffect(() => { setPart(part => ((part === 'gesture' && !drawn) || (part === 'light' && !lit) ? 'head' : part)) }, [drawn, lit])
   /** In dialogue, there is nothing to do before there is a line. */
   const none = film.action?.lines !== undefined && !lineAt(film, 0)
   const add = (kind: string) => {
@@ -162,12 +165,13 @@ function Moves({ bench, state, film, act, onChoose }: { bench: Bench, state: Ben
     <Field name={words.addHere} aside={words.addHow}>
       <div className="part-tabs" role="toolbar" aria-label={words.addHere}>
         {parts.map(each => (
-          <button key={each} type="button" className="look" aria-pressed={each === part} onClick={() => setPart(each)}>
+          <button key={each} type="button" className="look" aria-pressed={each === part} disabled={cannot(each)} onClick={() => setPart(each)}>
             <Icon name={PART_ICONS[each]} size={18} /><em>{words.rows[each]}</em>
           </button>
         ))}
       </div>
       <Kinds part={part} kinds={kinds} disabled={!film.figure || none} onPick={add} />
+      {!lit && <p className="hint">{words.characterCannot}</p>}
     </Field>
   )
 }
@@ -212,6 +216,7 @@ function Chosen({ bench, state, film, segment, act, onChoose, onError }: { bench
     far = moves && part !== 'gesture' && part !== 'light' && <Slider name={words.amount} value={percent(segment.amount)} min={0} max={100} onChange={value => set({ amount: value / 100 }, 'amount')} />
     body = (
       <>
+        {state.her?.lit === false && (part === 'gesture' || part === 'light') && <p className="hint">{words.characterCannot}</p>}
         {part === 'gesture' && gestures && <Segments name={words.side} value={segment.side ?? 'both'} choices={(['L', 'R', 'both'] as const).map(side => ({ value: side, name: words.sides[side], disabled: !canGesture(gestures, kind as never, side) }))} onPick={side => set({ side }, 'side')} />}
         {swings(kind) && <Slider name={words.times} value={segment.repeat ?? 1} min={1} max={12} onChange={repeat => set({ repeat }, 'repeat')} />}
         {/* A drawn arm is raised in the player's own time (ARM_TIME). */}

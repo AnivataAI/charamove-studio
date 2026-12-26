@@ -6,6 +6,7 @@
 import type { Anime25DPose, FigureLight, ResolvedFigureLight } from '@myriad-you/figure-player'
 import type { Playback } from '../edits.ts'
 import type { Leans } from './camera.ts'
+import type { Shown } from './compose.ts'
 import type { Film } from './document.ts'
 import { FigurePlayer } from '@myriad-you/figure-player'
 import { LEANS } from './camera.ts'
@@ -41,7 +42,27 @@ export const asked = (light: Readonly<ResolvedFigureLight>): FigureLight => ({
 
 const stepAt = (time: number) => Math.max(0, stepOf(time))
 
-export class FigureRun {
+/** One moved through a film, by whichever player draws it: FigureRun here, or LivLivRun (../livliv/run.ts). */
+export interface Run extends Shown {
+  readonly leans: Leans
+  /** The time she stands at; null when nowhere. */
+  readonly time: number | null
+  /** Her controls as she stands. */
+  readonly driver: Readonly<Record<string, unknown>>
+  /** Draws her `height` pixels high from here on. */
+  fit(height: number): void
+  /** Has ready what the film's lights need. */
+  shade(film: Film): Promise<void>
+  /** The film as it is now. */
+  setFilm(film: Film): void
+  /** Draws `time` if its frame is kept, as it is or nearly so. */
+  show(time: number): 'there' | 'near' | null
+  /** Goes toward `time` for at most `budget` ms, and tells whether she is there, drawn. */
+  go(time: number, budget: number): boolean
+  dispose(): void
+}
+
+export class FigureRun implements Run {
   readonly canvas: HTMLCanvasElement
   private readonly player: FigurePlayer
   private film: Film | null = null

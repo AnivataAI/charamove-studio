@@ -286,6 +286,18 @@ export interface Moment {
   mouth: Mouth | null
 }
 
+/** How much there is of each face at `time`, `whole` when it has fully come: for one whose faces are pictures. As one comes the one before it goes. */
+export function facesAt(film: Film, time: number, whole: (segment: Segment) => number): ReadonlyMap<string, number> {
+  const faces = new Map<string, number>()
+  const now = time + LEADS.face
+  for (const { segment, share } of active(lanesOf(film).parts.face, now)) {
+    const mine = segment.amount > 0 ? share : 0
+    for (const [kind, had] of faces) faces.set(kind, had * (1 - mine))
+    faces.set(segment.kind, Math.max(faces.get(segment.kind) ?? 0, mine * whole(segment)))
+  }
+  return faces
+}
+
 const NONE: Segment[] = []
 const NOTHING: Lanes = { parts: { head: [], body: [], face: [], gaze: [], light: [] }, hands: { L: [], R: [] }, winds: [], blinks: [], mouth: [] }
 

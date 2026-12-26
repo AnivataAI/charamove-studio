@@ -3,6 +3,7 @@
 // atlas.png) and the pictures under its images/, read only. Saving needs the edit program, which
 // only the desktop shell runs.
 
+import type { Character } from './livliv/about'
 import type { AgentAnswer, AgentsPresent, Figure, ImageChosen, MediaKept, SiteShown, StudioHost, Voice } from './host'
 
 /** Whether the page was told to connect: to a stand-in that has the first package on it. */
@@ -24,8 +25,9 @@ const made = new Map<string, Blob>()
 const told = new Map<string, Partial<Figure>>()
 
 /** Films and what was taken in for them, for as long as the page is open. */
-const films = new Map<string, { film: { id: string, name: string, action?: { lines?: unknown } }, changed: number }>()
+const films = new Map<string, { film: { id: string, name: string, figure?: { package: string } | null, action?: { lines?: unknown } }, changed: number }>()
 const media = new Map<string, ArrayBuffer>()
+const characters = new Map<string, Character>()
 const asked = new Map<number, (answer: AgentAnswer) => void>()
 const gone = new Set<string>()
 let agents: AgentsPresent = { clients: [], cut: false }
@@ -132,6 +134,14 @@ export const devHost: StudioHost = {
     const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d')!
     context.drawImage(bitmap, 0, 0)
     return { width: bitmap.width, height: bitmap.height, pixels: context.getImageData(0, 0, bitmap.width, bitmap.height).data }
+  },
+  characters: async () => [...characters.values()],
+  importCharacter: async path => (await devHost.importMedia(path)).hash,
+  characterBytes: async hash => media.get(hash)!.slice(0),
+  keepCharacter: async character => { characters.set(character.hash, character) },
+  removeCharacter: async hash => {
+    if ([...films.values()].some(({ film }) => film.figure?.package === hash)) throw new Error('livliv-used')
+    characters.delete(hash)
   },
   films: async () => [...films.values()].map(({ film, changed }) => ({ id: film.id, name: film.name, changed, action: film.action !== undefined, lines: film.action?.lines !== undefined })).sort((a, b) => b.changed - a.changed),
   readFilm: async id => JSON.parse(JSON.stringify(films.get(id)?.film)),

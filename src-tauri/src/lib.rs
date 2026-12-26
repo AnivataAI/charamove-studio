@@ -3,6 +3,7 @@
 
 mod animations;
 mod bridge;
+mod characters;
 mod library;
 mod mcp;
 mod moved;
@@ -16,6 +17,7 @@ use std::sync::Arc;
 
 use animations::{Animations, FilmKept, MediaKept};
 use bridge::{Bridge, Present, Tell};
+use characters::Characters;
 use library::{Figure, KeptImage, LayerPut, LayerTaken, Library, Redrawn, Saved, Taken, Tried};
 use myriad_figure_edit::EditRecord;
 use painter::{Chosen, Painter};
@@ -28,6 +30,7 @@ type Shared<'a> = tauri::State<'a, Arc<Library>>;
 type SharedSite<'a> = tauri::State<'a, Arc<Site>>;
 type SharedPainter<'a> = tauri::State<'a, Arc<Painter>>;
 type SharedFilms<'a> = tauri::State<'a, Arc<Animations>>;
+type SharedCharacters<'a> = tauri::State<'a, Arc<Characters>>;
 type SharedBridge<'a> = tauri::State<'a, Arc<Bridge>>;
 
 /// Runs `work` off the async workers: every command touches the disk, and reading, encoding and
@@ -376,6 +379,37 @@ async fn with_films<T: Send + 'static>(films: &Arc<Animations>, work: impl FnOnc
     tauri::async_runtime::spawn_blocking(move || work(&films)).await.map_err(|error| error.to_string())?
 }
 
+/// `blocking`, with LivLiv's characters.
+async fn with_characters<T: Send + 'static>(characters: &Arc<Characters>, work: impl FnOnce(&Characters) -> Result<T, String> + Send + 'static) -> Result<T, String> {
+    let characters = Arc::clone(characters);
+    tauri::async_runtime::spawn_blocking(move || work(&characters)).await.map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn characters(characters: SharedCharacters<'_>) -> Result<Vec<Value>, String> {
+    with_characters(characters.inner(), |characters| characters.all()).await
+}
+
+#[tauri::command]
+async fn import_character(characters: SharedCharacters<'_>, path: PathBuf) -> Result<String, String> {
+    with_characters(characters.inner(), move |characters| characters.import(&path)).await
+}
+
+#[tauri::command]
+async fn character_bytes(characters: SharedCharacters<'_>, hash: String) -> Result<Response, String> {
+    Ok(Response::new(with_characters(characters.inner(), move |characters| characters.bytes(&hash)).await?))
+}
+
+#[tauri::command]
+async fn keep_character(characters: SharedCharacters<'_>, character: Value) -> Result<(), String> {
+    with_characters(characters.inner(), move |characters| characters.keep(&character)).await
+}
+
+#[tauri::command]
+async fn remove_character(characters: SharedCharacters<'_>, hash: String) -> Result<(), String> {
+    with_characters(characters.inner(), move |characters| characters.remove(&hash)).await
+}
+
 /// Keeps a package of the site's here for good, for a film with her as she is now.
 #[tauri::command]
 async fn keep_package(library: Shared<'_>, id: String) -> Result<(), String> {
@@ -517,6 +551,7 @@ pub fn run() {
         .setup(|app| {
             let data = app.path().app_data_dir()?;
             app.manage(Arc::new(Animations::open(data.join("library"))?));
+            app.manage(Arc::new(Characters::open(data.join("library"))?));
             let handle = app.handle().clone();
             let bridge = Arc::new(Bridge::new(
                 data.join("ai-off"),
@@ -583,6 +618,11 @@ pub fn run() {
             export_frames,
             export_engine_bundle,
             keep_package,
+            characters,
+            import_character,
+            character_bytes,
+            keep_character,
+            remove_character,
             films,
             read_film,
             write_film,

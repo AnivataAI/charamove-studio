@@ -486,7 +486,7 @@ impl Library {
 
         let mut named = others;
         named.extend(kept.iter().cloned());
-        for file in self.film_files()? {
+        for file in film_files(&self.root)? {
             named.extend(read_if_there(&file)?.iter().flat_map(|film| hashes(film)));
         }
         for id in named.clone() {
@@ -544,16 +544,6 @@ impl Library {
             }
         }
         Ok(None)
-    }
-
-    /// Every film as it is and as it was (animations.rs).
-    fn film_files(&self) -> Result<Vec<PathBuf>, String> {
-        let mut files = Vec::new();
-        for film in entries(&self.root.join("animations"))? {
-            files.push(film.join("animation.json"));
-            files.extend(entries(&film.join("history"))?);
-        }
-        Ok(files)
     }
 
     fn change(&self, key: &str, how: impl FnOnce(&mut Figure)) -> Result<(), String> {
@@ -1004,7 +994,17 @@ fn entries(folder: &Path) -> Result<Vec<PathBuf>, String> {
     }
 }
 
-fn read_if_there(file: &Path) -> Result<Option<Vec<u8>>, String> {
+/// Every film as it is and as it was (animations.rs), in the library at `root`.
+pub(crate) fn film_files(root: &Path) -> Result<Vec<PathBuf>, String> {
+    let mut files = Vec::new();
+    for film in entries(&root.join("animations"))? {
+        files.push(film.join("animation.json"));
+        files.extend(entries(&film.join("history"))?);
+    }
+    Ok(files)
+}
+
+pub(crate) fn read_if_there(file: &Path) -> Result<Option<Vec<u8>>, String> {
     match fs::read(file) {
         Ok(bytes) => Ok(Some(bytes)),
         Err(error) if matches!(error.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory) => Ok(None),
@@ -1018,7 +1018,7 @@ fn edit_base(manifest: &[u8]) -> Result<Option<String>, serde_json::Error> {
 }
 
 /// The packages and images a file names: every SHA-256 written in it.
-fn hashes(bytes: &[u8]) -> impl Iterator<Item = String> + '_ {
+pub(crate) fn hashes(bytes: &[u8]) -> impl Iterator<Item = String> + '_ {
     bytes.split(|byte| !byte.is_ascii_hexdigit()).filter(|word| word.len() == 64).filter_map(|word| String::from_utf8(word.to_vec()).ok())
 }
 

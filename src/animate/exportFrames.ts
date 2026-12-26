@@ -4,7 +4,7 @@
 
 import type { StudioHost } from '../host.ts'
 import type { Film } from './document.ts'
-import type { FigureRun } from './figureRun.ts'
+import type { Run } from './figureRun.ts'
 import { breathe } from '../breathe.ts'
 import { compose } from './compose.ts'
 import { ExportFailed } from './exportFilm.ts'
@@ -28,7 +28,7 @@ export async function exportFrames({ host, films, run, dir, name, beside, signal
   /** The actions, all with the frame of the first. */
   films: readonly Film[]
   /** Hers alone while it goes on. */
-  run: FigureRun
+  run: Run
   dir: string
   name: string
   beside?: Beside

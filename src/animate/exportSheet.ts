@@ -5,7 +5,7 @@
 import type { StudioHost } from '../host.ts'
 import type { Film } from './document.ts'
 import type { Beside } from './exportFrames.ts'
-import type { FigureRun } from './figureRun.ts'
+import type { Run } from './figureRun.ts'
 import type { Box, Sheet, Size } from './sheet.ts'
 import { breathe } from '../breathe.ts'
 import { compose } from './compose.ts'
@@ -27,7 +27,7 @@ export async function exportSheet({ host, films, run, dir, name, beside, signal,
   /** The actions, all with the frame's size and her place of the first. */
   films: readonly Film[]
   /** Hers alone while it goes on. */
-  run: FigureRun
+  run: Run
   dir: string
   name: string
   beside?: Beside

@@ -3,7 +3,7 @@
 
 import type { StudioHost } from '../host.ts'
 import type { Film } from './document.ts'
-import type { FigureRun } from './figureRun.ts'
+import type { Run } from './figureRun.ts'
 import type { Backdrops } from './backdrops.ts'
 import type { Sounds } from './sounds.ts'
 import type { Written } from './written.ts'
@@ -26,7 +26,7 @@ export async function exportFilm({ host, film, as, run, backdrops, sounds, dir, 
   film: Film
   as: Written
   /** Hers alone while it goes on; null for a film without a figure. */
-  run: FigureRun | null
+  run: Run | null
   /** Its alone too. */
   backdrops: Backdrops
   sounds: Sounds
