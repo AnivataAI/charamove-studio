@@ -20,8 +20,8 @@ export interface ExportTarget {
   atlasUrl: string
 }
 
-/** What is written of it: the package; a game engine bundle, with recorded frames when `frames` says which; or one see-through picture of her as she is held. */
-export type Wanted = { what: 'package' } | { what: 'engine', zip: boolean, frames: FrameChoice | null } | { what: 'picture', held: Held }
+/** What is written of it: the package, as one .chara file or a folder; a game engine bundle, with recorded frames when `frames` says which; or one see-through picture of her as she is held. */
+export type Wanted = { what: 'package', folder: boolean } | { what: 'engine', zip: boolean, frames: FrameChoice | null } | { what: 'picture', held: Held }
 
 export type Doing = 'packing' | 'drawing' | { recorded: number }
 
@@ -34,7 +34,7 @@ export async function writeOut(host: StudioHost, target: ExportTarget, name: str
   const refuseGone = () => { if (gone()) throw new Error(CANCELLED) }
   if (wanted.what === 'package') {
     onDoing('packing')
-    return host.exportPackage(target.id, dir, name)
+    return host.exportPackage(target.id, dir, name, wanted.folder)
   }
   if (wanted.what === 'picture') {
     onDoing('drawing')

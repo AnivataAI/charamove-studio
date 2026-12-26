@@ -1,0 +1,53 @@
+// Where the cut under a transition is, and when each of its sides is looked at.
+
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { Film, Segment } from './document.ts'
+import { usesOf } from '../scenes/uses.ts'
+import { done } from './commands.ts'
+import { newFilm, readFilm } from './document.ts'
+import { sceneIn } from './sceneSteps.ts'
+import { alsoAt, cutNear, cutOf, cutUnder, frontAt, seenAt, sidesOf } from './sides.ts'
+
+const plain = { ...newFilm('f', ''), seconds: 20 } as Film
+const code = (uses: string) => `export const uses = ${uses}\nexport function draw() {}`
+
+test('what a scene works on is read from its one line', () => {
+  assert.deepEqual(usesOf(code("['after', 'before']")), ['before', 'after'])
+  assert.deepEqual(usesOf(code("'picture'")), ['picture'])
+  assert.deepEqual(usesOf(code("[\n  'behind', // so\n  \"people\",\n]")), ['behind', 'people'])
+  for (const none of ['export function draw() {}', "// export const uses = ['picture']", code('[]'), "const uses = ['picture']"]) assert.deepEqual(usesOf(none), [])
+})
+
+test('a transition put in goes over the cut near by, and each side is looked at next to it', () => {
+  const backdrop = (film: Film, name: string, at: number) => done(film, sceneIn(film, { name, code: 'export function draw() {}' }, 'backdrop', at).steps, 'hand')
+  const two = backdrop(backdrop(plain, 'one', 0), 'two', 8)
+  assert.deepEqual([cutNear(two, 7, 1.5), cutNear(two, 5, 1.5), cutNear(two, 0.2, 1.5)], [8, null, null])
+  const over = sceneIn(two, { name: 'over', code: code("['before', 'after']") }, 'front', 7, true)
+  const film = done(two, over.steps, 'hand')
+  const segment = film.segments.find(({ id }) => id === over.id)!
+  assert.deepEqual([segment.start, segment.duration, cutOf(film, segment)], [7.5, 1, 8])
+  assert.deepEqual(sidesOf(film, segment, 7.7), { before: 7.7, after: 8 })
+  assert.deepEqual(sidesOf(film, segment, 8.2), { before: 7.999, after: 8.2 })
+  assert.deepEqual([alsoAt(film, 7.7), alsoAt(film, 8.2), alsoAt(film, 9)], [[8], [7.999], []])
+  // A look that was on before it lies over it all the same.
+  const look = sceneIn(film, { name: 'look', code: code("['picture']") }, 'front', 0)
+  assert.deepEqual(frontAt(done(film, look.steps, 'hand'), 7.7).map(({ id }) => id), [over.id, look.id])
+  // With nothing under it, its middle.
+  const alone = done(plain, sceneIn(plain, { name: 'x', code: code("['before']") }, 'front', 5, true).steps, 'hand')
+  assert.deepEqual([cutUnder(alone, alone.segments[0]), cutOf(alone, alone.segments[0])], [null, 5])
+  // One film has such a scene, and one does not: only the first is new.
+  assert.deepEqual([film.version, two.version, readFilm(structuredClone(film))!.film.version], [16, 15, 16])
+})
+
+test('a segment is seen at its end while a side of a cut shows it', () => {
+  const one = { start: 2, duration: 3 } as Segment
+  assert.deepEqual([seenAt(one, 3, []), seenAt(one, 6, []), seenAt(one, 6, [4.999]), seenAt(one, 1, [2])], [3, null, 4.999, 2])
+})
+
+test('where one backdrop ends and the next begins is one cut, with the next on after it', () => {
+  // 0.111 + 0.7 is a hair less than 0.811.
+  const film = { ...plain, segments: [{ row: 'backdrop', start: 0.111, duration: 0.7 }, { row: 'backdrop', start: 0.811, duration: 5 }] } as unknown as Film
+  assert.ok(0.111 + 0.7 < 0.811)
+  assert.equal(cutOf(film, { row: 'front', start: 0.111, duration: 1 } as Segment), 0.811)
+})

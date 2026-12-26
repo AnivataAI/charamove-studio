@@ -168,7 +168,7 @@ function leftOutOf(outcomes: readonly Outcome[], steps: readonly Step[]): LeftOu
   return outcomes.flatMap((outcome, index) => (outcome.status === 'skipped' ? [{ do: steps[index].op, piece: steps[index].target, why: outcome.reason, step: steps[index] }] : []))
 }
 
-/** What a path dropped on the window is: a package (its folder, manifest or atlas), a picture to add, a character to convert, or one there is no converting of. */
+/** What a path dropped on the window is: a package (a .chara file, or its folder, manifest or atlas), a picture to add, a character to convert, or one there is no converting of. */
 function dropKind(path: string): 'package' | 'picture' | 'character' | 'film' {
   const name = path.split(/[\\/]/).pop()!
   const extension = name.includes('.') ? name.split('.').pop()!.toLowerCase() : ''
@@ -302,7 +302,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
   const wrong = useRef<string | undefined>(undefined)
   const fail = useCallback((error: unknown) => {
     const said = saidBy(error)
-    wrong.current = said === NOT_A_PACKAGE ? copy.notPackage : said === 'no-master' ? copy.noMaster : siteError(said) ?? copy.failed(said)
+    wrong.current = said === NOT_A_PACKAGE ? copy.notPackage : said === 'no-master' ? copy.noMaster : copy.charaErrors[said] ?? siteError(said) ?? copy.failed(said)
     setMessages([{ text: wrong.current, bad: true }])
   }, [])
 
@@ -535,7 +535,12 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
   })
 
   const openPackage = async () => {
-    const path = await open({ directory: true, title: copy.openHint }).catch(fail)
+    const path = await open({ title: copy.openHint, filters: [{ name: copy.charaFile, extensions: ['chara'] }] }).catch(fail)
+    if (typeof path === 'string') await openFrom(path)
+  }
+
+  const openFolder = async () => {
+    const path = await open({ directory: true, title: copy.openFolderHint }).catch(fail)
     if (typeof path === 'string') await openFrom(path)
   }
 
@@ -1946,6 +1951,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
           hasDraft={unsavedOn}
           busy={!free}
           onOpen={openPackage}
+          onOpenFolder={openFolder}
           onConvert={() => setConverting({ path: null })}
           onShow={figure => { if (figure.site || figure.key !== opened?.figure.key) void openFigure(figure) }}
           onRename={(figure, name) => void rename(figure, name)}

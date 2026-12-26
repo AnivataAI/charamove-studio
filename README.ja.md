@@ -46,7 +46,7 @@ Charamove Studio で編集するデータを**フィギュア**と呼びます�
 
 - 30 種類のプリセットや自作のアクションを、PNG 連番、または Godot 用リソースファイル付きのスプライトシートとして書き出せます。
 - フォルダ内の音声から、台詞素材をまとめて作れます。[Rhubarb Lip Sync](https://github.com/DanielSWolf/rhubarb-lip-sync) 形式の口形 JSON も書き出せます。
-- フィギュア自体を Charamove 形式で書き出し、描画ライブラリ Charamove Player の Godot 拡張を使って Godot 4 でリアルタイムに表示できます。ほかのエンジンでは PNG 連番やスプライトシートを使えます。
+- フィギュア自体を `.chara` ファイルとして書き出せます。フォルダとして書き出せば、描画ライブラリ Charamove Player の Godot 拡張を使って Godot 4 でリアルタイムに表示できます。ほかのエンジンでは PNG 連番やスプライトシートを使えます。
 
 **AI との連携**
 
@@ -61,7 +61,7 @@ Charamove Studio で編集するデータを**フィギュア**と呼びます�
 
 | 入手元 | 編集 | 動画での使用 |
 | --- | --- | --- |
-| Charamove 形式のフィギュア：`manifest.json` と `atlas.png` を含むフォルダ | 可 | 可 |
+| Charamove フィギュア：`.chara` ファイル、または `manifest.json` と `atlas.png` を含むフォルダ | 可 | 可 |
 | [LivLiv](https://github.com/livliv-dev) のキャラクター（`.livliv`） | 変換後に可 | 可 |
 | [Catchlight](https://github.com/hyperlogue/catchlight) のキャラクター（`.clm`） | 不可 | 可 |
 
@@ -94,7 +94,7 @@ npm run tauri build
 
 ## 最初の動画を作る
 
-1. 「フィギュア」で「開く」を選び、Charamove 形式のフィギュアのフォルダを指定します。
+1. 「フィギュア」で「開く」を選び、`.chara` ファイルを指定します。フォルダの場合は「フィギュアのフォルダを開く…」を選ぶか、ウィンドウへドラッグします。
 2. 「アニメ」に切り替え、「動画」の「新規」を選びます。
 3. 画面中央でフィギュアを選び、右側の「素材」で声を追加します。初稿は自動で作られます。
 4. 「台詞・歌詞」に 1 行 1 文で入力すると、口形と字幕が更新されます。別の動きにするには「再生成」を選びます。

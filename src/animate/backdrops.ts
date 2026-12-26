@@ -5,6 +5,7 @@
 import type { Film, Segment } from './document.ts'
 import type { Around, Scenes } from '../scenes/scenes.ts'
 import { endOf } from './document.ts'
+import { alsoAt, seenAt, type Of } from './sides.ts'
 
 /** What is drawn into (a canvas's 2D context). */
 export type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
@@ -185,11 +186,11 @@ export class Backdrops {
   private readonly reels = new Map<string, { moving: Moving, reel: Reel }>()
 
   /** `onLost` is told of a video that can be read no more. */
-  constructor(private readonly pictures: Pictures, private readonly videos: Videos, private readonly onLost: (media: string, moving: Moving) => void, /** Those drawn by code, behind her and before her. */ readonly scenes: Pick<Scenes, 'ask' | 'any' | 'ready' | 'says' | 'still' | 'dispose'> | null = null) {}
+  constructor(private readonly pictures: Pictures, private readonly videos: Videos, private readonly onLost: (media: string, moving: Moving) => void, /** Those drawn by code, behind her and before her. */ readonly scenes: Pick<Scenes, 'ask' | 'any' | 'ready' | 'says' | 'still' | 'work' | 'dispose'> | null = null) {}
 
-  /** What there is of `segment` now: of a video, what `ask` or `ready` last had shown. */
-  still(segment: Segment): Still | null {
-    if (segment.kind === 'code') return this.scenes?.still(segment) ?? null
+  /** What there is of `segment` now, `of` that side of a cut where it is on that by itself: of a video, what `ask` or `ready` last had shown. */
+  still(segment: Segment, of?: Of): Still | null {
+    if (segment.kind === 'code') return this.scenes?.still(segment, of) ?? null
     const picture = this.pictures.get(segment.media!)
     if (picture) return { width: picture.width, height: picture.height, draw: (context, x, y, width, height) => context.drawImage(picture, x, y, width, height) }
     return this.reels.get(segment.id)?.reel.shown ?? null
@@ -207,7 +208,7 @@ export class Backdrops {
 
   /** Whether all that is seen at `time` is there; what is not is being got, and with it what is seen soon after. */
   ask(film: Film, time: number, around: Around = alone(film)): boolean {
-    const drawn = this.scenes?.ask(film, time, around, around.playing ? SOON : 0) ?? true
+    const drawn = this.scenes?.ask(film, time, this.with(around), around.playing ? SOON : 0) ?? true
     // Each is asked for, also when one before it is not there yet.
     return this.reach(film, time, SOON).map(({ segment, moving, reel, at, now }) => {
       try {
@@ -219,11 +220,27 @@ export class Backdrops {
     }).every(there => there) && drawn
   }
 
-  /** Settles once all that is seen at `time` is there; throws when some cannot be read. */
+  /** Whether what works on the picture (../scenes/uses.ts) has done so for `time`; if not it is being done. Those of `run` stand as they do then, and the rest is there. */
+  work(film: Film, time: number, around: Around): boolean {
+    return this.scenes?.work(film, time, this.with(around)) ?? true
+  }
+
+  private with(around: Around): Around {
+    return { ...around, stills: this }
+  }
+
+  /** Settles once all that is seen at `time` is there, with those of `run` as they stand now; throws when some cannot be read. */
   async ready(film: Film, time: number, around: Around = alone(film)): Promise<void> {
-    const drawn = this.scenes?.ready(film, time, around)
+    const videos = this.moved(film, time)
+    const drawn = this.scenes?.ready(film, time, this.with(around), videos)
     // Waited for below, after the others.
     drawn?.catch(() => {})
+    await videos
+    await drawn
+  }
+
+  /** Settles once the videos seen at `time` are there. */
+  private async moved(film: Film, time: number): Promise<void> {
     for (const { segment, moving, reel, at } of this.reach(film, time, 0)) {
       try {
         while (!reel.at(at)) await soon(reel.more())
@@ -235,13 +252,15 @@ export class Backdrops {
         throw new Error('media-lost')
       }
     }
-    await drawn
   }
 
   /** The videos seen from `time` to `soon` after it, and where in them; the others are let go. */
   private reach(film: Film, time: number, soon: number) {
+    const also = alsoAt(film, time)
     const reached = film.segments.flatMap(segment => {
-      if (segment.kind !== 'video' || segment.start > time + soon || time >= endOf(segment)) return []
+      if (segment.kind !== 'video') return []
+      const seen = seenAt(segment, time, also)
+      if (seen === null && (segment.start > time + soon || time >= endOf(segment))) return []
       const moving = this.videos.get(segment.media!)
       if (!moving) return []
       let had = this.reels.get(segment.id)
@@ -249,7 +268,7 @@ export class Backdrops {
         had?.reel.dispose()
         this.reels.set(segment.id, had = { moving, reel: new Reel(moving) })
       }
-      return [{ segment, moving, reel: had.reel, at: (segment.into ?? 0) + Math.max(0, time - segment.start), now: time >= segment.start }]
+      return [{ segment, moving, reel: had.reel, at: (segment.into ?? 0) + (seen ?? segment.start) - segment.start, now: seen !== null }]
     })
     for (const [id, { reel }] of this.reels) {
       if (reached.some(({ segment }) => segment.id === id)) continue

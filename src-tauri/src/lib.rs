@@ -4,6 +4,7 @@
 mod animations;
 mod awake;
 mod bridge;
+mod chara_file;
 mod characters;
 mod library;
 mod mcp;
@@ -355,8 +356,8 @@ async fn repaint_layer(library: Shared<'_>, painter: SharedPainter<'_>, request:
 }
 
 #[tauri::command]
-async fn export_package(library: Shared<'_>, id: String, dir: PathBuf, name: String) -> Result<PathBuf, String> {
-    blocking(library.inner(), move |library| library.export(&id, &dir, &name)).await
+async fn export_package(library: Shared<'_>, id: String, dir: PathBuf, name: String, folder: bool) -> Result<PathBuf, String> {
+    blocking(library.inner(), move |library| if folder { library.export(&id, &dir, &name) } else { library.export_file(&id, &dir, &name) }).await
 }
 
 /// Writes a picture of the figure, a PNG the page drew, into a folder under the figure's name. The bytes

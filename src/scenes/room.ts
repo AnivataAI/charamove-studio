@@ -4,13 +4,17 @@
 
 import type { SceneParam } from './params.ts'
 import type { Sheet } from './sense.js'
+import type { Use } from './uses.ts'
 import { convertFileSrc } from '@tauri-apps/api/core'
 import { breathe } from '../breathe.ts'
 import { paramsIn } from './params.ts'
+import { usesOf } from './uses.ts'
 
 export interface Placed { width: number, height: number, seed: number, duration: number, into: number, offset: number, sheet: Sheet, values: Readonly<Record<string, unknown>>, images: readonly (readonly [string, ImageBitmap])[] }
 export interface Box { x: number, y: number, width: number, height: number }
-export interface Moment { time: number, across: number, down: number, view: Box & { zoom: number }, figures: readonly { id: string, name: string, x: number, y: number, width: number, height: number, face: Box | null, share: number }[] }
+/** What a scene works on, if it does. */
+export type Pictures = Partial<Record<Use, ImageBitmap>>
+export interface Moment { time: number, /** When the cut under it is, in its own time. */ cut?: number, across: number, down: number, view: Box & { zoom: number }, figures: readonly { id: string, name: string, x: number, y: number, width: number, height: number, face: Box | null, share: number }[] }
 
 /** What went wrong in a scene, and in which line of it. */
 export class SceneWrong extends Error {
@@ -129,7 +133,7 @@ export class Room {
 
   /** Reads `code`; gives what can be set of it. */
   async load(code: string): Promise<SceneParam[]> {
-    const { loaded, captions } = await this.ask({ load: code }, LOAD_WITHIN)
+    const { loaded, captions } = await this.ask({ load: code, uses: usesOf(code).length > 0 }, LOAD_WITHIN)
     this.says = captions === false
     return paramsIn(loaded)
   }
@@ -139,8 +143,8 @@ export class Room {
   }
 
   /** The picture of a moment, and how long (ms) it took. */
-  async draw(moment: Moment, within: number): Promise<{ picture: ImageBitmap, took: number }> {
-    const { picture, took } = await this.ask({ draw: moment }, within)
+  async draw(moment: Moment, within: number, pictures?: Pictures): Promise<{ picture: ImageBitmap, took: number }> {
+    const { picture, took } = await this.ask({ draw: { ...moment, pictures } }, within, Object.values(pictures ?? {}))
     if (!(picture instanceof ImageBitmap)) throw new RoomClosed('no picture')
     return { picture, took: number(took) ?? 0 }
   }

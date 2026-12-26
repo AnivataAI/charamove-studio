@@ -29,10 +29,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::awake::Awake;
+use crate::chara_file;
 use crate::package_id::{is_package_id, package_id};
 
-const MANIFEST: &str = "manifest.json";
-const ATLAS: &str = "atlas.png";
+pub(crate) const MANIFEST: &str = "manifest.json";
+pub(crate) const ATLAS: &str = "atlas.png";
 const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 /// An edited package's manifest and atlas, and what became of each step.
 type Edited = (Vec<u8>, Vec<u8>, Vec<Outcome>);
@@ -299,14 +300,17 @@ impl Library {
         Ok(self.read_figures()?.figures)
     }
 
-    /// Takes in the package at `path` (its folder, or its `manifest.json` or `atlas.png`) as a
-    /// figure; the figure it already is when taken in before. Any other file is `not-a-package`.
+    /// Takes in the package at `path` (a `.chara` file, its folder, or its `manifest.json` or `atlas.png`) as
+    /// a figure; the figure it already is when taken in before. Any other file is `not-a-package`.
     pub fn import(&self, path: &Path) -> Result<Figure, String> {
         let file = path.file_name().and_then(|name| name.to_str());
         let dir = if path.is_dir() {
             path.to_path_buf()
         } else if matches!(file, Some(MANIFEST | ATLAS)) {
             path.parent().unwrap_or(path).to_path_buf()
+        } else if chara_file::is_one(path) {
+            let (manifest, atlas) = chara_file::read(path)?;
+            return self.take_in(path.file_stem().and_then(|name| name.to_str()).unwrap_or_default(), &manifest, &atlas);
         } else {
             return Err("not-a-package".into());
         };
@@ -775,28 +779,18 @@ impl Library {
         Ok(target)
     }
 
+    /// Writes package `id` into `dir` as one `.chara` file, numbered when one of its name is there already.
+    pub fn export_file(&self, id: &str, dir: &Path, name: &str) -> Result<PathBuf, String> {
+        let (manifest, atlas) = (self.manifest(id)?, self.atlas(id)?);
+        create_numbered(dir, &safe_name(name), chara_file::ENDING, |file| chara_file::write(file, &manifest, &atlas))
+    }
+
     /// Writes a PNG of the figure into `dir`, numbered when one of its name is there already.
     pub fn export_picture(&self, dir: &Path, name: &str, png: &[u8]) -> Result<PathBuf, String> {
         if !png.starts_with(b"\x89PNG\r\n\x1a\n") {
             return Err("the picture is not a PNG".into());
         }
-        let root = safe_name(name);
-        let mut n = 1;
-        loop {
-            let target = if n == 1 { dir.join(format!("{root}.png")) } else { dir.join(format!("{root} {n}.png")) };
-            match fs::File::create_new(&target) {
-                Ok(mut file) => {
-                    if let Err(error) = file.write_all(png) {
-                        drop(file);
-                        let _ = fs::remove_file(&target);
-                        return Err(error.to_string());
-                    }
-                    return Ok(target);
-                }
-                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists && n < 1000 => n += 1,
-                Err(error) => return Err(error.to_string()),
-            }
-        }
+        create_numbered(dir, &safe_name(name), "png", |file| file.write_all(png).map_err(|error| error.to_string()))
     }
 
     /// Starts a temporary staging directory under `bundle-frames/` for sequence frames recorded before bundling.
@@ -1160,6 +1154,26 @@ fn edit_refused(error: EditError) -> String {
         EditError::Edited => "the package was made by edits; its edits are saved on the package it was made on".into(),
         other => other.to_string(),
     }
+}
+
+/// Makes a file `<root>.<ending>` in `dir`, numbered when one of its name is there already, and has `write` fill it;
+/// it is gone again when that fails.
+fn create_numbered(dir: &Path, root: &str, ending: &str, write: impl FnOnce(&mut fs::File) -> Result<(), String>) -> Result<PathBuf, String> {
+    let mut n = 1;
+    let (target, mut file) = loop {
+        let target = if n == 1 { dir.join(format!("{root}.{ending}")) } else { dir.join(format!("{root} {n}.{ending}")) };
+        match fs::File::create_new(&target) {
+            Ok(file) => break (target, file),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists && n < 1000 => n += 1,
+            Err(error) => return Err(error.to_string()),
+        }
+    };
+    if let Err(error) = write(&mut file) {
+        drop(file);
+        let _ = fs::remove_file(&target);
+        return Err(error);
+    }
+    Ok(target)
 }
 
 /// Writes `bytes` to `path` and waits until they are on disk.
@@ -1549,6 +1563,30 @@ pub(crate) mod tests {
         assert_eq!(library.import(&source.join(MANIFEST)).unwrap(), figure);
         assert_eq!(library.import(&source.join(ATLAS)).unwrap(), figure);
         assert_eq!(library.import(&source.join("notes.zip")).unwrap_err(), "not-a-package");
+    }
+
+    #[test]
+    fn a_figure_goes_out_as_one_file_and_comes_back_the_same() {
+        let home = tempfile::tempdir().unwrap();
+        let source = home.path().join("Mira");
+        package(&source);
+        let library = Library::open(home.path().join("library")).unwrap();
+        let figure = library.import(&source).unwrap();
+        let out = library.export_file(figure.current(), home.path(), "Mira / evening").unwrap();
+        assert_eq!(out, home.path().join("Mira _ evening.chara"));
+        assert_eq!(library.export_file(figure.current(), home.path(), "Mira / evening").unwrap(), home.path().join("Mira _ evening 2.chara"));
+        assert_eq!(library.import(&out).unwrap(), figure, "the figure it is here already");
+
+        let elsewhere = Library::open(home.path().join("elsewhere")).unwrap();
+        let there = elsewhere.import(&out).unwrap();
+        assert_eq!((there.name.as_str(), there.current()), ("Mira _ evening", figure.current()));
+        assert_eq!(elsewhere.manifest(there.current()).unwrap(), fs::read(source.join(MANIFEST)).unwrap());
+        assert_eq!(elsewhere.atlas(there.current()).unwrap(), fs::read(source.join(ATLAS)).unwrap());
+
+        fs::write(home.path().join("game.chara"), b"{}").unwrap();
+        assert_eq!(library.import(&home.path().join("game.chara")).unwrap_err(), "chara-not-one");
+        assert!(library.export_file("not-an-id", home.path(), "x").is_err());
+        assert!(!home.path().join("x.chara").exists());
     }
 
     #[test]

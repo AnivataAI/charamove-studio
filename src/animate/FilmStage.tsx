@@ -13,7 +13,7 @@ import { seenAt } from './adding'
 import { aimedBy, aimOf, highAt, nearestFor, placeOf, pullOf, shotAt, viewAt, zoomedOn } from './camera'
 import { filmOf, visitBy } from './cast'
 import { endOf } from './document'
-import { compose, onStage } from './compose'
+import { castFor, compose, onStage } from './compose'
 import { words } from './copy'
 import { letteringFor } from './lettering'
 import { loops } from './loop'
@@ -64,7 +64,13 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
   latest.current = { film, state, chosen, onChoose, onError }
   /** Something other than the time is new, and is to be drawn. */
   const stale = useRef(true)
+  /** Another each time that is so, but for what is only said about it beside. */
+  const look = useRef(0)
+  const renew = () => { stale.current = true; look.current += 1 }
+  const seen = useRef<{ film: Film, state: BenchState } | null>(null)
+  if (seen.current?.film !== film || seen.current.state !== state) renew()
   stale.current = true
+  seen.current = { film, state }
   useEffect(() => {
     const element = canvas.current!
     if (!shown || size.width === 0) return
@@ -78,7 +84,7 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
     if (before && Math.abs(before.width / before.height - element.width / element.height) < 0.01) context.drawImage(before, 0, 0, element.width, element.height)
     else compose(context, latest.current.film, bench.time, null, bench.backdrops)
     const run = state.her?.run ?? null
-    stale.current = true
+    renew()
     let [frame, drawnAt, since] = [0, -1, 0]
     /** When each was shown last as they nearly were. */
     const nearAt = new Map<Run, number>()
@@ -93,11 +99,11 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
       let [there, near] = [true, false]
       // One alone goes step by step, and is there at once when it stops; several may be too much for that.
       const live = state.playing && film.others !== undefined
-      const cast = run ? onStage(film, run, time, state.playing) : []
-      for (const { run: one, film: own, share } of cast) {
+      const cast = run ? castFor(film, run, time, element.height, state.playing) : []
+      for (const { run: one, film: own, share, high } of cast) {
         one.setFilm(own)
         // Several larger than they are cost more than is seen of it while it plays.
-        one.fit(Math.min(highAt(own, time, one, element.height), live && cast.length > 1 ? one.size.height : Infinity))
+        one.fit(Math.min(high, live && cast.length > 1 ? one.size.height : Infinity))
         const budget = (state.playing ? BUDGET : STILL_BUDGET) / cast.length
         try {
           // Not seen yet, and soon to be: brought on the way meanwhile.
@@ -119,15 +125,23 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
           onError(error)
         }
       }
+      // What works on the whole picture comes last: all of it is there then, or while it plays what there is of it.
+      const worked = state.playing || (there && behind) ? bench.backdrops.work(film, time, { run, high: element.height, playing: state.playing, look: `${look.current}${near ? ' near' : ''}` }) : false
       if (there && near) {
+        if (!worked && !bench.backdrops.any(film, time)) return
         compose(context, film, time, run, bench.backdrops)
+        drawnAt = -1
         setLate(false)
         return
       }
       // On the way she is anywhere: what stood there stays until she arrives, but while it plays she goes on.
       // What is behind her may come later: she is drawn meanwhile before what was there.
-      if ((there && bench.backdrops.any(film, time)) || state.playing) compose(context, film, time, run, bench.backdrops)
-      there &&= behind
+      if ((there && bench.backdrops.any(film, time)) || state.playing) {
+        compose(context, film, time, run, bench.backdrops)
+        // Gone back from here, what was there before is drawn again.
+        drawnAt = -1
+      }
+      there &&= behind && worked
       if (there || state.playing) {
         since = 0
         setLate(false)
@@ -144,11 +158,11 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
     frame = requestAnimationFrame(go)
     return () => cancelAnimationFrame(frame)
   }, [bench, shown, size, state.her, state.others, film.frame, onError])
-  useEffect(() => { letteringFor(film).then(() => { stale.current = true }, onError) }, [film.lettering !== undefined, onError])
+  useEffect(() => { letteringFor(film).then(() => { renew() }, onError) }, [film.lettering !== undefined, onError])
   // A light that falls on her may come later.
   useEffect(() => {
     const all = [[undefined, state.her] as const, ...state.others]
-    for (const [who, her] of all) her?.run.shade(filmOf(film, who)).then(() => { stale.current = true }, () => {})
+    for (const [who, her] of all) her?.run.shade(filmOf(film, who)).then(() => { renew() }, () => {})
   }, [state.her, state.others, film.segments])
 
   /**

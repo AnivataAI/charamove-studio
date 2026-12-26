@@ -12,7 +12,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Button, Field, Link, Segments, Select, Track } from '../controls'
 import { copy, language } from '../copy'
 import { paramName } from '../scenes/params'
-import { READY_SCENES, readyScene } from '../scenes/ready'
+import { READY_SCENES, readyScene, rowFor, SCENE_GROUPS } from '../scenes/ready'
 import { knownParams, paramsOf, troubleOf } from '../scenes/scenes'
 import { words } from './copy'
 import { MOST_CODE } from './document'
@@ -37,13 +37,20 @@ export function draw({ ctx, width, height, time, beat, params }) {
 /** What is there to begin with, each by its picture. */
 function Ready({ disabled, onPick }: { disabled?: boolean, onPick: (id: ReadyScene) => void }) {
   return (
-    <div className="ready-scenes" role="toolbar" aria-label={words.scenes}>
-      {READY_SCENES.map(({ id }) => (
-        <button key={id} type="button" disabled={disabled} onClick={() => onPick(id)}>
-          <img src={PICTURES[`../scenes/ready/${id}.webp`]} alt="" draggable={false} /><em>{words.sceneNames[id]}</em>
-        </button>
+    <>
+      {SCENE_GROUPS.map(group => (
+        <div key={group} className="ready" role="group" aria-label={words.sceneGroups[group]}>
+          <span>{words.sceneGroups[group]}</span>
+          <div className="ready-scenes">
+            {READY_SCENES.filter(each => each.group === group).map(({ id }) => (
+              <button key={id} type="button" disabled={disabled} onClick={() => onPick(id)}>
+                <img src={PICTURES[`../scenes/ready/${id}.webp`]} alt="" draggable={false} /><em>{words.sceneNames[id]}</em>
+              </button>
+            ))}
+          </div>
+        </div>
       ))}
-    </div>
+    </>
   )
 }
 
@@ -63,7 +70,10 @@ export function SceneField({ bench, onChoose, onError }: { bench: Bench, onChoos
     <Field name={words.scenes} aside={<Link onClick={() => act(() => put({ name: words.sceneOwn, code: BLANK }, 'backdrop'))}>{words.sceneNew}</Link>}>
       <Ready onPick={id => {
         const { film } = bench
-        readyScene(id, words.sceneNames[id]).then(scene => { if (bench.film?.id === film?.id) put(scene, READY_SCENES.find(each => each.id === id)!.row, id === 'wipe') }).catch(onError)
+        readyScene(id, words.sceneNames[id]).then(scene => { if (bench.film?.id !== film?.id) return
+          const { group } = READY_SCENES.find(each => each.id === id)!
+          put(scene, rowFor(group), group === 'cut')
+        }).catch(onError)
       }} />
     </Field>
   )

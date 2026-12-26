@@ -230,6 +230,8 @@ const SERIF = '"Hiragino Mincho ProN","Songti SC","Yu Mincho","SimSun","Noto Ser
 const VERTEX = `#version 300 es
 uniform vec2 _size; out vec2 uv; out vec2 at;
 void main(){ vec2 p=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.); uv=vec2(p.x*.5+.5,.5-p.y*.5); at=uv*_size; gl_Position=vec4(p,0,1); }`
+/** What of the film's picture a scene can work on (uses.ts). */
+const USES = ['picture', 'before', 'after', 'behind', 'people']
 /** What `f.shade` puts before a shader, on one line: its own lines keep their numbers. */
 const BEFORE = '#version 300 es\nprecision highp float;precision highp int;precision highp sampler2D;in vec2 uv;in vec2 at;uniform vec2 size;uniform float time,progress,duration,beat,pulse,bar,loud,low,mid,high,voice;'
 
@@ -242,11 +244,16 @@ class Scene {
     this.programs = new Map()
     // Of those made for one frame none is kept.
     this.textures = new WeakMap()
+    /** Pictures that nothing is seen through. */
+    this.solid = new WeakSet()
     this.state = undefined
     this.stepped = -1
     this.kept = new Map()
     this.set = false
     this.drew = {}
+    this.uses = module.uses === undefined ? [] : [module.uses].flat()
+    if (this.uses.some(use => !USES.includes(use))) throw new Wrong(`uses must be some of ${USES.join(', ')}`)
+    this.before = BEFORE + this.uses.map(use => `uniform sampler2D ${use};`).join('')
   }
 
   /** What a scene is given; the same object all along, its moment another. */
@@ -256,7 +263,7 @@ class Scene {
     const moment = name => ({ enumerable: true, get: () => scene.now()[name] })
     return Object.defineProperties({
       width, height, scale: 1, time: 0, at: 0, dt: 1 / STEPS, duration: this.duration, progress: 0, seed: this.seed,
-      params: {}, figures: [], figure: null, view: { x: 0, y: 0, width, height, zoom: 1 },
+      params: {}, figures: [], figure: null, cut: 0, ...Object.fromEntries(USES.map(use => [use, null])), view: { x: 0, y: 0, width, height, zoom: 1 },
       beats: this.sheet.beats, bars: this.sheet.bars, lines: this.sheet.lines, fonts: { sans: SANS, serif: SERIF },
       random: (...keys) => hashed(scene.seed, ...keys),
       noise: noised,
@@ -338,7 +345,7 @@ class Scene {
     const { program, places } = made
     const { f } = this
     const [beat, music] = [f.beat, f.music]
-    const own = { _size: [this.width, this.height], size: [this.width, this.height], time: f.time, progress: f.progress, duration: f.duration, beat: beat.index + beat.phase, pulse: beat.pulse, bar: beat.bar + beat.barPhase, loud: music.loud, low: music.low, mid: music.mid, high: music.high, voice: f.voice.loud }
+    const own = { _size: [this.width, this.height], size: [this.width, this.height], time: f.time, progress: f.progress, duration: f.duration, beat: beat.index + beat.phase, pulse: beat.pulse, bar: beat.bar + beat.barPhase, loud: music.loud, low: music.low, mid: music.mid, high: music.high, voice: f.voice.loud, ...Object.fromEntries(this.uses.map(use => [use, f[use]])) }
     gl.useProgram(program)
     gl.bindVertexArray(null)
     gl.disable(gl.DEPTH_TEST)
@@ -349,7 +356,7 @@ class Scene {
     let unit = 0
     for (const { name, type, size, place } of places) {
       const value = Object.hasOwn(uniforms, name) ? uniforms[name] : own[name]
-      if (value === undefined) throw new Error(`the shader’s uniform ${name} was given no value`)
+      if (value === undefined || (value === null && type === gl.SAMPLER_2D && this.uses.includes(name))) throw new Error(this.uses.includes(name) ? `there is a ${name} in draw alone` : `the shader’s uniform ${name} was given no value`)
       if (type === gl.SAMPLER_2D) {
         gl.activeTexture(gl.TEXTURE0 + unit)
         this.texture(gl, value, name)
@@ -374,11 +381,11 @@ class Scene {
     if (typeof source !== 'string') throw new Error('f.shade takes a fragment shader’s text')
     if (/^\s*#version/.test(source)) throw new Error('f.shade puts #version, precision, uv, at and the usual uniforms in by itself: leave out #version')
     // The usual ones may be written out all the same.
-    const text = source.replace(/^[ \t]*precision\s+\w+\s+\w+\s*;/gm, '').replace(/^[ \t]*(?:in|varying)\s+vec2\s+(?:uv|at)\s*;/gm, '').replace(/^[ \t]*uniform\s+(?:float|vec2)\s+(\w+)\s*;/gm, (whole, name) => (USUAL.has(name) ? '' : whole))
+    const text = source.replace(/^[ \t]*precision\s+\w+\s+\w+\s*;/gm, '').replace(/^[ \t]*(?:in|varying)\s+vec2\s+(?:uv|at)\s*;/gm, '').replace(/^[ \t]*uniform\s+(?:float|vec2)\s+(\w+)\s*;/gm, (whole, name) => (USUAL.has(name) ? '' : whole)).replace(/^[ \t]*uniform\s+sampler2D\s+(\w+)\s*;/gm, (whole, name) => (this.uses.includes(name) ? '' : whole))
     const out = /\bout\s+vec4\s+(\w+)\s*;/.exec(text)?.[1]
     if (!/\bvoid\s+main\s*\(/.test(text)) throw new Error('the shader needs void main() { … }, which sets colour, a vec4')
     // Colour and how much of it there is are given apart, as they are thought of.
-    const whole = `${BEFORE}${out ? '' : 'out vec4 colour;'}\n#line 1\n${text.replace(/\bvoid\s+main\s*\(\s*(?:void)?\s*\)/, 'void _main()')}\nvoid main(){_main();${out ?? 'colour'}=clamp(${out ?? 'colour'},0.,1.);${out ?? 'colour'}.rgb*=${out ?? 'colour'}.a;}`
+    const whole = `${this.before}${out ? '' : 'out vec4 colour;'}\n#line 1\n${text.replace(/\bvoid\s+main\s*\(\s*(?:void)?\s*\)/, 'void _main()')}\nvoid main(){_main();${out ?? 'colour'}=clamp(${out ?? 'colour'},0.,1.);${out ?? 'colour'}.rgb*=${out ?? 'colour'}.a;}`
     const program = gl.createProgram()
     for (const [kind, text] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, whole]]) {
       const shader = gl.createShader(kind)
@@ -410,8 +417,18 @@ class Scene {
     this.textures.set(picture, texture)
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, picture)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, drawn || this.solid.has(picture) ? picture : this.apart(picture))
     for (const [what, how] of [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR]]) gl.texParameteri(gl.TEXTURE_2D, what, how)
+  }
+
+  /** `picture` on a canvas: of a bitmap the card takes colour with how much of it there is multiplied in, whatever it is told. */
+  apart(picture) {
+    this.side ??= new OffscreenCanvas(1, 1).getContext('2d')
+    const { canvas } = this.side
+    if (canvas.width !== picture.width || canvas.height !== picture.height) [canvas.width, canvas.height] = [picture.width, picture.height]
+    else this.side.clearRect(0, 0, canvas.width, canvas.height)
+    this.side.drawImage(picture, 0, 0)
+    return canvas
   }
 
   /** Has it stand in a film of so large a frame, from `offset` on in it, with these `values`; what it made before for others it makes again. */
@@ -446,6 +463,7 @@ class Scene {
     f.time = time
     f.at = time + this.offset
     // Where the others are is known of the moment that is drawn alone.
+    for (const use of USES) f[use] = null
     Object.assign(f, { figures: [], figure: null, view: { x: 0, y: 0, width: this.width, height: this.height, zoom: 1 } })
     f.progress = this.duration > 0 ? Math.min(1, Math.max(0, (time - this.into) / this.duration)) : 0
     at(time, this.seed, turn, ...keys)
@@ -493,12 +511,28 @@ class Scene {
     }
   }
 
-  async draw({ time, across, down, view, figures }, going) {
+  async draw({ pictures, ...asked }, going) {
+    try { return await this.drawn(asked, pictures, going) } finally {
+      // They are of this moment alone.
+      for (const each of Object.values(pictures ?? {})) {
+        if (this.textures.has(each)) this.gl.deleteTexture(this.textures.get(each))
+        this.textures.delete(each)
+        each.close()
+      }
+    }
+  }
+
+  async drawn({ time, across, down, view, figures, cut = 0 }, pictures, going) {
     this.sized(across, down)
     if (!this.set) await this.begin()
     if (this.module.step) await this.stepTo(time, going)
     this.moment(time, 3)
-    Object.assign(this.f, { view, figures, figure: figures[0] ?? null })
+    Object.assign(this.f, { view, figures, figure: figures[0] ?? null, cut })
+    // A side of the cut that is not given is as the picture is.
+    for (const use of this.uses) {
+      const given = this.f[use] = pictures?.[use] ?? pictures?.picture ?? null
+      if (given && use !== 'people') this.solid.add(given)
+    }
     this.drew = {}
     turn += 1
     await this.module.draw(this.f, this.state)
@@ -510,7 +544,15 @@ class Scene {
     if (!flat && !deep) this.flat()
     if (deep) settle(this.gl)
     // Where both were drawn on, the flat one is the picture: what is of the other a scene lays on it itself.
-    return (flat || !deep ? this.page : this.space).transferToImageBitmap()
+    const drawn = flat || !deep ? this.page : this.space
+    if (!pictures) return drawn.transferToImageBitmap()
+    // What it leaves free stays as it was.
+    this.ground ??= new OffscreenCanvas(across, down).getContext('2d', { alpha: false })
+    const { canvas } = this.ground
+    if (canvas.width !== across || canvas.height !== down) [canvas.width, canvas.height] = [across, down]
+    this.ground.drawImage(pictures.picture, 0, 0, across, down)
+    this.ground.drawImage(drawn, 0, 0)
+    return canvas.transferToImageBitmap()
   }
 }
 const USUAL = new Set(['size', 'time', 'progress', 'duration', 'beat', 'pulse', 'bar', 'loud', 'low', 'mid', 'high', 'voice'])
@@ -532,7 +574,7 @@ const NUMBERS = new Set([Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, U
 
 let settle = null
 
-async function load(code) {
+async function load(code, plain) {
   const url = blobUrl(new Blob([code], { type: 'text/javascript' }))
   at(0, 0)
   let module
@@ -545,6 +587,7 @@ async function load(code) {
   if (typeof module.draw !== 'function') throw new Wrong('a scene must have: export function draw(f) { … }')
   for (const name of ['setup', 'step']) if (module[name] !== undefined && typeof module[name] !== 'function') throw new Wrong(`${name} must be a function`)
   of = new Scene(module, url, code)
+  if (of.uses.length > 0 && !plain) throw new Wrong(`write uses as one plain line: export const uses = ${JSON.stringify(of.uses)}`)
   return of.declared
 }
 
@@ -555,7 +598,7 @@ const answer = ({ id, ...ask }) => {
     const tell = (what, pass = []) => post({ id, ...what, said: said.splice(0) }, pass)
     try {
       const began = clock()
-      if (ask.load) return tell({ loaded: await load(ask.load), captions: of.module.captions !== false })
+      if (ask.load) return tell({ loaded: await load(ask.load, ask.uses), captions: of.module.captions !== false })
       if (ask.tune) return tell({ tuned: of.tune(ask.tune) ?? true })
       const picture = await of.draw(ask.draw, () => post({ id, going: true }))
       tell({ picture, took: clock() - began }, [picture])

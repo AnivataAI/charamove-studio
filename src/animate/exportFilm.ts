@@ -10,10 +10,9 @@ import type { Sounds } from './sounds.ts'
 import type { Written } from './written.ts'
 import { AudioBufferSource, EncodedPacket, EncodedVideoPacketSource, Mp4OutputFormat, Output, StreamTarget } from 'mediabunny'
 import { breathe } from '../breathe.ts'
-import { highAt } from './camera.ts'
 import { filmOf } from './cast.ts'
 import { letteringFor } from './lettering.ts'
-import { compose, onStage } from './compose.ts'
+import { castFor, compose } from './compose.ts'
 import { mixed, RATE } from './sounds.ts'
 import { AUDIO_BITRATE, bitrateOf, codecOf, sizedTo } from './written.ts'
 
@@ -100,8 +99,8 @@ export async function exportFilm({ host, film, as, run, backdrops, sounds, dir, 
     }
     for (let index = 0; index < count; index += 1) {
       const time = index / frame.fps
-      for (const { run: one, film: own } of run ? onStage(film, run, time) : []) {
-        one.fit(highAt(own, time, one, frame.height))
+      for (const { run: one, high } of run ? castFor(film, run, time, frame.height) : []) {
+        one.fit(high)
         while (!one.go(time, 24)) {
           last = performance.now()
           await breathe()
