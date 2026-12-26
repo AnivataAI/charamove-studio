@@ -1,0 +1,1 @@
+default-src 'none'; script-src 'sha256-HASH' blob:; worker-src blob:; sandbox allow-scripts

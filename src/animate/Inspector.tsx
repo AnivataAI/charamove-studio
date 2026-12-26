@@ -35,6 +35,7 @@ import { MoveIcon } from './MoveIcon'
 import { loops } from './loop'
 import { BEAT_FIXES, mendable, perMinute, usualGap } from './pulse'
 import { ARM_TIME, fadesOf, swings } from './sample'
+import { SceneCode, SceneSettings } from './ScenePanel'
 import { Seconds } from './Seconds'
 import { fitted } from './room'
 import { around } from './shots'
@@ -227,7 +228,7 @@ function Chosen({ bench, state, film, segment, act, onChoose, onError }: { bench
     act([{ do: 'change', id: segment.id, set: change }, ...('start' in change || 'duration' in change ? around(from, was, { ...was, ...change }) : [])], 'change', key)
     // What was changed is looked at, where it is now.
     const now = bench.view?.segments.find(({ id }) => id === segment.id)
-    if (bench.view !== film && now && row !== 'sound' && row !== 'backdrop' && (row !== 'show' || 'stand' in asked) && !state.playing && (bench.time < now.start || bench.time >= endOf(now))) bench.seek(Math.min(film.seconds, seenAt(now)))
+    if (bench.view !== film && now && row !== 'sound' && row !== 'backdrop' && row !== 'front' && (row !== 'show' || 'stand' in asked) && !state.playing && (bench.time < now.start || bench.time >= endOf(now))) bench.seek(Math.min(film.seconds, seenAt(now)))
   }
   const recording = segment.recording === undefined ? undefined : film.recordings?.[segment.recording]
   const kinds: readonly string[] = recording ? [] : part ? KINDS[part] : row === 'mouth' ? MOUTH_SHAPES : []
@@ -307,7 +308,7 @@ function Chosen({ bench, state, film, segment, act, onChoose, onError }: { bench
     if (state.her?.without.includes('mouth')) body = <p className="hint">{words.characterCannot(state.her.without)}</p>
     far = kind !== 'closed' && <Slider name={words.open} value={percent(segment.amount)} min={0} max={100} onChange={value => set({ amount: value / 100 }, 'amount')} />
   } else {
-    far = row === 'caption' ? <CaptionText segment={segment} onSee={() => { if (!state.playing && (bench.time < segment.start || bench.time >= endOf(segment))) bench.seek(Math.min(film.seconds, seenAt(segment))) }} onChange={set} /> : row === 'sound' && <Slider name={words.gain} value={percent(segment.gain ?? 1)} min={0} max={200} onChange={value => set({ gain: value / 100 }, 'gain')} />
+    far = row === 'caption' ? <CaptionText segment={segment} onSee={() => { if (!state.playing && (bench.time < segment.start || bench.time >= endOf(segment))) bench.seek(Math.min(film.seconds, seenAt(segment))) }} onChange={set} /> : segment.kind === 'code' ? <SceneSettings bench={bench} film={film} segment={segment} act={act} onError={onError} /> : row === 'sound' && <Slider name={words.gain} value={percent(segment.gain ?? 1)} min={0} max={200} onChange={value => set({ gain: value / 100 }, 'gain')} />
     const long = kind === 'video' ? film.media[segment.media!].seconds! : 0
     body = (
       <>
@@ -321,17 +322,19 @@ function Chosen({ bench, state, film, segment, act, onChoose, onError }: { bench
           </div>
         )}
         {row === 'show' && <Place film={film} visit={segment} onChange={set} onAll={stand => act([segment.who === undefined ? { do: 'film', set: { stand } } : { do: 'cast', who: segment.who, set: { stand } }], 'film', 'film stand', true)} />}
+        {kind === 'code' && <SceneCode bench={bench} film={film} segment={segment} act={act} />}
         {kind === 'backing' && <BeatSettings bench={bench} state={state} film={film} media={segment.media!} onError={onError} />}
       </>
     )
   }
   const file = segment.media ? film.media[segment.media] : undefined
+  const scene = segment.scene === undefined ? undefined : film.scenes?.[segment.scene]
   return (
     <>
       <header>
         <div>
           {(part || row === 'camera' || row === 'mouth' || row === 'caption' || row === 'show') && <Icon name={part ? PART_ICONS[part] : row === 'show' ? 'body' : row as 'camera' | 'mouth' | 'caption'} size={18} />}
-          <h2 title={file?.name ?? recording?.name}>{file?.name ?? recording?.name ?? (row === 'caption' ? words.captions : row === 'camera' ? words.shots : row === 'show' ? `${words.rows.show} · ${callOf(wholeFilm(film), segment.who)}` : `${words.rows[part ?? row] ?? ''} · ${nameOf(part, kind)}`)}</h2>
+          <h2 title={file?.name ?? recording?.name ?? scene?.name}>{file?.name ?? recording?.name ?? scene?.name ?? (row === 'caption' ? words.captions : row === 'camera' ? words.shots : row === 'show' ? `${words.rows.show} · ${callOf(wholeFilm(film), segment.who)}` : `${words.rows[part ?? row] ?? ''} · ${nameOf(part, kind)}`)}</h2>
           {(row === 'camera' || row === 'her' || row === 'mouth' || row === 'caption') && segment.source === 'auto' && !film.action && <IconButton icon={free ? 'unlock' : 'lock'} name={free ? words.free : words.locked} onClick={() => act([{ do: 'change', id: segment.id, set: { locked: free } }], 'lock')} />}
           <IconButton icon="close" name={copy.close} command="leave" onClick={() => onChoose(null)} />
         </div>

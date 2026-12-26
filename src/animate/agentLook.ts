@@ -6,6 +6,8 @@ import type { Film } from './document.ts'
 import type { Sounds } from './sounds.ts'
 import { breathe } from '../breathe.ts'
 import { Backdrops } from './backdrops.ts'
+import { Scenes } from '../scenes/scenes.ts'
+import type { Stopped } from './agentScenes.ts'
 import type { Found, Stood } from './checking.ts'
 import { laidOn } from './captions.ts'
 import { highAt, placeOf, viewAt } from './camera.ts'
@@ -25,7 +27,7 @@ import { loudness } from './waveform.ts'
 
 export type View = 'whole' | 'her' | 'face'
 /** `tries`: the film as it might be, each to be seen at each of the times, in place of the one that is open. */
-interface Asked { times: readonly number[], view: View, /** Whom a view of one is of. */ who?: Who, size: number, tries?: readonly Film[], /** A place in the whole frame, its pixels, to be drawn over it. */ framed?: { x: number, y: number, width: number, height: number } }
+interface Asked { times: readonly number[], view: View, /** Whom a view of one is of. */ who?: Who, size: number, tries?: readonly Film[], /** A place in the whole frame, its pixels, to be drawn over it. */ framed?: { x: number, y: number, width: number, height: number }, /** The film as it might be, to be seen alone in place of the open one. */ instead?: Film }
 
 /** What there is at a moment, in words. */
 export interface Told {
@@ -139,17 +141,19 @@ export class Looker {
   private last: Promise<unknown> = Promise.resolve()
 
   /** One at a time: she can only be at one moment. */
-  look(bench: Bench, ask: Asked): Promise<{ image: { type: string, data: string }, moments: Told[] }> {
+  look(bench: Bench, ask: Asked): Promise<{ image: { type: string, data: string }, moments: Told[], stopped: Stopped[] }> {
     const look = this.last.then(() => this.draw(bench, ask))
     this.last = look.catch(() => {})
     return look
   }
 
-  private async draw(bench: Bench, { times, view, who, size, tries, framed }: Asked) {
-    const { film, run } = await this.ready(bench)
+  private async draw(bench: Bench, { times, view, who, size, tries, framed, instead }: Asked) {
+    const { film: open, run } = await this.ready(bench)
+    const film = instead ?? open
     // While another look or check went on, another may have been opened.
-    if (tries?.some(({ id }) => id !== film.id)) throw new Error('film-changed')
-    const backdrops = new Backdrops(bench.pictures, bench.videos, (media, moving) => bench.lose(film, media, moving))
+    if ([film, ...tries ?? []].some(({ id }) => id !== open.id)) throw new Error('film-changed')
+    const scenes = new Scenes(bench, { needed: true })
+    const backdrops = new Backdrops(bench.pictures, bench.videos, (media, moving) => bench.lose(film, media, moving), scenes)
     try {
       // They may stand elsewhere at another of the times: each picture is of where they are then, on as much room as the first.
       const regionAt = (film: Film, time: number) => regionOf(standing(filmOf(film, who), time), view, run && one(run, who))
@@ -181,6 +185,7 @@ export class Looker {
       }
       for (const { film } of shown) await letteringFor(film)
       const moments: Told[] = []
+      const stopped: Stopped[] = []
       let part: CanvasRenderingContext2D | undefined
       // She alone, or her face, is looked for where she stands: not as the shot there sees her.
       for (const { film: wanted, time, cell: index, mark } of shown) {
@@ -192,7 +197,11 @@ export class Looker {
         // Each has its lettering designed first, which takes a while.
         if (tries) await breathe()
         if (bench.film?.id !== film.id) throw new Error('film-changed')
-        await backdrops.ready(seen, time).catch(error => { throw bench.film?.id === film.id ? error : new Error('film-changed') })
+        await backdrops.ready(seen, time, { run, high: whole.height }).catch(error => { throw bench.film?.id === film.id ? error : new Error('film-changed') })
+        for (const { id, kind } of seen.segments) {
+          const trouble = kind === 'code' && scenes.known(id)?.trouble
+          if (trouble && !stopped.some(({ segment }) => segment === id)) stopped.push({ segment: id, at: time, trouble })
+        }
         compose(into, seen, time, run, backdrops)
         const [x, y] = [index % across * (width + GAP), Math.floor(index / across) * (height + strip + GAP)]
         const region = regionAt(wanted, time)
@@ -221,7 +230,7 @@ export class Looker {
         moments.push(told)
         if (strip) write(context, told, x, y + height, width, mark)
       }
-      return { image: await jpeg(sheet), moments }
+      return { image: await jpeg(sheet), moments, stopped }
     } finally {
       backdrops.dispose()
       this.leaving = setTimeout(() => this.drop(), KEPT)

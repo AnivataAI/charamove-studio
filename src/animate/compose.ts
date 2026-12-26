@@ -1,5 +1,5 @@
-// One frame of a film on a canvas: what stands behind her, then her, both as the shot there is sees them; then the
-// words. The same for the preview at its size and for the export at the film's. An action is she alone, on nothing.
+// One frame of a film on a canvas: what stands behind her, then her, both as the shot there is sees them; then what is
+// before all of it, and the words. The same for the preview at its size and for the export at the film's. An action is she alone, on nothing.
 
 import type { Backdrops, Context } from './backdrops.ts'
 import type { Drawn } from './camera.ts'
@@ -54,7 +54,8 @@ export function compose(context: Context, film: Film, time: number, run: Shown |
   const view = viewAt(film, time, run)
   const [across, down] = [width / view.width, height / view.height]
   context.setTransform(across, 0, 0, down, -view.x * across, -view.y * down)
-  const behind = film.segments.filter(segment => segment.row === 'backdrop' && time >= segment.start && time < endOf(segment)).sort((a, b) => a.start - b.start)
+  const on = (row: Segment['row']) => film.segments.filter(segment => segment.row === row && time >= segment.start && time < endOf(segment)).sort((a, b) => a.start - b.start)
+  const behind = on('backdrop')
   const share = (segment: Segment) => {
     const [into, out] = [segment.fadeIn ?? MEETING, segment.fadeOut ?? 0]
     return Math.max(0, Math.min(1, into > 0 ? (time - segment.start) / into : 1, out > 0 ? (endOf(segment) - time) / out : 1))
@@ -65,15 +66,16 @@ export function compose(context: Context, film: Film, time: number, run: Shown |
   const covered = Math.max(0, ...behind.map(segment => (backdrops?.still(segment) ? share(segment) : 0)))
   if (behind.length === 0 && lettering?.place === 'behind') letters('all')
   else if (covered < 1) letters('ground')
-  for (const segment of behind) {
+  const lay = (segment: Segment) => {
     const still = backdrops?.still(segment)
-    if (!still) continue
+    if (!still) return
     context.globalAlpha = share(segment)
     // Filled, what is over cut off evenly.
     const scale = Math.max(frame.width / still.width, frame.height / still.height)
     const [w, h] = [still.width * scale, still.height * scale]
     still.draw(context, (frame.width - w) / 2, (frame.height - h) / 2, w, h)
   }
+  for (const segment of behind) lay(segment)
   context.globalAlpha = 1
   if (covered > 0) letters('back', covered)
   if (behind.length > 0 && lettering?.place === 'behind') letters('front')
@@ -87,6 +89,8 @@ export function compose(context: Context, film: Film, time: number, run: Shown |
   }
   context.globalAlpha = 1
   context.setTransform(width / frame.width, 0, 0, height / frame.height, 0, 0)
+  for (const segment of on('front')) lay(segment)
+  context.globalAlpha = 1
   if (!lettering) drawCaption(context, film, time)
   else if (lettering.place !== 'behind') letters('front')
   // Over all else, and of the whole picture: a near shot would cut it off with her. Once for each file that asks for it.

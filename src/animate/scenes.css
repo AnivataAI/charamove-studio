@@ -1,0 +1,19 @@
+/* Scenes drawn by code: those that are there, and one as it is written. */
+.ready-scenes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 6px; }
+.ready-scenes button { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 0; border: 0; border-radius: 8px; background: none; text-align: center; }
+.ready-scenes img { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 8px; object-fit: cover; box-shadow: 0 0 0 1px var(--line); }
+.ready-scenes button:hover img { box-shadow: 0 0 0 1px var(--tick); }
+.ready-scenes em { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-style: normal; font-size: 12px; line-height: 16px; color: var(--dim); }
+.ready-scenes button:hover em { color: var(--ink); }
+.links { display: inline-flex; gap: 12px; }
+.scene-wrong { position: sticky; z-index: 1; top: -12px; margin: -12px 0 0; padding: 12px 0 8px; background: var(--panel); display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.scene-wrong p { color: var(--error); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.code { display: grid; grid-template-columns: auto minmax(0, 1fr); height: 320px; min-height: 120px; overflow: hidden; resize: vertical; border: 1px solid transparent; border-radius: 10px; background: var(--well); }
+.code:focus-within { border-color: var(--signal); }
+.code > * { margin: 0; padding: 8px 0; font: 12px/18px ui-monospace, Menlo, Consolas, monospace; }
+.code pre { overflow: hidden; padding-inline: 8px 6px; color: var(--dim-on-grey); text-align: right; font-variant-numeric: tabular-nums; }
+.code pre .bad { color: var(--error); font-weight: 700; }
+.code textarea { min-width: 0; padding-right: 8px; border: 0; outline: none; resize: none; background: none; color: var(--ink); white-space: pre; tab-size: 2; overflow: auto; user-select: text; -webkit-user-select: text; }
+.scene-said { max-height: 90px; margin: 0; overflow: auto; color: var(--dim); font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.segment.bad { box-shadow: inset 0 0 0 1px var(--error); }
+.film-panel .field > .title .links .link, .film-panel .field > .title:has(+ .code) .link, .field > .title:has(+ .ready-scenes) .link { color: var(--ink); }

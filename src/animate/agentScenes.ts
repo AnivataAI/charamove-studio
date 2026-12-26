@@ -1,0 +1,236 @@
+// Scenes as an AI writes them (../scenes/): each is read and drawn before it goes in the film, and what is wrong with it
+// is told by its line. One that is wrong is kept for the AI that wrote it, so that a word of it can be put right.
+
+import type { By, FilmStore } from './filmStore.ts'
+import type { Bench } from './bench.ts'
+import type { Step } from './commands.ts'
+import type { Film, Scene, Segment } from './document.ts'
+import type { Looker, Told } from './agentLook.ts'
+import type { Around, Trouble } from '../scenes/scenes.ts'
+import type { SceneParam } from '../scenes/params.ts'
+import { done, touchedBetween } from './commands.ts'
+import { endOf, MOST_CODE, newId } from './document.ts'
+import { NotDone } from './notDone.ts'
+import { roomFor } from './room.ts'
+import { wrongValue } from '../scenes/params.ts'
+import { READY_SCENES, readyScene, sceneGuide, type ReadyScene } from '../scenes/ready.ts'
+import { knownParams, paramsOf, Scenes, troubleOf } from '../scenes/scenes.ts'
+
+/** Where a scene stands, as an AI asks for it. */
+export interface Place { row?: 'backdrop' | 'front', start?: number, duration?: number, into?: number, fadeIn?: number, fadeOut?: number }
+type Values = Record<string, number | string | boolean | null>
+export interface Writing { scene?: string, name?: string, code?: string, edits?: { old: string, new: string, all?: boolean }[], place?: Place, values?: Values, look?: number[], label?: string }
+interface Draft { opening: string, name: string, code: string, place?: Place, values?: Values }
+
+/** So many moments of a scene are tried, and so many shown. */
+const [TRIED, SHOWN] = [6, 4]
+/** Longer (ms) than this for a picture the preview does not keep up with. */
+const SMOOTH = 25
+/** How wide what is compared is, and how much of it (of 1) may be another by how a graphics card rounds. */
+const [COMPARED, ALIKE] = [160, 0.004]
+
+export class AgentScenes {
+  private readonly drafts = new Map<string, Draft>()
+
+  constructor(private readonly bench: Bench, private readonly looker: Looker) {}
+
+  private draft(from: number, id: string, opening: string): Draft | undefined {
+    const draft = this.drafts.get(`${from} ${id}`)
+    return draft?.opening === opening ? draft : undefined
+  }
+
+  /** Writes a scene anew or changes one, has it drawn, and puts it in the film when nothing is wrong with it. */
+  async write({ scene: asked, name, code, edits, place, values, look, label }: Writing, { store, read, by }: { store: FilmStore, read: number | undefined, by: By }): Promise<{ data: Record<string, unknown>, image?: { type: string, data: string } }> {
+    const { film } = store
+    if (film.action) throw new NotDone('cannot_do', 'An action is she alone: scenes are for films.')
+    const kept = asked === undefined ? undefined : this.draft(by.id!, asked, store.opening)
+    const had = asked === undefined ? undefined : film.scenes?.[asked]
+    if (asked !== undefined && !kept && !had) throw new NotDone('not_found', `There is no scene ${asked}. Read_scene lists them; to write a new one leave scene out.`)
+    if (code !== undefined && edits) throw new NotDone('bad_value', 'Give code or edits, not both.')
+    const [was, whole] = [kept ?? had, kept?.code ?? had?.code]
+    if (whole === undefined && code === undefined) throw new NotDone('bad_value', 'A new scene needs code. read_scene without anything tells how one is written.')
+    const next: Scene = { name: name?.trim() || was?.name || 'Scene', code: edits ? edited(whole!, edits) : code ?? whole! }
+    if (next.code.length > MOST_CODE) throw new NotDone('bad_value', `A scene has ${MOST_CODE} letters at most.`)
+    const id = asked ?? this.newScene(film)
+    const on = film.segments.filter(({ scene }) => scene === id)
+    place ??= kept?.place
+    if (values || kept?.values) values = { ...kept?.values, ...values }
+    if (!place && on.length === 0) {
+      if (film.segments.some(({ row }) => row === 'backdrop')) throw new NotDone('bad_value', 'Give place: row, start and duration. There is a backdrop in this film already, and what is there makes room.')
+      place = {}
+    }
+    /** What becomes of `film` for it; the segment put in is named here, to be the same one when it is done. */
+    const added = place ? newId(film) : undefined
+    const stepsIn = (film: Film): Step[] => {
+      const steps: Step[] = [{ do: 'scene', id, scene: next }]
+      if (place) {
+        const { row = 'backdrop', start = 0, duration = Math.max(0.1, film.seconds - start), ...more } = place
+        const segment = { ...more, id: added!, row, kind: 'code', start, duration, scene: id, locked: true, ...(values ? { values: Object.fromEntries(Object.entries(values).filter(([, value]) => value !== null)) as Segment['values'] } : {}) }
+        steps.push({ do: 'add', segment }, ...(row === 'backdrop' ? roomFor(film, { ...segment, amount: 1, source: 'agent' }) : []))
+      } else if (values) steps.push(...on.map((segment): Step => ({ do: 'change', id: segment.id, set: { values: values as Segment['values'] } })))
+      return steps
+    }
+    const steps = stepsIn(film)
+    const after = done(film, steps, 'agent')
+    const touched = touchedBetween(film, after)
+    if (read !== undefined) store.refuseStale(read, by, touched)
+    const draft: Draft = { opening: store.opening, ...next, ...(place ? { place } : {}), ...(values ? { values } : {}) }
+    this.drafts.set(`${by.id} ${id}`, draft)
+
+    const wrong = (trouble: Trouble, said: readonly string[] = [], at?: number) => new NotDone('scene_wrong', `${had ? 'The film has the scene as it was.' : 'It is not in the film.'} What you wrote is kept as scene ${id}: send edits for it, not all of it again.`, { scene: id, ...told(trouble, next.code), ...(at === undefined ? {} : { at }), ...(said.length > 0 ? { console: said } : {}) })
+    const params = await paramsOf(next).catch(error => { throw wrong(troubleOf(error)) })
+    const segment = after.segments.find(each => each.id === (added ?? on[0].id))!
+    this.refuseValues(params, values ?? {}, after, id)
+    const found = await tryOut(this.bench, after, segment)
+    if (found.trouble) throw wrong(found.trouble, found.said, found.at)
+    refuseCut(by)
+    const last = endOf(segment) - 1 / film.frame.fps
+    const times = look ?? Array.from({ length: SHOWN }, (_, index) => segment.start + segment.duration * (0.1 + 0.8 * index / (SHOWN - 1)))
+    const seen: { image?: { type: string, data: string }, moments: Told[], stopped: Stopped[] } = times.length === 0 ? { moments: [], stopped: [] } : await this.looker.look(this.bench, { times: [...new Set(times.map(time => Math.round(Math.min(look ? film.seconds : last, time) * film.frame.fps) / film.frame.fps))].sort((a, b) => a - b), view: 'whole', size: 1200, instead: after })
+    // With her in it something may go wrong that does not without.
+    const own = seen.stopped.find(({ segment }) => after.segments.find(({ id }) => id === segment)?.scene === id)
+    if (own) throw wrong(own.trouble, [], own.at)
+    refuseCut(by)
+    if (this.bench.state.store !== store) throw new Error('film-changed')
+    this.bench.perform(stepsIn(store.film), label?.trim() || next.name, { by, read })
+    this.drafts.delete(`${by.id} ${id}`)
+    return {
+      data: {
+        rev: `${store.opening}.${store.rev}`, scene: id, segments: store.film.segments.filter(({ scene }) => scene === id).map(({ id, row, start, duration, values }) => ({ id, row, start, duration, ...(values ? { values } : {}) })),
+        ...(params.length > 0 ? { params: params.map(plainParam) } : {}), ms_a_picture: Math.round(found.took * 10) / 10,
+        ...(found.said.length > 0 ? { console: found.said } : {}), ...(seen.moments.length > 0 ? { moments: seen.moments.map(({ at }) => at) } : {}), ...(found.notes.length > 0 ? { notes: found.notes } : {}),
+      },
+      ...(seen.image ? { image: seen.image } : {}),
+    }
+  }
+
+  private newScene(film: Film): string {
+    let number = 1
+    while (film.scenes?.[`x${number}`] || [...this.drafts.keys()].some(key => key.endsWith(` x${number}`))) number += 1
+    return `x${number}`
+  }
+
+  private refuseValues(params: readonly SceneParam[], values: Values, film: Film, scene: string): void {
+    for (const [key, value] of Object.entries(values)) {
+      const param = params.find(param => param.key === key)
+      if (!param) throw new NotDone('bad_value', `Scene ${scene} has no param ${key}; it has ${params.map(({ key }) => key).join(', ') || 'none'}. Nothing was done.`)
+      const wrong = value === null ? null : wrongValue(param, value, id => film.media[id]?.kind === 'picture')
+      if (wrong) throw new NotDone('bad_value', `${wrong}. Nothing was done.`)
+    }
+  }
+
+  /** `set`: what is to be set of each of these segments of `film`, seen by what their scenes say can be. */
+  async refuseWrong(film: Film, set: ReadonlyMap<string, Values>): Promise<void> {
+    for (const [id, values] of set) {
+      const segment = film.segments.find(segment => segment.id === id)
+      const scene = segment?.scene === undefined ? undefined : film.scenes?.[segment.scene]
+      const params = scene && await paramsOf(scene).catch(() => null)
+      if (params) this.refuseValues(params, values, film, segment!.scene!)
+    }
+  }
+
+  /** How scenes are written and which there are; or one of them, whole; or one that is ready. */
+  async read({ scene: id, example }: { scene?: string, example?: ReadyScene }, store: FilmStore | null, from: number): Promise<Record<string, unknown>> {
+    if (example !== undefined) return { example, code: (await readyScene(example)).code, how: 'To put it in, give this code to write_scene, changed as you like.' }
+    const film = store?.film
+    if (id === undefined) return { guide: await sceneGuide(), examples: READY_SCENES, ...(film ? { scenes: this.list(film) } : {}), how: 'Then write_scene. For how one is done read an example by its id.' }
+    const draft = store ? this.draft(from, id, store.opening) : undefined
+    const scene = draft ?? film?.scenes?.[id]
+    if (!scene) throw new NotDone('not_found', `There is no scene ${id}. There is ${Object.keys(film?.scenes ?? {}).join(', ') || 'none'}.`)
+    const read = await paramsOf(scene).then(params => ({ params: params.map(plainParam) }), error => ({ stopped: told(troubleOf(error), scene.code) }))
+    return { scene: id, source_name: scene.name, ...(draft ? { not_in_the_film: 'This is what you wrote last, which was not taken. Without edits for it the film keeps what it has.' } : {}), ...read, on: this.on(film!, id), code: scene.code }
+  }
+
+  private on(film: Film, id: string): object[] {
+    return film.segments.filter(({ scene }) => scene === id).map(({ id, row, start, duration, into, values }) => {
+      const trouble = this.bench.scenes.known(id)?.trouble
+      return { id, row, start, duration, ...(into ? { into } : {}), ...(values ? { values } : {}), ...(trouble ? { stopped: told(trouble, film.scenes![film.segments.find(segment => segment.id === id)!.scene!].code) } : {}) }
+    })
+  }
+
+  /** The scenes of `film`, without their code. */
+  list(film: Film): object[] {
+    return Object.entries(film.scenes ?? {}).map(([id, scene]) => {
+      const params = knownParams(scene)
+      return { id, source_name: scene.name, letters: scene.code.length, ...(params ? { params: params.map(plainParam) } : {}), on: this.on(film, id) }
+    })
+  }
+
+  /** What is wrong with the scenes of `film` between two times. */
+  async check(film: Film, from: number, to: number, signal?: AbortSignal): Promise<object[]> {
+    const found: object[] = []
+    for (const segment of film.segments.filter(({ kind, start }) => kind === 'code' && start < to).filter(segment => endOf(segment) > from)) {
+      if (signal?.aborted) throw new Error('stopped')
+      const { trouble, notes, at } = await tryOut(this.bench, film, segment)
+      const about = { from: segment.start, to: endOf(segment), segments: [segment.id] }
+      if (trouble) found.push({ what: 'scene_stopped', ...about, ...(at === undefined ? {} : { at }), ...told(trouble, film.scenes![segment.scene!].code), how: 'It is not seen, and the film cannot be exported with it. Put it right with write_scene.' })
+      for (const how of notes) found.push({ what: 'scene', ...about, how })
+    }
+    return found
+  }
+}
+
+export interface Stopped { segment: string, at: number, trouble: Trouble }
+
+const refuseCut = (by: By) => { if (by.signal?.aborted) throw new Error('cut') }
+
+/** `code` with each of `edits` done, one after another; each must be told from all else in it. */
+export function edited(code: string, edits: NonNullable<Writing['edits']>): string {
+  return edits.reduce((now, { old, new: next, all }, index) => {
+    const many = old === '' ? 0 : now.split(old).length - 1
+    if (many === 0) throw new NotDone('bad_value', `edits[${index}]: old is not in the scene as it is now, letter by letter. read_scene gives it. Nothing was done.`)
+    if (many > 1 && !all) throw new NotDone('bad_value', `edits[${index}]: old is in the scene ${many} times. Give more of what is around it, or all: true. Nothing was done.`)
+    return now.split(old).join(next)
+  }, code)
+}
+
+const KINDS: Record<Trouble['kind'], string> = {
+  wrong: '', slow: 'It did not come to an end and was stopped: a loop without end, or far too much to work out for one picture.',
+  held: 'It was being drawn when the studio’s window broke down, and is not begun again by itself. Write it otherwise: less memory, smaller canvases, less in a shader.', room: 'The place scenes run in could not be opened. Try once more, then tell the user.',
+}
+/** What went wrong, with the lines of the scene around it. */
+export function told({ kind, message, line, column }: Trouble, code: string): Record<string, unknown> {
+  const lines = code.split('\n')
+  const near = line === undefined || line < 1 || line > lines.length ? undefined : lines.slice(Math.max(0, line - 3), line + 2).map((text, index) => `${Math.max(1, line - 2) + index}${Math.max(1, line - 2) + index === line ? ' >' : '  '} ${text.slice(0, 200)}`).join('\n')
+  return { error: kind === 'wrong' ? message : `${KINDS[kind]} (${message})`, ...(line === undefined ? {} : { line, ...(column ? { column } : {}) }), ...(near ? { source: near } : {}) }
+}
+
+const plainParam = ({ name, ...param }: SceneParam) => ({ ...param, ...(typeof name === 'string' && name !== param.key ? { name } : {}) })
+
+/** Draws `segment` at some moments all over it, and one of them again in another room: whatever goes wrong, and whether a moment is always the same. */
+async function tryOut(bench: Bench, film: Film, segment: Segment): Promise<{ trouble: Trouble | null, at?: number, said: readonly string[], took: number, notes: string[] }> {
+  const alone: Film = { ...film, segments: film.segments.filter(({ kind, id }) => kind !== 'code' || id === segment.id) }
+  const around: Around = { run: null, high: film.frame.height }
+  const times = Array.from({ length: TRIED }, (_, index) => segment.start + (segment.duration - 1 / film.frame.fps) * index / (TRIED - 1)).filter(time => time >= 0)
+  const small = new OffscreenCanvas(COMPARED, Math.max(1, Math.round(COMPARED * film.frame.height / film.frame.width))).getContext('2d', { willReadFrequently: true })!
+  const seen = (scenes: Scenes) => {
+    small.clearRect(0, 0, small.canvas.width, small.canvas.height)
+    scenes.still(segment)?.draw(small, 0, 0, small.canvas.width, small.canvas.height)
+    return small.getImageData(0, 0, small.canvas.width, small.canvas.height).data
+  }
+  const [one, other] = [new Scenes(bench, { needed: true }), new Scenes(bench, { needed: true })]
+  try {
+    const took: number[] = []
+    let [plain, before] = [true, new Uint8ClampedArray()]
+    for (const time of times) {
+      await one.ready(alone, time, around)
+      const known = one.known(segment.id)
+      if (known?.trouble) return { trouble: known.trouble, at: Math.round(time * 1000) / 1000, said: known.said, took: 0, notes: [] }
+      took.push(known?.took ?? 0)
+      before = seen(one)
+      plain &&= before.every((value, index) => value === before[index % 4])
+    }
+    const notes: string[] = []
+    if (plain) notes.push('Every moment that was tried is one plain colour, or nothing: was anything drawn?')
+    await other.ready(alone, times.at(-1)!, around)
+    const again = seen(other)
+    const apart = again.reduce((many, value, index) => many + (Math.abs(value - before[index]) > 12 ? 1 : 0), 0) / again.length
+    if (apart > ALIKE || other.known(segment.id)?.trouble) notes.push('The same moment is another picture when it is come to another way: draw changes something that stays (a variable of the module, or state). So the export will not be what the preview shows. Work it out from time, or move it on in step.')
+    const usual = took.slice(1).sort((a, b) => a - b)[(took.length - 1) >> 1] ?? took[0]
+    if (usual > SMOOTH) notes.push(`A picture takes ${Math.round(usual)} ms at the film’s size: the preview will not keep up, and the export takes ${Math.ceil(usual * segment.duration * film.frame.fps / 1000)} s longer.`)
+    return { trouble: null, said: one.known(segment.id)?.said ?? [], took: usual, notes }
+  } finally {
+    one.dispose()
+    other.dispose()
+  }
+}

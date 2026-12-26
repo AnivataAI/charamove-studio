@@ -2,14 +2,14 @@
 // steps, a batch of them is done whole or not at all, and is one step to undo.
 
 import type { Drawn } from './camera.ts'
-import type { Captions, Curve, Film, Lettering, Media, Other, Segment, Source, Words } from './document.ts'
+import type { Captions, Curve, Film, Lettering, Media, Other, Scene, Segment, Source, Words } from './document.ts'
 import type { BeatFix } from './pulse.ts'
 import type { Recording } from './recording.ts'
 import { halvesOf } from './camera.ts'
 import { alongIn, everyone, idOf, moved, otherOf, whoOf } from './cast.ts'
 import { parted } from './captions.ts'
 import { passing } from './entrances.ts'
-import { CAST_SINCE, endOf, figureSince, FRAME_RATES, intoAfter, LETTERING_SINCE, LINES_SINCE, LONGEST, MOST_CAST, MOST_SEGMENTS, newId, SHORTEST, usualCaptions, usualLettering, versionFor, wrongAction, wrongCaptions, wrongLettering, wrongWith, wrongStand } from './document.ts'
+import { CAST_SINCE, CODE_SINCE, endOf, figureSince, FRAME_RATES, intoAfter, LETTERING_SINCE, LINES_SINCE, LONGEST, MOST_CAST, MOST_SCENES, MOST_SEGMENTS, newId, SHORTEST, usualCaptions, usualLettering, versionFor, wrongAction, wrongCaptions, wrongLettering, wrongScene, wrongWith, wrongStand } from './document.ts'
 import { mendable, mended } from './pulse.ts'
 import { wrongRecording } from './recording.ts'
 
@@ -30,6 +30,8 @@ export type Step =
   | { do: 'media', id: string, media: Media | null }
   /** Takes in what was recorded of a face, under a name of its own. */
   | { do: 'recording', id: string, recording: Recording }
+  /** Takes in a scene drawn by code, or writes the one that is called so anew. */
+  | { do: 'scene', id: string, scene: Scene }
   /** Puts right what was heard wrong of a sound's beats. */
   | { do: 'beats', media: string, fix: BeatFix }
   /** All unlocked segments of a source on these rows, replaced by others: a first draft made again. */
@@ -67,6 +69,12 @@ function tidied(segment: Segment): Segment {
     if (next.fadeOut === 0) delete next.leave
   }
   return next
+}
+
+/** `values` with `set` of them otherwise: null takes one back to how the scene itself says it. */
+function valuesWith(values: Segment['values'], set: object = {}): Segment['values'] {
+  const all = Object.fromEntries(Object.entries({ ...values, ...set }).filter(([, value]) => value !== null && value !== undefined))
+  return Object.keys(all).length > 0 ? all : undefined
 }
 
 /**
@@ -128,7 +136,9 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       // What is changed by hand or by an agent is kept as it was put; a lock given or taken alone is only that.
       const only = Object.keys(step.set).every(name => name === 'locked')
       // An ease that is picked takes the place of a curve.
-      const changed = tidied({ ...segment, ...(only ? {} : lineOf(segment)), ...(step.set.ease ? { curve: undefined } : {}), ...step.set, id: segment.id, source: only || step.beside ? segment.source : by, ...(only || step.beside || step.set.locked !== undefined ? {} : { locked: true }) })
+      // Of what is set of a scene only that is changed which is given; another scene knows none of it.
+      const values = step.set.values || (step.set.scene !== undefined && step.set.scene !== segment.scene) ? { values: valuesWith(step.set.scene === undefined || step.set.scene === segment.scene ? segment.values : undefined, step.set.values) } : {}
+      const changed = tidied({ ...segment, ...(only ? {} : lineOf(segment)), ...(step.set.ease ? { curve: undefined } : {}), ...step.set, ...values, id: segment.id, source: only || step.beside ? segment.source : by, ...(only || step.beside || step.set.locked !== undefined ? {} : { locked: true }) })
       const wrong = wrongWith(changed, next)
       if (wrong) throw new Refused(at, wrong)
       segments[index] = changed
@@ -232,6 +242,12 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       const wrong = wrongRecording(step.recording)
       if (wrong) throw new Refused(at, wrong)
       next = { ...next, recordings: { ...next.recordings, [step.id]: step.recording } }
+    } else if (step.do === 'scene') {
+      const wrong = /^\w{1,40}$/.test(step.id) ? wrongScene(step.scene) : 'a scene’s id must be 1 to 40 letters, digits or _'
+      if (wrong) throw new Refused(at, wrong)
+      if (next.action) throw new Refused(at, 'an action is she alone: it has no scenes')
+      if (Object.keys(next.scenes ?? {}).length >= MOST_SCENES && !Object.hasOwn(next.scenes!, step.id)) throw new Refused(at, `a film has ${MOST_SCENES} scenes at most`)
+      next = { ...next, version: Math.max(next.version, CODE_SINCE), scenes: { ...next.scenes, [step.id]: { name: step.scene.name, code: step.scene.code } } }
     } else if (step.do === 'beats') {
       const media = next.media[step.media]
       if (!media?.beats) throw new Refused(at, `${step.media} has no beats that were found`)
@@ -290,7 +306,10 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
 /** What a caption made by itself said, kept with it once it is changed. */
 const lineOf = ({ row, source, of, text, start }: Segment): Pick<Segment, 'of'> => (row === 'caption' && of === undefined && source === 'auto' ? { of: { text: text!, start } } : {})
 
-/** Which segments, and which of the film's own fields (`film.name`), differ between two of its states. */
+/** What a scene is called among what was touched, before its id. */
+export const SCENE = 'scene.'
+
+/** Which segments, scenes (`scene.x1`), and which of the film's own fields (`film.name`), differ between two of its states. */
 export function touchedBetween(before: Film, after: Film): string[] {
   const touched: string[] = []
   if (before.segments !== after.segments) {
@@ -303,7 +322,10 @@ export function touchedBetween(before: Film, after: Film): string[] {
     touched.push(...was.keys())
   }
   for (const name of new Set([...Object.keys(before), ...Object.keys(after)]) as Set<keyof Film>) {
-    if (name !== 'segments' && before[name] !== after[name] && JSON.stringify(before[name]) !== JSON.stringify(after[name])) touched.push(`film.${name}`)
+    if (name === 'scenes') {
+      const [was, is] = [before.scenes ?? {}, after.scenes ?? {}]
+      if (was !== is) for (const id of new Set([...Object.keys(was), ...Object.keys(is)])) if (was[id]?.code !== is[id]?.code || was[id]?.name !== is[id]?.name) touched.push(`${SCENE}${id}`)
+    } else if (name !== 'segments' && before[name] !== after[name] && JSON.stringify(before[name]) !== JSON.stringify(after[name])) touched.push(`film.${name}`)
   }
   // Listened to for the first time it is as it was put in.
   if (Object.entries(after.media).some(([id, { beats }]) => before.media[id]?.beats && JSON.stringify(before.media[id].beats) !== JSON.stringify(beats))) touched.push('film.beats')

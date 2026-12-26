@@ -1,0 +1,12 @@
+<!doctype html><meta charset="utf-8"><title>room</title><script>
+// The room a scene runs in: a page of no origin, whose policy (it is served with it) lets it reach nothing. All it does
+// is to begin the program it is given in a worker, with a line to whoever asked: what never ends is ended with the room.
+let worker = null
+addEventListener('message', ({ data, ports }) => {
+  if (worker) return
+  worker = new Worker(URL.createObjectURL(new Blob([data.program], { type: 'text/javascript' })))
+  worker.onerror = event => { event.preventDefault(); parent.postMessage({ room: 'broken', message: String(event.message) }, '*') }
+  worker.postMessage(null, [ports[0]])
+})
+parent.postMessage({ room: 'open' }, '*')
+</script>
