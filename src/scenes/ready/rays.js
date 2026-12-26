@@ -4,6 +4,7 @@ export const params = {
   dot: { name: { zh: '圆点', ja: 'ドット', en: 'Dots' }, value: '#fff3c4' },
   count: { name: { zh: '数量', ja: '数', en: 'Count' }, value: 16, min: 4, max: 48, step: 1 },
   turn: { name: { zh: '转动', ja: '回転', en: 'Turn' }, value: 0.3, min: -3, max: 3 },
+  lit: { name: { zh: '角色受光', ja: 'キャラへの光', en: 'Light on character' }, value: 0.7, min: 0, max: 1 },
 }
 
 export function draw({ ctx, width, height, time, params, figure, beat, bars }) {
@@ -41,3 +42,6 @@ export function draw({ ctx, width, height, time, params, figure, beat, bars }) {
   }
   ctx.fill()
 }
+
+// From behind her, brighter on the beat.
+export const light = ({ params: { ground, lit }, beat }) => ({ from: 90, colour: ground, dark: '#c98a5a', strength: 0.3 * lit, shade: 0.5 * lit, rim: (0.8 + 0.5 * beat.pulse) * lit, tint: 0.3 * lit })

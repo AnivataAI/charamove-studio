@@ -13,7 +13,8 @@ import type { Brand } from '../livliv/sign.ts'
 import type { Film, Part } from './document.ts'
 import { FigurePlayer } from '@myriad-you/figure-player'
 import { LEANS } from './camera.ts'
-import { BREATH } from './document.ts'
+import { BREATH, endOf } from './document.ts'
+import { lightAt, lights } from '../scenes/lights.ts'
 import { loops, once } from './loop.ts'
 import { lightAtlasOf, shades } from '../lightAtlas.ts'
 import { lightOf, AT_REST, risesOf, type Rises } from '../looking.ts'
@@ -29,6 +30,12 @@ import { blinksIn, chances, momentOf } from './sample.ts'
 const EVERY = 2
 /** How many frames are kept, about 100 KB each: twenty seconds. */
 const MOST_KEPT = 600
+/** In place of a light's name: that of the scenes. */
+const SCENES = Symbol('scenes')
+/** So long (s) one of the user's takes to go from her to how the scenes light her. */
+const GOING = 3
+/** Whether a scene may light her, as far as that can be read of it. */
+const mayLight = ({ segments, scenes }: Film) => segments.some(({ kind, scene }) => kind === 'code' && /\blight\b/.test(scenes?.[scene!]?.code ?? ''))
 const lit = (light: string | null) => lightOf({ ...AT_REST, light: (light ?? 'off') as never })
 /** For an action, without what drifts in the air about her: it is not hers, and does not come round again. */
 const litAlone = (light: string | null) => {
@@ -100,11 +107,14 @@ export class FigureRun implements Run {
   private hurried = false
   /** The player's own clock, steps. */
   private clock = 0
-  private light: string | null = null
+  /** Which light of the film's she is in; that of a scene has no name. */
+  private light: string | null | typeof SCENES = null
+  /** What that of the scenes was as she was lit last. */
+  private byScenes = ''
   /** How she was lit where she stands, while a frame kept is shown in its own light. */
   private shone: ResolvedFigureLight | null = null
   /** `near`: drawn on the way up to a time, when what hangs was not yet quite where it would be. */
-  private kept = new Map<number, { pose: Anime25DPose, light: ResolvedFigureLight, near: boolean }>()
+  private kept = new Map<number, { pose: Anime25DPose, light: ResolvedFigureLight, byScenes: boolean, near: boolean }>()
   private disposed = false
   /** What draws the mark asked for by the LivLiv character she was made of. */
   private brand: Brand | null = null
@@ -205,7 +215,7 @@ export class FigureRun implements Run {
 
   /** Has ready what a light that falls on her needs, when the film has one; without it she is lit by her outline alone. */
   async shade(film: Film): Promise<void> {
-    if (this.shaded || !film.segments.some(({ part, kind }) => part === 'light' && kind !== 'wind' && shades(lit(kind)))) return
+    if (this.shaded || !(mayLight(film) || film.segments.some(({ part, kind }) => part === 'light' && kind !== 'wind' && shades(lit(kind))))) return
     this.shaded = true
     const atlas = await lightAtlasOf(this.manifest.anime25dPlayback as Playback, this.atlasUrl).catch(() => null)
     if (!this.disposed) this.player.setLightAtlas(atlas)
@@ -245,11 +255,15 @@ export class FigureRun implements Run {
 
   /** Draws `time` if its frame is kept, as it is or nearly so. She is then still where she stood, for going on from there. */
   show(time: number): 'there' | 'near' | null {
+    this.relight()
     const step = this.stepIn(time)
     const kept = this.kept.get(step - step % EVERY)
     if (!kept) return null
     this.shone ??= structuredClone(this.player.light())
-    this.player.setLight(asked(kept.light), { immediate: true })
+    // The scenes may light her otherwise by now, or none does any more: she stands the same in it.
+    const at = once(this.film!, step * STEP)
+    const own = this.litBy(at) === 'free' ? lightAt(this.film!, at) : null
+    this.player.setLight(own ?? (kept.byScenes && this.litBy(at) === 'free' ? null : asked(kept.light)), { immediate: true })
     if (!this.player.renderPose(kept.pose)) return null
     this.bare = false
     return kept.near ? 'near' : 'there'
@@ -261,6 +275,7 @@ export class FigureRun implements Run {
    */
   go(time: number, budget: number, live = false): boolean {
     if (!this.film) return false
+    this.relight()
     let step = this.stepIn(time)
     if (this.hurried && !live) this.at = null
     if (this.at !== null) step = nextBy(this.film, step, this.at, this.begun)
@@ -273,7 +288,7 @@ export class FigureRun implements Run {
     if (this.shone) {
       // Lit again as she was where she stands.
       this.player.setLight(asked(this.shone), { immediate: true })
-      this.player.setLight(this.lit(this.light))
+      if (this.light !== SCENES) this.player.setLight(this.lit(this.light))
       this.shone = null
     }
     if (start !== null) this.begin(start)
@@ -287,7 +302,11 @@ export class FigureRun implements Run {
     if (this.at !== step) return false
     // Drawn from its pose, without the glints of what she wears: they come when they will, and would be in a loop
     // each time round, or cut off where it ends.
-    const pose = this.film.action || this.bare ? this.player.getPose() : null
+    // The scenes may light her otherwise since she came here.
+    const at = once(this.film, step * STEP)
+    const changed = this.litBy(at) === 'free' && JSON.stringify(lightAt(this.film, at)) !== this.byScenes
+    if (changed) this.shine(at, null, true)
+    const pose = this.film.action || this.bare || changed ? this.player.getPose() : null
     if (pose) this.player.renderPose(pose)
     this.bare = false
     return true
@@ -323,11 +342,42 @@ export class FigureRun implements Run {
     const moment = momentOf(this.film!, loops(this.film!) ? time : Math.max(0, time), facesOf(this.manifest.anime25dPlayback as object))
     const bodyLift = Math.max(-this.rises.sink, Math.min(this.rises.rise, (moment.driver.bodyLift as number | undefined) ?? 0))
     this.player.set(followed(this.manifest.anime25dPlayback as object, { ...moment.driver, bodyLift }))
-    if (moment.light !== this.light || immediate) {
-      this.light = moment.light
-      this.player.setLight(this.lit(moment.light), { immediate })
-    }
+    this.shine(time, moment.light, immediate)
   }
+
+  /** Whose light she is in at `time`: the user's (`own`), that of the scenes (`free`), or on the way from one to the other (`going`). */
+  private litBy(time: number): 'own' | 'going' | 'free' {
+    const film = this.film!
+    let by: 'own' | 'going' | 'free' = film.action ? 'own' : 'free'
+    for (const each of film.segments) {
+      if (each.part !== 'light' || each.kind === 'wind' || each.start > time) continue
+      if (each.then === 'hold' || time < endOf(each)) return 'own'
+      if (time < endOf(each) + GOING) by = 'going'
+    }
+    return by
+  }
+
+  /** Lights her at `time` by the light called `named`, or else as the scenes do. */
+  private shine(time: number, named: string | null, immediate: boolean): void {
+    const at = once(this.film!, time)
+    const by = this.litBy(at)
+    const scenes = named === null && by !== 'own' ? lightAt(this.film!, at) : null
+    const was = this.light
+    this.light = scenes ? SCENES : named
+    this.byScenes = JSON.stringify(scenes)
+    // They tell each moment themselves; a cut of theirs is one for her too.
+    if (scenes || (was === SCENES && named === null)) this.player.setLight(scenes, { immediate: immediate || by === 'free' })
+    else if (this.light !== was || immediate) this.player.setLight(this.lit(named), { immediate })
+  }
+
+  /** What was on the way to how the scenes light her is no longer so, when they do it otherwise. */
+  private relight(): void {
+    if (this.turns === lights.turns) return
+    this.turns = lights.turns
+    for (const [step] of this.kept) if (this.litBy(step * STEP) === 'going') this.kept.delete(step)
+    if (this.at !== null && this.litBy(once(this.film!, this.at * STEP)) === 'going') this.at = null
+  }
+  private turns = 0
 
   private advance(): void {
     this.at! += 1
@@ -343,7 +393,7 @@ export class FigureRun implements Run {
     if (!pose) return
     this.stood = pose.driver as unknown as Record<string, unknown>
     this.kept.delete(at)
-    this.kept.set(at, { pose, light: structuredClone(this.player.light()), near: this.begun > startFor(this.film!, this.at!) })
+    this.kept.set(at, { pose, light: structuredClone(this.player.light()), byScenes: this.light === SCENES, near: this.begun > startFor(this.film!, this.at!) })
     if (this.kept.size > MOST_KEPT) this.kept.delete(this.kept.keys().next().value!)
   }
 

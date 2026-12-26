@@ -5,6 +5,7 @@ export const params = {
   count: { name: { zh: '数量', ja: '数', en: 'Count' }, value: 70, min: 5, max: 250, step: 5 },
   wind: { name: { zh: '风', ja: '風', en: 'Wind' }, value: 1, min: -3, max: 3 },
   clear: { name: { zh: '透明', ja: '透明', en: 'Transparent' }, value: false },
+  lit: { name: { zh: '角色受光', ja: 'キャラへの光', en: 'Light on character' }, value: 0.7, min: 0, max: 1 },
 }
 
 export function draw({ ctx, width, height, time, params, random, music }) {
@@ -44,3 +45,6 @@ export function draw({ ctx, width, height, time, params, random, music }) {
     ctx.restore()
   }
 }
+
+// Soft daylight; over another picture it leaves her as she is.
+export const light = ({ params: { clear, lit } }) => (clear ? { strength: 0, shade: 0, rim: 0, tint: 0 } : { from: 110, colour: '#fff1ea', dark: '#c9a0c8', strength: 0.5 * lit, shade: 0.5 * lit, rim: 0.8 * lit, tint: 0.2 * lit })

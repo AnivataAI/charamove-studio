@@ -14,8 +14,9 @@ export const params = {
 
 export function setup(f) { return { /* made once: positions, paths, canvases */ } }   // optional
 export function step(state, f) { /* moves state on by f.dt, 1/60 s */ }                // optional: only for what builds on itself
-export function draw(f, state) { /* one moment, from nothing */ }                      // needed, but for one that has only camera
+export function draw(f, state) { /* one moment, from nothing */ }                      // needed, but for one that has only camera or light
 export function camera(f) { return { x: 0, y: 0, zoom: 1 } }                           // optional: moves what is seen
+export function light(f) { return { from: 90, colour: '#ffffff', strength: .5 } }     // optional: lights the figures
 export const captions = false    // only where the scene shows the words itself: the film's own captions stay away while it is on
 ```
 
@@ -68,13 +69,31 @@ All these times are the scene's own, as `time` is.
 
 ## Moving the camera
 
-`camera(f)` gives where the picture is looked at from, on top of the shots and all the while the scene is on: { x, y, zoom }, each optional. `x`, `y`: aside and down, in shares of what is seen, within 0.3; `zoom`: so many times nearer than the shot, 0.5 to 3; under 1 goes farther out than the shot, down to the whole picture, where it stops. It moves the backdrop and the figures; `front` scenes and words stay. A scene with `camera` and no `draw` goes on `front`: on `backdrop` it would take the place of the backdrop.
+`camera(f)` gives where the picture is looked at from, on top of the shots and all the while the scene is on: { x, y, zoom }, each optional. `x`, `y`: aside and down, in shares of what is seen, within 0.3; `zoom`: so many times nearer than the shot, 0.5 to 3; under 1 goes farther out than the shot, down to the whole picture, where it stops. It moves the backdrop and the figures; `front` scenes and words stay. A scene with no `draw` goes on `front`: on `backdrop` it would take the place of the backdrop.
 ```js
 export function camera({ beat, noise, time }) { return { x: (noise(time * .4) - .5) * .02, zoom: 1 + beat.pulse * .03 } }
 ```
 It is worked out for the whole segment beforehand, 60 times a second: by `time`, the music, the words, `params`, `random`, `noise`, and so without state, `ctx`, `figure` and `view`. Going aside needs room: where a shot shows the whole picture it comes nearer throughout, by twice the farthest it goes aside; a nearer shot has that room already. Where the segment begins or ends within the film it comes and goes over 0.4 s by itself, at the film's own ends not. The notes on what you wrote say how far it goes at most, and look how near it is at each moment (`camera 1.43x`: so many times the whole picture, the shot counted in).
 Keep it light. What shakes or beats: 0.01 aside, 1.03 nearer; slow and round rather than jerky, and nearer on the beat rather than aside. A slow way over several seconds may go farther, 0.8 to 1.2. The shots under it go on: take their `move` away first, and have none pass over (`fadeIn`) where you push. Several cameras at once add up: one is enough.
 `lines` and `bars` are heard apart: the bar a line begins on may start some hundredths before it. Compare with 0.2 s to spare.
+
+## Lighting the figures
+
+`light(f)` gives the light the scene throws on the figures while it is on, so that they stand in the picture and not before it. All optional:
+```js
+export function light({ params, beat }) {
+  return {
+    from: 160,           // degrees: 0 from the right, 90 from above, 180 from the left, 270 from below
+    colour: '#ffb27a',   // of the light
+    strength: .5,        // 0 to 1: how much brighter the side toward it is
+    shade: .4,           // 0 to 1: how much darker the far side is
+    dark: '#5a5aa0',     // the colour of that
+    rim: .5 + .3 * beat.pulse,  // 0 to 1: along the outline
+    tint: .2,            // 0 to 1: all of them toward the colour
+  }
+}
+```
+Told beforehand as `camera` is: by `time`, the music, the words, `params`, `random`, `noise`. Give a backdrop one that fits what it shows: from where its brightest part is, in that colour. A slider for how much of it is good to have. Of backdrops the one on top counts; a `front` scene's light goes over it. The user's own light on a figure (part `light`) goes before all of them. Characters of other makers' formats are not lit.
 
 ## Working on the picture itself
 

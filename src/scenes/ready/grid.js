@@ -5,6 +5,7 @@ export const params = {
   speed: { name: { zh: '速度', ja: '速さ', en: 'Speed' }, value: 1, min: 0, max: 4 },
   sun: { name: { zh: '太阳', ja: '太陽', en: 'Sun' }, value: true },
   side: { name: { zh: '太阳位置', ja: '太陽の位置', en: 'Sun position' }, value: 0.2, min: 0, max: 1 },
+  lit: { name: { zh: '角色受光', ja: 'キャラへの光', en: 'Light on character' }, value: 0.7, min: 0, max: 1 },
 }
 
 const GRID = `
@@ -33,3 +34,6 @@ void main() {
 }`
 
 export const draw = ({ shade, params }) => shade(GRID, params)
+
+// Lit from where the sun stands.
+export const light = ({ params: { sun, side, horizon, lit }, beat }) => ({ from: sun ? 170 - 160 * side : 90, colour: horizon, dark: '#5a45b0', strength: (sun ? 0.8 : 0.3) * lit, shade: 0.9 * lit, rim: (1.1 + 0.3 * beat.pulse) * lit, tint: 0.4 * lit })

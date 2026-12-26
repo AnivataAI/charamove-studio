@@ -1,14 +1,11 @@
-// Where scenes take the camera, on top of its shots. A scene that says so gives its way once for all the time it is on
-// (`camera` in guide.md), so that what is seen at a moment is known without asking it: the same on the page and in a
-// file. Until it was read there is none.
+// Where scenes take the camera, on top of its shots (`camera` in guide.md). Told beforehand (told.ts).
 
 import type { Film, Scene, Segment } from '../animate/document.ts'
 import type { Box } from './room.ts'
 import { endOf } from '../animate/document.ts'
-import { codeOf } from './code.ts'
+import { Told, toldAt } from './told.ts'
 
-/** So many times a second its way is told, between it goes straight; and what is told each time: aside, down, how much nearer. */
-export const STEERS = 60
+/** What is told each time: aside, down, how much nearer. */
 export const TOLD = 3
 /** The farthest it goes: aside in shares of what is seen, and nearer or farther by so many times. */
 const ASIDE = 0.3
@@ -36,33 +33,15 @@ export function wayOf(told: unknown): Way | null {
   return way
 }
 
-/** The ways there are, by the segment as it is and the code of its scene; and the last of each by its name, for while it is read again for how it is set now. */
-let own = new WeakMap<Segment, Map<string, Way>>()
-const last = new Map<string, Way>()
-const MOST = 200
-/** So many codes are remembered of one segment. */
-const TRIED = 4
+const ways = new Told<Way>()
+export const steer = (segment: Segment, scene: Scene, way: Way): void => ways.put(segment, scene, way)
+/** Another number once a way is another. */
+export const steered = (): number => ways.turns
+/** Forgets them all. */
+export const unsteered = (): void => ways.clear()
+
 /** Those that take the camera nowhere: of a film looked at without its camera. */
 const still = new WeakSet<Segment>()
-const keyOf = ({ id }: Segment, scene: Scene) => `${id} ${codeOf(scene)}`
-
-let turns = 0
-/** Another number once a way is another. */
-export const steered = (): number => turns
-
-export function steer(segment: Segment, scene: Scene, way: Way): void {
-  const ways = own.get(segment) ?? new Map<string, Way>()
-  const code = codeOf(scene)
-  const had = ways.get(code)
-  if (had && (had === way || (had.told.length === way.told.length && had.told.every((value, index) => value === way.told[index])))) return
-  own.set(segment, ways)
-  turns += 1
-  for (const [all, key, most] of [[ways, code, TRIED], [last, keyOf(segment, scene), MOST]] as const) {
-    all.delete(key)
-    all.set(key, way)
-    if (all.size > most) all.delete(all.keys().next().value!)
-  }
-}
 
 /** `film` with the segments of its scenes its own, so that no other film's ways are theirs; `moves`: whether they take the camera anywhere. */
 export function apart(film: Film, moves = true): Film {
@@ -74,24 +53,14 @@ export function apart(film: Film, moves = true): Film {
   }) }
 }
 
-/** Forgets them all. */
-export function unsteered(): void {
-  own = new WeakMap()
-  last.clear()
-  turns += 1
-}
-
-function wayIn(film: Pick<Film, 'scenes'>, segment: Segment): Way | undefined {
-  const scene = segment.kind === 'code' && last.size > 0 && !still.has(segment) ? film.scenes?.[segment.scene!] : undefined
-  return scene && (own.get(segment)?.get(codeOf(scene)) ?? last.get(keyOf(segment, scene)))
-}
+const wayIn = (film: Pick<Film, 'scenes'>, segment: Segment): Way | undefined => (still.has(segment) ? undefined : ways.of(film, segment))
 
 /** How much nearer it goes, with what it needs to go aside. */
 const nearOf = (way: Way | undefined) => (way ? way.nearest * (1 + 2 * Math.max(way.aside, way.down)) : 1)
 
 /** How much nearer than its shots the camera goes at most between `from` and `to`. */
 export function nearestBy(film: Pick<Film, 'scenes' | 'segments'>, from: number, to: number): number {
-  if (last.size === 0) return 1
+  if (!ways.any) return 1
   const all = film.segments.flatMap(segment => (segment.start < to && endOf(segment) > from && wayIn(film, segment) ? [{ from: Math.max(from, segment.start), to: endOf(segment), near: nearOf(wayIn(film, segment)) }] : []))
   // Several count together only while they are on together: there are the most of them as one of them begins.
   return Math.max(1, ...all.map(({ from: at }) => all.reduce((most, one) => (one.from <= at && one.to > at ? most * one.near : most), 1)))
@@ -99,15 +68,13 @@ export function nearestBy(film: Pick<Film, 'scenes' | 'segments'>, from: number,
 
 /** What is seen at `time` where the shots show `box`: never past the picture's sides, for which it comes as much nearer as it needs, the same all along. */
 export function steeredBox(film: Pick<Film, 'scenes' | 'segments' | 'frame' | 'seconds'>, time: number, box: Box): Box {
-  if (last.size === 0) return box
+  if (!ways.any) return box
   let [x, y, zoom, aside, down] = [0, 0, 1, 0, 0]
   for (const segment of film.segments) {
     if (time < segment.start || time >= endOf(segment) + (endOf(segment) >= film.seconds ? 1 : 0)) continue
     const way = wayIn(film, segment)
     if (!way) continue
-    const at = bounded((time - segment.start) * STEERS, 0, way.told.length / TOLD - 1)
-    const [a, b] = [Math.floor(at), Math.min(way.told.length / TOLD - 1, Math.floor(at) + 1)]
-    const told = [0, 1, 2].map(index => way.told[a * TOLD + index] + (way.told[b * TOLD + index] - way.told[a * TOLD + index]) * (at - a))
+    const told = toldAt(way.told, TOLD, time - segment.start)
     const share = soft(bounded(Math.min(segment.start < 0.001 ? 1 : (time - segment.start) / EASE, endOf(segment) >= film.seconds - 0.001 ? 1 : (endOf(segment) - time) / EASE), 0, 1))
     x += told[0] * share
     y += told[1] * share

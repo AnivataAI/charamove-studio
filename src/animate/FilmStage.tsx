@@ -163,7 +163,7 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
   useEffect(() => {
     const all = [[undefined, state.her] as const, ...state.others]
     for (const [who, her] of all) her?.run.shade(filmOf(film, who)).then(() => { renew() }, () => {})
-  }, [state.her, state.others, film.segments])
+  }, [state.her, state.others, film.segments, film.scenes])
 
   /**
    * She is put elsewhere by dragging her, and so are the captions; a click on one chooses it. In a shot of less than the

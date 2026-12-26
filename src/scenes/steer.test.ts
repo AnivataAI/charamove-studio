@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Film, Segment } from '../animate/document.ts'
-import { apart, nearestBy, steer, steeredBox, STEERS, unsteered, wayOf } from './steer.ts'
+import { apart, nearestBy, steer, steeredBox, unsteered, wayOf } from './steer.ts'
+import { EACH } from './told.ts'
 
 const film = (segments: Partial<Segment>[], code = 'a') => ({ frame: { width: 1600, height: 900 }, seconds: 10, scenes: { x1: { name: 'x', code } }, segments: segments.map((each, index) => ({ id: `s${index}`, kind: 'code', row: 'front', scene: 'x1', start: 0, duration: 10, ...each })) }) as unknown as Film
 const whole = { x: 0, y: 0, width: 1600, height: 900 }
-const told = (at: (time: number) => [number, number, number], seconds = 10) => new Float32Array(Array.from({ length: seconds * STEERS + 1 }, (_, index) => at(index / STEERS)).flat())
+const told = (at: (time: number) => [number, number, number], seconds = 10) => new Float32Array(Array.from({ length: seconds * EACH + 1 }, (_, index) => at(index / EACH)).flat())
 const inside = ({ x, y, width, height }: typeof whole) => x >= -1e-6 && y >= -1e-6 && x + width <= 1600 + 1e-6 && y + height <= 900 + 1e-6
 
 test('nothing is moved before a way was told', () => {

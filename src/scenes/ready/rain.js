@@ -4,6 +4,7 @@ export const params = {
   other: { name: { zh: '副灯光', ja: '副の灯り', en: 'Other lights' }, value: '#4fb3c9' },
   rain: { name: { zh: '雨量', ja: '雨量', en: 'Rain' }, value: 0.6, min: 0, max: 1 },
   slant: { name: { zh: '倾斜', ja: '傾き', en: 'Slant' }, value: 0.12, min: -0.5, max: 0.5 },
+  lit: { name: { zh: '角色受光', ja: 'キャラへの光', en: 'Light on character' }, value: 0.7, min: 0, max: 1 },
 }
 
 export function draw({ ctx, width, height, time, params, random, beat, music }) {
@@ -42,3 +43,6 @@ export function draw({ ctx, width, height, time, params, random, beat, music }) 
     ctx.stroke()
   }
 }
+
+// The night is on her too, a little of it.
+export const light = ({ params: { lit } }) => ({ from: 100, colour: '#a9c8ff', dark: '#59709f', strength: 0.3 * lit, shade: lit, rim: 0.9 * lit, tint: 0.8 * lit })

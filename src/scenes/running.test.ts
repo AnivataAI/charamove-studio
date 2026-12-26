@@ -1,5 +1,6 @@
 // How the scenes of a film are asked for, with a room that answers at once in place of the browser's.
 
+import { lightAt } from './lights.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { setTimeout as wait } from 'node:timers/promises'
@@ -11,7 +12,7 @@ import { sceneIn } from '../animate/sceneSteps.ts'
 import { shifted } from '../animate/shots.ts'
 import { viewAt } from '../animate/camera.ts'
 
-interface Asked { id: number, load?: string, tune?: { values?: Record<string, number> }, camera?: { count: number }, draw?: { time: number, cut?: number, figures: { x: number }[], pictures?: Record<string, object> } }
+interface Asked { id: number, load?: string, tune?: { values?: Record<string, number> }, told?: { what: string, count: number }, draw?: { time: number, cut?: number, figures: { x: number }[], pictures?: Record<string, object> } }
 const asked: Asked[] = []
 let [rooms, slow, loading, set] = [0, 0, 0, 1]
 const heard = new Set<(event: object) => void>()
@@ -46,9 +47,9 @@ Object.assign(globalThis, {
           const ask = data as Asked
           if (ask.load?.includes('BAD')) return void port.postMessage({ id: ask.id, said: [], wrong: { message: 'bad' } })
           if (ask.tune) set = ask.tune.values?.much ?? 1
-          if (ask.camera && set === 0) return void port.postMessage({ id: ask.id, said: [], wrong: { message: 'camera gave zoom Infinity' } })
+          if (ask.told && set === 0) return void port.postMessage({ id: ask.id, said: [], wrong: { message: 'camera gave zoom Infinity' } })
           asked.push(ask)
-          setTimeout(() => port.postMessage({ id: ask.id, said: [], ...(ask.load ? { loaded: [], captions: !ask.load.includes('captions = false'), camera: ask.load.includes('camera'), draws: ask.load.includes('draw') } : ask.tune ? { tuned: true } : ask.camera ? { way: new Float32Array(Array.from({ length: ask.camera.count }, () => [0, 0, 2]).flat()) } : { picture: new Picture(), took: 1 }) }), ask.draw ? slow : ask.load ? loading : 0)
+          setTimeout(() => port.postMessage({ id: ask.id, said: [], ...(ask.load ? { loaded: [], captions: !ask.load.includes('captions = false'), camera: ask.load.includes('camera'), light: ask.load.includes('light('), draws: ask.load.includes('draw') } : ask.tune ? { tuned: true } : ask.told ? { told: new Float32Array(Array.from({ length: ask.told.count }, () => (ask.told!.what === 'camera' ? [0, 0, 2] : [0.5, 0.5, 0.5, 0.2, 1, 0, 1, 0, 0, 0, 0, 1])).flat()) } : { picture: new Picture(), took: 1 }) }), ask.draw ? slow : ask.load ? loading : 0)
         }
       } },
     }),
@@ -322,11 +323,25 @@ test('no more cameras are read once it is stopped', async () => {
   for (let index = 0; index < 4; index += 1) ({ film } = moves(film, `${CAMERA} // ${index}`))
   ;[asked.length, loading] = [0, 40]
   const stopping = new AbortController()
-  const reading = new Scenes(kept).steered(film, stopping.signal)
+  const reading = new Scenes(kept).steered(film, true, stopping.signal)
   await wait(20)
   stopping.abort()
   await reading
   loading = 0
   assert.equal(asked.filter(({ load }) => load).length, 1)
   assert.equal(rooms, 0)
+})
+
+test('how a scene lights her is known before anything is drawn', async () => {
+  const { film, id } = moves(plain, 'export function light() { return {} }')
+  const scenes = new Scenes(kept)
+  assert.equal(lightAt(film, 5), null)
+  const own = await scenes.steered(film)
+  assert.equal(lightAt(own, 5)!.angle, 0)
+  // The one it was made of is another film's.
+  await scenes.ready(film, 5, { run, high: 1080 })
+  assert.equal(scenes.known(id)?.trouble, null)
+  assert.ok(scenes.lightOf(id))
+  assert.equal(scenes.wayOf(id), null)
+  scenes.dispose()
 })

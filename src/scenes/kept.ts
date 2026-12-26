@@ -6,7 +6,7 @@ import type { SceneParam, SceneValues } from './params.ts'
 import { wrongScene } from '../animate/document.ts'
 import { wrongValues } from './params.ts'
 import { SCENE_GROUPS } from './ready.ts'
-import { onlySteers, usesOf } from './uses.ts'
+import { drawsNothing, onlySteers, usesOf } from './uses.ts'
 
 export const SCENE_FILE = 'charascene'
 const FORMAT = 'charamove-scene'
@@ -27,7 +27,7 @@ export const showsWords = (code: string): boolean => /^[ \t]*export\s+const\s+ca
 const joins = (code: string) => usesOf(code).some(use => use === 'before' || use === 'after')
 
 /** What a scene is for where nothing says it. */
-const groupOf = (code: string): Group => (joins(code) ? 'cut' : showsWords(code) ? 'words' : onlySteers(code) ? 'camera' : usesOf(code).length > 0 ? 'over' : 'behind')
+const groupOf = (code: string): Group => (joins(code) ? 'cut' : showsWords(code) ? 'words' : onlySteers(code) ? 'camera' : usesOf(code).length > 0 || drawsNothing(code) ? 'over' : 'behind')
 
 /** The scene on `segment` as one kept apart; `params`: what can be set of it. */
 export function keptOf(film: Film, segment: Segment, params: readonly SceneParam[]): KeptScene {

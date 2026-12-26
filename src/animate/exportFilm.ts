@@ -86,14 +86,14 @@ export async function exportFilm({ host, film, as, run, backdrops, sounds, dir, 
         sounded += length
       }
     }
+    // Where scenes take the camera and how they light her is known first: how she is drawn goes by it.
+    film = await backdrops.steered(film, signal)
+    last = performance.now()
     for (const [who, one] of run ? run.cast ?? new Map<Who, Run>([[undefined, run]]) : []) {
       const own = filmOf(film, who)
       one.setFilm(own)
       await one.shade(own)
     }
-    // Where scenes take the camera is known first: how large all is drawn goes by it.
-    film = await backdrops.steered(film, signal)
-    last = performance.now()
     await letteringFor(film)
     const check = () => {
       if (signal.aborted) throw new ExportFailed('stopped')
