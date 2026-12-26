@@ -7,7 +7,7 @@ import type { Anime25DPose, FigureLight, ResolvedFigureLight } from '@myriad-you
 import type { Playback } from '../edits.ts'
 import type { Leans } from './camera.ts'
 import type { Shown } from './compose.ts'
-import type { Film } from './document.ts'
+import type { Film, Part } from './document.ts'
 import { FigurePlayer } from '@myriad-you/figure-player'
 import { LEANS } from './camera.ts'
 import { BREATH } from './document.ts'
@@ -44,6 +44,8 @@ const stepAt = (time: number) => Math.max(0, stepOf(time))
 
 /** One moved through a film, by whichever player draws it: FigureRun here, or LivLivRun (../livliv/run.ts). */
 export interface Run extends Shown {
+  /** The parts there is nothing for in whoever draws her: they are not offered for her, nor taken. */
+  readonly without: readonly Part[]
   readonly leans: Leans
   /** The time she stands at; null when nowhere. */
   readonly time: number | null
@@ -59,10 +61,13 @@ export interface Run extends Shown {
   show(time: number): 'there' | 'near' | null
   /** Goes toward `time` for at most `budget` ms, and tells whether she is there, drawn. */
   go(time: number, budget: number): boolean
+  /** Its graphics are gone and do not come back: another has to be made. */
+  readonly gone?: boolean
   dispose(): void
 }
 
 export class FigureRun implements Run {
+  readonly without = []
   readonly canvas: HTMLCanvasElement
   private readonly player: FigurePlayer
   private film: Film | null = null

@@ -5,7 +5,7 @@ import { test } from 'node:test'
 import { done } from '../animate/commands.ts'
 import { newFilm, readFilm, VERSION } from '../animate/document.ts'
 import { facesAt, momentOf } from '../animate/sample.ts'
-import { aboutOf, characterKey } from './about.ts'
+import { aboutOf, characterKey, isCharacter } from './about.ts'
 import { drawnFaces, poseOf, wholeOf } from './pose.ts'
 import { MOST_BYTES, picturesOf, readLivLiv } from './read.ts'
 import { roomOf, standFor } from './run.ts'
@@ -23,6 +23,12 @@ test('what a file says of itself is shown as plain words, and only links that ar
   // Those made before there was `meta` ask for the mark too.
   assert.deepEqual(aboutOf({ name: 'a', watermark: 'LivLiv' } as unknown as ModelDef).watermark, { kind: 'livliv', center: true })
   assert.deepEqual(aboutOf({ name: 'a', meta: { watermark: { kind: 'livliv', center: false } } } as unknown as ModelDef).watermark, { kind: 'livliv', center: false })
+})
+
+test('what was kept of a character is shown only when it is whole', () => {
+  const whole = { hash: HASH, about: aboutOf({ name: 'a', meta: { author: { name: 'b' }, license: { id: 'c', text: 'd' } } } as unknown as ModelDef), portrait: 'data:image/png;base64,AA' }
+  assert.ok(isCharacter(whole) && isCharacter({ hash: HASH, about: aboutOf({} as ModelDef) }))
+  for (const damaged of [null, {}, [], 'x', { hash: HASH }, { ...whole, about: null }, { ...whole, about: { name: 'a' } }, { ...whole, about: { ...whole.about, author: {} } }, { ...whole, about: { ...whole.about, license: { id: 'c', text: {} } } }, { ...whole, about: { ...whole.about, license: { id: 'c', url: {} } } }, { ...whole, portrait: 'https://example.com/' }]) assert.ok(!isCharacter(damaged), JSON.stringify(damaged))
 })
 
 test('what is no character is refused, with why', async () => {

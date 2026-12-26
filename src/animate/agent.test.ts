@@ -526,7 +526,12 @@ test('a character of LivLiv’s goes in a film, and is told of with its terms an
   assert.deepEqual([bench.film!.figure!.kind, bench.film!.version], ['livliv', 7])
   assert.equal((await failed('open_project', { new: 'Idle', figure: key, action: 'idle' })).code, 'cannot_do')
   for (const [tool, args] of [['open_figure', { figure: key }], ['manage_figure', { action: 'rename', figure: key, name: 'x', label: 'x' }], ['look_figure', { figure: key }]] as const) assert.match((await failed(tool, args)).how, /only be put in a film/)
-  bench.put({ her: { package: hash, gestures: { L: [], R: [] }, lit: false, run: { size: { width: 10, height: 10 }, face: null, leans: {} }, make: async () => { throw new Error('no page') }, leave: () => {} } as never, loading: false })
+  bench.put({ her: { package: hash, gestures: { L: [], R: [] }, without: ['gesture', 'light'], run: { size: { width: 10, height: 10 }, face: null, leans: {} }, make: async () => { throw new Error('no page') }, leave: () => {} } as never, loading: false })
   const { rev } = await did('get_project')
   for (const segment of [{ row: 'her', part: 'light', kind: 'wind', start: 1, duration: 1 }, { row: 'her', part: 'gesture', kind: 'wave', side: 'R', start: 1, duration: 2 }]) assert.match((await failed('edit_timeline', { base_rev: rev, label: 'x', steps: [{ do: 'add', segment }] })).how, /neither light nor wind/)
+  // In a film made for another figure, what she cannot do stays, and is told of.
+  bench.perform([{ do: 'add', segment: { row: 'her', part: 'light', kind: 'wind', start: 1, duration: 1 } as never }], 'add', { by: HAND })
+  const { figure } = (await did('get_project')).project
+  assert.deepEqual(figure.does_not_do, bench.film!.segments.map(({ id }) => id))
+  assert.match(figure.does_not_do_how, /^1 segments? /)
 })

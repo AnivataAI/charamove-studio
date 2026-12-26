@@ -19,6 +19,17 @@ export interface Character {
   portrait?: string
 }
 
+const isTold = (value: unknown, ...lines: string[]): value is Record<string, unknown> => typeof value === 'object' && value !== null && lines.every(name => typeof (value as Record<string, unknown>)[name] === 'string')
+
+/** Whether what was kept of one can be shown: the file it was in may be damaged. */
+export function isCharacter(value: unknown): value is Character {
+  if (!isTold(value, 'hash') || !isTold(value.about, 'name')) return false
+  const { author, license } = value.about
+  const maybe = (value: unknown) => value === undefined || typeof value === 'string'
+  return (author === null || (isTold(author, 'name') && maybe(author.url))) && (license === null || (isTold(license, 'id') && maybe(license.text) && maybe(license.url)))
+    && (value.portrait === undefined || (typeof value.portrait === 'string' && value.portrait.startsWith('data:image/png;')))
+}
+
 /** What a film calls one by. */
 export const characterKey = (hash: string) => `livliv:${hash}`
 

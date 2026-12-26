@@ -317,13 +317,15 @@ export class Agent {
     const own = film.figure && [...here, ...site].find(({ key }) => key === film.figure!.key)
     const newer = own && current(own) !== film.figure!.package ? current(own) : null
     const heard = sounds ? await this.heard(film, from, to) : null
+    // Put in for another figure: they stay, for when she is back.
+    const idle = her ? film.segments.filter(({ part }) => part && her.without.includes(part)).map(({ id }) => id) : []
     const written = film.action ? await this.written(film) : { mp4: { short_sides: sidesFor(film.frame), at_most_mb: Object.fromEntries(QUALITIES.map(quality => [quality, Math.ceil(megabytesOf(film, { ...asItIs(film), quality }))])) } }
     return {
       data: {
         rev,
         project: {
           id: film.id, source_name: film.name, ...(kept ? {} : { only_looked_at: true }), ...(film.action ? { action: { ...film.action, ...(film.action.lines ? {} : { frames: framesOf(film) }) } } : {}), seconds: film.seconds, frame: film.frame, stand: film.stand,
-          figure: film.figure ? { key: film.figure.key, source_name: film.figure.name, version: film.figure.package, ready: her !== null, ...(her ? {} : loading ? { loading: true } : { how: 'She could not be loaded. Put her in again with open_project.' }), ...(newer ? { newer_version: newer } : {}) } : null,
+          figure: film.figure ? { key: film.figure.key, source_name: film.figure.name, version: film.figure.package, ready: her !== null, ...(her ? {} : loading ? { loading: true } : { how: 'She could not be loaded. Put her in again with open_project.' }), ...(newer ? { newer_version: newer } : {}), ...(idle.length > 0 ? { does_not_do: idle.slice(0, MOST_NOTES), does_not_do_how: `${idle.length} segments of this film do nothing on her: ${NOT_FOR_CHARACTERS} They stay, for another figure. Tell the user.` } : {}) } : null,
           ...(film.mouthShift ? { mouthShift: film.mouthShift } : {}), ...(film.draft ? { draft: film.draft } : {}), ...(film.captions ? { captions: film.captions } : {}), ...(film.lettering ? { lettering: film.lettering } : {}), ...(film.noShots ? { no_shots: 'All were taken out: a draft makes none until shots is true.' } : {}),
           ...written,
           // The kinds of shots there are for her where she stands, and how many times nearer each is.
@@ -607,7 +609,7 @@ export class Agent {
     const { her } = this.bench.state
     if (!her) return
     for (const { start, part, kind, side = 'both' } of segments) {
-      if (!her.lit && (part === 'gesture' || part === 'light')) throw new NotDone('cannot_do', `The ${part} ${kind} at ${start} s: ${NOT_FOR_CHARACTERS} Nothing was done.`)
+      if (part && her.without.includes(part)) throw new NotDone('cannot_do', `The ${part} ${kind} at ${start} s: ${NOT_FOR_CHARACTERS} Nothing was done.`)
       if (part === 'gesture' && !canGesture(her.gestures, kind as never, side)) throw new NotDone('cannot_do', `The gesture ${kind} at ${start} s: it was not drawn for ${side === 'both' ? 'both hands' : `the hand ${side}`}. Drawn: L ${her.gestures.L.join(', ') || 'none'}; R ${her.gestures.R.join(', ') || 'none'}. Nothing was done.`)
     }
   }

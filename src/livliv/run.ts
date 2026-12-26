@@ -5,7 +5,7 @@
 import type { Puppet } from '@livliv-dev/player/runtime'
 import type { Context } from '../animate/backdrops.ts'
 import type { Leans } from '../animate/camera.ts'
-import type { Film } from '../animate/document.ts'
+import type { Film, Part } from '../animate/document.ts'
 import type { Run } from '../animate/figureRun.ts'
 import type { Moment } from '../animate/sample.ts'
 import type { LivLivFile } from './read.ts'
@@ -58,6 +58,8 @@ export function standFor(file: Pick<LivLivFile, 'model'>): Film['stand'] {
 interface Kept { stood: Stood, blink: number | null }
 
 export class LivLivRun implements Run {
+  /** LivLiv's player has no hands drawn to be shown, and no light or wind to fall on it. */
+  readonly without: readonly Part[] = ['gesture', 'light']
   readonly canvas = document.createElement('canvas')
   readonly size: { width: number, height: number }
   readonly face: Run['face']
@@ -95,14 +97,16 @@ export class LivLivRun implements Run {
     })
     this.canvas.addEventListener('webglcontextrestored', () => {
       if (this.disposed) return
-      this.puppet = this.anew()
+      const puppet = this.puppet = this.anew()
       this.fit(Number(this.wanted.split(' ')[1]))
       this.load().then(() => {
+        // Taken away and given back once more meanwhile: that one is waited for.
+        if (puppet !== this.puppet) return
         this.kept.clear()
         this.at = null
         this.shown = ''
         this.lost = null
-      }, error => { this.failed = error })
+      }, error => { if (puppet === this.puppet) this.failed = error ?? true })
     })
   }
 
@@ -152,7 +156,7 @@ export class LivLivRun implements Run {
     const at = (driver: Moment['driver']) => {
       putBack(this.puppet, this.rest)
       this.take(poseOf({ driver, mouth: null }, { faces: new Map(), open: 1, breath: 0, grounded: isWhole(this.file) }))
-      for (let step = 0; step < 90; step += 1) this.puppet.update(STEP, false)
+      for (let step = 0; step < 90; step += 1) this.step()
       this.puppet.update(0)
       this.puppet.render()
       const head = this.puppet.anchor('head')
@@ -190,6 +194,10 @@ export class LivLivRun implements Run {
     this.shown = ''
   }
 
+  get gone(): boolean {
+    return this.failed !== null || (this.lost !== null && performance.now() - this.lost > LOST)
+  }
+
   get time(): number | null {
     return this.at === null ? null : Math.max(0, this.at * STEP)
   }
@@ -206,7 +214,7 @@ export class LivLivRun implements Run {
   go(time: number, budget: number): boolean {
     if (!this.film) return false
     if (this.puppet.gl.isContextLost()) this.lost ??= performance.now()
-    if (this.failed || (this.lost !== null && performance.now() - this.lost > LOST)) throw new Error('figure-lost')
+    if (this.gone) throw new Error('figure-lost')
     if (this.lost !== null) return false
     const step = Math.max(0, stepOf(time))
     this.begin(step)
@@ -240,10 +248,17 @@ export class LivLivRun implements Run {
     if (nearest !== null) this.ask()
   }
 
+  /** A step on. Its soft parts go by the scale it was last drawn at: here always that of its own size, whatever was drawn, or not. */
+  private step(): void {
+    const { width, height } = this.size
+    this.puppet.lastView = [2 / width, 2 / height, 0, 0, width, height]
+    this.puppet.update(STEP, false)
+  }
+
   private advance(): void {
     this.at! += 1
     this.ask()
-    this.puppet.update(STEP, false)
+    this.step()
     if (this.at! >= 0 && this.at! % EVERY === 0 && !this.kept.has(this.at!)) this.kept.set(this.at!, { stood: taken(this.puppet), blink: this.blink })
   }
 

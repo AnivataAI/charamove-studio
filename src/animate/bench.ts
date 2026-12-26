@@ -16,10 +16,10 @@ import { boundsOf, fitting, RATES, rateFor } from './sheet.ts'
 import { placeOf } from './camera.ts'
 import type { By } from './filmStore.ts'
 import type { Beats } from './beats.ts'
-import type { Film, Media } from './document.ts'
+import type { Film, Media, Part } from './document.ts'
 import { current } from '../host.ts'
 import { gesturesOf } from '../looking.ts'
-import { characterKey } from '../livliv/about.ts'
+import { characterKey, isCharacter } from '../livliv/about.ts'
 import { breathe } from '../breathe.ts'
 import { done } from './commands.ts'
 import { exportFilm } from './exportFilm.ts'
@@ -65,8 +65,8 @@ const tidy = (time: number) => Math.round(time * 1000) / 1000
 export interface Her {
   package: string
   gestures: Gestures
-  /** Lights can fall on her, and the wind blow. */
-  lit: boolean
+  /** The parts she cannot do at all, as whoever draws her says (Run). */
+  without: readonly Part[]
   /** Moved for the preview. */
   run: Run
   /** Another of her, moved by itself, `height` pixels high. */
@@ -254,7 +254,10 @@ export class Bench {
 
   /** Opens film `id`, what was changed of the one before written first; gives how much of it could not be read. */
   async open(id: string, signal?: AbortSignal): Promise<number> {
-    if (this.film?.id === id) return 0
+    if (this.film?.id === id) {
+      if (this.state.her?.run.gone) await this.loadFigure()
+      return 0
+    }
     if (this.state.exporting) throw new Error('busy')
     await this.write()
     const read = readFilm(await this.host.readFilm(id))
@@ -331,7 +334,7 @@ export class Bench {
 
   private async loadFigure(): Promise<void> {
     const wanted = this.film?.figure?.package ?? null
-    if ((this.state.her?.package ?? null) === wanted && !this.state.loading) return
+    if ((this.state.her?.package ?? null) === wanted && !this.state.loading && !this.state.her?.run.gone) return
     if (this.wanted === wanted) return
     this.wanted = wanted
     const turn = ++this.asked
@@ -368,7 +371,8 @@ export class Bench {
     const make = (height?: number) => FigureRun.make(manifest, atlasUrl, height)
     const leave = () => URL.revokeObjectURL(atlasUrl)
     try {
-      return { package: id, gestures: gesturesOf(manifest.anime25dPlayback as Playback), lit: true, run: await make(), make, leave }
+      const run = await make()
+      return { package: id, gestures: gesturesOf(manifest.anime25dPlayback as Playback), without: run.without, run, make, leave }
     } catch (error) {
       leave()
       throw error
@@ -379,7 +383,8 @@ export class Bench {
     const file = await this.characterFile(hash)
     const { LivLivRun } = await import('../livliv/run.ts')
     const make = (height?: number) => LivLivRun.make(file, height)
-    return { package: hash, gestures: { L: [], R: [] }, lit: false, run: await make(), make, leave: () => {} }
+    const run = await make()
+    return { package: hash, gestures: { L: [], R: [] }, without: run.without, run, make, leave: () => {} }
   }
 
   /** The one read last: it is made ready for the film, and then loaded for it. */
@@ -394,7 +399,7 @@ export class Bench {
   }
 
   async listCharacters(): Promise<readonly Character[]> {
-    this.put({ characters: await this.host.characters() })
+    this.put({ characters: (await this.host.characters()).filter(isCharacter) })
     return this.state.characters
   }
 
