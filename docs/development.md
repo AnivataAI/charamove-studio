@@ -88,7 +88,7 @@ To update it, check out the new commit in `player/` and set the same commit for 
 
 ## Package ids
 
-A package is stored under the SHA-256 defined in the figure format (`player/docs/format.md`, §1.3), taken over the manifest as it is in the file.
+A package is stored under the SHA-256 defined in the Charamove format (`player/docs/format.md`, §1.3; that document still uses an earlier name), taken over the manifest as it is in the file.
 
 ## Third-party work
 
