@@ -26,8 +26,10 @@ const NEAR: Record<Exclude<Framing, 'whole'>, { high: number, wide: number, down
   close: { high: 0.58, wide: 0.68, down: 0.44 },
 }
 /** The nearest there is, by the whole picture; and a kind that is not so much nearer is none for her. */
-export const NEAREST = 8
+const NEAREST = 8
 const NEARER = 1.12
+/** Past her close-up by more than this there is little of her to see. */
+const PAST_CLOSE = 1.6
 /** How much nearer a shot comes that moves all the way in, and how far across what is seen one goes all the way aside. */
 const IN = 0.5
 const ASIDE = 0.4
@@ -213,22 +215,61 @@ function movedBy(film: Pick<Film, 'frame' | 'stand'>, her: Drawn, shot: Segment,
   const { move, amount } = shot
   if (!move || amount === 0) return box
   const { width } = film.frame
+  const from = middle(box)
+  const face = faceIn(film, her)
+  const about = face ? middle(face) : from
+  const [x, y] = [bounded(about.x, box.x, box.x + box.width), bounded(about.y, box.y, box.y + box.height)]
+  /** `zoom` times nearer than the whole, her face staying where it is in the picture. */
+  const nearer = (zoom: number): Point => { const less = width / zoom / box.width; return { x: x + (from.x - x) * less, y: y + (from.y - y) * less } }
   const aside = ASIDES[move]
   if (aside) {
-    // There must be room beside it.
-    const zoom = Math.max(width / box.width, 1 + ASIDE * amount)
-    // Across the whole picture it goes from side to side, wherever in it she stands.
-    const at = middle(aimOf(film, box.width > width - 0.5 ? { ...her, face: null } : her, { ...shot, zoom: (shot.zoom ?? 1) * zoom * box.width / width }))
-    const by = ASIDE * amount * (gone - 0.5)
-    return boxAt(film, zoom, { x: at.x + aside[0] * by * width / zoom, y: at.y + aside[1] * by * film.frame.height / zoom })
+    // What was in the middle goes `by` across the picture; at the picture's side it comes nearer to go on.
+    const by = ASIDE * amount * gone
+    const zoom = Math.min(Math.max(NEAREST, width / box.width), Math.max(width / box.width, (0.5 + by) / roomBeside(film, box, aside)))
+    const at = nearer(zoom)
+    return boxAt(film, zoom, aside[0] ? { x: from.x + aside[0] * by * width / zoom, y: at.y } : { x: at.x, y: from.y + aside[1] * by * film.frame.height / zoom })
   }
-  // Every moment as much nearer than the last, her face staying where it is in the picture.
+  // Every moment as much nearer than the last.
   const zoom = Math.min(NEAREST, width / box.width * (1 + IN * amount) ** (move === 'in' ? gone : 1 - gone))
-  const face = faceIn(film, her)
-  const about = face ? middle(face) : middle(box)
-  const [x, y] = [bounded(about.x, box.x, box.x + box.width), bounded(about.y, box.y, box.y + box.height)]
-  const less = width / zoom / box.width
-  return boxAt(film, zoom, { x: x + (middle(box).x - x) * less, y: y + (middle(box).y - y) * less })
+  return boxAt(film, zoom, nearer(zoom))
+}
+
+/** How far it is from the middle of `box` to the picture's side it goes to, in shares of the picture. */
+function roomBeside({ frame }: Pick<Film, 'frame'>, box: Box, [x, y]: readonly [number, number]): number {
+  const share = x ? middle(box).x / frame.width : middle(box).y / frame.height
+  return x + y < 0 ? share : 1 - share
+}
+
+/**
+ * How far a shot is aimed aside, in shares of what it is of, for what is seen of it now, `view`, to go aside by all of
+ * its width and height.
+ */
+export function pullOf(film: Pick<Film, 'frame' | 'stand'>, her: Drawn, shot: Segment, view: Box): Point {
+  const box = aimOf(film, her, shot)
+  if (shot.move === 'in' || shot.move === 'out') return { x: 1, y: 1 }
+  const less = view.width / box.width
+  const aside = shot.move && ASIDES[shot.move]
+  if (!aside || less > 0.999) return { x: less, y: less }
+  // At the picture's side it comes nearer the less room there is: aimed along its way it goes less far.
+  const along = 2 * roomBeside(film, box, aside) * film.frame.width / box.width
+  return aside[0] ? { x: along, y: 1 } : { x: 1, y: along }
+}
+
+/** The most `shot` may be brought nearer by hand; not less than it is. */
+export function nearestFor(film: Pick<Film, 'frame' | 'stand'>, her: Drawn, shot: Aim): number {
+  return Math.min(NEAREST, Math.max(film.frame.width / aimOf(film, her, shot).width, PAST_CLOSE * Math.max(...Object.values(framingsOf(film, her)))))
+}
+
+/**
+ * What to set of a shot for it to be `zoom` times nearer than the whole picture, what is at `on` in what is seen now,
+ * `view`, staying there. `on` is in shares of it.
+ */
+export function zoomedOn(film: Pick<Film, 'frame' | 'stand'>, her: Drawn, shot: Segment, zoom: number, on: Point, view: Box): Required<Pick<Segment, 'x' | 'y' | 'zoom'>> {
+  const box = aimOf(film, her, shot)
+  // Moving in or out it is seen about her face, each place where it is in what the shot is of; else as it lies in the picture.
+  const at = shot.move === 'in' || shot.move === 'out' ? on : { x: (view.x + on.x * view.width - box.x) / box.width, y: (view.y + on.y * view.height - box.y) / box.height }
+  const less = film.frame.width / zoom / box.width
+  return aimAt(film, her, shot.kind, boxAt(film, zoom, { x: box.x + (at.x + (0.5 - at.x) * less) * box.width, y: box.y + (at.y + (0.5 - at.y) * less) * box.height }))
 }
 
 /** What is seen `share` of the way from one to another: as fast all along as it looks, and straight there. */
@@ -260,8 +301,12 @@ export function halvesOf(film: Pick<Film, 'frame' | 'stand'>, her: Drawn, shot: 
   const gone = soft(share, shot.ease)
   const at = (gone: number) => aimAt(film, her, shot.kind, movedBy(film, her, shot, gone))
   const fine = (value: number) => Math.round(value * 1e5) / 1e5
-  // Aside, each half goes to both sides of its own middle.
-  if (ASIDES[move]) return [{ ...at(gone / 2), amount: fine(amount * gone) }, { ...at((1 + gone) / 2), amount: fine(amount * (1 - gone)), fadeIn: undefined }]
+  if (ASIDES[move]) {
+    // The second goes from where it is then to where it went.
+    const [then, end] = [movedBy(film, her, shot, gone), movedBy(film, her, shot, 1)]
+    const left = ASIDES[move]![0] ? Math.abs(middle(end).x - middle(then).x) / end.width : Math.abs(middle(end).y - middle(then).y) / end.height
+    return [{ amount: fine(amount * gone) }, { ...at(gone), amount: fine(Math.min(1, left / ASIDE)), fadeIn: undefined }]
+  }
   const far = (part: number) => fine(((1 + IN * amount) ** part - 1) / IN)
   return [{ ...(move === 'out' ? at(gone) : {}), amount: far(gone) }, { ...(move === 'in' ? at(gone) : {}), amount: far(1 - gone), fadeIn: undefined }]
 }

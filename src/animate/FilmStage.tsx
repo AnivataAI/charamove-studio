@@ -2,11 +2,13 @@
 
 import type { PointerEvent as Press } from 'react'
 import type { Bench, BenchState } from './bench'
+import type { Pinch } from '../useView'
+import type { Box } from './camera'
 import type { Film, Segment } from './document'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { captionAt, laidOn, movedTo } from './captions'
 import { seenAt } from './adding'
-import { aimedBy, aimOf, highAt, placeOf, shotAt, viewAt } from './camera'
+import { aimedBy, aimOf, highAt, nearestFor, placeOf, pullOf, shotAt, viewAt, zoomedOn } from './camera'
 import { compose } from './compose'
 import { words } from './copy'
 import { letteringFor } from './lettering'
@@ -20,6 +22,11 @@ const STILL_BUDGET = 22
 const SAY_AFTER = 350
 /** Times are kept to a millisecond: so near (frames) the next frame it is that one. */
 const FRAME_NEAR = 0.07
+
+/** A shot is so much nearer for each pixel scrolled, and for each pinched; a scroll is over after so long (ms). */
+const SCROLLED = 0.003
+const PINCHED = 0.01
+const SCROLL_OVER = 400
 
 /** How far (s) from the moment a place was marked at it is still seen. */
 const MARK_SEEN = 0.2
@@ -41,8 +48,8 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
     return () => observer.disconnect()
   }, [width, height])
 
-  const latest = useRef({ film, state, chosen })
-  latest.current = { film, state, chosen }
+  const latest = useRef({ film, state, chosen, onChoose, onError })
+  latest.current = { film, state, chosen, onChoose, onError }
   /** Something other than the time is new, and is to be drawn. */
   const stale = useRef(true)
   stale.current = true
@@ -131,7 +138,7 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
     const shot = run && !read ? shotAt(film, bench.time) : null
     if (run && !read && chosen?.row === 'camera' && chosen.id !== shot?.id) return bench.seek(seenAt(chosen))
     const base = shot && aimOf(film, run!, shot)
-    const aimed = base && base.width < film.frame.width * 0.98 ? { shot, run: run!, less: shot.move === 'in' || shot.move === 'out' ? 1 : view.width / base.width } : null
+    const aimed = base && base.width < film.frame.width * 0.98 ? { shot, run: run!, less: pullOf(film, run!, shot, view) } : null
     /** How much of the frame is seen: she is as much slower under the pointer. */
     const less = view.width / film.frame.width
     if (read) {
@@ -153,7 +160,7 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
       if (Math.hypot(event.clientX - from.x, event.clientY - from.y) < 3) return
       try {
         if (read) bench.perform([{ do: 'film', set: { captions: movedTo(film, film.captions!, laid, { x: by.x * film.frame.width, y: by.y * film.frame.height }) } }], 'caption', { key })
-        else if (aimed) bench.perform([{ do: 'change', id: aimed.shot.id, set: aimedBy(film, aimed.run, aimed.shot, { x: -by.x * aimed.less, y: -by.y * aimed.less }) }], 'shot', { key })
+        else if (aimed) bench.perform([{ do: 'change', id: aimed.shot.id, set: aimedBy(film, aimed.run, aimed.shot, { x: -by.x * aimed.less.x, y: -by.y * aimed.less.y }) }], 'shot', { key })
         else bench.perform([{ do: 'film', set: { stand: { ...from.stand, x: round(Math.max(-0.5, Math.min(1.5, from.stand.x + by.x * less))), y: round(Math.max(0.2, Math.min(2.5, from.stand.y + by.y * less))) } } }], 'film', { key })
       } catch (error) {
         onError(error)
@@ -169,6 +176,77 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
     element.addEventListener('pointerup', end)
     element.addEventListener('pointercancel', end)
   }
+
+  /** Scrolled or pinched on the picture, the shot there is nearer or farther about the pointer; a chosen one is gone to first. */
+  useEffect(() => {
+    const element = canvas.current!
+    /** What this scroll began from, and how near it is by now: all of it is one step, and scrolled back it is as it was. */
+    let going: { key: string, shot: Segment, view: Box, on: { x: number, y: number }, client: { x: number, y: number }, zoom: number, nearest: number, rev: number } | null = null
+    let over = 0
+    /** It was undone, or changed by another, while it still rolls on: the rest of it is for nothing. */
+    let undone = false
+    const end = () => {
+      clearTimeout(over)
+      going = null
+      undone = false
+    }
+    const nearer = ({ clientX, clientY }: { clientX: number, clientY: number }, times: number) => {
+      const { chosen, onChoose, onError } = latest.current
+      const { film, state } = bench
+      const run = state.her?.run
+      if (!film || !run || state.playing) return end()
+      const shot = shotAt(film, bench.time)
+      if (chosen?.row === 'camera' && chosen.id !== shot?.id) return bench.seek(seenAt(chosen))
+      if (!shot) return end()
+      if (going && going.rev !== state.store!.rev) undone = true
+      if (undone) {
+        going = null
+        clearTimeout(over)
+        over = window.setTimeout(end, SCROLL_OVER)
+        return
+      }
+      if (going && going.shot.id !== shot.id) end()
+      if (!going || Math.hypot(clientX - going.client.x, clientY - going.client.y) > 3) {
+        const rect = element.getBoundingClientRect()
+        const on = { x: (clientX - rect.left) / rect.width, y: (clientY - rect.top) / rect.height }
+        if (!going) onChoose(shot.id)
+        going = { key: going?.key ?? `scroll ${performance.now()}`, shot, view: viewAt(film, bench.time, run), on, client: { x: clientX, y: clientY }, zoom: film.frame.width / aimOf(film, run, shot).width, nearest: nearestFor(film, run, shot), rev: state.store!.rev }
+      }
+      clearTimeout(over)
+      over = window.setTimeout(end, SCROLL_OVER)
+      const zoom = Math.max(1, Math.min(going.nearest, going.zoom * times))
+      if (zoom === going.zoom) return
+      going.zoom = zoom
+      try {
+        bench.perform([{ do: 'change', id: shot.id, set: zoomedOn(film, run, going.shot, zoom, going.on, going.view) }], 'shot', { key: going.key })
+        going.rev = state.store!.rev
+      } catch (error) {
+        onError(error)
+      }
+    }
+    const wheel = (event: WheelEvent) => {
+      event.preventDefault()
+      // Not while it is dragged.
+      if (event.buttons !== 0) return
+      const by = event.deltaY * (event.deltaMode === 1 ? 16 : 1)
+      if (by !== 0) nearer(event, Math.exp(-Math.max(-60, Math.min(60, by)) * (event.ctrlKey || event.metaKey ? PINCHED : SCROLLED)))
+    }
+    let last = 1
+    const pinch = (event: Event) => {
+      event.preventDefault()
+      const { type, scale } = event as Pinch
+      if (type === 'gesturechange') nearer(event as Pinch, scale / last)
+      last = type === 'gesturechange' ? scale : 1
+    }
+    const pinches = ['gesturestart', 'gesturechange', 'gestureend']
+    element.addEventListener('wheel', wheel, { passive: false })
+    for (const type of pinches) element.addEventListener(type, pinch, { passive: false })
+    return () => {
+      element.removeEventListener('wheel', wheel)
+      for (const type of pinches) element.removeEventListener(type, pinch)
+      end()
+    }
+  }, [bench])
 
   return (
     <div className="film-area" ref={area}>

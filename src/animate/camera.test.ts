@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { aimedBy, aimOf, calmed, enlarged, faceIn, framingsOf, highAt, nearestIn, viewAt } from './camera.ts'
+import { aimedBy, aimOf, type Box, calmed, enlarged, faceIn, framingsOf, highAt, nearestFor, nearestIn, pullOf, viewAt, zoomedOn } from './camera.ts'
 import { faceSeen, shotsWrong } from './checking.ts'
 import { done, Refused, type Step } from './commands.ts'
 import { type Film, newFilm, readFilm } from './document.ts'
@@ -46,11 +46,61 @@ test('a shot moves slowly all the while, and what is beside the picture is never
   const out = made([shot(0, 4, 'bust', { move: 'out', amount: 1 })])
   near(zoomAt(out, 0) / zoomAt(out, 3.99), 1.5, 0.01)
   for (const move of ['left', 'right', 'up', 'down'] as const) {
-    const aside = made([shot(0, 4, 'whole', { move, amount: 1 })])
-    const [a, b] = [viewAt(aside, 0, HALF), viewAt(aside, 3.999, HALF)]
-    const by = move === 'left' || move === 'right' ? (b.x - a.x) / a.width : (b.y - a.y) / a.height
-    near(by, move === 'left' || move === 'up' ? -0.4 : 0.4, 0.01)
-    for (const { x, y, width, height } of [a, b]) assert.ok(x >= 0 && y >= 0 && x + width <= 1920.001 && y + height <= 1080.001)
+    for (const [kind, zoom] of [['whole', 1], ['whole', 2], ['bust', 1], ['close', 1]] as const) {
+      const aside = made([shot(0, 4, kind, { move, amount: 1, zoom })])
+      const [a, b] = [viewAt(aside, 0, HALF), viewAt(aside, 3.999, HALF)]
+      // It begins as it is aimed, and what was in the middle goes so far across what is seen.
+      const aimed = aimOf(aside, HALF, aside.segments[0])
+      for (const name of ['x', 'y', 'width', 'height'] as const) near(a[name], aimed[name], 0.001)
+      const by = move === 'left' || move === 'right' ? (b.x + b.width / 2 - a.x - a.width / 2) / b.width : (b.y + b.height / 2 - a.y - a.height / 2) / b.height
+      near(by, move === 'left' || move === 'up' ? -0.4 : 0.4, 0.01)
+      let last = a
+      for (let time = 0; time < 4; time += 1 / 30) {
+        const view = viewAt(aside, time, HALF)
+        assert.ok(view.x >= -0.001 && view.y >= -0.001 && view.x + view.width <= 1920.001 && view.y + view.height <= 1080.001)
+        assert.ok(Math.abs(view.x - last.x) < 0.02 * 1920 && Math.abs(view.y - last.y) < 0.02 * 1080 && view.width <= last.width + 0.001 && view.width > 0.98 * last.width, `${kind} ${move} ${time}`)
+        last = view
+      }
+      near(nearestIn(aside, 1, HALF), 1920 / b.width, 0.01)
+    }
+  }
+})
+
+/** Where the place `on` in what is seen lies in the picture. */
+const placeAt = (view: Box, on: { x: number, y: number }) => ({ x: view.x + on.x * view.width, y: view.y + on.y * view.height })
+
+test('scrolled on, a shot is nearer about the pointer, and never past the picture\'s sides', () => {
+  for (const move of [undefined, 'in', 'out', 'left', 'up'] as const) for (const time of [0, 2, 4.9]) {
+    const of = made([shot(0, 5, 'close', { move, amount: 0.5 })])
+    const held = of.segments[0]
+    const on = { x: 0.4, y: 0.6 }
+    const view = viewAt(of, time, HALF)
+    const to = 1920 / aimOf(of, HALF, held).width * 1.2
+    const nearer = made([{ do: 'change', id: held.id, set: zoomedOn(of, HALF, held, to, on, view) }], of)
+    near(1920 / aimOf(nearer, HALF, nearer.segments[0]).width, to, 0.01)
+    const [a, b] = [placeAt(view, on), placeAt(viewAt(nearer, time, HALF), on)]
+    near(a.x, b.x, 4)
+    near(a.y, b.y, 4)
+  }
+  const of = made([shot(0, 5, 'whole')])
+  const corner = { ...of.segments[0], ...zoomedOn(of, HALF, of.segments[0], 2, { x: 0, y: 0 }, viewAt(of, 1, HALF)) }
+  near(aimOf(of, HALF, corner).x, 0)
+  near(aimOf(of, HALF, corner).y, 0)
+  assert.ok(nearestFor(of, HALF, of.segments[0]) > 1.6 && nearestFor(of, HALF, { kind: 'close', zoom: 8 }) === 8)
+})
+
+test('dragged while it goes aside, what is seen goes with the pointer, also where it comes nearer at the side', () => {
+  for (const move of ['left', 'right', 'up', 'in', 'out'] as const) for (const [zoom, time] of [[1.1, 3], [1.3, 4.9], [2.5, 4.9]]) {
+    const of = made([shot(0, 5, 'whole', { move, amount: 1, zoom, ease: 'even' })])
+    const held = of.segments[0]
+    const view = viewAt(of, time, HALF)
+    const pull = pullOf(of, HALF, held, view)
+    // Away from the sides, for them not to stop it.
+    const [x, y] = move === 'left' ? [0.01, 0] : move === 'right' ? [-0.01, 0] : move === 'up' ? [0, 0.01] : [0, 0]
+    const set = aimedBy(of, HALF, held, { x: x * pull.x, y: y * pull.y })
+    const after = viewAt(made([{ do: 'change', id: held.id, set }], of), time, HALF)
+    near((after.x + after.width / 2 - view.x - view.width / 2) / view.width, x, 0.0025)
+    near((after.y + after.height / 2 - view.y - view.height / 2) / view.height, y, 0.0025)
   }
 })
 
@@ -235,12 +285,17 @@ test('the film\'s last moment, and those between two that meet, are seen by a sh
 })
 
 test('cut in two, a moving shot goes on where it was', () => {
-  for (const move of ['in', 'out', 'left', 'up', 'down'] as const) for (const kind of ['whole', 'close']) for (const ease of ['soft', 'even'] as const) for (const [zoom, amount, at] of [[1, 0.8, 4], [1, 0.3, 0.05], [2, 0.3, 9.9], [7, 1, 5]]) {
+  for (const move of ['in', 'out', 'left', 'right', 'up', 'down'] as const) for (const kind of ['whole', 'bust', 'close']) for (const ease of ['soft', 'even'] as const) for (const [zoom, amount, at] of [[1, 0.8, 4], [1, 0.3, 0.05], [2, 0.3, 9.9], [7, 1, 5]]) {
     const of = made([shot(0, 10, kind, { move, amount, ease, zoom: kind === 'whole' ? zoom : 1 })])
     const cut = made([{ do: 'split', id: of.segments[0].id, at, her: HALF }], of)
     for (const time of [0, at - 0.003, at, 9.999]) {
       const [a, b] = [viewAt(of, time, HALF), viewAt(cut, time, HALF)]
       for (const name of ['x', 'y', 'width'] as const) near(a[name], b[name], 6)
+    }
+    // Between, it is never far from where it would be: each half comes to rest by its own ease.
+    for (let time = 0; time < 10; time += 0.1) {
+      const [a, b] = [viewAt(of, time, HALF), viewAt(cut, time, HALF)]
+      for (const name of ['x', 'y', 'width'] as const) assert.ok(Math.abs(a[name] - b[name]) < (ease === 'even' ? 0.02 : 0.08) * a.width, `${move} ${kind} ${ease} ${amount} ${at} ${time} ${name}: ${(a[name] - b[name]) / a.width}`)
     }
   }
 })

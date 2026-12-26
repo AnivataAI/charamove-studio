@@ -1,8 +1,10 @@
 import type { Film, Segment } from './document.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { newFilm, readFilm, wrongWith } from './document.ts'
-import { blinksIn, momentOf, peakOf, SWING_LEADS } from './sample.ts'
+import { done, Refused } from './commands.ts'
+import { curveAt, CURVES } from './curve.ts'
+import { CURVE_SINCE, type Curve, newFilm, readFilm, wrongWith } from './document.ts'
+import { blinksIn, facesAt, momentOf, peakOf, SWING_LEADS } from './sample.ts'
 
 let ids = 0
 const seg = (over: Partial<Segment>): Segment => ({ id: `t${++ids}`, row: 'her', part: 'head', kind: 'turn-left', start: 1, duration: 2, amount: 1, source: 'hand', ...over })
@@ -75,4 +77,67 @@ test('a film is read back with what is not sound left out, and what is not known
   assert.deepEqual([(read.film as unknown as typeof f).more, (read.film.segments[1] as unknown as { glow: number }).glow], [{ kept: true }, 3])
   assert.equal(readFilm({ format: 'other' }), null)
   assert.match(wrongWith(seg({ duration: Number.NaN }), film())!, /duration/)
+})
+
+test('the curves of what is there to pick are the same as it', () => {
+  const own = { soft: (x: number) => x * x * (3 - 2 * x), crisp: (x: number) => 1 - (1 - x) ** 3, even: (x: number) => x }
+  for (const ease of ['soft', 'crisp', 'even'] as const) for (let x = 0; x <= 1; x += 0.01) near(curveAt(CURVES[ease], x), own[ease](x), 1e-9)
+  // Its points as far as they may go: it still goes from 0 to 1, and never back in time.
+  for (const curve of [[0, 1.5, 0, 1.5], [1, -0.5, 0, 1.5], [1, 0, 1, 0], [0, 0, 1, 1]] as Curve[]) {
+    assert.deepEqual([curveAt(curve, 0), curveAt(curve, 1)], [0, 1])
+    for (let x = 0; x <= 1; x += 0.01) assert.ok(curveAt(curve, x) > -0.6 && curveAt(curve, x) < 1.6)
+  }
+})
+
+const PAST: Curve = [0.3, 0, 0.6, 1.5]
+
+test('by a curve a move goes a little past and comes back, both ways', () => {
+  // Without her own sway, which is there before and after.
+  const own = (f: Film, time: number, name: string) => at(f, time)[name] - at(film(), time)[name]
+  const times = (from: number, to: number) => Array.from({ length: Math.round((to - from) * 100) }, (_, index) => from + index / 100)
+  const f = film(seg({ part: 'body', kind: 'lean-right', amount: 0.5, start: 1, duration: 4, fadeIn: 1, fadeOut: 1, curve: PAST }))
+  assert.ok(Math.max(...times(1, 2).map(time => at(f, time).bodyLean)) > 0.55)
+  near(at(f, 3).bodyLean, 0.5, 0.04)
+  // Back at rest it goes past that as much, and is still at its end.
+  assert.ok(Math.min(...times(4, 5).map(time => own(f, time, 'bodyLean'))) < -0.02)
+  near(own(f, 5.1, 'bodyLean'), 0, 0.001)
+  let last = at(f, 0.9).bodyLean
+  for (const time of times(0.9, 5.2)) {
+    assert.ok(Math.abs(at(f, time).bodyLean - last) < 0.03, `${time}`)
+    last = at(f, time).bodyLean
+  }
+})
+
+test('past its end nothing is set to what it cannot be, alone or as one move passes into another', () => {
+  const both = ['headYaw', 'headPitch', 'headRoll', 'gazeX', 'gazeY', 'lipCurve', 'browLift']
+  const fades = { fadeIn: 0.8, fadeOut: 0.8, duration: 2 }
+  for (const curve of [PAST, [0, 1.5, 0.2, 1.5], [0.5, -0.5, 0.5, 1.5], [1, -0.5, 1, -0.5]] as Curve[]) {
+    const f = film(...(['smile', 'shut', 'surprised', 'angry', 'blush', 'sad'] as const).map((kind, index) => seg({ part: 'face', kind, start: 1 + 2 * index, ...fades, curve })),
+      ...(['turn-right', 'up-left', 'tilt-left'] as const).map((kind, index) => seg({ kind, start: 1 + 3 * index, ...fades, curve })),
+      ...(['left', 'down'] as const).map((kind, index) => seg({ part: 'gaze', kind, start: 1 + 2 * index, ...fades, curve })),
+      ...(['lean-left', 'forward', 'sink'] as const).map((kind, index) => seg({ part: 'body', kind, start: 1 + 3 * index, ...fades, curve })))
+    for (let time = 0; time < 15; time += 0.02) {
+      const driver = at(f, time)
+      for (const [name, value] of Object.entries(driver)) {
+        if (typeof value !== 'number') continue
+        // Of her body as far as before: her own sway comes over it.
+        const least = both.includes(name) ? -1 : name.startsWith('body') ? -1.15 : 0
+        assert.ok(value >= least && value <= (name.startsWith('body') ? 1.15 : 1), `${name} ${value} at ${time}`)
+      }
+      for (const share of facesAt(f, time, () => 1).values()) assert.ok(share >= 0 && share <= 1)
+    }
+  }
+})
+
+test('a film whose moves have a curve is of the version that has it; picking an ease puts it away', () => {
+  const add = (more: Partial<Segment>) => ({ do: 'add', segment: seg(more) }) as const
+  const of = done(film(), [add({ id: 'a', curve: [0.33333, 0, 0.66667, 1.2] })], 'hand')
+  assert.deepEqual([of.version, of.segments[0].curve, done(film(), [add({ ease: 'crisp' })], 'hand').version], [CURVE_SINCE, [0.333, 0, 0.667, 1.2], 1])
+  assert.deepEqual(readFilm(JSON.parse(JSON.stringify(of)))!.film.segments, of.segments)
+  assert.equal(readFilm(JSON.parse(JSON.stringify({ ...of, version: 1 })))!.film.version, CURVE_SINCE)
+  const change = (set: object) => done(of, [{ do: 'change', id: 'a', set }], 'hand').segments[0]
+  assert.deepEqual([change({ ease: 'soft' }).curve, change({ amount: 0.5 }).curve, change({ curve: PAST }).curve], [undefined, [0.333, 0, 0.667, 1.2], PAST])
+  for (const curve of [[0, 0, 1], [-0.1, 0, 1, 1], [0, 0, 1, 1.6], [0, Number.NaN, 1, 1], 'soft']) assert.throws(() => change({ curve }), Refused)
+  // A shot, a light and a hand do not come by one.
+  for (const other of [{ row: 'camera', part: undefined, kind: 'close' }, { part: 'light', kind: 'warm' }, { part: 'gesture', kind: 'wave' }] as Partial<Segment>[]) assert.throws(() => done(film(), [add({ ...other, curve: PAST })], 'agent'), /curve is for the parts/)
 })

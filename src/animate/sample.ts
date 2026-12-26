@@ -9,6 +9,7 @@ import { ARM_VARIANT_DRIVERS } from '@myriad-you/figure-player/internals'
 import { FIGURE_FRAME_CLIPS } from '@myriad-you/figure-player/workbench'
 import { SLANTED, withinReach } from '../looking.ts'
 import { BREATH, endOf } from './document.ts'
+import { curveAt } from './curve.ts'
 import { lineAt, partOf } from './lines.ts'
 import { around, loops, once } from './loop.ts'
 import { mouthOf, PAUSE, SHUT } from './mouthShapes.ts'
@@ -61,13 +62,16 @@ const POSES: Record<string, Values> = {
 const GAZES: Record<string, Values> = { left: { gazeX: -1 }, right: { gazeX: 1 }, up: { gazeY: -1 }, down: { gazeY: 1 } }
 /** What a value is while nothing asks for it, where it is not 0. */
 const RESTS: Values = { lidL: 1, lidR: 1 }
+/** What goes from −1 to 1; all else begins at 0. */
+const BOTH_WAYS: ReadonlySet<string> = new Set<keyof Values>(['headYaw', 'headPitch', 'headRoll', 'bodyLean', 'bodyPitch', 'bodyLift', 'gazeX', 'gazeY', 'lipCurve', 'browLift'])
 
 const HANDS_DOWN: Values = Object.fromEntries(Object.values(ARM_VARIANT_DRIVERS).flatMap(side => Object.values(side).map(name => [name, 0])))
 
 const faces = new Map(FIGURE_FRAME_CLIPS.map(({ name, set }) => [name, set as Values]))
 
-function eased(share: number, ease: Segment['ease']): number {
+function eased(share: number, { ease, curve }: Pick<Segment, 'ease' | 'curve'>): number {
   const x = Math.max(0, Math.min(1, share))
+  if (curve) return curveAt(curve, x)
   if (ease === 'even') return x
   // Crisp: there soon, and settling; soft: slow at both ends.
   return ease === 'crisp' ? 1 - (1 - x) ** 3 : x * x * (3 - 2 * x)
@@ -107,7 +111,7 @@ export function peakOf(segment: Segment): number {
 /** How far into a nod she is lowest. */
 export const NOD_PEAK = 0.4
 
-/** What a lane's segments hold at `time`: each with its share, the later over the earlier. */
+/** What a lane's segments hold at `time`: each with its share, the later over the earlier. By a curve it may be below 0 or over 1. */
 function active(lane: readonly Segment[], time: number): { segment: Segment, share: number }[] {
   const found: { segment: Segment, share: number }[] = []
   for (const [index, segment] of lane.entries()) {
@@ -118,9 +122,12 @@ function active(lane: readonly Segment[], time: number): { segment: Segment, sha
     const passes = next && (segment.then === 'hold' || next.start <= endOf(segment) + 0.1)
     const until = passes ? Math.max(endOf(segment), next.start + fadesOf(next)[0]) : segment.then === 'hold' ? Infinity : endOf(segment)
     if (time >= until) continue
-    const coming = into > 0 ? eased((time - segment.start) / into, segment.ease) : 1
-    const going = passes || segment.then === 'hold' || out <= 0 ? 1 : eased((until - time) / out, segment.ease === 'crisp' ? 'soft' : segment.ease)
-    found.push({ segment, share: Math.min(coming, going) })
+    const coming = into > 0 ? eased((time - segment.start) / into, segment) : 1
+    const left = passes || segment.then === 'hold' || out <= 0 ? 1 : (until - time) / out
+    // By a curve it goes back to rest as it came: what is quick at first and goes past its end does so both ways.
+    const going = segment.curve ? 1 - eased(1 - left, segment) : eased(left, segment.ease === 'crisp' ? { ease: 'soft' } : segment)
+    // It has come before it goes: one of them is 1.
+    found.push({ segment, share: coming === 1 ? going : coming })
   }
   return found
 }
@@ -291,7 +298,7 @@ export function facesAt(film: Film, time: number, whole: (segment: Segment) => n
   const faces = new Map<string, number>()
   const now = time + LEADS.face
   for (const { segment, share } of active(lanesOf(film).parts.face, now)) {
-    const mine = segment.amount > 0 ? share : 0
+    const mine = segment.amount > 0 ? bounded(share, 0) : 0
     for (const [kind, had] of faces) faces.set(kind, had * (1 - mine))
     faces.set(segment.kind, Math.max(faces.get(segment.kind) ?? 0, mine * whole(segment)))
   }
@@ -329,9 +336,9 @@ export function momentOf(film: Film, time: number): Moment {
         const from = own[name] ?? rest
         own[name] = from + ((wanted[name] ?? rest) - from) * share
       }
-      if (part === 'head' || part === 'body') moved = Math.max(moved, share)
+      if (part === 'head' || part === 'body') moved = Math.max(moved, bounded(share))
     }
-    for (const [name, value] of Object.entries(own) as [keyof Values, number][]) values[name] = (values[name] ?? 0) + value - (RESTS[name] ?? 0)
+    for (const [name, value] of Object.entries(own) as [keyof Values, number][]) values[name] = (values[name] ?? 0) + bounded(value, BOTH_WAYS.has(name) ? -1 : 0) - (RESTS[name] ?? 0)
   }
 
   // Her own slow sway, most of it gone while she is moved.
@@ -369,4 +376,4 @@ export function momentOf(film: Film, time: number): Moment {
   }
 }
 
-const bounded = (value: number) => Math.max(-1, Math.min(1, value))
+const bounded = (value: number, least = -1) => Math.max(least, Math.min(1, value))
