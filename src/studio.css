@@ -253,11 +253,17 @@ textarea::-webkit-scrollbar-track { margin-block: 6px; }
 
 /* The window. Its two workspaces lie on each other; the one behind is unseen, and as large. */
 #root { position: relative; isolation: isolate; }
-.studio { position: absolute; inset: 0; display: grid; grid-template: 52px minmax(0, 1fr) / 236px minmax(0, 1fr) 336px; }
+/* As wide as the side panels were dragged (PanelEdge.tsx); a narrow window takes from both, down to the least. */
+.studio { position: absolute; inset: 0; display: grid; grid-template: 52px minmax(0, 1fr) / minmax(200px, var(--left-panel)) minmax(400px, 1fr) minmax(304px, var(--right-panel)); }
 .studio[inert] { z-index: -1; visibility: hidden; }
-.studio.no-left { grid-template-columns: 0 minmax(0, 1fr) 336px; }
-.studio.no-right { grid-template-columns: 236px minmax(0, 1fr) 0; }
+.studio.no-left { grid-template-columns: 0 minmax(400px, 1fr) minmax(304px, var(--right-panel)); }
+.studio.no-right { grid-template-columns: minmax(200px, var(--left-panel)) minmax(400px, 1fr) 0; }
 .studio.no-left.no-right { grid-template-columns: 0 minmax(0, 1fr) 0; }
+.panel-edge { z-index: 3; grid-row: 2; width: 8px; cursor: col-resize; touch-action: none; outline: none; }
+/* Clear of what scrolls to the left of each: the list, the timeline. */
+.panel-edge.left { grid-column: 1; justify-self: end; margin-right: -6px; }
+.panel-edge.right { grid-column: 3; justify-self: start; margin-left: -2px; }
+.panel-edge:is(:hover, .held, :focus-visible)::before { content: ""; display: block; width: 2px; height: 100%; margin-left: 1px; background: var(--signal); }
 .top { container-type: inline-size; position: relative; z-index: 3; grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) max-content; align-items: center; gap: 16px; padding: 0 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
 /* The window's own buttons sit in the bar on a Mac (tauri.conf.json: titleBarStyle). */
 .mac .top { padding-left: 84px; }

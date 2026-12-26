@@ -11,7 +11,7 @@ This guide describes the main features of Charamove Studio. For what it is and h
 
 ## The window
 
-The switch at the top left chooses between **Figure** and **Animation**. The list is on the left, the tools are on the right, and both panels can be folded.
+The switch at the top left chooses between **Figure** and **Animation**. The list is on the left, the tools are on the right, and both panels can be folded or widened by dragging their inner edges. Double-click an edge for the usual width.
 
 - Undo and redo every change with ⌘Z and ⇧⌘Z. On Windows and Linux, use Ctrl in place of ⌘ throughout.
 - ⌘/ lists all shortcuts. ⌘, opens the settings.

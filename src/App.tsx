@@ -106,6 +106,7 @@ import { SettingsSheet } from './SettingsSheet'
 import { drawFigure } from './still'
 import { bodyOf, BONES, hangingBones, hasAnchors, restOfSkeleton, skeletonOf } from './skeleton'
 import { Guide, Start } from './Start'
+import { PanelEdge } from './PanelEdge'
 import { usePanels } from './usePanels'
 import { useFinish, wantOf } from './useFinish'
 import { useReshape } from './useReshape'
@@ -2067,6 +2068,8 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
             </main>
           )}
 
+      {panels.left && <PanelEdge side="left" />}
+      {panels.right && <PanelEdge side="right" />}
       {panels.right && !opened && <Guide />}
       {panels.right && opened && (
         <aside className="panel" aria-label={copy[tool]} inert={!free} onPointerDownCapture={() => { if (tour.at !== null) tour.stop() }}>

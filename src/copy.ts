@@ -173,6 +173,7 @@ const zh = {
     'site-saved-not-shown': '已保存到站点，但未能取回。请在左侧重新选择。',
   } as Record<string, string>,
   // The bar along the top
+  panelWidth: { left: '左侧面板宽度', right: '右侧面板宽度' },
   foldLeft: '展开或收起左侧面板',
   foldRight: '展开或收起右侧面板',
   zoomIn: '放大',
@@ -806,6 +807,7 @@ const ja: Copy = {
     'site-other-package': 'サイトから受信したファイルが不完全です。再試行してください。',
     'site-saved-not-shown': 'サイトに保存しましたが、読み込めませんでした。左で選択し直してください。',
   },
+  panelWidth: { left: '左パネルの幅', right: '右パネルの幅' },
   foldLeft: '左パネルの開閉',
   foldRight: '右パネルの開閉',
   zoomIn: '拡大',
@@ -1424,6 +1426,7 @@ const en: Copy = {
     'site-other-package': 'Incomplete files from the site. Retry.',
     'site-saved-not-shown': 'Saved to the site, but not loaded. Choose it again on the left.',
   },
+  panelWidth: { left: 'Left panel width', right: 'Right panel width' },
   foldLeft: 'Toggle left panel',
   foldRight: 'Toggle right panel',
   zoomIn: 'Zoom in',
