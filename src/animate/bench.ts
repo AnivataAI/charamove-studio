@@ -6,8 +6,8 @@ import type { Moving } from './backdrops.ts'
 import type { Figure, FilmKept, StudioHost } from '../host.ts'
 import type { Character } from '../livliv/about.ts'
 import type { MadeOf } from '../livliv/made.ts'
-import type { LivLivFile } from '../livliv/read.ts'
-import type { Run } from './figureRun.ts'
+import type { Opened } from '../characters.ts'
+import type { Lack, Run } from './figureRun.ts'
 import type { Gestures } from '../looking.ts'
 import type { Playback } from '../edits.ts'
 import type { Asked, Step } from './commands.ts'
@@ -20,6 +20,7 @@ import type { Beats } from './beats.ts'
 import type { Film, Media, Part } from './document.ts'
 import { current } from '../host.ts'
 import { gesturesOf } from '../looking.ts'
+import { characterOf, kindOfFile, openCharacter } from '../characters.ts'
 import { characterKey, isCharacter } from '../livliv/about.ts'
 import { madeOf } from '../livliv/made.ts'
 import { inTurn } from '../livliv/take.ts'
@@ -72,7 +73,7 @@ export interface Her {
   made: MadeOf | null
   gestures: Gestures
   /** The parts she cannot do at all, as whoever draws her says (Run). */
-  without: readonly Part[]
+  without: readonly Lack[]
   /** Moved for the preview. */
   run: Run
   /** Another of her, moved by itself, `height` pixels high. */
@@ -101,7 +102,7 @@ export interface Exporting {
 /** What the page shows of the bench, a new one at every change. */
 export interface BenchState {
   films: readonly FilmKept[]
-  /** The LivLiv characters kept here. */
+  /** The characters of others' kept here. */
   characters: readonly Character[]
   store: FilmStore | null
   her: Her | null
@@ -228,7 +229,7 @@ export class Bench {
    */
   async act(name: string, from: ReadyAction, ready: Ready, { keep = false, signal }: { keep?: boolean, signal?: AbortSignal } = {}): Promise<Film> {
     this.refuseGone(ready)
-    if (ready.figure.kind === 'livliv') throw new Error('livliv-action')
+    if (ready.figure.kind) throw new Error('livliv-action')
     const { film } = this.begun(name)
     const { clip, loop, seconds, segments, lines } = from
     const action = { ...film, figure: ready.figure, stand: WHOLE, frame: { ...film.frame, ...frameOf(ready.canvas, ACTION_WIDTH), ...(lines ? { fps: 20 } : {}) }, seconds, action: { clip, loop, ...(lines ? { lines } : {}) } }
@@ -360,7 +361,7 @@ export class Bench {
     }
     this.put({ loading: true })
     try {
-      const her = await (this.film!.figure!.kind === 'livliv' ? this.character(wanted) : this.ours(wanted))
+      const her = await (this.film!.figure!.kind ? this.character(this.film!.figure!.key) : this.ours(wanted))
       if (turn !== this.asked) return drop(her)
       drop(this.state.her)
       this.put({ her, loading: false })
@@ -389,20 +390,19 @@ export class Bench {
     }
   }
 
-  private async character(hash: string): Promise<Her> {
-    const file = await this.characterFile(hash)
-    const { LivLivRun } = await import('../livliv/run.ts')
-    const make = (height?: number) => LivLivRun.make(file, height)
+  private async character(key: string): Promise<Her> {
+    const { make } = await this.characterFile(key)
     const run = await make()
-    return { package: hash, made: null, gestures: { L: [], R: [] }, without: run.without, run, make, leave: () => {} }
+    return { package: characterOf(key)!.hash, made: null, gestures: { L: [], R: [] }, without: run.without, run, make, leave: () => {} }
   }
 
   /** The one read last: it is made ready for the film, and then loaded for it. */
-  private read: { hash: string, file: Promise<LivLivFile> } | null = null
-  private characterFile(hash: string): Promise<LivLivFile> {
-    if (this.read?.hash !== hash) {
-      const file = Promise.all([import('../livliv/read.ts'), this.host.characterBytes(hash)]).then(([{ readLivLiv }, bytes]) => readLivLiv(new Blob([bytes])))
-      const read = this.read = { hash, file }
+  private read: { key: string, file: Promise<Opened> } | null = null
+  private characterFile(key: string): Promise<Opened> {
+    if (this.read?.key !== key) {
+      const { kind, hash } = characterOf(key)!
+      const file = this.host.characterBytes(hash).then(bytes => openCharacter(kind, bytes))
+      const read = this.read = { key, file }
       file.catch(() => { if (this.read === read) this.read = null })
     }
     return this.read!.file
@@ -413,15 +413,16 @@ export class Bench {
     return this.state.characters
   }
 
-  /** Takes in the LivLiv character in the file at `path`, once it is seen that it can be read and drawn. */
+  /** Takes in the character in the file at `path`, once it is seen that it can be read and drawn. */
   takeCharacter = (path: string): Promise<Character> => inTurn(async () => {
     const hash = await this.host.importCharacter(path)
     const known = this.state.characters.find(each => each.hash === hash)
     if (known) return known
     try {
-      const file = await this.characterFile(hash)
+      const kind = kindOfFile(path) === 'catchlight' ? { kind: 'catchlight' as const } : {}
+      const file = await this.characterFile(characterKey({ hash, ...kind }))
       const { portraitIn } = await import('../livliv/portrait.ts')
-      const character = { hash, about: file.about, portrait: await portraitIn(file) }
+      const character = { hash, ...kind, about: file.about(path), portrait: await portraitIn(file.make) }
       await this.host.keepCharacter(character)
       await this.listCharacters()
       return character
@@ -436,21 +437,20 @@ export class Bench {
     if (this.packages.includes(hash)) throw new Error('livliv-used')
     await this.write()
     await this.host.removeCharacter(hash)
-    if (this.read?.hash === hash) this.read = null
+    if (this.read && characterOf(this.read.key)!.hash === hash) this.read = null
     await this.listCharacters()
   }
 
-  /** What can be done with one of LivLiv's: it is drawn from head to foot; the faces drawn for it. */
-  async characterCan(hash: string): Promise<{ whole: boolean, faces: readonly string[] }> {
-    const [file, { facesOf, isWhole }] = await Promise.all([this.characterFile(hash), import('../livliv/run.ts')])
-    return { whole: isWhole(file), faces: [...facesOf(file)] }
+  /** What can be done with the character `key`: it is drawn from head to foot; the faces drawn for it; the parts there is nothing for. */
+  async characterCan(key: string): ReturnType<Opened['can']> {
+    return (await this.characterFile(key)).can()
   }
 
-  /** Has one of LivLiv's ready for a film. */
-  async readyCharacter({ hash, about }: Character): Promise<Ready> {
-    const file = await this.characterFile(hash)
-    const { roomOf, standFor } = await import('../livliv/run.ts')
-    return { figure: { key: characterKey(hash), package: hash, name: about.name, kind: 'livliv' }, canvas: roomOf(file), stand: standFor(file) }
+  /** Has a character ready for a film. */
+  async readyCharacter({ hash, kind, about }: Character): Promise<Ready> {
+    const key = characterKey({ hash, kind })
+    const file = await this.characterFile(key)
+    return { figure: { key, package: hash, name: about.name, kind: kind ?? 'livliv' }, ...await file.stands() }
   }
 
   /** Resolves once the film's figure is there, or could not be loaded. */
@@ -551,7 +551,7 @@ export class Bench {
     const { figure, stand, canvas } = ready
     this.failed = null
     const { film } = this
-    if (film?.action && figure.kind === 'livliv') throw new Error('livliv-action')
+    if (film?.action && figure.kind) throw new Error('livliv-action')
     const other = film?.figure?.key !== figure.key
     const was = this.state.her?.run.size
     // An action's frame is her canvas's shape, which another version of her may have otherwise.
@@ -807,8 +807,8 @@ export class Bench {
       const gestures = this.state.her?.gestures ?? { L: [], R: [] }
       const own = now.segments.filter(each => each.row === 'her' && (each.locked || each.source !== 'auto'))
       const all = draft(spoken, { seconds: now.seconds, seed, lively: settings.lively, gestures, pulse })
-      // Nor over what was put there: the same part of her does one thing at a time.
-      const free = all.filter(each => own.every(other => other.part !== each.part || each.start + each.duration <= other.start || each.start >= endOf(other)))
+      // Not what there is nothing for in her; nor over what was put there: the same part of her does one thing at a time.
+      const free = all.filter(each => !this.state.her?.without.includes(each.part!) && own.every(other => other.part !== each.part || each.start + each.duration <= other.start || each.start >= endOf(other)))
       drafted = free
       hers = [...own, ...free]
     }

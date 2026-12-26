@@ -49,6 +49,8 @@ export default defineConfig({
       { find: /^@myriad-you\/figure-player$/, replacement: player('index') },
     ],
   },
+  // It finds its .wasm beside it.
+  optimizeDeps: { exclude: ['@catchlight/player'] },
   server: { port: 5310, strictPort: true },
   build: { target: 'es2024' },
   worker: { format: 'es' },

@@ -18,6 +18,7 @@ import type { Act } from './Inspector'
 import type { Written } from './written'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { MAKERS } from '../characters'
 import { Button, IconButton, Link } from '../controls'
 import { copy } from '../copy'
 import { Icon } from '../Icon'
@@ -54,7 +55,7 @@ import { asWanted } from './written'
 import './animate.css'
 
 export const SOUND_FILES = ['wav', 'mp3', 'm4a', 'aac', 'flac', 'ogg', 'opus']
-const CHARACTER_FILES = ['livliv']
+const CHARACTER_FILES = Object.values(MAKERS).map(({ ending }) => ending)
 export const PICTURE_FILES = ['png', 'jpg', 'jpeg', 'webp', 'mp4', 'mov', 'm4v', 'webm', 'mkv']
 
 /** Takes what is being typed before what is pressed next: choosing something else would close the field first. */
@@ -342,7 +343,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
     await begin()
   }
   const openCharacter = (path: string) => putReady(async () => bench.readyCharacter(await bench.takeCharacter(path)))
-  /** LivLiv's characters are for films, not for actions. */
+  /** Others' characters are for films, not for actions. */
   const characters: Characters | null = wanted || film?.action || (!film && kind !== 'film') ? null : {
     all: state.characters,
     onCharacter: character => void putReady(() => bench.readyCharacter(character)),

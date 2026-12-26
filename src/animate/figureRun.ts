@@ -47,10 +47,13 @@ export const asked = (light: Readonly<ResolvedFigureLight>): FigureLight => ({
 
 const stepAt = (time: number) => Math.max(0, stepOf(time))
 
-/** One moved through a film, by whichever player draws it: FigureRun here, or LivLivRun (../livliv/run.ts). */
+/** What there may be nothing for in one: a part of hers, or a mouth that moves. */
+export type Lack = Part | 'mouth'
+
+/** One moved through a film, by whichever player draws it: FigureRun here, LivLivRun (../livliv/run.ts), or CatchlightRun (../catchlight/run.ts). */
 export interface Run extends Shown {
-  /** The parts there is nothing for in whoever draws her: they are not offered for her, nor taken. */
-  readonly without: readonly Part[]
+  /** What there is nothing for in whoever draws her: it is not offered for her, nor taken. */
+  readonly without: readonly Lack[]
   readonly leans: Leans
   /** The time she stands at; null when nowhere. */
   readonly time: number | null

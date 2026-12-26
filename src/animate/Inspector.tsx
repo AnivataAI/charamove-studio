@@ -8,6 +8,7 @@ import type { FilmKept } from '../host'
 import type { Step } from './commands'
 import type { BeatFix } from './pulse'
 import type { Ease, Film, Part, Segment, Side } from './document'
+import type { Lack } from './figureRun'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Button, Field, IconButton, NumberInput, Segments, Slider } from '../controls'
 import { copy } from '../copy'
@@ -154,7 +155,7 @@ function Kinds({ part, kinds, value, disabled, onPick }: { part: Part | undefine
   )
 }
 
-const NONE: readonly Part[] = []
+const NONE: readonly Lack[] = []
 
 /** Every move she has, by part: a click has her do it at the playhead. */
 function Moves({ bench, state, film, act, onChoose, onPick, onError }: { bench: Bench, state: BenchState, film: Film, act: Act, onChoose: (id: string | null) => void, onPick: (ids: readonly string[]) => void, onError: (error: unknown) => void }) {
@@ -173,7 +174,10 @@ function Moves({ bench, state, film, act, onChoose, onPick, onError }: { bench: 
   const parts = PARTS.filter(each => each !== 'gesture' || drawn || without.includes(each))
   // The wind does not come round again: a loop has none.
   const kinds = (KINDS[part] as readonly string[]).filter(kind => !(kind === 'wind' && loops(film))).filter(kind => part !== 'gesture' || !gestures || gestures.L.includes(kind as never) || gestures.R.includes(kind as never))
-  useEffect(() => { setPart(part => ((part === 'gesture' && !drawn) || without.includes(part) ? 'head' : part)) }, [drawn, without])
+  useEffect(() => {
+    const has = (part: Part) => (part !== 'gesture' || drawn) && !without.includes(part)
+    setPart(part => (has(part) ? part : PARTS.find(has) ?? part))
+  }, [drawn, without])
   /** In dialogue, there is nothing to do before there is a line. */
   const none = film.action?.lines !== undefined && !lineAt(film, 0)
   const add = (kind: string) => {
@@ -196,8 +200,8 @@ function Moves({ bench, state, film, act, onChoose, onPick, onError }: { bench: 
           </button>
         ))}
       </div>
-      <Kinds part={part} kinds={kinds} disabled={!film.figure || none} onPick={add} />
-      {without.length > 0 && <p className="hint">{words.characterCannot}</p>}
+      <Kinds part={part} kinds={kinds} disabled={!film.figure || none || without.includes(part)} onPick={add} />
+      {without.length > 0 && <p className="hint">{words.characterCannot(without)}</p>}
       {film.figure && !film.action?.lines && own.length > 0 && (
         <>
           <span className="hint">{words.ownActions}</span>
@@ -249,7 +253,7 @@ function Chosen({ bench, state, film, segment, act, onChoose, onError }: { bench
     far = moves && part !== 'gesture' && part !== 'light' && <Slider name={words.amount} value={percent(segment.amount)} min={0} max={100} onChange={value => set({ amount: value / 100 }, 'amount')} />
     body = (
       <>
-        {state.her?.without.includes(part) && <p className="hint">{words.characterCannot}</p>}
+        {state.her?.without.includes(part) && <p className="hint">{words.characterCannot(state.her.without)}</p>}
         {part === 'gesture' && gestures && <Segments name={words.side} value={segment.side ?? 'both'} choices={(['L', 'R', 'both'] as const).map(side => ({ value: side, name: words.sides[side], disabled: !canGesture(gestures, kind as never, side) }))} onPick={side => set({ side }, 'side')} />}
         {swings(kind) && <Slider name={words.times} value={segment.repeat ?? 1} min={1} max={12} onChange={repeat => set({ repeat }, 'repeat')} />}
         {/* A drawn arm is raised in the player's own time (ARM_TIME). */}
@@ -272,6 +276,7 @@ function Chosen({ bench, state, film, segment, act, onChoose, onError }: { bench
     far = <ShotFraming state={state} film={film} shot={segment} onChange={set} />
     body = <ShotComing shot={segment} onChange={set} />
   } else if (row === 'mouth') {
+    if (state.her?.without.includes('mouth')) body = <p className="hint">{words.characterCannot(state.her.without)}</p>
     far = kind !== 'closed' && <Slider name={words.open} value={percent(segment.amount)} min={0} max={100} onChange={value => set({ amount: value / 100 }, 'amount')} />
   } else {
     far = row === 'caption' ? <CaptionText segment={segment} onSee={() => { if (!state.playing && (bench.time < segment.start || bench.time >= endOf(segment))) bench.seek(Math.min(film.seconds, seenAt(segment))) }} onChange={set} /> : row === 'sound' && <Slider name={words.gain} value={percent(segment.gain ?? 1)} min={0} max={200} onChange={value => set({ gain: value / 100 }, 'gain')} />

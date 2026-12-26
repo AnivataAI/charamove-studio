@@ -1,0 +1,70 @@
+// Characters that others' players draw, LivLiv's (livliv/) and Catchlight's (catchlight/): what they come in, and
+// what a film needs of one, whosever it is.
+
+import type { Film } from './animate/document.ts'
+import type { Lack, Run } from './animate/figureRun.ts'
+import type { About } from './livliv/about.ts'
+import { aboutOf } from './livliv/about.ts'
+
+export type Kind = NonNullable<NonNullable<Film['figure']>['kind']>
+
+/** Whose they are, as they call themselves, and how their files end. As in src-tauri/src/characters.rs. */
+export const MAKERS: Readonly<Record<Kind, { name: string, ending: string }>> = {
+  livliv: { name: 'LivLiv', ending: 'livliv' },
+  catchlight: { name: 'Catchlight', ending: 'clm' },
+}
+const KINDS = Object.keys(MAKERS) as Kind[]
+
+/** Whose character is in the file at `path`, by how it ends. */
+export const kindOfFile = (path: string): Kind | undefined => KINDS.find(kind => path.toLowerCase().endsWith(`.${MAKERS[kind].ending}`))
+
+/** Which character a film calls `key`; null for what is a figure's. */
+export function characterOf(key: string | undefined): { kind: Kind, hash: string } | null {
+  const kind = KINDS.find(kind => key?.startsWith(`${kind}:`))
+  return kind ? { kind, hash: key!.slice(kind.length + 1) } : null
+}
+
+/** What `path` calls it, for one whose file does not say. */
+const calledIn = (path: string, kind: Kind) => path.split(/[/\\]/).pop()!.slice(0, -(MAKERS[kind].ending.length + 1)) || MAKERS[kind].name
+
+/** One that was read, and can be drawn. */
+export interface Opened {
+  /** What it says of itself; `path`: where its file was. */
+  about(path: string): About
+  /** Has it drawn, `height` pixels high. */
+  make(height?: number): Promise<Run>
+  /** It is drawn from head to foot; the faces of a film that are drawn for it whole; what there is nothing for in it. */
+  can(): Promise<{ whole: boolean, faces: readonly string[], without: readonly Lack[] }>
+  /** Its own picture's size, and where one like it stands well in a film. */
+  stands(): Promise<{ canvas: { width: number, height: number }, stand: Film['stand'] }>
+}
+
+/** Reads the file of one, and refuses what is none. */
+export async function openCharacter(kind: Kind, bytes: ArrayBuffer): Promise<Opened> {
+  if (kind === 'livliv') {
+    const [{ readLivLiv }, { facesOf, isWhole, LivLivRun, roomOf, standFor, WITHOUT }] = await Promise.all([import('./livliv/read.ts'), import('./livliv/run.ts')])
+    const file = await readLivLiv(new Blob([bytes]))
+    return {
+      about: () => file.about,
+      make: height => LivLivRun.make(file, height),
+      can: async () => ({ whole: isWhole(file), faces: [...facesOf(file)], without: WITHOUT }),
+      stands: async () => ({ canvas: roomOf(file), stand: standFor(file) }),
+    }
+  }
+  const [{ readCatchlight }, { CatchlightRun, standFor }] = await Promise.all([import('./catchlight/read.ts'), import('./catchlight/run.ts')])
+  const file = readCatchlight(bytes)
+  // How it is made is known to its player alone: it is drawn once to be told.
+  let seen: Promise<{ size: { width: number, height: number }, whole: boolean, without: readonly Lack[] }> | undefined
+  const see = () => seen ??= CatchlightRun.make(file, 16).then((run) => {
+    const { size, without, room: { whole } } = run
+    run.dispose()
+    return { size, without, whole }
+  }).catch((error) => { seen = undefined; throw error })
+  return {
+    about: path => aboutOf({ name: calledIn(path, kind) }),
+    make: height => CatchlightRun.make(file, height),
+    // Its faces are the film's own: what there is of them is moved, none is drawn whole.
+    can: async () => { const { whole, without } = await see(); return { whole, without, faces: [] } },
+    stands: async () => { const known = await see(); return { canvas: known.size, stand: standFor(known) } },
+  }
+}

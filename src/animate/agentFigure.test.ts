@@ -448,6 +448,7 @@ test('a LivLiv character is made a figure of, and what is lost and its terms are
   const hash = 'b'.repeat(64)
   await did('manage_figure', { action: 'convert', figure: `livliv:${hash}`, label: '转换' })
   assert.deepEqual(managed, [{ do: 'convert', whence: { path: '/a/liv.livliv' } }, { do: 'convert', whence: { hash } }])
+  assert.equal((await failed('manage_figure', { action: 'convert', figure: `catchlight:${hash}`, label: 'x' })).code, 'cannot_do')
   for (const args of [{}, { figure: 'other' }, { path: '//there/share/a.livliv' }]) assert.equal((await failed('manage_figure', { action: 'convert', label: 'x', ...args })).code, 'bad_value')
   assert.equal((await failed('manage_figure', { action: 'rename', figure: `livliv:${hash}`, name: 'x', label: 'x' })).code, 'cannot_do')
 })

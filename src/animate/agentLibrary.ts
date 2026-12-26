@@ -14,7 +14,7 @@ import { draftFrom, named } from '../edits.ts'
 import { FIGURE_FRAME_CLIPS } from '@myriad-you/figure-player/workbench'
 import { ALL_FRAMES, sizeOfFrames } from '../frames.ts'
 import { healthOf } from '../health.ts'
-import { characterKey } from '../livliv/about.ts'
+import { characterOf } from '../characters.ts'
 import { alikeIn, faceName, forbidsChanges, madeOf } from '../livliv/made.ts'
 import { gesturesOf } from '../looking.ts'
 import { canvasOf } from '../newPiece.ts'
@@ -105,7 +105,8 @@ export class AgentLibrary {
       return { data: { key: figure!.key, source_name: figure!.name, versions: figure!.versions.length, how: 'Open her with open_figure to change her, or put her in a film with open_project.' } }
     }
     if (action === 'convert') {
-      const kept = key?.startsWith(characterKey('')) ? key.slice(characterKey('').length) : null
+      const one = characterOf(key)
+      const kept = one?.kind === 'livliv' ? one.hash : null
       if (kept === null && path === undefined) throw new NotDone('bad_value', 'figure (the key of a LivLiv character, from get_project) or path (its .livliv file) is needed.')
       if (kept === null) refuseElsewhere(path!)
       await this.her.free(by, true)

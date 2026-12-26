@@ -97,7 +97,7 @@ test('one cut off at the waist stands with its edge below the frame, one drawn w
 })
 
 test('a film with a character is of the version that knows of them; an action has none', () => {
-  const figure = { key: characterKey(HASH), package: HASH, name: 'A', kind: 'livliv' as const }
+  const figure = { key: characterKey({ hash: HASH }), package: HASH, name: 'A', kind: 'livliv' as const }
   const film = done(newFilm('a', ''), [{ do: 'film', set: { figure } }], 'hand')
   assert.equal(film.version, LIVLIV_SINCE)
   const read = (change: object) => readFilm(JSON.parse(JSON.stringify({ ...film, ...change })))!.film

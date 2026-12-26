@@ -223,7 +223,7 @@ export interface StudioHost {
   keepPicture(png: Uint8Array): Promise<{ image: KeptImage, left: number, top: number }>
   /** A kept image's straight (not premultiplied) 8-bit RGBA, rows top to bottom. */
   imagePixels(hash: string): Promise<{ width: number, height: number, pixels: Uint8ClampedArray }>
-  /** The LivLiv characters kept on this computer. */
+  /** The characters of others' (./characters.ts) kept on this computer. */
   characters(): Promise<Character[]>
   /** Copies the character's file at `path` in, by its content; gives its SHA-256. It is one of `characters` once `keepCharacter` says what it is. */
   importCharacter(path: string): Promise<string>

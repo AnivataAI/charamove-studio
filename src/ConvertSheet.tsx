@@ -51,7 +51,7 @@ export function ConvertSheet({ host, path, onMade, onOpen, onClose }: {
   const [wrong, setWrong] = useState<string | null>(null)
   const [characters, setCharacters] = useState<readonly Character[]>([])
   const alive = useAlive()
-  useEffect(() => { host.characters().then(found => { if (alive.current) setCharacters(found.filter(isCharacter)) }, console.error) }, [host, alive])
+  useEffect(() => { host.characters().then(found => { if (alive.current) setCharacters(found.filter(isCharacter).filter(({ kind }) => kind === undefined)) }, console.error) }, [host, alive])
 
   const making = useRef<AbortController>(undefined)
   useEffect(() => () => making.current?.abort(), [])

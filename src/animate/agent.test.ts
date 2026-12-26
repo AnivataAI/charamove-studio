@@ -548,7 +548,7 @@ test('a character of LivLiv’s goes in a film, and is told of with its terms an
   await bench.listCharacters()
   // Read and drawn only where there is a page.
   Object.assign(bench, {
-    characterCan: async () => ({ whole: false, faces: ['smile'] }), takeCharacter: async () => ({ hash, about }),
+    characterCan: async () => ({ whole: false, faces: ['smile'], without: ['gesture', 'light'] }), takeCharacter: async () => ({ hash, about }),
     readyCharacter: async () => ({ figure: { key, package: hash, name: 'Liv', kind: 'livliv' }, canvas: { width: 10, height: 10 }, stand: { x: 0.5, y: 1, size: 1 } }),
   })
   assert.ok((await did('get_project')).figures.some((figure: { key: string, livliv?: boolean }) => figure.key === key && figure.livliv))
@@ -561,7 +561,7 @@ test('a character of LivLiv’s goes in a film, and is told of with its terms an
   for (const [tool, args] of [['open_figure', { figure: key }], ['manage_figure', { action: 'rename', figure: key, name: 'x', label: 'x' }], ['look_figure', { figure: key }]] as const) assert.match((await failed(tool, args)).how, /only be put in a film/)
   bench.put({ her: { package: hash, gestures: { L: [], R: [] }, without: ['gesture', 'light'], run: { size: { width: 10, height: 10 }, face: null, leans: {} }, make: async () => { throw new Error('no page') }, leave: () => {} } as never, loading: false })
   const { rev } = await did('get_project')
-  for (const segment of [{ row: 'her', part: 'light', kind: 'wind', start: 1, duration: 1 }, { row: 'her', part: 'gesture', kind: 'wave', side: 'R', start: 1, duration: 2 }]) assert.match((await failed('edit_timeline', { base_rev: rev, label: 'x', steps: [{ do: 'add', segment }] })).how, /neither light nor wind/)
+  for (const segment of [{ row: 'her', part: 'light', kind: 'wind', start: 1, duration: 1 }, { row: 'her', part: 'gesture', kind: 'wave', side: 'R', start: 1, duration: 2 }]) assert.match((await failed('edit_timeline', { base_rev: rev, label: 'x', steps: [{ do: 'add', segment }] })).how, /cannot do: gesture, light and wind/)
   // In a film made for another figure, what she cannot do stays, and is told of.
   bench.perform([{ do: 'add', segment: { row: 'her', part: 'light', kind: 'wind', start: 1, duration: 1 } as never }], 'add', { by: HAND })
   const { figure } = (await did('get_project')).project
@@ -602,4 +602,33 @@ test('it is told of the places the user marked, and says when one is done', asyn
   addRemark(other, { words: 'another', area, at: 0 })
   assert.deepEqual((await did('finish_remark', { of, remark: 2, said: 'x' })).left, [1])
   assert.equal(openRemarks(other).length, 1)
+})
+
+test('one of Catchlight’s is told of as one, and that its file does not say on what terms it is', async () => {
+  const { bench, host, did, failed } = await studio([['R', 'wave']])
+  const character = { hash: 'c'.repeat(64), kind: 'catchlight' as const, about: { name: 'Lan', author: null, license: null, watermark: { kind: 'none' as const, center: true } } }
+  const key = `catchlight:${character.hash}`
+  Object.assign(host, { characters: async () => [character] })
+  await bench.listCharacters()
+  Object.assign(bench, {
+    characterCan: async () => ({ whole: true, faces: [], without: ['gaze', 'gesture', 'light'] }), takeCharacter: async () => character,
+    readyCharacter: async () => ({ figure: { key, package: character.hash, name: 'Lan', kind: 'catchlight' }, canvas: { width: 10, height: 10 }, stand: { x: 0.5, y: 1, size: 1 } }),
+  })
+  assert.ok((await did('get_project')).figures.some((figure: { key: string, catchlight?: boolean }) => figure.key === key && figure.catchlight))
+  const can = await did('manage_figure', { action: 'bring_in', path: '/a/Lan.CLM', label: 'x' })
+  assert.deepEqual([can.key, can.catchlight, can.source_license, can.full_body, 'gaze' in can.kinds, 'head' in can.kinds, 'faces_drawn' in can], [key, true, null, true, false, true, false])
+  assert.match(can.how, /does not say who made it/)
+  assert.equal((await did('open_project', { new: 'Song', figure: key })).project.figure.key, key)
+  assert.deepEqual([bench.film!.figure!.kind, bench.film!.version], ['catchlight', 10])
+  assert.equal((await failed('open_project', { new: 'Idle', figure: key, action: 'idle' })).code, 'cannot_do')
+  assert.match((await failed('open_figure', { figure: key })).how, /only be put in a film/)
+  // One with no mouth that moves, and no body: none of that is drafted for her, or taken; and it is told of.
+  bench.put({ her: { package: character.hash, gestures: { L: [], R: [] }, without: ['mouth', 'body', 'gesture', 'light'], run: { size: { width: 10, height: 10 }, canvas: { width: 10, height: 10 }, face: null, leans: {} }, make: async () => { throw new Error('no page') }, leave: () => {} } as never, loading: false })
+  await did('add_media', { as: 'words', text: '[00:00.50]きみのそばで揺れていたい\n[00:05.00]まばたきひとつで世界は変わる\n[00:09.00]となりでいま生きている', base_rev: (await did('get_project')).rev })
+  const drafted = await did('draft_timeline', { base_rev: (await did('get_project')).rev })
+  assert.match(drafted.mouth_not_seen, /no mouth/)
+  assert.match((await did('get_project')).project.figure.mouth_not_seen, /no mouth/)
+  const parts = bench.film!.segments.flatMap(({ part }) => part ?? [])
+  assert.ok(parts.includes('head') && !parts.includes('body'), parts.join())
+  assert.match((await failed('edit_timeline', { base_rev: (await did('get_project')).rev, label: 'x', steps: [{ do: 'add', segment: { row: 'mouth', kind: 'a', start: 0, duration: 0.2 } }] })).how, /cannot do: mouth/)
 })
