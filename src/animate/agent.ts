@@ -9,7 +9,7 @@ import type { AgentAnswer, AgentCall, Figure, StudioHost } from '../host.ts'
 import type { SiteState } from '../site.ts'
 import type { Bench } from './bench.ts'
 import type { Step } from './commands.ts'
-import type { Film, Part, Segment } from './document.ts'
+import type { Film, Part, Row, Segment } from './document.ts'
 import { framingsOf } from './camera.ts'
 import type { FilmStore, By } from './filmStore.ts'
 import type { Schema } from './schema.ts'
@@ -19,16 +19,20 @@ import { asWanted, sidesFor, sizedTo } from './written.ts'
 import { refuseCut } from './bench.ts'
 import { nameOfClient } from './agentDesk.ts'
 import { AgentFigure, takeable } from './agentFigure.ts'
+import type { Asking, Exporting, Managing } from './agentLibrary.ts'
+import { AgentLibrary } from './agentLibrary.ts'
 import { Looker } from './agentLook.ts'
 import { done, Refused, touchedBetween } from './commands.ts'
-import { endOf, KINDS, laneOf } from './document.ts'
+import { endOf, KINDS, laneOf, newId } from './document.ts'
 import { loops } from './loop.ts'
 import type { BeatFix } from './pulse.ts'
 import { perMinute, pulseOf } from './pulse.ts'
 import { Conflict } from './filmStore.ts'
 import { framesOf } from './exportFrames.ts'
+import { roomFor } from './room.ts'
+import { around } from './shots.ts'
 import { readingsOf, readLines } from './hearing.ts'
-import { NotDone } from './notDone.ts'
+import { NotDone, refuseElsewhere } from './notDone.ts'
 import { BLANK, readyAction } from './readyActions.ts'
 import { DIALOGUE, lineAt, linesIn, withoutLine } from './lines.ts'
 import { readLinesAs, sayAll, takeLines } from './lineWork.ts'
@@ -39,7 +43,13 @@ import { against } from './schema.ts'
 
 const SCHEMAS = new Map(tools.tools.map(({ name, inputSchema }) => [name, inputSchema as unknown as Schema]))
 /** Those that wait for the user to let go of what is under the pointer. */
-const CHANGING = ['open_project', 'edit_timeline', 'add_media', 'draft_timeline', 'fit_mouth']
+const CHANGING = ['open_project', 'edit_timeline', 'add_media', 'draft_timeline', 'fit_mouth', 'ask_user']
+
+/** Jobs an AI can end. */
+const STOPPABLE = ['export', 'check', 'export_figure', 'ask_user']
+
+/** Why one ended that the AI ended itself; else it was the user who cut it off. */
+const CANCELLED = 'cancelled'
 
 /** A call that takes longer (ms) goes on as a job; so long is one waited for at a time. */
 const AT_ONCE = 20_000
@@ -48,6 +58,7 @@ const HELD = 10_000
 const HOW_LINES = 'path is a folder: lines.json tells what there is, by the voice files’ names; cues has for each line when its mouth has which shape (Rhubarb Lip Sync’s JSON, with shape and amount beside).'
 const MOST_SEGMENTS = 300
 const MOST_LINES = 200
+const MOST_FILMS = 500
 const MOST_BARS = 120
 const MOST_FOUND = 40
 /** A hand is out of sight so long (s) after its gesture's end. */
@@ -87,11 +98,14 @@ const REASONS: Record<string, [string, string]> = {
   'draft-not-kept': ['cannot_do', 'There is no room on this computer to keep what is unsaved on the figure that is open. Ask the user to save it or discard it first.'],
   'figure-closed': ['busy', 'The user opened another figure meanwhile. get_project tells which (figure_open).'],
   'no-master': ['cannot_do', 'This package does not say what it was made from: her pictures cannot be drawn over.'],
+  'no-image-service': ['cannot_do', 'The user has connected no image service, so nothing can be drawn by words. They can connect one in the studio’s settings; or draw over the layer yourself: export_figure, then redraw.'],
   'site-changed': ['cannot_do', 'She was changed on the site since she was opened here. Ask the user to open her again.'],
   'site-gone': ['not_found', 'The site does not have this figure any more.'],
   'site-unreachable': ['cannot_do', 'The site cannot be reached. Tell the user; try once more only if they say so.'],
   'site-busy': ['busy', 'The site is busy. Try again in a minute.'],
   stopped: ['stopped', 'It was stopped. Nothing of it is left.'],
+  'asked-already': ['busy', 'The user is being asked something already. Try again once they have answered.'],
+  covered: ['busy', 'The user has something open in the studio. Try again once they have closed it.'],
   stuck: ['failed', 'It stood still and was ended. No file was left. Try once more, then tell the user.'],
 }
 
@@ -110,7 +124,7 @@ interface Job {
   tool: string
   /** Whose it is: no other is told of it. */
   from: number
-  stop: () => void
+  stop: (why?: typeof CANCELLED) => void
   answer: AgentAnswer | null
   ended: Promise<unknown>
 }
@@ -120,6 +134,7 @@ interface Done { data: Record<string, unknown>, image?: { type: string, data: st
 export class Agent {
   private readonly looker = new Looker()
   private readonly her: AgentFigure
+  private readonly library: AgentLibrary
   private jobs: Job[] = []
   private made = 0
 
@@ -134,6 +149,10 @@ export class Agent {
     desk: FigureDesk | null = null,
   ) {
     this.her = new AgentFigure(host, desk)
+    this.library = new AgentLibrary(host, this.her, async () => {
+      const site = this.site()
+      return [...await this.host.figures(), ...(site.state === 'there' ? site.shown.figures : [])]
+    })
   }
 
   /** Does what is asked for and gives its answer; what takes long goes on as a job. */
@@ -145,8 +164,8 @@ export class Agent {
     const stopping = new AbortController()
     const by: By = { source: 'agent', name: nameOfClient(client), id: from, signal: stopping.signal }
     if (tool === 'job') return this.job(args as { job: string, action?: string }, from)
-    const job: Job = { id: `j${++this.made}`, tool, from, stop: () => stopping.abort(), answer: null, ended: Promise.resolve() }
-    const going = this.run(tool, args, by).then(({ data, image }): AgentAnswer => ({ ok: true, data, ...(image ? { image } : {}) }), refusal).then(answer => (job.answer = answer))
+    const job: Job = { id: `j${++this.made}`, tool, from, stop: why => stopping.abort(why), answer: null, ended: Promise.resolve() }
+    const going = this.run(tool, args, by).then(({ data, image }): AgentAnswer => ({ ok: true, data, ...(image ? { image } : {}) }), error => refusal(error, stopping.signal.reason === CANCELLED)).then(answer => (job.answer = answer))
     job.ended = going
     this.jobs.push(job)
     if (await settledWithin(going, AT_ONCE)) {
@@ -177,8 +196,8 @@ export class Agent {
     const job = this.jobs.find(job => job.id === id && job.from === from)
     if (!job) return { ok: false, code: 'not_found', how: 'There is no such job: it was told of already, or the studio was opened again since. Read the project.' }
     if (action === 'cancel' && !job.answer) {
-      if (job.tool !== 'export' && job.tool !== 'check') return { ok: false, code: 'cannot_do', how: 'Only an export or a check can be stopped. This ends by itself soon.' }
-      job.stop()
+      if (!STOPPABLE.includes(job.tool)) return { ok: false, code: 'cannot_do', how: 'Only an export, a check or a question to the user can be stopped. This ends by itself soon.' }
+      job.stop(CANCELLED)
     }
     if (action !== 'get') await settledWithin(job.ended, WAITED)
     if (!job.answer) return { ok: true, data: this.told(job) }
@@ -208,6 +227,8 @@ export class Agent {
       case 'edit_figure': return this.her.edit(args, by)
       case 'look_figure': return this.her.look(args)
       case 'export_figure': return this.exportFigure(args, by)
+      case 'manage_figure': return this.library.manage(args, by)
+      case 'ask_user': return this.library.ask(args, by)
       case 'save_figure': return this.her.save(args, by)
       default: throw new NotDone('not_found', `There is no tool ${tool}.`)
     }
@@ -228,19 +249,21 @@ export class Agent {
     return Number(rev)
   }
 
-  private async figures(): Promise<{ here: Figure[], site: Figure[] }> {
+  private async figures(): Promise<{ here: Figure[], aside: Figure[], site: Figure[] }> {
     const site = this.site()
-    return { here: (await this.host.figures()).filter(({ aside }) => !aside), site: site.state === 'there' ? site.shown.figures : [] }
+    const own = await this.host.figures()
+    return { here: own.filter(({ aside }) => !aside), aside: own.filter(({ aside }) => aside), site: site.state === 'there' ? site.shown.figures : [] }
   }
 
-  private async project({ rows, from = 0, to = Infinity }: { rows?: string[], from?: number, to?: number }, by: By): Promise<Done> {
+  private async project({ rows, from = 0, to = Infinity, words_from: wordsFrom = 0 }: { rows?: string[], from?: number, to?: number, words_from?: number }, by: By): Promise<Done> {
     const jobs = this.jobs.filter(({ tool, from }) => tool !== 'get_project' && tool !== 'open_project' && from === by.id)
-    const [{ here, site }, films] = [await this.figures(), await this.bench.list()]
+    const [{ here, site, aside }, films] = [await this.figures(), await this.bench.list()]
     const opened = this.her.shortly()
     const others = {
       ...(opened ? { figure_open: opened } : {}),
-      films: films.slice(0, 30).map(({ id, name, action, lines }) => ({ id, source_name: name, ...(action ? { action } : {}), ...(lines ? { dialogue: true } : {}) })),
+      films: films.slice(0, MOST_FILMS).map(({ id, name, action, lines }) => ({ id, source_name: name, ...(action ? { action } : {}), ...(lines ? { dialogue: true } : {}) })),
       figures: [...here.map(figure => ({ key: figure.key, source_name: figure.name, versions: figure.versions.length })), ...site.map(figure => ({ key: figure.key, source_name: figure.name, on_the_site: true, worn: figure.site!.worn }))],
+      ...(aside.length > 0 ? { figures_put_aside: aside.map(({ key, name }) => ({ key, source_name: name })) } : {}),
       ...(jobs.length > 0 ? { jobs: jobs.map(job => this.told(job)) } : {}),
     }
     const { store, her, exporting, playing } = this.bench.state
@@ -261,7 +284,7 @@ export class Agent {
           // The kinds of shots there are for her where she stands, and how many times nearer each is.
           ...(her && !film.action ? { shots: framingsOf(film, her.run) } : {}),
         },
-        ...(film.words ? { words: await this.words(film) } : {}),
+        ...(film.words ? { words: await this.words(film, wordsFrom) } : {}),
         ...(film.action?.lines ? await this.lines(film, from, to) : {}),
         ...musicOf(film, from, to),
         media: Object.entries(film.media).map(([id, { name, kind, seconds, width, height }]) => ({ id, kind, source_name: name, seconds, width, height })),
@@ -276,11 +299,11 @@ export class Agent {
     }
   }
 
-  private async words(film: Film): Promise<Record<string, unknown>> {
+  private async words(film: Film, from = 0): Promise<Record<string, unknown>> {
     const { words } = film
     const lines = linesOf(words!.text)
     const read = words!.language === 'en' ? null : await readingsOf(this.host, words!).catch(() => null)
-    return { language: words!.language, lines: lines.slice(0, MOST_LINES).map(({ text, at }, index) => ({ source_text: text, ...(at === undefined ? {} : { at }), ...(read ? { read_as: read[index] } : {}) })), ...(words!.readings && Object.keys(words!.readings).length > 0 ? { readings: words!.readings } : {}) }
+    return { language: words!.language, lines: lines.slice(from, from + MOST_LINES).map(({ text, at }, index) => ({ source_text: text, ...(at === undefined ? {} : { at }), ...(read ? { read_as: read[from + index] } : {}) })), ...(lines.length > from + MOST_LINES ? { words_go_on_from: from + MOST_LINES } : {}), ...(words!.readings && Object.keys(words!.readings).length > 0 ? { readings: words!.readings } : {}) }
   }
 
   /** Lines of dialogue: where each is, and what is said in it. */
@@ -297,7 +320,7 @@ export class Agent {
     }
   }
 
-  private async figure({ figure: key, bones }: { figure?: string, bones?: boolean }): Promise<Done> {
+  private async figure({ figure: key, bones, ...more }: { figure?: string, bones?: boolean, versions?: boolean, compare?: string[], health?: boolean }): Promise<Done> {
     const film = this.bench.film?.figure
     const { opened } = this.her
     key ??= film?.key ?? opened?.key
@@ -306,9 +329,10 @@ export class Agent {
     const figure = [...here, ...site].find(figure => figure.key === key)
     const shown = figure?.versions[figure.shown ?? figure.versions.length - 1]
     const isOpen = key === opened?.key
+    const told = await this.library.more(key, more)
     if (bones && !isOpen) throw new NotDone('cannot_do', 'Bones are read of the figure that is open to be changed: open_figure first.')
     const id = isOpen ? opened!.version : key === film?.key ? film.package : shown
-    if (figure?.site && key !== film?.key && !isOpen) return { data: { key, source_name: figure.name, on_the_site: true, how: 'What she can do is known once she is opened: open_figure, or open_project to put her in a film.' } }
+    if (figure?.site && key !== film?.key && !isOpen) return { data: { key, source_name: figure.name, on_the_site: true, ...told, how: 'What she can do is known once she is opened: open_figure, or open_project to put her in a film.' } }
     if (!id) throw new NotDone('not_found', `There is no figure ${key}. get_project lists them.`)
     const playback = (await this.host.manifest(id)).anime25dPlayback as Parameters<typeof gesturesOf>[0]
     const hands = gesturesOf(playback)
@@ -318,6 +342,7 @@ export class Agent {
         full_body: typeof (playback as { anchors?: { groundY?: unknown } }).anchors?.groundY === 'number',
         gestures: { L: hands.L, R: hands.R, ...(hands.L.length + hands.R.length === 0 ? { how: 'No gesture was drawn for her. Do without; the user can draw some on the website.' } : {}) },
         kinds: Object.fromEntries((Object.keys(KINDS) as Part[]).filter(part => part !== 'gesture').map(part => [part, KINDS[part]])),
+        ...told,
         ...(isOpen ? { edit: await this.her.told(bones) } : opened ? { open_to_be_changed: { key: opened.key, source_name: opened.name, how: 'This is another figure than the one read here. To change that one, read it by its key.' } } : {}),
         ...(!isOpen && here.some(figure => figure.key === key) ? { pieces: takeable(playback as Playback), how: 'These can be put on another figure with edit_figure: add, with this figure’s key and the piece’s id.' } : {}),
         ...(isOpen && key === film?.key && film.package !== id ? { in_the_film: film.package } : {}),
@@ -389,14 +414,14 @@ export class Agent {
     return this.project({}, by)
   }
 
-  private async edit({ base_rev, label, dry_run = false, steps }: { base_rev: string, label: string, dry_run?: boolean, steps: { do: string, id?: string, at?: number, segment?: Segment, set?: Record<string, unknown> }[] }, by: By): Promise<Done> {
+  private async edit({ base_rev, label, dry_run = false, steps }: { base_rev: string, label: string, dry_run?: boolean, steps: AskedStep[] }, by: By): Promise<Done> {
     await this.bench.loaded()
     const store = this.store()
     const read = this.read(base_rev)
     const { film } = store
     // One the user took away since is no mistake of the AI's.
     if (read !== undefined) store.refuseStale(read, by, steps.flatMap(({ id }) => (id !== undefined && !film.segments.some(segment => segment.id === id) ? id : [])))
-    const asked = film.action?.lines ? lineSteps(steps, film) : steps.map((step, index) => stepOf(step, index, film))
+    const asked = film.action?.lines || steps.some(({ make_room: room, row }) => room || row !== undefined) ? stepsOf(steps, film) : steps.map((step, index) => stepOf(step, index, film))
     const after = done(film, asked, 'agent')
     const touched = touchedBetween(film, after)
     const now = new Map(after.segments.map(segment => [segment.id, segment]))
@@ -468,8 +493,11 @@ export class Agent {
     if (store.film.action?.lines) return this.addLines({ as: role, path, text, language, readings }, { by, read })
     this.refuseAction(store.film)
     if (role === 'words') {
-      if (text === undefined) throw new NotDone('bad_value', 'text is needed for words.')
-      this.bench.perform([{ do: 'film', set: { words: text.trim() === '' ? null : { text, language: language ?? languageOf(text), ...(readings ? { readings } : {}) } } }], 'words', { by, read })
+      const had = store.film.words
+      if (text === undefined && !(had && (language || readings))) throw new NotDone('bad_value', had ? 'Give text, language or readings.' : 'text is needed for words.')
+      // Without text they are the same words, read otherwise; a reading of nothing is as usual again.
+      const words = text === undefined ? { ...had!, ...(language ? { language } : {}), ...(readings ? { readings: Object.fromEntries(Object.entries({ ...had!.readings, ...readings }).filter(([, said]) => said !== '')) } : {}) } : text.trim() === '' ? null : { text, language: language ?? languageOf(text), ...(readings ? { readings } : {}) }
+      this.bench.perform([{ do: 'film', set: { words } }], 'words', { by, read })
       return { data: { rev: revOf(store), ...(store.film.words ? { words: await this.words(store.film) } : {}), how: 'Check read_as; correct it with readings. Then draft_timeline, or fit_mouth when there is a draft.' } }
     }
     if (path === undefined) throw new NotDone('bad_value', `path is needed for ${role}.`)
@@ -479,11 +507,18 @@ export class Agent {
     return { data: { rev: revOf(store), media, segment, seconds, width, height, film_seconds: store.film.seconds, ...(role === 'backing' ? musicOf(store.film) : {}), ...(role === 'voice' ? { how: store.film.words ? 'Now draft_timeline.' : 'Put in the words too, then draft_timeline.' } : {}) } }
   }
 
-  private async fit({ base_rev, lively, take, captions, shots, from, to }: { base_rev: string, lively?: number, take?: number, captions?: boolean, shots?: boolean, from?: number, to?: number }, whole: boolean, by: By): Promise<Done> {
+  private async fit({ base_rev, only: one, lively, take, captions, shots, from, to }: { base_rev: string, only?: 'shots' | 'captions' | 'beats', lively?: number, take?: number, captions?: boolean, shots?: boolean, from?: number, to?: number }, whole: boolean, by: By): Promise<Done> {
     const store = this.store()
     if (!store.film.action?.lines) this.refuseAction(store.film)
     const read = this.read(base_rev)
     await this.bench.loaded()
+    if (one) {
+      if (lively !== undefined || take !== undefined || captions !== undefined || shots !== undefined) throw new NotDone('bad_value', 'only goes without lively, take, captions and shots.')
+      if (store.film.action) throw new NotDone('cannot_do', 'only is for a film.')
+      if (one === 'beats') return { data: { found: await this.bench.findBeats({ by, read }), rev: revOf(store), ...musicOf(store.film) } }
+      const { shots: taken, captions: seen } = await this.bench.fit({ whole: false, mouth: false, captions: one === 'captions', shots: one === 'shots', by, read, from, to })
+      return { data: { rev: revOf(store), [one]: one === 'shots' ? taken : seen, segments: store.film.segments.filter(({ row }) => row === (one === 'shots' ? 'camera' : 'caption')).map(plain).slice(0, MOST_SEGMENTS) } }
+    }
     if (whole && !store.film.figure) throw new NotDone('cannot_do', 'The film has no figure to make a draft for. Put one in with open_project.')
     const had = store.film.draft ?? { lively: 1, take: 0 }
     const settings = lively === undefined && take === undefined ? undefined : { lively: lively ?? had.lively, take: take ?? had.take }
@@ -517,9 +552,12 @@ export class Agent {
     return { data: { path, seconds: film.seconds, frame: film.action ? film.frame : { ...film.frame, ...sizedTo(film.frame, as.side), fps: as.fps }, ...(film.action ? { action: film.action, ...(sheets ? sheetsTold(film, sheets) : { frames: framesOf(film), how: 'path is a folder: index.json, and the PNGs under the action’s name.' }) } : {}) } }
   }
 
-  private async exportFigure({ dir, ...what }: { piece: string, layers?: string[], dir?: string }, by: By): Promise<Done> {
+  private async exportFigure({ dir, piece, layers, ...asked }: Exporting & { piece?: string, layers?: string[], dir?: string }, by: By): Promise<Done> {
     if (dir !== undefined) refuseElsewhere(dir)
-    return this.her.layersOut(what, dir ?? await this.host.filmsFolder(), by)
+    const where = dir ?? await this.host.filmsFolder()
+    if (asked.what === undefined || asked.what === 'layers') return this.her.layersOut({ piece, layers }, where, by)
+    if (piece !== undefined || layers) throw new NotDone('bad_value', `piece and layers go with layers, not with ${asked.what}.`)
+    return this.library.export(asked, where, by)
   }
 
   private async undo({ of = 'film' }: { of?: 'film' | 'figure' }, by: By): Promise<Done> {
@@ -537,15 +575,12 @@ export class Agent {
   }
 }
 
-/** A path on another computer would tell that computer who is asking. */
-function refuseElsewhere(path: string) {
-  if (/^[\\/]{2}/.test(path)) throw new NotDone('bad_value', 'Only files and folders on this computer.')
-}
-
 const revOf = (store: FilmStore) => `${store.opening}.${store.rev}`
 
+interface AskedStep { do: string, id?: string, row?: Row, make_room?: boolean, at?: number, fix?: BeatFix, segment?: Segment, set?: Record<string, unknown> }
+
 /** A step as the bench does it, of what an AI gave. */
-function stepOf(step: { do: string, id?: string, at?: number, fix?: BeatFix, segment?: Segment, set?: Record<string, unknown> }, index: number, film: Film): Step {
+function stepOf(step: AskedStep, index: number, film: Film): Step {
   const need = <T>(value: T | undefined, name: string): T => {
     if (value === undefined) throw new Refused(index, `${name} is needed to ${step.do}`)
     return value
@@ -570,19 +605,48 @@ function stepOf(step: { do: string, id?: string, at?: number, fix?: BeatFix, seg
   }
 }
 
-/** Steps on lines of dialogue: a line goes with all that is in it, and what comes after closes up. */
-function lineSteps(steps: Parameters<typeof stepOf>[0][], film: Film): Step[] {
+/**
+ * Steps that take others with them, each by the film as it is then: a line of dialogue goes with all that is in it,
+ * and what comes after closes up; a whole row is taken out; what is beside one that is put in, moved or taken out
+ * makes room, or closes up.
+ */
+function stepsOf(steps: readonly AskedStep[], film: Film): Step[] {
   let now = film
+  /** Every id there was: what is made here is named here, for it to be the same one when all are done as one. */
+  const used = new Set(film.segments.map(({ id }) => id))
+  const name = () => {
+    const id = newId({ segments: [] }, used)
+    used.add(id)
+    return id
+  }
+  const dialogue = film.action?.lines !== undefined
   return steps.flatMap((step, index) => {
-    const own = stepOf(step, index, now)
-    const line = 'id' in own ? linesIn(now).find(({ id }) => id === own.id) : undefined
-    if (own.do === 'add' && own.segment.row === 'sound') throw new Refused(index, 'a voice is put in with add_media')
+    if (step.row !== undefined) {
+      if (step.do !== 'remove' || step.id !== undefined || step.make_room) throw new Refused(index, 'row goes with remove alone, without id: all that is on it is taken out')
+      if (dialogue && step.row === 'sound') throw new Refused(index, 'lines of dialogue are taken out one by one, by id')
+      const all = now.segments.filter(({ row }) => row === step.row).map(({ id }): Step => ({ do: 'remove', id }))
+      now = done(now, all, 'agent')
+      return all
+    }
+    if (step.make_room && !['add', 'change', 'remove'].includes(step.do)) throw new Refused(index, 'make_room goes with add, change or remove')
+    let own = stepOf(step, index, now)
+    if (own.do === 'add') own = { ...own, segment: { ...own.segment, id: name() } }
+    if (own.do === 'split') own = { ...own, as: name() }
+    const line = dialogue && 'id' in own ? linesIn(now).find(({ id }) => id === own.id) : undefined
+    if (dialogue && own.do === 'add' && own.segment.row === 'sound') throw new Refused(index, 'a voice is put in with add_media')
     if (own.do === 'split' && line) throw new Refused(index, 'a line of dialogue cannot be split')
     if (own.do === 'change' && line && Object.keys(own.set).some(key => key !== 'text')) throw new Refused(index, 'of a line only its text can be changed; it lies after the one before it, as long as its voice')
-    if (own.do === 'film' && own.set.seconds !== undefined) throw new Refused(index, 'dialogue is as long as its lines')
-    const all = own.do === 'remove' && line ? withoutLine(now, line) : [own]
+    if (dialogue && own.do === 'film' && own.set.seconds !== undefined) throw new Refused(index, 'dialogue is as long as its lines')
+    let all = own.do === 'remove' && line ? withoutLine(now, line) : [own]
     try {
-      now = done(now, all, 'agent')
+      let next = done(now, all, 'agent')
+      if (step.make_room && !line) {
+        const id = own.do === 'add' ? own.segment.id : (own as { id: string }).id
+        const [was, put] = [now, next].map(({ segments }) => segments.find(segment => segment.id === id))
+        all = [...all, ...(was ? around(now, was, put ?? null) : roomFor(now, put!))]
+        next = done(now, all, 'agent')
+      }
+      now = next
     } catch (error) {
       throw error instanceof Refused ? new Refused(index, error.message) : error
     }
@@ -656,11 +720,12 @@ function notesOn(film: Film, changed: readonly Segment[]): { notes?: string[] } 
   return notes.length > 0 ? { notes: notes.slice(0, 12) } : {}
 }
 
-function refusal(error: unknown): AgentAnswer {
+function refusal(error: unknown, cancelled = false): AgentAnswer {
   if (error instanceof NotDone) return { ok: false, code: error.code, how: error.how, ...error.more }
   if (error instanceof Refused) return { ok: false, code: 'bad_value', how: `steps[${error.step}]: ${error.message}. Nothing was done.` }
   if (error instanceof Conflict) return { ok: false, code: 'changed_meanwhile', how: 'Someone has changed the same since you read it. Read the project again and decide from what is there now; when in doubt, ask the user. Nothing was done.', changed: error.changed.slice(0, 20) }
   const text = error instanceof Error ? error.message : String(error)
+  if (text === 'cut' && cancelled) return { ok: false, code: 'stopped', how: 'It was stopped. Pictures of layers written before that are still there.' }
   const known = REASONS[text]
   if (known) return { ok: false, code: known[0], how: known[1] }
   if (/^site-[a-z-]+$/.test(text)) return { ok: false, code: 'cannot_do', how: `The site did not give the figure (${text}). Tell the user to look at the connection to the site in the studio. Figures on this computer can still be changed.` }

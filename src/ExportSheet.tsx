@@ -2,35 +2,21 @@
 // in a folder or a zip, with see-through PNG sequence frames recorded by the player when wanted, or as
 // one see-through picture of her as she is held.
 
-import type { Playback } from './edits'
+import type { Doing, ExportTarget } from './exporting'
 import type { FrameChoice } from './frames'
 import type { StudioHost } from './host'
 import type { Held } from './looking'
-import { FIGURE_FRAME_CLIPS, recordFigureFrames } from '@myriad-you/figure-player/workbench'
+import { FIGURE_FRAME_CLIPS } from '@myriad-you/figure-player/workbench'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useState } from 'react'
 import { useAlive } from './alive'
 import { Button, Field, Segments } from './controls'
 import { copy } from './copy'
-import { ALL_FRAMES, CLIP_GROUPS, clipsOf, RATES, sizeOfFrames, WIDTHS } from './frames'
+import { CANCELLED, canvasOf, writeOut } from './exporting'
+import { ALL_FRAMES, CLIP_GROUPS, RATES, sizeOfFrames, WIDTHS } from './frames'
 import { isAtRest } from './looking'
 import { heldSaid } from './names'
 import { Sheet } from './Sheet'
-import { drawStill } from './still'
-
-const CANCELLED = 'export-cancelled'
-
-function canvasOf(playback: Playback): { width: number, height: number } {
-  return (playback as unknown as { pixelCanvas: { width: number, height: number } }).pixelCanvas
-}
-
-/** The package exported. */
-export interface ExportTarget {
-  id: string
-  manifest: Record<string, unknown>
-  playback: Playback
-  atlasUrl: string
-}
 
 export function ExportSheet({ host, name, target, held, version, dirty, onSave, onExported, onError, onClose }: {
   host: StudioHost
@@ -59,29 +45,13 @@ export function ExportSheet({ host, name, target, held, version, dirty, onSave, 
   const [recording, setRecording] = useState(false)
   const alive = useAlive()
 
-  /** Records the frames into a kept folder; gives its name, or null when the sheet was closed meanwhile. */
-  const record = async ({ manifest, playback, atlasUrl }: ExportTarget, session: string) => {
-    const rig = Array.isArray(manifest.bones) && Array.isArray(manifest.parts) ? manifest : undefined
-    let saved = 0
-    const canvas = canvasOf(playback)
-    const index = await recordFigureFrames(playback as never, atlasUrl, rig as never, {
-      clips: clipsOf(FIGURE_FRAME_CLIPS, frames),
-      fps: Number(frames.fps),
-      width: Math.min(Number(frames.width), canvas.width),
-      onFrame: async (path, png) => {
-        if (!alive.current) throw new Error(CANCELLED)
-        await host.writeBundleFrameFile(session, path, png)
-        saved += 1
-        if (alive.current) setDoing(copy.exportRecording(saved))
-      },
-    })
-    if (!alive.current) throw new Error(CANCELLED)
-    await host.writeBundleFrameFile(session, 'index.json', new TextEncoder().encode(`${JSON.stringify(index, null, 2)}\n`))
-    if (!alive.current) throw new Error(CANCELLED)
+  const say = (now: Doing) => {
+    if (!alive.current) return
+    setRecording(typeof now === 'object')
+    setDoing(now === 'packing' ? copy.exportPacking : now === 'drawing' ? copy.exportDrawing : copy.exportRecording(now.recorded))
   }
 
   const run = async (saveFirst: boolean) => {
-    let session: string | undefined
     try {
       // Where to first: closing that window leaves everything as it was, unsaved too.
       const dir = await open({ directory: true })
@@ -90,29 +60,8 @@ export function ExportSheet({ host, name, target, held, version, dirty, onSave, 
       const exported = saveFirst ? await onSave() : target
       if (!exported) return onClose()
       if (!alive.current) return
-      let path: string
-      if (what === 'package') {
-        setDoing(copy.exportPacking)
-        path = await host.exportPackage(exported.id, dir, name)
-      } else if (what === 'picture') {
-        setDoing(copy.exportDrawing)
-        const png = await drawStill(exported.manifest, exported.atlasUrl, held)
-        if (!alive.current) return
-        path = await host.exportPicture(dir, name, png)
-      } else {
-        if (withFrames) {
-          setDoing(copy.exportRecording(0))
-          setRecording(true)
-          session = await host.beginBundleFrames()
-          await record(exported, session)
-          setRecording(false)
-        }
-        setDoing(copy.exportPacking)
-        const frames = session
-        // From here the shell has them: it clears them away itself.
-        session = undefined
-        path = await host.exportEngineBundle(exported.id, dir, name, zip, frames)
-      }
+      const wanted = what === 'package' ? { what } : what === 'picture' ? { what, held } : { what, zip, frames: withFrames ? frames : null }
+      const path = await writeOut(host, exported, name, dir, wanted, { gone: () => !alive.current, onDoing: say })
       if (!alive.current) return
       onExported(path, saveFirst)
       onClose()
@@ -121,7 +70,6 @@ export function ExportSheet({ host, name, target, held, version, dirty, onSave, 
       onError(error, saveFirst)
       onClose()
     } finally {
-      if (session) await host.cleanupBundleFrames(session).catch(() => {})
       if (alive.current) setDoing(null)
     }
   }

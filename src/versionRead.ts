@@ -1,9 +1,9 @@
 // What each version of a figure was changed by, read from its package: the record of its changes, and
 // the package that was made on. A package never changes, so each is read once.
 
-import type { EditRecord, PieceRow, Playback } from './edits'
-import type { StudioHost } from './host'
-import { armRows, hairRows, pieceRows } from './edits'
+import type { EditRecord, PieceRow, Playback } from './edits.ts'
+import type { StudioHost } from './host.ts'
+import { armRows, hairRows, pieceRows } from './edits.ts'
 
 export interface VersionRead {
   record: EditRecord | undefined

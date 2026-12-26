@@ -5,8 +5,8 @@
 import type { BrushTool } from './Brush'
 import type { Tool } from './ToolTabs'
 import type { Added, Change, Draft, Motion, PieceRow, Playback, Redrawn, Step } from './edits'
-import type { ExportTarget } from './ExportSheet'
-import type { FigureDesk, LayersOut, LeftOut } from './figureDesk'
+import type { ExportTarget } from './exporting'
+import type { Answered, Asked, FigureDesk, LayersOut, LeftOut } from './figureDesk'
 import type { Dropped, Figure, ImageChosen, Outcome, StudioHost } from './host'
 import type { Command } from './keys'
 import type { Held } from './looking'
@@ -71,6 +71,7 @@ import { keyCaps, nudgeOf } from './keys'
 import { Library } from './Library'
 import { LookBar } from './LookBar'
 import { VersionList } from './VersionList'
+import { AskSheet } from './AskSheet'
 import { CompareSheet } from './CompareSheet'
 import { changeable } from './versionRead'
 import { rowName } from './names'
@@ -185,6 +186,8 @@ const ARMS = 'bound:arms'
 const NONE_UP: { hand: ReturnType<typeof handsOf>[number], by: typeof NO_REACH }[] = []
 
 /** The figure's workspace. */
+interface Asking { going: boolean, /** What the service drew last came to nothing. */ wrong?: boolean, end: (answered: Answered | { held: string[] }) => void }
+
 export function App({ host, desk, shown: onScreen, covered, settings, switcher, agents, onSettings, onKnown }: {
   host: StudioHost
   /** Where an AI finds the figure that is open. */
@@ -233,11 +236,17 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
   /** The figure it is asked whether to remove. */
   const [removing, setRemoving] = useState<Figure | null>(null)
   /** The layer an image service is to draw, and what was changed of its piece before. */
-  const [painted, setPainted] = useState<{ row: PieceRow, layer: string, was: Change | undefined, tint: ReturnType<typeof tintOf> } | null>(null)
+  const [painted, setPainted] = useState<{ row: PieceRow, layer: string, was: Change | undefined, tint: ReturnType<typeof tintOf>, asked?: { who: string, words: string } } | null>(null)
+  /** It has the piece drawn anew by now. */
+  const repainted = useRef(false)
+  /** What an AI has the studio ask the user. */
+  const [question, setQuestion] = useState<{ who: string, asked: Asked } | null>(null)
+  /** What tells it their answer, one at a time; `going`: they have said yes, and it is being done. */
+  const asking = useRef<Asking | null>(null)
   /** How she and that piece's layers looked then, once it was asked. */
   const seenAs = useRef<{ of: object, figure: Uint8Array, redrawn: Record<string, Redrawn> } | null>(null)
   /** Something lies over the workspace: its keys, what is dropped on it and an AI's changes wait. */
-  const over = sheet !== null || compared !== null || painted !== null || removing !== null
+  const over = sheet !== null || compared !== null || painted !== null || removing !== null || question !== null
   const [painter, setPainter] = useState<ImageChosen | null>(null)
   useEffect(() => { host.imageService().then(setPainter, console.error) }, [host])
   const [site, setSite] = useState<SiteState>({ state: 'none' })
@@ -283,17 +292,18 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
   const lookAtSite = useCallback(async () => {
     const turn = ++asked.current
     const address = await host.siteAddress()
-    if (turn !== asked.current) return
-    if (address === null) return setSite({ state: 'none' })
+    let next: SiteState = address === null ? { state: 'none' } : { state: 'looking', address }
+    if (turn !== asked.current) return next
+    if (address === null) return setSite(next), next
     // Those there stay in the list until it answers.
     setSite(site => (site.state === 'there' ? site : { state: 'looking', address }))
-    let next: SiteState
     try {
       next = { state: 'there', shown: await host.siteFigures() }
     } catch (error) {
       next = { state: 'failed', address, why: saidBy(error) }
     }
     if (turn === asked.current) seeSite(next)
+    return next
   }, [host, seeSite])
   useEffect(() => { lookAtSite().catch(fail) }, [lookAtSite, fail])
 
@@ -505,22 +515,27 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
   }
 
   /** Calls a figure on this computer otherwise. */
-  const rename = (figure: Figure, name: string) => run('working', async () => {
+  const renameNow = async (figure: Figure, name: string) => {
     await host.rename(figure.key, name)
     setFigures(await host.figures())
-  })
+  }
+  const rename = (figure: Figure, name: string) => run('working', () => renameNow(figure, name))
 
   /** Takes a figure off the list, closing it if it is open, or puts it back; its draft stays too. */
-  const setAside = (figure: Figure, aside: boolean) => run('working', async () => {
+  const asideNow = async (figure: Figure, aside: boolean) => {
     if (aside && figure.key === opened?.figure.key) {
       await settle()
       // A draft there is no room to keep would go with it.
-      if (dirty && !keepDraft(figure, opened.base.id, latest.current)) return setMessages([{ text: copy.asideDraftNotKept, bad: true }])
+      if (dirty && !keepDraft(figure, opened.base.id, latest.current)) throw new Error('draft-not-kept')
     }
     await host.setAside(figure.key, aside)
     setFigures(await host.figures())
     if (aside && figure.key === opened?.figure.key) putAway()
-  })
+  }
+  const setAside = (figure: Figure, aside: boolean) => run('working', () => asideNow(figure, aside).catch(error => {
+    if (saidBy(error) !== 'draft-not-kept') throw error
+    setMessages([{ text: copy.asideDraftNotKept, bad: true }])
+  }))
 
   /** Removes a figure from this computer for good; what a film, another figure or a step back still needs stays. */
   const remove = (figure: Figure) => run('working', async () => {
@@ -539,6 +554,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
     setFigures(await host.figures())
     forgetPortraitsOf(packages)
     if (!whole) say(copy.removeLeft)
+    return true
   })
 
   /** The site's list with `figure` as it is now. */
@@ -553,27 +569,31 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
     keepOnSite(now)
   }
 
+  /** The same, of one on this computer. */
+  const wearHere = async (id: string) => {
+    const figure = await host.useVersion(opened!.figure.key, opened!.shown.id, id)
+    setFigures(await host.figures())
+    await show(figure, false)
+  }
+
   /** Shows version `id` of the figure open again. */
   const wear = (id: string) => run('working', async () => {
-    if (!opened) return
+    if (!opened) return false
     const { figure: { key, site: onSite }, shown } = opened
-    if (!onSite) {
-      const figure = await host.useVersion(key, shown.id, id)
-      setFigures(await host.figures())
-      return void await show(figure, false)
-    }
+    if (!onSite) return await wearHere(id), true
     // Its versions need not be made on one package, so what is unsaved could not be undone back to.
-    if (dirty) return setMessages([{ text: copy.siteVersionDirty, bad: true }])
+    if (dirty) return setMessages([{ text: copy.siteVersionDirty, bad: true }]), false
     let figure
     try {
       figure = await host.useVersion(key, shown.id, id)
     } catch (error) {
       if (saidBy(error) !== 'site-changed') throw error
       await meetSite(key)
-      return setMessages([{ text: copy.siteErrors['site-changed'], bad: true }])
+      return setMessages([{ text: copy.siteErrors['site-changed'], bad: true }]), false
     }
     keepOnSite(figure)
     await show(figure, false)
+    return true
   })
 
   /** What of `outcomes` was not done, by the piece it was for. */
@@ -700,13 +720,18 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
     return [{ text: others.every(Boolean) ? copy.redrawHeld(names) : copy.redrawStuck(names), bad: true }]
   }
 
+  /** Opens the sheet to have `layer` drawn by words; `asked`: by an AI, and then `front` says at last whether it still may be. */
+  const layPaint = async (ground: Ground, row: PieceRow, layer: string, asked?: { who: string, words: string }, front?: () => void) => {
+    const { changes } = latest.current
+    const sleeves = Object.values(changes).some(({ recolor }) => isShift(recolor)) ? await findSleeves(latest.current).catch(() => null) : []
+    front?.()
+    repainted.current = false
+    setPainted({ row, layer, was: changes[row.target], tint: tintOf(row, changes, ground.playback, sleeves), asked })
+  }
   const askToPaint = (row: PieceRow, layer: string) => run('working', () => onGround(async ground => {
     const stuck = heldBy(ground, [layer])
     setMessages(stuck)
-    if (stuck.length > 0) return
-    const { changes } = latest.current
-    const sleeves = Object.values(changes).some(({ recolor }) => isShift(recolor)) ? await findSleeves(latest.current).catch(() => null) : []
-    setPainted({ row, layer, was: changes[row.target], tint: tintOf(row, changes, ground.playback, sleeves) })
+    if (stuck.length === 0) await layPaint(ground, row, layer)
   }))
 
   /** Has the image service draw the layer by `words`: the piece as it is with that, or what went wrong. */
@@ -900,6 +925,80 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
       return held.length > 0 ? { held } : host.putLayer(base, ground.id, layer, path)
     })),
     made: madeNow,
+    manage: async (by, label, what) => {
+      const figure = await withBusy(async () => {
+        switch (what.do) {
+          case 'rename': return void await renameNow(what.figure, what.name)
+          case 'aside': return void await asideNow(what.figure, what.aside)
+          case 'use': return void await log.during(by, label, async () => {
+            await wearHere(what.version)
+            await arrived(now => now?.shown.id === what.version)
+          })
+          case 'discard':
+            forget()
+            log.as(by, label, () => flushSync(() => edit(() => sizedAs(saved, latest.current))))
+            return setShowing('saved')
+          case 'import': {
+            const figure = await host.importPackage(what.path)
+            setFigures(await host.figures())
+            return figure
+          }
+        }
+      })
+      byAgent(by.name, who => copy.aiDid(who, label))
+      return figure ?? null
+    },
+    refresh: () => withBusy(lookAtSite),
+    ask: (by, asked) => new Promise((resolve, reject) => {
+      if (asking.current) throw new Error('asked-already')
+      const over = () => {
+        if (asking.current === mine) asking.current = null
+        by.signal?.removeEventListener('abort', stopped)
+      }
+      const mine: Asking = {
+        going: false,
+        end: answered => {
+          over()
+          resolve(answered)
+        },
+      }
+      const failed = (error: unknown) => {
+        if (asking.current !== mine) return
+        over()
+        reject(error)
+      }
+      const stopped = () => {
+        // What the user has said yes to is theirs, and goes on.
+        if (mine.going) return
+        failed(new Error('stopped'))
+        setQuestion(null)
+        setPainted(null)
+      }
+      /** At the last moment: nothing may be open over it, or it would hold the window unseen. */
+      const front = () => {
+        if (asking.current !== mine) throw new Error('stopped')
+        if (!desk.onShow()) throw new Error('covered')
+      }
+      if (by.signal?.aborted) throw new Error('stopped')
+      if (asked.what === 'repaint' && !painter) throw new Error('no-image-service')
+      asking.current = mine
+      by.signal?.addEventListener('abort', stopped)
+      const who = by.name ?? 'AI'
+      if (asked.what === 'repaint') {
+        withBusy(() => onGround(async ground => {
+          const held = heldIn(ground.playback, asked.layer)
+          if (held.length > 0) mine.end({ held })
+          else await layPaint(ground, asked.row, asked.layer, { who, words: asked.words }, front)
+        })).catch(failed)
+        return
+      }
+      try {
+        front()
+        setQuestion({ who, asked })
+      } catch (error) {
+        failed(error)
+      }
+    }),
     save: async (by, name) => {
       setBusy('saving')
       try {
@@ -925,6 +1024,25 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
       }
     },
   }, opened && `${opened.figure.key} ${opened.base.id}`, draft, onScreen)
+
+  const unsavedOn = (figure: Figure) => (figure.key === opened?.figure.key ? dirty : hasDraft(figure))
+
+  /** Closes what an AI had asked and tells it; `work`: what the user said yes to, which gives nothing when it could not be done. */
+  const answer = async (answered: Answered, work?: () => Promise<unknown>) => {
+    const mine = asking.current
+    if (mine) mine.going = true
+    setQuestion(null)
+    const done = answered !== 'yes' || !work || await work()
+    mine?.end(done ? answered : 'failed')
+  }
+
+  // Another AI may put her away in the same moment: what was asked of her could never be answered.
+  useEffect(() => {
+    if (opened || !asking.current || !(painted || (question && question.asked.what !== 'remove'))) return
+    setQuestion(null)
+    setPainted(null)
+    asking.current.end('failed')
+  }, [opened, painted, question])
 
   const look = (at: typeof showing) => {
     if (at === 'trial' && !trial) tryIt()
@@ -1689,7 +1807,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
           figures={figures}
           site={site}
           opened={shownFigure}
-          hasDraft={figure => (figure.key === opened?.figure.key ? dirty : hasDraft(figure))}
+          hasDraft={unsavedOn}
           busy={!free}
           onOpen={openPackage}
           onShow={figure => { if (figure.site || figure.key !== opened?.figure.key) void openFigure(figure) }}
@@ -2043,12 +2161,43 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
       {removing && (
         <RemoveSheet
           figure={removing}
-          dirty={removing.key === opened?.figure.key ? dirty : hasDraft(removing)}
+          dirty={unsavedOn(removing)}
           onRemove={() => {
             setRemoving(null)
             void remove(removing)
           }}
           onClose={() => setRemoving(null)}
+        />
+      )}
+      {question?.asked.what === 'remove' && (
+        <RemoveSheet
+          who={question.who}
+          figure={question.asked.figure}
+          dirty={unsavedOn(question.asked.figure)}
+          onRemove={() => void answer('yes', async () => {
+            const { figure } = question.asked as { figure: Figure }
+            if (!await remove(figure)) return false
+            await arrived(now => now?.figure.key !== figure.key)
+            return true
+          })}
+          onClose={() => void answer('no')}
+        />
+      )}
+      {question && opened && (question.asked.what === 'save-to-site' || question.asked.what === 'use-on-site') && (
+        <AskSheet
+          who={question.who}
+          title={question.asked.what === 'use-on-site' ? copy.askUse : copy.saveToSite}
+          how={question.asked.what === 'use-on-site' ? copy.askUseHow(nameOf(opened.figure), opened.figure.versions.indexOf(question.asked.version) + 1) : copy.askSaveHow(nameOf(opened.figure))}
+          go={question.asked.what === 'use-on-site' ? copy.askUseGo : copy.saveToSite}
+          onGo={() => void answer('yes', async () => {
+            const { asked } = question
+            const id = asked.what !== 'use-on-site' ? (await save())?.shown.id : await wear(asked.version) ? asked.version : undefined
+            if (id === undefined) return false
+            // The AI is told of her as she is now.
+            await arrived(now => now?.shown.id === id)
+            return true
+          })}
+          onClose={() => void answer('no')}
         />
       )}
       {painted && opened && (
@@ -2062,13 +2211,28 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
           recolor={painted.tint === 'folds' ? painted.was?.recolor : undefined}
           tint={painted.tint}
           chosen={painter}
-          onPaint={paint}
-          onPut={change => edit(draft => withChange(draft, painted.row.target, change ?? painted.was))}
+          onPaint={async (words, given) => {
+            // From here on it costs the user: the AI does not close it any more.
+            const mine = asking.current
+            if (mine) mine.going = true
+            const came = await paint(words, given)
+            if (mine) mine.wrong = typeof came === 'string'
+            return came
+          }}
+          asked={painted.asked}
+          onPut={change => {
+            repainted.current = change !== undefined
+            edit(draft => withChange(draft, painted.row.target, change ?? painted.was))
+          }}
           onSettings={() => {
             setPainted(null)
+            void answer('no')
             onSettings(true)
           }}
-          onClose={() => setPainted(null)}
+          onClose={() => {
+            setPainted(null)
+            void answer(repainted.current ? 'yes' : asking.current?.wrong ? 'failed' : 'no')
+          }}
         />
       )}
       {sheet === 'export' && opened && (

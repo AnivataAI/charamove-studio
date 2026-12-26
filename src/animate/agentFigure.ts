@@ -8,7 +8,7 @@ import type { Added, Change, Draft, PieceRow, Playback, Redrawn } from '../edits
 import type { FigureDesk, FigureHands, FigureOut } from '../figureDesk.ts'
 import type { Clash } from '../figureLog.ts'
 import type { Figure, KeptImage, StudioHost, Taken } from '../host.ts'
-import type { Held, Pose } from '../looking.ts'
+import type { Gestures, Held, Pose } from '../looking.ts'
 import type { Cut } from '../splitting.ts'
 import type { Marks } from './figureSheet.ts'
 import type { Brought, FigureStep } from './figureSteps.ts'
@@ -35,9 +35,10 @@ import { NotDone } from './notDone.ts'
 /** How long (ms) the user is waited for. */
 const HELD = 10_000
 
-interface Asked { head?: 'straight' | Pose, yaw?: number, pitch?: number, roll?: number, face?: Held['face'], mouth?: Held['mouth'], gesture?: Held['gesture'], hand?: Held['hand'], light?: Held['light'], wind?: boolean }
-interface Look { poses?: readonly Asked[], view?: 'whole' | 'face' | 'piece', piece?: string, saved?: boolean, shake?: boolean, over?: 'bones' | 'grid', size?: number }
-interface Done { data: Record<string, unknown>, image?: { type: string, data: string } }
+/** How she is held in a picture, as an AI says it. */
+export interface Asked { head?: 'straight' | Pose, yaw?: number, pitch?: number, roll?: number, face?: Held['face'], mouth?: Held['mouth'], gesture?: Held['gesture'], hand?: Held['hand'], light?: Held['light'], wind?: boolean }
+interface Look { poses?: readonly Asked[], view?: 'whole' | 'face' | 'piece', piece?: string, saved?: boolean, version?: string, shake?: boolean, over?: 'bones' | 'grid', size?: number }
+export interface Done { data: Record<string, unknown>, image?: { type: string, data: string } }
 
 /** As much of her as tells whether what was changed sits right, when nothing is asked for. */
 const USUAL: readonly Asked[] = [{ head: 'straight' }, { head: 'turn-left' }, { head: 'turn-right' }, { head: 'pitch-down' }]
@@ -83,14 +84,28 @@ export class AgentFigure {
 
   constructor(private readonly host: StudioHost, private readonly desk: FigureDesk | null) {}
 
-  private out(): { hands: FigureHands, out: FigureOut } {
+  out(): { hands: FigureHands, out: FigureOut } {
     const hands = this.desk?.hands
     const out = hands?.read()
     if (!hands || !out) throw new NotDone('cannot_do', 'No figure is open to be changed. Open one with open_figure.')
     return { hands, out }
   }
 
-  private async free(by: By, other = false) {
+  /** The page's hands, whether or not a figure is open. */
+  desked(by: By): { hands: FigureHands } {
+    const hands = this.desk?.hands
+    if (!hands) throw new NotDone('busy', 'The studio is still opening. Try again in a few seconds.')
+    refuseCut(by)
+    return { hands }
+  }
+
+  /** Refuses when anyone else has changed anything of her since `base`. */
+  refuseChanged(base: string, by: By) {
+    const { hands, out } = this.out()
+    refuseClash(out, hands.log.since(this.read(hands, out, base), by))
+  }
+
+  async free(by: By, other = false) {
     const busy = await this.desk?.free(HELD, other)
     if (busy) throw new NotDone(busy === 'painting' ? 'cannot_do' : 'busy', BUSY[busy])
     refuseCut(by)
@@ -111,9 +126,9 @@ export class AgentFigure {
   }
 
   /** The key of the figure that is open and the package she is shown as. */
-  get opened(): { key: string, name: string, version: string, versions: readonly string[] } | null {
+  get opened(): { key: string, name: string, version: string, versions: readonly string[], unsaved: boolean } | null {
     const out = this.desk?.hands?.read()
-    return out ? { key: out.figure.key, name: out.name, version: out.version, versions: out.figure.versions } : null
+    return out ? { key: out.figure.key, name: out.name, version: out.version, versions: out.figure.versions, unsaved: out.unsaved } : null
   }
 
   /** What the player swings the layers of the package she is changed on by, as it is; asked once of each. */
@@ -301,32 +316,34 @@ export class AgentFigure {
     return looked
   }
 
-  private async picture({ poses: asked, view = 'whole', piece, saved = false, shake = false, over, size = 1200 }: Look): Promise<Done> {
+  private async picture({ poses: asked, view = 'whole', piece, saved = false, version, shake = false, over, size = 1200 }: Look): Promise<Done> {
     if (shake && (asked?.length ?? 1) > 1) throw new NotDone('bad_value', 'shake takes one pose: she is shown in it at several moments.')
     if (over && shake) throw new NotDone('bad_value', 'over is drawn on her at rest, not while she is shaken.')
     const poses = asked ?? (shake || over ? [{}] : USUAL)
     if (over && poses.some(({ head = 'straight', yaw, pitch, roll }) => head !== 'straight' || yaw || pitch || roll)) throw new NotDone('bad_value', 'over is drawn where she is at rest: the head must be straight.')
     await this.out().hands.ready()
     const { hands, out } = this.out()
+    if (version !== undefined) {
+      if (saved || over || view === 'piece') throw new NotDone('bad_value', 'version goes with neither saved, over nor the view piece.')
+      if (!out.figure.versions.includes(version)) throw new NotDone('not_found', 'She has no such version. get_figure with versions lists them.')
+      if (out.figure.site) await this.host.fetchVersion(out.figure.key, version)
+    }
+    // One of another package may be drawn on another canvas.
+    const playback = version === undefined ? out.playback : (await this.host.manifest(version)).anime25dPlayback as Playback
     const layers = view === 'piece' ? out.rows.find(({ target }) => target === piece)?.layers : undefined
     const own = view === 'piece' ? out.draft.added?.find(({ target }) => target === piece) ?? await this.cutBox(out.draft, piece) : undefined
     if (view === 'piece' && !layers && !own) throw new NotDone(piece === undefined ? 'bad_value' : 'not_found', piece === undefined ? 'piece is needed for the view piece.' : `There is no piece ${piece}. get_figure lists them.`)
-    const gestures = gesturesOf(out.playback)
-    const helds = poses.map(({ head = 'straight', yaw, pitch, roll, face = 'rest', mouth = 'rest', gesture = 'rest', hand, light = 'off', wind = false }): Held => {
-      const by = hand ?? handFor(gestures, gesture, 'both')
-      if (by === null || !canGesture(gestures, gesture, by)) throw new NotDone('cannot_do', `The gesture ${gesture} was not drawn for ${hand === undefined || hand === 'both' ? 'both hands' : `the hand ${hand}`}. Drawn: L ${gestures.L.join(', ') || 'none'}; R ${gestures.R.join(', ') || 'none'}.`)
-      const turned = { ...AT_REST, ...(head === 'straight' ? {} : headOf(head)), ...(yaw === undefined ? {} : { headYaw: yaw }), ...(pitch === undefined ? {} : { headPitch: pitch }), ...(roll === undefined ? {} : { headRoll: roll }) }
-      return { ...withinReach(turned), face, mouth, gesture, hand: by, light, wind }
-    })
+    const gestures = gesturesOf(playback)
+    const helds = poses.map(pose => heldOf(pose, gestures))
     const names = shake
       ? SHAKEN.map(at => `${at} s`)
       : poses.map(({ head = 'straight', yaw, pitch, roll, face, mouth, gesture, light, wind }) => [yaw === undefined && pitch === undefined && roll === undefined ? head : `${yaw ?? 0}, ${pitch ?? 0}, ${roll ?? 0}`, face, mouth && mouth !== 'rest' && `mouth ${mouth}`, gesture, light && light !== 'off' && `light ${light}`, wind && 'wind'].filter(name => name && name !== 'rest').join(', '))
     const rev = revOf(hands)
-    const { id, leftOut, notes } = saved ? { id: out.version, leftOut: [], notes: [] } : await hands.made()
-    const region = regionOf(out.playback, view, own ?? layers)
+    const { id, leftOut, notes } = version !== undefined ? { id: version, leftOut: [], notes: [] } : saved ? { id: out.version, leftOut: [], notes: [] } : await hands.made()
+    const region = regionOf(playback, view, own ?? layers)
     const marks = over === 'grid' ? { grid: true } : over === 'bones' ? { bones: await this.marksOf(saved ? { ...out, draft: out.saved } : out, view === 'piece' ? piece : undefined) } : {}
     const image = await drawSheet(this.host, id, helds, names, { region, size, ...marks, ...(shake ? { shaken: SHAKEN } : {}) })
-    return { data: { rev, showing: saved || !out.unsaved ? 'as she is saved' : 'with what is unsaved', pictures: names, shows: Object.fromEntries(Object.entries(region).map(([name, value]) => [name, Math.round(value)])), ...toldOf(leftOut, notes) }, image }
+    return { data: { rev, showing: version !== undefined ? 'as she was in that version' : saved || !out.unsaved ? 'as she is saved' : 'with what is unsaved', pictures: names, shows: Object.fromEntries(Object.entries(region).map(([name, value]) => [name, Math.round(value)])), ...toldOf(leftOut, notes) }, image }
   }
 
   /** Where what was split off as `piece` is; undefined when nothing was. */
@@ -392,6 +409,14 @@ export class AgentFigure {
     own.taken()
     return { data: { rev: revOf(hands), undone: own.label } }
   }
+}
+
+/** Her held as `asked`; refused when a gesture was not drawn for her. */
+export function heldOf({ head = 'straight', yaw, pitch, roll, face = 'rest', mouth = 'rest', gesture = 'rest', hand, light = 'off', wind = false }: Asked, gestures: Gestures): Held {
+  const by = hand ?? handFor(gestures, gesture, 'both')
+  if (by === null || !canGesture(gestures, gesture, by)) throw new NotDone('cannot_do', `The gesture ${gesture} was not drawn for ${hand === undefined || hand === 'both' ? 'both hands' : `the hand ${hand}`}. Drawn: L ${gestures.L.join(', ') || 'none'}; R ${gestures.R.join(', ') || 'none'}.`)
+  const turned = { ...AT_REST, ...(head === 'straight' ? {} : headOf(head)), ...(yaw === undefined ? {} : { headYaw: yaw }), ...(pitch === undefined ? {} : { headPitch: pitch }), ...(roll === undefined ? {} : { headRoll: roll }) }
+  return { ...withinReach(turned), face, mouth, gesture, hand: by, light, wind }
 }
 
 function refuseAway(path: string, at: number) {
