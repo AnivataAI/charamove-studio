@@ -48,7 +48,8 @@ import type { Characters } from './SourcePanel'
 import { Figures, Source } from './SourcePanel'
 import { perMinute, pulseOf } from './pulse'
 import { BLANK, IDLE } from './readyActions'
-import { shotAt } from './camera'
+import { seenAt } from './adding'
+import { shotAt, shotsOf } from './camera'
 import { kindsOf } from './CameraPanel'
 import { barred, shiftOf } from './room'
 import { callOf, everyone, filmOf, idOf, isAlong, lined, showsOf, standing, visitAt, whoOf } from './cast'
@@ -374,6 +375,15 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
     }
     // One who is put beside another does nothing until it is said: what is heard may not be theirs.
     if (!add) await begin(who)
+    else if (bench.film) seeAll(bench.film)
+  }
+  /** Goes to where all who are in `film` are seen, when the shot that is on is of one of them. */
+  const seeAll = (film: Film) => {
+    const near = (shot: Segment | null) => shot !== null && shot.kind !== 'whole'
+    if (bench.state.playing || !near(shotAt(film, bench.time))) return
+    const wide = shotsOf(film).find(shot => !near(shot))
+    if (wide) bench.seek(seenAt(wide))
+    else say(words.joinedUnseen)
   }
   const openCharacter = (path: string, add = false) => putReady(async () => bench.readyCharacter(await bench.takeCharacter(path)), add)
   /** Others' characters are for films, not for actions. */
@@ -650,6 +660,8 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
   const offered = working && state.her && film.segments.length === 0 && !film.words && (!film.action || film.action.lines)
   /** The actions are listed and none is open: one is begun at the right. */
   const beginning = panels.left && kind === 'action' && (!film || kindOf(film) !== 'action') && picked.size === 0
+  /** With nothing open there is nothing at the right but the actions to begin from. */
+  const sided = panels.right && (film !== null || beginning)
   const listed = (kind: Kind) => {
     setKind(kind)
     setWanted(null)
@@ -662,7 +674,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
   const lookedAt = film?.action && !state.films.some(({ id }) => id === film.id) ? film.action.clip : undefined
   const ready = <ReadyActions chosen={lookedAt} disabled={taking || state.exporting !== null} onPick={action => void beginAction(action)} />
   return (
-    <div className={`studio animating${panels.left ? '' : ' no-left'}${panels.right ? '' : ' no-right'}`} inert={!shown} onPointerDownCapture={event => { leaveField(event.target as Element); bench.hold(true) }}>
+    <div className={`studio animating${panels.left ? '' : ' no-left'}${sided ? '' : ' no-right'}`} inert={!shown} onPointerDownCapture={event => { leaveField(event.target as Element); bench.hold(true) }}>
       <header className="top" data-tauri-drag-region>
         <div data-tauri-drag-region>
           <IconButton icon="left" name={copy.foldLeft} command="left" pressed={panels.left} tipAt="start" onClick={panels.toggleLeft} />
@@ -681,7 +693,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
             </>
           )}
           <IconButton icon="settings" name={copy.settings} command="settings" onClick={onSettings} />
-          <IconButton icon="right" name={copy.foldRight} command="right" pressed={panels.right} onClick={panels.toggleRight} />
+          <IconButton icon="right" name={copy.foldRight} command="right" pressed={sided} disabled={!film && !beginning} onClick={panels.toggleRight} />
         </div>
       </header>
       {panels.left && <MediaPanel bench={bench} state={state} film={film} kind={kind} onKind={listed} onAct={action => void beginAction(action)} onError={troubled} />}
@@ -713,7 +725,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
       </main>
       <Messages messages={messages} shown={shown} onGone={gone => setMessages(messages => messages.filter(message => message !== gone))} />
       {panels.right && film && <Inspector bench={bench} state={state} film={film} chosen={segment} many={many} onPick={setPicks} onDrop={dropAll} beginning={beginning} keyed={keyed} ready={ready} source={last => <Source key={film.id} last={last} onJoin={figure => void join(figure)} onLeave={leave} host={host} bench={bench} state={state} film={film} known={known} characters={characters} taking={taking} onPut={role => void put(role)} onFigure={figure => void setFigure(figure)} onDraft={settings => void draft(settings)} onFit={who => void (film.action?.lines ? fitText() : fit({ who }))} onChoose={setChosen} onVoices={folder => void putVoices(folder)} onTable={takeTable} onError={troubled} />} onChoose={setChosen} onCaptions={() => void caption()} onAddCaption={addCaption} onShots={() => void shoot()} onFitLine={id => void fitText([id])} onError={fail} />}
-      {panels.right && !film && <aside className="panel film-panel" aria-label={beginning ? words.panel : undefined}>{beginning && <div className="panel-body">{ready}</div>}</aside>}
+      {sided && !film && <aside className="panel film-panel" aria-label={words.panel}><div className="panel-body">{ready}</div></aside>}
       {film && (
         <Timeline
           bench={bench}

@@ -1956,7 +1956,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
       )}
 
       {!opened || !stagePackage
-        ? <Start any={here.length > 0 || (site.state === 'there' && site.shown.figures.length > 0)} busy={!free} onOpen={openPackage} onConvert={() => setConverting({ path: null })} />
+        ? <Start any={here.length > 0 || (site.state === 'there' && site.shown.figures.length > 0)} listed={panels.left} busy={!free} onList={panels.toggleLeft} onOpen={openPackage} onConvert={() => setConverting({ path: null })} />
         : (
             <main className="stage" onContextMenu={event => menuAt(event, free && !comparing ? stageMenu() : [], event.currentTarget)}>
               <FigureStage

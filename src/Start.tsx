@@ -5,13 +5,14 @@ import { copy } from './copy'
 import { TOOLS, toolTips } from './ToolTabs'
 import { Icon } from './Icon'
 
-export function Start({ any, busy, onOpen, onConvert }: { any: boolean, busy: boolean, onOpen: () => void, onConvert: () => void }) {
+export function Start({ any, listed, busy, onList, onOpen, onConvert }: { any: boolean, /** The list of them is at the left, not folded. */ listed: boolean, busy: boolean, onList: () => void, onOpen: () => void, onConvert: () => void }) {
   return (
     <main className="stage empty">
       <div className="start-page">
-        <h2>{any ? copy.startPick : copy.startTitle}</h2>
+        <h2>{!any ? copy.startTitle : listed ? copy.startPick : copy.startFolded}</h2>
         <p className="hint">{copy.startHow}</p>
-        <div><Button main busy={busy} onClick={onOpen}>{copy.openLong}</Button><Caps command="open" /></div>
+        {any && !listed && <div><Button main onClick={onList}>{copy.startList}</Button><Caps command="left" /></div>}
+        <div><Button main={!any || listed} busy={busy} onClick={onOpen}>{copy.openLong}</Button><Caps command="open" /></div>
         <Link disabled={busy} onClick={onConvert}>{copy.livliv.menu}</Link>
       </div>
     </main>

@@ -42,7 +42,10 @@ export function MediaPanel({ bench, state, film, kind, onKind, onAct, onError }:
   onError: (error: unknown) => void
 }) {
   const [renaming, setRenaming] = useState(false)
-  const listed = state.films.filter(({ action, lines }) => (lines ? 'lines' : action ? 'action' : 'film') === kind)
+  const kept = state.films.filter(({ action, lines }) => (lines ? 'lines' : action ? 'action' : 'film') === kind)
+  // Lines just begun are written once something of them is changed; till then they are there as the others are.
+  const begun = film?.action?.lines && kind === 'lines' && !kept.some(({ id }) => id === film.id) ? [{ id: film.id, name: film.name }] : []
+  const listed = [...begun, ...kept]
   const openFilm = (id: string) => void bench.open(id).then(lost => { if (lost > 0) onError(words.lost(lost)) }, onError)
   const create = () => { if (kind !== 'film') onAct(kind === 'action' ? BLANK : DIALOGUE); else bench.create(untitled(state.films)).catch(onError) }
   return (
