@@ -20,7 +20,7 @@ import { RemarkDot, useRemarks } from '../RemarkStage'
 import { callOf, everyone, idOf, isAlong, wholeFilm } from './cast'
 import { kindName, words } from './copy'
 import { endOf, intoAfter, laneOf, PARTS, SHORTEST } from './document'
-import { seenAt } from './adding'
+import { seenAt, toSee } from './adding'
 import { passageOf } from './entrances'
 import { shotAt } from './camera'
 import { shotName, ShotIcon } from './CameraPanel'
@@ -263,7 +263,7 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
     // Of several the one that is pressed is chosen alone once it is let go: it may be dragged with the others.
     if (!among) onPick([segment.id])
     // A line of dialogue lies after the one before it.
-    if (fixed(segment)) return
+    if (fixed(segment)) return goSee(segment)
     const rect = event.currentTarget.getBoundingClientRect()
     const edge = Math.min(8, rect.width / 4)
     const way = event.clientX - rect.left < edge ? 'start' : rect.right - event.clientX < edge ? 'end' : 'move'
@@ -306,13 +306,17 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
     }
     setDrag({ ...drag, now, moved: true })
   }
+  /** What is chosen is seen, and changed, only while it is on. */
+  const goSee = (segment: Segment) => {
+    if (state.playing) return
+    // Where one shot goes over into the next, only one of them is on.
+    const at = segment.row === 'camera' ? (shotAt(film, bench.time)?.id === segment.id ? null : seenAt(segment)) : toSee(segment, bench.time)
+    if (at !== null) bench.seek(Math.min(film.seconds, at))
+  }
   const letGo = () => {
     setDrag(null)
     if (drag && !drag.moved && picked.size > 1) onPick([drag.id])
-    if (drag && !drag.moved && !state.playing && drag.was.row === 'camera' && shotAt(film, bench.time)?.id !== drag.id) {
-      // What a shot is of is seen, and changed, only while it is on.
-      bench.seek(Math.min(film.seconds, seenAt(drag.was)))
-    }
+    if (drag && !drag.moved) goSee(drag.was)
     if (!drag?.moved) return
     const { start, duration, into, peak } = drag.now
     try {
@@ -471,6 +475,7 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
                       if (event.detail !== 0) return
                       if (segment.row === 'show' && !adds(event)) onWork(segment.who)
                       pickOf(event, segment)
+                      if (!adds(event)) goSee(segment)
                     }}
                     onContextMenu={event => {
                       if (!picked.has(segment.id)) onPick([segment.id])

@@ -1,7 +1,7 @@
 import type { Film, Part, Segment } from './document.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { actionAt, addedAt, lengthFor, usual } from './adding.ts'
+import { actionAt, addedAt, lengthFor, seenAt, toSee, usual } from './adding.ts'
 import { KINDS, newFilm } from './document.ts'
 import { momentOf, SWING_LEADS, swings } from './sample.ts'
 
@@ -108,4 +108,15 @@ test('an action of the user’s own is put in a film once through', () => {
     { do: 'remove', id: 'b' },
     { do: 'change', id: 'c', set: { start: 5.4, duration: 0.6 }, beside: true },
   ].map(step => ('set' in step ? { ...step, set: { start: 5.4, duration: 6 - 5.4 } } : step)))
+})
+
+test('one that is chosen is gone to, unless it is seen already', () => {
+  const nod = { id: 'a', row: 'her', part: 'head', kind: 'up', source: 'hand', start: 4, duration: 2, amount: 1 } as Segment
+  assert.equal(toSee(nod, 0), seenAt(nod))
+  assert.equal(toSee(nod, 4), seenAt(nod), 'just begun, she has not moved')
+  assert.equal(toSee(nod, 4.5), null)
+  assert.equal(toSee(nod, 6), seenAt(nod), 'at its end it is over')
+  const voice = { id: 'b', row: 'sound', kind: 'voice', source: 'hand', start: 3, duration: 5 } as Segment
+  assert.equal(toSee(voice, 0), 3)
+  assert.equal(toSee(voice, 3), null)
 })
