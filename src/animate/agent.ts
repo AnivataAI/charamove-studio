@@ -22,6 +22,7 @@ import { asItIs, asWanted, megabytesOf, QUALITIES, sidesFor, sizedTo } from './w
 import { refuseCut } from './bench.ts'
 import { nameOfClient } from './agentDesk.ts'
 import { AgentFigure, takeable } from './agentFigure.ts'
+import type { Look } from './agentFigure.ts'
 import type { Asking, Exporting, Managing } from './agentLibrary.ts'
 import { AgentLibrary } from './agentLibrary.ts'
 import { Looker } from './agentLook.ts'
@@ -199,7 +200,7 @@ export class Agent {
   }
 
   private told({ id, tool, answer }: Job): Record<string, unknown> {
-    const share = tool === 'export' ? this.bench.state.exporting?.share : undefined
+    const share = tool === 'export' ? this.bench.state.exporting?.share : tool === 'export_figure' ? this.library.recorded ?? undefined : undefined
     const going = ['add_media', 'draft_timeline', 'fit_mouth'].includes(tool) ? this.bench.state.going : null
     return answer ? { job: id, tool, state: 'done' } : { job: id, tool, state: 'running', ...(share === undefined ? {} : { done: Math.round(share * 100) / 100 }), ...(going ? { line: going.at, of: going.of } : {}), how: `Call job with action wait.${tool === 'export' ? ' Tell the user not to minimise the studio’s window meanwhile: it slows the export.' : ''}` }
   }
@@ -237,7 +238,7 @@ export class Agent {
       case 'undo': return this.undo(args, by)
       case 'open_figure': return this.openFigure(args, by)
       case 'edit_figure': return this.her.edit(args, by)
-      case 'look_figure': return this.her.look(args)
+      case 'look_figure': return this.lookFigure(args)
       case 'export_figure': return this.exportFigure(args, by)
       case 'manage_figure': return this.library.manage(args, by)
       case 'ask_user': return this.library.ask(args, by)
@@ -271,11 +272,16 @@ export class Agent {
     const jobs = this.jobs.filter(({ tool, from }) => tool !== 'get_project' && tool !== 'open_project' && from === by.id)
     const [{ here, site, aside }, films] = [await this.figures(), await this.bench.list()]
     const opened = this.her.shortly()
+    const about = this.her.about([...here, ...site])
+    const unsavedOf = (figure: Figure) => (about.unsaved.has(figure.key) ? { unsaved: true } : {})
+    const theirs = this.site()
     const others = {
+      ...about.told,
+      site: theirs.state === 'none' ? 'not connected' : theirs.state === 'looking' ? 'being read' : theirs.state === 'failed' ? { state: 'could not be read', why: theirs.why } : 'connected',
       ...(opened ? { figure_open: opened } : {}),
       films: films.slice(0, MOST_FILMS).map(({ id, name, action, lines }) => ({ id, source_name: name, ...(action ? { action } : {}), ...(lines ? { dialogue: true } : {}) })),
       ...(films.length > MOST_FILMS ? { films_left_out: films.length - MOST_FILMS } : {}),
-      figures: [...here.map(figure => ({ key: figure.key, source_name: figure.name, versions: figure.versions.length })), ...site.map(figure => ({ key: figure.key, source_name: figure.name, on_the_site: true, worn: figure.site!.worn }))],
+      figures: [...here.map(figure => ({ key: figure.key, source_name: figure.name, versions: figure.versions.length, ...unsavedOf(figure) })), ...site.map(figure => ({ key: figure.key, source_name: figure.name, on_the_site: true, worn: figure.site!.worn, kind: figure.site!.kind, ...unsavedOf(figure) }))],
       ...(aside.length > 0 ? { figures_put_aside: aside.map(({ key, name }) => ({ key, source_name: name })) } : {}),
       ...(jobs.length > 0 ? { jobs: jobs.map(job => this.told(job)) } : {}),
     }
@@ -404,11 +410,14 @@ export class Agent {
     if (!id) throw new NotDone('not_found', `There is no figure ${key}. get_project lists them.`)
     const playback = (await this.host.manifest(id)).anime25dPlayback as Parameters<typeof gesturesOf>[0]
     const hands = gesturesOf(playback)
+    const flatOf = (side: 'L' | 'R') => hands[side].filter(gesture => !playback.layers.some(layer => layer.role === 'arm-variant' && layer.side === side && layer.armVariant?.gesture === gesture && layer.armVariant.model))
+    const flat = { L: flatOf('L'), R: flatOf('R') }
     return {
       data: {
         key, source_name: figure?.name ?? film?.name, version: id, versions: figure?.versions ?? [id],
         full_body: typeof (playback as { anchors?: { groundY?: unknown } }).anchors?.groundY === 'number',
         gestures: { L: hands.L, R: hands.R, ...(hands.L.length + hands.R.length === 0 ? { how: 'No gesture was drawn for her. Do without; the user can draw some on the website.' } : {}) },
+        ...(flat.L.length + flat.R.length > 0 ? { drawn_flat: { ...flat, how: 'These arms have no bones: they are seen as they were drawn, and what is worn on the hand is not.' } } : {}),
         kinds: Object.fromEntries((Object.keys(KINDS) as Part[]).filter(part => part !== 'gesture').map(part => [part, KINDS[part]])),
         usual: { ...usuals(), caption: { fadeIn: CAPTION_FADE, fadeOut: CAPTION_FADE } },
         ...told,
@@ -419,14 +428,22 @@ export class Agent {
     }
   }
 
-  private async openFigure({ figure: key }: { figure: string }, by: By): Promise<Done> {
+  private async lookFigure({ figure: key, ...asked }: Omit<Look, 'figure'> & { figure?: string }): Promise<Done> {
+    if (key === undefined) return this.her.look(asked)
+    const { here, site } = await this.figures()
+    const figure = [...here, ...site].find(figure => figure.key === key)
+    if (!figure) throw new NotDone('not_found', `There is no figure ${key}. get_project lists them.`)
+    return this.her.look({ ...asked, figure })
+  }
+
+  private async openFigure({ figure: key, show }: { figure: string, show?: string }, by: By): Promise<Done> {
     const { here, site } = await this.figures()
     const figure = [...here, ...site].find(figure => figure.key === key)
     if (!figure) throw new NotDone('not_found', `There is no figure ${key}. get_project lists them.`)
     // It may take the user from the film.
     if (!(await this.bench.free(HELD))) throw new NotDone('busy', MOVING)
     refuseCut(by.signal)
-    return this.her.open(figure, by, () => this.bench.free(HELD))
+    return this.her.open(figure, by, () => this.bench.free(HELD), show)
   }
 
   private async look({ at, from, to, count = 12, view = 'whole', size = 1200 }: { at?: number[], from?: number, to?: number, count?: number, view?: 'whole' | 'her' | 'face', size?: number }): Promise<Done> {

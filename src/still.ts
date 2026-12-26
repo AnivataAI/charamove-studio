@@ -2,6 +2,7 @@
 
 import type { Playback } from './edits'
 import type { Held } from './looking'
+import type { Arms } from './worn'
 import { Anime25DBasicDriving, Anime25DStage } from '@myriad-you/figure-player'
 import { breathe } from './breathe.ts'
 import { lightAtlasOf, shades } from './lightAtlas.ts'
@@ -33,6 +34,29 @@ export function drawFigures(manifest: Record<string, unknown>, atlasUrl: string,
 /** Her held as `held` and shaken once, `times` (seconds, in order) after it began: how what is on her swings. */
 export function drawShaken(manifest: Record<string, unknown>, atlasUrl: string, held: Held, times: readonly number[]): Promise<HTMLCanvasElement[]> {
   return drawn(manifest, atlasUrl, times.map(() => held), times, false)
+}
+
+/** Her arms as she holds them in `held`, for what is worn on them to be put where it is seen; `done` lets her go. */
+export async function armsHeld(manifest: Record<string, unknown>, atlasUrl: string, held: Held): Promise<{ arms: Arms, done: () => void }> {
+  const playback = manifest.anime25dPlayback as Playback & { pixelCanvas: { width: number, height: number } }
+  const driving = new Anime25DBasicDriving()
+  const player = new Anime25DStage(document.createElement('canvas'), playback as never, manifest as never, driving, driving.shared)
+  try {
+    player.resize(playback.pixelCanvas.width, playback.pixelCanvas.height, 1)
+    await player.loadAtlas(atlasUrl)
+    driving.set({ ...driving.target, ...driverOf(held), autoBlink: false, idleSway: false, breathing: false })
+    let turn = performance.now()
+    for (let clock = -SETTLE; clock < 0; clock += STEP) {
+      player.tick(STEP)
+      if (performance.now() - turn < AT_A_TIME) continue
+      await breathe()
+      turn = performance.now()
+    }
+    return { arms: player as unknown as Arms, done: () => player.dispose() }
+  } catch (error) {
+    player.dispose()
+    throw error
+  }
 }
 
 async function drawn(manifest: Record<string, unknown>, atlasUrl: string, helds: readonly Held[], times: readonly number[] | null, handsStill: boolean): Promise<HTMLCanvasElement[]> {

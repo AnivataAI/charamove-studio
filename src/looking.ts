@@ -53,6 +53,8 @@ export interface Held extends Head {
   hand: (typeof HANDS)[number]
   wind: boolean
   light: (typeof LIGHTS)[number]
+  /** How far her eyes are open, 0 to 1, where that is neither as the face has them nor shut. */
+  lids?: number
 }
 
 export const AT_REST: Held = { face: 'rest', mouth: 'rest', headYaw: 0, headPitch: 0, headRoll: 0, gesture: 'rest', hand: 'both', wind: false, light: 'off' }
@@ -147,6 +149,7 @@ export function driverOf(held: Held): Partial<Anime25DDriver> {
     headPitch: held.headPitch,
     headRoll: held.headRoll,
     ...(held.face === 'shut' ? { lidL: 0, lidR: 0, autoBlink: false } : clip(held.face)),
+    ...(held.lids === undefined ? {} : { lidL: held.lids, lidR: held.lids, autoBlink: false }),
     ...(held.mouth === 'rest' ? {} : clip(`mouth-${held.mouth}`)),
     ...handsUp(held),
     hairWind: held.wind,

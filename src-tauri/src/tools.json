@@ -4,7 +4,7 @@
     {
       "name": "get_project",
       "title": "Read the film",
-      "description": "The film that is open: its length, frame, figure, words, media and segments, where the user is looking, who changed what lately, and running jobs. Also which films and figures there are; those of the user's site have on_the_site. only_looked_at: the user has opened a ready action and not changed it, and it is gone once another is opened. Call it first, and again after changed_meanwhile. beats is of the music (the backing): how many a minute, where bars begin (from and to choose which), and where it is quiet, as usual or loudest; null when none are to be sure of. Mouth shapes are only counted unless rows has mouth. Of dialogue, lines are its voices, one after another, and what is said in each; from and to choose which. At most 300 segments are given; next_from says where to go on. For the voice, sounds: true tells where something is said and how loud each sound is.",
+      "description": "The film that is open: its length, frame, figure, words, media and segments, where the user is looking, who changed what lately, and running jobs. Also which films and figures there are; those of the user's site have on_the_site, and unsaved is said of those with something unsaved. site and image_service: whether those are connected; user_is_in: which workspace the user has before them; language: theirs. only_looked_at: the user has opened a ready action and not changed it, and it is gone once another is opened. Call it first, and again after changed_meanwhile. beats is of the music (the backing): how many a minute, where bars begin (from and to choose which), and where it is quiet, as usual or loudest; null when none are to be sure of. Mouth shapes are only counted unless rows has mouth. Of dialogue, lines are its voices, one after another, and what is said in each; from and to choose which. At most 300 segments are given; next_from says where to go on. For the voice, sounds: true tells where something is said and how loud each sound is.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -22,15 +22,15 @@
     {
       "name": "get_figure",
       "title": "Read a figure",
-      "description": "What a figure can do in a film: the gestures drawn for each hand, and every kind each part takes. Its versions are given oldest first. Without figure, the one in the open film. For the one that is open to be changed (open_figure), also edit: the rev, its pieces, where they are (at: middle and size, on her canvas) and what is changed of each, what a piece can be put in front of or behind, landmarks (eyes, ears, shoulders... on her canvas) and what an added piece can be worn on. For another on this computer, the pieces that can be taken from her.",
+      "description": "What a figure can do in a film: the gestures drawn for each hand, and every kind each part takes. Its versions are given oldest first. Without figure, the one in the open film. For the one that is open to be changed (open_figure), also edit: the rev; user: what they have before them (the piece they chose, so what 'this' of theirs is; how she is held; what the studio told them); its pieces, where they are drawn (at: middle and size, on her canvas), how they move and what is changed of each; back_to_front: what is drawn over what in her package, before what is changed; what a piece can be put in front of or behind, landmarks (eyes, ears, shoulders... on her canvas) and what an added piece can be worn on. For another on this computer, the pieces that can be taken from her.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "figure": { "type": "string", "description": "A figure's key, from get_project." },
           "bones": { "type": "boolean", "description": "Also how the one that is open is bound, in edit.bones, as the steps joint, bones, strands, arm, hold and turn of edit_figure take it: her joints (joints_missing: those that show and have none) and points, the chains each piece swings by, the strands of her hair, the arms drawn raised, how far a raised hand is held off, and the parts of her head that turn. Positions are x, y on her canvas." },
-          "versions": { "type": "boolean", "description": "Also, in made, her versions with when each was made and which is shown." },
-          "compare": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "string" }, "description": "Also, in compared, what is otherwise in the second than in the first: two of her versions, or a version and draft, what is unsaved on the open one. To see them: look_figure with version." },
-          "health": { "type": "boolean", "description": "Also how near her package is to its limits, what in it is in the way of changing her, and which pieces take the most room." }
+          "versions": { "type": "boolean", "description": "Also, in made, her versions with when each was made, which is shown, and changed: how many changes of each kind it has over the one before it." },
+          "compare": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "string" }, "description": "Also, in compared, what is otherwise in the second than in the first: two of her versions, or a version and draft, what is unsaved on the open one. To see where they are not drawn alike: look_figure with against." },
+          "health": { "type": "boolean", "description": "Also how near her package is to its limits (of the open one with what is unsaved), what in it is in the way of changing her, and which pieces take the most room." }
         },
         "additionalProperties": false
       },
@@ -40,13 +40,13 @@
       "name": "open_figure",
       "title": "Open a figure to change",
       "description": "Opens a figure to be changed, in the user's window, with what was left unsaved on her, and tells of her pieces. The figure that was open keeps what is unsaved. Read her pieces again with get_figure.",
-      "inputSchema": { "type": "object", "properties": {"figure": {"type": "string", "description": "A figure's key, from get_project. One of the site's can be changed too; ask_user has it saved there."}}, "required": ["figure"], "additionalProperties": false },
+      "inputSchema": { "type": "object", "properties": {"figure": {"type": "string", "description": "A figure's key, from get_project. One of the site's can be changed too; ask_user has it saved there."}, "show": {"type": "string", "description": "A piece's id: it is chosen in the user's window, for them to see which you mean."}}, "required": ["figure"], "additionalProperties": false },
       "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false }
     },
     {
       "name": "edit_figure",
       "title": "Change the figure",
-      "description": "Changes the open figure in her draft: a batch of steps as one change, all of them or none when one is wrong. Steps on her pieces (clothes, ornaments): colour, take_off, put_on (back), rename, order (in front of or behind another), motion, reset (as the package has it); add (a new piece, from a picture or another figure), place (moves, sizes, turns, mirrors a piece that was added, or has it worn on something else), drop (takes away one that was added or split off). On what is drawn: split (what is marked becomes a piece of its own, or part of one), redraw (a layer drawn over: write it with export_figure first). On how she moves, read with get_figure bones: bones (the chains a piece swings by), strands (of her hair), joint (of her skeleton, or a point she moves about), arm (a joint of a raised arm), hold (where a raised hand is), turn (how a part of her head lies when it is turned). Of her hair, skin and arms what is drawn can only be redrawn; the sleeves go with the piece they belong to. Look at it with look_figure; nothing is saved until save_figure.",
+      "description": "Changes the open figure in her draft: a batch of steps as one change, all of them or none when one is wrong. Steps on her pieces (clothes, ornaments): colour, take_off, put_on (back), rename, order (in front of or behind another), motion, reset (as the package has it); add (a new piece, from a picture or another figure), place (moves, sizes, turns, mirrors a piece that was added, or has it worn on something else), drop (takes away one that was added or split off). On what is drawn: split (what is marked becomes a piece of its own, or part of one), redraw (a layer drawn over: write it with export_figure first). On how she moves, read with get_figure bones: bones (the chains a piece swings by), strands (of her hair), joint (of her skeleton, or a point she moves about), arm (a joint of a raised arm), hold (where a raised hand is), turn (how a part of her head lies when it is turned). Of her hair, skin and arms what is drawn can only be redrawn, or what is not skin split off; the sleeves go with the piece they belong to. Look at it with look_figure; nothing is saved until save_figure.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -82,14 +82,15 @@
                 "motion": { "enum": ["none", "rigid", "sway", "dangle", "flutter"], "description": "motion, add: none of its own, rigid (goes with the body), sway (cloth), dangle (hangs from a point), flutter (ribbons)." },
                 "stiffness": { "type": "number", "minimum": 0, "maximum": 1, "description": "motion, add: 0 soft, 1 stiff. As is usual for the kind when left out." },
                 "weight": { "type": "number", "minimum": 0, "maximum": 1, "description": "motion, add: 0 light, 1 heavy." },
-                "what": { "enum": ["colour", "name", "order", "motion", "picture", "split", "bones", "strands", "joints", "arms", "hold", "turns", "all"], "description": "reset: what is put back as the package has it. Of piece: colour, name, order, motion, picture (what was drawn over), split (what was split into it), bones, all (what is changed of it as a piece, but not its pictures or bones). Of her, without piece: strands (of one layer), joints (one joint), arms and hold (gesture, side), turns (part, way); all of them when that is left out." },
+                "what": { "enum": ["colour", "name", "order", "motion", "picture", "split", "bones", "strands", "joints", "arms", "hold", "turns", "unmatched", "all"], "description": "reset: what is put back as the package has it. Of piece: colour, name, order, motion, picture (what was drawn over), split (what was split into it; with index one area of it), bones, all (what is changed of it as a piece, but not its pictures or bones). Of her, without piece: strands (of one layer), joints (one joint), arms and hold (gesture, side), turns (part, way), unmatched (earlier changes that name what this package does not have); all of them when that is left out." },
                 "layer": { "type": "string", "description": "redraw, bones: which of the piece's layers, when it has several. strands: which layer of her hair, from bones.strands." },
                 "area": { "type": "array", "minItems": 1, "maxItems": 200, "description": "split: what is marked, on her canvas as she stands at rest: shapes one after another, each filled round its points, or a brush's stroke along them when it has a radius. Only what is drawn in the layer inside it is taken, so go a little outside its line; look first with over grid.", "items": { "type": "object", "properties": { "points": { "type": "array", "minItems": 1, "maxItems": 500, "items": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number" } } }, "radius": { "type": "number", "minimum": 0.5, "maximum": 400 }, "erase": { "type": "boolean", "description": "Takes this out of what was marked before." } }, "required": ["points"], "additionalProperties": false } },
                 "from": { "type": "string", "description": "split: the layer it is taken from; the one that is seen there when left out." },
+                "index": { "type": "integer", "minimum": 0, "description": "reset split: which of the areas in split_into_it, from get_figure; all of them when left out." },
                 "chains": { "type": "array", "minItems": 1, "maxItems": 8, "description": "bones: all chains the layer swings by, in place of those it has: each 2 to 16 joints [x, y], from where it hangs to its loose end.", "items": { "type": "array", "minItems": 2, "maxItems": 16, "items": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number" } } } },
                 "strands": { "type": "array", "minItems": 1, "maxItems": 32, "description": "strands: all of the layer's, in place of those it has: each goes straight down at x from root to tip (y).", "items": { "type": "object", "properties": { "x": { "type": "number" }, "root": { "type": "number" }, "tip": { "type": "number" } }, "required": ["x", "root", "tip"], "additionalProperties": false } },
                 "joint": { "type": "string", "description": "joint: which, from bones.joints, joints_missing or points; or missing, which puts all that are missing where they should be. arm: shoulder (all her gestures of that side share it), elbow or wrist." },
-                "gesture": { "enum": ["wave", "point", "chest", "chin"], "description": "arm, hold: of which gesture." },
+                "gesture": { "enum": ["wave", "point", "chest", "chin"], "description": "arm, hold: of which gesture. place: x and y are where the middle of a piece worn on a hand is seen while that gesture raises it, not with her arms down." },
                 "side": { "enum": ["L", "R"], "description": "arm, hold: which hand." },
                 "out": { "type": "number", "minimum": -0.25, "maximum": 0.25, "description": "hold: how far out from her body the hand is moved, in lengths of her arm (arm_length); 0 as drawn. What is left out of a hold stays." },
                 "up": { "type": "number", "minimum": -0.25, "maximum": 0.25, "description": "hold: how far up." },
@@ -113,10 +114,11 @@
     {
       "name": "look_figure",
       "title": "Look at the figure",
-      "description": "A picture of the open figure with all that is unsaved on her, as a save would make her: one pose, or a sheet of several, each with its name under it. A picture that takes long gives a job. Turn her head too: what sits right from the front may not from the side. Takes some seconds. shows is the part of her canvas each picture shows, x, y, width and height: to find where something goes, look at one pose straight and go by that. not_done tells what of the draft a save would leave out, and why. It does not move the user's view. To judge bones: over bones draws them on her, shake shows how what hangs swings; and look at the pose they are for.",
+      "description": "A picture of the open figure with all that is unsaved on her, as a save would make her, or of another as she is saved: one pose, or a sheet of several, each with its name under it. A picture that takes long gives a job. Turn her head too: what sits right from the front may not from the side. Takes some seconds. shows is the part of her canvas each picture shows, x, y, width and height: to find where something goes, look at one pose straight and go by that. not_done tells what of the draft a save would leave out, and why; not_seen, which piece worn on a hand is not seen in which picture. It does not move the user's view. To judge bones: over bones draws them on her, shake shows how what hangs swings; and look at the pose they are for.",
       "inputSchema": {
         "type": "object",
         "properties": {
+          "figure": { "type": "string", "description": "Another figure than the open one: its key, from get_project." },
           "poses": {
             "type": "array",
             "minItems": 1,
@@ -125,8 +127,9 @@
             "items": {
               "type": "object",
               "properties": {
+                "as_the_user": { "type": "boolean", "description": "As the user holds her now; what else is given goes over that." },
                 "head": { "enum": ["straight", "turn-left", "turn-right", "pitch-up", "pitch-down", "tilt-left", "tilt-right", "up-left", "up-right", "down-left", "down-right"] },
-                "face": { "enum": ["rest", "smile", "angry", "sad", "surprised", "blush", "shut"] },
+                "face": { "enum": ["rest", "smile", "angry", "sad", "surprised", "blush", "shut", "half-shut"] },
                 "gesture": { "enum": ["rest", "wave", "point", "chest", "chin"], "description": "Only those drawn for her; get_figure says which." },
                 "hand": { "enum": ["L", "R", "both"], "description": "Which hand the gesture is made with." },
                 "yaw": { "type": "number", "minimum": -1, "maximum": 1, "description": "Instead of head, how far it is turned: -1 all the way left, 1 right." },
@@ -139,12 +142,17 @@
               "additionalProperties": false
             }
           },
-          "view": { "enum": ["whole", "face", "piece"], "description": "All of her, her face close up, or a piece close up." },
+          "view": { "enum": ["whole", "face", "piece", "area"], "description": "All of her, her face close up, a piece close up, or the area of her canvas that x, y, width and height give." },
           "piece": { "type": "string", "description": "view piece: which." },
+          "x": { "type": "number", "description": "view area: its left side on her canvas, pixels." },
+          "y": { "type": "number", "description": "view area: its top." },
+          "width": { "type": "number", "minimum": 8 },
+          "height": { "type": "number", "minimum": 8 },
           "saved": { "type": "boolean", "description": "As she is saved now, without what is unsaved: to compare." },
           "version": { "type": "string", "description": "As she was in that version of hers, from get_figure." },
+          "against": { "type": "string", "description": "One of her versions, or saved, as she is saved now: what is not drawn alike in the two is framed, and its places given in otherwise." },
           "shake": { "type": "boolean", "description": "She is shaken once in the one pose given, and shown at several moments, the seconds under each: how hair, cloth and ornaments swing." },
-          "over": { "enum": ["bones", "grid"], "description": "Drawn over her, head straight: her bones, with the names of joints and points (of view piece, its own alone), or lines with their x and y on her canvas, to find where something is." },
+          "over": { "enum": ["bones", "grid"], "description": "Drawn over her: her bones, head straight, with the names of joints and points (of view piece, its own alone), or lines with their x and y on her canvas, to find where something is." },
           "size": { "type": "integer", "minimum": 320, "maximum": 1600, "description": "The picture's longer side, pixels; 1200 as usual." }
         },
         "additionalProperties": false
@@ -154,7 +162,7 @@
     {
       "name": "export_figure",
       "title": "Write a figure out",
-      "description": "Writes the open figure out, to a file or folder at the path given back. what package: her package, to bring in elsewhere. engine: a bundle for a game engine (Godot, Unity, Unreal, Cocos), with her frames recorded too unless frames says none. picture: one see-through PNG of her in a pose. These three are of the version saved last, not of what is unsaved. what layers, as when it is left out: writes layers of a piece as PNGs, as they are in her draft, each with a picture of all of her at that place to draw by. To change what is drawn: draw over the layer's file with a program of yours, the same size, clear where nothing is, and put it back with edit_figure, redraw.",
+      "description": "Writes the open figure out, to a file or folder at the path given back. what package: her package, to bring in elsewhere. engine: a bundle for a game engine (Godot, Unity, Unreal, Cocos), with her frames recorded too when frames is given. picture: one see-through PNG of her in a pose. These three are of the version saved last, not of what is unsaved. what layers, as when it is left out: writes layers of a piece as PNGs, as they are in her draft, each with a picture of all of her at that place to draw by. To change what is drawn: draw over the layer's file with a program of yours, the same size, clear where nothing is, and put it back with edit_figure, redraw.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -164,8 +172,9 @@
             "type": "object",
             "description": "picture: how she is held, as in look_figure.",
           "properties": {
+            "as_the_user": { "type": "boolean", "description": "As the user holds her now; what else is given goes over that." },
             "head": { "enum": ["straight", "turn-left", "turn-right", "pitch-up", "pitch-down", "tilt-left", "tilt-right", "up-left", "up-right", "down-left", "down-right"] },
-            "face": { "enum": ["rest", "smile", "angry", "sad", "surprised", "blush", "shut"] },
+            "face": { "enum": ["rest", "smile", "angry", "sad", "surprised", "blush", "shut", "half-shut"] },
             "gesture": { "enum": ["rest", "wave", "point", "chest", "chin"], "description": "Only those drawn for her; get_figure says which." },
             "hand": { "enum": ["L", "R", "both"], "description": "Which hand the gesture is made with." },
             "yaw": { "type": "number", "minimum": -1, "maximum": 1, "description": "Instead of head, how far it is turned: -1 all the way left, 1 right." },
@@ -177,9 +186,9 @@
           },
           "additionalProperties": false
         },
-          "zip": { "type": "boolean", "description": "engine: one zip, as when left out, or a folder." },
+          "zip": { "type": "boolean", "description": "engine: true for one zip; a folder as usual." },
           "frames": {
-            "description": "engine: the frames recorded with it; all of them when left out.",
+            "description": "engine: which frames are recorded with it, {} for all; none when left out. All of them take long and much room.",
             "type": "object",
             "properties": {
               "groups": { "type": "array", "minItems": 1, "maxItems": 5, "items": { "enum": ["idle", "blink", "mouth", "face", "look"] } },
@@ -215,7 +224,7 @@
     {
       "name": "manage_figure",
       "title": "Rename, put aside, go back",
-      "description": "What is done with figures beside changing one. rename; put_aside (off the list, all kept) and put_back; bring_in (a figure's package from a folder on this computer, as a figure of the user's); read_site (reads the site's figures again). Of the one that is open, with base_rev: use_version (she is shown as an earlier or later version of hers; all are kept; nothing may be unsaved) and discard (what is unsaved on her, the user's changes too; undo of figure brings it back). Deleting, and what the site has: ask_user.",
+      "description": "What is done with figures beside changing one. rename; put_aside (off the list, all kept) and put_back; bring_in (a figure's package from a folder on this computer, as a figure of the user's); read_site (reads the site's figures again). Of the one that is open, with base_rev: use_version (she is shown as an earlier or later version of hers; all are kept; what is unsaved goes off her, and undo of figure brings it back) and discard (what is unsaved on her, the user's changes too; undo of figure brings it back). Deleting, and what the site has: ask_user.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -235,7 +244,7 @@
     {
       "name": "ask_user",
       "title": "Ask the user to agree",
-      "description": "For what only the user decides, as it cannot be taken back, others see it at once, or it costs them: opens a sheet in the studio that says what you ask for, and does it when they press. for remove: deletes a figure from this computer, with all her versions. save_to_site: saves the open figure, one of the site's, with what is unsaved on her, to the site. use_version: has the site show another version of hers. redraw: a layer of the open one drawn anew by words, by the image service the user has connected; they can change the words before they send them, and keep or refuse what comes. Tell them first why. It is a job until they answer; answered is yes or no.",
+      "description": "For what only the user decides, as it cannot be taken back, others see it at once, or it costs them: opens a sheet in the studio that says what you ask for, and does it when they press. for remove: deletes a figure from this computer, with all her versions. save_to_site: saves the open figure, one of the site's, with what is unsaved on her, to the site. use_version: has the site show another version of hers. redraw: a layer of the open one drawn anew by words, by the image service the user has connected; they can change the words before they send them, and keep or refuse what comes. Tell them first why. It is a job until they answer; answered is yes or no; words_sent is what the service was asked for.",
       "inputSchema": {
         "type": "object",
         "properties": {
