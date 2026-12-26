@@ -149,7 +149,7 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
 
   const lines = useMemo<Line[]>(() => {
     const used = PARTS.filter(part => film.segments.some(segment => segment.part === part))
-    const hers: Line[] = used.length > 0 ? used.map(partLine) : [{ key: 'her', name: words.rows.her, icon: 'body', holds: ({ row }) => row === 'her' }]
+    const hers: Line[] = used.length > 0 ? used.map(partLine) : [{ key: 'her', name: words.rows.her, icon: 'moves', holds: ({ row }) => row === 'her' }]
     return [
       ...(film.action ? [] : [shotsLine(), ...castLines(wholeFilm(film))]),
       ...hers,
