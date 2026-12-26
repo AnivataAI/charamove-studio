@@ -9,6 +9,7 @@ import type { ExportTarget } from './exporting'
 import type { Answer, Answered, Asked, FigureDesk, LayersOut, LeftOut } from './figureDesk'
 import type { Dropped, Figure, ImageChosen, Outcome, StudioHost } from './host'
 import type { Command } from './keys'
+import type { Painting } from './paintings'
 import type { Held } from './looking'
 import type { Items } from './menuItems'
 import type { Looked } from './LookBar'
@@ -90,6 +91,7 @@ import type { ImageLink } from './imageService'
 import { imageError } from './imageService'
 import { pngOf } from './png'
 import { RemoveSheet } from './RemoveSheet'
+import { isTintedTwice, keepPainting, paintingsOf, withPainting } from './paintings'
 import { RepaintSheet } from './RepaintSheet'
 import { SettingsSheet } from './SettingsSheet'
 import { drawFigure } from './still'
@@ -236,7 +238,11 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
   /** The figure it is asked whether to remove. */
   const [removing, setRemoving] = useState<Figure | null>(null)
   /** The layer an image service is to draw, and what was changed of its piece before. */
-  const [painted, setPainted] = useState<{ row: PieceRow, layer: string, was: Change | undefined, tint: ReturnType<typeof tintOf>, asked?: { who: string, words: string } } | null>(null)
+  const [painted, setPainted] = useState<{ row: PieceRow, layer: string, was: Change | undefined, tint: ReturnType<typeof tintOf>, /** The layer's own picture; null when it could not be told. */ of: string | null, asked?: { who: string, words: string } } | null>(null)
+  /** Every one drawn is told of here, for those kept to be read again. */
+  const [, setDrawn] = useState(0)
+  const nowPainted = useRef(painted)
+  nowPainted.current = painted
   /** It has the piece drawn anew by now. */
   const repainted = useRef(false)
   /** What an AI has the studio ask the user. */
@@ -724,24 +730,26 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
   }
 
   /** Opens the sheet to have `layer` drawn by words; `asked`: by an AI, and then `front` says at last whether it still may be. */
-  const layPaint = async (ground: Ground, row: PieceRow, layer: string, asked?: { who: string, words: string }, front?: () => void) => {
+  const layPaint = async (ground: Ground, base: string, row: PieceRow, layer: string, asked?: { who: string, words: string }, front?: () => void) => {
     const { changes } = latest.current
     const sleeves = Object.values(changes).some(({ recolor }) => isShift(recolor)) ? await findSleeves(latest.current).catch(() => null) : []
+    const [own] = await host.layersAsMade(base, ground.id, ground.id, [layer]).catch(() => [])
     front?.()
     repainted.current = false
-    setPainted({ row, layer, was: changes[row.target], tint: tintOf(row, changes, ground.playback, sleeves), asked })
+    setPainted({ row, layer, was: changes[row.target], tint: tintOf(row, changes, ground.playback, sleeves), of: own?.of ?? null, asked })
   }
-  const askToPaint = (row: PieceRow, layer: string) => run('working', () => onGround(async ground => {
+  const askToPaint = (row: PieceRow, layer: string) => run('working', () => onGround(async (ground, base) => {
     const stuck = heldBy(ground, [layer])
     setMessages(stuck)
-    if (stuck.length === 0) await layPaint(ground, row, layer)
+    if (stuck.length === 0) await layPaint(ground, base, row, layer)
   }))
 
-  /** Has the image service draw the layer by `words`: the piece as it is with that, or what went wrong. */
-  const paint = async (words: string, given: () => boolean): Promise<{ image: string, change: Change } | string> => {
+  /** Has the image service draw the layer by `words`: that, which is kept from then on, or what went wrong. */
+  const paint = async (words: string, given: () => boolean): Promise<Painting | string> => {
     const { row, layer, was, tint } = painted!
+    const { key } = opened!.figure
     try {
-      let made: { image: string, change: Change } | string = copy.redrawSame
+      let made: Painting | string = copy.redrawSame
       await onGround(async (ground, base) => {
         // Drawn from what is on the screen: every change made so far is in the layer and in the picture beside it. A
         // colour that stays a change is put on what comes, so both are without it.
@@ -769,9 +777,11 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
         if (given()) return
         const { of, image } = await host.repaintLayer(base, ground.id, layer, seen.redrawn[layer] ?? null, words, seen.figure)
         if (!image) return
-        const drawn = { of, image: image.hash }
-        // Its colour is in the pictures now, and is not put on them again.
-        made = { image: image.hash, change: tint === 'folds' ? { ...was, recolor: undefined, redrawn: { ...seen.redrawn, [layer]: drawn } } : withLayer(was, layer, drawn) }
+        made = { layer, of, image: image.hash, words, ...(tint === 'folds' && was?.recolor ? { baked: { recolor: was.recolor, from: was.redrawn ?? {}, redrawn: seen.redrawn } } : {}) }
+        // It is paid for: whether anyone still waits for it or not, it can be had.
+        if (!desk.gone.has(key)) keepPainting(key, made)
+        setDrawn(count => count + 1)
+        if (given() && nowPainted.current !== painted && now.current?.figure.key === key) setMessages(messages => [...messages, { text: copy.repaintLate(layerName(row, layer)), good: true }])
       })
       return made
     } catch (error) {
@@ -1000,10 +1010,10 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
       by.signal?.addEventListener('abort', stopped)
       const who = by.name ?? 'AI'
       if (asked.what === 'repaint') {
-        withBusy(() => onGround(async ground => {
+        withBusy(() => onGround(async (ground, base) => {
           const held = heldIn(ground.playback, asked.layer)
           if (held.length > 0) mine.end({ held })
-          else await layPaint(ground, asked.row, asked.layer, { who, words: asked.words }, front)
+          else await layPaint(ground, base, asked.row, asked.layer, { who, words: asked.words }, front)
         })).catch(failed)
         return
       }
@@ -2227,6 +2237,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
           recolor={painted.tint === 'folds' ? painted.was?.recolor : undefined}
           tint={painted.tint}
           chosen={painter}
+          kept={paintingsOf(opened.figure.key).filter(({ layer, of }) => layer === painted.layer && of === painted.of)}
           onPaint={async (words, given) => {
             // From here on it costs the user: the AI does not close it any more.
             const mine = asking.current
@@ -2243,9 +2254,11 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
             return came
           }}
           asked={painted.asked}
-          onPut={change => {
-            repainted.current = change !== undefined
-            edit(draft => withChange(draft, painted.row.target, change ?? painted.was))
+          isTintedTwice={painting => isTintedTwice(painted.was, painting)}
+          onPut={painting => {
+            repainted.current = painting !== null
+            if (painting && asking.current) Object.assign(asking.current, { going: true, words: painting.words })
+            edit(draft => withChange(draft, painted.row.target, painting ? withPainting(painted.was, painting) : painted.was))
           }}
           onSettings={() => {
             setPainted(null)

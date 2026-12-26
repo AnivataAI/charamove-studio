@@ -447,6 +447,14 @@ textarea::-webkit-scrollbar-track { margin-block: 6px; }
 .repaint figure > div { --dim: var(--dim-on-grey); display: flex; align-items: center; justify-content: center; height: min(332px, var(--room) - 380px); border-radius: 16px; background: var(--stage); }
 .repaint figure .hint { display: flex; align-items: center; gap: 8px; }
 .repaint canvas { max-width: 100%; max-height: calc(100% - 24px); object-fit: contain; }
+.repaint:has(+ .drawn) { margin-bottom: 0; }
+.drawn { display: flex; align-items: center; gap: 12px; }
+.drawn .hint { flex: none; }
+.drawn div { display: flex; gap: 6px; min-width: 0; padding: 2px; overflow-x: auto; }
+.drawn button { flex: none; display: flex; align-items: center; justify-content: center; width: 48px; height: 48px; padding: 4px; border: 1px solid transparent; border-radius: 10px; background: var(--stage); cursor: pointer; }
+.drawn button[aria-pressed='true'] { border-color: var(--text); }
+.drawn button:disabled { opacity: 0.5; cursor: default; }
+.drawn img { max-width: 100%; max-height: 100%; object-fit: contain; }
 .sheet:has(.repaint) textarea { width: 100%; height: auto; min-height: 76px; padding: 8px 12px; line-height: 1.6; resize: vertical; }
 .sheet:has(.repaint) .actions { align-items: center; }
 .sheet:has(.repaint) .actions .hint { flex: 1; }

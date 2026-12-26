@@ -161,6 +161,13 @@ pub struct LayerTaken {
     pub h: f64,
 }
 
+/// Where a new picture of a layer goes: the fingerprint and the pixels of the one there, and what the figure's base has.
+struct Place {
+    of: String,
+    had: image::RgbaImage,
+    first: Option<image::RgbaImage>,
+}
+
 /// A layer's picture brought back (docs/edit-record.md §4.9).
 #[derive(Debug, Serialize)]
 pub struct LayerPut {
@@ -637,7 +644,9 @@ impl Library {
         let manifest: Value = serde_json::from_slice(&self.manifest(id)?).map_err(|error| error.to_string())?;
         let side = |name: &str| manifest["anime25dPlayback"]["pixelCanvas"][name].as_f64().filter(|side| *side > 0.0).ok_or("no canvas size");
         let (width, height) = (side("width")?, side("height")?);
-        self.put_picture(base, id, layer, paint(&picture, [now.x / width, now.y / height, now.w / width, now.h / height])?)
+        // All of it is read before: painting takes minutes, and this ground may be gone by then, with the picture paid for.
+        let place = self.place(base, id, layer)?;
+        self.put_in(place, paint(&picture, [now.x / width, now.y / height, now.w / width, now.h / height])?)
     }
 
     /// The pictures `layers` have in package `look`, made from `base` too, each as `put_layer` takes one in: the way
@@ -651,12 +660,21 @@ impl Library {
     }
 
     fn put_picture(&self, base: &str, id: &str, layer: &str, picture: image::RgbaImage) -> Result<LayerPut, String> {
+        self.put_in(self.place(base, id, layer)?, picture)
+    }
+
+    /// What `layer` holds in package `id`, and in `base` when that is another.
+    fn place(&self, base: &str, id: &str, layer: &str) -> Result<Place, String> {
         let now = self.layer_picture(id, layer)?;
-        let had = decoded(&now.png)?;
+        let first = if base == id { None } else { self.layer_picture(base, layer).ok().and_then(|first| decoded(&first.png).ok()) };
+        Ok(Place { had: decoded(&now.png)?, of: now.of, first })
+    }
+
+    fn put_in(&self, Place { of, had, first }: Place, picture: image::RgbaImage) -> Result<LayerPut, String> {
         let (size, needs) = (picture.dimensions(), had.dimensions());
-        let again = size == needs && base != id && self.layer_picture(base, layer).is_ok_and(|first| decoded(&first.png).is_ok_and(|first| holds_again(&picture, &had, &first)));
+        let again = size == needs && first.is_some_and(|first| holds_again(&picture, &had, &first));
         let image = if size != needs || picture == had { None } else { Some(self.keep_image(&png_of(&picture)?, size.0, size.1)?) };
-        Ok(LayerPut { of: now.of, image, again, size: size.into(), needs: needs.into() })
+        Ok(LayerPut { of, image, again, size: size.into(), needs: needs.into() })
     }
 
     fn layer_picture(&self, id: &str, layer: &str) -> Result<LayerPicture, String> {
@@ -1675,6 +1693,15 @@ pub(crate) mod tests {
         assert_eq!(painted.of, drawn.of);
         assert_eq!(decoded(&library.image(&painted.image.unwrap().hash).unwrap()).unwrap(), blue);
         assert_eq!(library.repaint_layer(id, id, "bow", None, |_, _| Err("image-busy".into())).err().unwrap(), "image-busy");
+        // Another ground is laid while it is painted: what was paid for is kept all the same.
+        let hue = |hue: i32| library.lay_ground(&figure.key, &record(json!([{ "op": "recolor", "target": "bow", "hue": hue, "saturation": 0, "lightness": 0 }]))).unwrap();
+        let ground = hue(60);
+        let late = library.repaint_layer(id, &ground, "bow", None, |_, _| {
+            hue(100);
+            assert!(library.manifest(&ground).is_err());
+            Ok(blue.clone())
+        }).unwrap();
+        assert_eq!(decoded(&library.image(&late.image.unwrap().hash).unwrap()).unwrap(), blue);
         // As another package has it: taken in as one drawn over this one's.
         let tinted = library.lay_ground(&figure.key, &record(json!([{ "op": "recolor", "target": "bow", "hue": 120, "saturation": 0, "lightness": 0 }]))).unwrap();
         let made = library.layers_as_made(id, id, &tinted, &["bow".into(), "gone".into(), "face".into()]).unwrap();
