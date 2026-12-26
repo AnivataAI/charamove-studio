@@ -2,6 +2,7 @@
 //! figures on disk (library.rs) and saves edits with the one edit program every host uses.
 
 mod animations;
+mod awake;
 mod bridge;
 mod characters;
 mod library;
@@ -552,9 +553,10 @@ fn films_folder(app: tauri::AppHandle) -> Result<PathBuf, String> {
 
 /// The page is there and does what AIs ask from now on.
 #[tauri::command]
-fn ai_ready(bridge: SharedBridge<'_>, animations: SharedFilms<'_>) -> Present {
+fn ai_ready(bridge: SharedBridge<'_>, animations: SharedFilms<'_>, library: Shared<'_>) -> Present {
     // What the page before this one was writing no one goes on with.
     animations.abandon();
+    library.abandon_bundle_frames();
     bridge.page_ready();
     bridge.present()
 }

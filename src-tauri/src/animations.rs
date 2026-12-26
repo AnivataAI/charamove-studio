@@ -19,6 +19,7 @@ use myriad_figure_export::safe_name;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use crate::awake::Awake;
 use crate::library::{unique, write_synced};
 use crate::package_id::is_package_id;
 
@@ -140,6 +141,8 @@ struct Begun {
     dir: PathBuf,
     name: String,
     ext: String,
+    /// It is an export: the window may be covered meanwhile.
+    _awake: Awake,
 }
 
 pub struct Animations {
@@ -313,7 +316,7 @@ impl Animations {
         let session = unique();
         let partial = dir.join(format!(".{session}.partial"));
         let file = fs::File::create_new(&partial).map_err(|error| error.to_string())?;
-        let begun = Begun { file, partial, dir: dir.to_owned(), name: safe_name(name), ext: ext.to_owned() };
+        let begun = Begun { file, partial, dir: dir.to_owned(), name: safe_name(name), ext: ext.to_owned(), _awake: Awake::new("Writing a file", true) };
         self.begun.lock().expect("files lock").insert(session.clone(), begun);
         Ok(session)
     }
@@ -326,7 +329,7 @@ impl Animations {
 
     /// Finishes the file under its name, numbered when one of that name is there; or takes it away again.
     pub fn end(&self, session: &str, keep: bool) -> Result<Option<PathBuf>, String> {
-        let Begun { file, partial, dir, name, ext } = self.begun.lock().expect("files lock").remove(session).ok_or("the file is not being written")?;
+        let Begun { file, partial, dir, name, ext, _awake } = self.begun.lock().expect("files lock").remove(session).ok_or("the file is not being written")?;
         if !keep {
             drop(file);
             return fs::remove_file(&partial).map(|()| None).map_err(|error| error.to_string());
