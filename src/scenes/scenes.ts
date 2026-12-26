@@ -99,6 +99,15 @@ function numberOf(film: Film): number {
   return number
 }
 
+/** Whether everyone stands alike in both: they are the same but for what is drawn by code. */
+function standAlike(one: Film, other: Film): boolean {
+  if (one === other) return true
+  const [these, those] = [one, other].map(({ segments }) => segments.filter(({ kind }) => kind !== 'code'))
+  const keys = new Set([...Object.keys(one), ...Object.keys(other)] as (keyof Film)[])
+  for (const key of ['scenes', 'segments', 'version'] as const) keys.delete(key)
+  return [...keys].every(key => one[key] === other[key]) && these.length === those.length && these.every((segment, index) => segment === those[index])
+}
+
 /** What of the film a scene is told but for its moment, as one text: it is told again once that is another. */
 const about = new WeakMap<Film, { said: string, near: Map<string, number> }>()
 const hashes = new WeakMap<Scene, string>()
@@ -382,13 +391,13 @@ export class Scenes {
   constructor(private readonly kept: Kept, private readonly as: { needed?: boolean, whole?: boolean } = {}) {}
 
   /** What is looked at, and how often that was another: what works on the picture is given that of this moment, or none. */
-  private moment = ''
+  private moment: { film: Film, time: number } | null = null
   private turned = 0
 
   /** Asks for all scenes seen at `time`, and with `soon` those seen a little later; gives whether they are there. The others are let go. */
   ask(film: Film, time: number, around: Around, soon = 0): boolean {
-    const moment = `${numberOf(film)} ${time}`
-    if (moment !== this.moment) [this.moment, this.turned] = [moment, this.turned + 1]
+    if (time !== this.moment?.time || !standAlike(film, this.moment.film)) this.turned += 1
+    this.moment = { film, time }
     let there = true
     const reached = new Set<string>()
     const also = alsoAt(film, time)
@@ -399,7 +408,7 @@ export class Scenes {
       const running = this.of(segment)
       if (worksOn(film, segment).length > 0) {
         // Its turn comes in `work`.
-        if (seen === null) running.at({ film, segment, scene, time: segment.start, around, warm: true })
+        if (time < segment.start) running.at({ film, segment, scene, time: segment.start, around, warm: true })
         continue
       }
       if (!running.at({ film, segment, scene, time: seen ?? segment.start, around }) && seen !== null) there = false

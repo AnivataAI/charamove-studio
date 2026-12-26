@@ -65,7 +65,10 @@ export class AgentScenes {
     if (next.code.length > MOST_CODE) throw new NotDone('bad_value', `A scene has ${MOST_CODE} letters at most.`)
     const id = asked ?? this.newScene(film)
     const on = film.segments.filter(({ scene }) => scene === id)
-    place ??= kept?.place
+    // What of it was given before stays: only a row may be sent after a refusal.
+    if (kept?.place || place) place = { ...kept?.place, ...place }
+    /** Where it was asked to be put: what is taken where nothing was said is not kept, for the next try may be of another kind. */
+    const asPlaced = place
     const asWished = values
     if (values || kept?.values) values = { ...kept?.values, ...values }
     if (!place && on.length === 0) {
@@ -88,13 +91,13 @@ export class AgentScenes {
     const touched = touchedBetween(film, after)
     if (read !== undefined) store.refuseStale(read, by, touched)
     // What was set is kept with it only once the scene is known to have it.
-    const draft: Draft = { opening: store.opening, fresh: !had, ...next, ...(place ? { place } : {}) }
+    const draft: Draft = { opening: store.opening, fresh: !had, ...next, ...(asPlaced ? { place: asPlaced } : {}) }
     this.drafts.set(`${by.id} ${id}`, draft)
     if (usesOf(next.code).length > 0 && (place ? place.row === 'backdrop' : on.every(({ row }) => row === 'backdrop'))) throw new NotDone('bad_value', `It has uses, and there is nothing under the row backdrop for it to work on. What you wrote is kept as scene ${id}: send place with row front for it.`)
 
     const wrong = (trouble: Trouble, said: readonly string[] = [], at?: number) => new NotDone('scene_wrong', `${had ? 'The film has the scene as it was.' : 'It is not in the film.'} What you wrote is kept as scene ${id}: send edits for it, not all of it again.`, { scene: id, ...told(trouble, next.code), ...(at === undefined ? {} : { at }), ...(said.length > 0 ? { console: said } : {}) })
     const params = await paramsOf(next).catch(error => { throw wrong(troubleOf(error)) })
-    const segment = after.segments.find(each => each.id === (added(film) ?? on[0].id))!
+    const segment = after.segments.find(each => each.id === (added(film) ?? (usesOf(next.code).length > 0 ? on.find(({ row }) => row === 'front')! : on[0]).id))!
     // Those of an earlier try may be of what is no more in it.
     if (kept?.values && values) values = Object.fromEntries(Object.entries(values).filter(([key]) => (asWished !== undefined && Object.hasOwn(asWished, key)) || params.some(param => param.key === key)))
     this.refuseValues(params, values ?? {}, after, id)
@@ -227,6 +230,7 @@ async function tryOut(bench: Bench, film: Film, segment: Segment): Promise<{ tro
   // Those the page shows say where everyone is: nothing of them is drawn for it.
   const around: Around = { run: film.figure ? bench.state.her?.run ?? null : null, high: film.frame.height, card: true }
   const uses = worksOn(film, segment)
+  const notes = segment.row === 'backdrop' && usesOf(film.scenes![segment.scene!].code).length > 0 ? ['It has uses, and is on the row backdrop, where there is nothing under it: f.picture and the others are null there. Put it on the row front.'] : []
   const times = Array.from({ length: TRIED }, (_, index) => segment.start + (segment.duration - 1 / film.frame.fps) * index / (TRIED - 1)).filter(time => time >= 0)
   const small = new OffscreenCanvas(COMPARED, Math.max(1, Math.round(COMPARED * film.frame.height / film.frame.width))).getContext('2d', { willReadFrequently: true })!
   const seen = (scenes: Scenes) => {
@@ -249,13 +253,12 @@ async function tryOut(bench: Bench, film: Film, segment: Segment): Promise<{ tro
     for (const time of times) {
       await one.ready(alone, time, around)
       const known = one.known(segment.id)
-      if (known?.trouble) return { trouble: known.trouble, at: Math.round(time * 1000) / 1000, said: known.said, took: 0, notes: [] }
+      if (known?.trouble) return { trouble: known.trouble, at: Math.round(time * 1000) / 1000, said: known.said, took: 0, notes }
       took.push(known?.took ?? 0)
       before = seen(one)
       plain &&= before.every((value, index) => value === before[index % 4])
       idle &&= before.every((value, index) => Math.abs(value - card[index]) < 24)
     }
-    const notes: string[] = []
     if (plain) notes.push('Every moment that was tried is one plain colour, or nothing: was anything drawn?')
     if (idle) notes.push('At every moment that was tried it leaves the picture as it was: does it do anything?')
     if (uses.some(use => use === 'before' || use === 'after') && cutUnder(film, segment) === null) notes.push('Nothing changes under it: before and after are the same picture. Put it over where a shot or a backdrop begins, that about its middle.')

@@ -27,7 +27,7 @@ class Page {
   constructor(public width: number, public height: number) {}
   getContext() {
     const draw = ({ pose }: { pose?: number }) => { if (pose !== undefined) this.drawn = String(pose) }
-    return new Proxy({ canvas: this, drawImage: draw } as Record<PropertyKey, unknown>, { get: (own, name) => (name in own ? own[name] : () => {}) })
+    return new Proxy({ canvas: this, drawImage: draw, createLinearGradient: () => ({ addColorStop() {} }), getImageData: (_: number, __: number, width: number, height: number) => ({ data: new Uint8ClampedArray(width * height * 4) }) } as Record<PropertyKey, unknown>, { get: (own, name) => (name in own ? own[name] : () => {}) })
   }
   transferToImageBitmap() { return Object.assign(new Picture(), { drawn: this.drawn }) }
 }
@@ -43,6 +43,7 @@ Object.assign(globalThis, {
       contentWindow: { postMessage: (_: unknown, __: unknown, [port]: Port[]) => {
         port.onmessage = ({ data }) => {
           const ask = data as Asked
+          if (ask.load?.includes('BAD')) return void port.postMessage({ id: ask.id, said: [], wrong: { message: 'bad' } })
           asked.push(ask)
           setTimeout(() => port.postMessage({ id: ask.id, said: [], ...(ask.load ? { loaded: [], captions: !ask.load.includes('captions = false') } : ask.tune ? { tuned: true } : { picture: new Picture(), took: 1 }) }), ask.draw ? slow : ask.load ? loading : 0)
         }
@@ -52,6 +53,7 @@ Object.assign(globalThis, {
   },
 })
 const { Scenes } = await import('./scenes.ts')
+const { AgentScenes } = await import('../animate/agentScenes.ts')
 
 const plain = { ...newFilm('f', ''), seconds: 20, figure: { key: 'k', package: 'p', name: 'n' } } as unknown as Film
 const put = (film: Film, name: string, row: 'backdrop' | 'front', time: number, passing = false) => {
@@ -220,4 +222,41 @@ test('that one over it shows the words itself is known to what lies under it fro
   await scenes.ready(film, 1.04, { ...seenAs, stills })
   assert.deepEqual([...new Set(told)], [true])
   scenes.dispose()
+})
+
+test('what works on the picture is told again while another scene is set, for they stand as they did', async () => {
+  const { film, id } = lay(put(plain, 'one', 'backdrop', 0).film, ['picture'], 0, 20)
+  const scenes = new Scenes(kept)
+  const settled = async (film: Film) => { while (!scenes.ask(film, 1, seenAs) || !scenes.work(film, 1, seenAs)) await wait(1) }
+  await settled(film)
+  asked.length = 0
+  const set = (a: number): Film => ({ ...film, segments: film.segments.map(segment => (segment.id === id ? { ...segment, values: { a } } : segment)) })
+  scenes.ask(set(1), 1, seenAs)
+  scenes.work(set(1), 1, seenAs)
+  scenes.ask(set(2), 1, seenAs)
+  await wait(30)
+  assert.equal(asked.filter(({ draw }) => draw).length, 1)
+  scenes.dispose()
+})
+
+test('what an AI writes to work on the picture goes before everyone, and what was refused takes nothing from the film', async () => {
+  const begun = put(plain, 'one', 'backdrop', 0).film
+  const writer = () => {
+    const store = { film: begun, opening: 'o', rev: 1, refuseStale() {} }
+    const bench = { ...kept, state: { her: null, store }, scenes: { known: () => null }, perform(steps: never[]) { store.film = done(store.film, steps, 'agent') } }
+    const agent = new AgentScenes(bench as never, {} as never)
+    return { store, write: (what: object) => agent.write({ look: [], ...what } as never, { store, read: undefined, by: { id: 1 } } as never) }
+  }
+  const rows = ({ segments }: Film) => segments.map(({ row, start, duration }) => `${row} ${start}+${duration}`)
+  const one = writer()
+  await assert.rejects(one.write({ code: `${takes(['picture'])} // BAD` }), /scene x2/)
+  // It works on nothing now: it would be a backdrop, and there is one.
+  await assert.rejects(one.write({ scene: 'x2', code: 'export function draw() {}' }), /Give place/)
+  assert.deepEqual(rows(one.store.film), ['backdrop 0+20'])
+  await one.write({ scene: 'x2', code: takes(['picture']) })
+  assert.deepEqual(rows(one.store.film), ['backdrop 0+20', 'front 0+20'])
+  const other = writer()
+  await assert.rejects(other.write({ code: takes(['picture']), place: { row: 'backdrop', start: 4, duration: 1 } }), /row front/)
+  await other.write({ scene: 'x2', place: { row: 'front' } })
+  assert.deepEqual(rows(other.store.film), ['backdrop 0+20', 'front 4+1'])
 })
