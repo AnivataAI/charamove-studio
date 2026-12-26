@@ -6,7 +6,7 @@ on:
   push:
     tags: ['v*']
   pull_request:
-    paths: ['.github/workflows/release.yml', 'src-tauri/tauri.conf.json', 'src-tauri/icons/**']
+    paths: ['.github/workflows/release.yml', 'src-tauri/tauri.conf.json', 'src-tauri/Info.plist', 'src-tauri/icons/**']
   workflow_dispatch:
 
 jobs:
