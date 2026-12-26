@@ -8,6 +8,7 @@ import type { Film, Segment } from './document.ts'
 import type { Framing } from './camera.ts'
 import type { Pulse } from './pulse.ts'
 import { shotsOf } from './camera.ts'
+import { wholeFilm } from './cast.ts'
 import { done } from './commands.ts'
 import { endOf, FRAMINGS, SHORTEST } from './document.ts'
 import { levelAt, nearest } from './pulse.ts'
@@ -128,18 +129,19 @@ export function shotsAmong(fresh: readonly Asked[], there: Pick<Film, 'segments'
 }
 
 /** Has the picture be `kind` from `time` on: until the shot there now ends, or the next begins. The one there ends for it. */
-export function shotHere(film: Pick<Film, 'segments' | 'seconds'>, kind: Framing, time: number): Step[] {
+export function shotHere(film: Pick<Film, 'segments' | 'seconds'>, kind: Framing, time: number, /** Of whom it is. */ who?: string): Step[] {
   const shots = shotsOf(film)
   const now = Math.max(0, Math.min(time, film.seconds - 0.5))
   const there = shots.findLast(shot => shot.start <= now + 0.05 && endOf(shot) > now + 0.05)
-  if (there?.kind === kind) return []
+  // Of the whole there is one.
+  if (there?.kind === kind && (kind === 'whole' || there.who === who)) return []
   // At its beginning it is that shot that is meant.
-  if (there && now - there.start < 0.1) return [{ do: 'change', id: there.id, set: { kind, zoom: undefined, x: undefined, y: undefined } }]
+  if (there && now - there.start < 0.1) return [{ do: 'change', id: there.id, set: { kind, zoom: undefined, x: undefined, y: undefined, who } }]
   const next = shots.find(({ start }) => start > now + 0.05)
   const end = there ? endOf(there) : next?.start ?? film.seconds
   return [
     ...(there ? [{ do: 'change' as const, id: there.id, set: { duration: now - there.start }, beside: true as const }] : []),
-    { do: 'add', segment: { row: 'camera', kind, start: now, duration: Math.max(SHORTEST, Math.min(end, next?.start ?? end) - now) } },
+    { do: 'add', segment: { row: 'camera', kind, ...(who === undefined ? {} : { who }), start: now, duration: Math.max(SHORTEST, Math.min(end, next?.start ?? end) - now) } },
   ]
 }
 
@@ -205,7 +207,7 @@ export function shifted(film: Film, ids: ReadonlySet<string>, by: number): Step[
   let now = done(film, steps, 'hand')
   const shots = all.filter(({ row }) => row === 'camera').length
   // All these are done as one, in which no name is given twice: not that of one that has gone since either.
-  const used = new Set(film.segments.map(({ id }) => id))
+  const used = new Set(wholeFilm(film).segments.map(({ id }) => id))
   for (const { id, row, part } of all) {
     if ((row === 'her' && part !== 'performance') || row === 'mouth' || row === 'caption') continue
     if (row === 'camera' && shots === 1) {

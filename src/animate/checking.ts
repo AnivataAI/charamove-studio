@@ -6,8 +6,10 @@
 
 import type { Box, Drawn } from './camera.ts'
 import type { Laid } from './captions.ts'
+import type { Who } from './cast.ts'
 import type { Film, Part, Segment } from './document.ts'
 import { carriedAt, comingOf, enlarged, faceIn, shotsOf, SOFT, viewAt } from './camera.ts'
+import { seenOf, wholeFilm } from './cast.ts'
 import { endOf } from './document.ts'
 import { nearest, pulseOf } from './pulse.ts'
 import { NOD_PEAK } from './sample.ts'
@@ -169,8 +171,8 @@ export function seam(film: Film, apart: number, most: number): Found[] {
 const shared = (a: Box, b: Box) => Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y))
 
 /** Where a face of the picture is in the frame, seen as the shot at `time` sees it. */
-export function faceSeen(film: Film, time: number, her: Drawn): Box | null {
-  const face = faceIn(film, her)
+export function faceSeen(film: Film, time: number, her: Drawn, who?: Who): Box | null {
+  const face = seenOf(wholeFilm(film), who, time) > 0 ? faceIn(film, her) : null
   if (!face) return null
   const view = viewAt(film, time, her)
   const scale = film.frame.width / view.width
@@ -184,8 +186,8 @@ const ALIKE = 1.25
 /** Her face takes up so much of the frame's height, or of its width, when a hand may be out of it. */
 const HANDS = { high: 0.32, wide: 0.42 }
 
-/** What may be wrong with the shots from `from` to `to`. */
-export function shotsWrong(film: Film, from: number, to: number, her: Drawn): Found[] {
+/** What may be wrong with the shots from `from` to `to`, looking at `who`: a shot of another need not have their face. */
+export function shotsWrong(film: Film, from: number, to: number, her: Drawn, who?: Who): Found[] {
   const found: Found[] = []
   const shots = shotsOf(film)
   const { width, height } = film.frame
@@ -201,8 +203,13 @@ export function shotsWrong(film: Film, from: number, to: number, her: Drawn): Fo
         found.push({ what: 'cut_alike', ...at, from: round(shot.start), to: round(shot.start), segments: [last.id, shot.id], how: 'The shot before is nearly the same: cut from one to the other it looks like a mistake. Take one much nearer or farther, or give this one a fadeIn, which passes from one to the other.' })
       }
     }
+    if (shot.who !== who) continue
     const middle = Math.max(from, Math.min(to, shot.start + shot.duration / 2))
-    const face = faceSeen(film, middle, her)
+    if (seenOf(wholeFilm(film), who, middle) === 0) {
+      if (shot.kind !== 'whole') found.push({ what: 'face_out', ...at, how: 'Whom this shot is of is not on screen here. Have it be of another, or have them seen: a segment of the row show.' })
+      continue
+    }
+    const face = faceSeen(film, middle, her, who)
     if (face && shared(face, { x: 0, y: 0, width, height }) < 0.5 * face.width * face.height) found.push({ what: 'face_out', ...at, how: 'Her face is mostly out of the picture here. Set x and y of the shot nearer to 0.' })
     // As near as the whole picture is, she stands so.
     const nearer = width / viewAt(film, middle, her).width > 1.1

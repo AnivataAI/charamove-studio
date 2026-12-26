@@ -7,6 +7,7 @@ import type { Anime25DPose, FigureLight, ResolvedFigureLight } from '@myriad-you
 import type { Playback } from '../edits.ts'
 import type { Context } from './backdrops.ts'
 import type { Leans } from './camera.ts'
+import type { Who } from './cast.ts'
 import type { Shown } from './compose.ts'
 import type { Brand } from '../livliv/sign.ts'
 import type { Film, Part } from './document.ts'
@@ -45,6 +46,10 @@ export const asked = (light: Readonly<ResolvedFigureLight>): FigureLight => ({
   atmosphere: { bokeh: light.bokeh, dust: light.dust, color: light.atmosphereColor, accent: light.atmosphereAccent, seed: light.seed },
 })
 
+/** So many steps behind while it plays, drawing each is too slow; and as many as this her player plays at once. */
+const BEHIND = 4
+const AT_ONCE = 15
+
 const stepAt = (time: number) => Math.max(0, stepOf(time))
 
 /** What there may be nothing for in one: a part of hers, or a mouth that moves. */
@@ -55,6 +60,8 @@ export interface Run extends Shown {
   /** What there is nothing for in whoever draws her: it is not offered for her, nor taken. */
   readonly without: readonly Lack[]
   readonly leans: Leans
+  /** Everyone who is moved through the film with her, she too. */
+  cast?: ReadonlyMap<Who, Run>
   /** The time she stands at; null when nowhere. */
   readonly time: number | null
   /** Her controls as she stands. */
@@ -67,8 +74,8 @@ export interface Run extends Shown {
   setFilm(film: Film): void
   /** Draws `time` if its frame is kept, as it is or nearly so. */
   show(time: number): 'there' | 'near' | null
-  /** Goes toward `time` for at most `budget` ms, and tells whether she is there, drawn. */
-  go(time: number, budget: number): boolean
+  /** Goes toward `time` for at most `budget` ms, and tells whether she is there, drawn. `live`, she had better be nearly as she is then than late. */
+  go(time: number, budget: number, live?: boolean): boolean
   /** Its graphics are gone and do not come back: another has to be made. */
   readonly gone?: boolean
   dispose(): void
@@ -76,6 +83,7 @@ export interface Run extends Shown {
 
 export class FigureRun implements Run {
   readonly without = []
+  cast?: ReadonlyMap<Who, Run>
   readonly canvas: HTMLCanvasElement
   private readonly player: FigurePlayer
   private film: Film | null = null
@@ -83,6 +91,8 @@ export class FigureRun implements Run {
   private at: number | null = null
   /** The step she has moved on from without a break. */
   private begun = 0
+  /** She was brought on faster than step by step since: where she stands is only nearly so. */
+  private hurried = false
   /** The player's own clock, steps. */
   private clock = 0
   private light: string | null = null
@@ -234,11 +244,12 @@ export class FigureRun implements Run {
 
   /**
    * Goes toward `time` for at most `budget` ms (at least one step), and tells whether she is there. Drawn on the
-   * canvas on the way is what she passes: copy it only when this is true.
+   * canvas on the way is what she passes: copy it only when this is true. `live`, far behind, she takes many steps at once.
    */
-  go(time: number, budget: number): boolean {
+  go(time: number, budget: number, live = false): boolean {
     if (!this.film) return false
     let step = this.stepIn(time)
+    if (this.hurried && !live) this.at = null
     if (this.at !== null) step = nextBy(this.film, step, this.at, this.begun)
     const start = beginFrom(this.film, step, this.at, this.begun)
     // A frame kept was shown meanwhile, and is on the canvas still.
@@ -255,7 +266,9 @@ export class FigureRun implements Run {
     if (start !== null) this.begin(start)
     const until = performance.now() + budget
     while (this.at! < step) {
-      this.advance()
+      const behind = step - this.at!
+      if (live && behind > BEHIND) this.hurry(Math.min(behind, AT_ONCE))
+      else this.advance()
       if (performance.now() >= until) break
     }
     if (this.at !== step) return false
@@ -277,7 +290,20 @@ export class FigureRun implements Run {
     this.clock += ahead
     this.at = step - 1
     this.begun = step
+    this.hurried = false
     this.advance()
+  }
+
+  /** Moves her on by `steps` in one, drawn only then. */
+  private hurry(steps: number): void {
+    const from = this.at!
+    this.at! += steps
+    this.hurried = true
+    this.set(this.at! * STEP)
+    if (blinksIn(this.film!, from * STEP, this.at! * STEP)) this.player.blinkNow()
+    this.player.tick(steps * STEP)
+    this.bare = false
+    this.clock += steps
   }
 
   private set(time: number, immediate = false): void {
@@ -298,7 +324,7 @@ export class FigureRun implements Run {
     this.clock += 1
     const [film, round] = [this.film!, stepOf(this.film!.seconds)]
     const at = loops(film) ? (this.at! % round + round) % round : this.at!
-    if (at < 0 || at % EVERY !== 0) return
+    if (this.hurried || at < 0 || at % EVERY !== 0) return
     const pose = this.player.getPose()
     if (!pose) return
     this.stood = pose.driver as unknown as Record<string, unknown>

@@ -3,6 +3,7 @@
 
 import type { StudioHost } from '../host.ts'
 import type { Film } from './document.ts'
+import type { Who } from './cast.ts'
 import type { Run } from './figureRun.ts'
 import type { Backdrops } from './backdrops.ts'
 import type { Sounds } from './sounds.ts'
@@ -10,8 +11,9 @@ import type { Written } from './written.ts'
 import { AudioBufferSource, EncodedPacket, EncodedVideoPacketSource, Mp4OutputFormat, Output, StreamTarget } from 'mediabunny'
 import { breathe } from '../breathe.ts'
 import { highAt } from './camera.ts'
+import { filmOf } from './cast.ts'
 import { letteringFor } from './lettering.ts'
-import { compose } from './compose.ts'
+import { compose, onStage } from './compose.ts'
 import { mixed, RATE } from './sounds.ts'
 import { AUDIO_BITRATE, bitrateOf, codecOf, sizedTo } from './written.ts'
 
@@ -25,7 +27,7 @@ export async function exportFilm({ host, film, as, run, backdrops, sounds, dir, 
   host: Pick<StudioHost, 'beginFile' | 'writeFile' | 'endFile'>
   film: Film
   as: Written
-  /** Hers alone while it goes on; null for a film without a figure. */
+  /** Hers alone while it goes on, and those of the others with it; null for a film without a figure. */
   run: Run | null
   /** Its alone too. */
   backdrops: Backdrops
@@ -85,9 +87,10 @@ export async function exportFilm({ host, film, as, run, backdrops, sounds, dir, 
         sounded += length
       }
     }
-    if (run) {
-      run.setFilm(film)
-      await run.shade(film)
+    for (const [who, one] of run ? run.cast ?? new Map<Who, Run>([[undefined, run]]) : []) {
+      const own = filmOf(film, who)
+      one.setFilm(own)
+      await one.shade(own)
     }
     await letteringFor(film)
     const check = () => {
@@ -97,11 +100,13 @@ export async function exportFilm({ host, film, as, run, backdrops, sounds, dir, 
     }
     for (let index = 0; index < count; index += 1) {
       const time = index / frame.fps
-      run?.fit(highAt(film, time, run, frame.height))
-      while (run && !run.go(time, 24)) {
-        last = performance.now()
-        await breathe()
-        check()
+      for (const { run: one, film: own } of run ? onStage(film, run, time) : []) {
+        one.fit(highAt(own, time, one, frame.height))
+        while (!one.go(time, 24)) {
+          last = performance.now()
+          await breathe()
+          check()
+        }
       }
       // Looked up from now and then: it may be stopped meanwhile.
       const ready = backdrops.ready(film, time).then(() => true)

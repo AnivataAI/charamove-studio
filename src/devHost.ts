@@ -28,7 +28,7 @@ const converted = new Map<string, { manifest: Record<string, unknown>, atlas: st
 const told = new Map<string, Partial<Figure>>()
 
 /** Films and what was taken in for them, for as long as the page is open. */
-const films = new Map<string, { film: { id: string, name: string, figure?: { package: string } | null, action?: { lines?: unknown } }, changed: number }>()
+const films = new Map<string, { film: { id: string, name: string, figure?: { package: string } | null, others?: { figure: { package: string } }[], action?: { lines?: unknown } }, changed: number }>()
 const media = new Map<string, ArrayBuffer>()
 const characters = new Map<string, Character>()
 const looked = new Map<string, ArrayBuffer>()
@@ -156,7 +156,7 @@ export const devHost: StudioHost = {
   characterBytes: async hash => media.get(hash)!.slice(0),
   keepCharacter: async character => { characters.set(character.hash, character) },
   removeCharacter: async hash => {
-    if ([...films.values()].some(({ film }) => film.figure?.package === hash)) throw new Error('livliv-used')
+    if ([...films.values()].some(({ film }) => [film, ...film.others ?? []].some(({ figure }) => figure?.package === hash))) throw new Error('livliv-used')
     characters.delete(hash)
   },
   films: async () => [...films.values()].map(({ film, changed }) => ({ id: film.id, name: film.name, changed, action: film.action !== undefined, lines: film.action?.lines !== undefined })).sort((a, b) => b.changed - a.changed),

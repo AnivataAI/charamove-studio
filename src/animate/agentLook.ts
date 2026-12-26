@@ -10,7 +10,9 @@ import type { Found, Stood } from './checking.ts'
 import { laidOn } from './captions.ts'
 import { highAt, placeOf, viewAt } from './camera.ts'
 import { captionsWrong, cutOff, endsAt, faceSeen, jumps, mouthAgainst, letteringOver, offBeat, seam, shotsWrong, SIDE, stiff, unlike } from './checking.ts'
-import { compose } from './compose.ts'
+import type { Who } from './cast.ts'
+import { everyone, filmOf, idOf, seenOf, showsOf } from './cast.ts'
+import { compose, onStage } from './compose.ts'
 import { drawLettering, letteringFor } from './lettering.ts'
 import { framesOf } from './exportFrames.ts'
 import { lineAt } from './lines.ts'
@@ -22,7 +24,7 @@ import { loudness } from './waveform.ts'
 
 export type View = 'whole' | 'her' | 'face'
 /** `tries`: the film as it might be, each to be seen at each of the times, in place of the one that is open. */
-interface Asked { times: readonly number[], view: View, size: number, tries?: readonly Film[], /** A place in the whole frame, its pixels, to be drawn over it. */ framed?: { x: number, y: number, width: number, height: number } }
+interface Asked { times: readonly number[], view: View, /** Whom a view of one is of. */ who?: Who, size: number, tries?: readonly Film[], /** A place in the whole frame, its pixels, to be drawn over it. */ framed?: { x: number, y: number, width: number, height: number } }
 
 /** What there is at a moment, in words. */
 export interface Told {
@@ -61,7 +63,9 @@ export function voiceOver(film: Film, sounds: Sounds, mixed = false): ((time: nu
   }))
 }
 
-export function toldOf(film: Film, sounds: Sounds, time: number): Told {
+/** `who`: whose mouth and words. */
+export function toldOf(film: Film, sounds: Sounds, time: number, who?: Who): Told {
+  const theirs = filmOf(film, who)
   // What is said in the next line of dialogue is not said yet.
   const line = film.action?.lines && lineAt(film, time)
   const [begins, ends] = line ? [line.start, endOf(line)] : [0, Infinity]
@@ -69,11 +73,18 @@ export function toldOf(film: Film, sounds: Sounds, time: number): Told {
   return {
     at: Math.round(time * 1000) / 1000,
     voice: Math.round((voiceOver(film, sounds, true)?.(time) ?? 0) * 100) / 100,
-    mouth: momentOf(film, time).mouth,
-    doing: [...on.filter(({ row }) => row === 'camera').slice(-1).map(({ kind, move }) => `shot ${kind}${move ? ` ${move}` : ''}`), ...on.filter(({ row }) => row === 'her').map(({ part, kind, side, amount }) => `${part} ${kind}${side ? ` ${side}` : ''} ${amount}`)],
-    said: film.segments.filter(({ row, text, start }) => row === 'mouth' && text && start > time - 0.6 && start < time + 0.6 && start >= begins && start < ends).map(({ text }) => text).join(''),
+    mouth: momentOf(theirs, time).mouth,
+    doing: [
+      ...(film.others ? [`seen ${everyone(film).filter(who => seenOf(film, who, time) > 0).map(idOf).join(' ') || 'no one'}`] : []),
+      ...on.filter(({ row }) => row === 'camera').slice(-1).map(({ kind, move, who }) => `shot ${kind}${move ? ` ${move}` : ''}${who ? ` of ${who}` : ''}`),
+      ...on.filter(({ row }) => row === 'her').map(({ part, kind, side, amount, who }) => `${film.others ? `${idOf(who)} ` : ''}${part} ${kind}${side ? ` ${side}` : ''} ${amount}`),
+    ],
+    said: theirs.segments.filter(({ row, text, start }) => row === 'mouth' && text && start > time - 0.6 && start < time + 0.6 && start >= begins && start < ends).map(({ text }) => text).join(''),
   }
 }
+
+/** The run of `who` among those of `run`'s film. */
+const one = (run: Run, who: Who): Run => run.cast?.get(who) ?? run
 
 /** What of the frame is seen, in its pixels. */
 function regionOf(film: Film, view: View, run: Run | null): { x: number, y: number, width: number, height: number } {
@@ -117,7 +128,8 @@ export function acrossOf(count: number, aspect: number): number {
 }
 
 export class Looker {
-  private run: { package: string, run: Run } | null = null
+  /** `of`: who it is of, by their packages. */
+  private run: { of: string, run: Run } | null = null
   private leaving: ReturnType<typeof setTimeout> | null = null
   private last: Promise<unknown> = Promise.resolve()
 
@@ -128,13 +140,13 @@ export class Looker {
     return look
   }
 
-  private async draw(bench: Bench, { times, view, size, tries, framed }: Asked) {
+  private async draw(bench: Bench, { times, view, who, size, tries, framed }: Asked) {
     const { film, run } = await this.ready(bench)
     // While another look or check went on, another may have been opened.
     if (tries?.some(({ id }) => id !== film.id)) throw new Error('film-changed')
     const backdrops = new Backdrops(bench.pictures, bench.videos, (media, moving) => bench.lose(film, media, moving))
     try {
-      const region = regionOf(film, view, run)
+      const region = regionOf(filmOf(film, who), view, run && one(run, who))
       const aspect = region.width / region.height
       // One after another in time: to go back she would have to be moved up to there again. The moments of a try stand side by side.
       const films = tries ?? [film]
@@ -155,9 +167,10 @@ export class Looker {
       whole.width = Math.max(1, Math.round(film.frame.width * scale))
       whole.height = Math.max(1, Math.round(film.frame.height * scale))
       const into = whole.getContext('2d', { alpha: film.action !== undefined })!
-      if (run) {
-        run.setFilm(film)
-        await run.shade(film)
+      for (const each of run ? run.cast?.keys() ?? [undefined] : []) {
+        const [own, theirs] = [one(run!, each), filmOf(film, each)]
+        own.setFilm(theirs)
+        await own.shade(theirs)
       }
       for (const { film } of shown) await letteringFor(film)
       const moments: Told[] = []
@@ -165,8 +178,10 @@ export class Looker {
       // She alone, or her face, is looked for where she stands: not as the shot there sees her.
       for (const { film: wanted, time, cell: index, mark } of shown) {
         const seen = view === 'whole' ? wanted : { ...wanted, segments: wanted.segments.filter(({ row }) => row !== 'camera') }
-        run?.fit(highAt(seen, time, run, whole.height))
-        while (run && !run.go(time, 12)) await breathe()
+        for (const { run: own, film: theirs } of run ? onStage(seen, run, time) : []) {
+          own.fit(highAt(theirs, time, own, whole.height))
+          while (!own.go(time, 12)) await breathe()
+        }
         // Each has its lettering designed first, which takes a while.
         if (tries) await breathe()
         if (bench.film?.id !== film.id) throw new Error('film-changed')
@@ -180,17 +195,18 @@ export class Looker {
         }
         context.drawImage(whole, region.x * scale, region.y * scale, region.width * scale, region.height * scale, x, y, width, height)
         // The corner its mark is in is not in a part of the frame: that part has it too.
-        if (view !== 'whole' && run?.sign) {
+        const signer = run && one(run, who)
+        if (view !== 'whole' && signer?.sign) {
           part ??= Object.assign(document.createElement('canvas'), { width, height }).getContext('2d')!
           part.drawImage(sheet, x, y, width, height, 0, 0, width, height)
-          run.sign(part, film, time, true)
+          signer.sign(part, film, time, true)
           context.drawImage(part.canvas, x, y)
         }
         if (framed) {
           const put = (px: number, py: number): [number, number] => [x + (px - region.x) * width / region.width, y + (py - region.y) * height / region.height]
           drawFrame(context, put(framed.x, framed.y), put(framed.x + framed.width, framed.y + framed.height))
         }
-        const told = toldOf(film, bench.sounds, time)
+        const told = toldOf(film, bench.sounds, time, who)
         moments.push(told)
         if (strip) write(context, told, x, y + height, width, mark)
       }
@@ -202,15 +218,17 @@ export class Looker {
   }
 
   /** Goes through the film from `from` to `to`, and tells what may be wrong there. Takes a while for a long one. */
-  check(bench: Bench, ask: { from: number, to: number, signal?: AbortSignal }): Promise<Found[]> {
+  check(bench: Bench, ask: { from: number, to: number, who?: Who, signal?: AbortSignal }): Promise<Found[]> {
     const check = this.last.then(() => this.measure(bench, ask))
     this.last = check.catch(() => {})
     return check
   }
 
-  private async measure(bench: Bench, { from, to, signal }: { from: number, to: number, signal?: AbortSignal }): Promise<Found[]> {
-    const { film, run } = await this.ready(bench)
-    if (!run) throw new Error('no-figure')
+  private async measure(bench: Bench, { from, to, who, signal }: { from: number, to: number, who?: Who, signal?: AbortSignal }): Promise<Found[]> {
+    const { film: whole, run: first } = await this.ready(bench)
+    if (!first) throw new Error('no-figure')
+    // One of them, as if alone.
+    const [film, run] = [filmOf(whole, who), one(first, who)]
     try {
       run.fit(CHECKED)
       // How she moves is the same in any light; a glow would lie over where she is cut off.
@@ -268,8 +286,15 @@ export class Looker {
           if (edge > view.x && edge < view.x + view.width) cut.push({ time, side, ends: ends(side, view) })
         }
       }
-      const loud = voiceOver(film, bench.sounds)
-      const found = [...jumps(film, stood), ...(loud ? stiff(film, from, to, loud) : []), ...mouthAgainst(stood, loud), ...cutOff(film, still, cut), ...captionsWrong(film, from, to, segment => laidOn(small, film, segment), time => faceSeen(film, time, run)), ...shotsWrong(film, from, to, run), ...offBeat(film, from, to)]
+      // Another's voice is no fault of one who only listens to it.
+      const sings = who === undefined || film.segments.some(segment => segment.row === 'mouth' || (segment.kind === 'voice' && segment.who === who))
+      const loud = sings ? voiceOver(film, bench.sounds) : null
+      const on = showsOf(whole, who)
+      const moves = [...jumps(film, stood), ...(loud ? stiff(film, from, to, loud) : []), ...mouthAgainst(stood, loud), ...cutOff(film, still, cut), ...offBeat(film, from, to)]
+      const found = [
+        ...moves.filter(({ from, to }) => on.length === 0 || on.some(each => each.start <= to && endOf(each) >= from)),
+        ...captionsWrong(film, from, to, segment => laidOn(small, film, segment), time => faceSeen(film, time, run, who)), ...shotsWrong(film, from, to, run, who),
+      ]
       if (film.lettering && film.lettering.place !== 'behind') {
         await letteringFor(film)
         const { width, height } = film.frame
@@ -279,7 +304,7 @@ export class Looker {
           await breathe()
           if (signal?.aborted) throw new Error('stopped')
           found.push(...letteringOver({ ...film, segments: [caption] }, from, to, (time) => {
-            const face = faceSeen(film, time, run)
+            const face = faceSeen(film, time, run, who)
             if (!face) return 0
             const scale = page.canvas.width / width
             const [left, top] = [Math.max(0, Math.round(face.x * scale)), Math.max(0, Math.round(face.y * scale))]
@@ -314,21 +339,40 @@ export class Looker {
   /** The film that is open, and a figure of its own to move through it. */
   private async ready(bench: Bench): Promise<{ film: Film, run: Run | null }> {
     if (this.leaving !== null) clearTimeout(this.leaving)
+    this.leaving = null
     await Promise.all([bench.loaded(), bench.loadMedia()])
     const { film } = bench
-    const { her } = bench.state
     if (!film) throw new Error('no-film')
-    if (film.figure && !her) throw new Error('figure-not-ready')
-    if (this.run?.package !== her?.package || this.run?.run.gone) {
+    if (!bench.complete) throw new Error('figure-not-ready')
+    const all = everyone(film)
+    const of = all.map(who => `${idOf(who)} ${bench.member(who)!.package}`).join()
+    if (this.run?.of !== of || [...this.run.run.cast?.values() ?? [this.run.run]].some(({ gone }) => gone)) {
       this.drop()
-      if (her) this.run = { package: her.package, run: await her.make() }
+      const cast = new Map<Who, Run>()
+      try {
+        for (const who of all) cast.set(who, await bench.member(who)!.make())
+      } catch (error) {
+        for (const run of cast.values()) run.dispose()
+        throw error
+      }
+      if (cast.size > 1) for (const run of cast.values()) run.cast = cast
+      const run = cast.get(undefined)
+      if (run) this.run = { of, run }
     }
     return { film, run: this.run?.run ?? null }
   }
 
   private drop() {
-    this.run?.run.dispose()
+    if (this.run) for (const run of this.run.run.cast?.values() ?? [this.run.run]) run.dispose()
     this.run = null
+  }
+
+  /** Lets go of its figures, unless they are looked at right now. */
+  leave() {
+    if (this.leaving === null) return
+    clearTimeout(this.leaving)
+    this.leaving = null
+    this.drop()
   }
 
   dispose() {

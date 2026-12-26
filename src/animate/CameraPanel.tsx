@@ -5,12 +5,14 @@ import type { ReactNode } from 'react'
 import type { Bench, BenchState } from './bench'
 import type { Framing } from './camera'
 import type { Film, Move, Segment } from './document'
+import type { Run } from './figureRun'
 import type { Act } from './Inspector'
 import { useMemo } from 'react'
 import { Button, Field, Segments, Slider } from '../controls'
 import { Drawing } from '../Icon'
 import { seenAt } from './adding'
 import { aimedBy, aimOf, enlarged, framingsOf, nearestFor, shotAt, shotsOf, SOFT } from './camera'
+import { callOf, everyone, filmOf, idOf, wholeFilm, whoOf } from './cast'
 import { clock, words } from './copy'
 import { FRAMINGS, MOVES } from './document'
 import { MoveIcon } from './MoveIcon'
@@ -47,21 +49,21 @@ function Picks<K extends string>({ name, kinds, names, value, disabled, onPick }
 }
 
 /** The kinds there are for her in this film, and `also` the one chosen. */
-export function kindsOf(film: Film, her: BenchState['her'], also?: string): Framing[] {
-  const framings = her ? framingsOf(film, her.run) : {}
+export function kindsOf(film: Film, run: Run | null | undefined, also?: string): Framing[] {
+  const framings = run ? framingsOf(film, run) : {}
   return FRAMINGS.filter(kind => kind === 'whole' || kind === also || framings[kind] !== undefined)
 }
 
 export function ShotList({ bench, state, film, act, onChoose, onMake }: { bench: Bench, state: BenchState, film: Film, act: Act, onChoose: (id: string) => void, onMake: () => void }) {
   const shots = shotsOf(film)
   const { her } = state
-  const kinds = useMemo(() => kindsOf(film, her), [film.frame, film.stand, her])
+  const kinds = useMemo(() => kindsOf(film, her?.run), [film.frame, film.stand, her])
   /** With something said, its pauses are where another shot may come. */
   const said = film.words !== undefined || film.segments.some(({ kind }) => kind === 'voice')
   const here = (kind: Framing) => {
-    const steps = shotHere(film, kind, bench.time)
+    const steps = shotHere(film, kind, bench.time, bench.who)
     // It is that already.
-    const [id] = steps.length === 0 ? [shotAt(film, bench.time)?.id] : act(steps, 'shot').filter(id => bench.film!.segments.some(each => each.id === id && each.kind === kind && each.row === 'camera'))
+    const [id] = steps.length === 0 ? [shotAt(film, bench.time)?.id] : act(steps, 'shot').filter(id => bench.view!.segments.some(each => each.id === id && each.kind === kind && each.row === 'camera'))
     if (id) onChoose(id)
   }
   return (
@@ -82,7 +84,7 @@ export function ShotList({ bench, state, film, act, onChoose, onMake }: { bench:
                 {shots.map(shot => (
                   <li key={shot.id}>
                     <button type="button" className="row" onClick={() => { bench.seek(Math.min(film.seconds, seenAt(shot))); onChoose(shot.id) }}>
-                      <time>{clock(shot.start)}</time><ShotIcon kind={shot.kind} size={16} /><span className="name">{shotName(shot)}</span>
+                      <time>{clock(shot.start)}</time><ShotIcon kind={shot.kind} size={16} /><span className="name">{shotName(shot)}{everyone(wholeFilm(film)).length > 1 && ` · ${callOf(wholeFilm(film), shot.who)}`}</span>
                     </button>
                   </li>
                 ))}
@@ -110,9 +112,15 @@ export function ShotFraming({ state, film, shot, onChange }: { state: BenchState
   /** There is nothing beside the whole. */
   const edge = 50 / zoom
   const slides = zoom > 1.02
+  const all = film.others ? everyone(wholeFilm(film)) : []
   return (
     <>
-      <Picks name={words.what} kinds={kindsOf(film, state.her, shot.kind)} names={words.framings} value={shot.kind as Framing} onPick={kind => onChange({ kind, zoom: undefined, x: undefined, y: undefined }, 'kind')} />
+      {all.length > 1 && shot.kind !== 'whole' && (
+        <Field name={words.shotOf}>
+          <Segments name={words.shotOf} value={idOf(shot.who)} choices={all.map(who => ({ value: idOf(who), name: callOf(wholeFilm(film), who) }))} onPick={id => onChange({ who: whoOf(id), zoom: undefined, x: undefined, y: undefined }, 'who')} />
+        </Field>
+      )}
+      <Picks name={words.what} kinds={kindsOf(filmOf(film, shot.who), her?.cast?.get(shot.who) ?? her, shot.kind)} names={words.framings} value={shot.kind as Framing} onPick={kind => onChange({ kind, zoom: undefined, x: undefined, y: undefined }, 'kind')} />
       {her && seen && at && (
         <Field name={words.aim} aside={slides ? words.aimHow : words.nearHow}>
           <Slider name={words.near} value={Math.round(zoom * 100)} min={100} max={Math.round(nearestFor(film, her, shot) * 100)} onChange={value => aim({ zoom: value / 100 }, 'zoom')} />
