@@ -270,7 +270,7 @@ export function SceneCode({ bench, film, segment, act }: { bench: Bench, film: F
   const lines = text.split('\n').length
   return (
     <>
-      {!onlySteers(scene.code) && <Field name={words.scenePlace} inline><Segments name={words.scenePlace} value={segment.row as 'backdrop' | 'front'} choices={(['backdrop', 'front'] as const).map(row => ({ value: row, name: words.rows[row] }))} onPick={row => { if (row !== segment.row) act(sceneTo(bench.film!, segment, row), 'change') }} /></Field>}
+      {(segment.row !== 'front' || !onlySteers(scene.code)) && <Field name={words.scenePlace} inline><Segments name={words.scenePlace} value={segment.row as 'backdrop' | 'front'} choices={(['backdrop', 'front'] as const).map(row => ({ value: row, name: words.rows[row] }))} onPick={row => { if (row !== segment.row) act(sceneTo(bench.film!, segment, row), 'change') }} /></Field>}
       <Field name={words.sceneCode} aside={<span className="links"><Link expanded={shown} onClick={() => setShown(!shown)}>{shown ? copy.close : words.sceneShow}</Link></span>}>
         {shown && (
           <>

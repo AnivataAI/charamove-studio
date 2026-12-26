@@ -280,8 +280,8 @@ class Running {
     if (await this.tune(wanted)) this.first = true
     if (this.gone) return
     const room = this.room!
-    // Of what draws nothing there is nothing to have large.
-    const [across, down] = room.draws ? this.sizeOf(film, segment, around) : [1, 1]
+    // Of what draws nothing there is nothing to have large; what works on the picture gives all of it back.
+    const [across, down] = room.draws || worksOn(film, segment).length > 0 ? this.sizeOf(film, segment, around) : [1, 1]
     // It gets ready anew for another size, too.
     if (this.sized !== `${across} ${down}`) [this.sized, this.first] = [`${across} ${down}`, true]
     const seen = this.seenOf(wanted)
@@ -418,12 +418,19 @@ export class Scenes {
   constructor(private readonly kept: Kept, private readonly as: { needed?: boolean, whole?: boolean } = {}) {}
 
   /** `film` as a copy of its own, once it is known where its scenes take the camera: what is drawn of it before is as large as it is seen then. What is wrong with one is told when it is drawn. */
-  async steered(film: Film): Promise<Film> {
+  async steered(film: Film, signal?: AbortSignal): Promise<Film> {
     const own = apart(film)
+    const { round } = this
     for (const { segment, scene } of scenesIn(own)) {
       if (!/\bcamera\b/.test(scene.code)) continue
+      if (this.round !== round || signal?.aborted) break
       const running = new Running(this.kept, NEXT_WITHIN.needed, () => {})
-      try { await running.tune({ film: own, segment, scene }) } catch { /* It is told when it is drawn. */ } finally { running.dispose() }
+      const stop = () => running.dispose()
+      signal?.addEventListener('abort', stop)
+      try { await running.tune({ film: own, segment, scene }) } catch { /* It is told when it is drawn. */ } finally {
+        signal?.removeEventListener('abort', stop)
+        stop()
+      }
     }
     return own
   }

@@ -105,6 +105,6 @@ test('one that only moves the camera is kept as that', () => {
 
 test('one that draws too does not only move the camera, however it says so', () => {
   const camera = 'export function camera() {}\n'
-  for (const draw of ['export async function draw() {}', 'export let draw = 1', 'export const draw = () => {}', 'function draw() {}\nexport { draw }']) assert.equal(onlySteers(camera + draw), false, draw)
+  for (const draw of ['export async function draw() {}', 'export let draw = 1', 'export const draw = () => {}', 'function draw() {}\nexport { draw }', 'let a = {};export function draw() {}', 'export const way = 1, draw = () => {}']) assert.equal(onlySteers(camera + draw), false, draw)
   for (const alone of [camera, 'export let camera = () => ({})', 'function camera() {}\nexport { camera }', `${camera}// export function draw`]) assert.equal(onlySteers(alone), true, alone)
 })

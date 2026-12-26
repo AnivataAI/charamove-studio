@@ -202,8 +202,8 @@ export class Backdrops {
   }
 
   /** `film` once it is known where its scenes take the camera, to be drawn from its beginning. */
-  async steered(film: Film): Promise<Film> {
-    return await this.scenes?.steered(film) ?? film
+  async steered(film: Film, signal: AbortSignal): Promise<Film> {
+    return await this.scenes?.steered(film, signal) ?? film
   }
 
   /** Whether there is something of all that is seen at `time`, be it of another moment. */

@@ -370,7 +370,7 @@ const BEYOND = 0.2
 /** How near the picture is at most in the shot at `time` while she is in it: she is drawn as large as that needs, once for all of it. */
 export function nearestIn(film: Film, time: number, her: Drawn): number {
   const shot = shotAt(film, time)
-  if (!shot) return nearestBy(film, time, time + 0.001)
+  if (!shot) return nearestBy(film, Math.min(time, film.seconds - 0.001), time + 0.001)
   // Going after her moves it, and makes it no nearer.
   const seen = [moved(film, her, shot, 0), moved(film, her, shot, 1), ...(comingOf(shot) > 0 ? [beforeIt(film, her, shot, moved)] : [])]
   const place = placeOf(standing(film, time), her.size)

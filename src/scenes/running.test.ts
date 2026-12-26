@@ -307,3 +307,26 @@ test('one whose camera went wrong is told how it is set again once that is put r
   }
   scenes.dispose()
 })
+
+test('what works on the picture has it whole though it draws nothing', async () => {
+  const { film } = moves(plain, `export const uses = ['picture']\n${CAMERA}`)
+  const scenes = new Scenes(kept)
+  asked.length = 0
+  await scenes.ready(film, 5, { run, high: 1080 })
+  assert.deepEqual(asked.flatMap(({ draw }) => (draw ? [(draw as unknown as { across: number }).across] : [])), [1920])
+  scenes.dispose()
+})
+
+test('no more cameras are read once it is stopped', async () => {
+  let film = plain
+  for (let index = 0; index < 4; index += 1) ({ film } = moves(film, `${CAMERA} // ${index}`))
+  ;[asked.length, loading] = [0, 40]
+  const stopping = new AbortController()
+  const reading = new Scenes(kept).steered(film, stopping.signal)
+  await wait(20)
+  stopping.abort()
+  await reading
+  loading = 0
+  assert.equal(asked.filter(({ load }) => load).length, 1)
+  assert.equal(rooms, 0)
+})

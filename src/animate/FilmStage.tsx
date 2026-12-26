@@ -277,9 +277,11 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
       if (going && going.shot.id !== shot.id) end()
       if (!going || Math.hypot(clientX - going.client.x, clientY - going.client.y) > 3) {
         const rect = element.getBoundingClientRect()
-        const on = { x: (clientX - rect.left) / rect.width, y: (clientY - rect.top) / rect.height }
+        // Where that is in what the shot shows by itself: a scene may take the camera from there.
+        const [seen, view] = [viewAt(film, bench.time, run), shotViewAt(film, bench.time, run)]
+        const on = { x: (seen.x + (clientX - rect.left) / rect.width * seen.width - view.x) / view.width, y: (seen.y + (clientY - rect.top) / rect.height * seen.height - view.y) / view.height }
         if (!going) onChoose(shot.id)
-        going = { key: going?.key ?? `scroll ${performance.now()}`, shot, view: shotViewAt(film, bench.time, run), on, client: { x: clientX, y: clientY }, zoom: film.frame.width / aimOf(film, run, shot).width, nearest: nearestFor(film, run, shot), rev: state.store!.rev }
+        going = { key: going?.key ?? `scroll ${performance.now()}`, shot, view, on, client: { x: clientX, y: clientY }, zoom: film.frame.width / aimOf(film, run, shot).width, nearest: nearestFor(film, run, shot), rev: state.store!.rev }
       }
       clearTimeout(over)
       over = window.setTimeout(end, SCROLL_OVER)
