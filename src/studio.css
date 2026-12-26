@@ -254,10 +254,10 @@ textarea::-webkit-scrollbar-track { margin-block: 6px; }
 /* The window. Its two workspaces lie on each other; the one behind is unseen, and as large. */
 #root { position: relative; isolation: isolate; }
 /* As wide as the side panels were dragged (PanelEdge.tsx); a narrow window takes from both, down to the least. */
-.studio { position: absolute; inset: 0; display: grid; grid-template: 52px minmax(0, 1fr) / minmax(200px, var(--left-panel)) minmax(400px, 1fr) minmax(304px, var(--right-panel)); }
+.studio { position: absolute; inset: 0; display: grid; grid-template: 52px minmax(0, 1fr) / minmax(220px, var(--left-panel)) minmax(400px, 1fr) minmax(304px, var(--right-panel)); }
 .studio[inert] { z-index: -1; visibility: hidden; }
 .studio.no-left { grid-template-columns: 0 minmax(400px, 1fr) minmax(304px, var(--right-panel)); }
-.studio.no-right { grid-template-columns: minmax(200px, var(--left-panel)) minmax(400px, 1fr) 0; }
+.studio.no-right { grid-template-columns: minmax(220px, var(--left-panel)) minmax(400px, 1fr) 0; }
 .studio.no-left.no-right { grid-template-columns: 0 minmax(0, 1fr) 0; }
 .panel-edge { z-index: 3; grid-row: 2; width: 8px; cursor: col-resize; touch-action: none; outline: none; }
 /* Clear of what scrolls to the left of each: the list, the timeline. */

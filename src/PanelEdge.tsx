@@ -38,7 +38,7 @@ const columnsOf = (edge: HTMLElement) => getComputedStyle(edge.parentElement!).g
 
 export function PanelEdge({ side }: { side: Side }) {
   const { [side]: width } = useSyncExternalStore(tell => (told.add(tell), () => told.delete(tell)), () => widths)
-  const from = useRef<{ x: number, columns: [number, number, number], moved: boolean } | null>(null)
+  const from = useRef<{ x: number, widths: Widths, columns: [number, number, number], moved: boolean } | null>(null)
   const { least, most, usual } = LIMITS[side]
   const end = (event: PointerEvent) => {
     if (from.current?.moved) set(widths, true)
@@ -55,22 +55,25 @@ export function PanelEdge({ side }: { side: Side }) {
       aria-valuemax={most}
       aria-valuenow={width}
       tabIndex={0}
+      // Dragged, it does not take the arrow keys from what they moved.
+      onMouseDown={event => event.preventDefault()}
       onPointerDown={event => {
         if (event.button !== 0) return
         event.currentTarget.setPointerCapture(event.pointerId)
         event.currentTarget.classList.add('held')
-        from.current = { x: event.clientX, columns: columnsOf(event.currentTarget), moved: false }
+        from.current = { x: event.clientX, widths, columns: columnsOf(event.currentTarget), moved: false }
       }}
       onPointerMove={event => {
         const held = from.current
         if (!held) return
         const by = event.clientX - held.x
         held.moved ||= Math.abs(by) >= 3
-        if (held.moved) set(dragged(side, widths, held.columns, by), false)
+        if (held.moved) set(dragged(side, held.widths, held.columns, by), false)
       }}
       onLostPointerCapture={end}
       onDoubleClick={() => set({ ...widths, [side]: usual }, true)}
       onKeyDown={event => {
+        if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
         const by = event.key === 'ArrowLeft' ? -16 : event.key === 'ArrowRight' ? 16 : 0
         if (by === 0) return
         event.preventDefault()

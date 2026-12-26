@@ -17,6 +17,7 @@ test('the other panel stays as it is shown, and one that is folded as it was', (
   const wide = { left: 420, right: 460 }
   assert.deepEqual(dragged('right', wide, [298, 400, 402], 22), { left: 298, right: 380 }, 'a narrow window shows both narrower than they were left')
   assert.deepEqual(dragged('right', wide, [0, 500, 460], 20), { left: 420, right: 440 })
+  assert.equal(dragged('left', { left: 298, right: 362 }, [228, 400, 332], 16).left, 298, 'no room to go there: nothing is lost')
 })
 
 test('what was kept is taken as far as it can be', () => {
@@ -27,5 +28,8 @@ test('what was kept is taken as far as it can be', () => {
 
 test('the style sheet has the same least widths', () => {
   const css = readFileSync(new URL('./studio.css', import.meta.url), 'utf8')
-  assert.ok(css.includes(`minmax(${LIMITS.left.least}px, var(--left-panel)) minmax(${MIDDLE}px, 1fr) minmax(${LIMITS.right.least}px, var(--right-panel))`))
+  const least = (of: string) => [...css.matchAll(new RegExp(`minmax\\((\\d+)px, ${of}\\)`, 'g'))].map(([, least]) => Number(least))
+  assert.equal(css.split(`minmax(${MIDDLE}px, 1fr)`).length, 4)
+  assert.deepEqual(least('var\\(--left-panel\\)'), [LIMITS.left.least, LIMITS.left.least])
+  assert.deepEqual(least('var\\(--right-panel\\)'), [LIMITS.right.least, LIMITS.right.least])
 })

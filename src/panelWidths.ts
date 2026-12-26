@@ -5,7 +5,7 @@ export type Widths = Readonly<Record<Side, number>>
 
 /** The least here, and the middle's, are in studio.css too (.studio). */
 export const LIMITS: Readonly<Record<Side, { least: number, usual: number, most: number }>> = {
-  left: { least: 200, usual: 236, most: 420 },
+  left: { least: 220, usual: 236, most: 420 },
   right: { least: 304, usual: 336, most: 560 },
 }
 /** What is left between them at least. */
@@ -30,10 +30,12 @@ export function keptWidths(kept: string | null): Widths {
 /**
  * The widths once the edge of the panel at `side` has gone `by` to the right; `columns`: the left one, the middle and
  * the right one as they were shown. The other panel stays as it is shown, or it would take the room that is given up.
+ * With no room to go there, both are kept as they were.
  */
 export function dragged(side: Side, widths: Widths, [left, middle, right]: readonly [number, number, number], by: number): Widths {
   const shown = { left, right }
   const other = side === 'left' ? 'right' : 'left'
   const width = within(side, Math.min(shown[side] + Math.max(0, middle - MIDDLE), shown[side] + (side === 'left' ? by : -by)))
+  if (width === Math.round(shown[side])) return widths
   return { ...widths, [side]: width, [other]: shown[other] > 0 ? Math.min(widths[other], Math.round(shown[other])) : widths[other] }
 }
