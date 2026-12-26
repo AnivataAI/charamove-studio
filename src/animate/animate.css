@@ -1,5 +1,7 @@
 /* The animation workspace; what it shares with the figure's is in ../studio.css. */
 .studio.animating { grid-template-rows: 52px minmax(0, 1fr) auto; }
+/* What is set at the right takes the window's whole height; the timeline ends beside it, and takes its place when it is folded. */
+.studio.animating > .panel { grid-row: 2 / -1; }
 /* What it is exported as. */
 .export-film { display: flex; flex-direction: column; gap: 16px; }
 .export-film .field > .title .link { color: var(--ink); }
@@ -168,7 +170,7 @@
 .words.table { min-height: 240px; font-family: ui-monospace, Menlo, Consolas, monospace; white-space: pre; tab-size: 16; }
 
 /* The timeline */
-.timeline { grid-column: 1 / -1; z-index: 2; display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-top: 1px solid var(--line); }
+.timeline { grid-area: 3 / 1 / auto / 3; z-index: 2; display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-top: 1px solid var(--line); }
 .timeline { position: relative; }
 .timeline .grip { position: absolute; z-index: 4; top: -4px; left: 0; right: 0; height: 8px; cursor: ns-resize; touch-action: none; outline: none; }
 .timeline .grip:is(:hover, :active, :focus-visible)::before { content: ""; position: absolute; top: 3px; left: 0; right: 0; height: 2px; background: var(--signal); }
