@@ -401,9 +401,9 @@ export class AgentFigure {
     if (there) return there.arms
     // Each is a figure of its own on the graphics card.
     if (stages.size === MOST_STAGES) throw new Refused(at, `pieces are put on her hands in ${MOST_STAGES} gestures at most in one call`)
-    // Where nothing of her arms was changed, they are those of the package she is changed on.
-    const { arms, reaches, joints, anchors } = out.draft
-    const { manifest, url } = await ([arms, reaches, joints, anchors].some(some => some && Object.keys(some).length > 0) ? this.drafted() : loaded(this.host, out.base))
+    // Where nothing of her arms was changed since she was saved, they are those she was saved with.
+    const armsOf = ({ arms, reaches, joints, anchors }: Draft) => JSON.stringify([arms, reaches, joints, anchors].map(some => some ?? {}))
+    const { manifest, url } = await (armsOf(out.draft) === armsOf(out.saved) ? loaded(this.host, out.version) : this.drafted())
     const stage = await armsHeld(manifest, url, held).finally(() => URL.revokeObjectURL(url))
     stages.set(key, stage)
     return stage.arms
