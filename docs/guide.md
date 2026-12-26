@@ -24,7 +24,7 @@ A figure is made of **pieces**, such as a necklace or a blouse. Each piece is dr
 
 ### Open and manage
 
-Choose **Open › Open a figure package…**, or drop the package folder on the window. The package is copied into the app's library, and the original stays as it was.
+Choose **Open › Open a figure package…**, or drop the package folder on the window. A figure package is a figure in the **Charamove** format: a folder with `manifest.json` and `atlas.png`. The package is copied into the app's library, and the original stays as it was.
 
 The ⋯ beside a figure renames, hides or deletes it. Hidden figures are restored from the end of the list. Deleting is permanent and asks first; versions that a film or another figure still needs are kept.
 
@@ -90,7 +90,7 @@ With a gesture held, drag the point on the hand to correct where it goes. This n
 
 ### Export a figure
 
-- A **figure package**, for any app that uses Charamove Player.
+- A **figure package** in the Charamove format, for any app that uses Charamove Player.
 - A **game engine bundle**, as a folder or ZIP, with PNG sequences if wanted. The player's Godot extension (`player/engines/godot`) draws the figure live from it.
 - A **picture**: one transparent PNG in the pose and light on screen.
 
