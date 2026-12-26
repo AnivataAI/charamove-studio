@@ -1,90 +1,128 @@
-# Charamove Studio
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="src/brand/charamove-studio-badge-flat-on-dark.svg">
+    <img src="src/brand/charamove-studio-badge-flat.svg" alt="Charamove Studio" width="420">
+  </picture>
+</p>
 
-A desktop app for editing Myriad figures on your own computer, and for making short films with them. You open a figure package, change its pieces, and save it as a new package any Myriad player can draw; or you give her a voice and words, have her move and her mouth follow, and export an MP4; or you take one of her ready actions, change it, and export it as frames for a game; or you put in a folder of voices, and each becomes a line of dialogue.
+<p align="center">
+  A desktop app for editing 2.5D characters and making videos and game assets with them.
+</p>
 
-Private. It depends on two public parts of the player repository, both MIT:
+<p align="center">
+  English · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ja.md">日本語</a>
+</p>
 
-- the player (`player/`, a submodule pinned to a commit), built from source, for drawing and previewing;
-- the edit program `myriad-figure-edit`, a git dependency pinned to the same commit, for saving.
+<p align="center">
+  <img src="docs/images/demo.webp" alt="A video made with the app: a character talks, turns her head and laughs" width="640">
+</p>
 
-## What it does with a figure
+Charamove Studio works with **figures**: flat drawings split into layers, which can turn their head, blink and speak, and whose hair and clothes swing as they move. You can change what a figure wears, correct how it moves, and put it in a video or a game. The work is done on your own computer and needs no account. Only services you choose to connect use the network.
 
-- **Open** a package folder (`manifest.json` + `atlas.png`), for example one exported from the site, with *Open* › *Open a figure package…* or by dropping the folder on the window. It is kept in the app's library, which is the list on the left. A package that was already edited somewhere else (it carries `editBase`) can be edited here only when the package it was made from has been opened here too; otherwise it can be looked at and exported.
-- **Rename** a figure on this computer or **hide** it, with the ⋯ beside it. Nothing of it is removed: it is put back, with its versions and any changes not saved, from the end of the list or by opening its package again. **Delete** removes it from this computer for good, once asked; versions a film or another figure still needs are kept. An AI cannot delete.
-- A right click offers what can be done there: on a figure, a version, a piece (in the list or on her), a joint, a film, the timeline and its segments, and the picture.
-- Four tools, at the head of the panel on the right (keys 1–4):
-  - **Edit** its pieces: choose one in the list or on the figure, take it off, change its colour (hue, vividness, lightness, and a tint, which gives white, grey and black pieces one), put it in front of or behind another, or say how it moves on its own (still, with the body, sways, hangs and swings, flutters): how soft and how heavy it is, and where it hangs from, a point to drag on the figure. Taking off and colour show at once; the rest in a trial. A garment's sleeves are part of her arms' pictures: they are found by themselves (on a package split into pieces) and change colour with it.
-  - **Split**: paint over something the import left inside another layer (a brooch in the blouse, a clip in the fringe); the layer it is taken from is guessed from what is painted on top, and it becomes a piece of its own (named, worn on a place) or part of a piece the figure has. One of its own is changed like any other piece from then on: recoloured, taken off, moved in front, given a motion. Where it is taken off, nothing is drawn under it: that is filled in by redrawing the layer below.
-  - **Add** a piece from another figure in the library, with the bones it swings by there, or from a picture (PNG, JPEG, WebP; cut to what is drawn; a picture can also be dropped on the window). Give it a name and a kind, say what it is worn on, move it (drag, or the arrow keys), stack it, give it a motion, and make it larger, smaller, turned or mirrored (its picture is drawn again from the one it came as). On a hand held up, it is put where it is seen: choose that hand under *Worn on* and drag it into place (gestures with a modelled arm; the hand is held still meanwhile). It goes with that arm from then on. Pictures are kept by their hash under `images/`.
-  - **Bones**: the skeleton found on the portrait drawn over the figure; drag a joint that is off to where it belongs, or place one that was not found. Those missing are put all at once at a press: a whole skeleton, or down to the elbows on a half figure. The bones a piece bends by are put, moved, made longer and branched the same way, and so are the strands her hair swings by, the points her head, body, eyes and mouth move about, the joints of her raised arms, and how each part of her head lies at a full turn. All of it is seen at once, and saved.
-- **Rename** a piece by writing over its name, when the package lists its pieces.
-- **Redraw** a piece: save the picture of one of its layers, change it in a drawing app and put it back; one of another size is first moved and scaled into the layer's box. A picture of all of her at that place is saved beside it to draw by. It goes with the layer as it was when put back: once a piece is split off that layer or taken off it, or the figure is made again and drawn otherwise, it has to be saved and redrawn again, and this is said. Her hair is redrawn the same way, which is also how its colour is changed. All the layers of a piece can be saved and put back together: each file is known by its name.
-- **Look her over** with the bar under the figure: the head turned any way, gestures (when she was drawn with them), faces and mouths, the light on her (as the site lights her, or the player's presets), wind, a shake, or all of them in turn. Nothing of it is saved; a picture is exported as she is held and lit.
-- **See an arm's bones**: choose a hand, and they are drawn over it, hanging (as far as the package says where its joints are) or held up (gestures with a modelled arm).
-- **Place a raised hand**: with a gesture held, drag the point on her hand to where it should be, or choose the hand and set its elbow and how near it is beside it; each hand and gesture by itself (gestures with a modelled arm).
-- **Check**: how near the package is to what the format allows, which pieces take the most of its atlas, and what will be in the way (pieces in a layer with skin, places never drawn, steps a save or preview could not do since the app was opened).
-- **Undo and redo** every change (⌘Z, ⇧⌘Z), across saving and choosing another version; *Discard* can be undone too. Changes not saved are kept when the app is closed and picked up the next time.
-- **Preview**: the edit program makes what saving would make, shown but not kept (⌘T, and again to go back).
-- **Save**: the whole list of changes (the edit record, see the player's `docs/edit-record.md`) is applied to the package as it was opened, and the result becomes a new version. Every version is kept.
-- **History**, beside the bar under the figure: every version, newest first, with when it was made and what it changed against the one before (of a site's figure, for those versions that are here), and the changes not saved yet. Any of them can be used again, or two of them *compared*: both pictures side by side as she is held on the stage, framed where they are not alike, and a list of all that is otherwise, piece by piece, with what each version has there. A line of it pressed looks nearer at that piece in both. Versions of a site's figure are fetched to be compared; she goes on wearing the one she wears. Two that were made on different packages are compared by their pictures alone.
-- **Export** the version shown as a package folder, for a game engine (a folder or a ZIP, with sequence frames if wanted: which clips, how large and how many a second), or as one see-through PNG of her as she is held on the stage. With changes not saved, it says so and offers to save first.
-- **Redraw by words**: with an image service connected in Settings (Google, OpenAI or OpenRouter, with a key of the user's own, which is kept in the system's key store and goes to that service alone), a layer is drawn anew as asked: the layer and a picture of her at that place, both as they look with every change made so far, are sent, and what comes back is put in the layer's place at its own size, to be undone like any change. It costs what the service asks. Without one, a layer is still taken out as a PNG, drawn over in another program and put back.
-- **Convert a LivLiv character** (a `.livliv` file, or one kept for films) into a figure like any other: *Convert character from another platform…* under *Open*, or drop the file here. Turns, blinks, mouths and a laugh keep its own drawings; its other faces are only like them or not there, its clothes are one layer with the skin (a part of them is split off before it is recoloured or taken off), and nothing swings by itself: what it has not is listed when it is done. Its author, its licence and the mark it asks for stay in the package (`madeFrom` in the playback, `src/livliv/made.ts`): the mark goes on films, pictures and frames, and the terms are shown again before an export. The character itself stays as it was.
-- **Connect a site** in Settings (⌘,): on the site, on her page in System Configuration under *Figure Studio*, the owner makes a connection code; pasted here, her figures there (the bust she wears, every full-body set) are listed on the left and opened like any other. *Save to site* sends the changes, not a package; the site makes the package with its own edit program and it is in use there at once. Its versions are the site's. A figure changed on the site since the draft was made is not saved over unasked: it is shown as it is now, with the changes still on it and that said. Changes the site's version does not take yet are named before anything is sent. A code edits her figure and nothing else, and is removed on the site or by disconnecting here; when the site cannot be told, that is said.
-- Every key is listed in a sheet (⌘/). In Chinese, Japanese and English, light and dark: as the system has it, or as chosen in Settings.
+> **Pre-release (0.1.0).** You need an existing figure to use the app, and none is included yet; see [Get a figure](#get-a-figure). Project files and behaviour may still change.
 
-## What it does with a film
+## What you can do
 
-The switch at the top left goes between *Figure* and *Animation*.
+**Edit a figure**
 
-- **Put in** a figure (a version stays the one the film was made with; one of a connected site's is copied to this computer), a voice, its words (typed, or from a text file, an LRC or an SRT), a backing and what stands behind her: a picture or a video. They are copied into the app's folder. A video (MP4, MOV, M4V, WebM or MKV, as far as the system can decode it) fills the frame, begins again when it is over, and has no sound; every frame of the export has the video's own frame of that moment.
-- **First draft**: moves of her head, body, face, eyes and hands by the voice's phrases and loudness, and the mouth by the words. Japanese is read by a dictionary, Chinese by pinyin, English by a pronouncing dictionary; a reading that is wrong is corrected beside the words. Without words the mouth goes by the sound alone. No model is used and nothing is downloaded.
-- **On the beat**: a backing put in is listened to: its beats, how many are in a bar, and where it is quiet or loudest. The draft then goes by them: she sways and nods on the beat, a little where it is quiet and farther where it is loud, less in a near shot, and a hand goes up and a shot changes where a bar begins, when one is near. Music alone gives a draft too, with her mouth still. The beats are marked on the timeline, segments catch on them, and they can be clicked while it plays (not in the export). Heard wrong, one press puts them right (another beat first, half a beat over, twice or half as fast, three or four in a bar), and what was drafted follows. Speech, or music that does not keep time, is said not to be clear, and she goes by the voice alone. No model is used.
-- **Performance**: a video of someone's face (ten minutes at most) is read once, and what the head, eyes, brows and mouth do in it becomes a segment she does, with blinks where they were. How the face mostly is counts as at rest, so it does not matter how the camera was held. The segment is moved, cut, split, made more or less, and a move put over it by hand takes its place for as long as it lasts, in what that move is of. With a voice there, its mouth shapes move the mouth unless the performance's own are asked for. Read with MediaPipe on this computer; the video is neither kept nor sent, and what was read is in the film, so an export is always the same. Her body is not read, and there is no live camera.
-- **Timeline**: only segments, no keyframes. Drag one to another time or by its ends, split it, delete it; on the right are what it is, how far it goes and how it comes and goes, by one of three eases or a curve whose two points are dragged. What was changed by hand is kept when the draft is made again.
-- **Captions** are made of the words with the draft: each line when it is heard, or at the time an LRC or SRT gives it; a line of another language at the same time goes under it, smaller. What each says and when is changed on the timeline. One font, size, colour, edge and place is for all of them, and they are dragged on the picture. A long line goes on even rows, and never within a word. Taken out, they do not come back by themselves.
-- **Shots** are made with the draft too: the whole, from the waist, from the chest or her face, found by where her face is, changing where a phrase begins. Each can be nearer or farther, by scrolling on the picture too, aimed by dragging it, moved slowly, and cut to or passed into. Captions stay where they are. Every shot has her drawn as large as it needs, up to her own size; where she is enlarged beyond that a good deal, the panel says that it is soft. Taken out, they do not come back by themselves.
-- **Several characters**: up to six figures or characters in one film, added under *Source*. Each has their own place, moves, mouth and, when wanted, voice and words; without one they go by the first's. The timeline shows what the chosen one does; a click on their name, or on them in the picture, chooses another, and a move can be given over to another. A bar on the timeline says when each is on screen; without a change to it they are there all along. How they come and go is chosen on the right: at once, fading, from beyond an edge of the picture, or growing where they stand; their head turns the way they go, and body and hair follow. Each time may have a place of its own: choose its bar and drag them in the picture, or set it on the right; a shot of them stays aimed at where they stand as it begins. Who stands in front is set under *Picture*, and a shot says whom it is of. An action has one figure.
-- **Code scenes**: a part of the picture can be drawn by a piece of code, behind the characters or before them (overlays, transitions). It has the whole 2D canvas and WebGL2, and is told of the time, the beats, how loud the music is and at which pitch, what is sung to the letter, where the characters and their faces are, and what the shot sees; what it says can be set has its control on the right. Nine are ready under *Source*; others are written by an AI, or by hand on the right. A moment is the same picture each time, so an export is what the preview showed. A film may come from anyone: the code runs in a room of its own that reaches no network, no file, no key and nothing of the studio's, and one that does not come to an end is stopped. A film with one that cannot be drawn is not exported.
-- **Export** an MP4 (H.264 and AAC; wide, tall or square). Its name, size (720p to 4K), frames a second, quality and whether it has its sound are asked for first; the film itself stays as it is. What is exported is computed frame by frame from the same steps as what is looked at.
-- **Actions for a game**: under *Actions*, thirty ready ones (idle and talking loops, mouth shapes, faces, looks) open to be seen, and are kept once changed. She is alone on nothing. A loop is whole breaths of hers, what goes over its end goes on at its beginning, and its last frame leads to its first; one that does not loop begins at rest and stays as it ends. Exported, it is a folder: 8-bit RGBA PNGs and an `index.json`, as `player/docs/engine-export.md` has them. Or it is written as a **sprite sheet**, alone or with others of hers at one size and place: for each action one PNG of 4096 a side at most, with every frame in a cell of a grid, and a JSON with where they are (Aseprite's fields); and `sprite-frames.tres`, all of them for Godot's AnimatedSprite2D. What does not go on one picture is made smaller, never cut in two. Frames are called `0`, `1`… on every sheet: play them by the sheet's `animations`, not by those names.
-- **Dialogue for a game**: under *Dialogue*, a folder of voices (or some files) is put in, each file a line called as it is. What is said comes from a `.txt` of the same name beside a voice, from a table pasted out of a spreadsheet (names and lines, in whichever columns: the one headed *text*, *台词*, *セリフ* or the like, else the one that reads as speech), or is typed. Each line is listened to and drafted by itself: her mouth goes by what is said, she moves as she speaks, and what is done to one line changes no other. A voice recorded again takes the place of the one of its name: its mouth is fitted anew, moves put there by hand stay unless they begin after its new end, and what is said is taken from its `.txt` only when that has changed. Exported, it is `lines.json` (what each line is called, its sound, words and length) and `cues/<line>.json`, when the mouth has which shape: Rhubarb Lip Sync's JSON, `A` to `F` and `X`, with the studio's own `shape` and how far it is open (`amount`) beside. With them go either eight pictures of her, one for each shape, for a game that changes the mouth by the cues; or each line as a sprite sheet, or as frames, with all she does. In the preview her breath goes on from line to line; as exported each line begins at rest, and one shorter than a breath (3.4 s) has none.
-- **AI access**: an AI's program the user has (Claude, Codex, Cursor) starts this app with `--mcp` and is given twenty-two tools: it reads the film, looks at frames, has it measured (jumps, a stiff stretch, a mouth that does not go with the voice, a hand cut off, a caption gone too soon or over her face, a shot that is soft or without her hand, a sway or nod off the beat, a loop's ends), changes the timeline, writes scenes in code and is told of a mistake by its line, puts in media, puts its beats right, drafts, begins an action, takes in dialogue, exports, and undoes what it did itself. It changes a figure too, on the same draft the user has open: recolours a piece, takes it off or puts it back, renames it, puts it in front or behind, sets how it moves; adds one from a picture or another figure, and moves, sizes, turns or drops what was added; splits a piece off what it marks; writes a layer out, to be drawn over and put back; moves her joints and points, the bones of a piece, the strands of her hair, a raised arm's joints, where a raised hand is and how a part lies when her head turns; looks at her as a save would make her, held in several poses, shaken, or with her bones or a grid over her; and saves a version on this computer (one of a site's is saved as a figure here). It renames figures, puts them aside, brings one in from a folder, goes back to a version, compares two, reads how full a package is, and writes one out as a package, an engine's bundle or a picture. Deleting a figure, saving to a site, changing the version a site shows and having a layer redrawn by a paid service it can only ask for: a sheet of the studio's says who asks, and the user presses. What the user changed since it last looked is not changed over. It cannot delete films, nor change the settings. The user copies the instructions to their AI, which connects itself, or pastes one setting into that program; sees when one is connected, and can cut it off.
+- Recolour, remove and reorder clothes and ornaments, and set how each one swings.
+- Split a brooch or a hair clip off the layer it was drawn on, or add a new piece from a picture or another figure.
+- Adjust the skeleton, the swing of the hair, raised arms, and how the head turns.
+- Each save makes a new version. Compare any two, and go back at any time.
 
-Nothing needs an account, and only a connected site or image service needs the network.
+![The figure workspace: a necklace is selected, with its colour, motion and order on the right](docs/images/figure-en.webp)
 
-## How it is built
+**Make a video**
 
-- The window on Windows has no frame of the system's: the page draws its three buttons in the top bar (`src/WindowBar.tsx`, `src-tauri/tauri.windows.conf.json`). `src/Menu.tsx` is the menu a right click opens; it offers only what is there otherwise too.
-- `src/`: the page (React + TypeScript). It reaches the shell only through `StudioHost` (`src/host.ts`), so the same page can sit on another host later, such as the site. `src/edits.ts` is the panel's logic as plain data (rows, draft, record, preview) and `src/differences.ts` what is otherwise between two records, with tests beside them.
-- `src-tauri/`: the shell (Tauri 2, Rust). `library.rs` keeps the packages and figures on disk; `package_id.rs` names packages; `site.rs` is the one place that talks to a site. Its key is in the system's key store, its address in `site.json`; `painter.rs` is the one place that talks to an image service, chosen in `image-service.json`, its key kept likewise; what is fetched of its figures is emptied each time the app starts. `animations.rs` keeps the films, `readings.rs` reads Japanese, `mcp.rs` is the program an AI's program starts (its tools are in `tools.json`) and `bridge.rs` the window's end of it: a socket only this user can open, no port.
-- `src/livliv/`: LivLiv characters. `read.ts` reads and checks a file, `run.ts` moves one through a film in LivLiv's own player; `model.ts`, `picture.ts`, `turns.ts`, `convert.ts` and `figure.ts` make a figure of one, `made.ts` is what such a figure carries of it, and `sign.ts` draws the mark. `src/faces.ts` is what each face sets a figure to.
-- `src/scenes/`: scenes drawn by code. `room.html` is the page they run in (`src-tauri/src/scenes.rs` serves it under `scene:`, with `policy.txt`), `runtime.js` the program in it, with `sense.js` (what a moment is) and `shaders.js` (every loop of a shader ends); `room.ts` is this side of it, `scenes.ts` has each picture ready when it is seen, `guide.md` is what an AI is told of writing one, and `ready/` those that are there. `node tools/scene-check/run.mjs [chrome|webkit]` sees that they reach nothing, are stopped and are the same each time, in either engine.
-- `src/animate/`: the animation workspace. `document.ts` is a film as plain data and `commands.ts` every change to it, whoever makes it; `figureRun.ts` moves her in steps of 1/60 s; `loop.ts` has an action go round, `readyActions.ts` the ready ones, `exportFrames.ts` writes one as frames and `exportSheet.ts` some as sheets (laid out in `sheet.ts`), `lines.ts` is dialogue as plain data, with its cues and tables, `lineWork.ts` what is done to it and `exportMouths.ts` its pictures, and `checking.ts` measures; `recording.ts` is what was read off a face as plain data, `face.worker.ts` reads it (`elsewhere.ts` lets nothing out of there), and `performance.ts` makes the one into the other; `align.ts` finds when each sound of the words is heard; `captions.ts` times the captions, breaks them into rows and draws them; `lettering.ts` has them go as large moving type instead, by JIZURA's engine; `beats.ts` finds the beats of music (in `beats.worker.ts`) and `pulse.ts` is those beats on the film's own time; `backdrops.ts` has a video's frames ready when they are seen and `video.ts` reads and decodes it; `cast.ts` is who is in it, and the film as it is of one of them; `camera.ts` is what a shot sees and `shots.ts` the first draft of them; `agent.ts` does what an AI asks of a film and `agentFigure.ts` of a figure, through `src/figureDesk.ts` (its steps in `figureSteps.ts`, those of her bones in `boneSteps.ts`); `src/figureLog.ts` remembers who changed what of her.
+- Add a voice and its text. The app drafts the lip sync, head and body movement, expressions, camera and captions, and you adjust them on a timeline. Text-based lip sync supports Japanese, Chinese and English.
+- Add music, and the movement follows the beat.
+- Put up to six characters in one scene, over a picture, a video or an animated background written in code.
+- Capture a facial performance from a video. The video stays on your computer.
+- Export MP4 from 720p to 4K.
 
-The first build of the shell downloads the Japanese dictionary it carries.
+![The animation workspace: a video with lip sync, movement, camera and captions on a timeline](docs/images/animation-en.webp)
 
-Parts by others, besides the frameworks: Mediabunny (MPL-2.0), pinyin-pro (MIT), the CMU Pronouncing Dictionary (its own BSD-like licence; packed under ISC), jpreprocess with the NAIST Japanese dictionary (BSD-3-Clause), JIZURA (MIT; its sources as they are, in `vendor/jizura`), MediaPipe with its face landmarker (Apache-2.0; the model in `vendor/mediapipe`), and the Anivata Sans font (OFL 1.1, its licence packed beside it in `public/fonts`). The licences of these and of everything else built in are in `public/licences.txt`, shown under Settings → About; `node tools/licences.mjs` writes it, after any dependency changes. `src/brand/players/` has the studio’s own mark and those of LivLiv and Catchlight, which are their owners’ and only say whose a character is: LivLiv’s as its player draws it, Catchlight’s from its repository.
+**Prepare game assets**
 
-### The old name
+- Export thirty preset actions, or your own, as PNG sequences, or as sprite sheets with a resource file for Godot.
+- Turn a folder of voice files into dialogue, with mouth cues in the JSON format of [Rhubarb Lip Sync](https://github.com/DanielSWolf/rhubarb-lip-sync).
+- Export the figure itself and draw it live in Godot 4 with the extension from Charamove Player, the library that draws figures. Other engines can use the PNG sequences and sprite sheets.
 
-Until December 2026 the studio was called Myriad Figure Studio, and its identifier was `you.myriad.figure-studio`; the system calls an app's folders by it. On a Mac, the first start under the new identifier copies the library, the site's address, the page's storage (drafts not saved) and, when it is first needed, the site's key (`moved.rs`). The old ones stay as they were, and what is done in the old app afterwards does not come along. What an AI's program was given to start the studio names the old app: copy it again under *AI access*, and take the old `figure-studio` entry out.
+**Work with an AI**
 
-### Package names
+- AI programs that support [MCP](https://modelcontextprotocol.io), such as Claude, Codex and Cursor, can read and edit the open figure or video and check the result. To connect one, choose **AI access** in the animation workspace and paste the instructions to your AI. The top bar shows which program is connected.
+- You see every step, and changes to drafts and videos can be undone. Deleting a figure and paid redrawing need your confirmation.
 
-A package is kept under its id: the format's SHA-256 (`docs/format.md` §1.3), taken over the manifest as it appears in the file. The site takes the same hash after reading the manifest into its own typed form, which writes some numbers differently, so **a package folder exported from the site can get a different id here**; one already edited there names a base this app does not know, and can be looked at and exported here, not edited. A figure opened through a connected site has no such trouble: the site gives the manifest as it hashed it, so both sides name it the same.
+The [user guide](docs/guide.md) covers each feature in detail.
 
-## Working on it
+## Get a figure
+
+The app edits figures that already exist. It does not turn a drawing into a figure, and no sample is included yet. It opens:
+
+| Source | Edit | Use in a video |
+| --- | --- | --- |
+| A figure package: a folder with `manifest.json` and `atlas.png` (format: `player/docs/format.md`) | Yes | Yes |
+| A [LivLiv](https://github.com/livliv-dev) character (`.livliv`) | After conversion | Yes |
+| A [Catchlight](https://github.com/hyperlogue/catchlight) character (`.clm`) | No | Yes |
+
+Characters belong to their authors. Check the terms of a character before you publish anything made with it.
+
+## Install
+
+There are no installers to download yet. To build the app you need:
+
+- [Node.js](https://nodejs.org) 24
+- [Rust](https://rustup.rs) through rustup, which picks the version this project uses
+- [Tauri's prerequisites](https://tauri.app/start/prerequisites/) for your system
 
 ```bash
+git clone --recurse-submodules <URL of this repository>
+cd charamove-studio
 npm ci
-npm run tauri dev        # the app
-npm run check            # types and the page's tests
-(cd src-tauri && cargo test)
+npm run tauri build
 ```
 
-`npm run dev` on its own opens the page in a browser, reading the package folders under `STUDIO_DEV_PACKAGES`, read only. It is for looking at the page while working on it; saving needs the app.
+The app and its installer are written to `src-tauri/target/release/bundle/`. The first build compiles all dependencies, which needs several gigabytes of disk space, and downloads a Japanese dictionary.
 
-Installers: the `release` workflow builds them for macOS (Apple silicon, Intel), Windows and Linux. Run it by hand to get them as the run's artifacts; a `v*` tag makes a draft release. They are not signed yet: macOS asks to confirm opening an app from an unidentified developer (right-click → Open), Windows SmartScreen asks once.
+| System | Status |
+| --- | --- |
+| macOS, Apple silicon | Developed and tested here |
+| Windows | Builds and runs; less tested |
+| macOS, Intel; Linux | Set up in the release workflow; not tested |
 
-To move the player forward, check out a new commit in `player/` and set the same commit on `myriad-figure-edit` and `myriad-figure-export` in `src-tauri/Cargo.toml`.
+Builds are not signed. If you pass one on, macOS and Windows warn the person who opens it for the first time.
+
+## Make your first video
+
+1. Under **Figure**, choose **Open** and select a figure package.
+2. Switch to **Animation**. Under **Films**, choose **New**.
+3. Choose the figure in the middle of the window, then add a voice under **Source** on the right. A draft is made at once.
+4. Enter what is said under **Lines or lyrics**, one sentence per line. The mouth and captions follow the text. For different movement, choose **Regenerate**.
+5. Play it, adjust any segment on the timeline, and choose **Export**.
+
+## Privacy
+
+Editing, lip sync, beat detection, face reading and export all run on your computer. The app connects to the network only for services you set up:
+
+- **An image service** (Google, OpenAI or OpenRouter), to redraw a layer from a description. The description, the layer and a picture of the figure are sent to that service. You use your own API key and pay the service directly.
+- **A website that holds your figures**, if you connect one in the settings, to open and save them.
+
+Keys are kept in the system's key store. An AI program you connect receives what it reads from the app, under that program's own terms.
+
+## Develop
+
+```bash
+npm run tauri dev                 # run the app
+npm run check                     # type check and page tests
+(cd src-tauri && cargo test)      # Rust tests
+```
+
+The interface is React and TypeScript, and the desktop side is Tauri 2 and Rust. Drawing and saving use Charamove Player (the `player` submodule), so an edited figure looks the same here and in any other app built on it. See [docs/development.md](docs/development.md) for the code structure and the release steps.
+
+Bug reports and ideas are welcome as issues. For a bug, include your system version, the steps, and a screenshot if possible. Pull requests can be accepted once the licence is chosen.
+
+## Licence
+
+No licence has been chosen yet, so all rights are reserved for now.
+
+The app includes work by others under their own licences, among them [JIZURA](https://github.com/852wa/JIZURA) (MIT), MediaPipe (Apache-2.0), Mediabunny (MPL-2.0) and jpreprocess (BSD-3-Clause). The full list is in [public/licences.txt](public/licences.txt) and in the app under **Settings › About**. The LivLiv and Catchlight names and marks belong to their owners and are used only to show where a character comes from.
