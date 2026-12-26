@@ -70,6 +70,7 @@ function studio(site = false) {
     manage: async (by, label, what) => {
       managed.push(what)
       if (what.do === 'discard') log.as(by, label, () => put(NOTHING))
+      if (what.do === 'import' && what.path === '/half.chara') throw new Error('chara-broken')
       return what.do === 'import' ? { key: 'new', name: 'New', versions: ['n1'] } : what.do === 'convert' ? { key: 'liv', name: 'Liv', versions: ['l1'] } : null
     },
     ask: (by, asked) => new Promise((resolve, reject) => {
@@ -531,6 +532,7 @@ test('a package is brought in from this computer alone, and what is stopped is t
   for (const path of ['\\\\there\\share', '//there/share', 'there', '\\??\\UNC\\there']) assert.equal((await failed('manage_figure', { action: 'bring_in', path, label: 'x' })).code, 'bad_value')
   assert.equal(managed.length, 0)
   assert.equal((await failed('export_figure', { what: 'picture', dir: 'there' })).code, 'bad_value')
+  assert.match((await failed('manage_figure', { action: 'bring_in', path: '/half.chara', label: 'x' })).how, /^This file is damaged/)
   assert.equal((await failed('manage_figure', { action: 'read_site', label: 'x' })).code, 'cannot_do')
   assert.deepEqual((await studio(true).did('manage_figure', { action: 'read_site', label: 'x' })).figures.map(({ key }: { key: string }) => key), ['site:mira'])
   // The one the AI ends, and the one the user ends by cutting it off.
