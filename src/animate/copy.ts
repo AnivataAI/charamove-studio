@@ -39,7 +39,7 @@ const zh = {
     'lean-left': '左倾', 'lean-right': '右倾', forward: '前倾', back: '后仰', rise: '挺身', sink: '下沉', sway: '摇摆',
     smile: '微笑', angry: '生气', sad: '难过', surprised: '惊讶', blush: '脸红', shut: '闭眼', blink: '眨眼', left: '左视', right: '右视',
     wave: '挥手', point: '指向', chest: '抚胸', chin: '托腮', wind: '风',
-    a: 'あ', i: 'い', u: 'う', e: 'え', o: 'お', closed: '闭', narrow: 'し', picture: '图', video: '视频', voice: '人声', backing: '伴奏',
+    a: '啊', i: '衣', u: '乌', e: '诶', o: '哦', closed: '闭', narrow: '丝', picture: '图', video: '视频', voice: '人声', backing: '伴奏',
   } as Record<string, string>,
   gazeUp: '上视', gazeDown: '下视',
   captions: '字幕', captionsHow: '按台词和人声对齐时间', captionsNone: '在「素材」中添加台词或歌词后可自动生成，也可逐句添加。', makeCaptions: '生成字幕', againCaptions: '重新生成', captioned: (n: number) => (n ? `已生成 ${n} 句字幕。` : '未生成字幕：台词与人声不匹配。'), addCaption: '添加字幕', newCaption: '新字幕', noCaptions: '全部移除', captionText: '内容', captionUnder: '译文', captionUnderHow: '小字，位于下方',
