@@ -189,7 +189,7 @@ export function SceneSettings({ bench, film, segment, act, onError }: { bench: B
   }
   const kept = useKept(bench)
   const [keeping, setKeeping] = useState(false)
-  const has = knownParams(scene) !== undefined && kept.some(({ scene }) => isSame(scene, keptOf(film, segment, params)))
+  const has = knownParams(scene) !== null && kept.some(({ scene }) => isSame(scene, keptOf(film, segment, params)))
   const keep = () => {
     setKeeping(true)
     bench.keptScenes.keep(film, segment).catch(onError).finally(() => setKeeping(false))

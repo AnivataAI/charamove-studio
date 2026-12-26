@@ -57,7 +57,9 @@ export function readKept(value: unknown): KeptScene {
 }
 
 /** The scene in a file called `name` that says `text`: its own kind, or the program alone. */
-export function fromFile(text: string, name: string): KeptScene {
+export function fromFile(file: string, name: string): KeptScene {
+  // As some editors begin one.
+  const text = file.replace(/^\uFEFF/, '')
   if (!name.toLowerCase().endsWith(`.${SCENE_FILE}`)) {
     const scene = { name: name.replace(/\.[^.]+$/, '').slice(0, 100), code: text }
     // Any program may end so: a scene has a draw.
@@ -65,6 +67,6 @@ export function fromFile(text: string, name: string): KeptScene {
     return { ...scene, group: groupOf(text) }
   }
   let value: unknown
-  try { value = JSON.parse(text.replace(/^\uFEFF/, '')) } catch { throw new Error('scene-not-one') }
+  try { value = JSON.parse(text) } catch { throw new Error('scene-not-one') }
   return readKept(value)
 }

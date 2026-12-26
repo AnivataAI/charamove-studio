@@ -54,7 +54,7 @@ test('what a file says is taken only as far as it is sound', () => {
 })
 
 test('a program alone is a scene too, by what it works on', () => {
-  assert.deepEqual(fromFile(CUT, 'Night Rain.JS'), { name: 'Night Rain', code: CUT, group: 'cut' })
+  assert.deepEqual(fromFile(`\uFEFF${CUT}`, 'Night Rain.JS'), { name: 'Night Rain', code: CUT, group: 'cut' })
   assert.equal(fromFile(PLAIN, 'a.mjs').group, 'behind')
   assert.throws(() => fromFile('console.log(1)', 'a.js'), /scene-not-one/)
   assert.throws(() => fromFile('{', 'a.charascene'), /scene-not-one/)
