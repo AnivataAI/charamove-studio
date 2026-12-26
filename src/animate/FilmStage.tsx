@@ -181,11 +181,14 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
   useEffect(() => {
     const element = canvas.current!
     /** What this scroll began from, and how near it is by now: all of it is one step, and scrolled back it is as it was. */
-    let going: { key: string, shot: Segment, view: Box, on: { x: number, y: number }, client: { x: number, y: number }, zoom: number, nearest: number } | null = null
+    let going: { key: string, shot: Segment, view: Box, on: { x: number, y: number }, client: { x: number, y: number }, zoom: number, nearest: number, rev: number } | null = null
     let over = 0
+    /** It was undone, or changed by another, while it still rolls on: the rest of it is for nothing. */
+    let undone = false
     const end = () => {
       clearTimeout(over)
       going = null
+      undone = false
     }
     const nearer = ({ clientX, clientY }: { clientX: number, clientY: number }, times: number) => {
       const { chosen, onChoose, onError } = latest.current
@@ -195,12 +198,19 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
       const shot = shotAt(film, bench.time)
       if (chosen?.row === 'camera' && chosen.id !== shot?.id) return bench.seek(seenAt(chosen))
       if (!shot) return end()
+      if (going && going.rev !== state.store!.rev) undone = true
+      if (undone) {
+        going = null
+        clearTimeout(over)
+        over = window.setTimeout(end, SCROLL_OVER)
+        return
+      }
       if (going && going.shot.id !== shot.id) end()
       if (!going || Math.hypot(clientX - going.client.x, clientY - going.client.y) > 3) {
         const rect = element.getBoundingClientRect()
         const on = { x: (clientX - rect.left) / rect.width, y: (clientY - rect.top) / rect.height }
         if (!going) onChoose(shot.id)
-        going = { key: going?.key ?? `scroll ${performance.now()}`, shot, view: viewAt(film, bench.time, run), on, client: { x: clientX, y: clientY }, zoom: film.frame.width / aimOf(film, run, shot).width, nearest: nearestFor(film, run, shot) }
+        going = { key: going?.key ?? `scroll ${performance.now()}`, shot, view: viewAt(film, bench.time, run), on, client: { x: clientX, y: clientY }, zoom: film.frame.width / aimOf(film, run, shot).width, nearest: nearestFor(film, run, shot), rev: state.store!.rev }
       }
       clearTimeout(over)
       over = window.setTimeout(end, SCROLL_OVER)
@@ -209,12 +219,15 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
       going.zoom = zoom
       try {
         bench.perform([{ do: 'change', id: shot.id, set: zoomedOn(film, run, going.shot, zoom, going.on, going.view) }], 'shot', { key: going.key })
+        going.rev = state.store!.rev
       } catch (error) {
         onError(error)
       }
     }
     const wheel = (event: WheelEvent) => {
       event.preventDefault()
+      // Not while it is dragged.
+      if (event.buttons !== 0) return
       const by = event.deltaY * (event.deltaMode === 1 ? 16 : 1)
       if (by !== 0) nearer(event, Math.exp(-Math.max(-60, Math.min(60, by)) * (event.ctrlKey || event.metaKey ? PINCHED : SCROLLED)))
     }
