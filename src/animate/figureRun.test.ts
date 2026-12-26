@@ -98,3 +98,54 @@ test('of the user’s lights the last that began is what counts', () => {
   light(film, back)
   assert.ok(Math.abs(fresh(film, 15).keyStrength - 0.8) < 1e-6)
 })
+
+test('a scene later in the film, told meanwhile, leaves her where she is', () => {
+  for (const mine of [own('mine', 0, 24), own('mine', 0, 6)]) {
+    const [one, two] = [scene('one', { duration: 12 }), scene('two', { start: 12, duration: 12 })]
+    const film = filmOf(one, two, mine)
+    light(film, one)
+    const { player, run } = made()
+    run.setFilm(film)
+    for (let time = 0; time < 10.5; time += 1 / 30) run.go(time, Infinity)
+    let ticks = 0
+    const tick = player.tick.bind(player)
+    player.tick = seconds => { ticks += 1; tick(seconds) }
+    light(film, two, told(0, 1))
+    assert.ok(run.go(10.52, Infinity))
+    assert.ok(ticks < 5, String(ticks))
+    // Nor does one that is told anew, but the same.
+    const again = { ...film, segments: [{ ...one }, two, mine] }
+    light(again, again.segments[0])
+    run.setFilm(again)
+    assert.ok(run.show(10.52) !== null)
+  }
+})
+
+test('what little is left of a light gives its colour to no other', () => {
+  const [one, two] = [scene('one', { duration: 5 }), scene('two', { start: 5 })]
+  const film = filmOf(one, two, own('mine', 4.5, 4))
+  light(film, one)
+  light(film, two, told(0, 1))
+  for (const time of [8.7, 9, 9.3]) {
+    const [red, green] = fresh(film, time).keyColor
+    assert.ok(green > 0.7 && red < 0.3, `${time} ${red} ${green}`)
+  }
+})
+
+test('from one side to the other she is not lit from another at once', () => {
+  const back = scene('back')
+  const film = filmOf(back, own('mine', 5, 3))
+  // It goes all round her in two seconds.
+  light(film, back, litOf(new Float32Array(Array.from({ length: 24 * 60 + 1 }, (_, at) => [1, 0.5, 0.5, 0.2, 0.2, Math.cos(at / 60 * Math.PI), Math.sin(at / 60 * Math.PI), 1, 0, 0, 0, 0, 0]).flat())))
+  const { player, run } = made()
+  run.setFilm(film)
+  let [had, most]: [number[], number] = [[0, 0], 0]
+  for (let time = 7.5; time < 14; time += 1 / 60) {
+    run.go(time, Infinity)
+    const { towardX, towardY, keyStrength } = player.light()
+    const now = [towardX * keyStrength, towardY * keyStrength]
+    if (time > 7.6) most = Math.max(most, Math.hypot(now[0] - had[0], now[1] - had[1]))
+    had = now
+  }
+  assert.ok(most < 0.12, String(most))
+})

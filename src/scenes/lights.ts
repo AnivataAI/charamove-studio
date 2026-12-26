@@ -41,8 +41,8 @@ function over(under: number[] | null, above: number[] | null, much: number): num
   return a.map((value, index) => (index < WAY - 1 ? (under ? value : 0) * (1 - much) + (above ? b[index] : 0) * much : value + (b[index] - value) * much))
 }
 
-/** So much of a light before her has all its say; with less, what is under it is seen through it. */
-const PLAIN = 0.2
+/** So much of a light before her has all its say; with less, what is under it is seen through it: one that dies away does not leave her dark. */
+const PLAIN = 0.5
 
 /** How the scenes of `film` light her at `time`; null where none does. */
 export function lightAt(film: Pick<Film, 'scenes' | 'segments'>, time: number): FigureLight | null {
@@ -62,26 +62,47 @@ export function lightAt(film: Pick<Film, 'scenes' | 'segments'>, time: number): 
   return light && made(light)
 }
 
-const numbers = new WeakMap<Lit, number>()
-let last = 0
-const numberOf = (lit: Lit) => {
-  if (!numbers.has(lit)) numbers.set(lit, last += 1)
-  return numbers.get(lit)!
+const marks = new WeakMap<Lit, string>()
+/** The same for all that tell the same. */
+function markOf(lit: Lit): string {
+  const had = marks.get(lit)
+  if (had) return had
+  let [one, other] = [0x811c9dc5, 0]
+  for (const bits of new Uint32Array(lit.told.buffer, lit.told.byteOffset, lit.told.length)) {
+    one = Math.imul(one ^ bits, 0x01000193)
+    other = Math.imul(other ^ (bits >>> 7) ^ one, 0x5bd1e995) + 1 | 0
+  }
+  const mark = `${lit.told.length}.${one >>> 0}.${other >>> 0}`
+  marks.set(lit, mark)
+  return mark
 }
-const known = new WeakMap<object, { turns: number, by: string }>()
 
-/** What the scenes' light in `film` goes by, over all of it: the same as long as no moment of it is another. */
-export function litBy(film: Pick<Film, 'scenes' | 'segments'>): string {
-  if (!lights.any) return ''
+/** All that lights her in a film, or hides what does: what it goes by, and from when to when it is on. */
+export type Lighting = ReadonlyMap<string, { from: number, to: number, lit: boolean }>
+const known = new WeakMap<object, { turns: number, all: Lighting }>()
+
+export function lightingOf(film: Pick<Film, 'scenes' | 'segments'>): Lighting {
   const had = known.get(film)
-  if (had?.turns === lights.turns) return had.by
-  const all = film.segments.flatMap(segment => {
-    const lit = segment.row === 'backdrop' || segment.row === 'front' ? lights.of(film, segment) : undefined
-    return lit || segment.row === 'backdrop' ? [{ segment, lit }] : []
-  })
-  const by = all.some(({ lit }) => lit) ? JSON.stringify(all.map(({ segment: { id, row, start, duration, fadeIn, fadeOut }, lit }) => [id, row, start, duration, fadeIn, fadeOut, lit ? numberOf(lit) : 0])) : ''
-  known.set(film, { turns: lights.turns, by })
-  return by
+  if (had?.turns === lights.turns) return had.all
+  const all = new Map<string, { from: number, to: number, lit: boolean }>()
+  const begun = new Map<string, number>()
+  for (const segment of film.segments) {
+    if (segment.row !== 'backdrop' && segment.row !== 'front') continue
+    const lit = lights.of(film, segment)
+    // Of two that begin at once, the later in the film is on top.
+    const place = `${segment.row} ${segment.start}`
+    const nth = begun.get(place) ?? 0
+    begun.set(place, nth + 1)
+    if (lit || segment.row === 'backdrop') all.set(JSON.stringify([place, nth, segment.duration, segment.fadeIn, segment.fadeOut, lit && markOf(lit)]), { from: segment.start, to: endOf(segment), lit: !!lit })
+  }
+  known.set(film, { turns: lights.turns, all })
+  return all
+}
+
+/** When the scenes light her otherwise in one than in the other; nowhere, where none lights her in either. */
+export function litApart(one: Lighting, other: Lighting): { from: number, to: number }[] {
+  if (one === other || ![...one.values(), ...other.values()].some(({ lit }) => lit)) return []
+  return [...[...one].filter(([by]) => !other.has(by)), ...[...other].filter(([by]) => !one.has(by))].map(([, when]) => when)
 }
 
 const colour = ([r, g, b]: number[]) => [r, g, b] as const
@@ -103,20 +124,28 @@ function made(light: number[]): FigureLight | null {
   }
 }
 
-/** A colour of a light, and what there has to be some of for it to be seen. */
-const SEEN = { keyColor: ['keyStrength'], keyShadowColor: ['keyShadow'], castHairColor: ['castHair'], rimColor: ['rimStrength'], glowColor: ['glowStrength'], gradeColor: ['gradeAmount'], atmosphereColor: ['bokeh', 'dust'], atmosphereAccent: ['bokeh', 'dust'] } as const
-const OF_ALL = ['keyStrength', 'keyShadow', 'castStrength', 'castHair', 'rimStrength', 'glowStrength', 'gradeAmount', 'bokeh', 'dust'] as const
+/** What there is of each colour of a light. */
+const MUCH: Partial<Record<keyof ResolvedFigureLight, readonly (keyof ResolvedFigureLight)[]>> = { keyColor: ['keyStrength'], keyShadowColor: ['keyShadow'], castHairColor: ['castHair'], rimColor: ['rimStrength'], glowColor: ['glowStrength'], gradeColor: ['gradeAmount'], atmosphereColor: ['bokeh', 'dust'], atmosphereAccent: ['bokeh', 'dust'] }
+/** What has a side to it. */
+const SIDED = ['keyStrength', 'keyShadow', 'castStrength', 'castHair', 'rimStrength'] as const
 
-/** So much (`share`) of `from` still, on the way to `to`. A colour nothing is seen of is that of the other. */
+/** So much (`share`) of `from` still, on the way to `to`. Each colour, and the side it comes from, by how much there is of it in either. */
 export function between(from: Readonly<ResolvedFigureLight>, to: Readonly<ResolvedFigureLight>, share: number): ResolvedFigureLight {
-  const some = (light: Readonly<ResolvedFigureLight>, names: readonly (keyof ResolvedFigureLight)[]) => names.some(name => (light[name] as number) > 0)
-  const by = (names: readonly (keyof ResolvedFigureLight)[]) => (!some(from, names) ? 0 : !some(to, names) ? 1 : share)
-  const mix = (a: number, b: number, much: number) => b + (a - b) * much
-  const [a, b, turned] = [Math.atan2(from.towardY, from.towardX), Math.atan2(to.towardY, to.towardX), by(OF_ALL)]
-  const angle = b + Math.atan2(Math.sin(a - b), Math.cos(a - b)) * turned
+  const much = (light: Readonly<ResolvedFigureLight>, names: readonly (keyof ResolvedFigureLight)[]) => Math.max(...names.map(name => light[name] as number))
+  /** The share of `from` in what goes by `names`. */
+  const by = (names: readonly (keyof ResolvedFigureLight)[]) => {
+    const [a, b] = [much(from, names) * share, much(to, names) * (1 - share)]
+    return a + b > 0 ? a / (a + b) : share
+  }
+  const mix = (a: number, b: number, part: number) => b + (a - b) * part
   const all = Object.fromEntries(Object.entries(to).map(([name, value]) => {
-    const had = from[name as keyof ResolvedFigureLight]
-    return [name, Array.isArray(value) ? value.map((one, index) => mix((had as number[])[index], one, by(SEEN[name as keyof typeof SEEN]))) : mix(had as number, value as number, share)]
+    const [had, names] = [from[name as keyof ResolvedFigureLight], MUCH[name as keyof ResolvedFigureLight]]
+    return [name, Array.isArray(value) ? value.map((one, index) => mix((had as number[])[index], one, by(names!))) : mix(had as number, value as number, share)]
   })) as unknown as ResolvedFigureLight
-  return { ...all, towardX: Math.cos(angle), towardY: Math.sin(angle), seed: some(from, ['bokeh', 'dust']) ? from.seed : to.seed }
+  const side = by(SIDED)
+  const [x, y] = [mix(from.towardX, to.towardX, side), mix(from.towardY, to.towardY, side)]
+  // As in `made`: from opposite sides, for a moment from none.
+  const sided = Math.min(1, Math.hypot(x, y))
+  for (const name of ['keyStrength', 'keyShadow', 'castStrength', 'castHair'] as const) all[name] *= sided
+  return { ...all, rimWrap: 1 - (1 - all.rimWrap) * sided, ...(sided < 0.001 ? { towardX: 0, towardY: -1 } : { towardX: x / sided, towardY: y / sided }), seed: much(from, ['bokeh', 'dust']) > 0 ? from.seed : to.seed }
 }

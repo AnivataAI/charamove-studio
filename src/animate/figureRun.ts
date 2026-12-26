@@ -14,7 +14,7 @@ import type { Film, Part, Segment } from './document.ts'
 import { FigurePlayer, resolveFigureLight } from '@myriad-you/figure-player'
 import { LEANS } from './camera.ts'
 import { BREATH, endOf } from './document.ts'
-import { between, lightAt, litBy } from '../scenes/lights.ts'
+import { between, lightAt, lightingOf, litApart, type Lighting } from '../scenes/lights.ts'
 import { loops, once } from './loop.ts'
 import { lightAtlasOf, shades } from '../lightAtlas.ts'
 import { lightOf, AT_REST, risesOf, type Rises } from '../looking.ts'
@@ -376,15 +376,27 @@ export class FigureRun implements Run {
   /** The user's light as it was when it ended, while it goes. */
   private left: ResolvedFigureLight | null = null
 
-  /** Where one light passes into another, she is lit as no kept frame has it once the scenes do it otherwise. */
+  /** What the scenes light otherwise by now is seen in how one light passes into another too: she is not kept there as she was. */
   private relight(): void {
-    const by = litBy(this.film!)
-    if (this.byAll === by) return
-    this.byAll = by
-    for (const step of this.kept.keys()) if (this.litBy(step * STEP).by !== 'free') this.kept.delete(step)
-    if (this.at !== null && this.litBy(once(this.film!, this.at * STEP)).by !== 'free') this.at = null
+    const film = this.film!
+    const now = lightingOf(film)
+    const apart = litApart(this.lighting, now)
+    this.lighting = now
+    if (apart.length === 0 || film.action) return
+    const own = film.segments.filter(({ part, kind }) => part === 'light' && kind !== 'wind')
+    const passing = own.flatMap(one => {
+      const ends = endOf(one)
+      return [
+        // Hers comes on over what lit her just before; when it goes, over what lights her since.
+        ...apart.filter(({ from, to }) => from <= one.start && to >= one.start - 2 * STEP).map(() => ({ from: one.start, to: one.start + LIGHT_PASSES })),
+        ...(one.then === 'hold' ? [] : apart.filter(({ to }) => to >= ends).map(({ from }) => ({ from: Math.max(from, ends), to: ends + LIGHT_PASSES }))),
+      ]
+    })
+    const other = (step: number) => passing.some(({ from, to }) => step >= stepOf(from) - 1 && step * STEP <= to)
+    for (const step of this.kept.keys()) if (other(step)) this.kept.delete(step)
+    if (this.at !== null && other(this.at)) this.at = null
   }
-  private byAll = ''
+  private lighting: Lighting = new Map()
 
   /** `seen`: the time she is looked at there, where it is not quite that of a step. */
   private advance(seen?: number): void {

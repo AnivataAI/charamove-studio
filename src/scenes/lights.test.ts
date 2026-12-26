@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { resolveFigureLight } from '@myriad-you/figure-player'
 import type { Film, Segment } from '../animate/document.ts'
-import { between, LIT, lightAt, lights, litBy, litOf, mostOf } from './lights.ts'
+import { between, LIT, lightAt, lightingOf, lights, litApart, litOf, mostOf } from './lights.ts'
 
 const film = (segments: Partial<Segment>[]) => ({ scenes: { a: { name: 'a', code: 'a' }, b: { name: 'b', code: 'b' }, none: { name: 'n', code: 'n' } }, segments: segments.map((each, index) => ({ id: `s${index}`, kind: 'code', row: 'backdrop', scene: 'a', start: 0, duration: 10, ...each })) }) as unknown as Film
 const told = (each: number[]) => litOf(new Float32Array(Array.from({ length: 601 }, () => each).flat()))
@@ -50,24 +50,33 @@ test('a backdrop that comes over another brings its light with it, or none', () 
   assert.equal(lightAt(flash, 8)!.angle, 180)
 })
 
-test('what the light goes by is another when a moment of it may be', () => {
+test('where two films are lit otherwise', () => {
   lights.clear()
   const one = film([{ start: 2, duration: 4 }])
-  assert.equal(litBy(one), '')
+  const apart = (a: typeof one, b: typeof one) => litApart(lightingOf(a), lightingOf(b)).map(({ from, to }) => [from, to])
+  const image = { id: 'p', kind: 'image', row: 'backdrop', start: 3, duration: 1 } as Segment
+  // Nothing lights her in either.
+  assert.deepEqual(apart(one, { ...one, segments: [...one.segments, image] }), [])
+  const before = lightingOf(one)
   lights.put(one.segments[0], one.scenes!.a, red)
-  const by = litBy(one)
-  assert.notEqual(by, '')
-  assert.equal(litBy({ ...one }), by)
-  assert.equal(litBy({ ...one, segments: [] }), '')
-  assert.notEqual(litBy({ ...one, segments: [...one.segments, { id: 'p', kind: 'image', row: 'backdrop', start: 3, duration: 1 } as Segment] }), by)
-  lights.put(one.segments[0], one.scenes!.a, blue)
-  assert.notEqual(litBy(one), by)
+  assert.deepEqual(litApart(before, lightingOf(one)).map(({ from }) => from), [2, 2])
+  assert.deepEqual(apart(one, { ...one }), [])
+  assert.deepEqual(apart(one, { ...one, segments: [] }), [[2, 6]])
+  assert.deepEqual(apart(one, { ...one, segments: [...one.segments, image] }), [[3, 4]])
+  // Told anew, but the same.
+  const again = { ...one, segments: [{ ...one.segments[0] }] }
+  lights.put(again.segments[0], again.scenes!.a, { told: red.told.slice() })
+  assert.deepEqual(apart(one, again), [])
+  lights.put(again.segments[0], again.scenes!.a, blue)
+  assert.equal(apart(one, again).length, 2)
 })
 
 test('from one light to another by shares, and what is not there has no colour', () => {
   const [a, b] = [resolveFigureLight({ angle: 180, key: { strength: 1, color: [1, 0, 0] } }), resolveFigureLight({ angle: 90, key: { strength: 0.5, color: [0, 0, 1] }, rim: { strength: 1, color: [0, 1, 0] } })]
   const half = between(a, b, 0.5)
-  assert.deepEqual([half.keyStrength, half.keyColor, half.rimStrength, half.rimColor], [0.75, [0.5, 0, 0.5], 0.5, [0, 1, 0]])
+  // Twice as much of the one as of the other; a quarter turn apart, there is less of a side to it.
+  const near = (one: number[], other: number[]) => assert.ok(one.every((value, at) => Math.abs(value - other[at]) < 1e-6), `${one} ${other}`)
+  near([half.keyStrength, ...half.keyColor, half.rimStrength, ...half.rimColor], [0.75 * Math.SQRT1_2, 2 / 3, 0, 1 / 3, 0.5, 0, 1, 0])
   assert.ok(Math.abs(half.towardX + Math.SQRT1_2) < 1e-6 && Math.abs(half.towardY + Math.SQRT1_2) < 1e-6)
-  assert.deepEqual({ ...between(a, b, 0), towardX: 0 }, b)
+  near(Object.values(between(a, b, 0)).flat(), Object.values(b).flat())
 })
