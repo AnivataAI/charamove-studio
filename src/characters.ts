@@ -13,7 +13,8 @@ export const MAKERS: Readonly<Record<Kind, { name: string, ending: string }>> = 
   livliv: { name: 'LivLiv', ending: 'livliv' },
   catchlight: { name: 'Catchlight', ending: 'clm' },
 }
-const KINDS = Object.keys(MAKERS) as Kind[]
+/** Every kind there is. */
+export const KINDS = Object.keys(MAKERS) as Kind[]
 
 /** Whose character is in the file at `path`, by how it ends. */
 export const kindOfFile = (path: string): Kind | undefined => KINDS.find(kind => path.toLowerCase().endsWith(`.${MAKERS[kind].ending}`))

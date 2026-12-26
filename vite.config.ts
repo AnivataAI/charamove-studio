@@ -1,4 +1,4 @@
-import { createReadStream, existsSync, readdirSync } from 'node:fs'
+import { createReadStream, existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import react from '@vitejs/plugin-react'
@@ -7,6 +7,9 @@ import { defineConfig, type Plugin } from 'vite'
 // The player is built from its source (the `player` submodule, pinned to a commit): the studio
 // previews with the very code it edits for, ahead of any release of it.
 const player = (entry: string) => fileURLToPath(new URL(`./player/src/${entry}.ts`, import.meta.url))
+
+/** Which version of a player is built in, as its own package says. */
+const versionIn = (folder: string): string => JSON.parse(readFileSync(new URL(`./${folder}/package.json`, import.meta.url), 'utf8')).version
 
 /** Serves STUDIO_DEV_PACKAGES (and its `images/<hash>.png`) to the page's dev host (src/devHost.ts) under `npm run dev`. */
 function devPackages(): Plugin {
@@ -42,6 +45,9 @@ function devPackages(): Plugin {
 export default defineConfig({
   plugins: [react(), devPackages()],
   clearScreen: false,
+  define: {
+    PLAYER_VERSIONS: JSON.stringify({ ours: versionIn('player'), livliv: versionIn('node_modules/@livliv-dev/player'), catchlight: versionIn('node_modules/@catchlight/player') }),
+  },
   resolve: {
     alias: [
       { find: /^@myriad-you\/figure-player\/workbench$/, replacement: player('workbench') },

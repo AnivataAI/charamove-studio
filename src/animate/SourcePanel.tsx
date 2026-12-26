@@ -14,8 +14,9 @@ import { Button, Field, IconButton, Link, Segments } from '../controls'
 import { copy } from '../copy'
 import { current } from '../host'
 import { Icon } from '../Icon'
-import { MAKERS } from '../characters'
+import { KINDS, MAKERS } from '../characters'
 import { characterKey } from '../livliv/about'
+import { PlayerMark } from '../PlayerMark'
 import { portraitOf } from '../portraits'
 import { nameOf } from '../site'
 import { callOf, everyone, filmOf, idOf, otherOf, wholeFilm } from './cast'
@@ -33,38 +34,55 @@ const figuresOf = ({ figures, site }: Known) => [...(site.state === 'there' ? si
 /** What can be done with others' characters: put one in, open the file of another, take one off this computer. */
 export interface Characters { all: readonly Character[], /** `add`: beside those who are in it. */ onCharacter: (character: Character, add?: boolean) => void, onOpen: (add?: boolean) => void, onRemove: (character: Character) => void }
 
-/** The figures there are to choose from; `characters` too, where one can be used. */
+/** The figures there are to choose from; `characters` too, where one can be used. By whose player draws them, ours first. */
 export function Figures({ known, characters, chosen, disabled, onFigure }: { known: Known, characters: Characters | null, chosen: string | undefined, disabled: boolean, onFigure: (figure: Figure) => void }) {
   const all = figuresOf(known)
   return (
     <>
     {all.length === 0 && !characters?.all.length && <p className="hint">{words.noFigures}</p>}
-    <ul className="choices">
-      {all.map(figure => {
-        const picture = portraitOf(current(figure))
-        return (
-          <li key={figure.key}>
-            <button type="button" className="row" aria-pressed={figure.key === chosen} disabled={disabled} onClick={() => onFigure(figure)}>
-              <span className="portrait" style={picture ? { backgroundImage: `url(${picture})` } : undefined} aria-hidden>{!picture && <Icon name="body" />}</span>
-              <span className="name">{nameOf(figure)}{figure.site && <small>{words.siteOf}</small>}</span>
-            </button>
-          </li>
+    <div className="by-player">
+      {all.length > 0 && (
+        <section>
+          <h3><PlayerMark of="ours" /></h3>
+          <ul className="choices" aria-label="Charamove">
+            {all.map(figure => {
+              const picture = portraitOf(current(figure))
+              return (
+                <li key={figure.key}>
+                  <button type="button" className="row" aria-pressed={figure.key === chosen} disabled={disabled} onClick={() => onFigure(figure)}>
+                    <span className="portrait" style={picture ? { backgroundImage: `url(${picture})` } : undefined} aria-hidden>{!picture && <Icon name="body" />}</span>
+                    <span className="name">{nameOf(figure)}{figure.site && <small>{words.siteOf}</small>}</span>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        </section>
+      )}
+      {characters && KINDS.map((kind) => {
+        const theirs = characters.all.filter(character => (character.kind ?? 'livliv') === kind)
+        return theirs.length > 0 && (
+          <section key={kind}>
+            <h3><PlayerMark of={kind} /></h3>
+            <ul className="choices" aria-label={MAKERS[kind].name}>
+              {theirs.map(character => {
+                const { hash, about: { name }, portrait } = character
+                const key = characterKey(character)
+                return (
+                  <li key={hash} className="with-remove">
+                    <button type="button" className="row" aria-pressed={key === chosen} disabled={disabled} onClick={() => characters.onCharacter(character)}>
+                      <span className="portrait" style={portrait ? { backgroundImage: `url(${portrait})` } : undefined} aria-hidden>{!portrait && <Icon name="body" />}</span>
+                      <span className="name">{name}</span>
+                    </button>
+                    {key !== chosen && <IconButton icon="close" name={words.removeCharacter(name)} disabled={disabled} onClick={() => characters.onRemove(character)} />}
+                  </li>
+                )
+              })}
+            </ul>
+          </section>
         )
       })}
-      {characters?.all.map(character => {
-        const { hash, kind, about: { name }, portrait } = character
-        const key = characterKey(character)
-        return (
-          <li key={hash} className="with-remove">
-            <button type="button" className="row" aria-pressed={key === chosen} disabled={disabled} onClick={() => characters.onCharacter(character)}>
-              <span className="portrait" style={portrait ? { backgroundImage: `url(${portrait})` } : undefined} aria-hidden>{!portrait && <Icon name="body" />}</span>
-              <span className="name">{name}<small>{MAKERS[kind ?? 'livliv'].name}</small></span>
-            </button>
-            {key !== chosen && <IconButton icon="close" name={words.removeCharacter(name)} disabled={disabled} onClick={() => characters.onRemove(character)} />}
-          </li>
-        )
-      })}
-    </ul>
+    </div>
     {characters && <Button disabled={disabled} onClick={() => characters.onOpen()}>{words.openCharacter}</Button>}
     </>
   )
