@@ -68,6 +68,7 @@ const WAITED = 25_000
 const HELD = 10_000
 const HOW_LINES = 'path is a folder: lines.json tells what there is, by the voice files’ names; cues has for each line when its mouth has which shape (Rhubarb Lip Sync’s JSON, with shape and amount beside).'
 const MOST_SEGMENTS = 300
+const MOST_CHOSEN = 100
 const MOST_LINES = 200
 /** As many letters as text may have. */
 const MOST_WORDS = 200_000
@@ -347,7 +348,7 @@ export class Agent {
         segments: given.map(this.plainIn(film)),
         ...(inRange.length > given.length ? { next_from: inRange[MOST_SEGMENTS].start } : {}),
         mouth: { shapes: mouth.length, ...(mouth.length > 0 ? { spoken: spoken(mouth, from, to) } : {}) },
-        user: { looks_at: this.bench.time, playing, chosen: this.bench.chosen, exporting: exporting !== null },
+        user: { looks_at: this.bench.time, playing, ...chosenOf(this.bench.chosen), exporting: exporting !== null },
         ...remarksTold(ofFilm(film.id), film.frame, ({ at = 0 }) => ({ at: Math.round(at * 1000) / 1000, on_then: film.segments.filter(segment => segment.row !== 'mouth' && segment.row !== 'sound' && at >= segment.start && at < endOf(segment)).slice(0, 12).map(({ id }) => id) })),
         lately: store.recent.slice(-8).map(({ rev, by, label, touched }) => ({ rev: `${store.opening}.${rev}`, by: by.name ?? 'the user', label, touched: touched.slice(0, 8) })),
         ...others,
@@ -1021,6 +1022,9 @@ async function settledWithin(going: Promise<unknown>, within: number): Promise<b
   clearTimeout(timer)
   return settled
 }
+
+/** What the user has chosen: the one, or the first of several and how many they are. */
+const chosenOf = (chosen: string | readonly string[] | null) => (typeof chosen === 'string' || chosen === null || chosen.length <= MOST_CHOSEN ? { chosen } : { chosen: chosen.slice(0, MOST_CHOSEN), chosen_in_all: chosen.length })
 
 /** One of several designs to be looked at beside each other: of the whole film, or of one caption. */
 interface Try { lettering?: object, id?: string, take?: number, layout?: string, strong?: boolean }

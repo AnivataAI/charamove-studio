@@ -191,6 +191,8 @@
 .segment canvas { position: absolute; top: 0; height: 100%; pointer-events: none; }
 .segment.upper { bottom: 50%; }
 .segment.lower { top: 50%; }
+.timeline .rows[data-pulled], .timeline .rows[data-pulled] * { cursor: grabbing; }
+.timeline .net { position: absolute; z-index: 1; border: 1px solid var(--signal); background: color-mix(in srgb, var(--signal) 12%, transparent); pointer-events: none; }
 .playhead { position: absolute; z-index: 1; top: 0; bottom: 0; left: 0; width: 1px; background: var(--signal); pointer-events: none; will-change: transform; }
 .playhead::before { content: ""; position: sticky; display: block; top: 0; width: 9px; height: 9px; margin-left: -4px; border-radius: 2px 2px 5px 5px; background: var(--signal); }
 

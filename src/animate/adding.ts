@@ -1,10 +1,10 @@
 // What a move is when it is put on the timeline and nothing more is said of it: how long and how far.
 
-import type { Asked } from './commands.ts'
+import type { Asked, Step } from './commands.ts'
 import type { Film, Part, Segment } from './document.ts'
 import { CAPTION_FADE } from './captions.ts'
 import { comingOf } from './camera.ts'
-import { endOf, laneOf, SHORTEST } from './document.ts'
+import { BREATH, endOf, inBreaths, laneOf, LONGEST, LONGEST_ACTION, SHORTEST, wrongAction } from './document.ts'
 import { lineAt } from './lines.ts'
 import { ARM_TIME, FADES, peakOf } from './sample.ts'
 
@@ -20,6 +20,9 @@ const OWN: Record<string, Partial<Asked>> = {
   nod: { duration: 0.7, amount: 0.45 },
   shake: { duration: 1.1, amount: 0.4, repeat: 2 },
   sway: { duration: 4, amount: 0.4, repeat: 2 },
+  // All the player gives it is little.
+  rise: { amount: 1 },
+  sink: { amount: 1 },
   blink: { duration: 0.2 },
   shut: { duration: 1.2, amount: 1 },
 }
@@ -44,12 +47,40 @@ export function seenAt(segment: Segment): number {
 /** Whether the two are of one thing, of which the one that begins later is seen. */
 const over = (a: Segment, b: Segment) => laneOf(a) === laneOf(b) || (a.part === 'gesture' && b.part === 'gesture' && (!a.side || !b.side || a.side === 'both' || b.side === 'both'))
 
+/** What is left where one is put at least, seconds: less is no room for it. */
+const ROOM = 0.3
+/** Whether it was put there by someone: what is made by itself may be gone over. */
+const own = ({ source, locked }: Segment) => source !== 'auto' || locked === true
+
+/** What of a film says where one more goes. */
+type Room = Pick<Film, 'segments' | 'seconds' | 'action'> & Partial<Pick<Film, 'frame'>>
+
+/** How long `film` is made for something to end in it at `until`: as long as it is, where what is heard, or a line, says that. */
+export function lengthFor(film: Room, until: number): number {
+  const { action, seconds, segments, frame } = film
+  if (until <= seconds + 0.0005 || action?.lines || segments.some(({ row }) => row === 'sound')) return seconds
+  if (action?.loop) {
+    const long = Math.max(seconds, inBreaths(Math.ceil(until / BREATH - 0.001) * BREATH))
+    // It is whole pictures too, or stays as it is.
+    return frame && wrongAction({ action, seconds: long, frame }) ? seconds : long
+  }
+  return Math.max(seconds, Math.min(action ? LONGEST_ACTION : LONGEST, Math.ceil(until * 10 - 0.001) / 10))
+}
+
+/** The first time from `start` on at which none of `others` that someone put there goes on or begins within `clear`. */
+function afterOwn(others: readonly Segment[], start: number, clear: number): number {
+  let at = start
+  for (const other of others.filter(own).sort((a, b) => a.start - b.start)) if (other.start < at + clear && endOf(other) > at + 0.0005) at = endOf(other)
+  return at
+}
+
 /**
  * Where `asked` begins so that it is at its fullest at `time`, and when it then is: later than `time` where there
  * is no room for it to come before. It does not begin before another of its kind that begins by then, which
- * would hide it. In dialogue it is in the line that `time` belongs to, and ends with it: `duration`.
+ * would hide it; after one that someone put there it begins when that is over, and the film gets longer for it:
+ * `seconds`. In dialogue it is in the line that `time` belongs to, and ends with it: `duration`.
  */
-export function addedAt(film: Pick<Film, 'segments' | 'seconds' | 'action'>, asked: Asked, time: number): { start: number, seen: number, duration: number } {
+export function addedAt(film: Room, asked: Asked, time: number): { start: number, seen: number, duration: number, seconds: number } {
   const line = film.action?.lines && lineAt(film, time)
   const [begins, ends] = line ? [line.start, endOf(line)] : [0, film.seconds]
   const now = Math.max(begins, Math.min(time, ends - SHORTEST))
@@ -58,9 +89,50 @@ export function addedAt(film: Pick<Film, 'segments' | 'seconds' | 'action'>, ask
   // An arm is lowered before the next gesture raises it.
   const clear = asked.part === 'gesture' ? lead + ARM_TIME : lead
   let start = Math.max(begins, now - lead)
-  for (const other of film.segments.filter(other => other.row === 'her' && over(one, other)).sort((a, b) => a.start - b.start)) {
+  const others = film.segments.filter(other => other.row === 'her' && over(one, other)).sort((a, b) => a.start - b.start)
+  let after = afterOwn(others, start, clear)
+  if (after > start) {
+    // Nor before one made by itself that begins right after, and would hide it.
+    for (let was = NaN; was !== after;) {
+      was = after
+      for (const other of others) if (!own(other) && other.start > after && other.start < after + clear) after = other.start
+      after = afterOwn(others, after, clear)
+    }
+  }
+  const seconds = after > start ? lengthFor(film, after + asked.duration) : film.seconds
+  if (after > start && after + ROOM <= (line ? ends : seconds)) return { start: after, seen: Math.min(line ? ends : seconds, after + lead), duration: line ? Math.min(asked.duration, ends - after) : asked.duration, seconds }
+  for (const other of others) {
     if (other.start <= now || other.start < start + clear) start = Math.max(start, other.start)
   }
-  const duration = line ? Math.min(asked.duration, Math.max(0.3, ends - start)) : asked.duration
-  return { start, seen: Math.min(ends, start + lead), duration }
+  const duration = line ? Math.min(asked.duration, Math.max(ROOM, ends - start)) : asked.duration
+  return { start, seen: Math.min(ends, start + lead), duration, seconds: film.seconds }
+}
+
+/**
+ * What `action`, one of the user's own, is in `film` from `time` on, or once what someone put there is over; and how
+ * long the film then is. Once through, and nothing is held when it is over. What her mouth does there already stays;
+ * `steps`: what becomes of the others.
+ */
+export function actionAt(film: Room, action: Film, time: number): { segments: Asked[], start: number, seconds: number, steps: Step[] } {
+  const those = action.segments.filter(({ start }) => start < action.seconds - SHORTEST)
+  const alike = film.segments.filter(other => other.row === 'her' && those.some(each => each.row === 'her' && over(each, other)))
+  const after = afterOwn(alike, time, SHORTEST)
+  const begun = after + ROOM <= lengthFor(film, after + action.seconds) ? after : time
+  const seconds = lengthFor(film, begun + action.seconds)
+  const start = Math.max(0, Math.min(begun, seconds - ROOM))
+  const speaks = film.segments.some(other => other.row === 'mouth' && other.start < start + action.seconds && endOf(other) > start)
+  const segments = those.filter(({ row, start: at }) => (row === 'her' || !speaks) && start + at < seconds - SHORTEST).map((segment): Asked => {
+    const { id: _, source: __, locked: ___, then, ...rest } = segment
+    // One that is held goes on until the next of its kind, or the end.
+    const next = Math.min(action.seconds, ...those.filter(other => laneOf(other) === laneOf(segment) && other.start > segment.start).map(({ start }) => start))
+    const end = Math.min(action.seconds, then === 'hold' ? Math.max(next, endOf(segment)) : endOf(segment))
+    const duration = Math.max(SHORTEST, Math.min(end, seconds - start) - segment.start)
+    return { ...rest, start: start + segment.start, duration, ...(rest.peak === undefined ? {} : { peak: Math.min(rest.peak, duration) }) }
+  })
+  // What is made by itself and would begin in the midst of it gives way.
+  const until = Math.min(seconds, start + action.seconds)
+  const steps = alike.filter(other => !own(other) && other.start >= start && other.start < until).map((other): Step => (endOf(other) - until < ROOM
+    ? { do: 'remove', id: other.id }
+    : { do: 'change', id: other.id, set: { start: until, duration: endOf(other) - until }, beside: true }))
+  return { segments, start, seconds, steps }
 }

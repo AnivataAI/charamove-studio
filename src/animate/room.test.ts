@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Segment } from './document.ts'
+import type { Film, Segment } from './document.ts'
 import { done } from './commands.ts'
 import { newFilm } from './document.ts'
-import { caught, roomFor } from './room.ts'
+import { barred, caught, fitted, reachOf, roomFor, shiftOf } from './room.ts'
+import { shifted, without } from './shots.ts'
 
 const mouth = (id: string, start: number, duration: number, more: Partial<Segment> = {}): Segment => ({ id, row: 'mouth', kind: 'a', start, duration, amount: 1, source: 'auto', ...more })
 
@@ -31,4 +32,80 @@ test('a sound cut at its beginning goes on from the same place in it', () => {
 test('a time catches on the nearest mark within reach', () => {
   assert.equal(caught(1.04, [1, 1.05, 3], 0.05), 1.05)
   assert.equal(caught(2, [1, 3], 0.05), null)
+})
+
+const among = (film: Film, ids: string[], by: number) => {
+  const picked = new Set(ids)
+  return Math.round(shiftOf(film, picked, barred(film, picked), by) * 1000) / 1000
+}
+
+test('a mouth shape that is dragged covers no other: it goes where there is room, over them too', () => {
+  const film = { ...newFilm('f', ''), segments: [mouth('a', 0, 0.2), mouth('b', 0.3, 0.2), mouth('c', 0.5, 0.2), mouth('d', 1, 0.2)] }
+  assert.equal(among(film, ['a'], 0.05), 0.05)
+  assert.equal(among(film, ['a'], 0.2), 0.1)
+  // Beyond the two there is room again; nearer to that, it is there.
+  assert.equal(among(film, ['a'], 0.5), 0.7)
+  assert.equal(among(film, ['a'], 0.95), 0.8)
+  assert.equal(among(film, ['a'], -1), 0)
+  // As wide as the gap it fits in.
+  const tight = { ...film, segments: [mouth('a', 0, 0.2), mouth('b', 0.2, 0.2), mouth('c', 0.6, 0.2)] }
+  assert.equal(among(tight, ['a'], 0.41), 0.4)
+  assert.deepEqual(done(tight, shifted(tight, new Set(['a']), 0.4), 'hand').segments.map(({ id, start, duration }) => [id, start, duration]), [['a', 0.4, 0.2], ['b', 0.2, 0.2], ['c', 0.6, 0.2]])
+})
+
+test('several go together as they lie, and only as far as all of them can', () => {
+  const head: Segment = { id: 'h', row: 'her', part: 'head', kind: 'up', start: 0.1, duration: 2, amount: 1, source: 'hand' }
+  const film = { ...newFilm('f', ''), segments: [mouth('a', 0.3, 0.2), mouth('b', 0.5, 0.2), mouth('c', 0.9, 0.2), head] }
+  assert.equal(among(film, ['a', 'b', 'h'], 0.3), 0.2)
+  assert.equal(among(film, ['a', 'b', 'h'], -1), -0.1)
+  const after = done(film, shifted(film, new Set(['a', 'b', 'h']), 0.2), 'hand')
+  assert.deepEqual(after.segments.map(({ id, start }) => [id, start]), [['a', 0.5], ['b', 0.7], ['c', 0.9], ['h', 0.3]])
+})
+
+test('an edge goes no farther than leaves the neighbour there', () => {
+  const caption = (id: string, start: number, duration: number): Segment => ({ id, row: 'caption', kind: 'line', text: id, start, duration, amount: 1, source: 'hand' })
+  const film = { ...newFilm('f', ''), segments: [mouth('a', 0, 0.2), mouth('b', 0.2, 0.2), mouth('c', 0.4, 0.2), caption('x', 0, 2), caption('y', 2, 2)] }
+  assert.deepEqual(reachOf(film, film.segments[1]).map(at => Math.round(at * 1000) / 1000), [0.041, 0.559])
+  assert.equal(fitted(film, film.segments[3], { duration: 9 }).duration, 3.699)
+  assert.deepEqual(fitted(film, film.segments[3], { amount: 0.5 }), { amount: 0.5 })
+  const steps = roomFor(film, { ...film.segments[1], duration: 0.359 })
+  assert.deepEqual(done(film, [{ do: 'change', id: 'b', set: { duration: 0.359 } }, ...steps], 'hand').segments.map(({ id }) => id), ['a', 'b', 'c', 'x', 'y'])
+})
+
+test('shots taken out together leave one where there was one', () => {
+  const shot = (id: string, start: number, duration: number): Segment => ({ id, row: 'camera', kind: 'whole', start, duration, amount: 0.3, source: 'auto' })
+  const film = { ...newFilm('f', ''), segments: [shot('a', 0, 2), shot('b', 2, 3), shot('c', 5, 2), shot('d', 7, 3)] }
+  assert.deepEqual(done(film, without(film, new Set(['b', 'c'])), 'hand').segments.map(({ id, start, duration }) => [id, start, duration]), [['a', 0, 7], ['d', 7, 3]])
+  assert.equal(done(film, without(film, new Set(['a', 'b', 'c', 'd'])), 'hand').segments.length, 0)
+  // Moved together they come over the next, which gives way.
+  assert.deepEqual(done(film, shifted(film, new Set(['a', 'b']), 1), 'hand').segments.map(({ id, start, duration }) => [id, start, duration]), [['a', 1, 2], ['b', 3, 3], ['c', 6, 1], ['d', 7, 3]])
+})
+
+test('two that lie on each other by the last thousandth only touch: neither is cut for the other', () => {
+  const film = { ...newFilm('f', ''), seconds: 5, segments: [mouth('a', 0, 0.2), mouth('b', 0.199, 0.04), mouth('c', 0.238, 0.1), mouth('d', 2, 0.1)] }
+  assert.equal(among(film, ['a'], 0.05), 0)
+  assert.equal(among(film, ['b'], -0.05), 0)
+  assert.equal(among(film, ['a', 'b'], 0.04), 0)
+  assert.deepEqual(roomFor(film, film.segments[0]), [])
+  // Those that do lie on each other can be drawn apart, and are still kept off the others.
+  const on = { ...film, segments: [mouth('a', 0, 0.2), mouth('b', 0.1, 0.2), mouth('c', 0.6, 0.2)] }
+  assert.equal(among(on, ['a'], 0.05), 0.05)
+  assert.equal(among(on, ['a'], 0.5), 0.4)
+})
+
+test('many are moved without waiting for it', () => {
+  const segments = [...Array(5000).keys()].map(i => mouth(`s${i}`, Math.round((i * 0.15 + Math.floor(i / 12) * 0.4) * 1000) / 1000, 0.15))
+  const film = { ...newFilm('f', ''), seconds: 1000, segments }
+  const from = performance.now()
+  barred(film, new Set(segments.slice(1000, 1800).map(({ id }) => id)))
+  assert.ok(performance.now() - from < 500)
+})
+
+test('one shot moved with something else makes room as when it is moved by itself', () => {
+  const shot = (id: string, start: number, duration: number): Segment => ({ id, row: 'camera', kind: 'whole', start, duration, amount: 0.3, source: 'auto' })
+  const head: Segment = { id: 'h', row: 'her', part: 'head', kind: 'up', start: 1, duration: 1, amount: 1, source: 'hand' }
+  const film = { ...newFilm('f', ''), segments: [shot('a', 0, 4), shot('b', 4, 3), shot('c', 7, 3), head] }
+  const shots = (ids: string[]) => done(film, shifted(film, new Set(ids), 1), 'hand').segments.filter(({ row }) => row === 'camera')
+  assert.deepEqual(shots(['a', 'h']), shots(['a']))
+  assert.equal(shots(['a', 'b']).find(({ id }) => id === 'c')!.source, 'auto')
 })

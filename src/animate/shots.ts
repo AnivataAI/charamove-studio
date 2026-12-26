@@ -8,6 +8,7 @@ import type { Film, Segment } from './document.ts'
 import type { Framing } from './camera.ts'
 import type { Pulse } from './pulse.ts'
 import { shotsOf } from './camera.ts'
+import { done } from './commands.ts'
 import { endOf, FRAMINGS, SHORTEST } from './document.ts'
 import { levelAt, nearest } from './pulse.ts'
 import { roomFor } from './room.ts'
@@ -193,3 +194,44 @@ function besideShot(film: Pick<Film, 'segments'>, was: Segment, now: Segment | n
 
 /** What must become of the others once `was` stands as `now`, or is gone. */
 export const around = (film: Pick<Film, 'segments' | 'media'>, was: Segment, now: Segment | null): Step[] => (was.row === 'camera' ? besideShot(film, was, now) : now ? roomFor(film, now) : [])
+
+const alone = (film: Pick<Film, 'segments'>, ids: ReadonlySet<string>) => film.segments.filter(({ id }) => ids.has(id))
+
+/** What it takes to move `ids` together, `by` seconds: they keep as they lie to each other, and what they come over gives way. */
+export function shifted(film: Film, ids: ReadonlySet<string>, by: number): Step[] {
+  const all = alone(film, ids)
+  const steps: Step[] = all.map(({ id, start }) => ({ do: 'change', id, set: { start: start + by } }))
+  if (all.length === 1) return [...steps, ...around(film, all[0], { ...all[0], start: all[0].start + by })]
+  let now = done(film, steps, 'hand')
+  const shots = all.filter(({ row }) => row === 'camera').length
+  for (const { id, row } of all) {
+    if (row === 'her' || row === 'mouth' || row === 'caption') continue
+    if (row === 'camera' && shots === 1) {
+      // As when it is moved by itself.
+      const was = film.segments.find(segment => segment.id === id)!
+      const more = around(film, was, { ...was, start: was.start + by })
+      now = done(now, more, 'hand')
+      steps.push(...more)
+      continue
+    }
+    const own = now.segments.find(segment => segment.id === id)!
+    const more = roomFor({ media: now.media, segments: now.segments.filter(segment => !ids.has(segment.id)) }, own).map((step): Step => (row === 'camera' && step.do === 'change' ? { ...step, beside: true } : step))
+    if (more.length === 0) continue
+    now = done(now, more, 'hand')
+    steps.push(...more)
+  }
+  return steps
+}
+
+/** What it takes to take `ids` out: where there was a shot there is still one. */
+export function without(film: Film, ids: ReadonlySet<string>): Step[] {
+  const all = alone(film, ids)
+  const steps: Step[] = all.filter(({ row }) => row !== 'camera').map(({ id }) => ({ do: 'remove', id }))
+  let now = film
+  for (const { id } of all.filter(({ row }) => row === 'camera')) {
+    const more: Step[] = [{ do: 'remove', id }, ...around(now, now.segments.find(segment => segment.id === id)!, null)]
+    now = done(now, more, 'hand')
+    steps.push(...more)
+  }
+  return steps
+}

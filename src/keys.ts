@@ -2,7 +2,7 @@
 // are written on the screen. One table, so a tooltip, the shortcuts sheet and the keys themselves agree.
 
 export type Command =
-  | 'open' | 'save' | 'export' | 'undo' | 'redo' | 'try' | 'remove'
+  | 'open' | 'save' | 'export' | 'undo' | 'redo' | 'try' | 'remove' | 'all'
   | 'pick' | 'brush' | 'add' | 'joint' | 'fifth' | 'done' | 'leave'
   | 'left' | 'right' | 'both' | 'keys' | 'settings'
   | 'previous' | 'next' | 'erase' | 'smaller' | 'larger'
@@ -19,6 +19,7 @@ export const KEYS: Record<Exclude<Command, 'nudge'>, { key: string, mod?: true, 
   redo: { key: 'z', mod: true, shift: true },
   try: { key: 't', mod: true },
   remove: { key: 'Backspace' },
+  all: { key: 'a', mod: true },
   pick: { key: '1' },
   brush: { key: '2' },
   add: { key: '3' },

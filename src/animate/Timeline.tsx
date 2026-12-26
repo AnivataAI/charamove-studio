@@ -11,6 +11,7 @@ import { IconButton } from '../controls'
 import { copy } from '../copy'
 import { Icon } from '../Icon'
 import { menuAt } from '../Menu'
+import { mac } from '../system'
 import { LINE } from '../menuItems'
 import { language } from '../copy'
 import { ofFilm } from '../remarks'
@@ -23,9 +24,9 @@ import { shotName, ShotIcon } from './CameraPanel'
 import { PART_ICONS } from './Inspector'
 import { MoveIcon } from './MoveIcon'
 import { pulseOf } from './pulse'
-import { caught } from './room'
+import { barred, caught, reachOf, shiftOf } from './room'
 import { peakOf } from './sample'
-import { around } from './shots'
+import { around, shifted } from './shots'
 import { loudness } from './waveform'
 
 /** Beside the rows: their names. */
@@ -83,19 +84,34 @@ const clock = (time: number, fine: boolean) => {
 
 interface Drag {
   id: string
+  /** Those that are moved, it among them. */
+  ids: ReadonlySet<string>
   way: 'move' | 'start' | 'end'
   from: number
   was: Segment
   now: Segment
   moved: boolean
+  /** Where they cannot go. */
+  bars: readonly [number, number][]
 }
 
-export function Timeline({ bench, state, film, chosen, onChoose, onError, menuOf, empty, marking, onMark }: {
+/** What is drawn round what is to be chosen, from one corner to the other, in pixels within the rows. */
+interface Net {
+  from: { x: number, y: number }
+  to: { x: number, y: number }
+  /** What was chosen before, where it is added to. */
+  had: readonly string[]
+}
+
+const adds = ({ shiftKey, metaKey, ctrlKey }: { shiftKey: boolean, metaKey: boolean, ctrlKey: boolean }) => shiftKey || (mac ? metaKey : ctrlKey)
+
+export function Timeline({ bench, state, film, picked, onPick, onError, menuOf, empty, marking, onMark }: {
   bench: Bench
   state: BenchState
   film: Film
-  chosen: string | null
-  onChoose: (id: string | null) => void
+  /** The segments that are chosen. */
+  picked: ReadonlySet<string>
+  onPick: (ids: readonly string[]) => void
   onError: (error: unknown) => void
   /** What a right click offers: on a segment, or at a time on a row (null: on the ruler). */
   menuOf: (on: { segment: Segment } | { row: string | null, time: number }) => Items
@@ -114,6 +130,8 @@ export function Timeline({ bench, state, film, chosen, onChoose, onError, menuOf
   const [zoom, setZoom] = useState<number | null>(null)
   const [high, setHigh] = useState(keptHeight)
   const [drag, setDrag] = useState<Drag | null>(null)
+  const inside = useRef<HTMLDivElement>(null)
+  const [net, setNet] = useState<Net | null>(null)
   const room = Math.max(100, view.width - GUTTER - 24)
   const whole = room / film.seconds
   const scale = Math.max(whole, zoom ?? 0)
@@ -153,7 +171,7 @@ export function Timeline({ bench, state, film, chosen, onChoose, onError, menuOf
       head.current?.style.setProperty('transform', `translateX(${x}px)`)
       if (readout.current) readout.current.textContent = clock(bench.time, true)
       const element = box.current
-      if (!element || !bench.state.playing) return
+      if (!element || !bench.state.playing || element.dataset.pulled !== undefined) return
       // Followed a page at a time.
       if (x > element.scrollLeft + element.clientWidth - 24 || x < element.scrollLeft + GUTTER) element.scrollLeft = x - GUTTER - 24
     }
@@ -218,18 +236,28 @@ export function Timeline({ bench, state, film, chosen, onChoose, onError, menuOf
   const fixed = (segment: Segment) => film.action?.lines !== undefined && segment.row === 'sound'
   /** What times catch on: the playhead, the film's ends, the beats, and where the others begin, end and are at their fullest. */
   const marks = useRef<number[]>([])
+  /** Chooses `segment`: with a key held, beside the others or no more. */
+  const pickOf = (event: Parameters<typeof adds>[0], segment: Segment) => {
+    if (!adds(event) || fixed(segment)) return onPick([segment.id])
+    const others = film.segments.filter(other => other.id !== segment.id && picked.has(other.id) && !fixed(other)).map(({ id }) => id)
+    onPick(picked.has(segment.id) ? others : [...others, segment.id])
+  }
   const take = (event: Press<HTMLElement>, segment: Segment) => {
     if (event.button !== 0) return
     event.stopPropagation()
-    onChoose(segment.id)
+    const among = picked.has(segment.id)
+    if (adds(event) && !fixed(segment)) return pickOf(event, segment)
+    // Of several the one that is pressed is chosen alone once it is let go: it may be dragged with the others.
+    if (!among) onPick([segment.id])
     // A line of dialogue lies after the one before it.
     if (fixed(segment)) return
     const rect = event.currentTarget.getBoundingClientRect()
     const edge = Math.min(8, rect.width / 4)
     const way = event.clientX - rect.left < edge ? 'start' : rect.right - event.clientX < edge ? 'end' : 'move'
-    marks.current = [0, film.seconds, bench.time, ...(segment.row === 'mouth' || segment.kind === 'backing' ? [] : beats), ...film.segments.filter(other => other.id !== segment.id && (segment.row !== 'mouth' || other.row === 'mouth')).flatMap(other => [other.start, endOf(other), peakOf(other)])]
+    const ids = way === 'move' && among ? picked : new Set([segment.id])
+    marks.current = [0, film.seconds, bench.time, ...(segment.row === 'mouth' || segment.kind === 'backing' ? [] : beats), ...film.segments.filter(other => !ids.has(other.id) && (segment.row !== 'mouth' || other.row === 'mouth')).flatMap(other => [other.start, endOf(other), peakOf(other)])]
     event.currentTarget.setPointerCapture(event.pointerId)
-    setDrag({ id: segment.id, way, from: event.clientX, was: segment, now: segment, moved: false })
+    setDrag({ id: segment.id, ids, way, from: event.clientX, was: segment, now: segment, moved: false, bars: way === 'move' ? barred(film, ids) : [] })
   }
   const dragTo = (event: Press<HTMLElement>) => {
     if (!drag) return
@@ -247,10 +275,11 @@ export function Timeline({ bench, state, film, chosen, onChoose, onError, menuOf
         start = mark - offset
         break
       }
-      now = { ...was, start: Math.max(0, Math.min(film.seconds - SHORTEST, start)) }
+      now = { ...was, start: was.start + shiftOf(film, drag.ids, drag.bars, start - was.start) }
     } else {
       const edge = (drag.way === 'start' ? was.start : endOf(was)) + by
-      const at = caught(edge, marks.current, reach) ?? edge
+      const [first, last] = reachOf(film, was)
+      const at = Math.max(first, Math.min(last, caught(edge, marks.current, reach) ?? edge))
       if (drag.way === 'start') {
         // A sound does not begin before its own beginning.
         const least = was.row === 'sound' ? Math.max(0, was.start - (was.into ?? 0)) : 0
@@ -266,6 +295,7 @@ export function Timeline({ bench, state, film, chosen, onChoose, onError, menuOf
   }
   const letGo = () => {
     setDrag(null)
+    if (drag && !drag.moved && picked.size > 1) onPick([drag.id])
     if (drag && !drag.moved && !state.playing && drag.was.row === 'camera' && shotAt(film, bench.time)?.id !== drag.id) {
       // What a shot is of is seen, and changed, only while it is on.
       bench.seek(Math.min(film.seconds, seenAt(drag.was)))
@@ -273,10 +303,104 @@ export function Timeline({ bench, state, film, chosen, onChoose, onError, menuOf
     if (!drag?.moved) return
     const { start, duration, into, peak } = drag.now
     try {
-      bench.perform([{ do: 'change', id: drag.id, set: { start, duration, ...(into === undefined ? {} : { into }), ...(peak === undefined ? {} : { peak }) } }, ...around(film, drag.was, drag.now)], 'move')
+      if (drag.way === 'move') bench.perform(shifted(film, drag.ids, start - drag.was.start), 'move')
+      else bench.perform([{ do: 'change', id: drag.id, set: { start, duration, ...(into === undefined ? {} : { into }), ...(peak === undefined ? {} : { peak }) } }, ...around(film, drag.was, drag.now)], 'move')
     } catch (error) {
       onError(error)
     }
+  }
+
+  /** Where `event` is within the rows, however they are scrolled. */
+  const within = (event: { clientX: number, clientY: number }) => {
+    const rect = inside.current!.getBoundingClientRect()
+    return { x: event.clientX - rect.left, y: event.clientY - rect.top }
+  }
+  /** What lies in `net`. */
+  const caughtIn = ({ from, to, had }: Net): string[] => {
+    const [left, right] = [Math.min(from.x, to.x), Math.max(from.x, to.x)].map(x => (x - GUTTER) / scale)
+    const [top, bottom] = [Math.min(from.y, to.y), Math.max(from.y, to.y)]
+    const rows = [...inside.current!.querySelectorAll<HTMLElement>('.line')]
+    const found = lines.flatMap((line, index) => (rows[index].offsetTop < bottom && rows[index].offsetTop + rows[index].offsetHeight > top
+      ? film.segments.filter(segment => line.holds(segment) && !fixed(segment) && segment.start < right && endOf(segment) > left).map(({ id }) => id)
+      : []))
+    return [...new Set([...had, ...found])]
+  }
+  /** Pressed where there is nothing: drawn from there it chooses what it goes round, let go it is a look at that time. */
+  const draw = (event: Press<HTMLElement>) => {
+    if (event.button !== 0) return
+    const element = event.currentTarget
+    const net: Net = { from: within(event), to: within(event), had: adds(event) ? film.segments.filter(segment => picked.has(segment.id) && !fixed(segment)).map(({ id }) => id) : [] }
+    const [x, y] = [event.clientX, event.clientY]
+    let drawn = false
+    element.setPointerCapture(event.pointerId)
+    const move = (event: PointerEvent) => {
+      if (!drawn && Math.hypot(event.clientX - x, event.clientY - y) < 4) return
+      drawn = true
+      net.to = within(event)
+      setNet({ ...net })
+      onPick(caughtIn(net))
+    }
+    const end = (event: PointerEvent) => {
+      element.removeEventListener('pointermove', move)
+      element.removeEventListener('pointerup', end)
+      element.removeEventListener('pointercancel', end)
+      setNet(null)
+      if (drawn || event.type === 'pointercancel') return
+      if (net.had.length === 0) onPick([])
+      bench.seek(timeAt(event.clientX))
+    }
+    element.addEventListener('pointermove', move)
+    element.addEventListener('pointerup', end)
+    element.addEventListener('pointercancel', end)
+  }
+  /** The rows are pulled along with the right button, or the middle one. Its menu waits: only a click asks for it. */
+  const pull = useRef<{ x: number, y: number, left: number, top: number, moved: boolean, menu: { on: EventTarget, x: number, y: number } | null } | null>(null)
+  const startPull = (event: Press<HTMLDivElement>) => {
+    if (event.button !== 1 && event.button !== 2) return
+    const { scrollLeft: left, scrollTop: top } = event.currentTarget
+    pull.current = { x: event.clientX, y: event.clientY, left, top, moved: false, menu: null }
+  }
+  const pullTo = (event: Press<HTMLDivElement>) => {
+    const held = pull.current
+    if (!held) return
+    if ((event.buttons & 6) === 0) {
+      // Let go where nothing told of it.
+      pull.current = null
+      delete event.currentTarget.dataset.pulled
+      return
+    }
+    const element = event.currentTarget
+    if (!held.moved && Math.hypot(event.clientX - held.x, event.clientY - held.y) < 4) return
+    // Not before: a menu is asked for where the pointer is held, not where it is pressed.
+    if (!held.moved) element.setPointerCapture(event.pointerId)
+    held.moved = true
+    element.dataset.pulled = ''
+    element.scrollLeft = held.left - (event.clientX - held.x)
+    element.scrollTop = held.top - (event.clientY - held.y)
+  }
+  const endPull = (event: Press<HTMLDivElement>) => {
+    const held = pull.current
+    if (!held) return
+    pull.current = null
+    delete event.currentTarget.dataset.pulled
+    if (held.moved) {
+      // The menu that some systems ask for now, wherever the pointer is.
+      const stop = (event: Event) => {
+        event.preventDefault()
+        event.stopPropagation()
+      }
+      window.addEventListener('contextmenu', stop, true)
+      setTimeout(() => window.removeEventListener('contextmenu', stop, true), 300)
+    }
+    else if (held.menu && event.type === 'pointerup') held.menu.on.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: held.menu.x, clientY: held.menu.y, button: 2 }))
+  }
+  const holdMenu = (event: MouseEvent<HTMLDivElement>) => {
+    // Some systems ask for it when the button goes down, others when it is let go.
+    const held = pull.current
+    if (!held) return
+    event.preventDefault()
+    event.stopPropagation()
+    held.menu = { on: event.target, x: event.clientX, y: event.clientY }
   }
 
   const [from, to] = [(view.left - 80) / scale, (view.left + view.width) / scale]
@@ -301,8 +425,8 @@ export function Timeline({ bench, state, film, chosen, onChoose, onError, menuOf
           <IconButton icon="add" name={words.zoomIn} disabled={scale >= WIDEST} onClick={() => zoomTo(scale * 1.6, view.width / 2)} />
         </div>
       </header>
-      <div className="rows" ref={box} style={high === null ? undefined : { maxHeight: `min(${high}px, 70vh)` }} onScroll={see}>
-        <div className="inside" style={{ width }}>
+      <div className="rows" ref={box} style={high === null ? undefined : { maxHeight: `min(${high}px, 70vh)` }} onScroll={see} onPointerDownCapture={startPull} onPointerMove={pullTo} onPointerUp={endPull} onPointerCancel={endPull} onMouseDown={event => { if (event.button === 1) event.preventDefault() }} onContextMenuCapture={holdMenu}>
+        <div className="inside" ref={inside} style={{ width }}>
           <div className="ruler" onPointerDown={seekFrom} onContextMenu={event => openMenu(event, null)}>
             <span className="corner" />
             {ticks.map(at => <span key={at} style={{ left: GUTTER + at * scale }}>{every < 1 ? clock(at, true) : clock(at, false)}</span>)}
@@ -310,9 +434,9 @@ export function Timeline({ bench, state, film, chosen, onChoose, onError, menuOf
           {beats.length > 0 && <BeatMarks beats={beats} opens={opens} scale={scale} from={from} to={to} />}
           {lines.map(line => {
             const inLine = film.segments.filter(line.holds)
-            const shown = inLine.map(segment => (drag?.id === segment.id ? drag.now : segment)).filter(segment => segment.id === drag?.id || (endOf(segment) >= from && segment.start <= to))
+            const shown = inLine.map(segment => (!drag?.ids.has(segment.id) ? segment : segment.id === drag.id ? drag.now : { ...segment, start: segment.start + drag.now.start - drag.was.start })).filter(segment => segment.id === drag?.id || (endOf(segment) >= from && segment.start <= to))
             return (
-              <div key={line.key} className={line.tall || inLine.some(segment => halfOf(segment, inLine)) ? 'line tall' : 'line'} onPointerDown={event => { if (event.target === event.currentTarget) { onChoose(null); seekFrom(event) } }} onContextMenu={event => openMenu(event, line.key)}>
+              <div key={line.key} className={line.tall || inLine.some(segment => halfOf(segment, inLine)) ? 'line tall' : 'line'} onPointerDown={event => { if (event.target === event.currentTarget) draw(event) }} onContextMenu={event => openMenu(event, line.key)}>
                 <b><Icon name={line.icon} size={14} />{line.name}</b>
                 {inLine.length === 0 && empty[line.key] && <span className="empty">{empty[line.key]}</span>}
                 {shown.map(segment => (
@@ -321,16 +445,16 @@ export function Timeline({ bench, state, film, chosen, onChoose, onError, menuOf
                     type="button"
                     className={`segment ${segment.row}${halfOf(segment, inLine)}${segment.source === 'auto' && !segment.locked ? '' : ' own'}${fixed(segment) ? ' fixed' : ''}`}
                     style={{ left: GUTTER + segment.start * scale, width: Math.max(3, segment.duration * scale - 1) }}
-                    aria-pressed={segment.id === chosen}
+                    aria-pressed={picked.has(segment.id)}
                     title={titleOf(film, segment)}
                     onPointerDown={event => take(event, segment)}
                     onPointerMove={dragTo}
                     onPointerUp={letGo}
                     onPointerCancel={() => setDrag(null)}
                     onLostPointerCapture={() => setDrag(null)}
-                    onClick={() => onChoose(segment.id)}
+                    onClick={event => { if (event.detail === 0) pickOf(event, segment) }}
                     onContextMenu={event => {
-                      onChoose(segment.id)
+                      if (!picked.has(segment.id)) onPick([segment.id])
                       menuAt(event, menuOf({ segment }), event.currentTarget)
                     }}
                   >
@@ -342,6 +466,7 @@ export function Timeline({ bench, state, film, chosen, onChoose, onError, menuOf
               </div>
             )
           })}
+          {net && <div className="net" aria-hidden style={{ left: Math.min(net.from.x, net.to.x), top: Math.min(net.from.y, net.to.y), width: Math.abs(net.to.x - net.from.x), height: Math.abs(net.to.y - net.from.y) }} />}
           <div className="playhead" ref={head} aria-hidden />
         </div>
       </div>
