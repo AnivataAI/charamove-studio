@@ -1,0 +1,86 @@
+// The two sides of a cut under a transition: where the cut is, and at what time each side is looked at. She moves on
+// through both; what she stands before and how she is seen stays, on the side that is not on, as it was next to the cut.
+
+import type { Film, Segment } from './document.ts'
+import { usesOf, type Use } from '../scenes/uses.ts'
+import { endOf } from './document.ts'
+import { wholeFilm } from './cast.ts'
+
+/** The last moment (s) before a cut: times are kept to a thousandth. */
+const RIGHT_BEFORE = 0.001
+/** Nearer (s) than this they are one: where one ends is worked out, and may be a hair off where the next begins. */
+const SAME = 0.0005
+
+/** What `segment` works on, of all that is seen; nothing when it only draws. */
+export function worksOn(film: Pick<Film, 'scenes'>, segment: Segment): readonly Use[] {
+  const scene = segment.kind === 'code' && segment.row === 'front' ? film.scenes?.[segment.scene!] : undefined
+  return scene ? usesOf(scene.code) : []
+}
+
+export type Side = 'before' | 'after'
+const joins = (film: Film, segment: Segment) => worksOn(film, segment).some(use => use === 'before' || use === 'after')
+const [ANEW, ABOUT, JOINS, LOOKS] = [0, 1, 2, 3]
+/** What puts the picture together anew from what stands behind them and them, what is about them, what goes over a cut, and the others. */
+function rankOf(film: Film, segment: Segment): number {
+  const uses = worksOn(film, segment)
+  return joins(film, segment) ? JOINS : uses.includes('behind') ? ANEW : uses.includes('people') ? ABOUT : LOOKS
+}
+/**
+ * What is before everyone at `time`, the lowest first: by what it does, then by when it begins. So none does away with
+ * another: what goes over a cut makes one of its two sides, and a look is on what comes of it.
+ */
+export const frontAt = (film: Film, time: number): Segment[] =>
+  film.segments.filter(segment => segment.row === 'front' && time >= segment.start && time < endOf(segment)).sort((a, b) => rankOf(film, a) - rankOf(film, b) || a.start - b.start)
+/** Those of them that each side of a cut, looked at at `time`, has on it by itself. */
+export const onSide = (film: Film, time: number): Segment[] => frontAt(film, time).filter(segment => rankOf(film, segment) < JOINS)
+
+/** A side of the cut that `over` goes over, looked at at `at`. */
+export interface Of { over: Segment, side: Side, at: number }
+/** The sides that `segment` works on at `time`. */
+export function sidesFor(film: Film, segment: Segment, time: number): Of[] {
+  const uses = worksOn(film, segment)
+  const at = joins(film, segment) ? sidesOf(film, segment, time) : null
+  return at ? (['before', 'after'] as const).filter(side => uses.includes(side)).map(side => ({ over: segment, side, at: at[side] })) : []
+}
+
+/** When what is seen changes, the time next to `time` of those `among` allows; null where there is none. */
+function cutBy(film: Film, time: number, among: (at: number) => boolean): number | null {
+  const all: number[] = []
+  for (const { row, start, duration } of wholeFilm(film).segments) {
+    if (row !== 'camera' && row !== 'backdrop' && row !== 'show') continue
+    // A shot goes on until the next: only where one begins is another picture.
+    for (const at of row === 'camera' ? [start] : [start, start + duration]) if (among(at)) all.push(at)
+  }
+  const best = all.reduce<number | null>((best, at) => (best === null || Math.abs(at - time) < Math.abs(best - time) ? at : best), null)
+  return best === null ? null : Math.max(...all.filter(at => Math.abs(at - best) < SAME))
+}
+/** The change under `segment` next to its middle, or null where there is none. */
+export const cutUnder = (film: Film, segment: Segment): number | null => cutBy(film, segment.start + segment.duration / 2, at => at > segment.start + 0.01 && at < endOf(segment) - 0.01)
+/** The change within `within` seconds of `time`, not where the film begins or ends. */
+export const cutNear = (film: Film, time: number, within: number): number | null => cutBy(film, time, at => at > 0.01 && at < film.seconds - 0.01 && Math.abs(at - time) <= within)
+/** The cut `segment` goes over; its middle where nothing changes under it. */
+export const cutOf = (film: Film, segment: Segment): number => cutUnder(film, segment) ?? segment.start + segment.duration / 2
+
+/** When each side is looked at while it is `time`. */
+export const sidesOf = (film: Film, segment: Segment, time: number): { before: number, after: number } => {
+  const cut = cutOf(film, segment)
+  return { before: Math.max(0, Math.min(time, cut - RIGHT_BEFORE)), after: Math.max(time, cut) }
+}
+
+/** The other times the film is looked at to be drawn as it is at `time`. */
+export function alsoAt(film: Film, time: number): number[] {
+  const also = new Set<number>()
+  for (const segment of film.segments) {
+    if (segment.row !== 'front' || time < segment.start || time >= endOf(segment)) continue
+    for (const { at } of sidesFor(film, segment, time)) also.add(at)
+  }
+  also.delete(time)
+  return [...also]
+}
+
+/** When of `segment` is seen while it is `time`: then, or at its end that is nearest where only a side of a cut shows it; null when it is not. */
+export function seenAt(segment: Segment, time: number, also: readonly number[]): number | null {
+  if (time >= segment.start && time < endOf(segment)) return time
+  if (!also.some(at => at >= segment.start && at < endOf(segment))) return null
+  return time < segment.start ? segment.start : endOf(segment) - RIGHT_BEFORE
+}

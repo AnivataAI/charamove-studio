@@ -31,7 +31,7 @@ Time, seconds: `time` from the scene's start; `duration`; `progress` 0 to 1 over
 ```glsl
 void main() { colour = vec4(uv, .5 + .5 * sin(time), 1.); }
 ```
-There already (GLSL ES 3.00; no #version, no precision lines): `uv` 0 to 1 from the top left, `at` in the frame's units, `size`, `time`, `progress`, `duration`, `beat` (goes on by 1 each beat), `pulse`, `bar`, `loud`, `low`, `mid`, `high`, `voice`. Set `colour` (alpha apart, not multiplied in). These names are taken: call your own otherwise. Declare your own: `uniform vec3 tint;` with `f.shade(SRC, { tint: f.params.tint })`; numbers, lists, #rrggbb as vec3, a picture or OffscreenCanvas as sampler2D (its top at y 0). Loops end after 20000 rounds in all; a loop or a brace in a #define is refused, and so is a bracket that opens in one branch of an #if and closes in another. Plain ASCII outside comments.
+There already (GLSL ES 3.00; no #version, no precision lines): `uv` 0 to 1 from the top left, `at` in the frame's units, `size`, `time`, `progress`, `duration`, `beat` (goes on by 1 each beat), `pulse`, `bar`, `loud`, `low`, `mid`, `high`, `voice`. Set `colour` (alpha apart, not multiplied in). These names are taken, and so are GLSL’s own words (flat, sample, smooth, input): call your own otherwise. Declare your own: `uniform vec3 tint;` with `f.shade(SRC, { tint: f.params.tint })`; numbers, lists (for `uniform vec4 all[6]` one list of up to 24 numbers), #rrggbb as vec3, a picture or OffscreenCanvas as sampler2D (its top at y 0). Loops end after 20000 rounds in all; a loop or a brace in a #define is refused, and so is a bracket that opens in one branch of an #if and closes in another. Plain ASCII outside comments.
 `gl`: WebGL2 itself, for geometry and your own passes. Cleared at each draw; viewport in real pixels (`gl.drawingBufferWidth`). Make programs and buffers in setup. A shader that does not compile is told of by itself. What you put on the screen is taken with alpha multiplied in.
 Using ctx and gl or shade together (taking `ctx` out of f is using it): the picture is the 2D one; put the other on it with `ctx.drawImage(f.gl.canvas, 0, 0, f.width, f.height)`.
 
@@ -43,12 +43,28 @@ Using ctx and gl or shade together (taking `ctx` out of f is using it): the pict
 `lines`: the captions: { index, text, under, strong, start, end, letters: [{ text, start, end }] }. `line`: the one now or null, with `time`, `progress`, and `progress` of each letter: 0 before it is sung, 1 after. A letter begins when it is sung where `timed`, else evenly. When the words are the picture, draw them from these, never from a list of your own: the user may change them. Say `export const captions = false`, so that they are not there twice.
 All these times are the scene's own, as `time` is.
 
-`figures`: who is seen, back to front: { id, name, x, y, width, height, face: { x, y, width, height } or null, share (how much of them is there while they fade) }. `figure`: the first or null. In the scene's units: behind them as they stand, on `front` as the shot shows them. Only in draw; there may be none: give what goes by them a usual place.
+`figures`: who is seen, back to front: { id, name, x, y, width, height, face: { x, y, width, height }, forehead to chin (a fringe hangs into it), or null, share (how much of them is there while they fade) }. `figure`: the first or null. In the scene's units: behind them as they stand, on `front` as the shot shows them. Only in draw; there may be none: give what goes by them a usual place.
 `view`: { x, y, width, height, zoom }: what of a scene behind them the shot sees now. A backdrop is moved and cropped with the camera by itself; `front` is not. Of several on `front` the one that begins later is on top.
+
+## Working on the picture itself
+
+A scene on `front` can take the film's picture and give it back changed. Say which parts, in one plain line:
+```js
+export const uses = ['before', 'after']
+```
+`picture`: all that is under it: backdrop, figures, and what lies lower on `front`. `behind`: what stands behind the figures, alone. `people`: the figures alone, see-through where they are not. `before`, `after`: the film on either side of the cut under it, as its shot sees it; they go on moving in both, while on the side that is not on the backdrop and the shot stand as they are at the cut.
+Each named is then a picture on f (`f.before`), for `ctx.drawImage(f.before, 0, 0, f.width, f.height)`, and a sampler2D of the same name in every shader of `f.shade`, declared already: `texture(before, uv)`, colour and alpha apart. It has as many pixels as the picture drawn (`f.before.width`), which matters where you cut pieces out of it with drawImage. Only in draw; not in setup or step. Take only what is needed: each costs time.
+```js
+export const uses = ['before', 'after']
+export const draw = f => f.shade('void main() { colour = mix(texture(before, uv), texture(after, uv), smoothstep(0., 1., progress)); }')
+```
+What the scene leaves free stays as it was: see-through is the picture under it. So to move, blur or hide the picture cover all of it with what is new. The words are laid over it afterwards and are never in it.
+The cut is where a shot or a backdrop begins, or someone comes or goes, that which is nearest the segment's middle; `f.cut` is its time in the scene's own, the middle where there is none. A transition is all `before` at progress 0 and all `after` at 1, or it jumps there. The cut may be anywhere under it: half before and half after is usual, 0.3 to 1.2 s in all; what should burst on the beat goes by `f.cut`, with most of it after. Backdrops under it need no fade.
+Effects lie over each other: each works on what those under it made, in `picture`. The lowest are those that use `behind`, which make the picture anew from its parts; then those that use `people`; then those that use `before` or `after` (both sides have the ones so far on them); then all others, in the order they begin: a look (colour, grain) is so on everything, transitions too. One look that spares her by `people` lies under them: a transition then moves what it drew. So use `behind` only to change what is behind her, and `picture` with `people` to put something about her. On `backdrop` there is nothing to take: all of them are null.
 
 ## So that it looks right
 
 Leave room for the figure: she stands before the middle of a backdrop. Keep what is behind her face calm, and darker or lighter than she is. Few colours, in depth: far things small, dim and slow. Let the beat move size or light a little; not everything at once.
-At `progress` 0 and 1 a segment begins and ends hard unless it has fadeIn and fadeOut. A transition on `front`: cover the picture fully at progress 0.5, over the cut, and be clear at 0 and 1.
+At `progress` 0 and 1 a segment begins and ends hard unless it has fadeIn and fadeOut. A transition on `front` that only draws over a cut: cover the picture fully at progress 0.5, and be clear at 0 and 1.
 Aim below 15 ms a picture at the film's size (the answer tells): 2D paths by the hundreds, not ten thousands; many small dots go faster as fillRect, or in a shader.
 There is no net and no files: what it needs is in it, or is a picture of the film's (add_media, as image).

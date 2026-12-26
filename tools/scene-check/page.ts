@@ -1,7 +1,7 @@
 // Checks the rooms that scenes run in, in a real browser: what they cannot reach, that what never ends is ended, where a
 // mistake is, that a moment is always the same, and how fast it goes. Run by run.mjs.
 
-import { Room, SceneSlow, SceneWrong, type Placed } from '../../src/scenes/room.ts'
+import { Room, SceneSlow, SceneWrong, type Pictures, type Placed } from '../../src/scenes/room.ts'
 
 const tell = (what: object) => {
   const line = JSON.stringify(what)
@@ -81,7 +81,71 @@ const FALLING = `export const setup = () => ({ all: Array.from({ length: 200 }, 
 export function step(state, f) { for (const each of state.all) { each.v += f.dt * (0.2 + Math.random()); each.y += each.v * f.dt; if (each.y > 1) { each.y = 0; each.v = 0; each.x = Math.random() } } }
 export function draw({ ctx, width, height }, { all }) { ctx.fillStyle = '#fff'; for (const { x, y } of all) ctx.fillRect(x * width, y * height, 20, 20) }`
 
+const sheet = new OffscreenCanvas(1, 1).getContext('2d')!
+/** A page of one colour with another at its top left, see-through where they are. */
+function page(all: string, corner: string, across = 320, down = 180): ImageBitmap {
+  const { canvas } = sheet
+  if (canvas.width !== across || canvas.height !== down) [canvas.width, canvas.height] = [across, down]
+  const context = sheet
+  context.clearRect(0, 0, across, down)
+  context.fillStyle = all
+  context.fillRect(0, 0, across, down)
+  context.clearRect(0, 0, across / 4, down / 4)
+  context.fillStyle = corner
+  context.fillRect(0, 0, across / 4, down / 4)
+  return canvas.transferToImageBitmap()
+}
+
 const parts: Record<string, () => Promise<void>> = {
+  /** What works on the film's picture is given it, and it is let go of again. */
+  async works() {
+    const at = (all: Uint8ClampedArray, x: number, y: number) => [...all.slice((y * 320 + x) * 4, (y * 320 + x) * 4 + 4)]
+    const near = (one: number[], other: number[]) => one.every((value, index) => Math.abs(value - other[index]) <= 3)
+    const given = (): Pictures => ({ picture: page('#204060', '#ff0000'), before: page('#00ff00', '#ff0000'), after: page('#0000ff', '#ffff00'), people: page('rgb(255 0 0 / 0.5)', 'rgb(0 0 0 / 0)') })
+    const drawn = async (code: string, pictures = given()) => {
+      const room = await opened(code)
+      try {
+        const { picture } = await room.draw({ ...moment(5), cut: 5 }, 5000, pictures)
+        const context = new OffscreenCanvas(320, 180).getContext('2d', { willReadFrequently: true })!
+        context.drawImage(picture, 0, 0)
+        picture.close()
+        return context.getImageData(0, 0, 320, 180).data
+      } finally { room.close() }
+    }
+    const MIX = "export const uses = ['before', 'after']\nexport const draw = f => f.shade('void main() { colour = uv.x < .5 ? texture(before, uv) : texture(after, uv); }')"
+    const mixed = await drawn(MIX)
+    await check('both sides of a cut are there, the right way up', near(at(mixed, 20, 10), [255, 0, 0, 255]) && near(at(mixed, 20, 170), [0, 255, 0, 255]) && near(at(mixed, 300, 90), [0, 0, 255, 255]), [at(mixed, 20, 10), at(mixed, 20, 170), at(mixed, 300, 90)])
+    const { before: _, ...without } = given()
+    const less = await drawn(MIX, without)
+    await check('a side that is not given is the picture', near(at(less, 20, 170), [32, 64, 96, 255]), at(less, 20, 170))
+    const free = await drawn("export const uses = 'picture'\nexport const draw = ({ ctx, picture, cut, time }) => { ctx.fillStyle = cut === time && picture ? '#fff' : '#000'; ctx.fillRect(480, 270, 960, 540) }")
+    await check('what is left free stays as it was', near(at(free, 160, 90), [255, 255, 255, 255]) && near(at(free, 10, 170), [32, 64, 96, 255]) && near(at(free, 10, 10), [255, 0, 0, 255]), [at(free, 160, 90), at(free, 10, 170)])
+    // Colour and how much of it there is are apart, as in what a shader gives.
+    const alpha = await drawn("export const uses = ['people']\nexport const draw = f => f.shade('void main() { vec4 c = texture(people, uv); colour = vec4(c.r, c.a, 0., 1.); }')")
+    await check('half of a colour is that colour, half there', near(at(alpha, 160, 90), [255, 128, 0, 255]) && near(at(alpha, 10, 10), [0, 0, 0, 255]), [at(alpha, 160, 90), at(alpha, 10, 10)])
+    const over = await drawn("export const uses = ['people']\nexport const draw = f => f.shade('void main() { colour = texture(people, uv); }')")
+    await check('and laid over the picture it is as it was', near(at(over, 160, 90), [144, 32, 48, 255]), at(over, 160, 90))
+    for (const [name, code, words] of [
+      ['one that says it otherwise than plainly', "const all = ['picture']\nexport { all as uses }\nexport function draw() {}", /one plain line/],
+      ['one that asks for what there is not', "export const uses = ['screen']\nexport function draw() {}", /uses must be/],
+      ['one that asks for it too early', "export const uses = ['picture']\nexport const setup = f => f.shade('void main() { colour = texture(picture, uv); }')\nexport function draw() {}", /in draw alone/],
+    ] as const) {
+      const wrong = await wrongOf(code)
+      await check(`it is told: ${name}`, words.test(wrong?.message ?? ''), wrong)
+    }
+    // Far more of them than the card holds at once.
+    const room = await opened(MIX)
+    let lost: unknown = null
+    const began = performance.now()
+    let many = 0
+    for (; many < 400 && performance.now() - began < 12000; many += 1) {
+      const drawn = await room.draw(moment(many / 30, 1920, 1080), 5000, { picture: page('#204060', '#f00', 1920, 1080), before: page('#0f0', '#f00', 1920, 1080), after: page('#00f', '#ff0', 1920, 1080) }).catch(error => { lost = error })
+      if (!drawn) break
+      drawn.picture.close()
+    }
+    await check('they are let go of', lost === null, { many, lost: String(lost) })
+    room.close()
+  },
   async reach() {
     const frame = new Room()
     // The room's own program put aside for one that only tries.
@@ -230,6 +294,24 @@ const parts: Record<string, () => Promise<void>> = {
       context.getImageData(0, 0, 1, 1)
       await tell({ speed: `${name}, ${across} × ${down}`, frames: Math.round(count / (performance.now() - began) * 1000) })
       room.close()
+    }
+    // One picture in, or three, drawn anew each time.
+    for (const [across, down] of [[1920, 1080], [3840, 2160]]) {
+      for (const uses of [['picture'], ['before', 'after']] as const) {
+        const room = await opened(`export const uses = ${JSON.stringify(uses)}\nexport const draw = f => f.shade('void main() { colour = texture(${uses[0]}, uv).gbra * .5 + texture(${uses.at(-1)}, uv) * .5; }')`)
+        const context = new OffscreenCanvas(across, down).getContext('2d', { alpha: false })!
+        const count = across > 1920 ? 30 : 60
+        let began = 0
+        for (let index = -2; index < count; index += 1) {
+          if (index === 0) began = performance.now()
+          const { picture } = await room.draw(moment((index + 2) / 30, across, down), 10000, Object.fromEntries((['picture', ...uses.filter(use => use !== 'picture')]).map(use => [use, page(`hsl(${index} 50% 50%)`, '#f00', across, down)])))
+          context.drawImage(picture, 0, 0)
+          picture.close()
+        }
+        context.getImageData(0, 0, 1, 1)
+        await tell({ speed: `works on ${uses.join(' and ')}, ${across} × ${down}`, frames: Math.round(count / (performance.now() - began) * 1000) })
+        room.close()
+      }
     }
   },
   // The last: what the card was given goes on a while after it was let go.

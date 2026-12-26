@@ -9,7 +9,7 @@ import { halvesOf } from './camera.ts'
 import { alongIn, everyone, idOf, moved, otherOf, whoOf } from './cast.ts'
 import { parted } from './captions.ts'
 import { passing } from './entrances.ts'
-import { CAST_SINCE, CODE_SINCE, endOf, figureSince, FRAME_RATES, intoAfter, LETTERING_SINCE, LINES_SINCE, LONGEST, MOST_CAST, MOST_SCENES, MOST_SEGMENTS, mostOf, newId, SHORTEST, usualCaptions, usualLettering, versionFor, wrongAction, wrongCaptions, wrongLettering, wrongScene, wrongWith, wrongStand } from './document.ts'
+import { CAST_SINCE, endOf, figureSince, FRAME_RATES, intoAfter, LETTERING_SINCE, LINES_SINCE, LONGEST, MOST_CAST, MOST_SCENES, MOST_SEGMENTS, mostOf, newId, sceneSince, SHORTEST, usualCaptions, usualLettering, versionFor, wrongAction, wrongCaptions, wrongLettering, wrongScene, wrongWith, wrongStand } from './document.ts'
 import { mendable, mended } from './pulse.ts'
 import { wrongRecording } from './recording.ts'
 
@@ -248,7 +248,7 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       if (wrong) throw new Refused(at, wrong)
       if (next.action) throw new Refused(at, 'an action is she alone: it has no scenes')
       if (Object.keys(next.scenes ?? {}).length >= MOST_SCENES && !Object.hasOwn(next.scenes!, step.id)) throw new Refused(at, `a film has ${MOST_SCENES} scenes at most`)
-      next = { ...next, version: Math.max(next.version, CODE_SINCE), scenes: { ...next.scenes, [step.id]: { name: step.scene.name, code: step.scene.code } } }
+      next = { ...next, version: Math.max(next.version, sceneSince(step.scene)), scenes: { ...next.scenes, [step.id]: { name: step.scene.name, code: step.scene.code } } }
     } else if (step.do === 'beats') {
       const media = next.media[step.media]
       if (!media?.beats) throw new Refused(at, `${step.media} has no beats that were found`)

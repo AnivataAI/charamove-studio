@@ -10,12 +10,12 @@ import { Scenes } from '../scenes/scenes.ts'
 import type { Stopped } from './agentScenes.ts'
 import type { Found, Stood } from './checking.ts'
 import { laidOn } from './captions.ts'
-import { highAt, placeOf, viewAt } from './camera.ts'
+import { placeOf, viewAt } from './camera.ts'
 import { captionsWrong, cutOff, endsAt, faceSeen, jumps, mouthAgainst, letteringOver, offBeat, seam, shotsWrong, SIDE, stiff, unlike } from './checking.ts'
 import type { Who } from './cast.ts'
 import { alike, everyone, filmOf, idOf, seenOf, showsOf, standing } from './cast.ts'
 import { onWay } from './entrances.ts'
-import { compose, onStage } from './compose.ts'
+import { castFor, compose } from './compose.ts'
 import { drawLettering, letteringFor } from './lettering.ts'
 import { framesOf } from './exportFrames.ts'
 import { lineAt } from './lines.ts'
@@ -190,8 +190,8 @@ export class Looker {
       // She alone, or her face, is looked for where she stands: not as the shot there sees her.
       for (const { film: wanted, time, cell: index, mark } of shown) {
         const seen = view === 'whole' ? wanted : { ...wanted, segments: wanted.segments.filter(({ row }) => row !== 'camera') }
-        for (const { run: own, film: theirs } of run ? onStage(seen, run, time) : []) {
-          own.fit(highAt(theirs, time, own, whole.height))
+        for (const { run: own, high } of run ? castFor(seen, run, time, whole.height) : []) {
+          own.fit(high)
           while (!own.go(time, 12)) await breathe()
         }
         // Each has its lettering designed first, which takes a while.

@@ -147,7 +147,7 @@ The video is read on your computer with MediaPipe and is not kept. Body movement
 
 ### Code scenes
 
-A code scene is a JavaScript module that draws part of the picture, behind or in front of the characters, with canvas 2D or WebGL2. It can respond to the time, the beat, the loudness and pitch of the music, the lyrics, and where the characters are. Nine are included, and others can be written by hand or by an AI. The full interface is in [src/scenes/guide.md](../src/scenes/guide.md).
+A code scene is a JavaScript module that draws part of the picture, behind or in front of the characters, with canvas 2D or WebGL2. It can respond to the time, the beat, the loudness and pitch of the music, the lyrics, and where the characters are. A scene in front can also work on the picture itself: grade it, blur what is behind the characters, or join two shots in a transition. Sixteen are included, and others can be written by hand or by an AI. The full interface is in [src/scenes/guide.md](../src/scenes/guide.md).
 
 Scenes run in a sandbox without access to the network, files, keys or the rest of the app. One that does not finish in time is stopped, and a film with a scene that fails is not exported.
 
