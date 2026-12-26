@@ -4,10 +4,12 @@ import type { Step } from './commands.ts'
 import type { Film, Scene, Segment } from './document.ts'
 import { wholeFilm } from './cast.ts'
 import { endOf, newId, SHORTEST } from './document.ts'
+import { cutNear } from './sides.ts'
 import { roomFor } from './room.ts'
 
-/** So long (s) a transition lasts to begin with, about where the film is looked at. */
+/** So long (s) a transition lasts to begin with, about the cut next to where the film is looked at, when that is within `NEAR`, or else right there. */
 const PASSING = 1
+const NEAR = 1.5
 
 /** `scene` as one of the film's: that which is there already, or a new one, with the step that takes it in. */
 function taken(film: Film, scene: Scene): { id: string, steps: Step[] } {
@@ -19,12 +21,13 @@ function taken(film: Film, scene: Scene): { id: string, steps: Step[] } {
   return { id: `x${number}`, steps: [{ do: 'scene', id: `x${number}`, scene }] }
 }
 
-/** Puts `scene` in from `time` on, until the next one on its row; `passing`: a transition, about `time`. Gives the segment's id too. */
+/** Puts `scene` in from `time` on, behind everyone until the next there, before them to the end; `passing`: a transition, about the cut near `time`. Gives the segment's id too. */
 export function sceneIn(film: Film, scene: Scene, row: 'backdrop' | 'front', time: number, passing = false): { id: string, steps: Step[] } {
   const { id: of, steps } = taken(film, scene)
   const id = newId(wholeFilm(film))
-  const now = Math.max(0, Math.min(film.seconds - SHORTEST, passing ? time - PASSING / 2 : time))
-  const next = film.segments.filter(each => each.row === row && each.start > now + SHORTEST).map(({ start }) => start)
+  const now = Math.max(0, Math.min(film.seconds - SHORTEST, passing ? (cutNear(film, time, NEAR) ?? time) - PASSING / 2 : time))
+  // Those before everyone lie over each other.
+  const next = film.segments.filter(each => row === 'backdrop' && each.row === row && each.start > now + SHORTEST).map(({ start }) => start)
   const until = passing ? Math.min(film.seconds, now + PASSING) : Math.min(film.seconds, ...next)
   const segment = { id, row, kind: 'code', scene: of, start: now, duration: until - now }
   return { id, steps: [...steps, { do: 'add', segment }, ...roomFor(film, { ...segment, amount: 1, source: 'hand' })] }

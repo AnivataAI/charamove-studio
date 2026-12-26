@@ -13,9 +13,12 @@ import { endOf, MOST_CODE, newId } from './document.ts'
 import { NotDone } from './notDone.ts'
 import { roomFor } from './room.ts'
 import { wrongValue } from '../scenes/params.ts'
+import { usesOf } from '../scenes/uses.ts'
 import { READY_SCENES, readyScene, sceneGuide, type ReadyScene } from '../scenes/ready.ts'
 import { sheetOf } from '../scenes/sheet.ts'
+import { cardFor } from '../scenes/card.ts'
 import { knownParams, paramsOf, Scenes, troubleOf } from '../scenes/scenes.ts'
+import { cutUnder, worksOn } from './sides.ts'
 
 /** Where a scene stands, as an AI asks for it. */
 export interface Place { row?: 'backdrop' | 'front', start?: number, duration?: number, into?: number, fadeIn?: number, fadeOut?: number }
@@ -221,7 +224,8 @@ const plainParam = ({ name, ...param }: SceneParam) => ({ ...param, ...(typeof n
 async function tryOut(bench: Bench, film: Film, segment: Segment): Promise<{ trouble: Trouble | null, at?: number, said: readonly string[], took: number, /** It shows what is said itself. */ own?: boolean, notes: string[] }> {
   const alone: Film = { ...film, segments: film.segments.filter(({ kind, id }) => kind !== 'code' || id === segment.id) }
   // Those the page shows say where everyone is: nothing of them is drawn for it.
-  const around: Around = { run: film.figure ? bench.state.her?.run ?? null : null, high: film.frame.height }
+  const around: Around = { run: film.figure ? bench.state.her?.run ?? null : null, high: film.frame.height, card: true }
+  const uses = worksOn(film, segment)
   const times = Array.from({ length: TRIED }, (_, index) => segment.start + (segment.duration - 1 / film.frame.fps) * index / (TRIED - 1)).filter(time => time >= 0)
   const small = new OffscreenCanvas(COMPARED, Math.max(1, Math.round(COMPARED * film.frame.height / film.frame.width))).getContext('2d', { willReadFrequently: true })!
   const seen = (scenes: Scenes) => {
@@ -233,6 +237,10 @@ async function tryOut(bench: Bench, film: Film, segment: Segment): Promise<{ tro
   try {
     const took: number[] = []
     let [plain, before] = [true, new Uint8ClampedArray()]
+    // One that works on the picture is seen by what it makes of it.
+    if (uses.length > 0) small.drawImage(cardFor(uses, small.canvas.width, small.canvas.height).picture!, 0, 0)
+    const card = small.getImageData(0, 0, small.canvas.width, small.canvas.height).data
+    let idle = uses.length > 0
     for (const time of times) {
       await one.ready(alone, time, around)
       const known = one.known(segment.id)
@@ -240,9 +248,13 @@ async function tryOut(bench: Bench, film: Film, segment: Segment): Promise<{ tro
       took.push(known?.took ?? 0)
       before = seen(one)
       plain &&= before.every((value, index) => value === before[index % 4])
+      idle &&= before.every((value, index) => Math.abs(value - card[index]) < 24)
     }
     const notes: string[] = []
     if (plain) notes.push('Every moment that was tried is one plain colour, or nothing: was anything drawn?')
+    if (idle) notes.push('At every moment that was tried it leaves the picture as it was: does it do anything?')
+    if (segment.row === 'backdrop' && usesOf(film.scenes![segment.scene!].code).length > 0) notes.push('It has uses, and is on the row backdrop, where there is nothing under it: f.picture and the others are null there. Put it on the row front.')
+    if (uses.some(use => use === 'before' || use === 'after') && cutUnder(film, segment) === null) notes.push('Nothing changes under it: before and after are the same picture. Put it over where a shot or a backdrop begins, that about its middle.')
     await other.ready(alone, times.at(-1)!, around)
     const again = seen(other)
     const apart = again.reduce((many, value, index) => many + (Math.abs(value - before[index]) > 12 ? 1 : 0), 0) / again.length

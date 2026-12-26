@@ -10,7 +10,7 @@ import { newFilm } from '../animate/document.ts'
 import { sceneIn } from '../animate/sceneSteps.ts'
 import { shifted } from '../animate/shots.ts'
 
-interface Asked { id: number, load?: string, tune?: object, draw?: { time: number, figures: { x: number }[] } }
+interface Asked { id: number, load?: string, tune?: object, draw?: { time: number, cut?: number, figures: { x: number }[], pictures?: Record<string, object> } }
 const asked: Asked[] = []
 let [rooms, slow] = [0, 0]
 const heard = new Set<(event: object) => void>()
@@ -21,7 +21,14 @@ class Port {
   postMessage(data: unknown) { queueMicrotask(() => this.other!.onmessage?.({ data })) }
   close() {}
 }
+/** A canvas that only gives pictures. */
+class Page {
+  constructor(public width: number, public height: number) {}
+  getContext() { return new Proxy({ canvas: this } as Record<PropertyKey, unknown>, { get: (own, name) => (name in own ? own[name] : () => {}) }) }
+  transferToImageBitmap() { return new Picture() }
+}
 Object.assign(globalThis, {
+  OffscreenCanvas: Page,
   window: globalThis,
   addEventListener: (_: string, hear: (event: object) => void) => heard.add(hear), removeEventListener: (_: string, hear: (event: object) => void) => heard.delete(hear),
   localStorage: { getItem: () => null, setItem() {} }, ImageBitmap: Picture, createImageBitmap: async () => new Picture(),
@@ -87,4 +94,72 @@ test('one before everyone is moved and leaves those under it as they are', () =>
   const [was, now] = [over.film, moved].map(({ segments }) => segments.find(({ id }) => id === under.id)!)
   assert.deepEqual([now.start, now.duration], [was.start, was.duration])
   assert.notEqual(moved.segments.find(({ id }) => id === over.id)!.start, over.film.segments.find(({ id }) => id === over.id)!.start)
+})
+
+const takes = (uses: string[]) => `export const uses = ${JSON.stringify(uses)}\nexport function draw() {}`
+const lay = (film: Film, uses: string[], start: number, duration: number) => {
+  const { id, steps } = sceneIn(film, { name: `${uses} ${start}`, code: takes(uses) }, 'front', start)
+  return { id, film: done(film, [...steps, { do: 'change', id, set: { start, duration } }], 'hand') }
+}
+
+test('what works on the picture is given it, the lowest first, and again only when the picture is another', async () => {
+  const first = put(plain, 'behind', 'backdrop', 0)
+  const under = lay(first.film, ['picture', 'behind'], 2, 10)
+  const { film } = lay(under.film, ['picture', 'people'], 3, 5)
+  asked.length = 0
+  const scenes = new Scenes(kept)
+  await scenes.ready(film, 4, { run, high: 1080 })
+  const given = () => asked.flatMap(({ draw }) => (draw ? [Object.keys(draw.pictures ?? {}).join()] : []))
+  assert.deepEqual(given(), ['', 'picture,behind', 'picture,people'])
+  // For the eye alone: the same picture is not worked on twice.
+  const around = { run, high: 1080, look: 'a' }
+  const settled = async (film: Film, around: Around) => { while (!scenes.ask(film, 4, around) || !scenes.work(film, 4, around)) await wait(2) }
+  await settled(film, around)
+  const worked = () => given().filter(Boolean).length
+  const many = worked()
+  await settled(film, around)
+  assert.equal(worked(), many)
+  await settled(film, { ...around, look: 'b' })
+  assert.equal(worked(), many + 2)
+  // Something else in the film is changed: it may be of the picture.
+  await settled(done(film, [{ do: 'film', set: { stand: { ...film.stand, x: 0.2 } } }], 'hand'), { ...around, look: 'b' })
+  assert.equal(worked(), many + 4)
+  scenes.dispose()
+})
+
+test('over a cut both backdrops are there, each at the time next to it, and it is told when the cut is', async () => {
+  const first = put(plain, 'one', 'backdrop', 0)
+  const second = put(first.film, 'two', 'backdrop', 6)
+  const { film } = lay(second.film, ['before', 'after'], 5.5, 1)
+  for (const [time, times, names] of [[5.8, [5.8, 0], 'picture,after'], [6.2, [0.2, 5.999], 'picture,before']] as const) {
+    asked.length = 0
+    const scenes = new Scenes(kept)
+    await scenes.ready(film, time, { run, high: 1080 })
+    const draws = asked.flatMap(({ draw }) => (draw ? [draw] : []))
+    assert.deepEqual(draws.filter(({ pictures }) => !pictures).map(({ time }) => Math.round(time * 1000) / 1000).sort(), [...times].sort())
+    const [over] = draws.filter(({ pictures }) => pictures)
+    assert.equal(Object.keys(over.pictures!).join(), names)
+    assert.ok(Math.abs(over.cut! - 0.5) < 1e-9)
+    scenes.dispose()
+  }
+})
+
+test('a blur behind them is on both sides of a cut, and a look over what comes of it', async () => {
+  const first = put(plain, 'one', 'backdrop', 0)
+  const second = put(first.film, 'two', 'backdrop', 6)
+  const look = lay(second.film, ['picture'], 0, 20)
+  const blur = lay(look.film, ['behind', 'people'], 0, 20)
+  const { film } = lay(blur.film, ['before', 'after'], 5.5, 1)
+  asked.length = 0
+  const scenes = new Scenes(kept)
+  await scenes.ready(film, 5.8, { run, high: 1080 })
+  const works = asked.flatMap(({ draw }) => (draw?.pictures ? [[Object.keys(draw.pictures).join(), Math.round(draw.time * 1000) / 1000]] : []))
+  // The side that is on is the picture, blurred already; the other is blurred by itself, at the cut.
+  assert.deepEqual(works, [['picture,behind,people', 5.8], ['picture,behind,people', 6], ['picture,after', 0.3], ['picture', 5.8]])
+  const [low] = film.segments.filter(({ id }) => id === blur.id)
+  assert.ok(scenes.still(low))
+  await scenes.ready(film, 8, { run, high: 1080 })
+  assert.equal(rooms, 3)
+  scenes.dispose()
+  assert.equal(rooms, 0)
 })
