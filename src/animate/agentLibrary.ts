@@ -10,7 +10,7 @@ import type { Figure, StudioHost } from '../host.ts'
 import type { AgentFigure, Asked as Pose, Done } from './agentFigure.ts'
 import type { By } from './filmStore.ts'
 import { differencesBetween, pieceOf } from '../differences.ts'
-import { draftFrom, named, withSplit } from '../edits.ts'
+import { draftFrom, named, withBoth } from '../edits.ts'
 import { FIGURE_FRAME_CLIPS } from '@myriad-you/figure-player/workbench'
 import { ALL_FRAMES, sizeOfFrames } from '../frames.ts'
 import { healthOf } from '../health.ts'
@@ -241,7 +241,7 @@ export class AgentLibrary {
     const rows = a.base === b.base ? await piecesOf(this.host, figure.key, a.base) : null
     if (!rows) return { how: 'They were not made on one package, so what is otherwise cannot be listed. Look at each: look_figure with version.' }
     const [was, now] = [a.draft(rows), b.draft(rows)]
-    const called = new Map(named(withSplit(withSplit(rows, now.assigned), was.assigned), now.changes).map(({ target, label }) => [target, label]))
+    const called = new Map(named(withBoth(rows, was, now), now.changes).map(({ target, label }) => [target, label]))
     const all = differencesBetween(was, now, rows)
     const plain = (steps: readonly object[]) => steps.map(step => Object.fromEntries(Object.entries(step).filter(([name]) => name !== 'op' && name !== 'target')))
     return {

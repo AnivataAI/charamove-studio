@@ -41,7 +41,7 @@ import { ConvertSheet } from './ConvertSheet'
 import { copy, language } from './copy'
 import { forgetDrafts, hasDraft, keepDraft, leftDraft, leftOnSite, namedIn, namedInDrafts } from './drafts'
 import { takeOver } from './left'
-import { bodyReferences, carried, draftFrom, groundOf, isHair, isShift, motionFor, named, previewFrom, recordFrom, renamedTo, rowOfLayer, sameDraft, shownLayers, sizedAs, splitOff, tintOf, withChange, withLayer, withRegions, withSplit } from './edits'
+import { bodyReferences, carried, cutOtherwise, draftFrom, groundOf, isHair, isShift, motionFor, named, previewFrom, recordFrom, renamedTo, rowOfLayer, sameDraft, shownLayers, sizedAs, splitOff, tintOf, withChange, withLayer, withRegions, withSplit } from './edits'
 import { facesOf, followed } from './faces'
 import { HealthSheet } from './HealthSheet'
 import { readFrom, takeAsFigure } from './livliv/take'
@@ -1256,8 +1256,8 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
     else if (inBones && !armsOut) made = armless(made)
     return { ...opened.base, playback: made, manifest: { ...opened.base.manifest, anime25dPlayback: made } }
   }, [opened, asBound, armsOut, inBones])
-  // Changes saved on what was split off cannot be shown on one where that is put back, or split otherwise.
-  const comparesSaved = comparing && splitOff(saved).some(({ target }) => saved.changes[target]) && JSON.stringify(saved.assigned) !== JSON.stringify(draft.assigned)
+  // A piece changed in what is saved cannot be shown so where other parts of it are split off.
+  const comparesSaved = comparing && cutOtherwise(saved, draft, basePieces)
   const stagePackage = opened ? (showing === 'trial' && trial ? trial : showing === 'draft' && !comparesSaved ? bound! : opened.shown) : null
   // Asked for another meanwhile, one asked for again is taken in again.
   useEffect(() => { setLanded(was => (was === stagePackage?.manifest ? was : null)) }, [stagePackage?.manifest])
@@ -2111,6 +2111,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
                       playback={opened.base.playback}
                       atlasUrl={opened.base.atlasUrl}
                       rows={rows}
+                      hidden={rows.flatMap(row => (draft.changes[row.target]?.removed ? row.layers : []))}
                       assigned={draft.assigned ?? []}
                       taken={[...added, ...(draft.assigned ?? [])]}
                       strokes={strokes.present}

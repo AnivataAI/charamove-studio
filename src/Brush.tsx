@@ -103,11 +103,13 @@ function useAtlasPixels(atlasUrl: string) {
 }
 
 /** What the painted pixels become. */
-export function BrushPanel({ host, playback, atlasUrl, rows, assigned, taken, strokes, tool, make, onTool, onMade, onClear, onCancel, onDrop, onBusy, onError }: {
+export function BrushPanel({ host, playback, atlasUrl, rows, hidden, assigned, taken, strokes, tool, make, onTool, onMade, onClear, onCancel, onDrop, onBusy, onError }: {
   host: StudioHost
   playback: Playback
   atlasUrl: string
   rows: readonly PieceRow[]
+  /** The layers of what is taken off. */
+  hidden: readonly string[]
   /** What was split off so far. */
   assigned: readonly Assigned[]
   /** Piece ids already made (added or moved into), not to be made again. */
@@ -146,7 +148,7 @@ export function BrushPanel({ host, playback, atlasUrl, rows, assigned, taken, st
     const mask = drawnMask(strokes, maskSize(playback))
     readAtlas().then(atlas => {
       if (gone) return
-      const ranked = sourcesUnder(playback, mask, atlas)
+      const ranked = sourcesUnder(playback, mask, atlas, hidden)
       setSources(ranked)
       setFrom(old => (old && ranked.some(source => source.layer === old) ? old : ranked[0]?.layer ?? null))
     }, onError)

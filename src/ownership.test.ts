@@ -22,6 +22,7 @@ test('the brush takes from the layer that draws most of what was painted, not fr
   assert.deepEqual(rankSources(playback, low, alpha, atlasSize).map(source => source.layer), ['topwear'], 'the fringe is clear down there; the face is never taken from')
   const high = [{ x: 10, y: 2 }]
   assert.deepEqual(rankSources(playback, high, alpha, atlasSize).map(source => source.layer), ['front-hair', 'topwear'], 'both draw it: the one on top first')
+  assert.deepEqual(rankSources(playback, high, alpha, atlasSize, ['front-hair']).map(source => source.layer), ['topwear'], 'what is taken off is not seen')
 })
 
 test('the layer one sees comes before one that lies behind all of it', () => {

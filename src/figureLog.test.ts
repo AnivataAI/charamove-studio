@@ -57,3 +57,23 @@ test('what the user steps back over is not gone past, nor in the way', () => {
   other.stepBack()
   assert.deepEqual([other.undo(true), other.names()], ['b', ['a', 'b']])
 })
+
+test('what the user has since done with what an AI split off, or moved into a piece, is told before that goes back', () => {
+  const ai: By = { source: 'agent', name: 'c' }
+  const clash = (assigned: Draft['assigned'], since: Partial<Draft>) => {
+    const log = new FigureLog()
+    const none: Draft = { changes: {}, unmatched: [] }
+    const split = { ...none, assigned }
+    log.see('m', none)
+    log.as(ai, 'split', () => log.see('m', split))
+    log.see('m', { ...split, ...since })
+    return log.own(ai)!.clash.map(({ id }) => id)
+  }
+  const pin = [{ target: 'objects:split-a', label: 'pin', from: 'topwear', mask: 'm', x: 1, y: 2 }]
+  const joined = [{ target: 'headwear', from: 'topwear', mask: 'm', x: 1, y: 2 }]
+  assert.deepEqual(clash(pin, {}), [])
+  assert.deepEqual(clash(pin, { changes: { headwear: { order: { above: 'objects:split-a' } } } }), ['headwear'])
+  assert.deepEqual(clash(joined, { changes: { headwear: { redrawn: { 'headwear.brush': { of: 'a', image: 'b' } } } } }), ['headwear'])
+  assert.deepEqual(clash(joined, { changes: { headwear: { redrawn: { headwear: { of: 'a', image: 'b' } } } } }), [])
+  assert.deepEqual(clash(joined, { chains: { 'headwear.brush': [[[1, 2], [3, 4]]] } }), ['draft.chains headwear.brush'])
+})

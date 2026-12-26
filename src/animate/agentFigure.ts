@@ -389,7 +389,8 @@ export class AgentFigure {
     const url = await this.host.atlasUrl(out.ground)
     const atlas = await atlasPixels(url).finally(() => URL.revokeObjectURL(url))
     const mask = maskOfArea(area, out.playback)
-    const sources = sourcesUnder(out.playback, mask, atlas)
+    // What is taken off is not seen there; said by name, it is what is meant.
+    const sources = sourcesUnder(out.playback, mask, atlas, from === undefined ? out.rows.flatMap(row => (out.draft.changes[row.target]?.removed ? row.layers : [])) : [])
     if (sources.length === 0) throw new Refused(at, 'nothing that can be split off is drawn there: only what is worn or held, and hair, can be')
     if (from !== undefined && !sources.some(({ layer }) => layer === from)) throw new Refused(at, `${from} draws nothing there; ${sources.map(({ layer }) => layer).join(', ')} do`)
     const kept = await keepMask(this.host, mask)

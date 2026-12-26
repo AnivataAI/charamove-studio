@@ -72,3 +72,11 @@ test('two pictures are not alike where they are not, and what is near is one box
   put(70, 30)
   assert.deepEqual(changedBoxes(a, b, width, height), [{ x: 0, y: 0, w: 24, h: 8 }, { x: 64, y: 24, w: 8, h: 8 }])
 })
+
+test('a piece split off in both is told by its name, or by what was painted', () => {
+  const pin = { target: 'objects:split-a', label: 'pin', from: 'topwear:bow', mask: 'm', x: 1, y: 2 }
+  const told = (b: Draft) => differencesBetween({ ...none, assigned: [pin] }, b, rows).map(({ aspect, target }) => `${aspect} ${target}`)
+  assert.deepEqual(told({ ...none, assigned: [pin], changes: { 'objects:split-a': { name: 'star' } } }), ['rename objects:split-a'])
+  assert.deepEqual(told({ ...none, assigned: [{ ...pin, mask: 'n' }] }), ['assign objects:split-a'])
+  assert.deepEqual(told(none), ['assign objects:split-a'])
+})

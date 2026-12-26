@@ -7,7 +7,7 @@ import type { KeptImage, Taken } from '../host.ts'
 import type { Arrived } from '../newPiece.ts'
 import type { Area, Cut } from '../splitting.ts'
 import type { Arms } from '../worn.ts'
-import { ADDED_CLASSES, addedRow, carried, classOf, defaultMount, joinable, motionFor, mountsFor, mountTarget, newPieceId, NO_SHIFT, splitKinds, withChange, withLayer, withSplit } from '../edits.ts'
+import { ADDED_CLASSES, addedRow, carried, classOf, defaultMount, joinable, motionFor, mountsFor, mountTarget, newPieceId, NO_SHIFT, splitKinds, splitOff, withChange, withLayer, withSplit } from '../edits.ts'
 import { isStill } from '../boundSteps.ts'
 import { canvasOf, pieceFromFigure, pieceFromPicture, pieceOfKind, withPiece } from '../newPiece.ts'
 import { SCALE, shapeOf } from '../shape.ts'
@@ -106,7 +106,8 @@ export function canDo(row: PieceRow): FigureStep['do'][] {
 export function figureDone(draft: Draft, rows: readonly PieceRow[], references: readonly string[], steps: readonly FigureStep[], adding: Adding): Draft {
   let next = draft
   // Bones go with their piece step by step: a name one step frees, the next may give to another.
-  for (const [at, step] of steps.entries()) next = carried(next, stepDone(next, withSplit(rows, next.assigned), references, step, at, adding, draft.assigned))
+  const others = references.filter(target => !rows.find(row => row.target === target)?.split)
+  for (const [at, step] of steps.entries()) next = carried(next, stepDone(next, withSplit(rows, next.assigned), [...others, ...splitOff(next).map(({ target }) => target)], step, at, adding, draft.assigned))
   return next
 }
 

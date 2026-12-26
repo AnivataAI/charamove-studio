@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Draft, Playback } from '../edits.ts'
 import type { FigureStep } from './figureSteps.ts'
-import { armRows, hairRows, pieceRows, withChange } from '../edits.ts'
+import { armRows, hairRows, pieceRows, withChange, withSplit } from '../edits.ts'
 import { FigureLog, touchedBetween } from '../figureLog.ts'
 import { gridStep } from './figureSheet.ts'
 import { boundTold } from './boneSteps.ts'
@@ -101,6 +101,11 @@ test('what was split off is changed like any other piece, and put back with all 
   assert.throws(() => figureDone(split, rows, [target], [{ do: 'add', path: 'p', above: target }], { ...ADDING, brought: new Map([[0, { image: { hash: 'h', width: 9, height: 9 } }]]) } as never), /cannot be put by/)
   const dropped = from(changed, { do: 'drop', piece: target })
   assert.deepEqual([dropped.changes, dropped.assigned], [{}, undefined])
+  // Dropped, it is no piece any more to the steps after, whose name the next one split off gets.
+  const cutAway = withSplit(rows, split.assigned)
+  for (const step of [{ do: 'colour', piece: target, hue: 3 }, { do: 'order', piece: 'headwear:star', above: target }] as FigureStep[]) {
+    assert.throws(() => figureDone(split, cutAway, [target], [{ do: 'drop', piece: target }, step], ADDING), /there is no piece|cannot be put by/)
+  }
   // What was cut out of it goes back with it.
   const twice = figureDone(split, rows, [], [{ do: 'split' }], { ...ADDING, brought: new Map([[0, { cut: { ...cut.cut, from: target } }]]) })
   assert.equal(twice.assigned?.length, 2)

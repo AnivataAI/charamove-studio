@@ -5,7 +5,7 @@
 import type { By } from './animate/filmStore'
 import type { Draft } from './edits.ts'
 import { undoneIn } from './animate/filmStore.ts'
-import { renamedTo } from './edits.ts'
+import { areaKey, joinedLayers, renamedTo } from './edits.ts'
 
 interface Made {
   rev: number
@@ -177,10 +177,14 @@ export class FigureLog {
     const since = touchedBetween(made.after, now)
     // A picture drawn over a layer goes by the layer as it was then: with what was split off it put back, it would be lost.
     const cut = new Set([made.before, made.after].flatMap(({ assigned = [] }) => assigned.filter(({ target }) => made.touched.includes(`draft.assigned ${target}`)).map(({ from }) => from)))
+    // What it moved into a piece is a layer of that, drawn over or given bones since.
+    const its = new Set((made.after.assigned ?? []).filter(each => !made.before.assigned?.some(other => areaKey(other) === areaKey(each))).map(areaKey))
+    const joined = [...joinedLayers(now.assigned)].flatMap(([each, layer]) => (its.has(areaKey(each)) ? [layer] : []))
+    for (const layer of joined) cut.add(layer)
     const redrawn = since.filter(id => [...cut].some(layer => now.changes[id]?.redrawn?.[layer] && !alike(now.changes[id].redrawn[layer], made.after.changes[id]?.redrawn?.[layer])))
     // What it split off goes back, and what was changed of that, or cut out of it, with it.
     const fresh = new Set((made.after.assigned ?? []).flatMap(({ target }) => (splitOff(made.after, target) && !splitOff(made.before, target) ? [target] : [])))
-    const onSplit = since.filter(id => fresh.has(id) || (id.startsWith('draft.assigned ') && now.assigned?.some(({ target, from }) => id === `draft.assigned ${target}` && [...fresh].some(piece => from === piece || from.startsWith(`${piece}.brush`)))))
+    const onSplit = since.filter(id => fresh.has(id) || joined.some(layer => id === `draft.chains ${layer}`) || (now.changes[id]?.order && fresh.has(Object.values(now.changes[id].order!)[0])) || (id.startsWith('draft.assigned ') && now.assigned?.some(({ target, from }) => id === `draft.assigned ${target}` && [...fresh].some(piece => from === piece || from.startsWith(`${piece}.brush`)))))
     return {
       label: made.label,
       clash: [...new Set([...made.touched.filter(id => since.includes(id)), ...redrawn, ...onSplit])].map(id => this.lastOn(id)),

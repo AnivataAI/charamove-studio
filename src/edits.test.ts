@@ -1,7 +1,7 @@
-import type { Added, Draft, Playback } from './edits.ts'
+import type { Added, Assigned, Draft, Playback } from './edits.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { carried, bodyReferences, defaultMount, draftFrom, hairRows, mountTarget, moved, motionFor, mountsFor, newPieceId, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, sitsOnHead, sizedAs, splitKinds, withChange, withSplit } from './edits.ts'
+import { carried, bodyReferences, cutOtherwise, defaultMount, draftFrom, hairRows, mountTarget, moved, motionFor, mountsFor, newPieceId, pieceRows, previewFrom, recordFrom, rowOfLayer, sameDraft, sitsOnHead, sizedAs, splitKinds, withChange, withSplit } from './edits.ts'
 import { touchedBetween } from './figureLog.ts'
 
 /** A package split the old way, as the site's figures are today. */
@@ -352,7 +352,7 @@ test('put back, it takes along what was changed of it and what was cut out of it
   const inner = { ...brooch, target: 'objects:split-b', from: 'objects:split-a' }
   const draft: Draft = { changes: { 'objects:split-a': { removed: true }, 'topwear:bow': { order: { above: 'objects:split-a' }, recolor: { hue: 5, saturation: 0, lightness: 0 } } }, assigned: [brooch, inner], unmatched: [] }
   const back = carried(draft, { ...draft, assigned: [inner] })
-  assert.deepEqual([back.assigned, back.changes], [undefined, { 'topwear:bow': { order: undefined, recolor: { hue: 5, saturation: 0, lightness: 0 } } }])
+  assert.deepEqual([back.assigned, JSON.parse(JSON.stringify(back.changes))], [undefined, { 'topwear:bow': { recolor: { hue: 5, saturation: 0, lightness: 0 } } }])
   assert.deepEqual(carried(draft, { ...draft, assigned: [brooch] }).changes, draft.changes)
   // The same areas as another object, such as those read back from a save, are not taken for others.
   const again = structuredClone(draft)
@@ -362,4 +362,56 @@ test('put back, it takes along what was changed of it and what was cut out of it
 test('on a package without pieces, what is split off is of no kind that is changed as a whole', () => {
   assert.deepEqual(splitKinds(split), ['headwear', 'earwear', 'neckwear', 'objects'])
   assert.deepEqual(splitKinds(coarse), ['earwear', 'objects'])
+})
+
+const BONES: [number, number][][] = [[[1, 2], [3, 4]]]
+const into = (mask: string): Assigned => ({ target: 'topwear:bow', from: 'topwear:cardigan', mask, x: 1, y: 1 })
+
+test('areas left take the names of those put back, and all that is of them with it', () => {
+  const [a, b] = [into('a'), into('b')]
+  // Cut out of what the second moved, which is drawn over and has bones.
+  const inner = { ...brooch, from: 'topwear:bow.brush-b' }
+  const draft: Draft = {
+    changes: { 'topwear:bow': { redrawn: { 'topwear:bow.brush': { of: '1', image: 'one' }, 'topwear:bow.brush-b': { of: '2', image: 'two' } } }, 'objects:split-a': { removed: true } },
+    chains: { 'topwear:bow.brush': BONES, 'topwear:bow.brush-b': [...BONES, ...BONES] },
+    assigned: [a, b, inner],
+    unmatched: [],
+  }
+  const back = carried(draft, { ...draft, assigned: [b, inner] })
+  assert.deepEqual(back.assigned, [b, { ...inner, from: 'topwear:bow.brush' }])
+  assert.deepEqual(back.changes['topwear:bow'].redrawn, { 'topwear:bow.brush': { of: '2', image: 'two' } })
+  assert.deepEqual([back.chains, back.changes['objects:split-a']], [{ 'topwear:bow.brush': [...BONES, ...BONES] }, { removed: true }])
+  // Without the second, what was cut out of it goes too, and the first stays as it was.
+  const first = carried(draft, { ...draft, assigned: [a, inner] })
+  assert.deepEqual([first.assigned, Object.keys(first.changes), first.chains], [[a], ['topwear:bow'], { 'topwear:bow.brush': BONES }])
+  // Back to what was saved, whatever that has: nothing of it is taken for what went.
+  for (const before of [back, first, { ...draft, assigned: [a, b, inner, into('c')] }]) assert.deepEqual(carried(before, structuredClone(draft)), draft)
+  const kept: Draft = { changes: { 'objects:split-a': { recolor: { hue: 9, saturation: 0, lightness: 0 } } }, assigned: [a, { ...brooch, from: 'topwear:bow.brush' }], unmatched: [] }
+  assert.deepEqual(JSON.parse(JSON.stringify(carried({ ...kept, assigned: [...kept.assigned!, b] }, kept))), kept)
+})
+
+test('bones of what was moved into a piece are read back as they were saved', () => {
+  const draft: Draft = { changes: {}, chains: { 'topwear:bow': BONES, 'topwear:bow.brush': BONES }, assigned: [into('a')], unmatched: [] }
+  const read = draftFrom(recordFrom(draft, pieceRows(split), 'm'), pieceRows(split))
+  assert.deepEqual([read.unmatched, read.chains], [[], draft.chains])
+  assert.ok(sameDraft(read, draft, pieceRows(split)))
+})
+
+test('what is split off holds no skin, and hangs from where it is once that is known', () => {
+  const neck: Playback = { version: 8, layers: [{ name: 'topwear', role: 'topwear' }, { name: 'neckwear:split-a', role: 'neckwear', x: 4, y: 5, w: 10, h: 3 }] }
+  const area = { ...brooch, target: 'neckwear:split-a', from: 'topwear' }
+  const [row] = withSplit(pieceRows(neck).map(row => ({ ...row, holdsSkin: true })), [area]).filter(({ split }) => split)
+  assert.equal(row.holdsSkin, false)
+  const motion = motionFor(withSplit([], [area])[0], 'sway')
+  const step = recordFrom({ changes: { 'neckwear:split-a': { motion } }, assigned: [area], unmatched: [] }, pieceRows(neck), 'm').steps[1]
+  assert.deepEqual(step.op === 'motion' && step.motion?.anchor, [9, 5])
+})
+
+test('a piece changed in what is saved is not shown on one other parts of it are split off', () => {
+  const rows = pieceRows(split)
+  const saved: Draft = { changes: { 'topwear:cardigan': { recolor: { hue: 9, saturation: 0, lightness: 0 } } }, unmatched: [] }
+  assert.equal(cutOtherwise(saved, { ...saved, assigned: [brooch] }, rows), true)
+  assert.equal(cutOtherwise(saved, { ...saved, assigned: [{ ...brooch, from: 'topwear:bow' }] }, rows), false)
+  const cut = { ...saved, assigned: [brooch], changes: { 'objects:split-a': { removed: true } } } as Draft
+  assert.deepEqual([cutOtherwise(cut, structuredClone(cut), rows), cutOtherwise(cut, { ...cut, assigned: undefined }, rows)], [false, true])
 })
