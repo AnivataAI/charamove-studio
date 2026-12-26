@@ -16,6 +16,7 @@ import type { Items } from './menuItems'
 import type { Looked } from './LookBar'
 import type { Side } from './VersionList'
 import type { Point } from './skeleton'
+import type { Seeing } from './follow'
 import type { SiteLink, SiteState } from './site'
 import type { Stroke } from './strokes'
 import type { Posing, Reach } from './reach'
@@ -76,6 +77,7 @@ import type { Nearer } from './useView'
 import { keyCaps, nudgeOf } from './keys'
 import { Library } from './Library'
 import { LookBar } from './LookBar'
+import { Marker } from './Marker'
 import { VersionList } from './VersionList'
 import { AskSheet } from './AskSheet'
 import { CompareSheet } from './CompareSheet'
@@ -413,7 +415,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
   }
 
   /** The arms of the figure on the stage. */
-  const arms = useRef<Arms & Posing & Boned | null>(null)
+  const arms = useRef<Arms & Posing & Boned & Seeing | null>(null)
   const looks = useRef<((how: Nearer) => boolean) | null>(null)
 
   const reshape = useReshape(host, (target, drawn, key) => flushSync(() => edit(draft => ({
@@ -1753,28 +1755,28 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
   /** The arm chosen that hangs: its bones are where the portrait has them, so only while the head is straight. */
   const hangingArm = usable && tool === 'pick' && tour.at === null && gesture === 'rest' && !isTurned(held) ? side : null
 
-  /** Where the chosen piece is: the figure's rest place, so only while the head is straight. */
+  /** Where the chosen piece is as she rests, so only while the head is straight. */
   const marker = posed || !usable || showing === 'trial'
     ? null
     : tool === 'pick' && chosen && chosenLook && !draft.changes[chosen.target]?.removed
-      ? { ...chosenLook.box, label: rowName(chosen), dashed: false }
+      ? { box: chosenLook.box, layers: chosenLayers!, label: rowName(chosen), dashed: false }
       : tool === 'pick' && drawing && chosenAdded && chosenAdded.width > 0
-        ? { x: chosenAdded.x, y: chosenAdded.y, w: chosenAdded.width, h: chosenAdded.height, label: copy.dragHere, dashed: true }
+        ? { box: { x: chosenAdded.x, y: chosenAdded.y, w: chosenAdded.width, h: chosenAdded.height }, layers: [chosenAdded.target], label: copy.dragHere, dashed: true }
         : null
 
   /** Where the chosen moving piece hangs from, to drag on the figure; none when it does not swing, or swings by bones, held at their first joint. */
-  const hanging = ((): { at: Motion['anchor'], put: (anchor: Motion['anchor']) => void } | null => {
+  const hanging = ((): { at: Motion['anchor'], layers: readonly string[], put: (anchor: Motion['anchor']) => void } | null => {
     if (posed || !usable || showing !== 'draft') return null
     const swings = (motion: Motion | null | undefined): motion is Motion => motion != null && motion.motion !== 'rigid'
     if (tool === 'pick' && chosen && !chosen.mixedParts && !draft.changes[chosen.target]?.removed) {
       const change = draft.changes[chosen.target]
       const motion = change?.motion !== undefined ? change.motion : chosen.motion
       if (!swings(motion) || (chosen.swinging ?? chosen.layers).every(layer => given[layer] || chosen.boned?.includes(layer))) return null
-      return { at: motion.anchor, put: anchor => edit(draft => withChange(draft, chosen.target, { ...draft.changes[chosen.target], motion: { ...motion, anchor } })) }
+      return { at: motion.anchor, layers: chosenLayers!, put: anchor => edit(draft => withChange(draft, chosen.target, { ...draft.changes[chosen.target], motion: { ...motion, anchor } })) }
     }
     if (tool === 'pick' && drawing && chosenAdded && swings(chosenAdded.motion) && !given[chosenAdded.target]) {
       const { target, motion } = chosenAdded
-      return { at: motion.anchor, put: anchor => setAdded(added => added.map(piece => (piece.target === target ? { ...piece, motion: { ...motion, anchor } } : piece))) }
+      return { at: motion.anchor, layers: [target], put: anchor => setAdded(added => added.map(piece => (piece.target === target ? { ...piece, motion: { ...motion, anchor } } : piece))) }
     }
     return null
   })()
@@ -1998,18 +2000,11 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
                     // No portrait: its place stays empty.
                   }
                 }}
-                marks={!comparing && (marker || hanging || hangingArm || grips.length > 0) && (
+                marks={onScreen && !comparing && (marker || hanging || hangingArm || grips.length > 0) && (
                   <>
-                    {marker && (
-                      <div
-                        className={marker.dashed ? 'marker dashed' : 'marker'}
-                        style={{ left: `calc(${100 * marker.x / size.exact.width}% - 8px)`, top: `calc(${100 * marker.y / size.exact.height}% - 8px)`, width: `calc(${100 * marker.w / size.exact.width}% + 16px)`, height: `calc(${100 * marker.h / size.exact.height}% + 16px)` }}
-                      >
-                        <span>{marker.label}</span>
-                      </div>
-                    )}
-                    {hanging && <AnchorMark size={size.exact} at={hanging.at} onMove={hanging.put} />}
-                    {hangingArm && <HangingArm size={size.exact} joints={{ ...skeleton, ...draft.joints }} side={hangingArm} />}
+                    {marker && <Marker size={size.exact} stage={arms} {...marker} />}
+                    {hanging && <AnchorMark key={selected} size={size.exact} stage={arms} layers={hanging.layers} at={hanging.at} onMove={hanging.put} />}
+                    {hangingArm && <HangingArm size={size.exact} stage={arms} layers={chosenLayers ?? []} joints={{ ...skeleton, ...draft.joints }} side={hangingArm} />}
                     {grips.map(hand => (
                       <ArmBones
                         key={hand.key}

@@ -8,6 +8,9 @@ import { useContext, useEffect, useRef, useState } from 'react'
 import { Zoom } from './zoom'
 import { copy } from './copy'
 import { draggedBy, palmOf } from './reach'
+import type { Seeing } from './follow'
+import { pointNow } from './follow'
+import { useFollowed } from './Marker'
 import { hangingBones } from './skeleton'
 
 /** The points of a hand (docs/format.md §5.3.6) each finger's bones go through, from its root. */
@@ -126,19 +129,28 @@ export function ArmBones({ size, arms, hand, reach, holds, faint, onTake, onDrag
 }
 
 /** The bones of an arm that hangs, as far as the package knows her joints (./skeleton.ts): to see only, for a gesture is what an arm is posed in. */
-export function HangingArm({ size, joints, side }: {
+export function HangingArm({ size, stage, layers, joints, side }: {
   /** The package canvas's size. */
   size: { width: number, height: number }
-  /** Every joint, where it is now. */
+  stage: RefObject<Seeing | null>
+  /** The layers the arm is drawn by as it hangs. */
+  layers: readonly string[]
+  /** Every joint, where it is as she rests. */
   joints: Readonly<Record<string, Point>>
   side: Hand['side']
 }) {
   const radius = Math.max(size.width, size.height) / 110 / useContext(Zoom)
   const arm = hangingBones(joints, side)
+  const svg = useRef<SVGSVGElement>(null)
+  useFollowed(stage, layers, drawn => {
+    const now = arm.map(point => pointNow(drawn, point))
+    svg.current?.querySelectorAll('polyline').forEach(line => line.setAttribute('points', now.map(point => point.join(',')).join(' ')))
+    svg.current?.querySelectorAll('circle').forEach((knuckle, index) => { knuckle.setAttribute('cx', `${now[index][0]}`); knuckle.setAttribute('cy', `${now[index][1]}`) })
+  })
   if (arm.length < 2) return null
   const points = arm.map(point => point.join(',')).join(' ')
   return (
-    <svg className="anchor arm-bones" viewBox={`0 0 ${size.width} ${size.height}`} preserveAspectRatio="none">
+    <svg ref={svg} className="anchor arm-bones" viewBox={`0 0 ${size.width} ${size.height}`} preserveAspectRatio="none">
       <polyline points={points} className="bone-edge" strokeWidth={radius * 0.6} />
       <polyline points={points} className="bone" strokeWidth={radius * 0.3} />
       {arm.map(([x, y], index) => <circle key={index} cx={x} cy={y} r={radius * 0.6} className="knuckle" strokeWidth={radius * 0.2} />)}
