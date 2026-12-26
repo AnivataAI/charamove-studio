@@ -318,7 +318,7 @@ export function shotAt(film: Pick<Film, 'segments' | 'seconds'>, time: number): 
 }
 
 /** What to set of the halves of a shot cut in two, `share` of it over: what was seen there still is, and the second does not come over again. */
-export function halvesOf(film: Pick<Film, 'frame' | 'stand'>, her: Drawn, shot: Segment, share: number): [Partial<Segment>, Partial<Segment>] {
+export function halvesOf(film: Stage & Partial<Pick<Film, 'segments'>>, her: Drawn, shot: Segment, share: number): [Partial<Segment>, Partial<Segment>] {
   const [then] = whom(film, her, { ...shot, start: shot.start + share * shot.duration })
   ;[film, her] = whom(film, her, shot)
   const { move, amount } = shot

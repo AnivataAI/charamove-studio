@@ -12,7 +12,7 @@ import { Button, Field, Segments, Slider } from '../controls'
 import { Drawing } from '../Icon'
 import { seenAt } from './adding'
 import { aimedBy, aimOf, enlarged, framingsOf, nearestFor, shotAt, shotsOf, SOFT } from './camera'
-import { callOf, everyone, filmOf, idOf, standing, wholeFilm, whoOf } from './cast'
+import { callOf, everyone, filmOf, idOf, placesOf, standing, wholeFilm, whoOf } from './cast'
 import { clock, words } from './copy'
 import { FRAMINGS, MOVES } from './document'
 import { MoveIcon } from './MoveIcon'
@@ -57,7 +57,11 @@ export function kindsOf(film: Film, run: Run | null | undefined, also?: string):
 export function ShotList({ bench, state, film, act, onChoose, onMake }: { bench: Bench, state: BenchState, film: Film, act: Act, onChoose: (id: string) => void, onMake: () => void }) {
   const shots = shotsOf(film)
   const { her } = state
-  const kinds = useMemo(() => kindsOf(film, her?.run), [film.frame, film.stand, her])
+  // Those there are wherever she stands in it.
+  const kinds = useMemo(() => {
+    const all = new Set(placesOf(film).flatMap(stand => kindsOf({ ...film, stand }, her?.run)))
+    return FRAMINGS.filter(kind => all.has(kind))
+  }, [film.frame, film.stand, film.segments, her])
   /** With something said, its pauses are where another shot may come. */
   const said = film.words !== undefined || film.segments.some(({ kind }) => kind === 'voice')
   const here = (kind: Framing) => {

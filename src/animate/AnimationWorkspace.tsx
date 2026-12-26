@@ -536,7 +536,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
   })))
   const showAll = ({ who, stand }: Segment) => {
     // They stay where they stand this time.
-    act(() => bench.perform([...showsOf(film!, who).map(({ id }): Step => ({ do: 'remove', id })), ...(stand ? [who === undefined ? { do: 'film' as const, set: { stand } } : { do: 'cast' as const, who, set: { stand } }] : [])], 'change'))
+    act(() => bench.perform([...showsOf(film!, who).map(({ id }): Step => ({ do: 'remove', id })), ...(stand ? [who === undefined ? { do: 'film' as const, set: { stand } } : { do: 'cast' as const, who, set: { stand } }] : [])], 'change', { said: true }))
     setChosen(null)
   }
   /** What a right click on the timeline offers. */

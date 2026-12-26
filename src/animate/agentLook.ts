@@ -261,7 +261,7 @@ export class Looker {
       const places = [placeAt(from), ...showsOf(whole, who).filter(({ start }) => start > from && start < to).map(({ start }) => placeAt(start))]
       const wide = Math.max(2, Math.ceil(SIDE * run.canvas.width))
       const strip = new OffscreenCanvas(wide, run.canvas.height).getContext('2d', { willReadFrequently: true })!
-      const ends = (side: 'left' | 'right', place = places[0], view = { y: 0, height: film.frame.height }) => {
+      const ends = (side: 'left' | 'right', place: { y: number, height: number }, view: { y: number, height: number }) => {
         const { width, height } = run.canvas
         strip.clearRect(0, 0, wide, height)
         strip.drawImage(run.canvas, side === 'left' ? 0 : width - wide, 0, wide, height, 0, 0, wide, height)
@@ -275,7 +275,7 @@ export class Looker {
       if (shown.length > 0) {
         run.setFilm({ ...film, segments: [] })
         await at(0)
-        for (const side of shown) still[side] = ends(side)
+        for (const side of shown) still[side] = ends(side, places[0], places[0])
         run.setFilm(unlit)
       }
       const cut: { time: number, side: 'left' | 'right', ends: Uint8Array }[] = []

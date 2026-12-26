@@ -684,7 +684,11 @@ test('an AI has one of them stand elsewhere for one time they are seen', async (
   const visit = put.changed[1].id
   const back = await did('edit_timeline', { base_rev: otto.rev, label: 'x', steps: [{ do: 'change', id: visit, set: { stand: { y: 1.3 } } }] })
   assert.deepEqual(back.film?.cast?.[1].seen[1].stand ?? bench.film!.segments.find(({ id }) => id === visit)!.stand, { ...stand, x: 0.1, y: 1.3 })
-  await did('edit_timeline', { base_rev: back.rev, label: 'x', steps: [{ do: 'change', id: visit, set: { stand: {} } }] })
+  // One step after another goes by what the last one left.
+  const twice = await did('edit_timeline', { base_rev: back.rev, label: 'x', steps: [{ do: 'change', id: visit, set: { stand: { x: 0.2 } } }, { do: 'change', id: visit, set: { stand: { size: 0.5 } } }, { do: 'add', segment: { row: 'show', kind: 'on', start: 7, duration: 1, who: 'c2', stand: {} } }] })
+  assert.deepEqual(bench.film!.segments.find(({ id }) => id === visit)!.stand, { x: 0.2, y: 1.3, size: 0.5 })
+  assert.equal(bench.film!.segments.at(-1)!.stand, undefined)
+  await did('edit_timeline', { base_rev: twice.rev, label: 'x', steps: [{ do: 'change', id: visit, set: { stand: {} } }] })
   assert.equal(bench.film!.segments.find(({ id }) => id === visit)!.stand, undefined)
 })
 

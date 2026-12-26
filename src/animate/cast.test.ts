@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { aimOf, halvesOf, highAt, nearestIn, viewAt } from './camera.ts'
 import { shotsWrong } from './checking.ts'
-import { allAlong, callOf, comes, everyone, filmOf, inOrder, isAlong, lined, placed, seenOf, standing, standsMost, visitAt, wholeFilm } from './cast.ts'
+import { allAlong, callOf, comes, everyone, filmOf, inOrder, isAlong, lined, placed, seenOf, placesOf, standing, standsMost, visitAt, visitBy, wholeFilm } from './cast.ts'
 import { done, Refused } from './commands.ts'
 import { onStage } from './compose.ts'
 import { CAST_SINCE, MOST_CAST, newFilm, readFilm } from './document.ts'
@@ -217,6 +217,10 @@ test('each time one is seen may have a place of its own', () => {
   assert.equal(wholeFilm(second), film)
   assert.equal(filmOf(second, undefined), filmOf(film, undefined))
   assert.equal(standing(lined(filmOf(film, 'c2')), 9).stand.x, 0.7)
+  // Where one time ends and the next begins, it is the next.
+  const met = made([show(0, 5, { stand: there }), show(5, 5)])
+  assert.deepEqual([4.9, 5].map(time => visitBy(met, undefined, time)!.start), [0, 5])
+  assert.deepEqual(placesOf(met), [stand, there])
   // Alone in a film too.
   const one = made([show(2, 3, { stand: there })])
   assert.equal(standing(one, 3).stand.x, 0.2)
@@ -241,6 +245,11 @@ test('they are drawn where they stand then, and a shot stays aimed at where they
     for (const side of ['x', 'y', 'width', 'height'] as const) assert.ok(Math.abs(was[side] - now[side]) < (move.move === 'out' ? 20 : 6), `${move.move} ${side} ${was[side]} ${now[side]}`)
   }
   assert.ok(aimOf(film, run, { ...shot, start: 5 }).x < aimOf(film, run, shot).x)
+  // Also where the time they are seen is moved in the same change.
+  const [visit] = film.segments.slice(1)
+  const moved = made([{ do: 'change', id: visit.id, set: { start: 2, duration: 8 } }], film)
+  const both = made([{ do: 'change', id: visit.id, set: { start: 2, duration: 8 } }, { do: 'split', id: shot.id, at: 7, her: run }], film)
+  assert.ok(Math.abs(viewAt(moved, 7, run).x - viewAt(both, 7, run).x) < 6)
 })
 
 test('a place of their own is of the row show, is read back, and one that is not sound is left out', () => {

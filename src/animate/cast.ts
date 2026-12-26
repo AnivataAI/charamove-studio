@@ -96,6 +96,12 @@ function visitsOf(film: Pick<Film, 'segments'>, who: Who): Segment[] {
   return all
 }
 
+/** The time `who` is seen that says where they stand at `time`: that one, or else the next, or else the last. */
+export function visitBy(film: Pick<Film, 'segments'>, who: Who, time: number): Segment | undefined {
+  const all = visitsOf(film, who)
+  return all.find(each => time < endOf(each) - 0.0005) ?? all.at(-1)
+}
+
 const plains = new WeakMap<Film, Film>()
 const stood = new WeakMap<Film, Map<string, Film>>()
 /**
@@ -105,8 +111,7 @@ const stood = new WeakMap<Film, Map<string, Film>>()
 export function standing(film: Film, time: number): Film {
   film = plains.get(film) ?? film
   const who = whose.get(film)
-  const all = visitsOf(film, who)
-  const visit = all.find(each => time < endOf(each) - 0.0005) ?? all.at(-1)
+  const visit = visitBy(film, who, time)
   if (!visit?.stand) return film
   let known = stood.get(film)
   if (!known) stood.set(film, known = new Map())
@@ -120,7 +125,10 @@ export function standing(film: Film, time: number): Film {
   return there
 }
 
-/** Where the one `film` is of stands for the most of it. */
+/** Everywhere the one `film` is of stands in it. */
+export const placesOf = (film: Film): Film['stand'][] => [film.stand, ...visitsOf(film, whose.get(film)).flatMap(({ stand }) => stand ?? [])]
+
+/** Where they stand for the most of it. */
 export function standsMost(film: Film): Film['stand'] {
   const long = new Map<Film['stand'], number>()
   for (const { stand = film.stand, duration } of visitsOf(film, whose.get(film))) long.set(stand, (long.get(stand) ?? 0) + duration)

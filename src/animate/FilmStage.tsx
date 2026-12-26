@@ -10,7 +10,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { captionAt, laidOn, movedTo } from './captions'
 import { seenAt } from './adding'
 import { aimedBy, aimOf, highAt, nearestFor, placeOf, pullOf, shotAt, viewAt, zoomedOn } from './camera'
-import { filmOf, showsOf } from './cast'
+import { filmOf, visitBy } from './cast'
+import { endOf } from './document'
 import { compose, onStage } from './compose'
 import { words } from './copy'
 import { letteringFor } from './lettering'
@@ -186,13 +187,16 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
         return on.x >= place.x && on.x <= place.x + place.width && on.y >= place.y
       })
       const hit = those.find(each => touches(each, on)) ?? those.find(({ who }) => who === bench.who)
+      // A time they are seen that is chosen is gone to first, as a shot is: it is then that they are put elsewhere.
+      if (chosen?.row === 'show' && (!hit || hit.who === chosen.who) && (bench.time < chosen.start || bench.time >= endOf(chosen))) return bench.seek(seenAt(chosen))
       if (!hit) return
       bench.workOn(hit.who)
       held = hit
     }
     const from = { x: event.clientX, y: event.clientY, stand: held?.film.stand ?? film.stand }
     /** Put elsewhere for this time alone: when it is the one chosen, or has a place of its own already. */
-    const visit = held && showsOf(film, held.who).find(({ id, start, stand, ...rest }) => (stand || id === chosen?.id) && bench.time >= start && bench.time < start + rest.duration + 0.002)
+    const by = held && visitBy(film, held.who, Math.min(bench.time, film.seconds - 0.001))
+    const visit = by && (by.stand || by.id === chosen?.id) ? by : null
     const key = `stand ${performance.now()}`
     element.setPointerCapture(event.pointerId)
     const round = (value: number) => Math.round(value * 1000) / 1000

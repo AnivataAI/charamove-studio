@@ -52,7 +52,7 @@ import { actionAt } from './adding.ts'
 import { Backdrops } from './backdrops.ts'
 import { Video } from './video.ts'
 import { calmed, framingsOf, shotsOf } from './camera.ts'
-import { everyone, filmOf, lined, otherOf, placed, showsOf } from './cast.ts'
+import { everyone, filmOf, lined, otherOf, placed, showsOf, standsMost } from './cast.ts'
 import { onStage } from './compose.ts'
 import { draftShots, shotsAmong } from './shots.ts'
 import { linesOf, timedOf } from './speech.ts'
@@ -1049,7 +1049,7 @@ export class Bench {
     const her = this.member(who)
     if ((shots ?? (whole && !now.noShots && who === undefined)) && her) {
       const all = draftShots(spoken, {
-        seconds: now.seconds, seed, lively: settings.lively, framings: framingsOf(now, her.run), wide: now.frame.width > now.frame.height * 1.3,
+        seconds: now.seconds, seed, lively: settings.lively, framings: framingsOf({ ...now, stand: standsMost(now) }, her.run), wide: now.frame.width > now.frame.height * 1.3,
         pulse,
         hands: hers.filter(({ part }) => part === 'gesture').map(({ start, duration }) => ({ start, end: start + duration })),
       })

@@ -23,7 +23,7 @@ import { CAPTION_FADE } from './captions'
 import { CaptionLettering, CaptionList, CaptionText } from './CaptionPanel'
 import { ShotComing, ShotFraming, ShotList } from './CameraPanel'
 import { addedAt, seenAt, usual } from './adding'
-import { callOf, inOrder, isAlong, wholeFilm } from './cast'
+import { callOf, filmOf, inOrder, isAlong, wholeFilm } from './cast'
 import { kindName, words } from './copy'
 import { CURVED, endOf, KINDS, PARTS, SHORTEST } from './document'
 import { EaseCurve } from './EaseCurve'
@@ -225,7 +225,7 @@ function Chosen({ bench, state, film, segment, act, onChoose, onError }: { bench
     act([{ do: 'change', id: segment.id, set: change }, ...('start' in change || 'duration' in change ? around(from, was, { ...was, ...change }) : [])], 'change', key)
     // What was changed is looked at, where it is now.
     const now = bench.view?.segments.find(({ id }) => id === segment.id)
-    if (bench.view !== film && now && row !== 'sound' && row !== 'backdrop' && row !== 'show' && !state.playing && (bench.time < now.start || bench.time >= endOf(now))) bench.seek(Math.min(film.seconds, seenAt(now)))
+    if (bench.view !== film && now && row !== 'sound' && row !== 'backdrop' && (row !== 'show' || 'stand' in asked) && !state.playing && (bench.time < now.start || bench.time >= endOf(now))) bench.seek(Math.min(film.seconds, seenAt(now)))
   }
   const recording = segment.recording === undefined ? undefined : film.recordings?.[segment.recording]
   const kinds: readonly string[] = recording ? [] : part ? KINDS[part] : row === 'mouth' ? MOUTH_SHAPES : []
@@ -307,7 +307,7 @@ function Chosen({ bench, state, film, segment, act, onChoose, onError }: { bench
             <Seconds name={words.fadeOut} value={out} min={0} max={10} onChange={fadeOut => set({ fadeOut }, 'fadeOut')} />
           </div>
         )}
-        {row === 'show' && <Place film={film} visit={segment} onChange={set} onAll={stand => act([{ do: 'film', set: { stand } }], 'film', 'film stand')} />}
+        {row === 'show' && <Place film={film} visit={segment} onChange={set} onAll={stand => act([segment.who === undefined ? { do: 'film', set: { stand } } : { do: 'cast', who: segment.who, set: { stand } }], 'film', 'film stand', true)} />}
         {kind === 'backing' && <BeatSettings bench={bench} state={state} film={film} media={segment.media!} onError={onError} />}
       </>
     )
@@ -382,7 +382,7 @@ function Place({ film, visit, onChange, onAll }: { film: Film, visit: Segment, o
   const along = isAlong(film, visit)
   return (
     <Field name={words.stands} icon="place" aside={visit.stand && <Link onClick={() => onChange({ stand: undefined }, 'stand')}>{words.standsUsual}</Link>}>
-      <Standing stand={visit.stand ?? film.stand} onChange={(stand, name) => (along ? onAll(stand) : onChange({ stand }, name))} />
+      <Standing stand={visit.stand ?? filmOf(film, visit.who).stand} onChange={(stand, name) => (along ? onAll(stand) : onChange({ stand }, name))} />
     </Field>
   )
 }

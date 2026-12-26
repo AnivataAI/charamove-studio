@@ -42,6 +42,7 @@ export const usuals = () => ({
 export function seenAt(segment: Segment): number {
   if (segment.row === 'caption') return segment.start + Math.min((segment.fadeIn ?? CAPTION_FADE) + 0.02, segment.duration / 2)
   if (segment.row === 'camera') return segment.start + Math.min(comingOf(segment), segment.duration - SHORTEST / 2)
+  if (segment.row === 'show') return segment.start + Math.min(segment.fadeIn ?? 0, segment.duration / 2)
   return segment.part === 'gesture' ? segment.start + Math.min(ARM_TIME + 0.1, segment.duration / 2) : peakOf(segment)
 }
 
