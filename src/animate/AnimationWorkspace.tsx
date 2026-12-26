@@ -125,7 +125,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
   }, [host, bench, desk, figureDesk])
   useEffect(() => {
     bench.gone = figureDesk.gone
-    figureDesk.filmed = () => bench.state.store?.packages ?? []
+    figureDesk.filmed = () => bench.packages
     return () => { figureDesk.filmed = () => [] }
   }, [figureDesk, bench])
   useEffect(() => { bench.chosen = chosen }, [bench, chosen])

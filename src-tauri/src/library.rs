@@ -355,10 +355,10 @@ impl Library {
         let (manifest, atlas, outcomes) = self.edit(key, record)?;
         let value: Value = serde_json::from_slice(&manifest).map_err(|error| error.to_string())?;
         let _held = self.figures.lock().expect("library lock");
-        let id = self.store("packages", &manifest, &atlas, &value)?;
-        self.keep_base(&value)?;
         let mut figures = self.read_figures()?;
         let figure = figures.figures.iter_mut().find(|figure| figure.key == key).ok_or("no such figure")?;
+        let id = self.store("packages", &manifest, &atlas, &value)?;
+        self.keep_base(&value)?;
         figure.show(&id);
         let figure = figure.clone();
         self.write_figures(&figures)?;

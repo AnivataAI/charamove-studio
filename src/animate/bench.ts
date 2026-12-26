@@ -142,8 +142,15 @@ export class Bench {
   gone: ReadonlySet<string> = new Set()
 
   private refuseGone(ready: Ready | undefined): void {
-    if (ready && this.gone.has(ready.figure.key)) throw new Error('the figure was deleted')
+    // What the film has or had of her stays here for it.
+    if (ready && this.gone.has(ready.figure.key) && !this.packages.includes(ready.figure.package)) throw new Error('the figure was deleted')
   }
+
+  /** The packages the film that is open has or may be stepped back to, and that of one being begun: they are not removed. */
+  get packages(): readonly string[] {
+    return [...this.state.store?.packages ?? [], ...this.beginning]
+  }
+  private beginning: readonly string[] = []
 
   /** Tells `tell` whenever the time looked at is put elsewhere. */
   onMove(tell: () => void): () => void {
@@ -220,10 +227,16 @@ export class Bench {
   private async begin(film: Film, keep: boolean, signal?: AbortSignal): Promise<Film> {
     // Its pictures are drawn from until it is written.
     if (this.state.exporting) throw new Error('busy')
-    await this.write()
-    refuseCut(signal)
-    if (keep) await this.host.writeFilm(film)
-    await this.take(film, signal)
+    const beginning = film.figure ? [film.figure.package] : []
+    this.beginning = [...this.beginning, ...beginning]
+    try {
+      await this.write()
+      refuseCut(signal)
+      if (keep) await this.host.writeFilm(film)
+      await this.take(film, signal)
+    } finally {
+      this.beginning = this.beginning.slice(beginning.length)
+    }
     if (keep) await this.list()
     return film
   }

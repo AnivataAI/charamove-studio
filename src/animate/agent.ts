@@ -61,6 +61,7 @@ const REASONS: Record<string, [string, string]> = {
   'no-film': ['cannot_do', 'No film is open. Open or begin one with open_project.'],
   'film-changed': ['busy', 'The user opened another film meanwhile. Read the project again.'],
   'the film was closed': ['busy', 'The user opened another film meanwhile. Read the project again.'],
+  'the figure was deleted': ['not_found', 'The user has deleted this figure. Read what there is with get_project.'],
   'no-figure': ['cannot_do', 'The film has no figure. Put one in with open_project.'],
   'figure-not-ready': ['cannot_do', 'The film’s figure could not be loaded. Put one in with open_project.'],
   'no-voice': ['cannot_do', 'There is no voice, and the words have no times. Put in the voice with add_media.'],

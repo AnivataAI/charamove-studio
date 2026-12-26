@@ -313,3 +313,13 @@ test('an action only looked at is not kept, and is once it is changed', async ()
   assert.deepEqual([...films.values()].map(({ name }) => name), ['Smile'])
   assert.deepEqual(bench.state.films.map(({ name, action }) => [name, action]), [['Smile', true]])
 })
+
+test('a figure that was deleted is put in no film but the one that has her', async () => {
+  const { bench, did, failed } = await studio()
+  await did('open_project', { new: '甲', figure: 'mira' })
+  bench.gone = new Set(['mira'])
+  const her = await bench.ready({ key: 'mira', name: 'Mira', versions: ['p1', 'p2'] }, 'Mira')
+  await bench.act('挥手', READY_ACTIONS[0], her, { keep: true })
+  assert.deepEqual([bench.film?.figure?.package, bench.packages], ['p2', ['p2']])
+  assert.equal((await failed('open_project', { new: '乙', figure: 'mira', version: 'p1' })).code, 'not_found')
+})

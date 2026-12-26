@@ -28,7 +28,7 @@ export async function takenWithBones(host: StudioHost, id: string, manifest: Rec
     return chains.length > 0 ? { ...taken, chains } : taken
   } catch (error) {
     console.error(error)
-    return { ...taken, whole: true }
+    return { ...taken, whole: !taken.chains }
   } finally {
     stage?.dispose()
     URL.revokeObjectURL(atlasUrl)
