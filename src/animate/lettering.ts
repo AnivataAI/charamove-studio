@@ -11,7 +11,7 @@ import { pulseOf } from './pulse.ts'
 interface Scheme { bg: string, fg: string, accent: string }
 interface Line { text: string, note: string | null, impact: boolean, emph: string[], manual: string[] | null, gapBefore: boolean, src: number, lrc: number, interlude?: true, secs?: number }
 /** `companion`: the other half of the words, at the other side of her. */
-interface Cut { index: number, morph?: { dur: number } | null, trans?: string | null, words: string[], line: number, start: number, end: number, dur: number, layout: string, scheme: number, inDur: number, outDur: number, companion?: Cut, zone?: Zone }
+interface Cut { index: number, morph?: { dur: number } | null, trans?: string | null, words: string[], line: number, start: number, end: number, dur: number, layout: string, scheme: number, inDur: number, outDur: number, companion?: Cut, zone?: Zone, text: string }
 interface Plan { W: number, H: number, lines: { index: number, interlude?: boolean, end: number, visEnd: number }[], cuts: Cut[], beats: number[], styleKey: string, style: { schemes: Scheme[] } }
 interface Face { family: string, weight: number, kind?: string, fb?: string, gf?: string }
 interface Engine {
@@ -24,6 +24,7 @@ interface Engine {
   designSize: (aspect: unknown) => [number, number]
   parseLyrics: (raw: unknown) => { lines: Line[], meta: Record<string, string> }
   detectLang: (text: string) => string
+  h: (...keys: number[]) => number
   defaultProject: () => Record<string, unknown> & { fx: Record<string, unknown> }
   omakase: (project: object, random: () => number, theme: string | null) => Record<string, unknown> & { fx: Record<string, unknown>, colors: Record<string, unknown> }
   plan: (project: object, audio: object | null) => Plan
@@ -189,7 +190,7 @@ export function linesFor(film: Pick<Film, 'segments' | 'seconds'>): { lines: Lin
 export const CLEAR = [
   'checker', 'xqHalftone', 'hzSlideDown', 'wipe', 'diagonalWipe', 'clockWipe', 'irisOpen', 'pushSlide', 'blinds',
   'blockDissolve', 'sliceShift', 'tyRuleWipe', 'tyGridCells', 'xqBladeRun', 'xqPropeller', 'xqPolyIris',
-  'xqRingRipple', 'xqChevronPush', 'xqWaveWipe', 'tzRuleSplit', 'tzColumnReplace', 'wzMakimonoRoll',
+  'xqRingRipple', 'xqChevronPush', 'xqWaveWipe', 'tzRuleSplit', 'tzColumnReplace',
 ]
 
 /** The engine's layouts that lay more than a third of the frame, or most of where she is, under their words: a board, a page, a screen. */
@@ -220,9 +221,9 @@ export const DOWNWARDS = [
 ]
 
 interface Planned { segments: Film['segments'], media: Film['media'], looks: string, key: string, plan: Plan }
-/** The last ones: the page, an export and an agent may each look at another film. */
+/** The last ones: the page, an export and an agent may each look at another film, an agent at as many as a sheet has. */
 let made: Planned[] = []
-const KEPT = 4
+const KEPT = 30
 /** How much of a cut its words take to come, and to go, at most. */
 const [COMING, GOING] = [0.3, 0.2]
 
@@ -230,19 +231,34 @@ function planned(film: Film, J: Engine): Plan {
   const { lettering, frame } = film
   const looks = JSON.stringify([lettering, frame.width, frame.height, frame.fps, film.seconds, film.words?.language, lettering!.place !== 'behind' && film.stand])
   const same = made.find(each => each.segments === film.segments && each.media === film.media && each.looks === looks)
-  if (same) return same.plan
+  if (same) {
+    if (made[0] !== same) made = [same, ...made.filter(each => each !== same)]
+    return same.plan
+  }
   const { lines, of } = linesFor(film)
   const beats = pulseOf(film)?.beats ?? []
   const [width, height] = designed(frame)
   beside = lettering!.place === 'sides' ? roomBeside(film, [width, height]) : null
   // Before her the letters keep under her face, laid out for a frame that is only so high.
   const y = lettering!.place === 'front' ? underFace(film.stand, [width, height]) : 0
-  const key = JSON.stringify([lines, of.map(segment => segment && [segment.take, segment.layout]), beats, beside, y])
-  const plan = made.find(each => each.looks === looks && each.key === key)?.plan ?? under(J.plan(projectOf(film, lettering!, lines, of, J, [width, height - y]), beats.length > 1 ? { beats, duration: film.seconds } : null), y)
+  const key = JSON.stringify([lines, of.map(segment => segment && [segment.id, segment.take, segment.layout]), beats, beside, y])
+  const plan = made.find(each => each.looks === looks && each.key === key)?.plan ?? under(asOneself(J, projectOf(film, lettering!, lines, of, J, [width, height - y]), of, project => J.plan(project, beats.length > 1 ? { beats, duration: film.seconds } : null)), y)
   read(plan)
   made = [{ segments: film.segments, media: film.media, looks, key, plan }, ...made.filter(each => each.plan !== plan)].slice(0, KEPT)
   return plan
 }
+
+/**
+ * Plans, by `plan`, with the design of each line drawn by what the line is, not by the how manieth: one put in or taken
+ * out leaves the others theirs.
+ */
+function asOneself(J: Engine, project: object & { seed?: unknown }, of: (Segment | null)[], plan: (project: object) => Plan): Plan {
+  const { h } = J
+  const numbers = of.map((segment, index) => numberOf(segment?.id ?? `before ${of[index + 1]?.id}`))
+  J.h = (seed, line, ...more) => h(seed, seed === project.seed && more.length > 0 ? numbers[line - 1] ?? line : line, ...more)
+  try { return plan(project) } finally { J.h = h }
+}
+const numberOf = (text: string) => [...text].reduce((sum, letter) => Math.imul(sum ^ letter.codePointAt(0)!, 16777619) >>> 0, 2166136261)
 
 /** Has the letters of `plan` in the frame it was made for, `y` down in one that is so much higher; what is behind them fills that. */
 function under(plan: Plan, y: number): Plan {
@@ -269,7 +285,7 @@ function read(plan: Plan) {
   })
 }
 
-function projectOf(film: Film, look: Lettering, lines: Line[], of: (Segment | null)[], J: Engine, size: [number, number]): object {
+function projectOf(film: Film, look: Lettering, lines: Line[], of: (Segment | null)[], J: Engine, size: [number, number]) {
   const usual = J.defaultProject()
   const text = lines.map(({ text }) => text).join(' ')
   const said = film.words?.language
@@ -364,6 +380,23 @@ export const stylesThere = (): { key: string, colours: Scheme }[] => engine?.STY
 
 /** All of `film`'s design; null before the engine is there. */
 export const planOf = (film: Film): Plan | null => (engine && film.lettering ? planned(film, engine) : null)
+
+/** What became of one caption: its cuts one after the other, each with the engine's name of how it is laid out and what is on it, beside her in two halves; and how it takes the place of the one before, when not at once. */
+export interface CutTold { from: number, to: number, pattern: string, words: string[], comes?: string }
+
+/** The cuts of `film`'s design by the caption they are of; none before the engine is there. */
+export function cutsOf(film: Film): Map<string, CutTold[]> {
+  const told = new Map<string, CutTold[]>()
+  if (!engine || !film.lettering) return told
+  const { of } = linesFor(film)
+  for (const { line, start, end, layout, text, companion, trans } of planned(film, engine).cuts) {
+    const id = of[line]?.id
+    if (id === undefined) continue
+    const cut = { from: Math.round(start * 100) / 100, to: Math.round(end * 100) / 100, pattern: layout, words: [text, ...(companion ? [companion.text] : [])], ...(trans ? { comes: trans } : {}) }
+    told.set(id, [...told.get(id) ?? [], cut])
+  }
+  return told
+}
 
 /** What style `film`'s design has, and the colours of it that are seen the longest; null before the engine is there. */
 export function styleOf(film: Film): { key: string, colours: Scheme } | null {

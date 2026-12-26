@@ -9,9 +9,9 @@ import { Backdrops } from './backdrops.ts'
 import type { Found, Stood } from './checking.ts'
 import { laidOn } from './captions.ts'
 import { highAt, placeOf, viewAt } from './camera.ts'
-import { captionsWrong, cutOff, endsAt, faceSeen, jumps, mouthAgainst, offBeat, seam, shotsWrong, SIDE, stiff, unlike } from './checking.ts'
+import { captionsWrong, cutOff, endsAt, faceSeen, jumps, mouthAgainst, letteringOver, offBeat, seam, shotsWrong, SIDE, stiff, unlike } from './checking.ts'
 import { compose } from './compose.ts'
-import { letteringFor } from './lettering.ts'
+import { drawLettering, letteringFor } from './lettering.ts'
 import { framesOf } from './exportFrames.ts'
 import { lineAt } from './lines.ts'
 import { loops } from './loop.ts'
@@ -21,6 +21,8 @@ import { momentOf } from './sample.ts'
 import { loudness } from './waveform.ts'
 
 export type View = 'whole' | 'her' | 'face'
+/** `tries`: the film as it might be, each to be seen at each of the times, in place of the one that is open. */
+interface Asked { times: readonly number[], view: View, size: number, tries?: readonly Film[] }
 
 /** What there is at a moment, in words. */
 export interface Told {
@@ -38,6 +40,8 @@ const KEPT = 120_000
 const STRIP = 38
 /** How high (px) she is drawn to be checked. */
 const CHECKED = 640
+/** How wide (px) the lettering is drawn to be checked. */
+const LETTERED = 240
 export const GAP = 6
 
 /**
@@ -109,21 +113,26 @@ export class Looker {
   private last: Promise<unknown> = Promise.resolve()
 
   /** One at a time: she can only be at one moment. */
-  look(bench: Bench, ask: { times: readonly number[], view: View, size: number }): Promise<{ image: { type: string, data: string }, moments: Told[] }> {
+  look(bench: Bench, ask: Asked): Promise<{ image: { type: string, data: string }, moments: Told[] }> {
     const look = this.last.then(() => this.draw(bench, ask))
     this.last = look.catch(() => {})
     return look
   }
 
-  private async draw(bench: Bench, { times, view, size }: { times: readonly number[], view: View, size: number }) {
+  private async draw(bench: Bench, { times, view, size, tries }: Asked) {
     const { film, run } = await this.ready(bench)
+    // While another look or check went on, another may have been opened.
+    if (tries?.some(({ id }) => id !== film.id)) throw new Error('film-changed')
     const backdrops = new Backdrops(bench.pictures, bench.videos, (media, moving) => bench.lose(film, media, moving))
     try {
       const region = regionOf(film, view, run)
       const aspect = region.width / region.height
-      const across = acrossOf(times.length, aspect)
-      const down = Math.ceil(times.length / across)
-      const strip = times.length > 1 ? STRIP : 0
+      // One after another in time: to go back she would have to be moved up to there again. The moments of a try stand side by side.
+      const films = tries ?? [film]
+      const shown = times.flatMap((time, at) => films.map((film, index) => ({ film, time, cell: index * times.length + at, mark: tries ? `${index + 1} · ` : '' })))
+      const across = tries ? times.length * acrossOf(tries.length, aspect * times.length) : acrossOf(shown.length, aspect)
+      const down = Math.ceil(shown.length / across)
+      const strip = shown.length > 1 ? STRIP : 0
       const width = Math.floor(Math.min((size - GAP * (across - 1)) / across, ((size - GAP * (down - 1)) / down - strip) * aspect))
       const height = Math.round(width / aspect)
       const sheet = document.createElement('canvas')
@@ -141,14 +150,16 @@ export class Looker {
         run.setFilm(film)
         await run.shade(film)
       }
-      await letteringFor(film)
+      for (const { film } of shown) await letteringFor(film)
       const moments: Told[] = []
       let part: CanvasRenderingContext2D | undefined
       // She alone, or her face, is looked for where she stands: not as the shot there sees her.
-      const seen = view === 'whole' ? film : { ...film, segments: film.segments.filter(({ row }) => row !== 'camera') }
-      for (const [index, time] of times.entries()) {
+      for (const { film: wanted, time, cell: index, mark } of shown) {
+        const seen = view === 'whole' ? wanted : { ...wanted, segments: wanted.segments.filter(({ row }) => row !== 'camera') }
         run?.fit(highAt(seen, time, run, whole.height))
         while (run && !run.go(time, 12)) await breathe()
+        // Each has its lettering designed first, which takes a while.
+        if (tries) await breathe()
         if (bench.film?.id !== film.id) throw new Error('film-changed')
         await backdrops.ready(seen, time).catch(error => { throw bench.film?.id === film.id ? error : new Error('film-changed') })
         compose(into, seen, time, run, backdrops)
@@ -168,7 +179,7 @@ export class Looker {
         }
         const told = toldOf(film, bench.sounds, time)
         moments.push(told)
-        if (strip) write(context, told, x, y + height, width)
+        if (strip) write(context, told, x, y + height, width, mark)
       }
       return { image: await jpeg(sheet), moments }
     } finally {
@@ -246,6 +257,30 @@ export class Looker {
       }
       const loud = voiceOver(film, bench.sounds)
       const found = [...jumps(film, stood), ...(loud ? stiff(film, from, to, loud) : []), ...mouthAgainst(stood, loud), ...cutOff(film, still, cut), ...captionsWrong(film, from, to, segment => laidOn(small, film, segment), time => faceSeen(film, time, run)), ...shotsWrong(film, from, to, run), ...offBeat(film, from, to)]
+      if (film.lettering && film.lettering.place !== 'behind') {
+        await letteringFor(film)
+        const { width, height } = film.frame
+        const page = new OffscreenCanvas(LETTERED, Math.round(LETTERED * height / width)).getContext('2d', { willReadFrequently: true })!
+        // The letters are looked for a caption at a time, so that the page goes on.
+        for (const caption of film.segments.filter(({ row }) => row === 'caption')) {
+          await breathe()
+          if (signal?.aborted) throw new Error('stopped')
+          found.push(...letteringOver({ ...film, segments: [caption] }, from, to, (time) => {
+            const face = faceSeen(film, time, run)
+            if (!face) return 0
+            const scale = page.canvas.width / width
+            const [left, top] = [Math.max(0, Math.round(face.x * scale)), Math.max(0, Math.round(face.y * scale))]
+            const [right, bottom] = [Math.min(page.canvas.width, Math.round((face.x + face.width) * scale)), Math.min(page.canvas.height, Math.round((face.y + face.height) * scale))]
+            if (right <= left || bottom <= top) return 0
+            page.clearRect(0, 0, page.canvas.width, page.canvas.height)
+            drawLettering(page as unknown as CanvasRenderingContext2D, film, time, 'front')
+            const { data } = page.getImageData(left, top, right - left, bottom - top)
+            let over = 0
+            for (let at = 3; at < data.length; at += 4) if (data[at] > 128) over += 1
+            return over / (data.length / 4)
+          }))
+        }
+      }
       if (loops(film) && from === 0 && to >= film.seconds) {
         // Its first pictures and its last, as they are exported.
         run.setFilm(film)
@@ -290,7 +325,7 @@ export class Looker {
 }
 
 /** Under a cell: its time, how loud the voice is, the mouth; then what is said and done. */
-function write(context: CanvasRenderingContext2D, told: Told, x: number, y: number, width: number) {
+function write(context: CanvasRenderingContext2D, told: Told, x: number, y: number, width: number, mark: string) {
   context.save()
   context.beginPath()
   context.rect(x, y, width, STRIP)
@@ -298,7 +333,7 @@ function write(context: CanvasRenderingContext2D, told: Told, x: number, y: numb
   context.textBaseline = 'middle'
   context.fillStyle = '#ffffff'
   context.font = '600 13px system-ui, sans-serif'
-  const time = `${told.at.toFixed(2)}s`
+  const time = `${mark}${told.at.toFixed(2)}s`
   context.fillText(time, x + 4, y + 11)
   const bar = x + 12 + context.measureText(time).width
   const long = Math.max(16, Math.min(60, width * 0.25))
