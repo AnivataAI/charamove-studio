@@ -3,10 +3,10 @@
 
 import type { Film, Scene, Segment } from '../animate/document.ts'
 import type { SceneParam, SceneValues } from './params.ts'
-import type { SCENE_GROUPS } from './ready.ts'
 import { wrongScene } from '../animate/document.ts'
 import { wrongValues } from './params.ts'
-import { usesOf } from './uses.ts'
+import { SCENE_GROUPS } from './ready.ts'
+import { onlySteers, usesOf } from './uses.ts'
 
 export const SCENE_FILE = 'charascene'
 const FORMAT = 'charamove-scene'
@@ -22,16 +22,18 @@ export type Group = (typeof SCENE_GROUPS)[number]
 export interface KeptScene extends Scene { group: Group, values?: SceneValues, picture?: string }
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+/** Whether a scene shows the words itself, as far as it says so in one plain line. */
+export const showsWords = (code: string): boolean => /^[ \t]*export\s+const\s+captions\s*=\s*false\b/m.test(code)
 const joins = (code: string) => usesOf(code).some(use => use === 'before' || use === 'after')
 
 /** What a scene is for where nothing says it. */
-const groupOf = (code: string): Group => (joins(code) ? 'cut' : usesOf(code).length > 0 ? 'over' : 'behind')
+const groupOf = (code: string): Group => (joins(code) ? 'cut' : showsWords(code) ? 'words' : onlySteers(code) ? 'camera' : usesOf(code).length > 0 ? 'over' : 'behind')
 
 /** The scene on `segment` as one kept apart; `params`: what can be set of it. */
 export function keptOf(film: Film, segment: Segment, params: readonly SceneParam[]): KeptScene {
   const { name, code } = film.scenes![segment.scene!]
   const values = Object.entries(segment.values ?? {}).filter(([key]) => params.some(param => param.key === key && param.kind !== 'image'))
-  const group = joins(code) || (segment.row === 'front' && segment.duration <= PASSING) ? 'cut' : segment.row === 'front' ? 'over' : 'behind'
+  const group = onlySteers(code) ? 'camera' : joins(code) || (segment.row === 'front' && segment.duration <= PASSING) ? 'cut' : segment.row === 'front' ? (showsWords(code) ? 'words' : 'over') : 'behind'
   return { name, code, group, ...(values.length > 0 ? { values: Object.fromEntries(values) } : {}) }
 }
 
@@ -50,7 +52,7 @@ export function readKept(value: unknown): KeptScene {
   if (wrongScene(value) !== null) throw new Error('scene-not-one')
   const { name, code, group, values, picture } = value as unknown as KeptScene
   return {
-    name, code, group: ['behind', 'over', 'cut'].includes(group) ? group : groupOf(code),
+    name, code, group: SCENE_GROUPS.includes(group) ? group : groupOf(code),
     ...(values !== undefined && wrongValues(values) === null ? { values: { ...values } } : {}),
     ...(typeof picture === 'string' && picture.length <= MOST_PICTURE && /^data:image\/(?:webp|png|jpeg);base64,[\w+/=]+$/.test(picture) ? { picture } : {}),
   }
@@ -63,7 +65,7 @@ export function fromFile(file: string, name: string): KeptScene {
   if (!name.toLowerCase().endsWith(`.${SCENE_FILE}`)) {
     const scene = { name: name.replace(/\.[^.]+$/, '').slice(0, 100), code: text }
     // Any program may end so: a scene has a draw.
-    if (wrongScene(scene) !== null || !/\bexport\b[^;]*\bdraw\b/.test(text)) throw new Error('scene-not-one')
+    if (wrongScene(scene) !== null || !/\bexport\b[^;]*\b(draw|camera)\b/.test(text)) throw new Error('scene-not-one')
     return { ...scene, group: groupOf(text) }
   }
   let value: unknown

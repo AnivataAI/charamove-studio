@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { onlySteers } from './uses.ts'
 import type { StudioHost } from '../host.ts'
 import type { Film, Segment } from '../animate/document.ts'
 import type { SceneParam } from './params.ts'
@@ -94,4 +95,16 @@ test('the same is kept once; one taken off comes back; what cannot be read is pa
   assert.equal(kept.all!.length, 1)
   assert.equal(await kept.write(first.scene, '/out'), '/out/Rain.charascene')
   assert.ok(isSame(fromFile(files[0], 'x.charascene'), first.scene))
+})
+
+test('one that only moves the camera is kept as that', () => {
+  const file = fromFile("export const params = {}\n// draw nothing\nexport function camera(f) { return {} }", 'Sway.js')
+  assert.equal(file.group, 'camera')
+  assert.equal(fromFile('export function camera() {}\nexport function draw() {}', 'Both.js').group, 'behind')
+})
+
+test('one that draws too does not only move the camera, however it says so', () => {
+  const camera = 'export function camera() {}\n'
+  for (const draw of ['export async function draw() {}', 'export let draw = 1', 'export const draw = () => {}', 'function draw() {}\nexport { draw }', 'let a = {};export function draw() {}', 'export const way = 1, draw = () => {}']) assert.equal(onlySteers(camera + draw), false, draw)
+  for (const alone of [camera, 'export let camera = () => ({})', 'function camera() {}\nexport { camera }', `${camera}// export function draw`]) assert.equal(onlySteers(alone), true, alone)
 })

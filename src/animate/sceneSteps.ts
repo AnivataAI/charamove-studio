@@ -37,6 +37,20 @@ export function sceneIn(film: Film, scene: Set, row: 'backdrop' | 'front', time:
   return { id, steps: [...steps, { do: 'add', segment }, ...roomFor(film, { ...segment, amount: 1, source: 'hand' })] }
 }
 
+/** Puts in what is there once, as what shows the words is or what moves the camera (`alike`): in place of the one at `time`, or else for as long as there is none. */
+export function onceIn(film: Film, scene: Set, time: number, alike: (code: string) => boolean): { id: string, steps: Step[] } {
+  const at = Math.max(0, Math.min(time, film.seconds - 0.001))
+  const others = film.segments.filter(({ kind, scene: of }) => kind === 'code' && alike(film.scenes?.[of!]?.code ?? ''))
+  const start = Math.max(0, ...others.map(endOf).filter(end => end <= at))
+  const until = Math.min(film.seconds, ...others.map(({ start }) => start).filter(start => start > at))
+  // Where there is no room between two, the one next to it.
+  const had = others.findLast(each => isOn(each, at)) ?? (until - start < SHORTEST ? others.find(each => endOf(each) === start || each.start === until) : undefined)
+  // One behind everyone comes before them, where all of them can be.
+  if (had) return { id: had.id, steps: [...sceneInstead(film, had, scene), ...(had.row === 'front' ? [] : sceneTo(film, had, 'front'))] }
+  const { id, steps } = sceneIn(film, scene, 'front', 0)
+  return { id, steps: steps.map(step => (step.do === 'add' ? { ...step, segment: { ...step.segment, start, duration: until - start } } : step)) }
+}
+
 /** Draws `scene` where `segment` is: with nothing of what was set there. */
 export function sceneInstead(film: Film, segment: Segment, scene: Set): Step[] {
   const { id, steps } = taken(film, scene)

@@ -8,19 +8,20 @@ import type { SceneParam } from '../scenes/params'
 import type { ReadyScene } from '../scenes/ready'
 import type { Trouble } from '../scenes/scenes'
 import type { Kept } from './keptScenes'
-import type { KeptScene } from '../scenes/kept'
+import type { Group, KeptScene } from '../scenes/kept'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Button, Field, IconButton, Link, Segments, Select, Track } from '../controls'
 import { copy, language } from '../copy'
 import { menuAt, menuUnder } from '../Menu'
-import { isSame, keptOf, SCENE_FILE } from '../scenes/kept'
+import { isSame, keptOf, SCENE_FILE, showsWords } from '../scenes/kept'
 import { paramName } from '../scenes/params'
+import { onlySteers } from '../scenes/uses'
 import { READY_SCENES, readyScene, rowFor, SCENE_GROUPS } from '../scenes/ready'
 import { knownParams, paramsOf, troubleOf } from '../scenes/scenes'
 import { words } from './copy'
 import { MOST_CODE } from './document'
-import { isOn, sceneIn, sceneInstead, sceneTo } from './sceneSteps'
+import { isOn, sceneIn, sceneInstead, sceneTo, onceIn } from './sceneSteps'
 import './scenes.css'
 
 const PICTURES = import.meta.glob<string>('../scenes/ready/*.webp', { eager: true, query: '?url', import: 'default' })
@@ -99,12 +100,15 @@ function Ready({ disabled, onPick }: { disabled?: boolean, onPick: (id: ReadySce
   )
 }
 
+/** What a film has one of at a time, and how it is told. */
+const ONCE: Partial<Record<Group, (code: string) => boolean>> = { words: showsWords, camera: onlySteers }
+
 /** On the page of what the film is made of: puts one in where the film is looked at. */
 export function SceneField({ bench, onChoose, onError }: { bench: Bench, onChoose: (id: string) => void, onError: (error: unknown) => void }) {
-  const put = (scene: Scene & Pick<KeptScene, 'values'>, row: 'backdrop' | 'front', passing = false) => {
+  const put = (scene: Scene & Pick<KeptScene, 'values'>, group: Group) => {
     const { film } = bench
     if (!film) return
-    const { id, steps } = sceneIn(film, scene, row, bench.time, passing)
+    const { id, steps } = ONCE[group] ? onceIn(film, scene, bench.time, ONCE[group]) : sceneIn(film, scene, rowFor(group), bench.time, group === 'cut')
     bench.perform(steps, 'scene')
     const put = bench.film!.segments.find(each => each.id === id)
     if (put && !isOn(put, bench.time) && !bench.state.playing) bench.seek(put.start)
@@ -116,13 +120,13 @@ export function SceneField({ bench, onChoose, onError }: { bench: Bench, onChoos
     if (typeof path === 'string') onError(words.keptTaken((await bench.keptScenes.take(path)).scene.name))
   }
   return (
-    <Field name={words.scenes} aside={<span className="links"><Link name={words.keptOpen} onClick={() => { take().catch(onError) }}>{words.keptTake}</Link><Link onClick={() => act(() => put({ name: words.sceneOwn, code: BLANK }, 'backdrop'))}>{words.sceneNew}</Link></span>}>
-      <Own bench={bench} onError={onError} onPick={scene => act(() => put(scene, rowFor(scene.group), scene.group === 'cut'))} />
+    <Field name={words.scenes} aside={<span className="links"><Link name={words.keptOpen} onClick={() => { take().catch(onError) }}>{words.keptTake}</Link><Link onClick={() => act(() => put({ name: words.sceneOwn, code: BLANK }, 'behind'))}>{words.sceneNew}</Link></span>}>
+      <Own bench={bench} onError={onError} onPick={scene => act(() => put(scene, scene.group))} />
       <Ready onPick={id => {
         const { film } = bench
         readyScene(id, words.sceneNames[id]).then(scene => { if (bench.film?.id !== film?.id) return
           const { group } = READY_SCENES.find(each => each.id === id)!
-          put(scene, rowFor(group), group === 'cut')
+          put(scene, group)
         }).catch(onError)
       }} />
     </Field>
@@ -266,7 +270,7 @@ export function SceneCode({ bench, film, segment, act }: { bench: Bench, film: F
   const lines = text.split('\n').length
   return (
     <>
-      <Field name={words.scenePlace} inline><Segments name={words.scenePlace} value={segment.row as 'backdrop' | 'front'} choices={(['backdrop', 'front'] as const).map(row => ({ value: row, name: words.rows[row] }))} onPick={row => { if (row !== segment.row) act(sceneTo(bench.film!, segment, row), 'change') }} /></Field>
+      {(segment.row !== 'front' || !onlySteers(scene.code)) && <Field name={words.scenePlace} inline><Segments name={words.scenePlace} value={segment.row as 'backdrop' | 'front'} choices={(['backdrop', 'front'] as const).map(row => ({ value: row, name: words.rows[row] }))} onPick={row => { if (row !== segment.row) act(sceneTo(bench.film!, segment, row), 'change') }} /></Field>}
       <Field name={words.sceneCode} aside={<span className="links"><Link expanded={shown} onClick={() => setShown(!shown)}>{shown ? copy.close : words.sceneShow}</Link></span>}>
         {shown && (
           <>

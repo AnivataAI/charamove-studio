@@ -4,8 +4,9 @@
 import runtime from './runtime.js?raw'
 import sense from './sense.js?raw'
 import shaders from './shaders.js?raw'
+import type from './type.js?raw'
 
-export const program = `(() => {\n'use strict'\n${joined([sense, shaders, runtime])}\n})()`
+export const program = `(() => {\n'use strict'\n${joined([sense, shaders, type, runtime])}\n})()`
 
 /** Modules that name only one another, each after those it needs, as one. */
 export function joined(parts: readonly string[]): string {

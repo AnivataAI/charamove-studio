@@ -1,6 +1,7 @@
 // Checks the rooms that scenes run in, in a real browser: what they cannot reach, that what never ends is ended, where a
 // mistake is, that a moment is always the same, and how fast it goes. Run by run.mjs.
 
+import { readyScene, READY_SCENES } from '../../src/scenes/ready.ts'
 import { Room, SceneSlow, SceneWrong, type Pictures, type Placed } from '../../src/scenes/room.ts'
 
 const tell = (what: object) => {
@@ -16,7 +17,7 @@ const check = async (name: string, good: boolean, more?: unknown) => {
 }
 const only = new URLSearchParams(location.search).get('only')
 
-const EMPTY = { beats: [], bars: [], inBar: 4, each: 0.5, rate: 60, loud: new Uint8Array(2), bands: new Uint8Array(32), voice: new Uint8Array(2), lines: [] }
+const EMPTY = { beats: [], bars: [], inBar: 4, each: 0.5, rate: 60, loud: new Uint8Array(2), bands: new Uint8Array(32), voice: new Uint8Array(2), lines: [], rooms: [{ x: 960, y: 540, width: 1920, height: 1080, side: 'all' }] }
 const placed: Placed = { width: 1920, height: 1080, seed: 7, duration: 10, into: 0, offset: 0, sheet: EMPTY, values: {}, images: [] }
 const moment = (time: number, across = 320, down = 180) => ({ time, across, down, view: { x: 0, y: 0, width: 1920, height: 1080, zoom: 1 }, figures: [] })
 async function opened(code: string, more: Partial<Placed> = {}): Promise<Room> {
@@ -97,6 +98,65 @@ function page(all: string, corner: string, across = 320, down = 180): ImageBitma
 }
 
 const parts: Record<string, () => Promise<void>> = {
+  /** Words are set in type, and stay where they are while they are sung. */
+  async words() {
+    const text = '夜の窓に、星が降る'
+    const said = (start: number) => ({ index: 0, text, under: null, strong: false, start, end: start + 6, timed: true, letters: [...text].map((text, index) => ({ text, start: start + index * 0.5, end: start + index * 0.5 + 0.5 })) })
+    const sheet = { ...EMPTY, lines: [said(1)] }
+    const ink = (print: Uint8ClampedArray) => print.reduce((sum, value, index) => sum + (index % 4 === 3 && value > 40 ? 1 : 0), 0)
+    for (const down of [false, true]) {
+      const room = await opened(`export function draw(f) { const set = f.type(f.line, { down: ${down} }); for (const letter of set.letters) f.write(letter, { fill: letter.progress === 1 ? '#ffffff' : '#ffff00' }); if (f.line) console.log(set.rows, set.letters.length, Math.round(set.size), set.letters.every(({ x, y }) => x > 0 && x < f.width && y > 0 && y < f.height)) }`, { sheet })
+      const [before, early, late, again] = [await printOf(room, 0.5), await printOf(room, 1.2), await printOf(room, 6.5), await printOf(room, 1.2)]
+      const [some, all] = [ink(early), ink(late)]
+      await check(`${down ? 'downwards' : 'across'}: they are there while they are sung, as large as before`, ink(before) === 0 && some > 500 && Math.abs(some - all) < some * 0.01 && apart(early, again).most === 0 && apart(early, late).many > 100, [some, all, room.said.at(-1)])
+      room.close()
+    }
+    for (const { id } of READY_SCENES.filter(({ group }) => group === 'words')) {
+      const { code } = await readyScene(id)
+      const room = await opened(code, { sheet })
+      const drawn = async (time: number) => {
+        const pictures = /export const uses/.test(code) ? { picture: new OffscreenCanvas(320, 180), behind: new OffscreenCanvas(320, 180), people: new OffscreenCanvas(320, 180) } : undefined
+        for (const canvas of Object.values(pictures ?? {})) canvas.getContext('2d')
+        const { picture } = await room.draw(moment(time), 5000, pictures && Object.fromEntries(Object.entries(pictures).map(([name, canvas]) => [name, canvas.transferToImageBitmap()])) as unknown as Pictures)
+        const context = new OffscreenCanvas(320, 180).getContext('2d')!
+        context.drawImage(picture, 0, 0)
+        picture.close()
+        return context.getImageData(0, 0, 320, 180).data.reduce((sum, value, index) => sum + (index % 4 !== 3 && value > 90 ? 1 : 0), 0)
+      }
+      const [none, some] = [await drawn(0.2), await drawn(4)]
+      await check(`${id} shows the words, and nothing without`, none === 0 && some > 300, [none, some])
+      room.close()
+    }
+  },
+
+  /** Where a scene takes the camera is told beforehand, the same each time, and nothing but numbers. */
+  async camera() {
+    const beats = { ...EMPTY, beats: [0.5, 1, 1.5, 2], bars: [{ start: 0.5, end: 2.5, loud: 1 }] }
+    for (const { id } of READY_SCENES.filter(({ group }) => group === 'camera')) {
+      const room = await opened((await readyScene(id)).code, { sheet: beats })
+      const [one, again] = [await room.way(8), await room.way(8)]
+      await check(`${id} moves the camera a little, always the same way`, room.steers && one!.told.length === (8 * 60 + 1) * 3 && one!.told.every((value, index) => value === again!.told[index]) && Math.max(one!.aside, one!.down, one!.nearest - 1) > 0.003 && Math.max(one!.aside, one!.down) < 0.03 && one!.nearest < 1.06, [one!.aside, one!.down, one!.nearest])
+      const { picture } = await room.draw(moment(1), 5000)
+      picture.close()
+      room.close()
+    }
+    const plain = await opened('export function draw() {}')
+    await check('one that does not say so does not move it', !plain.steers)
+    plain.close()
+    for (const [name, code, says] of [
+      ['no number', 'export function camera(f) { return { x: f.time / 0 } }', 'camera gave x'],
+      ['something later', 'export async function camera() { return {} }', 'not later'],
+      ['no function', 'export const camera = 3; export function draw() {}', 'camera must be a function'],
+    ] as const) {
+      const told = await opened(code).then(async room => { try { await room.way(1); return '' } finally { room.close() } }).catch(error => (error instanceof SceneWrong ? error.message : `? ${error}`))
+      await check(`a camera that gives ${name} is told of`, told.includes(says), told)
+    }
+    const never = await opened('export function camera(f) { while (f.time > 0.5); return {} }')
+    const slow = await never.way(1).then(() => false, error => error instanceof SceneSlow)
+    await check('a camera that never ends is ended', slow)
+    never.close()
+  },
+
   /** What works on the film's picture is given it, and it is let go of again. */
   async works() {
     const at = (all: Uint8ClampedArray, x: number, y: number) => [...all.slice((y * 320 + x) * 4, (y * 320 + x) * 4 + 4)]

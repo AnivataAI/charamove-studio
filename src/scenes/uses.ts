@@ -23,3 +23,8 @@ export function usesOf(code: string): readonly Use[] {
   known.set(code, uses)
   return uses
 }
+
+/** Whether `code` gives out something called `name`, as far as that can be read of it. */
+const gives = (code: string, name: string) => new RegExp(`(?:^|[;}])[ \\t]*export\\s+(?:(?:async\\s+)?function\\s*\\*?\\s*|(?:const|let|var)\\s+(?:[^;]*,\\s*)?)${name}\\b`, 'm').test(code) || new RegExp(`\\bexport\\s*\\{[^}]*\\b${name}\\b`).test(code)
+/** Whether a scene takes the camera somewhere, and draws nothing. */
+export const onlySteers = (code: string): boolean => gives(code, 'camera') && !gives(code, 'draw')

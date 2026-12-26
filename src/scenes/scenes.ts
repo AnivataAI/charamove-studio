@@ -10,15 +10,19 @@ import type { Context, Still } from '../animate/backdrops.ts'
 import type { Levels } from './levels.ts'
 import type { SceneParam } from './params.ts'
 import type { Moment, Pictures, Placed } from './room.ts'
-import { comingOf, shotsOf, viewAt } from '../animate/camera.ts'
+import type { Way } from './steer.ts'
+import { comingOf, shotsOf, shotViewAt, viewAt } from '../animate/camera.ts'
 import { givenTo, isSeen } from '../animate/compose.ts'
 import { endOf } from '../animate/document.ts'
 import { alsoAt, cutOf, frontAt, onSide, seenAt, sidesFor, worksOn, type Of } from '../animate/sides.ts'
 import { cardFor } from './card.ts'
+import { codeOf, hashOf } from './code.ts'
 import { figuresAt } from './figures.ts'
 import { levelsOf } from './levels.ts'
 import { Room, SceneSlow, SceneWrong } from './room.ts'
-import { sheetOf, zeroOf } from './sheet.ts'
+import { roomsOf, sheetOf, zeroOf } from './sheet.ts'
+import { apart, nearestBy, steer, steered } from './steer.ts'
+import { onlySteers } from './uses.ts'
 
 export interface Trouble {
   /** `wrong`: there is a mistake in it; `slow`: it did not come to an end; `held`: it was on when the studio's window broke down; `room`: it could not be begun. */
@@ -66,11 +70,6 @@ const AHEAD = 0.1
 const held = new Set<string>()
 const MARK = 'scenes-on'
 const on = new Map<string, number>()
-const hashOf = (code: string) => {
-  let [a, b] = [0xdeadbeef, 0x41c6ce57]
-  for (let index = 0; index < code.length; index += 1) [a, b] = [Math.imul(a ^ code.charCodeAt(index), 2654435761), Math.imul(b ^ code.charCodeAt(index), 1597334677)]
-  return ((a ^ b >>> 15) >>> 0).toString(36) + ((b ^ a >>> 13) >>> 0).toString(36)
-}
 const mark = () => { try { localStorage.setItem(MARK, JSON.stringify([...new Set([...held, ...on.keys()])])) } catch { /* It is only not known then. */ } }
 /** The window broke down and was opened again: what was drawn then is not drawn by itself. */
 export function cameBack(): void {
@@ -84,7 +83,7 @@ function nearnessOf(film: Film, segment: Segment, run: Shown | null): number {
   if (segment.row !== 'backdrop' || !run) return 1
   const times = shotsOf(film).filter(shot => shot.start < endOf(segment) && endOf(shot) > segment.start).flatMap(shot => [shot.start, shot.start + comingOf(shot), endOf(shot) - 0.001])
   // By quarters: a shot moved a little does not have it all drawn anew.
-  return Math.min(NEARER, Math.ceil(Math.max(1, ...times.map(time => film.frame.width / viewAt(film, time, run).width)) * 4) / 4)
+  return Math.min(NEARER, Math.ceil(Math.max(1, ...times.map(time => film.frame.width / shotViewAt(film, time, run).width)) * nearestBy(film, segment.start, endOf(segment)) * 4) / 4)
 }
 
 /** What the one that draws `segment` goes by; for a side of a cut there is one more. */
@@ -109,25 +108,27 @@ function standAlike(one: Film, other: Film): boolean {
 }
 
 /** What of the film a scene is told but for its moment, as one text: it is told again once that is another. */
-const about = new WeakMap<Film, { said: string, near: Map<string, number> }>()
-const hashes = new WeakMap<Scene, string>()
-function codeOf(scene: Scene): string {
-  let hash = hashes.get(scene)
-  if (!hash) hashes.set(scene, hash = hashOf(scene.code))
-  return hash
-}
+const about = new WeakMap<Film, { said: string, near: Map<string, number>, steered: number }>()
 function aboutOf(film: Film) {
   let had = about.get(film)
   if (!had) {
     const heard = film.segments.filter(({ row }) => row === 'sound' || row === 'caption' || row === 'mouth').map(({ kind, row, start, duration, into, gain, media, who, text, under, strong }) => [row, kind, start, duration, into, gain, media, who, text, under, strong])
-    about.set(film, had = { said: hashOf(JSON.stringify([film.seconds, film.frame.width, film.frame.height, film.seed, heard, Object.entries(film.media).map(([id, { hash, beats }]) => [id, hash, beats])])), near: new Map() })
+    about.set(film, had = { said: hashOf(JSON.stringify([film.seconds, film.frame.width, film.frame.height, film.seed, heard, Object.entries(film.media).map(([id, { hash, beats }]) => [id, hash, beats])])), near: new Map(), steered: steered() })
   }
   return had
 }
 
+/** Where there is room beside them, for a scene that asks: others are not begun again as they are moved. */
+const roomsFor = (film: Film, scene: Scene) => (scene.code.includes('rooms') ? JSON.stringify(roomsOf(film)) : '')
+
 /** `nearnessOf`, worked out once. */
 function nearerOf(film: Film, segment: Segment, run: Shown | null): number {
-  const { near } = aboutOf(film)
+  const about = aboutOf(film)
+  const { near } = about
+  if (about.steered !== steered()) {
+    near.clear()
+    about.steered = steered()
+  }
   const key = `${segment.id} ${run !== null}`
   let nearer = near.get(key)
   if (nearer === undefined) near.set(key, nearer = nearnessOf(film, segment, run))
@@ -151,6 +152,8 @@ class Running {
   /** How large it was drawn last, and which pictures it was given. */
   private sized = ''
   private given = new Map<string, ImageBitmap>()
+  /** Where it takes the camera, set as it is. */
+  way: Way | null = null
   private first = true
   /** What it got ready for. */
   private warmed = ''
@@ -166,6 +169,8 @@ class Running {
     // While it plays, that of a little later: by when it is there it is wanted so.
     if (wanted.around.playing && !wanted.work && !wanted.warm) wanted = { ...wanted, time: Math.min(endOf(wanted.segment) - 0.001, wanted.time + Math.min(AHEAD, (this.known.took + 8) / 1000)) }
     this.wanted = wanted
+    // Another film may have the same of it, and says so of a segment of its own.
+    if (this.way && this.code === wanted.scene.code && this.tuned === this.tuningOf(wanted)) steer(wanted.segment, wanted.scene, this.way)
     if (this.stopped(wanted)) return true
     if (this.isShown(wanted)) return true
     void this.go()
@@ -192,7 +197,12 @@ class Running {
   /** What its picture goes by but for the time. */
   private keyOf({ film, segment, scene, around }: Wanted): string {
     const { start, duration, into, values, row } = segment
-    return JSON.stringify([around.run !== null, around.high, nearerOf(film, segment, around.run), start, duration, into, values, row, codeOf(scene)]) + this.sound(film) + aboutOf(film).said
+    return JSON.stringify([around.run !== null, around.high, nearerOf(film, segment, around.run), start, duration, into, values, row, codeOf(scene)]) + this.sound(film) + aboutOf(film).said + roomsFor(film, scene)
+  }
+
+  /** Of that all but how large it is. */
+  private tuningOf({ film, segment, scene }: Omit<Wanted, 'time' | 'around'>): string {
+    return JSON.stringify([segment.start, segment.duration, segment.into, segment.values]) + this.sound(film) + aboutOf(film).said + roomsFor(film, scene)
   }
 
   /** Whether that is the picture of `wanted`. */
@@ -234,28 +244,44 @@ class Running {
     }
   }
 
-  private async get(wanted: Wanted, key: string): Promise<void> {
-    const { film, segment, scene, time, around } = wanted
+  /** Reads it, and tells it how it is set; gives whether that was needed. */
+  async tune(wanted: Omit<Wanted, 'time' | 'around'>): Promise<boolean> {
+    const { film, segment, scene } = wanted
     if (this.code !== scene.code || !this.room) {
       this.leave()
       const hash = codeOf(scene)
       if (held.has(hash)) throw new Held()
-      ;[this.hash, this.code, this.room, this.tuned, this.given] = [hash, scene.code, new Room(), '', new Map()]
+      ;[this.hash, this.code, this.room, this.tuned, this.given, this.way] = [hash, scene.code, new Room(), '', new Map(), null]
       begins(hash)
       const params = await this.room.load(scene.code)
-      if (this.gone) return
+      if (this.gone) return false
       declares.set(hash, Promise.resolve(params))
       declared.set(hash, params)
       this.put({ params, says: this.room.says, trouble: null })
     }
     const { room } = this
-    const [across, down] = this.sizeOf(film, segment, around)
-    // Of what it goes by all but how large it is.
-    const tuning = JSON.stringify([segment.start, segment.duration, segment.into, segment.values]) + this.sound(film) + aboutOf(film).said
-    if (tuning !== this.tuned) {
-      await room.tune(await this.placed(film, segment))
-      ;[this.tuned, this.first] = [tuning, true]
+    const tuning = this.tuningOf(wanted)
+    if (tuning === this.tuned) return false
+    // Until all of it is done it is set as nothing.
+    this.tuned = ''
+    await room.tune(await this.placed(film, segment))
+    if (this.gone) return false
+    if (room.steers) {
+      const way = await room.way(segment.duration)
+      if (this.gone) return false
+      steer(segment, scene, this.way = way)
     }
+    this.tuned = tuning
+    return true
+  }
+
+  private async get(wanted: Wanted, key: string): Promise<void> {
+    const { film, segment, time, around } = wanted
+    if (await this.tune(wanted)) this.first = true
+    if (this.gone) return
+    const room = this.room!
+    // Of what draws nothing there is nothing to have large; what works on the picture gives all of it back.
+    const [across, down] = room.draws || worksOn(film, segment).length > 0 ? this.sizeOf(film, segment, around) : [1, 1]
     // It gets ready anew for another size, too.
     if (this.sized !== `${across} ${down}`) [this.sized, this.first] = [`${across} ${down}`, true]
     const seen = this.seenOf(wanted)
@@ -275,6 +301,7 @@ class Running {
     this.shown?.picture.close()
     this.shown = { picture, time, key, seen, look: wanted.work?.look }
     this.known = { ...this.known, took, said: room.said }
+    if (this.known.trouble) this.put({ trouble: null })
   }
 
   private sizeOf(film: Film, segment: Segment, { high, run }: Around): [number, number] {
@@ -390,6 +417,24 @@ export class Scenes {
   /** `needed`: each picture is waited for longer; `whole`: a film with one that is not to be had is none. */
   constructor(private readonly kept: Kept, private readonly as: { needed?: boolean, whole?: boolean } = {}) {}
 
+  /** `film` as a copy of its own, once it is known where its scenes take the camera: what is drawn of it before is as large as it is seen then. What is wrong with one is told when it is drawn. */
+  async steered(film: Film, signal?: AbortSignal): Promise<Film> {
+    const own = apart(film)
+    const { round } = this
+    for (const { segment, scene } of scenesIn(own)) {
+      if (!/\bcamera\b/.test(scene.code)) continue
+      if (this.round !== round || signal?.aborted) break
+      const running = new Running(this.kept, NEXT_WITHIN.needed, () => {})
+      const stop = () => running.dispose()
+      signal?.addEventListener('abort', stop)
+      try { await running.tune({ film: own, segment, scene }) } catch { /* It is told when it is drawn. */ } finally {
+        signal?.removeEventListener('abort', stop)
+        stop()
+      }
+    }
+    return own
+  }
+
   /** What is looked at, and how often that was another: what works on the picture is given that of this moment, or none. */
   private moment: { film: Film, time: number } | null = null
   private turned = 0
@@ -419,7 +464,7 @@ export class Scenes {
       for (const over of film.segments) {
         if (over.row !== 'front' || over.start > time + soon || time >= endOf(over)) continue
         for (const of of sidesFor(film, over, cutOf(film, over)).filter(({ at }) => at >= time)) {
-          for (const segment of onSide(film, of.at)) {
+          for (const segment of drawnOn(film, of.at)) {
             const key = keyFor(segment, of)
             if (reached.has(key)) continue
             reached.add(key)
@@ -449,7 +494,7 @@ export class Scenes {
   /** Those that work on the picture at `time`, in the order they do; one that is on a side of a cut by itself does so for that side too, before what goes over the cut. */
   private turns(film: Film, time: number): { segment: Segment, of?: Of }[] {
     return frontAt(film, time).filter(segment => worksOn(film, segment).length > 0).flatMap(segment => [
-      ...sidesFor(film, segment, time).filter(of => !isSeen(film, of, time)).flatMap(of => onSide(film, of.at).map(each => ({ segment: each, of }))),
+      ...sidesFor(film, segment, time).filter(of => !isSeen(film, of, time)).flatMap(of => drawnOn(film, of.at).map(each => ({ segment: each, of }))),
       { segment },
     ])
   }
@@ -524,6 +569,11 @@ export class Scenes {
     return known && trouble !== known.trouble ? { ...known, trouble } : known
   }
 
+  /** Where the scene on `segment` takes the camera, once it was read. */
+  wayOf(segment: string): Way | null {
+    return this.all.get(segment)?.way ?? null
+  }
+
   /** What draws it, and what does for a side of a cut. */
   private allOf(segment: string): Running[] {
     return [...this.all].flatMap(([key, running]) => (key === segment || key.startsWith(`${segment} `) ? [running] : []))
@@ -556,6 +606,9 @@ export class Scenes {
 
 /** So long before it is seen. */
 export const BEFOREHAND = SOON
+
+/** What lies on a side of a cut, but for what draws nothing. */
+const drawnOn = (film: Film, at: number) => onSide(film, at).filter(({ kind, scene }) => kind !== 'code' || !onlySteers(film.scenes?.[scene!]?.code ?? ''))
 
 const scenesIn = (film: Film) => film.segments.flatMap(segment => {
   const scene = segment.kind === 'code' ? film.scenes?.[segment.scene!] : undefined

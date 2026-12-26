@@ -117,7 +117,7 @@ test('what a scene says can be set is taken only as far as it is sound', () => {
 test('the scenes that are there have code, and no loop in them is refused', async () => {
   for (const { id } of READY_SCENES) {
     const { name, code } = await readyScene(id, 'x')
-    assert.ok(name === 'x' && /export (const|function) draw/.test(code) && !/Date|performance/.test(code), id)
+    assert.ok(name === 'x' && /export (const|function) (draw|camera)/.test(code) && !/Date|performance/.test(code), id)
     for (const [, shader] of code.matchAll(/const [A-Z]+ = `([\s\S]*?)`/g)) assert.doesNotThrow(() => counted(shader, 'N'), id)
   }
   assert.match(await sceneGuide(), /export function draw/)
