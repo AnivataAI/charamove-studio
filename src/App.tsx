@@ -14,6 +14,7 @@ import type { Painting } from './paintings'
 import type { Held } from './looking'
 import type { Items } from './menuItems'
 import type { Looked } from './LookBar'
+import type { Message } from './saying'
 import type { Side } from './VersionList'
 import type { Point } from './skeleton'
 import type { Seeing } from './follow'
@@ -78,6 +79,7 @@ import { keyCaps, nudgeOf } from './keys'
 import { Library } from './Library'
 import { LookBar } from './LookBar'
 import { Marker } from './Marker'
+import { Messages } from './Messages'
 import { VersionList } from './VersionList'
 import { AskSheet } from './AskSheet'
 import { CompareSheet } from './CompareSheet'
@@ -138,14 +140,6 @@ interface Open {
    */
   base: Loaded
   editable: boolean
-}
-
-/** What was just done, or went wrong: said over the figure until it is closed or the next thing is. */
-interface Message {
-  text: string
-  bad?: boolean
-  /** Something done: saved, exported. */
-  good?: boolean
 }
 
 const NOTHING: Draft = { changes: {}, unmatched: [] }
@@ -743,7 +737,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
     const dir = await open({ directory: true, title: copy.redrawTo })
     if (typeof dir !== 'string') return
     const written = await writeLayers(ground, base, row, free, dir)
-    setMessages([{ text: written.length === 1 ? copy.redrawTaken(written[0].path) : copy.redrawTakenAll(written.length, dir), good: true }, ...stuck])
+    setMessages([{ text: written.length === 1 ? copy.redrawTaken(written[0].path) : copy.redrawTakenAll(written.length, dir), good: true, stays: true }, ...stuck])
   }))
 
   /** Writes the pictures of `layers` into `dir`, each remembered by its file. */
@@ -2259,22 +2253,14 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
         </aside>
       )}
 
-      {(messages.length > 0 || (showing === 'trial' && !panels.right)) && (
-        <div className="messages" role="status">
-          {showing === 'trial' && !panels.right && (
-            <div className="float message">
-              <span>{copy.inTrial}</span>
-              <Button quiet onClick={() => look('draft')}>{copy.toDraft}</Button>
-            </div>
-          )}
-          {messages.map((message, index) => (
-            <div key={message.text} className={message.bad ? 'float message bad' : message.good ? 'float message good' : 'float message'}>
-              <span>{message.text}</span>
-              <IconButton icon="close" name={copy.close} onClick={() => setMessages(messages.filter((_, other) => other !== index))} />
-            </div>
-          ))}
-        </div>
-      )}
+      <Messages messages={messages} shown={onScreen} onGone={gone => setMessages(messages => messages.filter(message => message !== gone))}>
+        {showing === 'trial' && !panels.right && (
+          <div className="float message">
+            <span>{copy.inTrial}</span>
+            <Button quiet onClick={() => look('draft')}>{copy.toDraft}</Button>
+          </div>
+        )}
+      </Messages>
       {dropping !== null && <div className="dropping">{dropping}</div>}
       {sheet === 'keys' && <ShortcutsSheet onClose={() => setSheet(null)} />}
       {sheet === 'health' && examined && opened && (
@@ -2427,7 +2413,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
           version={version}
           dirty={dirty}
           onSave={async () => (await save())?.shown ?? null}
-          onExported={(path, savedFirst) => (savedFirst ? setMessages(messages => [...messages, { text: copy.exported(path), good: true }]) : setMessages([{ text: copy.exported(path), good: true }]))}
+          onExported={(path, savedFirst) => (savedFirst ? setMessages(messages => [...messages, { text: copy.exported(path), good: true, stays: true }]) : setMessages([{ text: copy.exported(path), good: true, stays: true }]))}
           onError={(error, savedFirst) => {
             if (!savedFirst) return fail(error)
             const said = { text: copy.failed(error instanceof Error ? error.message : String(error)), bad: true }

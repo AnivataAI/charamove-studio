@@ -5,6 +5,7 @@
 import type { ReactNode } from 'react'
 import type { Command } from '../keys'
 import type { Items } from '../menuItems'
+import type { Message } from '../saying'
 import type { Dropped, Figure, StudioHost } from '../host'
 import type { FigureDesk } from '../figureDesk'
 import type { AgentDesk } from './agentDesk'
@@ -25,6 +26,7 @@ import { Icon } from '../Icon'
 import { nudgeOf } from '../keys'
 import { menuAt, useMenuOf } from '../Menu'
 import { LINE } from '../menuItems'
+import { Messages } from '../Messages'
 import { nameOf } from '../site'
 import { ShortcutsSheet } from '../ShortcutsSheet'
 import { usePanels } from '../usePanels'
@@ -70,8 +72,6 @@ function leaveField(pressed: Element) {
   if (pressed.closest('.remark, .remarks-bar, .remark-said') && field?.closest('.remark-said')) return
   if (field instanceof HTMLElement && field.matches('input, textarea') && !field.contains(pressed) && !pressed.closest('label')?.contains(field)) field.blur()
 }
-
-interface Message { text: string, bad?: boolean, good?: boolean }
 
 export function AnimationWorkspace({ host, desk, figureDesk, known, shown, covered, switcher, agents, onConnect, onSettings, onReady, onShow, onFigures }: {
   host: StudioHost
@@ -122,7 +122,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
     const own = said(error)
     setMessages([{ text: own ?? copy.failed(error instanceof Error ? error.message : String(error)), bad: true }])
   }, [])
-  const say = useCallback((text: string, good = false) => setMessages([{ text, good }]), [])
+  const say = useCallback((text: string, good = false, stays = false) => setMessages([{ text, good, stays }]), [])
   /** What is said in words of its own, or gone wrong. */
   const troubled = useCallback((error: unknown) => (typeof error === 'string' ? say(error) : fail(error)), [say, fail])
   const bench = useMemo(() => new Bench(host, fail), [host, fail])
@@ -170,8 +170,9 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
       window.removeEventListener('blur', letGo)
     }
   }, [bench])
-  useEffect(() => { setChosen(null); setAsking(false) }, [film?.id])
-  useEffect(() => { if (state.missing.length > 0) setMessages([{ text: words.missing, bad: true }]) }, [state.missing.length])
+  // What was said of the one that was open is not of this one.
+  useEffect(() => { setChosen(null); setAsking(false); setMessages([]) }, [film?.id])
+  useEffect(() => { if (state.missing.length > 0) setMessages([{ text: words.missing, bad: true }]) }, [film?.id, state.missing.length])
 
   /** Those that are still there. */
   const picked = useMemo(() => {
@@ -283,7 +284,8 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
     try {
       const { byWords, musicOnly } = await bench.fit({ whole: true, settings, who })
       if (bench.film?.action?.lines) return say(words.linesDrafted, true)
-      say(musicOnly ? words.draftedMusic : byWords ? words.drafted : `${words.drafted}${words.heardOnly}`, true)
+      if (!musicOnly && !byWords) return say(words.heardOnly)
+      say(musicOnly ? words.draftedMusic : words.drafted, true)
     } catch (error) {
       fail(error)
     }
@@ -436,10 +438,10 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
       setAsking(false)
       // An AI opened another meanwhile.
       if (bench.film?.id !== film.id) throw new Error('the film was closed')
-      say(words.exportHow)
+      say(words.exportHow, false, true)
       const { path, sheets } = await bench.export(dir, name, { as })
       const { width } = film.frame
-      say(words.exported(path) + (sheets && sheets[0].frame.width < width ? words.shrunk(width, sheets[0].frame.width) : ''), true)
+      say(words.exported(path) + (sheets && sheets[0].frame.width < width ? words.shrunk(width, sheets[0].frame.width) : ''), true, true)
     } catch (error) {
       if (error instanceof Error && error.message === 'stopped') say(words.errors.stopped)
       else fail(error)
@@ -710,16 +712,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
         )}
         {offered && <div className="stage-foot"><div className="float next"><Icon name="voice" /><span>{film.action ? words.nextLines : words.nextVoice}</span><Button main disabled={state.going !== null} onClick={() => void (film.action ? putVoices(false) : put('voice'))}>{film.action ? words.putFiles : words.put}</Button>{film.action && <Button disabled={state.going !== null} onClick={() => void putVoices(true)}>{words.putFolder}</Button>}</div></div>}
       </main>
-      {messages.length > 0 && (
-        <div className="messages" role="status">
-          {messages.map(message => (
-            <div key={message.text} className={message.bad ? 'float message bad' : message.good ? 'float message good' : 'float message'}>
-              <span>{message.text}</span>
-              <IconButton icon="close" name={copy.close} onClick={() => setMessages([])} />
-            </div>
-          ))}
-        </div>
-      )}
+      <Messages messages={messages} shown={shown} onGone={gone => setMessages(messages => messages.filter(message => message !== gone))} />
       {panels.right && film && <Inspector bench={bench} state={state} film={film} chosen={segment} many={many} onPick={setPicks} onDrop={dropAll} beginning={beginning} keyed={keyed} ready={ready} source={last => <Source key={film.id} last={last} onJoin={figure => void join(figure)} onLeave={leave} host={host} bench={bench} state={state} film={film} known={known} characters={characters} taking={taking} onPut={role => void put(role)} onFigure={figure => void setFigure(figure)} onDraft={settings => void draft(settings)} onFit={who => void (film.action?.lines ? fitText() : fit({ who }))} onChoose={setChosen} onVoices={folder => void putVoices(folder)} onTable={takeTable} onError={troubled} />} onChoose={setChosen} onCaptions={() => void caption()} onAddCaption={addCaption} onShots={() => void shoot()} onFitLine={id => void fitText([id])} onError={fail} />}
       {panels.right && !film && <aside className="panel film-panel" aria-label={beginning ? words.panel : undefined}>{beginning && <div className="panel-body">{ready}</div>}</aside>}
       {film && (
