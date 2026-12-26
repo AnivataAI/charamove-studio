@@ -5,7 +5,8 @@ import { done, touchedBetween } from './commands.ts'
 import { newFilm, readFilm } from './document.ts'
 import type { Film, Scene } from './document.ts'
 import { FilmStore } from './filmStore.ts'
-import { sceneIn, sceneInstead, sceneTo, wordsIn } from './sceneSteps.ts'
+import { showsWords } from '../scenes/kept.ts'
+import { sceneIn, sceneInstead, sceneTo, onceIn } from './sceneSteps.ts'
 
 const scene = (name: string): Scene => ({ name, code: `export function draw() { /* ${name} */ }` })
 const put = (film: Film, name: string, row: 'backdrop' | 'front', time: number, passing = false) => {
@@ -30,7 +31,7 @@ test('a scene stands from where the film is looked at, and what was there makes 
 
 test('what shows the words is there once', () => {
   const said = (name: string): Scene => ({ name, code: `export const captions = false\n/* ${name} */ export function draw() {}` })
-  const show = (film: Film, name: string, time: number) => done(film, wordsIn(film, said(name), time).steps, 'hand')
+  const show = (film: Film, name: string, time: number) => done(film, onceIn(film, said(name), time, showsWords).steps, 'hand')
   const one = show({ ...newFilm('f', ''), seconds: 20 }, 'a', 7)
   assert.deepEqual(seen(one), [['front', 'x1', 0, 20]])
   // At the film's very end too.

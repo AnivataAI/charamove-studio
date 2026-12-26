@@ -24,16 +24,19 @@ export interface KeptScene extends Scene { group: Group, values?: SceneValues, p
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 /** Whether a scene shows the words itself, as far as it says so in one plain line. */
 export const showsWords = (code: string): boolean => /^[ \t]*export\s+const\s+captions\s*=\s*false\b/m.test(code)
+/** Whether it takes the camera somewhere, and draws nothing. */
+export const onlySteers = (code: string): boolean => says(code, 'camera') && !says(code, 'draw')
+const says = (code: string, name: string) => new RegExp(`^[ \\t]*export\\s+(?:const|function)\\s+${name}\\b`, 'm').test(code)
 const joins = (code: string) => usesOf(code).some(use => use === 'before' || use === 'after')
 
 /** What a scene is for where nothing says it. */
-const groupOf = (code: string): Group => (joins(code) ? 'cut' : showsWords(code) ? 'words' : usesOf(code).length > 0 ? 'over' : 'behind')
+const groupOf = (code: string): Group => (joins(code) ? 'cut' : showsWords(code) ? 'words' : onlySteers(code) ? 'camera' : usesOf(code).length > 0 ? 'over' : 'behind')
 
 /** The scene on `segment` as one kept apart; `params`: what can be set of it. */
 export function keptOf(film: Film, segment: Segment, params: readonly SceneParam[]): KeptScene {
   const { name, code } = film.scenes![segment.scene!]
   const values = Object.entries(segment.values ?? {}).filter(([key]) => params.some(param => param.key === key && param.kind !== 'image'))
-  const group = joins(code) || (segment.row === 'front' && segment.duration <= PASSING) ? 'cut' : segment.row === 'front' ? (showsWords(code) ? 'words' : 'over') : 'behind'
+  const group = onlySteers(code) ? 'camera' : joins(code) || (segment.row === 'front' && segment.duration <= PASSING) ? 'cut' : segment.row === 'front' ? (showsWords(code) ? 'words' : 'over') : 'behind'
   return { name, code, group, ...(values.length > 0 ? { values: Object.fromEntries(values) } : {}) }
 }
 
@@ -65,7 +68,7 @@ export function fromFile(file: string, name: string): KeptScene {
   if (!name.toLowerCase().endsWith(`.${SCENE_FILE}`)) {
     const scene = { name: name.replace(/\.[^.]+$/, '').slice(0, 100), code: text }
     // Any program may end so: a scene has a draw.
-    if (wrongScene(scene) !== null || !/\bexport\b[^;]*\bdraw\b/.test(text)) throw new Error('scene-not-one')
+    if (wrongScene(scene) !== null || !/\bexport\b[^;]*\b(draw|camera)\b/.test(text)) throw new Error('scene-not-one')
     return { ...scene, group: groupOf(text) }
   }
   let value: unknown

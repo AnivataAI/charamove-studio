@@ -589,6 +589,23 @@ class Scene {
     }
   }
 
+  /** Where it takes the camera: aside, down and how much nearer, so many times (`each` a second) from where it begins on. */
+  way({ count, each }) {
+    const way = new Float32Array(count * 3)
+    for (let index = 0; index < count; index += 1) {
+      turn += 1
+      this.moment(this.into + index / each, 4)
+      const told = this.module.camera(this.f) ?? {}
+      if (typeof told !== 'object' || typeof told.then === 'function') throw new Wrong('camera must give { x, y, zoom }, and not later')
+      for (const [at, name, usual] of [[0, 'x', 0], [1, 'y', 0], [2, 'zoom', 1]]) {
+        const value = told[name] ?? usual
+        if (typeof value !== 'number' || !Number.isFinite(value)) throw new Wrong(`camera gave ${name} ${plainly(value)}: it must be a number`)
+        way[index * 3 + at] = value
+      }
+    }
+    return way
+  }
+
   async draw({ pictures, ...asked }, going) {
     try { return await this.drawn(asked, pictures, going) } finally {
       // They are of this moment alone.
@@ -613,7 +630,7 @@ class Scene {
     }
     this.drew = {}
     turn += 1
-    await this.module.draw(this.f, this.state)
+    await this.module.draw?.(this.f, this.state)
     const { flat, deep, shaded, taken } = this.drew
     if (flat && shaded && !taken && !this.told) {
       this.told = true
@@ -662,8 +679,8 @@ async function load(code, plain) {
     const place = placeOf(error, url)
     throw Object.assign(new Wrong(plainly(error)), { place: place.line || !(error instanceof SyntaxError) ? place : await unread(code) })
   }
-  if (typeof module.draw !== 'function') throw new Wrong('a scene must have: export function draw(f) { … }')
-  for (const name of ['setup', 'step']) if (module[name] !== undefined && typeof module[name] !== 'function') throw new Wrong(`${name} must be a function`)
+  if (typeof module.draw !== 'function' && (module.draw !== undefined || typeof module.camera !== 'function')) throw new Wrong('a scene must have: export function draw(f) { … }')
+  for (const name of ['setup', 'step', 'camera']) if (module[name] !== undefined && typeof module[name] !== 'function') throw new Wrong(`${name} must be a function`)
   of = new Scene(module, url, code)
   if (of.uses.length > 0 && !plain) throw new Wrong(`write uses as one plain line: export const uses = ${JSON.stringify(of.uses)}`)
   return of.declared
@@ -676,8 +693,12 @@ const answer = ({ id, ...ask }) => {
     const tell = (what, pass = []) => post({ id, ...what, said: said.splice(0) }, pass)
     try {
       const began = clock()
-      if (ask.load) return tell({ loaded: await load(ask.load, ask.uses), captions: of.module.captions !== false })
+      if (ask.load) return tell({ loaded: await load(ask.load, ask.uses), captions: of.module.captions !== false, camera: of.module.camera !== undefined })
       if (ask.tune) return tell({ tuned: of.tune(ask.tune) ?? true })
+      if (ask.camera) {
+        const way = of.way(ask.camera)
+        return tell({ way, took: clock() - began }, [way.buffer])
+      }
       const picture = await of.draw(ask.draw, () => post({ id, going: true }))
       tell({ picture, took: clock() - began }, [picture])
     } catch (error) {

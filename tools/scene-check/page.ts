@@ -129,6 +129,34 @@ const parts: Record<string, () => Promise<void>> = {
     }
   },
 
+  /** Where a scene takes the camera is told beforehand, the same each time, and nothing but numbers. */
+  async camera() {
+    const beats = { ...EMPTY, beats: [0.5, 1, 1.5, 2], bars: [{ start: 0.5, end: 2.5, loud: 1 }] }
+    for (const { id } of READY_SCENES.filter(({ group }) => group === 'camera')) {
+      const room = await opened((await readyScene(id)).code, { sheet: beats })
+      const [one, again] = [await room.way(8), await room.way(8)]
+      await check(`${id} moves the camera a little, always the same way`, room.steers && one!.told.length === (8 * 60 + 1) * 3 && one!.told.every((value, index) => value === again!.told[index]) && Math.max(one!.aside, one!.down, one!.nearest - 1) > 0.003 && Math.max(one!.aside, one!.down) < 0.03 && one!.nearest < 1.06, [one!.aside, one!.down, one!.nearest])
+      const { picture } = await room.draw(moment(1), 5000)
+      picture.close()
+      room.close()
+    }
+    const plain = await opened('export function draw() {}')
+    await check('one that does not say so does not move it', !plain.steers)
+    plain.close()
+    for (const [name, code, says] of [
+      ['no number', 'export function camera(f) { return { x: f.time / 0 } }', 'camera gave x'],
+      ['something later', 'export async function camera() { return {} }', 'not later'],
+      ['no function', 'export const camera = 3; export function draw() {}', 'camera must be a function'],
+    ] as const) {
+      const told = await opened(code).then(async room => { try { await room.way(1); return '' } finally { room.close() } }).catch(error => (error instanceof SceneWrong ? error.message : `? ${error}`))
+      await check(`a camera that gives ${name} is told of`, told.includes(says), told)
+    }
+    const never = await opened('export function camera(f) { while (f.time > 0.5); return {} }')
+    const slow = await never.way(1).then(() => false, error => error instanceof SceneSlow)
+    await check('a camera that never ends is ended', slow)
+    never.close()
+  },
+
   /** What works on the film's picture is given it, and it is let go of again. */
   async works() {
     const at = (all: Uint8ClampedArray, x: number, y: number) => [...all.slice((y * 320 + x) * 4, (y * 320 + x) * 4 + 4)]

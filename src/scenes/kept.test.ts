@@ -95,3 +95,9 @@ test('the same is kept once; one taken off comes back; what cannot be read is pa
   assert.equal(await kept.write(first.scene, '/out'), '/out/Rain.charascene')
   assert.ok(isSame(fromFile(files[0], 'x.charascene'), first.scene))
 })
+
+test('one that only moves the camera is kept as that', () => {
+  const file = fromFile("export const params = {}\n// draw nothing\nexport function camera(f) { return {} }", 'Sway.js')
+  assert.equal(file.group, 'camera')
+  assert.equal(fromFile('export function camera() {}\nexport function draw() {}', 'Both.js').group, 'behind')
+})

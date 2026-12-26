@@ -10,7 +10,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { captionAt, laidOn, movedTo } from './captions'
 import { carried } from './entrances'
 import { seenAt } from './adding'
-import { aimedBy, aimOf, highAt, nearestFor, placeOf, pullOf, shotAt, viewAt, zoomedOn } from './camera'
+import { aimedBy, aimOf, highAt, nearestFor, placeOf, pullOf, shotAt, shotViewAt, viewAt, zoomedOn } from './camera'
 import { filmOf, visitBy } from './cast'
 import { endOf } from './document'
 import { castFor, compose, onStage } from './compose'
@@ -276,7 +276,7 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
         const rect = element.getBoundingClientRect()
         const on = { x: (clientX - rect.left) / rect.width, y: (clientY - rect.top) / rect.height }
         if (!going) onChoose(shot.id)
-        going = { key: going?.key ?? `scroll ${performance.now()}`, shot, view: viewAt(film, bench.time, run), on, client: { x: clientX, y: clientY }, zoom: film.frame.width / aimOf(film, run, shot).width, nearest: nearestFor(film, run, shot), rev: state.store!.rev }
+        going = { key: going?.key ?? `scroll ${performance.now()}`, shot, view: shotViewAt(film, bench.time, run), on, client: { x: clientX, y: clientY }, zoom: film.frame.width / aimOf(film, run, shot).width, nearest: nearestFor(film, run, shot), rev: state.store!.rev }
       }
       clearTimeout(over)
       over = window.setTimeout(end, SCROLL_OVER)

@@ -282,13 +282,20 @@ async function tryOut(bench: Bench, film: Film, segment: Segment): Promise<{ tro
       plain &&= before.every((value, index) => value === before[index % 4])
       idle &&= before.every((value, index) => Math.abs(value - card[index]) < 24)
     }
-    if (plain) notes.push('Every moment that was tried is one plain colour, or nothing: was anything drawn?')
+    const way = one.wayOf(segment.id)
+    if (way) {
+      const share = (value: number) => `${Math.round(value * 1000) / 10}%`
+      const far = Math.max(way.aside, way.down)
+      notes.push(way.aside + way.down === 0 && way.nearest === 1 && way.farthest === 1 ? 'Its camera stays where the shots have it.' : `Its camera goes up to ${share(way.aside)} of what is seen aside, ${share(way.down)} up or down, and is ${Math.round(way.farthest * 1000) / 1000} to ${Math.round(way.nearest * 1000) / 1000} times as near.${far > 0.03 || way.nearest > 1.15 ? ' That is a lot for all of a film.' : ''}`)
+    }
+    if (plain && !way) notes.push('Every moment that was tried is one plain colour, or nothing: was anything drawn?')
     if (idle) notes.push('At every moment that was tried it leaves the picture as it was: does it do anything?')
     if (uses.some(use => use === 'before' || use === 'after') && cutUnder(film, segment) === null) notes.push('Nothing changes under it: before and after are the same picture. Put it over where a shot or a backdrop begins, that about its middle.')
     await other.ready(alone, times.at(-1)!, around)
     const again = seen(other)
     const apart = again.reduce((many, value, index) => many + (Math.abs(value - before[index]) > 12 ? 1 : 0), 0) / again.length
-    if (apart > ALIKE || other.known(segment.id)?.trouble) notes.push('The same moment is another picture when it is come to another way: draw changes something that stays (a variable of the module, or state). So the export will not be what the preview shows. Work it out from time, or move it on in step.')
+    const theirs = other.wayOf(segment.id)
+    if (apart > ALIKE || (way && !(theirs?.told.length === way.told.length && theirs.told.every((value, index) => value === way.told[index]))) || other.known(segment.id)?.trouble) notes.push('The same moment is another picture when it is come to another way: draw changes something that stays (a variable of the module, or state). So the export will not be what the preview shows. Work it out from time, or move it on in step.')
     const usual = took.slice(1).sort((a, b) => a - b)[(took.length - 1) >> 1] ?? took[0]
     if (usual > SMOOTH) notes.push(`A picture takes ${Math.round(usual)} ms at the film’s size: the preview will not keep up, and the export takes ${Math.ceil(usual * segment.duration * film.frame.fps / 1000)} s longer.`)
     return { trouble: null, said: one.known(segment.id)?.said ?? [], took: usual, own: one.known(segment.id)?.says ?? false, notes }

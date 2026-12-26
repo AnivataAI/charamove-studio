@@ -14,13 +14,13 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Button, Field, IconButton, Link, Segments, Select, Track } from '../controls'
 import { copy, language } from '../copy'
 import { menuAt, menuUnder } from '../Menu'
-import { isSame, keptOf, SCENE_FILE } from '../scenes/kept'
+import { isSame, keptOf, onlySteers, SCENE_FILE, showsWords } from '../scenes/kept'
 import { paramName } from '../scenes/params'
 import { READY_SCENES, readyScene, rowFor, SCENE_GROUPS } from '../scenes/ready'
 import { knownParams, paramsOf, troubleOf } from '../scenes/scenes'
 import { words } from './copy'
 import { MOST_CODE } from './document'
-import { isOn, sceneIn, sceneInstead, sceneTo, wordsIn } from './sceneSteps'
+import { isOn, sceneIn, sceneInstead, sceneTo, onceIn } from './sceneSteps'
 import './scenes.css'
 
 const PICTURES = import.meta.glob<string>('../scenes/ready/*.webp', { eager: true, query: '?url', import: 'default' })
@@ -99,12 +99,15 @@ function Ready({ disabled, onPick }: { disabled?: boolean, onPick: (id: ReadySce
   )
 }
 
+/** What a film has one of at a time, and how it is told. */
+const ONCE: Partial<Record<Group, (code: string) => boolean>> = { words: showsWords, camera: onlySteers }
+
 /** On the page of what the film is made of: puts one in where the film is looked at. */
 export function SceneField({ bench, onChoose, onError }: { bench: Bench, onChoose: (id: string) => void, onError: (error: unknown) => void }) {
   const put = (scene: Scene & Pick<KeptScene, 'values'>, group: Group) => {
     const { film } = bench
     if (!film) return
-    const { id, steps } = group === 'words' ? wordsIn(film, scene, bench.time) : sceneIn(film, scene, rowFor(group), bench.time, group === 'cut')
+    const { id, steps } = ONCE[group] ? onceIn(film, scene, bench.time, ONCE[group]) : sceneIn(film, scene, rowFor(group), bench.time, group === 'cut')
     bench.perform(steps, 'scene')
     const put = bench.film!.segments.find(each => each.id === id)
     if (put && !isOn(put, bench.time) && !bench.state.playing) bench.seek(put.start)

@@ -8,7 +8,7 @@ import type { Box, Drawn } from './camera.ts'
 import type { Laid } from './captions.ts'
 import type { Who } from './cast.ts'
 import type { Film, Part, Segment } from './document.ts'
-import { carriedAt, comingOf, enlarged, faceIn, placeOf, shotsOf, SOFT, viewAt } from './camera.ts'
+import { carriedAt, comingOf, enlarged, faceIn, placeOf, shotsOf, SOFT, shotViewAt } from './camera.ts'
 import { seenOf, standing, wholeFilm } from './cast.ts'
 import { endOf, rises } from './document.ts'
 import { carried, stays } from './entrances.ts'
@@ -181,7 +181,7 @@ export function faceSeen(film: Film, time: number, her: Drawn, who?: Who): Box |
   film = standing(film, time)
   const stood = seenOf(wholeFilm(film), who, time) > 0 ? faceIn(film, her) : null
   if (!stood) return null
-  const view = viewAt(film, time, her)
+  const view = shotViewAt(film, time, her)
   const face = carried(film, her, placeOf(film, her.size), time, view)(stood)
   const scale = film.frame.width / view.width
   const by = carriedAt(film, time, her)
@@ -206,7 +206,7 @@ export function shotsWrong(film: Film, from: number, to: number, her: Drawn, who
     if (shot.duration < BRIEF) found.push({ what: 'shot_short', ...at, how: 'This shot is gone before it is seen. Let it stay longer, or leave it out.' })
     const last = shots[index - 1]
     if (last && comingOf(shot) === 0 && Math.abs(endOf(last) - shot.start) < 0.05) {
-      const [a, b] = [viewAt(film, Math.max(last.start, shot.start - 0.02), her), viewAt(film, shot.start, her)]
+      const [a, b] = [shotViewAt(film, Math.max(last.start, shot.start - 0.02), her), shotViewAt(film, shot.start, her)]
       if (Math.max(a.width / b.width, b.width / a.width) < ALIKE && Math.hypot(a.x + a.width / 2 - b.x - b.width / 2, a.y + a.height / 2 - b.y - b.height / 2) < 0.25 * a.width) {
         found.push({ what: 'cut_alike', ...at, from: round(shot.start), to: round(shot.start), segments: [last.id, shot.id], how: 'The shot before is nearly the same: cut from one to the other it looks like a mistake. Take one much nearer or farther, or give this one a fadeIn, which passes from one to the other.' })
       }
@@ -220,7 +220,7 @@ export function shotsWrong(film: Film, from: number, to: number, her: Drawn, who
     const face = faceSeen(film, middle, her, who)
     if (face && shared(face, { x: 0, y: 0, width, height }) < 0.5 * face.width * face.height) found.push({ what: 'face_out', ...at, how: 'Her face is mostly out of the picture here. Set x and y of the shot nearer to 0.' })
     // As near as the whole picture is, she stands so.
-    const nearer = width / viewAt(film, middle, her).width > 1.1
+    const nearer = width / shotViewAt(film, middle, her).width > 1.1
     const hands = face && nearer && (face.height > HANDS.high * height || face.width > HANDS.wide * width)
       ? film.segments.filter(({ part, start, ...rest }) => part === 'gesture' && Math.min(endOf(shot), start + rest.duration) - Math.max(shot.start, start) > 0.3) : []
     if (hands.length > 0) found.push({ what: 'hand_near', ...at, segments: [shot.id, ...hands.map(({ id }) => id)], how: 'A hand is up in a shot this near: look whether it is in the picture. If not, a shot of the whole, or in a wide frame from the waist, has it.' })
