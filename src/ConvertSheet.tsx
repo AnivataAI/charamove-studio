@@ -15,6 +15,7 @@ import { Icon } from './Icon'
 import { isCharacter } from './livliv/about'
 import { alikeIn, faceName, termsOf } from './livliv/made'
 import { readFrom, takeAsFigure } from './livliv/take'
+import { PlayerMark } from './PlayerMark'
 import { Sheet } from './Sheet'
 
 /** What the figure has not of the character, a line each. */
@@ -79,7 +80,7 @@ export function ConvertSheet({ host, path, onMade, onOpen, onClose }: {
     }, () => making.current?.abort())
   }
   const choose = async () => {
-    const chosen = await open({ title: copy.livliv.title, filters: [{ name: copy.livliv.file, extensions: ['livliv'] }] }).catch(error => setWrong(copy.failed(String(error))))
+    const chosen = await open({ title: copy.livliv.file, filters: [{ name: copy.livliv.file, extensions: ['livliv'] }] }).catch(error => setWrong(copy.failed(String(error))))
     if (typeof chosen === 'string' && alive.current) await read({ path: chosen })
   }
   const begun = useRef(false)
@@ -105,6 +106,7 @@ export function ConvertSheet({ host, path, onMade, onOpen, onClose }: {
     return (
       <Sheet title={said.title} onClose={onClose}>
         <p className="hint">{said.how}</p>
+        <p className="convertible"><PlayerMark of="livliv" />{said.takes}</p>
         {wrong && <p className="note" role="alert">{wrong}</p>}
         {characters.length > 0 && (
           <ul className="characters">

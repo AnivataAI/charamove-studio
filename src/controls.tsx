@@ -52,7 +52,7 @@ export function Button({ children, name, main, quiet, busy, wide, disabled, tip,
   /** Return does it too: said on the button itself. */
   enter?: boolean
   tipAt?: 'end' | 'start' | 'middle' | 'above'
-  onClick: () => void
+  onClick: (event: MouseEvent<HTMLButtonElement>) => void
 }) {
   return (
     <button type="button" className={`button${main ? ' main' : ''}${quiet ? ' quiet' : ''}${wide ? ' wide' : ''}`} aria-label={name} disabled={disabled || busy} aria-busy={busy} onClick={onClick}>

@@ -2,8 +2,10 @@
 // and the button that makes the first draft of it. A page of the panel at the right (Inspector.tsx).
 
 import type { ReactNode } from 'react'
+import type { Kind } from '../characters'
 import type { Figure, StudioHost } from '../host'
 import type { Character } from '../livliv/about'
+import type { Items } from '../menuItems'
 import type { Bench, BenchState } from './bench'
 import type { Film, Segment, Words } from './document'
 import type { Known } from './MediaPanel'
@@ -15,6 +17,8 @@ import { copy } from '../copy'
 import { current } from '../host'
 import { Icon } from '../Icon'
 import { KINDS, MAKERS } from '../characters'
+import { menuUnder } from '../Menu'
+import { LINE } from '../menuItems'
 import { characterKey } from '../livliv/about'
 import { PlayerMark } from '../PlayerMark'
 import { portraitOf } from '../portraits'
@@ -32,7 +36,14 @@ import { languageOf, linesOf } from './speech'
 const figuresOf = ({ figures, site }: Known) => [...(site.state === 'there' ? site.shown.figures : []), ...figures.filter(({ aside }) => !aside)]
 
 /** What can be done with others' characters: put one in, open the file of another, take one off this computer. */
-export interface Characters { all: readonly Character[], /** `add`: beside those who are in it. */ onCharacter: (character: Character, add?: boolean) => void, onOpen: (add?: boolean) => void, onRemove: (character: Character) => void }
+export interface Characters { all: readonly Character[], /** `add`: beside those who are in it. */ onCharacter: (character: Character, add?: boolean) => void, /** Opens a file of `kind`. */ onOpen: (kind: Kind, add?: boolean) => void, /** Shows where our own are opened. */ onOurs: () => void, onRemove: (character: Character) => void }
+
+/** Asked once one is to be opened: whose, as each is in a file of its own, and ours are opened elsewhere. */
+const whose = ({ onOpen, onOurs }: Characters): Items => [
+  ...KINDS.map(kind => ({ name: words.characterHere(MAKERS[kind].ending), mark: <PlayerMark of={kind} />, run: () => onOpen(kind) })),
+  LINE,
+  { name: words.packageThere, mark: <PlayerMark of="ours" />, run: onOurs },
+]
 
 /** The figures there are to choose from; `characters` too, where one can be used. By whose player draws them, ours first. */
 export function Figures({ known, characters, chosen, disabled, onFigure }: { known: Known, characters: Characters | null, chosen: string | undefined, disabled: boolean, onFigure: (figure: Figure) => void }) {
@@ -83,7 +94,7 @@ export function Figures({ known, characters, chosen, disabled, onFigure }: { kno
         )
       })}
     </div>
-    {characters && <Button disabled={disabled} onClick={() => characters.onOpen()}>{words.openCharacter}</Button>}
+    {characters && <Button disabled={disabled} onClick={event => menuUnder(event, whose(characters))}>{words.openCharacter}</Button>}
     </>
   )
 }
@@ -194,7 +205,7 @@ export function Source({ last, onChoose, onVoices, onTable, host, bench, state, 
         {!choosing && made && <CharacterTerms about={made.about} whole={made.terms} />}
         {!choosing && newer && <Button disabled={taking} onClick={() => onFigure(own)}>{words.takeNewer}</Button>}
         {!choosing && film.action === undefined && cast.length < MOST_CAST && <Button disabled={taking} onClick={() => setPicking('add')}>{words.addCast}</Button>}
-        {choosing && <Figures known={known} characters={characters && { ...characters, onCharacter: character => { setPicking(null); characters.onCharacter(character, picking === 'add') }, onOpen: () => characters.onOpen(picking === 'add') }} chosen={picking === 'add' ? undefined : film.figure?.key} disabled={taking} onFigure={figure => { setPicking(null); if (picking === 'add') onJoin(figure); else onFigure(figure) }} />}
+        {choosing && <Figures known={known} characters={characters && { ...characters, onCharacter: character => { setPicking(null); characters.onCharacter(character, picking === 'add') }, onOpen: kind => characters.onOpen(kind, picking === 'add') }} chosen={picking === 'add' ? undefined : film.figure?.key} disabled={taking} onFigure={figure => { setPicking(null); if (picking === 'add') onJoin(figure); else onFigure(figure) }} />}
       </Field>}
       {film.action === undefined && <>
       {sound('voice')}

@@ -1,9 +1,12 @@
 // What a menu holds and where it opens. How it looks is in Menu.tsx.
 
+import type { ReactNode } from 'react'
 import type { Command } from './keys'
 
 export interface Item {
   name: string
+  /** Drawn before the name: whose it is. */
+  mark?: ReactNode
   /** Its keys, shown beside it. */
   command?: Exclude<Command, 'nudge'>
   disabled?: boolean

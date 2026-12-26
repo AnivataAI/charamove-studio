@@ -7,7 +7,7 @@ import type { NeedsTrial } from './trial'
 const zh = {
   // Opening
   livliv: {
-    title: '转换 LivLiv 角色', file: 'LivLiv 角色', menu: '转换 LivLiv 角色…', drop: '松开以转换为可编辑的形象', more: '其他打开方式',
+    title: '转换其他平台角色', file: 'LivLiv 角色', takes: '目前支持 .livliv 文件', menu: '转换其他平台角色…', drop: '松开以转换为可编辑的形象', more: '其他打开方式',
     how: '转换后可以修改部件和骨骼，也可用于影片和游戏动作。原角色保持不变。',
     choose: '选择文件…', reading: '正在读取角色…', making: '正在转换…',
     titleOf: (name: string) => `转换「${name}」`,
@@ -643,7 +643,7 @@ type Copy = typeof zh
 // Written out whole, not over the Chinese: a word missing here does not compile.
 const ja: Copy = {
   livliv: {
-    title: 'LivLiv キャラクターを変換', file: 'LivLiv キャラクター', menu: 'LivLiv キャラクターを変換…', drop: '離して編集できるフィギュアに変換', more: 'ほかの開き方',
+    title: '他のプラットフォームのキャラクターを変換', file: 'LivLiv キャラクター', takes: '現在は .livliv ファイルに対応', menu: '他のプラットフォームのキャラクターを変換…', drop: '離して編集できるフィギュアに変換', more: 'ほかの開き方',
     how: '変換すると、パーツやボーンを編集でき、動画やゲーム用アクションにも使えます。元のキャラクターは変わりません。',
     choose: 'ファイルを選択…', reading: 'キャラクターを読み込み中…', making: '変換中…',
     titleOf: name => `「${name}」を変換`,
@@ -1260,7 +1260,7 @@ const ja: Copy = {
 
 const en: Copy = {
   livliv: {
-    title: 'Convert LivLiv character', file: 'LivLiv character', menu: 'Convert LivLiv character…', drop: 'Release to convert to an editable figure', more: 'More ways to open',
+    title: 'Convert character from another platform', file: 'LivLiv character', takes: 'Takes .livliv files for now', menu: 'Convert character from another platform…', drop: 'Release to convert to an editable figure', more: 'More ways to open',
     how: 'Once converted, its pieces and bones can be edited, and it can be used in films and game actions. The original stays as it is.',
     choose: 'Choose file…', reading: 'Reading the character…', making: 'Converting…',
     titleOf: name => `Convert ${name}`,

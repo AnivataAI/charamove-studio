@@ -71,7 +71,7 @@ export function Shell({ host }: { host: StudioHost }) {
     <>
       <App host={host} desk={figureDesk} shown={!animating} covered={helping} settings={settings} switcher={segments} agents={mark(false)} onConnect={connect} onSettings={setSettings} onKnown={setKnown} />
       {begun && AnimationWorkspace && (
-        <AnimationWorkspace host={host} desk={desk} figureDesk={figureDesk} known={known} shown={animating} covered={helping || settings} switcher={segments} agents={mark(true)} onConnect={connect} onSettings={() => setSettings(true)} onReady={begin} onShow={() => ask('animation')} />
+        <AnimationWorkspace host={host} desk={desk} figureDesk={figureDesk} known={known} shown={animating} covered={helping || settings} switcher={segments} agents={mark(true)} onConnect={connect} onFigures={() => show('figure')} onSettings={() => setSettings(true)} onReady={begin} onShow={() => ask('animation')} />
       )}
       <WindowBar />
       <MenuHost />
