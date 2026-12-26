@@ -479,13 +479,14 @@ export class Bench {
   }
 
   /** Looks for the beats of the film's music, where that was not done; gives whether there are any. */
-  async findBeats(): Promise<boolean> {
+  async findBeats(more: { by?: By, read?: number } = {}): Promise<boolean> {
     const { store } = this.state
     if (!store) throw new Error('no film is open')
     await this.loadMedia()
     const steps = await this.beatSteps(store.film)
     if (this.state.store !== store) throw new Error('the film was closed')
-    if (steps.length > 0) this.perform(steps, 'beats')
+    refuseCut(more.by?.signal)
+    if (steps.length > 0) this.perform(steps, 'beats', more)
     return pulseOf(store.film) !== null
   }
 

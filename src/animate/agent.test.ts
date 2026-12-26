@@ -323,3 +323,54 @@ test('a figure that was deleted is put in no film but the one that has her', asy
   assert.deepEqual([bench.film?.figure?.package, bench.packages], ['p2', ['p2']])
   assert.equal((await failed('open_project', { new: '乙', figure: 'mira', version: 'p1' })).code, 'not_found')
 })
+
+test('a whole row is taken out in one step, and what is beside one makes room when it is asked to', async () => {
+  const { bench, did, failed } = await studio()
+  let { rev } = await did('open_project', { new: 'a' })
+  const say = (start: number, duration: number, text: string) => ({ do: 'add', segment: { row: 'caption', kind: 'line', start, duration, text } })
+  const all = () => bench.film!.segments.filter(({ row }) => row === 'caption').map(({ start, duration, text }) => [start, duration, text]).sort((a, b) => Number(a[0]) - Number(b[0]))
+  const edit = async (steps: object[]) => { ({ rev } = await did('edit_timeline', { base_rev: rev, label: 'x', steps })) }
+  await edit([say(0, 2, 'a'), say(2, 2, 'b')])
+  await edit([{ ...say(1.5, 1.5, 'c'), make_room: true }])
+  assert.deepEqual(all(), [[0, 1.5, 'a'], [1.5, 1.5, 'c'], [3, 1, 'b']])
+  // Two that make room for each other in one batch, one after the other.
+  await edit([{ ...say(0, 1, 'd'), make_room: true }, { ...say(0.5, 1, 'e'), make_room: true }])
+  assert.deepEqual(all(), [[0, 0.5, 'd'], [0.5, 1, 'e'], [1.5, 1.5, 'c'], [3, 1, 'b']])
+  assert.match((await failed('edit_timeline', { base_rev: rev, label: 'x', steps: [{ do: 'film', row: 'caption', set: {} }] })).how, /row goes with remove/)
+  await edit([{ do: 'remove', row: 'caption' }, { do: 'add', segment: nod }])
+  assert.deepEqual([all().length, bench.film!.segments.length], [0, 1])
+  await did('undo')
+  assert.equal(all().length, 4)
+  // What is made by a split is another than what is put in after it.
+  const { id } = bench.film!.segments.find(({ text }) => text === 'b')!
+  await edit([{ do: 'split', id, at: 3.5 }, { ...say(4, 1, 'f'), make_room: true }])
+  assert.deepEqual([all().length, new Set(bench.film!.segments.map(({ id }) => id)).size], [6, bench.film!.segments.length])
+})
+
+test('a voice in a film is no line of dialogue: it is changed and taken out as any other', async () => {
+  const { bench, did } = await studio()
+  await did('open_project', { new: 'a' })
+  bench.state.store!.perform([{ do: 'media', id: 'm1', media: { name: 'v.wav', hash: 'v', kind: 'sound', seconds: 5 } as never }, { do: 'add', segment: { row: 'sound', kind: 'voice', media: 'm1', start: 0, duration: 5 } }], { by: { source: 'hand' } as never, label: 'x', now: 0 })
+  let { rev } = await did('get_project')
+  const voice = bench.film!.segments.find(({ kind }) => kind === 'voice')!
+  const caption = { do: 'add', make_room: true, segment: { row: 'caption', kind: 'line', start: 0, duration: 1, text: 'a' } }
+  ;({ rev } = await did('edit_timeline', { base_rev: rev, label: 'x', steps: [{ do: 'film', set: { seconds: 40 } }, { do: 'change', id: voice.id, set: { gain: 0.5 } }, caption] }))
+  assert.deepEqual([bench.film!.seconds, bench.film!.segments.find(({ id }) => id === voice.id)!.gain], [40, 0.5])
+  await did('edit_timeline', { base_rev: rev, label: 'x', steps: [caption, { do: 'remove', id: voice.id }, { do: 'remove', row: 'caption' }] })
+  assert.deepEqual([bench.film!.seconds, bench.film!.segments.length], [40, 0])
+})
+
+test('words are read in parts, and their language and readings are changed alone', async () => {
+  const { bench, did, failed } = await studio()
+  let { rev } = await did('open_project', { new: 'a' })
+  assert.equal((await failed('add_media', { as: 'words', language: 'en', base_rev: rev })).code, 'bad_value')
+  const text = Array.from({ length: 250 }, (_, index) => `line ${index}`).join('\n')
+  const put = await did('add_media', { as: 'words', text, language: 'en', base_rev: rev })
+  rev = put.rev
+  assert.deepEqual([put.words.lines.length, put.words.words_go_on_from], [200, 200])
+  const { words } = await did('get_project', { words_from: 200 })
+  assert.deepEqual([words.lines.length, words.lines[0].source_text, words.words_go_on_from], [50, 'line 200', undefined])
+  ;({ rev } = await did('add_media', { as: 'words', readings: { line: 'a', x: 'b' }, base_rev: rev }))
+  ;({ rev } = await did('add_media', { as: 'words', readings: { x: '' }, language: 'ja', base_rev: rev }))
+  assert.deepEqual([bench.film!.words!.text, bench.film!.words!.language, bench.film!.words!.readings], [text, 'ja', { line: 'a' }])
+})

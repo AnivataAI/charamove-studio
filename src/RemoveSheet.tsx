@@ -5,7 +5,9 @@ import { Button } from './controls'
 import { copy } from './copy'
 import { Sheet } from './Sheet'
 
-export function RemoveSheet({ figure, dirty, onRemove, onClose }: {
+export function RemoveSheet({ who, figure, dirty, onRemove, onClose }: {
+  /** The AI that asks for it. */
+  who?: string
   figure: Figure
   /** Something of it is not saved. */
   dirty: boolean
@@ -15,6 +17,7 @@ export function RemoveSheet({ figure, dirty, onRemove, onClose }: {
   return (
     <Sheet title={copy.removeTitle(figure.name)} onClose={onClose}>
       <div className="removing">
+        {who && <p className="hint">{copy.askedBy(who)}</p>}
         <p>{copy.removeHow(figure.versions.length, dirty)}</p>
         <p className="hint">{copy.removeFilms}</p>
       </div>

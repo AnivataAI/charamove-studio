@@ -15,7 +15,7 @@ import { Sheet } from './Sheet'
 /** How large each picture is shown, CSS pixels. */
 const SHOWN = 300
 
-export function RepaintSheet({ host, name, layer, playback, atlasUrl, first, recolor, tint, chosen, onPaint, onPut, onSettings, onClose }: {
+export function RepaintSheet({ host, name, layer, playback, atlasUrl, first, recolor, tint, chosen, asked, onPaint, onPut, onSettings, onClose }: {
   host: StudioHost
   /** What the layer is called. */
   name: string
@@ -29,6 +29,8 @@ export function RepaintSheet({ host, name, layer, playback, atlasUrl, first, rec
   tint: ReturnType<typeof tintOf>
   /** The service that draws; null when none is connected. */
   chosen: ImageChosen | null
+  /** The AI that asks for it, and by which words. */
+  asked: { who: string, words: string } | undefined
   /** Has the layer drawn by `words`, from what it was at first: the picture and its piece with it, or what went wrong. Not sent any more once `given` up. */
   onPaint: (words: string, given: () => boolean) => Promise<{ image: string, change: Change } | string>
   /** Has the piece as that says; undefined: as it was at first. */
@@ -36,7 +38,7 @@ export function RepaintSheet({ host, name, layer, playback, atlasUrl, first, rec
   onSettings: () => void
   onClose: () => void
 }) {
-  const [words, setWords] = useState('')
+  const [words, setWords] = useState(asked?.words ?? '')
   const [painting, setPainting] = useState(false)
   const [wrong, setWrong] = useState<string | null>(null)
   const [made, setMade] = useState<string | null>(null)
@@ -85,6 +87,7 @@ export function RepaintSheet({ host, name, layer, playback, atlasUrl, first, rec
           </div>
         </figure>
       </div>
+      {asked && <p className="hint">{copy.askedBy(asked.who)}</p>}
       {chosen
         ? (
             <>

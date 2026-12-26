@@ -129,6 +129,16 @@ export class FigureLog {
     }
   }
 
+  /** As `as`, for what the page shows only later: until `work` is done. */
+  async during<T>(by: By, label: string, work: () => Promise<T>): Promise<T> {
+    this.now = { by, label, back: false }
+    try {
+      return await work()
+    } finally {
+      this.now = { by: HAND, label: '', back: false }
+    }
+  }
+
   /** The AI's change that made `draft`, if one did: what a step back takes back. */
   byAgent(draft: Draft): { name: string, label: string } | null {
     const made = this.made.findLast(({ after }) => after === draft)

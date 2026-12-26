@@ -16,7 +16,7 @@ export type Step =
   | { do: 'add', segment: Asked }
   | { do: 'change', id: string, set: Partial<Omit<Segment, 'id' | 'source'>>, /** It gives way to another: it stays whose it was, and its lock as it is. */ beside?: true }
   | { do: 'remove', id: string }
-  | { do: 'split', id: string, at: number, /** Who is in the film, for a moving shot to go on where it was. */ her?: Drawn }
+  | { do: 'split', id: string, at: number, /** The id of the second half; made up when left out. */ as?: string, /** Who is in the film, for a moving shot to go on where it was. */ her?: Drawn }
   | { do: 'film', set: Partial<Pick<Film, 'name' | 'seconds' | 'frame' | 'seed' | 'figure' | 'stand' | 'mouthShift' | 'draft' | 'action' | 'noShots'>> & { words?: Words | null, captions?: Partial<Captions> } }
   | { do: 'media', id: string, media: Media | null }
   /** Puts right what was heard wrong of a sound's beats. */
@@ -96,7 +96,7 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       const first = tidied({ ...segment, ...lineOf(segment), ...half(0), ...shots[0], duration: step.at - segment.start, source: by, locked: true })
       segments[index] = first
       const { id: _, source: __, ...rest } = segment
-      add({ ...rest, ...lineOf(segment), ...half(1), ...shots[1], start: step.at, duration: endOf(segment) - step.at, peak: undefined, locked: true, ...intoAfter(segment, step.at - segment.start, next) }, at, by)
+      add({ ...rest, ...lineOf(segment), ...half(1), ...shots[1], start: step.at, duration: endOf(segment) - step.at, peak: undefined, locked: true, ...intoAfter(segment, step.at - segment.start, next), id: step.as }, at, by)
     } else if (step.do === 'film') {
       const { words, captions, ...set } = step.set
       const was = next.seconds

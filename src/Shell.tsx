@@ -41,7 +41,11 @@ export function Shell({ host }: { host: StudioHost }) {
     setWorkspace(next)
   }
   // Asked for by an AI: not from under something the user has open, which would go on holding the window unseen.
-  const ask = (next: 'figure' | 'animation') => { if (!document.querySelector('dialog[open]')) show(next) }
+  const ask = (next: 'figure' | 'animation') => {
+    if (document.querySelector('dialog[open]')) return false
+    show(next)
+    return true
+  }
   figureDesk.onShow = () => ask('figure')
   // Nor once it is ready, when something was opened while it was waited for.
   const begin = () => {

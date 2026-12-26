@@ -5,6 +5,7 @@ import type { By } from './animate/filmStore'
 import type { Draft, PieceRow, Playback } from './edits'
 import type { FigureLog } from './figureLog'
 import type { Figure, LayerPut } from './host'
+import type { SiteState } from './site'
 import { useEffect, useLayoutEffect, useRef } from 'react'
 
 /** The figure that is open. */
@@ -41,6 +42,24 @@ export interface LeftOut { do: string, piece: string, why: string }
 /** Pictures of layers written to be drawn over, each with one of all of her there to draw by; `held`: the layers that cannot be, for the pieces they hold part of. */
 export interface LayersOut { written: { layer: string, path: string, guide: string }[], held: { layer: string, pieces: string[] }[] }
 
+/** What is done with figures beside changing one. */
+export type Managed =
+  | { do: 'rename', figure: Figure, name: string }
+  | { do: 'aside', figure: Figure, aside: boolean }
+  /** Of the one that is open, on this computer. */
+  | { do: 'use', version: string }
+  | { do: 'discard' }
+  | { do: 'import', path: string }
+
+/** What is the user's to say yes to: it cannot be taken back, is seen by others, or costs them. */
+export type Asked =
+  | { what: 'remove', figure: Figure }
+  | { what: 'save-to-site' }
+  | { what: 'use-on-site', version: string }
+  | { what: 'repaint', row: PieceRow, layer: string, words: string }
+/** `failed`: they said yes and were told why it could not be done. */
+export type Answered = 'yes' | 'no' | 'failed'
+
 export interface FigureHands {
   log: FigureLog
   read: () => FigureOut | null
@@ -58,14 +77,20 @@ export interface FigureHands {
   putLayer: (layer: string, path: string) => Promise<LayerPut | { held: string[] }>
   /** The package she would be saved as. */
   made: () => Promise<{ id: string, leftOut: LeftOut[], notes: string[] }>
+  /** Does `what`; gives the figure it brought, if it did. */
+  manage: (by: By, label: string, what: Managed) => Promise<Figure | null>
+  /** Asks the user, in a sheet of the studio's own that says who asks, and does it when they say yes. `held`: they were not asked, since the layer holds part of these pieces. */
+  ask: (by: By, asked: Asked) => Promise<Answered | { held: string[] }>
+  /** Reads the site's figures again: what came of it. */
+  refresh: () => Promise<SiteState>
   /** Saves her on this computer; null when nothing is unsaved. `known`: that figure was on this computer already. */
   save: (by: By, name: string | undefined) => Promise<{ figure: Figure, leftOut: LeftOut[], notes: string[], known: boolean } | null>
 }
 
 export class FigureDesk {
   hands: FigureHands | null = null
-  /** Has the page show the figure's workspace. */
-  onShow: () => void = () => {}
+  /** Has the page show the figure's workspace, unless something is open over what it shows; says whether it does. */
+  onShow: () => boolean = () => true
   /** The figures being removed, by key, and those that were: none is put in a film any more. */
   readonly gone = new Set<string>()
   /** The packages the film that is open has or may step back to: they are not removed. */
@@ -103,6 +128,9 @@ export function useHands(desk: FigureDesk, hands: FigureHands, of: string | null
       takeLayers: (...asked) => latest.current.takeLayers(...asked),
       putLayer: (...asked) => latest.current.putLayer(...asked),
       made: () => latest.current.made(),
+      manage: (...asked) => latest.current.manage(...asked),
+      ask: (...asked) => latest.current.ask(...asked),
+      refresh: () => latest.current.refresh(),
       save: (...asked) => latest.current.save(...asked),
     }
     desk.hands = own

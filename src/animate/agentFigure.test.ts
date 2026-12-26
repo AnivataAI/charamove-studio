@@ -1,4 +1,5 @@
 import type { Draft, Playback } from '../edits.ts'
+import type { Answered, Asked, Managed } from '../figureDesk.ts'
 import type { Figure, StudioHost } from '../host.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
@@ -42,6 +43,9 @@ function studio(site = false) {
   let open = false
   let busy: 'moving' | 'painting' | null = null
   const saves: string[] = []
+  const managed: Managed[] = []
+  const questions: Asked[] = []
+  let says: Answered | 'nothing' = 'yes'
   let ready = () => {}
   const put = (next: Draft) => { draft = next; log.see('mira p1', draft) }
   desk.hands = {
@@ -55,6 +59,17 @@ function studio(site = false) {
     takeLayers: async (_row, layers, dir) => ({ written: layers.filter(layer => layer !== 'topwear').map(layer => ({ layer, path: `${dir}/${layer}.png`, guide: `${dir}/${layer} guide.png` })), held: layers.includes('topwear') ? [{ layer: 'topwear', pieces: ['neckwear:bow'] }] : [] }),
     putLayer: async (layer, path) => (layer === 'topwear' ? { held: ['neckwear:bow'] } : { of: 'was', image: path.endsWith('small.png') ? null : { hash: path, width: 20, height: 20 }, again: false, size: path.endsWith('small.png') ? [3, 3] : [20, 20], needs: [20, 20] }),
     made: async () => ({ id: 'look', leftOut: [], notes: [] }),
+    manage: async (by, label, what) => {
+      managed.push(what)
+      if (what.do === 'discard') log.as(by, label, () => put(NOTHING))
+      return what.do === 'import' ? { key: 'new', name: 'New', versions: ['n1'] } : null
+    },
+    ask: (by, asked) => new Promise((resolve, reject) => {
+      questions.push(asked)
+      if (says !== 'nothing') resolve(says)
+      by.signal?.addEventListener('abort', () => reject(new Error('stopped')))
+    }),
+    refresh: async () => (site ? { state: 'there', shown: { url: '', accepted: [], figures: [figure] } } : { state: 'none' }),
     save: async (_by, name) => {
       if (Object.keys(draft.changes).length === 0 && !draft.added) return null
       saves.push(JSON.stringify(recordFrom(draft, base, '').steps))
@@ -62,7 +77,7 @@ function studio(site = false) {
     },
   }
   let shows = 0
-  desk.onShow = () => { shows += 1 }
+  desk.onShow = () => { shows += 1; return true }
   const other: Figure = { key: 'other', name: 'Other', versions: ['o1', 'o2'], shown: 0 }
   const asked: string[] = []
   const host = {
@@ -89,7 +104,14 @@ function studio(site = false) {
     assert.ok(!answer.ok, JSON.stringify(answer))
     return answer
   }
-  return { agent, desk, log, saves, asked, whenReady: (then: () => void) => { ready = then }, did, failed, put, draft: () => draft, shows: () => shows, hold: (held: typeof busy) => { busy = held } }
+  return { agent, desk, log, saves, asked, managed, questions, saying: (answer: typeof says) => { says = answer }, whenReady: (then: () => void) => { ready = then }, did, failed, put, draft: () => draft, shows: () => shows, hold: (held: typeof busy) => { busy = held } }
+}
+
+/** The same, with her open. */
+async function opened() {
+  const all = studio()
+  await all.did('open_figure', { figure: 'mira' })
+  return all
 }
 
 const step = (what: string, piece: string, more = {}) => ({ do: what, piece, ...more }) as never
@@ -396,4 +418,102 @@ test('stepped back over by the user, an AI’s change of kind does not keep it f
   put(before)
   assert.equal((await did('undo', { of: 'figure' })).undone, '加')
   assert.equal(draft().added, undefined)
+})
+
+test('figures are named, put aside and gone back on; what a version needs is told', async () => {
+  const { did, failed, managed, put, draft } = await opened()
+  await did('manage_figure', { action: 'rename', figure: 'other', name: ' Mio ', label: '改名' })
+  await did('manage_figure', { action: 'put_aside', figure: 'other', label: '收起' })
+  assert.equal((await failed('manage_figure', { action: 'put_back', figure: 'other', label: 'x' })).code, 'cannot_do')
+  assert.equal((await did('manage_figure', { action: 'bring_in', path: '/p', label: '导入' })).key, 'new')
+  assert.deepEqual(managed.map(({ do: what }) => what), ['rename', 'aside', 'import'])
+  assert.equal((managed[0] as { name: string }).name, 'Mio')
+
+  const { edit: { rev } } = await did('get_figure', { figure: 'mira' })
+  assert.equal((await failed('manage_figure', { action: 'use_version', version: 'p1', base_rev: rev, label: 'x' })).code, 'cannot_do')
+  assert.equal((await failed('manage_figure', { action: 'use_version', version: 'p9', base_rev: rev, label: 'x' })).code, 'not_found')
+  assert.equal((await failed('manage_figure', { action: 'discard', base_rev: rev, label: 'x' })).code, 'cannot_do')
+  const mine = { changes: { 'neckwear:bow': { name: 'x' } }, unmatched: [] }
+  put(mine)
+  assert.equal((await failed('manage_figure', { action: 'discard', base_rev: rev, label: 'x' })).code, 'changed_meanwhile')
+  const now = (await did('get_figure', { figure: 'mira' })).edit.rev
+  await did('manage_figure', { action: 'discard', base_rev: now, label: '放弃' })
+  assert.deepEqual(draft().changes, {})
+  await did('undo', { of: 'figure' })
+  assert.deepEqual(draft().changes, mine.changes)
+})
+
+test('what only the user decides is asked, and is as they say', async () => {
+  const { did, failed, questions, saying, put } = await opened()
+  assert.equal((await did('ask_user', { for: 'remove', figure: 'other' })).answered, 'yes')
+  saying('no')
+  const { edit: { rev } } = await did('get_figure', { figure: 'mira' })
+  assert.equal((await did('ask_user', { for: 'redraw', piece: 'neckwear:bow', words: ' 红色 ', base_rev: rev })).answered, 'no')
+  assert.deepEqual(questions.map(({ what }) => what), ['remove', 'repaint'])
+  assert.equal((questions[1] as { words: string, layer: string }).words, '红色')
+  assert.equal((await failed('ask_user', { for: 'remove' })).code, 'bad_value')
+  // She is not the site's.
+  assert.equal((await failed('ask_user', { for: 'save_to_site', base_rev: rev })).code, 'cannot_do')
+  saying('failed')
+  assert.equal((await failed('ask_user', { for: 'remove', figure: 'other' })).code, 'failed')
+  put({ changes: { 'neckwear:bow': { name: 'x' } }, unmatched: [] })
+  assert.equal((await failed('ask_user', { for: 'redraw', piece: 'neckwear:bow', words: 'x', base_rev: rev })).code, 'changed_meanwhile')
+
+  const site = studio(true)
+  const at = (await site.did('open_figure', { figure: 'site:mira' })).rev
+  assert.equal((await site.failed('ask_user', { for: 'save_to_site', base_rev: at })).code, 'cannot_do')
+  assert.equal((await site.failed('manage_figure', { action: 'rename', name: 'x', label: 'x' })).code, 'cannot_do')
+  site.put({ changes: { 'neckwear:bow': { name: 'x' } }, unmatched: [] })
+  const later = (await site.did('get_figure', { figure: 'site:mira' })).edit.rev
+  assert.equal((await site.did('ask_user', { for: 'save_to_site', base_rev: later })).answered, 'yes')
+  assert.equal((await site.failed('ask_user', { for: 'remove', figure: 'site:mira' })).code, 'cannot_do')
+})
+
+test('what the user does while they are waited for is seen before anything is done', async () => {
+  const { did, failed, put, draft, hold, managed, questions } = await opened()
+  put({ changes: { 'neckwear:bow': { name: 'x' } }, unmatched: [] })
+  const { edit: { rev } } = await did('get_figure', { figure: 'mira' })
+  const theirs: Draft = { changes: { 'neckwear:bow': { name: 'y' } }, unmatched: [] }
+  for (const [tool, args] of [['manage_figure', { action: 'discard', label: 'x' }], ['ask_user', { for: 'redraw', piece: 'neckwear:bow', words: 'x' }]] as const) {
+    hold('moving')
+    const answer = failed(tool, { ...args, base_rev: rev })
+    setTimeout(() => {
+      put({ ...theirs, changes: { ...theirs.changes } })
+      hold(null)
+    }, 80)
+    assert.equal((await answer).code, 'changed_meanwhile')
+  }
+  assert.deepEqual([draft().changes, managed, questions], [theirs.changes, [], []])
+})
+
+test('a package is brought in from this computer alone, and what is stopped is told as that', async () => {
+  const { agent, did, failed, managed, saying, hold } = await opened()
+  for (const path of ['\\\\there\\share', '//there/share', 'there', '\\??\\UNC\\there']) assert.equal((await failed('manage_figure', { action: 'bring_in', path, label: 'x' })).code, 'bad_value')
+  assert.equal(managed.length, 0)
+  assert.equal((await failed('export_figure', { what: 'picture', dir: 'there' })).code, 'bad_value')
+  assert.equal((await failed('manage_figure', { action: 'read_site', label: 'x' })).code, 'cannot_do')
+  assert.deepEqual((await studio(true).did('manage_figure', { action: 'read_site', label: 'x' })).figures.map(({ key }: { key: string }) => key), ['site:mira'])
+  // The one the AI ends, and the one the user ends by cutting it off.
+  hold('moving')
+  const waits = agent.answer({ client: 'claude-code', from: 1, tool: 'ask_user', args: { for: 'remove', figure: 'other' } })
+  const { id } = (agent as unknown as { jobs: { id: string }[] }).jobs.at(-1)!
+  setTimeout(hold, 80, null)
+  await agent.answer({ client: 'claude-code', from: 1, tool: 'job', args: { job: id, action: 'cancel' } })
+  assert.equal((await waits as { code: string }).code, 'stopped')
+  hold('moving')
+  const cut = agent.answer({ client: 'claude-code', from: 1, tool: 'ask_user', args: { for: 'remove', figure: 'other' } })
+  agent.stop()
+  hold(null)
+  assert.equal((await cut as { code: string }).code, 'off')
+  saying('yes')
+  await did('ask_user', { for: 'remove', figure: 'other' })
+})
+
+test('versions are compared by what was changed', async () => {
+  const { did, failed, put } = await opened()
+  put({ changes: { 'neckwear:bow': { name: '蝴蝶结', recolor: { hue: 30, saturation: 0, lightness: 0 } } }, unmatched: [] })
+  const { compared } = await did('get_figure', { figure: 'mira', compare: ['p1', 'draft'] })
+  assert.deepEqual(compared.differences.map(({ what, of }: { what: string, of: string }) => [what, of]).sort(), [['recolor', 'neckwear:bow'], ['rename', 'neckwear:bow']])
+  assert.equal((await failed('get_figure', { figure: 'other', compare: ['o1', 'draft'] })).code, 'cannot_do')
+  assert.equal((await failed('get_figure', { figure: 'mira', compare: ['p1', 'zz'] })).code, 'not_found')
 })
