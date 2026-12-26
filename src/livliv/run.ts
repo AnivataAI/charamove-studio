@@ -135,7 +135,7 @@ export class LivLivRun implements Run {
     const named = new Set(model.layers.flatMap(picturesOf))
     await puppet.loadModel(model, path => {
       const picture = named.has(path) ? files.get(path) : undefined
-      return picture ? this.player.loadBlob(picture) : Promise.reject(new LivLivRefused('broken'))
+      return picture ? this.player.loadBlob(picture).catch(error => { throw new LivLivRefused('broken', error) }) : Promise.reject(new LivLivRefused('broken'))
     }, { keyforms })
     seeded(puppet, 1)
     puppet.fit = 'whole'
