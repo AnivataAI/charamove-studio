@@ -24,11 +24,13 @@ A figure is made of **pieces**, such as a necklace or a blouse. Each piece is dr
 
 ### Open and manage
 
-Choose **Open › Open a figure package…**, or drop the package folder on the window. A figure package is a figure in the **Charamove** format: a folder with `manifest.json` and `atlas.png`. The package is copied into the app's library, and the original stays as it was.
+Choose **Open › Open figure…** and select a `.chara` file, or drop the file on the window. A `.chara` file holds a figure in the **Charamove** format. A figure can also be a folder with `manifest.json` and `atlas.png`: choose **Open › Open figure folder…**, or drop the folder. The figure is copied into the app's library, and the original stays as it was.
+
+Some other programs use `.chara` for files of their own. Those cannot be opened here.
 
 The ⋯ beside a figure renames, hides or deletes it. Hidden figures are restored from the end of the list. Deleting is permanent and asks first; versions that a film or another figure still needs are kept.
 
-To edit a package that was already edited elsewhere, first open the original package it was made from. Without it, the edited package can only be viewed and exported.
+To edit a figure that was already edited elsewhere, first open the original figure it was made from. Without it, the edited figure can only be viewed and exported.
 
 ### Edit
 
@@ -38,9 +40,9 @@ Choose a piece in the list or on the figure, then:
 - Change its hue, saturation and lightness. A tint colours white, grey and black pieces.
 - Move it in front of or behind another piece.
 - Set its motion: still, with the body, sway, dangle or flutter, with its softness and weight. The point it hangs from can be dragged on the figure.
-- Rename it, when the package lists its pieces.
+- Rename it, when the figure lists its pieces.
 
-Sleeves are part of the arm pictures. On a package split into pieces they are found automatically and change colour with the garment.
+Sleeves are part of the arm pictures. On a figure split into pieces they are found automatically and change colour with the garment.
 
 ### Split
 
@@ -80,7 +82,7 @@ The bar under the figure turns the head and plays gestures, expressions, mouth s
 
 With a gesture held, drag the point on the hand to correct where it goes. This needs 3D arms.
 
-**Check** shows how close the package is to the format's limits, which pieces use the most texture space, and what may cause trouble later.
+**Check** shows how close the figure is to the format's limits, which pieces use the most texture space, and what may cause trouble later.
 
 ### Save and versions
 
@@ -90,7 +92,7 @@ With a gesture held, drag the point on the hand to correct where it goes. This n
 
 ### Export a figure
 
-- A **figure package** in the Charamove format, for any app that uses Charamove Player.
+- A **Charamove figure**: one `.chara` file, to keep or send, or a folder for apps and engines that use Charamove Player. An edited figure does not carry the original it was made from: to go on editing it on another computer, open the original there first.
 - A **game engine bundle**, as a folder or ZIP, with PNG sequences if wanted. The player's Godot extension (`player/engines/godot`) draws the figure live from it.
 - A **picture**: one transparent PNG in the pose and light on screen.
 

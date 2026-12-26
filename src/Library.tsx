@@ -11,7 +11,7 @@ import { menuAt, menuUnder } from './Menu'
 import { portraitOf } from './portraits'
 import { nameOf, placeOf, siteError } from './site'
 
-export function Library({ figures, site, opened, hasDraft, busy, onOpen, onConvert, onShow, onRename, onAside, onRemove, onSite, onRefresh }: {
+export function Library({ figures, site, opened, hasDraft, busy, onOpen, onOpenFolder, onConvert, onShow, onRename, onAside, onRemove, onSite, onRefresh }: {
   /** Those on this computer, the ones taken off the list too. */
   figures: Figure[]
   site: SiteState
@@ -19,6 +19,7 @@ export function Library({ figures, site, opened, hasDraft, busy, onOpen, onConve
   hasDraft: (figure: Figure) => boolean
   busy: boolean
   onOpen: () => void
+  onOpenFolder: () => void
   /** Makes a figure of a LivLiv character. */
   onConvert: () => void
   onShow: (figure: Figure) => void
@@ -73,7 +74,7 @@ export function Library({ figures, site, opened, hasDraft, busy, onOpen, onConve
       </li>
     )
   }
-  const ways = [{ name: copy.openLong, command: 'open', disabled: busy, run: onOpen }, { name: copy.livliv.menu, disabled: busy, run: onConvert }] as const
+  const ways = [{ name: copy.openLong, command: 'open', disabled: busy, run: onOpen }, { name: copy.openFolder, disabled: busy, run: onOpenFolder }, { name: copy.livliv.menu, disabled: busy, run: onConvert }] as const
   return (
     <aside className="library" aria-label={copy.figures} onContextMenu={event => menuAt(event, ways, event.currentTarget)}>
       <header>
