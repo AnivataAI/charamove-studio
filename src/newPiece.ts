@@ -37,11 +37,15 @@ export function pieceFromPicture(playback: Playback, added: readonly Added[], im
   return newPiece(playback, added, image, width / 2 - image.width / 2, height / 3 - image.height / 2, kind, name, null, null)
 }
 
-/** The layers of `target`, a piece split out of a garment, that swing by bones only the player knows (docs/format.md §5.10.1). */
-export function splitSwinging(playback: Playback, target: string): string[] {
+/**
+ * The layers of `target` whose bones the player is to be asked for: a piece split out of a garment swings by some only
+ * it knows (docs/format.md §5.10.1), and of one in several layers what is taken out has those of the first alone.
+ */
+export function layersToAsk(playback: Playback, target: string): string[] {
   const row = pieceRows(playback).find(row => row.target === target)
-  if (!row || !row.target.includes(':') || !['topwear', 'bottomwear'].includes(row.role)) return []
-  return row.layers.filter(layer => row.swinging?.includes(layer) && !row.boned?.includes(layer))
+  const swinging = row?.layers.filter(layer => row.swinging?.includes(layer)) ?? []
+  if (row?.boned) return swinging.length > 1 ? swinging : []
+  return row?.target.includes(':') && ['topwear', 'bottomwear'].includes(row.role) ? swinging : []
 }
 
 /** A piece to be added, and the bones it swings by, if it has some of its own. */

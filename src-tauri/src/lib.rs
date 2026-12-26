@@ -161,7 +161,7 @@ async fn set_aside(library: Shared<'_>, key: String, aside: bool) -> Result<(), 
 
 /// Removes a figure for good; `kept` is what the page still has a use for, `own` the pictures only its drafts name.
 #[tauri::command]
-async fn remove_figure(library: Shared<'_>, key: String, kept: Vec<String>, own: Vec<String>) -> Result<bool, String> {
+async fn remove_figure(library: Shared<'_>, key: String, kept: Vec<String>, own: Vec<String>) -> Result<library::Removed, String> {
     blocking(library.inner(), move |library| library.remove(&key, &kept, &own)).await
 }
 

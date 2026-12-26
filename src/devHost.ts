@@ -62,7 +62,7 @@ export const devHost: StudioHost = {
   setAside: async (key, aside) => { told.set(key, { ...told.get(key), aside }) },
   removeFigure: async key => {
     gone.add(key)
-    return true
+    return { packages: [key], whole: true }
   },
   version: async () => 'dev',
   siteAddress: async () => (connected ? 'https://site.example' : null),

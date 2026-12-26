@@ -5,7 +5,7 @@
 import type { Added, Change, Draft, PieceRow, Playback } from '../edits.ts'
 import type { FigureDesk, FigureHands, FigureOut } from '../figureDesk.ts'
 import type { Clash } from '../figureLog.ts'
-import type { Figure, KeptImage, StudioHost } from '../host.ts'
+import type { Figure, KeptImage, StudioHost, Taken } from '../host.ts'
 import type { Held, Pose } from '../looking.ts'
 import type { Brought, FigureStep } from './figureSteps.ts'
 import type { By } from './filmStore.ts'
@@ -164,12 +164,14 @@ export class AgentFigure {
     const touched = touchedBetween(out.draft, after)
     refuseClash(out, hands.log.since(read, by, touched))
     if (!dry_run && touched.length > 0) hands.change(by, label.trim() || 'change', done)
+    const whole = steps.flatMap(({ piece }, at) => { const what = brought.get(at); return what && 'taken' in what && (what.taken as Taken & { whole?: boolean }).whole ? [piece!] : [] })
     const names = new Map(out.rows.map(row => [row.target, out.called(row)]))
     const added = (draft: Draft, id: string) => draft.added?.find(({ target }) => target === id)
     return {
       data: {
         rev: revOf(hands),
         ...(dry_run ? { dry_run: true } : {}),
+        ...(whole.length > 0 ? { notes: [`Of the pieces ${whole.join(', ')} the bones could not be brought: each swings as a whole.`] } : {}),
         changed: touched.map(id => {
           const piece = added(after, id)
           if (piece) return { id, source_name: piece.label, added: plainAdded(piece) }

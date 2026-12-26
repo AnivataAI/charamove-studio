@@ -265,6 +265,8 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
   }, [])
 
   useEffect(() => { host.figures().then(setFigures, fail) }, [host, fail])
+  // One opened again is there again.
+  useEffect(() => { for (const { key } of figures) desk.gone.delete(key) }, [figures, desk])
 
   /** Counts what is asked of the site, so an answer that comes after a later question is dropped. */
   const asked = useRef(0)
@@ -522,15 +524,20 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
   /** Removes a figure from this computer for good; what a film, another figure or a step back still needs stays. */
   const remove = (figure: Figure) => run('working', async () => {
     const isOpen = figure.key === opened?.figure.key
-    if (isOpen) await settle()
+    // A picture that cannot be drawn is no reason to keep it.
+    if (isOpen) await settle().catch(() => {})
+    desk.gone.add(figure.key)
     const { own, others } = namedInDrafts(figure)
     const steps = namedIn(historyNow.current)
-    const all = await host.removeFigure(figure.key, [...others, ...desk.filmed(), ...isOpen ? [] : steps], [...own, ...isOpen ? steps : []])
+    const { packages, whole } = await host.removeFigure(figure.key, [...others, ...desk.filmed(), ...isOpen ? [] : steps], [...own, ...isOpen ? steps : []]).catch(error => {
+      desk.gone.delete(figure.key)
+      throw error
+    })
     if (isOpen) putAway()
     forgetDrafts(figure)
     setFigures(await host.figures())
-    forgetPortraitsOf(figure.versions)
-    if (!all) say(copy.removeLeft)
+    forgetPortraitsOf(packages)
+    if (!whole) say(copy.removeLeft)
   })
 
   /** The site's list with `figure` as it is now. */
@@ -988,6 +995,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
     const manifest = await host.manifest(id)
     const taken = await takenWithBones(host, id, manifest, target)
     addPiece(added => pieceFromFigure(opened.base.playback, added, manifest.anime25dPlayback as Playback, taken, name))
+    if (taken.whole) say(copy.bonesLeft)
   })
 
   /** The package on the stage. */

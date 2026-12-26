@@ -101,6 +101,15 @@ pub struct Saved {
     pub outcomes: Vec<Outcome>,
 }
 
+/// What became of the files of a figure removed.
+#[derive(Debug, Serialize)]
+pub struct Removed {
+    /// Its packages that are gone; the others are named elsewhere.
+    pub packages: Vec<String>,
+    /// All that was to go is gone.
+    pub whole: bool,
+}
+
 /// A trial's result: the package to show, not part of any figure, and what became of each step.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -199,7 +208,7 @@ impl Library {
     pub fn open(root: PathBuf) -> Result<Self, String> {
         fs::create_dir_all(root.join("packages")).map_err(|error| format!("cannot make the library: {error}"))?;
         fs::create_dir_all(root.join("images")).map_err(|error| format!("cannot make the library: {error}"))?;
-        for shelf in ["trials", "looks", "grounds", "site"] {
+        for shelf in ["trials", "looks", "grounds", "site", "gone"] {
             let _ = fs::remove_dir_all(root.join(shelf));
             fs::create_dir_all(root.join(shelf)).map_err(|error| format!("cannot make the library: {error}"))?;
         }
@@ -292,10 +301,11 @@ impl Library {
         let manifest_bytes = fs::read(dir.join(MANIFEST)).map_err(|_| format!("no {MANIFEST} in {}", dir.display()))?;
         let atlas = fs::read(dir.join(ATLAS)).map_err(|_| format!("no {ATLAS} in {}", dir.display()))?;
         let manifest = check_package(&manifest_bytes, &atlas)?;
+        // Held from here on: a package found kept is not removed before the figure is there.
+        let _held = self.figures.lock().expect("library lock");
         let id = self.store("packages", &manifest_bytes, &atlas, &manifest)?;
         self.keep_base(&manifest)?;
         let name = dir.file_name().and_then(|name| name.to_str()).map(str::to_owned).unwrap_or_else(|| id[..8].to_owned());
-        let _held = self.figures.lock().expect("library lock");
         let mut figures = self.read_figures()?;
         if let Some(found) = figures.figures.iter_mut().find(|figure| figure.versions.contains(&id)) {
             let was_aside = std::mem::take(&mut found.aside);
@@ -344,9 +354,9 @@ impl Library {
         // its new version added under the lock below.
         let (manifest, atlas, outcomes) = self.edit(key, record)?;
         let value: Value = serde_json::from_slice(&manifest).map_err(|error| error.to_string())?;
+        let _held = self.figures.lock().expect("library lock");
         let id = self.store("packages", &manifest, &atlas, &value)?;
         self.keep_base(&value)?;
-        let _held = self.figures.lock().expect("library lock");
         let mut figures = self.read_figures()?;
         let figure = figures.figures.iter_mut().find(|figure| figure.key == key).ok_or("no such figure")?;
         figure.show(&id);
@@ -395,9 +405,9 @@ impl Library {
         let value: Value = serde_json::from_slice(&manifest).map_err(|error| error.to_string())?;
         // What she was there is her first version here.
         self.keep_for_good(&shown)?;
+        let _held = self.figures.lock().expect("library lock");
         let id = self.store("packages", &manifest, &atlas, &value)?;
         self.keep_base(&value)?;
-        let _held = self.figures.lock().expect("library lock");
         let mut figures = self.read_figures()?;
         let index = figures.figures.iter().position(|figure| figure.versions.contains(&shown)).unwrap_or_else(|| {
             let name: String = name.trim().chars().take(MAX_NAME).collect();
@@ -454,63 +464,86 @@ impl Library {
     /// Removes the figure from this computer for good, and with it the packages it has been and the images their
     /// records name, but for what is named elsewhere: by another figure, one of the site's or a film (what it was
     /// before too), or by the page, which gives in `kept` what its drafts and steps back name. `own`: the images only
-    /// drafts of this figure name. False when a file could not be removed; nothing names it any more.
-    pub fn remove(&self, key: &str, kept: &[String], own: &[String]) -> Result<bool, String> {
+    /// drafts of this figure name.
+    pub fn remove(&self, key: &str, kept: &[String], own: &[String]) -> Result<Removed, String> {
         let _held = self.figures.lock().expect("library lock");
         let mut figures = self.read_figures()?;
         let index = figures.figures.iter().position(|figure| figure.key == key).ok_or("no such figure")?;
         let gone = figures.figures.remove(index);
 
         // All that is read is read before anything is removed: what cannot be, may name what would go.
-        let mut named: HashSet<String> = kept.iter().cloned().collect();
+        let away = self.away.lock().expect("library lock").clone();
+        let mut others: HashSet<String> = figures.figures.iter().chain(&away).flat_map(|figure| figure.versions.iter().cloned()).collect();
+        for id in others.clone() {
+            others.extend(self.made_on(&id)?);
+        }
+        let mut hers: HashSet<String> = gone.versions.iter().cloned().collect();
+        for id in &gone.versions {
+            // One of its own that cannot be read is no reason to keep it.
+            hers.extend(self.made_on(id).unwrap_or_default());
+        }
+        hers.retain(|id| is_package_id(id) && !others.contains(id));
+
+        let mut named = others;
+        named.extend(kept.iter().cloned());
         for file in self.film_files()? {
             named.extend(read_if_there(&file)?.iter().flat_map(|film| hashes(film)));
         }
-        let away = self.away.lock().expect("library lock").clone();
-        named.extend(figures.figures.iter().chain(&away).flat_map(|figure| figure.versions.iter().cloned()));
-        let bases = self.bases_of(named.iter())?;
-        named.extend(bases);
+        for id in named.clone() {
+            named.extend(self.made_on(&id)?);
+        }
+        let packages: Vec<String> = hers.iter().filter(|id| !named.contains(*id)).cloned().collect();
 
-        let mut packages: HashSet<String> = gone.versions.iter().cloned().collect();
-        packages.extend(self.bases_of(gone.versions.iter())?);
-        packages.retain(|id| is_package_id(id) && !named.contains(id));
-
+        // What of hers was only tried or looked at goes too.
         let mut images: HashSet<String> = own.iter().cloned().collect();
+        let mut folders: Vec<PathBuf> = Vec::new();
         for shelf in ["packages", "site", "trials", "looks", "grounds"] {
             for entry in entries(&self.root.join(shelf))? {
                 let Some(manifest) = read_if_there(&entry.join(MANIFEST))? else { continue };
-                let goes = shelf == "packages" && entry.file_name().and_then(|name| name.to_str()).is_some_and(|id| packages.contains(id));
-                if goes { images.extend(hashes(&manifest)) } else { named.extend(hashes(&manifest)) }
+                let id = entry.file_name().and_then(|name| name.to_str()).unwrap_or_default();
+                let goes = match shelf {
+                    "packages" => packages.iter().any(|gone| gone == id),
+                    "site" => false,
+                    _ => hers.contains(id) || edit_base(&manifest).is_ok_and(|base| base.is_some_and(|base| hers.contains(&base))),
+                };
+                if goes {
+                    images.extend(hashes(&manifest));
+                    folders.push(entry);
+                } else {
+                    named.extend(hashes(&manifest));
+                }
             }
         }
+        // One that has lost its manifest goes as well.
+        folders.extend(packages.iter().map(|id| self.root.join("packages").join(id)).filter(|folder| folder.is_dir()));
+        folders.sort();
+        folders.dedup();
         images.retain(|hash| self.has_image(hash) && !named.contains(hash));
 
         self.write_figures(&figures)?;
-        let mut all = true;
-        let mut removed = |done: std::io::Result<()>| all &= done.is_ok();
-        for id in packages {
-            let folder = self.root.join("packages").join(id);
-            if folder.exists() {
-                removed(fs::remove_dir_all(folder));
-            }
+        let mut whole = true;
+        for folder in folders {
+            // Taken off its shelf at once: half a package under its name would be taken for the whole.
+            let off = self.root.join("gone").join(unique());
+            whole &= fs::rename(&folder, &off).and_then(|()| fs::remove_dir_all(&off)).is_ok();
         }
         for hash in images {
-            removed(fs::remove_file(self.root.join("images").join(format!("{hash}.png"))));
+            whole &= fs::remove_file(self.root.join("images").join(format!("{hash}.png"))).is_ok();
         }
-        Ok(all)
+        Ok(Removed { packages: packages.into_iter().filter(|id| !self.root.join("packages").join(id).exists()).collect(), whole })
     }
 
-    /// The packages those of `ids` that are here were made on.
-    fn bases_of<'a>(&self, ids: impl Iterator<Item = &'a String>) -> Result<Vec<String>, String> {
-        let mut bases = Vec::new();
-        for id in ids.filter(|id| is_package_id(id)) {
-            for shelf in ["packages", "site"] {
-                let Some(manifest) = read_if_there(&self.root.join(shelf).join(id).join(MANIFEST))? else { continue };
-                let manifest: Value = serde_json::from_slice(&manifest).map_err(|error| format!("{id}: {error}"))?;
-                bases.extend(manifest.pointer("/anime25dPlayback/editBase").and_then(Value::as_str).map(str::to_owned));
+    /// The package `id` was made on, when it is here and was made on one.
+    fn made_on(&self, id: &str) -> Result<Option<String>, String> {
+        if !is_package_id(id) {
+            return Ok(None);
+        }
+        for shelf in ["packages", "site"] {
+            if let Some(manifest) = read_if_there(&self.root.join(shelf).join(id).join(MANIFEST))? {
+                return edit_base(&manifest).map_err(|error| format!("{id}: {error}"));
             }
         }
-        Ok(bases)
+        Ok(None)
     }
 
     /// Every film as it is and as it was (animations.rs).
@@ -984,6 +1017,11 @@ fn read_if_there(file: &Path) -> Result<Option<Vec<u8>>, String> {
     }
 }
 
+fn edit_base(manifest: &[u8]) -> Result<Option<String>, serde_json::Error> {
+    let manifest: Value = serde_json::from_slice(manifest)?;
+    Ok(manifest.pointer("/anime25dPlayback/editBase").and_then(Value::as_str).map(str::to_owned))
+}
+
 /// The packages and images a file names: every SHA-256 written in it.
 fn hashes(bytes: &[u8]) -> impl Iterator<Item = String> + '_ {
     bytes.split(|byte| !byte.is_ascii_hexdigit()).filter(|word| word.len() == 64).filter_map(|word| String::from_utf8(word.to_vec()).ok())
@@ -1335,7 +1373,8 @@ pub(crate) mod tests {
             let picture = image::RgbaImage::from_pixel(2, 2, image::Rgba([shade, 0, 0, 255]));
             library.import_image_bytes(&png_of(&picture).unwrap()).unwrap().0.hash
         };
-        let (own, shared, drafted, undone, stray) = (picture(1), picture(2), picture(3), picture(4), picture(5));
+        let (own, shared, drafted, undone, stray, tried) = (picture(1), picture(2), picture(3), picture(4), picture(5), picture(6));
+        let only_tried = tried.clone();
         let add = |target: &str, image: &str| json!({ "op": "add", "target": target, "label": "pin", "image": image, "x": 0, "y": 0, "mount": "face", "above": "face" });
         let mira = library.import(&home.path().join("Mira")).unwrap();
         let first = library.save(&mira.key, &record(json!([add("objects:added-a", &own)]))).unwrap();
@@ -1354,25 +1393,31 @@ pub(crate) mod tests {
         fs::write(film.join("history").join("1.json"), json!({ "figure": { "package": edited } }).to_string()).unwrap();
 
         assert!(library.remove("nobody", &[], &[]).is_err());
-        assert!(library.remove(&mira.key, std::slice::from_ref(&undone), &[drafted.clone(), undone.clone()]).unwrap());
+        let tried = library.try_record(&mira.key, &record(json!([add("objects:added-a", &tried)]))).unwrap().id;
+        let removed = library.remove(&mira.key, std::slice::from_ref(&undone), &[drafted.clone(), undone.clone()]).unwrap();
+        assert!(removed.whole);
+        assert_eq!(removed.packages, std::slice::from_ref(&last));
+        assert!(!root.join("trials").join(tried).exists());
         assert_eq!(library.figures().unwrap(), std::slice::from_ref(&nana));
         assert_eq!([&base, &edited, &last].map(|id| library.has_package(id)), [true, true, false]);
-        assert_eq!([&own, &shared, &drafted, &undone, &stray].map(|hash| library.has_image(hash)), [true, true, false, true, true], "what is worn in the film, on another, or a step back goes to stays; so does what no one has said is hers");
+        assert_eq!([&own, &shared, &drafted, &undone, &stray, &only_tried].map(|hash| library.has_image(hash)), [true, true, false, true, true, false], "what is worn in the film, on another, or a step back goes to stays; so does what no one has said is hers");
         assert!(nana.versions.iter().all(|id| library.has_package(id)));
 
         // With the film gone too, all of a figure opened again goes.
         fs::remove_dir_all(film).unwrap();
         let mira = library.import(&home.path().join("Mira")).unwrap();
-        assert_eq!(mira.versions, [base.clone()], "it is opened as one never seen");
+        assert_eq!(mira.versions, std::slice::from_ref(&base), "it is opened as one never seen");
         library.save(&mira.key, &record(json!([add("objects:added-a", &own)]))).unwrap();
-        assert!(library.remove(&mira.key, &[], &[]).unwrap());
+        // One of its own that cannot be read is no reason to keep it.
+        fs::write(root.join("packages").join(&edited).join(MANIFEST), format!("{{\"image\": \"{own}\"")).unwrap();
+        assert_eq!(library.remove(&mira.key, &[], &[]).unwrap().packages.len(), 2);
         assert_eq!([&base, &edited].map(|id| library.has_package(id)), [false, false]);
         assert!(!library.has_image(&own) && library.has_image(&shared));
 
         // One of the site's here, made on a package only this computer has.
         let mira = library.import(&home.path().join("Mira")).unwrap();
         library.set_away(vec![Figure { key: "site:bust".into(), name: String::new(), versions: vec![mira.key.clone()], shown: None, aside: false, site: Some(OnSite { kind: "bust".into(), worn: true, made: vec![String::new()] }) }]);
-        assert!(library.remove(&mira.key, &[], &[]).unwrap() && library.has_package(&mira.key));
+        assert!(library.remove(&mira.key, &[], &[]).unwrap().packages.is_empty() && library.has_package(&mira.key));
         // What cannot be read may name anything: nothing is removed.
         fs::create_dir_all(root.join("animations").join("broken").join("animation.json")).unwrap();
         let nanas = library.figures().unwrap();

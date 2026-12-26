@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { figureDone } from './animate/figureSteps.ts'
 import { carried } from './edits.ts'
-import { pieceFromFigure, splitSwinging, withPiece } from './newPiece.ts'
+import { pieceFromFigure, layersToAsk, withPiece } from './newPiece.ts'
 import { finished } from './worn.ts'
 
 /** A figure whose face, all there is to go by, is `at` from the left. */
@@ -51,11 +51,12 @@ test('its bones go with a piece an AI makes smaller and puts elsewhere', () => {
   assert.deepEqual(first, [[350, 570], [345, 580], [340, 590]])
 })
 
-test('only a piece split out of a garment has bones to ask the player for', () => {
+test('the player is asked for the bones only it knows', () => {
   const layer = (name: string, role: string) => ({ name, role, piece: name, x: 0, y: 0, w: 9, h: 9 })
   const swinging = (name: string, more = {}) => ({ layer: name, separate: true, box: [0, 0, 9, 9], ...part, ...more })
-  const playback = figure(100, [layer('topwear:bow', 'topwear'), layer('topwear:pin', 'topwear'), layer('topwear:tie', 'topwear'), layer('earwear:ring', 'earwear')], [
+  const playback = figure(100, [layer('topwear:bow', 'topwear'), layer('topwear:pin', 'topwear'), layer('topwear:tie', 'topwear'), layer('earwear:ring', 'earwear'), ...['a', 'b'].map(name => ({ ...layer(`topwear:tail-${name}`, 'topwear'), piece: 'topwear:tail' }))], [
     swinging('topwear:bow'), swinging('topwear:pin', { motion: 'rigid' }), swinging('topwear:tie', { chains: [{ joints: TAILS[0] }] }), swinging('earwear:ring'),
+    swinging('topwear:tail-a', { chains: [{ joints: TAILS[0] }] }), swinging('topwear:tail-b'),
   ])
-  assert.deepEqual(['topwear:bow', 'topwear:pin', 'topwear:tie', 'earwear:ring', 'topwear', 'nothing'].map(target => splitSwinging(playback, target)), [['topwear:bow'], [], [], [], [], []])
+  assert.deepEqual(['topwear:bow', 'topwear:pin', 'topwear:tie', 'earwear:ring', 'topwear', 'nothing', 'topwear:tail'].map(target => layersToAsk(playback, target)), [['topwear:bow'], [], [], [], [], [], ['topwear:tail-a', 'topwear:tail-b']])
 })

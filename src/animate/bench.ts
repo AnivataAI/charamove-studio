@@ -138,6 +138,13 @@ export class Bench {
 
   readonly snapshot = () => this.state
 
+  /** The figures being removed from this computer, by key, and those that were. */
+  gone: ReadonlySet<string> = new Set()
+
+  private refuseGone(ready: Ready | undefined): void {
+    if (ready && this.gone.has(ready.figure.key)) throw new Error('the figure was deleted')
+  }
+
   /** Tells `tell` whenever the time looked at is put elsewhere. */
   onMove(tell: () => void): () => void {
     this.moved.add(tell)
@@ -197,6 +204,7 @@ export class Bench {
    * it is changed: one only looked at leaves nothing behind.
    */
   async act(name: string, from: ReadyAction, ready: Ready, { keep = false, signal }: { keep?: boolean, signal?: AbortSignal } = {}): Promise<Film> {
+    this.refuseGone(ready)
     const { film } = this.begun(name)
     const { clip, loop, seconds, segments, lines } = from
     const action = { ...film, figure: ready.figure, stand: WHOLE, frame: { ...film.frame, ...frameOf(ready.canvas, ACTION_WIDTH), ...(lines ? { fps: 20 } : {}) }, seconds, action: { clip, loop, ...(lines ? { lines } : {}) } }
@@ -204,6 +212,7 @@ export class Bench {
   }
 
   private begun(name: string, ready?: Ready) {
+    this.refuseGone(ready)
     const id = [...crypto.getRandomValues(new Uint8Array(8))].map(byte => byte.toString(16).padStart(2, '0')).join('')
     return { film: { ...newFilm(id, name), seed: 1 + crypto.getRandomValues(new Uint16Array(1))[0] }, own: ready ? { figure: ready.figure, stand: ready.stand } : {} }
   }
@@ -425,7 +434,9 @@ export class Bench {
   }
 
   /** Puts `ready` in the film: another figure where it stands well, the same one where she stood. */
-  async putFigure({ figure, stand, canvas }: Ready, more: { by?: By, read?: number } = {}): Promise<void> {
+  async putFigure(ready: Ready, more: { by?: By, read?: number } = {}): Promise<void> {
+    this.refuseGone(ready)
+    const { figure, stand, canvas } = ready
     this.failed = null
     const { film } = this
     const other = film?.figure?.key !== figure.key

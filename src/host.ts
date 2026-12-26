@@ -167,9 +167,9 @@ export interface StudioHost {
   setAside(key: string, aside: boolean): Promise<void>
   /**
    * Removes a figure for good, with the packages and pictures nothing else here names; `kept`: those the page still has
-   * a use for, `own`: the pictures only its drafts name. False when some file could not be removed.
+   * a use for, `own`: the pictures only its drafts name. Gives its packages that are gone, and whether every file is.
    */
-  removeFigure(key: string, kept: string[], own: string[]): Promise<boolean>
+  removeFigure(key: string, kept: string[], own: string[]): Promise<{ packages: string[], whole: boolean }>
   /** The studio's own version. */
   version(): Promise<string>
   /** The address of the site connected to, asking it nothing; null when there is none. */
