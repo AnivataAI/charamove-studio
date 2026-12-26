@@ -255,7 +255,11 @@ export class Bench {
   /** Opens film `id`, what was changed of the one before written first; gives how much of it could not be read. */
   async open(id: string, signal?: AbortSignal): Promise<number> {
     if (this.film?.id === id) {
-      if (this.state.her?.run.gone) await this.loadFigure()
+      const { her, loading } = this.state
+      if (this.film.figure && !loading && (!her || her.run.gone)) {
+        this.failed = null
+        await this.loadFigure()
+      }
       return 0
     }
     if (this.state.exporting) throw new Error('busy')

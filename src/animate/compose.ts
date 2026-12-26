@@ -12,8 +12,8 @@ import { drawLettering, type Pass } from './lettering.ts'
 /** How long a backdrop takes to come over the one before, seconds, when they meet and it does not say. */
 const MEETING = 0
 
-/** She as she is drawn now, and what is known of her (figureRun.ts); `sign` puts the mark on the picture that her maker asks for. */
-export type Shown = Drawn & { readonly canvas: HTMLCanvasElement, sign?: (context: Context, film: Film, time: number) => void }
+/** She as she is drawn now, and what is known of her (figureRun.ts); `sign` puts the mark on the picture that her maker asks for, or only on `part` of it. */
+export type Shown = Drawn & { readonly canvas: HTMLCanvasElement, sign?: (context: Context, film: Film, time: number, part?: boolean) => void }
 
 export function compose(context: Context, film: Film, time: number, run: Shown | null, backdrops: Pick<Backdrops, 'still'> | null): void {
   const { width, height } = context.canvas

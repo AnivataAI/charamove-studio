@@ -163,7 +163,7 @@ export class Looker {
         if (view !== 'whole' && run?.sign) {
           part ??= Object.assign(document.createElement('canvas'), { width, height }).getContext('2d')!
           part.drawImage(sheet, x, y, width, height, 0, 0, width, height)
-          run.sign(part, film, time)
+          run.sign(part, film, time, true)
           context.drawImage(part.canvas, x, y)
         }
         const told = toldOf(film, bench.sounds, time)
