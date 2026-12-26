@@ -1,6 +1,6 @@
 /* The animation workspace; what it shares with the figure's is in ../studio.css. */
 .studio.animating { grid-template-rows: 52px minmax(0, 1fr) auto; }
-/* What is set at the right takes the window's whole height; the timeline ends beside it, and takes its place when it is folded. */
+/* What is set at the right goes down to the window's foot; the timeline ends beside it, and takes its place when it is folded. */
 .studio.animating > .panel { grid-row: 2 / -1; }
 /* What it is exported as. */
 .export-film { display: flex; flex-direction: column; gap: 16px; }
