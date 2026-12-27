@@ -297,7 +297,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
   const draft = async (settings: Film['draft'], of: { who: Who } = bench) => {
     const { who } = of
     try {
-      const { byWords, musicOnly } = await bench.fit({ whole: true, settings, who })
+      const { byWords, musicOnly } = await bench.fit({ whole: true, settings, who, behind: id => words.sceneNames[id] })
       if (bench.film?.action?.lines) return say(words.linesDrafted, true)
       say(musicOnly ? words.draftedMusic : byWords ? words.drafted : `${words.drafted}${words.space}${words.heardOnly}`, true)
     } catch (error) {

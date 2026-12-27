@@ -368,11 +368,12 @@ function beforeIt(film: Film, her: Drawn, shot: Segment, seen = during): Box {
 export function leftIn(film: Film, who: Who, time: number): number {
   film = wholeFilm(film)
   if (!film.others || film.action) return 1
-  const has = (shot: Segment | null | undefined) => (shot?.alone && shot.kind !== 'whole' && ofIn(film, shot) !== who && isOnAt(film, ofIn(film, shot), time) ? 0 : 1)
+  const has = (shot: Segment | null | undefined, time: number) => (shot?.alone && shot.kind !== 'whole' && ofIn(film, shot) !== who && isOnAt(film, ofIn(film, shot), time) ? 0 : 1)
   const shot = shotAt(film, time)
-  const now = has(shot)
+  const now = has(shot, time)
   if (!shot || time - shot.start >= comingOf(shot)) return now
-  const was = has(lastBefore(film, shot))
+  // As it was when that one ended: whom it is of may go right then.
+  const was = has(lastBefore(film, shot), shot.start - 0.002)
   return was + (now - was) * soft((time - shot.start) / comingOf(shot), shot.ease)
 }
 /** How much of `who` is seen at `time`, 0 to 1: they are there, and the shot has them. */

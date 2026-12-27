@@ -20,7 +20,7 @@ type Set = Scene & { values?: SceneValues }
 const setIn = (film: Film, { values }: Set): SceneValues => (values ? goingBy(values, id => (everyone(film).some(who => idOf(who) === id) ? id : null)) : {})
 
 /** `scene` as one of the film's: that which is there already, or a new one, with the step that takes it in. */
-function taken(film: Film, scene: Scene): { id: string, steps: Step[] } {
+export function sceneTaken(film: Film, scene: Scene): { id: string, steps: Step[] } {
   const { scenes = {}, plan } = wholeFilm(film)
   const had = Object.keys(scenes).find(id => scenes[id].code === scene.code && scenes[id].name === scene.name)
   if (had) return { id: had, steps: [] }
@@ -31,7 +31,7 @@ function taken(film: Film, scene: Scene): { id: string, steps: Step[] } {
 
 /** Puts `scene` in from `time` on, behind everyone until the next there, before them to the end, over what is there; `passing`: a transition, about the cut near `time`. Gives the segment's id too. */
 export function sceneIn(film: Film, scene: Set, row: 'backdrop' | 'front', time: number, passing = false): { id: string, steps: Step[] } {
-  const { id: of, steps } = taken(film, scene)
+  const { id: of, steps } = sceneTaken(film, scene)
   const id = newId(wholeFilm(film))
   const now = Math.max(0, Math.min(film.seconds - SHORTEST, passing ? (cutNear(film, time, NEAR) ?? time) - PASSING / 2 : time))
   const next = film.segments.filter(each => row === 'backdrop' && each.row === row && each.start > now + SHORTEST).map(({ start }) => start)
@@ -56,7 +56,7 @@ export function onceIn(film: Film, scene: Set, time: number, alike: (code: strin
 
 /** Draws `scene` where `segment` is: with nothing of what was set there. */
 export function sceneInstead(film: Film, segment: Segment, scene: Set): Step[] {
-  const { id, steps } = taken(film, scene)
+  const { id, steps } = sceneTaken(film, scene)
   return [...steps, { do: 'change', id: segment.id, set: { scene: id, into: 0, values: { ...Object.fromEntries(Object.keys(segment.values ?? {}).map(key => [key, null])), ...setIn(film, scene) } as Segment['values'] } }]
 }
 

@@ -48,7 +48,7 @@ export function inTurns(shots: readonly Asked[], cast: readonly Seen[]): Asked[]
   if (cast.length < 2) return [...shots]
   const seen = new Map<Who, number>()
   let last: Asked | undefined
-  return shots.map(shot => {
+  return shots.map((shot, index) => {
     const before = last
     if (shot.kind === 'whole') return last = shot
     const [from, to] = [shot.start, shot.start + shot.duration]
@@ -57,8 +57,15 @@ export function inTurns(shots: readonly Asked[], cast: readonly Seen[]): Asked[]
     const those = here.filter(({ sings }) => sings(from, to) >= most * TOGETHER)
     // Whoever was seen the least so far; of two seen as long, not the one it was just of.
     const justSeen = (who: Who) => before !== undefined && before.kind !== 'whole' && before.who === who
-    const [one] = those.sort((a, b) => (seen.get(a.who) ?? 0) - (seen.get(b.who) ?? 0) || Number(justSeen(a.who)) - Number(justSeen(b.who)))
+    /** The picture there is already, once more. */
+    const again = (one: Seen) => before !== undefined && before.who === one.who && before.kind === nearEnough(shot, one, before).kind
+    const [one] = those.sort((a, b) => Number(again(a)) - Number(again(b)) || (seen.get(a.who) ?? 0) - (seen.get(b.who) ?? 0) || Number(justSeen(a.who)) - Number(justSeen(b.who)))
     if (!one) return last = shot
+    // Nobody else to be seen: all of them, where that is not what comes next.
+    if (again(one) && shots[index + 1]?.kind !== 'whole') {
+      const { start, duration, depth, row } = shot
+      return last = { row, kind: 'whole', start, duration, ...(depth === undefined ? {} : { depth }) }
+    }
     seen.set(one.who, (seen.get(one.who) ?? 0) + shot.duration)
     let next: Asked = { ...nearEnough(shot, one, before), who: one.who }
     if (one.who === undefined) delete next.who
