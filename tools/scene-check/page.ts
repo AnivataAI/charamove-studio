@@ -242,6 +242,31 @@ const parts: Record<string, () => Promise<void>> = {
     room.close()
   },
   /** How what is drawn lies over what is under it: how much there is of it, how the colours go together, and where it is seen. */
+  async looks() {
+    // A street with lamps, and someone in the middle whose face a lamp is behind.
+    const [width, height] = [640, 360]
+    const made = (paint: (context: OffscreenCanvasRenderingContext2D) => void) => { const canvas = new OffscreenCanvas(width, height); paint(canvas.getContext('2d')!); return canvas.transferToImageBitmap() }
+    const street = () => made(context => { context.fillStyle = '#101826'; context.fillRect(0, 0, width, height); context.fillStyle = '#ffffff'; for (const x of [80, 320, 560]) context.fillRect(x - 20, 120, 40, 40) })
+    const people = () => made(context => { context.fillStyle = '#c09080'; context.fillRect(220, 60, 200, 300) })
+    const figure = { x: 660, y: 180, width: 600, height: 900, face: { x: 840, y: 280, width: 240, height: 260 } }
+    const drawn = async (room: Room, time: number) => {
+      const { picture } = await room.draw({ ...moment(time), figures: [{ ...figure, id: 'c1' }] } as never, 5000, { picture: street(), behind: street(), people: people() } as unknown as Pictures)
+      const context = new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true })!
+      context.drawImage(picture, 0, 0, width, height)
+      picture.close()
+      return context.getImageData(0, 0, width, height).data
+    }
+    const seen = (all: Uint8ClampedArray, x: number, y: number) => { const at = (y * width + x) * 4; return all[at] + all[at + 1] + all[at + 2] }
+    for (const id of ['cutout', 'pencil', 'mirrored', 'clouded'] as const) for (const values of id === 'mirrored' ? [{ on: 'water' }, { on: 'glass' }] : id === 'pencil' ? [{ tint: 0 }, { tint: 1 }] : [{}]) {
+      const room = await opened((await readyScene(id)).code, { values })
+      const [one, , again] = [await drawn(room, 1), await drawn(room, 2.4), await drawn(room, 1)]
+      room.close()
+      const [same, changed] = [one.every((value, at) => value === again[at]), one.reduce((sum, value, at) => sum + (at % 4 !== 3 && Math.abs(value - [16, 24, 38][at % 4]) > 8 ? 1 : 0), 0)]
+      await check(`${id} ${JSON.stringify(values)} draws, a moment always the same`, same && changed > 1000, { same, changed })
+      // A lamp behind a face is not brighter there than the face beside it.
+      if ('on' in values && values.on === 'glass') await check('no light lies on a face in the glass', seen(one, 320, 140) <= seen(one, 292, 140) + 30 && seen(one, 80, 140) > 600, [seen(one, 320, 140), seen(one, 292, 140), seen(one, 80, 140)])
+    }
+  },
   async layers() {
     const filled = async (across: number, down: number, ...parts: [colour: string, x: number, width: number][]) => {
       const context = new OffscreenCanvas(across, down).getContext('2d')!
@@ -653,6 +678,7 @@ export const camera = ({ params: { spot } }) => ({ x: spot.x / 1920 / 10 })`
 
 try {
   await tell({ browser: navigator.userAgent })
+  for (const name of only.split(',')) if (name && !(name in parts)) await check(`there is no part ${name}: ${Object.keys(parts).join(', ')}`, false)
   for (const [name, part] of Object.entries(parts)) if (!only || only.split(',').includes(name)) await part().catch(error => check(name, false, `${String(error)} ${error?.stack ?? ''}`))
 } finally {
   await tell({ done: true, failed })
