@@ -9,6 +9,7 @@ import { copy } from '../copy'
 import { words } from './copy'
 import { callOf, everyone, idOf, wholeFilm } from './cast'
 import { BLENDS, isByFigures, isByPicture, MASKS } from './document'
+import { isPart } from '../scenes/parts'
 import { joins, maskFor } from './sides'
 
 /** Chosen, it asks for a picture. */
@@ -54,7 +55,7 @@ export function LayerSettings({ bench, film, segment, onChange, onError }: { ben
       <Field name={words.mask} inline>
         <Select name={words.mask} value={mask ?? 'none'} onChange={value => { if (value === PICK) pick().catch(onError); else onChange({ mask: value === 'none' ? undefined : value }, 'mask') }}>
           {/* What stands behind them is hidden by them as it is. */}
-          {(segment.row === 'front' ? [...(maskFor(film, { ...segment, mask: undefined }) ? [] : ['none'] as const), ...MASKS] : ['none'] as const).map(each => <option key={each} value={each}>{words.masks[each]}</option>)}
+          {(segment.row === 'front' ? [...(maskFor(film, { ...segment, mask: undefined }) ? [] : ['none'] as const), ...MASKS.filter(each => !isPart(each) || each === mask || bench.has(each))] : ['none'] as const).map(each => <option key={each} value={each}>{words.masks[each]}</option>)}
           {mask !== undefined && !isByFigures(mask) && <option value={mask}>{film.media[mask]?.name}</option>}
           <option value={PICK}>{words.masks.picture}</option>
         </Select>

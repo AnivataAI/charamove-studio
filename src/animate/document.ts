@@ -7,6 +7,7 @@ import type { Beats } from './beats.ts'
 import type { Recording } from './recording.ts'
 import type { SceneValues } from '../scenes/params.ts'
 import { isKeyed } from '../scenes/keys.js'
+import { isPart, PART_WORDS } from '../scenes/parts.ts'
 import { isPlace } from '../scenes/places.js'
 import { LIGHTS } from '../looking.ts'
 import { wrongValues } from '../scenes/params.ts'
@@ -17,7 +18,7 @@ import { wrongRecording } from './recording.ts'
 
 export const FORMAT = 'myriad-animation'
 /** The newest there is. A film is of the first until there is something in it that the first does not know: captions, then shots, then videos, then lines of dialogue, then lettering, then a LivLiv character, then a curve of one's own, then a laugh, then a Catchlight character, then what was recorded of a face, then more than one figure, or when each is seen, then a scene drawn by code, then one that works on the picture, then a shot that leans, is held by hand or has depth, then a scene that is for one figure alone, then what is set of one and changes as it goes on, then captions that keep off faces. */
-export const VERSION = 21
+export const VERSION = 22
 const OLDEST = 1
 const KNOWN_SINCE: Partial<Record<Row, number>> = { caption: 2, camera: 3 }
 /** The version that knows of lines of dialogue. */
@@ -58,9 +59,11 @@ const KEYS_SINCE = 19
 const PLACES_SINCE = 20
 /** And that of captions that keep off faces. */
 export const ASIDE_SINCE = 21
-export const sceneSince = ({ code }: Scene): number => (hasPlaces(code) ? PLACES_SINCE : sums(code) ? KEYS_SINCE : usesOf(code).includes('each') ? ONLY_SINCE : usesOf(code).length > 0 ? EFFECTS_SINCE : CODE_SINCE)
+/** And that of the parts of the figures: a scene that is given them, or what is seen on one alone. */
+const PARTS_SINCE = 22
+export const sceneSince = ({ code }: Scene): number => (usesOf(code).includes('parts') ? PARTS_SINCE : hasPlaces(code) ? PLACES_SINCE : sums(code) ? KEYS_SINCE : usesOf(code).includes('each') ? ONLY_SINCE : usesOf(code).length > 0 ? EFFECTS_SINCE : CODE_SINCE)
 /** The version that knows what is on `row`. */
-export const versionFor = ({ row, kind, amount, curve, who, stand, enter, leave, layer, opacity, blend, mask, only, values, move, cut, lights, ...more }: { row: Row, only?: string, values?: SceneValues, cut?: string, lights?: number, move?: Move, roll?: number, turn?: number, depth?: number, hand?: number, beat?: number, kind?: string, amount?: number, curve?: Curve, who?: string, stand?: Film['stand'], enter?: Way, leave?: Way, layer?: number, opacity?: number, blend?: Blend, mask?: string }): number => (Object.values(values ?? {}).some(value => isPlace(isKeyed(value) ? value[0]?.value : value)) ? PLACES_SINCE : Object.values(values ?? {}).some(isKeyed) ? KEYS_SINCE : only ? ONLY_SINCE : isLens({ move, ...more }) || cut || lights || (row === 'her' && kind === 'open') ? LENS_SINCE : layer !== undefined || opacity !== undefined || blend || mask ? LAID_SINCE : kind === 'code' || row === 'front' ? CODE_SINCE : rises(kind) && amount! > 1 ? RISE_SINCE : enter || leave ? WAYS_SINCE : stand ? VISITS_SINCE : row === 'show' || who !== undefined ? CAST_SINCE : kind === 'recorded' ? RECORDED_SINCE : row === 'her' && kind === 'laugh' ? LAUGH_SINCE : curve ? CURVE_SINCE : kind === 'video' ? 4 : KNOWN_SINCE[row] ?? OLDEST)
+export const versionFor = ({ row, kind, amount, curve, who, stand, enter, leave, layer, opacity, blend, mask, only, values, move, cut, lights, ...more }: { row: Row, only?: string, values?: SceneValues, cut?: string, lights?: number, move?: Move, roll?: number, turn?: number, depth?: number, hand?: number, beat?: number, kind?: string, amount?: number, curve?: Curve, who?: string, stand?: Film['stand'], enter?: Way, leave?: Way, layer?: number, opacity?: number, blend?: Blend, mask?: string }): number => (isPart(mask) ? PARTS_SINCE : Object.values(values ?? {}).some(value => isPlace(isKeyed(value) ? value[0]?.value : value)) ? PLACES_SINCE : Object.values(values ?? {}).some(isKeyed) ? KEYS_SINCE : only ? ONLY_SINCE : isLens({ move, ...more }) || cut || lights || (row === 'her' && kind === 'open') ? LENS_SINCE : layer !== undefined || opacity !== undefined || blend || mask ? LAID_SINCE : kind === 'code' || row === 'front' ? CODE_SINCE : rises(kind) && amount! > 1 ? RISE_SINCE : enter || leave ? WAYS_SINCE : stand ? VISITS_SINCE : row === 'show' || who !== undefined ? CAST_SINCE : kind === 'recorded' ? RECORDED_SINCE : row === 'her' && kind === 'laugh' ? LAUGH_SINCE : curve ? CURVE_SINCE : kind === 'video' ? 4 : KNOWN_SINCE[row] ?? OLDEST)
 
 /** The rows of the timeline, top to bottom; `show` is when a figure is seen, `front` what is before them all, under the words. */
 export const ROWS = ['camera', 'show', 'her', 'mouth', 'caption', 'front', 'backdrop', 'sound'] as const
@@ -104,8 +107,8 @@ export const isLaid = (row: string): row is (typeof LAID)[number] => LAID.includ
 /** How the colours of one go with those under it; laid over them as it is, when it is not said. */
 export const BLENDS = ['overlay', 'soft-light', 'screen', 'add', 'multiply'] as const
 export type Blend = (typeof BLENDS)[number]
-/** Where one before them is seen: on the figures alone, or everywhere but on them. */
-export const MASKS = ['figures', 'around'] as const
+/** Where one before them is seen: on the figures alone, everywhere but on them, or on one part of them. */
+export const MASKS = ['figures', 'around', ...PART_WORDS] as const
 export const isByFigures = (mask: string | undefined): mask is (typeof MASKS)[number] => MASKS.includes(mask as never)
 /** The highest layer there is. */
 export const MOST_LAYERS = 100
@@ -616,7 +619,7 @@ export function wrongWith(segment: Segment, film: Pick<Film, 'media' | 'recordin
   if (isByFigures(segment.mask) && segment.row !== 'front') return `mask ${segment.mask} is for the row front: what stands behind the figures is hidden by them as it is`
   if (segment.mask !== undefined && !isByFigures(segment.mask) && !(typeof segment.mask === 'string' && Object.hasOwn(film.media, segment.mask) && film.media[segment.mask].kind === 'picture')) {
     const pictures = Object.keys(film.media).filter(id => film.media[id].kind === 'picture')
-    return `mask must be ${MASKS.join(' or ')}, none, or a picture of the film’s by its id in media (${pictures.slice(0, 20).join(', ') || 'there is none yet: add_media as image'})`
+    return `mask must be ${MASKS.join(', ')}, none, or a picture of the film’s by its id in media (${pictures.slice(0, 20).join(', ') || 'there is none yet: add_media as image'})`
   }
   if (segment.row === 'caption' && !(isText(segment.text) && segment.text.trim() !== '' && (segment.under === undefined || isText(segment.under)) && (segment.of === undefined || (isObject(segment.of) && isText(segment.of.text) && isNumber(segment.of.start))))) return `text must be 1 to ${MOST_LETTERS} letters, under as many at most`
   if ((segment.take !== undefined && !(Number.isInteger(segment.take) && within(segment.take, 1, 1e6))) || (segment.layout !== undefined && !isKey(segment.layout)) || (segment.strong !== undefined && typeof segment.strong !== 'boolean')) return 'take must be a whole number from 1, layout the name of one, strong true or false'

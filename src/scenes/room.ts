@@ -14,12 +14,13 @@ import { paramsIn } from './params.ts'
 import { LIT, litOf } from './lights.ts'
 import { TOLD, wayOf } from './steer.ts'
 import { EACH } from './told.ts'
+import { partsOf } from './parts.ts'
 import { usesOf } from './uses.ts'
 
 export interface Placed { width: number, height: number, seed: number, duration: number, into: number, offset: number, sheet: Sheet, values: Readonly<Record<string, unknown>>, images: readonly (readonly [string, ImageBitmap])[] }
 export interface Box { x: number, y: number, width: number, height: number }
 /** What a scene works on, if it does; of `each` one for every figure, by their id. */
-export type Pictures = Partial<Record<Use | `each ${string}`, ImageBitmap>>
+export type Pictures = Partial<Record<Use | `each ${string}` | `parts ${string}`, ImageBitmap>>
 export interface Moment { time: number, /** When the cut under it is, in its own time. */ cut?: number, across: number, down: number, view: Box & { zoom: number }, figures: readonly { id: string, name: string, x: number, y: number, width: number, height: number, face: Box | null, share: number, /** How far down they stand. */ foot?: number }[], /** How what is filmed is seen by one that stands before the camera; and the faces something goes with. */ shot?: Shot, faces?: Faces }
 
 /** What went wrong in a scene, and in which line of it. */
@@ -147,7 +148,7 @@ export class Room {
 
   /** Reads `code`; gives what can be set of it. */
   async load(code: string): Promise<SceneParam[]> {
-    const { loaded, captions, camera, light, draws } = await this.ask({ load: code, uses: usesOf(code).length > 0 }, LOAD_WITHIN)
+    const { loaded, captions, camera, light, draws } = await this.ask({ load: code, uses: usesOf(code).length > 0, ...(usesOf(code).includes('parts') ? { parts: partsOf(code) } : {}) }, LOAD_WITHIN)
     this.says = captions === false
     this.steers = camera === true
     this.lights = light === true
