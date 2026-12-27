@@ -126,6 +126,9 @@ test('what is carried to a time begins there, and still after one of its kind th
   assert.equal(addedAt(empty, asked, 5, true).start, 5)
   assert.ok(addedAt(empty, asked, 5).start < 5)
   assert.equal(addedAt(empty, asked, 0, true).start, 0)
+  // At the very end there is still something of it to be seen.
+  const { start, seen } = addedAt(empty, asked, 20, true)
+  assert.ok(start < 19.85 && seen < 20)
   const { film } = put(empty, 'face', 'smile', 5)
   const [had] = film.segments
   assert.ok(addedAt(film, asked, 5.5, true).start >= had.start + had.duration - 1e-6)

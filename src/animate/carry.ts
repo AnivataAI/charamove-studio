@@ -24,14 +24,26 @@ let begins: number | null = null
 /** When what is clicked just now is to begin, if it was carried there: not at its fullest at the playhead, as else. */
 export const carriedTo = () => begins
 
+/** Let go where it was taken, a button is not clicked. */
+function unclicked(): void {
+  const not = (event: Event) => {
+    event.preventDefault()
+    event.stopPropagation()
+  }
+  window.addEventListener('click', not, true)
+  setTimeout(() => window.removeEventListener('click', not, true))
+}
+
 /** For whatever holds buttons with `data-carry`. */
 export function carry(event: Press<HTMLElement>): void {
   const button = event.target instanceof Element ? event.target.closest<HTMLButtonElement>('button[data-carry]') : null
-  if (!button || button.disabled || event.button !== 0 || !landing) return
+  if (!button || button.disabled || event.button !== 0 || event.ctrlKey || !landing) return
   const { pointerId, clientX, clientY } = event
   let shown: HTMLElement | null = null
   const move = (event: PointerEvent) => {
     if (event.pointerId !== pointerId) return
+    // Let go where nothing told of it.
+    if ((event.buttons & 1) === 0) return leave()
     if (!shown) {
       if (Math.hypot(event.clientX - clientX, event.clientY - clientY) < BEGINS) return
       shown = document.createElement('div')
@@ -47,9 +59,9 @@ export function carry(event: Press<HTMLElement>): void {
   const end = () => {
     shown?.remove()
     delete document.documentElement.dataset.carrying
-    window.removeEventListener('pointermove', move)
-    window.removeEventListener('pointerup', up)
-    window.removeEventListener('pointercancel', leave)
+    window.removeEventListener('pointermove', move, true)
+    window.removeEventListener('pointerup', up, true)
+    window.removeEventListener('pointercancel', leave, true)
     window.removeEventListener('blur', leave)
     window.removeEventListener('keydown', key, true)
   }
@@ -62,16 +74,9 @@ export function carry(event: Press<HTMLElement>): void {
     const at = shown ? landing?.over(event.clientX, event.clientY) ?? null : null
     end()
     if (!shown) return
-    // Brought back to where it was taken, it is not clicked.
-    const not = (event: Event) => {
-      event.preventDefault()
-      event.stopPropagation()
-    }
-    window.addEventListener('click', not, true)
-    setTimeout(() => window.removeEventListener('click', not, true))
-    landing?.end(at === null)
-    if (at === null || !button.isConnected) return
-    window.removeEventListener('click', not, true)
+    const puts = at !== null && button.isConnected && !button.disabled
+    landing?.end(!puts)
+    if (!puts) return unclicked()
     begins = at
     try {
       button.click()
@@ -84,11 +89,22 @@ export function carry(event: Press<HTMLElement>): void {
     // No other key does anything meanwhile.
     event.preventDefault()
     event.stopPropagation()
-    if (event.key === 'Escape') leave()
+    if (event.key !== 'Escape') return
+    leave()
+    // It is still held down: what comes of letting go is no click either.
+    const done = (event: PointerEvent) => {
+      if (event.pointerId !== pointerId) return
+      window.removeEventListener('pointerup', done, true)
+      window.removeEventListener('pointercancel', done, true)
+      if (event.type === 'pointerup') unclicked()
+    }
+    window.addEventListener('pointerup', done, true)
+    window.addEventListener('pointercancel', done, true)
   }
-  window.addEventListener('pointermove', move)
-  window.addEventListener('pointerup', up)
-  window.addEventListener('pointercancel', leave)
+  // Before whatever is under the pointer, which may keep it to itself.
+  window.addEventListener('pointermove', move, true)
+  window.addEventListener('pointerup', up, true)
+  window.addEventListener('pointercancel', leave, true)
   window.addEventListener('blur', leave)
   window.addEventListener('keydown', key, true)
 }

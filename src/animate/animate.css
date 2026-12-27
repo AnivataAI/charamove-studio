@@ -279,5 +279,5 @@
 .carried { position: fixed; z-index: 60; left: 10px; top: 10px; display: flex; align-items: center; gap: 6px; max-width: 160px; padding: 6px 10px; border-radius: 8px; background: var(--raised); box-shadow: 0 0 0 1px var(--line), 0 8px 28px var(--shade); font-size: 12px; opacity: 0.7; pointer-events: none; }
 .carried[data-lands] { opacity: 1; }
 .carried em { overflow: hidden; font-style: normal; text-overflow: ellipsis; white-space: nowrap; }
-.carried :is(img, i) { width: 40px; height: 22px; border-radius: 4px; object-fit: cover; }
+.carried :is(img, i:not([class])) { width: 40px; height: 22px; border-radius: 4px; object-fit: cover; }
 [data-carrying], [data-carrying] * { cursor: grabbing !important; }
