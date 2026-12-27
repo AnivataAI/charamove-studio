@@ -17,7 +17,7 @@ const only = process.argv.slice(2).filter(each => !['chrome', 'webkit'].includes
 const work = mkdtempSync(join(tmpdir(), 'scene-check-'))
 const site = join(work, 'site')
 
-const page = readFileSync(join(root, 'src/scenes/room.html'), 'utf8')
+const page = readFileSync(join(root, 'src/scenes/room.html'), 'utf8').replace(/\r\n?/g, '\n')
 const hash = createHash('sha256').update(page.slice(page.indexOf('<script>') + 8, page.indexOf('</script>'))).digest('base64')
 const policy = readFileSync(join(root, 'src/scenes/policy.txt'), 'utf8').trim().replace('HASH', hash)
 const own = JSON.parse(readFileSync(join(root, 'src-tauri/tauri.conf.json'), 'utf8')).app.security.csp

@@ -50,7 +50,7 @@ function devRoom(): Plugin {
     apply: 'serve',
     configureServer(server) {
       server.middlewares.use('/@scene/', (_, response) => {
-        const page = readFileSync(new URL('./src/scenes/room.html', import.meta.url), 'utf8')
+        const page = readFileSync(new URL('./src/scenes/room.html', import.meta.url), 'utf8').replace(/\r\n?/g, '\n')
         const hash = createHash('sha256').update(page.slice(page.indexOf('<script>') + 8, page.indexOf('</script>'))).digest('base64')
         response.setHeader('content-type', 'text/html; charset=utf-8')
         response.setHeader('content-security-policy', readFileSync(new URL('./src/scenes/policy.txt', import.meta.url), 'utf8').trim().replace('HASH', hash))
