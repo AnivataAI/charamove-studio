@@ -101,5 +101,5 @@ export function wrongValues(values: unknown): string | null {
     if (wrong) return `values, ${key.slice(0, 40)}: ${wrong}`
   }
   return all.length <= MOST && all.every(([key, value]) => isKey(key) && (isKeyed(value) || isPlace(value) || isNumber(value) || typeof value === 'boolean' || (typeof value === 'string' && value.length <= 500)))
-    ? null : `values must be up to ${MOST} names, each with a number, true or false, up to 500 letters, a place { x, y }, or a list of moments`
+    ? null : `values must be up to ${MOST} names, each with a number, true or false, up to 500 letters, a place { x, y } in shares of the picture, or a list of moments`
 }
