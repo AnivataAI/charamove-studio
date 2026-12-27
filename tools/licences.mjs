@@ -28,7 +28,8 @@ const KEPT = join(root, 'tools/licences')
 const keptOf = repository => {
   const place = repository && /github\.com\/([^/]+)\/([^/#]+?)(\.git)?(\/|#|$)/.exec(repository)
   if (!place) return []
-  if (place[2] === 'myriad-figure-player') return textsIn(join(root, 'player'))
+  // (By its earlier name in what was made before it had this one.)
+  if (['charamove-player', 'myriad-figure-player'].includes(place[2])) return textsIn(join(root, 'player'))
   return readdirSync(KEPT).filter(name => name.startsWith(`${place[1]}--${place[2]}--`)).sort().map(name => readFileSync(join(KEPT, name), 'utf8').replace(/\r\n?/g, '\n').trim())
 }
 
