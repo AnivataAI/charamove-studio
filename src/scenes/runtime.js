@@ -224,7 +224,7 @@ function declared(params) {
       return { key, name, kind, value, min, max, whole: Number.isInteger(min) && Number.isInteger(about.step) && about.step > 0, step: Number(about.step) > 0 ? Number(about.step) : Number(((max - min) / 100).toPrecision(3)) }
     }
     if (kind === 'point' || kind === 'area') {
-      if (!isPlace(value, kind) || value.with !== undefined) throw new Wrong(`params.${key}: ${kind === 'point' ? 'a point needs value: { x, y }' : 'an area needs value: { x, y, width, height }, its upper left corner and size'}, in shares of the picture from 0 to 1`)
+      if (!isPlace(value, kind) || value.with !== undefined || !isWithin(value)) throw new Wrong(`params.${key}: ${kind === 'point' ? 'a point needs value: { x, y }' : 'an area needs value: { x, y, width, height }, its upper left corner and size'}, in shares of the picture from 0 to 1`)
       return { key, name, kind, value: kind === 'point' ? { x: value.x, y: value.y } : { x: value.x, y: value.y, width: value.width, height: value.height } }
     }
     if (kind === 'choice' && !(Array.isArray(about.choices) && about.choices.length > 0)) throw new Wrong(`params.${key}: choices must be a list`)

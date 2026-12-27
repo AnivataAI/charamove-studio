@@ -17,7 +17,7 @@ import { layerOver } from './layers.ts'
 import { roomFor } from './room.ts'
 import { wrongValue } from '../scenes/params.ts'
 import { groundAt, placeFor } from '../scenes/placed.ts'
-import { isPlace } from '../scenes/places.js'
+import { isPlace, isWithin } from '../scenes/places.js'
 import { mostOf } from '../scenes/lights.ts'
 import { drawsNothing, usesOf } from '../scenes/uses.ts'
 import { READY_SCENES, readyScene, sceneGuide, type ReadyScene } from '../scenes/ready.ts'
@@ -169,7 +169,7 @@ export class AgentScenes {
       if (typeof value !== 'object' || value === null || !('seen_at' in value)) return value
       const { seen_at: time, ...at } = value as Record<string, unknown>
       if (typeof time !== 'number' || !(time >= 0 && time <= film.seconds)) throw new NotDone('bad_value', `${name}: seen_at is the time in the film, in seconds, of the frame its place was read of.`)
-      if (!isPlace(at) || at.with !== undefined) throw new NotDone('bad_value', `${name}: with seen_at it is { x, y } or { x, y, width, height } in shares of the frame, and goes with nobody.`)
+      if (!isPlace(at) || at.with !== undefined || !isWithin(at, 0.1)) throw new NotDone('bad_value', `${name}: with seen_at it is { x, y } or { x, y, width, height } in shares of the frame, 0 to 1 from its left and top, never pixels or per cent; and it goes with nobody.`)
       const { width, height } = film.frame
       return placeFor({ x: at.x * width, y: at.y * height, ...(at.width === undefined ? {} : { width: at.width * width, height: at.height! * height }) }, groundAt(film, { row }, time, run, true))
     }

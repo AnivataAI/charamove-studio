@@ -299,3 +299,18 @@ test('a place that goes with someone goes with them when who is first changes, a
   const early = made([{ do: 'scene', id: 'x1', scene: { name: 's', code } }, add({ row: 'front', kind: 'code', scene: 'x1', start: 0, duration: 5, values: { a: at('c2') } })])
   assert.equal(made([join('b')], early).others![0].id, 'c3')
 })
+
+test('a place that goes with nobody does not stand in the way of undoing something else', () => {
+  const code = "export const params = { a: { type: 'point', value: { x: 0, y: 0 } } }; export const draw = () => {}"
+  const film = made([{ do: 'scene', id: 'x1', scene: { name: 's', code } }, add({ id: 'p', row: 'front', kind: 'code', scene: 'x1', start: 0, duration: 5, values: { a: { x: 0, y: 0, with: 'c9' } } })])
+  const by = { source: 'agent' as const, name: 'A', id: 1 }
+  const store = new FilmStore(film)
+  store.perform([add(nod(1))], { by, label: 'add' })
+  store.undoOwn(by)
+  assert.equal(store.film.segments.length, 1)
+  // Where it would go with nobody only by that, it does stand.
+  const joined = new FilmStore(made([{ do: 'scene', id: 'x1', scene: { name: 's', code } }]))
+  joined.perform([join('b')], { by, label: 'join' })
+  joined.perform([add({ row: 'front', kind: 'code', scene: 'x1', start: 0, duration: 5, values: { a: { x: 0, y: 0, with: 'c2' } } })], { by: { source: 'hand' }, label: 'add' })
+  assert.throws(() => joined.undoOwn(by), /conflict/)
+})

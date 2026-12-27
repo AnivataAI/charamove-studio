@@ -8,3 +8,5 @@ export type Faces = Readonly<Record<string, Box | null>>
 export interface PlaceOn { x: number, y: number, width?: number, height?: number, scale: number }
 export function isPlace(value: unknown, kind?: 'point' | 'area'): value is Place
 export function placeOn(value: Place, size: { width: number, height: number }, shot?: Shot | null, faces?: Faces | null): PlaceOn | null
+export declare const BESIDE: number
+export declare const isWithin: (value: Pick<Place, 'x' | 'y' | 'width' | 'height'>, beside?: number) => boolean

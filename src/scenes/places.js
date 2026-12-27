@@ -2,10 +2,19 @@
 // is given to the scene in its own units, where the shot shows it at the moment. It is part of the program that runs
 // inside the room, and the studio's page reads it as well.
 
-const isShare = value => typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= 10000
-/** Whether `value` is one of `kind`: `x` and `y` of a point or of an area's upper left corner; `with` whom it goes. */
-export const isPlace = (value, kind = value?.width === undefined ? 'point' : 'area') => typeof value === 'object' && value !== null && !Array.isArray(value) && isShare(value.x) && isShare(value.y)
-  && (kind === 'area' ? isShare(value.width) && isShare(value.height) && value.width > 0 && value.height > 0 : value.width === undefined && value.height === undefined) && (value.with === undefined || (typeof value.with === 'string' && value.with.length <= 40))
+/** So far beside the picture a place may be, in shares of it. */
+export const BESIDE = 0.5
+const isShare = value => typeof value === 'number' && Number.isFinite(value)
+/** Whether `value` is one of `kind`: `x` and `y` of a point or of an area's upper left corner; `with` whom it goes. In shares, never pixels: only from a small face may it be far. */
+export const isPlace = (value, kind = value?.width === undefined ? 'point' : 'area') => {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+  const { x, y, width, height, with: whom } = value
+  if (whom !== undefined && !(typeof whom === 'string' && whom.length <= 40)) return false
+  if (kind === 'area' ? !(isShare(width) && isShare(height) && width > 0 && height > 0) : width !== undefined || height !== undefined) return false
+  return [x, y, width ?? 0, height ?? 0].every(share => isShare(share) && Math.abs(share) <= (whom === undefined ? 4 : 10000))
+}
+/** Whether all of a place of the picture is in it, or no more than `beside` out of it. */
+export const isWithin = ({ x, y, width = 0, height = 0 }, beside = BESIDE) => x >= -beside - 1e-6 && y >= -beside - 1e-6 && x + width <= 1 + beside + 1e-6 && y + height <= 1 + beside + 1e-6
 
 /**
  * Where `value` is in a scene of `size`; null where whom it goes with is not there. `shot`: how what is filmed is seen by one

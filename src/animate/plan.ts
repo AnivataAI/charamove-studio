@@ -5,7 +5,8 @@
 import type { Drawn } from './camera.ts'
 import type { Step } from './commands.ts'
 import type { Film, Known, Plan, PlanPart, Segment } from './document.ts'
-import { isAlong, lined } from './cast.ts'
+import { goingBy } from '../scenes/whom.ts'
+import { everyone, idOf, isAlong, lined } from './cast.ts'
 import { done } from './commands.ts'
 import { endOf, GIVEN, idsOf, isLaid, laneOf, SHORTEST, withLook, wrongWith } from './document.ts'
 
@@ -39,7 +40,7 @@ export function planned(film: Film): Film {
   const { plan, ...rest } = film
   const scenes = { ...film.scenes, ...plan.scenes }
   // What it was made with may be gone by now: a picture, one of the figures, the film's end.
-  const put = new Map(plan.put.filter(segment => wrongWith(segment, { ...film, scenes }) === null).map(segment => [segment.id, segment]))
+  const put = new Map(plan.put.filter(segment => wrongWith(segment, { ...film, scenes }) === null).map(segment => [segment.id, withThose(film, segment)]))
   const gone = new Set(plan.gone)
   const segments = film.segments.flatMap(segment => {
     const other = put.get(segment.id)
@@ -51,6 +52,12 @@ export function planned(film: Film): Film {
   withLook(next)
   whole.set(film, next)
   return next
+}
+
+/** What went with one who is gone goes with nobody. */
+function withThose(film: Film, segment: Segment): Segment {
+  const values = segment.values && goingBy(segment.values, id => (everyone(film).some(who => idOf(who) === id) ? id : null))
+  return values === segment.values ? segment : { ...segment, values }
 }
 
 /** What `plan` has otherwise than `film` in `span`: as it would be, and what of the film is not there any more, or is another. */

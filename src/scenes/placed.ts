@@ -10,8 +10,7 @@ import { onPicture, onScreen, turned, type View } from '../animate/lens.ts'
 import { figuresAt } from './figures.ts'
 import { keysOf } from './keyed.ts'
 import { keyedAt } from './keys.js'
-import { isPlace, placeOn } from './places.js'
-import { BESIDE } from './params.ts'
+import { BESIDE, isPlace, placeOn } from './places.js'
 
 /** What stands behind is seen by. */
 export const behindIn = (view: View): View => (view.behind ? { ...view.behind, roll: view.roll } : view)

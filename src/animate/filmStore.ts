@@ -223,7 +223,9 @@ export class FilmStore {
     // What is done by one who is not in the film then would be done by another; nor is there one it could be for alone.
     // The first is always one there may be: a scene can be put in before they are.
     const there = [undefined, ...everyone(next)].map(idOf)
-    const gone = next.segments.filter(({ who, only, values }) => (who !== undefined && !there.includes(who)) || [...withIn(values)].some(id => !there.includes(id)) || (only !== undefined && !there.includes(only)))
+    // A place that went with nobody before may do so still.
+    const lost = new Set(this.film.segments.flatMap(({ id, values }) => { const now = [undefined, ...everyone(this.film)].map(idOf); return [...withIn(values)].filter(whom => !now.includes(whom)).map(whom => `${id} ${whom}`) }))
+    const gone = next.segments.filter(({ id, who, only, values }) => (who !== undefined && !there.includes(who)) || [...withIn(values)].some(whom => !there.includes(whom) && !lost.has(`${id} ${whom}`)) || (only !== undefined && !there.includes(only)))
     if (gone.length > 0) throw new Conflict(this.rev, gone.map(({ id }) => this.lastOn(since.includes(id) ? id : 'film.others')))
     // Another is the first by it: what was given to the first since is not theirs.
     if (made.before.seed !== made.after.seed) {

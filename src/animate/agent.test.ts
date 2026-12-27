@@ -890,5 +890,5 @@ test('a place read of a frame is made a place of the picture, alone or as a mome
   assert.deepEqual(bench.film!.segments.find(({ id }) => id === 's9')!.values, { a: want })
   await did('edit_timeline', set([{ at: 0, value: { x: 0.6, y: 0.3, seen_at: 1 } }, { at: 2, value: { x: 0.5, y: 0.5 } }], next.rev))
   assert.deepEqual(bench.film!.segments.find(({ id }) => id === 's9')!.values, { a: [{ at: 0, value: want }, { at: 2, value: { x: 0.5, y: 0.5 } }] })
-  for (const wrong of [{ x: 0.6, y: 0.3, seen_at: 99 }, { x: 0.6, y: 0.3, seen_at: 1, with: 'c1' }, { x: 'a', y: 0.3, seen_at: 1 }]) assert.match(String((await failed('edit_timeline', set(wrong, (await did('get_project')).rev))).how), /seen_at/)
+  for (const wrong of [{ x: 0.6, y: 0.3, seen_at: 99 }, { x: 0.6, y: 0.3, seen_at: 1, with: 'c1' }, { x: 'a', y: 0.3, seen_at: 1 }, { x: 640, y: 300, seen_at: 1 }, { x: 62, y: 30, seen_at: 1 }]) assert.match(String((await failed('edit_timeline', set(wrong, (await did('get_project')).rev))).how), /seen_at/)
 })

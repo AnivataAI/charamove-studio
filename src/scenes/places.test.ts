@@ -7,7 +7,7 @@ import { done } from '../animate/commands.ts'
 import { newFilm } from '../animate/document.ts'
 import { onScreen, type View } from '../animate/lens.ts'
 import { groundAt, behindIn, goingWith, type Ground, placeFor, placeNow, type PlaceParam, seenAt, shotOf } from './placed.ts'
-import { isPlace, placeOn } from './places.js'
+import { isPlace, isWithin, placeOn } from './places.js'
 import { wrongValue, wrongValues } from './params.ts'
 
 const frame = { width: 1920, height: 1080, fps: 30 } as Film['frame']
@@ -95,4 +95,9 @@ test('beside the picture it goes no farther than it may, and by a small face as 
   const far = placeFor({ x: 1900, y: 20 }, { ...plain, faces: { c1: { x: 100, y: 1000, width: 20, height: 24 } } }, 'c1')!
   assert.ok(far.x > 40 && isPlace(far))
   assert.equal(seenAt({ x: 0, y: 0, with: 'constructor' }, plain), null)
+})
+
+test('pixels are no shares: neither set nor said by the code', () => {
+  for (const value of [{ x: 640, y: 200 }, { x: 62, y: 30 }, { x: 0, y: 0, width: 300, height: 20 }]) assert.equal(isPlace(value), false)
+  assert.deepEqual([isWithin({ x: 1.5, y: -0.5 }), isWithin({ x: 1.6, y: 0 }), isWithin({ x: 1, y: 0, width: 0.6, height: 0.1 }), isWithin({ x: 1.05, y: 0 }, 0)], [true, false, false, false])
 })

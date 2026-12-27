@@ -1,7 +1,7 @@
 // What can be set of a scene, as its code declares it, and what is set of it on the timeline.
 
 import { EASES, isKeyed, type Key } from './keys.js'
-import { isPlace, type Place } from './places.js'
+import { BESIDE, isPlace, isWithin, type Place } from './places.js'
 
 /** What it is called, or that in each of the page's languages. */
 export type ParamName = string | Partial<Record<'zh' | 'ja' | 'en', string>>
@@ -17,9 +17,6 @@ export type SceneParam = { key: string, name: ParamName } & (
 export type SceneValues = Readonly<Record<string, number | string | boolean | Place | readonly Key[]>>
 /** What may change as a scene goes on. */
 export const CHANGES: readonly SceneParam['kind'][] = ['number', 'colour', 'point', 'area']
-/** So far beside the picture a place may be, in shares of it. */
-export const BESIDE = 0.5
-
 const MOST = 40
 /** So many moments of one of them are set. */
 export const MOST_KEYS = 200
@@ -67,8 +64,7 @@ export function wrongValue(param: SceneParam, value: unknown, pictures: (id: str
   if (param.kind === 'point' || param.kind === 'area') {
     if (!isPlace(value, param.kind)) return `${key} is ${param.kind === 'point' ? 'a point, { x, y }' : 'an area, { x, y, width, height }, x and y its upper left corner'}: in shares of the picture, or with: a figure’s id in heights of their face, from its middle on`
     if (value.with !== undefined) return figures(value.with) ? null : `${key}: there is no figure ${value.with} in the film`
-    const { x, y, width = 0, height = 0 } = value
-    return x < -BESIDE || y < -BESIDE || x + width > 1 + BESIDE + 1e-6 || y + height > 1 + BESIDE + 1e-6 ? `${key} is in shares of the picture, 0 to 1 from its left and top: at most ${BESIDE} beside it` : null
+    return !isWithin(value) ? `${key} is in shares of the picture, 0 to 1 from its left and top: at most ${BESIDE} beside it` : null
   }
   if (param.kind === 'choice') return param.choices.includes(String(value)) ? null : `${key} is one of ${param.choices.join(', ')}`
   if (param.kind === 'image') return typeof value === 'string' && pictures(value) ? null : `${key} is one of the film’s pictures, by its media id (add_media, as image, puts one in)`
