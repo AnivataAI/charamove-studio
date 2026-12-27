@@ -321,7 +321,7 @@ export class Looker {
         const place = placeAt(time)
         for (const side of shown) {
           const edge = place.x + (side === 'left' ? 0 : place.width)
-          if (edge > view.x && edge < view.x + view.width) cut.push({ time, side, ends: ends(side, place, view) })
+          if (edge > view.x && edge < view.x + view.width && shownIn(whole, who, time) > 0) cut.push({ time, side, ends: ends(side, place, view) })
         }
       }
       // Another's voice is no fault of one who only listens to it.

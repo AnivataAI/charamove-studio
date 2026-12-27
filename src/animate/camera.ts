@@ -364,11 +364,11 @@ function beforeIt(film: Film, her: Drawn, shot: Segment, seen = during): Box {
   return last ? seen(film, her, last, (shot.start - last.start) / last.duration) : wholeOf(film)
 }
 
-/** How much of `who` the shot at `time` leaves, 0 to 1: of one alone it has no others, and they go, or come, as it comes over. */
+/** How much of `who` the shot at `time` leaves, 0 to 1: of one alone it has no others while that one is there, and they go, or come, as it comes over. */
 export function leftIn(film: Film, who: Who, time: number): number {
   film = wholeFilm(film)
   if (!film.others || film.action) return 1
-  const has = (shot: Segment | null | undefined) => (shot?.alone && shot.kind !== 'whole' && ofIn(film, shot) !== who ? 0 : 1)
+  const has = (shot: Segment | null | undefined) => (shot?.alone && shot.kind !== 'whole' && ofIn(film, shot) !== who && seenOf(film, ofIn(film, shot), time) > 0 ? 0 : 1)
   const shot = shotAt(film, time)
   const now = has(shot)
   if (!shot || time - shot.start >= comingOf(shot)) return now
@@ -389,8 +389,12 @@ export function cutsOthers(film: Film, her: Drawn, shot: Segment): boolean {
   film = wholeFilm(film)
   if (!film.others || shot.kind === 'whole') return false
   const of = ofIn(film, shot)
-  return [0, 1].some(share => {
-    const time = shot.start + share * (shot.duration - 0.01)
+  const at = (share: number) => shot.start + 0.01 + share * (shot.duration - 0.02)
+  const shares = [0, 0.5, 1]
+  // Without whom it is of there would be nobody.
+  if (shares.some(share => seenOf(film, of, at(share)) === 0)) return false
+  return shares.some(share => {
+    const time = at(share)
     const box = moved(film, her, shot, share)
     return everyone(film).some(who => {
       const one = her.cast?.get(who)

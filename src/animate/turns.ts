@@ -37,7 +37,8 @@ function nearEnough(shot: Asked, { who, framings }: Seen, before: Asked | undefi
 export function apart(shots: readonly Asked[], cutsOthers: (shot: Asked) => boolean): Asked[] {
   let last: Asked | undefined
   return shots.map(shot => {
-    const next: Asked = { ...shot, ...(cutsOthers(shot) ? { alone: true } : {}) }
+    const { alone: _, ...plain } = shot
+    const next: Asked = cutsOthers(plain) ? { ...plain, alone: true } : plain
     if (last && !next.alone !== !last.alone) delete next.fadeIn
     return last = next
   })

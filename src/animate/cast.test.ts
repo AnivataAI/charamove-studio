@@ -179,6 +179,12 @@ test('a near shot that would have half of another at its side has its one alone'
   assert.deepEqual(seen(shown, 2.5), [['c2', 1]])
   // She moves on where she is not seen: the next shot may have her again.
   assert.deepEqual(seen(shown, 2.5, true), [[undefined, 0], ['c2', 1]])
+  // Nor where whom it is of has gone: there would be nobody.
+  const left = made([show(0, 2.4, { who: 'c2' })], shown)
+  assert.deepEqual([seen(left, 2.2), seen(left, 3)], [[['c2', 1]], [[undefined, 1]]])
+  assert.equal(cutsOthers(made([show(0, 1, { who: 'c2' })], at(0.7)), first, near('bust', { who: 'c2' })), false)
+  // Written and read it is so still.
+  assert.deepEqual(readFilm(JSON.parse(JSON.stringify(shown)))!.film.segments, shown.segments)
   // Passed into, they go as it comes over; and of the whole nobody is left out.
   const shot = shown.segments.find(({ alone }) => alone)!
   const passing = made([{ do: 'change', id: shot.id, set: { fadeIn: 1 } }], shown)

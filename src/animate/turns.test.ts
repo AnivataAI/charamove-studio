@@ -56,4 +56,6 @@ test('to a shot of one alone and from it is cut, between two alike it may pass',
   const made = apart(shots, ({ kind }) => kind === 'bust' || kind === 'close')
   assert.deepEqual(made.map(({ alone, fadeIn }) => [alone, fadeIn]), [[undefined, undefined], [true, undefined], [true, 0.9], [undefined, undefined]])
   assert.deepEqual(apart(shots, () => false), shots)
+  // Laid out again, one is not alone because it was.
+  assert.deepEqual(apart([shot('bust', 0, 2, { alone: true })], () => false), [shot('bust', 0, 2)])
 })
