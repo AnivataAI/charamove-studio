@@ -34,6 +34,15 @@ test('the head is where the shots have it, and nowhere before she was once drawn
   // One it has hardly come to counts for nothing; one that is seen for a while does.
   assert.equal(middle(0.1, 4.2), middle(0.1, 4))
   assert.ok(headsIn(one, 1, 7)!.width > headsIn(one, 1, 4)!.width * 1.5)
+  // Whoever comes in only later is not here now, however far off that is; what is held is until something ends it.
+  const two = { ...one, seconds: 200, others: [{ id: 'b', name: '', figure: one.figure!, stand: { x: 0.9, y: 1, size: 1 }, seed: 2 }] } as unknown as Film
+  const both = headsIn(two, 1, 3)!
+  const later = { ...two, segments: [...two.segments, { id: 'w', row: 'show', kind: 'stand', who: 'b', start: 100, duration: 10, amount: 1, source: 'hand' }] } as unknown as Film
+  assert.ok(headsIn(later, 1, 3)!.width < both.width / 1.5)
+  know('aside-lean', { ...her, leans: { bodyLean: [{ x: -150, y: 0 }, { x: 150, y: 0 }] } })
+  const held = { ...two, others: undefined, figure: { ...one.figure!, package: 'aside-lean' }, segments: [{ id: 'l', row: 'her', part: 'body', kind: 'lean-left', start: 5, duration: 1, amount: 1, then: 'hold', source: 'hand' }, { id: 'n', row: 'her', part: 'body', kind: 'lean-right', start: 20, duration: 1, amount: 1, source: 'hand' }] } as unknown as Film
+  const freed = headsIn(held, 60, 62)!
+  assert.notDeepEqual(headsIn({ ...held, segments: held.segments.slice(0, 1) }, 60, 62), freed)
   // What is of no face changes nothing; a shot that is put elsewhere does.
   const [first, ...rest] = one.segments
   assert.equal(headsIn({ ...one, segments: [...one.segments, { id: 'v', row: 'sound', kind: 'voice', start: 0, duration: 2, amount: 1, source: 'hand' }] }, 0.1, 3.9), headsIn(one, 0.1, 3.9))

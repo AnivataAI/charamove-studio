@@ -39,11 +39,17 @@ fn trim(film: &mut Value) -> Result<(), &'static str> {
         }
     }
     let all = film.as_object_mut().ok_or(BROKEN)?;
-    let Some(mut media) = all.remove("media") else { return Ok(()) };
-    let mut used = BTreeSet::new();
-    all.values().for_each(|each| names(each, &mut used));
-    media.as_object_mut().ok_or(BROKEN)?.retain(|id, _| used.contains(id.as_str()));
-    all.insert("media".into(), media);
+    // A face that was read out of a video, by the video's name.
+    for what in ["recordings", "media"] {
+        let Some(mut these) = all.remove(what) else { continue };
+        let mut used = BTreeSet::new();
+        all.values().for_each(|each| names(each, &mut used));
+        // A scene may name a picture of its own in its code.
+        let codes: Vec<&str> = [all.get("scenes"), all.get("plan").and_then(|plan| plan.get("scenes"))].into_iter().flatten().filter_map(Value::as_object).flat_map(|scenes| scenes.values()).filter_map(|scene| scene.get("code")?.as_str()).collect();
+        let written = |id: &str| ['\'', '"', '`'].iter().any(|mark| codes.iter().any(|code| code.contains(&format!("{mark}{id}{mark}"))));
+        these.as_object_mut().ok_or(BROKEN)?.retain(|id, _| used.contains(id.as_str()) || written(id));
+        all.insert(what.into(), these);
+    }
     Ok(())
 }
 
@@ -186,7 +192,7 @@ mod tests {
         fs::write(&photo, b"a photo").unwrap();
         let taken_out = one.import(&photo).unwrap();
         let film = format!(
-            r#"{{"format":"myriad-animation","version":1,"id":"a1","name":"雨の日/1","later":[1.5],"segments":[{{"media":"m1"}},{{"values":{{"cover":"m2"}}}}],"media":{{"m1":{{"hash":"{0}","ext":"wav"}},"m2":{{"hash":"{0}","ext":"wav"}},"m3":{{"hash":"{1}","ext":"png"}}}}}}"#,
+            r#"{{"format":"myriad-animation","version":1,"id":"a1","name":"雨の日/1","later":[1.5],"segments":[{{"media":"m1"}},{{"values":{{"cover":"m2"}}}}],"scenes":{{"x1":{{"code":"value: 'm4'"}}}},"recordings":{{"r1":{{"name":"me.mov"}}}},"media":{{"m1":{{"hash":"{0}","ext":"wav"}},"m2":{{"hash":"{0}","ext":"wav"}},"m4":{{"hash":"{0}","ext":"wav"}},"m3":{{"hash":"{1}","ext":"png"}}}}}}"#,
             kept.hash, taken_out.hash
         );
         one.write("a1", &film).unwrap();
@@ -199,6 +205,7 @@ mod tests {
         let there: Value = serde_json::from_str(&other.take_file(&file).unwrap()).unwrap();
         let mut as_it_was: Value = serde_json::from_str(&film).unwrap();
         as_it_was["media"].as_object_mut().unwrap().remove("m3");
+        as_it_was["recordings"] = serde_json::json!({});
         assert_eq!(there, as_it_was);
         assert_eq!(other.media(&kept.hash, "wav").unwrap(), b"a song");
         // It is the page's to keep, and may be taken in once more.
