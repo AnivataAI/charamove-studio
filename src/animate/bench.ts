@@ -55,7 +55,7 @@ import { actionAt } from './adding.ts'
 import { tonesFor } from './tones.ts'
 import { know } from './aside.ts'
 import { Backdrops, Reel, soon } from './backdrops.ts'
-import { heldOf, HIGH, hold, keyOf, lightOf, looksAt, smoothed, WIDE, type PictureLight } from '../scenes/litBy.ts'
+import { heldOf, HIGH, hold, keyOf, lightOf, partsOf, smoothed, timesOf, WIDE, type PictureLight } from '../scenes/litBy.ts'
 import { Scenes } from '../scenes/scenes.ts'
 import { Video } from './video.ts'
 import { calmed, framingsOf, landsIn, shotsOf } from './camera.ts'
@@ -372,10 +372,9 @@ export class Bench {
         await this.loadFigure()
       }
       this.lost.clear()
-    this.unlit.clear()
       this.unlit.clear()
       await this.loadOthers()
-      void this.lit(this.film!)
+      this.light()
       return 0
     }
     if (this.state.exporting) throw new Error('busy')
@@ -440,8 +439,7 @@ export class Bench {
     this.unlit.clear()
     this.put({ store, missing: [], playing: false, who: undefined, plain: false })
     await Promise.all([this.loadFigure(), this.loadOthers(), this.loadMedia()])
-    void this.lit(film)
-    if (film.plan) void this.lit(planned(film))
+    this.light()
   }
 
   /** Changes the film; see FilmStore.perform. By hand, it is changed for `who`, or whom the user works on, unless `said`: the steps say all of it. */
@@ -473,8 +471,7 @@ export class Bench {
     void this.loadFigure()
     void this.loadOthers()
     void this.loadMedia()
-    void this.lit(this.film!)
-    if (this.film!.plan) void this.lit(planned(this.film!))
+    this.light()
   }
 
   /** Writes what is not yet written, what is changed meanwhile too; one after another, so that the last stays. */
@@ -723,26 +720,34 @@ export class Bench {
    * `needed`: those too that could not be looked at before, and it throws when one still cannot be.
    */
   async lit(film: Film, { needed = false, signal }: { needed?: boolean, signal?: AbortSignal } = {}): Promise<void> {
+    refuseCut(signal)
     const { store } = this.state
-    const all = new Set(film.segments.filter(segment => segment.lights && isByPicture(segment)).map(({ media }) => media!))
-    const unknown = () => [...all].filter(id => film.media[id] && !heldOf(keyOf(film, id)))
-    const of = unknown().filter(id => needed || !this.unlit.has(keyOf(film, id)))
-    if (!store || of.length === 0) return
+    // Another was opened meanwhile: there the same ids are others'.
+    if (store?.film.id !== film.id) return
+    const all = new Map(film.segments.flatMap(segment => (segment.lights && isByPicture(segment) && film.media[segment.media!] ? partsOf(segment, film.media[segment.media!].seconds).map(part => [keyOf(film, segment.media!, part), { id: segment.media!, part }] as const) : [])))
+    const unknown = () => [...all].filter(([key]) => !heldOf(key))
+    const of = unknown().filter(([key]) => needed || !this.unlit.has(key))
+    if (of.length === 0) return
     const stopped = new Promise<void>(resolve => { signal?.addEventListener('abort', () => { resolve() }, { once: true }) })
-    await Promise.race([this.loadMedia([film]).then(() => Promise.all(of.map(id => this.lookAt(store, film, id)))), stopped])
+    await Promise.race([this.loadMedia([film]).then(() => Promise.all(of.map(([key, { id, part }]) => this.lookAt(store, film, key, id, part)))), stopped])
     refuseCut(signal)
     if (needed && unknown().length > 0) throw new Error('media-lost')
   }
 
-  private lookAt(store: FilmStore, film: Film, id: string): Promise<void> {
-    const key = keyOf(film, id)
+  /** Looks at what lights the film that is open, and its plan. */
+  private light(): void {
+    if (!this.film) return
+    void this.lit(this.film)
+    if (this.film.plan) void this.lit(planned(this.film))
+  }
+
+  private lookAt(store: FilmStore, film: Film, key: string, id: string, part: number): Promise<void> {
     const by = `${store.opening} ${key}`
     let going = this.lighting.get(by)
     if (!going) {
       going = this.looking.then(async () => {
-        // In another film the same id is another's.
         if (this.state.store !== store) return
-        const light = await this.lightIn(film, id)
+        const light = await this.lightIn(film, id, part)
         if (this.state.store !== store) return
         hold(key, light)
         this.unlit.delete(key)
@@ -755,11 +760,12 @@ export class Bench {
     return going
   }
 
-  /** The light of the picture or the video `id` of `film`, of what of it is seen in the frame; throws when it is not there. */
-  private async lightIn({ frame }: Film, id: string): Promise<PictureLight> {
+  /** The light of `part` of the picture or the video `id` of `film`, of what of it is seen in the frame; throws when it is not there. */
+  private async lightIn({ frame }: Film, id: string, part: number): Promise<PictureLight> {
     const page = new OffscreenCanvas(WIDE, HIGH).getContext('2d', { alpha: false, willReadFrequently: true })!
     page.imageSmoothingQuality = 'high'
-    page.fillStyle = frame.background
+    // What is seen through it is neither dark nor light.
+    page.fillStyle = '#808080'
     const look = ({ width, height }: { width: number, height: number }, draw: (x: number, y: number, width: number, height: number) => void) => {
       page.fillRect(0, 0, WIDE, HIGH)
       const by = width / height / (frame.width / frame.height)
@@ -768,13 +774,12 @@ export class Bench {
       return lightOf(page.getImageData(0, 0, WIDE, HIGH).data)
     }
     const picture = this.pictures.get(id)
-    if (picture) return { every: looksAt(0).every, told: look(picture, (...at) => page.drawImage(picture, ...at)) }
+    if (picture) return look(picture, (...at) => page.drawImage(picture, ...at))
     const video = this.videos.get(id)
     if (!video) throw new Error('media-lost')
-    const { every, times } = looksAt(video.seconds)
     const [reel, lights] = [new Reel(video), [] as number[][]]
     try {
-      for (const time of times) {
+      for (const time of timesOf(part, video.seconds)) {
         while (!reel.at(time)) await soon(reel.more())
         const shown = reel.shown!
         lights.push(look(shown, (...at) => shown.draw(page, ...at)))
@@ -782,7 +787,7 @@ export class Bench {
     } finally {
       reel.dispose()
     }
-    return { every, told: smoothed(lights) }
+    return smoothed(lights)
   }
 
   keep(id: string, loaded: AudioBuffer | ImageBitmap | Video): void {

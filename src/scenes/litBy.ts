@@ -2,23 +2,36 @@
 // that of the shade. A picture is looked at once, a video at the same moments however it is played, so that she is lit
 // the same on the page, in a file and in what an AI is shown.
 
-import type { Film } from '../animate/document.ts'
+import type { Film, Segment } from '../animate/document.ts'
 
 /** Numbers for each time, as lights.ts has them. */
 const MANY = 13
 /** It is looked at so small. */
 export const [WIDE, HIGH] = [32, 18]
-/** So often (s) at the most, and so many times in all. */
-const [OFTEN, TIMES] = [0.5, 240]
+/** So often (s) a video is looked at, and so much of it (s) at once: only what the film shows of it. */
+const [OFTEN, PART] = [0.5, 10]
+const EACH = PART / OFTEN
 
-/** `told`: MANY numbers for each time, `every` so many seconds of it. */
-export interface PictureLight { every: number, told: number[] }
+/** MANY numbers for each time, OFTEN after another, from the beginning of the part to its end. */
+export type PictureLight = readonly number[]
 
-/** When a video of so many seconds is looked at. */
-export function looksAt(seconds: number): { every: number, times: number[] } {
-  const every = Math.max(OFTEN, seconds / TIMES)
-  return { every, times: Array.from({ length: Math.max(1, Math.ceil(seconds / every - 1e-6)) }, (_, index) => index * every) }
+/** Which parts of its picture or video, `seconds` long, `segment` shows; a video goes round. */
+export function partsOf({ kind, into = 0, duration }: Pick<Segment, 'kind' | 'into' | 'duration'>, seconds = 0): number[] {
+  if (kind !== 'video' || !(seconds > 0)) return [0]
+  const parts = new Set<number>()
+  const all = Math.ceil(seconds / PART - 1e-9)
+  for (let at = 0; at < duration && parts.size < all;) {
+    const now = (into + at) % seconds
+    const part = Math.min(all - 1, Math.floor(now / PART + 1e-9))
+    parts.add(part)
+    at += Math.max(0.001, Math.min((part + 1) * PART, seconds) - now)
+  }
+  return [...parts]
 }
+
+/** When a video is looked at for `part` of it: a little before and after it too, to go by what is next to it. */
+export const timesOf = (part: number, seconds: number): number[] => Array.from({ length: EACH + 1 + 2 * BESIDE }, (_, index) => Math.max(0, Math.min(seconds - 0.05, part * PART + (index - BESIDE) * OFTEN)))
+const BESIDE = 2
 
 const bounded = (value: number) => Math.max(0, Math.min(1, value))
 
@@ -57,18 +70,16 @@ export function lightOf(data: Uint8ClampedArray): number[] {
   ].map(value => Math.round(value * 1000) / 1000)
 }
 
-/** The lights of one moment after another, each with some of those next to it: what flickers in the picture does not shake her. */
-export function smoothed(lights: readonly number[][]): number[] {
-  return lights.flatMap((_, at) => {
-    const near = [-2, -1, 0, 1, 2].flatMap(by => (lights[at + by] ? [{ light: lights[at + by], much: 3 - Math.abs(by) }] : []))
-    const sum = near.reduce((all, { much }) => all + much, 0)
-    return Array.from({ length: MANY }, (_, index) => Math.round(near.reduce((all, { light, much }) => all + light[index] * much, 0) / sum * 1000) / 1000)
-  })
-}
+/** The light of a part by what was seen at `timesOf`, each with some of those next to it: what flickers in the picture does not shake her. */
+export const smoothed = (lights: readonly number[][]): PictureLight => lights.slice(BESIDE, -BESIDE).flatMap((_, at) => {
+  const near = lights.slice(at, at + 2 * BESIDE + 1).map((light, index) => ({ light, much: BESIDE + 1 - Math.abs(index - BESIDE) }))
+  const sum = near.reduce((all, { much }) => all + much, 0)
+  return Array.from({ length: MANY }, (_, index) => Math.round(near.reduce((all, { light, much }) => all + light[index] * much, 0) / sum * 1000) / 1000)
+})
 
 const held = new Map<string, PictureLight>()
-/** What the light of `film`'s picture or video `id` goes by: what it is, how much of it is seen in the frame, and what is seen through it. */
-export const keyOf = ({ frame, media }: Pick<Film, 'frame' | 'media'>, id: string): string => `${media[id].hash} ${Math.round(frame.width / frame.height * 100)}${media[id].kind === 'picture' ? ` ${frame.background}` : ''}`
+/** What the light of `part` of `film`'s picture or video `id` goes by: what it is, and how much of it is seen in the frame. */
+export const keyOf = ({ frame, media }: Pick<Film, 'frame' | 'media'>, id: string, part = 0): string => `${media[id].hash} ${Math.round(frame.width / frame.height * 100)} ${part}`
 /** How often one more was known. */
 export let looks = 0
 /** Keeps the light of `key`: that is always the same. */
@@ -79,10 +90,15 @@ export function hold(key: string, light: PictureLight): void {
 /** The light of `key`; undefined while it was not looked at. */
 export const heldOf = (key: string): PictureLight | undefined => held.get(key)
 
-/** How it is `into` seconds from the beginning of the picture; one that goes round begins again. */
-export function pictureLightAt({ every, told }: PictureLight, into: number, seconds = Infinity): number[] {
+/** The light `into` seconds from the beginning of `film`'s picture or video `id`; undefined while it was not looked at there. */
+export function pictureLightAt(film: Pick<Film, 'frame' | 'media'>, id: string, into: number): number[] | undefined {
+  const { kind, seconds = 0 } = film.media[id]
+  const at = kind === 'video' && seconds > 0 ? into % seconds : 0
+  const part = Math.floor(at / PART)
+  const told = held.get(keyOf(film, id, part))
+  if (!told) return undefined
   const last = told.length / MANY - 1
-  const at = Math.max(0, Math.min(last, (Number.isFinite(seconds) && seconds > 0 ? into % seconds : 0) / every))
-  const [a, b] = [Math.floor(at), Math.min(last, Math.floor(at) + 1)]
-  return Array.from({ length: MANY }, (_, index) => told[a * MANY + index] + (told[b * MANY + index] - told[a * MANY + index]) * (at - a))
+  const by = Math.min(last, (at - part * PART) / OFTEN)
+  const [a, b] = [Math.floor(by), Math.min(last, Math.floor(by) + 1)]
+  return Array.from({ length: MANY }, (_, index) => told[a * MANY + index] + (told[b * MANY + index] - told[a * MANY + index]) * (by - a))
 }
