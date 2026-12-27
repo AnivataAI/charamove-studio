@@ -9,12 +9,15 @@ import type { Film, Scene, Segment } from './document.ts'
 import type { Looker, Told } from './agentLook.ts'
 import type { Around, Trouble } from '../scenes/scenes.ts'
 import type { SceneParam, SceneValues } from '../scenes/params.ts'
+import { everyone, idOf as idOfWho } from './cast.ts'
 import { done, touchedBetween } from './commands.ts'
 import { endOf, MOST_CODE, newId } from './document.ts'
 import { NotDone } from './notDone.ts'
 import { layerOver } from './layers.ts'
 import { roomFor } from './room.ts'
 import { wrongValue } from '../scenes/params.ts'
+import { groundAt, placeFor } from '../scenes/placed.ts'
+import { isPlace, isWithin } from '../scenes/places.js'
 import { mostOf } from '../scenes/lights.ts'
 import { drawsNothing, usesOf } from '../scenes/uses.ts'
 import { READY_SCENES, readyScene, sceneGuide, type ReadyScene } from '../scenes/ready.ts'
@@ -82,6 +85,7 @@ export class AgentScenes {
     if (kept?.place || place) place = { ...kept?.place, ...place }
     /** Where it was asked to be put: what is taken where nothing was said is not kept, for the next try may be of another kind. */
     const asPlaced = place
+    if (values) values = this.lookedAt(values, film, (place ? place.row : on[0]?.row) ?? (inFront(next.code) === null ? 'backdrop' : 'front'))
     const asWished = values
     const before = begun?.values ?? kept?.values
     if (values || before) values = { ...before, ...values }
@@ -113,7 +117,7 @@ export class AgentScenes {
     const params = await paramsOf(next).catch(error => { throw wrong(troubleOf(error)) })
     const segment = after.segments.find(each => each.id === (added(film) ?? (inFront(next.code) !== null ? on.find(({ row }) => row === 'front')! : on[0]).id))!
     // Those of an earlier try may be of what is no more in it.
-    if (before && values) values = Object.fromEntries(Object.entries(values).filter(([key, value]) => (asWished !== undefined && Object.hasOwn(asWished, key)) || params.some(param => param.key === key && (value === null || wrongValue(param, value, id => film.media[id]?.kind === 'picture') === null))))
+    if (before && values) values = Object.fromEntries(Object.entries(values).filter(([key, value]) => (asWished !== undefined && Object.hasOwn(asWished, key)) || params.some(param => param.key === key && (value === null || wrongValue(param, value, id => film.media[id]?.kind === 'picture', id => everyone(film).some(who => idOfWho(who) === id)) === null))))
     this.refuseValues(params, values ?? {}, after, id)
     if (values) draft.values = values
     const found = await tryOut(this.bench, after, segment)
@@ -157,11 +161,26 @@ export class AgentScenes {
     return `x${number}`
   }
 
+  /** `values`, places in them said by where they are seen in the frame (`seen_at`: when) made what they are of the picture. */
+  lookedAt(values: Values, film: Film, row: Segment['row']): Values {
+    const run = this.bench.state.her?.run ?? null
+    const seen = (value: unknown, name: string): unknown => {
+      if (Array.isArray(value)) return value.map(key => (typeof key === 'object' && key !== null && 'value' in key ? { ...key, value: seen(key.value, name) } : key))
+      if (typeof value !== 'object' || value === null || !('seen_at' in value)) return value
+      const { seen_at: time, ...at } = value as Record<string, unknown>
+      if (typeof time !== 'number' || !(time >= 0 && time <= film.seconds)) throw new NotDone('bad_value', `${name}: seen_at is the time in the film, in seconds, of the frame its place was read of.`)
+      if (!isPlace(at) || at.with !== undefined || !isWithin(at, 0.1)) throw new NotDone('bad_value', `${name}: with seen_at it is { x, y } or { x, y, width, height } in shares of the frame, 0 to 1 from its left and top, never pixels or per cent; and it goes with nobody.`)
+      const { width, height } = film.frame
+      return placeFor({ x: at.x * width, y: at.y * height, ...(at.width === undefined ? {} : { width: at.width * width, height: at.height! * height }) }, groundAt(film, { row }, time, run, true))
+    }
+    return Object.fromEntries(Object.entries(values).map(([name, value]) => [name, seen(value, name) as Values[string]]))
+  }
+
   private refuseValues(params: readonly SceneParam[], values: Values, film: Film, scene: string): void {
     for (const [key, value] of Object.entries(values)) {
       const param = params.find(param => param.key === key)
       if (!param) throw new NotDone('bad_value', `Scene ${scene} has no param ${key}; it has ${params.map(({ key }) => key).join(', ') || 'none'}. Nothing was done.`)
-      const wrong = value === null ? null : wrongValue(param, value, id => film.media[id]?.kind === 'picture')
+      const wrong = value === null ? null : wrongValue(param, value, id => film.media[id]?.kind === 'picture', id => everyone(film).some(who => idOfWho(who) === id))
       if (wrong) throw new NotDone('bad_value', `${wrong}. Nothing was done.`)
     }
   }

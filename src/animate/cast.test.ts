@@ -286,3 +286,31 @@ test('there is nothing to say of how a light comes and goes', () => {
   const film = made([add({ row: 'her', part: 'light', kind: 'sunset', start: 0, duration: 2, fadeIn: 1, fadeOut: 1, ease: 'crisp' })])
   assert.deepEqual(Object.keys(film.segments[0]).filter(name => /fade|ease/.test(name)), [])
 })
+
+test('a place that goes with someone goes with them when who is first changes, and with nobody else once they have left', () => {
+  const code = "export const params = { a: { type: 'point', value: { x: 0, y: 0 } } }; export const draw = () => {}"
+  const at = (who: string) => ({ x: 0, y: -1, with: who })
+  const values = { a: at('c1'), b: at('c2'), c: { x: 0.5, y: 0.5 }, d: [{ at: 0, value: at('c1') }, { at: 1, value: at('c2') }], e: [{ at: 0, value: at('c2') }] }
+  const film = made([{ do: 'scene', id: 'x1', scene: { name: 's', code } }, add({ row: 'front', kind: 'code', scene: 'x1', start: 0, duration: 5, values })], two())
+  const left = (who?: string) => { const next = made([{ do: 'leave', ...(who ? { who } : {}) }], film); return { next, values: next.segments.find(({ row }) => row === 'front')!.values } }
+  assert.deepEqual(left('c2').values, { a: at('c1'), c: values.c, d: [{ at: 0, value: at('c1') }] })
+  assert.deepEqual(left().values, { b: at('c1'), c: values.c, d: [{ at: 1, value: at('c1') }], e: [{ at: 0, value: at('c1') }] })
+  // One written of who is not there yet is not theirs who come next.
+  const early = made([{ do: 'scene', id: 'x1', scene: { name: 's', code } }, add({ row: 'front', kind: 'code', scene: 'x1', start: 0, duration: 5, values: { a: at('c2') } })])
+  assert.equal(made([join('b')], early).others![0].id, 'c3')
+})
+
+test('a place that goes with nobody does not stand in the way of undoing something else', () => {
+  const code = "export const params = { a: { type: 'point', value: { x: 0, y: 0 } } }; export const draw = () => {}"
+  const film = made([{ do: 'scene', id: 'x1', scene: { name: 's', code } }, add({ id: 'p', row: 'front', kind: 'code', scene: 'x1', start: 0, duration: 5, values: { a: { x: 0, y: 0, with: 'c9' } } })])
+  const by = { source: 'agent' as const, name: 'A', id: 1 }
+  const store = new FilmStore(film)
+  store.perform([add(nod(1))], { by, label: 'add' })
+  store.undoOwn(by)
+  assert.equal(store.film.segments.length, 1)
+  // Where it would go with nobody only by that, it does stand.
+  const joined = new FilmStore(made([{ do: 'scene', id: 'x1', scene: { name: 's', code } }]))
+  joined.perform([join('b')], { by, label: 'join' })
+  joined.perform([add({ row: 'front', kind: 'code', scene: 'x1', start: 0, duration: 5, values: { a: { x: 0, y: 0, with: 'c2' } } })], { by: { source: 'hand' }, label: 'add' })
+  assert.throws(() => joined.undoOwn(by), /conflict/)
+})

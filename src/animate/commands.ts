@@ -6,6 +6,7 @@ import type { Captions, Curve, Film, Lettering, Media, Other, Plan, Scene, Segme
 import type { BeatFix } from './pulse.ts'
 import type { Recording } from './recording.ts'
 import { halvesOf } from './camera.ts'
+import { goingBy, withIn } from '../scenes/whom.ts'
 import { alongIn, everyone, idOf, moved, otherOf, whoOf } from './cast.ts'
 import { parted } from './captions.ts'
 import { cutsIn, cutsOut } from './cuts.ts'
@@ -42,7 +43,7 @@ export type Step =
 
 const wrongDraft = (draft: NonNullable<Film['draft']>) => (draft.lively >= 0 && draft.lively <= 2 && Number.isInteger(draft.take) ? null : 'draft must be lively 0 to 2 and take a whole number')
 /** An id no figure of `film` has or had: what a segment or a step back says of one is not of another. */
-const newWho = ({ others = [], segments }: Pick<Film, 'others' | 'segments'>) => `c${1 + Math.max(1, ...others.map(({ id }) => Number(id.slice(1))), ...segments.flatMap(({ who }) => (who ? Number(who.slice(1)) : [])))}`
+const newWho = ({ others = [], segments }: Pick<Film, 'others' | 'segments'>) => `c${1 + Math.max(1, ...others.map(({ id }) => Number(id.slice(1))), ...segments.flatMap(({ who, only, values }) => [who, only, ...withIn(values)].flatMap(id => (id && /^c\d+$/.test(id) ? Number(id.slice(1)) : []))))}`
 
 /** Why a batch was not done: which step, and what is wrong with it. */
 export class Refused extends Error {
@@ -240,8 +241,10 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       // Taking the first one's place, a voice of their own is the film's, and what is said in it.
       if (who === undefined && segments.some(segment => segment?.kind === 'voice' && segment.who === left.id)) next = { ...next, words: left.words }
       const ownVoice = segments.some(segment => segment?.kind === 'voice' && segment.who === left.id)
-      segments = segments.map(segment => {
-        if (!segment) return null
+      const now = (id: string) => (id === idOf(who) ? null : who === undefined && id === left.id ? idOf(undefined) : id)
+      segments = segments.map(each => {
+        if (!each) return null
+        const segment = each.values ? { ...each, values: goingBy(each.values, now) } : each
         // The voice of the first is anyone's who has none of their own; captions stay; a shot is then of the first.
         const goes = segment.only === idOf(who) || (segment.who === who && (['show', 'her', 'mouth'].includes(segment.row) || (segment.kind === 'voice' && (who !== undefined || ownVoice))))
         if (goes) return null

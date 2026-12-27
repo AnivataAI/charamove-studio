@@ -1,5 +1,6 @@
 import type { AgentAnswer, AgentCall, AgentsPresent, StudioHost } from '../host.ts'
 import type { Schema } from './schema.ts'
+import { groundAt, placeFor } from '../scenes/placed.ts'
 import assert from 'node:assert/strict'
 import { addRemark, changeRemark, ofFilm, openRemarks } from '../remarks.ts'
 import { test } from 'node:test'
@@ -873,4 +874,21 @@ test('a performance is of one figure, and what the others do stays', async () =>
   const { segments } = bench.film!
   await assert.rejects(bench.addPerformance('/v/d.mov', { who: undefined }), /figure-left/)
   assert.ok(bench.film!.segments.length < segments.length && bench.film!.segments.every(({ who }) => who === undefined))
+})
+
+test('a place read of a frame is made a place of the picture, alone or as a moment of a list', async () => {
+  const { bench, did, failed } = await studio()
+  await did('open_project', { new: 'places' })
+  const code = "export const params = { a: { type: 'point', value: { x: 0, y: 0 } } }; export const draw = () => {}"
+  bench.perform([{ do: 'scene', id: 'x1', scene: { name: 's', code } }, { do: 'add', segment: { id: 's9', row: 'front', kind: 'code', scene: 'x1', start: 0, duration: 4 } }], 'scene')
+  const ground = groundAt(bench.film!, { row: 'front' }, 1, null)
+  const { width, height } = bench.film!.frame
+  const want = placeFor({ x: 0.6 * width, y: 0.3 * height }, ground)!
+  const { rev } = await did('get_project')
+  const set = (a: unknown, base_rev: unknown) => ({ base_rev, label: 'x', steps: [{ do: 'change', id: 's9', set: { values: { a } } }] })
+  const next = await did('edit_timeline', set({ x: 0.6, y: 0.3, seen_at: 1 }, rev))
+  assert.deepEqual(bench.film!.segments.find(({ id }) => id === 's9')!.values, { a: want })
+  await did('edit_timeline', set([{ at: 0, value: { x: 0.6, y: 0.3, seen_at: 1 } }, { at: 2, value: { x: 0.5, y: 0.5 } }], next.rev))
+  assert.deepEqual(bench.film!.segments.find(({ id }) => id === 's9')!.values, { a: [{ at: 0, value: want }, { at: 2, value: { x: 0.5, y: 0.5 } }] })
+  for (const wrong of [{ x: 0.6, y: 0.3, seen_at: 99 }, { x: 0.6, y: 0.3, seen_at: 1, with: 'c1' }, { x: 'a', y: 0.3, seen_at: 1 }, { x: 640, y: 300, seen_at: 1 }, { x: 62, y: 30, seen_at: 1 }]) assert.match(String((await failed('edit_timeline', set(wrong, (await did('get_project')).rev))).how), /seen_at/)
 })

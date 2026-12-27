@@ -1,4 +1,4 @@
-// A number or a colour that is another as a scene goes on: what it is at some moments, and how it passes from each to
+// A number, a colour or a place that is another as a scene goes on: what it is at some moments, and how it passes from each to
 // the next. Moments are the scene's own (f.time). It is part of the program that runs inside the room, and the
 // studio's page reads it as well.
 
@@ -12,18 +12,20 @@ const easedBy = (ease, share) => (ease === 'hold' ? 0 : ease === 'even' ? share 
 const channelsOf = colour => [1, 3, 5].map(at => parseInt(colour.slice(at, at + 2), 16))
 const keyBetween = (from, to, share) => {
   if (typeof from === 'number') return from + (to - from) * share
+  if (from === null || to === null) return to ?? from
+  if (typeof from === 'object') return Object.fromEntries(Object.entries(from).map(([name, value]) => [name, value + (to[name] - value) * share]))
   const [a, b] = [channelsOf(from), channelsOf(to)]
   return `#${a.map((value, index) => Math.round(value + (b[index] - value) * share).toString(16).padStart(2, '0')).join('')}`
 }
 
-/** What `keys` come to at `time`: before the first and after the last it stays as they are. */
-export function keyedAt(keys, time) {
+/** What `keys` come to at `time`, each made what `as` says of it: before the first and after the last it stays as they are. */
+export function keyedAt(keys, time, as = value => value) {
   const next = keys.findIndex(({ at }) => at > time)
-  if (next === 0) return keys[0].value
+  if (next === 0) return as(keys[0].value)
   const from = keys[next < 0 ? keys.length - 1 : next - 1]
-  if (next < 0) return from.value
+  if (next < 0) return as(from.value)
   const to = keys[next]
-  return keyBetween(from.value, to.value, easedBy(from.ease, (time - from.at) / (to.at - from.at)))
+  return keyBetween(as(from.value), as(to.value), easedBy(from.ease, (time - from.at) / (to.at - from.at)))
 }
 
 /** A number that goes by whole ones (`whole`: its code says so) is a whole one on its way too: so many of something. */

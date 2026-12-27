@@ -4,6 +4,7 @@
 
 import { isKeyed, keyedAt, keyedSum, stepped } from './keys.js'
 import { beatAt, hashed, lineAt, musicAt, noised, numbersFrom, voiceAt } from './sense.js'
+import { isPlace, placeOn } from './places.js'
 import { counted } from './shaders.js'
 import { languageOf, typeset } from './type.js'
 
@@ -214,12 +215,17 @@ function declared(params) {
     const about = typeof given === 'object' && given !== null ? given : { value: given }
     const { value } = about
     const kind = about.type ?? (Array.isArray(about.choices) ? 'choice' : typeof value === 'boolean' ? 'toggle' : typeof value === 'number' ? 'number' : isColour(value) ? 'colour' : 'text')
-    if (!['number', 'colour', 'choice', 'toggle', 'text', 'image'].includes(kind)) throw new Wrong(`params.${key}: type must be number, colour, choice, toggle, text or image`)
+    if (about.type === undefined && typeof value === 'object' && value !== null && 'x' in value && 'y' in value) throw new Wrong(`params.${key}: a place says what it is, type: 'point' or type: 'area'`)
+    if (!['number', 'colour', 'choice', 'toggle', 'text', 'image', 'point', 'area'].includes(kind)) throw new Wrong(`params.${key}: type must be number, colour, choice, toggle, text, image, point or area`)
     const name = typeof about.name === 'string' || (typeof about.name === 'object' && about.name !== null) ? about.name : key
     if (kind === 'number') {
       const [min, max] = [Number(about.min ?? Math.min(0, value)), Number(about.max ?? Math.max(1, value * 2))]
       if (!(Number.isFinite(value) && min < max)) throw new Wrong(`params.${key}: a number needs value, and min below max`)
       return { key, name, kind, value, min, max, whole: Number.isInteger(min) && Number.isInteger(about.step) && about.step > 0, step: Number(about.step) > 0 ? Number(about.step) : Number(((max - min) / 100).toPrecision(3)) }
+    }
+    if (kind === 'point' || kind === 'area') {
+      if (!isPlace(value, kind) || value.with !== undefined || !isWithin(value)) throw new Wrong(`params.${key}: ${kind === 'point' ? 'a point needs value: { x, y }' : 'an area needs value: { x, y, width, height }, its upper left corner and size'}, in shares of the picture from 0 to 1`)
+      return { key, name, kind, value: kind === 'point' ? { x: value.x, y: value.y } : { x: value.x, y: value.y, width: value.width, height: value.height } }
     }
     if (kind === 'choice' && !(Array.isArray(about.choices) && about.choices.length > 0)) throw new Wrong(`params.${key}: choices must be a list`)
     return { key, name, kind, value: kind === 'image' ? (typeof value === 'string' ? value : null) : value, ...(kind === 'choice' ? { choices: about.choices.map(String).slice(0, 40), value: String(value ?? about.choices[0]) } : {}) }
@@ -263,6 +269,7 @@ class Scene {
     this.types = new Map()
     /** What is set to change as it goes on, and which of that was read since but for getting ready. */
     this.keyed = new Map()
+    this.where = {}
     this.read = new Set()
     /** Of those, what getting ready read. */
     this.early = new Set()
@@ -550,11 +557,25 @@ class Scene {
     this.early.clear()
     for (const { key, kind, value, min, max, whole, choices } of this.declared) {
       const given = Object.hasOwn(values, key) ? values[key] : value
+      const isAt = kind === 'point' || kind === 'area'
       const plain = given => (kind === 'image' ? this.images.get(given) ?? null
         : kind === 'number' ? (typeof given === 'number' ? Math.min(max, Math.max(min, given)) : value)
           : kind === 'toggle' ? given === true
             : kind === 'choice' ? (choices.includes(given) ? given : value)
-              : kind === 'colour' ? (isColour(given) ? given : value) : String(given ?? ''))
+              : kind === 'colour' ? (isColour(given) ? given : value)
+                : isAt ? (isPlace(given, kind) ? given : value) : String(given ?? ''))
+      if (isAt) {
+        // Where it is goes by the shot and the faces too: it is told of the moment. Where nobody is it goes with, it is where the code has it.
+        const keys = isKeyed(given) ? given.map(each => ({ ...each, value: plain(each.value) })) : [{ at: 0, value: plain(given) }]
+        if (isKeyed(given)) this.keyed.set(key, keys)
+        Object.defineProperty(params, key, { enumerable: true, get: () => {
+          this.reads(key)
+          const { shot, faces } = this.where
+          const at = keyedAt(keys, this.f.time, each => placeOn(each, this, shot, faces))
+          return { ...at ?? placeOn(value, this, shot), seen: at !== null }
+        } })
+        continue
+      }
       if (!isKeyed(given) || (kind !== 'number' && kind !== 'colour')) {
         params[key] = plain(isKeyed(given) ? value : given)
         continue
@@ -573,6 +594,7 @@ class Scene {
     const { f } = this
     f.time = time
     f.at = time + this.offset
+    this.where = {}
     // Where the others are is known of the moment that is drawn alone.
     for (const use of USES) f[use] = null
     Object.assign(f, { figures: [], figure: null, view: { x: 0, y: 0, width: this.width, height: this.height, zoom: 1 } })
@@ -657,13 +679,14 @@ class Scene {
     }
   }
 
-  async drawn({ time, across, down, view, figures, cut = 0 }, pictures, going) {
+  async drawn({ time, across, down, view, figures, shot, faces, cut = 0 }, pictures, going) {
     this.sized(across, down)
     if (!this.set) await this.begin()
     if (this.module.step) await this.stepTo(time, going)
     this.moment(time, 3)
     if (this.uses.includes('each')) figures = figures.map(figure => ({ ...figure, picture: pictures?.[`each ${figure.id}`] ?? pictures?.each ?? null }))
     Object.assign(this.f, { view, figures, figure: figures[0] ?? null, cut })
+    this.where = { shot, faces }
     // A side of the cut that is not given is as the picture is.
     for (const use of this.uses) {
       if (!ON_F.includes(use)) continue

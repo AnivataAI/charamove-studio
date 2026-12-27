@@ -7,6 +7,7 @@ import type { Sheet } from './sense.js'
 import type { Lit } from './lights.ts'
 import type { Way } from './steer.ts'
 import type { Use } from './uses.ts'
+import type { Faces, Shot } from './places.js'
 import { convertFileSrc } from '@tauri-apps/api/core'
 import { breathe } from '../breathe.ts'
 import { paramsIn } from './params.ts'
@@ -19,7 +20,7 @@ export interface Placed { width: number, height: number, seed: number, duration:
 export interface Box { x: number, y: number, width: number, height: number }
 /** What a scene works on, if it does; of `each` one for every figure, by their id. */
 export type Pictures = Partial<Record<Use | `each ${string}`, ImageBitmap>>
-export interface Moment { time: number, /** When the cut under it is, in its own time. */ cut?: number, across: number, down: number, view: Box & { zoom: number }, figures: readonly { id: string, name: string, x: number, y: number, width: number, height: number, face: Box | null, share: number, /** How far down they stand. */ foot?: number }[] }
+export interface Moment { time: number, /** When the cut under it is, in its own time. */ cut?: number, across: number, down: number, view: Box & { zoom: number }, figures: readonly { id: string, name: string, x: number, y: number, width: number, height: number, face: Box | null, share: number, /** How far down they stand. */ foot?: number }[], /** How what is filmed is seen by one that stands before the camera; and the faces something goes with. */ shot?: Shot, faces?: Faces }
 
 /** What went wrong in a scene, and in which line of it. */
 export class SceneWrong extends Error {

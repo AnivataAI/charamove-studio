@@ -20,6 +20,7 @@ import { letteringFor, spansAt } from './lettering'
 import { wantsTones } from './tones'
 import { loops } from './loop'
 import { ofFilm } from '../remarks'
+import { ScenePlaces } from './ScenePlaces'
 import { RemarksOverlay } from '../RemarkStage'
 
 /** How long (ms) of a frame may go into moving her, and after how long she is said to be worked out. */
@@ -337,6 +338,7 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
   return (
     <div className="film-area" ref={area}>
       <canvas ref={canvas} className={`film-canvas${state.her || film.captions ? ' hers' : ''}${film.action ? ' clear' : ''}${locked ? ' locked' : ''}`} width={1} height={1} style={size} onPointerDown={hold} />
+      {chosen?.kind === 'code' && !marking && !locked && <ScenePlaces key={chosen.id} bench={bench} film={film} segment={chosen} size={size} playing={state.playing} onError={onError} />}
       {marking && <div className="stage-overlay" style={size}><Marked bench={bench} film={film} playing={state.playing} chosen={marked} onChoose={onMarked} /></div>}
       {(state.loading || taking || late || state.readying || state.hearing) && <div className="float preparing" role="status"><span className="spin" />{state.loading || taking ? words.getting : state.hearing ? words.fitting : words.computing}</div>}
     </div>

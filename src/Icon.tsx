@@ -54,6 +54,8 @@ const PATHS = {
   toStart: <path d="M6 5v14M19 5.5v13L9 12z" />,
   lock: <><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7.5a4 4 0 018 0V11" /></>,
   unlock: <><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7.5a4 4 0 017.7-1.5" /></>,
+  // Where on the picture.
+  aim: <><circle cx="12" cy="12" r="6" /><path d="M12 3v5M12 16v5M3 12h5M16 12h5" /></>,
   // Something set at a moment, or not there.
   key: <path d="M12 4.500l7.500 7.500-7.500 7.500L4.500 12z" />,
   keySet: <path d="M12 4.500l7.500 7.500-7.500 7.500L4.500 12z" fill="currentColor" />,

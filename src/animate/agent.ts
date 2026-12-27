@@ -752,6 +752,13 @@ export class Agent {
     const { film } = store
     // One the user took away since is no mistake of the AI's.
     if (read !== undefined) store.refuseStale(read, by, steps.flatMap(({ id }) => (id !== undefined && !film.segments.some(segment => segment.id === id) ? id : [])))
+    // Places that were read of what is seen are made places of the picture, by the shots as they are now.
+    steps = steps.map(step => {
+      const [segment, set] = [step.segment, step.set]
+      if (segment?.values) return { ...step, segment: { ...segment, values: this.scenes.lookedAt(segment.values as never, film, segment.row ?? 'backdrop') as Segment['values'] } }
+      const row = step.id === undefined ? undefined : film.segments.find(({ id }) => id === step.id)?.row
+      return set?.values && row ? { ...step, set: { ...set, values: this.scenes.lookedAt(set.values as never, film, row) } } : step
+    })
     const { her } = this.bench.state
     const rated: (() => void)[] = []
     const written = (step: AskedStep, now: Film) => this.asWritten(step, now, her?.run.size, rated)

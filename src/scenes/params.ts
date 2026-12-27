@@ -1,6 +1,7 @@
 // What can be set of a scene, as its code declares it, and what is set of it on the timeline.
 
 import { EASES, isKeyed, type Key } from './keys.js'
+import { BESIDE, isPlace, isWithin, type Place } from './places.js'
 
 /** What it is called, or that in each of the page's languages. */
 export type ParamName = string | Partial<Record<'zh' | 'ja' | 'en', string>>
@@ -10,10 +11,12 @@ export type SceneParam = { key: string, name: ParamName } & (
   | { kind: 'toggle', value: boolean }
   | { kind: 'choice', value: string, choices: string[] }
   | { kind: 'image', value: string | null }
+  | { kind: 'point' | 'area', value: Place }
 )
-/** What is set of a scene; of a number or a colour, how it changes too. */
-export type SceneValues = Readonly<Record<string, number | string | boolean | readonly Key[]>>
-
+/** What is set of a scene; of a number, a colour or a place, how it changes too. */
+export type SceneValues = Readonly<Record<string, number | string | boolean | Place | readonly Key[]>>
+/** What may change as a scene goes on. */
+export const CHANGES: readonly SceneParam['kind'][] = ['number', 'colour', 'point', 'area']
 const MOST = 40
 /** So many moments of one of them are set. */
 export const MOST_KEYS = 200
@@ -42,35 +45,42 @@ export function paramsIn(value: unknown): SceneParam[] {
     if (kind === 'colour') return [{ ...about, kind, value: isColour(given) ? given : '#ffffff' }]
     if (kind === 'text') return [{ ...about, kind, value: String(given ?? '').slice(0, 500) }]
     if (kind === 'image') return [{ ...about, kind, value: typeof given === 'string' ? given.slice(0, 40) : null }]
+    if (kind === 'point' || kind === 'area') return isPlace(given, kind) && given.with === undefined ? [{ ...about, kind, value: kind === 'point' ? { x: given.x, y: given.y } : { x: given.x, y: given.y, width: given.width, height: given.height } }] : []
     if (kind === 'choice' && Array.isArray(choices)) return [{ ...about, kind, value: String(given), choices: choices.slice(0, MOST).map(choice => String(choice).slice(0, 80)) }]
     return []
   })
 }
 
-/** What is wrong with setting `value` of `param`, or null. `pictures`: whether the film has a picture called so. */
-export function wrongValue(param: SceneParam, value: unknown, pictures: (id: string) => boolean): string | null {
+/** What is wrong with setting `value` of `param`, or null. `pictures`: whether the film has a picture called so; `figures`: a figure. */
+export function wrongValue(param: SceneParam, value: unknown, pictures: (id: string) => boolean, figures: (id: string) => boolean = () => true): string | null {
   const { key } = param
   if (isKeyed(value)) {
-    if (param.kind !== 'number' && param.kind !== 'colour') return `${key} is a ${param.kind}: only a number or a colour changes as the scene goes on`
-    return wrongKeys(value) ? `${key}: ${wrongKeys(value)}` : value.map(each => wrongValue(param, each.value, pictures)).find(wrong => wrong !== null) ?? null
+    if (!CHANGES.includes(param.kind)) return `${key} is a ${param.kind}: only a number, a colour, a point or an area changes as the scene goes on`
+    return wrongKeys(value) ? `${key}: ${wrongKeys(value)}` : value.map(each => wrongValue(param, each.value, pictures, figures)).find(wrong => wrong !== null) ?? null
   }
   if (param.kind === 'number') return isNumber(value) && value >= param.min && value <= param.max ? null : `${key} is a number from ${param.min} to ${param.max}`
   if (param.kind === 'toggle') return typeof value === 'boolean' ? null : `${key} is true or false`
   if (param.kind === 'colour') return isColour(value) ? null : `${key} is a colour, #rrggbb`
+  if (param.kind === 'point' || param.kind === 'area') {
+    if (!isPlace(value, param.kind)) return `${key} is ${param.kind === 'point' ? 'a point, { x, y }' : 'an area, { x, y, width, height }, x and y its upper left corner'}: in shares of the picture, or with: a figure’s id in heights of their face, from its middle on`
+    if (value.with !== undefined) return figures(value.with) ? null : `${key}: there is no figure ${value.with} in the film`
+    return !isWithin(value) ? `${key} is in shares of the picture, 0 to 1 from its left and top: at most ${BESIDE} beside it` : null
+  }
   if (param.kind === 'choice') return param.choices.includes(String(value)) ? null : `${key} is one of ${param.choices.join(', ')}`
   if (param.kind === 'image') return typeof value === 'string' && pictures(value) ? null : `${key} is one of the film’s pictures, by its media id (add_media, as image, puts one in)`
   return typeof value === 'string' ? null : `${key} is a text`
 }
 
+const kindOf = (value: unknown) => (isPlace(value, 'point') ? 'point' : isPlace(value, 'area') ? 'area' : typeof value)
 /** What is wrong with `keys` as moments, whatever they are of. */
 function wrongKeys(keys: readonly unknown[]): string | null {
   if (keys.length === 0 || keys.length > MOST_KEYS) return `a list is of 1 to ${MOST_KEYS} moments, { at, value, ease }`
   let last = -Infinity
-  const kind = typeof (keys[0] as Partial<Key> | null)?.value
+  const kind = kindOf((keys[0] as Partial<Key> | null)?.value)
   for (const each of keys) {
     const { at, value, ease } = (each ?? {}) as Partial<Key>
-    if (!isNumber(at) || at < 0 || !(isNumber(value) || isColour(value))) return 'each moment is { at, value, ease }: at in seconds of the scene’s own time, from 0'
-    if (typeof value !== kind) return 'its values are all numbers or all colours, #rrggbb'
+    if (!isNumber(at) || at < 0 || !(isNumber(value) || isColour(value) || isPlace(value))) return 'each moment is { at, value, ease }: at in seconds of the scene’s own time, from 0'
+    if (kindOf(value) !== kind) return 'its values are all of one kind: numbers, colours as #rrggbb, points or areas'
     if (at < last + KEYS_APART) return 'its moments go in the order of at, no two at once'
     if (ease !== undefined && !EASES.includes(ease)) return `ease is one of ${EASES.join(', ')}: how it goes on from there to the next`
     last = at
@@ -86,6 +96,6 @@ export function wrongValues(values: unknown): string | null {
     const wrong = isKeyed(value) ? wrongKeys(value) : null
     if (wrong) return `values, ${key.slice(0, 40)}: ${wrong}`
   }
-  return all.length <= MOST && all.every(([key, value]) => isKey(key) && (isKeyed(value) || isNumber(value) || typeof value === 'boolean' || (typeof value === 'string' && value.length <= 500)))
-    ? null : `values must be up to ${MOST} names, each with a number, true or false, up to 500 letters, or a list of moments`
+  return all.length <= MOST && all.every(([key, value]) => isKey(key) && (isKeyed(value) || isPlace(value) || isNumber(value) || typeof value === 'boolean' || (typeof value === 'string' && value.length <= 500)))
+    ? null : `values must be up to ${MOST} names, each with a number, true or false, up to 500 letters, a place { x, y } in shares of the picture, or a list of moments`
 }
