@@ -40,6 +40,12 @@ test('a video is looked at where it is shown, and goes round as it does', () => 
   hold(keyOf(film, 'v', 1), [...one, ...other])
   assert.deepEqual([5, 10, 10.25, 10.5, 11.9, 13].map(into => pictureLightAt(film, 'v', into)![0]), [0, 0, 0.5, 1, 1, 0])
   assert.equal(pictureLightAt({ ...film, frame: { ...film.frame, width: 9 } }, 'v', 1), undefined)
+  // By times added up it is a hair before the part it is of, or after the last that was looked at.
+  assert.equal(pictureLightAt(film, 'v', 9.999999999999998)![0], 0)
+  const only = { ...film, media: { v: { ...film.media.v, hash: 'only-test', seconds: 40 } } }
+  hold(keyOf(only, 'v', 1), smoothed(Array(25).fill(other)))
+  assert.deepEqual([10 - 2e-15, 10, 20, 20 + 1e-12].map(into => pictureLightAt(only, 'v', into)?.[0]), [1, 1, 1, 1])
+  assert.equal(pictureLightAt(only, 'v', 9.9), undefined)
   // One flash is spread, and a part ends as the next one begins.
   const flash = (at: number) => smoothed(Array.from({ length: 25 }, (_, index) => (index === at ? other : one)))
   assert.ok(flash(12)[10 * LIT] < 0.5 && flash(12)[8 * LIT] > 0)
@@ -62,6 +68,8 @@ test('she is lit by a picture as much as is said, once it was looked at', () => 
   // She is lit again when it is known, and when it is said otherwise.
   assert.deepEqual(litApart(before, lightingOf(lit)).at(-1), { from: 0, to: 10, lit: true })
   assert.equal(litApart(lightingOf(lit), lightingOf(film({ lights: 0.5 }))).length, 2)
+  // Blended it hides nothing of what is under it: that is another light.
+  assert.equal(litApart(lightingOf(lit), lightingOf(film({ lights: 1, blend: 'screen' }))).length, 2)
   // Over another it comes in little by little, and does not go dark at the least of it.
   const over = (lights: number) => { const two = film({ lights }); return { ...two, segments: [{ ...two.segments[0], id: 'u', lights: 1 }, { ...two.segments[0], layer: 1, blend: 'screen' as const }] } }
   assert.ok(Math.abs(lightAt(over(0.01), 5)!.rim!.strength! - lightAt(lit, 5)!.rim!.strength!) < 1e-3)

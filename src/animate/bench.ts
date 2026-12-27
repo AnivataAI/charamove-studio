@@ -747,17 +747,45 @@ export class Bench {
     if (!going) {
       going = this.looking.then(async () => {
         if (this.state.store !== store) return
-        const light = await this.lightIn(film, id, part)
+        const light = await this.lightTwice(film, id, part)
         if (this.state.store !== store) return
         hold(key, light)
         this.unlit.delete(key)
         this.put({})
         for (const tell of this.moved) tell()
-      }).catch(() => { if (this.state.store === store) this.unlit.add(key) }).finally(() => this.lighting.delete(by))
+      }).catch(() => {
+        if (this.state.store !== store) return
+        this.unlit.add(key)
+        this.put({})
+      }).finally(() => this.lighting.delete(by))
       this.lighting.set(by, going)
       this.looking = going
     }
     return going
+  }
+
+  /** As `lightIn`, and once more where the video only took too long, or was put in again meanwhile. */
+  private async lightTwice(film: Film, id: string, part: number): Promise<PictureLight> {
+    const was = this.videos.get(id)
+    try {
+      return await this.lightIn(film, id, part)
+    } catch (error) {
+      if (this.videos.get(id) === was && !(error instanceof Error && error.message === 'stuck')) throw error
+      return this.lightIn(film, id, part)
+    }
+  }
+
+  /** Whether what `segment` is to light her by could not be looked at. */
+  unlitBy({ lights, media }: Segment): boolean {
+    const { film } = this
+    return !!film && !!lights && media !== undefined && [...this.unlit].some(key => key.startsWith(keyOf(film, media, 0).slice(0, -1)))
+  }
+
+  /** Looks once more at what could not be looked at. */
+  lightAgain(): void {
+    this.unlit.clear()
+    this.put({})
+    this.light()
   }
 
   /** The light of `part` of the picture or the video `id` of `film`, of what of it is seen in the frame; throws when it is not there. */
@@ -1346,7 +1374,7 @@ export class Bench {
       this.pause()
       await Promise.all([this.loaded(), this.loadMedia()])
       if (film.segments.some(segment => mediaOf(segment).some(id => this.state.missing.includes(id)))) throw new Error('media-lost')
-      await this.lit(film, { needed: true, signal: stopping.signal })
+      await this.lit(film, { needed: true, signal: stopping.signal }).catch((error: unknown) => { throw stopping.signal.aborted ? new Error('stopped') : error })
       const { her } = this.state
       if (film.figure && her?.package === film.figure.package) run = await her.make(film.stand.size * film.frame.height)
       else if (film.figure) throw new Error('figure-not-ready')

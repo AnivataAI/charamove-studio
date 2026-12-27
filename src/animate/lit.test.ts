@@ -35,20 +35,25 @@ test('what is looked at for one film is not taken for another’s, and what fail
   await first
   assert.equal(heldOf(keyOf(a, 'm1')), undefined)
   await turn()
-  going.shift()!(new Error('stuck'))
+  going.shift()!(new Error('media-lost'))
   await bench.lit(b)
   await turn()
   assert.equal(going.length, 0)
   // An export needs it, and says when it is not to be had.
   const needed = assert.rejects(bench.lit(b, { needed: true }), /media-lost/)
   await turn()
+  // One that only took too long is looked at once more.
+  going.shift()!(new Error('stuck'))
+  await turn()
   going.shift()!(new Error('stuck'))
   await needed
+  assert.equal(bench.unlitBy(b.segments[0]), true)
   const again = bench.lit(b, { needed: true })
   await turn()
   going.shift()!(light(0.25))
   await again
   assert.equal(heldOf(keyOf(b, 'm1'))![0], 0.25)
+  assert.equal(bench.unlitBy(b.segments[0]), false)
   // One that is stopped does not wait for it.
   const c = await lit(bench, 'c')
   const stop = new AbortController()
