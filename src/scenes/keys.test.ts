@@ -67,11 +67,14 @@ test('a film is of the newest for it alone, keeps it when it is opened again or 
   const put = (values: Segment['values']) => done(base, [{ do: 'scene', id: 'x1', scene: { name: 's', code: 'export const draw = () => {}' } }, { do: 'add', segment: { id: 'a', row: 'backdrop', kind: 'code', scene: 'x1', start: 0, duration: 4, values } }], 'hand')
   assert.deepEqual([put({ much: 1 }).version, put(values).version], [15, 19])
   assert.deepEqual(readFilm(structuredClone(put(values)))!.film.segments[0].values, values)
+  // One that asks for what is new with it is of that version by itself: an older studio could not run it.
+  const by = (code: string) => done(base, [{ do: 'scene', id: 'x1', scene: { name: 's', code } }], 'hand').version
+  assert.deepEqual(['export const draw = f => f.sum("a")', 'export const draw = ({ sum }) => sum("a")', 'export const draw = ({ time, sum }) => sum("a")', 'let a, sum = 0; const S = `float sum = 0.; sum += 1.;`', 'export const draw = () => { let sum = 0; for (const a of [1]) sum += a }'].map(by), [19, 19, 19, 15, 15])
   // Its time goes on in the second half: the same moments are the same there.
   const cut = done(put(values), [{ do: 'split', id: 'a', at: 1 }], 'hand').segments
   assert.deepEqual(cut.map(({ into = 0, values }) => [into, values]), [[0, values], [1, values]])
   assert.equal(done(put(values), [{ do: 'change', id: 'a', set: { values: { much: null } as never } }], 'hand').segments[0].values, undefined)
   const kept = { name: 's', code: 'export const draw = () => {}', group: 'behind' as const }
-  assert.deepEqual([written({ ...kept, values: { much: 1 } }).version, written({ ...kept, values }).version], [1, 2])
+  assert.deepEqual([written({ ...kept, values: { much: 1 } }).version, written({ ...kept, values }).version, written({ ...kept, code: 'export const draw = f => f.sum("a")' }).version], [1, 2, 2])
   assert.deepEqual(readKept(written({ ...kept, values })).values, values)
 })

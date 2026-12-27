@@ -45,7 +45,7 @@ test('what a file says is taken only as far as it is sound', () => {
   const read = (change: object) => readKept({ ...good, ...change })
   for (const wrong of [{ format: 'x' }, { name: 3 }, { code: '' }, { code: 'x'.repeat(1e6) }]) assert.throws(() => read(wrong), /scene-not-one/)
   for (const wrong of [null, [], 'x', 3]) assert.throws(() => readKept(wrong), /scene-not-one/)
-  assert.throws(() => read({ version: 2 }), /scene-newer/)
+  assert.throws(() => read({ version: 3 }), /scene-newer/)
   // A picture is one that is in the file; what cannot be set is left out.
   for (const picture of ['https://a.example/x.png', 'data:image/svg+xml;base64,AAAA', 'data:image/png;base64,AA" x', 7]) assert.equal(read({ picture }).picture, undefined)
   assert.equal(read({ picture: 'data:image/webp;base64,AAAA' }).picture, 'data:image/webp;base64,AAAA')

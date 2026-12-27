@@ -9,7 +9,7 @@ import type { SceneValues } from '../scenes/params.ts'
 import { isKeyed } from '../scenes/keys.js'
 import { LIGHTS } from '../looking.ts'
 import { wrongValues } from '../scenes/params.ts'
-import { usesOf } from '../scenes/uses.ts'
+import { sums, usesOf } from '../scenes/uses.ts'
 import { MOUTH_SHAPES } from './mouthShapes.ts'
 import { beatsIn } from './pulse.ts'
 import { wrongRecording } from './recording.ts'
@@ -53,7 +53,7 @@ const LENS_SINCE = 17
 const ONLY_SINCE = 18
 /** And that of what is set of a scene and changes as it goes on. */
 const KEYS_SINCE = 19
-export const sceneSince = ({ code }: Scene): number => (usesOf(code).includes('each') ? ONLY_SINCE : usesOf(code).length > 0 ? EFFECTS_SINCE : CODE_SINCE)
+export const sceneSince = ({ code }: Scene): number => (sums(code) ? KEYS_SINCE : usesOf(code).includes('each') ? ONLY_SINCE : usesOf(code).length > 0 ? EFFECTS_SINCE : CODE_SINCE)
 /** The version that knows what is on `row`. */
 export const versionFor = ({ row, kind, amount, curve, who, stand, enter, leave, layer, opacity, blend, mask, only, values, move, cut, lights, ...more }: { row: Row, only?: string, values?: SceneValues, cut?: string, lights?: number, move?: Move, roll?: number, turn?: number, depth?: number, hand?: number, beat?: number, kind?: string, amount?: number, curve?: Curve, who?: string, stand?: Film['stand'], enter?: Way, leave?: Way, layer?: number, opacity?: number, blend?: Blend, mask?: string }): number => (Object.values(values ?? {}).some(isKeyed) ? KEYS_SINCE : only ? ONLY_SINCE : isLens({ move, ...more }) || cut || lights || (row === 'her' && kind === 'open') ? LENS_SINCE : layer !== undefined || opacity !== undefined || blend || mask ? LAID_SINCE : kind === 'code' || row === 'front' ? CODE_SINCE : rises(kind) && amount! > 1 ? RISE_SINCE : enter || leave ? WAYS_SINCE : stand ? VISITS_SINCE : row === 'show' || who !== undefined ? CAST_SINCE : kind === 'recorded' ? RECORDED_SINCE : row === 'her' && kind === 'laugh' ? LAUGH_SINCE : curve ? CURVE_SINCE : kind === 'video' ? 4 : KNOWN_SINCE[row] ?? OLDEST)
 

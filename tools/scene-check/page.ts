@@ -401,8 +401,10 @@ export const light = f => ({ colour: f.params.tint, strength: f.params.much / 4 
     // Those that go at a speed go on from where they are: just before and after it leaps they are almost the same.
     for (const [id, key, much] of [['flow', 'speed', 4], ['grid', 'speed', 4], ['stars', 'drift', 6], ['rays', 'turn', 3], ['glints', 'rise', 3]] as const) {
       const ready = await opened((await readyScene(id)).code, { values: { [key]: [{ at: 0, value: 0, ease: 'hold' }, { at: 6, value: much }] } })
-      const { many } = apart(await printOf(ready, 6 - 1 / 600), await printOf(ready, 6 + 1 / 600))
-      await check(`${id} goes on where its speed leaps`, many < 320 * 180 * 4 * 0.25, { many })
+      // What has a grain of its own is a little another at each moment.
+      const [before, after] = [await printOf(ready, 6 - 1 / 600), await printOf(ready, 6 + 1 / 600)]
+      const many = before.reduce((many, value, index) => many + (Math.abs(value - after[index]) > 12 ? 1 : 0), 0)
+      await check(`${id} goes on where its speed leaps`, many < before.length * 0.02, { many })
       ready.close()
     }
   },
