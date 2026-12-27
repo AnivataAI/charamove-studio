@@ -93,7 +93,7 @@ With a gesture held, drag the point on the hand to correct where it goes. This n
 ### Export a figure
 
 - A **Charamove figure**: one `.chara` file, to keep or send, or a folder for apps and engines that use Charamove Player. An edited figure does not carry the original it was made from: to go on editing it on another computer, open the original there first.
-- A **game engine bundle**, as a folder or ZIP, with PNG sequences if wanted. The player's Godot extension (`player/engines/godot`) draws the figure live from it.
+- A **game engine bundle**, as a folder or ZIP, with PNG sequences if wanted. The player's Godot extension (`player/engines/godot`) draws the figure live from it. There, 3D arms are raised flat, without turning in depth as they do in the app. A piece worn on a hand fades out with the arm as it is raised, and hand positions you adjusted do not apply. Light and tears are not drawn. Other engines can use the PNG sequences.
 - A **picture**: one transparent PNG in the pose and light on screen.
 
 ## Animation
