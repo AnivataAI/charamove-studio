@@ -122,4 +122,8 @@ test('a light for one figure alone is on that one', () => {
   lights.put(both.segments[1], both.scenes!.b, blue)
   const [first, second] = [filmOf(both, undefined), filmOf(both, 'c2')]
   assert.deepEqual([lightAt(first, 5)!.angle, lightAt(second, 5)!.angle, lightingOf(first).size, lightingOf(second).size], [0, 180, 1, 2])
+  // What goes over a cut is for everyone.
+  const over = { ...both, scenes: { ...both.scenes, b: { name: 'b', code: "export const uses = ['before', 'after']" } } } as Film
+  lights.put(over.segments[1], over.scenes!.b, blue)
+  assert.equal(lightAt(filmOf(over, undefined), 5)!.angle, 180)
 })

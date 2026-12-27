@@ -13,7 +13,7 @@ import { carried } from './entrances.ts'
 import { comes, filmOf, idOf, inOrder, seenOf, standing, wholeFilm, whoOf } from './cast.ts'
 import { endOf, isByFigures } from './document.ts'
 import { around } from './lens.ts'
-import { alsoAt, behindAt, frontAt, maskFor, onlyOf, onSide, sidesFor, worksOn, type Of } from './sides.ts'
+import { alsoAt, behindAt, frontAt, isOnThem, maskFor, onlyOf, onSide, sidesFor, worksOn, type Of } from './sides.ts'
 import { drawLettering, type Pass } from './lettering.ts'
 
 /** How long a backdrop takes to come over the one before, seconds, when they meet and it does not say. */
@@ -97,11 +97,12 @@ function lay(context: Context, film: Film, segment: Segment, time: number, backd
   const [mask, only] = [maskFor(film, segment), onlyOf(film, segment)]
   const byFigures = isByFigures(mask)
   const nearer = only !== undefined && anyNearer(film, only)
+  const onThem = isOnThem(film, segment)
   // One whose picture is not there is seen whole.
   const picture = mask === undefined || byFigures ? null : backdrops?.mask?.(mask) ?? null
   context.globalAlpha = (all ? 1 : shareOf(segment, time)) * opacity
   context.globalCompositeOperation = blend ? AS[blend] : 'source-over'
-  if (!byFigures && !picture && !nearer) {
+  if (!byFigures && !picture && !nearer && !onThem) {
     fill(context, still, (...at) => still.draw(context, ...at))
   } else {
     const page = pageFor('layer', context.canvas)
@@ -118,9 +119,10 @@ function lay(context: Context, film: Film, segment: Segment, time: number, backd
     if (picture) {
       page.globalCompositeOperation = 'destination-in'
       fill(page, picture, (...at) => page.drawImage(picture, ...at))
-    } else if (byFigures) by(mask === 'around' ? 'destination-out' : 'destination-in', only === undefined ? undefined : { of: only, take: 'one' })
+    }
+    if (byFigures || onThem) by(mask === 'around' ? 'destination-out' : 'destination-in', only === undefined ? undefined : { of: only, take: 'one' })
     // On that one alone it is where the nearer ones leave them free already.
-    if (nearer && mask !== 'figures') by('destination-out', { of: only, take: 'nearer' })
+    if (nearer && mask !== 'figures' && !onThem) by('destination-out', { of: only, take: 'nearer' })
     context.setTransform(1, 0, 0, 1, 0, 0)
     context.drawImage(page.canvas, 0, 0)
     context.setTransform(seen)

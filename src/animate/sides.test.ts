@@ -7,7 +7,7 @@ import { usesOf } from '../scenes/uses.ts'
 import { done } from './commands.ts'
 import { newFilm, readFilm } from './document.ts'
 import { sceneIn } from './sceneSteps.ts'
-import { alsoAt, cutNear, cutOf, cutUnder, frontAt, maskFor, onlyOf, seenAt, sidesOf } from './sides.ts'
+import { alsoAt, cutNear, cutOf, cutUnder, frontAt, isOnThem, maskFor, onlyOf, seenAt, sidesOf } from './sides.ts'
 
 const plain = { ...newFilm('f', ''), seconds: 20 } as Film
 const code = (uses: string) => `export const uses = ${uses}\nexport function draw() {}`
@@ -53,6 +53,11 @@ test('one for one figure goes with them, is on them where it has only the pictur
   assert.throws(() => put(two, '', 'c4'), /only must be one of the film’s figures: c1, c2, c3/)
   const { id, film } = put(two, '', 'c2')
   assert.equal(readFilm(structuredClone(film))!.film.segments.find(each => each.id === id)!.only, 'c2')
+  // One set for all of them lies where one that says nothing does, and what is seen on one is told from what is seen on all.
+  const looks = put(two, "['picture']")
+  const segment = looks.film.segments.find(each => each.id === looks.id)!
+  assert.equal(onlyOf(looks.film, { ...segment, only: 'all' }), undefined)
+  assert.deepEqual([undefined, 'm1', 'around'].map(mask => isOnThem(looks.film, { ...segment, only: 'c2', mask })), [true, true, false])
   const only = (film: Film) => film.segments.find(each => each.id === id)?.only
   assert.equal(only(done(film, [{ do: 'change', id, set: { only: 'all' } }], 'hand')), undefined)
   assert.equal(only(done(film, [{ do: 'change', id, set: { row: 'backdrop' } }], 'hand')), undefined)

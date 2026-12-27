@@ -313,7 +313,11 @@ const parts: Record<string, () => Promise<void>> = {
     const figure = { key: 'k', package: 'p', name: 'n' }
     const film = (code: string, more: Partial<Segment>) => ({ ...base, seconds: 10, figure, others: [{ id: 'c2', figure, stand: { x: 0.6, y: 1, size: 0.75 }, seed: 1 }], frame: { ...base.frame, width: 1920, height: 1080 }, stand: { x: 0.4, y: 1, size: 0.75 }, media: {}, scenes: { x1: { name: 'x', code } }, segments: [{ id: 'a', row: 'backdrop', kind: 'picture', media: 'under', start: 0, duration: 10 }, { id: 'b', row: 'front', kind: 'code', scene: 'x1', start: 0, duration: 10, ...more }] }) as unknown as Film
     const still = { width: 64, height: 36, draw: (context: OffscreenCanvasRenderingContext2D, x: number, y: number, width: number, height: number) => context.drawImage(over, x, y, width, height) }
-    const backdrops = new Backdrops(new Map([['under', ground]]), new Map(), () => {}, { still: () => still, says: () => false } as never)
+    const right = new OffscreenCanvas(100, 100)
+    const lit = right.getContext('2d')!
+    lit.fillStyle = '#ffffff'
+    lit.fillRect(40, 0, 60, 100)
+    const backdrops = new Backdrops(new Map([['under', ground], ['right', await createImageBitmap(right)]]), new Map(), () => {}, { still: () => still, says: () => false } as never)
     const read = (context: OffscreenCanvasRenderingContext2D | null) => (x: number) => [...context!.getImageData(Math.round(x * 640), 300, 1, 1).data]
     const near = (one: number[], other: number[]) => one.length === other.length && one.every((value, at) => Math.abs(value - other[at]) <= 2)
     // Beside them, on the first alone, where both are, and on the second alone.
@@ -327,6 +331,7 @@ const parts: Record<string, () => Promise<void>> = {
       ['the one before', 'draw', { only: 'c2' }, [white, white, white, white]],
       ['the one at the back, a look', "export const uses = ['picture']", { only: 'c1' }, [none, white, half(white, both), blue]],
       ['the one before, a look', "export const uses = ['picture']", { only: 'c2' }, [none, red, half(white, both), half(white, blue)]],
+      ['the one at the back, a look masked by a picture', "export const uses = ['picture']", { only: 'c1', mask: 'right' }, [none, red, half(white, both), blue]],
       ['everywhere but on the one at the back', 'draw', { only: 'c1', mask: 'around' }, [white, red, half(half(white, both), both), half(white, blue)]],
       ['over a cut', "export const uses = ['before', 'after']", { only: 'c1' }, [white, white, white, white]],
     ] as [string, string, Partial<Segment>, number[][]][]) {

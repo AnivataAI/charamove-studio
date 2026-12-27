@@ -23,12 +23,14 @@ export type Side = 'before' | 'after'
 export const joins = (film: Pick<Film, 'scenes'>, segment: Segment) => worksOn(film, segment).some(use => use === 'before' || use === 'after')
 const [ANEW, ABOUT, JOINS, LOOKS] = [0, 1, 2, 3]
 /** The id of the one figure `segment` is for alone; what goes over a cut is of the whole picture. */
-export const onlyOf = (film: Pick<Film, 'scenes'>, segment: Segment): string | undefined => (segment.row === 'front' && !joins(film, segment) ? segment.only : undefined)
-/** By what `segment` is masked. One that is for one figure and has the picture alone to go by is seen on that figure: it cannot tell them from the rest. */
-export function maskFor(film: Pick<Film, 'scenes'>, segment: Segment): string | undefined {
+export const onlyOf = (film: Pick<Film, 'scenes'>, segment: Segment): string | undefined => (segment.row === 'front' && segment.only !== 'all' && !joins(film, segment) ? segment.only : undefined)
+/** Whether `segment` is seen on the one figure it is for: with the picture alone to go by it cannot tell them from the rest. */
+export function isOnThem(film: Pick<Film, 'scenes'>, segment: Segment): boolean {
   const uses = worksOn(film, segment)
-  return segment.mask ?? (onlyOf(film, segment) !== undefined && uses.length > 0 && uses.every(use => use === 'picture') ? 'figures' : undefined)
+  return onlyOf(film, segment) !== undefined && segment.mask !== 'around' && uses.length > 0 && uses.every(use => use === 'picture')
 }
+/** By what `segment` is masked; by a picture, it may be seen on one figure alone besides. */
+export const maskFor = (film: Pick<Film, 'scenes'>, segment: Segment): string | undefined => segment.mask ?? (isOnThem(film, segment) ? 'figures' : undefined)
 /** What puts the picture together anew from what stands behind them and them, what is about them, what goes over a cut, and the others. */
 function rankOf(film: Pick<Film, 'scenes'>, segment: Segment): number {
   const uses = worksOn(film, segment)

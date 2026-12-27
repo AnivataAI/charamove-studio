@@ -458,10 +458,11 @@ class Scene {
   }
 
   program(gl, source) {
+    const takes = name => this.uses.includes(name) && ON_F.includes(name)
     if (typeof source !== 'string') throw new Error('f.shade takes a fragment shader’s text')
     if (/^\s*#version/.test(source)) throw new Error('f.shade puts #version, precision, uv, at and the usual uniforms in by itself: leave out #version')
     // The usual ones may be written out all the same.
-    const text = source.replace(/^[ \t]*precision\s+\w+\s+\w+\s*;/gm, '').replace(/^[ \t]*(?:in|varying)\s+vec2\s+(?:uv|at)\s*;/gm, '').replace(/^[ \t]*uniform\s+(?:float|vec2)\s+(\w+)\s*;/gm, (whole, name) => (USUAL.has(name) ? '' : whole)).replace(/^[ \t]*uniform\s+sampler2D\s+(\w+)\s*;/gm, (whole, name) => (this.uses.includes(name) ? '' : whole))
+    const text = source.replace(/^[ \t]*precision\s+\w+\s+\w+\s*;/gm, '').replace(/^[ \t]*(?:in|varying)\s+vec2\s+(?:uv|at)\s*;/gm, '').replace(/^[ \t]*uniform\s+(?:float|vec2)\s+(\w+)\s*;/gm, (whole, name) => (USUAL.has(name) ? '' : whole)).replace(/^[ \t]*uniform\s+sampler2D\s+(\w+)\s*;/gm, (whole, name) => (takes(name) ? '' : whole))
     const out = /\bout\s+vec4\s+(\w+)\s*;/.exec(text)?.[1]
     if (!/\bvoid\s+main\s*\(/.test(text)) throw new Error('the shader needs void main() { … }, which sets colour, a vec4')
     // Colour and how much of it there is are given apart, as they are thought of.

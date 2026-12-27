@@ -188,6 +188,17 @@ test('what an AI takes back leaves nothing of one who is not there', () => {
   taken.perform([{ do: 'leave', who: 'c2' }], { by: hand, label: 'leave' })
   assert.throws(() => taken.undoOwn(by), /conflict/)
   assert.deepEqual([taken.film.segments.length, taken.film.others], [0, undefined])
+  // Nor one that is for them alone.
+  const look = { do: 'scene' as const, id: 'x1', scene: { name: 'l', code: "export const uses = ['picture']\nexport const draw = f => {}" } }
+  const put = add({ row: 'front', kind: 'code', scene: 'x1', start: 0, duration: 1, only: 'c2' })
+  const freed = new FilmStore(made([look, put], two()))
+  freed.perform([{ do: 'change', id: freed.film.segments[0].id, set: { only: 'all' } }], { by, label: 'all' })
+  freed.perform([{ do: 'leave', who: 'c2' }], { by: hand, label: 'leave' })
+  assert.throws(() => freed.undoOwn(by), /conflict/)
+  const came = new FilmStore(alone())
+  came.perform([join('b')], { by, label: 'join' })
+  came.perform([look, put], { by: hand, label: 'look' })
+  assert.throws(() => came.undoOwn(by), /conflict/)
   // Nor gives what one was given to another who takes that place again.
   const first = new FilmStore(two())
   first.perform([{ do: 'leave' }], { by, label: 'leave' })

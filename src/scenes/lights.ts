@@ -5,7 +5,7 @@ import type { FigureLight, ResolvedFigureLight } from '@myriad-you/figure-player
 import type { Film, Segment } from '../animate/document.ts'
 import { endOf } from '../animate/document.ts'
 import { idOf, ofWhom } from '../animate/cast.ts'
-import { behindAt } from '../animate/sides.ts'
+import { behindAt, onlyOf } from '../animate/sides.ts'
 import { heldOf, keyOf, looks, partsOf, pictureLightAt } from './litBy.ts'
 import { Told, toldAt } from './told.ts'
 
@@ -55,7 +55,7 @@ function over(under: number[] | null, above: number[] | null, much: number): num
 const PLAIN = 0.5
 
 /** Whether `segment` is for whom `film` is of: one before them may be for another figure alone. */
-const isFor = (film: object, { only }: Segment) => only === undefined || only === idOf(ofWhom(film as Film))
+const isFor = (film: Pick<Film, 'scenes'>, segment: Segment) => { const only = onlyOf(film, segment); return only === undefined || only === idOf(ofWhom(film as Film)) }
 
 /** How the scenes of `film` light her at `time`; null where none does. */
 export function lightAt(film: Pick<Film, 'frame' | 'media' | 'scenes' | 'segments'>, time: number): FigureLight | null {

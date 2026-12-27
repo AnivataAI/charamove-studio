@@ -40,7 +40,7 @@ import { LayerSettings, OnlyFor } from './LayerPanel'
 import { SceneCode, SceneSettings } from './ScenePanel'
 import { Seconds } from './Seconds'
 import { fitted } from './room'
-import { drawsNothing, onlySteers } from '../scenes/uses'
+import { drawsNothing, givesLight } from '../scenes/uses'
 import { around } from './shots'
 
 export const PART_ICONS: Record<Part, IconName> = { performance: 'performance', head: 'head', body: 'body', face: 'face', gaze: 'gaze', gesture: 'hand', light: 'light' }
@@ -318,7 +318,7 @@ function Chosen({ bench, state, film, segment, act, onChoose, onError }: { bench
     far = row === 'caption' ? <CaptionText segment={segment} onSee={() => { if (!state.playing && (bench.time < segment.start || bench.time >= endOf(segment))) bench.seek(Math.min(film.seconds, seenAt(segment))) }} onChange={set} /> : segment.kind === 'code' ? <SceneSettings bench={bench} film={film} segment={segment} act={act} onError={onError} /> : row === 'sound' && <Slider name={words.gain} value={percent(segment.gain ?? 1)} min={0} max={200} onChange={value => set({ gain: value / 100 }, 'gain')} />
     const code = kind === 'code' ? film.scenes?.[segment.scene!]?.code ?? '' : ''
     // One that only lights is for someone, too.
-    const layered = isLaid(row) && (!drawsNothing(code) ? <LayerSettings bench={bench} film={film} segment={segment} onChange={set} onError={onError} /> : !onlySteers(code) && <OnlyFor film={film} segment={segment} onChange={set} />)
+    const layered = isLaid(row) && (!drawsNothing(code) ? <LayerSettings bench={bench} film={film} segment={segment} onChange={set} onError={onError} /> : givesLight(code) && <OnlyFor film={film} segment={segment} onChange={set} />)
     const long = kind === 'video' ? film.media[segment.media!].seconds! : 0
     body = (
       <>
