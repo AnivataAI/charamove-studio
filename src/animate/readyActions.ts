@@ -95,7 +95,7 @@ export function seenAs(film: Film, action: Film): Film {
 
 /** `ready` as an action of its own, of the same figure as `film` and seen as she is there. */
 export const likeThat = (film: Film, { clip, loop, seconds, segments }: ReadyAction): Film =>
-  done(seenAs(film, { ...film, seconds, segments: [], mouthShift: undefined, action: { clip, loop } }), segments.map(segment => ({ do: 'add', segment })), 'auto')
+  done(seenAs(film, { ...film, seconds, segments: [], mouthShift: undefined, mouthSize: undefined, action: { clip, loop } }), segments.map(segment => ({ do: 'add', segment })), 'auto')
 
 /** How wide an action's pictures can be, pixels. */
 export const WIDTHS = [256, 512, 768, 1024] as const

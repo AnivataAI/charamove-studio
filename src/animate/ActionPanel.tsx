@@ -11,7 +11,7 @@ import { Field, Segments, Slider } from '../controls'
 import { Icon } from '../Icon'
 import { Sheet } from '../Sheet'
 import { kindName, words } from './copy'
-import { BREATH, inBreaths, isClip, LONGEST_ACTION } from './document'
+import { BREATH, inBreaths, isClip, LONGEST_ACTION, MOUTH_SIZES } from './document'
 import { framesOf } from './exportFrames'
 import { MoveIcon } from './MoveIcon'
 import { frameOf, GROUPS, READY_ACTIONS, readyAction, WIDTHS } from './readyActions'
@@ -120,14 +120,21 @@ export const widthsFor = (width: number) => [...new Set([...WIDTHS, width])].sor
 /** How many breaths a loop is offered as. */
 const BREATHS = [1, 2, 3, 4]
 
-/** All her mouth does, earlier or later. */
-export function MouthShift({ film, onChange }: { film: Film, onChange: (seconds: number) => void }) {
+/** All her mouth does: how far it opens, and earlier or later. */
+export function MouthSettings({ film, set }: { film: Film, set: (change: Pick<Partial<Film>, 'mouthShift' | 'mouthSize'>, name: string) => void }) {
   return (
-    <Field name={words.mouthShift} icon="mouth" aside={words.mouthShiftHow}>
+    <>
+    <Field name={words.mouthSize} icon="mouth">
       <div className="slider bare">
-        <Slider name={words.mouthShift} value={Math.round((film.mouthShift ?? 0) * 1000)} min={-120} max={120} middle onChange={value => onChange(value / 1000)} />
+        <Slider name={words.mouthSize} value={Math.round((film.mouthSize ?? 1) * 100)} min={MOUTH_SIZES[0] * 100} max={MOUTH_SIZES[1] * 100} middle onChange={value => set({ mouthSize: value / 100 }, 'mouth size')} />
       </div>
     </Field>
+    <Field name={words.mouthShift} icon="mouth" aside={words.mouthShiftHow}>
+      <div className="slider bare">
+        <Slider name={words.mouthShift} value={Math.round((film.mouthShift ?? 0) * 1000)} min={-120} max={120} middle onChange={value => set({ mouthShift: value / 1000 }, 'mouth')} />
+      </div>
+    </Field>
+    </>
   )
 }
 
@@ -163,7 +170,7 @@ export function ActionSettings({ bench, film, act }: { bench: Bench, film: Film,
         {lines.writes !== 'cues' && rates}
         {sizes}
         {stands}
-        <MouthShift film={film} onChange={mouthShift => set({ mouthShift }, 'mouth')} />
+        <MouthSettings film={film} set={set} />
       </>
     )
   }

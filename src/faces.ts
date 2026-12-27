@@ -1,5 +1,5 @@
-// What each face sets a figure to. They are the player's clips, as the sequence frames are recorded with, and a laugh,
-// which has none there. A figure made of a LivLiv character (./livliv) frowns and droops all it can: it has not the
+// What each face sets a figure to. They are the player's clips, as the sequence frames are recorded with, and a laugh
+// and a beam, which have none there. A figure made of a LivLiv character (./livliv) frowns and droops all it can: it has not the
 // faces that were drawn for it, and as little as the clips ask would hardly be seen on it.
 
 import type { Anime25DDriver } from '@myriad-you/figure-player'
@@ -21,11 +21,15 @@ const laughOf = (eyes: boolean, mouth: boolean): FaceValues => ({
   accentBlush: 0.3,
 })
 
+/** Her eyes shut in arcs over shut lips. */
+const beamOf = (eyes: boolean): FaceValues => ({ ...(eyes ? { eyeSqueeze: 1 } : { lidL: 0, lidR: 0, eyeSmile: 1 }), lipCurve: 0.9 })
+
 /** Those of a figure of which nothing is known. */
 export const USUAL: Faces = {
   ...Object.fromEntries(FIGURE_FRAME_CLIPS.map(({ name, set }) => [name, set as FaceValues])),
   shut: { lidL: 0, lidR: 0 },
   laugh: laughOf(false, false),
+  beam: beamOf(false),
 }
 
 const STRONG: Faces = {
@@ -46,7 +50,7 @@ export function facesOf(playback: object): Faces {
     const has = (role: string) => layers?.some(layer => layer.role === role) ?? false
     const made = isOfLivLiv(playback)
     // Of any other figure the drawings by these names are eyes screwed up (> <) and a mad grin.
-    faces = made ? { ...USUAL, laugh: laughOf(has('eye-squeeze'), has('mouth-maniac')), ...STRONG } : USUAL
+    faces = made ? { ...USUAL, laugh: laughOf(has('eye-squeeze'), has('mouth-maniac')), beam: beamOf(has('eye-squeeze')), ...STRONG } : USUAL
     known.set(playback, faces)
   }
   return faces

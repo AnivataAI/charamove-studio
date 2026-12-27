@@ -70,6 +70,8 @@ interface Props {
 const GRAB_ALPHA = 32
 /** How far (CSS pixels) the pointer must go before a press becomes a drag. */
 const DRAG_START = 3
+/** Where a drag with the left button moves what is looked at: on her, about her, and between her bones; not where it draws or moves something. */
+const PULLED = '.stage, .figure-area, .figure-canvas, .joints:not(.turn-box)'
 /** How many frames are drawn before `onShown`: by then the figure has settled where it stands. */
 const SETTLED = 20
 /** How long (ms) apart the package before is drawn while the next is made ready: drawn at every frame, the next takes about twice as long. */
@@ -91,7 +93,7 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, reaching, light
   const waiting = on !== manifest
   /** How large she is when all of her is in sight. */
   const whole = useRef<{ width: number, height: number } | null>(null)
-  const { view, look } = useView(areaRef, stands === true, () => whole.current)
+  const { view, look } = useView(areaRef, stands === true, () => whole.current, event => event.target instanceof Element && event.target.matches(PULLED) && !additionAt(event.clientX, event.clientY))
   const zoom = useRef(1)
   /** How near she is drawn finely for. */
   const fine = useRef(1)

@@ -134,7 +134,7 @@
               "properties": {
                 "as_the_user": { "type": "boolean", "description": "As the user holds her now; what else is given goes over that." },
                 "head": { "enum": ["straight", "turn-left", "turn-right", "pitch-up", "pitch-down", "tilt-left", "tilt-right", "up-left", "up-right", "down-left", "down-right"] },
-                "face": { "enum": ["rest", "smile", "laugh", "angry", "sad", "surprised", "blush", "shut", "half-shut"] },
+                "face": { "enum": ["rest", "smile", "beam", "laugh", "angry", "sad", "surprised", "blush", "shut", "half-shut"] },
                 "gesture": { "enum": ["rest", "wave", "point", "chest", "chin"], "description": "Only those drawn for her; get_figure says which." },
                 "hand": { "enum": ["L", "R", "both"], "description": "Which hand the gesture is made with." },
                 "yaw": { "type": "number", "minimum": -1, "maximum": 1, "description": "Instead of head, how far it is turned: -1 all the way left, 1 right." },
@@ -180,7 +180,7 @@
           "properties": {
             "as_the_user": { "type": "boolean", "description": "As the user holds her now; what else is given goes over that." },
             "head": { "enum": ["straight", "turn-left", "turn-right", "pitch-up", "pitch-down", "tilt-left", "tilt-right", "up-left", "up-right", "down-left", "down-right"] },
-            "face": { "enum": ["rest", "smile", "laugh", "angry", "sad", "surprised", "blush", "shut", "half-shut"] },
+            "face": { "enum": ["rest", "smile", "beam", "laugh", "angry", "sad", "surprised", "blush", "shut", "half-shut"] },
             "gesture": { "enum": ["rest", "wave", "point", "chest", "chin"], "description": "Only those drawn for her; get_figure says which." },
             "hand": { "enum": ["L", "R", "both"], "description": "Which hand the gesture is made with." },
             "yaw": { "type": "number", "minimum": -1, "maximum": 1, "description": "Instead of head, how far it is turned: -1 all the way left, 1 right." },
@@ -347,7 +347,7 @@
     {
       "name": "edit_timeline",
       "title": "Change the timeline",
-      "description": "Does a batch of steps as one change: all of them, or none when one is wrong (the error names it). Steps: add (a segment), change (some of a segment's fields), remove, split (at a time), beats (puts the music's beats right by fix, when the user hears that they are wrong; id: which music, when there are several), film (name, seconds, frame, stand, mouthShift, action, captions; the background is in frame), cast (stand, and step: who stands before whom), leave (a figure goes out of the film with all it does; the figure itself stays). A film can have up to 6 figures: get_project lists them in cast, as c1 (the first), c2 and so on; open_project puts one in beside the others. Each segment on the rows her, mouth and show, each shot, and a voice of their own, is of one of them: who; without it, of c1. The row show is when one is seen: kind on; enter and leave say how they come on screen and go off it, fadeIn and fadeOut how long that takes; one without any is seen all along: change the id show-c1 (show-c2 and so on) to give them a way in or out. What is drawn on the rows backdrop and front lies in layers, several at once: layer, opacity, blend, mask; change them, or row, to have one lie elsewhere. With stand they stand elsewhere for that time; a shot of them stays aimed at where they stand as it begins. What you add or change is locked, so a new draft leaves it; locked: false does not give it back to the draft, removing it does. In dialogue a line (get_project: lines) can be removed, with all in it, or its text changed: then fit_mouth from its start to its end. What she does in it is given at the timeline's times.",
+      "description": "Does a batch of steps as one change: all of them, or none when one is wrong (the error names it). Steps: add (a segment), change (some of a segment's fields), remove, split (at a time), beats (puts the music's beats right by fix, when the user hears that they are wrong; id: which music, when there are several), film (name, seconds, frame, stand, mouthShift, mouthSize, action, captions; the background is in frame), cast (stand, and step: who stands before whom), leave (a figure goes out of the film with all it does; the figure itself stays). A film can have up to 6 figures: get_project lists them in cast, as c1 (the first), c2 and so on; open_project puts one in beside the others. Each segment on the rows her, mouth and show, each shot, and a voice of their own, is of one of them: who; without it, of c1. The row show is when one is seen: kind on; enter and leave say how they come on screen and go off it, fadeIn and fadeOut how long that takes; one without any is seen all along: change the id show-c1 (show-c2 and so on) to give them a way in or out. What is drawn on the rows backdrop and front lies in layers, several at once: layer, opacity, blend, mask; change them, or row, to have one lie elsewhere. With stand they stand elsewhere for that time; a shot of them stays aimed at where they stand as it begins. What you add or change is locked, so a new draft leaves it; locked: false does not give it back to the draft, removing it does. In dialogue a line (get_project: lines) can be removed, with all in it, or its text changed: then fit_mouth from its start to its end. What she does in it is given at the timeline's times.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -435,7 +435,7 @@
                 },
                 "set": {
                   "type": "object",
-                  "description": "change: the fields of the segment to set, as in segment. film: name, seconds (its length), frame, stand (where she stands), mouthShift, captions (how they all look), lettering (the captions as moving type), action (of an action only).",
+                  "description": "change: the fields of the segment to set, as in segment. film: name, seconds (its length), frame, stand (where she stands), mouthShift, mouthSize, captions (how they all look), lettering (the captions as moving type), action (of an action only).",
                   "properties": {
                     "who": { "type": "string", "description": "Another figure does it from now on; c1: the first." },
                     "step": { "enum": ["forward", "back"], "description": "cast: one step before the others, or behind them." },
@@ -517,7 +517,7 @@
                       },
                       "additionalProperties": false
                     },
-                    "mouthShift": { "type": "number", "minimum": -0.12, "maximum": 0.12, "description": "All of the mouth earlier or later, seconds." },
+                    "mouthShift": { "type": "number", "minimum": -0.12, "maximum": 0.12, "description": "All of the mouth earlier or later, seconds." }, "mouthSize": { "type": "number", "minimum": 0.5, "maximum": 1.5, "description": "How far the mouth opens in all that is said or sung, of how far it does as one speaks: 1 as usual, 1.5 for loud singing or shouting." },
                     "captions": {
                       "type": "object",
                       "description": "How all captions look. What is left out stays as it is.",

@@ -1,8 +1,9 @@
-// Looking nearer at the figure: pinched or scrolled with ⌘ (Ctrl) she is nearer about the pointer, scrolled she is moved.
+// Looking nearer at the figure: pinched or scrolled with ⌘ (Ctrl) she is nearer about the pointer, scrolled or pulled she is moved.
 
 import type { RefObject } from 'react'
 import type { View } from './zoom'
 import { useEffect, useRef, useState } from 'react'
+import { pulls } from './pulled'
 import { WHOLE, within, ZOOM_STEP, zoomedAt } from './zoom'
 
 /** What the web view of a Mac tells a pinch by. */
@@ -10,11 +11,11 @@ export interface Pinch extends UIEvent { scale: number, clientX: number, clientY
 
 export type Nearer = 'closer' | 'farther' | 'whole'
 
-/** `area`: her place, moved with her. `whole`: her size when all of her is in sight. */
-export function useView(area: RefObject<HTMLElement | null>, stands: boolean, whole: () => { width: number, height: number } | null) {
+/** `area`: her place, moved with her. `whole`: her size when all of her is in sight. `pulled`: whether a press with the left button pulls her along, and nothing else. */
+export function useView(area: RefObject<HTMLElement | null>, stands: boolean, whole: () => { width: number, height: number } | null, pulled: (event: PointerEvent) => boolean) {
   const [view, setView] = useState(WHOLE)
-  const latest = useRef({ view, stands, whole })
-  latest.current = { view, stands, whole }
+  const latest = useRef({ view, stands, whole, pulled })
+  latest.current = { view, stands, whole, pulled }
 
   const put = useRef((next: (view: View) => View) => {
     const size = latest.current.whole()
@@ -61,12 +62,18 @@ export function useView(area: RefObject<HTMLElement | null>, stands: boolean, wh
     const pinches = ['gesturestart', 'gesturechange', 'gestureend']
     stage.addEventListener('wheel', wheel, { passive: false })
     for (const type of pinches) stage.addEventListener(type, pinch, { passive: false })
+    const noMore = pulls(stage, {
+      left: event => !floats(event) && latest.current.pulled(event),
+      can: () => latest.current.view.zoom > 1,
+      by: (x, y) => put(view => ({ ...view, x: view.x + x, y: view.y + y })),
+    })
     // Her place is another size: she may be moved too far for it.
     const resized = new ResizeObserver(() => put(view => view))
     resized.observe(area.current!)
     return () => {
       stage.removeEventListener('wheel', wheel)
       for (const type of pinches) stage.removeEventListener(type, pinch)
+      noMore()
       resized.disconnect()
     }
   }, [])

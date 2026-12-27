@@ -9,9 +9,9 @@ export type Mouth = (typeof MOUTH_SHAPES)[number]
 /** A pause shorter than this (s) does not bring the mouth to rest. */
 export const PAUSE = 0.3
 
-type Set = Pick<Anime25DDriver, 'jaw' | 'mouthWide' | 'mouthRound' | 'mouthNarrow' | 'mouthSeal'>
+type Set = Pick<Anime25DDriver, 'jaw' | 'mouthWide' | 'mouthRound' | 'mouthNarrow' | 'mouthSeal' | 'mouthScale'>
 
-export const SHUT: Readonly<Set> = { jaw: 0, mouthWide: 0, mouthRound: 0, mouthNarrow: 0, mouthSeal: 0 }
+export const SHUT: Readonly<Set> = { jaw: 0, mouthWide: 0, mouthRound: 0, mouthNarrow: 0, mouthSeal: 0, mouthScale: 1 }
 
 /** Each shape at its fullest: the vowels as the player's clips have them. */
 const FULL: Record<Mouth, Partial<Set>> = {
@@ -24,8 +24,8 @@ const FULL: Record<Mouth, Partial<Set>> = {
   narrow: { jaw: 0.2, mouthNarrow: 0.6 },
 }
 
-/** What the mouth is set to for `shape`, opened `amount` (0 to 1). Lips that are shut are shut whatever the amount. */
+/** What the mouth is set to for `shape`, opened `amount`: 1 is as wide as one speaks, and past it the mouth is larger, its shape as it was. Lips that are shut are shut whatever the amount. */
 export function mouthOf(shape: Mouth, amount: number): Set {
   const by = shape === 'closed' ? 1 : amount
-  return { ...SHUT, ...Object.fromEntries(Object.entries(FULL[shape]).map(([name, value]) => [name, value * by])) }
+  return { ...SHUT, ...Object.fromEntries(Object.entries(FULL[shape]).map(([name, value]) => [name, Math.min(1, value * (name === 'jaw' ? by : Math.min(1, by)))])), mouthScale: Math.max(1, by) }
 }

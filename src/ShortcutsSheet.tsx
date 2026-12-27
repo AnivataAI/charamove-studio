@@ -12,7 +12,7 @@ type Line = [string, Exclude<Command, 'nudge'>, Exclude<Command, 'nudge'>?] | [s
 const left = (): [string, Line[]][] => [
   [copy.keysFile, [[copy.openTip, 'open'], [copy.save, 'save'], [copy.exportShort, 'export']]],
   [copy.keysChange, [[copy.undo, 'undo'], [copy.redo, 'redo'], [copy.keyTry, 'try'], [copy.keyRemove, 'remove']]],
-  [copy.keysView, [[copy.keyZoom, 'farther', 'closer'], [copy.zoomWhole, 'whole'], [copy.keyZoomHere, [mac ? '⌘' : 'Ctrl', copy.scroll]], [copy.keyPan, [copy.scroll]], [copy.remarks, 'remark']]],
+  [copy.keysView, [[copy.keyZoom, 'farther', 'closer'], [copy.zoomWhole, 'whole'], [copy.keyZoomHere, [mac ? '⌘' : 'Ctrl', copy.scroll]], [copy.keyPan, [copy.dragOrScroll]], [copy.keyPanTool, [copy.dragRight]], [copy.remarks, 'remark']]],
   [copy.keysPanels, [[copy.foldLeft, 'left'], [copy.foldRight, 'right'], [copy.keyBoth, 'both'], [copy.settings, 'settings']]],
 ]
 const right = (): [string, Line[]][] => [

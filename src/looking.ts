@@ -20,7 +20,7 @@ export interface Head {
   headRoll: number
 }
 
-export const FACES = ['rest', 'smile', 'laugh', 'angry', 'sad', 'surprised', 'blush', 'shut'] as const
+export const FACES = ['rest', 'smile', 'beam', 'laugh', 'angry', 'sad', 'surprised', 'blush', 'shut'] as const
 export const MOUTHS = ['rest', 'a', 'i', 'u', 'e', 'o'] as const
 /** How far across and how far up a head goes both ways at once: as far from straight as it goes one way (withinReach). */
 export const SLANTED = 0.7

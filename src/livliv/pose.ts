@@ -21,8 +21,8 @@ const MOUTHS: Record<Mouth, { open: number, wide: number }> = {
 /** Below about this her player keeps the mouth shut: what is said softly is still seen to be said. */
 const SEEN = 0.2
 
-/** The faces of a film as LivLiv's characters have them drawn, by the ids that mean the same in all of them: what they call a smile is a laugh, with its eyes shut. */
-const DRAWN: Record<string, string> = { smile: 'smile', laugh: 'smile', angry: 'angry', sad: 'sad', surprised: 'surprised', blush: 'shy' }
+/** The faces of a film as LivLiv's characters have them drawn, by the ids that mean the same in all of them: what they call a smile is a laugh or a beam, with its eyes shut. */
+const DRAWN: Record<string, string> = { smile: 'smile', beam: 'smile', laugh: 'smile', angry: 'angry', sad: 'sad', surprised: 'surprised', blush: 'shy' }
 
 /** From so much on a smile is the drawn one, with its eyes shut; less of it leaves them open, or she would sing a whole song without looking at anyone. */
 const LAUGHS = 0.75
