@@ -16,7 +16,7 @@ import type { Kind, Known } from './MediaPanel'
 import type { Fitted } from './bench'
 import type { TakenLines } from './lineWork'
 import type { Act } from './Inspector'
-import type { Written } from './written'
+import type { Pictures, Written } from './written'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { MAKERS } from '../characters'
@@ -452,7 +452,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
     if (planning) bench.put({ plain: true })
     setAsking(true)
   }
-  const exportFilm = async (name: string) => {
+  const exportFilm = async (name: string, pictures?: Pictures) => {
     if (!film || choosing.current) return
     choosing.current = true
     const as = asWanted(film, asked?.id === film.id ? asked.as : {})
@@ -464,7 +464,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
       // An AI opened another meanwhile.
       if (bench.film?.id !== film.id) throw new Error('the film was closed')
       say(words.exportHow, false, true)
-      const { path, sheets } = await bench.export(dir, name, { as })
+      const { path, sheets } = await bench.export(dir, name, { as, pictures })
       const { width } = film.frame
       say(words.exported(path) + (sheets && sheets[0].frame.width < width ? words.shrunk(width, sheets[0].frame.width) : ''), true, true)
     } catch (error) {
@@ -791,7 +791,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
           act={tried}
           as={asWanted(film, asked?.id === film.id ? asked.as : {})}
           onAs={as => setAsked(asked => ({ id: film.id, as: { ...(asked?.id === film.id ? asked.as : {}), ...as } }))}
-          onExport={name => void exportFilm(name)}
+          onExport={(name, pictures) => void exportFilm(name, pictures)}
           onClose={() => setAsking(false)}
         />
       )}

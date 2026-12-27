@@ -23,26 +23,63 @@ export class ExportFailed extends Error {}
 /** So long (ms) without a frame is told of as stuck. */
 const STUCK = 30000
 
-export async function exportFilm({ host, film, as, run, backdrops, sounds, dir, name, signal, onProgress }: {
-  host: Pick<StudioHost, 'beginFile' | 'writeFile' | 'endFile'>
+/** What a film's pictures are drawn of, each as large as `size`. */
+export interface Drawn {
   film: Film
-  as: Written
+  size: { width: number, height: number }
   /** Hers alone while it goes on, and those of the others with it; null for a film without a figure. */
   run: Run | null
   /** Its alone too. */
   backdrops: Backdrops
+  signal: AbortSignal
+}
+
+/** Draws the film onto one canvas, a moment at a time: `heard` is told that it goes on, and throws where it is to stop. */
+export async function drawer({ film, size, run, backdrops, signal }: Drawn, heard: (busy?: boolean) => void = () => { if (signal.aborted) throw new ExportFailed('stopped') }) {
+  const canvas = document.createElement('canvas')
+  canvas.width = size.width
+  canvas.height = size.height
+  const context = canvas.getContext('2d', { alpha: false })!
+  // Where scenes take the camera and how they light her is known first: how she is drawn goes by it.
+  film = await backdrops.steered(film, signal)
+  heard(true)
+  for (const [who, one] of run ? run.cast ?? new Map<Who, Run>([[undefined, run]]) : []) {
+    const own = filmOf(film, who)
+    one.setFilm(own)
+    await one.shade(own)
+  }
+  await letteringFor(film)
+  await tonesFor(film, backdrops, { signal, again: true })
+  heard(true)
+  return {
+    canvas,
+    draw: async (time: number) => {
+      for (const { run: one, high } of run ? castFor(film, run, time, size.height) : []) {
+        one.fit(high)
+        while (!one.go(time, 24)) {
+          await breathe()
+          heard(true)
+        }
+      }
+      // Looked up from now and then: it may be stopped meanwhile.
+      const ready = backdrops.ready(film, time, { run, high: size.height }).then(() => true)
+      while (!await Promise.race([ready, pause()])) heard()
+      compose(context, film, time, run, backdrops)
+    },
+    done: dropPages,
+  }
+}
+
+export async function exportFilm({ host, film, as, run, backdrops, sounds, dir, name, signal, onProgress }: Omit<Drawn, 'size'> & {
+  host: Pick<StudioHost, 'beginFile' | 'writeFile' | 'endFile'>
+  as: Written
   sounds: Sounds
   dir: string
   name: string
-  signal: AbortSignal
   onProgress: (share: number) => void
 }): Promise<string> {
   const frame = { ...sizedTo(film.frame, as.side), fps: as.fps }
   const count = Math.max(1, Math.round(film.seconds * frame.fps))
-  const canvas = document.createElement('canvas')
-  canvas.width = frame.width
-  canvas.height = frame.height
-  const context = canvas.getContext('2d', { alpha: false })!
   const bitrate = bitrateOf(frame, as.quality)
   const config: VideoEncoderConfig = { codec: codecOf(frame, bitrate), width: frame.width, height: frame.height, bitrate, framerate: frame.fps, avc: { format: 'avc' } }
   if (typeof VideoEncoder === 'undefined' || !(await VideoEncoder.isConfigSupported(config).catch(() => null))?.supported) throw new ExportFailed('no-encoder')
@@ -87,37 +124,19 @@ export async function exportFilm({ host, film, as, run, backdrops, sounds, dir, 
         sounded += length
       }
     }
-    // Where scenes take the camera and how they light her is known first: how she is drawn goes by it.
-    film = await backdrops.steered(film, signal)
-    last = performance.now()
-    for (const [who, one] of run ? run.cast ?? new Map<Who, Run>([[undefined, run]]) : []) {
-      const own = filmOf(film, who)
-      one.setFilm(own)
-      await one.shade(own)
-    }
-    await letteringFor(film)
-    await tonesFor(film, backdrops, { signal, again: true })
-    last = performance.now()
     const check = () => {
       if (signal.aborted) throw new ExportFailed('stopped')
       if (failed) throw failed
       if (performance.now() - last > STUCK) throw new ExportFailed('stuck')
     }
+    const frames = await drawer({ film, size: frame, run, backdrops, signal }, busy => {
+      if (busy) last = performance.now()
+      check()
+    })
     for (let index = 0; index < count; index += 1) {
       const time = index / frame.fps
-      for (const { run: one, high } of run ? castFor(film, run, time, frame.height) : []) {
-        one.fit(high)
-        while (!one.go(time, 24)) {
-          last = performance.now()
-          await breathe()
-          check()
-        }
-      }
-      // Looked up from now and then: it may be stopped meanwhile.
-      const ready = backdrops.ready(film, time, { run, high: frame.height }).then(() => true)
-      while (!await Promise.race([ready, pause()])) check()
-      compose(context, film, time, run, backdrops)
-      const picture = new VideoFrame(canvas, { timestamp: Math.round(index * 1e6 / frame.fps), duration: Math.round(1e6 / frame.fps) })
+      await frames.draw(time)
+      const picture = new VideoFrame(frames.canvas, { timestamp: Math.round(index * 1e6 / frame.fps), duration: Math.round(1e6 / frame.fps) })
       encoder.encode(picture, { keyFrame: index % (2 * frame.fps) === 0 })
       picture.close()
       await sound(time + 1)
