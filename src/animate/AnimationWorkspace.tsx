@@ -20,7 +20,7 @@ import type { Written } from './written'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { MAKERS } from '../characters'
-import { Button, IconButton, Link } from '../controls'
+import { Button, IconButton, Link, Segments } from '../controls'
 import { copy } from '../copy'
 import { Icon } from '../Icon'
 import { nudgeOf } from '../keys'
@@ -40,7 +40,7 @@ import { ExportDialog } from './ExportDialog'
 import { ofFilm } from '../remarks'
 import { RemarksBar } from '../RemarkStage'
 import { said, words } from './copy'
-import { endOf, PARTS, SHORTEST } from './document'
+import { endOf, idsOf, PARTS, SHORTEST } from './document'
 import { FilmStage } from './FilmStage'
 import { Inspector } from './Inspector'
 import { DIALOGUE, withoutLine } from './lines'
@@ -48,6 +48,8 @@ import { sayAll, takeLines } from './lineWork'
 import { kindOf, MediaPanel, untitled } from './MediaPanel'
 import type { Characters } from './SourcePanel'
 import { Figures, Source } from './SourcePanel'
+import { partsNow } from './plan'
+import { PlanPanel } from './PlanPanel'
 import { perMinute, pulseOf } from './pulse'
 import { BLANK, IDLE } from './readyActions'
 import { seenAt } from './adding'
@@ -131,7 +133,12 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
   const bench = useMemo(() => new Bench(host, fail), [host, fail])
   /** All of the bench; what is of one figure is looked at and changed as it is of the one that is worked on: `state` and `film` are of that one alone. */
   const all = useSyncExternalStore(bench.subscribe, bench.snapshot)
-  const { film: whole, who, view: film } = bench
+  const { seen: whole, who } = bench
+  const film = whole && filmOf(whole, who)
+  /** The plan an AI laid before the user is looked at: nothing is changed in it by hand. */
+  const planning = whole !== bench.film
+  /** The part of it that is looked at. */
+  const [part, setPart] = useState<string | null>(null)
   const { store } = all
   const own = bench.member(who)
   const state = useMemo(() => ({ ...all, her: own }), [all, own])
@@ -174,14 +181,15 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
     }
   }, [bench])
   // What was said of the one that was open is not of this one.
-  useEffect(() => { setChosen(null); setAsking(false); setMessages([]) }, [film?.id])
+  useEffect(() => { setChosen(null); setPart(null); setAsking(false); setMessages([]) }, [film?.id])
+  useEffect(() => { if (planning) { setChosen(null); setMarking(false); setMarked(null) } }, [planning])
   useEffect(() => { if (state.missing.length > 0) setMessages([{ text: words.missing, bad: true }]) }, [film?.id, state.missing.length])
 
   /** Those that are still there. */
   const picked = useMemo(() => {
-    const ids = new Set(picks)
+    const ids = new Set(planning ? [] : picks)
     return new Set(ids.size === 0 ? [] : line?.segments.flatMap(({ id }) => (ids.has(id) ? [id] : [])))
-  }, [picks, line?.segments])
+  }, [picks, planning, line?.segments])
   const many = picked.size > 1 ? picked.size : 0
   /** What is in the way of those that are moved with the arrow keys, from where they were when the key went down. */
   const nudged = useRef<{ from: Film, key: string, bars: ReturnType<typeof barred> } | null>(null)
@@ -438,6 +446,12 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
   const canExport = film !== null && !state.exporting && (film.figure === null || bench.complete) && (film.action?.lines === undefined || film.segments.some(({ kind }) => kind === 'voice'))
   // Not to come up again by itself, over whatever is there by then.
   useEffect(() => { if (!canExport || !shown) setAsking(false) }, [canExport, shown])
+  /** What is exported is the film as it is: it is that which is seen then. */
+  const askExport = () => {
+    if (!canExport) return
+    if (planning) bench.put({ plain: true })
+    setAsking(true)
+  }
   const exportFilm = async (name: string) => {
     if (!film || choosing.current) return
     choosing.current = true
@@ -492,6 +506,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
     if (what === 'right') return right && panels.toggleRight(), true
     if (what === 'both') return right ? panels.toggleBoth() : panels.toggleLeft(), true
     if (!film) return false
+    if (planning && (what === 'remark' || what === 'all')) return false
     switch (what) {
       case 'play': return play(), true
       case 'undo': return undo(), true
@@ -501,7 +516,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
         // What is being typed is taken first.
         if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
         return void bench.write().catch(fail), true
-      case 'export': if (canExport) setAsking(true); return true
+      case 'export': askExport(); return true
       case 'remark': return working ? (mark(!marking), true) : false
       case 'leave': return marking ? (mark(false), true) : picked.size > 0 ? (setChosen(null), true) : false
       case 'remove': return many ? (dropAll(), true) : segment ? (drop(segment), true) : false
@@ -535,7 +550,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
       const ids = segments.map(({ id }) => id)
       let now = whole
       // None is named as one that was taken out on the way.
-      const used = new Set(whole.segments.map(({ id }) => id))
+      const used = idsOf(whole)
       // What they do there already gives way to each in turn, as it does to one that is dragged there.
       const steps = segments.flatMap((segment) => {
         const come = { ...segment, who: to }
@@ -557,6 +572,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
   /** What a right click on the timeline offers. */
   const lineMenu = (on: { segment: Segment } | { row: string | null, time: number }): Items => {
     if (!film) return []
+    if (planning) return 'segment' in on ? [{ name: words.toBegin, run: () => bench.seek(on.segment.start) }] : [{ name: words.playHere, run: () => { bench.seek(on.time); bench.play().catch(fail) } }]
     if ('segment' in on) {
       const { segment } = on
       if (many && picked.has(segment.id)) {
@@ -619,12 +635,12 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
     ? [
         { name: state.playing ? words.pause : words.play, command: 'play', run: play },
         { name: words.toStart, run: () => bench.seek(0) },
-        { name: copy.remarks, command: 'remark', run: () => mark(!marking) },
+        !planning && { name: copy.remarks, command: 'remark', run: () => mark(!marking) },
         LINE,
         { name: copy.undo, command: 'undo', disabled: !store.undoable, run: undo },
         { name: copy.redo, command: 'redo', disabled: !store.redoable, run: () => store.redo() },
         LINE,
-        { name: `${copy.exportShort}…`, command: 'export', disabled: !canExport, run: () => setAsking(true) },
+        { name: `${copy.exportShort}…`, command: 'export', disabled: !canExport, run: askExport },
       ]
     : []
 
@@ -698,7 +714,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
               <IconButton icon="redo" name={copy.redo} command="redo" disabled={!store.redoable} onClick={() => store.redo()} />
               {state.exporting
                 ? <><span className="hint going" role="status">{words.exporting(Math.floor(state.exporting.share * 100))}</span><Button onClick={state.exporting.stop}>{words.stop}</Button></>
-                : <Button main={film.segments.length > 0 || film.action !== undefined} command="export" disabled={!canExport} onClick={() => setAsking(true)}>{copy.exportShort}</Button>}
+                : <Button main={film.segments.length > 0 || film.action !== undefined} command="export" disabled={!canExport} onClick={askExport}>{copy.exportShort}</Button>}
             </>
           )}
           <IconButton icon="settings" name={copy.settings} command="settings" onClick={onSettings} />
@@ -708,7 +724,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
       {panels.left && <MediaPanel bench={bench} state={state} film={film} kind={kind} onKind={listed} onAct={action => void beginAction(action)} onError={troubled} />}
       <main className={working ? 'stage' : 'stage empty'} onContextMenu={event => menuAt(event, working ? stageMenu() : [], event.currentTarget)}>
         {film && working
-          ? <FilmStage key={film.id} bench={bench} state={all} film={whole!} shown={shown} taking={taking} chosen={segment} onChoose={setChosen} onError={fail} marking={marking} marked={marked} onMarked={setMarked} />
+          ? <FilmStage key={film.id} bench={bench} state={all} film={whole!} shown={shown} taking={taking} chosen={segment} onChoose={setChosen} onError={fail} marking={marking} marked={marked} onMarked={setMarked} locked={planning} />
           : begun && (
               <div className="choose-her">
                 <h2>{film || wanted ? words.pickHer : kind === 'action' ? words.startAction : kind === 'lines' ? words.startLines : words.start}</h2>
@@ -717,6 +733,9 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
                 {taking && <div className="float preparing" role="status"><span className="spin" />{words.getting}</div>}
               </div>
             )}
+        {bench.film?.plan && !marking && (
+          <div className="float plan-view"><Segments name={words.planSeen} value={planning ? 'plan' : 'now'} choices={[{ value: 'plan', name: words.plan }, { value: 'now', name: words.planNow }]} onPick={which => bench.put({ plain: which === 'now' })} /></div>
+        )}
         {film && working && marking && (
           <RemarksBar
             about={ofFilm(film.id)}
@@ -733,7 +752,8 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
         {offered && <div className="stage-foot"><div className="float next"><Icon name="voice" /><span>{film.action ? words.nextLines : words.nextVoice}</span><Button main disabled={state.going !== null} onClick={() => void (film.action ? putVoices(false) : put('voice'))}>{film.action ? words.putFiles : words.put}</Button>{film.action && <Button disabled={state.going !== null} onClick={() => void putVoices(true)}>{words.putFolder}</Button>}</div></div>}
       </main>
       <Messages messages={messages} shown={shown} onGone={gone => setMessages(messages => messages.filter(message => message !== gone))} />
-      {panels.right && film && <Inspector bench={bench} state={state} film={film} chosen={segment} many={many} onPick={setPicks} onDrop={dropAll} beginning={beginning} keyed={keyed} ready={ready} source={last => <Source key={film.id} last={last} onJoin={figure => void join(figure)} onLeave={leave} host={host} bench={bench} state={state} film={film} known={known} characters={characters} taking={taking} onPut={role => void put(role)} onFigure={figure => void setFigure(figure)} onDraft={settings => void draft(settings)} onFit={who => void (film.action?.lines ? fitText() : fit({ who }))} onChoose={setChosen} onVoices={folder => void putVoices(folder)} onTable={takeTable} onError={troubled} />} onChoose={setChosen} onCaptions={() => void caption()} onAddCaption={addCaption} onShots={() => void shoot()} onFitLine={id => void fitText([id])} onError={fail} />}
+      {panels.right && film && planning && <PlanPanel key={film.id} bench={bench} state={all} film={bench.film!} chosen={part} onChoose={setPart} onTaken={() => say(words.planTaken, true)} onError={fail} />}
+      {panels.right && film && !planning && <Inspector bench={bench} state={state} film={film} chosen={segment} many={many} onPick={setPicks} onDrop={dropAll} beginning={beginning} keyed={keyed} ready={ready} source={last => <Source key={film.id} last={last} onJoin={figure => void join(figure)} onLeave={leave} host={host} bench={bench} state={state} film={film} known={known} characters={characters} taking={taking} onPut={role => void put(role)} onFigure={figure => void setFigure(figure)} onDraft={settings => void draft(settings)} onFit={who => void (film.action?.lines ? fitText() : fit({ who }))} onChoose={setChosen} onVoices={folder => void putVoices(folder)} onTable={takeTable} onError={troubled} />} onChoose={setChosen} onCaptions={() => void caption()} onAddCaption={addCaption} onShots={() => void shoot()} onFitLine={id => void fitText([id])} onError={fail} />}
       {panels.left && <PanelEdge side="left" />}
       {sided && <PanelEdge side="right" />}
       {sided && !film && <aside className="panel film-panel" aria-label={words.panel}><div className="panel-body">{ready}</div></aside>}
@@ -747,10 +767,12 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
           picked={picked}
           onPick={setPicks}
           onError={fail}
+          locked={planning}
+          span={planning ? partsNow(bench.film!).find(({ id }) => id === part) ?? null : null}
           marking={marking}
           onMark={() => mark(!marking)}
           menuOf={lineMenu}
-          empty={{
+          empty={planning ? {} : {
             camera: state.her && (film.words || hasVoice) && <Link disabled={state.hearing} onClick={() => void shoot()}>{state.hearing ? words.fitting : words.makeShots}</Link>,
             voice: film.action ? undefined : <Link onClick={() => void put('voice')}>{words.put}</Link>,
             backing: <Link onClick={() => void put('backing')}>{words.put}</Link>,

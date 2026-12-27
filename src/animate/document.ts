@@ -44,6 +44,8 @@ const RISE_SINCE = 15
 const EFFECTS_SINCE = 16
 /** And that of how what is drawn lies over what is under it. */
 const LAID_SINCE = 16
+/** And that of a film with a plan. */
+export const PLAN_SINCE = 16
 export const sceneSince = ({ code }: Scene): number => (usesOf(code).length > 0 ? EFFECTS_SINCE : CODE_SINCE)
 /** The version that knows what is on `row`. */
 export const versionFor = ({ row, kind, amount, curve, who, stand, enter, leave, layer, opacity, blend, mask }: { row: Row, kind?: string, amount?: number, curve?: Curve, who?: string, stand?: Film['stand'], enter?: Way, leave?: Way, layer?: number, opacity?: number, blend?: Blend, mask?: string }): number => (layer !== undefined || opacity !== undefined || blend || mask ? LAID_SINCE : kind === 'code' || row === 'front' ? CODE_SINCE : rises(kind) && amount! > 1 ? RISE_SINCE : enter || leave ? WAYS_SINCE : stand ? VISITS_SINCE : row === 'show' || who !== undefined ? CAST_SINCE : kind === 'recorded' ? RECORDED_SINCE : row === 'her' && kind === 'laugh' ? LAUGH_SINCE : curve ? CURVE_SINCE : kind === 'video' ? 4 : KNOWN_SINCE[row] ?? OLDEST)
@@ -312,6 +314,9 @@ export interface Other {
   words?: Words
 }
 
+/** See Film. */
+export const GIVEN = Symbol('given')
+
 export interface Film {
   format: typeof FORMAT
   version: number
@@ -341,8 +346,48 @@ export interface Film {
   lettering?: Lettering
   /** True once all shots were taken out: none is made by itself any more. A film drafted before there were any says nothing. */
   noShots?: boolean
+  /** What an AI would make of it, laid before the user (plan.ts). */
+  plan?: Plan
   segments: Segment[]
+  /** Ids that are given already, of a film as it would be (plan.ts): of what of the film is not in it. It goes with what is made of that one, and is not written down. */
+  [GIVEN]?: ReadonlySet<string>
 }
+
+/** A part of the song in a plan. */
+export interface PlanPart {
+  id: string
+  from: number
+  to: number
+  /** What part of the song it is: verse, chorus. */
+  name?: string
+  /** What is seen, and why. */
+  picture: string
+  why?: string
+  /** When it is shown best, seconds; its middle when it is not said. */
+  at?: number
+  /** On which rows it is otherwise than the film, and what else the film had there when it was last worked on: each by its id, in a word. */
+  rows?: readonly string[]
+  stood?: Readonly<Record<string, string>>
+  /** False: the user leaves it out. How the film stands there: they take it although they changed it since. */
+  take?: false | string
+}
+
+export interface Plan {
+  title: string
+  /** In a sentence, what the film is about. */
+  idea?: string
+  /** One after another. */
+  parts: PlanPart[]
+  /** The segments that are otherwise than the film's, or are new; the ids of the film's that are not in it; and the scenes the film has not. */
+  put: Segment[]
+  gone: string[]
+  /** How those of the film's were when they were last worked on here. */
+  were?: Readonly<Record<string, Known>>
+  scenes?: Record<string, Scene>
+}
+
+/** A segment of the film as it was once: where, and all of it in a word. */
+export interface Known { start: number, duration: number, sum: string }
 
 /** The longest a film is, seconds, and the shortest a segment. */
 export const LONGEST = 20 * 60
@@ -441,6 +486,28 @@ function laneIn({ row, part, kind, side, layer }: Pick<Segment, 'row' | 'part' |
 
 /** What of the film's media `segment` needs to be seen or heard; the pictures a scene draws with it asks for itself. */
 export const mediaOf = ({ media, mask }: Pick<Segment, 'media' | 'mask'>): string[] => [...(media === undefined ? [] : [media]), ...(mask === undefined || isByFigures(mask) ? [] : [mask])]
+
+/** So many parts a plan has at most, and so many letters what is said in it. */
+export const MOST_PARTS = 40
+const SAID_OF_PART = 300
+
+/** What is wrong with a plan's title, idea and parts, for a film so long; null when nothing is. */
+export function wrongParts({ title, idea, parts }: Pick<Plan, 'title' | 'idea' | 'parts'>, seconds: number): string | null {
+  const isShort = (value: unknown): value is string => typeof value === 'string' && value.trim() !== '' && value.length <= SAID_OF_PART
+  if (!isShort(title)) return `title must be 1 to ${SAID_OF_PART} letters`
+  if (idea !== undefined && !isShort(idea)) return `idea must be 1 to ${SAID_OF_PART} letters`
+  if (!Array.isArray(parts) || parts.length === 0 || parts.length > MOST_PARTS) return `parts must be 1 to ${MOST_PARTS}`
+  for (const [index, part] of parts.entries()) {
+    const { id, from, to, name, picture, why, at } = part
+    if (!/^p\d{1,4}$/.test(String(id)) || parts.findIndex(other => other.id === id) !== index) return `part ${index + 1}: its id is not one of its own`
+    if (!within(from, 0, seconds) || !within(to, 0, seconds) || to - from < 0.1) return `part ${index + 1}: from and to must be within the film, 0 to ${seconds}, and to after from`
+    if (index > 0 && from < parts[index - 1].to - 0.002) return `part ${index + 1} begins before the one before it ends`
+    if (!isShort(picture)) return `part ${index + 1}: picture must be 1 to ${SAID_OF_PART} letters`
+    for (const [key, value] of [['name', name], ['why', why]] as const) if (value !== undefined && !isShort(value)) return `part ${index + 1}: ${key} must be 1 to ${SAID_OF_PART} letters`
+    if (at !== undefined && !within(at, from, to)) return `part ${index + 1}: at must be from its from to its to`
+  }
+  return null
+}
 
 /** The most letters of a caption. */
 export const MOST_LETTERS = 500
@@ -609,10 +676,11 @@ export function readFilm(value: unknown): { film: Film, lost: number } | null {
     film.segments.push(each)
   }
   // What was recorded and is no longer used goes; no step back leads to it any more.
-  const used = Object.entries(film.recordings!).filter(([id]) => film.segments.some(({ recording }) => recording === id))
+  const all = [...film.segments, ...(isObject(value.plan) && Array.isArray(value.plan.put) ? value.plan.put.filter(isObject) : [])]
+  const used = Object.entries(film.recordings!).filter(([id]) => all.some(({ recording }) => recording === id))
   film.recordings = used.length > 0 ? Object.fromEntries(used) : undefined
   // So do scenes.
-  const drawn = Object.entries(film.scenes!).filter(([id]) => film.segments.some(({ scene }) => scene === id))
+  const drawn = Object.entries(film.scenes!).filter(([id]) => all.some(({ scene }) => scene === id))
   film.scenes = drawn.length > 0 ? Object.fromEntries(drawn) : undefined
   // One made before there were captions does without until they are asked for.
   const auto = film.action ? [] : film.segments.filter(({ source }) => source === 'auto')
@@ -620,8 +688,34 @@ export function readFilm(value: unknown): { film: Film, lost: number } | null {
   // So it is with shots.
   if (film.segments.some(({ row }) => row === 'camera')) film.noShots = false
   else if (film.noShots === undefined && auto.some(({ row }) => row === 'her')) film.noShots = true
+  const plan = film.action ? undefined : planIn(value.plan, film)
+  if (plan) film.plan = plan
+  else delete film.plan
   withLook(film)
   return { film, lost: value.segments.length - film.segments.length }
+}
+
+/** `parts` as far as a film of so many seconds goes; one is left at least. */
+export function partsWithin(parts: readonly PlanPart[], seconds: number): PlanPart[] {
+  const left = parts.filter(({ from }) => from < seconds - 0.1)
+  return (left.length > 0 ? left : parts.slice(0, 1).map(part => ({ ...part, from: 0 }))).map(({ at, ...part }) => ({ ...part, to: Math.min(part.to, seconds), ...(at !== undefined && at <= seconds ? { at } : {}) }))
+}
+
+function planIn(value: unknown, film: Film): Plan | undefined {
+  if (!isObject(value) || !Array.isArray(value.put) || !Array.isArray(value.gone)) return undefined
+  // The film may have been made shorter since.
+  const parts = partsWithin((Array.isArray(value.parts) ? value.parts as PlanPart[] : []).filter(isObject), film.seconds).map(({ rows, stood, take, ...part }) => ({
+    ...part,
+    ...(Array.isArray(rows) && rows.every(row => typeof row === 'string') && isObject(stood) && Object.values(stood).every(each => typeof each === 'string') ? { rows, stood } : {}),
+    ...(take === false || typeof take === 'string' ? { take } : {}),
+  }))
+  const plan = { ...value, parts } as unknown as Plan
+  if (wrongParts(plan, film.seconds) !== null) return undefined
+  const scenes = Object.fromEntries(Object.entries(isObject(plan.scenes) ? plan.scenes : {}).filter(([id, each]) => isKey(id) && wrongScene(each) === null))
+  const all = { ...film, scenes: { ...film.scenes, ...scenes } }
+  const isKnown = (each: unknown): each is Known => isObject(each) && typeof each.start === 'number' && typeof each.duration === 'number' && typeof each.sum === 'string'
+  const were = isObject(value.were) && Object.values(value.were).every(isKnown) ? value.were as Plan['were'] : undefined
+  return { ...plan, were, scenes, put: plan.put.filter(each => isObject(each) && wrongWith(each, all) === null), gone: plan.gone.filter(id => typeof id === 'string') }
 }
 
 const actionOf = (value: unknown): Action | undefined => (isObject(value) ? { clip: isClip(value.clip) ? value.clip : 'action', loop: value.loop === true, ...(value.sheet === true ? { sheet: true } : {}), ...(isWith(value.with) && value.with.length > 0 ? { with: value.with } : {}), ...(isLines(value.lines) ? { loop: false, lines: value.lines } : {}) } : undefined)
@@ -631,8 +725,10 @@ export const figureSince = (figure: Film['figure'] | undefined): number => (figu
 
 /** `film`, which is changed, with a look for the captions there are, and of the version that knows what is in it. */
 export function withLook(film: Film, look?: Captions): Film {
-  film.version = film.segments.reduce((most, segment) => Math.max(most, versionFor(segment)), Math.max(film.version, film.action?.lines ? LINES_SINCE : OLDEST, film.lettering ? LETTERING_SINCE : OLDEST, figureSince(film.figure), ...(film.others ?? []).map(({ figure }) => figureSince(figure)), film.others?.length ? CAST_SINCE : OLDEST, ...Object.values(film.scenes ?? {}).map(sceneSince)))
+  film.version = film.segments.reduce((most, segment) => Math.max(most, versionFor(segment)), Math.max(film.version, film.action?.lines ? LINES_SINCE : OLDEST, film.lettering ? LETTERING_SINCE : OLDEST, film.plan ? PLAN_SINCE : OLDEST, figureSince(film.figure), ...(film.others ?? []).map(({ figure }) => figureSince(figure)), film.others?.length ? CAST_SINCE : OLDEST, ...Object.values(film.scenes ?? {}).map(sceneSince)))
   if (!film.segments.some(({ row }) => row === 'caption')) return film
+  // As they are they are the same ones: what is drawn by them is not drawn again.
+  if (film.captions && film.captions.out === undefined) return film
   const { out: _, ...captions } = film.captions ?? look ?? usualCaptions(film.frame)
   return Object.assign(film, { captions })
 }
@@ -650,9 +746,12 @@ function captionsIn(value: unknown, frame: Record<string, unknown>): Captions | 
   return wrongCaptions(all) === null ? all : plain
 }
 
-/** An id none of `film`'s segments has. */
-export function newId(film: Pick<Film, 'segments'>, also: ReadonlySet<string> = new Set()): string {
-  const taken = new Set([...film.segments.map(({ id }) => id), ...also])
+/** The ids that `film`'s segments have, or its plan's, or that the film had which it is a plan of: none of them is another's. */
+export const idsOf = (film: Pick<Film, 'segments' | 'plan' | typeof GIVEN>): Set<string> => new Set([...film.segments.map(({ id }) => id), ...film.plan?.put.map(({ id }) => id) ?? [], ...film.plan?.gone ?? [], ...film[GIVEN] ?? []])
+
+/** An id none of these is. */
+export function newId(film: Parameters<typeof idsOf>[0], also: ReadonlySet<string> = new Set()): string {
+  const taken = new Set([...idsOf(film), ...also])
   let number = film.segments.length + also.size + 1
   while (taken.has(`s${number}`)) number += 1
   return `s${number}`

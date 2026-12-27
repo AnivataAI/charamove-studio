@@ -2,6 +2,7 @@
 // is told by its line. One that is wrong is kept for the AI that wrote it, so that a word of it can be put right.
 
 import type { By, FilmStore } from './filmStore.ts'
+import type { Works } from './works.ts'
 import type { Bench } from './bench.ts'
 import type { Step } from './commands.ts'
 import type { Film, Scene, Segment } from './document.ts'
@@ -54,7 +55,7 @@ export class AgentScenes {
   }
 
   /** Writes a scene anew or changes one, has it drawn, and puts it in the film when nothing is wrong with it. */
-  async write({ scene: asked, from, keep, name, code, edits, place, values, look, label }: Writing, { store, read, by }: { store: FilmStore, read: number | undefined, by: By }): Promise<{ data: Record<string, unknown>, image?: { type: string, data: string } }> {
+  async write({ scene: asked, from, keep, name, code, edits, place, values, look, label }: Writing, { store, read, by }: { store: Works, read: number | undefined, by: By }): Promise<{ data: Record<string, unknown>, image?: { type: string, data: string } }> {
     const { film } = store
     if (film.action) throw new NotDone('cannot_do', 'An action is she alone: scenes are for films.')
     const kept = asked === undefined ? undefined : this.draft(by.id!, asked, store.opening)
@@ -67,6 +68,7 @@ export class AgentScenes {
     }
     const had = asked === undefined ? undefined : film.scenes?.[asked]
     if (asked !== undefined && !kept && !had) throw new NotDone('not_found', `There is no scene ${asked}. Read_scene lists them; to write a new one leave scene out.`)
+    if (had && !kept && (code !== undefined || edits || name !== undefined)) store.refuseScene(asked!)
     if (code !== undefined && edits) throw new NotDone('bad_value', 'Give code or edits, not both.')
     if (from !== undefined && (asked !== undefined || code !== undefined)) throw new NotDone('bad_value', 'from begins a new scene with one that is there: give no scene and no code with it.')
     const begun = from === undefined ? undefined : await this.from(from)
@@ -124,8 +126,8 @@ export class AgentScenes {
     const own = seen.stopped.find(({ segment }) => after.segments.find(({ id }) => id === segment)?.scene === id)
     if (own) throw wrong(own.trouble, [], own.at)
     refuseCut(by)
-    if (this.bench.state.store !== store) throw new Error('film-changed')
-    this.bench.perform(stepsIn(store.film), label?.trim() || next.name, { by, read })
+    if (!store.open) throw new Error('film-changed')
+    store.perform(stepsIn(store.film), label?.trim() || next.name, { by, read })
     this.drafts.delete(`${by.id} ${id}`)
     const now = store.film.segments.find(each => each.id === segment.id && each.scene === id) ?? store.film.segments.find(each => each.scene === id)
     // It is in the film by now: that it could not be kept too is said beside it.
@@ -151,7 +153,7 @@ export class AgentScenes {
 
   private newScene(film: Film): string {
     let number = 1
-    while (film.scenes?.[`x${number}`] || [...this.drafts.keys()].some(key => key.endsWith(` x${number}`))) number += 1
+    while (film.scenes?.[`x${number}`] || film.plan?.scenes?.[`x${number}`] || [...this.drafts.keys()].some(key => key.endsWith(` x${number}`))) number += 1
     return `x${number}`
   }
 
@@ -175,7 +177,7 @@ export class AgentScenes {
   }
 
   /** How scenes are written and which there are; or one of them, whole; or one that is ready. */
-  async read({ scene: id, example, kept }: { scene?: string, example?: ReadyScene, kept?: string }, store: FilmStore | null, from: number): Promise<Record<string, unknown>> {
+  async read({ scene: id, example, kept }: { scene?: string, example?: ReadyScene, kept?: string }, store: Pick<FilmStore, 'film' | 'opening'> | null, from: number): Promise<Record<string, unknown>> {
     if (kept !== undefined) {
       const { name, code, values } = await this.from(kept)
       return { kept, source_name: name, code, ...(values ? { values } : {}), how: 'write_scene with from puts it in; edits with it change it as it goes in.' }

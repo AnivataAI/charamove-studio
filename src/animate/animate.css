@@ -76,6 +76,39 @@
 /* What goes to the game with an action */
 .along { display: flex; flex-direction: column; gap: 8px; }
 
+/* A plan an AI laid before the user */
+.plan-view { position: absolute; z-index: 2; top: 28px; left: 50%; translate: -50%; border-radius: 18px; }
+.plan-view .segments { flex-wrap: nowrap; padding: 4px; border-radius: 18px; }
+.plan-view .segments button { padding: 0 14px; }
+.studio:has(.plan-view) > .messages { margin-top: 56px; }
+.film-canvas.locked { cursor: default; }
+.plan-panel > header { display: flex; flex-direction: column; gap: 4px; border-bottom: 1px solid var(--line); }
+.plan-panel > header h2 { flex: none; margin: 0; font-size: 16px; line-height: 22px; }
+.plan-panel > header .hint { overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.plan-panel .panel-body, .plan-panel > header + .panel-body { gap: 8px; padding: 8px; }
+.plan-panel li { display: grid; grid-template-columns: minmax(0, 1fr) auto; border-radius: 12px; }
+.plan-panel li.chosen { background: var(--hover); }
+.plan-panel li > button { display: grid; grid-template-columns: 78px minmax(0, 1fr); align-items: start; gap: 10px; padding: 8px; border: 0; border-radius: 12px; background: transparent; text-align: start; }
+.plan-panel li:not(.chosen) > button:hover { background: var(--hover); }
+.plan-panel li > button > span:last-child { display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+.plan-panel li b { font-size: 14px; font-weight: 600; line-height: 20px; }
+.plan-panel li small { font-size: 12px; line-height: 17px; color: var(--dim); }
+.plan-panel li .changed { color: var(--change); }
+.plan-panel li.out > button { opacity: 0.45; }
+.plan-panel li > .check { margin: 10px 8px 0 4px; }
+.plan-panel .picture { display: flex; align-items: center; justify-content: center; width: 78px; height: 44px; border-radius: 6px; overflow: hidden; background: var(--well); }
+.plan-panel .picture canvas { max-width: 100%; max-height: 100%; object-fit: contain; }
+.plan-panel .asked { grid-column: 1 / -1; display: flex; align-items: flex-start; gap: 4px; padding: 2px 4px 2px 12px; font-size: 13px; line-height: 20px; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.plan-panel .asked > span { flex: 1; min-width: 0; padding: 6px 0; }
+.plan-panel .asked.done { color: var(--dim); }
+.plan-panel .asked small { display: block; font-size: 12px; line-height: 17px; }
+.plan-panel > footer { flex-direction: column; }
+.plan-panel > footer > :is(div, form) { display: flex; gap: 8px; }
+.plan-panel > footer .input { flex: 1; min-width: 0; }
+.timeline .span { position: absolute; z-index: 1; top: 0; bottom: 0; border-inline: 1px solid var(--tick); background: color-mix(in srgb, var(--ink) 6%, transparent); pointer-events: none; }
+.timeline.locked .segment { cursor: pointer; }
+.timeline.locked .segment:is(::before, ::after) { display: none; }
+
 /* What there is to change */
 .film-panel .panel-body { padding-top: 16px; }
 .film-panel > header + .panel-body { padding-top: 0; }

@@ -18,6 +18,8 @@ export interface Remark {
   pieces?: readonly string[]
   /** Of a film: when, seconds. */
   at?: number
+  /** Of a plan of the film and not of a place in it: which of its parts, or of all of it. */
+  plan?: string | true
   /** Who did it and what they said of it; kept when the user asks for it again (`done` is gone then). */
   by?: string
   said?: string

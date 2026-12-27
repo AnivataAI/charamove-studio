@@ -12,9 +12,9 @@ const MOST = 30
 /** The words of each as an AI was last told of them, by what it is of and its number. */
 const read = new Map<string, string>()
 
-/** Those still to be done, for what an AI reads of what `about` names, a picture of `size`; nothing when there are none. */
-export function remarksTold(about: string, size: { width: number, height: number }, more: (remark: Remark) => Record<string, unknown>): Record<string, unknown> {
-  const open = openRemarks(about)
+/** Those of `which` still to be done, for what an AI reads of what `about` names, a picture of `size`; nothing when there are none. */
+export function remarksTold(about: string, size: { width: number, height: number }, more: (remark: Remark) => Record<string, unknown>, which: (remark: Remark) => boolean = () => true): Record<string, unknown> {
+  const open = openRemarks(about).filter(which)
   if (open.length === 0) return {}
   for (const { id, words } of open.slice(0, MOST)) read.set(`${about} ${id}`, words)
   return {

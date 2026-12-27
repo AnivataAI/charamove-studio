@@ -59,6 +59,7 @@ Object.assign(globalThis, {
 const { Scenes } = await import('./scenes.ts')
 const { roomFor } = await import('../animate/room.ts')
 const { AgentScenes } = await import('../animate/agentScenes.ts')
+const { FilmWorks } = await import('../animate/works.ts')
 
 const plain = { ...newFilm('f', ''), seconds: 20, figure: { key: 'k', package: 'p', name: 'n' } } as unknown as Film
 const put = (film: Film, name: string, row: 'backdrop' | 'front', time: number, passing = false) => {
@@ -264,7 +265,7 @@ test('what an AI writes to work on the picture goes before everyone, and what wa
     const store = { film: begun, opening: 'o', rev: 1, refuseStale() {} }
     const bench = { ...kept, state: { her: null, store }, scenes: { known: () => null }, perform(steps: never[]) { store.film = done(store.film, steps, 'agent') } }
     const agent = new AgentScenes(bench as never, {} as never)
-    return { store, write: (what: object) => agent.write({ look: [], ...what } as never, { store, read: undefined, by: { id: 1 } } as never) }
+    return { store, write: (what: object) => agent.write({ look: [], ...what } as never, { store: new FilmWorks(bench as never, store as never), read: undefined, by: { id: 1 } } as never) }
   }
   const rows = ({ segments }: Film) => segments.map(({ row, start, duration }) => `${row} ${start}+${duration}`)
   const one = writer()

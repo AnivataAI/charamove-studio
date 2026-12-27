@@ -4,7 +4,7 @@
 
 import type { MouseEvent, PointerEvent } from 'react'
 import type { Area, Remark } from './remarks'
-import { useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { words as spoken } from './animate/copy'
 import { Button, IconButton, Link, Tip } from './controls'
 import { copy } from './copy'
@@ -13,7 +13,14 @@ import { addRemark, areaOf, changeRemark, dropRemarks, onRemarks, remarksOf } fr
 import { Zoom } from './zoom'
 
 export function useRemarks(about: string): readonly Remark[] {
-  return useSyncExternalStore(onRemarks, () => remarksOf(about))
+  const all = useSyncExternalStore(onRemarks, () => remarksOf(about))
+  return useMemo(() => all.filter(({ plan }) => plan === undefined), [all])
+}
+
+/** What was asked of a film's plan, which is no place in the picture. */
+export function usePlanRemarks(about: string): readonly Remark[] {
+  const all = useSyncExternalStore(onRemarks, () => remarksOf(about))
+  return useMemo(() => all.filter(({ plan }) => plan !== undefined), [all])
 }
 
 /** Whether there is something to do, or something was done: a dot on what opens them. */

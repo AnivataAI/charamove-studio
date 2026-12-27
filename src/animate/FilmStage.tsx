@@ -43,7 +43,7 @@ function touches({ canvas }: Run, place: Box, on: { x: number, y: number }): boo
   return dot.getImageData(0, 0, 1, 1).data[3] > 20
 }
 
-export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose, onError, marking, marked, onMarked }: { bench: Bench, state: BenchState, film: Film, shown: boolean, taking: boolean, chosen: Segment | null, onChoose: (id: string) => void, /** Places are marked, and the one chosen. */ marking: boolean, marked: number | null, onMarked: (id: number | null) => void, onError: (error: unknown) => void }) {
+export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose, onError, marking, marked, onMarked, locked }: { /** It is only looked at. */ locked: boolean, bench: Bench, state: BenchState, film: Film, shown: boolean, taking: boolean, chosen: Segment | null, onChoose: (id: string) => void, /** Places are marked, and the one chosen. */ marking: boolean, marked: number | null, onMarked: (id: number | null) => void, onError: (error: unknown) => void }) {
   const area = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const [size, setSize] = useState({ width: 0, height: 0 })
@@ -60,8 +60,8 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
     return () => observer.disconnect()
   }, [width, height])
 
-  const latest = useRef({ film, state, chosen, onChoose, onError })
-  latest.current = { film, state, chosen, onChoose, onError }
+  const latest = useRef({ film, state, chosen, onChoose, onError, locked })
+  latest.current = { film, state, chosen, onChoose, onError, locked }
   /** Something other than the time is new, and is to be drawn. */
   const stale = useRef(true)
   /** Another each time that is so, but for what is only said about it beside. */
@@ -171,7 +171,7 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
    */
   const hold = (event: Press<HTMLCanvasElement>) => {
     const { film, state, chosen } = latest.current
-    if (event.button !== 0) return
+    if (event.button !== 0 || locked) return
     const element = event.currentTarget
     const rect = element.getBoundingClientRect()
     const at = { x: (event.clientX - rect.left) / rect.width * film.frame.width, y: (event.clientY - rect.top) / rect.height * film.frame.height }
@@ -260,7 +260,8 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
       undone = false
     }
     const nearer = ({ clientX, clientY }: { clientX: number, clientY: number }, times: number) => {
-      const { chosen, onChoose, onError } = latest.current
+      const { chosen, onChoose, onError, locked } = latest.current
+      if (locked) return
       const { film, state } = bench
       const run = state.her?.run
       if (!film || !run || state.playing) return end()
@@ -321,7 +322,7 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
 
   return (
     <div className="film-area" ref={area}>
-      <canvas ref={canvas} className={`film-canvas${state.her || film.captions ? ' hers' : ''}${film.action ? ' clear' : ''}`} width={1} height={1} style={size} onPointerDown={hold} />
+      <canvas ref={canvas} className={`film-canvas${state.her || film.captions ? ' hers' : ''}${film.action ? ' clear' : ''}${locked ? ' locked' : ''}`} width={1} height={1} style={size} onPointerDown={hold} />
       {marking && <div className="stage-overlay" style={size}><Marked bench={bench} film={film} playing={state.playing} chosen={marked} onChoose={onMarked} /></div>}
       {(state.loading || taking || late || state.readying || state.hearing) && <div className="float preparing" role="status"><span className="spin" />{state.loading || taking ? words.getting : state.hearing ? words.fitting : words.computing}</div>}
     </div>
