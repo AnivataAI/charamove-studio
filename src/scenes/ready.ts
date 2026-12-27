@@ -26,6 +26,7 @@ export const READY_SCENES = [
   { id: 'dissolve', group: 'cut', what: 'a transition: the next picture eats into the last along a noise (uses before, after)' },
   { id: 'push', group: 'cut', what: 'a transition: the next picture pushes the last out, blurred (uses before, after)' },
   { id: 'rush', group: 'cut', what: 'a transition: into the last picture and out of the next, blurred toward her face (uses before, after)' },
+  { id: 'lids', group: 'cut', what: 'a transition: whoever watches blinks: lids shut over the last picture and open on the next, seen by their eyes; 0.6 to 0.9 s long (uses before, after)' },
   { id: 'glitch', group: 'cut', what: 'a transition: torn bands and colours apart (uses before, after)' },
 ] as const
 export type ReadyScene = (typeof READY_SCENES)[number]['id']
@@ -40,7 +41,7 @@ const TEXTS = {
   film: () => import('./ready/film.js?raw'), focus: () => import('./ready/focus.js?raw'), outline: () => import('./ready/outline.js?raw'),
   sung: () => import('./ready/sung.js?raw'), columns: () => import('./ready/columns.js?raw'), loom: () => import('./ready/loom.js?raw'), orbit: () => import('./ready/orbit.js?raw'),
   handheld: () => import('./ready/handheld.js?raw'), beat: () => import('./ready/beat.js?raw'), drift: () => import('./ready/drift.js?raw'),
-  dissolve: () => import('./ready/dissolve.js?raw'), push: () => import('./ready/push.js?raw'), rush: () => import('./ready/rush.js?raw'), glitch: () => import('./ready/glitch.js?raw'),
+  dissolve: () => import('./ready/dissolve.js?raw'), push: () => import('./ready/push.js?raw'), rush: () => import('./ready/rush.js?raw'), glitch: () => import('./ready/glitch.js?raw'), lids: () => import('./ready/lids.js?raw'),
 } satisfies Record<ReadyScene, () => Promise<{ default: string }>>
 
 /** The text of the one called `id`, named `name` in a film. */
