@@ -399,6 +399,7 @@
                     "locked": { "type": "boolean" },
                     "layer": { "type": "integer", "minimum": 0, "maximum": 100, "description": "backdrop, front: which lies over which on its row: the higher over the lower, whatever they are. 0 when left out on backdrop; on front so that it lies over what is there then. Of one layer the one that begins later is on top; on front first by what they do, as read_scene's guide says: what works on the picture, what goes over a cut, what is masked by the figures." },
                     "opacity": { "type": "number", "minimum": 0, "maximum": 1, "description": "backdrop, front: how much of it there is; 1 when left out." },
+                    "lights": { "type": "number", "minimum": 0, "maximum": 1, "description": "backdrop, a picture or a video: how much its light is on the figures, by where it is bright and its colours, as they change; 0 when left out. About 0.8 has them stand in the place instead of before it. A light the user put on a figure goes before it." },
                     "blend": { "enum": ["normal", "overlay", "soft-light", "screen", "add", "multiply"], "description": "backdrop, front: how its colours go with what is under it. screen and add only lighten (light, sparks, smoke on black); multiply only darkens (paper, shade); overlay and soft-light bring contrast and tone (a texture, a wash of colour)." },
                     "mask": { "type": "string", "description": "backdrop, front: where it is seen. front: figures, on the figures alone; around, everywhere but on them. Both rows: a picture of the film's by its id in media (add_media as image), seen where that is white, not where it is black or see-through. none: everywhere. A transition belongs on the same layer as what is masked by the figures, or higher." },
                     "media": { "type": "string", "description": "backdrop, sound: which of the film's media." },
@@ -455,6 +456,7 @@
                     "row": { "enum": ["backdrop", "front"], "description": "Has a scene go behind the figures, or before them." },
                     "layer": { "type": "integer", "minimum": 0, "maximum": 100 },
                     "opacity": { "type": "number", "minimum": 0, "maximum": 1 },
+                    "lights": { "type": "number", "minimum": 0, "maximum": 1 },
                     "blend": { "enum": ["normal", "overlay", "soft-light", "screen", "add", "multiply"] },
                     "mask": { "type": "string", "description": "none takes it away." },
                     "media": { "type": "string" },
@@ -555,7 +557,7 @@
       "name": "read_scene",
       "title": "Read a scene, or how one is written",
       "description": "Without anything: how a scene is written (all it is given: time, beats, loudness, words letter by letter, where the figures and their faces are, the shot, chance, the film's picture itself), which examples there are, the film's scenes, and its words with when each letter is sung. Read that before the first write_scene. With scene: its code whole, its params and where it stands; one that write_scene did not take, as you wrote it last. With example: the code of one that is ready; with kept, of one the user keeps to use in any film.",
-      "inputSchema": { "type": "object", "properties": {"plan": {"type": "boolean", "description": "true: the scenes of the plan too."}, "scene": {"type": "string", "description": "One of the film's, as x1."}, "example": {"enum": ["flow", "stars", "petals", "rain", "grid", "rays", "spectrum", "glints", "film", "focus", "outline", "sung", "columns", "loom", "orbit", "handheld", "beat", "drift", "wipe", "dissolve", "push", "rush", "lids", "glitch"]}, "kept": {"type": "string", "description": "One the user keeps, by its id, as k1a2b3c4d."}}, "additionalProperties": false },
+      "inputSchema": { "type": "object", "properties": {"plan": {"type": "boolean", "description": "true: the scenes of the plan too."}, "scene": {"type": "string", "description": "One of the film's, as x1."}, "example": {"enum": ["flow", "stars", "petals", "rain", "grid", "rays", "spectrum", "glints", "film", "focus", "ground", "outline", "sung", "columns", "loom", "orbit", "handheld", "beat", "drift", "wipe", "dissolve", "push", "rush", "lids", "glitch"]}, "kept": {"type": "string", "description": "One the user keeps, by its id, as k1a2b3c4d."}}, "additionalProperties": false },
       "annotations": { "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false }
     },
     {

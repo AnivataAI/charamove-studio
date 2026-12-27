@@ -50,7 +50,7 @@ export const PLAN_SINCE = 16
 const LENS_SINCE = 17
 export const sceneSince = ({ code }: Scene): number => (usesOf(code).length > 0 ? EFFECTS_SINCE : CODE_SINCE)
 /** The version that knows what is on `row`. */
-export const versionFor = ({ row, kind, amount, curve, who, stand, enter, leave, layer, opacity, blend, mask, move, cut, ...more }: { row: Row, cut?: string, move?: Move, roll?: number, turn?: number, depth?: number, hand?: number, beat?: number, kind?: string, amount?: number, curve?: Curve, who?: string, stand?: Film['stand'], enter?: Way, leave?: Way, layer?: number, opacity?: number, blend?: Blend, mask?: string }): number => (isLens({ move, ...more }) || cut || (row === 'her' && kind === 'open') ? LENS_SINCE : layer !== undefined || opacity !== undefined || blend || mask ? LAID_SINCE : kind === 'code' || row === 'front' ? CODE_SINCE : rises(kind) && amount! > 1 ? RISE_SINCE : enter || leave ? WAYS_SINCE : stand ? VISITS_SINCE : row === 'show' || who !== undefined ? CAST_SINCE : kind === 'recorded' ? RECORDED_SINCE : row === 'her' && kind === 'laugh' ? LAUGH_SINCE : curve ? CURVE_SINCE : kind === 'video' ? 4 : KNOWN_SINCE[row] ?? OLDEST)
+export const versionFor = ({ row, kind, amount, curve, who, stand, enter, leave, layer, opacity, blend, mask, move, cut, lights, ...more }: { row: Row, cut?: string, lights?: number, move?: Move, roll?: number, turn?: number, depth?: number, hand?: number, beat?: number, kind?: string, amount?: number, curve?: Curve, who?: string, stand?: Film['stand'], enter?: Way, leave?: Way, layer?: number, opacity?: number, blend?: Blend, mask?: string }): number => (isLens({ move, ...more }) || cut || lights || (row === 'her' && kind === 'open') ? LENS_SINCE : layer !== undefined || opacity !== undefined || blend || mask ? LAID_SINCE : kind === 'code' || row === 'front' ? CODE_SINCE : rises(kind) && amount! > 1 ? RISE_SINCE : enter || leave ? WAYS_SINCE : stand ? VISITS_SINCE : row === 'show' || who !== undefined ? CAST_SINCE : kind === 'recorded' ? RECORDED_SINCE : row === 'her' && kind === 'laugh' ? LAUGH_SINCE : curve ? CURVE_SINCE : kind === 'video' ? 4 : KNOWN_SINCE[row] ?? OLDEST)
 
 /** The rows of the timeline, top to bottom; `show` is when a figure is seen, `front` what is before them all, under the words. */
 export const ROWS = ['camera', 'show', 'her', 'mouth', 'caption', 'front', 'backdrop', 'sound'] as const
@@ -155,6 +155,8 @@ export interface Segment {
   layer?: number
   /** How much of it there is, 0 to 1; all of it when it is not said. */
   opacity?: number
+  /** Of a picture or a video behind the figures: how much its light is on them, 0 to 1; none when it is not said. */
+  lights?: number
   blend?: Blend
   /** Where it is seen: by the figures (MASKS), or where one of the film's pictures, called by its id, is light. */
   mask?: string
@@ -499,6 +501,8 @@ function laneIn({ row, part, kind, side, layer }: Pick<Segment, 'row' | 'part' |
 }
 
 /** What of the film's media `segment` needs to be seen or heard; the pictures a scene draws with it asks for itself. */
+/** A picture or a video behind the figures: such a one may light them. */
+export const isByPicture = ({ row, kind }: Pick<Segment, 'row' | 'kind'>) => row === 'backdrop' && (kind === 'picture' || kind === 'video')
 export const mediaOf = ({ media, mask }: Pick<Segment, 'media' | 'mask'>): string[] => [...(media === undefined ? [] : [media]), ...(mask === undefined || isByFigures(mask) ? [] : [mask])]
 
 /** So many parts a plan has at most, and so many letters what is said in it. */
@@ -581,6 +585,7 @@ export function wrongWith(segment: Segment, film: Pick<Film, 'media' | 'recordin
   for (const name of ['enter', 'leave'] as const) if (segment[name] !== undefined && !(segment.row === 'show' && WAYS.includes(segment[name]))) return `${name} is for the row show only: ${WAYS.join(', ')}`
   for (const name of ['layer', 'opacity', 'blend', 'mask'] as const) if (segment[name] !== undefined && !isLaid(segment.row)) return `${name} is for the rows ${LAID.join(' and ')} only`
   if (segment.layer !== undefined && !(Number.isInteger(segment.layer) && within(segment.layer, 0, MOST_LAYERS))) return `layer must be a whole number, 0 to ${MOST_LAYERS}`
+  if (segment.lights !== undefined && !(isByPicture(segment) && within(segment.lights, 0, 1))) return 'lights is for a picture or a video on the row backdrop: 0 to 1'
   if (segment.opacity !== undefined && !within(segment.opacity, 0, 1)) return 'opacity must be 0 to 1'
   if (segment.blend !== undefined && !BLENDS.includes(segment.blend)) return `blend must be one of ${BLENDS.join(', ')}, or normal`
   if (isByFigures(segment.mask) && segment.row !== 'front') return `mask ${segment.mask} is for the row front: what stands behind the figures is hidden by them as it is`
