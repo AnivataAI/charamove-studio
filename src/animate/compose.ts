@@ -7,7 +7,7 @@ import type { Drawn } from './camera.ts'
 import type { Blend, Film, Segment } from './document.ts'
 import type { Who } from './cast.ts'
 import type { Pictures } from '../scenes/room.ts'
-import { type Box, highAt, placeOf, viewAt } from './camera.ts'
+import { type Box, highAt, leftIn, placeOf, viewAt } from './camera.ts'
 import { drawCaption } from './captions.ts'
 import { carried } from './entrances.ts'
 import { comes, filmOf, idOf, inOrder, seenOf, standing, wholeFilm, whoOf } from './cast.ts'
@@ -30,8 +30,10 @@ export function onStage<T extends Shown>(film: Film, run: T, time: number, soon 
   if (film.action) return [{ who: undefined, run, film, share: 1 }]
   return inOrder(film).flatMap(who => {
     const one = who === undefined ? run : run.cast?.get(who) as T | undefined
-    const share = seenOf(film, who, time)
-    return one && (share > 0 || (soon && comes(film, who, time))) ? [{ who, run: one, film: standing(filmOf(film, who), time), share }] : []
+    const there = seenOf(film, who, time)
+    const share = there * leftIn(film, who, time)
+    // Whom a shot leaves out moves on: the next one may have them again.
+    return one && (share > 0 || (soon && (there > 0 || comes(film, who, time)))) ? [{ who, run: one, film: standing(filmOf(film, who), time), share }] : []
   })
 }
 

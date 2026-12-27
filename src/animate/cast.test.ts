@@ -1,14 +1,14 @@
 import type { Asked, Step } from './commands.ts'
 import type { Shown } from './compose.ts'
-import type { Film } from './document.ts'
+import type { Film, Segment } from './document.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { aimOf, halvesOf, highAt, nearestIn, viewAt } from './camera.ts'
+import { aimOf, cutsOthers, halvesOf, highAt, leftIn, nearestIn, viewAt } from './camera.ts'
 import { shotsWrong } from './checking.ts'
 import { allAlong, callOf, comes, everyone, filmOf, inOrder, isAlong, lined, placed, seenOf, placesOf, standing, standsMost, visitAt, visitBy, wholeFilm } from './cast.ts'
 import { done, Refused } from './commands.ts'
 import { onStage } from './compose.ts'
-import { CAST_SINCE, MOST_CAST, newFilm, readFilm } from './document.ts'
+import { CAST_SINCE, MOST_CAST, newFilm, readFilm, VERSION } from './document.ts'
 import { FilmStore } from './filmStore.ts'
 import { shotHere } from './shots.ts'
 
@@ -153,6 +153,42 @@ test('those who are there are drawn from the back, each by the film as it is of 
   assert.deepEqual([wrong(close), wrong(close, 'c2'), wrong(near, 'c2')], [[], [], ['face_out']])
   assert.deepEqual(shotHere(near, 'bust', 1, 'c2'), [])
   assert.equal(shotHere(near, 'bust', 1).length, 2)
+})
+
+test('a near shot that would have half of another at its side has its one alone', () => {
+  const film = two()
+  const canvas = {} as HTMLCanvasElement
+  const [size, face, fills] = [{ width: 1000, height: 1500 }, { x: 400, y: 300, width: 200, height: 200 }, { x: 0.2, y: 0.1, width: 0.6, height: 0.9 }]
+  const cast = new Map<string | undefined, Shown>()
+  const first: Shown = { canvas, size, face, fills, cast }
+  cast.set(undefined, first).set('c2', { ...first })
+  const at = (x: number, from = film) => made([{ do: 'cast', who: 'c2', set: { stand: { ...stand, x } } }], from)
+  const near = (kind: string, more: Partial<Asked> = {}) => ({ id: 's', row: 'camera', kind, start: 0, duration: 2, ...more }) as Segment
+  // Beside her, half in; far off, not at all; and as large as all of it there is nobody cut off.
+  assert.deepEqual([0.7, 1.9].map(x => cutsOthers(at(x), first, near('bust'))), [true, false])
+  assert.equal(cutsOthers(at(0.7), first, near('whole')), false)
+  assert.equal(cutsOthers(alone(), first, near('bust')), false)
+  // One who is not there then is not cut off.
+  assert.equal(cutsOthers(made([show(3, 2, { who: 'c2' })], at(0.7)), first, near('bust')), false)
+  const steps = shotHere(film, 'bust', 0, 'c2', shot => cutsOthers(film, first, shot as Segment))
+  const shown = made([add({ row: 'camera', kind: 'whole', start: 0, duration: 2 }), ...shotHere(made([add({ row: 'camera', kind: 'whole', start: 0, duration: 9 })], film), 'bust', 2, 'c2', () => true).filter(step => step.do === 'add')], film)
+  assert.equal(steps.length, 1)
+  assert.equal(shown.version, VERSION)
+  const seen = (film: Film, time: number, soon = false) => onStage(film, first, time, soon).map(({ who, share }) => [who, share])
+  assert.deepEqual(seen(shown, 1), [[undefined, 1], ['c2', 1]])
+  assert.deepEqual(seen(shown, 2.5), [['c2', 1]])
+  // She moves on where she is not seen: the next shot may have her again.
+  assert.deepEqual(seen(shown, 2.5, true), [[undefined, 0], ['c2', 1]])
+  // Passed into, they go as it comes over; and of the whole nobody is left out.
+  const shot = shown.segments.find(({ alone }) => alone)!
+  const passing = made([{ do: 'change', id: shot.id, set: { fadeIn: 1 } }], shown)
+  assert.deepEqual([2.001, 2.5, 3.1].map(time => Math.round(leftIn(passing, undefined, time) * 10) / 10), [1, 0.5, 0])
+  assert.deepEqual(seen(made([{ do: 'change', id: shot.id, set: { kind: 'whole' } }], shown), 2.5).length, 2)
+  assert.throws(() => made([{ do: 'change', id: shot.id, set: { alone: 'yes' as never } }], shown), Refused)
+  assert.throws(() => made([add({ ...nod(1), alone: true })], film), Refused)
+  // It is told of, until it is set.
+  const wrong = (set: Partial<Asked>) => { const film = made([{ do: 'change', id: shot.id, set }], shown); return shotsWrong(filmOf(film, 'c2'), 0, 9, cast.get('c2')!, 'c2').some(({ what }) => what === 'other_cut') }
+  assert.deepEqual([wrong({ alone: undefined }), wrong({ alone: true })], [true, false])
 })
 
 test('one more stands beside those who were put there by themselves, and where there is room else', () => {

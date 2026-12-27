@@ -30,6 +30,19 @@ function nearEnough(shot: Asked, { who, framings }: Seen, before: Asked | undefi
   return kind && !(before?.kind === kind && before.who === who) ? { ...shot, kind } : shot
 }
 
+/**
+ * A near shot of one that would have another only in part has that one alone. To such a shot, and from it, it is cut:
+ * whoever is gone would be seen to go.
+ */
+export function apart(shots: readonly Asked[], cutsOthers: (shot: Asked) => boolean): Asked[] {
+  let last: Asked | undefined
+  return shots.map(shot => {
+    const next: Asked = { ...shot, ...(cutsOthers(shot) ? { alone: true } : {}) }
+    if (last && !next.alone !== !last.alone) delete next.fadeIn
+    return last = next
+  })
+}
+
 export function inTurns(shots: readonly Asked[], cast: readonly Seen[]): Asked[] {
   if (cast.length < 2) return [...shots]
   const seen = new Map<Who, number>()

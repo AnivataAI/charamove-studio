@@ -427,6 +427,7 @@
                     "hand": { "type": "number", "minimum": 0, "maximum": 1, "description": "camera: held by hand: it wanders a little. 0.4 to 0.8." },
                     "beat": { "type": "number", "minimum": 0, "maximum": 1, "description": "camera: comes a little nearer with each beat of the music, most on a bar's first. 0.4 to 0.8, for the loud parts only." },
                     "slide": { "type": "number", "minimum": -1, "maximum": 1, "description": "camera: around-left, around-right: where what stands behind begins. By itself; leave it out." },
+                    "alone": { "type": "boolean", "description": "camera, where the film has several figures: a shot near one of them without the others in it. For one so near that it would have half of another at its side; leave it out where both are there whole, or are to be." },
                     "x": { "type": "number", "minimum": -8, "maximum": 8, "description": "camera: aimed so far to the right of where its kind is, in shares of what is seen; 0 as usual." },
                     "y": { "type": "number", "minimum": -8, "maximum": 8, "description": "camera: likewise, down." }
                   },
@@ -482,6 +483,7 @@
                     "hand": { "type": "number", "minimum": 0, "maximum": 1 },
                     "beat": { "type": "number", "minimum": 0, "maximum": 1 },
                     "slide": { "type": "number", "minimum": -1, "maximum": 1 },
+                    "alone": { "type": "boolean" },
                     "x": { "type": "number", "minimum": -8, "maximum": 8 },
                     "y": { "type": "number", "minimum": -8, "maximum": 8 },
                     "name": { "type": "string", "maxLength": 200 },

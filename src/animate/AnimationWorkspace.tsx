@@ -640,7 +640,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
         ? kindsOf(standing(film, time), state.her.run).map(kind => ({
             name: copy.setTo(words.shotHere, words.framings[kind]),
             run: from(() => act(() => {
-              const steps = shotHere(film, kind, time, who)
+              const steps = shotHere(film, kind, time, who, shot => bench.cutsOthers(film, shot))
               if (steps.length > 0) bench.perform(steps, 'shot')
               setChosen(shotAt(bench.film!, time)?.id ?? null)
             })),

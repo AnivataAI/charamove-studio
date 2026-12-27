@@ -59,11 +59,11 @@ import { heldOf, HIGH, hold, keyOf, lightOf, partsOf, smoothed, timesOf, WIDE, t
 import { rolesOf } from '../scenes/parts.ts'
 import { Scenes } from '../scenes/scenes.ts'
 import { Video } from './video.ts'
-import { calmed, framingsOf, landsIn, shotsOf } from './camera.ts'
+import { calmed, cutsOthers, framingsOf, landsIn, shotsOf } from './camera.ts'
 import { everyone, filmOf, idOf, lined, otherOf, placed, seenOf, showsOf, standsMost, wholeFilm } from './cast.ts'
 import { onStage } from './compose.ts'
 import { draftShots, shotsAmong } from './shots.ts'
-import { inTurns, type Seen } from './turns.ts'
+import { apart, inTurns, type Seen } from './turns.ts'
 import { linesOf, timedOf } from './speech.ts'
 import { fitLines } from './lineWork.ts'
 import { Looker } from './agentLook.ts'
@@ -1297,15 +1297,16 @@ export class Bench {
         lands: shot => landsIn(now, her.run, { ...shot, ...(who === undefined ? {} : { who }) } as Segment),
         hands: hers.filter(({ part }) => part === 'gesture').map(({ start, duration }) => ({ start, end: start + duration })),
       })
-      const free = shotsAmong(who === undefined ? inTurns(all, this.seenIn(now, who, mouth && !musicOnly ? row : null)) : all, now, from, to)
+      const theirs = who === undefined ? inTurns(all, this.seenIn(now, who, mouth && !musicOnly ? row : null)) : all.map(shot => ({ ...shot, who }))
+      const free = shotsAmong(apart(theirs, shot => this.cutsOthers(now, shot)), now, from, to)
       steps.push({ do: 'redo', rows: ['camera'], segments: free, ...range, all: true })
-      shown = [...shotsOf(now).filter(({ locked, source, start }) => locked || source !== 'auto' || start < (from ?? 0) || start >= (to ?? Infinity)), ...free.map(shot => (who === undefined ? shot : { ...shot, who }))]
+      shown = [...shotsOf(now).filter(({ locked, source, start }) => locked || source !== 'auto' || start < (from ?? 0) || start >= (to ?? Infinity)), ...free]
     } else if (whole && shots !== false && who !== undefined && from === undefined && to === undefined && !now.segments.some(({ row, source }) => row === 'her' && source === 'auto')) {
       // Their first draft, put in after the shots were laid out: those made by themselves were all of the others.
       const all = shotsOf(now)
       const own = all.filter(({ locked, source }) => !locked && source === 'auto')
       if (own.length > 0 && !all.some(shot => shot.kind !== 'whole' && shot.who === who)) {
-        const shared = inTurns(own.map(({ id, source, locked, ...shot }) => shot as Asked), this.seenIn(now, who, mouth && !musicOnly ? row : null))
+        const shared = apart(inTurns(own.map(({ id, source, locked, ...shot }) => shot as Asked), this.seenIn(now, who, mouth && !musicOnly ? row : null)), shot => this.cutsOthers(now, shot))
         steps.push({ do: 'redo', rows: ['camera'], segments: shotsAmong(shared, now), all: true })
         shown = [...all.filter(shot => !own.includes(shot)), ...shared]
       }
@@ -1315,6 +1316,12 @@ export class Bench {
     if (whole && who === undefined && shotsOf(now).length === 0 && !now.noShots) steps.push({ do: 'film', set: { noShots: shots === false } })
     this.perform(steps, first.length > 0 ? 'beats' : whole ? 'draft' : mouth ? 'mouth' : shots ? 'shots' : 'captions', { by, auto: true, said: true })
     return { mouth: row.length, byWords, musicOnly, shots: shotsOf(store.film).length, captions: makes ? store.film.segments.filter(segment => segment.row === 'caption' && segment.who === who).length : 0 }
+  }
+
+  /** Whether `shot` of the film `now` is one's view of would have another only in part. */
+  cutsOthers(now: Film, shot: Asked): boolean {
+    const her = this.state.her?.run
+    return !!her && cutsOthers(now, her, shot as Segment)
   }
 
   /** Those in the film `now` is one's view of who do something in it, `who` with the mouth `row` where it is being made anew: for whose shots it is to be. */
