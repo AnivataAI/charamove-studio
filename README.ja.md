@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="src/brand/charamove-studio-badge-flat-on-dark.svg">
-    <img src="src/brand/charamove-studio-badge-flat.svg" alt="Charamove Studio" width="420">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/charamove-studio-flat-on-dark.svg">
+    <img src="docs/images/charamove-studio-flat.svg" alt="Charamove Studio" width="480">
   </picture>
 </p>
 
