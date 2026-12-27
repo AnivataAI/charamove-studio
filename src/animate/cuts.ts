@@ -15,14 +15,17 @@ export const cutsOut = ({ cut }: Pick<Segment, 'cut'>) => cut === 'out' || cut =
 export const AS_ONE = 0.0021
 
 const kept = new WeakMap<readonly Segment[], readonly number[]>()
+/** `end`, or when one of `segments` begins that is right after it but for how the two were rounded: that is when what is seen changes. */
+export const asNext = (end: number, segments: readonly Segment[], near = AS_ONE) => segments.find(({ start }) => Math.abs(start - end) < near)?.start ?? end
+
 /** When she is cut to another pose, seconds, in order. An action has none: a game goes from one to another. */
 export function cutsOf({ action, segments }: Pick<Film, 'action' | 'segments'>): readonly number[] {
   if (action) return []
   let cuts = kept.get(segments)
   if (!cuts) {
-    const hers = segments.filter(({ row, cut }) => row === 'her' && cut)
-    cuts = [...new Set(hers.flatMap(segment => [...(cutsIn(segment) ? [segment.start] : []), ...(cutsOut(segment) ? [endOf(segment)] : [])]))].sort((a, b) => a - b)
-      .filter((each, at, all) => at === all.length - 1 || all[at + 1] - each > AS_ONE)
+    const all = segments.filter(({ row }) => row === 'her')
+    const hers = all.filter(({ cut }) => cut)
+    cuts = [...new Set(hers.flatMap(segment => [...(cutsIn(segment) ? [segment.start] : []), ...(cutsOut(segment) ? [asNext(endOf(segment), all)] : [])]))].sort((a, b) => a - b)
     kept.set(segments, cuts)
   }
   return cuts

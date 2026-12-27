@@ -50,12 +50,17 @@ test('at each of her steps she is asked for what is on that side of a cut, howev
   }
 })
 
-test('one that ends where the next begins leaves nothing between them, though each was rounded', () => {
-  for (const [start, long] of [[1 / 3, 4 / 3], [1 / 3, 1 / 3], [2 / 3, 1], [1.1, 7 / 30]]) {
-    const film = made([her('head', 'turn-left', start, long, { amount: 1, cut: 'both' }), her('gesture', 'wave', start, long, { side: 'R', cut: 'both' }), her('head', 'turn-left', start + long, 2, { amount: 1, cut: 'both' }), her('gesture', 'wave', start + long, 2, { side: 'R', cut: 'both' })])
-    assert.equal(cutsOf(film).length, 3)
-    for (let frame = Math.ceil(start * 60 + 0.01); frame < (start + long + 1) * 60; frame += 1) for (const time of [frame / 60, timeOf(film, seenStep(film, frame / 60))]) {
-      assert.ok(at(film, time).headYaw < -0.8 && at(film, time).handWaveR === 1, `${start} ${frame}`)
+test('one that ends where the next begins leaves nothing between them, nor is over it, though each was rounded', () => {
+  for (const [start, long] of [[1 / 3, 4 / 3], [1 / 3, 1 / 3], [2 / 3, 1], [1.1, 7 / 30], [2 / 3, 2 / 3], [1 / 6, 1 / 6], [5 / 24, 1 / 3]]) for (const cut of ['both', undefined] as const) {
+    const film = made([her('head', 'turn-left', start, long, { amount: 1, cut: 'both' }), her('gesture', 'wave', start, long, { side: 'R', cut: 'both' }), her('head', 'turn-right', start + long, 2, { amount: 1, cut }), her('gesture', 'point', start + long, 2, { side: 'R', cut })])
+    const then = film.segments.find(({ kind }) => kind === 'point')!.start
+    assert.deepEqual(cutsOf(film).slice(0, 2), [film.segments[0].start, then])
+    for (let frame = Math.ceil(start * 60 + 0.01); frame < (start + long + 1) * 60; frame += 1) {
+      const { headYaw, handWaveR, handPointR } = at(film, timeOf(film, seenStep(film, frame / 60)))
+      const before = frame / 60 < then - 1e-6
+      assert.deepEqual([handWaveR, handPointR], before ? [1, 0] : [0, 1], `${start} ${long} ${cut} ${frame}`)
+      // One that is not cut to is come to as ever.
+      if (before || cut) assert.ok(before ? headYaw < -0.8 : headYaw > 0.8, `${start} ${long} ${cut} ${frame}`)
     }
   }
 })
