@@ -178,6 +178,10 @@ test('one who joins once the shots are laid out has near shots of their own with
   assert.ok(near().every(({ who }) => who === undefined))
   const [mine] = near()
   bench.perform([{ do: 'change', id: mine.id, set: { zoom: 2 } }, { do: 'join', id: 'c2', figure: figure('two'), stand: { x: 0.7, y: 1.14, size: 1.1 } } as never], 'join')
+  // A draft asked for without shots leaves them.
+  await bench.fit({ whole: true, captions: false, shots: false, who: 'c2' })
+  assert.ok(near().every(({ who }) => who === undefined))
+  bench.state.store!.undo()
   await bench.fit({ whole: true, captions: false, who: 'c2' })
   assert.deepEqual(bench.film!.segments.find(({ id }) => id === mine.id)?.who, undefined)
   const [one, two] = [undefined, 'c2'].map(who => near().filter(shot => shot.who === who).length)

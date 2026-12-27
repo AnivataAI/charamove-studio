@@ -101,18 +101,18 @@ export interface Her {
   leave: () => void
 }
 
-/** A figure made ready to be put in a film. */
 /**
  * Where one cut off at the waist stands: lower than the frame's foot, or its cut edge would be seen as it sways. Most
  * reach nearly to the foot of their canvas; one that ends well above it is so much larger, its top where theirs is.
  */
 export function standCut(high: number, layers: readonly { role: string, y: number, h: number }[] = []): Film['stand'] {
-  const ends = Math.max(0, ...layers.filter(({ role }) => role === 'topwear').map(({ y, h }) => (y + h) / high))
+  const ends = Math.max(0, ...layers.filter(({ role }) => role === 'topwear' || role === 'bottomwear').map(({ y, h }) => (y + h) / high))
   const size = ends > 0.6 && ends < 0.95 ? Math.round(1.1 * USUAL_END / ends * 1000) / 1000 : 1.1
   return { x: 0.5, y: Math.round((0.04 + size) * 1000) / 1000, size }
 }
 const USUAL_END = 0.976
 
+/** A figure made ready to be put in a film. */
 export interface Ready {
   figure: NonNullable<Film['figure']>
   /** Where one like her stands well. */
@@ -1287,8 +1287,8 @@ export class Bench {
       const free = shotsAmong(who === undefined ? inTurns(all, this.seenIn(now, who, mouth && !musicOnly ? row : null)) : all, now, from, to)
       steps.push({ do: 'redo', rows: ['camera'], segments: free, ...range, all: true })
       shown = [...shotsOf(now).filter(({ locked, source, start }) => locked || source !== 'auto' || start < (from ?? 0) || start >= (to ?? Infinity)), ...free.map(shot => (who === undefined ? shot : { ...shot, who }))]
-    } else if (whole && who !== undefined && from === undefined && to === undefined) {
-      // Put in after the shots were laid out: those made by themselves were all of the others.
+    } else if (whole && shots !== false && who !== undefined && from === undefined && to === undefined && !now.segments.some(({ row, source }) => row === 'her' && source === 'auto')) {
+      // Their first draft, put in after the shots were laid out: those made by themselves were all of the others.
       const all = shotsOf(now)
       const own = all.filter(({ locked, source }) => !locked && source === 'auto')
       if (own.length > 0 && !all.some(shot => shot.kind !== 'whole' && shot.who === who)) {

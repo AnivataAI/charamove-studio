@@ -27,12 +27,14 @@ export function knownOf(film: Film): string {
 
 /** The faces that are seen at `time`, with the hair about them, in shares of the frame. */
 function facesAt(film: Film, time: number): Box[] {
-  const cast = new Map(everyone(film).flatMap(who => { const one = drawnAs(film, who); return one ? [[who, one] as const] : [] }))
+  // Each knows of all, as they do on the bench: a shot is of whoever it says, whoever's face is asked for.
+  const cast = new Map<Who, Drawn>()
+  for (const who of everyone(film)) { const one = drawnAs(film, who); if (one) cast.set(who, { ...one, cast }) }
   const first = cast.get(undefined) ?? [...cast.values()][0]
   if (!first) return []
   const { width, height } = film.frame
   return [...cast].flatMap(([who, one]) => {
-    const face = faceSeen(filmOf(film, who), time, cast.size > 1 ? { ...one, cast: cast as never } : one, who)
+    const face = faceSeen(filmOf(film, who), time, cast.size > 1 ? one : { ...one, cast: undefined }, who)
     return face ? [{ x: (face.x - 0.3 * face.width) / width, y: (face.y - 0.45 * face.height) / height, width: 1.6 * face.width / width, height: 1.55 * face.height / height }] : []
   }).filter(({ x, y, width, height }) => x < 1 && y < 1 && x + width > 0 && y + height > 0)
 }

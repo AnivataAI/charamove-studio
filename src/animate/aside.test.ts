@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Film, Segment } from './document.ts'
-import { headsIn, know, knownOf, largestAbout, liesOver, roomAbout } from './aside.ts'
+import { facesIn, headsIn, know, knownOf, largestAbout, liesOver, roomAbout } from './aside.ts'
 import { newFilm } from './document.ts'
 
 const SIZE = [1920, 1080] as const
@@ -35,7 +35,7 @@ test('the head is where the shots have it, and nowhere before she was once drawn
   assert.equal(middle(0.1, 4.2), middle(0.1, 4))
   assert.ok(headsIn(one, 1, 7)!.width > headsIn(one, 1, 4)!.width * 1.5)
   // Whoever comes in only later is not here now, however far off that is; what is held is until something ends it.
-  const two = { ...one, seconds: 200, others: [{ id: 'b', name: '', figure: one.figure!, stand: { x: 0.9, y: 1, size: 1 }, seed: 2 }] } as unknown as Film
+  const two = { ...one, seconds: 200, others: [{ id: 'b', name: '', figure: one.figure!, stand: { x: 0.62, y: 1, size: 1 }, seed: 2 }] } as unknown as Film
   const both = headsIn(two, 1, 3)!
   const later = { ...two, segments: [...two.segments, { id: 'w', row: 'show', kind: 'stand', who: 'b', start: 100, duration: 10, amount: 1, source: 'hand' }] } as unknown as Film
   assert.ok(headsIn(later, 1, 3)!.width < both.width / 1.5)
@@ -47,4 +47,14 @@ test('the head is where the shots have it, and nowhere before she was once drawn
   const [first, ...rest] = one.segments
   assert.equal(headsIn({ ...one, segments: [...one.segments, { id: 'v', row: 'sound', kind: 'voice', start: 0, duration: 2, amount: 1, source: 'hand' }] }, 0.1, 3.9), headsIn(one, 0.1, 3.9))
   assert.ok(headsIn({ ...one, segments: [{ ...first, x: -0.25 }, ...rest] }, 0.1, 3.9)!.x > headsIn(one, 0.1, 3.9)!.x + 0.2)
+})
+
+test('beside another, a face is where the shot of them has it, as large as it is there', () => {
+  know('aside-a', her)
+  know('aside-b', her)
+  const at = (package_: string) => ({ key: package_, package: package_, name: package_ })
+  const made = (who?: string): Film => ({ ...film([shot('a', 0, 4, { kind: 'close', ...(who ? { who } : {}) })]), figure: at('aside-a'), stand: { x: 0.3, y: 1.14, size: 1.1 }, others: [{ id: 'b', name: '', figure: at('aside-b'), stand: { x: 0.7, y: 1.14, size: 1.1 }, seed: 2 }] }) as unknown as Film
+  const alone = { ...made(), others: undefined } as unknown as Film
+  const [face] = facesIn(alone, 0.5, 3.5)
+  for (const who of [undefined, 'b']) assert.ok(facesIn(made(who), 0.5, 3.5).some(each => Math.abs(each.height - face.height) < 0.01 && Math.abs(each.x + each.width / 2 - 0.5) < 0.1), who)
 })

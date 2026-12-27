@@ -46,7 +46,7 @@ export function paramsIn(value: unknown): SceneParam[] {
     if (kind === 'text') return [{ ...about, kind, value: String(given ?? '').slice(0, 500) }]
     if (kind === 'image') return [{ ...about, kind, value: typeof given === 'string' ? given.slice(0, 40) : null }]
     if (kind === 'point' || kind === 'area') return isPlace(given, kind) && given.with === undefined ? [{ ...about, kind, value: kind === 'point' ? { x: given.x, y: given.y } : { x: given.x, y: given.y, width: given.width, height: given.height } }] : []
-    if (kind === 'choice' && Array.isArray(choices)) return [{ ...about, kind, value: String(given), choices: choices.slice(0, MOST).map(choice => String(choice).slice(0, 80)), ...(Array.isArray(names) ? { names: choices.slice(0, MOST).map((choice, at) => nameIn(names[at], String(choice))) } : {}) }]
+    if (kind === 'choice' && Array.isArray(choices)) return [{ ...about, kind, value: String(given), choices: choices.slice(0, MOST).map(choice => String(choice).slice(0, 80)), ...(Array.isArray(names) ? { names: choices.slice(0, MOST).map((choice, at) => nameIn(names[at], String(choice).slice(0, 80))) } : {}) }]
     return []
   })
 }
