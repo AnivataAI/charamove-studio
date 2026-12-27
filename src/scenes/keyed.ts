@@ -4,6 +4,8 @@ import type { Segment } from '../animate/document.ts'
 import type { Key } from './keys.js'
 import type { SceneParam, SceneValues } from './params.ts'
 import { isKeyed, keyedAt } from './keys.js'
+import { CHANGES } from './params.ts'
+import { isPlace } from './places.js'
 import { zeroOf } from './sheet.ts'
 
 const tidy = (time: number) => Math.round(time * 1000) / 1000
@@ -18,9 +20,10 @@ export function setAt({ start, duration }: Segment, time: number, each: number):
 
 /** The moments `given` sets of `param`, as it goes by them: another kind of thing, as it may have been before its code was written anew, is as the code has it. Null where it does not change. */
 export function keysOf(param: SceneParam, given: SceneValues[string] | null): readonly Key[] | null {
-  if (given === null || !isKeyed(given) || (param.kind !== 'number' && param.kind !== 'colour')) return null
-  const { value: usual, kind } = param
-  return given.map(key => (typeof key.value !== typeof usual ? { ...key, value: usual } : kind === 'number' ? { ...key, value: Math.min(param.max, Math.max(param.min, key.value as number)) } : key))
+  if (given === null || !isKeyed(given) || !CHANGES.includes(param.kind)) return null
+  const { value: usual, kind } = param as SceneParam & { kind: 'number' | 'colour' | 'point' | 'area' }
+  if (kind === 'point' || kind === 'area') return given.map(key => (isPlace(key.value, kind) ? key : { ...key, value: usual }))
+  return given.map(key => (typeof key.value !== typeof usual ? { ...key, value: usual } : kind === 'number' ? { ...key, value: Math.min((param as { max: number }).max, Math.max((param as { min: number }).min, key.value as number)) } : key))
 }
 
 /** Which of `keys` is `at` that moment, or so near (`within`, s) that no other frame is between; −1 where none is. */

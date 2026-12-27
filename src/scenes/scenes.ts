@@ -20,6 +20,7 @@ import { alsoAt, cutOf, frontAt, onlyOf, onSide, seenAt, sidesFor, worksOn, type
 import { cardFor } from './card.ts'
 import { codeOf, hashOf } from './code.ts'
 import { figuresAt } from './figures.ts'
+import { behindIn, shotOf, withIn } from './placed.ts'
 import { levelsOf } from './levels.ts'
 import { Room, SceneSlow, SceneWrong } from './room.ts'
 import { roomsOf, sheetOf, zeroOf } from './sheet.ts'
@@ -80,9 +81,6 @@ export function cameBack(): void {
 }
 const begins = (hash: string) => { on.set(hash, (on.get(hash) ?? 0) + 1); mark() }
 const ends = (hash: string) => { const left = (on.get(hash) ?? 1) - 1; if (left > 0) on.set(hash, left); else on.delete(hash); mark() }
-
-/** What stands behind is seen by. */
-const behindIn = (view: View): View => (view.behind ? { ...view.behind, roll: view.roll } : view)
 
 /** How many times larger than the frame `segment` is drawn: as the nearest shot over it needs. */
 function nearnessOf(film: Film, segment: Segment, run: Shown | null): number {
@@ -221,8 +219,8 @@ class Running {
 
   /** Where everyone is in it, and what the shot shows: they may be moved while the time stays. */
   private seenOf({ film, segment, time, around }: Wanted): string {
-    const { figures, view } = this.momentOf(film, segment, time, around, 1, 1)
-    return JSON.stringify([figures, view])
+    const { figures, view, shot, faces } = this.momentOf(film, segment, time, around, 1, 1)
+    return JSON.stringify([figures, view, shot, faces])
   }
 
   /** Which of the sounds and pictures there are: they come one after another. */
@@ -361,7 +359,11 @@ class Running {
     const whole = { x: 0, y: 0, width: film.frame.width, height: film.frame.height }
     const before = segment.row !== 'backdrop'
     const only = onlyOf(film, segment)
-    return { time: Math.max(0, time - zeroOf(segment)), ...(worksOn(film, segment).length > 0 ? { cut: cutOf(film, segment) - zeroOf(segment) } : {}), across, down, view: before ? { ...whole, zoom: 1 } : { x, y, width, height, zoom: film.frame.width / seen.width }, figures: run ? figuresAt(film, run, time, view, before).filter(({ id }) => only === undefined || id === only) : [] }
+    const all = run ? figuresAt(film, run, time, view, before) : []
+    const followed = withIn(segment.values)
+    // Whom a place goes with may be another than the one it is for.
+    const faces = followed.size > 0 ? { faces: Object.fromEntries(all.filter(({ id }) => followed.has(id)).map(({ id, face }) => [id, face])) } : {}
+    return { time: Math.max(0, time - zeroOf(segment)), ...(worksOn(film, segment).length > 0 ? { cut: cutOf(film, segment) - zeroOf(segment) } : {}), across, down, view: before ? { ...whole, zoom: 1 } : { x, y, width, height, zoom: film.frame.width / seen.width }, ...(before ? { shot: shotOf(view, film.frame) } : {}), ...faces, figures: only === undefined ? all : all.filter(({ id }) => id === only) }
   }
 
   private fail(error: unknown, wanted: Wanted, key: string): void {
