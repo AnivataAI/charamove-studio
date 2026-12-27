@@ -29,7 +29,7 @@ export function levelsOf(sound: Heard): Promise<Levels> {
 
 /**
  * `re` and `im`, SIZE each, turned into their spectrum where they are. Gone through hundreds of millions of times for a
- * song: no array is made for a few values at once, which WebKit takes some fifty times as long for.
+ * song: its innermost loop makes no array for a few values at once, which WebKit takes many times as long for.
  */
 function transform(re: Float32Array, im: Float32Array, turns: readonly Float32Array[]): void {
   for (let index = 1, other = 0; index < SIZE; index += 1) {

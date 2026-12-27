@@ -10,11 +10,14 @@ globalThis.MessageChannel = class {
 } as never
 
 const RATE_OF_SOUND = 48000
-/** A second of each of `tones` (Hz), one after another, 0 for silence; on two channels, all of it on the first. */
+/** A second of each of `tones` (Hz), one after another, 0 for silence; on two channels by turns. */
 function sound(tones: readonly number[]) {
-  const all = Float32Array.from({ length: tones.length * RATE_OF_SOUND }, (_, at) => Math.sin(2 * Math.PI * tones[Math.floor(at / RATE_OF_SOUND)] * at / RATE_OF_SOUND))
-  const channels = [all, new Float32Array(all.length)]
-  return { sampleRate: RATE_OF_SOUND, length: all.length, numberOfChannels: 2, getChannelData: (index: number) => channels[index] }
+  const length = tones.length * RATE_OF_SOUND
+  const channels = [0, 1].map(channel => Float32Array.from({ length }, (_, at) => {
+    const index = Math.floor(at / RATE_OF_SOUND)
+    return index % 2 === channel ? Math.sin(2 * Math.PI * tones[index] * at / RATE_OF_SOUND) : 0
+  }))
+  return { sampleRate: RATE_OF_SOUND, length, numberOfChannels: 2, getChannelData: (index: number) => channels[index] }
 }
 /** The band a pitch is in: they go from 40 to 12000 Hz, each as many times higher than the last. */
 const bandOf = (tone: number) => Math.floor(Math.log(tone / 40) / Math.log(12000 / 40) * BANDS)
