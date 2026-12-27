@@ -150,8 +150,8 @@ pub struct Animations {
     begun: Mutex<HashMap<String, Begun>>,
     /// Held while a film is written: what is there is looked at first.
     writing: Mutex<()>,
-    /// The film files that are being written or taken in, by the page's name for each: one that is stopped is not here any more.
-    pub(crate) filing: Mutex<HashSet<String>>,
+    /// The film files that are to be written or taken in no further, by the page's name for each.
+    pub(crate) stopped: Mutex<HashSet<String>>,
 }
 
 impl Animations {
@@ -170,7 +170,7 @@ impl Animations {
                 }
             }
         }
-        Ok(Self { root, begun: Mutex::default(), writing: Mutex::default(), filing: Mutex::default() })
+        Ok(Self { root, begun: Mutex::default(), writing: Mutex::default(), stopped: Mutex::default() })
     }
 
     /// Takes away what was begun and not finished: the page that wrote it is gone, or the studio ends.

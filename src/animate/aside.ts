@@ -39,33 +39,41 @@ function facesAt(film: Film, time: number): Box[] {
 
 /** A shot seen for less than this (s), and for less than a third of the time, counts for nothing: one has hardly come to it. */
 const PASSING = 0.4
+export const isPassing = (seen: number, all: number) => seen < Math.min(PASSING, all / 3)
 
 /** So long (s) after a shot, or before it, where a face is still goes by it: it comes over from the last one. Who is there, and what they hold, may go by what is far off. */
 const STILL = 12
 /** What was worked out last: while a film is changed most of it stays. */
-const heads = new Map<string, Box | null>()
+const heads = new Map<string, { faces: Box[], head: Box | null }>()
 const KEPT = 2000
 
 /** What of the frame the faces have from `from` to `to`, in every shot there. */
-export function headsIn(film: Film, from: number, to: number): Box | null {
+export const headsIn = (film: Film, from: number, to: number): Box | null => lookedAt(film, from, to).head
+/** Where each of them is by itself, at several times. */
+export const facesIn = (film: Film, from: number, to: number): readonly Box[] => lookedAt(film, from, to).faces
+
+function lookedAt(film: Film, from: number, to: number) {
   film = wholeFilm(film)
   const by = film.segments.filter(({ row, part, start, duration }) => row === 'show' || (row === 'her' && (part === 'head' || part === 'body')) || (row === 'camera' && start < to + STILL && start + duration > from - STILL))
   const key = JSON.stringify([from, to, knownOf(film), by.map(numberOf)])
-  let head = heads.get(key)
-  if (head === undefined) {
-    head = lookedFor(film, from, to)
-    heads.set(key, head)
+  let found = heads.get(key)
+  if (!found) {
+    const faces = lookedFor(film, from, to)
+    heads.set(key, found = { faces, head: aboutAll(faces) })
     if (heads.size > KEPT) heads.delete(heads.keys().next().value!)
   }
-  return head
+  return found
 }
 
-function lookedFor(film: Film, from: number, to: number): Box | null {
+function lookedFor(film: Film, from: number, to: number): Box[] {
   const changes = [...new Set([...shotsOf(film), ...film.segments.filter(({ row }) => row === 'show')].flatMap(each => [each.start, endOf(each)]))].filter(time => time > from && time < to).sort((a, b) => a - b)
   const parts = [from, ...changes].map((start, at) => [start, changes[at] ?? to] as const)
-  const long = parts.filter(([start, end]) => end - start >= Math.min(PASSING, (to - from) / 3))
+  const long = parts.filter(([start, end]) => !isPassing(end - start, to - from))
   const times = (long.length > 0 ? long : parts).flatMap(([start, end]) => [start + 0.01, (start + end) / 2, end - 0.01])
-  const all = times.flatMap(time => facesAt(film, time))
+  return times.flatMap(time => facesAt(film, time))
+}
+
+function aboutAll(all: readonly Box[]): Box | null {
   if (all.length === 0) return null
   const [left, top] = [Math.max(0, Math.min(...all.map(({ x }) => x))), Math.max(0, Math.min(...all.map(({ y }) => y)))]
   return { x: left, y: top, width: Math.min(1, Math.max(...all.map(({ x, width }) => x + width))) - left, height: Math.min(1, Math.max(...all.map(({ y, height }) => y + height))) - top }

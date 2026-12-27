@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Copying, StudioHost } from '../host.ts'
+import { Agent } from './agent.ts'
 import { Bench } from './bench.ts'
 
 test('of a film file that takes a while it is told how far it is, and it can be stopped', async () => {
@@ -32,4 +33,19 @@ test('of a film file that takes a while it is told how far it is, and it can be 
     await opening
     assert.equal(bench.state.filing, null)
   }
+})
+
+test('an AI is told how far a film file is that it has opened, and can stop it', { timeout: 60_000 }, async () => {
+  let going: Copying | undefined
+  const host = { films: async () => [], takeFilm: (_: string, how: Copying) => new Promise((_, fail) => { going = how; how.signal.addEventListener('abort', () => fail('stopped')) }) } as unknown as StudioHost
+  const agent = new Agent(host, new Bench(host, () => {}), () => ({ state: 'none' }) as never, () => {})
+  const ask = async (tool: string, args: Record<string, unknown>) => (await agent.answer({ client: 'x', from: 1, tool, args })) as { ok: boolean, code?: string, data?: { job: string, done?: number } }
+  const asked = ask('open_project', { file: '/x.charafilm' })
+  while (!going) await new Promise(resolve => setTimeout(resolve, 5))
+  going.onShare(0.25)
+  const { data } = await asked
+  assert.equal(data!.done, 0.25)
+  const cut = await ask('job', { job: data!.job, action: 'cancel' })
+  assert.deepEqual([cut.ok, going.signal.aborted], [false, true])
+  assert.notEqual(cut.code, 'cannot_do')
 })

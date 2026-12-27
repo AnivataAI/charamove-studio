@@ -8,7 +8,7 @@ export const params = {
 
 // Each stands on the ground: where their feet meet it is dark, their shadow lies along it, and wet ground has their
 // likeness. `who`: for each the middle, how far down they stand, how high they are and how much of them is there.
-const [MOST, GONE] = [4, 1.25]
+const [MOST, GONE] = [4, 1.12]
 const GROUND = `
 uniform vec4 who[${MOST}];
 uniform float across[${MOST}], there[${MOST}];

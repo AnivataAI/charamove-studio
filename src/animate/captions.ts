@@ -5,7 +5,7 @@ import type { Asked } from './commands.ts'
 import type { Captions, Film, Segment, Words } from './document.ts'
 import type { Line } from './speech.ts'
 import type { Box } from './camera.ts'
-import { headsIn } from './aside.ts'
+import { facesIn, isPassing, knownOf } from './aside.ts'
 import { endOf, MOST_LETTERS } from './document.ts'
 import { languageOf } from './speech.ts'
 
@@ -155,42 +155,90 @@ export function captionAt(film: Pick<Film, 'segments'>, time: number): Segment |
 }
 
 const kept = new Map<string, Laid>()
+function laidAt(context: Context, film: Film, look: Captions, { text, under }: Segment, y: number): Laid {
+  const key = JSON.stringify([text, under, look.size, look.x, y, look.font, film.frame.width, film.frame.height, film.words?.language])
+  let laid = kept.get(key)
+  if (!laid) {
+    if (kept.size > 300) kept.clear()
+    kept.set(key, laid = layOut(film, { ...look, y }, { text, under }, measureOn(context)))
+  }
+  return laid
+}
+
 /** As `layOut`, kept for the next frame; where captions keep off faces and this one would lie over one, it is as near as it can be to where it was to be. */
 export function laidOn(context: Context, film: Film, segment: Segment): Laid | null {
   const look = film.captions
   if (!look) return null
-  const { text, under } = segment
-  const at = (y: number) => {
-    const key = JSON.stringify([text, under, look.size, look.x, y, look.font, film.frame.width, film.frame.height, film.words?.language])
-    let laid = kept.get(key)
-    if (!laid) {
-      if (kept.size > 300) kept.clear()
-      kept.set(key, laid = layOut(film, { ...look, y }, { text, under }, measureOn(context)))
-    }
-    return laid
-  }
-  const own = at(look.y)
+  const own = laidAt(context, film, look, segment, look.y)
   // One that is empty, as while it is written, covers nothing.
   if (!look.aside || own.height === 0) return own
-  // By the shots it is seen in, all of them: the next one there is where this one is.
-  const [from, to] = [segment.start, endOf(segment)]
-  const shots = film.segments.filter(({ row, start, duration }) => row === 'camera' && start < to && start + duration > from)
-  const head = headsIn(film, Math.min(from, ...shots.map(({ start }) => start)), Math.max(to, ...shots.map(endOf)))
-  if (!head) return own
-  const over = (laid: Laid) => overOf(laid, head, film.frame)
-  if (over(own) <= SOME) return own
-  return [0, 1].sort((a, b) => Math.abs(a - look.y) - Math.abs(b - look.y)).map(at).reduce((best, laid) => (over(laid) < over(best) && over(best) > SOME ? laid : best), own)
+  const y = placeIn(film, segment, (one, y) => laidAt(context, film, look, one, y))
+  return y === look.y ? own : laidAt(context, film, look, segment, y)
 }
 
+const places = new WeakMap<Film, { known: string, by: Map<string, number> }>()
+/**
+ * How far down `segment` is. All that is said in one shot is in the same place, or it would jump about while nothing
+ * else does; what goes over a cut belongs to the shot that has most of it.
+ */
+function placeIn(film: Film, segment: Segment, laid: (segment: Segment, y: number) => Laid): number {
+  const look = film.captions!
+  const known = knownOf(film)
+  let kept = places.get(film)
+  if (kept?.known !== known) places.set(film, kept = { known, by: new Map() })
+  const shot = homeOf(film, segment)
+  // With no shots there it is all one.
+  const one = !shot && !film.segments.some(({ row }) => row === 'camera')
+  const by = shot?.id ?? (one ? '' : segment.id)
+  let place = kept.by.get(by)
+  if (place !== undefined) return place
+  const said = one ? film.segments.filter(({ row }) => row === 'caption') : shot ? film.segments.filter(each => each.row === 'caption' && seenWith(each, shot) > 0 && homeOf(film, each) === shot) : [segment]
+  const faces = said.map(each => [each, facesIn(film, ...(one ? [0, film.seconds] as [number, number] : spanOf(film, each, shot)))] as const)
+  const over = (y: number) => Math.max(0, ...faces.map(([each, faces]) => { const one = laid(each, y); return Math.max(0, ...faces.map(face => overOf(one, face, film.frame))) }))
+  place = look.y
+  let least = over(place)
+  const { width, height } = film.frame
+  // In a tall frame first where a phone has nothing of its own over it.
+  for (const some of height > width * 1.2 ? [[LOW, 1 - LOW], [1, 0]] : [[1, 0]]) for (const y of some.sort((a, b) => Math.abs(a - look.y) - Math.abs(b - look.y))) {
+    if (least <= SOME) break
+    const much = over(y)
+    if (much < least) [place, least] = [y, much]
+  }
+  kept.by.set(by, place)
+  return place
+}
+
+const seenWith = ({ start, duration }: Segment, other: Segment) => Math.min(start + duration, endOf(other)) - Math.max(start, other.start)
+/** The shot in which the most of `segment` is said. */
+function homeOf(film: Film, segment: Segment): Segment | undefined {
+  let home: Segment | undefined
+  for (const shot of film.segments) if (shot.row === 'camera' && seenWith(segment, shot) > (home ? seenWith(segment, home) : 0)) home = shot
+  return home
+}
+/** All of its shot, that the next one said there is where it is, and as much of those beside it as is more than passed by. */
+function spanOf(film: Film, segment: Segment, home: Segment | undefined): [number, number] {
+  let [from, to] = home ? [home.start, endOf(home)] : [segment.start, endOf(segment)]
+  for (const shot of film.segments) {
+    if (shot.row !== 'camera' || shot === home || isPassing(seenWith(segment, shot), segment.duration)) continue
+    from = Math.min(from, Math.max(shot.start, segment.start))
+    to = Math.max(to, Math.min(endOf(shot), endOf(segment)))
+  }
+  return [from, to]
+}
+
+/** Where they usually are in a tall frame. */
+const LOW = 0.84
 /** So much of a face may be under a caption. */
 const SOME = 0.04
-/** Of a head: how much of it over the face is hair, and where it ends, the chin. */
-const [HAIR, CHIN] = [0.22, 0.96]
+/** Of a head: how much of it over the face is hair, where it ends, the chin, and how much of it is hair on either side. */
+const [HAIR, CHIN, BESIDE] = [0.22, 0.96, 0.18]
 /** How much of a face is under a caption `laid` so. */
 function overOf({ x, y, width, height }: Laid, head: Box, frame: Film['frame']): number {
-  const across = Math.min(x + width, (head.x + head.width) * frame.width) - Math.max(x, head.x * frame.width)
-  const down = Math.min(y + height, (head.y + CHIN * head.height) * frame.height) - Math.max(y, (head.y + HAIR * head.height) * frame.height)
-  return across > 0 && down > 0 ? down / ((CHIN - HAIR) * head.height * frame.height) : 0
+  const [left, top] = [(head.x + BESIDE * head.width) * frame.width, (head.y + HAIR * head.height) * frame.height]
+  const [wide, high] = [(1 - 2 * BESIDE) * head.width * frame.width, (CHIN - HAIR) * head.height * frame.height]
+  const across = Math.min(x + width, left + wide) - Math.max(x, left)
+  const down = Math.min(y + height, top + high) - Math.max(y, top)
+  return across > 0 && down > 0 ? across * down / (wide * high) : 0
 }
 
 /** Whether a colour is nearer white than black. */

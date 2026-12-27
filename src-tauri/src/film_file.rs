@@ -106,17 +106,16 @@ fn entry(hash: &str, ext: &str) -> String {
 impl Animations {
     /// Does `work`, which `say`s how far it is, until `stop_file` is asked for `job`.
     pub fn told<T>(&self, job: &str, say: impl Fn(f64), work: impl FnOnce(&dyn Fn(f64) -> bool) -> Result<T, String>) -> Result<T, String> {
-        self.filing.lock().expect("filing lock").insert(job.to_owned());
         let done = work(&|share| {
             say(share);
-            self.filing.lock().expect("filing lock").contains(job)
+            !self.stopped.lock().expect("stopped lock").contains(job)
         });
-        self.filing.lock().expect("filing lock").remove(job);
+        self.stopped.lock().expect("stopped lock").remove(job);
         done
     }
 
     pub fn stop_file(&self, job: &str) {
-        self.filing.lock().expect("filing lock").remove(job);
+        self.stopped.lock().expect("stopped lock").insert(job.to_owned());
     }
 
     /// Writes film `id` with all that is in it as a file in `dir`; gives where. `tell` has how far it is, and says whether to go on.
@@ -315,6 +314,12 @@ mod tests {
         assert_eq!(there(), before);
         assert_eq!(other.take_file(&file, &|_| false).unwrap_err(), STOPPED);
         assert_eq!(fs::read_dir(dir.path().join("other/media")).unwrap().count(), 0);
+
+        // By its name, also before it has begun; the next one of that name is not.
+        let copy = || one.told("j1", |_| {}, |tell| one.save_file("a1", dir.path(), tell));
+        one.stop_file("j1");
+        assert_eq!(copy().unwrap_err(), STOPPED);
+        assert!(copy().is_ok());
     }
 
     #[test]

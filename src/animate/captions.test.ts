@@ -128,6 +128,14 @@ test('a caption that would lie over a face is at the other edge, all of a shot a
   const { aside: _, ...before } = film.captions!
   const old = readFilm(JSON.parse(JSON.stringify({ ...film, version: 3, captions: before })))!.film
   assert.deepEqual([old.version, seen(old)], [3, [0.9, 0.9, 0.9]])
+  // What is said in one shot is in one place, however long it is; one that comes a moment before the shot is of it already.
+  const long = 'いつまでも忘れないでいてほしいと願っていたあの日の約束をもう一度だけここで聞かせてほしいと願っていたあの日の約束'
+  for (const y of [-0.1, -0.2, -0.3]) {
+    const three = done(begun, [shot('close', 0, { y }), line(0.5, 0.8, 'あ'), line(1.5, 1, long), line(3, 0.8, 'い')], 'hand')
+    assert.equal(new Set(three.segments.filter(({ row }) => row === 'caption').map(segment => { const { y, height } = laidOn(page, three, segment)!; return y + height / 2 < 540 })).size, 1, String(y))
+  }
+  const early = done(begun, [shot('close', 0, { y: -0.3 }), shot('whole', 4), line(3.9, 1.5, 'あ'), line(6, 1, 'い')], 'hand')
+  assert.deepEqual(seen(early), [0.9, 0.9])
   // Taken hold of beside a face it goes from there, not from where it would have been.
   const near = film.segments.filter(({ row }) => row === 'caption')[1]
   const put = done(film, [{ do: 'film', set: { captions: movedTo(film, film.captions!, laidOn(page, film, near)!, { x: 0, y: 200 }) } }], 'hand')
