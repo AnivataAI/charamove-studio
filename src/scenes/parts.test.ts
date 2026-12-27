@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { newFilm, readFilm, sceneSince, versionFor, type Segment } from '../animate/document.ts'
 import { done } from '../animate/commands.ts'
-import { isPart, partsOf, rolesOf } from './parts.ts'
+import { askable, isPart, partsOf, rolesOf } from './parts.ts'
 import { usesOf } from './uses.ts'
 
 const USES = "export const uses = ['picture', 'parts']\n"
@@ -21,6 +21,9 @@ test('a word stands for the layers that are meant, a name for itself, and what t
   assert.deepEqual(rolesOf('face', roles), ['face', 'irides', 'mouth-open'])
   assert.deepEqual(rolesOf('topwear + hair', roles), ['back-hair', 'front-hair', 'topwear'])
   assert.deepEqual([rolesOf('neck', roles), rolesOf('skirt', roles), rolesOf('constructor', roles)], [['neck'], [], []])
+  // The arm of a gesture is the arm, by either name.
+  assert.deepEqual(rolesOf('arm-variant', roles), ['handwear'])
+  assert.deepEqual(askable(['front-hair', 'nose', 'handwear', 'arm-variant', 'arm-variant-hand', 'accent-sleep']), ['front-hair', 'handwear'])
   assert.ok(isPart('hair') && !isPart('figures') && !isPart(undefined))
 })
 

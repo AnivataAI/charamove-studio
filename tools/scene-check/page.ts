@@ -197,7 +197,7 @@ const parts: Record<string, () => Promise<void>> = {
   async works() {
     const at = (all: Uint8ClampedArray, x: number, y: number) => [...all.slice((y * 320 + x) * 4, (y * 320 + x) * 4 + 4)]
     const near = (one: number[], other: number[]) => one.every((value, index) => Math.abs(value - other[index]) <= 3)
-    const given = (): Pictures => ({ picture: page('#204060', '#ff0000'), before: page('#00ff00', '#ff0000'), after: page('#0000ff', '#ffff00'), people: page('rgb(255 0 0 / 0.5)', 'rgb(0 0 0 / 0)') })
+    const given = (): Pictures => ({ picture: page('#204060', '#ff0000'), before: page('#00ff00', '#ff0000'), after: page('#0000ff', '#ffff00'), people: page('rgb(255 0 0 / 0.5)', 'rgb(0 0 0 / 0)'), parts: page('rgb(255 0 0 / 0.5)', 'rgb(0 0 0 / 0)') })
     const drawn = async (code: string, pictures = given()) => {
       const room = await opened(code)
       try {
@@ -219,12 +219,13 @@ const parts: Record<string, () => Promise<void>> = {
     // Colour and how much of it there is are apart, as in what a shader gives.
     const alpha = await drawn("export const uses = ['people']\nexport const draw = f => f.shade('void main() { vec4 c = texture(people, uv); colour = vec4(c.r, c.a, 0., 1.); }')")
     await check('half of a colour is that colour, half there', near(at(alpha, 160, 90), [255, 128, 0, 255]) && near(at(alpha, 10, 10), [0, 0, 0, 255]), [at(alpha, 160, 90), at(alpha, 10, 10)])
+    const half = await drawn("export const uses = ['parts']\nexport const draw = f => f.shade('void main() { vec4 p = texture(parts, uv); colour = vec4(p.r, p.a, 0., 1.); }')")
+    await check('of a part it says how much there is of it', near(at(half, 160, 90), [128, 128, 0, 255]) && near(at(half, 10, 10), [0, 0, 0, 255]), [at(half, 160, 90), at(half, 10, 10)])
     const over = await drawn("export const uses = ['people']\nexport const draw = f => f.shade('void main() { colour = texture(people, uv); }')")
     await check('and laid over the picture it is as it was', near(at(over, 160, 90), [144, 32, 48, 255]), at(over, 160, 90))
     for (const [name, code, words] of [
       ['one that says it otherwise than plainly', "const all = ['picture']\nexport { all as uses }\nexport function draw() {}", /one plain line/],
       ['one that names parts otherwise than plainly', "const all = ['hair']\nexport const uses = ['parts']\nexport { all as parts }\nexport function draw() {}", /write parts as one plain line/],
-      ['one that names parts it does not use', "export const uses = ['picture']\nexport const parts = ['hair']\nexport function draw() {}", /uses is without them/],
       ['one that names more than there are colours', "export const uses = ['parts']\nexport const parts = ['hair', 'face', 'arms', 'clothes']\nexport function draw() {}", /1 to 3 names/],
       ['one that asks for what there is not', "export const uses = ['screen']\nexport function draw() {}", /uses must be/],
       ['one that asks for it too early', "export const uses = ['picture']\nexport const setup = f => f.shade('void main() { colour = texture(picture, uv); }')\nexport function draw() {}", /in draw alone/],

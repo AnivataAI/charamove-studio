@@ -60,7 +60,7 @@ export const asked = (light: Readonly<ResolvedFigureLight>): FigureLight => ({
 const BEHIND = 4
 const AT_ONCE = 15
 /** So many pictures of her parts are kept, each of other ones. */
-const MOST_SHARES = 3
+const MOST_SHARES = 8
 
 const stepAt = (time: number) => Math.max(0, stepOf(time))
 /** She stands so for this long before she is seen in what she is cut to, by quarters of a second, the most that is played at once. */
@@ -271,17 +271,20 @@ export class FigureRun implements Run {
   /** Where each of `asked` is seen of her as she is drawn now. More than one scene may ask for the same: it is drawn once. */
   parts(asked: readonly string[]): CanvasImageSource | null {
     const key = asked.join()
-    const page = this.shares.get(key) ?? { page: document.createElement('canvas').getContext('2d')!, now: false }
-    if (page.now) return page.page.canvas
+    const had = this.shares.get(key)
+    if (had?.now) return had.page.canvas
+    // Where there are enough of them the oldest is drawn over.
+    const oldest = had || this.shares.size < MOST_SHARES ? undefined : this.shares.entries().next().value!
+    const page = had ?? oldest?.[1] ?? { page: document.createElement('canvas').getContext('2d')!, now: false }
     const { width, height } = this.canvas
     const took = this.player.renderParts(asked.map(each => rolesOf(each, this.roles)), () => {
       Object.assign(page.page.canvas, { width, height })
       page.page.drawImage(this.canvas, 0, 0)
     })
     if (!took) return null
+    if (oldest) this.shares.delete(oldest[0])
     page.now = true
     this.shares.set(key, page)
-    if (this.shares.size > MOST_SHARES) this.shares.delete(this.shares.keys().next().value!)
     return page.page.canvas
   }
   private shares = new Map<string, { page: CanvasRenderingContext2D, now: boolean }>()

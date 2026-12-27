@@ -27,8 +27,13 @@ export function partsOf(code: string): readonly string[] {
   return named.length > 0 ? named.slice(0, MOST_PARTS) : USUAL
 }
 
+/** The arm of a gesture is told apart as the arm is (the player's partRole). */
+const roleOf = (role: string) => (/^arm-variant(?:-hand)?$/.test(role) ? 'handwear' : role)
+/** What of a figure drawn in `layers` of these kinds can be asked for by name, besides what is of her face or comes with a look. */
+export const askable = (roles: readonly string[]): string[] => [...new Set(roles.map(roleOf))].filter(role => !FACE.test(role) && !/^(?:accent|anger|lovestruck|speechless)-/.test(role))
+
 /** The kinds of layers that `asked` means, of those there are in a figure. */
 export const rolesOf = (asked: string, roles: readonly string[]): string[] => {
   const each = asked.split('+').map(name => name.trim())
-  return roles.filter(role => each.some(name => (Object.hasOwn(WORDS, name) ? WORDS[name](role) : name === role)))
+  return roles.filter(role => each.some(name => (Object.hasOwn(WORDS, name) ? WORDS[name](role) : roleOf(name) === role)))
 }

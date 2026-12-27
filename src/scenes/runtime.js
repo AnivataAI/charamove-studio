@@ -263,6 +263,8 @@ class Scene {
     this.textures = new WeakMap()
     /** Pictures that nothing is seen through. */
     this.solid = new WeakSet()
+    /** Those whose colours say how much of each part there is: half a hair on an edge is half as red. */
+    this.shares = new WeakSet()
     this.state = undefined
     this.stepped = -1
     this.kept = new Map()
@@ -523,7 +525,7 @@ class Scene {
     if (had && !drawn) return
     this.textures.set(picture, texture)
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, this.shares.has(picture))
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, drawn || this.solid.has(picture) ? picture : this.apart(picture))
     for (const [what, how] of [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR]]) gl.texParameteri(gl.TEXTURE_2D, what, how)
   }
@@ -687,6 +689,7 @@ class Scene {
     if (this.uses.includes('each')) figures = figures.map(figure => ({ ...figure, picture: pictures?.[`each ${figure.id}`] ?? pictures?.each ?? null, ...(this.uses.includes('parts') ? { parts: pictures?.[`parts ${figure.id}`] ?? pictures?.parts ?? null } : {}) }))
     Object.assign(this.f, { view, figures, figure: figures[0] ?? null, cut })
     this.where = { shot, faces }
+    if (this.uses.includes('parts')) for (const parts of [pictures?.parts, ...figures.map(figure => figure.parts)]) if (parts) this.shares.add(parts)
     // A side of the cut that is not given is as the picture is.
     for (const use of this.uses) {
       if (!ON_F.includes(use)) continue
@@ -754,10 +757,9 @@ async function load(code, plain, parts) {
   if (typeof module.draw !== 'function' && (module.draw !== undefined || (typeof module.camera !== 'function' && typeof module.light !== 'function'))) throw new Wrong('a scene must have: export function draw(f) { … }')
   for (const name of ['setup', 'step', 'camera', 'light']) if (module[name] !== undefined && typeof module[name] !== 'function') throw new Wrong(`${name} must be a function`)
   of = new Scene(module, url, code)
-  if (module.parts !== undefined || of.uses.includes('parts')) {
+  if (of.uses.includes('parts')) {
     const named = module.parts === undefined ? undefined : [module.parts].flat()
     if (named && (named.length === 0 || named.length > 3 || named.some(part => typeof part !== 'string' || !part.trim()))) throw new Wrong('parts must be 1 to 3 names, as ["hair", "topwear+bottomwear"]')
-    if (!of.uses.includes('parts')) throw new Wrong('it has parts, and uses is without them: export const uses = ["picture", "parts"]')
     if (named && JSON.stringify(named) !== JSON.stringify(parts)) throw new Wrong(`write parts as one plain line: export const parts = ${JSON.stringify(named)}`)
   }
   if (of.uses.length > 0 && !plain) throw new Wrong(`write uses as one plain line: export const uses = ${JSON.stringify(of.uses)}`)

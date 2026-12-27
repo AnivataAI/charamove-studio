@@ -144,7 +144,7 @@ export const draw = f => {
   for (const [i, one] of f.figures.entries()) f.shade('uniform sampler2D her; uniform float turn; void main() { vec4 c = texture(her, uv); float g = dot(c.rgb, vec3(.3, .59, .11)); colour = vec4(turn > .5 ? vec3(g) : c.rgb, c.a); }', { her: one.picture, turn: i })
 }
 ```
-**Hair, clothes and other parts.** `parts` in `uses` is where which part of the figures is seen: red is the first you name, green the second, blue the third, black the rest of them, see-through where they are not. It is to go by, not to be shown.
+**Hair, clothes and other parts.** `parts` in `uses` is where which part of the figures is seen: red is the first you name, green the second, blue the third, black the rest of them. Each colour is how much of that part is seen there, 0 to 1: on its edge, and while they come and go, less. It is to go by, not to be shown.
 ```js
 export const uses = ['picture', 'parts']
 export const parts = ['hair', 'topwear+bottomwear']

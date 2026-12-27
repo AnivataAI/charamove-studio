@@ -13,10 +13,11 @@ import { drawsNothing, onlySteers, usesOf } from './uses.ts'
 export const SCENE_FILE = 'charascene'
 const FORMAT = 'charamove-scene'
 /** The newest that is known. */
-const VERSION = 3
-/** The films that are written so have no more in their scenes than the first knows, and than the second. */
+const VERSION = 4
+/** The films that are written so have no more in their scenes than the first knows, than the second, and than the third. */
 const FIRST_KNOWS = 17
 const SECOND_KNOWS = 19
+const THIRD_KNOWS = 21
 /** The most letters a small picture has, as a data URL. */
 const MOST_PICTURE = 400_000
 /** One this short (s) before everyone is taken for a transition. */
@@ -50,7 +51,7 @@ export const isSame = (one: KeptScene, other: KeptScene): boolean => {
   return said(one) === said(other)
 }
 
-export const written = (scene: KeptScene): Record<string, unknown> => ({ format: FORMAT, version: somePlaces(scene.values) || sceneSince(scene) > SECOND_KNOWS ? VERSION : Object.values(scene.values ?? {}).some(isKeyed) || sceneSince(scene) > FIRST_KNOWS ? 2 : 1, ...scene })
+export const written = (scene: KeptScene): Record<string, unknown> => ({ format: FORMAT, version: sceneSince(scene) > THIRD_KNOWS ? VERSION : somePlaces(scene.values) || sceneSince(scene) > SECOND_KNOWS ? 3 : Object.values(scene.values ?? {}).some(isKeyed) || sceneSince(scene) > FIRST_KNOWS ? 2 : 1, ...scene })
 
 /** What `value` holds, as `written` gave it; throws `scene-not-one`, or `scene-newer`. */
 export function readKept(value: unknown): KeptScene {

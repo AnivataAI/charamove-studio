@@ -15,7 +15,7 @@ import { endOf } from './document.ts'
 import { around } from './lens.ts'
 import { isPart, partsOf } from '../scenes/parts.ts'
 import { alsoAt, behindAt, frontAt, isOnThem, maskFor, onlyOf, onSide, sidesFor, worksOn, type Of } from './sides.ts'
-import { redAlpha } from './redAlpha.ts'
+import { dropAlpha, redAlpha } from './redAlpha.ts'
 import { drawLettering, type Pass } from './lettering.ts'
 
 /** How long a backdrop takes to come over the one before, seconds, when they meet and it does not say. */
@@ -66,7 +66,7 @@ const pages = new Map<string, OffscreenCanvasRenderingContext2D>()
 /** The preview and an export may go on at once, each of its own size. */
 const MOST_PAGES = 6
 /** Lets go of them: they are made again where they are needed. */
-export const dropPages = (): void => pages.clear()
+export const dropPages = (): void => { pages.clear(); dropAlpha() }
 function pageFor(name: 'layer' | 'figures' | 'dark', { width, height }: { width: number, height: number }): OffscreenCanvasRenderingContext2D {
   const key = `${name} ${width} ${height}`
   const page = pages.get(key) ?? new OffscreenCanvas(width, height).getContext('2d')!

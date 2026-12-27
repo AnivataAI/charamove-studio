@@ -8,6 +8,11 @@ const FRAGMENT = `#version 300 es
 precision mediump float; uniform sampler2D page; in vec2 uv; out vec4 seen;
 void main(){ seen=vec4(0,0,0,texture(page,uv).r); }`
 
+/** Its page is let go of; it is made again where it is needed. */
+export function dropAlpha(): void {
+  if (gl) [gl.canvas.width, gl.canvas.height] = [1, 1]
+}
+
 let gl: WebGL2RenderingContext | null = null
 /** Not to be asked for again: there is none here. */
 let none = false
@@ -25,7 +30,7 @@ function ready(): WebGL2RenderingContext | null {
     gl.attachShader(program, shader)
   }
   gl.linkProgram(program)
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return gl = null
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return none = true, gl = null
   gl.useProgram(program)
   gl.bindTexture(gl.TEXTURE_2D, gl.createTexture())
   for (const [name, value] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]] as const) gl.texParameteri(gl.TEXTURE_2D, name, value)
