@@ -46,8 +46,6 @@ interface Renderer {
   morphLogs: (...all: unknown[]) => object
   paper: (...all: unknown[]) => object
 }
-/** Where on the frame a half of a line is laid out. */
-
 let engine: Engine | null = null
 let coming: Promise<void> | null = null
 

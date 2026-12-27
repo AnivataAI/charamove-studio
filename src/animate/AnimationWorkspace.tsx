@@ -494,8 +494,14 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
   }
   const takeFilm = (path: string) => bench.takeFile(path).then(lost => { if (lost > 0) fail(words.lost(lost)) }, fail)
   const openFilmFile = async () => {
-    const path = await open({ title: words.openFilm, filters: [{ name: words.films, extensions: [FILM_FILE] }] })
-    if (typeof path === 'string') await takeFilm(path)
+    if (choosing.current) return
+    choosing.current = true
+    try {
+      const path = await open({ title: words.openFilm, filters: [{ name: words.films, extensions: [FILM_FILE] }] })
+      if (typeof path === 'string') await takeFilm(path)
+    } finally {
+      choosing.current = false
+    }
   }
 
   const undo = () => {

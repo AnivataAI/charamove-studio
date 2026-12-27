@@ -248,7 +248,7 @@ export interface StudioHost {
   writeFilm(film: { id: string }): Promise<void>
   /** Writes film `id`, as it was last written, as one file in `dir` with its sounds, pictures and videos, not its figures; gives where. */
   saveFilm(id: string, dir: string): Promise<string>
-  /** Takes in the film in the file at `path` as one more; gives its id. */
+  /** Takes in what is in the film in the file at `path`, its sounds, pictures and videos; gives the film, as text. */
   takeFilm(path: string): Promise<string>
   importMedia(path: string): Promise<MediaKept>
   /** The sounds among `paths`, and in the folders among them. */

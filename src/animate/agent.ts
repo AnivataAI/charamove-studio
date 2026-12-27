@@ -136,6 +136,7 @@ const REASONS: Record<string, [string, string]> = {
   'no-encoder': ['cannot_do', 'This computer cannot make an MP4.'],
   'no-sound-encoder': ['cannot_do', 'This computer’s system cannot make an MP4 with sound. Ask the user to update it.'],
   'draft-not-kept': ['cannot_do', 'There is no room on this computer to keep what is unsaved on the figure that is open. Ask the user to save it or discard it first.'],
+  'figure-not-here': ['cannot_do', 'The figure of this film is not on this computer. The film is open: give it another (open_project with figure), or ask the user to add theirs.'],
   'figure-closed': ['busy', 'The user opened another figure meanwhile. get_project tells which (figure_open).'],
   'no-master': ['cannot_do', 'This package does not say what it was made from: her pictures cannot be drawn over.'],
   'no-image-service': ['cannot_do', 'The user has connected no image service, so nothing can be drawn by words. They can connect one in the studio’s settings; or draw over the layer yourself: export_figure, then redraw.'],
@@ -1209,9 +1210,9 @@ function only(set: Record<string, unknown>, names: readonly string[], index: num
   return set as Record<string, never>
 }
 
-/** A segment for an AI to read: what is as usual is left out, and who made it is said. */
 const lostOf = (lost: number) => (lost > 0 ? { lost_segments: lost, lost_how: 'So many segments of this film could not be read, and are not in it. Tell the user.' } : {})
 
+/** A segment for an AI to read: what is as usual is left out, and who made it is said. */
 function plain({ source, locked, of: _, leans: __, ...segment }: Segment): Record<string, unknown> {
   return { ...segment, by: source, ...(locked ? { locked } : {}) }
 }

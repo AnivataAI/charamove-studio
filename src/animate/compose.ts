@@ -14,7 +14,6 @@ import { comes, filmOf, inOrder, seenOf, standing, wholeFilm } from './cast.ts'
 import { endOf, isByFigures } from './document.ts'
 import { around } from './lens.ts'
 import { alsoAt, behindAt, frontAt, onSide, sidesFor, worksOn, type Of } from './sides.ts'
-import { know } from './aside.ts'
 import { drawLettering, type Pass } from './lettering.ts'
 
 /** How long a backdrop takes to come over the one before, seconds, when they meet and it does not say. */
@@ -213,7 +212,6 @@ export function compose(context: Context, film: Film, time: number, run: Shown |
   const { height } = context.canvas
   const { frame } = film
   const her = run?.canvas
-  if (run && film.lettering) know(film, run)
   whole(context, film)
   context.globalAlpha = 1
   context.imageSmoothingQuality = 'high'
