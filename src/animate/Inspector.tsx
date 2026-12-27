@@ -382,7 +382,7 @@ function Chosen({ bench, state, film, segment, act, onChoose, onError }: { bench
 function BeatSettings({ bench, state, film, media, onError }: { bench: Bench, state: BenchState, film: Film, media: string, onError: (error: unknown) => void }) {
   const { beats } = film.media[media]
   if (!beats) return <Field name={words.beats}>{beats === null ? <p className="hint">{words.noBeats}</p> : <Button busy={state.hearing} onClick={() => bench.findBeats().catch(onError)}>{words.findBeats}</Button>}</Field>
-  const mend = (fix: BeatFix) => void bench.mendBeats(media, fix).catch(onError)
+  const mend = (fix: BeatFix) => void bench.mendBeats(media, fix, id => words.sceneNames[id]).catch(onError)
   return (
     <Field name={words.beats} aside={words.perMinute(perMinute(usualGap(beats)))}>
       <Segments name={words.inBar} value={String(beats.bar)} choices={[3, 4].map(bar => ({ value: String(bar), name: words.barOf(bar) }))} onPick={bar => bar !== String(beats.bar) && !state.hearing && mend(bar === '3' ? 'three' : 'four')} />

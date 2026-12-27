@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import type { StudioHost } from '../host.ts'
 import type { Pulse } from './pulse.ts'
 import type { Phrase } from './draft.ts'
-import { behindParts, colour, huesOf, mayStand, twoHues } from './behind.ts'
+import { behindOf, behindParts, colour, huesOf, mayStand, twoHues } from './behind.ts'
+import { Bench } from './bench.ts'
 import { done } from './commands.ts'
-import { newFilm } from './document.ts'
+import { MOST_SCENES, newFilm } from './document.ts'
 import { draftShots } from './shots.ts'
 import { partAt, songParts } from './songParts.ts'
 
@@ -60,19 +62,60 @@ test('each part has a backdrop, the same when it comes again, and none where the
   const film = { ...newFilm('f', 'f'), seconds: 72 }
   const parts = songParts(song, 72)
   assert.ok(mayStand(film))
-  const made = done(film, await behindParts(film, parts, [340, 250], 0, id => id), 'hand')
+  const made = done(film, behindParts(film, parts, [340, 250], await behindOf(0, id => id)), 'hand')
   const behind = made.segments.filter(({ row }) => row === 'backdrop')
   assert.deepEqual(behind.map(({ start, duration }) => [start, start + duration]), parts.map(({ start, end }) => [start, end]))
   assert.deepEqual([behind[0].scene === behind[3].scene, behind[2].scene === behind[4].scene, new Set(behind.map(({ scene }) => scene)).size], [true, true, 3])
   assert.ok(behind.every(({ source }) => source === 'auto') && mayStand(made))
   // Again it is of others, in place of these; back to the first, what there is of scenes is used again.
-  const again = done(made, await behindParts(made, parts, [340, 250], 1, id => id), 'hand')
+  const again = done(made, behindParts(made, parts, [340, 250], await behindOf(1, id => id)), 'hand')
   assert.equal(again.segments.filter(({ row }) => row === 'backdrop').length, 5)
-  const back = done(again, await behindParts(again, parts, [340, 250], 0, id => id), 'hand')
+  const back = done(again, behindParts(again, parts, [340, 250], await behindOf(0, id => id)), 'hand')
   assert.equal(Object.keys(back.scenes!).length, Object.keys(again.scenes!).length)
   const own = done(made, [{ do: 'change', id: behind[0].id, set: { duration: 5 } }], 'hand')
   assert.equal(mayStand(own), false)
   const none = done(done(made, [{ do: 'redo', rows: ['her'], segments: [{ row: 'her', part: 'head', kind: 'nod', start: 1, duration: 1 }] }], 'hand'), behind.map(({ id }) => ({ do: 'remove' as const, id })), 'hand')
   assert.equal(mayStand(none), false)
   assert.equal(mayStand({ ...film, frame: { ...film.frame, background: '#00ff00' } }), false)
+  // Where there is no room for more scenes there is none, and the draft is made all the same.
+  const full = { ...film, scenes: Object.fromEntries(Array.from({ length: MOST_SCENES - 1 }, (_, index) => [`x${index + 1}`, { name: 'x', code: 'x' }])) }
+  assert.deepEqual(behindParts(full, parts, [340, 250], await behindOf(0, id => id)), [])
+})
+
+test('a whole draft has them in one step; they go with the beats when those are put right, and none come to one without', async () => {
+  const bench = new Bench({ films: async () => [], writeFilm: async () => {}, figures: async () => [], readings: async (lines: string[]) => lines } as unknown as StudioHost, () => {})
+  await bench.create('f')
+  const at = song.beats.map(beat => beat + 0.25)
+  const run = { size: { width: 600, height: 800 }, face: { x: 230, y: 160, width: 140, height: 150 } }
+  bench.member = () => ({ run, gestures: { L: [], R: [] }, without: [] }) as never
+  bench.sounds.set('m1', {} as AudioBuffer)
+  bench.perform([
+    { do: 'media', id: 'm1', media: { hash: 'a'.repeat(64), ext: 'wav', name: 'm', kind: 'sound', bytes: 1, seconds: 73, beats: { at, bar: 4, first: 0, loud: song.bars.map(({ loud }) => loud) } } },
+    { do: 'film', set: { seconds: 73, figure: { key: 'a', package: 'a', name: 'a' }, stand: { x: 0.5, y: 1.14, size: 1.1 } } },
+    { do: 'add', segment: { row: 'sound', kind: 'backing', start: 0, duration: 73, media: 'm1' } },
+  ], 'music')
+  ;(bench as unknown as { hearing: { hear: () => Promise<null> } }).hearing.hear = async () => null
+  const on = (row: string) => bench.film!.segments.filter(segment => segment.row === row).sort((a, b) => a.start - b.start)
+  const starts = () => on('backdrop').map(({ start }) => Math.round(start * 100) / 100)
+  await bench.fit({ whole: true })
+  assert.deepEqual([starts(), on('her').length > 0], [[], true])
+  await bench.fit({ whole: true, behind: id => id })
+  assert.deepEqual(starts(), [])
+  bench.state.store!.undo()
+  bench.state.store!.undo()
+  assert.equal(on('her').length, 0)
+  await bench.fit({ whole: true, behind: id => id })
+  const before = starts()
+  assert.equal(before.length, 5)
+  const scenes = on('backdrop').map(({ scene }) => scene)
+  // A part of it made again leaves them.
+  await bench.fit({ whole: true, from: 10, to: 20, behind: id => id })
+  assert.deepEqual(starts(), before)
+  await bench.mendBeats('m1', 'next', id => id)
+  const after = starts()
+  assert.ok(after.length === 5 && after.slice(1).every((start, index) => start > before[index + 1]), `${before} ${after}`)
+  assert.deepEqual(on('backdrop').map(({ scene }) => scene), scenes)
+  for (const start of after.slice(1)) assert.ok(on('camera').some(shot => Math.abs(shot.start - start) < 0.01), `${start}`)
+  bench.state.store!.undo()
+  assert.deepEqual(starts(), before)
 })

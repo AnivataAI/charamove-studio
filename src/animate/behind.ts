@@ -3,11 +3,11 @@
 // as it comes goes with nobody.
 
 import type { Asked, Step } from './commands.ts'
-import type { Film } from './document.ts'
+import type { Film, Scene } from './document.ts'
 import type { SongPart } from './songParts.ts'
 import type { SceneValues } from '../scenes/params.ts'
 import { type ReadyScene, readyScene } from '../scenes/ready.ts'
-import { newFilm } from './document.ts'
+import { MOST_SCENES, newFilm } from './document.ts'
 import { sceneTaken } from './sceneSteps.ts'
 
 /** Red, green and blue, 0 to 1 where it is one of the screen's, of a colour `l` light, `c` strong and of the hue `h` (radians): OKLCH, in which those as light and as strong look so, whatever their hue. */
@@ -107,8 +107,13 @@ export function mayStand(film: Film): boolean {
   return own.length > 0 || (film.frame.background === newFilm('', '').frame.background && !film.segments.some(({ row, source }) => row === 'her' && source === 'auto'))
 }
 
-/** Puts one behind each of `parts`, by how loud they are. `named`: what a ready scene is called in the film. */
-export async function behindParts(film: Film, parts: readonly SongPart[], hues: readonly [number, number], take: number, named: (id: ReadyScene) => string): Promise<Step[]> {
+/** The scenes there are behind the quiet, the usual and the loud parts, of the draft made for the `take`th time. */
+export interface Behind { take: number, scenes: readonly Scene[] }
+/** `named`: what a ready scene is called in the film. */
+export const behindOf = async (take: number, named: (id: ReadyScene) => string): Promise<Behind> => ({ take, scenes: await Promise.all(SETS[take % SETS.length].map(([id]) => readyScene(id, named(id)))) })
+
+/** Puts one behind each of `parts`, by how loud they are; none where the film has no room for more scenes. */
+export function behindParts(film: Film, parts: readonly SongPart[], hues: readonly [number, number], { take, scenes: ready }: Behind): Step[] {
   const steps: Step[] = []
   const segments: Asked[] = []
   const [cool, warm] = cooler(...hues)
@@ -117,14 +122,12 @@ export async function behindParts(film: Film, parts: readonly SongPart[], hues: 
   for (const { start, end, loud } of parts) {
     let look = chosen.get(loud)
     if (!look) {
-      const [id, values] = SETS[take % SETS.length][loud as 0 | 1 | 2]
-      const scene = await readyScene(id, named(id))
-      const taken = sceneTaken({ ...film, scenes }, scene)
+      const taken = sceneTaken({ ...film, scenes }, ready[loud])
       steps.push(...taken.steps)
-      scenes = { ...scenes, [taken.id]: scene }
-      chosen.set(loud, look = { scene: taken.id, values: values(warm, cool) })
+      scenes = { ...scenes, [taken.id]: ready[loud] }
+      chosen.set(loud, look = { scene: taken.id, values: SETS[take % SETS.length][loud as 0 | 1 | 2][1](warm, cool) })
     }
     segments.push({ row: 'backdrop', kind: 'code', scene: look.scene, values: look.values, start, duration: end - start })
   }
-  return [...steps, { do: 'redo', rows: ['backdrop'], segments, all: true }]
+  return Object.keys(scenes).length > MOST_SCENES ? [] : [...steps, { do: 'redo', rows: ['backdrop'], segments, all: true }]
 }

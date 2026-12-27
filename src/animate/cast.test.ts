@@ -193,6 +193,9 @@ test('a near shot that would have half of another at its side has its one alone'
   const passing = made([{ do: 'change', id: shot.id, set: { fadeIn: 1 } }], shown)
   assert.deepEqual([2.001, 2.5, 3.1].map(time => Math.round(leftIn(passing, undefined, time) * 10) / 10), [1, 0.5, 0])
   assert.deepEqual(seen(made([{ do: 'change', id: shot.id, set: { kind: 'whole' } }], shown), 2.5).length, 2)
+  // From one alone to another alone: a third is in neither, nor in between, though the first goes right then.
+  const third = made([join('c', 0.5), show(0, 2, { fadeIn: 0 }), add({ row: 'camera', kind: 'bust', start: 0, duration: 2, alone: true }), add({ row: 'camera', kind: 'bust', start: 2, duration: 3, who: 'c2', alone: true, fadeIn: 1 })], film)
+  assert.deepEqual([1.9, 2, 2.3, 2.9, 4].map(time => leftIn(third, 'c3', time)), [0, 0, 0, 0, 0])
   assert.throws(() => made([{ do: 'change', id: shot.id, set: { alone: 'yes' as never } }], shown), Refused)
   assert.throws(() => made([add({ ...nod(1), alone: true })], film), Refused)
   // It is told of, until it is set.

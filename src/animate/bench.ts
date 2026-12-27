@@ -65,7 +65,7 @@ import { everyone, filmOf, idOf, lined, otherOf, placed, seenOf, showsOf, stands
 import { onStage } from './compose.ts'
 import { draftShots, shotsAmong } from './shots.ts'
 import { apart, inTurns, type Seen } from './turns.ts'
-import { behindParts, huesOf, mayStand, twoHues } from './behind.ts'
+import { behindOf, behindParts, huesOf, mayStand, twoHues } from './behind.ts'
 import { songParts } from './songParts.ts'
 import { linesOf, timedOf } from './speech.ts'
 import { fitLines } from './lineWork.ts'
@@ -1000,14 +1000,14 @@ export class Bench {
     return pulseOf(store.film) !== null
   }
 
-  /** Puts the beats of `media` right. What was drafted by them goes by them as they are then, all in one step; the words stay. */
-  async mendBeats(media: string, fix: BeatFix): Promise<void> {
+  /** Puts the beats of `media` right. What was drafted by them goes by them as they are then, all in one step; the words stay. `behind`: as of `fit`. */
+  async mendBeats(media: string, fix: BeatFix, behind?: (id: ReadyScene) => string): Promise<void> {
     const { film } = this
     if (!film) return
     const first: Step[] = [{ do: 'beats', media, fix }]
     const drafted = everyone(film).filter(who => film.segments.some(segment => segment.row === 'her' && segment.who === who && segment.source === 'auto' && !segment.locked))
     if (drafted.length === 0) this.perform(first, 'beats')
-    for (const [index, who] of drafted.entries()) await this.fit({ whole: true, mouth: false, captions: false, who, ...(index === 0 ? { first } : {}) })
+    for (const [index, who] of drafted.entries()) await this.fit({ whole: true, mouth: false, captions: false, who, ...(index === 0 ? { first, behind } : {}) })
   }
 
   /** Clicks the beats while it plays, or no more. */
@@ -1252,6 +1252,7 @@ export class Bench {
     const words = film.words && film.words.text.trim() !== '' ? await saidOf(this.host, film.words, linesOf(film.words.text)) : null
     const byWords = words !== null && words.said.some(({ sound }) => sound !== '_')
     const told = await this.hearing.hear(film, this.sounds, { said: byWords ? words.said : null, lines: words?.lines ?? [], mouth, captions: captions ?? true })
+    const ready = whole && behind && from === undefined && to === undefined ? await behindOf((who === undefined && wanted ? wanted : wholeFilm(film).draft)?.take ?? 0, behind) : null
     const timed = words?.lines.some(({ at }) => at !== undefined) ?? false
     go()
     const now = filmOf(store.film, who)
@@ -1315,11 +1316,7 @@ export class Bench {
       }
     }
     const all = wholeFilm(now)
-    if (whole && behind && from === undefined && to === undefined && mayStand(all)) {
-      const take = (who === undefined ? settings : all.draft)?.take ?? 0
-      steps.push(...await behindParts(all, songParts(pulse, all.seconds), twoHues(everyone(all).map(one => this.huesOf(one))), take, behind))
-      go()
-    }
+    if (ready && mayStand(all)) steps.push(...behindParts(all, songParts(pulse, all.seconds), twoHues(everyone(all).map(one => this.huesOf(one))), ready))
     if (drafted) steps.push({ do: 'redo', rows: ['her'], segments: pulse && her ? calmed(drafted, now, her.run, shown) : drafted, ...range })
     // Said, so that one that got none is not taken for one drafted before there were shots.
     if (whole && who === undefined && shotsOf(now).length === 0 && !now.noShots) steps.push({ do: 'film', set: { noShots: shots === false } })

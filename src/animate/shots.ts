@@ -103,7 +103,7 @@ export function draftShots(phrases: readonly Phrase[], { seconds, seed, lively, 
     const end = endAt(index)
     const hand = handIn(index)
     const last = shots.at(-1)
-    const wanted: Framing[] = hand ? [withHand] : opens(start) ? ['whole', ...middles]
+    const wanted: Framing[] = opens(start) ? ['whole', ...middles] : hand ? [withHand]
       : index === 0 || (index === starts.length - 1 && starts.length > 2) ? ['whole', ...middles]
         : strongIn(start, end) > 0.7 ? ['close', ...middles.toReversed(), 'whole']
           : chance() < 0.75 ? [...(chance() < 0.5 ? middles : middles.toReversed()), 'close', 'whole'] : ['whole', 'close', ...middles]
@@ -111,8 +111,8 @@ export function draftShots(phrases: readonly Phrase[], { seconds, seed, lively, 
     const lately = shots.at(-2)?.kind
     const others = wanted.filter(kind => near.includes(kind) && kind !== last?.kind).sort((a, b) => (opens(start) ? 0 : Number(a === lately) - Number(b === lately)))
     // Where a hand comes next, or a chorus opens, it is known what that is to be.
-    const next = handIn(index + 1) ? withHand : index + 1 < starts.length && opens(starts[index + 1]) ? 'whole' : undefined
-    const kind = others.find(kind => hand || kind !== next) ?? others[0]
+    const next = index + 1 < starts.length && opens(starts[index + 1]) ? 'whole' : handIn(index + 1) ? withHand : undefined
+    const kind = others.find(kind => (hand && !opens(start)) || kind !== next) ?? others[0]
     if (!kind) {
       // As it is already: it only stays longer.
       last!.duration = end - last!.start
