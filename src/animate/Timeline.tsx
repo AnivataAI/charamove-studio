@@ -109,6 +109,7 @@ interface Drag {
   /** Those that are moved, it among them. */
   ids: ReadonlySet<string>
   way: 'move' | 'start' | 'end'
+  /** The time it was pressed at. */
   from: number
   fromY: number
   was: Segment
@@ -193,9 +194,17 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
     return () => observer.disconnect()
   }, [see])
 
+  /** Dragged to an edge, what is dragged takes the rows along. */
+  const along = useRef<Along>(null)
+  along.current ??= new Along(() => box.current, GUTTER)
+  useEffect(() => () => along.current!.stop(), [])
+  /** Where the playhead was last followed to; and whether the user has looked elsewhere since, which is left so until it is in view again or taken elsewhere. */
+  const followed = useRef({ left: 0, time: 0, away: false })
+
   // The playhead goes with the clock, not with the page.
   const [scaleNow, playing] = [useRef(scale), state.playing]
   scaleNow.current = scale
+  useEffect(() => { followed.current.away = false }, [playing])
   useEffect(() => {
     let frame = 0
     const put = () => {
@@ -203,9 +212,17 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
       head.current?.style.setProperty('transform', `translateX(${x}px)`)
       if (readout.current) readout.current.textContent = clock(bench.time, true)
       const element = box.current
-      if (!element || !bench.state.playing || element.dataset.pulled !== undefined) return
+      if (!element || !bench.state.playing || element.dataset.pulled !== undefined || along.current!.held) return
+      const at = followed.current
+      const taken = bench.time < at.time || bench.time > at.time + 1
+      at.time = bench.time
+      if (x <= element.scrollLeft + element.clientWidth - 24 && x >= element.scrollLeft + GUTTER) at.away = false
       // Followed a page at a time.
-      if (x > element.scrollLeft + element.clientWidth - 24 || x < element.scrollLeft + GUTTER) element.scrollLeft = x - GUTTER - 24
+      else if (!at.away || taken) {
+        element.scrollLeft = x - GUTTER - 24
+        at.left = element.scrollLeft
+        at.away = false
+      }
     }
     const go = () => {
       put()
@@ -219,6 +236,10 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
     }
   }, [bench, playing, scale])
 
+  const scrolled = () => {
+    if (bench.state.playing && Math.abs(box.current!.scrollLeft - followed.current.left) > 1) followed.current.away = true
+    see()
+  }
   /** Zooms, what is at `x` of the box staying where it is. */
   const zoomTo = (next: number, x: number) => {
     const element = box.current!
@@ -227,6 +248,7 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
     setZoom(to <= whole * 1.001 ? null : to)
     requestAnimationFrame(() => {
       element.scrollLeft = at * to + GUTTER - x
+      followed.current.left = element.scrollLeft
       see()
     })
   }
@@ -249,16 +271,12 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
     return () => element.removeEventListener('wheel', wheel)
   }, [])
 
-  const timeAt = (clientX: number) => (clientX - box.current!.getBoundingClientRect().left + box.current!.scrollLeft - GUTTER) / scale
+  const timeAt = (clientX: number) => (clientX - box.current!.getBoundingClientRect().left + box.current!.scrollLeft - GUTTER) / scaleNow.current
   const openMenu = (event: MouseEvent<HTMLElement>, row: string | null) => menuAt(event, [
     ...menuOf({ row, time: Math.max(0, Math.min(film.seconds, timeAt(event.clientX))) }),
     LINE,
     { name: words.wholeLine, disabled: zoom === null, run: () => setZoom(null) },
   ], event.currentTarget)
-  /** Dragged to an edge, what is dragged takes the rows along. */
-  const along = useRef<Along>(null)
-  along.current ??= new Along(() => box.current, GUTTER)
-  useEffect(() => () => along.current!.stop(), [])
   const seekFrom = (event: Press<HTMLElement>) => {
     if (event.button !== 0) return
     const element = event.currentTarget
@@ -274,6 +292,7 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
     }
     const end = () => {
       along.current!.stop()
+      followed.current.away = false
       element.removeEventListener('pointermove', move)
       element.removeEventListener('pointerup', end)
       element.removeEventListener('pointercancel', end)
@@ -311,12 +330,12 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
     marks.current = [0, film.seconds, bench.time, ...(segment.row === 'mouth' || segment.kind === 'backing' ? [] : beats), ...film.segments.filter(other => !ids.has(other.id) && (segment.row !== 'mouth' || other.row === 'mouth')).flatMap(other => [other.start, endOf(other), peakOf(other)])]
     event.currentTarget.setPointerCapture(event.pointerId)
     along.current!.from(event.clientX)
-    setDrag({ id: segment.id, ids, way, from: event.clientX + box.current!.scrollLeft, fromY: event.clientY, was: segment, now: segment, moved: false, bars: way === 'move' ? barred(film, ids) : [] })
+    setDrag({ id: segment.id, ids, way, from: timeAt(event.clientX), fromY: event.clientY, was: segment, now: segment, moved: false, bars: way === 'move' ? barred(film, ids) : [] })
   }
   const dragTo = ({ clientX, clientY }: { clientX: number, clientY: number }) => {
     if (!drag) return
     const { was } = drag
-    const [across, down] = [clientX + box.current!.scrollLeft - drag.from, clientY - drag.fromY]
+    const [across, down] = [(timeAt(clientX) - drag.from) * scale, clientY - drag.fromY]
     const laid = drag.way === 'move' && drag.ids.size === 1 && isLaid(was.row)
     if (!drag.moved && Math.abs(across) < 3 && !(laid && Math.abs(down) >= 6)) return
     along.current!.to(clientX, () => latestDrag.current({ clientX, clientY }))
@@ -370,6 +389,9 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
     along.current!.stop()
     setDrag(null)
   }
+  // Taken off meanwhile, nothing tells that it is let go.
+  const lost = drag !== null && !film.segments.some(({ id }) => id === drag.id)
+  useEffect(() => { if (lost) dropDrag() }, [lost])
   const letGo = () => {
     dropDrag()
     if (drag && !drag.moved && picked.size > 1) onPick([drag.id])
@@ -513,7 +535,7 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
           <IconButton icon="add" name={words.zoomIn} disabled={scale >= WIDEST} onClick={() => zoomTo(scale * 1.6, view.width / 2)} />
         </div>
       </header>
-      <div className="rows" ref={box} style={high === null ? undefined : { maxHeight: `min(${high}px, 70vh)` }} onScroll={see} onPointerDownCapture={startPull} onPointerMove={pullTo} onPointerUp={endPull} onPointerCancel={endPull} onMouseDown={event => { if (event.button === 1) event.preventDefault() }} onContextMenuCapture={holdMenu}>
+      <div className="rows" ref={box} style={high === null ? undefined : { maxHeight: `min(${high}px, 70vh)` }} onScroll={scrolled} onPointerDownCapture={startPull} onPointerMove={pullTo} onPointerUp={endPull} onPointerCancel={endPull} onMouseDown={event => { if (event.button === 1) event.preventDefault() }} onContextMenuCapture={holdMenu}>
         <div className="inside" ref={inside} style={{ width }}>
           <div className="ruler" onPointerDown={seekFrom} onContextMenu={event => openMenu(event, null)}>
             <span className="corner" />
