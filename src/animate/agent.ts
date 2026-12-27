@@ -2,7 +2,7 @@
 // the same bench as the page's own buttons, by the same steps, and answered in plain data. What it
 // says is for the AI to read, in English; the page's words are in copy.ts.
 
-import type { Quality } from './written.ts'
+import type { Pictures, Quality } from './written.ts'
 import type { Playback } from '../edits.ts'
 import type { FigureDesk } from '../figureDesk.ts'
 import type { AgentAnswer, AgentCall, Figure, StudioHost } from '../host.ts'
@@ -48,6 +48,7 @@ import type { BeatFix } from './pulse.ts'
 import { perMinute, pulseOf } from './pulse.ts'
 import { Conflict } from './filmStore.ts'
 import { framesOf } from './exportFrames.ts'
+import { BESIDE, cellsOf } from './exportPictures.ts'
 import { layerOver } from './layers.ts'
 import { roomFor } from './room.ts'
 import { around } from './shots.ts'
@@ -964,13 +965,22 @@ export class Agent {
     }
   }
 
-  private async export({ dir, name, short_side: side, fps, quality, sound }: { dir?: string, name?: string, short_side?: number, fps?: number, quality?: Quality, sound?: boolean }, by: By): Promise<Done> {
+  private async export({ dir, name, what, at, from, to, every, short_side: side, fps, quality, sound }: { what?: 'film' | Pictures['what'], at?: number, from?: number, to?: number, every?: number, dir?: string, name?: string, short_side?: number, fps?: number, quality?: Quality, sound?: boolean }, by: By): Promise<Done> {
     const { film } = this.store()
     if (dir !== undefined) refuseElsewhere(dir)
     const wanted = { ...(side ? { side } : {}), ...(fps ? { fps } : {}), ...(quality ? { quality } : {}), ...(sound === undefined ? {} : { sound }) }
     if (film.action && Object.keys(wanted).length > 0) throw new NotDone('cannot_do', 'short_side, fps, quality and sound are for a film. An action is written as its own frame says: set that with edit_timeline, film.')
     if (side && !sidesFor(film.frame).includes(side)) throw new NotDone('cannot_do', `This film can be written with a short_side of ${sidesFor(film.frame).join(', ')}.`)
     const as = asWanted(film, wanted)
+    if (what && what !== 'film') {
+      if (film.action) throw new NotDone('cannot_do', 'An action is written as its frames: leave what out.')
+      if ([at, from, to].some(time => time !== undefined && time > film.seconds) || (from ?? 0) > (to ?? film.seconds)) throw new NotDone('bad_value', `The film is ${film.seconds} s long.`)
+      const pictures: Pictures = what === 'picture' ? { what, at: at ?? this.bench.time } : what === 'sheet' ? { what, from: from ?? 0, to: to ?? film.seconds, every: every ?? 3 } : { what }
+      const cells = pictures.what === 'picture' ? 1 : cellsOf(film, pictures, as.fps).length
+      if (cells === 0) throw new NotDone('cannot_do', 'Nothing in the film is cut.')
+      const { paths } = await this.bench.export(dir ?? await this.host.filmsFolder(), name?.trim() || film.name, { as, pictures, signal: by.signal })
+      return { data: { paths, frames: cells, ...(what === 'cuts' ? { how: `Each row is one cut: the ${BESIDE} frames before it and the ${BESIDE} after, the first after it marked.` } : {}) } }
+    }
     const { path, sheets } = await this.bench.export(dir ?? await this.host.filmsFolder(), name?.trim() || film.name, { as, signal: by.signal })
     if (film.action?.lines) {
       const { writes } = film.action.lines

@@ -5,7 +5,7 @@ import type { Bench, BenchState } from './bench'
 import type { Step } from './commands'
 import type { Film } from './document'
 import type { Act } from './Inspector'
-import type { Quality, Written } from './written'
+import type { Pictures, Quality, Written } from './written'
 import { useEffect, useMemo, useState } from 'react'
 import { Button, Field, Segments } from '../controls'
 import { copy } from '../copy'
@@ -14,9 +14,11 @@ import { Along, readyNameOf, widthsFor } from './ActionPanel'
 import { words } from './copy'
 import { WRITTEN } from './document'
 import { framesOf } from './exportFrames'
+import { BESIDE, cellsOf, sheetsOf } from './exportPictures'
 import { frameOf, readyAction } from './readyActions'
+import { Seconds } from './Seconds'
 import { fitting, RATES } from './sheet'
-import { megabytesOf, QUALITIES, ratesFor, sidesFor, sizedTo } from './written'
+import { EVERY, megabytesOf, QUALITIES, ratesFor, sidesFor, sizedTo } from './written'
 
 const choicesOf = (all: readonly number[], name: (each: number) => string = String) => all.map(each => ({ value: String(each), name: name(each) }))
 const sideName = (side: number) => (side === 2160 ? '4K' : `${side}p`)
@@ -28,13 +30,17 @@ export function ExportDialog({ bench, state, film, act, as, onAs, onExport, onCl
   act: Act
   as: Written
   onAs: (change: Partial<Written>) => void
-  onExport: (name: string) => void
+  onExport: (name: string, pictures?: Pictures) => void
   onClose: () => void
 }) {
   const [name, setName] = useState(film.name)
   const [picking, setPicking] = useState(false)
   const { action } = film
-  const go = () => onExport(name.trim() || film.name)
+  const [what, setWhat] = useState<What>('film')
+  const [sheet, setSheet] = useState({ from: 0, to: film.seconds, every: 3 })
+  const cells = what === 'sheet' || what === 'cuts' ? cellsOf(film, { what, ...sheet }, as.fps).length : null
+  const pictures: Pictures | undefined = what === 'picture' ? { what, at: bench.time } : what === 'sheet' ? { what, ...sheet } : what === 'cuts' ? { what } : undefined
+  const go = () => { if (cells !== 0) onExport(name.trim() || film.name, action ? undefined : pictures) }
   const set = (change: Extract<Step, { do: 'film' }>['set'], what: string) => act([{ do: 'film', set: change }], 'film', `film ${what}`)
   return (
     <>
@@ -54,11 +60,30 @@ export function ExportDialog({ bench, state, film, act, as, onAs, onExport, onCl
           </Field>
           {action
             ? <ForAGame bench={bench} state={state} film={film} set={set} onPick={() => setPicking(true)} />
-            : <AsAFilm film={film} as={as} onAs={onAs} />}
+            : (
+                <>
+                  <Field name={words.writes}>
+                    <Segments<What> name={words.writes} value={what} choices={WHATS.map(each => ({ value: each, name: words.exportWhats[each] }))} onPick={setWhat} />
+                  </Field>
+                  {(what === 'film' || what === 'picture') && <AsAFilm film={film} as={as} still={what === 'picture'} onAs={onAs} />}
+                  {what === 'sheet' && (
+                    <>
+                      <div className="pair">
+                        <Seconds name={words.from} value={sheet.from} min={0} max={sheet.to} onChange={from => setSheet({ ...sheet, from })} />
+                        <Seconds name={words.until} value={sheet.to} min={sheet.from} max={film.seconds} onChange={to => setSheet({ ...sheet, to })} />
+                      </div>
+                      <Field name={words.everyFrames} aside={words.sheetsAre(cells!, sheetsOf(cells!))}>
+                        <Segments name={words.everyFrames} value={String(sheet.every)} choices={choicesOf(EVERY)} onPick={every => setSheet({ ...sheet, every: Number(every) })} />
+                      </Field>
+                    </>
+                  )}
+                  {what === 'cuts' && <p className="hint">{cells === 0 ? words.noCuts : words.cutsAre(cells! / (2 * BESIDE), BESIDE)}</p>}
+                </>
+              )}
         </div>
         <div className="actions">
           <Button quiet onClick={onClose}>{copy.cancel}</Button>
-          <Button main enter onClick={go}>{copy.exportChoose}</Button>
+          <Button main enter disabled={cells === 0} onClick={go}>{copy.exportChoose}</Button>
         </div>
       </Sheet>
       {/* Beside it, not in it: what is pressed there is no answer here. */}
@@ -67,7 +92,11 @@ export function ExportDialog({ bench, state, film, act, as, onAs, onExport, onCl
   )
 }
 
-function AsAFilm({ film, as, onAs }: { film: Film, as: Written, onAs: (change: Partial<Written>) => void }) {
+/** What of a film is written. */
+const WHATS = ['film', 'picture', 'sheet', 'cuts'] as const
+type What = (typeof WHATS)[number]
+
+function AsAFilm({ film, as, still, onAs }: { film: Film, as: Written, still: boolean, onAs: (change: Partial<Written>) => void }) {
   const size = sizedTo(film.frame, as.side)
   const heard = film.segments.some(({ row }) => row === 'sound')
   return (
@@ -75,13 +104,13 @@ function AsAFilm({ film, as, onAs }: { film: Film, as: Written, onAs: (change: P
       <Field name={words.clarity} aside={`${size.width} × ${size.height}`}>
         <Segments name={words.clarity} value={String(as.side)} choices={choicesOf(sidesFor(film.frame), sideName)} onPick={side => onAs({ side: Number(side) })} />
       </Field>
-      <Field name={words.fps}>
+      {!still && <Field name={words.fps}>
         <Segments name={words.fps} value={String(as.fps)} choices={choicesOf(ratesFor(film.frame))} onPick={fps => onAs({ fps: Number(fps) })} />
-      </Field>
-      <Field name={words.quality} aside={words.atMost(Math.max(1, Math.ceil(megabytesOf(film, { ...as, sound: as.sound && heard }))))}>
+      </Field>}
+      {!still && <Field name={words.quality} aside={words.atMost(Math.max(1, Math.ceil(megabytesOf(film, { ...as, sound: as.sound && heard }))))}>
         <Segments<Quality> name={words.quality} value={as.quality} choices={QUALITIES.map(each => ({ value: each, name: words.qualities[each] }))} onPick={quality => onAs({ quality })} />
-      </Field>
-      {heard && (
+      </Field>}
+      {heard && !still && (
         <label className="labelled">
           <input type="checkbox" className="check" checked={as.sound} onChange={event => onAs({ sound: event.target.checked })} />
           <span>{words.withSound}</span>

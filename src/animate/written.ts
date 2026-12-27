@@ -14,6 +14,11 @@ export interface Written {
   sound: boolean
 }
 
+/** What pictures there are of a film: `sheet` has every so many of its frames from `from` to `to`, `cuts` those beside each cut. */
+export interface Sheet { what: 'sheet', from: number, to: number, every: number }
+export type Pictures = { what: 'picture', at: number } | Sheet | { what: 'cuts' }
+export const EVERY = [1, 2, 3, 6, 12] as const
+
 type Size = { width: number, height: number }
 
 /** The longest side there is an encoder for everywhere. */

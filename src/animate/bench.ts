@@ -1,7 +1,7 @@
 // The film on the bench: what it is made of, loaded; its clock; its keeping and its export. Not a
 // component, so that an agent works on the same film as the page, whether or not the page looks.
 
-import type { Written } from './written.ts'
+import type { Pictures, Written } from './written.ts'
 import type { Moving } from './backdrops.ts'
 import type { Figure, FilmKept, StudioHost } from '../host.ts'
 import type { Character } from '../livliv/about.ts'
@@ -29,8 +29,9 @@ import { inTurn } from '../livliv/take.ts'
 import { breathe } from '../breathe.ts'
 import { done } from './commands.ts'
 import { exportFilm } from './exportFilm.ts'
+import { exportPictures } from './exportPictures.ts'
 import { exportFrames, framesOf } from './exportFrames.ts'
-import { asItIs } from './written.ts'
+import { asItIs, sizedTo } from './written.ts'
 import { exportSheet } from './exportSheet.ts'
 import { exportMouths } from './exportMouths.ts'
 import { lineAt, linesFile, writtenLines } from './lines.ts'
@@ -1208,7 +1209,7 @@ export class Bench {
   onExport: () => void = () => {}
 
   /** Writes the film as an MP4 in `dir`, an action as a folder of its frames or sheets there; gives where, and what the sheets are. A film is as large and so on as `as` says. Aborting `signal` stops it, as its own `stop` does. */
-  async export(dir: string, name: string, { as, signal }: { as?: Written, signal?: AbortSignal } = {}): Promise<{ path: string, sheets?: readonly Sheet[] }> {
+  async export(dir: string, name: string, { as, pictures, signal }: { as?: Written, pictures?: Pictures, signal?: AbortSignal } = {}): Promise<{ path: string, paths?: readonly string[], sheets?: readonly Sheet[] }> {
     const { film } = this
     if (!film || this.state.exporting) throw new Error('busy')
     const stopping = new AbortController()
@@ -1253,6 +1254,11 @@ export class Bench {
         return { path: await exportFrames({ ...more, films: [film], run }) }
       }
       for (const media of new Set(film.segments.flatMap(({ kind, media }) => (kind === 'video' ? media! : [])))) videos.set(media, await this.video(film.media[media]).catch(() => { throw new Error('media-lost') }))
+      if (pictures) {
+        const { side, fps } = as ?? asItIs(film)
+        const paths = await exportPictures({ ...more, as: pictures, fps, size: sizedTo(film.frame, pictures.what === 'picture' ? side : Math.min(side, 720)), run, backdrops })
+        return { path: paths[0], paths }
+      }
       return { path: await exportFilm({ ...more, as: as ?? asItIs(film), run, backdrops, sounds: new Map(this.sounds) }) }
     } finally {
       backdrops.dispose()
