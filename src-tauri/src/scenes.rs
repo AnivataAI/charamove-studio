@@ -2,21 +2,30 @@
 //! it load nothing and which belongs to no site. What a scene's code may do is seen to by that, not by the code: a film
 //! may come from anyone.
 
+use std::sync::LazyLock;
+
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use sha2::{Digest, Sha256};
 use tauri::http::{Request, Response, StatusCode};
 
 pub const SCHEME: &str = "scene";
-const ROOM: &str = include_str!("../../src/scenes/room.html");
+static ROOM: LazyLock<String> = LazyLock::new(|| as_read(include_str!("../../src/scenes/room.html")));
 /// The same as the page is served with while it is worked on (vite.config.ts); the room's own script is let run by its hash.
 const POLICY: &str = include_str!("../../src/scenes/policy.txt");
 /// Put on the page's address when it was opened again after it broke down: what was drawn then is not begun by itself.
 #[cfg(target_os = "macos")]
 const CAME_BACK: &str = "back=1";
 
-fn policy() -> String {
-    let script = ROOM.split_once("<script>").and_then(|(_, rest)| rest.split_once("</script>")).expect("the room has a script").0;
+/// `page` as a browser reads it: whatever ends its lines (a checkout on Windows may end them with CR LF) is one LF, and
+/// a script's hash is of that.
+fn as_read(page: &str) -> String {
+    page.replace("\r\n", "\n").replace('\r', "\n")
+}
+
+/// What `room` is served with. It is given as `as_read` gives it.
+fn policy(room: &str) -> String {
+    let script = room.split_once("<script>").and_then(|(_, rest)| rest.split_once("</script>")).expect("the room has a script").0;
     POLICY.trim().replace("HASH", &STANDARD.encode(Sha256::digest(script)))
 }
 
@@ -26,7 +35,7 @@ pub fn answer(request: &Request<Vec<u8>>) -> Response<&'static [u8]> {
     Response::builder()
         .status(if found { StatusCode::OK } else { StatusCode::NOT_FOUND })
         .header("Content-Type", "text/html; charset=utf-8")
-        .header("Content-Security-Policy", policy())
+        .header("Content-Security-Policy", policy(&ROOM))
         .header("X-Content-Type-Options", "nosniff")
         .body(if found { ROOM.as_bytes() } else { b"" })
         .expect("a response that is sound")
@@ -61,6 +70,17 @@ mod tests {
         for other in ["/index.html", "/../lib.rs", "/%2e%2e/"] {
             assert_eq!((ask(other).status(), ask(other).body().len()), (StatusCode::NOT_FOUND, 0));
         }
+    }
+
+    #[test]
+    fn the_room_s_script_is_let_run_whatever_its_lines_end_with() {
+        let plain = "<script>\nlet a\n</script>\n";
+        assert_eq!(as_read("<script>\r\nlet a\r\n</script>\r\n"), plain);
+        assert_eq!(as_read("<script>\rlet a\r</script>\r"), plain);
+        assert_eq!(as_read(plain), plain);
+        let served = answer(&Request::builder().uri("scene://localhost/").body(Vec::new()).unwrap());
+        assert!(!served.body().contains(&b'\r'));
+        assert_eq!(served.headers()["Content-Security-Policy"], policy(&as_read(&ROOM.replace('\n', "\r\n"))));
     }
 
     #[test]
