@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Charamove Studio: edit and create figure packages on this computer"
 edition = "2024"
 rust-version = "1.99"
+license = "AGPL-3.0-only"
 publish = false
 
 [lib]
@@ -32,8 +33,8 @@ keyring = { version = "3", features = ["apple-native", "windows-native", "sync-s
 # The one program that applies an edit record (MIT, in the player's repository): the package the
 # studio saves is the package the site or any other host makes of the same record. Pinned with the
 # `player` submodule, to the same commit.
-myriad-figure-edit = { git = "https://github.com/Myriad-You/charamove-player", rev = "342268ac9171e15dfa493466a58e05073ebbebc0" }
-myriad-figure-export = { git = "https://github.com/Myriad-You/charamove-player", rev = "342268ac9171e15dfa493466a58e05073ebbebc0" }
+myriad-figure-edit = { git = "https://github.com/Myriad-You/charamove-player", rev = "612f1c8df0b1fbf8da22249be5d84e36ba446ff6" }
+myriad-figure-export = { git = "https://github.com/Myriad-You/charamove-player", rev = "612f1c8df0b1fbf8da22249be5d84e36ba446ff6" }
 
 # Where Tauri finds the app's data; the same version it uses.
 dirs = "7"
