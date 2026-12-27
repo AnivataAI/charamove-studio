@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { onlySteers } from './uses.ts'
 import type { StudioHost } from '../host.ts'
+import type { SceneValues } from './params.ts'
 import type { Film, Segment } from '../animate/document.ts'
 import type { SceneParam } from './params.ts'
 import { done } from '../animate/commands.ts'
@@ -45,7 +46,7 @@ test('what a file says is taken only as far as it is sound', () => {
   const read = (change: object) => readKept({ ...good, ...change })
   for (const wrong of [{ format: 'x' }, { name: 3 }, { code: '' }, { code: 'x'.repeat(1e6) }]) assert.throws(() => read(wrong), /scene-not-one/)
   for (const wrong of [null, [], 'x', 3]) assert.throws(() => readKept(wrong), /scene-not-one/)
-  assert.throws(() => read({ version: 3 }), /scene-newer/)
+  assert.throws(() => read({ version: 4 }), /scene-newer/)
   // A picture is one that is in the file; what cannot be set is left out.
   for (const picture of ['https://a.example/x.png', 'data:image/svg+xml;base64,AAAA', 'data:image/png;base64,AA" x', 7]) assert.equal(read({ picture }).picture, undefined)
   assert.equal(read({ picture: 'data:image/webp;base64,AAAA' }).picture, 'data:image/webp;base64,AAAA')
@@ -107,4 +108,10 @@ test('one that draws too does not only move the camera, however it says so', () 
   const camera = 'export function camera() {}\n'
   for (const draw of ['export async function draw() {}', 'export let draw = 1', 'export const draw = () => {}', 'function draw() {}\nexport { draw }', 'let a = {};export function draw() {}', 'export const way = 1, draw = () => {}']) assert.equal(onlySteers(camera + draw), false, draw)
   for (const alone of [camera, 'export let camera = () => ({})', 'function camera() {}\nexport { camera }', `${camera}// export function draw`]) assert.equal(onlySteers(alone), true, alone)
+})
+
+test('one with places in it is of the version that knows them, whether its program says so or not', () => {
+  const versionOf = (code: string, values?: SceneValues) => written({ name: 'a', code, group: 'over', ...(values ? { values } : {}) }).version
+  const placed = "export const params = { a: { type: 'point', value: { x: 0, y: 0 } } }; export const draw = () => {}"
+  assert.deepEqual([versionOf(PLAIN), versionOf(PLAIN, { speed: [{ at: 0, value: 1 }] }), versionOf(placed), versionOf(PLAIN, { a: { x: 0, y: 0 } }), versionOf(PLAIN, { a: [{ at: 0, value: { x: 0, y: 0 } }] })], [1, 2, 3, 3, 3])
 })

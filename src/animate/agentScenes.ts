@@ -117,7 +117,7 @@ export class AgentScenes {
     const params = await paramsOf(next).catch(error => { throw wrong(troubleOf(error)) })
     const segment = after.segments.find(each => each.id === (added(film) ?? (inFront(next.code) !== null ? on.find(({ row }) => row === 'front')! : on[0]).id))!
     // Those of an earlier try may be of what is no more in it.
-    if (before && values) values = Object.fromEntries(Object.entries(values).filter(([key, value]) => (asWished !== undefined && Object.hasOwn(asWished, key)) || params.some(param => param.key === key && (value === null || wrongValue(param, value, id => film.media[id]?.kind === 'picture') === null))))
+    if (before && values) values = Object.fromEntries(Object.entries(values).filter(([key, value]) => (asWished !== undefined && Object.hasOwn(asWished, key)) || params.some(param => param.key === key && (value === null || wrongValue(param, value, id => film.media[id]?.kind === 'picture', id => everyone(film).some(who => idOfWho(who) === id)) === null))))
     this.refuseValues(params, values ?? {}, after, id)
     if (values) draft.values = values
     const found = await tryOut(this.bench, after, segment)

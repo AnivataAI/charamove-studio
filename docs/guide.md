@@ -151,7 +151,7 @@ A code scene is a JavaScript module that draws part of the picture, behind or in
 
 A number or a colour of a scene can change over time. Press the diamond next to it to set its value at the playhead, move the playhead and change the value again. The marks on the segment show where something is set: click one to go there, or drag it to another time. On a mark, **Easing** sets how the value goes on from there. Press the diamond on a mark to remove it.
 
-Some scenes have a point or an area to place. While the scene is selected its points and areas are shown on the picture: drag them there, or press the target next to the setting and click the picture, or drag across it for an area. It stays on what you put it on when the camera moves. **Follows** ties it to a character's face instead.
+Some scenes have a point or an area to place. While the scene is selected its points and areas are shown on the picture: drag them there, or press the target next to the setting and click the picture, or drag across it for an area. It stays on what you put it on when the camera moves; if the shot has depth or goes around, only a scene behind the characters stays on the backdrop exactly. **Follows** ties it to a character's face instead.
 
 With several characters in the film, **Applies to** limits a scene in front to one of them: a colour change or an outline is then on that character alone, and whoever stands nearer stays in front of it.
 

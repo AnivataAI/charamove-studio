@@ -9,8 +9,9 @@ import { viewAt } from '../animate/camera.ts'
 import { onPicture, onScreen, turned, type View } from '../animate/lens.ts'
 import { figuresAt } from './figures.ts'
 import { keysOf } from './keyed.ts'
-import { isKeyed, keyedAt } from './keys.js'
+import { keyedAt } from './keys.js'
 import { isPlace, placeOn } from './places.js'
+import { BESIDE } from './params.ts'
 
 /** What stands behind is seen by. */
 export const behindIn = (view: View): View => (view.behind ? { ...view.behind, roll: view.roll } : view)
@@ -21,12 +22,6 @@ export function shotOf(view: View, { width, height }: Film['frame']): Shot {
   const roll = (view.roll ?? 0) * Math.PI / 180
   const gone = turned({ x: (view.x + view.width / 2) * by, y: (view.y + view.height / 2) * by }, view.roll ?? 0)
   return { x: width / 2 - gone.x, y: height / 2 - gone.y, cos: Math.cos(roll), sin: Math.sin(roll), by }
-}
-
-/** Whom some of `values` go with. */
-export function withIn(values: SceneValues = {}): ReadonlySet<string> {
-  const all = Object.values(values).flatMap(value => (isKeyed(value) ? value.map(({ value }) => value) : [value]))
-  return new Set(all.flatMap(value => (isPlace(value) && value.with !== undefined ? [value.with] : [])))
 }
 
 export type PlaceParam = SceneParam & { kind: 'point' | 'area' }
@@ -55,17 +50,19 @@ export function placeFor(on: Omit<PlaceOn, 'scale'>, { front, frame, view, faces
   const { width, height } = on
   const middle = { x: on.x + (width ?? 0) / 2, y: on.y + (height ?? 0) / 2 }
   /** In the picture, or for one that stands before the camera and goes with a face in the frame. */
-  const face = whom === undefined ? null : faces[whom] ?? null
+  const face = whom === undefined ? null : (Object.hasOwn(faces, whom) ? faces[whom] : null)
   if (whom !== undefined && !face) return null
   const at = face && front ? middle : onPicture(view, { x: middle.x / frame.width, y: middle.y / frame.height })
   const by = face && front ? 1 : view.width / frame.width
   const [wide, high] = face ? [face.height, face.height] : [frame.width, frame.height]
   const from = face ? { x: face.x + face.width / 2, y: face.y + face.height / 2 } : { x: 0, y: 0 }
   const size: Pick<Box, 'width' | 'height'> = { width: (width ?? 0) * by / wide, height: (height ?? 0) * by / high }
-  return {
-    x: fine((at.x - from.x) / wide - size.width / 2), y: fine((at.y - from.y) / high - size.height / 2),
-    ...(width === undefined ? {} : { width: Math.max(0.001, fine(size.width)), height: Math.max(0.001, fine(size.height)) }), ...(whom === undefined ? {} : { with: whom }),
-  }
+  const large = (share: number) => Math.max(0.001, face ? fine(share) : Math.min(1 + 2 * BESIDE, fine(share)))
+  const set = { x: fine((at.x - from.x) / wide - size.width / 2), y: fine((at.y - from.y) / high - size.height / 2), ...(width === undefined ? {} : { width: large(size.width), height: large(size.height) }) }
+  if (face) return { ...set, with: whom }
+  // Of the picture, no farther beside it than one may be.
+  const within = (value: number, share = 0) => fine(Math.max(-BESIDE, Math.min(1 + BESIDE - share, value)))
+  return { ...set, x: within(set.x, set.width), y: within(set.y, set.height) }
 }
 
 /** What is set of `param` at `at` of the scene's own time, as one place to go on from, and where it is seen. */

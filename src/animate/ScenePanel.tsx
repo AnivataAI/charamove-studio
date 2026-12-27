@@ -248,6 +248,7 @@ export function SceneSettings({ bench, film, segment, act, onError }: { bench: B
         const there = keys && keyNear(keys, at, within) >= 0
         set(key, there ? withoutKey(keys, at, within) : withKey(keys ?? [], at, isAt ? placed().value : keys ? stepped(keyedAt(keys, at), param.kind === 'number' && param.whole) : given as Key['value'], within), at)
       }
+      const whom = isAt ? whomAt(param as PlaceParam, given, at) : undefined
       const button = <KeyButton name={name} on={near >= 0} any={keys !== null} onClick={turn} />
       return (
         <Fragment key={key}>
@@ -255,7 +256,7 @@ export function SceneSettings({ bench, film, segment, act, onError }: { bench: B
             ? <div className="keyed"><NumberParam param={param} name={name} value={typeof now === 'number' ? now : param.value} onChange={put} />{button}</div>
             : param.kind === 'colour' ? <Field name={name} inline><span className="keyed"><label className="ground" style={{ background: String(now) }}><input type="color" aria-label={name} value={String(now)} onChange={event => put(event.target.value)} /></label>{button}</span></Field>
             : <Aim bench={bench} segment={segment} param={param} name={name} onAim={here}>{button}</Aim>}
-          {isAt && film.figure && <Field name={words.sceneGoes} inline><Select name={copy.setTo(name, words.sceneGoes)} value={whomAt(param as PlaceParam, given, at) ?? ''} onChange={whom => { here(); const seen = placed(); put(goingWith(param as PlaceParam, seen, whom || undefined, seen.ground)) }}><option value="">{words.sceneGoesNone}</option>{everyone(film).map(who => <option key={idOf(who)} value={idOf(who)}>{callOf(film, who)}</option>)}</Select></Field>}
+          {isAt && (film.figure || whom !== undefined) && <Field name={words.sceneGoes} inline><Select name={copy.setTo(name, words.sceneGoes)} value={whom ?? ''} onChange={picked => { here(); const seen = placed(); put(goingWith(param as PlaceParam, seen, picked || undefined, seen.ground)) }}><option value="">{words.sceneGoesNone}</option>{whom !== undefined && !everyone(film).some(who => idOf(who) === whom) && <option value={whom} disabled>{words.sceneGoesGone}</option>}{everyone(film).map(who => <option key={idOf(who)} value={idOf(who)}>{callOf(film, who)}</option>)}</Select></Field>}
           {keys && near >= 0 && near < keys.length - 1 && <Field name={words.ease} inline><Select name={copy.setTo(name, words.ease)} value={keys[near].ease ?? 'soft'} onChange={ease => set(key, keys.map((each, index) => (index === near ? { ...each, ease: ease as KeyEase } : each)), at)}>{EASES.map(ease => <option key={ease} value={ease}>{ease === 'hold' ? words.thens.hold : words.eases[ease]}</option>)}</Select></Field>}
           {bench.scenes.known(segment.id)?.unread.includes(key) && <p className="hint">{words.keyUnread}</p>}
         </Fragment>

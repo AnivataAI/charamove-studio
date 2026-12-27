@@ -2,7 +2,7 @@
 // is given to the scene in its own units, where the shot shows it at the moment. It is part of the program that runs
 // inside the room, and the studio's page reads it as well.
 
-const isShare = value => typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= 40
+const isShare = value => typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= 10000
 /** Whether `value` is one of `kind`: `x` and `y` of a point or of an area's upper left corner; `with` whom it goes. */
 export const isPlace = (value, kind = value?.width === undefined ? 'point' : 'area') => typeof value === 'object' && value !== null && !Array.isArray(value) && isShare(value.x) && isShare(value.y)
   && (kind === 'area' ? isShare(value.width) && isShare(value.height) && value.width > 0 && value.height > 0 : value.width === undefined && value.height === undefined) && (value.with === undefined || (typeof value.with === 'string' && value.with.length <= 40))
@@ -13,7 +13,7 @@ export const isPlace = (value, kind = value?.width === undefined ? 'point' : 'ar
  * Beside a face, all is in shares of its height, from its middle on.
  */
 export function placeOn(value, size, shot, faces) {
-  const face = value.with === undefined ? null : faces?.[value.with] ?? null
+  const face = value.with === undefined ? null : faces && Object.hasOwn(faces, value.with) ? faces[value.with] : null
   if (value.with !== undefined && !face) return null
   const { width = 0, height = 0 } = value
   const middle = { x: value.x + width / 2, y: value.y + height / 2 }

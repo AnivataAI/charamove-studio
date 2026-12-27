@@ -2,6 +2,7 @@
 // agent change it at the same moment without either reading an old one. Every change is a step with
 // who made it; the page undoes them in turn, an agent only its own.
 
+import { withIn } from '../scenes/whom.ts'
 import { everyone, idOf } from './cast.ts'
 import type { Step } from './commands.ts'
 import type { Film, Media, Segment, Source } from './document.ts'
@@ -222,7 +223,7 @@ export class FilmStore {
     // What is done by one who is not in the film then would be done by another; nor is there one it could be for alone.
     // The first is always one there may be: a scene can be put in before they are.
     const there = [undefined, ...everyone(next)].map(idOf)
-    const gone = next.segments.filter(({ who, only }) => (who !== undefined && !there.includes(who)) || (only !== undefined && !there.includes(only)))
+    const gone = next.segments.filter(({ who, only, values }) => (who !== undefined && !there.includes(who)) || [...withIn(values)].some(id => !there.includes(id)) || (only !== undefined && !there.includes(only)))
     if (gone.length > 0) throw new Conflict(this.rev, gone.map(({ id }) => this.lastOn(since.includes(id) ? id : 'film.others')))
     // Another is the first by it: what was given to the first since is not theirs.
     if (made.before.seed !== made.after.seed) {

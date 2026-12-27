@@ -87,3 +87,12 @@ test('what is seen through no shot is seen as the picture is', () => {
   const { shot, front } = groundAt(film, { row: 'front' }, 1, null)
   assert.deepEqual([front, shot], [true, { x: 0, y: 0, cos: 1, sin: 0, by: 1 }])
 })
+
+test('beside the picture it goes no farther than it may, and by a small face as far as it is', () => {
+  const [plain] = grounds
+  assert.deepEqual(placeFor({ x: -9000, y: 9000 }, plain), { x: -0.5, y: 1.5 })
+  for (const on of [{ x: -9000, y: 9000, width: 300, height: 300 }, { x: -4000, y: 0, width: 9000, height: 20 }]) assert.equal(wrongValue({ key: 'a', name: 'a', kind: 'area', value: { x: 0, y: 0, width: 1, height: 1 } }, placeFor(on, plain), () => false), null)
+  const far = placeFor({ x: 1900, y: 20 }, { ...plain, faces: { c1: { x: 100, y: 1000, width: 20, height: 24 } } }, 'c1')!
+  assert.ok(far.x > 40 && isPlace(far))
+  assert.equal(seenAt({ x: 0, y: 0, with: 'constructor' }, plain), null)
+})

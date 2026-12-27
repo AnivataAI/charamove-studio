@@ -74,7 +74,9 @@ export function ScenePlaces({ bench, film, segment, size, playing, onError }: { 
       const { film, time } = bench
       const now = film?.segments.find(({ id }) => id === segment.id)
       if (!now) return
-      const next = placeFor(on, groundAt(film!, now, time, bench.state.her?.run ?? null), value.with)
+      const ground = groundAt(film!, now, time, bench.state.her?.run ?? null)
+      // Where whom it went with is not there, it is of the picture from now on.
+      const next = placeFor(on, ground, value.with) ?? placeFor(on, ground)
       if (!next) return
       const keys = keysOf(param, now.values?.[param.key] ?? null)
       bench.perform([{ do: 'change', id: now.id, set: { values: { [param.key]: keys ? withKey(keys, ownAt(now, time), next, 0.5 / film!.frame.fps) : next } } }], 'change', { key: run })

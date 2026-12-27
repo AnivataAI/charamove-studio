@@ -30,7 +30,7 @@ const gives = (code: string, name: string) => new RegExp(`(?:^|[;}])[ \\t]*expor
 /** Whether a scene asks what a number of it came to: `f.sum`, or `sum` out of `f`. */
 export const sums = (code: string): boolean => /\bf\s*\.\s*sum\b|\.\s*sum\s*\(|[{,]\s*sum\s*[,}:]/.test(code)
 /** Whether something is set of a scene by a place in the picture, as far as its code says so plainly. */
-export const hasPlaces = (code: string): boolean => /\btype\s*:\s*['"`](?:point|area)['"`]/.test(code)
+export const hasPlaces = (code: string): boolean => /\btype['"`]?\s*:\s*['"`](?:point|area)['"`]/.test(code)
 /** Whether a scene draws nothing: it moves the camera, or lights the figures. */
 export const drawsNothing = (code: string): boolean => !gives(code, 'draw') && (gives(code, 'camera') || gives(code, 'light'))
 /** Whether a scene lights the figures. */

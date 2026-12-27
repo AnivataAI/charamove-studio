@@ -215,7 +215,7 @@ function declared(params) {
     const about = typeof given === 'object' && given !== null ? given : { value: given }
     const { value } = about
     const kind = about.type ?? (Array.isArray(about.choices) ? 'choice' : typeof value === 'boolean' ? 'toggle' : typeof value === 'number' ? 'number' : isColour(value) ? 'colour' : 'text')
-    if (about.type === undefined && typeof value === 'object' && value !== null) throw new Wrong(`params.${key}: a place says what it is, type: 'point' or type: 'area'`)
+    if (about.type === undefined && typeof value === 'object' && value !== null && 'x' in value && 'y' in value) throw new Wrong(`params.${key}: a place says what it is, type: 'point' or type: 'area'`)
     if (!['number', 'colour', 'choice', 'toggle', 'text', 'image', 'point', 'area'].includes(kind)) throw new Wrong(`params.${key}: type must be number, colour, choice, toggle, text, image, point or area`)
     const name = typeof about.name === 'string' || (typeof about.name === 'object' && about.name !== null) ? about.name : key
     if (kind === 'number') {

@@ -286,3 +286,16 @@ test('there is nothing to say of how a light comes and goes', () => {
   const film = made([add({ row: 'her', part: 'light', kind: 'sunset', start: 0, duration: 2, fadeIn: 1, fadeOut: 1, ease: 'crisp' })])
   assert.deepEqual(Object.keys(film.segments[0]).filter(name => /fade|ease/.test(name)), [])
 })
+
+test('a place that goes with someone goes with them when who is first changes, and with nobody else once they have left', () => {
+  const code = "export const params = { a: { type: 'point', value: { x: 0, y: 0 } } }; export const draw = () => {}"
+  const at = (who: string) => ({ x: 0, y: -1, with: who })
+  const values = { a: at('c1'), b: at('c2'), c: { x: 0.5, y: 0.5 }, d: [{ at: 0, value: at('c1') }, { at: 1, value: at('c2') }], e: [{ at: 0, value: at('c2') }] }
+  const film = made([{ do: 'scene', id: 'x1', scene: { name: 's', code } }, add({ row: 'front', kind: 'code', scene: 'x1', start: 0, duration: 5, values })], two())
+  const left = (who?: string) => { const next = made([{ do: 'leave', ...(who ? { who } : {}) }], film); return { next, values: next.segments.find(({ row }) => row === 'front')!.values } }
+  assert.deepEqual(left('c2').values, { a: at('c1'), c: values.c, d: [{ at: 0, value: at('c1') }] })
+  assert.deepEqual(left().values, { b: at('c1'), c: values.c, d: [{ at: 1, value: at('c1') }], e: [{ at: 0, value: at('c1') }] })
+  // One written of who is not there yet is not theirs who come next.
+  const early = made([{ do: 'scene', id: 'x1', scene: { name: 's', code } }, add({ row: 'front', kind: 'code', scene: 'x1', start: 0, duration: 5, values: { a: at('c2') } })])
+  assert.equal(made([join('b')], early).others![0].id, 'c3')
+})
