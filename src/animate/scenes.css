@@ -26,3 +26,14 @@
 .scene-said { max-height: 90px; margin: 0; overflow: auto; color: var(--dim); font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 .segment.bad { box-shadow: inset 0 0 0 1px var(--error); }
 .film-panel .field > .title .links .link, .field > .title:has(+ .ready .ready-scenes) .link { color: var(--ink); }
+/* What changes as a scene goes on: at its control, and as marks on its segment. */
+.keyed { display: flex; align-items: center; gap: 4px; }
+.keyed > .slider { flex: 1; min-width: 0; }
+.keyed > .key-set { display: flex; }
+.key-set .button.icon { width: 24px; height: 24px; min-width: 0; padding: 0; border-radius: 6px; color: var(--dim); }
+.key-set .button.icon svg { width: 14px; height: 14px; }
+.key-set:is(.any, :hover) .button.icon { color: var(--ink); }
+.key-set .button.icon[aria-pressed="true"] { background: none; }
+.segment .key { position: absolute; z-index: 1; bottom: 2px; width: 7px; height: 7px; margin-left: -3.5px; rotate: 45deg; background: var(--dim); box-shadow: 0 0 0 1px var(--rail); }
+.segment[aria-pressed="true"] .key { background: var(--ink); cursor: ew-resize; }
+.segment[aria-pressed="true"] .key::after { content: ""; position: absolute; inset: -5px; rotate: -45deg; }

@@ -28,6 +28,7 @@ import { PART_ICONS } from './Inspector'
 import { MoveIcon } from './MoveIcon'
 import { pulseOf } from './pulse'
 import { laidOnto, lanesOf, ontoAt, type Onto } from './layers'
+import { momentsOf, movedKeys } from '../scenes/keyed'
 import { barred, caught, reachOf, shiftOf } from './room'
 import { peakOf } from './sample'
 import { around, shifted } from './shots'
@@ -520,6 +521,7 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
                       menuAt(event, menuOf({ segment }), event.currentTarget)
                     }}
                   >
+                    {segment.values && <Keys segment={segment} scale={scale} locked={locked || !picked.has(segment.id)} near={at => caught(at, [bench.time, ...beats], REACH / scale)} onSee={at => bench.seek(at)} onMove={(from, to) => bench.perform([{ do: 'change', id: segment.id, set: { values: movedKeys(segment.values!, from, to) } }], 'move')} />}
                     {segment.row === 'show' && [segment.fadeIn, segment.fadeOut].map((long, out) => long! > 0 && <i key={out} className={out ? 'goes' : 'comes'} aria-hidden style={{ width: Math.min(long!, segment.duration) * scale }} />)}
                     {segment.kind === 'video' && <Rounds long={film.media[segment.media!]?.seconds} segment={segment} scale={scale} from={from} to={to} />}
                     {segment.row === 'sound' && <Wave sound={bench.sounds.get(segment.media!)} segment={segment} scale={scale} from={from} to={to} />}
@@ -638,6 +640,44 @@ function Shown({ segment, wide }: { segment: Segment, wide: number }) {
       {leave !== 'cut' && wide > 44 && <MoveIcon part={undefined} kind={`leave-${leave}`} size={14} />}
     </em>
   )
+}
+
+/** The moments something is set of a scene: pressed, the film is looked at there; dragged, all that is set then goes with it. `near`: what one is caught by. */
+function Keys({ segment, scale, locked, near, onSee, onMove }: { segment: Segment, scale: number, locked: boolean, near: (at: number) => number | null, onSee: (at: number) => void, onMove: (from: number, to: number) => void }) {
+  const [held, setHeld] = useState<{ from: number, to: number, x: number, moved: boolean } | null>(null)
+  const { into = 0, start, duration } = segment
+  const zero = start - into
+  const letGo = () => {
+    if (!held) return
+    setHeld(null)
+    if (held.moved && held.to !== held.from) onMove(held.from, held.to)
+    onSee(zero + held.to)
+  }
+  return momentsOf(segment).map(at => (
+    <i
+      key={at}
+      className={held?.from === at ? 'key held' : 'key'}
+      aria-hidden
+      style={{ left: ((held?.from === at ? held.to : at) - into) * scale }}
+      onPointerDown={event => {
+        if (event.button !== 0 || locked) return
+        event.stopPropagation()
+        event.currentTarget.setPointerCapture(event.pointerId)
+        setHeld({ from: at, to: at, x: event.clientX, moved: false })
+      }}
+      onPointerMove={event => {
+        if (!held) return
+        event.stopPropagation()
+        const by = event.clientX - held.x
+        if (!held.moved && Math.abs(by) < 3) return
+        const to = held.from + by / scale
+        const mark = near(zero + to)
+        setHeld({ ...held, moved: true, to: Math.round(Math.min(into + duration, Math.max(into, mark === null ? to : mark - zero)) * 1000) / 1000 })
+      }}
+      onPointerUp={event => { event.stopPropagation(); letGo() }}
+      onLostPointerCapture={() => setHeld(null)}
+    />
+  ))
 }
 
 /** Where a video begins again within its segment. */

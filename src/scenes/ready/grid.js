@@ -10,7 +10,7 @@ export const params = {
 
 const GRID = `
 uniform vec3 sky, horizon, line;
-uniform float speed, side;
+uniform float gone, side;
 uniform bool sun;
 void main() {
   float far = .58;
@@ -18,7 +18,7 @@ void main() {
   vec3 c = mix(sky, horizon, pow(clamp(1. - abs(p.y - far) * 1.9, 0., 1.), 3.) * .8);
   if (p.y > far) {
     float deep = .22 / (p.y - far);
-    vec2 ground = vec2(p.x * deep * 5., deep * 5. + time * speed * 2.);
+    vec2 ground = vec2(p.x * deep * 5., deep * 5. + gone * 2.);
     vec2 soft = fwidth(ground) * 1.4 + .012;
     vec2 near = abs(fract(ground - .5) - .5);
     float lines = max(1. - smoothstep(0., soft.x, near.x), 1. - smoothstep(0., soft.y, near.y));
@@ -33,7 +33,7 @@ void main() {
   colour = vec4(c, 1.);
 }`
 
-export const draw = ({ shade, params }) => shade(GRID, params)
+export const draw = ({ shade, params, sum }) => shade(GRID, { ...params, gone: sum('speed') })
 
 // Lit from where the sun stands.
 export const light = ({ params: { sun, side, horizon, lit }, beat }) => ({ from: sun ? 170 - 160 * side : 90, colour: horizon, dark: '#5a45b0', strength: (sun ? 0.8 : 0.3) * lit, shade: 0.9 * lit, rim: (1.1 + 0.3 * beat.pulse) * lit, tint: 0.4 * lit })

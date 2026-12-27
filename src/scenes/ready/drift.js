@@ -4,7 +4,7 @@ export const params = {
 }
 
 // To and fro, as from a boat.
-export function camera({ time, params }) {
-  const turn = time / params.round * Math.PI * 2
+export function camera({ params, sum }) {
+  const turn = sum('round', round => 1 / round) * Math.PI * 2
   return { x: Math.sin(turn) * 0.02 * params.much, y: Math.sin(turn * 2) * 0.006 * params.much, zoom: 1 + (1 - Math.cos(turn)) * 0.008 * params.much }
 }

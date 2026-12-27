@@ -26,7 +26,7 @@ void main() {
   colour = vec4(c, 1.);
 }`
 
-export function draw({ shade, params, progress, time }) {
+export function draw({ shade, params, progress, sum }) {
   const near = Math.max(0, 1.12 - Math.abs(progress * 2 - 1) * 1.24) ** 0.8
-  shade(TORN, { much: params.much, tick: Math.floor(time * params.rate) + 1, near })
+  shade(TORN, { much: params.much, tick: Math.floor(sum('rate')) + 1, near })
 }

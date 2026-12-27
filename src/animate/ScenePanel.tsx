@@ -4,18 +4,21 @@
 import type { Act } from './Inspector'
 import type { Bench } from './bench'
 import type { Film, Scene, Segment } from './document'
-import type { SceneParam } from '../scenes/params'
+import type { SceneParam, SceneValues } from '../scenes/params'
+import type { Key, KeyEase } from '../scenes/keys'
 import type { ReadyScene } from '../scenes/ready'
 import type { Trouble } from '../scenes/scenes'
 import type { Kept } from './keptScenes'
 import type { Group, KeptScene } from '../scenes/kept'
 import type { ReactNode } from 'react'
 import { open } from '@tauri-apps/plugin-dialog'
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Button, Field, IconButton, Link, Segments, Select, Track } from '../controls'
 import { copy, language } from '../copy'
 import { menuAt, menuUnder } from '../Menu'
 import { isSame, keptOf, SCENE_FILE, showsWords } from '../scenes/kept'
+import { keyNear, ownAt, withKey, withoutKey } from '../scenes/keyed'
+import { EASES, isKeyed, keyedAt } from '../scenes/keys'
 import { paramName } from '../scenes/params'
 import { drawsNothing, onlySteers } from '../scenes/uses'
 import { READY_SCENES, readyScene, rowFor, SCENE_GROUPS } from '../scenes/ready'
@@ -152,6 +155,28 @@ function NumberParam({ param, name, value, onChange }: { param: SceneParam & { k
   )
 }
 
+/** When the film is looked at, all along where it is `needed`: as it plays, too. */
+function useNow(bench: Bench, needed: boolean): number {
+  const [now, setNow] = useState(bench.time)
+  const { playing } = bench.state
+  useEffect(() => {
+    if (!needed) return
+    let frame = 0
+    const see = () => setNow(bench.time)
+    const go = () => { see(); if (playing) frame = requestAnimationFrame(go) }
+    go()
+    const off = bench.onMove(see)
+    return () => { cancelAnimationFrame(frame); off() }
+  }, [bench, needed, playing])
+  return needed ? now : bench.time
+}
+
+/** Beside what may change as a scene goes on: sets it at the moment that is looked at, or no more. */
+function KeyButton({ name, on, any, onClick }: { name: string, on: boolean, any: boolean, onClick: () => void }) {
+  const what = on ? words.keyOff : words.key
+  return <span className={any ? 'key-set any' : 'key-set'}><IconButton icon={on ? 'keySet' : 'key'} name={copy.setTo(name, what)} tip={what} pressed={on} onClick={onClick} /></span>
+}
+
 /** The scene on `segment`: what can be set of it. */
 export function SceneSettings({ bench, film, segment, act, onError }: { bench: Bench, film: Film, segment: Segment, act: Act, onError: (error: unknown) => void }) {
   const scene = film.scenes![segment.scene!]
@@ -163,7 +188,9 @@ export function SceneSettings({ bench, film, segment, act, onError }: { bench: B
     paramsOf(scene).then(read => { if (!stale) setParams(read) }, () => {})
     return () => { stale = true }
   }, [scene.code])
-  const set = (key: string, value: number | string | boolean | null) => {
+  const time = useNow(bench, Object.values(segment.values ?? {}).some(isKeyed))
+  const [at, within] = [ownAt(segment, time), 0.5 / film.frame.fps]
+  const set = (key: string, value: SceneValues[string] | null) => {
     act([{ do: 'change', id: segment.id, set: { values: { [key]: value } as Segment['values'] } }], 'change', `${segment.id} value ${key}`)
     if (!bench.state.playing && !isOn(segment, bench.time)) bench.seek(segment.start + segment.duration / 2)
   }
@@ -172,9 +199,26 @@ export function SceneSettings({ bench, film, segment, act, onError }: { bench: B
   const one = (param: SceneParam) => {
     const { key } = param
     const name = paramName(param, language)
-    const now = segment.values?.[key] ?? param.value
-    if (param.kind === 'number') return <NumberParam key={key} param={param} name={name} value={typeof now === 'number' ? now : param.value} onChange={value => set(key, value)} />
-    if (param.kind === 'colour') return <Field key={key} name={name} inline><label className="ground" style={{ background: String(now) }}><input type="color" aria-label={name} value={String(now)} onChange={event => set(key, event.target.value)} /></label></Field>
+    const given = segment.values?.[key] ?? param.value
+    if (param.kind === 'number' || param.kind === 'colour') {
+      const keys = isKeyed(given) ? given : null
+      const now = keys ? keyedAt(keys, at) : given
+      const near = keys ? keyNear(keys, at, within) : -1
+      // The moment is the one that is looked at now: what plays on would leave one after the other.
+      const here = () => { if (bench.state.playing) bench.pause(); return ownAt(segment, bench.time) }
+      const put = (value: Key['value']) => set(key, keys ? withKey(keys, here(), value, within) : value)
+      const button = <KeyButton name={name} on={near >= 0} any={keys !== null} onClick={() => { const at = here(); set(key, keys && keyNear(keys, at, within) >= 0 ? withoutKey(keys, at, within) : withKey(keys ?? [], at, keys ? keyedAt(keys, at) : given as Key['value'], within)) }} />
+      return (
+        <Fragment key={key}>
+          {param.kind === 'number'
+            ? <div className="keyed"><NumberParam param={param} name={name} value={typeof now === 'number' ? now : param.value} onChange={put} />{button}</div>
+            : <Field name={name} inline><span className="keyed"><label className="ground" style={{ background: String(now) }}><input type="color" aria-label={name} value={String(now)} onChange={event => put(event.target.value)} /></label>{button}</span></Field>}
+          {keys && near >= 0 && near < keys.length - 1 && <Field name={words.ease} inline><Select name={copy.setTo(name, words.ease)} value={keys[near].ease ?? 'soft'} onChange={ease => set(key, keys.map((each, index) => (index === near ? { ...each, ease: ease as KeyEase } : each)))}>{EASES.map(ease => <option key={ease} value={ease}>{ease === 'hold' ? words.thens.hold : words.eases[ease]}</option>)}</Select></Field>}
+          {bench.scenes.known(segment.id)?.unread.includes(key) && <p className="hint">{words.keyUnread}</p>}
+        </Fragment>
+      )
+    }
+    const now = given
     if (param.kind === 'toggle') return <Field key={key} name={name} inline><Segments name={name} value={now === true ? 'on' : 'off'} choices={(['off', 'on'] as const).map(value => ({ value, name: words.sceneToggle[value] }))} onPick={value => set(key, value === 'on')} /></Field>
     if (param.kind === 'choice') return <Field key={key} name={name} inline><Select name={name} value={String(now)} onChange={value => set(key, value)}>{param.choices.map(choice => <option key={choice} value={choice}>{choice}</option>)}</Select></Field>
     if (param.kind === 'image') {

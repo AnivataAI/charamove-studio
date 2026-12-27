@@ -5,13 +5,16 @@ import type { Film, Scene, Segment } from '../animate/document.ts'
 import type { SceneParam, SceneValues } from './params.ts'
 import { wrongScene } from '../animate/document.ts'
 import { wrongValues } from './params.ts'
+import { isKeyed } from './keys.js'
 import { SCENE_GROUPS } from './ready.ts'
 import { drawsNothing, onlySteers, usesOf } from './uses.ts'
 
 export const SCENE_FILE = 'charascene'
 const FORMAT = 'charamove-scene'
 /** The newest that is known. */
-const VERSION = 1
+const VERSION = 2
+/** The one that knows what changes as a scene goes on: it is of the first where nothing does. */
+const KEYS_SINCE = 2
 /** The most letters a small picture has, as a data URL. */
 const MOST_PICTURE = 400_000
 /** One this short (s) before everyone is taken for a transition. */
@@ -43,7 +46,7 @@ export const isSame = (one: KeptScene, other: KeptScene): boolean => {
   return said(one) === said(other)
 }
 
-export const written = (scene: KeptScene): Record<string, unknown> => ({ format: FORMAT, version: VERSION, ...scene })
+export const written = (scene: KeptScene): Record<string, unknown> => ({ format: FORMAT, version: Object.values(scene.values ?? {}).some(isKeyed) ? KEYS_SINCE : 1, ...scene })
 
 /** What `value` holds, as `written` gave it; throws `scene-not-one`, or `scene-newer`. */
 export function readKept(value: unknown): KeptScene {

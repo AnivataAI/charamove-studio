@@ -9,7 +9,7 @@ export const params = {
 
 const FLOW = `
 uniform vec3 deep, warm, cool;
-uniform float speed, music;
+uniform float gone, music;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float noise(vec2 p) {
   vec2 i = floor(p), f = fract(p);
@@ -23,7 +23,7 @@ float layers(vec2 p) {
 }
 void main() {
   vec2 p = at / size.y * 1.6;
-  float t = time * .06 * speed;
+  float t = gone * .06;
   vec2 bent = vec2(layers(p + t), layers(p + vec2(4.7, 1.3) - t));
   float flow = layers(p + 2.2 * bent + t * .7);
   vec3 c = mix(deep, cool, smoothstep(.25, .7, flow));
@@ -34,7 +34,7 @@ void main() {
   colour = vec4(c, 1.);
 }`
 
-export const draw = ({ shade, params }) => shade(FLOW, params)
+export const draw = ({ shade, params, sum }) => shade(FLOW, { ...params, gone: sum('speed') })
 
 // Lit by its colours, more as the low notes come.
 export const light = ({ params: { warm, cool, lit }, music }) => ({ from: 60, colour: warm, dark: cool, strength: (0.5 + 0.3 * music.low) * lit, shade: 0.8 * lit, rim: (0.9 + 0.4 * music.low) * lit, tint: 0.45 * lit })

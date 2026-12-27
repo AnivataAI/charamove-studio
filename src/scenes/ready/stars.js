@@ -7,7 +7,8 @@ export const params = {
   lit: { name: { zh: '角色受光', ja: 'キャラへの光', en: 'Light on character' }, value: 0.7, min: 0, max: 1 },
 }
 
-export function draw({ ctx, width, height, time, params, random, music, beat }) {
+export function draw({ ctx, width, height, time, params, random, music, beat, sum }) {
+  const drifted = sum('drift')
   const sky = ctx.createLinearGradient(0, 0, 0, height)
   sky.addColorStop(0, params.sky)
   sky.addColorStop(1, params.glow)
@@ -18,7 +19,7 @@ export function draw({ ctx, width, height, time, params, random, music, beat }) 
   for (let i = 0; i < params.count; i++) {
     // Nearer ones are fewer, larger and go by faster.
     const near = random(i, 0) ** 3
-    const x = ((random(i, 1) - time * 0.002 * params.drift * (0.3 + near)) % 1 + 1) % 1 * width
+    const x = ((random(i, 1) - drifted * 0.002 * (0.3 + near)) % 1 + 1) % 1 * width
     const y = random(i, 2) * height * (1 - 0.25 * near)
     const twinkle = 0.65 + 0.35 * Math.sin(time * (0.6 + random(i, 3) * 1.8) + i)
     const size = (1.3 + near * 3.6) * unit * (1 + near * 0.6 * music.high)

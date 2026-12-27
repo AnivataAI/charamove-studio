@@ -35,7 +35,7 @@ export interface Trouble {
   column?: number
 }
 /** What is known of a scene once it ran. */
-export interface Known { params: readonly SceneParam[], /** The last of what it wrote to its console. */ said: readonly string[], /** How long (ms) its last picture took. */ took: number, /** It shows what is said itself. */ says: boolean, trouble: Trouble | null }
+export interface Known { params: readonly SceneParam[], /** The last of what it wrote to its console. */ said: readonly string[], /** How long (ms) its last picture took. */ took: number, /** It shows what is said itself. */ says: boolean, /** What is set to change of it and was read at no moment so far but in getting ready. */ unread: readonly string[], trouble: Trouble | null }
 
 /** How the film is looked at: who is drawn in it, how high (px) the whole picture is, and whether it plays. */
 export interface Around {
@@ -147,7 +147,7 @@ interface Wanted { film: Film, segment: Segment, scene: Scene, time: number, aro
 /** One scene where it stands on the timeline. */
 class Running {
   shown: { picture: ImageBitmap, time: number, key: string, seen: string, look?: string } | null = null
-  known: Known = { params: [], said: [], took: 0, says: false, trouble: null }
+  known: Known = { params: [], said: [], took: 0, says: false, unread: [], trouble: null }
   /** A picture it draws with cannot be read. */
   lost = false
   private room: Room | null = null
@@ -284,6 +284,7 @@ class Running {
       if (this.gone) return false
       this.lit = lit
     }
+    this.known = { ...this.known, unread: [] }
     this.say(wanted)
     this.tuned = tuning
     return true
@@ -310,7 +311,7 @@ class Running {
       if (this.wanted === wanted) this.wanted = null
       return
     }
-    const { took, picture } = await room.draw(this.momentOf(film, segment, time, around, across, down), this.first ? FIRST_WITHIN : this.within, pictures)
+    const { took, picture, unread } = await room.draw(this.momentOf(film, segment, time, around, across, down), this.first ? FIRST_WITHIN : this.within, pictures)
     if (this.gone) return picture.close()
     this.first = false
     if (wanted.warm) {
@@ -319,7 +320,7 @@ class Running {
     }
     this.shown?.picture.close()
     this.shown = { picture, time, key, seen, look: wanted.work?.look }
-    this.known = { ...this.known, took, said: room.said }
+    this.known = { ...this.known, took, unread, said: room.said }
     if (this.known.trouble) this.put({ trouble: null })
   }
 

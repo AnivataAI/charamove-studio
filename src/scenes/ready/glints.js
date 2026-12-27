@@ -6,7 +6,8 @@ export const params = {
 }
 
 // For the row in front: it leaves her face free.
-export function draw({ ctx, width, height, time, params, random, figure, music }) {
+export function draw({ ctx, width, height, time, params, random, figure, music, sum }) {
+  const risen = sum('rise')
   const unit = Math.min(width, height) / 1080
   const face = figure?.face
   ctx.globalCompositeOperation = 'lighter'
@@ -14,7 +15,7 @@ export function draw({ ctx, width, height, time, params, random, figure, music }
     const near = random(i, 0) ** 2
     const size = (5 + 48 * near) * params.size * unit
     const x = random(i, 1) * width + Math.sin(time * 0.4 * (0.5 + random(i, 2)) + i) * 50 * unit
-    const y = ((random(i, 3) - time * 0.03 * params.rise * (0.4 + near)) % 1 + 1) % 1 * (height + size * 2) - size
+    const y = ((random(i, 3) - risen * 0.03 * (0.4 + near)) % 1 + 1) % 1 * (height + size * 2) - size
     const away = face ? Math.min(1, Math.max(0, Math.hypot((x - face.x - face.width / 2) / face.width, (y - face.y - face.height / 2) / face.height) * 1.6 - 0.7)) : 1
     const lit = (0.5 + 0.5 * Math.sin(time * (0.5 + random(i, 4)) + i * 3)) * (0.7 + 0.6 * music.high)
     const spot = ctx.createRadialGradient(x, y, 0, x, y, size)

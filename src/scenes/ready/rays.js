@@ -7,7 +7,7 @@ export const params = {
   lit: { name: { zh: '角色受光', ja: 'キャラへの光', en: 'Light on character' }, value: 0.7, min: 0, max: 1 },
 }
 
-export function draw({ ctx, width, height, time, params, figure, beat, bars }) {
+export function draw({ ctx, width, height, time, params, figure, beat, bars, sum }) {
   ctx.fillStyle = params.ground
   ctx.fillRect(0, 0, width, height)
   // From behind her head, wherever she stands.
@@ -16,7 +16,7 @@ export function draw({ ctx, width, height, time, params, figure, beat, bars }) {
   const far = Math.hypot(width, height)
   // Each bar gives it a push that settles.
   const pushed = bars.reduce((sum, { start }) => sum + (time > start ? 1 - Math.exp(-(time - start) * 5) : 0), 0)
-  const turned = time * params.turn * 0.3 + pushed * Math.PI / params.count
+  const turned = sum('turn') * 0.3 + pushed * Math.PI / params.count
   ctx.fillStyle = params.ray
   ctx.beginPath()
   for (let i = 0; i < params.count; i++) {

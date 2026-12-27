@@ -39,7 +39,7 @@ const ALL_WITHIN = 60000
 
 const address = () => ('__TAURI_INTERNALS__' in window ? convertFileSrc('', 'scene') : '/@scene/')
 
-interface Answer { id?: unknown, going?: unknown, loaded?: unknown, captions?: unknown, tuned?: unknown, picture?: unknown, took?: unknown, camera?: unknown, light?: unknown, draws?: unknown, told?: unknown, wrong?: { reset?: unknown, message?: unknown, line?: unknown, column?: unknown }, said?: unknown }
+interface Answer { id?: unknown, going?: unknown, loaded?: unknown, captions?: unknown, tuned?: unknown, picture?: unknown, took?: unknown, camera?: unknown, light?: unknown, draws?: unknown, told?: unknown, unread?: unknown, wrong?: { reset?: unknown, message?: unknown, line?: unknown, column?: unknown }, said?: unknown }
 
 const number = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : undefined)
 
@@ -175,10 +175,10 @@ export class Room {
   }
 
   /** The picture of a moment, and how long (ms) it took. */
-  async draw(moment: Moment, within: number, pictures?: Pictures): Promise<{ picture: ImageBitmap, took: number }> {
-    const { picture, took } = await this.ask({ draw: { ...moment, pictures } }, within, Object.values(pictures ?? {}).filter(picture => picture !== undefined))
+  async draw(moment: Moment, within: number, pictures?: Pictures): Promise<{ picture: ImageBitmap, took: number, unread: string[] }> {
+    const { picture, took, unread } = await this.ask({ draw: { ...moment, pictures } }, within, Object.values(pictures ?? {}).filter(picture => picture !== undefined))
     if (!(picture instanceof ImageBitmap)) throw new RoomClosed('no picture')
-    return { picture, took: number(took) ?? 0 }
+    return { picture, took: number(took) ?? 0, unread: Array.isArray(unread) ? unread.slice(0, 40).map(String) : [] }
   }
 
   close(): void {

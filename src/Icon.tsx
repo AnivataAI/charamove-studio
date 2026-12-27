@@ -54,6 +54,9 @@ const PATHS = {
   toStart: <path d="M6 5v14M19 5.5v13L9 12z" />,
   lock: <><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7.5a4 4 0 018 0V11" /></>,
   unlock: <><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7.5a4 4 0 017.7-1.5" /></>,
+  // Something set at a moment, or not there.
+  key: <path d="M12 4.500l7.500 7.500-7.500 7.500L4.500 12z" />,
+  keySet: <path d="M12 4.500l7.500 7.500-7.500 7.500L4.500 12z" fill="currentColor" />,
   // A new name for a thing.
   rename: <path d="M4 20l1-4.5L16.2 4.3a1.8 1.8 0 012.5 0l1 1a1.8 1.8 0 010 2.5L8.5 19 4 20zM14 6.5l3.5 3.5" />,
   // The film's picture.
