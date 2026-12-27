@@ -59,5 +59,6 @@ export function cardFor(uses: readonly Use[], width: number, height: number, sof
     ...(uses.includes('after') ? { after: drawn(there, person) } : {}),
     ...(uses.includes('behind') ? { behind: drawn(here) } : {}),
     ...(uses.includes('people') ? { people: drawn(person) } : {}),
+    ...(uses.includes('each') ? { each: drawn(person) } : {}),
   }
 }

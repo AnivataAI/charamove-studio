@@ -22,10 +22,10 @@ import { sheetOf } from '../scenes/sheet.ts'
 import { cardFor } from '../scenes/card.ts'
 import { knownParams, paramsOf, Scenes, troubleOf } from '../scenes/scenes.ts'
 import type { Kept } from './keptScenes.ts'
-import { cutUnder, worksOn } from './sides.ts'
+import { cutUnder, joins, worksOn } from './sides.ts'
 
 /** Where a scene stands, as an AI asks for it. */
-export interface Place { row?: 'backdrop' | 'front', start?: number, duration?: number, into?: number, fadeIn?: number, fadeOut?: number, layer?: number, opacity?: number, blend?: Segment['blend'], mask?: string }
+export interface Place { row?: 'backdrop' | 'front', start?: number, duration?: number, into?: number, fadeIn?: number, fadeOut?: number, layer?: number, opacity?: number, blend?: Segment['blend'], mask?: string, only?: string }
 type Values = Record<string, number | string | boolean | null>
 export interface Writing { scene?: string, from?: string, keep?: boolean, name?: string, code?: string, edits?: { old: string, new: string, all?: boolean }[], place?: Place, values?: Values, look?: number[], label?: string }
 /** `fresh`: there was no such scene in the film when it was begun. */
@@ -95,7 +95,7 @@ export class AgentScenes {
       const steps: Step[] = [{ do: 'scene', id, scene: next }]
       if (place) {
         const { row = inFront(next.code) === null ? 'backdrop' : 'front', start = 0, duration = Math.max(0.1, film.seconds - start), ...more } = place
-        const segment = { ...(row === 'front' ? layerOver({ ...film, scenes: { ...film.scenes, [id]: next } }, { row, kind: 'code', scene: id, start, duration, mask: more.mask }) : {}), ...more, id: added(film)!, row, kind: 'code', start, duration, scene: id, locked: true, ...(values ? { values: Object.fromEntries(Object.entries(values).filter(([, value]) => value !== null)) as Segment['values'] } : {}) }
+        const segment = { ...(row === 'front' ? layerOver({ ...film, scenes: { ...film.scenes, [id]: next } }, { row, kind: 'code', scene: id, start, duration, mask: more.mask, only: more.only }) : {}), ...more, id: added(film)!, row, kind: 'code', start, duration, scene: id, locked: true, ...(values ? { values: Object.fromEntries(Object.entries(values).filter(([, value]) => value !== null)) as Segment['values'] } : {}) }
         steps.push({ do: 'add', segment }, ...roomFor(film, { ...segment, amount: 1, source: 'agent' }, [], true))
       } else if (values) steps.push(...on.map((segment): Step => ({ do: 'change', id: segment.id, set: { values: values as Segment['values'] } })))
       return steps
@@ -134,7 +134,7 @@ export class AgentScenes {
     const keptAs = keep && now ? await this.bench.keptScenes.keep(store.film, now).then(idOf, error => { console.error(error) }) : undefined
     return {
       data: {
-        rev: `${store.opening}.${store.rev}`, scene: id, segments: store.film.segments.filter(({ scene }) => scene === id).map(({ id, row, start, duration, layer, opacity, blend, mask, values }) => ({ id, row, start, duration, ...(layer ? { layer } : {}), ...(opacity === undefined ? {} : { opacity }), ...(blend ? { blend } : {}), ...(mask ? { mask } : {}), ...(values ? { values } : {}) })),
+        rev: `${store.opening}.${store.rev}`, scene: id, segments: store.film.segments.filter(({ scene }) => scene === id).map(({ id, row, start, duration, layer, opacity, blend, mask, only, values }) => ({ id, row, start, duration, ...(layer ? { layer } : {}), ...(opacity === undefined ? {} : { opacity }), ...(blend ? { blend } : {}), ...(mask ? { mask } : {}), ...(only ? { only } : {}), ...(values ? { values } : {}) })),
         ...(keep ? { kept: keptAs ?? 'It could not be kept; it is in the film.' } : {}),
         ...(params.length > 0 ? { params: params.map(plainParam) } : {}), ms_a_picture: Math.round(found.took * 10) / 10,
         ...(found.said.length > 0 ? { console: found.said } : {}), ...(seen.moments.length > 0 ? { moments: seen.moments.map(({ at }) => at) } : {}), ...(found.notes.length + found.facts.length > 0 ? { notes: [...found.facts, ...found.notes] } : {}),
@@ -277,7 +277,7 @@ async function tryOut(bench: Bench, film: Film, segment: Segment): Promise<{ tro
     if (uses.length > 0) {
       const given = cardFor(uses, small.canvas.width, small.canvas.height)
       small.drawImage(given.picture!, 0, 0)
-      for (const picture of Object.values(given)) picture.close()
+      for (const picture of Object.values(given)) picture?.close()
     }
     const card = small.getImageData(0, 0, small.canvas.width, small.canvas.height).data
     let idle = uses.length > 0
@@ -304,6 +304,7 @@ async function tryOut(bench: Bench, film: Film, segment: Segment): Promise<{ tro
       else facts.push(`It lights the figures: at most ${all.map(([name, value]) => `${name} ${value}`).join(', ')}.${film.segments.some(each => each.part === 'light' && each.kind !== 'wind' && each.start < endOf(segment) && endOf(each) > segment.start) ? ' Where a light of the user’s is on one, that is seen in its place.' : ''}`)
     }
     if (plain && !drawsNothing(film.scenes![segment.scene!].code)) notes.push('Every moment that was tried is one plain colour, or nothing: was anything drawn?')
+    if (segment.only !== undefined && joins(film, segment)) notes.push('It goes over a cut, and that is of the whole picture: only changes nothing.')
     if (idle) notes.push('At every moment that was tried it leaves the picture as it was: does it do anything?')
     if (uses.some(use => use === 'before' || use === 'after') && cutUnder(film, segment) === null) notes.push('Nothing changes under it: before and after are the same picture. Put it over where a shot or a backdrop begins, that about its middle.')
     const cut = uses.some(use => use === 'before' || use === 'after') ? cutUnder(film, segment) : null

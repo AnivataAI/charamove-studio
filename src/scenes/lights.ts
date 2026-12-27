@@ -4,6 +4,7 @@
 import type { FigureLight, ResolvedFigureLight } from '@myriad-you/figure-player'
 import type { Film, Segment } from '../animate/document.ts'
 import { endOf } from '../animate/document.ts'
+import { idOf, ofWhom } from '../animate/cast.ts'
 import { behindAt } from '../animate/sides.ts'
 import { heldOf, keyOf, looks, partsOf, pictureLightAt } from './litBy.ts'
 import { Told, toldAt } from './told.ts'
@@ -53,12 +54,15 @@ function over(under: number[] | null, above: number[] | null, much: number): num
 /** So much of a light before her has all its say; with less, what is under it is seen through it: one that dies away does not leave her dark. */
 const PLAIN = 0.5
 
+/** Whether `segment` is for whom `film` is of: one before them may be for another figure alone. */
+const isFor = (film: object, { only }: Segment) => only === undefined || only === idOf(ofWhom(film as Film))
+
 /** How the scenes of `film` light her at `time`; null where none does. */
 export function lightAt(film: Pick<Film, 'frame' | 'media' | 'scenes' | 'segments'>, time: number): FigureLight | null {
   if (!lights.any && !film.segments.some(({ lights }) => lights)) return null
   let light: number[] | null = null
   // Not by what they do to the picture: of one layer the light of the one that begins later goes before.
-  const front = film.segments.filter(segment => segment.row === 'front' && time >= segment.start && time < endOf(segment)).sort((a, b) => (a.layer ?? 0) - (b.layer ?? 0) || a.start - b.start)
+  const front = film.segments.filter(segment => segment.row === 'front' && isFor(film, segment) && time >= segment.start && time < endOf(segment)).sort((a, b) => (a.layer ?? 0) - (b.layer ?? 0) || a.start - b.start)
   for (const segment of [...behindAt(film, time), ...front]) {
     const lit = lights.of(film, segment)
     const told = lit && !isDark(lit) ? toldAt(lit.told, LIT, time - segment.start) : null
@@ -106,7 +110,7 @@ export function lightingOf(film: Pick<Film, 'frame' | 'media' | 'scenes' | 'segm
   const all = new Map<string, { from: number, to: number, lit: boolean }>()
   const begun = new Map<string, number>()
   for (const segment of film.segments) {
-    if (segment.row !== 'backdrop' && segment.row !== 'front') continue
+    if ((segment.row !== 'backdrop' && segment.row !== 'front') || !isFor(film, segment)) continue
     const lit = lights.of(film, segment)
     // Of two of a layer that begin at once, the later in the film is on top.
     const place = `${segment.row} ${segment.layer ?? 0} ${segment.start}`

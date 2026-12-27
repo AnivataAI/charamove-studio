@@ -22,11 +22,18 @@ export type Side = 'before' | 'after'
 /** Whether it shows what is before and after a cut: that is seen for as long as it is there. */
 export const joins = (film: Pick<Film, 'scenes'>, segment: Segment) => worksOn(film, segment).some(use => use === 'before' || use === 'after')
 const [ANEW, ABOUT, JOINS, LOOKS] = [0, 1, 2, 3]
+/** The id of the one figure `segment` is for alone; what goes over a cut is of the whole picture. */
+export const onlyOf = (film: Pick<Film, 'scenes'>, segment: Segment): string | undefined => (segment.row === 'front' && !joins(film, segment) ? segment.only : undefined)
+/** By what `segment` is masked. One that is for one figure and has the picture alone to go by is seen on that figure: it cannot tell them from the rest. */
+export function maskFor(film: Pick<Film, 'scenes'>, segment: Segment): string | undefined {
+  const uses = worksOn(film, segment)
+  return segment.mask ?? (onlyOf(film, segment) !== undefined && uses.length > 0 && uses.every(use => use === 'picture') ? 'figures' : undefined)
+}
 /** What puts the picture together anew from what stands behind them and them, what is about them, what goes over a cut, and the others. */
 function rankOf(film: Pick<Film, 'scenes'>, segment: Segment): number {
   const uses = worksOn(film, segment)
   // What is masked by the figures goes by where they are then: over a cut each side has its own.
-  return joins(film, segment) ? JOINS : uses.includes('behind') ? ANEW : uses.includes('people') || (segment.row === 'front' && isByFigures(segment.mask)) ? ABOUT : LOOKS
+  return joins(film, segment) ? JOINS : uses.includes('behind') ? ANEW : uses.includes('people') || uses.includes('each') || onlyOf(film, segment) !== undefined || (segment.row === 'front' && isByFigures(segment.mask)) ? ABOUT : LOOKS
 }
 /** Whether two of one layer lie by when they begin. */
 export const alikeIn = (film: Pick<Film, 'scenes'>, a: Segment, b: Segment): boolean => rankOf(film, a) === rankOf(film, b)

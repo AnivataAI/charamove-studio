@@ -6,14 +6,14 @@ import type { Backdrops, Context } from './backdrops.ts'
 import type { Drawn } from './camera.ts'
 import type { Blend, Film, Segment } from './document.ts'
 import type { Who } from './cast.ts'
-import type { Use } from '../scenes/uses.ts'
+import type { Pictures } from '../scenes/room.ts'
 import { type Box, highAt, placeOf, viewAt } from './camera.ts'
 import { drawCaption } from './captions.ts'
 import { carried } from './entrances.ts'
-import { comes, filmOf, inOrder, seenOf, standing, wholeFilm } from './cast.ts'
+import { comes, filmOf, idOf, inOrder, seenOf, standing, wholeFilm, whoOf } from './cast.ts'
 import { endOf, isByFigures } from './document.ts'
 import { around } from './lens.ts'
-import { alsoAt, behindAt, frontAt, onSide, sidesFor, worksOn, type Of } from './sides.ts'
+import { alsoAt, behindAt, frontAt, maskFor, onlyOf, onSide, sidesFor, worksOn, type Of } from './sides.ts'
 import { drawLettering, type Pass } from './lettering.ts'
 
 /** How long a backdrop takes to come over the one before, seconds, when they meet and it does not say. */
@@ -57,7 +57,7 @@ export function shareOf(segment: Segment, time: number): number {
 
 const AS: Record<Blend, GlobalCompositeOperation> = { 'overlay': 'overlay', 'soft-light': 'soft-light', 'screen': 'screen', 'add': 'lighter', 'multiply': 'multiply' }
 /** Whether one that covers the picture hides what is under it. */
-const covers = ({ opacity = 1, blend, mask }: Segment) => opacity === 1 && !blend && !mask
+const covers = (film: Film, segment: Segment) => (segment.opacity ?? 1) === 1 && !segment.blend && !maskFor(film, segment) && onlyOf(film, segment) === undefined
 
 /** What is masked is drawn by itself first, and so are the figures it is masked by: a page for each, as large as the picture is. */
 const pages = new Map<string, OffscreenCanvasRenderingContext2D>()
@@ -79,8 +79,12 @@ function pageFor(name: 'layer' | 'figures', { width, height }: { width: number, 
   return page
 }
 
-/** Lays `segment` over what is there. `all`: it neither comes nor goes; `figures` draws them alone, for one masked by them. */
-function lay(context: Context, { frame }: Film, segment: Segment, time: number, backdrops: Stills | null, { all = false, of, figures }: { all?: boolean, of?: Of, figures?: (context: Context) => void } = {}): void {
+/** Of everyone who is seen: the one called `of` as far as those nearer than them leave them free, those farther back than that one, or those nearer. */
+interface Some { of: string, take: 'one' | 'farther' | 'nearer' }
+
+/** Lays `segment` over what is there. `all`: it neither comes nor goes; `figures` draws them alone, for one masked by them, or that is for one of them: those nearer stand before it. */
+function lay(context: Context, film: Film, segment: Segment, time: number, backdrops: Stills | null, { all = false, of, figures }: { all?: boolean, of?: Of, figures?: (context: Context, some?: Some) => void } = {}): void {
+  const { frame } = film
   const still = backdrops?.still(segment, of)
   if (!still) return
   // Filled, what is over cut off evenly.
@@ -89,28 +93,34 @@ function lay(context: Context, { frame }: Film, segment: Segment, time: number, 
     const [w, h] = [width * scale, height * scale]
     draw((frame.width - w) / 2, (frame.height - h) / 2, w, h)
   }
-  const { opacity = 1, blend, mask } = segment
+  const { opacity = 1, blend } = segment
+  const [mask, only] = [maskFor(film, segment), onlyOf(film, segment)]
   const byFigures = isByFigures(mask)
+  const nearer = only !== undefined && anyNearer(film, only)
   // One whose picture is not there is seen whole.
   const picture = mask === undefined || byFigures ? null : backdrops?.mask?.(mask) ?? null
   context.globalAlpha = (all ? 1 : shareOf(segment, time)) * opacity
   context.globalCompositeOperation = blend ? AS[blend] : 'source-over'
-  if (!byFigures && !picture) {
+  if (!byFigures && !picture && !nearer) {
     fill(context, still, (...at) => still.draw(context, ...at))
   } else {
     const page = pageFor('layer', context.canvas)
     const seen = context.getTransform()
     page.setTransform(seen)
     fill(page, still, (...at) => still.draw(page, ...at))
-    page.globalCompositeOperation = mask === 'around' ? 'destination-out' : 'destination-in'
-    if (picture) {
-      fill(page, picture, (...at) => page.drawImage(picture, ...at))
-    } else {
+    const by = (as: GlobalCompositeOperation, some?: Some) => {
       const alone = pageFor('figures', context.canvas)
-      figures?.(alone)
+      figures?.(alone, some)
+      page.globalCompositeOperation = as
       page.setTransform(1, 0, 0, 1, 0, 0)
       page.drawImage(alone.canvas, 0, 0)
     }
+    if (picture) {
+      page.globalCompositeOperation = 'destination-in'
+      fill(page, picture, (...at) => page.drawImage(picture, ...at))
+    } else if (byFigures) by(mask === 'around' ? 'destination-out' : 'destination-in', only === undefined ? undefined : { of: only, take: 'one' })
+    // On that one alone it is where the nearer ones leave them free already.
+    if (nearer && mask !== 'figures') by('destination-out', { of: only, take: 'nearer' })
     context.setTransform(1, 0, 0, 1, 0, 0)
     context.drawImage(page.canvas, 0, 0)
     context.setTransform(seen)
@@ -119,14 +129,17 @@ function lay(context: Context, { frame }: Film, segment: Segment, time: number, 
   context.globalCompositeOperation = 'source-over'
 }
 
+/** Whether someone stands nearer than the one called `id`. */
+const anyNearer = (film: Film, id: string): boolean => { const all = inOrder(wholeFilm(film)); return all.indexOf(whoOf(id)) < all.length - 1 }
+
 const whole = (context: Context, { frame }: Film) => context.setTransform(context.canvas.width / frame.width, 0, 0, context.canvas.height / frame.height, 0, 0)
 
 /**
  * What the shot sees of what stands behind them and of them, with nothing before it. `at`: when that side of a cut is
  * looked at, while they are as they are at `time`; `side`: what goes over the cut is how one backdrop comes after
- * another, so none fades by itself; `only`: one of the two, they on nothing.
+ * another, so none fades by itself; `only`: one of the two, they on nothing; `some`: of them only those.
  */
-function under(context: Context, film: Film, time: number, run: Shown | null, backdrops: Stills | null, { at = time, side = false, only }: { at?: number, side?: boolean, only?: 'behind' | 'people' } = {}): void {
+function under(context: Context, film: Film, time: number, run: Shown | null, backdrops: Stills | null, { at = time, side = false, only, some }: { at?: number, side?: boolean, only?: 'behind' | 'people', some?: Some } = {}): void {
   const { width, height } = context.canvas
   const { frame } = film
   const view = viewAt(film, at, run)
@@ -161,10 +174,16 @@ function under(context: Context, film: Film, time: number, run: Shown | null, ba
     if (covered > 0) letters('back', covered)
     if (behind.length > 0 && lettering?.place === 'behind') letters('front')
   }
-  if (only === 'behind') return
+  if (only === 'behind' && !some) return
   near(view)
   const seen = around(view)
-  for (const { film: theirs, run: own, share } of run ? onStage(film, run, at) : []) {
+  const order = some && inOrder(wholeFilm(film))
+  for (const { who, film: theirs, run: own, share } of run ? onStage(film, run, at) : []) {
+    if (some) {
+      const nearer = order!.indexOf(who) - order!.indexOf(whoOf(some.of))
+      if (some.take === 'one' ? nearer < 0 : some.take === 'farther' ? nearer >= 0 : nearer <= 0) continue
+      context.globalCompositeOperation = some.take === 'one' && nearer > 0 ? 'destination-out' : 'source-over'
+    }
     const { canvas } = own
     const stands = placeOf(theirs, canvas)
     const place = carried(theirs, own, stands, at, seen)(stands)
@@ -172,6 +191,7 @@ function under(context: Context, film: Film, time: number, run: Shown | null, ba
     context.drawImage(canvas, place.x, place.y, place.width, place.height)
   }
   context.globalAlpha = 1
+  context.globalCompositeOperation = 'source-over'
 }
 
 /** The picture without words and marks, up to the scene `before` where there is one; `of`: as that side of a cut has it. */
@@ -180,10 +200,10 @@ function upTo(context: Context, film: Film, time: number, run: Shown | null, bac
   const all = of ? onSide(film, of) : frontAt(film, time)
   const front = before === undefined ? all : all.slice(0, all.findIndex(({ id }) => id === before))
   // One that works on the picture gives all of it: nothing under it is drawn again.
-  const from = front.findLastIndex(segment => worksOn(film, segment).length > 0 && covers(segment) && shareOf(segment, at) === 1 && backdrops?.still(segment, of))
+  const from = front.findLastIndex(segment => worksOn(film, segment).length > 0 && covers(film, segment) && shareOf(segment, at) === 1 && backdrops?.still(segment, of))
   if (from < 0) under(context, film, time, run, backdrops, { at, side: of !== undefined })
   whole(context, film)
-  for (const segment of front.slice(Math.max(0, from))) lay(context, film, segment, at, backdrops, { of, figures: into => under(into, film, time, run, backdrops, { at, side: of !== undefined, only: 'people' }) })
+  for (const segment of front.slice(Math.max(0, from))) lay(context, film, segment, at, backdrops, { of, figures: (into, some) => under(into, film, time, run, backdrops, { at, side: of !== undefined, only: 'people', some }) })
 }
 
 /** Whether that side of the cut is what is seen anyway: it is on, and nothing is before it that is not of it. */
@@ -191,7 +211,7 @@ export const isSeen = (film: Film, of: Of, time: number): boolean =>
   of.at === time && behindAt(film, time).every(each => shareOf(each, time) === 1) && frontAt(film, time).findIndex(({ id }) => id === of.over.id) === onSide(film, of).length
 
 /** What the scene on `segment` works on at `time`, each drawn on `page` (`clear`: one that is see-through) and taken from it; `of`: for that side of a cut. */
-export function givenTo(segment: Segment, film: Film, time: number, run: Shown | null, backdrops: Stills | null, page: (clear: boolean) => OffscreenCanvasRenderingContext2D, of?: Of): Partial<Record<Use, ImageBitmap>> {
+export function givenTo(segment: Segment, film: Film, time: number, run: Shown | null, backdrops: Stills | null, page: (clear: boolean) => OffscreenCanvasRenderingContext2D, of?: Of): Pictures {
   const uses = worksOn(film, segment)
   const taken = (draw: (context: Context) => void, clear = false) => {
     const context = page(clear)
@@ -199,12 +219,15 @@ export function givenTo(segment: Segment, film: Film, time: number, run: Shown |
     return context.canvas.transferToImageBitmap()
   }
   const how = { at: of?.at ?? time, side: of !== undefined }
+  const only = onlyOf(film, segment)
+  const alone = (id: string) => taken(context => under(context, film, time, run, backdrops, { ...how, only: 'people', some: { of: id, take: 'one' } }), true)
   return {
     // What it leaves free stays as it was: it always has that. A side that is not given is that too.
     picture: taken(context => upTo(context, film, time, run, backdrops, { before: segment.id, of })),
     ...Object.fromEntries((of ? [] : sidesFor(film, segment, time)).filter(each => !isSeen(film, each, time)).map(each => [each.side, taken(context => upTo(context, film, time, run, backdrops, { of: each }))])),
-    ...(uses.includes('behind') ? { behind: taken(context => under(context, film, time, run, backdrops, { ...how, only: 'behind' })) } : {}),
-    ...(uses.includes('people') ? { people: taken(context => under(context, film, time, run, backdrops, { ...how, only: 'people' }), true) } : {}),
+    ...(uses.includes('behind') ? { behind: taken(context => under(context, film, time, run, backdrops, { ...how, only: 'behind', ...(only === undefined ? {} : { some: { of: only, take: 'farther' } }) })) } : {}),
+    ...(uses.includes('people') ? { people: only === undefined ? taken(context => under(context, film, time, run, backdrops, { ...how, only: 'people' }), true) : alone(only) } : {}),
+    ...(uses.includes('each') && run ? Object.fromEntries(onStage(film, run, how.at).map(({ who }) => idOf(who)).filter(id => only === undefined || id === only).map(id => [`each ${id}`, alone(id)])) : {}),
   }
 }
 

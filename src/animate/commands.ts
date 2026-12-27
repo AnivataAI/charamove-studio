@@ -70,6 +70,7 @@ function tidied(segment: Segment): Segment {
     if (next.opacity === 1) delete next.opacity
     if (String(next.blend) === 'normal') delete next.blend
     if (next.mask === 'none') delete next.mask
+    if (next.only === 'all') delete next.only
     if (next.lights === 0) delete next.lights
   }
   // Coming or going some way takes a while: as long as is usual, where it is not said.
@@ -152,8 +153,8 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       // An ease that is picked takes the place of a curve.
       // Of what is set of a scene only that is changed which is given; another scene knows none of it.
       const values = step.set.values || (step.set.scene !== undefined && step.set.scene !== segment.scene) ? { values: valuesWith(step.set.scene === undefined || step.set.scene === segment.scene ? segment.values : undefined, step.set.values) } : {}
-      // What stands behind the figures is not masked by them.
-      const behind = step.set.row === 'backdrop' && isByFigures(segment.mask) ? { mask: undefined } : {}
+      // What stands behind the figures is not masked by them, nor for one of them.
+      const behind = step.set.row === 'backdrop' ? { ...(isByFigures(segment.mask) ? { mask: undefined } : {}), only: undefined } : {}
       // What a half of a shot kept in mind of all of it is over once it moves or leans otherwise.
       const half = { ...('move' in step.set ? { slide: undefined } : {}), ...('roll' in step.set || 'turn' in step.set ? { leans: undefined } : {}) }
       const changed = tidied({ ...segment, ...behind, ...half, ...(only ? {} : lineOf(segment)), ...(step.set.ease ? { curve: undefined } : {}), ...step.set, ...values, ...(step.set.kind !== undefined && step.set.amount === undefined ? { amount: Math.min(segment.amount, mostOf(step.set.kind)) } : {}), id: segment.id, source: only || step.beside ? segment.source : by, ...(only || step.beside || step.set.locked !== undefined ? {} : { locked: true }) })
@@ -242,8 +243,9 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       segments = segments.map(segment => {
         if (!segment) return null
         // The voice of the first is anyone's who has none of their own; captions stay; a shot is then of the first.
-        const goes = segment.who === who && (['show', 'her', 'mouth'].includes(segment.row) || (segment.kind === 'voice' && (who !== undefined || ownVoice)))
+        const goes = segment.only === idOf(who) || (segment.who === who && (['show', 'her', 'mouth'].includes(segment.row) || (segment.kind === 'voice' && (who !== undefined || ownVoice))))
         if (goes) return null
+        if (who === undefined && segment.only === left.id) return { ...segment, only: idOf(undefined) }
         const { who: whose, ...plain } = segment
         return whose !== undefined && whose === (who === undefined ? left.id : who) ? plain : segment
       })
