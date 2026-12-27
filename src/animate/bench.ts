@@ -1126,9 +1126,14 @@ export class Bench {
     return `m${number}`
   }
 
+  /** How many times another time was asked for. */
+  sought = 0
+
   /** Looks at `time`; what is heard goes on from there. */
   seek(time: number): void {
-    this.time = tidy(Math.max(0, Math.min(this.film?.seconds ?? 0, time)))
+    const to = tidy(Math.max(0, Math.min(this.film?.seconds ?? 0, time)))
+    if (Math.abs(to - this.time) > 0.001) this.sought += 1
+    this.time = to
     if (this.state.playing) this.play().catch(this.onError)
     for (const tell of this.moved) tell()
   }

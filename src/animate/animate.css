@@ -213,6 +213,10 @@
 .timeline .time { margin-left: 8px; font-size: 13px; font-variant-numeric: tabular-nums; }
 .timeline .time i { margin-left: 6px; font-style: normal; color: var(--dim); }
 .timeline .rows { position: relative; max-height: min(300px, 40vh); overflow: auto; border-top: 1px solid var(--line); overscroll-behavior-x: contain; }
+/* The one along the time is what a long film is gone through with: thicker, and seen at once. */
+.timeline .rows::-webkit-scrollbar:horizontal { height: 14px; }
+.timeline .rows::-webkit-scrollbar-thumb:horizontal { border-width: 3px; border-radius: 7px; background-color: var(--tick); }
+.timeline .rows::-webkit-scrollbar-thumb:horizontal:is(:hover, :active) { background-color: var(--dim); }
 /* Its bars are beside the segments alone: not the rows' names, nor the ruler. */
 .timeline .rows::-webkit-scrollbar-track:horizontal { margin-left: 92px; }
 .timeline .rows::-webkit-scrollbar-track:vertical { margin-top: 22px; }
