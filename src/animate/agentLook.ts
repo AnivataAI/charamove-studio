@@ -239,6 +239,7 @@ export class Looker {
         // Where a scene takes the camera, no row says how near it is.
         const [taken, shot] = [viewAt(film, time, run), shotViewAt(film, time, run)]
         if (taken.width !== shot.width || taken.x !== shot.x || taken.y !== shot.y) told.doing.push(`camera ${Math.round(film.frame.width / taken.width * 100) / 100}x`)
+        if (taken.roll) told.doing.push(`leaning ${Math.round(taken.roll * 10) / 10}°`)
         moments.push(told)
         if (strip) write(context, told, x, y + height, width, mark)
       }

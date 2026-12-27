@@ -2,6 +2,7 @@
 
 import type { Film, Scene, Segment } from '../animate/document.ts'
 import type { Box } from './room.ts'
+import type { Going } from '../animate/lens.ts'
 import { endOf } from '../animate/document.ts'
 import { Told, toldAt } from './told.ts'
 
@@ -53,6 +54,9 @@ export function apart(film: Film, moves = true): Film {
   }) }
 }
 
+/** A camera that goes nowhere by itself. */
+export const STILL: Going = { x: 0, y: 0, zoom: 1, aside: 0, down: 0 }
+
 const wayIn = (film: Pick<Film, 'scenes'>, segment: Segment): Way | undefined => (still.has(segment) ? undefined : ways.of(film, segment))
 
 /** How much nearer it goes, with what it needs to go aside. */
@@ -66,11 +70,11 @@ export function nearestBy(film: Pick<Film, 'scenes' | 'segments'>, from: number,
   return Math.max(1, ...all.map(({ from: at }) => all.reduce((most, one) => (one.from <= at && one.to > at ? most * one.near : most), 1)))
 }
 
-/** What is seen at `time` where the shots show `box`: never past the picture's sides, for which it comes as much nearer as it needs, the same all along. */
-export function steeredBox(film: Pick<Film, 'scenes' | 'segments' | 'frame' | 'seconds'>, time: number, box: Box): Box {
-  if (!ways.any) return box
-  let [x, y, zoom, aside, down] = [0, 0, 1, 0, 0]
-  for (const segment of film.segments) {
+/** What is seen at `time` where the shots show `box`, `held` as they say: never past the picture's sides, for which it comes as much nearer as it needs, the same all along. */
+export function steeredBox(film: Pick<Film, 'scenes' | 'segments' | 'frame' | 'seconds'>, time: number, box: Box, held: Going = STILL): Box {
+  if (!ways.any && held === STILL) return box
+  let { x, y, zoom, aside, down } = held
+  if (ways.any) for (const segment of film.segments) {
     if (time < segment.start || time >= endOf(segment) + (endOf(segment) >= film.seconds ? 1 : 0)) continue
     const way = wayIn(film, segment)
     if (!way) continue

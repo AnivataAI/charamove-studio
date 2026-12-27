@@ -7,11 +7,12 @@ import type { Drawn } from './camera.ts'
 import type { Blend, Film, Segment } from './document.ts'
 import type { Who } from './cast.ts'
 import type { Use } from '../scenes/uses.ts'
-import { highAt, placeOf, viewAt } from './camera.ts'
+import { type Box, highAt, placeOf, viewAt } from './camera.ts'
 import { drawCaption } from './captions.ts'
 import { carried } from './entrances.ts'
 import { comes, filmOf, inOrder, seenOf, standing, wholeFilm } from './cast.ts'
 import { endOf, isByFigures } from './document.ts'
+import { around } from './lens.ts'
 import { alsoAt, behindAt, frontAt, onSide, sidesFor, worksOn, type Of } from './sides.ts'
 import { drawLettering, type Pass } from './lettering.ts'
 
@@ -129,19 +130,25 @@ function under(context: Context, film: Film, time: number, run: Shown | null, ba
   const { width, height } = context.canvas
   const { frame } = film
   const view = viewAt(film, at, run)
-  const [across, down] = [width / view.width, height / view.height]
-  const near = () => context.setTransform(across, 0, 0, down, -view.x * across, -view.y * down)
+  /** The picture as large and leaning as it is seen by `box`. */
+  const near = (box: Box) => {
+    const [across, down] = [width / box.width, height / box.height]
+    if (!view.roll) return context.setTransform(across, 0, 0, down, -box.x * across, -box.y * down)
+    context.setTransform(1, 0, 0, 1, width / 2, height / 2)
+    context.rotate(view.roll * Math.PI / 180)
+    context.scale(across, down)
+    context.translate(-box.x - box.width / 2, -box.y - box.height / 2)
+  }
   context.globalAlpha = 1
   context.imageSmoothingQuality = 'high'
   if (only === 'people') {
     context.setTransform(1, 0, 0, 1, 0, 0)
     context.clearRect(0, 0, width, height)
-    near()
   } else {
     whole(context, film)
     context.fillStyle = frame.background
     context.fillRect(0, 0, frame.width, frame.height)
-    near()
+    near(view.behind ?? view)
     const behind = behindAt(film, at)
     // Lettering has a ground of its own where no backdrop covers it. Beside or before her it goes in parts, her between.
     // Neither it nor captions where a scene shows the words itself.
@@ -155,10 +162,12 @@ function under(context: Context, film: Film, time: number, run: Shown | null, ba
     if (behind.length > 0 && lettering?.place === 'behind') letters('front')
   }
   if (only === 'behind') return
+  near(view)
+  const seen = around(view)
   for (const { film: theirs, run: own, share } of run ? onStage(film, run, at) : []) {
     const { canvas } = own
     const stands = placeOf(theirs, canvas)
-    const place = carried(theirs, own, stands, at, view)(stands)
+    const place = carried(theirs, own, stands, at, seen)(stands)
     context.globalAlpha = share
     context.drawImage(canvas, place.x, place.y, place.width, place.height)
   }

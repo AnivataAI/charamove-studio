@@ -59,7 +59,7 @@ The page works with files, packages, sites and services only through `StudioHost
 | `align.ts`, `captions.ts` | Timing of sounds and captions |
 | `beats.ts`, `pulse.ts` | Beat detection, and beats on the film's time |
 | `face.worker.ts`, `performance.ts` | Reading a face, and turning it into movement |
-| `cast.ts`, `camera.ts`, `shots.ts` | Characters and shots |
+| `cast.ts`, `camera.ts`, `lens.ts`, `shots.ts` | Characters and shots |
 | `lettering.ts` | Animated captions with JIZURA |
 | `tones.ts` | How dark what is behind the lettering is, to choose its colours |
 | `exportFrames.ts`, `exportSheet.ts`, `exportMouths.ts` | Game assets |

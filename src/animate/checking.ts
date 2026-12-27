@@ -12,6 +12,7 @@ import { carriedAt, comingOf, enlarged, faceIn, placeOf, shotsOf, SOFT, shotView
 import { seenOf, standing, wholeFilm } from './cast.ts'
 import { endOf, rises } from './document.ts'
 import { carried, stays } from './entrances.ts'
+import { around, onScreen } from './lens.ts'
 import { nearest, pulseOf } from './pulse.ts'
 import { NOD_PEAK } from './sample.ts'
 
@@ -182,10 +183,9 @@ export function faceSeen(film: Film, time: number, her: Drawn, who?: Who): Box |
   const stood = seenOf(wholeFilm(film), who, time) > 0 ? faceIn(film, her) : null
   if (!stood) return null
   const view = shotViewAt(film, time, her)
-  const face = carried(film, her, placeOf(film, her.size), time, view)(stood)
-  const scale = film.frame.width / view.width
+  const face = carried(film, her, placeOf(film, her.size), time, around(view))(stood)
   const by = carriedAt(film, time, her)
-  return { x: (face.x + by.x - view.x) * scale, y: (face.y + by.y - view.y) * scale, width: face.width * scale, height: face.height * scale }
+  return onScreen(view, { ...face, x: face.x + by.x, y: face.y + by.y }, film.frame)
 }
 
 /** A shot shorter (s) than this is gone before it is seen; one so little nearer or farther than the last looks like a mistake. */

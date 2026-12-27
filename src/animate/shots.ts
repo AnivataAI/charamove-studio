@@ -1,6 +1,7 @@
 // The first draft of the shots, and putting them among those there are. Another shot comes where a phrase
 // begins, on the bar where there is music, and stays for some time; louder is nearer; while a hand is up it is
-// seen. Two that are nearly as near pass into each other: cut from one to the other it would look like a mistake.
+// seen. Two that are nearly as near pass into each other: cut from one to the other it would look like a mistake. Each
+// moves in its own way, no two in turn alike: quiet ones slowly, around her or up to her face, loud ones with the beat.
 
 import type { Asked, Step } from './commands.ts'
 import type { Phrase } from './draft.ts'
@@ -15,9 +16,12 @@ import { levelAt, nearest } from './pulse.ts'
 import { roomFor } from './room.ts'
 import { chances } from './sample.ts'
 
-/** A shot lasts so long (s) at least, before another may come: from, to; and there is so much left for the last. */
-const LASTS = [3.5, 6.5] as const
-const LAST = 2.5
+/** A shot lasts so long (s) at least, before another may come: from, to; so much of it where it is loud; and there is so much left for the last. */
+const LASTS = [2.2, 3.7] as const
+const LOUD = 0.65
+const LAST = 1.9
+/** With music, another comes with a bar after so long (s) at most, though no phrase begins there. */
+const STAYS = 3.8
 /** It comes so long before the phrase, with her head (draft.ts). */
 const BEFORE = 0.15
 /** One less than so much nearer or farther is passed into, over so long (s). */
@@ -43,16 +47,6 @@ export function draftShots(phrases: readonly Phrase[], { seconds, seed, lively, 
   if (phrases.length === 0 || near.length < 2) return []
   const chance = chances(seed + 101)
   const between = (least: number, most: number) => least + (most - least) * chance()
-  const starts = [0]
-  let lasts = between(...LASTS)
-  const bars = pulse?.bars.map(({ start }) => start) ?? []
-  const reach = pulse ? Math.min(1.2, pulse.bar * pulse.each / 2) : 0
-  for (const { start } of phrases.slice(1)) {
-    const at = nearest(bars, start, reach) ?? Math.max(0, start - BEFORE)
-    if (at - starts.at(-1)! < lasts / (0.7 + 0.3 * lively) || seconds - at < LAST) continue
-    starts.push(at)
-    lasts = between(...LASTS)
-  }
   const louds = phrases.map(({ loud }) => loud)
   const [quietest, loudest] = [Math.min(...louds), Math.max(...louds)]
   const strongIn = (from: number, to: number) => {
@@ -60,8 +54,28 @@ export function draftShots(phrases: readonly Phrase[], { seconds, seed, lively, 
     const voice = said.length === 0 || loudest - quietest < 2 ? 0.5 : (Math.max(...said.map(({ loud }) => loud)) - quietest) / (loudest - quietest)
     return pulse ? (voice + levelAt(pulse, from) / 2) / 2 : voice
   }
+  const starts = [0]
+  let lasts = between(...LASTS)
+  const bars = pulse?.bars.map(({ start }) => start) ?? []
+  const reach = pulse ? Math.min(1.2, pulse.bar * pulse.each / 2) : 0
+  const pace = 0.7 + 0.3 * lively
+  const begin = (at: number) => {
+    starts.push(at)
+    lasts = between(...LASTS) * (strongIn(at, at + LAST) > 0.6 ? LOUD : 1)
+  }
+  /** Where nothing is said for long the music goes on, and so do the shots, up to `until`. */
+  const fill = (until: number) => {
+    for (const bar of bars) if (bar - starts.at(-1)! > Math.max(STAYS, lasts) / pace && until - bar > LAST && seconds - bar > LAST) begin(bar)
+  }
+  for (const { start } of phrases) {
+    const at = nearest(bars, start, reach) ?? Math.max(0, start - BEFORE)
+    fill(at)
+    if (at - starts.at(-1)! < Math.max(LAST, lasts / pace) || seconds - at < LAST) continue
+    begin(at)
+  }
+  fill(seconds)
   const middles = near.filter(kind => kind === 'waist' || kind === 'bust')
-  const shots: (Asked & { hand: boolean })[] = []
+  const shots: (Asked & { up: boolean })[] = []
   const endAt = (index: number) => starts[index + 1] ?? seconds
   const handIn = (index: number) => index < starts.length && hands.some(hand => hand.start < endAt(index) - 0.3 && hand.end > starts[index] + 0.3)
   const withHand: Framing = wide && middles.includes('waist') ? 'waist' : 'whole'
@@ -72,30 +86,83 @@ export function draftShots(phrases: readonly Phrase[], { seconds, seed, lively, 
     const wanted: Framing[] = hand ? [withHand]
       : index === 0 || (index === starts.length - 1 && starts.length > 2) ? ['whole', ...middles]
         : strongIn(start, end) > 0.7 ? ['close', ...middles.toReversed(), 'whole']
-          : [...(chance() < 0.5 ? middles : middles.toReversed()), ...(chance() < 0.5 ? ['whole', 'close'] as const : ['close', 'whole'] as const)]
-    const others = wanted.filter(kind => near.includes(kind) && kind !== last?.kind)
+          : chance() < 0.75 ? [...(chance() < 0.5 ? middles : middles.toReversed()), 'close', 'whole'] : ['whole', 'close', ...middles]
+    // One it was only just comes last, and the whole the least: it is the same picture each time.
+    const lately = shots.at(-2)?.kind
+    const others = wanted.filter(kind => near.includes(kind) && kind !== last?.kind).sort((a, b) => Number(a === lately) - Number(b === lately))
     // Where a hand comes next it is known what that is to be.
     const kind = others.find(kind => hand || !handIn(index + 1) || kind !== withHand) ?? others[0]
     if (!kind) {
       // As it is already: it only stays longer.
       last!.duration = end - last!.start
-      last!.hand = true
+      last!.up = true
       continue
     }
-    shots.push({ row: 'camera', kind, start, duration: end - start, hand })
+    shots.push({ row: 'camera', kind, start, duration: end - start, up: hand })
   }
-  return shots.map(({ hand, ...shot }, index) => {
+  const ways = waysFor(seed, lively)
+  // Loud is what is louder than the rest of it; where all is alike, every other one is taken for that, or they would all move alike.
+  const strong = shots.map(({ start, duration }) => strongIn(start, start + duration))
+  const [least, most] = [Math.min(...strong), Math.max(...strong)]
+  const loud = (index: number) => strong[index] > 0.45 && (most - least < 0.12 ? index % 2 === 1 : strong[index] > least + (most - least) * 0.55)
+  return shots.map(({ up, ...shot }, index) => {
     const before = shots[index - 1]
     const apart = before && framings[before.kind as Framing]! / framings[shot.kind as Framing]!
     const passes = before && Math.max(apart, 1 / apart) < CUTS ? { fadeIn: Math.min(GLIDE, shot.duration / 2) } : {}
-    // Slowly nearer, now and then; at the end away from her. A hand is seen in a picture that stands still, and so is
-    // one who is there from head to foot: her feet would be cut off.
-    const stands = hand || (shot.kind === 'whole' && near.includes('waist'))
-    const moves = shot.duration > 3 && !stands && (index === shots.length - 1 && index > 0 ? 'out' : chance() < (shot.kind === 'close' ? 0.3 : 0.6) ? 'in' : null)
-    const far = Math.round(between(0.2, 0.34) * (shot.kind === 'close' ? 0.5 : 1) * Math.min(1, shot.duration / 6) * (0.5 + 0.5 * lively) * 100) / 100
-    return { ...shot, ...passes, ...(moves ? { move: moves, amount: far } : {}) }
+    return { ...shot, ...passes, ...ways({ kind: shot.kind as Framing, duration: shot.duration, up, loud: loud(index), beats: pulse !== null, whole: shot.kind === 'whole' && near.includes('waist'), left: index === 0 ? Infinity : shots.length - 1 - index }) }
   })
 }
+
+type Move = Pick<Segment, 'move' | 'x' | 'y' | 'roll' | 'turn' | 'hand' | 'beat' | 'ease'> & { amount?: number }
+/** How far away what stands behind is, in every shot. */
+export const DEPTH = 0.5
+/** Shorter ones than this (s) do not go anywhere: there is no time to see it. */
+const GOES = 1.8
+/** All the way aside, a shot goes over so much of what it sees (camera.ts). */
+const ASIDE = 0.4
+
+/** Gives each shot after another how it moves: another way than the two before it. */
+function waysFor(seed: number, lively: number) {
+  const chance = chances(seed + 211)
+  const lately: string[] = []
+  const most = 0.5 + 0.5 * lively
+  const far = (least: number, up: number) => Math.round(Math.min(1, (least + (up - least) * chance()) * most) * 100) / 100
+  const side = () => (chance() < 0.5 ? -1 : 1)
+  return ({ kind, duration, up, loud, beats, whole, left }: { kind: Framing, duration: number, up: boolean, loud: boolean, beats: boolean, /** She is there from head to foot. */ whole: boolean, /** So many come after it. */ left: number }): Move & { depth: number } => {
+    const near = kind === 'close' ? 0.6 : 1
+    const beat = beats && loud && lively > 0.4 ? { beat: far(0.5, 0.9) } : {}
+    const goes = duration > GOES
+    const all: Record<string, () => Move> = {
+      // From her whole it goes in past her feet, and out until they are there.
+      in: () => ({ move: 'in', amount: far(0.4, 0.75) * near, ...(loud ? { ease: 'crisp' } : {}), ...beat }),
+      out: () => ({ move: 'out', amount: far(0.45, 0.8) * near, ...beat }),
+      around: () => ({ move: side() < 0 ? 'around-left' : 'around-right', amount: far(0.6, 1), ...(whole ? {} : beat) }),
+      // Up to her face from under it, or to it from beside: it ends where such a shot is by itself.
+      up: () => { const amount = far(0.4, 0.7) * near; return { move: 'up', amount, y: thousandths(ASIDE * amount) } },
+      aside: () => { const [amount, way] = [far(0.35, 0.6) * near, side()]; return { move: way < 0 ? 'left' : 'right', amount, x: thousandths(-way * ASIDE * amount) } },
+      // It leans, and comes upright or goes over to the other side.
+      lean: () => { const roll = side() * Math.round((2 + 3 * chance()) * most * 10) / 10; return { roll, turn: Math.round(-roll * (chance() < 0.5 ? 1 : 1.8) * 10) / 10, ...beat } },
+      hand: () => ({ hand: far(0.5, 0.9) }),
+      beat: () => beat,
+      still: () => ({}),
+    }
+    const there = left === 0 && !up ? ['out']
+      : whole ? (up ? ['around', 'still'] : ['out', 'in', 'around'])
+        : up ? ['around', 'hand', 'still']
+          : !goes ? ['beat' in beat ? 'beat' : 'hand', 'hand', 'still']
+            : loud ? ['in', 'lean', 'beat' in beat ? 'beat' : 'hand', 'out', 'around']
+              : ['in', 'around', 'up', 'aside', 'hand', 'out']
+    // It ends going away from her: right before that it does not.
+    const wanted = left === 1 ? there.filter(way => way !== 'out') : there
+    // By chance among those it was not lately.
+    const free = wanted.filter(way => !lately.includes(way))
+    const way = free[Math.floor(chance() * free.length)] ?? wanted.find(way => way !== lately.at(-1)) ?? wanted[0]
+    lately.push(way)
+    if (lately.length > 2) lately.shift()
+    return { depth: DEPTH, ...all[way]() }
+  }
+}
+const thousandths = (value: number) => Math.round(value * 1000) / 1000
 
 /**
  * Those of `fresh` that go in where the ones made by themselves go, which begin from `from` until `to`: cut to what
@@ -141,7 +208,7 @@ export function shotHere(film: Pick<Film, 'segments' | 'seconds'>, kind: Framing
   const end = there ? endOf(there) : next?.start ?? film.seconds
   return [
     ...(there ? [{ do: 'change' as const, id: there.id, set: { duration: now - there.start }, beside: true as const }] : []),
-    { do: 'add', segment: { row: 'camera', kind, ...(who === undefined ? {} : { who }), start: now, duration: Math.max(SHORTEST, Math.min(end, next?.start ?? end) - now) } },
+    { do: 'add', segment: { row: 'camera', kind, ...(who === undefined ? {} : { who }), start: now, duration: Math.max(SHORTEST, Math.min(end, next?.start ?? end) - now), depth: there?.depth ?? (shots.length > 0 ? shots[0].depth : DEPTH) } },
   ]
 }
 
