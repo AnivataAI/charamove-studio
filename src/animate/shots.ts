@@ -30,7 +30,7 @@ export const GLIDE = 0.9
 /** What is left of a shot shorter than this is no shot. */
 const TOO_SHORT = 1
 
-export function draftShots(phrases: readonly Phrase[], { seconds, seed, lively, framings, wide, hands, pulse = null }: {
+export function draftShots(phrases: readonly Phrase[], { seconds, seed, lively, framings, wide, hands, pulse = null, lands = () => false }: {
   seconds: number
   seed: number
   lively: number
@@ -42,6 +42,8 @@ export function draftShots(phrases: readonly Phrase[], { seconds, seed, lively, 
   hands: readonly { start: number, end: number }[]
   /** The music's beats: another shot comes with a bar, where one begins near. */
   pulse?: Pulse | null
+  /** Whether one that comes from beside ends where it is to. */
+  lands?: (shot: Asked) => boolean
 }): Asked[] {
   const near = FRAMINGS.filter(kind => framings[kind] !== undefined)
   if (phrases.length === 0 || near.length < 2) return []
@@ -109,7 +111,7 @@ export function draftShots(phrases: readonly Phrase[], { seconds, seed, lively, 
     const before = shots[index - 1]
     const apart = before && framings[before.kind as Framing]! / framings[shot.kind as Framing]!
     const passes = before && Math.max(apart, 1 / apart) < CUTS ? { fadeIn: Math.min(GLIDE, shot.duration / 2) } : {}
-    return { ...shot, ...passes, ...ways({ kind: shot.kind as Framing, duration: shot.duration, up, loud: loud(index), beats: pulse !== null, whole: shot.kind === 'whole' && near.includes('waist'), left: index === 0 ? Infinity : shots.length - 1 - index }) }
+    return { ...shot, ...passes, ...ways({ lands: move => lands({ ...shot, ...move }), kind: shot.kind as Framing, duration: shot.duration, up, loud: loud(index), beats: pulse !== null, whole: shot.kind === 'whole' && near.includes('waist'), left: index === 0 ? Infinity : shots.length - 1 - index }) }
   })
 }
 
@@ -128,7 +130,7 @@ function waysFor(seed: number, lively: number) {
   const most = 0.5 + 0.5 * lively
   const far = (least: number, up: number) => Math.round(Math.min(1, (least + (up - least) * chance()) * most) * 100) / 100
   const side = () => (chance() < 0.5 ? -1 : 1)
-  return ({ kind, duration, up, loud, beats, whole, left }: { kind: Framing, duration: number, up: boolean, loud: boolean, beats: boolean, /** She is there from head to foot. */ whole: boolean, /** So many come after it. */ left: number }): Move & { depth: number } => {
+  return ({ lands, kind, duration, up, loud, beats, whole, left }: { lands: (move: Move) => boolean, kind: Framing, duration: number, up: boolean, loud: boolean, beats: boolean, /** She is there from head to foot. */ whole: boolean, /** So many come after it. */ left: number }): Move & { depth: number } => {
     const near = kind === 'close' ? 0.6 : 1
     const beat = beats && loud && lively > 0.4 ? { beat: far(0.5, 0.9) } : {}
     const goes = duration > GOES
@@ -138,7 +140,7 @@ function waysFor(seed: number, lively: number) {
       out: () => ({ move: 'out', amount: far(0.45, 0.8) * near, ...beat }),
       around: () => ({ move: side() < 0 ? 'around-left' : 'around-right', amount: far(0.6, 1), ...(whole ? {} : beat) }),
       // Up to her face from under it, or to it from beside: it ends where such a shot is by itself.
-      up: () => { const amount = far(0.4, 0.7) * near; return { move: 'up', amount, y: thousandths(ASIDE * amount) } },
+      up: () => { const amount = far(0.35, 0.6) * near; return { move: 'up', amount, y: thousandths(ASIDE * amount) } },
       aside: () => { const [amount, way] = [far(0.35, 0.6) * near, side()]; return { move: way < 0 ? 'left' : 'right', amount, x: thousandths(-way * ASIDE * amount) } },
       // It leans, and comes upright or goes over to the other side.
       lean: () => { const roll = side() * Math.round((2 + 3 * chance()) * most * 10) / 10; return { roll, turn: Math.round(-roll * (chance() < 0.5 ? 1 : 1.8) * 10) / 10, ...beat } },
@@ -156,10 +158,16 @@ function waysFor(seed: number, lively: number) {
     const wanted = left === 1 ? there.filter(way => way !== 'out') : there
     // By chance among those it was not lately.
     const free = wanted.filter(way => !lately.includes(way))
-    const way = free[Math.floor(chance() * free.length)] ?? wanted.find(way => way !== lately.at(-1)) ?? wanted[0]
+    let way = free[Math.floor(chance() * free.length)] ?? wanted.find(way => way !== lately.at(-1)) ?? wanted[0]
+    let move = all[way]()
+    while ((way === 'up' || way === 'aside') && !lands(move)) {
+      free.splice(free.indexOf(way), 1)
+      way = free[Math.floor(chance() * free.length)] ?? 'still'
+      move = all[way]()
+    }
     lately.push(way)
     if (lately.length > 2) lately.shift()
-    return { depth: DEPTH, ...all[way]() }
+    return { depth: DEPTH, ...move }
   }
 }
 const thousandths = (value: number) => Math.round(value * 1000) / 1000
@@ -188,7 +196,7 @@ export function shotsAmong(fresh: readonly Asked[], there: Pick<Film, 'segments'
       const last = found.at(-1)
       const cut = stop - start < Math.min(TOO_SHORT, shot.duration - 0.001)
       if (last && cut) last.duration = stop - last.start
-      else if (last && last.duration < TOO_SHORT) Object.assign(last, { ...shot, start: last.start, duration: stop - last.start, fadeIn: undefined })
+      else if (last && last.duration < TOO_SHORT) found[found.length - 1] = { ...shot, start: last.start, duration: stop - last.start, fadeIn: undefined }
       else found.push({ ...shot, start, duration: stop - start, ...(shot.fadeIn && start > shot.start + 0.001 ? { fadeIn: undefined } : {}) })
     }
     return found

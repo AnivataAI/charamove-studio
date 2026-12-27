@@ -152,7 +152,9 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       const values = step.set.values || (step.set.scene !== undefined && step.set.scene !== segment.scene) ? { values: valuesWith(step.set.scene === undefined || step.set.scene === segment.scene ? segment.values : undefined, step.set.values) } : {}
       // What stands behind the figures is not masked by them.
       const behind = step.set.row === 'backdrop' && isByFigures(segment.mask) ? { mask: undefined } : {}
-      const changed = tidied({ ...segment, ...behind, ...(only ? {} : lineOf(segment)), ...(step.set.ease ? { curve: undefined } : {}), ...step.set, ...values, ...(step.set.kind !== undefined && step.set.amount === undefined ? { amount: Math.min(segment.amount, mostOf(step.set.kind)) } : {}), id: segment.id, source: only || step.beside ? segment.source : by, ...(only || step.beside || step.set.locked !== undefined ? {} : { locked: true }) })
+      // What a half of a shot kept in mind of all of it is over once it moves or leans otherwise.
+      const half = { ...('move' in step.set ? { slide: undefined } : {}), ...('roll' in step.set || 'turn' in step.set ? { leans: undefined } : {}) }
+      const changed = tidied({ ...segment, ...behind, ...half, ...(only ? {} : lineOf(segment)), ...(step.set.ease ? { curve: undefined } : {}), ...step.set, ...values, ...(step.set.kind !== undefined && step.set.amount === undefined ? { amount: Math.min(segment.amount, mostOf(step.set.kind)) } : {}), id: segment.id, source: only || step.beside ? segment.source : by, ...(only || step.beside || step.set.locked !== undefined ? {} : { locked: true }) })
       const wrong = wrongWith(changed, next)
       if (wrong) throw new Refused(at, wrong)
       segments[index] = changed
@@ -269,7 +271,7 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       const wrong = step.plan && (next.action ? 'an action is she alone: it has no plan' : wrongParts(step.plan, next.seconds))
       if (wrong) throw new Refused(at, wrong)
       const { plan: _, ...rest } = next
-      next = { ...rest, ...(step.plan ? { plan: step.plan, version: Math.max(next.version, PLAN_SINCE) } : {}) }
+      next = { ...rest, ...(step.plan ? { plan: step.plan, version: Math.max(next.version, PLAN_SINCE, ...step.plan.put.map(versionFor)) } : {}) }
       if (!step.take) continue
       const scenes = { ...next.scenes, ...step.take.scenes }
       if (Object.keys(scenes).length > MOST_SCENES) throw new Refused(at, `a film has ${MOST_SCENES} scenes at most`)

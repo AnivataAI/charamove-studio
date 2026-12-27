@@ -13,6 +13,7 @@ import type { Moment, Pictures, Placed } from './room.ts'
 import type { Lit } from './lights.ts'
 import type { Way } from './steer.ts'
 import { comingOf, shotsOf, shotViewAt, viewAt } from '../animate/camera.ts'
+import { around, type View } from '../animate/lens.ts'
 import { givenTo, isSeen } from '../animate/compose.ts'
 import { endOf } from '../animate/document.ts'
 import { alsoAt, cutOf, frontAt, onSide, seenAt, sidesFor, worksOn, type Of } from '../animate/sides.ts'
@@ -80,12 +81,15 @@ export function cameBack(): void {
 const begins = (hash: string) => { on.set(hash, (on.get(hash) ?? 0) + 1); mark() }
 const ends = (hash: string) => { const left = (on.get(hash) ?? 1) - 1; if (left > 0) on.set(hash, left); else on.delete(hash); mark() }
 
+/** What stands behind is seen by. */
+const behindIn = (view: View): View => (view.behind ? { ...view.behind, roll: view.roll } : view)
+
 /** How many times larger than the frame `segment` is drawn: as the nearest shot over it needs. */
 function nearnessOf(film: Film, segment: Segment, run: Shown | null): number {
   if (segment.row !== 'backdrop' || !run) return 1
   const times = shotsOf(film).filter(shot => shot.start < endOf(segment) && endOf(shot) > segment.start).flatMap(shot => [shot.start, shot.start + comingOf(shot), endOf(shot) - 0.001])
   // By quarters: a shot moved a little does not have it all drawn anew.
-  return Math.min(NEARER, Math.ceil(Math.max(1, ...times.map(time => film.frame.width / shotViewAt(film, time, run).width)) * nearestBy(film, segment.start, endOf(segment)) * 4) / 4)
+  return Math.min(NEARER, Math.ceil(Math.max(1, ...times.map(time => film.frame.width / behindIn(shotViewAt(film, time, run)).width)) * nearestBy(film, segment.start, endOf(segment)) * 4) / 4)
 }
 
 /** What the one that draws `segment` goes by; for a side of a cut there is one more. */
@@ -349,10 +353,12 @@ class Running {
 
   private momentOf(film: Film, segment: Segment, time: number, { run }: Around, across: number, down: number): Moment {
     const view = viewAt(film, time, run)
-    const { x, y, width, height } = view.behind ?? view
+    // Where the picture leans, all of what is seen of it at its corners too.
+    const seen = behindIn(view)
+    const { x, y, width, height } = around(seen)
     const whole = { x: 0, y: 0, width: film.frame.width, height: film.frame.height }
     const before = segment.row !== 'backdrop'
-    return { time: Math.max(0, time - zeroOf(segment)), ...(worksOn(film, segment).length > 0 ? { cut: cutOf(film, segment) - zeroOf(segment) } : {}), across, down, view: before ? { ...whole, zoom: 1 } : { x, y, width, height, zoom: film.frame.width / width }, figures: run ? figuresAt(film, run, time, view, before) : [] }
+    return { time: Math.max(0, time - zeroOf(segment)), ...(worksOn(film, segment).length > 0 ? { cut: cutOf(film, segment) - zeroOf(segment) } : {}), across, down, view: before ? { ...whole, zoom: 1 } : { x, y, width, height, zoom: film.frame.width / seen.width }, figures: run ? figuresAt(film, run, time, view, before) : [] }
   }
 
   private fail(error: unknown, wanted: Wanted, key: string): void {

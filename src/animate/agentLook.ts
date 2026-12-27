@@ -10,7 +10,7 @@ import { Scenes } from '../scenes/scenes.ts'
 import type { Stopped } from './agentScenes.ts'
 import type { Found, Stood } from './checking.ts'
 import { laidOn } from './captions.ts'
-import { placeOf, shotViewAt, viewAt } from './camera.ts'
+import { placeOf, shotAt, shotViewAt, viewAt } from './camera.ts'
 import { captionsWrong, cutOff, endsAt, faceSeen, jumps, mouthAgainst, letteringOver, offBeat, seam, shotsWrong, SIDE, stiff, unlike } from './checking.ts'
 import type { Who } from './cast.ts'
 import { alike, everyone, filmOf, idOf, seenOf, showsOf, standing } from './cast.ts'
@@ -238,7 +238,8 @@ export class Looker {
         const told = toldOf(film, bench.sounds, time, who)
         // Where a scene takes the camera, no row says how near it is.
         const [taken, shot] = [viewAt(film, time, run), shotViewAt(film, time, run)]
-        if (taken.width !== shot.width || taken.x !== shot.x || taken.y !== shot.y) told.doing.push(`camera ${Math.round(film.frame.width / taken.width * 100) / 100}x`)
+        const { hand, beat } = shotAt(film, time) ?? {}
+        if (!hand && !beat && (taken.width !== shot.width || taken.x !== shot.x || taken.y !== shot.y)) told.doing.push(`camera ${Math.round(film.frame.width / taken.width * 100) / 100}x`)
         if (taken.roll) told.doing.push(`leaning ${Math.round(taken.roll * 10) / 10}°`)
         moments.push(told)
         if (strip) write(context, told, x, y + height, width, mark)

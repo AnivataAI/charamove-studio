@@ -230,6 +230,14 @@ export function calmed<T extends Asked>(hers: readonly T[], film: Film, her: Dra
   })
 }
 
+/** Whether `shot` ends where one of its kind is that is not aimed aside, for one that comes there from beside: without room to begin beside, it would leave them. */
+export function landsIn(film: Film, her: Drawn, shot: Segment): boolean {
+  ;[film, her] = whom(film, her, shot)
+  const [end, plain] = [moved(film, her, shot, 1), aimOf(film, her, { ...shot, x: undefined, y: undefined })]
+  const [a, b] = [middle(end), middle(plain)]
+  return Math.abs(a.x - b.x) < 0.02 * plain.width && Math.abs(a.y - b.y) < 0.02 * plain.height && end.width > 0.9 * plain.width
+}
+
 /** What it is of by its own move alone. */
 const moved = (film: Pick<Film, 'frame' | 'stand'>, her: Drawn, shot: Segment, share: number): Box => movedBy(film, her, shot, soft(bounded(share, 0, 1), shot.ease))
 
@@ -399,8 +407,9 @@ export function nearestIn(film: Film, time: number, her: Drawn): number {
   const hers = seen.filter(box => box.x < place.x + place.width + aside && box.x + box.width > place.x - aside && box.y < place.y + place.height + over && box.y + box.height > place.y - over)
   // Held by hand or leaning it is a little nearer yet; and while it comes over, as much as the one before was.
   const last = comingOf(shot) > 0 ? shotsOf(film).findLast(each => each !== shot && each.start < shot.start && endOf(each) >= shot.start - 0.002) : undefined
-  const lens = Math.max(nearestOf(shot, film.frame), last ? nearestOf(last, film.frame) : 1)
-  return Math.min(NEAREST, film.frame.width / Math.min(film.frame.width, ...hers.map(({ width }) => width)) * lens * nearestBy(film, shot.start, endOf(shot)))
+  const near = film.frame.width / Math.min(film.frame.width, ...hers.map(({ width }) => width))
+  const lens = Math.max(nearestOf(shot, film.frame, near), last ? nearestOf(last, film.frame, near) : 1)
+  return Math.min(NEAREST, near * lens * nearestBy(film, shot.start, endOf(shot)))
 }
 
 /** How high (px) she is drawn at `time` for a frame `height` pixels high. */

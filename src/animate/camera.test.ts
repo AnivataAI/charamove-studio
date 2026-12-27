@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { aimedBy, aimOf, type Box, calmed, enlarged, faceIn, framingsOf, highAt, nearestFor, nearestIn, pullOf, viewAt, zoomedOn } from './camera.ts'
+import { aimedBy, aimOf, type Box, calmed, enlarged, faceIn, framingsOf, highAt, landsIn, nearestFor, nearestIn, pullOf, viewAt, zoomedOn } from './camera.ts'
 import { faceSeen, shotsWrong } from './checking.ts'
 import { done, Refused, type Step } from './commands.ts'
-import { type Film, newFilm, readFilm } from './document.ts'
+import { type Film, newFilm, readFilm, type Segment } from './document.ts'
 import { around, draftShots, shotHere, shotsAmong } from './shots.ts'
 import { onPicture, onScreen, type View } from './lens.ts'
 
@@ -221,7 +221,7 @@ test('one shot after another moves in another way, and with no beat none goes by
   const phrases = Array.from({ length: 24 }, (_, index) => ({ start: index * 2.5 + 0.3, end: index * 2.5 + 2.3, loud: index % 6 > 3 ? -8 : -20 }))
   const seen = new Set<string>()
   for (let seed = 1; seed < 40; seed += 1) {
-    const shots = draftShots(phrases as never, { seconds: 60, seed, lively: 1, framings: framingsOf(film(1), FULL), wide: true, hands: [] })
+    const shots = draftShots(phrases as never, { seconds: 60, seed, lively: 1, framings: framingsOf(film(1), FULL), wide: true, hands: [], lands: shot => landsIn(film(1), FULL, shot as Segment) })
     const ways = shots.map(({ move, roll, hand }) => move ?? (roll ? 'lean' : hand ? 'hand' : 'still'))
     for (const [index, way] of ways.entries()) {
       seen.add(way)
@@ -266,21 +266,48 @@ test('what stands far behind comes nearer by less than she does, and goes by whi
   const [first, last] = [viewAt(round, 0, HALF), viewAt(round, 3.999, HALF)]
   near(first.x, last.x)
   near(first.width, last.width)
-  near((first.behind!.x - last.behind!.x) / first.behind!.width, 0.2, 0.01)
+  // The camera goes to the left, and so does what stands far behind.
+  near((last.behind!.x - first.behind!.x) / first.behind!.width, 0.2, 0.01)
   near(first.behind!.width, last.behind!.width)
 })
 
+test('a draft leaves her where such a shot has her, wherever she stands and however little of her there is', () => {
+  const phrases = Array.from({ length: 24 }, (_, index) => ({ start: index * 2.5 + 0.3, end: index * 2.5 + 2.3, loud: index % 6 > 3 ? -8 : -20 }))
+  for (const her of [HALF, FULL]) for (const wide of [true, false]) for (const x of [0.3, 0.5]) {
+    const plain = film(1, wide)
+    const of = { ...plain, seconds: 60, stand: { ...plain.stand, x } }
+    for (let seed = 1; seed < 40; seed += 1) for (const shot of draftShots(phrases as never, { seconds: 60, seed, lively: 1, framings: framingsOf(of, her), wide, hands: [], lands: shot => landsIn(of, her, shot as Segment) })) {
+      if (!['up', 'left', 'right'].includes(shot.move!)) continue
+      assert.ok(landsIn(of, her, shot as Segment), `${shot.kind} ${shot.move}`)
+      const [end] = done(of, [{ do: 'add', segment: shot }], 'auto').segments
+      const [there, wanted] = [viewAt({ ...of, segments: [{ ...end, roll: 0 }] }, end.start + end.duration - 0.001, her), aimOf(of, her, { kind: shot.kind })]
+      near((there.x - wanted.x) / wanted.width, 0, 0.03)
+      near((there.y - wanted.y) / wanted.height, 0, 0.03)
+    }
+  }
+})
+
 test('cut in two, one that leans, turns or goes around is seen as it was', () => {
-  for (const more of [{ roll: 6, turn: -9 }, { move: 'around-left', amount: 0.8, depth: 0.5 }, { move: 'around-right', amount: 0.6, roll: 2, turn: 2 }, { move: 'in', amount: 0.5, roll: -3, turn: 6 }]) {
-    const of = made([shot(0, 6, 'bust', { ...more, ease: 'even' })])
+  for (const kind of ['whole', 'bust']) for (const more of [{ roll: 6, turn: -9 }, { roll: -12, turn: 12 }, { roll: -12, turn: 12, depth: 0.5 }, { roll: 7.3, turn: 12.7 }, { move: 'around-left', amount: 0.8, depth: 0.5 }, { move: 'around-right', amount: 0.6, roll: 2, turn: 2 }, { move: 'in', amount: 0.5, roll: -3, turn: 6 }]) {
+    const of = made([shot(0, 6, kind, { ...more, ease: 'even' })])
     const halves = done(of, [{ do: 'split', id: of.segments[0].id, at: 2.4, her: HALF }], 'hand')
     assert.equal(halves.segments.length, 2)
     for (const time of [0, 1, 2.3, 2.5, 4, 5.9]) {
       const [a, b] = [viewAt(of, time, HALF), viewAt(halves, time, HALF)]
       near(a.roll ?? 0, b.roll ?? 0, 0.02)
-      for (const [one, other] of [[a, b], ...(a.behind ? [[a.behind, b.behind!]] : [])]) for (const name of ['x', 'y', 'width'] as const) near(one[name], other[name], more.move === 'in' || more.roll ? 25 : 1)
+      for (const [one, other] of [[a, b], ...(a.behind ? [[a.behind, b.behind!]] : [])]) for (const name of ['x', 'y', 'width'] as const) near(one[name], other[name], more.move === 'in' ? 6 : 2)
     }
+    // Leaning otherwise, or going another way, neither goes by what the whole of it did.
+    const [, half] = halves.segments
+    const other = done(halves, [{ do: 'change', id: half.id, set: { move: 'in' } }, { do: 'change', id: half.id, set: { roll: 1, turn: undefined } }], 'agent').segments.find(({ id }) => id === half.id)!
+    assert.deepEqual([other.slide, other.leans, other.move], [undefined, undefined, 'in'])
   }
+})
+
+test('what is made again beside a shot kept keeps nothing of one it takes the place of', () => {
+  const there = made([shot(1, 3, 'close')])
+  const among = shotsAmong([{ row: 'camera', kind: 'bust', start: 0, duration: 4.6, move: 'up', y: 0.2 }, { row: 'camera', kind: 'close', start: 4.6, duration: 5, amount: 0.3 }], there, 0, 20)
+  assert.deepEqual([among.at(-1)!.kind, among.at(-1)!.move, among.at(-1)!.y], ['close', undefined, undefined])
 })
 
 test('with the beat it comes nearer, and only where there is music', () => {

@@ -29,23 +29,25 @@ const BEAT = 0.045
 
 const bounded = (value: number, least: number, most: number) => Math.max(least, Math.min(most, value))
 export const isAround = (move: Segment['move']): move is 'around-left' | 'around-right' => move === 'around-left' || move === 'around-right'
-/** Which way what stands behind goes while the camera goes around them. */
-const wayOf = (move: Segment['move']) => (move === 'around-left' ? 1 : -1)
+/** Which way what stands behind goes while the camera goes around them: the way the camera goes, as they stay in the middle. */
+const wayOf = (move: Segment['move']) => (move === 'around-left' ? -1 : 1)
 /** Where that begins, when it is not said: as far to the one side as it goes to the other. */
 const from = ({ move, amount, slide }: Segment) => slide ?? -wayOf(move) * amount
 const slidAt = (shot: Segment, gone: number) => bounded(from(shot) + wayOf(shot.move) * 2 * shot.amount * gone, -1, 1)
 
 /** What `shot` does by itself, `gone` of its way behind it. */
 export function lensOf(shot: Segment, gone: number): Lens {
-  const { roll = 0, turn = 0, depth = 0, hand = 0, beat = 0 } = shot
+  const { roll = 0, turn = 0, leans = 0, depth = 0, hand = 0, beat = 0 } = shot
   const around = isAround(shot.move)
-  return { roll: roll + turn * gone, most: Math.max(Math.abs(roll), Math.abs(roll + turn)), depth, slide: around ? slidAt(shot, gone) : 0, slides: around ? 1 : 0, hand, beat }
+  return { roll: roll + turn * gone, most: Math.max(leans, Math.abs(roll), Math.abs(roll + turn)), depth, slide: around ? slidAt(shot, gone) : 0, slides: around ? 1 : 0, hand, beat }
 }
 
 /** What to set of the halves of a shot, cut in two with `gone` of its way behind it. */
 export function halvesOfLens(shot: Segment, gone: number, fine: (value: number) => number): [Partial<Segment>, Partial<Segment>] {
   const { roll = 0, turn } = shot
-  const turned = turn === undefined ? [{}, {}] : [{ turn: fine(turn * gone) }, { roll: fine(roll + turn * gone), turn: fine(turn * (1 - gone)) }]
+  // Both keep in mind how far it leans in all: the picture is as much nearer for it all along.
+  const leans = lensOf(shot, 0).most
+  const turned = turn === undefined ? [{}, {}] : [{ turn: fine(turn * gone), leans }, { roll: fine(roll + turn * gone), turn: fine(turn * (1 - gone)), leans }]
   if (!isAround(shot.move)) return [turned[0], turned[1]]
   return [{ ...turned[0], slide: fine(from(shot)), amount: fine(shot.amount * gone) }, { ...turned[1], slide: fine(slidAt(shot, gone)), amount: fine(shot.amount * (1 - gone)) }]
 }
@@ -78,10 +80,11 @@ export function heldAt(film: Pick<Film, 'segments' | 'media' | 'seconds'>, time:
   return [going, lens]
 }
 
-/** How much nearer than the shot it is seen at most: what is drawn is drawn as large as that needs. */
-export function nearestOf({ roll = 0, turn = 0, hand = 0, beat = 0 }: Segment, frame: Film['frame']): number {
-  const most = Math.max(Math.abs(roll), Math.abs(roll + turn)) + HAND.roll * hand
-  return (1 + BEAT * beat) * (1 + HAND.near * hand) * (1 + 2 * HAND.aside * hand) * (most === 0 ? 1 : 1 / leaning(frame, frame, most))
+/** How much nearer than the shot, itself `zoom` times nearer than the picture, it is seen at most: what is drawn is drawn as large as that needs. */
+export function nearestOf(shot: Segment, frame: Film['frame'], zoom: number): number {
+  const { hand = 0, beat = 0 } = shot
+  const most = lensOf(shot, 0).most + HAND.roll * hand
+  return (1 + BEAT * beat) * (1 + HAND.near * hand) * (1 + 2 * HAND.aside * hand) * (most === 0 ? 1 : 1 / leaning(frame, { width: frame.width / zoom, height: frame.height / zoom }, most))
 }
 
 /** How far a picture of `width` and `height` that leans goes to each side of its middle. */

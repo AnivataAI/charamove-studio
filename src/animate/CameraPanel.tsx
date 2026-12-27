@@ -140,10 +140,10 @@ export function ShotFraming({ state, film, shot, onChange }: { state: BenchState
         </Field>
       )}
       <Field name={words.shotMove}>
-        <Picks name={words.shotMove} kinds={['still', ...MOVES] as const} names={words.shotMoves} value={shot.move ?? 'still'} onPick={move => onChange({ move: move === 'still' ? undefined : move as Move, slide: undefined }, 'move')} />
+        <Picks name={words.shotMove} kinds={['still', ...MOVES] as const} names={words.shotMoves} value={shot.move ?? 'still'} onPick={move => onChange({ move: move === 'still' ? undefined : move as Move }, 'move')} />
         {shot.move && <Slider name={words.amount} value={Math.round(shot.amount * 100)} min={0} max={100} onChange={value => onChange({ amount: value / 100 }, 'amount')} />}
         <Slider name={words.lean} value={shot.roll ?? 0} min={-20} max={20} middle onChange={roll => onChange({ roll: roll || undefined, turn: within(shot.turn, roll) }, 'lean')} />
-        {(shot.roll || shot.turn) && <Slider name={words.leanBy} value={shot.turn ?? 0} min={-20 - Math.min(0, shot.roll ?? 0)} max={20 - Math.max(0, shot.roll ?? 0)} middle onChange={turn => onChange({ turn: turn || undefined }, 'lean')} />}
+        {!!(shot.roll || shot.turn) && <Slider name={words.leanBy} value={shot.turn ?? 0} min={-20 - Math.min(0, shot.roll ?? 0)} max={20 - Math.max(0, shot.roll ?? 0)} middle onChange={turn => onChange({ turn: turn || undefined }, 'lean')} />}
         <Slider name={words.depth} value={Math.round((shot.depth ?? 0) * 100)} min={0} max={100} onChange={value => onChange({ depth: value / 100 || undefined }, 'depth')} />
         <Slider name={words.byHand} value={Math.round((shot.hand ?? 0) * 100)} min={0} max={100} onChange={value => onChange({ hand: value / 100 || undefined }, 'hand')} />
         {(shot.beat || pulseOf(film)) && <Slider name={words.onBeat} value={Math.round((shot.beat ?? 0) * 100)} min={0} max={100} onChange={value => onChange({ beat: value / 100 || undefined }, 'beat')} />}

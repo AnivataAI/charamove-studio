@@ -18,7 +18,7 @@ import { placeOf } from './camera.ts'
 import type { By } from './filmStore.ts'
 import type { Who } from './cast.ts'
 import type { Beats } from './beats.ts'
-import type { Film, Media, Part } from './document.ts'
+import type { Film, Media, Part, Segment } from './document.ts'
 import type { Recording } from './recording.ts'
 import { current } from '../host.ts'
 import { gesturesOf } from '../looking.ts'
@@ -55,7 +55,7 @@ import { tonesFor } from './tones.ts'
 import { Backdrops } from './backdrops.ts'
 import { Scenes } from '../scenes/scenes.ts'
 import { Video } from './video.ts'
-import { calmed, framingsOf, shotsOf } from './camera.ts'
+import { calmed, framingsOf, landsIn, shotsOf } from './camera.ts'
 import { everyone, filmOf, lined, otherOf, placed, showsOf, standsMost } from './cast.ts'
 import { onStage } from './compose.ts'
 import { draftShots, shotsAmong } from './shots.ts'
@@ -1096,6 +1096,7 @@ export class Bench {
       const all = draftShots(spoken, {
         seconds: now.seconds, seed, lively: settings.lively, framings: framingsOf({ ...now, stand: standsMost(now) }, her.run), wide: now.frame.width > now.frame.height * 1.3,
         pulse,
+        lands: shot => landsIn(now, her.run, { ...shot, ...(who === undefined ? {} : { who }) } as Segment),
         hands: hers.filter(({ part }) => part === 'gesture').map(({ start, duration }) => ({ start, end: start + duration })),
       })
       const free = shotsAmong(all, now, from, to)
