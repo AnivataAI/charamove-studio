@@ -1,6 +1,8 @@
 // What is looked at pulled along by hand, as paper on a table: with the right button or the middle one anywhere on it,
 // and with the left one where nothing else is dragged. A right click that goes nowhere is still for the menu.
 
+import { isText } from './Menu'
+
 /** How far (CSS pixels) the pointer goes before a press is a pull. */
 const BEGINS = 4
 
@@ -56,6 +58,8 @@ export function pulls(box: HTMLElement, { left, can, by }: Pulled): () => void {
     else if (menu) menu.target!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: menu.clientX, clientY: menu.clientY, button: 2 }))
   }
   const down = (event: PointerEvent) => {
+    // There the web view's own menu comes, which only the system can ask for.
+    if (event.button !== 0 && isText(event.target)) return
     if (held || event.button > 2 || !can() || (event.button === 0 && (event.ctrlKey || !left(event)))) return
     held = { id: event.pointerId, button: event.button, x: event.clientX, y: event.clientY, moved: false, menu: null }
     window.addEventListener('pointermove', move, true)

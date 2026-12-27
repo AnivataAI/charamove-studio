@@ -69,7 +69,7 @@ export function useMenuEnds(): void {
 }
 
 /** Whether the web view's own menu is of use at `target`: to copy and paste. */
-function isText(target: EventTarget | null): boolean {
+export function isText(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false
   if (target.closest('textarea, input:not([type="range"], [type="checkbox"], [type="radio"], [type="color"])')) return true
   // WebKit has it under its own name alone.

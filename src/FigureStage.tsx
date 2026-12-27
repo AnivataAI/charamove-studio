@@ -93,7 +93,7 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, reaching, light
   const waiting = on !== manifest
   /** How large she is when all of her is in sight. */
   const whole = useRef<{ width: number, height: number } | null>(null)
-  const { view, look } = useView(areaRef, stands === true, () => whole.current, event => event.target instanceof Element && event.target.matches(PULLED) && !additionAt(event.clientX, event.clientY))
+  const { view, look } = useView(areaRef, stands === true, () => whole.current, event => event.target instanceof Element && event.target.matches(PULLED) && !(event.target === canvasRef.current && additionAt(event.clientX, event.clientY)))
   const zoom = useRef(1)
   /** How near she is drawn finely for. */
   const fine = useRef(1)

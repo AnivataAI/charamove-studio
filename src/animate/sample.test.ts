@@ -162,7 +162,7 @@ test('a mouth of another size opens farther in all that is said, past speaking t
   assert.equal(said.version, 1)
   assert.equal(done(said, [{ do: 'film', set: { mouthSize: 1.5 } }], 'hand').version, 23)
   assert.deepEqual([seen(undefined, 2.15).mouthScale, seen(1, 2.15), seen(1.5, 0.5).mouthScale, seen(1.5, 2.7).mouthScale], [1, seen(undefined, 2.15), 1, 1])
-  assert.ok(seen(1.5, 2.15).mouthScale > 1.4 && seen(1.5, 2.15).jaw <= 1)
+  assert.ok(seen(1.5, 2.15).mouthScale > 1.4 && seen(1.5, 2.15).jaw <= 0.85)
   // One said softly opens farther before it grows.
   assert.ok(seen(1.5, 2.45).jaw > 1.4 * seen(1, 2.45).jaw && seen(1.5, 2.45).mouthScale === 1)
   assert.ok(seen(0.5, 2.15).jaw < 0.6 * seen(1, 2.15).jaw && seen(0.5, 2.15).mouthScale === 1)

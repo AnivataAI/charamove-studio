@@ -791,7 +791,7 @@ export class Agent {
         ...(dry_run ? { dry_run: true } : {}),
         changed: changed.map(this.plainIn(after)),
         removed: touched.filter(id => !id.startsWith('film.') && !now.has(id)),
-        ...(touched.some(id => id.startsWith('film.')) ? { film: { source_name: after.name, ...(after.action ? { action: after.action } : {}), seconds: after.seconds, frame: after.frame, stand: after.stand, ...(after.others ? { cast: this.cast(after), drawn_from_back_to_front: inOrder(after).map(idOf) } : {}), mouthShift: after.mouthShift, ...(after.captions ? { captions: after.captions } : {}), ...(after.lettering ? { lettering: after.lettering, ...designOf(after) } : {}), ...(after.action ? await this.written(after) : {}) } } : {}),
+        ...(touched.some(id => id.startsWith('film.')) ? { film: { source_name: after.name, ...(after.action ? { action: after.action } : {}), seconds: after.seconds, frame: after.frame, stand: after.stand, ...(after.others ? { cast: this.cast(after), drawn_from_back_to_front: inOrder(after).map(idOf) } : {}), mouthShift: after.mouthShift, mouthSize: after.mouthSize, ...(after.captions ? { captions: after.captions } : {}), ...(after.lettering ? { lettering: after.lettering, ...designOf(after) } : {}), ...(after.action ? await this.written(after) : {}) } } : {}),
         ...(touched.includes('film.beats') ? musicOf(after) : {}),
         ...this.notesOn(after, changed),
       },

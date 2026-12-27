@@ -1,5 +1,6 @@
 import type { ModelDef } from '@livliv-dev/player/runtime'
 import assert from 'node:assert/strict'
+import { mouthOf } from '../animate/mouthShapes.ts'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { done } from '../animate/commands.ts'
@@ -72,6 +73,12 @@ test('she looks, leans and speaks as the film has it, in the player’s own rang
   // Her feet stay where they are.
   const low = poseOf({ driver: { bodyLift: -1 }, mouth: null }, { ...still, grounded: true })
   assert.ok(low.crouch < 0 && low.move.y === 0)
+})
+
+test('a mouth of another size opens farther in hers too, past a full vowel', () => {
+  const opened = (mouthScale: number) => (['i', 'o'] as const).map(mouth => poseOf({ driver: { ...mouthOf(mouth, 1), mouthScale }, mouth }, { faces: new Map(), open: 1, breath: 0, grounded: false }).params.mouthOpen)
+  const [usual, wide] = [opened(1), opened(1.5)]
+  assert.ok(wide.every((open, index) => open > usual[index] * 1.4 || open === 1))
 })
 
 test('a face that is drawn is there whole, and goes as another comes', () => {

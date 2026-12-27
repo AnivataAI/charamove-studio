@@ -57,6 +57,7 @@ export function poseOf({ driver, mouth }: Pick<Moment, 'driver' | 'mouth'>, { fa
     const full = mouthOf(mouth, 1).jaw
     const share = full > 0 ? jaw / full : 0
     opened = share < 0.02 ? 0 : SEEN + (MOUTHS[mouth].open - SEEN) * Math.min(1, share)
+    opened *= driver.mouthScale ?? 1
     wide = MOUTHS[mouth].wide
   }
   const brows = bounded(browLift - 0.6 * anger, -1, 1)

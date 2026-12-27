@@ -27,5 +27,5 @@ const FULL: Record<Mouth, Partial<Set>> = {
 /** What the mouth is set to for `shape`, opened `amount`: 1 is as wide as one speaks, and past it the mouth is larger, its shape as it was. Lips that are shut are shut whatever the amount. */
 export function mouthOf(shape: Mouth, amount: number): Set {
   const by = shape === 'closed' ? 1 : amount
-  return { ...SHUT, ...Object.fromEntries(Object.entries(FULL[shape]).map(([name, value]) => [name, Math.min(1, value * (name === 'jaw' ? by : Math.min(1, by)))])), mouthScale: Math.max(1, by) }
+  return { ...SHUT, ...Object.fromEntries(Object.entries(FULL[shape]).map(([name, value]) => [name, value * Math.min(1, by)])), mouthScale: Math.max(1, by) }
 }
