@@ -41,3 +41,12 @@ test('alone, nothing is changed', () => {
   const shots = [shot('close', 0, 3), shot('bust', 3, 3)]
   assert.deepEqual(inTurns(shots, [one(undefined, [[0, 6]])]), shots)
 })
+
+test('one who stands large is seen near enough that it is not taken for all', () => {
+  const large = one('c2', [[0, 20]], { framings: { whole: 1, bust: 1.22, close: 1.7 } })
+  const made = inTurns([shot('bust', 0, 3), shot('whole', 3, 3), shot('bust', 6, 3), shot('whole', 9, 3), shot('close', 12, 3)], [large, one(undefined, [])])
+  assert.deepEqual(made.map(({ kind }) => kind), ['close', 'whole', 'close', 'whole', 'close'])
+  // Not where the shot before is that one already, nor where there is none nearer.
+  assert.deepEqual(inTurns([shot('close', 0, 3), shot('bust', 3, 3)], [large, one(undefined, [])]).map(({ kind }) => kind), ['close', 'bust'])
+  assert.deepEqual(inTurns([shot('bust', 0, 3)], [{ ...large, framings: { whole: 1, bust: 1.22 } }, one(undefined, [])]).map(({ kind }) => kind), ['bust'])
+})
