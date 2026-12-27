@@ -110,6 +110,12 @@ The `release` workflow builds installers for macOS (Apple silicon and Intel), Wi
 
 ### Updates
 
-The app looks for a newer version at the address in `plugins.updater` of `src-tauri/tauri.conf.json` (`endpoints`) and takes only what is signed with the key whose public half is there (`pubkey`). While `endpoints` is empty, as it is now, it neither looks nor mentions updates.
+The app looks for a newer version in the latest release of this repository (`plugins.updater` in `src-tauri/tauri.conf.json`) and takes only what is signed with the key whose public half is there. The signature covers the version number too. The private half is with the maintainer; without it, installed copies cannot be updated.
 
-To turn them on, make a key pair with `npx tauri signer generate`, keep the private half out of the repository, and set `pubkey` and `endpoints`. A build with `bundle.createUpdaterArtifacts` on and the private half in `TAURI_SIGNING_PRIVATE_KEY` then also writes the update and its `.sig`. The address serves [Tauri's static JSON](https://v2.tauri.app/plugin/updater/#static-json-file). The signature also covers the version number, so sign with `tauri build`, or pass `--app-version`.
+To release a version:
+
+1. Set it in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json`, and push the tag `v<version>`.
+2. Download the draft release's files into a folder and run `node tools/updates.mjs <folder> [notes.md]`. It signs the installers and writes `latest.json`, with the notes the app shows.
+3. Upload the `.sig` files and `latest.json` to the draft, and publish it. From then on the app offers it.
+
+A build of your own that is given to others should name its own `endpoints` and `pubkey`, or an empty list of endpoints: then it neither looks nor mentions updates.
