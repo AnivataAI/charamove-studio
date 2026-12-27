@@ -57,6 +57,7 @@ import { know } from './aside.ts'
 import { Backdrops, Reel, soon } from './backdrops.ts'
 import { heldOf, HIGH, hold, keyOf, lightOf, partsOf, smoothed, timesOf, WIDE, type PictureLight } from '../scenes/litBy.ts'
 import { rolesOf } from '../scenes/parts.ts'
+import type { ReadyScene } from '../scenes/ready.ts'
 import { Scenes } from '../scenes/scenes.ts'
 import { Video } from './video.ts'
 import { calmed, cutsOthers, framingsOf, landsIn, shotsOf } from './camera.ts'
@@ -64,6 +65,8 @@ import { everyone, filmOf, idOf, lined, otherOf, placed, seenOf, showsOf, stands
 import { onStage } from './compose.ts'
 import { draftShots, shotsAmong } from './shots.ts'
 import { apart, inTurns, type Seen } from './turns.ts'
+import { behindParts, huesOf, mayStand, twoHues } from './behind.ts'
+import { songParts } from './songParts.ts'
 import { linesOf, timedOf } from './speech.ts'
 import { fitLines } from './lineWork.ts'
 import { Looker } from './agentLook.ts'
@@ -1216,7 +1219,7 @@ export class Bench {
    * unless all were taken out before. A film that is to have none keeps to it. With music whose beats are found, she
    * and the shots go by them too; with that alone, by nothing else.
    */
-  fit(ask: { whole: boolean, mouth?: boolean, captions?: boolean, shots?: boolean, settings?: Film['draft'], first?: readonly Step[], by?: By, read?: number, from?: number, to?: number, /** Of dialogue, these lines alone. */ lines?: readonly string[], /** For this one; whom the user works on when left out. */ who?: Who }): Promise<Fitted> {
+  fit(ask: { whole: boolean, mouth?: boolean, captions?: boolean, shots?: boolean, settings?: Film['draft'], first?: readonly Step[], by?: By, read?: number, from?: number, to?: number, /** Of dialogue, these lines alone. */ lines?: readonly string[], /** With a whole draft, a backdrop for each part of the song too, called so, unless there is one or they were taken out. */ behind?: (id: ReadyScene) => string, /** For this one; whom the user works on when left out. */ who?: Who }): Promise<Fitted> {
     const { store } = this.state
     if (!('who' in ask)) ask = { ...ask, who: ask.by ? undefined : this.who }
     if (!store) return Promise.reject(new Error('no film is open'))
@@ -1233,7 +1236,7 @@ export class Bench {
   private fits = 0
 
   private async fitNow(store: FilmStore, ask: Parameters<Bench['fit']>[0]): Promise<Fitted> {
-    const { whole, mouth = true, captions, shots, settings: wanted, first = [], by = HAND, read, from, to, who } = ask
+    const { whole, mouth = true, captions, shots, settings: wanted, first = [], by = HAND, read, from, to, who, behind } = ask
     const go = () => {
       if (this.state.store !== store) throw new Error('the film was closed')
       refuseCut(by.signal)
@@ -1311,6 +1314,12 @@ export class Bench {
         shown = [...all.filter(shot => !own.includes(shot)), ...shared]
       }
     }
+    const all = wholeFilm(now)
+    if (whole && behind && from === undefined && to === undefined && mayStand(all)) {
+      const take = (who === undefined ? settings : all.draft)?.take ?? 0
+      steps.push(...await behindParts(all, songParts(pulse, all.seconds), twoHues(everyone(all).map(one => this.huesOf(one))), take, behind))
+      go()
+    }
     if (drafted) steps.push({ do: 'redo', rows: ['her'], segments: pulse && her ? calmed(drafted, now, her.run, shown) : drafted, ...range })
     // Said, so that one that got none is not taken for one drafted before there were shots.
     if (whole && who === undefined && shotsOf(now).length === 0 && !now.noShots) steps.push({ do: 'film', set: { noShots: shots === false } })
@@ -1340,6 +1349,17 @@ export class Bench {
         lands: shot => landsIn(own, her.run, { ...shot, who: one } as Segment),
       }]
     })
+  }
+
+  /** The colours `who` is mostly in, as they stand there. */
+  private huesOf(who: Who): ReturnType<typeof huesOf> {
+    const canvas = this.member(who)?.run.canvas
+    if (!canvas?.width) return []
+    const size = { width: Math.max(1, Math.round(120 * canvas.width / canvas.height)), height: 120 }
+    const context = Object.assign(document.createElement('canvas'), size).getContext('2d', { willReadFrequently: true })
+    if (!context) return []
+    context.drawImage(canvas, 0, 0, size.width, size.height)
+    return huesOf(context.getImageData(0, 0, size.width, size.height).data)
   }
 
   /** The part of the frame she takes up, about, with some room to move; all of it while she is not there. */

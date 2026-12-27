@@ -1,6 +1,7 @@
 // The first draft of the shots, and putting them among those there are. Another shot comes where a phrase
 // begins, on the bar where there is music, and stays for some time; louder is nearer; while a hand is up it is
-// seen. Two that are nearly as near pass into each other: cut from one to the other it would look like a mistake. Each
+// seen. Of a song it goes by the parts: each begins with another shot, a chorus with all of them, and there they change
+// sooner than in a quiet part. Two that are nearly as near pass into each other: cut from one to the other it would look like a mistake. Each
 // moves in its own way, no two in turn alike: quiet ones slowly, around her or up to her face, loud ones with the beat.
 
 import type { Asked, Step } from './commands.ts'
@@ -12,13 +13,20 @@ import { shotsOf } from './camera.ts'
 import { wholeFilm } from './cast.ts'
 import { done } from './commands.ts'
 import { endOf, FRAMINGS, idsOf, SHORTEST } from './document.ts'
-import { levelAt, nearest } from './pulse.ts'
+import { nearest } from './pulse.ts'
 import { roomFor } from './room.ts'
+import { partAt, songParts } from './songParts.ts'
 import { chances } from './sample.ts'
 
 /** A shot lasts so long (s) at least, before another may come: from, to; so much of it where it is loud; and there is so much left for the last. */
 const LASTS = [2.2, 3.7] as const
 const LOUD = 0.65
+/** With music shots stay so many times as long in its quiet parts, its usual and its loud ones. */
+const PACE = [1.5, 1, 0.6] as const
+/** How much what is seen goes by the part of the song, and not by the voice. */
+const BY_PART = 0.7
+/** A part's first shot takes the place of one that begins so near (s) to it. */
+const BESIDE = 1.6
 const LAST = 1.9
 /** With music, another comes with a bar after so long (s) at most, though no phrase begins there. */
 const STAYS = 3.8
@@ -51,10 +59,14 @@ export function draftShots(phrases: readonly Phrase[], { seconds, seed, lively, 
   const between = (least: number, most: number) => least + (most - least) * chance()
   const louds = phrases.map(({ loud }) => loud)
   const [quietest, loudest] = [Math.min(...louds), Math.max(...louds)]
+  const parts = songParts(pulse, seconds)
+  /** A part that is louder than the last one: a chorus, mostly. */
+  const opens = (at: number) => parts.some(({ start, loud }, index) => index > 0 && loud === 2 && parts[index - 1].loud < 2 && Math.abs(start - at) < 0.01)
+  const paceAt = (at: number) => (pulse ? PACE[partAt(parts, at).loud as 0 | 1 | 2] : 1)
   const strongIn = (from: number, to: number) => {
     const said = phrases.filter(({ start, end }) => start < to && end > from)
     const voice = said.length === 0 || loudest - quietest < 2 ? 0.5 : (Math.max(...said.map(({ loud }) => loud)) - quietest) / (loudest - quietest)
-    return pulse ? (voice + levelAt(pulse, from) / 2) / 2 : voice
+    return pulse ? (1 - BY_PART) * voice + BY_PART * partAt(parts, from).loud / 2 : voice
   }
   const starts = [0]
   let lasts = between(...LASTS)
@@ -63,11 +75,11 @@ export function draftShots(phrases: readonly Phrase[], { seconds, seed, lively, 
   const pace = 0.7 + 0.3 * lively
   const begin = (at: number) => {
     starts.push(at)
-    lasts = between(...LASTS) * (strongIn(at, at + LAST) > 0.6 ? LOUD : 1)
+    lasts = between(...LASTS) * (pulse ? paceAt(at) : strongIn(at, at + LAST) > 0.6 ? LOUD : 1)
   }
   /** Where nothing is said for long the music goes on, and so do the shots, up to `until`. */
   const fill = (until: number) => {
-    for (const bar of bars) if (bar - starts.at(-1)! > Math.max(STAYS, lasts) / pace && until - bar > LAST && seconds - bar > LAST) begin(bar)
+    for (const bar of bars) if (bar - starts.at(-1)! > Math.max(STAYS * paceAt(starts.at(-1)!), lasts) / pace && until - bar > LAST && seconds - bar > LAST) begin(bar)
   }
   for (const { start } of phrases) {
     const at = nearest(bars, start, reach) ?? Math.max(0, start - BEFORE)
@@ -76,6 +88,12 @@ export function draftShots(phrases: readonly Phrase[], { seconds, seed, lively, 
     begin(at)
   }
   fill(seconds)
+  for (const { start: at } of parts.slice(1)) {
+    if (seconds - at < LAST || at < LAST) continue
+    for (let index = starts.length - 1; index > 0; index -= 1) if (Math.abs(starts[index] - at) < BESIDE) starts.splice(index, 1)
+    starts.push(at)
+    starts.sort((a, b) => a - b)
+  }
   const middles = near.filter(kind => kind === 'waist' || kind === 'bust')
   const shots: (Asked & { up: boolean })[] = []
   const endAt = (index: number) => starts[index + 1] ?? seconds
@@ -85,13 +103,13 @@ export function draftShots(phrases: readonly Phrase[], { seconds, seed, lively, 
     const end = endAt(index)
     const hand = handIn(index)
     const last = shots.at(-1)
-    const wanted: Framing[] = hand ? [withHand]
+    const wanted: Framing[] = hand ? [withHand] : opens(start) ? ['whole', ...middles]
       : index === 0 || (index === starts.length - 1 && starts.length > 2) ? ['whole', ...middles]
         : strongIn(start, end) > 0.7 ? ['close', ...middles.toReversed(), 'whole']
           : chance() < 0.75 ? [...(chance() < 0.5 ? middles : middles.toReversed()), 'close', 'whole'] : ['whole', 'close', ...middles]
     // One it was only just comes last, and the whole the least: it is the same picture each time.
     const lately = shots.at(-2)?.kind
-    const others = wanted.filter(kind => near.includes(kind) && kind !== last?.kind).sort((a, b) => Number(a === lately) - Number(b === lately))
+    const others = wanted.filter(kind => near.includes(kind) && kind !== last?.kind).sort((a, b) => (opens(start) ? 0 : Number(a === lately) - Number(b === lately)))
     // Where a hand comes next it is known what that is to be.
     const kind = others.find(kind => hand || !handIn(index + 1) || kind !== withHand) ?? others[0]
     if (!kind) {
