@@ -27,20 +27,32 @@ export function levelsOf(sound: Heard): Promise<Levels> {
   return had
 }
 
-/** `re` and `im`, SIZE each, turned into their spectrum where they are. */
+/**
+ * `re` and `im`, SIZE each, turned into their spectrum where they are. Gone through hundreds of millions of times for a
+ * song: its innermost loop makes no array for a few values at once, which WebKit takes many times as long for.
+ */
 function transform(re: Float32Array, im: Float32Array, turns: readonly Float32Array[]): void {
   for (let index = 1, other = 0; index < SIZE; index += 1) {
     let bit = SIZE >> 1
     for (; other & bit; bit >>= 1) other ^= bit
     other ^= bit
-    if (index < other) [re[index], re[other], im[index], im[other]] = [re[other], re[index], im[other], im[index]]
+    if (index >= other) continue
+    const x = re[index]
+    const y = im[index]
+    re[index] = re[other]
+    im[index] = im[other]
+    re[other] = x
+    im[other] = y
   }
   const [cos, sin] = turns
   for (let long = 2; long <= SIZE; long <<= 1) {
     const [half, step] = [long >> 1, SIZE / long]
     for (let from = 0; from < SIZE; from += long) {
       for (let at = 0; at < half; at += 1) {
-        const [a, b, c, s] = [from + at, from + at + half, cos[at * step], sin[at * step]]
+        const a = from + at
+        const b = a + half
+        const c = cos[at * step]
+        const s = sin[at * step]
         const x = re[b] * c - im[b] * s
         const y = re[b] * s + im[b] * c
         re[b] = re[a] - x
@@ -68,7 +80,7 @@ async function measured(sound: Heard): Promise<Levels> {
     let sum = 0
     for (let at = 0; at < SIZE; at += 1) {
       let value = 0
-      for (const samples of channels) value += samples[from + at] ?? 0
+      for (let channel = 0; channel < channels.length; channel += 1) value += channels[channel][from + at] ?? 0
       value = value / channels.length * window[at]
       re[at] = value
       sum += value * value
