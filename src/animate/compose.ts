@@ -49,7 +49,7 @@ export function castFor<T extends Shown>(film: Film, run: T, time: number, heigh
 type Stills = Pick<Backdrops, 'still' | 'says'> & Partial<Pick<Backdrops, 'mask'>>
 
 /** How much of `segment` there is at `time`, while it comes or goes. */
-function shareOf(segment: Segment, time: number): number {
+export function shareOf(segment: Segment, time: number): number {
   const [into, out] = [segment.fadeIn ?? MEETING, segment.fadeOut ?? 0]
   return Math.max(0, Math.min(1, into > 0 ? (time - segment.start) / into : 1, out > 0 ? (endOf(segment) - time) / out : 1))
 }
@@ -146,7 +146,7 @@ function under(context: Context, film: Film, time: number, run: Shown | null, ba
     // Lettering has a ground of its own where no backdrop covers it. Beside or before her it goes in parts, her between.
     // Neither it nor captions where a scene shows the words itself.
     const lettering = backdrops?.says(film, time) ? undefined : film.lettering
-    const letters = (pass: Pass, share?: number) => lettering && drawLettering(context, film, time, pass, share)
+    const letters = (pass: Pass, share?: number) => lettering && drawLettering(context, film, time, pass, share, at)
     const covered = Math.max(0, ...behind.map(segment => (backdrops?.still(segment) && !segment.blend && !segment.mask ? (side ? 1 : shareOf(segment, at)) * (segment.opacity ?? 1) : 0)))
     if (behind.length === 0 && lettering?.place === 'behind') letters('all')
     else if (covered < 1) letters('ground')

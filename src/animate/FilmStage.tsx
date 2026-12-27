@@ -15,7 +15,8 @@ import { filmOf, visitBy } from './cast'
 import { endOf } from './document'
 import { castFor, compose, onStage } from './compose'
 import { words } from './copy'
-import { letteringFor } from './lettering'
+import { letteringFor, spansAt } from './lettering'
+import { wantsTones } from './tones'
 import { loops } from './loop'
 import { ofFilm } from '../remarks'
 import { RemarksOverlay } from '../RemarkStage'
@@ -159,6 +160,15 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
     return () => cancelAnimationFrame(frame)
   }, [bench, shown, size, state.her, state.others, film.frame, onError])
   useEffect(() => { letteringFor(film).then(() => { renew() }, onError) }, [film.lettering !== undefined, onError])
+  // Its colours go by what is behind it. Not looked at while that is dragged.
+  useEffect(() => {
+    if (!wantsTones(film)) return
+    const over = new AbortController()
+    // What is seen now first.
+    const toned = (spans?: ReturnType<typeof spansAt>) => bench.toned(film, { signal: over.signal, spans, onLearnt: renew })
+    const later = setTimeout(() => { toned(spansAt(film, [bench.time])).then(() => toned()).catch(onError) }, 250)
+    return () => { clearTimeout(later); over.abort() }
+  }, [bench, film.lettering, film.segments, film.scenes, film.media, film.frame, film.seconds, film.seed, onError])
   // A light that falls on her may come later.
   useEffect(() => {
     const all = [[undefined, state.her] as const, ...state.others]

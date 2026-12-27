@@ -19,7 +19,8 @@ export function worksOn(film: Pick<Film, 'scenes'>, segment: Segment): readonly 
 }
 
 export type Side = 'before' | 'after'
-const joins = (film: Pick<Film, 'scenes'>, segment: Segment) => worksOn(film, segment).some(use => use === 'before' || use === 'after')
+/** Whether it shows what is before and after a cut: that is seen for as long as it is there. */
+export const joins = (film: Pick<Film, 'scenes'>, segment: Segment) => worksOn(film, segment).some(use => use === 'before' || use === 'after')
 const [ANEW, ABOUT, JOINS, LOOKS] = [0, 1, 2, 3]
 /** What puts the picture together anew from what stands behind them and them, what is about them, what goes over a cut, and the others. */
 function rankOf(film: Pick<Film, 'scenes'>, segment: Segment): number {

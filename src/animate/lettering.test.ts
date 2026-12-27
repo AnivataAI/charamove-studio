@@ -12,6 +12,8 @@ import { Bench } from './bench.ts'
 import { letteringOver } from './checking.ts'
 import { BOARDS, CLEAR, cutsOf, DOWNWARDS, drawLettering, letteringFor, linesFor, planOf, roomBeside, stylesThere, styleOf } from './lettering.ts'
 import { LAYOUT_NAMES, STYLE_NAMES } from './letteringNames.ts'
+import { middleOf, stretchesOf, tonesFor, tonesOf, wantsTones } from './tones.ts'
+import type { Backdrops } from './backdrops.ts'
 
 const caption = (id: string, start: number, duration: number, text: string, more: Partial<Segment> = {}): Segment => ({ id, row: 'caption', kind: 'line', start, duration, amount: 1, source: 'hand', text, ...more })
 const film = (more: Partial<Film> = {}): Film => ({ ...newFilm('f', 'f'), seconds: 12, segments: [caption('a', 2, 2, '夜明けの\n色を覚えてる'), caption('b', 4.5, 2, '透明なまま', { under: 'clear', strong: true }), caption('c', 9, 1, 'stay')], ...more })
@@ -271,4 +273,234 @@ test('where a scene shows the words itself, neither the lettering nor the captio
     return written.length > 0
   }
   assert.deepEqual([told(false, film.lettering), told(true, film.lettering), told(false, undefined), told(true, undefined)], [true, false, true, false])
+}))
+
+const picture = (id: string, start: number, duration: number, more: Partial<Segment> = {}): Segment => ({ id, row: 'backdrop', kind: 'picture', start, duration, amount: 1, source: 'hand', media: id, ...more })
+const video = (id: string, start: number, duration: number, more: Partial<Segment> = {}): Segment => picture(id, start, duration, { kind: 'video', ...more })
+const shown = (grounds: Segment[], lettering: Partial<Film['lettering'] & object> = {}): Film => {
+  const plain = lettered(lettering)
+  return { ...plain, media: Object.fromEntries(grounds.map(({ media, kind }) => [media!, { hash: media!, ext: 'png', name: media!, kind, bytes: 1 }])) as Film['media'], segments: [...plain.segments, ...grounds] }
+}
+type Light = number | ((time: number) => number)
+/** Looks at `film` where what is on it is as light as `lights` says, 0 to 255, by its media; one that is not named is not there. Gives the times it was looked at. */
+async function looked(film: Film, lights: Record<string, Light>, how?: Parameters<typeof tonesFor>[2], onReady = (_: Film): void | Promise<void> => {}): Promise<number[]> {
+  const [times, had] = [[] as number[], globalThis.OffscreenCanvas]
+  let [light, now] = [0, 0]
+  const context = new Proxy({} as Record<string, unknown>, { get: (own, name) => own[name as string] ?? (name === 'canvas' ? { width: 4, height: 2 } : name === 'getImageData' ? () => ({ data: new Uint8ClampedArray(32).fill(light) }) : () => {}) })
+  globalThis.OffscreenCanvas = class { getContext() { return context } } as never
+  const drawn = (media: string) => { const own = lights[media]; light = typeof own === 'function' ? own(now) : own }
+  const backdrops = { ready: async (film: Film, time: number) => { times.push(Math.round(time * 1000) / 1000); now = time; await onReady(film) }, still: ({ media }: Segment) => (media! in lights ? { width: 4, height: 2, draw: () => { drawn(media!) } } : null), says: () => false, ask: () => true, mask: () => null }
+  try { await tonesFor(film, backdrops as unknown as Backdrops, how) } finally { globalThis.OffscreenCanvas = had }
+  return times
+}
+const contrast = async () => (await import('../../vendor/jizura/engine.js') as unknown as { default: { contrast: (one: string, other: string) => number } }).default.contrast
+const grey = (light: number) => `#${light.toString(16).padStart(2, '0').repeat(3)}`
+/** The colours of a cut at a time. */
+const coloursAt = (film: Film, index: number, time?: number) => { const { cuts, style: { schemes } } = planOf(film, time)!; return schemes[cuts[index].scheme % schemes.length] }
+
+test('a stretch goes from one change of what is under the words to the next, where a backdrop covers the ground', () => {
+  const at = (grounds: Segment[], lettering = {}) => stretchesOf(shown(grounds, lettering)).map(({ from, to, looks }) => [from, to, looks])
+  assert.deepEqual(at([picture('a', 0, 6), picture('b', 6, 20)]), [[0, 6, 1], [6, 12, 1]])
+  assert.deepEqual(at([picture('a', 0, 10), picture('b', 4, 2, { layer: 1 })]), [[0, 4, 1], [4, 6, 1], [6, 10, 1]])
+  assert.deepEqual(at([picture('a', 2, 4, { blend: 'screen' }), picture('c', 8, 2, { mask: 'figures' })]), [])
+  // What may change is looked at again and again.
+  assert.deepEqual(at([video('a', 0, 4), picture('b', 4, 2, { fadeOut: 1 })]), [[0, 4, 8], [4, 6, 4]])
+  // What is before her is under the words too, but where they are behind her.
+  assert.deepEqual(at([picture('a', 0, 6), picture('b', 2, 1, { row: 'front' })]), [[0, 2, 1], [2, 3, 1], [3, 6, 1]])
+  assert.deepEqual(at([picture('a', 0, 6), picture('b', 2, 1, { row: 'front' })], { place: 'behind' }), [[0, 6, 1]])
+  assert.deepEqual(at([]), [])
+  // Sums that are a hair off leave nothing between them.
+  assert.ok(0.1 + 1.1 !== 1.2)
+  assert.deepEqual(at([picture('a', 0.1, 1.1), picture('b', 1.2, 2)]), [[0.1, 1.2, 1], [1.2, 3.2, 1]])
+})
+
+test('the tone is that of the middle: a small sun does not make a night light', () => {
+  const night = new Uint8ClampedArray(400).fill(20)
+  night.fill(255, 0, 120)
+  assert.equal(middleOf(night), '#141414')
+})
+
+test('what is behind the words is looked at once, at the same moments whatever is looked at', async () => {
+  const film = shown([video('dark1', 0, 2), picture('gone', 10, 2)])
+  assert.ok(wantsTones(film))
+  assert.deepEqual(await looked(film, { dark1: time => (time < 1 ? 10 : 200) }), [0.25, 0.75, 1.25, 0.813, 0.875, 0.938, 1, 1.75, 11])
+  const tones = [[0, 0.5, '#0a0a0a'], [0.5, 1, '#0a0a0a'], [1, 1.5, '#c8c8c8'], [1.5, 2, '#c8c8c8']]
+  const told = (film: Film) => tonesOf(film).map(({ from, to, colour }) => [from, to, colour])
+  assert.deepEqual(told(film), tones)
+  // What could not be seen is not tried with each change, but for a file.
+  assert.ok(!wantsTones(film))
+  assert.deepEqual([await looked(film, {}), await looked(film, {}, { again: true })], [[], [11]])
+  assert.deepEqual(told(structuredClone(film)), tones)
+  // Of its length, its size, its picture and its hearing another: looked at anew.
+  const changed = (more: Partial<Film>) => wantsTones({ ...film, ...more })
+  assert.ok(changed({ seconds: 1.5 }) && changed({ frame: { ...film.frame, width: 500 } }) && changed({ media: { ...film.media, dark1: { ...film.media.dark1, hash: 'other' } } }))
+  assert.ok(changed({ segments: film.segments.map(segment => (segment.id === 'dark1' ? { ...segment, into: 3 } : segment)) }))
+  // Moved or set otherwise, it has those it had until then.
+  const moved = shown([video('dark1', 1, 2, { opacity: 0.9 })])
+  assert.deepEqual([told(moved).map(([, , colour]) => colour), wantsTones(moved)], [tones.map(([, , colour]) => colour), true])
+  // Nothing goes by it: not looked at.
+  assert.ok(!wantsTones({ ...moved, lettering: undefined }) && !wantsTones({ ...moved, lettering: { ...moved.lettering!, colours: { ground: '#ffffff', text: '#111111', accent: '#ff0000' } } }))
+})
+
+test('where it is suddenly dark the tone changes then, not at the next moment that is looked at', async () => {
+  const film = shown([video('sudden', 0, 4), video('strobe', 4, 4)])
+  const times = await looked(film, { sudden: time => (time < 2.2 ? 240 : 10), strobe: time => (Math.floor(time / 0.5) % 2 ? 240 : 10) })
+  const [before, after] = [tonesOf(film).findLast(({ to, colour }) => to < 4 && colour === '#f0f0f0')!, tonesOf(film).find(({ colour }) => colour === '#0a0a0a')!]
+  assert.ok(before.to === after.from && after.from >= 2.2 && after.from < 2.27, String(after.from))
+  // Where it flashes it is not looked at closer each time.
+  assert.ok(times.length < 2 * 8 + 3 * 8, String(times.length))
+})
+
+test('a long one is looked at bit by bit: what is known stays, only what is asked for is looked at, and what is sudden between two bits is seen', async () => {
+  const film = shown([video('long', 0, 300)], {})
+  film.seconds = 300
+  const lights = { long: (time: number) => (time < 11.9 ? 240 : 10) }
+  const edges = stretchesOf(film)
+  assert.deepEqual([edges.length, edges[0].from, edges.at(-1)!.to, edges.every(({ from }, index) => index === 0 || from === edges[index - 1].to)], [50, 0, 300, true])
+  const times = await looked(film, lights, { spans: [[10, 13]] })
+  assert.ok(times.length < 40 && Math.min(...times) >= 6 && Math.max(...times) <= 18, `${times.length}`)
+  const sudden = tonesOf(film).find(({ colour }) => colour === '#0a0a0a')!.from
+  assert.ok(sudden >= 11.9 && sudden < 11.97, String(sudden))
+  const stopping = new AbortController()
+  let many = 0
+  await looked(film, lights, { signal: stopping.signal }, () => { if (++many === 100) stopping.abort() })
+  const rest = await looked(film, lights)
+  assert.ok(rest.length < 48 * 14 - 80 && Math.min(...rest) > 36, `${rest.length} ${Math.min(...rest)}`)
+  assert.ok(!wantsTones(film))
+})
+
+test('before a cut what comes after it is seen in a transition: another there is looked at anew', async () => {
+  const code = 'export const uses = ["before", "after"]\nexport function draw() {}'
+  const at = (after: string) => {
+    const film = shown([picture('one', 0, 5), picture(after, 5, 5)])
+    return { ...film, scenes: { over: { name: 'over', code } } as unknown as Film['scenes'], segments: [...film.segments, picture('cross', 4, 2, { row: 'front', kind: 'code', scene: 'over', media: undefined })] }
+  }
+  const [had, now] = [stretchesOf(at('two')), stretchesOf(at('three'))]
+  assert.deepEqual(had.map(({ key }, index) => key === now[index].key), [true, false, false, false])
+})
+
+test('only what is asked for is looked at; stopped, half of a stretch is not taken, and the words themselves are not looked at', async () => {
+  const film = shown([video('v1', 0, 4), video('v2', 4, 4)])
+  assert.deepEqual(await looked(film, { v1: 10, v2: 10 }, { spans: [[4.5, 5]] }).then(times => [times[0], times.length]), [4.25, 8])
+  assert.deepEqual(tonesOf(film)[0].from, 4)
+  const stopping = new AbortController()
+  let many = 0
+  const never = new Promise<void>(() => {})
+  await looked(film, { v1: 10, v2: 10 }, { signal: stopping.signal }, (seen) => {
+    assert.ok(!seen.lettering && seen.segments.every(({ row }) => row !== 'caption'))
+    if (++many < 3) return
+    // One that never comes does not keep it.
+    stopping.abort()
+    return never
+  })
+  assert.deepEqual([many, tonesOf(film)[0].from], [3, 4])
+})
+
+test('words that are not read on what is behind them have the colours of their style that are; all else stays', () => onPage(async (page) => {
+  const read = await contrast()
+  let [turned, stayed] = [0, 0]
+  // On what is dark it takes more: a deep red on near black has 3.
+  for (const [name, light, least] of [['night', 12, 4], ['day', 240, 3], ['fog', 150, 3]] as const) {
+    for (const { key: style } of stylesThere()) for (const take of [1, 2]) {
+      const plain = lettered({ style, take })
+      const film = shown([picture(name, 0, 12)], { style, take })
+      if (wantsTones(film)) await looked(film, { [name]: light })
+      const [before, after] = [planOf(plain)!, planOf(film)!]
+      assert.equal(after.cuts.length, before.cuts.length)
+      after.cuts.forEach((cut, index) => {
+        const [was, is] = [coloursAt(plain, index), coloursAt(film, index)]
+        assert.ok(read(is.fg, grey(light)) >= least, `${style} on ${name}: ${is.fg}`)
+        const same = read(was.fg, grey(light)) >= least
+        for (const each of ['accent', 'accent2'] as const) assert.ok(read(is[each], grey(light)) >= 1.9, `${style} on ${name}: ${is[each]}`)
+        // What is read as it is stays as it is.
+        if (same) for (const [each, colour] of Object.entries(was)) if (typeof colour === 'string' && (/^(bg|fg|ink|dim)$/.test(each) || read(colour, grey(light)) >= 0.8 * least)) assert.equal(is[each as 'fg'], colour, `${style} on ${name}: ${each}`)
+        same ? stayed++ : turned++
+        // The rest of the design is the same.
+        const { scheme: _, companion: one, ...rest } = cut
+        const { scheme: __, companion: other, ...had } = before.cuts[index]
+        assert.deepEqual(rest, had)
+        if (one) assert.deepEqual({ ...one, scheme: 0 }, { ...other, scheme: 0 })
+        if (one) assert.equal(one.scheme, cut.scheme)
+      })
+      for (const time of [2.5, 5, 9.5]) drawLettering(page, film, time, 'front')
+      // Those chosen by hand stay, known or not.
+      const chosen = { ground: '#ffffff', text: '#101010', accent: '#ff0000' }
+      assert.equal(coloursAt({ ...film, lettering: { ...film.lettering!, colours: chosen } }, 0).fg, '#101010')
+    }
+  }
+  assert.ok(turned > 50 && stayed > 50, `${turned} ${stayed}`)
+}))
+
+test('where what is behind it changes, a cut is read before and after, and has other colours once at the most', () => onPage(async () => {
+  const read = await contrast()
+  const ways: Record<string, (time: number) => number> = {
+    dims: time => (time < 5 ? 245 : 10),
+    lights: time => (time < 3 ? 10 : 245),
+    slowly: time => Math.round(245 - time * 19),
+    flashes: time => (Math.floor(time / 0.5) % 2 ? 245 : 10),
+    toAndFro: time => (Math.floor(time / 2) % 2 ? 245 : 10),
+  }
+  for (const [name, light] of Object.entries(ways)) {
+    for (const { key: style } of stylesThere()) {
+      const film = shown([video(name, 0, 12)], { style, take: 1 })
+      if (wantsTones(film)) await looked(film, { [name]: light })
+      planOf(film)!.cuts.forEach(({ start, end }, index) => {
+        const seen: string[] = []
+        for (const tone of tonesOf(film)) {
+          const [from, to] = [Math.max(start, tone.from), Math.min(end, tone.to)]
+          if (to - from < 0.01) continue
+          const { fg } = coloursAt(film, index, (from + to) / 2)
+          if (seen.at(-1) !== fg) seen.push(fg)
+          // Half dark is read worse by all that is read on both.
+          assert.ok(read(fg, tone.colour) >= (name === 'slowly' ? 2 : 3), `${style} ${name} ${from}: ${fg} on ${tone.colour}`)
+        }
+        assert.ok(seen.length <= 2, `${style} ${name}: ${seen}`)
+      })
+    }
+  }
+}))
+
+test('its own ground stays its own, and is read on where a backdrop is gone', () => onPage(async () => {
+  const read = await contrast()
+  for (const { key: style } of stylesThere()) {
+    const film = shown([picture('begins', 0, 5)], { style, take: 1 })
+    if (wantsTones(film)) await looked(film, { begins: 10 })
+    const plain = lettered({ style, take: 1 })
+    planOf(film)!.cuts.forEach(({ start, end }, index) => {
+      const { bg } = coloursAt(plain, index)
+      if (start < 4.9) assert.ok(read(coloursAt(film, index, start + 0.01).fg, '#0a0a0a') >= 3, style)
+      if (end > 5.1) assert.ok(read(coloursAt(film, index, end - 0.01).fg, bg) >= Math.min(3, read(coloursAt(plain, index).fg, bg)), `${style} on its own`)
+    })
+  }
+}))
+
+test('what is drawn has the colours of its time', () => onPage(async (page) => {
+  const plain = lettered({ style: 'mono', take: 1 })
+  const { start, end } = planOf(plain)!.cuts.reduce((most, cut) => (cut.end - cut.start > most.end - most.start ? cut : most))
+  const middle = Math.round(5 * (start + end)) / 10
+  const film = shown([picture('first', 0, middle), picture('second', middle, 12 - middle)], { style: 'mono', take: 1 })
+  await looked(film, { first: 10, second: 245 })
+  // One of which the words have the same other colours before and after what is behind them is gone.
+  const still = lettered({ style: 'crimson', take: 2, place: 'behind' })
+  const gone = shown([picture('mist', 0, 5.2)], still.lettering)
+  let learnt = 0
+  await looked(gone, { mist: 150 }, { onLearnt: () => { learnt += 1 } })
+  assert.equal(learnt, 1)
+  const plans: unknown[] = []
+  const J = (await import('../../vendor/jizura/engine.js') as unknown as { default: { Renderer: { prototype: { frame: (...all: unknown[]) => void } } } }).default
+  const { frame } = J.Renderer.prototype
+  J.Renderer.prototype.frame = function (...all) { plans.push(all[1]); frame.apply(this, all) }
+  try {
+    for (const [time, pass, at] of [[middle - 0.1, 'front'], [middle, 'front'], [middle, 'back', middle - 0.1], [middle, 'ground']] as const) drawLettering(page, film, time, pass, 1, at)
+    // Where nothing covers it any more its own ground is as it was made, under words that have other colours for what was there.
+    drawLettering(page, gone, 5.5, 'all')
+    // Far from it all is drawn at once, as if it had never been there.
+    drawLettering(page, gone, 10, 'all')
+  } finally { J.Renderer.prototype.frame = frame }
+  const [ground, words, far, ...none] = plans.splice(4)
+  assert.equal(none.length, 0)
+  assert.deepEqual([ground, words, far], [planOf(still), planOf(gone, 5.5), planOf(still)])
+  assert.notDeepEqual(ground, words)
+  assert.deepEqual(plans, [planOf(film, middle - 0.1), planOf(film, middle), planOf(film, middle - 0.1), planOf(plain)])
+  assert.notDeepEqual(plans[0], plans[1])
 }))
