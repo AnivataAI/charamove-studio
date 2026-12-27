@@ -418,6 +418,50 @@ export const light = f => ({ colour: f.params.tint, strength: f.params.much / 4 
       ready.close()
     }
   },
+  async places() {
+    // A square where a point is, and all of an area in another colour.
+    const code = `export const params = { spot: { type: 'point', value: { x: 0.5, y: 0.5 } }, pane: { type: 'area', value: { x: 0, y: 0, width: 0.25, height: 0.5 } } }
+export const draw = ({ ctx, params: { spot, pane } }) => {
+  ctx.fillStyle = '#00ff00'
+  ctx.fillRect(pane.x, pane.y, pane.width, pane.height)
+  ctx.fillStyle = spot.seen ? '#ff0000' : '#0000ff'
+  ctx.fillRect(spot.x - 30 * spot.scale, spot.y - 30 * spot.scale, 60 * spot.scale, 60 * spot.scale)
+}
+export const camera = ({ params: { spot } }) => ({ x: spot.x / 1920 / 10 })`
+    const drawn = async (room: Room, time: number, more: object = {}) => {
+      const { picture } = await room.draw({ ...moment(time), ...more }, 5000)
+      const context = new OffscreenCanvas(320, 180).getContext('2d', { willReadFrequently: true })!
+      context.drawImage(picture, 0, 0)
+      picture.close()
+      const { data } = context.getImageData(0, 0, 320, 180)
+      const boxOf = (channel: number) => { let [left, top, right, low] = [320, 180, 0, 0]; for (let at = 0; at < 320 * 180; at += 1) if (data[at * 4 + channel] > 127) { const [x, y] = [at % 320, Math.floor(at / 320)]; [left, top, right, low] = [Math.min(left, x), Math.min(top, y), Math.max(right, x + 1), Math.max(low, y + 1)] } return [left, top, right, low].join() }
+      return { red: boxOf(0), green: boxOf(1), blue: boxOf(2) }
+    }
+    const room = await opened(code, { values: { spot: { x: 0.25, y: 0.5 } } })
+    const still = await drawn(room, 1)
+    await check('a place is where it was put', still.red === '75,85,85,95' && still.green === '0,0,80,90', still)
+    // Twice as near, about the picture's middle: what was a quarter from its left is at its edge.
+    const near = await drawn(room, 1, { shot: { x: -960, y: -540, cos: 1, sin: 0, by: 2 } })
+    await check('before the camera it goes with what is filmed', near.red === '0,80,10,100', near)
+    await check('and so back again', JSON.stringify(await drawn(room, 1)) === JSON.stringify(still))
+    const way = await room.way(1)
+    await check('the camera is told where it is in the picture', Math.abs(way.told[0] - 0.025) < 1e-4, way.told[0])
+    await room.tune({ ...placed, values: { spot: [{ at: 0, value: { x: 0, y: -1, with: 'c1' }, ease: 'even' }, { at: 2, value: { x: 0.75, y: 0.5 } }] } })
+    const faces = { c1: { x: 480 - 90, y: 540 + 90, width: 180, height: 180 } }
+    // At first over the face, then on its way to a place of the picture.
+    const [there, going] = [await drawn(room, 0, { faces }), await drawn(room, 1, { faces })]
+    await check('it goes with a face, and from there to a place', there.red === '75,85,85,95' && going.red === '155,85,165,95', { there, going })
+    const late = await drawn(room, 1)
+    await check('on its way from one who is not there it is where it goes to', late.red === '235,85,245,95', late)
+    await room.tune({ ...placed, values: { spot: { x: 0, y: -1, with: 'c1' } } })
+    const gone = await drawn(room, 1)
+    await check('where they are not there it says so, and is where the code has it', gone.red.startsWith('320') && gone.blue === '155,85,165,95', gone)
+    room.close()
+    for (const [what, say] of [["{ value: { x: 1, y: 1 } }", /type: 'point' or type: 'area'/], ["{ type: 'area', value: { x: 1, y: 1 } }", /an area needs value/]] as const) {
+      const wrong = await wrongOf(`export const params = { spot: ${what} }; export const draw = () => {}`)
+      await check(`a wrong place is said: ${what}`, wrong !== null && say.test(wrong.message), wrong)
+    }
+  },
   async reach() {
     const frame = new Room()
     // The room's own program put aside for one that only tries.

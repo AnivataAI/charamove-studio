@@ -3,12 +3,13 @@
 import type { Film, Segment } from '../animate/document.ts'
 import type { Shown } from '../animate/compose.ts'
 import type { Faces, Place, PlaceOn, Shot } from './places.js'
-import type { SceneValues } from './params.ts'
+import type { SceneParam, SceneValues } from './params.ts'
 import type { Box } from './room.ts'
 import { viewAt } from '../animate/camera.ts'
 import { onPicture, onScreen, turned, type View } from '../animate/lens.ts'
 import { figuresAt } from './figures.ts'
-import { isKeyed } from './keys.js'
+import { keysOf } from './keyed.ts'
+import { isKeyed, keyedAt } from './keys.js'
 import { isPlace, placeOn } from './places.js'
 
 /** What stands behind is seen by. */
@@ -28,12 +29,13 @@ export function withIn(values: SceneValues = {}): ReadonlySet<string> {
   return new Set(all.flatMap(value => (isPlace(value) && value.with !== undefined ? [value.with] : [])))
 }
 
+export type PlaceParam = SceneParam & { kind: 'point' | 'area' }
 export interface Ground { front: boolean, frame: Film['frame'], view: View, shot: Shot | null, faces: Faces }
-/** What the places of the scene on `segment` go by at `time`; `run`: posed as they are then. */
-export function groundAt(film: Film, segment: Segment, time: number, run: Shown | null): Ground {
+/** What the places of the scene on `segment` go by at `time`; `run`: posed as they are then, or `faceless`. */
+export function groundAt(film: Film, segment: Pick<Segment, 'row'>, time: number, run: Shown | null, faceless = false): Ground {
   const view = viewAt(film, time, run)
   const front = segment.row !== 'backdrop'
-  const faces = run ? Object.fromEntries(figuresAt(film, run, time, view, front).map(({ id, face }) => [id, face])) : {}
+  const faces = run && !faceless ? Object.fromEntries(figuresAt(film, run, time, view, front).map(({ id, face }) => [id, face])) : {}
   return { front, frame: film.frame, view: front ? view : behindIn(view), shot: front ? shotOf(view, film.frame) : null, faces }
 }
 
@@ -64,4 +66,22 @@ export function placeFor(on: Omit<PlaceOn, 'scale'>, { front, frame, view, faces
     x: fine((at.x - from.x) / wide - size.width / 2), y: fine((at.y - from.y) / high - size.height / 2),
     ...(width === undefined ? {} : { width: Math.max(0.001, fine(size.width)), height: Math.max(0.001, fine(size.height)) }), ...(whom === undefined ? {} : { with: whom }),
   }
+}
+
+/** What is set of `param` at `at` of the scene's own time, as one place to go on from, and where it is seen. */
+export function placeNow(param: PlaceParam, given: SceneValues[string] | null | undefined, at: number, ground: Ground): { value: Place, on: PlaceOn | null } {
+  const keys = keysOf(param, given ?? null)
+  if (!keys) {
+    const value = isPlace(given, param.kind) ? given : param.value
+    return { value, on: seenAt(value, ground) }
+  }
+  const on = keyedAt(keys, at, value => seenAt(value as Place, ground))
+  const last = (keys.findLast(key => key.at <= at) ?? keys[0]).value as Place
+  return { value: (on && placeFor(on, ground, last.with)) ?? last, on }
+}
+
+/** `value` as it is, but that it goes with `whom` from now on; where they are not there, about their face. */
+export function goingWith(param: PlaceParam, { on }: { on: PlaceOn | null }, whom: string | undefined, ground: Ground): Place {
+  const from = on ?? seenAt(param.value, ground)!
+  return placeFor(from, ground, whom) ?? (param.kind === 'point' ? { x: 0, y: 0, with: whom! } : { x: -0.6, y: -0.6, width: 1.2, height: 1.2, with: whom! })
 }

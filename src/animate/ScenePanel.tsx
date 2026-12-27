@@ -19,6 +19,10 @@ import { menuAt, menuUnder } from '../Menu'
 import { isSame, keptOf, SCENE_FILE, showsWords } from '../scenes/kept'
 import { keyNear, keysOf, ownAt, setAt, withKey, withoutKey } from '../scenes/keyed'
 import { EASES, isKeyed, keyedAt, stepped } from '../scenes/keys'
+import { goingWith, groundAt, placeNow, type PlaceParam } from '../scenes/placed'
+import { isPlace } from '../scenes/places'
+import { callOf, everyone, idOf } from './cast'
+import { onPlacing, place, placing } from './placing'
 import { paramName } from '../scenes/params'
 import { drawsNothing, onlySteers } from '../scenes/uses'
 import { READY_SCENES, readyScene, rowFor, SCENE_GROUPS } from '../scenes/ready'
@@ -177,6 +181,25 @@ function KeyButton({ name, on, any, onClick }: { name: string, on: boolean, any:
   return <span className={any ? 'key-set any' : 'key-set'}><IconButton icon={on ? 'keySet' : 'key'} name={copy.setTo(name, what)} tip={what} pressed={on} onClick={onClick} /></span>
 }
 
+/** Whom a place goes with at `at`. */
+function whomAt(param: PlaceParam, given: SceneValues[string] | null, at: number): string | undefined {
+  const keys = keysOf(param, given)
+  const value = keys ? (keys.findLast(key => key.at <= at) ?? keys[0]).value : given
+  return isPlace(value) ? value.with : undefined
+}
+
+/** A place of the picture: shown on it (ScenePlaces.tsx). `onAim`: it is about to be. */
+function Aim({ bench, segment, param: { key }, name, onAim, children }: { bench: Bench, segment: Segment, param: SceneParam, name: string, onAim: () => void, children: ReactNode }) {
+  const now = useSyncExternalStore(onPlacing, placing)
+  const on = now?.segment === segment.id && now.key === key
+  useEffect(() => () => { if (placing()?.segment === segment.id) place(null) }, [bench, segment.id])
+  return (
+    <Field name={name} inline>
+      <span className="keyed"><IconButton icon="aim" name={copy.setTo(name, words.sceneAim)} tip={words.sceneAim} pressed={on} onClick={() => { if (!on) onAim(); place(on ? null : { segment: segment.id, key }) }} />{children}</span>
+    </Field>
+  )
+}
+
 /** The scene on `segment`: what can be set of it. */
 export function SceneSettings({ bench, film, segment, act, onError }: { bench: Bench, film: Film, segment: Segment, act: Act, onError: (error: unknown) => void }) {
   const scene = film.scenes![segment.scene!]
@@ -208,7 +231,8 @@ export function SceneSettings({ bench, film, segment, act, onError }: { bench: B
     const { key } = param
     const name = paramName(param, language)
     const given = segment.values?.[key] ?? param.value
-    if (param.kind === 'number' || param.kind === 'colour') {
+    if (param.kind === 'number' || param.kind === 'colour' || param.kind === 'point' || param.kind === 'area') {
+      const isAt = param.kind === 'point' || param.kind === 'area'
       const keys = keysOf(param, given)
       const now = keys ? stepped(keyedAt(keys, at), param.kind === 'number' && param.whole) : given
       const near = keys ? keyNear(keys, at, within) : -1
@@ -217,17 +241,21 @@ export function SceneSettings({ bench, film, segment, act, onError }: { bench: B
         const at = here()
         set(key, withKey(keys, at, value, within), at)
       }
+      /** A place as it is seen now: that goes by the shot and the faces of the moment. */
+      const placed = () => { const { time } = bench; const ground = groundAt(film, segment, time, bench.state.her?.run ?? null); return { ground, ...placeNow(param as PlaceParam, given, ownAt(segment, time), ground) } }
       const turn = () => {
         const at = here()
         const there = keys && keyNear(keys, at, within) >= 0
-        set(key, there ? withoutKey(keys, at, within) : withKey(keys ?? [], at, keys ? stepped(keyedAt(keys, at), param.kind === 'number' && param.whole) : given as Key['value'], within), at)
+        set(key, there ? withoutKey(keys, at, within) : withKey(keys ?? [], at, isAt ? placed().value : keys ? stepped(keyedAt(keys, at), param.kind === 'number' && param.whole) : given as Key['value'], within), at)
       }
       const button = <KeyButton name={name} on={near >= 0} any={keys !== null} onClick={turn} />
       return (
         <Fragment key={key}>
           {param.kind === 'number'
             ? <div className="keyed"><NumberParam param={param} name={name} value={typeof now === 'number' ? now : param.value} onChange={put} />{button}</div>
-            : <Field name={name} inline><span className="keyed"><label className="ground" style={{ background: String(now) }}><input type="color" aria-label={name} value={String(now)} onChange={event => put(event.target.value)} /></label>{button}</span></Field>}
+            : param.kind === 'colour' ? <Field name={name} inline><span className="keyed"><label className="ground" style={{ background: String(now) }}><input type="color" aria-label={name} value={String(now)} onChange={event => put(event.target.value)} /></label>{button}</span></Field>
+            : <Aim bench={bench} segment={segment} param={param} name={name} onAim={here}>{button}</Aim>}
+          {isAt && film.figure && <Field name={words.sceneGoes} inline><Select name={copy.setTo(name, words.sceneGoes)} value={whomAt(param as PlaceParam, given, at) ?? ''} onChange={whom => { here(); const seen = placed(); put(goingWith(param as PlaceParam, seen, whom || undefined, seen.ground)) }}><option value="">{words.sceneGoesNone}</option>{everyone(film).map(who => <option key={idOf(who)} value={idOf(who)}>{callOf(film, who)}</option>)}</Select></Field>}
           {keys && near >= 0 && near < keys.length - 1 && <Field name={words.ease} inline><Select name={copy.setTo(name, words.ease)} value={keys[near].ease ?? 'soft'} onChange={ease => set(key, keys.map((each, index) => (index === near ? { ...each, ease: ease as KeyEase } : each)), at)}>{EASES.map(ease => <option key={ease} value={ease}>{ease === 'hold' ? words.thens.hold : words.eases[ease]}</option>)}</Select></Field>}
           {bench.scenes.known(segment.id)?.unread.includes(key) && <p className="hint">{words.keyUnread}</p>}
         </Fragment>

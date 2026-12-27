@@ -41,7 +41,7 @@ test('a list of moments is refused where it is not one, in words that say how', 
   assert.match(wrong([{ at: 2, value: 1 }, { at: 1, value: 1 }])!, /order of at/)
   assert.match(wrong([{ at: 0, value: 1, ease: 'bounce' }])!, /soft, crisp, even, hold/)
   assert.match(wrong([])!, /1 to 200/)
-  assert.match(wrongValue(on, [{ at: 0, value: true }], () => false)!, /only a number or a colour/)
+  assert.match(wrongValue(on, [{ at: 0, value: true }], () => false)!, /only a number, a colour, a point or an area/)
   assert.deepEqual([wrongValues({ much: [{ at: 0, value: 1 }] }), wrongValues({ much: 2, on: true })], [null, null])
   for (const bad of [[null], [{ at: -1, value: 1 }], [{ at: 0, value: true }], [{ at: 0, value: 'red' }], [{ at: 0, value: '#ffffff' }, { at: 5, value: 3 }], [{ at: 0, value: 1 }, { at: 0, value: 2 }], Array.from({ length: 201 }, (_, at) => ({ at, value: 1 }))]) assert.notEqual(wrongValues({ much: bad }), null)
 })

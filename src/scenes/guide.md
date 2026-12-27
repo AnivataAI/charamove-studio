@@ -9,6 +9,7 @@ export const params = {
   glow: true,
   title: 'night',
   photo: { type: 'image' },                         // a picture of the film's, by its media id; null until one is set
+  spot: { type: 'point', value: { x: .5, y: .3 } },  // a place the user puts on the picture; 'area' for one with width and height
 }
 // `name` in any of them is what the user reads: { name: '速度', value: 1, min: 0, max: 4 }, in the user's language
 
@@ -69,13 +70,28 @@ All these times are the scene's own, as `time` is.
 
 ## What changes as it goes on
 
-Any number or colour of `params` may be another from moment to moment, set by the user in the studio (a diamond beside the control, marks on the segment) or by you, in `values`: a list in place of the value.
+Any number, colour, point or area of `params` may be another from moment to moment, set by the user in the studio (a diamond beside the control, marks on the segment) or by you, in `values`: a list in place of the value.
 ```json
 { "glow": [{ "at": 0, "value": 0 }, { "at": 1.2, "value": 1, "ease": "hold" }, { "at": 4, "value": 0.2 }], "tint": "#7c9cff" }
 ```
 `at`: seconds of the scene's own time, as `f.time`: 0 where the segment begins, or `into` where it has one (after it was cut in two). `ease`: how it goes on from there to the next: soft (as usual, slow at both ends), crisp, even, hold (stays, then leaps). Before the first and after the last it stays. Up to 200, in order. A list you give takes the place of the whole list; one value makes it steady again. A number that says `step: 1` (or another whole step) from a whole `min` on is a whole one on its way too: say so for how many of something there are, and leave it out for what is to go smoothly. Text, choices, switches and pictures do not change.
 In the code there is nothing to do: `params.glow` is what it is at this moment, in draw, step, camera and light alike. Two things to mind. What goes on at a speed goes by `f.sum('speed')`, never `f.time * f.params.speed`: that leaps to and fro as soon as the speed changes; in a shader give it in as a uniform of your own. And what is made in `setup` of a param stays as it was at the beginning: read there only what cannot change, or make enough for the most there can be.
 So write a scene plainly, with a slider for what should rise and fall, and set its course in `values`: the user can then move it by hand. Work it out in the code only where it goes by the music or the words.
+
+## Places in the picture
+
+Where something is, or how far it reaches, is best a param of its own: the user drags it on the picture, and you set it by coordinates.
+```js
+export const params = {
+  lamp: { type: 'point', value: { x: .7, y: .25 }, name: 'Lamp' },
+  pane: { type: 'area', value: { x: .1, y: .1, width: .3, height: .4 }, name: 'Window' },
+}
+export const draw = ({ ctx, params: { lamp, pane } }) => { glow(ctx, lamp.x, lamp.y, 90 * lamp.scale); ctx.strokeRect(pane.x, pane.y, pane.width, pane.height) }
+```
+`type` must be written so. In `value`, and wherever one is set, it is in shares of the picture, 0 to 1 from its left and top (an area by its upper left corner), and at most half a picture beside it. In `f.params` it is where that is now, in the scene's units: { x, y } or { x, y, width, height }, with `scale`, how many times larger the picture is seen there (multiply sizes by it on `front`), and `seen`.
+It stays on what it was put on. On `backdrop` that moves with the camera by itself; on `front` the place is worked out anew for each moment, as the shot pans, comes nearer or leans, and you do nothing for it. In step, camera and light it is where it is in the picture, whatever the shot shows.
+It can go with someone: `{ "x": 0, "y": -0.9, "with": "c1" }` is, in heights of their face, from the middle of it: here just over the head; an area `{ "x": -0.6, "y": -0.7, "width": 1.2, "height": 1.4, "with": "c1" }` is about the face. It follows as they move, in draw alone. While they are not there, and in step, camera and light, it is where the code has it, and `seen` is false: draw nothing there then, if it makes no sense without them. Hands are not told of.
+To set one by what you see: read x and y off a frame `look` showed, in shares of that frame, and give the time of it: `{ "x": .62, "y": .3, "seen_at": 2.5 }`. The studio makes a place of the picture of it, by the shot at that time; read_scene then says what it came to.
 
 ## Moving the camera
 
