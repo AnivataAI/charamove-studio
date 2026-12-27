@@ -5,7 +5,7 @@ import { EASES, isKeyed, type Key } from './keys.js'
 /** What it is called, or that in each of the page's languages. */
 export type ParamName = string | Partial<Record<'zh' | 'ja' | 'en', string>>
 export type SceneParam = { key: string, name: ParamName } & (
-  | { kind: 'number', value: number, min: number, max: number, step: number }
+  | { kind: 'number', value: number, min: number, max: number, step: number, /** It is a whole one all along. */ whole?: boolean }
   | { kind: 'colour' | 'text', value: string }
   | { kind: 'toggle', value: boolean }
   | { kind: 'choice', value: string, choices: string[] }
@@ -36,8 +36,8 @@ export function paramsIn(value: unknown): SceneParam[] {
   return (Array.isArray(value) ? value : []).slice(0, MOST).flatMap((each): SceneParam[] => {
     if (typeof each !== 'object' || each === null || !isKey(each.key)) return []
     const about = { key: each.key as string, name: nameIn(each.name, each.key) }
-    const { kind, value: given, min, max, step, choices } = each
-    if (kind === 'number') return isNumber(given) && isNumber(min) && isNumber(max) && isNumber(step) && min < max && step > 0 ? [{ ...about, kind, value: given, min, max, step }] : []
+    const { kind, value: given, min, max, step, whole, choices } = each
+    if (kind === 'number') return isNumber(given) && isNumber(min) && isNumber(max) && isNumber(step) && min < max && step > 0 ? [{ ...about, kind, value: given, min, max, step, ...(whole === true ? { whole } : {}) }] : []
     if (kind === 'toggle') return [{ ...about, kind, value: given === true }]
     if (kind === 'colour') return [{ ...about, kind, value: isColour(given) ? given : '#ffffff' }]
     if (kind === 'text') return [{ ...about, kind, value: String(given ?? '').slice(0, 500) }]

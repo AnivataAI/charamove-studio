@@ -405,7 +405,9 @@ export const light = f => ({ colour: f.params.tint, strength: f.params.much / 4 
     await check('what is not come to yet is not called unread', rested.unread.length === 0, rested.unread)
     const counts = await opened(`export const params = { many: { value: 3, min: 1, max: 9, step: 1 } }; export const draw = f => { new Array(f.params.many) }`, { values: { many: [{ at: 0, value: 2 }, { at: 9, value: 9 }] } })
     await check('so many of a thing are whole ones on their way', await printOf(counts, 3.3).then(() => true, () => false))
-    for (const each of [rests, counts]) each.close()
+    const smooth = await opened(`export const params = { many: { value: 3, min: 0, max: 100 } }; export const draw = f => { f.ctx.fillRect(0, 0, 1920, f.params.many * 100) }`, { values: { many: [{ at: 0, value: 0, ease: 'even' }, { at: 9, value: 9 }] } })
+    await check('and what says no step goes smoothly', (await at(4.5, smooth)).down[0] === 75, (await at(4.5, smooth)).down)
+    for (const each of [rests, counts, smooth]) each.close()
     // Those that go at a speed go on from where they are: just before and after it leaps they are almost the same.
     for (const [id, key, much] of [['flow', 'speed', 4], ['grid', 'speed', 4], ['stars', 'drift', 6], ['rays', 'turn', 3], ['glints', 'rise', 3]] as const) {
       const ready = await opened((await readyScene(id)).code, { values: { [key]: [{ at: 0, value: 0, ease: 'hold' }, { at: 6, value: much }] } })

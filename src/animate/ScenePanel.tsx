@@ -210,7 +210,7 @@ export function SceneSettings({ bench, film, segment, act, onError }: { bench: B
     const given = segment.values?.[key] ?? param.value
     if (param.kind === 'number' || param.kind === 'colour') {
       const keys = keysOf(param, given)
-      const now = keys ? stepped(keyedAt(keys, at), ...(param.kind === 'number' ? [param.min, param.step] : [])) : given
+      const now = keys ? stepped(keyedAt(keys, at), param.kind === 'number' && param.whole) : given
       const near = keys ? keyNear(keys, at, within) : -1
       const put = (value: Key['value']) => {
         if (!keys) return set(key, value)
@@ -220,7 +220,7 @@ export function SceneSettings({ bench, film, segment, act, onError }: { bench: B
       const turn = () => {
         const at = here()
         const there = keys && keyNear(keys, at, within) >= 0
-        set(key, there ? withoutKey(keys, at, within) : withKey(keys ?? [], at, keys ? stepped(keyedAt(keys, at), ...(param.kind === 'number' ? [param.min, param.step] : [])) : given as Key['value'], within), at)
+        set(key, there ? withoutKey(keys, at, within) : withKey(keys ?? [], at, keys ? stepped(keyedAt(keys, at), param.kind === 'number' && param.whole) : given as Key['value'], within), at)
       }
       const button = <KeyButton name={name} on={near >= 0} any={keys !== null} onClick={turn} />
       return (

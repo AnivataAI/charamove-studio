@@ -28,7 +28,7 @@ export function usesOf(code: string): readonly Use[] {
 /** Whether `code` gives out something called `name`, as far as that can be read of it. */
 const gives = (code: string, name: string) => new RegExp(`(?:^|[;}])[ \\t]*export\\s+(?:(?:async\\s+)?function\\s*\\*?\\s*|(?:const|let|var)\\s+(?:[^;]*,\\s*)?)${name}\\b`, 'm').test(code) || new RegExp(`\\bexport\\s*\\{[^}]*\\b${name}\\b`).test(code)
 /** Whether a scene asks what a number of it came to: `f.sum`, or `sum` out of `f`. */
-export const sums = (code: string): boolean => /\.\s*sum\s*\(|[{,]\s*sum\s*[,}:]/.test(code)
+export const sums = (code: string): boolean => /\bf\s*\.\s*sum\b|\.\s*sum\s*\(|[{,]\s*sum\s*[,}:]/.test(code)
 /** Whether a scene draws nothing: it moves the camera, or lights the figures. */
 export const drawsNothing = (code: string): boolean => !gives(code, 'draw') && (gives(code, 'camera') || gives(code, 'light'))
 /** Whether a scene lights the figures. */

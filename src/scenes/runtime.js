@@ -219,7 +219,7 @@ function declared(params) {
     if (kind === 'number') {
       const [min, max] = [Number(about.min ?? Math.min(0, value)), Number(about.max ?? Math.max(1, value * 2))]
       if (!(Number.isFinite(value) && min < max)) throw new Wrong(`params.${key}: a number needs value, and min below max`)
-      return { key, name, kind, value, min, max, step: Number(about.step) > 0 ? Number(about.step) : Number(((max - min) / 100).toPrecision(3)) }
+      return { key, name, kind, value, min, max, whole: Number.isInteger(min) && Number.isInteger(about.step) && about.step > 0, step: Number(about.step) > 0 ? Number(about.step) : Number(((max - min) / 100).toPrecision(3)) }
     }
     if (kind === 'choice' && !(Array.isArray(about.choices) && about.choices.length > 0)) throw new Wrong(`params.${key}: choices must be a list`)
     return { key, name, kind, value: kind === 'image' ? (typeof value === 'string' ? value : null) : value, ...(kind === 'choice' ? { choices: about.choices.map(String).slice(0, 40), value: String(value ?? about.choices[0]) } : {}) }
@@ -548,7 +548,7 @@ class Scene {
     this.keyed.clear()
     this.read.clear()
     this.early.clear()
-    for (const { key, kind, value, min, max, step, choices } of this.declared) {
+    for (const { key, kind, value, min, max, whole, choices } of this.declared) {
       const given = Object.hasOwn(values, key) ? values[key] : value
       const plain = given => (kind === 'image' ? this.images.get(given) ?? null
         : kind === 'number' ? (typeof given === 'number' ? Math.min(max, Math.max(min, given)) : value)
@@ -562,7 +562,7 @@ class Scene {
       // It is another at each moment, and told of once it is read there.
       const keys = given.map(each => ({ ...each, value: plain(each.value) }))
       this.keyed.set(key, keys)
-      Object.defineProperty(params, key, { enumerable: true, get: () => { this.reads(key); return stepped(keyedAt(keys, this.f.time), min, step) } })
+      Object.defineProperty(params, key, { enumerable: true, get: () => { this.reads(key); return stepped(keyedAt(keys, this.f.time), whole) } })
     }
     this.f.params = params
     this.set = false

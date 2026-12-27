@@ -52,6 +52,7 @@ test('by hand a moment is put in, set otherwise, taken out and moved', () => {
   // Set at its very end it is set there; elsewhere in the film where it is seen first or last, and stays so.
   assert.deepEqual([8, 10, 14, 20].map(time => setAt(segment, time, 0.5)), [10, 10, 14, 13.5])
   for (const time of [8, 10, 14, 20]) assert.equal(setAt(segment, setAt(segment, time, 0.5), 0.5), setAt(segment, time, 0.5))
+  assert.equal(setAt({ start: 0.1, duration: 0.7 } as Segment, 0.8, 1 / 30), 0.8)
   let keys = withKey([], 1, 5, 0.01)
   keys = withKey([{ ...keys[0], ease: 'hold' }], 3, 7, 0.01)
   keys = withKey(keys, 2, 6, 0.01)
@@ -73,7 +74,7 @@ test('a film is of the newest for it alone, keeps it when it is opened again or 
   assert.deepEqual(readFilm(structuredClone(put(values)))!.film.segments[0].values, values)
   // One that asks for what is new with it is of that version by itself: an older studio could not run it.
   const by = (code: string) => done(base, [{ do: 'scene', id: 'x1', scene: { name: 's', code } }], 'hand').version
-  assert.deepEqual(['export const draw = f => f.sum("a")', 'export const draw = ({ sum }) => sum("a")', 'export const draw = ({ time, sum }) => sum("a")', 'let a, sum = 0; const S = `float sum = 0.; vec2 b = vec2(a, sum);`; Math.min(1, sum)', 'export const draw = () => { let sum = 0; for (const a of [1]) sum += a }'].map(by), [19, 19, 19, 15, 15])
+  assert.deepEqual(['export const draw = f => f.sum("a")', 'export const draw = f => { const s = f.sum; s("a") }', 'export const draw = ({ time, sum }) => sum("a")', 'let a, sum = 0; const S = `float sum = 0.; vec2 b = vec2(a, sum);`; Math.min(1, sum)', 'export const draw = () => { let sum = 0; for (const a of [1]) sum += a }'].map(by), [19, 19, 19, 15, 15])
   // Its time goes on in the second half: the same moments are the same there.
   const cut = done(put(values), [{ do: 'split', id: 'a', at: 1 }], 'hand').segments
   assert.deepEqual(cut.map(({ into = 0, values }) => [into, values]), [[0, values], [1, values]])
@@ -101,5 +102,5 @@ test('what was set of something that is another kind by now does no harm, and so
   assert.deepEqual(keysOf(much, keys)!.map(({ value }) => value), [4, 3])
   assert.equal(keyedAt(keysOf(tint, keys)!, 1), '#00ff00')
   assert.equal(keysOf({ ...tint, kind: 'text' }, keys), null)
-  assert.deepEqual([stepped(2.5, 1, 1), stepped(2.4, 1, 1), stepped(2.4, 0.5, 1), stepped(2.4, 0, 0.1), stepped('#ffffff', 0, 1)], [3, 2, 2.4, 2.4, '#ffffff'])
+  assert.deepEqual([stepped(2.5, true), stepped(2.4, true), stepped(2.4, false), stepped('#ffffff', true)], [3, 2, 2.4, '#ffffff'])
 })

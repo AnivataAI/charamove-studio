@@ -11,7 +11,10 @@ const tidy = (time: number) => Math.round(time * 1000) / 1000
 export const ownAt = (segment: Segment, time: number): number => tidy(Math.min(segment.start + segment.duration, Math.max(segment.start, time)) - zeroOf(segment))
 
 /** Where in the film something is set of `segment` with it looked at at `time`: there, or where it is seen first or last. `each`: how long (s) a frame is. */
-export const setAt = ({ start, duration }: Segment, time: number, each: number): number => (time < start ? start : time > start + duration ? Math.max(start, start + duration - each) : time)
+export function setAt({ start, duration }: Segment, time: number, each: number): number {
+  const end = tidy(start + duration)
+  return time < start ? start : time > end ? tidy(Math.max(start, end - each)) : time
+}
 
 /** The moments `given` sets of `param`, as it goes by them: another kind of thing, as it may have been before its code was written anew, is as the code has it. Null where it does not change. */
 export function keysOf(param: SceneParam, given: SceneValues[string] | null): readonly Key[] | null {
