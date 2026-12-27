@@ -296,7 +296,7 @@ export function captionsWrong(film: Film, from: number, to: number, laid: (segme
     if ([0.1, 0.3, 0.5, 0.7, 0.9].some((share) => {
       const face = faceAt(segment.start + share * segment.duration)
       return face !== null && shared(place, face) > OVER * face.width * face.height
-    })) found.push({ what: 'caption_on_face', ...at, how: 'This caption is over her face. Put the captions elsewhere (film: captions.y), or her (stand).' })
+    })) found.push({ what: 'caption_on_face', ...at, how: 'This caption is over her face. Let them keep off faces (film: captions.aside), put them elsewhere (captions.y), or her (stand).' })
   }
   return found
 }

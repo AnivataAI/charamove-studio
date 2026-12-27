@@ -153,10 +153,10 @@ test('an AI that undoes what it did leaves the captions of others seen, now and 
   bench.addCaption('mine')
   assert.equal((await ask('undo')).ok, true)
   assert.deepEqual(caps().map(([, , text]) => text), ['mine'])
-  assert.deepEqual([bench.film!.version, bench.film!.captions?.size], [2, 0.06])
+  assert.deepEqual([bench.film!.version, bench.film!.captions?.size], [21, 0.06])
   await bench.write()
   const kept = readFilm(structuredClone([...films.values()][0]))!.film
-  assert.deepEqual([kept.version, kept.captions?.size, kept.segments.length], [2, 0.06, 1])
+  assert.deepEqual([kept.version, kept.captions?.size, kept.segments.length], [21, 0.06, 1])
   const without = { ...kept, version: 1, captions: undefined }
   assert.deepEqual([readFilm(JSON.parse(JSON.stringify(without)))!.film.captions?.size, readFilm(JSON.parse(JSON.stringify(without)))!.film.version], [0.06, 2])
 })

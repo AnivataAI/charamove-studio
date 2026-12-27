@@ -5,7 +5,7 @@ import type { Captions, Film, Lettering, Segment } from './document'
 import type { Act } from './Inspector'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button, Field, IconButton, Link, Segments, Select, Slider, Tip } from '../controls'
-import { language } from '../copy'
+import { copy, language } from '../copy'
 import { seenAt } from './adding'
 import { clock, words } from './copy'
 import { DIRECTIONS, LETTERED } from './document'
@@ -43,6 +43,9 @@ export function CaptionList({ bench, state, film, act, onChoose, onMake, onAdd }
         <Slider name={words.large} value={Math.round(look.size * 1000) / 10} min={2} max={20} onChange={value => set({ size: value / 100 }, 'size')} />
         <Slider name={words.across} value={share(look.x)} min={0} max={100} onChange={value => set({ x: value / 100 }, 'x')} />
         <Slider name={words.high} value={share(look.y)} min={0} max={100} onChange={value => set({ y: value / 100 }, 'y')} />
+      </Field>
+      <Field name={words.captionAside} inline>
+        <Segments name={words.captionAside} value={look.aside ? 'on' : 'off'} choices={(['on', 'off'] as const).map(value => ({ value, name: value === 'on' ? copy.on : copy.off }))} onPick={value => set({ aside: value === 'on' }, 'aside')} />
       </Field>
       </>}
       <Field name={words.captions} aside={<Link onClick={onAdd}>{words.addCaption}</Link>}>

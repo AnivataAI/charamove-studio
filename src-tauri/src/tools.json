@@ -527,7 +527,8 @@
                         "size": { "type": "number", "minimum": 0.02, "maximum": 0.2, "description": "By the frame's shorter side; 0.06 as usual." },
                         "font": { "enum": ["sans", "serif"] },
                         "colour": { "type": "string", "description": "#rrggbb" },
-                        "edge": { "enum": ["outline", "shadow", "none"], "description": "Around the letters: white around dark ones, dark around light ones." }
+                        "edge": { "enum": ["outline", "shadow", "none"], "description": "Around the letters: white around dark ones, dark around light ones." },
+                        "aside": { "type": "boolean", "description": "true: one that would lie over a face, in the shots it is seen in, is at the other edge instead. So it is as captions are first made; dragged by the user they stay where they were put." }
                       },
                       "additionalProperties": false
                     },

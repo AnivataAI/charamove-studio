@@ -4,6 +4,8 @@
 import type { Asked } from './commands.ts'
 import type { Captions, Film, Segment, Words } from './document.ts'
 import type { Line } from './speech.ts'
+import type { Box } from './camera.ts'
+import { headsIn } from './aside.ts'
 import { endOf, MOST_LETTERS } from './document.ts'
 import { languageOf } from './speech.ts'
 
@@ -133,14 +135,16 @@ export function layOut(film: Pick<Film, 'frame' | 'words'>, look: Captions, { te
 }
 
 /** Where on `look`'s way a caption `laid` out is, put so far on. */
-export function movedTo(film: Pick<Film, 'frame'>, look: Captions, laid: Laid, by: { x: number, y: number }): Pick<Captions, 'x' | 'y'> {
+export function movedTo(film: Pick<Film, 'frame'>, look: Captions, laid: Laid, by: { x: number, y: number }): Pick<Captions, 'x' | 'y' | 'aside'> {
   const { width, height } = film.frame
   const margin = MARGIN * Math.min(width, height)
   const way = (now: number, room: number, by: number) => (room < 1 ? now : Math.round(Math.max(0, Math.min(1, now + by / room)) * 1000) / 1000)
   const room = width - 2 * margin - laid.width
+  // From where it is seen, which may be beside a face; put by hand they stay there.
+  const tall = height - 2 * margin - laid.height
   // One that fills its row has nowhere to go to the side: the shorter ones, which are not seen now, would go far by it.
   const x = room < width * 0.2 ? look.x : way(look.x, room, by.x)
-  return { x: Math.abs(x - 0.5) * room < Math.min(width, height) * 0.04 && room >= width * 0.2 ? 0.5 : x, y: way(look.y, height - 2 * margin - laid.height, by.y) }
+  return { x: Math.abs(x - 0.5) * room < Math.min(width, height) * 0.04 && room >= width * 0.2 ? 0.5 : x, y: way(tall < 1 ? look.y : (laid.y - margin) / tall, tall, by.y), ...(look.aside ? { aside: false } : {}) }
 }
 
 /** The caption seen at `time`: of two at once the later. */
@@ -151,17 +155,42 @@ export function captionAt(film: Pick<Film, 'segments'>, time: number): Segment |
 }
 
 const kept = new Map<string, Laid>()
-/** As `layOut`, kept for the next frame. */
-export function laidOn(context: Context, film: Film, { text, under }: Segment): Laid | null {
-  if (!film.captions) return null
-  const { size, x, y, font } = film.captions
-  const key = JSON.stringify([text, under, size, x, y, font, film.frame.width, film.frame.height, film.words?.language])
-  let laid = kept.get(key)
-  if (!laid) {
-    if (kept.size > 300) kept.clear()
-    kept.set(key, laid = layOut(film, film.captions, { text, under }, measureOn(context)))
+/** As `layOut`, kept for the next frame; where captions keep off faces and this one would lie over one, it is as near as it can be to where it was to be. */
+export function laidOn(context: Context, film: Film, segment: Segment): Laid | null {
+  const look = film.captions
+  if (!look) return null
+  const { text, under } = segment
+  const at = (y: number) => {
+    const key = JSON.stringify([text, under, look.size, look.x, y, look.font, film.frame.width, film.frame.height, film.words?.language])
+    let laid = kept.get(key)
+    if (!laid) {
+      if (kept.size > 300) kept.clear()
+      kept.set(key, laid = layOut(film, { ...look, y }, { text, under }, measureOn(context)))
+    }
+    return laid
   }
-  return laid
+  const own = at(look.y)
+  // One that is empty, as while it is written, covers nothing.
+  if (!look.aside || own.height === 0) return own
+  // By the shots it is seen in, all of them: the next one there is where this one is.
+  const [from, to] = [segment.start, endOf(segment)]
+  const shots = film.segments.filter(({ row, start, duration }) => row === 'camera' && start < to && start + duration > from)
+  const head = headsIn(film, Math.min(from, ...shots.map(({ start }) => start)), Math.max(to, ...shots.map(endOf)))
+  if (!head) return own
+  const over = (laid: Laid) => overOf(laid, head, film.frame)
+  if (over(own) <= SOME) return own
+  return [0, 1].sort((a, b) => Math.abs(a - look.y) - Math.abs(b - look.y)).map(at).reduce((best, laid) => (over(laid) < over(best) && over(best) > SOME ? laid : best), own)
+}
+
+/** So much of a face may be under a caption. */
+const SOME = 0.04
+/** Of a head: how much of it over the face is hair, and where it ends, the chin. */
+const [HAIR, CHIN] = [0.22, 0.96]
+/** How much of a face is under a caption `laid` so. */
+function overOf({ x, y, width, height }: Laid, head: Box, frame: Film['frame']): number {
+  const across = Math.min(x + width, (head.x + head.width) * frame.width) - Math.max(x, head.x * frame.width)
+  const down = Math.min(y + height, (head.y + CHIN * head.height) * frame.height) - Math.max(y, (head.y + HAIR * head.height) * frame.height)
+  return across > 0 && down > 0 ? down / ((CHIN - HAIR) * head.height * frame.height) : 0
 }
 
 /** Whether a colour is nearer white than black. */

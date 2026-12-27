@@ -11,7 +11,7 @@ import { alongIn, everyone, idOf, moved, otherOf, whoOf } from './cast.ts'
 import { parted } from './captions.ts'
 import { cutsIn, cutsOut } from './cuts.ts'
 import { passing } from './entrances.ts'
-import { CAST_SINCE, endOf, figureSince, FRAME_RATES, idsOf, intoAfter, isByFigures, isLaid, LETTERING_SINCE, LINES_SINCE, LONGEST, MOST_CAST, MOST_SCENES, MOST_SEGMENTS, mayCut, mediaOf, mostOf, newId, partsWithin, PLAN_SINCE, sceneSince, SHORTEST, usualCaptions, usualLettering, versionFor, wrongAction, wrongCaptions, wrongLettering, wrongParts, wrongScene, wrongWith, wrongStand } from './document.ts'
+import { ASIDE_SINCE, CAST_SINCE, endOf, figureSince, FRAME_RATES, idsOf, intoAfter, isByFigures, isLaid, LETTERING_SINCE, LINES_SINCE, LONGEST, MOST_CAST, MOST_SCENES, MOST_SEGMENTS, mayCut, mediaOf, mostOf, newId, partsWithin, PLAN_SINCE, sceneSince, SHORTEST, firstCaptions, usualCaptions, usualLettering, versionFor, wrongAction, wrongCaptions, wrongLettering, wrongParts, wrongScene, wrongWith, wrongStand } from './document.ts'
 import { mendable, mended } from './pulse.ts'
 import { wrongRecording } from './recording.ts'
 
@@ -125,7 +125,7 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
     taken.add(segment.id)
     order.set(segment.id, segments.push(segment) - 1)
     if (next.version < versionFor(segment)) next = { ...next, version: versionFor(segment) }
-    if (segment.row === 'caption' && !next.captions) next = { ...next, captions: usualCaptions(next.frame) }
+    if (segment.row === 'caption' && !next.captions) next = { ...next, captions: firstCaptions(next.frame) }
     if (++count > MOST_SEGMENTS) throw new Refused(at, `more than ${MOST_SEGMENTS} segments`)
   }
   const find = (id: string, at: number) => {
@@ -209,7 +209,7 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       let look = next.captions
       // Where they were put by themselves they go by the frame.
       if (set.frame && look && look.y === usualCaptions(next.frame).y) look = { ...look, y: usualCaptions(set.frame).y }
-      if (captions) look = { ...(look ?? usualCaptions(set.frame ?? next.frame)), ...captions }
+      if (captions) look = { ...(look ?? firstCaptions(set.frame ?? next.frame)), ...captions }
       const badly = captions && wrongCaptions(look!)
       if (badly) throw new Refused(at, badly)
       next = { ...next, ...set, ...(look === next.captions ? {} : { captions: look }), ...(captions ? { version: Math.max(next.version, versionFor({ row: 'caption' })) } : {}), ...(words === undefined ? {} : { words: words ?? undefined }) }
@@ -299,7 +299,7 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
         const wrong = wrongWith(segment, next)
         if (wrong) throw new Refused(at, wrong)
         next = { ...next, version: Math.max(next.version, versionFor(segment)) }
-        if (segment.row === 'caption' && !next.captions) next = { ...next, captions: usualCaptions(next.frame) }
+        if (segment.row === 'caption' && !next.captions) next = { ...next, captions: firstCaptions(next.frame) }
         return segment
       })
       order.clear()
@@ -341,6 +341,7 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
     segments = segments.map(segment => (segment?.row === 'backdrop' && endOf(segment) > end && endOf(segment) < next.seconds && film.segments.some(({ id, start, duration }) => id === segment.id && start === segment.start && duration === segment.duration) ? { ...segment, duration: tidy(next.seconds - segment.start) } : segment))
   }
   if (next.action?.lines && next.version < LINES_SINCE) next = { ...next, version: LINES_SINCE }
+  if (next.captions?.aside && next.version < ASIDE_SINCE) next = { ...next, version: ASIDE_SINCE }
   /** As one wants it, by itself or with a plan. */
   const takesOut = steps.some(step => step.do === 'remove' || (step.do === 'plan' && step.take !== undefined))
   const shots = (among: readonly (Segment | null)[]) => among.some(segment => segment?.row === 'camera')

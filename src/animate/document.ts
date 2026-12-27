@@ -16,8 +16,8 @@ import { beatsIn } from './pulse.ts'
 import { wrongRecording } from './recording.ts'
 
 export const FORMAT = 'myriad-animation'
-/** The newest there is. A film is of the first until there is something in it that the first does not know: captions, then shots, then videos, then lines of dialogue, then lettering, then a LivLiv character, then a curve of one's own, then a laugh, then a Catchlight character, then what was recorded of a face, then more than one figure, or when each is seen, then a scene drawn by code, then one that works on the picture, then a shot that leans, is held by hand or has depth, then a scene that is for one figure alone, then what is set of one and changes as it goes on. */
-export const VERSION = 20
+/** The newest there is. A film is of the first until there is something in it that the first does not know: captions, then shots, then videos, then lines of dialogue, then lettering, then a LivLiv character, then a curve of one's own, then a laugh, then a Catchlight character, then what was recorded of a face, then more than one figure, or when each is seen, then a scene drawn by code, then one that works on the picture, then a shot that leans, is held by hand or has depth, then a scene that is for one figure alone, then what is set of one and changes as it goes on, then captions that keep off faces. */
+export const VERSION = 21
 const OLDEST = 1
 const KNOWN_SINCE: Partial<Record<Row, number>> = { caption: 2, camera: 3 }
 /** The version that knows of lines of dialogue. */
@@ -56,6 +56,8 @@ const ONLY_SINCE = 18
 const KEYS_SINCE = 19
 /** And that of a place in the picture that is set of a scene. */
 const PLACES_SINCE = 20
+/** And that of captions that keep off faces. */
+export const ASIDE_SINCE = 21
 export const sceneSince = ({ code }: Scene): number => (hasPlaces(code) ? PLACES_SINCE : sums(code) ? KEYS_SINCE : usesOf(code).includes('each') ? ONLY_SINCE : usesOf(code).length > 0 ? EFFECTS_SINCE : CODE_SINCE)
 /** The version that knows what is on `row`. */
 export const versionFor = ({ row, kind, amount, curve, who, stand, enter, leave, layer, opacity, blend, mask, only, values, move, cut, lights, ...more }: { row: Row, only?: string, values?: SceneValues, cut?: string, lights?: number, move?: Move, roll?: number, turn?: number, depth?: number, hand?: number, beat?: number, kind?: string, amount?: number, curve?: Curve, who?: string, stand?: Film['stand'], enter?: Way, leave?: Way, layer?: number, opacity?: number, blend?: Blend, mask?: string }): number => (Object.values(values ?? {}).some(value => isPlace(isKeyed(value) ? value[0]?.value : value)) ? PLACES_SINCE : Object.values(values ?? {}).some(isKeyed) ? KEYS_SINCE : only ? ONLY_SINCE : isLens({ move, ...more }) || cut || lights || (row === 'her' && kind === 'open') ? LENS_SINCE : layer !== undefined || opacity !== undefined || blend || mask ? LAID_SINCE : kind === 'code' || row === 'front' ? CODE_SINCE : rises(kind) && amount! > 1 ? RISE_SINCE : enter || leave ? WAYS_SINCE : stand ? VISITS_SINCE : row === 'show' || who !== undefined ? CAST_SINCE : kind === 'recorded' ? RECORDED_SINCE : row === 'her' && kind === 'laugh' ? LAUGH_SINCE : curve ? CURVE_SINCE : kind === 'video' ? 4 : KNOWN_SINCE[row] ?? OLDEST)
@@ -257,6 +259,8 @@ export interface Captions {
   font: 'sans' | 'serif'
   colour: string
   edge: 'outline' | 'shadow' | 'none'
+  /** One that would lie over a face is above or below it. */
+  aside?: boolean
   /** All of them were taken out: none is made by itself any more. */
   out?: true
 }
@@ -291,10 +295,13 @@ export function wrongLettering({ direction, take, place, much, style, colours }:
 /** How they look to begin with: at the foot, higher in a tall frame, where a phone has its own things there. */
 export const usualCaptions = ({ width, height }: { width: number, height: number }): Captions => ({ x: 0.5, y: height > width * 1.2 ? 0.84 : 1, size: 0.06, font: 'sans', colour: '#ffffff', edge: 'outline' })
 
+/** And those of a film that has none yet. */
+export const firstCaptions = (frame: { width: number, height: number }): Captions => ({ ...usualCaptions(frame), aside: true })
+
 /** What is wrong with `captions`, or null. */
-export function wrongCaptions({ x, y, size, font, colour, edge }: Captions): string | null {
-  return within(x, 0, 1) && within(y, 0, 1) && within(size, 0.02, 0.2) && ['sans', 'serif'].includes(font) && /^#[0-9a-f]{6}$/i.test(colour) && ['outline', 'shadow', 'none'].includes(edge)
-    ? null : 'captions must be x and y 0 to 1, size 0.02 to 0.2, font sans or serif, colour #rrggbb, edge outline, shadow or none'
+export function wrongCaptions({ x, y, size, font, colour, edge, aside = false }: Captions): string | null {
+  return within(x, 0, 1) && within(y, 0, 1) && within(size, 0.02, 0.2) && ['sans', 'serif'].includes(font) && /^#[0-9a-f]{6}$/i.test(colour) && ['outline', 'shadow', 'none'].includes(edge) && typeof aside === 'boolean'
+    ? null : 'captions must be x and y 0 to 1, size 0.02 to 0.2, font sans or serif, colour #rrggbb, edge outline, shadow or none, aside true or false'
 }
 
 /**
@@ -749,7 +756,8 @@ export function readFilm(value: unknown): { film: Film, lost: number } | null {
   const plan = film.action ? undefined : planIn(value.plan, film)
   if (plan) film.plan = plan
   else delete film.plan
-  withLook(film)
+  // One without a look is an old one: it is seen as it was.
+  withLook(film, usualCaptions(film.frame))
   return { film, lost: value.segments.length - film.segments.length }
 }
 
@@ -783,12 +791,13 @@ export const figureSince = (figure: Film['figure'] | undefined): number => (figu
 
 /** `film`, which is changed, with a look for the captions there are, and of the version that knows what is in it. */
 export function withLook(film: Film, look?: Captions): Film {
-  film.version = film.segments.reduce((most, segment) => Math.max(most, versionFor(segment)), Math.max(film.version, film.action?.lines ? LINES_SINCE : OLDEST, film.lettering ? LETTERING_SINCE : OLDEST, film.plan ? PLAN_SINCE : OLDEST, ...(film.plan?.put ?? []).map(versionFor), figureSince(film.figure), ...(film.others ?? []).map(({ figure }) => figureSince(figure)), film.others?.length ? CAST_SINCE : OLDEST, ...Object.values(film.scenes ?? {}).map(sceneSince)))
-  if (!film.segments.some(({ row }) => row === 'caption')) return film
   // As they are they are the same ones: what is drawn by them is not drawn again.
-  if (film.captions && film.captions.out === undefined) return film
-  const { out: _, ...captions } = film.captions ?? look ?? usualCaptions(film.frame)
-  return Object.assign(film, { captions })
+  if (film.segments.some(({ row }) => row === 'caption') && !(film.captions && film.captions.out === undefined)) {
+    const { out: _, ...captions } = film.captions ?? look ?? firstCaptions(film.frame)
+    film.captions = captions
+  }
+  film.version = film.segments.reduce((most, segment) => Math.max(most, versionFor(segment)), Math.max(film.version, film.action?.lines ? LINES_SINCE : OLDEST, film.lettering ? LETTERING_SINCE : OLDEST, film.captions?.aside ? ASIDE_SINCE : OLDEST, film.plan ? PLAN_SINCE : OLDEST, ...(film.plan?.put ?? []).map(versionFor), figureSince(film.figure), ...(film.others ?? []).map(({ figure }) => figureSince(figure)), film.others?.length ? CAST_SINCE : OLDEST, ...Object.values(film.scenes ?? {}).map(sceneSince)))
+  return film
 }
 
 function letteringIn(value: Record<string, unknown>): Lettering {

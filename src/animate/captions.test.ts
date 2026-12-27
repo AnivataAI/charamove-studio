@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { captionAt, captionsOf, layOut, movedTo, parted } from './captions.ts'
+import { know } from './aside.ts'
+import { captionAt, captionsOf, laidOn, layOut, movedTo, parted } from './captions.ts'
 import { captionsWrong } from './checking.ts'
 import { done, Refused, type Step } from './commands.ts'
 import { type Film, newFilm, readFilm, usualCaptions } from './document.ts'
@@ -77,7 +78,7 @@ test('captions stay in the frame wherever they are put, and go with the hand', (
 test('a film has a look for its captions once it has one, and keeps it; a film before captions stays as it was', () => {
   const plain = newFilm('f', '')
   const film = done(plain, [line(0, 2, 'a')], 'hand')
-  assert.deepEqual([plain.version, plain.captions, film.version, film.captions], [1, undefined, 2, usualCaptions(plain.frame)])
+  assert.deepEqual([plain.version, plain.captions, film.version, film.captions], [1, undefined, 21, { ...usualCaptions(plain.frame), aside: true }])
   const tall = done(film, [{ do: 'film', set: { frame: { ...film.frame, width: 1080, height: 1920 } } }], 'hand')
   assert.equal(tall.captions!.y, 0.84)
   // Put elsewhere by hand it stays there.
@@ -109,4 +110,27 @@ test('a caption gone too soon, too large, or over her face is told of', () => {
   const told = (face: ReturnType<Parameters<typeof captionsWrong>[4]>) => captionsWrong(film, 0, 10, segment => layOut(film, film.captions!, segment, measure), () => face).map(({ what, segments }) => [what, segments![0]])
   assert.deepEqual(told(null), [['caption_fast', 's1'], ['caption_large', 's3']])
   assert.ok(told(face).some(([what]) => what === 'caption_on_face'))
+})
+
+test('a caption that would lie over a face is at the other edge, all of a shot alike, and where it was put by hand it stays', () => {
+  know('captions-test', { size: { width: 1000, height: 1500 }, face: { x: 380, y: 300, width: 240, height: 260 } })
+  const pen = { font: '', measureText: (text: string) => ({ width: measure(text, pen.font) }) }
+  const page = pen as never
+  const shot = (kind: string, start: number, more = {}) => ({ do: 'add', segment: { row: 'camera', kind, start, duration: 4, ...more } }) as Step
+  const begun: Film = { ...newFilm('f', ''), seconds: 12, figure: { key: 'a', package: 'captions-test', name: 'a' } }
+  // Near, and aimed high: her chin is at the foot of the frame.
+  const film = done(begun, [shot('whole', 0), shot('close', 4, { y: -0.3 }), line(1, 2, 'あ'), line(4.1, 1, 'い'), line(6, 1.5, 'さようなら、また明日')], 'hand')
+  const seen = (film: Film) => film.segments.filter(({ row }) => row === 'caption').map(segment => { const { y, height } = laidOn(page, film, segment)!; return Math.round((y + height / 2) / film.frame.height * 10) / 10 })
+  const plain = done(film, [{ do: 'film', set: { captions: { aside: false } } }], 'hand')
+  assert.deepEqual(seen(plain), [0.9, 0.9, 0.9])
+  assert.deepEqual(seen(film), [0.9, 0.1, 0.1])
+  // A film of before is seen as it was, and is still of the version it was of.
+  const { aside: _, ...before } = film.captions!
+  const old = readFilm(JSON.parse(JSON.stringify({ ...film, version: 3, captions: before })))!.film
+  assert.deepEqual([old.version, seen(old)], [3, [0.9, 0.9, 0.9]])
+  // Taken hold of beside a face it goes from there, not from where it would have been.
+  const near = film.segments.filter(({ row }) => row === 'caption')[1]
+  const put = done(film, [{ do: 'film', set: { captions: movedTo(film, film.captions!, laidOn(page, film, near)!, { x: 0, y: 200 }) } }], 'hand')
+  assert.equal(put.captions!.aside, false)
+  assert.ok(Math.abs(laidOn(page, put, near)!.y - laidOn(page, film, near)!.y - 200) < 2)
 })
