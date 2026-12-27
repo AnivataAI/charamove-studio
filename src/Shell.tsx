@@ -13,6 +13,8 @@ import { Segments } from './controls'
 import { language, languageChosen, onLanguage } from './copy'
 import { FigureDesk } from './figureDesk'
 import { MenuHost } from './Menu'
+import { UpdateMark, UpdateSheet } from './UpdateField'
+import { Updates, useLookingForUpdates } from './updates'
 import { WindowBar } from './WindowBar'
 
 type Animation = typeof import('./animate/AnimationWorkspace').AnimationWorkspace
@@ -34,6 +36,9 @@ export function Shell({ host }: { host: StudioHost }) {
   const [helping, setHelping] = useState(false)
   const [desk] = useState(() => new AgentDesk(host))
   const [figureDesk] = useState(() => new FigureDesk())
+  const [updates] = useState(() => new Updates(host))
+  useLookingForUpdates(updates)
+  const [updating, setUpdating] = useState(false)
   // An AI's first call takes the animation up, not to the front: it may only ask what there is.
   useEffect(() => desk.start(() => setBegun(true)), [desk])
   const show = (next: 'figure' | 'animation') => {
@@ -66,15 +71,21 @@ export function Shell({ host }: { host: StudioHost }) {
   )
   const alone = useSyncExternalStore(desk.subscribe, () => desk.snapshot().clients.length === 0)
   const connect = alone ? () => setHelping(true) : null
-  const mark = (always: boolean) => <AgentMark desk={desk} always={always} onOpen={() => setHelping(true)} />
+  const mark = (always: boolean) => (
+    <>
+      <UpdateMark updates={updates} onOpen={() => setUpdating(true)} />
+      <AgentMark desk={desk} always={always} onOpen={() => setHelping(true)} />
+    </>
+  )
   return (
     <>
-      <App host={host} desk={figureDesk} shown={!animating} covered={helping} settings={settings} switcher={segments} agents={mark(false)} onConnect={connect} onSettings={setSettings} onKnown={setKnown} />
+      <App host={host} desk={figureDesk} updates={updates} shown={!animating} covered={helping || updating} settings={settings} switcher={segments} agents={mark(false)} onConnect={connect} onSettings={setSettings} onKnown={setKnown} />
       {begun && AnimationWorkspace && (
-        <AnimationWorkspace host={host} desk={desk} figureDesk={figureDesk} known={known} shown={animating} covered={helping || settings} switcher={segments} agents={mark(true)} onConnect={connect} onFigures={() => show('figure')} onSettings={() => setSettings(true)} onReady={begin} onShow={() => ask('animation')} />
+        <AnimationWorkspace host={host} desk={desk} figureDesk={figureDesk} known={known} shown={animating} covered={helping || updating || settings} switcher={segments} agents={mark(true)} onConnect={connect} onFigures={() => show('figure')} onSettings={() => setSettings(true)} onReady={begin} onShow={() => ask('animation')} />
       )}
       <WindowBar />
       <MenuHost />
+      {updating && <UpdateSheet updates={updates} onClose={() => setUpdating(false)} />}
       {helping && <AgentSheet host={host} desk={desk} onClose={() => setHelping(false)} />}
     </>
   )

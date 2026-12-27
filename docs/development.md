@@ -107,3 +107,9 @@ After any change to the dependencies, run `node tools/licences.mjs`. It writes `
 ## Release
 
 The `release` workflow builds installers for macOS (Apple silicon and Intel), Windows and Linux. Started by hand, it keeps them as artifacts of the run; a `v*` tag creates a draft release with them. Installers are not signed.
+
+### Updates
+
+The app looks for a newer version at the address in `plugins.updater` of `src-tauri/tauri.conf.json` (`endpoints`) and takes only what is signed with the key whose public half is there (`pubkey`). While `endpoints` is empty, as it is now, it neither looks nor mentions updates.
+
+To turn them on, make a key pair with `npx tauri signer generate`, keep the private half out of the repository, and set `pubkey` and `endpoints`. A build with `bundle.createUpdaterArtifacts` on and the private half in `TAURI_SIGNING_PRIVATE_KEY` then also writes the update and its `.sig`. The address serves [Tauri's static JSON](https://v2.tauri.app/plugin/updater/#static-json-file). The signature also covers the version number, so sign with `tauri build`, or pass `--app-version`.

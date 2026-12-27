@@ -18,6 +18,7 @@ import { characterOf } from '../characters.ts'
 import { alikeIn, faceName, forbidsChanges, madeOf } from '../livliv/made.ts'
 import { gesturesOf } from '../looking.ts'
 import { canvasOf } from '../newPiece.ts'
+import { uncut } from '../updates.ts'
 import { piecesOf, readVersion } from '../versionRead.ts'
 import { heldOf, loaded, STEP_NAMES } from './agentFigure.ts'
 import { NotDone, refuseElsewhere } from './notDone.ts'
@@ -297,7 +298,7 @@ export class AgentLibrary {
       const { writeOut } = await import('../exporting.ts')
       const size = wanted.what === 'engine' && wanted.frames ? sizeOfFrames(FIGURE_FRAME_CLIPS, wanted.frames, canvasOf(manifest.anime25dPlayback as Playback)) : null
       const onDoing = (doing: Doing) => { this.recorded = size && typeof doing === 'object' ? doing.recorded / size.frames : null }
-      const path = await writeOut(this.host, { id: version, manifest, playback: manifest.anime25dPlayback as Playback, atlasUrl }, name?.trim() || out.name, dir, wanted, { gone: () => by.signal?.aborted ?? false, onDoing }).catch(error => { throw by.signal?.aborted ? new Error('stopped') : error })
+      const path = await uncut(() => writeOut(this.host, { id: version, manifest, playback: manifest.anime25dPlayback as Playback, atlasUrl }, name?.trim() || out.name, dir, wanted, { gone: () => by.signal?.aborted ?? false, onDoing }).catch(error => { throw by.signal?.aborted ? new Error('stopped') : error }))
       return { data: { path, version, ...(size ? { frames: size.frames, frames_mb_about: size.megabytes } : {}), ...madeTold(out.playback), ...(unsaved ? { how: 'This is the version that was saved last: what is unsaved is not in it. save_figure first to have it.' } : {}) } }
     } finally {
       this.recorded = null

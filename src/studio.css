@@ -213,6 +213,7 @@ input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; marg
 .float { border-radius: 16px; background: var(--raised); box-shadow: 0 0 0 1px var(--line), 0 8px 28px var(--shade); }
 .progress { position: relative; height: 4px; border-radius: 2px; background: var(--rail); overflow: hidden; }
 .progress i { position: absolute; top: 0; bottom: 0; width: 36%; border-radius: 2px; background: var(--accent); animation: go 1.4s ease-in-out infinite alternate; }
+.progress.share i { left: 0; animation: none; transition: width 0.2s linear; }
 @keyframes go { from { left: 0; } to { left: 64%; } }
 
 /* Key caps and tooltips */
@@ -524,6 +525,9 @@ textarea::-webkit-scrollbar-track { margin-block: 6px; }
 .settings .field.inline > .select { flex-basis: 240px; width: 240px; }
 .about-studio { display: flex; align-items: center; gap: 12px; }
 .about-studio .link { margin: 0 0 0 auto; padding-right: 0; }
+.update { display: flex; flex-direction: column; gap: 8px; }
+.update-now { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; font-size: 13px; }
+.update-notes { max-height: 120px; margin: 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 /* Whose player draws a character (PlayerMark.tsx): ours the largest */
 .player-mark { display: block; width: auto; height: 14px; }
 .player-mark.ours { width: 92px; height: auto; }

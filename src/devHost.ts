@@ -91,6 +91,20 @@ export const devHost: StudioHost = {
     return { packages: [key], whole: true }
   },
   version: async () => 'dev',
+  // `newer`, set by hand in the page's address, is the version there is.
+  updateLook: async () => {
+    const version = new URLSearchParams(location.search).get('newer')
+    return version === null ? { state: 'unset' } : version ? { state: 'there', version, notes: '- One\n- Two' } : { state: 'newest' }
+  },
+  updateTake: async onShare => {
+    for (let at = 0; at <= 20; at += 1) {
+      onShare(at / 20)
+      await new Promise(resolve => setTimeout(resolve, 100))
+    }
+    return new URLSearchParams(location.search).get('newer') ?? ''
+  },
+  updatePlace: async () => { throw new Error('update-place') },
+  updateOpen: async () => {},
   siteAddress: async () => (connected ? 'https://site.example' : null),
   siteConnect: async code => {
     if (!code.includes('#mfs_')) throw new Error('site-code')

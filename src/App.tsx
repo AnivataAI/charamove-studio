@@ -103,6 +103,8 @@ import { RemoveSheet } from './RemoveSheet'
 import { isTintedTwice, keepPainting, paintingsOf, withPainting } from './paintings'
 import { RepaintSheet } from './RepaintSheet'
 import { SettingsSheet } from './SettingsSheet'
+import type { Updates } from './updates'
+import { atWork, uncut } from './updates'
 import { drawFigure } from './still'
 import { bodyOf, BONES, hangingBones, hasAnchors, restOfSkeleton, skeletonOf } from './skeleton'
 import { Guide, Start } from './Start'
@@ -200,10 +202,11 @@ const NONE_UP: { hand: ReturnType<typeof handsOf>[number], by: typeof NO_REACH }
 /** The figure's workspace. */
 interface Asking { going: boolean, /** Why what the service drew last came to nothing. */ wrong?: string, /** By which words what is on her was drawn. */ words?: string, end: (answered: Answer | { held: string[] }) => void }
 
-export function App({ host, desk, shown: onScreen, covered, settings, switcher, agents, onConnect, onSettings, onKnown }: {
+export function App({ host, desk, updates, shown: onScreen, covered, settings, switcher, agents, onConnect, onSettings, onKnown }: {
   host: StudioHost
   /** Where an AI finds the figure that is open. */
   desk: FigureDesk
+  updates: Updates
   /** Not when the other workspace is: it stays as it is, and does not listen. */
   shown: boolean
   /** Something lies over the window. */
@@ -829,7 +832,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
         })()
         // Given up before anything was sent: nothing is to be paid for.
         if (given()) return
-        const { of, image } = await host.repaintLayer(base, ground.id, layer, seen.redrawn[layer] ?? null, words, seen.figure)
+        const { of, image } = await uncut(() => host.repaintLayer(base, ground.id, layer, seen.redrawn[layer] ?? null, words, seen.figure))
         if (!image) return
         made = { layer, of, image: image.hash, words, ...(tint === 'folds' && was?.recolor ? { baked: { recolor: was.recolor, from: was.redrawn ?? {}, redrawn: seen.redrawn } } : {}) }
         // It is paid for: whether anyone still waits for it or not, it can be had.
@@ -1503,6 +1506,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
   const makeSplit = useRef<(() => void) | null>(null)
 
   const free = busy === null
+  useEffect(() => atWork('figure', !free), [free])
   const usable = free && opened?.editable === true
   const drawing = showing === 'draft' && usable && !comparing
 
@@ -2444,7 +2448,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
       )}
     </div>
     {/* Beside the workspace, not in it: it opens over the other one too. */}
-    {settings && <SettingsSheet link={link} image={image} busy={!free} version={host.version} onClose={() => onSettings(false)} />}
+    {settings && <SettingsSheet link={link} image={image} busy={!free} version={host.version} updates={updates} onClose={() => onSettings(false)} />}
     </>
   )
 }
