@@ -104,6 +104,8 @@ export function ScenePlaces({ bench, film, segment, size, playing, onError }: { 
       element.removeEventListener('pointercancel', end)
       if (!far && onEnd && event.type === 'pointerup') put(spot, to({ x: 0, y: 0 }, false), run)
       bench.state.store?.settle()
+      // The arrow keys go on with it, and leave the segment where it is.
+      over.current?.querySelector<HTMLElement>(`[data-place="${spot.param.key}"]`)?.focus({ preventScroll: true })
       onEnd?.()
     }
     element.addEventListener('pointermove', move)
@@ -143,6 +145,7 @@ export function ScenePlaces({ bench, film, segment, size, playing, onError }: { 
             <button
               type="button"
               className="spot"
+              data-place={spot.param.key}
               aria-label={name}
               title={name}
               style={percent(middle.x, middle.y)}

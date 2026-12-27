@@ -39,7 +39,7 @@
 .segment[aria-pressed="true"] .key::after { content: ""; position: absolute; inset: -5px; rotate: -45deg; }
 
 /* The places of a scene, on the picture. Between them it is as if they were not there. */
-.places { pointer-events: none; }
+.places { pointer-events: none; clip-path: inset(-10px); }
 .places.aiming { pointer-events: auto; cursor: crosshair; touch-action: none; }
 .places.aiming .place { opacity: 0.4; pointer-events: none; }
 .places.aiming .place.aimed { opacity: 1; }
