@@ -220,7 +220,8 @@ export class FilmStore {
     // Each may be free and the two not go together: how long it is now, and that it goes round.
     if (wrongAction(next)) throw new Conflict(this.rev, ['film.action', 'film.seconds', 'film.frame'].filter(id => since.includes(id)).map(id => this.lastOn(id)))
     // What is done by one who is not in the film then would be done by another; nor is there one it could be for alone.
-    const there = everyone(next).map(idOf)
+    // The first is always one there may be: a scene can be put in before they are.
+    const there = [undefined, ...everyone(next)].map(idOf)
     const gone = next.segments.filter(({ who, only }) => (who !== undefined && !there.includes(who)) || (only !== undefined && !there.includes(only)))
     if (gone.length > 0) throw new Conflict(this.rev, gone.map(({ id }) => this.lastOn(since.includes(id) ? id : 'film.others')))
     // Another is the first by it: what was given to the first since is not theirs.
