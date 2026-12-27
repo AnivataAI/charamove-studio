@@ -32,7 +32,7 @@
   .next:has(.button + .button) > svg { margin-left: 12px; }
   .stage:has(.next .button + .button) .preparing { bottom: 112px; }
 }
-.top .going { font-variant-numeric: tabular-nums; }
+.top .going, .messages .going { font-variant-numeric: tabular-nums; }
 
 /* The films there are */
 .film-media .films li { position: relative; }

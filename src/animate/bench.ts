@@ -3,7 +3,7 @@
 
 import type { Pictures, Written } from './written.ts'
 import type { Moving } from './backdrops.ts'
-import type { Figure, FilmKept, StudioHost } from '../host.ts'
+import type { Copying, Figure, FilmKept, StudioHost } from '../host.ts'
 import type { Character } from '../livliv/about.ts'
 import type { MadeOf } from '../livliv/made.ts'
 import type { Opened } from '../characters.ts'
@@ -141,6 +141,8 @@ export interface BenchState {
   /** Of many lines of dialogue, at which it is: taking them in, or listening to them. */
   going: { at: number, of: number } | null
   exporting: Exporting | null
+  /** A film file is being written, or taken in: once that takes a while. */
+  filing: Exporting & { what: 'open' | 'save' } | null
   /** A face is being read off a video. */
   reading: Exporting | null
   /** The beats are clicked while it plays. */
@@ -172,7 +174,7 @@ function beginningIn(film: Film, looked: number, at?: number): { start: number, 
 }
 
 export class Bench {
-  state: BenchState = { films: [], characters: [], store: null, her: null, others: new Map(), joining: false, who: undefined, loading: false, missing: [], playing: false, plain: false, readying: false, hearing: false, going: null, exporting: null, reading: null, ticking: false }
+  state: BenchState = { films: [], characters: [], store: null, her: null, others: new Map(), joining: false, who: undefined, loading: false, missing: [], playing: false, plain: false, readying: false, hearing: false, going: null, exporting: null, filing: null, reading: null, ticking: false }
   readonly sounds = new Map<string, AudioBuffer>()
   readonly pictures = new Map<string, ImageBitmap>()
   readonly videos = new Map<string, Video>()
@@ -386,22 +388,42 @@ export class Bench {
   }
 
   /** Writes film `id` as a file in `dir` with all in it but the figures; gives where. */
-  async saveFile(id: string, dir: string): Promise<string> {
+  async saveFile(id: string, dir: string, signal?: AbortSignal): Promise<string> {
     const { film } = this
     if (film?.id === id) {
       await this.write()
       // One that was only looked at is not kept yet.
       if (!this.state.films.some(film => film.id === id)) await this.host.writeFilm(film)
     }
-    const path = await this.host.saveFilm(id, dir)
+    const path = await this.file('save', how => this.host.saveFilm(id, dir, how), signal)
     if (film?.id === id) await this.list()
     return path
+  }
+
+  private filed = false
+  /** Has a film file written or taken in: one at a time. */
+  private async file(what: 'open' | 'save', work: (how: Copying) => Promise<string>, signal?: AbortSignal): Promise<string> {
+    if (this.filed) throw new Error('filing')
+    refuseCut(signal)
+    const stopping = new AbortController()
+    const stop = () => stopping.abort()
+    signal?.addEventListener('abort', stop)
+    this.filed = true
+    try {
+      return await work({ onShare: share => { if (this.filed) this.put({ filing: { what, share, stop } }) }, signal: stopping.signal })
+    } catch (error) {
+      throw stopping.signal.aborted ? new Error('stopped') : error
+    } finally {
+      this.filed = false
+      signal?.removeEventListener('abort', stop)
+      if (this.state.filing) this.put({ filing: null })
+    }
   }
 
   /** Takes in the film in the file at `path` and opens it; gives how much of it could not be read. */
   async takeFile(path: string, signal?: AbortSignal): Promise<number> {
     if (this.state.exporting) throw new Error('busy')
-    const text = await this.host.takeFilm(path)
+    const text = await this.file('open', how => this.host.takeFilm(path, how), signal)
     refuseCut(signal)
     // It may be there already, as it was or changed since: this is another. One that cannot be read is not kept.
     const read = readFilm({ ...(JSON.parse(text) as object), id: crypto.randomUUID() })

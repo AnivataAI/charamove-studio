@@ -101,6 +101,7 @@ const MOVING = 'The user is moving something just now. Try again in a few second
 
 /** What the bench and the shell say went wrong, for an AI. */
 const REASONS: Record<string, [string, string]> = {
+  filing: ['busy', 'Another film file is being written or opened. Try again when it is done.'],
   busy: ['busy', 'The studio is exporting. Wait for that (get_project lists the jobs) and try again.'],
   cut: ['off', 'The user has disconnected AIs in the studio. Do not go on.'],
   'no-film': ['cannot_do', 'No film is open. Open or begin one with open_project.'],
@@ -999,7 +1000,7 @@ export class Agent {
     if (side && !sidesFor(film.frame).includes(side)) throw new NotDone('cannot_do', `This film can be written with a short_side of ${sidesFor(film.frame).join(', ')}.`)
     const as = asWanted(film, wanted)
     if (what === 'file') {
-      const path = await this.bench.saveFile(film.id, dir ?? await this.host.filmsFolder())
+      const path = await this.bench.saveFile(film.id, dir ?? await this.host.filmsFolder(), by.signal)
       return { data: { path, how: 'The film itself with its sounds, pictures and videos, not the figures: open_project with file opens it, here or in another studio.' } }
     }
     if (what && what !== 'film') {

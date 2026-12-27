@@ -4,7 +4,7 @@
 // only the desktop shell runs.
 
 import type { Character } from './livliv/about'
-import type { AgentAnswer, AgentsPresent, Figure, ImageChosen, MediaKept, SiteShown, StudioHost, Voice } from './host'
+import type { AgentAnswer, AgentsPresent, Copying, Figure, ImageChosen, MediaKept, SiteShown, StudioHost, Voice } from './host'
 
 /** Whether the page was told to connect: to a stand-in that has the first package on it. */
 let connected = false
@@ -32,6 +32,15 @@ const films = new Map<string, { film: { id: string, name: string, figure?: { pac
 const media = new Map<string, ArrayBuffer>()
 const characters = new Map<string, Character>()
 let scenes: { id: string, scene: unknown }[] = []
+/** As a large file is copied, for `slowFiles` seconds, set by hand to see it. */
+async function slowly({ onShare, signal }: Copying): Promise<void> {
+  const seconds = (globalThis as { slowFiles?: number }).slowFiles ?? 0
+  for (let at = 0; at < seconds * 10; at += 1) {
+    if (signal.aborted) throw new Error('stopped')
+    onShare(at / seconds / 10)
+    await new Promise(resolve => setTimeout(resolve, 100))
+  }
+}
 const looked = new Map<string, ArrayBuffer>()
 const asked = new Map<number, (answer: AgentAnswer) => void>()
 const gone = new Set<string>()
@@ -193,12 +202,14 @@ export const devHost: StudioHost = {
   },
   videoPart: async (path, at, length) => looked.get(path)!.slice(at, at + length),
   // What is in it stays in this page's memory: the file is the film's text alone.
-  saveFilm: async id => {
+  saveFilm: async (id, _dir, how) => {
+    await slowly(how)
     const { film } = films.get(id)!
     ;(globalThis as { madeFile?: Blob }).madeFile = new Blob([JSON.stringify(film)])
     return `${film.name}.charafilm`
   },
-  takeFilm: async path => {
+  takeFilm: async (path, how) => {
+    await slowly(how)
     const text = await (await fetch(path)).text()
     if (!text.includes('myriad-animation')) throw new Error('film-not-one')
     return text

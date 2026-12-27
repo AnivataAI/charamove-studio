@@ -5,7 +5,7 @@ import type { EditRecord, Motion, Redrawn } from './edits'
 import type { Part, Size } from './fitting'
 import type { Character } from './livliv/about'
 import { getVersion } from '@tauri-apps/api/app'
-import { invoke } from '@tauri-apps/api/core'
+import { Channel, invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { inHeader } from './inHeader.ts'
@@ -137,6 +137,17 @@ export interface AgentsPresent {
   cut: boolean
 }
 
+/** What is told of copying a large file, once it takes a while, and what stops it: it throws 'stopped' then. */
+export interface Copying { onShare: (share: number) => void, signal: AbortSignal }
+
+async function copying(command: string, args: Record<string, unknown>, { onShare, signal }: Copying): Promise<string> {
+  const [job, told] = [crypto.randomUUID(), new Channel<number>()]
+  told.onmessage = onShare
+  const stop = () => { void invoke('stop_film_file', { job }) }
+  signal.addEventListener('abort', stop)
+  try { return await invoke<string>(command, { ...args, job, told }) } finally { signal.removeEventListener('abort', stop) }
+}
+
 export interface StudioHost {
   figures(): Promise<Figure[]>
   importPackage(path: string): Promise<Figure>
@@ -247,9 +258,9 @@ export interface StudioHost {
   /** Writes a film whole; `film.id` says which. Refused when one of a newer format is there. */
   writeFilm(film: { id: string }): Promise<void>
   /** Writes film `id`, as it was last written, as one file in `dir` with its sounds, pictures and videos, not its figures; gives where. */
-  saveFilm(id: string, dir: string): Promise<string>
+  saveFilm(id: string, dir: string, how: Copying): Promise<string>
   /** Takes in what is in the film in the file at `path`, its sounds, pictures and videos; gives the film, as text. */
-  takeFilm(path: string): Promise<string>
+  takeFilm(path: string, how: Copying): Promise<string>
   importMedia(path: string): Promise<MediaKept>
   /** The sounds among `paths`, and in the folders among them. */
   voices(paths: string[]): Promise<Voice[]>
@@ -381,8 +392,8 @@ export const desktopHost: StudioHost = {
   sceneText: path => invoke('scene_text', { path }),
   films: () => invoke('films'),
   readFilm: async id => JSON.parse(await invoke<string>('read_film', { id })),
-  saveFilm: (id, dir) => invoke('save_film', { id, dir }),
-  takeFilm: path => invoke('take_film', { path }),
+  saveFilm: (id, dir, how) => copying('save_film', { id, dir }, how),
+  takeFilm: (path, how) => copying('take_film', { path }, how),
   writeFilm: film => invoke('write_film', { id: film.id, film: JSON.stringify(film) }),
   importMedia: path => invoke('import_media', { path }),
   wordsIn: async path => {

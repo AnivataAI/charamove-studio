@@ -8,7 +8,7 @@
 //! What is taken in for a film is kept by its content under `media/<hash>.<ext>`, whatever becomes of the
 //! file it was, and never removed: any film may name it, and any step back in one.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -150,6 +150,8 @@ pub struct Animations {
     begun: Mutex<HashMap<String, Begun>>,
     /// Held while a film is written: what is there is looked at first.
     writing: Mutex<()>,
+    /// The film files that are being written or taken in, by the page's name for each: one that is stopped is not here any more.
+    pub(crate) filing: Mutex<HashSet<String>>,
 }
 
 impl Animations {
@@ -168,7 +170,7 @@ impl Animations {
                 }
             }
         }
-        Ok(Self { root, begun: Mutex::default(), writing: Mutex::default() })
+        Ok(Self { root, begun: Mutex::default(), writing: Mutex::default(), filing: Mutex::default() })
     }
 
     /// Takes away what was begun and not finished: the page that wrote it is gone, or the studio ends.
