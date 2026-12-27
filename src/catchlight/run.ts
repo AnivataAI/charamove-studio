@@ -10,7 +10,7 @@ import type { Moment } from '../animate/sample.ts'
 import { LEANS } from '../animate/camera.ts'
 import { changedFrom } from '../animate/changes.ts'
 import { BREATH } from '../animate/document.ts'
-import { STEP, stepOf } from '../animate/runUp.ts'
+import { cutBy, seenStep, STEP, stepOf } from '../animate/cuts.ts'
 import { blinksIn, momentOf } from '../animate/sample.ts'
 import { canMove, Easing, poseOf, shutAt, withoutIn } from './pose.ts'
 import { CatchlightRefused } from './read.ts'
@@ -180,8 +180,9 @@ export class CatchlightRun implements Run {
   go(time: number, budget: number): boolean {
     if (!this.film) return false
     if (this.gone) throw new Error('figure-lost')
-    const step = Math.max(0, stepOf(time))
-    const start = step <= RUN_UP ? FIRST : step - RUN_UP
+    const step = seenStep(this.film, time)
+    // At a cut it stands anew.
+    const start = Math.max(step <= RUN_UP ? FIRST : step - RUN_UP, cutBy(this.film, step) ?? FIRST)
     if (this.at === null || step < this.at || this.at < start || this.begun > start) this.begin(start)
     if (step - this.at! > FAR) this.stepped.resize(SMALL, SMALL)
     const until = performance.now() + budget

@@ -4,6 +4,7 @@ import type { Asked, Step } from './commands.ts'
 import type { Film, Part, Segment } from './document.ts'
 import { CAPTION_FADE } from './captions.ts'
 import { comingOf } from './camera.ts'
+import { cutsIn } from './cuts.ts'
 import { BREATH, endOf, inBreaths, laneOf, LONGEST, LONGEST_ACTION, SHORTEST, wrongAction } from './document.ts'
 import { lineAt } from './lines.ts'
 import { ARM_TIME, FADES, peakOf } from './sample.ts'
@@ -26,6 +27,7 @@ const OWN: Record<string, Partial<Asked>> = {
   sink: { amount: 1 },
   blink: { duration: 0.2 },
   shut: { duration: 1.2, amount: 1 },
+  open: { duration: 3, amount: 1 },
 }
 
 export function usual(part: Part, kind: string, start: number): Asked {
@@ -45,7 +47,7 @@ export function seenAt(segment: Segment): number {
   // What passes before everyone is there about its middle, a transition above all.
   if (segment.row === 'front') return segment.start + Math.min(1.5, segment.duration / 2)
   if (segment.row === 'show') return segment.start + Math.min(segment.fadeIn ?? 0, segment.duration / 2)
-  return segment.part === 'gesture' ? segment.start + Math.min(ARM_TIME + 0.1, segment.duration / 2) : peakOf(segment)
+  return segment.part === 'gesture' && !cutsIn(segment) ? segment.start + Math.min(ARM_TIME + 0.1, segment.duration / 2) : peakOf(segment)
 }
 
 /** Where to go from `time` for `segment` to be seen; null: it is seen there. Just begun, there is nothing of it yet. */

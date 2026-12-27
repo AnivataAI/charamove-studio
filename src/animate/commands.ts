@@ -8,8 +8,9 @@ import type { Recording } from './recording.ts'
 import { halvesOf } from './camera.ts'
 import { alongIn, everyone, idOf, moved, otherOf, whoOf } from './cast.ts'
 import { parted } from './captions.ts'
+import { cutsIn, cutsOut } from './cuts.ts'
 import { passing } from './entrances.ts'
-import { CAST_SINCE, endOf, figureSince, FRAME_RATES, idsOf, intoAfter, isByFigures, isLaid, LETTERING_SINCE, LINES_SINCE, LONGEST, MOST_CAST, MOST_SCENES, MOST_SEGMENTS, mediaOf, mostOf, newId, partsWithin, PLAN_SINCE, sceneSince, SHORTEST, usualCaptions, usualLettering, versionFor, wrongAction, wrongCaptions, wrongLettering, wrongParts, wrongScene, wrongWith, wrongStand } from './document.ts'
+import { CAST_SINCE, endOf, figureSince, FRAME_RATES, idsOf, intoAfter, isByFigures, isLaid, LETTERING_SINCE, LINES_SINCE, LONGEST, MOST_CAST, MOST_SCENES, MOST_SEGMENTS, mayCut, mediaOf, mostOf, newId, partsWithin, PLAN_SINCE, sceneSince, SHORTEST, usualCaptions, usualLettering, versionFor, wrongAction, wrongCaptions, wrongLettering, wrongParts, wrongScene, wrongWith, wrongStand } from './document.ts'
 import { mendable, mended } from './pulse.ts'
 import { wrongRecording } from './recording.ts'
 
@@ -155,6 +156,11 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       // What a half of a shot kept in mind of all of it is over once it moves or leans otherwise.
       const half = { ...('move' in step.set ? { slide: undefined } : {}), ...('roll' in step.set || 'turn' in step.set ? { leans: undefined } : {}) }
       const changed = tidied({ ...segment, ...behind, ...half, ...(only ? {} : lineOf(segment)), ...(step.set.ease ? { curve: undefined } : {}), ...step.set, ...values, ...(step.set.kind !== undefined && step.set.amount === undefined ? { amount: Math.min(segment.amount, mostOf(step.set.kind)) } : {}), id: segment.id, source: only || step.beside ? segment.source : by, ...(only || step.beside || step.set.locked !== undefined ? {} : { locked: true }) })
+      // Made one that is not cut to, or that is held, it is cut no more there.
+      if (changed.cut && step.set.cut === undefined && (!mayCut(changed) || (changed.then === 'hold' && changed.cut !== 'in'))) {
+        if (mayCut(changed) && changed.cut === 'both') changed.cut = 'in'
+        else delete changed.cut
+      }
       const wrong = wrongWith(changed, next)
       if (wrong) throw new Refused(at, wrong)
       segments[index] = changed
@@ -172,7 +178,7 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       const under = segment.under === undefined ? null : parted(segment.under, share)
       const half = (index: 0 | 1) => ({ ...(text ? { text: text[index] } : {}), ...(text && under ? { under: under[index] } : {}) })
       // One who is seen on goes on being seen: they come once, and go once.
-      const shots = segment.row === 'show' ? [{ fadeOut: undefined, leave: undefined }, { fadeIn: undefined, enter: undefined }] : segment.row !== 'camera' ? [{}, {}] : step.her ? halvesOf({ ...next, segments: segments.filter(segment => segment !== null) }, step.her, segment, share) : [{}, { fadeIn: undefined }]
+      const shots = segment.row === 'show' ? [{ fadeOut: undefined, leave: undefined }, { fadeIn: undefined, enter: undefined }] : segment.cut ? [{ cut: cutsIn(segment) ? 'in' : undefined }, { cut: cutsOut(segment) ? 'out' : undefined }] as const : segment.row !== 'camera' ? [{}, {}] : step.her ? halvesOf({ ...next, segments: segments.filter(segment => segment !== null) }, step.her, segment, share) : [{}, { fadeIn: undefined }]
       const first = tidied({ ...segment, ...lineOf(segment), ...half(0), ...shots[0], duration: step.at - segment.start, source: by, locked: true })
       segments[index] = first
       const { id: _, source: __, ...rest } = segment

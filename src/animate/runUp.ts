@@ -1,11 +1,11 @@
 // Where she is run up from to be as she would be at a time: a figure's player only goes forward.
 
 import type { Film } from './document.ts'
+import { cutBy, STEP, stepOf } from './cuts.ts'
 import { BREATH, endOf } from './document.ts'
 import { around, loops } from './loop.ts'
 
-/** How far she is moved at a time: how she eases goes by it, so it is the same everywhere. */
-export const STEP = 1 / 60
+export { STEP, stepOf }
 /** She is run up from at least this long before, seconds; what hangs is then where it would be. */
 const RUN_UP = 3
 /** A light passes into the next for so long after (seconds) before that is no longer seen. */
@@ -14,8 +14,6 @@ export const LIGHT_PASSES = 7
 const STOOD = BREATH
 /** A loop is run up over two: its first frame and its last are then hers as she goes round and round. */
 const ROUND_UP = 2 * BREATH
-
-export const stepOf = (time: number) => Math.round(time / STEP)
 
 /** The step to run up to `step` from: early enough for what hangs, before a hand up then was raised, and before the light last changed. */
 export function startFor(film: Pick<Film, 'segments' | 'action' | 'seconds'>, step: number): number {
@@ -31,7 +29,10 @@ export function startFor(film: Pick<Film, 'segments' | 'action' | 'seconds'>, st
   }
   if (round) return stepOf(start)
   // From the beginning, she has stood there a while.
-  return start <= 0 ? -stepOf(STOOD) : stepOf(start)
+  const from = start <= 0 ? -stepOf(STOOD) : stepOf(start)
+  // Nothing of what was before a cut is left after it: she stands anew there.
+  const cut = cutBy(film, step)
+  return cut === null ? from : Math.max(from, cut - 1)
 }
 
 /**

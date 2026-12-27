@@ -25,7 +25,8 @@ import { ShotComing, ShotFraming, ShotList } from './CameraPanel'
 import { addedAt, seenAt, usual } from './adding'
 import { callOf, filmOf, inOrder, isAlong, wholeFilm } from './cast'
 import { kindName, words } from './copy'
-import { CURVED, endOf, isLaid, KINDS, PARTS, SHORTEST } from './document'
+import { cutsIn, cutsOut } from './cuts'
+import { CURVED, endOf, isLaid, KINDS, mayCut, PARTS, SHORTEST } from './document'
 import { EaseCurve } from './EaseCurve'
 import type { Passage } from './entrances'
 import { PASSAGES, passageOf, passing } from './entrances'
@@ -280,7 +281,7 @@ function Chosen({ bench, state, film, segment, act, onChoose, onError }: { bench
       </>
     )
   } else if (part) {
-    const moves = kind !== 'blink'
+    const moves = kind !== 'blink' && kind !== 'open'
     // A rise as far as this figure's body gives; what is asked past it is drawn as that.
     const run = bench.member(segment.who)?.run
     const farthest = kind !== 'rise' && kind !== 'sink' ? 100 : run ? percent(run.rises?.[kind] ?? 1) : Math.max(100, percent(segment.amount))
@@ -298,11 +299,12 @@ function Chosen({ bench, state, film, segment, act, onChoose, onError }: { bench
               {CURVED.includes(part) && <EaseCurve curve={segment.curve ?? CURVES[segment.ease ?? 'soft']} onChange={curve => set({ curve }, 'curve')} onEnd={() => bench.state.store?.settle()} />}
             </Field>
             <div className="pair">
-              <Seconds name={words.fadeIn} value={into} min={0} max={5} onChange={fadeIn => set({ fadeIn }, 'fadeIn')} />
-              <Seconds name={words.fadeOut} value={out} min={0} max={5} onChange={fadeOut => set({ fadeOut }, 'fadeOut')} />
+              {!cutsIn(segment) && <Seconds name={words.fadeIn} value={into} min={0} max={5} onChange={fadeIn => set({ fadeIn }, 'fadeIn')} />}
+              {!cutsOut(segment) && <Seconds name={words.fadeOut} value={out} min={0} max={5} onChange={fadeOut => set({ fadeOut }, 'fadeOut')} />}
             </div>
           </>
         )}
+        {!film.action && mayCut(segment) && <Field name={words.cutTo}><Segments name={words.cutTo} value={segment.cut ?? 'none'} choices={(['none', 'in', 'out', 'both'] as const).map(cut => ({ value: cut, name: words.cutTos[cut], disabled: segment.then === 'hold' && (cut === 'out' || cut === 'both') }))} onPick={cut => set({ cut: cut === 'none' ? undefined : cut }, 'cut')} /></Field>}
         {moves && !swings(kind) && <Field name={words.then}><Segments name={words.then} value={segment.then ?? 'back'} choices={(['back', 'hold'] as const).map(then => ({ value: then, name: words.thens[then] }))} onPick={then => set({ then }, 'then')} /></Field>}
       </>
     )
@@ -361,7 +363,7 @@ function Chosen({ bench, state, film, segment, act, onChoose, onError }: { bench
         {far}
         <div className="pair">
           <Seconds name={words.from} value={segment.start} min={0} max={film.seconds} onChange={start => set({ start }, 'start')} />
-          <Seconds name={words.long} value={segment.duration} min={part === 'gesture' ? ARM_TIME * 2 : SHORTEST} max={recording ? Math.floor((recording.seconds - (segment.into ?? 0)) * 100) / 100 : 1200} onChange={duration => set({ duration, ...(segment.peak === undefined ? {} : { peak: Math.min(segment.peak, duration) }) }, 'duration')} />
+          <Seconds name={words.long} value={segment.duration} min={part === 'gesture' && !segment.cut ? ARM_TIME * 2 : SHORTEST} max={recording ? Math.floor((recording.seconds - (segment.into ?? 0)) * 100) / 100 : 1200} onChange={duration => set({ duration, ...(segment.peak === undefined ? {} : { peak: Math.min(segment.peak, duration) }) }, 'duration')} />
         </div>
         {body}
       </div>

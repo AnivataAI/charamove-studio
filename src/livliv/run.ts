@@ -15,7 +15,7 @@ import { alike } from '../animate/cast.ts'
 import { changedFrom } from '../animate/changes.ts'
 import { BREATH } from '../animate/document.ts'
 import { filled } from '../animate/fills.ts'
-import { STEP, stepOf } from '../animate/runUp.ts'
+import { cutBy, seenStep, STEP, stepOf } from '../animate/cuts.ts'
 import { blinksIn, facesAt, momentOf } from '../animate/sample.ts'
 import { drawnFaces, poseOf, wholeOf } from './pose.ts'
 import { signOn } from './sign.ts'
@@ -60,6 +60,9 @@ export function standFor(file: Pick<LivLivFile, 'model'>): Film['stand'] {
   const size = Math.max(0.3, Math.min(3, 0.94 * height / Math.max(high / 4, body.ground_y - top)))
   return { x: 0.5, y: Math.round((0.985 + size * (high - body.ground_y) / height) * 1000) / 1000, size: Math.round(size * 1000) / 1000 }
 }
+
+/** So many steps it stands in what it is cut to before it is seen in it. */
+const SETTLES = 120
 
 interface Kept { stood: Stood, blink: number | null }
 
@@ -228,7 +231,7 @@ export class LivLivRun implements Run {
     if (this.puppet.gl.isContextLost()) this.lost ??= performance.now()
     if (this.gone) throw new Error('figure-lost')
     if (this.lost !== null) return false
-    const step = Math.max(0, stepOf(time))
+    const step = seenStep(this.film, time)
     this.begin(step)
     const until = performance.now() + budget
     while (this.at! < step) {
@@ -269,6 +272,14 @@ export class LivLivRun implements Run {
 
   private advance(): void {
     this.at! += 1
+    // What it is cut to it has been in for a while, with all that hangs on it at rest.
+    if (cutBy(this.film!, this.at!) === this.at) {
+      this.blink = null
+      for (let index = 0; index < SETTLES; index += 1) {
+        this.ask()
+        this.step()
+      }
+    }
     this.ask()
     this.step()
     if (this.at! >= 0 && this.at! % EVERY === 0 && !this.kept.has(this.at!)) this.kept.set(this.at!, { stood: taken(this.puppet), blink: this.blink })
@@ -276,7 +287,9 @@ export class LivLivRun implements Run {
 
   /** Has it asked for what the film has it do at the step it stands at. */
   private ask(): void {
-    const [step, time] = [this.at!, Math.max(0, this.at! * STEP - EASED)]
+    // What it eases by is asked for so much earlier, but not from before a cut.
+    const step = this.at!
+    const time = Math.max(0, (cutBy(this.film!, step) ?? 0) * STEP, step * STEP - EASED)
     if (this.blink !== step && blinksIn(this.film!, (step - 1) * STEP, step * STEP)) this.blink = step
     const { BLINK_HOLD, blinkOpen, blinkOver } = this.player
     const since = this.blink === null ? 0 : (step - this.blink) * STEP
