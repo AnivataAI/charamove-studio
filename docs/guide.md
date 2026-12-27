@@ -125,7 +125,7 @@ Add these under **Source**. Files are copied into the app, and the originals are
 
 ### Timeline
 
-The timeline holds segments, not keyframes. Drag a segment to move it, drag its ends to change its length, or split or delete it. The panel on the right sets its amount, start, length, easing, and how it fades in and out. Segments snap to the beats. A film can be up to 20 minutes long.
+The timeline holds segments, not keyframes. Drag a segment to move it, drag its ends to change its length, or split or delete it. The panel on the right sets its amount, start, length, easing, and how it fades in and out. Moves, shots and scenes on the right are added at the playhead with a click, or dragged onto the timeline. Segments snap to the beats. A film can be up to 20 minutes long.
 
 To move along a long film once the timeline is zoomed in, turn the wheel over the ruler, or anywhere on the timeline with Shift held; drag the bar below it; or drag with the right button. The playhead or a segment dragged to an edge takes the timeline along.
 

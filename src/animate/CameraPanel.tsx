@@ -46,7 +46,7 @@ export const shotName = ({ kind, move }: Pick<Segment, 'kind' | 'move'>) => (mov
 function Picks<K extends string>({ name, kinds, names, value, disabled, onPick }: { name: string, kinds: readonly K[], names: Record<string, string>, value?: K, disabled?: boolean, onPick: (kind: K) => void }) {
   return (
     <div className={kinds.length === 9 ? 'moves thirds' : 'moves'} role="toolbar" aria-label={name}>
-      {kinds.map(kind => <button key={kind} type="button" aria-pressed={value === undefined ? undefined : kind === value} disabled={disabled} onClick={() => onPick(kind)}><ShotIcon kind={kind} /><em>{names[kind]}</em></button>)}
+      {kinds.map(kind => <button key={kind} type="button" aria-pressed={value === undefined ? undefined : kind === value} data-carry={value === undefined ? '' : undefined} disabled={disabled} onClick={() => onPick(kind)}><ShotIcon kind={kind} /><em>{names[kind]}</em></button>)}
     </div>
   )
 }

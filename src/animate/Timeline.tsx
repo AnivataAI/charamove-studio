@@ -22,6 +22,7 @@ import { kindName, words } from './copy'
 import { endOf, intoAfter, isLaid, laneOf, PARTS, SHORTEST } from './document'
 import { seenAt, toSee } from './adding'
 import { Along, Following, wheelAlong } from './along'
+import { lands } from './carry'
 import { passageOf } from './entrances'
 import { shotAt } from './camera'
 import { shotName, ShotIcon } from './CameraPanel'
@@ -270,6 +271,33 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
   }, [])
 
   const timeAt = (clientX: number) => (clientX - box.current!.getBoundingClientRect().left + box.current!.scrollLeft - GUTTER) / scaleNow.current
+  // What is carried here from the right goes where it is let go.
+  const carriedFrom = useRef<number | null>(null)
+  useEffect(() => lands({
+    over: (x, y) => {
+      const element = box.current!
+      const { left, top, bottom } = element.getBoundingClientRect()
+      if (x < left + GUTTER || x > left + element.clientWidth || y < top || y > bottom) {
+        if (carriedFrom.current !== null) along.current!.stop()
+        return null
+      }
+      if (carriedFrom.current === null) {
+        if (bench.state.playing) bench.pause()
+        carriedFrom.current = bench.time
+      }
+      if (!along.current!.held) along.current!.from(x)
+      bench.seek(timeAt(x))
+      along.current!.to(x, () => bench.seek(timeAt(x)))
+      return bench.time
+    },
+    end: back => {
+      if (carriedFrom.current === null) return
+      along.current!.stop()
+      following.current!.again()
+      if (back) bench.seek(carriedFrom.current)
+      carriedFrom.current = null
+    },
+  }), [bench])
   const openMenu = (event: MouseEvent<HTMLElement>, row: string | null) => menuAt(event, [
     ...menuOf({ row, time: Math.max(0, Math.min(film.seconds, timeAt(event.clientX))) }),
     LINE,

@@ -57,7 +57,7 @@ function useKept({ keptScenes }: Bench): readonly Kept[] {
 }
 
 /** Those the user keeps, each by its picture. `onError`: they can be given away and taken off here too. */
-function Own({ bench, onPick, onError }: { bench: Bench, onPick: (scene: KeptScene) => void, onError?: (error: unknown) => void }) {
+function Own({ bench, carried, onPick, onError }: { bench: Bench, /** Whether one may be carried onto the timeline. */ carried?: true, onPick: (scene: KeptScene) => void, onError?: (error: unknown) => void }) {
   const all = useKept(bench)
   const [gone, setGone] = useState<KeptScene | null>(null)
   const { keptScenes } = bench
@@ -77,7 +77,7 @@ function Own({ bench, onPick, onError }: { bench: Bench, onPick: (scene: KeptSce
       <div className="ready-scenes">
         {all.map(kept => (
           <div key={kept.id} className="own-scene" onContextMenu={onError && (event => menuAt(event, more(kept), event.currentTarget))}>
-            <button type="button" title={kept.scene.name} onClick={() => onPick(kept.scene)}>
+            <button type="button" title={kept.scene.name} data-carry={carried && ''} onClick={() => onPick(kept.scene)}>
               {kept.scene.picture ? <img src={kept.scene.picture} alt="" draggable={false} /> : <i aria-hidden />}<em>{kept.scene.name}</em>
             </button>
             {onError && <IconButton icon="more" name={copy.figureMore(kept.scene.name)} onClick={event => menuUnder(event, more(kept))} />}
@@ -89,7 +89,7 @@ function Own({ bench, onPick, onError }: { bench: Bench, onPick: (scene: KeptSce
 }
 
 /** What is there to begin with, each by its picture. */
-function Ready({ disabled, onPick }: { disabled?: boolean, onPick: (id: ReadyScene) => void }) {
+function Ready({ carried, disabled, onPick }: { carried?: true, disabled?: boolean, onPick: (id: ReadyScene) => void }) {
   return (
     <>
       {SCENE_GROUPS.map(group => (
@@ -97,7 +97,7 @@ function Ready({ disabled, onPick }: { disabled?: boolean, onPick: (id: ReadySce
           <span>{words.sceneGroups[group]}</span>
           <div className="ready-scenes">
             {READY_SCENES.filter(each => each.group === group).map(({ id }) => (
-              <button key={id} type="button" disabled={disabled} onClick={() => onPick(id)}>
+              <button key={id} type="button" data-carry={carried && ''} disabled={disabled} onClick={() => onPick(id)}>
                 <img src={PICTURES[`../scenes/ready/${id}.webp`]} alt="" draggable={false} /><em>{words.sceneNames[id]}</em>
               </button>
             ))}
@@ -129,8 +129,8 @@ export function SceneField({ bench, onChoose, onError }: { bench: Bench, onChoos
   }
   return (
     <Field name={words.scenes} aside={<span className="links"><Link name={words.keptOpen} onClick={() => { take().catch(onError) }}>{words.keptTake}</Link><Link onClick={() => act(() => put({ name: words.sceneOwn, code: BLANK }, 'behind'))}>{words.sceneNew}</Link></span>}>
-      <Own bench={bench} onError={onError} onPick={scene => act(() => put(scene, scene.group))} />
-      <Ready onPick={id => {
+      <Own bench={bench} carried onError={onError} onPick={scene => act(() => put(scene, scene.group))} />
+      <Ready carried onPick={id => {
         const { film } = bench
         readyScene(id, words.sceneNames[id]).then(scene => { if (bench.film?.id !== film?.id) return
           const { group } = READY_SCENES.find(each => each.id === id)!
