@@ -61,6 +61,7 @@ The page works with files, packages, sites and services only through `StudioHost
 | `face.worker.ts`, `performance.ts` | Reading a face, and turning it into movement |
 | `cast.ts`, `camera.ts`, `shots.ts` | Characters and shots |
 | `lettering.ts` | Animated captions with JIZURA |
+| `tones.ts` | How dark what is behind the lettering is, to choose its colours |
 | `exportFrames.ts`, `exportSheet.ts`, `exportMouths.ts` | Game assets |
 | `checking.ts` | The checks an AI can run |
 | `agent.ts`, `agentFigure.ts` | The AI tools for films and figures |

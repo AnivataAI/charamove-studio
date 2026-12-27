@@ -16,7 +16,7 @@ import type { Who } from './cast.ts'
 import { alike, everyone, filmOf, idOf, seenOf, showsOf, standing } from './cast.ts'
 import { onWay } from './entrances.ts'
 import { castFor, compose } from './compose.ts'
-import { drawLettering, letteringFor } from './lettering.ts'
+import { drawLettering, letteringFor, spansAt } from './lettering.ts'
 import { framesOf } from './exportFrames.ts'
 import { lineAt } from './lines.ts'
 import { loops } from './loop.ts'
@@ -189,7 +189,10 @@ export class Looker {
         own.setFilm(theirs)
         await own.shade(theirs)
       }
-      for (const { film } of shown) await letteringFor(film)
+      for (const film of films) {
+        await letteringFor(film)
+        await bench.toned(film, { spans: spansAt(film, times) })
+      }
       const moments: Told[] = []
       const stopped: Stopped[] = []
       let part: CanvasRenderingContext2D | undefined

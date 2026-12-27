@@ -12,6 +12,7 @@ import { AudioBufferSource, EncodedPacket, EncodedVideoPacketSource, Mp4OutputFo
 import { breathe } from '../breathe.ts'
 import { filmOf } from './cast.ts'
 import { letteringFor } from './lettering.ts'
+import { tonesFor } from './tones.ts'
 import { castFor, compose, dropPages } from './compose.ts'
 import { mixed, RATE } from './sounds.ts'
 import { AUDIO_BITRATE, bitrateOf, codecOf, sizedTo } from './written.ts'
@@ -95,6 +96,8 @@ export async function exportFilm({ host, film, as, run, backdrops, sounds, dir, 
       await one.shade(own)
     }
     await letteringFor(film)
+    await tonesFor(film, backdrops, { signal, again: true })
+    last = performance.now()
     const check = () => {
       if (signal.aborted) throw new ExportFailed('stopped')
       if (failed) throw failed

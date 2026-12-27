@@ -51,6 +51,7 @@ import { pulseOf, withMusic, type BeatFix } from './pulse.ts'
 import { layerOver } from './layers.ts'
 import { roomFor } from './room.ts'
 import { actionAt } from './adding.ts'
+import { tonesFor } from './tones.ts'
 import { Backdrops } from './backdrops.ts'
 import { Scenes } from '../scenes/scenes.ts'
 import { Video } from './video.ts'
@@ -659,6 +660,13 @@ export class Bench {
   lose(film: Pick<Film, 'id'> | null, media: string, moving?: Moving): void {
     if (moving && this.videos.get(media) !== moving) return
     if (film && this.film?.id === film.id && !this.state.missing.includes(media)) this.put({ missing: [...this.state.missing, media] })
+  }
+
+  /** Settles once it is known how dark what stands behind the lettering of `film` is (tones.ts), with pictures of its own: what fails there says nothing of what is shown. */
+  async toned(film: Film, how: Parameters<typeof tonesFor>[2] = {}): Promise<void> {
+    await this.loadMedia([film])
+    const backdrops = new Backdrops(this.pictures, this.videos, () => {}, new Scenes(this, { needed: true }))
+    try { await tonesFor(film, backdrops, how) } finally { backdrops.dispose() }
   }
 
   keep(id: string, loaded: AudioBuffer | ImageBitmap | Video): void {

@@ -7,9 +7,10 @@ import type { Film, Lettering, Segment } from './document.ts'
 import { standsMost } from './cast.ts'
 import { endOf } from './document.ts'
 import { pulseOf } from './pulse.ts'
+import { tonesOf, type Tone } from './tones.ts'
 
 /** What of the engine is used here. */
-interface Scheme { bg: string, fg: string, accent: string }
+interface Scheme { bg: string, fg: string, accent: string, accent2: string, sub: string, ink: string, dim: string, ghostA: string, ghostB: string, grad?: string[] }
 interface Line { text: string, note: string | null, impact: boolean, emph: string[], manual: string[] | null, gapBefore: boolean, src: number, lrc: number, interlude?: true, secs?: number }
 /** `companion`: the other half of the words, at the other side of her. */
 interface Cut { index: number, morph?: { dur: number } | null, trans?: string | null, words: string[], line: number, start: number, end: number, dur: number, layout: string, scheme: number, inDur: number, outDur: number, companion?: Cut, zone?: Zone, text: string }
@@ -26,6 +27,10 @@ interface Engine {
   parseLyrics: (raw: unknown) => { lines: Line[], meta: Record<string, string> }
   detectLang: (text: string) => string
   h: (...keys: number[]) => number
+  /** How well one is read on the other, 1 to 21; and a colour moved from `ground` until it is `least` so. */
+  contrast: (one: string, other: string) => number
+  fitContrast: (colour: string, ground: string, least: number) => string
+  mix: (one: string, other: string, share: number) => string
   defaultProject: () => Record<string, unknown> & { fx: Record<string, unknown> }
   omakase: (project: object, random: () => number, theme: string | null) => Record<string, unknown> & { fx: Record<string, unknown>, colors: Record<string, unknown> }
   plan: (project: object, audio: object | null) => Plan
@@ -228,7 +233,10 @@ const KEPT = 30
 /** How much of a cut its words take to come, and to go, at most. */
 const [COMING, GOING] = [0.3, 0.2]
 
-function planned(film: Film, J: Engine): Plan {
+/** The design of `film`: as it is at `time`, else each cut as it is in its middle. */
+const planned = (film: Film, J: Engine, time?: number): Plan => (film.lettering!.colours ? designOf(film, J) : suited(designOf(film, J), film, J, time))
+
+function designOf(film: Film, J: Engine): Plan {
   const { lettering, frame } = film
   const stand = standsMost(film)
   const looks = JSON.stringify([lettering, frame.width, frame.height, frame.fps, film.seconds, film.words?.language, lettering!.place !== 'behind' && stand])
@@ -248,6 +256,132 @@ function planned(film: Film, J: Engine): Plan {
   read(plan)
   made = [{ segments: film.segments, media: film.media, looks, key, plan }, ...made.filter(each => each.plan !== plan)].slice(0, KEPT)
   return plan
+}
+
+/** Read less well than this, letters want other colours; so well those are read without doubt. */
+const [LEAST_READ, WELL_READ] = [3, 4.5]
+/** The colours a cut has from a time on. */
+type Turn = { at: number, scheme: number }
+const suitedTo = new WeakMap<Plan, { tones: readonly Tone[], turns: Turn[][], turnsOf: (tones: readonly Tone[]) => Turn[][], style: Plan['style'], plans: Map<string, Plan> }>()
+
+/**
+ * The colours of a design are chosen to be read on its own ground. Where a backdrop covers that and they are not read on
+ * it, they are those the same style has for such a ground; the rest of the design stays. Each cut as it is at `time`,
+ * else in its middle.
+ */
+function suited(plan: Plan, film: Film, J: Engine, time?: number): Plan {
+  const tones = tonesOf(film)
+  if (tones.length === 0) return plan
+  let had = suitedTo.get(plan)
+  if (!had) {
+    const schemes = [...plan.style.schemes]
+    suitedTo.set(plan, had = { tones: [], turns: [], turnsOf: turnsFor(plan, schemes, J), style: { ...plan.style, schemes }, plans: new Map() })
+  }
+  if (had.tones !== tones) Object.assign(had, { tones, turns: had.turnsOf(tones) })
+  const { style, turns, plans } = had
+  const now = plan.cuts.map(({ start, end }, index) => turns[index].findLast(({ at }) => at <= (time ?? (start + end) / 2))!.scheme)
+  if (now.every((scheme, index) => scheme === plan.cuts[index].scheme % plan.style.schemes.length)) return plan
+  const key = now.join()
+  let made = plans.get(key)
+  if (!made) {
+    made = { ...plan, style, cuts: plan.cuts.map((cut, index) => (now[index] === cut.scheme ? cut : { ...cut, scheme: now[index], ...(cut.companion ? { companion: { ...cut.companion, scheme: now[index] } } : {}) })) }
+    plans.set(key, made)
+  }
+  return made
+}
+
+/** Tells the colours of each cut of `plan` before the tones it is given, new ones put at the end of `schemes`. Those of a cut change once at the most: where that is not enough, they are such as are read on both. */
+function turnsFor(plan: Plan, schemes: Scheme[], J: Engine): (tones: readonly Tone[]) => Turn[][] {
+  const own = plan.style.schemes
+  const made = new Map<string, number>()
+  /** What the measure of contrast gives a dark ground too much by: a deep red on near black has 3 and is hardly read. */
+  const over = (ground: string) => (J.contrast(ground, '#000000') < 4.6 ? 4 / 3 : 1)
+  const contrast = (colour: string, ground: string) => J.contrast(colour, ground) / over(ground)
+  const readOn = (colour: string, on: readonly Tone[]) => Math.min(...on.map(tone => contrast(colour, tone.colour)))
+  /** `colour` neither dark nor light. */
+  const between = (colour: string) => {
+    const light = (one: string) => J.contrast(one, '#000000') / 4.6
+    const end = light(colour) > 1 ? '#000000' : '#FFFFFF'
+    let [low, high] = [0, 1]
+    for (let step = 0; step < 8; step += 1) {
+      const share = (low + high) / 2
+      if (light(J.mix(colour, end, share)) > 1 === light(colour) > 1) low = share
+      else high = share
+    }
+    return J.mix(colour, end, high)
+  }
+  /** What else is written or drawn with is seen there too; `share`: so much of what is usual is enough. */
+  const fitted = (scheme: Scheme, on: readonly Tone[], share = 1): Scheme => {
+    const seen = (colour: string, least: number) => {
+      if (readOn(colour, on) >= least * share) return colour
+      const worst = on.reduce((worst, tone) => (contrast(colour, tone.colour) < contrast(colour, worst.colour) ? tone : worst))
+      const moved = J.fitContrast(colour, worst.colour, least * over(worst.colour))
+      return readOn(moved, on) >= least * 0.98 ? moved : between(colour)
+    }
+    const { sub, accent, accent2, ghostA, ghostB, grad } = scheme
+    return { ...scheme, sub: seen(sub, 3), accent: seen(accent, 2.4), accent2: seen(accent2, 2.4), ghostA: seen(ghostA, 1.35), ghostB: seen(ghostB, 1.35), ...(grad ? { grad: grad.map(colour => seen(colour, 2.4)) } : {}) }
+  }
+  const put = (scheme: Scheme) => {
+    const key = JSON.stringify(scheme)
+    if (!made.has(key)) made.set(key, schemes.push(scheme) - 1)
+    return made.get(key)!
+  }
+  const turned = ({ bg: fg, fg: bg, ...rest }: Scheme): Scheme => ({ ...rest, bg, fg, sub: J.mix(fg, bg, 0.25), dim: J.mix(bg, fg, 0.12), ink: rest.ink === bg ? fg : rest.ink })
+  /** The colours that are read on all of `on`: those it has; others of the style; words in the colour of a ground on that of the words. */
+  const chosen = (first: number, on: readonly Tone[]): { read: number, scheme: () => number } | null => {
+    // On its own ground a style is as it was made.
+    const covered = on.filter(({ colour }) => colour !== own[first].bg)
+    const read = readOn(own[first].fg, covered)
+    if (read >= LEAST_READ) {
+      return { read: Math.min(WELL_READ, read), scheme: () => {
+        // Some of its words are in its other colours: only what is hardly seen is made to be.
+        const seen = fitted(own[first], covered, 0.8)
+        return JSON.stringify(seen) === JSON.stringify(own[first]) ? first : put(seen)
+      } }
+    }
+    const well = (one: Scheme) => Math.min(WELL_READ, readOn(one.fg, on))
+    const best = [...own, turned(own[first]), ...own.map(turned)].reduce((best, each) => (well(each) > well(best) ? each : best))
+    return well(best) >= LEAST_READ ? { read: well(best), scheme: () => put(fitted(best, on)) } : null
+  }
+  const turnsBefore = ({ scheme, start, end }: Plan['cuts'][number], there: readonly Tone[]): Turn[] => {
+    const first = scheme % own.length
+    const always = (scheme: number) => [{ at: -Infinity, scheme }]
+    if (there.length === 0) return always(first)
+    // Between them its own ground is seen.
+    const on: Tone[] = []
+    let until = start
+    for (const tone of [...there, { from: end, to: end, colour: own[first].bg }]) {
+      if (tone.from > until + 0.01) on.push({ from: until, to: tone.from, colour: own[first].bg })
+      if (tone.to > tone.from) on.push(tone)
+      until = tone.to
+    }
+    const one = chosen(first, on)
+    if (one) return always(one.scheme())
+    const two = on.slice(1).flatMap((tone, index) => {
+      const [before, after] = [chosen(first, on.slice(0, index + 1)), chosen(first, on.slice(index + 1))]
+      return before && after ? [{ read: Math.min(before.read, after.read), at: tone.from, before, after }] : []
+    })
+    if (two.length > 0) {
+      const { at, before, after } = two.reduce((best, each) => (each.read > best.read ? each : best))
+      return [{ at: -Infinity, scheme: before.scheme() }, { at, scheme: after.scheme() }]
+    }
+    // It goes to and fro, or is neither dark nor light. Where no colour is read on all, the one that is for the longest.
+    const { bg, fg, ...rest } = own[first]
+    const both: Scheme = { ...rest, bg, fg: between(fg), ink: rest.ink === fg ? between(fg) : rest.ink }
+    const long = (one: Scheme) => on.reduce((sum, tone) => sum + (contrast(one.fg, tone.colour) >= LEAST_READ ? Math.min(end, tone.to) - Math.max(start, tone.from) : 0), 0)
+    // Before what is neither dark nor light it takes a little more.
+    const more = on.map(({ colour }): Scheme => ({ ...own[first], fg: J.fitContrast(own[first].fg, colour, (LEAST_READ + 0.1) * over(colour)) }))
+    const best = [both, own[first], ...own, ...own.map(turned), ...more].reduce((best, each) => (long(each) > long(best) + 0.01 ? each : best))
+    return always(best === own[first] ? first : put(fitted(best, on)))
+  }
+  // The tones of a long film come to be known bit by bit: only the cuts before those that are new are done anew.
+  const had = plan.cuts.map(() => ({ by: '', turns: [] as Turn[] }))
+  return tones => plan.cuts.map((cut, index) => {
+    const there = tones.filter(({ from, to }) => from < cut.end && to > cut.start)
+    const by = JSON.stringify(there)
+    if (had[index].by !== by) had[index] = { by, turns: turnsBefore(cut, there) }
+    return had[index].turns
+  })
 }
 
 /**
@@ -360,9 +494,19 @@ let sheet: CanvasRenderingContext2D | null = null
  */
 export type Pass = 'all' | 'ground' | 'back' | 'front'
 
-export function drawLettering(context: Context, film: Film, time: number, pass: Pass, share = 1): void {
+export function drawLettering(context: Context, film: Film, time: number, pass: Pass, share = 1, at = time): void {
   if (!engine || !film.lettering) return
-  const plan = planned(film, engine)
+  // Its own ground stays as it is: only what covers it asks for other colours. Where nothing does and none of the words
+  // that are seen have others, all is as it was made; else the words go over that.
+  const design = designOf(film, engine)
+  let plan = pass === 'ground' ? design : planned(film, engine, at)
+  if (pass === 'all' && plan !== design) {
+    if (plan.cuts.some((cut, index) => cut !== design.cuts[index] && isNear(cut, at) && cut.scheme !== design.cuts[index].scheme % design.style.schemes.length)) {
+      for (const part of ['ground', 'front'] as const) drawLettering(context, film, time, part, share, at)
+      return
+    }
+    plan = design
+  }
   const { width, height } = context.canvas
   sheet ??= document.createElement('canvas').getContext('2d')!
   if (sheet.canvas.width !== width || sheet.canvas.height !== height) Object.assign(sheet.canvas, { width, height })
@@ -381,7 +525,13 @@ export function drawLettering(context: Context, film: Film, time: number, pass: 
 export const stylesThere = (): { key: string, colours: Scheme }[] => engine?.STYLE_ORDER.map(key => ({ key, colours: engine!.STYLES[key].schemes[0] })) ?? []
 
 /** All of `film`'s design; null before the engine is there. */
-export const planOf = (film: Film): Plan | null => (engine && film.lettering ? planned(film, engine) : null)
+export const planOf = (film: Film, time?: number): Plan | null => (engine && film.lettering ? planned(film, engine, time) : null)
+
+/** When the cuts are that are seen at `times`, so that what is behind them is looked at (tones.ts); none before the engine is there. */
+export const spansAt = (film: Film, times: readonly number[]): (readonly [number, number])[] => planOf(film)?.cuts.filter(cut => times.some(time => isNear(cut, time))).map(({ start, end }) => [start, end] as const) ?? []
+/** So long (s) one cut may still be seen beside the next. */
+const AROUND = 1.5
+const isNear = ({ start, end }: { start: number, end: number }, time: number) => time > start - AROUND && time < end + AROUND
 
 /** What became of one caption: its cuts one after the other, each with the engine's name of how it is laid out and what is on it, beside her in two halves; and how it takes the place of the one before, when not at once. */
 export interface CutTold { from: number, to: number, pattern: string, words: string[], comes?: string }
