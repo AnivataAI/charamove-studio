@@ -32,6 +32,7 @@ import type { Passage } from './entrances'
 import { PASSAGES, passageOf, passing } from './entrances'
 import { CURVES } from './curve'
 import { MOUTH_SHAPES } from './mouthShapes'
+import { carriedTo, carry } from './carry'
 import { MoveIcon } from './MoveIcon'
 import { loops } from './loop'
 import { BEAT_FIXES, mendable, perMinute, usualGap } from './pulse'
@@ -104,7 +105,7 @@ export function Inspector({ bench, state, film, chosen, many, beginning, keyed, 
     return to !== undefined && (setTab(to), true)
   }, keyed && chosen === null && many === 0 && !beginning)
   return (
-    <aside className="panel film-panel" aria-label={chosen || many ? words.segment : words.panel}>
+    <aside className="panel film-panel" onPointerDown={carry} aria-label={chosen || many ? words.segment : words.panel}>
       {/* Two films have segments of the same id: what is typed in one must not go on in the other. */}
       {many > 0
         ? (
@@ -150,7 +151,7 @@ export type Act = (steps: readonly Step[], label: string, key?: string, said?: t
 /** Moves to pick one of, each with its picture; the head's ways as they lie. */
 function Kinds({ part, kinds, value, disabled, onPick }: { part: Part | undefined, kinds: readonly string[], value?: string, disabled?: boolean, onPick: (kind: string) => void }) {
   const one = (kind: string) => (
-    <button key={kind} type="button" aria-pressed={value === undefined ? undefined : kind === value} disabled={disabled} onClick={() => onPick(kind)}>
+    <button key={kind} type="button" aria-pressed={value === undefined ? undefined : kind === value} data-carry={value === undefined ? '' : undefined} disabled={disabled} onClick={() => onPick(kind)}>
       <MoveIcon part={part} kind={kind} /><em>{nameOf(part, kind)}</em>
     </button>
   )
@@ -192,7 +193,7 @@ function Moves({ bench, state, film, act, onChoose, onPick, onError }: { bench: 
     const side = part === 'gesture' && gestures ? handFor(gestures, kind as never, 'R') : null
     const asked = { ...usual(part, kind, 0), ...(side ? { side: side as Side } : {}) }
     // At its fullest where the playhead is, so that it is seen.
-    const { start, seen, duration, seconds } = addedAt(film, asked, bench.time)
+    const { start, seen, duration, seconds } = addedAt(film, asked, bench.time, carriedTo() !== null)
     act([...(seconds > film.seconds ? [{ do: 'film' as const, set: { seconds } }] : []), { do: 'add', segment: { ...asked, start, duration } }], 'add')
     const id = bench.view?.segments.find(({ id }) => film.segments.every(had => had.id !== id))?.id
     if (!id) return
@@ -213,7 +214,7 @@ function Moves({ bench, state, film, act, onChoose, onPick, onError }: { bench: 
       {film.figure && !film.action?.lines && own.length > 0 && (
         <>
           <span className="hint">{words.ownActions}</span>
-          <div className="moves plain" role="toolbar" aria-label={words.ownActions}>{own.map(({ id, name }) => <button key={id} type="button" onClick={() => { bench.putAction(id).then(onPick, onError) }}><em>{name}</em></button>)}</div>
+          <div className="moves plain" role="toolbar" aria-label={words.ownActions}>{own.map(({ id, name }) => <button key={id} type="button" data-carry="" onClick={() => { bench.putAction(id).then(onPick, onError) }}><em>{name}</em></button>)}</div>
         </>
       )}
     </Field>

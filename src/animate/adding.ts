@@ -93,15 +93,15 @@ function afterOwn(others: readonly Segment[], start: number, clear: number): num
  * would hide it; after one that someone put there it begins when that is over, and the film gets longer for it:
  * `seconds`. In dialogue it is in the line that `time` belongs to, and ends with it: `duration`.
  */
-export function addedAt(film: Room, asked: Asked, time: number): { start: number, seen: number, duration: number, seconds: number } {
+export function addedAt(film: Room, asked: Asked, time: number, begins = false): { start: number, seen: number, duration: number, seconds: number } {
   const line = film.action?.lines && lineAt(film, time)
-  const [begins, ends] = line ? [line.start, endOf(line)] : [0, film.seconds]
-  const now = Math.max(begins, Math.min(time, ends - SHORTEST))
+  const [from, ends] = line ? [line.start, endOf(line)] : [0, film.seconds]
+  const now = Math.max(from, Math.min(time, ends - SHORTEST))
   const one = { amount: 1, ...asked, id: '', source: 'hand', start: 0 } as Segment
   const lead = seenAt(one)
   // An arm is lowered before the next gesture raises it.
   const clear = asked.part === 'gesture' ? lead + ARM_TIME : lead
-  let start = Math.max(begins, now - lead)
+  let start = begins ? now : Math.max(from, now - lead)
   const others = film.segments.filter(other => other.row === 'her' && over(one, other)).sort((a, b) => a.start - b.start)
   let after = afterOwn(others, start, clear)
   if (after > start) {
