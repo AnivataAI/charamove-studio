@@ -489,7 +489,10 @@ export function wrongWith(segment: Segment, film: Pick<Film, 'media' | 'recordin
   if (segment.opacity !== undefined && !within(segment.opacity, 0, 1)) return 'opacity must be 0 to 1'
   if (segment.blend !== undefined && !BLENDS.includes(segment.blend)) return `blend must be one of ${BLENDS.join(', ')}, or normal`
   if (isByFigures(segment.mask) && segment.row !== 'front') return `mask ${segment.mask} is for the row front: what stands behind the figures is hidden by them as it is`
-  if (segment.mask !== undefined && !isByFigures(segment.mask) && !(typeof segment.mask === 'string' && Object.hasOwn(film.media, segment.mask) && film.media[segment.mask].kind === 'picture')) return `mask must be ${MASKS.join(' or ')}, or one of the film’s pictures by its id in media, or none`
+  if (segment.mask !== undefined && !isByFigures(segment.mask) && !(typeof segment.mask === 'string' && Object.hasOwn(film.media, segment.mask) && film.media[segment.mask].kind === 'picture')) {
+    const pictures = Object.keys(film.media).filter(id => film.media[id].kind === 'picture')
+    return `mask must be ${MASKS.join(' or ')}, none, or a picture of the film’s by its id in media (${pictures.slice(0, 20).join(', ') || 'there is none yet: add_media as image'})`
+  }
   if (segment.row === 'caption' && !(isText(segment.text) && segment.text.trim() !== '' && (segment.under === undefined || isText(segment.under)) && (segment.of === undefined || (isObject(segment.of) && isText(segment.of.text) && isNumber(segment.of.start))))) return `text must be 1 to ${MOST_LETTERS} letters, under as many at most`
   if ((segment.take !== undefined && !(Number.isInteger(segment.take) && within(segment.take, 1, 1e6))) || (segment.layout !== undefined && !isKey(segment.layout)) || (segment.strong !== undefined && typeof segment.strong !== 'boolean')) return 'take must be a whole number from 1, layout the name of one, strong true or false'
   if (segment.kind === 'voice' && ((segment.text !== undefined && !isSaid(segment.text)) || (segment.told !== undefined && !isSaid(segment.told)) || [segment.name, segment.file].some(name => name !== undefined && !isText(name)))) return `text must be up to ${MOST_SAID} letters`

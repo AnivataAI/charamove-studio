@@ -864,7 +864,7 @@ export class Agent {
     refuseElsewhere(path)
     const { media, segment } = await this.bench.addMedia(path, role, { at: at ?? 0, by, read, who })
     const { seconds, width, height } = store.film.media[media]
-    if (role === 'image') return { data: { rev: revOf(store), media, width, height, how: 'It is on no row. A scene with a param of the type image draws with it: set that to this media, in values.' } }
+    if (role === 'image') return { data: { rev: revOf(store), media, width, height, how: `It is on no row. Use it as the mask of a segment (mask: "${media}"), or in a scene with a param of the type image that draws it: set that to this media, in values.` } }
     return { data: { rev: revOf(store), media, segment, seconds, width, height, film_seconds: store.film.seconds, ...(role === 'backing' ? musicOf(store.film) : {}), ...(role === 'voice' ? { how: store.film.words ? 'Now draft_timeline.' : 'Put in the words too, then draft_timeline.' } : {}) } }
   }
 
@@ -961,7 +961,7 @@ function stepOf(step: AskedStep, index: number, film: Film, canvas: Size = film.
       const who = whoOf(id)
       const amount = segment.row === 'her' && segment.amount === undefined && segment.part && segment.kind ? { amount: usual(segment.part, segment.kind, 0).amount } : {}
       const mouth = String(segment.mouth) === 'voice' ? { mouth: undefined } : {}
-      return { do: 'add', segment: { ...still(ways(plain as Segment, segment.row)), ...(who === undefined ? {} : { who }), ...amount, ...mouth, ...(stand && Object.keys(stand).length > 0 ? { stand: { ...(otherOf(film, who) ?? film).stand, ...stand } } : {}), ...(segment.row === 'front' && segment.layer === undefined ? layerOver(film, 'front', segment.start, segment.start + segment.duration) : {}), locked: segment.locked ?? true } }
+      return { do: 'add', segment: { ...still(ways(plain as Segment, segment.row)), ...(who === undefined ? {} : { who }), ...amount, ...mouth, ...(stand && Object.keys(stand).length > 0 ? { stand: { ...(otherOf(film, who) ?? film).stand, ...stand } } : {}), ...(segment.row === 'front' && segment.layer === undefined ? layerOver(film, segment as Segment) : {}), locked: segment.locked ?? true } }
     }
     case 'change': {
       const id = need(step.id, 'id')

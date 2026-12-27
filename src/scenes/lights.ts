@@ -30,6 +30,14 @@ export function mostOf({ told }: Lit): { strength: number, shade: number, rim: n
   return { strength, shade, rim, tint }
 }
 
+const dark = new WeakMap<Lit, boolean>()
+/** Whether it lights nothing at any time. */
+function isDark(lit: Lit): boolean {
+  const had = dark.get(lit) ?? Object.values(mostOf(lit)).every(value => value === 0)
+  dark.set(lit, had)
+  return had
+}
+
 /** How much of `segment` there is at `time`, while it comes or goes. */
 const shareOf = (segment: Segment, time: number) => share(Math.min(segment.fadeIn ? (time - segment.start) / segment.fadeIn : 1, segment.fadeOut ? (endOf(segment) - time) / segment.fadeOut : 1))
 
@@ -41,8 +49,6 @@ function over(under: number[] | null, above: number[] | null, much: number): num
   return a.map((value, index) => (index < WAY - 1 ? (under ? value : 0) * (1 - much) + (above ? b[index] : 0) * much : value + (b[index] - value) * much))
 }
 
-/** And so much of a backdrop's. */
-const SOME = 0.05
 /** So much of a light before her has all its say; with less, what is under it is seen through it: one that dies away does not leave her dark. */
 const PLAIN = 0.5
 
@@ -50,13 +56,15 @@ const PLAIN = 0.5
 export function lightAt(film: Pick<Film, 'scenes' | 'segments'>, time: number): FigureLight | null {
   if (!lights.any) return null
   let light: number[] | null = null
-  for (const segment of [...behindAt(film, time), ...frontAt(film, time)]) {
+  // Not by what they do to the picture: of one layer the light of the one that begins later goes before.
+  const front = frontAt(film, time).sort((a, b) => (a.layer ?? 0) - (b.layer ?? 0) || a.start - b.start)
+  for (const segment of [...behindAt(film, time), ...front]) {
     const lit = lights.of(film, segment)
-    const told = lit ? toldAt(lit.told, LIT, time - segment.start) : null
+    const told = lit && !isDark(lit) ? toldAt(lit.told, LIT, time - segment.start) : null
     const much = shareOf(segment, time) * (segment.opacity ?? 1)
     // What lights nothing leaves the light of what is under it, but a picture hides it.
     if (hides(segment)) light = over(light, null, much)
-    else if (told) light = over(light, told, much * Math.min(1, Math.max(...told.slice(0, WAY - 1)) / (segment.row === 'front' ? PLAIN : SOME)))
+    else if (told) light = over(light, told, segment.row === 'front' ? much * Math.min(1, Math.max(...told.slice(0, WAY - 1)) / PLAIN) : much)
   }
   return light && made(light)
 }

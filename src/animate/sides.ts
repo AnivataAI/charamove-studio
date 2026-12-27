@@ -2,6 +2,7 @@
 // through both; what she stands before and how she is seen stays, on the side that is not on, as it was next to the cut.
 
 import type { Film, Segment } from './document.ts'
+import { isByFigures } from './document.ts'
 import { usesOf, type Use } from '../scenes/uses.ts'
 import { endOf } from './document.ts'
 import { wholeFilm } from './cast.ts'
@@ -23,8 +24,11 @@ const [ANEW, ABOUT, JOINS, LOOKS] = [0, 1, 2, 3]
 /** What puts the picture together anew from what stands behind them and them, what is about them, what goes over a cut, and the others. */
 function rankOf(film: Pick<Film, 'scenes'>, segment: Segment): number {
   const uses = worksOn(film, segment)
-  return joins(film, segment) ? JOINS : uses.includes('behind') ? ANEW : uses.includes('people') ? ABOUT : LOOKS
+  // What is masked by the figures goes by where they are then: over a cut each side has its own.
+  return joins(film, segment) ? JOINS : uses.includes('behind') ? ANEW : uses.includes('people') || isByFigures(segment.mask) ? ABOUT : LOOKS
 }
+/** Whether two of one layer lie by when they begin. */
+export const alikeIn = (film: Pick<Film, 'scenes'>, a: Segment, b: Segment): boolean => rankOf(film, a) === rankOf(film, b)
 /**
  * How two of a row lie, the lower first: by their layers; of one layer by what they do, then by when they begin. So where
  * no layer is said none does away with another: what goes over a cut makes one of its two sides, and a look is on what

@@ -5,7 +5,7 @@ import type { Step } from './commands.ts'
 import type { Film, Segment } from './document.ts'
 import { drawsNothing } from '../scenes/uses.ts'
 import { endOf, MOST_LAYERS } from './document.ts'
-import { lies, worksOn } from './sides.ts'
+import { alikeIn, lies, worksOn } from './sides.ts'
 
 type Laid = 'backdrop' | 'front'
 type Of = Pick<Film, 'scenes' | 'segments'>
@@ -37,10 +37,15 @@ export function lanesOf(film: Of, row: Laid): Segment[][] {
   return lanes
 }
 
-/** The layer for what is put on `row` from `start` to `end`, to lie over what is there; nothing where that is as usual. */
-export function layerOver({ segments }: Pick<Film, 'segments'>, row: Laid, start: number, end: number): { layer?: number } {
-  const highest = Math.max(0, ...segments.filter(segment => segment.row === row && shared(segment, { start, duration: end - start }) > TOUCH).map(({ layer = 0 }) => layer))
-  return highest > 0 ? { layer: highest } : {}
+/** The layer for `segment`, a new one or one from another row, to lie over what is there on its row; nothing where that is as usual. What works on the picture lies by what it does, as within a layer. */
+export function layerOver(film: Of, segment: Pick<Segment, 'row' | 'kind' | 'start' | 'duration'> & Partial<Segment>): { layer?: number } {
+  const there = film.segments.filter(other => other.row === segment.row && other.id !== segment.id && shared(other, segment) > TOUCH)
+  const highest = Math.max(0, ...there.map(({ layer = 0 }) => layer))
+  const at = (id?: string) => { const index = film.segments.findIndex(other => other.id === id); return index < 0 ? Infinity : index }
+  // One that begins later, or as soon and is after it in the film, would be over it.
+  const under = there.some(other => (other.layer ?? 0) === highest && alikeIn(film, other, segment as Segment) && (other.start - segment.start || at(other.id) - at(segment.id)) > 0)
+  const layer = Math.min(MOST_LAYERS, highest + (under ? 1 : 0))
+  return layer > 0 ? { layer } : {}
 }
 
 /** Where one is taken: onto a row there is, or between two, over (`above`) or under that one. */
@@ -55,6 +60,30 @@ export function rowsFor(film: Pick<Film, 'scenes'>, segment: Segment): Laid[] {
 
 /** Whether `segment` as it is now, has room on that row. */
 export const fitsOn = (film: Of, segment: Segment, row: Laid, lane: number): boolean => (lanesOf(film, row)[lane] ?? []).every(other => other.id === segment.id || beside(other, segment))
+
+/** A row of the timeline with what is drawn in layers, and where it is. */
+export interface Lane { row: Laid, lane: number, top: number, high: number }
+
+/** Where `segment`, as it is now, would lie, let go at `y` among `lanes`: on a row where there is room for it, else over or under that; nothing on its own. `by`: how far that is from its own. */
+export function ontoAt(film: Of, segment: Segment, lanes: readonly Lane[], y: number): (Onto & { by: number }) | undefined {
+  const own = lanes.find(({ row, lane }) => lanesOf(film, row)[lane]?.some(({ id }) => id === segment.id))
+  // It may be taken out by another while it is dragged.
+  if (!own) return undefined
+  const allowed = rowsFor(film, segment)
+  // Before everyone there may be none yet: that is above all that stands behind them.
+  if (y < lanes[0].top && lanes[0].row === 'backdrop' && allowed.includes('front')) return { row: 'front', lane: 0, how: 'on', by: lanes[0].top - own.top - own.high / 2 }
+  const among = lanes.filter(({ row }) => allowed.includes(row))
+  const at = among.find(({ top, high }) => y < top + high) ?? among.at(-1)
+  if (!at) return undefined
+  const { row, lane } = at
+  const share = Math.max(0, Math.min(1, (y - at.top) / at.high))
+  const middle = share > 0.25 && share < 0.75
+  const empty = !film.segments.some(other => other.row === row)
+  if (at === own && (middle || lanesOf(film, row)[lane].length <= 1)) return undefined
+  if (at !== own && (empty || (middle && fitsOn(film, segment, row, lane)))) return { row, lane, how: 'on', by: at.top - own.top }
+  const how = share < 0.5 ? 'above' : 'below'
+  return { row, lane, how, by: at.top - own.top + (how === 'above' ? -at.high : at.high) / 2 }
+}
 
 /** What it takes to have `segment`, as it is now, lie there; nothing where it does. */
 export function laidOnto(film: Of, segment: Segment, { row, lane, how }: Onto): Step[] {

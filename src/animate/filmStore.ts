@@ -174,9 +174,15 @@ export class FilmStore {
     if (clash.length > 0) throw new Conflict(this.rev, clash.map(id => this.lastOn(id)))
     const beside = movedUnder(made.before, made.after, this.film, since)
     if (beside.length > 0) throw new Conflict(this.rev, beside.map(id => this.lastOn(id)))
-    const was = new Map(made.before.segments.map(segment => [segment.id, segment]))
     const own = new Set(made.touched)
-    const next = { ...this.film, segments: [...this.film.segments.filter(({ id }) => !own.has(id)), ...made.touched.flatMap(id => was.get(id) ?? [])] }
+    // Each is where it was among the others: of two pictures that begin at once the later lies over the other.
+    const segments = this.film.segments.filter(({ id }) => !own.has(id))
+    for (const [index, segment] of made.before.segments.entries()) {
+      if (!own.has(segment.id)) continue
+      const under = made.before.segments.slice(0, index).findLast(({ id }) => segments.some(other => other.id === id))
+      segments.splice(under ? segments.findIndex(({ id }) => id === under.id) + 1 : 0, 0, segment)
+    }
+    const next = { ...this.film, segments }
     for (const id of made.touched) if (id.startsWith('film.') && !ADDED.has(id) && id !== BEATS) Object.assign(next, { [id.slice(5)]: made.before[id.slice(5) as keyof Film] })
     // A scene written anew is as it was; one that came with it stays, for others may show it by now.
     for (const id of made.touched) {

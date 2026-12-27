@@ -62,6 +62,8 @@ const covers = ({ opacity = 1, blend, mask }: Segment) => opacity === 1 && !blen
 const pages = new Map<string, OffscreenCanvasRenderingContext2D>()
 /** The preview and an export may go on at once, each of its own size. */
 const MOST_PAGES = 4
+/** Lets go of them: they are made again where they are needed. */
+export const dropPages = (): void => pages.clear()
 function pageFor(name: 'layer' | 'figures', { width, height }: { width: number, height: number }): OffscreenCanvasRenderingContext2D {
   const key = `${name} ${width} ${height}`
   const page = pages.get(key) ?? new OffscreenCanvas(width, height).getContext('2d')!

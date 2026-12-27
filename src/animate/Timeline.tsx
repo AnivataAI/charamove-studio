@@ -27,7 +27,7 @@ import { shotName, ShotIcon } from './CameraPanel'
 import { PART_ICONS } from './Inspector'
 import { MoveIcon } from './MoveIcon'
 import { pulseOf } from './pulse'
-import { fitsOn, laidOnto, lanesOf, rowsFor, type Onto } from './layers'
+import { laidOnto, lanesOf, ontoAt, type Onto } from './layers'
 import { barred, caught, reachOf, shiftOf } from './room'
 import { peakOf } from './sample'
 import { around, shifted } from './shots'
@@ -323,27 +323,12 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
       }
       if (now.peak !== undefined) now = { ...now, peak: Math.min(now.peak, now.duration) }
     }
-    setDrag({ ...drag, now, moved: true, onto: laid ? ontoAt(event.clientY, now) : undefined })
+    setDrag({ ...drag, now, moved: true, onto: laid && Math.abs(down) > 8 ? ontoNow(event.clientY, now) : undefined })
   }
-  /** Where what is drawn in layers would lie, let go at `clientY`: on a row where there is room for it, else over or under that; nothing on its own. */
-  const ontoAt = (clientY: number, now: Segment): Drag['onto'] => {
-    const y = clientY - inside.current!.getBoundingClientRect().top
+  /** Where what is drawn in layers would lie, let go at `clientY`. */
+  const ontoNow = (clientY: number, now: Segment): Drag['onto'] => {
     const rows = [...inside.current!.querySelectorAll<HTMLElement>('.line')]
-    const all = lines.flatMap(({ laid, holds }, index) => (laid ? [{ ...laid, own: holds(now), alone: film.segments.filter(holds).length <= 1, top: rows[index].offsetTop, high: rows[index].offsetHeight }] : []))
-    const own = all.find(each => each.own)!
-    const allowed = rowsFor(film, now)
-    // Before everyone there may be none yet: that is above all that stands behind them.
-    if (y < all[0].top && all[0].row === 'backdrop' && allowed.includes('front')) return { row: 'front', lane: 0, how: 'on', by: all[0].top - own.top - own.high / 2 }
-    const among = all.filter(({ row }) => allowed.includes(row))
-    const at = among.find(({ top, high }) => y < top + high) ?? among.at(-1)
-    if (!at) return undefined
-    const share = Math.max(0, Math.min(1, (y - at.top) / at.high))
-    const empty = !film.segments.some(({ row }) => row === at.row)
-    const fits = !at.own && (empty || fitsOn(film, now, at.row, at.lane))
-    if (at.own && (at.alone || (share > 0.25 && share < 0.75))) return undefined
-    if (fits && (empty || (share > 0.25 && share < 0.75))) return { row: at.row, lane: at.lane, how: 'on', by: at.top - own.top }
-    const how = share < 0.5 ? 'above' : 'below'
-    return { row: at.row, lane: at.lane, how, by: at.top - own.top + (how === 'above' ? -at.high : at.high) / 2 }
+    return ontoAt(film, now, lines.flatMap(({ laid }, index) => (laid ? [{ ...laid, top: rows[index].offsetTop, high: rows[index].offsetHeight }] : [])), clientY - inside.current!.getBoundingClientRect().top)
   }
   /** What is chosen is seen, and changed, only while it is on. */
   const goSee = (segment: Segment) => {
@@ -355,8 +340,10 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
   const letGo = () => {
     setDrag(null)
     if (drag && !drag.moved && picked.size > 1) onPick([drag.id])
-    if (drag && !drag.moved) goSee(drag.was)
-    if (!drag?.moved) return
+    // Brought back to where it was, nothing is done.
+    const stays = drag?.way === 'move' && !drag.onto && drag.now.start === drag.was.start
+    if (drag && (!drag.moved || stays)) goSee(drag.was)
+    if (!drag?.moved || stays) return
     const { start, duration, into, peak } = drag.now
     try {
       if (drag.onto) {

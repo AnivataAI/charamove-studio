@@ -17,6 +17,14 @@ test('no scene lights her before it told how, and what it told is no more than n
   assert.deepEqual(mostOf(red), { strength: 1, shade: 0.5, rim: 0.5, tint: 0.5 })
 })
 
+test('of several before her the light goes by layer and beginning, not by what they do to the picture', () => {
+  const two = film([{ row: 'front' }, { row: 'front', scene: 'people', start: 1 }])
+  two.scenes!.people = { name: 'p', code: "export const uses = ['people']" }
+  lights.put(two.segments[0], two.scenes!.a, red)
+  lights.put(two.segments[1], two.scenes!.people, blue)
+  assert.equal(lightAt(two, 5)!.angle, 180)
+})
+
 test('she is lit from where it says, while it is on', () => {
   const one = film([{ start: 2, duration: 4 }])
   lights.put(one.segments[0], one.scenes!.a, red)
@@ -60,6 +68,14 @@ test('a backdrop that comes over another brings its light with it, or none', () 
   assert.equal(lightAt(flash, 2)!.key!.strength, 0.8)
   assert.equal(lightAt(flash, 2)!.angle, 0)
   assert.equal(lightAt(flash, 8)!.angle, 180)
+  // A backdrop's that is out just now is dark, and a weak one is as weak as it says.
+  const strobe = film([{}, { scene: 'b' }])
+  lights.put(strobe.segments[0], strobe.scenes!.a, red)
+  lights.put(strobe.segments[1], strobe.scenes!.b, lights.of(flash, flash.segments[1])!)
+  assert.equal(lightAt(strobe, 2)?.key?.strength ?? 0, 0)
+  const weak = film([{}])
+  lights.put(weak.segments[0], weak.scenes!.a, told([0.02, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0]))
+  assert.ok(Math.abs(lightAt(weak, 5)!.key!.strength! - 0.016) < 1e-6)
 })
 
 test('where two films are lit otherwise', () => {

@@ -5,6 +5,7 @@ import { done, touchedBetween } from './commands.ts'
 import { newFilm, readFilm } from './document.ts'
 import type { Film, Scene } from './document.ts'
 import { FilmStore } from './filmStore.ts'
+import { behindAt } from './sides.ts'
 import { showsWords } from '../scenes/kept.ts'
 import { sceneIn, sceneInstead, sceneTo, onceIn } from './sceneSteps.ts'
 
@@ -56,7 +57,12 @@ test('another in its place knows nothing of what was set, and one goes before th
   const front = done(set, sceneTo(set, set.segments[0], 'front'), 'hand')
   const both = put(front, 'c', 'backdrop', 0)
   const back = done(both.film, sceneTo(both.film, both.film.segments.find(each => each.id === id)!, 'backdrop'), 'hand')
-  assert.deepEqual(back.segments.map(({ row }) => row), ['backdrop', 'backdrop'])
+  assert.deepEqual(behindAt(back, 8).map(({ scene }) => scene), ['x2', 'x1'])
+  // Also over one that begins later, and over one that begins a frame after where it is put.
+  const later = put(done(both.film, [{ do: 'change', id: both.id, set: { start: 5 } }], 'hand'), 'd', 'front', 0).film
+  const over = done(later, sceneTo(later, later.segments.find(each => each.id === id)!, 'backdrop'), 'hand')
+  assert.deepEqual(behindAt(over, 8).map(({ scene }) => scene), ['x2', 'x1'])
+  assert.deepEqual(behindAt(put(over, 'e', 'backdrop', 5 - 1 / 30).film, 8).map(({ scene }) => scene), ['x2', 'x1', 'x4'])
 })
 
 test('a film with a scene is of the newest kind, is read as it was written, and holds none that is not used', () => {

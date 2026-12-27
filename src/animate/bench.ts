@@ -601,12 +601,12 @@ export class Bench {
 
   private readonly fetching = new Map<string, Promise<void>>()
 
-  /** Loads what is on the timeline and not loaded yet; resolves once it all is, or could not be. */
-  async loadMedia(): Promise<void> {
+  /** Loads what is on the timeline and not loaded yet, and what is in `others`, the film as it might be; resolves once it all is, or could not be. */
+  async loadMedia(others: readonly Film[] = []): Promise<void> {
     const { store } = this.state
     if (!store) return
     const { film } = store
-    await Promise.all([...new Set([...film.segments.flatMap(mediaOf), ...this.inScenes])].map(id => {
+    await Promise.all([...new Set([...[film, ...others].flatMap(({ segments }) => segments.flatMap(mediaOf)), ...this.inScenes])].map(id => {
       const media = film.media[id]
       if (!media || this.sounds.has(id) || this.pictures.has(id) || this.videos.has(id) || this.state.missing.includes(id)) return
       const key = `${store.opening} ${id}`
@@ -833,7 +833,8 @@ export class Bench {
       const now = Math.max(0, Math.min(at ?? this.time, film.seconds - 0.1))
       const after = film.segments.filter(({ row, start }) => row === 'backdrop' && start > now + 0.05).map(({ start }) => start)
       const until = Math.min(film.seconds, ...after)
-      steps.push({ do: 'add', segment: { row: 'backdrop', kind: kept.kind, start: now, duration: until - now, media: id, ...layerOver(film, 'backdrop', now, until) } })
+      const segment = { row: 'backdrop', kind: kept.kind, start: now, duration: until - now, media: id } as const
+      steps.push({ do: 'add', segment: { ...segment, ...layerOver(film, segment) } })
     } else {
       // Each has a voice of their own.
       const whose = role === 'voice' ? who : undefined

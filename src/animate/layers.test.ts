@@ -2,12 +2,13 @@
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Asked } from './commands.ts'
+import type { Asked, Step } from './commands.ts'
 import type { Film, Segment } from './document.ts'
 import type { Onto } from './layers.ts'
 import { done } from './commands.ts'
 import { newFilm, readFilm, wrongWith } from './document.ts'
-import { fitsOn, laidOnto, lanesOf, layerOver, rowsFor } from './layers.ts'
+import { fitsOn, laidOnto, lanesOf, layerOver, ontoAt, rowsFor } from './layers.ts'
+import { FilmStore } from './filmStore.ts'
 import { behindAt, frontAt, onSide } from './sides.ts'
 import { roomFor } from './room.ts'
 
@@ -68,10 +69,46 @@ test('one goes behind everyone and before them, with what can be there', () => {
 
 test('what is put in lies over what is there, and a backdrop makes room only where that is asked for', () => {
   const layers = film({ id: 'a', layer: 3, duration: 5 }, { id: 'b' })
-  assert.deepEqual([layerOver(layers, 'front', 2, 8), layerOver(layers, 'front', 5, 8), layerOver(layers, 'backdrop', 0, 20)], [{ layer: 3 }, {}, {}])
+  const put = (row: 'front' | 'backdrop', start: number, end: number, id?: string) => layerOver(layers, { row, kind: 'code', scene: 'x1', start, duration: end - start, ...(id ? { id } : {}) })
+  assert.deepEqual([put('front', 2, 8), put('front', 5, 8), put('backdrop', 0, 20)], [{ layer: 3 }, {}, {}])
+  // One that begins later, or as soon and is after it, would be over it on its layer; one that is new is after all.
+  assert.deepEqual([layerOver(layers, of(layers, 'a')), put('front', 6, 9)], [{ layer: 1 }, {}])
+  const later = film({ id: 'a', start: 5 }, { id: 'b', start: 0 })
+  assert.deepEqual([layerOver(later, { row: 'front', kind: 'code', scene: 'x1', start: 0, duration: 20 }), layerOver(later, { row: 'front', kind: 'code', scene: 'cut', start: 0, duration: 20 })], [{ layer: 1 }, {}])
   const back = film({ id: 'a', row: 'backdrop' }, { id: 'b', row: 'backdrop', layer: 1 })
   const over = { ...of(back, 'a'), id: 'c', start: 5 }
   assert.deepEqual([roomFor(back, over), roomFor(back, over, [], true).map(step => 'id' in step && step.id), roomFor(back, { ...over, layer: 1 }, [], true).map(step => 'id' in step && step.id)], [[], ['a'], ['b']])
+})
+
+test('dragged aside it stays on its row wherever it was taken, and up or down it goes over, under or on another', () => {
+  // Two on one row over another: rows are 26 high.
+  const three = film({ id: 'a', layer: 1, duration: 5 }, { id: 'b', layer: 1, start: 10, duration: 5 }, { id: 'c', duration: 5 }, { id: 'back', row: 'backdrop' })
+  const lanes = [{ row: 'front', lane: 1 }, { row: 'front', lane: 0 }, { row: 'backdrop', lane: 0 }].map((lane, index) => ({ ...lane, top: 100 + 26 * index, high: 26 }) as Parameters<typeof ontoAt>[2][number])
+  const at = (id: string, y: number, now: Partial<Segment> = {}) => { const onto = ontoAt(three, { ...of(three, id), ...now }, lanes, y); return onto && `${onto.row} ${onto.lane} ${onto.how}` }
+  assert.deepEqual([at('a', 113), at('a', 102), at('a', 124)], [undefined, 'front 1 above', 'front 1 below'])
+  assert.deepEqual([at('a', 139), at('a', 139, { start: 6 }), at('c', 139), at('c', 127)], ['front 0 below', 'front 0 on', undefined, undefined])
+  assert.deepEqual([at('a', 178), at('c', 60), at('back', 60)], ['backdrop 0 below', 'front 1 above', 'front 1 above'])
+  // Taken out by another meanwhile it lies nowhere.
+  assert.equal(ontoAt(three, { ...of(three, 'a'), id: 'gone' }, lanes, 102), undefined)
+  // Only behind everyone: over them all there is a row for it.
+  const behind = film({ id: 'back', row: 'backdrop' })
+  assert.deepEqual(ontoAt(behind, of(behind, 'back'), [{ row: 'backdrop', lane: 0, top: 100, high: 26 }], 90), { row: 'front', lane: 0, how: 'on', by: -13 })
+})
+
+test('what is masked by the figures lies under what goes over a cut, which has each side by its own', () => {
+  const one = film({ id: 'cut', scene: 'cut' }, { id: 'petals', start: 1, mask: 'around' }, { id: 'plain', start: 1 })
+  assert.deepEqual([frontAt(one, 5).map(({ id }) => id), onSide(one, { over: of(one, 'cut'), at: 5 }).map(({ id }) => id)], [['petals', 'cut', 'plain'], ['petals']])
+})
+
+test('an AI takes back its own change and what lies over what is as it was', () => {
+  const by = { source: 'agent', id: 1 } as const
+  const store = new FilmStore(film({ id: 'under', row: 'backdrop' }, { id: 'over', row: 'backdrop' }, { id: 'last', row: 'backdrop' }))
+  const seen = () => behindAt(store.film, 5).map(({ id }) => id)
+  for (const steps of [[{ do: 'change', id: 'under', set: { opacity: 0.5 } }], [{ do: 'remove', id: 'over' }], [{ do: 'remove', id: 'under' }, { do: 'remove', id: 'over' }]] as Step[][]) {
+    store.perform(steps, { by, label: 'x' })
+    store.undoOwn(by)
+    assert.deepEqual(seen(), ['under', 'over', 'last'])
+  }
 })
 
 test('how one is laid is said only where it is not as usual, and is refused where it cannot be', () => {
