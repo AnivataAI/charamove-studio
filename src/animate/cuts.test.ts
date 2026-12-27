@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Film } from './document.ts'
 import { done, Refused, type Step } from './commands.ts'
-import { cutAfter, cutBy, cutsOf, seenStep, STEP } from './cuts.ts'
+import { cutAfter, cutBy, cutsOf, seenStep, STEP, timeOf } from './cuts.ts'
 import { newFilm, readFilm, versionFor } from './document.ts'
 import { FigureRun } from './figureRun.ts'
 import { startFor } from './runUp.ts'
@@ -31,10 +31,33 @@ test('she is all there from the first moment of what is cut to, and it is gone f
 
 test('a hand that is up until a cut stays up for the one that is cut to', () => {
   const film = made([her('gesture', 'wave', 2, 2, { side: 'R' }), her('gesture', 'point', 4, 2, { side: 'R', cut: 'in' })])
-  assert.equal(at(film, 3.6).handWaveR, 1)
-  assert.equal(at(film, 3.8).handWaveR, 0)
+  assert.deepEqual([at(film, 3.98).handWaveR, at(film, 4).handWaveR], [1, 0])
+  // Not where there is nothing right before it.
+  assert.equal(at(made([her('gesture', 'wave', 1, 2, { side: 'R' }), her('gesture', 'point', 4, 2, { side: 'R', cut: 'in' })]), 2.9).handWaveR, 0)
   const both = made([her('gesture', 'wave', 2, 2, { side: 'R', cut: 'out' }), her('gesture', 'point', 4, 2, { side: 'R', cut: 'in' })])
   assert.deepEqual([at(both, 3.98).handWaveR, at(both, 4).handWaveR, at(both, 4).handPointR], [1, 0, 1])
+})
+
+test('at each of her steps she is asked for what is on that side of a cut, however the two are rounded', () => {
+  for (let start = 0.4; start < 9; start += 0.05) {
+    const film = made([her('gesture', 'wave', start, 1.85, { side: 'R', cut: 'both' })])
+    const [first, last] = cutsOf(film)
+    for (const [cut, before, after] of [[first, 0, 1], [last, 1, 0]]) {
+      const step = seenStep(film, cut)
+      assert.deepEqual([at(film, timeOf(film, step - 1)).handWaveR, at(film, timeOf(film, step)).handWaveR], [before, after], `${start}`)
+      assert.ok(Math.abs(timeOf(film, step) - step * STEP) < STEP)
+    }
+  }
+})
+
+test('one that ends where the next begins leaves nothing between them, though each was rounded', () => {
+  for (const [start, long] of [[1 / 3, 4 / 3], [1 / 3, 1 / 3], [2 / 3, 1], [1.1, 7 / 30]]) {
+    const film = made([her('head', 'turn-left', start, long, { amount: 1, cut: 'both' }), her('gesture', 'wave', start, long, { side: 'R', cut: 'both' }), her('head', 'turn-left', start + long, 2, { amount: 1, cut: 'both' }), her('gesture', 'wave', start + long, 2, { side: 'R', cut: 'both' })])
+    assert.equal(cutsOf(film).length, 3)
+    for (let frame = Math.ceil(start * 60 + 0.01); frame < (start + long + 1) * 60; frame += 1) for (const time of [frame / 60, timeOf(film, seenStep(film, frame / 60))]) {
+      assert.ok(at(film, time).headYaw < -0.8 && at(film, time).handWaveR === 1, `${start} ${frame}`)
+    }
+  }
 })
 
 test('a frame is of the side of a cut it is on, however her steps fall', () => {

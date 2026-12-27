@@ -48,7 +48,7 @@ import type { BeatFix } from './pulse.ts'
 import { perMinute, pulseOf } from './pulse.ts'
 import { Conflict } from './filmStore.ts'
 import { framesOf } from './exportFrames.ts'
-import { BESIDE, cellsOf } from './exportPictures.ts'
+import { BESIDE, cellsOf, sheetsOf } from './exportPictures.ts'
 import { layerOver } from './layers.ts'
 import { roomFor } from './room.ts'
 import { around } from './shots.ts'
@@ -203,6 +203,9 @@ interface Job {
   reads?: boolean
   ended: Promise<unknown>
 }
+
+/** So many sheets of pictures are written at a time: 1200 frames, more than anyone looks through. */
+const SHEETS = 20
 
 interface Done { data: Record<string, unknown>, image?: { type: string, data: string } }
 
@@ -975,9 +978,10 @@ export class Agent {
     if (what && what !== 'film') {
       if (film.action) throw new NotDone('cannot_do', 'An action is written as its frames: leave what out.')
       if ([at, from, to].some(time => time !== undefined && time > film.seconds) || (from ?? 0) > (to ?? film.seconds)) throw new NotDone('bad_value', `The film is ${film.seconds} s long.`)
-      const pictures: Pictures = what === 'picture' ? { what, at: at ?? this.bench.time } : what === 'sheet' ? { what, from: from ?? 0, to: to ?? film.seconds, every: every ?? 3 } : { what }
+      const pictures: Pictures = what === 'picture' ? { what, at: at ?? this.bench.time } : what === 'sheet' ? { what, from: from ?? 0, to: to ?? film.seconds, every: Math.max(1, Math.round(every ?? 3)) } : { what }
       const cells = pictures.what === 'picture' ? 1 : cellsOf(film, pictures, as.fps).length
       if (cells === 0) throw new NotDone('cannot_do', 'Nothing in the film is cut.')
+      if (sheetsOf(cells) > SHEETS) throw new NotDone('bad_value', `That is ${cells} frames on ${sheetsOf(cells)} sheets; at most ${SHEETS} are written at a time. Give from and to, or a larger every.`)
       const { paths } = await this.bench.export(dir ?? await this.host.filmsFolder(), name?.trim() || film.name, { as, pictures, signal: by.signal })
       return { data: { paths, frames: cells, ...(what === 'cuts' ? { how: `Each row is one cut: the ${BESIDE} frames before it and the ${BESIDE} after, the first after it marked.` } : {}) } }
     }

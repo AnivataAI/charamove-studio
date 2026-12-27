@@ -15,7 +15,7 @@ import { alike } from '../animate/cast.ts'
 import { changedFrom } from '../animate/changes.ts'
 import { BREATH } from '../animate/document.ts'
 import { filled } from '../animate/fills.ts'
-import { cutBy, seenStep, STEP, stepOf } from '../animate/cuts.ts'
+import { cutBy, seenStep, STEP, stepOf, timeOf } from '../animate/cuts.ts'
 import { blinksIn, facesAt, momentOf } from '../animate/sample.ts'
 import { drawnFaces, poseOf, wholeOf } from './pose.ts'
 import { signOn } from './sign.ts'
@@ -289,7 +289,7 @@ export class LivLivRun implements Run {
   private ask(): void {
     // What it eases by is asked for so much earlier, but not from before a cut.
     const step = this.at!
-    const time = Math.max(0, (cutBy(this.film!, step) ?? 0) * STEP, step * STEP - EASED)
+    const time = Math.max(0, timeOf(this.film!, cutBy(this.film!, step) ?? 0), timeOf(this.film!, step) - EASED)
     if (this.blink !== step && blinksIn(this.film!, (step - 1) * STEP, step * STEP)) this.blink = step
     const { BLINK_HOLD, blinkOpen, blinkOver } = this.player
     const since = this.blink === null ? 0 : (step - this.blink) * STEP
