@@ -2,6 +2,8 @@
 // that of the shade. A picture is looked at once, a video at the same moments however it is played, so that she is lit
 // the same on the page, in a file and in what an AI is shown.
 
+import type { Film } from '../animate/document.ts'
+
 /** Numbers for each time, as lights.ts has them. */
 const MANY = 13
 /** It is looked at so small. */
@@ -65,15 +67,17 @@ export function smoothed(lights: readonly number[][]): number[] {
 }
 
 const held = new Map<string, PictureLight>()
+/** What the light of `film`'s picture or video `id` goes by: what it is, how much of it is seen in the frame, and what is seen through it. */
+export const keyOf = ({ frame, media }: Pick<Film, 'frame' | 'media'>, id: string): string => `${media[id].hash} ${Math.round(frame.width / frame.height * 100)}${media[id].kind === 'picture' ? ` ${frame.background}` : ''}`
 /** How often one more was known. */
 export let looks = 0
-/** Keeps the light of what has the content `hash`: that is always the same. */
-export function hold(hash: string, light: PictureLight): void {
-  held.set(hash, light)
+/** Keeps the light of `key`: that is always the same. */
+export function hold(key: string, light: PictureLight): void {
+  held.set(key, light)
   looks += 1
 }
-/** The light of what has the content `hash`; undefined while it was not looked at. */
-export const heldOf = (hash: string): PictureLight | undefined => held.get(hash)
+/** The light of `key`; undefined while it was not looked at. */
+export const heldOf = (key: string): PictureLight | undefined => held.get(key)
 
 /** How it is `into` seconds from the beginning of the picture; one that goes round begins again. */
 export function pictureLightAt({ every, told }: PictureLight, into: number, seconds = Infinity): number[] {

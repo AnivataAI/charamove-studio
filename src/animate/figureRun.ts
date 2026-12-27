@@ -35,8 +35,8 @@ const MOST_KEPT = 600
 const SCENES = Symbol('scenes')
 /** Her player passes from one light into another so (seconds, to where a third is left). */
 const LIGHT_EASE = 1.2
-/** Whether a scene may light her, as far as that can be read of it. */
-const mayLight = ({ segments, scenes }: Film) => segments.some(({ kind, scene }) => kind === 'code' && /\blight\b/.test(scenes?.[scene!]?.code ?? ''))
+/** Whether a scene, a picture or a video may light her, as far as that can be read of it. */
+const mayLight = ({ segments, scenes }: Film) => segments.some(({ kind, scene, lights }) => lights || (kind === 'code' && /\blight\b/.test(scenes?.[scene!]?.code ?? '')))
 const lit = (light: string | null) => lightOf({ ...AT_REST, light: (light ?? 'off') as never })
 /** For an action, without what drifts in the air about her: it is not hers, and does not come round again. */
 const litAlone = (light: string | null) => {

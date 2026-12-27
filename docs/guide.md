@@ -108,7 +108,7 @@ Add these under **Source**. Files are copied into the app, and the originals are
 | Voice | Speech or singing without instruments. |
 | Lines or lyrics | Typed, or from a text, LRC or SRT file. |
 | Backing | Music or effects. Its beats are detected. |
-| Backdrop | A picture, or a video (MP4, MOV, M4V, WebM, MKV) that repeats without sound. **Light on character** lights the characters with its colours, from where it is bright. |
+| Backdrop | A picture, or a video (MP4, MOV, M4V, WebM, MKV) that repeats without sound. **Lighting** lights the characters with its colours, from where it is bright. |
 
 ### First draft
 

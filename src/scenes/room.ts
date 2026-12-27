@@ -19,7 +19,7 @@ export interface Placed { width: number, height: number, seed: number, duration:
 export interface Box { x: number, y: number, width: number, height: number }
 /** What a scene works on, if it does. */
 export type Pictures = Partial<Record<Use, ImageBitmap>>
-export interface Moment { time: number, /** When the cut under it is, in its own time. */ cut?: number, across: number, down: number, view: Box & { zoom: number }, figures: readonly { id: string, name: string, x: number, y: number, width: number, height: number, face: Box | null, share: number }[] }
+export interface Moment { time: number, /** When the cut under it is, in its own time. */ cut?: number, across: number, down: number, view: Box & { zoom: number }, figures: readonly { id: string, name: string, x: number, y: number, width: number, height: number, face: Box | null, share: number, /** How far down they stand. */ foot?: number }[] }
 
 /** What went wrong in a scene, and in which line of it. */
 export class SceneWrong extends Error {
