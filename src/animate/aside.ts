@@ -22,7 +22,7 @@ const numberOf = (each: object | undefined) => { if (!each) return 0; if (!numbe
 /** What `headsIn` goes by beside the segments. */
 export function knownOf(film: Film): string {
   film = wholeFilm(film)
-  return JSON.stringify([film.frame.width, film.frame.height, film.seconds, film.stand, film.others?.map(({ id, stand }) => [id, stand]), everyone(film).map(who => numberOf(drawnAs(film, who)))])
+  return JSON.stringify([film.frame.width, film.frame.height, film.seconds, film.seed, film.stand, film.others?.map(({ id, stand, seed }) => [id, stand, seed]), everyone(film).map(who => numberOf(drawnAs(film, who)))])
 }
 
 /** The faces that are seen at `time`, with the hair about them, in shares of the frame. */
@@ -40,7 +40,7 @@ function facesAt(film: Film, time: number): Box[] {
 /** A shot seen for less than this (s), and for less than a third of the time, counts for nothing: one has hardly come to it. */
 const PASSING = 0.4
 
-/** So long (s) after a segment, or before it, where a face is still goes by it: a shot comes over from the last one, how they lean dies away. */
+/** So long (s) after a shot, or before it, where a face is still goes by it: it comes over from the last one. Who is there, and what they hold, may go by what is far off. */
 const STILL = 12
 /** What was worked out last: while a film is changed most of it stays. */
 const heads = new Map<string, Box | null>()
@@ -49,13 +49,13 @@ const KEPT = 2000
 /** What of the frame the faces have from `from` to `to`, in every shot there. */
 export function headsIn(film: Film, from: number, to: number): Box | null {
   film = wholeFilm(film)
-  const by = film.segments.filter(({ row, start, duration, then }) => (row === 'camera' || row === 'show' || row === 'her') && start < to + STILL && (then === 'hold' || start + duration > from - STILL))
+  const by = film.segments.filter(({ row, part, start, duration }) => row === 'show' || (row === 'her' && (part === 'head' || part === 'body')) || (row === 'camera' && start < to + STILL && start + duration > from - STILL))
   const key = JSON.stringify([from, to, knownOf(film), by.map(numberOf)])
   let head = heads.get(key)
   if (head === undefined) {
     head = lookedFor(film, from, to)
-    if (heads.size >= KEPT) heads.clear()
     heads.set(key, head)
+    if (heads.size > KEPT) heads.delete(heads.keys().next().value!)
   }
   return head
 }
