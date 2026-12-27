@@ -26,5 +26,11 @@ test('each cut has the frames next to it, and the first after it is of what is c
   assert.equal(cells.length, 18)
   assert.deepEqual(cells.slice(0, 6).map(({ time }) => Math.round(time * 30)), [117, 118, 119, 120, 121, 122])
   assert.ok(cells[9].after && cells[9].time >= 5.01 && cells[8].time < 5.01)
+  // Of two shots that were each rounded, one under the next or a thousandth before it: as the next begins.
+  for (const [start, long, first] of [[2 / 3, 2 / 3, 40], [1 / 3, 4 / 3, 50]]) {
+    const next = done({ ...newFilm('h', ''), seconds: 10 }, [[start, long], [start + long, 2]].map(([start, duration]) => ({ do: 'add', segment: { row: 'camera', kind: 'bust', start, duration } })) as never, 'hand')
+    assert.equal(changesOf(next).length, 3)
+    assert.equal(Math.round(cellsOf(next, { what: 'cuts' }, 30).filter(({ after }) => after)[1].time * 30), first + (next.segments[1].start > first / 30 + 1e-6 ? 1 : 0))
+  }
   assert.equal(cellsOf(newFilm('g', ''), { what: 'cuts' }, 30).length, 0)
 })
