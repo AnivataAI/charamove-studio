@@ -4,6 +4,7 @@ import type { Updates } from './updates'
 import { Button } from './controls'
 import { copy } from './copy'
 import { Sheet } from './Sheet'
+import { mac } from './system'
 import { useAtWork, useUpdates } from './updates'
 
 export function UpdateMark({ updates, onOpen }: { updates: Updates, onOpen: () => void }) {
@@ -13,7 +14,8 @@ export function UpdateMark({ updates, onOpen }: { updates: Updates, onOpen: () =
 }
 
 export function UpdateSheet({ updates, onClose }: { updates: Updates, onClose: () => void }) {
-  return <Sheet title={copy.update} onClose={onClose}><UpdateField updates={updates} /></Sheet>
+  const { state } = useUpdates(updates)
+  return <Sheet title={copy.update} held={state === 'opening'} onClose={onClose}><UpdateField updates={updates} /></Sheet>
 }
 
 export function UpdateField({ updates }: { updates: Updates }) {
@@ -37,7 +39,7 @@ export function UpdateField({ updates }: { updates: Updates }) {
       {state === 'taking' && <div className="progress share"><i style={{ width: `${share * 100}%` }} /></div>}
       {known && notes.trim() !== '' && <p className="hint update-notes" tabIndex={0}>{notes.trim()}</p>}
       {taken && cutting && <p className="hint">{copy.updateAtWork}</p>}
-      {problem && <p className="note" role="alert">{copy.updateErrors[problem] ?? copy.updateErrors['update-failed']}</p>}
+      {problem && <p className="note" role="alert">{copy.updateErrors[problem === 'update-place' && !mac ? 'update-place-elsewhere' : problem] ?? copy.updateErrors['update-failed']}</p>}
     </div>
   )
 }

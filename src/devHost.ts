@@ -101,8 +101,10 @@ export const devHost: StudioHost = {
       onShare(at / 20)
       await new Promise(resolve => setTimeout(resolve, 100))
     }
+    return new URLSearchParams(location.search).get('newer') ?? ''
   },
-  updateOpen: async () => { throw new Error('update-place') },
+  updatePlace: async () => { throw new Error('update-place') },
+  updateOpen: async () => {},
   siteAddress: async () => (connected ? 'https://site.example' : null),
   siteConnect: async code => {
     if (!code.includes('#mfs_')) throw new Error('site-code')

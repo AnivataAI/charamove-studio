@@ -54,8 +54,11 @@ fn told(error: Error) -> String {
 }
 
 #[tauri::command]
-pub async fn update_look(app: AppHandle, updates: State<'_, Updates>) -> Result<Looked, String> {
-    let updater = match app.updater_builder().timeout(PATIENCE).build() {
+pub async fn update_look(app: AppHandle, updates: State<'_, Updates>, animations: State<'_, Arc<Animations>>) -> Result<Looked, String> {
+    // On Windows, before the installer is started. Not Tauri's own clearing up: should it not start, this studio goes
+    // on, and must be seen and be the only one.
+    let animations = Arc::clone(&animations);
+    let updater = match app.updater_builder().timeout(PATIENCE).on_before_exit(move || animations.abandon()).build() {
         Ok(updater) => updater,
         Err(Error::EmptyEndpoints) => return Ok(Looked::Unset),
         Err(error) => return Err(told(error)),
@@ -69,9 +72,9 @@ pub async fn update_look(app: AppHandle, updates: State<'_, Updates>) -> Result<
     Ok(looked)
 }
 
-/// Downloads the installer of the version found, telling how much of it is here (0–1).
+/// Downloads the installer of the version found, telling how much of it is here (0–1), and gives which it is.
 #[tauri::command]
-pub async fn update_take(updates: State<'_, Updates>, share: Channel<f64>) -> Result<(), String> {
+pub async fn update_take(updates: State<'_, Updates>, share: Channel<f64>) -> Result<String, String> {
     let mut update = updates.0.lock().unwrap().found.clone().ok_or("update-failed")?;
     update.timeout = None;
     let (mut here, mut said) = (0, 0.0);
@@ -90,19 +93,16 @@ pub async fn update_take(updates: State<'_, Updates>, share: Channel<f64>) -> Re
         )
         .await
         .map_err(told)?;
+    let version = update.version.clone();
     updates.0.lock().unwrap().taken = Some((update, bytes));
-    Ok(())
+    Ok(version)
 }
 
-/// Puts the version downloaded in this one's place and opens it. On Windows its installer does both, once this
-/// program has ended.
+/// Puts the version downloaded in this one's place. On Windows this program ends with that, and the installer opens
+/// the new one.
 #[tauri::command]
-pub async fn update_open(app: AppHandle, updates: State<'_, Updates>, animations: State<'_, Arc<Animations>>) -> Result<(), String> {
+pub async fn update_place(updates: State<'_, Updates>) -> Result<(), String> {
     let (update, bytes) = updates.0.lock().unwrap().taken.take().ok_or("update-failed")?;
-    // There the program ends within `install`, and tells nobody of it.
-    if cfg!(windows) {
-        animations.abandon();
-    }
     let done = tauri::async_runtime::spawn_blocking(move || {
         let done = update.install(&bytes);
         (done, update, bytes)
@@ -113,6 +113,11 @@ pub async fn update_open(app: AppHandle, updates: State<'_, Updates>, animations
         eprintln!("updating: {error}");
         return Err("update-place".into());
     }
-    app.request_restart();
     Ok(())
+}
+
+/// Opens what was put in this one's place.
+#[tauri::command]
+pub fn update_open(app: AppHandle) {
+    app.request_restart();
 }

@@ -11,13 +11,13 @@ function hostOf(answers: (Looked | Error | null)[], done: string[] = []) {
     if (answer instanceof Error) throw answer
     return answer as Looked
   }
-  return { updateLook: () => next('look'), updateTake: async (onShare: (share: number) => void) => { onShare(0.5); await next('take') }, updateOpen: async () => { await next('open') } }
+  return { updateLook: () => next('look'), updateTake: async (onShare: (share: number) => void) => { onShare(0.5); return ((await next('take')) as unknown as string | null) ?? '0.2.0' }, updatePlace: async () => { await next('place') }, updateOpen: async () => { await next('open') } }
 }
 const THERE: Looked = { state: 'there', version: '0.2.0', notes: 'new' }
 
 test('one that is there is downloaded, then opened, each once it is asked for', async () => {
   const done: string[] = []
-  const updates = new Updates(hostOf([THERE, null, null], done), 0)
+  const updates = new Updates(hostOf([THERE, null, null, null], done), 0)
   await updates.look(true)
   assert.deepEqual([updates.snapshot().state, updates.snapshot().version, updates.snapshot().notes], ['there', '0.2.0', 'new'])
   await updates.open()
@@ -27,7 +27,7 @@ test('one that is there is downloaded, then opened, each once it is asked for', 
   // What is here is not looked for again.
   await updates.look()
   await updates.open()
-  assert.deepEqual(done, ['look', 'take', 'open'])
+  assert.deepEqual(done, ['look', 'take', 'place', 'open'])
 })
 
 test('the studio is not opened again while something is being done', async () => {
@@ -44,6 +44,19 @@ test('the studio is not opened again while something is being done', async () =>
   await opening
   assert.deepEqual([updates.snapshot().state, done.length], ['taken', 2])
   atWork('film', false)
+})
+
+test('what was begun while it was put in place is not cut off, and it is put there once', async () => {
+  const done: string[] = []
+  const host = hostOf([THERE, null, null, null], done)
+  const updates = new Updates({ ...host, updatePlace: async () => { await host.updatePlace(); atWork('film', true) } }, 0)
+  await updates.look()
+  await updates.take()
+  await updates.open()
+  assert.deepEqual([updates.snapshot().state, done], ['taken', ['look', 'take', 'place']])
+  atWork('film', false)
+  await updates.open()
+  assert.deepEqual(done, ['look', 'take', 'place', 'open'])
 })
 
 test('what goes wrong is told only of what the user asked for, and can be asked for again', async () => {

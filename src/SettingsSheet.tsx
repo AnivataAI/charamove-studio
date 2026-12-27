@@ -13,6 +13,7 @@ import { IMAGE_SERVICES } from './imageService'
 import { Players } from './PlayerMark'
 import { Sheet } from './Sheet'
 import { UpdateField } from './UpdateField'
+import { useUpdates } from './updates'
 import { exposed, placeOf } from './site'
 
 /** Each in its own words: found by whoever reads no other. */
@@ -29,9 +30,10 @@ export function SettingsSheet({ link, image, busy, version, updates, onClose }: 
 }) {
   /** Connecting or leaving. */
   const [held, setHeld] = useState(false)
+  const opening = useUpdates(updates).state === 'opening'
   const look = useSyncExternalStore(onAppearance, appearanceChosen)
   return (
-    <Sheet title={copy.settings} aside={<Caps command="settings" />} held={held} onClose={onClose}>
+    <Sheet title={copy.settings} aside={<Caps command="settings" />} held={held || opening} onClose={onClose}>
       <div className="settings">
         <section>
           <h3>{copy.settingsGeneral}</h3>

@@ -15,7 +15,7 @@ The switch at the top left chooses between **Figure** and **Animation**. The lis
 
 - Undo and redo every change with ⌘Z and ⇧⌘Z. On Windows and Linux, use Ctrl in place of ⌘ throughout.
 - ⌘/ lists all shortcuts. ⌘, opens the settings.
-- When there is a newer version, **Update** appears at the top. It is downloaded when you ask for it and put in place when you restart the app; your figures, films and unsaved changes stay. Settings › About checks for one at any time.
+- When there is a newer version, **Update** appears at the top. It is downloaded when you ask for it and put in place when you restart the app; your figures, films and unsaved changes stay, but not brush strokes that are not a piece yet. Settings › About checks for one at any time.
 - Right-click a figure, version, piece, joint, film, segment or picture to see its actions.
 - The app is in English, Chinese and Japanese, and has a light and a dark appearance.
 

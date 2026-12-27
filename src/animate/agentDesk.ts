@@ -2,6 +2,7 @@
 // does them (agent.ts), has been taken up.
 
 import type { AgentAnswer, AgentCall, AgentsPresent, StudioHost } from '../host.ts'
+import { uncut } from '../updates.ts'
 
 /** An AI's program by the name it goes by, where it gives another. */
 export function nameOfClient(client: string): string {
@@ -55,7 +56,8 @@ export class AgentDesk {
   private async do(call: AgentCall, serving: (call: AgentCall) => Promise<AgentAnswer>) {
     this.going += 1
     this.put({ working: true })
-    const answer = await serving(call).catch((error): AgentAnswer => ({ ok: false, code: 'failed', how: `It could not be done (${String(error).slice(0, 200)}).` }))
+    // What waits for the user's own word may wait for long.
+    const answer = await (call.tool === 'ask_user' ? serving(call) : uncut(() => serving(call))).catch((error): AgentAnswer => ({ ok: false, code: 'failed', how: `It could not be done (${String(error).slice(0, 200)}).` }))
     this.going -= 1
     this.put({ working: this.going > 0 })
     await this.host.answerAgent(call.call, answer).catch(error => console.error(error))

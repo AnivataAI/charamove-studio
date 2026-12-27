@@ -30,7 +30,7 @@ use myriad_figure_edit::EditRecord;
 use painter::{Chosen, Painter};
 use serde_json::{Value, json};
 use site::{Shown, Site, SystemKeys};
-use updates::{Updates, update_look, update_open, update_take};
+use updates::{Updates, update_look, update_open, update_place, update_take};
 use tauri::ipc::{Channel, Response};
 use tauri::{Emitter, Manager};
 
@@ -770,6 +770,7 @@ pub fn run() {
             ai_program,
             update_look,
             update_take,
+            update_place,
             update_open,
         ])
         .build(context)

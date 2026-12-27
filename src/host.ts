@@ -190,9 +190,11 @@ export interface StudioHost {
   version(): Promise<string>
   /** Whether there is a newer studio. */
   updateLook(): Promise<Looked>
-  /** Downloads the one found, telling how much of it is here (0–1). */
-  updateTake(onShare: (share: number) => void): Promise<void>
-  /** Puts it in this one's place and opens it: the window ends. */
+  /** Downloads the one found, telling how much of it is here (0–1); gives which version it is. */
+  updateTake(onShare: (share: number) => void): Promise<string>
+  /** Puts it in this one's place. On Windows the window ends with that, and it is opened. */
+  updatePlace(): Promise<void>
+  /** Opens what was put there: the window ends. */
   updateOpen(): Promise<void>
   /** The address of the site connected to, asking it nothing; null when there is none. */
   siteAddress(): Promise<string | null>
@@ -345,6 +347,7 @@ export const desktopHost: StudioHost = {
     share.onmessage = onShare
     return invoke('update_take', { share })
   },
+  updatePlace: () => invoke('update_place'),
   updateOpen: () => invoke('update_open'),
   siteAddress: () => invoke('site_address'),
   siteConnect: code => invoke('site_connect', { code }),

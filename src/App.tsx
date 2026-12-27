@@ -104,7 +104,7 @@ import { isTintedTwice, keepPainting, paintingsOf, withPainting } from './painti
 import { RepaintSheet } from './RepaintSheet'
 import { SettingsSheet } from './SettingsSheet'
 import type { Updates } from './updates'
-import { atWork } from './updates'
+import { atWork, uncut } from './updates'
 import { drawFigure } from './still'
 import { bodyOf, BONES, hangingBones, hasAnchors, restOfSkeleton, skeletonOf } from './skeleton'
 import { Guide, Start } from './Start'
@@ -832,7 +832,7 @@ export function App({ host, desk, updates, shown: onScreen, covered, settings, s
         })()
         // Given up before anything was sent: nothing is to be paid for.
         if (given()) return
-        const { of, image } = await host.repaintLayer(base, ground.id, layer, seen.redrawn[layer] ?? null, words, seen.figure)
+        const { of, image } = await uncut(() => host.repaintLayer(base, ground.id, layer, seen.redrawn[layer] ?? null, words, seen.figure))
         if (!image) return
         made = { layer, of, image: image.hash, words, ...(tint === 'folds' && was?.recolor ? { baked: { recolor: was.recolor, from: was.redrawn ?? {}, redrawn: seen.redrawn } } : {}) }
         // It is paid for: whether anyone still waits for it or not, it can be had.

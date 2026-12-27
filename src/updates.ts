@@ -24,15 +24,22 @@ const DAY = 24 * 60 * 60 * 1000
 const WRITTEN = 500
 
 /** What is being done that opening the studio again would cut off, by who does it. */
-const working = new Set<string>()
+const working = new Set<unknown>()
 const workers = new Set<() => void>()
 
 /** Tells whether `who` is doing what must not be cut off. */
-export function atWork(who: string, on: boolean): void {
+export function atWork(who: unknown, on: boolean): void {
   if (working.has(who) === on) return
   if (on) working.add(who)
   else working.delete(who)
   for (const told of [...workers]) told()
+}
+
+/** Does `work`, which must not be cut off. */
+export async function uncut<T>(work: () => Promise<T>): Promise<T> {
+  const who = Symbol('work')
+  atWork(who, true)
+  try { return await work() } finally { atWork(who, false) }
 }
 
 export const isAtWork = (): boolean => working.size > 0
@@ -49,8 +56,10 @@ const codeOf = (error: unknown): string => {
 export class Updates {
   private now: UpdateState = { state: 'idle', version: '', notes: '', share: 0, problem: null }
   private readonly told = new Set<() => void>()
+  /** It is in place, and only to be opened. */
+  private placed = false
 
-  constructor(private readonly host: Pick<StudioHost, 'updateLook' | 'updateTake' | 'updateOpen'>, private readonly wait = WRITTEN) {}
+  constructor(private readonly host: Pick<StudioHost, 'updateLook' | 'updateTake' | 'updatePlace' | 'updateOpen'>, private readonly wait = WRITTEN) {}
 
   readonly snapshot = (): UpdateState => this.now
   readonly subscribe = (told: () => void): () => void => {
@@ -85,11 +94,15 @@ export class Updates {
     if (this.now.state !== 'there') return
     this.put({ state: 'taking', share: 0, problem: null })
     try {
-      await this.host.updateTake(share => { if (this.now.state === 'taking') this.put({ share }) })
-      this.put({ state: 'taken' })
+      const version = await this.host.updateTake(share => { if (this.now.state === 'taking') this.put({ share }) })
+      this.put({ state: 'taken', version })
     } catch (error) {
       this.put({ state: 'there', problem: codeOf(error) })
     }
+  }
+
+  private written(): Promise<void> {
+    return new Promise(resolve => setTimeout(resolve, this.wait))
   }
 
   /** Puts it in place and opens it: this window ends. */
@@ -97,7 +110,14 @@ export class Updates {
     if (this.now.state !== 'taken' || isAtWork()) return
     this.put({ state: 'opening', problem: null })
     try {
-      await new Promise(resolve => setTimeout(resolve, this.wait))
+      if (!this.placed) {
+        await this.written()
+        if (isAtWork()) return this.put({ state: 'taken' })
+        await this.host.updatePlace()
+        this.placed = true
+      }
+      // The system may have asked for a password meanwhile, and something been begun.
+      await this.written()
       if (isAtWork()) return this.put({ state: 'taken' })
       await this.host.updateOpen()
     } catch (error) {
