@@ -20,7 +20,7 @@ import { shapeOf } from '../shape.ts'
 import { finished } from '../worn.ts'
 import type { Laid } from './figurePaint.ts'
 import type { Painter } from './agentFigure.ts'
-import { keepCode } from './paintCode.ts'
+import { forgetCode, keepCode } from './paintCode.ts'
 
 const swing = { motion: 'dangle', anchor: [5, 6], bone: 'head', material: 'metal', stiffness: 0.6, weight: 0.6 } as const
 const playback = {
@@ -115,7 +115,7 @@ function studio(site = false) {
   } as unknown as StudioHost
   const said = (code: string) => (code.includes('console') ? ['7'] : [])
   const painter = {
-    layerFrom: async (_host, _laid, layer, path) => {
+    layerFrom: async (_host, _laid, layer, _redrawn, path) => {
       painted.push([layer, path])
       if (path.endsWith('odd.png')) throw Object.assign(new Error('of another shape'), { name: 'Unpaintable' })
       return { layer, drawn: { of: 'was', image: path }, again: false, ...(path.endsWith('small.png') ? { scaled: 'made larger' } : {}) }
@@ -486,10 +486,16 @@ test('the code of a picture is had again', async () => {
   try {
     const { did, failed } = await opened()
     await did('edit_figure', { base_rev: (await did('get_figure')).edit.rev, label: '画', steps: [{ do: 'redraw', piece: 'earwear:ring', code: CODE }] })
-    assert.deepEqual((await did('get_figure', { code: 'earwear:ring' })).edit.code, [])
+    const [unknown] = (await did('get_figure', { code: 'earwear:ring' })).edit.code
+    assert.deepEqual([unknown.layers, unknown.code], [['earwear:ring'], null])
+    assert.match(unknown.how, /f\.original is the picture as it is now/)
     keepCode('earwear:ring by code', CODE)
     const { edit } = await did('get_figure', { code: 'earwear:ring' })
     assert.deepEqual([edit.code, edit.pieces.find(({ id }: any) => id === 'earwear:ring').changed.drawn_by_code], [[{ layers: ['earwear:ring'], code: CODE }], ['earwear:ring']])
+    forgetCode()
+    const [gone] = (await did('get_figure', { code: 'earwear:ring' })).edit.code
+    assert.deepEqual([gone.layers, gone.code], [['earwear:ring'], null])
+    assert.match(gone.how, /f\.original is still the picture from before/)
     assert.equal((await failed('get_figure', { code: 'nothing' })).code, 'not_found')
   } finally {
     if (before) Object.defineProperty(globalThis, 'localStorage', before)

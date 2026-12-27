@@ -24,14 +24,14 @@ import { FAIR, sleeveOf } from '../sleeves.ts'
 import { drawFigure } from '../still.ts'
 import { told } from './agentScenes.ts'
 import { codeOf, keepCode } from './paintCode.ts'
-import { becomes, frameFor, originIn, sameShape } from './paintRules.ts'
+import { becomes, frameFor, originIn, putBack, sameShape } from './paintRules.ts'
 
 /** The package layers are drawn over on, and the one it is made from. */
 export interface Laid { ground: Ground, base: string }
 /** A layer drawn over; `drawn` is undefined when it is as the package has it. */
 export interface Over { layer: string, drawn: Redrawn | undefined, again?: boolean, /** It came in another size of the same shape. */ scaled?: string }
 /** What came of code. */
-export interface Drawn<T> { made: T, /** Those the code left as they were. */ same: string[], said: readonly string[], /** Arms whose sleeve it asked for, and in which none was found. */ bare?: string[] }
+export interface Drawn<T> { made: T, /** Those the code left as they were. */ same: string[], said: readonly string[], /** Arms whose sleeve it asked for, and in which none was found. */ bare?: string[], /** Those it went from the original of, which may be what earlier code drew: that is not known here. */ unsure?: string[] }
 /** Of a piece that was added: its new picture in the shape it has, and how far the picture's middle went from where it was, in the picture's own pixels. */
 export interface Anew { shape: Shape, image: KeptImage, middle: [number, number], moved: [number, number], scaled?: string }
 
@@ -195,9 +195,23 @@ function free(ground: Ground, layer: string) {
   if (held.length > 0) throw new Unpaintable(`${layer} holds part of ${held.join(', ')}: take that off, or split it off, first`)
 }
 
-/** The picture at `path` as `layer` drawn over. */
-export async function layerFrom(host: StudioHost, { ground, base }: Laid, layer: string, path: string): Promise<Over> {
+/** Whether `code` alone drew the picture, and can again. */
+const byCode = (painted: ReturnType<typeof codeOf>) => typeof painted?.code === 'string' && !painted.from
+const LOST = (layer: string) => new Unpaintable(`${layer} was drawn over before, maybe by the user, and something was split off, taken off or put back since. That picture is kept until this is undone, and would be lost. Ask the user; to give it up, reset with what picture and layer ${layer}, then redraw`)
+
+/** Which of `layers` are drawn over with a picture that was made from what the ground has there. */
+async function showing(host: StudioHost, { ground, base }: Laid, layers: readonly string[], redrawn: Readonly<Record<string, Redrawn>> | undefined): Promise<Set<string>> {
+  const over = layers.filter(layer => redrawn?.[layer])
+  const had = over.length > 0 ? await host.layersAsMade(base, ground.id, ground.id, over) : []
+  return new Set(over.filter((layer, index) => had[index]?.of === redrawn![layer].of))
+}
+
+/** The picture at `path` as `layer` drawn over; `redrawn`: as its piece's layers are drawn over now. */
+export async function layerFrom(host: StudioHost, laid: Laid, layer: string, redrawn: Readonly<Record<string, Redrawn>> | undefined, path: string): Promise<Over> {
+  const { ground, base } = laid
   free(ground, layer)
+  const was = redrawn?.[layer]
+  const fresh = (await showing(host, laid, [layer], redrawn)).has(layer)
   const unread = (error: unknown) => { throw new Unpaintable(`the picture could not be taken in (${String(error).slice(0, 160)}); it must be a png`) }
   let put: LayerPut = await host.putLayer(base, ground.id, layer, path).catch(unread)
   const { size, needs } = put
@@ -206,7 +220,9 @@ export async function layerFrom(host: StudioHost, { ground, base }: Laid, layer:
     if (!sameShape(size, needs)) throw new Unpaintable(`the picture is ${by(size)}, and the layer ${by(needs)}: of another shape it cannot be made to fit. Draw on the file export_figure writes, without cropping it or changing its proportions`)
     put = await host.putLayerPicture(base, ground.id, layer, pngOf(await resized(host, path, needs).catch(unread)))
   }
-  return { layer, drawn: put.image ? { of: put.of, image: put.image.hash } : undefined, again: put.again, ...(other ? { scaled: `The picture for ${layer} was ${by(size)}: it was made ${by(needs)}, the layer’s size.` } : {}) }
+  const drawn = putBack(was, fresh, byCode(codeOf(was?.image)), { of: put.of, image: put.image?.hash ?? null })
+  if (drawn === 'lost') throw LOST(layer)
+  return { layer, drawn, again: put.again, ...(other ? { scaled: `The picture for ${layer} was ${by(size)}: it was made ${by(needs)}, the layer’s size.` } : {}) }
 }
 
 /** `layers` of one piece drawn over by `code`, one after another; `redrawn`: as they are drawn over now. Of several, those that hold part of another piece are left out. `still` throws once the work is not wanted any more. */
@@ -216,15 +232,13 @@ export async function layersBy(host: StudioHost, laid: Laid, layers: readonly st
   const open = layers.length === 1 ? layers : layers.filter(layer => heldIn(playback, layer).length === 0)
   for (const layer of open.length > 0 ? open : layers.slice(0, 1)) free(ground, layer)
   // What is drawn over now, as far as it was made from what the ground has there.
-  const over = open.filter(layer => redrawn?.[layer])
-  const had = over.length > 0 ? await host.layersAsMade(base, ground.id, ground.id, over) : []
-  const now = new Map(over.flatMap((layer, index) => (had[index]?.of === redrawn![layer].of ? [[layer, redrawn![layer]] as const] : [])))
+  const now = await showing(host, laid, open, redrawn)
   const atlas = await loaded(atlasUrl)
   const sleeveFor = sleevesIn(ground, atlas)
   /** By how she is held. */
   const wholes = new Map<string, Promise<HTMLCanvasElement>>()
   return brushed(code, async brush => {
-    const [made, same, bare]: [Promise<Over>[], string[], string[]] = [[], [], []]
+    const [made, same, bare, unsure]: [Promise<Over>[], string[], string[], string[]] = [[], [], [], []]
     for (const [index, name] of open.entries()) {
       still()
       const layer = layerIn(ground, name)
@@ -234,6 +248,7 @@ export async function layersBy(host: StudioHost, laid: Laid, layers: readonly st
       const [was, fresh] = [redrawn?.[name], now.has(name)]
       const before = fresh ? await kept(host, was!.image) : own
       const painted = codeOf(was?.image)
+      if (fresh && !painted && asks(code, 'original')) unsure.push(name)
       // What was drawn over it by hand is what code goes from, and none of what code drew.
       const from = !fresh ? undefined : painted ? painted.from?.image : was!.image
       const original = from === undefined ? own : from === was!.image ? before : await kept(host, from).catch(() => before)
@@ -253,8 +268,8 @@ export async function layersBy(host: StudioHost, laid: Laid, layers: readonly st
       const drawn = sheet(width, height)
       drawn.drawImage(picture, 0, 0)
       picture.close()
-      const next = becomes(was, fresh, painted !== undefined && !painted.from, alike(drawn.getImageData(0, 0, width, height).data, pixelsOf(before, width, height)))
-      if (next === 'lost') throw new Unpaintable(`${name} was drawn over by hand, and something was split off, taken off or put back since. That picture is kept until this is undone, and would be lost. Ask the user; to give it up, reset with what picture and layer ${name}, then redraw. The other layers can be drawn without it, each by layer`)
+      const next = becomes(was, fresh, byCode(painted), alike(drawn.getImageData(0, 0, width, height).data, pixelsOf(before, width, height)))
+      if (next === 'lost') throw LOST(name)
       if (next === 'as it was') {
         same.push(name)
         made.push(Promise.resolve({ layer: name, drawn: was }))
@@ -273,7 +288,7 @@ export async function layersBy(host: StudioHost, laid: Laid, layers: readonly st
     }
     const all = await Promise.all(made)
     still()
-    return { made: all, same, said: brush.said, bare }
+    return { made: all, same, said: brush.said, bare, unsure }
   })
 }
 
@@ -360,6 +375,7 @@ export async function anew(host: StudioHost, about: About, piece: Added, by: { c
   const source = await kept(host, shape.image)
   const [wide, high] = [source.width, source.height]
   let from: Lying | undefined
+  let unsure: string[] = []
   let [frame, next, said, scaled]: [Frame, HTMLCanvasElement | null, readonly string[], string | undefined] = [{ width: wide, height: high, left: 0, top: 0 }, null, [], undefined]
   if ('path' in by) {
     const unread = (error: unknown) => { throw new Unpaintable(`the picture could not be taken in (${String(error).slice(0, 160)}); it must be a png`) }
@@ -370,6 +386,7 @@ export async function anew(host: StudioHost, about: About, piece: Added, by: { c
   } else {
     // What was drawn by code before is given the canvas it was drawn on, so that the same code draws in the same places.
     const painted = codeOf(shape.image)
+    if (!painted && asks(by.code, 'original')) unsure = [piece.target]
     frame = frameFor([wide, high], painted?.frame, by.size)
     const now = sheet(frame.width, frame.height)
     now.drawImage(source, frame.left, frame.top)
@@ -381,7 +398,7 @@ export async function anew(host: StudioHost, about: About, piece: Added, by: { c
     }
     const done = await pieceBy(by.code, about, frame, { layer: now.canvas, original: original.canvas }, placedOn({ ...shape, width: wide, height: high }, [piece.x + middle[0], piece.y + middle[1]], frame))
     said = done.said
-    if (alike(done.drawn.getContext('2d')!.getImageData(0, 0, frame.width, frame.height).data, now.getImageData(0, 0, frame.width, frame.height).data)) return { made: null, same: [piece.target], said }
+    if (alike(done.drawn.getContext('2d')!.getImageData(0, 0, frame.width, frame.height).data, now.getImageData(0, 0, frame.width, frame.height).data)) return { made: null, same: [piece.target], said, unsure }
     next = done.drawn
   }
   const { image, frame: cut } = await keep(host, next)
@@ -389,6 +406,6 @@ export async function anew(host: StudioHost, about: About, piece: Added, by: { c
   const drawn = await drawShape(host, { ...shape, image: image.hash, width: image.width, height: image.height })
   return {
     made: { ...drawn, moved: [cut.left + image.width / 2 - frame.left - wide / 2, cut.top + image.height / 2 - frame.top - high / 2], ...(scaled ? { scaled } : {}) },
-    same: [], said,
+    same: [], said, unsure,
   }
 }

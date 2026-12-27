@@ -7,12 +7,15 @@ type Size = readonly [number, number] | readonly number[]
 /** Another picture on the same canvas, and where its left top corner is there. */
 export interface Lying { image: string, left: number, top: number }
 
-/** Whether a picture of `size` is one of `needs`, larger or smaller: its proportions to a hundredth, and its sides to a pixel of the smaller of the two. */
+/**
+ * Whether a picture of `size` is one of `needs`, larger or smaller: each side is that many times the other but for a
+ * pixel, which is what a program that sizes it rounds away. Of a few pixels one is much, and 3 by 3 is not 100 by 130.
+ */
 export function sameShape([wide, high]: Size, [needsWide, needsHigh]: Size): boolean {
   if (!(wide > 0 && high > 0)) return false
-  const off = wide <= needsWide ? Math.abs(wide * needsHigh / needsWide - high) : Math.abs(needsWide * high / wide - needsHigh)
-  // Of a few pixels, one is much: 3 by 3 is not 100 by 130.
-  return off <= 1 && Math.abs(wide * needsHigh / (high * needsWide) - 1) <= 0.01
+  const least = Math.max((wide - 1) / needsWide, (high - 1) / needsHigh)
+  const most = Math.min((wide + 1) / needsWide, (high + 1) / needsHigh)
+  return least <= most && Math.abs(wide * needsHigh / (high * needsWide) - 1) <= 0.125
 }
 
 /**
@@ -34,9 +37,15 @@ export function originIn(image: string, frame: Frame, painted: Painted | undefin
 /**
  * What becomes of a layer code was given. `was`: the picture it is drawn over with in the draft; `fresh`: whether that
  * shows, and the code was given it, or was made before something was split off or taken off, and waits for that to be
- * undone; `byCode`: whether code alone drew it, and can again; `same`: whether the code left what it was given as it was.
+ * undone; `byCode`: whether code alone drew it, and is there to do it again; `same`: whether the code left what it was given as it was.
  */
 export function becomes(was: Redrawn | undefined, fresh: boolean, byCode: boolean, same: boolean): 'as it was' | 'drawn' | 'lost' {
   if (same) return 'as it was'
   return was && !fresh && !byCode ? 'lost' : 'drawn'
+}
+
+/** What a layer is drawn over with once a file is put back for it; `put`: what was taken in, its image null when it is what the package has. The rest is as in `becomes`. */
+export function putBack(was: Redrawn | undefined, fresh: boolean, byCode: boolean, { of, image }: { of: string, image: string | null }): Redrawn | undefined | 'lost' {
+  if (image === null) return fresh ? undefined : was
+  return image !== was?.image && becomes(was, fresh, byCode, false) === 'lost' ? 'lost' : { of, image }
 }

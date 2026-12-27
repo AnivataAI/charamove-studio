@@ -492,18 +492,18 @@ export class AgentFigure {
     if (step.width !== undefined || step.height !== undefined) throw new Refused(at, 'width and height are of a piece that was added; a layer of hers keeps its size')
     if (path !== undefined) {
       const own = layerOf(row, step, at)
-      const over = await this.painting(at, async painter => painter.layerFrom(this.host, await lay(draft), own, path))
+      const over = await this.painting(at, async painter => painter.layerFrom(this.host, await lay(draft), own, draft.changes[row.target]?.redrawn, path))
       if (over.scaled) notes.push(over.scaled)
       return [over]
     }
     // One picture of several is of all of them: a pattern goes on from one to the next.
     const layers = layer === undefined ? row.layers : [layerOf(row, step, at)]
     const laid: Laid = await lay(draft)
-    const { made, same, said, bare = [] } = await this.painting(at, painter => painter.layersBy(this.host, laid, layers, draft.changes[row.target]?.redrawn, code!, landmarksOf(out.playback, draft), () => refuseCut(by)))
+    const { made, same, said, bare = [], unsure } = await this.painting(at, painter => painter.layersBy(this.host, laid, layers, draft.changes[row.target]?.redrawn, code!, landmarksOf(out.playback, draft), () => refuseCut(by)))
     const held = made.length < layers.length ? (await this.painter()).heldOf(laid, layers) : []
     notes.push(
       ...held.map(({ layer, pieces }) => `${layer} was not drawn over: it holds part of ${pieces.join(', ')}. Take that off, or split it off, first.`),
-      ...sameOf(same, at), ...saidOf(said, at),
+      ...sameOf(same, at), ...unsureOf(unsure, at), ...saidOf(said, at),
       ...(bare.length > 0 ? [`steps[${at}]: no sleeve was found in ${bare.join(', ')}: f.sleeve was clear all over.`] : []),
     )
     return made
@@ -515,8 +515,8 @@ export class AgentFigure {
     const { code, path, layer } = step
     if (layer !== undefined && layer !== own.target) throw new Refused(at, `${own.target} was added, and is one layer: leave layer out`)
     if (path !== undefined && (step.width !== undefined || step.height !== undefined)) throw new Refused(at, 'width and height go with code; place sizes the piece')
-    const { made, same, said } = await this.painting(at, painter => painter.anew(this.host, this.given(draft, own.label, lay), own, code === undefined ? { path: path! } : { code, size: sizeOf(step.width, step.height, at) }))
-    notes.push(...(made?.scaled ? [made.scaled] : []), ...sameOf(same, at), ...saidOf(said, at))
+    const { made, same, said, unsure } = await this.painting(at, painter => painter.anew(this.host, this.given(draft, own.label, lay), own, code === undefined ? { path: path! } : { code, size: sizeOf(step.width, step.height, at) }))
+    notes.push(...(made?.scaled ? [made.scaled] : []), ...sameOf(same, at), ...unsureOf(unsure, at), ...saidOf(said, at))
     return { anew: made }
   }
 
@@ -868,15 +868,17 @@ function codesOf(piece: string, { rows, draft }: FigureOut): Record<string, unkn
   if (!added && !row) throw new NotDone('not_found', `There is no piece ${piece}. get_figure lists them.`)
   if (added) {
     const own = codeOf(shapeOf(added).image)
-    return own ? [{ code: own.code, ...(own.frame ? { width: own.frame.width, height: own.frame.height } : {}) }] : []
+    return [own ? { code: own.code, ...(own.frame ? { width: own.frame.width, height: own.frame.height } : {}), ...(own.code === null ? { how: GONE } : {}) } : { code: null, how: UNKNOWN }]
   }
-  const layers = new Map<string, string[]>()
+  const layers = new Map<string | null | undefined, string[]>()
   for (const [layer, { image }] of Object.entries(draft.changes[piece]?.redrawn ?? {})) {
     const own = codeOf(image)?.code
-    if (own !== undefined) layers.set(own, [...layers.get(own) ?? [], layer])
+    layers.set(own, [...layers.get(own) ?? [], layer])
   }
-  return [...layers].map(([code, layers]) => ({ layers, code }))
+  return [...layers].map(([code, layers]) => ({ layers, code: code ?? null, ...(typeof code === 'string' ? {} : { how: code === null ? GONE : UNKNOWN }) }))
 }
+const GONE = 'Code drew it, and is not kept any more. f.original is still the picture from before any code.'
+const UNKNOWN = 'Drawn in a file, or by code of which nothing is kept here. f.original is the picture as it is now: look at it first, for what is in it is not to be drawn again.'
 
 /** The size a step says code draws at; undefined when it says none. */
 function sizeOf(width: number | undefined, height: number | undefined, at: number): [number, number] | undefined {
@@ -895,4 +897,5 @@ function refuseBoth({ code, path }: FigureStep, at: number) {
 }
 
 const sameOf = (same: readonly string[], at: number) => (same.length > 0 ? [`steps[${at}]: the code left ${same.join(', ')} as ${same.length > 1 ? 'they were' : 'it was'}.`] : [])
+const unsureOf = (unsure: readonly string[] = [], at: number) => (unsure.length > 0 ? [`steps[${at}]: how the picture of ${unsure.join(', ')} was drawn is not kept here, so f.original was that picture as it was just now. Look whether anything is in it twice.`] : [])
 const saidOf = (said: readonly string[], at: number) => (said.length > 0 ? [`steps[${at}] wrote to its console: ${said.slice(-20).join(' | ')}`] : [])
