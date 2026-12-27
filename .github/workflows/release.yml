@@ -43,8 +43,8 @@ jobs:
             target: x86_64-unknown-linux-gnu
     runs-on: ${{ matrix.os }}
     permissions:
-      # To upload into the tag's release. (Permissions take no expressions; pull requests from
-      # forks do not run workflows in this private repository.)
+      # To upload into the tag's release. (Permissions take no expressions; a pull request from a
+      # fork is given a token that only reads.)
       contents: write
     steps:
       - uses: actions/checkout@v4
@@ -60,7 +60,8 @@ jobs:
         working-directory: src-tauri
       - run: npm ci
       - name: Build
-        uses: tauri-apps/tauri-action@v0
+        # Into a tag's release it also puts the Mac app alone, packed: what the app updates itself from there.
+        uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0.6.2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:

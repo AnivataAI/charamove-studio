@@ -102,7 +102,7 @@ npm run tauri build
 
 ## 隐私
 
-编辑、口型、节拍识别、面部读取和导出都在本机进行。只有连接了以下服务时才会访问网络：
+编辑、口型、节拍识别、面部读取和导出都在本机进行。应用会向 GitHub 查询是否有新版本；除此之外，只有连接了以下服务时才会访问网络：
 
 - **图像服务**（Google、OpenAI 或 OpenRouter）：按描述重绘图层。描述、该图层和一张形象图片会发送给所选服务。使用你自己的 API 密钥，费用直接付给该服务。
 - **站点**：如果你在设置中连接了存放形象的网站，用于打开和保存其中的形象。
@@ -119,10 +119,12 @@ npm run check                     # 类型检查和页面测试
 
 界面使用 React 和 TypeScript，桌面端使用 Tauri 2 和 Rust。绘制和保存使用 Charamove Player（`player` 子模块），因此编辑后的形象在这里和在其他使用该播放器的应用中显示一致。代码结构和发布步骤见 [docs/development.md](docs/development.md)（英文）。
 
-欢迎通过 issue 报告问题和提出建议。报告问题时请写明系统版本和操作步骤，尽量附上截图。许可证确定后再开始接受 PR。
+欢迎通过 issue 报告问题和提出建议。报告问题时请写明系统版本和操作步骤，尽量附上截图。也欢迎提交 PR，按下述许可证授权。
 
 ## 许可
 
-许可证尚未确定，目前保留所有权利。
+[AGPL-3.0](LICENSE)。你可以使用、修改和分发本应用；分发修改版，或让他人通过网络使用修改版时，须以同一许可证提供源代码。用本应用制作的内容归你所有。
+
+Charamove 的名称和标志，以及文档图片中的角色，不在此许可范围内。
 
 应用内含第三方作品，分别遵循各自的许可证，其中有 [JIZURA](https://github.com/852wa/JIZURA)（MIT）、MediaPipe（Apache-2.0）、Mediabunny（MPL-2.0）和 jpreprocess（BSD-3-Clause）。完整列表见 [public/licences.txt](public/licences.txt)，也可以在应用的「设置 › 关于」中查看。LivLiv 和 Catchlight 的名称与标志归各自所有者，仅用于标明角色来源。

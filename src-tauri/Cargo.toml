@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Charamove Studio: edit and create figure packages on this computer"
 edition = "2024"
 rust-version = "1.99"
+license = "AGPL-3.0-only"
 publish = false
 
 [lib]

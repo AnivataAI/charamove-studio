@@ -89,5 +89,6 @@ if (without.length > 0) {
 }
 const line = '='.repeat(60)
 const out = [...found].map(([text, names]) => ({ names: [...new Set(names)].sort(), text })).sort((a, b) => a.names[0].localeCompare(b.names[0], 'en', { sensitivity: 'base' }))
-writeFileSync(join(root, 'public/licences.txt'), out.map(({ names, text }) => `${names.join(', ')}\n${line}\n${text}\n`).join('\n\n'))
+const own = 'Charamove Studio is free software under the GNU Affero General Public License, version 3 (AGPL-3.0-only), and comes with no warranty.\nSource and licence: https://github.com/Myriad-You/charamove-studio\n\nIt includes the work of others below, each under its own licence.\n\n\n'
+writeFileSync(join(root, 'public/licences.txt'), own + out.map(({ names, text }) => `${names.join(', ')}\n${line}\n${text}\n`).join('\n\n'))
 console.log(`${crates.size} crates, ${out.length} texts`)

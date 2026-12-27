@@ -102,7 +102,7 @@ Builds are not signed. If you pass one on, macOS and Windows warn the person who
 
 ## Privacy
 
-Editing, lip sync, beat detection, face reading and export all run on your computer. The app connects to the network only for services you set up:
+Editing, lip sync, beat detection, face reading and export all run on your computer. The app connects to the network only to ask GitHub whether there is a newer version, and for services you set up:
 
 - **An image service** (Google, OpenAI or OpenRouter), to redraw a layer from a description. The description, the layer and a picture of the figure are sent to that service. You use your own API key and pay the service directly.
 - **A website that holds your figures**, if you connect one in the settings, to open and save them.
@@ -119,10 +119,12 @@ npm run check                     # type check and page tests
 
 The interface is React and TypeScript, and the desktop side is Tauri 2 and Rust. Drawing and saving use Charamove Player (the `player` submodule), so an edited figure looks the same here and in any other app built on it. See [docs/development.md](docs/development.md) for the code structure and the release steps.
 
-Bug reports and ideas are welcome as issues. For a bug, include your system version, the steps, and a screenshot if possible. Pull requests can be accepted once the licence is chosen.
+Bug reports and ideas are welcome as issues. For a bug, include your system version, the steps, and a screenshot if possible. Pull requests are welcome too, under the licence below.
 
 ## Licence
 
-No licence has been chosen yet, so all rights are reserved for now.
+[AGPL-3.0](LICENSE). You may use, change and share the app; if you share a changed version, or let others use one over a network, you must offer them its source under the same licence. What you make with the app is yours.
+
+The Charamove name and logos, and the characters pictured in these documents, are not covered by the licence.
 
 The app includes work by others under their own licences, among them [JIZURA](https://github.com/852wa/JIZURA) (MIT), MediaPipe (Apache-2.0), Mediabunny (MPL-2.0) and jpreprocess (BSD-3-Clause). The full list is in [public/licences.txt](public/licences.txt) and in the app under **Settings › About**. The LivLiv and Catchlight names and marks belong to their owners and are used only to show where a character comes from.
