@@ -43,6 +43,16 @@ test('the shots go by them: a chorus opens with all of them, and changes sooner'
   }
 })
 
+test('upright too, where a hand is seen in all of her: a chorus opens so though a hand comes next', () => {
+  const phrases: Phrase[] = Array.from({ length: 24 }, (_, index) => ({ start: index * 3 + 0.2, end: index * 3 + 2.6, loud: -12 }))
+  for (let seed = 1; seed <= 40; seed += 1) {
+    const lay = (hands: { start: number, end: number }[]) => draftShots(phrases, { seconds: 72, seed, lively: 1, framings: { whole: 1, waist: 1.7, bust: 2.6, close: 4 }, wide: false, hands, pulse: song })
+    // In the shot after the one that opens it.
+    const after = lay([]).find(({ start }) => start > 24.001)!
+    assert.equal(lay([{ start: after.start + 0.4, end: after.start + 1.4 }]).find(({ start }) => Math.abs(start - 24) < 0.001)!.kind, 'whole', `${seed}`)
+  }
+})
+
 test('the colours of a figure are told, and skin and greys are none', () => {
   const picture = (...parts: [number, number, number, number][]) => new Uint8ClampedArray(parts.flatMap(([r, g, b, count]) => Array.from({ length: count }, () => [r, g, b, 255]).flat()))
   const hues = huesOf(picture([255, 225, 210, 500], [40, 40, 42, 400], [240, 130, 170, 200], [120, 110, 210, 120]))
