@@ -8,7 +8,7 @@ import type { Step } from './commands.ts'
 import type { Film, Scene, Segment } from './document.ts'
 import type { Looker, Told } from './agentLook.ts'
 import type { Around, Trouble } from '../scenes/scenes.ts'
-import type { SceneParam } from '../scenes/params.ts'
+import type { SceneParam, SceneValues } from '../scenes/params.ts'
 import { done, touchedBetween } from './commands.ts'
 import { endOf, MOST_CODE, newId } from './document.ts'
 import { NotDone } from './notDone.ts'
@@ -26,7 +26,7 @@ import { cutUnder, joins, worksOn } from './sides.ts'
 
 /** Where a scene stands, as an AI asks for it. */
 export interface Place { row?: 'backdrop' | 'front', start?: number, duration?: number, into?: number, fadeIn?: number, fadeOut?: number, layer?: number, opacity?: number, blend?: Segment['blend'], mask?: string, only?: string }
-type Values = Record<string, number | string | boolean | null>
+type Values = Record<string, SceneValues[string] | null>
 export interface Writing { scene?: string, from?: string, keep?: boolean, name?: string, code?: string, edits?: { old: string, new: string, all?: boolean }[], place?: Place, values?: Values, look?: number[], label?: string }
 /** `fresh`: there was no such scene in the film when it was begun. */
 interface Draft { opening: string, fresh: boolean, name: string, code: string, place?: Place, values?: Values }
@@ -305,6 +305,8 @@ async function tryOut(bench: Bench, film: Film, segment: Segment): Promise<{ tro
     }
     if (plain && !drawsNothing(film.scenes![segment.scene!].code)) notes.push('Every moment that was tried is one plain colour, or nothing: was anything drawn?')
     if (segment.only !== undefined && joins(film, segment)) notes.push('It goes over a cut, and that is of the whole picture: only changes nothing.')
+    const unread = one.known(segment.id)?.unread ?? []
+    if (unread.length > 0) notes.push(`${unread.join(', ')} changes as it goes on, and the scene read it at no moment that was tried but in setup: there it is as at the beginning. Read it in draw or step, or set one value.`)
     if (idle) notes.push('At every moment that was tried it leaves the picture as it was: does it do anything?')
     if (uses.some(use => use === 'before' || use === 'after') && cutUnder(film, segment) === null) notes.push('Nothing changes under it: before and after are the same picture. Put it over where a shot or a backdrop begins, that about its middle.')
     const cut = uses.some(use => use === 'before' || use === 'after') ? cutUnder(film, segment) : null

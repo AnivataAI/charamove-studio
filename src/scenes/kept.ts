@@ -3,15 +3,18 @@
 
 import type { Film, Scene, Segment } from '../animate/document.ts'
 import type { SceneParam, SceneValues } from './params.ts'
-import { wrongScene } from '../animate/document.ts'
+import { sceneSince, wrongScene } from '../animate/document.ts'
 import { wrongValues } from './params.ts'
+import { isKeyed } from './keys.js'
 import { SCENE_GROUPS } from './ready.ts'
 import { drawsNothing, onlySteers, usesOf } from './uses.ts'
 
 export const SCENE_FILE = 'charascene'
 const FORMAT = 'charamove-scene'
 /** The newest that is known. */
-const VERSION = 1
+const VERSION = 2
+/** The film that is written so has no more in its scenes than the first knows. */
+const FIRST_KNOWS = 17
 /** The most letters a small picture has, as a data URL. */
 const MOST_PICTURE = 400_000
 /** One this short (s) before everyone is taken for a transition. */
@@ -39,11 +42,13 @@ export function keptOf(film: Film, segment: Segment, params: readonly SceneParam
 
 /** Whether both are the same but for their pictures. */
 export const isSame = (one: KeptScene, other: KeptScene): boolean => {
-  const said = ({ name, code, group, values = {} }: KeptScene) => JSON.stringify([name, code, group, Object.entries(values).sort(([a], [b]) => (a < b ? -1 : 1))])
+  // In a file its fields come in another order.
+  const inOrder = (_: string, value: unknown) => (isObject(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))) : value)
+  const said = ({ name, code, group, values = {} }: KeptScene) => JSON.stringify([name, code, group, values], inOrder)
   return said(one) === said(other)
 }
 
-export const written = (scene: KeptScene): Record<string, unknown> => ({ format: FORMAT, version: VERSION, ...scene })
+export const written = (scene: KeptScene): Record<string, unknown> => ({ format: FORMAT, version: Object.values(scene.values ?? {}).some(isKeyed) || sceneSince(scene) > FIRST_KNOWS ? VERSION : 1, ...scene })
 
 /** What `value` holds, as `written` gave it; throws `scene-not-one`, or `scene-newer`. */
 export function readKept(value: unknown): KeptScene {

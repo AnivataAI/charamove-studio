@@ -26,7 +26,7 @@ export const captions = false    // only where the scene shows the words itself:
 
 Size: `width`, `height`: the film's frame. Draw in these units; a larger or smaller picture is scaled for you (`scale` = real pixels a unit).
 Time, seconds: `time` from the scene's start; `duration`; `progress` 0 to 1 over the segment; `at` in the film; `dt`.
-`params.speed` ...: what is set. `seed`: the film's.
+`params.speed` ...: what is set, at this moment. `sum('speed')`: what that number came to since the scene began, so how far a thing got that goes at that speed; `sum('round', v => 1 / v)`: of what is made of it. `seed`: the film's.
 
 `ctx`: a 2D canvas, cleared and see-through at each draw. `fonts.sans`, `fonts.serif`: font families that are there, for `ctx.font = \`700 80px ${f.fonts.sans}\``. No other fonts can be loaded. The browser is WebKit on a Mac: `ctx.filter` does nothing there; for blur use gradients, shadowBlur, or a small OffscreenCanvas drawn large.
 `shade(source, uniforms)`: a fragment shader over the whole picture. Several can follow, each over the one before by its alpha. Write only what is new:
@@ -66,6 +66,16 @@ All these times are the scene's own, as `time` is.
 
 `figures`: who is seen, back to front: { id, name, x, y, width, height, face: { x, y, width, height }, forehead to chin (a fringe hangs into it), or null, share (how much of them is there while they fade), foot (how far down the lowest of them is: where they stand, when they are drawn from head to foot) }. `figure`: the first or null. In the scene's units: behind them as they stand, on `front` as the shot shows them. Only in draw; there may be none: give what goes by them a usual place.
 `view`: { x, y, width, height, zoom }: what of a scene behind them the shot sees now. A backdrop is moved and cropped with the camera by itself; `front` is not, and has the whole frame here, zoom 1. Of several on `front` the one on the higher layer is on top, of one layer the one that begins later.
+
+## What changes as it goes on
+
+Any number or colour of `params` may be another from moment to moment, set by the user in the studio (a diamond beside the control, marks on the segment) or by you, in `values`: a list in place of the value.
+```json
+{ "glow": [{ "at": 0, "value": 0 }, { "at": 1.2, "value": 1, "ease": "hold" }, { "at": 4, "value": 0.2 }], "tint": "#7c9cff" }
+```
+`at`: seconds of the scene's own time, as `f.time`: 0 where the segment begins, or `into` where it has one (after it was cut in two). `ease`: how it goes on from there to the next: soft (as usual, slow at both ends), crisp, even, hold (stays, then leaps). Before the first and after the last it stays. Up to 200, in order. A list you give takes the place of the whole list; one value makes it steady again. A number that says `step: 1` (or another whole step) from a whole `min` on is a whole one on its way too: say so for how many of something there are, and leave it out for what is to go smoothly. Text, choices, switches and pictures do not change.
+In the code there is nothing to do: `params.glow` is what it is at this moment, in draw, step, camera and light alike. Two things to mind. What goes on at a speed goes by `f.sum('speed')`, never `f.time * f.params.speed`: that leaps to and fro as soon as the speed changes; in a shader give it in as a uniform of your own. And what is made in `setup` of a param stays as it was at the beginning: read there only what cannot change, or make enough for the most there can be.
+So write a scene plainly, with a slider for what should rise and fall, and set its course in `values`: the user can then move it by hand. Work it out in the code only where it goes by the music or the words.
 
 ## Moving the camera
 

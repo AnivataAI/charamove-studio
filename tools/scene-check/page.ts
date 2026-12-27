@@ -6,6 +6,8 @@ import { Backdrops } from '../../src/animate/backdrops.ts'
 import { compose, givenTo, type Shown } from '../../src/animate/compose.ts'
 import { newFilm } from '../../src/animate/document.ts'
 import { mostOf } from '../../src/scenes/lights.ts'
+import { TOLD } from '../../src/scenes/steer.ts'
+import { EACH } from '../../src/scenes/told.ts'
 import { readyScene, READY_SCENES } from '../../src/scenes/ready.ts'
 import { Room, SceneSlow, SceneWrong, type Pictures, type Placed } from '../../src/scenes/room.ts'
 
@@ -356,6 +358,65 @@ const parts: Record<string, () => Promise<void>> = {
     await check('each is given alone, as far as those nearer leave them free', Object.keys(everyone).join() === 'picture,behind,people,each c1,each c2' && [clear, [200, 0, 0, 255], [200, 0, 0, 128], clear].every((value, index) => near(everyone['each c1'][index], value)) && [clear, clear, [0, 0, 200, 128], [0, 0, 200, 128]].every((value, index) => near(everyone['each c2'][index], value)), everyone)
     const [first, second] = [given('c1'), given('c2')]
     await check('one for one figure is given that one, and what is behind them', near(first.people[1], [200, 0, 0, 255]) && near(first.people[3], clear) && near(first.behind[1], [...none, 255]) && near(second.behind[1], [...red, 255]) && near(second.behind[3], [...none, 255]) && second['each c1'] === undefined, { first, second })
+  },
+  async keys() {
+    // What is set to change: the left half goes by it, the right by what it added up to, a dot by steps, and the camera and the light too.
+    const code = `export const params = { much: { value: 1, min: 0, max: 4 }, tint: '#ff0000', many: { value: 3, min: 0, max: 9 } }
+export const setup = f => ({ many: f.params.many, went: 0 })
+export const step = (state, f) => { state.went += f.params.much * f.dt }
+export const draw = (f, state) => {
+  f.ctx.fillStyle = f.params.tint
+  f.ctx.fillRect(0, 0, 960, f.params.much * 270)
+  f.ctx.fillRect(960, 0, 480, f.sum('much') * 60)
+  f.ctx.fillRect(1440, 0, 480, state.went * 60 + state.many * 0.001)
+}
+export const camera = f => ({ x: f.params.much * 0.01 })
+export const light = f => ({ colour: f.params.tint, strength: f.params.much / 4 })`
+    const values = { much: [{ at: 1, value: 0 }, { at: 3, value: 4, ease: 'crisp' }, { at: 6, value: 1 }], tint: [{ at: 0, value: '#ff0000', ease: 'even' }, { at: 4, value: '#0000ff' }] }
+    const room = await opened(code, { values })
+    const at = async (time: number, room: Room) => { const all = await printOf(room, time); const down = (x: number) => { let y = 0; while (y < 180 && all[(y * 320 + x) * 4 + 3] > 127) y += 1; return y }; return { colour: [...all.slice(0, 3)], down: [down(10), down(200), down(300)] } }
+    const seen = await at(2, room)
+    // Half way between 0 and 4, and between red and blue; since then it added up to what lies under it.
+    await check('it is as set at the moment that is drawn', Math.abs(seen.down[0] - 90) <= 1 && seen.colour.every((value, index) => Math.abs(value - [128, 0, 128][index]) <= 1), seen)
+    const later = await at(5, room)
+    await check('what it adds up to is the same as step by step', Math.abs(later.down[1] - later.down[2]) <= 1 && later.down[1] > 80, later)
+    const [back, other] = [await printOf(room, 2), await opened(code, { values })]
+    await check('the same moment is the same, come to forward, back or at once', apart(back, await printOf(other, 2)).many === 0)
+    const { unread, picture } = await other.draw(moment(4), 5000)
+    picture.close()
+    await check('nothing that is read is said to be unread', unread.length === 0, unread)
+    const [way, lit] = [await room.way(6), await room.lit(6)]
+    const [first, middle, last] = [0, 2, 6].map(time => [Math.round(way.told[time * EACH * TOLD] * 1e4) / 1e4, mostOf(lit).strength])
+    await check('the camera goes by it', first[0] === 0 && Math.abs(middle[0] - 0.02) < 1e-4 && Math.abs(last[0] - 0.01) < 1e-4, { first, middle, last })
+    await check('the light goes by it', mostOf(lit).strength === 1, mostOf(lit))
+    // Set again to one value, it is as if it had never been otherwise.
+    await room.tune({ ...placed, values: { much: 2 } })
+    const plain = await opened(code, { values: { much: 2 } })
+    await check('one value is steady again', apart(await printOf(room, 2), await printOf(plain, 2)).many === 0)
+    await room.tune({ ...placed, values: { many: [{ at: 0, value: 1 }, { at: 5, value: 9 }] } })
+    const early = await room.draw(moment(3), 5000)
+    early.picture.close()
+    await check('what only getting ready reads is said', early.unread.join() === 'many', early.unread)
+    for (const each of [room, other, plain]) each.close()
+    // Where it does not come to draw it has read nothing, and nothing is said of that.
+    const rests = await opened(`export const params = { much: 1 }; export const draw = f => { if (f.time < 5) return; f.ctx.fillRect(0, 0, f.params.much, 9) }`, { values: { much: [{ at: 0, value: 0 }, { at: 9, value: 2 }] } })
+    const rested = await rests.draw(moment(1), 5000)
+    rested.picture.close()
+    await check('what is not come to yet is not called unread', rested.unread.length === 0, rested.unread)
+    const counts = await opened(`export const params = { many: { value: 3, min: 1, max: 9, step: 1 } }; export const draw = f => { new Array(f.params.many) }`, { values: { many: [{ at: 0, value: 2 }, { at: 9, value: 9 }] } })
+    await check('so many of a thing are whole ones on their way', await printOf(counts, 3.3).then(() => true, () => false))
+    const smooth = await opened(`export const params = { many: { value: 3, min: 0, max: 100 } }; export const draw = f => { f.ctx.fillRect(0, 0, 1920, f.params.many * 100) }`, { values: { many: [{ at: 0, value: 0, ease: 'even' }, { at: 9, value: 9 }] } })
+    await check('and what says no step goes smoothly', (await at(4.5, smooth)).down[0] === 75, (await at(4.5, smooth)).down)
+    for (const each of [rests, counts, smooth]) each.close()
+    // Those that go at a speed go on from where they are: just before and after it leaps they are almost the same.
+    for (const [id, key, much] of [['flow', 'speed', 4], ['grid', 'speed', 4], ['stars', 'drift', 6], ['rays', 'turn', 3], ['glints', 'rise', 3]] as const) {
+      const ready = await opened((await readyScene(id)).code, { values: { [key]: [{ at: 0, value: 0, ease: 'hold' }, { at: 6, value: much }] } })
+      // What has a grain of its own is a little another at each moment.
+      const [before, after] = [await printOf(ready, 6 - 1 / 600), await printOf(ready, 6 + 1 / 600)]
+      const many = before.reduce((many, value, index) => many + (Math.abs(value - after[index]) > 12 ? 1 : 0), 0)
+      await check(`${id} goes on where its speed leaps`, many < before.length * 0.02, { many })
+      ready.close()
+    }
   },
   async reach() {
     const frame = new Room()

@@ -6,16 +6,17 @@
 import type { Beats } from './beats.ts'
 import type { Recording } from './recording.ts'
 import type { SceneValues } from '../scenes/params.ts'
+import { isKeyed } from '../scenes/keys.js'
 import { LIGHTS } from '../looking.ts'
 import { wrongValues } from '../scenes/params.ts'
-import { usesOf } from '../scenes/uses.ts'
+import { sums, usesOf } from '../scenes/uses.ts'
 import { MOUTH_SHAPES } from './mouthShapes.ts'
 import { beatsIn } from './pulse.ts'
 import { wrongRecording } from './recording.ts'
 
 export const FORMAT = 'myriad-animation'
-/** The newest there is. A film is of the first until there is something in it that the first does not know: captions, then shots, then videos, then lines of dialogue, then lettering, then a LivLiv character, then a curve of one's own, then a laugh, then a Catchlight character, then what was recorded of a face, then more than one figure, or when each is seen, then a scene drawn by code, then one that works on the picture, then a shot that leans, is held by hand or has depth, then a scene that is for one figure alone. */
-export const VERSION = 18
+/** The newest there is. A film is of the first until there is something in it that the first does not know: captions, then shots, then videos, then lines of dialogue, then lettering, then a LivLiv character, then a curve of one's own, then a laugh, then a Catchlight character, then what was recorded of a face, then more than one figure, or when each is seen, then a scene drawn by code, then one that works on the picture, then a shot that leans, is held by hand or has depth, then a scene that is for one figure alone, then what is set of one and changes as it goes on. */
+export const VERSION = 19
 const OLDEST = 1
 const KNOWN_SINCE: Partial<Record<Row, number>> = { caption: 2, camera: 3 }
 /** The version that knows of lines of dialogue. */
@@ -50,9 +51,11 @@ export const PLAN_SINCE = 16
 const LENS_SINCE = 17
 /** And that of a scene for one figure alone, or that is given each of them. */
 const ONLY_SINCE = 18
-export const sceneSince = ({ code }: Scene): number => (usesOf(code).includes('each') ? ONLY_SINCE : usesOf(code).length > 0 ? EFFECTS_SINCE : CODE_SINCE)
+/** And that of what is set of a scene and changes as it goes on. */
+const KEYS_SINCE = 19
+export const sceneSince = ({ code }: Scene): number => (sums(code) ? KEYS_SINCE : usesOf(code).includes('each') ? ONLY_SINCE : usesOf(code).length > 0 ? EFFECTS_SINCE : CODE_SINCE)
 /** The version that knows what is on `row`. */
-export const versionFor = ({ row, kind, amount, curve, who, stand, enter, leave, layer, opacity, blend, mask, only, move, cut, lights, ...more }: { row: Row, only?: string, cut?: string, lights?: number, move?: Move, roll?: number, turn?: number, depth?: number, hand?: number, beat?: number, kind?: string, amount?: number, curve?: Curve, who?: string, stand?: Film['stand'], enter?: Way, leave?: Way, layer?: number, opacity?: number, blend?: Blend, mask?: string }): number => (only ? ONLY_SINCE : isLens({ move, ...more }) || cut || lights || (row === 'her' && kind === 'open') ? LENS_SINCE : layer !== undefined || opacity !== undefined || blend || mask ? LAID_SINCE : kind === 'code' || row === 'front' ? CODE_SINCE : rises(kind) && amount! > 1 ? RISE_SINCE : enter || leave ? WAYS_SINCE : stand ? VISITS_SINCE : row === 'show' || who !== undefined ? CAST_SINCE : kind === 'recorded' ? RECORDED_SINCE : row === 'her' && kind === 'laugh' ? LAUGH_SINCE : curve ? CURVE_SINCE : kind === 'video' ? 4 : KNOWN_SINCE[row] ?? OLDEST)
+export const versionFor = ({ row, kind, amount, curve, who, stand, enter, leave, layer, opacity, blend, mask, only, values, move, cut, lights, ...more }: { row: Row, only?: string, values?: SceneValues, cut?: string, lights?: number, move?: Move, roll?: number, turn?: number, depth?: number, hand?: number, beat?: number, kind?: string, amount?: number, curve?: Curve, who?: string, stand?: Film['stand'], enter?: Way, leave?: Way, layer?: number, opacity?: number, blend?: Blend, mask?: string }): number => (Object.values(values ?? {}).some(isKeyed) ? KEYS_SINCE : only ? ONLY_SINCE : isLens({ move, ...more }) || cut || lights || (row === 'her' && kind === 'open') ? LENS_SINCE : layer !== undefined || opacity !== undefined || blend || mask ? LAID_SINCE : kind === 'code' || row === 'front' ? CODE_SINCE : rises(kind) && amount! > 1 ? RISE_SINCE : enter || leave ? WAYS_SINCE : stand ? VISITS_SINCE : row === 'show' || who !== undefined ? CAST_SINCE : kind === 'recorded' ? RECORDED_SINCE : row === 'her' && kind === 'laugh' ? LAUGH_SINCE : curve ? CURVE_SINCE : kind === 'video' ? 4 : KNOWN_SINCE[row] ?? OLDEST)
 
 /** The rows of the timeline, top to bottom; `show` is when a figure is seen, `front` what is before them all, under the words. */
 export const ROWS = ['camera', 'show', 'her', 'mouth', 'caption', 'front', 'backdrop', 'sound'] as const
@@ -475,7 +478,12 @@ export function kindsOn(row: string, part: string | undefined): readonly string[
 export const endOf = (segment: Segment) => segment.start + segment.duration
 
 /** How far into its sound, video or recording `segment` is `by` seconds after its start; a video begins again when it is over. */
-export function intoAfter({ row, kind, into = 0, media }: Segment, by: number, film: Pick<Film, 'media'>): { into?: number } {
+export function intoAfter({ row, kind, into = 0, media, values }: Segment, by: number, film: Pick<Film, 'media'>): Pick<Segment, 'into' | 'values'> {
+  // A scene begins anew where there was nothing of it before: what is set of it stays where it is in the film.
+  if (kind === 'code' && into + by < 0 && values && Object.values(values).some(isKeyed)) {
+    const later = -(into + by)
+    return { into: 0, values: Object.fromEntries(Object.entries(values).map(([name, value]) => [name, isKeyed(value) ? value.map(key => ({ ...key, at: Math.round((key.at + later) * 1000) / 1000 })) : value])) }
+  }
   if (row === 'sound' || kind === 'recorded' || kind === 'code') return { into: Math.max(0, into + by) }
   const long = kind === 'video' ? film.media[media!]?.seconds : undefined
   if (!long) return {}

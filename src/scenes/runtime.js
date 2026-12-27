@@ -2,6 +2,7 @@
 // It is told of a moment and gives the picture of it. Time and chance come from there too, so that a moment is always
 // the same. What a scene is given as `f` is written down in guide.md: change the two together.
 
+import { isKeyed, keyedAt, keyedSum, stepped } from './keys.js'
 import { beatAt, hashed, lineAt, musicAt, noised, numbersFrom, voiceAt } from './sense.js'
 import { counted } from './shaders.js'
 import { languageOf, typeset } from './type.js'
@@ -218,7 +219,7 @@ function declared(params) {
     if (kind === 'number') {
       const [min, max] = [Number(about.min ?? Math.min(0, value)), Number(about.max ?? Math.max(1, value * 2))]
       if (!(Number.isFinite(value) && min < max)) throw new Wrong(`params.${key}: a number needs value, and min below max`)
-      return { key, name, kind, value, min, max, step: Number(about.step) > 0 ? Number(about.step) : Number(((max - min) / 100).toPrecision(3)) }
+      return { key, name, kind, value, min, max, whole: Number.isInteger(min) && Number.isInteger(about.step) && about.step > 0, step: Number(about.step) > 0 ? Number(about.step) : Number(((max - min) / 100).toPrecision(3)) }
     }
     if (kind === 'choice' && !(Array.isArray(about.choices) && about.choices.length > 0)) throw new Wrong(`params.${key}: choices must be a list`)
     return { key, name, kind, value: kind === 'image' ? (typeof value === 'string' ? value : null) : value, ...(kind === 'choice' ? { choices: about.choices.map(String).slice(0, 40), value: String(value ?? about.choices[0]) } : {}) }
@@ -260,6 +261,12 @@ class Scene {
     this.stepped = -1
     this.kept = new Map()
     this.types = new Map()
+    /** What is set to change as it goes on, and which of that was read since but for getting ready. */
+    this.keyed = new Map()
+    this.read = new Set()
+    /** Of those, what getting ready read. */
+    this.early = new Set()
+    this.ready = true
     this.set = false
     this.drew = {}
     this.uses = module.uses === undefined ? [] : [module.uses].flat()
@@ -278,6 +285,7 @@ class Scene {
       beats: this.sheet.beats, bars: this.sheet.bars, lines: this.sheet.lines, fonts: { sans: SANS, serif: SERIF },
       random: (...keys) => hashed(scene.seed, ...keys),
       noise: noised,
+      sum: (key, made) => scene.sum(key, made),
       shade: (source, uniforms) => scene.shade(source, uniforms),
       rooms: this.sheet.rooms,
       type: (what, how) => scene.type(what, how),
@@ -286,6 +294,17 @@ class Scene {
       beat: moment('beat'), music: moment('music'), voice: moment('voice'), line: moment('line'),
       ctx: { get: () => scene.flat() }, gl: { get: () => { scene.drew.taken = true; return scene.deep() } },
     })
+  }
+
+  reads(key) { (this.ready ? this.read : this.early).add(key) }
+
+  /** What a number of params came to from 0 on until now, each moment's made `made` of: how far that got which goes at such a speed. */
+  sum(key, made) {
+    const { time, params } = this.f
+    const keys = this.keyed.get(key)
+    if (typeof (keys ? keys[0].value : params[key]) !== 'number') throw new Error(`f.sum(${plainly(key)}): params has no number called so`)
+    this.reads(key)
+    return keys ? keyedSum(keys, time, made) : (made ? made(params[key]) : params[key]) * time
   }
 
   /** What is heard and said at the moment, looked up once it is asked for. */
@@ -526,13 +545,24 @@ class Scene {
       this.images.set(id, picture)
     }
     const params = {}
-    for (const { key, kind, value, min, max, choices } of this.declared) {
+    this.keyed.clear()
+    this.read.clear()
+    this.early.clear()
+    for (const { key, kind, value, min, max, whole, choices } of this.declared) {
       const given = Object.hasOwn(values, key) ? values[key] : value
-      params[key] = kind === 'image' ? this.images.get(given) ?? null
+      const plain = given => (kind === 'image' ? this.images.get(given) ?? null
         : kind === 'number' ? (typeof given === 'number' ? Math.min(max, Math.max(min, given)) : value)
           : kind === 'toggle' ? given === true
             : kind === 'choice' ? (choices.includes(given) ? given : value)
-              : kind === 'colour' ? (isColour(given) ? given : value) : String(given ?? '')
+              : kind === 'colour' ? (isColour(given) ? given : value) : String(given ?? ''))
+      if (!isKeyed(given) || (kind !== 'number' && kind !== 'colour')) {
+        params[key] = plain(isKeyed(given) ? value : given)
+        continue
+      }
+      // It is another at each moment, and told of once it is read there.
+      const keys = given.map(each => ({ ...each, value: plain(each.value) }))
+      this.keyed.set(key, keys)
+      Object.defineProperty(params, key, { enumerable: true, get: () => { this.reads(key); return stepped(keyedAt(keys, this.f.time), whole) } })
     }
     this.f.params = params
     this.set = false
@@ -557,7 +587,9 @@ class Scene {
     this.kept.clear()
     this.keeps = true
     this.stepped = -1
-    this.state = this.module.setup ? await this.module.setup(this.f) : {}
+    // What is read here alone stays as it was at the beginning.
+    this.ready = false
+    try { this.state = this.module.setup ? await this.module.setup(this.f) : {} } finally { this.ready = true }
     this.set = true
   }
 
@@ -717,7 +749,7 @@ const answer = ({ id, ...ask }) => {
         return tell({ told, took: clock() - began }, [told.buffer])
       }
       const picture = await of.draw(ask.draw, () => post({ id, going: true }))
-      tell({ picture, took: clock() - began }, [picture])
+      tell({ picture, took: clock() - began, unread: [...of.keyed.keys()].filter(key => of.early.has(key) && !of.read.has(key)) }, [picture])
     } catch (error) {
       tell({ wrong: { reset: error instanceof Reset, message: (error instanceof Wrong ? error.message : plainly(error)).slice(0, 2000), ...(error?.place ?? placeOf(error, of?.url ?? 'blob:')) } })
     }
