@@ -21,6 +21,7 @@ import { callOf, everyone, idOf, isAlong, wholeFilm } from './cast'
 import { kindName, words } from './copy'
 import { endOf, intoAfter, isLaid, laneOf, PARTS, SHORTEST } from './document'
 import { seenAt, toSee } from './adding'
+import { Along, wheelAlong } from './along'
 import { passageOf } from './entrances'
 import { shotAt } from './camera'
 import { shotName, ShotIcon } from './CameraPanel'
@@ -234,7 +235,13 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
   useEffect(() => {
     const element = box.current!
     const wheel = (event: WheelEvent) => {
-      if (!event.ctrlKey && !event.metaKey) return
+      if (!event.ctrlKey && !event.metaKey) {
+        const by = wheelAlong(event, element.clientWidth, (event.target as Element).closest('.ruler') !== null, element.scrollHeight > element.clientHeight + 1)
+        if (by === null || element.scrollWidth <= element.clientWidth) return
+        event.preventDefault()
+        element.scrollLeft += by
+        return
+      }
       event.preventDefault()
       latestZoom.current(scaleNow.current * Math.exp(-event.deltaY * 0.01), Math.max(GUTTER, event.clientX - element.getBoundingClientRect().left))
     }
@@ -248,13 +255,25 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
     LINE,
     { name: words.wholeLine, disabled: zoom === null, run: () => setZoom(null) },
   ], event.currentTarget)
+  /** Dragged to an edge, what is dragged takes the rows along. */
+  const along = useRef<Along>(null)
+  along.current ??= new Along(() => box.current, GUTTER)
+  useEffect(() => () => along.current!.stop(), [])
   const seekFrom = (event: Press<HTMLElement>) => {
     if (event.button !== 0) return
     const element = event.currentTarget
+    const pressed = event.clientX
+    let moved = false
+    along.current!.from(pressed)
     element.setPointerCapture(event.pointerId)
     bench.seek(timeAt(event.clientX))
-    const move = (event: PointerEvent) => bench.seek(timeAt(event.clientX))
+    const move = ({ clientX }: PointerEvent) => {
+      bench.seek(timeAt(clientX))
+      moved ||= Math.abs(clientX - pressed) >= 4
+      if (moved) along.current!.to(clientX, () => bench.seek(timeAt(clientX)))
+    }
     const end = () => {
+      along.current!.stop()
       element.removeEventListener('pointermove', move)
       element.removeEventListener('pointerup', end)
       element.removeEventListener('pointercancel', end)
@@ -291,14 +310,16 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
     const ids = way === 'move' && among ? picked : new Set([segment.id])
     marks.current = [0, film.seconds, bench.time, ...(segment.row === 'mouth' || segment.kind === 'backing' ? [] : beats), ...film.segments.filter(other => !ids.has(other.id) && (segment.row !== 'mouth' || other.row === 'mouth')).flatMap(other => [other.start, endOf(other), peakOf(other)])]
     event.currentTarget.setPointerCapture(event.pointerId)
-    setDrag({ id: segment.id, ids, way, from: event.clientX, fromY: event.clientY, was: segment, now: segment, moved: false, bars: way === 'move' ? barred(film, ids) : [] })
+    along.current!.from(event.clientX)
+    setDrag({ id: segment.id, ids, way, from: event.clientX + box.current!.scrollLeft, fromY: event.clientY, was: segment, now: segment, moved: false, bars: way === 'move' ? barred(film, ids) : [] })
   }
-  const dragTo = (event: Press<HTMLElement>) => {
+  const dragTo = ({ clientX, clientY }: { clientX: number, clientY: number }) => {
     if (!drag) return
     const { was } = drag
-    const [across, down] = [event.clientX - drag.from, event.clientY - drag.fromY]
+    const [across, down] = [clientX + box.current!.scrollLeft - drag.from, clientY - drag.fromY]
     const laid = drag.way === 'move' && drag.ids.size === 1 && isLaid(was.row)
     if (!drag.moved && Math.abs(across) < 3 && !(laid && Math.abs(down) >= 6)) return
+    along.current!.to(clientX, () => latestDrag.current({ clientX, clientY }))
     // Taken up or down it keeps its time, unless it is taken aside too.
     const still = laid && Math.abs(down) > 8 && Math.abs(across) < 12
     const by = still ? 0 : across / scale
@@ -329,8 +350,10 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
       }
       if (now.peak !== undefined) now = { ...now, peak: Math.min(now.peak, now.duration) }
     }
-    setDrag({ ...drag, now, moved: true, onto: laid && Math.abs(down) > 8 ? ontoNow(event.clientY, now) : undefined })
+    setDrag({ ...drag, now, moved: true, onto: laid && Math.abs(down) > 8 ? ontoNow(clientY, now) : undefined })
   }
+  const latestDrag = useRef(dragTo)
+  latestDrag.current = dragTo
   /** Where what is drawn in layers would lie, let go at `clientY`. */
   const ontoNow = (clientY: number, now: Segment): Drag['onto'] => {
     const rows = [...inside.current!.querySelectorAll<HTMLElement>('.line')]
@@ -343,8 +366,12 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
     const at = segment.row === 'camera' ? (shotAt(film, bench.time)?.id === segment.id ? null : seenAt(segment)) : toSee(segment, bench.time)
     if (at !== null) bench.seek(Math.min(film.seconds, at))
   }
-  const letGo = () => {
+  const dropDrag = () => {
+    along.current!.stop()
     setDrag(null)
+  }
+  const letGo = () => {
+    dropDrag()
     if (drag && !drag.moved && picked.size > 1) onPick([drag.id])
     // Brought back to where it was, nothing is done.
     const stays = drag?.way === 'move' && !drag.onto && drag.now.start === drag.was.start
@@ -385,16 +412,23 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
     const net: Net = { from: within(event), to: within(event), had: adds(event) ? film.segments.filter(segment => picked.has(segment.id) && !fixed(segment)).map(({ id }) => id) : [] }
     const [x, y] = [event.clientX, event.clientY]
     let drawn = false
+    along.current!.from(x)
     element.setPointerCapture(event.pointerId)
     const move = (event: PointerEvent) => {
       if (locked) return
       if (!drawn && Math.hypot(event.clientX - x, event.clientY - y) < 4) return
       drawn = true
-      net.to = within(event)
-      setNet({ ...net })
-      onPick(caughtIn(net))
+      const { clientX, clientY } = event
+      const go = () => {
+        net.to = within({ clientX, clientY })
+        setNet({ ...net })
+        onPick(caughtIn(net))
+      }
+      go()
+      along.current!.to(clientX, go)
     }
     const end = (event: PointerEvent) => {
+      along.current!.stop()
       element.removeEventListener('pointermove', move)
       element.removeEventListener('pointerup', end)
       element.removeEventListener('pointercancel', end)
@@ -507,8 +541,8 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
                     onPointerDown={event => take(event, segment)}
                     onPointerMove={dragTo}
                     onPointerUp={letGo}
-                    onPointerCancel={() => setDrag(null)}
-                    onLostPointerCapture={() => setDrag(null)}
+                    onPointerCancel={dropDrag}
+                    onLostPointerCapture={dropDrag}
                     onClick={event => {
                       if (event.detail !== 0) return
                       if (locked) return goSee(segment)
