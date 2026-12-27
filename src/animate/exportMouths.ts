@@ -34,7 +34,7 @@ export async function exportMouths({ host, film, run, dir, name, beside, signal,
     run.fit(film.stand.size * film.frame.height)
     const shapes = ['rest', ...MOUTH_SHAPES]
     for (const [index, shape] of shapes.entries()) {
-      const said = likeThat(film, readyAction(`mouth-${shape}`)!)
+      const said = { ...likeThat(film, readyAction(`mouth-${shape}`)!), mouthSize: film.mouthSize }
       // By its last frame the mouth is all there.
       const time = (framesOf(said) - 1) / said.frame.fps
       run.setFilm(said)

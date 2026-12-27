@@ -143,6 +143,32 @@ test('a film whose moves have a curve is of the version that has it; picking an 
   for (const other of [{ row: 'camera', part: undefined, kind: 'close' }, { part: 'light', kind: 'warm' }, { part: 'gesture', kind: 'wave' }] as Partial<Segment>[]) assert.throws(() => done(film(), [add({ ...other, curve: PAST })], 'agent'), /curve is for the parts/)
 })
 
+test('a beam shuts her eyes over shut lips, blinks no more, and needs a studio that knows it', () => {
+  const at = (layers: { role: string }[]) => {
+    const film = done({ ...newFilm('a', ''), seconds: 10 }, [{ do: 'add', segment: { row: 'her', part: 'face', kind: 'beam', start: 1, duration: 4 } }], 'hand')
+    assert.deepEqual([film.version, blinksIn(film, 1.2, 4.8)], [23, false])
+    return momentOf(film, 3, facesOf({ layers, madeFrom: { format: 'livliv' } })).driver as Record<string, number>
+  }
+  const own = at([])
+  assert.deepEqual([own.lidL, own.lidR, own.jaw, own.maniac], [0, 0, 0, 0])
+  assert.ok(own.eyeSmile > 0.99 && own.lipCurve > 0.8)
+  const drawn = at([{ role: 'eye-squeeze' }])
+  assert.ok(drawn.eyeSqueeze > 0.99 && drawn.lidL === 1)
+})
+
+test('a mouth of another size opens farther in all that is said, past speaking too, and not where nothing is', () => {
+  const said = done({ ...newFilm('a', ''), seconds: 10 }, [{ do: 'add', segment: { row: 'mouth', kind: 'a', start: 2, duration: 0.3, amount: 1 } }, { do: 'add', segment: { row: 'mouth', kind: 'i', start: 2.3, duration: 0.3, amount: 0.5 } }, { do: 'add', segment: { row: 'mouth', kind: 'closed', start: 2.6, duration: 0.3 } }], 'hand')
+  const seen = (size: number | undefined, time: number) => momentOf(size === undefined ? said : done(said, [{ do: 'film', set: { mouthSize: size } }], 'hand'), time).driver as Record<string, number>
+  assert.equal(said.version, 1)
+  assert.equal(done(said, [{ do: 'film', set: { mouthSize: 1.5 } }], 'hand').version, 23)
+  assert.deepEqual([seen(undefined, 2.15).mouthScale, seen(1, 2.15), seen(1.5, 0.5).mouthScale, seen(1.5, 2.7).mouthScale], [1, seen(undefined, 2.15), 1, 1])
+  assert.ok(seen(1.5, 2.15).mouthScale > 1.4 && seen(1.5, 2.15).jaw <= 0.85)
+  // One said softly opens farther before it grows.
+  assert.ok(seen(1.5, 2.45).jaw > 1.4 * seen(1, 2.45).jaw && seen(1.5, 2.45).mouthScale === 1)
+  assert.ok(seen(0.5, 2.15).jaw < 0.6 * seen(1, 2.15).jaw && seen(0.5, 2.15).mouthScale === 1)
+  assert.throws(() => done(said, [{ do: 'film', set: { mouthSize: 1.6 } }], 'hand'), Refused)
+})
+
 test('a laugh is all there from its first moment, gives way to what is said, and needs a studio that knows it', () => {
   const faces = facesOf({ layers: [{ role: 'eye-squeeze' }, { role: 'mouth-maniac' }], madeFrom: { format: 'livliv' } })
   const laughing = done({ ...newFilm('a', ''), seconds: 10 }, [{ do: 'add', segment: { row: 'her', part: 'face', kind: 'laugh', start: 1, duration: 4, amount: 0.3, fadeIn: 0.2, fadeOut: 0.2 } }, { do: 'add', segment: { row: 'mouth', kind: 'a', start: 3, duration: 0.5, amount: 1 } }], 'hand')

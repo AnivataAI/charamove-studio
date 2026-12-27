@@ -24,7 +24,7 @@ use crate::library::{unique, write_synced};
 use crate::package_id::is_package_id;
 
 /// The newest format of a film this studio knows: `VERSION` of src/animate/document.ts, whose test reads this.
-pub(crate) const VERSION: u64 = 22;
+pub(crate) const VERSION: u64 = 23;
 pub(crate) const FILM: &str = "animation.json";
 const HISTORY_KEPT: usize = 12;
 const HISTORY_APART: Duration = Duration::from_secs(5 * 60);

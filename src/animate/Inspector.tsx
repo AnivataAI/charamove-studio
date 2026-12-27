@@ -16,7 +16,7 @@ import { Icon } from '../Icon'
 import { canGesture, handFor, LIGHTS } from '../looking'
 import { PanelTabs } from '../ToolTabs'
 import { useShortcuts } from '../useShortcuts'
-import { ActionSettings, MouthShift } from './ActionPanel'
+import { ActionSettings, MouthSettings } from './ActionPanel'
 import { lineAt } from './lines'
 import { LineChosen } from './LinesPanel'
 import { CAPTION_FADE } from './captions'
@@ -467,7 +467,7 @@ function Picture({ bench, film, act }: { bench: Bench, film: Film, act: Act }) {
           </div>
         )}
       </Field>
-      <MouthShift film={film} onChange={mouthShift => set({ mouthShift }, 'mouth')} />
+      <MouthSettings film={film} set={set} />
       <Field name={words.length} icon="length" inline>
         <NumberInput name={words.length} className="input" value={Math.round(film.seconds)} min={1} max={1200} onChange={seconds => set({ seconds }, 'seconds')} />
       </Field>

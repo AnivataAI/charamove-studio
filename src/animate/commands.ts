@@ -11,7 +11,7 @@ import { alongIn, everyone, idOf, moved, otherOf, whoOf } from './cast.ts'
 import { parted } from './captions.ts'
 import { cutsIn, cutsOut } from './cuts.ts'
 import { passing } from './entrances.ts'
-import { ASIDE_SINCE, CAST_SINCE, endOf, figureSince, FRAME_RATES, idsOf, intoAfter, isByFigures, isLaid, LETTERING_SINCE, LINES_SINCE, LONGEST, MOST_CAST, MOST_SCENES, MOST_SEGMENTS, mayCut, mediaOf, mostOf, newId, partsWithin, PLAN_SINCE, sceneSince, SHORTEST, firstCaptions, usualCaptions, usualLettering, versionFor, wrongAction, wrongCaptions, wrongLettering, wrongParts, wrongScene, wrongWith, wrongStand } from './document.ts'
+import { ASIDE_SINCE, CAST_SINCE, endOf, figureSince, FRAME_RATES, idsOf, intoAfter, isByFigures, isLaid, LETTERING_SINCE, LINES_SINCE, LONGEST, MOST_CAST, MOST_SCENES, MOST_SEGMENTS, MOUTH_SIZE_SINCE, MOUTH_SIZES, mayCut, mediaOf, mostOf, newId, partsWithin, PLAN_SINCE, sceneSince, SHORTEST, firstCaptions, usualCaptions, usualLettering, versionFor, wrongAction, wrongCaptions, wrongLettering, wrongParts, wrongScene, wrongWith, wrongStand } from './document.ts'
 import { mendable, mended } from './pulse.ts'
 import { wrongRecording } from './recording.ts'
 
@@ -23,7 +23,7 @@ export type Step =
   | { do: 'change', id: string, set: Partial<Omit<Segment, 'id' | 'source'>>, /** It gives way to another: it stays whose it was, and its lock as it is. */ beside?: true }
   | { do: 'remove', id: string }
   | { do: 'split', id: string, at: number, /** The id of the second half; made up when left out. */ as?: string, /** Who is in the film, for a moving shot to go on where it was. */ her?: Drawn }
-  | { do: 'film', set: Partial<Pick<Film, 'name' | 'seconds' | 'frame' | 'seed' | 'figure' | 'stand' | 'mouthShift' | 'draft' | 'action' | 'noShots'>> & { words?: Words | null, captions?: Partial<Captions>, lettering?: Partial<Lettering> | null } }
+  | { do: 'film', set: Partial<Pick<Film, 'name' | 'seconds' | 'frame' | 'seed' | 'figure' | 'stand' | 'mouthShift' | 'mouthSize' | 'draft' | 'action' | 'noShots'>> & { words?: Words | null, captions?: Partial<Captions>, lettering?: Partial<Lettering> | null } }
   /** Another figure is in it, and one leaves it with all they do; the first gives their place to the next. */
   | { do: 'join', /** Made up when left out. */ id?: string, figure: Other['figure'], stand: Film['stand'], seed?: number }
   | { do: 'leave', who?: string }
@@ -191,6 +191,7 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       const was = next.seconds
       if (set.seconds !== undefined && !(set.seconds >= SHORTEST && set.seconds <= LONGEST)) throw new Refused(at, `seconds must be ${SHORTEST} to ${LONGEST}`)
       if (set.mouthShift !== undefined && !(Math.abs(set.mouthShift) <= 0.12)) throw new Refused(at, 'mouthShift must be −0.12 to 0.12 seconds')
+      if (set.mouthSize !== undefined && !(set.mouthSize >= MOUTH_SIZES[0] && set.mouthSize <= MOUTH_SIZES[1])) throw new Refused(at, `mouthSize must be ${MOUTH_SIZES.join(' to ')}`)
       if (set.frame && !(set.frame.width % 2 === 0 && set.frame.height % 2 === 0 && set.frame.width >= 16 && set.frame.height >= 16 && set.frame.width <= 3840 && set.frame.height <= 3840 && FRAME_RATES.includes(set.frame.fps) && /^#[0-9a-f]{6}$/i.test(set.frame.background))) throw new Refused(at, `frame must be even sizes of 16 to 3840, ${FRAME_RATES.join(', ')} fps, and a #rrggbb background`)
       const bad = (set.stand && wrongStand(set.stand)) || (set.draft && wrongDraft(set.draft))
       if (bad) throw new Refused(at, bad)
@@ -342,6 +343,7 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
   }
   if (next.action?.lines && next.version < LINES_SINCE) next = { ...next, version: LINES_SINCE }
   if (next.captions?.aside && next.version < ASIDE_SINCE) next = { ...next, version: ASIDE_SINCE }
+  if (next.mouthSize !== undefined && next.version < MOUTH_SIZE_SINCE) next = { ...next, version: MOUTH_SIZE_SINCE }
   /** As one wants it, by itself or with a plan. */
   const takesOut = steps.some(step => step.do === 'remove' || (step.do === 'plan' && step.take !== undefined))
   const shots = (among: readonly (Segment | null)[]) => among.some(segment => segment?.row === 'camera')

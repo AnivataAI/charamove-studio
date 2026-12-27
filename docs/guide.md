@@ -79,6 +79,8 @@ A redrawn layer replaces the layer as it was when you exported it. If you later 
 
 ### Look the figure over
 
+Zoom in with the buttons above the figure, or with the wheel while holding ⌘; then drag to look at another part of it. While a tool such as the brush is in use, drag with the right button.
+
 The bar under the figure turns the head and plays gestures, expressions, mouth shapes, light and wind. **Shake** shows how loose parts swing, and **Play all** goes through everything. None of this is saved.
 
 With a gesture held, drag the point on the hand to correct where it goes. This needs 3D arms.
@@ -117,6 +119,7 @@ Add these under **Source**. Files are copied into the app, and the originals are
 
 - Japanese is read with a dictionary, Chinese by pinyin, and English with a pronouncing dictionary. Wrong readings can be corrected beside the text.
 - Without text, the mouth follows the sound alone and may miss sounds made with closed lips (m, b, p).
+- For loud singing, **Mouth size** under **Picture** opens the mouth up to one and a half times as far, throughout the film. **Mouth offset** moves it all earlier or later.
 - With music, movement follows the beat: smaller in quiet passages, larger in loud ones. If the beat was detected wrongly, correct its position, speed or bar length. Music alone gives a draft with the mouth still.
 - No AI model is used. Anything you changed by hand is kept when you generate again.
 

@@ -202,7 +202,7 @@ function lanesOf(film: Film): Lanes {
   const her = sorted.filter(({ row }) => row === 'her')
   const of = (part: Part) => her.filter(each => each.part === part && each.kind !== 'blink' && each.kind !== 'open' && each.kind !== 'wind')
   const performances = of('performance')
-  const shut = her.filter(({ kind }) => kind === 'shut' || kind === 'laugh')
+  const shut = her.filter(({ kind }) => kind === 'shut' || kind === 'laugh' || kind === 'beam')
   // Where no face was seen, or nothing of it is wanted, she does as she does by herself.
   const during = (at: number) => performances.some(each => each.amount > 0 && at > each.start - 0.4 && at < endOf(each) + 0.1 && recordedAt(film.recordings![each.recording!], 'here', (each.into ?? 0) + Math.max(0, Math.min(at - each.start, each.duration))) > 0.5)
   const asked = her.filter(({ kind }) => kind === 'blink')
@@ -318,8 +318,8 @@ function lastBefore<T>(sorted: readonly T[], time: number, at: (value: T) => num
   return low - 1
 }
 
-/** The mouth at `time`: its shape and how far open; null when nothing is said about then. */
-function mouthAt(mouth: Lanes['mouth'], time: number): { set: ReturnType<typeof mouthOf>, shape: Mouth | null } | null {
+/** The mouth at `time`: its shape and how far open, `size` times as far as usual; null when nothing is said about then. */
+function mouthAt(mouth: Lanes['mouth'], time: number, size = 1): { set: ReturnType<typeof mouthOf>, shape: Mouth | null } | null {
   if (mouth.length === 0) return null
   const now = mouth[lastBefore(mouth, time, ({ on }) => on)]
   if (!now || time >= now.off) return { set: SHUT, shape: null }
@@ -327,7 +327,7 @@ function mouthAt(mouth: Lanes['mouth'], time: number): { set: ReturnType<typeof 
   const since = time - on
   const opening = Math.min(1, 0.6 + 0.4 * since / OPENING)
   const held = now.off === Infinity ? 1 : 1 - (1 - HELD_SHARE) * Math.max(0, Math.min(1, (since - LONG) / 0.3))
-  return { set: mouthOf(segment.kind as Mouth, segment.amount * opening * held), shape: segment.kind as Mouth }
+  return { set: mouthOf(segment.kind as Mouth, segment.amount * opening * held * size), shape: segment.kind as Mouth }
 }
 
 export interface Moment {
@@ -451,7 +451,7 @@ export function momentOf(film: Film, time: number, faces: Faces = USUAL, /** Wit
   }
 
   // What is said shapes the mouth, over what a face would do with it; its corners stay the face's.
-  const said = mouthAt(lanes.mouth, time)
+  const said = mouthAt(lanes.mouth, time, film.mouthSize)
   if (said && (said.shape !== null || lanes.mouth.some(({ on, off }) => time > on - 1 && time < off + 1))) {
     // A mouth that was recorded may be moving there: it passes to the voice's and back.
     const near = taken > 0 ? Math.max(...lanes.mouth.map(({ on, off }) => Math.min(time - on + 1, off + 1 - time))) : MOUTH_PASS

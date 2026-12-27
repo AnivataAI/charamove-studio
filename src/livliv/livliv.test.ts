@@ -1,5 +1,6 @@
 import type { ModelDef } from '@livliv-dev/player/runtime'
 import assert from 'node:assert/strict'
+import { mouthOf } from '../animate/mouthShapes.ts'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { done } from '../animate/commands.ts'
@@ -74,8 +75,14 @@ test('she looks, leans and speaks as the film has it, in the player’s own rang
   assert.ok(low.crouch < 0 && low.move.y === 0)
 })
 
+test('a mouth of another size opens farther in hers too, past a full vowel', () => {
+  const opened = (mouthScale: number) => (['i', 'o'] as const).map(mouth => poseOf({ driver: { ...mouthOf(mouth, 1), mouthScale }, mouth }, { faces: new Map(), open: 1, breath: 0, grounded: false }).params.mouthOpen)
+  const [usual, wide] = [opened(1), opened(1.5)]
+  assert.ok(wide.every((open, index) => open > usual[index] * 1.4 || open === 1))
+})
+
 test('a face that is drawn is there whole, and goes as another comes', () => {
-  assert.deepEqual([...drawnFaces(new Set(['smile', 'shy', 'cry']))], ['smile', 'laugh', 'blush'])
+  assert.deepEqual([...drawnFaces(new Set(['smile', 'shy', 'cry']))], ['smile', 'beam', 'laugh', 'blush'])
   const film = done({ ...newFilm('a', ''), seconds: 10 }, [add('face', 'smile', 1, 2, 0.4), add('face', 'angry', 3, 2), add('face', 'sad', 7, 1, 0)], 'hand')
   assert.equal(facesAt(film, 0.5, wholeOf).size, 0)
   assert.ok(facesAt(film, 2, wholeOf).get('smile')! < 0.48, 'her eyes stay open')

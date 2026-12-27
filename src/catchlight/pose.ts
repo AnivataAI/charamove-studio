@@ -44,6 +44,7 @@ export function poseOf({ driver, mouth }: Pick<Moment, 'driver' | 'mouth'>, { br
     const full = mouthOf(mouth, 1)[TELLS[mouth]]
     const share = Math.min(1, (driver[TELLS[mouth]] ?? 0) / full)
     for (const [index, name] of LIPS.entries()) lips[name] = MOUTHS[mouth][index] * share
+    lips.mouth_open *= driver.mouthScale ?? 1
   } else {
     Object.assign(lips, { mouth_open: 1.4 * jaw, mouth_funnel: mouthRound, mouth_width: -1.2 * mouthRound })
   }
