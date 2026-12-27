@@ -177,6 +177,18 @@ test('a blur behind them is on both sides of a cut, and a look over what comes o
   assert.equal(rooms, 0)
 })
 
+test('what only draws is laid over a side of a cut as it is over the film', async () => {
+  const back = put(put(plain, 'one', 'backdrop', 0).film, 'two', 'backdrop', 8).film
+  const { film } = lay(done(back, [{ do: 'scene', id: 'p', scene: { name: 'p', code: 'export function draw() {}' } }, { do: 'add', segment: { row: 'front', kind: 'code', scene: 'p', start: 0, duration: 20, mask: 'around', blend: 'screen' } }], 'hand'), ['before', 'after'], 7.5, 1)
+  asked.length = 0
+  const scenes = new Scenes(kept)
+  await scenes.ready(film, 7.7, { run, high: 1080 })
+  const draws = asked.flatMap(({ draw }) => (draw ? [Object.keys(draw.pictures ?? {}).join()] : []))
+  // Behind them two, itself now and at the cut; and what goes over it, with all it needs.
+  assert.deepEqual([draws.filter(given => given !== ''), draws.length], [['picture,after'], 5])
+  scenes.dispose()
+})
+
 /** One who stands as `pose` says. */
 const posed = { canvas: { width: 100, height: 200, pose: 0 }, size: { width: 100, height: 200 }, face: { x: 40, y: 10, width: 20, height: 20 }, leans: {} }
 const stood = () => asked.flatMap(({ draw }) => { const people = (draw?.pictures as Record<string, Picture> | undefined)?.people; return people ? [Number(people.drawn)] : [] })

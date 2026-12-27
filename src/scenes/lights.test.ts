@@ -23,6 +23,11 @@ test('of several before her the light goes by layer and beginning, not by what t
   lights.put(two.segments[0], two.scenes!.a, red)
   lights.put(two.segments[1], two.scenes!.people, blue)
   assert.equal(lightAt(two, 5)!.angle, 180)
+  // Of two that begin at once the later in the film.
+  const both = { ...two, segments: [two.segments[1], two.segments[0]].map(segment => ({ ...segment, start: 0 })) }
+  lights.put(both.segments[1], two.scenes!.a, red)
+  lights.put(both.segments[0], two.scenes!.people, blue)
+  assert.deepEqual([lightAt(both, 5)!.angle, lightAt({ ...both, segments: [...both.segments].reverse() }, 5)!.angle], [0, 180])
 })
 
 test('she is lit from where it says, while it is on', () => {

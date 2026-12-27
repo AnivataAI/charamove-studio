@@ -138,7 +138,7 @@ function nearerOf(film: Film, segment: Segment, run: Shown | null): number {
 }
 
 /** `work`: of what works on the picture, which picture it is, and how to have it, null once another moment is looked at; `warm`: it only gets ready. */
-interface Wanted { film: Film, segment: Segment, scene: Scene, time: number, around: Around, work?: { look: string, give: (across: number, down: number) => Pictures | null }, warm?: boolean }
+interface Wanted { film: Film, segment: Segment, scene: Scene, time: number, around: Around, work?: { look: string, give: (across: number, down: number) => Pictures | null | undefined }, warm?: boolean }
 
 /** One scene where it stands on the timeline. */
 class Running {
@@ -521,7 +521,8 @@ export class Scenes {
     const { turned } = this
     let there = true
     for (const { segment, of } of around.card ? frontAt(film, time).filter(segment => worksOn(film, segment).length > 0).map(segment => ({ segment, of: undefined })) : this.turns(film, time)) {
-      const give = (across: number, down: number) => (around.card ? cardFor(worksOn(film, segment), across, down, around.card === 'soft') : turned !== this.turned ? null : givenTo(segment, film, time, around.run, around.stills ?? this, clear => this.page(clear, across, down), of))
+      // One that only draws, on a side of a cut, is given nothing: it is laid over that side as it is over the film.
+      const give = (across: number, down: number) => (worksOn(film, segment).length === 0 ? undefined : around.card ? cardFor(worksOn(film, segment), across, down, around.card === 'soft') : turned !== this.turned ? null : givenTo(segment, film, time, around.run, around.stills ?? this, clear => this.page(clear, across, down), of))
       if (this.of(segment, of).at({ film, segment, scene: film.scenes![segment.scene!], time: of?.at ?? time, around, work: { look, give } })) continue
       there = false
       if (!around.playing) break

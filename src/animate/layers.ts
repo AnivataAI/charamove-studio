@@ -37,9 +37,11 @@ export function lanesOf(film: Of, row: Laid): Segment[][] {
   return lanes
 }
 
-/** The layer for `segment`, a new one or one from another row, to lie over what is there on its row; nothing where that is as usual. What works on the picture lies by what it does, as within a layer. */
+/** The layer for `segment`, a new one or one from another row, to lie over what is there on its row; nothing where that is as usual. What works on the picture lies by what it does, as within a layer; what makes it anew from what is behind them would do away with the others, and lies under them. */
 export function layerOver(film: Of, segment: Pick<Segment, 'row' | 'kind' | 'start' | 'duration'> & Partial<Segment>): { layer?: number } {
-  const there = film.segments.filter(other => other.row === segment.row && other.id !== segment.id && shared(other, segment) > TOUCH)
+  const seen = (each: Partial<Segment>) => each.kind !== 'code' || !drawsNothing(film.scenes?.[each.scene!]?.code ?? '')
+  if (!seen(segment) || worksOn(film, segment as Segment).includes('behind')) return {}
+  const there = film.segments.filter(other => other.row === segment.row && other.id !== segment.id && seen(other) && shared(other, segment) > TOUCH)
   const highest = Math.max(0, ...there.map(({ layer = 0 }) => layer))
   const at = (id?: string) => { const index = film.segments.findIndex(other => other.id === id); return index < 0 ? Infinity : index }
   // One that begins later, or as soon and is after it in the film, would be over it.

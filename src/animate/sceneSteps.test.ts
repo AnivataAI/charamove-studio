@@ -62,6 +62,8 @@ test('another in its place knows nothing of what was set, and one goes before th
   const later = put(done(both.film, [{ do: 'change', id: both.id, set: { start: 5 } }], 'hand'), 'd', 'front', 0).film
   const over = done(later, sceneTo(later, later.segments.find(each => each.id === id)!, 'backdrop'), 'hand')
   assert.deepEqual(behindAt(over, 8).map(({ scene }) => scene), ['x2', 'x1'])
+  const masked = done(later, [{ do: 'change', id, set: { mask: 'figures' } }], 'hand')
+  assert.deepEqual(behindAt(done(masked, sceneTo(masked, masked.segments.find(each => each.id === id)!, 'backdrop'), 'hand'), 8).map(({ scene }) => scene), ['x2', 'x1'])
   assert.deepEqual(behindAt(put(over, 'e', 'backdrop', 5 - 1 / 30).film, 8).map(({ scene }) => scene), ['x2', 'x1', 'x4'])
 })
 

@@ -4,7 +4,7 @@
 import type { FigureLight, ResolvedFigureLight } from '@myriad-you/figure-player'
 import type { Film, Segment } from '../animate/document.ts'
 import { endOf } from '../animate/document.ts'
-import { behindAt, frontAt } from '../animate/sides.ts'
+import { behindAt } from '../animate/sides.ts'
 import { Told, toldAt } from './told.ts'
 
 /** What is told each time: how strong, how dark the far side, how much on her outline and over all of her, how much of the outline goes all round her; which way it comes from; its colour and that of the shade. */
@@ -57,7 +57,7 @@ export function lightAt(film: Pick<Film, 'scenes' | 'segments'>, time: number): 
   if (!lights.any) return null
   let light: number[] | null = null
   // Not by what they do to the picture: of one layer the light of the one that begins later goes before.
-  const front = frontAt(film, time).sort((a, b) => (a.layer ?? 0) - (b.layer ?? 0) || a.start - b.start)
+  const front = film.segments.filter(segment => segment.row === 'front' && time >= segment.start && time < endOf(segment)).sort((a, b) => (a.layer ?? 0) - (b.layer ?? 0) || a.start - b.start)
   for (const segment of [...behindAt(film, time), ...front]) {
     const lit = lights.of(film, segment)
     const told = lit && !isDark(lit) ? toldAt(lit.told, LIT, time - segment.start) : null

@@ -75,6 +75,8 @@ test('what is put in lies over what is there, and a backdrop makes room only whe
   assert.deepEqual([layerOver(layers, of(layers, 'a')), put('front', 6, 9)], [{ layer: 1 }, {}])
   const later = film({ id: 'a', start: 5 }, { id: 'b', start: 0 })
   assert.deepEqual([layerOver(later, { row: 'front', kind: 'code', scene: 'x1', start: 0, duration: 20 }), layerOver(later, { row: 'front', kind: 'code', scene: 'cut', start: 0, duration: 20 })], [{ layer: 1 }, {}])
+  // What makes the picture anew does not do away with what is there, wherever that is; and what draws nothing is over none.
+  assert.deepEqual([layerOver(layers, { row: 'front', kind: 'code', scene: 'anew', start: 0, duration: 20 }), layerOver({ ...later, scenes: { ...later.scenes, x1: { name: 'way', code: 'export function camera() {}' } } }, { row: 'front', kind: 'code', scene: 'cut', start: 0, duration: 20 })], [{}, {}])
   const back = film({ id: 'a', row: 'backdrop' }, { id: 'b', row: 'backdrop', layer: 1 })
   const over = { ...of(back, 'a'), id: 'c', start: 5 }
   assert.deepEqual([roomFor(back, over), roomFor(back, over, [], true).map(step => 'id' in step && step.id), roomFor(back, { ...over, layer: 1 }, [], true).map(step => 'id' in step && step.id)], [[], ['a'], ['b']])

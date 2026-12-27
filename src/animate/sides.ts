@@ -25,7 +25,7 @@ const [ANEW, ABOUT, JOINS, LOOKS] = [0, 1, 2, 3]
 function rankOf(film: Pick<Film, 'scenes'>, segment: Segment): number {
   const uses = worksOn(film, segment)
   // What is masked by the figures goes by where they are then: over a cut each side has its own.
-  return joins(film, segment) ? JOINS : uses.includes('behind') ? ANEW : uses.includes('people') || isByFigures(segment.mask) ? ABOUT : LOOKS
+  return joins(film, segment) ? JOINS : uses.includes('behind') ? ANEW : uses.includes('people') || (segment.row === 'front' && isByFigures(segment.mask)) ? ABOUT : LOOKS
 }
 /** Whether two of one layer lie by when they begin. */
 export const alikeIn = (film: Pick<Film, 'scenes'>, a: Segment, b: Segment): boolean => rankOf(film, a) === rankOf(film, b)
