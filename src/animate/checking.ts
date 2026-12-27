@@ -264,7 +264,7 @@ export function letteringOver(film: Film, from: number, to: number, over: (time:
       times.push(time)
       most = Math.max(most, share)
     }
-    if (times.length > 3 || most > 0.5) found.push({ what: 'lettering_on_face', from: round(times[0]), to: round(Math.min(end, times.at(-1)! + 0.1)), segments: [segment.id], how: 'The lettering, or how it comes, is over her face here. Give this caption another take or layout (look with tries shows several), or have her face in the middle of a near shot here: the letters go by where she stands, not by the shots.' })
+    if (times.length > 3 || most > 0.5) found.push({ what: 'lettering_on_face', from: round(times[0]), to: round(Math.min(end, times.at(-1)! + 0.1)), segments: [segment.id], how: 'The lettering, or how it comes, is over her face here. Give this caption another take or layout (look with tries shows several), or leave more room beside her face in this shot: less near, or its x further to one side.' })
   }
   return found
 }

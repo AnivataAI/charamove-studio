@@ -4,6 +4,7 @@
 
 import type { Context } from './backdrops.ts'
 import type { Film, Lettering, Segment } from './document.ts'
+import { headsIn, knownOf, largestAbout, liesOver, roomAbout, type Zone } from './aside.ts'
 import { standsMost } from './cast.ts'
 import { endOf } from './document.ts'
 import { pulseOf } from './pulse.ts'
@@ -46,7 +47,6 @@ interface Renderer {
   paper: (...all: unknown[]) => object
 }
 /** Where on the frame a half of a line is laid out. */
-interface Zone { x: number, y: number, w: number, h: number, side?: string }
 
 let engine: Engine | null = null
 let coming: Promise<void> | null = null
@@ -226,7 +226,8 @@ export const DOWNWARDS = [
   'wzShikishi', 'wzBanzuke', 'wzChikkan',
 ]
 
-interface Planned { segments: Film['segments'], media: Film['media'], looks: string, key: string, plan: Plan }
+/** `base`: as it is by where she stands; `plan`: with no face under it. */
+interface Planned { segments: Film['segments'], media: Film['media'], looks: string, key: string, seen: string, base: Plan, plan: Plan }
 /** The last ones: the page, an export and an agent may each look at another film, an agent at as many as a sheet has. */
 let made: Planned[] = []
 const KEPT = 30
@@ -240,7 +241,8 @@ function designOf(film: Film, J: Engine): Plan {
   const { lettering, frame } = film
   const stand = standsMost(film)
   const looks = JSON.stringify([lettering, frame.width, frame.height, frame.fps, film.seconds, film.words?.language, lettering!.place !== 'behind' && stand])
-  const same = made.find(each => each.segments === film.segments && each.media === film.media && each.looks === looks)
+  const seen = lettering!.place === 'behind' ? '' : knownOf(film)
+  const same = made.find(each => each.segments === film.segments && each.media === film.media && each.looks === looks && each.seen === seen)
   if (same) {
     if (made[0] !== same) made = [same, ...made.filter(each => each !== same)]
     return same.plan
@@ -252,10 +254,32 @@ function designOf(film: Film, J: Engine): Plan {
   // Before her the letters keep under her face, laid out for a frame that is only so high.
   const y = lettering!.place === 'front' ? underFace(stand, [width, height]) : 0
   const key = JSON.stringify([lines, of.map(segment => segment && [segment.id, segment.take, segment.layout]), beats, beside, y])
-  const plan = made.find(each => each.looks === looks && each.key === key)?.plan ?? under(asOneself(J, projectOf(film, lettering!, lines, of, J, [width, height - y]), of, project => J.plan(project, beats.length > 1 ? { beats, duration: film.seconds } : null)), y)
-  read(plan)
-  made = [{ segments: film.segments, media: film.media, looks, key, plan }, ...made.filter(each => each.plan !== plan)].slice(0, KEPT)
+  const had = made.find(each => each.looks === looks && each.key === key)?.base
+  const base = had ?? under(asOneself(J, projectOf(film, lettering!, lines, of, J, [width, height - y]), of, project => J.plan(project, beats.length > 1 ? { beats, duration: film.seconds } : null)), y)
+  if (!had) read(base)
+  const plan = lettering!.place === 'behind' ? base : besideFaces(base, film)
+  made = [{ segments: film.segments, media: film.media, looks, key, seen, base, plan }, ...made.filter(each => each.base !== base)].slice(0, KEPT)
   return plan
+}
+
+/** `plan` with those of its cuts that would lie over a face, as the shots there see it, in the room beside that. */
+function besideFaces(plan: Plan, film: Film): Plan {
+  const size = [plan.W, plan.H] as const
+  let moved = false
+  const cuts = plan.cuts.map(cut => {
+    if (cut.line < 0 || !cut.zone || cut.words.length === 0) return cut
+    const head = headsIn(film, cut.start, cut.end)
+    const own = [cut.zone, ...(cut.companion?.zone ? [cut.companion.zone] : [])]
+    if (!head || !own.some(zone => liesOver(zone, head, size))) return cut
+    const whole = film.lettering!.place === 'front' && largestAbout(head, size)
+    const room = whole ? [whole, whole] : film.lettering!.place === 'front' ? null : roomAbout(head, size)
+    if (!room) return cut
+    moved = true
+    // One half alone goes where there is more room, or by turns as the design has it.
+    const at = cut.companion ? 0 : cut.zone.side === 'right' || cut.zone.side === 'bottom' ? 1 : 0
+    return { ...cut, zone: room[at], ...(cut.companion ? { companion: { ...cut.companion, zone: room[1] } } : {}) }
+  })
+  return moved ? { ...plan, cuts } : plan
 }
 
 /** Read less well than this, letters want other colours; so well those are read without doubt. */
