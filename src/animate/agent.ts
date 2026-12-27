@@ -1179,7 +1179,7 @@ function only(set: Record<string, unknown>, names: readonly string[], index: num
 }
 
 /** A segment for an AI to read: what is as usual is left out, and who made it is said. */
-function plain({ source, locked, of: _, ...segment }: Segment): Record<string, unknown> {
+function plain({ source, locked, of: _, leans: __, ...segment }: Segment): Record<string, unknown> {
   return { ...segment, by: source, ...(locked ? { locked } : {}) }
 }
 

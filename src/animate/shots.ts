@@ -140,7 +140,7 @@ function waysFor(seed: number, lively: number) {
       out: () => ({ move: 'out', amount: far(0.45, 0.8) * near, ...beat }),
       around: () => ({ move: side() < 0 ? 'around-left' : 'around-right', amount: far(0.6, 1), ...(whole ? {} : beat) }),
       // Up to her face from under it, or to it from beside: it ends where such a shot is by itself.
-      up: () => { const amount = far(0.35, 0.6) * near; return { move: 'up', amount, y: thousandths(ASIDE * amount) } },
+      up: () => { const amount = far(0.35, 0.6) * (kind === 'waist' ? 0.7 : near); return { move: 'up', amount, y: thousandths(ASIDE * amount) } },
       aside: () => { const [amount, way] = [far(0.35, 0.6) * near, side()]; return { move: way < 0 ? 'left' : 'right', amount, x: thousandths(-way * ASIDE * amount) } },
       // It leans, and comes upright or goes over to the other side.
       lean: () => { const roll = side() * Math.round((2 + 3 * chance()) * most * 10) / 10; return { roll, turn: Math.round(-roll * (chance() < 0.5 ? 1 : 1.8) * 10) / 10, ...beat } },
