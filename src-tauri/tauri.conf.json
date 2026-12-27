@@ -28,6 +28,9 @@
       "devCsp": "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; img-src 'self' blob: data:; connect-src 'self' ipc: http://ipc.localhost blob: ws://localhost:5310; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; frame-src scene: http://scene.localhost"
     }
   },
+  "plugins": {
+    "updater": { "endpoints": [], "pubkey": "", "requireSignedVersion": true }
+  },
   "bundle": {
     "active": true,
     "targets": "all",

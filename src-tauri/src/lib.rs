@@ -16,6 +16,7 @@ mod painter;
 mod readings;
 mod scenes;
 mod site;
+mod updates;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -29,6 +30,7 @@ use myriad_figure_edit::EditRecord;
 use painter::{Chosen, Painter};
 use serde_json::{Value, json};
 use site::{Shown, Site, SystemKeys};
+use updates::{Updates, update_look, update_open, update_take};
 use tauri::ipc::{Channel, Response};
 use tauri::{Emitter, Manager};
 
@@ -658,6 +660,8 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(Updates::default())
         .setup(|app| {
             let data = app.path().app_data_dir()?;
             app.manage(Arc::new(Animations::open(data.join("library"))?));
@@ -764,6 +768,9 @@ pub fn run() {
             ai_answer,
             ai_cut,
             ai_program,
+            update_look,
+            update_take,
+            update_open,
         ])
         .build(context)
         .expect("the studio could not start")

@@ -3,6 +3,7 @@
 import type { Language } from './copy'
 import type { ImageLink, ImageServiceName } from './imageService'
 import type { SiteLink } from './site'
+import type { Updates } from './updates'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Badge } from './Brand'
 import { Button, Caps, Field, Link, Segments, Select } from './controls'
@@ -11,17 +12,19 @@ import { chooseLanguage, copy, language, languageChosen } from './copy'
 import { IMAGE_SERVICES } from './imageService'
 import { Players } from './PlayerMark'
 import { Sheet } from './Sheet'
+import { UpdateField } from './UpdateField'
 import { exposed, placeOf } from './site'
 
 /** Each in its own words: found by whoever reads no other. */
 const LANGUAGES: readonly { value: Language, name: string }[] = [{ value: 'zh', name: '中文' }, { value: 'ja', name: '日本語' }, { value: 'en', name: 'English' }]
 
-export function SettingsSheet({ link, image, busy, version, onClose }: {
+export function SettingsSheet({ link, image, busy, version, updates, onClose }: {
   link: SiteLink
   image: ImageLink
   /** Something else is being done: the site is not changed meanwhile. */
   busy: boolean
   version: () => Promise<string>
+  updates: Updates
   onClose: () => void
 }) {
   /** Connecting or leaving. */
@@ -56,7 +59,7 @@ export function SettingsSheet({ link, image, busy, version, onClose }: {
         </section>
         <section>
           <h3>{copy.settingsAbout}</h3>
-          <About version={version} />
+          <About version={version} updates={updates} />
         </section>
       </div>
     </Sheet>
@@ -203,7 +206,7 @@ function ImageSettings({ link: { chosen, connect: onConnect, model: onModel, dis
   )
 }
 
-function About({ version: ask }: { version: () => Promise<string> }) {
+function About({ version: ask, updates }: { version: () => Promise<string>, updates: Updates }) {
   const [version, setVersion] = useState('')
   const [shown, setShown] = useState(false)
   const [licences, setLicences] = useState<string | null>(null)
@@ -222,6 +225,7 @@ function About({ version: ask }: { version: () => Promise<string> }) {
         <span className="hint">{version && copy.version(version)}</span>
         <Link expanded={shown} onClick={() => setShown(!shown)}>{copy.licences}</Link>
       </div>
+      <UpdateField updates={updates} />
       <Players />
       {shown && licences !== null && <pre className="licences" tabIndex={0} aria-label={copy.licences}>{licences}</pre>}
     </>

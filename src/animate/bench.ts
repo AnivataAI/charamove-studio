@@ -69,6 +69,7 @@ import { fitLines } from './lineWork.ts'
 import { Looker } from './agentLook.ts'
 import { planned } from './plan.ts'
 import { Transport } from './sounds.ts'
+import { atWork } from '../updates.ts'
 
 export const HAND: By = { source: 'hand' }
 /** How wide an action's pictures are at first, pixels: as an engine bundle's. */
@@ -253,6 +254,7 @@ export class Bench {
 
   put(change: Partial<BenchState>): void {
     this.state = { ...this.state, ...change }
+    atWork('film', this.state.exporting !== null || this.state.filing !== null)
     if ('her' in change || 'others' in change) {
       const { her, others } = this.state
       const cast = others.size > 0 ? new Map<Who, Run>([...(her ? [[undefined, her.run] as const] : []), ...[...others].map(([id, { run }]) => [id, run] as const)]) : undefined

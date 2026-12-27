@@ -5,6 +5,7 @@ import type { EditRecord, Motion, Redrawn } from './edits'
 import type { Part, Size } from './fitting'
 import type { Character } from './livliv/about'
 import { getVersion } from '@tauri-apps/api/app'
+import type { Looked } from './updates'
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
@@ -187,6 +188,12 @@ export interface StudioHost {
   removeFigure(key: string, kept: string[], own: string[]): Promise<{ packages: string[], whole: boolean }>
   /** The studio's own version. */
   version(): Promise<string>
+  /** Whether there is a newer studio. */
+  updateLook(): Promise<Looked>
+  /** Downloads the one found, telling how much of it is here (0–1). */
+  updateTake(onShare: (share: number) => void): Promise<void>
+  /** Puts it in this one's place and opens it: the window ends. */
+  updateOpen(): Promise<void>
   /** The address of the site connected to, asking it nothing; null when there is none. */
   siteAddress(): Promise<string | null>
   /** Connects by the code the site gave. */
@@ -332,6 +339,13 @@ export const desktopHost: StudioHost = {
   setAside: (key, aside) => invoke('set_aside', { key, aside }),
   removeFigure: (key, kept, own) => invoke('remove_figure', { key, kept, own }),
   version: () => getVersion(),
+  updateLook: () => invoke('update_look'),
+  updateTake: onShare => {
+    const share = new Channel<number>()
+    share.onmessage = onShare
+    return invoke('update_take', { share })
+  },
+  updateOpen: () => invoke('update_open'),
   siteAddress: () => invoke('site_address'),
   siteConnect: code => invoke('site_connect', { code }),
   siteDisconnect: () => invoke('site_disconnect'),
