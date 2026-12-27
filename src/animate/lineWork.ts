@@ -213,7 +213,7 @@ async function hear(bench: Bench, film: Film, line: Segment): Promise<HeardLine>
 const OPEN = 3.6
 /** What an action has none of by itself: `moves` with a blink wherever there was none for long. */
 function withBlinks(moves: readonly Asked[], seconds: number, chance: () => number): Asked[] {
-  const shut = moves.filter(({ kind }) => kind === 'blink' || kind === 'shut').map(({ start, duration }) => ({ start, end: start + duration })).sort((a, b) => a.start - b.start)
+  const shut = moves.filter(({ kind }) => kind === 'blink' || kind === 'shut' || kind === 'open').map(({ start, duration }) => ({ start, end: start + duration })).sort((a, b) => a.start - b.start)
   const own: Asked[] = []
   let last = 0
   for (const next of [...shut, { start: seconds, end: seconds }]) {

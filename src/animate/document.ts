@@ -50,7 +50,7 @@ export const PLAN_SINCE = 16
 const LENS_SINCE = 17
 export const sceneSince = ({ code }: Scene): number => (usesOf(code).length > 0 ? EFFECTS_SINCE : CODE_SINCE)
 /** The version that knows what is on `row`. */
-export const versionFor = ({ row, kind, amount, curve, who, stand, enter, leave, layer, opacity, blend, mask, move, ...more }: { row: Row, move?: Move, roll?: number, turn?: number, depth?: number, hand?: number, beat?: number, kind?: string, amount?: number, curve?: Curve, who?: string, stand?: Film['stand'], enter?: Way, leave?: Way, layer?: number, opacity?: number, blend?: Blend, mask?: string }): number => (isLens({ move, ...more }) ? LENS_SINCE : layer !== undefined || opacity !== undefined || blend || mask ? LAID_SINCE : kind === 'code' || row === 'front' ? CODE_SINCE : rises(kind) && amount! > 1 ? RISE_SINCE : enter || leave ? WAYS_SINCE : stand ? VISITS_SINCE : row === 'show' || who !== undefined ? CAST_SINCE : kind === 'recorded' ? RECORDED_SINCE : row === 'her' && kind === 'laugh' ? LAUGH_SINCE : curve ? CURVE_SINCE : kind === 'video' ? 4 : KNOWN_SINCE[row] ?? OLDEST)
+export const versionFor = ({ row, kind, amount, curve, who, stand, enter, leave, layer, opacity, blend, mask, move, cut, ...more }: { row: Row, cut?: string, move?: Move, roll?: number, turn?: number, depth?: number, hand?: number, beat?: number, kind?: string, amount?: number, curve?: Curve, who?: string, stand?: Film['stand'], enter?: Way, leave?: Way, layer?: number, opacity?: number, blend?: Blend, mask?: string }): number => (isLens({ move, ...more }) || cut || (row === 'her' && kind === 'open') ? LENS_SINCE : layer !== undefined || opacity !== undefined || blend || mask ? LAID_SINCE : kind === 'code' || row === 'front' ? CODE_SINCE : rises(kind) && amount! > 1 ? RISE_SINCE : enter || leave ? WAYS_SINCE : stand ? VISITS_SINCE : row === 'show' || who !== undefined ? CAST_SINCE : kind === 'recorded' ? RECORDED_SINCE : row === 'her' && kind === 'laugh' ? LAUGH_SINCE : curve ? CURVE_SINCE : kind === 'video' ? 4 : KNOWN_SINCE[row] ?? OLDEST)
 
 /** The rows of the timeline, top to bottom; `show` is when a figure is seen, `front` what is before them all, under the words. */
 export const ROWS = ['camera', 'show', 'her', 'mouth', 'caption', 'front', 'backdrop', 'sound'] as const
@@ -66,7 +66,7 @@ export const KINDS = {
   performance: ['recorded'],
   head: ['turn-left', 'turn-right', 'up', 'down', 'up-left', 'up-right', 'down-left', 'down-right', 'tilt-left', 'tilt-right', 'nod', 'shake'],
   body: ['lean-left', 'lean-right', 'forward', 'back', 'rise', 'sink', 'sway'],
-  face: ['smile', 'laugh', 'angry', 'sad', 'surprised', 'blush', 'shut', 'blink'],
+  face: ['smile', 'laugh', 'angry', 'sad', 'surprised', 'blush', 'shut', 'blink', 'open'],
   gaze: ['left', 'right', 'up', 'down'],
   gesture: ['wave', 'point', 'chest', 'chin'],
   light: [...LIGHTS.filter(light => light !== 'off'), 'wind'],
@@ -139,6 +139,8 @@ export interface Segment {
   repeat?: number
   /** After its end: back to rest, or held until the next of its part. */
   then?: 'back' | 'hold'
+  /** She is in it from its first moment, or it is gone from its end on: nothing of her passes over, as from one take to another. */
+  cut?: 'in' | 'out' | 'both'
   source: Source
   /** Not touched when a first draft is made again. */
   locked?: boolean
@@ -491,8 +493,8 @@ function laneIn({ row, part, kind, side, layer }: Pick<Segment, 'row' | 'part' |
   if (row === 'sound') return `sound ${kind}`
   if (layer) return `${row} ${layer}`
   if (part === 'gesture') return `gesture ${side ?? 'both'}`
-  // A blink goes over whatever face there is, the wind with whatever light.
-  if (kind === 'blink' || kind === 'wind') return kind
+  // A blink, or that there is none, goes over whatever face there is, the wind with whatever light.
+  if (kind === 'blink' || kind === 'open' || kind === 'wind') return kind
   return part ?? row
 }
 
@@ -553,6 +555,11 @@ export function wrongWith(segment: Segment, film: Pick<Film, 'media' | 'recordin
   if (segment.curve !== undefined && !CURVED.includes(segment.part)) return `curve is for the parts ${CURVED.join(', ')} only`
   if (segment.curve !== undefined && !isCurve(segment.curve)) return 'curve must be x1, y1, x2, y2: x 0 to 1, y −0.5 to 1.5'
   if (segment.then !== undefined && !['back', 'hold'].includes(segment.then)) return 'then must be back or hold'
+  if (segment.cut !== undefined) {
+    if (!['in', 'out', 'both'].includes(segment.cut)) return 'cut must be in, out or both'
+    if (!mayCut(segment)) return `cut is for ${CUTTING.join(', ')}, and not for what goes to and fro, a blink, or open`
+    if (segment.cut !== 'in' && segment.then === 'hold') return 'what is held has no end to cut at: cut must be in'
+  }
   if (segment.side !== undefined && !['L', 'R', 'both'].includes(segment.side)) return 'side must be L, R or both'
   if (segment.row === 'camera') {
     if (segment.move !== undefined && !MOVES.includes(segment.move)) return `move must be one of ${MOVES.join(', ')}, or left out for a shot that stands still`
@@ -608,6 +615,9 @@ export function wrongWith(segment: Segment, film: Pick<Film, 'media' | 'recordin
 }
 
 /** What a shot alone has. */
+/** What she can be cut into, or out of. */
+const CUTTING: readonly (Part | undefined)[] = ['head', 'body', 'face', 'gaze', 'gesture']
+export const mayCut = ({ part, kind }: Pick<Segment, 'part' | 'kind'>) => CUTTING.includes(part) && !['nod', 'shake', 'sway', 'blink', 'open'].includes(kind)
 const SHOT_ONLY = ['roll', 'turn', 'depth', 'hand', 'beat', 'slide', 'leans'] as const
 const isLens = ({ move, ...more }: { move?: Move, roll?: number, turn?: number, depth?: number, hand?: number, beat?: number }) => move?.startsWith('around') || SHOT_ONLY.some(name => (more as Partial<Segment>)[name] !== undefined)
 

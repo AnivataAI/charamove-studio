@@ -22,6 +22,7 @@ import { facesOf, followed } from '../faces.ts'
 import { madeOf } from '../livliv/made.ts'
 import { brand, signOn } from '../livliv/sign.ts'
 import { changedFrom } from './changes.ts'
+import { cutBy, seenStep } from './cuts.ts'
 import { filled } from './fills.ts'
 import { beginFrom, LIGHT_PASSES, nextBy, startFor, STEP, stepOf } from './runUp.ts'
 import { blinksIn, chances, momentOf } from './sample.ts'
@@ -59,6 +60,9 @@ const BEHIND = 4
 const AT_ONCE = 15
 
 const stepAt = (time: number) => Math.max(0, stepOf(time))
+/** She stands so for this long before she is seen in what she is cut to, by quarters of a second, the most that is played at once. */
+const SETTLES = 8
+const QUARTER = 0.25
 
 /** What there may be nothing for in one: a part of hers, or a mouth that moves. */
 export type Lack = Part | 'mouth'
@@ -234,8 +238,8 @@ export class FigureRun implements Run {
 
   /** The step a time is at; of a loop, the first time round. */
   private stepIn(time: number): number {
-    const step = stepAt(time)
-    return this.film && loops(this.film) ? step % stepOf(this.film.seconds) : step
+    if (!this.film) return stepAt(time)
+    return loops(this.film) ? stepAt(time) % stepOf(this.film.seconds) : seenStep(this.film, time)
   }
 
   private lit(light: string | null) {
@@ -258,7 +262,7 @@ export class FigureRun implements Run {
     this.relight()
     const step = this.stepIn(time)
     const kept = this.kept.get(step - step % EVERY)
-    if (!kept) return null
+    if (!kept || (cutBy(this.film!, step) ?? -1) > step - step % EVERY) return null
     this.shone ??= structuredClone(this.player.light())
     // The scenes may light her otherwise by now, or none does any more: she stands the same in it.
     const at = Math.max(0, once(this.film!, time))
@@ -296,7 +300,7 @@ export class FigureRun implements Run {
     const until = performance.now() + budget
     while (this.at! < step) {
       const behind = step - this.at!
-      if (live && behind > BEHIND) this.hurry(Math.min(behind, AT_ONCE))
+      if (live && behind > BEHIND && !this.atCut(this.at! + 1)) this.hurry(Math.min(behind, AT_ONCE))
       else this.advance(behind === 1 ? time : undefined)
       if (performance.now() >= until) break
     }
@@ -327,6 +331,19 @@ export class FigureRun implements Run {
     this.advance()
   }
 
+  private atCut(step: number): boolean {
+    return cutBy(this.film!, step) === step
+  }
+
+  /** Has her stand as she is at the cut she has come to, until all that hangs on her is at rest. It takes a whole breath: hers goes on over the cut. */
+  private settle(): void {
+    const breath = Math.round(BREATH / STEP)
+    this.set(this.at! * STEP, true)
+    this.player.tick((breath - SETTLES * stepOf(QUARTER)) * STEP)
+    for (let index = 0; index < SETTLES; index += 1) this.player.tick(QUARTER)
+    this.clock += breath
+  }
+
   /** Moves her on by `steps` in one, drawn only then. */
   private hurry(steps: number): void {
     const from = this.at!
@@ -354,7 +371,9 @@ export class FigureRun implements Run {
     for (const each of film.segments) if (each.part === 'light' && each.kind !== 'wind' && each.start <= time && !(one && one.start > each.start)) one = each
     if (!one) return { by: 'free', since: 0 }
     const since = endOf(one)
-    return { by: one.then === 'hold' || time < since ? 'own' : time < since + LIGHT_PASSES ? 'going' : 'free', since }
+    // A light that ended does not go on over a cut.
+    const cut = (cutBy(film, stepOf(time)) ?? -Infinity) * STEP >= since - STEP
+    return { by: one.then === 'hold' || time < since ? 'own' : !cut && time < since + LIGHT_PASSES ? 'going' : 'free', since }
   }
 
   /** Lights her at `time` by the light called `named`, or else as the scenes do; `seen`: when exactly it is looked at. */
@@ -401,6 +420,7 @@ export class FigureRun implements Run {
   /** `seen`: the time she is looked at there, where it is not quite that of a step. */
   private advance(seen?: number): void {
     this.at! += 1
+    if (this.atCut(this.at!)) this.settle()
     this.set(this.at! * STEP, false, seen)
     if (blinksIn(this.film!, (this.at! - 1) * STEP, this.at! * STEP)) this.player.blinkNow()
     this.player.tick(STEP)
