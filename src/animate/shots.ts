@@ -10,7 +10,7 @@ import type { Pulse } from './pulse.ts'
 import { shotsOf } from './camera.ts'
 import { wholeFilm } from './cast.ts'
 import { done } from './commands.ts'
-import { endOf, FRAMINGS, SHORTEST } from './document.ts'
+import { endOf, FRAMINGS, idsOf, SHORTEST } from './document.ts'
 import { levelAt, nearest } from './pulse.ts'
 import { roomFor } from './room.ts'
 import { chances } from './sample.ts'
@@ -207,7 +207,7 @@ export function shifted(film: Film, ids: ReadonlySet<string>, by: number): Step[
   let now = done(film, steps, 'hand')
   const shots = all.filter(({ row }) => row === 'camera').length
   // All these are done as one, in which no name is given twice: not that of one that has gone since either.
-  const used = new Set(wholeFilm(film).segments.map(({ id }) => id))
+  const used = idsOf(wholeFilm(film))
   for (const { id, row, part } of all) {
     if ((row === 'her' && part !== 'performance') || row === 'mouth' || row === 'caption') continue
     if (row === 'camera' && shots === 1) {

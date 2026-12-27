@@ -4,7 +4,7 @@
 import type { Step } from './commands.ts'
 import type { Film, Segment } from './document.ts'
 import { wholeFilm } from './cast.ts'
-import { endOf, intoAfter, laneOf, newId, SHORTEST } from './document.ts'
+import { endOf, idsOf, intoAfter, laneOf, newId, SHORTEST } from './document.ts'
 
 /** What must become of the others for `segment` to stand where it does; a new one is named as none of `taken` is. `asked`: backdrops of its layer make room too. */
 export function roomFor(film: Pick<Film, 'segments' | 'media'>, segment: Segment, taken: Iterable<string> = [], asked = false): Step[] {
@@ -15,7 +15,7 @@ export function roomFor(film: Pick<Film, 'segments' | 'media'>, segment: Segment
   const steps: Step[] = []
   const least = STANDS[segment.row] === undefined ? HAIR : TOUCH
   // `film` may be one figure's view of it: what the others do has names as well.
-  const used = new Set([segment.id, ...taken, ...wholeFilm(film as Film).segments.map(({ id }) => id)])
+  const used = new Set([segment.id, ...taken, ...idsOf(wholeFilm(film as Film))])
   for (const other of film.segments) {
     if (other.id === segment.id || laneOf(other) !== lane || other.start >= endOf(segment) - least || endOf(other) <= segment.start + least) continue
     const before = segment.start - other.start

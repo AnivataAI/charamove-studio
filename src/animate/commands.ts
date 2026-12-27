@@ -2,14 +2,14 @@
 // steps, a batch of them is done whole or not at all, and is one step to undo.
 
 import type { Drawn } from './camera.ts'
-import type { Captions, Curve, Film, Lettering, Media, Other, Scene, Segment, Source, Words } from './document.ts'
+import type { Captions, Curve, Film, Lettering, Media, Other, Plan, Scene, Segment, Source, Words } from './document.ts'
 import type { BeatFix } from './pulse.ts'
 import type { Recording } from './recording.ts'
 import { halvesOf } from './camera.ts'
 import { alongIn, everyone, idOf, moved, otherOf, whoOf } from './cast.ts'
 import { parted } from './captions.ts'
 import { passing } from './entrances.ts'
-import { CAST_SINCE, endOf, figureSince, FRAME_RATES, intoAfter, isByFigures, isLaid, LETTERING_SINCE, LINES_SINCE, LONGEST, MOST_CAST, MOST_SCENES, MOST_SEGMENTS, mediaOf, mostOf, newId, sceneSince, SHORTEST, usualCaptions, usualLettering, versionFor, wrongAction, wrongCaptions, wrongLettering, wrongScene, wrongWith, wrongStand } from './document.ts'
+import { CAST_SINCE, endOf, figureSince, FRAME_RATES, idsOf, intoAfter, isByFigures, isLaid, LETTERING_SINCE, LINES_SINCE, LONGEST, MOST_CAST, MOST_SCENES, MOST_SEGMENTS, mediaOf, mostOf, newId, partsWithin, PLAN_SINCE, sceneSince, SHORTEST, usualCaptions, usualLettering, versionFor, wrongAction, wrongCaptions, wrongLettering, wrongParts, wrongScene, wrongWith, wrongStand } from './document.ts'
 import { mendable, mended } from './pulse.ts'
 import { wrongRecording } from './recording.ts'
 
@@ -32,6 +32,8 @@ export type Step =
   | { do: 'recording', id: string, recording: Recording }
   /** Takes in a scene drawn by code, or writes the one that is called so anew. */
   | { do: 'scene', id: string, scene: Scene }
+  /** Lays a plan before the user, or takes it away; `take`: with these of it in the film (plan.ts), one without an id of its own as a new one. */
+  | { do: 'plan', plan: Plan | null, /** What is in the film from then on, in place of all there was; one with no id gets one. */ take?: { segments: readonly Segment[], scenes: Record<string, Scene> } }
   /** Puts right what was heard wrong of a sound's beats. */
   | { do: 'beats', media: string, fix: BeatFix }
   /** All unlocked segments of a source on these rows, replaced by others: a first draft made again. */
@@ -110,7 +112,7 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
   const order = new Map(film.segments.map((segment, index) => [segment.id, index]))
   let segments: (Segment | null)[] = [...film.segments]
   let count = segments.length
-  const taken = new Set(order.keys())
+  const taken = idsOf(film)
   const add = (asked: Asked, at: number, source: Source) => {
     if (asked.id !== undefined && taken.has(asked.id)) throw new Refused(at, `there is a segment ${asked.id} already`)
     const segment = tidied({ amount: asked.row === 'camera' ? A_LITTLE : 1, ...asked, id: asked.id ?? newId({ segments: [] }, taken), source })
@@ -127,6 +129,8 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       // One who is seen all along has no segment that says so until it is changed.
       const along = everyone(next).map(who => alongIn({ ...next, segments: segments.filter(segment => segment !== null) }, who)).find(along => along?.id === id)
       if (along) {
+        // In a plan it may be there too: it is the same.
+        taken.delete(along.id)
         add(along, at, by)
       }
     }
@@ -198,6 +202,9 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       const badly = captions && wrongCaptions(look!)
       if (badly) throw new Refused(at, badly)
       next = { ...next, ...set, ...(look === next.captions ? {} : { captions: look }), ...(captions ? { version: Math.max(next.version, versionFor({ row: 'caption' })) } : {}), ...(words === undefined ? {} : { words: words ?? undefined }) }
+      if (next.plan && next.seconds < was) next = { ...next, plan: { ...next.plan, parts: partsWithin(next.plan.parts, next.seconds) } }
+      // What goes on to the end does so in the plan as in the film.
+      if (next.plan && next.seconds > was) next = { ...next, plan: { ...next.plan, put: next.plan.put.map(segment => (['camera', 'backdrop', 'show'].includes(segment.row) && Math.abs(endOf(segment) - was) < 0.002 ? { ...segment, duration: tidy(next.seconds - segment.start) } : segment)) } }
       if (set.figure?.kind) next = { ...next, version: Math.max(next.version, figureSince(set.figure)) }
       const wrong = wrongAction(next)
       if (wrong) throw new Refused(at, wrong)
@@ -258,6 +265,32 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       if (next.action) throw new Refused(at, 'an action is she alone: it has no scenes')
       if (Object.keys(next.scenes ?? {}).length >= MOST_SCENES && !Object.hasOwn(next.scenes!, step.id)) throw new Refused(at, `a film has ${MOST_SCENES} scenes at most`)
       next = { ...next, version: Math.max(next.version, sceneSince(step.scene)), scenes: { ...next.scenes, [step.id]: { name: step.scene.name, code: step.scene.code } } }
+    } else if (step.do === 'plan') {
+      const wrong = step.plan && (next.action ? 'an action is she alone: it has no plan' : wrongParts(step.plan, next.seconds))
+      if (wrong) throw new Refused(at, wrong)
+      const { plan: _, ...rest } = next
+      next = { ...rest, ...(step.plan ? { plan: step.plan, version: Math.max(next.version, PLAN_SINCE) } : {}) }
+      if (!step.take) continue
+      const scenes = { ...next.scenes, ...step.take.scenes }
+      if (Object.keys(scenes).length > MOST_SCENES) throw new Refused(at, `a film has ${MOST_SCENES} scenes at most`)
+      if (Object.keys(scenes).length > 0) next = { ...next, version: Math.max(next.version, ...Object.values(scenes).map(sceneSince)), scenes }
+      if (step.take.segments.length > MOST_SEGMENTS) throw new Refused(at, `more than ${MOST_SEGMENTS} segments`)
+      for (const { id } of step.take.segments) taken.add(id)
+      // Whose each is goes with it: what the AI made stays the AI's to change.
+      segments = step.take.segments.map(given => {
+        const had = segments[order.get(given.id) ?? -1]
+        if (had && (had === given || JSON.stringify(had) === JSON.stringify(given))) return had
+        const segment = tidied(given.id ? given : { ...given, id: newId({ segments: [] }, taken) })
+        taken.add(segment.id)
+        const wrong = wrongWith(segment, next)
+        if (wrong) throw new Refused(at, wrong)
+        next = { ...next, version: Math.max(next.version, versionFor(segment)) }
+        if (segment.row === 'caption' && !next.captions) next = { ...next, captions: usualCaptions(next.frame) }
+        return segment
+      })
+      order.clear()
+      for (const [index, segment] of segments.entries()) order.set(segment!.id, index)
+      count = segments.length
     } else if (step.do === 'beats') {
       const media = next.media[step.media]
       if (!media?.beats) throw new Refused(at, `${step.media} has no beats that were found`)
@@ -294,10 +327,12 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
     segments = segments.map(segment => (segment?.row === 'backdrop' && endOf(segment) > end && endOf(segment) < next.seconds && film.segments.some(({ id, start, duration }) => id === segment.id && start === segment.start && duration === segment.duration) ? { ...segment, duration: tidy(next.seconds - segment.start) } : segment))
   }
   if (next.action?.lines && next.version < LINES_SINCE) next = { ...next, version: LINES_SINCE }
+  /** As one wants it, by itself or with a plan. */
+  const takesOut = steps.some(step => step.do === 'remove' || (step.do === 'plan' && step.take !== undefined))
   const shots = (among: readonly (Segment | null)[]) => among.some(segment => segment?.row === 'camera')
   if (shots(segments)) {
     if (next.noShots) next = { ...next, noShots: false }
-  } else if (shots(film.segments) && steps.some(step => step.do === 'remove')) {
+  } else if (shots(film.segments) && takesOut) {
     next = { ...next, noShots: true }
   }
   const same = segments.length === film.segments.length && segments.every((segment, index) => segment === film.segments[index])
@@ -306,7 +341,7 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
     if (some(segments)) {
       const { out, ...captions } = next.captions
       if (out) next = { ...next, captions }
-    } else if (next.words && some(film.segments) && steps.some(step => step.do === 'remove')) {
+    } else if (next.words && some(film.segments) && takesOut) {
       next = { ...next, captions: { ...next.captions, out: true } }
     }
   }
@@ -331,7 +366,7 @@ export function touchedBetween(before: Film, after: Film): string[] {
     }
     touched.push(...was.keys())
   }
-  for (const name of new Set([...Object.keys(before), ...Object.keys(after)]) as Set<keyof Film>) {
+  for (const name of new Set([...Object.keys(before), ...Object.keys(after)]) as Set<Exclude<keyof Film, symbol>>) {
     if (name === 'scenes') {
       const [was, is] = [before.scenes ?? {}, after.scenes ?? {}]
       if (was !== is) for (const id of new Set([...Object.keys(was), ...Object.keys(is)])) if (was[id]?.code !== is[id]?.code || was[id]?.name !== is[id]?.name) touched.push(`${SCENE}${id}`)

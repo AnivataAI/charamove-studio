@@ -17,11 +17,11 @@ type Set = Scene & { values?: SceneValues }
 
 /** `scene` as one of the film's: that which is there already, or a new one, with the step that takes it in. */
 function taken(film: Film, scene: Scene): { id: string, steps: Step[] } {
-  const { scenes = {} } = wholeFilm(film)
+  const { scenes = {}, plan } = wholeFilm(film)
   const had = Object.keys(scenes).find(id => scenes[id].code === scene.code && scenes[id].name === scene.name)
   if (had) return { id: had, steps: [] }
   let number = 1
-  while (Object.hasOwn(scenes, `x${number}`)) number += 1
+  while (Object.hasOwn(scenes, `x${number}`) || (plan?.scenes && Object.hasOwn(plan.scenes, `x${number}`))) number += 1
   return { id: `x${number}`, steps: [{ do: 'scene', id: `x${number}`, scene: { name: scene.name, code: scene.code } }] }
 }
 

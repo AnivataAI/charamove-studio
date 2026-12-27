@@ -27,7 +27,7 @@ import { loudness } from './waveform.ts'
 
 export type View = 'whole' | 'her' | 'face'
 /** `tries`: the film as it might be, each to be seen at each of the times, in place of the one that is open. */
-interface Asked { times: readonly number[], view: View, /** Whom a view of one is of. */ who?: Who, size: number, tries?: readonly Film[], /** A place in the whole frame, its pixels, to be drawn over it. */ framed?: { x: number, y: number, width: number, height: number }, /** The film as it might be, to be seen alone in place of the open one. */ instead?: Film }
+interface Asked { /** Is given the whole frame of each of the times as it is drawn. */ each?: (index: number, frame: HTMLCanvasElement) => void, times: readonly number[], view: View, /** Whom a view of one is of. */ who?: Who, size: number, tries?: readonly Film[], /** A place in the whole frame, its pixels, to be drawn over it. */ framed?: { x: number, y: number, width: number, height: number }, /** The film as it might be, to be seen alone in place of the open one. */ instead?: Film }
 
 /** What there is at a moment, in words. */
 export interface Told {
@@ -147,7 +147,7 @@ export class Looker {
     return look
   }
 
-  private async draw(bench: Bench, { times, view, who, size, tries, framed, instead }: Asked) {
+  private async draw(bench: Bench, { times, view, who, size, tries, framed, instead, each }: Asked) {
     const { film: open, run } = await this.ready(bench, [...instead ? [instead] : [], ...tries ?? []])
     const film = instead ?? open
     // While another look or check went on, another may have been opened.
@@ -208,6 +208,7 @@ export class Looker {
           if (trouble && !stopped.some(({ segment }) => segment === id)) stopped.push({ segment: id, at: time, trouble })
         }
         compose(into, seen, time, run, backdrops)
+        each?.(index, whole)
         const [x, y] = [index % across * (width + GAP), Math.floor(index / across) * (height + strip + GAP)]
         const region = regionAt(wanted, time)
         const near = Math.min(width / region.width, height / region.height)
@@ -246,14 +247,16 @@ export class Looker {
   }
 
   /** Goes through the film from `from` to `to`, and tells what may be wrong there. Takes a while for a long one. */
-  check(bench: Bench, ask: { from: number, to: number, who?: Who, signal?: AbortSignal }): Promise<Found[]> {
+  check(bench: Bench, ask: { from: number, to: number, who?: Who, signal?: AbortSignal, instead?: Film }): Promise<Found[]> {
     const check = this.last.then(() => this.measure(bench, ask))
     this.last = check.catch(() => {})
     return check
   }
 
-  private async measure(bench: Bench, { from, to, who, signal }: { from: number, to: number, who?: Who, signal?: AbortSignal }): Promise<Found[]> {
-    const { film: whole, run: first } = await this.ready(bench)
+  private async measure(bench: Bench, { from, to, who, signal, instead }: { from: number, to: number, who?: Who, signal?: AbortSignal, instead?: Film }): Promise<Found[]> {
+    const { film: open, run: first } = await this.ready(bench, instead ? [instead] : [])
+    const whole = instead ?? open
+    if (whole.id !== open.id) throw new Error('film-changed')
     if (!first) throw new Error('no-figure')
     // One of them, as if alone.
     const [film, run] = [filmOf(whole, who), one(first, who)]

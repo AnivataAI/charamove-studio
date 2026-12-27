@@ -7,6 +7,7 @@ import type { Film, Media, Segment, Source } from './document.ts'
 import { done, SCENE, touchedBetween } from './commands.ts'
 import { withLook, wrongAction } from './document.ts'
 import { GAP, linesIn } from './lines.ts'
+import { asWorked, IN_PLAN, takenAs } from './plan.ts'
 
 /** Who makes a change: the user, or an agent by the name it gave. */
 export interface By {
@@ -117,13 +118,14 @@ export class FilmStore {
    * film as it was before the first (`from`), so that what one passes over on the way is there again. Gives what was
    * touched.
    */
-  perform(steps: readonly Step[], { by, label, key, read, auto, now = 0 }: { by: By, label: string, key?: string, read?: number, auto?: boolean, now?: number }): string[] {
+  perform(steps: readonly Step[], { by, label, key, read, also = [], auto, now = 0 }: { by: By, label: string, key?: string, read?: number, /** What of the plan it changes, by names of their own. */ also?: readonly string[], auto?: boolean, now?: number }): string[] {
     const source: Source = auto ? 'auto' : by.source
     const goesOn = this.goesOn(key, by, now)
     const before = goesOn ? this.past.at(-1)!.before : this.film
     const after = done(before, steps, source)
     const touched = touchedBetween(this.film, after)
     if (touched.length === 0) return touched
+    touched.push(...also)
     if (read !== undefined) this.refuseStale(read, by, touched)
     const all = goesOn ? [...new Set([...this.past.pop()!.touched, ...touched])] : touched
     this.past.push({ before, after, by, label, key, at: now, rev: this.rev + 1, touched: all })
@@ -170,7 +172,9 @@ export class FilmStore {
     const made = again ? undoneIn(mine).at(-1) : mine.findLast(({ back, rev }) => back === undefined && !this.taken.has(rev))
     if (!made || this.taken.has(made.rev)) return null
     const since = touchedBetween(made.after, this.film)
-    const clash = made.touched.filter(id => !ADDED.has(id) && since.includes(id))
+    // Which parts of a plan go in the user says, and that is said still.
+    const only = asWorked(made.after.plan) === asWorked(this.film.plan)
+    const clash = made.touched.filter(id => !ADDED.has(id) && since.includes(id) && !(id === 'film.plan' && only))
     if (clash.length > 0) throw new Conflict(this.rev, clash.map(id => this.lastOn(id)))
     const beside = movedUnder(made.before, made.after, this.film, since)
     if (beside.length > 0) throw new Conflict(this.rev, beside.map(id => this.lastOn(id)))
@@ -188,6 +192,7 @@ export class FilmStore {
     const segments = [...after.get(null) ?? [], ...stay.flatMap(segment => [segment, ...after.get(segment.id) ?? []])]
     const next = { ...this.film, segments }
     for (const id of made.touched) if (id.startsWith('film.') && !ADDED.has(id) && id !== BEATS) Object.assign(next, { [id.slice(5)]: made.before[id.slice(5) as keyof Film] })
+    if (made.touched.includes('film.plan') && next.plan) next.plan = takenAs(next.plan, this.film.plan)
     // A scene written anew is as it was; one that came with it stays, for others may show it by now.
     for (const id of made.touched) {
       const was = id.startsWith(SCENE) ? made.before.scenes?.[id.slice(SCENE.length)] : undefined
@@ -201,6 +206,14 @@ export class FilmStore {
       if (!alike(media, this.film.media[id])) throw new Conflict(this.rev, [this.lastOn(MEDIA)])
       next.media = { ...next.media, [id]: { ...this.film.media[id], beats: was.beats } }
     }
+    // What was put in since may be called as what comes back: of the plan and of the film each is another.
+    const twice = (film: Film) => [
+      ...film.plan?.put.filter(({ id }) => !id.startsWith('show-') && film.plan!.were?.[id] === undefined && film.segments.some(segment => segment.id === id)).map(({ id }) => id) ?? [],
+      ...Object.keys(film.plan?.scenes ?? {}).filter(id => film.scenes?.[id]).map(id => `${SCENE}${id}`),
+    ]
+    const had = twice(this.film)
+    const both = twice(next).filter(id => !had.includes(id))
+    if (both.length > 0) throw new Conflict(this.rev, both.map(id => this.lastOn(id)))
     // Captions that others put in since stay seen.
     withLook(next, this.film.captions)
     // Each may be free and the two not go together: how long it is now, and that it goes round.
@@ -238,7 +251,7 @@ export class FilmStore {
 
   private lastOn(id: string) {
     const entry = this.log.findLast(({ touched }) => touched.includes(id))
-    return { id, by: entry?.by.name ?? entry?.by.source ?? 'hand', label: entry?.label ?? '' }
+    return { id: id.startsWith(IN_PLAN) ? id.slice(IN_PLAN.length) : id, by: entry?.by.name ?? entry?.by.source ?? 'hand', label: entry?.label ?? '' }
   }
 
   /** Throws Conflict when others than `by` changed any of `touched` after revision `read`; without `touched`, anything. */

@@ -10,7 +10,7 @@ import { current } from '../host.ts'
 import type { SiteState } from '../site.ts'
 import type { Bench } from './bench.ts'
 import type { Step } from './commands.ts'
-import type { Film, Lettering, Part, Row, Segment } from './document.ts'
+import type { Film, Lettering, Part, Plan, PlanPart, Row, Segment } from './document.ts'
 import type { Lack } from './figureRun.ts'
 import { characterOf, kindOfFile, MAKERS } from '../characters.ts'
 import { characterKey } from '../livliv/about.ts'
@@ -23,6 +23,8 @@ import { CAPTION_FADE } from './captions.ts'
 import type { Passage } from './entrances.ts'
 import { PASSAGES, passageOf, passing } from './entrances.ts'
 import type { FilmStore, By } from './filmStore.ts'
+import { IN_PLAN, partsNow, planned, replanned, spansOf } from './plan.ts'
+import { FilmWorks, PlanWorks, type Works } from './works.ts'
 import type { Schema } from './schema.ts'
 import tools from '../../src-tauri/src/tools.json' with { type: 'json' }
 import { AS_ANYONE, canGesture, gesturesOf, type Rises, risesOf } from '../looking.ts'
@@ -39,7 +41,7 @@ import { AgentScenes, told as stoppedAs, type Seen } from './agentScenes.ts'
 import { SceneStopped } from '../scenes/scenes.ts'
 import type { ReadyScene } from '../scenes/ready.ts'
 import { done, Refused, touchedBetween } from './commands.ts'
-import { endOf, isLaid, KINDS, LAID, laneOf, newId } from './document.ts'
+import { endOf, idsOf, isLaid, KINDS, LAID, laneOf, newId, wrongParts } from './document.ts'
 import { cutsOf, letteringFor, styleOf } from './lettering.ts'
 import { loops } from './loop.ts'
 import type { BeatFix } from './pulse.ts'
@@ -56,7 +58,7 @@ import { DIALOGUE, lineAt, linesIn, withoutLine } from './lines.ts'
 import { languageStep, oneRow, readLinesAs, sayAll, takeLines } from './lineWork.ts'
 import type { Sheet } from './sheet.ts'
 import { FOR_GODOT } from './sheet.ts'
-import { boxIn, ofFigure, ofFilm, remarksOf } from '../remarks.ts'
+import { boxIn, changeRemark, dropRemarks, ofFigure, ofFilm, remarksOf } from '../remarks.ts'
 import { finishRemark, remarkOf, remarksTold } from './agentRemarks.ts'
 import { languageOf, linesOf } from './speech.ts'
 import { against } from './schema.ts'
@@ -66,7 +68,7 @@ const SCHEMAS = new Map(tools.tools.map(({ name, inputSchema }) => [name, inputS
 /** The lettering of a film, as edit_timeline takes it. */
 const LETTERING = tools.tools.find(({ name }) => name === 'edit_timeline')!.inputSchema.properties.steps!.items.properties!.set!.properties!.lettering as unknown as Schema
 /** Those that wait for the user to let go of what is under the pointer. */
-const CHANGING = ['open_project', 'edit_timeline', 'write_scene', 'add_media', 'draft_timeline', 'fit_mouth', 'ask_user']
+const CHANGING = ['open_project', 'plan_film', 'edit_timeline', 'write_scene', 'add_media', 'draft_timeline', 'fit_mouth', 'ask_user']
 
 /** Jobs an AI can end. */
 const STOPPABLE = ['export', 'check', 'export_figure', 'ask_user']
@@ -204,7 +206,7 @@ interface Job {
 interface Done { data: Record<string, unknown>, image?: { type: string, data: string } }
 
 export class Agent {
-  private readonly looker = new Looker()
+  private readonly looker: Looker
   private readonly scenes: AgentScenes
   private readonly her: AgentFigure
   private readonly library: AgentLibrary
@@ -221,6 +223,7 @@ export class Agent {
     /** Where the figure is that is open to be changed. */
     desk: FigureDesk | null = null,
   ) {
+    this.looker = bench.looker
     bench.onExport = () => this.looker.leave()
     this.scenes = new AgentScenes(bench, this.looker)
     this.her = new AgentFigure(host, desk)
@@ -295,8 +298,9 @@ export class Agent {
       case 'check': return this.check(args, by)
       case 'open_project': return this.open(args, by)
       case 'edit_timeline': return this.edit(args, by)
+      case 'plan_film': return this.plan(args, by)
       case 'write_scene': return this.writeScene(args, by)
-      case 'read_scene': return { data: await this.scenes.read(args as { scene?: string, example?: ReadyScene, kept?: string }, this.bench.state.store, by.id!) }
+      case 'read_scene': return { data: await this.scenes.read(args as { scene?: string, example?: ReadyScene, kept?: string }, checked.plan ? this.works(true) : this.bench.state.store, by.id!) }
       case 'add_media': return this.addMedia(args, by)
       case 'draft_timeline': return this.fit(args, true, by)
       case 'fit_mouth': return this.fit(args, false, by)
@@ -320,6 +324,11 @@ export class Agent {
     return store
   }
 
+  /** The film that is open, or its plan. */
+  private works(plan = false): Works {
+    return plan ? new PlanWorks(this.bench, this.store()) : new FilmWorks(this.bench, this.store())
+  }
+
   /** The revision a `base_rev` names, of the film as it is open now. */
   private read(base: string | undefined): number | undefined {
     if (base === undefined) return undefined
@@ -335,7 +344,7 @@ export class Agent {
     return { here: own.filter(({ aside }) => !aside), aside: own.filter(({ aside }) => aside), site: site.state === 'there' ? site.shown.figures : [] }
   }
 
-  private async project({ rows, from = 0, to = Infinity, words_from: wordsFrom = 0, words_whole: whole = false, sounds = false }: { rows?: string[], from?: number, to?: number, words_from?: number, words_whole?: boolean, sounds?: boolean }, by: By): Promise<Done> {
+  private async project({ rows, from = 0, to = Infinity, words_from: wordsFrom = 0, words_whole: whole = false, sounds = false, plan = false }: { plan?: boolean, rows?: string[], from?: number, to?: number, words_from?: number, words_whole?: boolean, sounds?: boolean }, by: By): Promise<Done> {
     const jobs = this.jobs.filter(({ tool, from }) => tool !== 'get_project' && tool !== 'open_project' && from === by.id)
     const [{ here, site, aside }, films] = [await this.figures(), await this.bench.list()]
     if (this.bench.film) await designed(this.bench.film)
@@ -355,7 +364,7 @@ export class Agent {
     }
     const { store, her, loading, exporting, playing } = this.bench.state
     if (!store) return { data: { project: null, how: 'No film is open. Begin one with open_project.', ...others } }
-    const { film } = store
+    const { film } = plan ? this.works(true) : store
     // The user goes on while sounds are listened to: it is of the film as it is told here.
     const rev = revOf(store)
     // A ready action the user has opened and not changed: it is gone once another is opened.
@@ -387,11 +396,12 @@ export class Agent {
         ...(film.recordings ? { recordings: Object.entries(film.recordings).map(([id, { name, seconds }]) => ({ id, source_name: name, seconds })) } : {}),
         missing: this.bench.state.missing,
         ...(film.scenes ? { scenes: this.scenes.list(film) } : {}),
+        ...(store.film.plan ? { plan: planTold(store.film), ...(plan ? { these_are_of_the_plan: otherIn(store.film) } : {}) } : {}),
         segments: given.map(this.plainIn(film)),
         ...(inRange.length > given.length ? { next_from: inRange[MOST_SEGMENTS].start } : {}),
         mouth: { shapes: mouth.length, ...(mouth.length > 0 ? { spoken: spoken(mouth, from, to) } : {}) },
         user: { looks_at: this.bench.time, playing, ...chosenOf(this.bench.chosen), exporting: exporting !== null },
-        ...remarksTold(ofFilm(film.id), film.frame, ({ at = 0 }) => ({ at: Math.round(at * 1000) / 1000, on_then: film.segments.filter(segment => segment.row !== 'mouth' && segment.row !== 'sound' && at >= segment.start && at < endOf(segment)).slice(0, 12).map(({ id }) => id) })),
+        ...remarksTold(ofFilm(film.id), film.frame, ({ at = 0, plan }) => ({ ...(plan === undefined ? {} : { of_the_plan: plan === true ? 'all of it' : plan }), at: Math.round(at * 1000) / 1000, on_then: film.segments.filter(segment => segment.row !== 'mouth' && segment.row !== 'sound' && at >= segment.start && at < endOf(segment)).slice(0, 12).map(({ id }) => id) }), ({ plan }) => plan === undefined || store.film.plan !== undefined),
         lately: store.recent.slice(-8).map(({ rev, by, label, touched }) => ({ rev: `${store.opening}.${rev}`, by: by.name ?? 'the user', label, touched: touched.slice(0, 8) })),
         ...others,
       },
@@ -602,8 +612,8 @@ export class Agent {
     return { data: finishRemark([ofFilm(of), ofFigure(of)].find(about => remarksOf(about).length > 0) ?? ofFilm(of), remark, said, by) }
   }
 
-  private async look({ at, from, to, count = 12, view = 'whole', size = 1200, tries, remark: number, who: id }: { who?: string, remark?: number, tries?: Try[], at?: number[], from?: number, to?: number, count?: number, view?: 'whole' | 'her' | 'face', size?: number }): Promise<Done> {
-    const { film } = this.store()
+  private async look({ plan = false, at, from, to, count = 12, view = 'whole', size = 1200, tries, remark: number, who: id }: { plan?: boolean, who?: string, remark?: number, tries?: Try[], at?: number[], from?: number, to?: number, count?: number, view?: 'whole' | 'her' | 'face', size?: number }): Promise<Done> {
+    const { film } = this.works(plan)
     const who = this.whoIn(film, id)
     if (who !== undefined && view === 'whole') throw new NotDone('bad_value', 'who goes with view her or face.')
     const last = Math.max(0, film.seconds - 1 / film.frame.fps)
@@ -631,7 +641,7 @@ export class Agent {
       return { data: { rev, tries: films.map((film, index) => ({ try: index + 1, ...designOf(film), cuts: on(film) })), how: 'Nothing was changed. Set the one you take with edit_timeline.' }, image }
     }
     const framed = remark && boxIn(remark.area, film.frame)
-    const { image, moments, stopped } = await this.looker.look(this.bench, { times, view, who, size, ...(framed ? { framed } : {}) })
+    const { image, moments, stopped } = await this.looker.look(this.bench, { times, view, who, size, ...(plan ? { instead: film } : {}), ...(framed ? { framed } : {}) })
     return { data: { rev, moments, ...(stopped.length > 0 ? { scenes_not_seen: stopped.map(({ segment, at, trouble }) => ({ segment, at: thousandths(at), ...stoppedAs(trouble, codeOn(film, segment)) })) } : {}), ...(framed ? { framed, words: remark.words } : {}) }, image }
   }
 
@@ -648,13 +658,13 @@ export class Agent {
     return tried
   }
 
-  private async writeScene({ base_rev, ...asked }: Writing & { base_rev: string, place?: Place }, by: By): Promise<Done> {
+  private async writeScene({ base_rev, plan, ...asked }: Writing & { base_rev: string, place?: Place, plan?: boolean }, by: By): Promise<Done> {
     await this.bench.loaded()
-    return this.scenes.write(asked, { store: this.store(), read: this.read(base_rev), by })
+    return this.scenes.write(asked, { store: this.works(plan), read: this.read(base_rev), by })
   }
 
-  private async check({ from = 0, to = Infinity, who: id }: { from?: number, to?: number, who?: string }, by: By): Promise<Done> {
-    const store = this.store()
+  private async check({ from = 0, to = Infinity, who: id, plan = false }: { plan?: boolean, from?: number, to?: number, who?: string }, by: By): Promise<Done> {
+    const store = this.works(plan)
     const { film } = store
     const [begin, end] = [Math.max(0, from), Math.min(film.seconds, to)]
     if (end - begin < 0.1) throw new NotDone('bad_value', `from must be before to, and before the film’s end (${film.seconds} s).`)
@@ -663,7 +673,7 @@ export class Agent {
     /** What is of the film is found of each of them. */
     const known = new Set<string>()
     for (const who of id === undefined ? everyone(film) : [this.whoIn(film, id)]) {
-      for (const each of await this.looker.check(this.bench, { from: begin, to: end, who, signal: by.signal })) {
+      for (const each of await this.looker.check(this.bench, { from: begin, to: end, who, signal: by.signal, ...(plan ? { instead: film } : {}) })) {
         const same = JSON.stringify(each)
         if (known.has(same)) continue
         known.add(same)
@@ -717,9 +727,9 @@ export class Agent {
     return { data: { ...data, ...(lost > 0 ? { lost_segments: lost, lost_how: 'So many segments of this film could not be read, and are not in it. Tell the user.' } : {}) } }
   }
 
-  private async edit({ base_rev, label, dry_run = false, steps }: { base_rev: string, label: string, dry_run?: boolean, steps: AskedStep[] }, by: By): Promise<Done> {
+  private async edit({ base_rev, label, dry_run = false, steps, plan = false }: { plan?: boolean, base_rev: string, label: string, dry_run?: boolean, steps: AskedStep[] }, by: By): Promise<Done> {
     await this.bench.loaded()
-    const store = this.store()
+    const store = this.works(plan)
     const read = this.read(base_rev)
     const { film } = store
     // One the user took away since is no mistake of the AI's.
@@ -736,7 +746,7 @@ export class Agent {
     await this.scenes.refuseWrong(after, new Map(asked.flatMap((step, index): [string, Record<string, never>][] => (step.do === 'change' && step.set.values ? [[step.id, step.set.values as never]] : step.do === 'add' && step.segment.values ? [[changed.find(segment => segment.scene === step.segment.scene && segment.start === step.segment.start && !film.segments.some(({ id }) => id === segment.id))?.id ?? `steps[${index}]`, step.segment.values as never]] : []))))
     if (dry_run) store.refuseStale(read!, by, touched)
     else {
-      this.bench.perform(asked, label.trim() || 'change', { by, read })
+      store.perform(asked, label.trim() || 'change', { by, read })
       for (const keep of rated) keep()
     }
     await designed(after)
@@ -750,6 +760,61 @@ export class Agent {
         ...(touched.includes('film.beats') ? musicOf(after) : {}),
         ...this.notesOn(after, changed),
       },
+    }
+  }
+
+  /** Lays a plan before the user: what the film is about, part by part, with a picture of each. */
+  private async plan({ base_rev, title, idea, parts, anew = false, label }: { base_rev: string, title?: string, idea?: string, parts?: (Omit<PlanPart, 'id'> & { id?: string })[], anew?: boolean, label?: string }, by: By): Promise<Done> {
+    await this.bench.loaded()
+    const store = this.store()
+    const read = this.read(base_rev)
+    const { film } = store
+    if (film.action) throw new NotDone('cannot_do', 'An action is she alone: a plan is of a film.')
+    // Put away by the user since it was read, it is not to come back by itself.
+    if (!film.plan && read !== undefined) store.refuseStale(read, by, ['film.plan'])
+    /** What of a plan is changed here: its parts, and with `anew` all there is in it. */
+    const also = [`${IN_PLAN}parts`, ...(anew ? [...film.plan?.gone ?? [], ...film.plan?.put.map(({ id }) => id) ?? []].map(id => `${IN_PLAN}${id}`) : [])]
+    if (film.plan && read !== undefined) store.refuseStale(read, by, also)
+    const had = anew ? undefined : film.plan
+    if (!had && (!title || !parts)) throw new NotDone('bad_value', 'A new plan needs title and parts.')
+    const lost = parts?.find(({ id }) => id !== undefined && !had?.parts.some(part => part.id === id))
+    if (lost) throw new NotDone('not_found', `There is no part ${lost.id} in the plan: ${had?.parts.map(({ id }) => id).join(', ') || 'it is a new one'}. Leave id out for a new part. Nothing was done.`)
+    let next = Math.max(0, ...[...had?.parts ?? []].map(({ id }) => Number(id.slice(1))))
+    const said: Pick<Plan, 'title' | 'idea' | 'parts'> = {
+      title: title ?? had!.title, idea: idea ?? had?.idea,
+      // What the user left out stays so.
+      parts: parts ? parts.map(({ id = `p${next += 1}`, ...part }) => { const take = had?.parts.find(each => each.id === id)?.take; return { ...part, id, ...(take === undefined ? {} : { take }) } }) : had!.parts,
+    }
+    const wrong = wrongParts(said, film.seconds)
+    if (wrong) throw new NotDone('bad_value', `${wrong}. Nothing was done.`)
+    // What is still asked of the one before is asked of all of the one that takes its place; of one that was put away it is not.
+    if (!had) {
+      const about = ofFilm(film.id)
+      dropRemarks(about, ({ plan, done }) => plan !== undefined && (!film.plan || done === true))
+      for (const { id, plan } of remarksOf(about)) if (plan !== undefined) changeRemark(about, id, { plan: true })
+    }
+    /** What the plan has where a part began or ended that does not any more: it stays there. */
+    const edges = (of: Pick<Plan, 'parts'>) => spansOf(of, film.seconds).flatMap(({ from, to }) => [from, to])
+    const left = had ? edges(had).filter(at => edges(said).every(other => Math.abs(other - at) > 0.05)) : []
+    const behind = film.plan?.put.filter(segment => left.some(at => Math.abs(segment.start - at) < 0.05 || Math.abs(endOf(segment) - at) < 0.05)).map(({ id }) => id) ?? []
+    const from = had ? film : { ...film, plan: undefined }
+    this.bench.perform([{ do: 'plan', plan: replanned(from, planned(from), said) }], label?.trim() || said.title, { by, ...(parts || title || idea || anew ? { also } : {}) })
+    const { fps } = film.frame
+    const now = store.film
+    const times = momentsOf(now).slice(0, 24).map(time => Math.round(Math.min(time, now.seconds - 1 / fps) * fps) / fps)
+    const rev = revOf(store)
+    // It is laid before the user by now: that it cannot be seen here is said beside it.
+    const { image, stopped, lost: unseen } = await this.looker.look(this.bench, { times: [...new Set(times)], view: 'whole', size: 1200, instead: planned(now) }).then(seen => ({ ...seen, lost: false }), error => { refuseCut(by.signal); console.error(error); return { image: undefined, stopped: [], lost: true } })
+    return {
+      data: {
+        rev, plan: planTold(now), moments: times,
+        ...(momentsOf(now).length > times.length ? { without_picture: `The parts after the ${times.length}th: look, plan: true, shows them.` } : {}),
+        ...(behind.length > 0 ? { still_where_they_were: behind, move_them: 'These begin or end where a part did that you moved: parts are words only. Change their start and duration with edit_timeline, plan: true.' } : {}),
+        ...(unseen ? { no_picture: 'The plan is there, and no picture of it could be drawn here: look, plan: true, tells why.' } : {}),
+        ...(stopped.length > 0 ? { scenes_not_seen: stopped.map(({ segment, at }) => ({ segment, at: thousandths(at) })) } : {}),
+        how: `The user sees this now, part by part, with these pictures; the film is as it was. ${now.plan!.put.length + now.plan!.gone.length === 0 ? 'Nothing in it is otherwise yet: build it with edit_timeline and write_scene, plan: true, then call this again without parts to see each picture.' : 'Tell the user it is there to look at, and stop: they take it, leave parts out, or say what to change (remarks with of_the_plan).'}`,
+      },
+      ...(image ? { image } : {}),
     }
   }
 
@@ -943,7 +1008,22 @@ export class Agent {
 
 /** The code of the scene that is on `segment` of `film`. */
 const codeOn = (film: Film, segment: string) => film.scenes?.[film.segments.find(({ id }) => id === segment)?.scene ?? '']?.code ?? ''
-const revOf = (store: FilmStore) => `${store.opening}.${store.rev}`
+/** When each part of `film`'s plan is shown best. */
+const momentsOf = (film: Film): number[] => spansOf(film.plan!, film.seconds).map(({ from, to }, index) => film.plan!.parts[index].at ?? (from + to) / 2)
+
+/** The plan of `film`, as an AI is told of it: what of it goes in, as the user has it now. */
+const planTold = (film: Film): object => ({
+  title: film.plan!.title, ...(film.plan!.idea ? { idea: film.plan!.idea } : {}),
+  parts: partsNow(film).map(({ id, from, to, name, picture, why, at, take, changed, on }) => ({ id, from, to, ...(name ? { name } : {}), picture, ...(why ? { why } : {}), ...(at === undefined ? {} : { at }), ...(take === false ? { left_out: 'by the user' } : changed ? { changed_since: on ? 'The film was changed there since, by the user or by you without plan. The user takes this part all the same.' : 'The film was changed there since, by the user or by you without plan: it stays as it is, unless the user chooses this part. Look at both, and put what is still right into the plan.' } : {}) })),
+})
+
+/** What is otherwise in the plan than in the film, by ids. */
+const otherIn = ({ plan, segments }: Film): object => {
+  const were = new Set(segments.map(({ id }) => id))
+  return { new: plan!.put.filter(({ id }) => !were.has(id)).map(({ id }) => id), changed: plan!.put.filter(({ id }) => were.has(id)).map(({ id }) => id), taken_out: plan!.gone, scenes: Object.keys(plan!.scenes ?? {}) }
+}
+
+const revOf = (store: Pick<FilmStore, 'opening' | 'rev'>) => `${store.opening}.${store.rev}`
 
 interface AskedStep { do: string, id?: string, who?: string, row?: Row, make_room?: boolean, at?: number, fix?: BeatFix, segment?: Segment, set?: Record<string, unknown> }
 
@@ -1024,7 +1104,7 @@ const NO_CAPTIONS = 'None were made: there are no words, or none of them were he
 function stepsOf(steps: readonly AskedStep[], film: Film, canvas: Size | undefined, written: (step: AskedStep, now: Film) => AskedStep): Step[] {
   let now = film
   /** Every id there was: what is made here is named here, for it to be the same one when all are done as one. */
-  const used = new Set(film.segments.map(({ id }) => id))
+  const used = idsOf(film)
   const name = () => {
     const id = newId({ segments: [] }, used)
     used.add(id)

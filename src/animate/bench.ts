@@ -36,7 +36,7 @@ import { exportMouths } from './exportMouths.ts'
 import { lineAt, linesFile, writtenLines } from './lines.ts'
 import { loops, once } from './loop.ts'
 import { frameOf, likeThat, readyAction, seenAs, WHOLE } from './readyActions.ts'
-import { endOf, LONGEST, mediaOf, newFilm, readFilm, SHORTEST, withLook, wrongAction, newId } from './document.ts'
+import { endOf, idsOf, LONGEST, mediaOf, newFilm, readFilm, SHORTEST, withLook, wrongAction, newId } from './document.ts'
 import { FigureRun } from './figureRun.ts'
 import { FilmStore } from './filmStore.ts'
 import { draft } from './draft.ts'
@@ -60,6 +60,8 @@ import { onStage } from './compose.ts'
 import { draftShots, shotsAmong } from './shots.ts'
 import { linesOf, timedOf } from './speech.ts'
 import { fitLines } from './lineWork.ts'
+import { Looker } from './agentLook.ts'
+import { planned } from './plan.ts'
 import { Transport } from './sounds.ts'
 
 export const HAND: By = { source: 'hand' }
@@ -139,6 +141,8 @@ export interface BenchState {
   reading: Exporting | null
   /** The beats are clicked while it plays. */
   ticking: boolean
+  /** The film is looked at as it is, though there is a plan for it. */
+  plain: boolean
 }
 
 /** A name for a recording that `film` has none of, nor of the `more` after it. */
@@ -161,13 +165,15 @@ function beginningIn(film: Film, looked: number, at?: number): { start: number, 
 }
 
 export class Bench {
-  state: BenchState = { films: [], characters: [], store: null, her: null, others: new Map(), joining: false, who: undefined, loading: false, missing: [], playing: false, readying: false, hearing: false, going: null, exporting: null, reading: null, ticking: false }
+  state: BenchState = { films: [], characters: [], store: null, her: null, others: new Map(), joining: false, who: undefined, loading: false, missing: [], playing: false, plain: false, readying: false, hearing: false, going: null, exporting: null, reading: null, ticking: false }
   readonly sounds = new Map<string, AudioBuffer>()
   readonly pictures = new Map<string, ImageBitmap>()
   readonly videos = new Map<string, Video>()
   /** Those the page shows. */
   readonly scenes = new Scenes(this)
   readonly backdrops = new Backdrops(this.pictures, this.videos, (media, moving) => this.lose(this.film, media, moving), this.scenes)
+  /** Draws what is asked for beside the preview: an AI's looks, and the pictures of a plan. */
+  readonly looker = new Looker()
   readonly transport = new Transport()
   readonly hearing = new Hearing()
   /** Where the film is looked at, seconds. */
@@ -235,6 +241,11 @@ export class Bench {
 
   get film(): Film | null {
     return this.state.store?.film ?? null
+  }
+
+  /** The film as the user looks at it: with its plan, unless they look at how it is now. */
+  get seen(): Film | null {
+    return this.film && !this.state.plain ? planned(this.film) : this.film
   }
 
   /** Whom the user works on: what they put in, and what they change of a figure, is of that one. */
@@ -389,18 +400,21 @@ export class Bench {
     this.time = 0
     this.unwatch = store.subscribe(() => this.changed())
     this.lost.clear()
-    this.put({ store, missing: [], playing: false, who: undefined })
+    this.put({ store, missing: [], playing: false, who: undefined, plain: false })
     await Promise.all([this.loadFigure(), this.loadOthers(), this.loadMedia()])
   }
 
   /** Changes the film; see FilmStore.perform. By hand, it is changed for `who`, or whom the user works on, unless `said`: the steps say all of it. */
-  perform(steps: readonly Step[], label: string, { said, ...asked }: { key?: string, by?: By, read?: number, auto?: boolean, said?: true, who?: Who } = {}): string[] {
+  perform(steps: readonly Step[], label: string, { said, ...asked }: { key?: string, by?: By, read?: number, also?: readonly string[], auto?: boolean, said?: true, who?: Who } = {}): string[] {
     const { who, ...more } = { who: this.who, ...asked }
     if (!this.state.store) throw new Error('no film is open')
     refuseCut(more.by?.signal)
     const her = this.state.her?.run
     if (!said && !more.by) steps = this.forOne(steps, who)
-    return this.state.store.perform(her ? steps.map(step => (step.do === 'split' ? { ...step, her } : step)) : steps, { ...more, by: more.by ?? HAND, label, now: performance.now() })
+    const made = this.state.store.perform(her ? steps.map(step => (step.do === 'split' ? { ...step, her } : step)) : steps, { ...more, by: more.by ?? HAND, label, now: performance.now() })
+    // What the user changes is the film as it is: they see it.
+    if (!more.by && !this.state.plain && this.film?.plan && steps.some(step => step.do !== 'plan')) this.put({ plain: true })
+    return made
   }
 
   /** The film the next change with `key` is done to, as it is of whom the user works on: as it was before the drag or the key held began. */
@@ -411,6 +425,8 @@ export class Bench {
   private changed(): void {
     if (this.writing === null) this.writing = setTimeout(() => { this.write().catch(this.onError) }, WRITE_AFTER)
     this.time = Math.min(this.time, this.film!.seconds)
+    // The next plan is seen.
+    if (!this.film!.plan && this.state.plain) this.state = { ...this.state, plain: false }
     // Heard as it is now from where it is.
     if (this.state.playing) this.play(this.until).catch(this.onError)
     this.put({})
@@ -606,7 +622,7 @@ export class Bench {
     const { store } = this.state
     if (!store) return
     const { film } = store
-    await Promise.all([...new Set([...[film, ...others].flatMap(({ segments }) => segments.flatMap(mediaOf)), ...this.inScenes])].map(id => {
+    await Promise.all([...new Set([...[film, planned(film), ...others].flatMap(({ segments }) => segments.flatMap(mediaOf)), ...this.inScenes])].map(id => {
       const media = film.media[id]
       if (!media || this.sounds.has(id) || this.pictures.has(id) || this.videos.has(id) || this.state.missing.includes(id)) return
       const key = `${store.opening} ${id}`
@@ -920,7 +936,7 @@ export class Bench {
 
   /** `until`: it stops there, before the film's end. */
   async play(until: number | null = null): Promise<void> {
-    const { film } = this
+    const film = this.seen
     if (!film) return
     this.until = until !== null && until > this.time ? until : null
     if (this.time >= film.seconds - 0.02) this.time = 0
@@ -1143,7 +1159,7 @@ export class Bench {
     for (const { recording } of segments) if (recording !== undefined && !names.has(recording)) names.set(recording, newRecording(now, names.size))
     const brought = [...names].map(([of, id]) => ({ do: 'recording' as const, id, recording: read.film.recordings![of] }))
     // Named beforehand: what they cut in two gets a name as well, and is none of them.
-    const used = new Set(this.film.segments.map(({ id }) => id))
+    const used = idsOf(this.film)
     const { who } = this
     const adds = segments.map(segment => {
       const id = newId({ segments: [] }, used)

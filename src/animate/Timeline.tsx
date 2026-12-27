@@ -96,7 +96,7 @@ const laidLines = (film: Film): Line[] => (['front', 'backdrop'] as const).flatM
   }).reverse()
 })
 
-const clock = (time: number, fine: boolean) => {
+export const clock = (time: number, fine: boolean) => {
   const minutes = Math.floor(time / 60)
   const seconds = time - minutes * 60
   return `${minutes}:${fine ? seconds.toFixed(2).padStart(5, '0') : String(Math.floor(seconds + 0.001)).padStart(2, '0')}`
@@ -128,7 +128,7 @@ interface Net {
 
 const adds = ({ shiftKey, metaKey, ctrlKey }: { shiftKey: boolean, metaKey: boolean, ctrlKey: boolean }) => shiftKey || (mac ? metaKey : ctrlKey)
 
-export function Timeline({ bench, state, film, who, onWork, picked, onPick, onError, menuOf, empty, marking, onMark }: {
+export function Timeline({ bench, state, film, who, onWork, picked, onPick, onError, menuOf, empty, marking, onMark, locked, span }: {
   bench: Bench
   state: BenchState
   /** As it is of whom the user works on (`who`): the others are in it by when they are seen. */
@@ -146,6 +146,10 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
   /** Places are marked in the picture. */
   marking: boolean
   onMark: () => void
+  /** It is only looked at: a press goes to what is pressed. */
+  locked: boolean
+  /** The time that is spoken of. */
+  span: { from: number, to: number } | null
 }) {
   const remarks = useRemarks(ofFilm(film.id))
   const box = useRef<HTMLDivElement>(null)
@@ -271,6 +275,7 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
   const take = (event: Press<HTMLElement>, segment: Segment) => {
     if (event.button !== 0) return
     event.stopPropagation()
+    if (locked) return goSee(segment)
     const among = picked.has(segment.id)
     // Theirs is what is under it then; with others chosen too it is only one more of them.
     if (segment.row === 'show' && !adds(event) && !among) onWork(segment.who)
@@ -381,6 +386,7 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
     let drawn = false
     element.setPointerCapture(event.pointerId)
     const move = (event: PointerEvent) => {
+      if (locked) return
       if (!drawn && Math.hypot(event.clientX - x, event.clientY - y) < 4) return
       drawn = true
       net.to = within(event)
@@ -457,7 +463,7 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
   const width = GUTTER + film.seconds * scale + 24
 
   return (
-    <section className="timeline" aria-label={words.timeline}>
+    <section className={locked ? 'timeline locked' : 'timeline'} aria-label={words.timeline}>
       <Grip box={box} high={high} onHigh={setHigh} />
       <header>
         <div>
@@ -467,7 +473,7 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
           <span className="time"><span ref={readout}>0:00.00</span><i>/ {clock(film.seconds, film.action !== undefined && !film.action.lines)}</i></span>
         </div>
         <div>
-          <span className="dotted"><IconButton icon="remark" name={copy.remarks} tip={copy.remarksTip} command="remark" pressed={marking} onClick={onMark} /><RemarkDot all={remarks} /></span>
+          <span className="dotted"><IconButton icon="remark" name={copy.remarks} tip={copy.remarksTip} command="remark" pressed={marking} disabled={locked} onClick={onMark} /><RemarkDot all={remarks} /></span>
           <IconButton icon="less" name={words.zoomOut} disabled={zoom === null} onClick={() => zoomTo(scale / 1.6, view.width / 2)} />
           <IconButton icon="add" name={words.zoomIn} disabled={scale >= WIDEST} onClick={() => zoomTo(scale * 1.6, view.width / 2)} />
         </div>
@@ -478,6 +484,7 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
             <span className="corner" />
             {ticks.map(at => <span key={at} style={{ left: GUTTER + at * scale }}>{every < 1 ? clock(at, true) : clock(at, false)}</span>)}
           </div>
+          {span && <div className="span" aria-hidden style={{ left: GUTTER + span.from * scale, width: (span.to - span.from) * scale }} />}
           {beats.length > 0 && <BeatMarks beats={beats} opens={opens} scale={scale} from={from} to={to} />}
           {lines.map(line => {
             const inLine = film.segments.filter(line.holds)
@@ -503,12 +510,13 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
                     onLostPointerCapture={() => setDrag(null)}
                     onClick={event => {
                       if (event.detail !== 0) return
+                      if (locked) return goSee(segment)
                       if (segment.row === 'show' && !adds(event)) onWork(segment.who)
                       pickOf(event, segment)
                       if (!adds(event)) goSee(segment)
                     }}
                     onContextMenu={event => {
-                      if (!picked.has(segment.id)) onPick([segment.id])
+                      if (!locked && !picked.has(segment.id)) onPick([segment.id])
                       menuAt(event, menuOf({ segment }), event.currentTarget)
                     }}
                   >
