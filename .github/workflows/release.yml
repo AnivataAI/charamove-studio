@@ -43,8 +43,8 @@ jobs:
             target: x86_64-unknown-linux-gnu
     runs-on: ${{ matrix.os }}
     permissions:
-      # To upload into the tag's release. (Permissions take no expressions; pull requests from
-      # forks do not run workflows in this private repository.)
+      # To upload into the tag's release. (Permissions take no expressions; a pull request from a
+      # fork is given a token that only reads.)
       contents: write
     steps:
       - uses: actions/checkout@v4
