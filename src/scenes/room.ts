@@ -17,8 +17,8 @@ import { usesOf } from './uses.ts'
 
 export interface Placed { width: number, height: number, seed: number, duration: number, into: number, offset: number, sheet: Sheet, values: Readonly<Record<string, unknown>>, images: readonly (readonly [string, ImageBitmap])[] }
 export interface Box { x: number, y: number, width: number, height: number }
-/** What a scene works on, if it does. */
-export type Pictures = Partial<Record<Use, ImageBitmap>>
+/** What a scene works on, if it does; of `each` one for every figure, by their id. */
+export type Pictures = Partial<Record<Use | `each ${string}`, ImageBitmap>>
 export interface Moment { time: number, /** When the cut under it is, in its own time. */ cut?: number, across: number, down: number, view: Box & { zoom: number }, figures: readonly { id: string, name: string, x: number, y: number, width: number, height: number, face: Box | null, share: number, /** How far down they stand. */ foot?: number }[] }
 
 /** What went wrong in a scene, and in which line of it. */
@@ -176,7 +176,7 @@ export class Room {
 
   /** The picture of a moment, and how long (ms) it took. */
   async draw(moment: Moment, within: number, pictures?: Pictures): Promise<{ picture: ImageBitmap, took: number }> {
-    const { picture, took } = await this.ask({ draw: { ...moment, pictures } }, within, Object.values(pictures ?? {}))
+    const { picture, took } = await this.ask({ draw: { ...moment, pictures } }, within, Object.values(pictures ?? {}).filter(picture => picture !== undefined))
     if (!(picture instanceof ImageBitmap)) throw new RoomClosed('no picture')
     return { picture, took: number(took) ?? 0 }
   }

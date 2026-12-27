@@ -64,7 +64,7 @@ export function stretchesOf(film: Film): Stretch[] {
     const over = own.filter(segment => joins(film, segment))
     const there = over.length === 0 ? own : all.filter(segment => own.includes(segment) || over.some(({ start, duration }) => touching(segment, start, start + duration)))
     const hashOf = (id: unknown) => (typeof id === 'string' && Object.hasOwn(film.media, id) ? film.media[id].hash : id)
-    const what = there.map(({ row, values, opacity, blend, mask, media, scene }) => [row, values && Object.entries(values).map(([name, value]) => [name, hashOf(value)]), opacity, blend, hashOf(mask), hashOf(media), film.scenes?.[scene!] && codeOf(film.scenes[scene!])])
+    const what = there.map(({ row, values, opacity, blend, mask, only, media, scene }) => [row, values && Object.entries(values).map(([name, value]) => [name, hashOf(value)]), opacity, blend, hashOf(mask), only, hashOf(media), film.scenes?.[scene!] && codeOf(film.scenes[scene!])])
     const when = there.map(({ start, duration, into, fadeIn, fadeOut, layer }) => [start, duration, into, fadeIn, fadeOut, layer])
     const steady = there.every(({ kind, fadeIn, fadeOut }) => kind === 'picture' && !fadeIn && !fadeOut)
     const parts = steady ? 1 : Math.max(1, Math.round((to - from) / LONG))

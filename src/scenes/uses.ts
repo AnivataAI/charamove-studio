@@ -3,9 +3,10 @@
 
 /**
  * `picture`: all that is under it. `before` and `after`: the film as it is seen on either side of the cut under it.
- * `behind`: what stands behind everyone alone; `people`: everyone alone, on nothing.
+ * `behind`: what stands behind everyone alone; `people`: everyone alone, on nothing; `each`: that of each by themself,
+ * on what is told of them.
  */
-export const USES = ['picture', 'before', 'after', 'behind', 'people'] as const
+export const USES = ['picture', 'before', 'after', 'behind', 'people', 'each'] as const
 export type Use = (typeof USES)[number]
 
 const LINE = /^[ \t]*export\s+const\s+uses\s*=\s*(\[[^\]]*\]|'[^']*'|"[^"]*")/m
@@ -28,5 +29,7 @@ export function usesOf(code: string): readonly Use[] {
 const gives = (code: string, name: string) => new RegExp(`(?:^|[;}])[ \\t]*export\\s+(?:(?:async\\s+)?function\\s*\\*?\\s*|(?:const|let|var)\\s+(?:[^;]*,\\s*)?)${name}\\b`, 'm').test(code) || new RegExp(`\\bexport\\s*\\{[^}]*\\b${name}\\b`).test(code)
 /** Whether a scene draws nothing: it moves the camera, or lights the figures. */
 export const drawsNothing = (code: string): boolean => !gives(code, 'draw') && (gives(code, 'camera') || gives(code, 'light'))
+/** Whether a scene lights the figures. */
+export const givesLight = (code: string): boolean => gives(code, 'light')
 /** Whether a scene takes the camera somewhere, and draws nothing. */
 export const onlySteers = (code: string): boolean => gives(code, 'camera') && !gives(code, 'draw')

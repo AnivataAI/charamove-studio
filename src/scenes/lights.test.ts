@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { resolveFigureLight } from '@myriad-you/figure-player'
 import type { Film, Segment } from '../animate/document.ts'
+import { filmOf } from '../animate/cast.ts'
 import { between, LIT, lightAt, lightingOf, lights, litApart, litOf, mostOf } from './lights.ts'
 
 const film = (segments: Partial<Segment>[]) => ({ scenes: { a: { name: 'a', code: 'a' }, b: { name: 'b', code: 'b' }, none: { name: 'n', code: 'n' } }, segments: segments.map((each, index) => ({ id: `s${index}`, kind: 'code', row: 'backdrop', scene: 'a', start: 0, duration: 10, ...each })) }) as unknown as Film
@@ -112,4 +113,17 @@ test('from one light to another by shares, and what is not there has no colour',
   near([half.keyStrength, ...half.keyColor, half.rimStrength, ...half.rimColor], [0.75 * Math.SQRT1_2, 2 / 3, 0, 1 / 3, 0.5, 0, 1, 0])
   assert.ok(Math.abs(half.towardX + Math.SQRT1_2) < 1e-6 && Math.abs(half.towardY + Math.SQRT1_2) < 1e-6)
   near(Object.values(between(a, b, 0)).flat(), Object.values(b).flat())
+})
+
+test('a light for one figure alone is on that one', () => {
+  const figure = { key: 'k', package: 'p', name: 'n' }
+  const both = { ...film([{}, { row: 'front', scene: 'b', only: 'c2' }]), figure, others: [{ id: 'c2', figure, stand: { x: 0.5, y: 1, size: 1 }, seed: 1 }] } as unknown as Film
+  lights.put(both.segments[0], both.scenes!.a, red)
+  lights.put(both.segments[1], both.scenes!.b, blue)
+  const [first, second] = [filmOf(both, undefined), filmOf(both, 'c2')]
+  assert.deepEqual([lightAt(first, 5)!.angle, lightAt(second, 5)!.angle, lightingOf(first).size, lightingOf(second).size], [0, 180, 1, 2])
+  // What goes over a cut is for everyone.
+  const over = { ...both, scenes: { ...both.scenes, b: { name: 'b', code: "export const uses = ['before', 'after']" } } } as Film
+  lights.put(over.segments[1], over.scenes!.b, blue)
+  assert.equal(lightAt(filmOf(over, undefined), 5)!.angle, 180)
 })

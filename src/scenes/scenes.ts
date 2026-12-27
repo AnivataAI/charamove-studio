@@ -16,7 +16,7 @@ import { comingOf, shotsOf, shotViewAt, viewAt } from '../animate/camera.ts'
 import { around, type View } from '../animate/lens.ts'
 import { givenTo, isSeen } from '../animate/compose.ts'
 import { endOf } from '../animate/document.ts'
-import { alsoAt, cutOf, frontAt, onSide, seenAt, sidesFor, worksOn, type Of } from '../animate/sides.ts'
+import { alsoAt, cutOf, frontAt, onlyOf, onSide, seenAt, sidesFor, worksOn, type Of } from '../animate/sides.ts'
 import { cardFor } from './card.ts'
 import { codeOf, hashOf } from './code.ts'
 import { figuresAt } from './figures.ts'
@@ -358,7 +358,8 @@ class Running {
     const { x, y, width, height } = around(seen)
     const whole = { x: 0, y: 0, width: film.frame.width, height: film.frame.height }
     const before = segment.row !== 'backdrop'
-    return { time: Math.max(0, time - zeroOf(segment)), ...(worksOn(film, segment).length > 0 ? { cut: cutOf(film, segment) - zeroOf(segment) } : {}), across, down, view: before ? { ...whole, zoom: 1 } : { x, y, width, height, zoom: film.frame.width / seen.width }, figures: run ? figuresAt(film, run, time, view, before) : [] }
+    const only = onlyOf(film, segment)
+    return { time: Math.max(0, time - zeroOf(segment)), ...(worksOn(film, segment).length > 0 ? { cut: cutOf(film, segment) - zeroOf(segment) } : {}), across, down, view: before ? { ...whole, zoom: 1 } : { x, y, width, height, zoom: film.frame.width / seen.width }, figures: run ? figuresAt(film, run, time, view, before).filter(({ id }) => only === undefined || id === only) : [] }
   }
 
   private fail(error: unknown, wanted: Wanted, key: string): void {

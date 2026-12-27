@@ -14,8 +14,8 @@ import { beatsIn } from './pulse.ts'
 import { wrongRecording } from './recording.ts'
 
 export const FORMAT = 'myriad-animation'
-/** The newest there is. A film is of the first until there is something in it that the first does not know: captions, then shots, then videos, then lines of dialogue, then lettering, then a LivLiv character, then a curve of one's own, then a laugh, then a Catchlight character, then what was recorded of a face, then more than one figure, or when each is seen, then a scene drawn by code, then one that works on the picture, then a shot that leans, is held by hand or has depth. */
-export const VERSION = 17
+/** The newest there is. A film is of the first until there is something in it that the first does not know: captions, then shots, then videos, then lines of dialogue, then lettering, then a LivLiv character, then a curve of one's own, then a laugh, then a Catchlight character, then what was recorded of a face, then more than one figure, or when each is seen, then a scene drawn by code, then one that works on the picture, then a shot that leans, is held by hand or has depth, then a scene that is for one figure alone. */
+export const VERSION = 18
 const OLDEST = 1
 const KNOWN_SINCE: Partial<Record<Row, number>> = { caption: 2, camera: 3 }
 /** The version that knows of lines of dialogue. */
@@ -48,9 +48,11 @@ const LAID_SINCE = 16
 export const PLAN_SINCE = 16
 /** And that of what a shot does besides being near something (lens.ts). */
 const LENS_SINCE = 17
-export const sceneSince = ({ code }: Scene): number => (usesOf(code).length > 0 ? EFFECTS_SINCE : CODE_SINCE)
+/** And that of a scene for one figure alone, or that is given each of them. */
+const ONLY_SINCE = 18
+export const sceneSince = ({ code }: Scene): number => (usesOf(code).includes('each') ? ONLY_SINCE : usesOf(code).length > 0 ? EFFECTS_SINCE : CODE_SINCE)
 /** The version that knows what is on `row`. */
-export const versionFor = ({ row, kind, amount, curve, who, stand, enter, leave, layer, opacity, blend, mask, move, cut, lights, ...more }: { row: Row, cut?: string, lights?: number, move?: Move, roll?: number, turn?: number, depth?: number, hand?: number, beat?: number, kind?: string, amount?: number, curve?: Curve, who?: string, stand?: Film['stand'], enter?: Way, leave?: Way, layer?: number, opacity?: number, blend?: Blend, mask?: string }): number => (isLens({ move, ...more }) || cut || lights || (row === 'her' && kind === 'open') ? LENS_SINCE : layer !== undefined || opacity !== undefined || blend || mask ? LAID_SINCE : kind === 'code' || row === 'front' ? CODE_SINCE : rises(kind) && amount! > 1 ? RISE_SINCE : enter || leave ? WAYS_SINCE : stand ? VISITS_SINCE : row === 'show' || who !== undefined ? CAST_SINCE : kind === 'recorded' ? RECORDED_SINCE : row === 'her' && kind === 'laugh' ? LAUGH_SINCE : curve ? CURVE_SINCE : kind === 'video' ? 4 : KNOWN_SINCE[row] ?? OLDEST)
+export const versionFor = ({ row, kind, amount, curve, who, stand, enter, leave, layer, opacity, blend, mask, only, move, cut, lights, ...more }: { row: Row, only?: string, cut?: string, lights?: number, move?: Move, roll?: number, turn?: number, depth?: number, hand?: number, beat?: number, kind?: string, amount?: number, curve?: Curve, who?: string, stand?: Film['stand'], enter?: Way, leave?: Way, layer?: number, opacity?: number, blend?: Blend, mask?: string }): number => (only ? ONLY_SINCE : isLens({ move, ...more }) || cut || lights || (row === 'her' && kind === 'open') ? LENS_SINCE : layer !== undefined || opacity !== undefined || blend || mask ? LAID_SINCE : kind === 'code' || row === 'front' ? CODE_SINCE : rises(kind) && amount! > 1 ? RISE_SINCE : enter || leave ? WAYS_SINCE : stand ? VISITS_SINCE : row === 'show' || who !== undefined ? CAST_SINCE : kind === 'recorded' ? RECORDED_SINCE : row === 'her' && kind === 'laugh' ? LAUGH_SINCE : curve ? CURVE_SINCE : kind === 'video' ? 4 : KNOWN_SINCE[row] ?? OLDEST)
 
 /** The rows of the timeline, top to bottom; `show` is when a figure is seen, `front` what is before them all, under the words. */
 export const ROWS = ['camera', 'show', 'her', 'mouth', 'caption', 'front', 'backdrop', 'sound'] as const
@@ -160,6 +162,8 @@ export interface Segment {
   blend?: Blend
   /** Where it is seen: by the figures (MASKS), or where one of the film's pictures, called by its id, is light. */
   mask?: string
+  /** On the row front: the id of the one figure it is for (`idOf`); it is for everyone, when it is not said. */
+  only?: string
   /** What was recorded, one of the film's; `into` is how far into it this begins. */
   recording?: string
   /** Of what was recorded: whose mouth it is where something is said. `own`: the one recorded; else the voice shapes it. */
@@ -589,6 +593,8 @@ export function wrongWith(segment: Segment, film: Pick<Film, 'media' | 'recordin
   if (segment.lights !== undefined && !(isByPicture(segment) && within(segment.lights, 0, 1))) return 'lights is for a picture or a video on the row backdrop: 0 to 1'
   if (segment.opacity !== undefined && !within(segment.opacity, 0, 1)) return 'opacity must be 0 to 1'
   if (segment.blend !== undefined && !BLENDS.includes(segment.blend)) return `blend must be one of ${BLENDS.join(', ')}, or normal`
+  if (segment.only !== undefined && segment.row !== 'front') return 'only is for the row front only'
+  if (segment.only !== undefined && segment.only !== FIRST && !film.others?.some(({ id }) => id === segment.only)) return `only must be one of the film’s figures: ${[FIRST, ...(film.others ?? []).map(({ id }) => id)].join(', ')}, or all`
   if (isByFigures(segment.mask) && segment.row !== 'front') return `mask ${segment.mask} is for the row front: what stands behind the figures is hidden by them as it is`
   if (segment.mask !== undefined && !isByFigures(segment.mask) && !(typeof segment.mask === 'string' && Object.hasOwn(film.media, segment.mask) && film.media[segment.mask].kind === 'picture')) {
     const pictures = Object.keys(film.media).filter(id => film.media[id].kind === 'picture')

@@ -239,7 +239,9 @@ const VERTEX = `#version 300 es
 uniform vec2 _size; out vec2 uv; out vec2 at;
 void main(){ vec2 p=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.); uv=vec2(p.x*.5+.5,.5-p.y*.5); at=uv*_size; gl_Position=vec4(p,0,1); }`
 /** What of the film's picture a scene can work on (uses.ts). */
-const USES = ['picture', 'before', 'after', 'behind', 'people']
+const USES = ['picture', 'before', 'after', 'behind', 'people', 'each']
+/** Those that are on f, and in every shader; `each` is on what is told of the figures. */
+const ON_F = USES.filter(use => use !== 'each')
 /** What `f.shade` puts before a shader, on one line: its own lines keep their numbers. */
 const BEFORE = '#version 300 es\nprecision highp float;precision highp int;precision highp sampler2D;in vec2 uv;in vec2 at;uniform vec2 size;uniform float time,progress,duration,beat,pulse,bar,loud,low,mid,high,voice;'
 
@@ -262,7 +264,7 @@ class Scene {
     this.drew = {}
     this.uses = module.uses === undefined ? [] : [module.uses].flat()
     if (this.uses.some(use => !USES.includes(use))) throw new Wrong(`uses must be some of ${USES.join(', ')}`)
-    this.before = BEFORE + this.uses.map(use => `uniform sampler2D ${use};`).join('')
+    this.before = BEFORE + this.uses.filter(use => ON_F.includes(use)).map(use => `uniform sampler2D ${use};`).join('')
   }
 
   /** What a scene is given; the same object all along, its moment another. */
@@ -272,7 +274,7 @@ class Scene {
     const moment = name => ({ enumerable: true, get: () => scene.now()[name] })
     return Object.defineProperties({
       width, height, scale: 1, time: 0, at: 0, dt: 1 / STEPS, duration: this.duration, progress: 0, seed: this.seed,
-      params: {}, figures: [], figure: null, cut: 0, ...Object.fromEntries(USES.map(use => [use, null])), view: { x: 0, y: 0, width, height, zoom: 1 },
+      params: {}, figures: [], figure: null, cut: 0, ...Object.fromEntries(ON_F.map(use => [use, null])), view: { x: 0, y: 0, width, height, zoom: 1 },
       beats: this.sheet.beats, bars: this.sheet.bars, lines: this.sheet.lines, fonts: { sans: SANS, serif: SERIF },
       random: (...keys) => hashed(scene.seed, ...keys),
       noise: noised,
@@ -456,10 +458,11 @@ class Scene {
   }
 
   program(gl, source) {
+    const takes = name => this.uses.includes(name) && ON_F.includes(name)
     if (typeof source !== 'string') throw new Error('f.shade takes a fragment shader’s text')
     if (/^\s*#version/.test(source)) throw new Error('f.shade puts #version, precision, uv, at and the usual uniforms in by itself: leave out #version')
     // The usual ones may be written out all the same.
-    const text = source.replace(/^[ \t]*precision\s+\w+\s+\w+\s*;/gm, '').replace(/^[ \t]*(?:in|varying)\s+vec2\s+(?:uv|at)\s*;/gm, '').replace(/^[ \t]*uniform\s+(?:float|vec2)\s+(\w+)\s*;/gm, (whole, name) => (USUAL.has(name) ? '' : whole)).replace(/^[ \t]*uniform\s+sampler2D\s+(\w+)\s*;/gm, (whole, name) => (this.uses.includes(name) ? '' : whole))
+    const text = source.replace(/^[ \t]*precision\s+\w+\s+\w+\s*;/gm, '').replace(/^[ \t]*(?:in|varying)\s+vec2\s+(?:uv|at)\s*;/gm, '').replace(/^[ \t]*uniform\s+(?:float|vec2)\s+(\w+)\s*;/gm, (whole, name) => (USUAL.has(name) ? '' : whole)).replace(/^[ \t]*uniform\s+sampler2D\s+(\w+)\s*;/gm, (whole, name) => (takes(name) ? '' : whole))
     const out = /\bout\s+vec4\s+(\w+)\s*;/.exec(text)?.[1]
     if (!/\bvoid\s+main\s*\(/.test(text)) throw new Error('the shader needs void main() { … }, which sets colour, a vec4')
     // Colour and how much of it there is are given apart, as they are thought of.
@@ -627,9 +630,11 @@ class Scene {
     if (!this.set) await this.begin()
     if (this.module.step) await this.stepTo(time, going)
     this.moment(time, 3)
+    if (this.uses.includes('each')) figures = figures.map(figure => ({ ...figure, picture: pictures?.[`each ${figure.id}`] ?? pictures?.each ?? null }))
     Object.assign(this.f, { view, figures, figure: figures[0] ?? null, cut })
     // A side of the cut that is not given is as the picture is.
     for (const use of this.uses) {
+      if (!ON_F.includes(use)) continue
       const given = this.f[use] = pictures?.[use] ?? pictures?.picture ?? null
       if (given && use !== 'people') this.solid.add(given)
     }

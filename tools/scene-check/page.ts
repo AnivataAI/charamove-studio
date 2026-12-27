@@ -3,7 +3,7 @@
 
 import type { Film, Segment } from '../../src/animate/document.ts'
 import { Backdrops } from '../../src/animate/backdrops.ts'
-import { compose, type Shown } from '../../src/animate/compose.ts'
+import { compose, givenTo, type Shown } from '../../src/animate/compose.ts'
 import { newFilm } from '../../src/animate/document.ts'
 import { mostOf } from '../../src/scenes/lights.ts'
 import { readyScene, READY_SCENES } from '../../src/scenes/ready.ts'
@@ -295,6 +295,67 @@ const parts: Record<string, () => Promise<void>> = {
       page.getImageData(0, 0, 1, 1)
       await tell({ speed: `a layer ${name}, 1920 × 1080`, frames: Math.round(100 / (performance.now() - began) * 1000) })
     }
+  },
+  /** One that is for one figure alone: what it is given, and that those nearer stand before it. */
+  async only() {
+    // Two who overlap in the middle: red at the back, half see-through blue before them.
+    const one = (colour: string) => {
+      const canvas = Object.assign(document.createElement('canvas'), { width: 100, height: 100 })
+      const context = canvas.getContext('2d')!
+      context.fillStyle = colour
+      context.fillRect(0, 0, 100, 100)
+      return { canvas, size: { width: 100, height: 100 }, face: null, leans: {} } as unknown as Shown
+    }
+    const ground = await createImageBitmap(page('#204060', '#204060', 64, 36))
+    const over = await createImageBitmap(page('#ffffff', '#ffffff', 64, 36))
+    const run = { ...one('rgb(200 0 0)'), cast: new Map([['c2', one('rgb(0 0 200 / 0.5)')]]) } as Shown
+    const base = newFilm('f', '')
+    const figure = { key: 'k', package: 'p', name: 'n' }
+    const film = (code: string, more: Partial<Segment>) => ({ ...base, seconds: 10, figure, others: [{ id: 'c2', figure, stand: { x: 0.6, y: 1, size: 0.75 }, seed: 1 }], frame: { ...base.frame, width: 1920, height: 1080 }, stand: { x: 0.4, y: 1, size: 0.75 }, media: {}, scenes: { x1: { name: 'x', code } }, segments: [{ id: 'a', row: 'backdrop', kind: 'picture', media: 'under', start: 0, duration: 10 }, { id: 'b', row: 'front', kind: 'code', scene: 'x1', start: 0, duration: 10, ...more }] }) as unknown as Film
+    const still = { width: 64, height: 36, draw: (context: OffscreenCanvasRenderingContext2D, x: number, y: number, width: number, height: number) => context.drawImage(over, x, y, width, height) }
+    const right = new OffscreenCanvas(100, 100)
+    const lit = right.getContext('2d')!
+    lit.fillStyle = '#ffffff'
+    lit.fillRect(40, 0, 60, 100)
+    const backdrops = new Backdrops(new Map([['under', ground], ['right', await createImageBitmap(right)]]), new Map(), () => {}, { still: () => still, says: () => false } as never)
+    const read = (context: OffscreenCanvasRenderingContext2D | null) => (x: number) => [...context!.getImageData(Math.round(x * 640), 300, 1, 1).data]
+    const near = (one: number[], other: number[]) => one.length === other.length && one.every((value, at) => Math.abs(value - other[at]) <= 2)
+    // Beside them, on the first alone, where both are, and on the second alone.
+    const at = [0.05, 0.25, 0.5, 0.75]
+    const [none, blue, red, both, white] = [[32, 64, 96], [16, 32, 148], [200, 0, 0], [100, 0, 100], [255, 255, 255]]
+    // What is there keeps so much of its place as the one before it is seen: half.
+    const half = (one: number[], other: number[]) => one.map((value, index) => (value + other[index]) / 2)
+    for (const [name, code, more, want] of [
+      ['everyone', 'draw', {}, [white, white, white, white]],
+      ['the one at the back, that only draws', 'draw', { only: 'c1' }, [white, white, half(white, both), half(white, blue)]],
+      ['the one before', 'draw', { only: 'c2' }, [white, white, white, white]],
+      ['the one at the back, a look', "export const uses = ['picture']", { only: 'c1' }, [none, white, half(white, both), blue]],
+      ['the one before, a look', "export const uses = ['picture']", { only: 'c2' }, [none, red, half(white, both), half(white, blue)]],
+      ['the one at the back, a look masked by a picture', "export const uses = ['picture']", { only: 'c1', mask: 'right' }, [none, red, half(white, both), blue]],
+      ['everywhere but on the one at the back', 'draw', { only: 'c1', mask: 'around' }, [white, red, half(half(white, both), both), half(white, blue)]],
+      ['over a cut', "export const uses = ['before', 'after']", { only: 'c1' }, [white, white, white, white]],
+    ] as [string, string, Partial<Segment>, number[][]][]) {
+      const context = new OffscreenCanvas(640, 360).getContext('2d', { willReadFrequently: true })!
+      compose(context, film(code, more), 5, run, backdrops)
+      const seen = at.map(x => read(context)(x).slice(0, 3))
+      await check(`one for ${name}`, seen.every((value, index) => near(value, want[index])), { seen, want })
+    }
+    const given = (only?: string) => {
+      const code = "export const uses = ['behind', 'people', 'each']"
+      const segment = film(code, { only }).segments[1]
+      const all = givenTo(segment, film(code, { only }), 5, run, backdrops, clear => new OffscreenCanvas(640, 360).getContext('2d', { alpha: clear })!)
+      return Object.fromEntries(Object.entries(all).map(([name, picture]) => {
+        const context = new OffscreenCanvas(640, 360).getContext('2d', { willReadFrequently: true })!
+        context.drawImage(picture!, 0, 0)
+        picture!.close()
+        return [name, at.map(x => read(context)(x))]
+      }))
+    }
+    const clear = [0, 0, 0, 0]
+    const everyone = given()
+    await check('each is given alone, as far as those nearer leave them free', Object.keys(everyone).join() === 'picture,behind,people,each c1,each c2' && [clear, [200, 0, 0, 255], [200, 0, 0, 128], clear].every((value, index) => near(everyone['each c1'][index], value)) && [clear, clear, [0, 0, 200, 128], [0, 0, 200, 128]].every((value, index) => near(everyone['each c2'][index], value)), everyone)
+    const [first, second] = [given('c1'), given('c2')]
+    await check('one for one figure is given that one, and what is behind them', near(first.people[1], [200, 0, 0, 255]) && near(first.people[3], clear) && near(first.behind[1], [...none, 255]) && near(second.behind[1], [...red, 255]) && near(second.behind[3], [...none, 255]) && second['each c1'] === undefined, { first, second })
   },
   async reach() {
     const frame = new Room()
