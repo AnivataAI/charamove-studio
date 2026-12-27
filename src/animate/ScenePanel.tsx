@@ -147,7 +147,7 @@ function NumberParam({ param, name, value, onChange }: { param: SceneParam & { k
   const { min, max, step } = param
   const shown = String(Math.round(value * 1000) / 1000)
   return (
-    <div className="slider">
+    <div className="slider named">
       <span title={name}>{name}</span>
       <Track name={name} value={value} min={min} max={max} step={step} onChange={onChange} />
       <input type="number" className="number" aria-label={copy.numberOf(name)} value={typed ?? shown} min={min} max={max} step={step} onBlur={() => setTyped(null)} onChange={event => {
@@ -264,7 +264,7 @@ export function SceneSettings({ bench, film, segment, act, onError }: { bench: B
     }
     const now = given !== null && isKeyed(given) ? param.value : given
     if (param.kind === 'toggle') return <Field key={key} name={name} inline><Segments name={name} value={now === true ? 'on' : 'off'} choices={(['off', 'on'] as const).map(value => ({ value, name: words.sceneToggle[value] }))} onPick={value => set(key, value === 'on')} /></Field>
-    if (param.kind === 'choice') return <Field key={key} name={name} inline><Select name={name} value={String(now)} onChange={value => set(key, value)}>{param.choices.map(choice => <option key={choice} value={choice}>{choice}</option>)}</Select></Field>
+    if (param.kind === 'choice') return <Field key={key} name={name} inline><Select name={name} value={String(now)} onChange={value => set(key, value)}>{param.choices.map((choice, at) => <option key={choice} value={choice}>{paramName({ name: param.names?.[at] ?? choice, key: choice }, language)}</option>)}</Select></Field>
     if (param.kind === 'image') {
       const add = async () => {
         const path = await open({ title: name, filters: [{ name, extensions: ['png', 'jpg', 'jpeg', 'webp'] }] })

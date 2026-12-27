@@ -103,8 +103,9 @@ test('what counts a shader’s loops leaves its lines where they were, and comes
 test('what a scene says can be set is taken only as far as it is sound', () => {
   const params = paramsIn([
     { key: 'speed', name: { zh: '速度', en: 'Speed', fr: 'x' }, kind: 'number', value: 1, min: 0, max: 4, step: 0.1 }, { key: 'bad key', kind: 'text', value: 'x' }, { key: 'n', kind: 'number', value: 1, min: 3, max: 2, step: 1 },
-    { key: '__proto__', kind: 'toggle', value: true }, { key: 'c', kind: 'colour', value: 'url(x)' }, null, { key: 'w', kind: 'choice', value: 'a', choices: ['a', 'b'] }, { key: 'p', kind: 'image', value: null },
+    { key: '__proto__', kind: 'toggle', value: true }, { key: 'c', kind: 'colour', value: 'url(x)' }, null, { key: 'w', kind: 'choice', value: 'a', choices: ['a', 'b'], names: [{ zh: '甲', en: 'A' }] }, { key: 'p', kind: 'image', value: null },
   ])
+  assert.deepEqual((params[3] as { names?: unknown }).names, [{ zh: '甲', en: 'A' }, 'b'])
   assert.deepEqual(params.map(({ key }) => key), ['speed', '__proto__', 'c', 'w', 'p'])
   assert.deepEqual([paramName(params[0], 'zh'), paramName(params[0], 'ja'), params[2].value], ['速度', 'Speed', '#ffffff'])
   const [speed, , colour, way, picture] = params
