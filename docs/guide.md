@@ -116,11 +116,12 @@ Add these under **Source**. Files are copied into the app, and the originals are
 
 ### First draft
 
-**Generate draft** lays out head, body, expressions, gaze, hands, mouth, camera and captions from the voice and its text. It is made by itself when you first add a voice; **Regenerate** makes another.
+**Generate draft** lays out head, body, expressions, gaze, hands, mouth, camera, captions and backdrops from the voice and its text. It is made by itself when you first add a voice; **Regenerate** makes another.
 
 - Japanese is read with a dictionary, Chinese by pinyin, and English with a pronouncing dictionary. Wrong readings can be corrected beside the text.
 - Without text, the mouth follows the sound alone and may miss sounds made with closed lips (m, b, p).
 - For loud singing, **Mouth size** under **Picture** opens the mouth up to one and a half times as far, throughout the film. **Mouth offset** moves it all earlier or later.
+- With music, the draft follows the parts of the song: verse, quiet part and chorus each have their own backdrop in the characters' colours, a chorus opens with a wide shot, and shots change faster in it. **Regenerate** gives other backdrops. A film that has a backdrop of yours, or whose backdrops you removed, gets none.
 - With music, movement follows the beat: smaller in quiet passages, larger in loud ones. If the beat was detected wrongly, correct its position, speed or bar length. Music alone gives a draft with the mouth still.
 - No AI model is used. Anything you changed by hand is kept when you generate again.
 

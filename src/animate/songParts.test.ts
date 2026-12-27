@@ -65,7 +65,7 @@ test('each part has a backdrop, the same when it comes again, and none where the
   assert.deepEqual(behind.map(({ start, duration }) => [start, start + duration]), parts.map(({ start, end }) => [start, end]))
   assert.deepEqual([behind[0].scene === behind[3].scene, behind[2].scene === behind[4].scene, new Set(behind.map(({ scene }) => scene)).size], [true, true, 3])
   assert.ok(behind.every(({ source }) => source === 'auto') && mayStand(made))
-  // Again it is made of others, in place of these, and what there is of scenes is used again.
+  // Again it is of others, in place of these; back to the first, what there is of scenes is used again.
   const again = done(made, await behindParts(made, parts, [340, 250], 1, id => id), 'hand')
   assert.equal(again.segments.filter(({ row }) => row === 'backdrop').length, 5)
   const back = done(again, await behindParts(again, parts, [340, 250], 0, id => id), 'hand')

@@ -77,22 +77,27 @@ export function twoHues(figures: readonly (readonly Hue[])[]): [number, number] 
 /** A dark ground is a night, not mud: of a warm hue it is this one. */
 const night = (hue: number) => { const at = (hue + 360) % 360; return at > 190 && at < 330 ? at : 280 }
 
-type Look = readonly [ReadyScene, (a: number, b: number) => SceneValues]
-/** What there is for the quiet, the usual and the loud parts: dark, coloured, and bright or full. Each made again is another. */
-const LOOKS: readonly (readonly Look[])[] = [
-  [
-    ['stars', (_, b) => ({ sky: colour(night(b), 0.2, 0.06), glow: colour(night(b), 0.42, 0.1) })],
-    ['rain', (a, b) => ({ night: colour(night(b), 0.24, 0.05), light: colour(a, 0.78, 0.12), other: colour(b, 0.68, 0.11) })],
-  ],
-  [
-    ['flow', (a, b) => ({ deep: colour(b, 0.46, 0.09), warm: colour(a, 0.76, 0.1), cool: colour(b, 0.66, 0.11), speed: 0.6 })],
-    ['flow', (a, b) => ({ deep: colour(b, 0.8, 0.07), warm: colour(a, 0.9, 0.06), cool: colour(b, 0.86, 0.06), speed: 0.6 })],
-  ],
-  [
-    ['rays', (a, b) => ({ ground: colour(b, 0.78, 0.1), ray: colour(b, 0.84, 0.085), dot: colour(a, 0.93, 0.06) })],
-    ['petals', (a, b) => ({ sky: colour(b, 0.86, 0.06), ground: colour(a, 0.95, 0.03), petal: colour(a, 0.8, 0.11), count: 140, wind: 2 })],
-    ['spectrum', (a, b) => ({ ground: colour(b, 0.93, 0.035), bar: colour(a, 0.76, 0.12), second: colour(b, 0.55, 0.11) })],
-  ],
+/** The cooler of two and the other: a cool ground leaves faces and most hair apart from it. */
+const cooler = (a: number, b: number) => (apart(a, 270) <= apart(b, 270) ? [a, b] : [b, a]) as readonly [number, number]
+
+/** From the warmer hue and the cooler. */
+type Look = readonly [ReadyScene, (warm: number, cool: number) => SceneValues]
+/** What there is. A plain ground is neither as light as light hair nor as dark as dark. */
+const LOOKS = {
+  stars: ['stars', (_, b) => ({ sky: colour(night(b), 0.2, 0.06), glow: colour(night(b), 0.42, 0.1) })],
+  rain: ['rain', (a, b) => ({ night: colour(night(b), 0.24, 0.05), light: colour(a, 0.78, 0.12), other: colour(b, 0.68, 0.11) })],
+  deep: ['flow', (a, b) => ({ deep: colour(b, 0.46, 0.09), warm: colour(a, 0.76, 0.1), cool: colour(b, 0.66, 0.11), speed: 0.6 })],
+  pale: ['flow', (a, b) => ({ deep: colour(b, 0.8, 0.07), warm: colour(a, 0.9, 0.06), cool: colour(b, 0.86, 0.06), speed: 0.6 })],
+  rays: ['rays', (a, b) => ({ ground: colour(b, 0.61, 0.13), ray: colour(b, 0.67, 0.125), dot: colour(a, 0.88, 0.08) })],
+  petals: ['petals', (a, b) => ({ sky: colour(b, 0.86, 0.06), ground: colour(a, 0.95, 0.03), petal: colour(a, 0.8, 0.11), count: 140, wind: 2 })],
+  spectrum: ['spectrum', (a, b) => ({ ground: colour(b, 0.93, 0.035), bar: colour(a, 0.76, 0.12), second: colour(b, 0.55, 0.11) })],
+} satisfies Record<string, Look>
+/** For the quiet, the usual and the loud parts: a draft made again has the next. In each a loud part is unlike a usual one at a glance: light after dark, or of another kind. */
+const SETS: readonly (readonly [Look, Look, Look])[] = [
+  [LOOKS.stars, LOOKS.deep, LOOKS.rays],
+  [LOOKS.rain, LOOKS.deep, LOOKS.petals],
+  [LOOKS.stars, LOOKS.pale, LOOKS.rays],
+  [LOOKS.rain, LOOKS.deep, LOOKS.spectrum],
 ]
 
 /** Whether a draft of `film` may have a backdrop: there is none but those made so before, and where all were taken out there is none again. */
@@ -106,18 +111,18 @@ export function mayStand(film: Film): boolean {
 export async function behindParts(film: Film, parts: readonly SongPart[], hues: readonly [number, number], take: number, named: (id: ReadyScene) => string): Promise<Step[]> {
   const steps: Step[] = []
   const segments: Asked[] = []
+  const [cool, warm] = cooler(...hues)
   const chosen = new Map<number, { scene: string, values: SceneValues }>()
   let scenes = film.scenes ?? {}
   for (const { start, end, loud } of parts) {
     let look = chosen.get(loud)
     if (!look) {
-      const all = LOOKS[loud]
-      const [id, values] = all[take % all.length]
+      const [id, values] = SETS[take % SETS.length][loud as 0 | 1 | 2]
       const scene = await readyScene(id, named(id))
       const taken = sceneTaken({ ...film, scenes }, scene)
       steps.push(...taken.steps)
       scenes = { ...scenes, [taken.id]: scene }
-      chosen.set(loud, look = { scene: taken.id, values: values(...hues) })
+      chosen.set(loud, look = { scene: taken.id, values: values(warm, cool) })
     }
     segments.push({ row: 'backdrop', kind: 'code', scene: look.scene, values: look.values, start, duration: end - start })
   }
