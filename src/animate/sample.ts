@@ -12,7 +12,7 @@ import { DRAWN_WHOLE, USUAL } from '../faces.ts'
 import { SLANTED, withinReach } from '../looking.ts'
 import { BREATH, endOf } from './document.ts'
 import { curveAt } from './curve.ts'
-import { cutAfter, cutsIn, cutsOf, cutsOut, STEP, stepOf } from './cuts.ts'
+import { AS_ONE, cutAfter, cutsIn, cutsOf, cutsOut, STEP, stepOf } from './cuts.ts'
 import { swung } from './entrances.ts'
 import { lineAt, partOf } from './lines.ts'
 import { around, loops, once } from './loop.ts'
@@ -133,7 +133,8 @@ function active(lane: readonly Segment[], time: number): { segment: Segment, sha
     const [into, out] = fadesOf(segment)
     // Held, or with the next one right after it, it stays until that one is all there.
     const passes = next && !cutsOut(segment) && (segment.then === 'hold' || next.start <= endOf(segment) + 0.1)
-    const until = passes ? Math.max(endOf(segment), next.start + fadesOf(next)[0]) : segment.then === 'hold' ? Infinity : endOf(segment)
+    // One that is cut out of at the next one's start is there until that, if the two are rounded apart.
+    const until = passes ? Math.max(endOf(segment), next.start + fadesOf(next)[0]) : segment.then === 'hold' ? Infinity : next && next.start - endOf(segment) < AS_ONE ? Math.max(endOf(segment), next.start) : endOf(segment)
     if (time >= until) continue
     const coming = into > 0 ? eased((time - segment.start) / into, segment) : 1
     const left = passes || segment.then === 'hold' || out <= 0 ? 1 : (until - time) / out
@@ -465,7 +466,8 @@ export function momentOf(film: Film, time: number, faces: Faces = USUAL, /** Wit
       // Lowered before its end, or before the next one is raised.
       // Held all the way round a loop too: the player has a hand held up sway in its own time, which would not meet there.
       const next = lane[index + 1]
-      const until = Math.min(segment.then === 'hold' ? Infinity : endOf(segment) - (cutsOut(segment) ? 0 : ARM_TIME), next ? next.start - (cutsIn(next) ? 0 : ARM_TIME) : Infinity)
+      const held = segment.then === 'hold' || (next && (cutsIn(next) ? next.start <= endOf(segment) + 0.1 : cutsOut(segment) && next.start - endOf(segment) < AS_ONE))
+      const until = Math.min(held ? Infinity : endOf(segment) - (cutsOut(segment) ? 0 : ARM_TIME), next ? next.start - (cutsIn(next) || cutsOut(segment) ? 0 : ARM_TIME) : Infinity)
       values[name] = Math.max(values[name] ?? 0, time >= segment.start && time < Math.max(until, segment.start + 0.05) ? 1 : 0)
     }
   }

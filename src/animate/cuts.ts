@@ -11,6 +11,9 @@ export const stepOf = (time: number) => Math.round(time / STEP)
 export const cutsIn = ({ cut }: Pick<Segment, 'cut'>) => cut === 'in' || cut === 'both'
 export const cutsOut = ({ cut }: Pick<Segment, 'cut'>) => cut === 'out' || cut === 'both'
 
+/** Times that were each rounded may be so far (s) apart and are still one: where a segment ends, and the next begins. */
+export const AS_ONE = 0.0021
+
 const kept = new WeakMap<readonly Segment[], readonly number[]>()
 /** When she is cut to another pose, seconds, in order. An action has none: a game goes from one to another. */
 export function cutsOf({ action, segments }: Pick<Film, 'action' | 'segments'>): readonly number[] {
@@ -19,6 +22,7 @@ export function cutsOf({ action, segments }: Pick<Film, 'action' | 'segments'>):
   if (!cuts) {
     const hers = segments.filter(({ row, cut }) => row === 'her' && cut)
     cuts = [...new Set(hers.flatMap(segment => [...(cutsIn(segment) ? [segment.start] : []), ...(cutsOut(segment) ? [endOf(segment)] : [])]))].sort((a, b) => a - b)
+      .filter((each, at, all) => at === all.length - 1 || all[at + 1] - each > AS_ONE)
     kept.set(segments, cuts)
   }
   return cuts
@@ -30,6 +34,15 @@ const firstStep = (cut: number) => Math.ceil(cut / STEP - 1e-6)
 export function cutBy(film: Pick<Film, 'action' | 'segments'>, step: number): number | null {
   const cut = cutsOf(film).findLast(each => firstStep(each) <= step)
   return cut === undefined ? null : firstStep(cut)
+}
+/** When she is asked what to do at `step`: on its own side of the cuts about it, however the two are rounded. */
+export function timeOf(film: Pick<Film, 'action' | 'segments'>, step: number): number {
+  const time = step * STEP
+  for (const cut of cutsOf(film)) {
+    if (firstStep(cut) > step) return Math.min(time, cut - AS_ONE)
+    if (cut > time) return cut
+  }
+  return time
 }
 /** When she is cut to the next pose after `time`; Infinity for never. */
 export const cutAfter = (film: Pick<Film, 'action' | 'segments'>, time: number) => cutsOf(film).find(each => each > time + 1e-6) ?? Infinity

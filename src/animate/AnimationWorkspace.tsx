@@ -464,9 +464,9 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
       // An AI opened another meanwhile.
       if (bench.film?.id !== film.id) throw new Error('the film was closed')
       say(words.exportHow, false, true)
-      const { path, sheets } = await bench.export(dir, name, { as, pictures })
+      const { path, paths, sheets } = await bench.export(dir, name, { as, pictures })
       const { width } = film.frame
-      say(words.exported(path) + (sheets && sheets[0].frame.width < width ? words.shrunk(width, sheets[0].frame.width) : ''), true, true)
+      say(words.exported(path) + (paths && paths.length > 1 ? ` (+${paths.length - 1})` : '') + (sheets && sheets[0].frame.width < width ? words.shrunk(width, sheets[0].frame.width) : ''), true, true)
     } catch (error) {
       if (error instanceof Error && error.message === 'stopped') say(words.errors.stopped)
       else fail(error)

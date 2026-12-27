@@ -10,7 +10,7 @@ import type { Moment } from '../animate/sample.ts'
 import { LEANS } from '../animate/camera.ts'
 import { changedFrom } from '../animate/changes.ts'
 import { BREATH } from '../animate/document.ts'
-import { cutBy, seenStep, STEP, stepOf } from '../animate/cuts.ts'
+import { cutBy, seenStep, STEP, stepOf, timeOf } from '../animate/cuts.ts'
 import { blinksIn, momentOf } from '../animate/sample.ts'
 import { canMove, Easing, poseOf, shutAt, withoutIn } from './pose.ts'
 import { CatchlightRefused } from './read.ts'
@@ -227,7 +227,7 @@ export class CatchlightRun implements Run {
   /** What the film asks of it at the step it stands at. */
   private asked() {
     const time = this.at! * STEP
-    this.moment = momentOf(this.film!, Math.max(0, time))
+    this.moment = momentOf(this.film!, Math.max(0, timeOf(this.film!, this.at!)))
     return poseOf(this.moment, { breath: 0.5 - 0.5 * Math.cos(2 * Math.PI * time / BREATH), lean: this.lean })
   }
 

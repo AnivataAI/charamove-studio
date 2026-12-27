@@ -4,6 +4,7 @@
 import type { StudioHost } from '../host.ts'
 import type { Film } from './document.ts'
 import type { Pictures, Sheet } from './written.ts'
+import { breathe } from '../breathe.ts'
 import { cutsOf } from './cuts.ts'
 import { endOf } from './document.ts'
 import { drawer, ExportFailed, type Drawn } from './exportFilm.ts'
@@ -24,7 +25,7 @@ export interface Cell { time: number, mark: string, /** The first after a cut. *
 export function changesOf(film: Film): number[] {
   const ends = film.segments.flatMap(segment => segment.row === 'camera' || segment.row === 'backdrop' || segment.row === 'show' ? [segment.start, endOf(segment)] : [])
   // Two that are next to each other may be some thousandths apart.
-  return [...new Set([...ends, ...cutsOf(film)].map(time => Math.round(time * 1000)))].sort((a, b) => a - b).filter((time, at, all) => at === 0 || time - all[at - 1] > 5).map(time => time / 1000).filter(time => time > 0.01 && time < film.seconds - 0.01)
+  return [...new Set([...ends, ...cutsOf(film)].map(time => Math.round(time * 1000)))].sort((a, b) => a - b).filter((time, at, all) => at === all.length - 1 || all[at + 1] - time > 5).map(time => time / 1000).filter(time => time > 0.01 && time < film.seconds - 0.01)
 }
 
 const told = (time: number, index: number) => `${Math.floor(time / 60)}:${(time % 60).toFixed(2).padStart(5, '0')}  ${index}`
@@ -72,7 +73,7 @@ export async function exportPictures({ host, as, fps, dir, name, ...drawn }: Dra
   const frames = await drawer(drawn)
   try {
     if (as.what === 'picture') {
-      await frames.draw(Math.min(as.at, film.seconds))
+      await frames.draw(Math.min(as.at, film.seconds - 0.001))
       const path = await put(frames.canvas, name)
       onProgress(1)
       return [path]
@@ -95,6 +96,8 @@ export async function exportPictures({ host, as, fps, dir, name, ...drawn }: Dra
       context.textBaseline = 'middle'
       context.imageSmoothingQuality = 'high'
       for (const [at, { time, mark, after }] of on.entries()) {
+        await breathe()
+        if (signal.aborted) throw new ExportFailed('stopped')
         await frames.draw(time)
         const [x, y] = [at % across * (width + GAP), Math.floor(at / across) * (height + STRIP + GAP)]
         context.drawImage(frames.canvas, x, y, width, height)

@@ -26,7 +26,7 @@ void main() {
   float upper = mix(slit, -.35, open) + .22 * bend, lower = mix(slit, 1.25, open) - .1 * bend;
   float soft = mix(.03, .12, open);
   float between = smoothstep(upper - soft, upper + soft, uv.y) * (1. - smoothstep(lower - soft, lower + soft, uv.y)) * smoothstep(0., .08, open);
-  float lashes = exp(-pow((uv.y - upper - soft) / .06, 2.)) * .4 * shut;
+  float edge = (uv.y - upper - soft) / .06, lashes = exp(-edge * edge) * .4 * shut;
   colour = vec4(mix(lid, sum / 24. * (1. - lashes), between), 1.);
 }`
 

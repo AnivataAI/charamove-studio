@@ -22,7 +22,7 @@ import { facesOf, followed } from '../faces.ts'
 import { madeOf } from '../livliv/made.ts'
 import { brand, signOn } from '../livliv/sign.ts'
 import { changedFrom } from './changes.ts'
-import { cutBy, seenStep } from './cuts.ts'
+import { cutBy, seenStep, timeOf } from './cuts.ts'
 import { filled } from './fills.ts'
 import { beginFrom, LIGHT_PASSES, nextBy, startFor, STEP, stepOf } from './runUp.ts'
 import { blinksIn, chances, momentOf } from './sample.ts'
@@ -321,7 +321,7 @@ export class FigureRun implements Run {
     // A clock out of step breathes out of step: it is put on to where it would be, which moves nothing.
     const breath = Math.round(BREATH / STEP)
     const ahead = ((step - 1 - this.clock) % breath + breath) % breath + breath
-    this.set(step * STEP, true)
+    this.set(timeOf(this.film!, step), true)
     // Only the last quarter of a second of so long a tick is played; what is before it is skipped.
     this.player.tick(ahead * STEP)
     this.clock += ahead
@@ -338,7 +338,7 @@ export class FigureRun implements Run {
   /** Has her stand as she is at the cut she has come to, until all that hangs on her is at rest. It takes a whole breath: hers goes on over the cut. */
   private settle(): void {
     const breath = Math.round(BREATH / STEP)
-    this.set(this.at! * STEP, true)
+    this.set(timeOf(this.film!, this.at!), true)
     this.player.tick((breath - SETTLES * stepOf(QUARTER)) * STEP)
     for (let index = 0; index < SETTLES; index += 1) this.player.tick(QUARTER)
     this.clock += breath
@@ -349,7 +349,7 @@ export class FigureRun implements Run {
     const from = this.at!
     this.at! += steps
     this.hurried = true
-    this.set(this.at! * STEP)
+    this.set(timeOf(this.film!, this.at!))
     if (blinksIn(this.film!, from * STEP, this.at! * STEP)) this.player.blinkNow()
     this.player.tick(steps * STEP)
     this.bare = false
@@ -421,7 +421,7 @@ export class FigureRun implements Run {
   private advance(seen?: number): void {
     this.at! += 1
     if (this.atCut(this.at!)) this.settle()
-    this.set(this.at! * STEP, false, seen)
+    this.set(timeOf(this.film!, this.at!), false, seen)
     if (blinksIn(this.film!, (this.at! - 1) * STEP, this.at! * STEP)) this.player.blinkNow()
     this.player.tick(STEP)
     this.bare = false
