@@ -9,7 +9,7 @@ import type { Asked } from './commands.ts'
 import type { Film, Move, Segment } from './document.ts'
 import { nearestBy, STILL, steeredBox } from '../scenes/steer.ts'
 import { AS_ANYONE, type Rises } from '../looking.ts'
-import { everyone, filmOf, seenOf, standing, wholeFilm } from './cast.ts'
+import { everyone, filmOf, isOnAt, seenOf, standing, wholeFilm } from './cast.ts'
 import { endOf, FRAMINGS } from './document.ts'
 import { between as passing, halvesOfLens, heldAt, isAround, type Lens, lensOf, nearestOf, PLAIN, seenBy, type View } from './lens.ts'
 import { momentOf } from './sample.ts'
@@ -368,7 +368,7 @@ function beforeIt(film: Film, her: Drawn, shot: Segment, seen = during): Box {
 export function leftIn(film: Film, who: Who, time: number): number {
   film = wholeFilm(film)
   if (!film.others || film.action) return 1
-  const has = (shot: Segment | null | undefined) => (shot?.alone && shot.kind !== 'whole' && ofIn(film, shot) !== who && seenOf(film, ofIn(film, shot), time) > 0 ? 0 : 1)
+  const has = (shot: Segment | null | undefined) => (shot?.alone && shot.kind !== 'whole' && ofIn(film, shot) !== who && isOnAt(film, ofIn(film, shot), time) ? 0 : 1)
   const shot = shotAt(film, time)
   const now = has(shot)
   if (!shot || time - shot.start >= comingOf(shot)) return now
@@ -392,7 +392,7 @@ export function cutsOthers(film: Film, her: Drawn, shot: Segment): boolean {
   const at = (share: number) => shot.start + 0.01 + share * (shot.duration - 0.02)
   const shares = [0, 0.5, 1]
   // Without whom it is of there would be nobody.
-  if (shares.some(share => seenOf(film, of, at(share)) === 0)) return false
+  if (shares.some(share => !isOnAt(film, of, at(share)))) return false
   return shares.some(share => {
     const time = at(share)
     const box = moved(film, her, shot, share)
