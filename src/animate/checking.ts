@@ -105,14 +105,16 @@ export function stiff(film: Film, from: number, to: number, loud: (time: number)
   return found
 }
 
-/** Where she is heard with her mouth shut, and where it is open with nothing heard. `loud`: the voice at a time, 0 to 1; null for no voice. */
-export function mouthAgainst(stood: readonly Stood[], loud: ((time: number) => number) | null): Found[] {
+/** Where she is heard with her mouth shut, and where it is open with nothing heard. `loud`: the voice at a time, 0 to 1; null for no voice. A look that opens it by itself, as surprise does, says nothing. */
+export function mouthAgainst(stood: readonly Stood[], loud: ((time: number) => number) | null, segments: readonly Segment[] = []): Found[] {
   if (!loud) return []
+  const over = (from: number, to: number, is: (segment: Segment) => boolean) => segments.some(segment => is(segment) && segment.start < to && endOf(segment) > from)
+  const only = (from: number, to: number) => over(from, to, ({ part }) => part === 'face') && !over(from, to, ({ row, part }) => row === 'mouth' || part === 'performance')
   const heard = stood.map(({ time }) => loud(time))
   const open = (at: Stood) => valueOf(at, 'jaw')
   return [
     ...runsOf(stood, OFF, (at, index) => heard[index] > HEARD && open(at) < SHUT).map(([from, to]): Found => ({ what: 'mouth_shut', part: 'mouth', from: round(from), to: round(to), how: 'The voice is heard and the mouth stays shut. Look whether the words are all there and read right (read_as), then fit_mouth from and to here; where it is a performance’s mouth, mouth: voice has the shapes move it.' })),
-    ...runsOf(stood, OFF, (at, index) => heard[index] < SILENT && open(at) > OPEN).map(([from, to]): Found => ({ what: 'mouth_moves', part: 'mouth', from: round(from), to: round(to), how: 'The mouth is open and nothing is heard. Take away the shapes here, or fit_mouth from and to here.' })),
+    ...runsOf(stood, OFF, (at, index) => heard[index] < SILENT && open(at) > OPEN).filter(([from, to]) => !only(from, to)).map(([from, to]): Found => ({ what: 'mouth_moves', part: 'mouth', from: round(from), to: round(to), how: 'The mouth is open and nothing is heard. Take away the shapes here, or fit_mouth from and to here.' })),
   ].sort((a, b) => a.from - b.from)
 }
 

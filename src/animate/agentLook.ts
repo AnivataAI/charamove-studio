@@ -328,7 +328,7 @@ export class Looker {
       const sings = who === undefined || film.segments.some(segment => segment.row === 'mouth' || (segment.kind === 'voice' && segment.who === who))
       const loud = sings ? voiceOver(film, bench.sounds) : null
       const on = showsOf(whole, who)
-      const moves = [...jumps(film, stood), ...(loud ? stiff(film, from, to, loud) : []), ...mouthAgainst(stood, loud), ...cutOff(film, still, cut), ...offBeat(film, from, to)]
+      const moves = [...jumps(film, stood), ...(loud ? stiff(film, from, to, loud) : []), ...mouthAgainst(stood, loud, film.segments), ...cutOff(film, still, cut), ...offBeat(film, from, to)]
       const found = [
         ...moves.filter(({ from, to }) => on.length === 0 || on.some(each => each.start <= to && endOf(each) >= from)),
         ...captionsWrong(film, from, to, segment => laidOn(small, film, segment), time => faceSeen(film, time, run, who)), ...shotsWrong(film, from, to, run, who),
