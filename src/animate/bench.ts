@@ -59,9 +59,10 @@ import { heldOf, HIGH, hold, keyOf, lightOf, partsOf, smoothed, timesOf, WIDE, t
 import { Scenes } from '../scenes/scenes.ts'
 import { Video } from './video.ts'
 import { calmed, framingsOf, landsIn, shotsOf } from './camera.ts'
-import { everyone, filmOf, lined, otherOf, placed, showsOf, standsMost } from './cast.ts'
+import { everyone, filmOf, lined, otherOf, placed, seenOf, showsOf, standsMost, wholeFilm } from './cast.ts'
 import { onStage } from './compose.ts'
 import { draftShots, shotsAmong } from './shots.ts'
+import { inTurns, type Seen } from './turns.ts'
 import { linesOf, timedOf } from './speech.ts'
 import { fitLines } from './lineWork.ts'
 import { Looker } from './agentLook.ts'
@@ -101,6 +102,17 @@ export interface Her {
 }
 
 /** A figure made ready to be put in a film. */
+/**
+ * Where one cut off at the waist stands: lower than the frame's foot, or its cut edge would be seen as it sways. Most
+ * reach nearly to the foot of their canvas; one that ends well above it is so much larger, its top where theirs is.
+ */
+export function standCut(high: number, layers: readonly { role: string, y: number, h: number }[] = []): Film['stand'] {
+  const ends = Math.max(0, ...layers.filter(({ role }) => role === 'topwear').map(({ y, h }) => (y + h) / high))
+  const size = ends > 0.6 && ends < 0.95 ? Math.round(1.1 * USUAL_END / ends * 1000) / 1000 : 1.1
+  return { x: 0.5, y: Math.round((0.04 + size) * 1000) / 1000, size }
+}
+const USUAL_END = 0.976
+
 export interface Ready {
   figure: NonNullable<Film['figure']>
   /** Where one like her stands well. */
@@ -409,12 +421,13 @@ export class Bench {
     const stop = () => stopping.abort()
     signal?.addEventListener('abort', stop)
     this.filed = true
+    let on = true
     try {
-      return await work({ onShare: share => { if (this.filed) this.put({ filing: { what, share, stop } }) }, signal: stopping.signal })
+      return await work({ onShare: share => { if (on) this.put({ filing: { what, share, stop } }) }, signal: stopping.signal })
     } catch (error) {
       throw stopping.signal.aborted ? new Error('stopped') : error
     } finally {
-      this.filed = false
+      this.filed = on = false
       signal?.removeEventListener('abort', stop)
       if (this.state.filing) this.put({ filing: null })
     }
@@ -788,11 +801,12 @@ export class Bench {
 
   /** As `lightIn`, and once more where the video only took too long, or was put in again meanwhile. */
   private async lightTwice(film: Film, id: string, part: number): Promise<PictureLight> {
+    const { store } = this.state
     const was = this.videos.get(id)
     try {
       return await this.lightIn(film, id, part)
     } catch (error) {
-      if (this.videos.get(id) === was && !(error instanceof Error && error.message === 'stuck')) throw error
+      if (this.state.store !== store || this.videos.get(id) === was && !(error instanceof Error && error.message === 'stuck')) throw error
       return this.lightIn(film, id, part)
     }
   }
@@ -865,12 +879,11 @@ export class Bench {
     if (figure.site) figure = await this.host.siteOpen(figure.key)
     id ??= current(figure)
     if (figure.site) await this.host.keepPackage(id)
-    const { anchors, pixelCanvas } = (await this.host.manifest(id)).anime25dPlayback as { anchors?: { groundY?: number }, pixelCanvas: Ready['canvas'] }
+    const { anchors, pixelCanvas, layers } = (await this.host.manifest(id)).anime25dPlayback as { anchors?: { groundY?: number }, pixelCanvas: Ready['canvas'], layers?: readonly { role: string, y: number, h: number }[] }
     return {
       figure: { key: figure.key, package: id, name },
       canvas: pixelCanvas,
-      // One cut off at the waist stands lower than the frame's foot, or its cut edge would be seen as it sways.
-      stand: typeof anchors?.groundY === 'number' ? { x: 0.5, y: 0.99, size: 0.97 } : { x: 0.5, y: 1.14, size: 1.1 },
+      stand: typeof anchors?.groundY === 'number' ? { x: 0.5, y: 0.99, size: 0.97 } : standCut(pixelCanvas.height, layers),
     }
   }
 
@@ -1271,15 +1284,42 @@ export class Bench {
         lands: shot => landsIn(now, her.run, { ...shot, ...(who === undefined ? {} : { who }) } as Segment),
         hands: hers.filter(({ part }) => part === 'gesture').map(({ start, duration }) => ({ start, end: start + duration })),
       })
-      const free = shotsAmong(all, now, from, to)
+      const free = shotsAmong(who === undefined ? inTurns(all, this.seenIn(now, who, mouth && !musicOnly ? row : null)) : all, now, from, to)
       steps.push({ do: 'redo', rows: ['camera'], segments: free, ...range, all: true })
       shown = [...shotsOf(now).filter(({ locked, source, start }) => locked || source !== 'auto' || start < (from ?? 0) || start >= (to ?? Infinity)), ...free.map(shot => (who === undefined ? shot : { ...shot, who }))]
+    } else if (whole && who !== undefined && from === undefined && to === undefined) {
+      // Put in after the shots were laid out: those made by themselves were all of the others.
+      const all = shotsOf(now)
+      const own = all.filter(({ locked, source }) => !locked && source === 'auto')
+      if (own.length > 0 && !all.some(shot => shot.kind !== 'whole' && shot.who === who)) {
+        const shared = inTurns(own.map(({ id, source, locked, ...shot }) => shot as Asked), this.seenIn(now, who, mouth && !musicOnly ? row : null))
+        steps.push({ do: 'redo', rows: ['camera'], segments: shotsAmong(shared, now), all: true })
+        shown = [...all.filter(shot => !own.includes(shot)), ...shared]
+      }
     }
     if (drafted) steps.push({ do: 'redo', rows: ['her'], segments: pulse && her ? calmed(drafted, now, her.run, shown) : drafted, ...range })
     // Said, so that one that got none is not taken for one drafted before there were shots.
     if (whole && who === undefined && shotsOf(now).length === 0 && !now.noShots) steps.push({ do: 'film', set: { noShots: shots === false } })
     this.perform(steps, first.length > 0 ? 'beats' : whole ? 'draft' : mouth ? 'mouth' : shots ? 'shots' : 'captions', { by, auto: true, said: true })
     return { mouth: row.length, byWords, musicOnly, shots: shotsOf(store.film).length, captions: makes ? store.film.segments.filter(segment => segment.row === 'caption' && segment.who === who).length : 0 }
+  }
+
+  /** Those in the film `now` is one's view of who do something in it, `who` with the mouth `row` where it is being made anew: for whose shots it is to be. */
+  private seenIn(now: Film, who: Who, row: readonly Asked[] | null): Seen[] {
+    const film = wholeFilm(now)
+    return everyone(film).flatMap((one): Seen[] => {
+      const her = this.member(one)
+      const own = filmOf(film, one)
+      if (!her || (one !== who && !own.segments.some(({ row }) => row === 'her' || row === 'mouth'))) return []
+      const mouth: readonly Pick<Asked, 'start' | 'duration'>[] = one === who && row ? row : own.segments.filter(({ row }) => row === 'mouth')
+      return [{
+        who: one,
+        framings: framingsOf({ ...own, stand: standsMost(own) }, her.run),
+        sings: (from, to) => mouth.reduce((sum, { start, duration }) => sum + Math.max(0, Math.min(to, start + duration) - Math.max(from, start)), 0),
+        there: (from, to) => seenOf(film, one, from + 0.01) > 0.5 && seenOf(film, one, (from + to) / 2) > 0.99 && seenOf(film, one, to - 0.01) > 0.5,
+        lands: shot => landsIn(own, her.run, { ...shot, who: one } as Segment),
+      }]
+    })
   }
 
   /** The part of the frame she takes up, about, with some room to move; all of it while she is not there. */

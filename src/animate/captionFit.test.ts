@@ -160,3 +160,30 @@ test('an AI that undoes what it did leaves the captions of others seen, now and 
   const without = { ...kept, version: 1, captions: undefined }
   assert.deepEqual([readFilm(JSON.parse(JSON.stringify(without)))!.film.captions?.size, readFilm(JSON.parse(JSON.stringify(without)))!.film.version], [0.06, 2])
 })
+
+test('one who joins once the shots are laid out has near shots of their own with their draft; shots set by hand stay', async () => {
+  const { bench, hear } = await studio('あ', 'ja')
+  const run = { size: { width: 600, height: 800 }, face: { x: 230, y: 160, width: 140, height: 150 } }
+  const her = { run, gestures: { L: [], R: [] }, without: [] }
+  bench.member = () => her as never
+  hear([1, 2])
+  const hearing = (bench as unknown as { hearing: { hear: () => Promise<HearingTold> } }).hearing
+  const told = { id: 1, mouth: Array.from({ length: 50 }, (_, at) => ({ row: 'mouth', kind: 'a', start: at + 1, duration: 0.9, amount: 1 })), lines: [], phrases: Array.from({ length: 14 }, (_, at) => ({ start: 1 + at * 4, end: 4 + at * 4, loud: -20 + at % 3 * 5 })) } as unknown as HearingTold
+  hearing.hear = async () => structuredClone(told)
+  const figure = (name: string) => ({ key: name, package: name, name })
+  bench.perform([{ do: 'film', set: { figure: figure('one'), stand: { x: 0.3, y: 1.14, size: 1.1 } } }], 'figure')
+  await bench.fit({ whole: true, captions: false })
+  const near = () => bench.film!.segments.filter(({ row, kind }) => row === 'camera' && kind !== 'whole')
+  assert.ok(near().length > 4)
+  assert.ok(near().every(({ who }) => who === undefined))
+  const [mine] = near()
+  bench.perform([{ do: 'change', id: mine.id, set: { zoom: 2 } }, { do: 'join', id: 'c2', figure: figure('two'), stand: { x: 0.7, y: 1.14, size: 1.1 } } as never], 'join')
+  await bench.fit({ whole: true, captions: false, who: 'c2' })
+  assert.deepEqual(bench.film!.segments.find(({ id }) => id === mine.id)?.who, undefined)
+  const [one, two] = [undefined, 'c2'].map(who => near().filter(shot => shot.who === who).length)
+  assert.ok(one > 1 && two > 1 && Math.abs(one - two) < 4, `${one} ${two}`)
+  // Set so by the user, a new draft of c2 leaves the shots as they are.
+  const before = near().map(({ id }) => id)
+  await bench.fit({ whole: true, captions: false, who: 'c2' })
+  assert.deepEqual(near().map(({ id }) => id), before)
+})

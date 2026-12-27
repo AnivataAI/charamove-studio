@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+
+import type { Asked } from './commands.ts'
+import { inTurns, type Seen } from './turns.ts'
+
+const shot = (kind: string, start: number, duration: number, more = {}): Asked => ({ row: 'camera', kind, start, duration, ...more })
+const all = { whole: 1, waist: 1.6, bust: 2.4, close: 3.6 }
+/** One who sings from–to, each of `times`. */
+const one = (who: string | undefined, times: [number, number][], more: Partial<Seen> = {}): Seen => ({
+  who, framings: all, there: () => true, lands: () => true,
+  sings: (from, to) => times.reduce((sum, [a, b]) => sum + Math.max(0, Math.min(to, b) - Math.max(from, a)), 0),
+  ...more,
+})
+const whose = (shots: readonly Asked[]) => shots.map(({ kind, who }) => (kind === 'whole' ? '-' : who ?? 'c1'))
+
+test('those who sing together are seen in turn, and shots of all stay so', () => {
+  const shots = [shot('whole', 0, 3), shot('close', 3, 3), shot('bust', 6, 3, { fadeIn: 0.9 }), shot('whole', 9, 3), shot('close', 12, 3), shot('waist', 15, 3)]
+  const made = inTurns(shots, [one(undefined, [[0, 18]]), one('c2', [[0, 18]])])
+  assert.deepEqual(whose(made), ['-', 'c1', 'c2', '-', 'c1', 'c2'])
+  // Passed into as one and the same; from one to another it is cut.
+  assert.equal(made[2].fadeIn, undefined)
+  assert.equal(shots[2].fadeIn, 0.9)
+})
+
+test('whoever sings is seen, and one who is not there is not', () => {
+  const shots = [shot('close', 0, 3), shot('close', 3, 3), shot('close', 6, 3), shot('close', 9, 3)]
+  assert.deepEqual(whose(inTurns(shots, [one(undefined, [[0, 6]]), one('c2', [[6, 12]])])), ['c1', 'c1', 'c2', 'c2'])
+  assert.deepEqual(whose(inTurns(shots, [one(undefined, [[0, 12]]), one('c2', [[0, 12]], { there: from => from >= 6 })])), ['c1', 'c1', 'c2', 'c2'])
+  // One with no such shot is not given it.
+  assert.deepEqual(whose(inTurns(shots, [one(undefined, [[0, 12]]), one('c2', [[0, 12]], { framings: { whole: 1 } })])), ['c1', 'c1', 'c1', 'c1'])
+})
+
+test('a way to one that does not end at another is not gone', () => {
+  const [first, second] = inTurns([shot('close', 0, 3, { move: 'up', amount: 0.5, y: 0.2 }), shot('close', 3, 3, { move: 'up', amount: 0.5, y: 0.2 })], [one(undefined, [[0, 6]]), one('c2', [[0, 6]], { lands: () => false })])
+  assert.equal(first.move, 'up')
+  assert.deepEqual([second.who, second.move, second.y], ['c2', undefined, undefined])
+})
+
+test('alone, nothing is changed', () => {
+  const shots = [shot('close', 0, 3), shot('bust', 3, 3)]
+  assert.deepEqual(inTurns(shots, [one(undefined, [[0, 6]])]), shots)
+})
