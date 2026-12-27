@@ -5,8 +5,8 @@ import type { Film, Scene, Segment } from './document.ts'
 import type { SceneValues } from '../scenes/params.ts'
 import { wholeFilm } from './cast.ts'
 import { endOf, newId, SHORTEST } from './document.ts'
+import { layerOver } from './layers.ts'
 import { cutNear } from './sides.ts'
-import { roomFor } from './room.ts'
 
 /** So long (s) a transition lasts to begin with, about the cut next to where the film is looked at, when that is within `NEAR`, or else right there. */
 const PASSING = 1
@@ -25,16 +25,15 @@ function taken(film: Film, scene: Scene): { id: string, steps: Step[] } {
   return { id: `x${number}`, steps: [{ do: 'scene', id: `x${number}`, scene: { name: scene.name, code: scene.code } }] }
 }
 
-/** Puts `scene` in from `time` on, behind everyone until the next there, before them to the end; `passing`: a transition, about the cut near `time`. Gives the segment's id too. */
+/** Puts `scene` in from `time` on, behind everyone until the next there, before them to the end, over what is there; `passing`: a transition, about the cut near `time`. Gives the segment's id too. */
 export function sceneIn(film: Film, scene: Set, row: 'backdrop' | 'front', time: number, passing = false): { id: string, steps: Step[] } {
   const { id: of, steps } = taken(film, scene)
   const id = newId(wholeFilm(film))
   const now = Math.max(0, Math.min(film.seconds - SHORTEST, passing ? (cutNear(film, time, NEAR) ?? time) - PASSING / 2 : time))
-  // Those before everyone lie over each other.
   const next = film.segments.filter(each => row === 'backdrop' && each.row === row && each.start > now + SHORTEST).map(({ start }) => start)
   const until = passing ? Math.min(film.seconds, now + PASSING) : Math.min(film.seconds, ...next)
-  const segment = { id, row, kind: 'code', scene: of, start: now, duration: until - now, ...(scene.values ? { values: scene.values } : {}) }
-  return { id, steps: [...steps, { do: 'add', segment }, ...roomFor(film, { ...segment, amount: 1, source: 'hand' })] }
+  const segment = { id, row, kind: 'code', scene: of, start: now, duration: until - now }
+  return { id, steps: [...steps, { do: 'add', segment: { ...segment, ...layerOver({ ...film, scenes: { ...film.scenes, [of]: scene } }, segment), ...(scene.values ? { values: scene.values } : {}) } }] }
 }
 
 /** Puts in what is there once, as what shows the words is or what moves the camera (`alike`): in place of the one at `time`, or else for as long as there is none. */
@@ -57,9 +56,9 @@ export function sceneInstead(film: Film, segment: Segment, scene: Set): Step[] {
   return [...steps, { do: 'change', id: segment.id, set: { scene: id, into: 0, values: { ...Object.fromEntries(Object.keys(segment.values ?? {}).map(key => [key, null])), ...scene.values } as Segment['values'] } }]
 }
 
-/** Has `segment` go behind everyone, or before them. */
+/** Has `segment` go behind everyone, or before them: over what is there. */
 export const sceneTo = (film: Film, segment: Segment, row: 'backdrop' | 'front'): Step[] =>
-  [{ do: 'change', id: segment.id, set: { row } }, ...roomFor(film, { ...segment, row })]
+  [{ do: 'change', id: segment.id, set: { row, layer: undefined, ...layerOver(film, { ...segment, row }) } }]
 
 /** Whether `segment` is seen at `time`. */
 export const isOn = (segment: Segment, time: number) => time >= segment.start && time < endOf(segment)

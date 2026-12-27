@@ -12,7 +12,7 @@ import { AudioBufferSource, EncodedPacket, EncodedVideoPacketSource, Mp4OutputFo
 import { breathe } from '../breathe.ts'
 import { filmOf } from './cast.ts'
 import { letteringFor } from './lettering.ts'
-import { castFor, compose } from './compose.ts'
+import { castFor, compose, dropPages } from './compose.ts'
 import { mixed, RATE } from './sounds.ts'
 import { AUDIO_BITRATE, bitrateOf, codecOf, sizedTo } from './written.ts'
 
@@ -136,6 +136,7 @@ export async function exportFilm({ host, film, as, run, backdrops, sounds, dir, 
     onProgress(1)
     return path!
   } finally {
+    dropPages()
     if (encoder.state !== 'closed') encoder.close()
     if (!kept) {
       await output.cancel().catch(() => {})

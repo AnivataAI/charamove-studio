@@ -17,6 +17,19 @@ test('no scene lights her before it told how, and what it told is no more than n
   assert.deepEqual(mostOf(red), { strength: 1, shade: 0.5, rim: 0.5, tint: 0.5 })
 })
 
+test('of several before her the light goes by layer and beginning, not by what they do to the picture', () => {
+  const two = film([{ row: 'front' }, { row: 'front', scene: 'people', start: 1 }])
+  two.scenes!.people = { name: 'p', code: "export const uses = ['people']" }
+  lights.put(two.segments[0], two.scenes!.a, red)
+  lights.put(two.segments[1], two.scenes!.people, blue)
+  assert.equal(lightAt(two, 5)!.angle, 180)
+  // Of two that begin at once the later in the film.
+  const both = { ...two, segments: [two.segments[1], two.segments[0]].map(segment => ({ ...segment, start: 0 })) }
+  lights.put(both.segments[1], two.scenes!.a, red)
+  lights.put(both.segments[0], two.scenes!.people, blue)
+  assert.deepEqual([lightAt(both, 5)!.angle, lightAt({ ...both, segments: [...both.segments].reverse() }, 5)!.angle], [0, 180])
+})
+
 test('she is lit from where it says, while it is on', () => {
   const one = film([{ start: 2, duration: 4 }])
   lights.put(one.segments[0], one.scenes!.a, red)
@@ -37,6 +50,18 @@ test('a backdrop that comes over another brings its light with it, or none', () 
   lights.put(picture.segments[0], picture.scenes!.a, red)
   assert.ok(Math.abs(lightAt(picture, 5)!.rim!.strength - 0.25) < 1e-6)
   assert.equal(lightAt(picture, 6), null)
+  // One drawn by code that lights nothing leaves what does: it may be see-through. So does a picture that is only blended in.
+  const clear = film([{}, { start: 4, duration: 6, scene: 'none' }])
+  lights.put(clear.segments[0], clear.scenes!.a, red)
+  assert.equal(lightAt(clear, 6)!.angle, 0)
+  const blended = film([{}, { start: 4, duration: 6, kind: 'picture', blend: 'screen' }])
+  lights.put(blended.segments[0], blended.scenes!.a, red)
+  assert.equal(lightAt(blended, 6)!.angle, 0)
+  // The higher layer counts, whichever begins first, by how much there is of it.
+  const layers = film([{ layer: 1, opacity: 0.5 }, { start: 4, duration: 6, scene: 'b' }])
+  lights.put(layers.segments[0], layers.scenes!.a, red)
+  lights.put(layers.segments[1], layers.scenes!.b, blue)
+  assert.deepEqual(lightAt(layers, 6)!.key!.strength, 0)
   // Before her one that lights nothing leaves what does.
   const front = film([{}, { row: 'front', scene: 'none' }])
   lights.put(front.segments[0], front.scenes!.a, red)
@@ -48,6 +73,14 @@ test('a backdrop that comes over another brings its light with it, or none', () 
   assert.equal(lightAt(flash, 2)!.key!.strength, 0.8)
   assert.equal(lightAt(flash, 2)!.angle, 0)
   assert.equal(lightAt(flash, 8)!.angle, 180)
+  // A backdrop's that is out just now is dark, and a weak one is as weak as it says.
+  const strobe = film([{}, { scene: 'b' }])
+  lights.put(strobe.segments[0], strobe.scenes!.a, red)
+  lights.put(strobe.segments[1], strobe.scenes!.b, lights.of(flash, flash.segments[1])!)
+  assert.equal(lightAt(strobe, 2)?.key?.strength ?? 0, 0)
+  const weak = film([{}])
+  lights.put(weak.segments[0], weak.scenes!.a, told([0.02, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0]))
+  assert.ok(Math.abs(lightAt(weak, 5)!.key!.strength! - 0.016) < 1e-6)
 })
 
 test('where two films are lit otherwise', () => {
@@ -59,7 +92,7 @@ test('where two films are lit otherwise', () => {
   assert.deepEqual(apart(one, { ...one, segments: [...one.segments, image] }), [])
   const before = lightingOf(one)
   lights.put(one.segments[0], one.scenes!.a, red)
-  assert.deepEqual(litApart(before, lightingOf(one)).map(({ from }) => from), [2, 2])
+  assert.deepEqual(litApart(before, lightingOf(one)).map(({ from }) => from), [2])
   assert.deepEqual(apart(one, { ...one }), [])
   assert.deepEqual(apart(one, { ...one, segments: [] }), [[2, 6]])
   assert.deepEqual(apart(one, { ...one, segments: [...one.segments, image] }), [[3, 4]])

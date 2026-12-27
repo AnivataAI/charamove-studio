@@ -44,7 +44,7 @@ export interface Around {
   /** Another whenever the picture may be, though film and time are as they were: what works on it does so again. */
   look?: string
   /** What stands behind them, for what works on the whole picture. */
-  stills?: Pick<Backdrops, 'still' | 'says'>
+  stills?: Pick<Backdrops, 'still' | 'says'> & Partial<Pick<Backdrops, 'mask'>>
   /** What works on the picture is only tried: on one that is always the same; `soft`: on one to look at. */
   card?: boolean | 'soft'
 }
@@ -138,7 +138,7 @@ function nearerOf(film: Film, segment: Segment, run: Shown | null): number {
 }
 
 /** `work`: of what works on the picture, which picture it is, and how to have it, null once another moment is looked at; `warm`: it only gets ready. */
-interface Wanted { film: Film, segment: Segment, scene: Scene, time: number, around: Around, work?: { look: string, give: (across: number, down: number) => Pictures | null }, warm?: boolean }
+interface Wanted { film: Film, segment: Segment, scene: Scene, time: number, around: Around, work?: { look: string, give: (across: number, down: number) => Pictures | null | undefined }, warm?: boolean }
 
 /** One scene where it stands on the timeline. */
 class Running {
@@ -479,7 +479,7 @@ export class Scenes {
       for (const over of film.segments) {
         if (over.row !== 'front' || over.start > time + soon || time >= endOf(over)) continue
         for (const of of sidesFor(film, over, cutOf(film, over)).filter(({ at }) => at >= time)) {
-          for (const segment of drawnOn(film, of.at)) {
+          for (const segment of drawnOn(film, of)) {
             const key = keyFor(segment, of)
             if (reached.has(key)) continue
             reached.add(key)
@@ -509,7 +509,7 @@ export class Scenes {
   /** Those that work on the picture at `time`, in the order they do; one that is on a side of a cut by itself does so for that side too, before what goes over the cut. */
   private turns(film: Film, time: number): { segment: Segment, of?: Of }[] {
     return frontAt(film, time).filter(segment => worksOn(film, segment).length > 0).flatMap(segment => [
-      ...sidesFor(film, segment, time).filter(of => !isSeen(film, of, time)).flatMap(of => drawnOn(film, of.at).map(each => ({ segment: each, of }))),
+      ...sidesFor(film, segment, time).filter(of => !isSeen(film, of, time)).flatMap(of => drawnOn(film, of).map(each => ({ segment: each, of }))),
       { segment },
     ])
   }
@@ -521,7 +521,8 @@ export class Scenes {
     const { turned } = this
     let there = true
     for (const { segment, of } of around.card ? frontAt(film, time).filter(segment => worksOn(film, segment).length > 0).map(segment => ({ segment, of: undefined })) : this.turns(film, time)) {
-      const give = (across: number, down: number) => (around.card ? cardFor(worksOn(film, segment), across, down, around.card === 'soft') : turned !== this.turned ? null : givenTo(segment, film, time, around.run, around.stills ?? this, clear => this.page(clear, across, down), of))
+      // One that only draws, on a side of a cut, is given nothing: it is laid over that side as it is over the film.
+      const give = (across: number, down: number) => (worksOn(film, segment).length === 0 ? undefined : around.card ? cardFor(worksOn(film, segment), across, down, around.card === 'soft') : turned !== this.turned ? null : givenTo(segment, film, time, around.run, around.stills ?? this, clear => this.page(clear, across, down), of))
       if (this.of(segment, of).at({ film, segment, scene: film.scenes![segment.scene!], time: of?.at ?? time, around, work: { look, give } })) continue
       there = false
       if (!around.playing) break
@@ -628,7 +629,7 @@ export class Scenes {
 export const BEFOREHAND = SOON
 
 /** What lies on a side of a cut, but for what draws nothing. */
-const drawnOn = (film: Film, at: number) => onSide(film, at).filter(({ kind, scene }) => kind !== 'code' || !drawsNothing(film.scenes?.[scene!]?.code ?? ''))
+const drawnOn = (film: Film, of: Of) => onSide(film, of).filter(({ kind, scene }) => kind !== 'code' || !drawsNothing(film.scenes?.[scene!]?.code ?? ''))
 
 const scenesIn = (film: Film) => film.segments.flatMap(segment => {
   const scene = segment.kind === 'code' ? film.scenes?.[segment.scene!] : undefined

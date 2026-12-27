@@ -148,7 +148,7 @@ export class Looker {
   }
 
   private async draw(bench: Bench, { times, view, who, size, tries, framed, instead }: Asked) {
-    const { film: open, run } = await this.ready(bench)
+    const { film: open, run } = await this.ready(bench, [...instead ? [instead] : [], ...tries ?? []])
     const film = instead ?? open
     // While another look or check went on, another may have been opened.
     if ([film, ...tries ?? []].some(({ id }) => id !== open.id)) throw new Error('film-changed')
@@ -367,10 +367,10 @@ export class Looker {
   }
 
   /** The film that is open, and a figure of its own to move through it. */
-  private async ready(bench: Bench): Promise<{ film: Film, run: Run | null }> {
+  private async ready(bench: Bench, others: readonly Film[] = []): Promise<{ film: Film, run: Run | null }> {
     if (this.leaving !== null) clearTimeout(this.leaving)
     this.leaving = null
-    await Promise.all([bench.loaded(), bench.loadMedia()])
+    await Promise.all([bench.loaded(), bench.loadMedia(others)])
     const { film } = bench
     if (!film) throw new Error('no-film')
     if (!bench.complete) throw new Error('figure-not-ready')

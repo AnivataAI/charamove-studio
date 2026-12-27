@@ -25,7 +25,7 @@ import { ShotComing, ShotFraming, ShotList } from './CameraPanel'
 import { addedAt, seenAt, usual } from './adding'
 import { callOf, filmOf, inOrder, isAlong, wholeFilm } from './cast'
 import { kindName, words } from './copy'
-import { CURVED, endOf, KINDS, PARTS, SHORTEST } from './document'
+import { CURVED, endOf, isLaid, KINDS, PARTS, SHORTEST } from './document'
 import { EaseCurve } from './EaseCurve'
 import type { Passage } from './entrances'
 import { PASSAGES, passageOf, passing } from './entrances'
@@ -35,9 +35,11 @@ import { MoveIcon } from './MoveIcon'
 import { loops } from './loop'
 import { BEAT_FIXES, mendable, perMinute, usualGap } from './pulse'
 import { ARM_TIME, fadesOf, swings } from './sample'
+import { LayerSettings } from './LayerPanel'
 import { SceneCode, SceneSettings } from './ScenePanel'
 import { Seconds } from './Seconds'
 import { fitted } from './room'
+import { drawsNothing } from '../scenes/uses'
 import { around } from './shots'
 
 export const PART_ICONS: Record<Part, IconName> = { performance: 'performance', head: 'head', body: 'body', face: 'face', gaze: 'gaze', gesture: 'hand', light: 'light' }
@@ -312,6 +314,7 @@ function Chosen({ bench, state, film, segment, act, onChoose, onError }: { bench
     far = kind !== 'closed' && <Slider name={words.open} value={percent(segment.amount)} min={0} max={100} onChange={value => set({ amount: value / 100 }, 'amount')} />
   } else {
     far = row === 'caption' ? <CaptionText segment={segment} onSee={() => { if (!state.playing && (bench.time < segment.start || bench.time >= endOf(segment))) bench.seek(Math.min(film.seconds, seenAt(segment))) }} onChange={set} /> : segment.kind === 'code' ? <SceneSettings bench={bench} film={film} segment={segment} act={act} onError={onError} /> : row === 'sound' && <Slider name={words.gain} value={percent(segment.gain ?? 1)} min={0} max={200} onChange={value => set({ gain: value / 100 }, 'gain')} />
+    const layered = isLaid(row) && !(kind === 'code' && drawsNothing(film.scenes?.[segment.scene!]?.code ?? '')) && <LayerSettings bench={bench} film={film} segment={segment} onChange={set} onError={onError} />
     const long = kind === 'video' ? film.media[segment.media!].seconds! : 0
     body = (
       <>
@@ -325,7 +328,8 @@ function Chosen({ bench, state, film, segment, act, onChoose, onError }: { bench
           </div>
         )}
         {row === 'show' && <Place film={film} visit={segment} onChange={set} onAll={stand => act([segment.who === undefined ? { do: 'film', set: { stand } } : { do: 'cast', who: segment.who, set: { stand } }], 'film', 'film stand', true)} />}
-        {kind === 'code' && <SceneCode key={`${film.id} ${segment.id}`} bench={bench} film={film} segment={segment} act={act} />}
+        {kind === 'code' && <SceneCode key={`${film.id} ${segment.id}`} bench={bench} film={film} segment={segment} act={act}>{layered}</SceneCode>}
+        {kind !== 'code' && layered}
         {kind === 'backing' && <BeatSettings bench={bench} state={state} film={film} media={segment.media!} onError={onError} />}
       </>
     )

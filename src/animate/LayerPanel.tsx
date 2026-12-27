@@ -1,0 +1,41 @@
+// How what is drawn lies over what is under it, at the right: how much of it there is, how its colours go with those,
+// and where it is seen.
+
+import type { Bench } from './bench'
+import type { Blend, Film, Segment } from './document'
+import { open } from '@tauri-apps/plugin-dialog'
+import { Field, Select, Slider } from '../controls'
+import { words } from './copy'
+import { BLENDS, isByFigures, MASKS } from './document'
+
+/** Chosen, it asks for a picture. */
+const PICK = '…'
+
+export function LayerSettings({ bench, film, segment, onChange, onError }: { bench: Bench, film: Film, segment: Segment, onChange: (change: Partial<Segment>, key: string) => void, onError: (error: unknown) => void }) {
+  const { blend, mask, opacity = 1 } = segment
+  const pick = async () => {
+    const path = await open({ title: words.mask, filters: [{ name: words.mask, extensions: ['png', 'jpg', 'jpeg', 'webp'] }] })
+    if (typeof path !== 'string') return
+    const { media } = await bench.addMedia(path, 'image')
+    // Another film may have been opened meanwhile, or it was taken out.
+    if (bench.film?.id === film.id && bench.film.segments.some(({ id }) => id === segment.id)) onChange({ mask: media }, 'mask')
+  }
+  return (
+    <>
+      <Slider name={words.opacity} value={Math.round(opacity * 100)} min={0} max={100} onChange={value => onChange({ opacity: value / 100 }, 'opacity')} />
+      <Field name={words.blend} inline>
+        <Select name={words.blend} value={blend ?? 'normal'} onChange={value => onChange({ blend: value === 'normal' ? undefined : value as Blend }, 'blend')}>
+          {(['normal', ...BLENDS] as const).map(each => <option key={each} value={each}>{words.blends[each]}</option>)}
+        </Select>
+      </Field>
+      <Field name={words.mask} inline>
+        <Select name={words.mask} value={mask ?? 'none'} onChange={value => { if (value === PICK) pick().catch(onError); else onChange({ mask: value === 'none' ? undefined : value }, 'mask') }}>
+          {/* What stands behind them is hidden by them as it is. */}
+          {(segment.row === 'front' ? ['none', ...MASKS] as const : ['none'] as const).map(each => <option key={each} value={each}>{words.masks[each]}</option>)}
+          {mask !== undefined && !isByFigures(mask) && <option value={mask}>{film.media[mask]?.name}</option>}
+          <option value={PICK}>{words.masks.picture}</option>
+        </Select>
+      </Field>
+    </>
+  )
+}

@@ -3,7 +3,7 @@
 // who made it; the page undoes them in turn, an agent only its own.
 
 import type { Step } from './commands.ts'
-import type { Film, Media, Source } from './document.ts'
+import type { Film, Media, Segment, Source } from './document.ts'
 import { done, SCENE, touchedBetween } from './commands.ts'
 import { withLook, wrongAction } from './document.ts'
 import { GAP, linesIn } from './lines.ts'
@@ -174,9 +174,19 @@ export class FilmStore {
     if (clash.length > 0) throw new Conflict(this.rev, clash.map(id => this.lastOn(id)))
     const beside = movedUnder(made.before, made.after, this.film, since)
     if (beside.length > 0) throw new Conflict(this.rev, beside.map(id => this.lastOn(id)))
-    const was = new Map(made.before.segments.map(segment => [segment.id, segment]))
     const own = new Set(made.touched)
-    const next = { ...this.film, segments: [...this.film.segments.filter(({ id }) => !own.has(id)), ...made.touched.flatMap(id => was.get(id) ?? [])] }
+    // Each is where it was among the others: of two pictures that begin at once the later lies over the other.
+    const stay = this.film.segments.filter(({ id }) => !own.has(id))
+    const staying = new Set(stay.map(({ id }) => id))
+    /** What comes back right after each that stays, and before them all. */
+    const after = new Map<string | null, Segment[]>()
+    let under: string | null = null
+    for (const segment of made.before.segments) {
+      if (staying.has(segment.id)) under = segment.id
+      else if (own.has(segment.id)) after.set(under, [...after.get(under) ?? [], segment])
+    }
+    const segments = [...after.get(null) ?? [], ...stay.flatMap(segment => [segment, ...after.get(segment.id) ?? []])]
+    const next = { ...this.film, segments }
     for (const id of made.touched) if (id.startsWith('film.') && !ADDED.has(id) && id !== BEATS) Object.assign(next, { [id.slice(5)]: made.before[id.slice(5) as keyof Film] })
     // A scene written anew is as it was; one that came with it stays, for others may show it by now.
     for (const id of made.touched) {

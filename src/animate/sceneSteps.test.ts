@@ -5,6 +5,7 @@ import { done, touchedBetween } from './commands.ts'
 import { newFilm, readFilm } from './document.ts'
 import type { Film, Scene } from './document.ts'
 import { FilmStore } from './filmStore.ts'
+import { behindAt } from './sides.ts'
 import { showsWords } from '../scenes/kept.ts'
 import { sceneIn, sceneInstead, sceneTo, onceIn } from './sceneSteps.ts'
 
@@ -15,14 +16,14 @@ const put = (film: Film, name: string, row: 'backdrop' | 'front', time: number, 
 }
 const seen = (film: Film) => film.segments.map(({ row, scene, start, duration }) => [row, scene, start, duration])
 
-test('a scene stands from where the film is looked at, and what was there makes room', () => {
+test('a scene stands from where the film is looked at, over what is there, until the next', () => {
   const plain = { ...newFilm('f', ''), seconds: 20 }
   const one = put(plain, 'a', 'backdrop', 0)
   const two = put(one.film, 'b', 'backdrop', 8)
-  assert.deepEqual(seen(two.film), [['backdrop', 'x1', 0, 8], ['backdrop', 'x2', 8, 12]])
+  assert.deepEqual(seen(two.film), [['backdrop', 'x1', 0, 20], ['backdrop', 'x2', 8, 12]])
   // The same one again is one of the film's, not another; it goes on till the next.
   const three = put(two.film, 'b', 'backdrop', 3)
-  assert.deepEqual(seen(three.film), [['backdrop', 'x1', 0, 3], ['backdrop', 'x2', 8, 12], ['backdrop', 'x2', 3, 5]])
+  assert.deepEqual(seen(three.film), [['backdrop', 'x1', 0, 20], ['backdrop', 'x2', 8, 12], ['backdrop', 'x2', 3, 5]])
   assert.deepEqual(Object.keys(three.film.scenes!), ['x1', 'x2'])
   // Before them all others stay; a transition is about the moment, and within the film.
   assert.deepEqual(seen(put(one.film, 't', 'front', 5, true).film).at(-1), ['front', 'x2', 4.5, 1])
@@ -56,7 +57,14 @@ test('another in its place knows nothing of what was set, and one goes before th
   const front = done(set, sceneTo(set, set.segments[0], 'front'), 'hand')
   const both = put(front, 'c', 'backdrop', 0)
   const back = done(both.film, sceneTo(both.film, both.film.segments.find(each => each.id === id)!, 'backdrop'), 'hand')
-  assert.deepEqual(back.segments.map(({ row, id }) => [row, id]), [['backdrop', id]])
+  assert.deepEqual(behindAt(back, 8).map(({ scene }) => scene), ['x2', 'x1'])
+  // Also over one that begins later, and over one that begins a frame after where it is put.
+  const later = put(done(both.film, [{ do: 'change', id: both.id, set: { start: 5 } }], 'hand'), 'd', 'front', 0).film
+  const over = done(later, sceneTo(later, later.segments.find(each => each.id === id)!, 'backdrop'), 'hand')
+  assert.deepEqual(behindAt(over, 8).map(({ scene }) => scene), ['x2', 'x1'])
+  const masked = done(later, [{ do: 'change', id, set: { mask: 'figures' } }], 'hand')
+  assert.deepEqual(behindAt(done(masked, sceneTo(masked, masked.segments.find(each => each.id === id)!, 'backdrop'), 'hand'), 8).map(({ scene }) => scene), ['x2', 'x1'])
+  assert.deepEqual(behindAt(put(over, 'e', 'backdrop', 5 - 1 / 30).film, 8).map(({ scene }) => scene), ['x2', 'x1', 'x4'])
 })
 
 test('a film with a scene is of the newest kind, is read as it was written, and holds none that is not used', () => {

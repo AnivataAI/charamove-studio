@@ -4,15 +4,15 @@
 
 import type { Backdrops, Context } from './backdrops.ts'
 import type { Drawn } from './camera.ts'
-import type { Film, Segment } from './document.ts'
+import type { Blend, Film, Segment } from './document.ts'
 import type { Who } from './cast.ts'
 import type { Use } from '../scenes/uses.ts'
 import { highAt, placeOf, viewAt } from './camera.ts'
 import { drawCaption } from './captions.ts'
 import { carried } from './entrances.ts'
 import { comes, filmOf, inOrder, seenOf, standing, wholeFilm } from './cast.ts'
-import { endOf } from './document.ts'
-import { alsoAt, frontAt, onSide, sidesFor, worksOn, type Of } from './sides.ts'
+import { endOf, isByFigures } from './document.ts'
+import { alsoAt, behindAt, frontAt, onSide, sidesFor, worksOn, type Of } from './sides.ts'
 import { drawLettering, type Pass } from './lettering.ts'
 
 /** How long a backdrop takes to come over the one before, seconds, when they meet and it does not say. */
@@ -46,9 +46,7 @@ export function castFor<T extends Shown>(film: Film, run: T, time: number, heigh
   return [...all.values()]
 }
 
-type Stills = Pick<Backdrops, 'still' | 'says'>
-
-const behindAt = (film: Film, time: number) => film.segments.filter(segment => segment.row === 'backdrop' && time >= segment.start && time < endOf(segment)).sort((a, b) => a.start - b.start)
+type Stills = Pick<Backdrops, 'still' | 'says'> & Partial<Pick<Backdrops, 'mask'>>
 
 /** How much of `segment` there is at `time`, while it comes or goes. */
 function shareOf(segment: Segment, time: number): number {
@@ -56,15 +54,68 @@ function shareOf(segment: Segment, time: number): number {
   return Math.max(0, Math.min(1, into > 0 ? (time - segment.start) / into : 1, out > 0 ? (endOf(segment) - time) / out : 1))
 }
 
-function lay(context: Context, { frame }: Film, segment: Segment, time: number, backdrops: Stills | null, all = false, of?: Of): void {
+const AS: Record<Blend, GlobalCompositeOperation> = { 'overlay': 'overlay', 'soft-light': 'soft-light', 'screen': 'screen', 'add': 'lighter', 'multiply': 'multiply' }
+/** Whether one that covers the picture hides what is under it. */
+const covers = ({ opacity = 1, blend, mask }: Segment) => opacity === 1 && !blend && !mask
+
+/** What is masked is drawn by itself first, and so are the figures it is masked by: a page for each, as large as the picture is. */
+const pages = new Map<string, OffscreenCanvasRenderingContext2D>()
+/** The preview and an export may go on at once, each of its own size. */
+const MOST_PAGES = 4
+/** Lets go of them: they are made again where they are needed. */
+export const dropPages = (): void => pages.clear()
+function pageFor(name: 'layer' | 'figures', { width, height }: { width: number, height: number }): OffscreenCanvasRenderingContext2D {
+  const key = `${name} ${width} ${height}`
+  const page = pages.get(key) ?? new OffscreenCanvas(width, height).getContext('2d')!
+  pages.delete(key)
+  pages.set(key, page)
+  if (pages.size > MOST_PAGES) pages.delete(pages.keys().next().value!)
+  page.globalCompositeOperation = 'source-over'
+  page.globalAlpha = 1
+  page.imageSmoothingQuality = 'high'
+  page.setTransform(1, 0, 0, 1, 0, 0)
+  page.clearRect(0, 0, width, height)
+  return page
+}
+
+/** Lays `segment` over what is there. `all`: it neither comes nor goes; `figures` draws them alone, for one masked by them. */
+function lay(context: Context, { frame }: Film, segment: Segment, time: number, backdrops: Stills | null, { all = false, of, figures }: { all?: boolean, of?: Of, figures?: (context: Context) => void } = {}): void {
   const still = backdrops?.still(segment, of)
   if (!still) return
-  context.globalAlpha = all ? 1 : shareOf(segment, time)
   // Filled, what is over cut off evenly.
-  const scale = Math.max(frame.width / still.width, frame.height / still.height)
-  const [w, h] = [still.width * scale, still.height * scale]
-  still.draw(context, (frame.width - w) / 2, (frame.height - h) / 2, w, h)
+  const fill = (into: Context, { width, height }: { width: number, height: number }, draw: (x: number, y: number, width: number, height: number) => void) => {
+    const scale = Math.max(frame.width / width, frame.height / height)
+    const [w, h] = [width * scale, height * scale]
+    draw((frame.width - w) / 2, (frame.height - h) / 2, w, h)
+  }
+  const { opacity = 1, blend, mask } = segment
+  const byFigures = isByFigures(mask)
+  // One whose picture is not there is seen whole.
+  const picture = mask === undefined || byFigures ? null : backdrops?.mask?.(mask) ?? null
+  context.globalAlpha = (all ? 1 : shareOf(segment, time)) * opacity
+  context.globalCompositeOperation = blend ? AS[blend] : 'source-over'
+  if (!byFigures && !picture) {
+    fill(context, still, (...at) => still.draw(context, ...at))
+  } else {
+    const page = pageFor('layer', context.canvas)
+    const seen = context.getTransform()
+    page.setTransform(seen)
+    fill(page, still, (...at) => still.draw(page, ...at))
+    page.globalCompositeOperation = mask === 'around' ? 'destination-out' : 'destination-in'
+    if (picture) {
+      fill(page, picture, (...at) => page.drawImage(picture, ...at))
+    } else {
+      const alone = pageFor('figures', context.canvas)
+      figures?.(alone)
+      page.setTransform(1, 0, 0, 1, 0, 0)
+      page.drawImage(alone.canvas, 0, 0)
+    }
+    context.setTransform(1, 0, 0, 1, 0, 0)
+    context.drawImage(page.canvas, 0, 0)
+    context.setTransform(seen)
+  }
   context.globalAlpha = 1
+  context.globalCompositeOperation = 'source-over'
 }
 
 const whole = (context: Context, { frame }: Film) => context.setTransform(context.canvas.width / frame.width, 0, 0, context.canvas.height / frame.height, 0, 0)
@@ -96,10 +147,10 @@ function under(context: Context, film: Film, time: number, run: Shown | null, ba
     // Neither it nor captions where a scene shows the words itself.
     const lettering = backdrops?.says(film, time) ? undefined : film.lettering
     const letters = (pass: Pass, share?: number) => lettering && drawLettering(context, film, time, pass, share)
-    const covered = Math.max(0, ...behind.map(segment => (backdrops?.still(segment) ? (side ? 1 : shareOf(segment, at)) : 0)))
+    const covered = Math.max(0, ...behind.map(segment => (backdrops?.still(segment) && !segment.blend && !segment.mask ? (side ? 1 : shareOf(segment, at)) * (segment.opacity ?? 1) : 0)))
     if (behind.length === 0 && lettering?.place === 'behind') letters('all')
     else if (covered < 1) letters('ground')
-    for (const segment of behind) lay(context, film, segment, at, backdrops, side)
+    for (const segment of behind) lay(context, film, segment, at, backdrops, { all: side })
     if (covered > 0) letters('back', covered)
     if (behind.length > 0 && lettering?.place === 'behind') letters('front')
   }
@@ -117,18 +168,18 @@ function under(context: Context, film: Film, time: number, run: Shown | null, ba
 /** The picture without words and marks, up to the scene `before` where there is one; `of`: as that side of a cut has it. */
 function upTo(context: Context, film: Film, time: number, run: Shown | null, backdrops: Stills | null, { before, of }: { before?: string, of?: Of } = {}): void {
   const at = of?.at ?? time
-  const all = of ? onSide(film, at) : frontAt(film, time)
+  const all = of ? onSide(film, of) : frontAt(film, time)
   const front = before === undefined ? all : all.slice(0, all.findIndex(({ id }) => id === before))
   // One that works on the picture gives all of it: nothing under it is drawn again.
-  const from = front.findLastIndex(segment => worksOn(film, segment).length > 0 && shareOf(segment, at) === 1 && backdrops?.still(segment, of))
+  const from = front.findLastIndex(segment => worksOn(film, segment).length > 0 && covers(segment) && shareOf(segment, at) === 1 && backdrops?.still(segment, of))
   if (from < 0) under(context, film, time, run, backdrops, { at, side: of !== undefined })
   whole(context, film)
-  for (const segment of front.slice(Math.max(0, from))) lay(context, film, segment, at, backdrops, false, of)
+  for (const segment of front.slice(Math.max(0, from))) lay(context, film, segment, at, backdrops, { of, figures: into => under(into, film, time, run, backdrops, { at, side: of !== undefined, only: 'people' }) })
 }
 
 /** Whether that side of the cut is what is seen anyway: it is on, and nothing is before it that is not of it. */
-export const isSeen = (film: Film, { over, at }: Of, time: number): boolean =>
-  at === time && behindAt(film, time).every(each => shareOf(each, time) === 1) && frontAt(film, time).findIndex(({ id }) => id === over.id) === onSide(film, time).length
+export const isSeen = (film: Film, of: Of, time: number): boolean =>
+  of.at === time && behindAt(film, time).every(each => shareOf(each, time) === 1) && frontAt(film, time).findIndex(({ id }) => id === of.over.id) === onSide(film, of).length
 
 /** What the scene on `segment` works on at `time`, each drawn on `page` (`clear`: one that is see-through) and taken from it; `of`: for that side of a cut. */
 export function givenTo(segment: Segment, film: Film, time: number, run: Shown | null, backdrops: Stills | null, page: (clear: boolean) => OffscreenCanvasRenderingContext2D, of?: Of): Partial<Record<Use, ImageBitmap>> {

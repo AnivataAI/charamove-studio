@@ -19,7 +19,7 @@ import { ofFilm } from '../remarks'
 import { RemarkDot, useRemarks } from '../RemarkStage'
 import { callOf, everyone, idOf, isAlong, wholeFilm } from './cast'
 import { kindName, words } from './copy'
-import { endOf, intoAfter, laneOf, PARTS, SHORTEST } from './document'
+import { endOf, intoAfter, isLaid, laneOf, PARTS, SHORTEST } from './document'
 import { seenAt, toSee } from './adding'
 import { passageOf } from './entrances'
 import { shotAt } from './camera'
@@ -27,6 +27,7 @@ import { shotName, ShotIcon } from './CameraPanel'
 import { PART_ICONS } from './Inspector'
 import { MoveIcon } from './MoveIcon'
 import { pulseOf } from './pulse'
+import { laidOnto, lanesOf, ontoAt, type Onto } from './layers'
 import { barred, caught, reachOf, shiftOf } from './room'
 import { peakOf } from './sample'
 import { around, shifted } from './shots'
@@ -65,6 +66,8 @@ interface Line {
   tall?: boolean
   /** Whose it is, when it says when they are seen. */
   of?: { who: Who }
+  /** Of what is drawn in layers: which row that is, and which of its rows here, 0 the lowest. */
+  laid?: { row: Onto['row'], lane: number }
 }
 
 /** When each of them is seen. */
@@ -81,9 +84,17 @@ const filmLines = (): readonly Line[] => [
   { key: 'caption', name: words.rows.caption, icon: 'caption', holds: ({ row }) => row === 'caption' },
   { key: 'voice', name: words.rows.voice, icon: 'voice', holds: ({ kind }) => kind === 'voice', tall: true },
   { key: 'backing', name: words.rows.backing, icon: 'music', holds: ({ kind }) => kind === 'backing', tall: true },
-  { key: 'front', name: words.rows.front, icon: 'picture', holds: ({ row }) => row === 'front' },
-  { key: 'backdrop', name: words.rows.backdrop, icon: 'picture', holds: ({ row }) => row === 'backdrop' },
 ]
+
+/** What is drawn before everyone, and behind them: what lies over another is on a row above it. */
+const laidLines = (film: Film): Line[] => (['front', 'backdrop'] as const).flatMap(row => {
+  const lanes = lanesOf(film, row)
+  if (lanes.length === 0) return row === 'front' ? [] : [{ key: row, name: words.rows[row], icon: 'picture', holds: () => false, laid: { row, lane: 0 } }]
+  return lanes.map((on, lane): Line => {
+    const ids = new Set(on.map(({ id }) => id))
+    return { key: lane === lanes.length - 1 ? row : `${row} ${lane}`, name: words.rows[row], icon: 'picture', holds: ({ id }) => ids.has(id), laid: { row, lane } }
+  }).reverse()
+})
 
 const clock = (time: number, fine: boolean) => {
   const minutes = Math.floor(time / 60)
@@ -97,9 +108,12 @@ interface Drag {
   ids: ReadonlySet<string>
   way: 'move' | 'start' | 'end'
   from: number
+  fromY: number
   was: Segment
   now: Segment
   moved: boolean
+  /** Of what is drawn in layers: where it is taken, and how far (px) that is from its row. */
+  onto?: Onto & { by: number }
   /** Where they cannot go. */
   bars: readonly [number, number][]
 }
@@ -155,9 +169,9 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
       ...(film.action ? [] : [shotsLine(), ...castLines(wholeFilm(film))]),
       ...hers,
       { key: 'mouth', name: words.rows.mouth, icon: 'mouth', holds: ({ row }) => row === 'mouth' },
-      ...(film.action ? filmLines().filter(({ key }) => film.action!.lines && key === 'voice') : filmLines().filter(({ key, holds }) => key !== 'front' || film.segments.some(holds))),
+      ...(film.action ? filmLines().filter(({ key }) => film.action!.lines && key === 'voice') : [...filmLines(), ...laidLines(film)]),
     ]
-  }, [film.segments, film.action, film.figure, film.others, language])
+  }, [film.segments, film.scenes, film.action, film.figure, film.others, language])
 
   const pulse = useMemo(() => pulseOf(film), [film.segments, film.media, film.seconds])
   const opens = pulse?.bars.map(({ start }) => start) ?? []
@@ -271,16 +285,20 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
     const ids = way === 'move' && among ? picked : new Set([segment.id])
     marks.current = [0, film.seconds, bench.time, ...(segment.row === 'mouth' || segment.kind === 'backing' ? [] : beats), ...film.segments.filter(other => !ids.has(other.id) && (segment.row !== 'mouth' || other.row === 'mouth')).flatMap(other => [other.start, endOf(other), peakOf(other)])]
     event.currentTarget.setPointerCapture(event.pointerId)
-    setDrag({ id: segment.id, ids, way, from: event.clientX, was: segment, now: segment, moved: false, bars: way === 'move' ? barred(film, ids) : [] })
+    setDrag({ id: segment.id, ids, way, from: event.clientX, fromY: event.clientY, was: segment, now: segment, moved: false, bars: way === 'move' ? barred(film, ids) : [] })
   }
   const dragTo = (event: Press<HTMLElement>) => {
     if (!drag) return
-    const by = (event.clientX - drag.from) / scale
-    if (!drag.moved && Math.abs(event.clientX - drag.from) < 3) return
     const { was } = drag
+    const [across, down] = [event.clientX - drag.from, event.clientY - drag.fromY]
+    const laid = drag.way === 'move' && drag.ids.size === 1 && isLaid(was.row)
+    if (!drag.moved && Math.abs(across) < 3 && !(laid && Math.abs(down) >= 6)) return
+    // Taken up or down it keeps its time, unless it is taken aside too.
+    const still = laid && Math.abs(down) > 8 && Math.abs(across) < 12
+    const by = still ? 0 : across / scale
     const reach = REACH / scale
     let now = was
-    if (drag.way === 'move') {
+    if (drag.way === 'move' && !still) {
       let start = was.start + by
       // Caught by when it is at its fullest, by its beginning, or by its end.
       for (const offset of [peakOf(was) - was.start, 0, was.duration]) {
@@ -290,7 +308,7 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
         break
       }
       now = { ...was, start: was.start + shiftOf(film, drag.ids, drag.bars, start - was.start) }
-    } else {
+    } else if (drag.way !== 'move') {
       const edge = (drag.way === 'start' ? was.start : endOf(was)) + by
       const [first, last] = reachOf(film, was)
       const at = Math.max(first, Math.min(last, caught(edge, marks.current, reach) ?? edge))
@@ -305,7 +323,12 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
       }
       if (now.peak !== undefined) now = { ...now, peak: Math.min(now.peak, now.duration) }
     }
-    setDrag({ ...drag, now, moved: true })
+    setDrag({ ...drag, now, moved: true, onto: laid && Math.abs(down) > 8 ? ontoNow(event.clientY, now) : undefined })
+  }
+  /** Where what is drawn in layers would lie, let go at `clientY`. */
+  const ontoNow = (clientY: number, now: Segment): Drag['onto'] => {
+    const rows = [...inside.current!.querySelectorAll<HTMLElement>('.line')]
+    return ontoAt(film, now, lines.flatMap(({ laid }, index) => (laid ? [{ ...laid, top: rows[index].offsetTop, high: rows[index].offsetHeight }] : [])), clientY - inside.current!.getBoundingClientRect().top)
   }
   /** What is chosen is seen, and changed, only while it is on. */
   const goSee = (segment: Segment) => {
@@ -317,11 +340,17 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
   const letGo = () => {
     setDrag(null)
     if (drag && !drag.moved && picked.size > 1) onPick([drag.id])
-    if (drag && !drag.moved) goSee(drag.was)
-    if (!drag?.moved) return
+    // Brought back to where it was, nothing is done.
+    const stays = drag?.way === 'move' && !drag.onto && drag.now.start === drag.was.start
+    if (drag && (!drag.moved || stays)) goSee(drag.was)
+    if (!drag?.moved || stays) return
     const { start, duration, into, peak } = drag.now
     try {
-      if (drag.way === 'move') bench.perform(shifted(film, drag.ids, start - drag.was.start), 'move')
+      if (drag.onto) {
+        const steps = [...(start === drag.was.start ? [] : shifted(film, drag.ids, start - drag.was.start)), ...laidOnto(film, drag.now, drag.onto)]
+        if (steps.length > 0) bench.perform(steps, 'move')
+      }
+      else if (drag.way === 'move') bench.perform(shifted(film, drag.ids, start - drag.was.start), 'move')
       else bench.perform([{ do: 'change', id: drag.id, set: { start, duration, ...(into === undefined ? {} : { into }), ...(peak === undefined ? {} : { peak }) } }, ...around(film, drag.was, drag.now)], 'move')
     } catch (error) {
       onError(error)
@@ -454,17 +483,17 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
             const inLine = film.segments.filter(line.holds)
             const shown = inLine.map(segment => (!drag?.ids.has(segment.id) ? segment : segment.id === drag.id ? drag.now : { ...segment, start: segment.start + drag.now.start - drag.was.start })).filter(segment => segment.id === drag?.id || (endOf(segment) >= from && segment.start <= to))
             return (
-              <div key={line.key} className={line.tall || inLine.some(segment => halfOf(segment, inLine)) ? 'line tall' : 'line'} onPointerDown={event => { if (event.target === event.currentTarget) draw(event) }} onContextMenu={event => openMenu(event, line.key)}>
+              <div key={line.key} className={line.tall || inLine.some(segment => halfOf(segment, inLine)) ? 'line tall' : 'line'} onPointerDown={event => { if (event.target === event.currentTarget) draw(event) }} onContextMenu={event => openMenu(event, line.laid?.row ?? line.key)}>
                 {line.of
                   ? <button type="button" className="whose" aria-pressed={line.of.who === who} title={line.name} onPointerDown={event => event.stopPropagation()} onClick={() => onWork(line.of!.who)}><Icon name={line.icon} size={14} /><span>{line.name}</span></button>
-                  : <b><Icon name={line.icon} size={14} />{line.name}</b>}
+                  : <b>{(!line.laid || line.key === line.laid.row) && <><Icon name={line.icon} size={14} />{line.name}</>}</b>}
                 {inLine.length === 0 && empty[line.key] && <span className="empty">{empty[line.key]}</span>}
                 {shown.map(segment => (
                   <button
                     key={segment.id}
                     type="button"
-                    className={`segment ${segment.row}${halfOf(segment, inLine)}${(segment.source === 'auto' && !segment.locked) || (segment.row === 'show' && isAlong(film, segment)) ? '' : ' own'}${fixed(segment) ? ' fixed' : ''}${segment.kind === 'code' && bench.scenes.known(segment.id)?.trouble ? ' bad' : ''}`}
-                    style={{ left: GUTTER + segment.start * scale, width: Math.max(3, segment.duration * scale - 1) }}
+                    className={`segment ${segment.row}${halfOf(segment, inLine)}${(segment.source === 'auto' && !segment.locked) || (segment.row === 'show' && isAlong(film, segment)) ? '' : ' own'}${fixed(segment) ? ' fixed' : ''}${segment.kind === 'code' && bench.scenes.known(segment.id)?.trouble ? ' bad' : ''}${drag?.onto && segment.id === drag.id ? ' lifted' : ''}`}
+                    style={{ left: GUTTER + segment.start * scale, width: Math.max(3, segment.duration * scale - 1), ...(drag?.onto && segment.id === drag.id ? { translate: `0 ${drag.onto.by}px` } : {}) }}
                     aria-pressed={picked.has(segment.id)}
                     title={titleOf(film, segment)}
                     onPointerDown={event => take(event, segment)}

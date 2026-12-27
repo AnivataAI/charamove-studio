@@ -2,6 +2,7 @@
 // through both; what she stands before and how she is seen stays, on the side that is not on, as it was next to the cut.
 
 import type { Film, Segment } from './document.ts'
+import { isByFigures } from './document.ts'
 import { usesOf, type Use } from '../scenes/uses.ts'
 import { endOf } from './document.ts'
 import { wholeFilm } from './cast.ts'
@@ -18,21 +19,30 @@ export function worksOn(film: Pick<Film, 'scenes'>, segment: Segment): readonly 
 }
 
 export type Side = 'before' | 'after'
-const joins = (film: Film, segment: Segment) => worksOn(film, segment).some(use => use === 'before' || use === 'after')
+const joins = (film: Pick<Film, 'scenes'>, segment: Segment) => worksOn(film, segment).some(use => use === 'before' || use === 'after')
 const [ANEW, ABOUT, JOINS, LOOKS] = [0, 1, 2, 3]
 /** What puts the picture together anew from what stands behind them and them, what is about them, what goes over a cut, and the others. */
-function rankOf(film: Film, segment: Segment): number {
+function rankOf(film: Pick<Film, 'scenes'>, segment: Segment): number {
   const uses = worksOn(film, segment)
-  return joins(film, segment) ? JOINS : uses.includes('behind') ? ANEW : uses.includes('people') ? ABOUT : LOOKS
+  // What is masked by the figures goes by where they are then: over a cut each side has its own.
+  return joins(film, segment) ? JOINS : uses.includes('behind') ? ANEW : uses.includes('people') || (segment.row === 'front' && isByFigures(segment.mask)) ? ABOUT : LOOKS
 }
+/** Whether two of one layer lie by when they begin. */
+export const alikeIn = (film: Pick<Film, 'scenes'>, a: Segment, b: Segment): boolean => rankOf(film, a) === rankOf(film, b)
 /**
- * What is before everyone at `time`, the lowest first: by what it does, then by when it begins. So none does away with
- * another: what goes over a cut makes one of its two sides, and a look is on what comes of it.
+ * How two of a row lie, the lower first: by their layers; of one layer by what they do, then by when they begin. So where
+ * no layer is said none does away with another: what goes over a cut makes one of its two sides, and a look is on what
+ * comes of it.
  */
-export const frontAt = (film: Film, time: number): Segment[] =>
-  film.segments.filter(segment => segment.row === 'front' && time >= segment.start && time < endOf(segment)).sort((a, b) => rankOf(film, a) - rankOf(film, b) || a.start - b.start)
-/** Those of them that each side of a cut, looked at at `time`, has on it by itself. */
-export const onSide = (film: Film, time: number): Segment[] => frontAt(film, time).filter(segment => rankOf(film, segment) < JOINS)
+export const lies = (film: Pick<Film, 'scenes'>, a: Segment, b: Segment): number => (a.layer ?? 0) - (b.layer ?? 0) || rankOf(film, a) - rankOf(film, b) || a.start - b.start
+const laidAt = (film: Pick<Film, 'scenes' | 'segments'>, row: Segment['row'], time: number): Segment[] =>
+  film.segments.filter(segment => segment.row === row && time >= segment.start && time < endOf(segment)).sort((a, b) => lies(film, a, b))
+/** What stands behind everyone at `time`, the lowest first. */
+export const behindAt = (film: Pick<Film, 'scenes' | 'segments'>, time: number): Segment[] => laidAt(film, 'backdrop', time)
+/** And what is before them. */
+export const frontAt = (film: Pick<Film, 'scenes' | 'segments'>, time: number): Segment[] => laidAt(film, 'front', time)
+/** What a side of the cut that `over` goes over, looked at at `at`, has on it by itself: what lies under `over`, but no other that goes over a cut. */
+export const onSide = (film: Film, { over, at }: Pick<Of, 'over' | 'at'>): Segment[] => frontAt(film, at).filter(segment => !joins(film, segment) && lies(film, segment, over) < 0)
 
 /** A side of the cut that `over` goes over, looked at at `at`. */
 export interface Of { over: Segment, side: Side, at: number }

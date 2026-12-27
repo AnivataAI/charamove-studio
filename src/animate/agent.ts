@@ -39,13 +39,14 @@ import { AgentScenes, told as stoppedAs, type Seen } from './agentScenes.ts'
 import { SceneStopped } from '../scenes/scenes.ts'
 import type { ReadyScene } from '../scenes/ready.ts'
 import { done, Refused, touchedBetween } from './commands.ts'
-import { endOf, KINDS, laneOf, newId } from './document.ts'
+import { endOf, isLaid, KINDS, LAID, laneOf, newId } from './document.ts'
 import { cutsOf, letteringFor, styleOf } from './lettering.ts'
 import { loops } from './loop.ts'
 import type { BeatFix } from './pulse.ts'
 import { perMinute, pulseOf } from './pulse.ts'
 import { Conflict } from './filmStore.ts'
 import { framesOf } from './exportFrames.ts'
+import { layerOver } from './layers.ts'
 import { roomFor } from './room.ts'
 import { around } from './shots.ts'
 import { readingsOf, readLines } from './hearing.ts'
@@ -863,7 +864,7 @@ export class Agent {
     refuseElsewhere(path)
     const { media, segment } = await this.bench.addMedia(path, role, { at: at ?? 0, by, read, who })
     const { seconds, width, height } = store.film.media[media]
-    if (role === 'image') return { data: { rev: revOf(store), media, width, height, how: 'It is on no row. A scene with a param of the type image draws with it: set that to this media, in values.' } }
+    if (role === 'image') return { data: { rev: revOf(store), media, width, height, how: `It is on no row. Use it as the mask of a segment (mask: "${media}"), or in a scene with a param of the type image that draws it: set that to this media, in values.` } }
     return { data: { rev: revOf(store), media, segment, seconds, width, height, film_seconds: store.film.seconds, ...(role === 'backing' ? musicOf(store.film) : {}), ...(role === 'voice' ? { how: store.film.words ? 'Now draft_timeline.' : 'Put in the words too, then draft_timeline.' } : {}) } }
   }
 
@@ -960,13 +961,14 @@ function stepOf(step: AskedStep, index: number, film: Film, canvas: Size = film.
       const who = whoOf(id)
       const amount = segment.row === 'her' && segment.amount === undefined && segment.part && segment.kind ? { amount: usual(segment.part, segment.kind, 0).amount } : {}
       const mouth = String(segment.mouth) === 'voice' ? { mouth: undefined } : {}
-      return { do: 'add', segment: { ...still(ways(plain as Segment, segment.row)), ...(who === undefined ? {} : { who }), ...amount, ...mouth, ...(stand && Object.keys(stand).length > 0 ? { stand: { ...(otherOf(film, who) ?? film).stand, ...stand } } : {}), locked: segment.locked ?? true } }
+      return { do: 'add', segment: { ...still(ways(plain as Segment, segment.row)), ...(who === undefined ? {} : { who }), ...amount, ...mouth, ...(stand && Object.keys(stand).length > 0 ? { stand: { ...(otherOf(film, who) ?? film).stand, ...stand } } : {}), ...(segment.row === 'front' && segment.layer === undefined ? layerOver(film, segment as Segment) : {}), locked: segment.locked ?? true } }
     }
     case 'change': {
       const id = need(step.id, 'id')
       // One who is seen all along has no segment of it yet.
       const was = lined(film).segments.find(segment => segment.id === id)
-      const set = still(ways(only(need(step.set, 'set'), ['move', 'zoom', 'x', 'y', 'part', 'kind', 'start', 'duration', 'amount', 'side', 'peak', 'fadeIn', 'fadeOut', 'ease', 'curve', 'repeat', 'then', 'locked', 'media', 'mouth', 'into', 'gain', 'text', 'under', 'strong', 'take', 'layout', 'who', 'stand', 'enter', 'leave', 'scene', 'values'], index), was?.row))
+      const set = still(ways(only(need(step.set, 'set'), ['move', 'zoom', 'x', 'y', 'part', 'kind', 'start', 'duration', 'amount', 'side', 'peak', 'fadeIn', 'fadeOut', 'ease', 'curve', 'repeat', 'then', 'locked', 'media', 'mouth', 'into', 'gain', 'text', 'under', 'strong', 'take', 'layout', 'who', 'stand', 'enter', 'leave', 'scene', 'values', 'row', 'layer', 'opacity', 'blend', 'mask'], index), was?.row))
+      if (set.row !== undefined && !(was && isLaid(was.row) && isLaid(set.row))) throw new Refused(index, `row is changed between ${LAID.join(' and ')} only`)
       if ('who' in set) Object.assign(set, { who: whoOf(set.who) })
       if (String(set.layout) === '') Object.assign(set, { layout: undefined })
       if (set.take === 0) Object.assign(set, { take: undefined })
@@ -1060,7 +1062,7 @@ function stepsOf(steps: readonly AskedStep[], film: Film, canvas: Size | undefin
       if (step.make_room && !line) {
         const id = own.do === 'add' ? own.segment.id : (own as { id: string }).id
         const [was, put] = [now, next].map(({ segments }) => segments.find(segment => segment.id === id))
-        all = [...all, ...(was ? around(now, was, put ?? null, used) : roomFor(now, put!, used))]
+        all = [...all, ...(was ? around(now, was, put ?? null, used, true) : roomFor(now, put!, used, true))]
         next = done(now, all, 'agent')
       }
       now = next
@@ -1177,7 +1179,8 @@ function notesOn(film: Film, changed: readonly Segment[], most: (who: Who) => Ri
     if (past > 0.05) notes.push(`${segment.id} goes on ${thousandths(past)} s after its sound is over: there is nothing to be heard.`)
     if (segment.part === 'performance' && segment.mouth === undefined && film.segments.some(each => each.row === 'mouth' && each.who === segment.who && each.start < endOf(segment) && endOf(each) > segment.start)) notes.push(`${segment.id}: where there are mouth shapes they move her mouth, not what was recorded. mouth: own has it the other way.`)
     const over = overs.get(segment.id)
-    if (over) notes.push(`${segment.id} and ${over.id} (${over.kind}, ${over.start} to ${Math.round(endOf(over) * 1000) / 1000}) ${segment.row === 'caption' || segment.row === 'camera' ? 'are there' : 'move the same part'} at once: the later one takes over.`)
+    if (over && segment.row === 'backdrop') notes.push(`${segment.id} and ${over.id} are both there from ${thousandths(Math.max(segment.start, over.start))} to ${thousandths(Math.min(endOf(segment), endOf(over)))}, on one layer: the one that begins later lies over the other. If only one is meant, make_room.`)
+    else if (over) notes.push(`${segment.id} and ${over.id} (${over.kind}, ${over.start} to ${Math.round(endOf(over) * 1000) / 1000}) ${segment.row === 'caption' || segment.row === 'camera' ? 'are there' : 'move the same part'} at once: the later one takes over.`)
   }
   return notes.length > 0 ? { notes: notes.length > MOST_NOTES ? [...notes.slice(0, MOST_NOTES), `${notes.length - MOST_NOTES} more.`] : notes } : {}
 }

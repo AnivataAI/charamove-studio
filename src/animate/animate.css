@@ -209,6 +209,7 @@
 .segment.own { background: var(--rail); color: var(--ink); }
 .segment:is(.her, .mouth).own:not([aria-pressed="true"]) { box-shadow: inset 0 -2px 0 var(--dim); }
 .segment:hover { background: var(--rail); color: var(--ink); }
+.segment.lifted { z-index: 1; box-shadow: 0 2px 8px rgb(0 0 0 / 0.4); }
 .segment.fixed { cursor: pointer; }
 .segment.fixed:is(::before, ::after) { display: none; }
 .segment[aria-pressed="true"] { background: var(--rail); color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--ink); }

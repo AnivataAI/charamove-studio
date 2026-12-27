@@ -5,8 +5,8 @@ import type { Scene } from '../animate/document.ts'
 /** Which there are, each with what it is for (`cut`: over a cut) and what it is, for an AI. */
 export const READY_SCENES = [
   { id: 'flow', group: 'behind', what: 'slow bent gradients in three colours (one shader)' },
-  { id: 'stars', group: 'behind', what: 'a night sky that drifts, with meteors (2D, each star by its number)' },
-  { id: 'petals', group: 'behind', what: 'petals falling; see-through too, for the front (2D)' },
+  { id: 'stars', group: 'behind', what: 'a night sky that drifts, with meteors (2D, each star by its number); it paints the whole sky: over another backdrop use blend screen, with sky and glow black' },
+  { id: 'petals', group: 'behind', what: 'petals falling; see-through with clear: true, for the front (2D)' },
   { id: 'rain', group: 'behind', what: 'rain at night before lights out of focus (2D)' },
   { id: 'grid', group: 'behind', what: 'a ground of lines to the horizon, on the beat (shader)' },
   { id: 'rays', group: 'behind', what: 'rays and printed dots from behind her head (2D, by her face and the bars)' },
