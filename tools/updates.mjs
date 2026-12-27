@@ -19,6 +19,7 @@ const KINDS = [
   [/x64[^/]*\.msi$/, ['windows-x86_64-msi']],
   [/amd64\.AppImage$/, ['linux-x86_64-appimage', 'linux-x86_64']],
   [/amd64\.deb$/, ['linux-x86_64-deb']],
+  [/x86_64\.rpm$/, ['linux-x86_64-rpm']],
 ]
 
 export const systemsOf = name => KINDS.find(([ending]) => ending.test(name))?.[1] ?? []
