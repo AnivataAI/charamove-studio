@@ -24,11 +24,11 @@ use crate::library::{unique, write_synced};
 use crate::package_id::is_package_id;
 
 /// The newest format of a film this studio knows: `VERSION` of src/animate/document.ts, whose test reads this.
-const VERSION: u64 = 17;
-const FILM: &str = "animation.json";
+pub(crate) const VERSION: u64 = 17;
+pub(crate) const FILM: &str = "animation.json";
 const HISTORY_KEPT: usize = 12;
 const HISTORY_APART: Duration = Duration::from_secs(5 * 60);
-const MOST_BYTES: u64 = 1024 * 1024 * 1024;
+pub(crate) const MOST_BYTES: u64 = 1024 * 1024 * 1024;
 const SOUNDS: [&str; 8] = ["wav", "mp3", "m4a", "aac", "flac", "ogg", "opus", "aiff"];
 const PICTURES: [&str; 4] = ["png", "jpg", "jpeg", "webp"];
 const VIDEOS: [&str; 5] = ["mp4", "mov", "m4v", "webm", "mkv"];
@@ -298,7 +298,7 @@ impl Animations {
         part_of(&self.media_path(hash, ext)?, at, length)
     }
 
-    fn media_path(&self, hash: &str, ext: &str) -> Result<PathBuf, String> {
+    pub(crate) fn media_path(&self, hash: &str, ext: &str) -> Result<PathBuf, String> {
         if !is_package_id(hash) || !(SOUNDS.contains(&ext) || PICTURES.contains(&ext) || VIDEOS.contains(&ext)) {
             return Err("no such media".into());
         }
@@ -307,7 +307,7 @@ impl Animations {
 
     /// Begins a file of the page's in `dir`, to be called `name`.
     pub fn begin(&self, dir: &Path, name: &str, ext: &str) -> Result<String, String> {
-        if !WRITTEN.contains(&ext) {
+        if !WRITTEN.contains(&ext) && ext != crate::film_file::ENDING {
             return Err("not a file the studio writes".into());
         }
         if !dir.is_absolute() {
@@ -319,6 +319,11 @@ impl Animations {
         let begun = Begun { file, partial, dir: dir.to_owned(), name: safe_name(name), ext: ext.to_owned(), _awake: Awake::new("Writing a file", true) };
         self.begun.lock().expect("files lock").insert(session.clone(), begun);
         Ok(session)
+    }
+
+    /// The file `session` is written into.
+    pub(crate) fn being_written(&self, session: &str) -> Result<fs::File, String> {
+        self.begun.lock().expect("files lock").get(session).ok_or("the file is not being written")?.file.try_clone().map_err(|error| error.to_string())
     }
 
     pub fn write_at(&self, session: &str, at: u64, bytes: &[u8]) -> Result<(), String> {
@@ -397,7 +402,7 @@ fn is_film_id(id: &str) -> bool {
 }
 
 /// The version of the format a film is written in; None when it is not a film.
-fn version_of(film: &[u8]) -> Option<u64> {
+pub(crate) fn version_of(film: &[u8]) -> Option<u64> {
     #[derive(Deserialize)]
     struct Head {
         format: String,

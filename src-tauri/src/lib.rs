@@ -6,6 +6,7 @@ mod awake;
 mod bridge;
 mod chara_file;
 mod characters;
+mod film_file;
 mod kept_scenes;
 mod library;
 mod mcp;
@@ -507,6 +508,18 @@ async fn write_film(films: SharedFilms<'_>, id: String, film: String) -> Result<
     with_films(films.inner(), move |films| films.write(&id, &film)).await
 }
 
+/// Writes film `id`, as it was last written, with what is in it as one file in `dir`; gives where.
+#[tauri::command]
+async fn save_film(films: SharedFilms<'_>, id: String, dir: PathBuf) -> Result<PathBuf, String> {
+    with_films(films.inner(), move |films| films.save_file(&id, &dir)).await
+}
+
+/// Takes in the film in the file at `path`; gives its id.
+#[tauri::command]
+async fn take_film(films: SharedFilms<'_>, path: PathBuf) -> Result<String, String> {
+    with_films(films.inner(), move |films| films.take_file(&path)).await
+}
+
 #[tauri::command]
 async fn import_media(films: SharedFilms<'_>, path: PathBuf) -> Result<MediaKept, String> {
     with_films(films.inner(), move |films| films.import(&path)).await
@@ -726,6 +739,8 @@ pub fn run() {
             films,
             read_film,
             write_film,
+            save_film,
+            take_film,
             import_media,
             voices,
             words_in,

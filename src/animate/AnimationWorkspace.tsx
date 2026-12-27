@@ -66,6 +66,8 @@ import { asWanted } from './written'
 import './animate.css'
 
 export const SOUND_FILES = ['wav', 'mp3', 'm4a', 'aac', 'flac', 'ogg', 'opus']
+/** `ENDING` of src-tauri/src/film_file.rs. */
+const FILM_FILE = 'charafilm'
 const CHARACTER_FILES = Object.values(MAKERS).map(({ ending }) => ending)
 const VIDEO_FILES = ['mp4', 'mov', 'm4v', 'webm', 'mkv']
 export const PICTURE_FILES = ['png', 'jpg', 'jpeg', 'webp', ...VIDEO_FILES]
@@ -475,6 +477,27 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
     }
   }
 
+  /** Writes a film as a file of its own, with what is in it. */
+  const saveFilm = async (id: string) => {
+    if (choosing.current) return
+    choosing.current = true
+    try {
+      const dir = await open({ directory: true, title: words.exportHint })
+      if (typeof dir !== 'string') return
+      setAsking(false)
+      say(words.exported(await bench.saveFile(id, dir)), true, true)
+    } catch (error) {
+      fail(error)
+    } finally {
+      choosing.current = false
+    }
+  }
+  const takeFilm = (path: string) => bench.takeFile(path).then(lost => { if (lost > 0) fail(words.lost(lost)) }, fail)
+  const openFilmFile = async () => {
+    const path = await open({ title: words.openFilm, filters: [{ name: words.films, extensions: [FILM_FILE] }] })
+    if (typeof path === 'string') await takeFilm(path)
+  }
+
   const undo = () => {
     const undone = store?.undo()
     if (!undone) return
@@ -653,6 +676,11 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
   const onDropped = useRef<(dropped: Dropped) => void>(() => {})
   onDropped.current = dropped => {
     if (!shown || covered) return
+    if (dropped.kind !== 'away' && dropped.paths[0]?.toLowerCase().endsWith(`.${FILM_FILE}`)) {
+      setDropping(dropped.kind === 'over' ? words.dropFilm : null)
+      if (dropped.kind === 'drop') void takeFilm(dropped.paths[0])
+      return
+    }
     if (film?.action?.lines) {
       const some = dropped.kind !== 'away' && dropped.paths.some(path => { const ending = /\.([^./\\]+)$/.exec(path)?.[1].toLowerCase(); return ending === undefined || SOUND_FILES.includes(ending) })
       setDropping(dropped.kind === 'over' && some ? words.dropLines : null)
@@ -721,7 +749,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
           <IconButton icon="right" name={copy.foldRight} command="right" pressed={sided} disabled={!film && !beginning} onClick={panels.toggleRight} />
         </div>
       </header>
-      {panels.left && <MediaPanel bench={bench} state={state} film={film} kind={kind} onKind={listed} onAct={action => void beginAction(action)} onError={troubled} />}
+      {panels.left && <MediaPanel bench={bench} state={state} film={film} kind={kind} onKind={listed} onSave={id => void saveFilm(id)} onOpenFile={() => void openFilmFile()} onAct={action => void beginAction(action)} onError={troubled} />}
       <main className={working ? 'stage' : 'stage empty'} onContextMenu={event => menuAt(event, working ? stageMenu() : [], event.currentTarget)}>
         {film && working
           ? <FilmStage key={film.id} bench={bench} state={all} film={whole!} shown={shown} taking={taking} chosen={segment} onChoose={setChosen} onError={fail} marking={marking} marked={marked} onMarked={setMarked} locked={planning} />
@@ -792,6 +820,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
           as={asWanted(film, asked?.id === film.id ? asked.as : {})}
           onAs={as => setAsked(asked => ({ id: film.id, as: { ...(asked?.id === film.id ? asked.as : {}), ...as } }))}
           onExport={(name, pictures) => void exportFilm(name, pictures)}
+          onSave={() => void saveFilm(film.id)}
           onClose={() => setAsking(false)}
         />
       )}

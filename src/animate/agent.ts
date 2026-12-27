@@ -128,6 +128,9 @@ const REASONS: Record<string, [string, string]> = {
   'lines-busy': ['busy', 'Other voices are being taken in. Try again in a few seconds.'],
   'table-astray': ['bad_value', 'It cannot be told which row is of which line: no cell is the name of a line, and there are not as many rows as lines. get_project lists the lines. Nothing was done.'],
   'too-long': ['bad_value', 'The sound is longer than 20 minutes, the longest a film can be.'],
+  'film-not-one': ['bad_value', 'This file is not a film of the studio’s (.charafilm).'],
+  'film-large': ['bad_value', 'This film file holds more than can be taken in.'],
+  'film-broken': ['bad_value', 'This film file is damaged.'],
   'not-a-film': ['cannot_do', 'This film cannot be read.'],
   'film-newer': ['needs_update', 'This film was made with a newer studio. Ask the user to update.'],
   'no-encoder': ['cannot_do', 'This computer cannot make an MP4.'],
@@ -693,7 +696,17 @@ export class Agent {
     return { data: { rev, checked: { from: begin, to: end }, found: found.slice(0, MOST_FOUND), ...(found.length > MOST_FOUND ? { more: found.length - MOST_FOUND } : {}), ...this.notesOn(film, film.segments.filter(segment => segment.start < end && endOf(segment) > begin)), how: found.length === 0 ? 'Nothing was measured to be wrong. Whether it looks right, only look tells.' : 'Look at each before you change it: what is measured may be meant.' } }
   }
 
-  private async open({ project, new: name, figure: key, version, action, beside = false, who: id, base_rev }: { project?: string, new?: string, figure?: string, version?: string, action?: string, beside?: boolean, who?: string, base_rev?: string }, by: By): Promise<Done> {
+  private async open({ file, ...asked }: { file?: string, project?: string, new?: string, figure?: string, version?: string, action?: string, beside?: boolean, who?: string, base_rev?: string }, by: By): Promise<Done> {
+    if (file === undefined) return this.openKept(asked, by)
+    if (Object.keys(asked).length > 0) throw new NotDone('bad_value', 'file goes alone.')
+    refuseElsewhere(file)
+    const lost = await this.bench.takeFile(file, by.signal)
+    this.onShow()
+    const { data } = await this.project({}, by)
+    return { data: { ...data, ...lostOf(lost) } }
+  }
+
+  private async openKept({ project, new: name, figure: key, version, action, beside = false, who: id, base_rev }: { project?: string, new?: string, figure?: string, version?: string, action?: string, beside?: boolean, who?: string, base_rev?: string }, by: By): Promise<Done> {
     if (project !== undefined && name !== undefined) throw new NotDone('bad_value', 'Give project or new, not both.')
     if (project === undefined && name === undefined && key === undefined) throw new NotDone('bad_value', 'Give project, new or figure.')
     if (action !== undefined && name === undefined) throw new NotDone('bad_value', 'action begins a new one: give new, its name, too.')
@@ -728,7 +741,7 @@ export class Agent {
     }
     await Promise.all([this.bench.loaded(), this.bench.loadMedia()])
     const { data } = await this.project({}, by)
-    return { data: { ...data, ...(lost > 0 ? { lost_segments: lost, lost_how: 'So many segments of this film could not be read, and are not in it. Tell the user.' } : {}) } }
+    return { data: { ...data, ...lostOf(lost) } }
   }
 
   private async edit({ base_rev, label, dry_run = false, steps, plan = false }: { plan?: boolean, base_rev: string, label: string, dry_run?: boolean, steps: AskedStep[] }, by: By): Promise<Done> {
@@ -968,13 +981,17 @@ export class Agent {
     }
   }
 
-  private async export({ dir, name, what, at, from, to, every, short_side: side, fps, quality, sound }: { what?: 'film' | Pictures['what'], at?: number, from?: number, to?: number, every?: number, dir?: string, name?: string, short_side?: number, fps?: number, quality?: Quality, sound?: boolean }, by: By): Promise<Done> {
+  private async export({ dir, name, what, at, from, to, every, short_side: side, fps, quality, sound }: { what?: 'film' | 'file' | Pictures['what'], at?: number, from?: number, to?: number, every?: number, dir?: string, name?: string, short_side?: number, fps?: number, quality?: Quality, sound?: boolean }, by: By): Promise<Done> {
     const { film } = this.store()
     if (dir !== undefined) refuseElsewhere(dir)
     const wanted = { ...(side ? { side } : {}), ...(fps ? { fps } : {}), ...(quality ? { quality } : {}), ...(sound === undefined ? {} : { sound }) }
     if (film.action && Object.keys(wanted).length > 0) throw new NotDone('cannot_do', 'short_side, fps, quality and sound are for a film. An action is written as its own frame says: set that with edit_timeline, film.')
     if (side && !sidesFor(film.frame).includes(side)) throw new NotDone('cannot_do', `This film can be written with a short_side of ${sidesFor(film.frame).join(', ')}.`)
     const as = asWanted(film, wanted)
+    if (what === 'file') {
+      const path = await this.bench.saveFile(film.id, dir ?? await this.host.filmsFolder())
+      return { data: { path, how: 'The film itself with its sounds, pictures and videos, not the figures: open_project with file opens it, here or in another studio.' } }
+    }
     if (what && what !== 'film') {
       if (film.action) throw new NotDone('cannot_do', 'An action is written as its frames: leave what out.')
       if ([at, from, to].some(time => time !== undefined && time > film.seconds) || (from ?? 0) > (to ?? film.seconds)) throw new NotDone('bad_value', `The film is ${film.seconds} s long.`)
@@ -1193,6 +1210,8 @@ function only(set: Record<string, unknown>, names: readonly string[], index: num
 }
 
 /** A segment for an AI to read: what is as usual is left out, and who made it is said. */
+const lostOf = (lost: number) => (lost > 0 ? { lost_segments: lost, lost_how: 'So many segments of this film could not be read, and are not in it. Tell the user.' } : {})
+
 function plain({ source, locked, of: _, leans: __, ...segment }: Segment): Record<string, unknown> {
   return { ...segment, by: source, ...(locked ? { locked } : {}) }
 }

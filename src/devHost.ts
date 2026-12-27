@@ -192,6 +192,19 @@ export const devHost: StudioHost = {
     return { name: decodeURIComponent(path.split(/[\\/]/).pop()!), bytes: bytes.byteLength }
   },
   videoPart: async (path, at, length) => looked.get(path)!.slice(at, at + length),
+  // What is in it stays in this page's memory: the file is the film's text alone.
+  saveFilm: async id => {
+    const { film } = films.get(id)!
+    ;(globalThis as { madeFile?: Blob }).madeFile = new Blob([JSON.stringify(film)])
+    return `${film.name}.charafilm`
+  },
+  takeFilm: async path => {
+    const film = await (await fetch(path)).json().catch(() => null)
+    if (film?.format !== 'myriad-animation') throw new Error('film-not-one')
+    const id = crypto.randomUUID()
+    films.set(id, { film: { ...film, id }, changed: Date.now() })
+    return id
+  },
   // The dictionary is the shell's: kanji are passed over here.
   readings: async lines => lines,
   keepPackage: async () => {},
