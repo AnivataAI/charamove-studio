@@ -20,7 +20,7 @@ float there(vec2 p) { vec2 q = turned(p); return any(lessThan(q, vec2(0))) || an
 // By how much of her is near: scissors go round a lock of hair, not every hair.
 float cut(vec2 p, float wide) { float sum = 0.; for (int i = 0; i < 36; i++) { float a = float(i) * 2.39996; sum += there(p + vec2(cos(a), sin(a)) * sqrt((float(i) + .5) / 36.) * wide); } return sum / 36.; }
 void main() {
-  float unit = size.y / 1080., wide = max(1.5, border * 1.35 * unit);
+  float unit = min(size.x, size.y) / 1080., wide = max(1.5, border * 1.35 * unit);
   float card = smoothstep(.08, .16, cut(at, wide));
   float edge = smoothstep(.08, .16, cut(at - vec2(2.2, 2.6) * unit, wide));
   float under = 0.;
@@ -36,10 +36,11 @@ void main() {
   colour = vec4(mix(c, sheet, card), 1.);
 }`
 
-export function draw({ shade, params, time, width, height, figure, noise }) {
+export function draw({ shade, params, time, width, height, noise }) {
   const step = Math.floor(time * 8) / 8
-  const box = figure
-  const foot = [box ? box.x + box.width / 2 : width / 2, height]
   const { border, paper, shadow, tilt } = params
-  shade(CUT, { border, paper, shadow, foot, angle: noise(step * 0.9, 1) * 0.03 * tilt, off: [noise(step * 1.1, 5) * 6 * tilt * height / 1080, noise(step * 1.3, 9) * 4 * tilt * height / 1080] })
+  /** To one side and the other. */
+  const sway = (at, seed) => (noise(at, seed) * 2 - 1) * tilt
+  const unit = Math.min(width, height) / 1080
+  shade(CUT, { border, paper, shadow, foot: [width / 2, height], angle: sway(step * 0.9, 1) * 0.02, off: [sway(step * 1.1, 5) * 6 * unit, sway(step * 1.3, 9) * 4 * unit] })
 }

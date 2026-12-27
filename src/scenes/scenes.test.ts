@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readdirSync } from 'node:fs'
 import { test } from 'node:test'
 import { newFilm } from '../animate/document.ts'
 import type { Segment } from '../animate/document.ts'
@@ -121,4 +122,9 @@ test('the scenes that are there have code, and no loop in them is refused', asyn
     for (const [, shader] of code.matchAll(/const [A-Z]+ = `([\s\S]*?)`/g)) assert.doesNotThrow(() => counted(shader, 'N'), id)
   }
   assert.match(await sceneGuide(), /export function draw/)
+})
+
+test('each that is there to begin with has a small picture to be chosen by', () => {
+  const there = readdirSync(new URL('./ready/', import.meta.url))
+  assert.deepEqual(READY_SCENES.filter(({ id }) => !there.includes(`${id}.webp`)).map(({ id }) => id), [])
 })

@@ -17,7 +17,7 @@ float value(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f)
 vec3 her(vec2 p) { vec4 s = texture(people, p); return mix(vec3(1), s.rgb, s.a); }
 vec3 far(vec2 p) { return texture(behind, p).rgb; }
 void main() {
-  float unit = size.y / 1080.;
+  float unit = min(size.x, size.y) / 1080.;
   // The hand is not quite steady.
   vec2 p = at + (vec2(value(at / unit * .02 + turn * 7.), value(at / unit * .02 + turn * 13. + 40.)) - .5) * 3.2 * unit;
   vec3 near = vec3(0), wide = vec3(0), nearB = vec3(0), wideB = vec3(0);

@@ -241,7 +241,7 @@ const parts: Record<string, () => Promise<void>> = {
     await check('they are let go of', lost === null, { many, lost: String(lost) })
     room.close()
   },
-  /** How what is drawn lies over what is under it: how much there is of it, how the colours go together, and where it is seen. */
+  /** What makes another picture of those there: the same at every moment, and no light on a face. */
   async looks() {
     // A street with lamps, and someone in the middle whose face a lamp is behind.
     const [width, height] = [640, 360]
@@ -266,7 +266,27 @@ const parts: Record<string, () => Promise<void>> = {
       // A lamp behind a face is not brighter there than the face beside it.
       if ('on' in values && values.on === 'glass') await check('no light lies on a face in the glass', seen(one, 320, 140) <= seen(one, 292, 140) + 30 && seen(one, 80, 140) > 600, [seen(one, 320, 140), seen(one, 292, 140), seen(one, 80, 140)])
     }
+    // Upside down, not there yet, and as many as there may be: each before a lamp of their own.
+    const glass = async (values: object, across: readonly number[]) => {
+      const room = await opened((await readyScene('mirrored')).code, { values: { on: 'glass', ...values } })
+      const made = (paint: (context: OffscreenCanvasRenderingContext2D) => void) => { const canvas = new OffscreenCanvas(width, height); paint(canvas.getContext('2d')!); return canvas.transferToImageBitmap() }
+      const lamps = () => made(context => { context.fillStyle = '#8fa4c0'; context.fillRect(0, 0, width, height); context.fillStyle = '#ffffff'; for (const x of across) context.fillRect(x - 12, 128, 24, 24) })
+      const all = () => made(context => { context.fillStyle = '#806050'; for (const x of across) { context.beginPath(); context.arc(x, 140, 40, 0, 7); context.fill() } })
+      const figures = across.map((x, at) => ({ id: `c${at + 1}`, x: (x - 40) * 3, y: 240, width: 240, height: 900, face: { x: (x - 40) * 3, y: 300, width: 240, height: 240 } }))
+      const { picture } = await room.draw({ ...moment(1), figures } as never, 5000, { picture: lamps(), behind: lamps(), people: all() } as unknown as Pictures)
+      const context = new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true })!
+      context.drawImage(picture, 0, 0, width, height)
+      picture.close()
+      room.close()
+      const { data } = context.getImageData(0, 0, width, height)
+      return across.map(x => seen(data, x, 140))
+    }
+    const six = await glass({ much: 1 }, [55, 160, 265, 370, 475, 580])
+    await check('nor on any of six', Math.max(...six) < 560 && Math.max(...six) - Math.min(...six) < 60, six)
+    const none = await glass({ much: 0 }, [320])
+    await check('where nobody is seen yet nothing is dark', none[0] > 600, none)
   },
+  /** How what is drawn lies over what is under it: how much there is of it, how the colours go together, and where it is seen. */
   async layers() {
     const filled = async (across: number, down: number, ...parts: [colour: string, x: number, width: number][]) => {
       const context = new OffscreenCanvas(across, down).getContext('2d')!
