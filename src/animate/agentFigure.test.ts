@@ -120,13 +120,18 @@ function studio(site = false) {
       if (path.endsWith('odd.png')) throw Object.assign(new Error('of another shape'), { name: 'Unpaintable' })
       return { layer, drawn: { of: 'was', image: path }, again: false, ...(path.endsWith('small.png') ? { scaled: 'made larger' } : {}) }
     },
-    layersBy: async (_host, _laid, layers, redrawn, code) => {
+    layersBy: async (_host, _laid, layers, redrawn, code, _points, still) => {
       painted.push([...layers, redrawn])
+      if (code.includes('slow')) for (;;) {
+        await new Promise(resolve => setTimeout(resolve, 5))
+        still()
+      }
       if (code.includes('wrong')) throw Object.assign(new Error('the code went wrong in line 2'), { name: 'Unpaintable' })
       const same = code.includes('nothing') ? [...layers] : []
       return { made: layers.map(layer => ({ layer, drawn: same.length > 0 ? redrawn?.[layer] : { of: 'was', image: `${layer} by code` } })), same, said: said(code) }
     },
     heldOf: () => [],
+    takeOut: async (_host, _about, piece, dir, name) => ({ path: `${dir}/${name}.png`, guide: piece.image }),
     newBy: async (_host, about, code, size) => {
       painted.push([about.name, size])
       return { image: { hash: 'new', width: 40, height: 20 }, frame: { width: size.width, height: size.height, left: 10, top: 0 }, said: said(code) }
@@ -452,7 +457,26 @@ test('a piece drawn by code is called what the AI likes in the same call, and is
   await fails(/4096/, { do: 'add', code: CODE, width: 5000, height: 10 })
   await fails(/another piece already/, { do: 'add', code: CODE, width: 9, height: 9, as: 'earwear:ring' })
   await fails(/another piece already/, { do: 'add', code: CODE, width: 9, height: 9, as: 'a' }, { do: 'add', code: CODE, width: 9, height: 9, as: 'a' })
+  await fails(/no piece a/, { do: 'add', code: CODE, width: 9, height: 9, as: 'a' }, step('drop', 'a'), step('rename', 'a', { name: 'x' }))
   await fails(/no piece b/, { do: 'add', code: CODE, width: 9, height: 9, as: 'a' }, step('rename', 'b', { name: 'x' }))
+})
+
+test('what draws is stopped between one layer and the next, and nothing is changed', async () => {
+  const { agent, did, draft, painted } = await opened()
+  const before = draft()
+  const going = agent.answer({ client: 'claude-code', from: 1, tool: 'edit_figure', args: { base_rev: (await did('get_figure')).edit.rev, label: 'x', steps: [step('colour', 'earwear:ring', { hue: 3 }), { do: 'redraw', piece: 'earwear:ring', code: `${CODE} slow` }] } })
+  while (painted.length === 0) await new Promise(resolve => setTimeout(resolve, 5))
+  const { id } = (agent as unknown as { jobs: { id: string }[] }).jobs.at(-1)!
+  await agent.answer({ client: 'claude-code', from: 1, tool: 'job', args: { job: id, action: 'cancel' } })
+  assert.equal((await going as { code: string }).code, 'stopped')
+  assert.equal(draft(), before)
+})
+
+test('a name is free again once its piece is dropped', async () => {
+  const { did, draft } = await opened()
+  const star = { do: 'add', as: 'a', code: CODE, width: 9, height: 9 }
+  const { named } = await did('edit_figure', { base_rev: (await did('get_figure')).edit.rev, label: '画', steps: [star, step('drop', 'a'), { ...star, kind: 'headwear' }, step('rename', 'a', { name: '二' })] })
+  assert.deepEqual([draft().added!.map(({ label }) => label), named], [['二'], { a: draft().added![0].target }])
 })
 
 test('the code of a picture is had again', async () => {

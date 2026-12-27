@@ -133,6 +133,8 @@ export function stepsDone(draft: Draft, rows: readonly PieceRow[], references: r
     for (const [name, id] of names) {
       const place = next.added?.findIndex(({ target }) => target === id) ?? -1
       if (place >= 0 && after.added?.length === next.added!.length) names.set(name, after.added[place].target)
+      // Dropped, or put back where it was split off: the name is free, and the id another's when it is given again.
+      else if (![...after.added ?? [], ...after.assigned ?? []].some(({ target }) => target === id)) names.delete(name)
     }
     if (step.as !== undefined) names.set(step.as, step.do === 'add' ? after.added!.at(-1)!.target : after.assigned!.at(-1)!.target)
     next = after

@@ -72,7 +72,7 @@ const LETTERING = tools.tools.find(({ name }) => name === 'edit_timeline')!.inpu
 const CHANGING = ['open_project', 'plan_film', 'edit_timeline', 'write_scene', 'add_media', 'draft_timeline', 'fit_mouth', 'ask_user']
 
 /** Jobs an AI can end. */
-const STOPPABLE = ['export', 'check', 'export_figure', 'ask_user']
+const STOPPABLE = ['edit_figure', 'export', 'check', 'export_figure', 'ask_user']
 
 /** Why one ended that the AI ended itself; else it was the user who cut it off. */
 const CANCELLED = 'cancelled'
@@ -284,7 +284,7 @@ export class Agent {
     const job = this.jobs.find(job => job.id === id && job.from === from)
     if (!job) return { ok: false, code: 'not_found', how: 'There is no such job: it was told of already, or the studio was opened again since. Read the project.' }
     if (action === 'cancel' && !job.answer) {
-      if (!STOPPABLE.includes(job.tool) && !job.reads) return { ok: false, code: 'cannot_do', how: 'Only an export, a check, a performance being read or a question to the user can be stopped. This ends by itself soon.' }
+      if (!STOPPABLE.includes(job.tool) && !job.reads) return { ok: false, code: 'cannot_do', how: 'Only an export, a check, a change to the figure, a performance being read or a question to the user can be stopped. This ends by itself soon.' }
       job.stop(CANCELLED)
     }
     if (action !== 'get') await settledWithin(job.ended, WAITED)
@@ -1314,7 +1314,7 @@ function refusal(error: unknown, cancelled = false): AgentAnswer {
   if (error instanceof Conflict) return { ok: false, code: 'changed_meanwhile', how: 'Someone has changed the same since you read it. Read the project again and decide from what is there now; when in doubt, ask the user. Nothing was done.', changed: error.changed.slice(0, 20) }
   if (error instanceof SceneStopped) return { ok: false, code: 'cannot_do', how: `The scene on ${error.segment} cannot be drawn at ${thousandths(error.time)} s (${error.trouble.message.slice(0, 300)}). Put it right with write_scene, or take it out. No file was left.` }
   const text = error instanceof Error ? error.message : String(error)
-  if (text === 'cut' && cancelled) return { ok: false, code: 'stopped', how: 'It was stopped. Pictures of layers written before that are still there.' }
+  if (text === 'cut' && cancelled) return { ok: false, code: 'stopped', how: 'It was stopped, and nothing was changed. Files written before that are still there.' }
   const known = REASONS[text]
   if (known) return { ok: false, code: known[0], how: known[1] }
   if (/^site-[a-z-]+$/.test(text)) return { ok: false, code: 'cannot_do', how: `The site did not give the figure (${text}). Tell the user to look at the connection to the site in the studio. Figures on this computer can still be changed.` }

@@ -7,14 +7,17 @@ const MOST = 500_000
 
 /** Where a picture lay in the canvas it was drawn on: what is kept of it is cut to what is drawn. */
 export interface Frame { width: number, height: number, left: number, top: number }
-interface Kept { code: string, images: Record<string, Frame | null> }
+/** Of a picture drawn by code: `frame`, of a piece that was added; `from`, the one it had before any code drew over it, and where in the canvas that lay. */
+export interface Drawing { frame?: Frame, from?: { image: string, left: number, top: number } }
+export interface Painted extends Drawing { code: string }
+interface Kept { code: string, images: Record<string, Drawing> }
 
-/** Keeps `code` for the picture `image`. `frame`: of a piece that was added. */
-export function keepCode(image: string, code: string, frame: Frame | null = null) {
+/** Keeps `code` for the picture `image`. */
+export function keepCode(image: string, code: string, drawing: Drawing = {}) {
   const others = all().map(kept => ({ ...kept, images: Object.fromEntries(Object.entries(kept.images).filter(([hash]) => hash !== image)) }))
   const same = others.find(kept => kept.code === code)
-  const next = [...others.filter(kept => kept !== same && Object.keys(kept.images).length > 0), { code, images: { ...same?.images, [image]: frame } }]
-  while (next.length > 1 && next.reduce((many, kept) => many + kept.code.length + Object.keys(kept.images).length * 120, 0) > MOST) next.shift()
+  const next = [...others.filter(kept => kept !== same && Object.keys(kept.images).length > 0), { code, images: { ...same?.images, [image]: drawing } }]
+  while (next.length > 1 && next.reduce((many, kept) => many + kept.code.length + Object.keys(kept.images).length * 250, 0) > MOST) next.shift()
   try {
     localStorage.setItem(KEY, JSON.stringify(next))
   } catch {
@@ -22,10 +25,19 @@ export function keepCode(image: string, code: string, frame: Frame | null = null
   }
 }
 
-/** The code `image` was drawn by, and its frame; undefined when it was not, or it is not known here. */
-export function codeOf(image: string | undefined): { code: string, frame: Frame | null } | undefined {
+/** The code `image` was drawn by, and how; undefined when it was not, or it is not known here. */
+export function codeOf(image: string | undefined): Painted | undefined {
   const kept = image === undefined ? undefined : all().find(({ images }) => Object.hasOwn(images, image))
-  return kept && { code: kept.code, frame: kept.images[image!] }
+  return kept && { ...kept.images[image!], code: kept.code }
+}
+
+/** Forgets all code, to make room for what matters more. */
+export function forgetCode() {
+  try {
+    localStorage.removeItem(KEY)
+  } catch {
+    // Nothing kept to forget.
+  }
 }
 
 function all(): Kept[] {

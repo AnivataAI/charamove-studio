@@ -58,7 +58,7 @@ const USUAL: readonly Asked[] = [{ head: 'straight' }, { head: 'turn-left' }, { 
 const SHAKEN = [0, 0.13, 0.25, 0.38, 0.63, 0.88, 1.4, 1.9, 2.6]
 
 /** What draws pictures of hers, and takes those that were drawn elsewhere: loaded once it is needed. */
-export type Painter = Pick<typeof import('./figurePaint.ts'), 'anew' | 'heldOf' | 'layerFrom' | 'layersBy' | 'newBy'>
+export type Painter = Pick<typeof import('./figurePaint.ts'), 'anew' | 'heldOf' | 'layerFrom' | 'layersBy' | 'newBy' | 'takeOut'>
 
 /** The steps of a call as they are taken in. */
 interface Bringing {
@@ -385,7 +385,7 @@ export class AgentFigure {
         const own = draft.added?.find(({ target }) => target === step.piece)
         if (own) brought.set(at, await this.repaint(step, own, draft, at, lay!, notes))
         else {
-          brought.set(at, { over: await this.drawn(step, draft, at, lay!, notes) })
+          brought.set(at, { over: await this.drawn(step, draft, at, lay!, notes, by) })
           cuts.set(at, cutKey(draft))
         }
         continue
@@ -422,6 +422,7 @@ export class AgentFigure {
       if (!mayGoOn(playback, out.playback)) throw new Refused(at, `${key} was made of a character whose terms and mark would not go with a piece of it: that can only be put on a figure of the same character, and is not to be brought in as a picture either`)
       brought.set(at, { taken: await takenWithBones(this.host, id, manifest, target!), from: playback, name: out.called(row) })
     }
+    refuseCut(by)
     return { brought, notes, cuts }
   }
 
@@ -481,7 +482,7 @@ export class AgentFigure {
   }
 
   /** The layers of one of her pieces that a step draws over, by its code or with the picture at its path. `draft`: as the steps before it leave her. */
-  private async drawn(step: FigureStep, draft: Draft, at: number, lay: Lay, notes: string[]): Promise<readonly Over[]> {
+  private async drawn(step: FigureStep, draft: Draft, at: number, lay: Lay, notes: string[], by: By): Promise<readonly Over[]> {
     const { out } = this.out()
     const { piece, path, code, layer } = step
     const row = withSplit(out.rows, draft.assigned).find(({ target }) => target === piece)
@@ -498,7 +499,7 @@ export class AgentFigure {
     // One picture of several is of all of them: a pattern goes on from one to the next.
     const layers = layer === undefined ? row.layers : [layerOf(row, step, at)]
     const laid: Laid = await lay(draft)
-    const { made, same, said, bare = [] } = await this.painting(at, painter => painter.layersBy(this.host, laid, layers, draft.changes[row.target]?.redrawn, code!, landmarksOf(out.playback, draft)))
+    const { made, same, said, bare = [] } = await this.painting(at, painter => painter.layersBy(this.host, laid, layers, draft.changes[row.target]?.redrawn, code!, landmarksOf(out.playback, draft), () => refuseCut(by)))
     const held = made.length < layers.length ? (await this.painter()).heldOf(laid, layers) : []
     notes.push(
       ...held.map(({ layer, pieces }) => `${layer} was not drawn over: it holds part of ${pieces.join(', ')}. Take that off, or split it off, first.`),
@@ -651,6 +652,13 @@ export class AgentFigure {
   async layersOut({ piece, layers }: { piece?: string, layers?: string[] }, dir: string, by: By): Promise<Done> {
     await this.free(by)
     const { hands, out } = this.out()
+    const own = out.editable && out.draft.added?.find(({ target }) => target === piece)
+    if (own) {
+      if (layers?.some(layer => layer !== piece)) throw new NotDone('bad_value', `${piece} was added, and is one layer: leave layers out.`)
+      const painter = await this.painter()
+      const { path, guide } = await hands.onGround(lay => painter.takeOut(this.host, this.given(out.draft, own.label, lay), own, dir, own.label))
+      return { data: { written: [{ layer: own.target, path, guide }], how: 'path is the piece’s picture alone, as large as it came and not turned; guide is all of her at that place, to draw by. Draw on path without changing its proportions, and put it back with edit_figure: redraw, with piece and path. Its place, size and colour stay as they are.' } }
+    }
     const row = out.rows.find(({ target }) => target === piece)
     if (!row || !out.editable) throw new NotDone(piece === undefined ? 'bad_value' : 'not_found', piece === undefined ? 'piece is needed: whose layers.' : `There is no piece ${piece} whose layers can be drawn over. get_figure lists them.`)
     const other = layers?.find(layer => !row.layers.includes(layer))
