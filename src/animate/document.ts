@@ -174,6 +174,8 @@ export interface Segment {
   beat?: number
   /** Of one that goes around: where what stands behind begins, −1 to 1, where it is not as far aside as it goes to the other side. */
   slide?: number
+  /** By itself, of one half of a shot cut in two: how far that leaned at most, degrees. */
+  leans?: number
   /** A sound's loudness, 0 to 2. */
   gain?: number
   /** On the mouth row: what is said there, as it was written. Of a caption: what is seen. Of a line of dialogue: what is said in it. */
@@ -558,7 +560,9 @@ export function wrongWith(segment: Segment, film: Pick<Film, 'media' | 'recordin
     for (const name of ['x', 'y'] as const) if (segment[name] !== undefined && !within(segment[name], -8, 8)) return `${name} must be −8 to 8 times what is seen`
     if (segment.roll !== undefined && !within(segment.roll, -20, 20)) return 'roll must be −20 to 20 degrees'
     if (segment.turn !== undefined && !within(segment.turn, -40, 40)) return 'turn must be −40 to 40 degrees'
-    if (!within((segment.roll ?? 0) + (segment.turn ?? 0), -20, 20)) return 'roll and turn together must be −20 to 20 degrees'
+    // What was cut in two is rounded.
+    if (!within((segment.roll ?? 0) + (segment.turn ?? 0), -20.001, 20.001)) return 'roll and turn together must be −20 to 20 degrees'
+    if (segment.leans !== undefined && !within(segment.leans, 0, 20.001)) return 'leans must be 0 to 20 degrees'
     for (const name of ['depth', 'hand', 'beat'] as const) if (segment[name] !== undefined && !within(segment[name], 0, 1)) return `${name} must be 0 to 1`
     if (segment.slide !== undefined && !(within(segment.slide, -1, 1) && String(segment.move).startsWith('around'))) return 'slide must be −1 to 1, for the moves around-left and around-right'
     if (segment.fadeOut !== undefined) return 'a shot has no fadeOut: the next one passes into it with its own fadeIn, or cuts without. To go back to the whole picture, add a shot of the kind whole'
@@ -604,7 +608,7 @@ export function wrongWith(segment: Segment, film: Pick<Film, 'media' | 'recordin
 }
 
 /** What a shot alone has. */
-const SHOT_ONLY = ['roll', 'turn', 'depth', 'hand', 'beat', 'slide'] as const
+const SHOT_ONLY = ['roll', 'turn', 'depth', 'hand', 'beat', 'slide', 'leans'] as const
 const isLens = ({ move, ...more }: { move?: Move, roll?: number, turn?: number, depth?: number, hand?: number, beat?: number }) => move?.startsWith('around') || SHOT_ONLY.some(name => (more as Partial<Segment>)[name] !== undefined)
 
 /** The rows of which each segment is of one figure. */
@@ -745,7 +749,7 @@ export const figureSince = (figure: Film['figure'] | undefined): number => (figu
 
 /** `film`, which is changed, with a look for the captions there are, and of the version that knows what is in it. */
 export function withLook(film: Film, look?: Captions): Film {
-  film.version = film.segments.reduce((most, segment) => Math.max(most, versionFor(segment)), Math.max(film.version, film.action?.lines ? LINES_SINCE : OLDEST, film.lettering ? LETTERING_SINCE : OLDEST, film.plan ? PLAN_SINCE : OLDEST, figureSince(film.figure), ...(film.others ?? []).map(({ figure }) => figureSince(figure)), film.others?.length ? CAST_SINCE : OLDEST, ...Object.values(film.scenes ?? {}).map(sceneSince)))
+  film.version = film.segments.reduce((most, segment) => Math.max(most, versionFor(segment)), Math.max(film.version, film.action?.lines ? LINES_SINCE : OLDEST, film.lettering ? LETTERING_SINCE : OLDEST, film.plan ? PLAN_SINCE : OLDEST, ...(film.plan?.put ?? []).map(versionFor), figureSince(film.figure), ...(film.others ?? []).map(({ figure }) => figureSince(figure)), film.others?.length ? CAST_SINCE : OLDEST, ...Object.values(film.scenes ?? {}).map(sceneSince)))
   if (!film.segments.some(({ row }) => row === 'caption')) return film
   // As they are they are the same ones: what is drawn by them is not drawn again.
   if (film.captions && film.captions.out === undefined) return film
