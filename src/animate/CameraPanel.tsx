@@ -16,6 +16,7 @@ import { callOf, everyone, filmOf, idOf, placesOf, standing, wholeFilm, whoOf } 
 import { clock, words } from './copy'
 import { FRAMINGS, MOVES } from './document'
 import { MoveIcon } from './MoveIcon'
+import { pulseOf } from './pulse'
 import { Seconds } from './Seconds'
 import { GLIDE, shotHere } from './shots'
 
@@ -29,6 +30,8 @@ const DRAWN: Record<string, ReactNode> = {
   still: <><rect x="4" y="6" width="16" height="12" rx="2" /><path d="M12 12v.01" strokeWidth="2.6" /></>,
   in: <path d="M4 4l5.500 5.500M9.500 5.500v4h-4M20 4l-5.500 5.500M14.500 5.500v4h4M4 20l5.500-5.500M9.500 18.500v-4h-4M20 20l-5.500-5.500M14.500 18.500v-4h4" />,
   out: <path d="M10 10L4 4M4 8V4h4M14 10l6-6M20 8V4h-4M10 14l-6 6M4 16v4h4M14 14l6 6M20 16v4h-4" />,
+  'around-left': <><circle cx="12" cy="10" r="3" /><path d="M20 13c1.500 3-3 5.500-8 5.500S2.500 16 4 13M4 13l-1.500 3M4 13l3.200 1" /></>,
+  'around-right': <><circle cx="12" cy="10" r="3" /><path d="M4 13c-1.500 3 3 5.500 8 5.500s9.500-2.500 8-5.500M20 13l1.500 3M20 13l-3.200 1" /></>,
 }
 const ARROWS: Partial<Record<string, string>> = { left: 'turn-left', right: 'turn-right', up: 'up', down: 'down' }
 
@@ -103,6 +106,9 @@ export function ShotList({ bench, state, film, act, onChoose, onMake }: { bench:
   )
 }
 
+/** What is left of `turn` where a shot leans `roll` to begin with: both together no farther than it can. */
+const within = (turn: number | undefined, roll: number) => (turn === undefined ? undefined : Math.max(-20, Math.min(20, roll + turn)) - roll || undefined)
+
 type Change = (change: Partial<Omit<Segment, 'id' | 'source'>>, name: string) => void
 
 /** What a shot is of, how it moves and how it comes. */
@@ -134,8 +140,13 @@ export function ShotFraming({ state, film, shot, onChange }: { state: BenchState
         </Field>
       )}
       <Field name={words.shotMove}>
-        <Picks name={words.shotMove} kinds={['still', ...MOVES] as const} names={words.shotMoves} value={shot.move ?? 'still'} onPick={move => onChange({ move: move === 'still' ? undefined : move as Move }, 'move')} />
+        <Picks name={words.shotMove} kinds={['still', ...MOVES] as const} names={words.shotMoves} value={shot.move ?? 'still'} onPick={move => onChange({ move: move === 'still' ? undefined : move as Move, slide: undefined }, 'move')} />
         {shot.move && <Slider name={words.amount} value={Math.round(shot.amount * 100)} min={0} max={100} onChange={value => onChange({ amount: value / 100 }, 'amount')} />}
+        <Slider name={words.lean} value={shot.roll ?? 0} min={-20} max={20} middle onChange={roll => onChange({ roll: roll || undefined, turn: within(shot.turn, roll) }, 'lean')} />
+        {(shot.roll || shot.turn) && <Slider name={words.leanBy} value={shot.turn ?? 0} min={-20 - Math.min(0, shot.roll ?? 0)} max={20 - Math.max(0, shot.roll ?? 0)} middle onChange={turn => onChange({ turn: turn || undefined }, 'lean')} />}
+        <Slider name={words.depth} value={Math.round((shot.depth ?? 0) * 100)} min={0} max={100} onChange={value => onChange({ depth: value / 100 || undefined }, 'depth')} />
+        <Slider name={words.byHand} value={Math.round((shot.hand ?? 0) * 100)} min={0} max={100} onChange={value => onChange({ hand: value / 100 || undefined }, 'hand')} />
+        {(shot.beat || pulseOf(film)) && <Slider name={words.onBeat} value={Math.round((shot.beat ?? 0) * 100)} min={0} max={100} onChange={value => onChange({ beat: value / 100 || undefined }, 'beat')} />}
       </Field>
     </>
   )

@@ -349,9 +349,10 @@ class Running {
 
   private momentOf(film: Film, segment: Segment, time: number, { run }: Around, across: number, down: number): Moment {
     const view = viewAt(film, time, run)
+    const { x, y, width, height } = view.behind ?? view
     const whole = { x: 0, y: 0, width: film.frame.width, height: film.frame.height }
     const before = segment.row !== 'backdrop'
-    return { time: Math.max(0, time - zeroOf(segment)), ...(worksOn(film, segment).length > 0 ? { cut: cutOf(film, segment) - zeroOf(segment) } : {}), across, down, view: before ? { ...whole, zoom: 1 } : { ...view, zoom: film.frame.width / view.width }, figures: run ? figuresAt(film, run, time, view, before) : [] }
+    return { time: Math.max(0, time - zeroOf(segment)), ...(worksOn(film, segment).length > 0 ? { cut: cutOf(film, segment) - zeroOf(segment) } : {}), across, down, view: before ? { ...whole, zoom: 1 } : { x, y, width, height, zoom: film.frame.width / width }, figures: run ? figuresAt(film, run, time, view, before) : [] }
   }
 
   private fail(error: unknown, wanted: Wanted, key: string): void {

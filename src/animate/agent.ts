@@ -1047,7 +1047,7 @@ function stepOf(step: AskedStep, index: number, film: Film, canvas: Size = film.
       const id = need(step.id, 'id')
       // One who is seen all along has no segment of it yet.
       const was = lined(film).segments.find(segment => segment.id === id)
-      const set = still(ways(only(need(step.set, 'set'), ['move', 'zoom', 'x', 'y', 'part', 'kind', 'start', 'duration', 'amount', 'side', 'peak', 'fadeIn', 'fadeOut', 'ease', 'curve', 'repeat', 'then', 'locked', 'media', 'mouth', 'into', 'gain', 'text', 'under', 'strong', 'take', 'layout', 'who', 'stand', 'enter', 'leave', 'scene', 'values', 'row', 'layer', 'opacity', 'blend', 'mask'], index), was?.row))
+      const set = still(ways(only(need(step.set, 'set'), ['move', 'zoom', 'x', 'y', 'roll', 'turn', 'depth', 'hand', 'beat', 'slide', 'part', 'kind', 'start', 'duration', 'amount', 'side', 'peak', 'fadeIn', 'fadeOut', 'ease', 'curve', 'repeat', 'then', 'locked', 'media', 'mouth', 'into', 'gain', 'text', 'under', 'strong', 'take', 'layout', 'who', 'stand', 'enter', 'leave', 'scene', 'values', 'row', 'layer', 'opacity', 'blend', 'mask'], index), was?.row))
       if (set.row !== undefined && !(was && isLaid(was.row) && isLaid(set.row))) throw new Refused(index, `row is changed between ${LAID.join(' and ')} only`)
       if ('who' in set) Object.assign(set, { who: whoOf(set.who) })
       if (String(set.layout) === '') Object.assign(set, { layout: undefined })

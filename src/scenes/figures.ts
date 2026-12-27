@@ -7,16 +7,21 @@ import { carriedAt, faceIn, placeOf } from '../animate/camera.ts'
 import { callOf, idOf } from '../animate/cast.ts'
 import { onStage } from '../animate/compose.ts'
 import { carried } from '../animate/entrances.ts'
+import { around, onScreen, type View } from '../animate/lens.ts'
 
 /** Those who are seen at `time`, the farthest back first; with `before`, as the shot of `view` shows them: a scene before them is not moved with it. */
-export function figuresAt(film: Film, run: Shown, time: number, view: Box, before: boolean): Moment['figures'] {
-  const seen = ({ x, y, width, height }: Box): Box => {
-    const by = before ? film.frame.width / view.width : 1
-    return before ? { x: (x - view.x) * by, y: (y - view.y) * by, width: width * by, height: height * by } : { x, y, width, height }
+export function figuresAt(film: Film, run: Shown, time: number, view: View, before: boolean): Moment['figures'] {
+  const { behind } = view
+  const seen = (box: Box): Box => {
+    if (before) return onScreen(view, box, film.frame)
+    if (!behind) return { ...box }
+    // Where in what stands behind them they are seen: that may be farther away than they are.
+    const by = behind.width / view.width
+    return { x: behind.x + (box.x - view.x) * by, y: behind.y + (box.y - view.y) * by, width: box.width * by, height: box.height * by }
   }
   return onStage(film, run, time).map(({ who, run: own, film: theirs, share }) => {
     const stands = placeOf(theirs, own.canvas)
-    const onWay = carried(theirs, own, stands, time, view)
+    const onWay = carried(theirs, own, stands, time, around(view))
     const face = faceIn(theirs, own)
     const by = face && carriedAt(theirs, time, own)
     return { id: idOf(who), name: callOf(film, who), ...seen(onWay(stands)), face: face && by ? seen(onWay({ ...face, x: face.x + by.x, y: face.y + by.y })) : null, share }

@@ -7,10 +7,11 @@
 import type { Who } from './cast.ts'
 import type { Asked } from './commands.ts'
 import type { Film, Move, Segment } from './document.ts'
-import { nearestBy, steeredBox } from '../scenes/steer.ts'
+import { nearestBy, STILL, steeredBox } from '../scenes/steer.ts'
 import { AS_ANYONE, type Rises } from '../looking.ts'
 import { filmOf, standing, wholeFilm } from './cast.ts'
 import { endOf, FRAMINGS } from './document.ts'
+import { between as passing, halvesOfLens, heldAt, isAround, type Lens, lensOf, nearestOf, PLAIN, seenBy, type View } from './lens.ts'
 import { momentOf } from './sample.ts'
 
 export type Framing = (typeof FRAMINGS)[number]
@@ -237,7 +238,7 @@ function movedBy(film: Pick<Film, 'frame' | 'stand'>, her: Drawn, shot: Segment,
   ;[film, her] = whom(film, her, shot)
   const box = aimOf(film, her, shot)
   const { move, amount } = shot
-  if (!move || amount === 0) return box
+  if (!move || amount === 0 || isAround(move)) return box
   const { width } = film.frame
   const from = middle(box)
   const face = faceIn(film, her)
@@ -328,18 +329,19 @@ export function halvesOf(film: Stage & Partial<Pick<Film, 'segments'>>, her: Dra
   // Whom it is of may stand elsewhere as the second begins: that one is aimed by where they are then.
   const elsewhere = then.stand !== film.stand
   const aimed = (box: Box) => aimAt(elsewhere ? then : film, her, shot.kind, box)
-  if (!move || amount === 0) return [{}, { ...(elsewhere ? aimed(aimOf(film, her, shot)) : {}), fadeIn: undefined }]
   const gone = soft(share, shot.ease)
-  const now = movedBy(film, her, shot, gone)
   const fine = (value: number) => Math.round(value * 1e5) / 1e5
+  const lens = halvesOfLens(shot, gone, fine)
+  if (!move || amount === 0 || isAround(move)) return [lens[0], { ...(elsewhere ? aimed(aimOf(film, her, shot)) : {}), ...lens[1], fadeIn: undefined }]
+  const now = movedBy(film, her, shot, gone)
   if (ASIDES[move]) {
     // The second goes from where it is then to where it went.
     const end = movedBy(film, her, shot, 1)
     const left = ASIDES[move]![0] ? Math.abs(middle(end).x - middle(now).x) / end.width : Math.abs(middle(end).y - middle(now).y) / end.height
-    return [{ amount: fine(amount * gone) }, { ...aimed(now), amount: fine(Math.min(1, left / ASIDE)), fadeIn: undefined }]
+    return [{ ...lens[0], amount: fine(amount * gone) }, { ...lens[1], ...aimed(now), amount: fine(Math.min(1, left / ASIDE)), fadeIn: undefined }]
   }
   const far = (part: number) => fine(((1 + IN * amount) ** part - 1) / IN)
-  return [{ ...(move === 'out' ? aimAt(film, her, shot.kind, now) : {}), amount: far(gone) }, { ...(move === 'in' ? aimed(now) : elsewhere ? aimed(aimOf(film, her, shot)) : {}), amount: far(1 - gone), fadeIn: undefined }]
+  return [{ ...lens[0], ...(move === 'out' ? aimAt(film, her, shot.kind, now) : {}), amount: far(gone) }, { ...lens[1], ...(move === 'in' ? aimed(now) : elsewhere ? aimed(aimOf(film, her, shot)) : {}), amount: far(1 - gone), fadeIn: undefined }]
 }
 
 /** How long a shot takes to come over from what was seen before: 0 for a cut. */
@@ -351,11 +353,30 @@ function beforeIt(film: Film, her: Drawn, shot: Segment, seen = during): Box {
   return last ? seen(film, her, last, (shot.start - last.start) / last.duration) : wholeOf(film)
 }
 
-/** What of the picture is seen at `time`, in the frame's pixels: as its shot has it, and where a scene takes it from there (../scenes/steer.ts). */
-export const viewAt = (film: Film, time: number, her: Drawn | null): Box => steeredBox(film, time, shotViewAt(film, time, her))
+/** What the shot at `time` does with the picture; as it comes over from the one before, from what that did at its end. */
+function lensAt(film: Film, time: number): Lens {
+  const shot = shotAt(film, time)
+  if (!shot) return PLAIN
+  const share = bounded((time - shot.start) / shot.duration, 0, 1)
+  const now = lensOf(shot, soft(share, shot.ease))
+  const [coming, since] = [comingOf(shot), time - shot.start]
+  if (since >= coming) return now
+  const last = shotsOf(film).findLast(each => each !== shot && each.start < shot.start && endOf(each) >= shot.start - 0.002)
+  return passing(last ? lensOf(last, soft(bounded((shot.start - last.start) / last.duration, 0, 1), last.ease)) : PLAIN, now, soft(since / coming, shot.ease))
+}
 
-/** What the shot at `time` shows. Without her there is nothing to be near to. */
-export function shotViewAt(film: Film, time: number, her: Drawn | null): Box {
+/** What of the picture is seen at `time`, in the frame's pixels: as its shot has it and holds it, and where a scene takes it from there (../scenes/steer.ts). */
+export function viewAt(film: Film, time: number, her: Drawn | null): View {
+  const lens = her ? lensAt(film, time) : PLAIN
+  const [going, held] = lens.hand > 0 || lens.beat > 0 ? heldAt(film, time, lens) : [STILL, lens]
+  return seenBy(film.frame, steeredBox(film, time, boxOf(film, time, her), going), held)
+}
+
+/** What the shot at `time` shows, held still. Without her there is nothing to be near to. */
+export const shotViewAt = (film: Film, time: number, her: Drawn | null): View => seenBy(film.frame, boxOf(film, time, her), her ? lensAt(film, time) : PLAIN)
+
+/** What it is of. */
+function boxOf(film: Film, time: number, her: Drawn | null): Box {
   const shot = her && shotAt(film, time)
   if (!shot) return wholeOf(film)
   const now = during(film, her, shot, bounded((time - shot.start) / shot.duration, 0, 1))
@@ -376,7 +397,10 @@ export function nearestIn(film: Film, time: number, her: Drawn): number {
   const place = placeOf(standing(film, time), her.size)
   const [aside, over] = [place.width * BEYOND, place.height * BEYOND]
   const hers = seen.filter(box => box.x < place.x + place.width + aside && box.x + box.width > place.x - aside && box.y < place.y + place.height + over && box.y + box.height > place.y - over)
-  return Math.min(NEAREST, film.frame.width / Math.min(film.frame.width, ...hers.map(({ width }) => width)) * nearestBy(film, shot.start, endOf(shot)))
+  // Held by hand or leaning it is a little nearer yet; and while it comes over, as much as the one before was.
+  const last = comingOf(shot) > 0 ? shotsOf(film).findLast(each => each !== shot && each.start < shot.start && endOf(each) >= shot.start - 0.002) : undefined
+  const lens = Math.max(nearestOf(shot, film.frame), last ? nearestOf(last, film.frame) : 1)
+  return Math.min(NEAREST, film.frame.width / Math.min(film.frame.width, ...hers.map(({ width }) => width)) * lens * nearestBy(film, shot.start, endOf(shot)))
 }
 
 /** How high (px) she is drawn at `time` for a frame `height` pixels high. */

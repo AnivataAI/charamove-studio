@@ -11,6 +11,7 @@ import { captionAt, laidOn, movedTo } from './captions'
 import { carried } from './entrances'
 import { seenAt } from './adding'
 import { aimedBy, aimOf, highAt, nearestFor, placeOf, pullOf, shotAt, shotViewAt, viewAt, zoomedOn } from './camera'
+import { around, onPicture, turned } from './lens'
 import { filmOf, visitBy } from './cast'
 import { endOf } from './document'
 import { castFor, compose, onStage } from './compose'
@@ -209,11 +210,11 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
       onChoose(aimed.shot.id)
     } else {
       if (!run) return
-      const on = { x: view.x + at.x * less, y: view.y + at.y * less }
+      const on = onPicture(view, { x: at.x / film.frame.width, y: at.y / film.frame.height })
       // The one before the others who is there; of whom nothing is there, only their picture's room, the one worked on.
       const those = onStage(film, run, now).reverse().map(each => {
         const stands = placeOf(each.film, each.run.size)
-        return { ...each, place: carried(each.film, each.run, stands, now, view)(stands) }
+        return { ...each, place: carried(each.film, each.run, stands, now, around(view))(stands) }
       }).filter(({ place }) => {
         return on.x >= place.x && on.x <= place.x + place.width && on.y >= place.y
       })
@@ -232,7 +233,9 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
     element.setPointerCapture(event.pointerId)
     const round = (value: number) => Math.round(value * 1000) / 1000
     const move = (event: PointerEvent) => {
-      const by = { x: (event.clientX - from.x) / rect.width, y: (event.clientY - from.y) / rect.height }
+      // Across the picture as it leans; words do not lean.
+      const gone = turned({ x: event.clientX - from.x, y: event.clientY - from.y }, read ? 0 : -(view.roll ?? 0))
+      const by = { x: gone.x / rect.width, y: gone.y / rect.height }
       if (Math.hypot(event.clientX - from.x, event.clientY - from.y) < 3) return
       try {
         if (read) bench.perform([{ do: 'film', set: { captions: movedTo(film, film.captions!, laid, { x: by.x * film.frame.width, y: by.y * film.frame.height }) } }], 'caption', { key })
@@ -290,7 +293,8 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
         const rect = element.getBoundingClientRect()
         // Where that is in what the shot shows by itself: a scene may take the camera from there.
         const [seen, view] = [viewAt(film, bench.time, run), shotViewAt(film, bench.time, run)]
-        const on = { x: (seen.x + (clientX - rect.left) / rect.width * seen.width - view.x) / view.width, y: (seen.y + (clientY - rect.top) / rect.height * seen.height - view.y) / view.height }
+        const there = onPicture(seen, { x: (clientX - rect.left) / rect.width, y: (clientY - rect.top) / rect.height })
+        const on = { x: (there.x - view.x) / view.width, y: (there.y - view.y) / view.height }
         if (!going) onChoose(shot.id)
         going = { key: going?.key ?? `scroll ${performance.now()}`, shot, view, on, client: { x: clientX, y: clientY }, zoom: film.frame.width / aimOf(film, run, shot).width, nearest: nearestFor(film, run, shot), rev: state.store!.rev }
       }

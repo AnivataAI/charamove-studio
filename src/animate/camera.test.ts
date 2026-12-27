@@ -5,6 +5,7 @@ import { faceSeen, shotsWrong } from './checking.ts'
 import { done, Refused, type Step } from './commands.ts'
 import { type Film, newFilm, readFilm } from './document.ts'
 import { around, draftShots, shotHere, shotsAmong } from './shots.ts'
+import { onPicture, onScreen, type View } from './lens.ts'
 
 /** One to her waist, and one to her feet. */
 const HALF = { size: { width: 1133, height: 1511 }, face: { x: 367, y: 304, width: 433, height: 437 } }
@@ -199,11 +200,11 @@ test('the first draft changes where a phrase begins, not too often, and has a ha
   const framings = framingsOf(film(1), FULL)
   for (let seed = 1; seed < 40; seed += 1) for (const lively of [0.3, 1, 1.8]) {
     const shots = draftShots(phrases as never, { seconds: 60, seed, lively, framings, wide: true, hands })
-    assert.ok(shots.length > 2 && shots.length < 14, `${shots.length}`)
+    assert.ok(shots.length > 5 && shots.length < 26, `${shots.length}`)
     near(shots[0].start, 0, 0.001)
     near(shots.at(-1)!.start + shots.at(-1)!.duration, 60, 0.001)
-    for (const [index, { start, duration, kind, move }] of shots.entries()) {
-      assert.ok(duration >= 2.4 && (kind !== 'whole' || !move))
+    for (const [index, { start, duration, kind }] of shots.entries()) {
+      assert.ok(duration >= 1.8 && duration < 13, `${duration}`)
       if (index > 0) {
         near(start, shots[index - 1].start + shots[index - 1].duration, 0.001)
         assert.notEqual(kind, shots[index - 1].kind)
@@ -214,6 +215,95 @@ test('the first draft changes where a phrase begins, not too often, and has a ha
     assert.deepEqual(draftShots(phrases as never, { seconds: 60, seed, lively, framings, wide: true, hands }), shots)
   }
   assert.deepEqual(draftShots(phrases as never, { seconds: 60, seed: 1, lively: 1, framings: { whole: 1 }, wide: true, hands }), [])
+})
+
+test('one shot after another moves in another way, and with no beat none goes by one', () => {
+  const phrases = Array.from({ length: 24 }, (_, index) => ({ start: index * 2.5 + 0.3, end: index * 2.5 + 2.3, loud: index % 6 > 3 ? -8 : -20 }))
+  const seen = new Set<string>()
+  for (let seed = 1; seed < 40; seed += 1) {
+    const shots = draftShots(phrases as never, { seconds: 60, seed, lively: 1, framings: framingsOf(film(1), FULL), wide: true, hands: [] })
+    const ways = shots.map(({ move, roll, hand }) => move ?? (roll ? 'lean' : hand ? 'hand' : 'still'))
+    for (const [index, way] of ways.entries()) {
+      seen.add(way)
+      if (index > 0 && way !== 'still') assert.notEqual(way, ways[index - 1])
+    }
+    assert.ok(shots.every(({ beat, depth }) => beat === undefined && depth === 0.5))
+    // All of them are shots a film takes.
+    done(film(1), shots.map(segment => ({ do: 'add', segment })), 'auto')
+  }
+  for (const way of ['in', 'out', 'up', 'left', 'right', 'around-left', 'around-right', 'lean', 'hand']) assert.ok(seen.has(way), way)
+})
+
+/** Where the corners of what is seen are in the picture. */
+const corners = (view: View) => [[0, 0], [1, 0], [0, 1], [1, 1]].map(([x, y]) => onPicture(view, { x, y }))
+
+test('a shot that leans, is held by hand, goes around or has depth never shows what is beside the picture', () => {
+  for (const her of [HALF, FULL]) for (const wide of [true, false]) for (const kind of ['whole', 'bust', 'close']) {
+    for (const more of [{ roll: 12 }, { roll: -20, turn: 40 }, { hand: 1, depth: 1 }, { move: 'around-left', amount: 1, depth: 0.5, roll: 3 }, { move: 'around-right', amount: 1 }, { move: 'left', amount: 1, x: -2, y: 1, roll: 8, hand: 1, depth: 0.6 }]) {
+      const of = made([shot(0, 3, 'whole', { depth: 1 }), shot(3, 4, kind, { ...more, fadeIn: 1 }), shot(7, 3, 'close', { roll: -5, fadeIn: 0.8 })], film(1, wide))
+      let last: View | null = null
+      for (let time = 0; time < 10; time += 1 / 30) {
+        const view = viewAt(of, time, her)
+        for (const box of [view, ...(view.behind ? [{ ...view.behind, roll: view.roll }] : [])]) {
+          near(box.width / box.height, of.frame.width / of.frame.height, 0.001)
+          for (const { x, y } of corners(box)) assert.ok(x > -0.01 && y > -0.01 && x < of.frame.width + 0.01 && y < of.frame.height + 0.01, `${kind} ${JSON.stringify(more)} ${time}: ${x} ${y}`)
+        }
+        // Nothing jumps: each frame is near the last.
+        if (last) for (const [a, b] of [[view, last], [view.behind ?? view, last.behind ?? last]]) assert.ok(Math.abs(a.width / b.width - 1) < 0.12 && Math.abs(a.x - b.x) < 0.09 * of.frame.width, `${kind} ${JSON.stringify(more)} ${time}`)
+        last = view
+      }
+    }
+  }
+})
+
+test('what stands far behind comes nearer by less than she does, and goes by while the camera goes around her', () => {
+  const deep = made([shot(0, 4, 'close', { depth: 0.5, move: 'in', amount: 0.5 })])
+  const flat = made([shot(0, 4, 'close', { move: 'in', amount: 0.5 })])
+  const [a, b] = [viewAt(deep, 3, HALF), viewAt(flat, 3, HALF)]
+  assert.deepEqual([a.x, a.y, a.width, b.behind], [b.x, b.y, b.width, undefined])
+  assert.ok(a.behind!.width > a.width * 1.15 && a.behind!.width < 1920)
+  const round = made([shot(0, 4, 'bust', { move: 'around-left', amount: 1 })])
+  const [first, last] = [viewAt(round, 0, HALF), viewAt(round, 3.999, HALF)]
+  near(first.x, last.x)
+  near(first.width, last.width)
+  near((first.behind!.x - last.behind!.x) / first.behind!.width, 0.2, 0.01)
+  near(first.behind!.width, last.behind!.width)
+})
+
+test('cut in two, one that leans, turns or goes around is seen as it was', () => {
+  for (const more of [{ roll: 6, turn: -9 }, { move: 'around-left', amount: 0.8, depth: 0.5 }, { move: 'around-right', amount: 0.6, roll: 2, turn: 2 }, { move: 'in', amount: 0.5, roll: -3, turn: 6 }]) {
+    const of = made([shot(0, 6, 'bust', { ...more, ease: 'even' })])
+    const halves = done(of, [{ do: 'split', id: of.segments[0].id, at: 2.4, her: HALF }], 'hand')
+    assert.equal(halves.segments.length, 2)
+    for (const time of [0, 1, 2.3, 2.5, 4, 5.9]) {
+      const [a, b] = [viewAt(of, time, HALF), viewAt(halves, time, HALF)]
+      near(a.roll ?? 0, b.roll ?? 0, 0.02)
+      for (const [one, other] of [[a, b], ...(a.behind ? [[a.behind, b.behind!]] : [])]) for (const name of ['x', 'y', 'width'] as const) near(one[name], other[name], more.move === 'in' || more.roll ? 25 : 1)
+    }
+  }
+})
+
+test('with the beat it comes nearer, and only where there is music', () => {
+  const quiet = made([shot(0, 6, 'bust', { beat: 1 })])
+  near(zoomAt(quiet, 1), zoomAt(made([shot(0, 6, 'bust')]), 1), 0.0001)
+  const beats = { at: Array.from({ length: 20 }, (_, index) => index * 0.5), first: 0, bar: 4, loud: [1, 1, 1, 1, 1], sure: 1 }
+  const with_: Film = { ...quiet, media: { m: { hash: 'm', ext: 'wav', name: 'm', kind: 'sound', bytes: 1, seconds: 10, beats: beats as never } }, segments: [...quiet.segments, { id: 'b', row: 'sound', kind: 'backing', media: 'm', start: 0, duration: 10, amount: 1, source: 'hand' }] }
+  assert.ok(zoomAt(with_, 2) > zoomAt(quiet, 2) * 1.04)
+  near(zoomAt(with_, 2.45), zoomAt(quiet, 2.45), 0.01)
+  // She is drawn as large as she is seen at most.
+  assert.ok(nearestIn(with_, 2, HALF) >= zoomAt(with_, 2) - 0.001)
+})
+
+test('where a place of the picture is seen and what is at a place on the screen are the same', () => {
+  const view = viewAt(made([shot(0, 4, 'bust', { roll: 9 })]), 1, HALF)
+  assert.equal(view.roll, 9)
+  const seen = onScreen(view, { x: 900, y: 400, width: 0, height: 0 }, { width: 1920, height: 1080 })
+  const back = onPicture(view, { x: seen.x / 1920, y: seen.y / 1080 })
+  near(back.x, 900, 0.01)
+  near(back.y, 400, 0.01)
+  // It leans clockwise: what is to the right goes down.
+  const right = onScreen(view, { x: 1000, y: 400, width: 0, height: 0 }, { width: 1920, height: 1080 })
+  assert.ok(right.y > seen.y)
 })
 
 test('shots made again leave those that were placed by hand, and fill what is between', () => {
