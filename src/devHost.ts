@@ -199,11 +199,9 @@ export const devHost: StudioHost = {
     return `${film.name}.charafilm`
   },
   takeFilm: async path => {
-    const film = await (await fetch(path)).json().catch(() => null)
-    if (film?.format !== 'myriad-animation') throw new Error('film-not-one')
-    const id = crypto.randomUUID()
-    films.set(id, { film: { ...film, id }, changed: Date.now() })
-    return id
+    const text = await (await fetch(path)).text()
+    if (!text.includes('myriad-animation')) throw new Error('film-not-one')
+    return text
   },
   // The dictionary is the shell's: kanji are passed over here.
   readings: async lines => lines,

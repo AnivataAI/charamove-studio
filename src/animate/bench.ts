@@ -53,6 +53,7 @@ import { layerOver } from './layers.ts'
 import { roomFor } from './room.ts'
 import { actionAt } from './adding.ts'
 import { tonesFor } from './tones.ts'
+import { know } from './aside.ts'
 import { Backdrops } from './backdrops.ts'
 import { Scenes } from '../scenes/scenes.ts'
 import { Video } from './video.ts'
@@ -152,6 +153,9 @@ function newRecording({ recordings }: Film, more = 0): string {
   let number = Object.keys(recordings ?? {}).length + 1
   for (let left = more; ; number += 1) if (!recordings || !Object.hasOwn(recordings, `r${number}`)) if (left-- === 0) return `r${number}`
 }
+
+/** Of a figure whose package is not on this computer, as with a film from elsewhere. */
+const notHere = (error: unknown) => (String(error instanceof Error ? error.message : error).includes('is missing its') ? new Error('figure-not-here') : error)
 
 /** Where in `film` a performance begins that is put in while it is `looked` at, or `at`; and how far it may go on. */
 function beginningIn(film: Film, looked: number, at?: number): { start: number, ends: number, grows: boolean } {
@@ -394,10 +398,15 @@ export class Bench {
   /** Takes in the film in the file at `path` and opens it; gives how much of it could not be read. */
   async takeFile(path: string, signal?: AbortSignal): Promise<number> {
     if (this.state.exporting) throw new Error('busy')
-    const id = await this.host.takeFilm(path)
-    await this.list()
+    const text = await this.host.takeFilm(path)
     refuseCut(signal)
-    return this.open(id, signal)
+    // It may be there already, as it was or changed since: this is another. One that cannot be read is not kept.
+    const read = readFilm({ ...(JSON.parse(text) as object), id: crypto.randomUUID() })
+    if (!read) throw new Error('film-broken')
+    await this.host.writeFilm(read.film)
+    await this.list()
+    await this.open(read.film.id, signal)
+    return read.lost
   }
 
   private async take(film: Film, signal?: AbortSignal): Promise<void> {
@@ -505,7 +514,7 @@ export class Bench {
       drop(this.state.her)
       this.failed = wanted
       this.put({ her: null, loading: false })
-      this.onError(error)
+      this.onError(notHere(error))
     } finally {
       if (turn === this.asked) this.wanted = undefined
     }
@@ -537,7 +546,7 @@ export class Bench {
           if (had) letGo(had)
         }, error => {
           this.lost.add(figure.package)
-          this.onError(error)
+          this.onError(notHere(error))
         }).finally(() => {
           this.coming.delete(key)
           if (this.coming.size === 0) this.put({ joining: false })
@@ -558,6 +567,7 @@ export class Bench {
     const leave = () => URL.revokeObjectURL(atlasUrl)
     try {
       const run = await make()
+      know(id, run)
       return { package: id, made: madeOf(manifest.anime25dPlayback as Playback), gestures: gesturesOf(manifest.anime25dPlayback as Playback), without: run.without, run, make, leave }
     } catch (error) {
       leave()
@@ -568,6 +578,7 @@ export class Bench {
   private async character(key: string): Promise<Her> {
     const { make } = await this.characterFile(key)
     const run = await make()
+    know(characterOf(key)!.hash, run)
     return { package: characterOf(key)!.hash, made: null, gestures: { L: [], R: [] }, without: run.without, run, make, leave: () => {} }
   }
 

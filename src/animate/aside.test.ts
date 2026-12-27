@@ -25,11 +25,17 @@ test('the head is where the shots have it, and nowhere before she was once drawn
   const one = film([shot('a', 0, 4, { x: 0.25 }), shot('b', 4, 4, { x: -0.25 }), shot('c', 8, 4)])
   const before = knownOf(one)
   assert.equal(headsIn(one, 0, 3), null)
-  know(one, her)
+  know('another', { ...her, face: { ...her.face, x: 0 } })
+  assert.equal(knownOf(one), before)
+  know('aside-test', her)
   assert.notEqual(knownOf(one), before)
   const middle = (from: number, to: number) => { const { x, width } = headsIn(one, from, to)!; return x + width / 2 }
   assert.ok(middle(0.1, 3.9) < 0.4 && middle(4.1, 7.9) > 0.6, `${middle(0.1, 3.9)} ${middle(4.1, 7.9)}`)
   // One it has hardly come to counts for nothing; one that is seen for a while does.
   assert.equal(middle(0.1, 4.2), middle(0.1, 4))
   assert.ok(headsIn(one, 1, 7)!.width > headsIn(one, 1, 4)!.width * 1.5)
+  // What is of no face changes nothing; a shot that is put elsewhere does.
+  const [first, ...rest] = one.segments
+  assert.equal(headsIn({ ...one, segments: [...one.segments, { id: 'v', row: 'sound', kind: 'voice', start: 0, duration: 2, amount: 1, source: 'hand' }] }, 0.1, 3.9), headsIn(one, 0.1, 3.9))
+  assert.ok(headsIn({ ...one, segments: [{ ...first, x: -0.25 }, ...rest] }, 0.1, 3.9)!.x > headsIn(one, 0.1, 3.9)!.x + 0.2)
 })

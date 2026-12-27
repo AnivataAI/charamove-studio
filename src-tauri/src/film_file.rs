@@ -26,6 +26,27 @@ const NOT_ONE: &str = "film-not-one";
 const LARGE: &str = "film-large";
 const BROKEN: &str = "film-broken";
 
+/// Leaves in `film` only what is of use in it: what was taken off the timeline is not anyone else's to have.
+fn trim(film: &mut Value) -> Result<(), &'static str> {
+    fn names<'a>(value: &'a Value, found: &mut BTreeSet<&'a str>) {
+        match value {
+            Value::String(text) => {
+                found.insert(text);
+            }
+            Value::Array(all) => all.iter().for_each(|each| names(each, found)),
+            Value::Object(all) => all.values().for_each(|each| names(each, found)),
+            _ => {}
+        }
+    }
+    let all = film.as_object_mut().ok_or(BROKEN)?;
+    let Some(mut media) = all.remove("media") else { return Ok(()) };
+    let mut used = BTreeSet::new();
+    all.values().for_each(|each| names(each, &mut used));
+    media.as_object_mut().ok_or(BROKEN)?.retain(|id, _| used.contains(id.as_str()));
+    all.insert("media".into(), media);
+    Ok(())
+}
+
 /// What the film has in it: each one's hash and ending.
 fn media_of(film: &Value) -> Result<BTreeSet<(String, String)>, &'static str> {
     let Some(media) = film.get("media") else { return Ok(BTreeSet::new()) };
@@ -39,11 +60,21 @@ fn entry(hash: &str, ext: &str) -> String {
 impl Animations {
     /// Writes film `id` with all that is in it as a file in `dir`; gives where.
     pub fn save_file(&self, id: &str, dir: &Path) -> Result<PathBuf, String> {
-        let text = self.read(id)?;
-        let film: Value = serde_json::from_str(&text).map_err(|_| "not-a-film")?;
-        let mut from = Vec::new();
-        for (hash, ext) in media_of(&film)? {
+        let mut film: Value = serde_json::from_str(&self.read(id)?).map_err(|_| "not-a-film")?;
+        trim(&mut film)?;
+        let text = film.to_string();
+        let media = media_of(&film)?;
+        // No more than is taken in again.
+        if text.len() as u64 > MOST_FILM || media.len() > MOST_FILES {
+            return Err(LARGE.into());
+        }
+        let (mut from, mut all) = (Vec::new(), 0);
+        for (hash, ext) in media {
             let file = File::open(self.media_path(&hash, &ext)?).map_err(|_| "media-lost")?;
+            all += file.metadata().map_err(|error| error.to_string())?.len();
+            if all > MOST_ALL {
+                return Err(LARGE.into());
+            }
             from.push((entry(&hash, &ext), file));
         }
         let name = film.get("name").and_then(Value::as_str).unwrap_or_default();
@@ -68,7 +99,7 @@ impl Animations {
         kept?.ok_or_else(|| "the file is not there".into())
     }
 
-    /// Takes in the film in the file at `path` as one more; gives its id.
+    /// Takes in what is in the film in the file at `path`; gives the film, which is not kept before the page could read it.
     pub fn take_file(&self, path: &Path) -> Result<String, String> {
         if !path.is_absolute() || !path.extension().is_some_and(|ending| ending.eq_ignore_ascii_case(ENDING)) {
             return Err(NOT_ONE.into());
@@ -85,6 +116,7 @@ impl Animations {
             Some(_) => {}
         }
         let mut film: Value = serde_json::from_slice(&text).map_err(|_| BROKEN)?;
+        trim(&mut film)?;
         let media = media_of(&film)?;
         if media.len() > MOST_FILES {
             return Err(LARGE.into());
@@ -100,6 +132,10 @@ impl Animations {
                 let partial = kept.with_file_name(format!(".{}.partial", unique()));
                 taken.push((partial.clone(), kept));
                 let file = zip.by_name(&entry(hash, ext)).map_err(|_| BROKEN)?;
+                // As it was written: nothing small becomes large.
+                if file.compression() != CompressionMethod::Stored {
+                    return Err(BROKEN.into());
+                }
                 // By what comes out, whatever the file says it is.
                 let (found, bytes) = copy_hashed(&mut file.take(MOST_BYTES + 1), &partial).map_err(|error| if error.kind() == std::io::ErrorKind::StorageFull { error.to_string() } else { BROKEN.into() })?;
                 all += bytes;
@@ -113,11 +149,7 @@ impl Animations {
             for (partial, kept) in &taken {
                 fs::rename(partial, kept).map_err(|error| error.to_string())?;
             }
-            // It may be there already, as it was or changed since: this is another.
-            let id = unique();
-            film["id"] = Value::String(id.clone());
-            self.write(&id, &film.to_string())?;
-            Ok(id)
+            Ok(film.to_string())
         })();
         for (partial, _) in taken {
             let _ = fs::remove_file(partial);
@@ -137,7 +169,7 @@ mod tests {
     fn zipped(path: &Path, entries: &[(&str, &[u8])]) {
         let mut zip = ZipWriter::new(File::create(path).unwrap());
         for (name, bytes) in entries {
-            zip.start_file(*name, SimpleFileOptions::default()).unwrap();
+            zip.start_file(*name, SimpleFileOptions::default().compression_method(CompressionMethod::Stored)).unwrap();
             zip.write_all(bytes).unwrap();
         }
         zip.finish().unwrap();
@@ -150,21 +182,28 @@ mod tests {
         let song = dir.path().join("song.wav");
         fs::write(&song, b"a song").unwrap();
         let kept = one.import(&song).unwrap();
-        let film = format!(r#"{{"format":"myriad-animation","version":1,"id":"a1","name":"雨の日/1","later":[1.5],"media":{{"m1":{{"hash":"{0}","ext":"wav"}},"m2":{{"hash":"{0}","ext":"wav"}}}}}}"#, kept.hash);
+        let photo = dir.path().join("photo.png");
+        fs::write(&photo, b"a photo").unwrap();
+        let taken_out = one.import(&photo).unwrap();
+        let film = format!(
+            r#"{{"format":"myriad-animation","version":1,"id":"a1","name":"雨の日/1","later":[1.5],"segments":[{{"media":"m1"}},{{"values":{{"cover":"m2"}}}}],"media":{{"m1":{{"hash":"{0}","ext":"wav"}},"m2":{{"hash":"{0}","ext":"wav"}},"m3":{{"hash":"{1}","ext":"png"}}}}}}"#,
+            kept.hash, taken_out.hash
+        );
         one.write("a1", &film).unwrap();
         let file = one.save_file("a1", dir.path()).unwrap();
         assert!(file.file_name().unwrap().to_string_lossy().ends_with(".charafilm"));
         // Another of the same name goes beside it.
         assert_ne!(one.save_file("a1", dir.path()).unwrap(), file);
-        let id = other.take_file(&file).unwrap();
-        let mut there: Value = serde_json::from_str(&other.read(&id).unwrap()).unwrap();
-        assert_eq!(there["id"], Value::String(id.clone()));
-        there["id"] = "a1".into();
-        assert_eq!(there, serde_json::from_str::<Value>(&film).unwrap());
+        // What was taken off the timeline stays at home, and so does its name.
+        assert_eq!(ZipArchive::new(File::open(&file).unwrap()).unwrap().len(), 2);
+        let there: Value = serde_json::from_str(&other.take_file(&file).unwrap()).unwrap();
+        let mut as_it_was: Value = serde_json::from_str(&film).unwrap();
+        as_it_was["media"].as_object_mut().unwrap().remove("m3");
+        assert_eq!(there, as_it_was);
         assert_eq!(other.media(&kept.hash, "wav").unwrap(), b"a song");
-        // Once more: one more, and the first is as it was.
-        assert_ne!(other.take_file(&file).unwrap(), id);
-        assert_eq!(other.films().unwrap().len(), 2);
+        // It is the page's to keep, and may be taken in once more.
+        assert_eq!(other.films().unwrap().len(), 0);
+        other.take_file(&file).unwrap();
         // What is in it is gone: it is not written without.
         fs::remove_file(dir.path().join("one/media").join(format!("{}.wav", kept.hash))).unwrap();
         let before = fs::read_dir(dir.path()).unwrap().count();
@@ -176,7 +215,7 @@ mod tests {
     fn what_is_no_film_or_is_not_what_it_says_is_not_taken_in() {
         let dir = tempfile::tempdir().unwrap();
         let studio = studio(&dir.path().join("library"));
-        let film = |version: u64, media: &str| format!(r#"{{"format":"myriad-animation","version":{version},"id":"a1","name":"x","media":{media}}}"#).into_bytes();
+        let film = |version: u64, media: &str| format!(r#"{{"format":"myriad-animation","version":{version},"id":"a1","name":"x","uses":"m1","media":{media}}}"#).into_bytes();
         let hash = "a".repeat(64);
         let named = format!("media/{hash}.wav");
         let wants = format!(r#"{{"m1":{{"hash":"{hash}","ext":"wav"}}}}"#);
@@ -187,6 +226,7 @@ mod tests {
             (vec![(FILM, b"{}".to_vec())], NOT_ONE),
             (vec![(FILM, film(VERSION + 1, "{}"))], "film-newer"),
             (vec![(FILM, film(1, "[]"))], BROKEN),
+            (vec![(FILM, br#"["myriad-animation",1]"#.to_vec())], BROKEN),
             (vec![(FILM, film(1, &wants))], BROKEN),
             (vec![(FILM, film(1, &wants)), (named.as_str(), b"another".to_vec())], BROKEN),
             (vec![(FILM, film(1, up)), ("media/../../../x.wav", b"out".to_vec())], "no such media"),
@@ -194,6 +234,14 @@ mod tests {
             zipped(&path, &entries.iter().map(|(name, bytes)| (*name, bytes.as_slice())).collect::<Vec<_>>());
             assert_eq!(studio.take_file(&path).unwrap_err(), wrong);
         }
+        // One that is pressed may be far more than it looks.
+        let mut zip = ZipWriter::new(File::create(&path).unwrap());
+        for (name, bytes) in [(FILM, film(1, &wants)), (named.as_str(), vec![0; 1000])] {
+            zip.start_file(name, SimpleFileOptions::default().compression_method(CompressionMethod::Deflated)).unwrap();
+            zip.write_all(&bytes).unwrap();
+        }
+        zip.finish().unwrap();
+        assert_eq!(studio.take_file(&path).unwrap_err(), BROKEN);
         fs::write(&path, b"no zip").unwrap();
         assert_eq!(studio.take_file(&path).unwrap_err(), NOT_ONE);
         assert_eq!(studio.take_file(&dir.path().join("x.zip")).unwrap_err(), NOT_ONE);

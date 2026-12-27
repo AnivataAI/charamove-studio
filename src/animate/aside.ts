@@ -3,28 +3,31 @@
 
 import type { Box, Drawn } from './camera.ts'
 import type { Film } from './document.ts'
-import { everyone, filmOf, otherOf, type Who } from './cast.ts'
+import { everyone, filmOf, otherOf, wholeFilm, type Who } from './cast.ts'
 import { faceSeen } from './checking.ts'
 import { shotsOf } from './camera.ts'
 import { endOf } from './document.ts'
 
 export interface Zone { x: number, y: number, w: number, h: number, side?: string }
 
-/** How each package is drawn, once a figure of it was: that never changes. */
+/** How each package is drawn, once a figure of it was made ready (bench.ts): that never changes. */
 const known = new Map<string, Drawn>()
-const packageOf = (film: Film, who: Who) => (otherOf(film, who)?.figure ?? film.figure)?.package
-export function know(film: Film, run: Drawn): void {
-  for (const who of everyone(film)) {
-    const [id, one] = [packageOf(film, who), run.cast?.get(who) ?? (who === undefined ? run : undefined)]
-    if (id && one && !known.has(id)) known.set(id, { size: { ...one.size }, face: one.face, leans: one.leans, rises: one.rises })
-  }
+export const know = (id: string, { size, face, leans, rises }: Drawn): void => { known.set(id, { size: { ...size }, face, leans, rises }) }
+const drawnAs = (film: Film, who: Who) => { const id = (otherOf(film, who)?.figure ?? film.figure)?.package; return id === undefined ? undefined : known.get(id) }
+
+const numbers = new WeakMap<object, number>()
+let count = 0
+/** A number for each thing, the same while it is the same. */
+const numberOf = (each: object | undefined) => { if (!each) return 0; if (!numbers.has(each)) numbers.set(each, ++count); return numbers.get(each)! }
+/** What `headsIn` goes by beside the segments. */
+export function knownOf(film: Film): string {
+  film = wholeFilm(film)
+  return JSON.stringify([film.frame.width, film.frame.height, film.seconds, film.stand, film.others?.map(({ id, stand }) => [id, stand]), everyone(film).map(who => numberOf(drawnAs(film, who)))])
 }
-/** What `facesAt` goes by beside the segments. */
-export const knownOf = (film: Film): string => JSON.stringify([film.stand, film.others?.map(({ id, stand }) => [id, stand]), everyone(film).map(who => { const id = packageOf(film, who); return id && known.has(id) ? id : 0 })])
 
 /** The faces that are seen at `time`, with the hair about them, in shares of the frame. */
 function facesAt(film: Film, time: number): Box[] {
-  const cast = new Map(everyone(film).flatMap(who => { const one = known.get(packageOf(film, who) ?? ''); return one ? [[who, one] as const] : [] }))
+  const cast = new Map(everyone(film).flatMap(who => { const one = drawnAs(film, who); return one ? [[who, one] as const] : [] }))
   const first = cast.get(undefined) ?? [...cast.values()][0]
   if (!first) return []
   const { width, height } = film.frame
@@ -37,9 +40,28 @@ function facesAt(film: Film, time: number): Box[] {
 /** A shot seen for less than this (s), and for less than a third of the time, counts for nothing: one has hardly come to it. */
 const PASSING = 0.4
 
+/** So long (s) after a segment, or before it, where a face is still goes by it: a shot comes over from the last one, how they lean dies away. */
+const STILL = 12
+/** What was worked out last: while a film is changed most of it stays. */
+const heads = new Map<string, Box | null>()
+const KEPT = 2000
+
 /** What of the frame the faces have from `from` to `to`, in every shot there. */
 export function headsIn(film: Film, from: number, to: number): Box | null {
-  const changes = [...new Set(shotsOf(film).flatMap(shot => [shot.start, endOf(shot)]))].filter(time => time > from && time < to).sort((a, b) => a - b)
+  film = wholeFilm(film)
+  const by = film.segments.filter(({ row, start, duration, then }) => (row === 'camera' || row === 'show' || row === 'her') && start < to + STILL && (then === 'hold' || start + duration > from - STILL))
+  const key = JSON.stringify([from, to, knownOf(film), by.map(numberOf)])
+  let head = heads.get(key)
+  if (head === undefined) {
+    head = lookedFor(film, from, to)
+    if (heads.size >= KEPT) heads.clear()
+    heads.set(key, head)
+  }
+  return head
+}
+
+function lookedFor(film: Film, from: number, to: number): Box | null {
+  const changes = [...new Set([...shotsOf(film), ...film.segments.filter(({ row }) => row === 'show')].flatMap(each => [each.start, endOf(each)]))].filter(time => time > from && time < to).sort((a, b) => a - b)
   const parts = [from, ...changes].map((start, at) => [start, changes[at] ?? to] as const)
   const long = parts.filter(([start, end]) => end - start >= Math.min(PASSING, (to - from) / 3))
   const times = (long.length > 0 ? long : parts).flatMap(([start, end]) => [start + 0.01, (start + end) / 2, end - 0.01])

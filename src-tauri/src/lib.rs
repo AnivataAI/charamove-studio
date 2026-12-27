@@ -514,7 +514,7 @@ async fn save_film(films: SharedFilms<'_>, id: String, dir: PathBuf) -> Result<P
     with_films(films.inner(), move |films| films.save_file(&id, &dir)).await
 }
 
-/// Takes in the film in the file at `path`; gives its id.
+/// Takes in what is in the film in the file at `path`; gives the film.
 #[tauri::command]
 async fn take_film(films: SharedFilms<'_>, path: PathBuf) -> Result<String, String> {
     with_films(films.inner(), move |films| films.take_file(&path)).await
