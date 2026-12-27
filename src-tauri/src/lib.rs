@@ -29,7 +29,7 @@ use myriad_figure_edit::EditRecord;
 use painter::{Chosen, Painter};
 use serde_json::{Value, json};
 use site::{Shown, Site, SystemKeys};
-use tauri::ipc::Response;
+use tauri::ipc::{Channel, Response};
 use tauri::{Emitter, Manager};
 
 type Shared<'a> = tauri::State<'a, Arc<Library>>;
@@ -510,14 +510,20 @@ async fn write_film(films: SharedFilms<'_>, id: String, film: String) -> Result<
 
 /// Writes film `id`, as it was last written, with what is in it as one file in `dir`; gives where.
 #[tauri::command]
-async fn save_film(films: SharedFilms<'_>, id: String, dir: PathBuf) -> Result<PathBuf, String> {
-    with_films(films.inner(), move |films| films.save_file(&id, &dir)).await
+async fn save_film(films: SharedFilms<'_>, id: String, dir: PathBuf, job: String, told: Channel<f64>) -> Result<PathBuf, String> {
+    with_films(films.inner(), move |films| films.told(&job, |share| drop(told.send(share)), |tell| films.save_file(&id, &dir, tell))).await
 }
 
 /// Takes in what is in the film in the file at `path`; gives the film.
 #[tauri::command]
-async fn take_film(films: SharedFilms<'_>, path: PathBuf) -> Result<String, String> {
-    with_films(films.inner(), move |films| films.take_file(&path)).await
+async fn take_film(films: SharedFilms<'_>, path: PathBuf, job: String, told: Channel<f64>) -> Result<String, String> {
+    with_films(films.inner(), move |films| films.told(&job, |share| drop(told.send(share)), |tell| films.take_file(&path, tell))).await
+}
+
+/// Stops writing or taking in the film file of `job`.
+#[tauri::command]
+fn stop_film_file(films: SharedFilms<'_>, job: String) {
+    films.stop_file(&job);
 }
 
 #[tauri::command]
@@ -741,6 +747,7 @@ pub fn run() {
             write_film,
             save_film,
             take_film,
+            stop_film_file,
             import_media,
             voices,
             words_in,

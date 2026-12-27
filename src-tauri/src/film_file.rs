@@ -7,6 +7,7 @@ use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::io::{BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 use zip::result::ZipError;
@@ -25,6 +26,45 @@ const MOST_ALL: u64 = 8 * 1024 * 1024 * 1024;
 const NOT_ONE: &str = "film-not-one";
 const LARGE: &str = "film-large";
 const BROKEN: &str = "film-broken";
+const STOPPED: &str = "stopped";
+
+/// So long nothing is said, and from one time to the next.
+const QUIET: Duration = if cfg!(test) { Duration::ZERO } else { Duration::from_millis(400) };
+const OFTEN: Duration = if cfg!(test) { Duration::ZERO } else { Duration::from_millis(100) };
+
+/// Says how far copying is, as a share, and is told whether to go on. One that is soon done says nothing.
+struct Telling<'a> {
+    tell: &'a dyn Fn(f64) -> bool,
+    done: u64,
+    all: u64,
+    next: Instant,
+}
+
+impl<'a> Telling<'a> {
+    fn new(tell: &'a dyn Fn(f64) -> bool, all: u64) -> Self {
+        Self { tell, done: 0, all, next: Instant::now() + QUIET }
+    }
+
+    fn goes_on(&mut self, bytes: usize) -> bool {
+        self.done += bytes as u64;
+        let now = Instant::now();
+        if now < self.next {
+            return true;
+        }
+        self.next = now + OFTEN;
+        (self.tell)((self.done as f64 / self.all.max(1) as f64).min(1.0))
+    }
+}
+
+/// What is read `from`, told of.
+struct Told<'a, 'b, R>(R, &'a mut Telling<'b>);
+
+impl<R: Read> Read for Told<'_, '_, R> {
+    fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
+        let read = self.0.read(into)?;
+        if self.1.goes_on(read) { Ok(read) } else { Err(std::io::Error::other(STOPPED)) }
+    }
+}
 
 /// Leaves in `film` only what is of use in it: what was taken off the timeline is not anyone else's to have.
 fn trim(film: &mut Value) -> Result<(), &'static str> {
@@ -64,8 +104,22 @@ fn entry(hash: &str, ext: &str) -> String {
 }
 
 impl Animations {
-    /// Writes film `id` with all that is in it as a file in `dir`; gives where.
-    pub fn save_file(&self, id: &str, dir: &Path) -> Result<PathBuf, String> {
+    /// Does `work`, which `say`s how far it is, until `stop_file` is asked for `job`.
+    pub fn told<T>(&self, job: &str, say: impl Fn(f64), work: impl FnOnce(&dyn Fn(f64) -> bool) -> Result<T, String>) -> Result<T, String> {
+        let done = work(&|share| {
+            say(share);
+            !self.stopped.lock().expect("stopped lock").contains(job)
+        });
+        self.stopped.lock().expect("stopped lock").remove(job);
+        done
+    }
+
+    pub fn stop_file(&self, job: &str) {
+        self.stopped.lock().expect("stopped lock").insert(job.to_owned());
+    }
+
+    /// Writes film `id` with all that is in it as a file in `dir`; gives where. `tell` has how far it is, and says whether to go on.
+    pub fn save_file(&self, id: &str, dir: &Path, tell: &dyn Fn(f64) -> bool) -> Result<PathBuf, String> {
         let mut film: Value = serde_json::from_str(&self.read(id)?).map_err(|_| "not-a-film")?;
         trim(&mut film)?;
         let text = film.to_string();
@@ -85,28 +139,32 @@ impl Animations {
         }
         let name = film.get("name").and_then(Value::as_str).unwrap_or_default();
         let session = self.begin(dir, name, ENDING)?;
+        let mut telling = Telling::new(tell, all);
         let written = self.being_written(&session).and_then(|out| {
             let mut zip = ZipWriter::new(BufWriter::with_capacity(1 << 20, out));
             (|| {
                 zip.start_file(FILM, SimpleFileOptions::default().compression_method(CompressionMethod::Deflated))?;
                 zip.write_all(text.as_bytes())?;
-                for (name, mut file) in from {
+                for (name, file) in from {
                     // A sound or a video is pressed already.
                     zip.start_file(name, SimpleFileOptions::default().compression_method(CompressionMethod::Stored).large_file(true))?;
-                    std::io::copy(&mut file, &mut zip)?;
+                    std::io::copy(&mut Told(file, &mut telling), &mut zip)?;
                 }
                 zip.finish()?.flush()?;
                 Ok(())
             })()
-            .map_err(|error: ZipError| error.to_string())
+            .map_err(|error: ZipError| match error {
+                ZipError::Io(error) => error.to_string(),
+                error => error.to_string(),
+            })
         });
         let kept = self.end(&session, written.is_ok());
         written?;
         kept?.ok_or_else(|| "the file is not there".into())
     }
 
-    /// Takes in what is in the film in the file at `path`; gives the film, which is not kept before the page could read it.
-    pub fn take_file(&self, path: &Path) -> Result<String, String> {
+    /// Takes in what is in the film in the file at `path`; gives the film, which is not kept before the page could read it. `tell` as above.
+    pub fn take_file(&self, path: &Path, tell: &dyn Fn(f64) -> bool) -> Result<String, String> {
         if !path.is_absolute() || !path.extension().is_some_and(|ending| ending.eq_ignore_ascii_case(ENDING)) {
             return Err(NOT_ONE.into());
         }
@@ -127,6 +185,14 @@ impl Animations {
         if media.len() > MOST_FILES {
             return Err(LARGE.into());
         }
+        // As large as the file says they are: only to tell how far it is.
+        let mut large = 0_u64;
+        for (hash, ext) in &media {
+            if !self.media_path(hash, ext)?.is_file() {
+                large = large.saturating_add(zip.by_name(&entry(hash, ext)).map_or(0, |file| file.size()));
+            }
+        }
+        let mut telling = Telling::new(tell, large);
         let mut taken: Vec<(PathBuf, PathBuf)> = Vec::new();
         let done = (|| {
             let mut all = 0;
@@ -143,7 +209,10 @@ impl Animations {
                     return Err(BROKEN.into());
                 }
                 // By what comes out, whatever the file says it is.
-                let (found, bytes) = copy_hashed(&mut file.take(MOST_BYTES + 1), &partial).map_err(|error| if error.kind() == std::io::ErrorKind::StorageFull { error.to_string() } else { BROKEN.into() })?;
+                let (found, bytes) = copy_hashed(&mut Told(file.take(MOST_BYTES + 1), &mut telling), &partial).map_err(|error| match error.to_string() {
+                    text if error.kind() == std::io::ErrorKind::StorageFull || text == STOPPED => text,
+                    _ => BROKEN.into(),
+                })?;
                 all += bytes;
                 if bytes > MOST_BYTES || all > MOST_ALL {
                     return Err(LARGE.to_owned());
@@ -196,13 +265,13 @@ mod tests {
             kept.hash, taken_out.hash
         );
         one.write("a1", &film).unwrap();
-        let file = one.save_file("a1", dir.path()).unwrap();
+        let file = one.save_file("a1", dir.path(), &|_| true).unwrap();
         assert!(file.file_name().unwrap().to_string_lossy().ends_with(".charafilm"));
         // Another of the same name goes beside it.
-        assert_ne!(one.save_file("a1", dir.path()).unwrap(), file);
+        assert_ne!(one.save_file("a1", dir.path(), &|_| true).unwrap(), file);
         // What was taken off the timeline stays at home, and so does its name.
         assert_eq!(ZipArchive::new(File::open(&file).unwrap()).unwrap().len(), 2);
-        let there: Value = serde_json::from_str(&other.take_file(&file).unwrap()).unwrap();
+        let there: Value = serde_json::from_str(&other.take_file(&file, &|_| true).unwrap()).unwrap();
         let mut as_it_was: Value = serde_json::from_str(&film).unwrap();
         as_it_was["media"].as_object_mut().unwrap().remove("m3");
         as_it_was["recordings"] = serde_json::json!({});
@@ -210,12 +279,47 @@ mod tests {
         assert_eq!(other.media(&kept.hash, "wav").unwrap(), b"a song");
         // It is the page's to keep, and may be taken in once more.
         assert_eq!(other.films().unwrap().len(), 0);
-        other.take_file(&file).unwrap();
+        other.take_file(&file, &|_| true).unwrap();
         // What is in it is gone: it is not written without.
         fs::remove_file(dir.path().join("one/media").join(format!("{}.wav", kept.hash))).unwrap();
         let before = fs::read_dir(dir.path()).unwrap().count();
-        assert_eq!(one.save_file("a1", dir.path()).unwrap_err(), "media-lost");
+        assert_eq!(one.save_file("a1", dir.path(), &|_| true).unwrap_err(), "media-lost");
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), before);
+    }
+
+    #[test]
+    fn a_large_one_is_told_of_and_can_be_stopped() {
+        let said = std::cell::RefCell::new(Vec::new());
+        let tell = |share: f64| {
+            said.borrow_mut().push(share);
+            share < 0.5
+        };
+        let mut telling = Telling::new(&tell, 100);
+        let mut out = Vec::new();
+        assert_eq!(std::io::copy(&mut Told([0_u8; 30].as_slice(), &mut telling), &mut out).unwrap(), 30);
+        assert_eq!(std::io::copy(&mut Told([0_u8; 30].as_slice(), &mut telling), &mut out).unwrap_err().to_string(), STOPPED);
+        assert_eq!(*said.borrow(), [0.3, 0.3, 0.6]);
+
+        // Nothing of one that is stopped stays, neither there nor here.
+        let dir = tempfile::tempdir().unwrap();
+        let (one, other) = (studio(&dir.path().join("one")), studio(&dir.path().join("other")));
+        let song = dir.path().join("song.wav");
+        fs::write(&song, vec![7; 3 << 20]).unwrap();
+        let kept = one.import(&song).unwrap();
+        one.write("a1", &format!(r#"{{"format":"myriad-animation","version":1,"id":"a1","name":"x","segments":[{{"media":"m1"}}],"media":{{"m1":{{"hash":"{}","ext":"wav"}}}}}}"#, kept.hash)).unwrap();
+        let file = one.save_file("a1", dir.path(), &|_| true).unwrap();
+        let there = || fs::read_dir(dir.path()).unwrap().count();
+        let before = there();
+        assert_eq!(one.save_file("a1", dir.path(), &|_| false).unwrap_err(), STOPPED);
+        assert_eq!(there(), before);
+        assert_eq!(other.take_file(&file, &|_| false).unwrap_err(), STOPPED);
+        assert_eq!(fs::read_dir(dir.path().join("other/media")).unwrap().count(), 0);
+
+        // By its name, also before it has begun; the next one of that name is not.
+        let copy = || one.told("j1", |_| {}, |tell| one.save_file("a1", dir.path(), tell));
+        one.stop_file("j1");
+        assert_eq!(copy().unwrap_err(), STOPPED);
+        assert!(copy().is_ok());
     }
 
     #[test]
@@ -239,7 +343,7 @@ mod tests {
             (vec![(FILM, film(1, up)), ("media/../../../x.wav", b"out".to_vec())], "no such media"),
         ] {
             zipped(&path, &entries.iter().map(|(name, bytes)| (*name, bytes.as_slice())).collect::<Vec<_>>());
-            assert_eq!(studio.take_file(&path).unwrap_err(), wrong);
+            assert_eq!(studio.take_file(&path, &|_| true).unwrap_err(), wrong);
         }
         // One that is pressed may be far more than it looks.
         let mut zip = ZipWriter::new(File::create(&path).unwrap());
@@ -248,10 +352,10 @@ mod tests {
             zip.write_all(&bytes).unwrap();
         }
         zip.finish().unwrap();
-        assert_eq!(studio.take_file(&path).unwrap_err(), BROKEN);
+        assert_eq!(studio.take_file(&path, &|_| true).unwrap_err(), BROKEN);
         fs::write(&path, b"no zip").unwrap();
-        assert_eq!(studio.take_file(&path).unwrap_err(), NOT_ONE);
-        assert_eq!(studio.take_file(&dir.path().join("x.zip")).unwrap_err(), NOT_ONE);
+        assert_eq!(studio.take_file(&path, &|_| true).unwrap_err(), NOT_ONE);
+        assert_eq!(studio.take_file(&dir.path().join("x.zip"), &|_| true).unwrap_err(), NOT_ONE);
         // Nothing of them stays.
         assert_eq!(studio.films().unwrap().len(), 0);
         assert_eq!(fs::read_dir(dir.path().join("library/media")).unwrap().count(), 0);

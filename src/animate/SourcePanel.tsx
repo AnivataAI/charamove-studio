@@ -210,7 +210,7 @@ export function Source({ last, onChoose, onVoices, onTable, host, bench, state, 
       </Field>}
       {film.action === undefined && <>
       {sound('voice')}
-      <SaidField key={`${film.id} ${idOf(who)}`} host={host} film={film} onError={onError} onWords={next => { if (bench.film?.id === film.id && everyone(bench.film).includes(who)) bench.perform([{ do: 'film', set: { words: next } }], 'words', { key: `words ${idOf(who)}`, who }) }} onDone={() => {
+      <SaidField key={`${film.id} ${idOf(who)}`} host={host} film={film} onError={onError} onWords={next => { if (bench.film?.id === film.id && (who === undefined || everyone(bench.film).includes(who))) bench.perform([{ do: 'film', set: { words: next } }], 'words', { key: `words ${idOf(who)}`, who }) }} onDone={() => {
         if (bench.film?.id !== film.id || !everyone(bench.film).includes(who)) return
         const { words } = filmOf(bench.film, who)
         // Shaped by the words at once, where there is a voice to shape by them, or they have times.

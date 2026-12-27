@@ -5,7 +5,7 @@ A scene is a JavaScript module that draws a part of the film: behind the figures
 export const params = {
   speed: { value: 1, min: 0, max: 4 },              // a slider; step too
   tint: '#7c9cff',                                  // a colour: #rrggbb
-  shape: { value: 'round', choices: ['round', 'square'] },
+  shape: { value: 'round', choices: ['round', 'square'] },   // `names: { round: '圆', square: '方' }`: what the user reads for each
   glow: true,
   title: 'night',
   photo: { type: 'image' },                         // a picture of the film's, by its media id; null until one is set

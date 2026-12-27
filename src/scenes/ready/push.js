@@ -1,6 +1,6 @@
 export const uses = ['before', 'after']
 export const params = {
-  way: { name: { zh: '方向', ja: '方向', en: 'Direction' }, value: 'left', choices: ['left', 'right', 'up', 'down'] },
+  way: { name: { zh: '方向', ja: '方向', en: 'Direction' }, value: 'left', choices: ['left', 'right', 'up', 'down'], names: { left: { zh: '左', ja: '左', en: 'Left' }, right: { zh: '右', ja: '右', en: 'Right' }, up: { zh: '上', ja: '上', en: 'Up' }, down: { zh: '下', ja: '下', en: 'Down' } } },
   blur: { name: { zh: '拖影', ja: 'ブレ', en: 'Blur' }, value: 1, min: 0, max: 2 },
 }
 

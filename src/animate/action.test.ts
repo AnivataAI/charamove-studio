@@ -160,6 +160,9 @@ test('checked: a jump, a stiff stretch, and a mouth that does not go with the vo
   assert.deepEqual(mouthAgainst(stood(6, () => ({ jaw: 0.5 })), heard).map(({ what }) => what), ['mouth_moves'])
   assert.deepEqual(mouthAgainst(stood(6, time => ({ jaw: time < 3 ? 0.5 : 0 })), heard), [])
   assert.deepEqual(mouthAgainst(stood(6, () => ({ jaw: 0.5 })), null), [])
+  const look = seg({ part: 'face', kind: 'surprised', start: 2.5, duration: 4 })
+  assert.deepEqual(mouthAgainst(stood(6, () => ({ jaw: 0.5 })), heard, [look]), [])
+  assert.equal(mouthAgainst(stood(6, () => ({ jaw: 0.5 })), heard, [look, seg({ row: 'mouth', kind: 'a', start: 4, duration: 1 })]).length, 1)
   // Only a hum in a quiet stretch is no voice.
   assert.deepEqual(mouthAgainst(stood(6, () => ({ jaw: 0 })), () => 0.01), [])
 })

@@ -2,7 +2,7 @@ export const params = {
   first: { name: { zh: '颜色 1', ja: '色 1', en: 'Colour 1' }, value: '#17324d' },
   second: { name: { zh: '颜色 2', ja: '色 2', en: 'Colour 2' }, value: '#e4572e' },
   third: { name: { zh: '颜色 3', ja: '色 3', en: 'Colour 3' }, value: '#ffd23f' },
-  way: { name: { zh: '方向', ja: '方向', en: 'Direction' }, value: 'right', choices: ['right', 'left', 'down', 'up'] },
+  way: { name: { zh: '方向', ja: '方向', en: 'Direction' }, value: 'right', choices: ['right', 'left', 'down', 'up'], names: { left: { zh: '左', ja: '左', en: 'Left' }, right: { zh: '右', ja: '右', en: 'Right' }, up: { zh: '上', ja: '上', en: 'Up' }, down: { zh: '下', ja: '下', en: 'Down' } } },
 }
 
 const soft = x => (x < 0.5 ? 4 * x ** 3 : 1 - (2 - 2 * x) ** 3 / 2)

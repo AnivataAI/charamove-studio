@@ -15,6 +15,9 @@ const EACH = PART / OFTEN
 /** MANY numbers for each time, OFTEN after another, from the beginning of the part to its end. */
 export type PictureLight = readonly number[]
 
+/** Which part of a video, `seconds` long, is shown at `at` of it; adding up times leaves a little too little. */
+const partAt = (at: number, seconds: number) => Math.min(Math.ceil(seconds / PART - 1e-9) - 1, Math.floor(at / PART + 1e-9))
+
 /** Which parts of its picture or video, `seconds` long, `segment` shows; a video goes round. */
 export function partsOf({ kind, into = 0, duration }: Pick<Segment, 'kind' | 'into' | 'duration'>, seconds = 0): number[] {
   if (kind !== 'video' || !(seconds > 0)) return [0]
@@ -22,7 +25,7 @@ export function partsOf({ kind, into = 0, duration }: Pick<Segment, 'kind' | 'in
   const all = Math.ceil(seconds / PART - 1e-9)
   for (let at = 0; at < duration && parts.size < all;) {
     const now = (into + at) % seconds
-    const part = Math.min(all - 1, Math.floor(now / PART + 1e-9))
+    const part = partAt(now, seconds)
     parts.add(part)
     at += Math.max(0.001, Math.min((part + 1) * PART, seconds) - now)
   }
@@ -93,12 +96,18 @@ export const heldOf = (key: string): PictureLight | undefined => held.get(key)
 /** The light `into` seconds from the beginning of `film`'s picture or video `id`; undefined while it was not looked at there. */
 export function pictureLightAt(film: Pick<Film, 'frame' | 'media'>, id: string, into: number): number[] | undefined {
   const { kind, seconds = 0 } = film.media[id]
-  const at = kind === 'video' && seconds > 0 ? into % seconds : 0
-  const part = Math.floor(at / PART)
-  const told = held.get(keyOf(film, id, part))
-  if (!told) return undefined
+  const around = kind === 'video' && seconds > 0
+  // At the very end of what is shown the next part may be meant already, that nobody looked at.
+  const [found] = [0, -1e-6, 1e-6].flatMap(off => {
+    const at = around ? (into + off + seconds) % seconds : 0
+    const part = around ? partAt(at, seconds) : 0
+    const told = held.get(keyOf(film, id, part))
+    return told ? [{ at, part, told }] : []
+  })
+  if (!found) return undefined
+  const { at, part, told } = found
   const last = told.length / MANY - 1
-  const by = Math.min(last, (at - part * PART) / OFTEN)
+  const by = Math.min(last, Math.max(0, at - part * PART) / OFTEN)
   const [a, b] = [Math.floor(by), Math.min(last, Math.floor(by) + 1)]
   return Array.from({ length: MANY }, (_, index) => told[a * MANY + index] + (told[b * MANY + index] - told[a * MANY + index]) * (by - a))
 }

@@ -118,7 +118,7 @@ export function lightingOf(film: Pick<Film, 'frame' | 'media' | 'scenes' | 'segm
     begun.set(place, nth + 1)
     const by = segment.lights && film.media[segment.media!] ? partsOf(segment, film.media[segment.media!].seconds).map(part => keyOf(film, segment.media!, part)).filter(key => heldOf(key)) : []
     const own = by.length > 0 ? [segment.lights, segment.into, by] : null
-    if (lit || own || hides(segment)) all.set(JSON.stringify([place, nth, segment.duration, segment.fadeIn, segment.fadeOut, segment.opacity, (lit && markOf(lit)) || own]), { from: segment.start, to: endOf(segment), lit: !!lit || !!own })
+    if (lit || own || hides(segment)) all.set(JSON.stringify([place, nth, segment.duration, segment.fadeIn, segment.fadeOut, segment.opacity, hides(segment), (lit && markOf(lit)) || own]), { from: segment.start, to: endOf(segment), lit: !!lit || !!own })
   }
   known.set(film, { turns, all })
   return all

@@ -4,7 +4,8 @@
 import type { Bench } from './bench'
 import type { Blend, Film, Segment } from './document'
 import { open } from '@tauri-apps/plugin-dialog'
-import { Field, Select, Slider } from '../controls'
+import { Field, Link, Select, Slider } from '../controls'
+import { copy } from '../copy'
 import { words } from './copy'
 import { callOf, everyone, idOf, wholeFilm } from './cast'
 import { BLENDS, isByFigures, isByPicture, MASKS } from './document'
@@ -43,6 +44,7 @@ export function LayerSettings({ bench, film, segment, onChange, onError }: { ben
     <>
       <Slider name={words.opacity} value={Math.round(opacity * 100)} min={0} max={100} onChange={value => onChange({ opacity: value / 100 }, 'opacity')} />
       {isByPicture(segment) && !film.action && <Slider name={words.lightsHer} value={Math.round(lights * 100)} min={0} max={100} onChange={value => onChange({ lights: value / 100 }, 'lights')} />}
+      {bench.unlitBy(segment) && <p className="hint">{words.unlit} <Link onClick={() => bench.lightAgain()}>{copy.siteAgain}</Link></p>}
       <OnlyFor film={film} segment={segment} onChange={onChange} />
       <Field name={words.blend} inline>
         <Select name={words.blend} value={blend ?? 'normal'} onChange={value => onChange({ blend: value === 'normal' ? undefined : value as Blend }, 'blend')}>

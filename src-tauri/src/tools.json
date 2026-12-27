@@ -527,7 +527,8 @@
                         "size": { "type": "number", "minimum": 0.02, "maximum": 0.2, "description": "By the frame's shorter side; 0.06 as usual." },
                         "font": { "enum": ["sans", "serif"] },
                         "colour": { "type": "string", "description": "#rrggbb" },
-                        "edge": { "enum": ["outline", "shadow", "none"], "description": "Around the letters: white around dark ones, dark around light ones." }
+                        "edge": { "enum": ["outline", "shadow", "none"], "description": "Around the letters: white around dark ones, dark around light ones." },
+                        "aside": { "type": "boolean", "description": "true: one that would lie over a face, in the shots it is seen in, is at the other edge instead. So it is as captions are first made; dragged by the user they stay where they were put." }
                       },
                       "additionalProperties": false
                     },
@@ -619,11 +620,11 @@
     {
       "name": "draft_timeline",
       "title": "Make a first draft",
-      "description": "Lays out all she does by the pauses in the voice, her mouth, the shots, and the captions (plain ones: for a song turn lettering on after): a first draft to work on. Where there is music whose beats were found she sways and nods with them, more where it is louder, and shots change with the bars. Replaces the last draft; what is locked stays. Needs a figure and a voice, or words with times, or music with beats. In dialogue each line is laid out by itself; from and to choose which.",
+      "description": "Lays out all she does by the pauses in the voice, her mouth, the shots, and the captions (plain ones: for a song turn lettering on after): a first draft to work on. Where there is music whose beats were found she sways and nods with them, more where it is louder, and shots change with the bars. Where several are there, near shots are of whoever sings, or of each in turn; one who joined later gets their own with a draft of who. Replaces the last draft; what is locked stays. Needs a figure and a voice, or words with times, or music with beats. In dialogue each line is laid out by itself; from and to choose which.",
       "inputSchema": {
         "type": "object",
         "properties": {
-          "who": { "type": "string", "description": "For which figure of the film, as c2; c1 when left out. Another than c1 gets captions only for a voice of their own, and shots only when shots is true." },
+          "who": { "type": "string", "description": "For which figure of the film, as c2; c1 when left out. Another than c1 gets captions only for a voice of their own, and shots all of them only when shots is true." },
           "base_rev": { "type": "string", "description": "The latest rev you read. When the user changed anything in the film since, nothing is done." },
           "shots": { "type": "boolean", "description": "true makes the shots again, false leaves them alone and makes none in a film that has none. Left out: made, unless all were removed before." },
           "captions": { "type": "boolean", "description": "true makes the captions again, false leaves them alone. Left out: made, unless all were removed before." },
@@ -698,7 +699,7 @@
     {
       "name": "job",
       "title": "Wait for a job",
-      "description": "How a call that gave a job is getting on. wait: up to 25 seconds, call it again when it still runs. When it is done, the result is what the call would have given. cancel stops an export, a check, a change to the figure, a performance being read, or a question the user has not said yes to; nothing of it is left but the pictures of layers written by then.",
+      "description": "How a call that gave a job is getting on. wait: up to 25 seconds, call it again when it still runs. When it is done, the result is what the call would have given. cancel stops an export, a check, a film file being opened, a change to the figure, a performance being read, or a question the user has not said yes to; nothing of it is left but the pictures of layers written by then.",
       "inputSchema": {
         "type": "object",
         "properties": { "job": {"type": "string"}, "action": {"enum": ["get", "wait", "cancel"], "description": "wait when left out."} },

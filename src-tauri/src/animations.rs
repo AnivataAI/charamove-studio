@@ -8,7 +8,7 @@
 //! What is taken in for a film is kept by its content under `media/<hash>.<ext>`, whatever becomes of the
 //! file it was, and never removed: any film may name it, and any step back in one.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -24,7 +24,7 @@ use crate::library::{unique, write_synced};
 use crate::package_id::is_package_id;
 
 /// The newest format of a film this studio knows: `VERSION` of src/animate/document.ts, whose test reads this.
-pub(crate) const VERSION: u64 = 20;
+pub(crate) const VERSION: u64 = 21;
 pub(crate) const FILM: &str = "animation.json";
 const HISTORY_KEPT: usize = 12;
 const HISTORY_APART: Duration = Duration::from_secs(5 * 60);
@@ -150,6 +150,8 @@ pub struct Animations {
     begun: Mutex<HashMap<String, Begun>>,
     /// Held while a film is written: what is there is looked at first.
     writing: Mutex<()>,
+    /// The film files that are to be written or taken in no further, by the page's name for each.
+    pub(crate) stopped: Mutex<HashSet<String>>,
 }
 
 impl Animations {
@@ -168,7 +170,7 @@ impl Animations {
                 }
             }
         }
-        Ok(Self { root, begun: Mutex::default(), writing: Mutex::default() })
+        Ok(Self { root, begun: Mutex::default(), writing: Mutex::default(), stopped: Mutex::default() })
     }
 
     /// Takes away what was begun and not finished: the page that wrote it is gone, or the studio ends.

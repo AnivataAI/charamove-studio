@@ -101,6 +101,7 @@ const MOVING = 'The user is moving something just now. Try again in a few second
 
 /** What the bench and the shell say went wrong, for an AI. */
 const REASONS: Record<string, [string, string]> = {
+  filing: ['busy', 'Another film file is being written or opened. Try again when it is done.'],
   busy: ['busy', 'The studio is exporting. Wait for that (get_project lists the jobs) and try again.'],
   cut: ['off', 'The user has disconnected AIs in the studio. Do not go on.'],
   'no-film': ['cannot_do', 'No film is open. Open or begin one with open_project.'],
@@ -205,6 +206,8 @@ interface Job {
   answer: AgentAnswer | null
   /** A face is read off a video for it. */
   reads?: boolean
+  /** It copies a film file. */
+  files?: boolean
   ended: Promise<unknown>
 }
 
@@ -251,7 +254,7 @@ export class Agent {
     const stopping = new AbortController()
     const by: By = { source: 'agent', name: nameOfClient(client), id: from, signal: stopping.signal }
     if (tool === 'job') return this.job(args as { job: string, action?: string }, from)
-    const job: Job = { id: `j${++this.made}`, tool, from, stop: why => stopping.abort(why), answer: null, ...(tool === 'add_media' && args.as === 'performance' ? { reads: true } : {}), ended: Promise.resolve() }
+    const job: Job = { id: `j${++this.made}`, tool, from, stop: why => stopping.abort(why), answer: null, ...(tool === 'add_media' && args.as === 'performance' ? { reads: true } : {}), ...((tool === 'open_project' && args.file !== undefined) || (tool === 'export' && args.what === 'file') ? { files: true } : {}), ended: Promise.resolve() }
     const going = this.run(tool, args, by).then(({ data, image }): AgentAnswer => ({ ok: true, data, ...(image ? { image } : {}) }), error => refusal(error, stopping.signal.reason === CANCELLED)).then(answer => (job.answer = answer))
     job.ended = going
     this.jobs.push(job)
@@ -274,8 +277,8 @@ export class Agent {
     this.jobs = []
   }
 
-  private told({ id, tool, answer, reads }: Job): Record<string, unknown> {
-    const share = tool === 'export' ? this.bench.state.exporting?.share : tool === 'export_figure' ? this.library.recorded ?? undefined : reads ? this.bench.state.reading?.share : undefined
+  private told({ id, tool, answer, reads, files }: Job): Record<string, unknown> {
+    const share = files ? this.bench.state.filing?.share : tool === 'export' ? this.bench.state.exporting?.share : tool === 'export_figure' ? this.library.recorded ?? undefined : reads ? this.bench.state.reading?.share : undefined
     const going = ['add_media', 'draft_timeline', 'fit_mouth'].includes(tool) ? this.bench.state.going : null
     return answer ? { job: id, tool, state: 'done' } : { job: id, tool, state: 'running', ...(share === undefined ? {} : { done: Math.round(share * 100) / 100 }), ...(going ? { line: going.at, of: going.of } : {}), how: `Call job with action wait.${tool === 'export' ? ' Tell the user not to minimise the studio’s window meanwhile: it slows the export.' : ''}` }
   }
@@ -284,7 +287,7 @@ export class Agent {
     const job = this.jobs.find(job => job.id === id && job.from === from)
     if (!job) return { ok: false, code: 'not_found', how: 'There is no such job: it was told of already, or the studio was opened again since. Read the project.' }
     if (action === 'cancel' && !job.answer) {
-      if (!STOPPABLE.includes(job.tool) && !job.reads) return { ok: false, code: 'cannot_do', how: 'Only an export, a check, a change to the figure, a performance being read or a question to the user can be stopped. This ends by itself soon.' }
+      if (!STOPPABLE.includes(job.tool) && !job.reads && !job.files) return { ok: false, code: 'cannot_do', how: 'Only an export, a check, a film file being opened, a change to the figure, a performance being read or a question to the user can be stopped. This ends by itself soon.' }
       job.stop(CANCELLED)
     }
     if (action !== 'get') await settledWithin(job.ended, WAITED)
@@ -999,7 +1002,7 @@ export class Agent {
     if (side && !sidesFor(film.frame).includes(side)) throw new NotDone('cannot_do', `This film can be written with a short_side of ${sidesFor(film.frame).join(', ')}.`)
     const as = asWanted(film, wanted)
     if (what === 'file') {
-      const path = await this.bench.saveFile(film.id, dir ?? await this.host.filmsFolder())
+      const path = await this.bench.saveFile(film.id, dir ?? await this.host.filmsFolder(), by.signal)
       return { data: { path, how: 'The film itself with its sounds, pictures and videos, not the figures: open_project with file opens it, here or in another studio.' } }
     }
     if (what && what !== 'film') {

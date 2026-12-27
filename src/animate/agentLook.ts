@@ -268,7 +268,7 @@ export class Looker {
     try {
       run.fit(CHECKED)
       // How she moves is the same in any light; a glow would lie over where she is cut off.
-      const unlit = alike(film, { ...film, segments: film.segments.filter(({ part, kind }) => part !== 'light' && kind !== 'code') })
+      const unlit = alike(film, { ...film, segments: film.segments.filter(({ part, kind }) => part !== 'light' && kind !== 'code').map(segment => (segment.lights ? { ...segment, lights: undefined } : segment)) })
       run.setFilm(unlit)
       const small = new OffscreenCanvas(run.canvas.width, run.canvas.height).getContext('2d', { willReadFrequently: true })!
       const pixels = () => {
@@ -328,7 +328,7 @@ export class Looker {
       const sings = who === undefined || film.segments.some(segment => segment.row === 'mouth' || (segment.kind === 'voice' && segment.who === who))
       const loud = sings ? voiceOver(film, bench.sounds) : null
       const on = showsOf(whole, who)
-      const moves = [...jumps(film, stood), ...(loud ? stiff(film, from, to, loud) : []), ...mouthAgainst(stood, loud), ...cutOff(film, still, cut), ...offBeat(film, from, to)]
+      const moves = [...jumps(film, stood), ...(loud ? stiff(film, from, to, loud) : []), ...mouthAgainst(stood, loud, film.segments), ...cutOff(film, still, cut), ...offBeat(film, from, to)]
       const found = [
         ...moves.filter(({ from, to }) => on.length === 0 || on.some(each => each.start <= to && endOf(each) >= from)),
         ...captionsWrong(film, from, to, segment => laidOn(small, film, segment), time => faceSeen(film, time, run, who)), ...shotsWrong(film, from, to, run, who),
@@ -381,8 +381,10 @@ export class Looker {
     await Promise.all([bench.loaded(), bench.loadMedia(others)])
     const { film } = bench
     if (!film) throw new Error('no-film')
-    if (!bench.complete) throw new Error('figure-not-ready')
     await Promise.all([film, ...others].map(each => bench.lit(each)))
+    // It may have been another by then.
+    if (bench.film?.id !== film.id) throw new Error('film-changed')
+    if (!bench.complete) throw new Error('figure-not-ready')
     const all = everyone(film)
     const of = all.map(who => `${idOf(who)} ${bench.member(who)!.package}`).join()
     if (this.run?.of !== of || [...this.run.run.cast?.values() ?? [this.run.run]].some(({ gone }) => gone)) {

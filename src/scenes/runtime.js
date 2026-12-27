@@ -228,7 +228,7 @@ function declared(params) {
       return { key, name, kind, value: kind === 'point' ? { x: value.x, y: value.y } : { x: value.x, y: value.y, width: value.width, height: value.height } }
     }
     if (kind === 'choice' && !(Array.isArray(about.choices) && about.choices.length > 0)) throw new Wrong(`params.${key}: choices must be a list`)
-    return { key, name, kind, value: kind === 'image' ? (typeof value === 'string' ? value : null) : value, ...(kind === 'choice' ? { choices: about.choices.map(String).slice(0, 40), value: String(value ?? about.choices[0]) } : {}) }
+    return { key, name, kind, value: kind === 'image' ? (typeof value === 'string' ? value : null) : value, ...(kind === 'choice' ? { choices: about.choices.map(String).slice(0, 40), names: about.choices.slice(0, 40).map(choice => about.names?.[choice] ?? String(choice)), value: String(value ?? about.choices[0]) } : {}) }
   })
 }
 

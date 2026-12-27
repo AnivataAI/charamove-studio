@@ -80,6 +80,8 @@ function leaveField(pressed: Element) {
   if (field instanceof HTMLElement && field.matches('input, textarea') && !field.contains(pressed) && !pressed.closest('label')?.contains(field)) field.blur()
 }
 
+const isStopped = (error: unknown) => error instanceof Error && error.message === 'stopped'
+
 export function AnimationWorkspace({ host, desk, figureDesk, known, shown, covered, switcher, agents, onConnect, onSettings, onReady, onShow, onFigures }: {
   host: StudioHost
   desk: AgentDesk
@@ -470,7 +472,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
       const { width } = film.frame
       say(words.exported(path) + (paths && paths.length > 1 ? ` (+${paths.length - 1})` : '') + (sheets && sheets[0].frame.width < width ? words.shrunk(width, sheets[0].frame.width) : ''), true, true)
     } catch (error) {
-      if (error instanceof Error && error.message === 'stopped') say(words.errors.stopped)
+      if (isStopped(error)) say(words.errors.stopped)
       else fail(error)
     } finally {
       choosing.current = false
@@ -487,12 +489,13 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
       setAsking(false)
       say(words.exported(await bench.saveFile(id, dir)), true, true)
     } catch (error) {
-      fail(error)
+      if (isStopped(error)) say(words.saveStopped)
+      else fail(error)
     } finally {
       choosing.current = false
     }
   }
-  const takeFilm = (path: string) => bench.takeFile(path).then(lost => { if (lost > 0) fail(words.lost(lost)) }, fail)
+  const takeFilm = (path: string) => bench.takeFile(path).then(lost => { if (lost > 0) fail(words.lost(lost)) }, error => { if (isStopped(error)) say(words.openStopped); else fail(error) })
   const openFilmFile = async () => {
     if (choosing.current) return
     choosing.current = true
@@ -785,7 +788,9 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
         )}
         {offered && <div className="stage-foot"><div className="float next"><Icon name="voice" /><span>{film.action ? words.nextLines : words.nextVoice}</span><Button main disabled={state.going !== null} onClick={() => void (film.action ? putVoices(false) : put('voice'))}>{film.action ? words.putFiles : words.put}</Button>{film.action && <Button disabled={state.going !== null} onClick={() => void putVoices(true)}>{words.putFolder}</Button>}</div></div>}
       </main>
-      <Messages messages={messages} shown={shown} onGone={gone => setMessages(messages => messages.filter(message => message !== gone))} />
+      <Messages messages={messages} shown={shown} onGone={gone => setMessages(messages => messages.filter(message => message !== gone))}>
+        {state.filing && <div className="float message"><span className="going" role="status">{words.filing[state.filing.what](Math.floor(state.filing.share * 100))}</span><Button quiet onClick={state.filing.stop}>{words.stop}</Button></div>}
+      </Messages>
       {panels.right && film && planning && <PlanPanel key={film.id} bench={bench} state={all} film={bench.film!} chosen={part} onChoose={setPart} onTaken={() => say(words.planTaken, true)} onError={fail} />}
       {panels.right && film && !planning && <Inspector bench={bench} state={state} film={film} chosen={segment} many={many} onPick={setPicks} onDrop={dropAll} beginning={beginning} keyed={keyed} ready={ready} source={last => <Source key={film.id} last={last} onJoin={figure => void join(figure)} onLeave={leave} host={host} bench={bench} state={state} film={film} known={known} characters={characters} taking={taking} onPut={role => void put(role)} onFigure={figure => void setFigure(figure)} onDraft={settings => void draft(settings)} onFit={who => void (film.action?.lines ? fitText() : fit({ who }))} onChoose={setChosen} onVoices={folder => void putVoices(folder)} onTable={takeTable} onError={troubled} />} onChoose={setChosen} onCaptions={() => void caption()} onAddCaption={addCaption} onShots={() => void shoot()} onFitLine={id => void fitText([id])} onError={fail} />}
       {panels.left && <PanelEdge side="left" />}
