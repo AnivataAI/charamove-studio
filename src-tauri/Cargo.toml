@@ -30,8 +30,8 @@ keyring = { version = "3", features = ["apple-native", "windows-native", "sync-s
 # The one program that applies an edit record (MIT, in the player's repository): the package the
 # studio saves is the package the site or any other host makes of the same record. Pinned with the
 # `player` submodule, to the same commit.
-myriad-figure-edit = { git = "https://github.com/Myriad-You/charamove-player", rev = "6431bd92e39707be98924edcfad8effc46cf71b4" }
-myriad-figure-export = { git = "https://github.com/Myriad-You/charamove-player", rev = "6431bd92e39707be98924edcfad8effc46cf71b4" }
+myriad-figure-edit = { git = "https://github.com/Myriad-You/charamove-player", rev = "5d792c71eacb53e2af9b8c5e8141840fbc2425b2" }
+myriad-figure-export = { git = "https://github.com/Myriad-You/charamove-player", rev = "5d792c71eacb53e2af9b8c5e8141840fbc2425b2" }
 
 # Where Tauri finds the app's data; the same version it uses.
 dirs = "7"
