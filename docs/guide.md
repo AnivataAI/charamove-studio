@@ -69,10 +69,11 @@ Changes show at once.
 
 ### Redraw
 
-There are two ways to replace the picture of a layer, for clothes and ornaments as well as hair:
+There are three ways to replace the picture of a layer, for clothes and ornaments as well as hair:
 
 - **Export…** and **Replace…**: save the layer as a PNG, change it in a drawing app and put it back. A picture of the whole figure is saved beside it for reference. All layers of a piece can be exported and replaced together.
 - **Generate…**: describe the change, and an image service redraws the layer. Connect Google, OpenAI or OpenRouter in the settings with your own key. Your description, the layer and a picture of the figure are sent to that service, which charges you directly.
+- **An AI program**: [connect one](#notes-and-ai-access) and ask for what you want, such as hair that fades into another colour, a pattern on a jacket, or a new hair clip. It writes a short program that draws the picture, which runs in the app’s [sandbox](#code-scenes) without network or files. The code is kept on this computer, so you can ask for changes later.
 
 A redrawn layer replaces the layer as it was when you exported it. If you later split something off that layer, export and redraw it again.
 
@@ -192,7 +193,7 @@ An AI program that supports [MCP](https://modelcontextprotocol.io), such as Clau
 
 With **Notes** (N), mark a place on the picture and write what should change. Then tell your AI “handle my notes”, and it works through them.
 
-The AI can do most of what you can: read and change the open figure or film, look at frames, check for problems such as stiff movement or a mouth out of step with the voice, write code scenes, export, and undo its own steps. It works on the same draft that you see, and does not overwrite changes you made since it last looked. It can also save a new version on this computer and write files without asking. Those are not undone, but older versions are always kept.
+The AI can do most of what you can: read and change the open figure or film, draw over a figure’s layers and draw new pieces with code, look at frames, check for problems such as stiff movement or a mouth out of step with the voice, write code scenes, export, and undo its own steps. It works on the same draft that you see, and does not overwrite changes you made since it last looked. It can also save a new version on this computer and write files without asking. Those are not undone, but older versions are always kept.
 
 It must ask you before it deletes a figure, saves to a connected site, changes the version that site shows, or uses a paid image service. It cannot change settings. Films cannot be deleted in the app yet, by you or by an AI.
 

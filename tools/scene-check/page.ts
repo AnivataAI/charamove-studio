@@ -8,6 +8,7 @@ import { newFilm } from '../../src/animate/document.ts'
 import { mostOf } from '../../src/scenes/lights.ts'
 import { TOLD } from '../../src/scenes/steer.ts'
 import { EACH } from '../../src/scenes/told.ts'
+import { Brush } from '../../src/scenes/paint.ts'
 import { readyScene, READY_SCENES } from '../../src/scenes/ready.ts'
 import { Room, SceneSlow, SceneWrong, type Pictures, type Placed } from '../../src/scenes/room.ts'
 
@@ -506,6 +507,28 @@ export const camera = ({ params: { spot } }) => ({ x: spot.x / 1920 / 10 })`
       const wrong = await wrongOf(`export const params = { spot: ${what} }; export const draw = () => {}`)
       await check(`a wrong place is said: ${what}`, wrong !== null && say.test(wrong.message), wrong)
     }
+  },
+  async paints() {
+    const layer = new OffscreenCanvas(40, 30)
+    const own = layer.getContext('2d')!
+    own.fillStyle = 'rgba(200, 100, 50, 0.5)'
+    own.fillRect(0, 0, 20, 30)
+    const paint = async (code: string, more: Record<string, unknown> = {}) => {
+      const brush = await Brush.of(code, ['layer', 'sleeve'])
+      try {
+        const picture = await brush.paint({ width: 40, height: 30, pictures: { layer: await createImageBitmap(layer), sleeve: null }, told: { onFigure: [2, 0, 0, 2, -20, -10], ...more } })
+        const context = new OffscreenCanvas(picture.width, picture.height).getContext('2d')!
+        context.drawImage(picture, 0, 0)
+        return { size: [picture.width, picture.height], at: (x: number, y: number) => [...context.getImageData(x, y, 1, 1).data], said: brush.said }
+      } finally { brush.close() }
+    }
+    const near = (one: number[], other: number[]) => one.every((value, index) => Math.abs(value - other[index]) <= 3)
+    const shaded = await paint('export function draw(f) { f.shade(`uniform sampler2D layer; void main() { vec4 c = texture(layer, uv); colour = vec4(c.bgr, c.a); }`, { layer: f.layer }) }')
+    await check('a layer’s picture is drawn over by a shader, as large and as clear as it was', String(shaded.size) === '40,30' && near(shaded.at(5, 5), [50, 100, 200, 128]) && shaded.at(30, 5)[3] === 0, [shaded.size, shaded.at(5, 5), shaded.at(30, 5)])
+    const flat = await paint(`export function draw(f) { f.ctx.drawImage(f.layer, 0, 0); f.ctx.globalCompositeOperation = 'source-atop'; f.ctx.setTransform(...f.onFigure); f.ctx.fillStyle = '#00ff00'; f.ctx.fillRect(10, 5, 5, 40); console.log(f.sleeve === null) }`)
+    await check('and by the canvas, in pixels of the figure’s, within what is drawn', near(flat.at(5, 5), [0, 255, 0, 128]) && near(flat.at(15, 5), [200, 100, 50, 128]) && flat.at(30, 5)[3] === 0 && String(flat.said) === 'true', [flat.at(5, 5), flat.at(15, 5), flat.said])
+    const wrong = await paint('export function draw(f) {\n  f.nothing.here()\n}').then(() => null, error => error)
+    await check('a mistake in such code is told by its own line', wrong instanceof SceneWrong && wrong.line === 2, { line: wrong?.line, message: String(wrong) })
   },
   async reach() {
     const frame = new Room()

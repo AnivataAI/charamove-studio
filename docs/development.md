@@ -32,6 +32,7 @@ Commits follow [Conventional Commits](https://www.conventionalcommits.org). Do n
 | `src/` | The page, in React and TypeScript |
 | `src/animate/` | The animation workspace |
 | `src/scenes/` | Code scenes: their sandbox, runtime, guide and the included scenes |
+| `src/scenes/paint.ts` | The same sandbox for one picture: a figure’s layer drawn by code |
 | `src/scenes/lights.ts`, `litBy.ts` | How scenes, pictures and videos light the characters |
 | `src/livliv/`, `src/catchlight/` | Characters from other platforms |
 | `src-tauri/` | The shell, in Tauri 2 and Rust |
@@ -69,6 +70,7 @@ The page works with files, packages, sites and services only through `StudioHost
 | `exportFrames.ts`, `exportSheet.ts`, `exportMouths.ts` | Game assets |
 | `checking.ts` | The checks an AI can run |
 | `agent.ts`, `agentFigure.ts` | The AI tools for films and figures |
+| `figurePaint.ts`, `paintCode.ts` | Pictures an AI draws with code: what the code is given, and the code itself, kept in local storage |
 
 ### Shell
 

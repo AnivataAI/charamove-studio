@@ -209,6 +209,8 @@ export interface Added {
   motion: Motion | null
   /** As a change's (`Change`). */
   boneless?: true
+  /** The colour it is changed to: a step of its own, after the pictures (docs/edit-record.md §4.2). */
+  recolor?: Recolor
   /** How its picture was drawn from the one it came as; not part of the record. */
   shape?: Shape
   /** The shape its picture is still to be drawn in (./useFinish.ts), it being askew until then, and the bone of the arm it is on. Not part of the record. */
@@ -565,6 +567,9 @@ export function cutOtherwise(saved: Draft, draft: Draft, rows: readonly PieceRow
 /** Whether `row` is drawn as layers of `playback`: one split off is not while that is not cut out there yet, or could not be. */
 export const isCutOut = (row: PieceRow, playback: Playback): boolean => !row.split || playback.layers.some(({ name }) => row.layers.includes(name))
 
+/** What `draft` splits off and takes off, as one text: what the pictures of the layers go by before one is drawn over (`groundOf`). */
+export const cutKey = ({ assigned, changes }: Draft): string => JSON.stringify([assigned ?? [], Object.entries(changes).flatMap(([target, { removed }]) => (removed ? [target] : [])).sort()])
+
 /** The record of nothing but what the brush moved: what the package that is changed on is made by, so that a piece split off is one like the others. */
 export function cutRecord(assigned: readonly Assigned[], sourceMasterAssetId: string): EditRecord {
   return { recordVersion: 1, basis: { sourceMasterAssetId }, steps: assigned.map(each => ({ op: 'assign', ...each })) }
@@ -607,6 +612,11 @@ export function draftFrom(record: EditRecord | undefined, of: readonly PieceRow[
     if (step.op === 'replace' && drawn) {
       const change = (draft.changes[drawn.target] ??= {})
       change.redrawn = { ...change.redrawn, [step.target]: { of: step.of, image: step.image } }
+      continue
+    }
+    const added = step.op === 'recolor' ? draft.added?.findIndex(({ target }) => target === step.target) ?? -1 : -1
+    if (step.op === 'recolor' && added >= 0) {
+      draft.added = draft.added!.with(added, { ...draft.added![added], recolor: shiftOf(step) })
       continue
     }
     if (step.op === 'add' || step.op === 'joint' || step.op === 'hold' || step.op === 'region' || step.op === 'replace' || !targets.has(step.target)) {
@@ -657,6 +667,7 @@ export function recordFrom(draft: Draft, of: readonly PieceRow[], sourceMasterAs
     if (change.motion !== undefined) motions.push({ op: 'motion', target, motion: hung(change.motion, row, draft) })
   }
   const removes: Step[] = insideFirst(removed).map(({ target }) => ({ op: 'remove', target }))
+  for (const { target, recolor } of draft.added ?? []) if (isShift(recolor)) recolors.push({ op: 'recolor', target, ...shiftOf(recolor) })
   const adds: Step[] = (draft.added ?? []).map(added => ({
     op: 'add', target: added.target, label: added.label.trim() || added.target.slice(added.target.indexOf(':') + 1), image: added.image, x: added.x, y: added.y,
     mount: added.mount, ...added.place, ...(added.motion ? { motion: added.motion } : {}),
@@ -730,6 +741,7 @@ export function previewFrom(draft: Draft, rows: readonly PieceRow[], selected: s
       recolor.push({ layers: row.layers, piece: row.target, ...shiftOf(change.recolor), ...(marks.length > 0 ? { marks } : {}) })
     }
   }
+  for (const { target, recolor: shift } of draft.added ?? []) if (isShift(shift)) recolor.push({ layers: [target], piece: target, ...shiftOf(shift) })
   const chosen = rows.find(row => row.target === selected)
   return { hidden, recolor, selected: chosen?.layers ?? [], chains: chainsOf(draft, rows) }
 }

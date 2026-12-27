@@ -6,7 +6,7 @@ import type { BrushTool } from './Brush'
 import type { Tool } from './ToolTabs'
 import type { Added, Change, Draft, Motion, PieceRow, Playback, Redrawn, Step } from './edits'
 import type { ExportTarget } from './exporting'
-import type { Answer, Answered, Asked, FigureDesk, LayersOut, LeftOut } from './figureDesk'
+import type { Answer, Answered, Asked, FigureDesk, Lay, LayersOut, LeftOut } from './figureDesk'
 import type { Part, Size } from './fitting'
 import type { Dropped, Figure, ImageChosen, LayerPut, Outcome, StudioHost } from './host'
 import type { Command } from './keys'
@@ -720,20 +720,34 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
     setMessages(left)
   })
 
-  /** Does `work` on the package a layer is drawn over on, for the draft as it is now. */
-  const onGround = async <T,>(work: (ground: Ground, base: string) => Promise<T>): Promise<T> => {
+  /** Does `work` with what lays the package a layer is drawn over on for a draft: one at a time, gone once it is done. */
+  const withGround = async <T,>(work: (lay: Lay) => Promise<T>): Promise<T> => {
     await settle()
     if (!opened) throw new Error('figure-closed')
-    if (typeof sourceMasterAssetId !== 'string') throw new Error('no-master')
-    const record = groundOf(latest.current, onCut.current.rows, sourceMasterAssetId)
-    if (record.steps.length === 0) return work(opened.made, opened.made.id)
-    const ground = await load(host, await host.layGround(opened.figure.key, record))
+    let laid: { of: string, ground: Ground } | null = null
+    const lift = () => { if (laid && laid.ground !== opened.made) URL.revokeObjectURL(laid.ground.atlasUrl) }
     try {
-      return await work(ground, opened.made.id)
+      return await work(async draft => {
+        if (typeof sourceMasterAssetId !== 'string') throw new Error('no-master')
+        const record = groundOf(draft, onCut.current.rows, sourceMasterAssetId)
+        const of = JSON.stringify(record.steps)
+        if (laid?.of !== of) {
+          const ground = record.steps.length === 0 ? opened.made : await load(host, await host.layGround(opened.figure.key, record))
+          lift()
+          laid = { of, ground }
+        }
+        return { ground: laid.ground, base: opened.made.id }
+      })
     } finally {
-      URL.revokeObjectURL(ground.atlasUrl)
+      lift()
     }
   }
+
+  /** Does `work` on the package a layer is drawn over on, for the draft as it is now. */
+  const onGround = <T,>(work: (ground: Ground, base: string) => Promise<T>): Promise<T> => withGround(async lay => {
+    const { ground, base } = await lay(latest.current)
+    return work(ground, base)
+  })
 
   /** Saves the pictures of `layers`, to be drawn over in another program. */
   const takeOut = (row: PieceRow, layers: readonly string[]) => run('working', () => onGround(async (ground, base) => {
@@ -995,10 +1009,7 @@ export function App({ host, desk, shown: onScreen, covered, settings, switcher, 
       const held = layers.flatMap(layer => { const pieces = heldIn(ground.playback, layer); return pieces.length > 0 ? [{ layer, pieces }] : [] })
       return { held, written: await writeLayers(ground, base, row, layers.filter(layer => !held.some(each => each.layer === layer)), dir, signal) }
     })),
-    putLayer: (layer, path) => withBusy(() => onGround(async (ground, base) => {
-      const held = heldIn(ground.playback, layer)
-      return held.length > 0 ? { held } : host.putLayer(base, ground.id, layer, path)
-    })),
+    onGround: work => withBusy(() => withGround(work)),
     made: madeNow,
     manage: async (by, label, what) => {
       const figure = await withBusy(async () => {

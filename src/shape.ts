@@ -134,3 +134,25 @@ export function shaped(piece: Added, { shape, image, middle }: Drawn): Added {
   }
   return { ...piece, image: image.hash, width: image.width, height: image.height, x, y, motion, shape: isPlain(shape) ? undefined : { ...shape, middle: [centre[0] - x, centre[1] - y] } }
 }
+
+/** What a piece is given for the picture it came as: the new one in the shape it has, and how far the picture's middle went from where it was, in the picture's own pixels. */
+export interface Repainted extends Drawn {
+  moved: Point
+}
+
+/**
+ * `piece` with another picture in the place of the one it came as, and `goes`: where a point on it was brought by a
+ * shape it had asked for and is drawn in now. What it hangs from stays.
+ */
+export function repainted({ asks, ...piece }: Added, { shape, image, middle, moved }: Repainted): { piece: Added, goes: (at: Point) => [number, number] } {
+  const asked = asks?.shape
+  const settled = asked ? shaped(piece, { shape: asked, image: { hash: asked.image, width: asked.width, height: asked.height }, middle: [asked.width / 2, asked.height / 2] }) : piece
+  const [a, b, c, d] = matrixOf(shape)
+  const was = shapeOf(settled).middle
+  const centre = [settled.x + was[0] + a * moved[0] + c * moved[1], settled.y + was[1] + b * moved[0] + d * moved[1]] as const
+  const [x, y] = [Math.round(centre[0] - middle[0]), Math.round(centre[1] - middle[1])]
+  return {
+    piece: { ...settled, image: image.hash, width: image.width, height: image.height, x, y, shape: isPlain(shape) ? undefined : { ...shape, middle: [centre[0] - x, centre[1] - y] } },
+    goes: goesWith(piece, settled),
+  }
+}
