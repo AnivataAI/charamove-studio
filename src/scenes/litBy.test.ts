@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Film, Segment } from '../animate/document.ts'
-import { heldOf, HIGH, hold, keyOf, lightOf, looksAt, pictureLightAt, smoothed, WIDE } from './litBy.ts'
+import { heldOf, HIGH, hold, keyOf, lightOf, partsOf, pictureLightAt, smoothed, timesOf, WIDE } from './litBy.ts'
 import { LIT, lightAt, lightingOf, litApart } from './lights.ts'
 
 /** A dark picture with `colour` where `there` says. */
@@ -28,15 +28,22 @@ test('what is even, black or white is no trouble, and lights from no side but ab
   assert.ok(lightOf(picture(() => false, undefined, [200, 200, 200]))[2] < lightOf(picture((x, y) => x > 25 && y < 6))[2])
 })
 
-test('a video is looked at all along it, and goes round as it does', () => {
-  assert.deepEqual(looksAt(1.9), { every: 0.5, times: [0, 0.5, 1, 1.5] })
-  assert.equal(looksAt(3600).times.length, 240)
-  assert.equal(looksAt(0).times.length, 1)
-  const [one, other] = [Array(LIT).fill(0), Array(LIT).fill(1)]
-  const light = { every: 0.5, told: [...one, ...other] }
-  assert.deepEqual([0, 0.25, 0.5, 0.9, 1, 1.25].map(into => pictureLightAt(light, into, 1)[0]), [0, 0.5, 1, 1, 0, 0.5])
-  const even = smoothed([one, one, other, one, one])
-  assert.ok(even[2 * LIT] < 0.5 && even[0] > 0)
+test('a video is looked at where it is shown, and goes round as it does', () => {
+  const video = (into: number, duration: number, seconds: number) => partsOf({ kind: 'video', into, duration }, seconds)
+  assert.deepEqual([video(0, 5, 100), video(8, 5, 100), video(95, 10, 100), video(0, 1000, 25), video(7000, 10, 7200), video(3, 0.2, 0.5)], [[0], [0, 1], [9, 0], [0, 1, 2], [700], [0]])
+  assert.deepEqual(partsOf({ kind: 'picture', duration: 50 }), [0])
+  const times = timesOf(1, 12)
+  assert.deepEqual([times.length, times[0], times[2], times.at(-1)], [25, 9, 10, 11.95])
+  const film = { frame: { width: 16, height: 9 }, media: { v: { hash: 'round-test', kind: 'video', seconds: 12 } } } as unknown as Film
+  const [one, other] = [Array(LIT).fill(0) as number[], Array(LIT).fill(1) as number[]]
+  hold(keyOf(film, 'v', 0), smoothed(Array(25).fill(one)))
+  hold(keyOf(film, 'v', 1), [...one, ...other])
+  assert.deepEqual([5, 10, 10.25, 10.5, 11.9, 13].map(into => pictureLightAt(film, 'v', into)![0]), [0, 0, 0.5, 1, 1, 0])
+  assert.equal(pictureLightAt({ ...film, frame: { ...film.frame, width: 9 } }, 'v', 1), undefined)
+  // One flash is spread, and a part ends as the next one begins.
+  const flash = (at: number) => smoothed(Array.from({ length: 25 }, (_, index) => (index === at ? other : one)))
+  assert.ok(flash(12)[10 * LIT] < 0.5 && flash(12)[8 * LIT] > 0)
+  assert.equal(flash(22).at(-1), flash(2)[0])
 })
 
 test('she is lit by a picture as much as is said, once it was looked at', () => {
@@ -45,7 +52,7 @@ test('she is lit by a picture as much as is said, once it was looked at', () => 
   const before = lightingOf(lit)
   assert.equal(lightAt(lit, 5), null)
   assert.equal(heldOf(keyOf(lit, 'm')), undefined)
-  hold(keyOf(lit, 'm'), { every: 0.5, told: lightOf(picture((x, y) => x > 25 && y < 6)) })
+  hold(keyOf(lit, 'm'), lightOf(picture((x, y) => x > 25 && y < 6)))
   assert.ok(Math.abs(lightAt(lit, 5)!.angle!) < 60)
   assert.ok(Math.abs(lightAt(film({ lights: 0.5 }), 5)!.rim!.strength! * 2 - lightAt(lit, 5)!.rim!.strength!) < 1e-6)
   assert.equal(lightAt(film({}), 5), null)

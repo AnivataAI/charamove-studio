@@ -16,7 +16,7 @@ async function lit(bench: Bench, name: string): Promise<Film> {
   ], 'x')
   return bench.film!
 }
-const light = (value: number): PictureLight => ({ every: 0.5, told: Array(LIT).fill(value) })
+const light = (value: number): PictureLight => Array(LIT).fill(value)
 
 test('what is looked at for one film is not taken for another’s, and what failed is tried again', async () => {
   const bench = new Bench({ writeFilm: async () => {}, films: async () => [] } as unknown as StudioHost, () => {})
@@ -48,11 +48,21 @@ test('what is looked at for one film is not taken for another’s, and what fail
   await turn()
   going.shift()!(light(0.25))
   await again
-  assert.equal(heldOf(keyOf(b, 'm1'))!.told[0], 0.25)
+  assert.equal(heldOf(keyOf(b, 'm1'))![0], 0.25)
   // One that is stopped does not wait for it.
   const c = await lit(bench, 'c')
   const stop = new AbortController()
   const stopped = assert.rejects(bench.lit(c, { needed: true, signal: stop.signal }))
   stop.abort()
   await stopped
+  const had = going.length
+  await assert.rejects(bench.lit(c, { needed: true, signal: stop.signal }))
+  assert.equal(going.length, had)
+  // Asked for once the other is open already: the film that comes in slowly does not take the other's picture for its own.
+  const late = bench.film!
+  await lit(bench, 'd')
+  await turn()
+  const before = going.length
+  await bench.lit(late)
+  assert.equal(going.length, before)
 })
