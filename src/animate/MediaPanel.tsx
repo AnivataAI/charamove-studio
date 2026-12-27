@@ -30,13 +30,15 @@ export function untitled(films: BenchState['films']): string {
   return words.untitled(number)
 }
 
-export function MediaPanel({ bench, state, film, kind, onKind, onAct, onError }: {
+export function MediaPanel({ bench, state, film, kind, onKind, onSave, onOpenFile, onAct, onError }: {
   bench: Bench
   state: BenchState
   film: Film | null
   /** Which of the three are listed. */
   kind: Kind
   onKind: (kind: Kind) => void
+  onSave: (id: string) => void
+  onOpenFile: () => void
   /** Begins an action from this one. */
   onAct: (action: ReadyAction) => void
   onError: (error: unknown) => void
@@ -49,10 +51,13 @@ export function MediaPanel({ bench, state, film, kind, onKind, onAct, onError }:
   const openFilm = (id: string) => void bench.open(id).then(lost => { if (lost > 0) onError(words.lost(lost)) }, onError)
   const create = () => { if (kind !== 'film') onAct(kind === 'action' ? BLANK : DIALOGUE); else bench.create(untitled(state.films)).catch(onError) }
   return (
-    <aside className="library film-media" aria-label={words.films} onContextMenu={event => menuAt(event, [{ name: words.newFilm, disabled: state.exporting !== null, run: create }], event.currentTarget)}>
+    <aside className="library film-media" aria-label={words.films} onContextMenu={event => menuAt(event, [{ name: words.newFilm, disabled: state.exporting !== null, run: create }, { name: words.openFilm, disabled: state.exporting !== null, run: onOpenFile }], event.currentTarget)}>
       <header>
         <h2>{words.films}</h2>
-        <Button tipAt="start" disabled={state.exporting !== null} onClick={create}>{words.newFilm}</Button>
+        <div className="actions">
+          <Button quiet disabled={state.exporting !== null} onClick={onOpenFile}>{words.openFilm}</Button>
+          <Button tipAt="start" disabled={state.exporting !== null} onClick={create}>{words.newFilm}</Button>
+        </div>
       </header>
       <div className="lists">
         <Segments name={words.films} value={kind} choices={[{ value: 'film', name: words.filmsOnly }, { value: 'action', name: words.action }, { value: 'lines', name: words.lines }]} onPick={onKind} />
@@ -61,7 +66,7 @@ export function MediaPanel({ bench, state, film, kind, onKind, onAct, onError }:
           : (
               <ul className="films">
                 {listed.map(({ id, name }) => (
-                  <li key={id} onContextMenu={event => menuAt(event, [id === film?.id ? { name: copy.figureRename, run: () => setRenaming(true) } : { name: copy.menuOpen, disabled: state.exporting !== null, run: () => openFilm(id) }], event.currentTarget)}>
+                  <li key={id} onContextMenu={event => menuAt(event, [id === film?.id ? { name: copy.figureRename, run: () => setRenaming(true) } : { name: copy.menuOpen, disabled: state.exporting !== null, run: () => openFilm(id) }, { name: words.saveFilm, disabled: state.exporting !== null, run: () => onSave(id) }], event.currentTarget)}>
                     {id === film?.id && renaming
                       ? <FilmName value={film.name} onDone={name => {
                           setRenaming(false)

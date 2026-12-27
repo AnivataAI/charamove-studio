@@ -246,6 +246,10 @@ export interface StudioHost {
   readFilm(id: string): Promise<unknown>
   /** Writes a film whole; `film.id` says which. Refused when one of a newer format is there. */
   writeFilm(film: { id: string }): Promise<void>
+  /** Writes film `id`, as it was last written, as one file in `dir` with its sounds, pictures and videos, not its figures; gives where. */
+  saveFilm(id: string, dir: string): Promise<string>
+  /** Takes in the film in the file at `path` as one more; gives its id. */
+  takeFilm(path: string): Promise<string>
   importMedia(path: string): Promise<MediaKept>
   /** The sounds among `paths`, and in the folders among them. */
   voices(paths: string[]): Promise<Voice[]>
@@ -377,6 +381,8 @@ export const desktopHost: StudioHost = {
   sceneText: path => invoke('scene_text', { path }),
   films: () => invoke('films'),
   readFilm: async id => JSON.parse(await invoke<string>('read_film', { id })),
+  saveFilm: (id, dir) => invoke('save_film', { id, dir }),
+  takeFilm: path => invoke('take_film', { path }),
   writeFilm: film => invoke('write_film', { id: film.id, film: JSON.stringify(film) }),
   importMedia: path => invoke('import_media', { path }),
   wordsIn: async path => {

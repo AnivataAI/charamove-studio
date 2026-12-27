@@ -378,6 +378,28 @@ export class Bench {
     return read.lost
   }
 
+  /** Writes film `id` as a file in `dir` with all in it but the figures; gives where. */
+  async saveFile(id: string, dir: string): Promise<string> {
+    const { film } = this
+    if (film?.id === id) {
+      await this.write()
+      // One that was only looked at is not kept yet.
+      if (!this.state.films.some(film => film.id === id)) await this.host.writeFilm(film)
+    }
+    const path = await this.host.saveFilm(id, dir)
+    if (film?.id === id) await this.list()
+    return path
+  }
+
+  /** Takes in the film in the file at `path` and opens it; gives how much of it could not be read. */
+  async takeFile(path: string, signal?: AbortSignal): Promise<number> {
+    if (this.state.exporting) throw new Error('busy')
+    const id = await this.host.takeFilm(path)
+    await this.list()
+    refuseCut(signal)
+    return this.open(id, signal)
+  }
+
   private async take(film: Film, signal?: AbortSignal): Promise<void> {
     // What was changed while this one was got ready is written too, before it is let go.
     await this.write()

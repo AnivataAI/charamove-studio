@@ -326,6 +326,7 @@
         "type": "object",
         "properties": {
           "project": { "type": "string", "description": "A film's id, from get_project. Leave it out to begin a new one or to change the open one's figure." },
+          "file": { "type": "string", "description": "Alone: the whole path of a film written as a file (.charafilm), taken in as one more and opened." },
           "new": { "type": "string", "maxLength": 200, "description": "The name of a new film or action to begin." },
           "action": { "enum": ["blank", "lines", "idle", "idle-smile", "idle-angry", "idle-sad", "idle-surprised", "idle-blush", "talk", "talk-smile", "mouth-a", "mouth-i", "mouth-u", "mouth-e", "mouth-o", "mouth-closed", "mouth-narrow", "mouth-rest", "smile", "angry", "sad", "surprised", "blush", "blink", "look-n", "look-ne", "look-e", "look-se", "look-s", "look-sw", "look-w", "look-nw"], "description": "With new: begins an action for a game, not a film, from this ready one. blank is a loop in which she only breathes and blinks. lines is dialogue, with nothing in it yet: put in the voices with add_media, a line for each file. Without figure, of the open one's." },
           "figure": { "type": "string", "description": "The key of the figure to put in it. One with livliv or catchlight, a character of others', is for films only and has no gestures and no light. One of the site's is copied to this computer first; the site is not changed." },
@@ -656,7 +657,7 @@
         "properties": {
           "dir": { "type": "string", "description": "A folder that is there, its whole path. The user's folder of films when left out." },
           "name": { "type": "string", "maxLength": 100, "description": "The file's name, without its ending; the film's name when left out." },
-          "what": { "enum": ["film", "picture", "sheet", "cuts"], "description": "film when left out. picture: the frame at at. sheet: those from from to to, every so many. cuts: the 3 frames before and after each change of shot, backdrop or pose." },
+          "what": { "enum": ["film", "picture", "sheet", "cuts", "file"], "description": "film when left out. file: the film itself (.charafilm), to be opened again with open_project; its name is the film's. picture: the frame at at. sheet: those from from to to, every so many. cuts: the 3 frames before and after each change of shot, backdrop or pose." },
           "at": { "type": "number", "minimum": 0, "description": "For picture: when; where the user is when left out." },
           "from": { "type": "number", "minimum": 0, "description": "For sheet; the start when left out." },
           "to": { "type": "number", "minimum": 0, "description": "For sheet; the end when left out." },

@@ -23,7 +23,7 @@ import { EVERY, megabytesOf, QUALITIES, ratesFor, sidesFor, sizedTo } from './wr
 const choicesOf = (all: readonly number[], name: (each: number) => string = String) => all.map(each => ({ value: String(each), name: name(each) }))
 const sideName = (side: number) => (side === 2160 ? '4K' : `${side}p`)
 
-export function ExportDialog({ bench, state, film, act, as, onAs, onExport, onClose }: {
+export function ExportDialog({ bench, state, film, act, as, onAs, onExport, onSave, onClose }: {
   bench: Bench
   state: BenchState
   film: Film
@@ -31,6 +31,8 @@ export function ExportDialog({ bench, state, film, act, as, onAs, onExport, onCl
   as: Written
   onAs: (change: Partial<Written>) => void
   onExport: (name: string, pictures?: Pictures) => void
+  /** Writes the film itself as a file, to be opened again. */
+  onSave: () => void
   onClose: () => void
 }) {
   const [name, setName] = useState(film.name)
@@ -40,13 +42,13 @@ export function ExportDialog({ bench, state, film, act, as, onAs, onExport, onCl
   const [sheet, setSheet] = useState({ from: 0, to: film.seconds, every: 3 })
   const cells = what === 'sheet' || what === 'cuts' ? cellsOf(film, { what, ...sheet }, as.fps).length : null
   const pictures: Pictures | undefined = what === 'picture' ? { what, at: bench.time } : what === 'sheet' ? { what, ...sheet } : what === 'cuts' ? { what } : undefined
-  const go = () => { if (cells !== 0) onExport(name.trim() || film.name, action ? undefined : pictures) }
+  const go = () => { if (what === 'file') onSave(); else if (cells !== 0) onExport(name.trim() || film.name, action ? undefined : pictures) }
   const set = (change: Extract<Step, { do: 'film' }>['set'], what: string) => act([{ do: 'film', set: change }], 'film', `film ${what}`)
   return (
     <>
       <Sheet title={copy.exportTitle(film.name)} onClose={onClose} onEnter={go}>
         <div className="export-film">
-          <Field name={action ? words.folderName : words.fileName}>
+          {what !== 'file' && <Field name={action ? words.folderName : words.fileName}>
             <input
               className="input"
               aria-label={action ? words.folderName : words.fileName}
@@ -57,7 +59,7 @@ export function ExportDialog({ bench, state, film, act, as, onAs, onExport, onCl
               // Return while a word is being chosen in an input method is the input method's.
               onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.keyCode !== 229) go() }}
             />
-          </Field>
+          </Field>}
           {action
             ? <ForAGame bench={bench} state={state} film={film} set={set} onPick={() => setPicking(true)} />
             : (
@@ -77,6 +79,7 @@ export function ExportDialog({ bench, state, film, act, as, onAs, onExport, onCl
                       </Field>
                     </>
                   )}
+                  {what === 'file' && <p className="hint">{words.filmFile}</p>}
                   {what === 'cuts' && <p className="hint">{cells === 0 ? words.noCuts : words.cutsAre(cells! / (2 * BESIDE), BESIDE)}</p>}
                 </>
               )}
@@ -93,7 +96,7 @@ export function ExportDialog({ bench, state, film, act, as, onAs, onExport, onCl
 }
 
 /** What of a film is written. */
-const WHATS = ['film', 'picture', 'sheet', 'cuts'] as const
+const WHATS = ['film', 'picture', 'sheet', 'cuts', 'file'] as const
 type What = (typeof WHATS)[number]
 
 function AsAFilm({ film, as, still, onAs }: { film: Film, as: Written, still: boolean, onAs: (change: Partial<Written>) => void }) {

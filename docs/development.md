@@ -73,6 +73,7 @@ The page works with files, packages, sites and services only through `StudioHost
 | File | Purpose |
 | --- | --- |
 | `library.rs`, `package_id.rs`, `chara_file.rs` | Packages and figures on disk, and the `.chara` file |
+| `film_file.rs` | A film with what is in it as one file, `.charafilm` |
 | `animations.rs`, `characters.rs` | Films, media and other platforms' characters |
 | `site.rs` | The only code that connects to a site |
 | `painter.rs` | The only code that connects to an image service |
