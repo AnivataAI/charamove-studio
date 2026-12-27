@@ -2,15 +2,17 @@
 // (../PieceEditor.tsx) and that of one added (../AddedEditor.tsx), within the same bounds, a batch of
 // them done whole or not at all.
 
-import type { Added, AddedClass, Assigned, Change, Draft, Motion, MotionKind, PieceRow, Playback, Recolor, Redrawn } from '../edits.ts'
+import type { Added, AddedClass, Assigned, Change, Draft, Motion, MotionKind, PieceRow, Playback, Recolor } from '../edits.ts'
 import type { KeptImage, Taken } from '../host.ts'
 import type { Arrived } from '../newPiece.ts'
 import type { Area, Cut } from '../splitting.ts'
 import type { Arms } from '../worn.ts'
+import type { Anew, Over } from './figurePaint.ts'
+import type { Frame } from './paintCode.ts'
 import { areaIds, ADDED_CLASSES, addedRow, carried, classOf, defaultMount, joinable, motionFor, mountsFor, mountTarget, newPieceId, NO_SHIFT, splitKinds, splitOff, withChange, withLayer, withSplit } from '../edits.ts'
 import { isStill } from '../boundSteps.ts'
 import { canvasOf, pieceFromFigure, pieceFromPicture, pieceOfKind, withPiece } from '../newPiece.ts'
-import { SCALE, shapeOf } from '../shape.ts'
+import { matrixOf, repainted, SCALE, shapeOf } from '../shape.ts'
 import { lookOf, putAt, seenOn, STEADY } from '../worn.ts'
 import { armPut, bonesPut, boundReset, holdPut, jointPut, strandsPut, turnPut } from './boneSteps.ts'
 import { Refused } from './commands.ts'
@@ -18,6 +20,8 @@ import { Refused } from './commands.ts'
 export interface FigureStep {
   do: 'colour' | 'take_off' | 'put_on' | 'rename' | 'order' | 'motion' | 'reset' | 'add' | 'place' | 'drop' | 'split' | 'redraw' | 'bones' | 'strands' | 'joint' | 'arm' | 'hold' | 'turn'
   piece?: string
+  /** What the steps after it call the piece it makes. */
+  as?: string
   hue?: number
   saturation?: number
   lightness?: number
@@ -31,12 +35,15 @@ export interface FigureStep {
   weight?: number
   what?: 'colour' | 'name' | 'order' | 'motion' | 'picture' | 'split' | 'unmatched' | 'bones' | 'strands' | 'joints' | 'arms' | 'hold' | 'turns' | 'all'
   path?: string
+  /** What draws the picture (../scenes/paint.ts). */
+  code?: string
   figure?: string
   kind?: AddedClass
   worn_on?: string
   x?: number
   y?: number
   width?: number
+  height?: number
   turn?: number
   flip?: boolean
   layer?: string
@@ -59,8 +66,12 @@ export interface FigureStep {
   high?: number
 }
 
-/** What a step brings, taken in already: a picture or a piece of the figure `from` to add, what a `split` cuts out of which layer, a layer drawn over, or her arms with the hand up that a piece is put on. */
-export type Brought = { image: KeptImage } | { taken: Taken, from: Playback, name: string } | { cut: Cut, /** The other layers drawn there. */ under?: readonly string[] } | { layer: string, drawn: Redrawn | undefined, again?: boolean } | { arms: Arms }
+/**
+ * What a step brings, taken in already: a picture (with `frame`, drawn by code) or a piece of the figure `from` to add,
+ * what a `split` cuts out of which layer, layers drawn over, another picture for a piece that was added (null: the one
+ * it has), or her arms with the hand up that a piece is put on.
+ */
+export type Brought = { image: KeptImage, frame?: Frame } | { taken: Taken, from: Playback, name: string } | { cut: Cut, /** The other layers drawn there. */ under?: readonly string[] } | { over: readonly Over[] } | { anew: Anew | null } | { arms: Arms }
 
 /** What pieces are added to: the package she is changed on, what each step `add` brings (by its place among the steps), and what one with no name is called. */
 export interface Adding {
@@ -78,11 +89,11 @@ const TAKES: Record<FigureStep['do'], readonly (keyof FigureStep)[]> = {
   order: ['above', 'below'],
   motion: ['motion', 'stiffness', 'weight', 'x', 'y'],
   reset: ['what', 'index', 'layer', 'joint', 'gesture', 'side', 'part', 'way'],
-  add: ['path', 'figure', 'name', 'kind', 'worn_on', 'x', 'y', 'width', 'turn', 'flip', 'above', 'below', 'motion', 'stiffness', 'weight'],
+  add: ['path', 'code', 'figure', 'as', 'name', 'kind', 'worn_on', 'x', 'y', 'width', 'height', 'turn', 'flip', 'above', 'below', 'motion', 'stiffness', 'weight'],
   place: ['x', 'y', 'width', 'turn', 'flip', 'worn_on', 'kind', 'gesture'],
   drop: [],
-  split: ['area', 'from', 'name', 'kind', 'worn_on'],
-  redraw: ['layer', 'path'],
+  split: ['area', 'from', 'as', 'name', 'kind', 'worn_on'],
+  redraw: ['layer', 'path', 'code', 'width', 'height'],
   bones: ['layer', 'chains'],
   strands: ['layer', 'strands'],
   joint: ['joint', 'x', 'y'],
@@ -91,7 +102,7 @@ const TAKES: Record<FigureStep['do'], readonly (keyof FigureStep)[]> = {
   turn: ['part', 'way', 'x', 'y', 'wide', 'high'],
 }
 /** What may be done to a piece that was added. */
-export const ADDED_CAN = ['place', 'rename', 'order', 'motion', 'bones', 'drop'] as const
+export const ADDED_CAN = ['colour', 'place', 'rename', 'order', 'motion', 'bones', 'redraw', 'reset', 'drop'] as const
 
 /** Bones say themselves where they hang from. */
 const BY_BONES = (piece: string) => `${piece} swings by its bones: where it hangs from is their first joint (bones), not x and y`
@@ -104,11 +115,46 @@ export function canDo(row: PieceRow): FigureStep['do'][] {
 
 /** `draft` with `steps` done to it; throws Refused at the first that cannot be. `references`: what a piece may be put in front of or behind. */
 export function figureDone(draft: Draft, rows: readonly PieceRow[], references: readonly string[], steps: readonly FigureStep[], adding: Adding): Draft {
+  return stepsDone(draft, rows, references, steps, adding).draft
+}
+
+/** The same, and `names`: which piece each name is that a step gave the one it made (`as`). */
+export function stepsDone(draft: Draft, rows: readonly PieceRow[], references: readonly string[], steps: readonly FigureStep[], adding: Adding): { draft: Draft, names: ReadonlyMap<string, string> } {
   let next = draft
+  const names = new Map<string, string>()
   // Bones go with their piece step by step: a name one step frees, the next may give to another.
   const others = references.filter(target => !rows.find(row => row.target === target)?.split)
-  for (const [at, step] of steps.entries()) next = carried(next, stepDone(next, withSplit(rows, next.assigned), [...others, ...splitOff(next).map(({ target }) => target)], step, at, adding, draft.assigned))
-  return next
+  for (const [at, step] of steps.entries()) {
+    const there = [...others, ...splitOff(next).map(({ target }) => target)]
+    const now = withSplit(rows, next.assigned)
+    if (step.as !== undefined) refuseName(step, [...now, ...next.added ?? []].map(({ target }) => target).concat(there), names, at)
+    const after = carried(next, stepDone(next, now, there, meant(step, names), at, adding, draft.assigned))
+    // Of another kind, or worn on another side, it has another id.
+    for (const [name, id] of names) {
+      const place = next.added?.findIndex(({ target }) => target === id) ?? -1
+      if (place >= 0 && after.added?.length === next.added!.length) names.set(name, after.added[place].target)
+      // Dropped, or put back where it was split off: the name is free, and the id another's when it is given again.
+      else if (![...after.added ?? [], ...after.assigned ?? []].some(({ target }) => target === id)) names.delete(name)
+    }
+    if (step.as !== undefined) names.set(step.as, step.do === 'add' ? after.added!.at(-1)!.target : after.assigned!.at(-1)!.target)
+    next = after
+  }
+  return { draft: next, names }
+}
+
+/** `step` with the pieces it names by what an earlier step calls them named by their ids. */
+export function meant(step: FigureStep, names: ReadonlyMap<string, string>): FigureStep {
+  if (names.size === 0) return step
+  const own = { ...step }
+  // With a figure, piece is one of that one's.
+  for (const field of ['piece', 'above', 'below', 'layer'] as const) if (step[field] !== undefined && !(field === 'piece' && step.figure !== undefined)) own[field] = names.get(step[field]) ?? step[field]
+  return own
+}
+
+function refuseName({ as, do: what, piece }: FigureStep, taken: readonly string[], names: ReadonlyMap<string, string>, at: number) {
+  if (what === 'split' && piece !== undefined) throw new Refused(at, `as names a new piece, and this goes into ${piece}, which has an id`)
+  if (!as!.trim()) throw new Refused(at, 'as is empty')
+  if (names.has(as!) || taken.includes(as!)) throw new Refused(at, `as: ${as} is the name of another piece already`)
 }
 
 function stepDone(next: Draft, rows: readonly PieceRow[], references: readonly string[], step: FigureStep, at: number, adding: Adding, were: readonly Assigned[] = []): Draft {
@@ -145,6 +191,13 @@ function stepDone(next: Draft, rows: readonly PieceRow[], references: readonly s
     if (step.do === 'drop') return { ...next, added: others.length > 0 ? others : undefined }
     if (step.do === 'motion' && (step.x !== undefined || step.y !== undefined) && next.chains?.[own.target]) throw new Refused(at, BY_BONES(own.target))
     const came = adding.brought.get(at)
+    if (step.do === 'redraw') {
+      if (!came || !('anew' in came)) throw new Refused(at, GIVE)
+      if (!came.anew) return next
+      const { piece, goes } = repainted(own, came.anew)
+      const bones = next.chains?.[own.target]
+      return { ...next, added: added.map(each => (each === own ? piece : each)), ...(bones ? { chains: { ...next.chains, [own.target]: bones.map(joints => joints.map(goes)) } } : {}) }
+    }
     const changed = addedBy(own, others, byBase, step, at, adding.playback, came && 'arms' in came ? came.arms : null)
     return { ...next, added: added.map(piece => (piece === own ? changed : piece)) }
   }
@@ -168,16 +221,20 @@ function stepDone(next: Draft, rows: readonly PieceRow[], references: readonly s
   const now = next.changes[step.piece]
   if (now?.removed && !['put_on', 'take_off', 'reset'].includes(step.do)) throw new Refused(at, `${step.piece} is taken off: put_on first`)
   if (step.do === 'redraw' || (step.do === 'reset' && step.what === 'picture')) {
-    const layer = step.do === 'redraw' ? layerOf(row, step, at) : step.layer
+    const { layer } = step
     if (layer !== undefined && !row.layers.includes(layer)) throw new Refused(at, `layer must be one of ${row.layers.join(', ')}`)
     const came = adding.brought.get(at)
-    if (step.do === 'redraw' && (!came || !('drawn' in came))) throw new Refused(at, 'give path, the picture drawn')
-    const drawn = came && 'drawn' in came ? came.drawn : undefined
-    return withChange(next, step.piece, (layer === undefined ? row.layers : [layer]).reduce<Change | undefined>((change, each) => withLayer(change, each, drawn && { ...drawn }), now))
+    if (step.do === 'redraw') {
+      if (!came || !('over' in came)) throw new Refused(at, GIVE)
+      return withChange(next, step.piece, came.over.reduce<Change | undefined>((change, { layer, drawn }) => withLayer(change, layer, drawn && { ...drawn }), now))
+    }
+    return withChange(next, step.piece, (layer === undefined ? row.layers : [layer]).reduce<Change | undefined>((change, each) => withLayer(change, each, undefined), now))
   }
   if (step.do === 'motion' && (step.x !== undefined || step.y !== undefined) && (row.swinging ?? row.layers).every(layer => next.chains?.[layer] || row.boned?.includes(layer))) throw new Refused(at, BY_BONES(step.piece))
   return withChange(next, step.piece, tidied(changedBy(now, row, references, step, at, playback)))
 }
+
+const GIVE = 'give code, which draws the picture, or path, the file it was drawn in'
 
 /** `step`, which is of her and no piece. */
 function bare(step: FigureStep, at: number): FigureStep {
@@ -229,17 +286,35 @@ function refuseOther(step: FigureStep, at: number) {
 /** The piece a step `add` puts on her, as it came and as the step has it. */
 function made(added: readonly Added[], references: readonly string[], step: FigureStep, at: number, { playback, brought, nameless }: Adding): [Arrived, Added] {
   const what = brought.get(at)
-  if (!what || !('image' in what || 'taken' in what)) throw new Refused(at, 'give path, a picture; or figure and piece, what is taken from which')
+  if (!what || !('image' in what || 'taken' in what)) throw new Refused(at, 'give code or path, a picture; or figure and piece, what is taken from which')
   const came = 'image' in what ? arrived(pieceFromPicture(playback, added, what.image, nameless, step.kind)) : pieceFromFigure(playback, added, what.from, what.taken, what.name)
   if (!came) throw new Refused(at, `she has nothing a piece of ${step.kind ?? 'that kind'} is worn on`)
   const { piece } = came
+  const frame = 'image' in what ? what.frame : undefined
+  if (frame) return [came, dressed(placed(piece, added, { ...step, width: undefined, ...middleOf(step, piece, frame, playback) }, at, playback), step, references, at, playback)]
   // A picture as large as it came may be larger than she is.
   const most = Math.round(canvasOf(playback).width / 3)
   const width = step.width ?? ('image' in what && piece.width > most ? most : undefined)
-  let next = placed(piece, added, { ...step, width }, at, playback)
+  return [came, dressed(placed(piece, added, { ...step, width }, at, playback), step, references, at, playback)]
+}
+
+/** `piece`, just put on her, named, stacked and moving as the step that adds it says. */
+function dressed(piece: Added, step: FigureStep, references: readonly string[], at: number, playback: Playback): Added {
+  let next = piece
   if (step.name !== undefined) next = { ...next, label: named(step, at) }
   if (step.above !== undefined || step.below !== undefined) next = { ...next, place: placeOf(next, references, step, at, playback) }
-  return [came, step.motion !== undefined || step.stiffness !== undefined || step.weight !== undefined ? swung(next, { ...step, x: undefined, y: undefined }, at, playback) : next]
+  return step.motion !== undefined || step.stiffness !== undefined || step.weight !== undefined ? swung(next, { ...step, x: undefined, y: undefined }, at, playback) : next
+}
+
+/** Where a picture is drawn by code when the step does not say: where one from a file is put. */
+export const usualMiddle = (playback: Playback) => { const { width, height } = canvasOf(playback); return { x: width / 2, y: height / 3 } }
+
+/** Where the middle of `piece` is, which was drawn by code on a canvas whose middle the step puts on her: it is cut to what was drawn. */
+function middleOf({ turn = 0, flip = false, ...step }: FigureStep, piece: Added, frame: Frame, playback: Playback): { x: number, y: number } {
+  const [a, b, c, d] = matrixOf({ scale: 100, turn, flip })
+  const [dx, dy] = [frame.left + (piece.width - frame.width) / 2, frame.top + (piece.height - frame.height) / 2]
+  const { x, y } = { ...usualMiddle(playback), ...(step.x === undefined ? {} : { x: step.x }), ...(step.y === undefined ? {} : { y: step.y }) }
+  return { x: x + a * dx + c * dy, y: y + b * dx + d * dy }
 }
 
 const arrived = (piece: Added | null): Arrived | null => piece && { piece }
@@ -250,11 +325,16 @@ function addedBy(piece: Added, others: readonly Added[], references: readonly st
     case 'rename': return { ...piece, label: named(step, at) }
     case 'order': return { ...piece, place: placeOf(piece, references, step, at, playback) }
     case 'motion': return swung(piece, step, at, playback)
+    case 'colour': return { ...piece, recolor: colour(piece.recolor ?? NO_SHIFT, step, at) }
+    case 'reset': {
+      if (step.what !== undefined && step.what !== 'colour') throw new Refused(at, `of ${piece.target}, which was added, colour and bones can be reset`)
+      return { ...piece, recolor: undefined }
+    }
     case 'place': {
       if (TAKES.place.every(name => name === 'gesture' || step[name] === undefined)) throw new Refused(at, `place needs one of ${TAKES.place.filter(name => name !== 'gesture').join(', ')}`)
       return placed(piece, others, step, at, playback, arms)
     }
-    default: throw new Refused(at, `${piece.target} was added: ${ADDED_CAN.join(', ')} can be done${step.do === 'colour' ? '. Colour its picture before it is added' : step.do === 'take_off' ? '; drop takes it away' : ''}`)
+    default: throw new Refused(at, `${piece.target} was added: ${ADDED_CAN.join(', ')} can be done${step.do === 'take_off' ? '; drop takes it away' : ''}`)
   }
 }
 

@@ -32,7 +32,7 @@ import { asItIs, asWanted, megabytesOf, QUALITIES, sidesFor, sizedTo } from './w
 import { refuseCut } from './bench.ts'
 import { nameOfClient } from './agentDesk.ts'
 import { AgentFigure, takeable } from './agentFigure.ts'
-import type { Look } from './agentFigure.ts'
+import type { Look, Painter } from './agentFigure.ts'
 import type { Asking, Exporting, Managing } from './agentLibrary.ts'
 import { AgentLibrary, madeTold, MARKS } from './agentLibrary.ts'
 import { Looker } from './agentLook.ts'
@@ -72,7 +72,7 @@ const LETTERING = tools.tools.find(({ name }) => name === 'edit_timeline')!.inpu
 const CHANGING = ['open_project', 'plan_film', 'edit_timeline', 'write_scene', 'add_media', 'draft_timeline', 'fit_mouth', 'ask_user']
 
 /** Jobs an AI can end. */
-const STOPPABLE = ['export', 'check', 'export_figure', 'ask_user']
+const STOPPABLE = ['edit_figure', 'export', 'check', 'export_figure', 'ask_user']
 
 /** Why one ended that the AI ended itself; else it was the user who cut it off. */
 const CANCELLED = 'cancelled'
@@ -139,7 +139,7 @@ const REASONS: Record<string, [string, string]> = {
   'figure-not-here': ['cannot_do', 'The figure of this film is not on this computer. The film is open: give it another (open_project with figure), or ask the user to add theirs.'],
   'figure-closed': ['busy', 'The user opened another figure meanwhile. get_project tells which (figure_open).'],
   'no-master': ['cannot_do', 'This package does not say what it was made from: her pictures cannot be drawn over.'],
-  'no-image-service': ['cannot_do', 'The user has connected no image service, so nothing can be drawn by words. They can connect one in the studio’s settings; or draw over the layer yourself: export_figure, then redraw.'],
+  'no-image-service': ['cannot_do', 'The user has connected no image service, so nothing can be drawn by words. They can connect one in the studio’s settings; or draw over the layer yourself: edit_figure, redraw with code.'],
   'site-changed': ['cannot_do', 'She was changed on the site since she was opened here. Ask the user to open her again.'],
   'site-gone': ['not_found', 'The site does not have this figure any more.'],
   'site-unreachable': ['cannot_do', 'The site cannot be reached. Tell the user; try once more only if they say so.'],
@@ -230,11 +230,12 @@ export class Agent {
     private readonly onShow: () => void,
     /** Where the figure is that is open to be changed. */
     desk: FigureDesk | null = null,
+    painter?: () => Promise<Painter>,
   ) {
     this.looker = bench.looker
     bench.onExport = () => this.looker.leave()
     this.scenes = new AgentScenes(bench, this.looker)
-    this.her = new AgentFigure(host, desk)
+    this.her = new AgentFigure(host, desk, painter)
     this.library = new AgentLibrary(host, this.her, async () => {
       const site = this.site()
       return [...await this.host.figures(), ...(site.state === 'there' ? site.shown.figures : [])]
@@ -283,7 +284,7 @@ export class Agent {
     const job = this.jobs.find(job => job.id === id && job.from === from)
     if (!job) return { ok: false, code: 'not_found', how: 'There is no such job: it was told of already, or the studio was opened again since. Read the project.' }
     if (action === 'cancel' && !job.answer) {
-      if (!STOPPABLE.includes(job.tool) && !job.reads) return { ok: false, code: 'cannot_do', how: 'Only an export, a check, a performance being read or a question to the user can be stopped. This ends by itself soon.' }
+      if (!STOPPABLE.includes(job.tool) && !job.reads) return { ok: false, code: 'cannot_do', how: 'Only an export, a check, a change to the figure, a performance being read or a question to the user can be stopped. This ends by itself soon.' }
       job.stop(CANCELLED)
     }
     if (action !== 'get') await settledWithin(job.ended, WAITED)
@@ -531,7 +532,7 @@ export class Agent {
     }
   }
 
-  private async figure({ figure: key, bones, ...more }: { figure?: string, bones?: boolean, versions?: boolean, compare?: string[], health?: boolean }): Promise<Done> {
+  private async figure({ figure: key, bones, code, ...more }: { figure?: string, bones?: boolean, code?: string, versions?: boolean, compare?: string[], health?: boolean }): Promise<Done> {
     const film = this.bench.film?.figure
     const { opened } = this.her
     key ??= film?.key ?? opened?.key
@@ -542,6 +543,7 @@ export class Agent {
     const shown = figure?.versions[figure.shown ?? figure.versions.length - 1]
     const isOpen = key === opened?.key
     const told = await this.library.more(key, more)
+    if (code !== undefined && !isOpen) throw new NotDone('cannot_do', 'Code is read of the figure that is open to be changed: open_figure first.')
     if (bones && !isOpen) throw new NotDone('cannot_do', 'Bones are read of the figure that is open to be changed: open_figure first.')
     const id = isOpen ? opened!.version : key === film?.key ? film.package : shown
     if (figure?.site && key !== film?.key && !isOpen) return { data: { key, source_name: figure.name, on_the_site: true, ...told, how: 'What she can do is known once she is opened: open_figure, or open_project to put her in a film.' } }
@@ -561,7 +563,7 @@ export class Agent {
         rises_to: risesOf(playback as Playback),
         usual: { ...usuals(), caption: { fadeIn: CAPTION_FADE, fadeOut: CAPTION_FADE } },
         ...told,
-        ...(isOpen ? { edit: await this.her.told(bones) } : opened ? { open_to_be_changed: { key: opened.key, source_name: opened.name, how: 'This is another figure than the one read here. To change that one, read it by its key.' } } : {}),
+        ...(isOpen ? { edit: await this.her.told(bones, code) } : opened ? { open_to_be_changed: { key: opened.key, source_name: opened.name, how: 'This is another figure than the one read here. To change that one, read it by its key.' } } : {}),
         ...(!isOpen && here.some(figure => figure.key === key) ? { pieces: takeable(playback as Playback), how: madeOf(playback) ? 'Its licence keeps these to figures made of the same character: they cannot be put on another.' : 'These can be put on another figure with edit_figure: add, with this figure’s key and the piece’s id.' } : {}),
         ...(isOpen && key === film?.key && film.package !== id ? { in_the_film: film.package } : {}),
       },
@@ -1312,7 +1314,7 @@ function refusal(error: unknown, cancelled = false): AgentAnswer {
   if (error instanceof Conflict) return { ok: false, code: 'changed_meanwhile', how: 'Someone has changed the same since you read it. Read the project again and decide from what is there now; when in doubt, ask the user. Nothing was done.', changed: error.changed.slice(0, 20) }
   if (error instanceof SceneStopped) return { ok: false, code: 'cannot_do', how: `The scene on ${error.segment} cannot be drawn at ${thousandths(error.time)} s (${error.trouble.message.slice(0, 300)}). Put it right with write_scene, or take it out. No file was left.` }
   const text = error instanceof Error ? error.message : String(error)
-  if (text === 'cut' && cancelled) return { ok: false, code: 'stopped', how: 'It was stopped. Pictures of layers written before that are still there.' }
+  if (text === 'cut' && cancelled) return { ok: false, code: 'stopped', how: 'It was stopped, and nothing was changed. Files written before that are still there.' }
   const known = REASONS[text]
   if (known) return { ok: false, code: known[0], how: known[1] }
   if (/^site-[a-z-]+$/.test(text)) return { ok: false, code: 'cannot_do', how: `The site did not give the figure (${text}). Tell the user to look at the connection to the site in the studio. Figures on this computer can still be changed.` }

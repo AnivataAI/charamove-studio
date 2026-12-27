@@ -25,7 +25,7 @@ const playback = {
 const rows = [...hairRows(playback), ...pieceRows(playback), ...armRows(playback)]
 const NOTHING: Draft = { changes: {}, unmatched: [] }
 const cut = { cut: { from: 'front-hair', mask: 'm', x: 1, y: 2 } }
-const drawn = { layer: 'headwear:star', drawn: { of: 'was', image: 'new' } }
+const drawn = { over: [{ layer: 'headwear:star', drawn: { of: 'was', image: 'new' } }] }
 const ADDING = { playback, brought: new Map<number, any>([[0, cut], [1, cut]]), nameless: '新部件' }
 const from = (draft: Draft, ...steps: FigureStep[]) => figureDone(draft, rows, [], steps, ADDING)
 const done = (...steps: FigureStep[]) => from(NOTHING, ...steps)

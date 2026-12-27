@@ -202,6 +202,18 @@ test('an added piece is one add step, first; read back it is the same piece', ()
   assert.ok(sameDraft(back, draft, rows))
 })
 
+test('the colour of an added piece is a step after it, and read back it is that piece’s', () => {
+  const rows = pieceRows(coarse)
+  const pin = { target: 'headwear:added-a', label: '夹', image: 'f'.repeat(64), width: 20, height: 10, x: 5, y: 6, mount: 'front-hair', place: { above: 'front-hair' }, motion: null }
+  const recolor = { hue: 40, saturation: -10, lightness: 5, tint: { color: '#aabbcc', strength: 60 } }
+  const draft: Draft = { changes: {}, added: [{ ...pin, recolor }, { ...pin, target: 'headwear:added-b' }], unmatched: [] }
+  const record = recordFrom(draft, rows, 'm')
+  assert.deepEqual(record.steps.map(({ op, target }) => [op, target]), [['add', 'headwear:added-a'], ['add', 'headwear:added-b'], ['recolor', 'headwear:added-a']])
+  const back = draftFrom(record, rows)
+  assert.deepEqual([back.added!.map(piece => piece.recolor), back.unmatched, back.changes], [[recolor, undefined], [], {}])
+  assert.deepEqual(previewFrom(back, rows, null).recolor, [{ layers: ['headwear:added-a'], piece: 'headwear:added-a', ...recolor }])
+})
+
 test('mounts follow the class and the layers the figure has; new ids are free and carry the side', () => {
   const playback = { version: 7, layers: [
     { name: 'front-hair', role: 'front-hair' }, { name: 'face', role: 'face' },

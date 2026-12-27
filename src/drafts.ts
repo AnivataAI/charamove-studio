@@ -3,6 +3,7 @@
 import type { Draft, PieceRow } from './edits'
 import type { Figure } from './host'
 import type { Left } from './left'
+import { forgetCode } from './animate/paintCode.ts'
 import { readDraft } from './left.ts'
 import { forgetPaintings, PAINTED } from './paintings.ts'
 import { forgetPortraits } from './portraits.ts'
@@ -48,17 +49,20 @@ export function forgetDrafts(figure: Figure): void {
   forgetRemarks(ofFigure(figure.key))
 }
 
-/** Keeps `draft` (null: nothing is unsaved any more; for a figure of the site's, with what it was made on); false when it cannot be kept, even after the portraits make room. */
+/** Keeps `draft` (null: nothing is unsaved any more; for a figure of the site's, with what it was made on); false when it cannot be kept, even after other things make room. */
 export function keepDraft(figure: Figure, base: string, draft: Draft | Left | null): boolean {
   const keep = () => {
     if (draft) localStorage.setItem(draftKey(figure, base), JSON.stringify(draft))
     else localStorage.removeItem(draftKey(figure, base))
   }
-  try {
-    keep()
-    return true
-  } catch {
-    forgetPortraits()
+  // What can go for it goes one after another: the code of pictures that are drawn already, then the portraits.
+  for (const makeRoom of [forgetCode, forgetPortraits]) {
+    try {
+      keep()
+      return true
+    } catch {
+      makeRoom()
+    }
   }
   try {
     keep()

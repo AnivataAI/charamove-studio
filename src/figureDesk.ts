@@ -5,7 +5,8 @@ import type { Whence } from './livliv/take'
 import type { By } from './animate/filmStore'
 import type { Draft, PieceRow, Playback, Step } from './edits'
 import type { FigureLog } from './figureLog'
-import type { Figure, LayerPut } from './host'
+import type { Figure } from './host'
+import type { Laid } from './animate/figurePaint'
 import type { Held } from './looking'
 import type { SiteState } from './site'
 import { useEffect, useLayoutEffect, useRef } from 'react'
@@ -90,6 +91,9 @@ export type Answered = 'yes' | 'no' | 'failed'
 /** `why`: what they were told of that. `words`: those by which the image service drew what is on her now. */
 export interface Answer { answered: Answered, why?: string, words?: string }
 
+/** Lays the package that layers are drawn over on when the draft is `draft`. */
+export type Lay = (draft: Draft) => Promise<Laid>
+
 export interface FigureHands {
   log: FigureLog
   read: () => FigureOut | null
@@ -103,8 +107,8 @@ export interface FigureHands {
   back: (by: By, label: string, make: (draft: Draft) => Draft) => void
   /** Writes the pictures of layers of a piece into `dir`, as the draft leaves them, to be drawn over; no more once `signal` says so. */
   takeLayers: (row: PieceRow, layers: readonly string[], dir: string, signal: AbortSignal | undefined) => Promise<LayersOut>
-  /** Takes in the picture at `path` for `layer`. `held`: the pieces the layer holds part of, for which it cannot be. */
-  putLayer: (layer: string, path: string) => Promise<LayerPut | { held: string[] }>
+  /** Does `work`, and nothing else meanwhile; it is given what lays the package layers are drawn over on, which is there until the next is laid or the work is done. */
+  onGround: <T>(work: (lay: Lay) => Promise<T>) => Promise<T>
   /** The package she would be saved as. */
   made: () => Promise<{ id: string, leftOut: LeftOut[], notes: string[] }>
   /** Does `what`; gives the figure it brought, if it did. */
@@ -164,7 +168,7 @@ export function useHands(desk: FigureDesk, hands: FigureHands, of: string | null
       change: (...asked) => latest.current.change(...asked),
       back: (...asked) => latest.current.back(...asked),
       takeLayers: (...asked) => latest.current.takeLayers(...asked),
-      putLayer: (...asked) => latest.current.putLayer(...asked),
+      onGround: work => latest.current.onGround(work),
       made: () => latest.current.made(),
       manage: (...asked) => latest.current.manage(...asked),
       ask: (...asked) => latest.current.ask(...asked),
