@@ -55,7 +55,7 @@ import { actionAt } from './adding.ts'
 import { tonesFor } from './tones.ts'
 import { know } from './aside.ts'
 import { Backdrops, Reel, soon } from './backdrops.ts'
-import { heldOf, HIGH, hold, lightOf, looksAt, smoothed, WIDE, type PictureLight } from '../scenes/litBy.ts'
+import { heldOf, HIGH, hold, keyOf, lightOf, looksAt, smoothed, WIDE, type PictureLight } from '../scenes/litBy.ts'
 import { Scenes } from '../scenes/scenes.ts'
 import { Video } from './video.ts'
 import { calmed, framingsOf, landsIn, shotsOf } from './camera.ts'
@@ -372,7 +372,10 @@ export class Bench {
         await this.loadFigure()
       }
       this.lost.clear()
+    this.unlit.clear()
+      this.unlit.clear()
       await this.loadOthers()
+      void this.lit(this.film!)
       return 0
     }
     if (this.state.exporting) throw new Error('busy')
@@ -434,6 +437,7 @@ export class Bench {
     this.time = 0
     this.unwatch = store.subscribe(() => this.changed())
     this.lost.clear()
+    this.unlit.clear()
     this.put({ store, missing: [], playing: false, who: undefined, plain: false })
     await Promise.all([this.loadFigure(), this.loadOthers(), this.loadMedia()])
     void this.lit(film)
@@ -711,50 +715,69 @@ export class Bench {
   private readonly lighting = new Map<string, Promise<void>>()
   /** Those that could not be looked at: not tried again with each change. */
   private readonly unlit = new Set<string>()
+  /** The last that is looked at, or will be: one after another. */
+  private looking: Promise<void> = Promise.resolve()
 
-  /** Settles once it is known how each picture and video of `film` that is to light the figures does (litBy.ts); `again`: those too that could not be looked at. */
-  async lit(film: Film, again = false): Promise<void> {
-    const of = [...new Set(film.segments.filter(segment => segment.lights && isByPicture(segment)).map(({ media }) => media!))].filter(id => {
-      const hash = film.media[id]?.hash
-      return hash !== undefined && !heldOf(hash) && (again || !this.unlit.has(hash))
-    })
-    if (of.length === 0) return
-    await this.loadMedia([film])
-    await Promise.all(of.map(id => {
-      const { hash } = film.media[id]
-      let going = this.lighting.get(hash)
-      if (!going) {
-        going = this.lightIn(id).then(light => {
-          hold(hash, light)
-          this.unlit.delete(hash)
-          this.put({})
-          for (const tell of this.moved) tell()
-        }).catch(() => { this.unlit.add(hash) }).finally(() => this.lighting.delete(hash))
-        this.lighting.set(hash, going)
-      }
-      return going
-    }))
+  /**
+   * Settles once it is known how each picture and video of `film` that is to light the figures does (litBy.ts).
+   * `needed`: those too that could not be looked at before, and it throws when one still cannot be.
+   */
+  async lit(film: Film, { needed = false, signal }: { needed?: boolean, signal?: AbortSignal } = {}): Promise<void> {
+    const { store } = this.state
+    const all = new Set(film.segments.filter(segment => segment.lights && isByPicture(segment)).map(({ media }) => media!))
+    const unknown = () => [...all].filter(id => film.media[id] && !heldOf(keyOf(film, id)))
+    const of = unknown().filter(id => needed || !this.unlit.has(keyOf(film, id)))
+    if (!store || of.length === 0) return
+    const stopped = new Promise<void>(resolve => { signal?.addEventListener('abort', () => { resolve() }, { once: true }) })
+    await Promise.race([this.loadMedia([film]).then(() => Promise.all(of.map(id => this.lookAt(store, film, id)))), stopped])
+    refuseCut(signal)
+    if (needed && unknown().length > 0) throw new Error('media-lost')
   }
 
-  /** The light of the picture or the video `media`; throws when it is not there. */
-  private async lightIn(media: string): Promise<PictureLight> {
+  private lookAt(store: FilmStore, film: Film, id: string): Promise<void> {
+    const key = keyOf(film, id)
+    const by = `${store.opening} ${key}`
+    let going = this.lighting.get(by)
+    if (!going) {
+      going = this.looking.then(async () => {
+        // In another film the same id is another's.
+        if (this.state.store !== store) return
+        const light = await this.lightIn(film, id)
+        if (this.state.store !== store) return
+        hold(key, light)
+        this.unlit.delete(key)
+        this.put({})
+        for (const tell of this.moved) tell()
+      }).catch(() => { if (this.state.store === store) this.unlit.add(key) }).finally(() => this.lighting.delete(by))
+      this.lighting.set(by, going)
+      this.looking = going
+    }
+    return going
+  }
+
+  /** The light of the picture or the video `id` of `film`, of what of it is seen in the frame; throws when it is not there. */
+  private async lightIn({ frame }: Film, id: string): Promise<PictureLight> {
     const page = new OffscreenCanvas(WIDE, HIGH).getContext('2d', { alpha: false, willReadFrequently: true })!
     page.imageSmoothingQuality = 'high'
-    const look = () => lightOf(page.getImageData(0, 0, WIDE, HIGH).data)
-    const picture = this.pictures.get(media)
-    if (picture) {
-      page.drawImage(picture, 0, 0, WIDE, HIGH)
-      return { every: looksAt(0).every, told: look() }
+    page.fillStyle = frame.background
+    const look = ({ width, height }: { width: number, height: number }, draw: (x: number, y: number, width: number, height: number) => void) => {
+      page.fillRect(0, 0, WIDE, HIGH)
+      const by = width / height / (frame.width / frame.height)
+      const [w, h] = [WIDE * Math.max(1, by), HIGH * Math.max(1, 1 / by)]
+      draw((WIDE - w) / 2, (HIGH - h) / 2, w, h)
+      return lightOf(page.getImageData(0, 0, WIDE, HIGH).data)
     }
-    const video = this.videos.get(media)
+    const picture = this.pictures.get(id)
+    if (picture) return { every: looksAt(0).every, told: look(picture, (...at) => page.drawImage(picture, ...at)) }
+    const video = this.videos.get(id)
     if (!video) throw new Error('media-lost')
     const { every, times } = looksAt(video.seconds)
     const [reel, lights] = [new Reel(video), [] as number[][]]
     try {
       for (const time of times) {
         while (!reel.at(time)) await soon(reel.more())
-        reel.shown!.draw(page, 0, 0, WIDE, HIGH)
-        lights.push(look())
+        const shown = reel.shown!
+        lights.push(look(shown, (...at) => shown.draw(page, ...at)))
       }
     } finally {
       reel.dispose()
@@ -941,6 +964,7 @@ export class Bench {
     const media: Media = { ...kept, ...(sound ? { seconds: Math.round(sound.duration * 1000) / 1000 } : { width: (loaded as ImageBitmap | Video).width, height: (loaded as ImageBitmap | Video).height, ...(loaded instanceof Video ? { seconds: loaded.seconds } : {}) }), ...(beats === undefined ? {} : { beats }) }
     this.keep(id, loaded)
     if (this.state.missing.includes(id)) this.put({ missing: this.state.missing.filter(each => each !== id) })
+    this.unlit.clear()
     const steps: Step[] = had && known?.beats === beats ? [] : [{ do: 'media', id, media }]
     if (role === 'image') {
       if (steps.length > 0) this.perform(steps, 'picture', { ...more, said: true })
@@ -1317,8 +1341,7 @@ export class Bench {
       this.pause()
       await Promise.all([this.loaded(), this.loadMedia()])
       if (film.segments.some(segment => mediaOf(segment).some(id => this.state.missing.includes(id)))) throw new Error('media-lost')
-      await this.lit(film, true)
-      refuseCut(stopping.signal)
+      await this.lit(film, { needed: true, signal: stopping.signal })
       const { her } = this.state
       if (film.figure && her?.package === film.figure.package) run = await her.make(film.stand.size * film.frame.height)
       else if (film.figure) throw new Error('figure-not-ready')

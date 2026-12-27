@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Film, Segment } from '../animate/document.ts'
-import { heldOf, HIGH, hold, lightOf, looksAt, pictureLightAt, smoothed, WIDE } from './litBy.ts'
+import { heldOf, HIGH, hold, keyOf, lightOf, looksAt, pictureLightAt, smoothed, WIDE } from './litBy.ts'
 import { LIT, lightAt, lightingOf, litApart } from './lights.ts'
 
 /** A dark picture with `colour` where `there` says. */
@@ -40,17 +40,22 @@ test('a video is looked at all along it, and goes round as it does', () => {
 })
 
 test('she is lit by a picture as much as is said, once it was looked at', () => {
-  const film = (more: Partial<Segment>) => ({ media: { m: { hash: 'lit-by-test', kind: 'picture' } }, segments: [{ id: 'a', row: 'backdrop', kind: 'picture', media: 'm', start: 0, duration: 10, ...more }] }) as unknown as Film
+  const film = (more: Partial<Segment>) => ({ frame: { width: 1920, height: 1080, background: '#000000' }, media: { m: { hash: 'lit-by-test', kind: 'picture' } }, segments: [{ id: 'a', row: 'backdrop', kind: 'picture', media: 'm', start: 0, duration: 10, ...more }] }) as unknown as Film
   const lit = film({ lights: 1 })
   const before = lightingOf(lit)
   assert.equal(lightAt(lit, 5), null)
-  assert.equal(heldOf('lit-by-test'), undefined)
-  hold('lit-by-test', { every: 0.5, told: lightOf(picture((x, y) => x > 25 && y < 6)) })
+  assert.equal(heldOf(keyOf(lit, 'm')), undefined)
+  hold(keyOf(lit, 'm'), { every: 0.5, told: lightOf(picture((x, y) => x > 25 && y < 6)) })
   assert.ok(Math.abs(lightAt(lit, 5)!.angle!) < 60)
   assert.ok(Math.abs(lightAt(film({ lights: 0.5 }), 5)!.rim!.strength! * 2 - lightAt(lit, 5)!.rim!.strength!) < 1e-6)
   assert.equal(lightAt(film({}), 5), null)
+  // In a frame of another shape other of it is seen.
+  assert.equal(lightAt({ ...lit, frame: { ...lit.frame, width: 1080, height: 1920 } }, 5), null)
   assert.equal(lightAt(lit, 11), null)
   // She is lit again when it is known, and when it is said otherwise.
   assert.deepEqual(litApart(before, lightingOf(lit)).at(-1), { from: 0, to: 10, lit: true })
   assert.equal(litApart(lightingOf(lit), lightingOf(film({ lights: 0.5 }))).length, 2)
+  // Over another it comes in little by little, and does not go dark at the least of it.
+  const over = (lights: number) => { const two = film({ lights }); return { ...two, segments: [{ ...two.segments[0], id: 'u', lights: 1 }, { ...two.segments[0], layer: 1, blend: 'screen' as const }] } }
+  assert.ok(Math.abs(lightAt(over(0.01), 5)!.rim!.strength! - lightAt(lit, 5)!.rim!.strength!) < 1e-3)
 })

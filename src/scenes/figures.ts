@@ -24,6 +24,7 @@ export function figuresAt(film: Film, run: Shown, time: number, view: View, befo
     const onWay = carried(theirs, own, stands, time, around(view))
     const face = faceIn(theirs, own)
     const by = face && carriedAt(theirs, time, own)
-    return { id: idOf(who), name: callOf(film, who), ...seen(onWay(stands)), face: face && by ? seen(onWay({ ...face, x: face.x + by.x, y: face.y + by.y })) : null, share }
+    const { y, height } = own.fills ?? { y: 0, height: 1 }
+    return { id: idOf(who), name: callOf(film, who), ...seen(onWay(stands)), face: face && by ? seen(onWay({ ...face, x: face.x + by.x, y: face.y + by.y })) : null, share, foot: seen(onWay({ ...stands, y: stands.y + (y + height) * stands.height, height: 0 })).y }
   })
 }

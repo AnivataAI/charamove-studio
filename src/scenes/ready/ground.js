@@ -6,49 +6,60 @@ export const params = {
   wet: { name: { zh: '湿地', ja: '濡れた地面', en: 'Wet ground' }, value: 0, min: 0, max: 1 },
 }
 
-// She stands on the ground: where her feet meet it is dark, her shadow lies along it, and wet ground has her likeness.
+// Each stands on the ground: where their feet meet it is dark, their shadow lies along it, and wet ground has their
+// likeness. `who`: for each the middle, how far down they stand, how high they are and how much of them is there.
+const MOST = 4
 const GROUND = `
-uniform float shadow, aside, reach, wet, foot, tall, middle, across;
+uniform vec4 who[${MOST}];
+uniform float across[${MOST}];
+uniform float shadow, aside, reach, wet;
 float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
   #define H(v) fract(sin(dot(v, vec2(127.1, 311.7))) * 43758.5453)
   return mix(mix(H(i), H(i + vec2(1, 0)), f.x), mix(H(i + vec2(0, 1)), H(i + vec2(1, 1)), f.x), f.y); }
-float there(vec2 p) { return p.y < 0. || p.y > 1. || p.x < 0. || p.x > 1. ? 0. : texture(people, p).a; }
+/** What of them is at p, of the one who is so far across; \`low\`: where that one ends. */
+vec4 seen(vec2 p, float middle, float broad, float low) { return p.y < 0. || p.y > min(1., low) || p.x < 0. || p.x > 1. || abs(p.x - middle) > broad ? vec4(0) : texture(people, p); }
 void main() {
   vec4 own = texture(people, uv);
   vec3 c = texture(behind, uv).rgb;
-  float wide = size.x / size.y;
-  // Her likeness in wet ground, upside down from her feet on, drawn out and broken up by what is uneven.
-  if (wet > 0. && uv.y > foot) {
-    float down = uv.y - foot;
-    vec2 by = vec2((noise(vec2(uv.x * 46., uv.y * 210.)) - .5) * .010, (noise(uv * vec2(18., 120.)) - .5) * .02) * (1. + down * 5.);
-    vec4 sum = vec4(0);
-    for (int i = -4; i <= 4; i++) { vec4 one = texture(people, vec2(uv.x + by.x, clamp(foot - down * 1.03 + by.y + float(i) * (.0016 + down * .012), 0., 1.))); sum += vec4(one.rgb * one.a, one.a); }
-    sum /= 9.;
-    float pools = mix(.55, 1., smoothstep(.3, .62, noise(uv * vec2(7. * wide, 26.) + 3.)));
-    float seen = wet * .62 * pools * exp(-down / tall * 1.1);
-    c = mix(c, c * .55 + (sum.a > .001 ? sum.rgb / sum.a : c) * .5, sum.a * seen);
+  float wide = size.x / size.y, dark = 0.;
+  float turn = fract(sin(dot(at, vec2(12.9898, 78.233))) * 43758.5453) * 6.2832;
+  for (int n = 0; n < ${MOST}; n++) {
+    float middle = who[n].x, foot = who[n].y, tall = who[n].z;
+    if (who[n].w <= 0.) continue;
+    // Their likeness in wet ground, upside down from their feet on, drawn out and broken up by what is uneven.
+    if (wet > 0. && uv.y > foot && abs(uv.x - middle) < across[n] * 1.2) {
+      float down = uv.y - foot;
+      vec2 by = vec2((noise(vec2(uv.x * 46., uv.y * 210.)) - .5) * .010, (noise(uv * vec2(18., 120.)) - .5) * .02) * (1. + down * 5.);
+      vec4 sum = vec4(0);
+      for (int i = -4; i <= 4; i++) { vec4 one = seen(vec2(uv.x + by.x, foot - down * 1.03 + by.y + float(i) * (.0016 + down * .012)), middle, across[n], foot); sum += vec4(one.rgb * one.a, one.a); }
+      sum /= 9.;
+      float pools = mix(.55, 1., smoothstep(.3, .62, noise(uv * vec2(7. * wide, 26.) + 3.)));
+      c = mix(c, c * .55 + (sum.a > .001 ? sum.rgb / sum.a : c) * .5, sum.a * wet * .62 * pools * exp(-down / tall * 1.1));
+    }
+    // The shadow of what is so high up lies so far along; the farther, the softer.
+    float up = (foot - uv.y) / reach, much = 0.;
+    if (up > -.03 && up < tall * 1.05) {
+      float far = .0015 + .022 * clamp(up / tall, 0., 1.);
+      for (int i = 0; i < 20; i++) { float a = float(i) * 2.39996 + turn; vec2 off = vec2(cos(a), sin(a) * wide) * far * sqrt((float(i) + .5) / 20.);
+        much += seen(vec2(uv.x - aside * (foot - uv.y) / wide, foot - max(up, 0.)) + off, middle, across[n], foot).a; }
+      much = much / 20. * (1. - .6 * clamp(up / tall, 0., 1.)) * smoothstep(-.03, .0, up);
+    }
+    // Under their feet, where no light comes.
+    vec2 near = vec2((uv.x - middle) * wide / (.075 * tall), (uv.y - foot + .004) / (.05 * tall));
+    dark = max(dark, max(much * .75, exp(-dot(near, near) * 1.6) * .95 * who[n].w));
   }
-  // The shadow of what is so high up lies so far along; the farther, the softer.
-  float up = (foot - uv.y) / max(reach, .01), dark = 0.;
-  if (up > -.03 && up < tall * 1.05) {
-    float far = .0015 + .022 * clamp(up / tall, 0., 1.);
-    float turn = fract(sin(dot(at, vec2(12.9898, 78.233))) * 43758.5453) * 6.2832;
-    for (int i = 0; i < 20; i++) { float a = float(i) * 2.39996 + turn; vec2 off = vec2(cos(a), sin(a) * wide) * far * sqrt((float(i) + .5) / 20.);
-      dark += there(vec2(uv.x - aside * (foot - uv.y) / wide, foot - max(up, 0.)) + off); }
-    dark = dark / 20. * (1. - .6 * clamp(up / tall, 0., 1.)) * smoothstep(-.03, .0, up);
-  }
-  // Under her feet, where no light comes.
-  vec2 near = vec2((uv.x - middle) / across, (uv.y - foot + .004) / (.05 * tall));
-  dark = max(dark * .75, exp(-dot(near, near) * 1.6) * .95);
   c *= 1. - shadow * dark * vec3(.86, .82, .72);
   colour = vec4(mix(c, own.rgb, own.a), 1.);
 }`
 
-/** Where their feet are, in shares of the height they are drawn with. */
-const FEET = 0.985
-
-export function draw({ shade, params, figure, width, height }) {
-  if (!figure) return
-  const foot = (figure.y + figure.height * FEET) / height
-  shade(GROUND, { shadow: params.shadow, aside: params.aside, reach: params.long, wet: params.wet, foot, tall: figure.height / height, middle: (figure.x + figure.width / 2) / width, across: figure.height * 0.075 / width })
+export function draw({ shade, params, figures, width, height }) {
+  // Those whose feet are not in the picture have no ground in it.
+  const all = figures.filter(({ foot, share }) => share > 0 && foot > 0 && foot < height * 1.02).slice(-MOST)
+  if (all.length === 0) return
+  const of = (each, none) => Array.from({ length: MOST }, (_, at) => (all[at] ? each(all[at]) : none))
+  shade(GROUND, {
+    who: of(({ x, y, width: across, foot, share }) => [(x + across / 2) / width, foot / height, (foot - y) / height, share], [0, 0, 1, 0]),
+    across: of(({ width: across }) => across / 2 / width, 0),
+    shadow: params.shadow, aside: params.aside, reach: params.long, wet: params.wet,
+  })
 }

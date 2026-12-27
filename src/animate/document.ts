@@ -500,9 +500,10 @@ function laneIn({ row, part, kind, side, layer }: Pick<Segment, 'row' | 'part' |
   return part ?? row
 }
 
-/** What of the film's media `segment` needs to be seen or heard; the pictures a scene draws with it asks for itself. */
 /** A picture or a video behind the figures: such a one may light them. */
 export const isByPicture = ({ row, kind }: Pick<Segment, 'row' | 'kind'>) => row === 'backdrop' && (kind === 'picture' || kind === 'video')
+
+/** What of the film's media `segment` needs to be seen or heard; the pictures a scene draws with it asks for itself. */
 export const mediaOf = ({ media, mask }: Pick<Segment, 'media' | 'mask'>): string[] => [...(media === undefined ? [] : [media]), ...(mask === undefined || isByFigures(mask) ? [] : [mask])]
 
 /** So many parts a plan has at most, and so many letters what is said in it. */

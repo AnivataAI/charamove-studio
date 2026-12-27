@@ -149,3 +149,12 @@ test('from one side to the other she is not lit from another at once', () => {
   }
   assert.ok(most < 0.12, String(most))
 })
+
+test('what a light needs is had ready for a picture that is to light her, too', async () => {
+  const wants = async (segment: Partial<Segment>) => {
+    const run = { shaded: false, disposed: true, manifest: {}, atlasUrl: '' }
+    await FigureRun.prototype.shade.call(run as never, { segments: [{ row: 'backdrop', kind: 'picture', media: 'm', ...segment }] } as unknown as Film)
+    return run.shaded
+  }
+  assert.deepEqual([await wants({}), await wants({ lights: 0.5 })], [false, true])
+})
