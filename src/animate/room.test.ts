@@ -110,9 +110,10 @@ test('two that lie on each other by the last thousandth only touch: neither is c
 test('many are moved without waiting for it', () => {
   const segments = [...Array(5000).keys()].map(i => mouth(`s${i}`, Math.round((i * 0.15 + Math.floor(i / 12) * 0.4) * 1000) / 1000, 0.15))
   const film = { ...newFilm('f', ''), seconds: 1000, segments }
-  const from = performance.now()
-  barred(film, new Set(segments.slice(1000, 1800).map(({ id }) => id)))
-  assert.ok(performance.now() - from < 500)
+  const some = new Set(segments.slice(1000, 1800).map(({ id }) => id))
+  // By what the computer worked on it, not by the clock: others may be at work too. The least of three.
+  const took = [1, 2, 3].map(() => { const from = process.cpuUsage(); barred(film, some); const { user, system } = process.cpuUsage(from); return (user + system) / 1000 })
+  assert.ok(Math.min(...took) < 500, took.join())
 })
 
 test('one shot moved with something else makes room as when it is moved by itself', () => {
