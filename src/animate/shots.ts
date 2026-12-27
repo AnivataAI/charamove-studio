@@ -110,8 +110,9 @@ export function draftShots(phrases: readonly Phrase[], { seconds, seed, lively, 
     // One it was only just comes last, and the whole the least: it is the same picture each time.
     const lately = shots.at(-2)?.kind
     const others = wanted.filter(kind => near.includes(kind) && kind !== last?.kind).sort((a, b) => (opens(start) ? 0 : Number(a === lately) - Number(b === lately)))
-    // Where a hand comes next it is known what that is to be.
-    const kind = others.find(kind => hand || !handIn(index + 1) || kind !== withHand) ?? others[0]
+    // Where a hand comes next, or a chorus opens, it is known what that is to be.
+    const next = handIn(index + 1) ? withHand : index + 1 < starts.length && opens(starts[index + 1]) ? 'whole' : undefined
+    const kind = others.find(kind => hand || kind !== next) ?? others[0]
     if (!kind) {
       // As it is already: it only stays longer.
       last!.duration = end - last!.start

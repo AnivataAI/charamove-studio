@@ -23,12 +23,12 @@ test('those who sing together are seen in turn, and shots of all stay so', () =>
   assert.equal(shots[2].fadeIn, 0.9)
 })
 
-test('whoever sings is seen, and one who is not there is not', () => {
+test('whoever sings is seen, one who is not there is not, and nobody twice in the same picture', () => {
   const shots = [shot('close', 0, 3), shot('close', 3, 3), shot('close', 6, 3), shot('close', 9, 3)]
-  assert.deepEqual(whose(inTurns(shots, [one(undefined, [[0, 6]]), one('c2', [[6, 12]])])), ['c1', 'c1', 'c2', 'c2'])
-  assert.deepEqual(whose(inTurns(shots, [one(undefined, [[0, 12]]), one('c2', [[0, 12]], { there: from => from >= 6 })])), ['c1', 'c1', 'c2', 'c2'])
+  assert.deepEqual(whose(inTurns(shots, [one(undefined, [[0, 6]]), one('c2', [[6, 12]])])), ['c1', '-', 'c2', '-'])
+  assert.deepEqual(whose(inTurns(shots, [one(undefined, [[0, 12]]), one('c2', [[0, 12]], { there: from => from >= 6 })])), ['c1', '-', 'c2', 'c1'])
   // One with no such shot is not given it.
-  assert.deepEqual(whose(inTurns(shots, [one(undefined, [[0, 12]]), one('c2', [[0, 12]], { framings: { whole: 1 } })])), ['c1', 'c1', 'c1', 'c1'])
+  assert.deepEqual(whose(inTurns(shots, [one(undefined, [[0, 12]]), one('c2', [[0, 12]], { framings: { whole: 1 } })])), ['c1', '-', 'c1', '-'])
 })
 
 test('a way to one that does not end at another is not gone', () => {

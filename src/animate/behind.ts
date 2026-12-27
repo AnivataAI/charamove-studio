@@ -10,10 +10,25 @@ import { type ReadyScene, readyScene } from '../scenes/ready.ts'
 import { newFilm } from './document.ts'
 import { sceneTaken } from './sceneSteps.ts'
 
-/** `h` in degrees, `s` and `l` 0 to 1. */
-function hsl(h: number, s: number, l: number): string {
-  const at = (n: number) => { const k = (n + (((h % 360) + 360) % 360) / 30) % 12; return Math.round(255 * (l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, '0') }
-  return `#${at(0)}${at(8)}${at(4)}`
+/** Red, green and blue, 0 to 1 where it is one of the screen's, of a colour `l` light, `c` strong and of the hue `h` (radians): OKLCH, in which those as light and as strong look so, whatever their hue. */
+function screenOf(l: number, c: number, h: number): number[] {
+  const [a, b] = [c * Math.cos(h), c * Math.sin(h)]
+  const [x, y, z] = [l + 0.3963377774 * a + 0.2158037573 * b, l - 0.1055613458 * a - 0.0638541728 * b, l - 0.0894841775 * a - 1.291485548 * b].map(each => each ** 3)
+  return [4.0767416621 * x - 3.3077115913 * y + 0.2309699292 * z, -1.2684380046 * x + 2.6097574011 * y - 0.3413193965 * z, -0.0041960863 * x - 0.7034186147 * y + 1.707614701 * z]
+}
+/** `#rrggbb` of it; as strong as the screen can where it cannot so strong. `hue`: degrees. */
+export function colour(hue: number, light: number, strong: number): string {
+  const h = hue * Math.PI / 180
+  let own = screenOf(light, strong, h)
+  while (strong > 0.002 && own.some(each => each < -0.001 || each > 1.001)) own = screenOf(light, strong *= 0.94, h)
+  return `#${own.map(each => { const at = Math.max(0, Math.min(1, each)); return Math.round(255 * (at <= 0.0031308 ? 12.92 * at : 1.055 * at ** (1 / 2.4) - 0.055)).toString(16).padStart(2, '0') }).join('')}`
+}
+/** The hue of a colour of the screen (0 to 255) as `colour` counts it, and how strong it is. */
+function seenAs(rgb: readonly number[]): { hue: number, strong: number } {
+  const [r, g, b] = rgb.map(each => { const at = each / 255; return at <= 0.04045 ? at / 12.92 : ((at + 0.055) / 1.055) ** 2.4 })
+  const [x, y, z] = [0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b, 0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b, 0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b].map(Math.cbrt)
+  const [across, along] = [1.9779984951 * x - 2.428592205 * y + 0.4505937099 * z, 0.0259040371 * x + 0.7827717662 * y - 0.808675766 * z]
+  return { hue: (Math.atan2(along, across) * 180 / Math.PI + 360) % 360, strong: Math.hypot(across, along) }
 }
 
 const BINS = 36
@@ -21,58 +36,62 @@ const BINS = 36
 const APART = 40
 const apart = (a: number, b: number) => { const by = Math.abs(a - b) % 360; return Math.min(by, 360 - by) }
 
-/** The hues `data` is mostly in, the most first, each by how much of it there is; skin, black, white and greys are none. */
-export function huesOf(data: Uint8ClampedArray): { hue: number, much: number }[] {
+export interface Hue { hue: number, /** How much of it there is, by all of the picture. */ much: number }
+/** Weaker than this a colour is a grey. */
+const GREY = 0.035
+/** The hues of skin, and how strong it is at most. */
+const [SKIN_FROM, SKIN_TO, SKIN] = [20, 85, 0.085]
+
+/** The hues `data` is mostly in, the most first; skin, black, white and greys are none. */
+export function huesOf(data: Uint8ClampedArray): Hue[] {
   const bins = new Float64Array(BINS)
+  let all = 0
   for (let index = 0; index < data.length; index += 4) {
     if (data[index + 3] < 128) continue
-    const [r, g, b] = [data[index], data[index + 1], data[index + 2]]
-    const [most, least] = [Math.max(r, g, b), Math.min(r, g, b)]
-    const spread = most - least
-    if (spread < 24) continue
-    const hue = 60 * (most === r ? ((g - b) / spread + 6) % 6 : most === g ? (b - r) / spread + 2 : (r - g) / spread + 4)
-    if (hue < 42 && most > 190 && spread < 110) continue
-    bins[Math.floor(hue / 360 * BINS) % BINS] += spread * spread
+    all += 1
+    const { hue, strong } = seenAs([data[index], data[index + 1], data[index + 2]])
+    if (strong < GREY || (strong < SKIN && hue > SKIN_FROM && hue < SKIN_TO)) continue
+    bins[Math.floor(hue / 360 * BINS) % BINS] += strong
   }
   const smooth = Array.from(bins, (value, at) => value + (bins[(at + 1) % BINS] + bins[(at + BINS - 1) % BINS]) / 2)
-  const found: { hue: number, much: number }[] = []
+  const found: Hue[] = []
   for (const [at, much] of [...smooth.entries()].sort((a, b) => b[1] - a[1])) {
     const hue = (at + 0.5) * 360 / BINS
-    if (much > 0 && found.every(other => apart(other.hue, hue) >= APART)) found.push({ hue, much })
+    if (much > 0 && found.every(other => apart(other.hue, hue) >= APART)) found.push({ hue, much: much / all })
   }
   return found
 }
 
-/** Where a picture has no colour of its own; and a second is so far from the first, where there is but one. */
-const PLAIN = 250
-const BESIDE = -50
-/** One that is less than so much of the first is hardly seen. */
-const SEEN = 0.12
+/** Where nobody has a colour of their own; and a second is so far from the first, where there is but one. */
+const PLAIN = 285
+const BESIDE = -55
+/** One that is less than so much of the first is hardly seen: a clasp, a stone. */
+const SEEN = 0.15
 
-/** Two hues for all of them: of one figure its two, of several the first of each. */
-export function twoHues(figures: readonly (readonly { hue: number, much: number }[])[]): [number, number] {
-  const own = figures.filter(hues => hues.length > 0)
-  if (own.length === 0) return [PLAIN + BESIDE, PLAIN]
-  const [first] = own[0]
-  const others = [...own.slice(1).map(([one]) => one), ...own[0].slice(1).filter(({ much }) => much > SEEN * first.much)]
-  return [first.hue, others.find(({ hue }) => apart(hue, first.hue) >= APART)?.hue ?? first.hue + BESIDE]
+/** The two hues there are most of on all of them together. */
+export function twoHues(figures: readonly (readonly Hue[])[]): [number, number] {
+  const [first, ...others] = figures.flat().sort((a, b) => b.much - a.much)
+  if (!first) return [PLAIN + BESIDE, PLAIN]
+  return [first.hue, others.find(({ hue, much }) => much > SEEN * first.much && apart(hue, first.hue) >= APART)?.hue ?? first.hue + BESIDE]
 }
+/** A dark ground is a night, not mud: of a warm hue it is this one. */
+const night = (hue: number) => { const at = (hue + 360) % 360; return at > 190 && at < 330 ? at : 280 }
 
 type Look = readonly [ReadyScene, (a: number, b: number) => SceneValues]
 /** What there is for the quiet, the usual and the loud parts: dark, coloured, and bright or full. Each made again is another. */
 const LOOKS: readonly (readonly Look[])[] = [
   [
-    ['stars', (_, b) => ({ sky: hsl(b, 0.5, 0.1), glow: hsl(b, 0.42, 0.32) })],
-    ['rain', (a, b) => ({ night: hsl(b, 0.45, 0.12), light: hsl(a, 0.75, 0.66), other: hsl(b, 0.6, 0.6) })],
+    ['stars', (_, b) => ({ sky: colour(night(b), 0.2, 0.06), glow: colour(night(b), 0.42, 0.1) })],
+    ['rain', (a, b) => ({ night: colour(night(b), 0.24, 0.05), light: colour(a, 0.78, 0.12), other: colour(b, 0.68, 0.11) })],
   ],
   [
-    ['flow', (a, b) => ({ deep: hsl(b, 0.38, 0.3), warm: hsl(a, 0.55, 0.64), cool: hsl(b, 0.5, 0.58), speed: 0.6 })],
-    ['flow', (a, b) => ({ deep: hsl(b, 0.45, 0.84), warm: hsl(a, 0.7, 0.86), cool: hsl(b, 0.6, 0.76), speed: 0.6 })],
+    ['flow', (a, b) => ({ deep: colour(b, 0.46, 0.09), warm: colour(a, 0.76, 0.1), cool: colour(b, 0.66, 0.11), speed: 0.6 })],
+    ['flow', (a, b) => ({ deep: colour(b, 0.8, 0.07), warm: colour(a, 0.9, 0.06), cool: colour(b, 0.86, 0.06), speed: 0.6 })],
   ],
   [
-    ['rays', (a, b) => ({ ground: hsl(b, 0.5, 0.55), ray: hsl(b, 0.55, 0.62), dot: hsl(a, 0.85, 0.84) })],
-    ['petals', (a, b) => ({ sky: hsl(b, 0.5, 0.82), ground: hsl(a, 0.65, 0.92), petal: hsl(a, 0.7, 0.76), count: 140, wind: 2 })],
-    ['spectrum', (a, b) => ({ ground: hsl(b, 0.45, 0.88), bar: hsl(a, 0.65, 0.64), second: hsl(b, 0.4, 0.42) })],
+    ['rays', (a, b) => ({ ground: colour(b, 0.78, 0.1), ray: colour(b, 0.84, 0.085), dot: colour(a, 0.93, 0.06) })],
+    ['petals', (a, b) => ({ sky: colour(b, 0.86, 0.06), ground: colour(a, 0.95, 0.03), petal: colour(a, 0.8, 0.11), count: 140, wind: 2 })],
+    ['spectrum', (a, b) => ({ ground: colour(b, 0.93, 0.035), bar: colour(a, 0.76, 0.12), second: colour(b, 0.55, 0.11) })],
   ],
 ]
 
