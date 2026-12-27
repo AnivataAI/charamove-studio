@@ -37,7 +37,7 @@ import { exportMouths } from './exportMouths.ts'
 import { lineAt, linesFile, writtenLines } from './lines.ts'
 import { loops, once } from './loop.ts'
 import { frameOf, likeThat, readyAction, seenAs, WHOLE } from './readyActions.ts'
-import { endOf, idsOf, LONGEST, mediaOf, newFilm, readFilm, SHORTEST, withLook, wrongAction, newId } from './document.ts'
+import { endOf, idsOf, isByPicture, LONGEST, mediaOf, newFilm, readFilm, SHORTEST, withLook, wrongAction, newId } from './document.ts'
 import { FigureRun } from './figureRun.ts'
 import { FilmStore } from './filmStore.ts'
 import { draft } from './draft.ts'
@@ -54,7 +54,8 @@ import { roomFor } from './room.ts'
 import { actionAt } from './adding.ts'
 import { tonesFor } from './tones.ts'
 import { know } from './aside.ts'
-import { Backdrops } from './backdrops.ts'
+import { Backdrops, Reel, soon } from './backdrops.ts'
+import { heldOf, HIGH, hold, lightOf, looksAt, smoothed, WIDE, type PictureLight } from '../scenes/litBy.ts'
 import { Scenes } from '../scenes/scenes.ts'
 import { Video } from './video.ts'
 import { calmed, framingsOf, landsIn, shotsOf } from './camera.ts'
@@ -435,6 +436,8 @@ export class Bench {
     this.lost.clear()
     this.put({ store, missing: [], playing: false, who: undefined, plain: false })
     await Promise.all([this.loadFigure(), this.loadOthers(), this.loadMedia()])
+    void this.lit(film)
+    if (film.plan) void this.lit(planned(film))
   }
 
   /** Changes the film; see FilmStore.perform. By hand, it is changed for `who`, or whom the user works on, unless `said`: the steps say all of it. */
@@ -466,6 +469,8 @@ export class Bench {
     void this.loadFigure()
     void this.loadOthers()
     void this.loadMedia()
+    void this.lit(this.film!)
+    if (this.film!.plan) void this.lit(planned(this.film!))
   }
 
   /** Writes what is not yet written, what is changed meanwhile too; one after another, so that the last stays. */
@@ -701,6 +706,60 @@ export class Bench {
     await this.loadMedia([film])
     const backdrops = new Backdrops(this.pictures, this.videos, () => {}, new Scenes(this, { needed: true }))
     try { await tonesFor(film, backdrops, how) } finally { backdrops.dispose() }
+  }
+
+  private readonly lighting = new Map<string, Promise<void>>()
+  /** Those that could not be looked at: not tried again with each change. */
+  private readonly unlit = new Set<string>()
+
+  /** Settles once it is known how each picture and video of `film` that is to light the figures does (litBy.ts); `again`: those too that could not be looked at. */
+  async lit(film: Film, again = false): Promise<void> {
+    const of = [...new Set(film.segments.filter(segment => segment.lights && isByPicture(segment)).map(({ media }) => media!))].filter(id => {
+      const hash = film.media[id]?.hash
+      return hash !== undefined && !heldOf(hash) && (again || !this.unlit.has(hash))
+    })
+    if (of.length === 0) return
+    await this.loadMedia([film])
+    await Promise.all(of.map(id => {
+      const { hash } = film.media[id]
+      let going = this.lighting.get(hash)
+      if (!going) {
+        going = this.lightIn(id).then(light => {
+          hold(hash, light)
+          this.unlit.delete(hash)
+          this.put({})
+          for (const tell of this.moved) tell()
+        }).catch(() => { this.unlit.add(hash) }).finally(() => this.lighting.delete(hash))
+        this.lighting.set(hash, going)
+      }
+      return going
+    }))
+  }
+
+  /** The light of the picture or the video `media`; throws when it is not there. */
+  private async lightIn(media: string): Promise<PictureLight> {
+    const page = new OffscreenCanvas(WIDE, HIGH).getContext('2d', { alpha: false, willReadFrequently: true })!
+    page.imageSmoothingQuality = 'high'
+    const look = () => lightOf(page.getImageData(0, 0, WIDE, HIGH).data)
+    const picture = this.pictures.get(media)
+    if (picture) {
+      page.drawImage(picture, 0, 0, WIDE, HIGH)
+      return { every: looksAt(0).every, told: look() }
+    }
+    const video = this.videos.get(media)
+    if (!video) throw new Error('media-lost')
+    const { every, times } = looksAt(video.seconds)
+    const [reel, lights] = [new Reel(video), [] as number[][]]
+    try {
+      for (const time of times) {
+        while (!reel.at(time)) await soon(reel.more())
+        reel.shown!.draw(page, 0, 0, WIDE, HIGH)
+        lights.push(look())
+      }
+    } finally {
+      reel.dispose()
+    }
+    return { every, told: smoothed(lights) }
   }
 
   keep(id: string, loaded: AudioBuffer | ImageBitmap | Video): void {
@@ -1258,6 +1317,8 @@ export class Bench {
       this.pause()
       await Promise.all([this.loaded(), this.loadMedia()])
       if (film.segments.some(segment => mediaOf(segment).some(id => this.state.missing.includes(id)))) throw new Error('media-lost')
+      await this.lit(film, true)
+      refuseCut(stopping.signal)
       const { her } = this.state
       if (film.figure && her?.package === film.figure.package) run = await her.make(film.stand.size * film.frame.height)
       else if (film.figure) throw new Error('figure-not-ready')

@@ -6,13 +6,13 @@ import type { Blend, Film, Segment } from './document'
 import { open } from '@tauri-apps/plugin-dialog'
 import { Field, Select, Slider } from '../controls'
 import { words } from './copy'
-import { BLENDS, isByFigures, MASKS } from './document'
+import { BLENDS, isByFigures, isByPicture, MASKS } from './document'
 
 /** Chosen, it asks for a picture. */
 const PICK = '…'
 
 export function LayerSettings({ bench, film, segment, onChange, onError }: { bench: Bench, film: Film, segment: Segment, onChange: (change: Partial<Segment>, key: string) => void, onError: (error: unknown) => void }) {
-  const { blend, mask, opacity = 1 } = segment
+  const { blend, mask, opacity = 1, lights = 0 } = segment
   const pick = async () => {
     const path = await open({ title: words.mask, filters: [{ name: words.mask, extensions: ['png', 'jpg', 'jpeg', 'webp'] }] })
     if (typeof path !== 'string') return
@@ -23,6 +23,7 @@ export function LayerSettings({ bench, film, segment, onChange, onError }: { ben
   return (
     <>
       <Slider name={words.opacity} value={Math.round(opacity * 100)} min={0} max={100} onChange={value => onChange({ opacity: value / 100 }, 'opacity')} />
+      {isByPicture(segment) && !film.action && <Slider name={words.lightsHer} value={Math.round(lights * 100)} min={0} max={100} onChange={value => onChange({ lights: value / 100 }, 'lights')} />}
       <Field name={words.blend} inline>
         <Select name={words.blend} value={blend ?? 'normal'} onChange={value => onChange({ blend: value === 'normal' ? undefined : value as Blend }, 'blend')}>
           {(['normal', ...BLENDS] as const).map(each => <option key={each} value={each}>{words.blends[each]}</option>)}

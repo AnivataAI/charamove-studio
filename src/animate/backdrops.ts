@@ -317,7 +317,7 @@ export class Backdrops {
 }
 
 /** `more`, unless it takes too long. */
-async function soon(more: Promise<void>): Promise<void> {
+export async function soon(more: Promise<void>): Promise<void> {
   let timer: ReturnType<typeof setTimeout>
   await Promise.race([more, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('stuck')), STUCK) })]).finally(() => clearTimeout(timer))
 }

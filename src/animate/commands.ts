@@ -70,6 +70,7 @@ function tidied(segment: Segment): Segment {
     if (next.opacity === 1) delete next.opacity
     if (String(next.blend) === 'normal') delete next.blend
     if (next.mask === 'none') delete next.mask
+    if (next.lights === 0) delete next.lights
   }
   // Coming or going some way takes a while: as long as is usual, where it is not said.
   if (next.row === 'show') {

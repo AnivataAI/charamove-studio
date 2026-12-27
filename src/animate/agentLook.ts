@@ -382,6 +382,7 @@ export class Looker {
     const { film } = bench
     if (!film) throw new Error('no-film')
     if (!bench.complete) throw new Error('figure-not-ready')
+    await Promise.all([film, ...others].map(each => bench.lit(each)))
     const all = everyone(film)
     const of = all.map(who => `${idOf(who)} ${bench.member(who)!.package}`).join()
     if (this.run?.of !== of || [...this.run.run.cast?.values() ?? [this.run.run]].some(({ gone }) => gone)) {
