@@ -20,6 +20,7 @@ export const MOST_KEYS = 200
 /** Two of them are so far apart (s). */
 export const KEYS_APART = 0.001
 const isKey = (key: unknown): key is string => typeof key === 'string' && /^[\w$-]{1,40}$/.test(key)
+const isColour = (value: unknown): value is string => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)
 const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
 
 const nameIn = (name: unknown, key: string): ParamName => {
@@ -38,7 +39,7 @@ export function paramsIn(value: unknown): SceneParam[] {
     const { kind, value: given, min, max, step, choices } = each
     if (kind === 'number') return isNumber(given) && isNumber(min) && isNumber(max) && isNumber(step) && min < max && step > 0 ? [{ ...about, kind, value: given, min, max, step }] : []
     if (kind === 'toggle') return [{ ...about, kind, value: given === true }]
-    if (kind === 'colour') return [{ ...about, kind, value: /^#[0-9a-f]{6}$/i.test(String(given)) ? String(given) : '#ffffff' }]
+    if (kind === 'colour') return [{ ...about, kind, value: isColour(given) ? given : '#ffffff' }]
     if (kind === 'text') return [{ ...about, kind, value: String(given ?? '').slice(0, 500) }]
     if (kind === 'image') return [{ ...about, kind, value: typeof given === 'string' ? given.slice(0, 40) : null }]
     if (kind === 'choice' && Array.isArray(choices)) return [{ ...about, kind, value: String(given), choices: choices.slice(0, MOST).map(choice => String(choice).slice(0, 80)) }]
@@ -55,7 +56,7 @@ export function wrongValue(param: SceneParam, value: unknown, pictures: (id: str
   }
   if (param.kind === 'number') return isNumber(value) && value >= param.min && value <= param.max ? null : `${key} is a number from ${param.min} to ${param.max}`
   if (param.kind === 'toggle') return typeof value === 'boolean' ? null : `${key} is true or false`
-  if (param.kind === 'colour') return /^#[0-9a-f]{6}$/i.test(String(value)) ? null : `${key} is a colour, #rrggbb`
+  if (param.kind === 'colour') return isColour(value) ? null : `${key} is a colour, #rrggbb`
   if (param.kind === 'choice') return param.choices.includes(String(value)) ? null : `${key} is one of ${param.choices.join(', ')}`
   if (param.kind === 'image') return typeof value === 'string' && pictures(value) ? null : `${key} is one of the film’s pictures, by its media id (add_media, as image, puts one in)`
   return typeof value === 'string' ? null : `${key} is a text`
@@ -65,9 +66,11 @@ export function wrongValue(param: SceneParam, value: unknown, pictures: (id: str
 function wrongKeys(keys: readonly unknown[]): string | null {
   if (keys.length === 0 || keys.length > MOST_KEYS) return `a list is of 1 to ${MOST_KEYS} moments, { at, value, ease }`
   let last = -Infinity
+  const kind = typeof (keys[0] as Partial<Key> | null)?.value
   for (const each of keys) {
     const { at, value, ease } = (each ?? {}) as Partial<Key>
-    if (!isNumber(at) || at < 0 || !(isNumber(value) || (typeof value === 'string' && value.length <= 40))) return 'each moment is { at, value, ease }: at in seconds of the scene’s own time, from 0'
+    if (!isNumber(at) || at < 0 || !(isNumber(value) || isColour(value))) return 'each moment is { at, value, ease }: at in seconds of the scene’s own time, from 0'
+    if (typeof value !== kind) return 'its values are all numbers or all colours, #rrggbb'
     if (at < last + KEYS_APART) return 'its moments go in the order of at, no two at once'
     if (ease !== undefined && !EASES.includes(ease)) return `ease is one of ${EASES.join(', ')}: how it goes on from there to the next`
     last = at

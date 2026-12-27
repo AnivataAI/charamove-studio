@@ -26,6 +26,9 @@ export function keyedAt(keys, time) {
   return keyBetween(from.value, to.value, easedBy(from.ease, (time - from.at) / (to.at - from.at)))
 }
 
+/** A number that goes by whole ones is a whole one on its way too: so many of something. */
+export const stepped = (value, min, step) => (typeof value === 'number' && Number.isInteger(step) && Number.isInteger(min) ? Math.round(value) : value)
+
 /** What `keys` of numbers add up to from 0 to `time`, each made `made` of. */
 export function keyedSum(keys, time, made) {
   let sum = 0

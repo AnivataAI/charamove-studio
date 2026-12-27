@@ -5,9 +5,10 @@ import { test } from 'node:test'
 import type { Film, Segment } from '../animate/document.ts'
 import { done } from '../animate/commands.ts'
 import { newFilm, readFilm } from '../animate/document.ts'
-import { momentsOf, movedKeys, ownAt, withKey, withoutKey } from './keyed.ts'
-import { keyedAt, keyedSum } from './keys.js'
-import { readKept, written } from './kept.ts'
+import { intoAfter } from '../animate/document.ts'
+import { keysOf, momentsOf, movedKeys, ownAt, setAt, withKey, withoutKey } from './keyed.ts'
+import { keyedAt, keyedSum, stepped } from './keys.js'
+import { isSame, readKept, written } from './kept.ts'
 import { wrongValue, wrongValues } from './params.ts'
 
 const near = (one: number, other: number, within = 1e-9) => assert.ok(Math.abs(one - other) < within, `${one} is not ${other}`)
@@ -42,12 +43,15 @@ test('a list of moments is refused where it is not one, in words that say how', 
   assert.match(wrong([])!, /1 to 200/)
   assert.match(wrongValue(on, [{ at: 0, value: true }], () => false)!, /only a number or a colour/)
   assert.deepEqual([wrongValues({ much: [{ at: 0, value: 1 }] }), wrongValues({ much: 2, on: true })], [null, null])
-  for (const bad of [[null], [{ at: -1, value: 1 }], [{ at: 0, value: true }], [{ at: 0, value: 1 }, { at: 0, value: 2 }], Array.from({ length: 201 }, (_, at) => ({ at, value: 1 }))]) assert.notEqual(wrongValues({ much: bad }), null)
+  for (const bad of [[null], [{ at: -1, value: 1 }], [{ at: 0, value: true }], [{ at: 0, value: 'red' }], [{ at: 0, value: '#ffffff' }, { at: 5, value: 3 }], [{ at: 0, value: 1 }, { at: 0, value: 2 }], Array.from({ length: 201 }, (_, at) => ({ at, value: 1 }))]) assert.notEqual(wrongValues({ much: bad }), null)
 })
 
 test('by hand a moment is put in, set otherwise, taken out and moved', () => {
   const segment = { start: 10, duration: 4, into: 1, values: {} } as Segment
   assert.deepEqual([8, 10, 12.5, 20].map(time => ownAt(segment, time)), [1, 1, 3.5, 5])
+  // Set at its very end it is set there; elsewhere in the film where it is seen first or last, and stays so.
+  assert.deepEqual([8, 10, 14, 20].map(time => setAt(segment, time, 0.5)), [10, 10, 14, 13.5])
+  for (const time of [8, 10, 14, 20]) assert.equal(setAt(segment, setAt(segment, time, 0.5), 0.5), setAt(segment, time, 0.5))
   let keys = withKey([], 1, 5, 0.01)
   keys = withKey([{ ...keys[0], ease: 'hold' }], 3, 7, 0.01)
   keys = withKey(keys, 2, 6, 0.01)
@@ -69,7 +73,7 @@ test('a film is of the newest for it alone, keeps it when it is opened again or 
   assert.deepEqual(readFilm(structuredClone(put(values)))!.film.segments[0].values, values)
   // One that asks for what is new with it is of that version by itself: an older studio could not run it.
   const by = (code: string) => done(base, [{ do: 'scene', id: 'x1', scene: { name: 's', code } }], 'hand').version
-  assert.deepEqual(['export const draw = f => f.sum("a")', 'export const draw = ({ sum }) => sum("a")', 'export const draw = ({ time, sum }) => sum("a")', 'let a, sum = 0; const S = `float sum = 0.; sum += 1.;`', 'export const draw = () => { let sum = 0; for (const a of [1]) sum += a }'].map(by), [19, 19, 19, 15, 15])
+  assert.deepEqual(['export const draw = f => f.sum("a")', 'export const draw = ({ sum }) => sum("a")', 'export const draw = ({ time, sum }) => sum("a")', 'let a, sum = 0; const S = `float sum = 0.; vec2 b = vec2(a, sum);`; Math.min(1, sum)', 'export const draw = () => { let sum = 0; for (const a of [1]) sum += a }'].map(by), [19, 19, 19, 15, 15])
   // Its time goes on in the second half: the same moments are the same there.
   const cut = done(put(values), [{ do: 'split', id: 'a', at: 1 }], 'hand').segments
   assert.deepEqual(cut.map(({ into = 0, values }) => [into, values]), [[0, values], [1, values]])
@@ -77,4 +81,25 @@ test('a film is of the newest for it alone, keeps it when it is opened again or 
   const kept = { name: 's', code: 'export const draw = () => {}', group: 'behind' as const }
   assert.deepEqual([written({ ...kept, values: { much: 1 } }).version, written({ ...kept, values }).version, written({ ...kept, code: 'export const draw = f => f.sum("a")' }).version], [1, 2, 2])
   assert.deepEqual(readKept(written({ ...kept, values })).values, values)
+  // The shell keeps the fields of what it writes in an order of its own.
+  const eased = (keys: object[]) => ({ ...kept, values: { much: keys } }) as never
+  assert.ok(isSame(eased([{ at: 0, value: 1, ease: 'hold' }, { at: 1, value: 2 }]), eased([{ at: 0, ease: 'hold', value: 1 }, { at: 1, value: 2 }])))
+  assert.ok(!isSame(eased([{ at: 0, value: 1, ease: 'hold' }]), eased([{ at: 0, value: 1, ease: 'even' }])))
+})
+
+test('begun earlier than ever before, what is set of a scene stays where it is in the film', () => {
+  const values = { much: [{ at: 1, value: 0 }, { at: 2, value: 4 }], on: true }
+  const segment = { row: 'backdrop', kind: 'code', into: 0.5, values } as unknown as Segment
+  assert.deepEqual(intoAfter(segment, 1, { media: {} }), { into: 1.5 })
+  assert.deepEqual(intoAfter(segment, -0.5, { media: {} }), { into: 0 })
+  assert.deepEqual(intoAfter(segment, -2, { media: {} }), { into: 0, values: { much: [{ at: 2.5, value: 0 }, { at: 3.5, value: 4 }], on: true } })
+})
+
+test('what was set of something that is another kind by now does no harm, and so many of a thing are whole ones', () => {
+  const [much, tint] = [{ key: 'a', name: 'a', kind: 'number', value: 1, min: 0, max: 4, step: 0.1 }, { key: 'a', name: 'a', kind: 'colour', value: '#00ff00' }] as const
+  const keys = [{ at: 0, value: 9 }, { at: 2, value: 3 }]
+  assert.deepEqual(keysOf(much, keys)!.map(({ value }) => value), [4, 3])
+  assert.equal(keyedAt(keysOf(tint, keys)!, 1), '#00ff00')
+  assert.equal(keysOf({ ...tint, kind: 'text' }, keys), null)
+  assert.deepEqual([stepped(2.5, 1, 1), stepped(2.4, 1, 1), stepped(2.4, 0.5, 1), stepped(2.4, 0, 0.1), stepped('#ffffff', 0, 1)], [3, 2, 2.4, 2.4, '#ffffff'])
 })

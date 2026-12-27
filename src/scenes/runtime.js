@@ -2,7 +2,7 @@
 // It is told of a moment and gives the picture of it. Time and chance come from there too, so that a moment is always
 // the same. What a scene is given as `f` is written down in guide.md: change the two together.
 
-import { isKeyed, keyedAt, keyedSum } from './keys.js'
+import { isKeyed, keyedAt, keyedSum, stepped } from './keys.js'
 import { beatAt, hashed, lineAt, musicAt, noised, numbersFrom, voiceAt } from './sense.js'
 import { counted } from './shaders.js'
 import { languageOf, typeset } from './type.js'
@@ -264,6 +264,8 @@ class Scene {
     /** What is set to change as it goes on, and which of that was read since but for getting ready. */
     this.keyed = new Map()
     this.read = new Set()
+    /** Of those, what getting ready read. */
+    this.early = new Set()
     this.ready = true
     this.set = false
     this.drew = {}
@@ -294,7 +296,7 @@ class Scene {
     })
   }
 
-  reads(key) { if (this.ready) this.read.add(key) }
+  reads(key) { (this.ready ? this.read : this.early).add(key) }
 
   /** What a number of params came to from 0 on until now, each moment's made `made` of: how far that got which goes at such a speed. */
   sum(key, made) {
@@ -545,7 +547,8 @@ class Scene {
     const params = {}
     this.keyed.clear()
     this.read.clear()
-    for (const { key, kind, value, min, max, choices } of this.declared) {
+    this.early.clear()
+    for (const { key, kind, value, min, max, step, choices } of this.declared) {
       const given = Object.hasOwn(values, key) ? values[key] : value
       const plain = given => (kind === 'image' ? this.images.get(given) ?? null
         : kind === 'number' ? (typeof given === 'number' ? Math.min(max, Math.max(min, given)) : value)
@@ -559,7 +562,7 @@ class Scene {
       // It is another at each moment, and told of once it is read there.
       const keys = given.map(each => ({ ...each, value: plain(each.value) }))
       this.keyed.set(key, keys)
-      Object.defineProperty(params, key, { enumerable: true, get: () => { this.reads(key); return keyedAt(keys, this.f.time) } })
+      Object.defineProperty(params, key, { enumerable: true, get: () => { this.reads(key); return stepped(keyedAt(keys, this.f.time), min, step) } })
     }
     this.f.params = params
     this.set = false
@@ -746,7 +749,7 @@ const answer = ({ id, ...ask }) => {
         return tell({ told, took: clock() - began }, [told.buffer])
       }
       const picture = await of.draw(ask.draw, () => post({ id, going: true }))
-      tell({ picture, took: clock() - began, unread: [...of.keyed.keys()].filter(key => !of.read.has(key)) }, [picture])
+      tell({ picture, took: clock() - began, unread: [...of.keyed.keys()].filter(key => of.early.has(key) && !of.read.has(key)) }, [picture])
     } catch (error) {
       tell({ wrong: { reset: error instanceof Reset, message: (error instanceof Wrong ? error.message : plainly(error)).slice(0, 2000), ...(error?.place ?? placeOf(error, of?.url ?? 'blob:')) } })
     }

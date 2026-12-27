@@ -398,6 +398,14 @@ export const light = f => ({ colour: f.params.tint, strength: f.params.much / 4 
     early.picture.close()
     await check('what only getting ready reads is said', early.unread.join() === 'many', early.unread)
     for (const each of [room, other, plain]) each.close()
+    // Where it does not come to draw it has read nothing, and nothing is said of that.
+    const rests = await opened(`export const params = { much: 1 }; export const draw = f => { if (f.time < 5) return; f.ctx.fillRect(0, 0, f.params.much, 9) }`, { values: { much: [{ at: 0, value: 0 }, { at: 9, value: 2 }] } })
+    const rested = await rests.draw(moment(1), 5000)
+    rested.picture.close()
+    await check('what is not come to yet is not called unread', rested.unread.length === 0, rested.unread)
+    const counts = await opened(`export const params = { many: { value: 3, min: 1, max: 9, step: 1 } }; export const draw = f => { new Array(f.params.many) }`, { values: { many: [{ at: 0, value: 2 }, { at: 9, value: 9 }] } })
+    await check('so many of a thing are whole ones on their way', await printOf(counts, 3.3).then(() => true, () => false))
+    for (const each of [rests, counts]) each.close()
     // Those that go at a speed go on from where they are: just before and after it leaps they are almost the same.
     for (const [id, key, much] of [['flow', 'speed', 4], ['grid', 'speed', 4], ['stars', 'drift', 6], ['rays', 'turn', 3], ['glints', 'rise', 3]] as const) {
       const ready = await opened((await readyScene(id)).code, { values: { [key]: [{ at: 0, value: 0, ease: 'hold' }, { at: 6, value: much }] } })

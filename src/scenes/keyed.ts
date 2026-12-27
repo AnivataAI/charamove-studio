@@ -2,13 +2,23 @@
 
 import type { Segment } from '../animate/document.ts'
 import type { Key } from './keys.js'
-import type { SceneValues } from './params.ts'
+import type { SceneParam, SceneValues } from './params.ts'
 import { isKeyed, keyedAt } from './keys.js'
 import { zeroOf } from './sheet.ts'
 
 const tidy = (time: number) => Math.round(time * 1000) / 1000
 /** Where `time` of the film is in the scene's own, as far as `segment` goes. */
 export const ownAt = (segment: Segment, time: number): number => tidy(Math.min(segment.start + segment.duration, Math.max(segment.start, time)) - zeroOf(segment))
+
+/** Where in the film something is set of `segment` with it looked at at `time`: there, or where it is seen first or last. `each`: how long (s) a frame is. */
+export const setAt = ({ start, duration }: Segment, time: number, each: number): number => (time < start ? start : time > start + duration ? Math.max(start, start + duration - each) : time)
+
+/** The moments `given` sets of `param`, as it goes by them: another kind of thing, as it may have been before its code was written anew, is as the code has it. Null where it does not change. */
+export function keysOf(param: SceneParam, given: SceneValues[string] | null): readonly Key[] | null {
+  if (given === null || !isKeyed(given) || (param.kind !== 'number' && param.kind !== 'colour')) return null
+  const { value: usual, kind } = param
+  return given.map(key => (typeof key.value !== typeof usual ? { ...key, value: usual } : kind === 'number' ? { ...key, value: Math.min(param.max, Math.max(param.min, key.value as number)) } : key))
+}
 
 /** Which of `keys` is `at` that moment, or so near (`within`, s) that no other frame is between; −1 where none is. */
 export const keyNear = (keys: readonly Key[], at: number, within: number): number => keys.findIndex(key => Math.abs(key.at - at) < within)

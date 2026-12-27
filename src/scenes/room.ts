@@ -58,6 +58,8 @@ export class Room {
   steers = false
   /** It lights the figures. */
   lights = false
+  /** What can be set of it. */
+  private keys: ReadonlySet<string> = new Set()
   /** It draws; one that does not only does what else it says. */
   draws = true
 
@@ -149,7 +151,9 @@ export class Room {
     this.steers = camera === true
     this.lights = light === true
     this.draws = draws !== false
-    return paramsIn(loaded)
+    const params = paramsIn(loaded)
+    this.keys = new Set(params.map(({ key }) => key))
+    return params
   }
 
   async tune(placed: Placed): Promise<void> {
@@ -178,7 +182,7 @@ export class Room {
   async draw(moment: Moment, within: number, pictures?: Pictures): Promise<{ picture: ImageBitmap, took: number, unread: string[] }> {
     const { picture, took, unread } = await this.ask({ draw: { ...moment, pictures } }, within, Object.values(pictures ?? {}).filter(picture => picture !== undefined))
     if (!(picture instanceof ImageBitmap)) throw new RoomClosed('no picture')
-    return { picture, took: number(took) ?? 0, unread: Array.isArray(unread) ? unread.slice(0, 40).map(String) : [] }
+    return { picture, took: number(took) ?? 0, unread: Array.isArray(unread) ? [...this.keys].filter(key => unread.includes(key)) : [] }
   }
 
   close(): void {

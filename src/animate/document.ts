@@ -478,7 +478,12 @@ export function kindsOn(row: string, part: string | undefined): readonly string[
 export const endOf = (segment: Segment) => segment.start + segment.duration
 
 /** How far into its sound, video or recording `segment` is `by` seconds after its start; a video begins again when it is over. */
-export function intoAfter({ row, kind, into = 0, media }: Segment, by: number, film: Pick<Film, 'media'>): { into?: number } {
+export function intoAfter({ row, kind, into = 0, media, values }: Segment, by: number, film: Pick<Film, 'media'>): Pick<Segment, 'into' | 'values'> {
+  // A scene begins anew where there was nothing of it before: what is set of it stays where it is in the film.
+  if (kind === 'code' && into + by < 0 && values && Object.values(values).some(isKeyed)) {
+    const later = -(into + by)
+    return { into: 0, values: Object.fromEntries(Object.entries(values).map(([name, value]) => [name, isKeyed(value) ? value.map(key => ({ ...key, at: Math.round((key.at + later) * 1000) / 1000 })) : value])) }
+  }
   if (row === 'sound' || kind === 'recorded' || kind === 'code') return { into: Math.max(0, into + by) }
   const long = kind === 'video' ? film.media[media!]?.seconds : undefined
   if (!long) return {}

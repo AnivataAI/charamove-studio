@@ -350,14 +350,14 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
     const stays = drag?.way === 'move' && !drag.onto && drag.now.start === drag.was.start
     if (drag && (!drag.moved || stays)) goSee(drag.was)
     if (!drag?.moved || stays) return
-    const { start, duration, into, peak } = drag.now
+    const { start, duration, into, peak, values } = drag.now
     try {
       if (drag.onto) {
         const steps = [...(start === drag.was.start ? [] : shifted(film, drag.ids, start - drag.was.start)), ...laidOnto(film, drag.now, drag.onto)]
         if (steps.length > 0) bench.perform(steps, 'move')
       }
       else if (drag.way === 'move') bench.perform(shifted(film, drag.ids, start - drag.was.start), 'move')
-      else bench.perform([{ do: 'change', id: drag.id, set: { start, duration, ...(into === undefined ? {} : { into }), ...(peak === undefined ? {} : { peak }) } }, ...around(film, drag.was, drag.now)], 'move')
+      else bench.perform([{ do: 'change', id: drag.id, set: { start, duration, ...(into === undefined ? {} : { into }), ...(values === drag.was.values ? {} : { values }), ...(peak === undefined ? {} : { peak }) } }, ...around(film, drag.was, drag.now)], 'move')
     } catch (error) {
       onError(error)
     }

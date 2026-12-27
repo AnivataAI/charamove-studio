@@ -284,7 +284,6 @@ class Running {
       if (this.gone) return false
       this.lit = lit
     }
-    this.known = { ...this.known, unread: [] }
     this.say(wanted)
     this.tuned = tuning
     return true
@@ -320,8 +319,10 @@ class Running {
     }
     this.shown?.picture.close()
     this.shown = { picture, time, key, seen, look: wanted.work?.look }
+    const other = unread.join() !== this.known.unread.join()
     this.known = { ...this.known, took, unread, said: room.said }
-    if (this.known.trouble) this.put({ trouble: null })
+    // It is said beside what is set of it.
+    if (this.known.trouble || other) this.put({ trouble: null })
   }
 
   private sizeOf(film: Film, segment: Segment, { high, run }: Around): [number, number] {

@@ -42,7 +42,9 @@ export function keptOf(film: Film, segment: Segment, params: readonly SceneParam
 
 /** Whether both are the same but for their pictures. */
 export const isSame = (one: KeptScene, other: KeptScene): boolean => {
-  const said = ({ name, code, group, values = {} }: KeptScene) => JSON.stringify([name, code, group, Object.entries(values).sort(([a], [b]) => (a < b ? -1 : 1))])
+  // In a file its fields come in another order.
+  const inOrder = (_: string, value: unknown) => (isObject(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))) : value)
+  const said = ({ name, code, group, values = {} }: KeptScene) => JSON.stringify([name, code, group, values], inOrder)
   return said(one) === said(other)
 }
 
