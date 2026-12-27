@@ -166,6 +166,13 @@ export function seenOf(film: Film, who: Who, time: number): number {
   return Math.max(0, most)
 }
 
+/** Whether `time` is one at which `who` is to be seen, though they may just be coming or going. */
+export function isOnAt(film: Film, who: Who, time: number): boolean {
+  const all = visitsOf(film, who)
+  const at = Math.min(time, film.seconds - 0.001)
+  return all.length === 0 || all.some(each => at >= each.start - 0.0005 && at < endOf(each) - 0.0005)
+}
+
 /** How long (s) before one is seen again they are moved already, to be there in time. */
 const AHEAD = 1.2
 /** Whether `who` is not seen at `time`, and soon will be. */
