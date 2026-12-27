@@ -1,0 +1,35 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { Film, Segment } from './document.ts'
+import { headsIn, know, knownOf, largestAbout, liesOver, roomAbout } from './aside.ts'
+import { newFilm } from './document.ts'
+
+const SIZE = [1920, 1080] as const
+const shot = (id: string, start: number, duration: number, more: Partial<Segment> = {}): Segment => ({ id, row: 'camera', kind: 'bust', start, duration, amount: 1, source: 'hand', ...more })
+const film = (segments: Segment[]): Film => ({ ...newFilm('f', ''), seconds: 12, segments, figure: { key: 'a', package: 'aside-test', name: 'a' } })
+const her = { size: { width: 1000, height: 1500 }, face: { x: 380, y: 300, width: 240, height: 260 } }
+
+test('no room is given that lies over the head, in a wide frame or a tall one', () => {
+  for (const size of [SIZE, [1080, 1920], [1440, 1440]] as const) for (let x = 0; x < 0.9; x += 0.07) for (let y = 0; y < 0.8; y += 0.1) for (const width of [0.15, 0.3, 0.5, 0.8]) {
+    const head = { x, y, width: Math.min(width, 1 - x), height: Math.min(width * 1.2, 1 - y) }
+    const zones = [...roomAbout(head, size) ?? [], ...[largestAbout(head, size)].filter(zone => zone !== null)]
+    for (const zone of zones) {
+      assert.ok(!liesOver(zone, head, size))
+      assert.ok(zone.w >= 0.2 * size[0] && zone.h >= 0.09 * size[1] && zone.x >= 0 && zone.y >= 0 && zone.x + zone.w <= size[0] + 1 && zone.y + zone.h <= size[1] + 1, JSON.stringify([head, zone]))
+    }
+  }
+  assert.equal(roomAbout({ x: 0.02, y: 0.02, width: 0.96, height: 0.96 }, SIZE), null)
+})
+
+test('the head is where the shots have it, and nowhere before she was once drawn', () => {
+  const one = film([shot('a', 0, 4, { x: 0.25 }), shot('b', 4, 4, { x: -0.25 }), shot('c', 8, 4)])
+  const before = knownOf(one)
+  assert.equal(headsIn(one, 0, 3), null)
+  know(one, her)
+  assert.notEqual(knownOf(one), before)
+  const middle = (from: number, to: number) => { const { x, width } = headsIn(one, from, to)!; return x + width / 2 }
+  assert.ok(middle(0.1, 3.9) < 0.4 && middle(4.1, 7.9) > 0.6, `${middle(0.1, 3.9)} ${middle(4.1, 7.9)}`)
+  // One it has hardly come to counts for nothing; one that is seen for a while does.
+  assert.equal(middle(0.1, 4.2), middle(0.1, 4))
+  assert.ok(headsIn(one, 1, 7)!.width > headsIn(one, 1, 4)!.width * 1.5)
+})

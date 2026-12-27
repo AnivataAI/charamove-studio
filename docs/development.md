@@ -62,6 +62,7 @@ The page works with files, packages, sites and services only through `StudioHost
 | `cast.ts`, `camera.ts`, `lens.ts`, `shots.ts` | Characters and shots |
 | `cuts.ts` | Cutting from one pose to another |
 | `lettering.ts` | Animated captions with JIZURA |
+| `aside.ts` | Keeping those captions off the faces |
 | `tones.ts` | How dark what is behind the lettering is, to choose its colours |
 | `exportFilm.ts`, `exportPictures.ts` | Videos, and pictures of a film |
 | `exportFrames.ts`, `exportSheet.ts`, `exportMouths.ts` | Game assets |
