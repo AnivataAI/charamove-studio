@@ -21,7 +21,7 @@ import { callOf, everyone, idOf, isAlong, wholeFilm } from './cast'
 import { kindName, words } from './copy'
 import { endOf, intoAfter, isLaid, laneOf, PARTS, SHORTEST } from './document'
 import { seenAt, toSee } from './adding'
-import { Along, wheelAlong } from './along'
+import { Along, Following, wheelAlong } from './along'
 import { passageOf } from './entrances'
 import { shotAt } from './camera'
 import { shotName, ShotIcon } from './CameraPanel'
@@ -198,13 +198,15 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
   const along = useRef<Along>(null)
   along.current ??= new Along(() => box.current, GUTTER)
   useEffect(() => () => along.current!.stop(), [])
-  /** Where the playhead was last followed to; and whether the user has looked elsewhere since, which is left so until it is in view again or taken elsewhere. */
-  const followed = useRef({ left: 0, time: 0, away: false })
+  const following = useRef<Following>(null)
+  following.current ??= new Following(GUTTER)
+  /** Zoomed already, but not yet scrolled to where it was. */
+  const zooming = useRef(0)
 
   // The playhead goes with the clock, not with the page.
   const [scaleNow, playing] = [useRef(scale), state.playing]
   scaleNow.current = scale
-  useEffect(() => { followed.current.away = false }, [playing])
+  useEffect(() => following.current!.again(), [playing])
   useEffect(() => {
     let frame = 0
     const put = () => {
@@ -212,17 +214,11 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
       head.current?.style.setProperty('transform', `translateX(${x}px)`)
       if (readout.current) readout.current.textContent = clock(bench.time, true)
       const element = box.current
-      if (!element || !bench.state.playing || element.dataset.pulled !== undefined || along.current!.held) return
-      const at = followed.current
-      const taken = bench.time < at.time || bench.time > at.time + 1
-      at.time = bench.time
-      if (x <= element.scrollLeft + element.clientWidth - 24 && x >= element.scrollLeft + GUTTER) at.away = false
-      // Followed a page at a time.
-      else if (!at.away || taken) {
-        element.scrollLeft = x - GUTTER - 24
-        at.left = element.scrollLeft
-        at.away = false
-      }
+      if (!element || !bench.state.playing || element.dataset.pulled !== undefined || along.current!.held || zooming.current > 0) return
+      const to = following.current!.at(x, element.scrollLeft, element.clientWidth, bench.sought)
+      if (to === null) return
+      element.scrollLeft = to
+      following.current!.put(element.scrollLeft)
     }
     const go = () => {
       put()
@@ -237,7 +233,7 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
   }, [bench, playing, scale])
 
   const scrolled = () => {
-    if (bench.state.playing && Math.abs(box.current!.scrollLeft - followed.current.left) > 1) followed.current.away = true
+    following.current!.scrolled(box.current!.scrollLeft, bench.state.playing && zooming.current === 0)
     see()
   }
   /** Zooms, what is at `x` of the box staying where it is. */
@@ -246,9 +242,11 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
     const to = Math.min(WIDEST, Math.max(whole, next))
     const at = (element.scrollLeft + x - GUTTER) / scale
     setZoom(to <= whole * 1.001 ? null : to)
+    zooming.current += 1
     requestAnimationFrame(() => {
+      zooming.current -= 1
       element.scrollLeft = at * to + GUTTER - x
-      followed.current.left = element.scrollLeft
+      following.current!.put(element.scrollLeft)
       see()
     })
   }
@@ -292,7 +290,7 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
     }
     const end = () => {
       along.current!.stop()
-      followed.current.away = false
+      following.current!.again()
       element.removeEventListener('pointermove', move)
       element.removeEventListener('pointerup', end)
       element.removeEventListener('pointercancel', end)
@@ -451,17 +449,18 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
     }
     const end = (event: PointerEvent) => {
       along.current!.stop()
-      element.removeEventListener('pointermove', move)
-      element.removeEventListener('pointerup', end)
-      element.removeEventListener('pointercancel', end)
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', end)
+      window.removeEventListener('pointercancel', end)
       setNet(null)
       if (drawn || event.type === 'pointercancel') return
       if (net.had.length === 0) onPick([])
       bench.seek(timeAt(event.clientX))
     }
-    element.addEventListener('pointermove', move)
-    element.addEventListener('pointerup', end)
-    element.addEventListener('pointercancel', end)
+    // Not on the row: it is gone where all on it is removed meanwhile.
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', end)
+    window.addEventListener('pointercancel', end)
   }
   /** The rows are pulled along with the right button, or the middle one. Its menu waits: only a click asks for it. */
   const pull = useRef<{ x: number, y: number, left: number, top: number, moved: boolean, menu: { on: EventTarget, x: number, y: number } | null } | null>(null)

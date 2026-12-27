@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { Along, FASTEST, NEAR, paceAt, wheelAlong } from './along.ts'
+import { Along, FASTEST, Following, NEAR, paceAt, wheelAlong } from './along.ts'
 
 const turn = (more: Partial<WheelEvent> = {}) => ({ deltaX: 0, deltaY: 100, deltaMode: 0, shiftKey: false, ...more })
 
@@ -86,3 +86,38 @@ test('a little over an edge it goes slowly, though by whole pixels', () => drawn
   go(60)
   assert.ok(box.scrollLeft > 2 && box.scrollLeft < 20, `${box.scrollLeft}`)
 }))
+
+test('the playhead is followed a page at a time, until the user looks elsewhere', () => {
+  const follow = new Following(92)
+  assert.equal(follow.at(500, 0, 1000, 0), null)
+  assert.equal(follow.at(990, 0, 1000, 0), 874)
+  follow.put(874)
+  follow.scrolled(874, true)
+  assert.equal(follow.at(1980, 874, 1000, 0), 1864)
+  // Elsewhere for however long, also where the film goes round to its beginning.
+  follow.scrolled(3000, true)
+  assert.equal(follow.at(1990, 3000, 1000, 0), null)
+  assert.equal(follow.at(5000, 3000, 1000, 0), null)
+  assert.equal(follow.at(92, 3000, 1000, 0), null)
+  // In view again it is followed again.
+  assert.equal(follow.at(3500, 3000, 1000, 0), null)
+  assert.equal(follow.at(3990, 3000, 1000, 0), 3874)
+})
+
+test('taken to another time, or played anew, the playhead is followed again', () => {
+  const follow = new Following(92)
+  follow.scrolled(3000, true)
+  assert.equal(follow.at(500, 3000, 1000, 0), null)
+  assert.equal(follow.at(600, 3000, 1000, 1), 484)
+  follow.put(484)
+  follow.scrolled(3000, true)
+  follow.again()
+  assert.equal(follow.at(600, 3000, 1000, 1), 484)
+})
+
+test('going up or down the rows, or looked elsewhere while it does not play, is not looking elsewhere', () => {
+  const follow = new Following(92)
+  follow.scrolled(700, false)
+  follow.scrolled(700, true)
+  assert.equal(follow.at(1690, 700, 1000, 0), 1574)
+})

@@ -85,3 +85,38 @@ export class Along {
     if (box.scrollLeft !== was) this.onMove()
   }
 }
+
+/** Whether the rows go with the playhead while it plays: a page at a time, unless the user has looked elsewhere since. */
+export class Following {
+  /** Looked elsewhere: left so until the playhead is in view again, or taken somewhere. */
+  private away = false
+  private left = 0
+  private sought = 0
+
+  constructor(private readonly gutter: number) {}
+
+  /** It is followed from here on, wherever the rows are. */
+  again(): void {
+    this.away = false
+  }
+
+  /** The box was scrolled to `left`: by the user, unless it is where it was put. */
+  scrolled(left: number, playing: boolean): void {
+    if (playing && Math.abs(left - this.left) > 1) this.away = true
+    this.left = left
+  }
+
+  /** The box was put at `left`, not by the user. */
+  put(left: number): void {
+    this.left = left
+  }
+
+  /** Where a box of `width` at `left` is to go for the playhead at `x`, or null to stay; `sought`: how many times another time was asked for. */
+  at(x: number, left: number, width: number, sought: number): number | null {
+    if (sought !== this.sought) this.away = false
+    this.sought = sought
+    if (x >= left + this.gutter && x <= left + width - 24) this.away = false
+    else if (!this.away) return x - this.gutter - 24
+    return null
+  }
+}
