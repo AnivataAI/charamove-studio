@@ -1,14 +1,14 @@
 // What may be wrong with a film, measured on her as she moves: a part that jumps, a pose held too long
 // while she talks, a mouth that does not go with the voice, a loop whose ends do not meet, a hand cut
 // off where her picture ends, a caption that cannot be read or is over her face, a shot that is soft, gone too soon,
-// hardly another than the last, or without her face or her hand, nods and sways that miss the music's beats. It is told of and nothing is
+// hardly another than the last, with half of another at its side, or without her face or her hand, nods and sways that miss the music's beats. It is told of and nothing is
 // changed; whether it matters is for whoever looks.
 
 import type { Box, Drawn } from './camera.ts'
 import type { Laid } from './captions.ts'
 import type { Who } from './cast.ts'
 import type { Film, Part, Segment } from './document.ts'
-import { carriedAt, comingOf, enlarged, faceIn, placeOf, shotsOf, SOFT, shotViewAt } from './camera.ts'
+import { carriedAt, comingOf, cutsOthers, enlarged, faceIn, placeOf, shotsOf, SOFT, shotViewAt, shownIn } from './camera.ts'
 import { seenOf, standing, wholeFilm } from './cast.ts'
 import { endOf, rises } from './document.ts'
 import { carried, stays } from './entrances.ts'
@@ -20,7 +20,7 @@ import { NOD_PEAK } from './sample.ts'
 export interface Stood { time: number, driver: Readonly<Record<string, unknown>> }
 
 export interface Found {
-  what: 'jump' | 'stiff' | 'mouth_shut' | 'mouth_moves' | 'seam' | 'cut_off' | 'caption_fast' | 'caption_large' | 'caption_on_face' | 'lettering_on_face' | 'shot_soft' | 'shot_short' | 'cut_alike' | 'face_out' | 'hand_near' | 'off_beat'
+  what: 'jump' | 'stiff' | 'mouth_shut' | 'mouth_moves' | 'seam' | 'cut_off' | 'caption_fast' | 'caption_large' | 'caption_on_face' | 'lettering_on_face' | 'shot_soft' | 'shot_short' | 'cut_alike' | 'face_out' | 'other_cut' | 'hand_near' | 'off_beat'
   from: number
   to: number
   part?: Part | 'mouth'
@@ -182,7 +182,7 @@ const shared = (a: Box, b: Box) => Math.max(0, Math.min(a.x + a.width, b.x + b.w
 /** Where a face of the picture is in the frame, seen as the shot at `time` sees it. */
 export function faceSeen(film: Film, time: number, her: Drawn, who?: Who): Box | null {
   film = standing(film, time)
-  const stood = seenOf(wholeFilm(film), who, time) > 0 ? faceIn(film, her) : null
+  const stood = shownIn(film, who, time) > 0 ? faceIn(film, her) : null
   if (!stood) return null
   const view = shotViewAt(film, time, her)
   const face = carried(film, her, placeOf(film, her.size), time, around(view))(stood)
@@ -221,6 +221,7 @@ export function shotsWrong(film: Film, from: number, to: number, her: Drawn, who
     }
     const face = faceSeen(film, middle, her, who)
     if (face && shared(face, { x: 0, y: 0, width, height }) < 0.5 * face.width * face.height) found.push({ what: 'face_out', ...at, how: 'Her face is mostly out of the picture here. Set x and y of the shot nearer to 0.' })
+    if (!shot.alone && cutsOthers(film, her, shot)) found.push({ what: 'other_cut', ...at, how: 'Another figure is cut off at the side of this shot: half a face or a shoulder. Set alone true, which leaves the others out of it, or take one far enough to have both.' })
     // As near as the whole picture is, she stands so.
     const nearer = width / shotViewAt(film, middle, her).width > 1.1
     const hands = face && nearer && (face.height > HANDS.high * height || face.width > HANDS.wide * width)

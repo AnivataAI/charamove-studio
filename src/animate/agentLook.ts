@@ -10,7 +10,7 @@ import { Scenes } from '../scenes/scenes.ts'
 import type { Stopped } from './agentScenes.ts'
 import type { Found, Stood } from './checking.ts'
 import { laidOn } from './captions.ts'
-import { placeOf, shotAt, shotViewAt, viewAt } from './camera.ts'
+import { placeOf, shotAt, shotViewAt, shownIn, viewAt } from './camera.ts'
 import { captionsWrong, cutOff, endsAt, faceSeen, jumps, mouthAgainst, letteringOver, offBeat, seam, shotsWrong, SIDE, stiff, unlike } from './checking.ts'
 import type { Who } from './cast.ts'
 import { alike, everyone, filmOf, idOf, seenOf, showsOf, standing } from './cast.ts'
@@ -78,7 +78,7 @@ export function toldOf(film: Film, sounds: Sounds, time: number, who?: Who): Tol
     voice: Math.round((voiceOver(film, sounds, true)?.(time) ?? 0) * 100) / 100,
     mouth: momentOf(theirs, time).mouth,
     doing: [
-      ...(film.others ? [`seen ${everyone(film).filter(who => seenOf(film, who, time) > 0).map(idOf).join(' ') || 'no one'}`] : []),
+      ...(film.others ? [`seen ${everyone(film).filter(who => shownIn(film, who, time) > 0).map(idOf).join(' ') || 'no one'}`] : []),
       ...on.filter(({ row }) => row === 'show').flatMap(visit => {
         const now = onWay(visit, time)
         return now ? [`${film.others ? `${idOf(visit.who)} ` : ''}${now.out ? 'leaves' : 'enters'} ${now.way}`] : []
@@ -321,7 +321,7 @@ export class Looker {
         const place = placeAt(time)
         for (const side of shown) {
           const edge = place.x + (side === 'left' ? 0 : place.width)
-          if (edge > view.x && edge < view.x + view.width) cut.push({ time, side, ends: ends(side, place, view) })
+          if (edge > view.x && edge < view.x + view.width && shownIn(whole, who, time) > 0) cut.push({ time, side, ends: ends(side, place, view) })
         }
       }
       // Another's voice is no fault of one who only listens to it.

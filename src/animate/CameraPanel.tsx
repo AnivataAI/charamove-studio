@@ -11,7 +11,7 @@ import { useMemo } from 'react'
 import { Button, Field, Segments, Slider } from '../controls'
 import { Drawing } from '../Icon'
 import { seenAt } from './adding'
-import { aimedBy, aimOf, enlarged, framingsOf, nearestFor, shotAt, shotsOf, SOFT } from './camera'
+import { aimedBy, aimOf, cutsOthers, enlarged, framingsOf, nearestFor, shotAt, shotsOf, SOFT } from './camera'
 import { callOf, everyone, filmOf, idOf, placesOf, standing, wholeFilm, whoOf } from './cast'
 import { clock, words } from './copy'
 import { FRAMINGS, MOVES } from './document'
@@ -68,7 +68,7 @@ export function ShotList({ bench, state, film, act, onChoose, onMake }: { bench:
   /** With something said, its pauses are where another shot may come. */
   const said = film.words !== undefined || film.segments.some(({ kind }) => kind === 'voice')
   const here = (kind: Framing) => {
-    const steps = shotHere(film, kind, bench.time, bench.who)
+    const steps = shotHere(film, kind, bench.time, bench.who, shot => bench.cutsOthers(film, shot))
     // It is that already.
     const [id] = steps.length === 0 ? [shotAt(film, bench.time)?.id] : act(steps, 'shot').filter(id => bench.view!.segments.some(each => each.id === id && each.kind === kind && each.row === 'camera'))
     if (id) onChoose(id)
@@ -123,14 +123,24 @@ export function ShotFraming({ state, film, shot, onChange }: { state: BenchState
   const edge = 50 / zoom
   const slides = zoom > 1.02
   const all = film.others ? everyone(wholeFilm(film)) : []
+  /** Another shot than it was: the others are in it unless it would cut one off. */
+  const other = (set: Partial<Segment>, name: string) => {
+    const plain = { ...set, zoom: undefined, x: undefined, y: undefined }
+    onChange({ ...plain, ...(all.length > 1 ? { alone: her && cutsOthers(film, her, { ...shot, ...plain }) ? true : undefined } : {}) }, name)
+  }
   return (
     <>
       {all.length > 1 && shot.kind !== 'whole' && (
         <Field name={words.shotOf}>
-          <Segments name={words.shotOf} value={idOf(shot.who)} choices={all.map(who => ({ value: idOf(who), name: callOf(wholeFilm(film), who) }))} onPick={id => onChange({ who: whoOf(id), zoom: undefined, x: undefined, y: undefined }, 'who')} />
+          <Segments name={words.shotOf} value={idOf(shot.who)} choices={all.map(who => ({ value: idOf(who), name: callOf(wholeFilm(film), who) }))} onPick={id => other({ who: whoOf(id) }, 'who')} />
         </Field>
       )}
-      <Picks name={words.what} kinds={kindsOf(standing(filmOf(film, shot.who), shot.start), her?.cast?.get(shot.who) ?? her, shot.kind)} names={words.framings} value={shot.kind as Framing} onPick={kind => onChange({ kind, zoom: undefined, x: undefined, y: undefined }, 'kind')} />
+      {all.length > 1 && shot.kind !== 'whole' && (
+        <Field name={words.inShot}>
+          <Segments name={words.inShot} value={shot.alone ? 'out' : 'in'} choices={(['in', 'out'] as const).map(way => ({ value: way, name: words.inShotWays[way] }))} onPick={way => onChange({ alone: way === 'out' || undefined }, 'alone')} />
+        </Field>
+      )}
+      <Picks name={words.what} kinds={kindsOf(standing(filmOf(film, shot.who), shot.start), her?.cast?.get(shot.who) ?? her, shot.kind)} names={words.framings} value={shot.kind as Framing} onPick={kind => other({ kind }, 'kind')} />
       {her && seen && at && (
         <Field name={words.aim} aside={slides ? words.aimHow : words.nearHow}>
           <Slider name={words.near} value={Math.round(zoom * 100)} min={100} max={Math.round(nearestFor(film, her, shot) * 100)} onChange={value => aim({ zoom: value / 100 }, 'zoom')} />

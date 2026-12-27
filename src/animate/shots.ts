@@ -204,19 +204,24 @@ export function shotsAmong(fresh: readonly Asked[], there: Pick<Film, 'segments'
 }
 
 /** Has the picture be `kind` from `time` on: until the shot there now ends, or the next begins. The one there ends for it. */
-export function shotHere(film: Pick<Film, 'segments' | 'seconds'>, kind: Framing, time: number, /** Of whom it is. */ who?: string): Step[] {
+export function shotHere(film: Pick<Film, 'segments' | 'seconds'>, kind: Framing, time: number, /** Of whom it is. */ who?: string, /** Whether such a shot would have another only in part. */ cutsOthers: (shot: Asked) => boolean = () => false): Step[] {
   const shots = shotsOf(film)
   const now = Math.max(0, Math.min(time, film.seconds - 0.5))
   const there = shots.findLast(shot => shot.start <= now + 0.05 && endOf(shot) > now + 0.05)
   // Of the whole there is one.
   if (there?.kind === kind && (kind === 'whole' || there.who === who)) return []
+  const alone = (shot: Asked): { alone?: true } => (cutsOthers(shot) ? { alone: true } : {})
   // At its beginning it is that shot that is meant.
-  if (there && now - there.start < 0.1) return [{ do: 'change', id: there.id, set: { kind, zoom: undefined, x: undefined, y: undefined, who } }]
+  if (there && now - there.start < 0.1) {
+    const set = { kind, zoom: undefined, x: undefined, y: undefined, who }
+    return [{ do: 'change', id: there.id, set: { ...set, alone: undefined, ...alone({ ...there, ...set }) } }]
+  }
   const next = shots.find(({ start }) => start > now + 0.05)
   const end = there ? endOf(there) : next?.start ?? film.seconds
+  const shot: Asked = { row: 'camera', kind, ...(who === undefined ? {} : { who }), start: now, duration: Math.max(SHORTEST, Math.min(end, next?.start ?? end) - now), depth: there?.depth ?? (shots.length > 0 ? shots[0].depth : DEPTH) }
   return [
     ...(there ? [{ do: 'change' as const, id: there.id, set: { duration: now - there.start }, beside: true as const }] : []),
-    { do: 'add', segment: { row: 'camera', kind, ...(who === undefined ? {} : { who }), start: now, duration: Math.max(SHORTEST, Math.min(end, next?.start ?? end) - now), depth: there?.depth ?? (shots.length > 0 ? shots[0].depth : DEPTH) } },
+    { do: 'add', segment: { ...shot, ...alone(shot) } },
   ]
 }
 

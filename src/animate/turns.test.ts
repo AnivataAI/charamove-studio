@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import type { Asked } from './commands.ts'
-import { inTurns, type Seen } from './turns.ts'
+import { apart, inTurns, type Seen } from './turns.ts'
 
 const shot = (kind: string, start: number, duration: number, more = {}): Asked => ({ row: 'camera', kind, start, duration, ...more })
 const all = { whole: 1, waist: 1.6, bust: 2.4, close: 3.6 }
@@ -49,4 +49,13 @@ test('one who stands large is seen near enough that it is not taken for all', ()
   // Not where the shot before is that one already, nor where there is none nearer.
   assert.deepEqual(inTurns([shot('close', 0, 3), shot('bust', 3, 3)], [large, one(undefined, [])]).map(({ kind }) => kind), ['close', 'bust'])
   assert.deepEqual(inTurns([shot('bust', 0, 3)], [{ ...large, framings: { whole: 1, bust: 1.22 } }, one(undefined, [])]).map(({ kind }) => kind), ['bust'])
+})
+
+test('to a shot of one alone and from it is cut, between two alike it may pass', () => {
+  const shots = [shot('whole', 0, 2), shot('bust', 2, 2, { fadeIn: 0.9 }), shot('close', 4, 2, { fadeIn: 0.9 }), shot('waist', 6, 2, { fadeIn: 0.9 })]
+  const made = apart(shots, ({ kind }) => kind === 'bust' || kind === 'close')
+  assert.deepEqual(made.map(({ alone, fadeIn }) => [alone, fadeIn]), [[undefined, undefined], [true, undefined], [true, 0.9], [undefined, undefined]])
+  assert.deepEqual(apart(shots, () => false), shots)
+  // Laid out again, one is not alone because it was.
+  assert.deepEqual(apart([shot('bust', 0, 2, { alone: true })], () => false), [shot('bust', 0, 2)])
 })
