@@ -577,6 +577,20 @@ test('a character of LivLiv’s goes in a film, and is told of with its terms an
   assert.match(figure.does_not_do_how, /^1 segments? /)
 })
 
+test('it is told what parts a figure has, and when nothing is seen of what is on one it has not', async () => {
+  const { bench, did } = await studio([['R', 'wave']])
+  const { rev } = await did('open_project', { new: 'a', figure: 'mira' })
+  assert.ok((await did('get_figure')).roles.of.every((role: string) => typeof role === 'string'))
+  bench.put({ her: { ...bench.state.her, package: bench.film!.figure!.package, gestures: { L: [], R: [] }, without: [], run: { ...bench.state.her?.run, size: { width: 10, height: 10 }, face: null, leans: {}, roles: ['front-hair', 'face'] }, make: async () => { throw new Error('no page') }, leave: () => {} } as never, loading: false })
+  assert.deepEqual(['hair', 'front-hair', 'arms'].map(part => bench.has(part)), [true, true, false])
+  bench.perform([{ do: 'scene', id: 'x1', scene: { name: 'e', code: 'export function draw() {}' } as never }], 'add', { by: HAND })
+  const { rev: now } = await did('get_project')
+  assert.notEqual(now, rev)
+  const add = (mask: string) => ({ do: 'add', segment: { row: 'front', kind: 'code', scene: 'x1', start: 0, duration: 2, mask } })
+  const { notes } = await did('edit_timeline', { base_rev: now, label: 'x', steps: [add('hair'), add('arms')] })
+  assert.equal(notes.filter((note: string) => /^Nothing is seen of s\d+ \(mask arms\): /.test(note)).length, 1)
+})
+
 test('it is told of the places the user marked, and says when one is done', async () => {
   const { bench, did, failed } = await studio()
   let { rev } = await did('open_project', { new: 'a' })

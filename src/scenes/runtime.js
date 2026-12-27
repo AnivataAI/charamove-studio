@@ -246,7 +246,7 @@ const VERTEX = `#version 300 es
 uniform vec2 _size; out vec2 uv; out vec2 at;
 void main(){ vec2 p=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.); uv=vec2(p.x*.5+.5,.5-p.y*.5); at=uv*_size; gl_Position=vec4(p,0,1); }`
 /** What of the film's picture a scene can work on (uses.ts). */
-const USES = ['picture', 'before', 'after', 'behind', 'people', 'each']
+const USES = ['picture', 'before', 'after', 'behind', 'people', 'each', 'parts']
 /** Those that are on f, and in every shader; `each` is on what is told of the figures. */
 const ON_F = USES.filter(use => use !== 'each')
 /** What `f.shade` puts before a shader, on one line: its own lines keep their numbers. */
@@ -263,6 +263,8 @@ class Scene {
     this.textures = new WeakMap()
     /** Pictures that nothing is seen through. */
     this.solid = new WeakSet()
+    /** Those whose colours say how much of each part there is: half a hair on an edge is half as red. */
+    this.shares = new WeakSet()
     this.state = undefined
     this.stepped = -1
     this.kept = new Map()
@@ -523,7 +525,7 @@ class Scene {
     if (had && !drawn) return
     this.textures.set(picture, texture)
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, this.shares.has(picture))
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, drawn || this.solid.has(picture) ? picture : this.apart(picture))
     for (const [what, how] of [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR]]) gl.texParameteri(gl.TEXTURE_2D, what, how)
   }
@@ -684,14 +686,15 @@ class Scene {
     if (!this.set) await this.begin()
     if (this.module.step) await this.stepTo(time, going)
     this.moment(time, 3)
-    if (this.uses.includes('each')) figures = figures.map(figure => ({ ...figure, picture: pictures?.[`each ${figure.id}`] ?? pictures?.each ?? null }))
+    if (this.uses.includes('each')) figures = figures.map(figure => ({ ...figure, picture: pictures?.[`each ${figure.id}`] ?? pictures?.each ?? null, ...(this.uses.includes('parts') ? { parts: pictures?.[`parts ${figure.id}`] ?? pictures?.parts ?? null } : {}) }))
     Object.assign(this.f, { view, figures, figure: figures[0] ?? null, cut })
     this.where = { shot, faces }
+    if (this.uses.includes('parts')) for (const parts of [pictures?.parts, ...figures.map(figure => figure.parts)]) if (parts) this.shares.add(parts)
     // A side of the cut that is not given is as the picture is.
     for (const use of this.uses) {
       if (!ON_F.includes(use)) continue
-      const given = this.f[use] = pictures?.[use] ?? pictures?.picture ?? null
-      if (given && use !== 'people') this.solid.add(given)
+      const given = this.f[use] = pictures?.[use] ?? (use === 'parts' ? null : pictures?.picture) ?? null
+      if (given && use !== 'people' && use !== 'parts') this.solid.add(given)
     }
     this.drew = {}
     turn += 1
@@ -741,7 +744,7 @@ const TELLS = {
 
 let settle = null
 
-async function load(code, plain) {
+async function load(code, plain, parts) {
   const url = blobUrl(new Blob([code], { type: 'text/javascript' }))
   at(0, 0)
   let module
@@ -754,6 +757,11 @@ async function load(code, plain) {
   if (typeof module.draw !== 'function' && (module.draw !== undefined || (typeof module.camera !== 'function' && typeof module.light !== 'function'))) throw new Wrong('a scene must have: export function draw(f) { … }')
   for (const name of ['setup', 'step', 'camera', 'light']) if (module[name] !== undefined && typeof module[name] !== 'function') throw new Wrong(`${name} must be a function`)
   of = new Scene(module, url, code)
+  if (of.uses.includes('parts')) {
+    const named = module.parts === undefined ? undefined : [module.parts].flat()
+    if (named && (named.length === 0 || named.length > 3 || named.some(part => typeof part !== 'string' || !part.trim()))) throw new Wrong('parts must be 1 to 3 names, as ["hair", "topwear+bottomwear"]')
+    if (named && JSON.stringify(named) !== JSON.stringify(parts)) throw new Wrong(`write parts as one plain line: export const parts = ${JSON.stringify(named)}`)
+  }
   if (of.uses.length > 0 && !plain) throw new Wrong(`write uses as one plain line: export const uses = ${JSON.stringify(of.uses)}`)
   return of.declared
 }
@@ -765,7 +773,7 @@ const answer = ({ id, ...ask }) => {
     const tell = (what, pass = []) => post({ id, ...what, said: said.splice(0) }, pass)
     try {
       const began = clock()
-      if (ask.load) return tell({ loaded: await load(ask.load, ask.uses), captions: of.module.captions !== false, camera: of.module.camera !== undefined, light: of.module.light !== undefined, draws: of.module.draw !== undefined })
+      if (ask.load) return tell({ loaded: await load(ask.load, ask.uses, ask.parts), captions: of.module.captions !== false, camera: of.module.camera !== undefined, light: of.module.light !== undefined, draws: of.module.draw !== undefined })
       if (ask.tune) return tell({ tuned: of.tune(ask.tune) ?? true })
       if (ask.told) {
         const told = of.tell(ask.told)

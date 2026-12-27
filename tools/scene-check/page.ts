@@ -197,7 +197,7 @@ const parts: Record<string, () => Promise<void>> = {
   async works() {
     const at = (all: Uint8ClampedArray, x: number, y: number) => [...all.slice((y * 320 + x) * 4, (y * 320 + x) * 4 + 4)]
     const near = (one: number[], other: number[]) => one.every((value, index) => Math.abs(value - other[index]) <= 3)
-    const given = (): Pictures => ({ picture: page('#204060', '#ff0000'), before: page('#00ff00', '#ff0000'), after: page('#0000ff', '#ffff00'), people: page('rgb(255 0 0 / 0.5)', 'rgb(0 0 0 / 0)') })
+    const given = (): Pictures => ({ picture: page('#204060', '#ff0000'), before: page('#00ff00', '#ff0000'), after: page('#0000ff', '#ffff00'), people: page('rgb(255 0 0 / 0.5)', 'rgb(0 0 0 / 0)'), parts: page('rgb(255 0 0 / 0.5)', 'rgb(0 0 0 / 0)') })
     const drawn = async (code: string, pictures = given()) => {
       const room = await opened(code)
       try {
@@ -219,10 +219,14 @@ const parts: Record<string, () => Promise<void>> = {
     // Colour and how much of it there is are apart, as in what a shader gives.
     const alpha = await drawn("export const uses = ['people']\nexport const draw = f => f.shade('void main() { vec4 c = texture(people, uv); colour = vec4(c.r, c.a, 0., 1.); }')")
     await check('half of a colour is that colour, half there', near(at(alpha, 160, 90), [255, 128, 0, 255]) && near(at(alpha, 10, 10), [0, 0, 0, 255]), [at(alpha, 160, 90), at(alpha, 10, 10)])
+    const half = await drawn("export const uses = ['parts']\nexport const draw = f => f.shade('void main() { vec4 p = texture(parts, uv); colour = vec4(p.r, p.a, 0., 1.); }')")
+    await check('of a part it says how much there is of it', near(at(half, 160, 90), [128, 128, 0, 255]) && near(at(half, 10, 10), [0, 0, 0, 255]), [at(half, 160, 90), at(half, 10, 10)])
     const over = await drawn("export const uses = ['people']\nexport const draw = f => f.shade('void main() { colour = texture(people, uv); }')")
     await check('and laid over the picture it is as it was', near(at(over, 160, 90), [144, 32, 48, 255]), at(over, 160, 90))
     for (const [name, code, words] of [
       ['one that says it otherwise than plainly', "const all = ['picture']\nexport { all as uses }\nexport function draw() {}", /one plain line/],
+      ['one that names parts otherwise than plainly', "const all = ['hair']\nexport const uses = ['parts']\nexport { all as parts }\nexport function draw() {}", /write parts as one plain line/],
+      ['one that names more than there are colours', "export const uses = ['parts']\nexport const parts = ['hair', 'face', 'arms', 'clothes']\nexport function draw() {}", /1 to 3 names/],
       ['one that asks for what there is not', "export const uses = ['screen']\nexport function draw() {}", /uses must be/],
       ['one that asks for it too early', "export const uses = ['picture']\nexport const setup = f => f.shade('void main() { colour = texture(picture, uv); }')\nexport function draw() {}", /in draw alone/],
     ] as const) {
@@ -399,6 +403,40 @@ const parts: Record<string, () => Promise<void>> = {
         return [name, at.map(x => read(context)(x))]
       }))
     }
+    // Of him all but his feet is his hair; the second's parts are not known, they hide him all the same.
+    const hair = document.createElement('canvas')
+    Object.assign(hair, { width: 100, height: 100 })
+    const drawnIn = hair.getContext('2d')!
+    const asked: (readonly string[])[] = []
+    const known = { ...run, parts: (parts: readonly string[]) => {
+      asked.push(parts)
+      drawnIn.fillStyle = '#000'
+      drawnIn.fillRect(0, 0, 100, 100)
+      drawnIn.fillStyle = parts.includes('hair') ? '#f00' : '#000'
+      drawnIn.fillRect(0, 0, 100, 85)
+      return hair
+    } } as Shown
+    for (const [name, more, want] of [
+      ['on the hair', { mask: 'hair' }, [none, white, half(white, both), blue]],
+      ['on the hair of the one at the back', { mask: 'hair', only: 'c1' }, [none, white, half(white, both), blue]],
+      ['on the hair of one whose parts are not known', { mask: 'hair', only: 'c2' }, [none, red, both, blue]],
+      ['on what he has not', { mask: 'arms' }, [none, red, both, blue]],
+    ] as [string, Partial<Segment>, number[][]][]) {
+      const context = new OffscreenCanvas(640, 360).getContext('2d', { willReadFrequently: true })!
+      compose(context, film('draw', more), 5, known, backdrops)
+      const seen = at.map(x => read(context)(x).slice(0, 3))
+      const below = [...context.getImageData(160, 340, 1, 1).data].slice(0, 3)
+      await check(`one ${name}`, seen.every((value, index) => near(value, want[index])) && near(below, red), { seen, want, below })
+    }
+    const inParts = "export const uses = ['parts', 'each']\nexport const parts = ['topwear', 'hair']"
+    asked.length = 0
+    const parted = givenTo(film(inParts, {}).segments[1], film(inParts, {}), 5, known, backdrops, clear => new OffscreenCanvas(640, 360).getContext('2d', { alpha: clear })!)
+    const [all, his, hers] = ['parts', 'parts c1', 'parts c2'].map(name => {
+      const context = new OffscreenCanvas(640, 360).getContext('2d', { willReadFrequently: true })!
+      context.drawImage(parted[name as 'parts']!, 0, 0)
+      return at.map(x => read(context)(x))
+    })
+    await check('a scene is given the parts it names, of all and of each', asked.every(parts => parts.join() === 'topwear,hair') && near(all[1], [255, 0, 0, 255]) && near(all[2], [128, 0, 0, 255]) && near(all[3], [0, 0, 0, 128]) && near(his[2], [255, 0, 0, 128]) && near(hers[2], [0, 0, 0, 128]), { asked, all, his, hers })
     const clear = [0, 0, 0, 0]
     const everyone = given()
     await check('each is given alone, as far as those nearer leave them free', Object.keys(everyone).join() === 'picture,behind,people,each c1,each c2' && [clear, [200, 0, 0, 255], [200, 0, 0, 128], clear].every((value, index) => near(everyone['each c1'][index], value)) && [clear, clear, [0, 0, 200, 128], [0, 0, 200, 128]].every((value, index) => near(everyone['each c2'][index], value)), everyone)

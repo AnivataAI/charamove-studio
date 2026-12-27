@@ -19,13 +19,14 @@ import { wrongValue } from '../scenes/params.ts'
 import { groundAt, placeFor } from '../scenes/placed.ts'
 import { isPlace, isWithin } from '../scenes/places.js'
 import { mostOf } from '../scenes/lights.ts'
+import { partsOf } from '../scenes/parts.ts'
 import { drawsNothing, usesOf } from '../scenes/uses.ts'
 import { READY_SCENES, readyScene, sceneGuide, type ReadyScene } from '../scenes/ready.ts'
 import { sheetOf } from '../scenes/sheet.ts'
 import { cardFor } from '../scenes/card.ts'
 import { knownParams, paramsOf, Scenes, troubleOf } from '../scenes/scenes.ts'
 import type { Kept } from './keptScenes.ts'
-import { cutUnder, joins, worksOn } from './sides.ts'
+import { cutUnder, joins, onlyOf, worksOn } from './sides.ts'
 
 /** Where a scene stands, as an AI asks for it. */
 export interface Place { row?: 'backdrop' | 'front', start?: number, duration?: number, into?: number, fadeIn?: number, fadeOut?: number, layer?: number, opacity?: number, blend?: Segment['blend'], mask?: string, only?: string }
@@ -326,6 +327,8 @@ async function tryOut(bench: Bench, film: Film, segment: Segment): Promise<{ tro
     if (segment.only !== undefined && joins(film, segment)) notes.push('It goes over a cut, and that is of the whole picture: only changes nothing.')
     const unread = one.known(segment.id)?.unread ?? []
     if (unread.length > 0) notes.push(`${unread.join(', ')} changes as it goes on, and the scene read it at no moment that was tried but in setup: there it is as at the beginning. Read it in draw or step, or set one value.`)
+    const lacking = uses.includes('parts') ? partsOf(film.scenes![segment.scene!].code).filter(part => !bench.has(part, onlyOf(film, segment))) : []
+    if (lacking.length > 0) notes.push(`No figure it is for has ${lacking.join(', ')}: that colour of parts is nowhere. get_figure tells what there is of each, in roles.`)
     if (idle) notes.push('At every moment that was tried it leaves the picture as it was: does it do anything?')
     if (uses.some(use => use === 'before' || use === 'after') && cutUnder(film, segment) === null) notes.push('Nothing changes under it: before and after are the same picture. Put it over where a shot or a backdrop begins, that about its middle.')
     const cut = uses.some(use => use === 'before' || use === 'after') ? cutUnder(film, segment) : null

@@ -56,10 +56,11 @@ import { tonesFor } from './tones.ts'
 import { know } from './aside.ts'
 import { Backdrops, Reel, soon } from './backdrops.ts'
 import { heldOf, HIGH, hold, keyOf, lightOf, partsOf, smoothed, timesOf, WIDE, type PictureLight } from '../scenes/litBy.ts'
+import { rolesOf } from '../scenes/parts.ts'
 import { Scenes } from '../scenes/scenes.ts'
 import { Video } from './video.ts'
 import { calmed, framingsOf, landsIn, shotsOf } from './camera.ts'
-import { everyone, filmOf, lined, otherOf, placed, seenOf, showsOf, standsMost, wholeFilm } from './cast.ts'
+import { everyone, filmOf, idOf, lined, otherOf, placed, seenOf, showsOf, standsMost, wholeFilm } from './cast.ts'
 import { onStage } from './compose.ts'
 import { draftShots, shotsAmong } from './shots.ts'
 import { inTurns, type Seen } from './turns.ts'
@@ -286,6 +287,11 @@ export class Bench {
   /** `who`, loaded. */
   member(who: Who): Her | null {
     return who === undefined ? this.state.her : this.state.others.get(who) ?? null
+  }
+
+  /** Whether that part (../scenes/parts.ts) is there in someone of the film, or in `who` alone; of those not loaded yet, nothing is known. */
+  has(part: string, who?: string): boolean {
+    return !this.film || everyone(this.film).some(each => (who === undefined || idOf(each) === who) && (!this.member(each) || rolesOf(part, this.member(each)!.run.roles ?? []).length > 0))
   }
 
   /** `steps` as they are for `who`: what does not say whose it is, is theirs. */

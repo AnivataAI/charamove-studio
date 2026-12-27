@@ -26,6 +26,7 @@ import { cutBy, seenStep, timeOf } from './cuts.ts'
 import { filled } from './fills.ts'
 import { beginFrom, LIGHT_PASSES, nextBy, startFor, STEP, stepOf } from './runUp.ts'
 import { blinksIn, chances, momentOf } from './sample.ts'
+import { rolesOf } from '../scenes/parts.ts'
 
 /** Frames are kept this far apart, steps: 30 a second. */
 const EVERY = 2
@@ -58,6 +59,8 @@ export const asked = (light: Readonly<ResolvedFigureLight>): FigureLight => ({
 /** So many steps behind while it plays, drawing each is too slow; and as many as this her player plays at once. */
 const BEHIND = 4
 const AT_ONCE = 15
+/** So many pictures of her parts are kept, each of other ones. */
+const MOST_SHARES = 8
 
 const stepAt = (time: number) => Math.max(0, stepOf(time))
 /** She stands so for this long before she is seen in what she is cut to, by quarters of a second, the most that is played at once. */
@@ -76,6 +79,8 @@ export interface Run extends Shown {
   readonly rises?: Rises
   /** Their picture ends at the waist: from above, or higher up, the cut would be seen. */
   readonly cut: boolean
+  /** The kinds of layers there are of her, where they are known: what `parts` can tell apart. */
+  readonly roles?: readonly string[]
   /** Everyone who is moved through the film with her, she too. */
   cast?: ReadonlyMap<Who, Run>
   /** The time she stands at; null when nowhere. */
@@ -211,6 +216,7 @@ export class FigureRun implements Run {
     if (this.fitted === `${width} ${high}`) return
     this.fitted = `${width} ${high}`
     this.player.resize(width, high, 1)
+    this.moved()
     this.bare = true
   }
   private fitted = ''
@@ -257,8 +263,39 @@ export class FigureRun implements Run {
   }
   private stood: Readonly<Record<string, unknown>> = {}
 
+  get roles(): readonly string[] {
+    return this.known ??= this.player.partRoles()
+  }
+  private known: readonly string[] | null = null
+
+  /** Where each of `asked` is seen of her as she is drawn now. More than one scene may ask for the same: it is drawn once. */
+  parts(asked: readonly string[]): CanvasImageSource | null {
+    const key = asked.join()
+    const had = this.shares.get(key)
+    if (had?.now) return had.page.canvas
+    // Where there are enough of them the oldest is drawn over.
+    const oldest = had || this.shares.size < MOST_SHARES ? undefined : this.shares.entries().next().value!
+    const page = had ?? oldest?.[1] ?? { page: document.createElement('canvas').getContext('2d')!, now: false }
+    const { width, height } = this.canvas
+    const took = this.player.renderParts(asked.map(each => rolesOf(each, this.roles)), () => {
+      Object.assign(page.page.canvas, { width, height })
+      page.page.drawImage(this.canvas, 0, 0)
+    })
+    if (!took) return null
+    if (oldest) this.shares.delete(oldest[0])
+    page.now = true
+    this.shares.set(key, page)
+    return page.page.canvas
+  }
+  private shares = new Map<string, { page: CanvasRenderingContext2D, now: boolean }>()
+  /** She is drawn otherwise from here on. */
+  private moved(): void {
+    for (const each of this.shares.values()) each.now = false
+  }
+
   /** Draws `time` if its frame is kept, as it is or nearly so. She is then still where she stood, for going on from there. */
   show(time: number): 'there' | 'near' | null {
+    this.moved()
     this.relight()
     const step = this.stepIn(time)
     const kept = this.kept.get(step - step % EVERY)
@@ -280,6 +317,7 @@ export class FigureRun implements Run {
    */
   go(time: number, budget: number, live = false): boolean {
     if (!this.film) return false
+    this.moved()
     this.relight()
     let step = this.stepIn(time)
     if (this.hurried && !live) this.at = null

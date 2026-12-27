@@ -2863,7 +2863,7 @@ dependencies = [
 [[package]]
 name = "myriad-figure-edit"
 version = "0.1.0"
-source = "git+https://github.com/Myriad-You/charamove-player?rev=5d792c71eacb53e2af9b8c5e8141840fbc2425b2#5d792c71eacb53e2af9b8c5e8141840fbc2425b2"
+source = "git+https://github.com/Myriad-You/charamove-player?rev=342268ac9171e15dfa493466a58e05073ebbebc0#342268ac9171e15dfa493466a58e05073ebbebc0"
 dependencies = [
  "miniz_oxide 0.8.9",
  "png",
@@ -2875,7 +2875,7 @@ dependencies = [
 [[package]]
 name = "myriad-figure-export"
 version = "0.1.0"
-source = "git+https://github.com/Myriad-You/charamove-player?rev=5d792c71eacb53e2af9b8c5e8141840fbc2425b2#5d792c71eacb53e2af9b8c5e8141840fbc2425b2"
+source = "git+https://github.com/Myriad-You/charamove-player?rev=342268ac9171e15dfa493466a58e05073ebbebc0#342268ac9171e15dfa493466a58e05073ebbebc0"
 dependencies = [
  "serde",
  "serde_json",

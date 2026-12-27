@@ -4,9 +4,9 @@
 /**
  * `picture`: all that is under it. `before` and `after`: the film as it is seen on either side of the cut under it.
  * `behind`: what stands behind everyone alone; `people`: everyone alone, on nothing; `each`: that of each by themself,
- * on what is told of them.
+ * on what is told of them; `parts`: which part of them is seen where, by colours (parts.ts).
  */
-export const USES = ['picture', 'before', 'after', 'behind', 'people', 'each'] as const
+export const USES = ['picture', 'before', 'after', 'behind', 'people', 'each', 'parts'] as const
 export type Use = (typeof USES)[number]
 
 const LINE = /^[ \t]*export\s+const\s+uses\s*=\s*(\[[^\]]*\]|'[^']*'|"[^"]*")/m

@@ -38,6 +38,7 @@ import { AgentLibrary, madeTold, MARKS } from './agentLibrary.ts'
 import { Looker } from './agentLook.ts'
 import type { Place, Writing } from './agentScenes.ts'
 import { AgentScenes, told as stoppedAs, type Seen } from './agentScenes.ts'
+import { askable, isPart } from '../scenes/parts.ts'
 import { SceneStopped } from '../scenes/scenes.ts'
 import type { ReadyScene } from '../scenes/ready.ts'
 import { done, Refused, touchedBetween } from './commands.ts'
@@ -429,10 +430,13 @@ export class Agent {
 
   private notesOn(film: Film, changed: readonly Segment[]): { notes?: string[] } {
     // Of one that is not loaded yet nothing is known.
-    return notesOn(film, changed, (who) => {
+    const { notes = [] } = notesOn(film, changed, (who) => {
       const run = this.bench.member(who)?.run
       return run ? run.rises ?? AS_ANYONE : null
     })
+    const bare = changed.filter(({ mask, only }) => isPart(mask) && !this.bench.has(mask, only === 'all' ? undefined : only))
+    const all = [...notes, ...(bare.length > 0 ? [`Nothing is seen of ${bare.map(({ id, mask }) => `${id} (mask ${mask})`).join(', ')}: no figure it is on has that part. get_figure tells what there is of each, in roles.`] : [])]
+    return all.length > 0 ? { notes: all } : {}
   }
 
   /** Everyone in the film, where they stand and when they are seen. */
@@ -562,6 +566,7 @@ export class Agent {
         gestures: { L: hands.L, R: hands.R, ...(hands.L.length + hands.R.length === 0 ? { how: 'No gesture was drawn for her. Do without; the user can draw some on the website.' } : {}) },
         ...(flat.L.length + flat.R.length > 0 ? { drawn_flat: { ...flat, how: 'These arms have no bones: they are seen as they were drawn, and what is worn on the hand is not.' } } : {}),
         ...madeTold(playback),
+        roles: { of: askable((playback as unknown as Playback).layers.map(({ role }) => role as string)), how: 'What she is drawn of beside her face, for parts of a scene.' },
         kinds: Object.fromEntries((Object.keys(KINDS) as Part[]).filter(part => part !== 'gesture').map(part => [part, KINDS[part]])),
         rises_to: risesOf(playback as Playback),
         usual: { ...usuals(), caption: { fadeIn: CAPTION_FADE, fadeOut: CAPTION_FADE } },

@@ -38,6 +38,16 @@ const person = (page: Page, width: number, height: number) => {
   page.fill()
 }
 
+/** The same one by parts: the first is the hair, the second the face, the third what is worn. */
+const inParts = (page: Page, width: number, height: number) => {
+  for (const [colour, y, across, down] of [['#00f', 1.02, 0.33, 0.42], ['#f00', 0.4, 0.15, 0.19], ['#0f0', 0.45, 0.11, 0.13]] as const) {
+    page.fillStyle = colour
+    page.beginPath()
+    page.ellipse(width / 2, height * y, height * across, height * down, 0, 0, 7)
+    page.fill()
+  }
+}
+
 /** One for all of them: WebKit has only so many canvases. */
 let sheet: Page | null = null
 
@@ -60,5 +70,6 @@ export function cardFor(uses: readonly Use[], width: number, height: number, sof
     ...(uses.includes('behind') ? { behind: drawn(here) } : {}),
     ...(uses.includes('people') ? { people: drawn(person) } : {}),
     ...(uses.includes('each') ? { each: drawn(person) } : {}),
+    ...(uses.includes('parts') ? { parts: drawn(inParts) } : {}),
   }
 }
