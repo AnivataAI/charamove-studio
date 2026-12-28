@@ -4,6 +4,7 @@
 
 import type { Film, Other, Segment } from './document.ts'
 import { endOf, FIRST, SHORTEST } from './document.ts'
+import { isMoved, opacityAt, standAt } from './changing.ts'
 import { shareOf } from './entrances.ts'
 
 /** Who is worked on or framed: the id of one of the others, nothing for the first. */
@@ -119,18 +120,20 @@ const plains = new WeakMap<Film, Film>()
 const stood = new WeakMap<Film, Map<string, Film>>()
 /**
  * `film`, as it is of one, with them where they stand at `time`: each time they are seen may have a place of its own.
- * Not seen then, they are where they next will be, or were last. The same one each time, for the same place.
+ * Not seen then, they are where they next will be, or were last. The same one each time, for the same place, but where
+ * they go somewhere: what is worked out of a film is kept with `plainOf` it.
  */
 export function standing(film: Film, time: number): Film {
-  film = plains.get(film) ?? film
+  film = plainOf(film)
   const who = whose.get(film)
   const visit = visitBy(film, who, time)
-  if (!visit?.stand) return film
+  if (!visit || !(visit.stand || isMoved(visit))) return film
+  const stand = standAt(visit, film.stand, time)
   let known = stood.get(film)
   if (!known) stood.set(film, known = new Map())
   let there = known.get(visit.id)
-  if (!there) {
-    known.set(visit.id, there = { ...film, stand: visit.stand })
+  if (!there || !sameStand(there.stand, stand)) {
+    known.set(visit.id, there = { ...film, stand })
     wholes.set(there, wholeFilm(film))
     whose.set(there, who)
     plains.set(there, film)
@@ -138,13 +141,20 @@ export function standing(film: Film, time: number): Film {
   return there
 }
 
+/** The film that `film` is, them standing somewhere, of. */
+export const plainOf = (film: Film): Film => plains.get(film) ?? film
+const sameStand = (one: Film['stand'], other: Film['stand']) => one === other || (['x', 'y', 'size', 'angle', 'flip'] as const).every(name => one[name] === other[name])
+
 /** Everywhere the one `film` is of stands in it. */
 export const placesOf = (film: Film): Film['stand'][] => [film.stand, ...visitsOf(film, whose.get(film)).flatMap(({ stand }) => stand ?? [])]
 
 /** Where they stand for the most of it. */
 export function standsMost(film: Film): Film['stand'] {
   const long = new Map<string, { stand: Film['stand'], for: number }>()
-  for (const { stand = film.stand, duration } of visitsOf(film, whose.get(film))) {
+  for (const visit of visitsOf(film, whose.get(film))) {
+    const { duration } = visit
+    // On the way, where they are in the middle of it.
+    const stand = standAt(visit, film.stand, visit.start + duration / 2)
     const key = `${stand.x} ${stand.y} ${stand.size}`
     long.set(key, { stand: long.get(key)?.stand ?? stand, for: (long.get(key)?.for ?? 0) + duration })
   }
@@ -161,7 +171,7 @@ export function seenOf(film: Film, who: Who, time: number): number {
   let most = 0
   for (const each of all) {
     if (at < each.start - 0.0005 || at >= endOf(each) - 0.0005) continue
-    most = Math.max(most, shareOf(each, at))
+    most = Math.max(most, shareOf(each, at) * opacityAt(each, at))
   }
   return Math.max(0, most)
 }

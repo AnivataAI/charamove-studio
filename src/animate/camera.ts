@@ -9,10 +9,12 @@ import type { Asked } from './commands.ts'
 import type { Film, Move, Segment } from './document.ts'
 import { nearestBy, STILL, steeredBox } from '../scenes/steer.ts'
 import { AS_ANYONE, type Rises } from '../looking.ts'
-import { everyone, filmOf, isOnAt, seenOf, standing, wholeFilm } from './cast.ts'
+import { everyone, filmOf, isOnAt, ofWhom, plainOf, seenOf, standing, visitBy, wholeFilm } from './cast.ts'
+import { isMoved, largestAt } from './changing.ts'
 import { endOf, FRAMINGS } from './document.ts'
 import { between as passing, halvesOfLens, heldAt, isAround, type Lens, lensOf, nearestOf, PLAIN, seenBy, type View } from './lens.ts'
 import { momentOf } from './sample.ts'
+import { boundsOf, fillsOf, turnedTo, wayTurned } from './turned.ts'
 
 export type Framing = (typeof FRAMINGS)[number]
 export interface Box { x: number, y: number, width: number, height: number }
@@ -61,18 +63,22 @@ export function placeOf(film: Pick<Film, 'frame' | 'stand'>, her: { width: numbe
   return { x: film.stand.x * film.frame.width - width / 2, y: film.stand.y * film.frame.height - height, width, height }
 }
 
-/** Her face in the picture, in the frame's pixels, as she stands straight. */
+/** Her face in the picture, in the frame's pixels, before she leans or turns it. */
 export function faceIn(film: Pick<Film, 'frame' | 'stand'>, { size, face }: Drawn): Box | null {
   if (!face) return null
   const place = placeOf(film, size)
   const scale = place.height / size.height
-  return { x: place.x + face.x * scale, y: place.y + face.y * scale, width: face.width * scale, height: face.height * scale }
+  const box = { x: place.x + face.x * scale, y: place.y + face.y * scale, width: face.width * scale, height: face.height * scale }
+  // It is as large turned as straight.
+  const at = turnedTo(film, middle(box))
+  return { ...box, x: at.x - box.width / 2, y: at.y - box.height / 2 }
 }
 
 /** How she leans is worked out so often (s), and once; between it goes straight. No shot goes after how she comes on screen, or off it. */
 const EACH = 0.05
 const leant = new WeakMap<Film, Map<number, readonly number[]>>()
 function leanAt(film: Film, time: number): readonly number[] {
+  film = plainOf(film)
   let known = leant.get(film)
   if (!known) leant.set(film, known = new Map())
   const at = Math.max(0, time) / EACH
@@ -100,7 +106,7 @@ export function carriedAt(film: Film, time: number, { size, leans = {}, rises = 
     by.x += Math.abs(value) * way.x * scale
     by.y += Math.abs(value) * way.y * scale
   }
-  return by
+  return wayTurned(film, by)
 }
 
 /** So long (s) before and after a moment is what a shot goes by when it goes after her, a sixth of it at a time. */
@@ -109,14 +115,28 @@ const SLOW = [-3, -2, -1, 0, 1, 2, 3].map(at => [at / 3 * AFTER, 4 - Math.abs(at
 
 /** How far a shot has gone after her at `time`: slowly, and at its beginning it is there. */
 function goneAfter(film: Film, shot: Segment, time: number, her: Drawn): Point {
-  if (!her.face || !her.leans) return { x: 0, y: 0 }
+  const goes = her.face && goesIn(film, shot)
+  if (!her.face || !(her.leans || goes)) return { x: 0, y: 0 }
   const by = { x: 0, y: 0 }
   for (const [at, much] of SLOW) {
-    const { x, y } = carriedAt(film, bounded(time + at, shot.start, endOf(shot)), her)
-    by.x += x * much / 16
-    by.y += y * much / 16
+    const then = bounded(time + at, shot.start, endOf(shot))
+    const { x, y } = her.leans ? carriedAt(film, then, her) : { x: 0, y: 0 }
+    const gone = goes ? wentBy(film, goes, then, her) : { x: 0, y: 0 }
+    by.x += (x + gone.x) * much / 16
+    by.y += (y + gone.y) * much / 16
   }
   return by
+}
+
+/** The time they are seen as `shot` begins, where they go somewhere in it. */
+function goesIn(film: Film, { start }: Segment): Segment | null {
+  const visit = film.action ? undefined : visitBy(film, ofWhom(film), start)
+  return visit && isMoved(visit) ? visit : null
+}
+/** How far their face has gone by `time` from where `film` has it; put elsewhere for another time they are seen, they are not gone after. */
+function wentBy(film: Film, visit: Segment, time: number, her: Drawn): Point {
+  const [from, to] = [faceIn(film, her)!, faceIn(standing(film, Math.min(time, endOf(visit) - 0.001)), her)!]
+  return { x: middle(to).x - middle(from).x, y: middle(to).y - middle(from).y }
 }
 
 const wholeOf = ({ frame }: Pick<Film, 'frame'>): Box => ({ x: 0, y: 0, width: frame.width, height: frame.height })
@@ -334,9 +354,16 @@ export function halvesOf(film: Stage & Partial<Pick<Film, 'segments'>>, her: Dra
   const [then] = whom(film, her, { ...shot, start: shot.start + share * shot.duration })
   ;[film, her] = whom(film, her, shot)
   const { move, amount } = shot
+  /** What the shot has gone after them by then: the second begins from there. */
+  const goes = goesIn(film as Film, shot)
+  const after = (box: Box): Box => {
+    if (!goes) return box
+    const [zoom, by, at] = [film.frame.width / box.width, wentBy(film as Film, goes, shot.start + share * shot.duration, her), middle(box)]
+    return boxAt(film, zoom, { x: at.x + by.x * (1 - 1 / zoom), y: at.y + by.y * (1 - 1 / zoom) })
+  }
   // Whom it is of may stand elsewhere as the second begins: that one is aimed by where they are then.
   const elsewhere = then.stand !== film.stand
-  const aimed = (box: Box) => aimAt(elsewhere ? then : film, her, shot.kind, box)
+  const aimed = (box: Box) => aimAt(elsewhere ? then : film, her, shot.kind, after(box))
   const gone = soft(share, shot.ease)
   const fine = (value: number) => Math.round(value * 1e5) / 1e5
   const lens = halvesOfLens(shot, gone, fine)
@@ -400,9 +427,9 @@ export function cutsOthers(film: Film, her: Drawn, shot: Segment): boolean {
     return everyone(film).some(who => {
       const one = her.cast?.get(who)
       if (who === of || !one || seenOf(film, who, time) === 0) return false
-      const place = placeOf(standing(filmOf(film, who), time), one.size)
-      const { x, y, width } = one.fills ?? { x: 0, y: 0, width: 1 }
-      const [left, right, top] = [Math.max(0, place.x + x * place.width), Math.min(film.frame.width, place.x + (x + width) * place.width), Math.max(0, place.y + y * place.height)]
+      const theirs = standing(filmOf(film, who), time)
+      const fills = fillsOf(theirs, one, placeOf(theirs, one.size))
+      const [left, right, top] = [Math.max(0, fills.x), Math.min(film.frame.width, fills.x + fills.width), Math.max(0, fills.y)]
       const across = Math.min(right, box.x + box.width) - Math.max(left, box.x)
       if (across < HARDLY * box.width || top > box.y + box.height) return false
       return across < ENTIRE * (right - left) || top < box.y - HARDLY * box.height
@@ -451,9 +478,12 @@ export function nearestIn(film: Film, time: number, her: Drawn): number {
   if (!shot) return nearestBy(film, Math.min(time, film.seconds - 0.001), time + 0.001)
   // Going after her moves it, and makes it no nearer.
   const seen = [moved(film, her, shot, 0), moved(film, her, shot, 1), ...(comingOf(shot) > 0 ? [beforeIt(film, her, shot, moved)] : [])]
-  const place = placeOf(standing(film, time), her.size)
+  const there = standing(film, time)
+  const place = boundsOf(there, placeOf(there, her.size))
+  const goes = goesIn(film, shot)
   const [aside, over] = [place.width * BEYOND, place.height * BEYOND]
-  const hers = seen.filter(box => box.x < place.x + place.width + aside && box.x + box.width > place.x - aside && box.y < place.y + place.height + over && box.y + box.height > place.y - over)
+  // Going somewhere in it, they may come into any of them.
+  const hers = seen.filter(box => goes || (box.x < place.x + place.width + aside && box.x + box.width > place.x - aside && box.y < place.y + place.height + over && box.y + box.height > place.y - over))
   // Held by hand or leaning it is a little nearer yet; and while it comes over, as much as the one before was.
   const last = comingOf(shot) > 0 ? lastBefore(film, shot) : undefined
   const near = film.frame.width / Math.min(film.frame.width, ...hers.map(({ width }) => width))
@@ -462,12 +492,17 @@ export function nearestIn(film: Film, time: number, her: Drawn): number {
 }
 
 /** How high (px) she is drawn at `time` for a frame `height` pixels high. */
-export const highAt = (film: Film, time: number, her: Drawn, height: number) => standing(film, time).stand.size * height * nearestIn(film, time, her)
+export const highAt = (film: Film, time: number, her: Drawn, height: number) => sizeIn(film, time, shotAt(film, time)) * height * nearestIn(film, time, her)
+/** How large they are at `time`; growing or shrinking, the most of it in `shot`: they are drawn once for all of it. */
+function sizeIn(film: Film, time: number, shot: Segment | null): number {
+  const visit = film.action ? undefined : visitBy(film, ofWhom(film), time)
+  return visit && isMoved(visit) ? largestAt(visit, plainOf(film).stand, shot?.start ?? 0, shot ? endOf(shot) : film.seconds) : standing(film, time).stand.size
+}
 
 /** How many times larger than she was drawn she is seen in `shot`, exported: well over 1 she is soft. */
 export function enlarged(film: Film, shot: Segment, her: Drawn): number {
   ;[film, her] = whom(film, her, shot)
-  return film.stand.size * film.frame.height / her.size.height * film.frame.width / Math.min(moved(film, her, shot, 0).width, moved(film, her, shot, 1).width)
+  return sizeIn(film, shot.start, shot) * film.frame.height / her.size.height * film.frame.width / Math.min(moved(film, her, shot, 0).width, moved(film, her, shot, 1).width)
 }
 /** From here on it is seen. */
 export const SOFT = 1.6

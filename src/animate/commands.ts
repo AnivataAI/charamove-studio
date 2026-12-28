@@ -12,7 +12,7 @@ import { parted } from './captions.ts'
 import { notOfPlace, tidyChanges } from './changing.ts'
 import { cutsIn, cutsOut } from './cuts.ts'
 import { passing } from './entrances.ts'
-import { ASIDE_SINCE, CAST_SINCE, endOf, figureSince, FRAME_RATES, idsOf, intoAfter, isByFigures, isLaid, LETTERING_SINCE, LINES_SINCE, LONGEST, MOST_CAST, MOST_SCENES, MOST_SEGMENTS, MOUTH_SIZE_SINCE, MOUTH_SIZES, mayCut, mediaOf, mostOf, newId, partsWithin, PLAN_SINCE, sceneSince, SHORTEST, firstCaptions, usualCaptions, usualLettering, versionFor, wrongAction, wrongCaptions, wrongLettering, wrongParts, wrongScene, wrongWith, wrongStand } from './document.ts'
+import { ASIDE_SINCE, CAST_SINCE, endOf, figureSince, FRAME_RATES, idsOf, intoAfter, isByFigures, isLaid, LETTERING_SINCE, LINES_SINCE, LONGEST, MOST_CAST, MOST_SCENES, MOST_SEGMENTS, MOUTH_SIZE_SINCE, MOUTH_SIZES, mayCut, mediaOf, mostOf, newId, partsWithin, PLAN_SINCE, sceneSince, SHORTEST, standSince, firstCaptions, usualCaptions, usualLettering, versionFor, wrongAction, wrongCaptions, wrongLettering, wrongParts, wrongScene, wrongWith, wrongStand } from './document.ts'
 import { mendable, mended } from './pulse.ts'
 import { wrongRecording } from './recording.ts'
 
@@ -85,12 +85,19 @@ function tidied(segment: Segment): Segment {
   }
   // Coming or going some way takes a while: as long as is usual, where it is not said.
   if (next.row === 'show') {
+    if (next.stand) next.stand = tidyStand(next.stand)
+    if (next.opacity === 1) delete next.opacity
     if (next.enter && next.fadeIn === undefined) Object.assign(next, passing(next.enter, false))
     if (next.leave && next.fadeOut === undefined) Object.assign(next, passing(next.leave, true))
     if (next.fadeIn === 0) delete next.enter
     if (next.fadeOut === 0) delete next.leave
   }
   return next
+}
+
+/** Where one stands, without what is as usual of it. */
+function tidyStand({ angle, flip, ...stand }: Film['stand']): Film['stand'] {
+  return { ...stand, ...(angle ? { angle } : {}), ...(flip ? { flip } : {}) }
 }
 
 /** `values` with `set` of them otherwise: null takes one back to how the scene itself says it. */
@@ -208,6 +215,10 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       if (set.frame && !(set.frame.width % 2 === 0 && set.frame.height % 2 === 0 && set.frame.width >= 16 && set.frame.height >= 16 && set.frame.width <= 3840 && set.frame.height <= 3840 && FRAME_RATES.includes(set.frame.fps) && /^#[0-9a-f]{6}$/i.test(set.frame.background))) throw new Refused(at, `frame must be even sizes of 16 to 3840, ${FRAME_RATES.join(', ')} fps, and a #rrggbb background`)
       const bad = (set.stand && wrongStand(set.stand)) || (set.draft && wrongDraft(set.draft))
       if (bad) throw new Refused(at, bad)
+      if (set.stand) {
+        set.stand = tidyStand(set.stand)
+        next = { ...next, version: Math.max(next.version, standSince(set.stand)) }
+      }
       if (set.figure === null && next.others?.length) throw new Refused(at, 'the film has other figures: take the first one out with leave')
       if (set.name !== undefined && (typeof set.name !== 'string' || set.name.length > 200)) throw new Refused(at, 'name must be up to 200 letters')
       if ('action' in set && !(set.action && next.action)) throw new Refused(at, next.action ? 'an action stays one' : 'a film is an action from its beginning or never')
@@ -243,7 +254,7 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       if (everyone(next).some(who => idOf(who) === id)) throw new Refused(at, `there is a figure ${id} already`)
       const bad = wrongStand(step.stand)
       if (bad) throw new Refused(at, bad)
-      next = { ...next, version: Math.max(next.version, CAST_SINCE), others: [...next.others ?? [], { id, figure: step.figure, stand: step.stand, seed: step.seed ?? next.seed + 1009 * Number(id.slice(1)) }], ...(next.order ? { order: [...next.order, id] } : {}) }
+      next = { ...next, version: Math.max(next.version, CAST_SINCE, standSince(step.stand)), others: [...next.others ?? [], { id, figure: step.figure, stand: tidyStand(step.stand), seed: step.seed ?? next.seed + 1009 * Number(id.slice(1)) }], ...(next.order ? { order: [...next.order, id] } : {}) }
     } else if (step.do === 'leave') {
       const who = whoOf(step.who)
       const { others = [] } = next
@@ -276,6 +287,10 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       if (who === undefined && Object.keys(set).length > 0) throw new Refused(at, 'what is of the first figure is set of the film')
       if (set.figure === null) throw new Refused(at, 'one is taken out with leave')
       const { words, figure, ...rest } = set
+      if (rest.stand) {
+        rest.stand = tidyStand(rest.stand)
+        next = { ...next, version: Math.max(next.version, standSince(rest.stand)) }
+      }
       if (Object.keys(set).length > 0) next = { ...next, others: next.others!.map(other => (other.id === who ? { ...other, ...rest, ...(figure ? { figure } : {}), ...(words === undefined ? {} : { words: words ?? undefined }) } : other)) }
       if (by !== undefined && next.others) next = { ...next, order: moved(next, who, by) }
     } else if (step.do === 'media') {

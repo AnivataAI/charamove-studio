@@ -1,5 +1,5 @@
 // A film: a figure, what is heard and what stands behind her, and what she does when, as data.
-// What she does is segments on fixed rows, their times in seconds; there are no key frames. It is
+// What she does is segments on fixed rows, their times in seconds; what changes within one is set at moments of it. It is
 // kept as one file (animation.json, src-tauri/src/animations.rs): a newer format is refused there,
 // and what this one does not know of its own format is carried through as it was read.
 
@@ -13,7 +13,7 @@ import { isPlace } from '../scenes/places.js'
 import { LIGHTS } from '../looking.ts'
 import { wrongValues } from '../scenes/params.ts'
 import { hasPlaces, sums, usesOf } from '../scenes/uses.ts'
-import { changesAfter, wrongChanges, wrongPlace } from './changing.ts'
+import { CHANGING, changesAfter, FIGURE_SIZES, wrongChanges, wrongPlace } from './changing.ts'
 import { MOUTH_SHAPES } from './mouthShapes.ts'
 import { beatsIn } from './pulse.ts'
 import { wrongRecording } from './recording.ts'
@@ -74,8 +74,10 @@ export const MOUTH_SIZE_SINCE = 23
 /** How much less and how much more it may. */
 export const MOUTH_SIZES = [0.5, 1.5] as const
 export const sceneSince = ({ code }: Scene): number => (usesOf(code).includes('parts') ? PARTS_SINCE : hasPlaces(code) ? PLACES_SINCE : sums(code) ? KEYS_SINCE : usesOf(code).includes('each') ? ONLY_SINCE : usesOf(code).length > 0 ? EFFECTS_SINCE : CODE_SINCE)
+/** The version that knows one to stand so. */
+export const standSince = ({ x, y, size, angle, flip }: Film['stand']): number => (angle || flip || !within(x, -1, 2) || !within(y, 0, 3) || size < 0.1 ? PLACED_SINCE : OLDEST)
 /** The version that knows what is on `row`. */
-export const versionFor = ({ row, kind, amount, curve, who, stand, enter, leave, layer, opacity, blend, mask, only, values, move, cut, lights, alone, place, keys, ...more }: { row: Row, place?: Placed, keys?: Changes, alone?: boolean, only?: string, values?: SceneValues, cut?: string, lights?: number, move?: Move, roll?: number, turn?: number, depth?: number, hand?: number, beat?: number, kind?: string, amount?: number, curve?: Curve, who?: string, stand?: Film['stand'], enter?: Way, leave?: Way, layer?: number, opacity?: number, blend?: Blend, mask?: string }): number => (place || keys || (row === 'front' && (kind === 'picture' || kind === 'video')) ? PLACED_SINCE : alone ? ALONE_SINCE : row === 'her' && kind === 'beam' ? BEAM_SINCE : isPart(mask) ? PARTS_SINCE : Object.values(values ?? {}).some(value => isPlace(isKeyed(value) ? value[0]?.value : value)) ? PLACES_SINCE : Object.values(values ?? {}).some(isKeyed) ? KEYS_SINCE : only ? ONLY_SINCE : isLens({ move, ...more }) || cut || lights || (row === 'her' && kind === 'open') ? LENS_SINCE : layer !== undefined || opacity !== undefined || blend || mask ? LAID_SINCE : kind === 'code' || row === 'front' ? CODE_SINCE : rises(kind) && amount! > 1 ? RISE_SINCE : enter || leave ? WAYS_SINCE : stand ? VISITS_SINCE : row === 'show' || who !== undefined ? CAST_SINCE : kind === 'recorded' ? RECORDED_SINCE : row === 'her' && kind === 'laugh' ? LAUGH_SINCE : curve ? CURVE_SINCE : kind === 'video' ? 4 : KNOWN_SINCE[row] ?? OLDEST)
+export const versionFor = ({ row, kind, amount, curve, who, stand, enter, leave, layer, opacity, blend, mask, only, values, move, cut, lights, alone, place, keys, ...more }: { row: Row, place?: Placed, keys?: Changes, alone?: boolean, only?: string, values?: SceneValues, cut?: string, lights?: number, move?: Move, roll?: number, turn?: number, depth?: number, hand?: number, beat?: number, kind?: string, amount?: number, curve?: Curve, who?: string, stand?: Film['stand'], enter?: Way, leave?: Way, layer?: number, opacity?: number, blend?: Blend, mask?: string }): number => (place || keys || (stand && standSince(stand) > OLDEST) || (row === 'show' && opacity !== undefined) || (row === 'front' && (kind === 'picture' || kind === 'video')) ? PLACED_SINCE : alone ? ALONE_SINCE : row === 'her' && kind === 'beam' ? BEAM_SINCE : isPart(mask) ? PARTS_SINCE : Object.values(values ?? {}).some(value => isPlace(isKeyed(value) ? value[0]?.value : value)) ? PLACES_SINCE : Object.values(values ?? {}).some(isKeyed) ? KEYS_SINCE : only ? ONLY_SINCE : isLens({ move, ...more }) || cut || lights || (row === 'her' && kind === 'open') ? LENS_SINCE : layer !== undefined || opacity !== undefined || blend || mask ? LAID_SINCE : kind === 'code' || row === 'front' ? CODE_SINCE : rises(kind) && amount! > 1 ? RISE_SINCE : enter || leave ? WAYS_SINCE : stand ? VISITS_SINCE : row === 'show' || who !== undefined ? CAST_SINCE : kind === 'recorded' ? RECORDED_SINCE : row === 'her' && kind === 'laugh' ? LAUGH_SINCE : curve ? CURVE_SINCE : kind === 'video' ? 4 : KNOWN_SINCE[row] ?? OLDEST)
 
 /** The rows of the timeline, top to bottom; `show` is when a figure is seen, `front` what is before them all, under the words. */
 export const ROWS = ['camera', 'show', 'her', 'mouth', 'caption', 'front', 'backdrop', 'sound'] as const
@@ -383,7 +385,8 @@ export interface Film {
   /** The figure, as she was then: `package` is that version of her. A character's of others' (../characters.ts) is its file's SHA-256. */
   figure: { key: string, package: string, name: string, kind?: 'livliv' | 'catchlight' } | null
   /** Where she stands: her canvas's middle across and bottom down the frame, 0 to 1, and its height by the frame's. */
-  stand: { x: number, y: number, size: number }
+  /** Their middle and foot in shares of the frame, their height in heights of it; turned clockwise by `angle` degrees about their middle, and as in a mirror. */
+  stand: { x: number, y: number, size: number, angle?: number, flip?: boolean }
   /** Who is there besides, and who stands before whom, by their ids, the farthest back first (cast.ts). */
   others?: readonly Other[]
   order?: readonly string[]
@@ -634,7 +637,7 @@ export function wrongWith(segment: Segment, film: Pick<Film, 'media' | 'recordin
   if (segment.stand !== undefined && (segment.row !== 'show' || !isObject(segment.stand))) return 'stand is for the row show only: x, y and size'
   if (segment.stand !== undefined && wrongStand(segment.stand)) return wrongStand(segment.stand)
   for (const name of ['enter', 'leave'] as const) if (segment[name] !== undefined && !(segment.row === 'show' && WAYS.includes(segment[name]))) return `${name} is for the row show only: ${WAYS.join(', ')}`
-  for (const name of ['layer', 'opacity', 'blend', 'mask'] as const) if (segment[name] !== undefined && !isLaid(segment.row)) return `${name} is for the rows ${LAID.join(' and ')} only`
+  for (const name of ['layer', 'opacity', 'blend', 'mask'] as const) if (segment[name] !== undefined && !isLaid(segment.row) && !(name === 'opacity' && segment.row === 'show')) return `${name} is for the rows ${LAID.join(' and ')}${name === 'opacity' ? ' and show' : ''} only`
   if (segment.layer !== undefined && !(Number.isInteger(segment.layer) && within(segment.layer, 0, MOST_LAYERS))) return `layer must be a whole number, 0 to ${MOST_LAYERS}`
   if (segment.lights !== undefined && !(isByPicture(segment) && within(segment.lights, 0, 1))) return 'lights is for a picture or a video on the row backdrop: 0 to 1'
   if (segment.place !== undefined) {
@@ -699,14 +702,19 @@ function figureIn(value: unknown, action: boolean): Film['figure'] {
   return value as Film['figure']
 }
 
-export const wrongStand = (stand: Film['stand']) => (within(stand.x, -1, 2) && within(stand.y, 0, 3) && within(stand.size, 0.1, 5) ? null : 'stand must be x −1 to 2, y 0 to 3, size 0.1 to 5')
+const isAt = (value: unknown) => within(value, CHANGING.x.least, CHANGING.x.most)
+const isAngle = (value: unknown) => within(value, CHANGING.angle.least, CHANGING.angle.most)
+export const wrongStand = ({ x, y, size, angle = 0, flip = false }: Film['stand']) => (isAt(x) && isAt(y) && within(size, ...FIGURE_SIZES) && isAngle(angle) && typeof flip === 'boolean' ? null
+  : `stand must be x and y ${CHANGING.x.least} to ${CHANGING.x.most}, size ${FIGURE_SIZES.join(' to ')}, angle ${CHANGING.angle.least} to ${CHANGING.angle.most} degrees, flip true or false`)
 
 function standIn(value: unknown, plain: Film['stand']): Film['stand'] {
   const stand = isObject(value) ? value : {}
   return {
-    x: within(stand.x, -1, 2) ? stand.x as number : plain.x,
-    y: within(stand.y, 0, 3) ? stand.y as number : plain.y,
-    size: within(stand.size, 0.1, 5) ? stand.size as number : plain.size,
+    x: isAt(stand.x) ? stand.x as number : plain.x,
+    y: isAt(stand.y) ? stand.y as number : plain.y,
+    size: within(stand.size, ...FIGURE_SIZES) ? stand.size as number : plain.size,
+    ...(stand.angle && isAngle(stand.angle) ? { angle: stand.angle as number } : {}),
+    ...(stand.flip === true ? { flip: true } : {}),
   }
 }
 const wordsIn = (value: unknown): Words | undefined => (isObject(value) && typeof value.text === 'string' && ['ja', 'zh', 'en'].includes(String(value.language)) ? value as unknown as Words : undefined)

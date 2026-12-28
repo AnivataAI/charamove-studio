@@ -1,4 +1,4 @@
-// What of a segment is another as it goes on: where a picture lies, how much of it there is, how loud a sound is. Each is
+// What of a segment is another as it goes on: where a picture lies or a figure stands, how much of it there is, how loud a sound is. Each is
 // one number all along, or is set at some moments and passes from each to the next, as what is set of a scene does
 // (../scenes/keys.js). A moment is counted from where the segment begins: moved, it takes them with it.
 
@@ -24,6 +24,12 @@ export type Changes = Partial<Record<Changing, readonly Moment[]>>
 
 const OF_PLACE = ['x', 'y', 'size', 'angle'] as const
 const isOfPlace = (name: Changing): name is (typeof OF_PLACE)[number] => OF_PLACE.includes(name as never)
+/** What says where `segment` is: a figure stands, by their middle and foot; a picture lies, by its middle. */
+const whereOf = ({ row }: Pick<Segment, 'row'>) => (row === 'show' ? 'stand' : 'place')
+/** So large, in heights of the frame, a figure may be. */
+export const FIGURE_SIZES = [0.05, 5] as const
+/** Between which `name` of it lies. */
+const rangeOf = ({ row }: Pick<Segment, 'row'>, name: Changing): readonly [number, number] => (row === 'show' && name === 'size' ? FIGURE_SIZES : [CHANGING[name].least, CHANGING[name].most])
 /** The most moments one is set at. */
 const MOST_MOMENTS = 500
 const APART = 0.001
@@ -32,6 +38,7 @@ const tidy = (value: number) => Math.round(value * 1000) / 1000
 /** What of `segment` may change. */
 export function changesOf({ row, place }: Pick<Segment, 'row' | 'place'>): readonly Changing[] {
   if (row === 'sound') return ['gain']
+  if (row === 'show') return [...OF_PLACE, 'opacity']
   if (row !== 'backdrop' && row !== 'front') return []
   return place ? [...OF_PLACE, 'opacity'] : ['opacity']
 }
@@ -53,14 +60,15 @@ export function wrongChanges(segment: Segment): string | null {
   if (typeof keys !== 'object' || keys === null || Array.isArray(keys)) return 'keys must be an object: lists of moments, by what they are of'
   const may = changesOf(segment)
   for (const [name, moments] of Object.entries(keys) as [Changing, readonly unknown[]][]) {
-    if (!may.includes(name)) return `keys, ${String(name).slice(0, 40)}: ${may.length > 0 ? `what changes here is ${may.join(', ')}${segment.place || segment.row === 'sound' ? '' : '; with place also x, y, size and angle'}` : 'nothing changes so on this row'}`
+    if (!may.includes(name)) return `keys, ${String(name).slice(0, 40)}: ${may.length > 0 ? `what changes here is ${may.join(', ')}${segment.place || (segment.row !== 'backdrop' && segment.row !== 'front') ? '' : '; with place also x, y, size and angle'}` : 'nothing changes so on this row'}`
     if (!Array.isArray(moments) || moments.length === 0 || moments.length > MOST_MOMENTS) return `keys, ${name}: a list of 1 to ${MOST_MOMENTS} moments, { at, value, ease }`
     let last = -Infinity
     for (const moment of moments) {
       const { at, value, ease } = (moment ?? {}) as Partial<Moment>
       if (!isNumber(at) || Math.abs(at) > 1e5) return `keys, ${name}: at is in seconds from where the segment begins`
       if (at < last + APART * 0.9) return `keys, ${name}: its moments go in the order of at, no two at once`
-      if (!isIn(value, name)) return `keys, ${name}: value must be ${CHANGING[name].least} to ${CHANGING[name].most}`
+      const [least, most] = rangeOf(segment, name)
+      if (!isNumber(value) || value < least || value > most) return `keys, ${name}: value must be ${least} to ${most}`
       if (ease !== undefined && !EASES.includes(ease)) return `keys, ${name}: ease is one of ${EASES.join(', ')}: how it goes on from there to the next`
       last = at
     }
@@ -86,10 +94,10 @@ export const changesAfter = (keys: Changes, by: number): Changes =>
   Object.fromEntries(Object.entries(keys).map(([name, moments]) => [name, moments.map(each => ({ ...each, at: tidy(each.at - by) }))]))
 
 /** What it is where it does not change. */
-const steady = (segment: Pick<Segment, 'place' | 'opacity' | 'gain'>, name: Changing): number =>
-  (isOfPlace(name) ? segment.place?.[name] : segment[name]) ?? CHANGING[name].usual
+const steady = (segment: Pick<Segment, 'place' | 'stand' | 'opacity' | 'gain'>, name: Changing): number =>
+  (isOfPlace(name) ? (segment.place ?? segment.stand)?.[name] : segment[name]) ?? CHANGING[name].usual
 
-type Asked = Pick<Segment, 'start' | 'keys' | 'place' | 'opacity' | 'gain'>
+type Asked = Pick<Segment, 'start' | 'keys' | 'place' | 'stand' | 'opacity' | 'gain'>
 /** What `name` of `segment` is at `time` of the film. */
 export function valueAt(segment: Asked, name: Changing, time: number): number {
   const moments = segment.keys?.[name]
@@ -100,6 +108,22 @@ export const gainAt = (segment: Asked, time: number): number => valueAt(segment,
 /** Where it lies at `time`; null where it fills the frame. */
 export const placeAt = (segment: Asked, time: number): Placed | null =>
   segment.place ? { ...segment.place, ...Object.fromEntries(OF_PLACE.map(name => [name, valueAt(segment, name, time)])) } : null
+
+/** Whether where one is, or how large or turned, changes while `segment` goes on. */
+export const isMoved = ({ keys }: Pick<Segment, 'keys'>): boolean => keys !== undefined && OF_PLACE.some(name => keys[name])
+/** Where one seen by `visit` stands at `time`; before and after it, as it begins and ends. `stand`: where they do when it does not say. */
+export function standAt(visit: Segment, stand: Film['stand'], time: number): Film['stand'] {
+  const own = visit.stand ?? stand
+  if (!isMoved(visit)) return own
+  const at = Math.max(visit.start, Math.min(visit.start + visit.duration, time))
+  return { ...own, ...Object.fromEntries(OF_PLACE.flatMap(name => (visit.keys![name] ? [[name, valueAt(visit, name, at)]] : []))) }
+}
+/** The largest they are of it from `from` to `to`. */
+export function largestAt(visit: Segment, stand: Film['stand'], from: number, to: number): number {
+  const [begins, ends] = [Math.max(from, visit.start), Math.min(to, visit.start + visit.duration)]
+  const set = (visit.keys?.size ?? []).filter(({ at }) => visit.start + at > begins && visit.start + at < ends).map(({ value }) => value)
+  return Math.max(standAt(visit, stand, begins).size, standAt(visit, stand, ends).size, ...set)
+}
 
 /** Where `time` of the film is in what changes of `segment`, as far as that goes. */
 export const momentOf = ({ start, duration }: Pick<Segment, 'start' | 'duration'>, time: number): number => tidy(Math.max(0, Math.min(duration, time - start)))
@@ -115,17 +139,21 @@ export function setOf(segment: Segment, name: Changing, time: number, within: nu
 
 /** What to change of `segment` for these to be so at `time`: at that moment where they change, else all along. */
 export function setTo(segment: Segment, values: Partial<Record<Changing, number>>, time: number, within: number): Partial<Segment> {
-  const change: { place?: Placed, opacity?: number, gain?: number, keys?: Changes } = {}
+  const change: { place?: Placed, stand?: Placed, opacity?: number, gain?: number, keys?: Changes } = {}
+  const where = whereOf(segment)
   for (const [name, asked] of Object.entries(values) as [Changing, number][]) {
-    const value = bounded(name, asked)
+    const value = bounded(segment, name, asked)
     const moments = segment.keys?.[name]
     if (moments) change.keys = { ...change.keys, [name]: withMoment(moments, momentOf(segment, time), value, within) }
-    else if (isOfPlace(name)) change.place = { ...(change.place ?? segment.place!), [name]: value }
+    else if (isOfPlace(name)) change[where] = { ...(change[where] ?? segment[where]!), [name]: value }
     else change[name] = value
   }
   return change
 }
-const bounded = (name: Changing, value: number) => Math.round(Math.max(CHANGING[name].least, Math.min(CHANGING[name].most, value)) * 10000) / 10000
+function bounded(segment: Segment, name: Changing, value: number): number {
+  const [least, most] = rangeOf(segment, name)
+  return Math.round(Math.max(least, Math.min(most, value)) * 10000) / 10000
+}
 
 function withMoment(moments: readonly Moment[], at: number, value: number, within: number): Moment[] {
   const near = nearest(moments, at, within)
@@ -140,16 +168,17 @@ export function turnedAt(segment: Segment, names: readonly Changing[], time: num
   const off = names.every(name => setOf(segment, name, time, within).on)
   let change: Partial<Segment> = {}
   const keys: Record<string, readonly Moment[] | null> = {}
+  const where = whereOf(segment)
   for (const name of names) {
     const moments = segment.keys?.[name] ?? []
-    const value = bounded(name, valueAt(segment, name, segment.start + at))
+    const value = bounded(segment, name, valueAt(segment, name, segment.start + at))
     if (!off) {
       keys[name] = withMoment(moments, at, value, within)
       continue
     }
     const left = moments.filter((_, index) => index !== nearest(moments, at, within))
     keys[name] = left.length > 0 ? left : null
-    if (left.length === 0) change = { ...change, ...(isOfPlace(name) ? { place: { ...(change.place ?? segment.place!), [name]: value } } : { [name]: value }) }
+    if (left.length === 0) change = { ...change, ...(isOfPlace(name) ? { [where]: { ...(change[where] ?? segment[where]!), [name]: value } } : { [name]: value }) }
   }
   return { ...change, keys: keys as Changes }
 }
