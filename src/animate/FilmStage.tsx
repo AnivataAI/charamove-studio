@@ -7,7 +7,7 @@ import type { Run } from './figureRun'
 import type { Box } from './camera'
 import type { Film, Segment } from './document'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { captionAt, laidOn, lookOf, movedTo } from './captions'
+import { captionsAt, laidBelow, laidOn, liesAt, lookOf, movedTo } from './captions'
 import { carried } from './entrances'
 import { seenAt } from './adding'
 import { aimSet, isMoved, setTo, shotThen } from './changing'
@@ -191,9 +191,9 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
     const element = event.currentTarget
     const rect = element.getBoundingClientRect()
     const at = { x: (event.clientX - rect.left) / rect.width * film.frame.width, y: (event.clientY - rect.top) / rect.height * film.frame.height }
-    const caption = film.lettering ? null : captionAt(film, bench.time)
-    const laid = caption && laidOn(element.getContext('2d')!, film, caption)
-    const read = laid && at.x > laid.x - 8 && at.x < laid.x + laid.width + 8 && at.y > laid.y && at.y < laid.y + laid.height
+    const pen = element.getContext('2d')!
+    const said = film.lettering ? [] : captionsAt(film, bench.time).reverse().flatMap((caption) => { const laid = laidOn(pen, film, caption); return laid && liesAt(laid, at) ? [{ caption, laid, look: lookOf(film, caption) }] : [] })
+    const meant = film.lettering ? null : laidBelow(pen, film, bench.time)
     const run = state.her?.run
     const view = viewAt(film, bench.time, run ?? null)
     const share = { x: at.x / film.frame.width, y: at.y / film.frame.height }
@@ -208,15 +208,19 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
       return { ...each, place, on: turnedBack(each.film, on, { x: place.x + place.width / 2, y: place.y + place.height / 2 }) }
     }).filter(({ place, on }) => on.x >= place.x && on.x <= place.x + place.width && on.y >= place.y) : []
     const touched = those.find(({ run, place, on }) => touches(run, place, on))
+    // What it means in its own place, one before whoever is there, or one behind where nobody is.
+    const below = meant && liesAt(meant.laid, at) ? meant : null
+    const read = below ? undefined : said.find(({ look }) => !look.behind) ?? (touched ? undefined : said[0])
+    const words = below ?? read
     // A picture that lies there: before them, or behind where none of them is; the one chosen before the others.
     const own = chosen?.place && isUnder(bench, film, chosen, share) && (chosen.row === 'front' || !touched) ? chosen : undefined
-    const picture = read ? undefined : own ?? pictureUnder(bench, film, 'front', share) ?? (touched ? undefined : pictureUnder(bench, film, 'backdrop', share))
+    const picture = words ? undefined : own ?? pictureUnder(bench, film, 'front', share) ?? (touched ? undefined : pictureUnder(bench, film, 'backdrop', share))
     if (picture) {
       onChoose(picture.id)
       return follow(event, { bench, segment: picture, on: rect, onError }, moving(film.frame))
     }
-    const shot = run && !read ? shotAt(film, bench.time) : null
-    if (run && !read && chosen?.row === 'camera' && chosen.id !== shot?.id) return bench.seek(seenAt(chosen))
+    const shot = run && !words ? shotAt(film, bench.time) : null
+    if (run && !words && chosen?.row === 'camera' && chosen.id !== shot?.id) return bench.seek(seenAt(chosen))
     const [stage, whom] = shot ? aimedAt(film, run!, shot, bench.time) : [film, run!]
     // As it is aimed at this moment.
     const then = shot && shotThen(shot, bench.time)
@@ -229,8 +233,8 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
     const less = view.width / film.frame.width
     /** Whom it is that is dragged. */
     let held: ReturnType<typeof onStage<Run>>[number] | null = null
-    if (read) {
-      onChoose(caption.id)
+    if (words) {
+      onChoose(below ? below.segment.id : read!.caption.id)
     } else if (aimed) {
       onChoose(aimed.shot.id)
     } else {
@@ -251,12 +255,16 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
     const round = (value: number) => Math.round(value * 1000) / 1000
     const move = (event: PointerEvent) => {
       // Across the picture as it leans; words do not lean.
-      const gone = turned({ x: event.clientX - from.x, y: event.clientY - from.y }, read ? 0 : -(view.roll ?? 0))
+      const gone = turned({ x: event.clientX - from.x, y: event.clientY - from.y }, words ? 0 : -(view.roll ?? 0))
       const by = { x: gone.x / rect.width, y: gone.y / rect.height }
       if (Math.hypot(event.clientX - from.x, event.clientY - from.y) < 3) return
       try {
-        if (read) {
-          const to = movedTo(film, lookOf(film, caption), laid, { x: by.x * film.frame.width, y: by.y * film.frame.height })
+        if (below) {
+          const { x, y } = movedTo(film, below.look, below.laid, { x: by.x * film.frame.width, y: by.y * film.frame.height })
+          bench.perform([{ do: 'film', set: { captions: { below: { ...film.captions!.below!, x, y } } } }], 'caption', { key })
+        } else if (read) {
+          const { caption } = read
+          const to = movedTo(film, read.look, read.laid, { x: by.x * film.frame.width, y: by.y * film.frame.height })
           // One that looks otherwise than the others goes there alone.
           const { look } = caption
           bench.perform([look ? { do: 'change', id: caption.id, set: { look: { ...look, x: to.x, y: to.y, ...(look.aside ? { aside: false } : {}) } } } : { do: 'film', set: { captions: to } }], 'caption', { key })

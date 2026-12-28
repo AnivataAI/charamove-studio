@@ -9,7 +9,7 @@ import type { Who } from './cast.ts'
 import type { Pictures } from '../scenes/room.ts'
 import { fillsAt, largeAs, opacityAt, placeAt } from './changing.ts'
 import { type Box, highAt, leftIn, placeOf, viewAt } from './camera.ts'
-import { drawCaption } from './captions.ts'
+import { drawCaptions } from './captions.ts'
 import { carried } from './entrances.ts'
 import { comes, filmOf, idOf, inOrder, seenOf, standing, wholeFilm, whoOf } from './cast.ts'
 import { endOf } from './document.ts'
@@ -219,6 +219,10 @@ function under(context: Context, film: Film, time: number, run: Shown | null, ba
     for (const segment of behind) lay(context, film, segment, at, backdrops, { all: side })
     if (covered > 0) letters('back', covered)
     if (behind.length > 0 && lettering?.place === 'behind') letters('front')
+    if (!film.lettering && film.captions && !backdrops?.says(film, time)) {
+      whole(context, film)
+      drawCaptions(context, film, at, true)
+    }
   }
   if (only === 'behind' && !some) return
   near(view)
@@ -303,7 +307,7 @@ export function compose(context: Context, film: Film, time: number, run: Shown |
   }
   upTo(context, film, time, run, backdrops)
   if (!backdrops?.says(film, time)) {
-    if (!film.lettering) drawCaption(context, film, time)
+    if (!film.lettering) drawCaptions(context, film, time)
     else if (film.lettering.place !== 'behind') drawLettering(context, film, time, 'front')
   }
   // Over all else, and of the whole picture: a near shot would cut it off with her. Once for each file that asks for it.

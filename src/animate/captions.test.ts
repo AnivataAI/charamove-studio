@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { know } from './aside.ts'
-import { captionAt, captionsOf, laidOn, layOut, lookOf, movedTo, parted } from './captions.ts'
+import { captionsAt, captionsOf, drawCaptions, laidOn, layOut, lookOf, movedTo, parted } from './captions.ts'
 import { captionsWrong } from './checking.ts'
 import { done, Refused, type Step } from './commands.ts'
 import { type Film, newFilm, readFilm, usualCaptions } from './document.ts'
+import { barred, roomFor } from './room.ts'
 import { linesOf } from './speech.ts'
+import { weightsOf } from './sung.ts'
 
 /** As wide as its letters: a kanji as its size, a Latin letter half of it. */
 const measure = (text: string, font: string) => [...text].reduce((sum, letter) => sum + (letter > '\u2E80' ? 1 : 0.5), 0) * Number(/([\d.]+)px/.exec(font)![1])
@@ -101,7 +103,7 @@ test('a caption cut in two says a part in each; of two at once the later is seen
   assert.equal(parted('x', 0.5), null)
   assert.equal(done(newFilm('f', ''), [line(0, 4, '空'), { do: 'split', id: 's1', at: 2 }], 'hand').segments[1].text, '空')
   const over = done(newFilm('f', ''), [line(0, 4, 'a'), line(1, 1, 'b')], 'hand')
-  assert.deepEqual([0.5, 1.5, 3, 4].map(time => captionAt(over, time)?.text), ['a', 'b', 'a', undefined])
+  assert.deepEqual([0.5, 1.5, 3, 4].map(time => captionsAt(over, time).at(-1)?.text), ['a', 'b', 'a', undefined])
 })
 
 test('a caption gone too soon, too large, or over her face is told of', () => {
@@ -155,7 +157,92 @@ test('one caption may look otherwise and be somewhere else; the others stay as a
   // What is changed of all of them is changed of it but for what is its own.
   const all = done(film, [{ do: 'film', set: { captions: { edge: 'none', colour: '#00ff00', back: '#000000' } } }], 'hand')
   assert.deepEqual([lookOf(all, two).colour, lookOf(all, two).edge, lookOf(all, two).back, all.version], ['#ff0000', 'none', '#000000', 25])
-  assert.throws(() => done(film, [{ do: 'change', id: two.id, set: { look: { vertical: true } } }], 'hand'), /text only/)
+  assert.throws(() => done(film, [{ do: 'change', id: two.id, set: { look: { align: 'left' } } }], 'hand'), /text only/)
   const wide = layOut(film, { ...usualCaptions(film.frame), spacing: 1 }, { text: 'さよなら' }, measure)
   assert.equal(wide.width, layOut(film, usualCaptions(film.frame), { text: 'さよなら' }, measure).width * 7 / 4)
+})
+
+/** A page to draw on that keeps what was written, how much of it is seen, and where. */
+const paper = () => {
+  const written: { text: string, alpha: number, x: number, y: number }[] = []
+  let [dx, dy] = [0, 0]
+  const page = {
+    written, font: '', globalAlpha: 1, canvas: { width: 1920, height: 1080 },
+    save() {}, restore() {}, beginPath() {}, rect() {}, fill() {}, rotate() {}, translate(x: number, y: number) { [dx, dy] = [x, y] }, setTransform() { [dx, dy] = [0, 0] }, getTransform: () => ({ a: 1, b: 0 }),
+    measureText: (text: string) => ({ width: measure(text, page.font) }),
+    strokeText() {}, fillText(text: string, x: number, y: number) { written.push({ text, alpha: Math.round(page.globalAlpha * 100) / 100, x: x + dx, y: y + dy }) },
+  }
+  return page
+}
+const inside = (film: Film, { x, y, width, height }: { x: number, y: number, width: number, height: number }) => x >= -0.01 && y >= -0.01 && x + width <= film.frame.width + 0.01 && y + height <= film.frame.height + 0.01
+
+test('the phrases of a caption each have a place: in rows, in steps, one large, on either side; along or down; and all of it stays in the frame', () => {
+  for (const frame of [{ width: 1920, height: 1080 }, { width: 1080, height: 1920 }]) {
+    const film = done({ ...newFilm('f', ''), frame: { ...newFilm('f', '').frame, ...frame }, seconds: 12 }, [line(1, 2, 'まどのむこう　電車がとおる', { under: '窗外有电车经过' })], 'hand')
+    const [one] = film.segments
+    for (const arrange of ['rows', 'steps', 'big', 'sides'] as const) for (const vertical of [false, true]) for (const size of [0.08, 0.4]) for (const x of [0, 0.5, 1]) {
+      const laid = laidOn(paper() as never, film, { ...one, look: { arrange, vertical, size, x, y: 0.5 } })!
+      assert.ok(inside(film, laid), `${arrange} ${vertical} ${size} ${x} ${JSON.stringify([laid.x, laid.y, laid.width, laid.height])}`)
+      assert.equal(laid.rows.filter(({ under }) => !under).map(({ text }) => text).join(''), 'まどのむこう電車がとおる')
+      assert.equal(laid.rows.filter(({ under }) => under).length, 1)
+      const boxes = laid.rows.map(row => (row.turned ? { x: row.x + (row.width - row.size) / 2, y: row.y - row.width / 2, width: row.size, height: row.width } : { x: row.x, y: row.y - row.size / 2, width: row.width, height: row.size }))
+      for (const box of boxes) assert.ok(inside(film, box), `${arrange} ${vertical} ${size} ${JSON.stringify(box)}`)
+      // None lies on another.
+      for (const [index, a] of boxes.entries()) for (const b of boxes.slice(index + 1)) assert.ok(Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x) < 0.5 || Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) < 0.5, `${arrange} ${vertical}`)
+    }
+  }
+  const film = done({ ...newFilm('f', ''), seconds: 12 }, [line(1, 2, 'ひだりに　みぎ')], 'hand')
+  const look = (look: object) => laidOn(paper() as never, film, { ...film.segments[0], look: { size: 0.1, x: 0.5, y: 0.5, ...look } })!.rows
+  const [first, second] = look({ arrange: 'steps' })
+  assert.ok(second.x > first.x && second.y > first.y)
+  const [large, small] = look({ arrange: 'big' })
+  assert.ok(small.size < large.size / 2)
+  const [left, right] = look({ arrange: 'sides' })
+  assert.ok(left.x + left.width < 960 * 0.9 && right.x > 960 * 1.1)
+  // Columns are read from the right, and so are the two sides.
+  const down = look({ vertical: true })
+  assert.ok(down[0].x > down.at(-1)!.x && down[1].y > down[0].y)
+  const beside = look({ vertical: true, arrange: 'sides' })
+  assert.ok(beside[0].x > 960 && beside.at(-1)!.x < 960)
+})
+
+test('those with places of their own are seen beside others, with what they mean in one place', () => {
+  const film = done({ ...newFilm('f', ''), seconds: 12 }, [
+    line(1, 6, 'あ', { under: 'a', look: { arrange: 'rows', x: 0, y: 0 } }), line(3, 4, 'い', { under: 'b', look: { arrange: 'rows', x: 1, y: 0.3 } }), line(4, 1, 'う'), line(4.2, 1, 'え'),
+    { do: 'film', set: { captions: { below: { x: 0.5, y: 1, size: 0.04 } } } },
+  ], 'hand')
+  assert.equal(film.version, 31)
+  assert.deepEqual([2, 3.5, 4.1, 4.5].map(time => captionsAt(film, time).map(({ text }) => text).join('')), ['あ', 'あい', 'あいう', 'あいえ'])
+  const seen = paper()
+  drawCaptions(seen as never, film, 3.5)
+  assert.deepEqual(seen.written.map(({ text }) => text), ['あ', 'い', 'b'])
+  assert.ok(seen.written[2].y > 980 && Math.abs(seen.written[2].x - 960) < 30)
+  // One dragged there goes over the others; none is cut short for it, and it for none.
+  assert.deepEqual(roomFor(film, { ...film.segments[1], start: 1.5 }), [])
+  assert.deepEqual(barred(film, new Set([film.segments[0].id])), [])
+  const again = JSON.parse(JSON.stringify(film)) as Film
+  assert.deepEqual(JSON.parse(JSON.stringify(readFilm(again)!.film)).captions, again.captions)
+  for (const wrong of [{ arrange: 'circle' }, { comes: 'late' }, { behind: 1 }, { below: { x: 0.5, y: 1, size: 0.04 } }]) assert.throws(() => done(film, [{ do: 'change', id: film.segments[0].id, set: { look: wrong as never } }], 'hand'), Refused)
+  for (const wrong of [{ x: 0.5, y: 1 }, { x: 0.5, y: 2, size: 0.04 }, { x: 0.5, y: 1, size: 0.04, z: 1 }]) assert.throws(() => done(film, [{ do: 'film', set: { captions: { below: wrong as never } } }], 'hand'), /below/)
+})
+
+test('letters come as they are sung, those of a page each with their own line; and some lie behind her', () => {
+  const sung = (start: number, text: string) => ({ do: 'add', segment: { row: 'mouth', kind: 'a', start, duration: 0.5, text } }) as Step
+  const film = done({ ...newFilm('f', ''), seconds: 12 }, [
+    line(1, 6, 'あい　うえ', { look: { arrange: 'steps', comes: 'sung' } }), line(4, 3, 'お', { look: { arrange: 'rows', comes: 'sung', behind: true, x: 0, y: 0 } }),
+    ...['あ', 'い', 'う', 'え'].map((text, index) => sung(1.5 + index * 0.5, text)), sung(4.5, 'お'),
+  ], 'hand')
+  const at = (time: number, behind = false) => { const page = paper(); drawCaptions(page as never, film, time, behind); return page.written.map(({ text, alpha }) => `${text}${alpha}`).join(' ') }
+  assert.equal(at(1.2), '')
+  assert.equal(at(1.55), 'あ0.5')
+  assert.equal(at(2.55), 'あ1 い1 う0.5')
+  assert.equal(at(3.9), 'あ1 い1 う1 え1')
+  assert.equal(at(4.2, true), '')
+  assert.equal(at(4.9, true), 'お1')
+  assert.equal(at(4.9), 'あ1 い1 う1 え1')
+})
+
+test('a letter takes as long as it is read', () => {
+  assert.deepEqual(weightsOf('きゃっ　空！'), [1, 0, 1, 1.7, 0])
+  assert.deepEqual(weightsOf('図書館の空', { 図書館: 'としょかん', 空: 'そら', 館: 'やかた' }).map(each => Math.round(each * 100) / 100), [1.33, 1.33, 1.33, 1, 2])
 })

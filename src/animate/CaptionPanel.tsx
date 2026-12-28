@@ -9,7 +9,7 @@ import { copy, language } from '../copy'
 import { seenAt } from './adding'
 import { edgeOf, lookOf } from './captions'
 import { clock, words } from './copy'
-import { DIRECTIONS, LETTERED } from './document'
+import { ARRANGES, COMINGS, DIRECTIONS, LETTERED, usualBelow } from './document'
 import { letteringFor, stylesThere, styleOf } from './lettering'
 import { LAYOUT_NAMES, STYLE_NAMES } from './letteringNames'
 import { usualLook } from './texts'
@@ -37,6 +37,13 @@ export function CaptionList({ bench, state, film, act, onChoose, onMake, onAdd, 
       {!film.lettering && <>
       <LookFields look={look} onChange={set} />
       <CaptionPlace look={look} aside={words.captionPlaceHow} onChange={set} />
+      <CaptionWays look={look} onChange={set} />
+      {captions.some(({ under }) => under?.trim()) && (
+        <Field name={words.below} inline={!look.below}>
+          <Segments name={words.below} value={look.below ? 'apart' : 'under'} choices={(['under', 'apart'] as const).map(value => ({ value, name: words.belows[value] }))} onPick={value => set({ below: value === 'apart' ? usualBelow : undefined }, 'below')} />
+          {look.below && <PlaceSliders place={look.below} onChange={(change, name) => set({ below: { ...look.below!, ...change } }, `below ${name}`)} />}
+        </Field>
+      )}
       <Field name={words.captionAside} inline>
         <Segments name={words.captionAside} value={look.aside ? 'on' : 'off'} choices={(['on', 'off'] as const).map(value => ({ value, name: value === 'on' ? copy.on : copy.off }))} onPick={value => set({ aside: value === 'on' }, 'aside')} />
       </Field>
@@ -93,13 +100,29 @@ export function LookFields({ look, onChange }: { look: Look, onChange: SetLook }
 }
 
 function CaptionPlace({ look, aside, onChange }: { look: Captions, aside?: string, onChange: (change: Partial<Captions>, name: string) => void }) {
+  return <Field name={words.captionPlace} aside={aside}><PlaceSliders place={look} onChange={onChange} /></Field>
+}
+
+function PlaceSliders({ place, onChange }: { place: Pick<Captions, 'x' | 'y' | 'size'>, onChange: (change: Partial<Pick<Captions, 'x' | 'y' | 'size'>>, name: string) => void }) {
   const share = (value: number) => Math.round(value * 100)
   return (
-    <Field name={words.captionPlace} aside={aside}>
-      <Slider name={words.large} value={Math.round(look.size * 1000) / 10} min={2} max={40} onChange={value => onChange({ size: value / 100 }, 'size')} />
-      <Slider name={words.across} value={share(look.x)} min={0} max={100} onChange={value => onChange({ x: value / 100 }, 'x')} />
-      <Slider name={words.high} value={share(look.y)} min={0} max={100} onChange={value => onChange({ y: value / 100 }, 'y')} />
-    </Field>
+    <>
+      <Slider name={words.large} value={Math.round(place.size * 1000) / 10} min={2} max={40} onChange={value => onChange({ size: value / 100 }, 'size')} />
+      <Slider name={words.across} value={share(place.x)} min={0} max={100} onChange={value => onChange({ x: value / 100 }, 'x')} />
+      <Slider name={words.high} value={share(place.y)} min={0} max={100} onChange={value => onChange({ y: value / 100 }, 'y')} />
+    </>
+  )
+}
+
+/** How a caption's phrases lie, which way they are written, how they come, and whether they are behind whoever is there. */
+function CaptionWays({ look, onChange }: { look: Captions, onChange: (change: Partial<Captions>, name: string) => void }) {
+  return (
+    <>
+      <Field name={words.arrange}><Segments name={words.arrange} value={look.arrange ?? 'block'} choices={ARRANGES.map(value => ({ value, name: words.arranges[value] }))} onPick={value => onChange({ arrange: value === 'block' ? undefined : value }, 'arrange')} /></Field>
+      <Field name={words.runs} inline><Segments name={words.runs} value={look.vertical ? 'down' : 'across'} choices={(['across', 'down'] as const).map(value => ({ value, name: words.runsAs[value] }))} onPick={value => onChange({ vertical: value === 'down' || undefined }, 'vertical')} /></Field>
+      <Field name={words.comes} inline><Segments name={words.comes} value={look.comes ?? 'whole'} choices={COMINGS.map(value => ({ value, name: words.comings[value] }))} onPick={value => onChange({ comes: value === 'whole' ? undefined : value }, 'comes')} /></Field>
+      <Field name={words.over} inline><Segments name={words.over} value={look.behind ? 'behind' : 'front'} choices={(['front', 'behind'] as const).map(value => ({ value, name: words.overs[value] }))} onPick={value => onChange({ behind: value === 'behind' || undefined }, 'behind')} /></Field>
+    </>
   )
 }
 
@@ -112,13 +135,15 @@ export function OwnLook({ film, segment, onChange }: { film: Film, segment: Segm
   const { font, colour, edge, edgeColour, weight, spacing, back } = now
   const all = { font, colour, edge, edgeColour, weight, spacing, back }
   /** What all of them have and this one is not to have is said to be nothing. */
-  const none = { weight: font === 'serif' ? 700 : 600, spacing: 0, back: '' }
-  const set = (change: Partial<Captions>, name: string) => onChange({ look: { ...look, ...Object.fromEntries(Object.entries(change).map(([name, value]) => [name, value ?? none[name as keyof typeof none]])) } }, `look ${name}`)
+  const { arrange, vertical, comes, behind } = film.captions
+  const none = { weight: font === 'serif' ? 700 : 600, spacing: 0, back: '', ...(arrange && { arrange: 'block' }), ...(vertical && { vertical: false }), ...(comes && { comes: 'whole' }), ...(behind && { behind: false }) }
+  const set = (change: Partial<Captions>, name: string) => onChange({ look: { ...look, ...Object.fromEntries(Object.entries(change).map(([name, value]) => [name, value ?? (none as Partial<Record<string, unknown>>)[name]])) } }, `look ${name}`)
   return (
     <>
       <Field name={words.captionLook} inline><Segments name={words.captionLook} value={look ? 'own' : 'all'} choices={(['all', 'own'] as const).map(value => ({ value, name: words.captionLooks[value] }))} onPick={value => { if ((value === 'own') !== (look !== undefined)) onChange({ look: value === 'own' ? all : undefined }, 'look') }} /></Field>
       {look && <LookFields look={now} onChange={set} />}
       {look && <CaptionPlace look={now} onChange={set} />}
+      {look && <CaptionWays look={now} onChange={set} />}
     </>
   )
 }

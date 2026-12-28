@@ -47,7 +47,7 @@ import { askable, isPart } from '../scenes/parts.ts'
 import { SceneStopped } from '../scenes/scenes.ts'
 import type { ReadyScene } from '../scenes/ready.ts'
 import { done, Refused, touchedBetween } from './commands.ts'
-import { endOf, idsOf, isLaid, KINDS, LAID, laneOf, mediaOf, newId, wrongParts, usualCaptions } from './document.ts'
+import { endOf, idsOf, isArranged, isLaid, KINDS, LAID, laneOf, mediaOf, newId, usualBelow, wrongParts, usualCaptions } from './document.ts'
 import { cutsOf, letteringFor, styleOf } from './lettering.ts'
 import { loops } from './loop.ts'
 import type { BeatFix } from './pulse.ts'
@@ -1209,7 +1209,7 @@ function stepOf(step: AskedStep, index: number, film: Film, canvas: Size = film.
     }
     default: {
       const { frame, stand, action, captions, lettering, ...set } = only(need(step.set, 'set'), ['name', 'seconds', 'frame', 'stand', 'mouthShift', 'mouthSize', 'action', 'captions', 'lettering'], index) as Partial<Film>
-      return { do: 'film', set: { ...set, ...(frame ? { frame: { ...film.frame, ...shaped(frame, film, canvas) } } : {}), ...(stand ? { stand: { ...film.stand, ...stand } } : {}), ...(captions ? { captions: Object.fromEntries(Object.entries(captions).map(([name, value]) => [name, value === '' ? usualCaptions(film.frame)[name as keyof Captions] : value])) } : {}), ...(lettering ? { lettering: letteringAsked(lettering) } : {}), ...(action ? { action: film.action && { ...film.action, ...action, ...(action.lines && film.action.lines ? { lines: { ...film.action.lines, ...action.lines, readings: corrected(film.action.lines.readings, action.lines.readings) } } : {}) } } : {}) } }
+      return { do: 'film', set: { ...set, ...(frame ? { frame: { ...film.frame, ...shaped(frame, film, canvas) } } : {}), ...(stand ? { stand: { ...film.stand, ...stand } } : {}), ...(captions ? { captions: Object.fromEntries(Object.entries(captions).map(([name, value]) => [name, value === '' ? usualCaptions(film.frame)[name as keyof Captions] : name === 'below' && value !== null && typeof value === 'object' ? (Object.keys(value).length > 0 ? { ...usualBelow, ...film.captions?.below, ...value } : undefined) : value])) } : {}), ...(lettering ? { lettering: letteringAsked(lettering) } : {}), ...(action ? { action: film.action && { ...film.action, ...action, ...(action.lines && film.action.lines ? { lines: { ...film.action.lines, ...action.lines, readings: corrected(film.action.lines.readings, action.lines.readings) } } : {}) } } : {}) } }
     }
   }
 }
@@ -1415,7 +1415,7 @@ function oversIn(film: Film): Map<string, Segment> {
   const lasts = new Map<string, Segment>()
   for (const segment of film.segments.toSorted((a, b) => a.start - b.start)) {
     // Those before everyone lie over each other, and sounds are heard at once.
-    if (segment.row === 'front' || segment.kind === 'effect') continue
+    if (segment.row === 'front' || segment.kind === 'effect' || (segment.row === 'caption' && isArranged(film, segment))) continue
     const lane = String(laneOf(segment))
     const last = lasts.get(lane)
     if (last && endOf(last) > segment.start + 0.01) {

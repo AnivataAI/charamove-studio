@@ -37,8 +37,9 @@ function inRows(rows: readonly string[], look: Look, font: string, measure: Meas
   return { width, height: rows.length * LEADING * EM, unit: EM, letters: letters.filter(({ text }) => text !== '') }
 }
 
-function inColumns(rows: readonly string[], look: Look, font: string, measure: Measure): LaidOut {
-  const spacing = (look.spacing ?? 0) * EM
+/** `em`: how many pixels a letter is high, as `font` has it. */
+export function inColumns(rows: readonly string[], look: Look, font: string, measure: Measure, em = EM): LaidOut {
+  const spacing = (look.spacing ?? 0) * em
   const columns = rows.map((row) => {
     const parts: string[] = []
     let from = 0
@@ -54,21 +55,21 @@ function inColumns(rows: readonly string[], look: Look, font: string, measure: M
       const alone = letters <= (/^\D/.test(text) ? 1 : BESIDE)
       const wide = wideOf(text, font, alone ? 0 : spacing, measure)
       const turned = TURNS.test(text) || !alone
-      const long = turned ? wide : text.trim() === '' ? EM / 2 : EM
-      const aside = MARKS.test(text) ? 0.6 * EM : SMALL.test(text) ? 0.1 * EM : 0
+      const long = turned ? wide : text.trim() === '' ? em / 2 : em
+      const aside = MARKS.test(text) ? 0.6 * em : SMALL.test(text) ? 0.1 * em : 0
       const at = down + long / 2
       down += long
-      return { text, across: aside, y: at - aside, width: wide, font, size: EM, spacing: turned ? spacing : 0, turned }
+      return { text, across: aside, y: at - aside, width: wide, font, size: em, spacing: turned ? spacing : 0, turned }
     })
     return { own, long: down }
   })
-  const [width, height] = [rows.length * LEADING * EM, Math.max(1, ...columns.map(({ long }) => long))]
+  const [width, height] = [rows.length * LEADING * em, Math.max(1, ...columns.map(({ long }) => long))]
   const share = look.align === 'middle' ? 0.5 : look.align === 'right' ? 1 : 0
   return {
-    width, height, unit: EM,
-    columns: columns.flatMap(({ long }, index) => (long > 0 ? [{ x: width - (index + 1) * LEADING * EM, y: (height - long) * share, width: LEADING * EM, height: long }] : [])),
+    width, height, unit: em,
+    columns: columns.flatMap(({ long }, index) => (long > 0 ? [{ x: width - (index + 1) * LEADING * em, y: (height - long) * share, width: LEADING * em, height: long }] : [])),
     letters: columns.flatMap(({ own, long }, index) => own.filter(({ text }) => text.trim() !== '').map(({ across, y, ...each }) => {
-      const middle = width - (index + 0.5) * LEADING * EM + across
+      const middle = width - (index + 0.5) * LEADING * em + across
       return { ...each, x: middle - each.width / 2, y: y + (height - long) * share }
     })),
   }

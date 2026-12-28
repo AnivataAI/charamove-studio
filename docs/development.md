@@ -59,6 +59,7 @@ The page works with files, packages, sites and services only through `StudioHost
 | `document.ts`, `commands.ts` | A film as plain data, and every change to it |
 | `figureRun.ts`, `sample.ts` | Moving a figure in steps of 1/60 s |
 | `align.ts`, `captions.ts` | Timing of sounds and captions |
+| `arranged.ts`, `sung.ts` | Captions whose phrases have places of their own; when each letter is sung |
 | `beats.ts`, `pulse.ts` | Beat detection, and beats on the film's time |
 | `face.worker.ts`, `performance.ts` | Reading a face, and turning it into movement |
 | `cast.ts`, `camera.ts`, `lens.ts`, `shots.ts`, `turns.ts` | Characters and shots |
