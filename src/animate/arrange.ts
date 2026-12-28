@@ -48,5 +48,5 @@ export function copied(film: Film, segments: readonly Segment[], at: number, to?
 
 /** Those of `segments` that need nothing of the film they are of, for another: a move, a shot, words. */
 export const alone = (segments: readonly Segment[]): Segment[] => segments
-  .filter(({ row, media, scene, recording }) => (isHers({ row }) || row === 'camera' || row === 'caption') && media === undefined && scene === undefined && recording === undefined)
-  .map(({ who: _, ...segment }) => segment)
+  .filter(({ row, kind, media, scene, recording }) => (isHers({ row }) || row === 'camera' || row === 'caption' || kind === 'text') && media === undefined && scene === undefined && recording === undefined)
+  .map(({ who: _, only: __, mask: ___, ...segment }) => segment)
