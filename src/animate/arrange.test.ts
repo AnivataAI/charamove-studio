@@ -178,3 +178,24 @@ test('a scene with as many moments as there may be keeps no more', () => {
     assert.ok(Math.abs(keyedAt(keys, 9 - (to - from)) as number - 180) < 1.1)
   }
 })
+
+test('what lies over another is as long as it was where the time after it is taken out', () => {
+  const f = film(...add({ id: 'l', row: 'backdrop', kind: 'picture', media: 'm2', start: 4, duration: 1 }))
+  const made = done(f, [{ do: 'excise', from: 8, to: 20 }], 'hand')
+  assert.equal(made.segments.find(({ id }) => id === 'l')!.duration, 1)
+})
+
+test('time is taken out twice at one place as it is at once', () => {
+  const much = [{ at: 0, value: 0, ease: 'even' as const }, { at: 11, value: 11 }]
+  const f = film({ do: 'change', id: 'f', set: { start: 0, duration: 11, into: 0, values: { much } } })
+  const of = (steps: Step[]) => done(f, steps, 'hand').segments.find(({ id }) => id === 'f')!.values!.much as { at: number, value: number }[]
+  const [once, twice] = [of([{ do: 'excise', from: 6, to: 10 }]), of([{ do: 'excise', from: 8, to: 10 }, { do: 'excise', from: 6, to: 8 }])]
+  for (const at of [1, 5.9, 6.1, 6.5, 6.9]) assert.ok(Math.abs((keyedAt(once, at) as number) - (keyedAt(twice, at) as number)) < 0.02, `${at}`)
+  const held = done(film({ do: 'change', id: 'f', set: { start: 0, duration: 11, into: 0, values: { much: [{ at: 0, value: 0, ease: 'hold' }, { at: 5, value: 1, ease: 'hold' }] } } }), [{ do: 'excise', from: 3, to: 4.997 }], 'hand')
+  assert.equal(keyedAt(held.segments.find(({ id }) => id === 'f')!.values!.much as never, 8), 1)
+})
+
+test('a move that begins as the time taken out ends is put in as it is', () => {
+  const f = film(...add({ id: 'g', row: 'her', part: 'gesture', kind: 'wave', start: 5, duration: 1, peak: 1, amount: 1 }))
+  assert.deepEqual(where(done(f, [{ do: 'excise', from: 2, to: 5.001 }], 'hand')).g, [2, 2.999])
+})
