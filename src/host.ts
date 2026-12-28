@@ -10,7 +10,7 @@ import { Channel, invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { inHeader } from './inHeader.ts'
-import { mac } from './system.ts'
+import { windows } from './system.ts'
 
 export interface Figure {
   key: string
@@ -447,8 +447,8 @@ export const desktopHost: StudioHost = {
     const listening = getCurrentWebview().onDragDropEvent(({ payload }) => {
       if (payload.type === 'leave') return told({ kind: 'away' })
       if (payload.type !== 'over') ({ paths } = payload)
-      // On a Mac it is told in the page's pixels, whatever it is called; elsewhere in the screen's.
-      const by = mac ? 1 : window.devicePixelRatio
+      // On Windows it is told in the screen's pixels; elsewhere in the page's, whatever it is called.
+      const by = windows ? window.devicePixelRatio : 1
       told({ kind: payload.type === 'drop' ? 'drop' : 'over', paths, x: payload.position.x / by, y: payload.position.y / by })
     })
     return () => { listening.then(stop => stop(), () => {}) }

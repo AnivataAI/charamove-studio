@@ -203,7 +203,7 @@ function laidAt(context: Context, film: Film, look: Captions, segment: Segment, 
   return laid
 }
 
-const besides = new WeakMap<Film, { known: string, by: Map<string, Laid> }>()
+const besides = new WeakMap<Film, { known: string, by: Map<string, Laid>, plain: Segment[] }>()
 /**
  * As `layOut`, kept for the next frame. Where captions keep off faces and this one would lie over one, it is as near as
  * it can be to where it was to be; seen with another it is beside that, and stays there when the other is gone.
@@ -214,32 +214,71 @@ export function laidOn(context: Context, film: Film, segment: Segment): Laid | n
   if (!own || own.height === 0 || isPlaced(segment) || isArranged(film, segment)) return own
   const known = knownOf(film)
   let kept = besides.get(film)
-  if (kept?.known !== known) besides.set(film, kept = { known, by: new Map() })
-  let laid = kept.by.get(segment.id)
-  if (!laid) kept.by.set(segment.id, laid = besideOthers(context, film, segment, own))
-  return laid
+  if (kept?.known !== known) {
+    // Those put somewhere are there before any that make way; the rest in the order they come.
+    const plain = film.segments.filter(each => each.row === 'caption' && !isArranged(film, each)).sort((a, b) => Number(isPlaced(b)) - Number(isPlaced(a)) || a.start - b.start)
+    besides.set(film, kept = { known, by: new Map(), plain })
+  }
+  const { by, plain } = kept
+  if (by.has(segment.id)) return by.get(segment.id)!
+  // Where it goes hangs on those before it, and where they go on those before them: the first of them first.
+  const at = plain.findIndex(({ id }) => id === segment.id)
+  if (at < 0) return own
+  const chain = [at]
+  let from = segment.start
+  for (let index = at - 1; index >= 0 && !isPlaced(plain[index]); index -= 1) {
+    if (endOf(plain[index]) - from <= TOGETHER) continue
+    chain.push(index)
+    from = plain[index].start
+  }
+  for (const index of chain.reverse()) {
+    const each = plain[index]
+    if (by.has(each.id)) continue
+    const alone = laidAlone(context, film, each)!
+    const others = alone.height === 0 ? [] : plain.slice(0, index).filter(other => togetherFor(other, each) > TOGETHER).flatMap(other => by.get(other.id) ?? (isPlaced(other) ? laidAlone(context, film, other)! : []))
+    by.set(each.id, besideOthers(film, each, alone, others))
+  }
+  return by.get(segment.id)!
 }
 
-/** `own` moved off those there before `segment`, and off those put somewhere: up where captions are low, or else down. */
-function besideOthers(context: Context, film: Film, segment: Segment, own: Laid): Laid {
-  const at = film.segments.indexOf(segment)
-  const others = film.segments.filter((other, index) => other.row === 'caption' && other !== segment && togetherFor(other, segment) > TOGETHER && !isArranged(film, other)
-    && (isPlaced(other) || other.start < segment.start || (other.start === segment.start && index < at)))
-    .flatMap(other => { const laid = laidOn(context, film, other); return laid && laid.height > 0 && laid.x < own.x + own.width && own.x < laid.x + laid.width ? [laid] : [] })
-  if (others.length === 0) return own
-  const margin = MARGIN * Math.min(film.frame.width, film.frame.height)
-  const free = (up: boolean) => {
-    let y = own.y
+/** `own` moved off the `others`: up where captions are low, or else down; where captions keep off faces, off those too. */
+function besideOthers(film: Film, segment: Segment, own: Laid, others: readonly Laid[]): Laid {
+  const across = (box: Pick<Laid, 'x' | 'width'>) => box.x < own.x + own.width && own.x < box.x + box.width
+  const lines = others.filter(other => other.height > 0 && across(other))
+  const { width, height } = film.frame
+  // Places are kept to the thousandth of the frame: so much is no lying over each other.
+  const near = Math.max(0.5, 0.0015 * height)
+  const over = (y: number, box: Pick<Laid, 'y' | 'height'>) => box.y < y + own.height - near && y < box.y + box.height - near
+  if (!lines.some(line => over(own.y, line))) return own
+  const margin = MARGIN * Math.min(width, height)
+  const free = (up: boolean, boxes: readonly Pick<Laid, 'y' | 'height'>[]) => {
+    let { y } = own
     for (;;) {
-      const hit = others.filter(other => other.y < y + own.height - 0.5 && y < other.y + other.height - 0.5)
-      if (hit.length === 0) return y >= margin - 1 && y + own.height <= film.frame.height - margin + 1 ? y : null
+      const hit = boxes.filter(box => over(y, box))
+      if (hit.length === 0) return y >= margin - near && y + own.height <= height - margin + near ? [y] : []
       y = up ? Math.min(...hit.map(({ y }) => y)) - own.height : Math.max(...hit.map(({ y, height }) => y + height))
     }
   }
-  const low = own.y + own.height / 2 > film.frame.height / 2
-  // With no room for all of them they lie over each other.
-  const off = (free(low) ?? free(!low) ?? own.y) - own.y
-  return off === 0 ? own : { ...own, y: own.y + off, off, rows: own.rows.map(row => ({ ...row, y: row.y + off })) }
+  const low = own.y + own.height / 2 > height / 2
+  const look = lookOf(film, segment)
+  const heads = look.aside && keepsOff(look) ? facesIn(film, ...(film.segments.some(({ row }) => row === 'camera') ? spanOf(film, segment, homeOf(film, segment)) : [0, film.seconds] as [number, number])) : []
+  const covers = (y: number) => Math.max(0, ...heads.map(head => overOf({ ...own, y }, head, film.frame)))
+  const faces = heads.map(head => faceOf(head, film.frame)).filter(across)
+  // Beside the others, or where that is over a face, past it or at an edge. With no room for all they lie over each other.
+  const ways = [...free(low, lines), ...free(!low, lines), ...(faces.length > 0 ? [...free(low, [...lines, ...faces]), ...free(!low, [...lines, ...faces]), ...[height - margin - own.height, margin].filter(y => !lines.some(line => over(y, line)))] : [])]
+  const y = ways.find(y => covers(y) <= SOME) ?? ways.toSorted((a, b) => covers(a) - covers(b))[0] ?? own.y
+  const off = y - own.y
+  return off === 0 ? own : { ...own, y, off, rows: own.rows.map(row => ({ ...row, y: row.y + off })) }
+}
+
+/** Where a caption goes that is dragged by `by`: it stays under the pointer, though those it is seen with may change sides. */
+export function draggedTo(context: Context, film: Film, segment: Segment, laid: Laid, by: { x: number, y: number }): Pick<Captions, 'x' | 'y' | 'aside'> {
+  const look = lookOf(film, segment)
+  // One that looks otherwise than the others goes alone, and has a place of its own from then on.
+  if (segment.look) return movedTo(film, look, { ...laid, off: 0 }, by)
+  const first = movedTo(film, look, laid, by)
+  const off = laidOn(context, { ...film, captions: { ...film.captions!, ...first } }, segment)?.off ?? 0
+  return Math.abs(off - (laid.off ?? 0)) < 1 ? first : movedTo(film, look, { ...laid, off }, by)
 }
 
 /** Where it is with no other there. */
@@ -315,10 +354,11 @@ const LOW = 0.84
 const SOME = 0.04
 /** Of a head: how much of it over the face is hair, where it ends, the chin, and how much of it is hair on either side. */
 const [HAIR, CHIN, BESIDE] = [0.22, 0.96, 0.18]
+/** The face of a `head`, in the frame's pixels. */
+const faceOf = (head: Box, frame: Film['frame']): Box => ({ x: (head.x + BESIDE * head.width) * frame.width, y: (head.y + HAIR * head.height) * frame.height, width: (1 - 2 * BESIDE) * head.width * frame.width, height: (CHIN - HAIR) * head.height * frame.height })
 /** How much of a face is under a caption `laid` so. */
 function overOf({ x, y, width, height }: Laid, head: Box, frame: Film['frame']): number {
-  const [left, top] = [(head.x + BESIDE * head.width) * frame.width, (head.y + HAIR * head.height) * frame.height]
-  const [wide, high] = [(1 - 2 * BESIDE) * head.width * frame.width, (CHIN - HAIR) * head.height * frame.height]
+  const { x: left, y: top, width: wide, height: high } = faceOf(head, frame)
   const across = Math.min(x + width, left + wide) - Math.max(x, left)
   const down = Math.min(y + height, top + high) - Math.max(y, top)
   return across > 0 && down > 0 ? across * down / (wide * high) : 0
@@ -400,7 +440,7 @@ function sungBy(context: Context, film: Film, segment: Segment, laid: Laid, time
 const begun = new WeakMap<Film, Map<string, number[]>>()
 /** When each letter of a caption is sung. */
 function begunIn(film: Film, segment: Segment): number[] {
-  const next = Math.min(...film.segments.flatMap(each => (each.row === 'caption' && each.who === segment.who && each.start > segment.start + 0.05 ? [each.start] : [])))
+  const next = Math.min(...film.segments.flatMap(each => (each.row === 'caption' && each.who === segment.who && each.start > segment.start + 0.05 && (togetherFor(segment, each) <= TOGETHER || isArranged(film, segment) || isArranged(film, each)) ? [each.start] : [])))
   const mouth = film.segments.filter(({ row, text }) => row === 'mouth' && text).sort((a, b) => a.start - b.start)
   const until = Math.min(endOf(segment), next)
   return kanaTimes(segment, mouth, until, film.words?.readings) ?? letterTimes(segment, mouth, until, weightsOf(segment.text!, film.words?.readings)).letters.map(({ start }) => start)

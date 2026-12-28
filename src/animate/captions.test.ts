@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { kanaTimes } from './sung.ts'
 import { test } from 'node:test'
-import { know } from './aside.ts'
-import { captionsAmong, captionsAt, captionsOf, drawCaptions, laidBelow, laidOn, layOut, lookOf, movedTo, parted } from './captions.ts'
+import { facesIn, know } from './aside.ts'
+import { captionsAmong, captionsAt, captionsOf, draggedTo, drawCaptions, laidBelow, laidOn, layOut, lookOf, movedTo, parted } from './captions.ts'
 import { captionsWrong } from './checking.ts'
 import { done, Refused, type Step } from './commands.ts'
 import { type Film, newFilm, readFilm, usualCaptions } from './document.ts'
@@ -236,6 +236,53 @@ test('the phrases of a caption each have a place: in rows, in steps, one large, 
   assert.ok(down[0].x > down.at(-1)!.x && down[1].y > down[0].y)
   const beside = look({ vertical: true, arrange: 'sides' })
   assert.ok(beside[0].x > 960 && beside.at(-1)!.x < 960)
+})
+
+test('of two there at once, the one that is dragged stays under the pointer all the way', () => {
+  const page = { font: '', measureText: (text: string) => ({ width: measure(text, page.font) }) }
+  const pen = page as never
+  for (const frame of [{ width: 1920, height: 1080 }, { width: 1080, height: 1920 }, { width: 3840, height: 2160 }]) {
+    for (const look of [undefined, { colour: '#102030' }]) {
+      const film = done({ ...newFilm('f', ''), frame: { ...newFilm('f', '').frame, ...frame }, seconds: 12 }, [line(0, 4, 'a'), line(1, 4, 'b', look ? { look } : {})], 'hand')
+      const [a, b] = film.segments
+      const was = laidOn(pen, film, b)!
+      for (let by = 0; by > -(was.y - 0.15 * frame.height); by -= 0.01 * frame.height) {
+        const to = draggedTo(pen, film, b, was, { x: 0, y: by })
+        const now = done(film, [look ? { do: 'change', id: b.id, set: { look: { ...look, x: to.x, y: to.y } } } : { do: 'film', set: { captions: to } }], 'hand')
+        const [one, two] = now.segments.map(segment => laidOn(pen, now, segment)!)
+        assert.ok(Math.abs(two.y - was.y - by) < 0.0015 * frame.height, `${frame.height} ${by}: ${two.y - was.y}`)
+        assert.ok(Math.min(one.y + one.height, two.y + two.height) - Math.max(one.y, two.y) < 0.002 * frame.height)
+      }
+      // To the side the other stays where it is.
+      const to = draggedTo(pen, film, b, was, { x: -0.1 * frame.width, y: 0 })
+      if (look) assert.equal(laidOn(pen, done(film, [{ do: 'change', id: b.id, set: { look: { ...look, x: to.x, y: to.y } } }], 'hand'), a)!.off, undefined)
+    }
+  }
+})
+
+test('each caption that runs into the next for as long as a film may go is laid out', () => {
+  const page = { font: '', measureText: (text: string) => ({ width: measure(text, page.font) }) }
+  const pen = page as never
+  const film = { ...done(newFilm('f', ''), [line(0, 1, 'w')], 'hand'), seconds: 5000, segments: Array.from({ length: 4000 }, (_, index) => ({ id: `s${index}`, row: 'caption', kind: 'line', amount: 1, text: 'w', start: index, duration: 1.8 })) } as never as Film
+  const first = laidOn(pen, film, film.segments[0])!
+  const last = laidOn(pen, film, film.segments[3999])!
+  assert.ok(Math.abs(last.y - first.y) <= first.height + 2)
+})
+
+test('a caption moved for another keeps off the face too where there is room', () => {
+  const page = { font: '', measureText: (text: string) => ({ width: measure(text, page.font) }) }
+  know('beside', { size: { width: 1000, height: 1500 }, face: { x: 380, y: 300, width: 240, height: 260 } } as never)
+  const film = done({ ...newFilm('f', ''), seconds: 6, figure: { key: 'a', package: 'beside', name: 'a' } } as never, [{ do: 'add', segment: { row: 'camera', kind: 'close', start: 0, duration: 6, y: -0.1 } } as Step, line(0.5, 4, 'さようならまた明日'), line(1, 4, 'いつまでも忘れないで')], 'hand')
+  const head = facesIn(film, 0, 6)[0]
+  const [brow, chin] = [(head.y + 0.22 * head.height) * film.frame.height, (head.y + 0.96 * head.height) * film.frame.height]
+  const laid = film.segments.filter(({ row }) => row === 'caption').map(segment => laidOn(page as never, film, segment)!)
+  for (const { y, height } of laid) assert.ok(y + height <= brow + 1 || y >= chin - 1, `${y} ${y + height}, ${brow} ${chin}`)
+})
+
+test('letters go on coming as they are sung when another caption is seen beside them', () => {
+  const alone = done({ ...newFilm('f', ''), seconds: 12 }, [line(0, 8, 'あいうえおかきく', { look: { comes: 'sung' } })], 'hand')
+  const seen = (film: Film) => { const on = paper(); drawCaptions(on as never, film, 1.9); return on.written.filter(({ text }) => 'あいうえおかきく'.includes(text)).length }
+  assert.equal(seen(done(alone, [line(2, 6, 'さ')], 'hand')), seen(alone))
 })
 
 test('those with places of their own are seen beside others, with what they mean in one place', () => {

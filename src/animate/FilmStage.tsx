@@ -7,7 +7,7 @@ import type { Run } from './figureRun'
 import type { Box } from './camera'
 import type { Film, Segment } from './document'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { captionsAt, laidBelow, laidOn, liesAt, lookOf, movedTo } from './captions'
+import { captionsAt, draggedTo, laidBelow, laidOn, liesAt, lookOf, movedTo } from './captions'
 import { carried } from './entrances'
 import { seenAt } from './adding'
 import { aimSet, isMoved, setTo, shotThen } from './changing'
@@ -269,8 +269,7 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
           bench.perform([{ do: 'film', set: { captions: { below: { ...film.captions!.below!, x, y } } } }], 'caption', { key })
         } else if (read) {
           const { caption } = read
-          // One that goes alone has a place of its own from then on, whoever it is seen with.
-          const to = movedTo(film, read.look, caption.look ? { ...read.laid, off: 0 } : read.laid, { x: by.x * film.frame.width, y: by.y * film.frame.height })
+          const to = draggedTo(pen, film, caption, read.laid, { x: by.x * film.frame.width, y: by.y * film.frame.height })
           // One that looks otherwise than the others goes there alone.
           const { look } = caption
           bench.perform([look ? { do: 'change', id: caption.id, set: { look: { ...look, x: to.x, y: to.y, ...(look.aside ? { aside: false } : {}) } } } : { do: 'film', set: { captions: to } }], 'caption', { key })

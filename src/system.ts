@@ -4,7 +4,7 @@
 export const mac = /mac/i.test(navigator.platform)
 
 /** On Windows. */
-const windows = /^win/i.test(navigator.platform)
+export const windows = /^win/i.test(navigator.platform)
 
 /** In the desktop app, not the page alone in a browser. */
 export const desktop = '__TAURI_INTERNALS__' in globalThis
