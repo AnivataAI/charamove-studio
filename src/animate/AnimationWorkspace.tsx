@@ -293,6 +293,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
       return false
     }
   }
+  const addText = (row?: 'front' | 'backdrop') => act(() => setChosen(bench.addText(words.newText, row)))
   const addCaption = () => act(() => setChosen(bench.addCaption(words.newCaption)))
   const draft = async (settings: Film['draft'], of: { who: Who } = bench) => {
     const { who } = of
@@ -660,6 +661,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
         if (visit) setChosen(bench.perform([{ do: 'add', segment: { row: 'show', kind: 'on', ...visit } }], 'add').at(-1) ?? null)
       })) }] : []),
       row === 'caption' && { name: words.addCaption, run: from(addCaption) },
+      (row === 'caption' || row === 'front' || row === 'backdrop') && { name: words.addText, run: from(() => addText(row === 'backdrop' ? row : 'front')) },
       row === 'backdrop' && { name: words.addPicture, run: from(() => void put('picture')) },
       (row === 'backdrop' || row === 'front') && { name: words.addPictureFront, run: from(() => void put('picture', 'front')) },
       row === 'voice' && !film.action && { name: copy.setTo(words.voice, has('voice') ? words.swap : words.put), run: () => void put('voice') },

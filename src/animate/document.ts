@@ -76,8 +76,10 @@ export const MOUTH_SIZES = [0.5, 1.5] as const
 export const sceneSince = ({ code }: Scene): number => (usesOf(code).includes('parts') ? PARTS_SINCE : hasPlaces(code) ? PLACES_SINCE : sums(code) ? KEYS_SINCE : usesOf(code).includes('each') ? ONLY_SINCE : usesOf(code).length > 0 ? EFFECTS_SINCE : CODE_SINCE)
 /** The version that knows one to stand so. */
 export const standSince = ({ x, y, size, angle, flip }: Film['stand']): number => (angle || flip || !within(x, -1, 2) || !within(y, 0, 3) || size < 0.1 ? PLACED_SINCE : OLDEST)
+/** The version that knows captions to look so. */
+export const captionsSince = (captions: Captions | undefined): number => (!captions ? OLDEST : captions.edgeColour || captions.back || captions.weight !== undefined || captions.spacing !== undefined || !['sans', 'serif'].includes(captions.font) || captions.size > 0.2 ? PLACED_SINCE : captions.aside ? ASIDE_SINCE : OLDEST)
 /** The version that knows what is on `row`. */
-export const versionFor = ({ row, kind, amount, curve, who, stand, enter, leave, layer, opacity, blend, mask, only, values, move, cut, lights, alone, place, keys, ...more }: { row: Row, place?: Placed, keys?: Changes, alone?: boolean, only?: string, values?: SceneValues, cut?: string, lights?: number, move?: Move, roll?: number, turn?: number, depth?: number, hand?: number, beat?: number, kind?: string, amount?: number, curve?: Curve, who?: string, stand?: Film['stand'], enter?: Way, leave?: Way, layer?: number, opacity?: number, blend?: Blend, mask?: string }): number => (place || keys || (stand && standSince(stand) > OLDEST) || (row === 'show' && opacity !== undefined) || (row === 'front' && (kind === 'picture' || kind === 'video')) ? PLACED_SINCE : alone ? ALONE_SINCE : row === 'her' && kind === 'beam' ? BEAM_SINCE : isPart(mask) ? PARTS_SINCE : Object.values(values ?? {}).some(value => isPlace(isKeyed(value) ? value[0]?.value : value)) ? PLACES_SINCE : Object.values(values ?? {}).some(isKeyed) ? KEYS_SINCE : only ? ONLY_SINCE : isLens({ move, ...more }) || cut || lights || (row === 'her' && kind === 'open') ? LENS_SINCE : layer !== undefined || opacity !== undefined || blend || mask ? LAID_SINCE : kind === 'code' || row === 'front' ? CODE_SINCE : rises(kind) && amount! > 1 ? RISE_SINCE : enter || leave ? WAYS_SINCE : stand ? VISITS_SINCE : row === 'show' || who !== undefined ? CAST_SINCE : kind === 'recorded' ? RECORDED_SINCE : row === 'her' && kind === 'laugh' ? LAUGH_SINCE : curve ? CURVE_SINCE : kind === 'video' ? 4 : KNOWN_SINCE[row] ?? OLDEST)
+export const versionFor = ({ row, kind, amount, curve, who, stand, enter, leave, layer, opacity, blend, mask, only, values, move, cut, lights, alone, place, keys, look, ...more }: { row: Row, place?: Placed, keys?: Changes, look?: Segment['look'], alone?: boolean, only?: string, values?: SceneValues, cut?: string, lights?: number, move?: Move, roll?: number, turn?: number, depth?: number, hand?: number, beat?: number, kind?: string, amount?: number, curve?: Curve, who?: string, stand?: Film['stand'], enter?: Way, leave?: Way, layer?: number, opacity?: number, blend?: Blend, mask?: string }): number => (place || keys || look || (stand && standSince(stand) > OLDEST) || (row === 'show' && opacity !== undefined) || (row === 'front' && (kind === 'picture' || kind === 'video')) ? PLACED_SINCE : alone ? ALONE_SINCE : row === 'her' && kind === 'beam' ? BEAM_SINCE : isPart(mask) ? PARTS_SINCE : Object.values(values ?? {}).some(value => isPlace(isKeyed(value) ? value[0]?.value : value)) ? PLACES_SINCE : Object.values(values ?? {}).some(isKeyed) ? KEYS_SINCE : only ? ONLY_SINCE : isLens({ move, ...more }) || cut || lights || (row === 'her' && kind === 'open') ? LENS_SINCE : layer !== undefined || opacity !== undefined || blend || mask ? LAID_SINCE : kind === 'code' || row === 'front' ? CODE_SINCE : rises(kind) && amount! > 1 ? RISE_SINCE : enter || leave ? WAYS_SINCE : stand ? VISITS_SINCE : row === 'show' || who !== undefined ? CAST_SINCE : kind === 'recorded' ? RECORDED_SINCE : row === 'her' && kind === 'laugh' ? LAUGH_SINCE : curve ? CURVE_SINCE : kind === 'video' ? 4 : KNOWN_SINCE[row] ?? OLDEST)
 
 /** The rows of the timeline, top to bottom; `show` is when a figure is seen, `front` what is before them all, under the words. */
 export const ROWS = ['camera', 'show', 'her', 'mouth', 'caption', 'front', 'backdrop', 'sound'] as const
@@ -102,7 +104,7 @@ export const KINDS = {
 /** What stands on the other rows. */
 export const SOUNDS = ['voice', 'backing'] as const
 /** What stands behind her. */
-export const BACKDROPS = ['picture', 'video', 'code'] as const
+export const BACKDROPS = ['picture', 'video', 'text', 'code'] as const
 /** And before her, under the words. */
 export const FRONTS = BACKDROPS
 
@@ -233,6 +235,8 @@ export interface Segment {
   strong?: boolean
   /** Of a caption made by itself and changed since: what it said, and when, to know its line again. */
   of?: { text: string, start: number }
+  /** Of a text: how it looks. Of a caption: what of it is otherwise than of all of them, where it stands and how large it is among it. */
+  look?: Partial<Look & Pick<Captions, 'x' | 'y' | 'size' | 'aside'>>
 }
 
 export interface Media {
@@ -273,15 +277,32 @@ export interface Words {
 }
 
 /** How the words that are seen look, all alike. */
-export interface Captions {
+/** How letters look: those of the captions, or of a text in the picture. */
+export interface Look {
+  /** `sans`, `serif`, or what a font on this computer is called: where it is not, it is as `sans`. */
+  font: string
+  colour: string
+  edge: 'outline' | 'shadow' | 'none'
+  /** Of the outline or the shadow; light around dark letters and dark around light ones, when it is not said. */
+  edgeColour?: string
+  /** How thick the letters are, 100 to 900. */
+  weight?: number
+  /** How much farther from each other they are, by their size. */
+  spacing?: number
+  /** What is laid under them, #rrggbb, or #rrggbbaa for one seen through. */
+  back?: string
+  /** Of a text: to which side its rows are, and whether it is written down in columns, from the right. */
+  align?: (typeof ALIGNS)[number]
+  vertical?: boolean
+}
+export const ALIGNS = ['left', 'middle', 'right'] as const
+
+export interface Captions extends Omit<Look, 'align' | 'vertical'> {
   /** Where they stand: 0 left and top, 1 right and foot, of the room they leave. */
   x: number
   y: number
   /** How large, by the frame's shorter side. */
   size: number
-  font: 'sans' | 'serif'
-  colour: string
-  edge: 'outline' | 'shadow' | 'none'
   /** One that would lie over a face is above or below it. */
   aside?: boolean
   /** All of them were taken out: none is made by itself any more. */
@@ -322,9 +343,26 @@ export const usualCaptions = ({ width, height }: { width: number, height: number
 export const firstCaptions = (frame: { width: number, height: number }): Captions => ({ ...usualCaptions(frame), aside: true })
 
 /** What is wrong with `captions`, or null. */
-export function wrongCaptions({ x, y, size, font, colour, edge, aside = false }: Captions): string | null {
-  return within(x, 0, 1) && within(y, 0, 1) && within(size, 0.02, 0.2) && ['sans', 'serif'].includes(font) && /^#[0-9a-f]{6}$/i.test(colour) && ['outline', 'shadow', 'none'].includes(edge) && typeof aside === 'boolean'
-    ? null : 'captions must be x and y 0 to 1, size 0.02 to 0.2, font sans or serif, colour #rrggbb, edge outline, shadow or none, aside true or false'
+export function wrongCaptions({ x, y, size, aside = false, out: _, ...look }: Captions): string | null {
+  return wrongLook(look, false) ?? (within(x, 0, 1) && within(y, 0, 1) && within(size, ...CAPTION_SIZES) && typeof aside === 'boolean' ? null : `captions must be x and y 0 to 1, size ${CAPTION_SIZES.join(' to ')}, aside true or false`)
+}
+/** Between which captions are large, by the frame's shorter side. */
+const CAPTION_SIZES = [0.02, 0.4] as const
+
+const isSeenThrough = (value: unknown) => typeof value === 'string' && /^#(?:[0-9a-f]{6}|[0-9a-f]{8})$/i.test(value)
+/** What is wrong with how letters look, or null; `ofText`: of a text, not of captions. */
+function wrongLook(look: Partial<Look>, ofText: boolean): string | null {
+  const { font = 'sans', colour = '#ffffff', edge = 'none', edgeColour, weight = 400, spacing = 0, back, align, vertical, ...more } = look
+  if (Object.keys(more).length > 0) return `a look has no ${Object.keys(more).join(', ')}`
+  if (typeof font !== 'string' || !/^[^"\\;{}\n]{1,80}$/.test(font)) return 'font must be sans, serif, or what a font is called, 1 to 80 letters'
+  if (!isColour(colour) || (edgeColour !== undefined && !isColour(edgeColour))) return 'colour and edgeColour must be #rrggbb'
+  if (back !== undefined && !isSeenThrough(back)) return 'back must be #rrggbb or #rrggbbaa'
+  if (!['outline', 'shadow', 'none'].includes(edge)) return 'edge must be outline, shadow or none'
+  if (!within(weight, 100, 900)) return 'weight must be 100 to 900'
+  if (!within(spacing, -0.5, 5)) return 'spacing must be −0.5 to 5'
+  if (!ofText && (align !== undefined || vertical !== undefined)) return 'align and vertical are for the kind text only'
+  if (align !== undefined && !ALIGNS.includes(align)) return `align must be ${ALIGNS.join(', ')}`
+  return vertical === undefined || typeof vertical === 'boolean' ? null : 'vertical must be true or false'
 }
 
 /**
@@ -594,6 +632,9 @@ const isNumber = (value: unknown): value is number => typeof value === 'number' 
 const within = (value: unknown, least: number, most: number) => isNumber(value) && value >= least && value <= most
 const isCurve = (value: unknown): value is Curve => Array.isArray(value) && value.length === 4 && value.every((each, index) => (index % 2 ? within(each, -0.5, 1.5) : within(each, 0, 1)))
 
+/** What may lie somewhere instead of filling the frame. */
+const LYING: readonly string[] = ['picture', 'video', 'text']
+
 /** What is wrong with `segment` in `film`, in words for whoever asked for it; null when it is sound. */
 export function wrongWith(segment: Segment, film: Pick<Film, 'media' | 'recordings' | 'scenes' | 'seconds' | 'action' | 'others'>): string | null {
   if (film.action && segment.cut) return 'an action is not cut: it goes from one pose to the next'
@@ -645,8 +686,20 @@ export function wrongWith(segment: Segment, film: Pick<Film, 'media' | 'recordin
   if (segment.layer !== undefined && !(Number.isInteger(segment.layer) && within(segment.layer, 0, MOST_LAYERS))) return `layer must be a whole number, 0 to ${MOST_LAYERS}`
   if (segment.lights !== undefined && !(isByPicture(segment) && within(segment.lights, 0, 1))) return 'lights is for a picture or a video on the row backdrop: 0 to 1'
   if (segment.place !== undefined) {
-    if (!isLaid(segment.row) || (segment.kind !== 'picture' && segment.kind !== 'video')) return `place is for a picture or a video on the rows ${LAID.join(' and ')} only`
+    if (!isLaid(segment.row) || !LYING.includes(segment.kind)) return `place is for a picture, a video or a text on the rows ${LAID.join(' and ')} only`
     const wrong = wrongPlace(segment.place)
+    if (wrong) return wrong
+  }
+  if (segment.kind === 'text') {
+    if (!segment.place) return 'a text needs a place: x, y and size'
+    if (!isText(segment.text) || segment.text.trim() === '') return `text must be 1 to ${MOST_LETTERS} letters`
+    if (segment.media !== undefined) return 'a text has no media'
+  }
+  if (segment.look !== undefined) {
+    const { x = 0, y = 0, size = 0.1, aside = false, ...look } = segment.look
+    if (segment.kind !== 'text' && segment.row !== 'caption') return 'look is for a caption and for the kind text only'
+    if (segment.kind === 'text' && ['x', 'y', 'size', 'aside'].some(name => name in segment.look!)) return 'where a text is and how large is set in place'
+    const wrong = wrongLook(look, segment.kind === 'text') ?? wrongCaptions({ ...look, x, y, size, aside } as Captions)
     if (wrong) return wrong
   }
   const changes = wrongChanges(segment)
@@ -679,7 +732,7 @@ export function wrongWith(segment: Segment, film: Pick<Film, 'media' | 'recordin
     if (wrong) return wrong
   } else if (segment.scene !== undefined || segment.values !== undefined) {
     return 'scene and values are for the kind code'
-  } else if (isLaid(segment.row) || segment.row === 'sound') {
+  } else if (segment.row === 'sound' || (isLaid(segment.row) && segment.kind !== 'text')) {
     const media = segment.media === undefined ? undefined : film.media[segment.media]
     if (!media) return 'media must name one of the film’s'
     if (media.kind !== (segment.row === 'sound' ? 'sound' : segment.kind)) return `${segment.media} is a ${media.kind}`
@@ -844,7 +897,7 @@ export function withLook(film: Film, look?: Captions): Film {
     const { out: _, ...captions } = film.captions ?? look ?? firstCaptions(film.frame)
     film.captions = captions
   }
-  film.version = film.segments.reduce((most, segment) => Math.max(most, versionFor(segment)), Math.max(film.version, film.action?.lines ? LINES_SINCE : OLDEST, film.lettering ? LETTERING_SINCE : OLDEST, film.captions?.aside ? ASIDE_SINCE : OLDEST, film.mouthSize !== undefined ? MOUTH_SIZE_SINCE : OLDEST, film.plan ? PLAN_SINCE : OLDEST, ...(film.plan?.put ?? []).map(versionFor), figureSince(film.figure), ...(film.others ?? []).map(({ figure }) => figureSince(figure)), film.others?.length ? CAST_SINCE : OLDEST, ...Object.values(film.scenes ?? {}).map(sceneSince)))
+  film.version = film.segments.reduce((most, segment) => Math.max(most, versionFor(segment)), Math.max(film.version, film.action?.lines ? LINES_SINCE : OLDEST, film.lettering ? LETTERING_SINCE : OLDEST, captionsSince(film.captions), film.mouthSize !== undefined ? MOUTH_SIZE_SINCE : OLDEST, film.plan ? PLAN_SINCE : OLDEST, ...(film.plan?.put ?? []).map(versionFor), figureSince(film.figure), ...(film.others ?? []).map(({ figure }) => figureSince(figure)), film.others?.length ? CAST_SINCE : OLDEST, ...Object.values(film.scenes ?? {}).map(sceneSince)))
   return film
 }
 

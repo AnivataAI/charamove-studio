@@ -12,7 +12,7 @@ import { parted } from './captions.ts'
 import { notOfPlace, tidyChanges } from './changing.ts'
 import { cutsIn, cutsOut } from './cuts.ts'
 import { passing } from './entrances.ts'
-import { ASIDE_SINCE, CAST_SINCE, endOf, figureSince, FRAME_RATES, idsOf, intoAfter, isByFigures, isLaid, LETTERING_SINCE, LINES_SINCE, LONGEST, MOST_CAST, MOST_SCENES, MOST_SEGMENTS, MOUTH_SIZE_SINCE, MOUTH_SIZES, mayCut, mediaOf, mostOf, newId, partsWithin, PLAN_SINCE, sceneSince, SHORTEST, standSince, firstCaptions, usualCaptions, usualLettering, versionFor, wrongAction, wrongCaptions, wrongLettering, wrongParts, wrongScene, wrongWith, wrongStand } from './document.ts'
+import { captionsSince, CAST_SINCE, endOf, figureSince, FRAME_RATES, idsOf, intoAfter, isByFigures, isLaid, LETTERING_SINCE, LINES_SINCE, LONGEST, MOST_CAST, MOST_SCENES, MOST_SEGMENTS, MOUTH_SIZE_SINCE, MOUTH_SIZES, mayCut, mediaOf, mostOf, newId, partsWithin, PLAN_SINCE, sceneSince, SHORTEST, standSince, firstCaptions, usualCaptions, usualLettering, versionFor, wrongAction, wrongCaptions, wrongLettering, wrongParts, wrongScene, wrongWith, wrongStand } from './document.ts'
 import { mendable, mended } from './pulse.ts'
 import { wrongRecording } from './recording.ts'
 
@@ -67,6 +67,10 @@ function tidied(segment: Segment): Segment {
     const { angle, flip, ...place } = next.place
     next.place = { ...place, ...(angle ? { angle } : {}), ...(flip ? { flip } : {}) }
   }
+  if (next.look) {
+    next.look = plainly(next.look)
+    if (Object.keys(next.look).length === 0) delete next.look
+  }
   if (next.keys) {
     next.keys = tidyChanges(next.keys)
     if (!next.keys) delete next.keys
@@ -94,6 +98,9 @@ function tidied(segment: Segment): Segment {
   }
   return next
 }
+
+/** `all` without what is not given, or taken away. */
+const plainly = <T extends object>(all: T): T => Object.fromEntries(Object.entries(all).filter(([, value]) => value !== undefined && value !== null)) as T
 
 /** Where one stands, without what is as usual of it. */
 function tidyStand({ angle, flip, ...stand }: Film['stand']): Film['stand'] {
@@ -234,7 +241,7 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       let look = next.captions
       // Where they were put by themselves they go by the frame.
       if (set.frame && look && look.y === usualCaptions(next.frame).y) look = { ...look, y: usualCaptions(set.frame).y }
-      if (captions) look = { ...(look ?? firstCaptions(set.frame ?? next.frame)), ...captions }
+      if (captions) look = plainly({ ...(look ?? firstCaptions(set.frame ?? next.frame)), ...captions })
       const badly = captions && wrongCaptions(look!)
       if (badly) throw new Refused(at, badly)
       next = { ...next, ...set, ...(look === next.captions ? {} : { captions: look }), ...(captions ? { version: Math.max(next.version, versionFor({ row: 'caption' })) } : {}), ...(words === undefined ? {} : { words: words ?? undefined }) }
@@ -370,7 +377,7 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
     segments = segments.map(segment => (segment?.row === 'backdrop' && endOf(segment) > end && endOf(segment) < next.seconds && film.segments.some(({ id, start, duration }) => id === segment.id && start === segment.start && duration === segment.duration) ? { ...segment, duration: tidy(next.seconds - segment.start) } : segment))
   }
   if (next.action?.lines && next.version < LINES_SINCE) next = { ...next, version: LINES_SINCE }
-  if (next.captions?.aside && next.version < ASIDE_SINCE) next = { ...next, version: ASIDE_SINCE }
+  if (next.captions && next.version < captionsSince(next.captions)) next = { ...next, version: captionsSince(next.captions) }
   if (next.mouthSize !== undefined && next.version < MOUTH_SIZE_SINCE) next = { ...next, version: MOUTH_SIZE_SINCE }
   /** As one wants it, by itself or with a plan. */
   const takesOut = steps.some(step => step.do === 'remove' || (step.do === 'plan' && step.take !== undefined))
