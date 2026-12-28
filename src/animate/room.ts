@@ -6,8 +6,8 @@ import type { Film, Segment } from './document.ts'
 import { wholeFilm } from './cast.ts'
 import { endOf, idsOf, intoAfter, laneOf, newId, SHORTEST } from './document.ts'
 
-/** What must become of the others for `segment` to stand where it does; a new one is named as none of `taken` is. `asked`: backdrops of its layer make room too. */
-export function roomFor(film: Pick<Film, 'segments' | 'media'>, segment: Segment, taken: Iterable<string> = [], asked = false): Step[] {
+/** What must become of the others for `segment` to stand where it does; a new one is named as none of `taken` is. `asked`: backdrops of its layer make room too. `within`: what it is put in the middle of goes on after it. */
+export function roomFor(film: Pick<Film, 'segments' | 'media'>, segment: Segment, taken: Iterable<string> = [], asked = false, within = false): Step[] {
   if (segment.row === 'her' && segment.part !== 'performance') return []
   // Those before everyone lie over each other, and those behind them.
   if (segment.row === 'front' || (segment.row === 'backdrop' && !asked)) return []
@@ -20,7 +20,7 @@ export function roomFor(film: Pick<Film, 'segments' | 'media'>, segment: Segment
     if (other.id === segment.id || laneOf(other) !== lane || other.start >= endOf(segment) - least || endOf(other) <= segment.start + least) continue
     const before = segment.start - other.start
     const after = endOf(other) - endOf(segment)
-    if (segment.part === 'performance' && before >= SHORTEST && after >= SHORTEST) {
+    if ((segment.part === 'performance' || (within && STANDS[segment.row] === undefined)) && before >= SHORTEST && after >= SHORTEST) {
       // What is done over in the middle of a performance leaves what was before it and what comes after.
       const as = newId(film, used)
       used.add(as)

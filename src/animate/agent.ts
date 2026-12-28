@@ -51,8 +51,9 @@ import { Conflict } from './filmStore.ts'
 import { framesOf } from './exportFrames.ts'
 import { BESIDE, cellsOf, sheetsOf } from './exportPictures.ts'
 import { layerOver } from './layers.ts'
-import { roomFor } from './room.ts'
-import { around } from './shots.ts'
+import { copied } from './arrange.ts'
+import { barred, roomFor, shiftOf } from './room.ts'
+import { around, shifted } from './shots.ts'
 import { readingsOf, readLines } from './hearing.ts'
 import { NotDone, refuseElsewhere } from './notDone.ts'
 import { BLANK, frameOf, readyAction } from './readyActions.ts'
@@ -772,11 +773,14 @@ export class Agent {
     const { her } = this.bench.state
     const rated: (() => void)[] = []
     const written = (step: AskedStep, now: Film) => this.asWritten(step, now, her?.run.size, rated)
-    const asked = (film.action?.lines || steps.some(({ make_room: room, row, segment, set }) => room || row !== undefined || segment?.stand || (set?.stand && steps.length > 1)) || steps.filter(({ do: what }) => what === 'film' || what === 'cast' || what === 'leave').length > 1 ? stepsOf(steps, film, her?.run.size, written) : steps.map((step, index) => stepOf(written(step, film), index, film, her?.run.size))).map(step => (her && step.do === 'split' ? { ...step, her: her.run } : step))
+    const asked = (film.action?.lines || steps.some(({ do: what, make_room: room, row, segment, set }) => TOGETHER.includes(what) || room || row !== undefined || segment?.stand || (set?.stand && steps.length > 1)) || steps.filter(({ do: what }) => what === 'film' || what === 'cast' || what === 'leave').length > 1 ? stepsOf(steps, film, her?.run.size, written) : steps.map((step, index) => stepOf(written(step, film), index, film, her?.run.size))).map(step => (her && step.do === 'split' ? { ...step, her: her.run } : step))
     const after = done(film, asked, 'agent')
     const touched = touchedBetween(film, after)
     const now = new Map(after.segments.map(segment => [segment.id, segment]))
-    const changed = touched.flatMap(id => now.get(id) ?? [])
+    const all = touched.flatMap(id => now.get(id) ?? [])
+    // Of many that are only elsewhere now it is enough to know how many.
+    const were = new Map(film.segments.map(segment => [segment.id, segment]))
+    const changed = steps.some(({ do: what }) => TOGETHER.includes(what)) && all.length > MOST_MOVED ? all.filter(segment => !isMoved(were.get(segment.id), segment)) : all
     this.refuseGestures(changed, after)
     await this.scenes.refuseWrong(after, new Map(asked.flatMap((step, index): [string, Record<string, never>][] => (step.do === 'change' && step.set.values ? [[step.id, step.set.values as never]] : step.do === 'add' && step.segment.values ? [[changed.find(segment => segment.scene === step.segment.scene && segment.start === step.segment.start && !film.segments.some(({ id }) => id === segment.id))?.id ?? `steps[${index}]`, step.segment.values as never]] : []))))
     if (dry_run) store.refuseStale(read!, by, touched)
@@ -790,6 +794,7 @@ export class Agent {
         rev: revOf(store),
         ...(dry_run ? { dry_run: true } : {}),
         changed: changed.map(this.plainIn(after)),
+        ...(changed.length < all.length ? { moved: all.length - changed.length, moved_how: 'So many others begin at another time now, and are as they were: get_project tells when.' } : {}),
         removed: touched.filter(id => !id.startsWith('film.') && !now.has(id)),
         ...(touched.some(id => id.startsWith('film.')) ? { film: { source_name: after.name, ...(after.action ? { action: after.action } : {}), seconds: after.seconds, frame: after.frame, stand: after.stand, ...(after.others ? { cast: this.cast(after), drawn_from_back_to_front: inOrder(after).map(idOf) } : {}), mouthShift: after.mouthShift, mouthSize: after.mouthSize, ...(after.captions ? { captions: after.captions } : {}), ...(after.lettering ? { lettering: after.lettering, ...designOf(after) } : {}), ...(after.action ? await this.written(after) : {}) } } : {}),
         ...(touched.includes('film.beats') ? musicOf(after) : {}),
@@ -1074,7 +1079,15 @@ const otherIn = ({ plan, segments }: Film): object => {
 
 const revOf = (store: Pick<FilmStore, 'opening' | 'rev'>) => `${store.opening}.${store.rev}`
 
-interface AskedStep { do: string, id?: string, who?: string, row?: Row, make_room?: boolean, at?: number, fix?: BeatFix, segment?: Segment, set?: Record<string, unknown> }
+/** So many that were moved are told of one by one. */
+const MOST_MOVED = 30
+/** Whether `now` is what it was, at another time. */
+const isMoved = (was: Segment | undefined, now: Segment) => was !== undefined && besideTime(was) === besideTime(now)
+const besideTime = ({ start: _, source: __, locked: ___, of: ____, ...segment }: Segment) => JSON.stringify(segment)
+
+/** Steps that are made of several, or after which others are elsewhere. */
+const TOGETHER: readonly string[] = ['copy', 'shift', 'insert_time', 'remove_time']
+interface AskedStep { do: string, id?: string, who?: string, row?: Row, make_room?: boolean, at?: number, seconds?: number, ids?: string[], from?: number, to?: number, by?: number, fix?: BeatFix, segment?: Segment, set?: Record<string, unknown> }
 
 /** A step as the bench does it, of what an AI gave. */
 function stepOf(step: AskedStep, index: number, film: Film, canvas: Size = film.frame): Step {
@@ -1114,6 +1127,8 @@ function stepOf(step: AskedStep, index: number, film: Film, canvas: Size = film.
       return { do: 'beats', media: backing.media!, fix: need(step.fix, 'fix') }
     }
     case 'split': return { do: 'split', id: need(step.id, 'id'), at: need(step.at, 'at') }
+    case 'insert_time': return { do: 'insert', at: need(step.at, 'at'), seconds: need(step.seconds, 'seconds') }
+    case 'remove_time': return { do: 'excise', from: need(step.from, 'from'), to: need(step.to, 'to') }
     case 'leave': return { do: 'leave', who: whoOf(need(step.who, 'who')) }
     case 'cast': {
       const who = whoOf(need(step.who, 'who'))
@@ -1161,11 +1176,17 @@ function stepsOf(steps: readonly AskedStep[], film: Film, canvas: Size | undefin
   }
   const dialogue = film.action?.lines !== undefined
   return steps.flatMap((step, index) => {
-    if (step.row !== undefined) {
+    if (step.row !== undefined && step.do !== 'shift') {
       if (step.do !== 'remove' || step.id !== undefined || step.make_room) throw new Refused(index, 'row goes with remove alone, without id: all that is on it is taken out')
       if (dialogue && step.row === 'sound') throw new Refused(index, 'lines of dialogue are taken out one by one, by id')
       const all = now.segments.filter(({ row, who }) => row === step.row && (step.who === undefined || who === whoOf(step.who))).map(({ id }): Step => ({ do: 'remove', id }))
       now = done(now, all, 'agent')
+      return all
+    }
+    if (step.do === 'copy' || step.do === 'shift') {
+      const all = step.do === 'copy' ? copiesOf(step, index, now, used) : shiftOfThose(step, index, now)
+      now = done(now, all, 'agent')
+      for (const { id } of now.segments) used.add(id)
       return all
     }
     if (step.make_room && !['add', 'change', 'remove'].includes(step.do)) throw new Refused(index, 'make_room goes with add, change or remove')
@@ -1202,6 +1223,40 @@ function stepsOf(steps: readonly AskedStep[], film: Film, canvas: Size | undefin
     }
     return all
   })
+}
+
+/** Those that are named, as they are in `film`; refused where one is not there, or is a line of dialogue. */
+function named(step: AskedStep, index: number, film: Film): Segment[] {
+  const lines = film.action?.lines ? new Set(linesIn(film).map(({ id }) => id)) : null
+  return [...new Set(step.ids)].map(id => {
+    const segment = film.segments.find(segment => segment.id === id)
+    if (!segment) throw new Refused(index, `there is no segment ${id}`)
+    if (lines?.has(id)) throw new Refused(index, `${id} is a line of dialogue: it lies after the one before it, and is there once`)
+    return segment
+  })
+}
+
+/** Has those that are named there once more; none is called as one of `used`. */
+function copiesOf(step: AskedStep, index: number, film: Film, used: ReadonlySet<string>): Step[] {
+  if (!step.ids?.length || step.at === undefined) throw new Refused(index, 'ids and at are needed to copy')
+  const who = step.who === undefined ? undefined : { who: whoOf(step.who) }
+  if (who?.who !== undefined && !otherOf(film, who.who)) throw new Refused(index, `there is no figure ${step.who}`)
+  const { steps, left } = copied(film, named(step, index, film), step.at, who, used)
+  if (left > 0) throw new Refused(index, `${left} of them would begin after the film’s end, ${film.seconds} s: make it longer first, or copy fewer`)
+  return steps
+}
+
+/** Moves those that are named, or all that begin from a time on, together. */
+function shiftOfThose(step: AskedStep, index: number, film: Film): Step[] {
+  const { ids, from, to = Infinity, by, row } = step
+  if (by === undefined || (ids === undefined) === (from === undefined) || (ids && (row !== undefined || step.to !== undefined))) throw new Refused(index, 'shift takes by, and either ids or from, with to and row where only some of those are meant')
+  const line = (segment: Segment) => film.action?.lines !== undefined && segment.row === 'sound'
+  const those = ids ? named(step, index, film) : film.segments.filter(segment => segment.start >= from! - 0.0005 && segment.start < to && (row === undefined || segment.row === row) && (step.who === undefined || segment.who === whoOf(step.who)) && !line(segment))
+  if (those.length === 0) throw new Refused(index, 'nothing begins there')
+  const all = new Set(those.map(({ id }) => id))
+  const far = shiftOf(film, all, barred(film, all), by)
+  if (Math.abs(far - by) > 0.002) throw new Refused(index, `they can go ${thousandths(far)} s at most: farther they would leave the film, or lie on a caption or a mouth shape that stays`)
+  return shifted(film, all, by)
 }
 
 /** How one comes and goes, said by one word: at once, fading, or some way; as long as is usual for it, where that is not said. */

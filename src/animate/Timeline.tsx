@@ -132,7 +132,7 @@ interface Net {
 
 const adds = ({ shiftKey, metaKey, ctrlKey }: { shiftKey: boolean, metaKey: boolean, ctrlKey: boolean }) => shiftKey || (mac ? metaKey : ctrlKey)
 
-export function Timeline({ bench, state, film, who, onWork, picked, onPick, onError, menuOf, empty, marking, onMark, locked, span }: {
+export function Timeline({ bench, state, film, who, onWork, picked, onPick, onError, menuOf, empty, marking, onMark, locked, span, onSpan }: {
   bench: Bench
   state: BenchState
   /** As it is of whom the user works on (`who`): the others are in it by when they are seen. */
@@ -152,8 +152,10 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
   onMark: () => void
   /** It is only looked at: a press goes to what is pressed. */
   locked: boolean
-  /** The time that is spoken of. */
+  /** The time that is spoken of, or chosen. */
   span: { from: number, to: number } | null
+  /** Chooses a time; left out where none can be. */
+  onSpan?: (from: number, to: number) => void
 }) {
   const remarks = useRemarks(ofFilm(film.id))
   const box = useRef<HTMLDivElement>(null)
@@ -303,8 +305,32 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
     LINE,
     { name: words.wholeLine, disabled: zoom === null, run: () => setZoom(null) },
   ], event.currentTarget)
+  /** Draws the time that is chosen, from where the ruler is pressed. */
+  const spanFrom = (event: Press<HTMLElement>, choose: NonNullable<typeof onSpan>) => {
+    const element = event.currentTarget
+    const near = [0, film.seconds, bench.time, ...beats, ...film.segments.filter(({ row }) => row !== 'mouth').flatMap(segment => [segment.start, endOf(segment)])]
+    const at = (clientX: number) => { const time = Math.max(0, Math.min(film.seconds, timeAt(clientX))); return caught(time, near, REACH / scale) ?? time }
+    const from = at(event.clientX)
+    along.current!.from(event.clientX)
+    element.setPointerCapture(event.pointerId)
+    const to = (clientX: number) => { const to = at(clientX); choose(Math.min(from, to), Math.max(from, to)) }
+    const move = ({ clientX }: PointerEvent) => {
+      to(clientX)
+      along.current!.to(clientX, () => to(clientX))
+    }
+    const end = () => {
+      along.current!.stop()
+      element.removeEventListener('pointermove', move)
+      element.removeEventListener('pointerup', end)
+      element.removeEventListener('pointercancel', end)
+    }
+    element.addEventListener('pointermove', move)
+    element.addEventListener('pointerup', end)
+    element.addEventListener('pointercancel', end)
+  }
   const seekFrom = (event: Press<HTMLElement>) => {
     if (event.button !== 0) return
+    if (event.shiftKey && onSpan) return spanFrom(event, onSpan)
     const element = event.currentTarget
     const pressed = event.clientX
     let moved = false

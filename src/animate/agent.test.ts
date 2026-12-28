@@ -906,3 +906,28 @@ test('a place read of a frame is made a place of the picture, alone or as a mome
   assert.deepEqual(bench.film!.segments.find(({ id }) => id === 's9')!.values, { a: [{ at: 0, value: want }, { at: 2, value: { x: 0.5, y: 0.5 } }] })
   for (const wrong of [{ x: 0.6, y: 0.3, seen_at: 99 }, { x: 0.6, y: 0.3, seen_at: 1, with: 'c1' }, { x: 'a', y: 0.3, seen_at: 1 }, { x: 640, y: 300, seen_at: 1 }, { x: 62, y: 30, seen_at: 1 }]) assert.match(String((await failed('edit_timeline', set(wrong, (await did('get_project')).rev))).how), /seen_at/)
 })
+
+test('an AI copies, moves together, and puts time in or takes it out', async () => {
+  const { bench, did, failed } = await studio()
+  const { rev } = await did('open_project', { new: 'a' })
+  const first = await did('edit_timeline', { base_rev: rev, label: 'x', steps: [
+    { do: 'film', set: { seconds: 20 } },
+    { do: 'add', segment: { row: 'camera', kind: 'whole', start: 0, duration: 20 } },
+    ...Array.from({ length: 40 }, (_, index) => ({ do: 'add', segment: { ...nod, start: index / 4, duration: 0.2 } })),
+  ] })
+  const nods = first.changed.filter(({ kind }: { kind: string }) => kind === 'nod').map(({ id }: { id: string }) => id)
+  const copies = await did('edit_timeline', { base_rev: first.rev, label: 'x', steps: [{ do: 'copy', ids: nods.slice(0, 2), at: 12 }, { do: 'copy', ids: nods.slice(0, 2), at: 14 }] })
+  assert.deepEqual(copies.changed.map(({ start }: { start: number }) => start), [12, 12.25, 14, 14.25])
+  // Of many that only moved it is told how many.
+  const longer = await did('edit_timeline', { base_rev: copies.rev, label: 'x', steps: [{ do: 'insert_time', at: 0, seconds: 4 }] })
+  assert.deepEqual([longer.film.seconds, longer.moved, longer.changed.map(({ kind, duration }: { kind: string, duration: number }) => [kind, duration])], [24, 44, [['whole', 24]]])
+  const moved = await did('edit_timeline', { base_rev: longer.rev, label: 'x', steps: [{ do: 'shift', from: 16, by: 1, row: 'her' }] })
+  assert.deepEqual(moved.changed.map(({ start }: { start: number }) => start), [17, 17.25, 19, 19.25])
+  const shorter = await did('edit_timeline', { base_rev: moved.rev, label: 'x', steps: [{ do: 'remove_time', from: 0, to: 15 }, { do: 'shift', ids: [copies.changed[0].id], by: -1 }] })
+  assert.deepEqual([shorter.film.seconds, bench.film!.segments.filter(({ kind }) => kind === 'nod').map(({ start }) => start)], [9, [1, 2.25, 4, 4.25]])
+  const batch = (step: unknown) => ({ base_rev: shorter.rev, label: 'x', steps: [step] })
+  for (const [step, why] of [
+    [{ do: 'copy', ids: ['zz'], at: 1 }, /no segment zz/], [{ do: 'copy', ids: [copies.changed[0].id], at: 30 }, /after the film’s end/],
+    [{ do: 'shift', by: 1 }, /either ids or from/], [{ do: 'shift', from: 0, by: -9 }, /at most/], [{ do: 'remove_time', from: 3, to: 90 }, /within the film/],
+  ] as const) assert.match((await failed('edit_timeline', batch(step))).how, why)
+})
