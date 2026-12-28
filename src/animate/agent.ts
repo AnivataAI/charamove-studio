@@ -788,8 +788,10 @@ export class Agent {
     const changed = steps.some(({ do: what }) => TOGETHER.includes(what)) && all.length > MOST_MOVED ? all.filter(segment => !isMoved(were.get(segment.id), segment)) : all
     this.refuseGestures(changed, after)
     await this.scenes.refuseWrong(after, new Map(asked.flatMap((step, index): [string, Record<string, never>][] => (step.do === 'change' && step.set.values ? [[step.id, step.set.values as never]] : step.do === 'add' && step.segment.values ? [[changed.find(segment => segment.scene === step.segment.scene && segment.start === step.segment.start && !film.segments.some(({ id }) => id === segment.id))?.id ?? `steps[${index}]`, step.segment.values as never]] : []))))
-    if (dry_run) store.refuseStale(read!, by, touched)
-    else {
+    if (dry_run) {
+      store.refuseSteps(asked)
+      store.refuseStale(read!, by, touched)
+    } else {
       store.perform(asked, label.trim() || 'change', { by, read })
       for (const keep of rated) keep()
     }
@@ -1107,10 +1109,10 @@ const MOST_MOVED = 30
 const isMoved = (was: Segment | undefined, now: Segment) => was !== undefined && besideTime(was) === besideTime(now)
 const besideTime = ({ start: _, source: __, locked: ___, of: ____, ...segment }: Segment) => JSON.stringify(segment)
 
-/** Steps that are made of several, or after which others are elsewhere. */
 /** What the part motion can move. */
 const CURVES_TOLD = { ...Object.fromEntries(CONTROL_NAMES.map(name => [name, { min: CONTROLS[name].min, max: CONTROLS[name].max, rest: CONTROLS[name].rest }])), how: 'For segments of the part motion, in values. Left and right are the picture’s: turn, tilt, lean and lookX go left below 0, right above. up and lookY: up above 0. bend: forward above 0. lidLeft, lidRight: 0 shut, 1 open. lips: down below 0, a smile above.' }
 
+/** Steps that are made of several, or after which others are elsewhere. */
 const TOGETHER: readonly string[] = ['copy', 'shift', 'insert_time', 'remove_time', 'put_action']
 interface AskedStep { do: string, id?: string, who?: string, row?: Row, make_room?: boolean, at?: number, seconds?: number, ids?: string[], from?: number, to?: number, by?: number, action?: string, fix?: BeatFix, segment?: Segment, set?: Record<string, unknown> }
 
@@ -1219,6 +1221,9 @@ function stepsOf(steps: readonly AskedStep[], film: Film, canvas: Size | undefin
       if (step.action === undefined || step.at === undefined) throw new Refused(index, 'action and at are needed to put_action')
       const who = whoOf(step.who)
       if (who !== undefined && !otherOf(now, who)) throw new Refused(index, `there is no figure ${step.who}`)
+      if (dialogue) throw new Refused(index, 'an action is not put into dialogue: give each line its own moves')
+      if (step.action === now.id) throw new Refused(index, 'that is the one that is open')
+      if (!(step.at >= 0 && step.at < now.seconds)) throw new Refused(index, `at is within the film, which is ${now.seconds} s long`)
       const all = putIn(filmOf(now, who), actions.get(step.action)!, step.at, who, used).steps
       now = done(now, all, 'agent')
       return all

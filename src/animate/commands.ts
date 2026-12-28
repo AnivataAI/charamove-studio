@@ -182,6 +182,11 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
         if (mayCut(changed) && changed.cut === 'both') changed.cut = 'in'
         else delete changed.cut
       }
+      // What it was control by control is nothing to what it is made.
+      if (segment.kind === 'curves' && changed.kind !== 'curves') {
+        if (!step.set.values) delete changed.values
+        if (step.set.into === undefined) delete changed.into
+      }
       if (changed.together && step.set.together === undefined && !mayJoin(changed)) delete changed.together
       const wrong = wrongWith(changed, next)
       if (wrong) throw new Refused(at, wrong)

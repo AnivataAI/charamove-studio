@@ -351,7 +351,7 @@
       "inputSchema": {
         "type": "object",
         "properties": {
-          "plan": {"type": "boolean", "description": "true: the steps are done in the plan (plan_film), and the film stays as it is. There: add, change, remove, split, copy, shift and make_room, of all rows but sound and mouth."},
+          "plan": {"type": "boolean", "description": "true: the steps are done in the plan (plan_film), and the film stays as it is. There: add, change, remove, split, copy, shift, make_room, and put_action where the film need not get longer and nothing of it was recorded, of all rows but sound and mouth."},
           "base_rev": { "type": "string", "description": "The rev you last read." },
           "label": { "type": "string", "maxLength": 80, "description": "What this change is, in a few words of the user's language." },
           "dry_run": { "type": "boolean", "description": "Only say what would change." },
@@ -447,7 +447,7 @@
                   "properties": {
                     "who": { "type": "string", "description": "Another figure does it from now on; c1: the first." },
                     "step": { "enum": ["forward", "back"], "description": "cast: one step before the others, or behind them." },
-                    "part": { "enum": ["performance", "head", "body", "face", "gaze", "gesture", "light"] },
+                    "part": { "enum": ["performance", "head", "body", "face", "gaze", "motion", "gesture", "light"] },
                     "kind": { "type": "string" },
                     "start": { "type": "number", "minimum": 0 },
                     "duration": { "type": "number", "minimum": 0.04 },

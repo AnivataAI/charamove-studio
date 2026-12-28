@@ -58,16 +58,12 @@ export function wrongMotion(values: unknown): string | null {
   return null
 }
 
-/** What `values` ask for `at` seconds into them, `amount` of it, by what of her it is. */
-export function askedOf(values: SceneValues | undefined, at: number, amount: number): Partial<Record<keyof Anime25DDriver, number>> {
-  const asked: Partial<Record<keyof Anime25DDriver, number>> = {}
-  for (const [name, value] of Object.entries(values ?? {})) {
-    if (!isControl(name)) continue
-    const { of, way, rest, late }: Control = CONTROLS[name]
-    const now = isKeyed(value) ? keyedAt(value as readonly Key[], at + late) : value
-    if (typeof now === 'number') asked[of] = (way ?? 1) * (rest + (now - rest) * amount)
-  }
-  return asked
+/** What `values` ask of `name`, one they have, `at` seconds into them, `amount` of it: as she is told it, not as it is in the picture. */
+export function askedOf(name: ControlName, values: SceneValues | undefined, at: number, amount: number): number {
+  const { way, rest, late }: Control = CONTROLS[name]
+  const value = values?.[name]
+  const now = isKeyed(value) ? keyedAt(value as readonly Key[], at + late) : value
+  return (way ?? 1) * (typeof now === 'number' ? rest + (now - rest) * amount : rest)
 }
 
 /** Whether her eyes are told how far to be open: she does not blink by herself then. */

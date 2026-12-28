@@ -26,13 +26,13 @@ test('what is written goes as its moments say, and only that', () => {
   assert.deepEqual(at(f, 9), at(plain, 9))
 })
 
-test('two in a row pass into each other, whatever each of them moves', () => {
+test('two in a row pass into each other in what both move', () => {
   const f = film(curves({ blush: 1, brows: 0.5 }), curves({ blush: 0.4 }, { id: 'n', start: 8, duration: 3 }))
   near(at(f, 7.9).accentBlush, 1)
-  const middle = at(f, 8.1)
-  near(middle.accentBlush, 0.7)
-  near(middle.browLift, 0.25)
-  near(at(f, 9).browLift, 0)
+  near(at(f, 8.1).accentBlush, 0.7)
+  // What the next one does not name goes back by itself, by its end.
+  assert.ok(at(f, 7.9).browLift! < 0.4)
+  near(at(f, 8.01).browLift, 0)
 })
 
 test('eyes that are told how far to be open do not blink by themselves', () => {
@@ -59,4 +59,38 @@ test('what cannot be is told by its name and its range', () => {
   refused({ turn: [{ at: 0, value: 2 }] }, /turn is a number from -1 to 1/)
   refused({ turn: '#ffffff' }, /turn is a number/)
   assert.equal(done(film(curves({ turn: 1, tilt: 1 })), [{ do: 'change', id: 'm', set: { values: { turn: null } as never } }], 'hand').segments.find(({ id }) => id === 'm')!.values!.turn, undefined)
+})
+
+/** No step from one frame to the next is larger than this in `film`. */
+const steady = (film: Film, name: 'headYaw' | 'headRoll' | 'lidL' | 'accentBlush', most: number) => {
+  for (let time = 0; time < 12; time += 1 / 60) assert.ok(Math.abs(at(film, time + 1 / 60)[name]! - at(film, time)[name]!) < most, `${name} at ${time}`)
+}
+
+test('one in the midst of another leaves it what it does not name, and gives back the rest', () => {
+  const f = film(curves({ turn: 0.8 }, { start: 1, duration: 8 }), curves({ blush: 1 }, { id: 'n', start: 3, duration: 2 }))
+  const without = film(curves({ turn: 0.8 }, { start: 1, duration: 8 }))
+  for (const time of [2.8, 4, 6, 8.95]) assert.equal(at(f, time).headYaw, at(without, time).headYaw)
+  steady(f, 'headYaw', 0.12)
+  const same = film(curves({ turn: 0.8 }, { start: 1, duration: 8 }), curves({ turn: -0.5 }, { id: 'n', start: 3, duration: 2 }))
+  near(at(same, 4).headYaw, -0.5, 0.06)
+  near(at(same, 6).headYaw, 0.8, 0.06)
+  steady(same, 'headYaw', 0.2)
+  // So it is with what goes on together, and with winks.
+  const tilts = [[1, 6], [3, 1]].map(([start, duration], index): Step => ({ do: 'add', segment: { id: `t${index}`, row: 'her', part: 'head', kind: 'tilt-left', start, duration, together: true } }))
+  steady(film(...tilts), 'headRoll', 0.12)
+  const winks = [[1, 6, 'wink-left'], [3, 1, 'wink-right']].map(([start, duration, kind], index): Step => ({ do: 'add', segment: { id: `t${index}`, row: 'her', part: 'face', kind, start, duration } as Asked }))
+  steady(film(...winks), 'lidL', 0.5)
+})
+
+test('a curve that goes past its end takes no control further than it goes', () => {
+  const f = film(curves({ lidLeft: 0, blush: 1 }, { ease: undefined, curve: [0.3, 1.5, 0.6, 1.5] } as never))
+  for (let time = 1.9; time < 8.2; time += 1 / 60) {
+    const { lidL, accentBlush } = at(f, time)
+    assert.ok(lidL! >= 0 && lidL! <= 1 && accentBlush! >= 0 && accentBlush! <= 1)
+  }
+})
+
+test('made something else, nothing is left of its values', () => {
+  const f = done(film(curves({ turn: 1 })), [{ do: 'change', id: 'm', set: { part: 'head', kind: 'nod' } }], 'hand')
+  assert.equal(f.segments[0].values, undefined)
 })
