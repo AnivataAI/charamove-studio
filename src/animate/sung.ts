@@ -54,41 +54,48 @@ const rowOf = (kana: string) => ROWS.findIndex(row => row.includes(kana))
 export function kanaTimes(line: Segment, mouth: readonly Segment[], until: number, readings: Readonly<Record<string, string>> = {}): number[] | null {
   const letters = lettersIn(line.text!).filter(letter => letter.trim() !== '')
   if (!letters.some(letter => /[\u3041-\u30fa]/.test(letter))) return null
-  const read = Object.keys(readings).filter(word => word !== '').sort((a, b) => b.length - a.length)
+  const known = Object.fromEntries(Object.entries(readings).map(([word, own]) => [word.replace(/\s+/g, ''), own]))
+  const read = Object.keys(known).filter(word => word !== '').sort((a, b) => b.length - a.length)
   /** The kana asked for, each with the place among the letters where it begins. */
-  const asked: { kana: string, place: number }[] = []
+  const asked: { kana: string, place: number, past: number }[] = []
   for (let index = 0; index < letters.length;) {
     const rest = letters.slice(index).join('')
     const word = read.find(word => rest.startsWith(word)) ?? letters[index]
     const long = lettersIn(word).length
-    const own = readings[word] ?? word
-    const kana = /^\p{P}+$/u.test(own) ? [] : /[\u3041-\u30fa]/.test(own) ? heardAs(own) : ['?', '?']
-    asked.push(...kana.map((each, place) => ({ kana: each, place: index + long * place / kana.length })))
+    const own = known[word] ?? word
+    const kana = /[\u3041-\u30fa]/.test(own) ? heardAs(own) : /[\p{L}\p{N}]/u.test(own.replaceAll('ー', '')) ? ['?', '?'] : []
+    asked.push(...kana.map((each, place) => ({ kana: each, place: index + long * place / kana.length, past: index + long * (place + 1) / kana.length })))
     index += long
   }
   const said = mouth.filter(({ start, duration, who }) => who === line.who && start + duration > line.start - 0.45 && start < until + 0.2)
-    .flatMap(({ text, start, duration }) => heardAs(text!).map((kana, index, all) => ({ kana, start: start + duration * index / all.length })))
+    .flatMap(({ text, start, duration }) => heardAs(text!).map((kana, index, all) => ({ kana, start: start + duration * index / all.length, end: start + duration * (index + 1) / all.length })))
+  // Of two alike, the one within its own time: a line said twice over is not to go by the second.
+  const off = said.map(({ start }) => (start < line.start - SOONER || start >= until ? 0.1 : 0))
   if (asked.length === 0 || said.length === 0) return null
   const alike = (a: string, b: string) => (a === b ? 2 : a === '?' ? 0.3 : rowOf(a) >= 0 && rowOf(a) === rowOf(b) ? 0.6 : -1)
   // What is said before the first and after the last of them costs nothing.
   const GAP = -0.7
   const best = Array.from({ length: asked.length + 1 }, (_, a) => new Float64Array(said.length + 1).fill(a * GAP))
-  for (let a = 1; a <= asked.length; a += 1) for (let b = 1; b <= said.length; b += 1) best[a][b] = Math.max(best[a - 1][b - 1] + alike(asked[a - 1].kana, said[b - 1].kana), best[a - 1][b] + GAP, best[a][b - 1] + (a === asked.length ? 0 : GAP))
-  const found: { place: number, start: number }[] = []
+  for (let a = 1; a <= asked.length; a += 1) for (let b = 1; b <= said.length; b += 1) best[a][b] = Math.max(best[a - 1][b - 1] + alike(asked[a - 1].kana, said[b - 1].kana) - off[b - 1], best[a - 1][b] + GAP, best[a][b - 1] + (a === asked.length ? 0 : GAP))
+  const found: { place: number, past: number, start: number, end: number }[] = []
   let same = 0
   for (let [a, b] = [asked.length, said.length]; a > 0 && b > 0;) {
-    if (best[a][b] === best[a - 1][b - 1] + alike(asked[a - 1].kana, said[b - 1].kana)) {
+    if (best[a][b] === best[a - 1][b - 1] + alike(asked[a - 1].kana, said[b - 1].kana) - off[b - 1]) {
       if (asked[a - 1].kana === said[b - 1].kana) same += 1
-      found.unshift({ place: asked[a - 1].place, start: said[b - 1].start })
+      found.unshift({ ...asked[a - 1], ...said[b - 1] })
       a -= 1
       b -= 1
     } else if (best[a][b] === best[a - 1][b] + GAP) a -= 1
     else b -= 1
   }
   if (same < 0.5 * asked.filter(({ kana }) => kana !== '?').length || same === 0) return null
-  // Those between two that were found come between them.
-  const after = found.at(-1)!
-  const points = [...(found[0].place > 0 ? [{ place: 0, start: Math.min(line.start, found[0].start) }] : []), ...found, ...(after.place < letters.length ? [{ place: letters.length, start: Math.max(until, after.start) }] : [])]
+  // Those between two that were found come between them, but none waits for a pause to be over; and those after the last are not long in coming.
+  const points = [...(found[0].place > 0 ? [{ place: 0, start: Math.min(line.start, found[0].start) }] : []), ...found.flatMap(({ place, past, start, end }, index) => {
+    const next = found[index + 1] ?? { place: letters.length, start: Infinity }
+    return next.place > past ? [{ place, start }, { place: past, start: Math.min(end, start + (next.start - start) * (past - place) / (next.place - place)) }] : [{ place, start }]
+  })]
+  const last = points.at(-1)!
+  points.push({ place: letters.length + 1, start: last.start + 0.1 * (letters.length + 1 - last.place) })
   return letters.map((_, index) => {
     const next = Math.max(1, points.findIndex(({ place }) => place > index))
     const [from, to] = [points[next - 1], points[next]]

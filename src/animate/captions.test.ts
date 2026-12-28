@@ -307,6 +307,11 @@ test('letters that come as they are sung come with their own kana, not with thos
   near(kanaTimes(line, flowers, 4, { 花: 'はな', 咲: 'さ' }), [1, 1.6, 2, 2.5])
   const guessed = kanaTimes(line, flowers, 4)!
   assert.ok(guessed[1] === 1.6 && guessed[2] > 1.6 && guessed[2] < 2.5 && guessed[3] === 2.5)
+  // One sung twice over does not go by the second, and what makes no sound of its own does not wait for the next line.
+  const again = [['ららら', 1.04], ['ららら', 2.24]].map(([text, start]) => ({ row: 'mouth', kind: 'a', text, start, duration: 1.1 })) as never
+  near(kanaTimes({ ...line as object, text: 'ラララ', duration: 1.2 } as never, again, 2.2), [1.04, 1.407, 1.773])
+  const over = [['さ', 1], ['く', 1.3], ['ら', 1.6]].map(([text, start]) => ({ row: 'mouth', kind: 'a', text, start, duration: 0.3 })) as never
+  near(kanaTimes({ ...line as object, text: 'さくらー。', duration: 9 } as never, over, 10), [1, 1.3, 1.6, 1.9, 2])
   // Nothing of it is heard, or it is not Japanese: they are shared out as before.
   assert.equal(kanaTimes({ ...line as object, start: 20 } as never, flowers, 23), null)
   assert.equal(kanaTimes({ ...line as object, text: '放学时的天空' } as never, flowers, 4), null)
