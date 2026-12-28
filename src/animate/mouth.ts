@@ -1,7 +1,7 @@
 // The mouth's row made from a voice: with what is said, each sound where it is heard; without it, by
 // the sound alone; without a voice, by when an LRC says each line is.
 
-import type { Heard } from './align.ts'
+import type { Heard, Within } from './align.ts'
 import type { LineHeard } from './captions.ts'
 import type { Asked } from './commands.ts'
 import type { Mouth } from './mouthShapes.ts'
@@ -19,6 +19,9 @@ const MORA = 0.32
 const QUIET = -34
 /** How late the reading by sound alone is with a change of shape, seconds. */
 const LATE = 0.05
+/** A line may begin so long before an LRC has it, and go on so long into the next, seconds. */
+const EARLY = 0.4
+const OVER = 0.1
 
 interface Shaped { shape: Mouth, start: number, end: number, text?: string }
 
@@ -130,32 +133,45 @@ function linesHeard(said: readonly Said[], at: readonly number[]): LineHeard[] {
 export interface Mouthed { mouth: Asked[], lines: LineHeard[] }
 
 /** By what is said, laid along the voice. With an LRC's times its lines are looked for about their own. */
-export function mouthByWords(heard: Heard, said: readonly Said[], lines: readonly Line[], onProgress: (share: number) => void = () => {}): Mouthed {
+export function mouthByWords(heard: Heard, said: readonly Said[], lines: readonly Line[]): Mouthed {
   const total = heard.frames.length * HOP
   const timed = timedOf(lines, total)
   if (timed.length === 0) {
     const at = align(heard, said)
     return { mouth: asSegments(shaped(said, at), heard.loud), lines: linesHeard(said, at) }
   }
-  const shapes: Shaped[] = []
-  const found: LineHeard[] = []
-  for (const [index, { at, until, first, past }] of timed.entries()) {
+  const { units, at } = laidByTimes(heard, said, timed)
+  return { mouth: asSegments(shaped(units, at), heard.loud), lines: linesHeard(units, at) }
+}
+
+/** What is sung of an LRC's lines, and where each sound of it is: a line about its own time, and all in turn. */
+export function laidByTimes(heard: Heard, said: readonly Said[], timed: ReturnType<typeof timedOf>): { units: Said[], at: number[] } {
+  const total = heard.frames.length
+  const units: Said[] = []
+  const within: Within[] = []
+  /** When all so far can be over, in frames. */
+  let gone = 0
+  const pauseOf = (line: number): Said => ({ sound: '_', usual: 0.1, least: 1, skip: 0, shape: null, line })
+  for (const { at, until, first, past } of timed) {
     const own = said.filter(({ line }) => line >= first && line < past)
-    const from = Math.max(0, Math.floor((at - 0.4) / HOP))
-    const to = Math.min(heard.frames.length, Math.ceil((until + 0.1) / HOP))
-    const pause = { sound: '_' as const, usual: 0.1, least: 1, skip: 0, shape: null, line: first }
-    const units = [pause, ...own.filter(({ sound }, place) => sound !== '_' || (place > 0 && place < own.length - 1)), pause]
-    if (to - from > units.length * 3) {
-      const part: Heard = { frames: heard.frames.slice(from, to), loud: heard.loud.slice(from, to), shapes: heard.shapes.slice(from, to) }
-      const times = align(part, units).map(time => time + from * HOP)
-      shapes.push(...shaped(units, times))
-      found.push(...linesHeard(units, times))
+    const [from, to] = [Math.max(0, Math.floor((at - EARLY) / HOP)), Math.min(total, Math.ceil((until + OVER) / HOP))]
+    const sung = own.filter(({ sound }, place) => sound !== '_' || (place > 0 && place < own.length - 1))
+    // One with no time for all its sounds has them shorter than they are said, or is left out: the others are not to suffer.
+    const begun = Math.max(gone, from)
+    const least = sung.reduce((sum, unit) => sum + unit.least, 0)
+    const hurried = begun + least > to
+    if (sung.length === 0 || (hurried && begun + sung.length > to)) continue
+    gone = begun + (hurried ? sung.length : least)
+    const [begins, ends] = [Math.min(total, Math.round(at / HOP)), Math.min(total, Math.round(until / HOP))]
+    for (const unit of [pauseOf(first), ...sung]) {
+      units.push(hurried ? { ...unit, least: 1 } : unit)
+      within.push({ from, to, begins, ends })
     }
-    onProgress((index + 1) / timed.length)
   }
-  shapes.sort((a, b) => a.start - b.start)
-  for (const [index, each] of shapes.entries()) if (shapes[index + 1]) each.end = Math.min(each.end, shapes[index + 1].start)
-  return { mouth: asSegments(shapes, heard.loud), lines: found }
+  if (units.length === 0) return { units, at: [0] }
+  units.push(pauseOf(units.at(-1)!.line))
+  within.push({ ...within.at(-1)!, to: total })
+  return { units, at: align(heard, units, 12, within) }
 }
 
 /** By an LRC alone, for a song whose voice is not to be had by itself: each line's sounds spread over its time. */

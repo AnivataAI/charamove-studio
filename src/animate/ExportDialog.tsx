@@ -32,7 +32,7 @@ export function ExportDialog({ bench, state, film, act, as, span, onAs, onExport
   /** What is chosen of its time: it is that which is written, until it is said otherwise. */
   span: Stretch | null
   onAs: (change: Partial<Written>) => void
-  onExport: (name: string, of: { pictures?: Pictures, part?: Stretch }) => void
+  onExport: (name: string, of: { pictures?: Pictures, part?: Stretch, alone?: boolean }) => void
   /** Writes the film itself as a file, to be opened again. */
   onSave: () => void
   onClose: () => void
@@ -46,9 +46,10 @@ export function ExportDialog({ bench, state, film, act, as, span, onAs, onExport
   const sheet = { ...asked, to: Math.min(film.seconds, asked.to ?? film.seconds) }
   const cells = what === 'sheet' || what === 'cuts' ? cellsOf(film, { what, ...sheet }, as.fps).length : null
   const pictures: Pictures | undefined = what === 'picture' ? { what, at: bench.time } : what === 'sheet' ? { what, ...sheet } : what === 'cuts' ? { what } : undefined
-  const part = what === 'film' && !action && (sheet.from > 0 || sheet.to < film.seconds) ? { from: sheet.from, to: sheet.to } : undefined
+  const alone = what === 'sound'
+  const part = (what === 'film' || alone) && !action && (sheet.from > 0 || sheet.to < film.seconds) ? { from: sheet.from, to: sheet.to } : undefined
   const empty = cells === 0 || (part !== undefined && part.to <= part.from)
-  const go = () => { if (what === 'file') onSave(); else if (!empty) onExport(name.trim() || film.name, action ? {} : { pictures, part }) }
+  const go = () => { if (what === 'file') onSave(); else if (!empty) onExport(name.trim() || film.name, action ? {} : { pictures, part, alone }) }
   const set = (change: Extract<Step, { do: 'film' }>['set'], what: string) => act([{ do: 'film', set: change }], 'film', `film ${what}`)
   return (
     <>
@@ -71,9 +72,9 @@ export function ExportDialog({ bench, state, film, act, as, span, onAs, onExport
             : (
                 <>
                   <Field name={words.writes}>
-                    <Segments<What> name={words.writes} value={what} choices={WHATS.map(each => ({ value: each, name: words.exportWhats[each] }))} onPick={setWhat} />
+                    <Segments<What> name={words.writes} value={what} choices={WHATS.filter(each => each !== 'sound' || hasSound(film)).map(each => ({ value: each, name: words.exportWhats[each] }))} onPick={setWhat} />
                   </Field>
-                  {(what === 'film' || what === 'sheet') && (
+                  {(what === 'film' || alone || what === 'sheet') && (
                     <div className="pair">
                       <Seconds name={words.from} value={sheet.from} min={0} max={sheet.to} onChange={from => setAsked({ ...asked, from })} />
                       <Seconds name={words.until} value={sheet.to} min={sheet.from} max={film.seconds} onChange={to => setAsked({ ...asked, to })} />
@@ -102,12 +103,14 @@ export function ExportDialog({ bench, state, film, act, as, span, onAs, onExport
 }
 
 /** What of a film is written. */
-const WHATS = ['film', 'picture', 'sheet', 'cuts', 'file'] as const
+const WHATS = ['film', 'sound', 'picture', 'sheet', 'cuts', 'file'] as const
 type What = (typeof WHATS)[number]
+
+const hasSound = (film: Film) => film.segments.some(({ row }) => row === 'sound')
 
 function AsAFilm({ film, as, still, onAs }: { film: Film, as: Written, still: boolean, onAs: (change: Partial<Written>) => void }) {
   const size = sizedTo(film.frame, as.side)
-  const heard = film.segments.some(({ row }) => row === 'sound')
+  const heard = hasSound(film)
   return (
     <>
       <Field name={words.clarity} aside={`${size.width} × ${size.height}`}>

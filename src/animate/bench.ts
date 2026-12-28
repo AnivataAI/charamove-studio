@@ -28,7 +28,7 @@ import { madeOf } from '../livliv/made.ts'
 import { inTurn } from '../livliv/take.ts'
 import { breathe } from '../breathe.ts'
 import { done } from './commands.ts'
-import { exportFilm } from './exportFilm.ts'
+import { exportFilm, exportSound } from './exportFilm.ts'
 import { exportPictures } from './exportPictures.ts'
 import { exportFrames, framesOf } from './exportFrames.ts'
 import { asItIs, sizedTo } from './written.ts'
@@ -1469,8 +1469,8 @@ export class Bench {
   /** Told when an export begins: only so many can be drawn at a time, and what is not needed then makes room. */
   onExport: () => void = () => {}
 
-  /** Writes the film as an MP4 in `dir`, an action as a folder of its frames or sheets there; gives where, and what the sheets are. A film is as large and so on as `as` says, and only `part` of it is written. Aborting `signal` stops it, as its own `stop` does. */
-  async export(dir: string, name: string, { as, part, pictures, signal }: { as?: Written, part?: Stretch, pictures?: Pictures, signal?: AbortSignal } = {}): Promise<{ path: string, paths?: readonly string[], sheets?: readonly Sheet[] }> {
+  /** Writes the film as an MP4 in `dir`, an action as a folder of its frames or sheets there; gives where, and what the sheets are. A film is as large and so on as `as` says, and only `part` of it is written; `alone`: only what is heard. Aborting `signal` stops it, as its own `stop` does. */
+  async export(dir: string, name: string, { as, part, pictures, alone, signal }: { as?: Written, part?: Stretch, pictures?: Pictures, alone?: boolean, signal?: AbortSignal } = {}): Promise<{ path: string, paths?: readonly string[], sheets?: readonly Sheet[] }> {
     const { film } = this
     if (!film || this.state.exporting) throw new Error('busy')
     const stopping = new AbortController()
@@ -1485,6 +1485,10 @@ export class Bench {
     try {
       this.pause()
       await Promise.all([this.loaded(), this.loadMedia()])
+      if (alone) {
+        if (film.segments.some(({ row, media }) => row === 'sound' && this.state.missing.includes(media!))) throw new Error('media-lost')
+        return { path: await exportSound({ host: this.host, film, part, sounds: new Map(this.sounds), dir, name, signal: stopping.signal, onProgress: share => this.put({ exporting: { share, stop } }) }) }
+      }
       if (film.segments.some(segment => mediaOf(segment).some(id => this.state.missing.includes(id)))) throw new Error('media-lost')
       await this.lit(film, { needed: true, signal: stopping.signal }).catch((error: unknown) => { throw stopping.signal.aborted ? new Error('stopped') : error })
       const { her } = this.state

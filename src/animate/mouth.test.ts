@@ -66,3 +66,31 @@ test('an LRC longer than the voice, or with a line without a time, still goes by
   assert.ok(row.some(({ start }) => start > 5.5) && row.filter(({ start }) => start < 5.5).length > 0)
   assert.ok(row.every(({ start, duration }) => start + duration <= 8.01))
 })
+
+/** A voice heard to open its mouth for each of `sung` in turn, from `start` on, for so long each. */
+const singing = (sung: string, start: number, each: number, seconds: number) => {
+  const shapes = Array.from({ length: seconds * 100 }, () => ({ open: 0, wide: 0, round: 0, narrow: 0, closed: 0 }))
+  const kinds = { あ: 'open', い: 'wide', う: 'round' } as const
+  const frames = shapes.map((shape, t) => {
+    const kind = kinds[[...sung][Math.floor((t / 100 - start) / each + 1e-9)] as keyof typeof kinds]
+    if (kind && t >= start * 100) shape[kind] = 1
+    return Float64Array.from({ length: 26 }, (_, d) => (kind && d === ['open', 'wide', 'round'].indexOf(kind) ? 5 : 0) + Math.sin(t * (d + 1)) * 0.1)
+  })
+  return { frames, shapes, loud: loud([[start, start + sung.length * each]], seconds) } as unknown as Heard
+}
+
+test('lines sung without a pause between them do not take each other’s sounds', () => {
+  const heard = singing('あいうあういあう', 1, 0.3, 6)
+  const lines = linesOf('[00:01.00]あいうあ\n[00:02.20]ういあう')
+  const row = mouthByWords(heard, saidIn(lines, 'ja'), lines).mouth
+  assert.equal(row.map(({ text }) => text).join(''), 'あいうあういあう')
+  for (const [index, { start }] of row.entries()) assert.ok(Math.abs(start - 1 - index * 0.3) < 0.06, `${index} ${start}`)
+})
+
+test('a line with no time for its sounds leaves the others where they are', () => {
+  const heard = singing('あいうあういあう', 1, 0.3, 6)
+  const lines = linesOf(`[00:01.00]あいうあ\n[00:02.10]${'かきくけこ'.repeat(12)}\n[00:02.20]ういあう`)
+  const { mouth, lines: found } = mouthByWords(heard, saidIn(lines, 'ja'), lines)
+  assert.deepEqual(found.map(({ line }) => line), [0, 2])
+  assert.ok(mouth.some(({ start, text }) => text === 'い' && Math.abs(start - 2.5) < 0.1))
+})

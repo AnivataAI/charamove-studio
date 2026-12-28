@@ -124,24 +124,37 @@ function told({ loud, shapes }: Heard): Record<Sound, (t: number) => number> {
   }
 }
 
-/** Where each unit begins, seconds, and one more: where the last ends. One left out begins where the next does. */
-export function align(heard: Heard, asked: readonly Unit[], rounds = 12): number[] {
+/** Between which frames a unit is looked for, and where the line it is of begins and ends as far as is known. */
+export interface Within { from: number, to: number, begins: number, ends: number }
+
+/** Where each unit begins, seconds, and one more: where the last ends. One left out begins where the next does. `within`: of each, where it can be. */
+export function align(heard: Heard, asked: readonly Unit[], rounds = 12, within?: readonly Within[]): number[] {
   const { frames, loud } = heard
   const total = frames.length
-  // How long a vowel is here: what sounds, less the rest, shared among them.
-  let [vowels, others, sounding] = [0, 0, 0]
-  for (const { sound, usual } of asked) if (isVowel(sound)) vowels += usual; else if (sound !== '_') others += usual
-  for (const level of loud) if (level > -35) sounding += HOP
-  const each = Math.max(0.05, Math.min(1.5, (sounding - others) / Math.max(1, vowels)))
-  const units = asked.map(unit => (isVowel(unit.sound) ? { ...unit, usual: each * unit.usual } : unit))
-
-  // To begin with, what sounds is shared out among what is said.
-  const all = units.reduce((sum, { sound, usual }) => sum + (sound === '_' ? 0 : usual), 0) || 1
+  const units: Unit[] = []
   let at = [0]
-  for (let [index, given, passed, t] = [0, 0, 0, 0]; index < units.length; index += 1) {
-    given += units[index].sound === '_' ? 0 : units[index].usual
-    while (t < total && passed < given / all * sounding - 1e-9) passed += loud[t++] > -35 ? HOP : 0
-    at.push(t)
+  // Those of one line go together; without lines all do.
+  for (let first = 0, past = 0; first < asked.length; first = past) {
+    const line = within?.[first]
+    while (past < asked.length && within?.[past].begins === line?.begins) past += 1
+    const own = asked.slice(first, past)
+    const [begins, ends] = line ? [line.begins, line.ends] : [0, total]
+    // How long a vowel is here: what sounds, less the rest, shared among them.
+    let [vowels, others, sounding] = [0, 0, 0]
+    for (const { sound, usual } of own) if (isVowel(sound)) vowels += usual; else if (sound !== '_') others += usual
+    for (let t = begins; t < ends; t += 1) if (loud[t] > -35) sounding += HOP
+    const each = Math.max(0.05, Math.min(1.5, (sounding - others) / Math.max(1, vowels)))
+    const sized = own.map(unit => (isVowel(unit.sound) ? { ...unit, usual: each * unit.usual } : unit))
+    units.push(...sized)
+    // To begin with, what sounds is shared out among what is said.
+    const all = sized.reduce((sum, { sound, usual }) => sum + (sound === '_' ? 0 : usual), 0) || 1
+    let [given, passed, t] = [0, 0, begins]
+    if (line) at[first] = begins
+    for (const { sound, usual } of sized) {
+      given += sound === '_' ? 0 : usual
+      while (t < ends && passed < given / all * sounding - 1e-9) passed += loud[t++] > -35 ? HOP : 0
+      at.push(t)
+    }
   }
   at[units.length] = total
 
@@ -174,7 +187,7 @@ export function align(heard: Heard, asked: readonly Unit[], rounds = 12): number
       }
       costs.set(kind, sums)
     }
-    const next = through(units, costs, at, total, REACHES[round + 1] ?? LAST_REACH)
+    const next = through(units, costs, at, total, REACHES[round + 1] ?? LAST_REACH, within)
     if (!next) break
     const same = round >= 0 && next.every((t, index) => t === at[index])
     at = next
@@ -222,7 +235,7 @@ function voiceOf(sums: Sums | undefined, mean0: Float64Array, spread0: Float64Ar
 }
 
 /** The cheapest way through all units in turn, each of a length that costs by how unusual it is. */
-function through(units: readonly Unit[], costs: ReadonlyMap<Sound, Float64Array>, was: readonly number[], total: number, reach: number): number[] | null {
+function through(units: readonly Unit[], costs: ReadonlyMap<Sound, Float64Array>, was: readonly number[], total: number, reach: number, within?: readonly Within[]): number[] | null {
   let best = new Float64Array(total + 1).fill(Infinity)
   best[0] = 0
   const back: Int32Array[] = []
@@ -234,7 +247,9 @@ function through(units: readonly Unit[], costs: ReadonlyMap<Sound, Float64Array>
     const next = new Float64Array(total + 1).fill(Infinity)
     const last = index === units.length - 1
     // Its end is looked for about where it was.
-    const [from, to] = last ? [total, total] : [Math.max(low, was[index + 1] - reach), Math.min(total, was[index + 1] + reach)]
+    const [least0, most0] = within ? [within[index].from, within[index].to] : [0, total]
+    const [from, to] = last ? [total, total] : [Math.max(low, was[index + 1] - reach, least0), Math.min(total, was[index + 1] + reach, most0)]
+    if (from > to) return null
     const begun = new Int32Array(to - from + 1).fill(-1)
     if (sound === '_') {
       let [cheapest, beginning] = [Infinity, -1]

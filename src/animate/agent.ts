@@ -143,6 +143,7 @@ const REASONS: Record<string, [string, string]> = {
   'film-broken': ['bad_value', 'This film file is damaged.'],
   'not-a-film': ['cannot_do', 'This film cannot be read.'],
   'film-newer': ['needs_update', 'This film was made with a newer studio. Ask the user to update.'],
+  'no-sound': ['cannot_do', 'There is no sound in the film there.'],
   'no-encoder': ['cannot_do', 'This computer cannot make an MP4.'],
   'no-sound-encoder': ['cannot_do', 'This computer’s system cannot make an MP4 with sound. Ask the user to update it.'],
   'draft-not-kept': ['cannot_do', 'There is no room on this computer to keep what is unsaved on the figure that is open. Ask the user to save it or discard it first.'],
@@ -685,7 +686,7 @@ export class Agent {
     const framed = remark && boxIn(remark.area, film.frame)
     const { image, moments, stopped } = await this.looker.look(this.bench, { times, view, who, size, ...(plan ? { instead: film } : {}), ...(framed ? { framed } : {}) })
     // Where a picture or a video cannot be read there is only the ground: that is not how the film looks.
-    const unread = film.segments.filter(({ row, media, mask, start, duration }) => row !== 'sound' && mediaOf({ media, mask }).some(id => this.bench.state.missing.includes(id)) && times.some(time => time >= start && time < start + duration)).map(({ id }) => id)
+    const unread = film.segments.filter(({ row, media, mask, values, start, duration }) => row !== 'sound' && [...mediaOf({ media, mask }), ...Object.values(values ?? {})].some(id => typeof id === 'string' && film.media[id] !== undefined && this.bench.state.missing.includes(id)) && times.some(time => time >= start && time < start + duration)).map(({ id }) => id)
     return { data: { rev, moments, ...(stopped.length > 0 ? { scenes_not_seen: stopped.map(({ segment, at, trouble }) => ({ segment, at: thousandths(at), ...stoppedAs(trouble, codeOn(film, segment)) })) } : {}), ...(unread.length > 0 ? { media_not_seen: unread, media_how: 'Their files cannot be read (get_project: missing): in this picture they are left out. Put them in again with add_media.' } : {}), ...(framed ? { framed, words: remark.words } : {}) }, image }
   }
 
@@ -1045,7 +1046,7 @@ export class Agent {
     }
   }
 
-  private async export({ dir, name, what, at, from, to, every, short_side: side, fps, quality, sound }: { what?: 'film' | 'file' | Pictures['what'], at?: number, from?: number, to?: number, every?: number, dir?: string, name?: string, short_side?: number, fps?: number, quality?: Quality, sound?: boolean }, by: By): Promise<Done> {
+  private async export({ dir, name, what, at, from, to, every, short_side: side, fps, quality, sound }: { what?: 'film' | 'file' | 'sound' | Pictures['what'], at?: number, from?: number, to?: number, every?: number, dir?: string, name?: string, short_side?: number, fps?: number, quality?: Quality, sound?: boolean }, by: By): Promise<Done> {
     const { film } = this.store()
     if (dir !== undefined) refuseElsewhere(dir)
     const wanted = { ...(side ? { side } : {}), ...(fps ? { fps } : {}), ...(quality ? { quality } : {}), ...(sound === undefined ? {} : { sound }) }
@@ -1057,7 +1058,7 @@ export class Agent {
       const path = await this.bench.saveFile(film.id, dir ?? await this.host.filmsFolder(), by.signal)
       return { data: { path, how: 'The film itself with its sounds, pictures and videos, not the figures: open_project with file opens it, here or in another studio.' } }
     }
-    if (what && what !== 'film') {
+    if (what && what !== 'film' && what !== 'sound') {
       if (film.action) throw new NotDone('cannot_do', 'An action is written as its frames: leave what out.')
       if (wrong) throw new NotDone('bad_value', `The film is ${film.seconds} s long.`)
       const pictures: Pictures = what === 'picture' ? { what, at: at ?? this.bench.time } : what === 'sheet' ? { what, from: from ?? 0, to: to ?? film.seconds, every: Math.max(1, Math.round(every ?? 3)) } : { what }
@@ -1072,6 +1073,11 @@ export class Agent {
     if (cut && (wrong || (from ?? 0) === (to ?? film.seconds))) throw new NotDone('bad_value', `The film is ${film.seconds} s long, and to comes after from.`)
     const part = cut ? { from: from ?? 0, to: to ?? film.seconds } : undefined
     const seconds = part ? part.to - part.from : film.seconds
+    if (what === 'sound') {
+      if (film.action) throw new NotDone('cannot_do', 'An action is written as its frames: leave what out.')
+      const { path } = await this.bench.export(dir ?? await this.host.filmsFolder(), name?.trim() || film.name, { alone: true, part, signal: by.signal })
+      return { data: { path, seconds, ...(part ? { from: part.from, to: part.to } : {}), how: 'A WAV, 48 kHz, stereo, 16 bits: all sounds together, as loud as they are set.' } }
+    }
     const { path, sheets } = await this.bench.export(dir ?? await this.host.filmsFolder(), name?.trim() || film.name, { as, part, signal: by.signal })
     if (film.action?.lines) {
       const { writes } = film.action.lines

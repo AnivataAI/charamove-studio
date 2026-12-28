@@ -471,7 +471,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
     if (planning) bench.put({ plain: true })
     setAsking(true)
   }
-  const exportFilm = async (name: string, of: { pictures?: Pictures, part?: Stretch } = {}) => {
+  const exportFilm = async (name: string, of: { pictures?: Pictures, part?: Stretch, alone?: boolean } = {}) => {
     if (!film || choosing.current) return
     choosing.current = true
     const as = asWanted(film, asked?.id === film.id ? asked.as : {})
