@@ -2,8 +2,9 @@
 // drawn. It is as large as its letters are said to be, whatever it says.
 
 import type { Context, Still } from './backdrops.ts'
+import type { Box } from './camera.ts'
 import type { Film, Look, Segment } from './document.ts'
-import { drawLetters, fontOf, LEADING, type Letters, measureOn, type Measure, spokenIn, wideOf } from './captions.ts'
+import { drawLetters, fontOf, LEADING, type Letters, lettersOf, measureOn, type Measure, spokenIn, wideOf } from './captions.ts'
 
 /** How many pixels a letter is high as it is laid out. */
 const EM = 100
@@ -20,12 +21,12 @@ const TURNS = /^[ー〜～…‥—–―「」『』（）〈〉《》【】〔
 /** These stand at the upper right of their place there, and these a little that way. */
 const MARKS = /^[、。，．]$/u
 const SMALL = /^[ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ]$/u
-/** What is read along the row, not down: Latin words and long numbers. */
-const ALONG = /[\p{sc=Latin}\p{N}][\p{sc=Latin}\p{N}\p{M}'’.,!?&%+/-]*(?: +[\p{sc=Latin}\p{N}][\p{sc=Latin}\p{N}\p{M}'’.,!?&%+/-]*)*/gu
+/** What is read along the row, not down: Latin words and long numbers; those as wide as a kana stand as it does. */
+const ALONG = /[\dA-Za-z\u00C0-\u024F\u1E00-\u1EFF][\dA-Za-z\u00C0-\u024F\u1E00-\u1EFF\p{M}'’.,!?&%+/-]*(?: +[\dA-Za-z\u00C0-\u024F\u1E00-\u1EFF][\dA-Za-z\u00C0-\u024F\u1E00-\u1EFF\p{M}'’.,!?&%+/-]*)*/gu
 /** So many digits or letters at most stand upright beside each other. */
 const BESIDE = 2
 
-interface LaidOut extends Natural { letters: Letters[], unit: number }
+interface LaidOut extends Natural { letters: Letters[], unit: number, columns?: Box[] }
 
 function inRows(rows: readonly string[], look: Look, font: string, measure: Measure): LaidOut {
   const spacing = (look.spacing ?? 0) * EM
@@ -42,16 +43,17 @@ function inColumns(rows: readonly string[], look: Look, font: string, measure: M
     const parts: string[] = []
     let from = 0
     for (const { 0: word, index } of row.matchAll(ALONG)) {
-      parts.push(...row.slice(from, index), word)
+      parts.push(...lettersOf(row.slice(from, index)), word)
       from = index + word.length
     }
-    parts.push(...row.slice(from))
+    parts.push(...lettersOf(row.slice(from)))
     let down = 0
     const own = parts.map((text, index) => {
       if (index > 0) down += spacing
-      const alone = [...text].length <= (/^\p{sc=Latin}/u.test(text) ? 1 : BESIDE)
+      const letters = lettersOf(text).length
+      const alone = letters <= (/^\D/.test(text) ? 1 : BESIDE)
       const wide = wideOf(text, font, alone ? 0 : spacing, measure)
-      const turned = TURNS.test(text) || ([...text].length > 1 && !alone)
+      const turned = TURNS.test(text) || !alone
       const long = turned ? wide : text.trim() === '' ? EM / 2 : EM
       const aside = MARKS.test(text) ? 0.6 * EM : SMALL.test(text) ? 0.1 * EM : 0
       const at = down + long / 2
@@ -64,6 +66,7 @@ function inColumns(rows: readonly string[], look: Look, font: string, measure: M
   const share = look.align === 'middle' ? 0.5 : look.align === 'right' ? 1 : 0
   return {
     width, height, unit: EM,
+    columns: columns.flatMap(({ long }, index) => (long > 0 ? [{ x: width - (index + 1) * LEADING * EM, y: (height - long) * share, width: LEADING * EM, height: long }] : [])),
     letters: columns.flatMap(({ own, long }, index) => own.filter(({ text }) => text.trim() !== '').map(({ across, y, ...each }) => {
       const middle = width - (index + 0.5) * LEADING * EM + across
       return { ...each, x: middle - each.width / 2, y: y + (height - long) * share }
@@ -101,14 +104,14 @@ export function naturalOf(film: Pick<Film, 'media' | 'words'>, segment: Pick<Seg
 
 /** The text on `segment`, to be drawn as a picture is. */
 export function textStill(film: Pick<Film, 'words'>, segment: Pick<Segment, 'text' | 'look'>): Still & Natural {
-  const { width, height, unit, letters } = laidText(film, segment)
+  const { width, height, unit, letters, columns } = laidText(film, segment)
   return {
     width, height, unit,
     draw(context: Context, x, y, wide, high) {
       context.save()
       context.translate(x, y)
       context.scale(wide / width, high / height)
-      drawLetters(context, { ...usualLook, ...segment.look }, letters)
+      drawLetters(context, { ...usualLook, ...segment.look }, letters, columns)
       context.restore()
     },
   }

@@ -255,9 +255,9 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
       try {
         if (read) {
           const to = movedTo(film, lookOf(film, caption), laid, { x: by.x * film.frame.width, y: by.y * film.frame.height })
-          // One with a place of its own goes there alone.
+          // One that looks otherwise than the others goes there alone.
           const { look } = caption
-          bench.perform([look?.x !== undefined || look?.y !== undefined ? { do: 'change', id: caption.id, set: { look: { ...look, x: to.x, y: to.y } } } : { do: 'film', set: { captions: to } }], 'caption', { key })
+          bench.perform([look ? { do: 'change', id: caption.id, set: { look: { ...look, x: to.x, y: to.y, ...(look.aside ? { aside: false } : {}) } } } : { do: 'film', set: { captions: to } }], 'caption', { key })
         }
         else if (aimed) bench.perform([{ do: 'change', id: aimed.shot.id, set: aimedBy(aimed.stage, aimed.run, aimed.shot, { x: -by.x * aimed.less.x, y: -by.y * aimed.less.y }) }], 'shot', { key })
         else {

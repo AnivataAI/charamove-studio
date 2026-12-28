@@ -344,8 +344,10 @@ export const firstCaptions = (frame: { width: number, height: number }): Caption
 
 /** What is wrong with `captions`, or null. */
 export function wrongCaptions({ x, y, size, aside = false, out: _, ...look }: Captions): string | null {
+  if (!look.font || !look.colour || !look.edge) return 'captions have a font, a colour and an edge'
   return wrongLook(look, false) ?? (within(x, 0, 1) && within(y, 0, 1) && within(size, ...CAPTION_SIZES) && typeof aside === 'boolean' ? null : `captions must be x and y 0 to 1, size ${CAPTION_SIZES.join(' to ')}, aside true or false`)
 }
+const CAPTION_NAMES = ['x', 'y', 'size', 'aside', 'font', 'colour', 'edge', 'edgeColour', 'weight', 'spacing', 'back'] as const
 /** Between which captions are large, by the frame's shorter side. */
 const CAPTION_SIZES = [0.02, 0.4] as const
 
@@ -354,9 +356,9 @@ const isSeenThrough = (value: unknown) => typeof value === 'string' && /^#(?:[0-
 function wrongLook(look: Partial<Look>, ofText: boolean): string | null {
   const { font = 'sans', colour = '#ffffff', edge = 'none', edgeColour, weight = 400, spacing = 0, back, align, vertical, ...more } = look
   if (Object.keys(more).length > 0) return `a look has no ${Object.keys(more).join(', ')}`
-  if (typeof font !== 'string' || !/^[^"\\;{}\n]{1,80}$/.test(font)) return 'font must be sans, serif, or what a font is called, 1 to 80 letters'
+  if (typeof font !== 'string' || !/^[^"\\;{}\p{Cc}]{1,80}$/u.test(font)) return 'font must be sans, serif, or what a font is called, 1 to 80 letters'
   if (!isColour(colour) || (edgeColour !== undefined && !isColour(edgeColour))) return 'colour and edgeColour must be #rrggbb'
-  if (back !== undefined && !isSeenThrough(back)) return 'back must be #rrggbb or #rrggbbaa'
+  if (back !== undefined && back !== '' && !isSeenThrough(back)) return 'back must be #rrggbb or #rrggbbaa, or empty for none'
   if (!['outline', 'shadow', 'none'].includes(edge)) return 'edge must be outline, shadow or none'
   if (!within(weight, 100, 900)) return 'weight must be 100 to 900'
   if (!within(spacing, -0.5, 5)) return 'spacing must be −0.5 to 5'
@@ -696,10 +698,12 @@ export function wrongWith(segment: Segment, film: Pick<Film, 'media' | 'recordin
     if (segment.media !== undefined) return 'a text has no media'
   }
   if (segment.look !== undefined) {
-    const { x = 0, y = 0, size = 0.1, aside = false, ...look } = segment.look
     if (segment.kind !== 'text' && segment.row !== 'caption') return 'look is for a caption and for the kind text only'
+    if (!isObject(segment.look)) return 'look must be an object'
+    if ('out' in segment.look) return 'a look has no out'
+    const { x = 0, y = 0, size = 0.1, aside = false, ...look } = segment.look
     if (segment.kind === 'text' && ['x', 'y', 'size', 'aside'].some(name => name in segment.look!)) return 'where a text is and how large is set in place'
-    const wrong = segment.kind === 'text' ? wrongLook(look, true) : wrongCaptions({ ...look, x, y, size, aside } as Captions)
+    const wrong = segment.kind === 'text' ? wrongLook(look, true) : wrongCaptions({ font: 'sans', colour: '#ffffff', edge: 'none', ...look, x, y, size, aside })
     if (wrong) return wrong
   }
   const changes = wrongChanges(segment)
@@ -909,7 +913,8 @@ function letteringIn(value: Record<string, unknown>): Lettering {
 function captionsIn(value: unknown, frame: Record<string, unknown>): Captions | undefined {
   if (!isObject(value)) return undefined
   const plain = usualCaptions({ width: Number(frame.width), height: Number(frame.height) })
-  const { out, ...given } = value
+  const { out } = value
+  const given = Object.fromEntries(CAPTION_NAMES.flatMap(name => (value[name] === undefined ? [] : [[name, value[name]]])))
   const all = { ...plain, ...given, ...(out === true ? { out } : {}) } as Captions
   return wrongCaptions(all) === null ? all : plain
 }

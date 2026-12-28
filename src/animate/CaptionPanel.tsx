@@ -108,8 +108,12 @@ export function OwnLook({ film, segment, onChange }: { film: Film, segment: Segm
   const { look } = segment
   if (!film.captions) return null
   const now = lookOf(film, segment)
-  const { out: _, aside: __, ...all } = now
-  const set = (change: Partial<Captions>, name: string) => onChange({ look: { ...look, ...change } }, `look ${name}`)
+  // Where they are and how large stays as of all of them until that is set.
+  const { font, colour, edge, edgeColour, weight, spacing, back } = now
+  const all = { font, colour, edge, edgeColour, weight, spacing, back }
+  /** What all of them have and this one is not to have is said to be nothing. */
+  const none = { weight: font === 'serif' ? 700 : 600, spacing: 0, back: '' }
+  const set = (change: Partial<Captions>, name: string) => onChange({ look: { ...look, ...Object.fromEntries(Object.entries(change).map(([name, value]) => [name, value ?? none[name as keyof typeof none]])) } }, `look ${name}`)
   return (
     <>
       <Field name={words.captionLook} inline><Segments name={words.captionLook} value={look ? 'own' : 'all'} choices={(['all', 'own'] as const).map(value => ({ value, name: words.captionLooks[value] }))} onPick={value => { if ((value === 'own') !== (look !== undefined)) onChange({ look: value === 'own' ? all : undefined }, 'look') }} /></Field>

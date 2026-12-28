@@ -13,7 +13,7 @@ import { current } from '../host.ts'
 import type { SiteState } from '../site.ts'
 import type { Bench } from './bench.ts'
 import type { Step } from './commands.ts'
-import type { Film, Lettering, Part, Plan, PlanPart, Row, Segment } from './document.ts'
+import type { Captions, Film, Lettering, Part, Plan, PlanPart, Row, Segment } from './document.ts'
 import type { Lack } from './figureRun.ts'
 import { characterOf, kindOfFile, MAKERS } from '../characters.ts'
 import { characterKey } from '../livliv/about.ts'
@@ -45,7 +45,7 @@ import { askable, isPart } from '../scenes/parts.ts'
 import { SceneStopped } from '../scenes/scenes.ts'
 import type { ReadyScene } from '../scenes/ready.ts'
 import { done, Refused, touchedBetween } from './commands.ts'
-import { endOf, idsOf, isLaid, KINDS, LAID, laneOf, newId, wrongParts } from './document.ts'
+import { endOf, idsOf, isLaid, KINDS, LAID, laneOf, newId, wrongParts, usualCaptions } from './document.ts'
 import { cutsOf, letteringFor, styleOf } from './lettering.ts'
 import { loops } from './loop.ts'
 import type { BeatFix } from './pulse.ts'
@@ -1089,7 +1089,7 @@ function stillChanging(was: Segment, asked: Partial<Segment>, stand: Film['stand
 }
 
 /** `look` without what is an empty text: that is as usual. */
-const taken = <T extends object>(look: T): T => Object.fromEntries(Object.entries(look).filter(([, value]) => value !== '')) as T
+const taken = <T extends object>(look: T): T => Object.fromEntries(Object.entries(look).filter(([name, value]) => value !== '' || name === 'back')) as T
 /** Where a text is to begin with. */
 const FIRST_TEXT: Placed = { x: 0.5, y: 0.5, size: TEXT_SIZE }
 
@@ -1147,7 +1147,7 @@ function stepOf(step: AskedStep, index: number, film: Film, canvas: Size = film.
     }
     default: {
       const { frame, stand, action, captions, lettering, ...set } = only(need(step.set, 'set'), ['name', 'seconds', 'frame', 'stand', 'mouthShift', 'mouthSize', 'action', 'captions', 'lettering'], index) as Partial<Film>
-      return { do: 'film', set: { ...set, ...(frame ? { frame: { ...film.frame, ...shaped(frame, film, canvas) } } : {}), ...(stand ? { stand: { ...film.stand, ...stand } } : {}), ...(captions ? { captions: Object.fromEntries(Object.entries(captions).map(([name, value]) => [name, value === '' ? undefined : value])) } : {}), ...(lettering ? { lettering: letteringAsked(lettering) } : {}), ...(action ? { action: film.action && { ...film.action, ...action, ...(action.lines && film.action.lines ? { lines: { ...film.action.lines, ...action.lines, readings: corrected(film.action.lines.readings, action.lines.readings) } } : {}) } } : {}) } }
+      return { do: 'film', set: { ...set, ...(frame ? { frame: { ...film.frame, ...shaped(frame, film, canvas) } } : {}), ...(stand ? { stand: { ...film.stand, ...stand } } : {}), ...(captions ? { captions: Object.fromEntries(Object.entries(captions).map(([name, value]) => [name, value === '' ? usualCaptions(film.frame)[name as keyof Captions] : value])) } : {}), ...(lettering ? { lettering: letteringAsked(lettering) } : {}), ...(action ? { action: film.action && { ...film.action, ...action, ...(action.lines && film.action.lines ? { lines: { ...film.action.lines, ...action.lines, readings: corrected(film.action.lines.readings, action.lines.readings) } } : {}) } } : {}) } }
     }
   }
 }

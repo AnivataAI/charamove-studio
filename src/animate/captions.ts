@@ -53,7 +53,7 @@ export const measureOn = (context: Context): Measure => (text, font) => {
 
 let marks: Intl.Segmenter | null = null
 /** What is one letter to whoever reads it. */
-const lettersOf = (text: string) => [...(marks ??= new Intl.Segmenter(undefined, { granularity: 'grapheme' })).segment(text)].map(({ segment }) => segment)
+export const lettersOf = (text: string) => [...(marks ??= new Intl.Segmenter(undefined, { granularity: 'grapheme' })).segment(text)].map(({ segment }) => segment)
 /** How wide `text` is with `spacing` between its letters: each by itself then, as they are drawn. */
 export const wideOf = (text: string, font: string, spacing: number, measure: Measure): number => {
   if (spacing === 0) return measure(text, font)
@@ -310,8 +310,8 @@ export function drawCaption(context: Context, film: Film, time: number): void {
 
 /** How far what is laid under letters goes past them at their sides, by their size. */
 const PAST = 0.3
-/** Draws `rows` as `look` says, on whatever they are laid out for. */
-export function drawLetters(context: Context, look: Look, rows: readonly Letters[]): void {
+/** Draws `rows` as `look` says, on whatever they are laid out for. `columns`: where they are written down it, what each is as a whole. */
+export function drawLetters(context: Context, look: Look, rows: readonly Letters[], columns?: readonly Box[]): void {
   const { colour, edge, edgeColour, back } = look
   const light = isLight(colour)
   const each = (row: Letters, draw: (text: string, x: number, y: number) => void) => {
@@ -338,10 +338,8 @@ export function drawLetters(context: Context, look: Look, rows: readonly Letters
     context.fillStyle = back
     // All at once, that where two meet neither is seen through the other.
     context.beginPath()
-    for (const { x, y, width, size, turned } of rows) {
-      const [wide, high] = turned ? [size * LEADING, width] : [width + 2 * PAST * size, size * LEADING]
-      context.rect(x + (width - wide) / 2, y - high / 2 - size * 0.005, wide, high + size * 0.01)
-    }
+    if (columns) for (const { x, y, width, height } of columns) context.rect(x - width * 0.005, y - PAST * width / LEADING, width * 1.01, height + 2 * PAST * width / LEADING)
+    else for (const { x, y, width, size } of rows) context.rect(x - PAST * size, y - size * (LEADING / 2 + 0.005), width + 2 * PAST * size, size * (LEADING + 0.01))
     context.fill()
   }
   if (edge === 'outline') {
@@ -356,12 +354,17 @@ export function drawLetters(context: Context, look: Look, rows: readonly Letters
   // A shadow is as large as it says on whatever canvas.
   const { a, b } = context.getTransform()
   const scale = Math.hypot(a, b)
-  for (const row of rows) {
-    if (edge === 'shadow') {
+  // Letters drawn one by one have the shadows of all of them under every one.
+  const apart = edge === 'shadow' && (columns !== undefined || rows.some(({ spacing }) => spacing !== 0))
+  for (const under of apart ? [true, false] : [false]) for (const row of rows) {
+    if (under || (edge === 'shadow' && !apart)) {
       context.shadowColor = edgeColour ?? (light ? 'rgb(0 0 0 / 0.75)' : 'rgb(255 255 255 / 0.85)')
       context.shadowBlur = row.size * 0.22 * scale
       context.shadowOffsetY = row.size * 0.04 * scale
       each(row, (text, x, y) => context.fillText(text, x, y))
+      if (under) continue
+    } else if (apart) {
+      context.shadowColor = 'transparent'
     }
     each(row, (text, x, y) => context.fillText(text, x, y))
   }

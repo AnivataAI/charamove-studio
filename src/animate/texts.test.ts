@@ -51,4 +51,19 @@ test('it is of its own kind: with words and a place, a look, and nothing of a pi
   refused({ look: { font: 'a"b' } }, /font must be/)
   refused({ look: { x: 0.5 } }, /set in place/)
   refused({ look: { wild: 1 } as Segment['look'] }, /no wild/)
+  refused({ look: { out: true } as Segment['look'] }, /no out/)
+  refused({ look: { font: 'a\rb' } }, /font must be/)
+  // A film whose look makes no sense opens without what has it.
+  for (const look of [null, 'abc', 5, true, []]) for (const row of ['front', 'caption'] as const) {
+    const bad = structuredClone(row === 'front' ? made : done(film, [{ do: 'add', segment: { row, kind: 'line', start: 0, duration: 2, text: 'a' } }], 'hand'))
+    assert.equal(readFilm({ ...bad, segments: bad.segments.map(segment => ({ ...segment, look })) })!.film.segments.length, 0, String(look))
+  }
+})
+
+test('what is as wide as a kana stands as it does, and what one sees as one letter is one', () => {
+  const by = (text: string) => laidText(film, { text, look: { vertical: true, back: '#000000' } }).letters.map(({ text, turned }) => (turned ? `${text}>` : text))
+  assert.deepEqual(by('〇〇さん１２月ＡＢ①'), ['〇', '〇', 'さ', 'ん', '１', '２', '月', 'Ａ', 'Ｂ', '①'])
+  assert.deepEqual(by('👨‍👩‍👧❤️Café 12 a'), ['👨‍👩‍👧', '❤️', 'Café 12 a>'])
+  const { columns, width } = laidText(film, { text: '春、\n夏の海', look: { vertical: true } })
+  assert.deepEqual(columns!.map(({ x, height }) => [Math.round(x), height]), [[Math.round(width / 2), 200], [0, 300]])
 })
