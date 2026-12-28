@@ -10,7 +10,7 @@ import { Channel, invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { inHeader } from './inHeader.ts'
-import { mac } from './system'
+import { mac } from './system.ts'
 
 export interface Figure {
   key: string
