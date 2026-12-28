@@ -18,6 +18,7 @@ export const CHANGING = {
   angle: { least: -3600, most: 3600, usual: 0 },
   opacity: { least: 0, most: 1, usual: 1 },
   gain: { least: 0, most: 2, usual: 1 },
+  dim: { least: 0, most: 1, usual: 0 },
   zoom: { least: 0.1, most: 8, usual: 1 },
   roll: { least: -20, most: 20, usual: 0 },
 } as const
@@ -46,9 +47,9 @@ const tidy = (value: number) => Math.round(value * 1000) / 1000
 export function changesOf({ row, place }: Pick<Segment, 'row' | 'place'>): readonly Changing[] {
   if (row === 'sound') return ['gain']
   if (row === 'camera') return OF_SHOT
-  if (row === 'show') return [...OF_PLACE, 'opacity']
+  if (row === 'show') return [...OF_PLACE, 'opacity', 'dim']
   if (row !== 'backdrop' && row !== 'front') return []
-  return place ? [...OF_PLACE, 'opacity'] : ['opacity']
+  return place ? [...OF_PLACE, 'opacity', 'dim'] : ['opacity', 'dim']
 }
 
 const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
@@ -111,7 +112,7 @@ const steady = (segment: Asked, name: Changing): number => {
 /** What `name` of it is where nothing says it. */
 export const usualOf = ({ row }: Pick<Segment, 'row'>, name: Changing): number => (row === 'camera' && isOfPlace(name) ? 0 : CHANGING[name].usual)
 
-type Asked = Pick<Segment, 'row' | 'start' | 'keys' | 'place' | 'stand' | 'opacity' | 'gain' | 'x' | 'y' | 'zoom' | 'roll'>
+type Asked = Pick<Segment, 'row' | 'start' | 'keys' | 'place' | 'stand' | 'opacity' | 'dim' | 'gain' | 'x' | 'y' | 'zoom' | 'roll'>
 /** What `name` of `segment` is at `time` of the film. */
 export function valueAt(segment: Asked, name: Changing, time: number): number {
   const moments = segment.keys?.[name]
@@ -152,6 +153,8 @@ export function aimSet(shot: Segment, values: Partial<Record<(typeof OF_AIM)[num
 /** Whether what a shot is of is set at moments. */
 export const isAimedByKeys = ({ keys }: Pick<Segment, 'keys'>): boolean => keys !== undefined && OF_AIM.some(name => keys[name])
 export const opacityAt = (segment: Asked, time: number): number => valueAt(segment, 'opacity', time)
+/** How dark it is made at `time`. */
+export const dimAt = (segment: Asked, time: number): number => valueAt(segment, 'dim', time)
 export const gainAt = (segment: Asked, time: number): number => valueAt(segment, 'gain', time)
 /** Where it lies at `time`; null where it fills the frame. */
 export const placeAt = (segment: Asked, time: number): Placed | null =>

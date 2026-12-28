@@ -76,6 +76,25 @@ test('what is not as a tool takes it is told of by its place', () => {
   for (const [value, wrong] of [[{}, /a is needed/], [{ a: '1' }, /a must be a number/], [{ a: Number.NaN }, /a must be a number/], [{ a: -1 }, /at least 0/], [{ a: 1, b: ['y'] }, /b\[0\] must be one of x/], [{ a: 1, d: 1 }, /no d; there is a, b, c/], [{ a: 1, c: { k: 1 } }, /c\.k must be a string/], [[], /an object/]] as const) assert.match(against(schema, value)!, wrong)
 })
 
+test('an AI has what stands behind stand before the figures, darkens each alone, and fades the film', async () => {
+  const { bench, did, failed } = await studio()
+  const { rev } = await did('open_project', { new: 'a' })
+  bench.perform([{ do: 'media', id: 'p1', media: { hash: 'a'.repeat(64), ext: 'png', name: 'desk', kind: 'picture', bytes: 1, width: 1600, height: 900 } }], 'x', { by: HAND })
+  const outlines = [[[0, 0.7], [1, 0.7], [1, 1], [0, 1]]]
+  const batch = (covers: unknown) => ({ base_rev: rev, label: 'x', steps: [
+    { do: 'add', segment: { row: 'backdrop', kind: 'picture', media: 'p1', start: 0, duration: 5, covers, contact: 0.5, dim: 0.6 } },
+    { do: 'add', segment: { row: 'show', kind: 'on', start: 0, duration: 5, dim: 0.3, keys: { dim: [{ at: 0, value: 0 }, { at: 2, value: 0.3 }] } } },
+    { do: 'film', set: { fades: { in: 1, out: 2, colour: '#101020' } } },
+  ] })
+  assert.match(JSON.stringify(await failed('edit_timeline', { ...batch(5), base_rev: (await did('get_project')).rev })), /covers must be a string or an array/)
+  for (const covers of [outlines, 'all', 'p1']) {
+    const { film, changed } = await did('edit_timeline', { ...batch(covers), base_rev: (await did('get_project')).rev })
+    assert.deepEqual([changed[0].covers, changed[0].contact, changed[0].dim, changed[1].dim], [covers, 0.5, 0.6, 0.3])
+    assert.deepEqual(film.fades, { in: 1, out: 2, colour: '#101020' })
+    bench.state.store!.undo()
+  }
+})
+
 test('an AI does with a film what a hand does', async () => {
   const { bench, did, shown } = await studio()
   assert.equal((await did('get_project')).project, null)

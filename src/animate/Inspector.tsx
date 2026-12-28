@@ -26,7 +26,7 @@ import { addedAt, joins, seenAt, usual } from './adding'
 import { callOf, filmOf, inOrder, isAlong, wholeFilm } from './cast'
 import { kindName, words } from './copy'
 import { cutsIn, cutsOut } from './cuts'
-import { CURVED, endOf, isLaid, KINDS, mayCut, mayJoin, MOST_OVERLAP, PACES, WAVES, waves, PARTS, SHORTEST } from './document'
+import { CURVED, endOf, isLaid, KINDS, mayCut, mayJoin, MOST_FADE, MOST_OVERLAP, PACES, WAVES, waves, PARTS, SHORTEST } from './document'
 import { EaseCurve } from './EaseCurve'
 import type { Passage } from './entrances'
 import { PASSAGES, passageOf, passing } from './entrances'
@@ -450,6 +450,7 @@ function Place({ bench, film, visit, onChange, onAll }: { bench: Bench, film: Fi
         {(visit.stand || isMoved(visit)) && <Link onClick={() => onChange({ stand: undefined }, 'stand')}>{words.standsUsual}</Link>}
       </Placing>
       <ChangingSlider bench={bench} film={film} segment={segment} of="opacity" name={words.opacity} min={0} max={100} onChange={set} />
+      <ChangingSlider bench={bench} film={film} segment={segment} of="dim" name={words.dim} min={0} max={100} onChange={set} />
     </>
   )
 }
@@ -473,7 +474,7 @@ function Passing({ visit, out, cut, onChange, onPlay }: { visit: Segment, out: b
 
 /** The film's picture: its size, its ground, where she stands and when her mouth moves. */
 function Picture({ bench, film, act }: { bench: Bench, film: Film, act: Act }) {
-  const { frame, stand } = film
+  const { frame, stand, fades } = film
   const { who } = bench
   const order = film.others ? inOrder(wholeFilm(film)) : []
   const at = order.indexOf(who)
@@ -498,6 +499,13 @@ function Picture({ bench, film, act }: { bench: Bench, film: Film, act: Act }) {
       <Field name={words.colour} icon="colour" inline>
         <label className="ground" style={{ background: frame.background }}><input type="color" aria-label={words.colour} value={frame.background} onChange={event => set({ frame: { ...frame, background: event.target.value } }, 'colour')} /></label>
       </Field>
+      {!film.action && (
+        <Field name={words.fades} icon="light" aside={fades && <label className="ground" style={{ background: fades.colour ?? '#000000' }}><input type="color" aria-label={words.fadeColour} value={fades.colour ?? '#000000'} onChange={event => set({ fades: { colour: event.target.value } }, 'fade colour')} /></label>}>
+          <div className="pair">
+            {(['in', 'out'] as const).map(each => <Seconds key={each} name={words[each === 'in' ? 'fadeIn' : 'fadeOut']} value={fades?.[each] ?? 0} min={0} max={Math.min(MOST_FADE, film.seconds)} onChange={value => set({ fades: { [each]: value } }, `fade ${each}`)} />)}
+          </div>
+        </Field>
+      )}
       <Field name={words.stands} icon="place" aside={order.length > 1 ? callOf(wholeFilm(film), who) : undefined}>
         <Standing stand={stand} onChange={(stand, name) => set({ stand }, name)} />
         {order.length > 1 && (

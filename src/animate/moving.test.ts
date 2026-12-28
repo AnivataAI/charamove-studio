@@ -36,7 +36,7 @@ test('they are as much there as is set, and coming or going besides', () => {
   const film = seen({ fadeIn: 2, keys: { opacity: [{ at: 0, value: 0.5 }] } })
   assert.deepEqual([1, 5].map(time => seenOf(film, undefined, time)), [0.25, 0.5])
   assert.equal(seenOf(seen({ opacity: 0.3 }), undefined, 5), 0.3)
-  assert.throws(() => seen({ keys: { gain: [{ at: 0, value: 1 }] } }), /what changes here is x, y, size, angle, opacity$/)
+  assert.throws(() => seen({ keys: { gain: [{ at: 0, value: 1 }] } }), /what changes here is x, y, size, angle, opacity, dim$/)
   assert.throws(() => seen({ keys: { size: [{ at: 0, value: 9 }] } }), /0.05 to 5/)
 })
 

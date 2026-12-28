@@ -24,6 +24,7 @@ import { wantsTones } from './tones'
 import { loops } from './loop'
 import { ofFilm } from '../remarks'
 import { follow, isUnder, moving, PicturePlace, pictureUnder } from './PicturePlace'
+import { CoverOutlines } from './CoverOutlines'
 import { ScenePlaces } from './ScenePlaces'
 import { RemarksOverlay } from '../RemarkStage'
 
@@ -363,6 +364,7 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
       <canvas ref={canvas} className={`film-canvas${state.her || film.captions ? ' hers' : ''}${film.action ? ' clear' : ''}${locked ? ' locked' : ''}`} width={1} height={1} style={size} onPointerDown={hold} />
       {chosen?.kind === 'code' && !marking && !locked && <ScenePlaces key={chosen.id} bench={bench} film={film} segment={chosen} size={size} playing={state.playing} onError={onError} />}
       {chosen?.place && !marking && !locked && <PicturePlace key={chosen.id} bench={bench} film={film} segment={chosen} size={size} onError={onError} />}
+      {chosen?.row === 'backdrop' && chosen.kind !== 'text' && !film.action && !marking && !locked && <CoverOutlines key={chosen.id} bench={bench} film={film} segment={chosen} size={size} onError={onError} />}
       {marking && <div className="stage-overlay" style={size}><Marked bench={bench} film={film} playing={state.playing} chosen={marked} onChoose={onMarked} /></div>}
       {(state.loading || taking || late || state.readying || state.hearing) && <div className="float preparing" role="status"><span className="spin" />{state.loading || taking ? words.getting : state.hearing ? words.fitting : words.computing}</div>}
     </div>
