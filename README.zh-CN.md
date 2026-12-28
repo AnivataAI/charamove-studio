@@ -69,7 +69,23 @@ Charamove Studio 编辑的对象叫**形象**：把平面立绘分成图层后�
 
 ## 安装
 
-目前还没有可下载的安装包，需要自行编译。准备：
+从[最新发布页](https://github.com/Myriad-You/charamove-studio/releases/latest)下载对应系统的安装包。
+
+| 系统 | 安装包 | 状态 |
+| --- | --- | --- |
+| macOS（Apple 芯片） | `.dmg` | 主要开发和测试环境 |
+| Windows（x64） | `.exe` 或 `.msi` | 测试较少 |
+| Linux（x64） | `.AppImage`、`.deb` 或 `.rpm` | 未测试 |
+| macOS（Intel） | 暂无 | 未测试 |
+
+安装包没有经过认证的开发者签名，首次打开会被 macOS 或 Windows 拦截：
+
+- macOS：先尝试打开一次，再到「系统设置 › 隐私与安全性」中点击「仍要打开」。
+- Windows：点击「更多信息」，再点击「仍要运行」。
+
+### 自行编译
+
+准备：
 
 - [Node.js](https://nodejs.org) 24
 - 通过 rustup 安装的 [Rust](https://rustup.rs)，会自动选用本项目指定的版本
@@ -82,15 +98,7 @@ npm ci
 npm run tauri build
 ```
 
-应用和安装包生成在 `src-tauri/target/release/bundle/`。首次编译会编译全部依赖，需要数 GB 磁盘空间，并会下载日文词典。
-
-| 系统 | 状态 |
-| --- | --- |
-| macOS（Apple 芯片） | 主要开发和测试环境 |
-| Windows | 可以编译和运行，测试较少 |
-| macOS（Intel）、Linux | 发布流程中已配置，未测试 |
-
-编译出的安装包没有签名。发给他人使用时，对方首次打开会看到 macOS 或 Windows 的安全提示。
+应用和安装包生成在 `src-tauri/target/release/bundle/`。首次编译会编译全部依赖，需要数 GB 磁盘空间，并会下载日文词典。自行编译的安装包同样没有签名。
 
 ## 制作第一个视频
 
