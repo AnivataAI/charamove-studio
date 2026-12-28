@@ -933,4 +933,9 @@ test('one value for what is set at moments is not taken, for it would change not
   await did('edit_timeline', await change({ place: { x: 0.2, size: 0.5 } }))
   await did('edit_timeline', await change({ place: { x: 0.9 }, keys: { x: [] } }))
   assert.deepEqual([bench.film!.segments[0].place, bench.film!.segments[0].keys], [{ x: 0.9, y: 0.5, size: 0.5 }, undefined])
+  // Of several at once each goes on from what the one before it made.
+  const steps = async (...sets: object[]) => ({ base_rev: (await did('get_project')).rev, label: 'x', steps: sets.map(set => ({ do: 'change', id: 'p1', set })) })
+  await did('edit_timeline', await steps({ place: { size: 0.8 } }, { place: { y: 0.9 } }, { keys: { opacity: [{ at: 1, value: 0 }], x: [{ at: 0, value: 0 }] } }))
+  await did('edit_timeline', await steps({ keys: { x: [] } }, { place: { x: 0.4 }, opacity: 1 }))
+  assert.deepEqual([bench.film!.segments[0].place, bench.film!.segments[0].keys], [{ x: 0.4, y: 0.9, size: 0.8 }, { opacity: [{ at: 1, value: 0 }] }])
 })

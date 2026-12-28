@@ -7,7 +7,7 @@ import type { Pictures, Quality } from './written.ts'
 import type { Playback } from '../edits.ts'
 import type { FigureDesk } from '../figureDesk.ts'
 import type { AgentAnswer, AgentCall, Figure, StudioHost } from '../host.ts'
-import { firstPlace } from './changing.ts'
+import { CHANGING as MOVES, firstPlace } from './changing.ts'
 import { current } from '../host.ts'
 import type { SiteState } from '../site.ts'
 import type { Bench } from './bench.ts'
@@ -774,7 +774,7 @@ export class Agent {
     const { her } = this.bench.state
     const rated: (() => void)[] = []
     const written = (step: AskedStep, now: Film) => this.asWritten(step, now, her?.run.size, rated)
-    const asked = (film.action?.lines || steps.some(({ make_room: room, row, segment, set }) => room || row !== undefined || segment?.stand || (set?.stand && steps.length > 1)) || steps.filter(({ do: what }) => what === 'film' || what === 'cast' || what === 'leave').length > 1 ? stepsOf(steps, film, her?.run.size, written) : steps.map((step, index) => stepOf(written(step, film), index, film, her?.run.size))).map(step => (her && step.do === 'split' ? { ...step, her: her.run } : step))
+    const asked = (film.action?.lines || steps.some(({ make_room: room, row, segment, set }) => room || row !== undefined || segment?.stand || ((set?.stand || set?.place || set?.keys) && steps.length > 1)) || steps.filter(({ do: what }) => what === 'film' || what === 'cast' || what === 'leave').length > 1 ? stepsOf(steps, film, her?.run.size, written) : steps.map((step, index) => stepOf(written(step, film), index, film, her?.run.size))).map(step => (her && step.do === 'split' ? { ...step, her: her.run } : step))
     const after = done(film, asked, 'agent')
     const touched = touchedBetween(film, after)
     const now = new Map(after.segments.map(segment => [segment.id, segment]))
@@ -1083,7 +1083,7 @@ function stillChanging(was: Segment, set: Partial<Segment>, index: number): void
   if (!was.keys) return
   const given: Record<string, unknown> = { ...set, ...set.place }
   const had: Record<string, unknown> = { ...was, ...was.place }
-  const names = Object.keys(was.keys).filter(name => given[name] !== undefined && given[name] !== had[name] && !(set.keys && name in set.keys))
+  const names = Object.keys(was.keys).filter(name => given[name] !== undefined && given[name] !== (had[name] ?? MOVES[name as keyof typeof MOVES].usual) && !(set.keys && name in set.keys))
   if (names.length > 0) throw new Refused(index, `${names.join(', ')} of ${was.id} is set at moments. Set keys.${names[0]} instead, or with it keys: { ${names[0]}: [] } for one value all along`)
 }
 
