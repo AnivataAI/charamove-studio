@@ -13,7 +13,7 @@ import type { Brand } from '../livliv/sign.ts'
 import type { Film, Part, Segment } from './document.ts'
 import { FigurePlayer, resolveFigureLight } from '@myriad-you/figure-player'
 import { LEANS } from './camera.ts'
-import { standing } from './cast.ts'
+import { plainOf, standing } from './cast.ts'
 import { BREATH, endOf } from './document.ts'
 import { between, lightAt, lightingOf, litApart, type Lighting } from '../scenes/lights.ts'
 import { loops, once } from './loop.ts'
@@ -452,7 +452,7 @@ export class FigureRun implements Run {
   /** What the scenes light otherwise by now is seen in how one light passes into another too: she is not kept there as she was. */
   private relight(): void {
     const film = this.film!
-    const now = lightingOf(film)
+    const now = lightingOf(plainOf(film))
     const apart = litApart(this.lighting, now)
     this.lighting = now
     if (apart.length === 0 || film.action) return

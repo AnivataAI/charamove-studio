@@ -40,8 +40,8 @@ test('they are as much there as is set, and coming or going besides', () => {
   assert.throws(() => seen({ keys: { size: [{ at: 0, value: 9 }] } }), /0.05 to 5/)
 })
 
-test('a near shot goes after them, so far that they cross it as they do the picture; the whole one stays', () => {
-  const film = seen({ keys: walk })
+test('a near shot goes after them, so that they stay where they are in it; the whole one stays', () => {
+  const film = seen({ keys: { x: [{ at: 0, value: 0.35, ease: 'even' }, { at: 10, value: 0.65 }] } })
   const shot = (kind: string) => done(film, [{ do: 'add', segment: { id: 'c', row: 'camera', kind, start: 0, duration: 10 } }], 'hand')
   const [whole, close] = [shot('whole'), shot('bust')]
   assert.equal(viewAt(whole, 5, her).width, 1920)
@@ -50,12 +50,21 @@ test('a near shot goes after them, so far that they cross it as they do the pict
     return (face.x + face.width / 2 - view.x) / view.width
   }
   near(viewAt(close, 2, her).width, viewAt(close, 8, her).width, 0.01)
-  near(across(8) - across(2), 0.36, 0.02)
+  for (const time of [0, 2, 5, 8, 10]) near(across(time), 0.5, 0.03)
   // Cut in two, what is seen there goes on from where it was.
   const halves = halvesOf(close, her, close.segments[1], 0.5)
   const cut = done(close, [{ do: 'split', id: 'c', at: 5, her }], 'hand')
   assert.ok(halves.length === 2)
-  near(viewAt(cut, 5.001, her).x, viewAt(close, 5, her).x, 1920 * 0.02)
+  for (const time of [4.999, 5.001, 7]) near(viewAt(cut, time, her).x, viewAt(close, time, her).x, 2)
+})
+
+test('cut while they go fast, a shot and the time they are seen go on as they were', () => {
+  const film = seen({ keys: { x: [{ at: 4, value: 0.35, ease: 'even' }, { at: 6, value: 0.65 }] } })
+  const close = done(film, [{ do: 'add', segment: { id: 'c', row: 'camera', kind: 'bust', start: 0, duration: 10 } }], 'hand')
+  for (const id of ['c', 'v']) {
+    const cut = done(close, [{ do: 'split', id, at: 5, her }], 'hand')
+    for (const time of [4, 4.6, 4.999, 5.001, 5.4, 8]) near(viewAt(cut, time, her).x, viewAt(close, time, her).x, 2)
+  }
 })
 
 test('growing, they are drawn as large as they get in the shot, once', () => {
@@ -88,6 +97,11 @@ test('mirrored, they come in the way they go, and what lit them from one side do
   assert.equal(b.headYaw, -a.headYaw!)
   assert.equal(b.bodyLift ?? 0, a.bodyLift ?? 0)
   assert.equal(changedFrom(way, mirrored), 0)
+  // Looked at at another time it is the same film.
+  const twice = done(seen({ duration: 5 }), [{ do: 'add', segment: { id: 'w', row: 'show', kind: 'on', start: 5, duration: 5, stand: { ...plain.stand, flip: true } } }], 'hand')
+  assert.equal(changedFrom(standing(twice, 4), standing(twice, 6)), Infinity)
+  const all = { ...plain, stand: { ...plain.stand, flip: true } }
+  assert.equal(changedFrom(all, seen({ stand: plain.stand }, all)), 0)
   const [still, moved] = [seen(), seen({ keys: walk })]
   assert.equal(changedFrom(still, moved), Infinity)
 })

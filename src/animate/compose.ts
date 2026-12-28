@@ -155,6 +155,17 @@ const anyNearer = (film: Film, id: string): boolean => { const all = inOrder(who
 
 const whole = (context: Context, { frame }: Film) => context.setTransform(context.canvas.width / frame.width, 0, 0, context.canvas.height / frame.height, 0, 0)
 
+/** Draws `picture` of one at `place`, as they stand. */
+function drawTurned(context: Context, film: Film, picture: CanvasImageSource, { x, y, width, height }: Box): void {
+  if (!isTurned(film)) return context.drawImage(picture, x, y, width, height)
+  const seenAs = context.getTransform()
+  context.translate(x + width / 2, y + height / 2)
+  context.rotate((film.stand.angle ?? 0) * Math.PI / 180)
+  if (film.stand.flip) context.scale(-1, 1)
+  context.drawImage(picture, -width / 2, -height / 2, width, height)
+  context.setTransform(seenAs)
+}
+
 /** One whose parts are not known: they hide what is behind them all the same. */
 function dark(canvas: HTMLCanvasElement): CanvasImageSource {
   const page = pageFor('dark', canvas)
@@ -221,16 +232,7 @@ function under(context: Context, film: Film, time: number, run: Shown | null, ba
     const place = carried(theirs, own, stands, at, seen)(stands)
     context.globalAlpha = share
     const picture = parts ? own.parts?.(parts) ?? dark(canvas) : canvas
-    if (!isTurned(theirs)) {
-      context.drawImage(picture, place.x, place.y, place.width, place.height)
-      continue
-    }
-    const seenAs = context.getTransform()
-    context.translate(place.x + place.width / 2, place.y + place.height / 2)
-    context.rotate((theirs.stand.angle ?? 0) * Math.PI / 180)
-    if (theirs.stand.flip) context.scale(-1, 1)
-    context.drawImage(picture, -place.width / 2, -place.height / 2, place.width, place.height)
-    context.setTransform(seenAs)
+    drawTurned(context, theirs, picture, place)
   }
   context.globalAlpha = 1
   context.globalCompositeOperation = 'source-over'
@@ -289,7 +291,7 @@ export function compose(context: Context, film: Film, time: number, run: Shown |
     const place = placeOf(film, her)
     // Drawn as large as she is seen, she is laid on whole pixels: between them she would be blurred.
     const scale = height / frame.height
-    if (Math.abs(place.height * scale - her.height) >= 1) context.drawImage(her, place.x, place.y, place.width, place.height)
+    if (Math.abs(place.height * scale - her.height) >= 1 || isTurned(film)) drawTurned(context, film, her, place)
     else {
       context.setTransform(1, 0, 0, 1, 0, 0)
       context.drawImage(her, Math.round(place.x * scale), Math.round(place.y * scale))
