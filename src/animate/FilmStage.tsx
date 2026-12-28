@@ -20,6 +20,7 @@ import { letteringFor, spansAt } from './lettering'
 import { wantsTones } from './tones'
 import { loops } from './loop'
 import { ofFilm } from '../remarks'
+import { follow, isUnder, moving, PicturePlace, pictureUnder } from './PicturePlace'
 import { ScenePlaces } from './ScenePlaces'
 import { RemarksOverlay } from '../RemarkStage'
 
@@ -192,6 +193,23 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
     const read = laid && at.x > laid.x - 8 && at.x < laid.x + laid.width + 8 && at.y > laid.y && at.y < laid.y + laid.height
     const run = state.her?.run
     const view = viewAt(film, bench.time, run ?? null)
+    const share = { x: at.x / film.frame.width, y: at.y / film.frame.height }
+    /** At the film's end, what is there last is seen. */
+    const now = Math.min(bench.time, film.seconds - 0.001)
+    // The one before the others who is there; of whom nothing is there, only their picture's room, the one worked on.
+    const on = onPicture(view, share)
+    const those = run ? onStage(film, run, now).reverse().map(each => {
+      const stands = placeOf(each.film, each.run.size)
+      return { ...each, place: carried(each.film, each.run, stands, now, around(view))(stands) }
+    }).filter(({ place }) => on.x >= place.x && on.x <= place.x + place.width && on.y >= place.y) : []
+    const touched = those.find(({ run, place }) => touches(run, place, on))
+    // A picture that lies there: before them, or behind where none of them is; the one chosen before the others.
+    const own = chosen?.place && isUnder(bench, film, chosen, share) && (chosen.row === 'front' || !touched) ? chosen : undefined
+    const picture = read ? undefined : own ?? pictureUnder(bench, film, 'front', share) ?? (touched ? undefined : pictureUnder(bench, film, 'backdrop', share))
+    if (picture) {
+      onChoose(picture.id)
+      return follow(event, { bench, segment: picture, on: rect, onError }, moving(film.frame))
+    }
     const shot = run && !read ? shotAt(film, bench.time) : null
     if (run && !read && chosen?.row === 'camera' && chosen.id !== shot?.id) return bench.seek(seenAt(chosen))
     const base = shot && aimOf(film, run!, shot)
@@ -201,8 +219,6 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
     const aimed = pull && base.width < film.frame.width * 0.98 ? { shot, run: run!, less: { x: pull.x * view.width / plain.width, y: pull.y * view.height / plain.height } } : null
     /** How much of the frame is seen: she is as much slower under the pointer. */
     const less = view.width / film.frame.width
-    /** At the film's end, what is there last is seen. */
-    const now = Math.min(bench.time, film.seconds - 0.001)
     /** Whom it is that is dragged. */
     let held: ReturnType<typeof onStage<Run>>[number] | null = null
     if (read) {
@@ -211,15 +227,7 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
       onChoose(aimed.shot.id)
     } else {
       if (!run) return
-      const on = onPicture(view, { x: at.x / film.frame.width, y: at.y / film.frame.height })
-      // The one before the others who is there; of whom nothing is there, only their picture's room, the one worked on.
-      const those = onStage(film, run, now).reverse().map(each => {
-        const stands = placeOf(each.film, each.run.size)
-        return { ...each, place: carried(each.film, each.run, stands, now, around(view))(stands) }
-      }).filter(({ place }) => {
-        return on.x >= place.x && on.x <= place.x + place.width && on.y >= place.y
-      })
-      const hit = those.find(({ run, place }) => touches(run, place, on)) ?? those.find(({ who }) => who === bench.who)
+      const hit = touched ?? those.find(({ who }) => who === bench.who)
       // A time they are seen that is chosen is gone to first, as a shot is: it is then that they are put elsewhere.
       if (chosen?.row === 'show' && (!hit || hit.who === chosen.who) && (now < chosen.start || now >= endOf(chosen))) return bench.seek(seenAt(chosen))
       if (!hit) return
@@ -339,6 +347,7 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
     <div className="film-area" ref={area}>
       <canvas ref={canvas} className={`film-canvas${state.her || film.captions ? ' hers' : ''}${film.action ? ' clear' : ''}${locked ? ' locked' : ''}`} width={1} height={1} style={size} onPointerDown={hold} />
       {chosen?.kind === 'code' && !marking && !locked && <ScenePlaces key={chosen.id} bench={bench} film={film} segment={chosen} size={size} playing={state.playing} onError={onError} />}
+      {chosen?.place && !marking && !locked && <PicturePlace key={chosen.id} bench={bench} film={film} segment={chosen} size={size} onError={onError} />}
       {marking && <div className="stage-overlay" style={size}><Marked bench={bench} film={film} playing={state.playing} chosen={marked} onChoose={onMarked} /></div>}
       {(state.loading || taking || late || state.readying || state.hearing) && <div className="float preparing" role="status"><span className="spin" />{state.loading || taking ? words.getting : state.hearing ? words.fitting : words.computing}</div>}
     </div>

@@ -906,3 +906,20 @@ test('a place read of a frame is made a place of the picture, alone or as a mome
   assert.deepEqual(bench.film!.segments.find(({ id }) => id === 's9')!.values, { a: [{ at: 0, value: want }, { at: 2, value: { x: 0.5, y: 0.5 } }] })
   for (const wrong of [{ x: 0.6, y: 0.3, seen_at: 99 }, { x: 0.6, y: 0.3, seen_at: 1, with: 'c1' }, { x: 'a', y: 0.3, seen_at: 1 }, { x: 640, y: 300, seen_at: 1 }, { x: 62, y: 30, seen_at: 1 }]) assert.match(String((await failed('edit_timeline', set(wrong, (await did('get_project')).rev))).how), /seen_at/)
 })
+
+test('a picture is laid before everyone and moved as it goes on; what is left out is as usual, and nothing of it fills the frame again', async () => {
+  const { bench, did, failed } = await studio()
+  const { rev } = await did('open_project', { new: 'a' })
+  bench.perform([{ do: 'media', id: 'm1', media: { hash: 'a'.repeat(64), ext: 'png', name: 'a', kind: 'picture', bytes: 1, width: 1600, height: 900 } }], 'x', { by: HAND })
+  const step = async (steps: object[], read: string) => (await did('edit_timeline', { base_rev: read, label: 'x', steps })).rev as string
+  const picture = { row: 'front', kind: 'picture', media: 'm1', start: 0, duration: 4 }
+  let now = await step([{ do: 'add', segment: { ...picture, place: { x: 0.2 }, keys: { x: [{ at: 0, value: 0.2 }, { at: 2, value: 0.8, ease: 'crisp' }] } } }], (await did('get_project')).rev ?? rev)
+  const one = () => bench.film!.segments[0]
+  assert.deepEqual(one().place, { x: 0.2, y: 0.5, size: 0.6 })
+  assert.deepEqual(one().keys, { x: [{ at: 0, value: 0.2 }, { at: 2, value: 0.8, ease: 'crisp' }] })
+  now = await step([{ do: 'change', id: one().id, set: { place: { size: 0.3 }, keys: { x: [], opacity: [{ at: 1, value: 0 }] } } }], now)
+  assert.deepEqual([one().place, one().keys], [{ x: 0.2, y: 0.5, size: 0.3 }, { opacity: [{ at: 1, value: 0 }] }])
+  assert.match((await failed('edit_timeline', { base_rev: now, label: 'x', steps: [{ do: 'change', id: one().id, set: { keys: { gain: [{ at: 0, value: 1 }] } } }] })).how, /what changes here is/)
+  await step([{ do: 'change', id: one().id, set: { place: {} } }], now)
+  assert.equal(one().place, undefined)
+})

@@ -2,10 +2,12 @@
 // the same bench as the page's own buttons, by the same steps, and answered in plain data. What it
 // says is for the AI to read, in English; the page's words are in copy.ts.
 
+import type { Placed } from './changing.ts'
 import type { Pictures, Quality } from './written.ts'
 import type { Playback } from '../edits.ts'
 import type { FigureDesk } from '../figureDesk.ts'
 import type { AgentAnswer, AgentCall, Figure, StudioHost } from '../host.ts'
+import { firstPlace } from './changing.ts'
 import { current } from '../host.ts'
 import type { SiteState } from '../site.ts'
 import type { Bench } from './bench.ts'
@@ -1086,17 +1088,17 @@ function stepOf(step: AskedStep, index: number, film: Film, canvas: Size = film.
     case 'add': {
       const segment = need(step.segment, 'segment')
       // As far as is usual where it is not said: all the way is rarely meant.
-      const { who: id, stand, ...plain } = segment
+      const { who: id, stand, place, ...plain } = segment
       const who = whoOf(id)
       const amount = segment.row === 'her' && segment.amount === undefined && segment.part && segment.kind ? { amount: usual(segment.part, segment.kind, 0).amount } : {}
       const mouth = String(segment.mouth) === 'voice' ? { mouth: undefined } : {}
-      return { do: 'add', segment: { ...still(ways(plain as Segment, segment.row)), ...(who === undefined ? {} : { who }), ...amount, ...mouth, ...(stand && Object.keys(stand).length > 0 ? { stand: { ...(otherOf(film, who) ?? film).stand, ...stand } } : {}), ...(segment.row === 'front' && segment.layer === undefined ? layerOver(film, segment as Segment) : {}), locked: segment.locked ?? true } }
+      return { do: 'add', segment: { ...still(ways(plain as Segment, segment.row)), ...(who === undefined ? {} : { who }), ...amount, ...mouth, ...(stand && Object.keys(stand).length > 0 ? { stand: { ...(otherOf(film, who) ?? film).stand, ...stand } } : {}), ...(place ? { place: { ...firstPlace(film, segment.media), ...place } } : {}), ...(segment.row === 'front' && segment.layer === undefined ? layerOver(film, segment as Segment) : {}), locked: segment.locked ?? true } }
     }
     case 'change': {
       const id = need(step.id, 'id')
       // One who is seen all along has no segment of it yet.
       const was = lined(film).segments.find(segment => segment.id === id)
-      const set = still(ways(only(need(step.set, 'set'), ['move', 'zoom', 'x', 'y', 'roll', 'turn', 'depth', 'hand', 'beat', 'slide', 'alone', 'part', 'kind', 'start', 'duration', 'amount', 'side', 'peak', 'fadeIn', 'fadeOut', 'ease', 'curve', 'repeat', 'then', 'cut', 'locked', 'media', 'mouth', 'into', 'gain', 'text', 'under', 'strong', 'take', 'layout', 'who', 'stand', 'enter', 'leave', 'scene', 'values', 'row', 'layer', 'opacity', 'lights', 'blend', 'mask', 'only'], index), was?.row))
+      const set = still(ways(only(need(step.set, 'set'), ['move', 'zoom', 'x', 'y', 'roll', 'turn', 'depth', 'hand', 'beat', 'slide', 'alone', 'part', 'kind', 'start', 'duration', 'amount', 'side', 'peak', 'fadeIn', 'fadeOut', 'ease', 'curve', 'repeat', 'then', 'cut', 'locked', 'media', 'mouth', 'into', 'gain', 'text', 'under', 'strong', 'take', 'layout', 'who', 'stand', 'enter', 'leave', 'scene', 'values', 'row', 'layer', 'place', 'keys', 'opacity', 'lights', 'blend', 'mask', 'only'], index), was?.row))
       if (set.row !== undefined && !(was && isLaid(was.row) && isLaid(set.row))) throw new Refused(index, `row is changed between ${LAID.join(' and ')} only`)
       if ('who' in set) Object.assign(set, { who: whoOf(set.who) })
       if (String(set.layout) === '') Object.assign(set, { layout: undefined })
@@ -1104,6 +1106,8 @@ function stepOf(step: AskedStep, index: number, film: Film, canvas: Size = film.
       if (String(set.mouth) === 'voice') Object.assign(set, { mouth: undefined })
       if (set.stand && Object.keys(set.stand).length > 0) Object.assign(set, { stand: { ...(was?.stand ?? (otherOf(film, 'who' in set ? set.who : was?.who) ?? film).stand), ...(set.stand as Partial<Film['stand']>) } })
       else if ('stand' in set) Object.assign(set, { stand: undefined })
+      // Nothing of it: it fills the frame again.
+      if (set.place) Object.assign(set, { place: Object.keys(set.place).length > 0 ? { ...(was?.place ?? firstPlace(film, 'media' in set ? set.media : was?.media)), ...(set.place as Partial<Placed>) } : undefined })
       // What it was aimed at aside was aside of the other kind.
       return { do: 'change', id, set: was?.row === 'camera' && set.kind !== undefined && set.kind !== was.kind ? { zoom: undefined, x: undefined, y: undefined, ...set } : set }
     }

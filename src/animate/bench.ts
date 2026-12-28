@@ -37,6 +37,7 @@ import { exportMouths } from './exportMouths.ts'
 import { lineAt, linesFile, writtenLines } from './lines.ts'
 import { loops, once } from './loop.ts'
 import { frameOf, likeThat, readyAction, seenAs, WHOLE } from './readyActions.ts'
+import { firstPlace } from './changing.ts'
 import { endOf, idsOf, isByPicture, LONGEST, mediaOf, newFilm, readFilm, SHORTEST, withLook, wrongAction, newId } from './document.ts'
 import { FigureRun } from './figureRun.ts'
 import { FilmStore } from './filmStore.ts'
@@ -1020,8 +1021,8 @@ export class Bench {
    * Takes a file in and puts it on the timeline: a sound as the voice or what goes with it, in place of the one
    * there; a picture or a video behind her from where the film is looked at, or as `image` only kept, for a scene to draw with. The film is made as long as what is heard.
    */
-  async addMedia(path: string, role: 'voice' | 'backing' | 'picture' | 'image', asked: { at?: number, by?: By, read?: number, /** Whom the user works on when left out. */ who?: Who } = {}): Promise<{ media: string, segment: string }> {
-    const { at, who, ...more } = { who: this.who, ...asked }
+  async addMedia(path: string, role: 'voice' | 'backing' | 'picture' | 'image', asked: { at?: number, /** Before everyone it lies in the middle, to the film's end. */ row?: 'backdrop' | 'front', by?: By, read?: number, /** Whom the user works on when left out. */ who?: Who } = {}): Promise<{ media: string, segment: string }> {
+    const { at, who, row = 'backdrop', ...more } = { who: this.who, ...asked }
     const { store } = this.state
     if (!store) throw new Error('no film is open')
     if (store.film.action?.lines) throw new Error('lines are taken in with their names')
@@ -1051,9 +1052,9 @@ export class Bench {
     }
     if (role === 'picture') {
       const now = Math.max(0, Math.min(at ?? this.time, film.seconds - 0.1))
-      const after = film.segments.filter(({ row, start }) => row === 'backdrop' && start > now + 0.05).map(({ start }) => start)
+      const after = film.segments.filter(each => row === 'backdrop' && each.row === row && each.start > now + 0.05).map(({ start }) => start)
       const until = Math.min(film.seconds, ...after)
-      const segment = { row: 'backdrop', kind: kept.kind, start: now, duration: until - now, media: id } as const
+      const segment = { row, kind: kept.kind as 'picture' | 'video', start: now, duration: until - now, media: id, ...(row === 'front' ? { place: firstPlace({ ...film, media: { [id]: media } }, id) } : {}) }
       steps.push({ do: 'add', segment: { ...segment, ...layerOver(film, segment) } })
     } else {
       // Each has a voice of their own.

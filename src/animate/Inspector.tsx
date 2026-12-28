@@ -38,6 +38,8 @@ import { loops } from './loop'
 import { BEAT_FIXES, mendable, perMinute, usualGap } from './pulse'
 import { ARM_TIME, fadesOf, swings } from './sample'
 import { LayerSettings, OnlyFor } from './LayerPanel'
+import { ChangingSlider } from './Keyed'
+import { PictureSettings } from './PlacePanel'
 import { SceneCode, SceneSettings } from './ScenePanel'
 import { Seconds } from './Seconds'
 import { fitted } from './room'
@@ -316,7 +318,7 @@ function Chosen({ bench, state, film, segment, act, onChoose, onError }: { bench
     if (state.her?.without.includes('mouth')) body = <p className="hint">{words.characterCannot(state.her.without)}</p>
     far = kind !== 'closed' && <Slider name={words.open} value={percent(segment.amount)} min={0} max={100} onChange={value => set({ amount: value / 100 }, 'amount')} />
   } else {
-    far = row === 'caption' ? <CaptionText segment={segment} onSee={() => { if (!state.playing && (bench.time < segment.start || bench.time >= endOf(segment))) bench.seek(Math.min(film.seconds, seenAt(segment))) }} onChange={set} /> : segment.kind === 'code' ? <SceneSettings bench={bench} film={film} segment={segment} act={act} onError={onError} /> : row === 'sound' && <Slider name={words.gain} value={percent(segment.gain ?? 1)} min={0} max={200} onChange={value => set({ gain: value / 100 }, 'gain')} />
+    far = row === 'caption' ? <CaptionText segment={segment} onSee={() => { if (!state.playing && (bench.time < segment.start || bench.time >= endOf(segment))) bench.seek(Math.min(film.seconds, seenAt(segment))) }} onChange={set} /> : segment.kind === 'code' ? <SceneSettings bench={bench} film={film} segment={segment} act={act} onError={onError} /> : row === 'sound' && <ChangingSlider bench={bench} film={film} segment={segment} of="gain" name={words.gain} min={0} max={200} onChange={set} />
     const code = kind === 'code' ? film.scenes?.[segment.scene!]?.code ?? '' : ''
     // One that only lights is for someone, too.
     const layered = isLaid(row) && (!drawsNothing(code) ? <LayerSettings bench={bench} film={film} segment={segment} onChange={set} onError={onError} /> : givesLight(code) && <OnlyFor film={film} segment={segment} onChange={set} />)
@@ -334,6 +336,7 @@ function Chosen({ bench, state, film, segment, act, onChoose, onError }: { bench
         )}
         {row === 'show' && <Place film={film} visit={segment} onChange={set} onAll={stand => act([segment.who === undefined ? { do: 'film', set: { stand } } : { do: 'cast', who: segment.who, set: { stand } }], 'film', 'film stand', true)} />}
         {kind === 'code' && <SceneCode key={`${film.id} ${segment.id}`} bench={bench} film={film} segment={segment} act={act}>{layered}</SceneCode>}
+        {kind !== 'code' && isLaid(row) && <PictureSettings bench={bench} film={film} segment={segment} act={act} onChange={set} />}
         {kind !== 'code' && layered}
         {kind === 'backing' && <BeatSettings bench={bench} state={state} film={film} media={segment.media!} onError={onError} />}
       </>

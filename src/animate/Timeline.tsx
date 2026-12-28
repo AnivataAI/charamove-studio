@@ -30,7 +30,7 @@ import { PART_ICONS } from './Inspector'
 import { MoveIcon } from './MoveIcon'
 import { pulseOf } from './pulse'
 import { laidOnto, lanesOf, ontoAt, type Onto } from './layers'
-import { momentsOf, movedKeys } from '../scenes/keyed'
+import { momentsOf, movedMoment } from '../scenes/keyed'
 import { barred, caught, reachOf, shiftOf } from './room'
 import { peakOf } from './sample'
 import { around, shifted } from './shots'
@@ -604,7 +604,7 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
                       menuAt(event, menuOf({ segment }), event.currentTarget)
                     }}
                   >
-                    {segment.values && <Keys segment={segment} scale={scale} locked={locked || !picked.has(segment.id)} near={at => caught(at, [bench.time, ...beats], REACH / scale)} onSee={at => bench.seek(at)} onMove={(from, to) => bench.perform([{ do: 'change', id: segment.id, set: { values: movedKeys(segment.values!, from, to) } }], 'move')} />}
+                    {(segment.values || segment.keys) && <Keys segment={segment} scale={scale} locked={locked || !picked.has(segment.id)} near={at => caught(at, [bench.time, ...beats], REACH / scale)} onSee={at => bench.seek(at)} onMove={(from, to) => bench.perform([{ do: 'change', id: segment.id, set: movedMoment(segment, from, to) }], 'move')} />}
                     {segment.row === 'show' && [segment.fadeIn, segment.fadeOut].map((long, out) => long! > 0 && <i key={out} className={out ? 'goes' : 'comes'} aria-hidden style={{ width: Math.min(long!, segment.duration) * scale }} />)}
                     {segment.kind === 'video' && <Rounds long={film.media[segment.media!]?.seconds} segment={segment} scale={scale} from={from} to={to} />}
                     {segment.row === 'sound' && <Wave sound={bench.sounds.get(segment.media!)} segment={segment} scale={scale} from={from} to={to} />}

@@ -309,10 +309,11 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
     const film = bench.film && filmOf(bench.film, who)
     if (film?.figure && film.segments.some(({ kind }) => kind === 'voice') && !film.segments.some(({ row }) => row === 'her' || row === 'mouth')) await draft(film.draft, { who })
   }
-  const takeIn = async (path: string, role: 'voice' | 'backing' | 'picture') => {
+  const takeIn = async (path: string, role: 'voice' | 'backing' | 'picture', row?: 'front') => {
     const { who } = bench
     try {
-      await bench.addMedia(path, role, { who })
+      const { segment } = await bench.addMedia(path, role, { who, ...(row ? { row } : {}) })
+      if (row) setChosen(segment)
       if (role === 'voice') await begin(who)
       const pulse = role === 'backing' && bench.film ? pulseOf(bench.film) : null
       if (pulse) say(words.heardBeats(perMinute(pulse.each), bench.film!.segments.some(({ row, source }) => row === 'her' && source === 'auto')), true)
@@ -332,11 +333,11 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
       else fail(error)
     }
   }
-  const put = async (role: 'voice' | 'backing' | 'picture' | 'performance') => {
+  const put = async (role: 'voice' | 'backing' | 'picture' | 'performance', row?: 'front') => {
     if (role === 'performance') return perform()
     try {
       const path = await open({ title: role === 'picture' ? words.addPicture : words[role], filters: [{ name: role === 'picture' ? words.picture : words[role], extensions: role === 'picture' ? PICTURE_FILES : SOUND_FILES }] })
-      if (typeof path === 'string') await takeIn(path, role)
+      if (typeof path === 'string') await takeIn(path, role, row)
     } catch (error) {
       fail(error)
     }
@@ -655,6 +656,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
       })) }] : []),
       row === 'caption' && { name: words.addCaption, run: from(addCaption) },
       row === 'backdrop' && { name: words.addPicture, run: from(() => void put('picture')) },
+      (row === 'backdrop' || row === 'front') && { name: words.addPictureFront, run: from(() => void put('picture', 'front')) },
       row === 'voice' && !film.action && { name: copy.setTo(words.voice, has('voice') ? words.swap : words.put), run: () => void put('voice') },
       row === 'voice' && film.action && { name: words.putFiles, disabled: state.going !== null, run: () => void putVoices(false) },
       row === 'backing' && { name: copy.setTo(words.backing, has('backing') ? words.swap : words.put), run: () => void put('backing') },

@@ -15,6 +15,7 @@ import { captionsWrong, cutOff, endsAt, faceSeen, jumps, mouthAgainst, lettering
 import type { Who } from './cast.ts'
 import { alike, everyone, filmOf, idOf, seenOf, showsOf, standing } from './cast.ts'
 import { onWay } from './entrances.ts'
+import { gainAt } from './changing.ts'
 import { castFor, compose } from './compose.ts'
 import { drawLettering, letteringFor, spansAt } from './lettering.ts'
 import { framesOf } from './exportFrames.ts'
@@ -61,7 +62,7 @@ export function voiceOver(film: Film, sounds: Sounds, mixed = false): ((time: nu
   if (voices.length === 0) return null
   return time => Math.max(0, ...voices.filter(({ segment }) => time >= segment.start && time < endOf(segment)).map(({ segment, loud }) => {
     const at = (segment.into ?? 0) + time - segment.start
-    const gain = segment.gain ?? 1
+    const gain = gainAt(segment, time)
     return loud.between(Math.max(0, at - 0.03), at + 0.03) * (mixed ? gain : Math.sign(gain))
   }))
 }

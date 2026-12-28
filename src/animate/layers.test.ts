@@ -64,7 +64,7 @@ test('one goes behind everyone and before them, with what can be there', () => {
   const front = put(behind, 'b', { row: 'front', lane: 0, how: 'on' })
   assert.deepEqual([rows(front), rows(front, 'backdrop')], [['b'], ['a']])
   const picture = { kind: 'picture', row: 'backdrop' } as Segment
-  assert.deepEqual([rowsFor(plain, picture), rowsFor(plain, of(both, 'b')), rowsFor(plain, { ...of(both, 'b'), scene: 'look' })], [['backdrop'], ['front', 'backdrop'], ['front']])
+  assert.deepEqual([rowsFor(plain, picture), rowsFor(plain, of(both, 'b')), rowsFor(plain, { ...of(both, 'b'), scene: 'look' })], [['front', 'backdrop'], ['front', 'backdrop'], ['front']])
 })
 
 test('what is put in lies over what is there, and a backdrop makes room only where that is asked for', () => {

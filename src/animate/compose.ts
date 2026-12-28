@@ -7,6 +7,7 @@ import type { Drawn } from './camera.ts'
 import type { Blend, Film, Segment } from './document.ts'
 import type { Who } from './cast.ts'
 import type { Pictures } from '../scenes/room.ts'
+import { fillsAt, largeAs, opacityAt, placeAt } from './changing.ts'
 import { type Box, highAt, leftIn, placeOf, viewAt } from './camera.ts'
 import { drawCaption } from './captions.ts'
 import { carried } from './entrances.ts'
@@ -61,7 +62,7 @@ export function shareOf(segment: Segment, time: number): number {
 
 const AS: Record<Blend, GlobalCompositeOperation> = { 'overlay': 'overlay', 'soft-light': 'soft-light', 'screen': 'screen', 'add': 'lighter', 'multiply': 'multiply' }
 /** Whether one that covers the picture hides what is under it. */
-const covers = (film: Film, segment: Segment) => (segment.opacity ?? 1) === 1 && !segment.blend && !maskFor(film, segment) && onlyOf(film, segment) === undefined
+const covers = (film: Film, segment: Segment, time: number) => opacityAt(segment, time) === 1 && !segment.blend && !maskFor(film, segment) && onlyOf(film, segment) === undefined
 
 /** What is masked is drawn by itself first, and so are the figures it is masked by: a page for each, as large as the picture is. */
 const pages = new Map<string, OffscreenCanvasRenderingContext2D>()
@@ -91,13 +92,24 @@ function lay(context: Context, film: Film, segment: Segment, time: number, backd
   const { frame } = film
   const still = backdrops?.still(segment, of)
   if (!still) return
-  // Filled, what is over cut off evenly.
+  const place = placeAt(segment, time)
+  // Filled, what is over cut off evenly: the frame, or where it lies.
   const fill = (into: Context, { width, height }: { width: number, height: number }, draw: (x: number, y: number, width: number, height: number) => void) => {
+    if (place) {
+      const { width: wide, height: high } = largeAs(place, still, frame)
+      const [seen, scale] = [into.getTransform(), Math.max(wide / width, high / height)]
+      into.translate(place.x * frame.width, place.y * frame.height)
+      into.rotate((place.angle ?? 0) * Math.PI / 180)
+      if (place.flip) into.scale(-1, 1)
+      draw(-width * scale / 2, -height * scale / 2, width * scale, height * scale)
+      into.setTransform(seen)
+      return
+    }
     const scale = Math.max(frame.width / width, frame.height / height)
     const [w, h] = [width * scale, height * scale]
     draw((frame.width - w) / 2, (frame.height - h) / 2, w, h)
   }
-  const { opacity = 1, blend } = segment
+  const { blend } = segment
   const [mask, only] = [maskFor(film, segment), onlyOf(film, segment)]
   const byPart = isPart(mask)
   const byFigures = mask === 'figures' || mask === 'around'
@@ -105,7 +117,7 @@ function lay(context: Context, film: Film, segment: Segment, time: number, backd
   const onThem = isOnThem(film, segment)
   // One whose picture is not there is seen whole.
   const picture = mask === undefined || byFigures || byPart ? null : backdrops?.mask?.(mask) ?? null
-  context.globalAlpha = (all ? 1 : shareOf(segment, time)) * opacity
+  context.globalAlpha = (all ? 1 : shareOf(segment, time)) * opacityAt(segment, time)
   context.globalCompositeOperation = blend ? AS[blend] : 'source-over'
   if (!byFigures && !byPart && !picture && !nearer && !onThem) {
     fill(context, still, (...at) => still.draw(context, ...at))
@@ -186,7 +198,7 @@ function under(context: Context, film: Film, time: number, run: Shown | null, ba
     // Neither it nor captions where a scene shows the words itself.
     const lettering = backdrops?.says(film, time) ? undefined : film.lettering
     const letters = (pass: Pass, share?: number) => lettering && drawLettering(context, film, time, pass, share, at)
-    const covered = Math.max(0, ...behind.map(segment => (backdrops?.still(segment) && !segment.blend && !segment.mask ? (side ? 1 : shareOf(segment, at)) * (segment.opacity ?? 1) : 0)))
+    const covered = Math.max(0, ...behind.map(segment => (backdrops?.still(segment) && !segment.blend && !segment.mask && fillsAt(film, segment, at) ? (side ? 1 : shareOf(segment, at)) * opacityAt(segment, at) : 0)))
     if (behind.length === 0 && lettering?.place === 'behind') letters('all')
     else if (covered < 1) letters('ground')
     for (const segment of behind) lay(context, film, segment, at, backdrops, { all: side })
@@ -219,7 +231,7 @@ function upTo(context: Context, film: Film, time: number, run: Shown | null, bac
   const all = of ? onSide(film, of) : frontAt(film, time)
   const front = before === undefined ? all : all.slice(0, all.findIndex(({ id }) => id === before))
   // One that works on the picture gives all of it: nothing under it is drawn again.
-  const from = front.findLastIndex(segment => worksOn(film, segment).length > 0 && covers(film, segment) && shareOf(segment, at) === 1 && backdrops?.still(segment, of))
+  const from = front.findLastIndex(segment => worksOn(film, segment).length > 0 && covers(film, segment, at) && shareOf(segment, at) === 1 && backdrops?.still(segment, of))
   if (from < 0) under(context, film, time, run, backdrops, { at, side: of !== undefined })
   whole(context, film)
   for (const segment of front.slice(Math.max(0, from))) lay(context, film, segment, at, backdrops, { of, figures: (into, some, parts) => under(into, film, time, run, backdrops, { at, side: of !== undefined, only: 'people', some, parts }) })

@@ -117,7 +117,7 @@ const about = new WeakMap<Film, { said: string, near: Map<string, number>, steer
 function aboutOf(film: Film) {
   let had = about.get(film)
   if (!had) {
-    const heard = film.segments.filter(({ row }) => row === 'sound' || row === 'caption' || row === 'mouth').map(({ kind, row, start, duration, into, gain, media, who, text, under, strong }) => [row, kind, start, duration, into, gain, media, who, text, under, strong])
+    const heard = film.segments.filter(({ row }) => row === 'sound' || row === 'caption' || row === 'mouth').map(({ kind, row, start, duration, into, gain, keys, media, who, text, under, strong }) => [row, kind, start, duration, into, gain, keys, media, who, text, under, strong])
     about.set(film, had = { said: hashOf(JSON.stringify([film.seconds, film.frame.width, film.frame.height, film.seed, heard, Object.entries(film.media).map(([id, { hash, beats }]) => [id, hash, beats])])), near: new Map(), steered: steered() })
   }
   return had

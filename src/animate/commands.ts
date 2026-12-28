@@ -9,6 +9,7 @@ import { halvesOf } from './camera.ts'
 import { goingBy, withIn } from '../scenes/whom.ts'
 import { alongIn, everyone, idOf, moved, otherOf, whoOf } from './cast.ts'
 import { parted } from './captions.ts'
+import { notOfPlace, tidyChanges } from './changing.ts'
 import { cutsIn, cutsOut } from './cuts.ts'
 import { passing } from './entrances.ts'
 import { ASIDE_SINCE, CAST_SINCE, endOf, figureSince, FRAME_RATES, idsOf, intoAfter, isByFigures, isLaid, LETTERING_SINCE, LINES_SINCE, LONGEST, MOST_CAST, MOST_SCENES, MOST_SEGMENTS, MOUTH_SIZE_SINCE, MOUTH_SIZES, mayCut, mediaOf, mostOf, newId, partsWithin, PLAN_SINCE, sceneSince, SHORTEST, firstCaptions, usualCaptions, usualLettering, versionFor, wrongAction, wrongCaptions, wrongLettering, wrongParts, wrongScene, wrongWith, wrongStand } from './document.ts'
@@ -62,6 +63,14 @@ function tidied(segment: Segment): Segment {
   const next = Object.fromEntries(Object.entries(segment).filter(([, value]) => value !== undefined && value !== null)) as unknown as Segment
   for (const name of TIMES) if (typeof next[name] === 'number') next[name] = tidy(next[name])
   if (Array.isArray(next.curve)) next.curve = next.curve.map(tidy) as unknown as Curve
+  if (next.place) {
+    const { angle, flip, ...place } = next.place
+    next.place = { ...place, ...(angle ? { angle } : {}), ...(flip ? { flip } : {}) }
+  }
+  if (next.keys) {
+    next.keys = tidyChanges(next.keys)
+    if (!next.keys) delete next.keys
+  }
   if (next.peak !== undefined && next.peak > next.duration) next.peak = next.duration
   // A light, and the wind, come and go by themselves: there is nothing to say of how.
   if (next.part === 'light') for (const name of ['fadeIn', 'fadeOut', 'ease'] as const) delete next[name]
@@ -154,11 +163,15 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       // An ease that is picked takes the place of a curve.
       // Of what is set of a scene only that is changed which is given; another scene knows none of it.
       const values = step.set.values || (step.set.scene !== undefined && step.set.scene !== segment.scene) ? { values: valuesWith(step.set.scene === undefined || step.set.scene === segment.scene ? segment.values : undefined, step.set.values) } : {}
+      // Of what changes, only that which is given.
+      const filled = 'place' in step.set && !step.set.place
+      const keys = step.set.keys || filled ? { keys: { ...(filled ? notOfPlace(segment.keys) : segment.keys), ...step.set.keys } } : {}
       // What stands behind the figures is not masked by them, nor for one of them.
-      const behind = step.set.row === 'backdrop' ? { ...(isByFigures(segment.mask) ? { mask: undefined } : {}), only: undefined } : {}
+      // And what is before them throws no light of its own on them.
+      const behind = step.set.row === 'backdrop' ? { ...(isByFigures(segment.mask) ? { mask: undefined } : {}), only: undefined } : step.set.row === 'front' ? { lights: undefined } : {}
       // What a half of a shot kept in mind of all of it is over once it moves or leans otherwise.
       const half = { ...('move' in step.set ? { slide: undefined } : {}), ...('roll' in step.set || 'turn' in step.set ? { leans: undefined } : {}) }
-      const changed = tidied({ ...segment, ...behind, ...half, ...(only ? {} : lineOf(segment)), ...(step.set.ease ? { curve: undefined } : {}), ...step.set, ...values, ...(step.set.kind !== undefined && step.set.amount === undefined ? { amount: Math.min(segment.amount, mostOf(step.set.kind)) } : {}), id: segment.id, source: only || step.beside ? segment.source : by, ...(only || step.beside || step.set.locked !== undefined ? {} : { locked: true }) })
+      const changed = tidied({ ...segment, ...behind, ...half, ...(only ? {} : lineOf(segment)), ...(step.set.ease ? { curve: undefined } : {}), ...step.set, ...values, ...keys, ...(step.set.kind !== undefined && step.set.amount === undefined ? { amount: Math.min(segment.amount, mostOf(step.set.kind)) } : {}), id: segment.id, source: only || step.beside ? segment.source : by, ...(only || step.beside || step.set.locked !== undefined ? {} : { locked: true }) })
       // Made one that is not cut to, or that is held, it is cut no more there.
       if (changed.cut && step.set.cut === undefined && (!mayCut(changed) || (changed.then === 'hold' && changed.cut !== 'in'))) {
         if (mayCut(changed) && changed.cut === 'both') changed.cut = 'in'

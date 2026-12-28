@@ -1,0 +1,204 @@
+// What of a segment is another as it goes on: where a picture lies, how much of it there is, how loud a sound is. Each is
+// one number all along, or is set at some moments and passes from each to the next, as what is set of a scene does
+// (../scenes/keys.js). A moment is counted from where the segment begins: moved, it takes them with it.
+
+import type { KeyEase } from '../scenes/keys.js'
+import type { Film, Segment } from './document.ts'
+import { EASES, keyedAt } from '../scenes/keys.js'
+
+/** Where a picture lies when it does not fill the frame: its middle, across and down in shares of the frame; its height in heights of the frame; and how many degrees it is turned clockwise. */
+export interface Placed { x: number, y: number, size: number, angle?: number, /** Seen as in a mirror. */ flip?: boolean }
+export interface Moment { at: number, value: number, ease?: KeyEase }
+
+/** Between which each lies, and what it is where nothing says it. */
+export const CHANGING = {
+  x: { least: -5, most: 5, usual: 0.5 },
+  y: { least: -5, most: 5, usual: 0.5 },
+  size: { least: 0.01, most: 20, usual: 1 },
+  angle: { least: -3600, most: 3600, usual: 0 },
+  opacity: { least: 0, most: 1, usual: 1 },
+  gain: { least: 0, most: 2, usual: 1 },
+} as const
+export type Changing = keyof typeof CHANGING
+export type Changes = Partial<Record<Changing, readonly Moment[]>>
+
+const OF_PLACE = ['x', 'y', 'size', 'angle'] as const
+const isOfPlace = (name: Changing): name is (typeof OF_PLACE)[number] => OF_PLACE.includes(name as never)
+/** The most moments one is set at. */
+const MOST_MOMENTS = 500
+const APART = 0.001
+const tidy = (value: number) => Math.round(value * 1000) / 1000
+
+/** What of `segment` may change. */
+export function changesOf({ row, place }: Pick<Segment, 'row' | 'place'>): readonly Changing[] {
+  if (row === 'sound') return ['gain']
+  if (row !== 'backdrop' && row !== 'front') return []
+  return place ? [...OF_PLACE, 'opacity'] : ['opacity']
+}
+
+const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
+const isIn = (value: unknown, name: Changing): value is number => isNumber(value) && value >= CHANGING[name].least && value <= CHANGING[name].most
+
+/** What is wrong with where a picture lies, or null. */
+export function wrongPlace(place: unknown): string | null {
+  const { x, y, size, angle = 0, flip = false } = (typeof place === 'object' && place !== null ? place : {}) as Partial<Placed>
+  return isIn(x, 'x') && isIn(y, 'y') && isIn(size, 'size') && isIn(angle, 'angle') && typeof flip === 'boolean' ? null
+    : `place must be x and y ${CHANGING.x.least} to ${CHANGING.x.most}, size ${CHANGING.size.least} to ${CHANGING.size.most}, and angle ${CHANGING.angle.least} to ${CHANGING.angle.most} degrees, flip true or false`
+}
+
+/** What is wrong with what changes of `segment`, or null. */
+export function wrongChanges(segment: Segment): string | null {
+  const { keys } = segment
+  if (keys === undefined) return null
+  if (typeof keys !== 'object' || keys === null || Array.isArray(keys)) return 'keys must be an object: lists of moments, by what they are of'
+  const may = changesOf(segment)
+  for (const [name, moments] of Object.entries(keys) as [Changing, readonly unknown[]][]) {
+    if (!may.includes(name)) return `keys, ${String(name).slice(0, 40)}: ${may.length > 0 ? `what changes here is ${may.join(', ')}${segment.place || segment.row === 'sound' ? '' : '; with place also x, y, size and angle'}` : 'nothing changes so on this row'}`
+    if (!Array.isArray(moments) || moments.length === 0 || moments.length > MOST_MOMENTS) return `keys, ${name}: a list of 1 to ${MOST_MOMENTS} moments, { at, value, ease }`
+    let last = -Infinity
+    for (const moment of moments) {
+      const { at, value, ease } = (moment ?? {}) as Partial<Moment>
+      if (!isNumber(at) || Math.abs(at) > 1e5) return `keys, ${name}: at is in seconds from where the segment begins`
+      if (at < last + APART * 0.9) return `keys, ${name}: its moments go in the order of at, no two at once`
+      if (!isIn(value, name)) return `keys, ${name}: value must be ${CHANGING[name].least} to ${CHANGING[name].most}`
+      if (ease !== undefined && !EASES.includes(ease)) return `keys, ${name}: ease is one of ${EASES.join(', ')}: how it goes on from there to the next`
+      last = at
+    }
+  }
+  return null
+}
+
+/** What of `keys` is not of where it lies. */
+export const notOfPlace = (keys: Changes = {}): Changes => Object.fromEntries(Object.entries(keys).filter(([name]) => !isOfPlace(name as Changing)))
+
+/** `keys` with times in thousandths, in their order, and none that is taken away (null, or an empty list). */
+export function tidyChanges(keys: Changes): Changes | undefined {
+  const all = Object.entries(keys).flatMap(([name, moments]) => {
+    if (moments === null || moments === undefined || (Array.isArray(moments) && moments.length === 0)) return []
+    const sound = Array.isArray(moments) && moments.every(each => isNumber((each as Moment | null)?.at))
+    return [[name, sound ? moments.map(each => ({ ...each, at: tidy(each.at) })).sort((one, other) => one.at - other.at) : moments]]
+  })
+  return all.length > 0 ? Object.fromEntries(all) : undefined
+}
+
+/** `keys` as they are of a segment that begins `by` seconds later. */
+export const changesAfter = (keys: Changes, by: number): Changes =>
+  Object.fromEntries(Object.entries(keys).map(([name, moments]) => [name, moments.map(each => ({ ...each, at: tidy(each.at - by) }))]))
+
+/** What it is where it does not change. */
+const steady = (segment: Pick<Segment, 'place' | 'opacity' | 'gain'>, name: Changing): number =>
+  (isOfPlace(name) ? segment.place?.[name] : segment[name]) ?? CHANGING[name].usual
+
+type Asked = Pick<Segment, 'start' | 'keys' | 'place' | 'opacity' | 'gain'>
+/** What `name` of `segment` is at `time` of the film. */
+export function valueAt(segment: Asked, name: Changing, time: number): number {
+  const moments = segment.keys?.[name]
+  return moments ? keyedAt<number>(moments, time - segment.start) : steady(segment, name)
+}
+export const opacityAt = (segment: Asked, time: number): number => valueAt(segment, 'opacity', time)
+export const gainAt = (segment: Asked, time: number): number => valueAt(segment, 'gain', time)
+/** Where it lies at `time`; null where it fills the frame. */
+export const placeAt = (segment: Asked, time: number): Placed | null =>
+  segment.place ? { ...segment.place, ...Object.fromEntries(OF_PLACE.map(name => [name, valueAt(segment, name, time)])) } : null
+
+/** Where `time` of the film is in what changes of `segment`, as far as that goes. */
+export const momentOf = ({ start, duration }: Pick<Segment, 'start' | 'duration'>, time: number): number => tidy(Math.max(0, Math.min(duration, time - start)))
+/** Which of them is `at` that moment, or so near (`within`, s) that no other frame is between. */
+const nearest = (moments: readonly Moment[], at: number, within: number) => moments.findIndex(each => Math.abs(each.at - at) < within)
+
+/** How `name` stands at `time`: `on` a moment it is set at, or only one of those that change; `last`: nothing follows. */
+export function setOf(segment: Segment, name: Changing, time: number, within: number): { any: boolean, on: boolean, last: boolean, ease: KeyEase } {
+  const moments = segment.keys?.[name]
+  const index = moments ? nearest(moments, momentOf(segment, time), within) : -1
+  return { any: moments !== undefined, on: index >= 0, last: moments !== undefined && index === moments.length - 1, ease: moments?.[index]?.ease ?? 'soft' }
+}
+
+/** What to change of `segment` for these to be so at `time`: at that moment where they change, else all along. */
+export function setTo(segment: Segment, values: Partial<Record<Changing, number>>, time: number, within: number): Partial<Segment> {
+  const change: { place?: Placed, opacity?: number, gain?: number, keys?: Changes } = {}
+  for (const [name, asked] of Object.entries(values) as [Changing, number][]) {
+    const value = bounded(name, asked)
+    const moments = segment.keys?.[name]
+    if (moments) change.keys = { ...change.keys, [name]: withMoment(moments, momentOf(segment, time), value, within) }
+    else if (isOfPlace(name)) change.place = { ...(change.place ?? segment.place!), [name]: value }
+    else change[name] = value
+  }
+  return change
+}
+const bounded = (name: Changing, value: number) => Math.round(Math.max(CHANGING[name].least, Math.min(CHANGING[name].most, value)) * 10000) / 10000
+
+function withMoment(moments: readonly Moment[], at: number, value: number, within: number): Moment[] {
+  const near = nearest(moments, at, within)
+  if (near >= 0) return moments.map((each, index) => (index === near ? { ...each, value } : each))
+  const ease = moments.findLast(each => each.at < at)?.ease
+  return [...moments, { at, value, ...(ease ? { ease } : {}) }].sort((one, other) => one.at - other.at)
+}
+
+/** Sets `names` at `time` as they are then, or no more where all of them are; the last moment gone, it is that all along. */
+export function turnedAt(segment: Segment, names: readonly Changing[], time: number, within: number): Partial<Segment> {
+  const at = momentOf(segment, time)
+  const off = names.every(name => setOf(segment, name, time, within).on)
+  let change: Partial<Segment> = {}
+  const keys: Record<string, readonly Moment[] | null> = {}
+  for (const name of names) {
+    const moments = segment.keys?.[name] ?? []
+    const value = bounded(name, valueAt(segment, name, segment.start + at))
+    if (!off) {
+      keys[name] = withMoment(moments, at, value, within)
+      continue
+    }
+    const left = moments.filter((_, index) => index !== nearest(moments, at, within))
+    keys[name] = left.length > 0 ? left : null
+    if (left.length === 0) change = { ...change, ...(isOfPlace(name) ? { place: { ...(change.place ?? segment.place!), [name]: value } } : { [name]: value }) }
+  }
+  return { ...change, keys: keys as Changes }
+}
+
+/** How it goes on from the moment at `time`. */
+export function easedAt(segment: Segment, name: Changing, time: number, ease: KeyEase, within: number): Partial<Segment> {
+  const moments = segment.keys![name]!
+  const near = nearest(moments, momentOf(segment, time), within)
+  return { keys: { [name]: moments.map((each, index) => (index === near ? { ...each, ease } : each)) } }
+}
+
+/** All that is set at `from` set at `to`; what was there gives way to it. */
+export function movedChanges(keys: Changes, from: number, to: number): Changes {
+  return Object.fromEntries(Object.entries(keys).flatMap(([name, moments]) => {
+    const held = moments.find(({ at }) => Math.abs(at - from) < APART)
+    return held ? [[name, [...moments.filter(each => each !== held && Math.abs(each.at - to) >= APART), { ...held, at: tidy(to) }].sort((one, other) => one.at - other.at)]] : []
+  }))
+}
+
+type Size = { width: number, height: number }
+/** How large, across and down, one of `size` lies in the frame's pixels. */
+export const largeAs = ({ size: high }: Placed, size: Size, frame: Size): Size => ({ width: high * frame.height * size.width / size.height, height: high * frame.height })
+/** How large it is to fill the frame, or (`whole`) to be seen whole in it, in heights of the frame. */
+export const sizeTo = (size: Size, frame: Size, whole = false): number =>
+  Math[whole ? 'min' : 'max'](1, frame.width / frame.height * size.height / size.width)
+
+/** Where one lies to begin with where nothing says it: in the middle, all of it seen. */
+export function firstPlace(film: Pick<Film, 'media' | 'frame'>, media: string | undefined): Placed {
+  const { width, height } = film.media[media!] ?? {}
+  return { x: 0.5, y: 0.5, size: tidy(width && height ? 0.6 * sizeTo({ width, height }, film.frame, true) : 0.6) }
+}
+
+/** Where `point` of the frame, in its pixels, is of one that lies at `place`, from its middle and as it lies straight. */
+export function within(place: Placed, frame: Size, point: { x: number, y: number }): { x: number, y: number } {
+  const [x, y, by] = [point.x - place.x * frame.width, point.y - place.y * frame.height, -(place.angle ?? 0) * Math.PI / 180]
+  return { x: x * Math.cos(by) - y * Math.sin(by), y: x * Math.sin(by) + y * Math.cos(by) }
+}
+/** Whether `point` of the frame is on it. */
+export function isOver(place: Placed, size: Size, frame: Size, point: { x: number, y: number }): boolean {
+  const { width, height } = largeAs(place, size, frame)
+  const at = within(place, frame, point)
+  return Math.abs(at.x) <= width / 2 + 0.5 && Math.abs(at.y) <= height / 2 + 0.5
+}
+/** Whether `segment` covers all of the frame at `time`. */
+export function fillsAt(film: Pick<Film, 'media' | 'frame'>, segment: Segment, time: number): boolean {
+  const place = placeAt(segment, time)
+  if (!place) return true
+  const { width, height } = film.media[segment.media!] ?? {}
+  if (!width || !height) return false
+  const { frame } = film
+  return [[0, 0], [1, 0], [0, 1], [1, 1]].every(([x, y]) => isOver(place, { width, height }, frame, { x: x * frame.width, y: y * frame.height }))
+}
