@@ -38,6 +38,7 @@ import { lineAt, linesFile, writtenLines } from './lines.ts'
 import { loops, once } from './loop.ts'
 import { frameOf, likeThat, readyAction, seenAs, WHOLE } from './readyActions.ts'
 import { FIGURE_SIZES, firstPlace } from './changing.ts'
+import { TEXT_SIZE } from './texts.ts'
 import { endOf, goesAlong, idsOf, isByPicture, isTune, LONGEST, mediaOf, newFilm, readFilm, SHORTEST, withLook, wrongAction, newId } from './document.ts'
 import { FigureRun } from './figureRun.ts'
 import { FilmStore } from './filmStore.ts'
@@ -1205,6 +1206,16 @@ export class Bench {
     this.perform([{ do: 'add', segment: asked }, ...roomFor(film, { ...asked, id: '', amount: 1, source: 'hand' })], 'caption')
     if (!this.state.playing && (this.time < start || this.time > start + asked.duration)) this.seek(start + 0.2)
     return this.film!.segments.find(({ id }) => film.segments.every(had => had.id !== id))!.id
+  }
+
+  /** Puts a text in the picture where the film is looked at, before everyone; gives which. */
+  addText(text: string, row: 'front' | 'backdrop' = 'front'): string {
+    const { film } = this
+    if (!film) throw new Error('no film is open')
+    const start = Math.max(0, Math.min(this.time, film.seconds - 0.5))
+    const segment = { row, kind: 'text', start, duration: Math.min(4, film.seconds - start), text, place: { x: 0.5, y: 0.5, size: TEXT_SIZE } }
+    const [id] = this.perform([{ do: 'add', segment: { ...segment, ...layerOver(film, segment) } }], 'text')
+    return id
   }
 
   /** Where the film is now, as it is heard; at its end it stops, or goes round. */

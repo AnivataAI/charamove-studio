@@ -2,7 +2,7 @@
 // there. One place, size and look for the whole film; what is said is its segments on the row `caption`.
 
 import type { Asked } from './commands.ts'
-import type { Captions, Film, Segment, Words } from './document.ts'
+import type { Captions, Film, Look, Segment, Words } from './document.ts'
 import type { Line } from './speech.ts'
 import type { Box } from './camera.ts'
 import { facesIn, isPassing, knownOf } from './aside.ts'
@@ -12,7 +12,7 @@ import { languageOf } from './speech.ts'
 type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 type Language = Words['language']
 
-const FONTS: Record<Captions['font'], Record<Language, string>> = {
+const FONTS: Record<'sans' | 'serif', Record<Language, string>> = {
   sans: {
     ja: '"Hiragino Sans", "Yu Gothic UI", "Noto Sans CJK JP", "Noto Sans JP", sans-serif',
     zh: '"PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", sans-serif',
@@ -27,22 +27,38 @@ const FONTS: Record<Captions['font'], Record<Language, string>> = {
 /** What it means in another language, by the size of what is said. */
 const UNDER = 0.62
 /** From one row to the next, and how thick an outline is, by the size. */
-const LEADING = 1.32
+export const LEADING = 1.32
 const EDGE = 0.15
 /** Kept free around, by the frame's shorter side. */
 const MARGIN = 0.05
 /** How long it takes to come and to go, seconds, when it does not say. */
 export const CAPTION_FADE = 0.12
 
-/** A row of a caption, in the frame's pixels: `x` its left, `y` its middle. */
-interface Row { text: string, x: number, y: number, font: string, size: number }
-export interface Laid { x: number, y: number, width: number, height: number, rows: Row[] }
+/** What a look's font is, so many pixels high. */
+export function fontOf({ font, weight }: Pick<Look, 'font' | 'weight'>, size: number, language: Language): string {
+  const own = font === 'sans' || font === 'serif' ? FONTS[font][language] : `"${font}", ${FONTS.sans[language]}`
+  return `${weight ?? (font === 'serif' ? 700 : 600)} ${Math.round(size * 100) / 100}px ${own}`
+}
+
+/** Letters after each other, in pixels: `x` their left, `y` their middle, `spacing` how much farther apart than usual; `turned`: with the column they are in, about their middle. */
+export interface Letters { text: string, x: number, y: number, width: number, font: string, size: number, spacing: number, turned?: boolean }
+export interface Laid { x: number, y: number, width: number, height: number, rows: Letters[] }
 
 /** How wide `text` is in `font`. */
 export type Measure = (text: string, font: string) => number
 export const measureOn = (context: Context): Measure => (text, font) => {
   context.font = font
   return context.measureText(text).width
+}
+
+let marks: Intl.Segmenter | null = null
+/** What is one letter to whoever reads it. */
+export const lettersOf = (text: string) => [...(marks ??= new Intl.Segmenter(undefined, { granularity: 'grapheme' })).segment(text)].map(({ segment }) => segment)
+/** How wide `text` is with `spacing` between its letters: each by itself then, as they are drawn. */
+export const wideOf = (text: string, font: string, spacing: number, measure: Measure): number => {
+  if (spacing === 0) return measure(text, font)
+  const letters = lettersOf(text)
+  return Math.max(0, letters.reduce((sum, letter) => sum + measure(letter, font), 0) + spacing * (letters.length - 1))
 }
 
 const words = new Map<Language, Intl.Segmenter>()
@@ -104,7 +120,7 @@ function wrapped(text: string, width: number, language: Language, wide: (text: s
 }
 
 /** What language a caption is in: kanji alone are read as the film's words are. */
-const spokenIn = (film: Pick<Film, 'words'>, text: string): Language => {
+export const spokenIn = (film: Pick<Film, 'words'>, text: string): Language => {
   const own = languageOf(text)
   return own === 'zh' && film.words ? (film.words.language === 'ja' ? 'ja' : 'zh') : own
 }
@@ -113,16 +129,17 @@ const spokenIn = (film: Pick<Film, 'words'>, text: string): Language => {
 export function layOut(film: Pick<Film, 'frame' | 'words'>, look: Captions, { text = '', under }: Pick<Segment, 'text' | 'under'>, measure: Measure): Laid {
   const { width, height } = film.frame
   const margin = MARGIN * Math.min(width, height)
-  const rows: (Row & { width: number, high: number })[] = []
+  const rows: Letters[] = []
   let high = 0
   for (const [said, share] of [[text, 1], [under ?? '', UNDER]] as const) {
     if (said.trim() === '') continue
     const size = look.size * Math.min(width, height) * share
     const language = share === 1 ? spokenIn(film, said) : languageOf(said)
-    const font = `${look.font === 'sans' ? 600 : 700} ${Math.round(size * 100) / 100}px ${FONTS[look.font][language]}`
+    const [font, spacing] = [fontOf(look, size, language), (look.spacing ?? 0) * size]
+    const wide = (text: string) => wideOf(text, font, spacing, measure)
     for (const line of said.split('\n')) {
-      for (const row of line.trim() === '' ? [] : wrapped(line.trim(), width - 2 * margin, language, text => measure(text, font))) {
-        rows.push({ text: row, font, size, x: 0, y: high + size * LEADING / 2, width: measure(row, font), high: size * LEADING })
+      for (const row of line.trim() === '' ? [] : wrapped(line.trim(), width - 2 * margin, language, wide)) {
+        rows.push({ text: row, font, size, spacing, x: 0, y: high + size * LEADING / 2, width: wide(row) })
         high += size * LEADING
       }
     }
@@ -131,7 +148,7 @@ export function layOut(film: Pick<Film, 'frame' | 'words'>, look: Captions, { te
   // As a share of the room there is, so that it stays in the frame however long it is.
   const [x, y] = [margin + (width - 2 * margin - wide) * look.x, margin + (height - 2 * margin - high) * look.y]
   const share = look.x < 0.25 ? 0 : look.x > 0.75 ? 1 : 0.5
-  return { x, y, width: wide, height: high, rows: rows.map(({ width, high: _, ...row }) => ({ ...row, x: x + (wide - width) * share, y: y + row.y })) }
+  return { x, y, width: wide, height: high, rows: rows.map(row => ({ ...row, x: x + (wide - row.width) * share, y: y + row.y })) }
 }
 
 /** Where on `look`'s way a caption `laid` out is, put so far on. */
@@ -154,9 +171,16 @@ export function captionAt(film: Pick<Film, 'segments'>, time: number): Segment |
   return seen
 }
 
+/** How `segment` looks, and where it is to be: as all captions are, but for what is its own. One put somewhere itself stays there. */
+export function lookOf(film: Pick<Film, 'captions'>, { look }: Pick<Segment, 'look'>): Captions {
+  const all = film.captions!
+  return look ? { ...all, ...(isPlaced({ look }) ? { aside: false } : {}), ...look } : all
+}
+const isPlaced = ({ look }: Pick<Segment, 'look'>) => look?.x !== undefined || look?.y !== undefined
+
 const kept = new Map<string, Laid>()
 function laidAt(context: Context, film: Film, look: Captions, { text, under }: Segment, y: number): Laid {
-  const key = JSON.stringify([text, under, look.size, look.x, y, look.font, film.frame.width, film.frame.height, film.words?.language])
+  const key = JSON.stringify([text, under, look.size, look.x, y, look.font, look.weight, look.spacing, film.frame.width, film.frame.height, film.words?.language])
   let laid = kept.get(key)
   if (!laid) {
     if (kept.size > 300) kept.clear()
@@ -167,12 +191,12 @@ function laidAt(context: Context, film: Film, look: Captions, { text, under }: S
 
 /** As `layOut`, kept for the next frame; where captions keep off faces and this one would lie over one, it is as near as it can be to where it was to be. */
 export function laidOn(context: Context, film: Film, segment: Segment): Laid | null {
-  const look = film.captions
-  if (!look) return null
+  if (!film.captions) return null
+  const look = lookOf(film, segment)
   const own = laidAt(context, film, look, segment, look.y)
   // One that is empty, as while it is written, covers nothing.
   if (!look.aside || own.height === 0) return own
-  const y = placeIn(film, segment, (one, y) => laidAt(context, film, look, one, y))
+  const y = placeIn(film, segment, (one, y) => laidAt(context, film, lookOf(film, one), one, y))
   return y === look.y ? own : laidAt(context, film, look, segment, y)
 }
 
@@ -182,17 +206,19 @@ const places = new WeakMap<Film, { known: string, by: Map<string, number> }>()
  * else does; what goes over a cut belongs to the shot that has most of it.
  */
 function placeIn(film: Film, segment: Segment, laid: (segment: Segment, y: number) => Laid): number {
-  const look = film.captions!
+  const look = lookOf(film, segment)
   const known = knownOf(film)
   let kept = places.get(film)
   if (kept?.known !== known) places.set(film, kept = { known, by: new Map() })
   const shot = homeOf(film, segment)
   // With no shots there it is all one.
   const one = !shot && !film.segments.some(({ row }) => row === 'camera')
-  const by = shot?.id ?? (one ? '' : segment.id)
+  // One with a place of its own is alone there.
+  const alone = isPlaced(segment)
+  const by = alone ? `own ${segment.id}` : shot?.id ?? (one ? '' : segment.id)
   let place = kept.by.get(by)
   if (place !== undefined) return place
-  const said = one ? film.segments.filter(({ row }) => row === 'caption') : shot ? film.segments.filter(each => each.row === 'caption' && seenWith(each, shot) > 0 && homeOf(film, each) === shot) : [segment]
+  const said = alone ? [segment] : one ? film.segments.filter(each => each.row === 'caption' && !isPlaced(each)) : shot ? film.segments.filter(each => each.row === 'caption' && !isPlaced(each) && seenWith(each, shot) > 0 && homeOf(film, each) === shot) : [segment]
   const faces = said.map(each => [each, facesIn(film, ...(one ? [0, film.seconds] as [number, number] : spanOf(film, each, shot)))] as const)
   const over = (y: number) => Math.max(0, ...faces.map(([each, faces]) => { const one = laid(each, y); return Math.max(0, ...faces.map(face => overOf(one, face, film.frame))) }))
   place = look.y
@@ -247,6 +273,9 @@ function isLight(colour: string): boolean {
   return 0.299 * red + 0.587 * green + 0.114 * blue > 140
 }
 
+/** What is around letters of `colour` where nothing is said of it. */
+export const edgeOf = (colour: string): string => (isLight(colour) ? '#1b1b20' : '#ffffff')
+
 /** How much of a caption is seen at `time`. One that is there from the film's beginning does not come. */
 function shareOf(segment: Segment, time: number): number {
   const [into, out] = [segment.start < 0.001 && segment.fadeIn === undefined ? 0 : segment.fadeIn ?? CAPTION_FADE, segment.fadeOut ?? CAPTION_FADE]
@@ -263,14 +292,15 @@ export function drawCaption(context: Context, film: Film, time: number): void {
   if (!laid) return
   const share = shareOf(segment, time)
   if (share <= 0) return
-  if (share >= 1) return letters(context, film, laid)
+  const look = lookOf(film, segment)
+  if (share >= 1) return drawLetters(context, look, laid.rows)
   const { width, height } = context.canvas
   layer ??= new OffscreenCanvas(width, height).getContext('2d')!
   if (layer.canvas.width !== width || layer.canvas.height !== height) Object.assign(layer.canvas, { width, height })
   layer.setTransform(1, 0, 0, 1, 0, 0)
   layer.clearRect(0, 0, width, height)
   layer.setTransform(width / film.frame.width, 0, 0, height / film.frame.height, 0, 0)
-  letters(layer, film, laid)
+  drawLetters(layer, look, laid.rows)
   context.save()
   context.setTransform(1, 0, 0, 1, 0, 0)
   context.globalAlpha = share
@@ -278,33 +308,65 @@ export function drawCaption(context: Context, film: Film, time: number): void {
   context.restore()
 }
 
-function letters(context: Context, film: Film, laid: Laid): void {
-  const { colour, edge } = film.captions!
+/** How far what is laid under letters goes past them at their sides, by their size. */
+const PAST = 0.3
+/** Draws `rows` as `look` says, on whatever they are laid out for. `columns`: where they are written down it, what each is as a whole. */
+export function drawLetters(context: Context, look: Look, rows: readonly Letters[], columns?: readonly Box[]): void {
+  const { colour, edge, edgeColour, back } = look
   const light = isLight(colour)
+  const each = (row: Letters, draw: (text: string, x: number, y: number) => void) => {
+    const { text, width, font, spacing, turned } = row
+    let { x, y } = row
+    context.font = font
+    const seen = turned ? context.getTransform() : null
+    if (turned) {
+      context.translate(x + width / 2, y)
+      context.rotate(Math.PI / 2)
+      ;[x, y] = [-width / 2, 0]
+    }
+    if (spacing === 0) draw(text, x, y)
+    else for (const letter of lettersOf(text)) {
+      draw(letter, x, y)
+      x += context.measureText(letter).width + spacing
+    }
+    if (seen) context.setTransform(seen)
+  }
   context.save()
   context.textBaseline = 'middle'
   context.textAlign = 'left'
+  if (back) {
+    context.fillStyle = back
+    // All at once, that where two meet neither is seen through the other.
+    context.beginPath()
+    if (columns) for (const { x, y, width, height } of columns) context.rect(x - width * 0.005, y - PAST * width / LEADING, width * 1.01, height + 2 * PAST * width / LEADING)
+    else for (const { x, y, width, size } of rows) context.rect(x - PAST * size, y - size * (LEADING / 2 + 0.005), width + 2 * PAST * size, size * (LEADING + 0.01))
+    context.fill()
+  }
   if (edge === 'outline') {
     context.lineJoin = 'round'
-    context.strokeStyle = light ? '#1b1b20' : '#ffffff'
-    for (const { text, x, y, font, size } of laid.rows) {
-      context.font = font
-      context.lineWidth = size * EDGE * 2
-      context.strokeText(text, x, y)
+    context.strokeStyle = edgeColour ?? edgeOf(colour)
+    for (const row of rows) {
+      context.lineWidth = row.size * EDGE * 2
+      each(row, (text, x, y) => context.strokeText(text, x, y))
     }
   }
   context.fillStyle = colour
   // A shadow is as large as it says on whatever canvas.
-  const scale = context.canvas.height / film.frame.height
-  for (const { text, x, y, font, size } of laid.rows) {
-    context.font = font
-    if (edge === 'shadow') {
-      context.shadowColor = light ? 'rgb(0 0 0 / 0.75)' : 'rgb(255 255 255 / 0.85)'
-      context.shadowBlur = size * 0.22 * scale
-      context.shadowOffsetY = size * 0.04 * scale
-      context.fillText(text, x, y)
+  const { a, b } = context.getTransform()
+  const scale = Math.hypot(a, b)
+  // Letters drawn one by one have the shadows of all of them under every one.
+  const apart = edge === 'shadow' && (columns !== undefined || rows.some(({ spacing }) => spacing !== 0))
+  for (const under of apart ? [true, false] : [false]) for (const row of rows) {
+    if (under || (edge === 'shadow' && !apart)) {
+      context.shadowColor = edgeColour ?? (light ? 'rgb(0 0 0 / 0.75)' : 'rgb(255 255 255 / 0.85)')
+      context.shadowBlur = row.size * 0.22 * scale
+      context.shadowOffsetY = row.size * 0.04 * scale
+      each(row, (text, x, y) => context.fillText(text, x, y))
+      if (under) continue
+    } else if (apart) {
+      context.shadowColor = 'transparent'
     }
-    context.fillText(text, x, y)
+    each(row, (text, x, y) => context.fillText(text, x, y))
   }
   context.restore()
 }

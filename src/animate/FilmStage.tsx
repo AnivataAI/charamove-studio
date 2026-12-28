@@ -7,7 +7,7 @@ import type { Run } from './figureRun'
 import type { Box } from './camera'
 import type { Film, Segment } from './document'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { captionAt, laidOn, movedTo } from './captions'
+import { captionAt, laidOn, lookOf, movedTo } from './captions'
 import { carried } from './entrances'
 import { seenAt } from './adding'
 import { isMoved, setTo } from './changing'
@@ -253,7 +253,12 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
       const by = { x: gone.x / rect.width, y: gone.y / rect.height }
       if (Math.hypot(event.clientX - from.x, event.clientY - from.y) < 3) return
       try {
-        if (read) bench.perform([{ do: 'film', set: { captions: movedTo(film, film.captions!, laid, { x: by.x * film.frame.width, y: by.y * film.frame.height }) } }], 'caption', { key })
+        if (read) {
+          const to = movedTo(film, lookOf(film, caption), laid, { x: by.x * film.frame.width, y: by.y * film.frame.height })
+          // One that looks otherwise than the others goes there alone.
+          const { look } = caption
+          bench.perform([look ? { do: 'change', id: caption.id, set: { look: { ...look, x: to.x, y: to.y, ...(look.aside ? { aside: false } : {}) } } } : { do: 'film', set: { captions: to } }], 'caption', { key })
+        }
         else if (aimed) bench.perform([{ do: 'change', id: aimed.shot.id, set: aimedBy(aimed.stage, aimed.run, aimed.shot, { x: -by.x * aimed.less.x, y: -by.y * aimed.less.y }) }], 'shot', { key })
         else {
           const to = { x: round(Math.max(-1, Math.min(2, from.stand.x + by.x * less))), y: round(Math.max(0, Math.min(3, from.stand.y + by.y * less))) }
