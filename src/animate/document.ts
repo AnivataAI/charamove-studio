@@ -539,6 +539,9 @@ export const TOGETHER: readonly (Part | undefined)[] = ['head', 'body', 'face', 
 /** Those that may be told to: a blink, a wink and open always do. */
 export const mayJoin = ({ part, kind }: Pick<Segment, 'part' | 'kind'>) => TOGETHER.includes(part) && kind !== 'blink' && kind !== 'open' && !isWink(kind)
 
+/** Whether it goes on with what else its part does, and takes the place of none of it. */
+export const goesAlong = ({ kind, together }: Pick<Segment, 'kind' | 'together'>): boolean => together === true || isWink(kind)
+
 /** Which way a move goes, as far as two of one part can go on together without getting in each other's way; it may go two at once. */
 const AXES: Record<string, readonly string[]> = {
   'turn-left': ['aside'], 'turn-right': ['aside'], shake: ['aside'], left: ['aside'], right: ['aside'], up: ['up'], down: ['up'], nod: ['up'],

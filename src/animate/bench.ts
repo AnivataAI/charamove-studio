@@ -37,7 +37,7 @@ import { exportMouths } from './exportMouths.ts'
 import { lineAt, linesFile, writtenLines } from './lines.ts'
 import { loops, once } from './loop.ts'
 import { frameOf, likeThat, readyAction, seenAs, WHOLE } from './readyActions.ts'
-import { endOf, idsOf, isByPicture, LONGEST, mediaOf, newFilm, readFilm, SHORTEST, withLook, wrongAction, newId } from './document.ts'
+import { endOf, goesAlong, idsOf, isByPicture, LONGEST, mediaOf, newFilm, readFilm, SHORTEST, withLook, wrongAction, newId } from './document.ts'
 import { FigureRun } from './figureRun.ts'
 import { FilmStore } from './filmStore.ts'
 import { draft } from './draft.ts'
@@ -1283,7 +1283,7 @@ export class Bench {
       const own = now.segments.filter(each => each.row === 'her' && (each.locked || each.source !== 'auto'))
       const all = draft(spoken, { seconds: now.seconds, seed, lively: settings.lively, gestures, pulse })
       // Not what there is nothing for in her; nor over what was put there: the same part of her does one thing at a time.
-      const free = all.filter(each => !this.member(who)?.without.includes(each.part!) && own.every(other => other.part !== each.part || each.start + each.duration <= other.start || each.start >= endOf(other)))
+      const free = all.filter(each => !this.member(who)?.without.includes(each.part!) && own.every(other => other.part !== each.part || goesAlong(other) || each.start + each.duration <= other.start || each.start >= endOf(other)))
       drafted = free
       hers = [...own, ...free]
     }

@@ -10,13 +10,14 @@ import type { Mouth } from './mouthShapes.ts'
 import { ARM_VARIANT_DRIVERS } from '@myriad-you/figure-player/internals'
 import { DRAWN_WHOLE, USUAL } from '../faces.ts'
 import { SLANTED, withinReach } from '../looking.ts'
-import { BREATH, endOf, isWink, laneOf } from './document.ts'
+import { BREATH, endOf, goesAlong, isWink, laneOf } from './document.ts'
 import { curveAt } from './curve.ts'
 import { AS_ONE, cutAfter, cutsIn, cutsOf, cutsOut, STEP, stepOf } from './cuts.ts'
 import { swung } from './entrances.ts'
 import { lineAt, partOf } from './lines.ts'
 import { around, loops, once } from './loop.ts'
-import { askedOf, hasLids } from './motion.ts'
+import type { Control, ControlName } from './motion.ts'
+import { askedOf, CONTROL_NAMES, CONTROLS, hasLids } from './motion.ts'
 import { mouthOf, PAUSE, SHUT } from './mouthShapes.ts'
 import { limited, recordedAt, restOf } from './recording.ts'
 
@@ -129,12 +130,12 @@ export function peakOf(segment: Segment): number {
 /** How far into a nod she is lowest. */
 export const NOD_PEAK = 0.4
 
-/** What a lane's segments hold at `time`: each with its share, the later over the earlier. By a curve it may be below 0 or over 1. */
-function active(lane: readonly Segment[], time: number): { segment: Segment, share: number }[] {
+/** What a lane's segments hold at `time`: each with its share, the later over the earlier. By a curve it may be below 0 or over 1. `within`: one that is over before the one it begins in is does not take its place. */
+function active(lane: readonly Segment[], time: number, within = false): { segment: Segment, share: number }[] {
   const found: { segment: Segment, share: number }[] = []
   for (const [index, segment] of lane.entries()) {
     if (segment.start > time) break
-    const next = lane[index + 1]
+    const next = within ? lane.find((each, at) => at > index && (each.then === 'hold' || endOf(each) >= endOf(segment))) : lane[index + 1]
     const [into, out] = fadesOf(segment)
     // Held, or with the next one right after it, it stays until that one is all there.
     const passes = next && !cutsOut(segment) && (segment.then === 'hold' || next.start <= endOf(segment) + 0.1)
@@ -193,8 +194,8 @@ interface Lanes {
   parts: Record<'head' | 'body' | 'face' | 'gaze' | 'light', Segment[]>
   /** What goes on together with those, each kind of it by itself. */
   joined: Record<'head' | 'body' | 'face' | 'gaze', Segment[][]>
-  /** What is asked of her control by control. */
-  motions: Segment[]
+  /** What is asked of her control by control: of each, what asks for it. */
+  motions: ReadonlyMap<ControlName, Segment[]>
   hands: Record<'L' | 'R', Segment[]>
   winds: Segment[]
   blinks: readonly number[]
@@ -210,7 +211,7 @@ function lanesOf(film: Film): Lanes {
   const sorted = [...around(film, 1, 1)].sort((a, b) => a.start - b.start)
   const her = sorted.filter(({ row }) => row === 'her')
   const all = (part: Part) => her.filter(each => each.part === part && each.kind !== 'blink' && each.kind !== 'open' && each.kind !== 'wind')
-  const of = (part: Part) => all(part).filter(each => !each.together && !isWink(each.kind))
+  const of = (part: Part) => all(part).filter(each => !goesAlong(each))
   const performances = of('performance')
   const shut = her.filter(({ kind }) => kind === 'shut' || kind === 'laugh' || kind === 'beam')
   // Where no face was seen, or nothing of it is wanted, she does as she does by herself.
@@ -227,8 +228,8 @@ function lanesOf(film: Film): Lanes {
   const lanes: Lanes = {
     performances,
     parts: { head: of('head'), body: of('body'), face: of('face'), gaze: of('gaze'), light: of('light') },
-    joined: Object.fromEntries((['head', 'body', 'face', 'gaze'] as const).map(part => [part, [...Map.groupBy(all(part).filter(each => each.together || isWink(each.kind)), laneOf).values()]])) as Lanes['joined'],
-    motions: of('motion'),
+    joined: Object.fromEntries((['head', 'body', 'face', 'gaze'] as const).map(part => [part, [...Map.groupBy(all(part).filter(goesAlong), laneOf).values()]])) as Lanes['joined'],
+    motions: new Map(CONTROL_NAMES.flatMap(name => { const those = of('motion').filter(({ values }) => values?.[name] !== undefined); return those.length > 0 ? [[name, those] as const] : [] })),
     hands: { L: of('gesture').filter(({ side }) => side !== 'R'), R: of('gesture').filter(({ side }) => side !== 'L') },
     winds: her.filter(({ kind }) => kind === 'wind'),
     blinks: [...asked.filter(each => !(yields(each) && (during(each.start) || seenOpen(each.start)))).map(({ start }) => start), ...seen.filter(at => asked.every(each => yields(each) || Math.abs(each.start - at) > 0.3) && !hidden(at, firm)), ...ownBlinks(film).filter(at => asked.every(each => Math.abs(each.start - at) > 1.2) && !hidden(at) && !during(at) && !seenOpen(at))].map(at => (film.action ? seenShut(at, fps) : at)).sort((a, b) => a - b),
@@ -391,7 +392,7 @@ function performedAt(film: Film, lanes: Lanes, time: number): { segment: Segment
 const NONE: Segment[] = []
 /** How long a mouth that was recorded takes to pass to the one that is said, seconds. */
 const MOUTH_PASS = 0.25
-const NOTHING: Lanes = { performances: [], parts: { head: [], body: [], face: [], gaze: [], light: [] }, joined: { head: [], body: [], face: [], gaze: [] }, motions: [], hands: { L: [], R: [] }, winds: [], blinks: [], mouth: [] }
+const NOTHING: Lanes = { performances: [], parts: { head: [], body: [], face: [], gaze: [], light: [] }, joined: { head: [], body: [], face: [], gaze: [] }, motions: new Map(), hands: { L: [], R: [] }, winds: [], blinks: [], mouth: [] }
 
 /** Has `own` go to what is `wanted`, `share` of the way; what is not said there goes to what is `under` it, or to rest. */
 function laid(own: Values, wanted: Values, under: Values, share: number): void {
@@ -399,6 +400,14 @@ function laid(own: Values, wanted: Values, under: Values, share: number): void {
     const rest = RESTS[name] ?? 0
     const from = own[name] ?? rest
     own[name] = from + ((wanted[name] ?? under[name] ?? rest) - from) * share
+  }
+}
+
+/** Has `own` be what it is in each of the performances, as far as she does that: `taken` of it altogether. */
+function shared(own: Values, whole: readonly { set: Values, by: number }[], taken: number): void {
+  for (const name of new Set([own, ...whole.map(({ set }) => set)].flatMap(set => Object.keys(set))) as Set<keyof Values>) {
+    const rest = RESTS[name] ?? 0
+    own[name] = whole.reduce((sum, { set, by }) => sum + (set[name] ?? rest) * by, (own[name] ?? rest) * (1 - taken))
   }
 }
 
@@ -445,23 +454,27 @@ export function momentOf(film: Film, time: number, faces: Faces = USUAL, /** Wit
         for (const each of active(ontop(lanes.parts[part], segment), at)) laid(set, asks(each.segment, at, faces), wanted, each.share)
         return { set, by }
       })
-      for (const name of new Set([own, ...whole.map(({ set }) => set)].flatMap(set => Object.keys(set))) as Set<keyof Values>) {
-        const rest = RESTS[name] ?? 0
-        own[name] = whole.reduce((sum, { set, by }) => sum + (set[name] ?? rest) * by, (own[name] ?? rest) * (1 - taken))
-      }
+      shared(own, whole, taken)
     }
     for (const [name, value] of Object.entries(own) as [keyof Values, number][]) values[name] = (values[name] ?? 0) + (name === 'bodyLift' ? within(value, risen) : bounded(value, BOTH_WAYS.has(name) ? -1 : 0)) - (RESTS[name] ?? 0)
     // And what goes on together with it is added, as far as it goes from rest.
     for (const lane of lanes.joined[part]) {
       const more: Values = {}
       let there = 0
-      for (const { segment, share } of active(lane, at)) {
+      for (const { segment, share } of active(lane, at, true)) {
         const wanted = asks(segment, at, faces)
         laid(more, wanted, {}, share)
         there = Math.max(there, bounded(share, 0))
         if (part === 'body') risen += (Math.max(risen, Math.abs(wanted.bodyLift ?? 0)) - risen) * bounded(share, 0)
       }
       if (part === 'head' || part === 'body') moved = Math.max(moved, there)
+      if (part !== 'body' && performances.length > 0) {
+        shared(more, performances.map(({ segment, by }) => {
+          const set: Values = {}
+          for (const each of active(ontop(lane, segment), at, true)) laid(set, asks(each.segment, at, faces), {}, each.share)
+          return { set, by }
+        }), taken)
+      }
       for (const [name, value] of Object.entries(more) as [keyof Values, number][]) {
         const sum = values[name]! + value - (RESTS[name] ?? 0)
         values[name] = name === 'bodyLift' ? within(sum, risen) : bounded(sum, BOTH_WAYS.has(name) ? -1 : 0)
@@ -469,22 +482,18 @@ export function momentOf(film: Film, time: number, faces: Faces = USUAL, /** Wit
     }
   }
 
-  // What is asked control by control takes the place of all that, in those it names.
-  const written = new Map<keyof Values, { sum: number, share: number }>()
-  for (const { segment, share } of active(lanes.motions, Math.min(time, last))) {
-    const wanted = askedOf(segment.values, (segment.into ?? 0) + Math.min(time, last) - segment.start, segment.amount) as Values
-    for (const each of written.values()) {
-      each.sum *= 1 - share
-      each.share *= 1 - share
-    }
-    for (const [name, value] of Object.entries(wanted) as [keyof Values, number][]) {
-      const had = written.get(name) ?? { sum: 0, share: 0 }
-      written.set(name, { sum: had.sum + value * share, share: had.share + share })
-    }
-  }
-  for (const [name, { sum, share }] of written) {
-    values[name] = values[name]! * (1 - share) + sum
-    if (name.startsWith('head') || name.startsWith('body')) moved = Math.max(moved, bounded(share, 0))
+  // What is asked control by control takes the place of all that, each control by itself.
+  const now = Math.min(time, last)
+  for (const [control, lane] of lanes.motions) {
+    const { of, way, min, max, group }: Control = CONTROLS[control]
+    const name = of as keyof Values
+    const was = values[name]!
+    const over = (those: readonly { segment: Segment, share: number }[]) => those.reduce((value, { segment, share }) => value + (askedOf(control, segment.values, (segment.into ?? 0) + now - segment.start, segment.amount) - value) * share, was)
+    const all = active(lane, now, true)
+    const value = group === 'body' || performances.length === 0 ? over(all) : performances.reduce((sum, { segment, by }) => sum + over(active(ontop(lane, segment), now, true)) * by, over(all) * (1 - taken))
+    // What goes past its end by its curve does so only as far as she can.
+    values[name] = Math.max(Math.min(was, way ? -max : min), Math.min(Math.max(was, way ? -min : max), value))
+    if (group === 'head' || group === 'body') moved = Math.max(moved, ...all.map(({ share }) => bounded(share, 0)))
   }
 
   // Her own slow sway, most of it gone while she is moved.
