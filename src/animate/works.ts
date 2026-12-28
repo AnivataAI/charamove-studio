@@ -19,8 +19,8 @@ export interface Works {
   refuseStale: FilmStore['refuseStale']
   /** Throws where the code of the scene `id` is not to be changed from here. */
   refuseScene: (id: string) => void
-  /** Throws where it cannot have such steps. */
-  refuseSteps: (steps: readonly Step[]) => void
+  /** Throws where it cannot have such steps, after which it would be `next`. */
+  refuseSteps: (steps: readonly Step[], next: Film) => void
   perform: (steps: readonly Step[], label: string, more: { by: By, read?: number }) => void
 }
 
@@ -38,7 +38,7 @@ export class FilmWorks implements Works {
 
   refuseScene(_id: string): void {}
 
-  refuseSteps(_steps: readonly Step[]): void {}
+  refuseSteps(_steps: readonly Step[], _next: Film): void {}
 
   perform(steps: readonly Step[], label: string, more: { by: By, read?: number }): void {
     this.bench.perform(steps, label, more)
@@ -73,22 +73,22 @@ export class PlanWorks extends FilmWorks {
     if (this.store.film.scenes?.[id]) throw new NotDone('cannot_do', `Scene ${id} is the film’s own, and stays as it is while the user looks at the plan. Write a new one (code, or from) and put it there instead. Nothing was done.`)
   }
 
-  override refuseSteps(steps: readonly Step[]): void {
-    if (steps.some(step => step.do === 'add' && HEARD.includes(step.segment.row as never))) throw new NotDone('cannot_do', AS_HEARD)
+  override refuseSteps(steps: readonly Step[], next: Film): void {
     const wrong = steps.find(step => !PLANNED.includes(step.do))
     if (wrong) throw new NotDone('cannot_do', `A plan has segments and scenes only: ${wrong.do} is of the film itself. Do that without plan. Nothing was done.`)
+    const was = this.film
+    const touched = new Set(touchedBetween(was, next))
+    if ([...was.segments, ...next.segments].some(({ id, row }) => touched.has(id) && HEARD.includes(row))) throw new NotDone('cannot_do', AS_HEARD)
   }
 
   override perform(steps: readonly Step[], label: string, { by, read }: { by: By, read?: number }): void {
     this.refuseNone()
-    this.refuseSteps(steps)
     const { film } = this.store
     const was = planned(film)
     const next = done(was, steps, 'agent')
+    this.refuseSteps(steps, next)
     const touched = touchedBetween(was, next)
     if (read !== undefined) this.refuseStale(read, by, touched)
-    const rows = new Set([...was.segments, ...next.segments].filter(({ id }) => touched.includes(id)).map(({ row }) => row))
-    if (HEARD.some(row => rows.has(row as never))) throw new NotDone('cannot_do', AS_HEARD)
     this.bench.perform([{ do: 'plan', plan: replanned(film, next) }], label, { by, also: touched.map(id => `${IN_PLAN}${id}`) })
   }
 }

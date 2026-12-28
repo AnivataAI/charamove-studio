@@ -234,6 +234,13 @@ test('what is known of it goes evenly from one to the next, and stays as it is b
   assert.deepEqual([recordedAt(r, 'jaw', -1), recordedAt(r, 'jaw', 99), recordedAt(r, 'lidL', 3), recordedAt(r, 'here', 3)], [0, 1, 1, 1])
 })
 
+test('a face that was held together with others is not drawn into it either', () => {
+  const f = film(plain, seg({}), seg({ part: 'face', kind: 'blush', recording: undefined, start: 1, duration: 1, then: 'hold', together: true }))
+  const drawn = (time: number) => facesAt(f, time, () => 1).get('blush') ?? 0
+  near(drawn(4), 1)
+  near(drawn(10), 0)
+})
+
 test('what was held before it began is over then, what goes along with others and what is written too', () => {
   const held = (over: Partial<Segment>) => seg({ part: 'head', kind: 'tilt-left', recording: undefined, start: 1, duration: 1, then: 'hold', ...over })
   const turned = recording({ headRoll: () => 0.3 })
