@@ -5,7 +5,7 @@ import type { Bench, BenchState } from './bench'
 import type { Step } from './commands'
 import type { Film } from './document'
 import type { Act } from './Inspector'
-import type { Pictures, Quality, Written } from './written'
+import type { Pictures, Quality, Stretch, Written } from './written'
 import { useEffect, useMemo, useState } from 'react'
 import { Button, Field, Segments } from '../controls'
 import { copy } from '../copy'
@@ -23,14 +23,16 @@ import { EVERY, megabytesOf, QUALITIES, ratesFor, sidesFor, sizedTo } from './wr
 const choicesOf = (all: readonly number[], name: (each: number) => string = String) => all.map(each => ({ value: String(each), name: name(each) }))
 const sideName = (side: number) => (side === 2160 ? '4K' : `${side}p`)
 
-export function ExportDialog({ bench, state, film, act, as, onAs, onExport, onSave, onClose }: {
+export function ExportDialog({ bench, state, film, act, as, span, onAs, onExport, onSave, onClose }: {
   bench: Bench
   state: BenchState
   film: Film
   act: Act
   as: Written
+  /** What is chosen of its time: it is that which is written, until it is said otherwise. */
+  span: Stretch | null
   onAs: (change: Partial<Written>) => void
-  onExport: (name: string, pictures?: Pictures) => void
+  onExport: (name: string, of: { pictures?: Pictures, part?: Stretch }) => void
   /** Writes the film itself as a file, to be opened again. */
   onSave: () => void
   onClose: () => void
@@ -39,10 +41,12 @@ export function ExportDialog({ bench, state, film, act, as, onAs, onExport, onSa
   const [picking, setPicking] = useState(false)
   const { action } = film
   const [what, setWhat] = useState<What>('film')
-  const [sheet, setSheet] = useState({ from: 0, to: film.seconds, every: 3 })
+  const [sheet, setSheet] = useState({ from: span?.from ?? 0, to: Math.min(film.seconds, span?.to ?? film.seconds), every: 3 })
   const cells = what === 'sheet' || what === 'cuts' ? cellsOf(film, { what, ...sheet }, as.fps).length : null
   const pictures: Pictures | undefined = what === 'picture' ? { what, at: bench.time } : what === 'sheet' ? { what, ...sheet } : what === 'cuts' ? { what } : undefined
-  const go = () => { if (what === 'file') onSave(); else if (cells !== 0) onExport(name.trim() || film.name, action ? undefined : pictures) }
+  const part = what === 'film' && !action && (sheet.from > 0 || sheet.to < film.seconds) ? { from: sheet.from, to: sheet.to } : undefined
+  const empty = cells === 0 || (part !== undefined && part.to <= part.from)
+  const go = () => { if (what === 'file') onSave(); else if (!empty) onExport(name.trim() || film.name, action ? {} : { pictures, part }) }
   const set = (change: Extract<Step, { do: 'film' }>['set'], what: string) => act([{ do: 'film', set: change }], 'film', `film ${what}`)
   return (
     <>
@@ -67,17 +71,17 @@ export function ExportDialog({ bench, state, film, act, as, onAs, onExport, onSa
                   <Field name={words.writes}>
                     <Segments<What> name={words.writes} value={what} choices={WHATS.map(each => ({ value: each, name: words.exportWhats[each] }))} onPick={setWhat} />
                   </Field>
-                  {(what === 'film' || what === 'picture') && <AsAFilm film={film} as={as} still={what === 'picture'} onAs={onAs} />}
+                  {(what === 'film' || what === 'sheet') && (
+                    <div className="pair">
+                      <Seconds name={words.from} value={sheet.from} min={0} max={sheet.to} onChange={from => setSheet({ ...sheet, from })} />
+                      <Seconds name={words.until} value={sheet.to} min={sheet.from} max={film.seconds} onChange={to => setSheet({ ...sheet, to })} />
+                    </div>
+                  )}
+                  {(what === 'film' || what === 'picture') && <AsAFilm film={part ? { ...film, seconds: Math.max(0, part.to - part.from) } : film} as={as} still={what === 'picture'} onAs={onAs} />}
                   {what === 'sheet' && (
-                    <>
-                      <div className="pair">
-                        <Seconds name={words.from} value={sheet.from} min={0} max={sheet.to} onChange={from => setSheet({ ...sheet, from })} />
-                        <Seconds name={words.until} value={sheet.to} min={sheet.from} max={film.seconds} onChange={to => setSheet({ ...sheet, to })} />
-                      </div>
-                      <Field name={words.everyFrames} aside={words.sheetsAre(cells!, sheetsOf(cells!))}>
-                        <Segments name={words.everyFrames} value={String(sheet.every)} choices={choicesOf(EVERY)} onPick={every => setSheet({ ...sheet, every: Number(every) })} />
-                      </Field>
-                    </>
+                    <Field name={words.everyFrames} aside={words.sheetsAre(cells!, sheetsOf(cells!))}>
+                      <Segments name={words.everyFrames} value={String(sheet.every)} choices={choicesOf(EVERY)} onPick={every => setSheet({ ...sheet, every: Number(every) })} />
+                    </Field>
                   )}
                   {what === 'file' && <p className="hint">{words.filmFile}</p>}
                   {what === 'cuts' && <p className="hint">{cells === 0 ? words.noCuts : words.cutsAre(cells! / (2 * BESIDE), BESIDE)}</p>}
@@ -86,7 +90,7 @@ export function ExportDialog({ bench, state, film, act, as, onAs, onExport, onSa
         </div>
         <div className="actions">
           <Button quiet onClick={onClose}>{copy.cancel}</Button>
-          <Button main enter disabled={cells === 0} onClick={go}>{copy.exportChoose}</Button>
+          <Button main enter disabled={empty} onClick={go}>{copy.exportChoose}</Button>
         </div>
       </Sheet>
       {/* Beside it, not in it: what is pressed there is no answer here. */}

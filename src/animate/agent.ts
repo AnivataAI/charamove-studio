@@ -1029,13 +1029,14 @@ export class Agent {
     if (film.action && Object.keys(wanted).length > 0) throw new NotDone('cannot_do', 'short_side, fps, quality and sound are for a film. An action is written as its own frame says: set that with edit_timeline, film.')
     if (side && !sidesFor(film.frame).includes(side)) throw new NotDone('cannot_do', `This film can be written with a short_side of ${sidesFor(film.frame).join(', ')}.`)
     const as = asWanted(film, wanted)
+    const wrong = [at, from, to].some(time => time !== undefined && time > film.seconds) || (from ?? 0) > (to ?? film.seconds)
     if (what === 'file') {
       const path = await this.bench.saveFile(film.id, dir ?? await this.host.filmsFolder(), by.signal)
       return { data: { path, how: 'The film itself with its sounds, pictures and videos, not the figures: open_project with file opens it, here or in another studio.' } }
     }
     if (what && what !== 'film') {
       if (film.action) throw new NotDone('cannot_do', 'An action is written as its frames: leave what out.')
-      if ([at, from, to].some(time => time !== undefined && time > film.seconds) || (from ?? 0) > (to ?? film.seconds)) throw new NotDone('bad_value', `The film is ${film.seconds} s long.`)
+      if (wrong) throw new NotDone('bad_value', `The film is ${film.seconds} s long.`)
       const pictures: Pictures = what === 'picture' ? { what, at: at ?? this.bench.time } : what === 'sheet' ? { what, from: from ?? 0, to: to ?? film.seconds, every: Math.max(1, Math.round(every ?? 3)) } : { what }
       const cells = pictures.what === 'picture' ? 1 : cellsOf(film, pictures, as.fps).length
       if (cells === 0) throw new NotDone('cannot_do', 'Nothing in the film is cut.')
@@ -1043,7 +1044,10 @@ export class Agent {
       const { paths } = await this.bench.export(dir ?? await this.host.filmsFolder(), name?.trim() || film.name, { as, pictures, signal: by.signal })
       return { data: { paths, frames: cells, ...(what === 'cuts' ? { how: `Each row is one cut: the ${BESIDE} frames before it and the ${BESIDE} after, the first after it marked.` } : {}) } }
     }
-    const { path, sheets } = await this.bench.export(dir ?? await this.host.filmsFolder(), name?.trim() || film.name, { as, signal: by.signal })
+    const cut = from !== undefined || to !== undefined
+    if (cut && film.action) throw new NotDone('cannot_do', 'An action is written whole: from and to are for a film.')
+    if (cut && (wrong || (from ?? 0) === (to ?? film.seconds))) throw new NotDone('bad_value', `The film is ${film.seconds} s long, and to comes after from.`)
+    const { path, sheets } = await this.bench.export(dir ?? await this.host.filmsFolder(), name?.trim() || film.name, { as, ...(cut ? { part: { from: from ?? 0, to: to ?? film.seconds } } : {}), signal: by.signal })
     if (film.action?.lines) {
       const { writes } = film.action.lines
       const lines = `${HOW_LINES} ${writes === 'cues' ? 'mouths has a picture of her for each shape. What else she does is not in it: for that set action.lines.writes to sheet or frames.' : writes === 'sheet' ? `Each line is a sheet too: ${sheets ? sheetsTold(film, sheets).how.replace(/^path is a folder: /, '') : ''}` : 'Each line is a folder of PNGs too.'}`
