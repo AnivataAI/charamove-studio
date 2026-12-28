@@ -127,7 +127,7 @@ Add these under **Source**. Files are copied into the app, and the originals are
 
 ### Timeline
 
-The timeline holds segments, not keyframes. Drag a segment to move it, drag its ends to change its length, or split or delete it. The panel on the right sets its amount, start, length, easing, and how it fades in and out. Moves, shots and scenes on the right are added at the playhead with a click, or dragged onto the timeline. Segments snap to the beats. A film can be up to 20 minutes long.
+The timeline holds segments. Drag a segment to move it, drag its ends to change its length, or split or delete it. The panel on the right sets its amount, start, length, easing, and how it fades in and out. Moves, shots and scenes on the right are added at the playhead with a click, or dragged onto the timeline. Segments snap to the beats. A film can be up to 20 minutes long.
 
 Segments can be cut, copied, pasted at the playhead and duplicated, one or several at once. Pasted moves go to the character you are working on; what they come over gives way. Right-click the timeline and choose **Select all after here** to move everything that follows together.
 
@@ -137,11 +137,19 @@ To move along a long film once the timeline is zoomed in, turn the wheel over th
 
 Amounts go up to 100. Two body movements, **Rise** (stretching up) and **Sink** (lowering), go further, to the limit of each figure.
 
+### Pictures and videos
+
+A picture or a video fills the frame behind the characters, or lies anywhere in it. Select it and choose **Free** under **Area**: drag it on the picture, drag a corner to resize it, and drag the handle above it to turn it. It snaps to the middle of the frame and to straight angles; hold Shift to place it freely. **Position** puts it behind the characters or in front of them. In front it stays where it is in the frame; behind them it moves with the shot. To add one in front directly, right-click the foreground or backdrop row.
+
+Its place, size, rotation and opacity can change over time, and so can the volume of a sound. Press the diamond next to a setting to add a keyframe at the playhead, move the playhead and change the setting again, or drag on the picture; the diamond next to **Placement** sets all four at once. Keyframes are marked on the segment as they are for code scenes, and move with it.
+
 ### Several characters
 
 A film holds up to six characters. Each has a place, movement, mouth and, if wanted, a voice and text. Without a voice of their own, they follow the first character's.
 
 Each character's bar on the timeline sets when they are on screen. They can appear at once, fade in, grow in place, or enter from an edge of the picture, and leave in the same ways. Each time on screen can have its own place.
+
+Characters can also move while they are on screen. Select the bar and add keyframes for the size, position, rotation or opacity in the panel, as for pictures; with a keyframe set, dragging the character on the picture adds one at the playhead. A close shot follows them. **Mirror** shows a character as in a mirror, movements included.
 
 ### Camera
 

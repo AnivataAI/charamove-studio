@@ -178,6 +178,14 @@ test('a shot that goes nearer goes on where it was when it is cut', () => {
   for (const at of [7.999, 16.001, 23.999]) assert.ok(Math.abs(viewAt(next, at, her).width - viewAt(now, at, her).width) < 12, `${at}: ${viewAt(next, at, her).width} ${viewAt(now, at, her).width}`)
 })
 
+test('a shot that goes after one who walks still does in the part that goes in', () => {
+  const her = { size: { width: 1000, height: 1000 }, face: { x: 400, y: 100, width: 200, height: 200 } }
+  const figure = { key: 'k', package: 'p', name: 'n' }
+  const film = plan({ ...bare, figure }, [{ do: 'add', segment: { id: 'v', row: 'show', kind: 'on', start: 0, duration: 24, keys: { x: [{ at: 0, value: 0.3 }, { at: 24, value: 0.7 }] } } }, { do: 'add', segment: { id: 'c', row: 'camera', kind: 'bust', start: 0, duration: 24 } }])
+  const [next, now] = [planned(film), done(film, takenIn(film, { only: ['p2', 'p3'], her }), 'hand')]
+  for (const at of [9, 12, 20]) assert.ok(Math.abs(viewAt(next, at, her).x - viewAt(now, at, her).x) < 3, `${at}: ${viewAt(next, at, her).x} ${viewAt(now, at, her).x}`)
+})
+
 const own = (film: Film, rest: Partial<Asked> & Pick<Asked, 'row'>) => done(film, [{ do: 'add', segment: { start: 0, duration: 24, ...rest } as Asked }], 'hand')
 const all = (film: Film) => film.segments.map(({ id, kind, start, duration }) => `${id} ${kind} ${start}+${duration}`).sort()
 const bare = { ...base, segments: [] } as Film

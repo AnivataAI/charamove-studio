@@ -5,7 +5,7 @@ import type { Act } from './Inspector'
 import type { Bench } from './bench'
 import type { Film, Scene, Segment } from './document'
 import type { SceneParam, SceneValues } from '../scenes/params'
-import type { Key, KeyEase } from '../scenes/keys'
+import type { Key } from '../scenes/keys'
 import type { ReadyScene } from '../scenes/ready'
 import type { Trouble } from '../scenes/scenes'
 import type { Kept } from './keptScenes'
@@ -18,7 +18,7 @@ import { copy, language } from '../copy'
 import { menuAt, menuUnder } from '../Menu'
 import { isSame, keptOf, SCENE_FILE, showsWords } from '../scenes/kept'
 import { keyNear, keysOf, ownAt, setAt, withKey, withoutKey } from '../scenes/keyed'
-import { EASES, isKeyed, keyedAt, stepped } from '../scenes/keys'
+import { isKeyed, keyedAt, stepped } from '../scenes/keys'
 import { goingWith, groundAt, placeNow, type PlaceParam } from '../scenes/placed'
 import { isPlace } from '../scenes/places'
 import { callOf, everyone, idOf } from './cast'
@@ -27,6 +27,7 @@ import { paramName } from '../scenes/params'
 import { drawsNothing, onlySteers } from '../scenes/uses'
 import { READY_SCENES, readyScene, rowFor, SCENE_GROUPS } from '../scenes/ready'
 import { knownParams, paramsOf, troubleOf } from '../scenes/scenes'
+import { EaseOn, KeyButton, useNow } from './Keyed'
 import { words } from './copy'
 import { MOST_CODE } from './document'
 import { isOn, sceneIn, sceneInstead, sceneTo, onceIn } from './sceneSteps'
@@ -159,28 +160,6 @@ function NumberParam({ param, name, value, onChange }: { param: SceneParam & { k
   )
 }
 
-/** When the film is looked at, all along where it is `needed`: as it plays, too. */
-function useNow(bench: Bench, needed: boolean): number {
-  const [now, setNow] = useState(bench.time)
-  const { playing } = bench.state
-  useEffect(() => {
-    if (!needed) return
-    let frame = 0
-    const see = () => setNow(bench.time)
-    const go = () => { see(); if (playing) frame = requestAnimationFrame(go) }
-    go()
-    const off = bench.onMove(see)
-    return () => { cancelAnimationFrame(frame); off() }
-  }, [bench, needed, playing])
-  return needed ? now : bench.time
-}
-
-/** Beside what may change as a scene goes on: sets it at the moment that is looked at, or no more. */
-function KeyButton({ name, on, any, onClick }: { name: string, on: boolean, any: boolean, onClick: () => void }) {
-  const what = on ? words.keyOff : words.key
-  return <span className={any ? 'key-set any' : 'key-set'}><IconButton icon={on ? 'keySet' : 'key'} name={copy.setTo(name, what)} tip={what} pressed={on} onClick={onClick} /></span>
-}
-
 /** Whom a place goes with at `at`. */
 function whomAt(param: PlaceParam, given: SceneValues[string] | null, at: number): string | undefined {
   const keys = keysOf(param, given)
@@ -257,7 +236,7 @@ export function SceneSettings({ bench, film, segment, act, onError }: { bench: B
             : param.kind === 'colour' ? <Field name={name} inline><span className="keyed"><label className="ground" style={{ background: String(now) }}><input type="color" aria-label={name} value={String(now)} onChange={event => put(event.target.value)} /></label>{button}</span></Field>
             : <Aim bench={bench} segment={segment} param={param} name={name} onAim={here}>{button}</Aim>}
           {isAt && (film.figure || whom !== undefined) && <Field name={words.sceneGoes} inline><Select name={copy.setTo(name, words.sceneGoes)} value={whom ?? ''} onChange={picked => { here(); const seen = placed(); put(goingWith(param as PlaceParam, seen, picked || undefined, seen.ground)) }}><option value="">{words.sceneGoesNone}</option>{whom !== undefined && !everyone(film).some(who => idOf(who) === whom) && <option value={whom} disabled>{words.sceneGoesGone}</option>}{everyone(film).map(who => <option key={idOf(who)} value={idOf(who)}>{callOf(film, who)}</option>)}</Select></Field>}
-          {keys && near >= 0 && near < keys.length - 1 && <Field name={words.ease} inline><Select name={copy.setTo(name, words.ease)} value={keys[near].ease ?? 'soft'} onChange={ease => set(key, keys.map((each, index) => (index === near ? { ...each, ease: ease as KeyEase } : each)), at)}>{EASES.map(ease => <option key={ease} value={ease}>{ease === 'hold' ? words.thens.hold : words.eases[ease]}</option>)}</Select></Field>}
+          {keys && near >= 0 && near < keys.length - 1 && <EaseOn name={name} ease={keys[near].ease ?? 'soft'} onPick={ease => set(key, keys.map((each, index) => (index === near ? { ...each, ease } : each)), at)} />}
           {bench.scenes.known(segment.id)?.unread.includes(key) && <p className="hint">{words.keyUnread}</p>}
         </Fragment>
       )

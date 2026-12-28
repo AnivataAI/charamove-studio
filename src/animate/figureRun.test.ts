@@ -4,7 +4,7 @@ import { resolveFigureLight, type FigureLight, type ResolvedFigureLight } from '
 import { easeFigureLight } from '../../player/src/light/light.ts'
 import { LIT, lights, litOf } from '../scenes/lights.ts'
 import type { Film, Segment } from './document.ts'
-import { FigureRun } from './figureRun.ts'
+import { FigureRun, turnedLight } from './figureRun.ts'
 
 // How she is lit on her way through a film. Her player's lights are its own; nothing is drawn.
 class Player {
@@ -41,7 +41,7 @@ const alike = (one: ResolvedFigureLight, other: ResolvedFigureLight, within = 1e
 
 const scene = (id: string, more: Partial<Segment> = {}) => ({ id, row: 'backdrop', kind: 'code', scene: 'a', start: 0, duration: 24, ...more }) as Segment
 const own = (id: string, start: number, duration: number, more: Partial<Segment> = {}) => ({ id, row: 'her', part: 'light', kind: 'warm', start, duration, amount: 1, ...more }) as Segment
-const filmOf = (...segments: Segment[]) => ({ id: 'f', seconds: 24, seed: 1, frame: { width: 1920, height: 1080, fps: 30 }, media: {}, scenes: { a: { name: 'a', code: 'light' } }, segments }) as unknown as Film
+const filmOf = (...segments: Segment[]) => ({ id: 'f', seconds: 24, seed: 1, stand: { x: 0.5, y: 1, size: 1 }, frame: { width: 1920, height: 1080, fps: 30 }, media: {}, scenes: { a: { name: 'a', code: 'light' } }, segments }) as unknown as Film
 const told = (r: number, g: number, x = 1) => litOf(new Float32Array(Array.from({ length: 24 * 60 + 1 }, () => [1, 0.5, 0.5, 0.2, 0.2, x, 0, r, g, 0, 0, 0, 0]).flat()))
 const light = (film: Film, segment: Segment, by = told(1, 0)) => lights.put(segment, film.scenes!.a, by)
 
@@ -157,4 +157,13 @@ test('what a light needs is had ready for a picture that is to light her, too', 
     return run.shaded
   }
   assert.deepEqual([await wants({}), await wants({ lights: 0.5 })], [false, true])
+})
+
+test('a light comes from the same side of the picture however one is turned or mirrored there', () => {
+  const at = (angle: number) => { const { towardX, towardY } = resolveFigureLight({ angle } as FigureLight); return [towardX, towardY].map(value => Math.round(value * 1000) / 1000 + 0) }
+  const seen = (stand: object) => at(turnedLight({ angle: 30 } as FigureLight, stand)!.angle!)
+  assert.deepEqual(seen({ flip: true }), at(150))
+  assert.deepEqual(seen({ angle: 45 }), at(75))
+  assert.deepEqual(seen({ angle: 45, flip: true }), at(105))
+  assert.equal(turnedLight(null, { flip: true }), null)
 })

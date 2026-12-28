@@ -3,7 +3,8 @@
 
 import type { Film, Segment } from './document.ts'
 import { isByFigures } from './document.ts'
-import { usesOf, type Use } from '../scenes/uses.ts'
+import { drawsNothing, usesOf, type Use } from '../scenes/uses.ts'
+import { fillsAt } from './changing.ts'
 import { endOf } from './document.ts'
 import { wholeFilm } from './cast.ts'
 
@@ -54,6 +55,9 @@ export const frontAt = (film: Pick<Film, 'scenes' | 'segments'>, time: number): 
 /** What a side of the cut that `over` goes over, looked at at `at`, has on it by itself: what lies under `over`, but no other that goes over a cut. */
 export const onSide = (film: Film, { over, at }: Pick<Of, 'over' | 'at'>): Segment[] => frontAt(film, at).filter(segment => !joins(film, segment) && lies(film, segment, over) < 0)
 
+/** The scenes on that side, but for those that draw nothing; pictures and videos there are drawn by themselves (compose.ts). */
+export const drawnOn = (film: Film, of: Pick<Of, 'over' | 'at'>): Segment[] => onSide(film, of).filter(({ kind, scene }) => kind === 'code' && !drawsNothing(film.scenes?.[scene!]?.code ?? ''))
+
 /** A side of the cut that `over` goes over, looked at at `at`. */
 export interface Of { over: Segment, side: Side, at: number }
 /** The sides that `segment` works on at `time`. */
@@ -66,8 +70,11 @@ export function sidesFor(film: Film, segment: Segment, time: number): Of[] {
 /** When what is seen changes, the time next to `time` of those `among` allows; null where there is none. */
 function cutBy(film: Film, time: number, among: (at: number) => boolean): number | null {
   const all: number[] = []
-  for (const { row, start, duration } of wholeFilm(film).segments) {
+  for (const segment of wholeFilm(film).segments) {
+    const { row, start, duration, place } = segment
     if (row !== 'camera' && row !== 'backdrop' && row !== 'show') continue
+    // A small picture that comes or goes makes no other picture of it.
+    if (place && !fillsAt(film, segment, start) && !fillsAt(film, segment, start + duration)) continue
     // A shot goes on until the next: only where one begins is another picture.
     for (const at of row === 'camera' ? [start] : [start, start + duration]) if (among(at)) all.push(at)
   }

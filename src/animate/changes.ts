@@ -1,7 +1,7 @@
 // From when on two states of a film differ in how she moves.
 
 import type { Film, Segment } from './document.ts'
-import { ofWhom, showsOf } from './cast.ts'
+import { ofWhom, plainOf, showsOf } from './cast.ts'
 import { endOf } from './document.ts'
 import { linesChangedFrom } from './lines.ts'
 import { loops } from './loop.ts'
@@ -15,8 +15,16 @@ const MOUTH_BEFORE = 1.3
 const hers = ({ row }: Segment) => row === 'her' || row === 'mouth'
 const touches = (before: Film, after: Film) => before.segments !== after.segments && JSON.stringify(before.segments.filter(hers)) !== JSON.stringify(after.segments.filter(hers))
 
+/** When she is seen mirrored. */
+function flipsOf(film: Film): string {
+  const { stand: usual } = plainOf(film)
+  const all = showsOf(film, ofWhom(film))
+  return JSON.stringify(all.length === 0 ? (usual.flip ? [[0, null]] : []) : all.flatMap(({ start, duration, stand = usual }) => (stand.flip ? [[start, duration]] : [])))
+}
 /** Since when (seconds) she moves otherwise in `after` than in `before`; Infinity for never. */
 export function changedFrom(before: Film, after: Film): number {
+  // One film, looked at at two times.
+  if (plainOf(before) === plainOf(after)) return Infinity
   if (before.seed !== after.seed || before.mouthShift !== after.mouthShift || before.mouthSize !== after.mouthSize || loops(before) !== loops(after)) return 0
   let from = before.seconds === after.seconds ? Infinity : Math.min(before.seconds, after.seconds)
   // Its blinks are where a frame sees them.
@@ -24,6 +32,8 @@ export function changedFrom(before: Film, after: Film): number {
   if (after.action?.lines) return linesChangedFrom(before, after)
   // What is at the end of an action stays, or leads to its beginning; how long it is decides whether she breathes.
   if (after.action && (from < Infinity || touches(before, after))) return 0
+  // The light falls on one from the other side who is mirrored.
+  if (before !== after && flipsOf(before) !== flipsOf(after)) return 0
   if (before.segments === after.segments) return from
   // When one is seen is nothing to how they move, unless they come or go some way.
   const own = [before, after].map(film => showsOf(film, ofWhom(film)))

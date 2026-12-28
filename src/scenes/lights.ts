@@ -5,6 +5,7 @@ import type { FigureLight, ResolvedFigureLight } from '@myriad-you/figure-player
 import type { Film, Segment } from '../animate/document.ts'
 import { endOf } from '../animate/document.ts'
 import { idOf, ofWhom } from '../animate/cast.ts'
+import { fillsAt, opacityAt } from '../animate/changing.ts'
 import { behindAt, onlyOf } from '../animate/sides.ts'
 import { heldOf, keyOf, looks, partsOf, pictureLightAt } from './litBy.ts'
 import { Told, toldAt } from './told.ts'
@@ -67,10 +68,10 @@ export function lightAt(film: Pick<Film, 'frame' | 'media' | 'scenes' | 'segment
     const lit = lights.of(film, segment)
     const told = lit && !isDark(lit) ? toldAt(lit.told, LIT, time - segment.start) : null
     const own = byPicture(film, segment, time)
-    const much = shareOf(segment, time) * (segment.opacity ?? 1)
+    const much = shareOf(segment, time) * opacityAt(segment, time)
     // What lights nothing leaves the light of what is under it, but a picture hides it.
-    if (own) light = over(light, over(hides(segment) ? null : light, own, segment.lights!), much)
-    else if (hides(segment)) light = over(light, null, much)
+    if (own) light = over(light, over(hides(film, segment, time) ? null : light, own, segment.lights!), much)
+    else if (hides(film, segment, time)) light = over(light, null, much)
     else if (told) light = over(light, told, segment.row === 'front' ? much * Math.min(1, Math.max(...told.slice(0, WAY - 1)) / PLAIN) : much)
   }
   return light && made(light)
@@ -82,7 +83,8 @@ function byPicture(film: Pick<Film, 'frame' | 'media'>, segment: Segment, time: 
 }
 
 /** Whether `segment` is a picture, or a video, over what lights her. */
-const hides = ({ row, kind, blend, mask }: Segment) => row === 'backdrop' && kind !== 'code' && !blend && !mask
+const mayHide = ({ row, kind, blend, mask }: Segment) => row === 'backdrop' && kind !== 'code' && !blend && !mask
+const hides = (film: Pick<Film, 'frame' | 'media'>, segment: Segment, time: number) => mayHide(segment) && fillsAt(film, segment, time)
 
 const marks = new WeakMap<Lit, string>()
 /** The same for all that tell the same. */
@@ -118,7 +120,7 @@ export function lightingOf(film: Pick<Film, 'frame' | 'media' | 'scenes' | 'segm
     begun.set(place, nth + 1)
     const by = segment.lights && film.media[segment.media!] ? partsOf(segment, film.media[segment.media!].seconds).map(part => keyOf(film, segment.media!, part)).filter(key => heldOf(key)) : []
     const own = by.length > 0 ? [segment.lights, segment.into, by] : null
-    if (lit || own || hides(segment)) all.set(JSON.stringify([place, nth, segment.duration, segment.fadeIn, segment.fadeOut, segment.opacity, hides(segment), (lit && markOf(lit)) || own]), { from: segment.start, to: endOf(segment), lit: !!lit || !!own })
+    if (lit || own || mayHide(segment)) all.set(JSON.stringify([place, nth, segment.duration, segment.fadeIn, segment.fadeOut, segment.opacity, segment.place, segment.keys, mayHide(segment), (lit && markOf(lit)) || own]), { from: segment.start, to: endOf(segment), lit: !!lit || !!own })
   }
   known.set(film, { turns, all })
   return all
