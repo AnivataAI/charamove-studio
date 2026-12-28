@@ -87,6 +87,8 @@ const CANCELLED = 'cancelled'
 /** A call that takes longer (ms) goes on as a job; so long is one waited for at a time. */
 const AT_ONCE = 20_000
 const WAITED = 25_000
+/** So many that were told of can be asked after again. */
+const PAST = 8
 const HELD = 10_000
 const HOW_LINES = 'path is a folder: lines.json tells what there is, by the voice files’ names; cues has for each line when its mouth has which shape (Rhubarb Lip Sync’s JSON, with shape and amount beside).'
 const MOST_SEGMENTS = 300
@@ -274,6 +276,9 @@ export class Agent {
     return { ok: true, data: this.told(job) }
   }
 
+  /** Those told of already, the last few. */
+  private past: { id: string, from: number, answer: AgentAnswer }[] = []
+
   private forget(jobs: readonly Job[]) {
     this.jobs = this.jobs.filter(job => !jobs.includes(job))
   }
@@ -282,6 +287,7 @@ export class Agent {
   stop() {
     for (const job of this.jobs) job.stop()
     this.jobs = []
+    this.past = []
   }
 
   private told({ id, tool, answer, reads, files }: Job): Record<string, unknown> {
@@ -292,7 +298,9 @@ export class Agent {
 
   private async job({ job: id, action = 'wait' }: { job: string, action?: string }, from: number): Promise<AgentAnswer> {
     const job = this.jobs.find(job => job.id === id && job.from === from)
-    if (!job) return { ok: false, code: 'not_found', how: 'There is no such job: it was told of already, or the studio was opened again since. Read the project.' }
+    const had = job ? undefined : this.past.find(job => job.id === id && job.from === from)
+    if (had) return had.answer
+    if (!job) return { ok: false, code: 'not_found', how: 'There is no such job: it was told of long ago, or the studio was opened again since. Read the project.' }
     if (action === 'cancel' && !job.answer) {
       if (!STOPPABLE.includes(job.tool) && !job.reads && !job.files) return { ok: false, code: 'cannot_do', how: 'Only an export, a check, a film file being opened, a change to the figure, a performance being read or a question to the user can be stopped. This ends by itself soon.' }
       job.stop(CANCELLED)
@@ -300,7 +308,10 @@ export class Agent {
     if (action !== 'get') await settledWithin(job.ended, WAITED)
     if (!job.answer) return { ok: true, data: this.told(job) }
     this.forget([job])
-    return job.answer
+    // Asked again, it is told again, but for the pictures: those are large.
+    const { answer } = job
+    this.past = [...this.past, { id, from, answer: answer.ok ? { ok: true, data: answer.data } as AgentAnswer : answer }].slice(-PAST)
+    return answer
   }
 
   private async run(tool: string, checked: Record<string, unknown>, by: By): Promise<Done> {

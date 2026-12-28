@@ -25,11 +25,11 @@ export interface Moment { time: number, /** When the cut under it is, in its own
 
 /** What went wrong in a scene, and in which line of it. */
 export class SceneWrong extends Error {
-  constructor(message: string, readonly line?: number, readonly column?: number) { super(message) }
+  constructor(message: string, readonly line?: number, readonly column?: number, /** The graphics card took too long over it. */ readonly late = false) { super(message) }
 }
 /** It did not come to an end in time, and was stopped. */
 export class SceneSlow extends Error {
-  constructor(seconds: number, message = `stopped: no picture within ${seconds} seconds`) { super(message) }
+  constructor(seconds: number, message = `stopped: no picture within ${seconds} seconds`, /** Not only late: the card was reset for it. */ readonly reset = false) { super(message) }
 }
 /** The room itself could not be had, or was closed meanwhile. */
 export class RoomClosed extends Error {}
@@ -41,7 +41,7 @@ const ALL_WITHIN = 60000
 
 const address = () => ('__TAURI_INTERNALS__' in window ? convertFileSrc('', 'scene') : '/@scene/')
 
-interface Answer { id?: unknown, going?: unknown, loaded?: unknown, captions?: unknown, tuned?: unknown, picture?: unknown, took?: unknown, camera?: unknown, light?: unknown, draws?: unknown, told?: unknown, unread?: unknown, wrong?: { reset?: unknown, message?: unknown, line?: unknown, column?: unknown }, said?: unknown }
+interface Answer { id?: unknown, going?: unknown, loaded?: unknown, captions?: unknown, tuned?: unknown, picture?: unknown, took?: unknown, camera?: unknown, light?: unknown, draws?: unknown, told?: unknown, unread?: unknown, wrong?: { reset?: unknown, late?: unknown, message?: unknown, line?: unknown, column?: unknown }, said?: unknown }
 
 const number = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : undefined)
 
@@ -133,8 +133,8 @@ export class Room {
       }).then(answer => {
         const { wrong } = answer
         // Nothing can be drawn on the graphics card in that room again: it is as one that took too long.
-        if (wrong?.reset === true) throw new SceneSlow(0, String(wrong.message).slice(0, 2000))
-        if (wrong) throw new SceneWrong(String(wrong.message).slice(0, 2000), number(wrong.line), number(wrong.column))
+        if (wrong?.reset === true) throw new SceneSlow(0, String(wrong.message).slice(0, 2000), true)
+        if (wrong) throw new SceneWrong(String(wrong.message).slice(0, 2000), number(wrong.line), number(wrong.column), wrong.late === true)
         return answer
       })
     } catch (error) {

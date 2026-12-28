@@ -62,6 +62,9 @@ export interface Kept {
 /** So long (ms) the first picture may take, for which it gets ready; and each after it: while it is looked at, and where each must be there. */
 const FIRST_WITHIN = 10000
 const NEXT_WITHIN = { looked: 3000, needed: 10000 }
+/** Where a film is to be had whole, one that took too long is begun again for so long (ms), so long after it was stopped: the computer may only have been busy. */
+const AGAIN_WITHIN = 15000
+const AGAIN_AFTER = 1000
 /** Drawn larger than the film is where a shot is near, up to so much, and up to so many pixels along its longer side. */
 const NEARER = 2
 const LONGEST = 3840
@@ -168,8 +171,10 @@ class Running {
   private going = false
   private gone = false
   private waiting: (() => void)[] = []
+  /** When it first took too long, since when there was no picture of it. */
+  private late: number | null = null
 
-  constructor(private readonly kept: Kept, private readonly within: number, private readonly tell: () => void) {}
+  constructor(private readonly kept: Kept, private readonly within: number, private readonly tell: () => void, private readonly patient = false) {}
 
   /** Whether the picture of that moment is there; if not, it is being got, before any other. */
   at(wanted: Wanted): boolean {
@@ -239,8 +244,14 @@ class Running {
         if (this.stopped(wanted) || this.isShown(wanted)) break
         try {
           await this.get(wanted, key)
+          this.late = null
         } catch (error) {
           if (this.gone) return
+          if (this.patient && tookLong(error) && performance.now() - (this.late ??= performance.now()) < AGAIN_WITHIN) {
+            this.leave()
+            await new Promise(resolve => { setTimeout(resolve, AGAIN_AFTER) })
+            continue
+          }
           this.fail(error, wanted, key)
         }
         for (const wake of this.waiting.splice(0)) wake()
@@ -397,6 +408,8 @@ class Running {
 }
 
 class Held extends Error {}
+/** Whether it only took too long: one the card was reset for is not begun again by itself. */
+const tookLong = (error: unknown) => (error instanceof SceneSlow && !error.reset) || (error instanceof SceneWrong && error.late)
 
 /** What `error` says of the scene it was thrown for. */
 export const troubleOf = (error: unknown): Trouble => (error instanceof SceneWrong ? { kind: 'wrong', message: error.message, ...(error.line === undefined ? {} : { line: error.line, column: error.column }) }
@@ -442,8 +455,8 @@ export class Scenes {
   /** Told of what became of a scene. */
   onChange: () => void = () => {}
 
-  /** `needed`: each picture is waited for longer; `whole`: a film with one that is not to be had is none. */
-  constructor(private readonly kept: Kept, private readonly as: { needed?: boolean, whole?: boolean } = {}) {}
+  /** `needed`: each picture is waited for longer; `patient`: one that took too long is begun again; `whole`: a film with one that is not to be had is none. */
+  constructor(private readonly kept: Kept, private readonly as: { needed?: boolean, patient?: boolean, whole?: boolean } = {}) {}
 
   /** `film` as a copy of its own, once it is known where its scenes take the camera and how they light her: she is drawn before they are. What is wrong with one is told when it is drawn. `moves`: whether the camera goes anywhere. */
   async steered(film: Film, moves = true, signal?: AbortSignal): Promise<Film> {
@@ -515,7 +528,7 @@ export class Scenes {
   private of(segment: Segment, of?: Of): Running {
     const key = keyFor(segment, of)
     let running = this.all.get(key)
-    if (!running) this.all.set(key, running = new Running(this.kept, this.as.needed ? NEXT_WITHIN.needed : NEXT_WITHIN.looked, () => this.onChange()))
+    if (!running) this.all.set(key, running = new Running(this.kept, this.as.needed ? NEXT_WITHIN.needed : NEXT_WITHIN.looked, () => this.onChange(), this.as.patient))
     return running
   }
 

@@ -4,7 +4,7 @@ import type { Film, Segment } from './document.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { aimOf, cutsOthers, halvesOf, highAt, leftIn, nearestIn, viewAt } from './camera.ts'
-import { shotsWrong } from './checking.ts'
+import { mouthless, shotsWrong } from './checking.ts'
 import { allAlong, callOf, comes, everyone, filmOf, inOrder, isAlong, lined, placed, seenOf, placesOf, standing, standsMost, visitAt, visitBy, wholeFilm } from './cast.ts'
 import { done, Refused } from './commands.ts'
 import { onStage } from './compose.ts'
@@ -153,6 +153,17 @@ test('those who are there are drawn from the back, each by the film as it is of 
   assert.deepEqual([wrong(close), wrong(close, 'c2'), wrong(near, 'c2')], [[], [], ['face_out']])
   assert.deepEqual(shotHere(near, 'bust', 1, 'c2'), [])
   assert.equal(shotHere(near, 'bust', 1).length, 2)
+})
+
+test('one who is there with a shut mouth while the voice of one who is not is heard is told of', () => {
+  const steps = [{ do: 'media', id: 'm', media } as Step, add({ row: 'sound', kind: 'voice', media: 'm', start: 0, duration: 20 }), show(0, 5), show(5, 5, { who: 'c2' }), show(10, 5), show(12, 5, { who: 'c2' })]
+  const film = made(steps, two())
+  const told = (from: Film, loud = (_: number) => 1) => mouthless(from, 'c2', loud, 0, 20).map(({ from, to }) => [from, to])
+  // Alone from 5 to 10; from 12 on with the singer, who goes at 15.
+  assert.deepEqual(told(film), [[5, 10], [12, 17]])
+  assert.deepEqual(told(film, time => Number(time < 6 || time > 16)), [])
+  assert.deepEqual(told(made([add({ row: 'mouth', kind: 'a', start: 6, duration: 1, who: 'c2' })], film)), [])
+  assert.deepEqual(told(made([show(0, 20)], two())), [])
 })
 
 test('a near shot that would have half of another at its side has its one alone', () => {

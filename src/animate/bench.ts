@@ -1481,7 +1481,7 @@ export class Bench {
     this.onExport()
     let run: Run | null = null
     const videos = new Map<string, Video>()
-    const backdrops = new Backdrops(this.pictures, videos, media => this.lose(film, media), new Scenes(this, { needed: true, whole: true }))
+    const backdrops = new Backdrops(this.pictures, videos, media => this.lose(film, media), new Scenes(this, { needed: true, patient: true, whole: true }))
     try {
       this.pause()
       await Promise.all([this.loaded(), this.loadMedia()])
