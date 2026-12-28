@@ -15,6 +15,7 @@ const MOUTH_BEFORE = 1.3
 const hers = ({ row }: Segment) => row === 'her' || row === 'mouth'
 const touches = (before: Film, after: Film) => before.segments !== after.segments && JSON.stringify(before.segments.filter(hers)) !== JSON.stringify(after.segments.filter(hers))
 
+const flipsOf = (film: Film) => { const all = showsOf(film, ofWhom(film)).map(({ start, duration, stand = film.stand }) => (stand.flip ? [start, duration] : [])); return JSON.stringify([film.stand.flip === true, all.some(each => each.length > 0) ? all : []]) }
 /** Since when (seconds) she moves otherwise in `after` than in `before`; Infinity for never. */
 export function changedFrom(before: Film, after: Film): number {
   if (before.seed !== after.seed || before.mouthShift !== after.mouthShift || before.mouthSize !== after.mouthSize || loops(before) !== loops(after)) return 0
@@ -24,6 +25,8 @@ export function changedFrom(before: Film, after: Film): number {
   if (after.action?.lines) return linesChangedFrom(before, after)
   // What is at the end of an action stays, or leads to its beginning; how long it is decides whether she breathes.
   if (after.action && (from < Infinity || touches(before, after))) return 0
+  // The light falls on one from the other side who is mirrored.
+  if (before !== after && flipsOf(before) !== flipsOf(after)) return 0
   if (before.segments === after.segments) return from
   // When one is seen is nothing to how they move, unless they come or go some way.
   const own = [before, after].map(film => showsOf(film, ofWhom(film)))

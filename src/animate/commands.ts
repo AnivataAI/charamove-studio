@@ -171,7 +171,7 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       // Of what is set of a scene only that is changed which is given; another scene knows none of it.
       const values = step.set.values || (step.set.scene !== undefined && step.set.scene !== segment.scene) ? { values: valuesWith(step.set.scene === undefined || step.set.scene === segment.scene ? segment.values : undefined, step.set.values) } : {}
       // Of what changes, only that which is given.
-      const filled = 'place' in step.set && !step.set.place
+      const filled = ('place' in step.set && !step.set.place) || ('stand' in step.set && !step.set.stand)
       const keys = step.set.keys || filled ? { keys: { ...(filled ? notOfPlace(segment.keys) : segment.keys), ...step.set.keys } } : {}
       // What stands behind the figures is not masked by them, nor for one of them.
       // And what is before them throws no light of its own on them.

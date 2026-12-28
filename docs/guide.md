@@ -145,6 +145,8 @@ A film holds up to six characters. Each has a place, movement, mouth and, if wan
 
 Each character's bar on the timeline sets when they are on screen. They can appear at once, fade in, grow in place, or enter from an edge of the picture, and leave in the same ways. Each time on screen can have its own place.
 
+Characters can also move while they are on screen. Select the bar and add keyframes for the size, position, rotation or opacity in the panel, as for pictures; with a keyframe set, dragging the character on the picture adds one at the playhead. A close shot follows them. **Mirror** shows a character as in a mirror, movements included.
+
 ### Camera
 
 Shots show the whole figure, the figure from the waist or chest up, or the face. Scroll on the picture to move closer, drag to aim, and choose a slow movement or a transition. With several characters, a close shot shows only its own character where another would be cut off at the edge; change this under Others. The panel says when a shot is enlarged so far that it becomes blurry.

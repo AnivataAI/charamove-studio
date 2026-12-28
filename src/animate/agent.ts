@@ -1081,8 +1081,8 @@ interface AskedStep { do: string, id?: string, who?: string, row?: Row, make_roo
 /** One value given to what changes in `was` would change nothing: it is what its moments say. */
 function stillChanging(was: Segment, set: Partial<Segment>, index: number): void {
   if (!was.keys) return
-  const given: Record<string, unknown> = { ...set, ...set.place }
-  const had: Record<string, unknown> = { ...was, ...was.place }
+  const given: Record<string, unknown> = { ...set, ...set.place, ...set.stand }
+  const had: Record<string, unknown> = { ...was, ...was.place, ...was.stand }
   const names = Object.keys(was.keys).filter(name => given[name] !== undefined && given[name] !== had[name] && !(set.keys && name in set.keys))
   if (names.length > 0) throw new Refused(index, `${names.join(', ')} of ${was.id} is set at moments. Set keys.${names[0]} instead, or with it keys: { ${names[0]}: [] } for one value all along`)
 }

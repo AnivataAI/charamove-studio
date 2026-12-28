@@ -16,6 +16,7 @@ import { endOf } from './document.ts'
 import { around } from './lens.ts'
 import { isPart, partsOf } from '../scenes/parts.ts'
 import { alsoAt, behindAt, frontAt, isOnThem, maskFor, onlyOf, onSide, sidesFor, worksOn, type Of } from './sides.ts'
+import { isTurned } from './turned.ts'
 import { dropAlpha, redAlpha } from './redAlpha.ts'
 import { drawLettering, type Pass } from './lettering.ts'
 
@@ -219,7 +220,17 @@ function under(context: Context, film: Film, time: number, run: Shown | null, ba
     const stands = placeOf(theirs, canvas)
     const place = carried(theirs, own, stands, at, seen)(stands)
     context.globalAlpha = share
-    context.drawImage(parts ? own.parts?.(parts) ?? dark(canvas) : canvas, place.x, place.y, place.width, place.height)
+    const picture = parts ? own.parts?.(parts) ?? dark(canvas) : canvas
+    if (!isTurned(theirs)) {
+      context.drawImage(picture, place.x, place.y, place.width, place.height)
+      continue
+    }
+    const seenAs = context.getTransform()
+    context.translate(place.x + place.width / 2, place.y + place.height / 2)
+    context.rotate((theirs.stand.angle ?? 0) * Math.PI / 180)
+    if (theirs.stand.flip) context.scale(-1, 1)
+    context.drawImage(picture, -place.width / 2, -place.height / 2, place.width, place.height)
+    context.setTransform(seenAs)
   }
   context.globalAlpha = 1
   context.globalCompositeOperation = 'source-over'

@@ -23,10 +23,10 @@ export function turnedTo(film: Stood, point: Point): Point {
   const by = wayTurned(film, { x: point.x - about.x, y: point.y - about.y })
   return { x: about.x + by.x, y: about.y + by.y }
 }
-/** And back: what of them, standing straight, is at `point` as they stand. */
-export function turnedBack(film: Stood, point: Point): Point {
+/** And back: what of them, standing straight, is at `point` as they stand; `about`: where the middle of their picture is, when that is on its way. */
+export function turnedBack(film: Stood, point: Point, about = aboutOf(film)): Point {
   if (!isTurned(film)) return point
-  const [about, { angle = 0, flip }] = [aboutOf(film), film.stand]
+  const { angle = 0, flip } = film.stand
   const { x, y } = wayTurned({ stand: { ...film.stand, angle: -angle, flip: false } }, { x: point.x - about.x, y: point.y - about.y })
   return { x: about.x + (flip ? -x : x), y: about.y + y }
 }

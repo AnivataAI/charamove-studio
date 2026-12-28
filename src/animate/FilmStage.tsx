@@ -10,9 +10,12 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { captionAt, laidOn, movedTo } from './captions'
 import { carried } from './entrances'
 import { seenAt } from './adding'
+import { setTo } from './changing'
+import { nearIn } from './Keyed'
+import { turnedBack } from './turned'
 import { aimedBy, aimOf, highAt, nearestFor, placeOf, pullOf, shotAt, shotViewAt, viewAt, zoomedOn } from './camera'
 import { around, onPicture, turned } from './lens'
-import { filmOf, visitBy } from './cast'
+import { filmOf, plainOf, visitBy } from './cast'
 import { endOf } from './document'
 import { castFor, compose, onStage } from './compose'
 import { words } from './copy'
@@ -200,9 +203,11 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
     const on = onPicture(view, share)
     const those = run ? onStage(film, run, now).reverse().map(each => {
       const stands = placeOf(each.film, each.run.size)
-      return { ...each, place: carried(each.film, each.run, stands, now, around(view))(stands) }
-    }).filter(({ place }) => on.x >= place.x && on.x <= place.x + place.width && on.y >= place.y) : []
-    const touched = those.find(({ run, place }) => touches(run, place, on))
+      const place = carried(each.film, each.run, stands, now, around(view))(stands)
+      // Where that is on them, standing straight.
+      return { ...each, place, on: turnedBack(each.film, on, { x: place.x + place.width / 2, y: place.y + place.height / 2 }) }
+    }).filter(({ place, on }) => on.x >= place.x && on.x <= place.x + place.width && on.y >= place.y) : []
+    const touched = those.find(({ run, place, on }) => touches(run, place, on))
     // A picture that lies there: before them, or behind where none of them is; the one chosen before the others.
     const own = chosen?.place && isUnder(bench, film, chosen, share) && (chosen.row === 'front' || !touched) ? chosen : undefined
     const picture = read ? undefined : own ?? pictureUnder(bench, film, 'front', share) ?? (touched ? undefined : pictureUnder(bench, film, 'backdrop', share))
@@ -237,7 +242,7 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
     const from = { x: event.clientX, y: event.clientY, stand: held?.film.stand ?? film.stand }
     /** Put elsewhere for this time alone: when it is the one chosen, or has a place of its own already. */
     const by = held && visitBy(film, held.who, now)
-    const visit = by && (by.stand || by.id === chosen?.id) ? by : null
+    const visit = by && (by.stand || by.keys || by.id === chosen?.id) ? { ...by, stand: by.stand ?? plainOf(held!.film).stand } : null
     const key = `stand ${performance.now()}`
     element.setPointerCapture(event.pointerId)
     const round = (value: number) => Math.round(value * 1000) / 1000
@@ -250,8 +255,8 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
         if (read) bench.perform([{ do: 'film', set: { captions: movedTo(film, film.captions!, laid, { x: by.x * film.frame.width, y: by.y * film.frame.height }) } }], 'caption', { key })
         else if (aimed) bench.perform([{ do: 'change', id: aimed.shot.id, set: aimedBy(film, aimed.run, aimed.shot, { x: -by.x * aimed.less.x, y: -by.y * aimed.less.y }) }], 'shot', { key })
         else {
-          const stand = { ...from.stand, x: round(Math.max(-0.5, Math.min(1.5, from.stand.x + by.x * less))), y: round(Math.max(0.2, Math.min(2.5, from.stand.y + by.y * less))) }
-          bench.perform([visit ? { do: 'change', id: visit.id, set: { stand } } : { do: 'film', set: { stand } }], 'film', { key })
+          const to = { x: round(Math.max(-1, Math.min(2, from.stand.x + by.x * less))), y: round(Math.max(0, Math.min(3, from.stand.y + by.y * less))) }
+          bench.perform([visit ? { do: 'change', id: visit.id, set: setTo(visit, to, now, nearIn(film)) } : { do: 'film', set: { stand: { ...from.stand, ...to } } }], 'film', { key })
         }
       } catch (error) {
         onError(error)

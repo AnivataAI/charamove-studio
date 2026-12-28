@@ -129,8 +129,8 @@ function goneAfter(film: Film, shot: Segment, time: number, her: Drawn): Point {
 }
 
 /** The time they are seen as `shot` begins, where they go somewhere in it. */
-function goesIn(film: Film, { start }: Segment): Segment | null {
-  const visit = film.action ? undefined : visitBy(film, ofWhom(film), start)
+function goesIn(film: Partial<Film>, { start }: Segment): Segment | null {
+  const visit = !film.segments || film.action ? undefined : visitBy(film as Film, ofWhom(film as Film), start)
   return visit && isMoved(visit) ? visit : null
 }
 /** How far their face has gone by `time` from where `film` has it; put elsewhere for another time they are seen, they are not gone after. */
@@ -355,7 +355,7 @@ export function halvesOf(film: Stage & Partial<Pick<Film, 'segments'>>, her: Dra
   ;[film, her] = whom(film, her, shot)
   const { move, amount } = shot
   /** What the shot has gone after them by then: the second begins from there. */
-  const goes = goesIn(film as Film, shot)
+  const goes = her.face && goesIn(film, shot)
   const after = (box: Box): Box => {
     if (!goes) return box
     const [zoom, by, at] = [film.frame.width / box.width, wentBy(film as Film, goes, shot.start + share * shot.duration, her), middle(box)]

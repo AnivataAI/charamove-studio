@@ -14,6 +14,7 @@ import { placeOf, shotAt, shotViewAt, shownIn, viewAt } from './camera.ts'
 import { captionsWrong, cutOff, endsAt, faceSeen, jumps, mouthAgainst, letteringOver, offBeat, seam, shotsWrong, SIDE, stiff, unlike } from './checking.ts'
 import type { Who } from './cast.ts'
 import { alike, everyone, filmOf, idOf, seenOf, showsOf, standing } from './cast.ts'
+import { boundsOf, isTurned, turnedTo } from './turned.ts'
 import { onWay } from './entrances.ts'
 import { gainAt } from './changing.ts'
 import { castFor, compose } from './compose.ts'
@@ -100,14 +101,15 @@ function regionOf(film: Film, view: View, run: Run | null): { x: number, y: numb
   const all = { x: 0, y: 0, width: frame.width, height: frame.height }
   if (view === 'whole' || !run) return all
   const place = placeOf(film, run.size)
-  let box = place
+  let box = boundsOf(film, place)
   if (view === 'face') {
     const face = run.face
     if (!face) return all
     // Room for her to turn and nod in.
     const scale = place.height / run.size.height
     const side = Math.max(face.width, face.height) * 1.5 * scale
-    box = { x: place.x + (face.x + face.width / 2) * scale - side / 2, y: place.y + (face.y + face.height / 2) * scale - side / 2, width: side, height: side }
+    const at = turnedTo(film, { x: place.x + (face.x + face.width / 2) * scale, y: place.y + (face.y + face.height / 2) * scale })
+    box = { x: at.x - side / 2, y: at.y - side / 2, width: side, height: side }
   }
   const [left, top] = [Math.max(0, box.x), Math.max(0, box.y)]
   const [right, bottom] = [Math.min(frame.width, box.x + box.width), Math.min(frame.height, box.y + box.height)]
@@ -320,6 +322,8 @@ export class Looker {
         if (!up) continue
         const view = shotViewAt(film, time, run)
         const place = placeAt(time)
+        // Turned, or mirrored, the sides of her picture are not at the sides she is seen at.
+        if (isTurned(standing(film, time))) continue
         for (const side of shown) {
           const edge = place.x + (side === 'left' ? 0 : place.width)
           if (edge > view.x && edge < view.x + view.width && shownIn(whole, who, time) > 0) cut.push({ time, side, ends: ends(side, place, view) })

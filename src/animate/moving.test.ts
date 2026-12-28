@@ -1,0 +1,99 @@
+// A figure that goes somewhere while it is seen: where it stands, how a shot goes after it, and what is turned with it.
+
+import type { Drawn } from './camera.ts'
+import type { Changes } from './changing.ts'
+import type { Film, Segment } from './document.ts'
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { faceIn, halvesOf, highAt, viewAt } from './camera.ts'
+import { filmOf, plainOf, seenOf, standing } from './cast.ts'
+import { changedFrom } from './changes.ts'
+import { done } from './commands.ts'
+import { endOf, newFilm, readFilm } from './document.ts'
+import { swung } from './entrances.ts'
+import { boundsOf, turnedBack, turnedTo } from './turned.ts'
+
+const figure = { key: 'k', package: 'p', name: 'n' }
+const her: Drawn = { size: { width: 1000, height: 1000 }, face: { x: 400, y: 100, width: 200, height: 200 } }
+const walk: Changes = { x: [{ at: 0, value: 0.2, ease: 'even' }, { at: 10, value: 0.8 }] }
+const plain: Film = { ...newFilm('f', ''), figure, seconds: 10, stand: { x: 0.5, y: 1, size: 1 } }
+const seen = (more: Partial<Segment> = {}, film = plain): Film => done(film, [{ do: 'add', segment: { id: 'v', row: 'show', kind: 'on', start: 0, duration: 10, ...more } }], 'hand')
+const near = (value: number, wanted: number, by = 0.002) => assert.ok(Math.abs(value - wanted) <= by, `${value} is not ${wanted}`)
+
+test('they stand where that is set at moments, and else as in the film', () => {
+  const film = seen({ keys: walk })
+  assert.deepEqual([0, 5, 10].map(time => standing(film, time).stand), [0.2, 0.5, 0.8].map(x => ({ x, y: 1, size: 1 })))
+  assert.equal(plainOf(standing(film, 5)), film)
+  assert.equal(standing(film, 5), standing(film, 5))
+  assert.equal(standing(standing(film, 2), 5).stand.x, 0.5)
+  assert.deepEqual([film.version, seen({ stand: { x: 0.1, y: 1, size: 1 } }).version < 25, readFilm(structuredClone(film))!.film.segments[0].keys], [25, true, walk])
+  // As in the film again, they go nowhere.
+  const [again] = done(film, [{ do: 'change', id: 'v', set: { stand: undefined } }], 'hand').segments
+  assert.equal(again.keys, undefined)
+})
+
+test('they are as much there as is set, and coming or going besides', () => {
+  const film = seen({ fadeIn: 2, keys: { opacity: [{ at: 0, value: 0.5 }] } })
+  assert.deepEqual([1, 5].map(time => seenOf(film, undefined, time)), [0.25, 0.5])
+  assert.equal(seenOf(seen({ opacity: 0.3 }), undefined, 5), 0.3)
+  assert.throws(() => seen({ keys: { gain: [{ at: 0, value: 1 }] } }), /what changes here is x, y, size, angle, opacity$/)
+  assert.throws(() => seen({ keys: { size: [{ at: 0, value: 9 }] } }), /0.05 to 5/)
+})
+
+test('a near shot goes after them, so far that they cross it as they do the picture; the whole one stays', () => {
+  const film = seen({ keys: walk })
+  const shot = (kind: string) => done(film, [{ do: 'add', segment: { id: 'c', row: 'camera', kind, start: 0, duration: 10 } }], 'hand')
+  const [whole, close] = [shot('whole'), shot('bust')]
+  assert.equal(viewAt(whole, 5, her).width, 1920)
+  const across = (time: number) => {
+    const [view, face] = [viewAt(close, time, her), faceIn(standing(close, time), her)!]
+    return (face.x + face.width / 2 - view.x) / view.width
+  }
+  near(viewAt(close, 2, her).width, viewAt(close, 8, her).width, 0.01)
+  near(across(8) - across(2), 0.36, 0.02)
+  // Cut in two, what is seen there goes on from where it was.
+  const halves = halvesOf(close, her, close.segments[1], 0.5)
+  const cut = done(close, [{ do: 'split', id: 'c', at: 5, her }], 'hand')
+  assert.ok(halves.length === 2)
+  near(viewAt(cut, 5.001, her).x, viewAt(close, 5, her).x, 1920 * 0.02)
+})
+
+test('growing, they are drawn as large as they get in the shot, once', () => {
+  const film = seen({ keys: { size: [{ at: 0, value: 0.5 }, { at: 5, value: 1.5 }, { at: 10, value: 1 }] } })
+  assert.deepEqual([1, 5, 9].map(time => highAt(film, time, her, 100)), [150, 150, 150])
+})
+
+test('turned and mirrored, a place on them is found and found back, and their face is there', () => {
+  const film = { ...plain, stand: { x: 0.5, y: 1, size: 1, angle: 90, flip: true } }
+  const at = turnedTo(film, { x: 860, y: 340 })
+  near(at.x, 960 + 200)
+  near(at.y, 540 + 100)
+  const back = turnedBack(film, at)
+  near(back.x, 860)
+  near(back.y, 340)
+  const face = faceIn(film, her)!
+  near(face.x + face.width / 2, 960 + 540 - 216)
+  near(face.y + face.height / 2, 540)
+  const box = boundsOf(film, { x: 760, y: 140, width: 400, height: 800 })
+  near(box.width, 800)
+  near(box.height, 400)
+  const there = { x: 1, y: 2, width: 3, height: 4 }
+  assert.equal(boundsOf(plain, there), there)
+})
+
+test('mirrored, they come in the way they go, and what lit them from one side does from the other', () => {
+  const [way, mirrored] = [{}, { stand: { ...plain.stand, flip: true } }].map(more => filmOf(seen({ enter: 'left', ...more }), undefined))
+  const [a, b] = [way, mirrored].map(film => swung(film, 0.2)!)
+  assert.ok(a.headYaw! > 0)
+  assert.equal(b.headYaw, -a.headYaw!)
+  assert.equal(b.bodyLift ?? 0, a.bodyLift ?? 0)
+  assert.equal(changedFrom(way, mirrored), 0)
+  const [still, moved] = [seen(), seen({ keys: walk })]
+  assert.equal(changedFrom(still, moved), Infinity)
+})
+
+test('seen in two, they go on as they went', () => {
+  const film = done(seen({ keys: walk }), [{ do: 'split', id: 'v', at: 4 }], 'hand')
+  assert.deepEqual(film.segments.map(segment => [segment.start, endOf(segment)]), [[0, 4], [4, 10]])
+  for (const time of [1, 3.99, 4.01, 7]) near(standing(film, time).stand.x, 0.2 + 0.06 * time)
+})

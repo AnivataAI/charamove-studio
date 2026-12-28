@@ -39,7 +39,8 @@ import { BEAT_FIXES, mendable, perMinute, usualGap } from './pulse'
 import { ARM_TIME, fadesOf, swings } from './sample'
 import { LayerSettings, OnlyFor } from './LayerPanel'
 import { ChangingSlider } from './Keyed'
-import { PictureSettings } from './PlacePanel'
+import { isMoved } from './changing'
+import { Flip, PictureSettings, Placing } from './PlacePanel'
 import { SceneCode, SceneSettings } from './ScenePanel'
 import { Seconds } from './Seconds'
 import { fitted } from './room'
@@ -334,7 +335,7 @@ function Chosen({ bench, state, film, segment, act, onChoose, onError }: { bench
             <Seconds name={words.fadeOut} value={out} min={0} max={10} onChange={fadeOut => set({ fadeOut }, 'fadeOut')} />
           </div>
         )}
-        {row === 'show' && <Place film={film} visit={segment} onChange={set} onAll={stand => act([segment.who === undefined ? { do: 'film', set: { stand } } : { do: 'cast', who: segment.who, set: { stand } }], 'film', 'film stand', true)} />}
+        {row === 'show' && <Place bench={bench} film={film} visit={segment} onChange={set} onAll={stand => act([segment.who === undefined ? { do: 'film', set: { stand } } : { do: 'cast', who: segment.who, set: { stand } }], 'film', 'film stand', true)} />}
         {kind === 'code' && <SceneCode key={`${film.id} ${segment.id}`} bench={bench} film={film} segment={segment} act={act}>{layered}</SceneCode>}
         {kind !== 'code' && isLaid(row) && <PictureSettings bench={bench} film={film} segment={segment} act={act} onChange={set} />}
         {kind !== 'code' && layered}
@@ -404,17 +405,25 @@ function Standing({ stand, onChange }: { stand: Film['stand'], onChange: (stand:
       <Slider name={words.large} value={share(stand.size)} min={30} max={300} onChange={value => onChange({ ...stand, size: value / 100 }, 'size')} />
       <Slider name={words.across} value={share(stand.x)} min={-20} max={120} onChange={value => onChange({ ...stand, x: value / 100 }, 'x')} />
       <Slider name={words.high} value={share(stand.y)} min={50} max={250} onChange={value => onChange({ ...stand, y: value / 100 }, 'y')} />
+      <Slider name={words.angle} value={Math.round(stand.angle ?? 0)} min={-180} max={180} onChange={angle => onChange({ ...stand, angle }, 'angle')} />
+      <Flip on={stand.flip === true} onPick={flip => onChange({ ...stand, flip }, 'flip')} />
     </>
   )
 }
 
-/** Where one stands for one time they are seen; seen all along, it is where they stand in the film. */
-function Place({ film, visit, onChange, onAll }: { film: Film, visit: Segment, onChange: (change: Partial<Segment>, key: string) => void, onAll: (stand: Film['stand']) => void }) {
+/** Where one stands for one time they are seen, and how that changes; seen all along at one place, it is where they stand in the film. */
+function Place({ bench, film, visit, onChange, onAll }: { bench: Bench, film: Film, visit: Segment, onChange: (change: Partial<Segment>, key: string) => void, onAll: (stand: Film['stand']) => void }) {
   const along = isAlong(film, visit)
+  const segment = { ...visit, stand: visit.stand ?? filmOf(film, visit.who).stand }
+  const set = (change: Partial<Segment>, key: string) => (along && change.stand && !change.keys ? onAll(change.stand) : onChange(change, key))
   return (
-    <Field name={words.stands} icon="place" aside={visit.stand && <Link onClick={() => onChange({ stand: undefined }, 'stand')}>{words.standsUsual}</Link>}>
-      <Standing stand={visit.stand ?? filmOf(film, visit.who).stand} onChange={(stand, name) => (along ? onAll(stand) : onChange({ stand }, name))} />
-    </Field>
+    <>
+      <Placing bench={bench} film={film} segment={segment} name={words.stands} high={[-50, 300]} largest={[5, 300]} onChange={set}>
+        <Flip on={segment.stand.flip === true} onPick={flip => set({ stand: { ...segment.stand, flip } }, 'flip')} />
+        {(visit.stand || isMoved(visit)) && <Link onClick={() => onChange({ stand: undefined }, 'stand')}>{words.standsUsual}</Link>}
+      </Placing>
+      <ChangingSlider bench={bench} film={film} segment={segment} of="opacity" name={words.opacity} min={0} max={100} onChange={set} />
+    </>
   )
 }
 
