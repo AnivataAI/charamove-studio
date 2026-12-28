@@ -35,9 +35,11 @@ const asSet = (all: readonly [string, Set][]): Pick<Segment, 'values' | 'keys'> 
 const keysLater = (segment: Segment, at: number, by: number) => asSet(setOf(segment).map(({ of, values, into, known, most }) => [of, setLater(values, at + into, by, known, most)]))
 const setLater = (values: Set, at: number, by: number, known: Known, most: number): Set => (values && Object.fromEntries(Object.entries(values).map(([name, keys]) => {
   if (!isKeyed(keys)) return [name, keys]
-  const [before, after] = [keys.filter(key => key.at < at - TOUCH), keys.filter(key => key.at > at + TOUCH).map(key => ({ ...key, at: tidy(key.at + by) }))]
+  // And what the sum was rounded to.
+  const near = APART + 0.0005
+  const [before, after] = [keys.filter(key => key.at < at - near), keys.filter(key => key.at > at + near).map(key => ({ ...key, at: tidy(key.at + by) }))]
   // Of two there, where time was taken out, it was the first and goes on from the last.
-  const those = keys.filter(key => Math.abs(key.at - at) <= TOUCH)
+  const those = keys.filter(key => Math.abs(key.at - at) <= near)
   const [here, last] = [those[0], those.at(-1)]
   // Nothing is on its way there, or no more can be set.
   if (!here && (before.length === 0 || after.length === 0) || keys.length > most - 2) return [name, [...before, ...those.map(key => ({ ...key, at: tidy(key.at + by) })), ...after]]

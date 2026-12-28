@@ -116,5 +116,10 @@ test('time taken out of it and put in there leaves it going on from where it is'
   const less = done(film, [{ do: 'excise', from: 3, to: 6 }], 'hand')
   const again = done(less, [{ do: 'insert', at: 3, seconds: 2 }], 'hand')
   for (const [time, was] of [[1, 1], [2.9, 2.9], [3.05, 6.05], [4, 7], [6.9, 9.9]]) for (const name of ['x', 'y', 'width'] as const) near(viewAt(less, time, her)[name], viewAt(film, was, her)[name], 2)
+  for (let at = 1.2; at < 6; at += 0.137) {
+    const place = Math.round(at * 1000) / 1000
+    const back = done(film, [{ do: 'excise', from: place, to: place + 2 }, { do: 'insert', at: place, seconds: 2 }], 'hand')
+    near(viewAt(back, 9, her).width, viewAt(film, 9, her).width, 2)
+  }
   for (const [time, was] of [[2.9, 2.9], [4, 3], [5.05, 6.05], [7, 8], [8.9, 9.9]]) for (const name of ['x', 'y', 'width'] as const) near(viewAt(again, time, her)[name], viewAt(film, was, her)[name], 2)
 })
