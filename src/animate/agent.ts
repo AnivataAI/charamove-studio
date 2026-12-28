@@ -1049,13 +1049,15 @@ export class Agent {
     const cut = from !== undefined || to !== undefined
     if (cut && film.action) throw new NotDone('cannot_do', 'An action is written whole: from and to are for a film.')
     if (cut && (wrong || (from ?? 0) === (to ?? film.seconds))) throw new NotDone('bad_value', `The film is ${film.seconds} s long, and to comes after from.`)
-    const { path, sheets } = await this.bench.export(dir ?? await this.host.filmsFolder(), name?.trim() || film.name, { as, ...(cut ? { part: { from: from ?? 0, to: to ?? film.seconds } } : {}), signal: by.signal })
+    const part = cut ? { from: from ?? 0, to: to ?? film.seconds } : undefined
+    const seconds = part ? part.to - part.from : film.seconds
+    const { path, sheets } = await this.bench.export(dir ?? await this.host.filmsFolder(), name?.trim() || film.name, { as, part, signal: by.signal })
     if (film.action?.lines) {
       const { writes } = film.action.lines
       const lines = `${HOW_LINES} ${writes === 'cues' ? 'mouths has a picture of her for each shape. What else she does is not in it: for that set action.lines.writes to sheet or frames.' : writes === 'sheet' ? `Each line is a sheet too: ${sheets ? sheetsTold(film, sheets).how.replace(/^path is a folder: /, '') : ''}` : 'Each line is a folder of PNGs too.'}`
       return { data: { path, lines: linesIn(film).length, writes, ...(writes !== 'cues' ? { fps: film.frame.fps } : {}), ...(sheets ? { drawn_at: sheets[0].frame } : {}), how: lines } }
     }
-    return { data: { path, seconds: film.seconds, ...(film.action ? {} : { quality: as.quality, sound: as.sound, at_most_mb: Math.ceil(megabytesOf(film, as)) }), frame: film.action ? film.frame : { ...film.frame, ...sizedTo(film.frame, as.side), fps: as.fps }, ...(film.action ? { action: film.action, ...(sheets ? sheetsTold(film, sheets) : { frames: framesOf(film), how: 'path is a folder: index.json, and the PNGs under the action’s name.' }) } : {}) } }
+    return { data: { path, seconds, ...(part ? { from: part.from, to: part.to } : {}), ...(film.action ? {} : { quality: as.quality, sound: as.sound, at_most_mb: Math.ceil(megabytesOf({ ...film, seconds }, as)) }), frame: film.action ? film.frame : { ...film.frame, ...sizedTo(film.frame, as.side), fps: as.fps }, ...(film.action ? { action: film.action, ...(sheets ? sheetsTold(film, sheets) : { frames: framesOf(film), how: 'path is a folder: index.json, and the PNGs under the action’s name.' }) } : {}) } }
   }
 
   private async exportFigure({ dir, piece, layers, ...asked }: Exporting & { piece?: string, layers?: string[], dir?: string }, by: By): Promise<Done> {
