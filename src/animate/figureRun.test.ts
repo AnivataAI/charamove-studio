@@ -5,6 +5,7 @@ import { easeFigureLight } from '../../player/src/light/light.ts'
 import { LIT, lights, litOf } from '../scenes/lights.ts'
 import type { Film, Segment } from './document.ts'
 import { FigureRun } from './figureRun.ts'
+import { raisedBy } from './runUp.ts'
 
 // How she is lit on her way through a film. Her player's lights are its own; nothing is drawn.
 class Player {
@@ -181,5 +182,38 @@ test('come to in the midst of a film, her clock is what it is in all of it', () 
       const [is, wanted] = [part.go(frame / fps), whole.go(frame / fps)]
       assert.ok(Math.abs(is - wanted) < 1e-6, `${fps} fps, cut at ${cuts}, frame ${frame}: ${is}, not ${wanted}`)
     }
+  }
+})
+
+test('a hand that is up has been so for as long as in all of it', () => {
+  const raise = (id: string, start: number, duration: number, more: Partial<Segment> = {}) => ({ id, row: 'her', part: 'gesture', kind: 'wave', side: 'R', start, duration, amount: 1, ...more }) as Segment
+  const cut = { id: 'c', row: 'her', part: 'head', kind: 'left', start: 8, duration: 2, amount: 1, cut: 'in' } as Segment
+  assert.equal(raisedBy(filmOf(), 12), 12)
+  assert.equal(raisedBy(filmOf(raise('a', 2, 3)), 12), 12)
+  assert.equal(raisedBy(filmOf(raise('a', 2, 3, { then: 'hold' }), raise('b', 5, 1, { side: 'L' })), 12), 2)
+  // One that was held until the next, which was lowered; and one that went on from another.
+  assert.equal(raisedBy(filmOf(raise('a', 2, 3, { then: 'hold' }), raise('b', 6, 2)), 12), 12)
+  assert.equal(raisedBy(filmOf(raise('a', 2, 3, { then: 'hold' }), raise('b', 6, 8)), 12), 2)
+  for (const segments of [[raise('a', 3, 2, { then: 'hold' })], [raise('a', 3, 15), cut], [raise('a', 3, 15, { then: 'hold' }), { ...cut, cut: 'both' as const }]]) {
+    const film = filmOf(...segments)
+    const counted = () => {
+      const { player, run } = made()
+      const tick = player.tick.bind(player)
+      const one = { run, up: 0, now: false }
+      player.set = ((driver: Record<string, unknown>) => { one.now = Object.entries(driver).some(([name, value]) => name.startsWith('hand') && value === 1) }) as never
+      // Of a long tick a quarter of a second is played, as by hers.
+      player.tick = seconds => { one.up = one.now ? one.up + Math.min(0.25, seconds) : 0; tick(seconds) }
+      run.setFilm(film)
+      return one
+    }
+    const [whole, part] = [counted(), counted()]
+    const first = 12 * 30
+    for (let frame = 0; frame <= first + 30; frame += 1) {
+      while (!whole.run.go(frame / 30, Infinity)) { /* on her way */ }
+      if (frame < first && frame / 30 < raisedBy(film, 12) - 0.5) part.run.pass(frame / 30)
+      else while (!part.run.go(frame / 30, Infinity)) { /* on her way */ }
+    }
+    assert.ok(whole.up > 9, `${whole.up}`)
+    assert.ok(Math.abs(whole.up - part.up) < 1e-6, `${whole.up} ${part.up}`)
   }
 })

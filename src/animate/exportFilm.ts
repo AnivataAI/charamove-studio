@@ -14,6 +14,7 @@ import { filmOf } from './cast.ts'
 import { letteringFor } from './lettering.ts'
 import { tonesFor } from './tones.ts'
 import { castFor, compose, dropPages } from './compose.ts'
+import { raisedBy } from './runUp.ts'
 import { mixed, RATE } from './sounds.ts'
 import { AUDIO_BITRATE, bitrateOf, codecOf, framesIn, sizedTo } from './written.ts'
 
@@ -22,6 +23,9 @@ export class ExportFailed extends Error {}
 
 /** So long (ms) without a frame is told of as stuck. */
 const STUCK = 30000
+
+/** They are moved for so long (s) before a hand is raised. */
+const RAISES = 0.5
 
 /** What a film's pictures are drawn of, each as large as `size`. */
 export interface Drawn {
@@ -53,8 +57,31 @@ export async function drawer({ film, size, run, backdrops, signal }: Drawn, hear
   heard(true)
   return {
     canvas,
-    /** Has them be at `time` as if they had been drawn by then, without that. */
-    pass: (time: number) => { for (const { run: one } of run ? castFor(film, run, time, size.height) : []) one.pass?.(time) },
+    /** Has them be at the picture `first` as if all before it had been drawn. */
+    comeTo: async (first: number, fps: number) => {
+      // A hand that is up then sways by how long it has been: from before it was raised they are moved, not only passed.
+      const raised = new Map<Who, number>()
+      let rested = performance.now()
+      for (let index = 0; run && index < first; index += 1) {
+        const time = index / fps
+        for (const { who, run: one, film: own, high } of castFor(film, run, time, size.height)) {
+          if (!one.pass) continue
+          if (!raised.has(who)) raised.set(who, raisedBy(own, first / fps))
+          if (time < raised.get(who)! - RAISES) one.pass(time)
+          else {
+            one.fit(high)
+            while (!one.go(time, 24)) {
+              await breathe()
+              heard(true)
+            }
+          }
+        }
+        if (performance.now() - rested < 24) continue
+        await breathe()
+        heard(true)
+        rested = performance.now()
+      }
+    },
     draw: async (time: number) => {
       for (const { run: one, high } of run ? castFor(film, run, time, size.height) : []) {
         one.fit(high)
@@ -139,7 +166,7 @@ export async function exportFilm({ host, film, as, part, run, backdrops, sounds,
       check()
     })
     // What is written of it is what all of it has there.
-    for (let index = 0; index < first; index += 1) frames.pass(index / frame.fps)
+    await frames.comeTo(first, frame.fps)
     for (let index = 0; index < count; index += 1) {
       const time = index / frame.fps
       await frames.draw((first + index) / frame.fps)
