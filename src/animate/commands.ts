@@ -215,7 +215,8 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
         if (step.set.into === undefined) delete changed.into
       }
       if (changed.together && step.set.together === undefined && !mayJoin(changed)) delete changed.together
-      if (!waves(changed)) for (const name of ['rate', 'reach'] as const) if (step.set[name] === undefined) delete changed[name]
+      if (!waves(changed) && changed.kind !== 'video') for (const name of ['rate', 'reach'] as const) if (step.set[name] === undefined) delete changed[name]
+      if (changed.overlap !== undefined && step.set.overlap === undefined && changed.kind !== 'video') delete changed.overlap
       const wrong = wrongWith(changed, next)
       if (wrong) throw new Refused(at, wrong)
       segments[index] = changed

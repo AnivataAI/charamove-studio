@@ -3,6 +3,7 @@
 // the same on the page, in a file and in what an AI is shown.
 
 import type { Film, Segment } from '../animate/document.ts'
+import { roundOf, seenIn } from '../animate/document.ts'
 
 /** Numbers for each time, as lights.ts has them. */
 const MANY = 13
@@ -19,15 +20,20 @@ export type PictureLight = readonly number[]
 const partAt = (at: number, seconds: number) => Math.min(Math.ceil(seconds / PART - 1e-9) - 1, Math.floor(at / PART + 1e-9))
 
 /** Which parts of its picture or video, `seconds` long, `segment` shows; a video goes round. */
-export function partsOf({ kind, into = 0, duration }: Pick<Segment, 'kind' | 'into' | 'duration'>, seconds = 0): number[] {
+export function partsOf(segment: Pick<Segment, 'kind' | 'into' | 'duration' | 'rate' | 'overlap'>, seconds = 0): number[] {
+  const { kind, into = 0, duration, rate = 1 } = segment
   if (kind !== 'video' || !(seconds > 0)) return [0]
   const parts = new Set<number>()
   const all = Math.ceil(seconds / PART - 1e-9)
-  for (let at = 0; at < duration && parts.size < all;) {
-    const now = (into + at) % seconds
+  const round = roundOf(seconds, segment)
+  // How far it goes before another part is seen.
+  for (let at = 0; parts.size < all && (at === 0 || at < duration * rate);) {
+    const { at: now, out } = seenIn(segment, into + at, seconds)
     const part = partAt(now, seconds)
     parts.add(part)
-    at += Math.max(0.001, Math.min((part + 1) * PART, seconds) - now)
+    // Its last seconds are fewer than PART.
+    if (out) for (const each of [out.at, seconds]) parts.add(partAt(each, seconds))
+    at += Math.max(0.001, Math.min((part + 1) * PART, out ? seconds - round : round) - now)
   }
   return [...parts]
 }

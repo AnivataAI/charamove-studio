@@ -19,7 +19,7 @@ import { ofFilm } from '../remarks'
 import { RemarkDot, useRemarks } from '../RemarkStage'
 import { callOf, everyone, idOf, isAlong, wholeFilm } from './cast'
 import { kindName, words } from './copy'
-import { endOf, intoAfter, isLaid, madeLonger, PARTS, SHORTEST } from './document'
+import { endOf, intoAfter, isLaid, madeLonger, PARTS, roundOf, SHORTEST } from './document'
 import { stacksOf } from './stacks'
 import { seenAt, toSee } from './adding'
 import { Along, Following, wheelAlong } from './along'
@@ -791,11 +791,13 @@ function Keys({ segment, scale, locked, near, onSee, onMove }: { segment: Segmen
 
 /** Where a video begins again within its segment. */
 function Rounds({ long = 0, segment, scale, from, to }: { long?: number, segment: Segment, scale: number, from: number, to: number }) {
-  // Nearer to each other they would be a grey field.
-  if (!(long * scale >= 6)) return null
-  const first = segment.start - (segment.into ?? 0)
+  const rate = segment.rate ?? 1
+  const each = roundOf(long, segment) / rate
+  // Nearer to each other they would be a grey field; one that stands still has none.
+  if (!(each * scale >= 6 && each < Infinity)) return null
+  const first = segment.start - (segment.into ?? 0) / rate
   let marks = ''
-  for (let round = Math.max(1, Math.ceil((from - first) / long)); first + round * long < Math.min(endOf(segment) - 0.05, to); round += 1) marks += `M${Math.round((first + round * long - segment.start) * scale) + 0.5} 0v99`
+  for (let round = Math.max(1, Math.ceil((from - first) / each)); first + round * each < Math.min(endOf(segment) - 0.05, to); round += 1) marks += `M${Math.round((first + round * each - segment.start) * scale) + 0.5} 0v99`
   return <svg className="rounds" aria-hidden><path d={marks} /></svg>
 }
 

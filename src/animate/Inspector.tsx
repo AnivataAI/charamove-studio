@@ -26,7 +26,7 @@ import { addedAt, joins, seenAt, usual } from './adding'
 import { callOf, filmOf, inOrder, isAlong, wholeFilm } from './cast'
 import { kindName, words } from './copy'
 import { cutsIn, cutsOut } from './cuts'
-import { CURVED, endOf, isLaid, KINDS, mayCut, mayJoin, WAVES, waves, PARTS, SHORTEST } from './document'
+import { CURVED, endOf, isLaid, KINDS, mayCut, mayJoin, MOST_OVERLAP, PACES, WAVES, waves, PARTS, SHORTEST } from './document'
 import { EaseCurve } from './EaseCurve'
 import type { Passage } from './entrances'
 import { PASSAGES, passageOf, passing } from './entrances'
@@ -351,6 +351,8 @@ function Chosen({ bench, state, film, segment, act, onChoose, onError }: { bench
     body = (
       <>
         {long > 0 && <Field name={words.videoLong(long)} aside={words.videoHow}><Seconds name={words.videoInto} value={segment.into ?? 0} min={0} max={Math.floor(long * 100) / 100} onChange={into => set({ into: into >= long ? 0 : into }, 'into')} /></Field>}
+        {long > 0 && <Slider name={words.waving} value={percent(segment.rate ?? 1)} min={percent(PACES[0])} max={percent(PACES[1])} onChange={value => set({ rate: value === 100 ? undefined : value / 100 }, 'rate')} />}
+        {long > 0 && (segment.overlap || (segment.into ?? 0) + segment.duration * (segment.rate ?? 1) > long) && <div className="pair"><Seconds name={words.overlap} value={segment.overlap ?? 0} min={0} max={Math.min(MOST_OVERLAP, Math.floor(long * 5) / 10)} onChange={overlap => set({ overlap: overlap || undefined }, 'overlap')} /></div>}
         {row === 'show' ? ([false, true] as const).map(out => (
           <Passing key={String(out)} visit={segment} out={out} cut={(state.her?.run.cast?.get(segment.who) ?? state.her?.run)?.cut ?? true} onChange={(change, name) => { set(change, name); if (seenTo(out)) play(out) }} onPlay={seenTo(out) ? () => play(out) : null} />
         )) : row === 'caption' && film.lettering ? <CaptionLettering segment={segment} look={film.lettering} onChange={set} /> : (

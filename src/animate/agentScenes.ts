@@ -114,7 +114,7 @@ export class AgentScenes {
     this.drafts.set(`${by.id} ${id}`, draft)
     if (inFront(next.code) !== null && (place ? place.row === 'backdrop' : on.every(({ row }) => row === 'backdrop'))) throw new NotDone('bad_value', `${inFront(next.code)} What you wrote is kept as scene ${id}: send place with row front for it.`)
 
-    const wrong = (trouble: Trouble, said: readonly string[] = [], at?: number) => new NotDone('scene_wrong', `${had ? 'The film has the scene as it was.' : 'It is not in the film.'} What you wrote is kept as scene ${id}: send edits for it, not all of it again.`, { scene: id, ...told(trouble, next.code), ...(at === undefined ? {} : { at }), ...(said.length > 0 ? { console: said } : {}) })
+    const wrong = (trouble: Trouble, said: readonly string[] = [], at?: number) => new NotDone('scene_wrong', `${had ? 'The film has the scene as it was.' : 'It is not in the film.'} What you wrote is kept as scene ${id}: send edits for it, not all of it again.${trouble.kind === 'slow' ? ' If you find no fault in it the computer may be busy: send it once more as it is.' : ''}`, { scene: id, ...told(trouble, next.code), ...(at === undefined ? {} : { at }), ...(said.length > 0 ? { console: said } : {}) })
     const params = await paramsOf(next).catch(error => { throw wrong(troubleOf(error)) })
     const segment = after.segments.find(each => each.id === (added(film) ?? (inFront(next.code) !== null ? on.find(({ row }) => row === 'front')! : on[0]).id))!
     // Those of an earlier try may be of what is no more in it.
@@ -135,6 +135,8 @@ export class AgentScenes {
     store.perform(stepsIn(store.film), label?.trim() || next.name, { by, read })
     this.drafts.delete(`${by.id} ${id}`)
     const now = store.film.segments.find(each => each.id === segment.id && each.scene === id) ?? store.film.segments.find(each => each.scene === id)
+    // It ran just now: one that was stopped before, as may be on a busy computer, is begun again.
+    for (const each of store.film.segments) if (each.scene === id && this.bench.scenes.known(each.id)?.trouble) this.bench.scenes.again(each.id, store.film.scenes![id])
     // It is in the film by now: that it could not be kept too is said beside it.
     const keptAs = keep && now ? await this.bench.keptScenes.keep(store.film, now).then(idOf, error => { console.error(error) }) : undefined
     return {

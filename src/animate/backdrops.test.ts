@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Backdrops } from './backdrops.ts'
 import { done } from './commands.ts'
-import { endOf, newFilm, readFilm } from './document.ts'
+import { endOf, intoAfter, newFilm, readFilm, seenIn } from './document.ts'
 import { roomFor } from './room.ts'
 
 const later = () => new Promise<void>(resolve => { setImmediate(resolve) })
@@ -215,4 +215,96 @@ test('a backdrop put after the last one as the film is made longer meets it', ()
   assert.deepEqual(both.segments.map(segment => [segment.start, endOf(segment)]), [[0, 10], [10, 30]])
   const said = done(film(behind()), [{ do: 'change', id: 'v', set: { duration: 15 } }, { do: 'film', set: { seconds: 30 } }], 'hand')
   assert.equal(endOf(said.segments[0]), 15)
+})
+
+/** What is drawn of the first segment of `on` at `time`: which frame of the video, and how much of it. */
+async function drawn(moving: Moving, on: Film, times: readonly number[]) {
+  const context = { globalAlpha: 1, globalCompositeOperation: 'source-over' }
+  let told: [number, number][] = []
+  const watched: Moving = {
+    seconds: moving.seconds,
+    async *frames(from) { for await (const frame of moving.frames(from)) yield { ...frame, draw: () => { told.push([frame.at, context.globalAlpha]) } } },
+  }
+  const backdrops = new Backdrops(new Map(), new Map([['m1', watched]]), none)
+  const all: [number, number][][] = []
+  for (const time of times) {
+    await backdrops.ready(on, time)
+    told = []
+    const segment = on.segments.find(each => time >= each.start && time < endOf(each))!
+    backdrops.still(segment)!.draw(context as never, 0, 0, 1, 1)
+    assert.deepEqual(context, { globalAlpha: 1, globalCompositeOperation: 'source-over' })
+    all.push(told.map(([at, much]) => [Math.round(at * 100) / 100, Math.round(much * 100) / 100]))
+  }
+  backdrops.dispose()
+  return all
+}
+
+test('a video goes as fast as it is told, and stands still at 0', async () => {
+  const { moving, told } = video(evenly(20, 10), 2)
+  assert.deepEqual(await drawn(moving, film(behind({ rate: 0.5 })), [0, 1, 3, 4, 5]), [[[0, 1]], [[0.5, 1]], [[1.5, 1]], [[0, 1]], [[0.5, 1]]])
+  assert.deepEqual(await drawn(moving, film(behind({ rate: 2, into: 0.5 })), [0, 0.5, 1]), [[[0.5, 1]], [[1.5, 1]], [[0.5, 1]]])
+  told.begun = 0
+  assert.deepEqual(await drawn(moving, film(behind({ rate: 0, into: 1.2 })), [0, 4, 9.9]), [[[1.2, 1]], [[1.2, 1]], [[1.2, 1]]])
+  assert.equal(told.begun, 1)
+})
+
+test('with an overlap the end of a video passes into its beginning, every time round, each decoded once', async () => {
+  const { moving, told } = video(evenly(20, 10), 2)
+  const on = film(behind({ overlap: 0.5 }))
+  // It is at its beginning again after 1.5 s.
+  assert.deepEqual(await drawn(moving, on, [0, 1.4, 1.5, 1.7, 2, 3, 3.2]), [[[0, 1]], [[1.4, 1]], [[0, 0], [1.5, 1]], [[0.2, 0.4], [1.7, 0.6]], [[0.5, 1]], [[0, 0], [1.5, 1]], [[0.2, 0.4], [1.7, 0.6]]])
+  told.begun = 0
+  const all = await drawn(moving, on, evenly(100, 10))
+  assert.ok(told.begun <= 14, `${told.begun}`)
+  // Nothing jumps: what is seen most goes on by a frame, or gives way to what was there a while.
+  for (const [index, now] of all.entries()) if (index > 0 && now.length === 1 && all[index - 1].length === 1) assert.ok(Math.abs(now[0][0] - all[index - 1][0][0] - 0.1) < 0.02, `${index}`)
+})
+
+test('cut in two, or begun earlier, a video is seen as it was', async () => {
+  const { moving } = video(evenly(20, 10), 2)
+  for (const more of [{}, { overlap: 0.5 }, { rate: 0.5, overlap: 0.5 }, { rate: 2 }, { rate: 0, into: 0.7 }, { rate: 1.5, into: 1, overlap: 0.4 }]) {
+    const on = film(behind(more))
+    const times = evenly(40, 4).map(time => time + 0.01)
+    const was = await drawn(moving, on, times)
+    for (const at of [0.8, 1.6, 4.9, 7.2]) assert.deepEqual(await drawn(moving, done(on, [{ do: 'split', id: 'v', at }], 'hand'), times), was, JSON.stringify({ more, at }))
+    const later = film(behind({ ...more, start: 3, duration: 7 }))
+    const [one] = later.segments
+    const sooner = done(later, [{ do: 'change', id: 'v', set: { start: 0.5, duration: 9.5, ...intoAfter(one, -2.5, later) } }], 'hand')
+    // Its very beginning comes out of its end now.
+    const after = times.filter(time => time > 4.1)
+    assert.deepEqual((await drawn(moving, sooner, after)).map(all => all[0]), (await drawn(moving, later, after)).map(all => all[0]), JSON.stringify(more))
+  }
+})
+
+test('what passes over is never more than whole, and a cut where it begins again changes nothing', () => {
+  for (let overlap = 0.1; overlap < 1; overlap += 0.1) for (let index = 0; index < 3000; index += 1) {
+    const { at, out } = seenIn({ overlap }, index / 30, 2)
+    assert.ok(at >= 0 && (!out || (out.share >= 0 && out.share <= 1)), `${overlap} ${index}`)
+  }
+  const cut = film(behind({ overlap: 0.3, start: 0.6, duration: 9 }))
+  assert.deepEqual(done(cut, [{ do: 'split', id: 'v', at: 2.3 }], 'hand').segments.map(({ into }) => into), [undefined, 1.7])
+  // Made shorter at its beginning and drawn out again it is as it was.
+  for (let start = 0; start < 1; start += 0.1) for (let to = start + 0.1; to < start + 1.4; to += 0.1) {
+    const was = { ...cut.segments[0], start, overlap: 0.5 }
+    const trimmed = { ...was, start: to, ...intoAfter(was, to - start, cut) }
+    assert.equal(intoAfter(trimmed, start - to, cut).into, 0, `${start} ${to}`)
+  }
+})
+
+test('where a video begins stays within it however it is cut, and one made a picture is one', () => {
+  const on = film(behind({ overlap: 0.5 }))
+  for (const at of [1.2, 1.6, 1.9, 2.6, 3.1, 6.3]) assert.ok(done(on, [{ do: 'split', id: 'v', at }], 'hand').segments.every(({ into = 0 }) => into <= 2), `${at}`)
+  const [picture] = done(film(behind({ overlap: 0.5, rate: 2 })), [{ do: 'change', id: 'v', set: { kind: 'picture', media: 'm2' } }], 'hand').segments
+  assert.deepEqual([picture.kind, picture.overlap, picture.rate], ['picture', undefined, undefined])
+  // One that stands still passes into nothing.
+  assert.deepEqual(intoAfter(film(behind({ rate: 0, into: 1.8, overlap: 0.5 })).segments[0], 3, on), { into: 1.8 })
+})
+
+test('how fast a video goes and how it begins again are for videos, and older studios are told', () => {
+  assert.equal(film(behind()).version, 4)
+  for (const more of [{ rate: 0 }, { rate: 4 }, { overlap: 1 }]) assert.equal(film(behind(more)).version, 30)
+  assert.throws(() => film(behind({ rate: 5 })), /rate of a video must be 0 to 4/)
+  assert.throws(() => film(behind({ overlap: 6 })), /overlap must be 0 to 5/)
+  assert.throws(() => film(behind({ kind: 'picture', media: 'm2', overlap: 1 })), /overlap is for a video only/)
+  assert.throws(() => film(behind({ kind: 'picture', media: 'm2', rate: 1 })), /only/)
 })

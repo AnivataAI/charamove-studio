@@ -74,3 +74,22 @@ test('she is lit by a picture as much as is said, once it was looked at', () => 
   const over = (lights: number) => { const two = film({ lights }); return { ...two, segments: [{ ...two.segments[0], id: 'u', lights: 1 }, { ...two.segments[0], layer: 1, blend: 'screen' as const }] } }
   assert.ok(Math.abs(lightAt(over(0.01), 5)!.rim!.strength! - lightAt(lit, 5)!.rim!.strength!) < 1e-3)
 })
+
+test('a video that goes faster, stands still or passes into its beginning lights as it is seen', () => {
+  const parts = (more: object, into = 0, duration = 5, seconds = 40) => partsOf({ kind: 'video', into, duration, ...more }, seconds)
+  assert.deepEqual([parts({ rate: 4 }), parts({ rate: 0 }, 12, 90), parts({ rate: 0.5 }, 8), parts({ rate: 0.5 }, 8, 3)], [[0, 1], [1], [0, 1], [0]])
+  assert.deepEqual(parts({ overlap: 2 }, 37, 3).sort(), [0, 3])
+  assert.deepEqual(parts({ rate: 0, overlap: 2 }, 39, 3), [3])
+  const film = { frame: { width: 16, height: 9 }, scenes: {}, media: { v: { hash: 'pace-test', kind: 'video', seconds: 8 } } } as unknown as Film
+  hold(keyOf(film, 'v', 0), Array.from({ length: 21 }, (_, index) => Array(LIT).fill(index / 20) as number[]).flat())
+  const at = (more: object, time: number) => lightAt({ ...film, segments: [{ id: 's', row: 'backdrop', kind: 'video', media: 'v', start: 0, duration: 30, amount: 1, source: 'hand', lights: 1, ...more }] } as unknown as Film, time)?.key!.strength ?? 0
+  const plain = [0, 1, 2, 4].map(time => at({}, time))
+  assert.ok(plain[3] > plain[1])
+  assert.deepEqual([at({ rate: 0, into: 2 }, 0), at({ rate: 0, into: 2 }, 9)], [plain[2], plain[2]])
+  assert.ok(Math.abs(at({ rate: 2 }, 2) - plain[3]) < 1e-6 && Math.abs(at({ rate: 0.5 }, 2) - plain[1]) < 1e-6)
+  // It is at its beginning again after 6 s, and that comes slowly.
+  const passing = [5.9, 6.1, 7, 7.9, 8.1].map(time => at({ overlap: 2 }, time))
+  assert.ok(passing.slice(1).every((value, index) => Math.abs(value - passing[index]) < 0.3))
+  const lighting = (more: object) => [...lightingOf({ ...film, segments: [{ id: 's', row: 'backdrop', kind: 'video', media: 'v', start: 0, duration: 30, amount: 1, source: 'hand', lights: 1, ...more }] } as unknown as Film).keys()].join()
+  assert.equal(new Set([lighting({}), lighting({ rate: 0 }), lighting({ rate: 2 }), lighting({ overlap: 1 })]).size, 4)
+})

@@ -401,7 +401,7 @@ export class Agent {
         project: {
           id: film.id, source_name: film.name, ...(kept ? {} : { only_looked_at: true }), ...(film.action ? { action: { ...film.action, ...(film.action.lines ? {} : { frames: framesOf(film) }) } } : {}), seconds: film.seconds, frame: film.frame, stand: film.stand,
           figure: film.figure ? { key: film.figure.key, source_name: film.figure.name, version: film.figure.package, ready: her !== null, ...(her ? {} : loading ? { loading: true } : { how: 'She could not be loaded. Put her in again with open_project.' }), ...(newer ? { newer_version: newer } : {}), ...this.idle(film, undefined), ...(mouth.length > 0 ? muteOf(her) : {}) } : null,
-          ...(film.mouthShift ? { mouthShift: film.mouthShift } : {}), ...(film.mouthSize !== undefined ? { mouthSize: film.mouthSize } : {}), ...(film.draft ? { draft: film.draft } : {}), ...(film.captions ? { captions: film.captions } : {}), ...(film.lettering ? { lettering: film.lettering, ...designOf(film) } : {}), ...(film.noShots ? { no_shots: 'All were taken out: a draft makes none until shots is true.' } : {}),
+          ...(film.mouthShift ? { mouthShift: film.mouthShift } : {}), ...(film.mouthSize !== undefined ? { mouthSize: film.mouthSize } : {}), ...(film.draft ? { draft: film.draft } : {}), ...(film.captions ? { captions: film.captions } : {}), ...(film.lettering ? { lettering: film.lettering, ...designOf(film) } : {}), ...(film.noShots ? { no_shots: 'There are to be none: they were taken out, or a draft was made without. A draft makes none until shots is true.' } : {}),
           ...written,
           // The kinds of shots there are for her where she stands, and how many times nearer each is.
           ...(her && !film.action ? { shots: framingsOf({ ...film, stand: standsMost(film) }, her.run) } : {}),
@@ -475,7 +475,9 @@ export class Agent {
     const { words } = film
     const lines = linesOf(words!.text)
     const read = words!.language === 'en' ? null : await readingsOf(this.host, words!).catch(() => null)
-    return { language: words!.language, ...(whole ? { source_text: words!.text } : {}), lines: lines.slice(from, from + MOST_LINES).map(({ text, at, until }, index) => ({ source_text: text, ...(at === undefined ? {} : { at }), ...(until === undefined ? {} : { until }), ...(read ? { read_as: read[from + index] } : {}) })), ...(lines.length > from + MOST_LINES ? { words_go_on_from: from + MOST_LINES } : {}), ...(words!.readings && Object.keys(words!.readings).length > 0 ? { readings: words!.readings } : {}) }
+    // Of what has no reading her mouth makes nothing.
+    const mute = words!.language === 'ja' && read ? read.flatMap((line, index) => (/\p{Script=Han}/u.test(line) ? [lines[index].text] : [])) : []
+    return { language: words!.language, ...(mute.length > 0 ? { without_reading: { lines: mute.length, first: mute[0], how: 'Kanji are left in read_as of these lines: no reading was found, and her mouth passes over them. Give readings (add_media: words), then fit_mouth.' } } : {}), ...(whole ? { source_text: words!.text } : {}), lines: lines.slice(from, from + MOST_LINES).map(({ text, at, until }, index) => ({ source_text: text, ...(at === undefined ? {} : { at }), ...(until === undefined ? {} : { until }), ...(read ? { read_as: read[from + index] } : {}) })), ...(lines.length > from + MOST_LINES ? { words_go_on_from: from + MOST_LINES } : {}), ...(words!.readings && Object.keys(words!.readings).length > 0 ? { readings: words!.readings } : {}) }
   }
 
   /** Lines of dialogue: where each is, and what is said in it. */
@@ -1158,7 +1160,7 @@ function stepOf(step: AskedStep, index: number, film: Film, canvas: Size = film.
       const id = need(step.id, 'id')
       // One who is seen all along has no segment of it yet.
       const was = lined(film).segments.find(segment => segment.id === id)
-      const set = still(ways(only(need(step.set, 'set'), ['move', 'zoom', 'x', 'y', 'roll', 'turn', 'depth', 'hand', 'beat', 'slide', 'alone', 'part', 'kind', 'start', 'duration', 'amount', 'side', 'peak', 'fadeIn', 'fadeOut', 'ease', 'curve', 'repeat', 'rate', 'reach', 'then', 'cut', 'together', 'locked', 'media', 'mouth', 'into', 'gain', 'text', 'under', 'look', 'strong', 'take', 'layout', 'who', 'stand', 'enter', 'leave', 'scene', 'values', 'row', 'layer', 'place', 'keys', 'opacity', 'lights', 'blend', 'mask', 'only'], index), was?.row))
+      const set = still(ways(only(need(step.set, 'set'), ['move', 'zoom', 'x', 'y', 'roll', 'turn', 'depth', 'hand', 'beat', 'slide', 'alone', 'part', 'kind', 'start', 'duration', 'amount', 'side', 'peak', 'fadeIn', 'fadeOut', 'ease', 'curve', 'repeat', 'rate', 'reach', 'overlap', 'then', 'cut', 'together', 'locked', 'media', 'mouth', 'into', 'gain', 'text', 'under', 'look', 'strong', 'take', 'layout', 'who', 'stand', 'enter', 'leave', 'scene', 'values', 'row', 'layer', 'place', 'keys', 'opacity', 'lights', 'blend', 'mask', 'only'], index), was?.row))
       if (set.row !== undefined && !(was && isLaid(was.row) && isLaid(set.row))) throw new Refused(index, `row is changed between ${LAID.join(' and ')} only`)
       if ('who' in set) Object.assign(set, { who: whoOf(set.who) })
       if (String(set.layout) === '') Object.assign(set, { layout: undefined })
@@ -1432,6 +1434,8 @@ function notesOn(film: Film, changed: readonly Segment[], most: (who: Who) => Ri
     if (segment.part === 'gesture' && segment.duration < 1.5) notes.push(`${segment.id}: shorter than 1.5 s a hand is hardly up before it is lowered.`)
     if (segment.row === 'caption' && segment.amount < 1) notes.push(`${segment.id}: the amount of a caption changes nothing. Taken out, it is not seen.`)
     if (segment.kind === 'wind' && loops(film)) notes.push(`${segment.id}: the wind never comes round again, so a loop leaves it out.`)
+    const long = segment.kind === 'video' ? film.media[segment.media!]?.seconds : undefined
+    if (long !== undefined && !segment.overlap && (segment.into ?? 0) + segment.duration * (segment.rate ?? 1) > long + 0.05) notes.push(`${segment.id} begins again after ${thousandths(long)} s of it, and jumps there. overlap: 1 lets its end pass into its beginning; rate below 1 makes it last longer.`)
     const lasts = segment.row === 'sound' ? film.media[segment.media!]?.seconds : undefined
     const past = lasts === undefined ? 0 : (segment.into ?? 0) + segment.duration - lasts
     if (past > 0.05) notes.push(`${segment.id} goes on ${thousandths(past)} s after its sound is over: there is nothing to be heard.`)

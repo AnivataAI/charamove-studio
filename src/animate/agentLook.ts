@@ -54,16 +54,17 @@ export const GAP = 6
 /**
  * How loud the voice is at a time, 0 to 1 with the loudest of its sound 1; null when the film has none. `mixed`: as
  * loud as it is set in the film, over 1 where that is more than its own. Otherwise as it was spoken: her mouth goes by that, however softly it is played.
+ * One that is silent all along beside music is there for her mouth alone, and is heard in that: the finished song.
  */
 export function voiceOver(film: Film, sounds: Sounds, mixed = false): ((time: number) => number) | null {
   const voices = film.segments.flatMap(segment => {
     const sound = segment.row === 'sound' && segment.kind === 'voice' && sounds.get(segment.media!)
-    return sound ? [{ segment, loud: loudness(sound) }] : []
+    return sound ? [{ segment, loud: loudness(sound), silent: segment.gain === 0 && !segment.keys?.gain && film.segments.some(({ kind }) => kind === 'backing') }] : []
   })
   if (voices.length === 0) return null
-  return time => Math.max(0, ...voices.filter(({ segment }) => time >= segment.start && time < endOf(segment)).map(({ segment, loud }) => {
+  return time => Math.max(0, ...voices.filter(({ segment }) => time >= segment.start && time < endOf(segment)).map(({ segment, loud, silent }) => {
     const at = (segment.into ?? 0) + time - segment.start
-    const gain = gainAt(segment, time)
+    const gain = silent ? 1 : gainAt(segment, time)
     return loud.between(Math.max(0, at - 0.03), at + 0.03) * (mixed ? gain : Math.sign(gain))
   }))
 }

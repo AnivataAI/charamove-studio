@@ -474,7 +474,7 @@ class Scene {
       const many = isColour(value) ? [1, 3, 5].map(at => parseInt(value.slice(at, at + 2), 16) / 255) : typeof value === 'boolean' ? [Number(value)] : typeof value === 'number' ? [value] : Array.from(value).flat()
       const long = { [gl.FLOAT]: 1, [gl.FLOAT_VEC2]: 2, [gl.FLOAT_VEC3]: 3, [gl.FLOAT_VEC4]: 4, [gl.INT]: 1, [gl.INT_VEC2]: 2, [gl.INT_VEC3]: 3, [gl.INT_VEC4]: 4, [gl.BOOL]: 1, [gl.FLOAT_MAT2]: 4, [gl.FLOAT_MAT3]: 9, [gl.FLOAT_MAT4]: 16 }[type]
       if (!long) throw new Error(`the shader’s uniform ${name} is of a kind f.shade does not set: use f.gl`)
-      if (many.length % long !== 0 || many.length > long * size || many.some(each => !Number.isFinite(each))) throw new Error(`the shader’s uniform ${name} takes ${long}${size > 1 ? ` × ${size}` : ''} numbers, and was given ${plainly(value).slice(0, 60)}`)
+      if (many.length % long !== 0 || many.length > long * size || many.some(each => !Number.isFinite(each))) throw new Error(`the shader’s uniform ${name} takes ${long}${size > 1 ? ` × ${size}` : ''} numbers, and was given ${plainly(value).slice(0, 60)}${!Object.hasOwn(uniforms, name) && Object.hasOwn(own, name) ? ': it has that name’s own value (the guide lists them); call yours otherwise' : ''}`)
       if (type === gl.FLOAT_MAT2) gl.uniformMatrix2fv(place, false, many)
       else if (type === gl.FLOAT_MAT3) gl.uniformMatrix3fv(place, false, many)
       else if (type === gl.FLOAT_MAT4) gl.uniformMatrix4fv(place, false, many)

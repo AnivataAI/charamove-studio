@@ -121,8 +121,8 @@ function lay(context: Context, film: Film, segment: Segment, time: number, backd
   const picture = mask === undefined || byFigures || byPart ? null : backdrops?.mask?.(mask) ?? null
   context.globalAlpha = (all ? 1 : shareOf(segment, time)) * opacityAt(segment, time)
   context.globalCompositeOperation = blend ? AS[blend] : 'source-over'
-  // Letters lie over their own edges: seen in part, or blended, they are one.
-  const asOne = segment.kind === 'text' && (context.globalAlpha < 1 || blend !== undefined)
+  // Letters lie over their own edges: seen in part, or blended, they are one. So are two frames of a video that pass over into each other.
+  const asOne = still.crossed || (segment.kind === 'text' && (context.globalAlpha < 1 || blend !== undefined))
   if (!byFigures && !byPart && !picture && !nearer && !onThem && !asOne) {
     fill(context, still, (...at) => still.draw(context, ...at))
   } else {

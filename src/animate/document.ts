@@ -21,7 +21,7 @@ import { wrongRecording } from './recording.ts'
 
 export const FORMAT = 'myriad-animation'
 /** The newest there is. A film is of the first until there is something in it that the first does not know: captions, then shots, then videos, then lines of dialogue, then lettering, then a LivLiv character, then a curve of one's own, then a laugh, then a Catchlight character, then what was recorded of a face, then more than one figure, or when each is seen, then a scene drawn by code, then one that works on the picture, then a shot that leans, is held by hand or has depth, then a scene that is for one figure alone, then what is set of one and changes as it goes on, then captions that keep off faces, then the parts of the figures, then a beam and a mouth of another size, then a shot of one alone, then a picture that lies somewhere or what changes as it goes on, then a wink and moves of one part that go on together, then moves written control by control, then sounds beside the voice and the music, then one brow raised by itself and how a hand waves. */
-export const VERSION = 29
+export const VERSION = 30
 const OLDEST = 1
 const KNOWN_SINCE: Partial<Record<Row, number>> = { caption: 2, camera: 3 }
 /** The version that knows of lines of dialogue. */
@@ -78,6 +78,8 @@ const MOTION_SINCE = 27
 const SOUND_EFFECT_SINCE = 28
 /** And that of one brow raised by itself, and of how fast and how far a hand waves. */
 const WAVE_SINCE = 29
+/** And that of a video that goes slower, faster or not at all, and of one that passes over into its beginning. */
+const PACE_SINCE = 30
 /** And that of a mouth that opens less or more than usual. */
 export const MOUTH_SIZE_SINCE = 23
 /** How much less and how much more it may. */
@@ -88,7 +90,7 @@ export const standSince = ({ x, y, size, angle, flip }: Film['stand']): number =
 /** The version that knows captions to look so. */
 export const captionsSince = (captions: Captions | undefined): number => (!captions ? OLDEST : captions.edgeColour || captions.back || captions.weight !== undefined || captions.spacing !== undefined || !['sans', 'serif'].includes(captions.font) || captions.size > 0.2 ? PLACED_SINCE : captions.aside ? ASIDE_SINCE : OLDEST)
 /** The version that knows what is on `row`. */
-export const versionFor = ({ row, kind, amount, curve, who, stand, enter, leave, layer, opacity, blend, mask, only, values, move, cut, lights, alone, place, keys, look, together, rate, reach, ...more }: { row: Row, rate?: number, reach?: number, together?: boolean, place?: Placed, keys?: Changes, look?: Segment['look'], alone?: boolean, only?: string, values?: SceneValues, cut?: string, lights?: number, move?: Move, roll?: number, turn?: number, depth?: number, hand?: number, beat?: number, kind?: string, amount?: number, curve?: Curve, who?: string, stand?: Film['stand'], enter?: Way, leave?: Way, layer?: number, opacity?: number, blend?: Blend, mask?: string }): number => (rate !== undefined || reach !== undefined || kind === 'brow-left' || kind === 'brow-right' || (kind === 'curves' && ('browLeft' in (values ?? {}) || 'browRight' in (values ?? {}))) ? WAVE_SINCE : kind === 'effect' ? SOUND_EFFECT_SINCE : kind === 'curves' ? MOTION_SINCE : together || (row === 'her' && isWink(kind)) ? TOGETHER_SINCE : place || keys || look || (stand && standSince(stand) > OLDEST) || (row === 'show' && opacity !== undefined) || (row === 'front' && (kind === 'picture' || kind === 'video')) ? PLACED_SINCE : alone ? ALONE_SINCE : row === 'her' && kind === 'beam' ? BEAM_SINCE : isPart(mask) ? PARTS_SINCE : Object.values(values ?? {}).some(value => isPlace(isKeyed(value) ? value[0]?.value : value)) ? PLACES_SINCE : Object.values(values ?? {}).some(isKeyed) ? KEYS_SINCE : only ? ONLY_SINCE : isLens({ move, ...more }) || cut || lights || (row === 'her' && kind === 'open') ? LENS_SINCE : layer !== undefined || opacity !== undefined || blend || mask ? LAID_SINCE : kind === 'code' || row === 'front' ? CODE_SINCE : rises(kind) && amount! > 1 ? RISE_SINCE : enter || leave ? WAYS_SINCE : stand ? VISITS_SINCE : row === 'show' || who !== undefined ? CAST_SINCE : kind === 'recorded' ? RECORDED_SINCE : row === 'her' && kind === 'laugh' ? LAUGH_SINCE : curve ? CURVE_SINCE : kind === 'video' ? 4 : KNOWN_SINCE[row] ?? OLDEST)
+export const versionFor = ({ row, kind, amount, curve, who, stand, enter, leave, layer, opacity, blend, mask, only, values, move, cut, lights, alone, place, keys, look, together, rate, reach, overlap, ...more }: { row: Row, overlap?: number, rate?: number, reach?: number, together?: boolean, place?: Placed, keys?: Changes, look?: Segment['look'], alone?: boolean, only?: string, values?: SceneValues, cut?: string, lights?: number, move?: Move, roll?: number, turn?: number, depth?: number, hand?: number, beat?: number, kind?: string, amount?: number, curve?: Curve, who?: string, stand?: Film['stand'], enter?: Way, leave?: Way, layer?: number, opacity?: number, blend?: Blend, mask?: string }): number => (overlap !== undefined || (kind === 'video' && rate !== undefined) ? PACE_SINCE : rate !== undefined || reach !== undefined || kind === 'brow-left' || kind === 'brow-right' || (kind === 'curves' && ('browLeft' in (values ?? {}) || 'browRight' in (values ?? {}))) ? WAVE_SINCE : kind === 'effect' ? SOUND_EFFECT_SINCE : kind === 'curves' ? MOTION_SINCE : together || (row === 'her' && isWink(kind)) ? TOGETHER_SINCE : place || keys || look || (stand && standSince(stand) > OLDEST) || (row === 'show' && opacity !== undefined) || (row === 'front' && (kind === 'picture' || kind === 'video')) ? PLACED_SINCE : alone ? ALONE_SINCE : row === 'her' && kind === 'beam' ? BEAM_SINCE : isPart(mask) ? PARTS_SINCE : Object.values(values ?? {}).some(value => isPlace(isKeyed(value) ? value[0]?.value : value)) ? PLACES_SINCE : Object.values(values ?? {}).some(isKeyed) ? KEYS_SINCE : only ? ONLY_SINCE : isLens({ move, ...more }) || cut || lights || (row === 'her' && kind === 'open') ? LENS_SINCE : layer !== undefined || opacity !== undefined || blend || mask ? LAID_SINCE : kind === 'code' || row === 'front' ? CODE_SINCE : rises(kind) && amount! > 1 ? RISE_SINCE : enter || leave ? WAYS_SINCE : stand ? VISITS_SINCE : row === 'show' || who !== undefined ? CAST_SINCE : kind === 'recorded' ? RECORDED_SINCE : row === 'her' && kind === 'laugh' ? LAUGH_SINCE : curve ? CURVE_SINCE : kind === 'video' ? 4 : KNOWN_SINCE[row] ?? OLDEST)
 
 /** The rows of the timeline, top to bottom; `show` is when a figure is seen, `front` what is before them all, under the words. */
 export const ROWS = ['camera', 'show', 'her', 'mouth', 'caption', 'front', 'backdrop', 'sound'] as const
@@ -177,9 +179,11 @@ export interface Segment {
   curve?: Curve
   /** How often, for what goes to and fro. */
   repeat?: number
-  /** Of a hand that waves: how fast and how far, 1 as it does by itself. */
+  /** Of a hand that waves: how fast and how far, 1 as it does by itself. `rate` also of a video: 0 stands still. */
   rate?: number
   reach?: number
+  /** Of a video that begins again: over how many seconds its end passes into its beginning. */
+  overlap?: number
   /** After its end: back to rest, or held until the next of its part. */
   then?: 'back' | 'hold'
   /** Of a move of head, body, face or gaze: it is added to what else her part does then, and does not take its place. */
@@ -572,6 +576,19 @@ export const endOf = (segment: Segment) => segment.start + segment.duration
 /** What says how long a film is: a voice or music. Others are heard where they are put, as many at once as there are. */
 export const isTune = ({ row, kind }: Pick<Segment, 'row' | 'kind'>) => row === 'sound' && kind !== 'effect'
 
+/** After how long a video of `seconds` that passes over into its beginning is at that; one that stands still never is. */
+export const roundOf = (seconds: number, { overlap = 0, rate }: Pick<Segment, 'overlap' | 'rate'>): number => seconds - (rate === 0 ? 0 : Math.min(overlap, seconds / 2))
+/** How far into its video `segment` is at `time`: past the video's length from its second time round on. */
+export const gone = ({ start, into = 0, rate = 1 }: Pick<Segment, 'start' | 'into' | 'rate'>, time: number): number => into + (time - start) * rate
+/** What is seen of a video of `seconds` that has gone on for `at`: how far in, and what goes out over it: how far in that is, and how much there still is of it. */
+export function seenIn(segment: Pick<Segment, 'overlap' | 'rate'>, at: number, seconds: number): { at: number, out?: { at: number, share: number } } {
+  const round = roundOf(seconds, segment)
+  const turn = Math.floor(at / round)
+  // Times that are added up may be a hair before what they come to.
+  const [since, pass] = [Math.max(0, at - turn * round), seconds - round]
+  return { at: since, ...(turn > 0 && since < pass ? { out: { at: round + since, share: 1 - since / pass } } : {}) }
+}
+
 /** How far into its sound, video or recording `segment` is `by` seconds after its start; a video begins again when it is over. */
 export function intoAfter(segment: Segment, by: number, film: Pick<Film, 'media'>): Pick<Segment, 'into' | 'values' | 'keys'> {
   // What changes of it stays where it is in the film.
@@ -581,7 +598,7 @@ export function intoAfter(segment: Segment, by: number, film: Pick<Film, 'media'
 export function madeLonger(was: Segment, now: Segment): Partial<Segment> {
   return Object.fromEntries((['start', 'duration', 'into', 'peak', 'values', 'keys'] as const).filter(name => now[name] !== undefined && now[name] !== was[name]).map(name => [name, now[name]]))
 }
-function begunAfter({ row, kind, into = 0, media, values }: Segment, by: number, film: Pick<Film, 'media'>): Pick<Segment, 'into' | 'values'> {
+function begunAfter({ row, kind, into = 0, media, values, rate, overlap }: Segment, by: number, film: Pick<Film, 'media'>): Pick<Segment, 'into' | 'values'> {
   // A scene begins anew where there was nothing of it before: what is set of it stays where it is in the film.
   if ((kind === 'code' || kind === 'curves') && into + by < 0 && values && Object.values(values).some(isKeyed)) {
     const later = -(into + by)
@@ -590,8 +607,11 @@ function begunAfter({ row, kind, into = 0, media, values }: Segment, by: number,
   if (row === 'sound' || kind === 'recorded' || kind === 'code' || kind === 'curves') return { into: Math.max(0, into + by) }
   const long = kind === 'video' ? film.media[media!]?.seconds : undefined
   if (!long) return {}
-  const at = Math.round((((into + by) % long) + long) % long * 1000) / 1000
-  return { into: at < long ? at : 0 }
+  const [round, at] = [roundOf(long, { overlap, rate }), Math.round((into + by * (rate ?? 1)) * 1000) / 1000]
+  const now = Math.round(((at % round) + round) % round * 1000) / 1000
+  const since = now < round ? now : 0
+  // Where it passes over into its beginning it is at its end, too; the first time it only begins.
+  return { into: since < long - round && !(at >= 0 && at < round - 0.0005) ? Math.round((round + since) * 1000) / 1000 : since }
 }
 
 /** What goes on past 1, as far as the figure's body gives (risesOf in ../looking.ts). */
@@ -603,6 +623,10 @@ export const mostOf = (kind: string | undefined): number => (kind === 'recorded'
 
 /** How fast a hand may wave, and how far, as shares of how it does by itself: as her player takes them. */
 export const WAVES = { rate: [0.25, 3], reach: [0, 2] } as const
+/** How fast a video may go: 0 stands still. */
+export const PACES = [0, 4] as const
+/** Over so many seconds at most a video passes into its beginning. */
+export const MOST_OVERLAP = 5
 export const waves = ({ part, kind }: Pick<Segment, 'part' | 'kind'>): boolean => part === 'gesture' && kind === 'wave'
 
 /** One eye shut: it goes over whatever face there is, as a blink does. */
@@ -697,9 +721,12 @@ export function wrongWith(segment: Segment, film: Pick<Film, 'media' | 'recordin
   for (const name of ['fadeIn', 'fadeOut'] as const) if (segment[name] !== undefined && !within(segment[name], 0, 10)) return `${name} must be 0 to 10 seconds`
   if (segment.peak !== undefined && !within(segment.peak, 0, segment.duration)) return 'peak must be within the segment'
   if (segment.repeat !== undefined && !(Number.isInteger(segment.repeat) && within(segment.repeat, 1, 500))) return 'repeat must be a whole number, 1 to 500'
+  if (segment.overlap !== undefined && segment.kind !== 'video') return 'overlap is for a video only'
+  if (segment.overlap !== undefined && !within(segment.overlap, 0, MOST_OVERLAP)) return `overlap must be 0 to ${MOST_OVERLAP} seconds`
+  if (segment.kind === 'video' && segment.rate !== undefined && !within(segment.rate, ...PACES)) return `rate of a video must be ${PACES.join(' to ')}`
   for (const [name, [least, most]] of Object.entries(WAVES) as ['rate' | 'reach', readonly [number, number]][]) {
-    if (segment[name] === undefined) continue
-    if (!waves(segment)) return `${name} is for a hand that waves only`
+    if (segment[name] === undefined || (name === 'rate' && segment.kind === 'video')) continue
+    if (!waves(segment)) return `${name} is for a hand that waves${name === 'rate' ? ', or a video,' : ''} only`
     if (!within(segment[name], least, most)) return `${name} must be ${least} to ${most}`
   }
   if (segment.gain !== undefined && !within(segment.gain, 0, 2)) return 'gain must be 0 to 2'
