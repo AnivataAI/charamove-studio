@@ -74,11 +74,11 @@ Download the installer for your system from the [latest release](https://github.
 | System | Installer | Status |
 | --- | --- | --- |
 | macOS, Apple silicon | `.dmg` | Developed and tested here |
-| Windows | `.exe` or `.msi` | Less tested |
-| Linux | `.AppImage`, `.deb` or `.rpm` | Not tested |
+| Windows (x64) | `.exe` or `.msi` | Less tested |
+| Linux (x64) | `.AppImage`, `.deb` or `.rpm` | Not tested |
 | macOS, Intel | None yet | Not tested |
 
-The installers are not signed by a registered developer, so your system stops the app the first time:
+The installers are not signed by a registered developer, so macOS and Windows block them the first time:
 
 - macOS: try to open it once, then choose **Open Anyway** in System Settings › Privacy & Security.
 - Windows: choose **More info**, then **Run anyway**.
@@ -98,7 +98,7 @@ npm ci
 npm run tauri build
 ```
 
-The app and its installer are written to `src-tauri/target/release/bundle/`. The first build compiles all dependencies, which needs several gigabytes of disk space, and downloads a Japanese dictionary.
+The app and its installer are written to `src-tauri/target/release/bundle/`. The first build compiles all dependencies, which needs several gigabytes of disk space, and downloads a Japanese dictionary. Your own builds are not signed either.
 
 ## Make your first video
 
