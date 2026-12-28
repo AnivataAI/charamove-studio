@@ -210,3 +210,13 @@ test('a hand cut off at the side of her picture is told of; a fingertip, soft ha
   const shoulder = (from: number) => strip(y => (y >= from ? [6, 255] : null))
   assert.deepEqual(told(shoulder(290), shoulder(300)), [])
 })
+
+test('a voice that is silent beside the finished song is there for the mouth, and counts as heard', () => {
+  const sound = { sampleRate: 1000, length: 4000, numberOfChannels: 1, getChannelData: () => new Float32Array(4000).fill(0.8) } as unknown as AudioBuffer
+  const at = (more: Partial<Segment>, song: boolean, mixed = false) => voiceOver({ ...newFilm('f', 'f'), segments: [{ id: 's1', row: 'sound', kind: 'voice', media: 'm', start: 0, duration: 4, ...more } as Segment, ...(song ? [{ id: 's2', row: 'sound', kind: 'backing', media: 'n', start: 0, duration: 4 } as Segment] : [])] }, new Map([['m', sound]]), mixed)!(2)
+  assert.equal(at({ gain: 0 }, true), at({}, true))
+  assert.equal(at({ gain: 0 }, true, true), at({}, true))
+  assert.equal(at({ gain: 0 }, false), 0)
+  // Turned down on its way it is not heard there.
+  assert.equal(at({ gain: 0, keys: { gain: [{ at: 0, value: 1 }, { at: 1, value: 0 }] } }, true), 0)
+})

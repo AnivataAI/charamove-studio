@@ -262,7 +262,7 @@ export function edited(code: string, edits: NonNullable<Writing['edits']>): stri
 }
 
 const KINDS: Record<Trouble['kind'], string> = {
-  wrong: '', slow: 'It did not come to an end and was stopped: a loop without end, or far too much to work out for one picture.',
+  wrong: '', slow: 'It did not come to an end and was stopped: a loop without end, or far too much to work out for one picture. If you find neither, the computer may be busy: send the same once more.',
   held: 'It was being drawn when the studio’s window broke down, and is not begun again by itself. Write it otherwise: less memory, smaller canvases, less in a shader.', room: 'The place scenes run in could not be opened. Try once more, then tell the user.',
 }
 /** What went wrong, with the lines of the scene around it. */

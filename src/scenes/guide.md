@@ -59,7 +59,7 @@ export function draw(f) {
   for (const letter of set.letters) f.write(letter, { alpha: Math.max(0, letter.since * 3), y: Math.max(0, 1 - letter.since * 3) * -40 })
 }
 ```
-Strokes under all letters: write all with fill null and stroke first, then all with fill. Words behind her: uses behind and people. The user picks these like any other scene.
+Strokes under all letters: write all with fill null and stroke first, then all with fill. Words behind her: `export const uses = ['picture', 'people']`: draw picture, the words, then people over them. It goes with a scene under it that uses `behind`. The user picks these like any other scene.
 One style for all of the film reads best, the words still where the picture moves and the picture still where the words do; make much of one word in a verse, not of each. A line may be read for half a second after its last letter came.
 Another style for some lines: end the one scene where the other begins, both by `segment`, so that no two show the same line. `f.lines` has all lines of the film: skip those whose `start` is past `f.duration`.
 
@@ -121,7 +121,7 @@ export function light({ params, beat, bars, lines }) {
 }
 ```
 All but `from` and the colours go from 0 to 1, and more counts as 1. What you leave out is as written here (`from` 90, `colour` white, `rim` .5); give nothing back and there is no light.
-Soft: strength and shade .3. To see which side a lamp is on: strength .7, shade .6, a dark `dark`; over .8 the edges between locks of hair and sleeves show. From behind: `from: 90`, strength .2, shade .6 with a dark `dark`, rim 1, around 1. It is laid over their own colours, and one opposite to them (cyan on pink hair) goes toward grey: take it deeper than the lamp in the picture.
+Soft: strength and shade .3. To see which side a lamp is on: strength .7, shade .6, a dark `dark`; over .8 the edges between locks of hair and sleeves show. From behind: `from: 90`, strength .2, shade .6 with a dark `dark`, rim 1, around 1. It is laid over their own colours, and one opposite to them (cyan on pink hair) goes toward grey: take it deeper than the lamp in the picture. A light darkens her far side only. For all of her to be as dark as the night she stands in: a scene on `front` that is one colour (#6070a8 or so), its segment with `blend: multiply` and `mask: figures`.
 It is told beforehand as `camera` is: by `time`, `beat`, `bars`, `lines`, `music`, `params`, `random`, `noise`. There is one light at a time. To go from one lamp to another, let `from` pass over 90 in some tenths of a second and mix the colour meanwhile, by the same numbers as the picture.
 Give a backdrop the light that fits what it shows: from where its brightest part is, in that colour, with a slider for how much. Of backdrops that lie over each other the topmost with a light counts, by its opacity; one without `light`, or whose light is 0 all along, leaves that of the one under it (a picture or a video hides it, unless blended or masked; its own, by where it is bright, is on them where its segment has `lights`). The light of a `front` scene goes over the backdrop's: all in its place from .5 in any of strength, shade, rim and tint, and with less the backdrop's is seen through it. A light the user put on a figure (part `light` in the timeline) is seen in place of all of them while it is on. Characters of other makers' formats are not lit.
 

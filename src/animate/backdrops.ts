@@ -4,7 +4,7 @@
 
 import type { Film, Segment } from './document.ts'
 import type { Around, Scenes } from '../scenes/scenes.ts'
-import { endOf } from './document.ts'
+import { endOf, roundOf } from './document.ts'
 import { alsoAt, seenAt, type Of } from './sides.ts'
 
 /** What is drawn into (a canvas's 2D context). */
@@ -203,6 +203,8 @@ export type Videos = ReadonlyMap<string, Moving>
 
 export class Backdrops {
   private readonly reels = new Map<string, { moving: Moving, reel: Reel }>()
+  /** Of those that pass over into their beginning: which is seen by their ids, and which goes out over it, how much of it there still is. */
+  private readonly passing = new Map<string, { seen: string, out: string, share: number }>()
 
   /** `onLost` is told of a video that can be read no more. */
   constructor(private readonly pictures: Pictures, private readonly videos: Videos, private readonly onLost: (media: string, moving: Moving) => void, /** Those drawn by code, behind her and before her. */ readonly scenes: Pick<Scenes, 'ask' | 'any' | 'ready' | 'says' | 'steered' | 'still' | 'work' | 'dispose'> | null = null) {}
@@ -212,7 +214,20 @@ export class Backdrops {
     if (segment.kind === 'code') return this.scenes?.still(segment, of) ?? null
     const picture = this.pictures.get(segment.media!)
     if (picture) return { width: picture.width, height: picture.height, draw: (context, x, y, width, height) => context.drawImage(picture, x, y, width, height) }
-    return this.reels.get(segment.id)?.reel.shown ?? null
+    const passing = this.passing.get(segment.id)
+    const [seen, out] = [this.reels.get(passing?.seen ?? segment.id)?.reel.shown, passing && passing.share > 0 ? this.reels.get(passing.out)?.reel.shown : null]
+    if (!seen || !out) return seen ?? out ?? null
+    return {
+      width: seen.width,
+      height: seen.height,
+      draw: (context, ...to) => {
+        seen.draw(context, ...to)
+        const { globalAlpha } = context
+        context.globalAlpha = globalAlpha * passing!.share
+        out.draw(context, ...to)
+        context.globalAlpha = globalAlpha
+      },
+    }
   }
 
   /** The film's picture `media` as a mask, once it is there. */
@@ -271,14 +286,19 @@ export class Backdrops {
 
   /** Settles once the videos seen at `time` are there. */
   private async moved(film: Film, time: number): Promise<void> {
-    for (const { segment, moving, reel, at } of this.reach(film, time, 0)) {
+    for (const { id, segment, moving, reel, at, now } of this.reach(film, time, 0)) {
+      // Made ready, not seen yet.
+      if (!now && id !== segment.id) {
+        try { reel.at(at) } catch { /* It is told of when it is seen. */ }
+        continue
+      }
       try {
         while (!reel.at(at)) await soon(reel.more())
       } catch (error) {
         // Slow is not lost.
         if (error instanceof Error && error.message === 'stuck') throw error
         // Nor is one that was let go meanwhile.
-        if (this.reels.get(segment.id)?.reel === reel) this.onLost(segment.media!, moving)
+        if (this.reels.get(id)?.reel === reel) this.onLost(segment.media!, moving)
         throw new Error('media-lost')
       }
     }
@@ -293,19 +313,45 @@ export class Backdrops {
       if (seen === null && (segment.start > time + soon || time >= endOf(segment))) return []
       const moving = this.videos.get(segment.media!)
       if (!moving) return []
-      let had = this.reels.get(segment.id)
-      if (had?.moving !== moving) {
-        had?.reel.dispose()
-        this.reels.set(segment.id, had = { moving, reel: new Reel(moving) })
-      }
-      return [{ segment, moving, reel: had.reel, at: (segment.into ?? 0) + (seen ?? segment.start) - segment.start, now: seen !== null }]
+      const at = (segment.into ?? 0) + ((seen ?? segment.start) - segment.start) * (segment.rate ?? 1)
+      return this.takes(segment, moving, at).map(({ id, at, now }) => {
+        let had = this.reels.get(id)
+        if (had?.moving !== moving) {
+          had?.reel.dispose()
+          this.reels.set(id, had = { moving, reel: new Reel(moving) })
+        }
+        return { id, segment, moving, reel: had.reel, at, now: now && seen !== null }
+      })
     })
     for (const [id, { reel }] of this.reels) {
-      if (reached.some(({ segment }) => segment.id === id)) continue
+      if (reached.some(({ id: other }) => other === id)) continue
       reel.dispose()
       this.reels.delete(id)
     }
+    for (const id of this.passing.keys()) if (!reached.some(({ segment }) => segment.id === id)) this.passing.delete(id)
     return reached
+  }
+
+  /** What is played of a video for what it is at `at` seconds: itself; or, where it passes over into its beginning, two by turns, each from its beginning to its end while the other goes out. */
+  private takes({ id, overlap = 0 }: Segment, { seconds }: Moving, at: number): { id: string, at: number, now: boolean }[] {
+    const round = roundOf(seconds, overlap)
+    const pass = seconds - round
+    if (!(pass > 0)) {
+      this.passing.delete(id)
+      return [{ id, at, now: true }]
+    }
+    const turn = Math.floor(at / round)
+    const into = at - turn * round
+    const share = turn > 0 && into < pass ? 1 - into / pass : 0
+    const names = [`${id}/0`, `${id}/1`]
+    const seen = ((turn % 2) + 2) % 2
+    this.passing.set(id, { seen: names[seen], out: names[1 - seen], share })
+    return names.map((name, side) => {
+      // Its own rounds are every other one; done with one it waits at the beginning of its next.
+      const own = Math.floor((at / round - side) / 2)
+      const since = at - (own * 2 + side) * round
+      return { id: name, at: since <= seconds ? own * seconds + since : (own + 1) * seconds, now: side === seen || share > 0 }
+    })
   }
 
   dispose(): void {
