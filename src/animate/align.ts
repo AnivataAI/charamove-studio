@@ -125,7 +125,7 @@ function told({ loud, shapes }: Heard): Record<Sound, (t: number) => number> {
 }
 
 /** Between which frames a unit is looked for, and where the line it is of begins and ends as far as is known. */
-export interface Within { from: number, to: number, begins: number, ends: number }
+export interface Within { line: number, from: number, to: number, begins: number, ends: number }
 
 /** Where each unit begins, seconds, and one more: where the last ends. One left out begins where the next does. `within`: of each, where it can be. */
 export function align(heard: Heard, asked: readonly Unit[], rounds = 12, within?: readonly Within[]): number[] {
@@ -136,7 +136,7 @@ export function align(heard: Heard, asked: readonly Unit[], rounds = 12, within?
   // Those of one line go together; without lines all do.
   for (let first = 0, past = 0; first < asked.length; first = past) {
     const line = within?.[first]
-    while (past < asked.length && within?.[past].begins === line?.begins) past += 1
+    while (past < asked.length && within?.[past].line === line?.line) past += 1
     const own = asked.slice(first, past)
     const [begins, ends] = line ? [line.begins, line.ends] : [0, total]
     // How long a vowel is here: what sounds, less the rest, shared among them.
@@ -187,7 +187,8 @@ export function align(heard: Heard, asked: readonly Unit[], rounds = 12, within?
       }
       costs.set(kind, sums)
     }
-    const next = through(units, costs, at, total, REACHES[round + 1] ?? LAST_REACH, within)
+    // At first any place in its line will do: where much is heard after its words, they were spread far too wide.
+    const next = through(units, costs, at, total, within && round < 0 ? total : REACHES[round + 1] ?? LAST_REACH, within)
     if (!next) break
     const same = round >= 0 && next.every((t, index) => t === at[index])
     at = next

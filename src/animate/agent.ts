@@ -686,7 +686,8 @@ export class Agent {
     const framed = remark && boxIn(remark.area, film.frame)
     const { image, moments, stopped } = await this.looker.look(this.bench, { times, view, who, size, ...(plan ? { instead: film } : {}), ...(framed ? { framed } : {}) })
     // Where a picture or a video cannot be read there is only the ground: that is not how the film looks.
-    const unread = film.segments.filter(({ row, media, mask, values, start, duration }) => row !== 'sound' && [...mediaOf({ media, mask }), ...Object.values(values ?? {})].some(id => typeof id === 'string' && film.media[id] !== undefined && this.bench.state.missing.includes(id)) && times.some(time => time >= start && time < start + duration)).map(({ id }) => id)
+    const drawnWith = ({ id, scene, values = {} }: Segment) => (scene ? [...Object.values(values), ...(this.bench.scenes.known(id)?.params ?? []).map(param => values[param.key] ?? param.value)] : [])
+    const unread = film.segments.filter(segment => { const { row, media, mask, start, duration } = segment; return row !== 'sound' && [...mediaOf({ media, mask }), ...drawnWith(segment)].some(id => typeof id === 'string' && film.media[id] !== undefined && this.bench.state.missing.includes(id)) && times.some(time => time >= start && time < start + duration) }).map(({ id }) => id)
     return { data: { rev, moments, ...(stopped.length > 0 ? { scenes_not_seen: stopped.map(({ segment, at, trouble }) => ({ segment, at: thousandths(at), ...stoppedAs(trouble, codeOn(film, segment)) })) } : {}), ...(unread.length > 0 ? { media_not_seen: unread, media_how: 'Their files cannot be read (get_project: missing): in this picture they are left out. Put them in again with add_media.' } : {}), ...(framed ? { framed, words: remark.words } : {}) }, image }
   }
 

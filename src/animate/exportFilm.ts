@@ -2,7 +2,7 @@
 // is the same whatever the page showed, and written to the file as it comes.
 
 import type { StudioHost } from '../host.ts'
-import type { Film } from './document.ts'
+import { endOf, type Film } from './document.ts'
 import type { Who } from './cast.ts'
 import type { Run } from './figureRun.ts'
 import type { Backdrops } from './backdrops.ts'
@@ -123,7 +123,8 @@ export async function exportSound({ host, film, part, sounds, dir, name, signal,
   onProgress: (share: number) => void
 }): Promise<string> {
   const { from, to } = part ?? { from: 0, to: film.seconds }
-  const heard = await mixed(film, sounds, from, to)
+  const any = film.segments.some(segment => segment.row === 'sound' && segment.start < to && endOf(segment) > from)
+  const heard = any && await mixed(film, sounds, from, to)
   if (!heard) throw new ExportFailed('no-sound')
   const check = () => { if (signal.aborted) throw new ExportFailed('stopped') }
   check()

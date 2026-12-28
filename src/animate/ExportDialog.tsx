@@ -40,7 +40,9 @@ export function ExportDialog({ bench, state, film, act, as, span, onAs, onExport
   const [name, setName] = useState(film.name)
   const [picking, setPicking] = useState(false)
   const { action } = film
-  const [what, setWhat] = useState<What>('film')
+  const [chosen, setWhat] = useState<What>('film')
+  // Its sounds may be taken out while this is open.
+  const what = chosen === 'sound' && !hasSound(film) ? 'film' : chosen
   const [asked, setAsked] = useState<{ from: number, to: number | null, every: number }>({ from: span?.from ?? 0, to: span?.to ?? null, every: 3 })
   // To the end, however long the film gets meanwhile, until it is said otherwise.
   const sheet = { ...asked, to: Math.min(film.seconds, asked.to ?? film.seconds) }

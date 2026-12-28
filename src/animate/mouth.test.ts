@@ -87,6 +87,15 @@ test('lines sung without a pause between them do not take each other’s sounds'
   for (const [index, { start }] of row.entries()) assert.ok(Math.abs(start - 1 - index * 0.3) < 0.06, `${index} ${start}`)
 })
 
+test('much that is heard after a line and is not among the words does not draw them out over it', () => {
+  const heard = singing('あいうあういあう', 1, 0.3, 140)
+  heard.loud.fill(-20, 340)
+  const lines = linesOf('[00:01.00]あいうあ\n[00:02.20]ういあう')
+  const row = mouthByWords(heard, saidIn(lines, 'ja'), lines).mouth
+  const starts = row.map(({ start }) => start)
+  assert.ok(starts.slice(0, 5).every((start, index) => Math.abs(start - 1 - index * 0.3) < 0.06) && starts[6] < 20, starts.join(' '))
+})
+
 test('a line with no time for its sounds leaves the others where they are', () => {
   const heard = singing('あいうあういあう', 1, 0.3, 6)
   const lines = linesOf(`[00:01.00]あいうあ\n[00:02.10]${'かきくけこ'.repeat(12)}\n[00:02.20]ういあう`)

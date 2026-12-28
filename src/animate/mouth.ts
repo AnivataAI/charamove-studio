@@ -165,7 +165,7 @@ export function laidByTimes(heard: Heard, said: readonly Said[], timed: ReturnTy
     const [begins, ends] = [Math.min(total, Math.round(at / HOP)), Math.min(total, Math.round(until / HOP))]
     for (const unit of [pauseOf(first), ...sung]) {
       units.push(hurried ? { ...unit, least: 1 } : unit)
-      within.push({ from, to, begins, ends })
+      within.push({ line: first, from, to, begins, ends })
     }
   }
   if (units.length === 0) return { units, at: [0] }
