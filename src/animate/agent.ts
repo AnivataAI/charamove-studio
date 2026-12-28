@@ -47,7 +47,7 @@ import { askable, isPart } from '../scenes/parts.ts'
 import { SceneStopped } from '../scenes/scenes.ts'
 import type { ReadyScene } from '../scenes/ready.ts'
 import { done, Refused, touchedBetween } from './commands.ts'
-import { endOf, idsOf, isLaid, KINDS, LAID, laneOf, newId, wrongParts, usualCaptions } from './document.ts'
+import { endOf, idsOf, isLaid, KINDS, LAID, laneOf, mediaOf, newId, wrongParts, usualCaptions } from './document.ts'
 import { cutsOf, letteringFor, styleOf } from './lettering.ts'
 import { loops } from './loop.ts'
 import type { BeatFix } from './pulse.ts'
@@ -685,7 +685,7 @@ export class Agent {
     const framed = remark && boxIn(remark.area, film.frame)
     const { image, moments, stopped } = await this.looker.look(this.bench, { times, view, who, size, ...(plan ? { instead: film } : {}), ...(framed ? { framed } : {}) })
     // Where a picture or a video cannot be read there is only the ground: that is not how the film looks.
-    const unread = film.segments.filter(({ row, media, start, duration }) => row !== 'sound' && media !== undefined && this.bench.state.missing.includes(media) && times.some(time => time >= start && time < start + duration)).map(({ id }) => id)
+    const unread = film.segments.filter(({ row, media, mask, start, duration }) => row !== 'sound' && mediaOf({ media, mask }).some(id => this.bench.state.missing.includes(id)) && times.some(time => time >= start && time < start + duration)).map(({ id }) => id)
     return { data: { rev, moments, ...(stopped.length > 0 ? { scenes_not_seen: stopped.map(({ segment, at, trouble }) => ({ segment, at: thousandths(at), ...stoppedAs(trouble, codeOn(film, segment)) })) } : {}), ...(unread.length > 0 ? { media_not_seen: unread, media_how: 'Their files cannot be read (get_project: missing): in this picture they are left out. Put them in again with add_media.' } : {}), ...(framed ? { framed, words: remark.words } : {}) }, image }
   }
 

@@ -139,7 +139,7 @@ export class AgentScenes {
     // It ran just now: one that was stopped before, as may be on a busy computer, is begun again.
     for (const each of store.film.segments) if (each.scene === id && this.bench.scenes.known(each.id)?.trouble) this.bench.scenes.again(each.id, store.film.scenes![id])
     // It is in the film by now: that it could not be kept too is said beside it.
-    const keptAs = keep && now ? await this.bench.keptScenes.keep(store.film, now).then(idOf, error => { console.error(error) }) : undefined
+    const keptAs = keep && (now || unseen) ? await (now ? this.bench.keptScenes.keep(store.film, now) : this.bench.keptScenes.keep(after, segment)).then(idOf, error => { console.error(error) }) : undefined
     return {
       data: {
         rev: `${store.opening}.${store.rev}`, scene: id, segments: store.film.segments.filter(({ scene }) => scene === id).map(({ id, row, start, duration, layer, opacity, blend, mask, only, values }) => ({ id, row, start, duration, ...(layer ? { layer } : {}), ...(opacity === undefined ? {} : { opacity }), ...(blend ? { blend } : {}), ...(mask ? { mask } : {}), ...(only ? { only } : {}), ...(values ? { values } : {}) })),

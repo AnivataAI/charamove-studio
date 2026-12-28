@@ -62,8 +62,9 @@ export interface Kept {
 /** So long (ms) the first picture may take, for which it gets ready; and each after it: while it is looked at, and where each must be there. */
 const FIRST_WITHIN = 10000
 const NEXT_WITHIN = { looked: 3000, needed: 10000 }
-/** Where a film is to be had whole, one that took too long is begun again for so long (ms), so long after it was stopped: the computer may only have been busy. */
-const AGAIN_WITHIN = 15000
+/** Where a film is to be had whole, one that took too long is begun again for so long (ms) since it was first asked for, so long after it was stopped: the computer may only have been busy.
+ * One without end is given up well before the export is held to stand still (exportFilm.ts). */
+const AGAIN_WITHIN = 12000
 const AGAIN_AFTER = 1000
 /** Drawn larger than the film is where a shot is near, up to so much, and up to so many pixels along its longer side. */
 const NEARER = 2
@@ -171,10 +172,10 @@ class Running {
   private going = false
   private gone = false
   private waiting: (() => void)[] = []
-  /** When it first took too long, since when there was no picture of it. */
-  private late: number | null = null
+  /** Since when a picture of it is asked for in vain. */
+  private since: number | null = null
 
-  constructor(private readonly kept: Kept, private readonly within: number, private readonly tell: () => void, private readonly patient = false) {}
+  constructor(private readonly kept: Kept, private readonly within: number, private readonly tell: () => void, /** Where one that took too long is begun again: the codes of those given up for it, which are not. */ private readonly spent?: Set<string>) {}
 
   /** Whether the picture of that moment is there; if not, it is being got, before any other. */
   at(wanted: Wanted): boolean {
@@ -242,16 +243,21 @@ class Running {
         const wanted = this.wanted
         const key = this.keyOf(wanted)
         if (this.stopped(wanted) || this.isShown(wanted)) break
+        const since = this.since ??= performance.now()
         try {
           await this.get(wanted, key)
-          this.late = null
+          this.since = null
         } catch (error) {
           if (this.gone) return
-          if (this.patient && tookLong(error) && performance.now() - (this.late ??= performance.now()) < AGAIN_WITHIN) {
-            this.leave()
-            await new Promise(resolve => { setTimeout(resolve, AGAIN_AFTER) })
-            continue
+          if (this.spent && tookLong(error)) {
+            if (performance.now() - since < AGAIN_WITHIN && !this.spent.has(wanted.scene.code)) {
+              this.leave()
+              await new Promise(resolve => { setTimeout(resolve, AGAIN_AFTER) })
+              continue
+            }
+            this.spent.add(wanted.scene.code)
           }
+          this.since = null
           this.fail(error, wanted, key)
         }
         for (const wake of this.waiting.splice(0)) wake()
@@ -454,6 +460,7 @@ export class Scenes {
   private readonly all = new Map<string, Running>()
   /** Told of what became of a scene. */
   onChange: () => void = () => {}
+  private readonly spent = new Set<string>()
 
   /** `needed`: each picture is waited for longer; `patient`: one that took too long is begun again; `whole`: a film with one that is not to be had is none. */
   constructor(private readonly kept: Kept, private readonly as: { needed?: boolean, patient?: boolean, whole?: boolean } = {}) {}
@@ -528,7 +535,7 @@ export class Scenes {
   private of(segment: Segment, of?: Of): Running {
     const key = keyFor(segment, of)
     let running = this.all.get(key)
-    if (!running) this.all.set(key, running = new Running(this.kept, this.as.needed ? NEXT_WITHIN.needed : NEXT_WITHIN.looked, () => this.onChange(), this.as.patient))
+    if (!running) this.all.set(key, running = new Running(this.kept, this.as.needed ? NEXT_WITHIN.needed : NEXT_WITHIN.looked, () => this.onChange(), this.as.patient ? this.spent : undefined))
     return running
   }
 

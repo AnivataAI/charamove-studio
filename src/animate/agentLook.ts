@@ -337,7 +337,7 @@ export class Looker {
       const moves = [...jumps(film, stood), ...(loud ? stiff(film, from, to, loud) : []), ...mouthAgainst(stood, loud, film.segments), ...cutOff(film, still, cut), ...offBeat(film, from, to)]
       const found = [
         ...moves.filter(({ from, to }) => on.length === 0 || on.some(each => each.start <= to && endOf(each) >= from)),
-        ...(sings ? [] : mouthless(whole, who, voiceOver(film, bench.sounds), from, to)),
+        ...mouthless(whole, who, singer => voiceOver({ ...whole, segments: whole.segments.filter(({ kind, who }) => kind === 'backing' || (kind === 'voice' && who === singer)) }, bench.sounds), from, to),
         ...captionsWrong(film, from, to, segment => laidOn(small, film, segment), time => faceSeen(film, time, run, who)), ...shotsWrong(film, from, to, run, who),
       ]
       if (film.lettering && film.lettering.place !== 'behind') {
