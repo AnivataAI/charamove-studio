@@ -1300,7 +1300,7 @@ export class Bench {
     const had = now.segments.some(segment => segment.row === 'caption' && segment.who === who)
     const makes = heeds && (captions ?? (had || (!now.captions?.out && words !== null)))
     if (makes && !musicOnly) {
-      const free = captionsAmong(captionsOf(words?.lines ?? [], lines, now.seconds), now.segments.filter(segment => segment.row !== 'caption' || segment.who === who || segment.locked || segment.source !== 'auto'), from, to)
+      const free = captionsAmong(captionsOf(words?.lines ?? [], lines, now.seconds), now.segments.filter(segment => segment.row !== 'caption' || segment.who === who || segment.locked || segment.source !== 'auto'), from, to, now)
       if (had || free.length > 0) steps.push({ do: 'redo', rows: ['caption'], segments: free, ...range, all: true })
     }
     const settings = wanted ?? now.draft ?? { lively: 1, take: 0 }

@@ -13,11 +13,9 @@ const [APART, STEP, SMALL] = [0.35, 2, 0.4]
 /** Where nobody is, so much of the frame is left free between the two sides. */
 const BETWEEN = 0.24
 
-const CLOSE = /[\u2E80-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF00-\uFFEF]/
-/** What of `text` is a phrase: a row of its own, or, where words have no spaces between them, what has one. */
+/** What of `text` is a phrase: a row of its own, or, where words have no spaces between them, what has one; a wide space parts any. */
 export function phrasesOf(text: string): string[] {
-  const rows = text.split('\n')
-  return rows.flatMap(row => row.split(CLOSE.test(row) ? /\s+/ : /\u3000+/)).map(phrase => phrase.trim()).filter(phrase => phrase !== '')
+  return text.split(/\n|\u3000+|(?<=[\u2E80-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF])\s+|\s+(?=[\u2E80-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF])/).map(phrase => phrase.trim()).filter(phrase => phrase !== '')
 }
 
 interface Block { letters: Letters[], columns: Box[], width: number, height: number }
@@ -100,14 +98,15 @@ export function layOutArranged(film: Pick<Film, 'frame' | 'words'>, look: Captio
     // Columns are read from the right.
     const [first, second] = vertical && zones[0].h === zones[1].h && zones[0].y === zones[1].y ? [zones[1], zones[0]] : zones
     const halves = [{ said: phrases.slice(0, half), zone: first }, { said: phrases.slice(half), zone: second }]
-    const inside = ({ x, y, w, h }: Zone) => ({ x: x + margin, y: y + margin, w: Math.max(1, w - 2 * margin), h: Math.max(1, h - 2 * margin - (y + h >= height ? below.height : 0)) })
+    const inside = ({ x, y, w, h }: Zone) => ({ x: x + margin, y: y + margin, w: Math.max(1, w - 2 * margin), h: Math.max(1, h - 2 * margin - (y + h >= height - 1 ? below.height : 0)) })
     const make = (said: readonly string[]) => (size: number) => after(said.map(phrase => block(phrase, size)), size)
     const size = Math.min(...halves.map(({ said, zone }) => { const { w, h } = inside(zone); return fitted(make(said), w, h) }))
     const both = together(halves.map(({ said, zone }) => {
       const [block, { x, y, w, h }] = [make(said)(size), inside(zone)]
       return { block, x: x + (w - block.width) / 2, y: y + (h - block.height) * (zone.h === height ? look.y : 0.5) }
     }))
-    const all = below.height === 0 ? both : together([{ block: both, x: both.left, y: both.top }, { block: below, x: (width - below.width) / 2, y: Math.min(both.top + both.height, height - margin - below.height) }])
+    // At the bottom, where faces are the least.
+    const all = below.height === 0 ? both : together([{ block: both, x: both.left, y: both.top }, { block: below, x: (width - below.width) / 2, y: height - margin - below.height }])
     ;[made, x, y] = [all, all.left, all.top]
   } else {
     made = whole(fitted(whole, room.width, room.height))

@@ -142,7 +142,7 @@ export function layOut(film: Pick<Film, 'frame' | 'words'>, look: Captions, { te
     const wide = (text: string) => wideOf(text, font, spacing, measure)
     for (const line of said.split('\n')) {
       for (const row of line.trim() === '' ? [] : wrapped(line.trim(), width - 2 * margin, language, wide)) {
-        rows.push({ text: row, font, size, spacing, x: 0, y: high + size * LEADING / 2, width: wide(row) })
+        rows.push({ text: row, font, size, spacing, x: 0, y: high + size * LEADING / 2, width: wide(row), ...(share === 1 ? {} : { under: true }) })
         high += size * LEADING
       }
     }
@@ -209,10 +209,13 @@ export function laidOn(context: Context, film: Film, segment: Segment): Laid | n
   const look = lookOf(film, segment)
   const own = laidAt(context, film, look, segment, look.y)
   // One that is empty, as while it is written, covers nothing.
-  if (!look.aside || own.height === 0 || look.arrange === 'sides') return own
+  if (own.height === 0 || !keepsOff(look)) return own
   const y = placeIn(film, segment, (one, y) => laidAt(context, film, lookOf(film, one), one, y))
   return y === look.y ? own : laidAt(context, film, look, segment, y)
 }
+
+/** One behind whoever is there covers no face, and one on either side goes by them itself. */
+const keepsOff = ({ aside, behind, arrange }: Captions) => aside === true && !behind && arrange !== 'sides'
 
 const places = new WeakMap<Film, { known: string, by: Map<string, number> }>()
 /**
@@ -232,7 +235,8 @@ function placeIn(film: Film, segment: Segment, laid: (segment: Segment, y: numbe
   const by = alone ? `own ${segment.id}` : shot?.id ?? (one ? '' : segment.id)
   let place = kept.by.get(by)
   if (place !== undefined) return place
-  const said = alone ? [segment] : one ? film.segments.filter(each => each.row === 'caption' && !isPlaced(each)) : shot ? film.segments.filter(each => each.row === 'caption' && !isPlaced(each) && seenWith(each, shot) > 0 && homeOf(film, each) === shot) : [segment]
+  const goes = (each: Segment) => each.row === 'caption' && !isPlaced(each) && keepsOff(lookOf(film, each))
+  const said = alone ? [segment] : one ? film.segments.filter(goes) : shot ? film.segments.filter(each => goes(each) && seenWith(each, shot) > 0 && homeOf(film, each) === shot) : [segment]
   const faces = said.map(each => [each, facesIn(film, ...(one ? [0, film.seconds] as [number, number] : spanOf(film, each, shot)))] as const)
   const over = (y: number) => Math.max(0, ...faces.map(([each, faces]) => { const one = laid(each, y); return Math.max(0, ...faces.map(face => overOf(one, face, film.frame))) }))
   place = look.y
@@ -387,10 +391,10 @@ export function drawCaptions(context: Context, film: Film, time: number, behind 
   if (below) drawSeen(context, film, shareOf(below.segment, time), context => drawLetters(context, below.look, below.laid.rows))
 }
 
-/** Whether `at` is on a caption `laid` so: near letters of it, which may lie far apart. */
-export function liesAt({ x, y, width, height, rows }: Laid, at: { x: number, y: number }): boolean {
+/** Whether `at` is on a caption `laid` so; where its phrases may lie far `apart`, near letters of it. */
+export function liesAt({ x, y, width, height, rows }: Laid, at: { x: number, y: number }, apart: boolean): boolean {
   if (!(at.x > x - 8 && at.x < x + width + 8 && at.y > y && at.y < y + height)) return false
-  return rows.some(({ size, turned, ...row }) => { const [wide, high] = turned ? [size, row.width] : [row.width, size]; return Math.abs(at.x - row.x - row.width / 2) < wide / 2 + size && Math.abs(at.y - row.y) < high / 2 + size })
+  return !apart || rows.some(({ size, turned, ...row }) => { const [wide, high] = turned ? [size, row.width] : [row.width, size]; return Math.abs(at.x - row.x - row.width / 2) < wide / 2 + size && Math.abs(at.y - row.y) < high / 2 + size })
 }
 
 /** How far what is laid under letters goes past them at their sides, by their size. */
@@ -555,9 +559,9 @@ function linesAgain(fresh: readonly Asked[], captions: readonly Segment[]): Map<
 /**
  * Those of `fresh` that go in where the captions of `there` that were made by themselves, and begin from `from` to
  * `to`, are taken out: not one whose line is there still, however it was changed; and one that another reaches into
- * gives way, but is not lost for it.
+ * gives way, but is not lost for it. Where `film` has either seen beside others, none gives way.
  */
-export function captionsAmong(fresh: readonly Asked[], there: readonly Segment[], from = 0, to = Infinity): Asked[] {
+export function captionsAmong(fresh: readonly Asked[], there: readonly Segment[], from = 0, to = Infinity, film: Pick<Film, 'captions'> = {}): Asked[] {
   const captions = there.filter(({ row }) => row === 'caption').sort((a, b) => a.start - b.start)
   const goes = (segment: Segment) => !segment.locked && segment.source === 'auto' && segment.start >= from && segment.start < to
   const lines = linesAgain(fresh, captions)
@@ -576,7 +580,8 @@ export function captionsAmong(fresh: readonly Asked[], there: readonly Segment[]
     const past = each.start + each.duration
     if (!(each.start >= from && each.start < to) && !again.has(index)) return []
     let [start, end] = [each.start, past]
-    for (const other of kept) {
+    for (const other of isArranged(film, {}) ? [] : kept) {
+      if (isArranged(film, other)) continue
       if (endOf(other) <= start || other.start >= end) continue
       if (other.start <= start + 0.1) start = endOf(other)
       else if (endOf(other) >= end - 0.1) end = other.start

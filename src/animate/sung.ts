@@ -25,15 +25,16 @@ export function weightsOf(text: string, readings: Readonly<Record<string, string
 }
 
 /** The letters of a line, each with when it is said: by how the mouth goes meanwhile, one after another, or where it does not, evenly. `until`: what is said from then on is of the next line; `weights`: how long each takes by the others, where they are not alike. */
-export function letterTimes(line: Segment, mouth: readonly Segment[], until = endOf(line), weights?: readonly number[]): { letters: Letter[], timed: boolean } {
+export function letterTimes(line: Segment, mouth: readonly Segment[], until?: number, weights?: readonly number[]): { letters: Letter[], timed: boolean } {
+  const ends = until ?? endOf(line)
   const letters = lettersIn(line.text!).filter(letter => letter.trim() !== '')
-  const said = mouth.filter(({ start, who }) => who === line.who && start >= line.start - SOONER && start < until)
+  const said = mouth.filter(({ start, who }) => who === line.who && start >= line.start - SOONER && start < ends)
     .flatMap(({ text, start, duration }) => [...text!].map((_, index, all) => [start + duration * index / all.length, start + duration * (index + 1) / all.length]))
   const at = (share: number) => {
-    if (said.length === 0) return line.start + (until - line.start) * share
+    if (said.length === 0) return line.start + (until === undefined ? line.duration : until - line.start) * share
     const place = Math.min(said.length - 1e-9, share * said.length)
     const [from, to] = said[Math.floor(place)]
-    return Math.min(until, Math.max(line.start, from + (to - from) * (place % 1)))
+    return Math.min(ends, Math.max(line.start, from + (to - from) * (place % 1)))
   }
   const all = weights?.reduce((sum, each) => sum + each, 0) || 0
   let gone = 0

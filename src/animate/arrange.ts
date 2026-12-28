@@ -35,7 +35,7 @@ export function copied(film: Film, segments: readonly Segment[], at: number, to?
   let now = done(whole, steps, 'hand')
   const own = new Set(ids)
   for (const id of ids) {
-    const others = { media: now.media, segments: now.segments.filter(segment => !own.has(segment.id)) }
+    const others = { media: now.media, captions: now.captions, segments: now.segments.filter(segment => !own.has(segment.id)) }
     const segment = now.segments.find(segment => segment.id === id)!
     const more = roomFor(others, segment, used, false, true).map((step): Step => (segment.row === 'camera' && step.do === 'change' ? { ...step, beside: true } : step))
     if (more.length === 0) continue

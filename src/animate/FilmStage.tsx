@@ -16,7 +16,7 @@ import { turnedBack } from './turned'
 import { aimedAt, aimedBy, aimOf, highAt, nearestFor, placeOf, pullOf, shotAt, shotViewAt, viewAt, zoomedOn } from './camera'
 import { around, onPicture, turned } from './lens'
 import { filmOf, plainOf, visitBy } from './cast'
-import { endOf } from './document'
+import { endOf, isArranged } from './document'
 import { castFor, compose, onStage } from './compose'
 import { words } from './copy'
 import { letteringFor, spansAt } from './lettering'
@@ -192,7 +192,7 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
     const rect = element.getBoundingClientRect()
     const at = { x: (event.clientX - rect.left) / rect.width * film.frame.width, y: (event.clientY - rect.top) / rect.height * film.frame.height }
     const pen = element.getContext('2d')!
-    const said = film.lettering ? [] : captionsAt(film, bench.time).reverse().flatMap((caption) => { const laid = laidOn(pen, film, caption); return laid && liesAt(laid, at) ? [{ caption, laid, look: lookOf(film, caption) }] : [] })
+    const said = film.lettering ? [] : captionsAt(film, bench.time).reverse().flatMap((caption) => { const laid = laidOn(pen, film, caption); return laid && liesAt(laid, at, isArranged(film, caption)) ? [{ caption, laid, look: lookOf(film, caption) }] : [] })
     const meant = film.lettering ? null : laidBelow(pen, film, bench.time)
     const run = state.her?.run
     const view = viewAt(film, bench.time, run ?? null)
@@ -209,7 +209,7 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
     }).filter(({ place, on }) => on.x >= place.x && on.x <= place.x + place.width && on.y >= place.y) : []
     const touched = those.find(({ run, place, on }) => touches(run, place, on))
     // What it means in its own place, one before whoever is there, or one behind where nobody is.
-    const below = meant && liesAt(meant.laid, at) ? meant : null
+    const below = meant && liesAt(meant.laid, at, false) ? meant : null
     const read = below ? undefined : said.find(({ look }) => !look.behind) ?? (touched ? undefined : said[0])
     const words = below ?? read
     // A picture that lies there: before them, or behind where none of them is; the one chosen before the others.

@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { know } from './aside.ts'
-import { captionsAt, captionsOf, drawCaptions, laidOn, layOut, lookOf, movedTo, parted } from './captions.ts'
+import { captionsAmong, captionsAt, captionsOf, drawCaptions, laidOn, layOut, lookOf, movedTo, parted } from './captions.ts'
 import { captionsWrong } from './checking.ts'
 import { done, Refused, type Step } from './commands.ts'
 import { type Film, newFilm, readFilm, usualCaptions } from './document.ts'
 import { barred, roomFor } from './room.ts'
 import { linesOf } from './speech.ts'
 import { weightsOf } from './sung.ts'
+import { phrasesOf } from './arranged.ts'
+import { copied } from './arrange.ts'
 
 /** As wide as its letters: a kanji as its size, a Latin letter half of it. */
 const measure = (text: string, font: string) => [...text].reduce((sum, letter) => sum + (letter > '\u2E80' ? 1 : 0.5), 0) * Number(/([\d.]+)px/.exec(font)![1])
@@ -245,4 +247,35 @@ test('letters come as they are sung, those of a page each with their own line; a
 test('a letter takes as long as it is read', () => {
   assert.deepEqual(weightsOf('きゃっ　空！'), [1, 0, 1, 1.7, 0])
   assert.deepEqual(weightsOf('図書館の空', { 図書館: 'としょかん', 空: 'そら', 館: 'やかた' }).map(each => Math.round(each * 100) / 100), [1.33, 1.33, 1.33, 1, 2])
+})
+
+test('what phrases with places of their own do to what is beside them', () => {
+  const base = newFilm('f', '')
+  const sung = (start: number, text: string) => ({ do: 'add', segment: { row: 'mouth', kind: 'a', start, duration: 0.5, text } }) as Step
+  // What a line means is there from its first letter on.
+  const one = done({ ...base, seconds: 12 }, [line(1, 6, 'あい', { under: 'abc', look: { comes: 'sung' } }), sung(1.5, 'あ'), sung(4.5, 'い')], 'hand')
+  const page = paper()
+  drawCaptions(page as never, one, 1.9)
+  assert.deepEqual(page.written.map(({ text }) => text), ['あ', 'abc'])
+  // Made again, lines go beside one that was made longer; and one copied over another leaves it whole.
+  const rows = done({ ...base, seconds: 20 }, [{ do: 'film', set: { captions: { arrange: 'rows' } } }, line(1, 2, 'あ'), line(8, 6, 'い')], 'hand')
+  const fresh = [1, 3, 5].map(start => ({ row: 'caption', kind: 'line', start, duration: 2, text: `${start}` })) as never
+  assert.equal(captionsAmong(fresh, [{ ...rows.segments[0], duration: 6, locked: true }], 0, Infinity, rows).length, 3)
+  const { steps } = copied(rows, [rows.segments[0]], 9)
+  assert.deepEqual(done(rows, steps, 'hand').segments.map(({ start, duration }) => [start, duration]), [[1, 2], [8, 6], [9, 2]])
+  // Spaces part what is written without them, not words.
+  assert.deepEqual(phrasesOf('사랑해 너를 정말'), ['사랑해 너를 정말'])
+  assert.deepEqual(phrasesOf('Love you 君'), ['Love you', '君'])
+  assert.deepEqual(phrasesOf('あ い\nう　え'), ['あ', 'い', 'う', 'え'])
+})
+
+test('one behind whoever is there covers no face, nor does it move the others', () => {
+  know('behind-test', { size: { width: 1000, height: 1500 }, face: { x: 380, y: 300, width: 240, height: 260 } } as never)
+  const base = { ...newFilm('f', ''), seconds: 12, figure: { package: 'behind-test', key: 'a', name: 'x' }, stand: { x: 0.5, y: 1.3, size: 1 } } as Film
+  const of = (more: Step[]) => done(base, [line(1, 2, 'こんにちは、げんき'), ...more, { do: 'film', set: { captions: { aside: true, y: 0.5 } } }], 'hand')
+  const top = (film: Film, index = 0) => Math.round(laidOn(paper() as never, film, film.segments[index])!.y)
+  const both = of([line(4, 2, 'ひだりに　みぎ', { look: { behind: true, size: 0.3 } })])
+  assert.ok(top(of([])) > 800)
+  assert.equal(top(both), top(of([])))
+  assert.ok(Math.abs(top(both, 1) + laidOn(paper() as never, both, both.segments[1])!.height / 2 - 540) < 1)
 })

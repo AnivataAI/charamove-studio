@@ -221,7 +221,7 @@ function under(context: Context, film: Film, time: number, run: Shown | null, ba
     if (behind.length > 0 && lettering?.place === 'behind') letters('front')
     if (!film.lettering && film.captions && !backdrops?.says(film, time)) {
       whole(context, film)
-      drawCaptions(context, film, at, true)
+      drawCaptions(context, film, time, true)
     }
   }
   if (only === 'behind' && !some) return
