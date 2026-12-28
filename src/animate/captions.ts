@@ -9,7 +9,7 @@ import { facesIn, headsIn, isPassing, knownOf } from './aside.ts'
 import { layOutArranged } from './arranged.ts'
 import { endOf, isArranged, MOST_LETTERS } from './document.ts'
 import { languageOf } from './speech.ts'
-import { letterTimes, weightsOf } from './sung.ts'
+import { kanaTimes, letterTimes, weightsOf } from './sung.ts'
 
 type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 type Language = Words['language']
@@ -345,16 +345,27 @@ function sungBy(context: Context, film: Film, segment: Segment, laid: Laid, time
     })
     single.set(laid, all)
   }
-  const next = Math.min(...film.segments.flatMap(each => (each.row === 'caption' && each.who === segment.who && each.start > segment.start + 0.05 ? [each.start] : [])))
-  const { letters } = letterTimes(segment, film.segments.filter(({ row, text }) => row === 'mouth' && text).sort((a, b) => a.start - b.start), Math.min(endOf(segment), next), weightsOf(segment.text!, film.words?.readings))
+  let known = begun.get(film)
+  if (!known) begun.set(film, known = new Map())
+  if (!known.has(segment.id)) known.set(segment.id, begunIn(film, segment))
+  const letters = known.get(segment.id)!
   const into = segment.fadeIn ?? COMES
   let at = 0
   return all.flatMap((each) => {
-    const start = each.under ? segment.start : letters[Math.min(at, letters.length - 1)]?.start ?? segment.start
+    const start = each.under ? segment.start : letters[Math.min(at, letters.length - 1)] ?? segment.start
     if (!each.under) at += lettersOf(each.text).filter(letter => letter.trim() !== '').length
     const alpha = into > 0 ? Math.max(0, Math.min(1, (time - start + SOON) / into)) : time >= start ? 1 : 0
     return alpha > 0 ? [{ ...each, alpha }] : []
   })
+}
+
+const begun = new WeakMap<Film, Map<string, number[]>>()
+/** When each letter of a caption is sung. */
+function begunIn(film: Film, segment: Segment): number[] {
+  const next = Math.min(...film.segments.flatMap(each => (each.row === 'caption' && each.who === segment.who && each.start > segment.start + 0.05 ? [each.start] : [])))
+  const mouth = film.segments.filter(({ row, text }) => row === 'mouth' && text).sort((a, b) => a.start - b.start)
+  const until = Math.min(endOf(segment), next)
+  return kanaTimes(segment, mouth, until, film.words?.readings) ?? letterTimes(segment, mouth, until, weightsOf(segment.text!, film.words?.readings)).letters.map(({ start }) => start)
 }
 
 /** What each means, where that has a place of its own: that of the one that came last. */

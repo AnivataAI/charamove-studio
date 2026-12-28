@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { kanaTimes } from './sung.ts'
 import { test } from 'node:test'
 import { know } from './aside.ts'
 import { captionsAmong, captionsAt, captionsOf, drawCaptions, laidBelow, laidOn, layOut, lookOf, movedTo, parted } from './captions.ts'
@@ -293,4 +294,27 @@ test('those with places of their own go where they are dragged, and one put righ
   const fresh = [1, 3, 5].map(start => ({ row: 'caption', kind: 'line', start, duration: 2, text: `${start}` })) as never
   const put = { id: 's9', row: 'caption', kind: 'line', start: 1, duration: 6, text: 'x', source: 'auto', locked: true, of: { text: 'x', start: 1 }, look: { arrange: 'rows', x: 0, y: 0 } } as never
   assert.deepEqual(captionsAmong(fresh, [put], 0, Infinity, rows).map(({ start }) => start), [3, 5])
+})
+
+test('letters that come as they are sung come with their own kana, not with those of the lines beside', () => {
+  const mouth = [['さ', 0.7], ['だたら', 1], ['ねえ', 2.2], ['う', 3.6], ['ご', 3.8]].map(([text, start]) => ({ row: 'mouth', kind: 'a', text, start, duration: text === 'だたら' ? 0.9 : 0.2 })) as never
+  const asked = { row: 'caption', kind: 'line', text: 'だったら　ねえ', start: 1, duration: 3 } as never
+  const near = (found: number[] | null, wanted: number[]) => assert.ok(found?.length === wanted.length && found.every((at, index) => Math.abs(at - wanted[index]) < 0.02), `${found}`)
+  near(kanaTimes(asked, mouth, 4), [1, 1.15, 1.3, 1.6, 2.2, 2.3])
+  // A kanji takes as many as it is read with; one without a reading comes between those beside it.
+  const flowers = [['は', 1], ['な', 1.3], ['が', 1.6], ['さ', 2], ['く', 2.5]].map(([text, start]) => ({ row: 'mouth', kind: 'a', text, start, duration: 0.3 })) as never
+  const line = { row: 'caption', kind: 'line', text: '花が咲く', start: 1, duration: 3 } as never
+  near(kanaTimes(line, flowers, 4, { 花: 'はな', 咲: 'さ' }), [1, 1.6, 2, 2.5])
+  const guessed = kanaTimes(line, flowers, 4)!
+  assert.ok(guessed[1] === 1.6 && guessed[2] > 1.6 && guessed[2] < 2.5 && guessed[3] === 2.5)
+  const sky = [['き', 1], ['み', 1.3], ['と', 1.6], ['そ', 2.4], ['ら', 2.7], ['え', 3]].map(([text, start]) => ({ row: 'mouth', kind: 'a', text, start, duration: 0.3 })) as never
+  near(kanaTimes({ ...line as object, text: '君と　空へ' } as never, sky, 4, { '君と　空へ': 'きみと　そらへ' }), [1, 1.45, 2.4, 2.85])
+  // One sung twice over does not go by the second, and what makes no sound of its own does not wait for the next line.
+  const again = [['ららら', 1.04], ['ららら', 2.24]].map(([text, start]) => ({ row: 'mouth', kind: 'a', text, start, duration: 1.1 })) as never
+  near(kanaTimes({ ...line as object, text: 'ラララ', duration: 1.2 } as never, again, 2.2), [1.04, 1.407, 1.773])
+  const over = [['さ', 1], ['く', 1.3], ['ら', 1.6]].map(([text, start]) => ({ row: 'mouth', kind: 'a', text, start, duration: 0.3 })) as never
+  near(kanaTimes({ ...line as object, text: 'さくらー。', duration: 9 } as never, over, 10), [1, 1.3, 1.6, 1.9, 2])
+  // Nothing of it is heard, or it is not Japanese: they are shared out as before.
+  assert.equal(kanaTimes({ ...line as object, start: 20 } as never, flowers, 23), null)
+  assert.equal(kanaTimes({ ...line as object, text: '放学时的天空' } as never, flowers, 4), null)
 })
