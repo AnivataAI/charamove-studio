@@ -162,7 +162,7 @@ Characters can also move while they are on screen. Select the bar and add keyfra
 
 ### Camera
 
-Shots show the whole figure, the figure from the waist or chest up, or the face. Scroll on the picture to move closer, drag to aim, and choose a slow movement or a transition. With several characters, a close shot shows only its own character where another would be cut off at the edge; change this under Others. The panel says when a shot is enlarged so far that it becomes blurry.
+Shots show the whole figure, the figure from the waist or chest up, or the face. Scroll on the picture to move closer, drag to aim, and choose a slow movement or a transition. For a movement of your own, press the diamond next to **Framing**, move the playhead and frame the picture again; the lean has a diamond too. A shot that already has a slow movement is turned into keyframes that begin and end as it did. With several characters, a close shot shows only its own character where another would be cut off at the edge; change this under Others. The panel says when a shot is enlarged so far that it becomes blurry.
 
 ### Captions
 

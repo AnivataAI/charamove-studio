@@ -9,7 +9,8 @@
 /* Not over her face. */
 .film-area .preparing { top: auto; bottom: 16px; translate: -50%; }
 .stage:has(> .stage-foot) .preparing { bottom: 76px; }
-.film-canvas { display: block; border-radius: 10px; box-shadow: 0 0 0 1px var(--halo); }
+/* Its letters are as those of the film that is written, not as the page's. */
+.film-canvas { font-synthesis: weight style small-caps; -webkit-font-smoothing: auto; display: block; border-radius: 10px; box-shadow: 0 0 0 1px var(--halo); }
 /* On nothing: squares that say so. */
 .film-canvas.clear { background: repeating-conic-gradient(var(--well) 0 25%, var(--panel) 0 50%) 0 0 / 20px 20px; }
 .film-canvas.hers { cursor: move; }

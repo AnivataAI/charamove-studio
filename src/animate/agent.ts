@@ -2,12 +2,12 @@
 // the same bench as the page's own buttons, by the same steps, and answered in plain data. What it
 // says is for the AI to read, in English; the page's words are in copy.ts.
 
-import type { Placed } from './changing.ts'
+import type { Changing, Placed } from './changing.ts'
 import type { Pictures, Quality } from './written.ts'
 import type { Playback } from '../edits.ts'
 import type { FigureDesk } from '../figureDesk.ts'
 import type { AgentAnswer, AgentCall, Figure, StudioHost } from '../host.ts'
-import { CHANGING as MOVES, firstPlace } from './changing.ts'
+import { firstPlace, usualOf } from './changing.ts'
 import { TEXT_SIZE } from './texts.ts'
 import { current } from '../host.ts'
 import type { SiteState } from '../site.ts'
@@ -1126,7 +1126,7 @@ function stillChanging(was: Segment, asked: Partial<Segment>, stand: Film['stand
   if (!was.keys) return
   const given: Record<string, unknown> = { ...asked, ...asked.place, ...asked.stand }
   const had: Record<string, unknown> = { ...was, ...was.place, ...stand }
-  const names = Object.keys(was.keys).filter(name => given[name] !== undefined && given[name] !== (had[name] ?? MOVES[name as keyof typeof MOVES].usual) && !(given.keys && name in (given.keys as object)))
+  const names = Object.keys(was.keys).filter(name => given[name] !== undefined && given[name] !== (had[name] ?? usualOf(was, name as Changing)) && !(given.keys && name in (given.keys as object)))
   if (names.length > 0) throw new Refused(index, `${names.join(', ')} of ${was.id} is set at moments. Set keys.${names[0]} instead, or with it keys: { ${names[0]}: [] } for one value all along`)
 }
 
@@ -1169,7 +1169,7 @@ function stepOf(step: AskedStep, index: number, film: Film, canvas: Size = film.
       if (set.look) Object.assign(set, { look: Object.keys(set.look).length > 0 ? taken({ ...was?.look, ...(set.look as Segment['look']) }) : undefined })
       if (was) stillChanging(was, step.set!, was.row === 'show' ? was.stand ?? (otherOf(film, was.who) ?? film).stand : undefined, index)
       // What it was aimed at aside was aside of the other kind.
-      return { do: 'change', id, set: was?.row === 'camera' && set.kind !== undefined && set.kind !== was.kind ? { zoom: undefined, x: undefined, y: undefined, ...set } : set }
+      return { do: 'change', id, set: was?.row === 'camera' && set.kind !== undefined && set.kind !== was.kind ? { zoom: undefined, x: undefined, y: undefined, ...set, ...(was.keys ? { keys: { x: [], y: [], zoom: [], ...set.keys as object } } : {}) } : set }
     }
     case 'remove': return { do: 'remove', id: need(step.id, 'id') }
     case 'beats': {

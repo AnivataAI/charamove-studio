@@ -13,6 +13,7 @@ import { shotsOf } from './camera.ts'
 import { wholeFilm } from './cast.ts'
 import { done } from './commands.ts'
 import { endOf, FRAMINGS, idsOf, SHORTEST } from './document.ts'
+import { changesAfter } from './changing.ts'
 import { nearest } from './pulse.ts'
 import { roomFor } from './room.ts'
 import { partAt, songParts } from './songParts.ts'
@@ -232,8 +233,8 @@ export function shotHere(film: Pick<Film, 'segments' | 'seconds'>, kind: Framing
   const alone = (shot: Asked): { alone?: true } => (cutsOthers(shot) ? { alone: true } : {})
   // At its beginning it is that shot that is meant.
   if (there && now - there.start < 0.1) {
-    const set = { kind, zoom: undefined, x: undefined, y: undefined, who }
-    return [{ do: 'change', id: there.id, set: { ...set, alone: undefined, ...alone({ ...there, ...set }) } }]
+    const set = { kind, zoom: undefined, x: undefined, y: undefined, who, ...(there.keys ? { keys: { x: [], y: [], zoom: [] } } : {}) }
+    return [{ do: 'change', id: there.id, set: { ...set, alone: undefined, ...alone({ ...there, ...set, keys: undefined }) } }]
   }
   const next = shots.find(({ start }) => start > now + 0.05)
   const end = there ? endOf(there) : next?.start ?? film.seconds
@@ -286,7 +287,7 @@ function besideShot(film: Pick<Film, 'segments'>, was: Segment, now: Segment | n
     else if (after) after.start = from
     else if (own && moved && to - from < SLIP) Object.assign(own, Math.abs(own.end - from) < HAIR ? { end: to } : Math.abs(own.start - to) < HAIR ? { start: from } : {})
   }
-  const set = (shot: Segment, { start, end }: { start: number, end: number }): Step[] => (Math.abs(shot.start - start) < 0.0005 && Math.abs(endOf(shot) - end) < 0.0005 ? [] : [{ do: 'change', id: shot.id, set: { start, duration: end - start }, beside: true }])
+  const set = (shot: Segment, { start, end }: { start: number, end: number }): Step[] => (Math.abs(shot.start - start) < 0.0005 && Math.abs(endOf(shot) - end) < 0.0005 ? [] : [{ do: 'change', id: shot.id, set: { start, duration: end - start, ...(shot.keys && Math.abs(shot.start - start) >= 0.0005 ? { keys: changesAfter(shot.keys, start - shot.start) } : {}) }, beside: true }])
   return [
     ...others.flatMap((other): Step[] => (left.includes(other) ? set(other.shot, other) : [{ do: 'remove', id: other.shot.id }])),
     ...(now && own ? set(now, own) : []),

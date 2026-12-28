@@ -16,7 +16,7 @@ const FONTS: Record<'sans' | 'serif', Record<Language, string>> = {
   sans: {
     ja: '"Hiragino Sans", "Yu Gothic UI", "Noto Sans CJK JP", "Noto Sans JP", sans-serif',
     zh: '"PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", sans-serif',
-    en: '-apple-system, "Segoe UI", "Noto Sans", sans-serif',
+    en: '-apple-system, "Segoe UI", "Noto Sans", system-ui, sans-serif',
   },
   serif: {
     ja: '"Hiragino Mincho ProN", "Yu Mincho", "Noto Serif CJK JP", "Noto Serif JP", serif',

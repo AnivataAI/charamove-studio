@@ -4,6 +4,7 @@
 import type { ReactNode } from 'react'
 import type { Bench, BenchState } from './bench'
 import type { Framing } from './camera'
+import type { Changing } from './changing'
 import type { Film, Move, Segment } from './document'
 import type { Run } from './figureRun'
 import type { Act } from './Inspector'
@@ -11,10 +12,13 @@ import { useMemo } from 'react'
 import { Button, Field, Segments, Slider } from '../controls'
 import { Drawing } from '../Icon'
 import { seenAt } from './adding'
-import { aimedBy, aimOf, cutsOthers, enlarged, framingsOf, nearestFor, shotAt, shotsOf, SOFT } from './camera'
+import { aimedBy, aimOf, cutsOthers, enlarged, framingsOf, keysOfMove, nearestFor, shotAt, shotsOf, SOFT } from './camera'
 import { callOf, everyone, filmOf, idOf, placesOf, standing, wholeFilm, whoOf } from './cast'
+import { aimSet, easedAt, isAimedByKeys, momentOf, OF_AIM, setOf, setTo, shotThen, turnedAt } from './changing'
 import { clock, words } from './copy'
 import { FRAMINGS, MOVES } from './document'
+import { EaseOn, KeyButton, nearestSeen, nearIn, seenHere, useNow } from './Keyed'
+import { isAround } from './lens'
 import { MoveIcon } from './MoveIcon'
 import { pulseOf } from './pulse'
 import { Seconds } from './Seconds'
@@ -43,7 +47,7 @@ export function ShotIcon({ kind, size = 18 }: { kind: string, size?: number }) {
 /** What a shot is called: how near it is, and how it moves. */
 export const shotName = ({ kind, move }: Pick<Segment, 'kind' | 'move'>) => (move ? `${words.framings[kind]} · ${words.shotMoves[move]}` : words.framings[kind])
 
-function Picks<K extends string>({ name, kinds, names, value, disabled, onPick }: { name: string, kinds: readonly K[], names: Record<string, string>, value?: K, disabled?: boolean, onPick: (kind: K) => void }) {
+function Picks<K extends string>({ name, kinds, names, value, disabled, onPick }: { name: string, kinds: readonly K[], names: Record<string, string>, value?: K | null, disabled?: boolean, onPick: (kind: K) => void }) {
   return (
     <div className={kinds.length === 9 ? 'moves thirds' : 'moves'} role="toolbar" aria-label={name}>
       {kinds.map(kind => <button key={kind} type="button" aria-pressed={value === undefined ? undefined : kind === value} data-carry={value === undefined ? '' : undefined} disabled={disabled} onClick={() => onPick(kind)}><ShotIcon kind={kind} /><em>{names[kind]}</em></button>)}
@@ -107,16 +111,34 @@ export function ShotList({ bench, state, film, act, onChoose, onMake }: { bench:
 }
 
 /** What is left of `turn` where a shot leans `roll` to begin with: both together no farther than it can. */
-const within = (turn: number | undefined, roll: number) => (turn === undefined ? undefined : Math.max(-20, Math.min(20, roll + turn)) - roll || undefined)
+const leanLeft = (turn: number | undefined, roll: number) => (turn === undefined ? undefined : Math.max(-20, Math.min(20, roll + turn)) - roll || undefined)
 
 type Change = (change: Partial<Omit<Segment, 'id' | 'source'>>, name: string) => void
 
 /** What a shot is of, how it moves and how it comes. */
-export function ShotFraming({ state, film, shot, onChange }: { state: BenchState, film: Film, shot: Segment, onChange: Change }) {
+export function ShotFraming({ bench, state, film, shot: whole, onChange }: { bench: Bench, state: BenchState, film: Film, shot: Segment, onChange: Change }) {
   const her = state.her?.run ?? null
+  const byKeys = isAimedByKeys(whole)
+  const now = nearestSeen(film, whole, useNow(bench, whole.keys !== undefined))
+  const within = nearIn(film)
+  /** As it is aimed, and leans, at the moment that is looked at. */
+  const shot = shotThen(whole, now)
+  /** Sets it there where it is set at moments, else all along. */
+  const setNow = (values: Partial<Record<Changing, number>>, name: string) => {
+    const time = whole.keys ? seenHere(bench, film, whole) : now
+    onChange((name === 'lean' ? setTo : aimSet)(whole, values, time, within), whole.keys ? `${name} ${momentOf(whole, time)}` : name)
+  }
+  /** Sets how it is aimed at this moment, or no more; one that moves by itself does so by moments from then on. */
+  const keyAim = () => {
+    const time = seenHere(bench, film, whole)
+    if (her && shot.move && !isAround(shot.move)) return onChange(keysOfMove(film, her, whole), 'key aim')
+    onChange(turnedAt(whole, OF_AIM, time, within), `key aim ${momentOf(whole, time)}`)
+  }
+  const aimed = OF_AIM.map(name => setOf(whole, name, now, within))
+  const leaning = setOf(whole, 'roll', now, within)
   const seen = her && aimOf(film, her, shot)
   const zoom = seen ? film.frame.width / seen.width : 1
-  const aim = (by: { x?: number, y?: number, zoom?: number }, name: string) => { if (her) onChange(aimedBy(film, her, shot, by), name) }
+  const aim = (by: { x?: number, y?: number, zoom?: number }, name: string) => { if (her) setNow(aimedBy(film, her, shot, by), name) }
   /** How far across the picture, or down it, the middle of what is seen is. */
   const at = seen && { x: Math.round((seen.x + seen.width / 2) / film.frame.width * 100), y: Math.round((seen.y + seen.height / 2) / film.frame.height * 100) }
   /** There is nothing beside the whole. */
@@ -125,8 +147,8 @@ export function ShotFraming({ state, film, shot, onChange }: { state: BenchState
   const all = film.others ? everyone(wholeFilm(film)) : []
   /** Another shot than it was: the others are in it unless it would cut one off. */
   const other = (set: Partial<Segment>, name: string) => {
-    const plain = { ...set, zoom: undefined, x: undefined, y: undefined }
-    onChange({ ...plain, ...(all.length > 1 ? { alone: her && cutsOthers(film, her, { ...shot, ...plain }) ? true : undefined } : {}) }, name)
+    const plain = { ...set, zoom: undefined, x: undefined, y: undefined, ...(byKeys ? { keys: { x: [], y: [], zoom: [] } } : {}) }
+    onChange({ ...plain, ...(all.length > 1 ? { alone: her && cutsOthers(film, her, { ...shot, ...plain, keys: undefined }) ? true : undefined } : {}) }, name)
   }
   return (
     <>
@@ -140,20 +162,30 @@ export function ShotFraming({ state, film, shot, onChange }: { state: BenchState
           <Segments name={words.inShot} value={shot.alone ? 'out' : 'in'} choices={(['in', 'out'] as const).map(way => ({ value: way, name: words.inShotWays[way] }))} onPick={way => onChange({ alone: way === 'out' || undefined }, 'alone')} />
         </Field>
       )}
-      <Picks name={words.what} kinds={kindsOf(standing(filmOf(film, shot.who), shot.start), her?.cast?.get(shot.who) ?? her, shot.kind)} names={words.framings} value={shot.kind as Framing} onPick={kind => other({ kind }, 'kind')} />
+      <Picks name={words.what} kinds={kindsOf(standing(filmOf(film, shot.who), shot.start), her?.cast?.get(shot.who) ?? her, shot.kind)} names={words.framings} value={shot.kind as Framing} onPick={kind => { if (kind !== shot.kind || !byKeys) other({ kind }, 'kind') }} />
       {her && seen && at && (
-        <Field name={words.aim} aside={slides ? words.aimHow : words.nearHow}>
+        <Field name={words.aim} aside={<KeyButton name={words.aim} on={aimed.every(({ on }) => on)} any={byKeys} onClick={keyAim} />}>
+          <p className="hint">{slides ? words.aimHow : words.nearHow}</p>
           <Slider name={words.near} value={Math.round(zoom * 100)} min={100} max={Math.round(nearestFor(film, her, shot) * 100)} onChange={value => aim({ zoom: value / 100 }, 'zoom')} />
           {slides && <Slider name={words.across} value={at.x} min={Math.round(edge)} max={Math.round(100 - edge)} onChange={value => aim({ x: (value - at.x) / 100 * zoom }, 'x')} />}
           {slides && <Slider name={words.high} value={at.y} min={Math.round(edge)} max={Math.round(100 - edge)} onChange={value => aim({ y: (value - at.y) / 100 * zoom }, 'y')} />}
-          {enlarged(film, shot, her) > SOFT && <p className="hint">{words.soft}</p>}
+          {aimed[0].on && !aimed[0].last && <EaseOn name={words.aim} ease={aimed[0].ease} onPick={ease => onChange({ keys: Object.assign({}, ...OF_AIM.map(name => (whole.keys?.[name] ? easedAt(whole, name, now, ease, within).keys : {}))) }, `ease aim ${momentOf(whole, now)}`)} />}
+          {enlarged(film, whole, her) > SOFT && <p className="hint">{words.soft}</p>}
         </Field>
       )}
       <Field name={words.shotMove}>
-        <Picks name={words.shotMove} kinds={['still', ...MOVES] as const} names={words.shotMoves} value={shot.move ?? 'still'} onPick={move => onChange({ move: move === 'still' ? undefined : move as Move }, 'move')} />
+        <Picks name={words.shotMove} kinds={['still', ...MOVES] as const} names={words.shotMoves} value={shot.move ?? (byKeys ? null : 'still')} onPick={move => onChange({ move: move === 'still' ? undefined : move as Move, ...(byKeys && !(move === 'still' ? whole.move : isAround(move as Move)) ? { x: shot.x, y: shot.y, zoom: shot.zoom, keys: { x: [], y: [], zoom: [] } } : {}) }, 'move')} />
         {shot.move && <Slider name={words.amount} value={Math.round(shot.amount * 100)} min={0} max={100} onChange={value => onChange({ amount: value / 100 }, 'amount')} />}
-        <Slider name={words.lean} value={shot.roll ?? 0} min={-20} max={20} middle onChange={roll => onChange({ roll: roll || undefined, turn: within(shot.turn, roll) }, 'lean')} />
-        {!!(shot.roll || shot.turn) && <Slider name={words.leanBy} value={shot.turn ?? 0} min={-20 - Math.abs(shot.roll ?? 0)} max={20 + Math.abs(shot.roll ?? 0)} middle onChange={turn => onChange({ turn: within(turn, shot.roll ?? 0) }, 'lean')} />}
+        <div className="keyed">
+          <Slider name={words.lean} value={Math.round(shot.roll ?? 0)} min={-20} max={20} middle onChange={roll => (whole.keys?.roll ? setNow({ roll }, 'lean') : onChange({ roll: roll || undefined, turn: leanLeft(shot.turn, roll) }, 'lean'))} />
+          <KeyButton name={words.lean} on={leaning.on} any={leaning.any} onClick={() => {
+            const time = seenHere(bench, film, whole)
+            const ease = whole.ease && whole.ease !== 'soft' ? { ease: whole.ease } : {}
+            onChange(whole.turn ? { turn: undefined, keys: { roll: [{ at: 0, value: whole.roll ?? 0, ...ease }, { at: whole.duration, value: (whole.roll ?? 0) + whole.turn }] } } : turnedAt(whole, ['roll'], time, within), `key lean ${momentOf(whole, time)}`)
+          }} />
+        </div>
+        {leaning.on && !leaning.last && <EaseOn name={words.lean} ease={leaning.ease} onPick={ease => onChange(easedAt(whole, 'roll', now, ease, within), `ease lean ${momentOf(whole, now)}`)} />}
+        {!!(shot.roll || shot.turn) && !leaning.any && <Slider name={words.leanBy} value={shot.turn ?? 0} min={-20 - Math.abs(shot.roll ?? 0)} max={20 + Math.abs(shot.roll ?? 0)} middle onChange={turn => onChange({ turn: leanLeft(turn, shot.roll ?? 0) }, 'lean')} />}
         <Slider name={words.depth} value={Math.round((shot.depth ?? 0) * 100)} min={0} max={100} onChange={value => onChange({ depth: value / 100 || undefined }, 'depth')} />
         <Slider name={words.byHand} value={Math.round((shot.hand ?? 0) * 100)} min={0} max={100} onChange={value => onChange({ hand: value / 100 || undefined }, 'hand')} />
         {(shot.beat || pulseOf(film)) && <Slider name={words.onBeat} value={Math.round((shot.beat ?? 0) * 100)} min={0} max={100} onChange={value => onChange({ beat: value / 100 || undefined }, 'beat')} />}
