@@ -129,6 +129,8 @@ Add these under **Source**. Files are copied into the app, and the originals are
 
 The timeline holds segments, not keyframes. Drag a segment to move it, drag its ends to change its length, or split or delete it. The panel on the right sets its amount, start, length, easing, and how it fades in and out. Moves, shots and scenes on the right are added at the playhead with a click, or dragged onto the timeline. Segments snap to the beats. A film can be up to 20 minutes long.
 
+Two moves of the same part can go on at once: a tilt during a turn, a nod while looking aside, a blush with a smile. A move added over one that goes another way combines with it; change this under **With moves of the same part**, where **Replace** has the later one take over. A wink shuts one eye over whatever face there is.
+
 Segments can be cut, copied, pasted at the playhead and duplicated, one or several at once. Pasted moves go to the character you are working on; what they come over gives way. Right-click the timeline and choose **Select all after here** to move everything that follows together.
 
 To change the time itself, drag across the ruler with Shift held, or choose **Select a time range** in the right-click menu. **Insert blank** puts in as much time as is selected, and **Delete range** takes that time out. Everything after it moves along: sounds, mouth, shots and scenes. A sound that was playing there is cut and goes on after it.
