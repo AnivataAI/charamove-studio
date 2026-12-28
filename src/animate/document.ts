@@ -5,6 +5,7 @@
 
 import type { Beats } from './beats.ts'
 import type { Changes, Placed } from './changing.ts'
+import type { Covers } from './covers.ts'
 import type { Recording } from './recording.ts'
 import type { SceneValues } from '../scenes/params.ts'
 import { isKeyed } from '../scenes/keys.js'
@@ -14,6 +15,7 @@ import { LIGHTS } from '../looking.ts'
 import { wrongValues } from '../scenes/params.ts'
 import { hasPlaces, sums, usesOf } from '../scenes/uses.ts'
 import { CHANGING, changesAfter, FIGURE_SIZES, wrongChanges, wrongPlace } from './changing.ts'
+import { wrongCovers } from './covers.ts'
 import { MOUTH_SHAPES } from './mouthShapes.ts'
 import { wrongMotion } from './motion.ts'
 import { beatsIn } from './pulse.ts'
@@ -80,6 +82,8 @@ const SOUND_EFFECT_SINCE = 28
 const WAVE_SINCE = 29
 /** And that of a video that goes slower, faster or not at all, and of one that passes over into its beginning. */
 const PACE_SINCE = 30
+/** And of what of a backdrop stands before the figures, of one made darker, and of a film that comes from a colour and goes into one. */
+export const COVERS_SINCE = 31
 /** And that of captions whose phrases have places of their own, that come as they are sung, or lie behind her, and of what they mean in one place. */
 const ARRANGED_SINCE = 32
 /** And that of a mouth that opens less or more than usual. */
@@ -93,7 +97,7 @@ export const standSince = ({ x, y, size, angle, flip }: Film['stand']): number =
 const isNew = ({ arrange, vertical, comes, behind, below }: Partial<Captions>) => [arrange, vertical, comes, behind, below].some(each => each !== undefined)
 export const captionsSince = (captions: Captions | undefined): number => (!captions ? OLDEST : isNew(captions) ? ARRANGED_SINCE : captions.edgeColour || captions.back || captions.weight !== undefined || captions.spacing !== undefined || !['sans', 'serif'].includes(captions.font) || captions.size > 0.2 ? PLACED_SINCE : captions.aside ? ASIDE_SINCE : OLDEST)
 /** The version that knows what is on `row`. */
-export const versionFor = ({ row, kind, amount, curve, who, stand, enter, leave, layer, opacity, blend, mask, only, values, move, cut, lights, alone, place, keys, look, together, rate, reach, overlap, ...more }: { row: Row, overlap?: number, rate?: number, reach?: number, together?: boolean, place?: Placed, keys?: Changes, look?: Segment['look'], alone?: boolean, only?: string, values?: SceneValues, cut?: string, lights?: number, move?: Move, roll?: number, turn?: number, depth?: number, hand?: number, beat?: number, kind?: string, amount?: number, curve?: Curve, who?: string, stand?: Film['stand'], enter?: Way, leave?: Way, layer?: number, opacity?: number, blend?: Blend, mask?: string }): number => (row === 'caption' && look && isNew(look) ? ARRANGED_SINCE : overlap !== undefined || (kind === 'video' && rate !== undefined) ? PACE_SINCE : rate !== undefined || reach !== undefined || kind === 'brow-left' || kind === 'brow-right' || (kind === 'curves' && ('browLeft' in (values ?? {}) || 'browRight' in (values ?? {}))) ? WAVE_SINCE : kind === 'effect' ? SOUND_EFFECT_SINCE : kind === 'curves' ? MOTION_SINCE : together || (row === 'her' && isWink(kind)) ? TOGETHER_SINCE : place || keys || look || (stand && standSince(stand) > OLDEST) || (row === 'show' && opacity !== undefined) || (row === 'front' && (kind === 'picture' || kind === 'video')) ? PLACED_SINCE : alone ? ALONE_SINCE : row === 'her' && kind === 'beam' ? BEAM_SINCE : isPart(mask) ? PARTS_SINCE : Object.values(values ?? {}).some(value => isPlace(isKeyed(value) ? value[0]?.value : value)) ? PLACES_SINCE : Object.values(values ?? {}).some(isKeyed) ? KEYS_SINCE : only ? ONLY_SINCE : isLens({ move, ...more }) || cut || lights || (row === 'her' && kind === 'open') ? LENS_SINCE : layer !== undefined || opacity !== undefined || blend || mask ? LAID_SINCE : kind === 'code' || row === 'front' ? CODE_SINCE : rises(kind) && amount! > 1 ? RISE_SINCE : enter || leave ? WAYS_SINCE : stand ? VISITS_SINCE : row === 'show' || who !== undefined ? CAST_SINCE : kind === 'recorded' ? RECORDED_SINCE : row === 'her' && kind === 'laugh' ? LAUGH_SINCE : curve ? CURVE_SINCE : kind === 'video' ? 4 : KNOWN_SINCE[row] ?? OLDEST)
+export const versionFor = ({ row, kind, amount, curve, who, stand, enter, leave, layer, opacity, blend, mask, only, values, move, cut, lights, alone, place, keys, look, together, rate, reach, overlap, covers, dim, ...more }: { row: Row, covers?: Covers, dim?: number, overlap?: number, rate?: number, reach?: number, together?: boolean, place?: Placed, keys?: Changes, look?: Segment['look'], alone?: boolean, only?: string, values?: SceneValues, cut?: string, lights?: number, move?: Move, roll?: number, turn?: number, depth?: number, hand?: number, beat?: number, kind?: string, amount?: number, curve?: Curve, who?: string, stand?: Film['stand'], enter?: Way, leave?: Way, layer?: number, opacity?: number, blend?: Blend, mask?: string }): number => (row === 'caption' && look && isNew(look) ? ARRANGED_SINCE : covers || dim !== undefined || keys?.dim ? COVERS_SINCE : overlap !== undefined || (kind === 'video' && rate !== undefined) ? PACE_SINCE : rate !== undefined || reach !== undefined || kind === 'brow-left' || kind === 'brow-right' || (kind === 'curves' && ('browLeft' in (values ?? {}) || 'browRight' in (values ?? {}))) ? WAVE_SINCE : kind === 'effect' ? SOUND_EFFECT_SINCE : kind === 'curves' ? MOTION_SINCE : together || (row === 'her' && isWink(kind)) ? TOGETHER_SINCE : place || keys || look || (stand && standSince(stand) > OLDEST) || (row === 'show' && opacity !== undefined) || (row === 'front' && (kind === 'picture' || kind === 'video')) ? PLACED_SINCE : alone ? ALONE_SINCE : row === 'her' && kind === 'beam' ? BEAM_SINCE : isPart(mask) ? PARTS_SINCE : Object.values(values ?? {}).some(value => isPlace(isKeyed(value) ? value[0]?.value : value)) ? PLACES_SINCE : Object.values(values ?? {}).some(isKeyed) ? KEYS_SINCE : only ? ONLY_SINCE : isLens({ move, ...more }) || cut || lights || (row === 'her' && kind === 'open') ? LENS_SINCE : layer !== undefined || opacity !== undefined || blend || mask ? LAID_SINCE : kind === 'code' || row === 'front' ? CODE_SINCE : rises(kind) && amount! > 1 ? RISE_SINCE : enter || leave ? WAYS_SINCE : stand ? VISITS_SINCE : row === 'show' || who !== undefined ? CAST_SINCE : kind === 'recorded' ? RECORDED_SINCE : row === 'her' && kind === 'laugh' ? LAUGH_SINCE : curve ? CURVE_SINCE : kind === 'video' ? 4 : KNOWN_SINCE[row] ?? OLDEST)
 
 /** The rows of the timeline, top to bottom; `show` is when a figure is seen, `front` what is before them all, under the words. */
 export const ROWS = ['camera', 'show', 'her', 'mouth', 'caption', 'front', 'backdrop', 'sound'] as const
@@ -214,6 +218,12 @@ export interface Segment {
   /** Of a picture or a video behind the figures: how much its light is on them, 0 to 1; none when it is not said. */
   lights?: number
   blend?: Blend
+  /** On these rows and show: how dark it is made, or they are, 0 to 1; as it is, when it is not said. */
+  dim?: number
+  /** On the row backdrop: what of it stands before the figures (covers.ts); nothing, when it is not said. */
+  covers?: Covers
+  /** How dark their shadow is on that, right where they go behind it, 0 to 1; none, when it is not said. */
+  contact?: number
   /** Where it is seen: by the figures (MASKS), or where one of the film's pictures, called by its id, is light. */
   mask?: string
   /** On the row front: the id of the one figure it is for (`idOf`); it is for everyone, when it is not said. */
@@ -455,6 +465,16 @@ export interface Other {
   words?: Words
 }
 
+/** Over how many seconds it comes and goes, and the colour. */
+export interface Fades { in?: number, out?: number, colour?: string }
+/** What is wrong with `fades`, or null. */
+export const wrongFades = (fades: unknown): string | null =>
+  isObject(fades) && Object.keys(fades).every(name => ['in', 'out', 'colour'].includes(name)) && [fades.in, fades.out].every(each => each === undefined || within(each, 0, MOST_FADE)) && (fades.colour === undefined || isColour(fades.colour)) ? null
+    : `fades must be in and out 0 to ${MOST_FADE} seconds, colour #rrggbb`
+export const MOST_FADE = 30
+/** `fades` without what is as usual; undefined where there is none. */
+export const tidyFades = ({ in: into, out, colour }: Fades): Fades | undefined => (into || out ? { ...(into ? { in: into } : {}), ...(out ? { out } : {}), ...(colour && colour !== '#000000' ? { colour } : {}) } : undefined)
+
 /** See Film. */
 export const GIVEN = Symbol('given')
 
@@ -488,6 +508,8 @@ export interface Film {
   action?: Action
   captions?: Captions
   lettering?: Lettering
+  /** All of the picture, words too, comes from a colour and goes into it. */
+  fades?: Fades
   /** True once all shots were taken out: none is made by itself any more. A film drafted before there were any says nothing. */
   noShots?: boolean
   /** What an AI would make of it, laid before the user (plan.ts). */
@@ -692,7 +714,7 @@ function laneIn({ row, part, kind, side, layer, together }: Pick<Segment, 'row' 
 export const isByPicture = ({ row, kind }: Pick<Segment, 'row' | 'kind'>) => row === 'backdrop' && (kind === 'picture' || kind === 'video')
 
 /** What of the film's media `segment` needs to be seen or heard; the pictures a scene draws with it asks for itself. */
-export const mediaOf = ({ media, mask }: Pick<Segment, 'media' | 'mask'>): string[] => [...(media === undefined ? [] : [media]), ...(mask === undefined || isByFigures(mask) ? [] : [mask])]
+export const mediaOf = ({ media, mask, covers }: Pick<Segment, 'media' | 'mask' | 'covers'>): string[] => [...(media === undefined ? [] : [media]), ...(mask === undefined || isByFigures(mask) ? [] : [mask]), ...(typeof covers === 'string' && covers !== 'all' ? [covers] : [])]
 
 /** So many parts a plan has at most, and so many letters what is said in it. */
 export const MOST_PARTS = 40
@@ -785,7 +807,7 @@ export function wrongWith(segment: Segment, film: Pick<Film, 'media' | 'recordin
   if (segment.stand !== undefined && (segment.row !== 'show' || !isObject(segment.stand))) return 'stand is for the row show only: x, y and size'
   if (segment.stand !== undefined && wrongStand(segment.stand)) return wrongStand(segment.stand)
   for (const name of ['enter', 'leave'] as const) if (segment[name] !== undefined && !(segment.row === 'show' && WAYS.includes(segment[name]))) return `${name} is for the row show only: ${WAYS.join(', ')}`
-  for (const name of ['layer', 'opacity', 'blend', 'mask'] as const) if (segment[name] !== undefined && !isLaid(segment.row) && !(name === 'opacity' && segment.row === 'show')) return `${name} is for the rows ${LAID.join(' and ')}${name === 'opacity' ? ' and show' : ''} only`
+  for (const name of ['layer', 'opacity', 'blend', 'mask', 'dim'] as const) if (segment[name] !== undefined && !isLaid(segment.row) && !((name === 'opacity' || name === 'dim') && segment.row === 'show')) return `${name} is for the rows ${LAID.join(' and ')}${name === 'opacity' || name === 'dim' ? ' and show' : ''} only`
   if (segment.layer !== undefined && !(Number.isInteger(segment.layer) && within(segment.layer, 0, MOST_LAYERS))) return `layer must be a whole number, 0 to ${MOST_LAYERS}`
   if (segment.lights !== undefined && !(isByPicture(segment) && within(segment.lights, 0, 1))) return 'lights is for a picture or a video on the row backdrop: 0 to 1'
   if (segment.place !== undefined) {
@@ -811,6 +833,9 @@ export function wrongWith(segment: Segment, film: Pick<Film, 'media' | 'recordin
   const changes = wrongChanges(segment)
   if (changes) return changes
   if (segment.opacity !== undefined && !within(segment.opacity, 0, 1)) return 'opacity must be 0 to 1'
+  if (segment.dim !== undefined && !within(segment.dim, 0, 1)) return 'dim must be 0 to 1'
+  if (segment.contact !== undefined && !(segment.covers !== undefined && within(segment.contact, 0, 1))) return 'contact goes with covers: 0 to 1'
+  if (wrongCovers(segment, film.media)) return wrongCovers(segment, film.media)
   if (segment.blend !== undefined && !BLENDS.includes(segment.blend)) return `blend must be one of ${BLENDS.join(', ')}, or normal`
   if (segment.only !== undefined && segment.row !== 'front') return 'only is for the row front only'
   if (segment.only !== undefined && segment.only !== FIRST && !film.others?.some(({ id }) => id === segment.only)) return `only must be one of the film’s figures: ${[FIRST, ...(film.others ?? []).map(({ id }) => id)].join(', ')}, or all`
@@ -938,6 +963,7 @@ export function readFilm(value: unknown): { film: Film, lost: number } | null {
     draft: draftIn(value.draft),
     captions: captionsIn(value.captions, frame),
     lettering: isObject(value.lettering) && !isObject(value.action) ? letteringIn(value.lettering) : undefined,
+    fades: value.fades !== undefined && !isObject(value.action) && wrongFades(value.fades) === null ? tidyFades(value.fades as Fades) : undefined,
     noShots: typeof value.noShots === 'boolean' ? value.noShots : undefined,
     segments: [],
   }
@@ -1006,7 +1032,7 @@ export function withLook(film: Film, look?: Captions): Film {
     const { out: _, ...captions } = film.captions ?? look ?? firstCaptions(film.frame)
     film.captions = captions
   }
-  film.version = film.segments.reduce((most, segment) => Math.max(most, versionFor(segment)), Math.max(film.version, film.action?.lines ? LINES_SINCE : OLDEST, film.lettering ? LETTERING_SINCE : OLDEST, captionsSince(film.captions), film.mouthSize !== undefined ? MOUTH_SIZE_SINCE : OLDEST, film.plan ? PLAN_SINCE : OLDEST, ...(film.plan?.put ?? []).map(versionFor), figureSince(film.figure), ...(film.others ?? []).map(({ figure }) => figureSince(figure)), film.others?.length ? CAST_SINCE : OLDEST, ...Object.values(film.scenes ?? {}).map(sceneSince)))
+  film.version = film.segments.reduce((most, segment) => Math.max(most, versionFor(segment)), Math.max(film.version, film.action?.lines ? LINES_SINCE : OLDEST, film.lettering ? LETTERING_SINCE : OLDEST, film.fades ? COVERS_SINCE : OLDEST, captionsSince(film.captions), film.mouthSize !== undefined ? MOUTH_SIZE_SINCE : OLDEST, film.plan ? PLAN_SINCE : OLDEST, ...(film.plan?.put ?? []).map(versionFor), figureSince(film.figure), ...(film.others ?? []).map(({ figure }) => figureSince(figure)), film.others?.length ? CAST_SINCE : OLDEST, ...Object.values(film.scenes ?? {}).map(sceneSince)))
   return film
 }
 

@@ -48,6 +48,13 @@
 .places .corner { position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; background: #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.55); touch-action: none; }
 .places:not(.aiming) :is(.spot, .corner) { pointer-events: auto; }
 /* Where a picture lies, on the picture. */
+.outlines { pointer-events: none; }
+.outlines svg { position: absolute; inset: 0; overflow: visible; }
+.outlines :is(polygon, polyline) { fill: none; stroke: #fff; stroke-width: 1.5; filter: drop-shadow(0 0 1px rgb(0 0 0 / 0.7)); }
+.outlines.drawing { pointer-events: auto; cursor: crosshair; touch-action: none; }
+.outlines.drawing :is(polygon, polyline) { fill: rgb(255 255 255 / 0.12); }
+.outlines .corner { position: absolute; width: 8px; height: 8px; margin: -4px 0 0 -4px; background: #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.55); pointer-events: auto; cursor: move; touch-action: none; }
+.outlines .corner.first { border-radius: 50%; pointer-events: none; }
 .picture-place { pointer-events: none; }
 .picture-place .lies { position: absolute; outline: 1.5px solid #fff; box-shadow: 0 0 0 2.5px rgb(0 0 0 / 0.4); }
 .picture-place .corner, .picture-place .turn { position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; background: #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.55); pointer-events: auto; touch-action: none; cursor: nwse-resize; }
