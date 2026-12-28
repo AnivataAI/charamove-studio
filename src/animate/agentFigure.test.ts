@@ -806,3 +806,8 @@ test('a marked place is shown with what is about it, within the picture', () => 
   assert.deepEqual(aboutBox({ x: 0, y: 1900, width: 100, height: 100 }, size), { x: 0, y: 2000 - 1000 / 3, width: 1000 / 3, height: 1000 / 3 })
   assert.deepEqual(aboutBox({ x: 0, y: 100, width: 1000, height: 1700 }, size), { x: 0, y: 0, width: 1000, height: 2000 })
 })
+
+test('what an AI is told of the studio to begin with is short enough to reach it', () => {
+  // The shell's own test holds it to this too, but is not run on every computer.
+  assert.ok(new TextEncoder().encode(tools.instructions).length < 4000)
+})
