@@ -33,9 +33,11 @@ function keysWithout(values: SceneValues | undefined, from: number, to: number):
     const [before, after] = [keys.filter(({ at }) => at < cut - APART), keys.filter(({ at }) => at > to + 0.0005).map(key => ({ ...key, at: tidy(key.at - (to - from)) }))]
     // Nothing is set in it, nor on the way over it.
     if (before.length + after.length === keys.length && (before.length === 0 || after.length === 0)) return [name, [...before, ...after]]
-    const ease = keys.findLast(({ at }) => at <= to)?.ease
+    // Those that come so soon after that they would be one with what it is by then: it is what the last of them is.
+    const soon = after.findLast(({ at }) => at <= cut + 2 * APART)
+    const ease = (soon ?? keys.findLast(({ at }) => at <= to))?.ease
     const left = cut > 0 ? [{ at: cut, value: keyedAt(keys, from), ease: 'hold' as const }] : []
-    const made = [...before, ...left, { at: tidy(cut + (left.length > 0 ? APART : 0)), value: keyedAt(keys, to), ...(ease ? { ease } : {}) }, ...after.filter(({ at }) => at > cut + 2 * APART)]
+    const made = [...before, ...left, { at: tidy(cut + (left.length > 0 ? APART : 0)), value: soon?.value ?? keyedAt(keys, to), ...(ease ? { ease } : {}) }, ...after.filter(({ at }) => at > cut + 2 * APART)]
     // As many as there may be: of those that lie closest to the one before, one is hardly missed.
     while (made.length > MOST_KEYS) {
       const gaps = made.map(({ at }, index) => (index === 0 || Math.abs(at - cut) <= APART ? Infinity : at - made[index - 1].at))
@@ -95,7 +97,11 @@ export function withoutTime(film: Film, from: number, to: number, taken: Iterabl
   }
   const segments = film.segments.flatMap((segment): Segment[] => {
     const [start, end] = [segment.start, endOf(segment)]
-    if (start >= to - TOUCH) return [start >= to ? later(segment, -by) : { ...later(segment, -by), start: tidy(from), duration: Math.max(SHORTEST, tidy(end - to)) }]
+    if (start >= to - TOUCH) {
+      if (start >= to) return [later(segment, -by)]
+      const duration = Math.max(SHORTEST, tidy(end - to))
+      return [{ ...later(segment, -by), start: tidy(from), duration, ...(segment.peak === undefined ? {} : { peak: Math.min(segment.peak, duration) }) }]
+    }
     if (end <= from + TOUCH) return [segment]
     const [before, after] = [from - start, end - to]
     const isCut = isCutThere(segment)
@@ -124,7 +130,8 @@ function whole(film: Film, segments: Segment[], from: number, to: number): Segme
     if (now.some(segment => segment.start < from - TOUCH && endOf(segment) > from + TOUCH)) continue
     const begun = left?.start ?? 0
     const until = tidy(from + (right ? endOf(right) - to : 0))
-    const before = now.findLast(segment => segment.start < from - TOUCH && endOf(segment) >= begun - TOUCH)
+    // Of those that lie over each other, the one that goes on longest.
+    const before = now.filter(segment => segment.start < from - TOUCH && endOf(segment) >= begun - TOUCH).reduce<Segment | undefined>((one, other) => (one && endOf(one) >= endOf(other) ? one : other), undefined)
     const after = now.find(segment => segment.start >= from - TOUCH && segment.start <= until + TOUCH)
     const ends = after ? after.start : until
     if (before && endOf(before) < ends) made.set(before.id, { ...before, duration: tidy(ends - before.start) })

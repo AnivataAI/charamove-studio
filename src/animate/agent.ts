@@ -1216,8 +1216,8 @@ function stepsOf(steps: readonly AskedStep[], film: Film, canvas: Size | undefin
         all = [...all, ...(was ? around(now, was, put ?? null, used, true) : roomFor(now, put!, used, true))]
         next = done(now, all, 'agent')
       }
-      // What goes on to the film's end is made to as all is done as one: what is copied next finds it so already.
-      if (own.do === 'film' && own.set.seconds !== undefined && steps.some(({ do: what }) => what === 'copy')) {
+      // What goes on to the film's end is made to as all is done as one: what is copied or moved next finds it so already.
+      if (own.do === 'film' && own.set.seconds !== undefined && steps.some(({ do: what }) => what === 'copy' || what === 'shift')) {
         const had = new Map(now.segments.map(segment => [segment.id, segment.duration]))
         all = [...all, ...next.segments.filter(({ id, duration }) => had.get(id) !== duration).map(({ id, duration }): Step => ({ do: 'change', id, set: { duration }, beside: true }))]
       }
