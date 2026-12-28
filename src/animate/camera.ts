@@ -9,8 +9,8 @@ import type { Asked } from './commands.ts'
 import type { Film, Move, Segment } from './document.ts'
 import { nearestBy, STILL, steeredBox } from '../scenes/steer.ts'
 import { AS_ANYONE, type Rises } from '../looking.ts'
-import { everyone, filmOf, isOnAt, ofWhom, plainOf, seenOf, standing, visitBy, wholeFilm } from './cast.ts'
-import { isMoved, largestAt } from './changing.ts'
+import { everyone, filmOf, isOnAt, ofWhom, plainOf, sameStand, seenOf, standing, visitBy, visitsOf, wholeFilm } from './cast.ts'
+import { isMoved, largestAt, standAt } from './changing.ts'
 import { endOf, FRAMINGS } from './document.ts'
 import { between as passing, halvesOfLens, heldAt, isAround, type Lens, lensOf, nearestOf, PLAIN, seenBy, type View } from './lens.ts'
 import { momentOf } from './sample.ts'
@@ -113,29 +113,38 @@ export function carriedAt(film: Film, time: number, { size, leans = {}, rises = 
 const AFTER = 0.9
 const SLOW = [-3, -2, -1, 0, 1, 2, 3].map(at => [at / 3 * AFTER, 4 - Math.abs(at)] as const)
 
-/** How far a shot has gone after her at `time`: slowly, and at its beginning it is there. */
-function goneAfter(film: Film, shot: Segment, time: number, her: Drawn): Point {
+/** How far a shot `zoom` times nearer than the whole has gone after her at `time`, slowly: so far that as she leans her face crosses it as it does the picture, and that she is where she was in it as she walks. */
+function goneAfter(film: Film, shot: Segment, time: number, her: Drawn, zoom: number): Point {
   const goes = her.face && goesIn(film, shot)
   if (!her.face || !(her.leans || goes)) return { x: 0, y: 0 }
   const by = { x: 0, y: 0 }
   for (const [at, much] of SLOW) {
-    const then = bounded(time + at, shot.start, endOf(shot))
-    const { x, y } = her.leans ? carriedAt(film, then, her) : { x: 0, y: 0 }
-    const gone = goes ? wentBy(film, goes, then, her) : { x: 0, y: 0 }
-    by.x += (x + gone.x) * much / 16
-    by.y += (y + gone.y) * much / 16
+    // At its beginning it is there.
+    const { x, y } = her.leans ? carriedAt(film, bounded(time + at, shot.start, endOf(shot)), her) : { x: 0, y: 0 }
+    // Where they go is the same on both sides of a cut in it.
+    const gone = goes ? wentBy(film, goes, time + at, her) : { x: 0, y: 0 }
+    by.x += (x * (1 - 1 / zoom) + gone.x) * much / 16
+    by.y += (y * (1 - 1 / zoom) + gone.y) * much / 16
   }
   return by
 }
 
-/** The time they are seen as `shot` begins, where they go somewhere in it. */
-function goesIn(film: Partial<Film>, { start }: Segment): Segment | null {
-  const visit = !film.segments || film.action ? undefined : visitBy(film as Film, ofWhom(film as Film), start)
-  return visit && isMoved(visit) ? visit : null
+/** From when to when they are seen as `shot` begins, where they go somewhere then: one time after another in which they go on from where they were is one. */
+function goesIn(film: Partial<Film>, { start }: Segment): { from: number, to: number } | null {
+  if (!film.segments || film.action) return null
+  const whole = plainOf(film as Film)
+  const visit = visitBy(whole, ofWhom(whole), start)
+  if (!visit) return null
+  const all = visitsOf(whole, ofWhom(whole))
+  const goesOn = (one: Segment, next: Segment) => Math.abs(next.start - endOf(one)) < 0.002 && sameStand(standAt(one, whole.stand, endOf(one)), standAt(next, whole.stand, next.start))
+  const own = [visit]
+  for (let next; (next = all.find(each => goesOn(own.at(-1)!, each) && !own.includes(each)));) own.push(next)
+  for (let last; (last = all.find(each => goesOn(each, own[0]) && !own.includes(each)));) own.unshift(last)
+  return own.some(isMoved) ? { from: own[0].start, to: endOf(own.at(-1)!) } : null
 }
 /** How far their face has gone by `time` from where `film` has it; put elsewhere for another time they are seen, they are not gone after. */
-function wentBy(film: Film, visit: Segment, time: number, her: Drawn): Point {
-  const [from, to] = [faceIn(film, her)!, faceIn(standing(film, Math.min(time, endOf(visit) - 0.001)), her)!]
+function wentBy(film: Film, seen: { from: number, to: number }, time: number, her: Drawn): Point {
+  const [from, to] = [faceIn(film, her)!, faceIn(standing(film, bounded(time, seen.from, seen.to - 0.001)), her)!]
   return { x: middle(to).x - middle(from).x, y: middle(to).y - middle(from).y }
 }
 
@@ -225,9 +234,9 @@ function during(film: Film, her: Drawn, shot: Segment, share: number): Box {
   const box = moved(film, her, shot, share)
   const zoom = film.frame.width / box.width
   if (zoom < 1.001) return box
-  const by = goneAfter(film, shot, shot.start + share * shot.duration, her)
+  const by = goneAfter(film, shot, shot.start + share * shot.duration, her, zoom)
   const at = middle(box)
-  return boxAt(film, zoom, { x: at.x + by.x * (1 - 1 / zoom), y: at.y + by.y * (1 - 1 / zoom) })
+  return boxAt(film, zoom, { x: at.x + by.x, y: at.y + by.y })
 }
 
 /** Swaying to a beat she goes to and fro too fast for a shot to go after her: her face goes so far across at most, by the frame's longer side. */
@@ -359,7 +368,7 @@ export function halvesOf(film: Stage & Partial<Pick<Film, 'segments'>>, her: Dra
   const after = (box: Box): Box => {
     if (!goes) return box
     const [zoom, by, at] = [film.frame.width / box.width, wentBy(film as Film, goes, shot.start + share * shot.duration, her), middle(box)]
-    return boxAt(film, zoom, { x: at.x + by.x * (1 - 1 / zoom), y: at.y + by.y * (1 - 1 / zoom) })
+    return boxAt(film, zoom, { x: at.x + by.x, y: at.y + by.y })
   }
   // Whom it is of may stand elsewhere as the second begins: that one is aimed by where they are then.
   const elsewhere = then.stand !== film.stand
@@ -418,12 +427,14 @@ export function cutsOthers(film: Film, her: Drawn, shot: Segment): boolean {
   if (!film.others || shot.kind === 'whole') return false
   const of = ofIn(film, shot)
   const at = (share: number) => shot.start + 0.01 + share * (shot.duration - 0.02)
-  const shares = [0, 0.5, 1]
+  const [own] = whom(film, her, shot)
+  const goes = goesIn(own, shot)
+  const shares = goes ? [0, 0.25, 0.5, 0.75, 1] : [0, 0.5, 1]
   // Without whom it is of there would be nobody.
   if (shares.some(share => !isOnAt(film, of, at(share)))) return false
   return shares.some(share => {
     const time = at(share)
-    const box = moved(film, her, shot, share)
+    const box = goes ? during(film, her, shot, share) : moved(film, her, shot, share)
     return everyone(film).some(who => {
       const one = her.cast?.get(who)
       if (who === of || !one || seenOf(film, who, time) === 0) return false
@@ -480,7 +491,7 @@ export function nearestIn(film: Film, time: number, her: Drawn): number {
   const seen = [moved(film, her, shot, 0), moved(film, her, shot, 1), ...(comingOf(shot) > 0 ? [beforeIt(film, her, shot, moved)] : [])]
   const there = standing(film, time)
   const place = boundsOf(there, placeOf(there, her.size))
-  const goes = goesIn(film, shot)
+  const goes = goesIn(film, shot) ?? isMoved(visitBy(film, ofWhom(film), time) ?? {})
   const [aside, over] = [place.width * BEYOND, place.height * BEYOND]
   // Going somewhere in it, they may come into any of them.
   const hers = seen.filter(box => goes || (box.x < place.x + place.width + aside && box.x + box.width > place.x - aside && box.y < place.y + place.height + over && box.y + box.height > place.y - over))

@@ -7,7 +7,7 @@ import type { Pictures, Quality } from './written.ts'
 import type { Playback } from '../edits.ts'
 import type { FigureDesk } from '../figureDesk.ts'
 import type { AgentAnswer, AgentCall, Figure, StudioHost } from '../host.ts'
-import { firstPlace } from './changing.ts'
+import { CHANGING as MOVES, firstPlace } from './changing.ts'
 import { current } from '../host.ts'
 import type { SiteState } from '../site.ts'
 import type { Bench } from './bench.ts'
@@ -774,7 +774,7 @@ export class Agent {
     const { her } = this.bench.state
     const rated: (() => void)[] = []
     const written = (step: AskedStep, now: Film) => this.asWritten(step, now, her?.run.size, rated)
-    const asked = (film.action?.lines || steps.some(({ make_room: room, row, segment, set }) => room || row !== undefined || segment?.stand || (set?.stand && steps.length > 1)) || steps.filter(({ do: what }) => what === 'film' || what === 'cast' || what === 'leave').length > 1 ? stepsOf(steps, film, her?.run.size, written) : steps.map((step, index) => stepOf(written(step, film), index, film, her?.run.size))).map(step => (her && step.do === 'split' ? { ...step, her: her.run } : step))
+    const asked = (film.action?.lines || steps.some(({ make_room: room, row, segment, set }) => room || row !== undefined || segment?.stand || ((set?.stand || set?.place || set?.keys) && steps.length > 1)) || steps.filter(({ do: what }) => what === 'film' || what === 'cast' || what === 'leave').length > 1 ? stepsOf(steps, film, her?.run.size, written) : steps.map((step, index) => stepOf(written(step, film), index, film, her?.run.size))).map(step => (her && step.do === 'split' ? { ...step, her: her.run } : step))
     const after = done(film, asked, 'agent')
     const touched = touchedBetween(film, after)
     const now = new Map(after.segments.map(segment => [segment.id, segment]))
@@ -1078,12 +1078,12 @@ const revOf = (store: Pick<FilmStore, 'opening' | 'rev'>) => `${store.opening}.$
 
 interface AskedStep { do: string, id?: string, who?: string, row?: Row, make_room?: boolean, at?: number, fix?: BeatFix, segment?: Segment, set?: Record<string, unknown> }
 
-/** One value given to what changes in `was` would change nothing: it is what its moments say. */
-function stillChanging(was: Segment, set: Partial<Segment>, index: number): void {
+/** One value `asked` for what changes in `was` would change nothing: it is what its moments say. `stand`: where they stood by then. */
+function stillChanging(was: Segment, asked: Partial<Segment>, stand: Film['stand'] | undefined, index: number): void {
   if (!was.keys) return
-  const given: Record<string, unknown> = { ...set, ...set.place, ...set.stand }
-  const had: Record<string, unknown> = { ...was, ...was.place, ...was.stand }
-  const names = Object.keys(was.keys).filter(name => given[name] !== undefined && given[name] !== had[name] && !(set.keys && name in set.keys))
+  const given: Record<string, unknown> = { ...asked, ...asked.place, ...asked.stand }
+  const had: Record<string, unknown> = { ...was, ...was.place, ...stand }
+  const names = Object.keys(was.keys).filter(name => given[name] !== undefined && given[name] !== (had[name] ?? MOVES[name as keyof typeof MOVES].usual) && !(given.keys && name in (given.keys as object)))
   if (names.length > 0) throw new Refused(index, `${names.join(', ')} of ${was.id} is set at moments. Set keys.${names[0]} instead, or with it keys: { ${names[0]}: [] } for one value all along`)
 }
 
@@ -1117,7 +1117,7 @@ function stepOf(step: AskedStep, index: number, film: Film, canvas: Size = film.
       else if ('stand' in set) Object.assign(set, { stand: undefined })
       // Nothing of it: it fills the frame again.
       if (set.place) Object.assign(set, { place: Object.keys(set.place).length > 0 ? { ...(was?.place ?? firstPlace(film, 'media' in set ? set.media : was?.media)), ...(set.place as Partial<Placed>) } : undefined })
-      if (was) stillChanging(was, set, index)
+      if (was) stillChanging(was, step.set!, was.row === 'show' ? was.stand ?? (otherOf(film, was.who) ?? film).stand : undefined, index)
       // What it was aimed at aside was aside of the other kind.
       return { do: 'change', id, set: was?.row === 'camera' && set.kind !== undefined && set.kind !== was.kind ? { zoom: undefined, x: undefined, y: undefined, ...set } : set }
     }

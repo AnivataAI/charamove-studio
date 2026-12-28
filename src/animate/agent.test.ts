@@ -924,6 +924,17 @@ test('a picture is laid before everyone and moved as it goes on; what is left ou
   assert.equal(one().place, undefined)
 })
 
+test('one who walks is mirrored, made smaller and put lower, but not put across', async () => {
+  const { bench, did, failed } = await studio()
+  await did('open_project', { new: 'a' })
+  bench.perform([{ do: 'film', set: { figure: { key: 'mira', package: 'p2', name: 'Mira' } } }, { do: 'add', segment: { id: 'v', row: 'show', kind: 'on', start: 0, duration: 5, keys: { x: [{ at: 0, value: 0.2 }, { at: 5, value: 0.8 }] } } }], 'x', { by: HAND })
+  const change = async (set: object) => ({ base_rev: (await did('get_project')).rev, label: 'x', steps: [{ do: 'change', id: 'v', set }] })
+  await did('edit_timeline', await change({ stand: { flip: true, size: 0.7, y: 1.1 } }))
+  const { flip, size, y } = bench.film!.segments[0].stand!
+  assert.deepEqual([flip, size, y], [true, 0.7, 1.1])
+  assert.match((await failed('edit_timeline', await change({ stand: { x: 0.4 } }))).how, /x of v is set at moments/)
+})
+
 test('one value for what is set at moments is not taken, for it would change nothing', async () => {
   const { bench, did, failed } = await studio()
   await did('open_project', { new: 'a' })
@@ -933,4 +944,9 @@ test('one value for what is set at moments is not taken, for it would change not
   await did('edit_timeline', await change({ place: { x: 0.2, size: 0.5 } }))
   await did('edit_timeline', await change({ place: { x: 0.9 }, keys: { x: [] } }))
   assert.deepEqual([bench.film!.segments[0].place, bench.film!.segments[0].keys], [{ x: 0.9, y: 0.5, size: 0.5 }, undefined])
+  // Of several at once each goes on from what the one before it made.
+  const steps = async (...sets: object[]) => ({ base_rev: (await did('get_project')).rev, label: 'x', steps: sets.map(set => ({ do: 'change', id: 'p1', set })) })
+  await did('edit_timeline', await steps({ place: { size: 0.8 } }, { place: { y: 0.9 } }, { keys: { opacity: [{ at: 1, value: 0 }], x: [{ at: 0, value: 0 }] } }))
+  await did('edit_timeline', await steps({ keys: { x: [] } }, { place: { x: 0.4 }, opacity: 1 }))
+  assert.deepEqual([bench.film!.segments[0].place, bench.film!.segments[0].keys], [{ x: 0.4, y: 0.9, size: 0.8 }, { opacity: [{ at: 1, value: 0 }] }])
 })

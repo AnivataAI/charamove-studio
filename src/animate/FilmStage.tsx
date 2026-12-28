@@ -10,7 +10,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { captionAt, laidOn, movedTo } from './captions'
 import { carried } from './entrances'
 import { seenAt } from './adding'
-import { setTo } from './changing'
+import { isMoved, setTo } from './changing'
 import { nearIn } from './Keyed'
 import { turnedBack } from './turned'
 import { aimedBy, aimOf, highAt, nearestFor, placeOf, pullOf, shotAt, shotViewAt, viewAt, zoomedOn } from './camera'
@@ -242,7 +242,7 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
     const from = { x: event.clientX, y: event.clientY, stand: held?.film.stand ?? film.stand }
     /** Put elsewhere for this time alone: when it is the one chosen, or has a place of its own already. */
     const by = held && visitBy(film, held.who, now)
-    const visit = by && (by.stand || by.keys || by.id === chosen?.id) ? { ...by, stand: by.stand ?? plainOf(held!.film).stand } : null
+    const visit = by && (by.stand || isMoved(by) || by.id === chosen?.id) ? { ...by, stand: by.stand ?? plainOf(held!.film).stand } : null
     const key = `stand ${performance.now()}`
     element.setPointerCapture(event.pointerId)
     const round = (value: number) => Math.round(value * 1000) / 1000

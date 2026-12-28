@@ -102,7 +102,8 @@ export function filmOf(film: Film, who: Who): Film {
 export const showsOf = ({ segments }: Pick<Film, 'segments'>, who: Who): Segment[] => segments.filter(segment => segment.row === 'show' && segment.who === who).sort((a, b) => a.start - b.start)
 
 const shows = new WeakMap<readonly Segment[], Map<Who, Segment[]>>()
-function visitsOf(film: Pick<Film, 'segments'>, who: Who): Segment[] {
+/** As `showsOf`, kept. */
+export function visitsOf(film: Pick<Film, 'segments'>, who: Who): Segment[] {
   let known = shows.get(film.segments)
   if (!known) shows.set(film.segments, known = new Map())
   let all = known.get(who)
@@ -143,7 +144,7 @@ export function standing(film: Film, time: number): Film {
 
 /** The film that `film` is, them standing somewhere, of. */
 export const plainOf = (film: Film): Film => plains.get(film) ?? film
-const sameStand = (one: Film['stand'], other: Film['stand']) => one === other || (['x', 'y', 'size', 'angle', 'flip'] as const).every(name => one[name] === other[name])
+export const sameStand = (one: Film['stand'], other: Film['stand']) => one === other || (['x', 'y', 'size', 'angle', 'flip'] as const).every(name => one[name] === other[name])
 
 /** Everywhere the one `film` is of stands in it. */
 export const placesOf = (film: Film): Film['stand'][] => [film.stand, ...visitsOf(film, whose.get(film)).flatMap(({ stand }) => stand ?? [])]
