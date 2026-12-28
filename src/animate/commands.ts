@@ -219,11 +219,11 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       const under = segment.under === undefined ? null : parted(segment.under, share)
       const half = (index: 0 | 1) => ({ ...(text ? { text: text[index] } : {}), ...(text && under ? { under: under[index] } : {}) })
       // One who is seen on goes on being seen: they come once, and go once.
-      const shots = segment.row === 'show' ? [{ fadeOut: undefined, leave: undefined }, { fadeIn: undefined, enter: undefined }] : segment.cut ? [{ cut: cutsIn(segment) ? 'in' : undefined }, { cut: cutsOut(segment) ? 'out' : undefined }] as const : segment.row !== 'camera' ? [{}, {}] : step.her ? halvesOf({ ...next, segments: segments.filter(segment => segment !== null) }, step.her, segment, share) : [{}, { fadeIn: undefined }]
+      const shots: readonly Partial<Segment>[] = segment.row === 'show' ? [{ fadeOut: undefined, leave: undefined }, { fadeIn: undefined, enter: undefined }] : segment.cut ? [{ cut: cutsIn(segment) ? 'in' : undefined }, { cut: cutsOut(segment) ? 'out' : undefined }] as const : segment.row !== 'camera' ? [{}, {}] : step.her ? halvesOf({ ...next, segments: segments.filter(segment => segment !== null) }, step.her, segment, share) : [{}, { fadeIn: undefined }]
       const first = tidied({ ...segment, ...lineOf(segment), ...half(0), ...shots[0], duration: step.at - segment.start, source: by, locked: true })
       segments[index] = first
       const { id: _, source: __, ...rest } = segment
-      add({ ...rest, ...lineOf(segment), ...half(1), ...shots[1], start: step.at, duration: endOf(segment) - step.at, peak: undefined, locked: true, ...intoAfter(segment, step.at - segment.start, next), id: step.as }, at, by)
+      add({ ...rest, ...lineOf(segment), ...half(1), ...shots[1], start: step.at, duration: endOf(segment) - step.at, peak: undefined, locked: true, ...intoAfter(shots[1].keys ? { ...segment, keys: shots[1].keys } : segment, step.at - segment.start, next), id: step.as }, at, by)
     } else if (step.do === 'film') {
       const { words, captions, lettering, ...set } = step.set
       const was = next.seconds

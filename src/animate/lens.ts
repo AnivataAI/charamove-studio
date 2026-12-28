@@ -37,9 +37,9 @@ const slidAt = (shot: Segment, gone: number) => bounded(from(shot) + wayOf(shot.
 
 /** What `shot` does by itself, `gone` of its way behind it. */
 export function lensOf(shot: Segment, gone: number): Lens {
-  const { roll = 0, turn = 0, leans = 0, depth = 0, hand = 0, beat = 0 } = shot
+  const { roll = 0, turn = 0, leans = 0, depth = 0, hand = 0, beat = 0, keys } = shot
   const around = isAround(shot.move)
-  return { roll: roll + turn * gone, most: Math.max(leans, Math.abs(roll), Math.abs(roll + turn)), depth, slide: around ? slidAt(shot, gone) : 0, slides: around ? 1 : 0, hand, beat }
+  return { roll: roll + turn * gone, most: Math.max(leans, Math.abs(roll), Math.abs(roll + turn), ...(keys?.roll ?? []).map(({ value }) => Math.abs(value))), depth, slide: around ? slidAt(shot, gone) : 0, slides: around ? 1 : 0, hand, beat }
 }
 
 /** What to set of the halves of a shot, cut in two with `gone` of its way behind it. */

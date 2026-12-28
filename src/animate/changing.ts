@@ -18,18 +18,25 @@ export const CHANGING = {
   angle: { least: -3600, most: 3600, usual: 0 },
   opacity: { least: 0, most: 1, usual: 1 },
   gain: { least: 0, most: 2, usual: 1 },
+  zoom: { least: 0.1, most: 8, usual: 1 },
+  roll: { least: -20, most: 20, usual: 0 },
 } as const
 export type Changing = keyof typeof CHANGING
 export type Changes = Partial<Record<Changing, readonly Moment[]>>
 
 const OF_PLACE = ['x', 'y', 'size', 'angle'] as const
+/** What of a shot: aimed so far aside, so much nearer than its kind, leaning so far. */
+export const OF_AIM = ['x', 'y', 'zoom'] as const
+const OF_SHOT = [...OF_AIM, 'roll'] as const
+/** A shot is aimed so far aside at most, in what is seen of it. */
+const ASIDE = [-8, 8] as const
 const isOfPlace = (name: Changing): name is (typeof OF_PLACE)[number] => OF_PLACE.includes(name as never)
 /** What says where `segment` is: a figure stands, by their middle and foot; a picture lies, by its middle. */
-const whereOf = ({ row }: Pick<Segment, 'row'>) => (row === 'show' ? 'stand' : 'place')
+const whereOf = ({ row }: Pick<Segment, 'row'>, name: Changing) => (row === 'camera' || !isOfPlace(name) ? null : row === 'show' ? 'stand' : 'place')
 /** So large, in heights of the frame, a figure may be. */
 export const FIGURE_SIZES = [0.05, 5] as const
 /** Between which `name` of it lies. */
-const rangeOf = ({ row }: Pick<Segment, 'row'>, name: Changing): readonly [number, number] => (row === 'show' && name === 'size' ? FIGURE_SIZES : [CHANGING[name].least, CHANGING[name].most])
+const rangeOf = ({ row }: Pick<Segment, 'row'>, name: Changing): readonly [number, number] => (row === 'show' && name === 'size' ? FIGURE_SIZES : row === 'camera' && isOfPlace(name) ? ASIDE : [CHANGING[name].least, CHANGING[name].most])
 /** The most moments one is set at. */
 const MOST_MOMENTS = 500
 const APART = 0.001
@@ -38,6 +45,7 @@ const tidy = (value: number) => Math.round(value * 1000) / 1000
 /** What of `segment` may change. */
 export function changesOf({ row, place }: Pick<Segment, 'row' | 'place'>): readonly Changing[] {
   if (row === 'sound') return ['gain']
+  if (row === 'camera') return OF_SHOT
   if (row === 'show') return [...OF_PLACE, 'opacity']
   if (row !== 'backdrop' && row !== 'front') return []
   return place ? [...OF_PLACE, 'opacity'] : ['opacity']
@@ -60,6 +68,8 @@ export function wrongChanges(segment: Segment): string | null {
   if (typeof keys !== 'object' || keys === null || Array.isArray(keys)) return 'keys must be an object: lists of moments, by what they are of'
   const may = changesOf(segment)
   for (const [name, moments] of Object.entries(keys) as [Changing, readonly unknown[]][]) {
+    // Each would have it somewhere else.
+    if (segment.row === 'camera' && (name === 'roll' ? segment.turn !== undefined : segment.move && !segment.move.startsWith('around'))) return `keys, ${name}: with them a shot has no ${name === 'roll' ? 'turn' : 'move'} of its own (only around-left and around-right go with them); take that away`
     if (!may.includes(name)) return `keys, ${String(name).slice(0, 40)}: ${may.length > 0 ? `what changes here is ${may.join(', ')}${segment.place || (segment.row !== 'backdrop' && segment.row !== 'front') ? '' : '; with place also x, y, size and angle'}` : 'nothing changes so on this row'}`
     if (!Array.isArray(moments) || moments.length === 0 || moments.length > MOST_MOMENTS) return `keys, ${name}: a list of 1 to ${MOST_MOMENTS} moments, { at, value, ease }`
     let last = -Infinity
@@ -94,15 +104,43 @@ export const changesAfter = (keys: Changes, by: number): Changes =>
   Object.fromEntries(Object.entries(keys).map(([name, moments]) => [name, moments.map(each => ({ ...each, at: tidy(each.at - by) }))]))
 
 /** What it is where it does not change. */
-const steady = (segment: Pick<Segment, 'place' | 'stand' | 'opacity' | 'gain'>, name: Changing): number =>
-  (isOfPlace(name) ? (segment.place ?? segment.stand)?.[name] : segment[name]) ?? CHANGING[name].usual
+const steady = (segment: Asked, name: Changing): number => {
+  const where = whereOf(segment, name)
+  return (where ? segment[where]?.[name as (typeof OF_PLACE)[number]] : segment[name as 'opacity']) ?? usualOf(segment, name)
+}
+/** What `name` of it is where nothing says it. */
+export const usualOf = ({ row }: Pick<Segment, 'row'>, name: Changing): number => (row === 'camera' && isOfPlace(name) ? 0 : CHANGING[name].usual)
 
-type Asked = Pick<Segment, 'start' | 'keys' | 'place' | 'stand' | 'opacity' | 'gain'>
+type Asked = Pick<Segment, 'row' | 'start' | 'keys' | 'place' | 'stand' | 'opacity' | 'gain' | 'x' | 'y' | 'zoom' | 'roll'>
 /** What `name` of `segment` is at `time` of the film. */
 export function valueAt(segment: Asked, name: Changing, time: number): number {
   const moments = segment.keys?.[name]
-  return moments ? keyedAt<number>(moments, time - segment.start) : steady(segment, name)
+  if (!moments) return steady(segment, name)
+  // Every moment as much nearer than the last.
+  if (name === 'zoom') return Math.exp(keyedAt<number>(moments, time - segment.start, value => Math.log(value as number)))
+  return segment.row === 'camera' && name !== 'roll' ? asideAt(segment, name as 'x' | 'y', moments, time) : keyedAt<number>(moments, time - segment.start)
 }
+/** How far a shot is aimed aside at `time`, in what is seen then: straight there across the picture, as it comes nearer or goes back. */
+function asideAt(shot: Asked, name: 'x' | 'y', moments: readonly Moment[], time: number): number {
+  const at = time - shot.start
+  const next = moments.findIndex(each => each.at > at)
+  if (next <= 0) return moments.at(next < 0 ? -1 : 0)!.value
+  const [from, to] = [moments[next - 1], moments[next]]
+  const wide = (at: number) => 1 / valueAt(shot, 'zoom', shot.start + at)
+  const [was, now, then] = [wide(from.at), wide(at), wide(to.at)]
+  const zooms = shot.keys!.zoom
+  const index = zooms?.findIndex(each => each.at === from.at) ?? -1
+  const together = index >= 0 && zooms![index + 1]?.at === to.at && zooms![index].ease === from.ease && Math.abs(then - was) > 0.01 * was
+  const gone = together ? (was - now) / (was - then) : keyedAt<number>([{ ...from, value: 0 }, { ...to, value: 1 }], at)
+  return (from.value * was + (to.value * then - from.value * was) * gone) / now
+}
+/** `shot` as it is aimed and leans at `time`. */
+export function shotThen(shot: Segment, time: number): Segment {
+  if (!shot.keys) return shot
+  return { ...shot, ...Object.fromEntries(OF_SHOT.flatMap(name => (shot.keys![name] ? [[name, valueAt(shot, name, time)]] : []))) }
+}
+/** Whether what a shot is of is set at moments. */
+export const isAimedByKeys = ({ keys }: Pick<Segment, 'keys'>): boolean => keys !== undefined && OF_AIM.some(name => keys[name])
 export const opacityAt = (segment: Asked, time: number): number => valueAt(segment, 'opacity', time)
 export const gainAt = (segment: Asked, time: number): number => valueAt(segment, 'gain', time)
 /** Where it lies at `time`; null where it fills the frame. */
@@ -139,13 +177,13 @@ export function setOf(segment: Segment, name: Changing, time: number, within: nu
 
 /** What to change of `segment` for these to be so at `time`: at that moment where they change, else all along. */
 export function setTo(segment: Segment, values: Partial<Record<Changing, number>>, time: number, within: number): Partial<Segment> {
-  const change: { place?: Placed, stand?: Placed, opacity?: number, gain?: number, keys?: Changes } = {}
-  const where = whereOf(segment)
+  const change: { place?: Placed, stand?: Placed, keys?: Changes } & Partial<Record<Changing, number>> = {}
   for (const [name, asked] of Object.entries(values) as [Changing, number][]) {
     const value = bounded(segment, name, asked)
     const moments = segment.keys?.[name]
+    const where = whereOf(segment, name)
     if (moments) change.keys = { ...change.keys, [name]: withMoment(moments, momentOf(segment, time), value, within) }
-    else if (isOfPlace(name)) change[where] = { ...(change[where] ?? segment[where]!), [name]: value }
+    else if (where) change[where] = { ...(change[where] ?? segment[where]!), [name]: value }
     else change[name] = value
   }
   return change
@@ -168,8 +206,8 @@ export function turnedAt(segment: Segment, names: readonly Changing[], time: num
   const off = names.every(name => setOf(segment, name, time, within).on)
   let change: Partial<Segment> = {}
   const keys: Record<string, readonly Moment[] | null> = {}
-  const where = whereOf(segment)
   for (const name of names) {
+    const where = whereOf(segment, name)
     const moments = segment.keys?.[name] ?? []
     const value = bounded(segment, name, valueAt(segment, name, segment.start + at))
     if (!off) {
@@ -178,7 +216,7 @@ export function turnedAt(segment: Segment, names: readonly Changing[], time: num
     }
     const left = moments.filter((_, index) => index !== nearest(moments, at, within))
     keys[name] = left.length > 0 ? left : null
-    if (left.length === 0) change = { ...change, ...(isOfPlace(name) ? { [where]: { ...(change[where] ?? segment[where]!), [name]: value } } : { [name]: value }) }
+    if (left.length === 0) change = { ...change, ...(where ? { [where]: { ...(change[where] ?? segment[where]!), [name]: value } } : { [name]: value }) }
   }
   return { ...change, keys: keys as Changes }
 }

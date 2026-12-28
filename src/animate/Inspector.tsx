@@ -320,7 +320,7 @@ function Chosen({ bench, state, film, segment, act, onChoose, onError }: { bench
       </>
     )
   } else if (row === 'camera') {
-    far = <ShotFraming state={state} film={film} shot={segment} onChange={set} />
+    far = <ShotFraming bench={bench} state={state} film={film} shot={segment} onChange={set} />
     body = <ShotComing shot={segment} onChange={set} />
   } else if (row === 'mouth') {
     if (state.her?.without.includes('mouth')) body = <p className="hint">{words.characterCannot(state.her.without)}</p>

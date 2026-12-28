@@ -10,7 +10,7 @@ import type { Film, Move, Segment } from './document.ts'
 import { nearestBy, STILL, steeredBox } from '../scenes/steer.ts'
 import { AS_ANYONE, type Rises } from '../looking.ts'
 import { everyone, filmOf, isOnAt, ofWhom, plainOf, sameStand, seenOf, standing, visitBy, visitsOf, wholeFilm } from './cast.ts'
-import { isMoved, largestAt, standAt } from './changing.ts'
+import { isAimedByKeys, isMoved, largestAt, OF_AIM, shotThen, standAt } from './changing.ts'
 import { endOf, FRAMINGS } from './document.ts'
 import { between as passing, halvesOfLens, heldAt, isAround, type Lens, lensOf, nearestOf, PLAIN, seenBy, type View } from './lens.ts'
 import { momentOf } from './sample.ts'
@@ -271,7 +271,7 @@ export function calmed<T extends Asked>(hers: readonly T[], film: Film, her: Dra
     const swing = (Math.abs(left.x) + Math.abs(right.x)) * standing(film, each.start).stand.size * film.frame.height / her.size.height
     if (each.kind !== 'sway' || swing === 0) return each
     const seen = shots.filter(shot => Math.min(until(each), until(shot)) - Math.max(each.start, shot.start) > GLIMPSE)
-    const zoom = Math.max(1, ...seen.flatMap(shot => [0, 1].map(share => film.frame.width / moved(film, her, shot as Segment, share).width)))
+    const zoom = Math.max(1, ...seen.flatMap(shot => turnsOf(shot as Segment).map(share => film.frame.width / moved(film, her, shot as Segment, share).width)))
     const most = ACROSS * Math.max(film.frame.width, film.frame.height) / (swing * zoom)
     return farthest > most ? { ...each, amount: Math.max(0.01, Math.floor((each.amount ?? 0) * most / farthest * 1000) / 1000) } : each
   })
@@ -286,7 +286,16 @@ export function landsIn(film: Film, her: Drawn, shot: Segment): boolean {
 }
 
 /** What it is of by its own move alone. */
-const moved = (film: Pick<Film, 'frame' | 'stand'>, her: Drawn, shot: Segment, share: number): Box => movedBy(film, her, shot, soft(bounded(share, 0, 1), shot.ease))
+const moved = (film: Pick<Film, 'frame' | 'stand'>, her: Drawn, shot: Segment, share: number): Box => movedBy(film, her, shotThen(shot, shot.start + bounded(share, 0, 1) * shot.duration), soft(bounded(share, 0, 1), shot.ease))
+/** Where of `shot`, in shares of it, it may be farthest, nearest or most aside. */
+const turnsOf = ({ keys, duration }: Pick<Segment, 'duration'> & { keys?: Segment['keys'] }): number[] => [...new Set([0, 1, ...OF_AIM.flatMap(name => (keys?.[name] ?? []).map(({ at }) => bounded(at / duration, 0, 1)))])]
+/** To be set of a shot that moves by itself for it to do that by moments: each may then be set. */
+export function keysOfMove(film: Pick<Film, 'frame' | 'stand'>, her: Drawn, shot: Segment): Partial<Segment> {
+  ;[film, her] = whom(film, her, shot)
+  const [begins, ends] = [0, 1].map(gone => aimAt(film, her, shot.kind, movedBy(film, her, shot, gone)))
+  const way = (name: (typeof OF_AIM)[number]) => [{ at: 0, value: begins[name], ...(shot.ease && shot.ease !== 'soft' ? { ease: shot.ease } : {}) }, { at: shot.duration, value: ends[name] }]
+  return { ...begins, move: undefined, keys: { ...shot.keys, x: way('x'), y: way('y'), zoom: way('zoom') } }
+}
 
 /** The same with `gone` of its way behind it. */
 function movedBy(film: Pick<Film, 'frame' | 'stand'>, her: Drawn, shot: Segment, gone: number): Box {
@@ -376,6 +385,13 @@ export function shotAt(film: Pick<Film, 'segments' | 'seconds'>, time: number): 
   return shotsOf(film).findLast(shot => shot.start <= at && at < endOf(shot) + 0.002) ?? null
 }
 
+/** What sets how `shot` is aimed, at each moment that any of it is set at, made anew. */
+function again(shot: Segment, made: (then: Segment) => Required<Pick<Segment, 'x' | 'y' | 'zoom'>>): Segment['keys'] {
+  const all = new Map(OF_AIM.flatMap(name => shot.keys?.[name] ?? []).map(({ at, ease }) => [at, ease]))
+  const each = [...all].sort(([one], [other]) => one - other).map(([at, ease]) => ({ at, ease, to: made(shotThen(shot, shot.start + at)) }))
+  return Object.fromEntries(OF_AIM.map(name => [name, each.map(({ at, ease, to }) => ({ at, value: to[name], ...(ease ? { ease } : {}) }))]))
+}
+
 /** What to set of the halves of a shot cut in two, `share` of it over: what was seen there still is, and the second does not come over again. */
 export function halvesOf(film: Stage & Partial<Pick<Film, 'segments'>>, her: Drawn, shot: Segment, share: number): [Partial<Segment>, Partial<Segment>] {
   const [then] = whom(film, her, { ...shot, start: shot.start + share * shot.duration })
@@ -392,9 +408,10 @@ export function halvesOf(film: Stage & Partial<Pick<Film, 'segments'>>, her: Dra
   // One that goes after them is of the same of them all along, and as near, however large they are by then.
   const still = (): Partial<Segment> => {
     if (!elsewhere) return {}
-    if (!goes) return aimed(aimOf(film, her, shot))
+    if (!goes) return isAimedByKeys(shot) ? { ...aimed(aimOf(film, her, shot)), keys: { ...shot.keys, ...again(shot, each => aimed(aimOf(film, her, each))) } } : aimed(aimOf(film, her, shot))
     const [was, is] = [film, then].map(film => nearnessOf(film, faceIn(film, her), shot.kind))
-    return was === is ? {} : { zoom: thousandths((shot.zoom ?? 1) * was / is) }
+    const as = (zoom = 1) => thousandths(bounded(zoom * was / is, 0.1, 8))
+    return was === is ? {} : { zoom: as(shot.zoom), ...(shot.keys?.zoom ? { keys: { ...shot.keys, zoom: shot.keys.zoom.map(each => ({ ...each, value: as(each.value) })) } } : {}) }
   }
   const gone = soft(share, shot.ease)
   /** How either half is aimed where it goes after them, `as` large as they are then. */
@@ -458,7 +475,7 @@ export function cutsOthers(film: Film, her: Drawn, shot: Segment): boolean {
   const at = (share: number) => shot.start + 0.01 + share * (shot.duration - 0.02)
   const [own] = whom(film, her, shot)
   const goes = goesIn(own, shot)
-  const shares = goes ? [0, 0.25, 0.5, 0.75, 1] : [0, 0.5, 1]
+  const shares = isAimedByKeys(shot) ? [...turnsOf(shot), 0.25, 0.5, 0.75] : goes ? [0, 0.25, 0.5, 0.75, 1] : [0, 0.5, 1]
   // Without whom it is of there would be nobody.
   if (shares.some(share => !isOnAt(film, of, at(share)))) return false
   return shares.some(share => {
@@ -482,11 +499,11 @@ function lensAt(film: Film, time: number): Lens {
   const shot = shotAt(film, time)
   if (!shot) return PLAIN
   const share = bounded((time - shot.start) / shot.duration, 0, 1)
-  const now = lensOf(shot, soft(share, shot.ease))
+  const now = lensOf(shotThen(shot, time), soft(share, shot.ease))
   const [coming, since] = [comingOf(shot), time - shot.start]
   if (since >= coming) return now
   const last = lastBefore(film, shot)
-  return passing(last ? lensOf(last, soft(bounded((shot.start - last.start) / last.duration, 0, 1), last.ease)) : PLAIN, now, soft(since / coming, shot.ease))
+  return passing(last ? lensOf(shotThen(last, shot.start), soft(bounded((shot.start - last.start) / last.duration, 0, 1), last.ease)) : PLAIN, now, soft(since / coming, shot.ease))
 }
 
 /** What of the picture is seen at `time`, in the frame's pixels: as its shot has it and holds it, and where a scene takes it from there (../scenes/steer.ts). */
@@ -517,10 +534,10 @@ export function nearestIn(film: Film, time: number, her: Drawn): number {
   const shot = shotAt(film, time)
   if (!shot) return nearestBy(film, Math.min(time, film.seconds - 0.001), time + 0.001)
   // Going after her moves it, and makes it no nearer.
-  const seen = [moved(film, her, shot, 0), moved(film, her, shot, 1), ...(comingOf(shot) > 0 ? [beforeIt(film, her, shot, moved)] : [])]
+  const seen = [...turnsOf(shot).map(share => moved(film, her, shot, share)), ...(comingOf(shot) > 0 ? [beforeIt(film, her, shot, moved)] : [])]
   const there = standing(film, time)
   const place = boundsOf(there, placeOf(there, her.size))
-  const goes = goesIn(film, shot) ?? isMoved(visitBy(film, ofWhom(film), time) ?? {})
+  const goes = isAimedByKeys(shot) || goesIn(film, shot) || isMoved(visitBy(film, ofWhom(film), time) ?? {})
   const [aside, over] = [place.width * BEYOND, place.height * BEYOND]
   // Going somewhere in it, they may come into any of them.
   const hers = seen.filter(box => goes || (box.x < place.x + place.width + aside && box.x + box.width > place.x - aside && box.y < place.y + place.height + over && box.y + box.height > place.y - over))
@@ -542,7 +559,7 @@ function sizeIn(film: Film, time: number, shot: Segment | null): number {
 /** How many times larger than she was drawn she is seen in `shot`, exported: well over 1 she is soft. */
 export function enlarged(film: Film, shot: Segment, her: Drawn): number {
   ;[film, her] = whom(film, her, shot)
-  return sizeIn(film, shot.start, shot) * film.frame.height / her.size.height * film.frame.width / Math.min(moved(film, her, shot, 0).width, moved(film, her, shot, 1).width)
+  return sizeIn(film, shot.start, shot) * film.frame.height / her.size.height * film.frame.width / Math.min(...turnsOf(shot).map(share => moved(film, her, shot, share).width))
 }
 /** From here on it is seen. */
 export const SOFT = 1.6
