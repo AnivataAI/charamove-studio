@@ -122,6 +122,7 @@ Add these under **Source**. Files are copied into the app, and the originals are
 - Japanese is read with a dictionary, Chinese by pinyin, and English with a pronouncing dictionary. Wrong readings can be corrected beside the text.
 - Without text, the mouth follows the sound alone and may miss sounds made with closed lips (m, b, p).
 - For loud singing, **Mouth size** under **Picture** opens the mouth up to one and a half times as far, throughout the film. **Mouth offset** moves it all earlier or later.
+- **Opening and ending** under **Picture** fades the whole film in from a colour and out to it, words included. Sound does not fade with it.
 - With music, the draft follows the parts of the song: verse, quiet part and chorus each have their own backdrop in the characters' colours, a chorus mostly opens with a wide shot, and shots change faster in it. Without music there is one backdrop for all of it. **Regenerate** gives other backdrops. They are left out where you put a backdrop of your own, chose another background colour, removed all of them, or had a draft without them.
 - With music, movement follows the beat: smaller in quiet passages, larger in loud ones. If the beat was detected wrongly, correct its position, speed or bar length. Music alone gives a draft with the mouth still.
 - No AI model is used. Anything you changed by hand is kept when you generate again.
@@ -146,7 +147,11 @@ Amounts go up to 100. Two body movements, **Rise** (stretching up) and **Sink** 
 
 A picture or a video fills the frame behind the characters, or lies anywhere in it. Select it and choose **Free** under **Area**: drag it on the picture, drag a corner to resize it, and drag the handle above it to turn it. It snaps to the middle of the frame and to straight angles; hold Shift to place it freely. **Position** puts it behind the characters or in front of them. In front it stays where it is in the frame; behind them it moves with the shot. To add one in front directly, right-click the foreground or backdrop row.
 
-Its place, size, rotation and opacity can change over time, and so can the volume of a sound. Press the diamond next to a setting to add a keyframe at the playhead, move the playhead and change the setting again, or drag on the picture; the diamond next to **Placement** sets all four at once. Keyframes are marked on the segment as they are for code scenes, and move with it.
+Part of a backdrop can stand in front of the characters, such as a desk they sit at or a railing. Select the backdrop and choose **Outlined area** under **In front of characters**, then draw around it on the picture: click to add points, or drag to trace; click the first point or press Return to finish. Drag the points to adjust them. For shapes that are hard to outline, choose a black and white picture instead; the characters are hidden where it is white. **All of it** puts a transparent picture, such as a cut-out desk, in front of the characters while it still moves with the shot. In a video, outline something that does not move.
+
+**Darken** makes a backdrop darker and leaves the characters as they are.
+
+Its place, size, rotation, opacity and darkness can change over time, and so can the volume of a sound. Press the diamond next to a setting to add a keyframe at the playhead, move the playhead and change the setting again, or drag on the picture; the diamond next to **Placement** sets all four at once. Keyframes are marked on the segment as they are for code scenes, and move with it.
 
 ### Text
 

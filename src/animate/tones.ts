@@ -68,7 +68,7 @@ export function stretchesOf(film: Film): Stretch[] {
     const over = own.filter(segment => joins(film, segment))
     const there = over.length === 0 ? own : all.filter(segment => own.includes(segment) || over.some(({ start, duration }) => touching(segment, start, start + duration)))
     const hashOf = (id: unknown) => (typeof id === 'string' && Object.hasOwn(film.media, id) ? film.media[id].hash : id)
-    const what = there.map(({ row, text, look, values, opacity, place, keys, blend, mask, only, media, scene }) => [row, text, look, values && Object.entries(values).map(([name, value]) => [name, hashOf(value)]), opacity, place, keys, blend, hashOf(mask), only, hashOf(media), film.scenes?.[scene!] && codeOf(film.scenes[scene!])])
+    const what = there.map(({ row, text, look, values, opacity, dim, place, keys, blend, mask, only, media, scene }) => [row, text, look, values && Object.entries(values).map(([name, value]) => [name, hashOf(value)]), opacity, dim, place, keys, blend, hashOf(mask), only, hashOf(media), film.scenes?.[scene!] && codeOf(film.scenes[scene!])])
     const when = there.map(({ start, duration, into, rate, overlap, fadeIn, fadeOut, layer }) => [start, duration, into, fadeIn, fadeOut, layer, ...(rate === undefined && overlap === undefined ? [] : [rate, overlap])])
     const steady = there.every(({ kind, fadeIn, fadeOut, keys }) => (kind === 'picture' || kind === 'text') && !keys && !fadeIn && !fadeOut)
     const parts = steady ? 1 : Math.max(1, Math.round((to - from) / LONG))
@@ -120,7 +120,7 @@ export async function tonesFor(film: Film, backdrops: Backdrops, { signal, onLea
   const stretches = missing(film, which)
   if (stretches.length === 0 || signal?.aborted) return
   // What is under the words alone: without a shot, and nobody there.
-  const bare = apart({ ...film, lettering: undefined, segments: film.segments.filter(({ row }) => row === 'backdrop' || (row === 'front' && !isUnder(film)) || row === 'sound') }, false)
+  const bare = apart({ ...film, lettering: undefined, fades: undefined, segments: film.segments.filter(({ row }) => row === 'backdrop' || (row === 'front' && !isUnder(film)) || row === 'sound') }, false)
   // What never comes is not waited for once it is not wanted.
   const stopped = new Promise<void>(resolve => { signal?.addEventListener('abort', () => { resolve() }, { once: true }) })
   const page = new OffscreenCanvas(Math.max(1, Math.round(HIGH * film.frame.width / film.frame.height)), HIGH).getContext('2d', { alpha: false, willReadFrequently: true })!

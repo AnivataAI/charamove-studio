@@ -7,11 +7,13 @@ import type { Drawn } from './camera.ts'
 import type { Blend, Film, Segment } from './document.ts'
 import type { Who } from './cast.ts'
 import type { Pictures } from '../scenes/room.ts'
-import { fillsAt, largeAs, opacityAt, placeAt } from './changing.ts'
+import type { Placed } from './changing.ts'
+import { dimAt, fillsAt, largeAs, opacityAt, placeAt } from './changing.ts'
 import { type Box, highAt, leftIn, placeOf, viewAt } from './camera.ts'
 import { drawCaption } from './captions.ts'
 import { carried } from './entrances.ts'
 import { comes, filmOf, idOf, inOrder, seenOf, standing, wholeFilm, whoOf } from './cast.ts'
+import { along } from './covers.ts'
 import { endOf } from './document.ts'
 import { around } from './lens.ts'
 import { isPart, partsOf } from '../scenes/parts.ts'
@@ -69,10 +71,10 @@ const covers = (film: Film, segment: Segment, time: number) => opacityAt(segment
 /** What is masked is drawn by itself first, and so are the figures it is masked by: a page for each, as large as the picture is. */
 const pages = new Map<string, OffscreenCanvasRenderingContext2D>()
 /** The preview and an export may go on at once, each of its own size. */
-const MOST_PAGES = 6
+const MOST_PAGES = 10
 /** Lets go of them: they are made again where they are needed. */
 export const dropPages = (): void => { pages.clear(); dropAlpha() }
-function pageFor(name: 'layer' | 'figures' | 'dark', { width, height }: { width: number, height: number }): OffscreenCanvasRenderingContext2D {
+function pageFor(name: 'layer' | 'figures' | 'dark' | 'covers' | 'covered', { width, height }: { width: number, height: number }): OffscreenCanvasRenderingContext2D {
   const key = `${name} ${width} ${height}`
   const page = pages.get(key) ?? new OffscreenCanvas(width, height).getContext('2d')!
   pages.delete(key)
@@ -84,6 +86,69 @@ function pageFor(name: 'layer' | 'figures' | 'dark', { width, height }: { width:
   page.setTransform(1, 0, 0, 1, 0, 0)
   page.clearRect(0, 0, width, height)
   return page
+}
+
+/** Draws one so large as it lies: at `place`, or filling the frame, what is over cut off evenly. */
+function drawn(into: Context, place: Placed | null, still: Natural, frame: Film['frame'], draw: (x: number, y: number, width: number, height: number) => void): void {
+  if (place) {
+    const { width, height } = largeAs(place, still, frame)
+    const seen = into.getTransform()
+    into.translate(place.x * frame.width, place.y * frame.height)
+    into.rotate((place.angle ?? 0) * Math.PI / 180)
+    if (place.flip) into.scale(-1, 1)
+    draw(-width / 2, -height / 2, width, height)
+    into.setTransform(seen)
+    return
+  }
+  const scale = Math.max(frame.width / still.width, frame.height / still.height)
+  const [width, height] = [still.width * scale, still.height * scale]
+  draw((frame.width - width) / 2, (frame.height - height) / 2, width, height)
+}
+
+/** Whether nothing under it is seen: what is laid on a higher layer may be there for what is under it. */
+const hides = (film: Film, segment: Segment, layer: number | null): boolean => !segment.blend && !segment.mask && segment.kind !== 'text' &&
+  ((segment.layer ?? 0) === layer || segment.kind === 'video' || /^jpe?g$/.test(film.media[segment.media!]?.ext ?? ''))
+
+/** What of the backdrops at `at` stands before the figures (covers.ts), as large and leaning as `near` has a page see them; null for nothing. */
+function covering(context: Context, film: Film, at: number, side: boolean, backdrops: Stills | null, near: (page: Context) => void): CanvasImageSource | null {
+  const behind = behindAt(film, at)
+  if (!backdrops || !behind.some(({ covers }) => covers !== undefined)) return null
+  const page = pageFor('covers', context.canvas)
+  /** Of what covers something: which layer it lies on. */
+  let layer: number | null = null
+  for (const segment of behind) {
+    const still = backdrops.still(segment)
+    if (!still) continue
+    const { covers } = segment
+    page.globalAlpha = (side ? 1 : shareOf(segment, at)) * opacityAt(segment, at)
+    if (layer !== null && hides(film, segment, layer) && fillsAt(film, segment, at)) {
+      page.setTransform(1, 0, 0, 1, 0, 0)
+      page.globalCompositeOperation = 'destination-out'
+      page.fillRect(0, 0, page.canvas.width, page.canvas.height)
+      page.globalCompositeOperation = 'source-over'
+    }
+    if (covers === undefined) continue
+    const picture = typeof covers === 'string' && covers !== 'all' ? backdrops.mask?.(covers) ?? null : null
+    // One whose picture is not there yet covers nothing.
+    if (typeof covers === 'string' && covers !== 'all' && !picture) continue
+    layer = segment.layer ?? 0
+    near(page)
+    drawn(page, placeAt(segment, at), still, film.frame, (...to) => {
+      if (picture) return page.drawImage(picture, ...to)
+      if (typeof covers === 'object') along(page, covers, ...to)
+      else {
+        page.beginPath()
+        page.rect(...to)
+      }
+      // Of two frames of a video each is there in part: between them there is all of it.
+      if (still.crossed) return page.fill()
+      page.save()
+      page.clip()
+      still.draw(page, ...to)
+      page.restore()
+    })
+  }
+  return layer === null ? null : page.canvas
 }
 
 /** Of everyone who is seen: the one called `of` as far as those nearer than them leave them free, those farther back than that one, or those nearer. */
@@ -122,7 +187,8 @@ function lay(context: Context, film: Film, segment: Segment, time: number, backd
   context.globalAlpha = (all ? 1 : shareOf(segment, time)) * opacityAt(segment, time)
   context.globalCompositeOperation = blend ? AS[blend] : 'source-over'
   // Letters lie over their own edges: seen in part, or blended, they are one. So are two frames of a video that pass over into each other.
-  const asOne = still.crossed || (segment.kind === 'text' && (context.globalAlpha < 1 || blend !== undefined))
+  const dim = dimAt(segment, time)
+  const asOne = dim > 0 || still.crossed || (segment.kind === 'text' && (context.globalAlpha < 1 || blend !== undefined))
   if (!byFigures && !byPart && !picture && !nearer && !onThem && !asOne) {
     fill(context, still, (...at) => still.draw(context, ...at))
   } else {
@@ -130,6 +196,16 @@ function lay(context: Context, film: Film, segment: Segment, time: number, backd
     const seen = context.getTransform()
     page.setTransform(seen)
     fill(page, still, (...at) => still.draw(page, ...at))
+    if (dim > 0) {
+      page.setTransform(1, 0, 0, 1, 0, 0)
+      page.globalCompositeOperation = 'source-atop'
+      page.globalAlpha = dim
+      page.fillStyle = '#000'
+      page.fillRect(0, 0, page.canvas.width, page.canvas.height)
+      page.globalAlpha = 1
+      page.globalCompositeOperation = 'source-over'
+      page.setTransform(seen)
+    }
     const by = (as: GlobalCompositeOperation, some?: Some, part?: string) => {
       const alone = pageFor('figures', context.canvas)
       figures?.(alone, some, part === undefined ? undefined : [part])
@@ -190,13 +266,13 @@ function under(context: Context, film: Film, time: number, run: Shown | null, ba
   const { frame } = film
   const view = viewAt(film, at, run)
   /** The picture as large and leaning as it is seen by `box`. */
-  const near = (box: Box) => {
+  const near = (box: Box, into: Context = context) => {
     const [across, down] = [width / box.width, height / box.height]
-    if (!view.roll) return context.setTransform(across, 0, 0, down, -box.x * across, -box.y * down)
-    context.setTransform(1, 0, 0, 1, width / 2, height / 2)
-    context.rotate(view.roll * Math.PI / 180)
-    context.scale(across, down)
-    context.translate(-box.x - box.width / 2, -box.y - box.height / 2)
+    if (!view.roll) return into.setTransform(across, 0, 0, down, -box.x * across, -box.y * down)
+    into.setTransform(1, 0, 0, 1, width / 2, height / 2)
+    into.rotate(view.roll * Math.PI / 180)
+    into.scale(across, down)
+    into.translate(-box.x - box.width / 2, -box.y - box.height / 2)
   }
   context.globalAlpha = 1
   context.imageSmoothingQuality = 'high'
@@ -221,21 +297,34 @@ function under(context: Context, film: Film, time: number, run: Shown | null, ba
     if (behind.length > 0 && lettering?.place === 'behind') letters('front')
   }
   if (only === 'behind' && !some) return
-  near(view)
+  const those = run ? onStage(film, run, at) : []
+  // What stands before them is taken out of them all, on a page of their own.
+  const covers = those.length > 0 ? covering(context, film, at, side, backdrops, page => near(view.behind ?? view, page)) : null
+  const page = covers ? pageFor('covered', context.canvas) : context
+  near(view, page)
   const seen = around(view)
   const order = some && inOrder(wholeFilm(film))
-  for (const { who, film: theirs, run: own, share } of run ? onStage(film, run, at) : []) {
+  for (const { who, film: theirs, run: own, share } of those) {
     if (some) {
       const nearer = order!.indexOf(who) - order!.indexOf(whoOf(some.of))
       if (some.take === 'one' ? nearer < 0 : some.take === 'farther' ? nearer >= 0 : nearer <= 0) continue
-      context.globalCompositeOperation = some.take === 'one' && nearer > 0 ? 'destination-out' : 'source-over'
+      page.globalCompositeOperation = some.take === 'one' && nearer > 0 ? 'destination-out' : 'source-over'
     }
     const { canvas } = own
     const stands = placeOf(theirs, canvas)
     const place = carried(theirs, own, stands, at, seen)(stands)
-    context.globalAlpha = share
+    page.globalAlpha = share
     const picture = parts ? own.parts?.(parts) ?? dark(canvas) : canvas
-    drawTurned(context, theirs, picture, place)
+    drawTurned(page, theirs, picture, place)
+  }
+  if (covers) {
+    page.setTransform(1, 0, 0, 1, 0, 0)
+    page.globalAlpha = 1
+    page.globalCompositeOperation = 'destination-out'
+    page.drawImage(covers, 0, 0)
+    context.setTransform(1, 0, 0, 1, 0, 0)
+    context.globalAlpha = 1
+    context.drawImage(page.canvas, 0, 0)
   }
   context.globalAlpha = 1
   context.globalCompositeOperation = 'source-over'
@@ -281,6 +370,13 @@ export function givenTo(segment: Segment, film: Film, time: number, run: Shown |
   }
 }
 
+/** How much of the colour it comes from, and goes into, there is over all of it at `time`; its first frame and its last are that alone. */
+export function fadedAt({ fades, seconds, frame }: Pick<Film, 'fades' | 'seconds' | 'frame'>, time: number): number {
+  const { in: into = 0, out = 0 } = fades ?? {}
+  const gone = (long: number, since: number) => (long > 0 ? Math.max(0, Math.min(1, 1 - since / long)) : 0)
+  return Math.max(gone(into, time), gone(out, seconds - 1 / frame.fps - time))
+}
+
 export function compose(context: Context, film: Film, time: number, run: Shown | null, backdrops: Stills | null): void {
   const { height } = context.canvas
   const { frame } = film
@@ -305,6 +401,15 @@ export function compose(context: Context, film: Film, time: number, run: Shown |
   if (!backdrops?.says(film, time)) {
     if (!film.lettering) drawCaption(context, film, time)
     else if (film.lettering.place !== 'behind') drawLettering(context, film, time, 'front')
+  }
+  const faded = fadedAt(film, time)
+  if (faded > 0) {
+    context.setTransform(1, 0, 0, 1, 0, 0)
+    context.globalAlpha = faded
+    context.fillStyle = film.fades!.colour ?? '#000000'
+    context.fillRect(0, 0, context.canvas.width, height)
+    context.globalAlpha = 1
+    whole(context, film)
   }
   // Over all else, and of the whole picture: a near shot would cut it off with her. Once for each file that asks for it.
   const signed = new Set<string | undefined>()

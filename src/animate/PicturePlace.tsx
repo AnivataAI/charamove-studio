@@ -30,16 +30,16 @@ const SEEN = 0.05
 const CORNERS = [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const
 
 /** What of the frame is seen of what lies on `segment`'s row at `time`. */
-function seenBy(bench: Bench, film: Film, { row }: Segment, time: number): View {
+export function seenBy(bench: Bench, film: Film, { row }: Segment, time: number): View {
   const { width, height } = film.frame
   if (row === 'front') return { x: 0, y: 0, width, height }
   const { behind, ...view } = viewAt(film, time, bench.state.her?.run ?? null)
   return behind ? { ...behind, roll: view.roll } : view
 }
 
-const isThere = (segment: Segment, time: number) => time >= segment.start && time < endOf(segment)
+export const isThere = (segment: Segment, time: number) => time >= segment.start && time < endOf(segment)
 /** The film's end shows what is there last. */
-const nowIn = (film: Film, time: number) => Math.min(time, film.seconds - 0.001)
+export const nowIn = (film: Film, time: number) => Math.min(time, film.seconds - 0.001)
 
 /** The topmost of those on `row` that lie somewhere at `at`, in shares of what is seen. */
 export function pictureUnder(bench: Bench, film: Film, row: 'front' | 'backdrop', at: Point): Segment | undefined {

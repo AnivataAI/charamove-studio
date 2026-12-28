@@ -28,6 +28,7 @@ export const READY_SCENES = [
   { id: 'beat', group: 'camera', what: 'the camera comes a little nearer with each beat (camera, beat)' },
   { id: 'drift', group: 'camera', what: 'the camera goes slowly to and fro (camera)' },
   { id: 'wipe', group: 'cut', what: 'a transition: bands that sweep over a cut (2D, by progress)' },
+  { id: 'fade', group: 'cut', what: 'a transition: the last picture, figures and all, passes evenly over into the next; 0.4 to 2 s long (uses before, after)' },
   { id: 'dissolve', group: 'cut', what: 'a transition: the next picture eats into the last along a noise (uses before, after)' },
   { id: 'push', group: 'cut', what: 'a transition: the next picture pushes the last out, blurred (uses before, after)' },
   { id: 'rush', group: 'cut', what: 'a transition: into the last picture and out of the next, blurred toward her face (uses before, after)' },
@@ -47,7 +48,7 @@ const TEXTS = {
   cutout: () => import('./ready/cutout.js?raw'), pencil: () => import('./ready/pencil.js?raw'), mirrored: () => import('./ready/mirrored.js?raw'), clouded: () => import('./ready/clouded.js?raw'),
   sung: () => import('./ready/sung.js?raw'), columns: () => import('./ready/columns.js?raw'), loom: () => import('./ready/loom.js?raw'), orbit: () => import('./ready/orbit.js?raw'),
   handheld: () => import('./ready/handheld.js?raw'), beat: () => import('./ready/beat.js?raw'), drift: () => import('./ready/drift.js?raw'),
-  dissolve: () => import('./ready/dissolve.js?raw'), push: () => import('./ready/push.js?raw'), rush: () => import('./ready/rush.js?raw'), glitch: () => import('./ready/glitch.js?raw'), lids: () => import('./ready/lids.js?raw'),
+  fade: () => import('./ready/fade.js?raw'), dissolve: () => import('./ready/dissolve.js?raw'), push: () => import('./ready/push.js?raw'), rush: () => import('./ready/rush.js?raw'), glitch: () => import('./ready/glitch.js?raw'), lids: () => import('./ready/lids.js?raw'),
 } satisfies Record<ReadyScene, () => Promise<{ default: string }>>
 
 /** The text of the one called `id`, named `name` in a film. */

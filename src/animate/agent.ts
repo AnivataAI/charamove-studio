@@ -412,7 +412,7 @@ export class Agent {
         project: {
           id: film.id, source_name: film.name, ...(kept ? {} : { only_looked_at: true }), ...(film.action ? { action: { ...film.action, ...(film.action.lines ? {} : { frames: framesOf(film) }) } } : {}), seconds: film.seconds, frame: film.frame, stand: film.stand,
           figure: film.figure ? { key: film.figure.key, source_name: film.figure.name, version: film.figure.package, ready: her !== null, ...(her ? {} : loading ? { loading: true } : { how: 'She could not be loaded. Put her in again with open_project.' }), ...(newer ? { newer_version: newer } : {}), ...this.idle(film, undefined), ...(mouth.length > 0 ? muteOf(her) : {}) } : null,
-          ...(film.mouthShift ? { mouthShift: film.mouthShift } : {}), ...(film.mouthSize !== undefined ? { mouthSize: film.mouthSize } : {}), ...(film.draft ? { draft: film.draft } : {}), ...(film.captions ? { captions: film.captions } : {}), ...(film.lettering ? { lettering: film.lettering, ...designOf(film) } : {}), ...(film.noShots ? { no_shots: 'There are to be none: they were taken out, or a draft was made without. A draft makes none until shots is true.' } : {}),
+          ...(film.mouthShift ? { mouthShift: film.mouthShift } : {}), ...(film.mouthSize !== undefined ? { mouthSize: film.mouthSize } : {}), ...(film.fades ? { fades: film.fades } : {}), ...(film.draft ? { draft: film.draft } : {}), ...(film.captions ? { captions: film.captions } : {}), ...(film.lettering ? { lettering: film.lettering, ...designOf(film) } : {}), ...(film.noShots ? { no_shots: 'There are to be none: they were taken out, or a draft was made without. A draft makes none until shots is true.' } : {}),
           ...written,
           // The kinds of shots there are for her where she stands, and how many times nearer each is.
           ...(her && !film.action ? { shots: framingsOf({ ...film, stand: standsMost(film) }, her.run) } : {}),
@@ -685,7 +685,7 @@ export class Agent {
     const framed = remark && boxIn(remark.area, film.frame)
     const { image, moments, stopped } = await this.looker.look(this.bench, { times, view, who, size, ...(plan ? { instead: film } : {}), ...(framed ? { framed } : {}) })
     // Where a picture or a video cannot be read there is only the ground: that is not how the film looks.
-    const unread = film.segments.filter(({ row, media, mask, start, duration }) => row !== 'sound' && mediaOf({ media, mask }).some(id => this.bench.state.missing.includes(id)) && times.some(time => time >= start && time < start + duration)).map(({ id }) => id)
+    const unread = film.segments.filter(({ row, media, mask, covers, start, duration }) => row !== 'sound' && mediaOf({ media, mask, covers }).some(id => this.bench.state.missing.includes(id)) && times.some(time => time >= start && time < start + duration)).map(({ id }) => id)
     return { data: { rev, moments, ...(stopped.length > 0 ? { scenes_not_seen: stopped.map(({ segment, at, trouble }) => ({ segment, at: thousandths(at), ...stoppedAs(trouble, codeOn(film, segment)) })) } : {}), ...(unread.length > 0 ? { media_not_seen: unread, media_how: 'Their files cannot be read (get_project: missing): in this picture they are left out. Put them in again with add_media.' } : {}), ...(framed ? { framed, words: remark.words } : {}) }, image }
   }
 
@@ -1173,7 +1173,7 @@ function stepOf(step: AskedStep, index: number, film: Film, canvas: Size = film.
       const id = need(step.id, 'id')
       // One who is seen all along has no segment of it yet.
       const was = lined(film).segments.find(segment => segment.id === id)
-      const set = still(ways(only(need(step.set, 'set'), ['move', 'zoom', 'x', 'y', 'roll', 'turn', 'depth', 'hand', 'beat', 'slide', 'alone', 'part', 'kind', 'start', 'duration', 'amount', 'side', 'peak', 'fadeIn', 'fadeOut', 'ease', 'curve', 'repeat', 'rate', 'reach', 'overlap', 'then', 'cut', 'together', 'locked', 'media', 'mouth', 'into', 'gain', 'text', 'under', 'look', 'strong', 'take', 'layout', 'who', 'stand', 'enter', 'leave', 'scene', 'values', 'row', 'layer', 'place', 'keys', 'opacity', 'lights', 'blend', 'mask', 'only'], index), was?.row))
+      const set = still(ways(only(need(step.set, 'set'), ['move', 'zoom', 'x', 'y', 'roll', 'turn', 'depth', 'hand', 'beat', 'slide', 'alone', 'part', 'kind', 'start', 'duration', 'amount', 'side', 'peak', 'fadeIn', 'fadeOut', 'ease', 'curve', 'repeat', 'rate', 'reach', 'overlap', 'then', 'cut', 'together', 'locked', 'media', 'mouth', 'into', 'gain', 'text', 'under', 'look', 'strong', 'take', 'layout', 'who', 'stand', 'enter', 'leave', 'scene', 'values', 'row', 'layer', 'place', 'keys', 'opacity', 'dim', 'lights', 'covers', 'blend', 'mask', 'only'], index), was?.row))
       if (set.row !== undefined && !(was && isLaid(was.row) && isLaid(set.row))) throw new Refused(index, `row is changed between ${LAID.join(' and ')} only`)
       if ('who' in set) Object.assign(set, { who: whoOf(set.who) })
       if (String(set.layout) === '') Object.assign(set, { layout: undefined })
@@ -1208,7 +1208,7 @@ function stepOf(step: AskedStep, index: number, film: Film, canvas: Size = film.
       return { do: 'cast', who, set: { ...(stand ? { stand: { ...own!.stand, ...stand } } : {}), ...(way === undefined ? {} : { step: way === 'forward' ? 1 : -1 }) } }
     }
     default: {
-      const { frame, stand, action, captions, lettering, ...set } = only(need(step.set, 'set'), ['name', 'seconds', 'frame', 'stand', 'mouthShift', 'mouthSize', 'action', 'captions', 'lettering'], index) as Partial<Film>
+      const { frame, stand, action, captions, lettering, ...set } = only(need(step.set, 'set'), ['name', 'seconds', 'frame', 'stand', 'mouthShift', 'mouthSize', 'action', 'captions', 'lettering', 'fades'], index) as Partial<Film>
       return { do: 'film', set: { ...set, ...(frame ? { frame: { ...film.frame, ...shaped(frame, film, canvas) } } : {}), ...(stand ? { stand: { ...film.stand, ...stand } } : {}), ...(captions ? { captions: Object.fromEntries(Object.entries(captions).map(([name, value]) => [name, value === '' ? usualCaptions(film.frame)[name as keyof Captions] : value])) } : {}), ...(lettering ? { lettering: letteringAsked(lettering) } : {}), ...(action ? { action: film.action && { ...film.action, ...action, ...(action.lines && film.action.lines ? { lines: { ...film.action.lines, ...action.lines, readings: corrected(film.action.lines.readings, action.lines.readings) } } : {}) } } : {}) } }
     }
   }

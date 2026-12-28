@@ -2,7 +2,7 @@
 // steps, a batch of them is done whole or not at all, and is one step to undo.
 
 import type { Drawn } from './camera.ts'
-import type { Captions, Curve, Film, Lettering, Media, Other, Plan, Scene, Segment, Source, Words } from './document.ts'
+import type { Captions, Curve, Fades, Film, Lettering, Media, Other, Plan, Scene, Segment, Source, Words } from './document.ts'
 import type { BeatFix } from './pulse.ts'
 import type { Recording } from './recording.ts'
 import { halvesOf } from './camera.ts'
@@ -10,9 +10,10 @@ import { goingBy, withIn } from '../scenes/whom.ts'
 import { alongIn, everyone, idOf, moved, otherOf, whoOf } from './cast.ts'
 import { parted } from './captions.ts'
 import { notOfPlace, tidyChanges } from './changing.ts'
+import { tidyCovers } from './covers.ts'
 import { cutsIn, cutsOut } from './cuts.ts'
 import { passing } from './entrances.ts'
-import { captionsSince, CAST_SINCE, endOf, figureSince, FRAME_RATES, idsOf, intoAfter, isByFigures, isLaid, LETTERING_SINCE, LINES_SINCE, LONGEST, MOST_CAST, MOST_SCENES, MOST_SEGMENTS, MOUTH_SIZE_SINCE, MOUTH_SIZES, mayCut, mayJoin, waves, mediaOf, mostOf, newId, partsWithin, PLAN_SINCE, sceneSince, SHORTEST, standSince, firstCaptions, usualCaptions, usualLettering, versionFor, wrongAction, wrongCaptions, wrongLettering, wrongParts, wrongScene, wrongWith, wrongStand } from './document.ts'
+import { captionsSince, CAST_SINCE, COVERS_SINCE, endOf, figureSince, FRAME_RATES, idsOf, intoAfter, isByFigures, isLaid, LETTERING_SINCE, LINES_SINCE, LONGEST, MOST_CAST, MOST_SCENES, MOST_SEGMENTS, MOUTH_SIZE_SINCE, MOUTH_SIZES, mayCut, mayJoin, waves, mediaOf, mostOf, newId, partsWithin, PLAN_SINCE, sceneSince, SHORTEST, standSince, firstCaptions, usualCaptions, usualLettering, versionFor, wrongAction, wrongCaptions, wrongLettering, wrongParts, wrongScene, wrongWith, wrongStand, tidyFades, wrongFades } from './document.ts'
 import { mendable, mended } from './pulse.ts'
 import { wrongRecording } from './recording.ts'
 import { withoutTime, withTime } from './time.ts'
@@ -28,7 +29,7 @@ export type Step =
   /** Time put in, or taken out, and all that comes after goes with it (time.ts). */
   | { do: 'insert', at: number, seconds: number }
   | { do: 'excise', from: number, to: number }
-  | { do: 'film', set: Partial<Pick<Film, 'name' | 'seconds' | 'frame' | 'seed' | 'figure' | 'stand' | 'mouthShift' | 'mouthSize' | 'draft' | 'action' | 'noShots'>> & { words?: Words | null, captions?: Partial<Captions>, lettering?: Partial<Lettering> | null } }
+  | { do: 'film', set: Partial<Pick<Film, 'name' | 'seconds' | 'frame' | 'seed' | 'figure' | 'stand' | 'mouthShift' | 'mouthSize' | 'draft' | 'action' | 'noShots'>> & { words?: Words | null, fades?: Fades | null, captions?: Partial<Captions>, lettering?: Partial<Lettering> | null } }
   /** Another figure is in it, and one leaves it with all they do; the first gives their place to the next. */
   | { do: 'join', /** Made up when left out. */ id?: string, figure: Other['figure'], stand: Film['stand'], seed?: number }
   | { do: 'leave', who?: string }
@@ -86,6 +87,9 @@ function tidied(segment: Segment): Segment {
   if (isLaid(next.row)) {
     if (next.layer === 0) delete next.layer
     if (next.opacity === 1) delete next.opacity
+    if (next.dim === 0) delete next.dim
+    if (next.covers !== undefined) next.covers = tidyCovers(next.covers)
+    if (next.covers === undefined) delete next.covers
     if (String(next.blend) === 'normal') delete next.blend
     if (next.mask === 'none') delete next.mask
     if (next.only === 'all') delete next.only
@@ -200,10 +204,12 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       const keys = step.set.keys || filled ? { keys: { ...(filled ? notOfPlace(segment.keys) : segment.keys), ...step.set.keys } } : {}
       // What stands behind the figures is not masked by them, nor for one of them.
       // And what is before them throws no light of its own on them.
-      const behind = step.set.row === 'backdrop' ? { ...(isByFigures(segment.mask) ? { mask: undefined } : {}), only: undefined } : step.set.row === 'front' ? { lights: undefined } : {}
+      const behind = step.set.row === 'backdrop' ? { ...(isByFigures(segment.mask) ? { mask: undefined } : {}), only: undefined } : step.set.row === 'front' ? { lights: undefined, covers: undefined } : {}
+      // Another picture has nothing of it there.
+      const other = typeof segment.covers === 'object' && ['media', 'scene'].some(name => step.set[name as 'media'] !== undefined && step.set[name as 'media'] !== segment[name as 'media']) ? { covers: undefined } : {}
       // What a half of a shot kept in mind of all of it is over once it moves or leans otherwise.
       const half = { ...('move' in step.set ? { slide: undefined } : {}), ...('roll' in step.set || 'turn' in step.set ? { leans: undefined } : {}) }
-      const changed = tidied({ ...segment, ...behind, ...half, ...(only ? {} : lineOf(segment)), ...(step.set.ease ? { curve: undefined } : {}), ...step.set, ...values, ...keys, ...(step.set.kind !== undefined && step.set.amount === undefined ? { amount: Math.min(segment.amount, mostOf(step.set.kind)) } : {}), id: segment.id, source: only || step.beside ? segment.source : by, ...(only || step.beside || step.set.locked !== undefined ? {} : { locked: true }) })
+      const changed = tidied({ ...segment, ...behind, ...other, ...half, ...(only ? {} : lineOf(segment)), ...(step.set.ease ? { curve: undefined } : {}), ...step.set, ...values, ...keys, ...(step.set.kind !== undefined && step.set.amount === undefined ? { amount: Math.min(segment.amount, mostOf(step.set.kind)) } : {}), id: segment.id, source: only || step.beside ? segment.source : by, ...(only || step.beside || step.set.locked !== undefined ? {} : { locked: true }) })
       // Made one that is not cut to, or that is held, it is cut no more there.
       if (changed.cut && step.set.cut === undefined && (!mayCut(changed) || (changed.then === 'hold' && changed.cut !== 'in'))) {
         if (mayCut(changed) && changed.cut === 'both') changed.cut = 'in'
@@ -240,7 +246,7 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       const { id: _, source: __, ...rest } = segment
       add({ ...rest, ...lineOf(segment), ...half(1), ...shots[1], start: step.at, duration: endOf(segment) - step.at, peak: undefined, locked: true, ...intoAfter(shots[1].keys ? { ...segment, keys: shots[1].keys } : segment, step.at - segment.start, next), id: step.as }, at, by)
     } else if (step.do === 'film') {
-      const { words, captions, lettering, ...set } = step.set
+      const { words, captions, lettering, fades, ...set } = step.set
       const was = next.seconds
       if (set.seconds !== undefined && !(set.seconds >= SHORTEST && set.seconds <= LONGEST)) throw new Refused(at, `seconds must be ${SHORTEST} to ${LONGEST}`)
       if (set.mouthShift !== undefined && !(Math.abs(set.mouthShift) <= 0.12)) throw new Refused(at, 'mouthShift must be −0.12 to 0.12 seconds')
@@ -256,6 +262,13 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       if (set.name !== undefined && (typeof set.name !== 'string' || set.name.length > 200)) throw new Refused(at, 'name must be up to 200 letters')
       if ('action' in set && !(set.action && next.action)) throw new Refused(at, next.action ? 'an action stays one' : 'a film is an action from its beginning or never')
       if ((captions || lettering) && next.action) throw new Refused(at, 'an action has no captions')
+      if (fades !== undefined) {
+        const all = fades && plainly({ ...next.fades, ...fades })
+        const wrong = all && (next.action ? 'an action is on nothing: it has no fades' : wrongFades(all))
+        if (wrong) throw new Refused(at, wrong)
+        const tidy = all ? tidyFades(all) : undefined
+        next = { ...next, fades: tidy, ...(tidy ? { version: Math.max(next.version, COVERS_SINCE) } : {}) }
+      }
       if (lettering) {
         const all = Object.fromEntries(Object.entries({ ...(next.lettering ?? usualLettering), ...lettering }).filter(([, value]) => value !== undefined && value !== null)) as unknown as Lettering
         const wrong = wrongLettering(all)
