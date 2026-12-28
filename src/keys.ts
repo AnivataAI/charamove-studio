@@ -8,6 +8,7 @@ export type Command =
   | 'previous' | 'next' | 'erase' | 'smaller' | 'larger'
   | 'closer' | 'farther' | 'whole'
   | 'play' | 'split' | 'remark'
+  | 'copy' | 'cut' | 'paste' | 'duplicate'
   | 'nudge'
 
 /** What each command's keys are; `mod` is ⌘ on a Mac and Ctrl elsewhere. */
@@ -43,6 +44,10 @@ export const KEYS: Record<Exclude<Command, 'nudge'>, { key: string, mod?: true, 
   play: { key: ' ' },
   split: { key: 's' },
   remark: { key: 'n' },
+  copy: { key: 'c', mod: true },
+  cut: { key: 'x', mod: true },
+  paste: { key: 'v', mod: true },
+  duplicate: { key: 'd', mod: true },
 }
 
 export interface KeyPress {

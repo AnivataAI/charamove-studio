@@ -8,6 +8,9 @@ import { mac } from './system'
 /** Commands that go on while the key is held. */
 const REPEATS: readonly Command[] = ['undo', 'redo', 'previous', 'next', 'nudge', 'smaller', 'larger', 'closer', 'farther']
 
+/** What is written on the page is copied by these where they mean nothing to the studio. */
+const COPIES: readonly Command[] = ['copy', 'cut', 'paste']
+
 /** Whether the control that has the keyboard uses this key itself. */
 function isOwn(event: KeyboardEvent, command: Command): boolean {
   const target = event.target instanceof Element ? event.target : null
@@ -22,7 +25,7 @@ function isOwn(event: KeyboardEvent, command: Command): boolean {
     if (field instanceof HTMLSelectElement) return isPlain(command)
     // Typing: its own letters, its own undo and all of what is typed; Return only in a box of several lines.
     if (command === 'done') return field instanceof HTMLTextAreaElement
-    return isPlain(command) || command === 'undo' || command === 'redo' || command === 'all'
+    return isPlain(command) || command === 'undo' || command === 'redo' || command === 'all' || command === 'duplicate' || COPIES.includes(command)
   }
   const button = target?.closest('button')
   // Space presses a button only where the keyboard came to it: one that was clicked still has the focus on Windows.
@@ -44,7 +47,7 @@ export function useShortcuts(run: (command: Command, event: KeyboardEvent) => bo
       const usable = commands.filter(command => !isOwn(event, command))
       const taken = usable.some(command => (event.repeat && !REPEATS.includes(command) ? true : latest.current.run(command, event)))
       // ⌘S, ⌘T and the like are the studio's even when there is nothing to do: not the web view's.
-      if (taken || usable.some(command => command !== 'nudge' && KEYS[command].mod)) event.preventDefault()
+      if (taken || usable.some(command => command !== 'nudge' && KEYS[command].mod && !COPIES.includes(command))) event.preventDefault()
     }
     window.addEventListener('keydown', press)
     return () => window.removeEventListener('keydown', press)
