@@ -122,3 +122,16 @@ test('seen in two, they go on as they went', () => {
   assert.deepEqual(film.segments.map(segment => [segment.start, endOf(segment)]), [[0, 4], [4, 10]])
   for (const time of [1, 3.99, 4.01, 7]) near(standing(film, time).stand.x, 0.2 + 0.06 * time)
 })
+
+test('time put in or taken out moves what comes after it, and what is there by then stays so', () => {
+  const walk = { x: [{ at: 0, value: 0.2 }, { at: 2, value: 0.4 }, { at: 8, value: 0.8 }], y: [{ at: 9, value: 1.2 }] }
+  const film = seen({ keys: walk })
+  const visit = (film: Film) => film.segments.find(({ row }) => row === 'show')!
+  const longer = done(film, [{ do: 'insert', at: 5, seconds: 3 }], 'hand')
+  assert.deepEqual([visit(longer).duration, visit(longer).keys!.x!.map(({ at }) => at), visit(longer).keys!.y![0].at], [13, [0, 2, 11], 12])
+  const shorter = done(film, [{ do: 'excise', from: 3, to: 6 }], 'hand')
+  for (const [at, was] of [[1, 1], [2.9, 2.9], [3.01, 6.01], [6, 9]]) near(standing(shorter, at).stand.x, standing(film, was).stand.x, 0.02)
+  // Cut there, each half has its own.
+  const cut = done(film, [{ do: 'split', id: visit(film).id, at: 4 }, { do: 'insert', at: 4, seconds: 1 }], 'hand')
+  near(standing(cut, 5.5).stand.x, standing(film, 4.5).stand.x, 0.001)
+})
