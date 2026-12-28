@@ -69,7 +69,23 @@ Characters belong to their authors. Check the terms of a character before you pu
 
 ## Install
 
-There are no installers to download yet. To build the app you need:
+Download the installer for your system from the [latest release](https://github.com/Myriad-You/charamove-studio/releases/latest).
+
+| System | Installer | Status |
+| --- | --- | --- |
+| macOS, Apple silicon | `.dmg` | Developed and tested here |
+| Windows | `.exe` or `.msi` | Less tested |
+| Linux | `.AppImage`, `.deb` or `.rpm` | Not tested |
+| macOS, Intel | None yet | Not tested |
+
+The installers are not signed by a registered developer, so your system stops the app the first time:
+
+- macOS: try to open it once, then choose **Open Anyway** in System Settings › Privacy & Security.
+- Windows: choose **More info**, then **Run anyway**.
+
+### Build it yourself
+
+You need:
 
 - [Node.js](https://nodejs.org) 24
 - [Rust](https://rustup.rs) through rustup, which picks the version this project uses
@@ -83,14 +99,6 @@ npm run tauri build
 ```
 
 The app and its installer are written to `src-tauri/target/release/bundle/`. The first build compiles all dependencies, which needs several gigabytes of disk space, and downloads a Japanese dictionary.
-
-| System | Status |
-| --- | --- |
-| macOS, Apple silicon | Developed and tested here |
-| Windows | Builds and runs; less tested |
-| macOS, Intel; Linux | Set up in the release workflow; not tested |
-
-Builds are not signed. If you pass one on, macOS and Windows warn the person who opens it for the first time.
 
 ## Make your first video
 
