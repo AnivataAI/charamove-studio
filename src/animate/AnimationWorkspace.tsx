@@ -306,6 +306,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
       return false
     }
   }
+  const addText = (row?: 'front' | 'backdrop') => act(() => setChosen(bench.addText(words.newText, row)))
   const addCaption = () => act(() => setChosen(bench.addCaption(words.newCaption)))
   const draft = async (settings: Film['draft'], of: { who: Who } = bench) => {
     const { who } = of
@@ -735,6 +736,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
         if (visit) setChosen(bench.perform([{ do: 'add', segment: { row: 'show', kind: 'on', ...visit } }], 'add').at(-1) ?? null)
       })) }] : []),
       row === 'caption' && { name: words.addCaption, run: from(addCaption) },
+      (row === 'caption' || row === 'front' || row === 'backdrop') && { name: words.addText, run: from(() => addText(row === 'backdrop' ? row : 'front')) },
       row === 'backdrop' && { name: words.addPicture, run: from(() => void put('picture')) },
       (row === 'backdrop' || row === 'front') && { name: words.addPictureFront, run: from(() => void put('picture', 'front')) },
       row === 'voice' && !film.action && { name: copy.setTo(words.voice, has('voice') ? words.swap : words.put), run: () => void put('voice') },
@@ -879,7 +881,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
         {state.filing && <div className="float message"><span className="going" role="status">{words.filing[state.filing.what](Math.floor(state.filing.share * 100))}</span><Button quiet onClick={state.filing.stop}>{words.stop}</Button></div>}
       </Messages>
       {panels.right && film && planning && <PlanPanel key={film.id} bench={bench} state={all} film={bench.film!} chosen={part} onChoose={setPart} onTaken={() => say(words.planTaken, true)} onError={fail} />}
-      {panels.right && film && !planning && <Inspector bench={bench} state={state} film={film} chosen={segment} many={many} span={span} onSpan={setStretch} onTime={timed} onPick={setPicks} onDrop={dropAll} beginning={beginning} keyed={keyed} ready={ready} source={last => <Source key={film.id} last={last} onJoin={figure => void join(figure)} onLeave={leave} host={host} bench={bench} state={state} film={film} known={known} characters={characters} taking={taking} onPut={role => void put(role)} onFigure={figure => void setFigure(figure)} onDraft={settings => void draft(settings)} onFit={who => void (film.action?.lines ? fitText() : fit({ who }))} onChoose={setChosen} onVoices={folder => void putVoices(folder)} onTable={takeTable} onError={troubled} />} onChoose={setChosen} onCaptions={() => void caption()} onAddCaption={addCaption} onShots={() => void shoot()} onFitLine={id => void fitText([id])} onError={fail} />}
+      {panels.right && film && !planning && <Inspector bench={bench} state={state} film={film} chosen={segment} many={many} span={span} onSpan={setStretch} onTime={timed} onPick={setPicks} onDrop={dropAll} beginning={beginning} keyed={keyed} ready={ready} source={last => <Source key={film.id} last={last} onJoin={figure => void join(figure)} onLeave={leave} host={host} bench={bench} state={state} film={film} known={known} characters={characters} taking={taking} onPut={role => void put(role)} onFigure={figure => void setFigure(figure)} onDraft={settings => void draft(settings)} onFit={who => void (film.action?.lines ? fitText() : fit({ who }))} onChoose={setChosen} onVoices={folder => void putVoices(folder)} onTable={takeTable} onError={troubled} />} onChoose={setChosen} onCaptions={() => void caption()} onAddCaption={addCaption} onAddText={() => addText()} onShots={() => void shoot()} onFitLine={id => void fitText([id])} onError={fail} />}
       {panels.left && <PanelEdge side="left" />}
       {sided && <PanelEdge side="right" />}
       {sided && !film && <aside className="panel film-panel" aria-label={words.panel}><div className="panel-body">{ready}</div></aside>}

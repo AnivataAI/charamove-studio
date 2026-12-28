@@ -727,7 +727,7 @@ function titleOf(film: Film, segment: Segment): string {
   if (segment.media !== undefined) return film.media[segment.media]?.name ?? ''
   if (segment.recording !== undefined) return film.recordings?.[segment.recording]?.name ?? ''
   if (segment.kind === 'code') return film.scenes?.[segment.scene!]?.name ?? ''
-  if (segment.row === 'caption') return segment.text ?? ''
+  if (segment.row === 'caption' || segment.kind === 'text') return segment.text ?? ''
   if (segment.row === 'camera') return shotOf(film, segment)
   if (segment.row === 'show') {
     const [enter, leave] = [passageOf(segment, false), passageOf(segment, true)]

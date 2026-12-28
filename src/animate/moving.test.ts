@@ -128,7 +128,14 @@ test('time put in or taken out moves what comes after it, and what is there by t
   const film = seen({ keys: walk })
   const visit = (film: Film) => film.segments.find(({ row }) => row === 'show')!
   const longer = done(film, [{ do: 'insert', at: 5, seconds: 3 }], 'hand')
-  assert.deepEqual([visit(longer).duration, visit(longer).keys!.x!.map(({ at }) => at), visit(longer).keys!.y![0].at], [13, [0, 2, 11], 12])
+  assert.deepEqual([visit(longer).duration, visit(longer).keys!.x!.map(({ at }) => at), visit(longer).keys!.y![0].at], [13, [0, 2, 5, 8, 11], 12])
+  // As it was until then, waiting there, and on from there; without it again as it was all along.
+  for (const [at, was] of [[1, 1], [2, 2], [5.5, 5], [7.9, 5], [11, 8]]) near(standing(longer, at).stand.x, standing(film, was).stand.x, 0.001)
+  const even = seen({ keys: { x: [{ at: 0, value: 0.2, ease: 'even' }, { at: 8, value: 0.8 }] } })
+  const back = done(even, [{ do: 'insert', at: 5, seconds: 3 }, { do: 'excise', from: 5, to: 8 }], 'hand')
+  for (const at of [1, 4.9, 5, 5.1, 7, 9]) near(standing(back, at).stand.x, standing(even, at).stand.x, 0.001)
+  const most = seen({ keys: { x: Array.from({ length: 500 }, (_, index) => ({ at: index * 0.02, value: index % 2 })) } })
+  assert.ok(visit(done(most, [{ do: 'excise', from: 7, to: 7.5 }], 'hand')).keys!.x!.length > 470)
   const shorter = done(film, [{ do: 'excise', from: 3, to: 6 }], 'hand')
   for (const [at, was] of [[1, 1], [2.9, 2.9], [3.01, 6.01], [6, 9]]) near(standing(shorter, at).stand.x, standing(film, was).stand.x, 0.02)
   // Cut there, each half has its own.

@@ -148,6 +148,10 @@ A picture or a video fills the frame behind the characters, or lies anywhere in 
 
 Its place, size, rotation and opacity can change over time, and so can the volume of a sound. Press the diamond next to a setting to add a keyframe at the playhead, move the playhead and change the setting again, or drag on the picture; the diamond next to **Placement** sets all four at once. Keyframes are marked on the segment as they are for code scenes, and move with it.
 
+### Text
+
+For a title, a sign or words behind a character, right-click the foreground, backdrop or caption row and choose **Add text**, or use the button in the caption panel. Text can be dragged, resized, turned, mirrored and changed over time like a picture, and written horizontally or vertically. A font that is not installed is replaced by a sans-serif one.
+
 ### Several characters
 
 A film holds up to six characters. Each has a place, movement, mouth and, if wanted, a voice and text. Without a voice of their own, they follow the first character's.
@@ -158,11 +162,11 @@ Characters can also move while they are on screen. Select the bar and add keyfra
 
 ### Camera
 
-Shots show the whole figure, the figure from the waist or chest up, or the face. Scroll on the picture to move closer, drag to aim, and choose a slow movement or a transition. With several characters, a close shot shows only its own character where another would be cut off at the edge; change this under Others. The panel says when a shot is enlarged so far that it becomes blurry.
+Shots show the whole figure, the figure from the waist or chest up, or the face. Scroll on the picture to move closer, drag to aim, and choose a slow movement or a transition. For a movement of your own, press the diamond next to **Framing**, move the playhead and frame the picture again; the lean has a diamond too. A shot that already has a slow movement is turned into keyframes that begin and end as it did. With several characters, a close shot shows only its own character where another would be cut off at the edge; change this under Others. The panel says when a shot is enlarged so far that it becomes blurry.
 
 ### Captions
 
-Captions are made from the text with the draft. An LRC or SRT file supplies its own times, and a second language at the same time is shown below in smaller type. Font, size, colour, outline and position apply to all captions. For songs, captions can also be shown as animated lettering, made with [JIZURA](https://github.com/852wa/JIZURA).
+Captions are made from the text with the draft. An LRC or SRT file supplies its own times, and a second language at the same time is shown below in smaller type. Font, weight, size, colour, outline, background, letter spacing and position apply to all captions; set **Style** to **Own** to change them for one caption. For songs, captions can also be shown as animated lettering, made with [JIZURA](https://github.com/852wa/JIZURA).
 
 ### Performance
 

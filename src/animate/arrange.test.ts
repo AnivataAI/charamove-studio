@@ -40,8 +40,8 @@ test('time that is put in takes all that comes after with it', () => {
   const voices = after.segments.filter(({ kind }) => kind === 'voice')
   assert.deepEqual(voices.map(({ start, duration, into }) => [start, duration, into]), [[0, 6, 2], [10, 14, 8]])
   assert.deepEqual(after.segments.filter(({ row, kind }) => row === 'mouth' && kind === 'a').map(({ start, duration }) => [start, duration]), [[5.9, 0.1], [10, 0.1]])
-  // What is set of a scene later is set later.
-  assert.deepEqual((after.segments.find(({ id }) => id === 'f')!.values!.much as unknown as { at: number }[]).map(({ at }) => at), [1, 13])
+  // What is set of a scene later is set later, and on its way there it waits.
+  assert.deepEqual((after.segments.find(({ id }) => id === 'f')!.values!.much as unknown as { at: number }[]).map(({ at }) => at), [1, 4, 8, 13])
   // They stay whose they were: a new draft may make them anew.
   assert.ok(after.segments.every(({ source, locked }) => source === 'auto' && !locked))
   readBack(after)

@@ -7,10 +7,10 @@ import type { Run } from './figureRun'
 import type { Box } from './camera'
 import type { Film, Segment } from './document'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { captionAt, laidOn, movedTo } from './captions'
+import { captionAt, laidOn, lookOf, movedTo } from './captions'
 import { carried } from './entrances'
 import { seenAt } from './adding'
-import { isMoved, setTo } from './changing'
+import { aimSet, isMoved, setTo, shotThen } from './changing'
 import { nearIn } from './Keyed'
 import { turnedBack } from './turned'
 import { aimedAt, aimedBy, aimOf, highAt, nearestFor, placeOf, pullOf, shotAt, shotViewAt, viewAt, zoomedOn } from './camera'
@@ -218,11 +218,13 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
     const shot = run && !read ? shotAt(film, bench.time) : null
     if (run && !read && chosen?.row === 'camera' && chosen.id !== shot?.id) return bench.seek(seenAt(chosen))
     const [stage, whom] = shot ? aimedAt(film, run!, shot, bench.time) : [film, run!]
-    const base = shot && aimOf(stage, whom, shot)
+    // As it is aimed at this moment.
+    const then = shot && shotThen(shot, bench.time)
+    const base = then && aimOf(stage, whom, then)
     /** What is seen as the shot has it, and how much of that where a scene takes the camera nearer. */
     const plain = shotViewAt(film, bench.time, run ?? null)
-    const pull = base && pullOf(stage, whom, shot, plain)
-    const aimed = pull && base.width < film.frame.width * 0.98 ? { shot, stage, run: whom, less: { x: pull.x * view.width / plain.width, y: pull.y * view.height / plain.height } } : null
+    const pull = base && pullOf(stage, whom, then, plain)
+    const aimed = pull && base.width < film.frame.width * 0.98 ? { shot, then, stage, run: whom, less: { x: pull.x * view.width / plain.width, y: pull.y * view.height / plain.height } } : null
     /** How much of the frame is seen: she is as much slower under the pointer. */
     const less = view.width / film.frame.width
     /** Whom it is that is dragged. */
@@ -253,8 +255,13 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
       const by = { x: gone.x / rect.width, y: gone.y / rect.height }
       if (Math.hypot(event.clientX - from.x, event.clientY - from.y) < 3) return
       try {
-        if (read) bench.perform([{ do: 'film', set: { captions: movedTo(film, film.captions!, laid, { x: by.x * film.frame.width, y: by.y * film.frame.height }) } }], 'caption', { key })
-        else if (aimed) bench.perform([{ do: 'change', id: aimed.shot.id, set: aimedBy(aimed.stage, aimed.run, aimed.shot, { x: -by.x * aimed.less.x, y: -by.y * aimed.less.y }) }], 'shot', { key })
+        if (read) {
+          const to = movedTo(film, lookOf(film, caption), laid, { x: by.x * film.frame.width, y: by.y * film.frame.height })
+          // One that looks otherwise than the others goes there alone.
+          const { look } = caption
+          bench.perform([look ? { do: 'change', id: caption.id, set: { look: { ...look, x: to.x, y: to.y, ...(look.aside ? { aside: false } : {}) } } } : { do: 'film', set: { captions: to } }], 'caption', { key })
+        }
+        else if (aimed) bench.perform([{ do: 'change', id: aimed.shot.id, set: aimSet(aimed.shot, aimedBy(aimed.stage, aimed.run, aimed.then, { x: -by.x * aimed.less.x, y: -by.y * aimed.less.y }), now, nearIn(film)) }], 'shot', { key })
         else {
           const to = { x: round(Math.max(-1, Math.min(2, from.stand.x + by.x * less))), y: round(Math.max(0, Math.min(3, from.stand.y + by.y * less))) }
           bench.perform([visit ? { do: 'change', id: visit.id, set: setTo(visit, to, now, nearIn(film)) } : { do: 'film', set: { stand: { ...from.stand, ...to } } }], 'film', { key })
@@ -278,7 +285,7 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
   useEffect(() => {
     const element = canvas.current!
     /** What this scroll began from, and how near it is by now: all of it is one step, and scrolled back it is as it was. */
-    let going: { key: string, shot: Segment, view: Box, on: { x: number, y: number }, client: { x: number, y: number }, zoom: number, nearest: number, rev: number } | null = null
+    let going: { key: string, shot: Segment, then: Segment, view: Box, on: { x: number, y: number }, client: { x: number, y: number }, zoom: number, nearest: number, rev: number } | null = null
     let over = 0
     /** It was undone, or changed by another, while it still rolls on: the rest of it is for nothing. */
     let undone = false
@@ -312,7 +319,8 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
         const on = { x: (there.x - view.x) / view.width, y: (there.y - view.y) / view.height }
         if (!going) onChoose(shot.id)
         const [stage, whom] = aimedAt(film, run, shot, bench.time)
-        going = { key: going?.key ?? `scroll ${performance.now()}`, shot, view, on, client: { x: clientX, y: clientY }, zoom: film.frame.width / aimOf(stage, whom, shot).width, nearest: nearestFor(stage, whom, shot), rev: state.store!.rev }
+        const then = shotThen(shot, bench.time)
+        going = { key: going?.key ?? `scroll ${performance.now()}`, shot, then, view, on, client: { x: clientX, y: clientY }, zoom: film.frame.width / aimOf(stage, whom, then).width, nearest: nearestFor(stage, whom, then), rev: state.store!.rev }
       }
       clearTimeout(over)
       over = window.setTimeout(end, SCROLL_OVER)
@@ -320,7 +328,7 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
       if (zoom === going.zoom) return
       going.zoom = zoom
       try {
-        bench.perform([{ do: 'change', id: shot.id, set: zoomedOn(...aimedAt(film, run, going.shot, bench.time), going.shot, zoom, going.on, going.view) }], 'shot', { key: going.key })
+        bench.perform([{ do: 'change', id: shot.id, set: aimSet(going.shot, zoomedOn(...aimedAt(film, run, going.shot, bench.time), going.then, zoom, going.on, going.view), bench.time, nearIn(film)) }], 'shot', { key: going.key })
         going.rev = state.store!.rev
       } catch (error) {
         onError(error)

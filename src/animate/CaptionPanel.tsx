@@ -1,49 +1,42 @@
 // The words that are seen: how they all look, and each of them to go to; and what one says.
 
 import type { Bench, BenchState } from './bench'
-import type { Captions, Film, Lettering, Segment } from './document'
+import type { Captions, Film, Lettering, Look, Segment } from './document'
 import type { Act } from './Inspector'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button, Field, IconButton, Link, Segments, Select, Slider, Tip } from '../controls'
 import { copy, language } from '../copy'
 import { seenAt } from './adding'
+import { edgeOf, lookOf } from './captions'
 import { clock, words } from './copy'
 import { DIRECTIONS, LETTERED } from './document'
 import { letteringFor, stylesThere, styleOf } from './lettering'
 import { LAYOUT_NAMES, STYLE_NAMES } from './letteringNames'
+import { usualLook } from './texts'
 
-export function CaptionList({ bench, state, film, act, onChoose, onMake, onAdd }: { bench: Bench, state: BenchState, film: Film, act: Act, onChoose: (id: string) => void, onMake: () => void, onAdd: () => void }) {
+export function CaptionList({ bench, state, film, act, onChoose, onMake, onAdd, onText }: { bench: Bench, state: BenchState, film: Film, act: Act, onChoose: (id: string) => void, onMake: () => void, onAdd: () => void, onText: () => void }) {
   const captions = useMemo(() => film.segments.filter(({ row }) => row === 'caption').sort((a, b) => a.start - b.start), [film.segments])
   const said = film.words !== undefined
   const look = film.captions
+  const text = <Field name={words.text} aside={<Link onClick={onText}>{words.addText}</Link>}><p className="hint">{words.textHow}</p></Field>
   if (captions.length === 0 || !look) {
     return (
       <>
         <p className="hint">{said ? words.captionsHow : words.captionsNone}</p>
         {said && <Button main busy={state.hearing} disabled={state.hearing} onClick={onMake}>{state.hearing ? words.fitting : words.makeCaptions}</Button>}
         <Button onClick={onAdd}>{words.addCaption}</Button>
+        {text}
       </>
     )
   }
   const set = (change: Partial<Captions>, name: string) => act([{ do: 'film', set: { captions: change } }], 'caption', `captions ${name}`)
-  const share = (value: number) => Math.round(value * 100)
   return (
     <>
       <Segments name={words.captionsAs} value={film.lettering ? 'lettering' : 'plain'} choices={(['plain', 'lettering'] as const).map(value => ({ value, name: words.captionsAre[value] }))} onPick={value => act([{ do: 'film', set: { lettering: value === 'plain' ? null : {} } }], 'caption')} />
       {film.lettering && <LetteringLook film={film} look={film.lettering} act={act} />}
       {!film.lettering && <>
-      <Field name={words.font} inline>
-        <Segments name={words.font} value={look.font} choices={(['sans', 'serif'] as const).map(font => ({ value: font, name: words.fonts[font] }))} onPick={font => set({ font }, 'font')} />
-        <label className="ground" style={{ background: look.colour }}><input type="color" aria-label={words.captionColour} value={look.colour} onChange={event => set({ colour: event.target.value }, 'colour')} /></label>
-      </Field>
-      <Field name={words.edge} inline>
-        <Segments name={words.edge} value={look.edge} choices={(['outline', 'shadow', 'none'] as const).map(edge => ({ value: edge, name: words.edges[edge] }))} onPick={edge => set({ edge }, 'edge')} />
-      </Field>
-      <Field name={words.captionPlace} aside={words.captionPlaceHow}>
-        <Slider name={words.large} value={Math.round(look.size * 1000) / 10} min={2} max={20} onChange={value => set({ size: value / 100 }, 'size')} />
-        <Slider name={words.across} value={share(look.x)} min={0} max={100} onChange={value => set({ x: value / 100 }, 'x')} />
-        <Slider name={words.high} value={share(look.y)} min={0} max={100} onChange={value => set({ y: value / 100 }, 'y')} />
-      </Field>
+      <LookFields look={look} onChange={set} />
+      <CaptionPlace look={look} aside={words.captionPlaceHow} onChange={set} />
       <Field name={words.captionAside} inline>
         <Segments name={words.captionAside} value={look.aside ? 'on' : 'off'} choices={(['on', 'off'] as const).map(value => ({ value, name: value === 'on' ? copy.on : copy.off }))} onPick={value => set({ aside: value === 'on' }, 'aside')} />
       </Field>
@@ -63,6 +56,84 @@ export function CaptionList({ bench, state, film, act, onChoose, onMake, onAdd }
           <Button wide onClick={() => act(captions.map(({ id }) => ({ do: 'remove', id })), 'remove')}>{words.noCaptions}</Button>
         </div>
       </Field>
+      {text}
+    </>
+  )
+}
+
+type SetLook = (change: Partial<Look>, name: string) => void
+/** A colour to be picked. */
+const Ink = ({ name, value, onPick }: { name: string, value: string, onPick: (colour: string) => void }) => <label className="ground" style={{ background: value }}><input type="color" aria-label={name} value={value.slice(0, 7)} onChange={event => onPick(event.target.value)} /></label>
+
+const WEIGHTS = { thin: 300, regular: 400, heavy: 900 } as const
+/** How letters look: of all captions, of one, or of a text. */
+export function LookFields({ look, onChange }: { look: Look, onChange: SetLook }) {
+  const { font, colour, edge, edgeColour, weight, spacing = 0, back } = look
+  const thick = weight === undefined ? 'usual' : weight < 400 ? 'thin' : weight < 600 ? 'regular' : weight > 700 ? 'heavy' : 'usual'
+  return (
+    <>
+      <Field name={words.font} inline>
+        <Segments name={words.font} value={font} choices={[...new Set(['sans', 'serif', font])].map(font => ({ value: font, name: words.fonts[font] ?? font }))} onPick={font => onChange({ font }, 'font')} />
+        <Ink name={words.captionColour} value={colour} onPick={colour => onChange({ colour }, 'colour')} />
+      </Field>
+      <Field name={words.weight} inline>
+        <Segments name={words.weight} value={thick} choices={(['thin', 'regular', 'usual', 'heavy'] as const).map(value => ({ value, name: words.weights[value] }))} onPick={value => onChange({ weight: value === 'usual' ? undefined : WEIGHTS[value] }, 'weight')} />
+      </Field>
+      <Field name={words.edge} inline>
+        <Segments name={words.edge} value={edge} choices={(['outline', 'shadow', 'none'] as const).map(edge => ({ value: edge, name: words.edges[edge] }))} onPick={edge => onChange({ edge }, 'edge')} />
+        {edge !== 'none' && <Ink name={copy.setTo(words.edge, words.captionColour)} value={edgeColour ?? edgeOf(colour)} onPick={edgeColour => onChange({ edgeColour }, 'edgeColour')} />}
+      </Field>
+      <Field name={words.back} inline>
+        <Segments name={words.back} value={back ? 'on' : 'off'} choices={(['off', 'on'] as const).map(value => ({ value, name: words.sceneToggle[value] }))} onPick={value => onChange({ back: value === 'on' ? '#000000' : undefined }, 'back')} />
+        {back && <Ink name={copy.setTo(words.back, words.captionColour)} value={back} onPick={colour => onChange({ back: colour + back.slice(7) }, 'back')} />}
+      </Field>
+      <Slider name={words.spacing} value={Math.round(spacing * 100)} min={-20} max={200} onChange={value => onChange({ spacing: value === 0 ? undefined : value / 100 }, 'spacing')} />
+    </>
+  )
+}
+
+function CaptionPlace({ look, aside, onChange }: { look: Captions, aside?: string, onChange: (change: Partial<Captions>, name: string) => void }) {
+  const share = (value: number) => Math.round(value * 100)
+  return (
+    <Field name={words.captionPlace} aside={aside}>
+      <Slider name={words.large} value={Math.round(look.size * 1000) / 10} min={2} max={40} onChange={value => onChange({ size: value / 100 }, 'size')} />
+      <Slider name={words.across} value={share(look.x)} min={0} max={100} onChange={value => onChange({ x: value / 100 }, 'x')} />
+      <Slider name={words.high} value={share(look.y)} min={0} max={100} onChange={value => onChange({ y: value / 100 }, 'y')} />
+    </Field>
+  )
+}
+
+/** Whether a caption looks as all of them do, or otherwise, and how. */
+export function OwnLook({ film, segment, onChange }: { film: Film, segment: Segment, onChange: (change: Partial<Segment>, name: string) => void }) {
+  const { look } = segment
+  if (!film.captions) return null
+  const now = lookOf(film, segment)
+  // Where they are and how large stays as of all of them until that is set.
+  const { font, colour, edge, edgeColour, weight, spacing, back } = now
+  const all = { font, colour, edge, edgeColour, weight, spacing, back }
+  /** What all of them have and this one is not to have is said to be nothing. */
+  const none = { weight: font === 'serif' ? 700 : 600, spacing: 0, back: '' }
+  const set = (change: Partial<Captions>, name: string) => onChange({ look: { ...look, ...Object.fromEntries(Object.entries(change).map(([name, value]) => [name, value ?? none[name as keyof typeof none]])) } }, `look ${name}`)
+  return (
+    <>
+      <Field name={words.captionLook} inline><Segments name={words.captionLook} value={look ? 'own' : 'all'} choices={(['all', 'own'] as const).map(value => ({ value, name: words.captionLooks[value] }))} onPick={value => { if ((value === 'own') !== (look !== undefined)) onChange({ look: value === 'own' ? all : undefined }, 'look') }} /></Field>
+      {look && <LookFields look={now} onChange={set} />}
+      {look && <CaptionPlace look={now} onChange={set} />}
+    </>
+  )
+}
+
+/** What a text in the picture says, and how it looks. */
+export function TextSettings({ segment, onSee, onChange }: { segment: Segment, onSee: () => void, onChange: (change: Partial<Segment>, name: string) => void }) {
+  const look = { ...usualLook, ...segment.look }
+  const set: SetLook = (change, name) => onChange({ look: { ...segment.look, ...change } }, `look ${name}`)
+  const names = look.vertical ? words.alignsDown : words.aligns
+  return (
+    <>
+      <Field name={words.captionText}><Typed name={words.captionText} value={segment.text ?? ''} needed focus={segment.text === words.newText} onFocus={onSee} onType={text => onChange({ text }, 'text')} /></Field>
+      <LookFields look={look} onChange={set} />
+      <Field name={words.runs} inline><Segments name={words.runs} value={look.vertical ? 'down' : 'across'} choices={(['across', 'down'] as const).map(value => ({ value, name: words.runsAs[value] }))} onPick={value => set({ vertical: value === 'down' || undefined }, 'vertical')} /></Field>
+      {segment.text?.trim().includes('\n') && <Field name={words.align} inline><Segments name={words.align} value={look.align ?? (look.vertical ? 'left' : 'middle')} choices={(['left', 'middle', 'right'] as const).map(align => ({ value: align, name: names[align] }))} onPick={align => set({ align }, 'align')} /></Field>}
     </>
   )
 }

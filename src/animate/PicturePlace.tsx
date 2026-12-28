@@ -1,4 +1,4 @@
-// The picture, or the video, chosen that lies somewhere, on the picture: dragged there, made larger by its corners and
+// The picture, the video or the text chosen that lies somewhere, on the picture: dragged there, made larger by its corners and
 // turned by the handle over it. What stands behind everyone is seen by the shot, and is dragged as that shows it.
 
 import type { PointerEvent as Press } from 'react'
@@ -16,6 +16,7 @@ import { endOf } from './document'
 import { nearIn } from './Keyed'
 import { onPicture, onScreen } from './lens'
 import { behindAt, frontAt } from './sides'
+import { naturalOf } from './texts'
 
 type Point = { x: number, y: number }
 type Size = { width: number, height: number }
@@ -45,17 +46,17 @@ export function pictureUnder(bench: Bench, film: Film, row: 'front' | 'backdrop'
   const time = nowIn(film, bench.time)
   return (row === 'front' ? frontAt : behindAt)(film, time).findLast(segment => {
     const place = placeAt(segment, time)
-    const { width, height } = film.media[segment.media!] ?? {}
+    const size = naturalOf(film, segment)
     // One that fills it all is no thing in it: it is chosen on the timeline, and moved once it is.
-    return place && width && height && shareOf(segment, time) * opacityAt(segment, time) > SEEN && !fillsAt(film, segment, time) && isOver(place, { width, height }, film.frame, onPicture(seenBy(bench, film, segment, time), at))
+    return place && size && shareOf(segment, time) * opacityAt(segment, time) > SEEN && !fillsAt(film, segment, time) && isOver(place, size, film.frame, onPicture(seenBy(bench, film, segment, time), at))
   })
 }
 /** Whether `segment`, chosen, is at `at`. */
 export function isUnder(bench: Bench, film: Film, segment: Segment, at: Point): boolean {
   const time = nowIn(film, bench.time)
   const place = isThere(segment, time) ? placeAt(segment, time) : null
-  const { width, height } = film.media[segment.media!] ?? {}
-  return Boolean(place && width && height && isOver(place, { width, height }, film.frame, onPicture(seenBy(bench, film, segment, time), at)))
+  const size = naturalOf(film, segment)
+  return Boolean(place && size && isOver(place, size, film.frame, onPicture(seenBy(bench, film, segment, time), at)))
 }
 
 /** Follows the pointer from `event` on: `to` says what it comes to, by where in the frame it began and is; `on`: what the film is seen on. */
@@ -114,10 +115,10 @@ export function PicturePlace({ bench, film, segment, size, onError }: { bench: B
   }, [bench])
   const time = nowIn(film, now)
   const place = isThere(segment, time) ? placeAt(segment, time) : null
-  const { width, height } = film.media[segment.media!] ?? {}
-  if (!place || !width || !height || size.width === 0) return null
+  const natural = naturalOf(film, segment)
+  if (!place || !natural || size.width === 0) return null
   const { frame } = film
-  const large = largeAs(place, { width, height }, frame)
+  const large = largeAs(place, natural, frame)
   const view = seenBy(bench, film, segment, time)
   const box = onScreen(view, { x: place.x * frame.width - large.width / 2, y: place.y * frame.height - large.height / 2, ...large }, size)
   const middle = { x: place.x * frame.width, y: place.y * frame.height }
