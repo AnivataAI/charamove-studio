@@ -219,7 +219,7 @@ test('a backdrop put after the last one as the film is made longer meets it', ()
 
 /** What is drawn of the first segment of `on` at `time`: which frame of the video, and how much of it. */
 async function drawn(moving: Moving, on: Film, times: readonly number[]) {
-  const context = { globalAlpha: 1 }
+  const context = { globalAlpha: 1, globalCompositeOperation: 'source-over' }
   let told: [number, number][] = []
   const watched: Moving = {
     seconds: moving.seconds,
@@ -232,6 +232,7 @@ async function drawn(moving: Moving, on: Film, times: readonly number[]) {
     told = []
     const segment = on.segments.find(each => time >= each.start && time < endOf(each))!
     backdrops.still(segment)!.draw(context as never, 0, 0, 1, 1)
+    assert.deepEqual(context, { globalAlpha: 1, globalCompositeOperation: 'source-over' })
     all.push(told.map(([at, much]) => [Math.round(at * 100) / 100, Math.round(much * 100) / 100]))
   }
   backdrops.dispose()
@@ -251,7 +252,7 @@ test('with an overlap the end of a video passes into its beginning, every time r
   const { moving, told } = video(evenly(20, 10), 2)
   const on = film(behind({ overlap: 0.5 }))
   // It is at its beginning again after 1.5 s.
-  assert.deepEqual(await drawn(moving, on, [0, 1.4, 1.5, 1.7, 2, 3, 3.2]), [[[0, 1]], [[1.4, 1]], [[0, 1], [1.5, 1]], [[0.2, 1], [1.7, 0.6]], [[0.5, 1]], [[0, 1], [1.5, 1]], [[0.2, 1], [1.7, 0.6]]])
+  assert.deepEqual(await drawn(moving, on, [0, 1.4, 1.5, 1.7, 2, 3, 3.2]), [[[0, 1]], [[1.4, 1]], [[0, 0], [1.5, 1]], [[0.2, 0.4], [1.7, 0.6]], [[0.5, 1]], [[0, 0], [1.5, 1]], [[0.2, 0.4], [1.7, 0.6]]])
   told.begun = 0
   const all = await drawn(moving, on, evenly(100, 10))
   assert.ok(told.begun <= 14, `${told.begun}`)
@@ -269,9 +270,19 @@ test('cut in two, or begun earlier, a video is seen as it was', async () => {
     const later = film(behind({ ...more, start: 3, duration: 7 }))
     const [one] = later.segments
     const sooner = done(later, [{ do: 'change', id: 'v', set: { start: 0.5, duration: 9.5, ...intoAfter(one, -2.5, later) } }], 'hand')
-    const after = times.filter(time => time > 3.6)
+    // Its very beginning comes out of its end now.
+    const after = times.filter(time => time > 4.1)
     assert.deepEqual((await drawn(moving, sooner, after)).map(all => all[0]), (await drawn(moving, later, after)).map(all => all[0]), JSON.stringify(more))
   }
+})
+
+test('where a video begins stays within it however it is cut, and one made a picture is one', () => {
+  const on = film(behind({ overlap: 0.5 }))
+  for (const at of [1.2, 1.6, 1.9, 2.6, 3.1, 6.3]) assert.ok(done(on, [{ do: 'split', id: 'v', at }], 'hand').segments.every(({ into = 0 }) => into <= 2), `${at}`)
+  const [picture] = done(film(behind({ overlap: 0.5, rate: 2 })), [{ do: 'change', id: 'v', set: { kind: 'picture', media: 'm2' } }], 'hand').segments
+  assert.deepEqual([picture.kind, picture.overlap, picture.rate], ['picture', undefined, undefined])
+  // One that stands still passes into nothing.
+  assert.deepEqual(intoAfter(film(behind({ rate: 0, into: 1.8, overlap: 0.5 })).segments[0], 3, on), { into: 1.8 })
 })
 
 test('how fast a video goes and how it begins again are for videos, and older studios are told', () => {

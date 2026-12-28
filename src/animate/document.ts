@@ -576,8 +576,17 @@ export const endOf = (segment: Segment) => segment.start + segment.duration
 /** What says how long a film is: a voice or music. Others are heard where they are put, as many at once as there are. */
 export const isTune = ({ row, kind }: Pick<Segment, 'row' | 'kind'>) => row === 'sound' && kind !== 'effect'
 
-/** After how long a video of `seconds` that passes over into its beginning is at that. */
-export const roundOf = (seconds: number, overlap = 0): number => seconds - Math.min(overlap, seconds / 2)
+/** After how long a video of `seconds` that passes over into its beginning is at that; one that stands still never is. */
+export const roundOf = (seconds: number, { overlap = 0, rate }: Pick<Segment, 'overlap' | 'rate'>): number => seconds - (rate === 0 ? 0 : Math.min(overlap, seconds / 2))
+/** How far into its video `segment` is at `time`: past the video's length from its second time round on. */
+export const gone = ({ start, into = 0, rate = 1 }: Pick<Segment, 'start' | 'into' | 'rate'>, time: number): number => into + (time - start) * rate
+/** What is seen of a video of `seconds` that has gone on for `at`: how far in, and what goes out over it: how far in that is, and how much there still is of it. */
+export function seenIn(segment: Pick<Segment, 'overlap' | 'rate'>, at: number, seconds: number): { at: number, out?: { at: number, share: number } } {
+  const round = roundOf(seconds, segment)
+  const turn = Math.floor(at / round)
+  const [since, pass] = [at - turn * round, seconds - round]
+  return { at: since, ...(turn > 0 && since < pass ? { out: { at: round + since, share: 1 - since / pass } } : {}) }
+}
 
 /** How far into its sound, video or recording `segment` is `by` seconds after its start; a video begins again when it is over. */
 export function intoAfter(segment: Segment, by: number, film: Pick<Film, 'media'>): Pick<Segment, 'into' | 'values' | 'keys'> {
@@ -597,11 +606,11 @@ function begunAfter({ row, kind, into = 0, media, values, rate, overlap }: Segme
   if (row === 'sound' || kind === 'recorded' || kind === 'code' || kind === 'curves') return { into: Math.max(0, into + by) }
   const long = kind === 'video' ? film.media[media!]?.seconds : undefined
   if (!long) return {}
-  const [round, at] = [roundOf(long, overlap), Math.round((into + by * (rate ?? 1)) * 1000) / 1000]
-  // One that passes over into its beginning is there as it does so from its second time on.
-  if (overlap && at >= 0 && at < round) return { into: at }
+  const [round, at] = [roundOf(long, { overlap, rate }), into + by * (rate ?? 1)]
   const now = Math.round(((at % round) + round) % round * 1000) / 1000
-  return { into: (overlap ? round : 0) + (now < round ? now : 0) }
+  const since = now < round ? now : 0
+  // Where it passes over into its beginning it is at its end, too; the first time it only begins.
+  return { into: since < long - round && !(at >= 0 && at < round) ? Math.round((round + since) * 1000) / 1000 : since }
 }
 
 /** What goes on past 1, as far as the figure's body gives (risesOf in ../looking.ts). */

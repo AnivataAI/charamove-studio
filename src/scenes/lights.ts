@@ -3,7 +3,7 @@
 
 import type { FigureLight, ResolvedFigureLight } from '@myriad-you/figure-player'
 import type { Film, Segment } from '../animate/document.ts'
-import { endOf } from '../animate/document.ts'
+import { endOf, gone, seenIn } from '../animate/document.ts'
 import { idOf, ofWhom } from '../animate/cast.ts'
 import { fillsAt, opacityAt } from '../animate/changing.ts'
 import { behindAt, onlyOf } from '../animate/sides.ts'
@@ -79,7 +79,13 @@ export function lightAt(film: Pick<Film, 'frame' | 'media' | 'scenes' | 'segment
 
 /** What the picture, or the video, of `segment` throws on her at `time`, all of it. */
 function byPicture(film: Pick<Film, 'frame' | 'media'>, segment: Segment, time: number): number[] | undefined {
-  return segment.lights && film.media[segment.media!] ? pictureLightAt(film, segment.media!, (segment.into ?? 0) + time - segment.start) : undefined
+  const { seconds, kind } = (segment.lights && film.media[segment.media!]) || {}
+  if (!kind) return undefined
+  const at = gone(segment, time)
+  const { out } = kind === 'video' && seconds ? seenIn(segment, at, seconds) : {}
+  if (!out) return pictureLightAt(film, segment.media!, at)
+  const [now, was] = [seenIn(segment, at, seconds!).at, out.at].map(each => pictureLightAt(film, segment.media!, each))
+  return now && was ? now.map((value, index) => value + (was[index] - value) * out.share) : now ?? was
 }
 
 /** Whether `segment` is a picture, or a video, over what lights her. */
@@ -119,7 +125,7 @@ export function lightingOf(film: Pick<Film, 'frame' | 'media' | 'scenes' | 'segm
     const nth = begun.get(place) ?? 0
     begun.set(place, nth + 1)
     const by = segment.lights && film.media[segment.media!] ? partsOf(segment, film.media[segment.media!].seconds).map(part => keyOf(film, segment.media!, part)).filter(key => heldOf(key)) : []
-    const own = by.length > 0 ? [segment.lights, segment.into, by] : null
+    const own = by.length > 0 ? [segment.lights, segment.into, by, segment.rate, segment.overlap] : null
     if (lit || own || mayHide(segment)) all.set(JSON.stringify([place, nth, segment.duration, segment.fadeIn, segment.fadeOut, segment.opacity, segment.place, segment.keys, mayHide(segment), (lit && markOf(lit)) || own]), { from: segment.start, to: endOf(segment), lit: !!lit || !!own })
   }
   known.set(film, { turns, all })

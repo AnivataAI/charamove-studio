@@ -69,7 +69,7 @@ export function stretchesOf(film: Film): Stretch[] {
     const there = over.length === 0 ? own : all.filter(segment => own.includes(segment) || over.some(({ start, duration }) => touching(segment, start, start + duration)))
     const hashOf = (id: unknown) => (typeof id === 'string' && Object.hasOwn(film.media, id) ? film.media[id].hash : id)
     const what = there.map(({ row, text, look, values, opacity, place, keys, blend, mask, only, media, scene }) => [row, text, look, values && Object.entries(values).map(([name, value]) => [name, hashOf(value)]), opacity, place, keys, blend, hashOf(mask), only, hashOf(media), film.scenes?.[scene!] && codeOf(film.scenes[scene!])])
-    const when = there.map(({ start, duration, into, fadeIn, fadeOut, layer }) => [start, duration, into, fadeIn, fadeOut, layer])
+    const when = there.map(({ start, duration, into, rate, overlap, fadeIn, fadeOut, layer }) => [start, duration, into, fadeIn, fadeOut, layer, ...(rate === undefined && overlap === undefined ? [] : [rate, overlap])])
     const steady = there.every(({ kind, fadeIn, fadeOut, keys }) => (kind === 'picture' || kind === 'text') && !keys && !fadeIn && !fadeOut)
     const parts = steady ? 1 : Math.max(1, Math.round((to - from) / LONG))
     const alike = JSON.stringify([film.id, there.map(({ id }) => id)])

@@ -792,7 +792,7 @@ function Keys({ segment, scale, locked, near, onSee, onMove }: { segment: Segmen
 /** Where a video begins again within its segment. */
 function Rounds({ long = 0, segment, scale, from, to }: { long?: number, segment: Segment, scale: number, from: number, to: number }) {
   const rate = segment.rate ?? 1
-  const each = roundOf(long, segment.overlap) / rate
+  const each = roundOf(long, segment) / rate
   // Nearer to each other they would be a grey field; one that stands still has none.
   if (!(each * scale >= 6 && each < Infinity)) return null
   const first = segment.start - (segment.into ?? 0) / rate

@@ -4,7 +4,7 @@
 
 import type { Film, Segment } from './document.ts'
 import type { Around, Scenes } from '../scenes/scenes.ts'
-import { endOf, roundOf } from './document.ts'
+import { endOf, gone, roundOf, seenIn } from './document.ts'
 import { alsoAt, seenAt, type Of } from './sides.ts'
 
 /** What is drawn into (a canvas's 2D context). */
@@ -14,6 +14,8 @@ export interface Still {
   readonly width: number
   readonly height: number
   draw(context: Context, x: number, y: number, width: number, height: number): void
+  /** One goes out as another comes: it is drawn on an empty page of its own. */
+  readonly crossed?: boolean
 }
 
 /** A frame of a video, seen from `at` on, seconds into it. */
@@ -220,12 +222,15 @@ export class Backdrops {
     return {
       width: seen.width,
       height: seen.height,
+      crossed: true,
       draw: (context, ...to) => {
+        context.globalAlpha = 1 - passing!.share
         seen.draw(context, ...to)
-        const { globalAlpha } = context
-        context.globalAlpha = globalAlpha * passing!.share
+        context.globalCompositeOperation = 'lighter'
+        context.globalAlpha = passing!.share
         out.draw(context, ...to)
-        context.globalAlpha = globalAlpha
+        context.globalAlpha = 1
+        context.globalCompositeOperation = 'source-over'
       },
     }
   }
@@ -313,8 +318,7 @@ export class Backdrops {
       if (seen === null && (segment.start > time + soon || time >= endOf(segment))) return []
       const moving = this.videos.get(segment.media!)
       if (!moving) return []
-      const at = (segment.into ?? 0) + ((seen ?? segment.start) - segment.start) * (segment.rate ?? 1)
-      return this.takes(segment, moving, at).map(({ id, at, now }) => {
+      return this.takes(segment, moving, gone(segment, seen ?? segment.start)).map(({ id, at, now }) => {
         let had = this.reels.get(id)
         if (had?.moving !== moving) {
           had?.reel.dispose()
@@ -333,18 +337,16 @@ export class Backdrops {
   }
 
   /** What is played of a video for what it is at `at` seconds: itself; or, where it passes over into its beginning, two by turns, each from its beginning to its end while the other goes out. */
-  private takes({ id, overlap = 0 }: Segment, { seconds }: Moving, at: number): { id: string, at: number, now: boolean }[] {
-    const round = roundOf(seconds, overlap)
-    const pass = seconds - round
-    if (!(pass > 0)) {
+  private takes(segment: Segment, { seconds }: Moving, at: number): { id: string, at: number, now: boolean }[] {
+    const { id } = segment
+    const round = roundOf(seconds, segment)
+    if (round === seconds) {
       this.passing.delete(id)
       return [{ id, at, now: true }]
     }
-    const turn = Math.floor(at / round)
-    const into = at - turn * round
-    const share = turn > 0 && into < pass ? 1 - into / pass : 0
+    const share = seenIn(segment, at, seconds).out?.share ?? 0
     const names = [`${id}/0`, `${id}/1`]
-    const seen = ((turn % 2) + 2) % 2
+    const seen = ((Math.floor(at / round) % 2) + 2) % 2
     this.passing.set(id, { seen: names[seen], out: names[1 - seen], share })
     return names.map((name, side) => {
       // Its own rounds are every other one; done with one it waits at the beginning of its next.
