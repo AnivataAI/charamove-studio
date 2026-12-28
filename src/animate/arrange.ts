@@ -14,12 +14,6 @@ const isHers = ({ row }: Pick<Segment, 'row'>) => row === 'her' || row === 'mout
 /** From when to when they go, all together. */
 export const spanOf = (segments: readonly Segment[]): { from: number, to: number } => ({ from: Math.min(...segments.map(({ start }) => start)), to: Math.max(...segments.map(endOf)) })
 
-/** Of whom they are, where what they move is of one figure alone. */
-export function ownerOf(segments: readonly Segment[]): { who: Who } | null {
-  const all = new Set(segments.filter(isHers).map(({ who }) => who))
-  return all.size === 1 ? { who: [...all][0] } : null
-}
-
 /**
  * What it takes to have `segments` in `film` once more, the first of them at `at`: what they come over gives way, and goes
  * on after them where they come into its middle. `to`: whom what moves a figure is for now. What would begin after the

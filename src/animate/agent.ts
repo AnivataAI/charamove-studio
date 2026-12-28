@@ -762,7 +762,8 @@ export class Agent {
     const read = this.read(base_rev)
     const { film } = store
     // One the user took away since is no mistake of the AI's.
-    if (read !== undefined) store.refuseStale(read, by, steps.flatMap(({ id }) => (id !== undefined && !film.segments.some(segment => segment.id === id) ? id : [])))
+    if (read !== undefined) store.refuseStale(read, by, steps.flatMap(({ id, ids = [] }) => [...(id === undefined ? [] : [id]), ...ids]).filter(id => !film.segments.some(segment => segment.id === id)))
+    if (plan && steps.some(({ do: what }) => what === 'insert_time' || what === 'remove_time')) throw new NotDone('cannot_do', 'A plan has segments and scenes only: time is put into the film itself, or taken out of it. Do that without plan. Nothing was done.')
     // Places that were read of what is seen are made places of the picture, by the shots as they are now.
     steps = steps.map(step => {
       const [segment, set] = [step.segment, step.set]
@@ -1183,13 +1184,13 @@ function stepsOf(steps: readonly AskedStep[], film: Film, canvas: Size | undefin
       now = done(now, all, 'agent')
       return all
     }
+    if (step.make_room && !['add', 'change', 'remove'].includes(step.do)) throw new Refused(index, 'make_room goes with add, change or remove')
     if (step.do === 'copy' || step.do === 'shift') {
       const all = step.do === 'copy' ? copiesOf(step, index, now, used) : shiftOfThose(step, index, now)
       now = done(now, all, 'agent')
       for (const { id } of now.segments) used.add(id)
       return all
     }
-    if (step.make_room && !['add', 'change', 'remove'].includes(step.do)) throw new Refused(index, 'make_room goes with add, change or remove')
     let own = stepOf(written(step, now), index, now, canvas)
     if (own.do === 'add') own = { ...own, segment: { ...own.segment, id: name() } }
     if (own.do === 'split') own = { ...own, as: name() }
@@ -1214,6 +1215,11 @@ function stepsOf(steps: readonly AskedStep[], film: Film, canvas: Size | undefin
         const [was, put] = [now, next].map(({ segments }) => segments.find(segment => segment.id === id))
         all = [...all, ...(was ? around(now, was, put ?? null, used, true) : roomFor(now, put!, used, true))]
         next = done(now, all, 'agent')
+      }
+      // What goes on to the film's end is made to as all is done as one: what is copied next finds it so already.
+      if (own.do === 'film' && own.set.seconds !== undefined && steps.some(({ do: what }) => what === 'copy')) {
+        const had = new Map(now.segments.map(segment => [segment.id, segment.duration]))
+        all = [...all, ...next.segments.filter(({ id, duration }) => had.get(id) !== duration).map(({ id, duration }): Step => ({ do: 'change', id, set: { duration }, beside: true }))]
       }
       now = next
       // Some are made by making room.
@@ -1241,7 +1247,9 @@ function copiesOf(step: AskedStep, index: number, film: Film, used: ReadonlySet<
   if (!step.ids?.length || step.at === undefined) throw new Refused(index, 'ids and at are needed to copy')
   const who = step.who === undefined ? undefined : { who: whoOf(step.who) }
   if (who?.who !== undefined && !otherOf(film, who.who)) throw new Refused(index, `there is no figure ${step.who}`)
-  const { steps, left } = copied(film, named(step, index, film), step.at, who, used)
+  const those = named(step, index, film)
+  if (who && new Set(those.filter(({ row }) => row === 'her' || row === 'mouth').map(({ who }) => who)).size > 1) throw new Refused(index, 'who is for copies of what one figure does: copy those of each by themselves')
+  const { steps, left } = copied(film, those, step.at, who, used)
   if (left > 0) throw new Refused(index, `${left} of them would begin after the film’s end, ${film.seconds} s: make it longer first, or copy fewer`)
   return steps
 }
@@ -1251,7 +1259,7 @@ function shiftOfThose(step: AskedStep, index: number, film: Film): Step[] {
   const { ids, from, to = Infinity, by, row } = step
   if (by === undefined || (ids === undefined) === (from === undefined) || (ids && (row !== undefined || step.to !== undefined))) throw new Refused(index, 'shift takes by, and either ids or from, with to and row where only some of those are meant')
   const line = (segment: Segment) => film.action?.lines !== undefined && segment.row === 'sound'
-  const those = ids ? named(step, index, film) : film.segments.filter(segment => segment.start >= from! - 0.0005 && segment.start < to && (row === undefined || segment.row === row) && (step.who === undefined || segment.who === whoOf(step.who)) && !line(segment))
+  const those = ids ? named(step, index, film) : film.segments.filter(segment => segment.start >= from! - 0.0005 && segment.start < to && (row === undefined || segment.row === row) && (step.who === undefined || (segment.who === whoOf(step.who) && (segment.row === 'camera' ? row === 'camera' : ['show', 'her', 'mouth', 'caption'].includes(segment.row) || segment.kind === 'voice'))) && !line(segment))
   if (those.length === 0) throw new Refused(index, 'nothing begins there')
   const all = new Set(those.map(({ id }) => id))
   const far = shiftOf(film, all, barred(film, all), by)
