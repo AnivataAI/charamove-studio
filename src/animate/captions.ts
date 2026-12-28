@@ -276,9 +276,22 @@ export function draggedTo(context: Context, film: Film, segment: Segment, laid: 
   const look = lookOf(film, segment)
   // One that looks otherwise than the others goes alone, and has a place of its own from then on.
   if (segment.look) return movedTo(film, look, { ...laid, off: 0 }, by)
-  const first = movedTo(film, look, laid, by)
-  const off = laidOn(context, { ...film, captions: { ...film.captions!, ...first } }, segment)?.off ?? 0
-  return Math.abs(off - (laid.off ?? 0)) < 1 ? first : movedTo(film, look, { ...laid, off }, by)
+  // How far those it is seen with move it hangs on where it is put, so it is tried: moved as far as now, or not at all,
+  // or as far as it was found to be, and right beside those that stay where they are.
+  const wanted = laid.y + by.y
+  const beside = film.segments.filter(each => each.row === 'caption' && isPlaced(each) && togetherFor(each, segment) > TOGETHER)
+    .flatMap(each => { const at = laidAlone(context, film, each)!; return [wanted - at.y + laid.height, wanted - at.y - at.height] })
+  const offs = [laid.off ?? 0, 0, ...beside.filter(off => Math.abs(off) < 2 * laid.height)]
+  let best = movedTo(film, look, laid, by)
+  let least = Infinity
+  for (let index = 0; index < Math.min(offs.length, 12) && least > 0.0015 * film.frame.height; index += 1) {
+    const to = movedTo(film, look, { ...laid, off: offs[index] }, by)
+    const there = laidOn(context, { ...film, captions: { ...film.captions!, ...to } }, segment)!
+    const far = Math.abs(there.y - wanted)
+    if (far < least) [best, least] = [to, far]
+    if (!offs.some(off => Math.abs(off - (there.off ?? 0)) < 1)) offs.splice(index + 1, 0, there.off ?? 0)
+  }
+  return best
 }
 
 /** Where it is with no other there. */
@@ -440,8 +453,11 @@ function sungBy(context: Context, film: Film, segment: Segment, laid: Laid, time
 const begun = new WeakMap<Film, Map<string, number[]>>()
 /** When each letter of a caption is sung. */
 function begunIn(film: Film, segment: Segment): number[] {
-  const next = Math.min(...film.segments.flatMap(each => (each.row === 'caption' && each.who === segment.who && each.start > segment.start + 0.05 && (togetherFor(segment, each) <= TOGETHER || isArranged(film, segment) || isArranged(film, each)) ? [each.start] : [])))
   const mouth = film.segments.filter(({ row, text }) => row === 'mouth' && text).sort((a, b) => a.start - b.start)
+  // What is heard once the next begins is the next's; with nothing heard, one seen beside it takes the time it has.
+  const heard = mouth.some(each => each.who === segment.who && seenWith(each, segment) > 0)
+  const goesOn = (each: Segment) => !heard && togetherFor(segment, each) > TOGETHER && !isArranged(film, segment) && !isArranged(film, each)
+  const next = Math.min(...film.segments.flatMap(each => (each.row === 'caption' && each.who === segment.who && each.start > segment.start + 0.05 && !goesOn(each) ? [each.start] : [])))
   const until = Math.min(endOf(segment), next)
   return kanaTimes(segment, mouth, until, film.words?.readings) ?? letterTimes(segment, mouth, until, weightsOf(segment.text!, film.words?.readings)).letters.map(({ start }) => start)
 }

@@ -260,6 +260,29 @@ test('of two there at once, the one that is dragged stays under the pointer all 
   }
 })
 
+test('one that is dragged is as near the pointer as it can be, beside a longer one or past one that stays', () => {
+  const page = { font: '', measureText: (text: string) => ({ width: measure(text, page.font) }) }
+  const pen = page as never
+  const long = 'さようならまた明日いつまでも忘れないでさようならまた明日いつまでも忘れないで'
+  const films: [Step[], number][] = [
+    [[line(0, 4, long), line(1, 4, 'b')], 1],
+    [[line(0, 4, 'a'), line(1, 4, long)], 1],
+    [[line(0, 4, 'a'), line(1, 4, 'p', { look: { y: 0.5 } })], 0],
+  ]
+  for (const [steps, held] of films) {
+    const film = done({ ...newFilm('f', ''), seconds: 12 }, steps, 'hand')
+    const segment = film.segments[held]
+    const was = laidOn(pen, film, segment)!
+    const at = (captions: object) => laidOn(pen, { ...film, captions: { ...film.captions!, ...captions } }, segment)!.y
+    const all = Array.from({ length: 1001 }, (_, index) => at({ y: index / 1000, aside: false }))
+    for (let y = 60; y + was.height < 1020; y += 12) {
+      const best = Math.min(...all.map(one => Math.abs(one - y)))
+      const far = Math.abs(at(draggedTo(pen, film, segment, was, { x: 0, y: y - was.y })) - y)
+      assert.ok(far <= best + 2, `${held} at ${y}: ${far}, not ${best}`)
+    }
+  }
+})
+
 test('each caption that runs into the next for as long as a film may go is laid out', () => {
   const page = { font: '', measureText: (text: string) => ({ width: measure(text, page.font) }) }
   const pen = page as never
@@ -283,6 +306,10 @@ test('letters go on coming as they are sung when another caption is seen beside 
   const alone = done({ ...newFilm('f', ''), seconds: 12 }, [line(0, 8, 'あいうえおかきく', { look: { comes: 'sung' } })], 'hand')
   const seen = (film: Film) => { const on = paper(); drawCaptions(on as never, film, 1.9); return on.written.filter(({ text }) => 'あいうえおかきく'.includes(text)).length }
   assert.equal(seen(done(alone, [line(2, 6, 'さ')], 'hand')), seen(alone))
+  // Where she is heard, what comes once the next has begun is not this one's.
+  const sings = [0, 0.5, 1, 1.5, 2, 2.5].map(start => ({ do: 'add', segment: { row: 'mouth', kind: 'a', start, duration: 0.5, text: start < 2 ? 'la' : 'da' } }) as Step)
+  const shown = (long: number) => { const on = paper(); drawCaptions(on as never, done({ ...newFilm('f', ''), seconds: 12 }, [...sings, line(0, long, 'abcd', { look: { comes: 'sung' } }), line(2, 2, 'x')], 'hand'), 1.8); return on.written.filter(({ text }) => 'abcd'.includes(text)).length }
+  assert.deepEqual([shown(2), shown(2.5), shown(3)], [4, 4, 4])
 })
 
 test('those with places of their own are seen beside others, with what they mean in one place', () => {
