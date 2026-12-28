@@ -149,7 +149,9 @@ A picture or a video fills the frame behind the characters, or lies anywhere in 
 
 Part of a backdrop can stand in front of the characters, such as a desk they sit at or a railing. Select the backdrop and choose **Outlined area** under **In front of characters**, then draw around it on the picture: click to add points, or drag to trace; click the first point or press Return to finish. Drag the points to adjust them. For shapes that are hard to outline, choose a black and white picture instead; the characters are hidden where it is white. **All of it** puts a transparent picture, such as a cut-out desk, in front of the characters while it still moves with the shot. In a video, outline something that does not move.
 
-**Darken** makes a backdrop darker and leaves the characters as they are.
+**Shadow on it** darkens the desk or railing right where a character goes behind it.
+
+**Darken** makes a backdrop darker and leaves the characters as they are. A character has the same setting: select their bar on the timeline.
 
 Its place, size, rotation, opacity and darkness can change over time, and so can the volume of a sound. Press the diamond next to a setting to add a keyframe at the playhead, move the playhead and change the setting again, or drag on the picture; the diamond next to **Placement** sets all four at once. Keyframes are marked on the segment as they are for code scenes, and move with it.
 

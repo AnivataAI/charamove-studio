@@ -46,6 +46,7 @@ function CoverSettings({ bench, film, segment, onChange, onPick }: { bench: Benc
     seenHere(bench, film, segment)
     place({ segment: segment.id, key: OUTLINING })
   }
+  const { contact = 0 } = segment
   const is = drawing || typeof covers === 'object' ? 'drawn' : covers ?? 'none'
   return (
     <>
@@ -63,6 +64,7 @@ function CoverSettings({ bench, film, segment, onChange, onPick }: { bench: Benc
         {is === 'drawn' && <IconButton icon="aim" name={words.coversDraw} tip={words.coversDraw} pressed={drawing} onClick={draw} />}
       </Field>
       {drawing ? <p className="hint">{words.coversHow}</p> : outlinesOf(segment).length > 0 && <p className="hint"><Link name={copy.setTo(words.covers, words.coversClear)} onClick={() => onChange({ covers: undefined }, 'covers')}>{words.coversClear}</Link></p>}
+      {covers !== undefined && <Slider name={words.contact} value={Math.round(contact * 100)} min={0} max={100} onChange={value => onChange({ contact: value / 100 }, 'contact')} />}
     </>
   )
 }

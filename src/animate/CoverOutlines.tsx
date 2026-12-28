@@ -22,13 +22,18 @@ type Size = { width: number, height: number }
 export const OUTLINING = 'covers'
 /** So near (CSS pixels) the first point it is closed, and so near an edge it is on that. */
 const [CLOSE, EDGE] = [10, 9]
-/** What was traced is this far (CSS pixels) from the line kept of it at most. */
+/** How dark their shadow is on what is drawn first. */
+const FIRST_CONTACT = 0.5
+/** What was traced is this far (CSS pixels, as it is seen) from the line kept of it at most. */
 const TRACED = 1.2
 /** One of more points than this was traced: it is drawn anew, not dragged point by point. */
 const HANDLES = 40
 
 /** The outlines of `segment`. */
 export const outlinesOf = ({ covers }: Pick<Segment, 'covers'>): readonly Outline[] => (typeof covers === 'object' ? covers : [])
+
+/** Whether what is typed goes into `target`. */
+const isTypedIn = (target: EventTarget | null) => target instanceof HTMLElement && (target.isContentEditable || target.matches('input, select, textarea'))
 
 export function CoverOutlines({ bench, film, segment, size, onError }: { bench: Bench, film: Film, segment: Segment, size: Size, onError: (error: unknown) => void }) {
   const picked = useSyncExternalStore(onPlacing, placing)
@@ -67,9 +72,9 @@ export function CoverOutlines({ bench, film, segment, size, onError }: { bench: 
     return [Math.max(0, Math.min(1, x)), Math.max(0, Math.min(1, y))]
   }
   const far = (one: Point, other: Point) => Math.hypot(one.x - other.x, one.y - other.y)
-  const put = (next: readonly Outline[], key: string) => {
+  const put = (next: readonly Outline[], key: string, more: Partial<Segment> = {}) => {
     try {
-      bench.perform([{ do: 'change', id: segment.id, set: { covers: next } }], 'change', { key })
+      bench.perform([{ do: 'change', id: segment.id, set: { covers: next, ...more } }], 'change', { key })
     } catch (error) {
       onError(error)
     }
@@ -78,24 +83,31 @@ export function CoverOutlines({ bench, film, segment, size, onError }: { bench: 
     setPoints([])
     setAt(null)
     if (all.length < LEAST_POINTS) return
-    put([...outlines, all], `covers ${performance.now()}`)
+    // Without their shadow on it they look pasted there.
+    put([...outlines, all], `covers ${performance.now()}`, segment.covers === undefined ? { contact: FIRST_CONTACT } : {})
     bench.state.store?.settle()
     place(null)
   }
+  /** Lets go of what is being traced, as if it had not been. */
+  const drop = useRef<(() => void) | null>(null)
   const latest = useRef({ points, finish })
   latest.current = { points, finish }
   useEffect(() => {
     if (!drawing) {
+      drop.current?.()
       setPoints([])
       setAt(null)
       return
     }
     const press = (event: KeyboardEvent) => {
+      if (event.isComposing || event.keyCode === 229 || isTypedIn(event.target)) return
       const { points, finish } = latest.current
       if (event.key === 'Escape') place(null)
-      else if (event.key === 'Enter' && points.length >= LEAST_POINTS) finish(points)
-      else if (event.key === 'Backspace' && points.length > 0) setPoints(points.slice(0, -1))
-      else return
+      // While something is traced these wait; with nothing left to do they are not the timeline's, which would remove it all.
+      else if (event.key === 'Enter' || event.key === 'Backspace' || event.key === 'Delete') {
+        if (!drop.current && event.key === 'Enter' && points.length >= LEAST_POINTS) finish(points)
+        else if (!drop.current && event.key !== 'Enter') setPoints(points.slice(0, -1))
+      } else return
       event.preventDefault()
       event.stopPropagation()
     }
@@ -104,6 +116,12 @@ export function CoverOutlines({ bench, film, segment, size, onError }: { bench: 
   }, [drawing])
   if (size.width === 0 || !isThere(segment, time)) return null
 
+  /** What is kept of what was traced: as near to it as can be seen. */
+  const kept = (way: readonly Share[]): Share[] => {
+    const on = way.map(share => { const { x, y } = seen(share); return [x, y] as const })
+    const left = new Set<readonly [number, number]>(simpler(on, TRACED))
+    return way.filter((_, index) => left.has(on[index]))
+  }
   /** A press is a point; dragged on, all of its way is. */
   const draw = (event: Press<HTMLDivElement>) => {
     if (!drawing || event.button !== 0) return
@@ -114,7 +132,7 @@ export function CoverOutlines({ bench, film, segment, size, onError }: { bench: 
     const from = shareOn(event)
     if (points.length >= LEAST_POINTS && far(seen(points[0]), seen(from)) < CLOSE) return finish(points)
     const way: Share[] = [from]
-    const all = () => [...points, ...simpler(way, TRACED / Math.max(1, size.width))]
+    const all = () => [...points, ...kept(way)]
     element.setPointerCapture(event.pointerId)
     const move = (event: PointerEvent) => {
       const to = shareOn(event)
@@ -122,15 +140,20 @@ export function CoverOutlines({ bench, film, segment, size, onError }: { bench: 
       way.push(to)
       setPoints(all())
     }
-    const end = (event: PointerEvent) => {
+    const leave = () => {
+      drop.current = null
       element.removeEventListener('pointermove', move)
       element.removeEventListener('pointerup', end)
       element.removeEventListener('pointercancel', end)
+    }
+    const end = (event: PointerEvent) => {
+      leave()
       const made = all()
       // Traced round to where it began, it is closed.
       if (event.type === 'pointerup' && way.length > 8 && far(seen(made[0]), seen(way.at(-1)!)) < CLOSE) finish(made)
       else setPoints(made)
     }
+    drop.current = leave
     setPoints(all())
     element.addEventListener('pointermove', move)
     element.addEventListener('pointerup', end)

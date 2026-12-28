@@ -47,7 +47,7 @@ const tidy = (value: number) => Math.round(value * 1000) / 1000
 export function changesOf({ row, place }: Pick<Segment, 'row' | 'place'>): readonly Changing[] {
   if (row === 'sound') return ['gain']
   if (row === 'camera') return OF_SHOT
-  if (row === 'show') return [...OF_PLACE, 'opacity']
+  if (row === 'show') return [...OF_PLACE, 'opacity', 'dim']
   if (row !== 'backdrop' && row !== 'front') return []
   return place ? [...OF_PLACE, 'opacity', 'dim'] : ['opacity', 'dim']
 }

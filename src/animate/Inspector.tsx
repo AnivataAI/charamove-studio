@@ -450,6 +450,7 @@ function Place({ bench, film, visit, onChange, onAll }: { bench: Bench, film: Fi
         {(visit.stand || isMoved(visit)) && <Link onClick={() => onChange({ stand: undefined }, 'stand')}>{words.standsUsual}</Link>}
       </Placing>
       <ChangingSlider bench={bench} film={film} segment={segment} of="opacity" name={words.opacity} min={0} max={100} onChange={set} />
+      <ChangingSlider bench={bench} film={film} segment={segment} of="dim" name={words.dim} min={0} max={100} onChange={set} />
     </>
   )
 }

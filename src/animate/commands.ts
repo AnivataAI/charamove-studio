@@ -90,6 +90,7 @@ function tidied(segment: Segment): Segment {
     if (next.dim === 0) delete next.dim
     if (next.covers !== undefined) next.covers = tidyCovers(next.covers)
     if (next.covers === undefined) delete next.covers
+    if (next.contact === 0) delete next.contact
     if (String(next.blend) === 'normal') delete next.blend
     if (next.mask === 'none') delete next.mask
     if (next.only === 'all') delete next.only
@@ -99,6 +100,7 @@ function tidied(segment: Segment): Segment {
   if (next.row === 'show') {
     if (next.stand) next.stand = tidyStand(next.stand)
     if (next.opacity === 1) delete next.opacity
+    if (next.dim === 0) delete next.dim
     if (next.enter && next.fadeIn === undefined) Object.assign(next, passing(next.enter, false))
     if (next.leave && next.fadeOut === undefined) Object.assign(next, passing(next.leave, true))
     if (next.fadeIn === 0) delete next.enter
@@ -204,12 +206,14 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       const keys = step.set.keys || filled ? { keys: { ...(filled ? notOfPlace(segment.keys) : segment.keys), ...step.set.keys } } : {}
       // What stands behind the figures is not masked by them, nor for one of them.
       // And what is before them throws no light of its own on them.
-      const behind = step.set.row === 'backdrop' ? { ...(isByFigures(segment.mask) ? { mask: undefined } : {}), only: undefined } : step.set.row === 'front' ? { lights: undefined, covers: undefined } : {}
+      const behind = step.set.row === 'backdrop' ? { ...(isByFigures(segment.mask) ? { mask: undefined } : {}), only: undefined } : step.set.row === 'front' ? { lights: undefined, covers: undefined, contact: undefined } : {}
       // Another picture has nothing of it there.
-      const other = typeof segment.covers === 'object' && ['media', 'scene'].some(name => step.set[name as 'media'] !== undefined && step.set[name as 'media'] !== segment[name as 'media']) ? { covers: undefined } : {}
+      const other = typeof segment.covers === 'object' && ['media', 'scene'].some(name => step.set[name as 'media'] !== undefined && step.set[name as 'media'] !== segment[name as 'media']) ? { covers: undefined, contact: undefined } : {}
+      // Nor is their shadow on what no more stands before them.
+      const bare = 'covers' in step.set && !(step.set.covers && tidyCovers(step.set.covers)) ? { contact: undefined } : {}
       // What a half of a shot kept in mind of all of it is over once it moves or leans otherwise.
       const half = { ...('move' in step.set ? { slide: undefined } : {}), ...('roll' in step.set || 'turn' in step.set ? { leans: undefined } : {}) }
-      const changed = tidied({ ...segment, ...behind, ...other, ...half, ...(only ? {} : lineOf(segment)), ...(step.set.ease ? { curve: undefined } : {}), ...step.set, ...values, ...keys, ...(step.set.kind !== undefined && step.set.amount === undefined ? { amount: Math.min(segment.amount, mostOf(step.set.kind)) } : {}), id: segment.id, source: only || step.beside ? segment.source : by, ...(only || step.beside || step.set.locked !== undefined ? {} : { locked: true }) })
+      const changed = tidied({ ...segment, ...behind, ...other, ...bare, ...half, ...(only ? {} : lineOf(segment)), ...(step.set.ease ? { curve: undefined } : {}), ...step.set, ...values, ...keys, ...(step.set.kind !== undefined && step.set.amount === undefined ? { amount: Math.min(segment.amount, mostOf(step.set.kind)) } : {}), id: segment.id, source: only || step.beside ? segment.source : by, ...(only || step.beside || step.set.locked !== undefined ? {} : { locked: true }) })
       // Made one that is not cut to, or that is held, it is cut no more there.
       if (changed.cut && step.set.cut === undefined && (!mayCut(changed) || (changed.then === 'hold' && changed.cut !== 'in'))) {
         if (mayCut(changed) && changed.cut === 'both') changed.cut = 'in'

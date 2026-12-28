@@ -659,9 +659,9 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
     }),
   })))
   const showAll = (visit: Segment) => {
-    const { id, who, stand, keys, opacity } = visit
+    const { id, who, stand, keys, opacity, dim } = visit
     // One that changes as it goes on is there all along by itself, and does so when it did.
-    const own = keys || opacity !== undefined
+    const own = keys || opacity !== undefined || dim !== undefined
     const all = { ...visit, start: 0, duration: film!.seconds, ...intoAfter(visit, -visit.start, film!) }
     if (own) act(() => bench.perform([...showsOf(film!, who).filter(each => each.id !== id).map(({ id }): Step => ({ do: 'remove', id })), { do: 'change', id, set: { ...madeLonger(visit, all), enter: undefined, leave: undefined, fadeIn: undefined, fadeOut: undefined } }], 'change', { said: true }))
     // They stay where they stand this time.

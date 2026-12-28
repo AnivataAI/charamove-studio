@@ -21,9 +21,9 @@ const [WIDE, HIGH, SETTLED] = [156, 104, 500]
 const LITTLE = 2
 
 /** What there is of the picture at a moment: the same things while it looks the same. */
-type There = readonly (Film['figure'] | Film['others'] | Film['stand'] | Film['captions'] | Film['lettering'] | Segment | Scene | string | number)[]
+type There = readonly (Film['fades'] | Film['figure'] | Film['others'] | Film['stand'] | Film['captions'] | Film['lettering'] | Segment | Scene | string | number)[]
 const thereAt = (film: Film, at: number): There => [
-  at, film.figure, film.others, film.stand, film.captions, film.lettering, film.frame.width, film.frame.height, film.frame.background, film.order?.join(),
+  at, film.figure, film.others, film.stand, film.captions, film.lettering, film.fades, film.frame.width, film.frame.height, film.frame.background, film.order?.join(),
   ...film.segments.filter(segment => segment.row !== 'sound' && at >= segment.start && at < endOf(segment)).flatMap(segment => [segment, ...(segment.scene ? [film.scenes?.[segment.scene]] : [])]),
 ]
 const alike = (a: There | undefined, b: There) => a?.length === b.length && b.every((each, index) => each === a[index])

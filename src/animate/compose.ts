@@ -12,8 +12,8 @@ import { dimAt, fillsAt, largeAs, opacityAt, placeAt } from './changing.ts'
 import { type Box, highAt, leftIn, placeOf, viewAt } from './camera.ts'
 import { drawCaption } from './captions.ts'
 import { carried } from './entrances.ts'
-import { comes, filmOf, idOf, inOrder, seenOf, standing, wholeFilm, whoOf } from './cast.ts'
-import { along } from './covers.ts'
+import { comes, filmOf, idOf, inOrder, seenOf, standing, visitBy, wholeFilm, whoOf } from './cast.ts'
+import { along, type Covers } from './covers.ts'
 import { endOf } from './document.ts'
 import { around } from './lens.ts'
 import { isPart, partsOf } from '../scenes/parts.ts'
@@ -71,10 +71,10 @@ const covers = (film: Film, segment: Segment, time: number) => opacityAt(segment
 /** What is masked is drawn by itself first, and so are the figures it is masked by: a page for each, as large as the picture is. */
 const pages = new Map<string, OffscreenCanvasRenderingContext2D>()
 /** The preview and an export may go on at once, each of its own size. */
-const MOST_PAGES = 10
+const MOST_PAGES = 14
 /** Lets go of them: they are made again where they are needed. */
 export const dropPages = (): void => { pages.clear(); dropAlpha() }
-function pageFor(name: 'layer' | 'figures' | 'dark' | 'covers' | 'covered', { width, height }: { width: number, height: number }): OffscreenCanvasRenderingContext2D {
+function pageFor(name: 'layer' | 'figures' | 'dark' | 'covers' | 'covered' | 'contact' | 'shape', { width, height }: { width: number, height: number }): OffscreenCanvasRenderingContext2D {
   const key = `${name} ${width} ${height}`
   const page = pages.get(key) ?? new OffscreenCanvas(width, height).getContext('2d')!
   pages.delete(key)
@@ -88,65 +88,108 @@ function pageFor(name: 'layer' | 'figures' | 'dark' | 'covers' | 'covered', { wi
   return page
 }
 
-/** Draws one so large as it lies: at `place`, or filling the frame, what is over cut off evenly. */
-function drawn(into: Context, place: Placed | null, still: Natural, frame: Film['frame'], draw: (x: number, y: number, width: number, height: number) => void): void {
-  if (place) {
-    const { width, height } = largeAs(place, still, frame)
-    const seen = into.getTransform()
-    into.translate(place.x * frame.width, place.y * frame.height)
-    into.rotate((place.angle ?? 0) * Math.PI / 180)
-    if (place.flip) into.scale(-1, 1)
-    draw(-width / 2, -height / 2, width, height)
-    into.setTransform(seen)
-    return
-  }
-  const scale = Math.max(frame.width / still.width, frame.height / still.height)
-  const [width, height] = [still.width * scale, still.height * scale]
-  draw((frame.width - width) / 2, (frame.height - height) / 2, width, height)
+/** Draws one so large as `still` lies: at `place`, or filling the frame; what is over is cut off evenly. `own`: how large what is drawn is, where that is not `still`. */
+function drawn(into: Context, place: Placed | null, still: Natural, frame: Film['frame'], draw: (x: number, y: number, width: number, height: number) => void, own: { width: number, height: number } = still): void {
+  const { width: wide, height: high } = place ? largeAs(place, still, frame) : frame
+  const scale = Math.max(wide / own.width, high / own.height)
+  const [width, height] = [own.width * scale, own.height * scale]
+  if (!place) return draw((frame.width - width) / 2, (frame.height - height) / 2, width, height)
+  const seen = into.getTransform()
+  into.translate(place.x * frame.width, place.y * frame.height)
+  into.rotate((place.angle ?? 0) * Math.PI / 180)
+  if (place.flip) into.scale(-1, 1)
+  draw(-width / 2, -height / 2, width, height)
+  into.setTransform(seen)
 }
 
-/** Whether nothing under it is seen: what is laid on a higher layer may be there for what is under it. */
-const hides = (film: Film, segment: Segment, layer: number | null): boolean => !segment.blend && !segment.mask && segment.kind !== 'text' &&
-  ((segment.layer ?? 0) === layer || segment.kind === 'video' || /^jpe?g$/.test(film.media[segment.media!]?.ext ?? ''))
+/** How far (heights of the frame) the shadow of the figures goes on what stands before them, and how far down it is. */
+const [CONTACT, LOWER] = [0.11, 0.02]
+/** Their shadow on what stands before them, on a page of its own; `visible`: they as far as that leaves them free, a height of the frame `high` px. */
+function contactOf(visible: OffscreenCanvas, covers: CanvasImageSource, high: number): CanvasImageSource {
+  const { width, height } = visible
+  const page = pageFor('contact', visible)
+  // A shadow alone, soft: what throws it is beside the page.
+  page.shadowColor = '#000'
+  page.shadowBlur = CONTACT * high
+  page.shadowOffsetX = width
+  page.shadowOffsetY = LOWER * high
+  // Along the edge half of a soft shadow is gone: twice, it is as dark there as is said.
+  for (let time = 0; time < 2; time += 1) page.drawImage(visible, -width, 0, width, height)
+  page.shadowColor = 'transparent'
+  page.shadowBlur = page.shadowOffsetX = page.shadowOffsetY = 0
+  page.globalCompositeOperation = 'destination-in'
+  page.drawImage(covers, 0, 0)
+  return page.canvas
+}
+
+/** Whether there is all of it wherever it lies: what is known without looking. */
+const isSolid = (film: Film, { kind, media }: Segment): boolean => kind === 'video' || /^jpe?g$/.test(film.media[media!]?.ext ?? '')
+
+/** What there is of `segment`, or of it what `covers` says, on a page of its own; null while the picture that says so is not there. */
+function shapeOf(context: Context, film: Film, segment: Segment, at: number, still: Still & Natural, backdrops: Stills, near: (page: Context) => void, covers: Covers = 'all'): Context | null {
+  const by = typeof covers === 'string' && covers !== 'all' ? backdrops.mask?.(covers) ?? null : null
+  if (typeof covers === 'string' && covers !== 'all' && !by) return null
+  const mask = segment.mask === undefined ? null : backdrops.mask?.(segment.mask) ?? null
+  const place = placeAt(segment, at)
+  const page = pageFor('shape', context.canvas)
+  near(page)
+  drawn(page, place, still, film.frame, (...to) => {
+    if (typeof covers === 'object') along(page, covers, ...to)
+    else {
+      page.beginPath()
+      page.rect(...to)
+    }
+    // Of two frames of a video each is there in part: between them there is all of it.
+    if (still.crossed || isSolid(film, segment)) page.fill()
+    else {
+      page.save()
+      page.clip()
+      still.draw(page, ...to)
+      page.restore()
+    }
+    page.globalCompositeOperation = 'destination-in'
+    if (by) page.drawImage(by, ...to)
+  })
+  if (mask) drawn(page, place, still, film.frame, (...to) => page.drawImage(mask, ...to), mask)
+  page.setTransform(1, 0, 0, 1, 0, 0)
+  return page
+}
+
+/** Of what lies higher only where there is all of it hides what is under it: a light or a haze there leaves the desk where it was. So often what is there in part is taken by itself. */
+const SHARPER = 4
 
 /** What of the backdrops at `at` stands before the figures (covers.ts), as large and leaning as `near` has a page see them; null for nothing. */
 function covering(context: Context, film: Film, at: number, side: boolean, backdrops: Stills | null, near: (page: Context) => void): CanvasImageSource | null {
   const behind = behindAt(film, at)
   if (!backdrops || !behind.some(({ covers }) => covers !== undefined)) return null
   const page = pageFor('covers', context.canvas)
+  const put = (shape: Context, as: GlobalCompositeOperation, much: number) => {
+    page.globalCompositeOperation = as
+    page.globalAlpha = much
+    page.drawImage(shape.canvas, 0, 0)
+  }
   /** Of what covers something: which layer it lies on. */
   let layer: number | null = null
   for (const segment of behind) {
     const still = backdrops.still(segment)
     if (!still) continue
     const { covers } = segment
-    page.globalAlpha = (side ? 1 : shareOf(segment, at)) * opacityAt(segment, at)
-    if (layer !== null && hides(film, segment, layer) && fillsAt(film, segment, at)) {
-      page.setTransform(1, 0, 0, 1, 0, 0)
-      page.globalCompositeOperation = 'destination-out'
-      page.fillRect(0, 0, page.canvas.width, page.canvas.height)
-      page.globalCompositeOperation = 'source-over'
+    const [there, opacity] = [side ? 1 : shareOf(segment, at), opacityAt(segment, at)]
+    if (layer !== null && !segment.blend && segment.kind !== 'text') {
+      const shape = shapeOf(context, film, segment, at, still, backdrops, near)
+      const higher = (segment.layer ?? 0) !== layer
+      if (shape && higher && !(isSolid(film, segment) && segment.mask === undefined)) {
+        shape.globalCompositeOperation = 'destination-in'
+        for (let time = 0; time < SHARPER; time += 1) shape.drawImage(shape.canvas, 0, 0)
+      }
+      if (shape) put(shape, 'destination-out', there * (higher ? opacity ** 2 ** SHARPER : opacity))
     }
     if (covers === undefined) continue
-    const picture = typeof covers === 'string' && covers !== 'all' ? backdrops.mask?.(covers) ?? null : null
-    // One whose picture is not there yet covers nothing.
-    if (typeof covers === 'string' && covers !== 'all' && !picture) continue
+    const shape = shapeOf(context, film, segment, at, still, backdrops, near, covers)
+    if (!shape) continue
     layer = segment.layer ?? 0
-    near(page)
-    drawn(page, placeAt(segment, at), still, film.frame, (...to) => {
-      if (picture) return page.drawImage(picture, ...to)
-      if (typeof covers === 'object') along(page, covers, ...to)
-      else {
-        page.beginPath()
-        page.rect(...to)
-      }
-      // Of two frames of a video each is there in part: between them there is all of it.
-      if (still.crossed) return page.fill()
-      page.save()
-      page.clip()
-      still.draw(page, ...to)
-      page.restore()
-    })
+    // Where one passes over into another, the two together are all of it.
+    put(shape, 'lighter', there * opacity)
   }
   return layer === null ? null : page.canvas
 }
@@ -160,22 +203,6 @@ function lay(context: Context, film: Film, segment: Segment, time: number, backd
   const still: (Still & Natural) | null | undefined = segment.kind === 'text' ? textStill(film, segment) : backdrops?.still(segment, of)
   if (!still) return
   const place = placeAt(segment, time)
-  // Filled, what is over cut off evenly: the frame, or where it lies.
-  const fill = (into: Context, { width, height }: { width: number, height: number }, draw: (x: number, y: number, width: number, height: number) => void) => {
-    if (place) {
-      const { width: wide, height: high } = largeAs(place, still, frame)
-      const [seen, scale] = [into.getTransform(), Math.max(wide / width, high / height)]
-      into.translate(place.x * frame.width, place.y * frame.height)
-      into.rotate((place.angle ?? 0) * Math.PI / 180)
-      if (place.flip) into.scale(-1, 1)
-      draw(-width * scale / 2, -height * scale / 2, width * scale, height * scale)
-      into.setTransform(seen)
-      return
-    }
-    const scale = Math.max(frame.width / width, frame.height / height)
-    const [w, h] = [width * scale, height * scale]
-    draw((frame.width - w) / 2, (frame.height - h) / 2, w, h)
-  }
   const { blend } = segment
   const [mask, only] = [maskFor(film, segment), onlyOf(film, segment)]
   const byPart = isPart(mask)
@@ -190,12 +217,12 @@ function lay(context: Context, film: Film, segment: Segment, time: number, backd
   const dim = dimAt(segment, time)
   const asOne = dim > 0 || still.crossed || (segment.kind === 'text' && (context.globalAlpha < 1 || blend !== undefined))
   if (!byFigures && !byPart && !picture && !nearer && !onThem && !asOne) {
-    fill(context, still, (...at) => still.draw(context, ...at))
+    drawn(context, place, still, frame, (...at) => still.draw(context, ...at))
   } else {
     const page = pageFor('layer', context.canvas)
     const seen = context.getTransform()
     page.setTransform(seen)
-    fill(page, still, (...at) => still.draw(page, ...at))
+    drawn(page, place, still, frame, (...at) => still.draw(page, ...at))
     if (dim > 0) {
       page.setTransform(1, 0, 0, 1, 0, 0)
       page.globalCompositeOperation = 'source-atop'
@@ -215,7 +242,7 @@ function lay(context: Context, film: Film, segment: Segment, time: number, backd
     }
     if (picture) {
       page.globalCompositeOperation = 'destination-in'
-      fill(page, picture, (...at) => page.drawImage(picture, ...at))
+      drawn(page, place, still, frame, (...at) => page.drawImage(picture, ...at), picture)
     }
     if (byPart) by('destination-in', only === undefined ? undefined : { of: only, take: 'one' }, mask)
     else if (byFigures || onThem) by(mask === 'around' ? 'destination-out' : 'destination-in', only === undefined ? undefined : { of: only, take: 'one' })
@@ -245,11 +272,18 @@ function drawTurned(context: Context, film: Film, picture: CanvasImageSource, { 
   context.setTransform(seenAs)
 }
 
-/** One whose parts are not known: they hide what is behind them all the same. */
-function dark(canvas: HTMLCanvasElement): CanvasImageSource {
+/** How dark the one called `who` is made at `at`. */
+function dimOf(film: Film, who: Who, at: number): number {
+  const visit = visitBy(film, who, at)
+  return visit ? dimAt(visit, at) : 0
+}
+
+/** One made so `much` darker; all black where their parts are not known: they hide what is behind them all the same. */
+function dark(canvas: HTMLCanvasElement, much = 1): CanvasImageSource {
   const page = pageFor('dark', canvas)
   page.drawImage(canvas, 0, 0)
-  page.globalCompositeOperation = 'source-in'
+  page.globalCompositeOperation = 'source-atop'
+  page.globalAlpha = much
   page.fillStyle = '#000'
   page.fillRect(0, 0, canvas.width, canvas.height)
   return page.canvas
@@ -265,6 +299,7 @@ function under(context: Context, film: Film, time: number, run: Shown | null, ba
   const { width, height } = context.canvas
   const { frame } = film
   const view = viewAt(film, at, run)
+  const behind = behindAt(film, at)
   /** The picture as large and leaning as it is seen by `box`. */
   const near = (box: Box, into: Context = context) => {
     const [across, down] = [width / box.width, height / box.height]
@@ -284,7 +319,6 @@ function under(context: Context, film: Film, time: number, run: Shown | null, ba
     context.fillStyle = frame.background
     context.fillRect(0, 0, frame.width, frame.height)
     near(view.behind ?? view)
-    const behind = behindAt(film, at)
     // Lettering has a ground of its own where no backdrop covers it. Beside or before her it goes in parts, her between.
     // Neither it nor captions where a scene shows the words itself.
     const lettering = backdrops?.says(film, time) ? undefined : film.lettering
@@ -296,35 +330,55 @@ function under(context: Context, film: Film, time: number, run: Shown | null, ba
     if (covered > 0) letters('back', covered)
     if (behind.length > 0 && lettering?.place === 'behind') letters('front')
   }
-  if (only === 'behind' && !some) return
+  const contact = only === 'people' ? 0 : behind.findLast(({ covers }) => covers !== undefined)?.contact ?? 0
+  if (only === 'behind' && !some && contact === 0) return
   const those = run ? onStage(film, run, at) : []
   // What stands before them is taken out of them all, on a page of their own.
   const covers = those.length > 0 ? covering(context, film, at, side, backdrops, page => near(view.behind ?? view, page)) : null
-  const page = covers ? pageFor('covered', context.canvas) : context
-  near(view, page)
   const seen = around(view)
-  const order = some && inOrder(wholeFilm(film))
-  for (const { who, film: theirs, run: own, share } of those) {
-    if (some) {
-      const nearer = order!.indexOf(who) - order!.indexOf(whoOf(some.of))
-      if (some.take === 'one' ? nearer < 0 : some.take === 'farther' ? nearer >= 0 : nearer <= 0) continue
-      page.globalCompositeOperation = some.take === 'one' && nearer > 0 ? 'destination-out' : 'source-over'
+  /** Draws `some` of them, or their `parts`, on `page`, all but what stands before them. */
+  const people = (page: Context, some?: Some, parts?: readonly string[]) => {
+    near(view, page)
+    const order = some && inOrder(wholeFilm(film))
+    for (const { who, film: theirs, run: own, share } of those) {
+      if (some) {
+        const nearer = order!.indexOf(who) - order!.indexOf(whoOf(some.of))
+        if (some.take === 'one' ? nearer < 0 : some.take === 'farther' ? nearer >= 0 : nearer <= 0) continue
+        page.globalCompositeOperation = some.take === 'one' && nearer > 0 ? 'destination-out' : 'source-over'
+      }
+      const { canvas } = own
+      const stands = placeOf(theirs, canvas)
+      const place = carried(theirs, own, stands, at, seen)(stands)
+      page.globalAlpha = share
+      const dim = parts ? 0 : dimOf(film, who, at)
+      const picture = parts ? own.parts?.(parts) ?? dark(canvas) : dim > 0 ? dark(canvas, dim) : canvas
+      drawTurned(page, theirs, picture, place)
     }
-    const { canvas } = own
-    const stands = placeOf(theirs, canvas)
-    const place = carried(theirs, own, stands, at, seen)(stands)
-    page.globalAlpha = share
-    const picture = parts ? own.parts?.(parts) ?? dark(canvas) : canvas
-    drawTurned(page, theirs, picture, place)
-  }
-  if (covers) {
-    page.setTransform(1, 0, 0, 1, 0, 0)
     page.globalAlpha = 1
+    page.globalCompositeOperation = 'source-over'
+    if (!covers) return
+    page.setTransform(1, 0, 0, 1, 0, 0)
     page.globalCompositeOperation = 'destination-out'
     page.drawImage(covers, 0, 0)
+    page.globalCompositeOperation = 'source-over'
+  }
+  const laid = (picture: CanvasImageSource, share = 1) => {
     context.setTransform(1, 0, 0, 1, 0, 0)
-    context.globalAlpha = 1
-    context.drawImage(page.canvas, 0, 0)
+    context.globalAlpha = share
+    context.globalCompositeOperation = 'source-over'
+    context.drawImage(picture, 0, 0)
+  }
+  if (covers && contact > 0) {
+    const page = pageFor('covered', context.canvas)
+    people(page)
+    laid(contactOf(page.canvas, covers, height * frame.height / view.height), contact)
+  }
+  if (only === 'behind' && !some) return
+  if (!covers) people(context, some, parts)
+  else {
+    const page = pageFor('covered', context.canvas)
+    people(page, some, parts)
+    laid(page.canvas)
   }
   context.globalAlpha = 1
   context.globalCompositeOperation = 'source-over'
@@ -370,11 +424,14 @@ export function givenTo(segment: Segment, film: Film, time: number, run: Shown |
   }
 }
 
+/** The last frame (s) of a film at the least frames it is written with (written.ts), whatever it has itself. */
+const LAST_FRAME = 1 / 24
 /** How much of the colour it comes from, and goes into, there is over all of it at `time`; its first frame and its last are that alone. */
-export function fadedAt({ fades, seconds, frame }: Pick<Film, 'fades' | 'seconds' | 'frame'>, time: number): number {
+export function fadedAt({ fades, seconds }: Pick<Film, 'fades' | 'seconds'>, time: number): number {
   const { in: into = 0, out = 0 } = fades ?? {}
   const gone = (long: number, since: number) => (long > 0 ? Math.max(0, Math.min(1, 1 - since / long)) : 0)
-  return Math.max(gone(into, time), gone(out, seconds - 1 / frame.fps - time))
+  const over = Math.max(gone(into, time), gone(out, seconds - LAST_FRAME - time))
+  return over * over * (3 - 2 * over)
 }
 
 export function compose(context: Context, film: Film, time: number, run: Shown | null, backdrops: Stills | null): void {

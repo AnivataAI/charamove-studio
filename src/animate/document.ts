@@ -215,10 +215,12 @@ export interface Segment {
   /** Of a picture or a video behind the figures: how much its light is on them, 0 to 1; none when it is not said. */
   lights?: number
   blend?: Blend
-  /** Of these too: how dark it is made, 0 to 1; as it is, when it is not said. */
+  /** On these rows and show: how dark it is made, or they are, 0 to 1; as it is, when it is not said. */
   dim?: number
   /** On the row backdrop: what of it stands before the figures (covers.ts); nothing, when it is not said. */
   covers?: Covers
+  /** How dark their shadow is on that, right where they go behind it, 0 to 1; none, when it is not said. */
+  contact?: number
   /** Where it is seen: by the figures (MASKS), or where one of the film's pictures, called by its id, is light. */
   mask?: string
   /** On the row front: the id of the one figure it is for (`idOf`); it is for everyone, when it is not said. */
@@ -780,7 +782,7 @@ export function wrongWith(segment: Segment, film: Pick<Film, 'media' | 'recordin
   if (segment.stand !== undefined && (segment.row !== 'show' || !isObject(segment.stand))) return 'stand is for the row show only: x, y and size'
   if (segment.stand !== undefined && wrongStand(segment.stand)) return wrongStand(segment.stand)
   for (const name of ['enter', 'leave'] as const) if (segment[name] !== undefined && !(segment.row === 'show' && WAYS.includes(segment[name]))) return `${name} is for the row show only: ${WAYS.join(', ')}`
-  for (const name of ['layer', 'opacity', 'blend', 'mask', 'dim'] as const) if (segment[name] !== undefined && !isLaid(segment.row) && !(name === 'opacity' && segment.row === 'show')) return `${name} is for the rows ${LAID.join(' and ')}${name === 'opacity' ? ' and show' : ''} only`
+  for (const name of ['layer', 'opacity', 'blend', 'mask', 'dim'] as const) if (segment[name] !== undefined && !isLaid(segment.row) && !((name === 'opacity' || name === 'dim') && segment.row === 'show')) return `${name} is for the rows ${LAID.join(' and ')}${name === 'opacity' || name === 'dim' ? ' and show' : ''} only`
   if (segment.layer !== undefined && !(Number.isInteger(segment.layer) && within(segment.layer, 0, MOST_LAYERS))) return `layer must be a whole number, 0 to ${MOST_LAYERS}`
   if (segment.lights !== undefined && !(isByPicture(segment) && within(segment.lights, 0, 1))) return 'lights is for a picture or a video on the row backdrop: 0 to 1'
   if (segment.place !== undefined) {
@@ -806,6 +808,7 @@ export function wrongWith(segment: Segment, film: Pick<Film, 'media' | 'recordin
   if (changes) return changes
   if (segment.opacity !== undefined && !within(segment.opacity, 0, 1)) return 'opacity must be 0 to 1'
   if (segment.dim !== undefined && !within(segment.dim, 0, 1)) return 'dim must be 0 to 1'
+  if (segment.contact !== undefined && !(segment.covers !== undefined && within(segment.contact, 0, 1))) return 'contact goes with covers: 0 to 1'
   if (wrongCovers(segment, film.media)) return wrongCovers(segment, film.media)
   if (segment.blend !== undefined && !BLENDS.includes(segment.blend)) return `blend must be one of ${BLENDS.join(', ')}, or normal`
   if (segment.only !== undefined && segment.row !== 'front') return 'only is for the row front only'

@@ -824,7 +824,7 @@ export class Agent {
         changed: changed.map(this.plainIn(after)),
         ...(changed.length < all.length ? { moved: all.length - changed.length, moved_how: 'So many others begin at another time now, and are as they were: get_project tells when.' } : {}),
         removed: touched.filter(id => !id.startsWith('film.') && !now.has(id)),
-        ...(touched.some(id => id.startsWith('film.')) ? { film: { source_name: after.name, ...(after.action ? { action: after.action } : {}), seconds: after.seconds, frame: after.frame, stand: after.stand, ...(after.others ? { cast: this.cast(after), drawn_from_back_to_front: inOrder(after).map(idOf) } : {}), mouthShift: after.mouthShift, mouthSize: after.mouthSize, ...(after.captions ? { captions: after.captions } : {}), ...(after.lettering ? { lettering: after.lettering, ...designOf(after) } : {}), ...(after.action ? await this.written(after) : {}) } } : {}),
+        ...(touched.some(id => id.startsWith('film.')) ? { film: { source_name: after.name, ...(after.action ? { action: after.action } : {}), seconds: after.seconds, frame: after.frame, stand: after.stand, ...(after.others ? { cast: this.cast(after), drawn_from_back_to_front: inOrder(after).map(idOf) } : {}), mouthShift: after.mouthShift, mouthSize: after.mouthSize, ...(after.captions ? { captions: after.captions } : {}), ...(after.lettering ? { lettering: after.lettering, ...designOf(after) } : {}), ...(after.fades ? { fades: after.fades } : {}), ...(after.action ? await this.written(after) : {}) } } : {}),
         ...(touched.includes('film.beats') ? musicOf(after) : {}),
         ...this.notesOn(after, changed),
       },
@@ -1010,7 +1010,7 @@ export class Agent {
     refuseElsewhere(path)
     const { media, segment } = await this.bench.addMedia(path, role, { at: at ?? 0, by, read, who })
     const { seconds, width, height } = store.film.media[media]
-    if (role === 'image') return { data: { rev: revOf(store), media, width, height, how: `It is on no row. Use it as the mask of a segment (mask: "${media}"), or in a scene with a param of the type image that draws it: set that to this media, in values.` } }
+    if (role === 'image') return { data: { rev: revOf(store), media, width, height, how: `It is on no row. Use it as the mask of a segment (mask: "${media}"), for what of a backdrop stands before the figures (covers: "${media}", white where it is), or in a scene with a param of the type image that draws it: set that to this media, in values.` } }
     return { data: { rev: revOf(store), media, segment, seconds, width, height, film_seconds: store.film.seconds, ...(role === 'backing' ? musicOf(store.film) : {}), ...(role === 'voice' ? { how: store.film.words ? 'Now draft_timeline.' : 'Put in the words too, then draft_timeline.' } : {}) } }
   }
 
@@ -1173,7 +1173,7 @@ function stepOf(step: AskedStep, index: number, film: Film, canvas: Size = film.
       const id = need(step.id, 'id')
       // One who is seen all along has no segment of it yet.
       const was = lined(film).segments.find(segment => segment.id === id)
-      const set = still(ways(only(need(step.set, 'set'), ['move', 'zoom', 'x', 'y', 'roll', 'turn', 'depth', 'hand', 'beat', 'slide', 'alone', 'part', 'kind', 'start', 'duration', 'amount', 'side', 'peak', 'fadeIn', 'fadeOut', 'ease', 'curve', 'repeat', 'rate', 'reach', 'overlap', 'then', 'cut', 'together', 'locked', 'media', 'mouth', 'into', 'gain', 'text', 'under', 'look', 'strong', 'take', 'layout', 'who', 'stand', 'enter', 'leave', 'scene', 'values', 'row', 'layer', 'place', 'keys', 'opacity', 'dim', 'lights', 'covers', 'blend', 'mask', 'only'], index), was?.row))
+      const set = still(ways(only(need(step.set, 'set'), ['move', 'zoom', 'x', 'y', 'roll', 'turn', 'depth', 'hand', 'beat', 'slide', 'alone', 'part', 'kind', 'start', 'duration', 'amount', 'side', 'peak', 'fadeIn', 'fadeOut', 'ease', 'curve', 'repeat', 'rate', 'reach', 'overlap', 'then', 'cut', 'together', 'locked', 'media', 'mouth', 'into', 'gain', 'text', 'under', 'look', 'strong', 'take', 'layout', 'who', 'stand', 'enter', 'leave', 'scene', 'values', 'row', 'layer', 'place', 'keys', 'opacity', 'dim', 'lights', 'covers', 'contact', 'blend', 'mask', 'only'], index), was?.row))
       if (set.row !== undefined && !(was && isLaid(was.row) && isLaid(set.row))) throw new Refused(index, `row is changed between ${LAID.join(' and ')} only`)
       if ('who' in set) Object.assign(set, { who: whoOf(set.who) })
       if (String(set.layout) === '') Object.assign(set, { layout: undefined })

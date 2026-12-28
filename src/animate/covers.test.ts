@@ -45,6 +45,16 @@ test('how dark it is made is one value or set at moments', () => {
   assert.equal(next.version, COVERS_SINCE)
   assert.equal(seg(done(film(), [{ do: 'change', id: 'b', set: { dim: 0 } }], 'agent')).dim, undefined)
   refused({ dim: 1.5 })
+  const visit = done(film(), [{ do: 'add', segment: { id: 'v', row: 'show', kind: 'on', start: 0, duration: 10, dim: 0.4 } }], 'agent')
+  assert.equal(visit.segments.at(-1)!.dim, 0.4)
+  assert.equal(visit.version, COVERS_SINCE)
+})
+
+test('their shadow is on what stands before them, and goes with it', () => {
+  refused({ contact: 0.5 })
+  const next = done(film(), [{ do: 'change', id: 'b', set: { covers: 'all', contact: 0.5 } }], 'agent')
+  assert.equal(seg(next).contact, 0.5)
+  assert.equal(seg(done(next, [{ do: 'change', id: 'b', set: { covers: 'none' } }], 'agent')).contact, undefined)
 })
 
 test('a point is where it was, however the backdrop lies', () => {
