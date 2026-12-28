@@ -3,7 +3,7 @@
 
 /** As much of JSON Schema as tools.json uses. */
 export interface Schema {
-  type?: string
+  type?: string | readonly string[]
   enum?: readonly unknown[]
   properties?: Record<string, Schema>
   required?: readonly string[]
@@ -23,7 +23,8 @@ export function against(schema: Schema, value: unknown, name = ''): string | nul
   const called = name || 'the arguments'
   if (schema.enum && !schema.enum.includes(value)) return `${called} must be one of ${schema.enum.map(String).join(', ')}`
   const kind = kindOf(value)
-  if (schema.type === 'integer' ? !Number.isInteger(value) : schema.type !== undefined && kind !== schema.type) return `${called} must be ${/^[aeio]/.test(schema.type!) ? 'an' : 'a'} ${schema.type}`
+  const types = schema.type === undefined ? [] : [schema.type].flat()
+  if (types.length > 0 && !types.some(type => (type === 'integer' ? Number.isInteger(value) : type === kind))) return `${called} must be ${types.map(type => `${/^[aeio]/.test(type) ? 'an' : 'a'} ${type}`).join(' or ')}`
   if (kind === 'number') {
     if (!Number.isFinite(value)) return `${called} must be a number`
     if (schema.minimum !== undefined && (value as number) < schema.minimum) return `${called} must be at least ${schema.minimum}`
