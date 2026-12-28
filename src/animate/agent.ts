@@ -18,6 +18,8 @@ import { characterOf, kindOfFile, MAKERS } from '../characters.ts'
 import { characterKey } from '../livliv/about.ts'
 import { madeOf } from '../livliv/made.ts'
 import { usual, usuals } from './adding.ts'
+import { CONTROL_NAMES, CONTROLS } from './motion.ts'
+import { putIn } from './ownAction.ts'
 import { aimOf, framingsOf } from './camera.ts'
 import type { Who } from './cast.ts'
 import { everyone, filmOf, idOf, inOrder, lined, otherOf, showsOf, standsMost, whoOf } from './cast.ts'
@@ -569,6 +571,7 @@ export class Agent {
         gestures: { L: hands.L, R: hands.R, ...(hands.L.length + hands.R.length === 0 ? { how: 'No gesture was drawn for her. Do without; the user can draw some on the website.' } : {}) },
         ...(flat.L.length + flat.R.length > 0 ? { drawn_flat: { ...flat, how: 'These arms have no bones: they are seen as they were drawn, and what is worn on the hand is not.' } } : {}),
         ...madeTold(playback),
+        curves: CURVES_TOLD,
         roles: { of: askable((playback as unknown as Playback).layers.map(({ role }) => role as string)), how: 'What she is drawn of beside her face, for parts of a scene.' },
         kinds: Object.fromEntries((Object.keys(KINDS) as Part[]).filter(part => part !== 'gesture').map(part => [part, KINDS[part]])),
         rises_to: risesOf(playback as Playback),
@@ -595,6 +598,7 @@ export class Agent {
         gestures: { L: [], R: [], how: notFor(without) },
         ...(kind === 'livliv' ? { faces_drawn: faces } : {}),
         kinds: Object.fromEntries((Object.keys(KINDS) as Part[]).filter(part => !without.includes(part)).map(part => [part, KINDS[part]])),
+        curves: CURVES_TOLD,
         rises_to: AS_ANYONE,
         usual: { ...usuals(), caption: { fadeIn: CAPTION_FADE, fadeOut: CAPTION_FADE } },
         how: `A character of ${MAKERS[kind].name}’s, drawn by ${MAKERS[kind].name}’s own player: for films only, not for actions, and it cannot be changed here${kind === 'livliv' ? `; manage_figure with convert makes a figure of it that can.${about?.watermark.kind === 'other' ? MARKS.other : ' The mark its file asks for is on the picture.'} Tell the user its author and terms (source_license) before the film is shown to others.` : '. Its file does not say who made it or on what terms: tell the user to make sure of that before the film is shown to others.'}`,
@@ -776,7 +780,7 @@ export class Agent {
     const { her } = this.bench.state
     const rated: (() => void)[] = []
     const written = (step: AskedStep, now: Film) => this.asWritten(step, now, her?.run.size, rated)
-    const asked = (film.action?.lines || steps.some(({ do: what, make_room: room, row, segment, set }) => TOGETHER.includes(what) || room || row !== undefined || segment?.stand || ((set?.stand || set?.place || set?.keys) && steps.length > 1)) || steps.filter(({ do: what }) => what === 'film' || what === 'cast' || what === 'leave').length > 1 ? stepsOf(steps, film, her?.run.size, written) : steps.map((step, index) => stepOf(written(step, film), index, film, her?.run.size))).map(step => (her && step.do === 'split' ? { ...step, her: her.run } : step))
+    const asked = (film.action?.lines || steps.some(({ do: what, make_room: room, row, segment, set }) => TOGETHER.includes(what) || room || row !== undefined || segment?.stand || ((set?.stand || set?.place || set?.keys) && steps.length > 1)) || steps.filter(({ do: what }) => what === 'film' || what === 'cast' || what === 'leave').length > 1 ? stepsOf(steps, film, her?.run.size, written, await this.actionsOf(steps, film)) : steps.map((step, index) => stepOf(written(step, film), index, film, her?.run.size))).map(step => (her && step.do === 'split' ? { ...step, her: her.run } : step))
     const after = done(film, asked, 'agent')
     const touched = touchedBetween(film, after)
     const now = new Map(after.segments.map(segment => [segment.id, segment]))
@@ -786,8 +790,10 @@ export class Agent {
     const changed = steps.some(({ do: what }) => TOGETHER.includes(what)) && all.length > MOST_MOVED ? all.filter(segment => !isMoved(were.get(segment.id), segment)) : all
     this.refuseGestures(changed, after)
     await this.scenes.refuseWrong(after, new Map(asked.flatMap((step, index): [string, Record<string, never>][] => (step.do === 'change' && step.set.values ? [[step.id, step.set.values as never]] : step.do === 'add' && step.segment.values ? [[changed.find(segment => segment.scene === step.segment.scene && segment.start === step.segment.start && !film.segments.some(({ id }) => id === segment.id))?.id ?? `steps[${index}]`, step.segment.values as never]] : []))))
-    if (dry_run) store.refuseStale(read!, by, touched)
-    else {
+    if (dry_run) {
+      store.refuseSteps(asked, after)
+      store.refuseStale(read!, by, touched)
+    } else {
       store.perform(asked, label.trim() || 'change', { by, read })
       for (const keep of rated) keep()
     }
@@ -870,6 +876,19 @@ export class Agent {
     const fps = this.bench.rateAs(next, sheet, true)
     rated.push(() => this.bench.rateAs(next, sheet))
     return fps === film.frame.fps ? step : { ...step, set: { ...step.set, frame: { ...frame, fps } } }
+  }
+
+  /** The user's own actions that `steps` put in, by their ids. */
+  private async actionsOf(steps: readonly AskedStep[], film: Film): Promise<ReadonlyMap<string, Film>> {
+    const all = new Map<string, Film>()
+    for (const { do: what, action: id, who } of steps) {
+      if (what !== 'put_action' || id === undefined) continue
+      const { figure } = filmOf(film, whoOf(who))
+      const action = await this.bench.ownAction(id, figure?.key).catch(() => null)
+      if (!action) throw new NotDone('not_found', `${id} is none of the user’s own actions of ${figure?.name ?? 'this figure'} that can be read whole: get_project lists them in films, those with action. Nothing was done.`)
+      all.set(id, action)
+    }
+    return all
   }
 
   /** A gesture she was not drawn with would do nothing, nor would light on one it cannot fall on. */
@@ -1088,9 +1107,12 @@ const MOST_MOVED = 30
 const isMoved = (was: Segment | undefined, now: Segment) => was !== undefined && besideTime(was) === besideTime(now)
 const besideTime = ({ start: _, source: __, locked: ___, of: ____, ...segment }: Segment) => JSON.stringify(segment)
 
+/** What the part motion can move. */
+const CURVES_TOLD = { ...Object.fromEntries(CONTROL_NAMES.map(name => [name, { min: CONTROLS[name].min, max: CONTROLS[name].max, rest: CONTROLS[name].rest }])), how: 'For segments of the part motion, in values. Left and right are the picture’s: turn, tilt, lean and lookX go left below 0, right above. up and lookY: up above 0. bend: forward above 0. lidLeft, lidRight: 0 shut, 1 open. lips: down below 0, a smile above.' }
+
 /** Steps that are made of several, or after which others are elsewhere. */
-const TOGETHER: readonly string[] = ['copy', 'shift', 'insert_time', 'remove_time']
-interface AskedStep { do: string, id?: string, who?: string, row?: Row, make_room?: boolean, at?: number, seconds?: number, ids?: string[], from?: number, to?: number, by?: number, fix?: BeatFix, segment?: Segment, set?: Record<string, unknown> }
+const TOGETHER: readonly string[] = ['copy', 'shift', 'insert_time', 'remove_time', 'put_action']
+interface AskedStep { do: string, id?: string, who?: string, row?: Row, make_room?: boolean, at?: number, seconds?: number, ids?: string[], from?: number, to?: number, by?: number, action?: string, fix?: BeatFix, segment?: Segment, set?: Record<string, unknown> }
 
 /** One value `asked` for what changes in `was` would change nothing: it is what its moments say. `stand`: where they stood by then. */
 function stillChanging(was: Segment, asked: Partial<Segment>, stand: Film['stand'] | undefined, index: number): void {
@@ -1121,7 +1143,7 @@ function stepOf(step: AskedStep, index: number, film: Film, canvas: Size = film.
       const id = need(step.id, 'id')
       // One who is seen all along has no segment of it yet.
       const was = lined(film).segments.find(segment => segment.id === id)
-      const set = still(ways(only(need(step.set, 'set'), ['move', 'zoom', 'x', 'y', 'roll', 'turn', 'depth', 'hand', 'beat', 'slide', 'alone', 'part', 'kind', 'start', 'duration', 'amount', 'side', 'peak', 'fadeIn', 'fadeOut', 'ease', 'curve', 'repeat', 'then', 'cut', 'locked', 'media', 'mouth', 'into', 'gain', 'text', 'under', 'strong', 'take', 'layout', 'who', 'stand', 'enter', 'leave', 'scene', 'values', 'row', 'layer', 'place', 'keys', 'opacity', 'lights', 'blend', 'mask', 'only'], index), was?.row))
+      const set = still(ways(only(need(step.set, 'set'), ['move', 'zoom', 'x', 'y', 'roll', 'turn', 'depth', 'hand', 'beat', 'slide', 'alone', 'part', 'kind', 'start', 'duration', 'amount', 'side', 'peak', 'fadeIn', 'fadeOut', 'ease', 'curve', 'repeat', 'then', 'cut', 'together', 'locked', 'media', 'mouth', 'into', 'gain', 'text', 'under', 'strong', 'take', 'layout', 'who', 'stand', 'enter', 'leave', 'scene', 'values', 'row', 'layer', 'place', 'keys', 'opacity', 'lights', 'blend', 'mask', 'only'], index), was?.row))
       if (set.row !== undefined && !(was && isLaid(was.row) && isLaid(set.row))) throw new Refused(index, `row is changed between ${LAID.join(' and ')} only`)
       if ('who' in set) Object.assign(set, { who: whoOf(set.who) })
       if (String(set.layout) === '') Object.assign(set, { layout: undefined })
@@ -1180,7 +1202,7 @@ const NO_CAPTIONS = 'None were made: there are no words, or none of them were he
  * and what comes after closes up; a whole row is taken out; what is beside one that is put in, moved or taken out
  * makes room, or closes up.
  */
-function stepsOf(steps: readonly AskedStep[], film: Film, canvas: Size | undefined, written: (step: AskedStep, now: Film) => AskedStep): Step[] {
+function stepsOf(steps: readonly AskedStep[], film: Film, canvas: Size | undefined, written: (step: AskedStep, now: Film) => AskedStep, /** The user's own actions that are asked for, by their ids. */ actions: ReadonlyMap<string, Film>): Step[] {
   let now = film
   /** Every id there was: what is made here is named here, for it to be the same one when all are done as one. */
   const used = idsOf(film)
@@ -1203,6 +1225,17 @@ function stepsOf(steps: readonly AskedStep[], film: Film, canvas: Size | undefin
       const all = step.do === 'copy' ? copiesOf(step, index, now, used) : shiftOfThose(step, index, now)
       now = done(now, all, 'agent')
       for (const { id } of now.segments) used.add(id)
+      return all
+    }
+    if (step.do === 'put_action') {
+      if (step.action === undefined || step.at === undefined) throw new Refused(index, 'action and at are needed to put_action')
+      const who = whoOf(step.who)
+      if (who !== undefined && !otherOf(now, who)) throw new Refused(index, `there is no figure ${step.who}`)
+      if (dialogue) throw new Refused(index, 'an action is not put into dialogue: give each line its own moves')
+      if (step.action === now.id) throw new Refused(index, 'that is the one that is open')
+      if (!(step.at >= 0 && step.at < now.seconds)) throw new Refused(index, `at is within the film, which is ${now.seconds} s long`)
+      const all = putIn(filmOf(now, who), actions.get(step.action)!, step.at, who, used).steps
+      now = done(now, all, 'agent')
       return all
     }
     let own = stepOf(written(step, now), index, now, canvas)
@@ -1296,7 +1329,7 @@ function ways<T extends object>(set: T, row: string | undefined): T {
 const comesAndGoes = (visit: Parameters<typeof passageOf>[0]) => Object.fromEntries(([['enter', false], ['leave', true]] as const).map(([name, out]) => [name, passageOf(visit, out)]).filter(([, way]) => way !== 'cut'))
 
 /** A shot said to stand still has no move. */
-const still = <T extends object>(set: T): T => ({ ...set, ...('move' in set && set.move === 'still' ? { move: undefined } : {}), ...('cut' in set && set.cut === 'none' ? { cut: undefined } : {}) })
+const still = <T extends object>(set: T): T => ({ ...set, ...('move' in set && set.move === 'still' ? { move: undefined } : {}), ...('cut' in set && set.cut === 'none' ? { cut: undefined } : {}), ...('together' in set && set.together === false ? { together: undefined } : {}) })
 
 function only(set: Record<string, unknown>, names: readonly string[], index: number): Record<string, never> {
   const other = Object.keys(set).find(name => !names.includes(name))

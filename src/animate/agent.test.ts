@@ -994,3 +994,17 @@ test('copies in a film made longer by the same call; what was taken away meanwhi
   bench.perform([{ do: 'remove', id: moved }], 'remove')
   assert.equal((await failed('edit_timeline', { base_rev: hers.rev, label: 'x', steps: [{ do: 'copy', ids: [moved], at: 9 }] })).error, (await failed('edit_timeline', { base_rev: hers.rev, label: 'x', steps: [{ do: 'change', id: moved, set: { start: 2 } }] })).error)
 })
+
+test('puts in one of the user’s own actions, for whom and where it is told', async () => {
+  const { bench, did, failed } = await studio()
+  const { rev } = await did('open_project', { new: 'bow', action: 'blank', figure: 'mira' })
+  await did('edit_timeline', { base_rev: rev, label: 'x', steps: [{ do: 'add', segment: { ...nod, start: 0.5 } }, { do: 'add', segment: { row: 'her', part: 'motion', kind: 'curves', start: 0, duration: 1, values: { turn: [{ at: 0, value: 0 }, { at: 1, value: 0.5 }] } } }] })
+  const action = bench.film!.id
+  const opened = await did('open_project', { new: 'x', figure: 'mira' })
+  assert.deepEqual((await did('get_project')).films.filter(({ action }: { action?: unknown }) => action).map(({ id }: { id: string }) => id), [action])
+  const { changed, rev: now } = await did('edit_timeline', { base_rev: opened.rev, label: 'x', steps: [{ do: 'film', set: { seconds: 20 } }, { do: 'put_action', action, at: 4 }, { do: 'put_action', action, at: 9 }] })
+  assert.deepEqual(changed.map(({ part, start }: { part: string, start: number }) => [part, start]).sort(), [['head', 4.5], ['head', 9.5], ['motion', 4], ['motion', 9]])
+  assert.match((await failed('edit_timeline', { base_rev: now, label: 'x', steps: [{ do: 'put_action', action: 'nothing', at: 4 }] })).how, /none of the user’s own actions/)
+  for (const at of [-1, 20, 4000]) assert.match((await failed('edit_timeline', { base_rev: now, label: 'x', dry_run: true, steps: [{ do: 'put_action', action, at }] })).how, /at is within the film/)
+  assert.equal(bench.film!.segments.length, 4)
+})

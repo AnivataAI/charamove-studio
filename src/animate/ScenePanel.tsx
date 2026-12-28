@@ -143,7 +143,7 @@ export function SceneField({ bench, onChoose, onError }: { bench: Bench, onChoos
 }
 
 /** What can be set of a scene: a number from one to another, whole or not. */
-function NumberParam({ param, name, value, onChange }: { param: SceneParam & { kind: 'number' }, name: string, value: number, onChange: (value: number) => void }) {
+export function NumberParam({ param, name, value, onChange }: { param: SceneParam & { kind: 'number' }, name: string, value: number, onChange: (value: number) => void }) {
   const [typed, setTyped] = useState<string | null>(null)
   const { min, max, step } = param
   const shown = String(Math.round(value * 1000) / 1000)

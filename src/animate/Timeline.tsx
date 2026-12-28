@@ -19,7 +19,8 @@ import { ofFilm } from '../remarks'
 import { RemarkDot, useRemarks } from '../RemarkStage'
 import { callOf, everyone, idOf, isAlong, wholeFilm } from './cast'
 import { kindName, words } from './copy'
-import { endOf, intoAfter, isLaid, laneOf, madeLonger, PARTS, SHORTEST } from './document'
+import { endOf, intoAfter, isLaid, madeLonger, PARTS, SHORTEST } from './document'
+import { stacksOf } from './stacks'
 import { seenAt, toSee } from './adding'
 import { Along, Following, wheelAlong } from './along'
 import { lands } from './carry'
@@ -598,9 +599,11 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
           {beats.length > 0 && <BeatMarks beats={beats} opens={opens} scale={scale} from={from} to={to} />}
           {lines.map(line => {
             const inLine = film.segments.filter(line.holds)
+            const stacks = stacksOf(inLine)
+            const deep = Math.max(1, ...[...stacks.values()].map(([, of]) => of))
             const shown = inLine.map(segment => (!drag?.ids.has(segment.id) ? segment : segment.id === drag.id ? drag.now : { ...segment, start: segment.start + drag.now.start - drag.was.start })).filter(segment => segment.id === drag?.id || (endOf(segment) >= from && segment.start <= to))
             return (
-              <div key={line.key} className={line.tall || inLine.some(segment => halfOf(segment, inLine)) ? 'line tall' : 'line'} onPointerDown={event => { if (event.target === event.currentTarget) draw(event) }} onContextMenu={event => openMenu(event, line.laid?.row ?? line.key)}>
+              <div key={line.key} className={line.tall || deep === 2 ? 'line tall' : 'line'} style={deep > 2 ? { height: 4 + 16 * deep } : undefined} onPointerDown={event => { if (event.target === event.currentTarget) draw(event) }} onContextMenu={event => openMenu(event, line.laid?.row ?? line.key)}>
                 {line.of
                   ? <button type="button" className="whose" aria-pressed={line.of.who === who} title={line.name} onPointerDown={event => event.stopPropagation()} onClick={() => onWork(line.of!.who)}><Icon name={line.icon} size={14} /><span>{line.name}</span></button>
                   : <b>{(!line.laid || line.key === line.laid.row) && <><Icon name={line.icon} size={14} />{line.name}</>}</b>}
@@ -609,8 +612,8 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
                   <button
                     key={segment.id}
                     type="button"
-                    className={`segment ${segment.row}${halfOf(segment, inLine)}${(segment.source === 'auto' && !segment.locked) || (segment.row === 'show' && isAlong(film, segment)) ? '' : ' own'}${fixed(segment) ? ' fixed' : ''}${segment.kind === 'code' && bench.scenes.known(segment.id)?.trouble ? ' bad' : ''}${drag?.onto && segment.id === drag.id ? ' lifted' : ''}`}
-                    style={{ left: GUTTER + segment.start * scale, width: Math.max(3, segment.duration * scale - 1), ...(drag?.onto && segment.id === drag.id ? { translate: `0 ${drag.onto.by}px` } : {}) }}
+                    className={`segment ${segment.row}${(segment.source === 'auto' && !segment.locked) || (segment.row === 'show' && isAlong(film, segment)) ? '' : ' own'}${fixed(segment) ? ' fixed' : ''}${segment.kind === 'code' && bench.scenes.known(segment.id)?.trouble ? ' bad' : ''}${drag?.onto && segment.id === drag.id ? ' lifted' : ''}`}
+                    style={{ left: GUTTER + segment.start * scale, width: Math.max(3, segment.duration * scale - 1), ...stackAt(stacks.get(segment.id)), ...(drag?.onto && segment.id === drag.id ? { translate: `0 ${drag.onto.by}px` } : {}) }}
                     aria-pressed={picked.has(segment.id)}
                     title={titleOf(film, segment)}
                     onPointerDown={event => take(event, segment)}
@@ -706,13 +709,8 @@ function Grip({ box, high, onHigh }: { box: { readonly current: HTMLDivElement |
   )
 }
 
-/** Those that go on at once on one row, one above the other: each hand, and the wind under a light. */
-function halfOf(segment: Segment, others: readonly Segment[]): string {
-  const lane = laneOf(segment)
-  if (segment.part !== 'gesture' && segment.part !== 'light') return ''
-  if (!others.some(other => laneOf(other) !== lane && other.start < endOf(segment) && segment.start < endOf(other))) return ''
-  return segment.side === 'R' || segment.kind === 'wind' ? ' lower' : ' upper'
-}
+/** Where on its row one is that shares it. */
+const stackAt = (stack: readonly [number, number] | undefined) => stack && { top: `calc(2px + (100% - 4px) * ${stack[0] / stack[1]})`, bottom: `calc(2px + (100% - 4px) * ${1 - (stack[0] + 1) / stack[1]})` }
 
 /** How wide (px) a segment is that has room for its picture and `title`. */
 const roomOf = (title: string) => 32 + [...title].reduce((sum, letter) => sum + (letter > '\u2E80' ? 11 : 6.5), 0)
@@ -735,6 +733,7 @@ function titleOf(film: Film, segment: Segment): string {
     return [words.rows.show, ...(enter === 'cut' ? [] : [`${words.enter} ${words.passages[enter]}`]), ...(leave === 'cut' ? [] : [`${words.leave} ${words.passages[leave === 'fade' ? 'fadeOut' : leave]}`])].join(' · ')
   }
   if (segment.part === 'light' && segment.kind !== 'wind') return copy.lights[segment.kind as keyof typeof copy.lights] ?? segment.kind
+  if (segment.kind === 'curves') return Object.keys(segment.values ?? {}).map(name => words.controls[name] ?? name).join(' · ') || words.rows.motion
   const name = kindName(segment.kind, segment.part)
   return segment.part === 'gesture' ? words.withSide(name, segment.side ?? 'both') : name
 }

@@ -8,7 +8,7 @@ import { shotsWrong } from './checking.ts'
 import { allAlong, callOf, comes, everyone, filmOf, inOrder, isAlong, lined, placed, seenOf, placesOf, standing, standsMost, visitAt, visitBy, wholeFilm } from './cast.ts'
 import { done, Refused } from './commands.ts'
 import { onStage } from './compose.ts'
-import { CAST_SINCE, MOST_CAST, newFilm, readFilm } from './document.ts'
+import { ALONE_SINCE, CAST_SINCE, MOST_CAST, newFilm, readFilm } from './document.ts'
 import { FilmStore } from './filmStore.ts'
 import { shotHere } from './shots.ts'
 
@@ -173,7 +173,7 @@ test('a near shot that would have half of another at its side has its one alone'
   const steps = shotHere(film, 'bust', 0, 'c2', shot => cutsOthers(film, first, shot as Segment))
   const shown = made([add({ row: 'camera', kind: 'whole', start: 0, duration: 2 }), ...shotHere(made([add({ row: 'camera', kind: 'whole', start: 0, duration: 9 })], film), 'bust', 2, 'c2', () => true).filter(step => step.do === 'add')], film)
   assert.equal(steps.length, 1)
-  assert.equal(shown.version, 24)
+  assert.equal(shown.version, ALONE_SINCE)
   const seen = (film: Film, time: number, soon = false) => onStage(film, first, time, soon).map(({ who, share }) => [who, share])
   assert.deepEqual(seen(shown, 1), [[undefined, 1], ['c2', 1]])
   assert.deepEqual(seen(shown, 2.5), [['c2', 1]])

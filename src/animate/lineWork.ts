@@ -8,7 +8,7 @@ import type { Film, Lines, Media, Segment } from './document.ts'
 import type { Phrase } from './draft.ts'
 import { Video } from './video.ts'
 import { done } from './commands.ts'
-import { endOf, LONGEST } from './document.ts'
+import { endOf, goesAlong, LONGEST } from './document.ts'
 import { draft } from './draft.ts'
 import { saidOf } from './hearing.ts'
 import { GAP, linesIn, matched, nameOfFile, spanOf, withLines, withVoice } from './lines.ts'
@@ -268,7 +268,7 @@ export async function fitLines(bench: Bench, store: FilmStore, go: () => void, {
     if (whole) {
       const seed = now.seed + settings.take * 7919 + seedOf(line.name ?? line.id)
       const moves = withBlinks(draft(phrases, { seconds: line.duration, seed, lively: settings.lively, gestures }), line.duration, chances(seed + 53))
-      const free = moves.filter(({ start }) => start < line.duration - 0.1).map(there).filter(each => own.every(other => other.part !== each.part || clear(each, other, 0)))
+      const free = moves.filter(({ start }) => start < line.duration - 0.1).map(there).filter(each => own.every(other => other.part !== each.part || goesAlong(other) || clear(each, other, 0)))
       steps.push({ do: 'redo', rows: ['her'], segments: free, from, to, all: true })
     }
   }
