@@ -924,6 +924,20 @@ test('a picture is laid before everyone and moved as it goes on; what is left ou
   assert.equal(one().place, undefined)
 })
 
+test('a text goes in where nothing is said of its place, and its look is changed bit by bit', async () => {
+  const { bench, did, failed } = await studio()
+  await did('open_project', { new: 'a' })
+  const edit = async (...steps: object[]) => ({ base_rev: (await did('get_project')).rev, label: 'x', steps })
+  await did('edit_timeline', await edit({ do: 'add', segment: { row: 'front', kind: 'text', start: 0, duration: 2, text: 'title', look: { back: '#000000' } } }))
+  const one = () => bench.film!.segments[0]
+  assert.deepEqual(one().place, { x: 0.5, y: 0.5, size: 0.12 })
+  await did('edit_timeline', await edit({ do: 'change', id: one().id, set: { look: { colour: '#ff0000' } } }, { do: 'change', id: one().id, set: { look: { back: '', vertical: true }, place: { y: 0.2 } } }))
+  assert.deepEqual([one().look, one().place!.y], [{ colour: '#ff0000', vertical: true }, 0.2])
+  assert.match((await failed('edit_timeline', await edit({ do: 'change', id: one().id, set: { place: {} } }))).how, /needs a place/)
+  await did('edit_timeline', await edit({ do: 'change', id: one().id, set: { look: {} } }))
+  assert.equal(one().look, undefined)
+})
+
 test('one who walks is mirrored, made smaller and put lower, but not put across', async () => {
   const { bench, did, failed } = await studio()
   await did('open_project', { new: 'a' })

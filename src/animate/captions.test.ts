@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { know } from './aside.ts'
-import { captionAt, captionsOf, laidOn, layOut, movedTo, parted } from './captions.ts'
+import { captionAt, captionsOf, laidOn, layOut, lookOf, movedTo, parted } from './captions.ts'
 import { captionsWrong } from './checking.ts'
 import { done, Refused, type Step } from './commands.ts'
 import { type Film, newFilm, readFilm, usualCaptions } from './document.ts'
@@ -84,7 +84,7 @@ test('a film has a look for its captions once it has one, and keeps it; a film b
   // Put elsewhere by hand it stays there.
   const put = done(film, [{ do: 'film', set: { captions: { y: 0.2 } } }, { do: 'film', set: { captions: { size: 0.1 }, frame: tall.frame } }], 'hand')
   assert.deepEqual([put.captions!.y, put.captions!.size], [0.2, 0.1])
-  for (const captions of [{ size: 1 }, { colour: 'red' }, { font: 'x' }]) assert.throws(() => done(film, [{ do: 'film', set: { captions: captions as never } }], 'hand'), Refused)
+  for (const captions of [{ size: 1 }, { colour: 'red' }, { font: 'a"b' }]) assert.throws(() => done(film, [{ do: 'film', set: { captions: captions as never } }], 'hand'), Refused)
   for (const text of ['', '  ', 'x'.repeat(501), undefined]) assert.throws(() => done(film, [line(3, 1, text as string)], 'hand'), Refused)
   const back = readFilm(JSON.parse(JSON.stringify(put)))!
   assert.deepEqual([back.film.captions, back.film.segments, back.lost], [put.captions, put.segments, 0])
@@ -141,4 +141,21 @@ test('a caption that would lie over a face is at the other edge, all of a shot a
   const put = done(film, [{ do: 'film', set: { captions: movedTo(film, film.captions!, laidOn(page, film, near)!, { x: 0, y: 200 }) } }], 'hand')
   assert.equal(put.captions!.aside, false)
   assert.ok(Math.abs(laidOn(page, put, near)!.y - laidOn(page, film, near)!.y - 200) < 2)
+})
+
+test('one caption may look otherwise and be somewhere else; the others stay as all are', () => {
+  const pen = { font: '', measureText: (text: string) => ({ width: measure(text, pen.font) }) }
+  const film = done({ ...newFilm('f', ''), seconds: 12 }, [line(1, 2, 'あ'), line(4, 2, 'い', { look: { size: 0.12, y: 0, colour: '#ff0000', spacing: 0.5 } }), line(7, 2, 'う', { look: {} })], 'hand')
+  const [one, two, three] = film.segments
+  assert.equal(three.look, undefined)
+  const [a, b] = [one, two].map(each => laidOn(pen as never, film, each)!)
+  assert.ok(a.y > 900 && b.y < 100)
+  assert.equal(b.height, 2 * a.height)
+  assert.deepEqual([lookOf(film, one).colour, lookOf(film, two).colour, lookOf(film, two).edge, lookOf(film, two).aside], ['#ffffff', '#ff0000', 'outline', false])
+  // What is changed of all of them is changed of it but for what is its own.
+  const all = done(film, [{ do: 'film', set: { captions: { edge: 'none', colour: '#00ff00', back: '#000000' } } }], 'hand')
+  assert.deepEqual([lookOf(all, two).colour, lookOf(all, two).edge, lookOf(all, two).back, all.version], ['#ff0000', 'none', '#000000', 25])
+  assert.throws(() => done(film, [{ do: 'change', id: two.id, set: { look: { vertical: true } } }], 'hand'), /text only/)
+  const wide = layOut(film, { ...usualCaptions(film.frame), spacing: 1 }, { text: 'さよなら' }, measure)
+  assert.equal(wide.width, layOut(film, usualCaptions(film.frame), { text: 'さよなら' }, measure).width * 7 / 4)
 })

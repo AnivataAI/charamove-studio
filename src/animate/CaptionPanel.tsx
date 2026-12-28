@@ -128,7 +128,7 @@ export function TextSettings({ segment, onSee, onChange }: { segment: Segment, o
     <>
       <Field name={words.captionText}><Typed name={words.captionText} value={segment.text ?? ''} needed focus={segment.text === words.newText} onFocus={onSee} onType={text => onChange({ text }, 'text')} /></Field>
       <LookFields look={look} onChange={set} />
-      <Field name={words.writing} inline><Segments name={words.writing} value={look.vertical ? 'down' : 'across'} choices={(['across', 'down'] as const).map(value => ({ value, name: words.writings[value] }))} onPick={value => set({ vertical: value === 'down' || undefined }, 'vertical')} /></Field>
+      <Field name={words.runs} inline><Segments name={words.runs} value={look.vertical ? 'down' : 'across'} choices={(['across', 'down'] as const).map(value => ({ value, name: words.runsAs[value] }))} onPick={value => set({ vertical: value === 'down' || undefined }, 'vertical')} /></Field>
       {segment.text?.trim().includes('\n') && <Field name={words.align} inline><Segments name={words.align} value={look.align ?? (look.vertical ? 'left' : 'middle')} choices={(['left', 'middle', 'right'] as const).map(align => ({ value: align, name: names[align] }))} onPick={align => set({ align }, 'align')} /></Field>}
     </>
   )

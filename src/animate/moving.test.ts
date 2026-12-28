@@ -58,6 +58,17 @@ test('a near shot goes after them, so that they stay where they are in it; the w
   for (const time of [4.999, 5.001, 7]) near(viewAt(cut, time, her).x, viewAt(close, time, her).x, 2)
 })
 
+test('one who comes on from outside is in a near shot once they are there, and cut at the picture’s side it goes on as it did', () => {
+  const close = (keys: Changes, kind = 'bust', more = {}) => done(seen({ keys }), [{ do: 'add', segment: { id: 'c', row: 'camera', kind, start: 0, duration: 10, ...more } }], 'hand')
+  const face = (film: Film, time: number) => { const [view, face] = [viewAt(film, time, her), faceIn(standing(film, time), her)!]; return (face.x + face.width / 2 - view.x) / view.width }
+  for (const from of [-0.2, 1.2]) for (const kind of ['waist', 'bust', 'close']) near(face(close({ x: [{ at: 0, value: from }, { at: 5, value: 0.5 }] }, kind), 9), 0.5, 0.01)
+  for (const more of [{}, { move: 'in', amount: 0.4 }, { move: 'out', amount: 0.4 }]) {
+    const film = close({ x: [{ at: 0, value: 0.5 }, { at: 5, value: 0.95 }, { at: 10, value: 0.5 }], size: [{ at: 0, value: 1 }, { at: 10, value: 1.2 }] }, 'bust', more)
+    const cut = done(film, [{ do: 'split', id: 'c', at: 3, her }], 'hand')
+    for (const time of [2.9, 3.1, 5, 9]) for (const name of ['x', 'width'] as const) near(viewAt(cut, time, her)[name], viewAt(film, time, her)[name], 40)
+  }
+})
+
 test('cut while they go fast, a shot and the time they are seen go on as they were', () => {
   const film = seen({ keys: { x: [{ at: 4, value: 0.35, ease: 'even' }, { at: 6, value: 0.65 }] } })
   const close = done(film, [{ do: 'add', segment: { id: 'c', row: 'camera', kind: 'bust', start: 0, duration: 10 } }], 'hand')

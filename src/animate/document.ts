@@ -699,7 +699,7 @@ export function wrongWith(segment: Segment, film: Pick<Film, 'media' | 'recordin
     const { x = 0, y = 0, size = 0.1, aside = false, ...look } = segment.look
     if (segment.kind !== 'text' && segment.row !== 'caption') return 'look is for a caption and for the kind text only'
     if (segment.kind === 'text' && ['x', 'y', 'size', 'aside'].some(name => name in segment.look!)) return 'where a text is and how large is set in place'
-    const wrong = wrongLook(look, segment.kind === 'text') ?? wrongCaptions({ ...look, x, y, size, aside } as Captions)
+    const wrong = segment.kind === 'text' ? wrongLook(look, true) : wrongCaptions({ ...look, x, y, size, aside } as Captions)
     if (wrong) return wrong
   }
   const changes = wrongChanges(segment)

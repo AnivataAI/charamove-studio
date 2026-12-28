@@ -20,7 +20,7 @@ import { ActionSettings, MouthSettings } from './ActionPanel'
 import { lineAt } from './lines'
 import { LineChosen } from './LinesPanel'
 import { CAPTION_FADE } from './captions'
-import { CaptionLettering, CaptionList, CaptionText } from './CaptionPanel'
+import { CaptionLettering, CaptionList, CaptionText, OwnLook, TextSettings } from './CaptionPanel'
 import { ShotComing, ShotFraming, ShotList } from './CameraPanel'
 import { addedAt, seenAt, usual } from './adding'
 import { callOf, filmOf, inOrder, isAlong, wholeFilm } from './cast'
@@ -60,7 +60,7 @@ const TAB_ICONS: Record<Tab, IconName> = { ready: 'ready', source: 'source', mov
 /** The keys of the tabs, from the first on. */
 const TAB_KEYS = ['pick', 'brush', 'add', 'joint', 'fifth'] as const
 
-export function Inspector({ bench, state, film, chosen, many, beginning, keyed, ready, source, onChoose, onPick, onDrop, onCaptions, onAddCaption, onShots, onFitLine, onError }: {
+export function Inspector({ bench, state, film, chosen, many, beginning, keyed, ready, source, onChoose, onPick, onDrop, onCaptions, onAddCaption, onAddText, onShots, onFitLine, onError }: {
   bench: Bench
   state: BenchState
   film: Film
@@ -81,6 +81,7 @@ export function Inspector({ bench, state, film, chosen, many, beginning, keyed, 
   /** Has the captions made by the words and the voice. */
   onCaptions: () => void
   onAddCaption: () => void
+  onAddText: () => void
   /** Has the shots made by the pauses in what is said. */
   onShots: () => void
   /** Has the mouth of a line of dialogue go by what is said in it now. */
@@ -132,7 +133,7 @@ export function Inspector({ bench, state, film, chosen, many, beginning, keyed, 
                 {shown === 'source' && source(last.current?.film === film.id ? last.current.line : null)}
                 {shown === 'moves' && <Moves bench={bench} state={state} film={film} act={act} onChoose={onChoose} onPick={onPick} onError={onError} />}
                 {shown === 'shots' && <ShotList bench={bench} state={state} film={film} act={act} onChoose={onChoose} onMake={onShots} />}
-                {shown === 'captions' && <CaptionList bench={bench} state={state} film={film} act={act} onChoose={onChoose} onMake={onCaptions} onAdd={onAddCaption} />}
+                {shown === 'captions' && <CaptionList bench={bench} state={state} film={film} act={act} onChoose={onChoose} onMake={onCaptions} onAdd={onAddCaption} onText={onAddText} />}
                 {shown === 'picture' && (film.action
                   ? (
                       <>
