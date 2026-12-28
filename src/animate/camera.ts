@@ -113,18 +113,14 @@ export function carriedAt(film: Film, time: number, { size, leans = {}, rises = 
 const AFTER = 0.9
 const SLOW = [-3, -2, -1, 0, 1, 2, 3].map(at => [at / 3 * AFTER, 4 - Math.abs(at)] as const)
 
-/** How far a shot `zoom` times nearer than the whole has gone after her at `time`, slowly: so far that as she leans her face crosses it as it does the picture, and that she is where she was in it as she walks. */
-function goneAfter(film: Film, shot: Segment, time: number, her: Drawn, zoom: number): Point {
-  const goes = her.face && goesIn(film, shot)
-  if (!her.face || !(her.leans || goes)) return { x: 0, y: 0 }
+/** How far a shot has gone after her at `time` as she leans: slowly, and at its beginning it is there. */
+function goneAfter(film: Film, shot: Segment, time: number, her: Drawn): Point {
+  if (!her.face || !her.leans) return { x: 0, y: 0 }
   const by = { x: 0, y: 0 }
   for (const [at, much] of SLOW) {
-    // At its beginning it is there.
-    const { x, y } = her.leans ? carriedAt(film, bounded(time + at, shot.start, endOf(shot)), her) : { x: 0, y: 0 }
-    // Where they go is the same on both sides of a cut in it.
-    const gone = goes ? wentBy(film, goes, time + at, her) : { x: 0, y: 0 }
-    by.x += (x * (1 - 1 / zoom) + gone.x) * much / 16
-    by.y += (y * (1 - 1 / zoom) + gone.y) * much / 16
+    const { x, y } = carriedAt(film, bounded(time + at, shot.start, endOf(shot)), her)
+    by.x += x * much / 16
+    by.y += y * much / 16
   }
   return by
 }
@@ -134,8 +130,8 @@ function goesIn(film: Partial<Film>, { start }: Segment): { from: number, to: nu
   if (!film.segments || film.action) return null
   const whole = plainOf(film as Film)
   const visit = visitBy(whole, ofWhom(whole), start)
-  if (!visit) return null
   const all = visitsOf(whole, ofWhom(whole))
+  if (!visit || !all.some(isMoved)) return null
   const goesOn = (one: Segment, next: Segment) => Math.abs(next.start - endOf(one)) < 0.002 && sameStand(standAt(one, whole.stand, endOf(one)), standAt(next, whole.stand, next.start))
   const own = [visit]
   for (let next; (next = all.find(each => goesOn(own.at(-1)!, each) && !own.includes(each)));) own.push(next)
@@ -146,6 +142,27 @@ function goesIn(film: Partial<Film>, { start }: Segment): { from: number, to: nu
 function wentBy(film: Film, seen: { from: number, to: number }, time: number, her: Drawn): Point {
   const [from, to] = [faceIn(film, her)!, faceIn(standing(film, bounded(time, seen.from, seen.to - 0.001)), her)!]
   return { x: middle(to).x - middle(from).x, y: middle(to).y - middle(from).y }
+}
+
+/** `film` with them put `by` farther on, as large as they are. */
+const putOn = ({ frame, stand }: Stage, by: Point): Stage => ({ frame, stand: { ...stand, x: stand.x + by.x / frame.width, y: stand.y + by.y / frame.height } })
+/** `film` with them where `shot` goes after them at `time`, slowly: the same on both sides of a cut in it. As it was where they go nowhere. */
+function gone(film: Film, shot: Segment, time: number, her: Drawn): Stage {
+  const goes = her.face && goesIn(film, shot)
+  if (!goes) return film
+  const by = { x: 0, y: 0 }
+  for (const [at, much] of SLOW) {
+    const { x, y } = wentBy(film, goes, time + at, her)
+    by.x += x * much / 16
+    by.y += y * much / 16
+  }
+  return putOn(film, by)
+}
+/** The film and the figure to aim `shot` by as it is seen at `time`: it may have gone after them by then. */
+export function aimedAt(film: Film, her: Drawn, shot: Segment, time: number): [Stage, Drawn] {
+  const [own, theirs] = whom(film, her, shot)
+  const now = gone(own, shot, time, theirs)
+  return now === own ? [film, her] : [now, theirs]
 }
 
 const wholeOf = ({ frame }: Pick<Film, 'frame'>): Box => ({ x: 0, y: 0, width: frame.width, height: frame.height })
@@ -231,12 +248,13 @@ const soft = (share: number, ease: Segment['ease']) => (ease === 'even' ? share 
 /** What `shot` is of when `share` of it is over, gone after her. */
 function during(film: Film, her: Drawn, shot: Segment, share: number): Box {
   ;[film, her] = whom(film, her, shot)
-  const box = moved(film, her, shot, share)
+  const time = shot.start + share * shot.duration
+  const box = moved(gone(film, shot, time, her), her, shot, share)
   const zoom = film.frame.width / box.width
   if (zoom < 1.001) return box
-  const by = goneAfter(film, shot, shot.start + share * shot.duration, her, zoom)
+  const by = goneAfter(film, shot, time, her)
   const at = middle(box)
-  return boxAt(film, zoom, { x: at.x + by.x, y: at.y + by.y })
+  return boxAt(film, zoom, { x: at.x + by.x * (1 - 1 / zoom), y: at.y + by.y * (1 - 1 / zoom) })
 }
 
 /** Swaying to a beat she goes to and fro too fast for a shot to go after her: her face goes so far across at most, by the frame's longer side. */
@@ -363,29 +381,40 @@ export function halvesOf(film: Stage & Partial<Pick<Film, 'segments'>>, her: Dra
   const [then] = whom(film, her, { ...shot, start: shot.start + share * shot.duration })
   ;[film, her] = whom(film, her, shot)
   const { move, amount } = shot
-  /** What the shot has gone after them by then: the second begins from there. */
-  const goes = her.face && goesIn(film, shot)
-  const after = (box: Box): Box => {
-    if (!goes) return box
-    const [zoom, by, at] = [film.frame.width / box.width, wentBy(film as Film, goes, shot.start + share * shot.duration, her), middle(box)]
-    return boxAt(film, zoom, { x: at.x + by.x, y: at.y + by.y })
-  }
   // Whom it is of may stand elsewhere as the second begins: that one is aimed by where they are then.
   const elsewhere = then.stand !== film.stand
-  const aimed = (box: Box) => aimAt(elsewhere ? then : film, her, shot.kind, after(box))
+  const goes = her.face && goesIn(film, shot)
+  /** Where the shot has gone after them by then: the second begins from there. */
+  const there = goes ? putOn(film, wentBy(film as Film, goes, shot.start + share * shot.duration, her)) : film
+  /** And where nothing holds it within the picture, for how it is of them to be known where it is held. */
+  const inside = () => { const [at, to] = [middle(faceIn(there, her)!), middle(wholeOf(film))]; return putOn(there, { x: to.x - at.x, y: to.y - at.y }) }
+  const aimed = (box: Box) => aimAt(elsewhere ? then : film, her, shot.kind, box)
+  // One that goes after them is of the same of them all along, and as near, however large they are by then.
+  const still = (): Partial<Segment> => {
+    if (!elsewhere) return {}
+    if (!goes) return aimed(aimOf(film, her, shot))
+    const [was, is] = [film, then].map(film => nearnessOf(film, faceIn(film, her), shot.kind))
+    return was === is ? {} : { zoom: thousandths((shot.zoom ?? 1) * was / is) }
+  }
   const gone = soft(share, shot.ease)
+  /** How either half is aimed where it goes after them, `as` large as they are then. */
+  const aimedIn = (as: Stage): Partial<Segment> => {
+    const own = inside()
+    const box = movedBy(own, her, shot, gone)
+    return { ...aimAt(own, her, shot.kind, box), zoom: thousandths(film.frame.width / box.width / nearnessOf(as, faceIn(as, her), shot.kind)) }
+  }
   const fine = (value: number) => Math.round(value * 1e5) / 1e5
   const lens = halvesOfLens(shot, gone, fine)
-  if (!move || amount === 0 || isAround(move)) return [lens[0], { ...(elsewhere ? aimed(aimOf(film, her, shot)) : {}), ...lens[1], fadeIn: undefined }]
-  const now = movedBy(film, her, shot, gone)
+  if (!move || amount === 0 || isAround(move)) return [lens[0], { ...still(), ...lens[1], fadeIn: undefined }]
+  const now = movedBy(there, her, shot, gone)
   if (ASIDES[move]) {
     // The second goes from where it is then to where it went.
-    const end = movedBy(film, her, shot, 1)
+    const end = movedBy(there, her, shot, 1)
     const left = ASIDES[move]![0] ? Math.abs(middle(end).x - middle(now).x) / end.width : Math.abs(middle(end).y - middle(now).y) / end.height
     return [{ ...lens[0], amount: fine(amount * gone) }, { ...lens[1], ...aimed(now), amount: fine(Math.min(1, left / ASIDE)), fadeIn: undefined }]
   }
   const far = (part: number) => fine(((1 + IN * amount) ** part - 1) / IN)
-  return [{ ...lens[0], ...(move === 'out' ? aimAt(film, her, shot.kind, now) : {}), amount: far(gone) }, { ...lens[1], ...(move === 'in' ? aimed(now) : elsewhere ? aimed(aimOf(film, her, shot)) : {}), amount: far(1 - gone), fadeIn: undefined }]
+  return [{ ...lens[0], ...(move === 'out' ? (goes ? aimedIn(film) : aimAt(film, her, shot.kind, now)) : {}), amount: far(gone) }, { ...lens[1], ...(move === 'in' ? (goes ? aimedIn(then) : aimed(now)) : still()), amount: far(1 - gone), fadeIn: undefined }]
 }
 
 /** How long a shot takes to come over from what was seen before: 0 for a cut. */

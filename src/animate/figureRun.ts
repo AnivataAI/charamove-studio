@@ -258,7 +258,7 @@ export class FigureRun implements Run {
   }
 
   private lit(light: string | null) {
-    return this.film?.action ? litAlone(light) : turnedLight(lit(light), { flip: this.flipped })
+    return turnedLight(this.film?.action ? litAlone(light) : lit(light), { flip: this.flipped })
   }
   /** Whether she is seen as in a mirror. */
   private flipped = false
