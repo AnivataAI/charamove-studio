@@ -84,6 +84,20 @@ test('one who cannot be made anew leaves, and is told of', async () => {
   await bench.write()
 })
 
+test('nor does one stay whose graphics were taken, in place of another who could not be loaded', async () => {
+  const { bench, errors, none, figures } = await open()
+  none.add('c')
+  const [who] = bench.state.others.keys()
+  await bench.putFigure({ figure: { key: 'c', package: 'c', name: 'c' }, stand: { x: 0.5, y: 1, size: 1 }, canvas: { width: 100, height: 100 } } as never, { who })
+  await bench.loaded()
+  assert.ok(figures().other, 'the one before stands there still')
+  figures().other!.taken = true
+  await bench.play()
+  assert.deepEqual([figures().other, bench.state.playing, errors], [undefined, true, ['unreadable']])
+  bench.pause()
+  await bench.write()
+})
+
 test('a film that cannot be played does not seem to play', async () => {
   const { bench, figures } = await open()
   figures().her.go = () => { throw new Error('figure-lost') }

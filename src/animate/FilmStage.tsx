@@ -130,9 +130,11 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
             there = false
           }
         } catch (error) {
-          // Its graphics were taken for others: it is made anew, and drawn once it is there.
-          if (one.gone) return bench.revive()
-          onError(error)
+          // Its graphics were taken for others: it is made anew, and drawn once it is there. The film goes on with the rest.
+          if (one.gone) {
+            bench.revive()
+            there = false
+          } else onError(error)
         }
       }
       // What works on the whole picture comes last: all of it is there then, or while it plays what there is of it.

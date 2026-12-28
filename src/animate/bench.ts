@@ -581,7 +581,8 @@ export class Bench {
       her.run.dispose()
       her.leave()
     }
-    const left = [...this.state.others].filter(([id]) => !wanted().has(id))
+    // One whose graphics were taken cannot stay for another who could not be loaded.
+    const left = [...this.state.others].filter(([id, her]) => { const by = wanted().get(id); return !by || (her.run.gone && this.lost.has(by.package)) })
     if (left.length > 0) {
       this.put({ others: new Map([...this.state.others].filter(([id]) => left.every(([gone]) => gone !== id))) })
       for (const [, her] of left) letGo(her)
