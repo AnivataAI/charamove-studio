@@ -8,11 +8,12 @@ import type { Playback } from '../edits.ts'
 import type { FigureDesk } from '../figureDesk.ts'
 import type { AgentAnswer, AgentCall, Figure, StudioHost } from '../host.ts'
 import { firstPlace, usualOf } from './changing.ts'
+import { TEXT_SIZE } from './texts.ts'
 import { current } from '../host.ts'
 import type { SiteState } from '../site.ts'
 import type { Bench } from './bench.ts'
 import type { Step } from './commands.ts'
-import type { Film, Lettering, Part, Plan, PlanPart, Row, Segment } from './document.ts'
+import type { Captions, Film, Lettering, Part, Plan, PlanPart, Row, Segment } from './document.ts'
 import type { Lack } from './figureRun.ts'
 import { characterOf, kindOfFile, MAKERS } from '../characters.ts'
 import { characterKey } from '../livliv/about.ts'
@@ -44,7 +45,7 @@ import { askable, isPart } from '../scenes/parts.ts'
 import { SceneStopped } from '../scenes/scenes.ts'
 import type { ReadyScene } from '../scenes/ready.ts'
 import { done, Refused, touchedBetween } from './commands.ts'
-import { endOf, idsOf, isLaid, KINDS, LAID, laneOf, newId, wrongParts } from './document.ts'
+import { endOf, idsOf, isLaid, KINDS, LAID, laneOf, newId, wrongParts, usualCaptions } from './document.ts'
 import { cutsOf, letteringFor, styleOf } from './lettering.ts'
 import { loops } from './loop.ts'
 import type { BeatFix } from './pulse.ts'
@@ -776,7 +777,7 @@ export class Agent {
     const { her } = this.bench.state
     const rated: (() => void)[] = []
     const written = (step: AskedStep, now: Film) => this.asWritten(step, now, her?.run.size, rated)
-    const asked = (film.action?.lines || steps.some(({ do: what, make_room: room, row, segment, set }) => TOGETHER.includes(what) || room || row !== undefined || segment?.stand || ((set?.stand || set?.place || set?.keys) && steps.length > 1)) || steps.filter(({ do: what }) => what === 'film' || what === 'cast' || what === 'leave').length > 1 ? stepsOf(steps, film, her?.run.size, written) : steps.map((step, index) => stepOf(written(step, film), index, film, her?.run.size))).map(step => (her && step.do === 'split' ? { ...step, her: her.run } : step))
+    const asked = (film.action?.lines || steps.some(({ do: what, make_room: room, row, segment, set }) => TOGETHER.includes(what) || room || row !== undefined || segment?.stand || ((set?.stand || set?.place || set?.keys || set?.look) && steps.length > 1)) || steps.filter(({ do: what }) => what === 'film' || what === 'cast' || what === 'leave').length > 1 ? stepsOf(steps, film, her?.run.size, written) : steps.map((step, index) => stepOf(written(step, film), index, film, her?.run.size))).map(step => (her && step.do === 'split' ? { ...step, her: her.run } : step))
     const after = done(film, asked, 'agent')
     const touched = touchedBetween(film, after)
     const now = new Map(after.segments.map(segment => [segment.id, segment]))
@@ -1101,6 +1102,11 @@ function stillChanging(was: Segment, asked: Partial<Segment>, stand: Film['stand
   if (names.length > 0) throw new Refused(index, `${names.join(', ')} of ${was.id} is set at moments. Set keys.${names[0]} instead, or with it keys: { ${names[0]}: [] } for one value all along`)
 }
 
+/** `look` without what is an empty text: that is as usual. */
+const taken = <T extends object>(look: T): T => Object.fromEntries(Object.entries(look).filter(([name, value]) => value !== '' || name === 'back')) as T
+/** Where a text is to begin with. */
+const FIRST_TEXT: Placed = { x: 0.5, y: 0.5, size: TEXT_SIZE }
+
 /** A step as the bench does it, of what an AI gave. */
 function stepOf(step: AskedStep, index: number, film: Film, canvas: Size = film.frame): Step {
   const need = <T>(value: T | undefined, name: string): T => {
@@ -1115,13 +1121,13 @@ function stepOf(step: AskedStep, index: number, film: Film, canvas: Size = film.
       const who = whoOf(id)
       const amount = segment.row === 'her' && segment.amount === undefined && segment.part && segment.kind ? { amount: usual(segment.part, segment.kind, 0).amount } : {}
       const mouth = String(segment.mouth) === 'voice' ? { mouth: undefined } : {}
-      return { do: 'add', segment: { ...still(ways(plain as Segment, segment.row)), ...(who === undefined ? {} : { who }), ...amount, ...mouth, ...(stand && Object.keys(stand).length > 0 ? { stand: { ...(otherOf(film, who) ?? film).stand, ...stand } } : {}), ...(place ? { place: { ...firstPlace(film, segment.media), ...place } } : {}), ...(segment.row === 'front' && segment.layer === undefined ? layerOver(film, segment as Segment) : {}), locked: segment.locked ?? true } }
+      return { do: 'add', segment: { ...still(ways(plain as Segment, segment.row)), ...(who === undefined ? {} : { who }), ...amount, ...mouth, ...(stand && Object.keys(stand).length > 0 ? { stand: { ...(otherOf(film, who) ?? film).stand, ...stand } } : {}), ...(place || segment.kind === 'text' ? { place: { ...(segment.kind === 'text' ? FIRST_TEXT : firstPlace(film, segment.media)), ...place } } : {}), ...(segment.row === 'front' && segment.layer === undefined ? layerOver(film, segment as Segment) : {}), locked: segment.locked ?? true } }
     }
     case 'change': {
       const id = need(step.id, 'id')
       // One who is seen all along has no segment of it yet.
       const was = lined(film).segments.find(segment => segment.id === id)
-      const set = still(ways(only(need(step.set, 'set'), ['move', 'zoom', 'x', 'y', 'roll', 'turn', 'depth', 'hand', 'beat', 'slide', 'alone', 'part', 'kind', 'start', 'duration', 'amount', 'side', 'peak', 'fadeIn', 'fadeOut', 'ease', 'curve', 'repeat', 'then', 'cut', 'locked', 'media', 'mouth', 'into', 'gain', 'text', 'under', 'strong', 'take', 'layout', 'who', 'stand', 'enter', 'leave', 'scene', 'values', 'row', 'layer', 'place', 'keys', 'opacity', 'lights', 'blend', 'mask', 'only'], index), was?.row))
+      const set = still(ways(only(need(step.set, 'set'), ['move', 'zoom', 'x', 'y', 'roll', 'turn', 'depth', 'hand', 'beat', 'slide', 'alone', 'part', 'kind', 'start', 'duration', 'amount', 'side', 'peak', 'fadeIn', 'fadeOut', 'ease', 'curve', 'repeat', 'then', 'cut', 'locked', 'media', 'mouth', 'into', 'gain', 'text', 'under', 'look', 'strong', 'take', 'layout', 'who', 'stand', 'enter', 'leave', 'scene', 'values', 'row', 'layer', 'place', 'keys', 'opacity', 'lights', 'blend', 'mask', 'only'], index), was?.row))
       if (set.row !== undefined && !(was && isLaid(was.row) && isLaid(set.row))) throw new Refused(index, `row is changed between ${LAID.join(' and ')} only`)
       if ('who' in set) Object.assign(set, { who: whoOf(set.who) })
       if (String(set.layout) === '') Object.assign(set, { layout: undefined })
@@ -1131,6 +1137,8 @@ function stepOf(step: AskedStep, index: number, film: Film, canvas: Size = film.
       else if ('stand' in set) Object.assign(set, { stand: undefined })
       // Nothing of it: it fills the frame again.
       if (set.place) Object.assign(set, { place: Object.keys(set.place).length > 0 ? { ...(was?.place ?? firstPlace(film, 'media' in set ? set.media : was?.media)), ...(set.place as Partial<Placed>) } : undefined })
+      // What is taken away of it (an empty text) is as usual again; nothing of it at all: so is all of it.
+      if (set.look) Object.assign(set, { look: Object.keys(set.look).length > 0 ? taken({ ...was?.look, ...(set.look as Segment['look']) }) : undefined })
       if (was) stillChanging(was, step.set!, was.row === 'show' ? was.stand ?? (otherOf(film, was.who) ?? film).stand : undefined, index)
       // What it was aimed at aside was aside of the other kind.
       return { do: 'change', id, set: was?.row === 'camera' && set.kind !== undefined && set.kind !== was.kind ? { zoom: undefined, x: undefined, y: undefined, ...set } : set }
@@ -1155,7 +1163,7 @@ function stepOf(step: AskedStep, index: number, film: Film, canvas: Size = film.
     }
     default: {
       const { frame, stand, action, captions, lettering, ...set } = only(need(step.set, 'set'), ['name', 'seconds', 'frame', 'stand', 'mouthShift', 'mouthSize', 'action', 'captions', 'lettering'], index) as Partial<Film>
-      return { do: 'film', set: { ...set, ...(frame ? { frame: { ...film.frame, ...shaped(frame, film, canvas) } } : {}), ...(stand ? { stand: { ...film.stand, ...stand } } : {}), ...(captions ? { captions } : {}), ...(lettering ? { lettering: letteringAsked(lettering) } : {}), ...(action ? { action: film.action && { ...film.action, ...action, ...(action.lines && film.action.lines ? { lines: { ...film.action.lines, ...action.lines, readings: corrected(film.action.lines.readings, action.lines.readings) } } : {}) } } : {}) } }
+      return { do: 'film', set: { ...set, ...(frame ? { frame: { ...film.frame, ...shaped(frame, film, canvas) } } : {}), ...(stand ? { stand: { ...film.stand, ...stand } } : {}), ...(captions ? { captions: Object.fromEntries(Object.entries(captions).map(([name, value]) => [name, value === '' ? usualCaptions(film.frame)[name as keyof Captions] : value])) } : {}), ...(lettering ? { lettering: letteringAsked(lettering) } : {}), ...(action ? { action: film.action && { ...film.action, ...action, ...(action.lines && film.action.lines ? { lines: { ...film.action.lines, ...action.lines, readings: corrected(film.action.lines.readings, action.lines.readings) } } : {}) } } : {}) } }
     }
   }
 }

@@ -2,7 +2,7 @@
 // before all of it, and the words. A scene before it that works on the picture (../scenes/uses.ts) is given what is under it.
 // The same for the preview at its size and for the export at the film's. An action is she alone, on nothing.
 
-import type { Backdrops, Context } from './backdrops.ts'
+import type { Backdrops, Context, Still } from './backdrops.ts'
 import type { Drawn } from './camera.ts'
 import type { Blend, Film, Segment } from './document.ts'
 import type { Who } from './cast.ts'
@@ -16,6 +16,7 @@ import { endOf } from './document.ts'
 import { around } from './lens.ts'
 import { isPart, partsOf } from '../scenes/parts.ts'
 import { alsoAt, behindAt, frontAt, isOnThem, maskFor, onlyOf, onSide, sidesFor, worksOn, type Of } from './sides.ts'
+import { type Natural, textStill } from './texts.ts'
 import { isTurned } from './turned.ts'
 import { dropAlpha, redAlpha } from './redAlpha.ts'
 import { drawLettering, type Pass } from './lettering.ts'
@@ -91,7 +92,7 @@ interface Some { of: string, take: 'one' | 'farther' | 'nearer' }
 /** Lays `segment` over what is there. `all`: it neither comes nor goes; `figures` draws them alone, for one masked by them, or that is for one of them: those nearer stand before it. */
 function lay(context: Context, film: Film, segment: Segment, time: number, backdrops: Stills | null, { all = false, of, figures }: { all?: boolean, of?: Of, figures?: (context: Context, some?: Some, parts?: readonly string[]) => void } = {}): void {
   const { frame } = film
-  const still = backdrops?.still(segment, of)
+  const still: (Still & Natural) | null | undefined = segment.kind === 'text' ? textStill(film, segment) : backdrops?.still(segment, of)
   if (!still) return
   const place = placeAt(segment, time)
   // Filled, what is over cut off evenly: the frame, or where it lies.
@@ -120,7 +121,9 @@ function lay(context: Context, film: Film, segment: Segment, time: number, backd
   const picture = mask === undefined || byFigures || byPart ? null : backdrops?.mask?.(mask) ?? null
   context.globalAlpha = (all ? 1 : shareOf(segment, time)) * opacityAt(segment, time)
   context.globalCompositeOperation = blend ? AS[blend] : 'source-over'
-  if (!byFigures && !byPart && !picture && !nearer && !onThem) {
+  // Letters lie over their own edges: seen in part, or blended, they are one.
+  const asOne = segment.kind === 'text' && (context.globalAlpha < 1 || blend !== undefined)
+  if (!byFigures && !byPart && !picture && !nearer && !onThem && !asOne) {
     fill(context, still, (...at) => still.draw(context, ...at))
   } else {
     const page = pageFor('layer', context.canvas)

@@ -40,12 +40,13 @@ export function PictureSettings({ bench, film, segment, act, onChange }: { bench
   const { width = 1, height = 1 } = film.media[segment.media!] ?? {}
   // Behind everyone it goes on filling the frame, and is moved from there; before them it would hide them all.
   const free = () => ({ ...firstPlace(film, segment.media), ...(segment.row === 'backdrop' ? { size: sizeTo({ width, height }, film.frame) } : {}) })
+  const isText = segment.kind === 'text'
   return (
     <>
       <Field name={words.scenePlace} inline><Segments name={words.scenePlace} value={segment.row as 'backdrop' | 'front'} choices={(['backdrop', 'front'] as const).map(row => ({ value: row, name: words.rows[row] }))} onPick={row => { if (row !== segment.row) act(sceneTo(bench.film!, segment, row), 'change') }} /></Field>
-      <Field name={words.lies} inline><Segments name={words.lies} value={place ? 'free' : 'fill'} choices={(['fill', 'free'] as const).map(value => ({ value, name: words.liesAs[value] }))} onPick={value => { if ((value === 'free') !== (place !== undefined)) onChange({ place: value === 'free' ? free() : undefined }, 'place') }} /></Field>
+      {!isText && <Field name={words.lies} inline><Segments name={words.lies} value={place ? 'free' : 'fill'} choices={(['fill', 'free'] as const).map(value => ({ value, name: words.liesAs[value] }))} onPick={value => { if ((value === 'free') !== (place !== undefined)) onChange({ place: value === 'free' ? free() : undefined }, 'place') }} /></Field>}
       {place && (
-        <Placing bench={bench} film={film} segment={segment} name={words.placing} high={[-50, 150]} largest={[1, 300]} onChange={onChange}>
+        <Placing bench={bench} film={film} segment={segment} name={words.placing} high={[-50, 150]} largest={[1, isText ? 100 : 300]} onChange={onChange}>
           <Flip on={place.flip === true} onPick={flip => onChange({ place: { ...place, flip } }, 'flip')} />
         </Placing>
       )}

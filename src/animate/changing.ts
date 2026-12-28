@@ -237,8 +237,10 @@ export function movedChanges(keys: Changes, from: number, to: number): Changes {
 }
 
 type Size = { width: number, height: number }
+/** Of a text, how many of its pixels its place's size is: it is how large its letters are, not all of it. */
+type Natural = Size & { unit?: number }
 /** How large, across and down, one of `size` lies in the frame's pixels. */
-export const largeAs = ({ size: high }: Placed, size: Size, frame: Size): Size => ({ width: high * frame.height * size.width / size.height, height: high * frame.height })
+export const largeAs = ({ size: high }: Placed, { width, height, unit = height }: Natural, frame: Size): Size => ({ width: high * frame.height * width / unit, height: high * frame.height * height / unit })
 /** How large it is to fill the frame, or (`whole`) to be seen whole in it, in heights of the frame. */
 export const sizeTo = (size: Size, frame: Size, whole = false): number =>
   Math[whole ? 'min' : 'max'](1, frame.width / frame.height * size.height / size.width)
@@ -255,7 +257,7 @@ export function within(place: Placed, frame: Size, point: { x: number, y: number
   return { x: x * Math.cos(by) - y * Math.sin(by), y: x * Math.sin(by) + y * Math.cos(by) }
 }
 /** Whether `point` of the frame is on it. */
-export function isOver(place: Placed, size: Size, frame: Size, point: { x: number, y: number }): boolean {
+export function isOver(place: Placed, size: Natural, frame: Size, point: { x: number, y: number }): boolean {
   const { width, height } = largeAs(place, size, frame)
   const at = within(place, frame, point)
   return Math.abs(at.x) <= width / 2 + 0.5 && Math.abs(at.y) <= height / 2 + 0.5
@@ -264,6 +266,8 @@ export function isOver(place: Placed, size: Size, frame: Size, point: { x: numbe
 export function fillsAt(film: Pick<Film, 'media' | 'frame'>, segment: Segment, time: number): boolean {
   const place = placeAt(segment, time)
   if (!place) return true
+  // The ground is seen between letters.
+  if (segment.kind === 'text') return false
   const { width, height } = film.media[segment.media!] ?? {}
   if (!width || !height) return false
   const { frame } = film
