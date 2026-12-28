@@ -36,19 +36,23 @@ const keysLater = (segment: Segment, at: number, by: number) => asSet(setOf(segm
 const setLater = (values: Set, at: number, by: number, known: Known, most: number): Set => (values && Object.fromEntries(Object.entries(values).map(([name, keys]) => {
   if (!isKeyed(keys)) return [name, keys]
   const [before, after] = [keys.filter(key => key.at < at - TOUCH), keys.filter(key => key.at > at + TOUCH).map(key => ({ ...key, at: tidy(key.at + by) }))]
-  const here = keys.find(key => Math.abs(key.at - at) <= TOUCH)
+  // Of two there, where time was taken out, it was the first and goes on from the last.
+  const those = keys.filter(key => Math.abs(key.at - at) <= TOUCH)
+  const [here, last] = [those[0], those.at(-1)]
   // Nothing is on its way there, or no more can be set.
-  if (!here && (before.length === 0 || after.length === 0) || keys.length > most - 2) return [name, [...before, ...(here ? [{ ...here, at: tidy(here.at + by) }] : []), ...after]]
+  if (!here && (before.length === 0 || after.length === 0) || keys.length > most - 2) return [name, [...before, ...those.map(key => ({ ...key, at: tidy(key.at + by) })), ...after]]
   // On its way there it stays, for as long as was put in, what it has come to; what was before is as it was.
   const from = tidy(Math.max(0, at))
-  const { value, ease } = here ?? { value: known(name, keys, at), ease: before.at(-1)!.ease }
-  if (after.length === 0) return [name, [...before, { at: here!.at, value }]]
-  return [name, [...before, { at: here?.at ?? from, value, ease: 'hold' }, { at: tidy((here?.at ?? from) + by), value, ...(ease ? { ease } : {}) }, ...after]]
+  const { value, ease }: Pick<Keys[number], 'value' | 'ease'> = here ?? { value: known(name, keys, at), ease: before.at(-1)!.ease }
+  if (after.length === 0 && here === last) return [name, [...before, { at: here!.at, value }]]
+  return [name, [...before, { at: here?.at ?? from, value, ease: 'hold' }, { ...(last ?? { value, ...(ease ? { ease } : {}) }), at: tidy((here?.at ?? from) + by) }, ...after]]
 })) as Set)
 
 /** And without the time `from` to `to` of its own: it is at once what it had come to by then. */
 const keysWithout = (segment: Segment, from: number, to: number) => asSet(setOf(segment).map(({ of, values, into, known, most }) => [of, setWithout(values, from + into, to + into, known, most)]))
 function setWithout(values: Set, from: number, to: number, known: Known, most: number): Set {
+  // How far aside a shot is goes by how near it is: where that leaps, both do.
+  const moves = values !== undefined && 'zoom' in values
   return values && Object.fromEntries(Object.entries(values).map(([name, keys]) => {
     if (!isKeyed(keys)) return [name, keys]
     const cut = tidy(from)
@@ -59,7 +63,7 @@ function setWithout(values: Set, from: number, to: number, known: Known, most: n
     const soon = after.findLast(({ at }) => at <= cut + 2 * APART)
     const ease = (soon ?? keys.findLast(({ at }) => at <= to))?.ease
     const [was, now] = [known(name, keys, from), soon?.value ?? known(name, keys, to)]
-    const left = cut > 0 && was !== now ? [{ at: cut, value: was, ease: 'hold' as const }] : []
+    const left = cut > 0 && (was !== now || moves) ? [{ at: cut, value: was, ease: 'hold' as const }] : []
     const made = [...before, ...left, { at: tidy(cut + (left.length > 0 ? APART : 0)), value: now, ...(ease ? { ease } : {}) }, ...after.filter(({ at }) => at > cut + 2 * APART)]
     // As many as there may be: of those that lie closest to the one before, one is hardly missed.
     while (made.length > most) {

@@ -109,3 +109,12 @@ test('set at one moment, what it is aimed at stays as it was at the others', () 
   for (const time of [0, 8, 9.5]) near(viewAt(set, time, her).x, viewAt(film, time, her).x)
   assert.deepEqual([shotThen(set.segments[0], 4)].map(({ x, y, zoom }) => ({ x, y, zoom }))[0], at)
 })
+
+test('time taken out of it and put in there leaves it going on from where it is', () => {
+  const even = (from: number, to: number) => [{ at: 0, value: from, ease: 'even' as const }, { at: 10, value: to }]
+  const film = shot({ kind: 'bust', keys: { zoom: even(1, 3), x: even(0.25, 0.25), y: even(0, 0) } })
+  const less = done(film, [{ do: 'excise', from: 3, to: 6 }], 'hand')
+  const again = done(less, [{ do: 'insert', at: 3, seconds: 2 }], 'hand')
+  for (const [time, was] of [[1, 1], [2.9, 2.9], [3.05, 6.05], [4, 7], [6.9, 9.9]]) for (const name of ['x', 'y', 'width'] as const) near(viewAt(less, time, her)[name], viewAt(film, was, her)[name], 2)
+  for (const [time, was] of [[2.9, 2.9], [4, 3], [5.05, 6.05], [7, 8], [8.9, 9.9]]) for (const name of ['x', 'y', 'width'] as const) near(viewAt(again, time, her)[name], viewAt(film, was, her)[name], 2)
+})
