@@ -6,6 +6,7 @@
 
 import type { Box, Drawn } from './camera.ts'
 import type { Laid, Letters } from './captions.ts'
+import { TOGETHER } from './captions.ts'
 import type { Who } from './cast.ts'
 import type { Film, Part, Segment } from './document.ts'
 import { carriedAt, comingOf, cutsOthers, enlarged, faceIn, placeOf, shotsOf, SOFT, shotViewAt, shownIn } from './camera.ts'
@@ -347,11 +348,11 @@ export function captionsWrong(film: Film, from: number, to: number, laid: (segme
       return face !== null && (arranged ? place.rows.reduce((sum, row) => sum + shared(boxOf(row), face), 0) : shared(place, face)) > OVER * face.width * face.height
     })) found.push({ what: 'caption_on_face', ...at, how: `This caption is over her face. ${segment.look?.x !== undefined || segment.look?.y !== undefined ? 'It has a place of its own: set its look.y otherwise' : film.captions?.aside ? 'There is no better place for it in this shot: make them smaller (captions.size), split it' : 'Let them keep off faces (film: captions.aside), put them elsewhere (captions.y)'}, or put her elsewhere (stand).` })
   }
-  // Those with places of their own are seen beside others: not over them.
+  // They are seen beside each other: not over them.
   const there = film.lettering ? [] : film.segments.filter(segment => segment.row === 'caption' && segment.start < to && endOf(segment) > from).sort((a, b) => a.start - b.start)
   for (const [index, one] of there.entries()) for (const other of there.slice(index + 1)) {
     const [begun, ended] = [other.start, Math.min(endOf(one), endOf(other))]
-    if (ended - begun < 0.3 || !(isArranged(film, one) || isArranged(film, other))) continue
+    if (ended - begun <= TOGETHER) continue
     const [a, b] = [laid(one), laid(other)]
     if (a?.rows.some(row => b?.rows.some(over => { const [first, second] = [boxOf(row), boxOf(over)]; return shared(first, second) > 0.1 * Math.min(first.width * first.height, second.width * second.height) }))) found.push({ what: 'caption_on_caption', from: round(begun), to: round(ended), segments: [one.id, other.id], how: 'These two captions lie over each other while both are there. Put one elsewhere (its look.x, look.y), or end the first sooner.' })
   }

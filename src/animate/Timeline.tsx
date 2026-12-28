@@ -255,6 +255,12 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
       see()
     })
   }
+  /** What a button zooms about: the playhead, or the middle where that is out of view. */
+  const middle = () => {
+    const { scrollLeft, clientWidth } = box.current!
+    const x = GUTTER + bench.time * scale - scrollLeft
+    return x >= GUTTER && x <= clientWidth ? x : (GUTTER + clientWidth) / 2
+  }
   const latestZoom = useRef(zoomTo)
   latestZoom.current = zoomTo
   useEffect(() => {
@@ -293,6 +299,10 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
       bench.seek(timeAt(x))
       along.current!.to(x, () => bench.seek(timeAt(x)))
       return bench.time
+    },
+    row: (x, y) => {
+      const under = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-row]')
+      return under && box.current!.contains(under) ? under.dataset.row! : null
     },
     end: back => {
       if (carriedFrom.current === null) return
@@ -586,8 +596,8 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
         </div>
         <div>
           <span className="dotted"><IconButton icon="remark" name={copy.remarks} tip={copy.remarksTip} command="remark" pressed={marking} disabled={locked} onClick={onMark} /><RemarkDot all={remarks} /></span>
-          <IconButton icon="less" name={words.zoomOut} disabled={zoom === null} onClick={() => zoomTo(scale / 1.6, view.width / 2)} />
-          <IconButton icon="add" name={words.zoomIn} disabled={scale >= WIDEST} onClick={() => zoomTo(scale * 1.6, view.width / 2)} />
+          <IconButton icon="less" name={words.zoomOut} disabled={zoom === null} onClick={() => zoomTo(scale / 1.6, middle())} />
+          <IconButton icon="add" name={words.zoomIn} disabled={scale >= WIDEST} onClick={() => zoomTo(scale * 1.6, middle())} />
         </div>
       </header>
       <div className="rows" ref={box} style={high === null ? undefined : { maxHeight: `min(${high}px, 70vh)` }} onScroll={scrolled} onPointerDownCapture={startPull} onPointerMove={pullTo} onPointerUp={endPull} onPointerCancel={endPull} onMouseDown={event => { if (event.button === 1) event.preventDefault() }} onContextMenuCapture={holdMenu}>
@@ -604,7 +614,7 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
             const deep = Math.max(1, ...[...stacks.values()].map(([, of]) => of))
             const shown = inLine.map(segment => (!drag?.ids.has(segment.id) ? segment : segment.id === drag.id ? drag.now : { ...segment, start: segment.start + drag.now.start - drag.was.start })).filter(segment => segment.id === drag?.id || (endOf(segment) >= from && segment.start <= to))
             return (
-              <div key={line.key} className={line.tall || deep === 2 ? 'line tall' : 'line'} style={deep > 2 ? { height: 4 + 16 * deep } : undefined} onPointerDown={event => { if (event.target === event.currentTarget) draw(event) }} onContextMenu={event => openMenu(event, line.laid?.row ?? line.key)}>
+              <div key={line.key} data-row={line.laid?.row ?? line.key} className={line.tall || deep === 2 ? 'line tall' : 'line'} style={deep > 2 ? { height: 4 + 16 * deep } : undefined} onPointerDown={event => { if (event.target === event.currentTarget) draw(event) }} onContextMenu={event => openMenu(event, line.laid?.row ?? line.key)}>
                 {line.of
                   ? <button type="button" className="whose" aria-pressed={line.of.who === who} title={line.name} onPointerDown={event => event.stopPropagation()} onClick={() => onWork(line.of!.who)}><Icon name={line.icon} size={14} /><span>{line.name}</span></button>
                   : <b>{(!line.laid || line.key === line.laid.row) && <><Icon name={line.icon} size={14} />{line.name}</>}</b>}

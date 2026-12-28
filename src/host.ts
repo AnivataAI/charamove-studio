@@ -10,6 +10,7 @@ import { Channel, invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { inHeader } from './inHeader.ts'
+import { mac } from './system'
 
 export interface Figure {
   key: string
@@ -64,7 +65,8 @@ export interface Taken {
 }
 
 /** Files or folders held over the window, let go on it, or taken away again. */
-export type Dropped = { kind: 'away' } | { kind: 'over' | 'drop', paths: string[] }
+/** `x`, `y`: where on the page, in its pixels. */
+export type Dropped = { kind: 'away' } | { kind: 'over' | 'drop', paths: string[], x: number, y: number }
 
 /** Where a layer's picture was written, its size, and the canvas rectangle it is drawn over. */
 export interface LayerTaken {
@@ -440,10 +442,14 @@ export const desktopHost: StudioHost = {
   cutAgents: cut => invoke('ai_cut', { cut }),
   agentProgram: () => invoke('ai_program'),
   onDropped: told => {
+    // What is carried is said once, as it comes in.
+    let paths: string[] = []
     const listening = getCurrentWebview().onDragDropEvent(({ payload }) => {
-      if (payload.type === 'drop') told({ kind: 'drop', paths: payload.paths })
-      else if (payload.type === 'enter') told({ kind: 'over', paths: payload.paths })
-      else if (payload.type === 'leave') told({ kind: 'away' })
+      if (payload.type === 'leave') return told({ kind: 'away' })
+      if (payload.type !== 'over') ({ paths } = payload)
+      // On a Mac it is told in the page's pixels, whatever it is called; elsewhere in the screen's.
+      const by = mac ? 1 : window.devicePixelRatio
+      told({ kind: payload.type === 'drop' ? 'drop' : 'over', paths, x: payload.position.x / by, y: payload.position.y / by })
     })
     return () => { listening.then(stop => stop(), () => {}) }
   },

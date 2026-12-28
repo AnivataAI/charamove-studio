@@ -24,7 +24,7 @@ import { putIn } from './ownAction.ts'
 import { aimOf, framingsOf } from './camera.ts'
 import type { Who } from './cast.ts'
 import { everyone, filmOf, idOf, inOrder, lined, otherOf, showsOf, standsMost, whoOf } from './cast.ts'
-import { CAPTION_FADE } from './captions.ts'
+import { CAPTION_FADE, TOGETHER as BOTH_SEEN } from './captions.ts'
 import type { Passage } from './entrances.ts'
 import { PASSAGES, passageOf, passing } from './entrances.ts'
 import type { FilmStore, By } from './filmStore.ts'
@@ -1462,6 +1462,7 @@ function notesOn(film: Film, changed: readonly Segment[], most: (who: Who) => Ri
     if (segment.part === 'performance' && segment.mouth === undefined && film.segments.some(each => each.row === 'mouth' && each.who === segment.who && each.start < endOf(segment) && endOf(each) > segment.start)) notes.push(`${segment.id}: where there are mouth shapes they move her mouth, not what was recorded. mouth: own has it the other way.`)
     const over = overs.get(segment.id)
     if (over && segment.row === 'backdrop') notes.push(`${segment.id} and ${over.id} are both there from ${thousandths(Math.max(segment.start, over.start))} to ${thousandths(Math.min(endOf(segment), endOf(over)))}, on one layer: the one that begins later lies over the other. If only one is meant, make_room.`)
+    else if (over && segment.row === 'caption' && Math.min(endOf(segment), endOf(over)) - Math.max(segment.start, over.start) > BOTH_SEEN) notes.push(`${segment.id} and ${over.id} (${over.start} to ${thousandths(endOf(over))}) are there at once: both are seen, one above the other. If one is to follow the other, end the first sooner.`)
     else if (over) notes.push(`${segment.id} and ${over.id} (${over.kind}, ${over.start} to ${Math.round(endOf(over) * 1000) / 1000}) ${segment.row === 'caption' || segment.row === 'camera' ? 'are there' : 'move the same part'} at once: the later one takes over.`)
   }
   return notes.length > 0 ? { notes: notes.length > MOST_NOTES ? [...notes.slice(0, MOST_NOTES), `${notes.length - MOST_NOTES} more.`] : notes } : {}

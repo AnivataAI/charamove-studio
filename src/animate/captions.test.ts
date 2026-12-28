@@ -99,14 +99,43 @@ test('a film has a look for its captions once it has one, and keeps it; a film b
   assert.equal(readFilm(JSON.parse(JSON.stringify({ ...plain, words: old.words })))!.film.captions, undefined)
 })
 
-test('a caption cut in two says a part in each; of two at once the later is seen', () => {
+test('a caption cut in two says a part in each; of two at once both are seen', () => {
   const film = done(newFilm('f', ''), [line(0, 4, '今日はいい天気、散歩に行こう', { under: 'nice weather, a walk' }), { do: 'split', id: 's1', at: 2 }], 'hand')
   assert.deepEqual(film.segments.map(({ text }) => text), ['今日はいい天気、', '散歩に行こう'])
   assert.equal(film.segments.map(({ under }) => under).join(' '), 'nice weather, a walk')
   assert.equal(parted('x', 0.5), null)
   assert.equal(done(newFilm('f', ''), [line(0, 4, '空'), { do: 'split', id: 's1', at: 2 }], 'hand').segments[1].text, '空')
   const over = done(newFilm('f', ''), [line(0, 4, 'a'), line(1, 1, 'b')], 'hand')
-  assert.deepEqual([0.5, 1.5, 3, 4].map(time => captionsAt(over, time).at(-1)?.text), ['a', 'b', 'a', undefined])
+  assert.deepEqual([0.5, 1.5, 3, 4].map(time => captionsAt(over, time).map(({ text }) => text).join('')), ['a', 'ab', 'a', ''])
+  // One that only runs into the next gives way to it.
+  const into = done(newFilm('f', ''), [line(0, 1.2, 'a'), line(1, 1, 'b')], 'hand')
+  assert.deepEqual([0.9, 1.1, 1.5].map(time => captionsAt(into, time).map(({ text }) => text).join('')), ['a', 'b', 'b'])
+})
+
+test('two captions there at once are one above the other, and neither jumps as the other comes or goes', () => {
+  const pen = { font: '', measureText: (text: string) => ({ width: measure(text, pen.font) }) }
+  const page = pen as never
+  const made = (...steps: Step[]) => done({ ...newFilm('f', ''), seconds: 12 }, steps, 'hand')
+  const laid = (film: Film) => film.segments.map(segment => laidOn(page, film, segment)!)
+  const film = made(line(0, 4, 'a'), line(1, 5, 'b'), line(5, 3, 'c'), line(8, 2, 'd'))
+  const [a, b, c, d] = laid(film)
+  assert.ok(Math.abs(b.y + b.height - a.y) < 0.01, 'above the one before')
+  assert.deepEqual([c.y, d.y], [a.y, a.y], 'where there is room again they are in their place')
+  assert.ok(Math.abs(b.rows[0].y - b.y - (a.rows[0].y - a.y)) < 0.01)
+  // At the top they go down; three at once are three.
+  const top = laid(done(film, [{ do: 'film', set: { captions: { y: 0 } } }], 'hand'))
+  assert.ok(Math.abs(top[0].y + top[0].height - top[1].y) < 0.01)
+  const three = laid(made(line(0, 4, 'a'), line(0, 4, 'b'), line(1, 3, 'c'))).map(({ y }) => y)
+  assert.ok(three[0] > three[1] && three[1] > three[2])
+  // One put somewhere by hand stays, and is kept off by the other, whichever begins first.
+  const own = laid(made(line(0, 4, 'a'), line(1, 3, 'b', { look: { y: 1 } })))
+  assert.equal(own[1].off, undefined)
+  assert.ok(Math.abs(own[0].y + own[0].height - own[1].y) < 0.01)
+  // Those at either side are in no one's way.
+  assert.equal(laid(made(line(0, 4, 'a', { look: { x: 0, y: 1 } }), line(1, 3, 'b', { look: { x: 1, y: 1 } }))).some(({ off }) => off), false)
+  // Taken hold of, all go by as much as it does.
+  const put = done(film, [{ do: 'film', set: { captions: movedTo(film, film.captions!, b, { x: 0, y: -200 }) } }], 'hand')
+  assert.ok(laid(put).every((each, index) => Math.abs(each.y - [a, b, c, d][index].y + 200) < 2))
 })
 
 test('a caption gone too soon, too large, or over her face is told of', () => {
@@ -215,7 +244,7 @@ test('those with places of their own are seen beside others, with what they mean
     { do: 'film', set: { captions: { below: { x: 0.5, y: 1, size: 0.04 } } } },
   ], 'hand')
   assert.equal(film.version, 32)
-  assert.deepEqual([2, 3.5, 4.1, 4.5].map(time => captionsAt(film, time).map(({ text }) => text).join('')), ['あ', 'あい', 'あいう', 'あいえ'])
+  assert.deepEqual([2, 3.5, 4.1, 4.5].map(time => captionsAt(film, time).map(({ text }) => text).join('')), ['あ', 'あい', 'あいう', 'あいうえ'])
   const seen = paper()
   drawCaptions(seen as never, film, 3.5)
   assert.deepEqual(seen.written.map(({ text }) => text), ['あ', 'い', 'b'])

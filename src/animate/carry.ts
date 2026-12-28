@@ -10,10 +10,14 @@ const BEGINS = 4
 export interface Landing {
   /** Goes to the time under a point of the screen, which it gives; null where there is none. */
   over: (x: number, y: number) => number | null
+  /** The row under a point where there is a time. */
+  row: (x: number, y: number) => string | null
   /** It is over: `back` when nothing was put, to where the playhead was. */
   end: (back: boolean) => void
 }
 let landing: Landing | null = null
+/** The rows there are, for what comes from outside the window. */
+export const landingNow = () => landing
 /** Has `rows` be where things are let go; what is returned ends that. */
 export function lands(rows: Landing): () => void {
   landing = rows
