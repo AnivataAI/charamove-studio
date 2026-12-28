@@ -145,6 +145,13 @@ export class FigureRun implements Run {
     this.rises = risesOf(manifest.anime25dPlayback as Playback)
     this.canvas = document.createElement('canvas')
     this.player = player ?? new FigurePlayer(this.canvas, manifest.anime25dPlayback as never, manifest as never, chances(1))
+    this.graphics = player ? null : this.canvas.getContext('webgl2')
+  }
+
+  private readonly graphics: WebGL2RenderingContext | null
+  /** A page has only so many canvases of this kind: WebKit takes one back that was long not drawn on, also for one already let go. */
+  get gone(): boolean {
+    return !this.disposed && this.graphics?.isContextLost() === true
   }
 
   /** Her canvas's own size. */
@@ -314,6 +321,7 @@ export class FigureRun implements Run {
 
   /** Draws `time` if its frame is kept, as it is or nearly so. She is then still where she stood, for going on from there. */
   show(time: number): 'there' | 'near' | null {
+    if (this.gone) throw new Error('figure-lost')
     this.moved()
     this.relight()
     const step = this.stepIn(time)
@@ -336,6 +344,7 @@ export class FigureRun implements Run {
    */
   go(time: number, budget: number, live = false): boolean {
     if (!this.film) return false
+    if (this.gone) throw new Error('figure-lost')
     this.moved()
     this.relight()
     let step = this.stepIn(time)

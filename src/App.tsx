@@ -294,6 +294,8 @@ export function App({ host, desk, updates, shown: onScreen, covered, settings, s
   const [drawnOf, setDrawnOf] = useState<Playback | null>(null)
   /** The one it has drawn since it was last asked for another; what it is shown with reaches it only then. */
   const [landed, setLanded] = useState<Record<string, unknown> | null>(null)
+  /** How many times the stage was made anew, its graphics taken. */
+  const [anew, setAnew] = useState(0)
   /** The hand being dragged, and where to: the draft is changed once it is let go. */
   const [dragged, setDragged] = useState<{ key: string, reach: Partial<Reach> } | null>(null)
   const panels = usePanels()
@@ -1982,7 +1984,7 @@ export function App({ host, desk, updates, shown: onScreen, covered, settings, s
         : (
             <main className="stage" onContextMenu={event => menuAt(event, free && !comparing ? stageMenu() : [], event.currentTarget)}>
               <FigureStage
-                key={opened.figure.key}
+                key={`${opened.figure.key} ${anew}`}
                 manifest={stagePackage.manifest}
                 atlasUrl={stagePackage.atlasUrl}
                 preview={preview}
@@ -2005,6 +2007,10 @@ export function App({ host, desk, updates, shown: onScreen, covered, settings, s
                 }}
                 onMoveAddition={drawing ? dragTo : undefined}
                 onError={fail}
+                onLost={() => {
+                  setLanded(null)
+                  setAnew(times => times + 1)
+                }}
                 onShown={canvas => {
                   setLanded(stagePackage.manifest)
                   setDrawnOf(showing === 'draft' && !comparesSaved ? opened.base.playback : stagePackage.playback)
