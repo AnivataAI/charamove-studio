@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { done, Refused } from './commands.ts'
 import { newFilm, readFilm } from './document.ts'
-import { blinksIn, momentOf } from './sample.ts'
+import { blinksIn, facesAt, momentOf } from './sample.ts'
 
 const curves = (values: Record<string, unknown>, more: Partial<Asked> = {}): Step => ({ do: 'add', segment: { id: 'm', row: 'her', part: 'motion', kind: 'curves', start: 2, duration: 6, values, ...more } as Asked })
 const film = (...steps: Step[]): Film => done({ ...newFilm('f', 'f'), seconds: 12 }, steps, 'hand')
@@ -93,4 +93,26 @@ test('a curve that goes past its end takes no control further than it goes', () 
 test('made something else, nothing is left of its values', () => {
   const f = done(film(curves({ turn: 1 })), [{ do: 'change', id: 'm', set: { part: 'head', kind: 'nod' } }], 'hand')
   assert.equal(f.segments[0].values, undefined)
+})
+
+test('however those of one kind lie on each other, nothing jumps', () => {
+  let seed = 7
+  const any = () => (seed = seed * 16807 % 2147483647) / 2147483647
+  const kinds = [{ part: 'motion', kind: 'curves' }, { part: 'face', kind: 'blush', together: true }, { part: 'head', kind: 'tilt-left', together: true }, { part: 'face', kind: 'wink-left' }] as const
+  for (let round = 0; round < 120; round += 1) {
+    const what = kinds[round % kinds.length]
+    const starts = Array.from({ length: 2 + round % 3 }, () => 1 + any() * 6)
+    const f = film(...starts.map((start, index): Step => {
+      // Some of them end together, or nearly.
+      const duration = index > 0 && any() < 0.4 ? Math.max(0.6, 8 - start + (any() - 0.5) * 0.4) : 0.6 + any() * 4
+      return { do: 'add', segment: { id: `k${index}`, row: 'her', ...what, start, duration, amount: 1, ...(what.part === 'motion' ? { values: { [any() < 0.7 ? 'blush' : 'tilt']: any() } } : what.kind === 'wink-left' ? {} : { amount: 0.3 + any() * 0.7 }), ...(any() < 0.15 && what.kind !== 'wink-left' ? { then: 'hold' } : {}) } as Asked }
+    }))
+    const seen = (time: number) => [at(f, time).accentBlush!, at(f, time).headRoll!, at(f, time).lidL!, facesAt(f, time, () => 1).get('blush') ?? 0]
+    let was = seen(0)
+    for (let time = 1 / 60; time < 11.9; time += 1 / 60) {
+      const now = seen(time)
+      for (const [index, value] of now.entries()) assert.ok(Math.abs(value - was[index]) < 0.42, `round ${round}, ${index} at ${time.toFixed(3)}: ${was[index]} to ${value}, ${JSON.stringify(f.segments)}`)
+      was = now
+    }
+  }
 })

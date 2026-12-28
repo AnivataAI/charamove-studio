@@ -789,7 +789,7 @@ export class Agent {
     this.refuseGestures(changed, after)
     await this.scenes.refuseWrong(after, new Map(asked.flatMap((step, index): [string, Record<string, never>][] => (step.do === 'change' && step.set.values ? [[step.id, step.set.values as never]] : step.do === 'add' && step.segment.values ? [[changed.find(segment => segment.scene === step.segment.scene && segment.start === step.segment.start && !film.segments.some(({ id }) => id === segment.id))?.id ?? `steps[${index}]`, step.segment.values as never]] : []))))
     if (dry_run) {
-      store.refuseSteps(asked)
+      store.refuseSteps(asked, after)
       store.refuseStale(read!, by, touched)
     } else {
       store.perform(asked, label.trim() || 'change', { by, read })

@@ -130,12 +130,12 @@ export function peakOf(segment: Segment): number {
 /** How far into a nod she is lowest. */
 export const NOD_PEAK = 0.4
 
-/** What a lane's segments hold at `time`: each with its share, the later over the earlier. By a curve it may be below 0 or over 1. `within`: one that is over before the one it begins in is does not take its place. */
+/** What a lane's segments hold at `time`: each with its share, the later over the earlier. By a curve it may be below 0 or over 1. `within`: one takes the place of another only where it is there whole when that is over; else each comes and goes by itself. */
 function active(lane: readonly Segment[], time: number, within = false): { segment: Segment, share: number }[] {
   const found: { segment: Segment, share: number }[] = []
   for (const [index, segment] of lane.entries()) {
     if (segment.start > time) break
-    const next = within ? lane.find((each, at) => at > index && (each.then === 'hold' || endOf(each) >= endOf(segment))) : lane[index + 1]
+    const next = within ? lane.find((each, at) => at > index && (each.then === 'hold' || endOf(each) - fadesOf(each)[1] >= endOf(segment) - 1e-6)) : lane[index + 1]
     const [into, out] = fadesOf(segment)
     // Held, or with the next one right after it, it stays until that one is all there.
     const passes = next && !cutsOut(segment) && (segment.then === 'hold' || next.start <= endOf(segment) + 0.1)
@@ -354,8 +354,8 @@ export interface Moment {
 export function facesAt(film: Film, time: number, whole: (segment: Segment) => number): ReadonlyMap<string, number> {
   const lanes = lanesOf(film)
   const now = Math.min(time + LEADS.face, cutAfter(film, time) - 1e-3)
-  const over = (lane: readonly Segment[], faces: Map<string, number>) => {
-    for (const { segment, share } of active(lane, now)) {
+  const over = (lane: readonly Segment[], faces: Map<string, number>, within = false) => {
+    for (const { segment, share } of active(lane, now, within)) {
       const mine = segment.amount > 0 ? bounded(share, 0) : 0
       for (const [kind, had] of faces) faces.set(kind, had * (1 - mine))
       faces.set(segment.kind, Math.max(faces.get(segment.kind) ?? 0, mine * whole(segment)))
@@ -363,11 +363,6 @@ export function facesAt(film: Film, time: number, whole: (segment: Segment) => n
     return faces
   }
   const faces = over(lanes.parts.face, new Map())
-  /** Faces that go on together with those are there besides. */
-  const joined = (faces: Map<string, number>) => {
-    for (const lane of lanes.joined.face) for (const [kind, share] of over(lane, new Map())) faces.set(kind, Math.max(faces.get(kind) ?? 0, share))
-    return faces
-  }
   // Of what was recorded there is a picture of the smile: as far as it goes with open eyes, which are recorded too.
   const performances = performedAt(film, lanes, time)
   const taken = performances.reduce((sum, { by }) => sum + by, 0)
@@ -376,7 +371,13 @@ export function facesAt(film: Film, time: number, whole: (segment: Segment) => n
     const smile = Math.max(0, Math.min(1, recorded(film, segment, 'face', time).lipCurve ?? 0)) * whole({ ...segment, kind: 'smile', amount: 0 })
     for (const [kind, share] of over(ontop(lanes.parts.face, segment), new Map([['smile', smile]]))) faces.set(kind, (faces.get(kind) ?? 0) + share * by)
   }
-  return joined(faces)
+  // Faces that go on together with those are there besides.
+  for (const lane of lanes.joined.face) {
+    const more = new Map([...over(lane, new Map(), true)].map(([kind, share]) => [kind, share * Math.max(0, 1 - taken)]))
+    for (const { segment, by } of performances) for (const [kind, share] of over(ontop(lane, segment), new Map(), true)) more.set(kind, (more.get(kind) ?? 0) + share * by)
+    for (const [kind, share] of more) faces.set(kind, Math.max(faces.get(kind) ?? 0, share))
+  }
+  return faces
 }
 
 /** What was recorded that she does at `time`, and how much of her is each one's: a later one takes from the earlier, whether a face is seen in it yet or not. */
