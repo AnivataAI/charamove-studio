@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Backdrops } from './backdrops.ts'
 import { done } from './commands.ts'
-import { endOf, intoAfter, newFilm, readFilm } from './document.ts'
+import { endOf, intoAfter, newFilm, readFilm, seenIn } from './document.ts'
 import { roomFor } from './room.ts'
 
 const later = () => new Promise<void>(resolve => { setImmediate(resolve) })
@@ -273,6 +273,21 @@ test('cut in two, or begun earlier, a video is seen as it was', async () => {
     // Its very beginning comes out of its end now.
     const after = times.filter(time => time > 4.1)
     assert.deepEqual((await drawn(moving, sooner, after)).map(all => all[0]), (await drawn(moving, later, after)).map(all => all[0]), JSON.stringify(more))
+  }
+})
+
+test('what passes over is never more than whole, and a cut where it begins again changes nothing', () => {
+  for (let overlap = 0.1; overlap < 1; overlap += 0.1) for (let index = 0; index < 3000; index += 1) {
+    const { at, out } = seenIn({ overlap }, index / 30, 2)
+    assert.ok(at >= 0 && (!out || (out.share >= 0 && out.share <= 1)), `${overlap} ${index}`)
+  }
+  const cut = film(behind({ overlap: 0.3, start: 0.6, duration: 9 }))
+  assert.deepEqual(done(cut, [{ do: 'split', id: 'v', at: 2.3 }], 'hand').segments.map(({ into }) => into), [undefined, 1.7])
+  // Made shorter at its beginning and drawn out again it is as it was.
+  for (let start = 0; start < 1; start += 0.1) for (let to = start + 0.1; to < start + 1.4; to += 0.1) {
+    const was = { ...cut.segments[0], start, overlap: 0.5 }
+    const trimmed = { ...was, start: to, ...intoAfter(was, to - start, cut) }
+    assert.equal(intoAfter(trimmed, start - to, cut).into, 0, `${start} ${to}`)
   }
 })
 

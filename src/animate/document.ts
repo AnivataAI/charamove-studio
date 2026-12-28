@@ -584,7 +584,8 @@ export const gone = ({ start, into = 0, rate = 1 }: Pick<Segment, 'start' | 'int
 export function seenIn(segment: Pick<Segment, 'overlap' | 'rate'>, at: number, seconds: number): { at: number, out?: { at: number, share: number } } {
   const round = roundOf(seconds, segment)
   const turn = Math.floor(at / round)
-  const [since, pass] = [at - turn * round, seconds - round]
+  // Times that are added up may be a hair before what they come to.
+  const [since, pass] = [Math.max(0, at - turn * round), seconds - round]
   return { at: since, ...(turn > 0 && since < pass ? { out: { at: round + since, share: 1 - since / pass } } : {}) }
 }
 
@@ -606,11 +607,11 @@ function begunAfter({ row, kind, into = 0, media, values, rate, overlap }: Segme
   if (row === 'sound' || kind === 'recorded' || kind === 'code' || kind === 'curves') return { into: Math.max(0, into + by) }
   const long = kind === 'video' ? film.media[media!]?.seconds : undefined
   if (!long) return {}
-  const [round, at] = [roundOf(long, { overlap, rate }), into + by * (rate ?? 1)]
+  const [round, at] = [roundOf(long, { overlap, rate }), Math.round((into + by * (rate ?? 1)) * 1000) / 1000]
   const now = Math.round(((at % round) + round) % round * 1000) / 1000
   const since = now < round ? now : 0
   // Where it passes over into its beginning it is at its end, too; the first time it only begins.
-  return { into: since < long - round && !(at >= 0 && at < round) ? Math.round((round + since) * 1000) / 1000 : since }
+  return { into: since < long - round && !(at >= 0 && at < round - 0.0005) ? Math.round((round + since) * 1000) / 1000 : since }
 }
 
 /** What goes on past 1, as far as the figure's body gives (risesOf in ../looking.ts). */
