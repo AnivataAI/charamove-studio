@@ -48,6 +48,9 @@ export interface Stretch { from: number, to: number, /** It is looked at so many
 const isUnder = (film: Film) => film.lettering?.place === 'behind'
 const cut = new WeakMap<Film['segments'], { film: Film, stretches: Stretch[] }>()
 
+/** When something of `segment` is set, from `from` to `to`: between those it may cover all, and at neither end. */
+const keyedIn = ({ start, keys = {} }: Segment, from: number, to: number) => Object.values(keys).flatMap(moments => moments.map(({ at }) => start + at)).filter(at => at > from && at < to)
+
 /** The times with the same pictures under the words, one after another, where a backdrop covers the ground. */
 export function stretchesOf(film: Film): Stretch[] {
   const had = cut.get(film.segments)
@@ -60,7 +63,7 @@ export function stretchesOf(film: Film): Stretch[] {
   const stretches = edges.slice(1).flatMap((to, index): Stretch[] => {
     const from = edges[index]
     const own = all.filter(segment => touching(segment, from, to))
-    if (!own.some(segment => covers(film, segment, from, (from + to) / 2, to))) return []
+    if (!own.some(segment => covers(film, segment, from, (from + to) / 2, to, ...keyedIn(segment, from, to)))) return []
     // A transition shows what comes after it, too.
     const over = own.filter(segment => joins(film, segment))
     const there = over.length === 0 ? own : all.filter(segment => own.includes(segment) || over.some(({ start, duration }) => touching(segment, start, start + duration)))

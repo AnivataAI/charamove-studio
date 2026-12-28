@@ -16,7 +16,7 @@ import { comingOf, shotsOf, shotViewAt, viewAt } from '../animate/camera.ts'
 import { around, type View } from '../animate/lens.ts'
 import { givenTo, isSeen } from '../animate/compose.ts'
 import { endOf } from '../animate/document.ts'
-import { alsoAt, cutOf, frontAt, onlyOf, onSide, seenAt, sidesFor, worksOn, type Of } from '../animate/sides.ts'
+import { alsoAt, cutOf, drawnOn, frontAt, onlyOf, seenAt, sidesFor, worksOn, type Of } from '../animate/sides.ts'
 import { cardFor } from './card.ts'
 import { codeOf, hashOf } from './code.ts'
 import { figuresAt } from './figures.ts'
@@ -640,9 +640,6 @@ export class Scenes {
 
 /** So long before it is seen. */
 export const BEFOREHAND = SOON
-
-/** What lies on a side of a cut, but for what draws nothing. */
-const drawnOn = (film: Film, of: Of) => onSide(film, of).filter(({ kind, scene }) => kind !== 'code' || !drawsNothing(film.scenes?.[scene!]?.code ?? ''))
 
 const scenesIn = (film: Film) => film.segments.flatMap(segment => {
   const scene = segment.kind === 'code' ? film.scenes?.[segment.scene!] : undefined

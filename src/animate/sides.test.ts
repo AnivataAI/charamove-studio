@@ -7,7 +7,7 @@ import { usesOf } from '../scenes/uses.ts'
 import { done } from './commands.ts'
 import { newFilm, readFilm } from './document.ts'
 import { sceneIn } from './sceneSteps.ts'
-import { alsoAt, cutNear, cutOf, cutUnder, frontAt, isOnThem, maskFor, onlyOf, seenAt, sidesOf } from './sides.ts'
+import { alsoAt, cutNear, cutOf, cutUnder, drawnOn, frontAt, isOnThem, maskFor, onlyOf, seenAt, sidesOf } from './sides.ts'
 
 const plain = { ...newFilm('f', ''), seconds: 20 } as Film
 const code = (uses: string) => `export const uses = ${uses}\nexport function draw() {}`
@@ -75,4 +75,17 @@ test('where one backdrop ends and the next begins is one cut, with the next on a
   const film = { ...plain, segments: [{ row: 'backdrop', start: 0.111, duration: 0.7 }, { row: 'backdrop', start: 0.811, duration: 5 }] } as unknown as Film
   assert.ok(0.111 + 0.7 < 0.811)
   assert.equal(cutOf(film, { row: 'front', start: 0.111, duration: 1 } as Segment), 0.811)
+})
+
+test('a picture before everyone is no scene on a side of a cut, and a small one that comes or goes behind makes none', () => {
+  const picture = { hash: 'a'.repeat(64), ext: 'png', name: 'a', kind: 'picture', bytes: 1, width: 100, height: 100 } as const
+  const put = (film: Film, segment: object) => done(film, [{ do: 'add', segment: { kind: 'picture', media: 'm1', start: 0, duration: 20, ...segment } as never }], 'hand')
+  const place = { x: 0.5, y: 0.5, size: 0.3 }
+  const two = put(put(put({ ...plain, media: { m1: picture } }, { row: 'backdrop', duration: 8 }), { row: 'backdrop', start: 8, duration: 12 }), { row: 'backdrop', start: 7.8, duration: 3, layer: 1, place })
+  const under = put(done(two, sceneIn(two, { name: 'look', code: code("['picture']") }, 'front', 0).steps, 'hand'), { row: 'front', place })
+  const over = sceneIn(under, { name: 'over', code: code("['before', 'after']") }, 'front', 7.9, true)
+  const film = done(done(under, over.steps, 'hand'), [{ do: 'change', id: over.id, set: { layer: 9 } }], 'hand')
+  const segment = film.segments.find(({ id }) => id === over.id)!
+  assert.equal(cutOf(film, segment), 8)
+  assert.deepEqual(drawnOn(film, { over: segment, at: 8 }).map(({ kind }) => kind), ['code'])
 })

@@ -5,7 +5,7 @@ import type { Bench } from './bench'
 import type { Film, Segment } from './document'
 import type { Set } from './Keyed'
 import { Field, Segments } from '../controls'
-import { ChangingSlider, KeyButton, nearIn, seenHere, useNow } from './Keyed'
+import { ChangingSlider, KeyButton, nearestSeen, nearIn, seenHere, useNow } from './Keyed'
 import { firstPlace, momentOf, setOf, sizeTo, turnedAt } from './changing'
 import { words } from './copy'
 import { sceneTo } from './sceneSteps'
@@ -14,7 +14,7 @@ const ALL = ['x', 'y', 'size', 'angle'] as const
 
 export function PictureSettings({ bench, film, segment, act, onChange }: { bench: Bench, film: Film, segment: Segment, act: Act, onChange: Set }) {
   const { place, keys } = segment
-  const time = useNow(bench, ALL.some(name => keys?.[name]))
+  const time = nearestSeen(film, segment, useNow(bench, ALL.some(name => keys?.[name])))
   const near = nearIn(film)
   const { width = 1, height = 1 } = film.media[segment.media!] ?? {}
   // Behind everyone it goes on filling the frame, and is moved from there; before them it would hide them all.

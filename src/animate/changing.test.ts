@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { changesAfter, easedAt, fillsAt, isOver, movedChanges, opacityAt, placeAt, setOf, setTo, sizeTo, turnedAt, valueAt } from './changing.ts'
 import { done } from './commands.ts'
-import { newFilm, readFilm, wrongWith } from './document.ts'
+import { intoAfter, madeLonger, newFilm, readFilm, wrongWith } from './document.ts'
 import { momentsOf, movedMoment } from '../scenes/keyed.ts'
 
 const picture = { hash: 'a'.repeat(64), ext: 'png', name: 'a', kind: 'picture', bytes: 1, width: 400, height: 200 } as const
@@ -79,4 +79,12 @@ test('what cannot be is refused', () => {
   assert.match(wrong({ keys: { gain: [{ at: 1, value: 1 }] } })!, /what changes here is/)
   assert.match(wrong({ media: 'm2' })!, /media must name/)
   assert.match(wrongWith({ ...one({ keys: { x: [{ at: 0, value: 0 }] } }), row: 'her', part: 'head', kind: 'nod', media: undefined, place: undefined }, film)!, /nothing changes/)
+})
+
+test('trimmed at its start, it is at each time of the film as it was', () => {
+  const was = one({ keys: { x: [{ at: 2, value: 0 }, { at: 4, value: 1 }] } })
+  const set = madeLonger(was, { ...was, start: 3, duration: 5, ...intoAfter(was, 1, film) })
+  assert.deepEqual(set, { start: 3, duration: 5, keys: { x: [{ at: 1, value: 0 }, { at: 3, value: 1 }] } })
+  assert.equal(valueAt(done({ ...film, segments: [was] }, [{ do: 'change', id: 's1', set }], 'hand').segments[0], 'x', 5), 0.5)
+  assert.deepEqual(madeLonger(was, was), {})
 })
