@@ -1,11 +1,14 @@
 // What is heard: the film's sounds decoded, played from any moment, and mixed whole for the export.
 
 import type { Film, Segment } from './document.ts'
+import { gainAt } from './changing.ts'
 import { endOf } from './document.ts'
 
 export type Sounds = ReadonlyMap<string, AudioBuffer>
 
 export const RATE = 48000
+/** How often (s) it is said anew how loud one is, where that changes. */
+const SAID = 0.01
 
 /** Puts what `film` has to be heard from `from` on into `context`, `from` being heard at its time `when`. */
 function place(context: BaseAudioContext, into: AudioNode, film: Film, sounds: Sounds, from: number, when: number): AudioBufferSourceNode[] {
@@ -21,7 +24,8 @@ function place(context: BaseAudioContext, into: AudioNode, film: Film, sounds: S
     source.buffer = sound
     const start = when + Math.max(0, segment.start - from)
     const gain = context.createGain()
-    const full = segment.gain ?? 1
+    // As it changes it goes through one more: it comes and goes on top of that.
+    const full = segment.keys?.gain ? 1 : segment.gain ?? 1
     // A few milliseconds in and out: a sound cut in the middle would click. Longer than it all, they share it.
     let [fadeIn, fadeOut] = [Math.max(0.004, segment.fadeIn ?? 0), Math.max(0.004, segment.fadeOut ?? 0)]
     const over = Math.max(1, (fadeIn + fadeOut) / (late + length))
@@ -31,7 +35,15 @@ function place(context: BaseAudioContext, into: AudioNode, film: Film, sounds: S
     if (late < fadeIn) gain.gain.linearRampToValueAtTime(full, start + fadeIn - late)
     if (length > fadeOut) gain.gain.setValueAtTime(full, start + length - fadeOut)
     gain.gain.linearRampToValueAtTime(0, start + length)
-    source.connect(gain).connect(into)
+    if (segment.keys?.gain) {
+      const loud = context.createGain()
+      const count = Math.max(2, Math.ceil(length / SAID) + 1)
+      loud.gain.setValueCurveAtTime(Float32Array.from({ length: count }, (_, index) => gainAt(segment, segment.start + late + length * index / (count - 1))), start, length)
+      gain.connect(loud).connect(into)
+    } else {
+      gain.connect(into)
+    }
+    source.connect(gain)
     source.start(start, offset, length)
     return [source]
   })
@@ -117,7 +129,7 @@ export class Transport {
 
 /** The voice by itself over the whole film, one channel: what the mouth is fitted to. */
 export async function voiceOf(film: Film, sounds: Sounds, rate: number): Promise<Float32Array> {
-  const only = { ...film, segments: film.segments.filter(({ row, kind }) => row === 'sound' && kind === 'voice').map(segment => ({ ...segment, gain: 1, fadeIn: 0, fadeOut: 0 })) }
+  const only = { ...film, segments: film.segments.filter(({ row, kind }) => row === 'sound' && kind === 'voice').map(segment => ({ ...segment, gain: 1, keys: undefined, fadeIn: 0, fadeOut: 0 })) }
   const context = new OfflineAudioContext(1, Math.max(1, Math.ceil(film.seconds * rate)), rate)
   place(context, context.destination, only, sounds, 0, 0)
   return (await context.startRendering()).getChannelData(0).slice()

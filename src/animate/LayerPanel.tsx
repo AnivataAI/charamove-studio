@@ -10,6 +10,7 @@ import { words } from './copy'
 import { callOf, everyone, idOf, wholeFilm } from './cast'
 import { BLENDS, isByFigures, isByPicture, MASKS } from './document'
 import { isPart } from '../scenes/parts'
+import { ChangingSlider } from './Keyed'
 import { joins, maskFor } from './sides'
 
 /** Chosen, it asks for a picture. */
@@ -32,7 +33,7 @@ export function OnlyFor({ film, segment, onChange }: { film: Film, segment: Segm
 }
 
 export function LayerSettings({ bench, film, segment, onChange, onError }: { bench: Bench, film: Film, segment: Segment, onChange: (change: Partial<Segment>, key: string) => void, onError: (error: unknown) => void }) {
-  const { blend, opacity = 1, lights = 0 } = segment
+  const { blend, lights = 0 } = segment
   const mask = maskFor(film, segment)
   const pick = async () => {
     const path = await open({ title: words.mask, filters: [{ name: words.mask, extensions: ['png', 'jpg', 'jpeg', 'webp'] }] })
@@ -43,7 +44,7 @@ export function LayerSettings({ bench, film, segment, onChange, onError }: { ben
   }
   return (
     <>
-      <Slider name={words.opacity} value={Math.round(opacity * 100)} min={0} max={100} onChange={value => onChange({ opacity: value / 100 }, 'opacity')} />
+      <ChangingSlider bench={bench} film={film} segment={segment} of="opacity" name={words.opacity} min={0} max={100} onChange={onChange} />
       {isByPicture(segment) && !film.action && <Slider name={words.lightsHer} value={Math.round(lights * 100)} min={0} max={100} onChange={value => onChange({ lights: value / 100 }, 'lights')} />}
       {bench.unlitBy(segment) && <p className="hint">{words.unlit} <Link onClick={() => bench.lightAgain()}>{copy.siteAgain}</Link></p>}
       <OnlyFor film={film} segment={segment} onChange={onChange} />

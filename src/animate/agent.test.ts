@@ -907,6 +907,50 @@ test('a place read of a frame is made a place of the picture, alone or as a mome
   for (const wrong of [{ x: 0.6, y: 0.3, seen_at: 99 }, { x: 0.6, y: 0.3, seen_at: 1, with: 'c1' }, { x: 'a', y: 0.3, seen_at: 1 }, { x: 640, y: 300, seen_at: 1 }, { x: 62, y: 30, seen_at: 1 }]) assert.match(String((await failed('edit_timeline', set(wrong, (await did('get_project')).rev))).how), /seen_at/)
 })
 
+test('a picture is laid before everyone and moved as it goes on; what is left out is as usual, and nothing of it fills the frame again', async () => {
+  const { bench, did, failed } = await studio()
+  const { rev } = await did('open_project', { new: 'a' })
+  bench.perform([{ do: 'media', id: 'm1', media: { hash: 'a'.repeat(64), ext: 'png', name: 'a', kind: 'picture', bytes: 1, width: 1600, height: 900 } }], 'x', { by: HAND })
+  const step = async (steps: object[], read: string) => (await did('edit_timeline', { base_rev: read, label: 'x', steps })).rev as string
+  const picture = { row: 'front', kind: 'picture', media: 'm1', start: 0, duration: 4 }
+  let now = await step([{ do: 'add', segment: { ...picture, place: { x: 0.2 }, keys: { x: [{ at: 0, value: 0.2 }, { at: 2, value: 0.8, ease: 'crisp' }] } } }], (await did('get_project')).rev ?? rev)
+  const one = () => bench.film!.segments[0]
+  assert.deepEqual(one().place, { x: 0.2, y: 0.5, size: 0.6 })
+  assert.deepEqual(one().keys, { x: [{ at: 0, value: 0.2 }, { at: 2, value: 0.8, ease: 'crisp' }] })
+  now = await step([{ do: 'change', id: one().id, set: { place: { size: 0.3 }, keys: { x: [], opacity: [{ at: 1, value: 0 }] } } }], now)
+  assert.deepEqual([one().place, one().keys], [{ x: 0.2, y: 0.5, size: 0.3 }, { opacity: [{ at: 1, value: 0 }] }])
+  assert.match((await failed('edit_timeline', { base_rev: now, label: 'x', steps: [{ do: 'change', id: one().id, set: { keys: { gain: [{ at: 0, value: 1 }] } } }] })).how, /what changes here is/)
+  await step([{ do: 'change', id: one().id, set: { place: {} } }], now)
+  assert.equal(one().place, undefined)
+})
+
+test('one who walks is mirrored, made smaller and put lower, but not put across', async () => {
+  const { bench, did, failed } = await studio()
+  await did('open_project', { new: 'a' })
+  bench.perform([{ do: 'film', set: { figure: { key: 'mira', package: 'p2', name: 'Mira' } } }, { do: 'add', segment: { id: 'v', row: 'show', kind: 'on', start: 0, duration: 5, keys: { x: [{ at: 0, value: 0.2 }, { at: 5, value: 0.8 }] } } }], 'x', { by: HAND })
+  const change = async (set: object) => ({ base_rev: (await did('get_project')).rev, label: 'x', steps: [{ do: 'change', id: 'v', set }] })
+  await did('edit_timeline', await change({ stand: { flip: true, size: 0.7, y: 1.1 } }))
+  const { flip, size, y } = bench.film!.segments[0].stand!
+  assert.deepEqual([flip, size, y], [true, 0.7, 1.1])
+  assert.match((await failed('edit_timeline', await change({ stand: { x: 0.4 } }))).how, /x of v is set at moments/)
+})
+
+test('one value for what is set at moments is not taken, for it would change nothing', async () => {
+  const { bench, did, failed } = await studio()
+  await did('open_project', { new: 'a' })
+  bench.perform([{ do: 'media', id: 'm1', media: { hash: 'a'.repeat(64), ext: 'png', name: 'a', kind: 'picture', bytes: 1, width: 1600, height: 900 } }, { do: 'add', segment: { id: 'p1', row: 'front', kind: 'picture', media: 'm1', start: 0, duration: 4, place: { x: 0.2, y: 0.5, size: 0.3 }, keys: { x: [{ at: 1, value: 0 }] } } }], 'x', { by: HAND })
+  const change = async (set: object) => ({ base_rev: (await did('get_project')).rev, label: 'x', steps: [{ do: 'change', id: 'p1', set }] })
+  assert.match((await failed('edit_timeline', await change({ place: { x: 0.9 } }))).how, /x of p1 is set at moments/)
+  await did('edit_timeline', await change({ place: { x: 0.2, size: 0.5 } }))
+  await did('edit_timeline', await change({ place: { x: 0.9 }, keys: { x: [] } }))
+  assert.deepEqual([bench.film!.segments[0].place, bench.film!.segments[0].keys], [{ x: 0.9, y: 0.5, size: 0.5 }, undefined])
+  // Of several at once each goes on from what the one before it made.
+  const steps = async (...sets: object[]) => ({ base_rev: (await did('get_project')).rev, label: 'x', steps: sets.map(set => ({ do: 'change', id: 'p1', set })) })
+  await did('edit_timeline', await steps({ place: { size: 0.8 } }, { place: { y: 0.9 } }, { keys: { opacity: [{ at: 1, value: 0 }], x: [{ at: 0, value: 0 }] } }))
+  await did('edit_timeline', await steps({ keys: { x: [] } }, { place: { x: 0.4 }, opacity: 1 }))
+  assert.deepEqual([bench.film!.segments[0].place, bench.film!.segments[0].keys], [{ x: 0.4, y: 0.9, size: 0.8 }, { opacity: [{ at: 1, value: 0 }] }])
+})
+
 test('an AI copies, moves together, and puts time in or takes it out', async () => {
   const { bench, did, failed } = await studio()
   const { rev } = await did('open_project', { new: 'a' })

@@ -53,9 +53,9 @@ export function layerOver(film: Of, segment: Pick<Segment, 'row' | 'kind' | 'sta
 /** Where one is taken: onto a row there is, or between two, over (`above`) or under that one. */
 export interface Onto { row: Laid, lane: number, how: 'on' | 'above' | 'below' }
 
-/** The rows `segment` can lie on: a picture only behind everyone, and there nothing that works on the picture or draws none. */
+/** The rows `segment` can lie on: behind everyone nothing that works on the picture or draws none. */
 export function rowsFor(film: Pick<Film, 'scenes'>, segment: Segment): Laid[] {
-  if (segment.kind !== 'code') return ['backdrop']
+  if (segment.kind !== 'code') return ['front', 'backdrop']
   const bound = worksOn(film, { ...segment, row: 'front' }).length > 0 || drawsNothing(film.scenes?.[segment.scene!]?.code ?? '')
   return bound ? ['front'] : ['front', 'backdrop']
 }

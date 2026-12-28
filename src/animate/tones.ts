@@ -6,6 +6,7 @@ import type { Backdrops } from './backdrops.ts'
 import type { Film, Segment } from './document.ts'
 import { codeOf } from '../scenes/code.ts'
 import { apart } from '../scenes/steer.ts'
+import { fillsAt, opacityAt } from './changing.ts'
 import { compose, shareOf } from './compose.ts'
 import { endOf } from './document.ts'
 import { behindAt, joins } from './sides.ts'
@@ -40,12 +41,15 @@ function keep(map: Map<string, Colours>, key: string, colours: Colours, most: nu
 }
 
 /** One that covers the ground of the lettering, as compose.ts sees it. */
-const covers = ({ row, blend, mask }: Segment) => row === 'backdrop' && !blend && !mask
+const covers = (film: Film, segment: Segment, ...times: number[]) => segment.row === 'backdrop' && !segment.blend && !segment.mask && times.some(time => fillsAt(film, segment, time))
 
 export interface Stretch { from: number, to: number, /** It is looked at so many times, evenly. */ looks: number, /** It goes on from the one before, and into the next. */ on: [boolean, boolean], key: string, alike: string }
 /** Whether the words are behind them: then they are under what is in front, too. */
 const isUnder = (film: Film) => film.lettering?.place === 'behind'
 const cut = new WeakMap<Film['segments'], { film: Film, stretches: Stretch[] }>()
+
+/** When something of `segment` is set, from `from` to `to`: between those it may cover all, and at neither end. */
+const keyedIn = ({ start, keys = {} }: Segment, from: number, to: number) => Object.values(keys).flatMap(moments => moments.map(({ at }) => start + at)).filter(at => at > from && at < to)
 
 /** The times with the same pictures under the words, one after another, where a backdrop covers the ground. */
 export function stretchesOf(film: Film): Stretch[] {
@@ -54,19 +58,19 @@ export function stretchesOf(film: Film): Stretch[] {
   const all = film.segments.filter(({ row }) => row === 'backdrop' || (row === 'front' && !isUnder(film)))
   const edges = [...new Set(all.flatMap(segment => [segment.start, endOf(segment)]).map(at => Math.round(Math.min(film.seconds, at) * 1000) / 1000))].sort((a, b) => a - b)
   const { width, height, background } = film.frame
-  const heard = shortOf(film.segments.filter(({ row }) => row === 'sound').map(({ start, duration, into, gain, media }) => [start, duration, into, gain, film.media[media!]?.hash, film.media[media!]?.beats]))
+  const heard = shortOf(film.segments.filter(({ row }) => row === 'sound').map(({ start, duration, into, gain, keys, media }) => [start, duration, into, gain, keys, film.media[media!]?.hash, film.media[media!]?.beats]))
   const touching = (one: Segment, from: number, to: number) => one.start < to - 0.001 && endOf(one) > from + 0.001
   const stretches = edges.slice(1).flatMap((to, index): Stretch[] => {
     const from = edges[index]
     const own = all.filter(segment => touching(segment, from, to))
-    if (!own.some(covers)) return []
+    if (!own.some(segment => covers(film, segment, from, (from + to) / 2, to, ...keyedIn(segment, from, to)))) return []
     // A transition shows what comes after it, too.
     const over = own.filter(segment => joins(film, segment))
     const there = over.length === 0 ? own : all.filter(segment => own.includes(segment) || over.some(({ start, duration }) => touching(segment, start, start + duration)))
     const hashOf = (id: unknown) => (typeof id === 'string' && Object.hasOwn(film.media, id) ? film.media[id].hash : id)
-    const what = there.map(({ row, values, opacity, blend, mask, only, media, scene }) => [row, values && Object.entries(values).map(([name, value]) => [name, hashOf(value)]), opacity, blend, hashOf(mask), only, hashOf(media), film.scenes?.[scene!] && codeOf(film.scenes[scene!])])
+    const what = there.map(({ row, values, opacity, place, keys, blend, mask, only, media, scene }) => [row, values && Object.entries(values).map(([name, value]) => [name, hashOf(value)]), opacity, place, keys, blend, hashOf(mask), only, hashOf(media), film.scenes?.[scene!] && codeOf(film.scenes[scene!])])
     const when = there.map(({ start, duration, into, fadeIn, fadeOut, layer }) => [start, duration, into, fadeIn, fadeOut, layer])
-    const steady = there.every(({ kind, fadeIn, fadeOut }) => kind === 'picture' && !fadeIn && !fadeOut)
+    const steady = there.every(({ kind, fadeIn, fadeOut, keys }) => kind === 'picture' && !keys && !fadeIn && !fadeOut)
     const parts = steady ? 1 : Math.max(1, Math.round((to - from) / LONG))
     const alike = JSON.stringify([film.id, there.map(({ id }) => id)])
     const key = JSON.stringify([from, to, width, height, background, film.seed, film.seconds, what, when, there.some(({ kind }) => kind === 'code') && heard])
@@ -128,7 +132,7 @@ export async function tonesFor(film: Film, backdrops: Backdrops, { signal, onLea
       const behind = behindAt(bare, time)
       if (behind.some(segment => !backdrops.still(segment))) throw new Error('not there')
       compose(page, bare, time, null, backdrops)
-      const covered = Math.max(0, ...behind.filter(covers).map(segment => shareOf(segment, time) * (segment.opacity ?? 1)))
+      const covered = Math.max(0, ...behind.filter(segment => covers(film, segment, time)).map(segment => shareOf(segment, time) * opacityAt(segment, time)))
       return covered < 0.5 ? null : middleOf(page.getImageData(0, 0, page.canvas.width, page.canvas.height).data)
     }
     const colours: Colours = []

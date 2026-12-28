@@ -13,6 +13,7 @@ import type { Brand } from '../livliv/sign.ts'
 import type { Film, Part, Segment } from './document.ts'
 import { FigurePlayer, resolveFigureLight } from '@myriad-you/figure-player'
 import { LEANS } from './camera.ts'
+import { plainOf, standing } from './cast.ts'
 import { BREATH, endOf } from './document.ts'
 import { between, lightAt, lightingOf, litApart, type Lighting } from '../scenes/lights.ts'
 import { loops, once } from './loop.ts'
@@ -43,6 +44,14 @@ const lit = (light: string | null) => lightOf({ ...AT_REST, light: (light ?? 'of
 const litAlone = (light: string | null) => {
   const own = lit(light)
   return own && { ...own, atmosphere: { ...own.atmosphere, bokeh: 0, dust: 0 } }
+}
+
+/** `light`, coming from where it does in the picture, for one who is turned or mirrored there. */
+export function turnedLight(light: FigureLight | null, { angle = 0, flip = false }: { angle?: number, flip?: boolean }): FigureLight | null {
+  if (!light || !(angle || flip)) return light
+  const { towardX, towardY } = resolveFigureLight(light)
+  const from = Math.atan2(-towardY, towardX) * 180 / Math.PI + angle
+  return { ...light, angle: flip ? 180 - from : from }
 }
 
 /** A light drawn, as one to ask for: what she was lit by, in the middle of passing from one to another too. */
@@ -249,7 +258,13 @@ export class FigureRun implements Run {
   }
 
   private lit(light: string | null) {
-    return this.film?.action ? litAlone(light) : lit(light)
+    return turnedLight(this.film?.action ? litAlone(light) : lit(light), { flip: this.flipped })
+  }
+  /** Whether she is seen as in a mirror. */
+  private flipped = false
+  /** How the scenes light her at `time`, as she stands then. */
+  private byThem(time: number): FigureLight | null {
+    return turnedLight(lightAt(this.film!, time), standing(this.film!, time).stand)
   }
 
   /** The time she stands at; null when nowhere. */
@@ -304,7 +319,7 @@ export class FigureRun implements Run {
     // The scenes may light her otherwise by now, or none does any more: she stands the same in it.
     const at = Math.max(0, once(this.film!, time))
     const free = this.litBy(at).by === 'free'
-    const own = free ? lightAt(this.film!, at) : null
+    const own = free ? this.byThem(at) : null
     this.player.setLight(own ?? (kept.byScenes && free ? null : asked(kept.light)), { immediate: true })
     if (!this.player.renderPose(kept.pose)) return null
     this.bare = false
@@ -347,7 +362,7 @@ export class FigureRun implements Run {
     // each time round, or cut off where it ends.
     // The scenes may light her otherwise since she came here.
     const at = Math.max(0, once(this.film, time))
-    const changed = this.litBy(at).by === 'free' && JSON.stringify(lightAt(this.film, at)) !== this.byScenes
+    const changed = this.litBy(at).by === 'free' && JSON.stringify(this.byThem(at)) !== this.byScenes
     if (changed) this.shine(at, null, true)
     const pose = this.film.action || this.bare || changed ? this.player.getPose() : null
     if (pose) this.player.renderPose(pose)
@@ -418,9 +433,10 @@ export class FigureRun implements Run {
   private shine(time: number, named: string | null, immediate: boolean, seen = time): void {
     const at = Math.max(0, once(this.film!, time))
     const { by, since } = this.litBy(at)
-    const scenes = named === null && by !== 'own' ? lightAt(this.film!, Math.max(0, once(this.film!, seen))) : null
-    const was = this.light
+    const scenes = named === null && by !== 'own' ? this.byThem(Math.max(0, once(this.film!, seen))) : null
+    const [was, wasFlipped] = [this.light, this.flipped]
     this.light = scenes ? SCENES : named
+    this.flipped = standing(this.film!, at).stand.flip === true
     this.byScenes = JSON.stringify(scenes)
     this.left = by === 'going' ? immediate || !this.left ? structuredClone(this.player.light()) : this.left : null
     // They tell each moment themselves, and a cut of theirs is one for her too; what is left of the user's goes from it.
@@ -428,7 +444,7 @@ export class FigureRun implements Run {
       const left = this.left && asked(between(this.left, resolveFigureLight(scenes), Math.exp((since - at) / LIGHT_EASE)))
       this.player.setLight(left ?? scenes, { immediate: true })
       if (!scenes) this.player.setLight(null)
-    } else if (this.light !== was || immediate) this.player.setLight(this.lit(named), { immediate })
+    } else if (this.light !== was || this.flipped !== wasFlipped || immediate) this.player.setLight(this.lit(named), { immediate: immediate || this.flipped !== wasFlipped })
   }
   /** The user's light as it was when it ended, while it goes. */
   private left: ResolvedFigureLight | null = null
@@ -436,7 +452,7 @@ export class FigureRun implements Run {
   /** What the scenes light otherwise by now is seen in how one light passes into another too: she is not kept there as she was. */
   private relight(): void {
     const film = this.film!
-    const now = lightingOf(film)
+    const now = lightingOf(plainOf(film))
     const apart = litApart(this.lighting, now)
     this.lighting = now
     if (apart.length === 0 || film.action) return

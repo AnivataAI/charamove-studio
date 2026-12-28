@@ -7,6 +7,7 @@ import type { Drawn } from './camera.ts'
 import type { Blend, Film, Segment } from './document.ts'
 import type { Who } from './cast.ts'
 import type { Pictures } from '../scenes/room.ts'
+import { fillsAt, largeAs, opacityAt, placeAt } from './changing.ts'
 import { type Box, highAt, leftIn, placeOf, viewAt } from './camera.ts'
 import { drawCaption } from './captions.ts'
 import { carried } from './entrances.ts'
@@ -15,6 +16,7 @@ import { endOf } from './document.ts'
 import { around } from './lens.ts'
 import { isPart, partsOf } from '../scenes/parts.ts'
 import { alsoAt, behindAt, frontAt, isOnThem, maskFor, onlyOf, onSide, sidesFor, worksOn, type Of } from './sides.ts'
+import { isTurned } from './turned.ts'
 import { dropAlpha, redAlpha } from './redAlpha.ts'
 import { drawLettering, type Pass } from './lettering.ts'
 
@@ -61,7 +63,7 @@ export function shareOf(segment: Segment, time: number): number {
 
 const AS: Record<Blend, GlobalCompositeOperation> = { 'overlay': 'overlay', 'soft-light': 'soft-light', 'screen': 'screen', 'add': 'lighter', 'multiply': 'multiply' }
 /** Whether one that covers the picture hides what is under it. */
-const covers = (film: Film, segment: Segment) => (segment.opacity ?? 1) === 1 && !segment.blend && !maskFor(film, segment) && onlyOf(film, segment) === undefined
+const covers = (film: Film, segment: Segment, time: number) => opacityAt(segment, time) === 1 && !segment.blend && !maskFor(film, segment) && onlyOf(film, segment) === undefined
 
 /** What is masked is drawn by itself first, and so are the figures it is masked by: a page for each, as large as the picture is. */
 const pages = new Map<string, OffscreenCanvasRenderingContext2D>()
@@ -91,13 +93,24 @@ function lay(context: Context, film: Film, segment: Segment, time: number, backd
   const { frame } = film
   const still = backdrops?.still(segment, of)
   if (!still) return
-  // Filled, what is over cut off evenly.
+  const place = placeAt(segment, time)
+  // Filled, what is over cut off evenly: the frame, or where it lies.
   const fill = (into: Context, { width, height }: { width: number, height: number }, draw: (x: number, y: number, width: number, height: number) => void) => {
+    if (place) {
+      const { width: wide, height: high } = largeAs(place, still, frame)
+      const [seen, scale] = [into.getTransform(), Math.max(wide / width, high / height)]
+      into.translate(place.x * frame.width, place.y * frame.height)
+      into.rotate((place.angle ?? 0) * Math.PI / 180)
+      if (place.flip) into.scale(-1, 1)
+      draw(-width * scale / 2, -height * scale / 2, width * scale, height * scale)
+      into.setTransform(seen)
+      return
+    }
     const scale = Math.max(frame.width / width, frame.height / height)
     const [w, h] = [width * scale, height * scale]
     draw((frame.width - w) / 2, (frame.height - h) / 2, w, h)
   }
-  const { opacity = 1, blend } = segment
+  const { blend } = segment
   const [mask, only] = [maskFor(film, segment), onlyOf(film, segment)]
   const byPart = isPart(mask)
   const byFigures = mask === 'figures' || mask === 'around'
@@ -105,7 +118,7 @@ function lay(context: Context, film: Film, segment: Segment, time: number, backd
   const onThem = isOnThem(film, segment)
   // One whose picture is not there is seen whole.
   const picture = mask === undefined || byFigures || byPart ? null : backdrops?.mask?.(mask) ?? null
-  context.globalAlpha = (all ? 1 : shareOf(segment, time)) * opacity
+  context.globalAlpha = (all ? 1 : shareOf(segment, time)) * opacityAt(segment, time)
   context.globalCompositeOperation = blend ? AS[blend] : 'source-over'
   if (!byFigures && !byPart && !picture && !nearer && !onThem) {
     fill(context, still, (...at) => still.draw(context, ...at))
@@ -141,6 +154,17 @@ function lay(context: Context, film: Film, segment: Segment, time: number, backd
 const anyNearer = (film: Film, id: string): boolean => { const all = inOrder(wholeFilm(film)); return all.indexOf(whoOf(id)) < all.length - 1 }
 
 const whole = (context: Context, { frame }: Film) => context.setTransform(context.canvas.width / frame.width, 0, 0, context.canvas.height / frame.height, 0, 0)
+
+/** Draws `picture` of one at `place`, as they stand. */
+function drawTurned(context: Context, film: Film, picture: CanvasImageSource, { x, y, width, height }: Box): void {
+  if (!isTurned(film)) return context.drawImage(picture, x, y, width, height)
+  const seenAs = context.getTransform()
+  context.translate(x + width / 2, y + height / 2)
+  context.rotate((film.stand.angle ?? 0) * Math.PI / 180)
+  if (film.stand.flip) context.scale(-1, 1)
+  context.drawImage(picture, -width / 2, -height / 2, width, height)
+  context.setTransform(seenAs)
+}
 
 /** One whose parts are not known: they hide what is behind them all the same. */
 function dark(canvas: HTMLCanvasElement): CanvasImageSource {
@@ -186,7 +210,7 @@ function under(context: Context, film: Film, time: number, run: Shown | null, ba
     // Neither it nor captions where a scene shows the words itself.
     const lettering = backdrops?.says(film, time) ? undefined : film.lettering
     const letters = (pass: Pass, share?: number) => lettering && drawLettering(context, film, time, pass, share, at)
-    const covered = Math.max(0, ...behind.map(segment => (backdrops?.still(segment) && !segment.blend && !segment.mask ? (side ? 1 : shareOf(segment, at)) * (segment.opacity ?? 1) : 0)))
+    const covered = Math.max(0, ...behind.map(segment => (backdrops?.still(segment) && !segment.blend && !segment.mask && fillsAt(film, segment, at) ? (side ? 1 : shareOf(segment, at)) * opacityAt(segment, at) : 0)))
     if (behind.length === 0 && lettering?.place === 'behind') letters('all')
     else if (covered < 1) letters('ground')
     for (const segment of behind) lay(context, film, segment, at, backdrops, { all: side })
@@ -207,7 +231,8 @@ function under(context: Context, film: Film, time: number, run: Shown | null, ba
     const stands = placeOf(theirs, canvas)
     const place = carried(theirs, own, stands, at, seen)(stands)
     context.globalAlpha = share
-    context.drawImage(parts ? own.parts?.(parts) ?? dark(canvas) : canvas, place.x, place.y, place.width, place.height)
+    const picture = parts ? own.parts?.(parts) ?? dark(canvas) : canvas
+    drawTurned(context, theirs, picture, place)
   }
   context.globalAlpha = 1
   context.globalCompositeOperation = 'source-over'
@@ -219,7 +244,7 @@ function upTo(context: Context, film: Film, time: number, run: Shown | null, bac
   const all = of ? onSide(film, of) : frontAt(film, time)
   const front = before === undefined ? all : all.slice(0, all.findIndex(({ id }) => id === before))
   // One that works on the picture gives all of it: nothing under it is drawn again.
-  const from = front.findLastIndex(segment => worksOn(film, segment).length > 0 && covers(film, segment) && shareOf(segment, at) === 1 && backdrops?.still(segment, of))
+  const from = front.findLastIndex(segment => worksOn(film, segment).length > 0 && covers(film, segment, at) && shareOf(segment, at) === 1 && backdrops?.still(segment, of))
   if (from < 0) under(context, film, time, run, backdrops, { at, side: of !== undefined })
   whole(context, film)
   for (const segment of front.slice(Math.max(0, from))) lay(context, film, segment, at, backdrops, { of, figures: (into, some, parts) => under(into, film, time, run, backdrops, { at, side: of !== undefined, only: 'people', some, parts }) })
@@ -266,7 +291,7 @@ export function compose(context: Context, film: Film, time: number, run: Shown |
     const place = placeOf(film, her)
     // Drawn as large as she is seen, she is laid on whole pixels: between them she would be blurred.
     const scale = height / frame.height
-    if (Math.abs(place.height * scale - her.height) >= 1) context.drawImage(her, place.x, place.y, place.width, place.height)
+    if (Math.abs(place.height * scale - her.height) >= 1 || isTurned(film)) drawTurned(context, film, her, place)
     else {
       context.setTransform(1, 0, 0, 1, 0, 0)
       context.drawImage(her, Math.round(place.x * scale), Math.round(place.y * scale))

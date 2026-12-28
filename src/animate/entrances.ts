@@ -4,8 +4,9 @@
 
 import type { Box, Drawn } from './camera.ts'
 import type { Film, Segment, Way } from './document.ts'
-import { ofWhom, showsOf, visitBy } from './cast.ts'
+import { ofWhom, plainOf, showsOf, standing, visitBy } from './cast.ts'
 import { endOf } from './document.ts'
+import { fillsOf } from './turned.ts'
 
 /** How long each takes where it is not said, seconds: to come, and to go. */
 const TAKES: Record<Way | 'fade', readonly [number, number]> = { fade: [0.4, 0.4], left: [0.7, 0.6], right: [0.7, 0.6], below: [0.7, 0.6], above: [0.75, 0.6], pop: [0.45, 0.35] }
@@ -71,8 +72,7 @@ export function carried(film: Film, her: Drawn, place: Box, time: number, view: 
     const foot = { x: place.x + place.width / 2, y: place.y + place.height }
     return box => ({ x: foot.x + (box.x - foot.x) * scale, y: foot.y + (box.y - foot.y) * scale, width: box.width * scale, height: box.height * scale })
   }
-  const { x, y, width, height } = her.fills ?? { x: 0, y: 0, width: 1, height: 1 }
-  const fills = { x: place.x + x * place.width, y: place.y + y * place.height, width: width * place.width, height: height * place.height }
+  const fills = fillsOf(film, her, place)
   const beyond = BEYOND * place.height
   const far = {
     left: { x: view.x - fills.x - fills.width - beyond, y: 0 },
@@ -110,6 +110,7 @@ const QUICK = 0.8
 interface Stay { start: number, end: number, enter?: Way, leave?: Way, into: number, out: number }
 const known = new WeakMap<Film, Stay[]>()
 function staysOf(film: Film): Stay[] {
+  film = plainOf(film)
   let stays = known.get(film)
   if (stays) return stays
   stays = []
@@ -142,6 +143,8 @@ export function swung(film: Film, time: number): Swing | null {
     swing ??= {}
     for (const [name, value] of Object.entries(during(stay, Math.max(stay.start, Math.min(stay.end, time)))) as [keyof Swing, number][]) swing[name] = (swing[name] ?? 0) + value * share
   }
+  // As in a mirror they turn the other way: it is the way they go that counts.
+  if (swing && standing(film, time).stand.flip) for (const name of ['headYaw', 'headRoll', 'bodyLean'] as const) if (swing[name]) swing[name] = -swing[name]
   return swing
 }
 

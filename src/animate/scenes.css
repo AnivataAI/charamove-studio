@@ -47,3 +47,10 @@
 .places .area { position: absolute; border: 1.5px solid #fff; outline: 1px solid rgb(0 0 0 / 0.55); }
 .places .corner { position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; background: #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.55); touch-action: none; }
 .places:not(.aiming) :is(.spot, .corner) { pointer-events: auto; }
+/* Where a picture lies, on the picture. */
+.picture-place { pointer-events: none; }
+.picture-place .lies { position: absolute; outline: 1.5px solid #fff; box-shadow: 0 0 0 2.5px rgb(0 0 0 / 0.4); }
+.picture-place .corner, .picture-place .turn { position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; background: #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.55); pointer-events: auto; touch-action: none; cursor: nwse-resize; }
+.picture-place .corner:is(:nth-child(2), :nth-child(3)) { cursor: nesw-resize; }
+.picture-place .turn { left: 50%; top: -22px; border-radius: 50%; cursor: grab; }
+.picture-place .turn::after { content: ""; position: absolute; left: 4.25px; top: 10px; width: 1.5px; height: 12px; background: #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.4); }

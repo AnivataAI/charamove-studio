@@ -15,7 +15,8 @@ import { usual } from './adding'
 import { words } from './copy'
 import { endOf, MOST_SEGMENTS } from './document'
 import { CONTROL_NAMES, CONTROLS, GROUPS } from './motion'
-import { KeyButton, NumberParam, useNow } from './ScenePanel'
+import { KeyButton, useNow } from './Keyed'
+import { NumberParam } from './ScenePanel'
 
 /** Every control by the part it is of. `on`: those there are; a click has one, or has it no more. */
 export function Controls({ on, disabled, onPick }: { on: readonly string[], disabled?: boolean, onPick: (name: ControlName) => void }) {
