@@ -90,6 +90,7 @@ export function layOutArranged(film: Pick<Film, 'frame' | 'words'>, look: Captio
   const room = { width: width - 2 * margin, height: height - 2 * margin - below.height }
 
   let made: Block
+  let way: number | undefined
   let [x, y] = [0, 0]
   if (arrange === 'sides' && phrases.length > 1) {
     const half = Math.ceil(phrases.length / 2)
@@ -101,8 +102,10 @@ export function layOutArranged(film: Pick<Film, 'frame' | 'words'>, look: Captio
     const inside = ({ x, y, w, h }: Zone) => ({ x: x + margin, y: y + margin, w: Math.max(1, w - 2 * margin), h: Math.max(1, h - 2 * margin - (y + h >= height - 1 ? below.height : 0)) })
     const make = (said: readonly string[]) => (size: number) => after(said.map(phrase => block(phrase, size)), size)
     const size = Math.min(...halves.map(({ said, zone }) => { const { w, h } = inside(zone); return fitted(make(said), w, h) }))
+    way = Infinity
     const both = together(halves.map(({ said, zone }) => {
       const [block, { x, y, w, h }] = [make(said)(size), inside(zone)]
+      way = Math.min(way!, zone.h === height ? h - block.height : 0)
       return { block, x: x + (w - block.width) / 2, y: y + (h - block.height) * (zone.h === height ? look.y : 0.5) }
     }))
     // At the bottom, where faces are the least.
@@ -114,5 +117,5 @@ export function layOutArranged(film: Pick<Film, 'frame' | 'words'>, look: Captio
     ;[x, y] = [margin + (width - 2 * margin - made.width) * look.x, margin + (height - 2 * margin - made.height) * look.y]
   }
   const { letters, columns } = put(made, x, y)
-  return { x, y, width: made.width, height: made.height, rows: letters, ...(vertical ? { columns } : {}) }
+  return { x, y, width: made.width, height: made.height, rows: letters, ...(vertical ? { columns } : {}), ...(way === undefined ? {} : { way }) }
 }

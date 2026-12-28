@@ -279,3 +279,17 @@ test('one behind whoever is there covers no face, nor does it move the others', 
   assert.equal(top(both), top(of([])))
   assert.ok(Math.abs(top(both, 1) + laidOn(paper() as never, both, both.segments[1])!.height / 2 - 540) < 1)
 })
+
+test('those with places of their own go where they are dragged, and one put right in the words stays the line it was', () => {
+  const base = newFilm('f', '')
+  for (const y of [0, 0.5]) {
+    const film = done({ ...base, seconds: 12 }, [line(1, 2, 'ひだりに　みぎ', { under: 'left and right', look: { arrange: 'sides', x: 0.5, y } })], 'hand')
+    const [one] = film.segments
+    const at = (look: object) => laidOn(paper() as never, film, { ...one, look: { ...one.look, ...look } })!
+    assert.ok(Math.abs(at(movedTo(film, lookOf(film, one), at({}), { x: 0, y: 10 })).rows[0].y - at({}).rows[0].y - 10) < 1)
+  }
+  const rows = done({ ...base, seconds: 20 }, [{ do: 'film', set: { captions: { x: 0.5 } } }], 'hand')
+  const fresh = [1, 3, 5].map(start => ({ row: 'caption', kind: 'line', start, duration: 2, text: `${start}` })) as never
+  const put = { id: 's9', row: 'caption', kind: 'line', start: 1, duration: 6, text: 'x', source: 'auto', locked: true, of: { text: 'x', start: 1 }, look: { arrange: 'rows', x: 0, y: 0 } } as never
+  assert.deepEqual(captionsAmong(fresh, [put], 0, Infinity, rows).map(({ start }) => start), [3, 5])
+})

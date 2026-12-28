@@ -45,7 +45,7 @@ export function fontOf({ font, weight }: Pick<Look, 'font' | 'weight'>, size: nu
 /** Letters after each other, in pixels: `x` their left, `y` their middle, `spacing` how much farther apart than usual; `turned`: with the column they are in, about their middle; `under`: what it means in another language; `alpha`: how much of them is seen, all when it is not said. */
 export interface Letters { text: string, x: number, y: number, width: number, font: string, size: number, spacing: number, turned?: boolean, under?: boolean, alpha?: number }
 /** `columns`: where it is written down them, what each is as a whole. */
-export interface Laid { x: number, y: number, width: number, height: number, rows: Letters[], columns?: Box[] }
+export interface Laid { x: number, y: number, width: number, height: number, rows: Letters[], columns?: Box[], /** How far (px) `y` takes it from 0 to 1, where that is not all the frame leaves. */ way?: number }
 
 /** How wide `text` is in `font`. */
 export type Measure = (text: string, font: string) => number
@@ -162,6 +162,7 @@ export function movedTo(film: Pick<Film, 'frame'>, look: Captions, laid: Laid, b
   const room = width - 2 * margin - laid.width
   // From where it is seen, which may be beside a face; put by hand they stay there.
   const tall = height - 2 * margin - laid.height
+  if (laid.way !== undefined) return { x: look.x, y: way(look.y, laid.way, by.y), ...(look.aside ? { aside: false } : {}) }
   // One that fills its row has nowhere to go to the side: the shorter ones, which are not seen now, would go far by it.
   const x = room < width * 0.2 ? look.x : way(look.x, room, by.x)
   return { x: Math.abs(x - 0.5) * room < Math.min(width, height) * 0.04 && room >= width * 0.2 ? 0.5 : x, y: way(tall < 1 ? look.y : (laid.y - margin) / tall, tall, by.y), ...(look.aside ? { aside: false } : {}) }
@@ -209,13 +210,13 @@ export function laidOn(context: Context, film: Film, segment: Segment): Laid | n
   const look = lookOf(film, segment)
   const own = laidAt(context, film, look, segment, look.y)
   // One that is empty, as while it is written, covers nothing.
-  if (own.height === 0 || !keepsOff(look)) return own
+  if (!look.aside || own.height === 0 || !keepsOff(look)) return own
   const y = placeIn(film, segment, (one, y) => laidAt(context, film, lookOf(film, one), one, y))
   return y === look.y ? own : laidAt(context, film, look, segment, y)
 }
 
 /** One behind whoever is there covers no face, and one on either side goes by them itself. */
-const keepsOff = ({ aside, behind, arrange }: Captions) => aside === true && !behind && arrange !== 'sides'
+const keepsOff = ({ behind, arrange }: Captions) => !behind && arrange !== 'sides'
 
 const places = new WeakMap<Film, { known: string, by: Map<string, number> }>()
 /**
@@ -568,6 +569,13 @@ export function captionsAmong(fresh: readonly Asked[], there: readonly Segment[]
   const kept = captions.filter(segment => !goes(segment))
   const answered = new Set(kept.map(segment => lines.get(segment)))
   const again = new Set(captions.filter(goes).map(segment => lines.get(segment)))
+  // One seen beside others would not make them give way: that whose words were changed since is the line it was at.
+  for (const segment of kept) {
+    if (!segment.of || lines.has(segment) || !isArranged(film, segment)) continue
+    const off = (index: number) => (answered.has(index) || again.has(index) ? Infinity : Math.abs(fresh[index].start - segment.of!.start))
+    const near = fresh.reduce((near, _, index) => (off(index) < off(near) ? index : near), 0)
+    if (fresh.length > 0 && off(near) < 1) answered.add(near)
+  }
   // One whose words were changed since is where it was, about.
   for (const segment of captions) {
     if (!goes(segment) || lines.has(segment)) continue
