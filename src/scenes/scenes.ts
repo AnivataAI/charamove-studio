@@ -588,6 +588,7 @@ export class Scenes {
       // Let go of meanwhile: nothing is begun again for it.
       if (this.round !== round) throw new Error('stopped')
     }
+    this.wholly(now, time)
     await others
     if (this.round !== round) throw new Error('stopped')
     // Whether one shows the words itself is known once it was read: what lies under it is made again without them then.
@@ -599,8 +600,13 @@ export class Scenes {
         if (this.round !== round) throw new Error('stopped')
       }
     }
+    this.wholly([...now, ...this.turns(film, time)], time)
+  }
+
+  /** Where a film is to be had whole, throws for the first of `drawn` that has no picture: no time is lost on what lies over it. */
+  private wholly(drawn: { segment: Segment, of?: Of }[], time: number): void {
     if (!this.as.whole) return
-    for (const { segment, of } of [...now, ...this.turns(film, time)] as { segment: Segment, of?: Of }[]) {
+    for (const { segment, of } of drawn) {
       const running = this.all.get(keyFor(segment, of))
       if (running?.known.trouble) throw new SceneStopped(segment.id, time, running.known.trouble)
       if (running?.lost) throw new Error('media-lost')

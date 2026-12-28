@@ -229,7 +229,7 @@ function looksAlike(film: Film, last: Segment, shot: Segment, her: Drawn, who?: 
   // Another who comes, goes or stands elsewhere from then on.
   const whole = wholeFilm(film)
   for (const other of everyone(whole)) {
-    const [was, is] = [before, after].map(time => (seenOf(whole, other, time) > 0 ? standing(filmOf(whole, other), time).stand : null))
+    const [was, is] = [before, after].map(time => (shownIn(whole, other, time) > 0 ? standing(filmOf(whole, other), time).stand : null))
     if (!was !== !is || (was && is && (Math.max(was.size / is.size, is.size / was.size) > ALIKE || Math.abs(was.x - is.x) > 0.15 || Math.abs(was.y - is.y) > 0.25))) return false
   }
   const [one, other] = [before, after].map(time => faceSeen(film, time, her, who))

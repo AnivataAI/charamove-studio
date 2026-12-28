@@ -154,6 +154,17 @@ const lay = (film: Film, uses: string[], start: number, duration: number, more =
   return { id, film: done(film, [...steps, { do: 'change', id, set: { start, duration } }], 'hand') }
 }
 
+test('what lies over one that is given up is not drawn for a film to be had whole', async () => {
+  const under = put(plain, 'broken', 'backdrop', 0)
+  const { film } = lay(under.film, ['picture'], 0, 5)
+  faults.push({ message: 'x is not defined' })
+  const scenes = new Scenes(kept, { needed: true, patient: true, whole: true })
+  const before = asked.length
+  await assert.rejects(scenes.ready(film, 1, { run, high: 1080 }), /scene-stopped/)
+  assert.equal(asked.slice(before).filter(({ draw }) => draw).length, 1)
+  scenes.dispose()
+})
+
 test('what works on the picture is given it, the lowest first, and again only when the picture is another', async () => {
   const first = put(plain, 'behind', 'backdrop', 0)
   const under = lay(first.film, ['picture', 'behind'], 2, 10)

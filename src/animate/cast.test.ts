@@ -171,6 +171,10 @@ test('one who is there with a shut mouth while the voice of one who is not is he
   assert.deepEqual(mouthless(three, 'c2', who => () => Number(who === undefined), 0, 20).length, 1)
   assert.deepEqual(mouthless(three, 'c2', who => () => Number(who === 'c3'), 0, 20), [])
   assert.deepEqual(mouthless(three, 'c3', () => () => 1, 0, 20), [])
+  // From one of them alone to another of them alone, at the same place, is another picture for a third too.
+  const near = (who: string | undefined, start: number) => add({ row: 'camera', kind: 'bust', alone: true, start, duration: 5, ...(who ? { who } : {}) })
+  const each = made([join('b', 0.5), join('c', 0.5), near(undefined, 0), near('c2', 5), show(12, 5, { who: 'c3' })])
+  assert.deepEqual(shotsWrong(filmOf(each, 'c3'), 0, 20, { size: { width: 1133, height: 1511 }, face: { x: 367, y: 304, width: 433, height: 437 } }, 'c3').filter(({ what }) => what === 'cut_alike'), [])
 })
 
 test('a near shot that would have half of another at its side has its one alone', () => {
