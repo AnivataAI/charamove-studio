@@ -61,7 +61,7 @@ export function partOf(film: Film, line: Segment): Film {
       const start = Math.max(0, tidy(segment.start - line.start))
       const until = segment.row === 'mouth' ? line.duration - SHUTS : line.duration
       const duration = tidy(Math.min(segment.start + segment.duration - line.start, until) - start)
-      const cut = segment.kind === 'recorded' ? intoAfter(segment, tidy(start + line.start - segment.start), film) : {}
+      const cut = segment.kind === 'recorded' || segment.kind === 'curves' ? intoAfter(segment, tidy(start + line.start - segment.start), film) : {}
       return duration >= SHORTEST ? [{ ...segment, ...cut, start, duration, ...(segment.peak === undefined ? {} : { peak: Math.min(segment.peak, duration) }) }] : []
     })
     known.set(line.id, segments)

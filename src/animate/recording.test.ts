@@ -233,3 +233,21 @@ test('what is known of it goes evenly from one to the next, and stays as it is b
   near(recordedAt(r, 'jaw', 5.017), 0.5017, 0.001)
   assert.deepEqual([recordedAt(r, 'jaw', -1), recordedAt(r, 'jaw', 99), recordedAt(r, 'lidL', 3), recordedAt(r, 'here', 3)], [0, 1, 1, 1])
 })
+
+test('a face that was held together with others is not drawn into it either', () => {
+  const f = film(plain, seg({}), seg({ part: 'face', kind: 'blush', recording: undefined, start: 1, duration: 1, then: 'hold', together: true }))
+  const drawn = (time: number) => facesAt(f, time, () => 1).get('blush') ?? 0
+  near(drawn(4), 1)
+  near(drawn(10), 0)
+})
+
+test('what was held before it began is over then, what goes along with others and what is written too', () => {
+  const held = (over: Partial<Segment>) => seg({ part: 'head', kind: 'tilt-left', recording: undefined, start: 1, duration: 1, then: 'hold', ...over })
+  const turned = recording({ headRoll: () => 0.3 })
+  for (const each of [held({}), held({ together: true }), held({ part: 'motion', kind: 'curves', values: { tilt: -0.8 } })]) {
+    near(at(film(turned, seg({}), each), 10).headRoll, at(film(turned, seg({})), 10).headRoll, 1e-9)
+    // It is there before, and what is put over it is.
+    assert.ok(Math.abs(at(film(turned, seg({}), each), 4).headRoll) > 0.5)
+    assert.ok(Math.abs(at(film(turned, seg({}), { ...each, start: 7 }), 10).headRoll - 0.3) > 0.5)
+  }
+})
