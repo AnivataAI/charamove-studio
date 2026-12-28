@@ -49,11 +49,11 @@ function place(context: BaseAudioContext, into: AudioNode, film: Film, sounds: S
   })
 }
 
-/** The whole film's sound; null when there is none. */
-export async function mixed(film: Film, sounds: Sounds): Promise<AudioBuffer | null> {
+/** The film's sound from `from` to `to`; null when there is none in all of it. */
+export async function mixed(film: Film, sounds: Sounds, from = 0, to = film.seconds): Promise<AudioBuffer | null> {
   if (!film.segments.some(segment => segment.row === 'sound' && sounds.has(segment.media!))) return null
-  const context = new OfflineAudioContext(2, Math.ceil(film.seconds * RATE), RATE)
-  place(context, context.destination, film, sounds, 0, 0)
+  const context = new OfflineAudioContext(2, Math.ceil((to - from) * RATE), RATE)
+  place(context, context.destination, film, sounds, from, 0)
   return context.startRendering()
 }
 

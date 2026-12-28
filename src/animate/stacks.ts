@@ -1,5 +1,5 @@
-// Those that go on at once on one row of the timeline, one under the other: each hand, the wind under a light, and
-// what is put together with another move of its part.
+// Those that go on at once on one row of the timeline, one under the other: each hand, the wind under a light, what is
+// put together with another move of its part, and sounds.
 
 import type { Segment } from './document.ts'
 import { endOf, laneOf } from './document.ts'
@@ -12,6 +12,7 @@ const placeOf = ({ part, kind, side, together }: Segment): number => (part === '
 /** Of each of `line` that shares its room: which it is from above, and of how many. */
 export function stacksOf(line: readonly Segment[]): ReadonlyMap<string, readonly [number, number]> {
   const stacks = new Map<string, readonly [number, number]>()
+  put(line.filter(({ kind }) => kind === 'effect'), stacks)
   const sorted = line.filter(({ row, kind }) => row === 'her' && !OVER.has(kind)).sort((a, b) => a.start - b.start)
   let [held, until]: [Segment[], number] = [[], -Infinity]
   const close = () => {
@@ -28,4 +29,23 @@ export function stacksOf(line: readonly Segment[]): ReadonlyMap<string, readonly
   }
   close()
   return stacks
+}
+
+/** Puts each of `sounds` that others are heard with on the first place that is free. */
+function put(sounds: readonly Segment[], stacks: Map<string, readonly [number, number]>): void {
+  let held: [Segment, number][] = []
+  /** Until when each place is taken. */
+  let ends: number[] = []
+  const close = () => { if (ends.length > 1) for (const [{ id }, place] of held) stacks.set(id, [place, ends.length]) }
+  for (const segment of [...sounds].sort((a, b) => a.start - b.start)) {
+    if (ends.every(end => segment.start >= end - 1e-6)) {
+      close()
+      ;[held, ends] = [[], []]
+    }
+    const free = ends.findIndex(end => segment.start >= end - 1e-6)
+    const place = free < 0 ? ends.length : free
+    ends[place] = endOf(segment)
+    held.push([segment, place])
+  }
+  close()
 }

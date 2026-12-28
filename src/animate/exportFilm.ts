@@ -7,21 +7,25 @@ import type { Who } from './cast.ts'
 import type { Run } from './figureRun.ts'
 import type { Backdrops } from './backdrops.ts'
 import type { Sounds } from './sounds.ts'
-import type { Written } from './written.ts'
+import type { Stretch, Written } from './written.ts'
 import { AudioBufferSource, EncodedPacket, EncodedVideoPacketSource, Mp4OutputFormat, Output, StreamTarget } from 'mediabunny'
 import { breathe } from '../breathe.ts'
 import { filmOf } from './cast.ts'
 import { letteringFor } from './lettering.ts'
 import { tonesFor } from './tones.ts'
 import { castFor, compose, dropPages } from './compose.ts'
+import { raisedBy } from './runUp.ts'
 import { mixed, RATE } from './sounds.ts'
-import { AUDIO_BITRATE, bitrateOf, codecOf, sizedTo } from './written.ts'
+import { AUDIO_BITRATE, bitrateOf, codecOf, framesIn, sizedTo } from './written.ts'
 
 /** What went wrong, for the page to say in its own words. */
 export class ExportFailed extends Error {}
 
 /** So long (ms) without a frame is told of as stuck. */
 const STUCK = 30000
+
+/** They are moved for so long (s) before a hand is raised. */
+const RAISES = 0.5
 
 /** What a film's pictures are drawn of, each as large as `size`. */
 export interface Drawn {
@@ -53,6 +57,31 @@ export async function drawer({ film, size, run, backdrops, signal }: Drawn, hear
   heard(true)
   return {
     canvas,
+    /** Has them be at the picture `first` as if all before it had been drawn. */
+    comeTo: async (first: number, fps: number) => {
+      // A hand that is up then sways by how long it has been: from before it was raised they are moved, not only passed.
+      const raised = new Map<Who, number>()
+      let rested = performance.now()
+      for (let index = 0; run && index < first; index += 1) {
+        const time = index / fps
+        for (const { who, run: one, film: own, high } of castFor(film, run, time, size.height)) {
+          if (!one.pass) continue
+          if (!raised.has(who)) raised.set(who, raisedBy(own, first / fps))
+          if (time < raised.get(who)! - RAISES) one.pass(time)
+          else {
+            one.fit(high)
+            while (!one.go(time, 24)) {
+              await breathe()
+              heard(true)
+            }
+          }
+        }
+        if (performance.now() - rested < 24) continue
+        await breathe()
+        heard(true)
+        rested = performance.now()
+      }
+    },
     draw: async (time: number) => {
       for (const { run: one, high } of run ? castFor(film, run, time, size.height) : []) {
         one.fit(high)
@@ -70,20 +99,23 @@ export async function drawer({ film, size, run, backdrops, signal }: Drawn, hear
   }
 }
 
-export async function exportFilm({ host, film, as, run, backdrops, sounds, dir, name, signal, onProgress }: Omit<Drawn, 'size'> & {
+export async function exportFilm({ host, film, as, part, run, backdrops, sounds, dir, name, signal, onProgress }: Omit<Drawn, 'size'> & {
   host: Pick<StudioHost, 'beginFile' | 'writeFile' | 'endFile'>
   as: Written
+  /** Only this of it is written; all of it when left out. */
+  part?: Stretch
   sounds: Sounds
   dir: string
   name: string
   onProgress: (share: number) => void
 }): Promise<string> {
   const frame = { ...sizedTo(film.frame, as.side), fps: as.fps }
-  const count = Math.max(1, Math.round(film.seconds * frame.fps))
+  const [first, last] = framesIn(film, part ?? { from: 0, to: film.seconds }, frame.fps)
+  const count = last - first
   const bitrate = bitrateOf(frame, as.quality)
   const config: VideoEncoderConfig = { codec: codecOf(frame, bitrate), width: frame.width, height: frame.height, bitrate, framerate: frame.fps, avc: { format: 'avc' } }
   if (typeof VideoEncoder === 'undefined' || !(await VideoEncoder.isConfigSupported(config).catch(() => null))?.supported) throw new ExportFailed('no-encoder')
-  const heard = as.sound ? await mixed(film, sounds) : null
+  const heard = as.sound ? await mixed(film, sounds, first / frame.fps, part ? last / frame.fps : film.seconds) : null
   const aac = { codec: 'mp4a.40.2', sampleRate: RATE, numberOfChannels: 2, bitrate: AUDIO_BITRATE }
   if (heard && (typeof AudioEncoder === 'undefined' || !(await AudioEncoder.isConfigSupported(aac).catch(() => null))?.supported)) throw new ExportFailed('no-sound-encoder')
   if (signal.aborted) throw new ExportFailed('stopped')
@@ -96,11 +128,11 @@ export async function exportFilm({ host, film, as, run, backdrops, sounds, dir, 
   })
   let failed: unknown = null
   const adding: Promise<void>[] = []
-  let last = performance.now()
+  let moved = performance.now()
   const video = new EncodedVideoPacketSource('avc')
   const encoder = new VideoEncoder({
     output(chunk, about) {
-      last = performance.now()
+      moved = performance.now()
       // WebKit encodes in the narrow range and says it did not: players would show it washed out.
       if (about?.decoderConfig) about.decoderConfig.colorSpace = { primaries: 'bt709', transfer: 'bt709', matrix: 'bt709', fullRange: false }
       adding.push(video.add(EncodedPacket.fromEncodedChunk(chunk), about).catch(error => { failed ??= error }))
@@ -127,15 +159,17 @@ export async function exportFilm({ host, film, as, run, backdrops, sounds, dir, 
     const check = () => {
       if (signal.aborted) throw new ExportFailed('stopped')
       if (failed) throw failed
-      if (performance.now() - last > STUCK) throw new ExportFailed('stuck')
+      if (performance.now() - moved > STUCK) throw new ExportFailed('stuck')
     }
     const frames = await drawer({ film, size: frame, run, backdrops, signal }, busy => {
-      if (busy) last = performance.now()
+      if (busy) moved = performance.now()
       check()
     })
+    // What is written of it is what all of it has there.
+    await frames.comeTo(first, frame.fps)
     for (let index = 0; index < count; index += 1) {
       const time = index / frame.fps
-      await frames.draw(time)
+      await frames.draw((first + index) / frame.fps)
       const picture = new VideoFrame(frames.canvas, { timestamp: Math.round(index * 1e6 / frame.fps), duration: Math.round(1e6 / frame.fps) })
       encoder.encode(picture, { keyFrame: index % (2 * frame.fps) === 0 })
       picture.close()

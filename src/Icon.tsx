@@ -70,6 +70,7 @@ const PATHS = {
   length: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3.5 2" /></>,
   camera: <><rect x="2" y="6" width="13.5" height="12" rx="2" /><path d="M15.500 10.800L22 7v10l-6.500-3.800" /></>,
   voice: <><rect x="9" y="2.5" width="6" height="11.5" rx="3" /><path d="M5 11a7 7 0 0014 0M12 18v3.5" /></>,
+  effect: <path d="M4 9.500h3.500L12 5.500v13l-4.500-4H4zM15.500 9a4.200 4.200 0 010 6M18 6.500a7.700 7.700 0 010 11" />,
   music: <><circle cx="6.5" cy="18" r="3" /><circle cx="17.5" cy="16" r="3" /><path d="M9.5 18V6l11-2.500V16" /></>,
   caption: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M7 11.5h10M7 15h4M14 15h3" /></>,
   metronome: <><path d="M9 3h6l4 18H5zM6.5 14.500h11M12 14.500l6-9.500" /></>,

@@ -16,7 +16,7 @@ import type { Kind, Known } from './MediaPanel'
 import type { Fitted } from './bench'
 import type { TakenLines } from './lineWork'
 import type { Act } from './Inspector'
-import type { Pictures, Written } from './written'
+import type { Pictures, Stretch, Written } from './written'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { MAKERS } from '../characters'
@@ -322,11 +322,11 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
     const film = bench.film && filmOf(bench.film, who)
     if (film?.figure && film.segments.some(({ kind }) => kind === 'voice') && !film.segments.some(({ row }) => row === 'her' || row === 'mouth')) await draft(film.draft, { who })
   }
-  const takeIn = async (path: string, role: 'voice' | 'backing' | 'picture', row?: 'front') => {
+  const takeIn = async (path: string, role: 'voice' | 'backing' | 'effect' | 'picture', row?: 'front') => {
     const { who } = bench
     try {
       const { segment } = await bench.addMedia(path, role, { who, ...(row ? { row } : {}) })
-      if (row) setChosen(segment)
+      if (row || role === 'effect') setChosen(segment)
       if (role === 'voice') await begin(who)
       const pulse = role === 'backing' && bench.film ? pulseOf(bench.film) : null
       if (pulse) say(words.heardBeats(perMinute(pulse.each), bench.film!.segments.some(({ row, source }) => row === 'her' && source === 'auto')), true)
@@ -346,7 +346,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
       else fail(error)
     }
   }
-  const put = async (role: 'voice' | 'backing' | 'picture' | 'performance', row?: 'front') => {
+  const put = async (role: 'voice' | 'backing' | 'effect' | 'picture' | 'performance', row?: 'front') => {
     if (role === 'performance') return perform()
     try {
       const path = await open({ title: role === 'picture' ? words.addPicture : words[role], filters: [{ name: role === 'picture' ? words.picture : words[role], extensions: role === 'picture' ? PICTURE_FILES : SOUND_FILES }] })
@@ -470,7 +470,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
     if (planning) bench.put({ plain: true })
     setAsking(true)
   }
-  const exportFilm = async (name: string, pictures?: Pictures) => {
+  const exportFilm = async (name: string, of: { pictures?: Pictures, part?: Stretch } = {}) => {
     if (!film || choosing.current) return
     choosing.current = true
     const as = asWanted(film, asked?.id === film.id ? asked.as : {})
@@ -482,7 +482,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
       // An AI opened another meanwhile.
       if (bench.film?.id !== film.id) throw new Error('the film was closed')
       say(words.exportHow, false, true)
-      const { path, paths, sheets } = await bench.export(dir, name, { as, pictures })
+      const { path, paths, sheets } = await bench.export(dir, name, { as, ...of })
       const { width } = film.frame
       say(words.exported(path) + (paths && paths.length > 1 ? ` (+${paths.length - 1})` : '') + (sheets && sheets[0].frame.width < width ? words.shrunk(width, sheets[0].frame.width) : ''), true, true)
     } catch (error) {
@@ -740,6 +740,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
       row === 'voice' && !film.action && { name: copy.setTo(words.voice, has('voice') ? words.swap : words.put), run: () => void put('voice') },
       row === 'voice' && film.action && { name: words.putFiles, disabled: state.going !== null, run: () => void putVoices(false) },
       row === 'backing' && { name: copy.setTo(words.backing, has('backing') ? words.swap : words.put), run: () => void put('backing') },
+      row === 'effect' && { name: copy.setTo(words.effect, words.put), run: from(() => void put('effect')) },
       row === 'mouth' && hasVoice && { name: words.fitMouth, disabled: state.hearing, run: () => void (film.action ? fitText() : fit()) },
       LINE,
       copies !== null && row !== null && { name: words.paste, command: 'paste', run: () => { paste(time) } },
@@ -915,9 +916,10 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
           state={all}
           film={whole!}
           act={tried}
+          span={span}
           as={asWanted(film, asked?.id === film.id ? asked.as : {})}
           onAs={as => setAsked(asked => ({ id: film.id, as: { ...(asked?.id === film.id ? asked.as : {}), ...as } }))}
-          onExport={(name, pictures) => void exportFilm(name, pictures)}
+          onExport={(name, of) => void exportFilm(name, of)}
           onSave={() => void saveFilm(film.id)}
           onClose={() => setAsking(false)}
         />

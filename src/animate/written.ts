@@ -14,6 +14,16 @@ export interface Written {
   sound: boolean
 }
 
+/** From when to when (s) a film is written. */
+export interface Stretch { from: number, to: number }
+
+/** Which of a film's frames those are, the last not among them: as they are in all of it, one at least. */
+export function framesIn({ seconds }: Pick<Film, 'seconds'>, { from, to }: Stretch, fps: number): [number, number] {
+  const all = Math.max(1, Math.round(seconds * fps))
+  const first = Math.max(0, Math.min(all - 1, Math.round(from * fps)))
+  return [first, Math.max(first + 1, Math.min(all, Math.round(to * fps)))]
+}
+
 /** What pictures there are of a film: `sheet` has every so many of its frames from `from` to `to`, `cuts` those beside each cut. */
 export interface Sheet { what: 'sheet', from: number, to: number, every: number }
 export type Pictures = { what: 'picture', at: number } | Sheet | { what: 'cuts' }
