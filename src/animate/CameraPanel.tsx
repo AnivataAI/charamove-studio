@@ -47,7 +47,7 @@ export function ShotIcon({ kind, size = 18 }: { kind: string, size?: number }) {
 /** What a shot is called: how near it is, and how it moves. */
 export const shotName = ({ kind, move }: Pick<Segment, 'kind' | 'move'>) => (move ? `${words.framings[kind]} · ${words.shotMoves[move]}` : words.framings[kind])
 
-function Picks<K extends string>({ name, kinds, names, value, disabled, onPick }: { name: string, kinds: readonly K[], names: Record<string, string>, value?: K, disabled?: boolean, onPick: (kind: K) => void }) {
+function Picks<K extends string>({ name, kinds, names, value, disabled, onPick }: { name: string, kinds: readonly K[], names: Record<string, string>, value?: K | null, disabled?: boolean, onPick: (kind: K) => void }) {
   return (
     <div className={kinds.length === 9 ? 'moves thirds' : 'moves'} role="toolbar" aria-label={name}>
       {kinds.map(kind => <button key={kind} type="button" aria-pressed={value === undefined ? undefined : kind === value} data-carry={value === undefined ? '' : undefined} disabled={disabled} onClick={() => onPick(kind)}><ShotIcon kind={kind} /><em>{names[kind]}</em></button>)}
@@ -174,7 +174,7 @@ export function ShotFraming({ bench, state, film, shot: whole, onChange }: { ben
         </Field>
       )}
       <Field name={words.shotMove}>
-        <Picks name={words.shotMove} kinds={['still', ...MOVES] as const} names={words.shotMoves} value={shot.move ?? 'still'} onPick={move => onChange({ move: move === 'still' ? undefined : move as Move, ...(byKeys && move !== 'still' && !isAround(move as Move) ? { x: shot.x, y: shot.y, zoom: shot.zoom, keys: { x: [], y: [], zoom: [] } } : {}) }, 'move')} />
+        <Picks name={words.shotMove} kinds={['still', ...MOVES] as const} names={words.shotMoves} value={shot.move ?? (byKeys ? null : 'still')} onPick={move => onChange({ move: move === 'still' ? undefined : move as Move, ...(byKeys && !(move !== 'still' && isAround(move as Move)) ? { x: shot.x, y: shot.y, zoom: shot.zoom, keys: { x: [], y: [], zoom: [] } } : {}) }, 'move')} />
         {shot.move && <Slider name={words.amount} value={Math.round(shot.amount * 100)} min={0} max={100} onChange={value => onChange({ amount: value / 100 }, 'amount')} />}
         <div className="keyed">
           <Slider name={words.lean} value={Math.round(shot.roll ?? 0)} min={-20} max={20} middle onChange={roll => (whole.keys?.roll ? setNow({ roll }, 'lean') : onChange({ roll: roll || undefined, turn: leanLeft(shot.turn, roll) }, 'lean'))} />
