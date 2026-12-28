@@ -43,7 +43,7 @@ export function letterTimes(line: Segment, mouth: readonly Segment[], until?: nu
 }
 
 /** What the mouth says of a kana: as it sounds, without what only lengthens or doubles. */
-const heardAs = (kana: string) => [...kana.normalize('NFKC')].map(each => (/[ァ-ヶ]/.test(each) ? String.fromCharCode(each.charCodeAt(0) - 0x60) : each)).filter(each => !/[ゃゅょぁぃぅぇぉっー]/.test(each)).map(each => ({ は: 'わ', へ: 'え', を: 'お', づ: 'ず', ぢ: 'じ' })[each] ?? each)
+const heardAs = (kana: string) => [...kana.normalize('NFKC')].map(each => (/[ァ-ヶ]/.test(each) ? String.fromCharCode(each.charCodeAt(0) - 0x60) : each)).filter(each => !/[ゃゅょぁぃぅぇぉっー\s\p{P}]/u.test(each)).map(each => ({ は: 'わ', へ: 'え', を: 'お', づ: 'ず', ぢ: 'じ' })[each] ?? each)
 const ROWS = ['あかさたなはまやらわがざだばぱ', 'いきしちにひみりぎじびぴ', 'うくすつぬふむゆるぐずぶぷ', 'えけせてねへめれげでべぺ', 'おこそとのほもよろごぞどぼぽ']
 const rowOf = (kana: string) => ROWS.findIndex(row => row.includes(kana))
 

@@ -307,6 +307,8 @@ test('letters that come as they are sung come with their own kana, not with thos
   near(kanaTimes(line, flowers, 4, { 花: 'はな', 咲: 'さ' }), [1, 1.6, 2, 2.5])
   const guessed = kanaTimes(line, flowers, 4)!
   assert.ok(guessed[1] === 1.6 && guessed[2] > 1.6 && guessed[2] < 2.5 && guessed[3] === 2.5)
+  const sky = [['き', 1], ['み', 1.3], ['と', 1.6], ['そ', 2.4], ['ら', 2.7], ['え', 3]].map(([text, start]) => ({ row: 'mouth', kind: 'a', text, start, duration: 0.3 })) as never
+  near(kanaTimes({ ...line as object, text: '君と　空へ' } as never, sky, 4, { '君と　空へ': 'きみと　そらへ' }), [1, 1.45, 2.4, 2.85])
   // One sung twice over does not go by the second, and what makes no sound of its own does not wait for the next line.
   const again = [['ららら', 1.04], ['ららら', 2.24]].map(([text, start]) => ({ row: 'mouth', kind: 'a', text, start, duration: 1.1 })) as never
   near(kanaTimes({ ...line as object, text: 'ラララ', duration: 1.2 } as never, again, 2.2), [1.04, 1.407, 1.773])
