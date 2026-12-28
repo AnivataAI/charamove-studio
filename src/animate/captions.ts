@@ -361,13 +361,16 @@ function sungBy(context: Context, film: Film, segment: Segment, laid: Laid, time
 function belowAt(film: Film, time: number): Segment | undefined {
   return film.captions?.below ? captionsAt(film, time).findLast(({ under }) => under?.trim()) : undefined
 }
-/** How that looks: as all captions do, but for where it is and how large. */
-const belowLook = (film: Film): Captions => ({ ...film.captions!, ...film.captions!.below!, size: film.captions!.below!.size / UNDER })
+/** How that looks: as all captions do, in the colours of the one it is of, but for where it is and how large. */
+function belowLook(film: Film, segment: Segment): Captions {
+  const { colour, edge, edgeColour } = lookOf(film, segment)
+  return { ...film.captions!, colour, edge, edgeColour, ...film.captions!.below!, size: film.captions!.below!.size / UNDER }
+}
 /** Which of the captions' meanings is seen at `time`, how it looks and where it is. */
 export function laidBelow(context: Context, film: Film, time: number): { segment: Segment, look: Captions, laid: Laid } | null {
   const segment = belowAt(film, time)
   if (!segment) return null
-  const look = belowLook(film)
+  const look = belowLook(film, segment)
   return { segment, look, laid: laidAt(context, { ...film, captions: { ...film.captions!, below: undefined } }, { ...look, arrange: undefined, vertical: undefined }, { ...segment, text: '' }, look.y) }
 }
 

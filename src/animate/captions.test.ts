@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { know } from './aside.ts'
-import { captionsAmong, captionsAt, captionsOf, drawCaptions, laidOn, layOut, lookOf, movedTo, parted } from './captions.ts'
+import { captionsAmong, captionsAt, captionsOf, drawCaptions, laidBelow, laidOn, layOut, lookOf, movedTo, parted } from './captions.ts'
 import { captionsWrong } from './checking.ts'
 import { done, Refused, type Step } from './commands.ts'
 import { type Film, newFilm, readFilm, usualCaptions } from './document.ts'
@@ -218,6 +218,7 @@ test('those with places of their own are seen beside others, with what they mean
   const seen = paper()
   drawCaptions(seen as never, film, 3.5)
   assert.deepEqual(seen.written.map(({ text }) => text), ['あ', 'い', 'b'])
+  assert.equal(laidBelow(paper() as never, done(film, [{ do: 'change', id: film.segments[1].id, set: { look: { arrange: 'rows', colour: '#102030' } } }], 'hand'), 3.5)!.look.colour, '#102030')
   assert.ok(seen.written[2].y > 980 && Math.abs(seen.written[2].x - 960) < 30)
   // One dragged there goes over the others; none is cut short for it, and it for none.
   assert.deepEqual(roomFor(film, { ...film.segments[1], start: 1.5 }), [])
