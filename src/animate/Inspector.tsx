@@ -43,6 +43,7 @@ import { isMoved } from './changing'
 import { Flip, PictureSettings, Placing } from './PlacePanel'
 import { SceneCode, SceneSettings } from './ScenePanel'
 import { Seconds } from './Seconds'
+import { TimeChosen } from './TimePanel'
 import { fitted } from './room'
 import { drawsNothing, givesLight } from '../scenes/uses'
 import { around } from './shots'
@@ -60,13 +61,17 @@ const TAB_ICONS: Record<Tab, IconName> = { ready: 'ready', source: 'source', mov
 /** The keys of the tabs, from the first on. */
 const TAB_KEYS = ['pick', 'brush', 'add', 'joint', 'fifth'] as const
 
-export function Inspector({ bench, state, film, chosen, many, beginning, keyed, ready, source, onChoose, onPick, onDrop, onCaptions, onAddCaption, onShots, onFitLine, onError }: {
+export function Inspector({ bench, state, film, chosen, many, span, onSpan, onTime, beginning, keyed, ready, source, onChoose, onPick, onDrop, onCaptions, onAddCaption, onShots, onFitLine, onError }: {
   bench: Bench
   state: BenchState
   film: Film
   chosen: Segment | null
   /** So many are chosen together, 0 when one or none is. */
   many: number
+  /** The time that is chosen, when no segment is. */
+  span: { from: number, to: number } | null
+  onSpan: (span: { from: number, to: number } | null) => void
+  onTime: (step: Step, label: string) => void
   /** Actions are listed and none is open: there are only the ready ones to begin from. */
   beginning: boolean
   /** The keys are the workspace's: nothing lies over it. */
@@ -106,9 +111,9 @@ export function Inspector({ bench, state, film, chosen, many, beginning, keyed, 
     if (document.querySelector('dialog[open]')) return false
     const to = tabs[TAB_KEYS.findIndex(key => key === what)]
     return to !== undefined && (setTab(to), true)
-  }, keyed && chosen === null && many === 0 && !beginning)
+  }, keyed && chosen === null && many === 0 && !span && !beginning)
   return (
-    <aside className="panel film-panel" onPointerDown={carry} aria-label={chosen || many ? words.segment : words.panel}>
+    <aside className="panel film-panel" onPointerDown={carry} aria-label={chosen || many || span ? words.segment : words.panel}>
       {/* Two films have segments of the same id: what is typed in one must not go on in the other. */}
       {many > 0
         ? (
@@ -122,6 +127,8 @@ export function Inspector({ bench, state, film, chosen, many, beginning, keyed, 
         ? <LineChosen key={`${film.id} ${chosen.id}`} bench={bench} state={state} film={film} line={chosen} onFit={onFitLine} onChoose={onChoose} onError={onError} />
         : chosen
         ? <Chosen key={`${film.id} ${chosen.id}`} bench={bench} state={state} film={film} segment={chosen} act={act} onChoose={onChoose} onError={onError} />
+        : span && !beginning
+        ? <TimeChosen bench={bench} state={state} film={film} span={span} onSpan={onSpan} onTime={onTime} onError={onError} />
         : beginning
         ? <div className="panel-body">{ready}</div>
         : (

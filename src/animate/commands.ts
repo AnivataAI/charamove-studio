@@ -15,6 +15,7 @@ import { passing } from './entrances.ts'
 import { ASIDE_SINCE, CAST_SINCE, endOf, figureSince, FRAME_RATES, idsOf, intoAfter, isByFigures, isLaid, LETTERING_SINCE, LINES_SINCE, LONGEST, MOST_CAST, MOST_SCENES, MOST_SEGMENTS, MOUTH_SIZE_SINCE, MOUTH_SIZES, mayCut, mediaOf, mostOf, newId, partsWithin, PLAN_SINCE, sceneSince, SHORTEST, standSince, firstCaptions, usualCaptions, usualLettering, versionFor, wrongAction, wrongCaptions, wrongLettering, wrongParts, wrongScene, wrongWith, wrongStand } from './document.ts'
 import { mendable, mended } from './pulse.ts'
 import { wrongRecording } from './recording.ts'
+import { withoutTime, withTime } from './time.ts'
 
 /** A segment as one asks for it: what is left out is as usual. */
 export type Asked = Omit<Segment, 'id' | 'source' | 'amount'> & { id?: string, amount?: number }
@@ -24,6 +25,9 @@ export type Step =
   | { do: 'change', id: string, set: Partial<Omit<Segment, 'id' | 'source'>>, /** It gives way to another: it stays whose it was, and its lock as it is. */ beside?: true }
   | { do: 'remove', id: string }
   | { do: 'split', id: string, at: number, /** The id of the second half; made up when left out. */ as?: string, /** Who is in the film, for a moving shot to go on where it was. */ her?: Drawn }
+  /** Time put in, or taken out, and all that comes after goes with it (time.ts). */
+  | { do: 'insert', at: number, seconds: number }
+  | { do: 'excise', from: number, to: number }
   | { do: 'film', set: Partial<Pick<Film, 'name' | 'seconds' | 'frame' | 'seed' | 'figure' | 'stand' | 'mouthShift' | 'mouthSize' | 'draft' | 'action' | 'noShots'>> & { words?: Words | null, captions?: Partial<Captions>, lettering?: Partial<Lettering> | null } }
   /** Another figure is in it, and one leaves it with all they do; the first gives their place to the next. */
   | { do: 'join', /** Made up when left out. */ id?: string, figure: Other['figure'], stand: Film['stand'], seed?: number }
@@ -126,12 +130,26 @@ function againAs(put: readonly Asked[], were: readonly Segment[]): Map<Asked, st
   return again
 }
 
+/** `segments`, of what was `was`, in a film that is `seconds` long now: what went on until its end still does. */
+function toEnd(segments: readonly Segment[], was: Pick<Film, 'seconds' | 'segments'>, seconds: number): Segment[] {
+  if (seconds === was.seconds) return [...segments]
+  // Whoever is seen until its end, unless they are seen again after it. As with a longer film, so with a shorter one: how they go is at its end.
+  const goesOn = (segment: Segment) => Math.abs(endOf(segment) - was.seconds) < 0.002 && !segments.some(other => other.row === 'show' && other.who === segment.who && other.start > segment.start)
+  const seen = segments.map(segment => (segment.row === 'show' && goesOn(segment) && seconds - segment.start >= SHORTEST ? { ...segment, duration: tidy(seconds - segment.start) } : segment))
+  // So does the backdrop, unless these say how long it is or another is put after it.
+  const end = was.seconds - 0.002
+  if (seconds < was.seconds || seen.some(({ row, start }) => row === 'backdrop' && start > end)) return seen
+  return seen.map(segment => (segment.row === 'backdrop' && endOf(segment) > end && endOf(segment) < seconds && was.segments.some(({ id, start, duration }) => id === segment.id && start === segment.start && duration === segment.duration) ? { ...segment, duration: tidy(seconds - segment.start) } : segment))
+}
+
 /** `film` with `steps` done by `by`; throws Refused at the first that cannot be, and nothing is done. */
 export function done(film: Film, steps: readonly Step[], by: Source): Film {
   let next = film
   const order = new Map(film.segments.map((segment, index) => [segment.id, index]))
   let segments: (Segment | null)[] = [...film.segments]
   let count = segments.length
+  /** As the film was when its length was last settled. */
+  let was: Pick<Film, 'seconds' | 'segments'> = film
   const taken = idsOf(film)
   const add = (asked: Asked, at: number, source: Source) => {
     if (asked.id !== undefined && taken.has(asked.id)) throw new Refused(at, `there is a segment ${asked.id} already`)
@@ -246,6 +264,27 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       if (wrong) throw new Refused(at, wrong)
       // The shot that went on to the film's end still does.
       if (set.seconds !== undefined && set.seconds > was && !segments.some(segment => segment?.row === 'camera' && segment.start > was - 0.002)) segments = segments.map(segment => (segment?.row === 'camera' && Math.abs(endOf(segment) - was) < 0.002 ? { ...segment, duration: tidy(set.seconds! - segment.start) } : segment))
+    } else if (step.do === 'insert' || step.do === 'excise') {
+      if (next.action?.lines) throw new Refused(at, 'dialogue is as long as its lines')
+      if (next.plan) throw new Refused(at, 'there is a plan before the user, whose parts lie where the film’s are now: they take it, or put it away, first')
+      const now = { ...next, segments: toEnd(segments.filter(segment => segment !== null), was, next.seconds) }
+      const [from, to] = step.do === 'insert' ? [tidy(step.at), tidy(step.at + step.seconds)] : [tidy(step.from), tidy(step.to)]
+      if (!(from >= 0 && from <= next.seconds && to - from >= SHORTEST - 1e-6) || (step.do === 'excise' && to > next.seconds)) throw new Refused(at, step.do === 'insert' ? `at must be 0 to ${next.seconds}, the film’s end, and seconds ${SHORTEST} at least` : `from and to must be within the film, 0 to ${next.seconds}, and to after from`)
+      if (step.do === 'insert' ? next.seconds + to - from > LONGEST : next.seconds - (to - from) < SHORTEST) throw new Refused(at, `a film is ${SHORTEST} to ${LONGEST} seconds long`)
+      const made = step.do === 'insert' ? withTime(now, from, to - from, taken) : withoutTime(now, from, to, taken)
+      const had = new Set(now.segments)
+      for (const segment of made.segments) {
+        if (had.has(segment)) continue
+        const wrong = wrongWith(segment, made)
+        if (wrong) throw new Refused(at, `${segment.id}: ${wrong}`)
+        taken.add(segment.id)
+      }
+      const wrong = wrongAction(made)
+      if (wrong) throw new Refused(at, wrong)
+      if (made.segments.length > MOST_SEGMENTS) throw new Refused(at, `more than ${MOST_SEGMENTS} segments`)
+      ;[next, was, segments, count] = [made, made, [...made.segments], made.segments.length]
+      order.clear()
+      for (const [index, { id }] of made.segments.entries()) order.set(id, index)
     } else if (step.do === 'join') {
       if (next.action) throw new Refused(at, 'an action is of one figure alone')
       if (!next.figure) throw new Refused(at, 'the film has no figure yet: put the first one in')
@@ -360,20 +399,12 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
     }
   }
   segments = segments.filter(segment => segment !== null)
-  // So does whoever is seen until its end, unless they are seen again after it.
-  const goesOn = (segment: Segment) => Math.abs(endOf(segment) - film.seconds) < 0.002 && !segments.some(other => other?.row === 'show' && other.who === segment.who && other.start > segment.start)
-  // As with a longer film, so with a shorter one: how they go is at its end.
-  if (next.seconds !== film.seconds) segments = segments.map(segment => (segment?.row === 'show' && goesOn(segment) && next.seconds - segment.start >= SHORTEST ? { ...segment, duration: tidy(next.seconds - segment.start) } : segment))
-  // So does the backdrop, unless these say how long it is or another is put after it.
-  const end = film.seconds - 0.002
-  if (next.seconds > film.seconds && !segments.some(segment => segment?.row === 'backdrop' && segment.start > end)) {
-    segments = segments.map(segment => (segment?.row === 'backdrop' && endOf(segment) > end && endOf(segment) < next.seconds && film.segments.some(({ id, start, duration }) => id === segment.id && start === segment.start && duration === segment.duration) ? { ...segment, duration: tidy(next.seconds - segment.start) } : segment))
-  }
+  segments = toEnd(segments as Segment[], was, next.seconds)
   if (next.action?.lines && next.version < LINES_SINCE) next = { ...next, version: LINES_SINCE }
   if (next.captions?.aside && next.version < ASIDE_SINCE) next = { ...next, version: ASIDE_SINCE }
   if (next.mouthSize !== undefined && next.version < MOUTH_SIZE_SINCE) next = { ...next, version: MOUTH_SIZE_SINCE }
   /** As one wants it, by itself or with a plan. */
-  const takesOut = steps.some(step => step.do === 'remove' || (step.do === 'plan' && step.take !== undefined))
+  const takesOut = steps.some(step => step.do === 'remove' || step.do === 'excise' || (step.do === 'plan' && step.take !== undefined))
   const shots = (among: readonly (Segment | null)[]) => among.some(segment => segment?.row === 'camera')
   if (shots(segments)) {
     if (next.noShots) next = { ...next, noShots: false }
