@@ -1,7 +1,7 @@
 // The film on the bench: what it is made of, loaded; its clock; its keeping and its export. Not a
 // component, so that an agent works on the same film as the page, whether or not the page looks.
 
-import type { Pictures, Written } from './written.ts'
+import type { Pictures, Stretch, Written } from './written.ts'
 import type { Moving } from './backdrops.ts'
 import type { Copying, Figure, FilmKept, StudioHost } from '../host.ts'
 import type { Character } from '../livliv/about.ts'
@@ -39,7 +39,7 @@ import { loops, once } from './loop.ts'
 import { frameOf, likeThat, readyAction, seenAs, WHOLE } from './readyActions.ts'
 import { FIGURE_SIZES, firstPlace } from './changing.ts'
 import { TEXT_SIZE } from './texts.ts'
-import { endOf, idsOf, isByPicture, LONGEST, mediaOf, newFilm, readFilm, SHORTEST, withLook, wrongAction, newId } from './document.ts'
+import { endOf, goesAlong, idsOf, isByPicture, isTune, LONGEST, mediaOf, newFilm, readFilm, SHORTEST, withLook, wrongAction, newId } from './document.ts'
 import { FigureRun } from './figureRun.ts'
 import { FilmStore } from './filmStore.ts'
 import { draft } from './draft.ts'
@@ -53,7 +53,8 @@ import { mouthByTimes } from './mouth.ts'
 import { pulseOf, withMusic, type BeatFix } from './pulse.ts'
 import { layerOver } from './layers.ts'
 import { roomFor } from './room.ts'
-import { actionAt } from './adding.ts'
+import { lengthFor } from './adding.ts'
+import { newRecording, putIn } from './ownAction.ts'
 import { tonesFor } from './tones.ts'
 import { know } from './aside.ts'
 import { Backdrops, Reel, soon } from './backdrops.ts'
@@ -170,12 +171,6 @@ export interface BenchState {
   plain: boolean
 }
 
-/** A name for a recording that `film` has none of, nor of the `more` after it. */
-function newRecording({ recordings }: Film, more = 0): string {
-  let number = Object.keys(recordings ?? {}).length + 1
-  for (let left = more; ; number += 1) if (!recordings || !Object.hasOwn(recordings, `r${number}`)) if (left-- === 0) return `r${number}`
-}
-
 /** Of a figure whose package is not on this computer, as with a film from elsewhere. */
 const notHere = (error: unknown) => (String(error instanceof Error ? error.message : error).includes('is missing its') ? new Error('figure-not-here') : error)
 
@@ -185,7 +180,7 @@ function beginningIn(film: Film, looked: number, at?: number): { start: number, 
   if (film.action?.lines && !line) throw new Error('no-lines')
   const [begins, ends] = line ? [line.start, endOf(line)] : [0, film.seconds]
   // One in which nothing is heard is made longer.
-  const grows = !film.action && !film.segments.some(({ row }) => row === 'sound')
+  const grows = !film.action && !film.segments.some(isTune)
   if (at !== undefined && !line && at > Math.max(begins, (grows ? LONGEST : ends) - 0.5)) throw new Error('after-end')
   // From the beginning where next to nothing would go on it, as at the end of what was just played.
   const wanted = at ?? looked
@@ -1027,9 +1022,9 @@ export class Bench {
 
   /**
    * Takes a file in and puts it on the timeline: a sound as the voice or what goes with it, in place of the one
-   * there; a picture or a video behind her from where the film is looked at, or as `image` only kept, for a scene to draw with. The film is made as long as what is heard.
+   * there, or as an effect from where the film is looked at; a picture or a video behind her from where the film is looked at, or as `image` only kept, for a scene to draw with. The film is made as long as what is heard.
    */
-  async addMedia(path: string, role: 'voice' | 'backing' | 'picture' | 'image', asked: { at?: number, /** Before everyone it lies in the middle, to the film's end. */ row?: 'backdrop' | 'front', by?: By, read?: number, /** Whom the user works on when left out. */ who?: Who } = {}): Promise<{ media: string, segment: string }> {
+  async addMedia(path: string, role: 'voice' | 'backing' | 'effect' | 'picture' | 'image', asked: { at?: number, /** Before everyone it lies in the middle, to the film's end. */ row?: 'backdrop' | 'front', by?: By, read?: number, /** Whom the user works on when left out. */ who?: Who } = {}): Promise<{ media: string, segment: string }> {
     const { at, who, row = 'backdrop', ...more } = { who: this.who, ...asked }
     const { store } = this.state
     if (!store) throw new Error('no film is open')
@@ -1064,11 +1059,20 @@ export class Bench {
       const until = Math.min(film.seconds, ...after)
       const segment = { row, kind: kept.kind as 'picture' | 'video', start: now, duration: until - now, media: id, ...(row === 'front' ? { place: firstPlace({ ...film, media: { [id]: media } }, id) } : {}) }
       steps.push({ do: 'add', segment: { ...segment, ...layerOver(film, segment) } })
+    } else if (role === 'effect') {
+      // Where nothing says how long the film is, it goes on for as long as that is heard.
+      const ends = film.action || film.segments.some(isTune) ? film.seconds : LONGEST
+      if (at !== undefined && at > ends - 0.1) throw new Error('after-end')
+      const start = Math.max(0, at ?? Math.min(this.time, film.seconds - 0.1))
+      const long = Math.max(SHORTEST, Math.round(sound!.duration * 1000) / 1000)
+      const seconds = lengthFor(film, start + long)
+      if (seconds > film.seconds) steps.push({ do: 'film', set: { seconds } })
+      steps.push({ do: 'add', segment: { row: 'sound', kind: role, start, duration: Math.max(SHORTEST, Math.min(long, seconds - start)), media: id } })
     } else {
       // Each has a voice of their own.
       const whose = role === 'voice' ? who : undefined
       const goes = (each: Film['segments'][number]) => each.row === 'sound' && each.kind === role && each.who === whose
-      const others = film.segments.filter(each => each.row === 'sound' && !goes(each))
+      const others = film.segments.filter(each => isTune(each) && !goes(each))
       for (const each of film.segments) if (goes(each)) steps.push({ do: 'remove', id: each.id })
       steps.push({ do: 'add', segment: { row: 'sound', kind: role, start: 0, duration: Math.max(0.05, sound!.duration), media: id, ...(whose === undefined ? {} : { who: whose }) } })
       steps.push({ do: 'film', set: { seconds: Math.max(0.5, Math.round(sound!.duration * 1000) / 1000, ...others.map(endOf)) } })
@@ -1308,7 +1312,7 @@ export class Bench {
       const own = now.segments.filter(each => each.row === 'her' && (each.locked || each.source !== 'auto'))
       const all = draft(spoken, { seconds: now.seconds, seed, lively: settings.lively, gestures, pulse })
       // Not what there is nothing for in her; nor over what was put there: the same part of her does one thing at a time.
-      const free = all.filter(each => !this.member(who)?.without.includes(each.part!) && own.every(other => other.part !== each.part || each.start + each.duration <= other.start || each.start >= endOf(other)))
+      const free = all.filter(each => !this.member(who)?.without.includes(each.part!) && own.every(other => other.part !== each.part || goesAlong(other) || each.start + each.duration <= other.start || each.start >= endOf(other)))
       drafted = free
       hers = [...own, ...free]
     }
@@ -1422,37 +1426,25 @@ export class Bench {
     return all.filter((_, index) => read[index]?.lost === 0 && read[index]!.film.figure?.key === figure?.key)
   }
 
+  /** The user's own action `id`, whole, where it is of the figure `key`. */
+  async ownAction(id: string, key: string | undefined): Promise<Film> {
+    const read = readFilm(await this.host.readFilm(id))
+    if (!read?.film.action || read.film.action.lines || read.lost > 0 || read.film.figure?.key !== key) throw new Error('not-a-film')
+    return read.film
+  }
+
   /** Puts the user's own action `id`, one of `others`, in the film where it is looked at; gives its segments there. */
   async putAction(id: string): Promise<string[]> {
     const { film } = this
-    const read = readFilm(await this.host.readFilm(id))
+    const action = await this.ownAction(id, this.view?.figure?.key)
     if (!film || this.film?.id !== film.id) throw new Error('the film was closed')
     // It may have been changed meanwhile.
     const now = this.view!
-    if (!read?.film.action || read.lost > 0 || read.film.figure?.key !== now.figure?.key) throw new Error('not-a-film')
-    const { segments, start, seconds, steps } = actionAt(now, read.film, this.time)
-    // What was recorded for it comes along, under a name the film has none of.
-    const names = new Map<string, string>()
-    for (const { recording } of segments) if (recording !== undefined && !names.has(recording)) names.set(recording, newRecording(now, names.size))
-    const brought = [...names].map(([of, id]) => ({ do: 'recording' as const, id, recording: read.film.recordings![of] }))
-    // Named beforehand: what they cut in two gets a name as well, and is none of them.
-    const used = idsOf(this.film)
-    const { who } = this
-    const adds = segments.map(segment => {
-      const id = newId({ segments: [] }, used)
-      used.add(id)
-      return { ...segment, id, ...(who === undefined ? {} : { who }), ...(segment.recording === undefined ? {} : { recording: names.get(segment.recording)! }) }
-    })
-    let left = now
-    const room = adds.filter(({ part }) => part === 'performance').flatMap(each => {
-      const steps = roomFor(left, { ...each, amount: 1, source: 'hand' }, used)
-      left = done(left, steps, 'hand')
-      for (const { id } of left.segments) used.add(id)
-      return steps
-    })
-    this.perform([...(seconds > now.seconds ? [{ do: 'film' as const, set: { seconds } }] : []), ...steps, ...brought, ...room, ...adds.map(segment => ({ do: 'add' as const, segment }))], 'add')
+    if (action.figure?.key !== now.figure?.key) throw new Error('not-a-film')
+    const { steps, ids, start } = putIn(now, action, this.time, this.who, idsOf(this.film))
+    this.perform(steps, 'add')
     if (!this.state.playing) this.seek(start)
-    return adds.map(({ id }) => id)
+    return ids
   }
 
   /** The actions that `film` names to go with it, with her seen as she is in it. One that is gone, is of another figure or cannot be read whole is an error. */
@@ -1475,8 +1467,8 @@ export class Bench {
   /** Told when an export begins: only so many can be drawn at a time, and what is not needed then makes room. */
   onExport: () => void = () => {}
 
-  /** Writes the film as an MP4 in `dir`, an action as a folder of its frames or sheets there; gives where, and what the sheets are. A film is as large and so on as `as` says. Aborting `signal` stops it, as its own `stop` does. */
-  async export(dir: string, name: string, { as, pictures, signal }: { as?: Written, pictures?: Pictures, signal?: AbortSignal } = {}): Promise<{ path: string, paths?: readonly string[], sheets?: readonly Sheet[] }> {
+  /** Writes the film as an MP4 in `dir`, an action as a folder of its frames or sheets there; gives where, and what the sheets are. A film is as large and so on as `as` says, and only `part` of it is written. Aborting `signal` stops it, as its own `stop` does. */
+  async export(dir: string, name: string, { as, part, pictures, signal }: { as?: Written, part?: Stretch, pictures?: Pictures, signal?: AbortSignal } = {}): Promise<{ path: string, paths?: readonly string[], sheets?: readonly Sheet[] }> {
     const { film } = this
     if (!film || this.state.exporting) throw new Error('busy')
     const stopping = new AbortController()
@@ -1527,7 +1519,7 @@ export class Bench {
         const paths = await exportPictures({ ...more, as: pictures, fps, size: sizedTo(film.frame, pictures.what === 'picture' ? side : Math.min(side, 720)), run, backdrops })
         return { path: paths[0], paths }
       }
-      return { path: await exportFilm({ ...more, as: as ?? asItIs(film), run, backdrops, sounds: new Map(this.sounds) }) }
+      return { path: await exportFilm({ ...more, as: as ?? asItIs(film), part, run, backdrops, sounds: new Map(this.sounds) }) }
     } finally {
       backdrops.dispose()
       for (const video of videos.values()) video.dispose()

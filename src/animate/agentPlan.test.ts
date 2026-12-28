@@ -42,7 +42,8 @@ test('a plan is made, built and read, and the film stays as it was', async () =>
   assert.deepEqual([plain.segments.length, inIt.segments.length, plain.these_are_of_the_plan], [2, 3, undefined])
   assert.deepEqual([inIt.these_are_of_the_plan.new.length, inIt.these_are_of_the_plan.changed, plain.plan.idea], [1, ['b'], 'she waits for the light'])
   assert.match((await did('plan_film', { base_rev: plain.rev })).how, /and stop/)
-  // Of the film itself and of what is heard there is nothing in a plan.
+  // Of the film itself and of what is heard there is nothing in a plan, as is said when it is only tried, too.
+  for (const [step, words] of [[{ do: 'film', set: { seconds: 9 } }, /segments and scenes only/], [{ do: 'add', segment: { row: 'mouth', kind: 'a', start: 1, duration: 0.2 } }, /as they are heard/]] as const) assert.match((await failed('edit_timeline', { base_rev: await rev(), label: 'x', dry_run: true, plan: true, steps: [step] })).how, words)
   assert.match((await failed('edit_timeline', { base_rev: await rev(), label: 'x', plan: true, steps: [{ do: 'film', set: { seconds: 9 } }] })).how, /segments and scenes only/)
   assert.match((await failed('edit_timeline', { base_rev: await rev(), label: 'x', plan: true, steps: [{ do: 'add', segment: { row: 'mouth', kind: 'a', start: 1, duration: 0.2 } }] })).how, /as they are heard/)
   // What the AI did in it, it takes back like all else.

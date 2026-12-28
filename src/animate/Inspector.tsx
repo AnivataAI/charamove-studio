@@ -22,15 +22,16 @@ import { LineChosen } from './LinesPanel'
 import { CAPTION_FADE } from './captions'
 import { CaptionLettering, CaptionList, CaptionText, OwnLook, TextSettings } from './CaptionPanel'
 import { ShotComing, ShotFraming, ShotList } from './CameraPanel'
-import { addedAt, seenAt, usual } from './adding'
+import { addedAt, joins, seenAt, usual } from './adding'
 import { callOf, filmOf, inOrder, isAlong, wholeFilm } from './cast'
 import { kindName, words } from './copy'
 import { cutsIn, cutsOut } from './cuts'
-import { CURVED, endOf, isLaid, KINDS, mayCut, PARTS, SHORTEST } from './document'
+import { CURVED, endOf, isLaid, KINDS, mayCut, mayJoin, PARTS, SHORTEST } from './document'
 import { EaseCurve } from './EaseCurve'
 import type { Passage } from './entrances'
 import { PASSAGES, passageOf, passing } from './entrances'
 import { CURVES } from './curve'
+import { Controls, MotionSettings, putControl } from './MotionPanel'
 import { MOUTH_SHAPES } from './mouthShapes'
 import { carriedTo, carry } from './carry'
 import { MoveIcon } from './MoveIcon'
@@ -48,7 +49,7 @@ import { fitted } from './room'
 import { drawsNothing, givesLight } from '../scenes/uses'
 import { around } from './shots'
 
-export const PART_ICONS: Record<Part, IconName> = { performance: 'performance', head: 'head', body: 'body', face: 'face', gaze: 'gaze', gesture: 'hand', light: 'light' }
+export const PART_ICONS: Record<Part, IconName> = { performance: 'performance', head: 'head', body: 'body', face: 'face', gaze: 'gaze', motion: 'motion', gesture: 'hand', light: 'light' }
 const SIZES: Record<string, IconName> = { '1920x1080': 'wide', '1080x1920': 'tall', '1080x1080': 'square' }
 
 /** Which moves are picked, and in what order: the head's lie as she goes. */
@@ -202,7 +203,8 @@ function Moves({ bench, state, film, act, onChoose, onPick, onError }: { bench: 
   const none = film.action?.lines !== undefined && !lineAt(film, 0)
   const add = (kind: string) => {
     const side = part === 'gesture' && gestures ? handFor(gestures, kind as never, 'R') : null
-    const asked = { ...usual(part, kind, 0), ...(side ? { side: side as Side } : {}) }
+    const usually = { ...usual(part, kind, 0), ...(side ? { side: side as Side } : {}) }
+    const asked = { ...usually, ...(joins(film, usually, bench.time) ? { together: true } : {}) }
     // At its fullest where the playhead is, so that it is seen.
     const { start, seen, duration, seconds } = addedAt(film, asked, bench.time, carriedTo() !== null)
     act([...(seconds > film.seconds ? [{ do: 'film' as const, set: { seconds } }] : []), { do: 'add', segment: { ...asked, start, duration } }], 'add')
@@ -220,7 +222,12 @@ function Moves({ bench, state, film, act, onChoose, onPick, onError }: { bench: 
           </button>
         ))}
       </div>
-      <Kinds part={part} kinds={kinds} disabled={!film.figure || none || without.includes(part)} onPick={add} />
+      {part === 'motion'
+        ? <Controls on={[]} disabled={!film.figure || none} onPick={name => {
+            const id = putControl(bench, film, name, act)
+            if (id) onChoose(id)
+          }} />
+        : <Kinds part={part} kinds={kinds} disabled={!film.figure || none || without.includes(part)} onPick={add} />}
       {without.length > 0 && <p className="hint">{words.characterCannot(without)}</p>}
       {film.figure && !film.action?.lines && own.length > 0 && (
         <>
@@ -246,7 +253,7 @@ function Chosen({ bench, state, film, segment, act, onChoose, onError }: { bench
     if (bench.view !== film && now && row !== 'sound' && row !== 'backdrop' && row !== 'front' && (row !== 'show' || 'stand' in asked) && !state.playing && (bench.time < now.start || bench.time >= endOf(now))) bench.seek(Math.min(film.seconds, seenAt(now)))
   }
   const recording = segment.recording === undefined ? undefined : film.recordings?.[segment.recording]
-  const kinds: readonly string[] = recording ? [] : part ? KINDS[part] : row === 'mouth' ? MOUTH_SHAPES : []
+  const kinds: readonly string[] = recording || kind === 'curves' ? [] : part ? KINDS[part] : row === 'mouth' ? MOUTH_SHAPES : []
   const gestures = state.her?.gestures
   const usable = part === 'gesture' && gestures ? kinds.filter(each => gestures.L.includes(each as never) || gestures.R.includes(each as never)) : kinds
   const [into, out] = part ? fadesOf(segment) : [segment.fadeIn ?? (row === 'caption' ? CAPTION_FADE : 0), segment.fadeOut ?? (row === 'caption' ? CAPTION_FADE : 0)]
@@ -297,7 +304,7 @@ function Chosen({ bench, state, film, segment, act, onChoose, onError }: { bench
     // A rise as far as this figure's body gives; what is asked past it is drawn as that.
     const run = bench.member(segment.who)?.run
     const farthest = kind !== 'rise' && kind !== 'sink' ? 100 : run ? percent(run.rises?.[kind] ?? 1) : Math.max(100, percent(segment.amount))
-    far = moves && part !== 'gesture' && part !== 'light' && <Slider name={words.amount} value={Math.min(percent(segment.amount), farthest)} min={0} max={farthest} onChange={value => set({ amount: value / 100 }, 'amount')} />
+    far = kind === 'curves' ? <MotionSettings bench={bench} film={film} segment={segment} act={act} /> : moves && part !== 'gesture' && part !== 'light' && <Slider name={words.amount} value={Math.min(percent(segment.amount), farthest)} min={0} max={farthest} onChange={value => set({ amount: value / 100 }, 'amount')} />
     body = (
       <>
         {state.her?.without.includes(part) && <p className="hint">{words.characterCannot(state.her.without)}</p>}
@@ -316,6 +323,7 @@ function Chosen({ bench, state, film, segment, act, onChoose, onError }: { bench
             </div>
           </>
         )}
+        {mayJoin(segment) && <Field name={words.joining}><Segments name={words.joining} value={segment.together ? 'together' : 'over'} choices={(['over', 'together'] as const).map(value => ({ value, name: words.joinings[value] }))} onPick={value => set({ together: value === 'together' ? true : undefined }, 'together')} /></Field>}
         {!film.action && mayCut(segment) && <Field name={words.cutTo}><Segments name={words.cutTo} value={segment.cut ?? 'none'} choices={(['none', 'in', 'out', 'both'] as const).map(cut => ({ value: cut, name: words.cutTos[cut], disabled: segment.then === 'hold' && (cut === 'out' || cut === 'both') }))} onPick={cut => set({ cut: cut === 'none' ? undefined : cut }, 'cut')} /></Field>}
         {moves && !swings(kind) && <Field name={words.then}><Segments name={words.then} value={segment.then ?? 'back'} choices={(['back', 'hold'] as const).map(then => ({ value: then, name: words.thens[then] }))} onPick={then => set({ then }, 'then')} /></Field>}
       </>
@@ -361,7 +369,7 @@ function Chosen({ bench, state, film, segment, act, onChoose, onError }: { bench
       <header>
         <div>
           {(part || row === 'camera' || row === 'mouth' || row === 'caption' || row === 'show') && <Icon name={part ? PART_ICONS[part] : row === 'show' ? 'body' : row as 'camera' | 'mouth' | 'caption'} size={18} />}
-          <h2 title={file?.name ?? recording?.name ?? scene?.name}>{file?.name ?? recording?.name ?? scene?.name ?? (row === 'caption' ? words.captions : kind === 'text' ? words.text : row === 'camera' ? words.shots : row === 'show' ? `${words.rows.show} · ${callOf(wholeFilm(film), segment.who)}` : `${words.rows[part ?? row] ?? ''} · ${nameOf(part, kind)}`)}</h2>
+          <h2 title={file?.name ?? recording?.name ?? scene?.name}>{file?.name ?? recording?.name ?? scene?.name ?? (row === 'caption' ? words.captions : kind === 'text' ? words.text : row === 'camera' ? words.shots : row === 'show' ? `${words.rows.show} · ${callOf(wholeFilm(film), segment.who)}` : kind === 'curves' ? words.rows.motion : `${words.rows[part ?? row] ?? ''} · ${nameOf(part, kind)}`)}</h2>
           {(row === 'camera' || row === 'her' || row === 'mouth' || row === 'caption') && segment.source === 'auto' && !film.action && <IconButton icon={free ? 'unlock' : 'lock'} name={free ? words.free : words.locked} onClick={() => act([{ do: 'change', id: segment.id, set: { locked: free } }], 'lock')} />}
           <IconButton icon="close" name={copy.close} command="leave" onClick={() => onChoose(null)} />
         </div>

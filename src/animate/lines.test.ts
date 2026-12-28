@@ -210,3 +210,11 @@ test('what lies between two lines belongs to one of them, and goes with it', () 
   assert.equal(lineAt(film, 1.3), a)
   assert.deepEqual(done(film, withoutLine(film, a), 'hand').segments.map(({ kind }) => kind), ['voice'])
 })
+
+test('curves that begin before their line are as far on in it as in the film', () => {
+  const film = put(empty(), ['a', 1.234], ['b', 3])
+  const line = linesIn(film)[1]
+  const curves = done(film, [{ do: 'add', segment: { row: 'her', part: 'motion', kind: 'curves', start: line.start - 0.2, duration: 3, values: { turn: [{ at: 0, value: 0, ease: 'even' }, { at: 3, value: 0.9 }] } } }], 'hand')
+  const [own] = partOf(curves, line).segments.filter(({ part }) => part === 'motion')
+  assert.deepEqual([own.start, own.into], [0, 0.2])
+})

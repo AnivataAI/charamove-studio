@@ -111,7 +111,8 @@ Add these under **Source**. Files are copied into the app, and the originals are
 | Figure | The film keeps the version it was made with. |
 | Voice | Speech or singing without instruments. |
 | Lines or lyrics | Typed, or from a text, LRC or SRT file. |
-| Backing | Music or effects. Its beats are detected. |
+| Backing | Music. Its beats are detected. |
+| Sound effects | Any other sounds, added at the playhead. As many as needed play at once, each with its own volume and fades. They do not change the film's length or the beat. |
 | Backdrop | A picture, or a video (MP4, MOV, M4V, WebM, MKV) that repeats without sound. **Lighting** lights the characters with its colours, from where it is bright. |
 
 ### First draft
@@ -128,6 +129,10 @@ Add these under **Source**. Files are copied into the app, and the originals are
 ### Timeline
 
 The timeline holds segments. Drag a segment to move it, drag its ends to change its length, or split or delete it. The panel on the right sets its amount, start, length, easing, and how it fades in and out. Moves, shots and scenes on the right are added at the playhead with a click, or dragged onto the timeline. Segments snap to the beats. A film can be up to 20 minutes long.
+
+Two moves of the same part can go on at once: a tilt during a turn, a nod while looking aside, a blush with a smile. A move added over one that goes another way combines with it; change this under **With moves of the same part**, where **Replace** has the later one take over. A wink shuts one eye over whatever face there is.
+
+For what no move does, **Curves** moves her control by control: pick the ones to move (turn, tilt, lean, gaze, each eyelid, brows, lips, blush), and set each once or at moments of its own. Everything not picked goes on as the other moves say.
 
 Segments can be cut, copied, pasted at the playhead and duplicated, one or several at once. Pasted moves go to the character you are working on; what they come over gives way. Right-click the timeline and choose **Select all after here** to move everything that follows together.
 
@@ -185,7 +190,7 @@ Scenes run in a sandbox without access to the network, files, keys or the rest o
 
 ### Export a video
 
-Export an MP4 (H.264 and AAC) in landscape, portrait or square, from 720p to 4K. Frames are computed one by one, so the export matches the preview. Encoding is done by the system, and an older system may not be able to encode video or sound.
+Export an MP4 (H.264 and AAC) in landscape, portrait or square, from 720p to 4K. Set a start and an end to export only a part; a time range selected on the timeline is filled in. Frames are computed one by one, so the export matches the preview. Encoding is done by the system, and an older system may not be able to encode video or sound.
 
 ## Game assets
 

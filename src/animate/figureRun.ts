@@ -29,6 +29,8 @@ import { beginFrom, LIGHT_PASSES, nextBy, startFor, STEP, stepOf } from './runUp
 import { blinksIn, chances, momentOf } from './sample.ts'
 import { rolesOf } from '../scenes/parts.ts'
 
+/** A breath of hers, steps. */
+const WHOLE = Math.round(BREATH / STEP)
 /** Frames are kept this far apart, steps: 30 a second. */
 const EVERY = 2
 /** How many frames are kept, about 100 KB each: twenty seconds. */
@@ -109,6 +111,8 @@ export interface Run extends Shown {
   /** Its graphics are gone and do not come back: another has to be made. */
   readonly gone?: boolean
   dispose(): void
+  /** Has gone by `time` without being moved, where that makes a difference to how it is later (FigureRun.pass). */
+  pass?: (time: number) => void
 }
 
 export class FigureRun implements Run {
@@ -349,7 +353,7 @@ export class FigureRun implements Run {
       if (this.light !== SCENES) this.player.setLight(this.lit(this.light))
       this.shone = null
     }
-    if (start !== null) this.begin(start)
+    if (start !== null) this.begin(start, step)
     const until = performance.now() + budget
     while (this.at! < step) {
       const behind = step - this.at!
@@ -370,10 +374,9 @@ export class FigureRun implements Run {
     return true
   }
 
-  private begin(step: number): void {
+  private begin(step: number, to: number): void {
     // A clock out of step breathes out of step: it is put on to where it would be, which moves nothing.
-    const breath = Math.round(BREATH / STEP)
-    const ahead = ((step - 1 - this.clock) % breath + breath) % breath + breath
+    const ahead = this.breathsTo(step - 1, this.clock) + this.missed(step, to)
     this.set(timeOf(this.film!, step), true)
     // Only the last quarter of a second of so long a tick is played; what is before it is skipped.
     this.player.tick(ahead * STEP)
@@ -384,17 +387,55 @@ export class FigureRun implements Run {
     this.advance()
   }
 
+  /** Where she would stand, begun when and with what clock, had she been shown what `pass` was told of. */
+  private passed: { at: number | null, begun: number, clock: number } | null = null
+
+  /**
+   * Has gone by `time` without being moved: before she is first shown in the midst of a film, once for each picture
+   * there is of her before that. The wind goes by her clock, and that by all she was moved for: it is then as it is in
+   * the whole film.
+   */
+  pass(time: number): void { this.passTo(this.stepIn(time)) }
+
+  private passTo(step: number): void {
+    const film = this.film!
+    const was = this.passed ??= { at: this.at, begun: this.begun, clock: this.clock }
+    if (was.at !== null) step = nextBy(film, step, was.at, was.begun)
+    const start = beginFrom(film, step, was.at, was.begun)
+    if (start !== null) {
+      was.clock += this.breathsTo(start - 1, was.clock)
+      was.at = start - 1
+      was.begun = start
+    }
+    for (; was.at! < step; was.clock += 1) if (this.atCut(was.at = was.at! + 1)) was.clock += WHOLE
+  }
+
+  /** How far a clock is put on for `step`: a breath and more, to breathe in step. */
+  private breathsTo(step: number, clock: number): number {
+    return ((step - clock) % WHOLE + WHOLE) % WHOLE + WHOLE
+  }
+
+  /** What else her clock is put on by as she begins at `step` on her way to `to`, for it to be there what it was told by `pass`. */
+  private missed(step: number, to: number): number {
+    const was = this.passed
+    if (!was) return 0
+    this.passTo(to)
+    this.passed = null
+    let clock = this.clock + this.breathsTo(step - 1, this.clock)
+    for (let at = step; at <= to; at += 1) clock += this.atCut(at) ? WHOLE + 1 : 1
+    return Math.max(0, was.clock - clock)
+  }
+
   private atCut(step: number): boolean {
     return cutBy(this.film!, step) === step
   }
 
   /** Has her stand as she is at the cut she has come to, until all that hangs on her is at rest. It takes a whole breath: hers goes on over the cut. */
   private settle(): void {
-    const breath = Math.round(BREATH / STEP)
     this.set(timeOf(this.film!, this.at!), true)
-    this.player.tick((breath - SETTLES * stepOf(QUARTER)) * STEP)
+    this.player.tick((WHOLE - SETTLES * stepOf(QUARTER)) * STEP)
     for (let index = 0; index < SETTLES; index += 1) this.player.tick(QUARTER)
-    this.clock += breath
+    this.clock += WHOLE
   }
 
   /** Moves her on by `steps` in one, drawn only then. */

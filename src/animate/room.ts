@@ -9,8 +9,8 @@ import { endOf, idsOf, intoAfter, laneOf, newId, SHORTEST } from './document.ts'
 /** What must become of the others for `segment` to stand where it does; a new one is named as none of `taken` is. `asked`: backdrops of its layer make room too. `within`: what it is put in the middle of goes on after it. */
 export function roomFor(film: Pick<Film, 'segments' | 'media'>, segment: Segment, taken: Iterable<string> = [], asked = false, within = false): Step[] {
   if (segment.row === 'her' && segment.part !== 'performance') return []
-  // Those before everyone lie over each other, and those behind them.
-  if (segment.row === 'front' || (segment.row === 'backdrop' && !asked)) return []
+  // Those before everyone lie over each other, and those behind them; and sounds go on at once.
+  if (segment.row === 'front' || segment.kind === 'effect' || (segment.row === 'backdrop' && !asked)) return []
   const lane = laneOf(segment)
   const steps: Step[] = []
   const least = STANDS[segment.row] === undefined ? HAIR : TOUCH
