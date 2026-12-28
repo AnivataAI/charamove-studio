@@ -21,7 +21,7 @@ import type { Beats } from './beats.ts'
 import type { Film, Media, Part, Segment } from './document.ts'
 import type { Recording } from './recording.ts'
 import { current } from '../host.ts'
-import { gesturesOf } from '../looking.ts'
+import { gesturesOf, wavesOf } from '../looking.ts'
 import { characterOf, kindOfFile, openCharacter } from '../characters.ts'
 import { characterKey, isCharacter } from '../livliv/about.ts'
 import { madeOf } from '../livliv/made.ts'
@@ -99,6 +99,8 @@ export interface Her {
   /** The character she was made of, when she was. */
   made: MadeOf | null
   gestures: Gestures
+  /** The hands that wave, and do not only stay up. */
+  waves: readonly ('L' | 'R')[]
   /** The parts she cannot do at all, as whoever draws her says (Run). */
   without: readonly Lack[]
   /** Moved for the preview. */
@@ -617,7 +619,7 @@ export class Bench {
     try {
       const run = await make()
       know(id, run)
-      return { package: id, made: madeOf(manifest.anime25dPlayback as Playback), gestures: gesturesOf(manifest.anime25dPlayback as Playback), without: run.without, run, make, leave }
+      return { package: id, made: madeOf(manifest.anime25dPlayback as Playback), gestures: gesturesOf(manifest.anime25dPlayback as Playback), waves: wavesOf(manifest.anime25dPlayback as Playback), without: run.without, run, make, leave }
     } catch (error) {
       leave()
       throw error
@@ -628,7 +630,7 @@ export class Bench {
     const { make } = await this.characterFile(key)
     const run = await make()
     know(characterOf(key)!.hash, run)
-    return { package: characterOf(key)!.hash, made: null, gestures: { L: [], R: [] }, without: run.without, run, make, leave: () => {} }
+    return { package: characterOf(key)!.hash, made: null, gestures: { L: [], R: [] }, waves: [], without: run.without, run, make, leave: () => {} }
   }
 
   /** The one read last: it is made ready for the film, and then loaded for it. */

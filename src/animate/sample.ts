@@ -78,12 +78,13 @@ const POSES: Record<string, Values> = {
   'lean-left': { bodyLean: -1 }, 'lean-right': { bodyLean: 1 },
   forward: { bodyPitch: 1 }, back: { bodyPitch: -1 }, rise: { bodyLift: 1 }, sink: { bodyLift: -1 },
 }
-const WINKS: Record<string, Values> = { 'wink-left': { lidL: 0 }, 'wink-right': { lidR: 0 } }
+/** Those of a face that are of one side of it. */
+const SIDED: Record<string, Values> = { 'wink-left': { lidL: 0 }, 'wink-right': { lidR: 0 }, 'brow-left': { browLiftL: 1 }, 'brow-right': { browLiftR: 1 } }
 const GAZES: Record<string, Values> = { left: { gazeX: -1 }, right: { gazeX: 1 }, up: { gazeY: -1 }, down: { gazeY: 1 } }
 /** What a value is while nothing asks for it, where it is not 0. */
 const RESTS: Values = { lidL: 1, lidR: 1 }
 /** What goes from −1 to 1; all else begins at 0. */
-const BOTH_WAYS: ReadonlySet<string> = new Set<keyof Values>(['headYaw', 'headPitch', 'headRoll', 'bodyLean', 'bodyPitch', 'bodyLift', 'gazeX', 'gazeY', 'lipCurve', 'browLift'])
+const BOTH_WAYS: ReadonlySet<string> = new Set<keyof Values>(['headYaw', 'headPitch', 'headRoll', 'bodyLean', 'bodyPitch', 'bodyLift', 'gazeX', 'gazeY', 'lipCurve', 'browLift', 'browLiftL', 'browLiftR'])
 
 const HANDS_DOWN: Values = Object.fromEntries(Object.values(ARM_VARIANT_DRIVERS).flatMap(side => Object.values(side).map(name => [name, 0])))
 
@@ -164,7 +165,7 @@ function asks(segment: Segment, time: number, faces: Faces): Values {
     const lowest = segment.peak !== undefined ? Math.max(0.15, Math.min(0.85, segment.peak * times / segment.duration)) : NOD_PEAK
     return { headPitch: -amount * Math.sin(Math.PI / 2 * (way < lowest ? way / lowest : (1 - way) / (1 - lowest))) ** 2 }
   }
-  const full = part === 'gaze' ? GAZES[kind] : part === 'face' ? WINKS[kind] ?? faces[kind] : POSES[kind]
+  const full = part === 'gaze' ? GAZES[kind] : part === 'face' ? SIDED[kind] ?? faces[kind] : POSES[kind]
   return Object.fromEntries(Object.entries(full ?? {}).map(([name, value]) => {
     const rest = RESTS[name as keyof Values] ?? 0
     return [name, rest + ((value as number) - rest) * (DRAWN_WHOLE.has(name) && amount > 0 ? 1 : amount)]
@@ -427,7 +428,7 @@ export function momentOf(film: Film, time: number, faces: Faces = USUAL, /** Wit
   time = once(film, time)
   // An action that does not go round begins at rest, whatever is asked for ahead: a game goes from one to another there.
   const lanes = way === 'stays' && time <= 0 ? NOTHING : lanesOf(film)
-  const values: Values = { headYaw: 0, headPitch: 0, headRoll: 0, bodyLean: 0, bodyPitch: 0, bodyLift: 0, gazeX: 0, gazeY: 0, lidL: 1, lidR: 1, eyeSmile: 0, eyeWide: 0, lipCurve: 0, browLift: 0, anger: 0, browTilt: 0, browTiltL: 0, browTiltR: 0, accentBlush: 0, eyeSqueeze: 0, maniac: 0, ...SHUT, ...HANDS_DOWN }
+  const values: Values = { headYaw: 0, headPitch: 0, headRoll: 0, bodyLean: 0, bodyPitch: 0, bodyLift: 0, gazeX: 0, gazeY: 0, lidL: 1, lidR: 1, eyeSmile: 0, eyeWide: 0, lipCurve: 0, browLift: 0, browLiftL: 0, browLiftR: 0, anger: 0, browTilt: 0, browTiltL: 0, browTiltR: 0, accentBlush: 0, eyeSqueeze: 0, maniac: 0, ...SHUT, ...HANDS_DOWN }
   let moved = 0
   /** As far as she rises or sinks, past 1 only when that was asked for: a curve goes over what it goes to. It passes from one move to the next as they do. */
   let risen = 1
@@ -522,6 +523,10 @@ export function momentOf(film: Film, time: number, faces: Faces = USUAL, /** Wit
 
   for (const side of ['L', 'R'] as const) {
     const lane = lanes.hands[side]
+    // On its way down it waves as it did.
+    const waving = lane.findLast(({ start }) => start <= time)
+    values[`handWaveRate${side}`] = waving?.rate ?? 1
+    values[`handWaveReach${side}`] = waving?.reach ?? 1
     for (const [index, segment] of lane.entries()) {
       const name = ARM_VARIANT_DRIVERS[side][segment.kind as keyof typeof ARM_VARIANT_DRIVERS['L']]
       // Lowered before its end, or before the next one is raised.

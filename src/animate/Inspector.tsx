@@ -26,7 +26,7 @@ import { addedAt, joins, seenAt, usual } from './adding'
 import { callOf, filmOf, inOrder, isAlong, wholeFilm } from './cast'
 import { kindName, words } from './copy'
 import { cutsIn, cutsOut } from './cuts'
-import { CURVED, endOf, isLaid, KINDS, mayCut, mayJoin, PARTS, SHORTEST } from './document'
+import { CURVED, endOf, isLaid, KINDS, mayCut, mayJoin, WAVES, waves, PARTS, SHORTEST } from './document'
 import { EaseCurve } from './EaseCurve'
 import type { Passage } from './entrances'
 import { PASSAGES, passageOf, passing } from './entrances'
@@ -309,6 +309,12 @@ function Chosen({ bench, state, film, segment, act, onChoose, onError }: { bench
       <>
         {state.her?.without.includes(part) && <p className="hint">{words.characterCannot(state.her.without)}</p>}
         {part === 'gesture' && gestures && <Segments name={words.side} value={segment.side ?? 'both'} choices={(['L', 'R', 'both'] as const).map(side => ({ value: side, name: words.sides[side], disabled: !canGesture(gestures, kind as never, side) }))} onPick={side => set({ side }, 'side')} />}
+        {waves(segment) && (bench.member(segment.who)?.waves ?? []).some(side => !segment.side || segment.side === 'both' || segment.side === side) && (
+          <>
+            <Slider name={words.waving} value={percent(segment.rate ?? 1)} min={percent(WAVES.rate[0])} max={percent(WAVES.rate[1])} onChange={value => set({ rate: value === 100 ? undefined : value / 100 }, 'rate')} />
+            <Slider name={words.amount} value={percent(segment.reach ?? 1)} min={percent(WAVES.reach[0])} max={percent(WAVES.reach[1])} onChange={value => set({ reach: value === 100 ? undefined : value / 100 }, 'reach')} />
+          </>
+        )}
         {swings(kind) && <Slider name={words.times} value={segment.repeat ?? 1} min={1} max={12} onChange={repeat => set({ repeat }, 'repeat')} />}
         {/* A drawn arm is raised in the player's own time (ARM_TIME), and a light comes in it. */}
         {moves && !swings(kind) && part !== 'gesture' && part !== 'light' && (

@@ -12,7 +12,7 @@ import { parted } from './captions.ts'
 import { notOfPlace, tidyChanges } from './changing.ts'
 import { cutsIn, cutsOut } from './cuts.ts'
 import { passing } from './entrances.ts'
-import { captionsSince, CAST_SINCE, endOf, figureSince, FRAME_RATES, idsOf, intoAfter, isByFigures, isLaid, LETTERING_SINCE, LINES_SINCE, LONGEST, MOST_CAST, MOST_SCENES, MOST_SEGMENTS, MOUTH_SIZE_SINCE, MOUTH_SIZES, mayCut, mayJoin, mediaOf, mostOf, newId, partsWithin, PLAN_SINCE, sceneSince, SHORTEST, standSince, firstCaptions, usualCaptions, usualLettering, versionFor, wrongAction, wrongCaptions, wrongLettering, wrongParts, wrongScene, wrongWith, wrongStand } from './document.ts'
+import { captionsSince, CAST_SINCE, endOf, figureSince, FRAME_RATES, idsOf, intoAfter, isByFigures, isLaid, LETTERING_SINCE, LINES_SINCE, LONGEST, MOST_CAST, MOST_SCENES, MOST_SEGMENTS, MOUTH_SIZE_SINCE, MOUTH_SIZES, mayCut, mayJoin, waves, mediaOf, mostOf, newId, partsWithin, PLAN_SINCE, sceneSince, SHORTEST, standSince, firstCaptions, usualCaptions, usualLettering, versionFor, wrongAction, wrongCaptions, wrongLettering, wrongParts, wrongScene, wrongWith, wrongStand } from './document.ts'
 import { mendable, mended } from './pulse.ts'
 import { wrongRecording } from './recording.ts'
 import { withoutTime, withTime } from './time.ts'
@@ -215,6 +215,7 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
         if (step.set.into === undefined) delete changed.into
       }
       if (changed.together && step.set.together === undefined && !mayJoin(changed)) delete changed.together
+      if (!waves(changed)) for (const name of ['rate', 'reach'] as const) if (step.set[name] === undefined) delete changed[name]
       const wrong = wrongWith(changed, next)
       if (wrong) throw new Refused(at, wrong)
       segments[index] = changed

@@ -49,7 +49,7 @@ const bounded = (value: number, least: number, most: number) => Math.max(least, 
  * `grounded`: she is drawn from head to foot, and stands: her feet stay where they are.
  */
 export function poseOf({ driver, mouth }: Pick<Moment, 'driver' | 'mouth'>, { faces, open, breath, grounded }: { faces: ReadonlyMap<string, number>, open: number, breath: number, grounded: boolean }): Pose {
-  const { headYaw = 0, headPitch = 0, headRoll = 0, bodyLean = 0, bodyPitch = 0, bodyLift: lift = 0, gazeX = 0, gazeY = 0, lidL = 1, lidR = 1, browLift = 0, anger = 0, jaw = 0, mouthWide = 0, mouthRound = 0 } = driver
+  const { headYaw = 0, headPitch = 0, headRoll = 0, bodyLean = 0, bodyPitch = 0, bodyLift: lift = 0, gazeX = 0, gazeY = 0, lidL = 1, lidR = 1, browLift = 0, browLiftL = 0, browLiftR = 0, anger = 0, jaw = 0, mouthWide = 0, mouthRound = 0 } = driver
   // It rises as far as anyone, and no farther.
   const bodyLift = Math.max(-1, Math.min(1, lift))
   let [opened, wide] = [jaw, mouthWide - mouthRound]
@@ -60,7 +60,7 @@ export function poseOf({ driver, mouth }: Pick<Moment, 'driver' | 'mouth'>, { fa
     opened *= driver.mouthScale ?? 1
     wide = MOUTHS[mouth].wide
   }
-  const brows = bounded(browLift - 0.6 * anger, -1, 1)
+  const brow = (own: number) => bounded(browLift + own - 0.6 * anger, -1, 1)
   const { smile = 0, ...others } = [...faces].reduce<Record<string, number>>((drawn, [kind, share]) => ({ ...drawn, [DRAWN[kind]]: Math.max(drawn[DRAWN[kind]] ?? 0, share) }), {})
   return {
     params: {
@@ -69,7 +69,7 @@ export function poseOf({ driver, mouth }: Pick<Moment, 'driver' | 'mouth'>, { fa
       eyeLOpen: bounded(Math.min(lidL, open), 0, 1), eyeROpen: bounded(Math.min(lidR, open), 0, 1),
       // Her player looks up where a film's driver looks down.
       eyeBallX: bounded(gazeX, -1, 1), eyeBallY: bounded(-gazeY, -1, 1),
-      browLY: brows, browRY: brows,
+      browLY: brow(browLiftL), browRY: brow(browLiftR),
       mouthOpen: bounded(opened, 0, 1), vowel: bounded(wide, -1, 1), smile,
     },
     faces: others,
