@@ -5,9 +5,10 @@ import type { Film, Segment } from './document.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { aimedBy, aimOf, enlarged, highAt, keysOfMove, viewAt } from './camera.ts'
-import { setTo, shotThen } from './changing.ts'
+import { aimSet, setTo, shotThen, valueAt } from './changing.ts'
 import { done } from './commands.ts'
 import { newFilm, readFilm } from './document.ts'
+import { around, shotHere } from './shots.ts'
 
 const her: Drawn = { size: { width: 1000, height: 1000 }, face: { x: 400, y: 100, width: 200, height: 200 } }
 const plain: Film = { ...newFilm('f', ''), figure: { key: 'k', package: 'p', name: 'n' }, seconds: 10, stand: { x: 0.5, y: 1, size: 1 } }
@@ -73,4 +74,38 @@ test('what would have it somewhere else is not taken with it', () => {
   assert.throws(() => shot({ keys: { opacity: x } }), /x, y, zoom, roll/)
   assert.throws(() => shot({ keys: { zoom: x } }), /0.1 to 8/)
   assert.ok(shot({ move: 'around-left', keys: { x } }))
+})
+
+test('at a moment it is there, wherever the shot begins', () => {
+  for (const start of [0, 0.033, 0.1, 1.7, 3.301]) for (const at of [0.3, 0.7, 0.9, 1.1, 2.9]) {
+    const film = shot({ start, duration: 6, keys: { zoom: [{ at: 0, value: 1, ease: 'hold' }, { at, value: 4 }, { at: 6, value: 2 }], x: [{ at: 0, value: 0, ease: 'hold' }, { at, value: 0.5 }, { at: 6, value: 0 }], roll: [{ at: 0, value: 0, ease: 'hold' }, { at, value: 5 }] } })
+    near(enlarged(film, film.segments[0], her), 4 * enlarged(film, { ...film.segments[0], keys: undefined }, her), 0.01)
+    near(valueAt(film.segments[0], 'x', start + at + 0.0005), 0.5, 0.01)
+    assert.equal(valueAt(film.segments[0], 'x', start + at), 0.5)
+  }
+})
+
+test('of another kind it is no longer aimed as the one before', () => {
+  const film = shot({ kind: 'waist', keys: { zoom: [{ at: 0, value: 3 }, { at: 5, value: 1 }], x: [{ at: 0, value: 0.5 }], roll: [{ at: 0, value: 4 }] } })
+  const close = done(film, shotHere(film, 'close', 0.05), 'hand')
+  assert.deepEqual(Object.keys(close.segments[0].keys!), ['roll'])
+  near(viewAt(close, 3, her).width, viewAt(done(shot({ kind: 'close', keys: { roll: [{ at: 0, value: 4 }] } }), [], 'hand'), 3, her).width)
+})
+
+test('begun later or sooner for the shot before it, it is where it was', () => {
+  const base = done(shot({ duration: 5 }), [{ do: 'add', segment: { id: 'd', row: 'camera', kind: 'whole', start: 5, duration: 5, keys: { zoom: [{ at: 0, value: 1 }, { at: 5, value: 3 }] } } }], 'hand')
+  const [was] = base.segments
+  const later = done(base, [{ do: 'change', id: 'c', set: { duration: 8 } }, ...around(base, was, { ...was, duration: 8 })], 'hand')
+  assert.equal(later.segments.find(({ id }) => id === 'd')!.start, 8)
+  for (const time of [8.5, 9.9]) near(viewAt(later, time, her).width, viewAt(base, time, her).width)
+  const alone = done(base, [{ do: 'remove', id: 'c' }, ...around(base, was, null)], 'hand')
+  for (const time of [5.5, 9.9]) near(viewAt(alone, time, her).width, viewAt(base, time, her).width)
+})
+
+test('set at one moment, what it is aimed at stays as it was at the others', () => {
+  const film = shot({ x: 0.2, y: -0.1, keys: { zoom: [{ at: 0, value: 1 }, { at: 8, value: 3 }] } })
+  const at = { x: 0.6, y: 0.2, zoom: 2 }
+  const set = done(film, [{ do: 'change', id: 'c', set: aimSet(film.segments[0], at, 4, 0.05) }], 'hand')
+  for (const time of [0, 8, 9.5]) near(viewAt(set, time, her).x, viewAt(film, time, her).x)
+  assert.deepEqual([shotThen(set.segments[0], 4)].map(({ x, y, zoom }) => ({ x, y, zoom }))[0], at)
 })

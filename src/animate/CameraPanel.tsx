@@ -14,7 +14,7 @@ import { Drawing } from '../Icon'
 import { seenAt } from './adding'
 import { aimedBy, aimOf, cutsOthers, enlarged, framingsOf, keysOfMove, nearestFor, shotAt, shotsOf, SOFT } from './camera'
 import { callOf, everyone, filmOf, idOf, placesOf, standing, wholeFilm, whoOf } from './cast'
-import { easedAt, isAimedByKeys, momentOf, OF_AIM, setOf, setTo, shotThen, turnedAt } from './changing'
+import { aimSet, easedAt, isAimedByKeys, momentOf, OF_AIM, setOf, setTo, shotThen, turnedAt } from './changing'
 import { clock, words } from './copy'
 import { FRAMINGS, MOVES } from './document'
 import { EaseOn, KeyButton, nearestSeen, nearIn, seenHere, useNow } from './Keyed'
@@ -126,7 +126,7 @@ export function ShotFraming({ bench, state, film, shot: whole, onChange }: { ben
   /** Sets it there where it is set at moments, else all along. */
   const setNow = (values: Partial<Record<Changing, number>>, name: string) => {
     const time = whole.keys ? seenHere(bench, film, whole) : now
-    onChange(setTo(whole, values, time, within), whole.keys ? `${name} ${momentOf(whole, time)}` : name)
+    onChange((name === 'lean' ? setTo : aimSet)(whole, values, time, within), whole.keys ? `${name} ${momentOf(whole, time)}` : name)
   }
   /** Sets how it is aimed at this moment, or no more; one that moves by itself does so by moments from then on. */
   const keyAim = () => {
@@ -162,7 +162,7 @@ export function ShotFraming({ bench, state, film, shot: whole, onChange }: { ben
           <Segments name={words.inShot} value={shot.alone ? 'out' : 'in'} choices={(['in', 'out'] as const).map(way => ({ value: way, name: words.inShotWays[way] }))} onPick={way => onChange({ alone: way === 'out' || undefined }, 'alone')} />
         </Field>
       )}
-      <Picks name={words.what} kinds={kindsOf(standing(filmOf(film, shot.who), shot.start), her?.cast?.get(shot.who) ?? her, shot.kind)} names={words.framings} value={shot.kind as Framing} onPick={kind => other({ kind }, 'kind')} />
+      <Picks name={words.what} kinds={kindsOf(standing(filmOf(film, shot.who), shot.start), her?.cast?.get(shot.who) ?? her, shot.kind)} names={words.framings} value={shot.kind as Framing} onPick={kind => { if (kind !== shot.kind || !byKeys) other({ kind }, 'kind') }} />
       {her && seen && at && (
         <Field name={words.aim} aside={<KeyButton name={words.aim} on={aimed.every(({ on }) => on)} any={byKeys} onClick={keyAim} />}>
           <p className="hint">{slides ? words.aimHow : words.nearHow}</p>
@@ -174,7 +174,7 @@ export function ShotFraming({ bench, state, film, shot: whole, onChange }: { ben
         </Field>
       )}
       <Field name={words.shotMove}>
-        <Picks name={words.shotMove} kinds={['still', ...MOVES] as const} names={words.shotMoves} value={shot.move ?? (byKeys ? null : 'still')} onPick={move => onChange({ move: move === 'still' ? undefined : move as Move, ...(byKeys && !(move !== 'still' && isAround(move as Move)) ? { x: shot.x, y: shot.y, zoom: shot.zoom, keys: { x: [], y: [], zoom: [] } } : {}) }, 'move')} />
+        <Picks name={words.shotMove} kinds={['still', ...MOVES] as const} names={words.shotMoves} value={shot.move ?? (byKeys ? null : 'still')} onPick={move => onChange({ move: move === 'still' ? undefined : move as Move, ...(byKeys && !(move === 'still' ? whole.move : isAround(move as Move)) ? { x: shot.x, y: shot.y, zoom: shot.zoom, keys: { x: [], y: [], zoom: [] } } : {}) }, 'move')} />
         {shot.move && <Slider name={words.amount} value={Math.round(shot.amount * 100)} min={0} max={100} onChange={value => onChange({ amount: value / 100 }, 'amount')} />}
         <div className="keyed">
           <Slider name={words.lean} value={Math.round(shot.roll ?? 0)} min={-20} max={20} middle onChange={roll => (whole.keys?.roll ? setNow({ roll }, 'lean') : onChange({ roll: roll || undefined, turn: leanLeft(shot.turn, roll) }, 'lean'))} />

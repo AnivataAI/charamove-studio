@@ -38,7 +38,7 @@ export const FIGURE_SIZES = [0.05, 5] as const
 /** Between which `name` of it lies. */
 const rangeOf = ({ row }: Pick<Segment, 'row'>, name: Changing): readonly [number, number] => (row === 'show' && name === 'size' ? FIGURE_SIZES : row === 'camera' && isOfPlace(name) ? ASIDE : [CHANGING[name].least, CHANGING[name].most])
 /** The most moments one is set at. */
-const MOST_MOMENTS = 500
+export const MOST_MOMENTS = 500
 const APART = 0.001
 const tidy = (value: number) => Math.round(value * 1000) / 1000
 
@@ -69,7 +69,7 @@ export function wrongChanges(segment: Segment): string | null {
   const may = changesOf(segment)
   for (const [name, moments] of Object.entries(keys) as [Changing, readonly unknown[]][]) {
     // Each would have it somewhere else.
-    if (segment.row === 'camera' && (name === 'roll' ? segment.turn !== undefined : segment.move && !segment.move.startsWith('around'))) return `keys, ${name}: with them a shot has no ${name === 'roll' ? 'turn' : 'move'} of its own (only around-left and around-right go with them); take that away`
+    if (segment.row === 'camera' && (name === 'roll' ? segment.turn : segment.move && !segment.move.startsWith('around'))) return `keys, ${name}: with them a shot has no ${name === 'roll' ? 'turn' : 'move'} of its own (only around-left and around-right go with them); take that away`
     if (!may.includes(name)) return `keys, ${String(name).slice(0, 40)}: ${may.length > 0 ? `what changes here is ${may.join(', ')}${segment.place || (segment.row !== 'backdrop' && segment.row !== 'front') ? '' : '; with place also x, y, size and angle'}` : 'nothing changes so on this row'}`
     if (!Array.isArray(moments) || moments.length === 0 || moments.length > MOST_MOMENTS) return `keys, ${name}: a list of 1 to ${MOST_MOMENTS} moments, { at, value, ease }`
     let last = -Infinity
@@ -117,20 +117,23 @@ export function valueAt(segment: Asked, name: Changing, time: number): number {
   const moments = segment.keys?.[name]
   if (!moments) return steady(segment, name)
   // Every moment as much nearer than the last.
-  if (name === 'zoom') return Math.exp(keyedAt<number>(moments, time - segment.start, value => Math.log(value as number)))
-  return segment.row === 'camera' && name !== 'roll' ? asideAt(segment, name as 'x' | 'y', moments, time) : keyedAt<number>(moments, time - segment.start)
+  const at = intoIt(segment, time)
+  if (name === 'zoom') return zoomIn(moments, at)
+  return segment.row === 'camera' && name !== 'roll' ? asideAt(segment, name as 'x' | 'y', moments, at) : keyedAt<number>(moments, at)
 }
-/** How far a shot is aimed aside at `time`, in what is seen then: straight there across the picture, as it comes nearer or goes back. */
-function asideAt(shot: Asked, name: 'x' | 'y', moments: readonly Moment[], time: number): number {
-  const at = time - shot.start
+/** How far into it `time` is: at a moment it is that one, whatever the sum was rounded to. */
+const intoIt = ({ start }: Pick<Segment, 'start'>, time: number) => Math.round((time - start) * 1e6) / 1e6
+const zoomIn = (moments: readonly Moment[], at: number) => Math.exp(keyedAt<number>(moments, at, value => Math.log(value as number)))
+/** How far a shot is aimed aside `at` seconds into it, in what is seen then: straight there across the picture, as it comes nearer or goes back. */
+function asideAt(shot: Asked, name: 'x' | 'y', moments: readonly Moment[], at: number): number {
   const next = moments.findIndex(each => each.at > at)
   if (next <= 0) return moments.at(next < 0 ? -1 : 0)!.value
   const [from, to] = [moments[next - 1], moments[next]]
-  const wide = (at: number) => 1 / valueAt(shot, 'zoom', shot.start + at)
-  const [was, now, then] = [wide(from.at), wide(at), wide(to.at)]
   const zooms = shot.keys!.zoom
+  const wide = (at: number) => 1 / (zooms ? zoomIn(zooms, at) : steady(shot, 'zoom'))
+  const [was, now, then] = [wide(from.at), wide(at), wide(to.at)]
   const index = zooms?.findIndex(each => each.at === from.at) ?? -1
-  const together = index >= 0 && zooms![index + 1]?.at === to.at && zooms![index].ease === from.ease && Math.abs(then - was) > 0.01 * was
+  const together = index >= 0 && zooms![index + 1]?.at === to.at && (zooms![index].ease ?? 'soft') === (from.ease ?? 'soft') && Math.abs(then - was) > 0.01 * was
   const gone = together ? (was - now) / (was - then) : keyedAt<number>([{ ...from, value: 0 }, { ...to, value: 1 }], at)
   return (from.value * was + (to.value * then - from.value * was) * gone) / now
 }
@@ -138,6 +141,13 @@ function asideAt(shot: Asked, name: 'x' | 'y', moments: readonly Moment[], time:
 export function shotThen(shot: Segment, time: number): Segment {
   if (!shot.keys) return shot
   return { ...shot, ...Object.fromEntries(OF_SHOT.flatMap(name => (shot.keys![name] ? [[name, valueAt(shot, name, time)]] : []))) }
+}
+/** What to change of `shot` for it to be aimed so at `time`; of what is aimed at moments all is, or the others would go elsewhere at every one. */
+export function aimSet(shot: Segment, values: Partial<Record<(typeof OF_AIM)[number], number>>, time: number, within: number): Partial<Segment> {
+  const known = OF_AIM.map(name => shot.keys?.[name]).find(moments => moments)
+  if (!known) return setTo(shot, values, time, within)
+  const keys = Object.fromEntries(OF_AIM.map(name => [name, shot.keys![name] ?? known.map(each => ({ ...each, value: steady(shot, name) }))]))
+  return setTo({ ...shot, keys: { ...shot.keys, ...keys } }, { ...Object.fromEntries(OF_AIM.map(name => [name, valueAt({ ...shot, keys }, name, time)])), ...values }, time, within)
 }
 /** Whether what a shot is of is set at moments. */
 export const isAimedByKeys = ({ keys }: Pick<Segment, 'keys'>): boolean => keys !== undefined && OF_AIM.some(name => keys[name])

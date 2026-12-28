@@ -10,7 +10,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { captionAt, laidOn, lookOf, movedTo } from './captions'
 import { carried } from './entrances'
 import { seenAt } from './adding'
-import { isMoved, setTo, shotThen } from './changing'
+import { aimSet, isMoved, setTo, shotThen } from './changing'
 import { nearIn } from './Keyed'
 import { turnedBack } from './turned'
 import { aimedAt, aimedBy, aimOf, highAt, nearestFor, placeOf, pullOf, shotAt, shotViewAt, viewAt, zoomedOn } from './camera'
@@ -261,7 +261,7 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
           const { look } = caption
           bench.perform([look ? { do: 'change', id: caption.id, set: { look: { ...look, x: to.x, y: to.y, ...(look.aside ? { aside: false } : {}) } } } : { do: 'film', set: { captions: to } }], 'caption', { key })
         }
-        else if (aimed) bench.perform([{ do: 'change', id: aimed.shot.id, set: setTo(aimed.shot, aimedBy(aimed.stage, aimed.run, aimed.then, { x: -by.x * aimed.less.x, y: -by.y * aimed.less.y }), now, nearIn(film)) }], 'shot', { key })
+        else if (aimed) bench.perform([{ do: 'change', id: aimed.shot.id, set: aimSet(aimed.shot, aimedBy(aimed.stage, aimed.run, aimed.then, { x: -by.x * aimed.less.x, y: -by.y * aimed.less.y }), now, nearIn(film)) }], 'shot', { key })
         else {
           const to = { x: round(Math.max(-1, Math.min(2, from.stand.x + by.x * less))), y: round(Math.max(0, Math.min(3, from.stand.y + by.y * less))) }
           bench.perform([visit ? { do: 'change', id: visit.id, set: setTo(visit, to, now, nearIn(film)) } : { do: 'film', set: { stand: { ...from.stand, ...to } } }], 'film', { key })
@@ -328,7 +328,7 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
       if (zoom === going.zoom) return
       going.zoom = zoom
       try {
-        bench.perform([{ do: 'change', id: shot.id, set: setTo(going.shot, zoomedOn(...aimedAt(film, run, going.shot, bench.time), going.then, zoom, going.on, going.view), bench.time, nearIn(film)) }], 'shot', { key: going.key })
+        bench.perform([{ do: 'change', id: shot.id, set: aimSet(going.shot, zoomedOn(...aimedAt(film, run, going.shot, bench.time), going.then, zoom, going.on, going.view), bench.time, nearIn(film)) }], 'shot', { key: going.key })
         going.rev = state.store!.rev
       } catch (error) {
         onError(error)

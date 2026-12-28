@@ -1141,7 +1141,7 @@ function stepOf(step: AskedStep, index: number, film: Film, canvas: Size = film.
       if (set.look) Object.assign(set, { look: Object.keys(set.look).length > 0 ? taken({ ...was?.look, ...(set.look as Segment['look']) }) : undefined })
       if (was) stillChanging(was, step.set!, was.row === 'show' ? was.stand ?? (otherOf(film, was.who) ?? film).stand : undefined, index)
       // What it was aimed at aside was aside of the other kind.
-      return { do: 'change', id, set: was?.row === 'camera' && set.kind !== undefined && set.kind !== was.kind ? { zoom: undefined, x: undefined, y: undefined, ...set } : set }
+      return { do: 'change', id, set: was?.row === 'camera' && set.kind !== undefined && set.kind !== was.kind ? { zoom: undefined, x: undefined, y: undefined, ...set, ...(was.keys ? { keys: { x: [], y: [], zoom: [], ...set.keys as object } } : {}) } : set }
     }
     case 'remove': return { do: 'remove', id: need(step.id, 'id') }
     case 'beats': {
