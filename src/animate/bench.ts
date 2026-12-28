@@ -173,9 +173,9 @@ export interface BenchState {
   plain: boolean
 }
 
-/** Of a figure whose package is not on this computer, as with a film from elsewhere. */
 /** Taken again so soon (ms), their graphics are not merely needed elsewhere: it is told of. */
 const AGAIN = 5000
+/** Of a figure whose package is not on this computer, as with a film from elsewhere. */
 const notHere = (error: unknown) => (String(error instanceof Error ? error.message : error).includes('is missing its') ? new Error('figure-not-here') : error)
 
 /** Where in `film` a performance begins that is put in while it is `looked` at, or `at`; and how far it may go on. */
@@ -581,13 +581,15 @@ export class Bench {
       her.run.dispose()
       her.leave()
     }
-    const left = [...this.state.others].filter(([id, her]) => !wanted().has(id) || her.run.gone)
+    const left = [...this.state.others].filter(([id]) => !wanted().has(id))
     if (left.length > 0) {
       this.put({ others: new Map([...this.state.others].filter(([id]) => left.every(([gone]) => gone !== id))) })
       for (const [, her] of left) letGo(her)
     }
     await Promise.all([...wanted()].map(([id, figure]) => {
-      if (this.state.others.get(id)?.package === figure.package || this.lost.has(figure.package)) return
+      const there = this.state.others.get(id)
+      // One whose graphics were taken stays in the film until the one made anew is there.
+      if ((there?.package === figure.package && !there.run.gone) || this.lost.has(figure.package)) return
       const key = `${id} ${figure.package}`
       let going = this.coming.get(key)
       if (!going) {
@@ -599,6 +601,11 @@ export class Bench {
           if (had) letGo(had)
         }, error => {
           this.lost.add(figure.package)
+          const had = this.state.others.get(id)
+          if (had?.run.gone) {
+            this.put({ others: new Map([...this.state.others].filter(([other]) => other !== id)) })
+            letGo(had)
+          }
           this.onError(notHere(error))
         }).finally(() => {
           this.coming.delete(key)
@@ -617,15 +624,22 @@ export class Bench {
     return [this.state.her, ...this.state.others.values()].some(her => her?.run.gone)
   }
 
-  /** Makes those anew whose graphics were taken; false when that was only just done, and it is not to go on so. */
-  revive(): boolean {
-    if (this.state.loading || this.state.joining) return true
-    if (performance.now() - this.revived < AGAIN) return false
+  /** Makes those anew whose graphics were taken. Not on and on: only just done, it waits, and is told of once; `now`, it was asked for. */
+  revive(now = false): void {
+    if (!now) {
+      if (this.state.loading || this.state.joining) return
+      if (performance.now() - this.revived < AGAIN) {
+        if (!this.complained) this.onError(new Error('figure-lost'))
+        this.complained = true
+        return
+      }
+    }
     this.revived = performance.now()
+    this.complained = false
     Promise.all([this.loadFigure(), this.loadOthers()]).catch(this.onError)
-    return true
   }
   private revived = -Infinity
+  private complained = false
   /** The packages of others that could not be loaded: not tried again at every change. */
   private readonly lost = new Set<string>()
 
@@ -1184,7 +1198,8 @@ export class Bench {
     this.transport.stop()
     const turn = ++this.turn
     if (!this.state.playing) this.put({ playing: true })
-    if (this.interrupted && this.revive()) {
+    if (this.interrupted) {
+      this.revive(true)
       await this.loaded()
       if (turn !== this.turn) return
     }
@@ -1193,7 +1208,16 @@ export class Bench {
     // Heard and seen begin together: she is brought there first, and whoever is there with her.
     for (const one of run ? onStage(film, run, this.time) : []) {
       one.run.setFilm(one.film)
-      while (!one.run.go(this.time, 12, film.others !== undefined)) {
+      const go = () => {
+        try {
+          return one.run.go(this.time, 12, film.others !== undefined)
+        } catch (error) {
+          // Nothing is heard then: it does not seem to play.
+          this.pause()
+          throw error
+        }
+      }
+      while (!go()) {
         await breathe()
         if (turn !== this.turn) return
         if (!this.state.readying && performance.now() - began > 200) this.put({ readying: true })
