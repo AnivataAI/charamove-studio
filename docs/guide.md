@@ -197,7 +197,7 @@ Scenes run in a sandbox without access to the network, files, keys or the rest o
 
 ### Export a video
 
-Export an MP4 (H.264 and AAC) in landscape, portrait or square, from 720p to 4K. Set a start and an end to export only a part; a time range selected on the timeline is filled in. Frames are computed one by one, so the export matches the preview. Encoding is done by the system, and an older system may not be able to encode video or sound.
+Export an MP4 (H.264 and AAC) in landscape, portrait or square, from 720p to 4K. Set a start and an end to export only a part; a time range selected on the timeline is filled in. **Sound** writes only what is heard, as a WAV. Frames are computed one by one, so the export matches the preview. Encoding is done by the system, and an older system may not be able to encode video or sound.
 
 ## Game assets
 

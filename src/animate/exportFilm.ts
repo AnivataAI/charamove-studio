@@ -2,13 +2,13 @@
 // is the same whatever the page showed, and written to the file as it comes.
 
 import type { StudioHost } from '../host.ts'
-import type { Film } from './document.ts'
+import { endOf, type Film } from './document.ts'
 import type { Who } from './cast.ts'
 import type { Run } from './figureRun.ts'
 import type { Backdrops } from './backdrops.ts'
 import type { Sounds } from './sounds.ts'
 import type { Stretch, Written } from './written.ts'
-import { AudioBufferSource, EncodedPacket, EncodedVideoPacketSource, Mp4OutputFormat, Output, StreamTarget } from 'mediabunny'
+import { AudioBufferSource, EncodedPacket, EncodedVideoPacketSource, Mp4OutputFormat, Output, StreamTarget, WavOutputFormat } from 'mediabunny'
 import { breathe } from '../breathe.ts'
 import { filmOf } from './cast.ts'
 import { letteringFor } from './lettering.ts'
@@ -99,8 +99,64 @@ export async function drawer({ film, size, run, backdrops, signal }: Drawn, hear
   }
 }
 
+type Host = Pick<StudioHost, 'beginFile' | 'writeFile' | 'endFile'>
+
+const targetOf = (host: Host, session: string) => new StreamTarget(new WritableStream({ write: ({ data, position }) => host.writeFile(session, position, data) }), { chunked: true, chunkSize: 4 << 20 })
+
+/** A second of what is heard, from the sample `from` on. */
+function pieceOf(heard: AudioBuffer, from: number): AudioBuffer {
+  const length = Math.min(heard.sampleRate, heard.length - from)
+  const piece = new AudioBuffer({ length, numberOfChannels: heard.numberOfChannels, sampleRate: heard.sampleRate })
+  for (let channel = 0; channel < heard.numberOfChannels; channel += 1) piece.copyToChannel(heard.getChannelData(channel).subarray(from, from + length), channel)
+  return piece
+}
+
+/** Only what is heard of a film, as a WAV: what the MP4 has before it is made smaller. */
+export async function exportSound({ host, film, part, sounds, dir, name, signal, onProgress }: {
+  host: Host
+  film: Film
+  part?: Stretch
+  sounds: Sounds
+  dir: string
+  name: string
+  signal: AbortSignal
+  onProgress: (share: number) => void
+}): Promise<string> {
+  const { from, to } = part ?? { from: 0, to: film.seconds }
+  const any = film.segments.some(segment => segment.row === 'sound' && segment.start < to && endOf(segment) > from)
+  const heard = any && await mixed(film, sounds, from, to)
+  if (!heard) throw new ExportFailed('no-sound')
+  const check = () => { if (signal.aborted) throw new ExportFailed('stopped') }
+  check()
+  const session = await host.beginFile(dir, name, 'wav')
+  let kept = false
+  const output = new Output({ format: new WavOutputFormat(), target: targetOf(host, session) })
+  try {
+    const audio = new AudioBufferSource({ codec: 'pcm-s16' })
+    output.addAudioTrack(audio)
+    await output.start()
+    for (let at = 0; at < heard.length; at += heard.sampleRate) {
+      await audio.add(pieceOf(heard, at))
+      onProgress(at / heard.length)
+      await breathe()
+      check()
+    }
+    audio.close()
+    await output.finalize()
+    const path = await host.endFile(session, true)
+    kept = true
+    onProgress(1)
+    return path!
+  } finally {
+    if (!kept) {
+      await output.cancel().catch(() => {})
+      await host.endFile(session, false).catch(() => {})
+    }
+  }
+}
+
 export async function exportFilm({ host, film, as, part, run, backdrops, sounds, dir, name, signal, onProgress }: Omit<Drawn, 'size'> & {
-  host: Pick<StudioHost, 'beginFile' | 'writeFile' | 'endFile'>
+  host: Host
   as: Written
   /** Only this of it is written; all of it when left out. */
   part?: Stretch
@@ -122,10 +178,7 @@ export async function exportFilm({ host, film, as, part, run, backdrops, sounds,
 
   const session = await host.beginFile(dir, name, 'mp4')
   let kept = false
-  const output = new Output({
-    format: new Mp4OutputFormat({ fastStart: false }),
-    target: new StreamTarget(new WritableStream({ write: ({ data, position }) => host.writeFile(session, position, data) }), { chunked: true, chunkSize: 4 << 20 }),
-  })
+  const output = new Output({ format: new Mp4OutputFormat({ fastStart: false }), target: targetOf(host, session) })
   let failed: unknown = null
   const adding: Promise<void>[] = []
   let moved = performance.now()
@@ -149,11 +202,9 @@ export async function exportFilm({ host, film, as, part, run, backdrops, sounds,
     let sounded = 0
     const sound = async (until: number) => {
       while (audio && sounded < heard.length && sounded / heard.sampleRate < until) {
-        const length = Math.min(heard.sampleRate, heard.length - sounded)
-        const piece = new AudioBuffer({ length, numberOfChannels: heard.numberOfChannels, sampleRate: heard.sampleRate })
-        for (let channel = 0; channel < heard.numberOfChannels; channel += 1) piece.copyToChannel(heard.getChannelData(channel).subarray(sounded, sounded + length), channel)
+        const piece = pieceOf(heard, sounded)
         await audio.add(piece)
-        sounded += length
+        sounded += piece.length
       }
     }
     const check = () => {
