@@ -27,6 +27,8 @@ const [MOST_SAID, LONGEST_SAID] = [40, 300]
 class Wrong extends Error {}
 /** The graphics card was: nothing can be drawn here any more. */
 class Reset extends Wrong {}
+/** The card took too long: that may be for what else it had to do. */
+class Late extends Wrong {}
 
 /** Tells the studio's page something. */
 let post = () => {}
@@ -149,7 +151,7 @@ function guardGraphics(kind, name) {
     own.since = 0
     own.each = took < 2 ? Math.min(256, own.each * 2) : 1
     own.spent += took
-    if (own.spent > DRAWN_WITHIN) throw new Wrong('the graphics card takes too long over one frame: fewer rounds in the shaders’ loops, or fewer things drawn')
+    if (own.spent > DRAWN_WITHIN) throw new Late('the graphics card takes too long over one frame: fewer rounds in the shaders’ loops, or fewer things drawn')
   }
   // How long one of these takes is not known before it is done: one with far too much in it has the system reset the card,
   // and the scene is stopped for it (Reset).
@@ -782,7 +784,7 @@ const answer = ({ id, ...ask }) => {
       const picture = await of.draw(ask.draw, () => post({ id, going: true }))
       tell({ picture, took: clock() - began, unread: [...of.keyed.keys()].filter(key => of.early.has(key) && !of.read.has(key)) }, [picture])
     } catch (error) {
-      tell({ wrong: { reset: error instanceof Reset, message: (error instanceof Wrong ? error.message : plainly(error)).slice(0, 2000), ...(error?.place ?? placeOf(error, of?.url ?? 'blob:')) } })
+      tell({ wrong: { reset: error instanceof Reset, late: error instanceof Late, message: (error instanceof Wrong ? error.message : plainly(error)).slice(0, 2000), ...(error?.place ?? placeOf(error, of?.url ?? 'blob:')) } })
     }
   })
 }

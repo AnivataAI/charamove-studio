@@ -11,7 +11,7 @@ import type { Stopped } from './agentScenes.ts'
 import type { Found, Stood } from './checking.ts'
 import { laidOn } from './captions.ts'
 import { placeOf, shotAt, shotViewAt, shownIn, viewAt } from './camera.ts'
-import { captionsWrong, cutOff, endsAt, faceSeen, jumps, mouthAgainst, letteringOver, offBeat, seam, shotsWrong, SIDE, stiff, unlike } from './checking.ts'
+import { captionsWrong, cutOff, endsAt, faceSeen, jumps, mouthAgainst, letteringOver, mouthless, offBeat, seam, shotsWrong, SIDE, stiff, unlike } from './checking.ts'
 import type { Who } from './cast.ts'
 import { alike, everyone, filmOf, idOf, seenOf, showsOf, standing } from './cast.ts'
 import { boundsOf, isTurned, turnedTo } from './turned.ts'
@@ -156,7 +156,7 @@ export class Looker {
     const film = instead ?? open
     // While another look or check went on, another may have been opened.
     if ([film, ...tries ?? []].some(({ id }) => id !== open.id)) throw new Error('film-changed')
-    const scenes = new Scenes(bench, { needed: true })
+    const scenes = new Scenes(bench, { needed: true, patient: true })
     const backdrops = new Backdrops(bench.pictures, bench.videos, (media, moving) => bench.lose(film, media, moving), scenes)
     try {
       // They may stand elsewhere at another of the times: each picture is of where they are then, on as much room as the first.
@@ -337,6 +337,7 @@ export class Looker {
       const moves = [...jumps(film, stood), ...(loud ? stiff(film, from, to, loud) : []), ...mouthAgainst(stood, loud, film.segments), ...cutOff(film, still, cut), ...offBeat(film, from, to)]
       const found = [
         ...moves.filter(({ from, to }) => on.length === 0 || on.some(each => each.start <= to && endOf(each) >= from)),
+        ...mouthless(whole, who, singer => voiceOver({ ...whole, segments: whole.segments.filter(({ kind, who }) => kind === 'backing' || (kind === 'voice' && who === singer)) }, bench.sounds), from, to),
         ...captionsWrong(film, from, to, segment => laidOn(small, film, segment), time => faceSeen(film, time, run, who)), ...shotsWrong(film, from, to, run, who),
       ]
       if (film.lettering && film.lettering.place !== 'behind') {

@@ -15,6 +15,8 @@ import { viewAt } from '../animate/camera.ts'
 interface Asked { id: number, load?: string, tune?: { values?: Record<string, number> }, told?: { what: string, count: number }, draw?: { time: number, cut?: number, figures: { x: number }[], pictures?: Record<string, object> } }
 const asked: Asked[] = []
 let [rooms, slow, loading, set] = [0, 0, 0, 1]
+/** What the next pictures end in, one after another. */
+const faults: object[] = []
 const heard = new Set<(event: object) => void>()
 class Picture { width = 1; height = 1; drawn = ''; close() {} }
 class Port {
@@ -49,6 +51,8 @@ Object.assign(globalThis, {
           if (ask.tune) set = ask.tune.values?.much ?? 1
           if (ask.told && set === 0) return void port.postMessage({ id: ask.id, said: [], wrong: { message: 'camera gave zoom Infinity' } })
           asked.push(ask)
+          const fault = ask.draw && faults.shift()
+          if (fault) return void port.postMessage({ id: ask.id, said: [], wrong: fault })
           setTimeout(() => port.postMessage({ id: ask.id, said: [], ...(ask.load ? { loaded: [], captions: !ask.load.includes('captions = false'), camera: ask.load.includes('camera'), light: ask.load.includes('light('), draws: ask.load.includes('draw') } : ask.tune ? { tuned: true } : ask.told ? { told: new Float32Array(Array.from({ length: ask.told.count }, () => (ask.told!.what === 'camera' ? [0, 0, 2] : [0.5, 0.5, 0.5, 0.2, 0.2, 1, 0, 1, 0, 0, 0, 0, 1])).flat()) } : { picture: new Picture(), took: 1 }) }), ask.draw ? slow : ask.load ? loading : 0)
         }
       } },
@@ -101,6 +105,40 @@ test('nothing is begun again for what was let go of while it was waited for', as
   slow = 0
 })
 
+test('one that only took too long is begun again where a film is to be had whole, and no other', async () => {
+  const { film } = put(plain, 'busy', 'backdrop', 0)
+  const late = { message: 'the graphics card takes too long over one frame', late: true }
+  const patient = { needed: true, patient: true, whole: true }
+  const tried = async (as: object, ...with_: object[]) => {
+    faults.push(...with_)
+    const scenes = new Scenes(kept, as)
+    try {
+      return await scenes.ready(film, 1, { run, high: 1080 }).then(() => scenes.known(film.segments.find(({ kind }) => kind === 'code')!.id)!.trouble?.kind ?? 'there', error => error.message)
+    } finally {
+      faults.length = 0
+      scenes.dispose()
+    }
+  }
+  assert.equal(await tried(patient, late, late), 'there')
+  assert.equal(await tried({ needed: true, whole: true }, late), 'scene-stopped')
+  assert.equal(await tried(patient, { message: 'x is not defined' }), 'scene-stopped')
+  assert.equal(await tried(patient, { message: 'the graphics card was reset', reset: true }), 'scene-stopped')
+  assert.equal(await tried({ needed: true }, late), 'wrong')
+  assert.equal(rooms, 0)
+})
+
+test('one that is let go of while it waits to be begun again is not', async () => {
+  const { film } = put(plain, 'busy', 'backdrop', 0)
+  faults.push({ message: 'late', late: true })
+  const scenes = new Scenes(kept, { needed: true, patient: true, whole: true })
+  const ready = assert.rejects(scenes.ready(film, 1, { run, high: 1080 }), /stopped/)
+  await wait(100)
+  scenes.dispose()
+  await ready
+  await wait(1100)
+  assert.equal(rooms, 0)
+})
+
 test('one before everyone is moved and leaves those under it as they are', () => {
   const under = put(plain, 'glints', 'front', 0)
   const over = put(under.film, 'wipe', 'front', 5, true)
@@ -115,6 +153,17 @@ const lay = (film: Film, uses: string[], start: number, duration: number, more =
   const { id, steps } = sceneIn(film, { name: `${uses} ${start}`, code: takes(uses, more) }, 'front', start)
   return { id, film: done(film, [...steps, { do: 'change', id, set: { start, duration } }], 'hand') }
 }
+
+test('what lies over one that is given up is not drawn for a film to be had whole', async () => {
+  const under = put(plain, 'broken', 'backdrop', 0)
+  const { film } = lay(under.film, ['picture'], 0, 5)
+  faults.push({ message: 'x is not defined' })
+  const scenes = new Scenes(kept, { needed: true, patient: true, whole: true })
+  const before = asked.length
+  await assert.rejects(scenes.ready(film, 1, { run, high: 1080 }), /scene-stopped/)
+  assert.equal(asked.slice(before).filter(({ draw }) => draw).length, 1)
+  scenes.dispose()
+})
 
 test('what works on the picture is given it, the lowest first, and again only when the picture is another', async () => {
   const first = put(plain, 'behind', 'backdrop', 0)

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { aimedBy, aimOf, type Box, calmed, enlarged, faceIn, framingsOf, highAt, landsIn, nearestFor, nearestIn, pullOf, viewAt, zoomedOn } from './camera.ts'
-import { faceSeen, shotsWrong } from './checking.ts'
+import { faceSeen, jumps, shotsWrong } from './checking.ts'
 import { done, Refused, type Step } from './commands.ts'
 import { type Film, newFilm, readFilm, type Segment } from './document.ts'
 import { around, draftShots, shotHere, shotsAmong } from './shots.ts'
@@ -422,11 +422,28 @@ test('a sideways move leaves a nearer whole as high as it was', () => {
   near(viewAt(made([shot(0, 10, 'whole', { zoom: 2, move: 'left' })]), 5, HALF).y, viewAt(plain, 5, HALF).y, 1)
 })
 
+test('nobody sees her jump at a cut', () => {
+  const moved = (at: number) => Array.from({ length: 240 }, (_, index) => ({ time: index / 30, driver: { headYaw: index / 30 < at ? 0 : -1 } }))
+  const cut = (fadeIn: number) => made([shot(0, 4, 'whole'), shot(4, 4, 'close', { fadeIn })])
+  assert.deepEqual([jumps(cut(0), moved(4)), jumps(cut(1), moved(4)), jumps(cut(0), moved(4.1)), jumps(made([shot(4, 4, 'close')]), moved(4))].map(({ length }) => length), [0, 1, 1, 0])
+})
+
 test('what may be wrong with a shot is told of', () => {
   const told = (steps: Step[], from = film(1)) => shotsWrong(made(steps, from), 0, 20, HALF).map(({ what }) => what)
   assert.deepEqual(told([shot(0, 5, 'whole'), shot(5, 5, 'close')]), [])
   assert.deepEqual(told([shot(0, 5, 'bust'), shot(5, 5, 'bust', { zoom: 1.1 })]), ['cut_alike'])
   assert.deepEqual(told([shot(0, 5, 'bust'), shot(5, 5, 'bust', { zoom: 1.1, fadeIn: 0.8 })]), [])
+  // The same of her, but standing elsewhere, or before another place.
+  const cut = [shot(0, 5, 'bust'), shot(5, 5, 'bust', { zoom: 1.1 })]
+  const place = (kind: string, start: number) => ({ do: 'add', segment: { row: 'backdrop', kind: 'code', scene: kind, start, duration: 5 } }) as Step
+  const places = [{ do: 'scene', id: 'x1', scene: { name: 'a', code: 'export function draw() {}' } }, { do: 'scene', id: 'x2', scene: { name: 'b', code: 'export function draw() {/**/}' } }] as Step[]
+  assert.deepEqual([told([...cut, ...places, place('x1', 0), place('x2', 5)]), told([...cut, ...places, place('x1', 0), place('x1', 5)])], [[], ['cut_alike']])
+  // An effect laid once for each shot changes nothing between them; one that ends there does.
+  const grain = { do: 'scene', id: 'x3', scene: { name: 'c', code: "export const uses = ['picture']\nexport function draw() {}" } } as Step
+  const over = (start: number) => ({ do: 'add', segment: { row: 'front', kind: 'code', scene: 'x3', start, duration: 5 } }) as Step
+  assert.deepEqual([told([...cut, grain, over(0), over(5)]), told([...cut, grain, over(0)])], [['cut_alike'], []])
+  // Of the place alone, before anyone comes.
+  assert.ok(told([...cut, { do: 'add', segment: { row: 'show', kind: 'on', start: 12, duration: 5 } } as Step]).includes('cut_alike'))
   assert.deepEqual(told([shot(0, 0.8, 'close')]), ['shot_short'])
   assert.deepEqual(told([shot(0, 5, 'close', { zoom: 3 })]), ['shot_soft'])
   assert.ok(told([shot(0, 5, 'close', { x: 2, zoom: 1.5 })]).includes('face_out'))

@@ -90,24 +90,25 @@ export class AgentScenes {
     const asWished = values
     const before = begun?.values ?? kept?.values
     if (values || before) values = { ...before, ...values }
+    /** One that is there but nowhere on the timeline is only written anew: it is put there to be tried. */
+    const unseen = !place && !values && on.length === 0 && film.scenes?.[id] !== undefined
     if (!place && on.length === 0) {
-      if (inFront(next.code) === null && film.segments.some(({ row }) => row === 'backdrop')) throw new NotDone('bad_value', 'Give place: row, start and duration. There is a backdrop in this film already, and what is there makes room.')
+      if (!unseen && inFront(next.code) === null && film.segments.some(({ row }) => row === 'backdrop')) throw new NotDone('bad_value', 'Give place: row, start and duration. There is a backdrop in this film already, and what is there makes room.')
       place = {}
     }
     /** What becomes of `film` for it, and what the segment is called that is put in: while it is tried the user may put in others. */
     const added = (film: Film) => (place ? newId(film) : undefined)
-    const stepsIn = (film: Film): Step[] => {
+    const stepsIn = (film: Film, tried = false): Step[] => {
       const steps: Step[] = [{ do: 'scene', id, scene: next }]
-      if (place) {
+      if (place && (tried || !unseen)) {
         const { row = inFront(next.code) === null ? 'backdrop' : 'front', start = 0, duration = Math.max(0.1, film.seconds - start), ...more } = place
         const segment = { ...(row === 'front' ? layerOver({ ...film, scenes: { ...film.scenes, [id]: next } }, { row, kind: 'code', scene: id, start, duration, mask: more.mask, only: more.only }) : {}), ...more, id: added(film)!, row, kind: 'code', start, duration, scene: id, locked: true, ...(values ? { values: Object.fromEntries(Object.entries(values).filter(([, value]) => value !== null)) as Segment['values'] } : {}) }
         steps.push({ do: 'add', segment }, ...roomFor(film, { ...segment, amount: 1, source: 'agent' }, [], true))
       } else if (values) steps.push(...on.map((segment): Step => ({ do: 'change', id: segment.id, set: { values: values as Segment['values'] } })))
       return steps
     }
-    const steps = stepsIn(film)
-    const after = done(film, steps, 'agent')
-    const touched = touchedBetween(film, after)
+    const after = done(film, stepsIn(film, true), 'agent')
+    const touched = touchedBetween(film, unseen ? done(film, stepsIn(film), 'agent') : after)
     if (read !== undefined) store.refuseStale(read, by, touched)
     // What was set is kept with it only once the scene is known to have it.
     const draft: Draft = { opening: store.opening, fresh: !had, ...next, ...(asPlaced ? { place: asPlaced } : {}), ...(begun?.values ? { values: begun.values } : {}) }
@@ -138,7 +139,7 @@ export class AgentScenes {
     // It ran just now: one that was stopped before, as may be on a busy computer, is begun again.
     for (const each of store.film.segments) if (each.scene === id && this.bench.scenes.known(each.id)?.trouble) this.bench.scenes.again(each.id, store.film.scenes![id])
     // It is in the film by now: that it could not be kept too is said beside it.
-    const keptAs = keep && now ? await this.bench.keptScenes.keep(store.film, now).then(idOf, error => { console.error(error) }) : undefined
+    const keptAs = keep && (now || unseen) ? await (now ? this.bench.keptScenes.keep(store.film, now) : this.bench.keptScenes.keep(after, segment)).then(idOf, error => { console.error(error) }) : undefined
     return {
       data: {
         rev: `${store.opening}.${store.rev}`, scene: id, segments: store.film.segments.filter(({ scene }) => scene === id).map(({ id, row, start, duration, layer, opacity, blend, mask, only, values }) => ({ id, row, start, duration, ...(layer ? { layer } : {}), ...(opacity === undefined ? {} : { opacity }), ...(blend ? { blend } : {}), ...(mask ? { mask } : {}), ...(only ? { only } : {}), ...(values ? { values } : {}) })),
@@ -325,7 +326,7 @@ async function tryOut(bench: Bench, film: Film, segment: Segment): Promise<{ tro
       if (all.every(([, value]) => value < 0.01)) facts.push('As it is set its light is 0 all along: the figures are lit by what is under it.')
       else facts.push(`It lights the figures: at most ${all.map(([name, value]) => `${name} ${value}`).join(', ')}.${film.segments.some(each => each.part === 'light' && each.kind !== 'wind' && each.start < endOf(segment) && endOf(each) > segment.start) ? ' Where a light of the user’s is on one, that is seen in its place.' : ''}`)
     }
-    if (plain && !drawsNothing(film.scenes![segment.scene!].code)) notes.push('Every moment that was tried is one plain colour, or nothing: was anything drawn?')
+    if (plain && !drawsNothing(film.scenes![segment.scene!].code)) notes.push(`At ${times.map(time => Math.round(time * 100) / 100).join(', ')} s it is one plain colour, or nothing. Was anything drawn? What shows only what is said, or only comes at times, may be right: look where it does.`)
     if (segment.only !== undefined && joins(film, segment)) notes.push('It goes over a cut, and that is of the whole picture: only changes nothing.')
     const unread = one.known(segment.id)?.unread ?? []
     if (unread.length > 0) notes.push(`${unread.join(', ')} changes as it goes on, and the scene read it at no moment that was tried but in setup: there it is as at the beginning. Read it in draw or step, or set one value.`)
@@ -342,7 +343,7 @@ async function tryOut(bench: Bench, film: Film, segment: Segment): Promise<{ tro
     const same = (a?: Float32Array, b?: Float32Array) => a?.length === b?.length && (a?.every((value, index) => value === b![index]) ?? true)
     if (apart > ALIKE || !same(way?.told, other.wayOf(segment.id)?.told) || !same(lit?.told, other.lightOf(segment.id)?.told) || other.known(segment.id)?.trouble) notes.push('The same moment is another picture when it is come to another way: draw changes something that stays (a variable of the module, or state). So the export will not be what the preview shows. Work it out from time, or move it on in step.')
     const usual = took.slice(1).sort((a, b) => a - b)[(took.length - 1) >> 1] ?? took[0]
-    if (usual > SMOOTH) notes.push(`A picture takes ${Math.round(usual)} ms at the film’s size: the preview will not keep up, and the export takes ${Math.ceil(usual * segment.duration * film.frame.fps / 1000)} s longer.`)
+    if (usual > SMOOTH) notes.push(`A picture took ${Math.round(usual)} ms at the film’s size just now, whatever else the computer had to do in it. If it stays so, the preview does not keep up, and the export takes up to ${Math.ceil(usual * segment.duration * film.frame.fps / 1000)} s longer.`)
     return { trouble: null, said: one.known(segment.id)?.said ?? [], took: usual, own: one.known(segment.id)?.says ?? false, notes, facts }
   } finally {
     one.dispose()

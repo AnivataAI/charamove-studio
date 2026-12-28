@@ -9,12 +9,13 @@ import type { Laid } from './captions.ts'
 import type { Who } from './cast.ts'
 import type { Film, Part, Segment } from './document.ts'
 import { carriedAt, comingOf, cutsOthers, enlarged, faceIn, placeOf, shotsOf, SOFT, shotViewAt, shownIn } from './camera.ts'
-import { seenOf, standing, wholeFilm } from './cast.ts'
+import { everyone, filmOf, idOf, seenOf, showsOf, standing, wholeFilm } from './cast.ts'
 import { endOf, rises } from './document.ts'
 import { carried, stays } from './entrances.ts'
 import { around, onScreen } from './lens.ts'
 import { nearest, pulseOf } from './pulse.ts'
 import { NOD_PEAK } from './sample.ts'
+import { behindAt, frontAt, worksOn } from './sides.ts'
 
 /** Her controls at one moment, as she stands. */
 export interface Stood { time: number, driver: Readonly<Record<string, unknown>> }
@@ -57,11 +58,12 @@ const farAt = (film: Film, time: number): number => film.segments.reduce((most, 
 /** Where she goes faster than anyone does. */
 export function jumps(film: Film, stood: readonly Stood[]): Found[] {
   const found: Found[] = []
+  const cuts = shotsOf(film).filter(shot => comingOf(shot) === 0).map(({ start }) => start)
   for (const [part, names, most] of MOVED) {
     for (let index = 1; index < stood.length; index += 1) {
       const [before, now] = [stood[index - 1], stood[index]]
       // Nobody sees her go from how she went off to how she comes again.
-      if (!stays(film, before.time, now.time)) continue
+      if (!stays(film, before.time, now.time) || cuts.some(cut => cut > before.time + 0.001 && cut < now.time + 0.001)) continue
       const fast = Math.hypot(...names.map(name => (valueOf(now, name) - valueOf(before, name)) / (name === 'bodyLift' ? farAt(film, now.time) : 1))) / (now.time - before.time)
       if (fast <= most) continue
       const last = found.at(-1)
@@ -116,6 +118,26 @@ export function mouthAgainst(stood: readonly Stood[], loud: ((time: number) => n
     ...runsOf(stood, OFF, (at, index) => heard[index] > HEARD && open(at) < SHUT).map(([from, to]): Found => ({ what: 'mouth_shut', part: 'mouth', from: round(from), to: round(to), how: 'The voice is heard and the mouth stays shut. Look whether the words are all there and read right (read_as), then fit_mouth from and to here; where it is a performance’s mouth, mouth: voice has the shapes move it.' })),
     ...runsOf(stood, OFF, (at, index) => heard[index] < SILENT && open(at) > OPEN).filter(([from, to]) => !only(from, to)).map(([from, to]): Found => ({ what: 'mouth_moves', part: 'mouth', from: round(from), to: round(to), how: 'The mouth is open and nothing is heard. Take away the shapes here, or fit_mouth from and to here.' })),
   ].sort((a, b) => a.from - b.from)
+}
+
+/** So long (s) a voice is heard while only another is there, before it is told of. */
+const ALONE = 1.5
+
+/** Where the voice of someone who is not there is heard, and `who`, there without them, has no mouth shapes at all. `loudOf`: how loud someone's voice is. */
+export function mouthless(whole: Film, who: Who, loudOf: (singer: Who) => ((time: number) => number) | null, from: number, to: number): Found[] {
+  if (whole.segments.some(segment => segment.who === who && (segment.row === 'mouth' || segment.part === 'performance' || segment.kind === 'voice'))) return []
+  const singers = [...new Set(whole.segments.filter(({ kind }) => kind === 'voice').map(segment => segment.who))].map(singer => ({ singer, loud: loudOf(singer) }))
+  const shows = showsOf(whole, who)
+  const spans = (shows.length > 0 ? shows.map((show): [number, number] => [show.start, endOf(show)]) : [[0, whole.seconds] as const]).flatMap(([first, last]): [number, number][] => {
+    const [begin, end] = [Math.max(from, first), Math.min(to, last)]
+    let heard = 0
+    for (let time = begin; time < end; time += 0.1) {
+      const now = singers.filter(({ loud }) => loud && loud(time) > HEARD)
+      if (now.length > 0 && now.every(({ singer }) => seenOf(whole, singer, time) === 0)) heard += 0.1
+    }
+    return heard >= ALONE ? [[begin, end]] : []
+  })
+  return spans.map(([begin, end]) => ({ what: 'mouth_shut', part: 'mouth', from: round(begin), to: round(end), how: `The voice is heard, whose it is is not there, and ${idOf(who)} is with a shut mouth. Is it the same one in another drawing: fit_mouth with who ${idOf(who)}. If they only listen, it is right.` }))
 }
 
 /** How unlike two pictures are: the share of their pixels that are seen to differ. */
@@ -196,6 +218,25 @@ const ALIKE = 1.25
 /** Her face takes up so much of the frame's height, or of its width, when a hand may be out of it. */
 const HANDS = { high: 0.32, wide: 0.42 }
 
+/** Whether what is seen stays about the same from `last` to `shot`: they where they were, before the same place. */
+function looksAlike(film: Film, last: Segment, shot: Segment, her: Drawn, who?: Who): boolean {
+  const [before, after] = [Math.max(last.start, shot.start - 0.02), shot.start]
+  const places = (time: number) => [...new Set(behindAt(film, time).map(({ media, scene }) => media ?? scene))].join()
+  if (places(before) !== places(after)) return false
+  // What works on all of the picture and is there on one side alone makes another of it.
+  const works = (time: number) => [...new Set(frontAt(film, time).filter(segment => worksOn(film, segment).length > 0).map(({ scene }) => scene))].sort().join()
+  if (works(before) !== works(after)) return false
+  // Another who comes, goes or stands elsewhere from then on.
+  const whole = wholeFilm(film)
+  for (const other of everyone(whole)) {
+    const [was, is] = [before, after].map(time => (shownIn(whole, other, time) > 0 ? standing(filmOf(whole, other), time).stand : null))
+    if (!was !== !is || (was && is && (Math.max(was.size / is.size, is.size / was.size) > ALIKE || Math.abs(was.x - is.x) > 0.15 || Math.abs(was.y - is.y) > 0.25))) return false
+  }
+  const [one, other] = [before, after].map(time => faceSeen(film, time, her, who))
+  if (!one || !other) return !one && !other
+  return Math.max(one.height / other.height, other.height / one.height) < ALIKE && Math.hypot(one.x + one.width / 2 - other.x - other.width / 2, one.y + one.height / 2 - other.y - other.height / 2) < 0.25 * film.frame.width
+}
+
 /** What may be wrong with the shots from `from` to `to`, looking at `who`: a shot of another need not have their face. */
 export function shotsWrong(film: Film, from: number, to: number, her: Drawn, who?: Who): Found[] {
   const found: Found[] = []
@@ -209,7 +250,7 @@ export function shotsWrong(film: Film, from: number, to: number, her: Drawn, who
     const last = shots[index - 1]
     if (last && comingOf(shot) === 0 && Math.abs(endOf(last) - shot.start) < 0.05) {
       const [a, b] = [shotViewAt(film, Math.max(last.start, shot.start - 0.02), her), shotViewAt(film, shot.start, her)]
-      if (Math.max(a.width / b.width, b.width / a.width) < ALIKE && Math.hypot(a.x + a.width / 2 - b.x - b.width / 2, a.y + a.height / 2 - b.y - b.height / 2) < 0.25 * a.width) {
+      if (Math.max(a.width / b.width, b.width / a.width) < ALIKE && Math.hypot(a.x + a.width / 2 - b.x - b.width / 2, a.y + a.height / 2 - b.y - b.height / 2) < 0.25 * a.width && looksAlike(film, last, shot, her, who)) {
         found.push({ what: 'cut_alike', ...at, from: round(shot.start), to: round(shot.start), segments: [last.id, shot.id], how: 'The shot before is nearly the same: cut from one to the other it looks like a mistake. Take one much nearer or farther, or give this one a fadeIn, which passes from one to the other.' })
       }
     }

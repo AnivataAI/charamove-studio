@@ -852,6 +852,9 @@ test('reading a face is told of as it goes, one at a time, and can be stopped', 
   assert.deepEqual([job.tool, job.done], ['add_media', 0.25])
   assert.equal((await failed('add_media', { as: 'performance', path: '/v/b.mov', base_rev: rev })).code, 'busy')
   assert.equal((await failed('job', { job: job.job, action: 'cancel' })).code, 'stopped')
+  // Why it ended is told again to one that asks again, and to nobody else.
+  assert.equal((await failed('job', { job: job.job })).code, 'stopped')
+  assert.deepEqual(await agent.answer({ client: 'claude-code', from: 99, tool: 'job', args: { job: job.job } }).then(answer => !answer.ok && answer.code), 'not_found')
   assert.equal((await going).ok, false)
   assert.equal(bench.state.reading, null)
   assert.equal(bench.film!.segments.length, 0)
