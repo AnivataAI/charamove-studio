@@ -33,7 +33,7 @@ export const canMove = (controls: readonly string[]) => withoutIn(controls).leng
 
 /** `open`: her lids in a blink, 1 when there is none; `breath`: 0 to 1; `lean`: which way a lean goes in her, 1 or −1. */
 export function poseOf({ driver, mouth }: Pick<Moment, 'driver' | 'mouth'>, { breath, lean }: { breath: number, lean: number }): Pose {
-  const { headYaw = 0, headPitch = 0, headRoll = 0, bodyLean = 0, bodyPitch = 0, bodyLift: lift = 0, gazeX = 0, gazeY = 0, lidL = 1, lidR = 1, eyeWide = 0, eyeSmile = 0, browLift = 0, anger = 0, lipCurve = 0, accentBlush = 0, jaw = 0, mouthRound = 0 } = driver
+  const { headYaw = 0, headPitch = 0, headRoll = 0, bodyLean = 0, bodyPitch = 0, bodyLift: lift = 0, gazeX = 0, gazeY = 0, lidL = 1, lidR = 1, eyeWide = 0, eyeSmile = 0, browLift = 0, browLiftL = 0, browLiftR = 0, anger = 0, lipCurve = 0, accentBlush = 0, jaw = 0, mouthRound = 0 } = driver
   // It rises as far as anyone, and no farther.
   const bodyLift = Math.max(-1, Math.min(1, lift))
   // Lips drawn down without anger: she is sad.
@@ -58,7 +58,7 @@ export function poseOf({ driver, mouth }: Pick<Moment, 'driver' | 'mouth'>, { br
     eye_left_gaze_x: gazeX, eye_right_gaze_x: gazeX, eye_left_gaze_y: -gazeY, eye_right_gaze_y: -gazeY,
     eye_left_open: lids(lidL), eye_right_open: lids(lidR),
     cheek_left_raise: 0.8 * eyeSmile, cheek_right_raise: 0.8 * eyeSmile, blush: accentBlush,
-    brow_left_height: browLift, brow_right_height: browLift, brow_left_inner_height: 1.4 * sad - anger, brow_right_inner_height: 1.4 * sad - anger,
+    brow_left_height: browLift + browLiftL, brow_right_height: browLift + browLiftR, brow_left_inner_height: 1.4 * sad - anger, brow_right_inner_height: 1.4 * sad - anger,
     ...lips,
   }
   for (const [name, value] of Object.entries(pose)) pose[name] = Math.max(-1, Math.min(1, value))

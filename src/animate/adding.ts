@@ -31,6 +31,8 @@ const OWN: Record<string, Partial<Asked>> = {
   open: { duration: 3, amount: 1 },
   'wink-left': { duration: 0.6, amount: 1 },
   'wink-right': { duration: 0.6, amount: 1 },
+  'brow-left': { duration: 1.4, amount: 0.8 },
+  'brow-right': { duration: 1.4, amount: 0.8 },
 }
 
 export function usual(part: Part, kind: string, start: number): Asked {

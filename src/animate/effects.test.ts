@@ -5,7 +5,7 @@ import { after, test } from 'node:test'
 import { lengthFor } from './adding.ts'
 import { copied } from './arrange.ts'
 import { done } from './commands.ts'
-import { newFilm, readFilm, VERSION } from './document.ts'
+import { newFilm, readFilm } from './document.ts'
 import { roomFor } from './room.ts'
 import { stacksOf } from './stacks.ts'
 
@@ -21,7 +21,7 @@ test('sounds are heard at once, as many as there are, and none gives way to anot
   assert.ok(steps.every(({ do: what }) => what === 'add'))
   // Each is seen: on the first place that is free, under those it is heard with.
   assert.deepEqual([...stacksOf(f.segments)], [['a', [0, 3]], ['b', [1, 3]], ['c', [2, 3]], ['d', [0, 3]]])
-  assert.equal(f.version, VERSION)
+  assert.equal(f.version, 28)
   assert.equal(readFilm(JSON.parse(JSON.stringify(f)))!.lost, 0)
 })
 

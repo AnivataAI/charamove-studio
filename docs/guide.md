@@ -130,9 +130,9 @@ Add these under **Source**. Files are copied into the app, and the originals are
 
 The timeline holds segments. Drag a segment to move it, drag its ends to change its length, or split or delete it. The panel on the right sets its amount, start, length, easing, and how it fades in and out. Moves, shots and scenes on the right are added at the playhead with a click, or dragged onto the timeline. Segments snap to the beats. A film can be up to 20 minutes long.
 
-Two moves of the same part can go on at once: a tilt during a turn, a nod while looking aside, a blush with a smile. A move added over one that goes another way combines with it; change this under **With moves of the same part**, where **Replace** has the later one take over. A wink shuts one eye over whatever face there is.
+Two moves of the same part can go on at once: a tilt during a turn, a nod while looking aside, a blush with a smile. A move added over one that goes another way combines with it; change this under **With moves of the same part**, where **Replace** has the later one take over. A wink shuts one eye over whatever face there is. One brow can be raised by itself. A waving hand has a speed and an amount, where the character's arm has bones.
 
-For what no move does, **Curves** moves her control by control: pick the ones to move (turn, tilt, lean, gaze, each eyelid, brows, lips, blush), and set each once or at moments of its own. Everything not picked goes on as the other moves say.
+For what no move does, **Curves** moves her control by control: pick the ones to move (turn, tilt, lean, gaze, each eyelid, brows together or each, lips, blush), and set each once or at moments of its own. Everything not picked goes on as the other moves say.
 
 Segments can be cut, copied, pasted at the playhead and duplicated, one or several at once. Pasted moves go to the character you are working on; what they come over gives way. Right-click the timeline and choose **Select all after here** to move everything that follows together.
 

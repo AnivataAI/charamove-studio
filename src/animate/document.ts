@@ -20,8 +20,8 @@ import { beatsIn } from './pulse.ts'
 import { wrongRecording } from './recording.ts'
 
 export const FORMAT = 'myriad-animation'
-/** The newest there is. A film is of the first until there is something in it that the first does not know: captions, then shots, then videos, then lines of dialogue, then lettering, then a LivLiv character, then a curve of one's own, then a laugh, then a Catchlight character, then what was recorded of a face, then more than one figure, or when each is seen, then a scene drawn by code, then one that works on the picture, then a shot that leans, is held by hand or has depth, then a scene that is for one figure alone, then what is set of one and changes as it goes on, then captions that keep off faces, then the parts of the figures, then a beam and a mouth of another size, then a shot of one alone, then a picture that lies somewhere or what changes as it goes on, then a wink and moves of one part that go on together, then moves written control by control, then sounds beside the voice and the music. */
-export const VERSION = 28
+/** The newest there is. A film is of the first until there is something in it that the first does not know: captions, then shots, then videos, then lines of dialogue, then lettering, then a LivLiv character, then a curve of one's own, then a laugh, then a Catchlight character, then what was recorded of a face, then more than one figure, or when each is seen, then a scene drawn by code, then one that works on the picture, then a shot that leans, is held by hand or has depth, then a scene that is for one figure alone, then what is set of one and changes as it goes on, then captions that keep off faces, then the parts of the figures, then a beam and a mouth of another size, then a shot of one alone, then a picture that lies somewhere or what changes as it goes on, then a wink and moves of one part that go on together, then moves written control by control, then sounds beside the voice and the music, then one brow raised by itself and how a hand waves. */
+export const VERSION = 29
 const OLDEST = 1
 const KNOWN_SINCE: Partial<Record<Row, number>> = { caption: 2, camera: 3 }
 /** The version that knows of lines of dialogue. */
@@ -76,6 +76,8 @@ export const TOGETHER_SINCE = 26
 const MOTION_SINCE = 27
 /** And that of a sound beside the voice and the music. */
 const SOUND_EFFECT_SINCE = 28
+/** And that of one brow raised by itself, and of how fast and how far a hand waves. */
+const WAVE_SINCE = 29
 /** And that of a mouth that opens less or more than usual. */
 export const MOUTH_SIZE_SINCE = 23
 /** How much less and how much more it may. */
@@ -84,7 +86,7 @@ export const sceneSince = ({ code }: Scene): number => (usesOf(code).includes('p
 /** The version that knows one to stand so. */
 export const standSince = ({ x, y, size, angle, flip }: Film['stand']): number => (angle || flip || !within(x, -1, 2) || !within(y, 0, 3) || size < 0.1 ? PLACED_SINCE : OLDEST)
 /** The version that knows what is on `row`. */
-export const versionFor = ({ row, kind, amount, curve, who, stand, enter, leave, layer, opacity, blend, mask, only, values, move, cut, lights, alone, place, keys, together, ...more }: { row: Row, together?: boolean, place?: Placed, keys?: Changes, alone?: boolean, only?: string, values?: SceneValues, cut?: string, lights?: number, move?: Move, roll?: number, turn?: number, depth?: number, hand?: number, beat?: number, kind?: string, amount?: number, curve?: Curve, who?: string, stand?: Film['stand'], enter?: Way, leave?: Way, layer?: number, opacity?: number, blend?: Blend, mask?: string }): number => (kind === 'effect' ? SOUND_EFFECT_SINCE : kind === 'curves' ? MOTION_SINCE : together || (row === 'her' && isWink(kind)) ? TOGETHER_SINCE : place || keys || (stand && standSince(stand) > OLDEST) || (row === 'show' && opacity !== undefined) || (row === 'front' && (kind === 'picture' || kind === 'video')) ? PLACED_SINCE : alone ? ALONE_SINCE : row === 'her' && kind === 'beam' ? BEAM_SINCE : isPart(mask) ? PARTS_SINCE : Object.values(values ?? {}).some(value => isPlace(isKeyed(value) ? value[0]?.value : value)) ? PLACES_SINCE : Object.values(values ?? {}).some(isKeyed) ? KEYS_SINCE : only ? ONLY_SINCE : isLens({ move, ...more }) || cut || lights || (row === 'her' && kind === 'open') ? LENS_SINCE : layer !== undefined || opacity !== undefined || blend || mask ? LAID_SINCE : kind === 'code' || row === 'front' ? CODE_SINCE : rises(kind) && amount! > 1 ? RISE_SINCE : enter || leave ? WAYS_SINCE : stand ? VISITS_SINCE : row === 'show' || who !== undefined ? CAST_SINCE : kind === 'recorded' ? RECORDED_SINCE : row === 'her' && kind === 'laugh' ? LAUGH_SINCE : curve ? CURVE_SINCE : kind === 'video' ? 4 : KNOWN_SINCE[row] ?? OLDEST)
+export const versionFor = ({ row, kind, amount, curve, who, stand, enter, leave, layer, opacity, blend, mask, only, values, move, cut, lights, alone, place, keys, together, rate, reach, ...more }: { row: Row, rate?: number, reach?: number, together?: boolean, place?: Placed, keys?: Changes, alone?: boolean, only?: string, values?: SceneValues, cut?: string, lights?: number, move?: Move, roll?: number, turn?: number, depth?: number, hand?: number, beat?: number, kind?: string, amount?: number, curve?: Curve, who?: string, stand?: Film['stand'], enter?: Way, leave?: Way, layer?: number, opacity?: number, blend?: Blend, mask?: string }): number => (rate !== undefined || reach !== undefined || kind === 'brow-left' || kind === 'brow-right' || (kind === 'curves' && ('browLeft' in (values ?? {}) || 'browRight' in (values ?? {}))) ? WAVE_SINCE : kind === 'effect' ? SOUND_EFFECT_SINCE : kind === 'curves' ? MOTION_SINCE : together || (row === 'her' && isWink(kind)) ? TOGETHER_SINCE : place || keys || (stand && standSince(stand) > OLDEST) || (row === 'show' && opacity !== undefined) || (row === 'front' && (kind === 'picture' || kind === 'video')) ? PLACED_SINCE : alone ? ALONE_SINCE : row === 'her' && kind === 'beam' ? BEAM_SINCE : isPart(mask) ? PARTS_SINCE : Object.values(values ?? {}).some(value => isPlace(isKeyed(value) ? value[0]?.value : value)) ? PLACES_SINCE : Object.values(values ?? {}).some(isKeyed) ? KEYS_SINCE : only ? ONLY_SINCE : isLens({ move, ...more }) || cut || lights || (row === 'her' && kind === 'open') ? LENS_SINCE : layer !== undefined || opacity !== undefined || blend || mask ? LAID_SINCE : kind === 'code' || row === 'front' ? CODE_SINCE : rises(kind) && amount! > 1 ? RISE_SINCE : enter || leave ? WAYS_SINCE : stand ? VISITS_SINCE : row === 'show' || who !== undefined ? CAST_SINCE : kind === 'recorded' ? RECORDED_SINCE : row === 'her' && kind === 'laugh' ? LAUGH_SINCE : curve ? CURVE_SINCE : kind === 'video' ? 4 : KNOWN_SINCE[row] ?? OLDEST)
 
 /** The rows of the timeline, top to bottom; `show` is when a figure is seen, `front` what is before them all, under the words. */
 export const ROWS = ['camera', 'show', 'her', 'mouth', 'caption', 'front', 'backdrop', 'sound'] as const
@@ -100,7 +102,7 @@ export const KINDS = {
   performance: ['recorded'],
   head: ['turn-left', 'turn-right', 'up', 'down', 'up-left', 'up-right', 'down-left', 'down-right', 'tilt-left', 'tilt-right', 'nod', 'shake'],
   body: ['lean-left', 'lean-right', 'forward', 'back', 'rise', 'sink', 'sway'],
-  face: ['smile', 'beam', 'laugh', 'angry', 'sad', 'surprised', 'blush', 'shut', 'blink', 'open', 'wink-left', 'wink-right'],
+  face: ['smile', 'beam', 'laugh', 'angry', 'sad', 'surprised', 'blush', 'shut', 'blink', 'open', 'wink-left', 'wink-right', 'brow-left', 'brow-right'],
   gaze: ['left', 'right', 'up', 'down'],
   // Whatever of these its values name, as they go on (motion.ts).
   motion: ['curves'],
@@ -173,6 +175,9 @@ export interface Segment {
   curve?: Curve
   /** How often, for what goes to and fro. */
   repeat?: number
+  /** Of a hand that waves: how fast and how far, 1 as it does by itself. */
+  rate?: number
+  reach?: number
   /** After its end: back to rest, or held until the next of its part. */
   then?: 'back' | 'hold'
   /** Of a move of head, body, face or gaze: it is added to what else her part does then, and does not take its place. */
@@ -556,6 +561,10 @@ const MOST_RISE = 2.4
 /** The most `amount` of a segment of this kind. */
 export const mostOf = (kind: string | undefined): number => (kind === 'recorded' ? 2 : rises(kind) ? MOST_RISE : 1)
 
+/** How fast a hand may wave, and how far, as shares of how it does by itself: as her player takes them. */
+export const WAVES = { rate: [0.25, 3], reach: [0, 2] } as const
+export const waves = ({ part, kind }: Pick<Segment, 'part' | 'kind'>): boolean => part === 'gesture' && kind === 'wave'
+
 /** One eye shut: it goes over whatever face there is, as a blink does. */
 export const isWink = (kind: string | undefined): boolean => kind === 'wink-left' || kind === 'wink-right'
 /** The parts of which one move may go on together with another. */
@@ -570,7 +579,7 @@ export const goesAlong = ({ kind, together }: Pick<Segment, 'kind' | 'together'>
 const AXES: Record<string, readonly string[]> = {
   'turn-left': ['aside'], 'turn-right': ['aside'], shake: ['aside'], left: ['aside'], right: ['aside'], up: ['up'], down: ['up'], nod: ['up'],
   'up-left': ['aside', 'up'], 'up-right': ['aside', 'up'], 'down-left': ['aside', 'up'], 'down-right': ['aside', 'up'], 'tilt-left': ['tilt'], 'tilt-right': ['tilt'],
-  'lean-left': ['lean'], 'lean-right': ['lean'], sway: ['lean'], forward: ['bend'], back: ['bend'], rise: ['rise'], sink: ['rise'], blush: ['blush'],
+  'lean-left': ['lean'], 'lean-right': ['lean'], sway: ['lean'], forward: ['bend'], back: ['bend'], rise: ['rise'], sink: ['rise'], blush: ['blush'], 'brow-left': ['brow-left'], 'brow-right': ['brow-right'],
 }
 export const axesOf = (kind: string): readonly string[] => AXES[kind] ?? ['face']
 
@@ -645,6 +654,11 @@ export function wrongWith(segment: Segment, film: Pick<Film, 'media' | 'recordin
   for (const name of ['fadeIn', 'fadeOut'] as const) if (segment[name] !== undefined && !within(segment[name], 0, 10)) return `${name} must be 0 to 10 seconds`
   if (segment.peak !== undefined && !within(segment.peak, 0, segment.duration)) return 'peak must be within the segment'
   if (segment.repeat !== undefined && !(Number.isInteger(segment.repeat) && within(segment.repeat, 1, 500))) return 'repeat must be a whole number, 1 to 500'
+  for (const [name, [least, most]] of Object.entries(WAVES) as ['rate' | 'reach', readonly [number, number]][]) {
+    if (segment[name] === undefined) continue
+    if (!waves(segment)) return `${name} is for a hand that waves only`
+    if (!within(segment[name], least, most)) return `${name} must be ${least} to ${most}`
+  }
   if (segment.gain !== undefined && !within(segment.gain, 0, 2)) return 'gain must be 0 to 2'
   if (segment.into !== undefined && !within(segment.into, 0, LONGEST)) return 'into must be seconds into the sound or the video'
   if (segment.ease !== undefined && !['soft', 'crisp', 'even'].includes(segment.ease)) return 'ease must be soft, crisp or even'

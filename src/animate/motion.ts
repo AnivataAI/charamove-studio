@@ -37,6 +37,9 @@ export const CONTROLS = {
   smile: { of: 'eyeSmile', min: 0, max: 1, rest: 0, late: 0.055, group: 'face' },
   lips: { of: 'lipCurve', min: -1, max: 1, rest: 0, late: 0.085, group: 'face' },
   brows: { of: 'browLift', min: -1, max: 1, rest: 0, late: 0.055, group: 'face' },
+  /** Each by itself, over that of both. */
+  browLeft: { of: 'browLiftL', min: -1, max: 1, rest: 0, late: 0.055, group: 'face' },
+  browRight: { of: 'browLiftR', min: -1, max: 1, rest: 0, late: 0.055, group: 'face' },
   blush: { of: 'accentBlush', min: 0, max: 1, rest: 0, late: 0.03, group: 'face' },
 } as const satisfies Record<string, Control>
 export type ControlName = keyof typeof CONTROLS

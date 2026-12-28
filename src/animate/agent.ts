@@ -31,7 +31,7 @@ import { IN_PLAN, partsNow, planned, replanned, spansOf } from './plan.ts'
 import { FilmWorks, PlanWorks, type Works } from './works.ts'
 import type { Schema } from './schema.ts'
 import tools from '../../src-tauri/src/tools.json' with { type: 'json' }
-import { AS_ANYONE, canGesture, gesturesOf, type Rises, risesOf } from '../looking.ts'
+import { AS_ANYONE, canGesture, gesturesOf, type Rises, risesOf, wavesOf } from '../looking.ts'
 import { asItIs, asWanted, megabytesOf, QUALITIES, sidesFor, sizedTo } from './written.ts'
 import { refuseCut } from './bench.ts'
 import { nameOfClient } from './agentDesk.ts'
@@ -562,6 +562,7 @@ export class Agent {
     if (!id) throw new NotDone('not_found', `There is no figure ${key}. get_project lists them.`)
     const playback = (await this.host.manifest(id)).anime25dPlayback as Parameters<typeof gesturesOf>[0]
     const hands = gesturesOf(playback)
+    const waves = wavesOf(playback)
     const flatOf = (side: 'L' | 'R') => hands[side].filter(gesture => !playback.layers.some(layer => layer.role === 'arm-variant' && layer.side === side && layer.armVariant?.gesture === gesture && layer.armVariant.model))
     const flat = { L: flatOf('L'), R: flatOf('R') }
     return {
@@ -569,7 +570,9 @@ export class Agent {
         key, source_name: figure?.name ?? film?.name, version: id, versions: figure?.versions ?? [id],
         full_body: typeof (playback as { anchors?: { groundY?: unknown } }).anchors?.groundY === 'number',
         gestures: { L: hands.L, R: hands.R, ...(hands.L.length + hands.R.length === 0 ? { how: 'No gesture was drawn for her. Do without; the user can draw some on the website.' } : {}) },
-        ...(flat.L.length + flat.R.length > 0 ? { drawn_flat: { ...flat, how: 'These arms have no bones: they are seen as they were drawn, and what is worn on the hand is not.' } } : {}),
+        ...(flat.L.length + flat.R.length > 0 ? { drawn_flat: { ...flat, how: 'These arms have no bones: they are seen as they were drawn, and what is worn on the hand is not. Raised, they do not wave.' } } : {}),
+        // As her player has it: seen near, a hand waves slower.
+        ...(waves.length > 0 ? { waves: { hands: waves, a_second: playback.layers.some(layer => layer.armVariant?.gesture === 'wave' && layer.armVariant.model && 'restHand' in layer.armVariant.model) ? 1.6 : 1.15, how: 'How often a hand to and fro in a wave by itself: rate is times that, reach how far. To wave with music, have it go to and fro once in a beat or two.' } } : {}),
         ...madeTold(playback),
         curves: CURVES_TOLD,
         roles: { of: askable((playback as unknown as Playback).layers.map(({ role }) => role as string)), how: 'What she is drawn of beside her face, for parts of a scene.' },
@@ -1114,7 +1117,7 @@ const isMoved = (was: Segment | undefined, now: Segment) => was !== undefined &&
 const besideTime = ({ start: _, source: __, locked: ___, of: ____, ...segment }: Segment) => JSON.stringify(segment)
 
 /** What the part motion can move. */
-const CURVES_TOLD = { ...Object.fromEntries(CONTROL_NAMES.map(name => [name, { min: CONTROLS[name].min, max: CONTROLS[name].max, rest: CONTROLS[name].rest }])), how: 'For segments of the part motion, in values. Left and right are the picture’s: turn, tilt, lean and lookX go left below 0, right above. up and lookY: up above 0. bend: forward above 0. lidLeft, lidRight: 0 shut, 1 open. lips: down below 0, a smile above.' }
+const CURVES_TOLD = { ...Object.fromEntries(CONTROL_NAMES.map(name => [name, { min: CONTROLS[name].min, max: CONTROLS[name].max, rest: CONTROLS[name].rest }])), how: 'For segments of the part motion, in values. Left and right are the picture’s: turn, tilt, lean and lookX go left below 0, right above. up and lookY: up above 0. bend: forward above 0. lidLeft, lidRight: 0 shut, 1 open. lips: down below 0, a smile above. browLeft, browRight: each on top of brows.' }
 
 /** Steps that are made of several, or after which others are elsewhere. */
 const TOGETHER: readonly string[] = ['copy', 'shift', 'insert_time', 'remove_time', 'put_action']
@@ -1149,7 +1152,7 @@ function stepOf(step: AskedStep, index: number, film: Film, canvas: Size = film.
       const id = need(step.id, 'id')
       // One who is seen all along has no segment of it yet.
       const was = lined(film).segments.find(segment => segment.id === id)
-      const set = still(ways(only(need(step.set, 'set'), ['move', 'zoom', 'x', 'y', 'roll', 'turn', 'depth', 'hand', 'beat', 'slide', 'alone', 'part', 'kind', 'start', 'duration', 'amount', 'side', 'peak', 'fadeIn', 'fadeOut', 'ease', 'curve', 'repeat', 'then', 'cut', 'together', 'locked', 'media', 'mouth', 'into', 'gain', 'text', 'under', 'strong', 'take', 'layout', 'who', 'stand', 'enter', 'leave', 'scene', 'values', 'row', 'layer', 'place', 'keys', 'opacity', 'lights', 'blend', 'mask', 'only'], index), was?.row))
+      const set = still(ways(only(need(step.set, 'set'), ['move', 'zoom', 'x', 'y', 'roll', 'turn', 'depth', 'hand', 'beat', 'slide', 'alone', 'part', 'kind', 'start', 'duration', 'amount', 'side', 'peak', 'fadeIn', 'fadeOut', 'ease', 'curve', 'repeat', 'rate', 'reach', 'then', 'cut', 'together', 'locked', 'media', 'mouth', 'into', 'gain', 'text', 'under', 'strong', 'take', 'layout', 'who', 'stand', 'enter', 'leave', 'scene', 'values', 'row', 'layer', 'place', 'keys', 'opacity', 'lights', 'blend', 'mask', 'only'], index), was?.row))
       if (set.row !== undefined && !(was && isLaid(was.row) && isLaid(set.row))) throw new Refused(index, `row is changed between ${LAID.join(' and ')} only`)
       if ('who' in set) Object.assign(set, { who: whoOf(set.who) })
       if (String(set.layout) === '') Object.assign(set, { layout: undefined })
@@ -1417,7 +1420,7 @@ function notesOn(film: Film, changed: readonly Segment[], most: (who: Who) => Ri
     if (segment.part === 'gesture' && film.action && !loops(film) && segment.then !== 'hold' && endOf(segment) > ends - LOWERED + 0.01) notes.push(`${segment.id}: the hand is still coming down when the ${line ? 'line' : 'action'} ends. ${line ? `End it by ${thousandths(ends - LOWERED)} s, or leave it out of a line this short.` : `${ends - LOWERED - segment.start >= 1.5 ? `End it by ${Math.round((ends - LOWERED) * 100) / 100} s, or make` : 'Make'} the action longer.`}`)
     const far = segment.kind === 'rise' || segment.kind === 'sink' ? most(segment.who)?.[segment.kind] : undefined
     if (far !== undefined && segment.amount > far) notes.push(`${segment.id}: this figure goes no further than ${far}: more changes nothing.`)
-    if (segment.part === 'gesture' && segment.amount < 1) notes.push(`${segment.id}: a gesture is as it was drawn; its amount changes nothing.`)
+    if (segment.part === 'gesture' && segment.amount < 1) notes.push(`${segment.id}: a gesture is as it was drawn; its amount changes nothing.${segment.kind === 'wave' ? ' How far a hand waves is its reach.' : ''}`)
     if (segment.part === 'gesture' && segment.duration < 1.5) notes.push(`${segment.id}: shorter than 1.5 s a hand is hardly up before it is lowered.`)
     if (segment.row === 'caption' && segment.amount < 1) notes.push(`${segment.id}: the amount of a caption changes nothing. Taken out, it is not seen.`)
     if (segment.kind === 'wind' && loops(film)) notes.push(`${segment.id}: the wind never comes round again, so a loop leaves it out.`)

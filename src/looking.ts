@@ -70,6 +70,11 @@ export function gesturesOf(playback: Playback): Gestures {
   return { L: of('L'), R: of('R') }
 }
 
+/** The hands whose raised arm has bones: such a one waves, one that has none is seen as it was drawn. */
+export function wavesOf(playback: Playback): readonly Anime25DArmSide[] {
+  return (['L', 'R'] as const).filter(side => playback.layers.some(layer => layer.role === 'arm-variant' && layer.side === side && layer.armVariant?.gesture === 'wave' && layer.armVariant.model))
+}
+
 /** How far one rises and sinks, 1 being as far as anyone does. */
 export interface Rises { readonly rise: number, readonly sink: number }
 export const AS_ANYONE: Rises = { rise: 1, sink: 1 }
