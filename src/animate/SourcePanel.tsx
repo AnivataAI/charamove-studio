@@ -104,7 +104,7 @@ export function Figures({ known, characters, chosen, disabled, onFigure }: { kno
 const LIVELY = [0.3, 1, 1.8] as const
 
 /** What the film that is open is made of. `last`: the line of dialogue that was looked at last. */
-export function Source({ last, onChoose, onVoices, onTable, host, bench, state, film, known, characters, taking, onPut, onFigure, onJoin, onLeave, onDraft, onFit, onError }: { last: string | null, onChoose: (id: string) => void, onVoices: (folder: boolean) => void, onTable: (table: string) => boolean, host: StudioHost, bench: Bench, state: BenchState, film: Film, known: Known, characters: Characters | null, taking: boolean, onPut: (role: 'voice' | 'backing' | 'picture' | 'performance') => void, onFigure: (figure: Figure) => void, /** Puts one more in the film. */ onJoin: (figure: Figure) => void, onLeave: (who: Who) => void, onDraft: (settings: Film['draft']) => void, onFit: (who: Who) => void, onError: (error: unknown) => void }) {
+export function Source({ last, onChoose, onVoices, onTable, host, bench, state, film, known, characters, taking, onPut, onFigure, onJoin, onLeave, onDraft, onFit, onError }: { last: string | null, onChoose: (id: string) => void, onVoices: (folder: boolean) => void, onTable: (table: string) => boolean, host: StudioHost, bench: Bench, state: BenchState, film: Film, known: Known, characters: Characters | null, taking: boolean, onPut: (role: 'voice' | 'backing' | 'effect' | 'picture' | 'performance') => void, onFigure: (figure: Figure) => void, /** Puts one more in the film. */ onJoin: (figure: Figure) => void, onLeave: (who: Who) => void, onDraft: (settings: Film['draft']) => void, onFit: (who: Who) => void, onError: (error: unknown) => void }) {
   const [picking, setPicking] = useState<'swap' | 'add' | null>(null)
   const all = figuresOf(known)
   const { who } = bench
@@ -219,6 +219,7 @@ export function Source({ last, onChoose, onVoices, onTable, host, bench, state, 
       {making}
       {performance}
       {sound('backing')}
+      <Field name={words.effect} aside={<Link name={copy.setTo(words.effect, words.put)} onClick={() => onPut('effect')}>{words.put}</Link>}><p className="hint">{words.effectHow}</p></Field>
       <Field name={words.picture} aside={<Link name={words.addPicture} onClick={() => onPut('picture')}>{words.put}</Link>}><p className="hint">{words.pictureHow}</p></Field>
       <SceneField bench={bench} onChoose={onChoose} onError={onError} />
       </>}

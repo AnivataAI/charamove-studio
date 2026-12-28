@@ -3,7 +3,7 @@
 import type { Film, Segment } from '../animate/document.ts'
 import type { Levels } from './levels.ts'
 import type { Letter, Room, SaidLine, Sheet } from './sense.js'
-import { endOf } from '../animate/document.ts'
+import { endOf, isTune } from '../animate/document.ts'
 import { standsMost } from '../animate/cast.ts'
 import { roomBeside } from '../animate/lettering.ts'
 import { pulseOf } from '../animate/pulse.ts'
@@ -47,7 +47,8 @@ export function sheetOf(film: Pick<Film, 'segments' | 'media' | 'seconds' | 'sta
   const count = Math.ceil(((scene.into ?? 0) + scene.duration) * RATE) + 2
   const rows = { loud: new Uint8Array(count), bands: new Uint8Array(count * BANDS), voice: new Uint8Array(count) }
   for (const { row, kind, start, duration, into = 0, media, gain = 1 } of film.segments) {
-    const levelled = row === 'sound' ? levels.get(media!) : undefined
+    // What goes with the music does not go with a sound here and there.
+    const levelled = isTune({ row, kind }) ? levels.get(media!) : undefined
     if (!levelled) continue
     for (let index = Math.max(0, Math.ceil((start - zero) * RATE)); index < Math.min(count, (start + duration - zero) * RATE); index += 1) {
       const at = Math.round((index / RATE + zero - start + into) * RATE)

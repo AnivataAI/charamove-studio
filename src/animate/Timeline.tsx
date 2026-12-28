@@ -84,10 +84,11 @@ const partLine = (part: Part): Line => ({ key: part, name: words.rows[part], ico
 const shotsLine = (): Line => ({ key: 'camera', name: words.rows.camera, icon: 'camera', holds: ({ row }) => row === 'camera' })
 
 /** What is read, what is heard and what stands behind her: an action has none. */
-const filmLines = (): readonly Line[] => [
+const filmLines = (film: Film): readonly Line[] => [
   { key: 'caption', name: words.rows.caption, icon: 'caption', holds: ({ row }) => row === 'caption' },
   { key: 'voice', name: words.rows.voice, icon: 'voice', holds: ({ kind }) => kind === 'voice', tall: true },
   { key: 'backing', name: words.rows.backing, icon: 'music', holds: ({ kind }) => kind === 'backing', tall: true },
+  ...(film.segments.some(({ kind }) => kind === 'effect') ? [{ key: 'effect', name: words.rows.effect, icon: 'effect' as const, holds: ({ kind }: Segment) => kind === 'effect', tall: true }] : []),
 ]
 
 /** What is drawn before everyone, and behind them: what lies over another is on a row above it. */
@@ -180,7 +181,7 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
       ...(film.action ? [] : [shotsLine(), ...castLines(wholeFilm(film))]),
       ...hers,
       { key: 'mouth', name: words.rows.mouth, icon: 'mouth', holds: ({ row }) => row === 'mouth' },
-      ...(film.action ? filmLines().filter(({ key }) => film.action!.lines && key === 'voice') : [...filmLines(), ...laidLines(film)]),
+      ...(film.action ? filmLines(film).filter(({ key }) => film.action!.lines && key === 'voice') : [...filmLines(film), ...laidLines(film)]),
     ]
   }, [film.segments, film.scenes, film.action, film.figure, film.others, language])
 

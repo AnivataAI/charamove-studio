@@ -951,7 +951,7 @@ export class Agent {
     return words
   }
 
-  private async addMedia({ as: role, path, text: given, language, readings, at, who: id, base_rev }: { who?: string, as: 'voice' | 'backing' | 'picture' | 'image' | 'words' | 'performance', path?: string, text?: string, language?: 'ja' | 'zh' | 'en', readings?: Record<string, string>, at?: number, base_rev: string }, by: By): Promise<Done> {
+  private async addMedia({ as: role, path, text: given, language, readings, at, who: id, base_rev }: { who?: string, as: 'voice' | 'backing' | 'effect' | 'picture' | 'image' | 'words' | 'performance', path?: string, text?: string, language?: 'ja' | 'zh' | 'en', readings?: Record<string, string>, at?: number, base_rev: string }, by: By): Promise<Done> {
     const store = this.store()
     const read = this.read(base_rev)
     const who = this.whoIn(store.film, id)

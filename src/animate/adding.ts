@@ -5,7 +5,7 @@ import type { Film, Part, Segment } from './document.ts'
 import { CAPTION_FADE } from './captions.ts'
 import { comingOf } from './camera.ts'
 import { cutsIn } from './cuts.ts'
-import { axesOf, BREATH, endOf, inBreaths, laneOf, LONGEST, LONGEST_ACTION, mayJoin, SHORTEST, wrongAction } from './document.ts'
+import { axesOf, BREATH, endOf, inBreaths, isTune, laneOf, LONGEST, LONGEST_ACTION, mayJoin, SHORTEST, wrongAction } from './document.ts'
 import { lineAt } from './lines.ts'
 import { ARM_TIME, FADES, peakOf } from './sample.ts'
 
@@ -81,7 +81,7 @@ type Room = Pick<Film, 'segments' | 'seconds' | 'action'> & Partial<Pick<Film, '
 /** How long `film` is made for something to end in it at `until`: as long as it is, where what is heard, or a line, says that. */
 export function lengthFor(film: Room, until: number): number {
   const { action, seconds, segments, frame } = film
-  if (until <= seconds + 0.0005 || action?.lines || segments.some(({ row }) => row === 'sound')) return seconds
+  if (until <= seconds + 0.0005 || action?.lines || segments.some(isTune)) return seconds
   if (action?.loop) {
     const long = Math.max(seconds, inBreaths(Math.ceil(until / BREATH - 0.001) * BREATH))
     // It is whole pictures too, or stays as it is.

@@ -37,7 +37,7 @@ import { exportMouths } from './exportMouths.ts'
 import { lineAt, linesFile, writtenLines } from './lines.ts'
 import { loops, once } from './loop.ts'
 import { frameOf, likeThat, readyAction, seenAs, WHOLE } from './readyActions.ts'
-import { endOf, idsOf, isByPicture, LONGEST, mediaOf, newFilm, readFilm, SHORTEST, withLook, wrongAction, newId } from './document.ts'
+import { endOf, idsOf, isByPicture, isTune, LONGEST, mediaOf, newFilm, readFilm, SHORTEST, withLook, wrongAction, newId } from './document.ts'
 import { FigureRun } from './figureRun.ts'
 import { FilmStore } from './filmStore.ts'
 import { draft } from './draft.ts'
@@ -51,6 +51,7 @@ import { mouthByTimes } from './mouth.ts'
 import { pulseOf, withMusic, type BeatFix } from './pulse.ts'
 import { layerOver } from './layers.ts'
 import { roomFor } from './room.ts'
+import { lengthFor } from './adding.ts'
 import { newRecording, putIn } from './ownAction.ts'
 import { tonesFor } from './tones.ts'
 import { know } from './aside.ts'
@@ -177,7 +178,7 @@ function beginningIn(film: Film, looked: number, at?: number): { start: number, 
   if (film.action?.lines && !line) throw new Error('no-lines')
   const [begins, ends] = line ? [line.start, endOf(line)] : [0, film.seconds]
   // One in which nothing is heard is made longer.
-  const grows = !film.action && !film.segments.some(({ row }) => row === 'sound')
+  const grows = !film.action && !film.segments.some(isTune)
   if (at !== undefined && !line && at > Math.max(begins, (grows ? LONGEST : ends) - 0.5)) throw new Error('after-end')
   // From the beginning where next to nothing would go on it, as at the end of what was just played.
   const wanted = at ?? looked
@@ -1012,9 +1013,9 @@ export class Bench {
 
   /**
    * Takes a file in and puts it on the timeline: a sound as the voice or what goes with it, in place of the one
-   * there; a picture or a video behind her from where the film is looked at, or as `image` only kept, for a scene to draw with. The film is made as long as what is heard.
+   * there, or as an effect from where the film is looked at; a picture or a video behind her from where the film is looked at, or as `image` only kept, for a scene to draw with. The film is made as long as what is heard.
    */
-  async addMedia(path: string, role: 'voice' | 'backing' | 'picture' | 'image', asked: { at?: number, by?: By, read?: number, /** Whom the user works on when left out. */ who?: Who } = {}): Promise<{ media: string, segment: string }> {
+  async addMedia(path: string, role: 'voice' | 'backing' | 'effect' | 'picture' | 'image', asked: { at?: number, by?: By, read?: number, /** Whom the user works on when left out. */ who?: Who } = {}): Promise<{ media: string, segment: string }> {
     const { at, who, ...more } = { who: this.who, ...asked }
     const { store } = this.state
     if (!store) throw new Error('no film is open')
@@ -1049,6 +1050,12 @@ export class Bench {
       const until = Math.min(film.seconds, ...after)
       const segment = { row: 'backdrop', kind: kept.kind, start: now, duration: until - now, media: id } as const
       steps.push({ do: 'add', segment: { ...segment, ...layerOver(film, segment) } })
+    } else if (role === 'effect') {
+      const start = Math.max(0, Math.min(at ?? this.time, film.seconds - 0.1))
+      const long = Math.max(SHORTEST, Math.round(sound!.duration * 1000) / 1000)
+      const seconds = lengthFor(film, start + long)
+      if (seconds > film.seconds) steps.push({ do: 'film', set: { seconds } })
+      steps.push({ do: 'add', segment: { row: 'sound', kind: role, start, duration: Math.max(SHORTEST, Math.min(long, seconds - start)), media: id } })
     } else {
       // Each has a voice of their own.
       const whose = role === 'voice' ? who : undefined
