@@ -48,6 +48,8 @@ interface Props {
   /** Moves an added piece the pointer drags to (`x`, `y`), canvas pixels; absent, they are not dragged. */
   onMoveAddition?: (target: string, dx: number, dy: number) => void
   onError: (error: unknown) => void
+  /** Her graphics were taken: she is to be made anew, on another canvas. */
+  onLost?: () => void
   /** Drawn over the figure, its box the canvas's (a tool painting on the figure). */
   overlay?: ReactNode
   /** `overlay` is there also while another figure is made ready: words are being written in it. */
@@ -79,7 +81,7 @@ const WAITING_MS = 100
 /** How long (ms) after she last came nearer she is drawn as finely as she is seen. */
 const FINE_AFTER = 160
 
-export function FigureStage({ manifest, atlasUrl, preview, pose, reaching, light, shakes, pickable, onPick, onMenu, onPickAddition, onMoveAddition, onError, overlay, overlayStays, marks, stands, arms, looks, seenAt, onShown }: Props) {
+export function FigureStage({ manifest, atlasUrl, preview, pose, reaching, light, shakes, pickable, onPick, onMenu, onPickAddition, onMoveAddition, onError, onLost, overlay, overlayStays, marks, stands, arms, looks, seenAt, onShown }: Props) {
   const areaRef = useRef<HTMLDivElement>(null)
   /** Where the canvas is in its parent, for the overlay. */
   const [box, setBox] = useState<{ left: number, top: number, width: number, height: number } | null>(null)
@@ -112,8 +114,8 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, reaching, light
   const [swinging, setSwinging] = useState(false)
   /** The shakes there were when this stage was made, or since: only one more is a shake of this figure. */
   const counted = useRef(shakes)
-  const latest = useRef({ manifest, preview, pose, shaded, waiting, pickable, onPick, onPickAddition, onMoveAddition, onError, onShown })
-  latest.current = { manifest, preview, pose, shaded, waiting, pickable, onPick, onPickAddition, onMoveAddition, onError, onShown }
+  const latest = useRef({ manifest, preview, pose, shaded, waiting, pickable, onPick, onPickAddition, onMoveAddition, onError, onLost, onShown })
+  latest.current = { manifest, preview, pose, shaded, waiting, pickable, onPick, onPickAddition, onMoveAddition, onError, onLost, onShown }
   /** The piece being dragged: where the press was on the canvas, and how far it is moved since. */
   const drag = useRef<{ name: string, from: { x: number, y: number }, client: { x: number, y: number }, moved: boolean, frame: number, to: { x: number, y: number } | null } | null>(null)
   /** Set when a drag ends, so the click that follows does not pick a layer. */
@@ -247,6 +249,11 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, reaching, light
     if (canvas.closest('[inert]')) {
       last.current = now
       return
+    }
+    // Looked at again, she may have lost them behind: WebKit has a page keep so many, and takes back what was long not drawn on.
+    if (canvas.getContext('webgl2')?.isContextLost()) {
+      cancelAnimationFrame(frame.current)
+      return latest.current.onLost?.()
     }
     if (latest.current.waiting && now - last.current < WAITING_MS) return
     if (shakenAt.current !== null) {

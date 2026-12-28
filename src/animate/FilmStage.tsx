@@ -130,6 +130,8 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
             there = false
           }
         } catch (error) {
+          // Its graphics were taken for others: it is made anew, and drawn once it is there.
+          if (one.gone && bench.revive()) return
           onError(error)
         }
       }

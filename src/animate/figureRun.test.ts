@@ -226,3 +226,15 @@ test('a light comes from the same side of the picture however one is turned or m
   assert.deepEqual(seen({ angle: 45, flip: true }), at(105))
   assert.equal(turnedLight(null, { flip: true }), null)
 })
+
+test('one whose graphics were taken says so, and draws nothing over what is there; one let go of does not', () => {
+  const { run } = made()
+  run.setFilm(filmOf())
+  assert.equal(run.gone, false)
+  Object.assign(run, { graphics: { isContextLost: () => true } })
+  assert.equal(run.gone, true)
+  assert.throws(() => run.go(1, Infinity), /figure-lost/)
+  assert.throws(() => run.show(1), /figure-lost/)
+  Object.assign(run, { disposed: true })
+  assert.equal(run.gone, false)
+})

@@ -174,6 +174,8 @@ export interface BenchState {
 }
 
 /** Of a figure whose package is not on this computer, as with a film from elsewhere. */
+/** Taken again so soon (ms), their graphics are not merely needed elsewhere: it is told of. */
+const AGAIN = 5000
 const notHere = (error: unknown) => (String(error instanceof Error ? error.message : error).includes('is missing its') ? new Error('figure-not-here') : error)
 
 /** Where in `film` a performance begins that is put in while it is `looked` at, or `at`; and how far it may go on. */
@@ -609,6 +611,21 @@ export class Bench {
     }))
   }
   private readonly coming = new Map<string, Promise<void>>()
+
+  /** Whether one of them lost its graphics. */
+  private get interrupted(): boolean {
+    return [this.state.her, ...this.state.others.values()].some(her => her?.run.gone)
+  }
+
+  /** Makes those anew whose graphics were taken; false when that was only just done, and it is not to go on so. */
+  revive(): boolean {
+    if (this.state.loading || this.state.joining) return true
+    if (performance.now() - this.revived < AGAIN) return false
+    this.revived = performance.now()
+    Promise.all([this.loadFigure(), this.loadOthers()]).catch(this.onError)
+    return true
+  }
+  private revived = -Infinity
   /** The packages of others that could not be loaded: not tried again at every change. */
   private readonly lost = new Set<string>()
 
@@ -1167,6 +1184,10 @@ export class Bench {
     this.transport.stop()
     const turn = ++this.turn
     if (!this.state.playing) this.put({ playing: true })
+    if (this.interrupted && this.revive()) {
+      await this.loaded()
+      if (turn !== this.turn) return
+    }
     const run = this.state.her?.run
     const began = performance.now()
     // Heard and seen begin together: she is brought there first, and whoever is there with her.
