@@ -158,3 +158,28 @@ test('what a light needs is had ready for a picture that is to light her, too', 
   }
   assert.deepEqual([await wants({}), await wants({ lights: 0.5 })], [false, true])
 })
+
+test('come to in the midst of a film, her clock is what it is in all of it', () => {
+  const cut = (id: string, start: number) => ({ id, row: 'her', part: 'head', kind: 'left', start, duration: 2, amount: 1, cut: 'in' }) as Segment
+  const clocked = (film: Film) => {
+    const { player, run } = made()
+    const tick = player.tick.bind(player)
+    const one = { run, clock: 0, go: (time: number) => { while (!run.go(time, Infinity)) { /* on her way */ } return one.clock } }
+    player.tick = seconds => { one.clock += seconds; tick(seconds) }
+    run.setFilm(film)
+    return one
+  }
+  for (const fps of [24, 30, 60]) for (const cuts of [[], [5], [0, 5, 9], [9.4]]) {
+    const film = filmOf(...cuts.map((at, index) => cut(`c${index}`, at)))
+    const [whole, part, first] = [clocked(film), clocked(film), Math.round(9.5 * fps)]
+    for (let frame = 0; frame < first; frame += 1) {
+      whole.go(frame / fps)
+      part.run.pass(frame / fps)
+    }
+    assert.equal(part.clock, 0)
+    for (let frame = first; frame < 12 * fps; frame += 1) {
+      const [is, wanted] = [part.go(frame / fps), whole.go(frame / fps)]
+      assert.ok(Math.abs(is - wanted) < 1e-6, `${fps} fps, cut at ${cuts}, frame ${frame}: ${is}, not ${wanted}`)
+    }
+  }
+})

@@ -15,7 +15,7 @@ import type { Way } from './steer.ts'
 import { comingOf, shotsOf, shotViewAt, viewAt } from '../animate/camera.ts'
 import { around, type View } from '../animate/lens.ts'
 import { givenTo, isSeen } from '../animate/compose.ts'
-import { endOf } from '../animate/document.ts'
+import { endOf, isTune } from '../animate/document.ts'
 import { alsoAt, cutOf, frontAt, onlyOf, onSide, seenAt, sidesFor, worksOn, type Of } from '../animate/sides.ts'
 import { cardFor } from './card.ts'
 import { codeOf, hashOf } from './code.ts'
@@ -117,7 +117,7 @@ const about = new WeakMap<Film, { said: string, near: Map<string, number>, steer
 function aboutOf(film: Film) {
   let had = about.get(film)
   if (!had) {
-    const heard = film.segments.filter(({ row }) => row === 'sound' || row === 'caption' || row === 'mouth').map(({ kind, row, start, duration, into, gain, media, who, text, under, strong }) => [row, kind, start, duration, into, gain, media, who, text, under, strong])
+    const heard = film.segments.filter(({ row, kind }) => isTune({ row, kind }) || row === 'caption' || row === 'mouth').map(({ kind, row, start, duration, into, gain, media, who, text, under, strong }) => [row, kind, start, duration, into, gain, media, who, text, under, strong])
     about.set(film, had = { said: hashOf(JSON.stringify([film.seconds, film.frame.width, film.frame.height, film.seed, heard, Object.entries(film.media).map(([id, { hash, beats }]) => [id, hash, beats])])), near: new Map(), steered: steered() })
   }
   return had
@@ -332,8 +332,8 @@ class Running {
 
   private async placed(film: Film, segment: Segment): Promise<Placed> {
     const levels = new Map<string, Levels>()
-    for (const { row, media } of film.segments) {
-      const sound = row === 'sound' ? this.kept.sounds.get(media!) : undefined
+    for (const { row, kind, media } of film.segments) {
+      const sound = isTune({ row, kind }) ? this.kept.sounds.get(media!) : undefined
       if (sound && !levels.has(media!)) levels.set(media!, await levelsOf(sound))
     }
     const named = this.known.params.flatMap(param => (param.kind === 'image' ? [segment.values?.[param.key] ?? param.value] : [])).filter(id => typeof id === 'string' && film.media[id]?.kind === 'picture') as string[]

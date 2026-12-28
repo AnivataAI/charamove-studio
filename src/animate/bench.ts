@@ -1051,7 +1051,10 @@ export class Bench {
       const segment = { row: 'backdrop', kind: kept.kind, start: now, duration: until - now, media: id } as const
       steps.push({ do: 'add', segment: { ...segment, ...layerOver(film, segment) } })
     } else if (role === 'effect') {
-      const start = Math.max(0, Math.min(at ?? this.time, film.seconds - 0.1))
+      // Where nothing says how long the film is, it goes on for as long as that is heard.
+      const ends = film.action || film.segments.some(isTune) ? film.seconds : LONGEST
+      if (at !== undefined && at > ends - 0.1) throw new Error('after-end')
+      const start = Math.max(0, at ?? Math.min(this.time, film.seconds - 0.1))
       const long = Math.max(SHORTEST, Math.round(sound!.duration * 1000) / 1000)
       const seconds = lengthFor(film, start + long)
       if (seconds > film.seconds) steps.push({ do: 'film', set: { seconds } })
@@ -1060,7 +1063,7 @@ export class Bench {
       // Each has a voice of their own.
       const whose = role === 'voice' ? who : undefined
       const goes = (each: Film['segments'][number]) => each.row === 'sound' && each.kind === role && each.who === whose
-      const others = film.segments.filter(each => each.row === 'sound' && !goes(each))
+      const others = film.segments.filter(each => isTune(each) && !goes(each))
       for (const each of film.segments) if (goes(each)) steps.push({ do: 'remove', id: each.id })
       steps.push({ do: 'add', segment: { row: 'sound', kind: role, start: 0, duration: Math.max(0.05, sound!.duration), media: id, ...(whose === undefined ? {} : { who: whose }) } })
       steps.push({ do: 'film', set: { seconds: Math.max(0.5, Math.round(sound!.duration * 1000) / 1000, ...others.map(endOf)) } })

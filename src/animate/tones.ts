@@ -7,7 +7,7 @@ import type { Film, Segment } from './document.ts'
 import { codeOf } from '../scenes/code.ts'
 import { apart } from '../scenes/steer.ts'
 import { compose, shareOf } from './compose.ts'
-import { endOf } from './document.ts'
+import { endOf, isTune } from './document.ts'
 import { behindAt, joins } from './sides.ts'
 
 /** From one time to another; `colour`: a grey, #rrggbb. */
@@ -54,7 +54,7 @@ export function stretchesOf(film: Film): Stretch[] {
   const all = film.segments.filter(({ row }) => row === 'backdrop' || (row === 'front' && !isUnder(film)))
   const edges = [...new Set(all.flatMap(segment => [segment.start, endOf(segment)]).map(at => Math.round(Math.min(film.seconds, at) * 1000) / 1000))].sort((a, b) => a - b)
   const { width, height, background } = film.frame
-  const heard = shortOf(film.segments.filter(({ row }) => row === 'sound').map(({ start, duration, into, gain, media }) => [start, duration, into, gain, film.media[media!]?.hash, film.media[media!]?.beats]))
+  const heard = shortOf(film.segments.filter(isTune).map(({ start, duration, into, gain, media }) => [start, duration, into, gain, film.media[media!]?.hash, film.media[media!]?.beats]))
   const touching = (one: Segment, from: number, to: number) => one.start < to - 0.001 && endOf(one) > from + 0.001
   const stretches = edges.slice(1).flatMap((to, index): Stretch[] => {
     const from = edges[index]

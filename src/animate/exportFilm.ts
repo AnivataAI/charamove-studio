@@ -53,6 +53,8 @@ export async function drawer({ film, size, run, backdrops, signal }: Drawn, hear
   heard(true)
   return {
     canvas,
+    /** Has them be at `time` as if they had been drawn by then, without that. */
+    pass: (time: number) => { for (const { run: one } of run ? castFor(film, run, time, size.height) : []) one.pass?.(time) },
     draw: async (time: number) => {
       for (const { run: one, high } of run ? castFor(film, run, time, size.height) : []) {
         one.fit(high)
@@ -136,6 +138,8 @@ export async function exportFilm({ host, film, as, part, run, backdrops, sounds,
       if (busy) moved = performance.now()
       check()
     })
+    // What is written of it is what all of it has there.
+    for (let index = 0; index < first; index += 1) frames.pass(index / frame.fps)
     for (let index = 0; index < count; index += 1) {
       const time = index / frame.fps
       await frames.draw((first + index) / frame.fps)

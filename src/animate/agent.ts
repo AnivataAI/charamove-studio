@@ -1374,8 +1374,8 @@ function oversIn(film: Film): Map<string, Segment> {
   /** The one that goes on longest so far. */
   const lasts = new Map<string, Segment>()
   for (const segment of film.segments.toSorted((a, b) => a.start - b.start)) {
-    // Those before everyone lie over each other.
-    if (segment.row === 'front') continue
+    // Those before everyone lie over each other, and sounds are heard at once.
+    if (segment.row === 'front' || segment.kind === 'effect') continue
     const lane = String(laneOf(segment))
     const last = lasts.get(lane)
     if (last && endOf(last) > segment.start + 0.01) {

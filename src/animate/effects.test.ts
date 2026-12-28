@@ -1,7 +1,7 @@
 import type { Step } from './commands.ts'
 import type { Film } from './document.ts'
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { after, test } from 'node:test'
 import { lengthFor } from './adding.ts'
 import { copied } from './arrange.ts'
 import { done } from './commands.ts'
@@ -33,4 +33,31 @@ test('a film is as long as its voice or its music, not as a sound here and there
 test('it goes with the time that is put in, and is cut where that is', () => {
   const f = done(film(effect('a', 1), effect('b', 6)), [{ do: 'insert', at: 2, seconds: 3 }], 'hand')
   assert.deepEqual(f.segments.map(({ start, duration, into = 0 }) => [start, duration, into]).sort((a, b) => a[0] - b[0]), [[1, 1, 0], [5, 1, 1], [9, 2, 0]])
+})
+
+test('put in by an AI, it goes where it is told, and is no trouble to another', async () => {
+  // As the page has them.
+  class Sound { duration: number; sampleRate = 1000; length: number; numberOfChannels = 1; constructor(duration: number) { this.duration = duration; this.length = duration * 1000 } getChannelData() { return new Float32Array(this.length) } }
+  Object.assign(globalThis, { AudioBuffer: Sound, ImageBitmap: class {} })
+  const { Agent } = await import('./agent.ts')
+  const { Bench } = await import('./bench.ts')
+  const host = { films: async () => [], readFilm: async () => null, writeFilm: async () => {}, figures: async () => [], filmsFolder: async () => '/f', importMedia: async (path: string) => ({ hash: path[1].charCodeAt(0).toString(16).repeat(32), ext: 'wav', name: path, kind: 'sound', bytes: 9 }) } as never
+  const bench = new Bench(host, () => {})
+  Object.assign(bench, { decode: async ({ name }: { name: string }) => new Sound(Number(name[1])), listened: async () => undefined })
+  const agent = new Agent(host, bench, () => ({ state: 'none' }), () => {})
+  after(() => agent.dispose())
+  const ask = async (tool: string, args: Record<string, unknown> = {}) => agent.answer({ client: 'claude-code', from: 1, tool, args: tool === 'open_project' ? args : { base_rev: ((await agent.answer({ client: 'claude-code', from: 1, tool: 'get_project', args: {} })) as { data: { rev: string } }).data.rev, ...args } })
+  const all = () => bench.film!.segments.filter(({ row }) => row === 'sound').map(({ kind, start, duration }) => [kind, start, duration])
+  await ask('open_project', { new: 'x' })
+  await ask('add_media', { as: 'effect', path: '/3.wav', at: 2 })
+  const second = await ask('add_media', { as: 'effect', path: '/3.wav', at: 3 }) as { ok: boolean, data: object }
+  assert.ok(second.ok && !JSON.stringify(second.data).includes('takes over'))
+  // With nothing to say how long the film is, it goes on for as long as it is heard.
+  await ask('add_media', { as: 'effect', path: '/5.wav', at: 40 })
+  assert.deepEqual([all().at(-1), bench.film!.seconds], [['effect', 40, 5], 45])
+  // A voice says it: they are where they were, and one that would be after its end is not put in.
+  await ask('add_media', { as: 'voice', path: '/9.wav' })
+  assert.deepEqual([bench.film!.seconds, all().length], [9, 4])
+  const late = await ask('add_media', { as: 'effect', path: '/3.wav', at: 40 }) as { ok: boolean, code: string }
+  assert.deepEqual([late.ok, late.code, all().length], [false, 'bad_value', 4])
 })

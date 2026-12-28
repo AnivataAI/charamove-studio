@@ -41,7 +41,9 @@ export function ExportDialog({ bench, state, film, act, as, span, onAs, onExport
   const [picking, setPicking] = useState(false)
   const { action } = film
   const [what, setWhat] = useState<What>('film')
-  const [sheet, setSheet] = useState({ from: span?.from ?? 0, to: Math.min(film.seconds, span?.to ?? film.seconds), every: 3 })
+  const [asked, setAsked] = useState<{ from: number, to: number | null, every: number }>({ from: span?.from ?? 0, to: span?.to ?? null, every: 3 })
+  // To the end, however long the film gets meanwhile, until it is said otherwise.
+  const sheet = { ...asked, to: Math.min(film.seconds, asked.to ?? film.seconds) }
   const cells = what === 'sheet' || what === 'cuts' ? cellsOf(film, { what, ...sheet }, as.fps).length : null
   const pictures: Pictures | undefined = what === 'picture' ? { what, at: bench.time } : what === 'sheet' ? { what, ...sheet } : what === 'cuts' ? { what } : undefined
   const part = what === 'film' && !action && (sheet.from > 0 || sheet.to < film.seconds) ? { from: sheet.from, to: sheet.to } : undefined
@@ -73,14 +75,14 @@ export function ExportDialog({ bench, state, film, act, as, span, onAs, onExport
                   </Field>
                   {(what === 'film' || what === 'sheet') && (
                     <div className="pair">
-                      <Seconds name={words.from} value={sheet.from} min={0} max={sheet.to} onChange={from => setSheet({ ...sheet, from })} />
-                      <Seconds name={words.until} value={sheet.to} min={sheet.from} max={film.seconds} onChange={to => setSheet({ ...sheet, to })} />
+                      <Seconds name={words.from} value={sheet.from} min={0} max={sheet.to} onChange={from => setAsked({ ...asked, from })} />
+                      <Seconds name={words.until} value={sheet.to} min={sheet.from} max={film.seconds} onChange={to => setAsked({ ...asked, to })} />
                     </div>
                   )}
                   {(what === 'film' || what === 'picture') && <AsAFilm film={part ? { ...film, seconds: Math.max(0, part.to - part.from) } : film} as={as} still={what === 'picture'} onAs={onAs} />}
                   {what === 'sheet' && (
                     <Field name={words.everyFrames} aside={words.sheetsAre(cells!, sheetsOf(cells!))}>
-                      <Segments name={words.everyFrames} value={String(sheet.every)} choices={choicesOf(EVERY)} onPick={every => setSheet({ ...sheet, every: Number(every) })} />
+                      <Segments name={words.everyFrames} value={String(sheet.every)} choices={choicesOf(EVERY)} onPick={every => setAsked({ ...asked, every: Number(every) })} />
                     </Field>
                   )}
                   {what === 'file' && <p className="hint">{words.filmFile}</p>}
