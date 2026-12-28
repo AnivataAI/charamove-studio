@@ -21,7 +21,7 @@ import { wrongRecording } from './recording.ts'
 
 export const FORMAT = 'myriad-animation'
 /** The newest there is. A film is of the first until there is something in it that the first does not know: captions, then shots, then videos, then lines of dialogue, then lettering, then a LivLiv character, then a curve of one's own, then a laugh, then a Catchlight character, then what was recorded of a face, then more than one figure, or when each is seen, then a scene drawn by code, then one that works on the picture, then a shot that leans, is held by hand or has depth, then a scene that is for one figure alone, then what is set of one and changes as it goes on, then captions that keep off faces, then the parts of the figures, then a beam and a mouth of another size, then a shot of one alone, then a picture that lies somewhere or what changes as it goes on, then a wink and moves of one part that go on together, then moves written control by control, then sounds beside the voice and the music, then one brow raised by itself and how a hand waves. */
-export const VERSION = 31
+export const VERSION = 32
 const OLDEST = 1
 const KNOWN_SINCE: Partial<Record<Row, number>> = { caption: 2, camera: 3 }
 /** The version that knows of lines of dialogue. */
@@ -81,7 +81,7 @@ const WAVE_SINCE = 29
 /** And that of a video that goes slower, faster or not at all, and of one that passes over into its beginning. */
 const PACE_SINCE = 30
 /** And that of captions whose phrases have places of their own, that come as they are sung, or lie behind her, and of what they mean in one place. */
-const ARRANGED_SINCE = 31
+const ARRANGED_SINCE = 32
 /** And that of a mouth that opens less or more than usual. */
 export const MOUTH_SIZE_SINCE = 23
 /** How much less and how much more it may. */

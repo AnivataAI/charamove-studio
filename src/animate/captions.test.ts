@@ -213,7 +213,7 @@ test('those with places of their own are seen beside others, with what they mean
     line(1, 6, 'あ', { under: 'a', look: { arrange: 'rows', x: 0, y: 0 } }), line(3, 4, 'い', { under: 'b', look: { arrange: 'rows', x: 1, y: 0.3 } }), line(4, 1, 'う'), line(4.2, 1, 'え'),
     { do: 'film', set: { captions: { below: { x: 0.5, y: 1, size: 0.04 } } } },
   ], 'hand')
-  assert.equal(film.version, 31)
+  assert.equal(film.version, 32)
   assert.deepEqual([2, 3.5, 4.1, 4.5].map(time => captionsAt(film, time).map(({ text }) => text).join('')), ['あ', 'あい', 'あいう', 'あいえ'])
   const seen = paper()
   drawCaptions(seen as never, film, 3.5)
