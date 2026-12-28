@@ -134,3 +134,47 @@ test('what would begin after the end is left out, and moves can be another’s',
   const after = done(two, steps, 'hand')
   assert.deepEqual(ids.map(id => after.segments.find(segment => segment.id === id)!).map(({ row, who }) => [row, who]).sort(), [['caption', undefined], ['her', 'c2']])
 })
+
+/** The same at every time it is put to: numbers that go by thousandths, the same each run. */
+const chance = (seed: number) => () => (seed = (seed * 48271) % 2147483647) / 2147483647
+
+test('wherever time is put in or taken out, it can be, and leaves no hole and nothing twice', () => {
+  const next = chance(7)
+  const tiny = add(...Array.from({ length: 30 }, (_, index) => ({ row: 'mouth' as const, kind: 'a', start: 14 + index * 0.07, duration: 0.07 })))
+  const all = film({ do: 'change', id: 'c1', set: { duration: 5.02 } }, ...add({ id: 'c3', row: 'camera', kind: 'waist', start: 5.02, duration: 4.98 }), ...tiny)
+  for (let round = 0; round < 1500; round += 1) {
+    const from = round % 10 === 0 ? 0 : Math.round(next() * 19900) / 1000
+    const to = round % 7 === 0 ? 19.94 + Math.round(next() * 60) / 1000 : Math.min(20, from + 0.05 + Math.round(next() * 15000) / 1000)
+    for (const step of [{ do: 'insert', at: from, seconds: 0.04 + Math.round(next() * 3000) / 1000 }, ...(to - from >= 0.05 && to - from < 19.9 ? [{ do: 'excise', from, to }] : [])] as Step[]) {
+      const made = done(all, [step], 'hand')
+      const say = `${JSON.stringify(step)} ${JSON.stringify(where(made))}`
+      for (const row of ['camera', 'backdrop']) {
+        const line = made.segments.filter(segment => segment.row === row).sort((a, b) => a.start - b.start)
+        assert.equal(line[0]?.start, 0, say)
+        assert.ok(Math.abs(endOf(line.at(-1)!) - made.seconds) < 0.0015, say)
+        for (const [index, segment] of line.entries()) if (index > 0) assert.ok(Math.abs(endOf(line[index - 1]) - segment.start) < 0.0015, say)
+      }
+      assert.equal(new Set(made.segments.map(({ id }) => id)).size, made.segments.length)
+      readBack(made)
+    }
+  }
+})
+
+test('a sound does not fade out where what is between is taken out, and is known by names no one had', () => {
+  const f = film({ do: 'change', id: 'v', set: { fadeOut: 3 } })
+  const made = done(f, [{ do: 'excise', from: 8, to: 10 }], 'hand')
+  assert.deepEqual(made.segments.filter(({ row }) => row === 'sound').map(({ start, duration, fadeOut }) => [start, duration, fadeOut]), [[0, 8, undefined], [8, 10, 3]])
+  const cut = done(f, [{ do: 'remove', id: 'h1' }, { do: 'insert', at: 8, seconds: 1 }], 'hand')
+  assert.ok(cut.segments.every(({ id }) => id !== 'h1'))
+  assert.equal(done(f, [{ do: 'excise', from: 0, to: 5 }], 'hand').noShots, undefined)
+})
+
+test('a scene with as many moments as there may be keeps no more', () => {
+  const values = { much: Array.from({ length: 200 }, (_, index) => ({ at: index / 20, value: index })) }
+  const f = film({ do: 'change', id: 'f', set: { values } })
+  for (const [from, to] of [[7.01, 7.06], [2, 2.05], [9.9, 10]]) {
+    const keys = done(f, [{ do: 'excise', from, to }], 'hand').segments.find(({ id }) => id === 'f')!.values!.much as { at: number, value: number }[]
+    assert.ok(keys.length <= 200)
+    assert.ok(Math.abs(keyedAt(keys, 9 - (to - from)) as number - 180) < 1.1)
+  }
+})

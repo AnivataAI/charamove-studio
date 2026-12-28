@@ -564,7 +564,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
   const paste = (at = bench.time) => {
     if (!copies || !film) return false
     // Another film has other pictures, sounds and figures.
-    const segments = copies.film === film.id ? copies.segments : alone(copies.segments).filter(({ row }) => !film.action || row === 'her' || row === 'mouth')
+    const segments = copies.film === film.id ? copies.segments : alone(copies.segments).filter(({ row }) => !film.action || row === 'her' || row === 'mouth').map(({ cut, ...segment }) => (film.action || !cut ? segment : { ...segment, cut }))
     if (segments.length === 0) return say(words.pasteLeft(copies.segments.length)), true
     return putCopies(segments, at, 'paste', copies.segments.length - segments.length), true
   }
@@ -609,7 +609,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
       case 'remove': return many ? (dropAll(), true) : segment ? (drop(segment), true) : false
       // What is written somewhere, and marked, is what is meant.
       case 'copy': return !getSelection()?.toString() && take()
-      case 'cut': return cutOut()
+      case 'cut': return !getSelection()?.toString() && cutOut()
       case 'paste': return paste()
       case 'duplicate': return duplicate()
       case 'all': return setPicks(film.segments.filter(each => !isLineOf(each) && (each.row !== 'show' || each.who === who)).map(({ id }) => id)), true

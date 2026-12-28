@@ -4,11 +4,14 @@
 import type { SceneValues } from '../scenes/params.ts'
 import type { Film, Row, Segment } from './document.ts'
 import { keyedAt, isKeyed } from '../scenes/keys.js'
+import { MOST_KEYS } from '../scenes/params.ts'
 import { endOf, idsOf, intoAfter, laneOf, mayCut, newId, SHORTEST } from './document.ts'
 
 const tidy = (time: number) => Math.round(time * 1000) / 1000
 /** So near (s) two only touch. */
 const TOUCH = 0.002
+/** So far (s) two moments of a scene that is set are kept from each other, each of them being rounded. */
+const APART = 0.002
 /** There is always one of these where one follows on another: time put in between is of the one before. */
 const FOLLOW: readonly Row[] = ['camera', 'show', 'backdrop']
 /** These cannot be longer than they are, or shorter in the middle. */
@@ -26,12 +29,19 @@ function keysWithout(values: SceneValues | undefined, from: number, to: number):
   if (!values || !Object.values(values).some(isKeyed)) return {}
   return { values: Object.fromEntries(Object.entries(values).map(([name, keys]) => {
     if (!isKeyed(keys)) return [name, keys]
-    const [before, after] = [keys.filter(({ at }) => at < from - 0.0005), keys.filter(({ at }) => at > to + 0.0005).map(key => ({ ...key, at: tidy(key.at - (to - from)) }))]
+    const cut = tidy(from)
+    const [before, after] = [keys.filter(({ at }) => at < cut - APART), keys.filter(({ at }) => at > to + 0.0005).map(key => ({ ...key, at: tidy(key.at - (to - from)) }))]
     // Nothing is set in it, nor on the way over it.
     if (before.length + after.length === keys.length && (before.length === 0 || after.length === 0)) return [name, [...before, ...after]]
     const ease = keys.findLast(({ at }) => at <= to)?.ease
-    const left = before.length > 0 ? [{ at: tidy(from), value: keyedAt(keys, from), ease: 'hold' as const }] : []
-    return [name, [...before, ...left, { at: tidy(from + (left.length > 0 ? 0.001 : 0)), value: keyedAt(keys, to), ...(ease ? { ease } : {}) }, ...after.filter(({ at }) => at > from + 0.001)]]
+    const left = cut > 0 ? [{ at: cut, value: keyedAt(keys, from), ease: 'hold' as const }] : []
+    const made = [...before, ...left, { at: tidy(cut + (left.length > 0 ? APART : 0)), value: keyedAt(keys, to), ...(ease ? { ease } : {}) }, ...after.filter(({ at }) => at > cut + 2 * APART)]
+    // As many as there may be: of those that lie closest to the one before, one is hardly missed.
+    while (made.length > MOST_KEYS) {
+      const gaps = made.map(({ at }, index) => (index === 0 || Math.abs(at - cut) <= APART ? Infinity : at - made[index - 1].at))
+      made.splice(gaps.indexOf(Math.min(...gaps)), 1)
+    }
+    return [name, made]
   })) }
 }
 
@@ -41,12 +51,14 @@ const later = (segment: Segment, by: number): Segment => ({ ...segment, start: t
 /** The half of `segment` from `at` on, as one of its own: it does not come there, it goes on. */
 const rest = (film: Pick<Film, 'media'>, segment: Segment, at: number, id: string): Segment => {
   const { fadeIn: _, enter: __, peak: ___, ...half } = segment
-  return { ...half, id, start: at, duration: tidy(endOf(segment) - at), ...intoAfter(segment, at - segment.start, film) }
+  const from = intoAfter(segment, at - segment.start, film)
+  if (from.into !== undefined) from.into = tidy(from.into)
+  return { ...half, id, start: at, duration: tidy(endOf(segment) - at), ...from }
 }
 
-/** `film` with `by` seconds put in at `at`. */
-export function withTime(film: Film, at: number, by: number): Film {
-  const used = idsOf(film)
+/** `film` with `by` seconds put in at `at`. `taken`: ids that are given already. */
+export function withTime(film: Film, at: number, by: number, taken: Iterable<string> = []): Film {
+  const used = new Set([...idsOf(film), ...taken])
   const name = () => {
     const id = newId({ segments: [] }, used)
     used.add(id)
@@ -62,6 +74,8 @@ export function withTime(film: Film, at: number, by: number): Film {
     if (endOf(segment) <= at + TOUCH) return [follows && Math.abs(endOf(segment) - at) <= TOUCH && (last || begun.has(laneOf(segment))) ? { ...segment, duration: tidy(segment.duration + by) } : segment]
     if (!isCutThere(segment)) return [isHeld(segment) ? longer(segment) : segment]
     const [before, after] = [at - segment.start, endOf(segment) - at]
+    // One too short to be two is where most of it is.
+    if (before < SHORTEST && after < SHORTEST) return [before < after ? later(segment, by) : segment]
     if (after < SHORTEST) return [{ ...segment, duration: tidy(before) }]
     if (before < SHORTEST) return [later(segment, by)]
     const { fadeOut: _, ...half } = segment
@@ -71,9 +85,9 @@ export function withTime(film: Film, at: number, by: number): Film {
 }
 
 /** `film` without what is from `from` to `to`. */
-export function withoutTime(film: Film, from: number, to: number): Film {
+export function withoutTime(film: Film, from: number, to: number, taken: Iterable<string> = []): Film {
   const by = to - from
-  const used = idsOf(film)
+  const used = new Set([...idsOf(film), ...taken])
   const name = () => {
     const id = newId({ segments: [] }, used)
     used.add(id)
@@ -81,7 +95,7 @@ export function withoutTime(film: Film, from: number, to: number): Film {
   }
   const segments = film.segments.flatMap((segment): Segment[] => {
     const [start, end] = [segment.start, endOf(segment)]
-    if (start >= to - TOUCH) return [later(segment, -by)]
+    if (start >= to - TOUCH) return [start >= to ? later(segment, -by) : { ...later(segment, -by), start: tidy(from), duration: Math.max(SHORTEST, tidy(end - to)) }]
     if (end <= from + TOUCH) return [segment]
     const [before, after] = [from - start, end - to]
     const isCut = isCutThere(segment)
@@ -89,18 +103,32 @@ export function withoutTime(film: Film, from: number, to: number): Film {
       const { peak } = segment
       return [{ ...segment, duration: tidy(segment.duration - by), ...(peak === undefined ? {} : { peak: tidy(peak <= before ? peak : Math.max(before, peak - by)) }), ...keysWithout(segment.values, before + (segment.into ?? 0), before + by + (segment.into ?? 0)) }]
     }
+    // What goes on after it does not fade out before.
+    const { fadeOut: _, ...going } = segment
     return [
-      ...(before >= SHORTEST ? [{ ...segment, duration: tidy(before), ...(segment.peak !== undefined ? { peak: Math.min(segment.peak, tidy(before)) } : {}) }] : []),
+      ...(before >= SHORTEST ? [{ ...(after >= SHORTEST ? going : segment), duration: tidy(before), ...(segment.peak !== undefined ? { peak: Math.min(segment.peak, tidy(before)) } : {}) }] : []),
       ...(after >= SHORTEST ? [later(rest(film, segment, to, before >= SHORTEST ? name() : segment.id), -by)] : []),
     ]
   })
-  // What was too short to be left is no hole: the one before it goes on.
-  const filled = segments.map(segment => {
-    // Nor is it one at the film's beginning.
-    if (from < SHORTEST && FOLLOW.includes(segment.row) && segment.start > 0 && segment.start < SHORTEST) return { ...segment, start: 0, duration: tidy(endOf(segment)) }
-    if (!FOLLOW.includes(segment.row) || endOf(segment) < from - SHORTEST || endOf(segment) >= from + SHORTEST) return segment
-    const next = segments.find(other => other !== segment && laneOf(other) === laneOf(segment) && other.start > endOf(segment) && other.start <= from + SHORTEST)
-    return next ? { ...segment, duration: tidy(next.start - segment.start) } : segment
-  })
-  return { ...film, seconds: tidy(film.seconds - by), segments: filled }
+  return { ...film, seconds: tidy(film.seconds - by), segments: whole(film, segments, from, to) }
+}
+
+/** `segments`, what is left of `film` without `from` to `to`, with no hole there where there was none: what was too short to be left is of the one beside it. */
+function whole(film: Film, segments: Segment[], from: number, to: number): Segment[] {
+  const made = new Map(segments.map(segment => [segment.id, segment]))
+  for (const [lane, were] of Map.groupBy(film.segments.filter(({ row }) => FOLLOW.includes(row)), laneOf)) {
+    const left = were.findLast(segment => segment.start < from && endOf(segment) >= from - TOUCH)
+    const right = were.findLast(segment => segment.start <= to + TOUCH && endOf(segment) > to)
+    if (!left && from > 0) continue
+    const now = [...made.values()].filter(segment => laneOf(segment) === lane).sort((a, b) => a.start - b.start)
+    if (now.some(segment => segment.start < from - TOUCH && endOf(segment) > from + TOUCH)) continue
+    const begun = left?.start ?? 0
+    const until = tidy(from + (right ? endOf(right) - to : 0))
+    const before = now.findLast(segment => segment.start < from - TOUCH && endOf(segment) >= begun - TOUCH)
+    const after = now.find(segment => segment.start >= from - TOUCH && segment.start <= until + TOUCH)
+    const ends = after ? after.start : until
+    if (before && endOf(before) < ends) made.set(before.id, { ...before, duration: tidy(ends - before.start) })
+    else if (!before && after && after.start > begun) made.set(after.id, { ...after, start: begun, duration: tidy(endOf(after) - begun) })
+  }
+  return segments.map(segment => made.get(segment.id)!)
 }

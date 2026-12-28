@@ -931,3 +931,19 @@ test('an AI copies, moves together, and puts time in or takes it out', async () 
     [{ do: 'shift', by: 1 }, /either ids or from/], [{ do: 'shift', from: 0, by: -9 }, /at most/], [{ do: 'remove_time', from: 3, to: 90 }, /within the film/],
   ] as const) assert.match((await failed('edit_timeline', batch(step))).how, why)
 })
+
+test('copies in a film made longer by the same call; what was taken away meanwhile; whose is moved', async () => {
+  const { bench, did, failed } = await studio()
+  const { rev } = await did('open_project', { new: 'a', figure: 'mira' })
+  const first = await did('edit_timeline', { base_rev: rev, label: 'x', steps: [
+    { do: 'film', set: { seconds: 20 } }, { do: 'add', segment: { row: 'show', kind: 'on', start: 0, duration: 5 } }, { do: 'add', segment: { row: 'show', kind: 'on', start: 8, duration: 12 } },
+    { do: 'add', segment: { ...nod, start: 6 } }, { do: 'add', segment: { row: 'camera', kind: 'whole', start: 5, duration: 5 } },
+  ] })
+  const [visit, , moved] = first.changed.map(({ id }: { id: string }) => id)
+  const { rev: now } = await did('edit_timeline', { base_rev: first.rev, label: 'x', steps: [{ do: 'film', set: { seconds: 30 } }, { do: 'copy', ids: [visit], at: 22 }] })
+  assert.deepEqual(bench.film!.segments.filter(({ row }) => row === 'show').map(({ start, duration }) => [start, duration]).sort((a, b) => a[0] - b[0]), [[0, 5], [8, 14], [22, 5], [27, 3]])
+  const hers = await did('edit_timeline', { base_rev: now, label: 'x', steps: [{ do: 'shift', from: 4, by: 1, who: 'c1', row: 'her' }, { do: 'shift', from: 4, to: 7.5, by: 0.5, who: 'c1' }] })
+  assert.deepEqual(hers.changed.map(({ id, start }: { id: string, start: number }) => [id, start]), [[moved, 7.5]])
+  bench.perform([{ do: 'remove', id: moved }], 'remove')
+  assert.equal((await failed('edit_timeline', { base_rev: hers.rev, label: 'x', steps: [{ do: 'copy', ids: [moved], at: 9 }] })).error, (await failed('edit_timeline', { base_rev: hers.rev, label: 'x', steps: [{ do: 'change', id: moved, set: { start: 2 } }] })).error)
+})

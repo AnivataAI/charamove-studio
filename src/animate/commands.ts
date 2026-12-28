@@ -246,9 +246,9 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       if (next.plan) throw new Refused(at, 'there is a plan before the user, whose parts lie where the film’s are now: they take it, or put it away, first')
       const now = { ...next, segments: toEnd(segments.filter(segment => segment !== null), was, next.seconds) }
       const [from, to] = step.do === 'insert' ? [tidy(step.at), tidy(step.at + step.seconds)] : [tidy(step.from), tidy(step.to)]
-      if (!(from >= 0 && from <= next.seconds && to - from >= SHORTEST) || (step.do === 'excise' && to > next.seconds)) throw new Refused(at, step.do === 'insert' ? `at must be 0 to ${next.seconds}, the film’s end, and seconds ${SHORTEST} at least` : `from and to must be within the film, 0 to ${next.seconds}, and to after from`)
+      if (!(from >= 0 && from <= next.seconds && to - from >= SHORTEST - 1e-6) || (step.do === 'excise' && to > next.seconds)) throw new Refused(at, step.do === 'insert' ? `at must be 0 to ${next.seconds}, the film’s end, and seconds ${SHORTEST} at least` : `from and to must be within the film, 0 to ${next.seconds}, and to after from`)
       if (step.do === 'insert' ? next.seconds + to - from > LONGEST : next.seconds - (to - from) < SHORTEST) throw new Refused(at, `a film is ${SHORTEST} to ${LONGEST} seconds long`)
-      const made = step.do === 'insert' ? withTime(now, from, to - from) : withoutTime(now, from, to)
+      const made = step.do === 'insert' ? withTime(now, from, to - from, taken) : withoutTime(now, from, to, taken)
       const had = new Set(now.segments)
       for (const segment of made.segments) {
         if (had.has(segment)) continue
@@ -377,7 +377,7 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
   if (next.captions?.aside && next.version < ASIDE_SINCE) next = { ...next, version: ASIDE_SINCE }
   if (next.mouthSize !== undefined && next.version < MOUTH_SIZE_SINCE) next = { ...next, version: MOUTH_SIZE_SINCE }
   /** As one wants it, by itself or with a plan. */
-  const takesOut = steps.some(step => step.do === 'remove' || (step.do === 'plan' && step.take !== undefined))
+  const takesOut = steps.some(step => step.do === 'remove' || step.do === 'excise' || (step.do === 'plan' && step.take !== undefined))
   const shots = (among: readonly (Segment | null)[]) => among.some(segment => segment?.row === 'camera')
   if (shots(segments)) {
     if (next.noShots) next = { ...next, noShots: false }
