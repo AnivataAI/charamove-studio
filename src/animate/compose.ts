@@ -10,7 +10,7 @@ import type { Pictures } from '../scenes/room.ts'
 import type { Placed } from './changing.ts'
 import { dimAt, fillsAt, largeAs, opacityAt, placeAt } from './changing.ts'
 import { type Box, highAt, leftIn, placeOf, viewAt } from './camera.ts'
-import { drawCaption } from './captions.ts'
+import { drawCaptions } from './captions.ts'
 import { carried } from './entrances.ts'
 import { comes, filmOf, idOf, inOrder, seenOf, standing, visitBy, wholeFilm, whoOf } from './cast.ts'
 import { along, type Covers } from './covers.ts'
@@ -332,6 +332,10 @@ function under(context: Context, film: Film, time: number, run: Shown | null, ba
     for (const segment of behind) lay(context, film, segment, at, backdrops, { all: side })
     if (covered > 0) letters('back', covered)
     if (behind.length > 0 && lettering?.place === 'behind') letters('front')
+    if (!film.lettering && film.captions && !backdrops?.says(film, time)) {
+      whole(context, film)
+      drawCaptions(context, film, time, true)
+    }
   }
   const shades = only !== 'people' && behind.some(({ covers, contact }) => covers !== undefined && contact)
   if (only === 'behind' && !some && !shades) return
@@ -459,7 +463,7 @@ export function compose(context: Context, film: Film, time: number, run: Shown |
   }
   upTo(context, film, time, run, backdrops)
   if (!backdrops?.says(film, time)) {
-    if (!film.lettering) drawCaption(context, film, time)
+    if (!film.lettering) drawCaptions(context, film, time)
     else if (film.lettering.place !== 'behind') drawLettering(context, film, time, 'front')
   }
   const faded = fadedAt(film, time)

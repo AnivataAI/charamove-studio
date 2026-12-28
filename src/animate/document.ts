@@ -23,7 +23,7 @@ import { wrongRecording } from './recording.ts'
 
 export const FORMAT = 'myriad-animation'
 /** The newest there is. A film is of the first until there is something in it that the first does not know: captions, then shots, then videos, then lines of dialogue, then lettering, then a LivLiv character, then a curve of one's own, then a laugh, then a Catchlight character, then what was recorded of a face, then more than one figure, or when each is seen, then a scene drawn by code, then one that works on the picture, then a shot that leans, is held by hand or has depth, then a scene that is for one figure alone, then what is set of one and changes as it goes on, then captions that keep off faces, then the parts of the figures, then a beam and a mouth of another size, then a shot of one alone, then a picture that lies somewhere or what changes as it goes on, then a wink and moves of one part that go on together, then moves written control by control, then sounds beside the voice and the music, then one brow raised by itself and how a hand waves. */
-export const VERSION = 31
+export const VERSION = 32
 const OLDEST = 1
 const KNOWN_SINCE: Partial<Record<Row, number>> = { caption: 2, camera: 3 }
 /** The version that knows of lines of dialogue. */
@@ -84,6 +84,8 @@ const WAVE_SINCE = 29
 const PACE_SINCE = 30
 /** And of what of a backdrop stands before the figures, of one made darker, and of a film that comes from a colour and goes into one. */
 export const COVERS_SINCE = 31
+/** And that of captions whose phrases have places of their own, that come as they are sung, or lie behind her, and of what they mean in one place. */
+const ARRANGED_SINCE = 32
 /** And that of a mouth that opens less or more than usual. */
 export const MOUTH_SIZE_SINCE = 23
 /** How much less and how much more it may. */
@@ -92,9 +94,10 @@ export const sceneSince = ({ code }: Scene): number => (usesOf(code).includes('p
 /** The version that knows one to stand so. */
 export const standSince = ({ x, y, size, angle, flip }: Film['stand']): number => (angle || flip || !within(x, -1, 2) || !within(y, 0, 3) || size < 0.1 ? PLACED_SINCE : OLDEST)
 /** The version that knows captions to look so. */
-export const captionsSince = (captions: Captions | undefined): number => (!captions ? OLDEST : captions.edgeColour || captions.back || captions.weight !== undefined || captions.spacing !== undefined || !['sans', 'serif'].includes(captions.font) || captions.size > 0.2 ? PLACED_SINCE : captions.aside ? ASIDE_SINCE : OLDEST)
+const isNew = ({ arrange, vertical, comes, behind, below }: Partial<Captions>) => [arrange, vertical, comes, behind, below].some(each => each !== undefined)
+export const captionsSince = (captions: Captions | undefined): number => (!captions ? OLDEST : isNew(captions) ? ARRANGED_SINCE : captions.edgeColour || captions.back || captions.weight !== undefined || captions.spacing !== undefined || !['sans', 'serif'].includes(captions.font) || captions.size > 0.2 ? PLACED_SINCE : captions.aside ? ASIDE_SINCE : OLDEST)
 /** The version that knows what is on `row`. */
-export const versionFor = ({ row, kind, amount, curve, who, stand, enter, leave, layer, opacity, blend, mask, only, values, move, cut, lights, alone, place, keys, look, together, rate, reach, overlap, covers, dim, ...more }: { row: Row, covers?: Covers, dim?: number, overlap?: number, rate?: number, reach?: number, together?: boolean, place?: Placed, keys?: Changes, look?: Segment['look'], alone?: boolean, only?: string, values?: SceneValues, cut?: string, lights?: number, move?: Move, roll?: number, turn?: number, depth?: number, hand?: number, beat?: number, kind?: string, amount?: number, curve?: Curve, who?: string, stand?: Film['stand'], enter?: Way, leave?: Way, layer?: number, opacity?: number, blend?: Blend, mask?: string }): number => (covers || dim !== undefined || keys?.dim ? COVERS_SINCE : overlap !== undefined || (kind === 'video' && rate !== undefined) ? PACE_SINCE : rate !== undefined || reach !== undefined || kind === 'brow-left' || kind === 'brow-right' || (kind === 'curves' && ('browLeft' in (values ?? {}) || 'browRight' in (values ?? {}))) ? WAVE_SINCE : kind === 'effect' ? SOUND_EFFECT_SINCE : kind === 'curves' ? MOTION_SINCE : together || (row === 'her' && isWink(kind)) ? TOGETHER_SINCE : place || keys || look || (stand && standSince(stand) > OLDEST) || (row === 'show' && opacity !== undefined) || (row === 'front' && (kind === 'picture' || kind === 'video')) ? PLACED_SINCE : alone ? ALONE_SINCE : row === 'her' && kind === 'beam' ? BEAM_SINCE : isPart(mask) ? PARTS_SINCE : Object.values(values ?? {}).some(value => isPlace(isKeyed(value) ? value[0]?.value : value)) ? PLACES_SINCE : Object.values(values ?? {}).some(isKeyed) ? KEYS_SINCE : only ? ONLY_SINCE : isLens({ move, ...more }) || cut || lights || (row === 'her' && kind === 'open') ? LENS_SINCE : layer !== undefined || opacity !== undefined || blend || mask ? LAID_SINCE : kind === 'code' || row === 'front' ? CODE_SINCE : rises(kind) && amount! > 1 ? RISE_SINCE : enter || leave ? WAYS_SINCE : stand ? VISITS_SINCE : row === 'show' || who !== undefined ? CAST_SINCE : kind === 'recorded' ? RECORDED_SINCE : row === 'her' && kind === 'laugh' ? LAUGH_SINCE : curve ? CURVE_SINCE : kind === 'video' ? 4 : KNOWN_SINCE[row] ?? OLDEST)
+export const versionFor = ({ row, kind, amount, curve, who, stand, enter, leave, layer, opacity, blend, mask, only, values, move, cut, lights, alone, place, keys, look, together, rate, reach, overlap, covers, dim, ...more }: { row: Row, covers?: Covers, dim?: number, overlap?: number, rate?: number, reach?: number, together?: boolean, place?: Placed, keys?: Changes, look?: Segment['look'], alone?: boolean, only?: string, values?: SceneValues, cut?: string, lights?: number, move?: Move, roll?: number, turn?: number, depth?: number, hand?: number, beat?: number, kind?: string, amount?: number, curve?: Curve, who?: string, stand?: Film['stand'], enter?: Way, leave?: Way, layer?: number, opacity?: number, blend?: Blend, mask?: string }): number => (row === 'caption' && look && isNew(look) ? ARRANGED_SINCE : covers || dim !== undefined || keys?.dim ? COVERS_SINCE : overlap !== undefined || (kind === 'video' && rate !== undefined) ? PACE_SINCE : rate !== undefined || reach !== undefined || kind === 'brow-left' || kind === 'brow-right' || (kind === 'curves' && ('browLeft' in (values ?? {}) || 'browRight' in (values ?? {}))) ? WAVE_SINCE : kind === 'effect' ? SOUND_EFFECT_SINCE : kind === 'curves' ? MOTION_SINCE : together || (row === 'her' && isWink(kind)) ? TOGETHER_SINCE : place || keys || look || (stand && standSince(stand) > OLDEST) || (row === 'show' && opacity !== undefined) || (row === 'front' && (kind === 'picture' || kind === 'video')) ? PLACED_SINCE : alone ? ALONE_SINCE : row === 'her' && kind === 'beam' ? BEAM_SINCE : isPart(mask) ? PARTS_SINCE : Object.values(values ?? {}).some(value => isPlace(isKeyed(value) ? value[0]?.value : value)) ? PLACES_SINCE : Object.values(values ?? {}).some(isKeyed) ? KEYS_SINCE : only ? ONLY_SINCE : isLens({ move, ...more }) || cut || lights || (row === 'her' && kind === 'open') ? LENS_SINCE : layer !== undefined || opacity !== undefined || blend || mask ? LAID_SINCE : kind === 'code' || row === 'front' ? CODE_SINCE : rises(kind) && amount! > 1 ? RISE_SINCE : enter || leave ? WAYS_SINCE : stand ? VISITS_SINCE : row === 'show' || who !== undefined ? CAST_SINCE : kind === 'recorded' ? RECORDED_SINCE : row === 'her' && kind === 'laugh' ? LAUGH_SINCE : curve ? CURVE_SINCE : kind === 'video' ? 4 : KNOWN_SINCE[row] ?? OLDEST)
 
 /** The rows of the timeline, top to bottom; `show` is when a figure is seen, `front` what is before them all, under the words. */
 export const ROWS = ['camera', 'show', 'her', 'mouth', 'caption', 'front', 'backdrop', 'sound'] as const
@@ -266,7 +269,7 @@ export interface Segment {
   /** Of a caption made by itself and changed since: what it said, and when, to know its line again. */
   of?: { text: string, start: number }
   /** Of a text: how it looks. Of a caption: what of it is otherwise than of all of them, where it stands and how large it is among it. */
-  look?: Partial<Look & Pick<Captions, 'x' | 'y' | 'size' | 'aside'>>
+  look?: Partial<Look & Pick<Captions, 'x' | 'y' | 'size' | 'aside' | 'arrange' | 'comes' | 'behind'>>
 }
 
 export interface Media {
@@ -327,7 +330,12 @@ export interface Look {
 }
 export const ALIGNS = ['left', 'middle', 'right'] as const
 
-export interface Captions extends Omit<Look, 'align' | 'vertical'> {
+/** Where a caption's phrases are: all in one block; each on a row of its own; each a step farther; the first large and the rest small; or half of them on either side of her. */
+export const ARRANGES = ['block', 'rows', 'steps', 'big', 'sides'] as const
+/** Whether it is there at once, or letter by letter as it is sung. */
+export const COMINGS = ['whole', 'sung'] as const
+
+export interface Captions extends Omit<Look, 'align'> {
   /** Where they stand: 0 left and top, 1 right and foot, of the room they leave. */
   x: number
   y: number
@@ -335,6 +343,13 @@ export interface Captions extends Omit<Look, 'align' | 'vertical'> {
   size: number
   /** One that would lie over a face is above or below it. */
   aside?: boolean
+  /** How its phrases lie: one with places of its own is seen beside others for as long as it lasts. */
+  arrange?: (typeof ARRANGES)[number]
+  comes?: (typeof COMINGS)[number]
+  /** It is behind whoever is there, over what stands behind them. */
+  behind?: boolean
+  /** What each means in another language is here, all of them in one place, and not under what is said. */
+  below?: { x: number, y: number, size: number }
   /** All of them were taken out: none is made by itself any more. */
   out?: true
 }
@@ -369,15 +384,25 @@ export function wrongLettering({ direction, take, place, much, style, colours }:
 /** How they look to begin with: at the foot, higher in a tall frame, where a phone has its own things there. */
 export const usualCaptions = ({ width, height }: { width: number, height: number }): Captions => ({ x: 0.5, y: height > width * 1.2 ? 0.84 : 1, size: 0.06, font: 'sans', colour: '#ffffff', edge: 'outline' })
 
+/** Whether a caption's phrases have places of their own: it is seen beside others then, for as long as it lasts. */
+export function isArranged({ captions }: { captions?: Captions }, { look }: Pick<Segment, 'look'>): boolean {
+  const { arrange = 'block', vertical = false } = { ...captions, ...look }
+  return arrange !== 'block' || vertical
+}
+
+/** Where what they mean goes to begin with, when it has a place of its own. */
+export const usualBelow = { x: 0.5, y: 1, size: 0.036 }
 /** And those of a film that has none yet. */
 export const firstCaptions = (frame: { width: number, height: number }): Captions => ({ ...usualCaptions(frame), aside: true })
 
 /** What is wrong with `captions`, or null. */
-export function wrongCaptions({ x, y, size, aside = false, out: _, ...look }: Captions): string | null {
+export function wrongCaptions({ x, y, size, aside = false, arrange = 'block', comes = 'whole', behind = false, vertical = false, below, out: _, ...look }: Captions): string | null {
   if (!look.font || !look.colour || !look.edge) return 'captions have a font, a colour and an edge'
+  if (!ARRANGES.includes(arrange) || !COMINGS.includes(comes) || typeof behind !== 'boolean' || typeof vertical !== 'boolean') return `arrange must be ${ARRANGES.join(', ')}, comes ${COMINGS.join(' or ')}, vertical and behind true or false`
+  if (below !== undefined && !(isObject(below) && Object.keys(below).every(name => ['x', 'y', 'size'].includes(name)) && within(below.x, 0, 1) && within(below.y, 0, 1) && within(below.size, ...CAPTION_SIZES))) return `below must be x and y 0 to 1, size ${CAPTION_SIZES.join(' to ')}`
   return wrongLook(look, false) ?? (within(x, 0, 1) && within(y, 0, 1) && within(size, ...CAPTION_SIZES) && typeof aside === 'boolean' ? null : `captions must be x and y 0 to 1, size ${CAPTION_SIZES.join(' to ')}, aside true or false`)
 }
-const CAPTION_NAMES = ['x', 'y', 'size', 'aside', 'font', 'colour', 'edge', 'edgeColour', 'weight', 'spacing', 'back'] as const
+const CAPTION_NAMES = ['x', 'y', 'size', 'aside', 'font', 'colour', 'edge', 'edgeColour', 'weight', 'spacing', 'back', 'arrange', 'vertical', 'comes', 'behind', 'below'] as const
 /** Between which captions are large, by the frame's shorter side. */
 const CAPTION_SIZES = [0.02, 0.4] as const
 
@@ -392,7 +417,7 @@ function wrongLook(look: Partial<Look>, ofText: boolean): string | null {
   if (!['outline', 'shadow', 'none'].includes(edge)) return 'edge must be outline, shadow or none'
   if (!within(weight, 100, 900)) return 'weight must be 100 to 900'
   if (!within(spacing, -0.5, 5)) return 'spacing must be −0.5 to 5'
-  if (!ofText && (align !== undefined || vertical !== undefined)) return 'align and vertical are for the kind text only'
+  if (!ofText && align !== undefined) return 'align is for the kind text only'
   if (align !== undefined && !ALIGNS.includes(align)) return `align must be ${ALIGNS.join(', ')}`
   return vertical === undefined || typeof vertical === 'boolean' ? null : 'vertical must be true or false'
 }
@@ -799,9 +824,10 @@ export function wrongWith(segment: Segment, film: Pick<Film, 'media' | 'recordin
     if (segment.kind !== 'text' && segment.row !== 'caption') return 'look is for a caption and for the kind text only'
     if (!isObject(segment.look)) return 'look must be an object'
     if ('out' in segment.look) return 'a look has no out'
-    const { x = 0, y = 0, size = 0.1, aside = false, ...look } = segment.look
-    if (segment.kind === 'text' && ['x', 'y', 'size', 'aside'].some(name => name in segment.look!)) return 'where a text is and how large is set in place'
-    const wrong = segment.kind === 'text' ? wrongLook(look, true) : wrongCaptions({ font: 'sans', colour: '#ffffff', edge: 'none', ...look, x, y, size, aside })
+    if ('below' in segment.look) return 'below is of all captions: film, captions'
+    const { x = 0, y = 0, size = 0.1, aside = false, arrange, comes, behind, ...look } = segment.look
+    if (segment.kind === 'text' && ['x', 'y', 'size', 'aside', 'arrange', 'comes', 'behind'].some(name => name in segment.look!)) return 'where a text is and how large is set in place'
+    const wrong = segment.kind === 'text' ? wrongLook(look, true) : wrongCaptions({ font: 'sans', colour: '#ffffff', edge: 'none', ...look, x, y, size, aside, arrange, comes, behind })
     if (wrong) return wrong
   }
   const changes = wrongChanges(segment)

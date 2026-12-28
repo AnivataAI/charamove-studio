@@ -2,37 +2,20 @@
 
 import type { Film, Segment } from '../animate/document.ts'
 import type { Levels } from './levels.ts'
-import type { Letter, Room, SaidLine, Sheet } from './sense.js'
+import type { Room, SaidLine, Sheet } from './sense.js'
 import { endOf, isTune } from '../animate/document.ts'
 import { standsMost } from '../animate/cast.ts'
 import { gainAt } from '../animate/changing.ts'
 import { roomBeside } from '../animate/lettering.ts'
 import { pulseOf } from '../animate/pulse.ts'
+import { letterTimes } from '../animate/sung.ts'
 import { RATE } from './levels.ts'
 import { BANDS } from './sense.js'
-import { lettersIn } from './type.js'
 
 const tidy = (value: number) => Math.round(value * 10000) / 10000
 
 /** When a scene's time is 0, seconds into the film. */
 export const zeroOf = ({ start, into = 0 }: Pick<Segment, 'start' | 'into'>) => start - into
-
-/** The mouth begins a little before what is heard. */
-const SOONER = 0.15
-
-/** The letters of a line, each with when it is said: by how the mouth goes meanwhile, one after another, or where it does not, evenly. */
-function lettersOf(line: Segment, mouth: readonly Segment[]): { letters: Letter[], timed: boolean } {
-  const letters = lettersIn(line.text!).filter(letter => letter.trim() !== '')
-  const said = mouth.filter(({ start, who }) => who === line.who && start >= line.start - SOONER && start < endOf(line))
-    .flatMap(({ text, start, duration }) => [...text!].map((_, index, all) => [start + duration * index / all.length, start + duration * (index + 1) / all.length]))
-  const at = (share: number) => {
-    if (said.length === 0) return line.start + line.duration * share
-    const place = Math.min(said.length - 1e-9, share * said.length)
-    const [from, to] = said[Math.floor(place)]
-    return Math.min(endOf(line), Math.max(line.start, from + (to - from) * (place % 1)))
-  }
-  return { letters: letters.map((text, index) => ({ text, start: at(index / letters.length), end: at((index + 1) / letters.length) })), timed: said.length > 0 }
-}
 
 /** Beside whoever stands in `film`, where they do the longest, or all of the frame where nobody does. */
 export function roomsOf(film: Pick<Film, 'segments' | 'seconds' | 'stand' | 'frame' | 'figure'>): Room[] {
@@ -65,7 +48,7 @@ export function sheetOf(film: Pick<Film, 'segments' | 'media' | 'seconds' | 'sta
   }
   const mouth = film.segments.filter(({ row, text }) => row === 'mouth' && text).sort((a, b) => a.start - b.start)
   const lines = film.segments.filter(({ row }) => row === 'caption').sort((a, b) => a.start - b.start).map((line, index): SaidLine => {
-    const { letters, timed } = lettersOf(line, mouth)
+    const { letters, timed } = letterTimes(line, mouth)
     return { index, text: line.text!, under: line.under ?? null, strong: line.strong === true, start: own(line.start), end: own(endOf(line)), timed, letters: letters.map(({ text, start, end }) => ({ text, start: own(start), end: own(end) })) }
   })
   return {

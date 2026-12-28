@@ -5,12 +5,12 @@
 // changed; whether it matters is for whoever looks.
 
 import type { Box, Drawn } from './camera.ts'
-import type { Laid } from './captions.ts'
+import type { Laid, Letters } from './captions.ts'
 import type { Who } from './cast.ts'
 import type { Film, Part, Segment } from './document.ts'
 import { carriedAt, comingOf, cutsOthers, enlarged, faceIn, placeOf, shotsOf, SOFT, shotViewAt, shownIn } from './camera.ts'
 import { everyone, filmOf, idOf, seenOf, showsOf, standing, wholeFilm } from './cast.ts'
-import { endOf, rises } from './document.ts'
+import { endOf, isArranged, rises } from './document.ts'
 import { carried, stays } from './entrances.ts'
 import { around, onScreen } from './lens.ts'
 import { nearest, pulseOf } from './pulse.ts'
@@ -21,7 +21,7 @@ import { behindAt, frontAt, worksOn } from './sides.ts'
 export interface Stood { time: number, driver: Readonly<Record<string, unknown>> }
 
 export interface Found {
-  what: 'jump' | 'stiff' | 'mouth_shut' | 'mouth_moves' | 'seam' | 'cut_off' | 'caption_fast' | 'caption_large' | 'caption_on_face' | 'lettering_on_face' | 'shot_soft' | 'shot_short' | 'cut_alike' | 'face_out' | 'other_cut' | 'hand_near' | 'off_beat'
+  what: 'jump' | 'stiff' | 'mouth_shut' | 'mouth_moves' | 'seam' | 'cut_off' | 'caption_fast' | 'caption_large' | 'caption_on_face' | 'caption_on_caption' | 'lettering_on_face' | 'shot_soft' | 'shot_short' | 'cut_alike' | 'face_out' | 'other_cut' | 'hand_near' | 'off_beat'
   from: number
   to: number
   part?: Part | 'mouth'
@@ -321,6 +321,9 @@ const OVER = 0.12
 /** Lettering is strokes with her seen between them: so much of her face under those is as bad. */
 const STROKES = 0.05
 
+/** Where letters are. */
+const boxOf = ({ x, y, width, size, turned }: Letters): Box => (turned ? { x: x + (width - size) / 2, y: y - width / 2, width: size, height: width } : { x, y: y - size / 2, width, height: size })
+
 /** Captions from `from` to `to` that are gone before they are read, too large, or over her face. `laid`: where one is in the frame, and `faceAt` where her face is. */
 export function captionsWrong(film: Film, from: number, to: number, laid: (segment: Segment) => Laid | null, faceAt: (time: number) => Box | null): Found[] {
   const found: Found[] = []
@@ -333,14 +336,24 @@ export function captionsWrong(film: Film, from: number, to: number, laid: (segme
     // As lettering they go by a design of their own.
     const place = film.lettering ? null : laid(segment)
     if (!place) continue
+    const { behind } = { ...film.captions, ...segment.look }
+    const arranged = isArranged(film, segment)
     // What it means goes under it, smaller.
     const rows = place.rows.filter(({ size }) => size === place.rows[0].size).length
-    if (rows > ROWS) found.push({ what: 'caption_large', ...at, how: `This caption is on ${rows} rows. Split it in two, or make ${segment.look?.size ? 'it smaller (its look.size)' : 'the captions smaller (film: captions.size)'}.` })
+    if (rows > ROWS && !arranged) found.push({ what: 'caption_large', ...at, how: `This caption is on ${rows} rows. Split it in two, or make ${segment.look?.size ? 'it smaller (its look.size)' : 'the captions smaller (film: captions.size)'}.` })
     // The picture may be nearer before it is over.
-    if ([0.1, 0.3, 0.5, 0.7, 0.9].some((share) => {
+    if (!behind && [0.1, 0.3, 0.5, 0.7, 0.9].some((share) => {
       const face = faceAt(segment.start + share * segment.duration)
-      return face !== null && shared(place, face) > OVER * face.width * face.height
+      return face !== null && (arranged ? place.rows.reduce((sum, row) => sum + shared(boxOf(row), face), 0) : shared(place, face)) > OVER * face.width * face.height
     })) found.push({ what: 'caption_on_face', ...at, how: `This caption is over her face. ${segment.look?.x !== undefined || segment.look?.y !== undefined ? 'It has a place of its own: set its look.y otherwise' : film.captions?.aside ? 'There is no better place for it in this shot: make them smaller (captions.size), split it' : 'Let them keep off faces (film: captions.aside), put them elsewhere (captions.y)'}, or put her elsewhere (stand).` })
+  }
+  // Those with places of their own are seen beside others: not over them.
+  const there = film.lettering ? [] : film.segments.filter(segment => segment.row === 'caption' && segment.start < to && endOf(segment) > from).sort((a, b) => a.start - b.start)
+  for (const [index, one] of there.entries()) for (const other of there.slice(index + 1)) {
+    const [begun, ended] = [other.start, Math.min(endOf(one), endOf(other))]
+    if (ended - begun < 0.3 || !(isArranged(film, one) || isArranged(film, other))) continue
+    const [a, b] = [laid(one), laid(other)]
+    if (a?.rows.some(row => b?.rows.some(over => { const [first, second] = [boxOf(row), boxOf(over)]; return shared(first, second) > 0.1 * Math.min(first.width * first.height, second.width * second.height) }))) found.push({ what: 'caption_on_caption', from: round(begun), to: round(ended), segments: [one.id, other.id], how: 'These two captions lie over each other while both are there. Put one elsewhere (its look.x, look.y), or end the first sooner.' })
   }
   return found
 }

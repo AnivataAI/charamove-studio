@@ -173,7 +173,7 @@ Shots show the whole figure, the figure from the waist or chest up, or the face.
 
 ### Captions
 
-Captions are made from the text with the draft. An LRC or SRT file supplies its own times, and a second language at the same time is shown below in smaller type. Font, weight, size, colour, outline, background, letter spacing and position apply to all captions; set **Style** to **Own** to change them for one caption. For songs, captions can also be shown as animated lettering, made with [JIZURA](https://github.com/852wa/JIZURA).
+Captions are made from the text with the draft. An LRC or SRT file supplies its own times, and a second language at the same time is shown below in smaller type. Font, weight, size, colour, outline, background, letter spacing and position apply to all captions; set **Style** to **Own** to change them for one caption. **Layout** gives each phrase of a line a place of its own: in rows, in steps, one large and the rest small, or on both sides of the character; written across or down, in front of or behind the character, and letter by letter as it is sung. Lines laid out so can be on screen together. **Translation** set to **Fixed** keeps the second language in one place while the lines move about. For songs, captions can also be shown as animated lettering, made with [JIZURA](https://github.com/852wa/JIZURA).
 
 ### Performance
 

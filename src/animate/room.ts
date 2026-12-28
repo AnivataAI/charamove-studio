@@ -4,20 +4,21 @@
 import type { Step } from './commands.ts'
 import type { Film, Segment } from './document.ts'
 import { wholeFilm } from './cast.ts'
-import { endOf, idsOf, intoAfter, laneOf, newId, SHORTEST } from './document.ts'
+import { endOf, idsOf, intoAfter, isArranged, laneOf, newId, SHORTEST } from './document.ts'
 
 /** What must become of the others for `segment` to stand where it does; a new one is named as none of `taken` is. `asked`: backdrops of its layer make room too. `within`: what it is put in the middle of goes on after it. */
-export function roomFor(film: Pick<Film, 'segments' | 'media'>, segment: Segment, taken: Iterable<string> = [], asked = false, within = false): Step[] {
+export function roomFor(film: Pick<Film, 'segments' | 'media' | 'captions'>, segment: Segment, taken: Iterable<string> = [], asked = false, within = false): Step[] {
   if (segment.row === 'her' && segment.part !== 'performance') return []
   // Those before everyone lie over each other, and those behind them; and sounds go on at once.
   if (segment.row === 'front' || segment.kind === 'effect' || (segment.row === 'backdrop' && !asked)) return []
+  if (goesBeside(film, segment)) return []
   const lane = laneOf(segment)
   const steps: Step[] = []
   const least = STANDS[segment.row] === undefined ? HAIR : TOUCH
   // `film` may be one figure's view of it: what the others do has names as well.
   const used = new Set([segment.id, ...taken, ...idsOf(wholeFilm(film as Film))])
   for (const other of film.segments) {
-    if (other.id === segment.id || laneOf(other) !== lane || other.start >= endOf(segment) - least || endOf(other) <= segment.start + least) continue
+    if (other.id === segment.id || laneOf(other) !== lane || goesBeside(film, other) || other.start >= endOf(segment) - least || endOf(other) <= segment.start + least) continue
     const before = segment.start - other.start
     const after = endOf(other) - endOf(segment)
     if ((segment.part === 'performance' || (within && STANDS[segment.row] === undefined)) && before >= SHORTEST && after >= SHORTEST) {
@@ -35,6 +36,9 @@ export function roomFor(film: Pick<Film, 'segments' | 'media'>, segment: Segment
   }
   return steps
 }
+
+/** Captions whose phrases have places of their own are seen beside others. */
+const goesBeside = (film: Pick<Film, 'captions'>, segment: Segment) => segment.row === 'caption' && isArranged(film, segment)
 
 /** Cut short by another, a segment is no more its maker's choice than it was: its lock stays as it is. */
 const kept = ({ locked }: Segment) => ({ locked: locked ?? false })
@@ -60,7 +64,7 @@ function joined(spans: Span[], least: number): Span[] {
 }
 
 /** By how much (s) `ids` cannot be moved together, from and to, in order: one of them would lie on one that stands. */
-export function barred({ segments }: Pick<Film, 'segments'>, ids: ReadonlySet<string>): readonly [number, number][] {
+export function barred(film: Pick<Film, 'segments' | 'captions'>, ids: ReadonlySet<string>): readonly [number, number][] {
   const all: Span[] = []
   /** Between where one is moved over the other. */
   const between = (own: Span, other: Span) => {
@@ -70,7 +74,7 @@ export function barred({ segments }: Pick<Film, 'segments'>, ids: ReadonlySet<st
   }
   for (const row of Object.keys(STANDS)) {
     const [own, others]: [Span[], Span[]] = [[], []]
-    for (const segment of segments) if (segment.row === row) (ids.has(segment.id) ? own : others).push([segment.start, endOf(segment)])
+    for (const segment of film.segments) if (segment.row === row && !goesBeside(film, segment)) (ids.has(segment.id) ? own : others).push([segment.start, endOf(segment)])
     if (own.length === 0) continue
     // Two that lie on each other already are not kept apart.
     const on = (a: Span, b: Span) => a[0] < b[1] - TOUCH && b[0] < a[1] - TOUCH
@@ -107,10 +111,10 @@ export function shiftOf({ segments, seconds }: Pick<Film, 'segments' | 'seconds'
 }
 
 /** Between when `segment` can be made to begin and to end: its neighbours get shorter for it, and are not covered. */
-export function reachOf({ segments }: Pick<Film, 'segments'>, segment: Segment): [number, number] {
+export function reachOf(film: Pick<Film, 'segments' | 'captions'>, segment: Segment): [number, number] {
   const least = STANDS[segment.row]
-  if (least === undefined) return [0, Infinity]
-  const others = segments.filter(({ row, id }) => row === segment.row && id !== segment.id)
+  if (least === undefined || goesBeside(film, segment)) return [0, Infinity]
+  const others = film.segments.filter(other => other.row === segment.row && other.id !== segment.id && !goesBeside(film, other))
   const left = ({ duration }: Segment) => Math.min(least + 0.001, duration)
   return [
     Math.max(0, ...others.filter(({ start }) => start < segment.start).map(other => other.start + left(other))),
