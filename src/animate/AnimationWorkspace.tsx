@@ -54,6 +54,7 @@ import { perMinute, pulseOf } from './pulse'
 import { BLANK, IDLE } from './readyActions'
 import { seenAt } from './adding'
 import { shotAt, shotsOf } from './camera'
+import { landingNow } from './carry'
 import { kindsOf } from './CameraPanel'
 import { alone, copied, spanOf } from './arrange'
 import { barred, shiftOf } from './room'
@@ -125,6 +126,8 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
   const [asking, setAsking] = useState(false)
   const [asked, setAsked] = useState<{ id: string, as: Partial<Written> } | null>(null)
   const [dropping, setDropping] = useState<string | null>(null)
+  /** It is over the timeline, which has to be seen then. */
+  const [onRows, setOnRows] = useState(false)
   /** The films there are have been looked for, and the last one opened. */
   const [begun, setBegun] = useState(false)
   /** A figure is being got ready: one at a time. */
@@ -323,10 +326,10 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
     const film = bench.film && filmOf(bench.film, who)
     if (film?.figure && film.segments.some(({ kind }) => kind === 'voice') && !film.segments.some(({ row }) => row === 'her' || row === 'mouth')) await draft(film.draft, { who })
   }
-  const takeIn = async (path: string, role: 'voice' | 'backing' | 'effect' | 'picture', row?: 'front') => {
+  const takeIn = async (path: string, role: 'voice' | 'backing' | 'effect' | 'picture', row?: 'front', at?: number) => {
     const { who } = bench
     try {
-      const { segment } = await bench.addMedia(path, role, { who, ...(row ? { row } : {}) })
+      const { segment } = await bench.addMedia(path, role, { who, ...(row ? { row } : {}), ...(at === undefined ? {} : { at }) })
       if (row || role === 'effect') setChosen(segment)
       if (role === 'voice') await begin(who)
       const pulse = role === 'backing' && bench.film ? pulseOf(bench.film) : null
@@ -773,6 +776,13 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
 
   const onDropped = useRef<(dropped: Dropped) => void>(() => {})
   onDropped.current = dropped => {
+    // Over the timeline the playhead goes along under it.
+    const rows = landingNow()
+    let at: number | null = null
+    const takes = shown && !covered && film && !film.action && !planning && dropped.kind !== 'away' && [...SOUND_FILES, ...PICTURE_FILES].includes(dropped.paths[0]?.split('.').pop()?.toLowerCase() ?? '')
+    if (takes) at = rows?.over(dropped.x, dropped.y) ?? null
+    if (at === null) rows?.end(true)
+    setOnRows(at !== null)
     if (!shown || covered) return
     if (dropped.kind !== 'away' && dropped.paths[0]?.toLowerCase().endsWith(`.${FILM_FILE}`)) {
       setDropping(dropped.kind === 'over' ? words.dropFilm : null)
@@ -798,9 +808,16 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
       return
     }
     // An action takes no sounds and no pictures.
-    const role = film?.action ? null : SOUND_FILES.includes(ending) ? 'voice' : PICTURE_FILES.includes(ending) ? 'picture' : null
-    setDropping(dropped.kind === 'over' && role ? (film ? (role === 'voice' ? words.dropSound : words.dropPicture) : words.dropFirst) : null)
-    if (dropped.kind === 'drop' && role && path && film) void takeIn(path, role)
+    const on = at !== null && dropped.kind !== 'away' ? rows!.row(dropped.x, dropped.y) : null
+    const role = film?.action ? null : SOUND_FILES.includes(ending) ? (on === 'effect' || on === 'backing' ? on : 'voice') : PICTURE_FILES.includes(ending) ? 'picture' : null
+    const row = role === 'picture' && on === 'front' ? on : undefined
+    const says = { voice: words.dropSound, effect: words.dropEffect, backing: words.dropBacking, picture: row ? words.dropFront : words.dropPicture }
+    setDropping(dropped.kind === 'over' && role ? (film ? says[role] : words.dropFirst) : null)
+    if (dropped.kind !== 'drop' || !role || !path || !film) return
+    // A voice and a backing track begin with the film, wherever they are let go.
+    const begins = role === 'picture' || role === 'effect'
+    if (at !== null) rows!.end(!begins)
+    void takeIn(path, role, row, at !== null && begins ? Math.min(at, film.seconds - 0.1) : undefined)
   }
   useEffect(() => host.onDropped(dropped => onDropped.current(dropped)), [host])
 
@@ -911,7 +928,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
           }}
         />
       )}
-      {dropping !== null && <div className="dropping">{dropping}</div>}
+      {dropping !== null && <div className={onRows ? 'dropping on-rows' : 'dropping'}>{dropping}</div>}
       {asking && film && canExport && shown && (
         <ExportDialog
           bench={bench}

@@ -4,10 +4,10 @@
 export const mac = /mac/i.test(navigator.platform)
 
 /** On Windows. */
-const windows = /^win/i.test(navigator.platform)
+export const windows = /^win/i.test(navigator.platform)
 
 /** In the desktop app, not the page alone in a browser. */
-export const desktop = '__TAURI_INTERNALS__' in window
+export const desktop = '__TAURI_INTERNALS__' in globalThis
 
 /** The window has no frame of the system's: its buttons are the page's (WindowBar.tsx, tauri.windows.conf.json). */
 export const ownFrame = desktop && windows

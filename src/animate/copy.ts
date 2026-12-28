@@ -98,7 +98,7 @@ ${setups}
 4. 接入后调用工具 get_project，确认已连接。Charamove Studio 须处于打开状态。
 `,
   agentsThere: (who: string) => `${who} 已连接`, agentsWorking: (who: string) => `${who} 正在编辑`, agentsCut: '已断开，AI 无法访问', agentsCutOff: '断开', agentsLetIn: '重新连接', copy: '复制', copied: '已复制', copyFor: (name: string) => `复制 ${name} 配置`,
-  dropSound: '松开以添加为人声', dropPicture: '松开以添加为背景', dropFirst: '请先新建或打开作品',
+  dropSound: '松开以添加为人声', dropEffect: '松开以添加为音效', dropBacking: '松开以添加为伴奏', dropFront: '松开以添加为前景', dropPicture: '松开以添加为背景', dropFirst: '请先新建或打开作品',
   timeline: '时间轴', keyStep: '移动一帧（选中片段或播放头）', keyStepFar: '移动十帧',
 }
 type Words = typeof zh
@@ -198,7 +198,7 @@ ${setups}
 4. 接続後にツール get_project を呼び出し、接続を確認すること。Charamove Studio は開いておく必要があります。
 `,
   agentsThere: who => `${who} が接続中`, agentsWorking: who => `${who} が編集中`, agentsCut: '切断済み。AI はアクセスできません', agentsCutOff: '切断', agentsLetIn: '再接続', copy: 'コピー', copied: 'コピーしました', copyFor: name => `${name} の設定をコピー`,
-  dropSound: '離して声として追加', dropPicture: '離して背景として追加', dropFirst: '先に作品を作成または開いてください',
+  dropSound: '離して声として追加', dropEffect: '離して効果音として追加', dropBacking: '離して伴奏として追加', dropFront: '離して前景として追加', dropPicture: '離して背景として追加', dropFirst: '先に作品を作成または開いてください',
   timeline: 'タイムライン', keyStep: '1 フレーム移動（選択した区間または再生位置）', keyStepFar: '10 フレーム移動',
 }
 
@@ -297,7 +297,7 @@ Requirements:
 4. Once connected, call the tool get_project to confirm the connection. Charamove Studio must be open.
 `,
   agentsThere: who => `${who} connected`, agentsWorking: who => `${who} is editing`, agentsCut: 'Disconnected; AI has no access', agentsCutOff: 'Disconnect', agentsLetIn: 'Reconnect', copy: 'Copy', copied: 'Copied', copyFor: name => `Copy for ${name}`,
-  dropSound: 'Release to add as voice', dropPicture: 'Release to add as backdrop', dropFirst: 'Create or open a film first',
+  dropSound: 'Release to add as voice', dropEffect: 'Release to add as sound effect', dropBacking: 'Release to add as backing track', dropFront: 'Release to add as foreground', dropPicture: 'Release to add as backdrop', dropFirst: 'Create or open a film first',
   timeline: 'Timeline', keyStep: 'Move one frame (selected segment or playhead)', keyStepFar: 'Move ten frames',
 }
 
