@@ -10,7 +10,7 @@ import type { Mouth } from './mouthShapes.ts'
 import { ARM_VARIANT_DRIVERS } from '@myriad-you/figure-player/internals'
 import { DRAWN_WHOLE, USUAL } from '../faces.ts'
 import { SLANTED, withinReach } from '../looking.ts'
-import { BREATH, endOf } from './document.ts'
+import { BREATH, endOf, isWink, laneOf } from './document.ts'
 import { curveAt } from './curve.ts'
 import { AS_ONE, cutAfter, cutsIn, cutsOf, cutsOut, STEP, stepOf } from './cuts.ts'
 import { swung } from './entrances.ts'
@@ -30,6 +30,8 @@ export const FADES: Record<Part, readonly [number, number]> = {
   gesture: [0.3, 0.3],
   light: [0.4, 0.4],
 }
+/** An eye shuts for a wink sooner than a face comes. */
+const WINK_FADES = [0.08, 0.14] as const
 /** How long the player takes to raise or lower a drawn arm, seconds. */
 export const ARM_TIME = 0.3
 /** How late the player is with each part, seconds. */
@@ -73,6 +75,7 @@ const POSES: Record<string, Values> = {
   'lean-left': { bodyLean: -1 }, 'lean-right': { bodyLean: 1 },
   forward: { bodyPitch: 1 }, back: { bodyPitch: -1 }, rise: { bodyLift: 1 }, sink: { bodyLift: -1 },
 }
+const WINKS: Record<string, Values> = { 'wink-left': { lidL: 0 }, 'wink-right': { lidR: 0 } }
 const GAZES: Record<string, Values> = { left: { gazeX: -1 }, right: { gazeX: 1 }, up: { gazeY: -1 }, down: { gazeY: 1 } }
 /** What a value is while nothing asks for it, where it is not 0. */
 const RESTS: Values = { lidL: 1, lidR: 1 }
@@ -91,7 +94,7 @@ function eased(share: number, { ease, curve }: Pick<Segment, 'ease' | 'curve'>):
 
 /** How long `segment` takes to come and to go, seconds; together no longer than it is. */
 export function fadesOf(segment: Segment): [number, number] {
-  const [into, out] = FADES[segment.part ?? 'head']
+  const [into, out] = isWink(segment.kind) ? WINK_FADES : FADES[segment.part ?? 'head']
   const [a, b] = [cutsIn(segment) ? 0 : segment.fadeIn ?? into, cutsOut(segment) ? 0 : segment.fadeOut ?? out]
   const over = segment.then === 'hold' ? 1 : (a + b) / segment.duration
   return over > 1 ? [a / over, b / over] : [Math.min(a, segment.duration), b]
@@ -158,7 +161,7 @@ function asks(segment: Segment, time: number, faces: Faces): Values {
     const lowest = segment.peak !== undefined ? Math.max(0.15, Math.min(0.85, segment.peak * times / segment.duration)) : NOD_PEAK
     return { headPitch: -amount * Math.sin(Math.PI / 2 * (way < lowest ? way / lowest : (1 - way) / (1 - lowest))) ** 2 }
   }
-  const full = part === 'gaze' ? GAZES[kind] : part === 'face' ? faces[kind] : POSES[kind]
+  const full = part === 'gaze' ? GAZES[kind] : part === 'face' ? WINKS[kind] ?? faces[kind] : POSES[kind]
   return Object.fromEntries(Object.entries(full ?? {}).map(([name, value]) => {
     const rest = RESTS[name as keyof Values] ?? 0
     return [name, rest + ((value as number) - rest) * (DRAWN_WHOLE.has(name) && amount > 0 ? 1 : amount)]
@@ -186,6 +189,8 @@ const ontop = (lane: readonly Segment[], performance: Segment) => lane.filter(ea
 interface Lanes {
   performances: Segment[]
   parts: Record<'head' | 'body' | 'face' | 'gaze' | 'light', Segment[]>
+  /** What goes on together with those, each kind of it by itself. */
+  joined: Record<'head' | 'body' | 'face' | 'gaze', Segment[][]>
   hands: Record<'L' | 'R', Segment[]>
   winds: Segment[]
   blinks: readonly number[]
@@ -200,7 +205,8 @@ function lanesOf(film: Film): Lanes {
   if (had && had.seed === film.seed && had.seconds === film.seconds && had.shift === shift && had.way === way && had.fps === fps) return had.lanes
   const sorted = [...around(film, 1, 1)].sort((a, b) => a.start - b.start)
   const her = sorted.filter(({ row }) => row === 'her')
-  const of = (part: Part) => her.filter(each => each.part === part && each.kind !== 'blink' && each.kind !== 'open' && each.kind !== 'wind')
+  const all = (part: Part) => her.filter(each => each.part === part && each.kind !== 'blink' && each.kind !== 'open' && each.kind !== 'wind')
+  const of = (part: Part) => all(part).filter(each => !each.together && !isWink(each.kind))
   const performances = of('performance')
   const shut = her.filter(({ kind }) => kind === 'shut' || kind === 'laugh' || kind === 'beam')
   // Where no face was seen, or nothing of it is wanted, she does as she does by herself.
@@ -211,12 +217,13 @@ function lanesOf(film: Film): Lanes {
   const hidden = (at: number, by = shut) => by.some(each => at >= each.start - 0.3 && at <= endOf(each) + 0.3)
   const firm = shut.filter(each => !yields(each))
   // Eyes that are to stay open do, and what is cut to is seen with open eyes.
-  const open = her.filter(({ kind }) => kind === 'open')
+  const open = her.filter(({ kind }) => kind === 'open' || isWink(kind))
   const cuts = cutsOf(film)
   const seenOpen = (at: number) => open.some(each => at > each.start - 0.25 && at < endOf(each)) || cuts.some(cut => at > cut - 0.25 && at < cut + 0.6)
   const lanes: Lanes = {
     performances,
     parts: { head: of('head'), body: of('body'), face: of('face'), gaze: of('gaze'), light: of('light') },
+    joined: Object.fromEntries((['head', 'body', 'face', 'gaze'] as const).map(part => [part, [...Map.groupBy(all(part).filter(each => each.together || isWink(each.kind)), laneOf).values()]])) as Lanes['joined'],
     hands: { L: of('gesture').filter(({ side }) => side !== 'R'), R: of('gesture').filter(({ side }) => side !== 'L') },
     winds: her.filter(({ kind }) => kind === 'wind'),
     blinks: [...asked.filter(each => !(yields(each) && (during(each.start) || seenOpen(each.start)))).map(({ start }) => start), ...seen.filter(at => asked.every(each => yields(each) || Math.abs(each.start - at) > 0.3) && !hidden(at, firm)), ...ownBlinks(film).filter(at => asked.every(each => Math.abs(each.start - at) > 1.2) && !hidden(at) && !during(at) && !seenOpen(at))].map(at => (film.action ? seenShut(at, fps) : at)).sort((a, b) => a - b),
@@ -350,6 +357,11 @@ export function facesAt(film: Film, time: number, whole: (segment: Segment) => n
     return faces
   }
   const faces = over(lanes.parts.face, new Map())
+  /** Faces that go on together with those are there besides. */
+  const joined = (faces: Map<string, number>) => {
+    for (const lane of lanes.joined.face) for (const [kind, share] of over(lane, new Map())) faces.set(kind, Math.max(faces.get(kind) ?? 0, share))
+    return faces
+  }
   // Of what was recorded there is a picture of the smile: as far as it goes with open eyes, which are recorded too.
   const performances = performedAt(film, lanes, time)
   const taken = performances.reduce((sum, { by }) => sum + by, 0)
@@ -358,7 +370,7 @@ export function facesAt(film: Film, time: number, whole: (segment: Segment) => n
     const smile = Math.max(0, Math.min(1, recorded(film, segment, 'face', time).lipCurve ?? 0)) * whole({ ...segment, kind: 'smile', amount: 0 })
     for (const [kind, share] of over(ontop(lanes.parts.face, segment), new Map([['smile', smile]]))) faces.set(kind, (faces.get(kind) ?? 0) + share * by)
   }
-  return faces
+  return joined(faces)
 }
 
 /** What was recorded that she does at `time`, and how much of her is each one's: a later one takes from the earlier, whether a face is seen in it yet or not. */
@@ -374,7 +386,7 @@ function performedAt(film: Film, lanes: Lanes, time: number): { segment: Segment
 const NONE: Segment[] = []
 /** How long a mouth that was recorded takes to pass to the one that is said, seconds. */
 const MOUTH_PASS = 0.25
-const NOTHING: Lanes = { performances: [], parts: { head: [], body: [], face: [], gaze: [], light: [] }, hands: { L: [], R: [] }, winds: [], blinks: [], mouth: [] }
+const NOTHING: Lanes = { performances: [], parts: { head: [], body: [], face: [], gaze: [], light: [] }, joined: { head: [], body: [], face: [], gaze: [] }, hands: { L: [], R: [] }, winds: [], blinks: [], mouth: [] }
 
 /** Has `own` go to what is `wanted`, `share` of the way; what is not said there goes to what is `under` it, or to rest. */
 function laid(own: Values, wanted: Values, under: Values, share: number): void {
@@ -434,6 +446,22 @@ export function momentOf(film: Film, time: number, faces: Faces = USUAL, /** Wit
       }
     }
     for (const [name, value] of Object.entries(own) as [keyof Values, number][]) values[name] = (values[name] ?? 0) + (name === 'bodyLift' ? within(value, risen) : bounded(value, BOTH_WAYS.has(name) ? -1 : 0)) - (RESTS[name] ?? 0)
+    // And what goes on together with it is added, as far as it goes from rest.
+    for (const lane of lanes.joined[part]) {
+      const more: Values = {}
+      let there = 0
+      for (const { segment, share } of active(lane, at)) {
+        const wanted = asks(segment, at, faces)
+        laid(more, wanted, {}, share)
+        there = Math.max(there, bounded(share, 0))
+        if (part === 'body') risen += (Math.max(risen, Math.abs(wanted.bodyLift ?? 0)) - risen) * bounded(share, 0)
+      }
+      if (part === 'head' || part === 'body') moved = Math.max(moved, there)
+      for (const [name, value] of Object.entries(more) as [keyof Values, number][]) {
+        const sum = values[name]! + value - (RESTS[name] ?? 0)
+        values[name] = name === 'bodyLift' ? within(sum, risen) : bounded(sum, BOTH_WAYS.has(name) ? -1 : 0)
+      }
+    }
   }
 
   // Her own slow sway, most of it gone while she is moved.

@@ -22,11 +22,11 @@ import { LineChosen } from './LinesPanel'
 import { CAPTION_FADE } from './captions'
 import { CaptionLettering, CaptionList, CaptionText } from './CaptionPanel'
 import { ShotComing, ShotFraming, ShotList } from './CameraPanel'
-import { addedAt, seenAt, usual } from './adding'
+import { addedAt, joins, seenAt, usual } from './adding'
 import { callOf, filmOf, inOrder, isAlong, wholeFilm } from './cast'
 import { kindName, words } from './copy'
 import { cutsIn, cutsOut } from './cuts'
-import { CURVED, endOf, isLaid, KINDS, mayCut, PARTS, SHORTEST } from './document'
+import { CURVED, endOf, isLaid, KINDS, mayCut, mayJoin, PARTS, SHORTEST } from './document'
 import { EaseCurve } from './EaseCurve'
 import type { Passage } from './entrances'
 import { PASSAGES, passageOf, passing } from './entrances'
@@ -198,7 +198,8 @@ function Moves({ bench, state, film, act, onChoose, onPick, onError }: { bench: 
   const none = film.action?.lines !== undefined && !lineAt(film, 0)
   const add = (kind: string) => {
     const side = part === 'gesture' && gestures ? handFor(gestures, kind as never, 'R') : null
-    const asked = { ...usual(part, kind, 0), ...(side ? { side: side as Side } : {}) }
+    const usually = { ...usual(part, kind, 0), ...(side ? { side: side as Side } : {}) }
+    const asked = { ...usually, ...(joins(film, usually, bench.time) ? { together: true } : {}) }
     // At its fullest where the playhead is, so that it is seen.
     const { start, seen, duration, seconds } = addedAt(film, asked, bench.time, carriedTo() !== null)
     act([...(seconds > film.seconds ? [{ do: 'film' as const, set: { seconds } }] : []), { do: 'add', segment: { ...asked, start, duration } }], 'add')
@@ -312,6 +313,7 @@ function Chosen({ bench, state, film, segment, act, onChoose, onError }: { bench
             </div>
           </>
         )}
+        {mayJoin(segment) && <Field name={words.joining}><Segments name={words.joining} value={segment.together ? 'together' : 'over'} choices={(['over', 'together'] as const).map(value => ({ value, name: words.joinings[value] }))} onPick={value => set({ together: value === 'together' ? true : undefined }, 'together')} /></Field>}
         {!film.action && mayCut(segment) && <Field name={words.cutTo}><Segments name={words.cutTo} value={segment.cut ?? 'none'} choices={(['none', 'in', 'out', 'both'] as const).map(cut => ({ value: cut, name: words.cutTos[cut], disabled: segment.then === 'hold' && (cut === 'out' || cut === 'both') }))} onPick={cut => set({ cut: cut === 'none' ? undefined : cut }, 'cut')} /></Field>}
         {moves && !swings(kind) && <Field name={words.then}><Segments name={words.then} value={segment.then ?? 'back'} choices={(['back', 'hold'] as const).map(then => ({ value: then, name: words.thens[then] }))} onPick={then => set({ then }, 'then')} /></Field>}
       </>

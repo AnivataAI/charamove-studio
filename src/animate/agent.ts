@@ -1109,7 +1109,7 @@ function stepOf(step: AskedStep, index: number, film: Film, canvas: Size = film.
       const id = need(step.id, 'id')
       // One who is seen all along has no segment of it yet.
       const was = lined(film).segments.find(segment => segment.id === id)
-      const set = still(ways(only(need(step.set, 'set'), ['move', 'zoom', 'x', 'y', 'roll', 'turn', 'depth', 'hand', 'beat', 'slide', 'alone', 'part', 'kind', 'start', 'duration', 'amount', 'side', 'peak', 'fadeIn', 'fadeOut', 'ease', 'curve', 'repeat', 'then', 'cut', 'locked', 'media', 'mouth', 'into', 'gain', 'text', 'under', 'strong', 'take', 'layout', 'who', 'stand', 'enter', 'leave', 'scene', 'values', 'row', 'layer', 'opacity', 'lights', 'blend', 'mask', 'only'], index), was?.row))
+      const set = still(ways(only(need(step.set, 'set'), ['move', 'zoom', 'x', 'y', 'roll', 'turn', 'depth', 'hand', 'beat', 'slide', 'alone', 'part', 'kind', 'start', 'duration', 'amount', 'side', 'peak', 'fadeIn', 'fadeOut', 'ease', 'curve', 'repeat', 'then', 'cut', 'together', 'locked', 'media', 'mouth', 'into', 'gain', 'text', 'under', 'strong', 'take', 'layout', 'who', 'stand', 'enter', 'leave', 'scene', 'values', 'row', 'layer', 'opacity', 'lights', 'blend', 'mask', 'only'], index), was?.row))
       if (set.row !== undefined && !(was && isLaid(was.row) && isLaid(set.row))) throw new Refused(index, `row is changed between ${LAID.join(' and ')} only`)
       if ('who' in set) Object.assign(set, { who: whoOf(set.who) })
       if (String(set.layout) === '') Object.assign(set, { layout: undefined })
@@ -1274,7 +1274,7 @@ function ways<T extends object>(set: T, row: string | undefined): T {
 const comesAndGoes = (visit: Parameters<typeof passageOf>[0]) => Object.fromEntries(([['enter', false], ['leave', true]] as const).map(([name, out]) => [name, passageOf(visit, out)]).filter(([, way]) => way !== 'cut'))
 
 /** A shot said to stand still has no move. */
-const still = <T extends object>(set: T): T => ({ ...set, ...('move' in set && set.move === 'still' ? { move: undefined } : {}), ...('cut' in set && set.cut === 'none' ? { cut: undefined } : {}) })
+const still = <T extends object>(set: T): T => ({ ...set, ...('move' in set && set.move === 'still' ? { move: undefined } : {}), ...('cut' in set && set.cut === 'none' ? { cut: undefined } : {}), ...('together' in set && set.together === false ? { together: undefined } : {}) })
 
 function only(set: Record<string, unknown>, names: readonly string[], index: number): Record<string, never> {
   const other = Object.keys(set).find(name => !names.includes(name))

@@ -5,7 +5,7 @@ import type { Film, Part, Segment } from './document.ts'
 import { CAPTION_FADE } from './captions.ts'
 import { comingOf } from './camera.ts'
 import { cutsIn } from './cuts.ts'
-import { BREATH, endOf, inBreaths, laneOf, LONGEST, LONGEST_ACTION, SHORTEST, wrongAction } from './document.ts'
+import { axesOf, BREATH, endOf, inBreaths, laneOf, LONGEST, LONGEST_ACTION, mayJoin, SHORTEST, wrongAction } from './document.ts'
 import { lineAt } from './lines.ts'
 import { ARM_TIME, FADES, peakOf } from './sample.ts'
 
@@ -28,6 +28,8 @@ const OWN: Record<string, Partial<Asked>> = {
   blink: { duration: 0.2 },
   shut: { duration: 1.2, amount: 1 },
   open: { duration: 3, amount: 1 },
+  'wink-left': { duration: 0.6, amount: 1 },
+  'wink-right': { duration: 0.6, amount: 1 },
 }
 
 export function usual(part: Part, kind: string, start: number): Asked {
@@ -59,6 +61,13 @@ export function toSee(segment: Segment, time: number): number | null {
 
 /** Whether the two are of one thing, of which the one that begins later is seen. */
 const over = (a: Segment, b: Segment) => laneOf(a) === laneOf(b) || (a.part === 'gesture' && b.part === 'gesture' && (!a.side || !b.side || a.side === 'both' || b.side === 'both'))
+
+/** Whether `asked`, put in at `time`, goes on together with what is there of its part: it goes another way than all of that. */
+export function joins(film: Pick<Film, 'segments'>, asked: Asked, time: number): boolean {
+  if (!mayJoin(asked as Segment)) return false
+  const there = film.segments.filter(other => other.row === 'her' && other.part === asked.part && other.who === asked.who && mayJoin(other) && other.start <= time && (endOf(other) > time || (other.then === 'hold' && !film.segments.some(next => laneOf(next) === laneOf(other) && next.start > other.start && next.start <= time))))
+  return there.length > 0 && there.every(other => axesOf(other.kind).every(way => !axesOf(asked.kind!).includes(way)))
+}
 
 /** What is left where one is put at least, seconds: less is no room for it. */
 const ROOM = 0.3
