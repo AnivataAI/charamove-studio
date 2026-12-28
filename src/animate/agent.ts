@@ -1078,6 +1078,15 @@ const revOf = (store: Pick<FilmStore, 'opening' | 'rev'>) => `${store.opening}.$
 
 interface AskedStep { do: string, id?: string, who?: string, row?: Row, make_room?: boolean, at?: number, fix?: BeatFix, segment?: Segment, set?: Record<string, unknown> }
 
+/** One value given to what changes in `was` would change nothing: it is what its moments say. */
+function stillChanging(was: Segment, set: Partial<Segment>, index: number): void {
+  if (!was.keys) return
+  const given: Record<string, unknown> = { ...set, ...set.place }
+  const had: Record<string, unknown> = { ...was, ...was.place }
+  const names = Object.keys(was.keys).filter(name => given[name] !== undefined && given[name] !== had[name] && !(set.keys && name in set.keys))
+  if (names.length > 0) throw new Refused(index, `${names.join(', ')} of ${was.id} is set at moments. Set keys.${names[0]} instead, or with it keys: { ${names[0]}: [] } for one value all along`)
+}
+
 /** A step as the bench does it, of what an AI gave. */
 function stepOf(step: AskedStep, index: number, film: Film, canvas: Size = film.frame): Step {
   const need = <T>(value: T | undefined, name: string): T => {
@@ -1108,6 +1117,7 @@ function stepOf(step: AskedStep, index: number, film: Film, canvas: Size = film.
       else if ('stand' in set) Object.assign(set, { stand: undefined })
       // Nothing of it: it fills the frame again.
       if (set.place) Object.assign(set, { place: Object.keys(set.place).length > 0 ? { ...(was?.place ?? firstPlace(film, 'media' in set ? set.media : was?.media)), ...(set.place as Partial<Placed>) } : undefined })
+      if (was) stillChanging(was, set, index)
       // What it was aimed at aside was aside of the other kind.
       return { do: 'change', id, set: was?.row === 'camera' && set.kind !== undefined && set.kind !== was.kind ? { zoom: undefined, x: undefined, y: undefined, ...set } : set }
     }

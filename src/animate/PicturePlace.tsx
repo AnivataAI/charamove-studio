@@ -9,7 +9,8 @@ import type { View } from './lens'
 import { useEffect, useState } from 'react'
 import { copy } from '../copy'
 import { viewAt } from './camera'
-import { fillsAt, isOver, largeAs, placeAt, setTo, within } from './changing'
+import { fillsAt, isOver, largeAs, opacityAt, placeAt, setTo, within } from './changing'
+import { shareOf } from './compose'
 import { words } from './copy'
 import { endOf } from './document'
 import { nearIn } from './Keyed'
@@ -23,6 +24,8 @@ type Size = { width: number, height: number }
 const [CATCH, STRAIGHT] = [6, 3]
 /** Dragged less than this (CSS pixels) it stays. */
 const LEAST = 3
+/** Less of one than this is nothing to click on. */
+const SEEN = 0.05
 const CORNERS = [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const
 
 /** What of the frame is seen of what lies on `segment`'s row at `time`. */
@@ -44,7 +47,7 @@ export function pictureUnder(bench: Bench, film: Film, row: 'front' | 'backdrop'
     const place = placeAt(segment, time)
     const { width, height } = film.media[segment.media!] ?? {}
     // One that fills it all is no thing in it: it is chosen on the timeline, and moved once it is.
-    return place && width && height && !fillsAt(film, segment, time) && isOver(place, { width, height }, film.frame, onPicture(seenBy(bench, film, segment, time), at))
+    return place && width && height && shareOf(segment, time) * opacityAt(segment, time) > SEEN && !fillsAt(film, segment, time) && isOver(place, { width, height }, film.frame, onPicture(seenBy(bench, film, segment, time), at))
   })
 }
 /** Whether `segment`, chosen, is at `at`. */

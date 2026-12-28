@@ -515,6 +515,10 @@ export function intoAfter(segment: Segment, by: number, film: Pick<Film, 'media'
   // What changes of it stays where it is in the film.
   return { ...begunAfter(segment, by, film), ...(segment.keys ? { keys: changesAfter(segment.keys, by) } : {}) }
 }
+/** What is to be changed of `was` for it to begin and end as `now` does, and with it what goes by where it begins. */
+export function madeLonger(was: Segment, now: Segment): Partial<Segment> {
+  return Object.fromEntries((['start', 'duration', 'into', 'peak', 'values', 'keys'] as const).filter(name => now[name] !== undefined && now[name] !== was[name]).map(name => [name, now[name]]))
+}
 function begunAfter({ row, kind, into = 0, media, values }: Segment, by: number, film: Pick<Film, 'media'>): Pick<Segment, 'into' | 'values'> {
   // A scene begins anew where there was nothing of it before: what is set of it stays where it is in the film.
   if (kind === 'code' && into + by < 0 && values && Object.values(values).some(isKeyed)) {

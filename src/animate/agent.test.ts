@@ -923,3 +923,14 @@ test('a picture is laid before everyone and moved as it goes on; what is left ou
   await step([{ do: 'change', id: one().id, set: { place: {} } }], now)
   assert.equal(one().place, undefined)
 })
+
+test('one value for what is set at moments is not taken, for it would change nothing', async () => {
+  const { bench, did, failed } = await studio()
+  await did('open_project', { new: 'a' })
+  bench.perform([{ do: 'media', id: 'm1', media: { hash: 'a'.repeat(64), ext: 'png', name: 'a', kind: 'picture', bytes: 1, width: 1600, height: 900 } }, { do: 'add', segment: { id: 'p1', row: 'front', kind: 'picture', media: 'm1', start: 0, duration: 4, place: { x: 0.2, y: 0.5, size: 0.3 }, keys: { x: [{ at: 1, value: 0 }] } } }], 'x', { by: HAND })
+  const change = async (set: object) => ({ base_rev: (await did('get_project')).rev, label: 'x', steps: [{ do: 'change', id: 'p1', set }] })
+  assert.match((await failed('edit_timeline', await change({ place: { x: 0.9 } }))).how, /x of p1 is set at moments/)
+  await did('edit_timeline', await change({ place: { x: 0.2, size: 0.5 } }))
+  await did('edit_timeline', await change({ place: { x: 0.9 }, keys: { x: [] } }))
+  assert.deepEqual([bench.film!.segments[0].place, bench.film!.segments[0].keys], [{ x: 0.9, y: 0.5, size: 0.5 }, undefined])
+})

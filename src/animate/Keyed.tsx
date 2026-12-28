@@ -39,10 +39,12 @@ export function EaseOn({ name, ease, onPick }: { name: string, ease: KeyEase, on
   return <Field name={words.ease} inline><Select name={copy.setTo(name, words.ease)} value={ease} onChange={ease => onPick(ease as KeyEase)}>{EASES.map(ease => <option key={ease} value={ease}>{ease === 'hold' ? words.thens.hold : words.eases[ease]}</option>)}</Select></Field>
 }
 
+/** `time`, or before and after `segment` its first and last that are seen. */
+export const nearestSeen = (film: Film, segment: Segment, time: number): number => setAt(segment, time, 1 / film.frame.fps)
 /** The moment looked at where `segment` is seen; elsewhere in the film its nearest is gone to. */
 export function seenHere(bench: Bench, film: Film, segment: Segment): number {
   if (bench.state.playing) bench.pause()
-  const there = setAt(segment, bench.time, 1 / film.frame.fps)
+  const there = nearestSeen(film, segment, bench.time)
   if (there !== bench.time) bench.seek(there)
   return there
 }
@@ -54,7 +56,7 @@ export type Set = (change: Partial<Segment>, key: string) => void
 /** A number of `segment` that may change as it goes on, `per` of what is shown for one of it. */
 export function ChangingSlider({ bench, film, segment, of, name, min, max, per = 100, onChange }: { bench: Bench, film: Film, segment: Segment, of: Changing, name: string, min: number, max: number, per?: number, onChange: Set }) {
   const changes = segment.keys?.[of] !== undefined
-  const time = useNow(bench, changes)
+  const time = nearestSeen(film, segment, useNow(bench, changes))
   const near = nearIn(film)
   const { any, on, last, ease } = setOf(segment, of, time, near)
   /** At each moment it is a step of its own. */
