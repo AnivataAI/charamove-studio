@@ -32,8 +32,8 @@ const HANDLES = 40
 /** The outlines of `segment`. */
 export const outlinesOf = ({ covers }: Pick<Segment, 'covers'>): readonly Outline[] => (typeof covers === 'object' ? covers : [])
 
-/** Whether what is typed goes into `target`. */
-const isTypedIn = (target: EventTarget | null) => target instanceof HTMLElement && (target.isContentEditable || target.matches('input, select, textarea'))
+/** Whether what is typed goes into `target`: a list that was picked from, or a slider, keeps the focus and types nothing. */
+const isTypedIn = (target: EventTarget | null) => target instanceof HTMLElement && (target.isContentEditable || target.matches('textarea, input:not([type=range], [type=checkbox], [type=color])'))
 
 export function CoverOutlines({ bench, film, segment, size, onError }: { bench: Bench, film: Film, segment: Segment, size: Size, onError: (error: unknown) => void }) {
   const picked = useSyncExternalStore(onPlacing, placing)

@@ -71,10 +71,10 @@ const covers = (film: Film, segment: Segment, time: number) => opacityAt(segment
 /** What is masked is drawn by itself first, and so are the figures it is masked by: a page for each, as large as the picture is. */
 const pages = new Map<string, OffscreenCanvasRenderingContext2D>()
 /** The preview and an export may go on at once, each of its own size. */
-const MOST_PAGES = 14
+const MOST_PAGES = 16
 /** Lets go of them: they are made again where they are needed. */
 export const dropPages = (): void => { pages.clear(); dropAlpha() }
-function pageFor(name: 'layer' | 'figures' | 'dark' | 'covers' | 'covered' | 'contact' | 'shape', { width, height }: { width: number, height: number }): OffscreenCanvasRenderingContext2D {
+function pageFor(name: 'layer' | 'figures' | 'dark' | 'covers' | 'covered' | 'contact' | 'shape' | 'shaded', { width, height }: { width: number, height: number }): OffscreenCanvasRenderingContext2D {
   const key = `${name} ${width} ${height}`
   const page = pages.get(key) ?? new OffscreenCanvas(width, height).getContext('2d')!
   pages.delete(key)
@@ -104,8 +104,8 @@ function drawn(into: Context, place: Placed | null, still: Natural, frame: Film[
 
 /** How far (heights of the frame) the shadow of the figures goes on what stands before them, and how far down it is. */
 const [CONTACT, LOWER] = [0.11, 0.02]
-/** Their shadow on what stands before them, on a page of its own; `visible`: they as far as that leaves them free, a height of the frame `high` px. */
-function contactOf(visible: OffscreenCanvas, covers: CanvasImageSource, high: number): CanvasImageSource {
+/** Their shadow, as dark as `shaded` takes it, on a page of its own; `visible`: they as far as what stands before them leaves them free, a height of the frame `high` px. */
+function contactOf(visible: OffscreenCanvas, shaded: CanvasImageSource, high: number): CanvasImageSource {
   const { width, height } = visible
   const page = pageFor('contact', visible)
   // A shadow alone, soft: what throws it is beside the page.
@@ -118,7 +118,7 @@ function contactOf(visible: OffscreenCanvas, covers: CanvasImageSource, high: nu
   page.shadowColor = 'transparent'
   page.shadowBlur = page.shadowOffsetX = page.shadowOffsetY = 0
   page.globalCompositeOperation = 'destination-in'
-  page.drawImage(covers, 0, 0)
+  page.drawImage(shaded, 0, 0)
   return page.canvas
 }
 
@@ -158,12 +158,14 @@ function shapeOf(context: Context, film: Film, segment: Segment, at: number, sti
 /** Of what lies higher only where there is all of it hides what is under it: a light or a haze there leaves the desk where it was. So often what is there in part is taken by itself. */
 const SHARPER = 4
 
-/** What of the backdrops at `at` stands before the figures (covers.ts), as large and leaning as `near` has a page see them; null for nothing. */
-function covering(context: Context, film: Film, at: number, side: boolean, backdrops: Stills | null, near: (page: Context) => void): CanvasImageSource | null {
+/** What of the backdrops at `at` stands before the figures (covers.ts), as large and leaning as `near` has a page see them, and of it as much as takes their shadow; null for nothing. */
+function covering(context: Context, film: Film, at: number, side: boolean, backdrops: Stills | null, near: (page: Context) => void): { covers: CanvasImageSource, shaded: CanvasImageSource | null } | null {
   const behind = behindAt(film, at)
   if (!backdrops || !behind.some(({ covers }) => covers !== undefined)) return null
   const page = pageFor('covers', context.canvas)
-  const put = (shape: Context, as: GlobalCompositeOperation, much: number) => {
+  // Each takes the shadow by itself: a desk does where the railing over it does not.
+  const shaded = behind.some(({ covers, contact }) => covers !== undefined && contact) ? pageFor('shaded', context.canvas) : null
+  const put = (page: Context, shape: Context, as: GlobalCompositeOperation, much: number) => {
     page.globalCompositeOperation = as
     page.globalAlpha = much
     page.drawImage(shape.canvas, 0, 0)
@@ -182,16 +184,17 @@ function covering(context: Context, film: Film, at: number, side: boolean, backd
         shape.globalCompositeOperation = 'destination-in'
         for (let time = 0; time < SHARPER; time += 1) shape.drawImage(shape.canvas, 0, 0)
       }
-      if (shape) put(shape, 'destination-out', there * (higher ? opacity ** 2 ** SHARPER : opacity))
+      if (shape) for (const each of shaded ? [page, shaded] : [page]) put(each, shape, 'destination-out', there * (higher ? opacity ** 2 ** SHARPER : opacity))
     }
     if (covers === undefined) continue
     const shape = shapeOf(context, film, segment, at, still, backdrops, near, covers)
     if (!shape) continue
     layer = segment.layer ?? 0
     // Where one passes over into another, the two together are all of it.
-    put(shape, 'lighter', there * opacity)
+    put(page, shape, 'lighter', there * opacity)
+    if (shaded && segment.contact) put(shaded, shape, 'lighter', there * opacity * segment.contact)
   }
-  return layer === null ? null : page.canvas
+  return layer === null ? null : { covers: page.canvas, shaded: shaded?.canvas ?? null }
 }
 
 /** Of everyone who is seen: the one called `of` as far as those nearer than them leave them free, those farther back than that one, or those nearer. */
@@ -330,11 +333,11 @@ function under(context: Context, film: Film, time: number, run: Shown | null, ba
     if (covered > 0) letters('back', covered)
     if (behind.length > 0 && lettering?.place === 'behind') letters('front')
   }
-  const contact = only === 'people' ? 0 : behind.findLast(({ covers }) => covers !== undefined)?.contact ?? 0
-  if (only === 'behind' && !some && contact === 0) return
+  const shades = only !== 'people' && behind.some(({ covers, contact }) => covers !== undefined && contact)
+  if (only === 'behind' && !some && !shades) return
   const those = run ? onStage(film, run, at) : []
   // What stands before them is taken out of them all, on a page of their own.
-  const covers = those.length > 0 ? covering(context, film, at, side, backdrops, page => near(view.behind ?? view, page)) : null
+  const { covers, shaded } = (those.length > 0 ? covering(context, film, at, side, backdrops, page => near(view.behind ?? view, page)) : null) ?? { covers: null, shaded: null }
   const seen = around(view)
   /** Draws `some` of them, or their `parts`, on `page`, all but what stands before them. */
   const people = (page: Context, some?: Some, parts?: readonly string[]) => {
@@ -362,16 +365,16 @@ function under(context: Context, film: Film, time: number, run: Shown | null, ba
     page.drawImage(covers, 0, 0)
     page.globalCompositeOperation = 'source-over'
   }
-  const laid = (picture: CanvasImageSource, share = 1) => {
+  const laid = (picture: CanvasImageSource) => {
     context.setTransform(1, 0, 0, 1, 0, 0)
-    context.globalAlpha = share
+    context.globalAlpha = 1
     context.globalCompositeOperation = 'source-over'
     context.drawImage(picture, 0, 0)
   }
-  if (covers && contact > 0) {
+  if (shades && shaded) {
     const page = pageFor('covered', context.canvas)
     people(page)
-    laid(contactOf(page.canvas, covers, height * frame.height / view.height), contact)
+    laid(contactOf(page.canvas, shaded, height * frame.height / view.height))
   }
   if (only === 'behind' && !some) return
   if (!covers) people(context, some, parts)
@@ -424,13 +427,13 @@ export function givenTo(segment: Segment, film: Film, time: number, run: Shown |
   }
 }
 
-/** The last frame (s) of a film at the least frames it is written with (written.ts), whatever it has itself. */
-const LAST_FRAME = 1 / 24
+/** The least frames a second a film is written with (written.ts), but for one that has fewer itself. */
+const LEAST_RATE = 24
 /** How much of the colour it comes from, and goes into, there is over all of it at `time`; its first frame and its last are that alone. */
-export function fadedAt({ fades, seconds }: Pick<Film, 'fades' | 'seconds'>, time: number): number {
+export function fadedAt({ fades, seconds, frame }: Pick<Film, 'fades' | 'seconds' | 'frame'>, time: number): number {
   const { in: into = 0, out = 0 } = fades ?? {}
   const gone = (long: number, since: number) => (long > 0 ? Math.max(0, Math.min(1, 1 - since / long)) : 0)
-  const over = Math.max(gone(into, time), gone(out, seconds - LAST_FRAME - time))
+  const over = Math.max(gone(into, time), gone(out, seconds - 1 / Math.min(LEAST_RATE, frame.fps) - time))
   return over * over * (3 - 2 * over)
 }
 
