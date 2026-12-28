@@ -5,6 +5,7 @@ import { easeFigureLight } from '../../player/src/light/light.ts'
 import { LIT, lights, litOf } from '../scenes/lights.ts'
 import type { Film, Segment } from './document.ts'
 import { FigureRun, turnedLight } from './figureRun.ts'
+import { raisedBy } from './runUp.ts'
 
 // How she is lit on her way through a film. Her player's lights are its own; nothing is drawn.
 class Player {
@@ -157,6 +158,64 @@ test('what a light needs is had ready for a picture that is to light her, too', 
     return run.shaded
   }
   assert.deepEqual([await wants({}), await wants({ lights: 0.5 })], [false, true])
+})
+
+test('come to in the midst of a film, her clock is what it is in all of it', () => {
+  const cut = (id: string, start: number) => ({ id, row: 'her', part: 'head', kind: 'left', start, duration: 2, amount: 1, cut: 'in' }) as Segment
+  const clocked = (film: Film) => {
+    const { player, run } = made()
+    const tick = player.tick.bind(player)
+    const one = { run, clock: 0, go: (time: number) => { while (!run.go(time, Infinity)) { /* on her way */ } return one.clock } }
+    player.tick = seconds => { one.clock += seconds; tick(seconds) }
+    run.setFilm(film)
+    return one
+  }
+  for (const fps of [24, 30, 60]) for (const cuts of [[], [5], [0, 5, 9], [9.4]]) {
+    const film = filmOf(...cuts.map((at, index) => cut(`c${index}`, at)))
+    const [whole, part, first] = [clocked(film), clocked(film), Math.round(9.5 * fps)]
+    for (let frame = 0; frame < first; frame += 1) {
+      whole.go(frame / fps)
+      part.run.pass(frame / fps)
+    }
+    assert.equal(part.clock, 0)
+    for (let frame = first; frame < 12 * fps; frame += 1) {
+      const [is, wanted] = [part.go(frame / fps), whole.go(frame / fps)]
+      assert.ok(Math.abs(is - wanted) < 1e-6, `${fps} fps, cut at ${cuts}, frame ${frame}: ${is}, not ${wanted}`)
+    }
+  }
+})
+
+test('a hand that is up has been so for as long as in all of it', () => {
+  const raise = (id: string, start: number, duration: number, more: Partial<Segment> = {}) => ({ id, row: 'her', part: 'gesture', kind: 'wave', side: 'R', start, duration, amount: 1, ...more }) as Segment
+  const cut = { id: 'c', row: 'her', part: 'head', kind: 'left', start: 8, duration: 2, amount: 1, cut: 'in' } as Segment
+  assert.equal(raisedBy(filmOf(), 12), 12)
+  assert.equal(raisedBy(filmOf(raise('a', 2, 3)), 12), 12)
+  assert.equal(raisedBy(filmOf(raise('a', 2, 3, { then: 'hold' }), raise('b', 5, 1, { side: 'L' })), 12), 2)
+  // One that was held until the next, which was lowered; and one that went on from another.
+  assert.equal(raisedBy(filmOf(raise('a', 2, 3, { then: 'hold' }), raise('b', 6, 2)), 12), 12)
+  assert.equal(raisedBy(filmOf(raise('a', 2, 3, { then: 'hold' }), raise('b', 6, 8)), 12), 2)
+  for (const segments of [[raise('a', 3, 2, { then: 'hold' })], [raise('a', 3, 15), cut], [raise('a', 3, 15, { then: 'hold' }), { ...cut, cut: 'both' as const }]]) {
+    const film = filmOf(...segments)
+    const counted = () => {
+      const { player, run } = made()
+      const tick = player.tick.bind(player)
+      const one = { run, up: 0, now: false }
+      player.set = ((driver: Record<string, unknown>) => { one.now = Object.entries(driver).some(([name, value]) => name.startsWith('hand') && value === 1) }) as never
+      // Of a long tick a quarter of a second is played, as by hers.
+      player.tick = seconds => { one.up = one.now ? one.up + Math.min(0.25, seconds) : 0; tick(seconds) }
+      run.setFilm(film)
+      return one
+    }
+    const [whole, part] = [counted(), counted()]
+    const first = 12 * 30
+    for (let frame = 0; frame <= first + 30; frame += 1) {
+      while (!whole.run.go(frame / 30, Infinity)) { /* on her way */ }
+      if (frame < first && frame / 30 < raisedBy(film, 12) - 0.5) part.run.pass(frame / 30)
+      else while (!part.run.go(frame / 30, Infinity)) { /* on her way */ }
+    }
+    assert.ok(whole.up > 9, `${whole.up}`)
+    assert.ok(Math.abs(whole.up - part.up) < 1e-6, `${whole.up} ${part.up}`)
+  }
 })
 
 test('a light comes from the same side of the picture however one is turned or mirrored there', () => {

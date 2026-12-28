@@ -1,7 +1,7 @@
 // The film on the bench: what it is made of, loaded; its clock; its keeping and its export. Not a
 // component, so that an agent works on the same film as the page, whether or not the page looks.
 
-import type { Pictures, Written } from './written.ts'
+import type { Pictures, Stretch, Written } from './written.ts'
 import type { Moving } from './backdrops.ts'
 import type { Copying, Figure, FilmKept, StudioHost } from '../host.ts'
 import type { Character } from '../livliv/about.ts'
@@ -39,7 +39,7 @@ import { loops, once } from './loop.ts'
 import { frameOf, likeThat, readyAction, seenAs, WHOLE } from './readyActions.ts'
 import { FIGURE_SIZES, firstPlace } from './changing.ts'
 import { TEXT_SIZE } from './texts.ts'
-import { endOf, goesAlong, idsOf, isByPicture, LONGEST, mediaOf, newFilm, readFilm, SHORTEST, withLook, wrongAction, newId } from './document.ts'
+import { endOf, goesAlong, idsOf, isByPicture, isTune, LONGEST, mediaOf, newFilm, readFilm, SHORTEST, withLook, wrongAction, newId } from './document.ts'
 import { FigureRun } from './figureRun.ts'
 import { FilmStore } from './filmStore.ts'
 import { draft } from './draft.ts'
@@ -53,6 +53,7 @@ import { mouthByTimes } from './mouth.ts'
 import { pulseOf, withMusic, type BeatFix } from './pulse.ts'
 import { layerOver } from './layers.ts'
 import { roomFor } from './room.ts'
+import { lengthFor } from './adding.ts'
 import { newRecording, putIn } from './ownAction.ts'
 import { tonesFor } from './tones.ts'
 import { know } from './aside.ts'
@@ -179,7 +180,7 @@ function beginningIn(film: Film, looked: number, at?: number): { start: number, 
   if (film.action?.lines && !line) throw new Error('no-lines')
   const [begins, ends] = line ? [line.start, endOf(line)] : [0, film.seconds]
   // One in which nothing is heard is made longer.
-  const grows = !film.action && !film.segments.some(({ row }) => row === 'sound')
+  const grows = !film.action && !film.segments.some(isTune)
   if (at !== undefined && !line && at > Math.max(begins, (grows ? LONGEST : ends) - 0.5)) throw new Error('after-end')
   // From the beginning where next to nothing would go on it, as at the end of what was just played.
   const wanted = at ?? looked
@@ -1021,9 +1022,9 @@ export class Bench {
 
   /**
    * Takes a file in and puts it on the timeline: a sound as the voice or what goes with it, in place of the one
-   * there; a picture or a video behind her from where the film is looked at, or as `image` only kept, for a scene to draw with. The film is made as long as what is heard.
+   * there, or as an effect from where the film is looked at; a picture or a video behind her from where the film is looked at, or as `image` only kept, for a scene to draw with. The film is made as long as what is heard.
    */
-  async addMedia(path: string, role: 'voice' | 'backing' | 'picture' | 'image', asked: { at?: number, /** Before everyone it lies in the middle, to the film's end. */ row?: 'backdrop' | 'front', by?: By, read?: number, /** Whom the user works on when left out. */ who?: Who } = {}): Promise<{ media: string, segment: string }> {
+  async addMedia(path: string, role: 'voice' | 'backing' | 'effect' | 'picture' | 'image', asked: { at?: number, /** Before everyone it lies in the middle, to the film's end. */ row?: 'backdrop' | 'front', by?: By, read?: number, /** Whom the user works on when left out. */ who?: Who } = {}): Promise<{ media: string, segment: string }> {
     const { at, who, row = 'backdrop', ...more } = { who: this.who, ...asked }
     const { store } = this.state
     if (!store) throw new Error('no film is open')
@@ -1058,11 +1059,20 @@ export class Bench {
       const until = Math.min(film.seconds, ...after)
       const segment = { row, kind: kept.kind as 'picture' | 'video', start: now, duration: until - now, media: id, ...(row === 'front' ? { place: firstPlace({ ...film, media: { [id]: media } }, id) } : {}) }
       steps.push({ do: 'add', segment: { ...segment, ...layerOver(film, segment) } })
+    } else if (role === 'effect') {
+      // Where nothing says how long the film is, it goes on for as long as that is heard.
+      const ends = film.action || film.segments.some(isTune) ? film.seconds : LONGEST
+      if (at !== undefined && at > ends - 0.1) throw new Error('after-end')
+      const start = Math.max(0, at ?? Math.min(this.time, film.seconds - 0.1))
+      const long = Math.max(SHORTEST, Math.round(sound!.duration * 1000) / 1000)
+      const seconds = lengthFor(film, start + long)
+      if (seconds > film.seconds) steps.push({ do: 'film', set: { seconds } })
+      steps.push({ do: 'add', segment: { row: 'sound', kind: role, start, duration: Math.max(SHORTEST, Math.min(long, seconds - start)), media: id } })
     } else {
       // Each has a voice of their own.
       const whose = role === 'voice' ? who : undefined
       const goes = (each: Film['segments'][number]) => each.row === 'sound' && each.kind === role && each.who === whose
-      const others = film.segments.filter(each => each.row === 'sound' && !goes(each))
+      const others = film.segments.filter(each => isTune(each) && !goes(each))
       for (const each of film.segments) if (goes(each)) steps.push({ do: 'remove', id: each.id })
       steps.push({ do: 'add', segment: { row: 'sound', kind: role, start: 0, duration: Math.max(0.05, sound!.duration), media: id, ...(whose === undefined ? {} : { who: whose }) } })
       steps.push({ do: 'film', set: { seconds: Math.max(0.5, Math.round(sound!.duration * 1000) / 1000, ...others.map(endOf)) } })
@@ -1457,8 +1467,8 @@ export class Bench {
   /** Told when an export begins: only so many can be drawn at a time, and what is not needed then makes room. */
   onExport: () => void = () => {}
 
-  /** Writes the film as an MP4 in `dir`, an action as a folder of its frames or sheets there; gives where, and what the sheets are. A film is as large and so on as `as` says. Aborting `signal` stops it, as its own `stop` does. */
-  async export(dir: string, name: string, { as, pictures, signal }: { as?: Written, pictures?: Pictures, signal?: AbortSignal } = {}): Promise<{ path: string, paths?: readonly string[], sheets?: readonly Sheet[] }> {
+  /** Writes the film as an MP4 in `dir`, an action as a folder of its frames or sheets there; gives where, and what the sheets are. A film is as large and so on as `as` says, and only `part` of it is written. Aborting `signal` stops it, as its own `stop` does. */
+  async export(dir: string, name: string, { as, part, pictures, signal }: { as?: Written, part?: Stretch, pictures?: Pictures, signal?: AbortSignal } = {}): Promise<{ path: string, paths?: readonly string[], sheets?: readonly Sheet[] }> {
     const { film } = this
     if (!film || this.state.exporting) throw new Error('busy')
     const stopping = new AbortController()
@@ -1509,7 +1519,7 @@ export class Bench {
         const paths = await exportPictures({ ...more, as: pictures, fps, size: sizedTo(film.frame, pictures.what === 'picture' ? side : Math.min(side, 720)), run, backdrops })
         return { path: paths[0], paths }
       }
-      return { path: await exportFilm({ ...more, as: as ?? asItIs(film), run, backdrops, sounds: new Map(this.sounds) }) }
+      return { path: await exportFilm({ ...more, as: as ?? asItIs(film), part, run, backdrops, sounds: new Map(this.sounds) }) }
     } finally {
       backdrops.dispose()
       for (const video of videos.values()) video.dispose()

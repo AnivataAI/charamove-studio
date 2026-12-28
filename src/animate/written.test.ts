@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { asItIs, asWanted, bitrateOf, codecOf, megabytesOf, ratesFor, sidesFor, sizedTo } from './written.ts'
+import { asItIs, asWanted, bitrateOf, codecOf, framesIn, megabytesOf, ratesFor, sidesFor, sizedTo } from './written.ts'
 
 const wide = { width: 1920, height: 1080, fps: 30, background: '#000000' }
 
@@ -41,4 +41,15 @@ test('it is encoded at the level that holds its picture, its frames and its bits
   const level = (width: number, height: number, fps: number, quality: 'standard' | 'high') => codecOf({ width, height, fps }, bitrateOf({ width, height, fps }, quality)).slice(-2)
   assert.deepEqual([level(1920, 1080, 30, 'standard'), level(1920, 1080, 30, 'high'), level(1920, 1080, 60, 'standard')], ['28', '2a', '2a'])
   assert.deepEqual([level(2560, 1440, 30, 'standard'), level(3840, 2160, 30, 'standard'), level(2160, 3840, 60, 'high')], ['32', '33', '34'])
+})
+
+test('a part of it is of the frames it has in all of it', () => {
+  const film = { seconds: 10 }
+  assert.deepEqual(framesIn(film, { from: 0, to: 10 }, 30), [0, 300])
+  assert.deepEqual(framesIn(film, { from: 2.34, to: 5 }, 30), [70, 150])
+  // Two that follow each other leave none out, and have none twice.
+  assert.equal(framesIn(film, { from: 1.017, to: 3.333 }, 24)[1], framesIn(film, { from: 3.333, to: 9 }, 24)[0])
+  // One at least, also at the very end.
+  assert.deepEqual(framesIn(film, { from: 10, to: 10 }, 30), [299, 300])
+  assert.deepEqual(framesIn({ seconds: 0.001 }, { from: 0, to: 0.001 }, 30), [0, 1])
 })

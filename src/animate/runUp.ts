@@ -35,6 +35,21 @@ export function startFor(film: Pick<Film, 'segments' | 'action' | 'seconds'>, st
   return cut === null ? from : Math.max(from, cut - 1)
 }
 
+/** Since when (s) a hand of hers that is up at `time` has been, or when she raised the one it goes on from without a rest; `time` when none is. */
+export function raisedBy({ segments }: Pick<Film, 'segments'>, time: number): number {
+  const since = (['L', 'R'] as const).map(side => {
+    const lane = segments.filter(each => each.part === 'gesture' && (each.side ?? 'both') !== (side === 'L' ? 'R' : 'L')).sort((a, b) => a.start - b.start)
+    let from = time
+    for (;;) {
+      // It is lowered in less than a second.
+      const last = lane.findLast(({ start }) => start < from)
+      if (!last || (last.then !== 'hold' && endOf(last) < from - 1)) return from
+      from = last.start
+    }
+  })
+  return Math.min(...since)
+}
+
 /**
  * For her to get to `step` from where she stands, `at`, moved on without a break since `begun`: the step to begin
  * anew from, or null to go on. She is then the same wherever she came from.

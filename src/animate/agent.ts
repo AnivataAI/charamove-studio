@@ -956,7 +956,7 @@ export class Agent {
     return words
   }
 
-  private async addMedia({ as: role, path, text: given, language, readings, at, who: id, base_rev }: { who?: string, as: 'voice' | 'backing' | 'picture' | 'image' | 'words' | 'performance', path?: string, text?: string, language?: 'ja' | 'zh' | 'en', readings?: Record<string, string>, at?: number, base_rev: string }, by: By): Promise<Done> {
+  private async addMedia({ as: role, path, text: given, language, readings, at, who: id, base_rev }: { who?: string, as: 'voice' | 'backing' | 'effect' | 'picture' | 'image' | 'words' | 'performance', path?: string, text?: string, language?: 'ja' | 'zh' | 'en', readings?: Record<string, string>, at?: number, base_rev: string }, by: By): Promise<Done> {
     const store = this.store()
     const read = this.read(base_rev)
     const who = this.whoIn(store.film, id)
@@ -1034,13 +1034,14 @@ export class Agent {
     if (film.action && Object.keys(wanted).length > 0) throw new NotDone('cannot_do', 'short_side, fps, quality and sound are for a film. An action is written as its own frame says: set that with edit_timeline, film.')
     if (side && !sidesFor(film.frame).includes(side)) throw new NotDone('cannot_do', `This film can be written with a short_side of ${sidesFor(film.frame).join(', ')}.`)
     const as = asWanted(film, wanted)
+    const wrong = [at, from, to].some(time => time !== undefined && time > film.seconds) || (from ?? 0) > (to ?? film.seconds)
     if (what === 'file') {
       const path = await this.bench.saveFile(film.id, dir ?? await this.host.filmsFolder(), by.signal)
       return { data: { path, how: 'The film itself with its sounds, pictures and videos, not the figures: open_project with file opens it, here or in another studio.' } }
     }
     if (what && what !== 'film') {
       if (film.action) throw new NotDone('cannot_do', 'An action is written as its frames: leave what out.')
-      if ([at, from, to].some(time => time !== undefined && time > film.seconds) || (from ?? 0) > (to ?? film.seconds)) throw new NotDone('bad_value', `The film is ${film.seconds} s long.`)
+      if (wrong) throw new NotDone('bad_value', `The film is ${film.seconds} s long.`)
       const pictures: Pictures = what === 'picture' ? { what, at: at ?? this.bench.time } : what === 'sheet' ? { what, from: from ?? 0, to: to ?? film.seconds, every: Math.max(1, Math.round(every ?? 3)) } : { what }
       const cells = pictures.what === 'picture' ? 1 : cellsOf(film, pictures, as.fps).length
       if (cells === 0) throw new NotDone('cannot_do', 'Nothing in the film is cut.')
@@ -1048,13 +1049,18 @@ export class Agent {
       const { paths } = await this.bench.export(dir ?? await this.host.filmsFolder(), name?.trim() || film.name, { as, pictures, signal: by.signal })
       return { data: { paths, frames: cells, ...(what === 'cuts' ? { how: `Each row is one cut: the ${BESIDE} frames before it and the ${BESIDE} after, the first after it marked.` } : {}) } }
     }
-    const { path, sheets } = await this.bench.export(dir ?? await this.host.filmsFolder(), name?.trim() || film.name, { as, signal: by.signal })
+    const cut = from !== undefined || to !== undefined
+    if (cut && film.action) throw new NotDone('cannot_do', 'An action is written whole: from and to are for a film.')
+    if (cut && (wrong || (from ?? 0) === (to ?? film.seconds))) throw new NotDone('bad_value', `The film is ${film.seconds} s long, and to comes after from.`)
+    const part = cut ? { from: from ?? 0, to: to ?? film.seconds } : undefined
+    const seconds = part ? part.to - part.from : film.seconds
+    const { path, sheets } = await this.bench.export(dir ?? await this.host.filmsFolder(), name?.trim() || film.name, { as, part, signal: by.signal })
     if (film.action?.lines) {
       const { writes } = film.action.lines
       const lines = `${HOW_LINES} ${writes === 'cues' ? 'mouths has a picture of her for each shape. What else she does is not in it: for that set action.lines.writes to sheet or frames.' : writes === 'sheet' ? `Each line is a sheet too: ${sheets ? sheetsTold(film, sheets).how.replace(/^path is a folder: /, '') : ''}` : 'Each line is a folder of PNGs too.'}`
       return { data: { path, lines: linesIn(film).length, writes, ...(writes !== 'cues' ? { fps: film.frame.fps } : {}), ...(sheets ? { drawn_at: sheets[0].frame } : {}), how: lines } }
     }
-    return { data: { path, seconds: film.seconds, ...(film.action ? {} : { quality: as.quality, sound: as.sound, at_most_mb: Math.ceil(megabytesOf(film, as)) }), frame: film.action ? film.frame : { ...film.frame, ...sizedTo(film.frame, as.side), fps: as.fps }, ...(film.action ? { action: film.action, ...(sheets ? sheetsTold(film, sheets) : { frames: framesOf(film), how: 'path is a folder: index.json, and the PNGs under the action’s name.' }) } : {}) } }
+    return { data: { path, seconds, ...(part ? { from: part.from, to: part.to } : {}), ...(film.action ? {} : { quality: as.quality, sound: as.sound, at_most_mb: Math.ceil(megabytesOf({ ...film, seconds }, as)) }), frame: film.action ? film.frame : { ...film.frame, ...sizedTo(film.frame, as.side), fps: as.fps }, ...(film.action ? { action: film.action, ...(sheets ? sheetsTold(film, sheets) : { frames: framesOf(film), how: 'path is a folder: index.json, and the PNGs under the action’s name.' }) } : {}) } }
   }
 
   private async exportFigure({ dir, piece, layers, ...asked }: Exporting & { piece?: string, layers?: string[], dir?: string }, by: By): Promise<Done> {
@@ -1390,8 +1396,8 @@ function oversIn(film: Film): Map<string, Segment> {
   /** The one that goes on longest so far. */
   const lasts = new Map<string, Segment>()
   for (const segment of film.segments.toSorted((a, b) => a.start - b.start)) {
-    // Those before everyone lie over each other.
-    if (segment.row === 'front') continue
+    // Those before everyone lie over each other, and sounds are heard at once.
+    if (segment.row === 'front' || segment.kind === 'effect') continue
     const lane = String(laneOf(segment))
     const last = lasts.get(lane)
     if (last && endOf(last) > segment.start + 0.01) {
