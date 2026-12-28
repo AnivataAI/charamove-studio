@@ -7,6 +7,7 @@ import { carriedAt, faceIn, placeOf } from '../animate/camera.ts'
 import { callOf, idOf } from '../animate/cast.ts'
 import { onStage } from '../animate/compose.ts'
 import { carried } from '../animate/entrances.ts'
+import { boundsOf, turnedTo } from '../animate/turned.ts'
 import { around, onScreen, type View } from '../animate/lens.ts'
 
 /** Those who are seen at `time`, the farthest back first; with `before`, as the shot of `view` shows them: a scene before them is not moved with it. */
@@ -25,6 +26,7 @@ export function figuresAt(film: Film, run: Shown, time: number, view: View, befo
     const face = faceIn(theirs, own)
     const by = face && carriedAt(theirs, time, own)
     const { y, height } = own.fills ?? { y: 0, height: 1 }
-    return { id: idOf(who), name: callOf(film, who), ...seen(onWay(stands)), face: face && by ? seen(onWay({ ...face, x: face.x + by.x, y: face.y + by.y })) : null, share, foot: seen(onWay({ ...stands, y: stands.y + (y + height) * stands.height, height: 0 })).y }
+    const foot = turnedTo(theirs, { x: stands.x + stands.width / 2, y: stands.y + (y + height) * stands.height })
+    return { id: idOf(who), name: callOf(film, who), ...seen(onWay(boundsOf(theirs, stands))), face: face && by ? seen(onWay({ ...face, x: face.x + by.x, y: face.y + by.y })) : null, share, foot: seen(onWay({ ...stands, x: foot.x - stands.width / 2, y: foot.y, height: 0 })).y }
   })
 }

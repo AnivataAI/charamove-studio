@@ -1,7 +1,6 @@
 // Time put into a film, and time taken out of it: what comes after goes with it. What is seen all along goes on through
 // it; a sound, and what was recorded of a face, is cut there, and goes on after it where it was.
 
-import type { SceneValues } from '../scenes/params.ts'
 import type { Film, Row, Segment } from './document.ts'
 import { keyedAt, isKeyed } from '../scenes/keys.js'
 import { MOST_KEYS } from '../scenes/params.ts'
@@ -19,15 +18,19 @@ const isCutThere = ({ row, kind }: Segment) => row === 'sound' || row === 'mouth
 /** A nod or a blink is as long as it is; what is held can be held longer. */
 const isHeld = (segment: Segment) => segment.row !== 'her' || mayCut(segment) || segment.kind === 'open' || segment.part === 'light'
 
-/** What is set of a scene from `at` of its own time on is set `by` later. */
-const keysLater = (values: SceneValues | undefined, at: number, by: number): Pick<Segment, 'values'> => (values && Object.values(values).some(isKeyed)
-  ? { values: Object.fromEntries(Object.entries(values).map(([name, value]) => [name, isKeyed(value) ? value.map(key => (key.at < at - TOUCH ? key : { ...key, at: tidy(key.at + by) })) : value])) }
-  : {})
+/** What is set at moments: of a scene, counted from where it is into, or where one is and how much of it there is, from where it begins. */
+type Set = Segment['values'] | Segment['keys']
+const setOf = (segment: Segment) => (['values', 'keys'] as const).map(of => ({ of, values: segment[of] as Set, into: of === 'values' ? segment.into ?? 0 : 0 }))
+const asSet = (all: readonly [string, Set][]): Pick<Segment, 'values' | 'keys'> => Object.fromEntries(all.filter(([, values]) => values && Object.values(values).some(isKeyed)))
+
+/** What is set of `segment` from `at` of its time on is set `by` later. */
+const keysLater = (segment: Segment, at: number, by: number) => asSet(setOf(segment).map(({ of, values, into }) => [of, setLater(values, at + into, by)]))
+const setLater = (values: Set, at: number, by: number): Set => (values && Object.fromEntries(Object.entries(values).map(([name, value]) => [name, isKeyed(value) ? value.map(key => (key.at < at - TOUCH ? key : { ...key, at: tidy(key.at + by) })) : value])) as Set)
 
 /** And without the time `from` to `to` of its own: it is at once what it had come to by then. */
-function keysWithout(values: SceneValues | undefined, from: number, to: number): Pick<Segment, 'values'> {
-  if (!values || !Object.values(values).some(isKeyed)) return {}
-  return { values: Object.fromEntries(Object.entries(values).map(([name, keys]) => {
+const keysWithout = (segment: Segment, from: number, to: number) => asSet(setOf(segment).map(({ of, values, into }) => [of, setWithout(values, from + into, to + into)]))
+function setWithout(values: Set, from: number, to: number): Set {
+  return values && Object.fromEntries(Object.entries(values).map(([name, keys]) => {
     if (!isKeyed(keys)) return [name, keys]
     const cut = tidy(from)
     const [before, after] = [keys.filter(({ at }) => at < cut - APART), keys.filter(({ at }) => at > to + 0.0005).map(key => ({ ...key, at: tidy(key.at - (to - from)) }))]
@@ -44,7 +47,7 @@ function keysWithout(values: SceneValues | undefined, from: number, to: number):
       made.splice(gaps.indexOf(Math.min(...gaps)), 1)
     }
     return [name, made]
-  })) }
+  })) as Set
 }
 
 /** Later, or earlier, by so much: a caption's line is known again where that is then. */
@@ -69,7 +72,7 @@ export function withTime(film: Film, at: number, by: number, taken: Iterable<str
   /** On these lanes one begins there. */
   const begun = new Set(film.segments.filter(({ row, start }) => FOLLOW.includes(row) && Math.abs(start - at) <= TOUCH).map(laneOf))
   const [first, last] = [at <= TOUCH, at >= film.seconds - TOUCH]
-  const longer = (segment: Segment): Segment => ({ ...segment, duration: tidy(segment.duration + by), ...(segment.peak !== undefined && segment.start + segment.peak > at ? { peak: tidy(segment.peak + by) } : {}), ...keysLater(segment.values, at - segment.start + (segment.into ?? 0), by) })
+  const longer = (segment: Segment): Segment => ({ ...segment, duration: tidy(segment.duration + by), ...(segment.peak !== undefined && segment.start + segment.peak > at ? { peak: tidy(segment.peak + by) } : {}), ...keysLater(segment, at - segment.start, by) })
   const segments = film.segments.flatMap((segment): Segment[] => {
     const follows = FOLLOW.includes(segment.row)
     if (segment.start >= at - TOUCH) return [follows && first && segment.start <= TOUCH ? longer(segment) : later(segment, by)]
@@ -107,7 +110,7 @@ export function withoutTime(film: Film, from: number, to: number, taken: Iterabl
     const isCut = isCutThere(segment)
     if (before >= SHORTEST && after >= SHORTEST && !isCut) {
       const { peak } = segment
-      return [{ ...segment, duration: tidy(segment.duration - by), ...(peak === undefined ? {} : { peak: tidy(peak <= before ? peak : Math.max(before, peak - by)) }), ...keysWithout(segment.values, before + (segment.into ?? 0), before + by + (segment.into ?? 0)) }]
+      return [{ ...segment, duration: tidy(segment.duration - by), ...(peak === undefined ? {} : { peak: tidy(peak <= before ? peak : Math.max(before, peak - by)) }), ...keysWithout(segment, before, before + by) }]
     }
     // What goes on after it does not fade out before.
     const { fadeOut: _, ...going } = segment

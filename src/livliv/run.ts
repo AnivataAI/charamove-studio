@@ -199,8 +199,10 @@ export class LivLivRun implements Run {
   setFilm(film: Film): void {
     if (film === this.film) return
     const from = this.film ? changedFrom(this.film, film) : 0
+    // As one goes somewhere there is a film for each time, all with the same in it.
+    const segments = this.bare && this.film?.segments === film.segments ? this.bare.segments : film.segments.filter(({ part, kind }) => part !== 'face' || !this.drawn.has(kind))
     this.film = film
-    this.bare = alike(film, { ...film, segments: film.segments.filter(({ part, kind }) => part !== 'face' || !this.drawn.has(kind)) })
+    this.bare = alike(film, { ...film, segments })
     if (from === Infinity) return
     const first = Math.max(0, stepOf(from))
     for (const step of this.kept.keys()) if (step >= first) this.kept.delete(step)

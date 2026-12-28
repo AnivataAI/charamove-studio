@@ -4,6 +4,7 @@ import type { Segment } from '../animate/document.ts'
 import type { Key } from './keys.js'
 import type { SceneParam, SceneValues } from './params.ts'
 import { isKeyed, keyedAt } from './keys.js'
+import { movedChanges } from '../animate/changing.ts'
 import { CHANGES } from './params.ts'
 import { isPlace } from './places.js'
 import { zeroOf } from './sheet.ts'
@@ -44,9 +45,9 @@ export function withoutKey(keys: readonly Key[], at: number, within: number): re
   return left.length > 0 ? left : keyedAt(keys, at)
 }
 
-/** All moments something is set of `segment`, as far as it goes, each once. */
-export function momentsOf({ values = {}, into = 0, duration }: Segment): number[] {
-  const all = Object.values(values).flatMap(value => (isKeyed(value) ? value.map(({ at }) => tidy(at)) : []))
+/** All moments something is set of `segment`, as far as it goes, each once; what changes of it itself (../animate/changing.ts) in the scene's time, too. */
+export function momentsOf({ values = {}, keys = {}, into = 0, duration }: Segment): number[] {
+  const all = [...Object.values(values).flatMap(value => (isKeyed(value) ? value.map(({ at }) => tidy(at)) : [])), ...Object.values(keys).flatMap(moments => moments.map(({ at }) => tidy(at + into)))]
   return [...new Set(all)].filter(at => at >= into - 0.0005 && at <= into + duration + 0.0005).sort((one, other) => one - other)
 }
 
@@ -58,3 +59,8 @@ export function movedKeys(values: SceneValues, from: number, to: number): SceneV
     return [[name, [...keys.filter(key => key !== held && Math.abs(key.at - to) >= 0.001), { ...held, at: to }].sort((one, other) => one.at - other.at)]]
   }))
 }
+
+/** What to change of `segment` for all that is set at `from`, in the scene's own time, to be set at `to`. */
+export const movedMoment = ({ values, keys, into = 0 }: Segment, from: number, to: number): Partial<Segment> => ({
+  ...(values ? { values: movedKeys(values, from, to) } : {}), ...(keys ? { keys: movedChanges(keys, from - into, to - into) } : {}),
+})

@@ -19,7 +19,7 @@ import { ofFilm } from '../remarks'
 import { RemarkDot, useRemarks } from '../RemarkStage'
 import { callOf, everyone, idOf, isAlong, wholeFilm } from './cast'
 import { kindName, words } from './copy'
-import { endOf, intoAfter, isLaid, PARTS, SHORTEST } from './document'
+import { endOf, intoAfter, isLaid, madeLonger, PARTS, SHORTEST } from './document'
 import { stacksOf } from './stacks'
 import { seenAt, toSee } from './adding'
 import { Along, Following, wheelAlong } from './along'
@@ -31,7 +31,7 @@ import { PART_ICONS } from './Inspector'
 import { MoveIcon } from './MoveIcon'
 import { pulseOf } from './pulse'
 import { laidOnto, lanesOf, ontoAt, type Onto } from './layers'
-import { momentsOf, movedKeys } from '../scenes/keyed'
+import { momentsOf, movedMoment } from '../scenes/keyed'
 import { barred, caught, reachOf, shiftOf } from './room'
 import { peakOf } from './sample'
 import { around, shifted } from './shots'
@@ -453,14 +453,14 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
     const stays = drag?.way === 'move' && !drag.onto && drag.now.start === drag.was.start
     if (drag && (!drag.moved || stays)) goSee(drag.was)
     if (!drag?.moved || stays) return
-    const { start, duration, into, peak, values } = drag.now
+    const { start } = drag.now
     try {
       if (drag.onto) {
         const steps = [...(start === drag.was.start ? [] : shifted(film, drag.ids, start - drag.was.start)), ...laidOnto(film, drag.now, drag.onto)]
         if (steps.length > 0) bench.perform(steps, 'move')
       }
       else if (drag.way === 'move') bench.perform(shifted(film, drag.ids, start - drag.was.start), 'move')
-      else bench.perform([{ do: 'change', id: drag.id, set: { start, duration, ...(into === undefined ? {} : { into }), ...(values === drag.was.values ? {} : { values }), ...(peak === undefined ? {} : { peak }) } }, ...around(film, drag.was, drag.now)], 'move')
+      else bench.perform([{ do: 'change', id: drag.id, set: madeLonger(drag.was, drag.now) }, ...around(film, drag.was, drag.now)], 'move')
     } catch (error) {
       onError(error)
     }
@@ -634,7 +634,7 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
                       menuAt(event, menuOf({ segment }), event.currentTarget)
                     }}
                   >
-                    {segment.values && <Keys segment={segment} scale={scale} locked={locked || !picked.has(segment.id)} near={at => caught(at, [bench.time, ...beats], REACH / scale)} onSee={at => bench.seek(at)} onMove={(from, to) => bench.perform([{ do: 'change', id: segment.id, set: { values: movedKeys(segment.values!, from, to) } }], 'move')} />}
+                    {(segment.values || segment.keys) && <Keys segment={segment} scale={scale} locked={locked || !picked.has(segment.id)} near={at => caught(at, [bench.time, ...beats], REACH / scale)} onSee={at => bench.seek(at)} onMove={(from, to) => bench.perform([{ do: 'change', id: segment.id, set: movedMoment(segment, from, to) }], 'move')} />}
                     {segment.row === 'show' && [segment.fadeIn, segment.fadeOut].map((long, out) => long! > 0 && <i key={out} className={out ? 'goes' : 'comes'} aria-hidden style={{ width: Math.min(long!, segment.duration) * scale }} />)}
                     {segment.kind === 'video' && <Rounds long={film.media[segment.media!]?.seconds} segment={segment} scale={scale} from={from} to={to} />}
                     {segment.row === 'sound' && <Wave sound={bench.sounds.get(segment.media!)} segment={segment} scale={scale} from={from} to={to} />}

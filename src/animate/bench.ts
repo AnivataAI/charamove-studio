@@ -37,6 +37,7 @@ import { exportMouths } from './exportMouths.ts'
 import { lineAt, linesFile, writtenLines } from './lines.ts'
 import { loops, once } from './loop.ts'
 import { frameOf, likeThat, readyAction, seenAs, WHOLE } from './readyActions.ts'
+import { FIGURE_SIZES, firstPlace } from './changing.ts'
 import { endOf, goesAlong, idsOf, isByPicture, isTune, LONGEST, mediaOf, newFilm, readFilm, SHORTEST, withLook, wrongAction, newId } from './document.ts'
 import { FigureRun } from './figureRun.ts'
 import { FilmStore } from './filmStore.ts'
@@ -945,7 +946,7 @@ export class Bench {
       this.lost.delete(figure.package)
       const had = this.film && otherOf(this.film, who)
       const other = had && had.figure.key !== figure.key ? had : null
-      this.perform([{ do: 'cast', who, set: { figure, ...(other ? { stand: { ...stand, x: other.stand.x } } : {}) } }, ...(other ? this.visitsFrom(who, other.stand, stand) : [])], 'figure', { ...more, said: true })
+      this.perform([{ do: 'cast', who, set: { figure, ...(other ? { stand: { ...other.stand, ...stand, x: other.stand.x } } : {}) } }, ...(other ? this.visitsFrom(who, other.stand, stand) : [])], 'figure', { ...more, said: true })
       return this.loaded()
     }
     this.failed = null
@@ -956,7 +957,7 @@ export class Bench {
     // An action's frame is her canvas's shape, which another version of her may have otherwise.
     const reshaped = film?.action && (other || (was && was.width * canvas.height !== was.height * canvas.width))
     const frame = reshaped ? { frame: { ...film.frame, ...frameOf(canvas, film.frame.width) } } : {}
-    this.perform([{ do: 'film', set: { figure, ...(other ? { stand: film?.action ? WHOLE : film?.others ? { ...stand, x: film.stand.x } : stand } : {}), ...frame } }, ...(other && film?.figure ? this.visitsFrom(undefined, film.stand, stand) : [])], 'figure', { ...more, said: true })
+    this.perform([{ do: 'film', set: { figure, ...(other ? { stand: film?.action ? WHOLE : { ...film?.stand, ...stand, ...(film?.others ? { x: film.stand.x } : {}) } } : {}), ...frame } }, ...(other && film?.figure ? this.visitsFrom(undefined, film.stand, stand) : [])], 'figure', { ...more, said: true })
     void this.loadFigure()
     await this.loaded()
   }
@@ -964,7 +965,14 @@ export class Bench {
   /** Another figure in `who`'s place is not as high or as low in its picture: where they stand each time goes from `had`, how that one stood, to `now`. */
   private visitsFrom(who: Who, had: Film['stand'], now: Film['stand']): Step[] {
     const fine = (value: number, least: number, most: number) => Math.round(Math.max(least, Math.min(most, value)) * 1000) / 1000
-    return showsOf(this.film!, who).flatMap(({ id, stand }): Step[] => (stand ? [{ do: 'change', id, set: { stand: { x: stand.x, y: fine(stand.y + now.y - had.y, 0, 3), size: fine(stand.size * now.size / had.size, 0.1, 5) } } }] : []))
+    const [high, large] = [(y: number) => fine(y + now.y - had.y, -5, 5), (size: number) => fine(size * now.size / had.size, ...FIGURE_SIZES)]
+    return showsOf(this.film!, who).flatMap(({ id, stand, keys }): Step[] => {
+      const set: Partial<Segment> = {
+        ...(stand ? { stand: { ...stand, y: high(stand.y), size: large(stand.size) } } : {}),
+        ...(keys?.y || keys?.size ? { keys: { ...(keys.y ? { y: keys.y.map(each => ({ ...each, value: high(each.value) })) } : {}), ...(keys.size ? { size: keys.size.map(each => ({ ...each, value: large(each.value) })) } : {}) } } : {}),
+      }
+      return Object.keys(set).length > 0 ? [{ do: 'change', id, set }] : []
+    })
   }
 
   /** The beats of `sound`; null where there are none to be sure of. */
@@ -1015,8 +1023,8 @@ export class Bench {
    * Takes a file in and puts it on the timeline: a sound as the voice or what goes with it, in place of the one
    * there, or as an effect from where the film is looked at; a picture or a video behind her from where the film is looked at, or as `image` only kept, for a scene to draw with. The film is made as long as what is heard.
    */
-  async addMedia(path: string, role: 'voice' | 'backing' | 'effect' | 'picture' | 'image', asked: { at?: number, by?: By, read?: number, /** Whom the user works on when left out. */ who?: Who } = {}): Promise<{ media: string, segment: string }> {
-    const { at, who, ...more } = { who: this.who, ...asked }
+  async addMedia(path: string, role: 'voice' | 'backing' | 'effect' | 'picture' | 'image', asked: { at?: number, /** Before everyone it lies in the middle, to the film's end. */ row?: 'backdrop' | 'front', by?: By, read?: number, /** Whom the user works on when left out. */ who?: Who } = {}): Promise<{ media: string, segment: string }> {
+    const { at, who, row = 'backdrop', ...more } = { who: this.who, ...asked }
     const { store } = this.state
     if (!store) throw new Error('no film is open')
     if (store.film.action?.lines) throw new Error('lines are taken in with their names')
@@ -1046,9 +1054,9 @@ export class Bench {
     }
     if (role === 'picture') {
       const now = Math.max(0, Math.min(at ?? this.time, film.seconds - 0.1))
-      const after = film.segments.filter(({ row, start }) => row === 'backdrop' && start > now + 0.05).map(({ start }) => start)
+      const after = film.segments.filter(each => row === 'backdrop' && each.row === row && each.start > now + 0.05).map(({ start }) => start)
       const until = Math.min(film.seconds, ...after)
-      const segment = { row: 'backdrop', kind: kept.kind, start: now, duration: until - now, media: id } as const
+      const segment = { row, kind: kept.kind as 'picture' | 'video', start: now, duration: until - now, media: id, ...(row === 'front' ? { place: firstPlace({ ...film, media: { [id]: media } }, id) } : {}) }
       steps.push({ do: 'add', segment: { ...segment, ...layerOver(film, segment) } })
     } else if (role === 'effect') {
       // Where nothing says how long the film is, it goes on for as long as that is heard.

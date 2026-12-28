@@ -196,7 +196,8 @@ const littleOf = (segment: Segment) => (isCut(segment) ? HARDLY : LITTLE)
  * the whole, so that a moving shot is at a cut where it was then.
  */
 function cutAt(film: Film, segment: Segment, times: readonly number[], her?: Drawn): Segment[] {
-  const alone = { ...film, segments: [segment] }
+  // A shot goes after whom it is of: it is cut where they are then.
+  const alone = { ...film, segments: [...film.segments.filter(({ row, id }) => row === 'show' && id !== segment.id), segment] }
   const ends = [null, ...times, null]
   const by = her ? { her } : {}
   return ends.slice(1).map((to, index) => {
@@ -205,7 +206,7 @@ function cutAt(film: Film, segment: Segment, times: readonly number[], her?: Dra
       ...(from === null ? [] : [{ do: 'split' as const, id: segment.id, at: from, as: 'cut', ...by }]),
       ...(to === null ? [] : [{ do: 'split' as const, id: from === null ? segment.id : 'cut', at: to, as: 'rest', ...by }]),
     ], segment.source).segments
-    const { fadeIn, fadeOut, ...piece } = pieces[from === null ? 0 : 1]
+    const { fadeIn, fadeOut, ...piece } = pieces.find(({ id }) => id === (from === null ? segment.id : 'cut'))!
     return { ...piece, ...(fadeIn !== undefined && from === null ? { fadeIn } : {}), ...(fadeOut !== undefined && to === null ? { fadeOut } : {}) }
   })
 }
