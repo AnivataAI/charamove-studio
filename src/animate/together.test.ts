@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { joins, usual } from './adding.ts'
 import { done } from './commands.ts'
-import { newFilm, readFilm, VERSION } from './document.ts'
+import { newFilm, readFilm, TOGETHER_SINCE } from './document.ts'
 import { blinksIn, facesAt, momentOf } from './sample.ts'
 import { stacksOf } from './stacks.ts'
 
@@ -49,9 +49,9 @@ test('a wink shuts one eye over whatever face there is, and she does not blink w
 })
 
 test('it is told of only where it is meant, and the film is of the version that knows it', () => {
-  assert.equal(filmOf(her('head', 'nod', 1, 1, { together: true })).version, VERSION)
-  assert.equal(filmOf(her('face', 'wink-right', 1, 1)).version, VERSION)
-  assert.ok(filmOf(her('head', 'nod', 1, 1)).version < VERSION)
+  assert.equal(filmOf(her('head', 'nod', 1, 1, { together: true })).version, TOGETHER_SINCE)
+  assert.equal(filmOf(her('face', 'wink-right', 1, 1)).version, TOGETHER_SINCE)
+  assert.ok(filmOf(her('head', 'nod', 1, 1)).version < TOGETHER_SINCE)
   for (const [part, kind] of [['gesture', 'wave'], ['light', 'wind'], ['face', 'wink-left'], ['face', 'open']] as const) assert.throws(() => filmOf(her(part, kind, 1, 1, { together: true })), /together/)
   const film = filmOf(her('face', 'blush', 1, 2, { together: true }))
   assert.equal(readFilm(JSON.parse(JSON.stringify(film)))!.film.segments[0].together, true)

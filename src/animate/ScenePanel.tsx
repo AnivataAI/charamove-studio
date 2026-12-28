@@ -142,7 +142,7 @@ export function SceneField({ bench, onChoose, onError }: { bench: Bench, onChoos
 }
 
 /** What can be set of a scene: a number from one to another, whole or not. */
-function NumberParam({ param, name, value, onChange }: { param: SceneParam & { kind: 'number' }, name: string, value: number, onChange: (value: number) => void }) {
+export function NumberParam({ param, name, value, onChange }: { param: SceneParam & { kind: 'number' }, name: string, value: number, onChange: (value: number) => void }) {
   const [typed, setTyped] = useState<string | null>(null)
   const { min, max, step } = param
   const shown = String(Math.round(value * 1000) / 1000)
@@ -160,7 +160,7 @@ function NumberParam({ param, name, value, onChange }: { param: SceneParam & { k
 }
 
 /** When the film is looked at, all along where it is `needed`: as it plays, too. */
-function useNow(bench: Bench, needed: boolean): number {
+export function useNow(bench: Bench, needed: boolean): number {
   const [now, setNow] = useState(bench.time)
   const { playing } = bench.state
   useEffect(() => {
@@ -176,7 +176,7 @@ function useNow(bench: Bench, needed: boolean): number {
 }
 
 /** Beside what may change as a scene goes on: sets it at the moment that is looked at, or no more. */
-function KeyButton({ name, on, any, onClick }: { name: string, on: boolean, any: boolean, onClick: () => void }) {
+export function KeyButton({ name, on, any, onClick }: { name: string, on: boolean, any: boolean, onClick: () => void }) {
   const what = on ? words.keyOff : words.key
   return <span className={any ? 'key-set any' : 'key-set'}><IconButton icon={on ? 'keySet' : 'key'} name={copy.setTo(name, what)} tip={what} pressed={on} onClick={onClick} /></span>
 }

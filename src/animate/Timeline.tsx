@@ -733,6 +733,7 @@ function titleOf(film: Film, segment: Segment): string {
     return [words.rows.show, ...(enter === 'cut' ? [] : [`${words.enter} ${words.passages[enter]}`]), ...(leave === 'cut' ? [] : [`${words.leave} ${words.passages[leave === 'fade' ? 'fadeOut' : leave]}`])].join(' · ')
   }
   if (segment.part === 'light' && segment.kind !== 'wind') return copy.lights[segment.kind as keyof typeof copy.lights] ?? segment.kind
+  if (segment.kind === 'curves') return Object.keys(segment.values ?? {}).map(name => words.controls[name] ?? name).join(' · ') || words.rows.motion
   const name = kindName(segment.kind, segment.part)
   return segment.part === 'gesture' ? words.withSide(name, segment.side ?? 'both') : name
 }

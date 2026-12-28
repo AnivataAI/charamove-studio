@@ -51,7 +51,7 @@ import { mouthByTimes } from './mouth.ts'
 import { pulseOf, withMusic, type BeatFix } from './pulse.ts'
 import { layerOver } from './layers.ts'
 import { roomFor } from './room.ts'
-import { actionAt } from './adding.ts'
+import { newRecording, putIn } from './ownAction.ts'
 import { tonesFor } from './tones.ts'
 import { know } from './aside.ts'
 import { Backdrops, Reel, soon } from './backdrops.ts'
@@ -166,12 +166,6 @@ export interface BenchState {
   ticking: boolean
   /** The film is looked at as it is, though there is a plan for it. */
   plain: boolean
-}
-
-/** A name for a recording that `film` has none of, nor of the `more` after it. */
-function newRecording({ recordings }: Film, more = 0): string {
-  let number = Object.keys(recordings ?? {}).length + 1
-  for (let left = more; ; number += 1) if (!recordings || !Object.hasOwn(recordings, `r${number}`)) if (left-- === 0) return `r${number}`
 }
 
 /** Of a figure whose package is not on this computer, as with a film from elsewhere. */
@@ -1403,37 +1397,25 @@ export class Bench {
     return all.filter((_, index) => read[index]?.lost === 0 && read[index]!.film.figure?.key === figure?.key)
   }
 
+  /** The user's own action `id`, whole, where it is of the figure `key`. */
+  async ownAction(id: string, key: string | undefined): Promise<Film> {
+    const read = readFilm(await this.host.readFilm(id))
+    if (!read?.film.action || read.film.action.lines || read.lost > 0 || read.film.figure?.key !== key) throw new Error('not-a-film')
+    return read.film
+  }
+
   /** Puts the user's own action `id`, one of `others`, in the film where it is looked at; gives its segments there. */
   async putAction(id: string): Promise<string[]> {
     const { film } = this
-    const read = readFilm(await this.host.readFilm(id))
+    const action = await this.ownAction(id, this.view?.figure?.key)
     if (!film || this.film?.id !== film.id) throw new Error('the film was closed')
     // It may have been changed meanwhile.
     const now = this.view!
-    if (!read?.film.action || read.lost > 0 || read.film.figure?.key !== now.figure?.key) throw new Error('not-a-film')
-    const { segments, start, seconds, steps } = actionAt(now, read.film, this.time)
-    // What was recorded for it comes along, under a name the film has none of.
-    const names = new Map<string, string>()
-    for (const { recording } of segments) if (recording !== undefined && !names.has(recording)) names.set(recording, newRecording(now, names.size))
-    const brought = [...names].map(([of, id]) => ({ do: 'recording' as const, id, recording: read.film.recordings![of] }))
-    // Named beforehand: what they cut in two gets a name as well, and is none of them.
-    const used = idsOf(this.film)
-    const { who } = this
-    const adds = segments.map(segment => {
-      const id = newId({ segments: [] }, used)
-      used.add(id)
-      return { ...segment, id, ...(who === undefined ? {} : { who }), ...(segment.recording === undefined ? {} : { recording: names.get(segment.recording)! }) }
-    })
-    let left = now
-    const room = adds.filter(({ part }) => part === 'performance').flatMap(each => {
-      const steps = roomFor(left, { ...each, amount: 1, source: 'hand' }, used)
-      left = done(left, steps, 'hand')
-      for (const { id } of left.segments) used.add(id)
-      return steps
-    })
-    this.perform([...(seconds > now.seconds ? [{ do: 'film' as const, set: { seconds } }] : []), ...steps, ...brought, ...room, ...adds.map(segment => ({ do: 'add' as const, segment }))], 'add')
+    if (action.figure?.key !== now.figure?.key) throw new Error('not-a-film')
+    const { steps, ids, start } = putIn(now, action, this.time, this.who, idsOf(this.film))
+    this.perform(steps, 'add')
     if (!this.state.playing) this.seek(start)
-    return adds.map(({ id }) => id)
+    return ids
   }
 
   /** The actions that `film` names to go with it, with her seen as she is in it. One that is gone, is of another figure or cannot be read whole is an error. */

@@ -15,6 +15,7 @@ const USUAL: Record<Part, { duration: number, amount: number }> = {
   body: { duration: 2.4, amount: 0.5 },
   face: { duration: 2.4, amount: 0.8 },
   gaze: { duration: 1.2, amount: 0.8 },
+  motion: { duration: 3, amount: 1 },
   gesture: { duration: 2.4, amount: 1 },
   light: { duration: 4, amount: 1 },
 }

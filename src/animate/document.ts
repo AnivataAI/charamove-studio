@@ -13,12 +13,13 @@ import { LIGHTS } from '../looking.ts'
 import { wrongValues } from '../scenes/params.ts'
 import { hasPlaces, sums, usesOf } from '../scenes/uses.ts'
 import { MOUTH_SHAPES } from './mouthShapes.ts'
+import { wrongMotion } from './motion.ts'
 import { beatsIn } from './pulse.ts'
 import { wrongRecording } from './recording.ts'
 
 export const FORMAT = 'myriad-animation'
 /** The newest there is. A film is of the first until there is something in it that the first does not know: captions, then shots, then videos, then lines of dialogue, then lettering, then a LivLiv character, then a curve of one's own, then a laugh, then a Catchlight character, then what was recorded of a face, then more than one figure, or when each is seen, then a scene drawn by code, then one that works on the picture, then a shot that leans, is held by hand or has depth, then a scene that is for one figure alone, then what is set of one and changes as it goes on, then captions that keep off faces, then the parts of the figures, then a beam and a mouth of another size, then a shot of one alone, then a wink and moves of one part that go on together. */
-export const VERSION = 26
+export const VERSION = 27
 const OLDEST = 1
 const KNOWN_SINCE: Partial<Record<Row, number>> = { caption: 2, camera: 3 }
 /** The version that knows of lines of dialogue. */
@@ -66,21 +67,23 @@ const BEAM_SINCE = 23
 /** And that of a shot that has no one but whom it is of. */
 export const ALONE_SINCE = 24
 /** And that of a wink, and of a move that goes on together with another of its part. */
-const TOGETHER_SINCE = 26
+export const TOGETHER_SINCE = 26
+/** And that of what she does control by control. */
+const MOTION_SINCE = 27
 /** And that of a mouth that opens less or more than usual. */
 export const MOUTH_SIZE_SINCE = 23
 /** How much less and how much more it may. */
 export const MOUTH_SIZES = [0.5, 1.5] as const
 export const sceneSince = ({ code }: Scene): number => (usesOf(code).includes('parts') ? PARTS_SINCE : hasPlaces(code) ? PLACES_SINCE : sums(code) ? KEYS_SINCE : usesOf(code).includes('each') ? ONLY_SINCE : usesOf(code).length > 0 ? EFFECTS_SINCE : CODE_SINCE)
 /** The version that knows what is on `row`. */
-export const versionFor = ({ row, kind, amount, curve, who, stand, enter, leave, layer, opacity, blend, mask, only, values, move, cut, lights, alone, together, ...more }: { row: Row, together?: boolean, alone?: boolean, only?: string, values?: SceneValues, cut?: string, lights?: number, move?: Move, roll?: number, turn?: number, depth?: number, hand?: number, beat?: number, kind?: string, amount?: number, curve?: Curve, who?: string, stand?: Film['stand'], enter?: Way, leave?: Way, layer?: number, opacity?: number, blend?: Blend, mask?: string }): number => (together || (row === 'her' && isWink(kind)) ? TOGETHER_SINCE : alone ? ALONE_SINCE : row === 'her' && kind === 'beam' ? BEAM_SINCE : isPart(mask) ? PARTS_SINCE : Object.values(values ?? {}).some(value => isPlace(isKeyed(value) ? value[0]?.value : value)) ? PLACES_SINCE : Object.values(values ?? {}).some(isKeyed) ? KEYS_SINCE : only ? ONLY_SINCE : isLens({ move, ...more }) || cut || lights || (row === 'her' && kind === 'open') ? LENS_SINCE : layer !== undefined || opacity !== undefined || blend || mask ? LAID_SINCE : kind === 'code' || row === 'front' ? CODE_SINCE : rises(kind) && amount! > 1 ? RISE_SINCE : enter || leave ? WAYS_SINCE : stand ? VISITS_SINCE : row === 'show' || who !== undefined ? CAST_SINCE : kind === 'recorded' ? RECORDED_SINCE : row === 'her' && kind === 'laugh' ? LAUGH_SINCE : curve ? CURVE_SINCE : kind === 'video' ? 4 : KNOWN_SINCE[row] ?? OLDEST)
+export const versionFor = ({ row, kind, amount, curve, who, stand, enter, leave, layer, opacity, blend, mask, only, values, move, cut, lights, alone, together, ...more }: { row: Row, together?: boolean, alone?: boolean, only?: string, values?: SceneValues, cut?: string, lights?: number, move?: Move, roll?: number, turn?: number, depth?: number, hand?: number, beat?: number, kind?: string, amount?: number, curve?: Curve, who?: string, stand?: Film['stand'], enter?: Way, leave?: Way, layer?: number, opacity?: number, blend?: Blend, mask?: string }): number => (kind === 'curves' ? MOTION_SINCE : together || (row === 'her' && isWink(kind)) ? TOGETHER_SINCE : alone ? ALONE_SINCE : row === 'her' && kind === 'beam' ? BEAM_SINCE : isPart(mask) ? PARTS_SINCE : Object.values(values ?? {}).some(value => isPlace(isKeyed(value) ? value[0]?.value : value)) ? PLACES_SINCE : Object.values(values ?? {}).some(isKeyed) ? KEYS_SINCE : only ? ONLY_SINCE : isLens({ move, ...more }) || cut || lights || (row === 'her' && kind === 'open') ? LENS_SINCE : layer !== undefined || opacity !== undefined || blend || mask ? LAID_SINCE : kind === 'code' || row === 'front' ? CODE_SINCE : rises(kind) && amount! > 1 ? RISE_SINCE : enter || leave ? WAYS_SINCE : stand ? VISITS_SINCE : row === 'show' || who !== undefined ? CAST_SINCE : kind === 'recorded' ? RECORDED_SINCE : row === 'her' && kind === 'laugh' ? LAUGH_SINCE : curve ? CURVE_SINCE : kind === 'video' ? 4 : KNOWN_SINCE[row] ?? OLDEST)
 
 /** The rows of the timeline, top to bottom; `show` is when a figure is seen, `front` what is before them all, under the words. */
 export const ROWS = ['camera', 'show', 'her', 'mouth', 'caption', 'front', 'backdrop', 'sound'] as const
 export type Row = (typeof ROWS)[number]
 
 /** What of her a segment moves: those of different parts go on at once, those of one part pass into each other. */
-export const PARTS = ['performance', 'head', 'body', 'face', 'gaze', 'gesture', 'light'] as const
+export const PARTS = ['performance', 'head', 'body', 'face', 'gaze', 'motion', 'gesture', 'light'] as const
 export type Part = (typeof PARTS)[number]
 
 /** What each part can do. */
@@ -91,6 +94,8 @@ export const KINDS = {
   body: ['lean-left', 'lean-right', 'forward', 'back', 'rise', 'sink', 'sway'],
   face: ['smile', 'beam', 'laugh', 'angry', 'sad', 'surprised', 'blush', 'shut', 'blink', 'open', 'wink-left', 'wink-right'],
   gaze: ['left', 'right', 'up', 'down'],
+  // Whatever of these its values name, as they go on (motion.ts).
+  motion: ['curves'],
   gesture: ['wave', 'point', 'chest', 'chin'],
   light: [...LIGHTS.filter(light => light !== 'off'), 'wind'],
 } as const satisfies Record<Part, readonly string[]>
@@ -127,7 +132,7 @@ export type Ease = 'soft' | 'crisp' | 'even'
 /** Two points a curve from 0, 0 to 1, 1 goes by, x1, y1, x2, y2 (a cubic Bézier): x is time, 0 to 1; y how much is there, −0.5 to 1.5. */
 export type Curve = readonly [number, number, number, number]
 /** What comes by one, where it is given. */
-export const CURVED: readonly (Part | undefined)[] = ['head', 'body', 'face', 'gaze']
+export const CURVED: readonly (Part | undefined)[] = ['head', 'body', 'face', 'gaze', 'motion']
 export type Side = 'L' | 'R' | 'both'
 /** Who made a segment as it is. */
 export type Source = 'auto' | 'hand' | 'agent'
@@ -509,11 +514,11 @@ export const endOf = (segment: Segment) => segment.start + segment.duration
 /** How far into its sound, video or recording `segment` is `by` seconds after its start; a video begins again when it is over. */
 export function intoAfter({ row, kind, into = 0, media, values }: Segment, by: number, film: Pick<Film, 'media'>): Pick<Segment, 'into' | 'values'> {
   // A scene begins anew where there was nothing of it before: what is set of it stays where it is in the film.
-  if (kind === 'code' && into + by < 0 && values && Object.values(values).some(isKeyed)) {
+  if ((kind === 'code' || kind === 'curves') && into + by < 0 && values && Object.values(values).some(isKeyed)) {
     const later = -(into + by)
     return { into: 0, values: Object.fromEntries(Object.entries(values).map(([name, value]) => [name, isKeyed(value) ? value.map(key => ({ ...key, at: Math.round((key.at + later) * 1000) / 1000 })) : value])) }
   }
-  if (row === 'sound' || kind === 'recorded' || kind === 'code') return { into: Math.max(0, into + by) }
+  if (row === 'sound' || kind === 'recorded' || kind === 'code' || kind === 'curves') return { into: Math.max(0, into + by) }
   const long = kind === 'video' ? film.media[media!]?.seconds : undefined
   if (!long) return {}
   const at = Math.round((((into + by) % long) + long) % long * 1000) / 1000
@@ -668,13 +673,16 @@ export function wrongWith(segment: Segment, film: Pick<Film, 'media' | 'recordin
   } else if (segment.recording !== undefined || segment.mouth !== undefined) {
     return 'recording and mouth are for the part performance'
   }
-  if (segment.kind === 'code') {
+  if (segment.kind === 'curves') {
+    const wrong = segment.scene !== undefined ? 'scene is for the kind code' : wrongMotion(segment.values)
+    if (wrong) return wrong
+  } else if (segment.kind === 'code') {
     if (!(isKey(segment.scene) && film.scenes && Object.hasOwn(film.scenes, segment.scene))) return 'scene must name one of the film’s'
     if (segment.media !== undefined) return 'a scene has no media: a picture in it is set in its values'
     const wrong = segment.values === undefined ? null : wrongValues(segment.values)
     if (wrong) return wrong
   } else if (segment.scene !== undefined || segment.values !== undefined) {
-    return 'scene and values are for the kind code'
+    return 'scene and values are for the kind code, values for curves too'
   } else if (segment.row === 'backdrop' || segment.row === 'sound') {
     const media = segment.media === undefined ? undefined : film.media[segment.media]
     if (!media) return 'media must name one of the film’s'
@@ -685,7 +693,7 @@ export function wrongWith(segment: Segment, film: Pick<Film, 'media' | 'recordin
 
 /** What a shot alone has. */
 /** What she can be cut into, or out of. */
-const CUTTING: readonly (Part | undefined)[] = ['head', 'body', 'face', 'gaze', 'gesture']
+const CUTTING: readonly (Part | undefined)[] = ['head', 'body', 'face', 'gaze', 'motion', 'gesture']
 export const mayCut = ({ part, kind }: Pick<Segment, 'part' | 'kind'>) => CUTTING.includes(part) && !['nod', 'shake', 'sway', 'blink', 'open'].includes(kind)
 const SHOT_ONLY = ['roll', 'turn', 'depth', 'hand', 'beat', 'slide', 'leans', 'alone'] as const
 const isLens = ({ move, ...more }: { move?: Move, roll?: number, turn?: number, depth?: number, hand?: number, beat?: number }) => move?.startsWith('around') || SHOT_ONLY.some(name => (more as Partial<Segment>)[name] !== undefined)
