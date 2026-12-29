@@ -91,7 +91,7 @@ export interface LayerPut {
 }
 
 /** The account signed in to. `name` is empty when it could not be read yet; `ended`: it has to be signed in to again. */
-export interface AccountKnown { name: string, points: number | null, ended: boolean }
+export interface AccountKnown { name: string, avatar_png?: string | null, points: number | null, ended: boolean }
 /** The image service in use, and which of its models draws. */
 export interface ImageChosen { service: 'google' | 'openai' | 'openrouter', model: string }
 

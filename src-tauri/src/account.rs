@@ -1,10 +1,8 @@
-//! The user's Anivata account: signing in to it, and what of it the studio shows, the name and the points left.
+//! Anivata sign-in and the account shown in Studio.
 //!
-//! The password never comes here. The service gives a short code, which the user types into its page in their
-//! browser and allows there; meanwhile the page of the studio has this side ask, every few seconds, whether they
-//! have. What it gets then may read the account's id, name and points and nothing else, and ends by itself after
-//! some hours. That token is in the system's key store; the name and the points as they were last read are in
-//! `account.json`.
+//! The browser opens the approval page with a public code. Studio polls for a short-lived, read-only grant.
+//! Passwords stay in the browser. The system key store holds the access token. `account.json` remembers
+//! the name, points, expiry and whether the user shared their avatar. The picture stays in memory.
 //! Nothing is asked of the service unless the user signs in, out, or looks at the settings while signed in.
 //!
 //! What goes wrong is told by a short code (`account-…`) the page has words for.
@@ -23,7 +21,8 @@ use crate::site::Secrets;
 
 const HOME: &str = "https://anivata.app";
 const CLIENT: &str = "charamove-studio";
-const SCOPE: &str = "profile points:read";
+const OLD_SCOPE: &str = "profile points:read";
+const SCOPE: &str = "profile avatar:read points:read";
 /// What its token is kept under.
 const SLOT: &str = "anivata-account";
 const ASKING: Duration = Duration::from_secs(15);
@@ -38,6 +37,9 @@ const SLOWER: u64 = 5;
 #[derive(Serialize, Deserialize)]
 struct Kept {
     name: String,
+    // Sessions saved before the avatar permission was added keep their original scope.
+    #[serde(default)]
+    avatar_granted: bool,
     points: Option<i64>,
     /// When the sign-in ends, in seconds since 1970; 0 once it is known to have.
     until: u64,
@@ -48,6 +50,8 @@ struct Kept {
 pub struct Known {
     /// Empty when it could not be read yet.
     pub name: String,
+    /// 64 × 64 PNG, in memory only and only after verifying this session.
+    pub avatar_png: Option<String>,
     pub points: Option<i64>,
     /// It has to be signed in to again.
     pub ended: bool,
@@ -107,6 +111,14 @@ fn seconds(value: &Value, max: u64) -> Result<u64, String> {
 /// Text that can be sent back in a request.
 fn plain(value: &Value) -> Result<&str, String> {
     value.as_str().filter(|text| !text.is_empty() && text.len() <= 512 && text.bytes().all(|byte| byte.is_ascii_graphic())).ok_or_else(|| "account-answer".into())
+}
+
+// Only the fixed thumbnail format is displayed. Never fetch an external image URL.
+fn avatar(png: &str) -> bool {
+    png.len() <= 32768 && png.len().is_multiple_of(4)
+        && png.starts_with("iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAY")
+        && png.trim_end_matches('=').len() >= png.len().saturating_sub(2)
+        && png.trim_end_matches('=').bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'/'))
 }
 
 fn refused(status: StatusCode) -> String {
@@ -224,7 +236,7 @@ impl Account {
             let until = now() + seconds(&given["expires_in"], SESSION_TTL)?;
             self.secrets.set(SLOT, token).map_err(|_| "account-key-store")?;
             stored = true;
-            let known = self.keep(&Kept { name: String::new(), points: None, until })?;
+            let known = self.keep(&Kept { name: String::new(), avatar_granted: true, points: None, until })?;
             // A transient outage can be retried. A revoked or mismatched grant is never a successful sign-in.
             match self.read() {
                 Ok(account) if account.ended => Err("account-ended".into()),
@@ -284,7 +296,7 @@ impl Account {
                         let _ = self.ask("logout", Some(&token), None);
                     }
                     self.secrets.forget(SLOT);
-                    self.keep(&Kept { name: known.name, points: None, until: 0 }).map(Some)
+                    self.keep(&Kept { name: known.name, avatar_granted: false, points: None, until: 0 }).map(Some)
                 }
                 result => result.map(Some),
             },
@@ -302,7 +314,8 @@ impl Account {
             let token = self.secrets.get(SLOT).map_err(|_| "account-key-read")?.ok_or("account-ended")?;
             let profile = self.ask("profile", Some(&token), None)?;
             // Never spend a different application's grant on a follow-up points request.
-            if profile["client_id"] != CLIENT || profile["scope"] != SCOPE || plain(&profile["user_id"]).is_err() {
+            let scope = if kept.avatar_granted { SCOPE } else { OLD_SCOPE };
+            if profile["client_id"] != CLIENT || profile["scope"] != scope || plain(&profile["user_id"]).is_err() {
                 return Err("account-answer".to_owned());
             }
             let name = profile["display_name"].as_str().ok_or("account-answer")?.trim().to_owned();
@@ -310,7 +323,11 @@ impl Account {
                 return Err("account-answer".to_owned());
             }
             let points = self.ask("points", Some(&token), None)?["points"].as_i64().ok_or("account-answer")?;
-            self.keep(&Kept { name, points: Some(points), until: kept.until })
+            let mut known = self.keep(&Kept { name, points: Some(points), ..kept })?;
+            if kept.avatar_granted && !known.ended {
+                known.avatar_png = profile["avatar_png"].as_str().filter(|s| avatar(s)).map(str::to_owned);
+            }
+            Ok(known)
         })();
         match read {
             // Taken back in the account's own settings, or the account is closed.
@@ -371,7 +388,7 @@ impl Account {
 }
 
 fn shown(kept: &Kept) -> Known {
-    Known { name: kept.name.clone(), points: kept.points, ended: kept.until <= now() }
+    Known { name: kept.name.clone(), avatar_png: None, points: kept.points, ended: kept.until <= now() }
 }
 
 /// Opens one of the service's pages in the user's browser.

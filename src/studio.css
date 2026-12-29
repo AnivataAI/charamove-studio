@@ -754,7 +754,8 @@ ul.lost { margin: 4px 0 0; padding-left: 20px; list-style: disc; line-height: 1.
 .holder { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .holder > div { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .holder b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--title); font-size: 16px; font-weight: 800; }
-.holder .initial { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--ink); color: var(--panel); font-family: "Anivata Sans", var(--text); font-size: 20px; font-weight: 700; }
+.holder .initial img { position: absolute; inset: 0; width: 100%; height: 100%; background: var(--panel); }
+.holder .initial { position: relative; overflow: hidden; flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--ink); color: var(--panel); font-family: "Anivata Sans", var(--text); font-size: 20px; font-weight: 700; }
 .points { display: flex; align-items: center; gap: 5px; font-size: 14px; font-variant-numeric: tabular-nums; }
 .points img { width: 18px; height: 18px; }
 .points small { font-size: 13px; color: var(--dim); }

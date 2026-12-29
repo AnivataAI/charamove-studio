@@ -69,7 +69,7 @@ fn granted() -> Value {
 }
 
 fn mira() -> Known {
-    Known { name: "Mira".into(), points: Some(12), ended: false }
+    Known { avatar_png: None, name: "Mira".into(), points: Some(12), ended: false }
 }
 
 fn service() -> Service {
@@ -203,7 +203,7 @@ fn what_cannot_be_kept_is_signed_out_of_at_once() {
 
 #[test]
 fn one_given_up_while_it_is_being_kept_is_undone() {
-    for before in [None, Some(Kept { name: "Old".into(), points: None, until: 0 })] {
+    for before in [None, Some(Kept { avatar_granted: true, name: "Old".into(), points: None, until: 0 })] {
         let service = service();
         let was = before.map(|before| service.account.keep(&before).unwrap());
         service.account.begin().unwrap();
@@ -252,7 +252,7 @@ fn a_name_that_cannot_be_read_yet_is_read_later() {
     service.account.begin().unwrap();
     service.say("token", 200, granted());
     service.say("profile", 500, json!({}));
-    assert_eq!(service.account.asked().unwrap(), Asked::In { known: Known { name: String::new(), points: None, ended: false } });
+    assert_eq!(service.account.asked().unwrap(), Asked::In { known: Known { avatar_png: None, name: String::new(), points: None, ended: false } });
     assert_eq!(service.account.look().unwrap_err(), "account-down");
     service.say("profile", 200, json!({ "user_id":"u", "display_name": "Mira", "client_id":CLIENT, "scope":SCOPE }));
     assert_eq!(service.account.look().unwrap(), Some(mira()));
@@ -274,7 +274,7 @@ fn a_sign_in_that_ended_is_said_and_no_longer_asked_with() {
     // By the time alone.
     service.say("profile", 200, json!({ "user_id":"u", "display_name": "Mira", "client_id":CLIENT, "scope":SCOPE }));
     service.enter();
-    service.account.keep(&Kept { name: "Mira".into(), points: Some(12), until: now() }).unwrap();
+    service.account.keep(&Kept { avatar_granted: true, name: "Mira".into(), points: Some(12), until: now() }).unwrap();
     assert_eq!(service.account.look().unwrap(), ended);
     assert!(service.lines().is_empty());
 }
@@ -342,4 +342,22 @@ fn a_revoked_grant_cannot_finish_sign_in_or_restore_a_cached_identity() {
     assert!(service.account.look().unwrap().unwrap().ended);
     assert!(service.keys.kept.lock().unwrap().is_empty());
     assert_eq!(service.lines(), ["GET profile", "POST logout"]);
+}
+
+#[test]
+fn avatars_follow_grants_and_do_not_persist_or_load_external_urls() {
+    let service = service();
+    service.enter();
+    let image = "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAZklEQVR42u3QQREAAAQAMClkFURaLzmcPVZgkV3zWQgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAH3LUoNwfAImaUsAAAAAElFTkSuQmCC";
+    let profile = |scope: &str, avatar: &str| json!({"user_id":"u", "display_name":"Mira", "client_id":CLIENT, "scope":scope, "avatar_png":avatar});
+    service.say("profile", 200, profile(SCOPE, image));
+    let fresh = service.account.look().unwrap().unwrap();
+    assert_eq!(fresh.avatar_png.as_deref(), Some(image));
+    assert_eq!(service.account.known().unwrap().avatar_png, None);
+    service.say("profile", 200, profile(SCOPE, "https://example.invalid/picture"));
+    assert_eq!(service.account.look().unwrap(), Some(mira()));
+    let old = json!({"name":"Mira", "points":12, "until":now()+120});
+    fs::write(&service.account.file, old.to_string()).unwrap();
+    service.say("profile", 200, profile(OLD_SCOPE, image));
+    assert_eq!(service.account.look().unwrap(), Some(mira()));
 }

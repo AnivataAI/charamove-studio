@@ -34,7 +34,7 @@ export function AccountField({ account, onSignIn }: { account: Account, onSignIn
         {inside
           ? (
               <div className="account-line">
-                <Holder name={known.name} points={known.points} unnamed={copy.account} unit={copy.accountPoints} />
+                <Holder name={known.name} avatar={known.avatar_png} points={known.points} unnamed={copy.account} unit={copy.accountPoints} />
                 <Link onClick={() => void account.open('account')}>{copy.accountManage}</Link>
                 <Button busy={busy} onClick={() => void account.leave()}>{copy.accountLeave}</Button>
               </div>
