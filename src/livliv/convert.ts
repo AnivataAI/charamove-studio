@@ -44,6 +44,8 @@ export const DRAWN_FACES = { angry: 'angerMark', sad: 'speechlessSweat', shy: 'l
 /** Layers of hair that are worn in it. */
 const WORN = /bow|ribbon|clip|pin|ornament|hat|crown|horn/i
 const EARS = /^ear/i
+/** From here up (0 to 255) what LivLiv draws of a face is meant to be seen: fainter is what taking out its mouth left. */
+const FIRM = 161
 
 /** How far the hair behind goes on under a lock lying over it, pixels. */
 const CARRIED = 28
@@ -321,7 +323,7 @@ export function convert(model: LivlivModel, pictureOf: (layer: LivlivLayer, path
     const there = Object.entries(DRAWN_FACES).flatMap(([id, fade]) => {
       const one = drawnFace(id)
       const picture = one?.talk ? trimmed(placed(one, one.talk)) : null
-      return picture ? [{ id, fade, of: one!.id, picture }] : []
+      return picture && drawnBox(picture, FIRM) ? [{ id, fade, of: one!.id, picture }] : []
     })
     const hairAt = () => made.findIndex(one => one.role === 'front-hair')
     /** Over all that is on the face and under the hair in front of it. */
@@ -371,7 +373,7 @@ export function convert(model: LivlivModel, pictureOf: (layer: LivlivLayer, path
     const plain = under.reduce<Placed>((whole, one) => joined(whole, one), { ...blank(1, 1), x: Math.round(box[0]), y: Math.round(box[1]) })
     made.splice(place(), 0, ...brows, ...there.map(({ id, fade, of, picture }): Made => {
       // Where its mouth was taken out LivLiv leaves a faint ring.
-      const firm = spread(Uint8Array.from({ length: picture.width * picture.height }, (_, index) => (picture.data[index * 4 + 3] > 160 ? 1 : 0)), picture.width, Math.ceil(edge))
+      const firm = spread(Uint8Array.from({ length: picture.width * picture.height }, (_, index) => (picture.data[index * 4 + 3] >= FIRM ? 1 : 0)), picture.width, Math.ceil(edge))
       return { name: `facedetail-${id}`, role: 'facedetail', group: 'head', depth: DEPTH.facedetail, picture: trimmed(joined(plain, faded(picture, (_x, _y, index) => firm[index])))!, fade, of }
     }))
     return new Set(there.map(({ id }) => id))

@@ -172,6 +172,12 @@ test('odd characters keep what they have of those faces', () => {
   assert.ok(!names(all.filter(one => !eyes.includes(one) && one.role !== 'mouth')).names.includes('facedetail-angry'), 'nothing to lay it on')
   const clear = (nothing: RegExp) => (at: { w: number, h: number }, path: string) => (nothing.test(path) ? { width: at.w, height: at.h, data: new Uint8ClampedArray(at.w * at.h * 4) } : pictureOf(at, path))
   assert.ok(!names(all, clear(/^angry_talk/)).names.includes('facedetail-angry'))
+  const faint = (at: { w: number, h: number }, path: string) => {
+    const picture = pictureOf(at, path)
+    if (path.endsWith('_talk.png')) for (let index = 3; index < picture.data.length; index += 4) picture.data[index] = 120
+    return picture
+  }
+  assert.ok(names(all, faint).lost.faces.some(({ id }) => id === 'angry'))
   names(without('brows'), clear(/^eye_L/))
   names(without('brows', ...eyes.map(({ id }) => id)), clear(/_talk/))
 })
