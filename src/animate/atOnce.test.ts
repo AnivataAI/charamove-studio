@@ -118,6 +118,9 @@ test('what passes over, is covered, or follows one after another is no cut that 
   none([scene('b', 0, 5.03), { id: 'p', row: 'backdrop', kind: 'picture', media: 'm1', layer: 1, start: 4.5, duration: 35.5 }, { id: 'c', row: 'camera', kind: 'whole', start: 0, duration: 5 }, { id: 'd', row: 'camera', kind: 'close', start: 5, duration: 35 }], { media: { m1: { hash: 'a'.repeat(64), name: 'p', kind: 'picture', width: 100, height: 100 } as never } })
   none(Array.from({ length: 12 }, (_, index) => scene(`m${index}`, thousandths(5 + index / 24), thousandths(5 + (index + 1) / 24))))
   none([scene('b', 0, 5), scene('n', 5, 40), { id: 'c', row: 'camera', kind: 'whole', start: 0, duration: 40, keys: { zoom: Array.from({ length: 20 }, (_, index) => ({ at: thousandths(4.36 + index * 0.067), value: 1 + index % 2, ease: 'hold' })) } }])
+  // With nothing between one and the next, and beside a leap of two moments, it does flash.
+  const told = (segments: object[]) => cutsApart(made(segments), 0, 40).length
+  assert.deepEqual([told([scene('b', 0, 5), scene('n', 5.03, 40)]), told([scene('b', 0, 5), scene('n', 5, 40), { id: 'c', row: 'camera', kind: 'whole', start: 0, duration: 40, keys: { zoom: [{ at: 5.02, value: 1 }, { at: 5.03, value: 2 }] } }])], [1, 1])
   // Three that are a moment apart each are told of once.
   assert.equal(cutsApart(made([scene('b', 0, 5), scene('n', 5, 40), { id: 'c', row: 'camera', kind: 'whole', start: 0, duration: 5.03 }, { id: 'd', row: 'camera', kind: 'close', start: 5.03, duration: 34.97 }, { id: 's', row: 'show', kind: 'on', start: 5.06, duration: 9 }]), 0, 40).length, 1)
 })

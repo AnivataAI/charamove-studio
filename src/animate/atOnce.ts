@@ -8,7 +8,7 @@ import { cutsIn, cutsOut } from './cuts.ts'
 import { endOf } from './document.ts'
 
 /** Nearer (s) than this two changes are one: under a sixtieth, which is the shortest a picture is seen. */
-const ONE = 0.0155
+export const ONE = 0.0155
 /** Times that were worked out may be so far off. */
 const HAIR = 1e-6
 /** One who comes or goes does so this much (s) before it is time (cast.ts). */
