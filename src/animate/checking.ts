@@ -1,11 +1,13 @@
 // What may be wrong with a film, measured on her as she moves: a part that jumps, a pose held too long
 // while she talks, a mouth that does not go with the voice, a loop whose ends do not meet, a hand cut
 // off where her picture ends, a caption that cannot be read or is over her face, a shot that is soft, gone too soon,
-// hardly another than the last, with half of another at its side, or without her face or her hand, nods and sways that miss the music's beats. It is told of and nothing is
+// hardly another than the last, with half of another at its side, or without her face or her hand, nods and sways that miss the music's beats, cuts that are
+// meant to be one and are not. It is told of and nothing is
 // changed; whether it matters is for whoever looks.
 
 import type { Box, Drawn } from './camera.ts'
 import type { Laid, Letters } from './captions.ts'
+import { togetherIn } from './atOnce.ts'
 import { TOGETHER } from './captions.ts'
 import type { Who } from './cast.ts'
 import type { Film, Part, Segment } from './document.ts'
@@ -22,7 +24,7 @@ import { behindAt, frontAt, worksOn } from './sides.ts'
 export interface Stood { time: number, driver: Readonly<Record<string, unknown>> }
 
 export interface Found {
-  what: 'jump' | 'stiff' | 'mouth_shut' | 'mouth_moves' | 'seam' | 'cut_off' | 'caption_fast' | 'caption_large' | 'caption_on_face' | 'caption_on_caption' | 'lettering_on_face' | 'shot_soft' | 'shot_short' | 'cut_alike' | 'face_out' | 'other_cut' | 'hand_near' | 'off_beat'
+  what: 'jump' | 'stiff' | 'mouth_shut' | 'mouth_moves' | 'seam' | 'cut_off' | 'caption_fast' | 'caption_large' | 'caption_on_face' | 'caption_on_caption' | 'lettering_on_face' | 'shot_soft' | 'shot_short' | 'cut_alike' | 'face_out' | 'other_cut' | 'hand_near' | 'off_beat' | 'cuts_apart'
   from: number
   to: number
   part?: Part | 'mouth'
@@ -271,6 +273,29 @@ export function shotsWrong(film: Film, from: number, to: number, her: Drawn, who
     if (hands.length > 0) found.push({ what: 'hand_near', ...at, segments: [shot.id, ...hands.map(({ id }) => id)], how: 'A hand is up in a shot this near: look whether it is in the picture. If not, a shot of the whole, or in a wide frame from the waist, has it.' })
   }
   return found
+}
+
+/** Two changes nearer (s) than this are hardly meant to be seen one after the other. */
+const FLASHES = 0.05
+
+/** Where the picture cuts twice in a moment: some of what is new is seen with what is old, for a frame or two. Nearer yet they are drawn as one (atOnce.ts). */
+export function cutsApart(film: Film, from: number, to: number): Found[] {
+  if (film.action) return []
+  // What passes over from one to the other, or comes some way, does not flash; what lies before it all may well come a little sooner.
+  const cuts = togetherIn(film).flatMap(({ first, last, all }) => {
+    const those = all.filter(({ time, segment, leaps }) => time > 0.01 && time < film.seconds - 0.01 && segment.row !== 'front'
+      && (leaps || segment.row === 'her' || !(time < segment.start + segment.duration / 2 ? segment.fadeIn || segment.enter : segment.fadeOut || segment.leave)))
+    return those.length > 0 ? [{ first, last, those }] : []
+  })
+  return cuts.flatMap((now, index): Found[] => {
+    const last = cuts[index - 1]
+    if (!last || now.first - last.last >= FLASHES || now.last < from || last.first > to) return []
+    const ids = (all: typeof now.those) => new Set(all.map(({ segment }) => segment.id))
+    // Set at moments of one and the same, it is meant.
+    if (new Set([...ids(last.those), ...ids(now.those)]).size < 2 || [...last.those, ...now.those].every(({ leaps }) => leaps)) return []
+    const at = Math.round(last.first * 1000) / 1000
+    return [{ what: 'cuts_apart', from: round(last.first), to: round(now.last), segments: [...new Set([...ids(last.those), ...ids(now.those)])], how: `Two changes ${Math.round((now.first - last.last) * 1000) / 1000} s apart: for a frame or two some of the new is seen with some of the old, as a flash. Have all of them at ${at}.` }]
+  })
 }
 
 /** What goes again and again is seen to miss the music so far (s) from its beats. */

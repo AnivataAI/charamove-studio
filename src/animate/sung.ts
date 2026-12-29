@@ -51,7 +51,10 @@ const rowOf = (kana: string) => ROWS.findIndex(row => row.includes(kana))
  * When each letter that is no space of a Japanese line begins, by what is said about then: its kana are looked for in turn among those the mouth says,
  * so that what it says of the lines before and after is passed over. Null where too little of it is found. `until`: when the next line begins.
  */
-export function kanaTimes(line: Segment, mouth: readonly Segment[], until: number, readings: Readonly<Record<string, string>> = {}): number[] | null {
+export const kanaTimes = (line: Segment, mouth: readonly Segment[], until: number, readings: Readonly<Record<string, string>> = {}): number[] | null => kanaHeard(line, mouth, until, readings)?.starts ?? null
+
+/** As that, with when the last of what was found is over. */
+export function kanaHeard(line: Segment, mouth: readonly Segment[], until: number, readings: Readonly<Record<string, string>> = {}): { starts: number[], end: number } | null {
   const letters = lettersIn(line.text!).filter(letter => letter.trim() !== '')
   if (!letters.some(letter => /[\u3041-\u30fa]/.test(letter))) return null
   const known = Object.fromEntries(Object.entries(readings).map(([word, own]) => [word.replace(/\s+/g, ''), own]))
@@ -96,9 +99,10 @@ export function kanaTimes(line: Segment, mouth: readonly Segment[], until: numbe
   })]
   const last = points.at(-1)!
   points.push({ place: letters.length + 1, start: last.start + 0.1 * (letters.length + 1 - last.place) })
-  return letters.map((_, index) => {
+  const starts = letters.map((_, index) => {
     const next = Math.max(1, points.findIndex(({ place }) => place > index))
     const [from, to] = [points[next - 1], points[next]]
     return Math.max(line.start, Math.min(until, from.start + (to.start - from.start) * (index - from.place) / (to.place - from.place)))
   })
+  return { starts, end: Math.max(starts.at(-1)!, Math.min(until, found.at(-1)!.end)) }
 }

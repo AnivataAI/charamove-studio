@@ -501,6 +501,8 @@ export interface Film {
   words?: Words
   /** How the first draft is made: how much she moves, 0 to 2 with 1 as usual, and which of its drafts. */
   draft?: { lively: number, take: number }
+  /** The letters a scene is given (f.lines) are timed as the captions that come as they are sung are. A film made before that says nothing until its words are put in anew: its scenes stay as they were. */
+  letters?: 'heard'
   /** The mouth's times moved as a whole, seconds. */
   mouthShift?: number
   /** How far it opens, of how far it usually does: MOUTH_SIZES. */
@@ -606,6 +608,7 @@ export function newFilm(id: string, name: string): Film {
     seed: 1,
     figure: null,
     stand: { x: 0.5, y: 1, size: 0.96 },
+    letters: 'heard',
     media: {},
     segments: [],
   }
@@ -957,6 +960,7 @@ export function readFilm(value: unknown): { film: Film, lost: number } | null {
     recordings,
     scenes,
     words: wordsIn(value.words),
+    letters: value.letters === 'heard' ? 'heard' : undefined,
     mouthShift: within(value.mouthShift, -0.12, 0.12) ? value.mouthShift as number : undefined,
     mouthSize: within(value.mouthSize, ...MOUTH_SIZES) ? value.mouthSize as number : undefined,
     action: actionOf(value.action),

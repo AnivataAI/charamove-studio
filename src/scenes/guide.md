@@ -43,7 +43,7 @@ Using ctx and gl or shade together (taking `ctx` out of f is using it): the pict
 `beat`: of the music. `pulse` 1 on the beat, falling to 0; `index`, `phase` 0 to 1 to the next, `since` seconds; `bar`, `inBar` (0 is the first beat), `barPhase`, `perBar`, `seconds` between beats; `loud` 0 quiet passage, 1 usual, 2 loudest; `known` false where no beats were found: pulse is 0 then. Work out what happened n beats ago from `beats` (times) rather than remembering it.
 `bars`: { start, end, loud }.
 `music`: `loud`, `low`, `mid`, `high`, and `bands`, 16 of them from low to high; 0 to 1. `voice.loud` likewise.
-`lines`: the captions: { index, text, under, strong, start, end, letters: [{ text, start, end }] }. `line`: the one now or null, with `time`, `progress`, and `progress` of each letter: 0 before it is sung, 1 after. A letter begins when it is sung where `timed`, else evenly. When the words are the picture, draw them from these, never from a list of your own: the user may change them. Say `export const captions = false`, so that they are not there twice.
+`lines`: the captions: { index, text, under, strong, start, end, letters: [{ text, start, end }] }. `line`: the one now or null, with `time`, `progress`, and `progress` of each letter: 0 before it is sung, 1 after. A letter begins when it is sung where `timed`, else evenly; a kanji goes by how it is read, so give the words their `readings`. When the words are the picture, draw them from these, never from a list of your own: the user may change them. Say `export const captions = false`, so that they are not there twice.
 
 ### Words set in type
 
@@ -62,6 +62,7 @@ export function draw(f) {
 Strokes under all letters: write all with fill null and stroke first, then all with fill. Words behind her: `export const uses = ['picture', 'people']`: draw picture, the words, then people over them. It goes with a scene under it that uses `behind`. The user picks these like any other scene.
 One style for all of the film reads best, the words still where the picture moves and the picture still where the words do; make much of one word in a verse, not of each. A line may be read for half a second after its last letter came.
 Another style for some lines: end the one scene where the other begins, both by `segment`, so that no two show the same line. `f.lines` has all lines of the film: skip those whose `start` is past `f.duration`.
+Where your picture is to change with a cut of the film, end the segment there and begin another, or set a param at that moment. A time written in the code that is a frame off shows as a flash.
 
 All these times are the scene's own, as `time` is.
 

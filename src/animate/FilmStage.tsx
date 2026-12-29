@@ -16,6 +16,7 @@ import { turnedBack } from './turned'
 import { aimedAt, aimedBy, aimOf, highAt, nearestFor, placeOf, pullOf, shotAt, shotViewAt, viewAt, zoomedOn } from './camera'
 import { around, onPicture, turned } from './lens'
 import { filmOf, plainOf, visitBy } from './cast'
+import { onceAt } from './atOnce'
 import { endOf, isArranged } from './document'
 import { castFor, compose, onStage } from './compose'
 import { words } from './copy'
@@ -90,7 +91,7 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
     element.height = Math.round(size.height * ratio)
     const context = element.getContext('2d', { alpha: film.action !== undefined })!
     if (before && Math.abs(before.width / before.height - element.width / element.height) < 0.01) context.drawImage(before, 0, 0, element.width, element.height)
-    else compose(context, latest.current.film, bench.time, null, bench.backdrops)
+    else compose(context, latest.current.film, onceAt(latest.current.film, bench.time), null, bench.backdrops)
     const run = state.her?.run ?? null
     renew()
     let [frame, drawnAt, since] = [0, -1, 0]
@@ -101,7 +102,7 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
       const { film, state } = latest.current
       const at = bench.tick()
       // An action is seen by its own frames a second, as a game shows it.
-      const time = film.action ? Math.floor(at * film.frame.fps + FRAME_NEAR) / film.frame.fps : at
+      const time = film.action ? Math.floor(at * film.frame.fps + FRAME_NEAR) / film.frame.fps : onceAt(film, at)
       if (time === drawnAt && !stale.current) return
       const behind = bench.backdrops.ask(film, time, { run, high: element.height, playing: state.playing })
       let [there, near] = [true, false]

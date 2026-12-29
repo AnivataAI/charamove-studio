@@ -287,7 +287,7 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       if (captions) look = plainly({ ...(look ?? firstCaptions(set.frame ?? next.frame)), ...captions })
       const badly = captions && wrongCaptions(look!)
       if (badly) throw new Refused(at, badly)
-      next = { ...next, ...set, ...(look === next.captions ? {} : { captions: look }), ...(captions ? { version: Math.max(next.version, versionFor({ row: 'caption' })) } : {}), ...(words === undefined ? {} : { words: words ?? undefined }) }
+      next = { ...next, ...set, ...(look === next.captions ? {} : { captions: look }), ...(captions ? { version: Math.max(next.version, versionFor({ row: 'caption' })) } : {}), ...(words === undefined ? {} : { words: words ?? undefined }), ...(words ? { letters: 'heard' as const } : {}) }
       if (next.plan && next.seconds < was) next = { ...next, plan: { ...next.plan, parts: partsWithin(next.plan.parts, next.seconds) } }
       // What goes on to the end does so in the plan as in the film.
       if (next.plan && next.seconds > was) next = { ...next, plan: { ...next.plan, put: next.plan.put.map(segment => (['camera', 'backdrop', 'show'].includes(segment.row) && Math.abs(endOf(segment) - was) < 0.002 ? { ...segment, duration: tidy(next.seconds - segment.start) } : segment)) } }
@@ -363,6 +363,7 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
         next = { ...next, version: Math.max(next.version, standSince(rest.stand)) }
       }
       if (Object.keys(set).length > 0) next = { ...next, others: next.others!.map(other => (other.id === who ? { ...other, ...rest, ...(figure ? { figure } : {}), ...(words === undefined ? {} : { words: words ?? undefined }) } : other)) }
+      if (words) next = { ...next, letters: 'heard' }
       if (by !== undefined && next.others) next = { ...next, order: moved(next, who, by) }
     } else if (step.do === 'media') {
       if (step.media === null && segments.some(segment => segment && mediaOf(segment).includes(step.id))) throw new Refused(at, `${step.id} is still on the timeline`)

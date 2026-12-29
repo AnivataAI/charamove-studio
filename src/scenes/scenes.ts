@@ -122,7 +122,7 @@ function aboutOf(film: Film) {
   let had = about.get(film)
   if (!had) {
     const heard = film.segments.filter(({ row, kind }) => isTune({ row, kind }) || row === 'caption' || row === 'mouth').map(({ kind, row, start, duration, into, gain, keys, media, who, text, under, strong }) => [row, kind, start, duration, into, gain, keys, media, who, text, under, strong])
-    about.set(film, had = { said: hashOf(JSON.stringify([film.seconds, film.frame.width, film.frame.height, film.seed, heard, Object.entries(film.media).map(([id, { hash, beats }]) => [id, hash, beats])])), near: new Map(), steered: steered() })
+    about.set(film, had = { said: hashOf(JSON.stringify([film.seconds, film.frame.width, film.frame.height, film.seed, heard, film.letters ?? null, film.words?.readings, film.others?.map(({ words }) => words?.readings), Object.entries(film.media).map(([id, { hash, beats }]) => [id, hash, beats])])), near: new Map(), steered: steered() })
   }
   return had
 }
