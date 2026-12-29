@@ -182,7 +182,7 @@
             "as_the_user": { "type": "boolean", "description": "As the user holds her now; what else is given goes over that." },
             "head": { "enum": ["straight", "turn-left", "turn-right", "pitch-up", "pitch-down", "tilt-left", "tilt-right", "up-left", "up-right", "down-left", "down-right"] },
             "face": { "enum": ["rest", "smile", "beam", "laugh", "angry", "sad", "surprised", "blush", "shut", "content", "tender", "smug", "teasing", "shy", "amazed", "dreamy", "downcast", "focused", "drowsy", "worried", "pout", "humming", "puzzled", "sleepy", "excited", "blushing", "furious", "speechless", "maniac", "silly", "lovestruck", "thinking", "shock", "deadpan", "half-lidded", "squeeze", "dizzy", "cry", "winking-left", "winking-right", "half-shut"], "description": "Some are drawings not every figure has; get_figure says which looks she was drawn for." },
-                "sign": { "enum": ["none", "notes", "question", "sleep", "sparkle", "flush"], "description": "A symbol beside her head, over whatever face she makes: only those drawn for her. flush: red cheeks." },
+            "sign": { "enum": ["none", "notes", "question", "sleep", "sparkle", "flush"], "description": "A symbol beside her head, over whatever face she makes: only those drawn for her. flush: red cheeks." },
             "gesture": { "enum": ["rest", "wave", "point", "chest", "chin"], "description": "Only those drawn for her; get_figure says which." },
             "hand": { "enum": ["L", "R", "both"], "description": "Which hand the gesture is made with." },
             "yaw": { "type": "number", "minimum": -1, "maximum": 1, "description": "Instead of head, how far it is turned: -1 all the way left, 1 right." },

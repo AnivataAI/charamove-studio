@@ -31,7 +31,7 @@ import { useAddedPreview } from './addedPreview'
 import { AnchorMark } from './Anchor'
 import { ArmBones, HangingArm } from './ArmBones'
 import { ArmEditor } from './ArmEditor'
-import { AT_REST, canGesture, driverOf, facedWith, gesturesOf, heldWith, isLiving, isAtRest, isPosed, isTurned, lightOf, tourOf } from './looking'
+import { AT_REST, canGesture, driverOf, facedWith, gesturesOf, heldWith, isLiving, isAtRest, isHeadMoved, isPosed, lightOf, tourOf } from './looking'
 import { bentBy, between, handsOf, heldOff, NO_REACH, withReach } from './reach'
 import { lacking } from './accepted'
 import { AddedEditor } from './AddedEditor'
@@ -1814,7 +1814,7 @@ export function App({ host, desk, updates, account, shown: onScreen, covered, se
   const playbackHeld = opened?.base.playback
   const pose = useMemo(() => ({ ...(still || !playbackHeld ? driverOf(still ? forBones : held) : followed(playbackHeld, driverOf(held, facesOf(playbackHeld)))), ...(quiet ? { idleSway: false, breathing: false, autoBlink: false, hairWind: false } : {}) }), [still, held, playbackHeld, quiet, forBones])
   /** She goes on moving in a face that lives, unless something is done on her. */
-  const living = useMemo(() => (quiet || !playbackHeld || !isLiving(held) ? null : { face: held.face, at: (seconds: number) => followed(playbackHeld, driverOf(held, facesOf(playbackHeld), seconds)) }), [quiet, held, playbackHeld])
+  const living = useMemo(() => (quiet || !playbackHeld || !isLiving(held) ? null : { face: held.face, says: held.mouth !== 'rest', at: (seconds: number) => followed(playbackHeld, driverOf(held, facesOf(playbackHeld), seconds)) }), [quiet, held, playbackHeld])
   /** That hand, held still where it is drawn: it waves. */
   const upStill = useMemo(() => (upGesture && opened ? handsOf(opened.base.playback, { gesture: upGesture as Held['gesture'], hand: upSide! }).map(hand => ({ hand, by: NO_REACH })) : NONE_UP), [upGesture, upSide, opened])
   /** Whether the hands up are held still, for a place to be marked or the added piece chosen to be put on them: they wave. Not as she goes through her gestures. */
@@ -1850,7 +1850,7 @@ export function App({ host, desk, updates, account, shown: onScreen, covered, se
   const chosenHand = opened && side ? handsOf(opened.base.playback, held).find(hand => hand.side === side) : undefined
 
   /** The arm chosen that hangs: its bones are where the portrait has them, so only while the head is straight. */
-  const hangingArm = usable && tool === 'pick' && tour.at === null && gesture === 'rest' && !isTurned(held) ? side : null
+  const hangingArm = usable && tool === 'pick' && tour.at === null && gesture === 'rest' && !isHeadMoved(held) ? side : null
 
   /** Where the chosen piece is as she rests, so only while the head is straight. */
   const marker = posed || !usable || showing === 'trial'

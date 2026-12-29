@@ -401,8 +401,15 @@ function drawnMoves(film: Film, lanes: Lanes, time: number, round: number | unde
   if (those.length === 0) return null
   const now = Math.min(time + LEADS.face, cutAfter(film, time) - 1e-3)
   const there = facesAt(film, time, ({ amount }) => amount)
+  /** What of `kind` has begun by `by`. One that comes while the one before it of its kind is still there goes on from that one. */
+  const begun = (kind: string, by: number): Segment | undefined => {
+    const last = those.findLast(each => each.kind === kind && each.start <= by)
+    if (!last || last.into !== undefined) return last
+    const before = those.findLast(each => each.kind === kind && each.start < last.start)
+    return before && (facesAt(film, last.start - LEADS.face - 1e-3, () => 1).get(kind) ?? 0) > 0.05 ? begun(kind, last.start - 1e-6) : last
+  }
   return drawingsOf([...there].flatMap(([kind, share]) => {
-    const segment = those.findLast(each => each.kind === kind && each.start <= now)
+    const segment = begun(kind, now)
     return segment ? [{ kind, share, seconds: goesRound(segment, round) ? now : (segment.into ?? 0) + now - segment.start, ...(goesRound(segment, round) ? { loop: round } : {}) }] : []
   }))
 }

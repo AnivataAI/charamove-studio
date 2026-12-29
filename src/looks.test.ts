@@ -7,7 +7,7 @@ import { joins, usual } from './animate/adding.ts'
 import { done } from './animate/commands.ts'
 import { BREATH, KINDS, LOOKS_SINCE, newFilm, readFilm } from './animate/document.ts'
 import { blinksIn, facesAt, momentOf } from './animate/sample.ts'
-import { AT_REST, driverOf, FACE_GROUPS, facedWith, FACES, isAtRest, tourOf } from './looking.ts'
+import { AT_REST, driverOf, FACE_GROUPS, facedWith, FACES, isAtRest, isPosed, tourOf } from './looking.ts'
 import { drawingsOf, isLook, lives, LIVING, lookAt, LOOKS, looksOf, SIGNS } from './looks.ts'
 
 const ranges = new Map(driverManifest().numbers.map(({ name, min, max }) => [name as string, [min, max]]))
@@ -115,6 +115,19 @@ test('all the way round a loop its end meets its beginning', () => {
 test('a drawn face that follows itself does not go and come between', () => {
   const film = filmOf({ kind: 'speechless', start: 0, duration: 4 }, { kind: 'speechless', start: 4, duration: 4 })
   for (let time = 1; time < 7; time += 1 / 60) assert.ok(facesAt(film, time, ({ amount }) => amount).get('speechless')! > 0.999, `${time}`)
+  // Nor do its drawings go and pop up again, right after it or before it has quite gone.
+  for (const start of [4, 4.1]) {
+    const angry = filmOf({ kind: 'furious', start: 1, duration: 3 }, { kind: 'furious', start, duration: 3 })
+    for (let time = 2; time < 6.5; time += 1 / 60) assert.ok(momentOf(angry, time).drawings!.angerMarkScale > 0.9, `${start} ${time}`)
+  }
+  // One that comes long after does.
+  const again = filmOf({ kind: 'furious', start: 1, duration: 3 }, { kind: 'furious', start: 6, duration: 3 })
+  assert.ok(Array.from({ length: 20 }, (_, step) => momentOf(again, 5.9 + step / 60).drawings?.angerMarkScale ?? 1).some(scale => scale < 0.7))
+})
+
+test('a look that moves her head has her off her place', () => {
+  for (const face of ['puzzled', 'smug', 'drowsy', 'maniac'] as const) assert.equal(isPosed({ ...AT_REST, face }), true, face)
+  assert.equal(isPosed({ ...AT_REST, face: 'smile', sign: 'notes' }), false)
 })
 
 test('what is said has the mouth of a drawn face', () => {

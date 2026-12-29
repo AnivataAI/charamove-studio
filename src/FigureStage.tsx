@@ -36,7 +36,7 @@ interface Props {
   /** How she is held, over how she stands: a new object only when it changes. */
   pose: Partial<Anime25DDriver>
   /** The same, so many seconds after she began to, where she goes on moving; and the face that does. */
-  living?: { face: string, at: (seconds: number) => Partial<Anime25DDriver> } | null
+  living?: { face: string, /** Her mouth is held in a shape: a drawn one gives way to it. */ says: boolean, at: (seconds: number) => Partial<Anime25DDriver> } | null
   /** The hands held elsewhere than the package holds them, and by how much. */
   reaching: readonly { hand: Hand, by: Required<Reach> }[]
   /** The light on her; null is none. */
@@ -119,7 +119,7 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, living = null, 
   const shakenAt = useRef<number | null>(null)
   /** When she began the face that lives, and how its drawings were when it was over (`performance.now()`). */
   const livesFrom = useRef(0)
-  const leftAt = useRef(0)
+  const movedAt = useRef(0)
   /** Shaken: what is drawn over her would not sit on her. */
   const [swinging, setSwinging] = useState(false)
   /** The shakes there were when this stage was made, or since: only one more is a shake of this figure. */
@@ -268,9 +268,14 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, living = null, 
     if (latest.current.waiting && now - last.current < WAITING_MS) return
     const lived = latest.current.living
     const pose = lived ? lived.at((now - livesFrom.current) / 1000) : latest.current.pose
-    if (lived) moveDrawings(drivingRef.current!, drawingsOf([{ kind: lived.face, seconds: (now - livesFrom.current) / 1000, share: 1 }]))
-    // It fades as it was; only then are its drawings as they were made.
-    else if (now - leftAt.current > FADED) moveDrawings(drivingRef.current!, null)
+    const drawings = lived && drawingsOf([{ kind: lived.face, seconds: (now - livesFrom.current) / 1000, share: 1 }])
+    if (drawings) {
+      movedAt.current = now
+      moveDrawings(drivingRef.current!, drawings, lived.says ? 0 : 1)
+    } else if (now - movedAt.current > FADED) {
+      // It fades as it was; only then are its drawings as they were made.
+      moveDrawings(drivingRef.current!, null)
+    }
     if (shakenAt.current !== null) {
       const swung = shaken(pose, (now - shakenAt.current) / 1000)
       if (!swung) {
@@ -329,7 +334,6 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, living = null, 
   useEffect(() => {
     if (!livingFace) return
     livesFrom.current = performance.now()
-    return () => { leftAt.current = performance.now() }
   }, [livingFace, manifest])
   useEffect(() => { stageRef.current?.setLight(light, { immediate: true }) }, [light, manifest, atlasUrl])
   useEffect(shade, [shaded])

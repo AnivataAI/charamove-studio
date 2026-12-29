@@ -113,7 +113,12 @@ export function heldWith(held: Held, gestures: Gestures): Held {
 
 /** Whether anything is off its place, so what is drawn over the figure (a box, a point) would not fit. */
 export function isPosed(held: Held): boolean {
-  return isTurned(held) || held.gesture !== 'rest'
+  return isHeadMoved(held) || held.gesture !== 'rest'
+}
+
+/** Whether her head is not straight, as it is held or by the face she makes. */
+export function isHeadMoved(held: Held): boolean {
+  return isTurned(held) || isLiving(held) || isTurned({ ...AT_REST, ...lookAt(held.face) })
 }
 
 /** Whether the head is not straight. */

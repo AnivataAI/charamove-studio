@@ -7,6 +7,7 @@ import { Anime25DBasicDriving, Anime25DStage } from '@myriad-you/figure-player'
 import { breathe } from './breathe.ts'
 import { lightAtlasOf, shades } from './lightAtlas.ts'
 import { facesOf, followed } from './faces.ts'
+import { moveDrawings } from './drawings.ts'
 import { driverOf, lightOf, shaken } from './looking.ts'
 import { pngOf } from './png.ts'
 import { aimMoved, NO_REACH } from './reach.ts'
@@ -77,6 +78,8 @@ async function drawn(manifest: Record<string, unknown>, atlasUrl: string, helds:
       // Held still: a picture is not to be caught in a blink or a breath.
       const still = { ...rest, ...followed(playback, driverOf(held, facesOf(playback))), autoBlink: false, idleSway: false, breathing: false }
       if (!times || index === 0) driving.set(still)
+      // A drawn mouth gives way to one held in a shape.
+      moveDrawings(driving, null, held.mouth === 'rest' ? 1 : 0)
       let turn = performance.now()
       if (!times) clock = -SETTLE
       // One clock through all of a shake: each moment is as far on from the last as it says.

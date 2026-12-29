@@ -297,6 +297,11 @@ export class LivLivRun implements Run {
     const since = this.blink === null ? 0 : (step - this.blink) * STEP
     if (this.blink !== null && blinkOver(since, BLINK_HOLD)) this.blink = null
     this.moment = momentOf(this.bare!, time)
+    // Of a face that is a picture here, what it does with her head goes on.
+    if (this.bare!.segments.length < this.film!.segments.length) {
+      const { headYaw, headPitch, headRoll } = momentOf(this.film!, time).driver
+      this.moment = { ...this.moment, driver: { ...this.moment.driver, headYaw, headPitch, headRoll } }
+    }
     const faces = new Map([...facesAt(this.film!, time, wholeOf)].filter(([kind]) => this.drawn.has(kind)))
     this.take(poseOf(this.moment, {
       faces,
