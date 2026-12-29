@@ -2,6 +2,7 @@
 // at each written under it. Drawn by a figure of its own, so that the user's view stays where it is.
 
 import type { Bench } from './bench.ts'
+import { onceAt } from './atOnce.ts'
 import type { Film } from './document.ts'
 import type { Sounds } from './sounds.ts'
 import { breathe } from '../breathe.ts'
@@ -11,7 +12,7 @@ import type { Stopped } from './agentScenes.ts'
 import type { Found, Stood } from './checking.ts'
 import { laidOn } from './captions.ts'
 import { placeOf, shotAt, shotViewAt, shownIn, viewAt } from './camera.ts'
-import { captionsWrong, cutOff, endsAt, faceSeen, jumps, mouthAgainst, letteringOver, mouthless, offBeat, seam, shotsWrong, SIDE, stiff, unlike } from './checking.ts'
+import { captionsWrong, cutOff, cutsApart, endsAt, faceSeen, jumps, mouthAgainst, letteringOver, mouthless, offBeat, seam, shotsWrong, SIDE, stiff, unlike } from './checking.ts'
 import type { Who } from './cast.ts'
 import { alike, everyone, filmOf, idOf, seenOf, showsOf, standing } from './cast.ts'
 import { boundsOf, isTurned, turnedTo } from './turned.ts'
@@ -171,7 +172,7 @@ export class Looker {
         // Their lettering alone is another: their scenes are the same.
         films.push(films[same] ? { ...each, segments: films[same].segments } : await scenes.steered(each, view === 'whole'))
       }
-      const shown = times.flatMap((time, at) => films.map((film, index) => ({ film, time, cell: index * times.length + at, mark: tries ? `${index + 1} · ` : '' })))
+      const shown = times.flatMap((time, at) => films.map((film, index) => ({ film, time: onceAt(film, time), cell: index * times.length + at, mark: tries ? `${index + 1} · ` : '' })))
       const across = tries ? times.length * acrossOf(tries.length, aspect * times.length) : acrossOf(shown.length, aspect)
       const down = Math.ceil(shown.length / across)
       const strip = shown.length > 1 ? STRIP : 0
@@ -338,7 +339,7 @@ export class Looker {
       const found = [
         ...moves.filter(({ from, to }) => on.length === 0 || on.some(each => each.start <= to && endOf(each) >= from)),
         ...mouthless(whole, who, singer => voiceOver({ ...whole, segments: whole.segments.filter(({ kind, who }) => kind === 'backing' || (kind === 'voice' && who === singer)) }, bench.sounds), from, to),
-        ...captionsWrong(film, from, to, segment => laidOn(small, film, segment), time => faceSeen(film, time, run, who)), ...shotsWrong(film, from, to, run, who),
+        ...captionsWrong(film, from, to, segment => laidOn(small, film, segment), time => faceSeen(film, time, run, who)), ...shotsWrong(film, from, to, run, who), ...cutsApart(whole, from, to),
       ]
       if (film.lettering && film.lettering.place !== 'behind') {
         await letteringFor(film)

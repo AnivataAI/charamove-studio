@@ -1,14 +1,17 @@
 // What may be wrong with a film, measured on her as she moves: a part that jumps, a pose held too long
 // while she talks, a mouth that does not go with the voice, a loop whose ends do not meet, a hand cut
 // off where her picture ends, a caption that cannot be read or is over her face, a shot that is soft, gone too soon,
-// hardly another than the last, with half of another at its side, or without her face or her hand, nods and sways that miss the music's beats. It is told of and nothing is
+// hardly another than the last, with half of another at its side, or without her face or her hand, nods and sways that miss the music's beats, cuts that are
+// meant to be one and are not. It is told of and nothing is
 // changed; whether it matters is for whoever looks.
 
 import type { Box, Drawn } from './camera.ts'
 import type { Laid, Letters } from './captions.ts'
+import { type Change, ONE, togetherIn } from './atOnce.ts'
 import { TOGETHER } from './captions.ts'
 import type { Who } from './cast.ts'
 import type { Film, Part, Segment } from './document.ts'
+import { fillsAt, opacityAt } from './changing.ts'
 import { carriedAt, comingOf, cutsOthers, enlarged, faceIn, placeOf, shotsOf, SOFT, shotViewAt, shownIn } from './camera.ts'
 import { everyone, filmOf, idOf, seenOf, showsOf, standing, wholeFilm } from './cast.ts'
 import { endOf, isArranged, rises } from './document.ts'
@@ -22,7 +25,7 @@ import { behindAt, frontAt, worksOn } from './sides.ts'
 export interface Stood { time: number, driver: Readonly<Record<string, unknown>> }
 
 export interface Found {
-  what: 'jump' | 'stiff' | 'mouth_shut' | 'mouth_moves' | 'seam' | 'cut_off' | 'caption_fast' | 'caption_large' | 'caption_on_face' | 'caption_on_caption' | 'lettering_on_face' | 'shot_soft' | 'shot_short' | 'cut_alike' | 'face_out' | 'other_cut' | 'hand_near' | 'off_beat'
+  what: 'jump' | 'stiff' | 'mouth_shut' | 'mouth_moves' | 'seam' | 'cut_off' | 'caption_fast' | 'caption_large' | 'caption_on_face' | 'caption_on_caption' | 'lettering_on_face' | 'shot_soft' | 'shot_short' | 'cut_alike' | 'face_out' | 'other_cut' | 'hand_near' | 'off_beat' | 'cuts_apart'
   from: number
   to: number
   part?: Part | 'mouth'
@@ -271,6 +274,58 @@ export function shotsWrong(film: Film, from: number, to: number, her: Drawn, who
     if (hands.length > 0) found.push({ what: 'hand_near', ...at, segments: [shot.id, ...hands.map(({ id }) => id)], how: 'A hand is up in a shot this near: look whether it is in the picture. If not, a shot of the whole, or in a wide frame from the waist, has it.' })
   }
   return found
+}
+
+/** Two changes nearer (s) than this are hardly meant to be seen one after the other. */
+const FLASHES = 0.05
+
+/** Moments nearer (s) than this at which something is set anew and anew are meant so. */
+const FLICKERS = 0.1
+
+/** Whether it is there that it begins, and not that it ends. */
+const isBegun = ({ time, segment }: Change) => time < segment.start + segment.duration / 2
+
+/** Of what changes, that which is seen to: what passes over, or comes some way, does not, nor what something else covers. */
+function seenToCut(film: Film, { time, segment, leaps }: Change, others: readonly Change[]): boolean {
+  const { row } = segment
+  if (row === 'front' || time < 0.01 || time > film.seconds - 0.01) return false
+  if (leaps) return !others.some(each => each.leaps && each.segment === segment && Math.abs(each.time - time) > ONE && Math.abs(each.time - time) < FLICKERS)
+  const begins = isBegun({ time, segment })
+  if (row !== 'her' && (begins ? segment.fadeIn || segment.enter : segment.fadeOut || segment.leave)) return false
+  // Where the next comes over it, it is that one that is seen to come.
+  if (row === 'camera' && !begins && film.segments.some(each => each.row === row && each !== segment && each.fadeIn && Math.abs(each.start - time) < 0.002)) return false
+  if (row !== 'backdrop') return true
+  const over = (at: number) => { const all = behindAt(film, at); return all.slice(all.indexOf(segment) + 1).some(each => each.kind !== 'code' && opacityAt(each, at) === 1 && !each.blend && !each.mask && at - each.start >= (each.fadeIn ?? 0) && endOf(each) - at >= (each.fadeOut ?? 0) && fillsAt(film, each, at)) }
+  return !over(begins ? time : time - 0.001)
+}
+
+/** Where the picture cuts twice in a moment: some of what is new is seen with what is old, for a frame or two. Nearer yet they are drawn as one (atOnce.ts). */
+export function cutsApart(film: Film, from: number, to: number): Found[] {
+  if (film.action) return []
+  const all = togetherIn(film)
+  const changes = all.flatMap(each => each.all)
+  const cuts = all.flatMap(({ first, last, all: those }) => {
+    const seen = first > to + 1 || last < from - 1 ? [] : those.filter(each => seenToCut(film, each, changes))
+    return seen.length > 0 ? [{ first: seen[0].time, last: seen.at(-1)!.time, seen }] : []
+  })
+  /** One after another, each a moment after the last. */
+  const runs = cuts.reduce<(typeof cuts)[]>((runs, cut) => {
+    const run = runs.at(-1)
+    if (run && cut.first - run.at(-1)!.last < FLASHES) run.push(cut)
+    else runs.push([cut])
+    return runs
+  }, [])
+  return runs.flatMap((run): Found[] => {
+    const [first, last] = [run[0].first, run.at(-1)!.last]
+    const seen = run.flatMap(({ seen }) => seen)
+    const ids = [...new Set(seen.map(({ segment }) => segment.id))]
+    const lanes = new Set(seen.map(({ segment: { row, layer = 0 } }) => (row === 'camera' || row === 'backdrop' ? `${row} ${layer}` : '')))
+    // Set at moments of one and the same, or one right after another in one place, it is meant.
+    const follow = lanes.size === 1 && !lanes.has('') && run.every(({ seen }, index) => (seen.some(isBegun) || index === run.length - 1) && (!seen.every(isBegun) || index === 0))
+    if (run.length < 2 || last < from || first > to || ids.length < 2 || seen.every(({ leaps }) => leaps) || follow) return []
+    const at = Math.round(first * 1000) / 1000
+    return [{ what: 'cuts_apart', from: round(first), to: round(last), segments: ids, how: `${run.length} changes within ${Math.round((last - first) * 1000) / 1000} s: for a frame or two some of the new is seen with some of the old, as a flash. Have all of them at ${at}.` }]
+  })
 }
 
 /** What goes again and again is seen to miss the music so far (s) from its beats. */

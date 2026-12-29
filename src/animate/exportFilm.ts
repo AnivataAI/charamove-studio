@@ -10,6 +10,7 @@ import type { Sounds } from './sounds.ts'
 import type { Stretch, Written } from './written.ts'
 import { AudioBufferSource, EncodedPacket, EncodedVideoPacketSource, Mp4OutputFormat, Output, StreamTarget, WavOutputFormat } from 'mediabunny'
 import { breathe } from '../breathe.ts'
+import { onceAt } from './atOnce.ts'
 import { filmOf } from './cast.ts'
 import { letteringFor } from './lettering.ts'
 import { tonesFor } from './tones.ts'
@@ -63,7 +64,7 @@ export async function drawer({ film, size, run, backdrops, signal }: Drawn, hear
       const raised = new Map<Who, number>()
       let rested = performance.now()
       for (let index = 0; run && index < first; index += 1) {
-        const time = index / fps
+        const time = onceAt(film, index / fps)
         for (const { who, run: one, film: own, high } of castFor(film, run, time, size.height)) {
           if (!one.pass) continue
           if (!raised.has(who)) raised.set(who, raisedBy(own, first / fps))
@@ -83,6 +84,7 @@ export async function drawer({ film, size, run, backdrops, signal }: Drawn, hear
       }
     },
     draw: async (time: number) => {
+      time = onceAt(film, time)
       for (const { run: one, high } of run ? castFor(film, run, time, size.height) : []) {
         one.fit(high)
         while (!one.go(time, 24)) {

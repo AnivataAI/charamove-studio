@@ -8,6 +8,7 @@ import { standsMost } from '../animate/cast.ts'
 import { gainAt } from '../animate/changing.ts'
 import { roomBeside } from '../animate/lettering.ts'
 import { pulseOf } from '../animate/pulse.ts'
+import { lettersSung } from '../animate/captions.ts'
 import { letterTimes } from '../animate/sung.ts'
 import { RATE } from './levels.ts'
 import { BANDS } from './sense.js'
@@ -24,7 +25,7 @@ export function roomsOf(film: Pick<Film, 'segments' | 'seconds' | 'stand' | 'fra
   return (free ?? [{ x: 0, y: 0, w: width, h: height, side: 'all' }]).map(({ x, y, w, h, side = 'all' }) => ({ x: x + w / 2, y: y + h / 2, width: w, height: h, side }))
 }
 
-export function sheetOf(film: Pick<Film, 'segments' | 'media' | 'seconds' | 'stand' | 'frame' | 'figure'>, scene: Pick<Segment, 'start' | 'into' | 'duration'>, levels: ReadonlyMap<string, Levels>): Sheet {
+export function sheetOf(film: Film, scene: Pick<Segment, 'start' | 'into' | 'duration'>, levels: ReadonlyMap<string, Levels>): Sheet {
   const zero = zeroOf(scene)
   const own = (time: number) => tidy(time - zero)
   const pulse = pulseOf(film)
@@ -48,7 +49,7 @@ export function sheetOf(film: Pick<Film, 'segments' | 'media' | 'seconds' | 'sta
   }
   const mouth = film.segments.filter(({ row, text }) => row === 'mouth' && text).sort((a, b) => a.start - b.start)
   const lines = film.segments.filter(({ row }) => row === 'caption').sort((a, b) => a.start - b.start).map((line, index): SaidLine => {
-    const { letters, timed } = letterTimes(line, mouth)
+    const { letters, timed } = film.letters === 'heard' ? lettersSung(film, line) : letterTimes(line, mouth)
     return { index, text: line.text!, under: line.under ?? null, strong: line.strong === true, start: own(line.start), end: own(endOf(line)), timed, letters: letters.map(({ text, start, end }) => ({ text, start: own(start), end: own(end) })) }
   })
   return {

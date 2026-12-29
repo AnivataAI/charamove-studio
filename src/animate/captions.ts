@@ -5,11 +5,14 @@ import type { Asked } from './commands.ts'
 import type { Captions, Film, Look, Segment, Words } from './document.ts'
 import type { Line } from './speech.ts'
 import type { Box } from './camera.ts'
+import type { Letter } from '../scenes/sense.js'
+import { lettersIn } from '../scenes/type.js'
+import { filmOf } from './cast.ts'
 import { facesIn, headsIn, isPassing, knownOf } from './aside.ts'
 import { layOutArranged } from './arranged.ts'
 import { endOf, isArranged, MOST_LETTERS } from './document.ts'
 import { languageOf } from './speech.ts'
-import { kanaTimes, letterTimes, weightsOf } from './sung.ts'
+import { kanaHeard, letterTimes, weightsOf } from './sung.ts'
 
 type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 type Language = Words['language']
@@ -436,10 +439,7 @@ function sungBy(context: Context, film: Film, segment: Segment, laid: Laid, time
     })
     single.set(laid, all)
   }
-  let known = begun.get(film)
-  if (!known) begun.set(film, known = new Map())
-  if (!known.has(segment.id)) known.set(segment.id, begunIn(film, segment))
-  const letters = known.get(segment.id)!
+  const letters = lettersSung(film, segment).letters.map(({ start }) => start)
   const into = segment.fadeIn ?? COMES
   let at = 0
   return all.flatMap((each) => {
@@ -450,16 +450,36 @@ function sungBy(context: Context, film: Film, segment: Segment, laid: Laid, time
   })
 }
 
-const begun = new WeakMap<Film, Map<string, number[]>>()
-/** When each letter of a caption is sung. */
-function begunIn(film: Film, segment: Segment): number[] {
-  const mouth = film.segments.filter(({ row, text }) => row === 'mouth' && text).sort((a, b) => a.start - b.start)
+interface Sung { letters: Letter[], /** By what is heard, not evenly. */ timed: boolean }
+const begun = new WeakMap<Film, Map<string, Sung>>()
+/** When each letter of a caption that is no space is sung: the same for one that comes so by itself, and for a scene that shows the words. */
+export function lettersSung(film: Film, segment: Segment): Sung {
+  let known = begun.get(film)
+  if (!known) begun.set(film, known = new Map())
+  let sung = known.get(segment.id)
+  if (!sung) known.set(segment.id, sung = sungIn(film, segment))
+  return sung
+}
+const spoken = new WeakMap<readonly Segment[], Segment[]>()
+/** What is said, in order. */
+function mouthsIn(segments: readonly Segment[]): Segment[] {
+  let all = spoken.get(segments)
+  if (!all) spoken.set(segments, all = segments.filter(({ row, text }) => row === 'mouth' && text).sort((a, b) => a.start - b.start))
+  return all
+}
+function sungIn(film: Film, segment: Segment): Sung {
+  const mouth = mouthsIn(film.segments)
   // What is heard once the next begins is the next's; with nothing heard, one seen beside it takes the time it has.
   const heard = mouth.some(each => each.who === segment.who && seenWith(each, segment) > 0)
   const goesOn = (each: Segment) => !heard && togetherFor(segment, each) > TOGETHER && !isArranged(film, segment) && !isArranged(film, each)
   const next = Math.min(...film.segments.flatMap(each => (each.row === 'caption' && each.who === segment.who && each.start > segment.start + 0.05 && !goesOn(each) ? [each.start] : [])))
   const until = Math.min(endOf(segment), next)
-  return kanaTimes(segment, mouth, until, film.words?.readings) ?? letterTimes(segment, mouth, until, weightsOf(segment.text!, film.words?.readings)).letters.map(({ start }) => start)
+  // A film made before each was read by their own words keeps to its first ones.
+  const { readings } = (film.letters === 'heard' ? filmOf(film, segment.who) : film).words ?? {}
+  const kana = kanaHeard(segment, mouth, until, readings)
+  if (!kana) return letterTimes(segment, mouth, until, weightsOf(segment.text!, readings))
+  const letters = lettersIn(segment.text!).filter(letter => letter.trim() !== '')
+  return { letters: letters.map((text, index) => ({ text, start: kana.starts[index], end: kana.starts[index + 1] ?? kana.end })), timed: true }
 }
 
 /** What each means, where that has a place of its own: that of the one that came last. */

@@ -4,6 +4,7 @@
 import type { Film, Segment } from './document.ts'
 import { isByFigures } from './document.ts'
 import { drawsNothing, usesOf, type Use } from '../scenes/uses.ts'
+import { aboutCut } from './atOnce.ts'
 import { fillsAt } from './changing.ts'
 import { endOf } from './document.ts'
 import { wholeFilm } from './cast.ts'
@@ -90,8 +91,9 @@ export const cutOf = (film: Film, segment: Segment): number => cutUnder(film, se
 
 /** When each side is looked at while it is `time`. */
 export const sidesOf = (film: Film, segment: Segment, time: number): { before: number, after: number } => {
-  const cut = cutOf(film, segment)
-  return { before: Math.max(0, Math.min(time, cut - RIGHT_BEFORE)), after: Math.max(time, cut) }
+  // All that changes there is of the same cut: neither side has some of the other's.
+  const { first, last } = aboutCut(wholeFilm(film), cutOf(film, segment))
+  return { before: Math.max(0, Math.min(time, first - RIGHT_BEFORE)), after: Math.max(time, last) }
 }
 
 /** The other times the film is looked at to be drawn as it is at `time`. */

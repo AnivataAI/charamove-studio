@@ -194,6 +194,10 @@ export class FilmStore {
     const segments = [...after.get(null) ?? [], ...stay.flatMap(segment => [segment, ...after.get(segment.id) ?? []])]
     const next = { ...this.film, segments }
     for (const id of made.touched) if (id.startsWith('film.') && !ADDED.has(id) && id !== BEATS) Object.assign(next, { [id.slice(5)]: made.before[id.slice(5) as keyof Film] })
+    // Words put in since are gone by as they are heard, whatever was before those taken back.
+    const wordsIn = ({ words, others = [] }: Film) => new Map([['', words], ...others.map(({ id, words }) => [id, words] as const)].map(([id, words]) => [id, JSON.stringify(words)]))
+    const wordsWere = wordsIn(made.before)
+    if (this.film.letters && !next.letters && [...wordsIn(next)].some(([id, words]) => words !== undefined && words !== wordsWere.get(id))) next.letters = this.film.letters
     if (made.touched.includes('film.plan') && next.plan) next.plan = takenAs(next.plan, this.film.plan)
     // A scene written anew is as it was; one that came with it stays, for others may show it by now.
     for (const id of made.touched) {
