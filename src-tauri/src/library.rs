@@ -390,12 +390,15 @@ impl Library {
             let index = figures.figures.iter().position(|figure| figure.key == her.key && figure.versions.iter().any(|id| versions.contains(id)))
                 .or_else(|| figures.figures[..before].iter().position(|figure| figure.versions.iter().any(|id| versions.contains(id))));
             let wanted = her.shown.as_ref().filter(|id| versions.contains(id)).or(versions.last()).cloned();
+            // One no figure has: it is what she is found by from then on.
+            let key = std::iter::once(&her.key).filter(|key| versions.contains(key)).chain(&versions).find(|key| figures.figures.iter().all(|figure| figure.key != **key)).cloned();
+            let index = index.or_else(|| key.is_none().then(|| figures.figures.iter().position(|figure| versions.contains(&figure.key))).flatten());
             let index = match index {
                 Some(index) => index,
                 None => {
+                    let key = key.unwrap_or_else(|| versions[0].clone());
                     let name: String = her.name.trim().chars().take(MAX_NAME).collect();
                     let name = if name.is_empty() { format!("Figure {}", &versions[0][..8]) } else { name };
-                    let key = if versions.contains(&her.key) { her.key.clone() } else { versions[0].clone() };
                     figures.figures.push(Figure { key, name, versions: versions.clone(), shown: None, aside: false, site: None });
                     let index = figures.figures.len() - 1;
                     if let Some(id) = &wanted {
@@ -502,18 +505,13 @@ impl Library {
 
     /// The package a figure's edits are made on, for the package `id` it shows: its `editBase`, or
     /// `id` itself when no record made it. None when it was edited elsewhere and that package is
-    /// not here, or a picture its record names is not: it can be looked at and exported, not edited.
+    /// not here: it can be looked at and exported, not edited.
     pub fn base_of(&self, id: &str) -> Result<Option<String>, String> {
         if self.view_only.lock().expect("library lock").contains(id) {
             return Ok(None);
         }
         let manifest: Value = serde_json::from_slice(&self.manifest(id)?).map_err(|error| error.to_string())?;
         let playback = manifest.get("anime25dPlayback");
-        // A record this studio cannot read is told of when it is saved.
-        let record = playback.and_then(|playback| playback.get("editRecord")).and_then(|record| serde_json::from_value::<EditRecord>(record.clone()).ok());
-        if record.is_some_and(|record| record.images().iter().any(|hash| !self.has_image(hash))) {
-            return Ok(None);
-        }
         let edited = playback.is_some_and(|playback| playback.get("editRecord").is_some() || playback.get("editBase").is_some());
         match playback.and_then(|playback| playback.get("editBase")).and_then(Value::as_str) {
             None if !edited => Ok(Some(id.to_owned())),

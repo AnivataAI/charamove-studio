@@ -52,7 +52,8 @@ const isList = (value: unknown, least: number, most: number, each: (value: unkno
 const has = (value: unknown, names: readonly string[], each: (value: unknown) => boolean) => typeof value === 'object' && value !== null && names.every(name => each((value as Record<string, unknown>)[name]))
 
 const isText = (value: unknown): value is string => typeof value === 'string'
-const isSize = (value: unknown) => isNumber(value) && value > 0
+/** None yet for a piece read from a record: how large its picture is is known once that is read. */
+const isSize = (value: unknown) => isNumber(value) && value >= 0
 /** `reads`, or not there at all. */
 const maybe = (value: unknown, reads: (value: unknown) => boolean) => value === undefined || reads(value)
 
@@ -123,7 +124,7 @@ export function readDraft(kept: unknown, rows: readonly PieceRow[]): { draft: Dr
   } catch {
     return null
   }
-  return { draft, lost: changes.length - there.length }
+  return { draft, lost: changes.length - there.length + (Array.isArray(found.added) ? found.added.length - added.length : 0) }
 }
 
 /** What becomes of a draft left on a figure of the site's, now that the site has `now`. */

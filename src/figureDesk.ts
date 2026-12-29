@@ -124,7 +124,7 @@ export interface FigureHands {
   /** Reads the site's figures again: what came of it. */
   refresh: () => Promise<SiteState>
   /** Writes her as a project into `dir`, with all her versions and what is unsaved; gives where. */
-  project: (dir: string, how: Copying) => Promise<string>
+  project: (dir: string, how: Copying) => Promise<{ path: string, left: number }>
   /** Saves her on this computer; null when nothing is unsaved. `known`: that figure was on this computer already. */
   save: (by: By, name: string | undefined) => Promise<{ figure: Figure, leftOut: LeftOut[], notes: string[], known: boolean } | null>
 }

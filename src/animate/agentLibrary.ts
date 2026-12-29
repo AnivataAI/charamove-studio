@@ -301,8 +301,8 @@ export class AgentLibrary {
     const { hands, out } = this.her.out()
     if (what === 'project') {
       try {
-        const path = await uncut(() => hands.project(dir, { onShare: (share) => { this.recorded = share }, signal: by.signal ?? new AbortController().signal }))
-        return { data: { path, versions: out.figure.versions.length, with_unsaved: out.unsaved, how: 'manage_figure, bring_in opens it in another studio, where she can be changed on. For a player or an engine write package or engine.' } }
+        const { path, left } = await uncut(() => hands.project(dir, { onShare: (share) => { this.recorded = share }, signal: by.signal ?? new AbortController().signal }))
+        return { data: { path, versions: out.figure.versions.length - left, ...(left > 0 ? { versions_left_out: left } : {}), with_unsaved: out.unsaved, how: 'manage_figure, bring_in opens it in another studio, where she can be changed on. For a player or an engine write package or engine.' } }
       } finally {
         this.recorded = null
       }

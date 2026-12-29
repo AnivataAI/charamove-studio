@@ -576,20 +576,26 @@ export function App({ host, desk, updates, shown: onScreen, covered, settings, s
   }
 
   /** Writes the figure open as a project into `dir`, with what is unsaved. */
-  const writeProject = async (dir: string, how: Copying): Promise<string> => {
+  const writeProject = async (dir: string, how: Copying): Promise<{ path: string, left: number }> => {
     if (!opened) throw new Error('figure-closed')
     await settle()
     const { shown, made, editable } = opened
     const figure = shownFigure ?? opened.figure
     // The site's are fetched one by one, as they are looked at: all of them are to be in it.
+    let left = 0
     if (figure.site) {
       for (const id of figure.versions) {
         if (how.signal.aborted) throw new Error('stopped')
-        await host.fetchVersion(figure.key, id)
+        await host.fetchVersion(figure.key, id).catch((error) => {
+          // The site has it no more, or it is of a kind that cannot be opened: she goes without it.
+          if (!/^(?:site-gone|site-not-one|package-)/.test(saidBy(error))) throw error
+          left += 1
+        })
       }
     }
     const called = nameOf(figure)
-    return host.saveProject({ name: called, figures: [{ key: figure.key, name: called, versions: figure.versions, shown: shown.id, unsaved: editable && dirty ? { base: made.id, draft: latest.current } : null }] }, dir, how)
+    const path = await host.saveProject({ name: called, figures: [{ key: figure.key, name: called, versions: figure.versions, shown: shown.id, unsaved: editable && dirty ? { base: made.id, draft: latest.current } : null }] }, dir, how)
+    return { path, left }
   }
 
   const openFolder = async () => {
@@ -1081,7 +1087,12 @@ export function App({ host, desk, updates, shown: onScreen, covered, settings, s
             if (isProject(what.path)) {
               if (await host.projectHasFilm(what.path)) throw new Error('project-film')
               const { figures: [figure], draftsLeft: [left] } = await bringProject(what.path, by.signal)
-              if (opened?.figure.key === figure.key) await show(figure, true, false, by.signal)
+              if (opened?.figure.key === figure.key) {
+                await log.during(by, label, async () => {
+                  await show(figure, true, false, by.signal)
+                  await arrived(now => now?.shown.id === current(figure))
+                })
+              }
               return { ...figure, ...(left ? { draftLeft: left.why } : {}) }
             }
             const figure = await host.importPackage(what.path)
@@ -2507,7 +2518,7 @@ export function App({ host, desk, updates, shown: onScreen, covered, settings, s
           dirty={dirty}
           onSave={async () => (await save())?.shown ?? null}
           onProject={writeProject}
-          onExported={(path, savedFirst) => (savedFirst ? setMessages(messages => [...messages, { text: copy.exported(path), good: true, stays: true }]) : setMessages([{ text: copy.exported(path), good: true, stays: true }]))}
+          onExported={(path, savedFirst, left = 0) => setMessages(messages => [...(savedFirst ? messages : []), { text: copy.exported(path), good: true, stays: true }, ...(left > 0 ? [{ text: copy.projectVersionsLeft(left), bad: true }] : [])])}
           onError={(error, savedFirst) => {
             if (!savedFirst) return fail(error)
             const said = { text: copy.failed(error instanceof Error ? error.message : String(error)), bad: true }

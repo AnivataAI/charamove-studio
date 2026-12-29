@@ -24,7 +24,7 @@ use zip::{CompressionMethod, ZipArchive, ZipWriter};
 use crate::animations::{Animations, FILM};
 use crate::characters::Characters;
 use crate::chara_file::{MOST_ATLAS, MOST_MANIFEST};
-use crate::film_file::{MOST_ALL, MOST_FILM, Telling, Told, entry, film_in, media_of, trim};
+use crate::film_file::{MOST_ALL, MOST_FILES, MOST_FILM, Telling, Told, entry, film_in, media_of, trim};
 use crate::library::{ATLAS, Figure, Library, MANIFEST, MAX_IMAGE_BYTES, edit_base, hashes};
 use crate::package_id::is_package_id;
 
@@ -130,7 +130,11 @@ pub fn save(library: &Library, films: &Animations, characters: &Characters, want
     if let Some(id) = &wanted.film {
         let mut film: Value = serde_json::from_str(&films.read(id)?).map_err(|_| "not-a-film")?;
         trim(&mut film)?;
-        for (hash, ext) in media_of(&film)? {
+        let media = media_of(&film)?;
+        if media.len() > MOST_FILES {
+            return Err(MUCH.into());
+        }
+        for (hash, ext) in media {
             files.push((entry(&hash, &ext), films.media_path(&hash, &ext)?));
         }
         let text = film.to_string().into_bytes();
@@ -171,8 +175,8 @@ pub fn save(library: &Library, films: &Animations, characters: &Characters, want
             return Err(MUCH.into());
         }
         images.extend(named(&manifest, |hash| library.has_image(hash)));
-        // What she was made on, to be changed further.
-        if let Ok(Some(base)) = edit_base(&manifest) && library.has_package(&base) && packages.insert(base.clone()) {
+        // What she was made on, to be changed further, where she can be here.
+        if let Some(base) = library.base_of(&id)? && packages.insert(base.clone()) {
             ahead.push(base);
         }
         texts.push((package_entry(&id, MANIFEST), manifest));
@@ -537,6 +541,13 @@ mod tests {
         let names: Vec<String> = other.open(&file).unwrap().figures.into_iter().map(|her| her.figure.name).collect();
         assert_eq!(names, ["Mira", "Nana"]);
         assert!(other.library.atlas(&mira.key).is_ok());
+        let keys = |studio: &Studio| studio.library.figures().unwrap().into_iter().map(|figure| figure.key).collect::<BTreeSet<_>>();
+        assert_eq!(keys(&other).len(), 2);
+        // Both by the same version, as a film may have them: never two by one key.
+        let third = Studio::at(dir.path().join("third"));
+        let alike = |key: &String| Hers { key: key.clone(), versions: vec![mira.key.clone()], shown: None, ..hers(&red) };
+        third.open(&one.save(None, vec![alike(&mira.key), alike(&red.versions[1])], dir.path()).unwrap()).unwrap();
+        assert_eq!(keys(&third).len(), third.library.figures().unwrap().len());
         // Again: they are those that are there.
         other.open(&file).unwrap();
         assert_eq!(other.library.figures().unwrap().len(), 2);

@@ -24,7 +24,7 @@ use crate::library::unique;
 pub const ENDING: &str = "charafilm";
 pub(crate) const MOST_FILM: u64 = 64 * 1024 * 1024;
 /// The most files, and bytes of them, one may bring.
-const MOST_FILES: usize = 2000;
+pub(crate) const MOST_FILES: usize = 2000;
 pub(crate) const MOST_ALL: u64 = 8 * 1024 * 1024 * 1024;
 
 const NOT_ONE: &str = "film-not-one";

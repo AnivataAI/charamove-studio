@@ -1,7 +1,7 @@
 import type { Draft } from './edits.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { pieceRows } from './edits.ts'
+import { draftFrom, pieceRows } from './edits.ts'
 import { readDraft, takeOver } from './left.ts'
 
 const playback = (...names: string[]) => ({ layers: names.map(name => ({ name, role: name.split('-')[0] })) }) as Parameters<typeof pieceRows>[0]
@@ -79,4 +79,12 @@ test('what a file says was added or changed is taken up only when it reads as su
   ]
   const read = readDraft({ changes: { earwear: { recolor: { hue: 'x' } }, neckwear: { removed: true } }, added, unmatched: [null, { op: 'remove', target: 'z' }] }, rows)
   assert.deepEqual([read?.draft.added, read?.draft.changes, read?.draft.unmatched], [[added[0]], { neckwear: { removed: true } }, [{ op: 'remove', target: 'z' }]])
+  assert.equal(read?.lost, 6)
+})
+
+test('a piece added in what was saved stays in a draft, its picture not looked at yet', () => {
+  const hat = { op: 'add' as const, target: 'headwear:x', label: 'hat', image: 'h', x: 1, y: 2, mount: 'face', above: 'face', motion: null }
+  const draft = draftFrom({ recordVersion: 1, basis: { sourceMasterAssetId: 'p' }, steps: [hat] }, rows)
+  assert.equal(draft.added?.length, 1)
+  assert.deepEqual(readDraft(JSON.parse(JSON.stringify(draft)), rows)?.draft.added, JSON.parse(JSON.stringify(draft.added)))
 })

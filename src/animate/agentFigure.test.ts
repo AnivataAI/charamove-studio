@@ -86,7 +86,7 @@ function studio(site = false) {
       if (says !== 'nothing') resolve({ answered: says, ...more })
       by.signal?.addEventListener('abort', () => reject(new Error('stopped')))
     }),
-    project: async (dir, { onShare }) => { onShare(1); asked.push('project'); return `${dir}/Mira.charaproj` },
+    project: async (dir, { onShare }) => { onShare(1); asked.push('project'); return { path: `${dir}/Mira.charaproj`, left: 0 } },
     refresh: async () => (site ? { state: 'there', shown: { url: '', accepted: [], figures: [figure] } } : { state: 'none' }),
     save: async (_by, name) => {
       if (Object.keys(draft.changes).length === 0 && !draft.added) return null
