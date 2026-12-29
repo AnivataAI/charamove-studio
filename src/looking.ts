@@ -250,7 +250,8 @@ export function lookingTo<T extends Partial<Anime25DDriver>>(driver: T, at: { x:
 
 /** What the driving is set to for `held`, over how it is made. `faces`: hers (./faces.ts). `seconds`: how long she has made a face that lives; without, she is still in it. */
 export function driverOf(held: Held, faces: Faces = USUAL, seconds?: number): Partial<Anime25DDriver> {
-  const look = lookAt(held.face, seconds)
+  const own = lookAt(held.face, seconds)
+  const look = own && { ...own, ...faces[held.face] }
   // Where her head is held stays; what the look does with it goes on from there.
   const head = (name: keyof Head) => Math.max(-1, Math.min(1, held[name] + (look?.[name] ?? 0)))
   return {

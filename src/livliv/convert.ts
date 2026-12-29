@@ -5,7 +5,7 @@ import type { Box, LivlivLayer, LivlivModel } from './model.ts'
 import type { Lost } from './made.ts'
 import type { Placed, Picture } from './picture.ts'
 import type { Family, Measure } from './turns.ts'
-import { blank, blushOf, browOf, carriedUnder, cutTo, drawnBox, drawnOver, faded, grown, joined, offSkin, pieceIn, trimmed, whiteOf } from './picture.ts'
+import { blank, blushOf, browOf, carriedUnder, cutTo, drawnBox, drawnOver, faded, grown, joined, offSkin, pieceIn, scrapsOf, spread, trimmed, whiteOf } from './picture.ts'
 import { POSES, turnKeysOf } from './turns.ts'
 
 export type Side = 'L' | 'R'
@@ -34,6 +34,18 @@ const DEPTH: Record<string, number> = {
 }
 /** Our mouths, each with what LivLiv calls it, the first it has. */
 const MOUTHS = [['mouth-close', 'mouthClose', ['closed']], ['mouth-open', 'mouthOpen', ['open', 'half']], ['mouth-wide', 'mouthWide', ['wide', 'half']], ['mouth-round', 'mouthRound', ['round', 'half']], ['mouth-narrow', 'mouthNarrow', ['half', 'wide']]] as const
+
+/**
+ * The faces LivLiv has drawn whole, each by the drawing of a figure's that is nearest to it and there as long as it is
+ * asked for: ../faces.ts asks for them. Of the others a figure has a laugh and a blush.
+ */
+export const DRAWN_FACES = { angry: 'angerMark', sad: 'speechlessSweat', shy: 'lovestruckFace' } as const
+
+/** Layers of hair that are worn in it. */
+const WORN = /bow|ribbon|clip|pin|ornament|hat|crown|horn/i
+const EARS = /^ear/i
+/** From here up (0 to 255) what LivLiv draws of a face is meant to be seen: fainter is what taking out its mouth left. */
+const FIRM = 161
 
 /** How far the hair behind goes on under a lock lying over it, pixels. */
 const CARRIED = 28
@@ -66,29 +78,6 @@ function hasWhite({ data }: Placed): boolean {
     if (Math.min(data[at], data[at + 1], data[at + 2]) > 205 && data[at + 2] >= data[at] - 6) pale += 1
   }
   return pale > all * 0.12
-}
-
-/** Six strands at most across a lock of hair, each from its top to the lowest it is drawn there. */
-function strandsOf(picture: Placed, faceWidth: number) {
-  const [x0, , x1] = boxOf(picture, 64)
-  const count = Math.max(1, Math.min(6, Math.round((x1 - x0) / (faceWidth * 0.25))))
-  const strands: { x: number, rootY: number, tipY: number }[] = []
-  for (let index = 0; index < count; index += 1) {
-    const from = Math.floor(x0 + (x1 - x0) * index / count)
-    const to = Math.floor(x0 + (x1 - x0) * (index + 1) / count)
-    let best: { x: number, rootY: number, tipY: number } | null = null
-    for (let x = from + 1; x < to - 1; x += 2) {
-      let [top, bottom] = [-1, -1]
-      for (let y = 0, at = (x - picture.x) * 4 + 3; y < picture.height; y += 1, at += picture.width * 4) {
-        if (picture.data[at] < 64) continue
-        if (top < 0) top = y
-        bottom = y
-      }
-      if (top >= 0 && (!best || bottom + picture.y > best.tipY)) best = { x, rootY: top + picture.y, tipY: bottom + picture.y }
-    }
-    if (best && best.tipY - best.rootY > faceWidth * 0.08) strands.push(best)
-  }
-  return strands
 }
 
 /** `pictureOf`: a layer's picture at a path of its own, as large as the layer. */
@@ -165,6 +154,11 @@ export function convert(model: LivlivModel, pictureOf: (layer: LivlivLayer, path
     }
   }
 
+  // Ends of hair left on the body go with the hair behind, which lies next under it: drawn there they look the same.
+  const headBox = boxOf(skin)
+  const behind = shown.some(one => one.group === 'hair_back' && !WORN.test(one.id) && !EARS.test(one.id) && trimmed(placed(one)))
+  const torso = body && { kept: placed(body), scraps: null, ...(behind ? scrapsOf(placed(body), Math.max(2, Math.round((headBox[2] - headBox[0]) * 0.012)), A.neckY + 0.24 * (headBox[3] - headBox[1])) : null) }
+
   let locks = 0
   const lockOf = new Map<string, string>()
   const pending = new Map<Side, { of: string, picture: Placed }>()
@@ -214,7 +208,7 @@ export function convert(model: LivlivModel, pictureOf: (layer: LivlivLayer, path
       add(id, 'eyebrow', 'eyebrow-L', browOf(cutTo(whole, [0, 0, split, H])), { side: 'L' })
       add(id, 'eyebrow', 'eyebrow-R', browOf(cutTo(whole, [split, 0, W, H])), { side: 'R' })
     } else if (group === 'hair_front' || group === 'hair_side') {
-      if (/bow|ribbon|clip|pin|ornament|hat|crown|horn/i.test(id)) {
+      if (WORN.test(id)) {
         add(id, 'headwear', `headwear-${id}`, placed(layer))
       } else if (group === 'hair_side') {
         // Cut from the hair behind, piece by piece: it goes as that does, or the cuts show.
@@ -225,11 +219,11 @@ export function convert(model: LivlivModel, pictureOf: (layer: LivlivLayer, path
         add(id, 'front-hair', name, placed(layer), { hair: true })
       }
     } else if (group === 'hair_back' || group === 'hair_inner') {
-      if (/bow|ribbon|clip|pin|ornament|hat|crown|horn/i.test(id)) add(id, 'headwear', `headwear-${id}`, placed(layer))
-      else if (/^ear/i.test(id)) add(id, 'ears', `ears-${id}`, placed(layer))
+      if (WORN.test(id)) add(id, 'headwear', `headwear-${id}`, placed(layer))
+      else if (EARS.test(id)) add(id, 'ears', `ears-${id}`, placed(layer))
       else add(id, 'back-hair', made.some(one => one.name === 'back-hair') ? `back-hair-${id}` : 'back-hair', placed(layer), { hair: true })
     } else if (layer === body) {
-      const whole = placed(layer)
+      const whole = torso!.kept
       if (neck) {
         const [x0, , x1, y1] = neck
         // Whole under the neck's soft edge and well past it: the player's own breathing parts the two by a pixel or so.
@@ -293,7 +287,8 @@ export function convert(model: LivlivModel, pictureOf: (layer: LivlivLayer, path
       const [x0, y0, x1, y1] = boxOf(shut, 96)
       const [w, middleY] = [x1 - x0, (y0 + y1) / 2]
       const room = [Math.min(x0 - w * 0.5, mouth.x), middleY - w * 0.8, Math.max(x1 + w * 0.5, mouth.x + mouth.w), middleY + w * 1.4] as const
-      const drawn = pieceIn(offSkin(cutTo(whole, room)).drawing, [x0 - w * 0.2, middleY - w * 0.4, x1 + w * 0.2, middleY + w])
+      // Not as far down as the chin, whose line would be there twice.
+      const drawn = pieceIn(offSkin(cutTo(whole, room)).drawing, [x0 - w * 0.2, middleY - w * 0.4, x1 + w * 0.2, middleY + w * 0.6])
       if (drawn) {
         lips.set('mouth-maniac', drawn)
         laughs.mouth = besides(one => one.role.startsWith('mouth-'), 'mouth-maniac', 'mouth-maniac', drawn, laugh.id, { fade: 'mouthManiac' })
@@ -318,6 +313,76 @@ export function convert(model: LivlivModel, pictureOf: (layer: LivlivLayer, path
     const whole = ownBlush ? reddened ? joined(reddened, placed(ownBlush)) : placed(ownBlush) : reddened
     besides(one => one.role === 'face', 'accent-blush', 'accent-blush', whole, (shy ?? ownBlush)!.id, { fade: 'accentBlush' })
   }
+
+  /**
+   * The faces that are drawn whole, but for the mouth, which stays the figure's own and can speak. Each is laid on what
+   * it leaves out, her eyes as they are with nothing asked of them: it has no eyes where they stay as they were. Gives
+   * back which there are.
+   */
+  function drawnFaces(): Set<string> {
+    const there = Object.entries(DRAWN_FACES).flatMap(([id, fade]) => {
+      const one = drawnFace(id)
+      const picture = one?.talk ? trimmed(placed(one, one.talk)) : null
+      return picture && drawnBox(picture, FIRM) ? [{ id, fade, of: one!.id, picture }] : []
+    })
+    const hairAt = () => made.findIndex(one => one.role === 'front-hair')
+    /** Over all that is on the face and under the hair in front of it. */
+    const place = () => made.findLastIndex((one, index) => /^(?:irides|eyelash|eyewhite|eye-|mouth-)/.test(one.role) && (hairAt() < 0 || index < hairAt())) + 1
+    if (there.length === 0 || place() === 0) return new Set()
+    const box = boxOf(skin)
+    const edge = (box[2] - box[0]) * 0.05
+    const around = (boxes: Box[]): Box => [Math.min(...boxes.map(one => one[0])) - edge * 2, Math.min(...boxes.map(one => one[1])) - edge * 2, Math.max(...boxes.map(one => one[2])) + edge * 2, Math.max(...boxes.map(one => one[3])) + edge * 2]
+    /** `picture` within `box`, softly at its sides. */
+    const within = (picture: Placed, box: Box): Placed => {
+      const cut = cutTo(picture, box)
+      return faded(cut, (x, y) => Math.min(1, (x + cut.x - box[0]) / edge, (box[2] - x - cut.x) / edge, (y + cut.y - box[1]) / edge, (box[3] - y - cut.y) / edge))
+    }
+    const under = (['L', 'R'] as const).flatMap((side) => {
+      const own = made.filter(one => one.side === side && /^(?:eyewhite|irides|eyelash)$/.test(one.role))
+      const eye = [...openEyes].find(([one]) => one.role === `eye_${side}`)
+      if (!eye || own.length === 0) return []
+      const [{ x, y, w }, { white }] = eye
+      const zone = around([...own, ...made.filter(one => one.side === side && one.role === 'eyebrow')].map(one => boxOf(one.picture, 24)))
+      const eyes = own.reduce((whole, { role, picture }) => drawnOver(whole, role !== 'irides' ? picture : faded(picture, (px, py) => {
+        const [column, row] = [px + picture.x - x, py + picture.y - y]
+        return column < 0 || row < 0 || column >= w || row * w + column >= white.length ? 0 : white[row * w + column]
+      })), cutTo(skin, zone))
+      return [within(eyes, zone)]
+    })
+    // Her own brows lie over the hair, and would stay to be seen over what is drawn. So each goes under it; over the hair
+    // stays only what crosses it, and there each face has that hair once more.
+    const brows = made.filter(one => one.role === 'eyebrow')
+    const crossed: Box[] = []
+    for (const brow of brows) {
+      const index = made.indexOf(brow)
+      const over = made.slice(0, index).filter(one => one.role === 'front-hair').map(one => one.picture)
+      const crossing = trimmed(faded(brow.picture, (x, y) => Math.max(0, ...over.map((hair) => {
+        const [px, py] = [x + brow.picture.x - hair.x, y + brow.picture.y - hair.y]
+        return px < 0 || py < 0 || px >= hair.width || py >= hair.height ? 0 : (hair.data[(py * hair.width + px) * 4 + 3] / 255) ** 4
+      }))))
+      made.splice(index, 1, ...(crossing ? [{ ...brow, name: `${brow.name}.over`, picture: crossing }] : []))
+      if (crossing) crossed.push(around([boxOf(crossing, 1)]))
+    }
+    const locks = made.filter(one => one.role === 'front-hair')
+    const last = made.findLastIndex(one => one.role === 'front-hair' || one.role === 'eyebrow') + 1
+    made.splice(last, 0, ...there.flatMap(({ id, fade }) => locks.flatMap((lock): Made[] => {
+      const again = crossed.map(box => within(lock.picture, box)).reduce<Placed | null>((whole, one) => (whole ? joined(whole, one) : one), null)
+      const picture = again && trimmed(again)
+      return picture ? [{ name: `${lock.name}.${id}`, role: lock.role, group: 'head', depth: lock.depth, picture, fade, of: lock.of }] : []
+    })))
+    const plain = under.reduce<Placed>((whole, one) => joined(whole, one), { ...blank(1, 1), x: Math.round(box[0]), y: Math.round(box[1]) })
+    made.splice(place(), 0, ...brows, ...there.map(({ id, fade, of, picture }): Made => {
+      // Where its mouth was taken out LivLiv leaves a faint ring.
+      const firm = spread(Uint8Array.from({ length: picture.width * picture.height }, (_, index) => (picture.data[index * 4 + 3] >= FIRM ? 1 : 0)), picture.width, Math.ceil(edge))
+      return { name: `facedetail-${id}`, role: 'facedetail', group: 'head', depth: DEPTH.facedetail, picture: trimmed(joined(plain, faded(picture, (_x, _y, index) => firm[index])))!, fade, of }
+    }))
+    return new Set(there.map(({ id }) => id))
+  }
+
+  const faceDrawn = drawnFaces()
+
+  const hairBehind = made.find(one => one.name === 'back-hair')
+  if (hairBehind && torso?.scraps) hairBehind.picture = joined(hairBehind.picture, torso.scraps)
 
   // The hair behind goes on under the locks that lie over it.
   const locksOver = new Set(shown.filter(one => one.group === 'hair_side' || one.group === 'hair_front').map(one => one.id))
@@ -357,6 +422,7 @@ export function convert(model: LivlivModel, pictureOf: (layer: LivlivLayer, path
     }),
     { name: 'back-hair', layers: [...new Set(made.filter(one => one.role === 'back-hair').map(one => one.of))], grid: 33 },
     ...[...lockOf].map(([name, id]): Family => ({ name: `front-hair:${name.slice('front-hair-'.length)}`, layers: [id], grid: 25 })),
+    ...(lockOf.size > 0 ? [{ name: 'front-hair', layers: [...new Set(lockOf.values())], grid: 25 }] : []),
     { name: 'headwear', layers: made.filter(one => one.role === 'headwear').map(one => one.of), grid: 33 },
     { name: 'ears', layers: made.filter(one => one.role === 'ears').map(one => one.of), grid: 9 },
     ...(body && neck ? [{ name: 'neckwear', layers: [body.id], grid: 21, inside: (x: number, y: number) => x >= neck[0] - 12 && x <= neck[2] + 12 && y <= neck[3] + 12 }] : []),
@@ -374,13 +440,12 @@ export function convert(model: LivlivModel, pictureOf: (layer: LivlivLayer, path
     return 0.02 + picture.data[(py * picture.width + px) * 4 + 3] / 255
   })
 
-  // The hair behind and the locks at the sides are cut from one another, so they swing as one.
-  const together = new Set(made.filter(one => one.role === 'back-hair'))
-  const shared = together.size ? strandsOf([...together].map(one => one.picture).reduce(joined), faceWidth) : []
+  // LivLiv cuts its hair out of one picture, the face and the clothes as well. Were its hair to hang and swing by itself,
+  // as other figures' does, the cuts would open as the head tilts. So it goes with the head: it has no strands.
   const { atlas, cuts } = packed(made.map(one => one.picture))
   const layers = made.map((one, index) => ({
-    name: one.name, role: one.role, z: index, depth: one.depth, group: one.group, phys: one.hair ? 'hair' : null, fade: one.fade ?? null, side: one.side ?? null,
-    x: one.picture.x, y: one.picture.y, w: one.picture.width, h: one.picture.height, atlas: cuts[index], strands: one.hair ? together.has(one) ? shared : strandsOf(one.picture, faceWidth) : [],
+    name: one.name, role: one.role, z: index, depth: one.depth, group: one.group, phys: null, fade: one.fade ?? null, side: one.side ?? null,
+    x: one.picture.x, y: one.picture.y, w: one.picture.width, h: one.picture.height, atlas: cuts[index], strands: [],
   }))
   const v = (y: number) => (y - faceBox[1]) / (1.12 * faceHeight)
   const eyesY = eyes.L && eyes.R ? (center(eyes.L.white).y + center(eyes.R.white).y) / 2 : faceBox[1] + faceHeight * 0.55
@@ -391,10 +456,9 @@ export function convert(model: LivlivModel, pictureOf: (layer: LivlivLayer, path
     return { material, centerX: (x0 + x1) / 2, centerY: (y0 + y1) / 2, width, height, leftCornerY: (y0 + y1) / 2, rightCornerY: (y0 + y1) / 2, fillRatio: 0.8, aperture: Math.min(4, height / width) }
   }
   const materials = ['mouthClose', 'mouthOpen', 'mouthWide', 'mouthRound', 'mouthNarrow', 'mouthManiac']
-  // Of a shy face only the blush is kept, so it counts as lost with the rest.
   const keptFace = laughs.eyes && laughs.mouth ? laughing?.one.expression : undefined
   const lost: Lost = {
-    faces: model.expressions.filter(({ id }) => id !== keptFace).map(({ id, labels }) => ({ id, names: labels })),
+    faces: model.expressions.filter(({ id }) => id !== keptFace && !faceDrawn.has(id)).map(({ id, labels }) => ({ id, names: labels })),
     laugh: keptFace !== undefined,
     toggles: model.toggles,
     parts: model.parts,
@@ -442,7 +506,8 @@ export function convert(model: LivlivModel, pictureOf: (layer: LivlivLayer, path
         frontGap: 0.18, frontBulge: 1, backDepth: 0.35, crownRound: 0.2,
         hairlinePin: { enabled: true, mode: 'strand-roots', centerX: 0, centerY: -0.45, halfWidth: 1.1, halfHeight: 0.32, feather: 0.06 },
       },
-      torso: { enabled: true, blend: 0.5, centerX: neckX, radiusX: 0.95 * faceWidth, radiusZ: 0.55 * faceWidth, yawFollowScale: 0 },
+      // Of a standing one the body is one drawing down to the feet: turned as a chest is, its legs would grow thick and thin.
+      torso: { enabled: A.groundY === null, blend: 0.5, centerX: neckX, radiusX: 0.95 * faceWidth, radiusZ: 0.55 * faceWidth, yawFollowScale: 0 },
     },
     turnKeyforms,
   }

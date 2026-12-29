@@ -80,7 +80,7 @@ export function madeTold(playback: object) {
         switches_fixed: lost.toggles,
         parts_no_longer_moving_alone: lost.parts,
         ornaments_no_longer_swaying: lost.chains,
-        also: 'The clothes are one layer with the skin: what is not skin is split off (edit_figure: split) before it can be coloured or taken off, and where it is taken off nothing is drawn under it. The layer can also be drawn over (redraw). She has no hand gestures. A wide turn or tilt of the head may show small marks along the hair and clothes.',
+        also: `${(playback as { layers?: { strands?: unknown[] }[] }).layers?.some(layer => layer.strands?.length) ? '' : 'Her hair goes with her head and does not swing by itself. '}The clothes are one layer with the skin: what is not skin is split off (edit_figure: split) before it can be coloured or taken off, and where it is taken off nothing is drawn under it. The layer can also be drawn over (redraw). She has no hand gestures. A wide turn or tilt of the head may show small marks along the hair and clothes.`,
       } }),
     },
   }

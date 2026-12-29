@@ -17,6 +17,7 @@ import { moveDrawings } from './drawings'
 import { lookingTo, shaken } from './looking'
 import type { LookValues, Move } from './moves'
 import type { Way } from './shifts'
+import { steadied } from './faces'
 import { drawingsOf } from './looks'
 import { addedBy, secondsOf, smooth, withAdded } from './moves'
 import { shifting, shiftSeconds, startOf, turnsAt } from './shifts'
@@ -362,7 +363,7 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, living = null, 
     const to = latest.current.follows ? pointed() : null
     const pose = to ? lookingTo(by, to) : by
     const set = posedAt(pose, now)
-    const drawings = lived && drawingsOf([{ kind: lived.face, seconds: (now - livesFrom.current) / 1000, share: 1 }])
+    const drawings = lived && steadied(latest.current.manifest.anime25dPlayback as object, drawingsOf([{ kind: lived.face, seconds: (now - livesFrom.current) / 1000, share: 1 }]))
     const mouth = latest.current.says ? 0 : 1
     if (drawings) {
       movedAt.current = now

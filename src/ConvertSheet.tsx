@@ -31,6 +31,7 @@ export function lostSaid(lost: Lost): string[] {
     ...(toggles > 0 ? [said.lostToggles(toggles)] : []),
     ...(parts > 0 ? [said.lostParts(parts)] : []),
     ...(chains > 0 ? [said.lostChains(chains)] : []),
+    said.lostHair,
     said.lostClothes,
     said.lostHands,
     said.lostEdges,
@@ -144,7 +145,7 @@ export function ConvertSheet({ host, path, onMade, onOpen, onClose }: {
   const { taken: { figure, about, lost, terms, again } } = now
   return (
     <Sheet title={again ? said.already(about.name) : said.done(about.name)} onClose={onClose} onEnter={() => onOpen(figure)}>
-      <p>{said.kept(lost.laugh)}</p>
+      <p>{said.kept}</p>
       <h3>{said.lost}</h3>
       <ul className="lost">{lostSaid(lost).map(line => <li key={line}>{line}</li>)}</ul>
       <CharacterTerms about={about} whole={terms} />
