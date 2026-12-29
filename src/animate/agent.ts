@@ -19,7 +19,8 @@ import { characterOf, kindOfFile, MAKERS } from '../characters.ts'
 import { characterKey } from '../livliv/about.ts'
 import { madeOf } from '../livliv/made.ts'
 import { usual, usuals } from './adding.ts'
-import { CONTROL_NAMES, CONTROLS } from './motion.ts'
+import type { ControlName } from './motion.ts'
+import { CONTROLS, SHARED } from './motion.ts'
 import { putIn } from './ownAction.ts'
 import { aimOf, framingsOf } from './camera.ts'
 import type { Who } from './cast.ts'
@@ -35,7 +36,7 @@ import tools from '../../src-tauri/src/tools.json' with { type: 'json' }
 import type { Look as Drawn } from '../looks.ts'
 import { isLook, looksOf } from '../looks.ts'
 import { isOnce } from '../moves.ts'
-import { AS_ANYONE, canGesture, gesturesOf, liftsOf, type Rises, risesOf, wavesOf } from '../looking.ts'
+import { AS_ANYONE, canGesture, controlsOf, gesturesOf, liftsOf, type Rises, risesOf, wavesOf } from '../looking.ts'
 import { asItIs, asWanted, megabytesOf, QUALITIES, sidesFor, sizedTo } from './written.ts'
 import { refuseCut } from './bench.ts'
 import { nameOfClient } from './agentDesk.ts'
@@ -605,7 +606,7 @@ export class Agent {
         // As her player has it: seen near, a hand waves slower.
         ...(waves.length > 0 ? { waves: { hands: waves, a_second: playback.layers.some(layer => layer.armVariant?.gesture === 'wave' && layer.armVariant.model && 'restHand' in layer.armVariant.model) ? 1.6 : 1.15, how: 'How often a hand to and fro in a wave by itself: rate is times that, reach how far. To wave with music, have it go to and fro once in a beat or two.' } } : {}),
         ...madeTold(playback),
-        curves: CURVES_TOLD,
+        curves: curvesTold(controlsOf(playback as Playback)),
         roles: { of: askable((playback as unknown as Playback).layers.map(({ role }) => role as string)), how: 'What she is drawn of beside her face, for parts of a scene.' },
         kinds: Object.fromEntries((Object.keys(KINDS) as Part[]).filter(part => part !== 'gesture').map(part => [part, part === 'face' ? facesFor(looksOf(playback)) : bodyFor(part, liftsOf(playback).length > 0)])),
         rises_to: risesOf(playback as Playback),
@@ -632,7 +633,7 @@ export class Agent {
         gestures: { L: [], R: [], how: notFor(without) },
         ...(kind === 'livliv' ? { faces_drawn: faces } : {}),
         kinds: Object.fromEntries((Object.keys(KINDS) as Part[]).filter(part => !without.includes(part)).map(part => [part, part === 'face' ? facesFor([...looksOf({}), ...faces.filter(isLook)]) : bodyFor(part, false)])),
-        curves: CURVES_TOLD,
+        curves: curvesTold(SHARED),
         rises_to: AS_ANYONE,
         usual: { ...usuals(), caption: { fadeIn: CAPTION_FADE, fadeOut: CAPTION_FADE } },
         how: `A character of ${MAKERS[kind].name}’s, drawn by ${MAKERS[kind].name}’s own player: for films only, not for actions, and it cannot be changed here${kind === 'livliv' ? `; manage_figure with convert makes a figure of it that can.${about?.watermark.kind === 'other' ? MARKS.other : ' The mark its file asks for is on the picture.'} Tell the user its author and terms (source_license) before the film is shown to others.` : '. Its file does not say who made it or on what terms: tell the user to make sure of that before the film is shown to others.'}`,
@@ -932,7 +933,7 @@ export class Agent {
   private refuseGestures(segments: readonly Segment[], film: Film) {
     // One may have taken another's place in `film`.
     const all = everyone(this.bench.film!).flatMap(who => this.bench.member(who) ?? [])
-    for (const { row, start, part, kind, side = kind === 'beat' ? 'R' : 'both', who } of segments) {
+    for (const { row, start, part, kind, side = kind === 'beat' ? 'R' : 'both', who, values } of segments) {
       const figure = who === undefined ? film.figure : otherOf(film, who)?.figure
       const her = all.find(each => each.package === figure?.package)
       if (!her) continue
@@ -940,6 +941,8 @@ export class Agent {
       if (lack && her.without.includes(lack)) throw new NotDone('cannot_do', `The ${lack} ${kind} at ${start} s: ${notFor(her.without)} Nothing was done.`)
       if (part === 'face' && isLook(kind) && !her.looks.includes(kind)) throw new NotDone('cannot_do', `The face ${kind} at ${start} s was not drawn for this figure. Drawn: ${her.looks.join(', ')}. Nothing was done.`)
       if (kind === 'beat' && !(side === 'both' ? her.lifts.length === 2 : her.lifts.includes(side))) throw new NotDone('cannot_do', `The beat at ${start} s: ${her.lifts.length === 0 ? 'the arms of this figure hang, and go only with its body. A small nod, a shrug or a lean does instead' : `only the hand ${her.lifts[0]} of this figure comes up by itself`}. Nothing was done.`)
+      const still = Object.keys(values ?? {}).filter(name => !her.controls.includes(name as ControlName))
+      if (kind === 'curves' && still.length > 0) throw new NotDone('cannot_do', `The curves at ${start} s: ${still.join(', ')} would move nothing of this figure. There are ${her.controls.join(', ')}. Nothing was done.`)
       if (part === 'gesture' && !canGesture(her.gestures, kind as never, side)) throw new NotDone('cannot_do', `The gesture ${kind} at ${start} s: it was not drawn for ${side === 'both' ? 'both hands' : `the hand ${side}`}. Drawn: L ${her.gestures.L.join(', ') || 'none'}; R ${her.gestures.R.join(', ') || 'none'}. Nothing was done.`)
     }
   }
@@ -1158,7 +1161,8 @@ const isMoved = (was: Segment | undefined, now: Segment) => was !== undefined &&
 const besideTime = ({ start: _, source: __, locked: ___, of: ____, ...segment }: Segment) => JSON.stringify(segment)
 
 /** What the part motion can move. */
-const CURVES_TOLD = { ...Object.fromEntries(CONTROL_NAMES.map(name => [name, { min: CONTROLS[name].min, max: CONTROLS[name].max, rest: CONTROLS[name].rest }])), how: 'For segments of the part motion, in values. Left and right are the picture’s: turn, tilt, lean and lookX go left below 0, right above. up and lookY: up above 0. bend: forward above 0. lidLeft, lidRight: 0 shut, 1 open. lips: down below 0, a smile above. browLeft, browRight: each on top of brows.' }
+/** `can`: those that move something of whom it is told of. */
+const curvesTold = (can: readonly ControlName[]) => ({ ...Object.fromEntries(can.map(name => [name, { min: CONTROLS[name].min, max: CONTROLS[name].max, rest: CONTROLS[name].rest }])), how: 'For segments of the part motion, in values. Left and right are the picture’s: turn, tilt, lean and lookX go left below 0, right above. up and lookY: up above 0. bend: forward above 0. lidLeft, lidRight: 0 shut, 1 open. lips: down below 0, a smile above. browLeft, browRight: each on top of brows. torso turns the body by itself; follow is how much of the head’s turn it goes along with. armsOut: both arms away from the body above 0; armsAside: both to one side; armLeft, armRight: one up. iris: how large. shut…: how her eyes are drawn while they are shut. browsTilt: the inner ends down (angry) above 0, up (sad) below, over which browLeftTilt and browRightTilt turn one, clockwise above 0. open, mouthSize: the mouth, but while something is said the voice has both; mouthUp, mouthTilt: the shut mouth. bangs…: a lock of the fringe to the side. frontSway, backSway, frontSoft, backSoft: how far the hair swings and how softly, 0 for not at all. Of these only what is listed here moves anything of this one.' })
 
 /** Steps that are made of several, or after which others are elsewhere. */
 const TOGETHER: readonly string[] = ['copy', 'shift', 'insert_time', 'remove_time', 'put_action']

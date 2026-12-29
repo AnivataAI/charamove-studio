@@ -143,7 +143,8 @@
                 "roll": { "type": "number", "minimum": -1, "maximum": 1, "description": "Tilted: -1 left, 1 right." },
                 "mouth": { "enum": ["rest", "a", "i", "u", "e", "o"] },
                 "light": { "enum": ["off", "site", "backlight", "warm", "cool", "lit", "dramatic", "sunset", "stage", "atmosphere"], "description": "How she is lit; site as on the website." },
-                "wind": { "type": "boolean" }
+                "wind": { "type": "boolean" },
+                "controls": { "type": "object", "additionalProperties": { "type": "number" }, "description": "What of her is set by itself over the rest: names and ranges as in get_figure's curves, all but turn, up and tilt." }
               },
               "additionalProperties": false
             }
@@ -190,7 +191,8 @@
             "roll": { "type": "number", "minimum": -1, "maximum": 1, "description": "Tilted: -1 left, 1 right." },
             "mouth": { "enum": ["rest", "a", "i", "u", "e", "o"] },
             "light": { "enum": ["off", "site", "backlight", "warm", "cool", "lit", "dramatic", "sunset", "stage", "atmosphere"], "description": "How she is lit; site as on the website." },
-            "wind": { "type": "boolean" }
+            "wind": { "type": "boolean" },
+            "controls": { "type": "object", "additionalProperties": { "type": "number" }, "description": "What of her is set by itself over the rest: names and ranges as in get_figure's curves, all but turn, up and tilt." }
           },
           "additionalProperties": false
         },

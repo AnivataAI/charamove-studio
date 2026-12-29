@@ -44,6 +44,7 @@ export function heldSaid(held: Held): string {
     handsSaid(held),
     faceSaid(held),
     mouth !== 'rest' ? `${copy.mouthName} ${kindName(mouth)}` : null,
+    held.fine ? copy.fineName : null,
     wind ? copy.wind : null,
     light !== 'off' ? copy.lit(copy.lights[light]) : null,
   ].filter(Boolean).join(copy.comma)

@@ -117,6 +117,9 @@
 .film-panel h2 { flex: 1; margin: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .film-panel .slider { --slider-name: 42px; }
 :lang(en) .film-panel .slider { --slider-name: 48px; }
+.controls-set { display: grid; gap: 10px; }
+.film-panel .controls-set .slider { --slider-name: 72px; }
+:is(:lang(ja), :lang(en)) .film-panel .controls-set .slider { --slider-name: 104px; }
 .film-panel .slider.bare { display: block; height: auto; }
 .film-panel .slider.bare .slider { --slider-name: 0px; gap: 0; }
 .film-panel .slider.bare .slider > span:first-child { overflow: hidden; white-space: nowrap; }

@@ -21,7 +21,9 @@ import type { Beats } from './beats.ts'
 import type { Film, Media, Part, Segment } from './document.ts'
 import type { Recording } from './recording.ts'
 import { current } from '../host.ts'
-import { gesturesOf, liftsOf, wavesOf } from '../looking.ts'
+import { controlsOf, gesturesOf, liftsOf, wavesOf } from '../looking.ts'
+import type { ControlName } from './motion.ts'
+import { SHARED } from './motion.ts'
 import type { Look } from '../looks.ts'
 import { LOOKS, looksOf } from '../looks.ts'
 import { characterOf, kindOfFile, MAKERS, openCharacter } from '../characters.ts'
@@ -108,6 +110,8 @@ export interface Her {
   waves: readonly ('L' | 'R')[]
   /** The arms that come up by themselves. */
   lifts: readonly ('L' | 'R')[]
+  /** What curves move of her. */
+  controls: readonly ControlName[]
   /** The parts she cannot do at all, as whoever draws her says (Run). */
   without: readonly Lack[]
   /** Moved for the preview. */
@@ -670,7 +674,7 @@ export class Bench {
     try {
       const run = await make()
       know(id, run)
-      return { package: id, made: madeOf(manifest.anime25dPlayback as Playback), gestures: gesturesOf(manifest.anime25dPlayback as Playback), looks: looksOf(manifest.anime25dPlayback as Playback), waves: wavesOf(manifest.anime25dPlayback as Playback), lifts: liftsOf(manifest.anime25dPlayback as Playback), without: run.without, run, make, leave }
+      return { package: id, made: madeOf(manifest.anime25dPlayback as Playback), gestures: gesturesOf(manifest.anime25dPlayback as Playback), looks: looksOf(manifest.anime25dPlayback as Playback), waves: wavesOf(manifest.anime25dPlayback as Playback), lifts: liftsOf(manifest.anime25dPlayback as Playback), controls: controlsOf(manifest.anime25dPlayback as Playback), without: run.without, run, make, leave }
     } catch (error) {
       leave()
       throw error
@@ -683,7 +687,7 @@ export class Bench {
     const [run, { faces }] = await Promise.all([make(), file.can()])
     const made = looksOf({})
     know(characterOf(key)!.hash, run)
-    return { package: characterOf(key)!.hash, made: null, gestures: { L: [], R: [] }, looks: LOOKS.filter(look => made.includes(look) || faces.includes(look)), waves: [], lifts: [], without: run.without, run, make, leave: () => {} }
+    return { package: characterOf(key)!.hash, made: null, gestures: { L: [], R: [] }, looks: LOOKS.filter(look => made.includes(look) || faces.includes(look)), waves: [], lifts: [], controls: SHARED, without: run.without, run, make, leave: () => {} }
   }
 
   /** The one read last: it is made ready for the film, and then loaded for it. */

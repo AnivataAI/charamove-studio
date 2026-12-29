@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { FIGURE_LIGHT_PRESETS } from '@myriad-you/figure-player'
-import { AT_REST, canGesture, driverOf, gesturesOf, handFor, heldWith, isAtRest, isPosed, isTurned, lightOf, LIGHTS, posesOf, tourOf, withinReach } from './looking.ts'
+import { AT_REST, canGesture, controlsOf, driverOf, FINE_NAMES, fineIn, fineWith, gesturesOf, goesOn, handFor, heldWith, isAtRest, isPosed, isTurned, lightOf, LIGHTS, lookingTo, posesOf, tourOf, withinReach } from './looking.ts'
 
 const arm = (side: string, gesture: string) => ({ name: `${gesture}-${side}`, role: 'arm-variant', side, armVariant: { gesture } })
 const drawn = gesturesOf({ layers: [{ name: 'hand', role: 'handwear', side: 'L' }, arm('L', 'wave'), arm('R', 'wave'), arm('R', 'chin'), arm('R', 'unheard-of')] })
@@ -80,4 +80,36 @@ test('she is unlit until asked, and lit she is not at rest', () => {
   assert.equal(isPosed({ ...AT_REST, light: 'site' }), false)
   for (const light of LIGHTS.slice(1)) assert.ok(lightOf({ ...AT_REST, light })?.rim, light)
   assert.equal(lightOf({ ...AT_REST, light: 'sunset' }), FIGURE_LIGHT_PRESETS.sunset)
+})
+
+test('one thing of her set by itself takes the place of what the rest has it, and is given back', () => {
+  const smiling = { ...AT_REST, face: 'smile' as const }
+  for (const name of FINE_NAMES) {
+    const held = fineWith(smiling, name, 0.7)
+    assert.equal(fineIn(name, driverOf(held)), 0.7, name)
+    assert.ok(!isAtRest(held))
+    assert.deepEqual(fineWith(held, name, null), smiling)
+  }
+  assert.equal(driverOf(fineWith(AT_REST, 'lookY', 1)).gazeY, -1)
+  assert.equal(driverOf(fineWith(AT_REST, 'lidLeft', 0.5)).autoBlink, false)
+  assert.ok(isPosed(fineWith(AT_REST, 'armLeft', 1)) && !isPosed(fineWith(AT_REST, 'iris', 1.2)))
+})
+
+test('she talks, or keeps still, as told', () => {
+  const talking = { ...AT_REST, talks: true as const }
+  assert.ok(goesOn(talking) && !goesOn(AT_REST))
+  const jaws = Array.from({ length: 60 }, (_, index) => driverOf(talking, undefined, index * 0.05).jaw!)
+  assert.ok(Math.max(...jaws) > 0.5 && Math.min(...jaws) === 0)
+  assert.deepEqual(driverOf({ ...AT_REST, idle: false, blinks: false }), { ...driverOf(AT_REST), idleSway: false, breathing: false, autoBlink: false })
+})
+
+test('she looks where the pointer is, no farther than she can', () => {
+  const { headYaw, headPitch, gazeX, gazeY } = lookingTo(driverOf(AT_REST), { x: -5, y: -5 })
+  assert.ok(headYaw! < 0 && headPitch! > 0 && gazeX === -1 && gazeY! < 0)
+  assert.ok(Math.hypot(headYaw!, headPitch!) <= 1 + 1e-9)
+})
+
+test('arms that hang are not set by themselves', () => {
+  const none = controlsOf({ layers: [] } as never)
+  assert.ok(!['armLeft', 'armRight', 'armsAside'].some(name => none.includes(name as never)) && none.includes('armsOut') && none.includes('iris'))
 })

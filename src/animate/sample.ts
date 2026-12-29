@@ -20,7 +20,7 @@ import { swung } from './entrances.ts'
 import { lineAt, partOf } from './lines.ts'
 import { around, loops, once } from './loop.ts'
 import type { Control, ControlName } from './motion.ts'
-import { askedOf, CONTROL_NAMES, CONTROLS, hasLids } from './motion.ts'
+import { askedOf, AT_EASE, CONTROL_NAMES, CONTROLS, hasLids, isRecorded } from './motion.ts'
 import { mouthOf, PAUSE, SHUT } from './mouthShapes.ts'
 import { limited, recordedAt, restOf } from './recording.ts'
 
@@ -518,7 +518,7 @@ export function momentOf(film: Film, time: number, faces: Faces = USUAL, /** Wit
   // An action that does not go round begins at rest, whatever is asked for ahead: a game goes from one to another there.
   const lanes = way === 'stays' && time <= 0 ? NOTHING : lanesOf(film)
   const round = way === 'round' ? film.seconds : undefined
-  const values: Values = { ...BESIDE, headYaw: 0, headPitch: 0, headRoll: 0, bodyLean: 0, bodyPitch: 0, bodyLift: 0, gazeX: 0, gazeY: 0, lidL: 1, lidR: 1, eyeSmile: 0, eyeWide: 0, lipCurve: 0, browLift: 0, browLiftL: 0, browLiftR: 0, anger: 0, accentBlush: 0, eyeSqueeze: 0, maniac: 0, ...SHUT, ...HANDS_DOWN }
+  const values: Values = { ...AT_EASE, ...BESIDE, headYaw: 0, headPitch: 0, headRoll: 0, bodyLean: 0, bodyPitch: 0, bodyLift: 0, gazeX: 0, gazeY: 0, lidL: 1, lidR: 1, eyeSmile: 0, eyeWide: 0, lipCurve: 0, browLift: 0, browLiftL: 0, browLiftR: 0, anger: 0, accentBlush: 0, eyeSqueeze: 0, maniac: 0, ...SHUT, ...HANDS_DOWN }
   let moved = 0
   /** As far as she rises or sinks, past 1 only when that was asked for: a curve goes over what it goes to. It passes from one move to the next as they do. */
   let risen = 1
@@ -588,7 +588,7 @@ export function momentOf(film: Film, time: number, faces: Faces = USUAL, /** Wit
     const was = values[name]!
     const over = (those: readonly { segment: Segment, share: number }[]) => those.reduce((value, { segment, share }) => value + (askedOf(control, segment.values, (segment.into ?? 0) + now - segment.start, segment.amount) - value) * share, was)
     const all = active(lane, now, true)
-    const value = group === 'body' || performances.length === 0 ? over(all) : performances.reduce((sum, { segment, by }) => sum + over(active(ontop(lane, segment), now, true)) * by, over(all) * (1 - taken))
+    const value = !isRecorded(control) || performances.length === 0 ? over(all) : performances.reduce((sum, { segment, by }) => sum + over(active(ontop(lane, segment), now, true)) * by, over(all) * (1 - taken))
     // What goes past its end by its curve does so only as far as she can.
     values[name] = Math.max(Math.min(was, way ? -max : min), Math.min(Math.max(was, way ? -min : max), value))
     if (group === 'head' || group === 'body') moved = Math.max(moved, ...all.map(({ share }) => bounded(share, 0)))

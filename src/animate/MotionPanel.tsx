@@ -18,15 +18,15 @@ import { CONTROL_NAMES, CONTROLS, GROUPS } from './motion'
 import { KeyButton, useNow } from './Keyed'
 import { NumberParam } from './ScenePanel'
 
-/** Every control by the part it is of. `on`: those there are; a click has one, or has it no more. */
-export function Controls({ on, disabled, onPick }: { on: readonly string[], disabled?: boolean, onPick: (name: ControlName) => void }) {
+/** Every control by the part it is of. `on`: those there are; a click has one, or has it no more. `can`: those that move something of her; not known, all do. */
+export function Controls({ on, can, disabled, onPick }: { on: readonly string[], can?: readonly string[], disabled?: boolean, onPick: (name: ControlName) => void }) {
   return (
     <div className="controls-of">
       {GROUPS.map(group => (
         <Fragment key={group}>
-          <span className="hint">{words.rows[group]}</span>
-          <div className="moves plain" role="toolbar" aria-label={words.rows[group]}>
-            {CONTROL_NAMES.filter(name => CONTROLS[name].group === group).map(name => <button key={name} type="button" aria-pressed={on.includes(name)} disabled={disabled} onClick={() => onPick(name)}><em>{words.controls[name]}</em></button>)}
+          <span className="hint">{words.controlGroups[group]}</span>
+          <div className="moves plain" role="toolbar" aria-label={words.controlGroups[group]}>
+            {CONTROL_NAMES.filter(name => CONTROLS[name].group === group).map(name => <button key={name} type="button" aria-pressed={on.includes(name)} disabled={disabled || (can?.includes(name) === false && !on.includes(name))} title={can?.includes(name) === false ? words.controlNot : undefined} onClick={() => onPick(name)}><em>{words.controls[name]}</em></button>)}
           </div>
         </Fragment>
       ))}
@@ -66,7 +66,7 @@ export function MotionSettings({ bench, film, segment, act }: { bench: Bench, fi
   }
   return (
     <>
-      <Field name={words.motionOf}><Controls on={Object.keys(values)} onPick={name => set(name, name in values ? null : CONTROLS[name].rest)} /></Field>
+      <div className="controls-set">
       {CONTROL_NAMES.filter(name => name in values).map(name => {
         const { min, max, rest } = CONTROLS[name]
         const given = values[name]
@@ -91,6 +91,8 @@ export function MotionSettings({ bench, film, segment, act }: { bench: Bench, fi
           </Fragment>
         )
       })}
+      </div>
+      <Field name={words.motionOf}><Controls on={Object.keys(values)} can={bench.member(segment.who)?.controls} onPick={name => set(name, name in values ? null : CONTROLS[name].rest)} /></Field>
     </>
   )
 }

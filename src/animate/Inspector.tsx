@@ -245,7 +245,7 @@ function Moves({ bench, state, film, act, onChoose, onPick, onError }: { bench: 
         ))}
       </div>
       {part === 'motion'
-        ? <Controls on={[]} disabled={!film.figure || none} onPick={name => {
+        ? <Controls on={[]} can={state.her?.controls} disabled={!film.figure || none} onPick={name => {
             const id = putControl(bench, film, name, act)
             if (id) onChoose(id)
           }} />

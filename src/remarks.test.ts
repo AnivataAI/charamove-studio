@@ -63,6 +63,8 @@ test('a box is dragged either way, and ends where the picture does', () => {
 test('she is held alike when she looks the same, whatever the light', () => {
   assert.equal(heldAlike(AT_REST, { ...AT_REST, hand: 'L', light: 'warm', headYaw: 0.01 }), true)
   assert.equal(heldAlike(AT_REST, { ...AT_REST, headYaw: 0.1 }), false)
+  assert.equal(heldAlike(AT_REST, { ...AT_REST, fine: { iris: 0.6 } }), false)
+  assert.equal(heldAlike({ ...AT_REST, fine: { iris: 0.6 } }, { ...AT_REST, fine: { iris: 0.6 }, talks: true }), true)
   assert.equal(heldAlike({ ...AT_REST, gesture: 'wave', hand: 'L' }, { ...AT_REST, gesture: 'wave', hand: 'R' }), false)
 })
 

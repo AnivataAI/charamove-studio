@@ -5,6 +5,7 @@ import { facesOf } from '../faces.ts'
 import { done, Refused } from './commands.ts'
 import { curveAt, CURVES } from './curve.ts'
 import { CURVE_SINCE, type Curve, newFilm, readFilm, wrongWith } from './document.ts'
+import { AT_EASE } from './motion.ts'
 import { blinksIn, facesAt, momentOf, peakOf, SWING_LEADS } from './sample.ts'
 
 let ids = 0
@@ -111,6 +112,7 @@ test('by a curve a move goes a little past and comes back, both ways', () => {
 
 test('past its end nothing is set to what it cannot be, alone or as one move passes into another', () => {
   const both = ['headYaw', 'headPitch', 'headRoll', 'gazeX', 'gazeY', 'lipCurve', 'browLift']
+  const unmoved = new Set<string>(['bangL', 'bangC', 'bangR', 'fhAmp', 'fhSoft', 'rearHairSway', 'soft', 'torsoFollow', 'torsoTurn', 'armY', 'armPos', 'armRaiseL', 'armRaiseR', 'irisScale', 'eyeScaleL', 'eyeScaleR', 'eyeCY', 'eyeCAng', 'mouthScale', 'mouthCY', 'mouthCAng'])
   const fades = { fadeIn: 0.8, fadeOut: 0.8, duration: 2 }
   for (const curve of [PAST, [0, 1.5, 0.2, 1.5], [0.5, -0.5, 0.5, 1.5], [1, -0.5, 1, -0.5]] as Curve[]) {
     const f = film(...(['smile', 'shut', 'surprised', 'angry', 'blush', 'sad'] as const).map((kind, index) => seg({ part: 'face', kind, start: 1 + 2 * index, ...fades, curve })),
@@ -121,6 +123,11 @@ test('past its end nothing is set to what it cannot be, alone or as one move pas
       const driver = at(f, time)
       for (const [name, value] of Object.entries(driver)) {
         if (typeof value !== 'number') continue
+        // What nothing here moves is as it rests.
+        if (unmoved.has(name)) {
+          assert.equal(value, AT_EASE[name as keyof typeof AT_EASE], name)
+          continue
+        }
         // Of her body as far as before: her own sway comes over it.
         const least = both.includes(name) ? -1 : name.startsWith('body') ? -1.15 : 0
         assert.ok(value >= least && value <= (name.startsWith('body') ? 1.15 : 1), `${name} ${value} at ${time}`)

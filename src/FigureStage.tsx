@@ -14,7 +14,7 @@ import type { RefObject } from 'react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { lightAtlasOf, shades } from './lightAtlas'
 import { moveDrawings } from './drawings'
-import { shaken } from './looking'
+import { lookingTo, shaken } from './looking'
 import type { LookValues, Move } from './moves'
 import type { Way } from './shifts'
 import { drawingsOf } from './looks'
@@ -51,6 +51,8 @@ interface Props {
   doing?: { readonly move: Move } | null
   /** Which face she wears, and how she gets to another; without a way she is in it at once. The same face with another `again` is gone to once more, from her plain one. */
   worn?: { readonly face: string, readonly again: number, readonly way: Way | null, /** How she would be with none. */ readonly plain: Partial<Anime25DDriver> }
+  /** She looks where the pointer is. */
+  follows?: boolean
   /** Goes up by one for each shake. */
   shakes: number
   /** Which layers a click may pick. */
@@ -103,7 +105,7 @@ const LEAVES = 200
 /** What of `driver` a face may be: her hands are raised, and all that is no number is switched, at once. */
 const faceIn = (driver: object): LookValues => Object.fromEntries(Object.entries(driver).filter(([name, value]) => typeof value === 'number' && !name.startsWith('hand')))
 
-export function FigureStage({ manifest, atlasUrl, preview, pose, living = null, says = false, reaching, light, doing = null, worn, shakes, pickable, onPick, onMenu, onPickAddition, onMoveAddition, onError, onLost, overlay, overlayStays, marks, stands, arms, looks, seenAt, onShown }: Props) {
+export function FigureStage({ manifest, atlasUrl, preview, pose, living = null, says = false, reaching, light, doing = null, worn, follows = false, shakes, pickable, onPick, onMenu, onPickAddition, onMoveAddition, onError, onLost, overlay, overlayStays, marks, stands, arms, looks, seenAt, onShown }: Props) {
   const areaRef = useRef<HTMLDivElement>(null)
   /** Where the canvas is in its parent, for the overlay. */
   const [box, setBox] = useState<{ left: number, top: number, width: number, height: number } | null>(null)
@@ -149,8 +151,8 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, living = null, 
   const [swinging, setSwinging] = useState(false)
   /** The shakes there were when this stage was made, or since: only one more is a shake of this figure. */
   const counted = useRef(shakes)
-  const latest = useRef({ manifest, preview, pose, living, worn, says, shaded, waiting, pickable, onPick, onPickAddition, onMoveAddition, onError, onLost, onShown })
-  latest.current = { manifest, preview, pose, living, worn, says, shaded, waiting, pickable, onPick, onPickAddition, onMoveAddition, onError, onLost, onShown }
+  const latest = useRef({ manifest, preview, pose, living, worn, says, follows, shaded, waiting, pickable, onPick, onPickAddition, onMoveAddition, onError, onLost, onShown })
+  latest.current = { manifest, preview, pose, living, worn, says, follows, shaded, waiting, pickable, onPick, onPickAddition, onMoveAddition, onError, onLost, onShown }
   /** The piece being dragged: where the press was on the canvas, and how far it is moved since. */
   const drag = useRef<{ name: string, from: { x: number, y: number }, client: { x: number, y: number }, moved: boolean, frame: number, to: { x: number, y: number } | null } | null>(null)
   /** Set when a drag ends, so the click that follows does not pick a layer. */
@@ -313,6 +315,30 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, living = null, 
     if (Object.values(all).some(value => value !== 0)) leaving.current = { by: all, at: now }
   }
 
+  /** Where the pointer is on the screen; null once it has left. */
+  const pointer = useRef<{ x: number, y: number } | null>(null)
+  useEffect(() => {
+    if (!follows) return
+    const move = ({ clientX: x, clientY: y }: PointerEvent) => { pointer.current = { x, y } }
+    const leave = () => { pointer.current = null }
+    window.addEventListener('pointermove', move)
+    document.documentElement.addEventListener('pointerleave', leave)
+    return () => {
+      window.removeEventListener('pointermove', move)
+      document.documentElement.removeEventListener('pointerleave', leave)
+      leave()
+    }
+  }, [follows])
+  /** The same from her face, −1 to 1 as far as the stage goes. */
+  const pointed = () => {
+    const [at, canvas] = [pointer.current, canvasRef.current?.getBoundingClientRect()]
+    const stage = canvasRef.current?.closest('.stage')?.getBoundingClientRect() ?? canvas
+    if (!at || !canvas || !stage) return null
+    const { pixelCanvas: { width, height }, anchors } = (latest.current.manifest as { anime25dPlayback: { pixelCanvas: { width: number, height: number }, anchors?: { face?: { x0: number, x1: number, y0: number, y1: number } } } }).anime25dPlayback
+    const { x0, x1, y0, y1 } = anchors?.face ?? { x0: 0, x1: width, y0: 0, y1: height / 2 }
+    return { x: (at.x - canvas.left - (x0 + x1) / 2 / width * canvas.width) / (stage.width / 2), y: (at.y - canvas.top - (y0 + y1) / 2 / height * canvas.height) / (stage.height / 2) }
+  }
+
   const last = useRef(0)
   const tick = (now: number) => {
     const stage = stageRef.current
@@ -332,7 +358,9 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, living = null, 
     }
     if (latest.current.waiting && now - last.current < WAITING_MS) return
     const lived = latest.current.living
-    const pose = lived ? lived.at((now - livesFrom.current) / 1000) : latest.current.pose
+    const by = lived ? lived.at((now - livesFrom.current) / 1000) : latest.current.pose
+    const to = latest.current.follows ? pointed() : null
+    const pose = to ? lookingTo(by, to) : by
     const set = posedAt(pose, now)
     const drawings = lived && drawingsOf([{ kind: lived.face, seconds: (now - livesFrom.current) / 1000, share: 1 }])
     const mouth = latest.current.says ? 0 : 1

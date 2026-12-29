@@ -6,14 +6,17 @@
 import type { Anime25DArmSide, Anime25DDriver, FigureLight, FigureLightPreset } from '@myriad-you/figure-player'
 import type { ArmVariantGesture } from '@myriad-you/figure-player/internals'
 import type { Anime25DBodyLiftAnchors } from '../player/src/body/bodyLift'
+import type { ControlName } from './animate/motion'
 import type { Playback } from './edits'
 import type { Faces } from './faces'
 import type { Look, Sign } from './looks'
 import { bodyLiftLimit, FIGURE_LIGHT_PRESETS } from '@myriad-you/figure-player'
 import { ARM_VARIANT_DRIVERS, ARM_VARIANT_GESTURES } from '@myriad-you/figure-player/internals'
 import { bodyLiftField } from '../player/src/body/bodyLift.ts'
+import { CONTROL_NAMES, CONTROLS } from './animate/motion.ts'
 import { USUAL } from './faces.ts'
 import { LIVING, LOOKS, lives, lookAt, SIGNS, STILL } from './looks.ts'
+import { talkAt } from './talking.ts'
 
 /** How the head is turned, each −1…1: right, up, tilted right. */
 export interface Head {
@@ -53,6 +56,14 @@ export const headOf = (pose: Pose): Head => ({ headYaw: 0, headPitch: 0, headRol
 export const HANDS = ['L', 'R', 'both'] as const
 export const LIGHTS = ['off', 'site', ...Object.keys(FIGURE_LIGHT_PRESETS) as FigureLightPreset[]] as const
 
+/** What of her is set by itself, by the names a film's curves have (./animate/motion.ts); her head is held by `Head`. */
+export type FineName = Exclude<ControlName, 'turn' | 'up' | 'tilt'>
+export const FINE_NAMES = CONTROL_NAMES.filter((name): name is FineName => CONTROLS[name].group !== 'head')
+export type Fine = Readonly<Partial<Record<FineName, number>>>
+/** What she does by herself, and does not while it is off; and what she does only when told to. */
+export const HABITS = ['idle', 'blinks'] as const
+export const TRIALS = ['talks', 'follows'] as const
+
 export interface Held extends Head {
   face: (typeof FACES)[number]
   /** The sign beside her head, over whatever face she makes. */
@@ -63,6 +74,14 @@ export interface Held extends Head {
   hand: (typeof HANDS)[number]
   wind: boolean
   light: (typeof LIGHTS)[number]
+  /** What takes the place of all else in what it names. */
+  fine?: Fine
+  /** False: she does not sway and breathe, or blink, by herself. */
+  idle?: false
+  blinks?: false
+  /** Her mouth goes on as if she were speaking; she looks where the pointer is. */
+  talks?: true
+  follows?: true
   /** How far her eyes are open, 0 to 1, where that is neither as the face has them nor shut. */
   lids?: number
 }
@@ -86,6 +105,12 @@ export function wavesOf(playback: Playback): readonly Anime25DArmSide[] {
 export function liftsOf(playback: Playback): readonly Anime25DArmSide[] {
   const { anchors, layers } = playback as { anchors?: { groundY?: unknown }, layers: readonly { role?: string, side?: string }[] }
   return typeof anchors?.groundY === 'number' ? [] : (['L', 'R'] as const).filter(side => layers.some(layer => layer.role === 'handwear' && layer.side === side))
+}
+
+/** What curves and the fine controls move of her: the arms by themselves only where they come up. */
+export function controlsOf(playback: Playback): readonly ControlName[] {
+  const lifts = liftsOf(playback)
+  return CONTROL_NAMES.filter(name => (name === 'armLeft' ? lifts.includes('L') : name === 'armRight' ? lifts.includes('R') : name !== 'armsAside' || lifts.length > 0))
 }
 
 /** How far one rises and sinks, 1 being as far as anyone does. */
@@ -119,12 +144,14 @@ export function heldWith(held: Held, gestures: Gestures): Held {
 
 /** Whether anything is off its place, so what is drawn over the figure (a box, a point) would not fit. */
 export function isPosed(held: Held): boolean {
-  return isHeadMoved(held) || held.gesture !== 'rest'
+  return isHeadMoved(held) || held.gesture !== 'rest' || MOVING.some(name => (held.fine?.[name] ?? 0) !== 0)
 }
+/** What of her fine controls moves what is drawn of her elsewhere. */
+const MOVING: readonly FineName[] = ['lean', 'bend', 'rise', 'torso', 'armsOut', 'armsAside', 'armLeft', 'armRight', 'bangsLeft', 'bangsMiddle', 'bangsRight']
 
 /** Whether her head is not straight, as it is held or by the face she makes. */
 export function isHeadMoved(held: Held): boolean {
-  return isTurned(held) || isLiving(held) || isTurned({ ...AT_REST, ...lookAt(held.face) })
+  return isTurned(held) || isLiving(held) || held.follows === true || isTurned({ ...AT_REST, ...lookAt(held.face) })
 }
 
 /** Whether the head is not straight. */
@@ -161,7 +188,27 @@ export function posesOf({ headYaw, headPitch, headRoll }: Head): Pose[] {
 }
 
 export function isAtRest(held: Held): boolean {
-  return !isPosed(held) && held.face === 'rest' && !held.sign && held.mouth === 'rest' && !held.wind && held.light === 'off'
+  return !isPosed(held) && held.face === 'rest' && !held.sign && held.mouth === 'rest' && !held.wind && held.light === 'off' && !isFine(held) && [...HABITS, ...TRIALS].every(name => held[name] === undefined)
+}
+
+/** Whether anything of her is set by itself. */
+export const isFine = ({ fine }: Held): boolean => Object.keys(fine ?? {}).length > 0
+/** `held` with `name` at `value`, or as the rest has it. */
+export function fineWith({ fine, ...held }: Held, name: FineName, value: number | null): Held {
+  const { [name]: _, ...rest } = fine ?? {}
+  const next: Fine = value === null ? rest : { ...rest, [name]: value }
+  return Object.keys(next).length > 0 ? { ...held, fine: next } : held
+}
+/** Where `name` is as `driver` has her, in the words of the picture. */
+export function fineIn(name: FineName, driver: Partial<Anime25DDriver>): number {
+  const { of, way = 1, rest } = CONTROLS[name] as { of: keyof Anime25DDriver, way?: number, rest: number }
+  return ((driver[of] as number | undefined) ?? rest * way) * way + 0
+}
+function fineOf({ fine }: Held): Partial<Anime25DDriver> {
+  const set = FINE_NAMES.filter(name => fine?.[name] !== undefined)
+  if (set.length === 0) return {}
+  // Eyes that are told how far to be open do not blink.
+  return { ...Object.fromEntries(set.map(name => [CONTROLS[name].of, fine![name]! * ((CONTROLS[name] as { way?: number }).way ?? 1)])), ...(set.some(name => name === 'lidLeft' || name === 'lidRight') ? { autoBlink: false } : {}) }
 }
 
 function handsUp({ gesture, hand }: Held): Partial<Anime25DDriver> {
@@ -188,8 +235,16 @@ export function facedWith(held: Held, looks: readonly Look[]): Held {
   return { ...rest, ...(can(rest.face) ? {} : { face: 'rest' as const }), ...(sign && can(sign) ? { sign } : {}) }
 }
 
-/** Whether she goes on moving as she is held. */
+/** Whether her face goes on moving as she is held. */
 export const isLiving = ({ face }: Held): boolean => lives(face)
+/** Whether she is at each moment otherwise than at the one before. */
+export const goesOn = (held: Held): boolean => isLiving(held) || held.talks === true || held.follows === true
+
+/** `driver` as she looks to `at`, from her face −1 to 1 across and down to the ends of what is seen. */
+export function lookingTo<T extends Partial<Anime25DDriver>>(driver: T, at: { x: number, y: number }): T {
+  const [x, y] = [at.x, at.y].map(each => Math.max(-1, Math.min(1, each)))
+  return { ...driver, ...withinReach({ headYaw: 0.9 * x, headPitch: -0.7 * y }), gazeX: Math.max(-1, Math.min(1, 1.2 * x)), gazeY: 0.8 * y }
+}
 
 /** What the driving is set to for `held`, over how it is made. `faces`: hers (./faces.ts). `seconds`: how long she has made a face that lives; without, she is still in it. */
 export function driverOf(held: Held, faces: Faces = USUAL, seconds?: number): Partial<Anime25DDriver> {
@@ -206,7 +261,11 @@ export function driverOf(held: Held, faces: Faces = USUAL, seconds?: number): Pa
     ...(held.lids === undefined ? {} : { lidL: held.lids, lidR: held.lids, autoBlink: false }),
     // A laughing mouth that is a drawing gives way to one that says something.
     ...(held.mouth === 'rest' ? {} : { ...((look ?? faces[held.face])?.maniac ? { maniac: 0 } : {}), ...faces[`mouth-${held.mouth}`] }),
+    ...fineOf(held),
+    ...(held.talks && seconds !== undefined ? { ...((look ?? faces[held.face])?.maniac ? { maniac: 0 } : {}), ...talkAt(seconds) } : {}),
     ...handsUp(held),
+    ...(held.idle === false ? { idleSway: false, breathing: false } : {}),
+    ...(held.blinks === false ? { autoBlink: false } : {}),
     hairWind: held.wind,
   }
 }

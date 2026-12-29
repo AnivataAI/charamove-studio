@@ -752,6 +752,11 @@ test('a pose may be the user’s own, with more over it', () => {
   assert.deepEqual(heldOf({ as_the_user: true, sign: 'none' }, none, signed), { ...AT_REST, face: 'smug' })
   assert.throws(() => heldOf({ face: 'silly' }, none, user, ['smug']), /silly was not drawn for her: she can be shown with smug/)
   assert.throws(() => heldOf({ sign: 'notes' }, none, user, ['smug']), /notes was not drawn/)
+  assert.deepEqual(heldOf({ controls: { iris: 0.6 } }, none, user), { ...AT_REST, fine: { iris: 0.6 } })
+  assert.deepEqual(heldOf({ as_the_user: true, controls: { iris: 0.6 } }, none, { ...user, fine: { iris: 1.2, lips: 1 }, talks: true, idle: false }), { ...user, fine: { iris: 0.6, lips: 1 } })
+  assert.throws(() => heldOf({ controls: { iris: 9 } }, none, user), /iris is a number from 0.5 to 1.3/)
+  assert.throws(() => heldOf({ controls: { turn: 1 } }, none, user), /there is no turn.*Her head goes by head/)
+  assert.throws(() => heldOf({ controls: { armLeft: 1 } }, none, user, ['smug'], ['iris']), /armLeft would move nothing of her; there are iris/)
 })
 
 test('why what they agreed to did not go through is told, and the words that were sent', async () => {
