@@ -80,6 +80,7 @@ pub enum Page {
 #[derive(Clone)]
 struct Trying {
     device: String,
+    code: String,
     wait: u64,
     until: Instant,
 }
@@ -159,7 +160,7 @@ impl Account {
         }
         let lasts = seconds(&given["expires_in"], CODE_TTL)?;
         let wait = seconds(&given["interval"], lasts)?;
-        *self.trying.lock().expect("account lock") = Some(Trying { device: plain(&given["device_code"])?.into(), wait, until: started + Duration::from_secs(lasts) });
+        *self.trying.lock().expect("account lock") = Some(Trying { device: plain(&given["device_code"])?.into(), code: code.to_ascii_uppercase(), wait, until: started + Duration::from_secs(lasts) });
         Ok(Begun { code: code.into(), wait })
     }
 
@@ -249,6 +250,22 @@ impl Account {
                 Err(kept.err().unwrap_or_else(|| "account-stopped".into()))
             }
         }
+    }
+
+    /// Only the public comparison code goes in the fragment. The webview cannot supply the URL.
+    fn page_url(&self, page: Page) -> Result<String, String> {
+        match page {
+            Page::Account => Ok(format!("{HOME}/account")),
+            Page::Connect => {
+                let trying = self.trying.lock().expect("account lock");
+                let code = &trying.as_ref().filter(|attempt| attempt.until > Instant::now()).ok_or("account-stopped")?.code;
+                Ok(format!("{HOME}/connect#app/{CLIENT}/{code}"))
+            }
+        }
+    }
+
+    pub fn open(&self, page: Page) -> Result<(), String> {
+        open_browser(self.page_url(page)?)
     }
 
     /// Gives up signing in.
@@ -358,9 +375,8 @@ fn shown(kept: &Kept) -> Known {
 }
 
 /// Opens one of the service's pages in the user's browser.
-pub fn open(page: Page) -> Result<(), String> {
+fn open_browser(url: String) -> Result<(), String> {
     use std::process::{Command, Stdio};
-    let url = format!("{HOME}/{}", match page { Page::Connect => "connect", Page::Account => "account" });
     let mut command = if cfg!(target_os = "macos") {
         Command::new("/usr/bin/open")
     } else if cfg!(target_os = "windows") {

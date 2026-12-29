@@ -295,6 +295,18 @@ fn signing_out_forgets_it_here_even_when_the_service_is_away() {
 }
 
 #[test]
+fn only_the_active_public_code_can_open_the_fixed_browser_page() {
+    let service = service();
+    let account = &service.account;
+    assert_eq!(account.page_url(Page::Account).unwrap(), "https://anivata.app/account");
+    assert!(account.page_url(Page::Connect).is_err());
+    account.begin().unwrap();
+    assert_eq!(account.page_url(Page::Connect).unwrap(), "https://anivata.app/connect#app/charamove-studio/ABCD-2345");
+    account.stop();
+    assert!(account.page_url(Page::Connect).is_err());
+}
+
+#[test]
 fn the_grant_and_profile_must_belong_to_the_studio_before_points_are_read() {
     for (what, field, wrong) in [
         ("token", "expires_in", json!(SESSION_TTL + 1)),

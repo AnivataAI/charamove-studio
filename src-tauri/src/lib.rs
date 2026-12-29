@@ -375,7 +375,7 @@ async fn account_leave(account: SharedAccount<'_>) -> Result<bool, String> {
 
 #[tauri::command]
 async fn account_page(account: SharedAccount<'_>, page: Page) -> Result<(), String> {
-    with_account(account.inner(), move |_| account::open(page)).await
+    with_account(account.inner(), move |account| account.open(page)).await
 }
 
 /// What `repaint_layer` is asked, in its `x-layer` header.

@@ -67,6 +67,8 @@ export class Account {
       // Given up before there was one.
       if (turn !== this.turn) return void this.host.accountStop().catch(console.error)
       this.put({ busy: false, code })
+      // Only a new, explicit sign-in opens the browser. Keep polling even if it cannot open.
+      void this.open('connect')
       for (let next = wait; ;) {
         await this.rest(next)
         if (turn !== this.turn) return
@@ -138,11 +140,13 @@ export class Account {
   }
 
   async open(page: 'connect' | 'account'): Promise<void> {
+    const turn = this.turn
+    const current = () => this.turn === turn && (page !== 'connect' || this.signing)
     try {
       await this.host.accountPage(page)
-      if (this.now.problem === 'account-page') this.put({ problem: null })
+      if (current() && this.now.problem === 'account-page') this.put({ problem: null })
     } catch (error) {
-      this.put({ problem: codeOf(error) })
+      if (current()) this.put({ problem: codeOf(error) })
     }
   }
 }

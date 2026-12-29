@@ -75,13 +75,15 @@ test('an approval delivered after sign-out cannot put the account back', async (
 test('signing in waits as long as it is told to between two questions, and ends once it was allowed', async () => {
   const answers = [{ state: 'waiting', wait: 10 }, { state: 'in', known: MIRA }] as const
   let asked = 0
-  const { account, rests } = made({ accountAsk: async () => answers[asked++] })
+  const { account, rests, done } = made({ accountAsk: async () => answers[asked++] })
   const signing = account.signIn()
   await settled()
   assert.deepEqual([account.snapshot().code, account.snapshot().busy, asked, rests[0].seconds], ['ABCD-2345', false, 0, 5])
+  assert.deepEqual(done, ['begin', 'connect'])
   rests[0].go()
   await settled()
   assert.deepEqual([asked, rests[1].seconds, account.snapshot().known], [1, 10, null])
+  assert.deepEqual(done, ['begin', 'connect'])
   rests[1].go()
   await signing
   assert.deepEqual(account.snapshot(), { known: MIRA, code: null, busy: false, problem: null })
@@ -96,7 +98,7 @@ test('one given up asks no more, and does not touch the one begun after it', asy
   await settled()
   rests[0].go()
   await first
-  assert.deepEqual([done, account.snapshot().code], [['begin', 'stop', 'begin'], 'ABCD-2345'])
+  assert.deepEqual([done, account.snapshot().code], [['begin', 'connect', 'stop', 'begin', 'connect'], 'ABCD-2345'])
   rests[1].go()
   await second
   assert.equal(account.snapshot().known, MIRA)
@@ -135,6 +137,19 @@ test('a refusal ends the wait and is said', async () => {
   rests[0].go()
   await signing
   assert.deepEqual(account.snapshot(), { known: null, code: null, busy: false, problem: 'account-denied' })
+})
+
+test('late browser errors cannot replace a successful sign-in', async () => {
+  let fail!: (why: Error) => void
+  const { account, rests } = made({ accountPage: () => new Promise((_, reject) => { fail = reject }) })
+  const signing = account.signIn()
+  await settled()
+  rests[0].go()
+  await signing
+  fail(new Error('account-page'))
+  await settled()
+  assert.equal(account.snapshot().known, MIRA)
+  assert.equal(account.snapshot().problem, null)
 })
 
 test('the service is looked at only while someone is signed in, and a failure leaves what was known', async () => {
@@ -182,7 +197,6 @@ test('that the browser could not be opened is not said any more once it does not
   const { account, rests } = made({ accountPage: async () => { if (fails) throw new Error('account-page') } })
   const signing = account.signIn()
   await settled()
-  await account.open('connect')
   assert.equal(account.snapshot().problem, 'account-page')
   fails = false
   await account.open('connect')
