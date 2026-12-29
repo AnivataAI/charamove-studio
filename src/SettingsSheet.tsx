@@ -5,8 +5,9 @@ import type { Language } from './copy'
 import type { ImageLink, ImageServiceName } from './imageService'
 import type { SiteLink } from './site'
 import type { Updates } from './updates'
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { AccountField } from './AccountField'
+import { AccountSheet } from './AccountSheet'
 import { Badge } from './Brand'
 import { Button, Caps, Field, Link, Segments, Select } from './controls'
 import { appearanceChosen, chooseAppearance, onAppearance } from './appearance'
@@ -35,40 +36,58 @@ export function SettingsSheet({ account, link, image, busy, version, updates, on
   const [held, setHeld] = useState(false)
   const opening = useUpdates(updates).state === 'opening'
   const look = useSyncExternalStore(onAppearance, appearanceChosen)
+  /** Signing in to the account, in a window over this one. */
+  const [entering, setEntering] = useState(false)
+  const all = useRef<HTMLDivElement>(null)
+  const over = useRef(false)
+  useEffect(() => {
+    // That window took the focus with it.
+    if (over.current && !entering) all.current?.closest('dialog')?.focus()
+    over.current = entering
+  }, [entering])
   return (
-    <Sheet title={copy.settings} aside={<Caps command="settings" />} held={held || opening} onClose={onClose}>
-      <div className="settings">
-        <section>
-          <h3>{copy.settingsGeneral}</h3>
-          <Field name={copy.language}>
-            <Segments
-              name={copy.language}
-              value={languageChosen ?? 'system'}
-              choices={[{ value: 'system' as const, name: copy.languageOfSystem }, ...LANGUAGES]}
-              onPick={value => chooseLanguage(value === 'system' ? null : value)}
+    <>
+      <Sheet title={copy.settings} aside={<Caps command="settings" />} held={held || opening} onClose={onClose}>
+        <div ref={all} className="settings">
+          <section>
+            <h3>{copy.settingsGeneral}</h3>
+            <Field name={copy.language}>
+              <Segments
+                name={copy.language}
+                value={languageChosen ?? 'system'}
+                choices={[{ value: 'system' as const, name: copy.languageOfSystem }, ...LANGUAGES]}
+                onPick={value => chooseLanguage(value === 'system' ? null : value)}
+              />
+            </Field>
+            <Field name={copy.appearance}>
+              <Segments
+                name={copy.appearance}
+                value={look ?? 'system'}
+                choices={[{ value: 'system' as const, name: copy.languageOfSystem }, { value: 'light' as const, name: copy.appearanceLight }, { value: 'dark' as const, name: copy.appearanceDark }]}
+                onPick={value => chooseAppearance(value === 'system' ? null : value)}
+              />
+            </Field>
+          </section>
+          <section>
+            <h3>{copy.settingsLinks}</h3>
+            <AccountField
+              account={account}
+              onSignIn={() => {
+                void account.signIn()
+                setEntering(true)
+              }}
             />
-          </Field>
-          <Field name={copy.appearance}>
-            <Segments
-              name={copy.appearance}
-              value={look ?? 'system'}
-              choices={[{ value: 'system' as const, name: copy.languageOfSystem }, { value: 'light' as const, name: copy.appearanceLight }, { value: 'dark' as const, name: copy.appearanceDark }]}
-              onPick={value => chooseAppearance(value === 'system' ? null : value)}
-            />
-          </Field>
-        </section>
-        <section>
-          <h3>{copy.settingsLinks}</h3>
-          <AccountField account={account} />
-          <SiteSettings link={link} busy={busy} held={held} onHeld={setHeld} />
-          <ImageSettings link={image} held={held} onHeld={setHeld} />
-        </section>
-        <section>
-          <h3>{copy.settingsAbout}</h3>
-          <About version={version} updates={updates} />
-        </section>
-      </div>
-    </Sheet>
+            <SiteSettings link={link} busy={busy} held={held} onHeld={setHeld} />
+            <ImageSettings link={image} held={held} onHeld={setHeld} />
+          </section>
+          <section>
+            <h3>{copy.settingsAbout}</h3>
+            <About version={version} updates={updates} />
+          </section>
+        </div>
+      </Sheet>
+      {entering && <AccountSheet account={account} onClose={() => setEntering(false)} />}
+    </>
   )
 }
 

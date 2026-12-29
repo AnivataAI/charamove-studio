@@ -1,5 +1,5 @@
 // The user's Anivata account (src-tauri/src/account.rs): signing in through its page in the browser, and the
-// name and the points it has. Waiting for the user to allow it goes on while the settings are closed.
+// name and the points it has.
 
 import type { AccountKnown, StudioHost } from './host'
 import { useSyncExternalStore } from 'react'
@@ -24,6 +24,10 @@ export class Account {
   private readonly told = new Set<() => void>()
   /** Counts what was begun, so that what an earlier one comes to is let go. */
   private turn = 0
+  /** From asking for a code until it was allowed, refused or given up. */
+  private signing = false
+  /** The code that is being asked for; the next one is asked for after it, for the service keeps the last it gave. */
+  private beginning: Promise<unknown> | null = null
 
   constructor(private readonly host: AccountHost, private readonly rest = (seconds: number) => new Promise<void>(rested => setTimeout(rested, seconds * 1000))) {
     host.account().then(known => { if (this.turn === 0) this.put({ known }) }, console.error)
@@ -44,10 +48,16 @@ export class Account {
   async signIn(): Promise<void> {
     if (this.now.busy || this.now.code !== null) return
     const turn = ++this.turn
+    this.signing = true
     this.put({ busy: true, problem: null })
     try {
-      const { code, wait } = await this.host.accountBegin()
+      await this.beginning?.catch(() => {})
       if (turn !== this.turn) return
+      const begun = this.host.accountBegin()
+      this.beginning = begun
+      const { code, wait } = await begun
+      // Given up before there was one.
+      if (turn !== this.turn) return void this.host.accountStop().catch(console.error)
       this.put({ busy: false, code })
       for (let next = wait; ;) {
         await this.rest(next)
@@ -56,6 +66,7 @@ export class Account {
         if (asked.state === 'in') {
           // Given up too late: it is signed in all the same.
           if (turn !== this.turn) return this.put({ known: asked.known })
+          this.signing = false
           this.put({ code: null, known: asked.known, problem: null })
           // Why the name could not be read yet is said.
           return asked.known.name === '' ? await this.look() : undefined
@@ -64,15 +75,18 @@ export class Account {
         next = asked.wait
       }
     } catch (error) {
-      if (turn === this.turn) this.put({ busy: false, code: null, problem: codeOf(error) })
+      if (turn !== this.turn) return
+      this.signing = false
+      this.put({ busy: false, code: null, problem: codeOf(error) })
     }
   }
 
-  /** Gives up waiting. */
+  /** Gives up signing in, the code there or still asked for. */
   stop(): void {
-    if (this.now.code === null) return
+    if (!this.signing) return
+    this.signing = false
     this.turn++
-    this.put({ code: null, problem: null })
+    this.put({ code: null, busy: false, problem: null })
     this.host.accountStop().catch(console.error)
   }
 
@@ -91,6 +105,7 @@ export class Account {
   async leave(): Promise<void> {
     if (this.now.busy) return
     const turn = ++this.turn
+    this.signing = false
     this.put({ busy: true, code: null, problem: null })
     try {
       const told = await this.host.accountLeave()

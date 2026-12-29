@@ -1,63 +1,49 @@
-// The user's Anivata account in the settings: signing in to it, what it has, and signing out.
+// The user's Anivata account in the settings: the way to sign in to it, who is signed in, and signing out.
 
 import type { Account } from './account'
 import { useEffect } from 'react'
+import { AnivataMark, Holder, Residents } from './Anivata'
 import { useAccount } from './account'
-import { Button, Field, Link } from './controls'
-import { copy, language } from './copy'
+import { Button, Link } from './controls'
+import { copy } from './copy'
 
 /** What went wrong, by its code, in words. */
-function accountError(said: string): string {
+export function accountError(said: string): string {
   return copy.accountErrors[said] ?? (said.startsWith('account-refused ') ? copy.accountRefused(said.slice(16)) : copy.failed(said))
 }
 
-export function AccountField({ account }: { account: Account }) {
-  const { known, code, busy, problem } = useAccount(account)
+export function AccountField({ account, onSignIn }: { account: Account, onSignIn: () => void }) {
+  const { known, busy, problem } = useAccount(account)
   useEffect(() => {
     void account.look()
     return () => account.hush()
   }, [account])
-  const wrong = problem && <p className="note" role="alert">{accountError(problem)}</p>
-  if (code !== null) {
-    const open = async () => {
-      // The code is on the screen too, to be typed.
-      await navigator.clipboard.writeText(code).catch(console.error)
-      await account.open('connect')
-    }
-    return (
-      <Field name={copy.account}>
-        <p className="hint">{copy.accountCodeHow}</p>
-        <output className="account-code" aria-label={copy.accountCode}>{code}</output>
-        {wrong}
-        <div className="actions">
-          <Button onClick={() => account.stop()}>{copy.accountStop}</Button>
-          <Button main onClick={() => void open()}>{copy.accountOpen}</Button>
-        </div>
-      </Field>
-    )
-  }
-  if (known && !known.ended) {
-    return (
-      <Field name={copy.account}>
-        <div className="agent-now"><span className="agent-there">{copy.accountIn(known.name)}</span><Button busy={busy} onClick={() => void account.leave()}>{copy.accountLeave}</Button></div>
-        <div className="account-has">
-          <span className="hint">{known.points !== null && copy.accountPoints(known.points.toLocaleString(language))}</span>
-          <Link onClick={() => void account.open('account')}>{copy.accountManage}</Link>
-        </div>
-        {wrong}
-        {problem && problem !== 'account-page' && <div className="actions"><Button disabled={busy} onClick={() => void account.look()}>{copy.siteAgain}</Button></div>}
-      </Field>
-    )
-  }
+  const inside = known !== null && !known.ended
   return (
-    <Field name={copy.account}>
-      {known?.ended && <p className="note">{copy.accountEnded(known.name)}</p>}
-      <p className="hint">{copy.accountHow}</p>
-      {wrong}
-      <div className="actions">
-        {known?.ended && <Button disabled={busy} onClick={() => void account.leave()}>{copy.accountLeave}</Button>}
-        <Button main busy={busy} onClick={() => void account.signIn()}>{copy.accountSignIn}</Button>
-      </div>
-    </Field>
+    <div className="field">
+      <section className="account-band" aria-label={copy.account}>
+        <header>
+          <AnivataMark width={112} />
+          <Residents peeking mood={known?.ended ? 'asleep' : 'calm'} />
+        </header>
+        {inside
+          ? (
+              <div className="account-line">
+                <Holder name={known.name} points={known.points} unnamed={copy.account} unit={copy.accountPoints} />
+                <Link onClick={() => void account.open('account')}>{copy.accountManage}</Link>
+                <Button busy={busy} onClick={() => void account.leave()}>{copy.accountLeave}</Button>
+              </div>
+            )
+          : (
+              <div className="account-line">
+                <p className="hint">{known?.ended ? copy.accountEnded(known.name) : copy.accountHow}</p>
+                {known?.ended && <Button disabled={busy} onClick={() => void account.leave()}>{copy.accountLeave}</Button>}
+                <Button main busy={busy} onClick={onSignIn}>{copy.accountSignIn}</Button>
+              </div>
+            )}
+      </section>
+      {problem && <p className="note" role="alert">{accountError(problem)}</p>}
+      {problem && inside && problem !== 'account-page' && <div className="actions"><Button disabled={busy} onClick={() => void account.look()}>{copy.siteAgain}</Button></div>}
+    </div>
   )
 }

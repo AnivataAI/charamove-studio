@@ -135,6 +135,6 @@ npm run check                     # 类型检查和页面测试
 
 [AGPL-3.0](LICENSE)。你可以使用、修改和分发本应用；分发修改版，或让他人通过网络使用修改版时，须以同一许可证提供源代码。用本应用制作的内容归你所有。
 
-Charamove 的名称和标志，以及文档图片中的角色，不在此许可范围内。
+Charamove 和 Anivata 的名称、标志和吉祥物，以及文档图片中的角色，不在此许可范围内。
 
 应用内含第三方作品，分别遵循各自的许可证，其中有 [JIZURA](https://github.com/852wa/JIZURA)（MIT）、MediaPipe（Apache-2.0）、Mediabunny（MPL-2.0）和 jpreprocess（BSD-3-Clause）。完整列表见 [public/licences.txt](public/licences.txt)，也可以在应用的「设置 › 关于」中查看。LivLiv 和 Catchlight 的名称与标志归各自所有者，仅用于标明角色来源。

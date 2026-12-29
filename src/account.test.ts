@@ -55,6 +55,32 @@ test('one given up asks no more, and does not touch the one begun after it', asy
   assert.equal(account.snapshot().known, MIRA)
 })
 
+test('one given up before its code was there leaves none behind, and the next code is asked for after it', async () => {
+  const given: (() => void)[] = []
+  const done: string[] = []
+  const { account, rests } = made({
+    accountBegin: () => new Promise(resolve => { done.push('begin'); given.push(() => resolve({ code: `ABCD-000${given.length}`, wait: 5 })) }),
+    accountStop: async () => { done.push('stop') },
+  })
+  const first = account.signIn()
+  await settled()
+  account.stop()
+  assert.deepEqual([account.snapshot().busy, account.snapshot().code], [false, null])
+  const second = account.signIn()
+  await settled()
+  assert.deepEqual([done, account.snapshot().busy], [['begin', 'stop'], true])
+  given[0]()
+  await first
+  await settled()
+  assert.deepEqual([done, account.snapshot().code], [['begin', 'stop', 'stop', 'begin'], null])
+  given[1]()
+  await settled()
+  assert.equal(account.snapshot().code, 'ABCD-0002')
+  rests[0].go()
+  await second
+  assert.equal(account.snapshot().known, MIRA)
+})
+
 test('a refusal ends the wait and is said', async () => {
   const { account, rests } = made({ accountAsk: async () => { throw new Error('account-denied') } })
   const signing = account.signIn()

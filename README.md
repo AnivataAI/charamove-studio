@@ -135,6 +135,6 @@ Bug reports and ideas are welcome as issues. For a bug, include your system vers
 
 [AGPL-3.0](LICENSE). You may use, change and share the app; if you share a changed version, or let others use one over a network, you must offer them its source under the same licence. What you make with the app is yours.
 
-The Charamove name and logos, and the characters pictured in these documents, are not covered by the licence.
+The Charamove and Anivata names, logos and mascots, and the characters pictured in these documents, are not covered by the licence.
 
 The app includes work by others under their own licences, among them [JIZURA](https://github.com/852wa/JIZURA) (MIT), MediaPipe (Apache-2.0), Mediabunny (MPL-2.0) and jpreprocess (BSD-3-Clause). The full list is in [public/licences.txt](public/licences.txt) and in the app under **Settings › About**. The LivLiv and Catchlight names and marks belong to their owners and are used only to show where a character comes from.
