@@ -5,7 +5,7 @@ import type { Language } from './copy'
 import type { ImageLink, ImageServiceName } from './imageService'
 import type { SiteLink } from './site'
 import type { Updates } from './updates'
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { AccountField } from './AccountField'
 import { AccountSheet } from './AccountSheet'
 import { Badge } from './Brand'
@@ -38,10 +38,17 @@ export function SettingsSheet({ account, link, image, busy, version, updates, on
   const look = useSyncExternalStore(onAppearance, appearanceChosen)
   /** Signing in to the account, in a window over this one. */
   const [entering, setEntering] = useState(false)
+  const all = useRef<HTMLDivElement>(null)
+  const over = useRef(false)
+  useEffect(() => {
+    // That window took the focus with it.
+    if (over.current && !entering) all.current?.closest('dialog')?.focus()
+    over.current = entering
+  }, [entering])
   return (
     <>
       <Sheet title={copy.settings} aside={<Caps command="settings" />} held={held || opening} onClose={onClose}>
-        <div className="settings">
+        <div ref={all} className="settings">
           <section>
             <h3>{copy.settingsGeneral}</h3>
             <Field name={copy.language}>

@@ -17,6 +17,8 @@ export function AccountSheet({ account, onClose }: { account: Account, onClose: 
   const close = () => {
     account.stop()
     account.hush()
+    // Why the name could not be read is said again in the settings, if it still cannot.
+    void account.look()
     onClose()
   }
   const open = async () => {
