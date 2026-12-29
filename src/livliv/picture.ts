@@ -277,6 +277,70 @@ export function grown(shape: ArrayLike<number>, width: number, by: number): Uint
   return out
 }
 
+/** A shape grown (or, `inward`, shrunk) as `grown` does it, by any distance as fast. */
+function spread(shape: Uint8Array, width: number, by: number, inward = false): Uint8Array {
+  const height = shape.length / width
+  const sought = inward ? 0 : 1
+  const along = (from: Uint8Array, lines: number, length: number, start: number, step: number) => {
+    const out = new Uint8Array(from.length).fill(1 - sought)
+    for (let line = 0; line < lines; line += 1) {
+      let last = -Infinity
+      for (let one = 0; one < length + by; one += 1) {
+        if (one < length && from[line * start + one * step] === sought) last = one
+        if (one >= by && one - by < length && one - last <= by * 2) out[line * start + (one - by) * step] = sought
+      }
+    }
+    return out
+  }
+  return along(along(shape, height, width, width, 1), width, height, 1, width)
+}
+
+/**
+ * What of a drawing is only scraps about it, higher than `below` on the canvas: thin ends running far from it and loose
+ * bits, `thin` pixels being thin. LivLiv cuts its layers from one picture, and what is left along the cuts goes with
+ * whichever it fell to: ends of hair with the body.
+ */
+export function scrapsOf(picture: Placed, thin: number, below: number): { kept: Placed, scraps: Placed } | null {
+  const { width, height, data } = picture
+  const shape = new Uint8Array(width * height)
+  for (let at = 0; at < shape.length; at += 1) shape[at] = data[at * 4 + 3] > 12 ? 1 : 0
+  /** The connected pieces of a shape. */
+  const piecesOf = (whole: Uint8Array) => {
+    const seen = new Uint8Array(whole.length)
+    const pieces: number[][] = []
+    for (let first = 0; first < whole.length; first += 1) {
+      if (!whole[first] || seen[first]) continue
+      const piece = [first]
+      seen[first] = 1
+      for (let index = 0; index < piece.length; index += 1) {
+        const at = piece[index]
+        const x = at % width
+        for (const beside of [x > 0 ? at - 1 : -1, x < width - 1 ? at + 1 : -1, at - width, at + width]) {
+          if (beside < 0 || beside >= whole.length || !whole[beside] || seen[beside]) continue
+          seen[beside] = 1
+          piece.push(beside)
+        }
+      }
+      pieces.push(piece)
+    }
+    return pieces
+  }
+  const main = piecesOf(spread(shape, width, thin, true)).reduce((best, one) => (one.length > best.length ? one : best), [] as number[])
+  if (!main.length) return null
+  const solid = new Uint8Array(shape.length)
+  for (const at of main) solid[at] = 1
+  const firm = spread(solid, width, thin + 1)
+  const about = spread(firm, width, thin * 4)
+  const loose = new Uint8Array(shape.length)
+  let any = false
+  for (const piece of piecesOf(shape.map((one, at) => (one && !firm[at] ? 1 : 0)))) {
+    if (!piece.some(at => !about[at]) || piece.some(at => Math.floor(at / width) + picture.y >= below)) continue
+    for (const at of piece) loose[at] = 1
+    any = true
+  }
+  return any ? { kept: faded(picture, (_x, _y, at) => 1 - loose[at]), scraps: faded(picture, (_x, _y, at) => loose[at]) } : null
+}
+
 /**
  * Of a drawing, what belongs to the thing in the middle of `core`: its largest piece there, and what lies loose about
  * it there. What runs off the picture's edge (a lock of hair, a brow) is something else's. Or `only` what lies loose, where it is

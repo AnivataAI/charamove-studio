@@ -37,7 +37,7 @@ export interface LivlivModel {
   /** What the figure says of it. */
   from: Omit<MadeFrom, 'lost'>
   canvas: [width: number, height: number]
-  /** So many chains that swing something that is not hair: hair swings in a figure too. */
+  /** So many chains that swing something that is not hair; that its hair does not swing is said by itself. */
   chains: number
   /** Those shown while nothing is asked of the character. */
   layers: LivlivLayer[]

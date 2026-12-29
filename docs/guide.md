@@ -246,6 +246,6 @@ It must ask you before it deletes a figure, saves to a connected site, changes t
 | In actions and dialogue | After conversion | No |
 | Editing | After conversion | No |
 
-**Open › Convert character from another platform…** turns a LivLiv character into a figure. Head turns, blinks, mouth shapes and the laugh keep the original drawings. Other expressions are approximate or missing, clothes share one layer with the skin, and nothing swings by itself. The app lists what is missing after converting.
+**Open › Convert character from another platform…** turns a LivLiv character into a figure. Head turns, blinks, mouth shapes and the laughing, angry, sad and shy faces keep the original drawings. Other expressions are approximate or missing, clothes share one layer with the skin, and nothing swings by itself, hair included. The app lists what is missing after converting.
 
 The character's author, licence and watermark stay with the converted figure. The watermark is drawn on films, pictures and frames. If the app cannot draw a watermark, it tells you, and you must add it yourself before publishing. The terms are shown under **Source** and when you export the figure.

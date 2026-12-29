@@ -8,7 +8,7 @@ import type { Faces } from '../faces.ts'
 import type { Curve } from './recording.ts'
 import type { Mouth } from './mouthShapes.ts'
 import { ARM_VARIANT_DRIVERS } from '@myriad-you/figure-player/internals'
-import { DRAWN_WHOLE, USUAL } from '../faces.ts'
+import { isWhole, USUAL } from '../faces.ts'
 import { drawingsOf, EYES_TAKEN, isLook, lives, lookAt, lookInLoop } from '../looks.ts'
 import { addedBy, fullestAt, isOnce, secondsOf } from '../moves.ts'
 import { shifting, shiftSeconds, shiftShare, startOf } from '../shifts.ts'
@@ -185,10 +185,11 @@ function asks(segment: Segment, time: number, faces: Faces, round?: number): Val
     const lowest = segment.peak !== undefined ? Math.max(0.15, Math.min(0.85, segment.peak * times / segment.duration)) : NOD_PEAK
     return { headPitch: -amount * Math.sin(Math.PI / 2 * (way < lowest ? way / lowest : (1 - way) / (1 - lowest))) ** 2 }
   }
-  const full = part === 'gaze' ? GAZES[kind] : part === 'face' ? SIDED[kind] ?? lookOf(segment, time, round) ?? faces[kind] : POSES[kind]
+  // A look has besides what the figure was drawn for.
+  const full = part === 'gaze' ? GAZES[kind] : part === 'face' ? SIDED[kind] ?? { ...lookOf(segment, time, round), ...faces[kind] } : POSES[kind]
   return Object.fromEntries(Object.entries(full ?? {}).map(([name, value]) => {
     const rest = RESTS[name as keyof Values] ?? 0
-    return [name, rest + ((value as number) - rest) * (DRAWN_WHOLE.has(name) && amount > 0 ? 1 : amount)]
+    return [name, rest + ((value as number) - rest) * (isWhole(faces, name) && amount > 0 ? 1 : amount)]
   }))
 }
 

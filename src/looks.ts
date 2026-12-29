@@ -6,6 +6,7 @@
 import type { Anime25DStickerFaceMotion } from '@myriad-you/figure-player'
 import type { Controls, LookValues } from './moves.ts'
 import { FACE_PRESETS, faceLife, facePose } from '@myriad-you/figure-player/contract'
+import { hasDrawnFaces } from './faces.ts'
 import { clamped, DRIVERS, driven, moving, restOfLook, smooth } from './moves.ts'
 
 export type { LookValues } from './moves.ts'
@@ -60,7 +61,7 @@ const NEEDS: Partial<Record<Look, string>> = {
 export function looksOf(playback: object): readonly Look[] {
   const { layers } = playback as { layers?: readonly { fade?: string }[] }
   const drawn = new Set(layers?.map(({ fade }) => fade))
-  return LOOKS.filter(look => { const needs = NEEDS[look]; return !needs || drawn.has(needs) })
+  return LOOKS.filter(look => { const needs = NEEDS[look]; return !needs || (drawn.has(needs) && !(look === 'speechless' && hasDrawnFaces(playback))) })
 }
 
 const smoother = (value: number) => { const x = clamped(value); return x ** 3 * (x * (x * 6 - 15) + 10) }

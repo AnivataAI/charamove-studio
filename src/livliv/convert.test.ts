@@ -6,12 +6,14 @@ import { test } from 'node:test'
 import { isAnime25DPlayback } from '@myriad-you/figure-player'
 import { FIGURE_FRAME_CLIPS } from '@myriad-you/figure-player/workbench'
 import { pieceRows } from '../edits.ts'
-import { clipsFor, facesOf, followed, USUAL } from '../faces.ts'
+import { clipsFor, facesOf, followed, isWhole, USUAL } from '../faces.ts'
+import { looksOf } from '../looks.ts'
 import { aboutOf } from './about.ts'
-import { convert } from './convert.ts'
+import { convert, DRAWN_FACES } from './convert.ts'
 import { alikeIn, faceName, forbidsChanges, madeOf, mayGoOn, sourceOf } from './made.ts'
 import { refuseLarge } from './making.ts'
 import { modelOf } from './model.ts'
+import { blank, scrapsOf } from './picture.ts'
 import { signed } from './sign.ts'
 import { inTurn, readFrom } from './take.ts'
 
@@ -118,6 +120,55 @@ test('only a figure made of a character frowns and droops all it can; each laugh
   assert.deepEqual([strong.laugh.eyeSqueeze, strong.laugh.maniac, strong.laugh.lidL], [1, 1, undefined])
   assert.deepEqual(strong.smile, USUAL.smile)
   assert.deepEqual([followed(usual, { headRoll: 1 }).headRoll, followed({ madeFrom: { format: 'livliv' } }, { headRoll: -1 }).headRoll], [1, -0.65])
+  assert.deepEqual([followed(usual, { eyeWide: 1 }).eyeWide, followed({ madeFrom: { format: 'livliv' } }, { eyeWide: 1 }).eyeWide], [1, 0.2])
+})
+
+/** The same with the faces it has drawn whole, and hair over its brows. */
+const withFaces = (more = {}) => model({
+  layers: [
+    ...model().layers.filter(({ id }) => id !== 'angry'),
+    ...['angry', 'sad', 'shy'].map(id => layer(`expr_${id}`, [130, 70, 140, 170], { role: 'expr', param: id, talk: `${id}_talk.png` })),
+    layer('fringe', [120, 60, 60, 80], { group: 'hair_front' }),
+    layer('brows', [140, 112, 120, 24]),
+  ],
+  expressions: ['angry', 'sad', 'shy', 'pout'].map(id => ({ id, label: id })),
+  ...more,
+})
+
+test('faces drawn whole are kept, over a mouth of its own, and asked for by what they are drawn as', () => {
+  const { playback } = made(withFaces())
+  assert.ok(isAnime25DPlayback(playback))
+  const layers = playback.layers as { name: string, role: string, fade: string | null }[]
+  const at = (name: string) => layers.findIndex(one => one.name === name)
+  for (const [id, fade] of Object.entries(DRAWN_FACES)) {
+    assert.equal(layers[at(`facedetail-${id}`)].fade, fade)
+    assert.ok(at(`facedetail-${id}`) > at('eyebrow-L') && at(`facedetail-${id}`) < at('front-hair-1'), 'over its own brows, under the hair')
+    assert.ok(at(`front-hair-1.${id}`) > at('eyebrow-L.over'), 'what of its brows is over the hair is under that hair again')
+  }
+  assert.deepEqual(madeOf(playback)!.lost.faces.map(({ id }) => id), ['pout'])
+  const faces = facesOf(playback)
+  assert.deepEqual([faces.angry, faces.sad, faces.shy.lovestruck], [{ anger: 1, lipCurve: -1 }, { speechless: 1, lipCurve: -1 }, 1])
+  assert.deepEqual([isWhole(faces, 'anger'), isWhole(facesOf(made().playback), 'anger')], [true, false])
+  assert.ok(!looksOf(playback).includes('speechless'), 'it has no such face: the drawing is its sad one')
+})
+
+test('its hair goes with its head, and a standing one is not turned at the chest', () => {
+  const of = (body?: object) => made(withFaces(body ? { anchors: { ...model().anchors, body } } : {})).playback as { layers: { strands: unknown[], phys: unknown }[], shellProfile: { torso: { enabled: boolean } } }
+  assert.ok(of().layers.every(({ strands, phys }) => strands.length === 0 && phys === null))
+  assert.deepEqual([of().shellProfile.torso.enabled, of({ ground_y: 590 }).shellProfile.torso.enabled], [true, false])
+})
+
+test('ends of hair left on the body are told from it, and what is part of it is not', () => {
+  const picture = { ...blank(120, 120), x: 0, y: 0 }
+  const fill = (x0: number, y0: number, x1: number, y1: number) => { for (let y = y0; y < y1; y += 1) for (let x = x0; x < x1; x += 1) picture.data.set([9, 9, 9, 255], (y * 120 + x) * 4) }
+  fill(20, 50, 100, 120)
+  fill(40, 5, 42, 50)
+  fill(80, 45, 84, 50)
+  const { kept, scraps } = scrapsOf(picture, 2, 110)!
+  const alpha = (of: typeof picture, x: number, y: number) => of.data[(y * 120 + x) * 4 + 3]
+  assert.deepEqual([alpha(kept, 41, 10), alpha(scraps, 41, 10)], [0, 255], 'a thin end that runs off')
+  assert.deepEqual([alpha(kept, 60, 80), alpha(kept, 82, 47), alpha(scraps, 60, 80)], [255, 255, 0])
+  assert.equal(scrapsOf(picture, 2, 20), null, 'only what is wholly higher')
 })
 
 test('a picture of a figure that asks for no mark is left as it is', async () => {
