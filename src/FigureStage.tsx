@@ -7,6 +7,7 @@ import type { Anime25DEditPreview } from '@myriad-you/figure-player/workbench'
 import { Anime25DBasicDriving, Anime25DStage } from '@myriad-you/figure-player'
 import type { MouseEvent, ReactNode } from 'react'
 import type { Playback } from './edits'
+import type { Playing } from './playing'
 import type { Hand, Posing, Reach } from './reach'
 import type { Arms } from './worn'
 import type { RefObject } from 'react'
@@ -59,7 +60,7 @@ interface Props {
   /** The figure stands on the ground: kept clear of what floats at the stage's foot. */
   stands?: boolean
   /** Set to the stage's arms and bones while there is one. */
-  arms?: RefObject<Arms & Posing & Boned & Seeing | null>
+  arms?: RefObject<Arms & Posing & Boned & Seeing & Playing | null>
   /** Set to what looks nearer or farther at her while she is there. */
   looks?: RefObject<((how: Nearer) => boolean) | null>
   /** Set to what tells what of her is seen at a point of the screen, while she is there. */

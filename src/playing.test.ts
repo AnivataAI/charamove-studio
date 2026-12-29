@@ -1,0 +1,36 @@
+import type { Anime25DDebugSnapshot } from '@myriad-you/figure-player'
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { milliseconds, playingNow } from './playing.ts'
+
+const cost = { samples: 1, frameCpuMs: 1.234, deformMs: 0.5, uploadSubmitMs: 0.25, deformedVertices: 1200.4, skippedVertices: 300, uploadedBytes: 20480, savedUploadBytes: 1024, drawCalls: 40.2 }
+const snapshot = (samples: number) => ({
+  layerCount: 81,
+  hairLayerCount: 6,
+  strandCount: 24,
+  eyeOpenLayers: 6,
+  eyeCloseLayers: 2,
+  mouthOpenLayers: 1,
+  mouthWideLayers: 2,
+  mouthRoundLayers: 3,
+  mouthNarrowLayers: 4,
+  mouthCloseLayers: 1,
+  canvas: { width: 1152, height: 1536 },
+  motionEnvelope: { highCollar: false, armMotion: true, pitchLimit: 0.8, torsoLimit: 1, armLimit: 0.456 },
+  frameCost: { ...cost, samples },
+}) as unknown as Anime25DDebugSnapshot
+
+test('what is played: the open mouths together, how far she may go in percent, a frame in whole numbers', () => {
+  const now = playingNow(snapshot(1))
+  assert.deepEqual(now.mouth, { open: 10, close: 1 })
+  assert.deepEqual(now.range, { pitch: 80, torso: 100, sleeve: 46 })
+  assert.deepEqual(now.cost, { frame: 1.234, deform: 0.5, upload: 0.25, vertices: 1200, skipped: 300, kilobytes: 20, saved: 1, draws: 40 })
+})
+
+test('no frame measured yet is told from one that cost nothing', () => {
+  assert.equal(playingNow(snapshot(0)).cost, null)
+})
+
+test('what the clock cannot tell is not said to take no time', () => {
+  assert.deepEqual([3.42, 0.11, 0].map(milliseconds), ['3.4 ms', '0.1 ms', '< 1 ms'])
+})
