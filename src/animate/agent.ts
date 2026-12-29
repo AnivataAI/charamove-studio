@@ -32,6 +32,8 @@ import { IN_PLAN, partsNow, planned, replanned, spansOf } from './plan.ts'
 import { FilmWorks, PlanWorks, type Works } from './works.ts'
 import type { Schema } from './schema.ts'
 import tools from '../../src-tauri/src/tools.json' with { type: 'json' }
+import type { Look as Drawn } from '../looks.ts'
+import { isLook, looksOf } from '../looks.ts'
 import { AS_ANYONE, canGesture, gesturesOf, type Rises, risesOf, wavesOf } from '../looking.ts'
 import { asItIs, asWanted, megabytesOf, QUALITIES, sidesFor, sizedTo } from './written.ts'
 import { refuseCut } from './bench.ts'
@@ -233,6 +235,9 @@ interface Job {
 const SHEETS = 20
 
 interface Done { data: Record<string, unknown>, image?: { type: string, data: string } }
+
+/** The faces there are for one drawn for `looks`. */
+const facesFor = (looks: readonly Drawn[]) => KINDS.face.filter(kind => !isLook(kind) || looks.includes(kind))
 
 export class Agent {
   private readonly looker: Looker
@@ -599,7 +604,7 @@ export class Agent {
         ...madeTold(playback),
         curves: CURVES_TOLD,
         roles: { of: askable((playback as unknown as Playback).layers.map(({ role }) => role as string)), how: 'What she is drawn of beside her face, for parts of a scene.' },
-        kinds: Object.fromEntries((Object.keys(KINDS) as Part[]).filter(part => part !== 'gesture').map(part => [part, KINDS[part]])),
+        kinds: Object.fromEntries((Object.keys(KINDS) as Part[]).filter(part => part !== 'gesture').map(part => [part, part === 'face' ? facesFor(looksOf(playback)) : KINDS[part]])),
         rises_to: risesOf(playback as Playback),
         usual: { ...usuals(), caption: { fadeIn: CAPTION_FADE, fadeOut: CAPTION_FADE } },
         ...told,
@@ -623,7 +628,7 @@ export class Agent {
         ...(about ? { source_author: about.author, source_license: about.license } : {}),
         gestures: { L: [], R: [], how: notFor(without) },
         ...(kind === 'livliv' ? { faces_drawn: faces } : {}),
-        kinds: Object.fromEntries((Object.keys(KINDS) as Part[]).filter(part => !without.includes(part)).map(part => [part, KINDS[part]])),
+        kinds: Object.fromEntries((Object.keys(KINDS) as Part[]).filter(part => !without.includes(part)).map(part => [part, part === 'face' ? facesFor([...looksOf({}), ...faces.filter(isLook)]) : KINDS[part]])),
         curves: CURVES_TOLD,
         rises_to: AS_ANYONE,
         usual: { ...usuals(), caption: { fadeIn: CAPTION_FADE, fadeOut: CAPTION_FADE } },
@@ -920,7 +925,7 @@ export class Agent {
     return all
   }
 
-  /** A gesture she was not drawn with would do nothing, nor would light on one it cannot fall on. */
+  /** A gesture or a look she was not drawn with would do nothing, nor would light on one it cannot fall on. */
   private refuseGestures(segments: readonly Segment[], film: Film) {
     // One may have taken another's place in `film`.
     const all = everyone(this.bench.film!).flatMap(who => this.bench.member(who) ?? [])
@@ -930,6 +935,7 @@ export class Agent {
       if (!her) continue
       const lack = part ?? (row === 'mouth' ? row : undefined)
       if (lack && her.without.includes(lack)) throw new NotDone('cannot_do', `The ${lack} ${kind} at ${start} s: ${notFor(her.without)} Nothing was done.`)
+      if (part === 'face' && isLook(kind) && !her.looks.includes(kind)) throw new NotDone('cannot_do', `The face ${kind} at ${start} s was not drawn for this figure. Drawn: ${her.looks.join(', ')}. Nothing was done.`)
       if (part === 'gesture' && !canGesture(her.gestures, kind as never, side)) throw new NotDone('cannot_do', `The gesture ${kind} at ${start} s: it was not drawn for ${side === 'both' ? 'both hands' : `the hand ${side}`}. Drawn: L ${her.gestures.L.join(', ') || 'none'}; R ${her.gestures.R.join(', ') || 'none'}. Nothing was done.`)
     }
   }

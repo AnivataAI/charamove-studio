@@ -68,6 +68,7 @@ export default defineConfig({
   },
   resolve: {
     alias: [
+      { find: /^@myriad-you\/figure-player\/contract$/, replacement: player('contract') },
       { find: /^@myriad-you\/figure-player\/workbench$/, replacement: player('workbench') },
       { find: /^@myriad-you\/figure-player\/internals$/, replacement: player('internals') },
       { find: /^@myriad-you\/figure-player$/, replacement: player('index') },

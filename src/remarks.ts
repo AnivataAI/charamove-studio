@@ -126,7 +126,7 @@ export const boxIn = ({ x, y, w, h }: Area, size: { width: number, height: numbe
 export function heldAlike(a: Held, b: Held): boolean {
   const near = (one = 0, other = 0) => Math.abs(one - other) < 0.02
   const hands = a.gesture === b.gesture && (a.gesture === 'rest' || a.hand === b.hand)
-  return hands && a.face === b.face && a.mouth === b.mouth && near(a.headYaw, b.headYaw) && near(a.headPitch, b.headPitch) && near(a.headRoll, b.headRoll) && (a.lids ?? -1) === (b.lids ?? -1)
+  return hands && a.face === b.face && a.sign === b.sign && a.mouth === b.mouth && near(a.headYaw, b.headYaw) && near(a.headPitch, b.headPitch) && near(a.headRoll, b.headRoll) && (a.lids ?? -1) === (b.lids ?? -1)
 }
 
 /** How many places across and down a box is looked at for what is there. */

@@ -15,6 +15,7 @@
     "skipLibCheck": true,
     "paths": {
       "@myriad-you/figure-player": ["./player/src/index.ts"],
+      "@myriad-you/figure-player/contract": ["./player/src/contract.ts"],
       "@myriad-you/figure-player/workbench": ["./player/src/workbench.ts"],
       "@myriad-you/figure-player/internals": ["./player/src/internals.ts"]
     }

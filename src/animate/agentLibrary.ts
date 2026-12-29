@@ -17,6 +17,7 @@ import { healthOf } from '../health.ts'
 import { characterOf } from '../characters.ts'
 import { alikeIn, faceName, forbidsChanges, madeOf } from '../livliv/made.ts'
 import { gesturesOf } from '../looking.ts'
+import { looksOf } from '../looks.ts'
 import { canvasOf } from '../newPiece.ts'
 import { newerBy } from '../project.ts'
 import { uncut } from '../updates.ts'
@@ -307,7 +308,7 @@ export class AgentLibrary {
         this.recorded = null
       }
     }
-    const wanted: Wanted = what === 'package' ? { what, folder } : what === 'picture' ? { what, held: heldOf(pose, gesturesOf(out.playback), out.onScreen.held) } : {
+    const wanted: Wanted = what === 'package' ? { what, folder } : what === 'picture' ? { what, held: heldOf(pose, gesturesOf(out.playback), out.onScreen.held, looksOf(out.playback)) } : {
       what: 'engine', zip,
       frames: !frames || frames.none ? null : { groups: frames.groups ?? ALL_FRAMES.groups, width: String(frames.width ?? ALL_FRAMES.width) as FrameChoice['width'], fps: String(frames.fps ?? ALL_FRAMES.fps) as FrameChoice['fps'] },
     }

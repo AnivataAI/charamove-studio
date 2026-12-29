@@ -1,16 +1,18 @@
 // The bar at the stage's foot: how she is held and lit while she is looked over. Nothing here changes
 // the figure. Each word opens a strip of choices above the bar; what is not as she stands has a dot.
 
-import type { PointerEvent } from 'react'
+import type { PointerEvent, ReactNode } from 'react'
 import type { IconName } from './Icon'
 import type { Gestures, Head, Held } from './looking'
+import type { Look } from './looks'
 import { useEffect, useRef } from 'react'
 import { kindName } from './animate/copy'
 import { Button, Segments, Tip, Track } from './controls'
 import { copy } from './copy'
 import { Icon } from './Icon'
-import { AT_REST, canGesture, FACES, GESTURES, handFor, HANDS, isAtRest, LIGHTS, MOUTHS, SLANTED, withinReach } from './looking'
-import { handsSaid, headSaid, heldSaid } from './names'
+import { AT_REST, canGesture, FACE_GROUPS, GESTURES, handFor, HANDS, isAtRest, LIGHTS, MOUTHS, SLANTED, withinReach } from './looking'
+import { isLook, SIGNS } from './looks'
+import { faceSaid, handsSaid, headSaid, heldSaid } from './names'
 
 /** What of her a strip is open for. */
 export type Looked = 'head' | 'hand' | 'face' | 'mouth' | 'light'
@@ -18,10 +20,12 @@ export type Looked = 'head' | 'hand' | 'face' | 'mouth' | 'light'
 /** A slider dragged this near its middle is at it. */
 const MIDDLE = 0.04
 
-export function LookBar({ held, gestures, stops, touring, open: asked, lightOnly, quiet, onOpen, onHold, onShake, onTour, onStop }: {
+export function LookBar({ held, gestures, looks, stops, touring, open: asked, lightOnly, quiet, onOpen, onHold, onShake, onTour, onStop }: {
   held: Held
   /** What her hands were drawn doing. */
   gestures: Gestures
+  /** The looks and signs she was drawn for. */
+  looks: readonly Look[]
   /** All there is to go through. */
   stops: readonly Held[]
   /** Which of them is shown, while they are gone through (./useTour.ts). */
@@ -68,7 +72,7 @@ export function LookBar({ held, gestures, stops, touring, open: asked, lightOnly
   const chips: { looked: Looked, name: string, tip?: string, value: string | null }[] = [
     // One drawn with no gestures has no hands to raise.
     ...(made.length > 1 ? [{ looked: 'hand' as const, name: copy.gestureName, value: handsSaid(held) }] : []),
-    { looked: 'face', name: copy.faceName, value: held.face === 'rest' ? null : copy.faces[held.face] },
+    { looked: 'face', name: copy.faceName, value: faceSaid(held) },
     { looked: 'mouth', name: copy.mouthName, value: held.mouth === 'rest' ? null : kindName(held.mouth) },
     { looked: 'light', name: copy.lightName, value: held.light === 'off' ? null : copy.lights[held.light] },
   ]
@@ -90,7 +94,19 @@ export function LookBar({ held, gestures, stops, touring, open: asked, lightOnly
           {held.gesture !== 'rest' && <Segments name={copy.handName} value={held.hand} choices={HANDS.map(value => ({ value, name: copy.hands[value], disabled: !canGesture(gestures, held.gesture, value) }))} onPick={hand => hold({ hand })} />}
         </div>
       )}
-      {open === 'face' && <div className="float look-pop"><Segments name={copy.faceName} value={held.face} choices={FACES.map(value => ({ value, name: copy.faces[value] }))} onPick={face => hold({ face })} /></div>}
+      {open === 'face' && (
+        <div className="float look-pop faces" role="group" aria-label={copy.faceName}>
+          {/* Pressed again, she is as before. */}
+          {(['living', 'still'] as const).map(group => (
+            <Row key={group} name={copy.faceGroups[group]}>
+              {FACE_GROUPS[group].map(face => <Pick key={face} kind={face} on={held.face === face} can={!isLook(face) || looks.includes(face)} onPick={() => hold({ face: held.face === face ? 'rest' : face })} />)}
+            </Row>
+          ))}
+          <Row name={copy.faceGroups.signs}>
+            {SIGNS.map(sign => <Pick key={sign} kind={sign} on={held.sign === sign} can={looks.includes(sign)} onPick={() => hold({ sign: held.sign === sign ? undefined : sign })} />)}
+          </Row>
+        </div>
+      )}
       {open === 'mouth' && <div className="float look-pop"><Segments name={copy.mouthName} value={held.mouth} choices={MOUTHS.map(value => ({ value, name: value === 'rest' ? copy.mouthRest : kindName(value) }))} onPick={mouth => hold({ mouth })} /></div>}
       {open === 'light' && <div className="float look-pop"><Segments name={copy.lightName} value={held.light} choices={LIGHTS.map(value => ({ value, name: copy.lights[value] }))} onPick={light => hold({ light })} /></div>}
       <div className="float look-bar" role="toolbar" aria-label={copy.looking}>
@@ -114,6 +130,10 @@ export function LookBar({ held, gestures, stops, touring, open: asked, lightOnly
     </div>
   )
 }
+
+/** One group of faces: its name, and the words to pick from. */
+const Row = ({ name, children }: { name: string, children: ReactNode }) => <div className="face-row" role="group" aria-label={name}><span>{name}</span><div>{children}</div></div>
+const Pick = ({ kind, on, can, onPick }: { kind: string, on: boolean, can: boolean, onPick: () => void }) => <button type="button" aria-pressed={on} disabled={!can} title={can ? undefined : copy.notDrawn} onClick={onPick}>{copy.faces[kind]}</button>
 
 /** A word under its icon; `value`: what it is set to, when that is not how she stands. */
 function Act({ icon, name, tip, value = null, open, pressed, disabled, onClick }: { icon: IconName, name: string, tip?: string, value?: string | null, open?: boolean, pressed?: boolean, disabled?: boolean, onClick: () => void }) {

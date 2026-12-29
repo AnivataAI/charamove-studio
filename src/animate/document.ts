@@ -12,6 +12,7 @@ import { isKeyed } from '../scenes/keys.js'
 import { isPart, PART_WORDS } from '../scenes/parts.ts'
 import { isPlace } from '../scenes/places.js'
 import { LIGHTS } from '../looking.ts'
+import { isLook, lives, LOOKS, SIGNS } from '../looks.ts'
 import { wrongValues } from '../scenes/params.ts'
 import { hasPlaces, sums, usesOf } from '../scenes/uses.ts'
 import { CHANGING, changesAfter, FIGURE_SIZES, wrongChanges, wrongPlace } from './changing.ts'
@@ -22,8 +23,8 @@ import { beatsIn } from './pulse.ts'
 import { wrongRecording } from './recording.ts'
 
 export const FORMAT = 'myriad-animation'
-/** The newest there is. A film is of the first until there is something in it that the first does not know: captions, then shots, then videos, then lines of dialogue, then lettering, then a LivLiv character, then a curve of one's own, then a laugh, then a Catchlight character, then what was recorded of a face, then more than one figure, or when each is seen, then a scene drawn by code, then one that works on the picture, then a shot that leans, is held by hand or has depth, then a scene that is for one figure alone, then what is set of one and changes as it goes on, then captions that keep off faces, then the parts of the figures, then a beam and a mouth of another size, then a shot of one alone, then a picture that lies somewhere or what changes as it goes on, then a wink and moves of one part that go on together, then moves written control by control, then sounds beside the voice and the music, then one brow raised by itself and how a hand waves. */
-export const VERSION = 32
+/** The newest there is. A film is of the first until there is something in it that the first does not know: captions, then shots, then videos, then lines of dialogue, then lettering, then a LivLiv character, then a curve of one's own, then a laugh, then a Catchlight character, then what was recorded of a face, then more than one figure, or when each is seen, then a scene drawn by code, then one that works on the picture, then a shot that leans, is held by hand or has depth, then a scene that is for one figure alone, then what is set of one and changes as it goes on, then captions that keep off faces, then the parts of the figures, then a beam and a mouth of another size, then a shot of one alone, then a picture that lies somewhere or what changes as it goes on, then a wink and moves of one part that go on together, then moves written control by control, then sounds beside the voice and the music, then one brow raised by itself and how a hand waves, and since 33 the looks that live and the signs beside a head. */
+export const VERSION = 33
 const OLDEST = 1
 const KNOWN_SINCE: Partial<Record<Row, number>> = { caption: 2, camera: 3 }
 /** The version that knows of lines of dialogue. */
@@ -86,6 +87,8 @@ const PACE_SINCE = 30
 export const COVERS_SINCE = 31
 /** And that of captions whose phrases have places of their own, that come as they are sung, or lie behind her, and of what they mean in one place. */
 const ARRANGED_SINCE = 32
+/** And that of the looks beside the plain faces, and of the signs (../looks.ts). */
+export const LOOKS_SINCE = 33
 /** And that of a mouth that opens less or more than usual. */
 export const MOUTH_SIZE_SINCE = 23
 /** How much less and how much more it may. */
@@ -97,7 +100,7 @@ export const standSince = ({ x, y, size, angle, flip }: Film['stand']): number =
 const isNew = ({ arrange, vertical, comes, behind, below }: Partial<Captions>) => [arrange, vertical, comes, behind, below].some(each => each !== undefined)
 export const captionsSince = (captions: Captions | undefined): number => (!captions ? OLDEST : isNew(captions) ? ARRANGED_SINCE : captions.edgeColour || captions.back || captions.weight !== undefined || captions.spacing !== undefined || !['sans', 'serif'].includes(captions.font) || captions.size > 0.2 ? PLACED_SINCE : captions.aside ? ASIDE_SINCE : OLDEST)
 /** The version that knows what is on `row`. */
-export const versionFor = ({ row, kind, amount, curve, who, stand, enter, leave, layer, opacity, blend, mask, only, values, move, cut, lights, alone, place, keys, look, together, rate, reach, overlap, covers, dim, ...more }: { row: Row, covers?: Covers, dim?: number, overlap?: number, rate?: number, reach?: number, together?: boolean, place?: Placed, keys?: Changes, look?: Segment['look'], alone?: boolean, only?: string, values?: SceneValues, cut?: string, lights?: number, move?: Move, roll?: number, turn?: number, depth?: number, hand?: number, beat?: number, kind?: string, amount?: number, curve?: Curve, who?: string, stand?: Film['stand'], enter?: Way, leave?: Way, layer?: number, opacity?: number, blend?: Blend, mask?: string }): number => (row === 'caption' && look && isNew(look) ? ARRANGED_SINCE : covers || dim !== undefined || keys?.dim ? COVERS_SINCE : overlap !== undefined || (kind === 'video' && rate !== undefined) ? PACE_SINCE : rate !== undefined || reach !== undefined || kind === 'brow-left' || kind === 'brow-right' || (kind === 'curves' && ('browLeft' in (values ?? {}) || 'browRight' in (values ?? {}))) ? WAVE_SINCE : kind === 'effect' ? SOUND_EFFECT_SINCE : kind === 'curves' ? MOTION_SINCE : together || (row === 'her' && isWink(kind)) ? TOGETHER_SINCE : place || keys || look || (stand && standSince(stand) > OLDEST) || (row === 'show' && opacity !== undefined) || (row === 'front' && (kind === 'picture' || kind === 'video')) ? PLACED_SINCE : alone ? ALONE_SINCE : row === 'her' && kind === 'beam' ? BEAM_SINCE : isPart(mask) ? PARTS_SINCE : Object.values(values ?? {}).some(value => isPlace(isKeyed(value) ? value[0]?.value : value)) ? PLACES_SINCE : Object.values(values ?? {}).some(isKeyed) ? KEYS_SINCE : only ? ONLY_SINCE : isLens({ move, ...more }) || cut || lights || (row === 'her' && kind === 'open') ? LENS_SINCE : layer !== undefined || opacity !== undefined || blend || mask ? LAID_SINCE : kind === 'code' || row === 'front' ? CODE_SINCE : rises(kind) && amount! > 1 ? RISE_SINCE : enter || leave ? WAYS_SINCE : stand ? VISITS_SINCE : row === 'show' || who !== undefined ? CAST_SINCE : kind === 'recorded' ? RECORDED_SINCE : row === 'her' && kind === 'laugh' ? LAUGH_SINCE : curve ? CURVE_SINCE : kind === 'video' ? 4 : KNOWN_SINCE[row] ?? OLDEST)
+export const versionFor = ({ row, kind, amount, curve, who, stand, enter, leave, layer, opacity, blend, mask, only, values, move, cut, lights, alone, place, keys, look, together, rate, reach, overlap, covers, dim, ...more }: { row: Row, covers?: Covers, dim?: number, overlap?: number, rate?: number, reach?: number, together?: boolean, place?: Placed, keys?: Changes, look?: Segment['look'], alone?: boolean, only?: string, values?: SceneValues, cut?: string, lights?: number, move?: Move, roll?: number, turn?: number, depth?: number, hand?: number, beat?: number, kind?: string, amount?: number, curve?: Curve, who?: string, stand?: Film['stand'], enter?: Way, leave?: Way, layer?: number, opacity?: number, blend?: Blend, mask?: string }): number => (row === 'her' && kind !== undefined && isLook(kind) ? LOOKS_SINCE : row === 'caption' && look && isNew(look) ? ARRANGED_SINCE : covers || dim !== undefined || keys?.dim ? COVERS_SINCE : overlap !== undefined || (kind === 'video' && rate !== undefined) ? PACE_SINCE : rate !== undefined || reach !== undefined || kind === 'brow-left' || kind === 'brow-right' || (kind === 'curves' && ('browLeft' in (values ?? {}) || 'browRight' in (values ?? {}))) ? WAVE_SINCE : kind === 'effect' ? SOUND_EFFECT_SINCE : kind === 'curves' ? MOTION_SINCE : together || (row === 'her' && isWink(kind)) ? TOGETHER_SINCE : place || keys || look || (stand && standSince(stand) > OLDEST) || (row === 'show' && opacity !== undefined) || (row === 'front' && (kind === 'picture' || kind === 'video')) ? PLACED_SINCE : alone ? ALONE_SINCE : row === 'her' && kind === 'beam' ? BEAM_SINCE : isPart(mask) ? PARTS_SINCE : Object.values(values ?? {}).some(value => isPlace(isKeyed(value) ? value[0]?.value : value)) ? PLACES_SINCE : Object.values(values ?? {}).some(isKeyed) ? KEYS_SINCE : only ? ONLY_SINCE : isLens({ move, ...more }) || cut || lights || (row === 'her' && kind === 'open') ? LENS_SINCE : layer !== undefined || opacity !== undefined || blend || mask ? LAID_SINCE : kind === 'code' || row === 'front' ? CODE_SINCE : rises(kind) && amount! > 1 ? RISE_SINCE : enter || leave ? WAYS_SINCE : stand ? VISITS_SINCE : row === 'show' || who !== undefined ? CAST_SINCE : kind === 'recorded' ? RECORDED_SINCE : row === 'her' && kind === 'laugh' ? LAUGH_SINCE : curve ? CURVE_SINCE : kind === 'video' ? 4 : KNOWN_SINCE[row] ?? OLDEST)
 
 /** The rows of the timeline, top to bottom; `show` is when a figure is seen, `front` what is before them all, under the words. */
 export const ROWS = ['camera', 'show', 'her', 'mouth', 'caption', 'front', 'backdrop', 'sound'] as const
@@ -113,7 +116,7 @@ export const KINDS = {
   performance: ['recorded'],
   head: ['turn-left', 'turn-right', 'up', 'down', 'up-left', 'up-right', 'down-left', 'down-right', 'tilt-left', 'tilt-right', 'nod', 'shake'],
   body: ['lean-left', 'lean-right', 'forward', 'back', 'rise', 'sink', 'sway'],
-  face: ['smile', 'beam', 'laugh', 'angry', 'sad', 'surprised', 'blush', 'shut', 'blink', 'open', 'wink-left', 'wink-right', 'brow-left', 'brow-right'],
+  face: ['smile', 'beam', 'laugh', 'angry', 'sad', 'surprised', 'blush', 'shut', 'blink', 'open', 'wink-left', 'wink-right', 'brow-left', 'brow-right', ...LOOKS],
   gaze: ['left', 'right', 'up', 'down'],
   // Whatever of these its values name, as they go on (motion.ts).
   motion: ['curves'],
@@ -228,7 +231,7 @@ export interface Segment {
   mask?: string
   /** On the row front: the id of the one figure it is for (`idOf`); it is for everyone, when it is not said. */
   only?: string
-  /** What was recorded, one of the film's; `into` is how far into it this begins. */
+  /** What was recorded, one of the film's; of it and of a look that lives `into` is how far into it this begins. */
   recording?: string
   /** Of what was recorded: whose mouth it is where something is said. `own`: the one recorded; else the voice shapes it. */
   mouth?: 'own'
@@ -654,7 +657,7 @@ function begunAfter({ row, kind, into = 0, media, values, rate, overlap }: Segme
     const later = -(into + by)
     return { into: 0, values: Object.fromEntries(Object.entries(values).map(([name, value]) => [name, isKeyed(value) ? value.map(key => ({ ...key, at: Math.round((key.at + later) * 1000) / 1000 })) : value])) }
   }
-  if (row === 'sound' || kind === 'recorded' || kind === 'code' || kind === 'curves') return { into: Math.max(0, into + by) }
+  if (row === 'sound' || kind === 'recorded' || kind === 'code' || kind === 'curves' || (row === 'her' && lives(kind))) return { into: Math.max(0, into + by) }
   const long = kind === 'video' ? film.media[media!]?.seconds : undefined
   if (!long) return {}
   const [round, at] = [roundOf(long, { overlap, rate }), Math.round((into + by * (rate ?? 1)) * 1000) / 1000]
@@ -694,6 +697,7 @@ const AXES: Record<string, readonly string[]> = {
   'turn-left': ['aside'], 'turn-right': ['aside'], shake: ['aside'], left: ['aside'], right: ['aside'], up: ['up'], down: ['up'], nod: ['up'],
   'up-left': ['aside', 'up'], 'up-right': ['aside', 'up'], 'down-left': ['aside', 'up'], 'down-right': ['aside', 'up'], 'tilt-left': ['tilt'], 'tilt-right': ['tilt'],
   'lean-left': ['lean'], 'lean-right': ['lean'], sway: ['lean'], forward: ['bend'], back: ['bend'], rise: ['rise'], sink: ['rise'], blush: ['blush'], 'brow-left': ['brow-left'], 'brow-right': ['brow-right'],
+  ...Object.fromEntries(SIGNS.map(sign => [sign, [sign === 'flush' ? 'blush' : sign]])),
 }
 export const axesOf = (kind: string): readonly string[] => AXES[kind] ?? ['face']
 

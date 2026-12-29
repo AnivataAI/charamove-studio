@@ -11,7 +11,7 @@ export type FaceValues = { [Name in keyof Anime25DDriver as Anime25DDriver[Name]
 export type Faces = Readonly<Record<string, FaceValues>>
 
 /** What is a drawing put in the place of another: it is there or not, however much of the face is asked for. */
-export const DRAWN_WHOLE: ReadonlySet<string> = new Set(['eyeSqueeze', 'maniac'])
+export const DRAWN_WHOLE: ReadonlySet<string> = new Set(['eyeSqueeze', 'eyeDizzy', 'eyeCry', 'maniac', 'silly', 'lovestruck'])
 
 /** Her own eyes shut in arcs and her own mouth open, or the ones drawn for it. */
 const laughOf = (eyes: boolean, mouth: boolean): FaceValues => ({

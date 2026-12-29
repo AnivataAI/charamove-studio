@@ -313,7 +313,7 @@ export const clock = (time: number) => `${Math.floor(time / 60)}:${(time % 60).t
 export function kindName(kind: string, part?: string): string {
   if (part === 'gaze' && kind === 'up') return words.gazeUp
   if (part === 'gaze' && kind === 'down') return words.gazeDown
-  return words.kinds[kind] ?? kind
+  return words.kinds[kind] ?? copy.faces[kind] ?? kind
 }
 
 /** What went wrong, in the page's words where it is something it knows. */
