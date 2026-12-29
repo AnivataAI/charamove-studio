@@ -89,3 +89,47 @@ test('a look that comes back after signing out does not sign in again', async ()
   await looking
   assert.deepEqual([account.snapshot().known, account.snapshot().problem], [null, 'account-untold'])
 })
+
+test('one that was signed in before it could be given up is shown as signed in', async () => {
+  let answer = (_: { state: 'in', known: AccountKnown }) => {}
+  const { account, rests } = made({ accountAsk: () => new Promise(resolve => { answer = resolve }) })
+  const signing = account.signIn()
+  await settled()
+  rests[0].go()
+  await settled()
+  account.stop()
+  assert.deepEqual([account.snapshot().known, account.snapshot().code], [null, null])
+  answer({ state: 'in', known: MIRA })
+  await signing
+  assert.equal(account.snapshot().known, MIRA)
+})
+
+test('that the browser could not be opened is not said any more once it does not matter', async () => {
+  let fails = true
+  const { account, rests } = made({ accountPage: async () => { if (fails) throw new Error('account-page') } })
+  const signing = account.signIn()
+  await settled()
+  await account.open('connect')
+  assert.equal(account.snapshot().problem, 'account-page')
+  fails = false
+  await account.open('connect')
+  assert.equal(account.snapshot().problem, null)
+  fails = true
+  await account.open('connect')
+  rests[0].go()
+  await signing
+  assert.deepEqual([account.snapshot().known, account.snapshot().problem], [MIRA, null])
+  await account.open('account')
+  account.hush()
+  assert.equal(account.snapshot().problem, null)
+})
+
+test('a name that could not be read on signing in is asked for once more, and why it cannot be is said', async () => {
+  const nameless = { name: '', points: null, ended: false }
+  const { account, rests } = made({ accountAsk: async () => ({ state: 'in', known: nameless }), accountLook: async () => { throw new Error('account-down') } })
+  const signing = account.signIn()
+  await settled()
+  rests[0].go()
+  await signing
+  assert.deepEqual(account.snapshot(), { known: nameless, code: null, busy: false, problem: 'account-down' })
+})

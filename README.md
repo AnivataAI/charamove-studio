@@ -115,7 +115,7 @@ Editing, lip sync, beat detection, face reading and export all run on your compu
 
 - **An image service** (Google, OpenAI or OpenRouter), to redraw a layer from a description. The description, the layer and a picture of the figure are sent to that service. You use your own API key and pay the service directly.
 - **A website that holds your figures**, if you connect one in the settings, to open and save them.
-- **Your Anivata account**, if you sign in to it in the settings. The app reads your account name and available points, and nothing else. You sign in in your browser; the app never sees your password.
+- **Your Anivata account**, if you sign in to it in the settings. The app reads your account ID, name and available points, and nothing else. You sign in in your browser; the app never sees your password.
 
 Keys are kept in the system's key store. An AI program you connect receives what it reads from the app, under that program's own terms.
 

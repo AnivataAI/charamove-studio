@@ -42,6 +42,8 @@ struct Service {
     keys: Arc<Memory>,
     heard: Arc<Mutex<Vec<Heard>>>,
     says: Arc<Mutex<HashMap<&'static str, (u16, Value)>>>,
+    /// While it is held, the name is not answered.
+    hold: Arc<Mutex<()>>,
 }
 
 impl Service {
@@ -84,7 +86,8 @@ fn service() -> Service {
         ("points", (200, json!({ "points": 12 }))),
         ("logout", (204, Value::Null)),
     ])));
-    let (hears, answers) = (Arc::clone(&heard), Arc::clone(&says));
+    let hold: Arc<Mutex<()>> = Arc::default();
+    let (hears, answers, holds) = (Arc::clone(&heard), Arc::clone(&says), Arc::clone(&hold));
     std::thread::spawn(move || {
         for mut stream in listener.incoming().flatten() {
             let mut reader = BufReader::new(stream.try_clone().unwrap());
@@ -103,13 +106,17 @@ fn service() -> Service {
             let mut body = vec![0; length];
             reader.read_exact(&mut body).unwrap();
             let line = line.trim().trim_end_matches(" HTTP/1.1").replace("/v1/auth/apps/", "");
-            let (status, answer) = answers.lock().unwrap()[line.split(' ').nth(1).unwrap()].clone();
+            let what = line.split(' ').nth(1).unwrap().to_owned();
             hears.lock().unwrap().push((line, headers.contains(&format!("Bearer {TOKEN}")), serde_json::from_slice(&body).unwrap_or(Value::Null)));
+            if what == "profile" {
+                drop(holds.lock().unwrap());
+            }
+            let (status, answer) = answers.lock().unwrap()[what.as_str()].clone();
             let answer = if status == 204 { String::new() } else { answer.to_string() };
-            write!(stream, "HTTP/1.1 {status} Any\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{answer}", answer.len()).unwrap();
+            write!(stream, "HTTP/1.1 {status} Any\r\nlocation: /v1/auth/apps/points\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{answer}", answer.len()).unwrap();
         }
     });
-    Service { dir, account, keys, heard, says }
+    Service { dir, account, keys, heard, says, hold }
 }
 
 #[test]
@@ -121,9 +128,13 @@ fn signing_in_waits_for_the_user_and_keeps_the_token_out_of_the_file() {
     assert_eq!(service.account.asked().unwrap(), Asked::Waiting { wait: 5 });
     service.say("token", 200, json!({ "status": "slow_down" }));
     assert_eq!(service.account.asked().unwrap(), Asked::Waiting { wait: 10 });
-    // The network or the service being away for a moment does not end it.
-    service.say("token", 503, json!({}));
-    assert_eq!(service.account.asked().unwrap(), Asked::Waiting { wait: 15 });
+    // The network or the service being away for a moment does not end it, nor slow it down for good.
+    for _ in 0..2 {
+        service.say("token", 503, json!({}));
+        assert_eq!(service.account.asked().unwrap(), Asked::Waiting { wait: 15 });
+    }
+    service.say("token", 200, json!({ "status": "authorization_pending" }));
+    assert_eq!(service.account.asked().unwrap(), Asked::Waiting { wait: 10 });
     service.say("token", 200, granted());
     assert_eq!(service.account.asked().unwrap(), Asked::In { known: mira() });
     assert_eq!(service.account.known(), Some(mira()));
@@ -149,9 +160,12 @@ fn a_code_refused_or_run_out_ends_the_wait() {
     }
     let service = service();
     service.account.begin().unwrap();
+    // Asked again as it runs out, not long after.
+    service.account.trying.lock().unwrap().as_mut().unwrap().until = Instant::now() + Duration::from_millis(1500);
+    assert!(matches!(service.account.asked().unwrap(), Asked::Waiting { wait: 1 | 2 }));
     service.account.trying.lock().unwrap().as_mut().unwrap().until = Instant::now();
     assert_eq!(service.account.asked().unwrap_err(), "account-code-ended");
-    assert_eq!(service.lines(), ["POST device"]);
+    assert_eq!(service.lines(), ["POST device", "POST token"]);
 }
 
 #[test]
@@ -176,6 +190,49 @@ fn what_cannot_be_kept_is_signed_out_of_at_once() {
     assert_eq!(service.account.asked().unwrap_err(), "account-key-store");
     assert!(service.account.known().is_none());
     assert_eq!(service.heard.lock().unwrap().last().unwrap(), &("POST logout".into(), true, Value::Null));
+
+    // Nor when the file cannot be written.
+    let mut service = self::service();
+    service.account.file = service.dir.path().into();
+    service.account.begin().unwrap();
+    service.say("token", 200, granted());
+    service.account.asked().unwrap_err();
+    assert!(service.keys.kept.lock().unwrap().is_empty());
+    assert_eq!(service.lines().last().unwrap(), "POST logout");
+}
+
+#[test]
+fn one_given_up_while_it_is_being_kept_is_undone() {
+    for before in [None, Some(Kept { name: "Old".into(), points: None, until: 0 })] {
+        let service = service();
+        let was = before.map(|before| service.account.keep(&before).unwrap());
+        service.account.begin().unwrap();
+        service.say("token", 200, granted());
+        let holding = service.hold.lock().unwrap();
+        std::thread::scope(|scope| {
+            let asking = scope.spawn(|| service.account.asked());
+            let started = Instant::now();
+            while service.lines().last().unwrap() != "GET profile" {
+                assert!(started.elapsed() < Duration::from_secs(10));
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            service.account.stop();
+            drop(holding);
+            assert_eq!(asking.join().unwrap().unwrap_err(), "account-stopped");
+        });
+        assert_eq!(service.account.known(), was);
+        assert!(service.keys.kept.lock().unwrap().is_empty());
+        assert_eq!(service.heard.lock().unwrap().last().unwrap(), &("POST logout".into(), true, Value::Null));
+    }
+}
+
+#[test]
+fn the_token_does_not_follow_to_another_address() {
+    let service = service();
+    service.enter();
+    service.say("profile", 302, json!({}));
+    assert_eq!(service.account.look().unwrap_err(), "account-refused 302");
+    assert_eq!(service.lines(), ["GET profile"]);
 }
 
 #[test]

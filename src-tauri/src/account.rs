@@ -2,8 +2,9 @@
 //!
 //! The password never comes here. The service gives a short code, which the user types into its page in their
 //! browser and allows there; meanwhile the page of the studio has this side ask, every few seconds, whether they
-//! have. What it gets then may read those two things and nothing else, and ends by itself after some hours. That
-//! token is in the system's key store; the name and the points as they were last read are in `account.json`.
+//! have. What it gets then may read the account's id, name and points and nothing else, and ends by itself after
+//! some hours. That token is in the system's key store; the name and the points as they were last read are in
+//! `account.json`.
 //! Nothing is asked of the service unless the user signs in, out, or looks at the settings while signed in.
 //!
 //! What goes wrong is told by a short code (`account-…`) the page has words for.
@@ -169,6 +170,7 @@ impl Account {
         }
         let answer = self.ask("token", None, Some(&json!({ "client_id": CLIENT, "device_code": trying.device })));
         let state = answer.as_ref().ok().and_then(|answer| answer["status"].as_str()).unwrap_or_default().to_owned();
+        let mut pause = 0;
         let ending = match (&answer, state.as_str()) {
             (Ok(answer), "authorized") => return self.enter(&trying, answer),
             (Ok(_), "authorization_pending") => None,
@@ -181,7 +183,7 @@ impl Account {
             (Ok(_), _) => Some("account-answer".into()),
             // It may still be allowed: the network or the service is only away for a moment.
             (Err(why), _) if ["account-unreachable", "account-busy", "account-down"].contains(&why.as_str()) => {
-                trying.wait += SLOWER;
+                pause = SLOWER;
                 None
             }
             (Err(why), _) => Some(why.clone()),
@@ -194,18 +196,21 @@ impl Account {
             *held = None;
             return Err(why);
         }
-        let wait = trying.wait;
+        // No longer than the code holds: that it ran out is said then.
+        let left = trying.until.saturating_duration_since(Instant::now()).as_secs() + 1;
+        let wait = (trying.wait + pause).min(left);
         *held = Some(trying);
         Ok(Asked::Waiting { wait })
     }
 
-    /// Keeps what the service gave once the user allowed it.
+    /// Keeps what the service gave once the user allowed it, unless it was given up before the end of that.
     fn enter(&self, trying: &Trying, given: &Value) -> Result<Asked, String> {
         let token = plain(&given["access_token"]);
         let _changing = self.changing.lock().expect("account lock");
-        let wanted = self.trying.lock().expect("account lock").take_if(|held| held.device == trying.device).is_some();
+        let wanted = || self.trying.lock().expect("account lock").as_ref().is_some_and(|held| held.device == trying.device);
+        let before = self.kept();
         let kept = (|| {
-            if !wanted {
+            if !wanted() {
                 return Err("account-stopped".to_owned());
             }
             let token = token.clone()?;
@@ -214,17 +219,26 @@ impl Account {
             }
             let until = now() + seconds(&given["expires_in"])?;
             self.secrets.set(SLOT, token).map_err(|_| "account-key-store")?;
-            self.keep(&Kept { name: String::new(), points: None, until }).inspect_err(|_| self.secrets.forget(SLOT))
-        })();
-        match kept {
+            let known = self.keep(&Kept { name: String::new(), points: None, until }).inspect_err(|_| self.secrets.forget(SLOT))?;
             // Signed in, even when the name cannot be read just now.
-            Ok(known) => Ok(Asked::In { known: self.read().unwrap_or(known) }),
-            // Not to be left open there with no one here to use it.
-            Err(why) => {
+            Ok(self.read().unwrap_or(known))
+        })();
+        let given_up = self.trying.lock().expect("account lock").take_if(|held| held.device == trying.device).is_none();
+        match kept {
+            Ok(known) if !given_up => Ok(Asked::In { known }),
+            kept => {
+                if kept.is_ok() {
+                    self.secrets.forget(SLOT);
+                    let _ = match before {
+                        Some(before) => self.keep(&before).map(drop),
+                        None => fs::remove_file(&self.file).map_err(|error| error.to_string()),
+                    };
+                }
+                // Not to be left open there with no one here to use it.
                 if let Ok(token) = token {
                     let _ = self.ask("logout", Some(token), None);
                 }
-                Err(why)
+                Err(kept.err().unwrap_or_else(|| "account-stopped".into()))
             }
         }
     }
@@ -327,8 +341,14 @@ pub fn open(page: Page) -> Result<(), String> {
     } else {
         Command::new("xdg-open")
     };
-    let opened = command.arg(url).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
-    if opened.is_ok_and(|status| status.success()) { Ok(()) } else { Err("account-page".into()) }
+    command.arg(url).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    let opened = if cfg!(target_os = "linux") {
+        // It may stay until the browser ends.
+        command.spawn().map(|mut opening| std::thread::spawn(move || opening.wait())).is_ok()
+    } else {
+        command.status().is_ok_and(|status| status.success())
+    };
+    if opened { Ok(()) } else { Err("account-page".into()) }
 }
 
 #[cfg(test)]

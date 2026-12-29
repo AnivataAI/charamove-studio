@@ -13,7 +13,10 @@ function accountError(said: string): string {
 
 export function AccountField({ account }: { account: Account }) {
   const { known, code, busy, problem } = useAccount(account)
-  useEffect(() => { void account.look() }, [account])
+  useEffect(() => {
+    void account.look()
+    return () => account.hush()
+  }, [account])
   const wrong = problem && <p className="note" role="alert">{accountError(problem)}</p>
   if (code !== null) {
     const open = async () => {
@@ -42,6 +45,7 @@ export function AccountField({ account }: { account: Account }) {
           <Link onClick={() => void account.open('account')}>{copy.accountManage}</Link>
         </div>
         {wrong}
+        {problem && <div className="actions"><Button disabled={busy} onClick={() => void account.look()}>{copy.siteAgain}</Button></div>}
       </Field>
     )
   }

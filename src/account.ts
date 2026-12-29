@@ -53,8 +53,14 @@ export class Account {
         await this.rest(next)
         if (turn !== this.turn) return
         const asked = await this.host.accountAsk()
+        if (asked.state === 'in') {
+          // Given up too late: it is signed in all the same.
+          if (turn !== this.turn) return this.put({ known: asked.known })
+          this.put({ code: null, known: asked.known, problem: null })
+          // Why the name could not be read yet is said.
+          return asked.known.name === '' ? await this.look() : undefined
+        }
         if (turn !== this.turn) return
-        if (asked.state === 'in') return this.put({ code: null, known: asked.known })
         next = asked.wait
       }
     } catch (error) {
@@ -94,9 +100,15 @@ export class Account {
     }
   }
 
+  /** What was wrong has been read. */
+  hush(): void {
+    if (this.now.problem !== null) this.put({ problem: null })
+  }
+
   async open(page: 'connect' | 'account'): Promise<void> {
     try {
       await this.host.accountPage(page)
+      if (this.now.problem === 'account-page') this.put({ problem: null })
     } catch (error) {
       this.put({ problem: codeOf(error) })
     }
