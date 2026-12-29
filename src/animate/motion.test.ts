@@ -3,7 +3,8 @@ import type { Film } from './document.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { done, Refused } from './commands.ts'
-import { newFilm, readFilm } from './document.ts'
+import { FINER_SINCE, newFilm, readFilm } from './document.ts'
+import { AT_EASE, CONTROL_NAMES, CONTROLS, GROUPS, SHARED } from './motion.ts'
 import { blinksIn, facesAt, momentOf } from './sample.ts'
 
 const curves = (values: Record<string, unknown>, more: Partial<Asked> = {}): Step => ({ do: 'add', segment: { id: 'm', row: 'her', part: 'motion', kind: 'curves', start: 2, duration: 6, values, ...more } as Asked })
@@ -115,4 +116,35 @@ test('however those of one kind lie on each other, nothing jumps', () => {
       was = now
     }
   }
+})
+
+test('each control goes as far as it can, over a face as over none, and is back after', () => {
+  const plain = film()
+  for (const name of CONTROL_NAMES) {
+    const { of, way = 1, min, max } = CONTROLS[name] as { of: keyof ReturnType<typeof at>, way?: number, min: number, max: number }
+    for (const value of [min, max]) {
+      const f = film(curves({ [name]: value }))
+      near(at(f, 5)[of] as number, value * way)
+      assert.deepEqual(at(f, 9), at(plain, 9), name)
+    }
+    assert.ok(GROUPS.includes(CONTROLS[name].group))
+  }
+  for (const name of CONTROL_NAMES.filter(name => !SHARED.includes(name))) assert.equal(at(plain, 5)[CONTROLS[name].of], AT_EASE[CONTROLS[name].of], name)
+})
+
+test('a film whose curves have a finer control is of the version that has it, and is read again', () => {
+  assert.ok(film(curves({ turn: 0.5, lookX: 1 })).version < FINER_SINCE)
+  for (const name of CONTROL_NAMES.filter(name => !SHARED.includes(name))) {
+    const f = film(curves({ [name]: CONTROLS[name].max }))
+    assert.equal(f.version, FINER_SINCE, name)
+    assert.deepEqual(readFilm(JSON.parse(JSON.stringify(f)))!.film.segments, f.segments)
+  }
+})
+
+test('a mouth that a curve opens passes to the voice’s and back without a jump', () => {
+  const f = film(curves({ open: 0.8, mouthSize: 1.4 }), { do: 'add', segment: { row: 'mouth', kind: 'a', start: 4, duration: 0.3 } } as Step)
+  near(at(f, 2.8).jaw, 0.8)
+  assert.equal(at(f, 3.6).jaw, 0)
+  // Not as the vowel itself opens and shuts, which is as quick as a mouth is.
+  for (let time = 2.6; time < 7; time += 1 / 60) if (time < 3.6 || time > 4.7) for (const name of ['jaw', 'mouthScale'] as const) assert.ok(Math.abs(at(f, time + 1 / 60)[name]! - at(f, time)[name]!) < 0.2, `${name} at ${time}`)
 })

@@ -3,14 +3,16 @@
 
 import type { PointerEvent, ReactNode } from 'react'
 import type { IconName } from './Icon'
-import type { Gestures, Head, Held } from './looking'
+import type { Anime25DDriver } from '@myriad-you/figure-player'
+import type { Fine, FineName, Gestures, Head, Held } from './looking'
 import type { Look } from './looks'
-import { useEffect, useRef } from 'react'
-import { kindName } from './animate/copy'
-import { Button, Segments, Tip, Track } from './controls'
+import { useEffect, useRef, useState } from 'react'
+import { kindName, words } from './animate/copy'
+import { CONTROLS } from './animate/motion'
+import { Button, IconButton, Segments, Tip, Track } from './controls'
 import { copy } from './copy'
 import { Icon } from './Icon'
-import { AT_REST, canGesture, FACE_GROUPS, GESTURES, handFor, HANDS, isAtRest, LIGHTS, MOUTHS, SLANTED, withinReach } from './looking'
+import { AT_REST, canGesture, FACE_GROUPS, FINE_NAMES, fineIn, fineWith, GESTURES, HABITS, handFor, HANDS, isAtRest, isFine, LIGHTS, MOUTHS, SLANTED, TRIALS, withinReach } from './looking'
 import { isLook, SIGNS } from './looks'
 import type { Move, Tried } from './moves'
 import type { Via, Way } from './shifts'
@@ -19,12 +21,12 @@ import { faceSaid, handsSaid, headSaid, heldSaid, viaSaid } from './names'
 import { SHIFTS, VIAS_SHOWN } from './shifts'
 
 /** What of her a strip is open for. */
-export type Looked = 'head' | 'hand' | 'moves' | 'face' | 'mouth' | 'light'
+export type Looked = 'head' | 'hand' | 'moves' | 'face' | 'mouth' | 'fine' | 'light'
 
 /** A slider dragged this near its middle is at it. */
 const MIDDLE = 0.04
 
-export function LookBar({ held, gestures, looks, stops, touring, open: asked, lightOnly, quiet, lifts, way, onOpen, onHold, onWay, onDo, onShake, onTour, onStop }: {
+export function LookBar({ held, gestures, looks, stops, touring, open: asked, lightOnly, quiet, lifts, controls, driver, way, onOpen, onHold, onWay, onDo, onShake, onTour, onStop }: {
   held: Held
   /** What her hands were drawn doing. */
   gestures: Gestures
@@ -41,6 +43,10 @@ export function LookBar({ held, gestures, looks, stops, touring, open: asked, li
   quiet: boolean
   /** The arms that come up by themselves. */
   lifts: readonly ('L' | 'R')[]
+  /** What of her is set by itself. */
+  controls: readonly string[]
+  /** What she is set to as she is held. */
+  driver: Partial<Anime25DDriver>
   /** How she gets from one face to the next. */
   way: Way
   onOpen: (looked: Looked | null) => void
@@ -56,6 +62,20 @@ export function LookBar({ held, gestures, looks, stops, touring, open: asked, li
   const foot = useRef<HTMLDivElement>(null)
   const told = useRef(onOpen)
   told.current = onOpen
+  /** Whether a pointer is down: known before the strip closes for it. */
+  const pressed = useRef(false)
+  useEffect(() => {
+    const down = () => { pressed.current = true }
+    const up = () => { pressed.current = false }
+    window.addEventListener('pointerdown', down, true)
+    window.addEventListener('pointerup', up, true)
+    window.addEventListener('pointercancel', up, true)
+    return () => {
+      window.removeEventListener('pointerdown', down, true)
+      window.removeEventListener('pointerup', up, true)
+      window.removeEventListener('pointercancel', up, true)
+    }
+  }, [])
   // Pressed anywhere else, the strip is done with.
   useEffect(() => {
     if (!open) return
@@ -86,6 +106,7 @@ export function LookBar({ held, gestures, looks, stops, touring, open: asked, li
     { looked: 'moves', name: copy.movesName, value: null },
     { looked: 'face', name: copy.faceName, value: faceSaid(held) },
     { looked: 'mouth', name: copy.mouthName, value: held.mouth === 'rest' ? null : kindName(held.mouth) },
+    { looked: 'fine', name: copy.fineName, value: isFine(held) || [...HABITS, ...TRIALS].some(name => held[name] !== undefined) ? copy.on : null },
     { looked: 'light', name: copy.lightName, value: held.light === 'off' ? null : copy.lights[held.light] },
   ]
   const chip = ({ looked, name, tip, value }: typeof chips[number]) => (
@@ -135,6 +156,7 @@ export function LookBar({ held, gestures, looks, stops, touring, open: asked, li
         </div>
       )}
       {open === 'mouth' && <div className="float look-pop"><Segments name={copy.mouthName} value={held.mouth} choices={MOUTHS.map(value => ({ value, name: value === 'rest' ? copy.mouthRest : kindName(value) }))} onPick={mouth => hold({ mouth })} /></div>}
+      {open === 'fine' && <FinePanel held={held} pressed={pressed} driver={driver} controls={controls} quiet={quiet} onHold={onHold} />}
       {open === 'light' && <div className="float look-pop"><Segments name={copy.lightName} value={held.light} choices={LIGHTS.map(value => ({ value, name: copy.lights[value] }))} onPick={light => hold({ light })} /></div>}
       <div className="float look-bar" role="toolbar" aria-label={copy.looking}>
         {!lightOnly && (
@@ -154,6 +176,60 @@ export function LookBar({ held, gestures, looks, stops, touring, open: asked, li
           </>
         )}
       </div>
+    </div>
+  )
+}
+
+const FINE_GROUPS = ['gaze', 'face', 'mouth', 'body', 'arms', 'hair'] as const
+
+/** What she does by herself, and each thing of her by itself: a tab for each part. The tabs stay where they are as what is over them grows. */
+function FinePanel({ held, pressed, driver, controls, quiet, onHold }: { held: Held, pressed: { readonly current: boolean }, driver: Partial<Anime25DDriver>, controls: readonly string[], quiet: boolean, onHold: (held: Held) => void }) {
+  const [group, setGroup] = useState<(typeof FINE_GROUPS)[number]>('gaze')
+  const names = FINE_NAMES.filter(name => CONTROLS[name].group === group)
+  const panel = useRef<HTMLDivElement>(null)
+  // What is pressed on her as this closes is where it is pressed: she goes back only once it is let go.
+  const raised = group === 'body' || group === 'arms'
+  useEffect(() => {
+    const stage = panel.current?.closest<HTMLElement>('.stage')
+    if (!raised || !stage) return
+    stage.dataset.raised = ''
+    return () => {
+      if (!pressed.current) return void delete stage.dataset.raised
+      const lower = () => {
+        window.removeEventListener('pointerup', lower, true)
+        window.removeEventListener('pointercancel', lower, true)
+        // What the press was for is done by then; opened anew, she stays.
+        setTimeout(() => { if (!stage.querySelector('.look-pop.fine:is([data-group="body"], [data-group="arms"])')) delete stage.dataset.raised }, 50)
+      }
+      window.addEventListener('pointerup', lower, true)
+      window.addEventListener('pointercancel', lower, true)
+    }
+  }, [raised, pressed])
+  return (
+    <div ref={panel} className="float look-pop fine" data-group={group} role="group" aria-label={copy.fineName}>
+      <div className="fines">
+        {names.map(name => <FineRow key={name} name={name} fine={held.fine} driver={driver} can={controls.includes(name)} onSet={value => onHold(fineWith(held, name, value))} />)}
+      </div>
+      <Segments name={copy.fineName} value={group} choices={FINE_GROUPS.map(value => ({ value, name: words.controlGroups[value] }))} onPick={setGroup} />
+      <div className="habits">
+        {HABITS.map(name => <button key={name} type="button" aria-pressed={held[name] !== false} disabled={quiet} onClick={() => onHold({ ...held, [name]: held[name] === false ? undefined : false })}>{copy.habits[name]}</button>)}
+        {TRIALS.map(name => <button key={name} type="button" aria-pressed={held[name] === true} disabled={quiet} onClick={() => onHold({ ...held, [name]: held[name] ? undefined : true })}>{copy.habits[name]}</button>)}
+      </div>
+    </div>
+  )
+}
+
+/** One of them: as it is set, or as the rest has it, and what gives it back to that. */
+function FineRow({ name, fine, driver, can, onSet }: { name: FineName, fine: Fine | undefined, driver: Partial<Anime25DDriver>, can: boolean, onSet: (value: number | null) => void }) {
+  const { min, max } = CONTROLS[name]
+  const [set, said] = [fine?.[name], words.controls[name]]
+  const value = Math.round(Math.max(min, Math.min(max, set ?? fineIn(name, driver))) * 100) / 100
+  return (
+    <div className="slider fine-row" title={can ? undefined : words.controlNot}>
+      <span>{said}</span>
+      <Track name={said} min={min} max={max} step={0.01} middle={min === -max} snap={min === -max ? MIDDLE : 0} value={value} disabled={!can} onChange={onSet} />
+      <b>{value}</b>
+      <IconButton icon="rest" name={copy.fineReset(said)} disabled={set === undefined} onClick={() => onSet(null)} />
     </div>
   )
 }
