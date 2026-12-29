@@ -58,7 +58,7 @@ test('how large a picture is is told before it is unpacked, and what is no pictu
 })
 
 test('the player is held to the version whose insides are known', () => {
-  assert.equal(JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).dependencies['@livliv-dev/player'], '0.7.4')
+  assert.equal(JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).dependencies['@livliv-dev/player'], '0.7.5')
 })
 
 test('she looks, leans and speaks as the film has it, in the player’s own ranges', () => {

@@ -15,7 +15,7 @@
   },
   "dependencies": {
     "@catchlight/player": "0.15.0",
-    "@livliv-dev/player": "0.7.4",
+    "@livliv-dev/player": "0.7.5",
     "@mediapipe/tasks-vision": "1.1.1",
     "@tauri-apps/api": "2.13.0",
     "@tauri-apps/plugin-dialog": "2.9.0",
