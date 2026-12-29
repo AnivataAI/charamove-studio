@@ -24,13 +24,21 @@ export class Account {
   private readonly told = new Set<() => void>()
   /** Counts what was begun, so that what an earlier one comes to is let go. */
   private turn = 0
+  /** Only closing the code window can race a completed sign-in. Signing out must always win. */
+  private stoppedTurn = -1
   /** From asking for a code until it was allowed, refused or given up. */
   private signing = false
   /** The code that is being asked for; the next one is asked for after it, for the service keeps the last it gave. */
   private beginning: Promise<unknown> | null = null
+  private restoring: Promise<void> | null = null
+  private looking = false
 
   constructor(private readonly host: AccountHost, private readonly rest = (seconds: number) => new Promise<void>(rested => setTimeout(rested, seconds * 1000))) {
-    host.account().then(known => { if (this.turn === 0) this.put({ known }) }, console.error)
+    this.restoring = host.account().then(known => {
+      if (this.turn === 0) this.put({ known })
+    }, () => {
+      if (this.turn === 0) this.put({ problem: 'account-key-read' })
+    }).finally(() => { this.restoring = null })
   }
 
   readonly snapshot = (): AccountState => this.now
@@ -65,7 +73,10 @@ export class Account {
         const asked = await this.host.accountAsk()
         if (asked.state === 'in') {
           // Given up too late: it is signed in all the same.
-          if (turn !== this.turn) return this.put({ known: asked.known })
+          if (turn !== this.turn) {
+            if (this.stoppedTurn === turn && this.turn === turn + 1) this.put({ known: asked.known })
+            return
+          }
           this.signing = false
           this.put({ code: null, known: asked.known, problem: null })
           // Why the name could not be read yet is said.
@@ -85,6 +96,7 @@ export class Account {
   stop(): void {
     if (!this.signing) return
     this.signing = false
+    this.stoppedTurn = this.turn
     this.turn++
     this.put({ code: null, busy: false, problem: null })
     this.host.accountStop().catch(console.error)
@@ -92,13 +104,18 @@ export class Account {
 
   /** Reads the name and the points anew, when someone is signed in. */
   async look(): Promise<void> {
-    if (this.now.busy || this.now.code !== null || !this.now.known || this.now.known.ended) return
+    // Settings can open before the shell has restored the local account.
+    if (this.restoring) await this.restoring
+    if (this.looking || this.now.busy || this.now.code !== null || !this.now.known || this.now.known.ended) return
+    this.looking = true
     const turn = ++this.turn
     try {
       const known = await this.host.accountLook()
       if (turn === this.turn) this.put({ known, problem: null })
     } catch (error) {
       if (turn === this.turn) this.put({ problem: codeOf(error) })
+    } finally {
+      this.looking = false
     }
   }
 

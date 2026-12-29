@@ -25,6 +25,53 @@ function made(over: Partial<AccountHost> = {}) {
 }
 const settled = () => new Promise(resolve => setTimeout(resolve, 0))
 
+test('settings opened during restore recheck the grant once and notice revocation', async () => {
+  let restore!: (known: AccountKnown) => void
+  let checks = 0
+  const { account } = made({
+    account: () => new Promise(resolve => { restore = resolve }),
+    accountLook: async () => { checks++; return { ...MIRA, ended: true } },
+  })
+  const first = account.look()
+  const second = account.look()
+  restore(MIRA)
+  await Promise.all([first, second])
+  assert.equal(checks, 1)
+  assert.equal(account.snapshot().known?.ended, true)
+})
+
+test('an old approval cannot replace the next code', async () => {
+  let answer!: (value: { state: 'in', known: AccountKnown }) => void
+  const { account, rests } = made({ accountAsk: () => new Promise(resolve => { answer = resolve }) })
+  const first = account.signIn()
+  await settled()
+  rests[0].go()
+  await settled()
+  account.stop()
+  const next = account.signIn()
+  await settled()
+  answer({ state: 'in', known: MIRA })
+  await first
+  assert.equal(account.snapshot().known, null)
+  assert.equal(account.snapshot().code, 'ABCD-2345')
+  account.stop()
+  rests[1].go()
+  await next
+})
+
+test('an approval delivered after sign-out cannot put the account back', async () => {
+  let answer!: (value: { state: 'in', known: AccountKnown }) => void
+  const { account, rests } = made({ accountAsk: () => new Promise(resolve => { answer = resolve }) })
+  const signing = account.signIn()
+  await settled()
+  rests[0].go()
+  await settled()
+  await account.leave()
+  answer({ state: 'in', known: MIRA })
+  await signing
+  assert.deepEqual(account.snapshot(), { known: null, code: null, busy: false, problem: null })
+})
+
 test('signing in waits as long as it is told to between two questions, and ends once it was allowed', async () => {
   const answers = [{ state: 'waiting', wait: 10 }, { state: 'in', known: MIRA }] as const
   let asked = 0

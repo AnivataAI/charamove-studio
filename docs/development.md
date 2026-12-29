@@ -91,6 +91,8 @@ The page works with files, packages, sites and services only through `StudioHost
 
 The token of an Anivata account stays in the shell and the system's key store; the page only shows the short code the user types into the browser. Keys for sites and image services are entered in the page, which passes them to the shell. The shell keeps them in the system's key store and never sends them back to the page. The AI tools have no access to them.
 
+Studio asks for `profile points:read` as `charamove-studio`. The shell verifies the grant and checks the profile's client and scopes before requesting points. Opening settings or returning to the window with settings open checks the session again. If the user revoked access, ask them to sign in again. A temporary network failure leaves the grant available for a retry.
+
 ## The player
 
 The player is used in two forms, both MIT: its TypeScript source for drawing and preview, and its two Rust crates, in `player/edit` and `player/export`, for saving and export. The Rust crates make the same package from the same edits wherever they run.

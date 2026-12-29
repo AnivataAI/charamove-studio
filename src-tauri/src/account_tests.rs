@@ -254,7 +254,7 @@ fn a_name_that_cannot_be_read_yet_is_read_later() {
     service.say("profile", 500, json!({}));
     assert_eq!(service.account.asked().unwrap(), Asked::In { known: Known { name: String::new(), points: None, ended: false } });
     assert_eq!(service.account.look().unwrap_err(), "account-down");
-    service.say("profile", 200, json!({ "display_name": "Mira" }));
+    service.say("profile", 200, json!({ "user_id":"u", "display_name": "Mira", "client_id":CLIENT, "scope":SCOPE }));
     assert_eq!(service.account.look().unwrap(), Some(mira()));
 }
 
@@ -272,7 +272,7 @@ fn a_sign_in_that_ended_is_said_and_no_longer_asked_with() {
     assert!(service.lines().is_empty() && service.account.known().is_none());
 
     // By the time alone.
-    service.say("profile", 200, json!({ "display_name": "Mira" }));
+    service.say("profile", 200, json!({ "user_id":"u", "display_name": "Mira", "client_id":CLIENT, "scope":SCOPE }));
     service.enter();
     service.account.keep(&Kept { name: "Mira".into(), points: Some(12), until: now() }).unwrap();
     assert_eq!(service.account.look().unwrap(), ended);
@@ -292,4 +292,42 @@ fn signing_out_forgets_it_here_even_when_the_service_is_away() {
     let service = service();
     assert!(service.account.leave().unwrap() && service.account.look().unwrap().is_none());
     assert!(service.lines().is_empty());
+}
+
+#[test]
+fn the_grant_and_profile_must_belong_to_the_studio_before_points_are_read() {
+    for (what, field, wrong) in [
+        ("token", "expires_in", json!(SESSION_TTL + 1)),
+        ("token", "scope", json!("profile")),
+        ("profile", "scope", json!("profile")),
+        ("profile", "client_id", json!("myriad-desktop")),
+        ("profile", "user_id", Value::Null),
+    ] {
+        let service = service();
+        service.account.begin().unwrap();
+        service.say("token", 200, granted());
+        let mut body = service.says.lock().unwrap()[what].1.clone();
+        body[field] = wrong;
+        service.say(what, 200, body);
+        assert_eq!(service.account.asked().unwrap_err(), "account-answer", "{what}.{field}");
+        assert!(service.account.known().is_none() && service.keys.kept.lock().unwrap().is_empty());
+        assert!(!service.lines().iter().any(|line| line == "GET points"));
+        assert_eq!(service.lines().last().unwrap(), "POST logout");
+    }
+}
+
+#[test]
+fn a_revoked_grant_cannot_finish_sign_in_or_restore_a_cached_identity() {
+    let service = service();
+    service.account.begin().unwrap();
+    service.say("token", 200, granted());
+    service.say("profile", 401, json!({}));
+    assert_eq!(service.account.asked().unwrap_err(), "account-ended");
+    assert!(service.account.known().is_none() && service.keys.kept.lock().unwrap().is_empty());
+    service.say("profile", 200, json!({"user_id": "u", "display_name": "Mira", "client_id": CLIENT, "scope": SCOPE}));
+    service.enter();
+    service.say("profile", 200, json!({"user_id": "u", "display_name": "Mira", "client_id": CLIENT, "scope": "profile"}));
+    assert!(service.account.look().unwrap().unwrap().ended);
+    assert!(service.keys.kept.lock().unwrap().is_empty());
+    assert_eq!(service.lines(), ["GET profile", "POST logout"]);
 }

@@ -28,8 +28,9 @@ const SCOPE: &str = "profile points:read";
 const SLOT: &str = "anivata-account";
 const ASKING: Duration = Duration::from_secs(15);
 const ANSWER_MAX: u64 = 64 * 1024;
-/// The longest a sign-in or a code may be said to hold, in seconds.
-const LONGEST: u64 = 86_400;
+/// The device code and the granted session have separate lifetimes (ED-92).
+const CODE_TTL: u64 = 600;
+const SESSION_TTL: u64 = 8 * 3600;
 /// How much longer to wait between two questions once the service finds them too many.
 const SLOWER: u64 = 5;
 
@@ -98,8 +99,8 @@ fn now() -> u64 {
 }
 
 /// A number of seconds in `value`, when it is one that can be meant.
-fn seconds(value: &Value) -> Result<u64, String> {
-    value.as_u64().filter(|seconds| (1..=LONGEST).contains(seconds)).ok_or_else(|| "account-answer".into())
+fn seconds(value: &Value, max: u64) -> Result<u64, String> {
+    value.as_u64().filter(|seconds| (1..=max).contains(seconds)).ok_or_else(|| "account-answer".into())
 }
 
 /// Text that can be sent back in a request.
@@ -156,7 +157,8 @@ impl Account {
         if bytes.len() != 9 || bytes[4] != b'-' || !bytes.iter().enumerate().all(|(at, byte)| at == 4 || byte.is_ascii_alphanumeric()) || given["verification_uri"] != format!("{}/connect", self.home) {
             return Err("account-answer".into());
         }
-        let (lasts, wait) = (seconds(&given["expires_in"])?, seconds(&given["interval"])?);
+        let lasts = seconds(&given["expires_in"], CODE_TTL)?;
+        let wait = seconds(&given["interval"], lasts)?;
         *self.trying.lock().expect("account lock") = Some(Trying { device: plain(&given["device_code"])?.into(), wait, until: started + Duration::from_secs(lasts) });
         Ok(Begun { code: code.into(), wait })
     }
@@ -209,25 +211,31 @@ impl Account {
         let _changing = self.changing.lock().expect("account lock");
         let wanted = || self.trying.lock().expect("account lock").as_ref().is_some_and(|held| held.device == trying.device);
         let before = self.kept();
+        let mut stored = false;
         let kept = (|| {
             if !wanted() {
                 return Err("account-stopped".to_owned());
             }
             let token = token.clone()?;
-            if given["token_type"] != "Bearer" || given["scope"] != SCOPE {
+            if !token.starts_with("mat_") || given["token_type"] != "Bearer" || given["scope"] != SCOPE {
                 return Err("account-answer".into());
             }
-            let until = now() + seconds(&given["expires_in"])?;
+            let until = now() + seconds(&given["expires_in"], SESSION_TTL)?;
             self.secrets.set(SLOT, token).map_err(|_| "account-key-store")?;
-            let known = self.keep(&Kept { name: String::new(), points: None, until }).inspect_err(|_| self.secrets.forget(SLOT))?;
-            // Signed in, even when the name cannot be read just now.
-            Ok(self.read().unwrap_or(known))
+            stored = true;
+            let known = self.keep(&Kept { name: String::new(), points: None, until })?;
+            // A transient outage can be retried. A revoked or mismatched grant is never a successful sign-in.
+            match self.read() {
+                Ok(account) if account.ended => Err("account-ended".into()),
+                Err(why) if matches!(why.as_str(), "account-unreachable" | "account-down" | "account-busy") => Ok(known),
+                result => result,
+            }
         })();
         let given_up = self.trying.lock().expect("account lock").take_if(|held| held.device == trying.device).is_none();
         match kept {
             Ok(known) if !given_up => Ok(Asked::In { known }),
             kept => {
-                if kept.is_ok() {
+                if stored {
                     self.secrets.forget(SLOT);
                     let _ = match before {
                         Some(before) => self.keep(&before).map(drop),
@@ -252,7 +260,21 @@ impl Account {
     pub fn look(&self) -> Result<Option<Known>, String> {
         let _changing = self.changing.lock().expect("account lock");
         match self.known() {
-            Some(known) if !known.ended => self.read().map(Some),
+            Some(known) if !known.ended => match self.read() {
+                Err(why) if why == "account-answer" => {
+                    // Do not keep showing a cached identity when its grant no longer matches.
+                    if let Ok(Some(token)) = self.secrets.get(SLOT) {
+                        let _ = self.ask("logout", Some(&token), None);
+                    }
+                    self.secrets.forget(SLOT);
+                    self.keep(&Kept { name: known.name, points: None, until: 0 }).map(Some)
+                }
+                result => result.map(Some),
+            },
+            Some(ended) => {
+                self.secrets.forget(SLOT);
+                Ok(Some(ended))
+            }
             known => Ok(known),
         }
     }
@@ -262,7 +284,14 @@ impl Account {
         let read = (|| {
             let token = self.secrets.get(SLOT).map_err(|_| "account-key-read")?.ok_or("account-ended")?;
             let profile = self.ask("profile", Some(&token), None)?;
+            // Never spend a different application's grant on a follow-up points request.
+            if profile["client_id"] != CLIENT || profile["scope"] != SCOPE || plain(&profile["user_id"]).is_err() {
+                return Err("account-answer".to_owned());
+            }
             let name = profile["display_name"].as_str().ok_or("account-answer")?.trim().to_owned();
+            if name.is_empty() || name.chars().any(char::is_control) {
+                return Err("account-answer".to_owned());
+            }
             let points = self.ask("points", Some(&token), None)?["points"].as_i64().ok_or("account-answer")?;
             self.keep(&Kept { name, points: Some(points), until: kept.until })
         })();

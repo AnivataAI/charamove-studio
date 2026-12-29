@@ -15,8 +15,13 @@ export function accountError(said: string): string {
 export function AccountField({ account, onSignIn }: { account: Account, onSignIn: () => void }) {
   const { known, busy, problem } = useAccount(account)
   useEffect(() => {
-    void account.look()
-    return () => account.hush()
+    const check = () => { void account.look() }
+    check()
+    window.addEventListener('focus', check)
+    return () => {
+      window.removeEventListener('focus', check)
+      account.hush()
+    }
   }, [account])
   const inside = known !== null && !known.ended
   return (
