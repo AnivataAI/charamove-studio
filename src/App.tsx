@@ -20,6 +20,7 @@ import type { Point } from './skeleton'
 import type { Seeing } from './follow'
 import type { SiteLink, SiteState } from './site'
 import type { Stroke } from './strokes'
+import type { Playing } from './playing'
 import type { Posing, Reach } from './reach'
 import type { Arms, Look } from './worn'
 import { open } from '@tauri-apps/plugin-dialog'
@@ -430,7 +431,7 @@ export function App({ host, desk, updates, account, shown: onScreen, covered, se
   }
 
   /** The arms of the figure on the stage. */
-  const arms = useRef<Arms & Posing & Boned & Seeing | null>(null)
+  const arms = useRef<Arms & Posing & Boned & Seeing & Playing | null>(null)
   const looks = useRef<((how: Nearer) => boolean) | null>(null)
 
   const reshape = useReshape(host, (target, drawn, key) => flushSync(() => edit(draft => ({
@@ -2375,6 +2376,8 @@ export function App({ host, desk, updates, account, shown: onScreen, covered, se
           atlasUrl={examined.atlasUrl}
           skipped={leftOut[examined.id] ?? []}
           looking={examined === trial ? copy.healthTrial : dirty ? copy.healthUnsaved(version, keyCaps('try', mac).join(mac ? '' : '+')) : version}
+          stage={() => arms.current}
+          draft={showing === 'draft' && !comparesSaved && (dirty || opened.base.id !== opened.shown.id)}
           onClose={() => setSheet(null)}
         />
       )}

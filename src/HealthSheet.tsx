@@ -2,10 +2,12 @@
 
 import type { Playback } from './edits'
 import type { Note } from './health'
+import type { Playing } from './playing'
 import { useEffect, useMemo, useState } from 'react'
 import { copy } from './copy'
 import { healthOf } from './health'
 import { rowName } from './names'
+import { PlayingCheck } from './PlayingCheck'
 import { Sheet } from './Sheet'
 
 function said(note: Note): string {
@@ -13,7 +15,7 @@ function said(note: Note): string {
   return copy.healthNotes[note.kind](names)
 }
 
-export function HealthSheet({ name, playback, atlasUrl, skipped, looking, onClose }: {
+export function HealthSheet({ name, playback, atlasUrl, skipped, looking, stage, draft, onClose }: {
   name: string
   playback: Playback
   atlasUrl: string
@@ -21,6 +23,10 @@ export function HealthSheet({ name, playback, atlasUrl, skipped, looking, onClos
   skipped: string[]
   /** Which package this is of, said. */
   looking: string
+  /** The stage she is played on, while there is one. */
+  stage: () => Playing | null
+  /** The changes are shown on it over the package they are made on. */
+  draft: boolean
   onClose: () => void
 }) {
   const [atlas, setAtlas] = useState<{ width: number, height: number } | null>(null)
@@ -68,6 +74,7 @@ export function HealthSheet({ name, playback, atlasUrl, skipped, looking, onClos
           </ul>
         </section>}
       </div>
+      <PlayingCheck stage={stage} draft={draft} />
     </Sheet>
   )
 }

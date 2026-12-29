@@ -87,7 +87,7 @@ The bar under the figure turns the head and plays gestures, expressions, mouth s
 
 With a gesture held, drag the point on the hand to correct where it goes. This needs 3D arms.
 
-**Check** shows how close the figure is to the format's limits, which pieces use the most texture space, and what may cause trouble later.
+**Check** shows how close the figure is to the format's limits, which pieces use the most texture space, and what may cause trouble later. It also shows how the figure on screen is playing: how many layers it has, how far it may move, and what each frame costs.
 
 ### Save and versions
 
