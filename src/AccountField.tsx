@@ -103,11 +103,16 @@ export function AccountField({ account, onSignIn, disabled, onHeld, onReceived }
             )
           : (
               <div className="account-line">
-                <p className="hint">{known?.ended ? copy.accountEnded(known.name) : copy.accountHow}</p>
+                <p className="hint">{known?.mode === 'uncertain' ? copy.accountUncertain : known?.ended ? copy.accountEnded(known.name) : copy.accountHow}</p>
                 {known?.ended && <Button disabled={busy} onClick={() => void account.leave()}>{copy.accountLeave}</Button>}
                 <Button main busy={busy} onClick={onSignIn}>{copy.accountSignIn}</Button>
               </div>
             )}
+        {inside && known.mode && (
+          <p className="hint account-duration">
+            {known.mode === 'saved' ? copy.accountSaved : known.mode === 'memory' ? copy.accountMemory : known.mode === 'uncertain' ? copy.accountUncertain : copy.accountShort}
+          </p>
+        )}
         {inside && <Receive account={account} disabled={disabled || busy} onHeld={onHeld} onReceived={onReceived} />}
       </section>
       {problem && <p className="note" role="alert">{accountError(problem)}</p>}

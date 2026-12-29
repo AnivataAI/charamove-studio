@@ -148,7 +148,7 @@ export const devHost: StudioHost = {
   // Allowed by itself after a few seconds.
   account: async () => account,
   accountBegin: async () => ({ code: 'ABCD-2345', wait: 6 }),
-  accountAsk: async () => ({ state: 'in', known: account = { name: 'Mira', points: 1200, ended: false } }),
+  accountAsk: async () => ({ state: 'in', known: account = { name: 'Mira', points: 1200, ended: false, mode: 'saved', renew_at: Date.now() / 1000 + 3300 } }),
   accountStop: async () => {},
   accountLook: async () => account,
   accountLeave: async () => {

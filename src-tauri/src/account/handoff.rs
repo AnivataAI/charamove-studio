@@ -75,28 +75,8 @@ impl Account {
         self.offered.lock().expect("account lock").take();
     }
 
-    /// Serialise with sign-in and sign-out. A revoked session is cleared even if the user did not refresh settings.
-    fn connected<T>(&self, act: impl FnOnce(&str) -> Result<T, String>) -> Result<T, String> {
-        let _changing = self.changing.lock().expect("account lock");
-        let kept = self.kept().ok_or("account-ended")?;
-        let result = if kept.until <= now() {
-            Err("account-ended".into())
-        } else {
-            match self.secrets.get(SLOT).map_err(|_| "account-key-read")? {
-                Some(token) if token.starts_with("mat_") => act(&token),
-                _ => Err("account-ended".into()),
-            }
-        };
-        if result.as_ref().is_err_and(|why| why == "account-ended") {
-            self.clear_offer();
-            self.secrets.forget(SLOT);
-            let _ = self.keep(&Kept { until: 0, ..kept });
-        }
-        result
-    }
-
     pub fn handoff(&self) -> Result<Inbox, String> {
-        self.connected(|token| {
+        self.connected(|token, _| {
             self.clear_offer();
             let answer = self.ask("handoff", Some(token), None).map_err(|why| {
                 if why == "account-refused 404" { "account-transfer-unavailable".to_owned() } else { why }
@@ -118,7 +98,7 @@ impl Account {
     }
 
     pub fn receive(&self, library: &Library, selection: Selection) -> Result<Figure, String> {
-        self.connected(|token| {
+        self.connected(|token, _| {
             let item = self.offered.lock().expect("account lock").take_if(|item| item.selection == selection).ok_or(EXPIRED)?;
             if selection.expires_at <= milliseconds() {
                 return Err(EXPIRED.into());

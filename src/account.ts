@@ -53,6 +53,29 @@ export class Account {
     for (const told of [...this.told]) told()
   }
 
+  /** Wake an approved sign-in on startup or shortly before expiry. All credentials and rotation stay in the shell. */
+  async renew(): Promise<void> {
+    if (this.restoring) await this.restoring
+    const at = this.now.known?.renew_at
+    if (at != null && at * 1000 <= Date.now()) await this.look()
+  }
+
+  /** The workspace can stay open for hours without settings. Leave a hidden or idle window asleep. */
+  watch(): () => void {
+    const check = () => {
+      if (!document.hidden && document.hasFocus()) void this.renew()
+    }
+    void this.renew()
+    const interval = window.setInterval(check, 60_000)
+    window.addEventListener('focus', check)
+    document.addEventListener('visibilitychange', check)
+    return () => {
+      window.clearInterval(interval)
+      window.removeEventListener('focus', check)
+      document.removeEventListener('visibilitychange', check)
+    }
+  }
+
   /** Gets a code and waits until it was allowed, refused or ran out. */
   async signIn(): Promise<void> {
     if (this.now.busy || this.now.code !== null) return

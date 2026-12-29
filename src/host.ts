@@ -91,7 +91,15 @@ export interface LayerPut {
 }
 
 /** The account signed in to. `name` is empty when it could not be read yet; `ended`: it has to be signed in to again. */
-export interface AccountKnown { name: string, avatar_png?: string | null, points: number | null, ended: boolean }
+export interface AccountKnown {
+  name: string
+  avatar_png?: string | null
+  points: number | null
+  ended: boolean
+  mode?: 'legacy' | 'short' | 'memory' | 'saved' | 'uncertain'
+  /** Earliest automatic check in Unix seconds. A saved account needs one immediately on startup. */
+  renew_at?: number | null
+}
 /** A handoff preview only. The transfer identifier, sign-in token and staging path stay in the shell. */
 export interface AccountSelection { job_id: string, expires_at: number }
 export interface AccountInbox { pending: AccountSelection | null, session_hint?: string }

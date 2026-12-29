@@ -42,6 +42,7 @@ export function Shell({ host }: { host: StudioHost }) {
   const [figureDesk] = useState(() => new FigureDesk())
   const [updates] = useState(() => new Updates(host))
   const [account] = useState(() => new Account(host))
+  useEffect(() => account.watch(), [account])
   useLookingForUpdates(updates)
   const [updating, setUpdating] = useState(false)
   // An AI's first call takes the animation up, not to the front: it may only ask what there is.

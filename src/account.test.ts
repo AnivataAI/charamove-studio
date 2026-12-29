@@ -27,6 +27,53 @@ function made(over: Partial<AccountHost> = {}) {
 }
 const settled = () => new Promise(resolve => setTimeout(resolve, 0))
 
+test('a saved sign-in wakes once on startup and renews only when due, without checking handoffs', async () => {
+  const saved = { ...MIRA, mode: 'saved' as const, renew_at: 0 }
+  let looks = 0
+  const { account, done } = made({
+    account: async () => saved,
+    accountLook: async () => {
+      looks++
+      return { ...saved, renew_at: Math.floor(Date.now() / 1000) + 3300 }
+    },
+  })
+  await Promise.all([account.renew(), account.renew(), account.look()])
+  assert.equal(looks, 1)
+  await account.renew()
+  assert.equal(looks, 1)
+  assert.deepEqual(done, [])
+  await account.leave()
+  await account.renew()
+  assert.equal(looks, 1)
+  assert.equal(account.snapshot().known, null)
+  assert.deepEqual(done, ['leave'])
+})
+
+test('automatic checks ignore short, ended and uncertain sessions and retry a temporary outage', async () => {
+  for (const known of [null, MIRA, { ...MIRA, ended: true, renew_at: 0 }, { ...MIRA, mode: 'uncertain' as const, renew_at: null }]) {
+    const { account, done } = made({ account: async () => known })
+    await account.renew()
+    assert.deepEqual(done, [])
+  }
+  const due = { ...MIRA, mode: 'memory' as const, renew_at: 1 }
+  let offline = true
+  const { account, done } = made({
+    account: async () => due,
+    accountLook: async () => {
+      if (offline) throw new Error('account-unreachable')
+      return { ...due, renew_at: 4_000_000_000 }
+    },
+  })
+  await account.renew()
+  assert.equal(account.snapshot().known, due)
+  assert.equal(account.snapshot().problem, 'account-unreachable')
+  offline = false
+  await account.renew()
+  assert.equal(account.snapshot().known?.renew_at, 4_000_000_000)
+  assert.equal(account.snapshot().problem, null)
+  assert.deepEqual(done, [])
+})
+
 test('handoffs are checked on request and imported only after confirmation of the current preview', async () => {
   const job = { job_id: 'a'.repeat(32), expires_at: Date.now() + 240_000 }
   const { account, done } = made({ account: async () => MIRA, accountHandoff: async () => ({ pending: { ...job } }) })
