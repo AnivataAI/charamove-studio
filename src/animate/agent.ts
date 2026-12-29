@@ -826,7 +826,7 @@ export class Agent {
     // Of many that are only elsewhere now it is enough to know how many.
     const were = new Map(film.segments.map(segment => [segment.id, segment]))
     const changed = steps.some(({ do: what }) => TOGETHER.includes(what)) && all.length > MOST_MOVED ? all.filter(segment => !isMoved(were.get(segment.id), segment)) : all
-    this.refuseGestures(changed, after)
+    this.refuseGestures(changed, after, film)
     await this.scenes.refuseWrong(after, new Map(asked.flatMap((step, index): [string, Record<string, never>][] => (step.do === 'change' && step.set.values ? [[step.id, step.set.values as never]] : step.do === 'add' && step.segment.values ? [[changed.find(segment => segment.scene === step.segment.scene && segment.start === step.segment.start && !film.segments.some(({ id }) => id === segment.id))?.id ?? `steps[${index}]`, step.segment.values as never]] : []))))
     if (dry_run) {
       store.refuseSteps(asked, after)
@@ -930,10 +930,10 @@ export class Agent {
   }
 
   /** A gesture or a look she was not drawn with would do nothing, nor would light on one it cannot fall on. */
-  private refuseGestures(segments: readonly Segment[], film: Film) {
+  private refuseGestures(segments: readonly Segment[], film: Film, was?: Film) {
     // One may have taken another's place in `film`.
     const all = everyone(this.bench.film!).flatMap(who => this.bench.member(who) ?? [])
-    for (const { row, start, part, kind, side = kind === 'beat' ? 'R' : 'both', who, values } of segments) {
+    for (const { id, row, start, part, kind, side = kind === 'beat' ? 'R' : 'both', who, values } of segments) {
       const figure = who === undefined ? film.figure : otherOf(film, who)?.figure
       const her = all.find(each => each.package === figure?.package)
       if (!her) continue
@@ -941,7 +941,9 @@ export class Agent {
       if (lack && her.without.includes(lack)) throw new NotDone('cannot_do', `The ${lack} ${kind} at ${start} s: ${notFor(her.without)} Nothing was done.`)
       if (part === 'face' && isLook(kind) && !her.looks.includes(kind)) throw new NotDone('cannot_do', `The face ${kind} at ${start} s was not drawn for this figure. Drawn: ${her.looks.join(', ')}. Nothing was done.`)
       if (kind === 'beat' && !(side === 'both' ? her.lifts.length === 2 : her.lifts.includes(side))) throw new NotDone('cannot_do', `The beat at ${start} s: ${her.lifts.length === 0 ? 'the arms of this figure hang, and go only with its body. A small nod, a shrug or a lean does instead' : `only the hand ${her.lifts[0]} of this figure comes up by itself`}. Nothing was done.`)
-      const still = Object.keys(values ?? {}).filter(name => !her.controls.includes(name as ControlName))
+      // One that was there may stay as it is, whoever it was made for; of what is cut off it, it is not known which.
+      const had = was?.segments.find(each => each.id === id) ? [was.segments.find(each => each.id === id)!] : was?.segments.filter(each => each.kind === 'curves' && each.who === who) ?? []
+      const still = Object.keys(values ?? {}).filter(name => !her.controls.includes(name as ControlName) && !had.some(each => name in (each.values ?? {})))
       if (kind === 'curves' && still.length > 0) throw new NotDone('cannot_do', `The curves at ${start} s: ${still.join(', ')} would move nothing of this figure. There are ${her.controls.join(', ')}. Nothing was done.`)
       if (part === 'gesture' && !canGesture(her.gestures, kind as never, side)) throw new NotDone('cannot_do', `The gesture ${kind} at ${start} s: it was not drawn for ${side === 'both' ? 'both hands' : `the hand ${side}`}. Drawn: L ${her.gestures.L.join(', ') || 'none'}; R ${her.gestures.R.join(', ') || 'none'}. Nothing was done.`)
     }
@@ -1162,7 +1164,7 @@ const besideTime = ({ start: _, source: __, locked: ___, of: ____, ...segment }:
 
 /** What the part motion can move. */
 /** `can`: those that move something of whom it is told of. */
-const curvesTold = (can: readonly ControlName[]) => ({ ...Object.fromEntries(can.map(name => [name, { min: CONTROLS[name].min, max: CONTROLS[name].max, rest: CONTROLS[name].rest }])), how: 'For segments of the part motion, in values. Left and right are the picture’s: turn, tilt, lean and lookX go left below 0, right above. up and lookY: up above 0. bend: forward above 0. lidLeft, lidRight: 0 shut, 1 open. lips: down below 0, a smile above. browLeft, browRight: each on top of brows. torso turns the body by itself; follow is how much of the head’s turn it goes along with. armsOut: both arms away from the body above 0; armsAside: both to one side; armLeft, armRight: one up. iris: how large. shut…: how her eyes are drawn while they are shut. browsTilt: the inner ends down (angry) above 0, up (sad) below, over which browLeftTilt and browRightTilt turn one, clockwise above 0. open, mouthSize: the mouth, but while something is said the voice has both; mouthUp, mouthTilt: the shut mouth. bangs…: a lock of the fringe to the side. frontSway, backSway, frontSoft, backSoft: how far the hair swings and how softly, 0 for not at all. Of these only what is listed here moves anything of this one.' })
+const curvesTold = (can: readonly ControlName[]) => ({ ...Object.fromEntries(can.map(name => [name, { min: CONTROLS[name].min, max: CONTROLS[name].max, rest: CONTROLS[name].rest }])), how: 'For segments of the part motion, in values. Left and right are the picture’s: turn, tilt, lean and lookX go left below 0, right above. up and lookY: up above 0. bend: forward above 0. lidLeft, lidRight: 0 shut, 1 open. lips: down below 0, a smile above. browLeft, browRight: each on top of brows. torso turns the body by itself; follow is how much of the head’s turn it goes along with. armsOut: both arms away from the body above 0; armsAside: both to one side; armLeft, armRight: one up. iris: how large. shut…: how her eyes are drawn while they are shut. browsTilt: the inner ends down (angry) above 0, up (sad) below, over which browLeftTilt and browRightTilt turn one, clockwise above 0. open, mouthSize: the mouth, but from a second before something is said to a second after the voice has both; mouthUp, mouthTilt: the shut mouth. bangs…: a lock of the fringe to the side. frontSway, backSway, frontSoft, backSoft: how far the hair swings and how softly, 0 for not at all. Of these only what is listed here moves anything of this one.' })
 
 /** Steps that are made of several, or after which others are elsewhere. */
 const TOGETHER: readonly string[] = ['copy', 'shift', 'insert_time', 'remove_time', 'put_action']

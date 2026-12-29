@@ -106,6 +106,10 @@ test('an AI has a face come in a way of its own, and a hand come up only where o
   assert.match((await failed('edit_timeline', await beat())).how, /arms of this figure hang/)
   const curved = (values: unknown) => edit({ do: 'add', segment: { row: 'her', part: 'motion', kind: 'curves', start: 1, duration: 2, values } })
   assert.match((await failed('edit_timeline', await curved({ iris: 0.6, armLeft: 1 }))).how, /armLeft would move nothing of this figure. There are turn, iris/)
+  // One left from another figure keeps nobody from what is not about it.
+  bench.perform([{ do: 'add', segment: { id: 'left', row: 'her', part: 'motion', kind: 'curves', start: 3, duration: 2, values: { turn: 0.2, armLeft: 1 } } }], 'add')
+  for (const step of [{ do: 'change', id: 'left', set: { start: 3.5 } }, { do: 'change', id: 'left', set: { values: { turn: 0.4 } } }, { do: 'split', id: 'left', at: 4.5 }]) await did('edit_timeline', await edit(step))
+  assert.match((await failed('edit_timeline', await edit({ do: 'change', id: 'left', set: { values: { armRight: 1 } } }))).how, /: armRight would move nothing/)
   lifting('L')
   assert.match((await failed('edit_timeline', await beat())).how, /only the hand L/)
   assert.match((await failed('edit_timeline', await beat('both'))).how, /only the hand L/)

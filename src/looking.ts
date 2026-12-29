@@ -107,10 +107,10 @@ export function liftsOf(playback: Playback): readonly Anime25DArmSide[] {
   return typeof anchors?.groundY === 'number' ? [] : (['L', 'R'] as const).filter(side => layers.some(layer => layer.role === 'handwear' && layer.side === side))
 }
 
-/** What curves and the fine controls move of her: the arms by themselves only where they come up. */
+/** What curves and the fine controls move of her: the arms only where they come up by themselves. */
 export function controlsOf(playback: Playback): readonly ControlName[] {
   const lifts = liftsOf(playback)
-  return CONTROL_NAMES.filter(name => (name === 'armLeft' ? lifts.includes('L') : name === 'armRight' ? lifts.includes('R') : name !== 'armsAside' || lifts.length > 0))
+  return CONTROL_NAMES.filter(name => (name === 'armLeft' ? lifts.includes('L') : name === 'armRight' ? lifts.includes('R') : CONTROLS[name].group !== 'arms' || lifts.length > 0))
 }
 
 /** How far one rises and sinks, 1 being as far as anyone does. */

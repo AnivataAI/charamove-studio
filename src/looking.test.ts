@@ -111,5 +111,5 @@ test('she looks where the pointer is, no farther than she can', () => {
 
 test('arms that hang are not set by themselves', () => {
   const none = controlsOf({ layers: [] } as never)
-  assert.ok(!['armLeft', 'armRight', 'armsAside'].some(name => none.includes(name as never)) && none.includes('armsOut') && none.includes('iris'))
+  assert.ok(!['armLeft', 'armRight', 'armsAside', 'armsOut'].some(name => none.includes(name as never)) && none.includes('torso') && none.includes('iris'))
 })

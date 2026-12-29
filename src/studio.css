@@ -324,7 +324,7 @@ textarea::-webkit-scrollbar-track { margin-block: 6px; }
 .figure-canvas { display: block; }
 /* What the body and arms of one that does not stand do is at her foot: she is raised past what floats there. */
 .figure-area { transition: transform 0.2s ease; }
-.stage:has(.look-pop.fine:is([data-group="body"], [data-group="arms"])) .figure-area:not(.stands) { transform: translateY(-250px); }
+.stage[data-raised] .figure-area:not(.stands) { transform: translateY(-250px); }
 @media (prefers-reduced-motion: reduce) { .figure-area { transition: none; } }
 .zoom-bar { position: absolute; z-index: 1; top: 12px; right: 12px; display: flex; align-items: center; padding: 2px; border-radius: 16px; }
 .zoom-bar .button { height: 28px; min-width: 28px; padding: 0; font-family: var(--text); font-weight: 400; font-size: 12px; font-variant-numeric: tabular-nums; }
@@ -657,14 +657,24 @@ textarea::-webkit-scrollbar-track { margin-block: 6px; }
 .turn-box .part { fill: transparent; stroke: var(--signal); cursor: move; }
 .turn-box .part-edge { fill: none; stroke: #fff; stroke-opacity: 0.7; }
 
-/* The less room under the figure, the less of the bar: a shorter slider, then icons alone, then no slider. */
-@container (max-width: 740px) { .look-bar .track { width: 60px; margin: 0 6px 0 2px; } }
-@container (max-width: 664px) {
+/* The less room under the figure, the less of the bar: a shorter slider, then none, then icons alone and the slider again, then those only. */
+@container (max-width: 806px) { .look-bar .track { width: 60px; margin: 0 6px 0 2px; } }
+@container (max-width: 862px) { :is(:lang(ja), :lang(en)) .look-bar .track { width: 60px; margin: 0 6px 0 2px; } }
+@container (min-width: 677px) and (max-width: 746px) { .look-bar .track { display: none; } }
+@container (min-width: 733px) and (max-width: 804px) { :is(:lang(ja), :lang(en)) .look-bar .track { display: none; } }
+@container (max-width: 676px) {
   .look em { display: none; }
   .look { min-width: 32px; height: 32px; }
   .look .dot { right: 3px; top: 3px; }
 }
-@container (max-width: 580px) {
+@container (max-width: 732px) {
+  :is(:lang(ja), :lang(en)) .look-bar .track { display: block; }
+  :is(:lang(ja), :lang(en)) .look em { display: none; }
+  :is(:lang(ja), :lang(en)) .look { min-width: 32px; height: 32px; }
+  :is(:lang(ja), :lang(en)) .look .dot { right: 3px; top: 3px; }
+}
+@container (max-width: 590px) {
+  :is(:lang(ja), :lang(en)) .look-bar .track { display: none; }
   .look-bar .track { display: none; }
   .look-bar hr { margin: 0 2px; }
   .look { padding: 0 5px; }

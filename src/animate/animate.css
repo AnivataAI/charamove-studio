@@ -119,7 +119,7 @@
 :lang(en) .film-panel .slider { --slider-name: 48px; }
 .controls-set { display: grid; gap: 10px; }
 .film-panel .controls-set .slider { --slider-name: 72px; }
-:is(:lang(ja), :lang(en)) .film-panel .controls-set .slider { --slider-name: 104px; }
+:is(:lang(ja), :lang(en)) .film-panel .controls-set .slider { --slider-name: 124px; }
 .film-panel .slider.bare { display: block; height: auto; }
 .film-panel .slider.bare .slider { --slider-name: 0px; gap: 0; }
 .film-panel .slider.bare .slider > span:first-child { overflow: hidden; white-space: nowrap; }

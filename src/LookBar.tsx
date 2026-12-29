@@ -62,6 +62,20 @@ export function LookBar({ held, gestures, looks, stops, touring, open: asked, li
   const foot = useRef<HTMLDivElement>(null)
   const told = useRef(onOpen)
   told.current = onOpen
+  /** Whether a pointer is down: known before the strip closes for it. */
+  const pressed = useRef(false)
+  useEffect(() => {
+    const down = () => { pressed.current = true }
+    const up = () => { pressed.current = false }
+    window.addEventListener('pointerdown', down, true)
+    window.addEventListener('pointerup', up, true)
+    window.addEventListener('pointercancel', up, true)
+    return () => {
+      window.removeEventListener('pointerdown', down, true)
+      window.removeEventListener('pointerup', up, true)
+      window.removeEventListener('pointercancel', up, true)
+    }
+  }, [])
   // Pressed anywhere else, the strip is done with.
   useEffect(() => {
     if (!open) return
@@ -142,7 +156,7 @@ export function LookBar({ held, gestures, looks, stops, touring, open: asked, li
         </div>
       )}
       {open === 'mouth' && <div className="float look-pop"><Segments name={copy.mouthName} value={held.mouth} choices={MOUTHS.map(value => ({ value, name: value === 'rest' ? copy.mouthRest : kindName(value) }))} onPick={mouth => hold({ mouth })} /></div>}
-      {open === 'fine' && <FinePanel held={held} driver={driver} controls={controls} quiet={quiet} onHold={onHold} />}
+      {open === 'fine' && <FinePanel held={held} pressed={pressed} driver={driver} controls={controls} quiet={quiet} onHold={onHold} />}
       {open === 'light' && <div className="float look-pop"><Segments name={copy.lightName} value={held.light} choices={LIGHTS.map(value => ({ value, name: copy.lights[value] }))} onPick={light => hold({ light })} /></div>}
       <div className="float look-bar" role="toolbar" aria-label={copy.looking}>
         {!lightOnly && (
@@ -169,11 +183,30 @@ export function LookBar({ held, gestures, looks, stops, touring, open: asked, li
 const FINE_GROUPS = ['gaze', 'face', 'mouth', 'body', 'arms', 'hair'] as const
 
 /** What she does by herself, and each thing of her by itself: a tab for each part. The tabs stay where they are as what is over them grows. */
-function FinePanel({ held, driver, controls, quiet, onHold }: { held: Held, driver: Partial<Anime25DDriver>, controls: readonly string[], quiet: boolean, onHold: (held: Held) => void }) {
+function FinePanel({ held, pressed, driver, controls, quiet, onHold }: { held: Held, pressed: { readonly current: boolean }, driver: Partial<Anime25DDriver>, controls: readonly string[], quiet: boolean, onHold: (held: Held) => void }) {
   const [group, setGroup] = useState<(typeof FINE_GROUPS)[number]>('gaze')
   const names = FINE_NAMES.filter(name => CONTROLS[name].group === group)
+  const panel = useRef<HTMLDivElement>(null)
+  // What is pressed on her as this closes is where it is pressed: she goes back only once it is let go.
+  const raised = group === 'body' || group === 'arms'
+  useEffect(() => {
+    const stage = panel.current?.closest<HTMLElement>('.stage')
+    if (!raised || !stage) return
+    stage.dataset.raised = ''
+    return () => {
+      if (!pressed.current) return void delete stage.dataset.raised
+      const lower = () => {
+        window.removeEventListener('pointerup', lower, true)
+        window.removeEventListener('pointercancel', lower, true)
+        // What the press was for is done by then; opened anew, she stays.
+        setTimeout(() => { if (!stage.querySelector('.look-pop.fine:is([data-group="body"], [data-group="arms"])')) delete stage.dataset.raised }, 50)
+      }
+      window.addEventListener('pointerup', lower, true)
+      window.addEventListener('pointercancel', lower, true)
+    }
+  }, [raised, pressed])
   return (
-    <div className="float look-pop fine" data-group={group} role="group" aria-label={copy.fineName}>
+    <div ref={panel} className="float look-pop fine" data-group={group} role="group" aria-label={copy.fineName}>
       <div className="fines">
         {names.map(name => <FineRow key={name} name={name} fine={held.fine} driver={driver} can={controls.includes(name)} onSet={value => onHold(fineWith(held, name, value))} />)}
       </div>

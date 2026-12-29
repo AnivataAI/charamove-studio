@@ -140,3 +140,11 @@ test('a film whose curves have a finer control is of the version that has it, an
     assert.deepEqual(readFilm(JSON.parse(JSON.stringify(f)))!.film.segments, f.segments)
   }
 })
+
+test('a mouth that a curve opens passes to the voice’s and back without a jump', () => {
+  const f = film(curves({ open: 0.8, mouthSize: 1.4 }), { do: 'add', segment: { row: 'mouth', kind: 'a', start: 4, duration: 0.3 } } as Step)
+  near(at(f, 2.8).jaw, 0.8)
+  assert.equal(at(f, 3.6).jaw, 0)
+  // Not as the vowel itself opens and shuts, which is as quick as a mouth is.
+  for (let time = 2.6; time < 7; time += 1 / 60) if (time < 3.6 || time > 4.7) for (const name of ['jaw', 'mouthScale'] as const) assert.ok(Math.abs(at(f, time + 1 / 60)[name]! - at(f, time)[name]!) < 0.2, `${name} at ${time}`)
+})

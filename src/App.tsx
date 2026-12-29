@@ -2082,7 +2082,7 @@ export function App({ host, desk, updates, account, shown: onScreen, covered, se
                 preview={preview}
                 pose={pose}
                 living={living}
-                says={!still && (held.mouth !== 'rest' || held.talks === true)}
+                says={!still && (held.mouth !== 'rest' || (held.talks === true && !quiet))}
                 reaching={reaching}
                 light={light}
                 doing={doing}
