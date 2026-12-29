@@ -91,6 +91,8 @@ export interface LayerPut {
 }
 
 /** The image service in use, and which of its models draws. */
+/** The account signed in to. `name` is empty when it could not be read yet; `ended`: it has to be signed in to again. */
+export interface AccountKnown { name: string, points: number | null, ended: boolean }
 export interface ImageChosen { service: 'google' | 'openai' | 'openrouter', model: string }
 
 /** A film kept on this computer (./animate/document.ts), as the list has it; the one changed last first. */
@@ -258,6 +260,18 @@ export interface StudioHost {
   imageServiceConnect(chosen: ImageChosen, key: string): Promise<ImageChosen>
   imageServiceModel(model: string): Promise<ImageChosen>
   imageServiceDisconnect(): Promise<void>
+  /** The Anivata account signed in to, as last read, asking it nothing; null when no one is. */
+  account(): Promise<AccountKnown | null>
+  /** Begins signing in: the code the user types into the account's page, and the seconds until `accountAsk`. */
+  accountBegin(): Promise<{ code: string, wait: number }>
+  /** Whether they have allowed it; if not, to be asked again after `wait` seconds. */
+  accountAsk(): Promise<{ state: 'waiting', wait: number } | { state: 'in', known: AccountKnown }>
+  accountStop(): Promise<void>
+  accountLook(): Promise<AccountKnown | null>
+  /** Signs out; false when the service could not be told, and the sign-in holds there until it ends. */
+  accountLeave(): Promise<boolean>
+  /** Opens the page a code is typed into, or the account's own, in the browser. */
+  accountPage(page: 'connect' | 'account'): Promise<void>
   /** Has it draw that layer anew by `words`, from `drawn` when that was made from it, and takes that in as `putLayer` does. `figure`: a PNG of all of her on the canvas. */
   repaintLayer(base: string, id: string, layer: string, drawn: Redrawn | null, words: string, figure: Uint8Array): Promise<LayerPut>
   /** Takes in a picture for a new piece; `left`, `top`: where its drawn part sat in the file. */
@@ -407,6 +421,13 @@ export const desktopHost: StudioHost = {
   imageServiceConnect: (chosen, key) => invoke('image_service_connect', { chosen, key }),
   imageServiceModel: model => invoke('image_service_model', { model }),
   imageServiceDisconnect: () => invoke('image_service_disconnect'),
+  account: () => invoke('account'),
+  accountBegin: () => invoke('account_begin'),
+  accountAsk: () => invoke('account_ask'),
+  accountStop: () => invoke('account_stop'),
+  accountLook: () => invoke('account_look'),
+  accountLeave: () => invoke('account_leave'),
+  accountPage: page => invoke('account_page', { page }),
   repaintLayer: (base, id, layer, drawn, words, figure) => invoke('repaint_layer', figure, {
     headers: { 'x-layer': inHeader({ base, id, layer, drawn, words }) },
   }),

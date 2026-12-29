@@ -1,0 +1,106 @@
+// The user's Anivata account (src-tauri/src/account.rs): signing in through its page in the browser, and the
+// name and the points it has. Waiting for the user to allow it goes on while the settings are closed.
+
+import type { AccountKnown, StudioHost } from './host'
+import { useSyncExternalStore } from 'react'
+
+export interface AccountState {
+  /** Null when no one is signed in. */
+  known: AccountKnown | null
+  /** The code to be typed into the account's page, while that is waited for. */
+  code: string | null
+  /** Something is asked that the user waits for. */
+  busy: boolean
+  /** Why the last thing did not come about, or what is to be known of it: a code. */
+  problem: string | null
+}
+
+export type AccountHost = Pick<StudioHost, 'account' | 'accountBegin' | 'accountAsk' | 'accountStop' | 'accountLook' | 'accountLeave' | 'accountPage'>
+
+const codeOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
+
+export class Account {
+  private now: AccountState = { known: null, code: null, busy: false, problem: null }
+  private readonly told = new Set<() => void>()
+  /** Counts what was begun, so that what an earlier one comes to is let go. */
+  private turn = 0
+
+  constructor(private readonly host: AccountHost, private readonly rest = (seconds: number) => new Promise<void>(rested => setTimeout(rested, seconds * 1000))) {
+    host.account().then(known => { if (this.turn === 0) this.put({ known }) }, console.error)
+  }
+
+  readonly snapshot = (): AccountState => this.now
+  readonly subscribe = (told: () => void): () => void => {
+    this.told.add(told)
+    return () => this.told.delete(told)
+  }
+
+  private put(next: Partial<AccountState>): void {
+    this.now = { ...this.now, ...next }
+    for (const told of [...this.told]) told()
+  }
+
+  /** Gets a code and waits until it was allowed, refused or ran out. */
+  async signIn(): Promise<void> {
+    if (this.now.busy || this.now.code !== null) return
+    const turn = ++this.turn
+    this.put({ busy: true, problem: null })
+    try {
+      const { code, wait } = await this.host.accountBegin()
+      if (turn !== this.turn) return
+      this.put({ busy: false, code })
+      for (let next = wait; ;) {
+        await this.rest(next)
+        if (turn !== this.turn) return
+        const asked = await this.host.accountAsk()
+        if (turn !== this.turn) return
+        if (asked.state === 'in') return this.put({ code: null, known: asked.known })
+        next = asked.wait
+      }
+    } catch (error) {
+      if (turn === this.turn) this.put({ busy: false, code: null, problem: codeOf(error) })
+    }
+  }
+
+  /** Gives up waiting. */
+  stop(): void {
+    if (this.now.code === null) return
+    this.turn++
+    this.put({ code: null, problem: null })
+    this.host.accountStop().catch(console.error)
+  }
+
+  /** Reads the name and the points anew, when someone is signed in. */
+  async look(): Promise<void> {
+    if (this.now.busy || this.now.code !== null || !this.now.known || this.now.known.ended) return
+    const turn = ++this.turn
+    try {
+      const known = await this.host.accountLook()
+      if (turn === this.turn) this.put({ known, problem: null })
+    } catch (error) {
+      if (turn === this.turn) this.put({ problem: codeOf(error) })
+    }
+  }
+
+  async leave(): Promise<void> {
+    if (this.now.busy) return
+    const turn = ++this.turn
+    this.put({ busy: true, code: null, problem: null })
+    try {
+      const told = await this.host.accountLeave()
+      if (turn === this.turn) this.put({ busy: false, known: null, problem: told ? null : 'account-untold' })
+    } catch (error) {
+      if (turn === this.turn) this.put({ busy: false, problem: codeOf(error) })
+    }
+  }
+
+  async open(page: 'connect' | 'account'): Promise<void> {
+    try {
+      await this.host.accountPage(page)
+    } catch (error) {
+      this.put({ problem: codeOf(error) })
+    }
+  }
+}
+
+export const useAccount = (account: Account): AccountState => useSyncExternalStore(account.subscribe, account.snapshot)

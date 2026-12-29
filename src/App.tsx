@@ -105,6 +105,7 @@ import { RemoveSheet } from './RemoveSheet'
 import { isTintedTwice, keepPainting, paintingsOf, withPainting } from './paintings'
 import { RepaintSheet } from './RepaintSheet'
 import { SettingsSheet } from './SettingsSheet'
+import type { Account } from './account'
 import type { Updates } from './updates'
 import { atWork, uncut } from './updates'
 import { drawFigure } from './still'
@@ -204,11 +205,12 @@ const NONE_UP: { hand: ReturnType<typeof handsOf>[number], by: typeof NO_REACH }
 /** The figure's workspace. */
 interface Asking { going: boolean, /** Why what the service drew last came to nothing. */ wrong?: string, /** By which words what is on her was drawn. */ words?: string, end: (answered: Answer | { held: string[] }) => void }
 
-export function App({ host, desk, updates, shown: onScreen, covered, settings, switcher, agents, onConnect, onSettings, onKnown, handed, onFilmProject }: {
+export function App({ host, desk, updates, account, shown: onScreen, covered, settings, switcher, agents, onConnect, onSettings, onKnown, handed, onFilmProject }: {
   host: StudioHost
   /** Where an AI finds the figure that is open. */
   desk: FigureDesk
   updates: Updates
+  account: Account
   /** Not when the other workspace is: it stays as it is, and does not listen. */
   shown: boolean
   /** Something lies over the window. */
@@ -2529,7 +2531,7 @@ export function App({ host, desk, updates, shown: onScreen, covered, settings, s
       )}
     </div>
     {/* Beside the workspace, not in it: it opens over the other one too. */}
-    {settings && <SettingsSheet link={link} image={image} busy={!free} version={host.version} updates={updates} onClose={() => onSettings(false)} />}
+    {settings && <SettingsSheet account={account} link={link} image={image} busy={!free} version={host.version} updates={updates} onClose={() => onSettings(false)} />}
     </>
   )
 }

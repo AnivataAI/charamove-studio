@@ -83,12 +83,13 @@ The page works with files, packages, sites and services only through `StudioHost
 | `animations.rs`, `characters.rs` | Films, media and other platforms' characters |
 | `site.rs` | The only code that connects to a site |
 | `painter.rs` | The only code that connects to an image service |
+| `account.rs` | The only code that connects to an Anivata account: signing in through the browser, the name and the points |
 | `readings.rs` | Japanese readings |
 | `scenes.rs` | Serves the code scenes' sandbox |
 | `mcp.rs`, `tools.json`, `bridge.rs` | The MCP server an AI program starts (`--mcp`), its tools, and its connection to the window: a socket for the current user only, without a network port |
 | `moved.rs` | Moves data from the app's earlier identifier (macOS) |
 
-Keys for sites and image services are entered in the page, which passes them to the shell. The shell keeps them in the system's key store and never sends them back to the page. The AI tools have no access to them.
+The token of an Anivata account stays in the shell and the system's key store; the page only shows the short code the user types into the browser. Keys for sites and image services are entered in the page, which passes them to the shell. The shell keeps them in the system's key store and never sends them back to the page. The AI tools have no access to them.
 
 ## The player
 

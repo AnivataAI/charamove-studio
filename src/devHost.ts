@@ -4,12 +4,13 @@
 // only the desktop shell runs.
 
 import type { Character } from './livliv/about'
-import type { AgentAnswer, AgentsPresent, Copying, Figure, ImageChosen, MediaKept, ProjectFigure, SiteShown, StudioHost, Voice } from './host'
+import type { AccountKnown, AgentAnswer, AgentsPresent, Copying, Figure, ImageChosen, MediaKept, ProjectFigure, SiteShown, StudioHost, Voice } from './host'
 
 /** Whether the page was told to connect: to a stand-in that has the first package on it. */
 let connected = false
 /** The image service it was told of: any key does, and what it draws is a stand-in. */
 let painter: ImageChosen | null = null
+let account: AccountKnown | null = null
 async function standIn(): Promise<SiteShown> {
   const [name] = await names()
   const made = ['2026-12-20T03:04:00Z']
@@ -144,6 +145,17 @@ export const devHost: StudioHost = {
   },
   imageServiceModel: async model => (painter = { ...painter!, model }),
   imageServiceDisconnect: async () => { painter = null },
+  // Allowed by itself after a few seconds.
+  account: async () => account,
+  accountBegin: async () => ({ code: 'ABCD-2345', wait: 6 }),
+  accountAsk: async () => ({ state: 'in', known: account = { name: 'Mira', points: 1200, ended: false } }),
+  accountStop: async () => {},
+  accountLook: async () => account,
+  accountLeave: async () => {
+    account = null
+    return true
+  },
+  accountPage: async () => {},
   // The figure itself comes back, in another colour.
   repaintLayer: async (_base, _id, _layer, _drawn, words, figure) => {
     await new Promise(rested => setTimeout(rested, 2000))
