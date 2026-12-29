@@ -19,6 +19,9 @@ use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
 use crate::site::Secrets;
 
+mod handoff;
+pub use handoff::{Inbox, Selection};
+
 const HOME: &str = "https://anivata.app";
 const CLIENT: &str = "charamove-studio";
 const OLD_SCOPE: &str = "profile points:read";
@@ -95,6 +98,8 @@ pub struct Account {
     agent: ureq::Agent,
     home: String,
     trying: Mutex<Option<Trying>>,
+    /// Only an explicitly requested preview can be confirmed. Its transfer ID stays here.
+    offered: Mutex<Option<handoff::Offer>>,
     /// Held while what is kept is changed: a look does not bring back what was signed out of meanwhile.
     changing: Mutex<()>,
 }
@@ -142,7 +147,7 @@ impl Account {
             .tls_config(TlsConfig::builder().provider(TlsProvider::NativeTls).root_certs(RootCerts::PlatformVerifier).build())
             .build()
             .new_agent();
-        Self { file, secrets, agent, home: HOME.into(), trying: Mutex::default(), changing: Mutex::default() }
+        Self { file, secrets, agent, home: HOME.into(), trying: Mutex::default(), offered: Mutex::default(), changing: Mutex::default() }
     }
 
     fn kept(&self) -> Option<Kept> {
@@ -234,6 +239,7 @@ impl Account {
                 return Err("account-answer".into());
             }
             let until = now() + seconds(&given["expires_in"], SESSION_TTL)?;
+            self.clear_offer();
             self.secrets.set(SLOT, token).map_err(|_| "account-key-store")?;
             stored = true;
             let known = self.keep(&Kept { name: String::new(), avatar_granted: true, points: None, until })?;
@@ -295,12 +301,14 @@ impl Account {
                     if let Ok(Some(token)) = self.secrets.get(SLOT) {
                         let _ = self.ask("logout", Some(&token), None);
                     }
+                    self.clear_offer();
                     self.secrets.forget(SLOT);
                     self.keep(&Kept { name: known.name, avatar_granted: false, points: None, until: 0 }).map(Some)
                 }
                 result => result.map(Some),
             },
             Some(ended) => {
+                self.clear_offer();
                 self.secrets.forget(SLOT);
                 Ok(Some(ended))
             }
@@ -332,6 +340,7 @@ impl Account {
         match read {
             // Taken back in the account's own settings, or the account is closed.
             Err(why) if why == "account-ended" => {
+                self.clear_offer();
                 self.secrets.forget(SLOT);
                 self.keep(&Kept { until: 0, ..kept })
             }
@@ -343,6 +352,7 @@ impl Account {
     pub fn leave(&self) -> Result<bool, String> {
         self.stop();
         let _changing = self.changing.lock().expect("account lock");
+        self.clear_offer();
         let holds = self.known().is_some_and(|known| !known.ended);
         let told = !holds
             || match self.secrets.get(SLOT) {
@@ -379,7 +389,7 @@ impl Account {
         };
         let mut answer = answer.map_err(|_| "account-unreachable")?;
         let status = answer.status();
-        if !status.is_success() {
+        if !status.is_success() || (what == "handoff" && status != StatusCode::OK) {
             return Err(refused(status));
         }
         let read = answer.body_mut().with_config().limit(ANSWER_MAX).read_to_vec().map_err(|_| "account-unreachable")?;

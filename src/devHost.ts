@@ -156,6 +156,8 @@ export const devHost: StudioHost = {
     return true
   },
   accountPage: async () => {},
+  accountHandoff: async () => ({ pending: null }),
+  accountReceive: async () => { throw new Error('account-transfer-unavailable') },
   // The figure itself comes back, in another colour.
   repaintLayer: async (_base, _id, _layer, _drawn, words, figure) => {
     await new Promise(rested => setTimeout(rested, 2000))

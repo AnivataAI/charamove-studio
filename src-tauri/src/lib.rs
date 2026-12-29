@@ -23,7 +23,7 @@ mod updates;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use account::{Account, Asked, Begun, Known, Page};
+use account::{Account, Asked, Begun, Inbox, Known, Page, Selection};
 use animations::{Animations, FilmKept, MediaKept};
 use bridge::{Bridge, Present, Tell};
 use characters::Characters;
@@ -376,6 +376,17 @@ async fn account_leave(account: SharedAccount<'_>) -> Result<bool, String> {
 #[tauri::command]
 async fn account_page(account: SharedAccount<'_>, page: Page) -> Result<(), String> {
     with_account(account.inner(), move |account| account.open(page)).await
+}
+
+#[tauri::command]
+async fn account_handoff(account: SharedAccount<'_>) -> Result<Inbox, String> {
+    with_account(account.inner(), Account::handoff).await
+}
+
+#[tauri::command]
+async fn account_receive(account: SharedAccount<'_>, library: Shared<'_>, selection: Selection) -> Result<Figure, String> {
+    let library = Arc::clone(&library);
+    with_account(account.inner(), move |account| account.receive(&library, selection)).await
 }
 
 /// What `repaint_layer` is asked, in its `x-layer` header.
@@ -796,6 +807,8 @@ pub fn run() {
             account_look,
             account_leave,
             account_page,
+            account_handoff,
+            account_receive,
             repaint_layer,
             export_package,
             export_picture,

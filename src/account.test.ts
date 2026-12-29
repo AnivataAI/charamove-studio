@@ -18,12 +18,54 @@ function made(over: Partial<AccountHost> = {}) {
     accountLook: async () => { done.push('look'); return MIRA },
     accountLeave: async () => { done.push('leave'); return true },
     accountPage: async page => { done.push(page) },
+    accountHandoff: async () => { done.push('handoff'); return { pending: null, session_hint: 'a1b2c3' } },
+    accountReceive: async () => { done.push('receive'); return { key: 'local', name: 'Figure', versions: ['local'] } },
     ...over,
   }
   const account = new Account(host, seconds => new Promise(go => rests.push({ seconds, go })))
   return { account, done, rests }
 }
 const settled = () => new Promise(resolve => setTimeout(resolve, 0))
+
+test('handoffs are checked on request and imported only after confirmation of the current preview', async () => {
+  const job = { job_id: 'a'.repeat(32), expires_at: Date.now() + 240_000 }
+  const { account, done } = made({ account: async () => MIRA, accountHandoff: async () => ({ pending: { ...job } }) })
+  await account.look()
+  assert.deepEqual(done, ['look'])
+  const first = (await account.handoff())?.pending
+  assert.ok(first)
+  account.dismissHandoff()
+  assert.equal(await account.receive(first), undefined)
+  const next = (await account.handoff())?.pending
+  assert.ok(next)
+  assert.equal(await account.receive(first), undefined)
+  assert.deepEqual(done, ['look'])
+  const [figure, duplicate] = await Promise.all([account.receive(next), account.receive(next)])
+  assert.equal(figure?.key, 'local')
+  assert.equal(duplicate, undefined)
+  assert.deepEqual(done, ['look', 'receive'])
+})
+
+test('a missing, expired or revoked sign-in cannot receive a figure', async () => {
+  const none = made()
+  await settled()
+  assert.equal(await none.account.handoff(), undefined)
+  assert.deepEqual(none.done, [])
+  const empty = made({ account: async () => MIRA })
+  const expired = made({ account: async () => MIRA, accountHandoff: async () => ({ pending: { job_id: 'a'.repeat(32), expires_at: 1 } }) })
+  const ended = made({ account: async () => MIRA, accountHandoff: async () => { throw new Error('account-ended') } })
+  await settled()
+  assert.deepEqual(await empty.account.handoff(), { pending: null, session_hint: 'a1b2c3' })
+  assert.deepEqual(empty.done, ['handoff'])
+  const job = (await expired.account.handoff())?.pending
+  assert.ok(job)
+  assert.equal(await expired.account.receive(job), undefined)
+  assert.equal(expired.account.snapshot().problem, 'account-transfer-gone')
+  assert.deepEqual(expired.done, [])
+  assert.equal(await ended.account.handoff(), undefined)
+  assert.equal(ended.account.snapshot().known?.ended, true)
+  assert.equal(ended.account.snapshot().busy, false)
+})
 
 test('settings opened during restore recheck the grant once and notice revocation', async () => {
   let restore!: (known: AccountKnown) => void

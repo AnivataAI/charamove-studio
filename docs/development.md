@@ -83,7 +83,7 @@ The page works with files, packages, sites and services only through `StudioHost
 | `animations.rs`, `characters.rs` | Films, media and other platforms' characters |
 | `site.rs` | The only code that connects to a site |
 | `painter.rs` | The only code that connects to an image service |
-| `account.rs` | The only code that connects to an Anivata account: signing in through the browser, the name and the points |
+| `account.rs`, `account/handoff.rs` | Anivata sign-in, profile, points and one-time imports of figures sent to this Studio session |
 | `readings.rs` | Japanese readings |
 | `scenes.rs` | Serves the code scenes' sandbox |
 | `mcp.rs`, `tools.json`, `bridge.rs` | The MCP server an AI program starts (`--mcp`), its tools, and its connection to the window: a socket for the current user only, without a network port |

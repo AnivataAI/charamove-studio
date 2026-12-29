@@ -42,6 +42,7 @@ struct Service {
     keys: Arc<Memory>,
     heard: Arc<Mutex<Vec<Heard>>>,
     says: Arc<Mutex<HashMap<&'static str, (u16, Value)>>>,
+    package: Arc<Mutex<Option<Vec<u8>>>>,
     /// While it is held, the name is not answered.
     hold: Arc<Mutex<()>>,
 }
@@ -87,6 +88,8 @@ fn service() -> Service {
         ("logout", (204, Value::Null)),
     ])));
     let hold: Arc<Mutex<()>> = Arc::default();
+    let package: Arc<Mutex<Option<Vec<u8>>>> = Arc::default();
+    let binary = Arc::clone(&package);
     let (hears, answers, holds) = (Arc::clone(&heard), Arc::clone(&says), Arc::clone(&hold));
     std::thread::spawn(move || {
         for mut stream in listener.incoming().flatten() {
@@ -111,12 +114,156 @@ fn service() -> Service {
             if what == "profile" {
                 drop(holds.lock().unwrap());
             }
+            if what == RECEIVE && let Some(reply) = binary.lock().unwrap().take() {
+                let _ = stream.write_all(&reply);
+                continue;
+            }
             let (status, answer) = answers.lock().unwrap()[what.as_str()].clone();
             let answer = if status == 204 { String::new() } else { answer.to_string() };
             write!(stream, "HTTP/1.1 {status} Any\r\nlocation: /v1/auth/apps/points\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{answer}", answer.len()).unwrap();
         }
     });
-    Service { dir, account, keys, heard, says, hold }
+    Service { dir, account, keys, heard, says, package, hold }
+}
+
+const TRANSFER: &str = "xfr_abcdefghijklmnopqrstuvwxyz";
+const RECEIVE: &str = "handoff/xfr_abcdefghijklmnopqrstuvwxyz/receive";
+const JOB: &str = "0123456789abcdef0123456789abcdef";
+
+fn pending() -> Value {
+    let expires = chrono::DateTime::from_timestamp((now() + 240) as i64, 0).unwrap().to_rfc3339();
+    json!({"pending":{"transfer_id":TRANSFER,"job_id":JOB,"expires_at":expires}})
+}
+
+fn raw(headers: &str, data: &[u8]) -> Vec<u8> {
+    let mut reply = format!("HTTP/1.1 200 OK\r\n{headers}\r\nconnection: close\r\n\r\n").into_bytes();
+    reply.extend_from_slice(data);
+    reply
+}
+
+#[test]
+fn a_handoff_needs_a_current_sign_in_and_an_explicit_matching_confirmation() {
+    let service = service();
+    let account = &service.account;
+    let library = crate::library::Library::open(service.dir.path().join("library")).unwrap();
+    assert_eq!(account.handoff().unwrap_err(), "account-ended");
+    assert!(service.lines().is_empty());
+    service.enter();
+    service.say("handoff", 200, json!({"pending":null, "session_hint":"a1b2c3"}));
+    let inbox = account.handoff().unwrap();
+    assert!(inbox.pending.is_none());
+    assert_eq!(inbox.session_hint.as_deref(), Some("a1b2c3"));
+    service.say("handoff", 200, pending());
+    let inbox = account.handoff().unwrap();
+    assert!(inbox.session_hint.is_none());
+    let selection = inbox.pending.unwrap();
+    assert!(!serde_json::to_string(&selection).unwrap().contains(TRANSFER));
+    let mut different = serde_json::to_value(&selection).unwrap();
+    different["job_id"] = json!("0".repeat(32));
+    let other = serde_json::from_value(different).unwrap();
+    assert_eq!(account.receive(&library, other).unwrap_err(), "account-transfer-gone");
+    assert_eq!(service.lines(), ["GET handoff", "GET handoff"]);
+    account.leave().unwrap();
+    service.enter();
+    assert_eq!(account.receive(&library, selection).unwrap_err(), "account-transfer-gone");
+    assert!(service.lines().is_empty());
+}
+
+#[test]
+fn a_handoff_is_imported_as_a_real_local_figure_once() {
+    let service = service();
+    let account = &service.account;
+    let library = crate::library::Library::open(service.dir.path().join("library")).unwrap();
+    let source = service.dir.path().join("source");
+    crate::library::tests::package(&source);
+    let manifest = fs::read(source.join("manifest.json")).unwrap();
+    let atlas = fs::read(source.join("atlas.png")).unwrap();
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    crate::chara_file::write(&mut bytes, &manifest, &atlas).unwrap();
+    let bytes = bytes.into_inner();
+    service.enter();
+    let mut answer = pending();
+    answer["session_hint"] = json!("a1b2c3");
+    service.say("handoff", 200, answer);
+    let inbox = account.handoff().unwrap();
+    assert_eq!(inbox.session_hint.as_deref(), Some("a1b2c3"));
+    let selection = inbox.pending.unwrap();
+    *service.package.lock().unwrap() = Some(raw(&format!("content-type: application/octet-stream\r\ncontent-length: {}", bytes.len()), &bytes));
+    let figure = account.receive(&library, selection.clone()).unwrap();
+    assert_eq!(figure.name, "Anivata 012345678");
+    assert_eq!(library.figures().unwrap(), std::slice::from_ref(&figure));
+    assert_eq!(library.manifest(figure.current()).unwrap(), manifest);
+    assert_eq!(library.atlas(figure.current()).unwrap(), atlas);
+    assert_eq!(account.receive(&library, selection).unwrap_err(), "account-transfer-gone");
+    assert_eq!(service.heard.lock().unwrap()[..], [("GET handoff".into(), true, Value::Null), (format!("POST {RECEIVE}"), true, Value::Null)]);
+    assert_eq!(fs::read_dir(service.dir.path()).unwrap().count(), 3, "only source, account and library remain");
+}
+
+#[test]
+fn a_handoff_rejects_bad_identifiers_deadlines_and_replies_without_following_redirects() {
+    let service = service();
+    let account = &service.account;
+    let library = crate::library::Library::open(service.dir.path().join("library")).unwrap();
+    service.enter();
+    for (field, value) in [
+        ("transfer_id", "../profile"),
+        ("transfer_id", "xfr_abcdefghijklmnopqrstuvwxy/"),
+        ("job_id", "not a job"),
+        ("expires_at", "now"),
+        ("expires_at", "2100-10-01T12:00:00Z"),
+    ] {
+        let mut answer = pending();
+        answer["pending"][field] = json!(value);
+        service.say("handoff", 200, answer);
+        assert_eq!(account.handoff().unwrap_err(), "account-answer");
+    }
+    let mut past = pending();
+    past["pending"]["expires_at"] = json!("2020-01-01T00:00:00Z");
+    service.say("handoff", 200, past);
+    assert_eq!(account.handoff().unwrap_err(), "account-transfer-gone");
+    service.say("handoff", 404, Value::Null);
+    assert_eq!(account.handoff().unwrap_err(), "account-transfer-unavailable");
+    service.say("handoff", 200, json!({"pending":null,"session_hint":"ses_full_session"}));
+    assert!(account.handoff().unwrap().session_hint.is_none());
+    service.say("handoff", 302, Value::Null);
+    assert_eq!(account.handoff().unwrap_err(), "account-refused 302");
+    service.say("handoff", 200, pending());
+    for (status, why) in [(302, "account-refused 302"), (404, "account-transfer-gone"), (401, "account-ended")] {
+        service.say(RECEIVE, status, Value::Null);
+        let show = account.handoff().unwrap().pending.unwrap();
+        assert_eq!(account.receive(&library, show).unwrap_err(), why);
+    }
+    assert!(service.keys.kept.lock().unwrap().is_empty());
+    assert!(account.known().unwrap().ended);
+    assert!(service.lines().iter().all(|line| line.contains("handoff")));
+    assert!(library.figures().unwrap().is_empty());
+}
+
+#[test]
+fn a_handoff_needs_a_bounded_complete_package_before_import() {
+    let service = service();
+    let account = &service.account;
+    let library = crate::library::Library::open(service.dir.path().join("library")).unwrap();
+    service.enter();
+    service.say("handoff", 200, pending());
+    for headers in [
+        "content-type: application/octet-stream",
+        "content-type: application/json\r\ncontent-length: 3",
+        "content-type: application/octet-stream\r\ncontent-length: 0",
+        "content-type: application/octet-stream\r\ncontent-length: 268435457",
+        "content-type: application/octet-stream\r\ncontent-length: 10",
+        "content-type: application/octet-stream\r\ncontent-length: 3",
+    ] {
+        *service.package.lock().unwrap() = Some(raw(headers, b"bad"));
+        let show = account.handoff().unwrap().pending.unwrap();
+        let why = account.receive(&library, show).unwrap_err();
+        assert!(why.starts_with("account-transfer-"), "{why}");
+    }
+    assert!(library.figures().unwrap().is_empty());
+    service.say("handoff", 401, Value::Null);
+    assert_eq!(account.handoff().unwrap_err(), "account-ended");
+    assert!(account.known().unwrap().ended);
+    assert!(service.keys.kept.lock().unwrap().is_empty());
 }
 
 #[test]

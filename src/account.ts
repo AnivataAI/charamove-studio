@@ -1,7 +1,7 @@
 // The user's Anivata account (src-tauri/src/account.rs): signing in through its page in the browser, and the
 // name and the points it has.
 
-import type { AccountKnown, StudioHost } from './host'
+import type { AccountInbox, AccountKnown, AccountSelection, Figure, StudioHost } from './host'
 import { useSyncExternalStore } from 'react'
 
 export interface AccountState {
@@ -15,7 +15,7 @@ export interface AccountState {
   problem: string | null
 }
 
-export type AccountHost = Pick<StudioHost, 'account' | 'accountBegin' | 'accountAsk' | 'accountStop' | 'accountLook' | 'accountLeave' | 'accountPage'>
+export type AccountHost = Pick<StudioHost, 'account' | 'accountBegin' | 'accountAsk' | 'accountStop' | 'accountLook' | 'accountLeave' | 'accountPage' | 'accountHandoff' | 'accountReceive'>
 
 const codeOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
@@ -32,6 +32,7 @@ export class Account {
   private beginning: Promise<unknown> | null = null
   private restoring: Promise<void> | null = null
   private looking = false
+  private offered: AccountSelection | null = null
 
   constructor(private readonly host: AccountHost, private readonly rest = (seconds: number) => new Promise<void>(rested => setTimeout(rested, seconds * 1000))) {
     this.restoring = host.account().then(known => {
@@ -55,6 +56,7 @@ export class Account {
   /** Gets a code and waits until it was allowed, refused or ran out. */
   async signIn(): Promise<void> {
     if (this.now.busy || this.now.code !== null) return
+    this.dismissHandoff()
     const turn = ++this.turn
     this.signing = true
     this.put({ busy: true, problem: null })
@@ -123,6 +125,7 @@ export class Account {
 
   async leave(): Promise<void> {
     if (this.now.busy) return
+    this.dismissHandoff()
     const turn = ++this.turn
     this.signing = false
     this.put({ busy: true, code: null, problem: null })
@@ -132,6 +135,45 @@ export class Account {
     } catch (error) {
       if (turn === this.turn) this.put({ busy: false, problem: codeOf(error) })
     }
+  }
+
+  /** A handoff is checked and then taken by two separate clicks. Never ask for it on restore or focus. */
+  private async transfer<T>(work: () => Promise<T>): Promise<T | undefined> {
+    const { known, busy, code } = this.now
+    if (!known || known.ended || busy || code !== null) return
+    const turn = ++this.turn
+    this.put({ busy: true, problem: null })
+    try {
+      const value = await work()
+      if (turn === this.turn) return value
+    } catch (error) {
+      if (turn !== this.turn) return
+      const why = codeOf(error)
+      if (why === 'account-ended') this.put({ known: { ...known, ended: true, avatar_png: null, points: null } })
+      else this.put({ problem: why })
+    } finally {
+      if (turn === this.turn) this.put({ busy: false })
+    }
+  }
+
+  async handoff(): Promise<AccountInbox | undefined> {
+    const inbox = await this.transfer(() => this.host.accountHandoff())
+    if (inbox) this.offered = inbox.pending
+    return inbox
+  }
+
+  dismissHandoff(): void {
+    this.offered = null
+  }
+
+  async receive(selection: AccountSelection): Promise<Figure | undefined> {
+    if (this.offered !== selection) return
+    this.dismissHandoff()
+    if (selection.expires_at <= Date.now()) {
+      this.put({ problem: 'account-transfer-gone' })
+      return
+    }
+    return this.transfer(() => this.host.accountReceive(selection))
   }
 
   /** What was wrong has been read. */

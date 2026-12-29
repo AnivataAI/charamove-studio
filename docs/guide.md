@@ -28,6 +28,12 @@ A figure is made of **pieces**, such as a necklace or a blouse. Each piece is dr
 
 Choose **Open › Open figure or project…** and select a `.chara` file, or drop the file on the window. A `.chara` file holds a figure in the **Charamove** format. A figure can also be a folder with `manifest.json` and `atlas.png`: choose **Open › Open figure folder…**, or drop the folder. The figure is copied into the app's library, and the original stays as it was.
 
+To receive a figure from your personal space in Anivata, sign in to Studio first. On the website, send the finished figure to this Studio session. In Studio, choose **Settings › Connections › Receive a figure from Anivata**. Check the first nine characters of the job ID and choose **Confirm import**. Studio adds the figure to your local library and opens it.
+
+If you see several Studio sessions on the website, choose **Receive a figure from Anivata** first. Match the six characters shown after **This session** to the session on the website.
+
+Each session holds only the latest transfer, for up to five minutes. Each transfer can be received once. If the download stops, send the figure again from the website. For packages over 256 MiB, download the `.chara` file and open it manually.
+
 Some other programs use `.chara` for files of their own. Those cannot be opened here. A figure made in a newer way than this version of the app knows is not opened either: the app says that it has to be updated.
 
 The ⋯ beside a figure renames, hides or deletes it. Hidden figures are restored from the end of the list. Deleting is permanent and asks first; versions that a film or another figure still needs are kept.
