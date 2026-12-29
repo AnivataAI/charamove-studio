@@ -1814,7 +1814,7 @@ export function App({ host, desk, updates, account, shown: onScreen, covered, se
   const playbackHeld = opened?.base.playback
   const pose = useMemo(() => ({ ...(still || !playbackHeld ? driverOf(still ? forBones : held) : followed(playbackHeld, driverOf(held, facesOf(playbackHeld)))), ...(quiet ? { idleSway: false, breathing: false, autoBlink: false, hairWind: false } : {}) }), [still, held, playbackHeld, quiet, forBones])
   /** She goes on moving in a face that lives, unless something is done on her. */
-  const living = useMemo(() => (quiet || !playbackHeld || !isLiving(held) ? null : { face: held.face, says: held.mouth !== 'rest', at: (seconds: number) => followed(playbackHeld, driverOf(held, facesOf(playbackHeld), seconds)) }), [quiet, held, playbackHeld])
+  const living = useMemo(() => (quiet || !playbackHeld || !isLiving(held) ? null : { face: held.face, at: (seconds: number) => followed(playbackHeld, driverOf(held, facesOf(playbackHeld), seconds)) }), [quiet, held, playbackHeld])
   /** That hand, held still where it is drawn: it waves. */
   const upStill = useMemo(() => (upGesture && opened ? handsOf(opened.base.playback, { gesture: upGesture as Held['gesture'], hand: upSide! }).map(hand => ({ hand, by: NO_REACH })) : NONE_UP), [upGesture, upSide, opened])
   /** Whether the hands up are held still, for a place to be marked or the added piece chosen to be put on them: they wave. Not as she goes through her gestures. */
@@ -2070,6 +2070,7 @@ export function App({ host, desk, updates, account, shown: onScreen, covered, se
                 preview={preview}
                 pose={pose}
                 living={living}
+                says={!still && held.mouth !== 'rest'}
                 reaching={reaching}
                 light={light}
                 shakes={shakes}

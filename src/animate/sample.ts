@@ -132,6 +132,9 @@ export function peakOf(segment: Segment): number {
 /** How far into a nod she is lowest. */
 export const NOD_PEAK = 0.4
 
+/** Whether `next` begins right after `segment`, so that she passes from the one into the other. */
+const follows = (next: Segment, segment: Segment) => next.start <= endOf(segment) + 0.1
+
 /** What a lane's segments hold at `time`: each with its share, the later over the earlier. By a curve it may be below 0 or over 1. `within`: one takes the place of another only where it is there whole when that is over; else each comes and goes by itself. */
 function active(lane: readonly Segment[], time: number, within = false): { segment: Segment, share: number }[] {
   const found: { segment: Segment, share: number }[] = []
@@ -140,7 +143,7 @@ function active(lane: readonly Segment[], time: number, within = false): { segme
     const next = within ? lane.find((each, at) => at > index && (each.then === 'hold' || endOf(each) - fadesOf(each)[1] >= endOf(segment) - 1e-6)) : lane[index + 1]
     const [into, out] = fadesOf(segment)
     // Held, or with the next one right after it, it stays until that one is all there.
-    const passes = next && !cutsOut(segment) && (segment.then === 'hold' || next.start <= endOf(segment) + 0.1)
+    const passes = next && !cutsOut(segment) && (segment.then === 'hold' || follows(next, segment))
     // One that is cut out of at the next one's start is there until that, if the two are rounded apart.
     const until = passes ? Math.max(endOf(segment), next.start + fadesOf(next)[0]) : segment.then === 'hold' ? Infinity : next && next.start - endOf(segment) < AS_ONE ? Math.max(endOf(segment), next.start) : endOf(segment)
     if (time >= until) continue
@@ -198,6 +201,17 @@ const yields = ({ source, locked }: Segment) => source === 'auto' && !locked
 /** What of a part's `lane` goes over `performance`: one that was held before it began is over then. */
 const ontop = (lane: readonly Segment[], performance: Segment) => lane.filter(each => !yields(each) && (each.then !== 'hold' || each.start >= performance.start))
 
+/** A lane of faces. One that comes right after another of its kind is that one, still going on: it does not come anew. */
+function livesOn(lane: readonly Segment[]): Segment[] {
+  const all: Segment[] = []
+  for (const segment of lane) {
+    const before = all.at(-1)
+    const goesOn = before && !segment.into && lives(segment.kind) && before.kind === segment.kind && before.amount > 0 && follows(segment, before)
+    all.push(goesOn ? { ...segment, into: (before.into ?? 0) + segment.start - before.start } : segment)
+  }
+  return all
+}
+
 /** A film's segments by lane, in time; the same for the same segments. */
 interface Lanes {
   performances: Segment[]
@@ -237,8 +251,8 @@ function lanesOf(film: Film): Lanes {
   const seenOpen = (at: number) => open.some(each => at > each.start - 0.25 && at < endOf(each)) || cuts.some(cut => at > cut - 0.25 && at < cut + 0.6)
   const lanes: Lanes = {
     performances,
-    parts: { head: of('head'), body: of('body'), face: of('face'), gaze: of('gaze'), light: of('light') },
-    joined: Object.fromEntries((['head', 'body', 'face', 'gaze'] as const).map(part => [part, [...Map.groupBy(all(part).filter(goesAlong), laneOf).values()]])) as Lanes['joined'],
+    parts: { head: of('head'), body: of('body'), face: livesOn(of('face')), gaze: of('gaze'), light: of('light') },
+    joined: Object.fromEntries((['head', 'body', 'face', 'gaze'] as const).map(part => [part, [...Map.groupBy(all(part).filter(goesAlong), laneOf).values()].map(lane => (part === 'face' ? livesOn(lane) : lane))])) as Lanes['joined'],
     motions: new Map(CONTROL_NAMES.flatMap(name => { const those = of('motion').filter(({ values }) => values?.[name] !== undefined); return those.length > 0 ? [[name, those] as const] : [] })),
     hands: { L: of('gesture').filter(({ side }) => side !== 'R'), R: of('gesture').filter(({ side }) => side !== 'L') },
     winds: her.filter(({ kind }) => kind === 'wind'),
@@ -401,15 +415,8 @@ function drawnMoves(film: Film, lanes: Lanes, time: number, round: number | unde
   if (those.length === 0) return null
   const now = Math.min(time + LEADS.face, cutAfter(film, time) - 1e-3)
   const there = facesAt(film, time, ({ amount }) => amount)
-  /** What of `kind` has begun by `by`. One that comes while the one before it of its kind is still there goes on from that one. */
-  const begun = (kind: string, by: number): Segment | undefined => {
-    const last = those.findLast(each => each.kind === kind && each.start <= by)
-    if (!last || last.into !== undefined) return last
-    const before = those.findLast(each => each.kind === kind && each.start < last.start)
-    return before && (facesAt(film, last.start - LEADS.face - 1e-3, () => 1).get(kind) ?? 0) > 0.05 ? begun(kind, last.start - 1e-6) : last
-  }
   return drawingsOf([...there].flatMap(([kind, share]) => {
-    const segment = begun(kind, now)
+    const segment = those.findLast(each => each.kind === kind && each.start <= now)
     return segment ? [{ kind, share, seconds: goesRound(segment, round) ? now : (segment.into ?? 0) + now - segment.start, ...(goesRound(segment, round) ? { loop: round } : {}) }] : []
   }))
 }

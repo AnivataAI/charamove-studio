@@ -120,6 +120,12 @@ test('a drawn face that follows itself does not go and come between', () => {
     const angry = filmOf({ kind: 'furious', start: 1, duration: 3 }, { kind: 'furious', start, duration: 3 })
     for (let time = 2; time < 6.5; time += 1 / 60) assert.ok(momentOf(angry, time).drawings!.angerMarkScale > 0.9, `${start} ${time}`)
   }
+  // The face goes on with them, dragged there or not.
+  const [one, two] = [filmOf({ kind: 'maniac', start: 1, duration: 6 }), filmOf({ kind: 'maniac', start: 1, duration: 3 }, { kind: 'maniac', start: 4, duration: 3, into: 0 })]
+  for (let time = 2; time < 6; time += 1 / 60) {
+    const again = momentOf(two, time).driver
+    for (const [name, value] of Object.entries(momentOf(one, time).driver)) if (typeof value === 'number') assert.ok(Math.abs(value - (again[name as 'jaw'] as number)) < 1e-6, `${name} ${time}`)
+  }
   // One that comes long after does.
   const again = filmOf({ kind: 'furious', start: 1, duration: 3 }, { kind: 'furious', start: 6, duration: 3 })
   assert.ok(Array.from({ length: 20 }, (_, step) => momentOf(again, 5.9 + step / 60).drawings?.angerMarkScale ?? 1).some(scale => scale < 0.7))
