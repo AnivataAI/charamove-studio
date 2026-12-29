@@ -26,7 +26,7 @@ import { nameOf } from '../site'
 import { callOf, everyone, filmOf, idOf, otherOf, wholeFilm } from './cast'
 import { words } from './copy'
 import { MOST_CAST } from './document'
-import { readingsOf } from './hearing'
+import { readingsOf, unreadIn } from './hearing'
 import { LinesField } from './LinesPanel'
 import { perMinute, pulseOf, usualGap } from './pulse'
 import { readText } from './readText'
@@ -235,7 +235,9 @@ const TYPED_AFTER = 400
 /** The words, and how they are read: kept as they are typed, the mouth fitted to them (`onDone`) once they are left. */
 function SaidField({ host, film, onWords, onDone, onError }: { host: StudioHost, film: Film, onWords: (words: Words | null) => void, onDone: () => void, onError: (error: unknown) => void }) {
   const [text, setText] = useState(film.words?.text ?? '')
-  const [read, setRead] = useState<string[] | null>(null)
+  const [known, setKnown] = useState<{ words: Words, lines: string[] } | null>(null)
+  /** Until others are read, what was read before is still shown; nothing is said of it. */
+  const read = known?.lines ?? null
   const [reading, setReading] = useState(false)
   /** What was typed and is kept already: when it comes back as the film's, more may have been typed. */
   const kept = useRef<string | null>(null)
@@ -247,9 +249,10 @@ function SaidField({ host, film, onWords, onDone, onError }: { host: StudioHost,
     setText(now)
   }, [film.words?.text])
   useEffect(() => {
-    if (!reading || !film.words) return setRead(null)
+    // Not looked at, they are read all the same: what has no reading is said.
+    if (!film.words || !(reading || film.words.language === 'ja')) return setKnown(null)
     let stale = false
-    readingsOf(host, film.words).then(lines => { if (!stale) setRead(lines) }, onError)
+    readingsOf(host, film.words).then(lines => { if (!stale) setKnown({ words: film.words!, lines }) }, error => { if (reading) onError(error) })
     return () => { stale = true }
   }, [host, reading, film.words, onError])
   const keeping = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -285,6 +288,7 @@ function SaidField({ host, film, onWords, onDone, onError }: { host: StudioHost,
   }
   const file = useRef<HTMLInputElement>(null)
   const readable = film.words && film.words.language !== 'en'
+  const unread = known && known.words === film.words ? unreadIn(linesOf(known.words.text).map(({ text }) => text), known.lines, known.words) : []
   return (
     <Field name={words.words} aside={readable ? <Link expanded={reading} onClick={() => setReading(!reading)}>{words.reading}</Link> : text === '' ? <Link onClick={() => file.current?.click()}>{words.fromFile}</Link> : undefined}>
       <input ref={file} type="file" accept=".txt,.lrc,.srt,.vtt" hidden onChange={event => {
@@ -296,6 +300,7 @@ function SaidField({ host, film, onWords, onDone, onError }: { host: StudioHost,
       {film.words && (
         <Segments name={words.wordsLanguage} value={film.words.language} choices={(['ja', 'zh', 'en'] as const).map(language => ({ value: language, name: words.languages[language] }))} onPick={language => change({ ...film.words!, language })} />
       )}
+      {unread.length > 0 && <p className="hint" role="status">{words.unread(unread.length, unread[0])}</p>}
       {reading && read && (
         <>
           <p className="hint">{words.readingHow}</p>

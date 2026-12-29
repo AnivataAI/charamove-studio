@@ -365,7 +365,7 @@ function Chosen({ bench, state, film, segment, act, onChoose, onError }: { bench
     )
   } else if (row === 'camera') {
     far = <ShotFraming bench={bench} state={state} film={film} shot={segment} onChange={set} />
-    body = <ShotComing shot={segment} onChange={set} />
+    body = <ShotComing film={film} shot={segment} onChange={set} />
   } else if (row === 'mouth') {
     if (state.her?.without.includes('mouth')) body = <p className="hint">{words.characterCannot(state.her.without)}</p>
     far = kind !== 'closed' && <Slider name={words.open} value={percent(segment.amount)} min={0} max={100} onChange={value => set({ amount: value / 100 }, 'amount')} />

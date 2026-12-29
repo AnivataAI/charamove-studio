@@ -451,3 +451,53 @@ test('what may be wrong with a shot is told of', () => {
   assert.deepEqual([told([shot(0, 5, 'close'), hand]), told([shot(0, 5, 'whole'), hand])], [['hand_near'], []])
   assert.ok(enlarged(film(1), made([shot(0, 5, 'close')]).segments[0], HALF) < 1.6 && faceIn(film(), HALF) !== null)
 })
+
+test('a shot cut in two goes on as the one it was: slowly, leaning, after her and while it comes over', () => {
+  const her = { ...FULL, leans: { bodyLean: [{ x: -550, y: 60 }, { x: 550, y: 60 }] as const } }
+  const far = (one: Film, two: Film) => {
+    let most = 0
+    for (let time = 0; time < 14; time += 1 / 15) {
+      const [a, b] = [viewAt(one, time, her), viewAt(two, time, her)]
+      most = Math.max(most, Math.abs(a.x - b.x), Math.abs(a.y - b.y), Math.abs(a.width - b.width), 20 * Math.abs((a.roll ?? 0) - (b.roll ?? 0)))
+    }
+    return most
+  }
+  const cut = (from: Film, ...times: number[]) => times.reduce((film, at) => done(film, [{ do: 'split', id: film.segments.find(({ row, start, duration }) => row === 'camera' && start < at && start + duration > at)!.id, at, her }], 'hand'), from)
+  const sways: Step = { do: 'add', segment: { row: 'her', part: 'body', kind: 'lean-left', start: 3, duration: 4, amount: 1 } }
+  for (const ease of ['soft', 'crisp', 'even'] as const) for (const more of [{ move: 'in' }, { move: 'out' }, { move: 'left' }, { move: 'around-left', depth: 0.8 }, { turn: 9 }, { roll: 6 }]) {
+    const one = made([sways, shot(2, 9, 'bust', { amount: 0.6, ease, ...more })])
+    const what = JSON.stringify({ ease, more })
+    assert.ok(far(one, cut(one, 4.3)) < 2.5, what)
+    assert.ok(far(one, cut(one, 7.1, 3.6, 5)) < 2.5, what)
+  }
+  // While it comes over from one that stands still, and leans.
+  const comes = made([shot(0, 4, 'close', { roll: 8 }), shot(4, 8, 'whole', { fadeIn: 3, roll: -4 })])
+  assert.ok(far(comes, cut(comes, 5)) < 2.5)
+  assert.ok(far(comes, cut(comes, 6, 5, 8)) < 2.5)
+  // So it does where it moves as it comes; and cut as often as this in no time.
+  const goes = made([shot(0, 4, 'whole'), shot(4, 8, 'bust', { fadeIn: 3, move: 'left', amount: 0.8, turn: 6 })])
+  assert.ok(far(goes, cut(goes, 5, 6.5)) < 2.5)
+  assert.ok(far(goes, cut(goes, ...Array.from({ length: 20 }, (_, index) => 6.8 - index * 0.13))) < 6)
+  // Made to move otherwise, the second still comes on from where the first has come to; or is cut to, where that is asked.
+  const halves = cut(comes, 5)
+  const id = halves.segments.at(-1)!.id
+  const after = (set: Partial<Segment>) => { const film = done(halves, [{ do: 'change', id, set }], 'hand'); return [viewAt(film, 4.999, her).width - viewAt(film, 5.001, her).width, viewAt(film, 5.001, her).width] }
+  for (const set of [{ move: 'left' as const }, { ease: 'crisp' as const }, { turn: 4 }]) assert.ok(Math.abs(after(set)[0]) < 4, `${JSON.stringify(set)} ${after(set)}`)
+  assert.equal(after({ fadeIn: undefined })[1], viewAt(comes, 9, her).width)
+  // One that comes between the halves is cut to and from.
+  const between = done(cut(comes, 5), [{ do: 'add', segment: { row: 'camera', kind: 'bust', start: 5, duration: 1 } }, { do: 'change', id: cut(comes, 5).segments.at(-1)!.id, set: { start: 6, duration: 6 } }], 'hand')
+  assert.deepEqual([viewAt(between, 6.001, her).width, viewAt(between, 9, her).width], [viewAt(comes, 9, her).width, viewAt(comes, 9, her).width])
+  // Made to move otherwise, a half is one of its own; and kept, both are as they were.
+  const one = made([shot(2, 9, 'bust', { move: 'in', amount: 0.6 })])
+  const two = cut(one, 5)
+  assert.deepEqual(two.segments.map(({ whole }) => whole), [{ before: 0, after: 6 }, { before: 3, after: 0 }])
+  const [first, second] = two.segments
+  const then = (id: string, set: Partial<Segment>) => done(two, [{ do: 'change', id, set }], 'hand').segments.find(each => each.id === id)!.whole
+  for (const set of [{ ease: 'even' as const }, { move: 'out' as const }, { turn: 4 }, { start: 6, duration: 5 }]) assert.equal(then(second.id, set), undefined, JSON.stringify(set))
+  assert.equal(then(first.id, { duration: 2 }), undefined)
+  // Set as it is, leaning, moved whole or ending sooner, it is a half still.
+  for (const set of [{ ease: 'soft' as const }, { roll: 3, turn: undefined }, { start: 8 }, { duration: 4 }]) assert.deepEqual(then(second.id, set), { before: 3, after: 0 }, JSON.stringify(set))
+  assert.equal(JSON.stringify(readFilm(JSON.parse(JSON.stringify(two)))!.film.segments), JSON.stringify(two.segments))
+  // The whole picture, standing still, has nothing to go on with.
+  assert.ok(cut(made([shot(2, 9, 'whole')]), 5).segments.every(({ whole }) => whole === undefined))
+})

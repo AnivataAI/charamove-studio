@@ -12,7 +12,7 @@ import { useMemo } from 'react'
 import { Button, Field, Segments, Slider } from '../controls'
 import { Drawing } from '../Icon'
 import { seenAt } from './adding'
-import { aimedBy, aimOf, cutsOthers, enlarged, framingsOf, keysOfMove, nearestFor, shotAt, shotsOf, SOFT } from './camera'
+import { aimedBy, aimOf, comesIn, cutsOthers, enlarged, framingsOf, keysOfMove, nearestFor, shotAt, shotsOf, SOFT } from './camera'
 import { callOf, everyone, filmOf, idOf, placesOf, standing, wholeFilm, whoOf } from './cast'
 import { aimSet, easedAt, isAimedByKeys, momentOf, OF_AIM, setOf, setTo, shotThen, turnedAt } from './changing'
 import { clock, words } from './copy'
@@ -195,14 +195,15 @@ export function ShotFraming({ bench, state, film, shot: whole, onChange }: { ben
 }
 
 /** How it comes after the one before: at once, or passing into it. */
-export function ShotComing({ shot, onChange }: { shot: Segment, onChange: Change }) {
+export function ShotComing({ film, shot, onChange }: { film: Film, shot: Segment, onChange: Change }) {
   // The film begins with it: there is nothing before.
   if (shot.start < 0.001) return null
-  const passes = (shot.fadeIn ?? 0) > 0
+  const takes = comesIn(film, shot) === 0 ? 0 : shot.fadeIn || comesIn(film, shot)
+  const passes = takes > 0
   return (
     <Field name={words.shotComes}>
       <Segments name={words.shotComes} value={passes ? 'pass' : 'cut'} choices={(['cut', 'pass'] as const).map(way => ({ value: way, name: words.shotWays[way] }))} onPick={way => onChange({ fadeIn: way === 'cut' ? undefined : Math.min(GLIDE, shot.duration / 2) }, 'fadeIn')} />
-      {passes && <Seconds name={words.shotTakes} value={shot.fadeIn!} min={0.1} max={Math.min(10, shot.duration)} onChange={fadeIn => onChange({ fadeIn }, 'fadeIn')} />}
+      {passes && <Seconds name={words.shotTakes} value={takes} min={0.1} max={Math.min(10, shot.duration)} onChange={fadeIn => onChange({ fadeIn }, 'fadeIn')} />}
     </Field>
   )
 }

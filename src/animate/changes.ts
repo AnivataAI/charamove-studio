@@ -40,10 +40,26 @@ export function changedFrom(before: Film, after: Film): number {
   const ways = own.some(shows => shows.some(({ enter, leave }) => enter || leave))
   const lanes = [before, after].map((film, index) => [...film.segments.filter(hers), ...(ways ? own[index] : [])])
   const was = new Map(lanes[0].map(segment => [segment.id, segment]))
+  /** Those of a part, by when they begin, each with how long any of them so far goes on: there may be thousands. */
+  const parts = new Map(lanes.flat().map(({ part, row }) => [`${row} ${part}`, [] as { each: Segment, until: number }[]]))
+  for (const each of lanes.flat().sort((a, b) => a.start - b.start)) {
+    const all = parts.get(`${each.row} ${each.part}`)!
+    all.push({ each, until: Math.max(all.at(-1)?.until ?? 0, endOf(each)) })
+  }
   const see = (segment: Segment) => {
     let earliest = segment.start
+    const all = parts.get(`${segment.row} ${segment.part}`)!
+    let [low, high] = [0, all.length]
+    while (low < high) {
+      const middle = (low + high) >> 1
+      if (all[middle].until >= segment.start - 0.2) high = middle
+      else low = middle + 1
+    }
     // One that is held, or ends right before it, passes into it; one gone to in a way of its own takes its time only then.
-    for (const lane of lanes) for (const each of lane) if (each.part === segment.part && each.row === segment.row && each.start < segment.start && endOf(each) >= segment.start - 0.2) earliest = Math.min(earliest, Math.max(each.start, each.shift ? 0 : endOf(each) - (each.row === 'her' ? fadesOf(each)[1] : 1)))
+    for (let index = low; index < all.length && all[index].each.start < segment.start; index += 1) {
+      const { each } = all[index]
+      if (endOf(each) >= segment.start - 0.2) earliest = Math.min(earliest, Math.max(each.start, each.shift ? 0 : endOf(each) - (each.row === 'her' ? fadesOf(each)[1] : 1)))
+    }
     from = Math.min(from, Math.max(0, earliest - (segment.row === 'mouth' ? MOUTH_BEFORE : BEFORE) - (segment.kind === 'blink' ? 1.2 : 0)))
   }
   for (const segment of lanes[1]) {

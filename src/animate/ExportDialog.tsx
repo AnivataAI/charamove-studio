@@ -118,7 +118,7 @@ function AsAFilm({ film, as, still, onAs }: { film: Film, as: Written, still: bo
       <Field name={words.clarity} aside={`${size.width} × ${size.height}`}>
         <Segments name={words.clarity} value={String(as.side)} choices={choicesOf(sidesFor(film.frame), sideName)} onPick={side => onAs({ side: Number(side) })} />
       </Field>
-      {!still && <Field name={words.fps}>
+      {!still && <Field name={words.fps} aside={as.fps === film.frame.fps ? undefined : words.filmFps(film.frame.fps)}>
         <Segments name={words.fps} value={String(as.fps)} choices={choicesOf(ratesFor(film.frame))} onPick={fps => onAs({ fps: Number(fps) })} />
       </Field>}
       {!still && <Field name={words.quality} aside={words.atMost(Math.max(1, Math.ceil(megabytesOf(film, { ...as, sound: as.sound && heard }))))}>

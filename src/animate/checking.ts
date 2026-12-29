@@ -12,7 +12,7 @@ import { TOGETHER } from './captions.ts'
 import type { Who } from './cast.ts'
 import type { Film, Part, Segment } from './document.ts'
 import { fillsAt, opacityAt } from './changing.ts'
-import { carriedAt, comingOf, cutsOthers, enlarged, faceIn, placeOf, shotsOf, SOFT, shotViewAt, shownIn } from './camera.ts'
+import { carriedAt, comesIn, cutsOthers, enlarged, faceIn, placeOf, shotsOf, SOFT, shotViewAt, shownIn } from './camera.ts'
 import { everyone, filmOf, idOf, seenOf, showsOf, standing, wholeFilm } from './cast.ts'
 import { endOf, isArranged, rises } from './document.ts'
 import { carried, stays } from './entrances.ts'
@@ -62,7 +62,7 @@ const farAt = (film: Film, time: number): number => film.segments.reduce((most, 
 /** Where she goes faster than anyone does. */
 export function jumps(film: Film, stood: readonly Stood[]): Found[] {
   const found: Found[] = []
-  const cuts = shotsOf(film).filter(shot => comingOf(shot) === 0).map(({ start }) => start)
+  const cuts = shotsOf(film).filter(shot => comesIn(film, shot) === 0).map(({ start }) => start)
   for (const [part, names, most] of MOVED) {
     for (let index = 1; index < stood.length; index += 1) {
       const [before, now] = [stood[index - 1], stood[index]]
@@ -252,7 +252,7 @@ export function shotsWrong(film: Film, from: number, to: number, her: Drawn, who
     if (enlarged(film, shot, her) > SOFT) found.push({ what: 'shot_soft', ...at, how: `She is seen ${enlarged(film, shot, her).toFixed(1)} times as large as she was drawn here: soft. A shot less near is sharper.` })
     if (shot.duration < BRIEF) found.push({ what: 'shot_short', ...at, how: 'This shot is gone before it is seen. Let it stay longer, or leave it out.' })
     const last = shots[index - 1]
-    if (last && comingOf(shot) === 0 && Math.abs(endOf(last) - shot.start) < 0.05) {
+    if (last && comesIn(film, shot) === 0 && Math.abs(endOf(last) - shot.start) < 0.05) {
       const [a, b] = [shotViewAt(film, Math.max(last.start, shot.start - 0.02), her), shotViewAt(film, shot.start, her)]
       if (Math.max(a.width / b.width, b.width / a.width) < ALIKE && Math.hypot(a.x + a.width / 2 - b.x - b.width / 2, a.y + a.height / 2 - b.y - b.height / 2) < 0.25 * a.width && looksAlike(film, last, shot, her, who)) {
         found.push({ what: 'cut_alike', ...at, from: round(shot.start), to: round(shot.start), segments: [last.id, shot.id], how: 'The shot before is nearly the same: cut from one to the other it looks like a mistake. Take one much nearer or farther, or give this one a fadeIn, which passes from one to the other.' })

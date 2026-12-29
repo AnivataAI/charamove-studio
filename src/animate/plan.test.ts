@@ -231,3 +231,14 @@ test('one id is never two things after a step back', () => {
   another()
   assert.throws(() => store.undoOwn(ai), /conflict/)
 })
+
+test('a shot cut between parts while it comes over goes on doing so, whichever of them goes in', () => {
+  const her = { size: { width: 1133, height: 1511 }, face: { x: 367, y: 304, width: 433, height: 437 } }
+  const film = done({ ...newFilm('f', ''), seconds: 12 }, [shot('a', 0, 4, 'whole'), { do: 'add', segment: { ...shot('b', 4, 8, 'close').segment, fadeIn: 3 } }], 'hand')
+  const planning = plan(film, [{ do: 'change', id: 'b', set: { depth: 0.5 } }], { title: 'x', parts: [part('p1', 0, 5), part('p2', 5, 12)] })
+  for (const only of [['p1'], ['p2']]) {
+    const cut = done(planning, takenIn(planning, { only, her }), 'hand')
+    assert.equal(cut.segments.length, 3)
+    for (const time of [4.5, 4.99, 5.01, 6, 8]) assert.ok(Math.abs(viewAt(cut, time, her).width - viewAt(film, time, her).width) < 1.5, `${only} ${time}`)
+  }
+})
