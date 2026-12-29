@@ -144,8 +144,10 @@ export function heldWith(held: Held, gestures: Gestures): Held {
 
 /** Whether anything is off its place, so what is drawn over the figure (a box, a point) would not fit. */
 export function isPosed(held: Held): boolean {
-  return isHeadMoved(held) || held.gesture !== 'rest' || MOVING.some(name => (held.fine?.[name] ?? 0) !== 0)
+  return isShifted(held) || held.gesture !== 'rest'
 }
+/** Whether what is drawn of her is elsewhere than at rest, but for the hands that are up. */
+export const isShifted = (held: Held): boolean => isHeadMoved(held) || MOVING.some(name => (held.fine?.[name] ?? 0) !== 0)
 /** What of her fine controls moves what is drawn of her elsewhere. */
 const MOVING: readonly FineName[] = ['lean', 'bend', 'rise', 'torso', 'armsOut', 'armsAside', 'armLeft', 'armRight', 'bangsLeft', 'bangsMiddle', 'bangsRight']
 

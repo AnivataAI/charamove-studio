@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { FIGURE_LIGHT_PRESETS } from '@myriad-you/figure-player'
-import { AT_REST, canGesture, controlsOf, driverOf, FINE_NAMES, fineIn, fineWith, gesturesOf, goesOn, handFor, heldWith, isAtRest, isPosed, isTurned, lightOf, LIGHTS, lookingTo, posesOf, tourOf, withinReach } from './looking.ts'
+import { AT_REST, canGesture, controlsOf, driverOf, FINE_NAMES, fineIn, fineWith, gesturesOf, goesOn, handFor, heldWith, isAtRest, isPosed, isShifted, isTurned, lightOf, LIGHTS, lookingTo, posesOf, tourOf, withinReach } from './looking.ts'
 
 const arm = (side: string, gesture: string) => ({ name: `${gesture}-${side}`, role: 'arm-variant', side, armVariant: { gesture } })
 const drawn = gesturesOf({ layers: [{ name: 'hand', role: 'handwear', side: 'L' }, arm('L', 'wave'), arm('R', 'wave'), arm('R', 'chin'), arm('R', 'unheard-of')] })
@@ -93,6 +93,7 @@ test('one thing of her set by itself takes the place of what the rest has it, an
   assert.equal(driverOf(fineWith(AT_REST, 'lookY', 1)).gazeY, -1)
   assert.equal(driverOf(fineWith(AT_REST, 'lidLeft', 0.5)).autoBlink, false)
   assert.ok(isPosed(fineWith(AT_REST, 'armLeft', 1)) && !isPosed(fineWith(AT_REST, 'iris', 1.2)))
+  assert.ok(isShifted(fineWith(AT_REST, 'lean', 1)) && !isShifted({ ...AT_REST, gesture: 'wave' }) && isPosed({ ...AT_REST, gesture: 'wave' }))
 })
 
 test('she talks, or keeps still, as told', () => {

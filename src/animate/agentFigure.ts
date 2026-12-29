@@ -25,7 +25,7 @@ import { touchedBetween } from '../figureLog.ts'
 import { HAIR, hairOf } from '../hair.ts'
 import { current } from '../host.ts'
 import { CONTROLS } from './motion.ts'
-import { AT_REST, canGesture, controlsOf, facedWith, FINE_NAMES, gesturesOf, handFor, headOf, heldWith, isAtRest, isPosed, withinReach } from '../looking.ts'
+import { AT_REST, canGesture, controlsOf, facedWith, FINE_NAMES, gesturesOf, handFor, headOf, heldWith, isAtRest, isShifted, withinReach } from '../looking.ts'
 import { mayGoOn } from '../livliv/made.ts'
 import { canvasOf } from '../newPiece.ts'
 import { drawShape, SCALE, shapeOf } from '../shape.ts'
@@ -581,7 +581,7 @@ export class AgentFigure {
     const gestures = gesturesOf(playback)
     const remark = number === undefined ? null : remarkOf(ofFigure(figure.key), number)
     const helds = remark ? [heldWith(remark.held ?? AT_REST, gestures)] : poses.map(pose => heldOf(pose, gestures, held, looksOf(playback), controlsOf(playback)))
-    if (over === 'bones' && helds.some(isPosed)) throw new NotDone('bad_value', 'over bones is drawn where she is at rest: the head must be straight, the face one that does not move it, no hand up, and no controls set that move the body, arms or bangs.')
+    if (over === 'bones' && helds.some(isShifted)) throw new NotDone('bad_value', 'over bones is drawn where she is at rest: the head must be straight, the face one that does not move it, and no controls set that move the body, arms or bangs.')
     const names = remark ? [`remark ${remark.id}`] : shake ? SHAKEN.map(at => `${at} s`) : poses.map((pose, index) => nameOf(pose, helds[index]))
     const rev = now && revOf(now.hands)
     const { id, leftOut, notes } = old !== undefined ? { id: old, leftOut: [], notes: [] } : saved ? { id: now!.out.version, leftOut: [], notes: [] } : await now!.hands.made()
