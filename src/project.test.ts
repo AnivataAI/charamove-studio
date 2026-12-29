@@ -40,10 +40,10 @@ test('what is unsaved comes along, but not over what is unsaved here', async () 
   const figures: ProjectOpened['figures'] = ['a', 'b', 'c'].map(key => ({ key, figure: { key, name: key, versions: [`${key}1`] }, unsaved: key === 'c' ? null : { base: `${key}1`, draft } }))
   const host = { openProject: async () => ({ figures, film: null, characters: [] }) } as unknown as StudioHost
   const taken = await takeProject(host, '/x.charaproj', { onShare: () => {}, signal: new AbortController().signal })
-  assert.deepEqual(taken.draftsLeft.map(({ key }) => key), ['b'])
+  assert.deepEqual(taken.draftsLeft.map(({ figure, why }) => [figure.key, why]), [['b', 'mine']])
   assert.deepEqual(kept, { 'studio-draft:b:b1': '{"changes":{"x":1}}', 'studio-draft:a:a1': JSON.stringify(draft) })
   // The same once more is no other.
-  assert.deepEqual((await takeProject(host, '/x.charaproj', { onShare: () => {}, signal: new AbortController().signal })).draftsLeft.map(({ key }) => key), ['b'])
+  assert.deepEqual((await takeProject(host, '/x.charaproj', { onShare: () => {}, signal: new AbortController().signal })).draftsLeft.map(({ figure, why }) => [figure.key, why]), [['b', 'mine']])
 })
 
 test('a project by its ending, and one of a newer studio by what is said of it', () => {

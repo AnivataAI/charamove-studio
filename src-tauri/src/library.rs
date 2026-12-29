@@ -313,11 +313,14 @@ impl Library {
         Ok(laid)
     }
 
+    /// Said of what is laid out and is not what it is named as, or is nothing the studio can use.
+    pub(crate) const UNSOUND: &str = "unsound";
+
     /// Lays out a package that has to be `id` by its content.
     pub(crate) fn lay(&self, laid: &Path, id: &str, manifest_bytes: &[u8], atlas: &[u8]) -> Result<(), String> {
-        let manifest = check_package(manifest_bytes, atlas)?;
+        let manifest = check_package(manifest_bytes, atlas).map_err(|error| if error.starts_with("package-") { error } else { Self::UNSOUND.into() })?;
         if package_id(atlas, &manifest) != id {
-            return Err("another package".into());
+            return Err(Self::UNSOUND.into());
         }
         let dir = laid.join("packages").join(id);
         fs::create_dir_all(&dir)
@@ -328,25 +331,37 @@ impl Library {
 
     /// Lays out a picture that has to be `hash` by its content.
     pub(crate) fn lay_image(&self, laid: &Path, hash: &str, png: &[u8]) -> Result<(), String> {
-        if image_id(png) != hash {
-            return Err("another picture".into());
+        if image_id(png) != hash || decoded(png).is_err() {
+            return Err(Self::UNSOUND.into());
         }
-        decoded(png)?;
         write_synced(&laid.join("images").join(format!("{hash}.png")), png).map_err(|error| error.to_string())
     }
 
     /// Keeps all that was laid out, and `hers` as figures: one that is here already gets the versions it has not, after
-    /// its own, and shows theirs when `shown`; the others are figures of their own. Gives each as it is here.
-    pub(crate) fn take_laid(&self, laid: &Path, hers: &[Hers], shown: bool) -> Result<Vec<Figure>, String> {
+    /// its own, and shows theirs when `shown`; the others are figures of their own. Gives each as it is here. `found`:
+    /// the packages and the pictures that were not laid out, being kept here then; when one was removed since, nothing is
+    /// done (`library-changed`).
+    pub(crate) fn take_laid(&self, laid: &Path, hers: &[Hers], shown: bool, found: &[HashSet<String>; 2]) -> Result<Vec<Figure>, String> {
         // Held from here on: what is found kept is not removed before the figures are there.
         let _held = self.figures.lock().expect("library lock");
+        let [packages, images] = found;
+        if !packages.iter().all(|id| self.keeps(id)) || !images.iter().all(|hash| self.has_image(hash)) {
+            return Err("library-changed".into());
+        }
         let mut figures = self.read_figures()?;
+        // Those that come together stay apart, whatever versions they share.
+        let before = figures.figures.len();
         let mut new: HashSet<String> = HashSet::new();
         for shelf in ["packages", "images"] {
             for from in entries(&laid.join(shelf))? {
                 let name = from.file_name().and_then(|name| name.to_str()).unwrap_or_default();
                 let to = self.root.join(shelf).join(name);
-                if !to.exists() {
+                let whole = if shelf == "packages" { self.keeps(name) } else { to.is_file() };
+                if !whole {
+                    // Half a package, left when the studio was stopped.
+                    if to.is_dir() {
+                        fs::remove_dir_all(&to).map_err(|error| error.to_string())?;
+                    }
                     fs::rename(&from, &to).map_err(|error| error.to_string())?;
                     new.insert(name.to_owned());
                 }
@@ -373,7 +388,7 @@ impl Library {
                 }
             }
             let index = figures.figures.iter().position(|figure| figure.key == her.key && figure.versions.iter().any(|id| versions.contains(id)))
-                .or_else(|| figures.figures.iter().position(|figure| figure.versions.iter().any(|id| versions.contains(id))));
+                .or_else(|| figures.figures[..before].iter().position(|figure| figure.versions.iter().any(|id| versions.contains(id))));
             let wanted = her.shown.as_ref().filter(|id| versions.contains(id)).or(versions.last()).cloned();
             let index = match index {
                 Some(index) => index,
@@ -487,13 +502,18 @@ impl Library {
 
     /// The package a figure's edits are made on, for the package `id` it shows: its `editBase`, or
     /// `id` itself when no record made it. None when it was edited elsewhere and that package is
-    /// not here: it can be looked at and exported, not edited.
+    /// not here, or a picture its record names is not: it can be looked at and exported, not edited.
     pub fn base_of(&self, id: &str) -> Result<Option<String>, String> {
         if self.view_only.lock().expect("library lock").contains(id) {
             return Ok(None);
         }
         let manifest: Value = serde_json::from_slice(&self.manifest(id)?).map_err(|error| error.to_string())?;
         let playback = manifest.get("anime25dPlayback");
+        // A record this studio cannot read is told of when it is saved.
+        let record = playback.and_then(|playback| playback.get("editRecord")).and_then(|record| serde_json::from_value::<EditRecord>(record.clone()).ok());
+        if record.is_some_and(|record| record.images().iter().any(|hash| !self.has_image(hash))) {
+            return Ok(None);
+        }
         let edited = playback.is_some_and(|playback| playback.get("editRecord").is_some() || playback.get("editBase").is_some());
         match playback.and_then(|playback| playback.get("editBase")).and_then(Value::as_str) {
             None if !edited => Ok(Some(id.to_owned())),
@@ -1254,9 +1274,8 @@ pub(crate) fn unique() -> String {
     format!("{}-{nanos}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
 }
 
-/// The manifest, when the two files are a package the player can draw.
-/// Reads the manifest; a figure made in a way this studio does not know, or written in a format it does not, is
-/// `package-newer`, whatever else is in her package.
+/// Reads the manifest; a figure made in a way this studio does not know, or written in a later format than it does, is
+/// `package-newer`, whatever else is in her package; in one before those, `package-older`.
 pub(crate) fn refuse_newer(manifest: &[u8]) -> Result<Value, String> {
     let manifest: Value = serde_json::from_slice(manifest).map_err(|error| format!("{MANIFEST}: {error}"))?;
     // One that says nothing was made before packages said it.
@@ -1264,10 +1283,15 @@ pub(crate) fn refuse_newer(manifest: &[u8]) -> Result<Value, String> {
         None | Some(Value::Null) => true,
         Some(generation) => generation.as_str() == Some(GENERATION),
     };
-    let read = manifest.pointer("/anime25dPlayback/version").and_then(Value::as_f64).is_none_or(|version| PLAYBACK_VERSIONS.iter().any(|known| *known as f64 == version));
-    if known && read { Ok(manifest) } else { Err("package-newer".into()) }
+    let version = manifest.pointer("/anime25dPlayback/version").and_then(Value::as_f64);
+    let is = |test: fn(f64, f64) -> bool| version.is_some_and(|version| PLAYBACK_VERSIONS.iter().all(|known| test(version, *known as f64)));
+    if !known || is(|version, known| version > known) {
+        return Err("package-newer".into());
+    }
+    if is(|version, known| version != known) { Err("package-older".into()) } else { Ok(manifest) }
 }
 
+/// The manifest, when the two files are a package the player can draw.
 fn check_package(manifest: &[u8], atlas: &[u8]) -> Result<Value, String> {
     if !atlas.starts_with(PNG_SIGNATURE) {
         return Err(format!("{ATLAS} is not a PNG image"));
@@ -1740,6 +1764,9 @@ pub(crate) mod tests {
         fs::rename(home.path().join("atlas.png"), from.join(ATLAS)).unwrap();
         say(&|manifest| manifest["anime25dPlayback"]["version"] = json!(99));
         assert_eq!(library.import(&from).unwrap_err(), "package-newer");
+        // One before those it reads is no newer.
+        say(&|manifest| manifest["anime25dPlayback"]["version"] = json!(6));
+        assert_eq!(library.import(&from).unwrap_err(), "package-older");
         assert!(library.figures().unwrap().is_empty());
 
         // One that says how it is made says so after a save, and in what is given away.

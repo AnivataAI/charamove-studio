@@ -562,7 +562,7 @@ export function App({ host, desk, updates, shown: onScreen, covered, settings, s
       if (await host.projectHasFilm(path)) return onFilmProject(path)
       const { figures: [figure], draftsLeft } = await bringProject(path)
       await show(figure, true)
-      if (draftsLeft.length > 0) setMessages(messages => [...messages, { text: copy.projectDraftLeft, bad: true }])
+      for (const { why } of draftsLeft) setMessages(messages => [...messages, { text: copy.projectDraftLeft[why], bad: true }])
       return
     }
     const figure = await host.importPackage(path)
@@ -581,6 +581,13 @@ export function App({ host, desk, updates, shown: onScreen, covered, settings, s
     await settle()
     const { shown, made, editable } = opened
     const figure = shownFigure ?? opened.figure
+    // The site's are fetched one by one, as they are looked at: all of them are to be in it.
+    if (figure.site) {
+      for (const id of figure.versions) {
+        if (how.signal.aborted) throw new Error('stopped')
+        await host.fetchVersion(figure.key, id)
+      }
+    }
     const called = nameOf(figure)
     return host.saveProject({ name: called, figures: [{ key: figure.key, name: called, versions: figure.versions, shown: shown.id, unsaved: editable && dirty ? { base: made.id, draft: latest.current } : null }] }, dir, how)
   }
@@ -1073,7 +1080,9 @@ export function App({ host, desk, updates, shown: onScreen, covered, settings, s
           case 'import': {
             if (isProject(what.path)) {
               if (await host.projectHasFilm(what.path)) throw new Error('project-film')
-              return (await bringProject(what.path, by.signal)).figures[0]
+              const { figures: [figure], draftsLeft: [left] } = await bringProject(what.path, by.signal)
+              if (opened?.figure.key === figure.key) await show(figure, true, false, by.signal)
+              return { ...figure, ...(left ? { draftLeft: left.why } : {}) }
             }
             const figure = await host.importPackage(what.path)
             setFigures(await host.figures())
@@ -2494,6 +2503,7 @@ export function App({ host, desk, updates, shown: onScreen, covered, settings, s
           target={opened.shown}
           held={still ? resting : held}
           version={version}
+          editable={opened.editable}
           dirty={dirty}
           onSave={async () => (await save())?.shown ?? null}
           onProject={writeProject}

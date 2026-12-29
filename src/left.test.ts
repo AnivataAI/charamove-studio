@@ -65,3 +65,18 @@ test('changes of what was split off are of a piece that is there', () => {
   const read = readDraft({ ...off('objects:split-a'), assigned }, rows)
   assert.deepEqual([read?.lost, read?.draft.changes, read?.draft.assigned], [0, off('objects:split-a').changes, assigned])
 })
+
+test('what a file says was added or changed is taken up only when it reads as such', () => {
+  const shape = { image: 'h', width: 4, height: 4, scale: 100, turn: 0, flip: false, middle: [2, 2] }
+  const pin = { target: 'headwear:x', label: 'pin', image: 'h', width: 4, height: 4, x: 1, y: 2, mount: 'face', place: { above: 'face' }, motion: null }
+  const added = [
+    { ...pin, asks: { shape } },
+    { ...pin, target: 'headwear:a', motion: {} },
+    { ...pin, target: 'headwear:b', asks: { shape: { ...shape, scale: 1e9 } } },
+    { ...pin, target: 'headwear:c', x: null },
+    { ...pin, target: 'headwear:d', place: {} },
+    null,
+  ]
+  const read = readDraft({ changes: { earwear: { recolor: { hue: 'x' } }, neckwear: { removed: true } }, added, unmatched: [null, { op: 'remove', target: 'z' }] }, rows)
+  assert.deepEqual([read?.draft.added, read?.draft.changes, read?.draft.unmatched], [[added[0]], { neckwear: { removed: true } }, [{ op: 'remove', target: 'z' }]])
+})

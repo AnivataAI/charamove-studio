@@ -104,11 +104,11 @@ A `.chara` file is a ZIP with the package's two files at its root: `manifest.jso
 
 ## Which packages open
 
-A package says how its figure is made in `figureGeneration` (`a1` when it says nothing) and which version of the format it is written in, in `anime25dPlayback.version`. The app opens the generation in `src/generation.ts` and the versions the player's export crate lists. Anything else is refused with `package-newer`, never opened by guess. Saving and exporting keep `figureGeneration` as it is, and the figures the app makes itself carry it.
+A package says how its figure is made in `figureGeneration` (`a1` when it says nothing) and which version of the format it is written in, in `anime25dPlayback.version`. The app opens the generation in `src/generation.ts` and the versions the player's export crate lists. A later one is refused with `package-newer` and an earlier one with `package-older`, never opened by guess. Saving and exporting keep `figureGeneration` as it is, and the figures the app makes itself carry it.
 
 ## Project files
 
-A `.charaproj` file is a ZIP. `project.json` has `format` (`charamove-project`), `version`, the version of the app that wrote it, and the figures with their versions and unsaved changes. Beside it are `packages/<id>/`, `images/<hash>.png` and, for a film, `animation.json`, `media/<hash>.<ext>` and `characters/<hash>.<ext>`. Everything is taken in by its content: a package or file that is not what its name says makes the whole file refused, and nothing of it is kept. Raise `VERSION` in `project_file.rs` when an earlier app could not open the file in full.
+A `.charaproj` file is a ZIP. `project.json` has `format` (`charamove-project`), `version`, the version of the app that wrote it, and the figures with their versions and unsaved changes. Beside it are `packages/<id>/`, `images/<hash>.png` and, for a film, `animation.json`, `media/<hash>.<ext>` and `characters/<hash>.<ext>`. Everything is taken in by its content: a package or file that is not what its name says makes the whole file refused, and no figure or film is added. Raise `VERSION` in `project_file.rs` when an earlier app could not open the file in full.
 
 ## Third-party work
 

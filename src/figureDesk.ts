@@ -111,8 +111,8 @@ export interface FigureHands {
   onGround: <T>(work: (lay: Lay) => Promise<T>) => Promise<T>
   /** The package she would be saved as. */
   made: () => Promise<{ id: string, leftOut: LeftOut[], notes: string[] }>
-  /** Does `what`; gives the figure it brought, if it did. */
-  manage: (by: By, label: string, what: Managed) => Promise<Figure | null>
+  /** Does `what`; gives the figure it brought, if it did, and why what was unsaved on her in a project did not come. */
+  manage: (by: By, label: string, what: Managed) => Promise<Figure & { draftLeft?: 'mine' | 'room' } | null>
   /** Asks the user, in a sheet of the studio's own that says who asks, and does it when they say yes. `held`: they were not asked, since the layer holds part of these pieces. */
   ask: (by: By, asked: Asked) => Promise<Answer | { held: string[] }>
   /** Whether an image service is connected. */

@@ -10,7 +10,7 @@
 //! One comes from anyone: nothing in it is taken by the name it has there, only what the figures and the film name, by
 //! its content, and no more than may be.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs::{self, File};
 use std::io::{BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
@@ -24,21 +24,27 @@ use zip::{CompressionMethod, ZipArchive, ZipWriter};
 use crate::animations::{Animations, FILM};
 use crate::characters::Characters;
 use crate::chara_file::{MOST_ATLAS, MOST_MANIFEST};
-use crate::film_file::{MOST_ALL, MOST_FILES, Telling, Told, entry, film_in, media_of, trim};
+use crate::film_file::{MOST_ALL, MOST_FILM, Telling, Told, entry, film_in, media_of, trim};
 use crate::library::{ATLAS, Figure, Library, MANIFEST, MAX_IMAGE_BYTES, edit_base, hashes};
 use crate::package_id::is_package_id;
 
 pub const ENDING: &str = "charaproj";
 const ABOUT: &str = "project.json";
+/// This studio's version.
+const OWN: &str = env!("CARGO_PKG_VERSION");
 const FORMAT: &str = "charamove-project";
 /// Raised when a studio that knows only those before could not take one in whole.
 const VERSION: u64 = 1;
 const MOST_ABOUT: u64 = 64 * 1024 * 1024;
 /// More than a film has; what else there is is left.
 const MOST_FIGURES: usize = 100;
+/// Two for each version of a figure, and all else.
+const MOST_ENTRIES: usize = 20_000;
 
 const NOT_ONE: &str = "project-not-one";
 const LARGE: &str = "project-large";
+/// Said of what is to be written, where opening it says `LARGE`.
+const MUCH: &str = "project-much";
 const BROKEN: &str = "project-broken";
 const NEWER: &str = "project-newer";
 
@@ -128,6 +134,9 @@ pub fn save(library: &Library, films: &Animations, characters: &Characters, want
             files.push((entry(&hash, &ext), films.media_path(&hash, &ext)?));
         }
         let text = film.to_string().into_bytes();
+        if text.len() as u64 > MOST_FILM {
+            return Err(MUCH.into());
+        }
         for hash in hashes(&text).collect::<BTreeSet<_>>() {
             if let Some((file, ext)) = characters.kept(&hash) {
                 files.push((format!("characters/{hash}.{ext}"), file));
@@ -158,6 +167,9 @@ pub fn save(library: &Library, films: &Animations, characters: &Characters, want
     let mut ahead: Vec<String> = packages.iter().cloned().collect();
     while let Some(id) = ahead.pop() {
         let manifest = library.manifest(&id)?;
+        if manifest.len() as u64 > MOST_MANIFEST {
+            return Err(MUCH.into());
+        }
         images.extend(named(&manifest, |hash| library.has_image(hash)));
         // What she was made on, to be changed further.
         if let Ok(Some(base)) = edit_base(&manifest) && library.has_package(&base) && packages.insert(base.clone()) {
@@ -170,20 +182,27 @@ pub fn save(library: &Library, films: &Animations, characters: &Characters, want
     if figures.is_empty() && wanted.film.is_none() {
         return Err("no such figure".into());
     }
-    let about = Project { format: FORMAT.into(), version: VERSION, studio: env!("CARGO_PKG_VERSION").into(), figures };
+    let many = figures.len() > MOST_FIGURES;
+    let about = Project { format: FORMAT.into(), version: VERSION, studio: OWN.into(), figures };
+    let about = serde_json::to_vec(&about).map_err(|error| error.to_string())?;
+    let about_bytes = about.len() as u64;
     // First, so that what it is is read at once.
-    texts.insert(0, (ABOUT.into(), serde_json::to_vec(&about).map_err(|error| error.to_string())?));
+    texts.insert(0, (ABOUT.into(), about));
 
     let mut open = Vec::new();
     let mut all: u64 = texts.iter().map(|(_, text)| text.len() as u64).sum();
     for (name, path) in files {
         let file = File::open(path).map_err(|_| "media-lost")?;
-        all += file.metadata().map_err(|error| error.to_string())?.len();
+        let bytes = file.metadata().map_err(|error| error.to_string())?.len();
+        // No more than is taken in again, here and below. The film's own files were no larger when they were taken in.
+        if (name.starts_with("packages/") && bytes > MOST_ATLAS) || (name.starts_with("images/") && bytes > MAX_IMAGE_BYTES) {
+            return Err(MUCH.into());
+        }
+        all += bytes;
         open.push((name, file));
     }
-    // No more than is taken in again.
-    if all > MOST_ALL || open.len() + texts.len() > MOST_FILES || texts[0].1.len() as u64 > MOST_ABOUT {
-        return Err(LARGE.into());
+    if all > MOST_ALL || open.len() + texts.len() > MOST_ENTRIES || about_bytes > MOST_ABOUT || many {
+        return Err(MUCH.into());
     }
 
     let session = films.begin(dir, &wanted.name, ENDING)?;
@@ -235,10 +254,16 @@ fn looked(path: &Path) -> Result<(Value, ZipArchive<File>), String> {
     }
 }
 
-/// `NEWER`, with the version of the studio that wrote it when it says one.
+/// The numbers of a version, none when it has not three.
+fn numbers(version: &str) -> Option<Vec<u64>> {
+    let numbers: Vec<u64> = version.split('-').next()?.split('.').map(str::parse).collect::<Result<_, _>>().ok()?;
+    (numbers.len() == 3).then_some(numbers)
+}
+
+/// `NEWER`, with the version of the studio that wrote it when it says one that is newer than this.
 fn newer(about: &Value) -> String {
     let studio = about.get("studio").and_then(Value::as_str).unwrap_or_default();
-    let sound = !studio.is_empty() && studio.len() <= 32 && studio.chars().all(|each| each.is_ascii_alphanumeric() || ".-".contains(each));
+    let sound = studio.len() <= 32 && studio.chars().all(|each| each.is_ascii_alphanumeric() || ".-".contains(each)) && numbers(studio) > numbers(OWN);
     if sound { format!("{NEWER}:{studio}") } else { NEWER.to_owned() }
 }
 
@@ -260,10 +285,17 @@ pub fn open(library: &Library, films: &Animations, characters: &Characters, path
 
 /// As `open`; `laid`: a folder of the library's own, to put things in until all of them are found sound.
 fn take(library: &Library, films: &Animations, characters: &Characters, zip: &mut ZipArchive<File>, figures: Vec<Hers>, laid: &Path, tell: &dyn Fn(f64) -> bool) -> Result<Opened, String> {
-    if zip.len() > MOST_FILES || figures.len() > MOST_FIGURES {
+    if zip.len() > MOST_ENTRIES || figures.len() > MOST_FIGURES {
         return Err(LARGE.into());
     }
-    let film = film_in(zip).map_err(|error| if error == "film-newer" { error } else { BROKEN.into() })?;
+    let film = film_in(zip).map_err(|error| match error.as_str() {
+        "film-newer" => error,
+        "film-large" => LARGE.into(),
+        _ => BROKEN.into(),
+    })?;
+    // What of the library's is no such thing, and not that it could not be written.
+    let unsound = |error: String| if error == Library::UNSOUND { BROKEN.into() } else { error };
+    let mut found = [HashSet::new(), HashSet::new()];
     if figures.is_empty() && film.is_none() {
         return Err(BROKEN.into());
     }
@@ -300,12 +332,13 @@ fn take(library: &Library, films: &Animations, characters: &Characters, zip: &mu
     let mut ahead: Vec<String> = packages.iter().cloned().collect();
     while let Some(id) = ahead.pop() {
         let manifest = if library.keeps(&id) {
+            found[0].insert(id.clone());
             library.manifest(&id)?
         } else {
             // One she was made on may never have been where this was written: then she is only looked at here too.
             let manifest = read(zip, &package_entry(&id, MANIFEST), MOST_MANIFEST, &mut telling)?.ok_or(BROKEN)?;
             let atlas = read(zip, &package_entry(&id, ATLAS), MOST_ATLAS, &mut telling)?.ok_or(BROKEN)?;
-            library.lay(laid, &id, &manifest, &atlas).map_err(|error| if error == "package-newer" { error } else { BROKEN.into() })?;
+            library.lay(laid, &id, &manifest, &atlas).map_err(unsound)?;
             manifest
         };
         images.extend(hashes(&manifest));
@@ -319,16 +352,22 @@ fn take(library: &Library, films: &Animations, characters: &Characters, zip: &mu
     }
     for hash in images {
         if library.has_image(&hash) {
+            found[1].insert(hash);
             continue;
         }
         // Not every hash is a picture's.
         if let Some(png) = read(zip, &image_entry(&hash), MAX_IMAGE_BYTES, &mut telling)? {
-            library.lay_image(laid, &hash, &png).map_err(|_| BROKEN)?;
+            library.lay_image(laid, &hash, &png).map_err(unsound)?;
         }
     }
 
     let mut brought = Vec::new();
     if let Some(film) = &film {
+        films.take_media(zip, &media_of(film)?, &mut telling).map_err(|error| match error.as_str() {
+            "film-large" => LARGE.into(),
+            "film-broken" => BROKEN.into(),
+            _ => error,
+        })?;
         let text = film.to_string();
         let theirs: BTreeMap<String, String> = zip.file_names().filter_map(|name| {
             let name = name.ok()?.into_owned();
@@ -340,14 +379,13 @@ fn take(library: &Library, films: &Animations, characters: &Characters, zip: &mu
             let bytes = read(zip, name, crate::characters::MOST_BYTES, &mut telling)?.ok_or(BROKEN)?;
             let file = laid.join(name.strip_prefix("characters/").filter(|name| !name.contains(['/', '\\'])).ok_or(BROKEN)?);
             fs::write(&file, bytes).map_err(|error| error.to_string())?;
-            if characters.import(&file).map_err(|_| BROKEN)? != hash {
+            if characters.import(&file).map_err(|error| if error.starts_with("livliv-") || error.starts_with("catchlight-") { BROKEN.into() } else { error })? != hash {
                 return Err(BROKEN.into());
             }
             brought.push(hash);
         }
-        films.take_media(zip, &media_of(film)?, &mut telling).map_err(|error| if error.starts_with("film-") { BROKEN.into() } else { error })?;
     }
-    let here = library.take_laid(laid, &figures, film.is_none())?;
+    let here = library.take_laid(laid, &figures, film.is_none(), &found)?;
     let figures = figures.into_iter().zip(here).map(|(her, figure)| Arrived { key: her.key, figure, unsaved: her.unsaved }).collect();
     Ok(Opened { figures, film: film.map(|film| film.to_string()), characters: brought })
 }
@@ -487,6 +525,46 @@ mod tests {
     }
 
     #[test]
+    fn figures_that_share_a_version_come_as_the_figures_they_were() {
+        let dir = tempfile::tempdir().unwrap();
+        let (one, mira) = studio(dir.path(), "one");
+        let red = one.recoloured(&mira.key, 10);
+        let nana = Hers { key: red.versions[1].clone(), name: "Nana".into(), versions: vec![red.versions[1].clone(), mira.key.clone()], ..hers(&red) };
+        let file = one.save(None, vec![Hers { versions: vec![mira.key.clone()], shown: None, ..hers(&red) }, nana], dir.path()).unwrap();
+        let other = Studio::at(dir.path().join("other"));
+        // Half of one of them is there, from a studio that was stopped.
+        fs::create_dir_all(other.root.join("packages").join(&mira.key)).unwrap();
+        let names: Vec<String> = other.open(&file).unwrap().figures.into_iter().map(|her| her.figure.name).collect();
+        assert_eq!(names, ["Mira", "Nana"]);
+        assert!(other.library.atlas(&mira.key).is_ok());
+        // Again: they are those that are there.
+        other.open(&file).unwrap();
+        assert_eq!(other.library.figures().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn what_was_here_and_was_removed_meanwhile_is_not_counted_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let (one, mira) = studio(dir.path(), "one");
+        let other = Studio::at(dir.path().join("other"));
+        let laid = other.library.lay_out().unwrap();
+        other.library.lay(&laid, &mira.key, &one.library.manifest(&mira.key).unwrap(), &one.library.atlas(&mira.key).unwrap()).unwrap();
+        let found = [HashSet::from(["0".repeat(64)]), HashSet::new()];
+        assert_eq!(other.library.take_laid(&laid, &[hers(&mira)], true, &found).unwrap_err(), "library-changed");
+        assert!(!other.library.keeps(&mira.key) && other.library.figures().unwrap().is_empty());
+    }
+
+    #[test]
+    fn more_than_is_taken_in_is_not_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let (one, mira) = studio(dir.path(), "one");
+        let many = vec![hers(&mira); MOST_FIGURES + 1];
+        assert_eq!(one.save(None, many, dir.path()).unwrap_err(), MUCH);
+        File::options().write(true).open(one.library.package_path(&mira.key, ATLAS).unwrap()).unwrap().set_len(MOST_ATLAS + 1).unwrap();
+        assert_eq!(one.save(None, vec![hers(&mira)], dir.path()).unwrap_err(), MUCH);
+    }
+
+    #[test]
     fn a_film_goes_with_its_figures_its_media_and_others_characters() {
         let dir = tempfile::tempdir().unwrap();
         let (one, mira) = studio(dir.path(), "one");
@@ -547,8 +625,9 @@ mod tests {
         assert_eq!(said(about(&|about| (about["version"], about["studio"]) = (json!(VERSION + 1), json!("<b>")))), NEWER);
         assert_eq!(said(about(&|about| about["figures"][0]["versions"] = json!(["../../x"]))), BROKEN);
         assert_eq!(said(about(&|about| about["figures"] = json!([]))), BROKEN);
-        // A figure of a kind this studio does not know is told of with the studio that does.
-        assert_eq!(said(manifests(&|manifest| manifest["figureGeneration"] = json!("z9"))), format!("project-newer:{}", env!("CARGO_PKG_VERSION")));
+        // A figure of a kind this studio does not know; the studio it says wrote it is no newer, and is not named.
+        assert_eq!(said(manifests(&|manifest| manifest["figureGeneration"] = json!("z9"))), NEWER);
+        assert_eq!(said(manifests(&|manifest| manifest["anime25dPlayback"]["version"] = json!(6))), "package-older");
         // By its content, whatever name it is there under.
         assert_eq!(said(manifests(&|manifest| manifest["sourceMasterAssetId"] = json!("another"))), BROKEN);
         assert_eq!(said(changed(&file, |name, bytes| (!name.ends_with(ATLAS)).then_some(bytes))), BROKEN);

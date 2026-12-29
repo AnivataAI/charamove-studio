@@ -35,6 +35,8 @@ const NOT_IN: Readonly<Record<string, string>> = {
   'project-not-one': 'This file is not a project of the studio’s.',
   'project-broken': 'This project file is damaged: it has to be got again.',
   'project-large': 'What is in this project is too large to open.',
+  'package-older': 'It is in a format older than the studio reads: it has to be made again.',
+  'library-changed': 'Something it goes with was removed meanwhile. Bring it in again.',
   'project-film': 'This project is a film’s: open it with open_project, file. Its figures come with it.',
 }
 
@@ -123,7 +125,7 @@ export class AgentLibrary {
         if (newer !== null) throw new NotDone('needs_update', needsNewer(newer))
         throw new NotDone('bad_value', NOT_IN[said] ?? `It could not be brought in (${said.slice(0, 160)}). path must be the whole path of a figure’s .chara file or project (.charaproj), or of the folder of its package.`)
       })
-      return { data: { key: figure!.key, source_name: figure!.name, versions: figure!.versions.length, how: 'Open her with open_figure to change her, or put her in a film with open_project.' } }
+      return { data: { key: figure!.key, source_name: figure!.name, versions: figure!.versions.length, ...(figure!.draftLeft ? { unsaved_not_brought: figure!.draftLeft === 'mine' ? 'Something else is unsaved on her here, and stays; what was unsaved in the project was left out.' : 'What was unsaved in the project was left out: there is no room for it.' } : {}), how: 'Open her with open_figure to change her, or put her in a film with open_project.' } }
     }
     if (action === 'convert') {
       const one = characterOf(key)

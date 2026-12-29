@@ -53,14 +53,17 @@ export interface ProjectTaken {
   figures: Figure[]
   film: object | null
   characters: string[]
-  /** Those whose draft did not come: something else is unsaved on them here, or there is no room. */
-  draftsLeft: Figure[]
+  /** Those whose draft did not come: something else is unsaved on them here (`mine`), or there is no room. */
+  draftsLeft: { figure: Figure, why: 'mine' | 'room' }[]
 }
 
 /** Takes in the project in the file at `path`: its figures are there then, with what was unsaved on them. */
 export async function takeProject(host: StudioHost, path: string, how: Copying): Promise<ProjectTaken> {
   const { figures, film, characters } = await host.openProject(path, how)
-  const draftsLeft = figures.filter(({ figure, unsaved }) => unsaved && !bringDraft(figure, unsaved.base, unsaved.draft)).map(({ figure }) => figure)
+  const draftsLeft = figures.flatMap(({ figure, unsaved }) => {
+    const why = unsaved && bringDraft(figure, unsaved.base, unsaved.draft)
+    return why ? [{ figure, why }] : []
+  })
   return { figures: figures.map(({ figure }) => figure), film: film === null ? null : withFigures(JSON.parse(film) as object, figures), characters, draftsLeft }
 }
 

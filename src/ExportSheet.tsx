@@ -21,7 +21,7 @@ import { CharacterTerms } from './CharacterTerms'
 import { madeOf } from './livliv/made'
 import { Sheet } from './Sheet'
 
-export function ExportSheet({ host, name, target, held, version, dirty, onSave, onProject, onExported, onError, onClose }: {
+export function ExportSheet({ host, name, target, held, version, editable, dirty, onSave, onProject, onExported, onError, onClose }: {
   host: StudioHost
   /** The figure's. */
   name: string
@@ -30,6 +30,8 @@ export function ExportSheet({ host, name, target, held, version, dirty, onSave, 
   held: Held
   /** What the version `target` is called. */
   version: string
+  /** Whether what she was made on is here, to be changed further. */
+  editable: boolean
   dirty: boolean
   /** Saves first, and gives what was saved; null when it could not be (told already). */
   onSave: () => Promise<ExportTarget | null>
@@ -115,7 +117,7 @@ export function ExportSheet({ host, name, target, held, version, dirty, onSave, 
     <Sheet title={copy.exportTitle(name)} onClose={onClose} onEnter={nothing ? undefined : () => run(false)}>
       <div className="export-what">
         <Segments name={copy.exportWhat} value={what} choices={[{ value: 'package', name: copy.exportPackage }, { value: 'project', name: copy.exportProject }, { value: 'engine', name: copy.exportEngine }, { value: 'picture', name: copy.exportPicture }]} onPick={setWhat} />
-        <p className="hint">{what === 'package' ? (folder ? copy.exportPackageFolderHow : copy.exportPackageHow) : what === 'project' ? copy.exportProjectHow : what === 'engine' ? copy.exportEngineHow : copy.exportPictureHow(isAtRest(held) ? null : heldSaid(held))}</p>
+        <p className="hint">{what === 'package' ? (folder ? copy.exportPackageFolderHow : copy.exportPackageHow) : what === 'project' ? (editable ? copy.exportProjectHow : copy.exportProjectSeen) : what === 'engine' ? copy.exportEngineHow : copy.exportPictureHow(isAtRest(held) ? null : heldSaid(held))}</p>
         {what === 'package' && (
           <Field name={copy.exportFormat}>
             <Segments name={copy.exportFormat} value={folder ? 'folder' : 'file'} choices={[{ value: 'file', name: copy.exportOneFile }, { value: 'folder', name: copy.exportFolder }]} onPick={value => setFolder(value === 'folder')} />
