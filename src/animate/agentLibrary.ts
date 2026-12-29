@@ -18,21 +18,29 @@ import { characterOf } from '../characters.ts'
 import { alikeIn, faceName, forbidsChanges, madeOf } from '../livliv/made.ts'
 import { gesturesOf } from '../looking.ts'
 import { canvasOf } from '../newPiece.ts'
+import { newerBy } from '../project.ts'
 import { uncut } from '../updates.ts'
 import { piecesOf, readVersion } from '../versionRead.ts'
 import { heldOf, loaded, STEP_NAMES } from './agentFigure.ts'
 import { NotDone, refuseElsewhere } from './notDone.ts'
 
-/** Why a .chara file was not brought in, by what the shell says. */
+/** Said of a file a newer studio made; `version`: that one's, when it is told. */
+export const needsNewer = (version: string) => `This was made with a newer Charamove Studio${version ? ` (${version})` : ''} than this one, which does not open it. Ask the user to update the studio.`
+
+/** Why a .chara or project file was not brought in, by what the shell says. */
 const NOT_IN: Readonly<Record<string, string>> = {
   'chara-not-one': 'This file is not a Charamove figure: other programs end files of their own the same.',
   'chara-broken': 'This file is damaged: it has to be got again.',
   'chara-large': 'What is in this file is too large to open.',
+  'project-not-one': 'This file is not a project of the studio’s.',
+  'project-broken': 'This project file is damaged: it has to be got again.',
+  'project-large': 'What is in this project is too large to open.',
+  'project-film': 'This project is a film’s: open it with open_project, file. Its figures come with it.',
 }
 
 export interface Managing { figure?: string, action: 'rename' | 'put_aside' | 'put_back' | 'use_version' | 'discard' | 'bring_in' | 'convert' | 'read_site', name?: string, version?: string, path?: string, base_rev?: string, label?: string }
 export interface Asking { for: 'remove' | 'save_to_site' | 'use_version' | 'redraw', figure?: string, version?: string, piece?: string, layer?: string, words?: string, base_rev?: string }
-export interface Exporting { what?: 'layers' | 'package' | 'engine' | 'picture', name?: string, pose?: Pose, folder?: boolean, zip?: boolean, frames?: { groups?: FrameChoice['groups'], width?: number, fps?: number, none?: boolean } }
+export interface Exporting { what?: 'layers' | 'package' | 'project' | 'engine' | 'picture', name?: string, pose?: Pose, folder?: boolean, zip?: boolean, frames?: { groups?: FrameChoice['groups'], width?: number, fps?: number, none?: boolean } }
 
 /** The most of what is otherwise that is told at once. */
 const MOST = 200
@@ -106,12 +114,14 @@ export class AgentLibrary {
       return { data: { figures: site.shown.figures.map(({ key, name, versions, site }) => ({ key, source_name: name, worn: site!.worn, versions: versions.length })) } }
     }
     if (action === 'bring_in') {
-      if (path === undefined) throw new NotDone('bad_value', 'path is needed: a figure’s .chara file, or the folder of its package.')
+      if (path === undefined) throw new NotDone('bad_value', 'path is needed: a figure’s .chara file or project (.charaproj), or the folder of its package.')
       refuseElsewhere(path)
       await this.her.free(by, true)
       const figure = await does({ do: 'import', path }).catch((error) => {
         const said = String(error instanceof Error ? error.message : error)
-        throw new NotDone('bad_value', NOT_IN[said] ?? `It could not be brought in (${said.slice(0, 160)}). path must be the whole path of a figure’s .chara file or of the folder of its package.`)
+        const newer = newerBy(said)
+        if (newer !== null) throw new NotDone('needs_update', needsNewer(newer))
+        throw new NotDone('bad_value', NOT_IN[said] ?? `It could not be brought in (${said.slice(0, 160)}). path must be the whole path of a figure’s .chara file or project (.charaproj), or of the folder of its package.`)
       })
       return { data: { key: figure!.key, source_name: figure!.name, versions: figure!.versions.length, how: 'Open her with open_figure to change her, or put her in a film with open_project.' } }
     }
@@ -283,10 +293,18 @@ export class AgentLibrary {
     }
   }
 
-  /** Writes the version that is saved out: a package, a game engine's bundle, or a picture. */
+  /** Writes the version that is saved out: a package, a game engine's bundle, or a picture; or all of her, as a project. */
   async export({ what, name, pose = {}, folder = false, zip = false, frames }: Exporting, dir: string, by: By): Promise<Done> {
     await this.her.free(by)
-    const { out } = this.her.out()
+    const { hands, out } = this.her.out()
+    if (what === 'project') {
+      try {
+        const path = await uncut(() => hands.project(dir, { onShare: (share) => { this.recorded = share }, signal: by.signal ?? new AbortController().signal }))
+        return { data: { path, versions: out.figure.versions.length, with_unsaved: out.unsaved, how: 'manage_figure, bring_in opens it in another studio, where she can be changed on. For a player or an engine write package or engine.' } }
+      } finally {
+        this.recorded = null
+      }
+    }
     const wanted: Wanted = what === 'package' ? { what, folder } : what === 'picture' ? { what, held: heldOf(pose, gesturesOf(out.playback), out.onScreen.held) } : {
       what: 'engine', zip,
       frames: !frames || frames.none ? null : { groups: frames.groups ?? ALL_FRAMES.groups, width: String(frames.width ?? ALL_FRAMES.width) as FrameChoice['width'], fps: String(frames.fps ?? ALL_FRAMES.fps) as FrameChoice['fps'] },

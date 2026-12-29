@@ -10,12 +10,12 @@ use zip::result::ZipError;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
-use crate::library::{ATLAS, MANIFEST};
+use crate::library::{ATLAS, MANIFEST, refuse_newer};
 
 pub const ENDING: &str = "chara";
 /// The most either may be, unpacked.
-const MOST_MANIFEST: u64 = 64 * 1024 * 1024;
-const MOST_ATLAS: u64 = 256 * 1024 * 1024;
+pub(crate) const MOST_MANIFEST: u64 = 64 * 1024 * 1024;
+pub(crate) const MOST_ATLAS: u64 = 256 * 1024 * 1024;
 
 const NOT_ONE: &str = "chara-not-one";
 const LARGE: &str = "chara-large";
@@ -34,7 +34,13 @@ pub fn read(path: &Path) -> Result<(Vec<u8>, Vec<u8>), String> {
         return Err(NOT_ONE.into());
     }
     let mut zip = ZipArchive::new(file).map_err(|_| BROKEN)?;
-    Ok((entry(&mut zip, MANIFEST, MOST_MANIFEST)?, entry(&mut zip, ATLAS, MOST_ATLAS)?))
+    let manifest = entry(&mut zip, MANIFEST, MOST_MANIFEST)?;
+    // A newer one may have no such atlas: it is told what it is, not that it is none.
+    if refuse_newer(&manifest).is_err_and(|error| error == "package-newer") {
+        return Err("package-newer".into());
+    }
+    let atlas = entry(&mut zip, ATLAS, MOST_ATLAS)?;
+    Ok((manifest, atlas))
 }
 
 fn entry(zip: &mut ZipArchive<impl Read + Seek>, name: &str, most: u64) -> Result<Vec<u8>, &'static str> {

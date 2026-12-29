@@ -143,12 +143,36 @@ export interface AgentsPresent {
 /** What is told of copying a large file, once it takes a while, and what stops it: it throws 'stopped' then. */
 export interface Copying { onShare: (share: number) => void, signal: AbortSignal }
 
-async function copying(command: string, args: Record<string, unknown>, { onShare, signal }: Copying): Promise<string> {
+async function copying<T = string>(command: string, args: Record<string, unknown>, { onShare, signal }: Copying): Promise<T> {
+  if (signal.aborted) throw new Error('stopped')
   const [job, told] = [crypto.randomUUID(), new Channel<number>()]
   told.onmessage = onShare
   const stop = () => { void invoke('stop_film_file', { job }) }
   signal.addEventListener('abort', stop)
-  try { return await invoke<string>(command, { ...args, job, told }) } finally { signal.removeEventListener('abort', stop) }
+  try { return await invoke<T>(command, { ...args, job, told }) } finally { signal.removeEventListener('abort', stop) }
+}
+
+/** A figure as a project file has her. */
+export interface ProjectFigure {
+  key: string
+  name: string
+  /** Oldest first. */
+  versions: string[]
+  shown?: string
+  /** What is unsaved on her, and the package it is made on. */
+  unsaved?: { base: string, draft: unknown } | null
+}
+
+/** What a project file is written of: a figure, or film `film` with its figures. `name`: the file's. */
+export interface ProjectWanted { name: string, film?: string, figures: ProjectFigure[] }
+
+export interface ProjectOpened {
+  /** Each by its key there, and as she is here. */
+  figures: { key: string, figure: Figure, unsaved: { base: string, draft: unknown } | null }[]
+  /** The film's text; it is not kept yet. */
+  film: string | null
+  /** The characters of others' that came with it: they are there once `keepCharacter` says what they are. */
+  characters: string[]
 }
 
 export interface StudioHost {
@@ -268,9 +292,13 @@ export interface StudioHost {
   readFilm(id: string): Promise<unknown>
   /** Writes a film whole; `film.id` says which. Refused when one of a newer format is there. */
   writeFilm(film: { id: string }): Promise<void>
-  /** Writes film `id`, as it was last written, as one file in `dir` with its sounds, pictures and videos, not its figures; gives where. */
-  saveFilm(id: string, dir: string, how: Copying): Promise<string>
-  /** Takes in what is in the film in the file at `path`, its sounds, pictures and videos; gives the film, as text. */
+  /** Writes a figure, or a film as it was last written with its figures, sounds, pictures and videos, as one project file in `dir`; gives where. */
+  saveProject(wanted: ProjectWanted, dir: string, how: Copying): Promise<string>
+  /** Whether the project in the file at `path` is a film's; a figure's own otherwise. */
+  projectHasFilm(path: string): Promise<boolean>
+  /** Takes in what is in the project in the file at `path` (./project.ts has what is left to do). */
+  openProject(path: string, how: Copying): Promise<ProjectOpened>
+  /** Takes in what is in the film in the file at `path`, one without its figures, as studios wrote before there were projects; gives the film, as text. */
   takeFilm(path: string, how: Copying): Promise<string>
   importMedia(path: string): Promise<MediaKept>
   /** The sounds among `paths`, and in the folders among them. */
@@ -411,7 +439,9 @@ export const desktopHost: StudioHost = {
   sceneText: path => invoke('scene_text', { path }),
   films: () => invoke('films'),
   readFilm: async id => JSON.parse(await invoke<string>('read_film', { id })),
-  saveFilm: (id, dir, how) => copying('save_film', { id, dir }, how),
+  saveProject: (wanted, dir, how) => copying('save_project', { wanted, dir }, how),
+  projectHasFilm: path => invoke('project_has_film', { path }),
+  openProject: (path, how) => copying('open_project_file', { path }, how),
   takeFilm: (path, how) => copying('take_film', { path }, how),
   writeFilm: film => invoke('write_film', { id: film.id, film: JSON.stringify(film) }),
   importMedia: path => invoke('import_media', { path }),

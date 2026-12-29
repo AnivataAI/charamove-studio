@@ -5,7 +5,7 @@ import type { Whence } from './livliv/take'
 import type { By } from './animate/filmStore'
 import type { Draft, PieceRow, Playback, Step } from './edits'
 import type { FigureLog } from './figureLog'
-import type { Figure } from './host'
+import type { Copying, Figure } from './host'
 import type { Laid } from './animate/figurePaint'
 import type { Held } from './looking'
 import type { SiteState } from './site'
@@ -123,6 +123,8 @@ export interface FigureHands {
   choose: (piece: string) => void
   /** Reads the site's figures again: what came of it. */
   refresh: () => Promise<SiteState>
+  /** Writes her as a project into `dir`, with all her versions and what is unsaved; gives where. */
+  project: (dir: string, how: Copying) => Promise<string>
   /** Saves her on this computer; null when nothing is unsaved. `known`: that figure was on this computer already. */
   save: (by: By, name: string | undefined) => Promise<{ figure: Figure, leftOut: LeftOut[], notes: string[], known: boolean } | null>
 }
@@ -133,6 +135,8 @@ export class FigureDesk {
   onShow: () => boolean = () => true
   /** Which workspace is in front, and the language the studio speaks. */
   about: () => { front: 'figure' | 'film', language: string } | null = () => null
+  /** Told of figures that came in a project: the page lists them. */
+  came: (figures: readonly Figure[]) => Promise<void> = async () => {}
   /** The figures being removed, by key, and those that were: none is put in a film any more. */
   readonly gone = new Set<string>()
   /** The packages the film that is open has or may step back to: they are not removed. */
@@ -176,6 +180,7 @@ export function useHands(desk: FigureDesk, hands: FigureHands, of: string | null
       unsavedOn: figure => latest.current.unsavedOn(figure),
       choose: piece => latest.current.choose(piece),
       refresh: () => latest.current.refresh(),
+      project: (...asked) => latest.current.project(...asked),
       save: (...asked) => latest.current.save(...asked),
     }
     desk.hands = own

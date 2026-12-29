@@ -8,7 +8,7 @@ import type { Added, Change, Draft, Motion, PieceRow, Playback, Redrawn, Step } 
 import type { ExportTarget } from './exporting'
 import type { Answer, Answered, Asked, FigureDesk, Lay, LayersOut, LeftOut } from './figureDesk'
 import type { Part, Size } from './fitting'
-import type { Dropped, Figure, ImageChosen, LayerPut, Outcome, StudioHost } from './host'
+import type { Copying, Dropped, Figure, ImageChosen, LayerPut, Outcome, StudioHost } from './host'
 import type { Command } from './keys'
 import type { Painting } from './paintings'
 import type { Held } from './looking'
@@ -47,6 +47,8 @@ import { bodyReferences, carried, cutOtherwise, draftFrom, groundOf, isHair, isS
 import { facesOf, followed } from './faces'
 import { HealthSheet } from './HealthSheet'
 import { readFrom, takeAsFigure } from './livliv/take'
+import type { Given } from './project'
+import { isProject, newerBy, PROJECT_FILE, takeProject } from './project'
 import { ExportSheet } from './ExportSheet'
 import { useHands } from './figureDesk'
 import { FigureLog } from './figureLog'
@@ -202,7 +204,7 @@ const NONE_UP: { hand: ReturnType<typeof handsOf>[number], by: typeof NO_REACH }
 /** The figure's workspace. */
 interface Asking { going: boolean, /** Why what the service drew last came to nothing. */ wrong?: string, /** By which words what is on her was drawn. */ words?: string, end: (answered: Answer | { held: string[] }) => void }
 
-export function App({ host, desk, updates, shown: onScreen, covered, settings, switcher, agents, onConnect, onSettings, onKnown }: {
+export function App({ host, desk, updates, shown: onScreen, covered, settings, switcher, agents, onConnect, onSettings, onKnown, handed, onFilmProject }: {
   host: StudioHost
   /** Where an AI finds the figure that is open. */
   desk: FigureDesk
@@ -221,6 +223,10 @@ export function App({ host, desk, updates, shown: onScreen, covered, settings, s
   onSettings: (open: boolean) => void
   /** Told of the figures there are, here and on the site. */
   onKnown: (known: { figures: Figure[], site: SiteState }) => void
+  /** The file of a figure's project, opened in the other workspace. */
+  handed: Given | null
+  /** Has a film's project opened where films are. */
+  onFilmProject: (path: string) => void
 }) {
   const [figures, setFigures] = useState<Figure[]>([])
   const [openedAs, setOpened] = useState<Open | null>(null)
@@ -307,11 +313,18 @@ export function App({ host, desk, updates, shown: onScreen, covered, settings, s
   const wrong = useRef<string | undefined>(undefined)
   const fail = useCallback((error: unknown) => {
     const said = saidBy(error)
-    wrong.current = said === NOT_A_PACKAGE ? copy.notPackage : said === 'no-master' ? copy.noMaster : copy.charaErrors[said] ?? siteError(said) ?? copy.failed(said)
+    const newer = newerBy(said)
+    if (newer !== null) void updates.look(true)
+    const { state, version } = updates.snapshot()
+    wrong.current = newer !== null ? copy.newerStudio(newer, state === 'there' ? version : '') : said === NOT_A_PACKAGE ? copy.notPackage : said === 'no-master' ? copy.noMaster : copy.charaErrors[said] ?? siteError(said) ?? copy.failed(said)
     setMessages([{ text: wrong.current, bad: true }])
-  }, [])
+  }, [updates])
 
   useEffect(() => { host.figures().then(setFigures, fail) }, [host, fail])
+  desk.came = async (came) => {
+    for (const { key } of came) desk.gone.delete(key)
+    setFigures(await host.figures())
+  }
   // One opened again is there again.
   useEffect(() => { for (const { key } of figures) desk.gone.delete(key) }, [figures, desk])
 
@@ -509,6 +522,8 @@ export function App({ host, desk, updates, shown: onScreen, covered, settings, s
       // Opened again from its folder with a draft on it: that draft is the one here.
       // What is changed next is a step of its own, not more of what was saved.
       if (!left) setHistory(history => settled(sameDraft(history.present, saved, baseRows) ? history : changed(history, saved)))
+      // Nothing was unsaved: what is came with her project.
+      else if (!dirty && !figure.site) setHistory(history => settled(changed(history, left!)))
     } else {
       setHistory(startOf(left ?? saved))
       setStrokes(startOf([]))
@@ -533,15 +548,41 @@ export function App({ host, desk, updates, shown: onScreen, covered, settings, s
     }
   }, [fail])
 
+  /** Takes in the project in the file at `path`: a figure's own, not a film's. */
+  const bringProject = async (path: string, signal?: AbortSignal) => {
+    // What is unsaved here is kept as it is now, and stays.
+    if (opened) await settle()
+    const taken = await takeProject(host, path, { onShare: () => {}, signal: signal ?? new AbortController().signal })
+    await desk.came(taken.figures)
+    return taken
+  }
+
   const openFrom = (path: string) => run('working', async () => {
+    if (isProject(path)) {
+      if (await host.projectHasFilm(path)) return onFilmProject(path)
+      const { figures: [figure], draftsLeft } = await bringProject(path)
+      await show(figure, true)
+      if (draftsLeft.length > 0) setMessages(messages => [...messages, { text: copy.projectDraftLeft, bad: true }])
+      return
+    }
     const figure = await host.importPackage(path)
     setFigures(await host.figures())
     await show(figure, true)
   })
 
   const openPackage = async () => {
-    const path = await open({ title: copy.openHint, filters: [{ name: copy.charaFile, extensions: ['chara'] }] }).catch(fail)
+    const path = await open({ title: copy.openHint, filters: [{ name: copy.charaFile, extensions: ['chara', PROJECT_FILE] }] }).catch(fail)
     if (typeof path === 'string') await openFrom(path)
+  }
+
+  /** Writes the figure open as a project into `dir`, with what is unsaved. */
+  const writeProject = async (dir: string, how: Copying): Promise<string> => {
+    if (!opened) throw new Error('figure-closed')
+    await settle()
+    const { shown, made, editable } = opened
+    const figure = shownFigure ?? opened.figure
+    const called = nameOf(figure)
+    return host.saveProject({ name: called, figures: [{ key: figure.key, name: called, versions: figure.versions, shown: shown.id, unsaved: editable && dirty ? { base: made.id, draft: latest.current } : null }] }, dir, how)
   }
 
   const openFolder = async () => {
@@ -1030,6 +1071,10 @@ export function App({ host, desk, updates, shown: onScreen, covered, settings, s
             log.as(by, label, () => flushSync(() => edit(() => sizedAs(saved, latest.current))))
             return setShowing('saved')
           case 'import': {
+            if (isProject(what.path)) {
+              if (await host.projectHasFilm(what.path)) throw new Error('project-film')
+              return (await bringProject(what.path, by.signal)).figures[0]
+            }
             const figure = await host.importPackage(what.path)
             setFigures(await host.figures())
             return figure
@@ -1045,6 +1090,7 @@ export function App({ host, desk, updates, shown: onScreen, covered, settings, s
       return figure ?? null
     },
     refresh: () => withBusy(lookAtSite),
+    project: (dir, how) => withBusy(() => writeProject(dir, how)),
     painter: () => painter !== null,
     unsavedOn: figure => unsavedOn(figure),
     choose: piece => flushSync(() => {
@@ -1656,6 +1702,13 @@ export function App({ host, desk, updates, shown: onScreen, covered, settings, s
   useEffect(() => setMarked(null), [opened?.figure.key])
   useShortcuts(command, onScreen && !covered && !settings && !over)
   useEffect(() => onKnown({ figures, site }), [figures, site, onKnown])
+
+  const took = useRef<Given | null>(null)
+  useEffect(() => {
+    if (!handed || took.current === handed || !free) return
+    took.current = handed
+    void openFrom(handed.path)
+  }, [handed, free])
 
   const onDropped = useRef<(dropped: Dropped) => void>(() => {})
   onDropped.current = dropped => {
@@ -2443,6 +2496,7 @@ export function App({ host, desk, updates, shown: onScreen, covered, settings, s
           version={version}
           dirty={dirty}
           onSave={async () => (await save())?.shown ?? null}
+          onProject={writeProject}
           onExported={(path, savedFirst) => (savedFirst ? setMessages(messages => [...messages, { text: copy.exported(path), good: true, stays: true }]) : setMessages([{ text: copy.exported(path), good: true, stays: true }]))}
           onError={(error, savedFirst) => {
             if (!savedFirst) return fail(error)

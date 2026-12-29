@@ -24,13 +24,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use myriad_figure_edit::{EditError, EditRecord, Images, LayerPicture, Outcome, PartMotion, image_id, layer_picture};
-use myriad_figure_export::{ExportError, Frames, Options, Package, bundle, safe_name, write_dir, write_zip_file};
+use myriad_figure_export::{ExportError, Frames, Options, PLAYBACK_VERSIONS, Package, bundle, safe_name, write_dir, write_zip_file};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::awake::Awake;
 use crate::chara_file;
 use crate::package_id::{is_package_id, package_id};
+use crate::project_file::Hers;
 
 pub(crate) const MANIFEST: &str = "manifest.json";
 pub(crate) const ATLAS: &str = "atlas.png";
@@ -195,6 +196,9 @@ impl Images for Store<'_> {
     }
 }
 
+/// How the figures the studio opens are made, as a package's `figureGeneration` says it: `GENERATION` of src/generation.ts,
+/// whose test reads this.
+const GENERATION: &str = "a1";
 /// The longest side an atlas may have (docs/format.md §1.1).
 const MOST_ATLAS: u32 = 8192;
 /// The most characters a figure's name has.
@@ -203,7 +207,7 @@ const MAX_NAME: usize = 64;
 /// The largest side an image of a record may have (docs/edit-record.md §1).
 const MAX_IMAGE_SIDE: u32 = 8192;
 /// The largest file a picture is read from.
-const MAX_IMAGE_BYTES: u64 = 256 * 1024 * 1024;
+pub(crate) const MAX_IMAGE_BYTES: u64 = 256 * 1024 * 1024;
 
 pub struct Library {
     root: PathBuf,
@@ -282,6 +286,124 @@ impl Library {
         self.store("packages", &manifest, &atlas, &value).map(drop)
     }
 
+    /// Whether package `id` is kept here for good.
+    pub(crate) fn keeps(&self, id: &str) -> bool {
+        is_package_id(id) && self.root.join("packages").join(id).join(MANIFEST).is_file()
+    }
+
+    /// Where `file` of package `id` is.
+    pub(crate) fn package_path(&self, id: &str, file: &str) -> Result<PathBuf, String> {
+        ["packages", "site"].iter().map(|shelf| self.root.join(shelf).join(id).join(file)).find(|path| is_package_id(id) && path.is_file()).ok_or_else(|| format!("package {id} is missing its {file}"))
+    }
+
+    pub(crate) fn image_path(&self, hash: &str) -> PathBuf {
+        self.root.join("images").join(format!("{hash}.png"))
+    }
+
+    /// When package `id` was kept here, ms since 1970, as its folder has it.
+    pub(crate) fn kept_at(&self, id: &str) -> Option<u64> {
+        let kept = fs::metadata(self.root.join("packages").join(id)).and_then(|folder| folder.modified()).ok()?;
+        u64::try_from(kept.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis()).ok()
+    }
+
+    /// A folder to lay what is taken in out in, until all of it is found sound; emptied with the library's others.
+    pub(crate) fn lay_out(&self) -> Result<PathBuf, String> {
+        let laid = self.root.join("gone").join(unique());
+        ["packages", "images"].iter().try_for_each(|shelf| fs::create_dir_all(laid.join(shelf))).map_err(|error| error.to_string())?;
+        Ok(laid)
+    }
+
+    /// Lays out a package that has to be `id` by its content.
+    pub(crate) fn lay(&self, laid: &Path, id: &str, manifest_bytes: &[u8], atlas: &[u8]) -> Result<(), String> {
+        let manifest = check_package(manifest_bytes, atlas)?;
+        if package_id(atlas, &manifest) != id {
+            return Err("another package".into());
+        }
+        let dir = laid.join("packages").join(id);
+        fs::create_dir_all(&dir)
+            .and_then(|()| write_synced(&dir.join(ATLAS), atlas))
+            .and_then(|()| write_synced(&dir.join(MANIFEST), manifest_bytes))
+            .map_err(|error| error.to_string())
+    }
+
+    /// Lays out a picture that has to be `hash` by its content.
+    pub(crate) fn lay_image(&self, laid: &Path, hash: &str, png: &[u8]) -> Result<(), String> {
+        if image_id(png) != hash {
+            return Err("another picture".into());
+        }
+        decoded(png)?;
+        write_synced(&laid.join("images").join(format!("{hash}.png")), png).map_err(|error| error.to_string())
+    }
+
+    /// Keeps all that was laid out, and `hers` as figures: one that is here already gets the versions it has not, after
+    /// its own, and shows theirs when `shown`; the others are figures of their own. Gives each as it is here.
+    pub(crate) fn take_laid(&self, laid: &Path, hers: &[Hers], shown: bool) -> Result<Vec<Figure>, String> {
+        // Held from here on: what is found kept is not removed before the figures are there.
+        let _held = self.figures.lock().expect("library lock");
+        let mut figures = self.read_figures()?;
+        let mut new: HashSet<String> = HashSet::new();
+        for shelf in ["packages", "images"] {
+            for from in entries(&laid.join(shelf))? {
+                let name = from.file_name().and_then(|name| name.to_str()).unwrap_or_default();
+                let to = self.root.join(shelf).join(name);
+                if !to.exists() {
+                    fs::rename(&from, &to).map_err(|error| error.to_string())?;
+                    new.insert(name.to_owned());
+                }
+            }
+        }
+        let mut here = Vec::new();
+        for her in hers {
+            for (id, made) in her.versions.iter().zip(her.made.iter().chain(std::iter::repeat(&None))) {
+                // Those that are new here are as old as they were there.
+                if let Some(made) = made
+                    && new.contains(id)
+                {
+                    let when = std::time::UNIX_EPOCH + std::time::Duration::from_millis((*made).min(1 << 42));
+                    let _ = fs::File::open(self.root.join("packages").join(id)).and_then(|folder| folder.set_modified(when));
+                }
+            }
+            let mut versions: Vec<String> = Vec::new();
+            for id in &her.versions {
+                if !self.keeps(id) {
+                    return Err(format!("package {id} is missing"));
+                }
+                if !versions.contains(id) {
+                    versions.push(id.clone());
+                }
+            }
+            let index = figures.figures.iter().position(|figure| figure.key == her.key && figure.versions.iter().any(|id| versions.contains(id)))
+                .or_else(|| figures.figures.iter().position(|figure| figure.versions.iter().any(|id| versions.contains(id))));
+            let wanted = her.shown.as_ref().filter(|id| versions.contains(id)).or(versions.last()).cloned();
+            let index = match index {
+                Some(index) => index,
+                None => {
+                    let name: String = her.name.trim().chars().take(MAX_NAME).collect();
+                    let name = if name.is_empty() { format!("Figure {}", &versions[0][..8]) } else { name };
+                    let key = if versions.contains(&her.key) { her.key.clone() } else { versions[0].clone() };
+                    figures.figures.push(Figure { key, name, versions: versions.clone(), shown: None, aside: false, site: None });
+                    let index = figures.figures.len() - 1;
+                    if let Some(id) = &wanted {
+                        figures.figures[index].show(id);
+                    }
+                    index
+                }
+            };
+            let figure = &mut figures.figures[index];
+            figure.aside = false;
+            let was = figure.current().to_owned();
+            for id in &versions {
+                if !figure.versions.contains(id) {
+                    figure.versions.push(id.clone());
+                }
+            }
+            figure.show(if shown { wanted.as_ref().unwrap_or(&was) } else { &was });
+            here.push(figure.clone());
+        }
+        self.write_figures(&figures)?;
+        Ok(here)
+    }
+
     pub fn has_image(&self, hash: &str) -> bool {
         is_package_id(hash) && self.root.join("images").join(format!("{hash}.png")).is_file()
     }
@@ -315,6 +437,7 @@ impl Library {
             return Err("not-a-package".into());
         };
         let manifest_bytes = fs::read(dir.join(MANIFEST)).map_err(|_| format!("no {MANIFEST} in {}", dir.display()))?;
+        refuse_newer(&manifest_bytes)?;
         let atlas = fs::read(dir.join(ATLAS)).map_err(|_| format!("no {ATLAS} in {}", dir.display()))?;
         self.take_in(dir.file_name().and_then(|name| name.to_str()).unwrap_or_default(), &manifest_bytes, &atlas)
     }
@@ -471,11 +594,7 @@ impl Library {
 
     /// When each version of figure `key` was kept here, ms since 1970, as its package's folder has it.
     pub fn version_times(&self, key: &str) -> Result<Vec<Option<u64>>, String> {
-        let time = |id: &String| {
-            let kept = fs::metadata(self.root.join("packages").join(id)).and_then(|folder| folder.modified()).ok()?;
-            u64::try_from(kept.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis()).ok()
-        };
-        Ok(self.figure(key)?.versions.iter().map(time).collect())
+        Ok(self.figure(key)?.versions.iter().map(|id| self.kept_at(id)).collect())
     }
 
     /// Calls the figure `name`; a blank one leaves it as it is.
@@ -1055,7 +1174,7 @@ pub(crate) fn read_if_there(file: &Path) -> Result<Option<Vec<u8>>, String> {
     }
 }
 
-fn edit_base(manifest: &[u8]) -> Result<Option<String>, serde_json::Error> {
+pub(crate) fn edit_base(manifest: &[u8]) -> Result<Option<String>, serde_json::Error> {
     let manifest: Value = serde_json::from_slice(manifest)?;
     Ok(manifest.pointer("/anime25dPlayback/editBase").and_then(Value::as_str).map(str::to_owned))
 }
@@ -1136,11 +1255,24 @@ pub(crate) fn unique() -> String {
 }
 
 /// The manifest, when the two files are a package the player can draw.
+/// Reads the manifest; a figure made in a way this studio does not know, or written in a format it does not, is
+/// `package-newer`, whatever else is in her package.
+pub(crate) fn refuse_newer(manifest: &[u8]) -> Result<Value, String> {
+    let manifest: Value = serde_json::from_slice(manifest).map_err(|error| format!("{MANIFEST}: {error}"))?;
+    // One that says nothing was made before packages said it.
+    let known = match manifest.get("figureGeneration") {
+        None | Some(Value::Null) => true,
+        Some(generation) => generation.as_str() == Some(GENERATION),
+    };
+    let read = manifest.pointer("/anime25dPlayback/version").and_then(Value::as_f64).is_none_or(|version| PLAYBACK_VERSIONS.iter().any(|known| *known as f64 == version));
+    if known && read { Ok(manifest) } else { Err("package-newer".into()) }
+}
+
 fn check_package(manifest: &[u8], atlas: &[u8]) -> Result<Value, String> {
     if !atlas.starts_with(PNG_SIGNATURE) {
         return Err(format!("{ATLAS} is not a PNG image"));
     }
-    let manifest: Value = serde_json::from_slice(manifest).map_err(|error| format!("{MANIFEST}: {error}"))?;
+    let manifest = refuse_newer(manifest)?;
     let layers = manifest.pointer("/anime25dPlayback/layers").and_then(Value::as_array);
     if layers.is_none_or(Vec::is_empty) {
         return Err(format!("{MANIFEST} has no figure in it (anime25dPlayback.layers)"));
@@ -1587,6 +1719,38 @@ pub(crate) mod tests {
         assert_eq!(library.import(&home.path().join("game.chara")).unwrap_err(), "chara-not-one");
         assert!(library.export_file("not-an-id", home.path(), "x").is_err());
         assert!(!home.path().join("x.chara").exists());
+    }
+
+    #[test]
+    fn a_figure_made_in_a_newer_way_is_told_of_and_what_she_is_stays_said() {
+        let home = tempfile::tempdir().unwrap();
+        let library = Library::open(home.path().join("library")).unwrap();
+        let from = home.path().join("Mira");
+        package(&from);
+        let written = fs::read(from.join(MANIFEST)).unwrap();
+        let say = |change: &dyn Fn(&mut Value)| {
+            let mut manifest: Value = serde_json::from_slice(&written).unwrap();
+            change(&mut manifest);
+            fs::write(from.join(MANIFEST), serde_json::to_vec(&manifest).unwrap()).unwrap();
+        };
+        // Neither its layers nor its atlas are asked for first.
+        say(&|manifest| *manifest = json!({ "figureGeneration": "z9" }));
+        fs::rename(from.join(ATLAS), home.path().join("atlas.png")).unwrap();
+        assert_eq!(library.import(&from).unwrap_err(), "package-newer");
+        fs::rename(home.path().join("atlas.png"), from.join(ATLAS)).unwrap();
+        say(&|manifest| manifest["anime25dPlayback"]["version"] = json!(99));
+        assert_eq!(library.import(&from).unwrap_err(), "package-newer");
+        assert!(library.figures().unwrap().is_empty());
+
+        // One that says how it is made says so after a save, and in what is given away.
+        say(&|manifest| manifest["figureGeneration"] = json!(GENERATION));
+        let figure = library.import(&from).unwrap();
+        let steps = json!([{ "op": "remove", "target": "earwear" }]);
+        let saved = library.save(&figure.key, &record(steps)).unwrap().figure;
+        let out = library.export(saved.current(), home.path(), "Mira").unwrap();
+        for manifest in [library.manifest(saved.current()).unwrap(), fs::read(out.join(MANIFEST)).unwrap()] {
+            assert_eq!(serde_json::from_slice::<Value>(&manifest).unwrap()["figureGeneration"], GENERATION);
+        }
     }
 
     #[test]

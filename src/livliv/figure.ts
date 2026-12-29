@@ -9,6 +9,7 @@ import type { Told } from './making.worker.ts'
 import type { LivLivFile } from './read.ts'
 import type { Moved } from './turns.ts'
 import { isAnime25DPlayback } from '@myriad-you/figure-player'
+import { GENERATION } from '../generation.ts'
 import { pathsOf, poseKey, refuseLarge } from './making.ts'
 import { modelOf } from './model.ts'
 import { LivLivRefused, picturesOf } from './read.ts'
@@ -35,7 +36,7 @@ export async function figureOf(file: LivLivFile, hash: string, signal?: AbortSig
   const { playback, atlas, size, lost } = await madeOff({ model, files, poses }, signal)
   if (!isAnime25DPlayback(playback)) throw new Error('livliv-no-figure')
   return {
-    manifest: { schemaVersion: 1, sourceMasterAssetId: `livliv:${hash}`, textures: [{ id: 'atlas', url: '/atlas.png', ...size }], anime25dPlayback: playback },
+    manifest: { schemaVersion: 1, figureGeneration: GENERATION, sourceMasterAssetId: `livliv:${hash}`, textures: [{ id: 'atlas', url: '/atlas.png', ...size }], anime25dPlayback: playback },
     atlas,
     about: model.about,
     lost,

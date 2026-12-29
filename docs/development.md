@@ -78,7 +78,8 @@ The page works with files, packages, sites and services only through `StudioHost
 | File | Purpose |
 | --- | --- |
 | `library.rs`, `package_id.rs`, `chara_file.rs` | Packages and figures on disk, and the `.chara` file |
-| `film_file.rs` | A film with what is in it as one file, `.charafilm` |
+| `project_file.rs` | A figure with all its versions, or a film with its figures and media, as one file, `.charaproj` |
+| `film_file.rs` | A film's media in such a file, and `.charafilm`, the earlier file without figures, which is only read |
 | `animations.rs`, `characters.rs` | Films, media and other platforms' characters |
 | `site.rs` | The only code that connects to a site |
 | `painter.rs` | The only code that connects to an image service |
@@ -100,6 +101,14 @@ To update it, check out the new commit in `player/` and set the same commit for 
 A package is stored under the SHA-256 defined in the Charamove format (`player/docs/format.md`, §1.3; that document still uses an earlier name), taken over the manifest as it is in the file.
 
 A `.chara` file is a ZIP with the package's two files at its root: `manifest.json`, deflated, and `atlas.png`, stored. The bytes are those of the folder, so both have the same id. The player's readers take the folder only.
+
+## Which packages open
+
+A package says how its figure is made in `figureGeneration` (`a1` when it says nothing) and which version of the format it is written in, in `anime25dPlayback.version`. The app opens the generation in `src/generation.ts` and the versions the player's export crate lists. Anything else is refused with `package-newer`, never opened by guess. Saving and exporting keep `figureGeneration` as it is, and the figures the app makes itself carry it.
+
+## Project files
+
+A `.charaproj` file is a ZIP. `project.json` has `format` (`charamove-project`), `version`, the version of the app that wrote it, and the figures with their versions and unsaved changes. Beside it are `packages/<id>/`, `images/<hash>.png` and, for a film, `animation.json`, `media/<hash>.<ext>` and `characters/<hash>.<ext>`. Everything is taken in by its content: a package or file that is not what its name says makes the whole file refused, and nothing of it is kept. Raise `VERSION` in `project_file.rs` when an earlier app could not open the file in full.
 
 ## Third-party work
 

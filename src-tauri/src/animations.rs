@@ -309,7 +309,7 @@ impl Animations {
 
     /// Begins a file of the page's in `dir`, to be called `name`.
     pub fn begin(&self, dir: &Path, name: &str, ext: &str) -> Result<String, String> {
-        if !WRITTEN.contains(&ext) && ext != crate::film_file::ENDING {
+        if !WRITTEN.contains(&ext) && ext != crate::project_file::ENDING && !(cfg!(test) && ext == crate::film_file::ENDING) {
             return Err("not a file the studio writes".into());
         }
         if !dir.is_absolute() {

@@ -4,7 +4,7 @@
 // only the desktop shell runs.
 
 import type { Character } from './livliv/about'
-import type { AgentAnswer, AgentsPresent, Copying, Figure, ImageChosen, MediaKept, SiteShown, StudioHost, Voice } from './host'
+import type { AgentAnswer, AgentsPresent, Copying, Figure, ImageChosen, MediaKept, ProjectFigure, SiteShown, StudioHost, Voice } from './host'
 
 /** Whether the page was told to connect: to a stand-in that has the first package on it. */
 let connected = false
@@ -215,12 +215,22 @@ export const devHost: StudioHost = {
     return { name: decodeURIComponent(path.split(/[\\/]/).pop()!), bytes: bytes.byteLength }
   },
   videoPart: async (path, at, length) => looked.get(path)!.slice(at, at + length),
-  // What is in it stays in this page's memory: the file is the film's text alone.
-  saveFilm: async (id, _dir, how) => {
+  // What is in it stays in this page's memory: the file is what it says alone.
+  saveProject: async ({ name, film, figures }, _dir, how) => {
     await slowly(how)
-    const { film } = films.get(id)!
-    ;(globalThis as { madeFile?: Blob }).madeFile = new Blob([JSON.stringify(film)])
-    return `${film.name}.charafilm`
+    const project = { format: 'charamove-project', film: film === undefined ? null : JSON.stringify(films.get(film)!.film), figures }
+    ;(globalThis as { madeFile?: Blob }).madeFile = new Blob([JSON.stringify(project)])
+    return `${name}.charaproj`
+  },
+  projectHasFilm: async path => (await (await fetch(path)).json()).film !== null,
+  openProject: async (path, how) => {
+    await slowly(how)
+    const { film, figures } = await (await fetch(path)).json() as { film: string | null, figures: ProjectFigure[] }
+    const here = await devHost.figures()
+    return { film, characters: [], figures: figures.flatMap(({ key, versions, unsaved }) => {
+      const figure = here.find(figure => versions.some(id => figure.versions.includes(id)))
+      return figure ? [{ key, figure, unsaved: unsaved ?? null }] : []
+    }) }
   },
   takeFilm: async (path, how) => {
     await slowly(how)

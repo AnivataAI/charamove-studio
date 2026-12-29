@@ -13,6 +13,7 @@ mod mcp;
 mod moved;
 mod package_id;
 mod painter;
+mod project_file;
 mod readings;
 mod scenes;
 mod site;
@@ -510,10 +511,24 @@ async fn write_film(films: SharedFilms<'_>, id: String, film: String) -> Result<
     with_films(films.inner(), move |films| films.write(&id, &film)).await
 }
 
-/// Writes film `id`, as it was last written, with what is in it as one file in `dir`; gives where.
+/// Writes what is `wanted`, a figure or a film with its figures, as one project file in `dir`; gives where.
 #[tauri::command]
-async fn save_film(films: SharedFilms<'_>, id: String, dir: PathBuf, job: String, told: Channel<f64>) -> Result<PathBuf, String> {
-    with_films(films.inner(), move |films| films.told(&job, |share| drop(told.send(share)), |tell| films.save_file(&id, &dir, tell))).await
+async fn save_project(library: Shared<'_>, films: SharedFilms<'_>, characters: SharedCharacters<'_>, wanted: project_file::Wanted, dir: PathBuf, job: String, told: Channel<f64>) -> Result<PathBuf, String> {
+    let (library, films, characters) = (Arc::clone(&library), Arc::clone(&films), Arc::clone(&characters));
+    with_films(&films, move |films| films.told(&job, |share| drop(told.send(share)), |tell| project_file::save(&library, films, &characters, wanted, &dir, tell))).await
+}
+
+/// Whether the project in the file at `path` is a film's, not a figure's own.
+#[tauri::command]
+async fn project_has_film(library: Shared<'_>, path: PathBuf) -> Result<bool, String> {
+    blocking(library.inner(), move |_| project_file::has_film(&path)).await
+}
+
+/// Takes in what is in the project in the file at `path`; gives its figures as they are here, and its film.
+#[tauri::command]
+async fn open_project_file(library: Shared<'_>, films: SharedFilms<'_>, characters: SharedCharacters<'_>, path: PathBuf, job: String, told: Channel<f64>) -> Result<project_file::Opened, String> {
+    let (library, films, characters) = (Arc::clone(&library), Arc::clone(&films), Arc::clone(&characters));
+    with_films(&films, move |films| films.told(&job, |share| drop(told.send(share)), |tell| project_file::open(&library, films, &characters, &path, tell))).await
 }
 
 /// Takes in what is in the film in the file at `path`; gives the film.
@@ -749,7 +764,9 @@ pub fn run() {
             films,
             read_film,
             write_film,
-            save_film,
+            save_project,
+            project_has_film,
+            open_project_file,
             take_film,
             stop_film_file,
             import_media,

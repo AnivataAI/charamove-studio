@@ -7,7 +7,7 @@ import { Bench } from './bench.ts'
 test('of a film file that takes a while it is told how far it is, and it can be stopped', async () => {
   const going: { how: Copying, done: (path: string) => void, fail: (error: unknown) => void }[] = []
   const work = (_: string, how: Copying | string, last?: Copying) => new Promise<string>((done, fail) => { going.push({ how: (last ?? how) as Copying, done, fail }) })
-  const host = { writeFilm: async () => {}, films: async () => [{ id: 'a' }], saveFilm: work, takeFilm: work } as unknown as StudioHost
+  const host = { writeFilm: async () => {}, films: async () => [{ id: 'a' }], figures: async () => [], readFilm: async () => ({ id: 'a', name: 'a' }), saveProject: work, takeFilm: work } as unknown as StudioHost
   const bench = new Bench(host, () => {})
   const saving = bench.saveFile('a', '/d')
   await new Promise(resolve => setTimeout(resolve))
@@ -17,8 +17,8 @@ test('of a film file that takes a while it is told how far it is, and it can be 
   going[0].how.onShare(0.4)
   const { filing } = bench.state as { filing: { what: string, share: number } | null }
   assert.deepEqual([filing?.what, filing?.share], ['save', 0.4])
-  going[0].done('/d/a.charafilm')
-  assert.equal(await saving, '/d/a.charafilm')
+  going[0].done('/d/a.charaproj')
+  assert.equal(await saving, '/d/a.charaproj')
   going[0].how.onShare(0.9)
   assert.equal(bench.state.filing, null)
   // By the user, or by the AI that asked for it.

@@ -25,13 +25,13 @@ A figure is made of **pieces**, such as a necklace or a blouse. Each piece is dr
 
 ### Open and manage
 
-Choose **Open › Open figure…** and select a `.chara` file, or drop the file on the window. A `.chara` file holds a figure in the **Charamove** format. A figure can also be a folder with `manifest.json` and `atlas.png`: choose **Open › Open figure folder…**, or drop the folder. The figure is copied into the app's library, and the original stays as it was.
+Choose **Open › Open figure or project…** and select a `.chara` file, or drop the file on the window. A `.chara` file holds a figure in the **Charamove** format. A figure can also be a folder with `manifest.json` and `atlas.png`: choose **Open › Open figure folder…**, or drop the folder. The figure is copied into the app's library, and the original stays as it was.
 
-Some other programs use `.chara` for files of their own. Those cannot be opened here.
+Some other programs use `.chara` for files of their own. Those cannot be opened here. A figure made in a newer way than this version of the app knows is not opened either: the app says that it has to be updated.
 
 The ⋯ beside a figure renames, hides or deletes it. Hidden figures are restored from the end of the list. Deleting is permanent and asks first; versions that a film or another figure still needs are kept.
 
-To edit a figure that was already edited elsewhere, first open the original figure it was made from. Without it, the edited figure can only be viewed and exported.
+To edit a figure that was already edited elsewhere, open its project file (see [Export a figure](#export-a-figure)), or first open the original figure it was made from. Without either, the edited figure can only be viewed and exported.
 
 ### Edit
 
@@ -96,7 +96,8 @@ With a gesture held, drag the point on the hand to correct where it goes. This n
 
 ### Export a figure
 
-- A **Charamove figure**: one `.chara` file, to keep or send, or a folder for apps and engines that use Charamove Player. An edited figure does not carry the original it was made from: to go on editing it on another computer, open the original there first.
+- A **Charamove figure**: one `.chara` file, to keep or send, or a folder for apps and engines that use Charamove Player. An edited figure does not carry the original it was made from, so elsewhere it can only be viewed and exported. The figure's generation and the version of its format are shown.
+- A **project file** (`.charaproj`), to go on editing on another computer: all versions, the original and unsaved changes. Open it like a figure. If the figure is there already, it gets the versions it lacks, and unsaved changes made there stay.
 - A **game engine bundle**, as a folder or ZIP, with PNG sequences if wanted. The player's Godot extension (`player/engines/godot`) draws the figure live from it. There, 3D arms are raised flat, without turning in depth as they do in the app. A piece worn on a hand fades out with the arm as it is raised, and hand positions you adjusted do not apply. Light and tears are not drawn. Other engines can use the PNG sequences.
 - A **picture**: one transparent PNG in the pose and light on screen.
 
@@ -198,6 +199,8 @@ Scenes run in a sandbox without access to the network, files, keys or the rest o
 ### Export a video
 
 Export an MP4 (H.264 and AAC) in landscape, portrait or square, from 720p to 4K. Set a start and an end to export only a part; a time range selected on the timeline is filled in. **Sound** writes only what is heard, as a WAV. Frames are computed one by one, so the export matches the preview. Encoding is done by the system, and an older system may not be able to encode video or sound.
+
+A **project file** (`.charaproj`) holds the film itself with its figures, sounds, pictures and videos, to go on editing on another computer. Choose it when exporting, or **Save project file…** from the menu on a film; open it with **Open…**. Other films, actions and dialogue are saved the same way. `.charafilm` files from earlier versions, which have no figures in them, can still be opened.
 
 ## Game assets
 

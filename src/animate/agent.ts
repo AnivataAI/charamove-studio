@@ -39,7 +39,8 @@ import { nameOfClient } from './agentDesk.ts'
 import { AgentFigure, takeable } from './agentFigure.ts'
 import type { Look, Painter } from './agentFigure.ts'
 import type { Asking, Exporting, Managing } from './agentLibrary.ts'
-import { AgentLibrary, madeTold, MARKS } from './agentLibrary.ts'
+import { newerBy } from '../project.ts'
+import { AgentLibrary, madeTold, MARKS, needsNewer } from './agentLibrary.ts'
 import { Looker } from './agentLook.ts'
 import type { Place, Writing } from './agentScenes.ts'
 import { AgentScenes, told as stoppedAs, type Seen } from './agentScenes.ts'
@@ -138,7 +139,11 @@ const REASONS: Record<string, [string, string]> = {
   'lines-busy': ['busy', 'Other voices are being taken in. Try again in a few seconds.'],
   'table-astray': ['bad_value', 'It cannot be told which row is of which line: no cell is the name of a line, and there are not as many rows as lines. get_project lists the lines. Nothing was done.'],
   'too-long': ['bad_value', 'The sound is longer than 20 minutes, the longest a film can be.'],
-  'film-not-one': ['bad_value', 'This file is not a film of the studio’s (.charafilm).'],
+  'project-not-one': ['bad_value', 'This file is not a project of the studio’s (.charaproj).'],
+  'project-large': ['bad_value', 'This project holds more than can be taken in.'],
+  'project-broken': ['bad_value', 'This project file is damaged.'],
+  'project-figure': ['bad_value', 'This project is a figure’s own, with no film. Bring it in with manage_figure, bring_in.'],
+  'film-not-one': ['bad_value', 'This file is not a film of the studio’s (.charaproj, or .charafilm).'],
   'film-large': ['bad_value', 'This film file holds more than can be taken in.'],
   'film-broken': ['bad_value', 'This film file is damaged.'],
   'not-a-film': ['cannot_do', 'This film cannot be read.'],
@@ -1057,7 +1062,7 @@ export class Agent {
     const wrong = [at, from, to].some(time => time !== undefined && time > film.seconds) || (from ?? 0) > (to ?? film.seconds)
     if (what === 'file') {
       const path = await this.bench.saveFile(film.id, dir ?? await this.host.filmsFolder(), by.signal)
-      return { data: { path, how: 'The film itself with its sounds, pictures and videos, not the figures: open_project with file opens it, here or in another studio.' } }
+      return { data: { path, how: 'The film itself as a project file, with its figures, sounds, pictures and videos: open_project with file opens it, here or in another studio, where her versions that are in the film can be changed on.' } }
     }
     if (what && what !== 'film' && what !== 'sound') {
       if (film.action) throw new NotDone('cannot_do', 'An action is written as its frames: leave what out.')
@@ -1475,6 +1480,8 @@ function refusal(error: unknown, cancelled = false): AgentAnswer {
   if (error instanceof SceneStopped) return { ok: false, code: 'cannot_do', how: `The scene on ${error.segment} cannot be drawn at ${thousandths(error.time)} s (${error.trouble.message.slice(0, 300)}). Put it right with write_scene, or take it out. No file was left.` }
   const text = error instanceof Error ? error.message : String(error)
   if (text === 'cut' && cancelled) return { ok: false, code: 'stopped', how: 'It was stopped, and nothing was changed. Files written before that are still there.' }
+  const newer = newerBy(text)
+  if (newer !== null) return { ok: false, code: 'needs_update', how: needsNewer(newer) }
   const known = REASONS[text]
   if (known) return { ok: false, code: known[0], how: known[1] }
   if (/^site-[a-z-]+$/.test(text)) return { ok: false, code: 'cannot_do', how: `The site did not give the figure (${text}). Tell the user to look at the connection to the site in the studio. Figures on this computer can still be changed.` }

@@ -79,6 +79,14 @@ export function keepDraft(figure: Figure, base: string, draft: Draft | Left | nu
   }
 }
 
+/** Keeps a draft that came with a figure of this computer's, as a file has it: `readDraft` reads it as any other. False when something else is unsaved on that same package, which stays, or there is no room. */
+export function bringDraft(figure: Figure, base: string, draft: unknown): boolean {
+  if (typeof draft !== 'object' || draft === null) return true
+  const mine = keptOf(figure, base)
+  if (mine !== null) return JSON.stringify(mine) === JSON.stringify(draft)
+  return keepDraft(figure, base, draft as Draft)
+}
+
 /** What is kept of `figure`, made on package `base`. */
 function keptOf(figure: Figure, base: string): unknown {
   try {

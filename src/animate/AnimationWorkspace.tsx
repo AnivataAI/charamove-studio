@@ -7,6 +7,8 @@ import type { Command } from '../keys'
 import type { Items } from '../menuItems'
 import type { Message } from '../saying'
 import type { Dropped, Figure, StudioHost } from '../host'
+import type { Given } from '../project'
+import { PROJECT_FILE } from '../project'
 import type { FigureDesk } from '../figureDesk'
 import type { AgentDesk } from './agentDesk'
 import type { Film, Segment } from './document'
@@ -69,7 +71,8 @@ import './animate.css'
 
 export const SOUND_FILES = ['wav', 'mp3', 'm4a', 'aac', 'flac', 'ogg', 'opus']
 /** `ENDING` of src-tauri/src/film_file.rs. */
-const FILM_FILE = 'charafilm'
+/** What a film comes in: a project, or a film without its figures as studios wrote before. */
+const FILM_FILES = [PROJECT_FILE, 'charafilm']
 const CHARACTER_FILES = Object.values(MAKERS).map(({ ending }) => ending)
 const VIDEO_FILES = ['mp4', 'mov', 'm4v', 'webm', 'mkv']
 export const PICTURE_FILES = ['png', 'jpg', 'jpeg', 'webp', ...VIDEO_FILES]
@@ -84,7 +87,7 @@ function leaveField(pressed: Element) {
 
 const isStopped = (error: unknown) => error instanceof Error && error.message === 'stopped'
 
-export function AnimationWorkspace({ host, desk, figureDesk, known, shown, covered, switcher, agents, onConnect, onSettings, onReady, onShow, onFigures }: {
+export function AnimationWorkspace({ host, desk, figureDesk, known, shown, covered, switcher, agents, onConnect, onSettings, onReady, onShow, onFigures, handed, onFigureProject }: {
   host: StudioHost
   desk: AgentDesk
   /** Where an AI finds the figure that is open in the other workspace. */
@@ -105,6 +108,10 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
   onShow: () => void
   /** Has the other one shown, where figures are opened. */
   onFigures: () => void
+  /** The file of a film's project, opened in the other workspace. */
+  handed: Given | null
+  /** Has a figure's project opened where figures are. */
+  onFigureProject: (path: string) => void
 }) {
   const [messages, setMessages] = useState<Message[]>([])
   /** The segments that are chosen, by id. */
@@ -178,6 +185,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
   }, [host, bench, desk, figureDesk])
   useEffect(() => {
     bench.gone = figureDesk.gone
+    bench.onFiguresCame = figures => figureDesk.came(figures)
     figureDesk.filmed = () => bench.packages
     return () => { figureDesk.filmed = () => [] }
   }, [figureDesk, bench])
@@ -513,12 +521,22 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
       choosing.current = false
     }
   }
-  const takeFilm = (path: string) => bench.takeFile(path).then(lost => { if (lost > 0) fail(words.lost(lost)) }, error => { if (isStopped(error)) say(words.openStopped); else fail(error) })
+  const takeFilm = (path: string) => bench.takeFile(path).then(lost => { if (lost > 0) fail(words.lost(lost)) }, error => {
+    if (isStopped(error)) say(words.openStopped)
+    else if (error instanceof Error && error.message === 'project-figure') onFigureProject(path)
+    else fail(error)
+  })
+  const tookGiven = useRef<Given | null>(null)
+  useEffect(() => {
+    if (!handed || tookGiven.current === handed || !begun) return
+    tookGiven.current = handed
+    void takeFilm(handed.path)
+  }, [handed, begun])
   const openFilmFile = async () => {
     if (choosing.current) return
     choosing.current = true
     try {
-      const path = await open({ title: words.openFilm, filters: [{ name: words.films, extensions: [FILM_FILE] }] })
+      const path = await open({ title: words.openFilm, filters: [{ name: words.films, extensions: FILM_FILES }] })
       if (typeof path === 'string') await takeFilm(path)
     } finally {
       choosing.current = false
@@ -784,7 +802,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
     if (at === null) rows?.end(true)
     setOnRows(at !== null)
     if (!shown || covered) return
-    if (dropped.kind !== 'away' && dropped.paths[0]?.toLowerCase().endsWith(`.${FILM_FILE}`)) {
+    if (dropped.kind !== 'away' && FILM_FILES.some(ending => dropped.paths[0]?.toLowerCase().endsWith(`.${ending}`))) {
       setDropping(dropped.kind === 'over' ? words.dropFilm : null)
       if (dropped.kind === 'drop') void takeFilm(dropped.paths[0])
       return
