@@ -135,6 +135,6 @@ npm run check                     # 型チェックとページのテスト
 
 [AGPL-3.0](LICENSE) です。使用、改変、再配布ができます。改変版を配布する場合や、ネットワーク経由で他者に使わせる場合は、同じライセンスでソースコードを提供する必要があります。このアプリで作ったものは、作った人のものです。
 
-Charamove の名称とロゴ、および文書の画像に写っているキャラクターは、このライセンスの対象外です。
+Charamove と Anivata の名称、ロゴ、マスコット、および文書の画像に写っているキャラクターは、このライセンスの対象外です。
 
 アプリには第三者のソフトウェアなどが含まれ、それぞれのライセンスに従います。主なものは [JIZURA](https://github.com/852wa/JIZURA)（MIT）、MediaPipe（Apache-2.0）、Mediabunny（MPL-2.0）、jpreprocess（BSD-3-Clause）です。一覧は [public/licences.txt](public/licences.txt)、またはアプリの「設定 › 情報」で確認できます。LivLiv と Catchlight の名称とマークは各権利者に帰属し、キャラクターの出所を示すためにのみ使用しています。
