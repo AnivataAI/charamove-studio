@@ -1,10 +1,12 @@
-// The settings: the language, light or dark, the site and the image service connected to, and what the studio is.
+// The settings: the language, light or dark, the account, the site and the image service connected to, and what the studio is.
 
+import type { Account } from './account'
 import type { Language } from './copy'
 import type { ImageLink, ImageServiceName } from './imageService'
 import type { SiteLink } from './site'
 import type { Updates } from './updates'
 import { useEffect, useState, useSyncExternalStore } from 'react'
+import { AccountField } from './AccountField'
 import { Badge } from './Brand'
 import { Button, Caps, Field, Link, Segments, Select } from './controls'
 import { appearanceChosen, chooseAppearance, onAppearance } from './appearance'
@@ -19,7 +21,8 @@ import { exposed, placeOf } from './site'
 /** Each in its own words: found by whoever reads no other. */
 const LANGUAGES: readonly { value: Language, name: string }[] = [{ value: 'zh', name: '中文' }, { value: 'ja', name: '日本語' }, { value: 'en', name: 'English' }]
 
-export function SettingsSheet({ link, image, busy, version, updates, onClose }: {
+export function SettingsSheet({ account, link, image, busy, version, updates, onClose }: {
+  account: Account
   link: SiteLink
   image: ImageLink
   /** Something else is being done: the site is not changed meanwhile. */
@@ -56,6 +59,7 @@ export function SettingsSheet({ link, image, busy, version, updates, onClose }: 
         </section>
         <section>
           <h3>{copy.settingsLinks}</h3>
+          <AccountField account={account} />
           <SiteSettings link={link} busy={busy} held={held} onHeld={setHeld} />
           <ImageSettings link={image} held={held} onHeld={setHeld} />
         </section>

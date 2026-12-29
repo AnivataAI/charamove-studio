@@ -1,6 +1,7 @@
 //! Charamove Studio: the desktop shell. The page (src/) draws and edits; this side keeps the
 //! figures on disk (library.rs) and saves edits with the one edit program every host uses.
 
+mod account;
 mod animations;
 mod awake;
 mod bridge;
@@ -22,6 +23,7 @@ mod updates;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use account::{Account, Asked, Begun, Known, Page};
 use animations::{Animations, FilmKept, MediaKept};
 use bridge::{Bridge, Present, Tell};
 use characters::Characters;
@@ -38,6 +40,7 @@ use tauri::{Emitter, Manager};
 type Shared<'a> = tauri::State<'a, Arc<Library>>;
 type SharedSite<'a> = tauri::State<'a, Arc<Site>>;
 type SharedPainter<'a> = tauri::State<'a, Arc<Painter>>;
+type SharedAccount<'a> = tauri::State<'a, Arc<Account>>;
 type SharedFilms<'a> = tauri::State<'a, Arc<Animations>>;
 type SharedCharacters<'a> = tauri::State<'a, Arc<Characters>>;
 type SharedBridge<'a> = tauri::State<'a, Arc<Bridge>>;
@@ -331,6 +334,48 @@ async fn image_service_model(library: Shared<'_>, painter: SharedPainter<'_>, mo
 #[tauri::command]
 async fn image_service_disconnect(library: Shared<'_>, painter: SharedPainter<'_>) -> Result<(), String> {
     with_painter(library.inner(), painter.inner(), |_, painter| painter.disconnect()).await
+}
+
+/// Runs `work` with the account off the async workers: it asks its service, and waits for the answer.
+async fn with_account<T: Send + 'static>(account: &Arc<Account>, work: impl FnOnce(&Account) -> Result<T, String> + Send + 'static) -> Result<T, String> {
+    let account = Arc::clone(account);
+    tauri::async_runtime::spawn_blocking(move || work(&account)).await.map_err(|error| error.to_string())?
+}
+
+/// The account signed in to, as it was last read, without asking its service anything.
+#[tauri::command]
+async fn account(account: SharedAccount<'_>) -> Result<Option<Known>, String> {
+    with_account(account.inner(), |account| Ok(account.known())).await
+}
+
+#[tauri::command]
+async fn account_begin(account: SharedAccount<'_>) -> Result<Begun, String> {
+    with_account(account.inner(), Account::begin).await
+}
+
+#[tauri::command]
+async fn account_ask(account: SharedAccount<'_>) -> Result<Asked, String> {
+    with_account(account.inner(), Account::asked).await
+}
+
+#[tauri::command]
+fn account_stop(account: SharedAccount<'_>) {
+    account.stop();
+}
+
+#[tauri::command]
+async fn account_look(account: SharedAccount<'_>) -> Result<Option<Known>, String> {
+    with_account(account.inner(), Account::look).await
+}
+
+#[tauri::command]
+async fn account_leave(account: SharedAccount<'_>) -> Result<bool, String> {
+    with_account(account.inner(), Account::leave).await
+}
+
+#[tauri::command]
+async fn account_page(account: SharedAccount<'_>, page: Page) -> Result<(), String> {
+    with_account(account.inner(), move |_| account::open(page)).await
 }
 
 /// What `repaint_layer` is asked, in its `x-layer` header.
@@ -703,6 +748,7 @@ pub fn run() {
             let keys = || Box::new(SystemKeys { before: moved::before(&app.config().identifier), name: app.config().identifier.clone() });
             app.manage(Arc::new(Site::new(data.join("site.json"), keys())));
             app.manage(Arc::new(Painter::new(data.join("image-service.json"), keys())));
+            app.manage(Arc::new(Account::new(data.join("account.json"), keys())));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -743,6 +789,13 @@ pub fn run() {
             image_service_connect,
             image_service_model,
             image_service_disconnect,
+            account,
+            account_begin,
+            account_ask,
+            account_stop,
+            account_look,
+            account_leave,
+            account_page,
             repaint_layer,
             export_package,
             export_picture,
