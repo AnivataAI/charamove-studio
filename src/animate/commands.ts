@@ -13,7 +13,7 @@ import { notOfPlace, tidyChanges } from './changing.ts'
 import { tidyCovers } from './covers.ts'
 import { cutsIn, cutsOut } from './cuts.ts'
 import { passing } from './entrances.ts'
-import { captionsSince, CAST_SINCE, COVERS_SINCE, endOf, figureSince, FRAME_RATES, idsOf, intoAfter, isByFigures, isLaid, LETTERING_SINCE, LINES_SINCE, LONGEST, MOST_CAST, MOST_SCENES, MOST_SEGMENTS, MOUTH_SIZE_SINCE, MOUTH_SIZES, mayCut, mayJoin, waves, mediaOf, mostOf, newId, partsWithin, PLAN_SINCE, sceneSince, SHORTEST, standSince, firstCaptions, usualCaptions, usualLettering, versionFor, wrongAction, wrongCaptions, wrongLettering, wrongParts, wrongScene, wrongWith, wrongStand, tidyFades, wrongFades } from './document.ts'
+import { captionsSince, CAST_SINCE, COVERS_SINCE, endOf, figureSince, FRAME_RATES, idsOf, intoAfter, isByFigures, isLaid, LETTERING_SINCE, LINES_SINCE, LONGEST, MOST_CAST, MOST_SCENES, MOST_SEGMENTS, MOUTH_SIZE_SINCE, MOUTH_SIZES, mayCut, mayJoin, mayShift, waves, mediaOf, mostOf, newId, partsWithin, PLAN_SINCE, sceneSince, SHORTEST, standSince, firstCaptions, usualCaptions, usualLettering, versionFor, wrongAction, wrongCaptions, wrongLettering, wrongParts, wrongScene, wrongWith, wrongStand, tidyFades, wrongFades } from './document.ts'
 import { mendable, mended } from './pulse.ts'
 import { wrongRecording } from './recording.ts'
 import { withoutTime, withTime } from './time.ts'
@@ -213,7 +213,7 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       const bare = 'covers' in step.set && !(step.set.covers && tidyCovers(step.set.covers)) ? { contact: undefined } : {}
       // What a half of a shot kept in mind of all of it is over once it moves or leans otherwise.
       const half = { ...('move' in step.set ? { slide: undefined } : {}), ...('roll' in step.set || 'turn' in step.set ? { leans: undefined } : {}) }
-      const changed = tidied({ ...segment, ...behind, ...other, ...bare, ...half, ...(only ? {} : lineOf(segment)), ...(step.set.ease ? { curve: undefined } : {}), ...step.set, ...values, ...keys, ...(step.set.kind !== undefined && step.set.amount === undefined ? { amount: Math.min(segment.amount, mostOf(step.set.kind)) } : {}), id: segment.id, source: only || step.beside ? segment.source : by, ...(only || step.beside || step.set.locked !== undefined ? {} : { locked: true }) })
+      const changed = tidied({ ...segment, ...behind, ...other, ...bare, ...half, ...(only ? {} : lineOf(segment)), ...(step.set.ease ? { curve: undefined } : {}), ...(step.set.ease || step.set.curve ? { shift: undefined, via: undefined } : {}), ...('shift' in step.set ? { ease: undefined, curve: undefined, fadeIn: undefined, ...(step.set.shift ? {} : { via: undefined }) } : {}), ...step.set, ...values, ...keys, ...(step.set.kind !== undefined && step.set.amount === undefined ? { amount: Math.min(segment.amount, mostOf(step.set.kind)) } : {}), id: segment.id, source: only || step.beside ? segment.source : by, ...(only || step.beside || step.set.locked !== undefined ? {} : { locked: true }) })
       // Made one that is not cut to, or that is held, it is cut no more there.
       if (changed.cut && step.set.cut === undefined && (!mayCut(changed) || (changed.then === 'hold' && changed.cut !== 'in'))) {
         if (mayCut(changed) && changed.cut === 'both') changed.cut = 'in'
@@ -225,6 +225,10 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
         if (step.set.into === undefined) delete changed.into
       }
       if (changed.together && step.set.together === undefined && !mayJoin(changed)) delete changed.together
+      if (changed.shift && step.set.shift === undefined && !mayShift(changed)) {
+        delete changed.shift
+        delete changed.via
+      }
       if (!waves(changed) && changed.kind !== 'video') for (const name of ['rate', 'reach'] as const) if (step.set[name] === undefined) delete changed[name]
       if (changed.overlap !== undefined && step.set.overlap === undefined && changed.kind !== 'video') delete changed.overlap
       const wrong = wrongWith(changed, next)
@@ -248,7 +252,9 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       const first = tidied({ ...segment, ...lineOf(segment), ...half(0), ...shots[0], duration: step.at - segment.start, source: by, locked: true })
       segments[index] = first
       const { id: _, source: __, ...rest } = segment
-      add({ ...rest, ...lineOf(segment), ...half(1), ...shots[1], start: step.at, duration: endOf(segment) - step.at, peak: undefined, locked: true, ...intoAfter(shots[1].keys ? { ...segment, keys: shots[1].keys } : segment, step.at - segment.start, next), id: step.as }, at, by)
+      // She is there already.
+      const there = segment.shift ? { shift: undefined, via: undefined, fadeIn: undefined } : {}
+      add({ ...rest, ...lineOf(segment), ...half(1), ...shots[1], ...there, start: step.at, duration: endOf(segment) - step.at, peak: undefined, locked: true, ...intoAfter(shots[1].keys ? { ...segment, keys: shots[1].keys } : segment, step.at - segment.start, next), id: step.as }, at, by)
     } else if (step.do === 'film') {
       const { words, captions, lettering, fades, ...set } = step.set
       const was = next.seconds

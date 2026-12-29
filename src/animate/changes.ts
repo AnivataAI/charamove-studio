@@ -42,8 +42,8 @@ export function changedFrom(before: Film, after: Film): number {
   const was = new Map(lanes[0].map(segment => [segment.id, segment]))
   const see = (segment: Segment) => {
     let earliest = segment.start
-    // One that is held, or ends right before it, passes into it.
-    for (const lane of lanes) for (const each of lane) if (each.part === segment.part && each.row === segment.row && each.start < segment.start && endOf(each) >= segment.start - 0.2) earliest = Math.min(earliest, Math.max(each.start, endOf(each) - (each.row === 'her' ? fadesOf(each)[1] : 1)))
+    // One that is held, or ends right before it, passes into it; one gone to in a way of its own takes its time only then.
+    for (const lane of lanes) for (const each of lane) if (each.part === segment.part && each.row === segment.row && each.start < segment.start && endOf(each) >= segment.start - 0.2) earliest = Math.min(earliest, Math.max(each.start, each.shift ? 0 : endOf(each) - (each.row === 'her' ? fadesOf(each)[1] : 1)))
     from = Math.min(from, Math.max(0, earliest - (segment.row === 'mouth' ? MOUTH_BEFORE : BEFORE) - (segment.kind === 'blink' ? 1.2 : 0)))
   }
   for (const segment of lanes[1]) {

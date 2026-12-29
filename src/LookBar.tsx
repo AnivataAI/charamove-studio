@@ -12,15 +12,19 @@ import { copy } from './copy'
 import { Icon } from './Icon'
 import { AT_REST, canGesture, FACE_GROUPS, GESTURES, handFor, HANDS, isAtRest, LIGHTS, MOUTHS, SLANTED, withinReach } from './looking'
 import { isLook, SIGNS } from './looks'
-import { faceSaid, handsSaid, headSaid, heldSaid } from './names'
+import type { Move, Tried } from './moves'
+import type { Via, Way } from './shifts'
+import { TRIED, triedMove } from './moves'
+import { faceSaid, handsSaid, headSaid, heldSaid, viaSaid } from './names'
+import { SHIFTS, VIAS_SHOWN } from './shifts'
 
 /** What of her a strip is open for. */
-export type Looked = 'head' | 'hand' | 'face' | 'mouth' | 'light'
+export type Looked = 'head' | 'hand' | 'moves' | 'face' | 'mouth' | 'light'
 
 /** A slider dragged this near its middle is at it. */
 const MIDDLE = 0.04
 
-export function LookBar({ held, gestures, looks, stops, touring, open: asked, lightOnly, quiet, onOpen, onHold, onShake, onTour, onStop }: {
+export function LookBar({ held, gestures, looks, stops, touring, open: asked, lightOnly, quiet, lifts, way, onOpen, onHold, onWay, onDo, onShake, onTour, onStop }: {
   held: Held
   /** What her hands were drawn doing. */
   gestures: Gestures
@@ -35,8 +39,15 @@ export function LookBar({ held, gestures, looks, stops, touring, open: asked, li
   lightOnly: boolean
   /** She is held still, out of the wind too. */
   quiet: boolean
+  /** The arms that come up by themselves. */
+  lifts: readonly ('L' | 'R')[]
+  /** How she gets from one face to the next. */
+  way: Way
   onOpen: (looked: Looked | null) => void
   onHold: (held: Held) => void
+  onWay: (way: Way) => void
+  /** Has her do it once. */
+  onDo: (move: Move) => void
   onShake: () => void
   onTour: () => void
   onStop: () => void
@@ -72,6 +83,7 @@ export function LookBar({ held, gestures, looks, stops, touring, open: asked, li
   const chips: { looked: Looked, name: string, tip?: string, value: string | null }[] = [
     // One drawn with no gestures has no hands to raise.
     ...(made.length > 1 ? [{ looked: 'hand' as const, name: copy.gestureName, value: handsSaid(held) }] : []),
+    { looked: 'moves', name: copy.movesName, value: null },
     { looked: 'face', name: copy.faceName, value: faceSaid(held) },
     { looked: 'mouth', name: copy.mouthName, value: held.mouth === 'rest' ? null : kindName(held.mouth) },
     { looked: 'light', name: copy.lightName, value: held.light === 'off' ? null : copy.lights[held.light] },
@@ -94,6 +106,14 @@ export function LookBar({ held, gestures, looks, stops, touring, open: asked, li
           {held.gesture !== 'rest' && <Segments name={copy.handName} value={held.hand} choices={HANDS.map(value => ({ value, name: copy.hands[value], disabled: !canGesture(gestures, held.gesture, value) }))} onPick={hand => hold({ hand })} />}
         </div>
       )}
+      {open === 'moves' && (
+        <div className="float look-pop moves-once" role="group" aria-label={copy.movesName}>
+          {(Object.keys(TRIED) as Tried[]).map(kind => {
+            const can = kind !== 'beat' || lifts.length > 0
+            return <button key={kind} type="button" disabled={!can} title={can ? undefined : copy.armsHang} onClick={() => onDo({ ...triedMove(kind), ...(kind === 'beat' && !lifts.includes('R') ? { side: 'left' as const } : {}) })}>{copy.moves[kind]}</button>
+          })}
+        </div>
+      )}
       {open === 'face' && (
         <div className="float look-pop faces" role="group" aria-label={copy.faceName}>
           {/* Pressed again, she is as before. */}
@@ -105,6 +125,13 @@ export function LookBar({ held, gestures, looks, stops, touring, open: asked, li
           <Row name={copy.faceGroups.signs}>
             {SIGNS.map(sign => <Pick key={sign} kind={sign} on={held.sign === sign} can={looks.includes(sign)} onPick={() => hold({ sign: held.sign === sign ? undefined : sign })} />)}
           </Row>
+          {/* Picked, the face she makes is gone to that way once more. */}
+          <div className="face-ways">
+            <span>{copy.shiftName}</span>
+            <Segments name={copy.shiftName} value={way.shift} choices={SHIFTS.map(value => ({ value, name: copy.shifts[value] }))} onPick={shift => onWay({ ...way, shift })} />
+            <span>{copy.viaName}</span>
+            <Segments<Via | 'none'> name={copy.viaName} value={way.via ?? 'none'} choices={(['none', ...VIAS_SHOWN] as const).map(value => ({ value, name: viaSaid(value) }))} onPick={via => onWay({ ...way, via: via === 'none' ? undefined : via })} />
+          </div>
         </div>
       )}
       {open === 'mouth' && <div className="float look-pop"><Segments name={copy.mouthName} value={held.mouth} choices={MOUTHS.map(value => ({ value, name: value === 'rest' ? copy.mouthRest : kindName(value) }))} onPick={mouth => hold({ mouth })} /></div>}

@@ -12,6 +12,8 @@ import type { Copying, Dropped, Figure, ImageChosen, LayerPut, Outcome, StudioHo
 import type { Command } from './keys'
 import type { Painting } from './paintings'
 import type { Held } from './looking'
+import type { Move } from './moves'
+import type { Way as FaceWay } from './shifts'
 import type { Items } from './menuItems'
 import type { Looked } from './LookBar'
 import type { Message } from './saying'
@@ -31,7 +33,7 @@ import { useAddedPreview } from './addedPreview'
 import { AnchorMark } from './Anchor'
 import { ArmBones, HangingArm } from './ArmBones'
 import { ArmEditor } from './ArmEditor'
-import { AT_REST, canGesture, driverOf, facedWith, gesturesOf, heldWith, isLiving, isAtRest, isHeadMoved, isPosed, lightOf, tourOf } from './looking'
+import { AT_REST, canGesture, driverOf, facedWith, gesturesOf, heldWith, isLiving, isAtRest, isHeadMoved, isPosed, liftsOf, lightOf, tourOf } from './looking'
 import { bentBy, between, handsOf, heldOff, NO_REACH, withReach } from './reach'
 import { lacking } from './accepted'
 import { AddedEditor } from './AddedEditor'
@@ -253,6 +255,11 @@ export function App({ host, desk, updates, account, shown: onScreen, covered, se
   const [heldAsked, setHeld] = useState(AT_REST)
   const [looked, setLooked] = useState<Looked | null>(null)
   const [shakes, setShakes] = useState(0)
+  /** The small move she was last told to do, and how she gets from one face to the next. */
+  const [doing, setDoing] = useState<{ move: Move } | null>(null)
+  const [faceWay, setFaceWay] = useState<FaceWay>({ shift: 'ease' })
+  /** Goes up by one each time the face she makes is to be gone to once more, to see the way. */
+  const [again, setAgain] = useState(0)
   /** Places are marked for an AI to change, and which of them is chosen. */
   const [marking, setMarking] = useState(false)
   const [marked, setMarked] = useState<number | null>(null)
@@ -1352,6 +1359,7 @@ export function App({ host, desk, updates, account, shown: onScreen, covered, se
   const gestures = useMemo(() => stagePackage ? gesturesOf(stagePackage.playback) : { L: [], R: [] }, [stagePackage])
   const faceLooks = useMemo(() => stagePackage ? looksOf(stagePackage.playback) : [], [stagePackage])
   const held = useMemo(() => facedWith(heldWith(heldAsked, gestures), faceLooks), [heldAsked, gestures, faceLooks])
+  const lifts = useMemo(() => stagePackage ? liftsOf(stagePackage.playback) : [], [stagePackage])
   const stops = useMemo(() => tourOf(gestures, faceLooks), [gestures, faceLooks])
   const tour = useTour(stops, !((tool === 'brush' || tool === 'joint') && showing === 'draft'), opened?.figure.key, setHeld, shake)
 
@@ -1812,9 +1820,12 @@ export function App({ host, desk, updates, account, shown: onScreen, covered, se
   /** Something is painted, put or marked on her: she does not sway, breathe or blink by herself, nor the wind blow, or it would not be where she is seen. */
   const quiet = still || remarking !== null
   const playbackHeld = opened?.base.playback
-  const pose = useMemo(() => ({ ...(still || !playbackHeld ? driverOf(still ? forBones : held) : followed(playbackHeld, driverOf(held, facesOf(playbackHeld)))), ...(quiet ? { idleSway: false, breathing: false, autoBlink: false, hairWind: false } : {}) }), [still, held, playbackHeld, quiet, forBones])
+  const poseOf = useCallback((held: Held) => ({ ...(still || !playbackHeld ? driverOf(still ? forBones : held) : followed(playbackHeld, driverOf(held, facesOf(playbackHeld)))), ...(quiet ? { idleSway: false, breathing: false, autoBlink: false, hairWind: false } : {}) }), [still, playbackHeld, quiet, forBones])
+  const pose = useMemo(() => poseOf(held), [poseOf, held])
   /** She goes on moving in a face that lives, unless something is done on her. */
   const living = useMemo(() => (quiet || !playbackHeld || !isLiving(held) ? null : { face: held.face, at: (seconds: number) => followed(playbackHeld, driverOf(held, facesOf(playbackHeld), seconds)) }), [quiet, held, playbackHeld])
+  /** Gone through one after another, or held for a tool, she is in each face at once. */
+  const worn = useMemo(() => ({ face: held.face, again, way: quiet || tour.at !== null ? null : faceWay, plain: poseOf({ ...held, face: 'rest' }) }), [held, again, faceWay, quiet, tour.at, poseOf])
   /** That hand, held still where it is drawn: it waves. */
   const upStill = useMemo(() => (upGesture && opened ? handsOf(opened.base.playback, { gesture: upGesture as Held['gesture'], hand: upSide! }).map(hand => ({ hand, by: NO_REACH })) : NONE_UP), [upGesture, upSide, opened])
   /** Whether the hands up are held still, for a place to be marked or the added piece chosen to be put on them: they wave. Not as she goes through her gestures. */
@@ -2073,6 +2084,8 @@ export function App({ host, desk, updates, account, shown: onScreen, covered, se
                 says={!still && held.mouth !== 'rest'}
                 reaching={reaching}
                 light={light}
+                doing={doing}
+                worn={worn}
                 shakes={shakes}
                 arms={arms}
                 looks={looks}
@@ -2154,7 +2167,7 @@ export function App({ host, desk, updates, account, shown: onScreen, covered, se
               />
               {remarking && <RemarksBar about={remarking} chosen={marked} onChoose={goToMark} onLeave={() => mark(false)} onConnect={onConnect} />}
               <div className="stage-foot">
-                <LookBar lightOnly={still} quiet={quiet} held={held} gestures={gestures} looks={faceLooks} stops={stops} touring={tour.at} open={looked} onOpen={setLooked} onHold={still ? setHeld : hold} onShake={() => { tour.stop(); shake() }} onTour={() => { setLooked(null); tour.start() }} onStop={tour.stop} />
+                <LookBar lightOnly={still} quiet={quiet} held={held} gestures={gestures} looks={faceLooks} stops={stops} touring={tour.at} open={looked} onOpen={setLooked} onHold={still ? setHeld : hold} lifts={lifts} way={faceWay} onWay={next => { setFaceWay(next); setAgain(times => times + 1) }} onDo={move => { tour.stop(); setDoing({ move }) }} onShake={() => { tour.stop(); shake() }} onTour={() => { setLooked(null); tour.start() }} onStop={tour.stop} />
                 <VersionList
                   host={host}
                   figure={shownFigure!}

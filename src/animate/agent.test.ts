@@ -95,6 +95,28 @@ test('an AI has what stands behind stand before the figures, darkens each alone,
   }
 })
 
+test('an AI has a face come in a way of its own, and a hand come up only where one does', async () => {
+  const { bench, did, failed } = await studio()
+  await did('open_project', { new: 'a', figure: 'mira' })
+  assert.ok(!(await did('get_figure')).kinds.body.includes('beat') && (await did('get_figure')).kinds.body.includes('shrug'))
+  const edit = async (...steps: unknown[]) => ({ base_rev: (await did('get_project')).rev, label: 'x', steps })
+  const lifting = (...lifts: string[]) => bench.put({ her: { package: bench.film!.figure!.package, gestures: { L: [], R: [] }, looks: ['smug'], lifts, without: [], run: { size: { width: 10, height: 10 }, face: null, leans: {}, roles: [] }, make: async () => { throw new Error('no page') }, leave: () => {} } as never, loading: false })
+  const beat = (side?: string) => edit({ do: 'add', segment: { row: 'her', part: 'body', kind: 'beat', start: 1, duration: 0.5, side } })
+  lifting()
+  assert.match((await failed('edit_timeline', await beat())).how, /arms of this figure hang/)
+  lifting('L')
+  assert.match((await failed('edit_timeline', await beat())).how, /only the hand L/)
+  assert.match((await failed('edit_timeline', await beat('both'))).how, /only the hand L/)
+  assert.equal((await did('edit_timeline', await beat('L'))).changed[0].kind, 'beat')
+  const [{ id, shift, via }] = (await did('edit_timeline', await edit({ do: 'add', segment: { row: 'her', part: 'face', kind: 'smug', start: 2, duration: 3, shift: 'pause', via: 'amazed' } }))).changed
+  assert.deepEqual([shift, via], ['pause', 'amazed'])
+  const face = () => bench.film!.segments.find(each => each.id === id)!
+  await did('edit_timeline', await edit({ do: 'change', id, set: { via: 'none' } }))
+  assert.deepEqual([face().shift, face().via], ['pause', undefined])
+  await did('edit_timeline', await edit({ do: 'change', id, set: { shift: 'none' } }))
+  assert.equal(face().shift, undefined)
+})
+
 test('an AI does with a film what a hand does', async () => {
   const { bench, did, shown } = await studio()
   assert.equal((await did('get_project')).project, null)

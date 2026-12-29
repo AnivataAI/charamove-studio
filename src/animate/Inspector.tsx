@@ -16,6 +16,9 @@ import { Icon } from '../Icon'
 import { canGesture, FACE_GROUPS, handFor, LIGHTS } from '../looking'
 import type { Look } from '../looks'
 import { isLook, SIGNS } from '../looks'
+import type { Shift, Via } from '../shifts'
+import { viaSaid } from '../names'
+import { SHIFTS, VIAS_SHOWN } from '../shifts'
 import { PanelTabs } from '../ToolTabs'
 import { useShortcuts } from '../useShortcuts'
 import { ActionSettings, MouthSettings } from './ActionPanel'
@@ -28,7 +31,7 @@ import { addedAt, joins, seenAt, usual } from './adding'
 import { callOf, filmOf, inOrder, isAlong, wholeFilm } from './cast'
 import { kindName, words } from './copy'
 import { cutsIn, cutsOut } from './cuts'
-import { CURVED, endOf, isLaid, KINDS, mayCut, mayJoin, MOST_FADE, MOST_OVERLAP, PACES, WAVES, waves, PARTS, SHORTEST } from './document'
+import { CURVED, endOf, isLaid, KINDS, mayCut, mayJoin, mayShift, MOST_FADE, MOST_OVERLAP, PACES, WAVES, waves, PARTS, SHORTEST } from './document'
 import { EaseCurve } from './EaseCurve'
 import type { Passage } from './entrances'
 import { PASSAGES, passageOf, passing } from './entrances'
@@ -167,13 +170,14 @@ const FACE_KINDS: readonly (readonly [keyof typeof copy.faceGroups, readonly str
 const groupOf = (kind: string | undefined) => FACE_KINDS.find(([, those]) => kind !== undefined && those.includes(kind))?.[0] ?? 'living'
 
 /** Moves to pick one of, each with its picture; the head's ways as they lie. */
-function Kinds({ part, kinds, looks, value, disabled, onPick }: { part: Part | undefined, kinds: readonly string[], /** The looks she was drawn for; not known, all are to be had. */ looks?: readonly Look[], value?: string, disabled?: boolean, onPick: (kind: string) => void }) {
+function Kinds({ part, kinds, looks, lifts, value, disabled, onPick }: { part: Part | undefined, kinds: readonly string[], /** The looks she was drawn for; not known, all are to be had. */ looks?: readonly Look[], /** The arms that come up by themselves. */ lifts?: readonly ('L' | 'R')[], value?: string, disabled?: boolean, onPick: (kind: string) => void }) {
   const [group, setGroup] = useState(() => groupOf(value))
   // Another one chosen is of another kind of face, maybe.
   useEffect(() => { if (value !== undefined) setGroup(groupOf(value)) }, [value])
   const undrawn = (kind: string) => part === 'face' && looks !== undefined && isLook(kind) && !looks.includes(kind)
+  const hangs = (kind: string) => kind === 'beat' && lifts?.length === 0
   const one = (kind: string) => (
-    <button key={kind} type="button" aria-pressed={value === undefined ? undefined : kind === value} data-carry={value === undefined ? '' : undefined} disabled={disabled || undrawn(kind)} title={undrawn(kind) ? copy.notDrawn : undefined} onClick={() => onPick(kind)}>
+    <button key={kind} type="button" aria-pressed={value === undefined ? undefined : kind === value} data-carry={value === undefined ? '' : undefined} disabled={disabled || undrawn(kind) || hangs(kind)} title={undrawn(kind) ? copy.notDrawn : hangs(kind) ? copy.armsHang : undefined} onClick={() => onPick(kind)}>
       <MoveIcon part={part} kind={kind} /><em>{nameOf(part, kind)}</em>
     </button>
   )
@@ -221,7 +225,7 @@ function Moves({ bench, state, film, act, onChoose, onPick, onError }: { bench: 
   const none = film.action?.lines !== undefined && !lineAt(film, 0)
   const add = (kind: string) => {
     const side = part === 'gesture' && gestures ? handFor(gestures, kind as never, 'R') : null
-    const usually = { ...usual(part, kind, 0), ...(side ? { side: side as Side } : {}) }
+    const usually = { ...usual(part, kind, 0), ...(side ? { side: side as Side } : kind === 'beat' && state.her && !state.her.lifts.includes('R') ? { side: 'L' as const } : {}) }
     const asked = { ...usually, ...(joins(film, usually, bench.time) ? { together: true } : {}) }
     // At its fullest where the playhead is, so that it is seen.
     const { start, seen, duration, seconds } = addedAt(film, asked, bench.time, carriedTo() !== null)
@@ -245,7 +249,7 @@ function Moves({ bench, state, film, act, onChoose, onPick, onError }: { bench: 
             const id = putControl(bench, film, name, act)
             if (id) onChoose(id)
           }} />
-        : <Kinds part={part} kinds={kinds} looks={state.her?.looks} disabled={!film.figure || none || without.includes(part)} onPick={add} />}
+        : <Kinds part={part} kinds={kinds} looks={state.her?.looks} lifts={state.her?.lifts} disabled={!film.figure || none || without.includes(part)} onPick={add} />}
       {without.length > 0 && <p className="hint">{words.characterCannot(without)}</p>}
       {film.figure && !film.action?.lines && own.length > 0 && (
         <>
@@ -327,6 +331,7 @@ function Chosen({ bench, state, film, segment, act, onChoose, onError }: { bench
       <>
         {state.her?.without.includes(part) && <p className="hint">{words.characterCannot(state.her.without)}</p>}
         {part === 'gesture' && gestures && <Segments name={words.side} value={segment.side ?? 'both'} choices={(['L', 'R', 'both'] as const).map(side => ({ value: side, name: words.sides[side], disabled: !canGesture(gestures, kind as never, side) }))} onPick={side => set({ side }, 'side')} />}
+        {kind === 'beat' && <Segments name={words.side} value={segment.side ?? 'R'} choices={(['L', 'R', 'both'] as const).map(side => ({ value: side, name: words.sides[side], disabled: !(bench.member(segment.who)?.lifts ?? ['L', 'R']).some(can => side === can || side === 'both') }))} onPick={side => set({ side }, 'side')} />}
         {waves(segment) && (bench.member(segment.who)?.waves ?? []).some(side => !segment.side || segment.side === 'both' || segment.side === side) && (
           <>
             <Slider name={words.waving} value={percent(segment.rate ?? 1)} min={percent(WAVES.rate[0])} max={percent(WAVES.rate[1])} onChange={value => set({ rate: value === 100 ? undefined : value / 100 }, 'rate')} />
@@ -337,10 +342,16 @@ function Chosen({ bench, state, film, segment, act, onChoose, onError }: { bench
         {/* A drawn arm is raised in the player's own time (ARM_TIME), and a light comes in it. */}
         {moves && !swings(kind) && part !== 'gesture' && part !== 'light' && (
           <>
-            <Field name={words.ease}>
+            {mayShift(segment) && !cutsIn(segment) && (
+              <>
+                <Field name={copy.shiftName}><Segments<Shift | 'fade'> name={copy.shiftName} value={segment.shift ?? 'fade'} choices={(['fade', ...SHIFTS] as const).map(value => ({ value, name: value === 'fade' ? words.fadeIn : copy.shifts[value] }))} onPick={shift => set({ shift: shift === 'fade' ? undefined : shift }, 'shift')} /></Field>
+                {segment.shift && <Field name={copy.viaName}><Segments<Via | 'none'> name={copy.viaName} value={segment.via ?? 'none'} choices={[...new Set<Via | 'none'>(['none', ...VIAS_SHOWN, ...(segment.via ? [segment.via] : [])])].map(value => ({ value, name: viaSaid(value) }))} onPick={via => set({ via: via === 'none' ? undefined : via }, 'via')} /></Field>}
+              </>
+            )}
+            {!segment.shift && <Field name={words.ease}>
               <Segments<Ease | 'own'> name={words.ease} value={segment.curve ? 'own' : segment.ease ?? 'soft'} choices={(['soft', 'crisp', 'even'] as const).map(ease => ({ value: ease, name: words.eases[ease] }))} onPick={ease => set({ ease: ease as Ease }, 'ease')} />
               {CURVED.includes(part) && <EaseCurve curve={segment.curve ?? CURVES[segment.ease ?? 'soft']} onChange={curve => set({ curve }, 'curve')} onEnd={() => bench.state.store?.settle()} />}
-            </Field>
+            </Field>}
             <div className="pair">
               {!cutsIn(segment) && <Seconds name={words.fadeIn} value={into} min={0} max={5} onChange={fadeIn => set({ fadeIn }, 'fadeIn')} />}
               {!cutsOut(segment) && <Seconds name={words.fadeOut} value={out} min={0} max={5} onChange={fadeOut => set({ fadeOut }, 'fadeOut')} />}
