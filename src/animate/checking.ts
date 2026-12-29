@@ -7,10 +7,11 @@
 
 import type { Box, Drawn } from './camera.ts'
 import type { Laid, Letters } from './captions.ts'
-import { togetherIn } from './atOnce.ts'
+import { type Change, togetherIn } from './atOnce.ts'
 import { TOGETHER } from './captions.ts'
 import type { Who } from './cast.ts'
 import type { Film, Part, Segment } from './document.ts'
+import { fillsAt, opacityAt } from './changing.ts'
 import { carriedAt, comingOf, cutsOthers, enlarged, faceIn, placeOf, shotsOf, SOFT, shotViewAt, shownIn } from './camera.ts'
 import { everyone, filmOf, idOf, seenOf, showsOf, standing, wholeFilm } from './cast.ts'
 import { endOf, isArranged, rises } from './document.ts'
@@ -278,23 +279,48 @@ export function shotsWrong(film: Film, from: number, to: number, her: Drawn, who
 /** Two changes nearer (s) than this are hardly meant to be seen one after the other. */
 const FLASHES = 0.05
 
+/** Moments nearer (s) than this at which something is set anew and anew are meant so. */
+const FLICKERS = 0.1
+
+/** Of what changes, that which is seen to: what passes over, or comes some way, does not, nor what something else covers. */
+function seenToCut(film: Film, { time, segment, leaps }: Change, others: readonly Change[]): boolean {
+  const { row } = segment
+  if (row === 'front' || time < 0.01 || time > film.seconds - 0.01) return false
+  if (leaps) return !others.some(each => each.leaps && each.segment === segment && Math.abs(each.time - time) > 0.001 && Math.abs(each.time - time) < FLICKERS)
+  const begins = time < segment.start + segment.duration / 2
+  if (row !== 'her' && (begins ? segment.fadeIn || segment.enter : segment.fadeOut || segment.leave)) return false
+  // Where the next comes over it, it is that one that is seen to come.
+  if (row === 'camera' && !begins && film.segments.some(each => each.row === row && each !== segment && each.fadeIn && Math.abs(each.start - time) < 0.002)) return false
+  if (row !== 'backdrop') return true
+  const over = (at: number) => { const all = behindAt(film, at); return all.slice(all.indexOf(segment) + 1).some(each => each.kind !== 'code' && opacityAt(each, at) === 1 && !each.blend && !each.mask && at - each.start >= (each.fadeIn ?? 0) && endOf(each) - at >= (each.fadeOut ?? 0) && fillsAt(film, each, at)) }
+  return !over(begins ? time : time - 0.001)
+}
+
 /** Where the picture cuts twice in a moment: some of what is new is seen with what is old, for a frame or two. Nearer yet they are drawn as one (atOnce.ts). */
 export function cutsApart(film: Film, from: number, to: number): Found[] {
   if (film.action) return []
-  // What passes over from one to the other, or comes some way, does not flash; what lies before it all may well come a little sooner.
-  const cuts = togetherIn(film).flatMap(({ first, last, all }) => {
-    const those = all.filter(({ time, segment, leaps }) => time > 0.01 && time < film.seconds - 0.01 && segment.row !== 'front'
-      && (leaps || segment.row === 'her' || !(time < segment.start + segment.duration / 2 ? segment.fadeIn || segment.enter : segment.fadeOut || segment.leave)))
-    return those.length > 0 ? [{ first, last, those }] : []
+  const all = togetherIn(film)
+  const changes = all.flatMap(each => each.all)
+  const cuts = all.flatMap(({ first, last, all: those }) => {
+    const seen = first > to + 1 || last < from - 1 ? [] : those.filter(each => seenToCut(film, each, changes))
+    return seen.length > 0 ? [{ first: seen[0].time, last: seen.at(-1)!.time, seen }] : []
   })
-  return cuts.flatMap((now, index): Found[] => {
-    const last = cuts[index - 1]
-    if (!last || now.first - last.last >= FLASHES || now.last < from || last.first > to) return []
-    const ids = (all: typeof now.those) => new Set(all.map(({ segment }) => segment.id))
-    // Set at moments of one and the same, it is meant.
-    if (new Set([...ids(last.those), ...ids(now.those)]).size < 2 || [...last.those, ...now.those].every(({ leaps }) => leaps)) return []
-    const at = Math.round(last.first * 1000) / 1000
-    return [{ what: 'cuts_apart', from: round(last.first), to: round(now.last), segments: [...new Set([...ids(last.those), ...ids(now.those)])], how: `Two changes ${Math.round((now.first - last.last) * 1000) / 1000} s apart: for a frame or two some of the new is seen with some of the old, as a flash. Have all of them at ${at}.` }]
+  /** One after another, each a moment after the last. */
+  const runs = cuts.reduce<(typeof cuts)[]>((runs, cut) => {
+    const run = runs.at(-1)
+    if (run && cut.first - run.at(-1)!.last < FLASHES) run.push(cut)
+    else runs.push([cut])
+    return runs
+  }, [])
+  return runs.flatMap((run): Found[] => {
+    const [first, last] = [run[0].first, run.at(-1)!.last]
+    const seen = run.flatMap(({ seen }) => seen)
+    const ids = [...new Set(seen.map(({ segment }) => segment.id))]
+    const lanes = new Set(seen.map(({ segment: { row, layer = 0 } }) => (row === 'camera' || row === 'backdrop' ? `${row} ${layer}` : '')))
+    // Set at moments of one and the same, or one after another in one place, it is meant.
+    if (run.length < 2 || last < from || first > to || ids.length < 2 || seen.every(({ leaps }) => leaps) || (lanes.size === 1 && !lanes.has(''))) return []
+    const at = Math.round(first * 1000) / 1000
+    return [{ what: 'cuts_apart', from: round(first), to: round(last), segments: ids, how: `${run.length} changes within ${Math.round((last - first) * 1000) / 1000} s: for a frame or two some of the new is seen with some of the old, as a flash. Have all of them at ${at}.` }]
   })
 }
 

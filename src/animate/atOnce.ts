@@ -25,9 +25,11 @@ export interface Together { first: number, last: number, all: Change[] }
 function leapsOf(keys: unknown, from: number): number[] {
   if (!isKeyed(keys)) return []
   const all = keys as readonly { at: number, ease?: string }[]
+  const near = (index: number) => index > 0 && index < all.length && all[index].at - all[index - 1].at <= ONE
   return all.flatMap(({ at }, index) => {
     const last = all[index - 1]
-    return !last ? [] : last.ease === 'hold' ? [from + at] : at - last.at <= ONE ? [from + last.at, from + at] : []
+    // Set at every moment, as by a hand that was followed, it goes on and does not leap.
+    return !last ? [] : last.ease === 'hold' ? [from + at] : near(index) && !near(index - 1) && !near(index + 1) ? [from + last.at, from + at] : []
   })
 }
 
@@ -40,36 +42,49 @@ function changesIn(segment: Segment): Change[] {
   return [...[start, end].map(time => ({ time, segment })), ...leaps.filter(time => time > start + HAIR && time < end - HAIR).map(time => ({ time, segment, leaps: true }))]
 }
 
-const known = new WeakMap<readonly Segment[], readonly Together[]>()
-/** All that changes in a film, in order, by what does so at once. */
-export function togetherIn({ segments }: Pick<Film, 'segments'>): readonly Together[] {
-  let all = known.get(segments)
-  if (!all) {
-    const made: Together[] = []
-    for (const change of segments.flatMap(changesIn).sort((a, b) => a.time - b.time)) {
-      const last = made.at(-1)
-      if (last && change.time - last.first <= ONE) {
-        last.last = change.time
-        last.all.push(change)
-      } else made.push({ first: change.time, last: change.time, all: [change] })
-    }
-    known.set(segments, all = made)
+/** `all`, in order, by what does so at once: parted where most time is between, so that what is nearly together stays so; of as wide ones in the middle. */
+function partedIn(all: Change[]): Together[] {
+  const [first, last] = [all[0].time, all.at(-1)!.time]
+  if (last - first <= ONE) return [{ first, last, all }]
+  const gapAt = (index: number) => all[index].time - all[index - 1].time
+  const offMiddle = (index: number) => Math.abs(index - all.length / 2)
+  let widest = 1
+  for (let index = 2; index < all.length; index += 1) {
+    const more = gapAt(index) - gapAt(widest)
+    if (more > HAIR || (more > -HAIR && offMiddle(index) < offMiddle(widest))) widest = index
   }
+  return [...partedIn(all.slice(0, widest)), ...partedIn(all.slice(widest))]
+}
+
+const known = new WeakMap<readonly Segment[], { seconds: number, all: readonly Together[] }>()
+/** All that changes in a film, in order, by what does so at once. That it ends is no change: nothing comes after. */
+export function togetherIn({ segments, seconds }: Pick<Film, 'segments' | 'seconds'>): readonly Together[] {
+  const had = known.get(segments)
+  if (had?.seconds === seconds) return had.all
+  const changes = segments.flatMap(changesIn).filter(({ time }) => time < seconds - RIGHT_BEFORE).sort((a, b) => a.time - b.time)
+  const all: Together[] = []
+  for (let from = 0, to = 1; to <= changes.length; to += 1) {
+    if (to < changes.length && changes[to].time - changes[to - 1].time <= ONE) continue
+    all.push(...partedIn(changes.slice(from, to)))
+    from = to
+  }
+  known.set(segments, { seconds, all })
   return all
 }
 
 /** The time at which the picture for `time` is looked at: where only some of what changes at once has by then, when all has; or, where it is a hair too soon for it, before any. */
-export function onceAt(film: Pick<Film, 'segments' | 'action'>, time: number): number {
+export function onceAt(film: Pick<Film, 'segments' | 'seconds' | 'action'>, time: number): number {
   if (film.action) return time
   const near = togetherIn(film).findLast(({ first }) => first - EARLY <= time)
-  if (!near || time >= near.last) return time
+  // What one by itself does is as it was made.
+  if (!near || time >= near.last || near.all.every(({ segment }) => segment === near.all[0].segment)) return time
   if (time >= near.first - HAIR) return near.last
   // By themselves those who come or go are seen as they always were.
   return near.all.some(({ segment }) => segment.row !== 'show') && near.all.some(({ segment }) => segment.row === 'show') ? Math.max(0, near.first - RIGHT_BEFORE) : time
 }
 
 /** What changes together with the change at `time`: the first and the last of it. */
-export function aboutCut(film: Pick<Film, 'segments'>, time: number): { first: number, last: number } {
+export function aboutCut(film: Pick<Film, 'segments' | 'seconds'>, time: number): { first: number, last: number } {
   const { first, last } = togetherIn(film).findLast(each => each.first <= time + HAIR && each.last >= time - HAIR) ?? { first: time, last: time }
   return { first, last }
 }

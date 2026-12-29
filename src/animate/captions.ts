@@ -460,14 +460,22 @@ export function lettersSung(film: Film, segment: Segment): Sung {
   if (!sung) known.set(segment.id, sung = sungIn(film, segment))
   return sung
 }
+const spoken = new WeakMap<readonly Segment[], Segment[]>()
+/** What is said, in order. */
+function mouthsIn(segments: readonly Segment[]): Segment[] {
+  let all = spoken.get(segments)
+  if (!all) spoken.set(segments, all = segments.filter(({ row, text }) => row === 'mouth' && text).sort((a, b) => a.start - b.start))
+  return all
+}
 function sungIn(film: Film, segment: Segment): Sung {
-  const mouth = film.segments.filter(({ row, text }) => row === 'mouth' && text).sort((a, b) => a.start - b.start)
+  const mouth = mouthsIn(film.segments)
   // What is heard once the next begins is the next's; with nothing heard, one seen beside it takes the time it has.
   const heard = mouth.some(each => each.who === segment.who && seenWith(each, segment) > 0)
   const goesOn = (each: Segment) => !heard && togetherFor(segment, each) > TOGETHER && !isArranged(film, segment) && !isArranged(film, each)
   const next = Math.min(...film.segments.flatMap(each => (each.row === 'caption' && each.who === segment.who && each.start > segment.start + 0.05 && !goesOn(each) ? [each.start] : [])))
   const until = Math.min(endOf(segment), next)
-  const { readings } = filmOf(film, segment.who).words ?? {}
+  // A film made before each was read by their own words keeps to its first ones.
+  const { readings } = (film.letters === 'heard' ? filmOf(film, segment.who) : film).words ?? {}
   const kana = kanaHeard(segment, mouth, until, readings)
   if (!kana) return letterTimes(segment, mouth, until, weightsOf(segment.text!, readings))
   const letters = lettersIn(segment.text!).filter(letter => letter.trim() !== '')

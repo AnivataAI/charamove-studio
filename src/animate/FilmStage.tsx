@@ -198,13 +198,15 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
     const rect = element.getBoundingClientRect()
     const at = { x: (event.clientX - rect.left) / rect.width * film.frame.width, y: (event.clientY - rect.top) / rect.height * film.frame.height }
     const pen = element.getContext('2d')!
-    const said = film.lettering ? [] : captionsAt(film, bench.time).reverse().flatMap((caption) => { const laid = laidOn(pen, film, caption); return laid && liesAt(laid, at, isArranged(film, caption)) ? [{ caption, laid, look: lookOf(film, caption) }] : [] })
-    const meant = film.lettering ? null : laidBelow(pen, film, bench.time)
+    /** What is seen now is of this time. */
+    const time = onceAt(film, bench.time)
+    const said = film.lettering ? [] : captionsAt(film, time).reverse().flatMap((caption) => { const laid = laidOn(pen, film, caption); return laid && liesAt(laid, at, isArranged(film, caption)) ? [{ caption, laid, look: lookOf(film, caption) }] : [] })
+    const meant = film.lettering ? null : laidBelow(pen, film, time)
     const run = state.her?.run
-    const view = viewAt(film, bench.time, run ?? null)
+    const view = viewAt(film, time, run ?? null)
     const share = { x: at.x / film.frame.width, y: at.y / film.frame.height }
     /** At the film's end, what is there last is seen. */
-    const now = Math.min(bench.time, film.seconds - 0.001)
+    const now = Math.min(time, film.seconds - 0.001)
     // The one before the others who is there; of whom nothing is there, only their picture's room, the one worked on.
     const on = onPicture(view, share)
     const those = run ? onStage(film, run, now).reverse().map(each => {
@@ -225,14 +227,14 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
       onChoose(picture.id)
       return follow(event, { bench, segment: picture, on: rect, onError }, moving(film.frame))
     }
-    const shot = run && !words ? shotAt(film, bench.time) : null
+    const shot = run && !words ? shotAt(film, time) : null
     if (run && !words && chosen?.row === 'camera' && chosen.id !== shot?.id) return bench.seek(seenAt(chosen))
-    const [stage, whom] = shot ? aimedAt(film, run!, shot, bench.time) : [film, run!]
+    const [stage, whom] = shot ? aimedAt(film, run!, shot, time) : [film, run!]
     // As it is aimed at this moment.
-    const then = shot && shotThen(shot, bench.time)
+    const then = shot && shotThen(shot, time)
     const base = then && aimOf(stage, whom, then)
     /** What is seen as the shot has it, and how much of that where a scene takes the camera nearer. */
-    const plain = shotViewAt(film, bench.time, run ?? null)
+    const plain = shotViewAt(film, time, run ?? null)
     const pull = base && pullOf(stage, whom, then, plain)
     const aimed = pull && base.width < film.frame.width * 0.98 ? { shot, then, stage, run: whom, less: { x: pull.x * view.width / plain.width, y: pull.y * view.height / plain.height } } : null
     /** How much of the frame is seen: she is as much slower under the pointer. */
@@ -314,7 +316,8 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
       const { film, state } = bench
       const run = state.her?.run
       if (!film || !run || state.playing) return end()
-      const shot = shotAt(film, bench.time)
+      const time = onceAt(film, bench.time)
+      const shot = shotAt(film, time)
       if (chosen?.row === 'camera' && chosen.id !== shot?.id) return bench.seek(seenAt(chosen))
       if (!shot) return end()
       if (going && going.rev !== state.store!.rev) undone = true
@@ -328,12 +331,12 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
       if (!going || Math.hypot(clientX - going.client.x, clientY - going.client.y) > 3) {
         const rect = element.getBoundingClientRect()
         // Where that is in what the shot shows by itself: a scene may take the camera from there.
-        const [seen, view] = [viewAt(film, bench.time, run), shotViewAt(film, bench.time, run)]
+        const [seen, view] = [viewAt(film, time, run), shotViewAt(film, time, run)]
         const there = onPicture(seen, { x: (clientX - rect.left) / rect.width, y: (clientY - rect.top) / rect.height })
         const on = { x: (there.x - view.x) / view.width, y: (there.y - view.y) / view.height }
         if (!going) onChoose(shot.id)
-        const [stage, whom] = aimedAt(film, run, shot, bench.time)
-        const then = shotThen(shot, bench.time)
+        const [stage, whom] = aimedAt(film, run, shot, time)
+        const then = shotThen(shot, time)
         going = { key: going?.key ?? `scroll ${performance.now()}`, shot, then, view, on, client: { x: clientX, y: clientY }, zoom: film.frame.width / aimOf(stage, whom, then).width, nearest: nearestFor(stage, whom, then), rev: state.store!.rev }
       }
       clearTimeout(over)
@@ -342,7 +345,7 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
       if (zoom === going.zoom) return
       going.zoom = zoom
       try {
-        bench.perform([{ do: 'change', id: shot.id, set: aimSet(going.shot, zoomedOn(...aimedAt(film, run, going.shot, bench.time), going.then, zoom, going.on, going.view), bench.time, nearIn(film)) }], 'shot', { key: going.key })
+        bench.perform([{ do: 'change', id: shot.id, set: aimSet(going.shot, zoomedOn(...aimedAt(film, run, going.shot, time), going.then, zoom, going.on, going.view), time, nearIn(film)) }], 'shot', { key: going.key })
         going.rev = state.store!.rev
       } catch (error) {
         onError(error)

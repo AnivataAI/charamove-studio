@@ -8,6 +8,7 @@ import type { Film, Segment } from './document'
 import type { View } from './lens'
 import { useEffect, useState } from 'react'
 import { copy } from '../copy'
+import { onceAt } from './atOnce'
 import { viewAt } from './camera'
 import { fillsAt, isOver, largeAs, opacityAt, placeAt, setTo, within } from './changing'
 import { shareOf } from './compose'
@@ -39,7 +40,7 @@ export function seenBy(bench: Bench, film: Film, { row }: Segment, time: number)
 
 export const isThere = (segment: Segment, time: number) => time >= segment.start && time < endOf(segment)
 /** The film's end shows what is there last. */
-export const nowIn = (film: Film, time: number) => Math.min(time, film.seconds - 0.001)
+export const nowIn = (film: Film, time: number) => Math.min(onceAt(film, time), film.seconds - 0.001)
 
 /** The topmost of those on `row` that lie somewhere at `at`, in shares of what is seen. */
 export function pictureUnder(bench: Bench, film: Film, row: 'front' | 'backdrop', at: Point): Segment | undefined {

@@ -9,9 +9,11 @@ import { onceAt } from './atOnce.ts'
 import { shotAt } from './camera.ts'
 import { isOnAt } from './cast.ts'
 import { cutsApart } from './checking.ts'
+import { lettersSung } from './captions.ts'
 import { done } from './commands.ts'
 import { seenStep } from './cuts.ts'
 import { newFilm, readFilm } from './document.ts'
+import { FilmStore } from './filmStore.ts'
 import { behindAt, frontAt, sidesOf } from './sides.ts'
 import { shotThen } from './changing.ts'
 
@@ -90,4 +92,53 @@ test('letters of a line in Chinese and in English go by what is said in it, not 
   const { letters, timed } = said('天空很蓝', ['天', '空', '很', '蓝', '下', '一', '句'], 'zh')
   assert.ok(timed && letters.every(({ start }, index) => index === 0 || start > letters[index - 1].start) && letters.at(-1)!.end <= 3)
   assert.ok(said('blue sky', ['blue', 'sky'], 'en').letters.at(-1)!.start < 2)
+})
+
+test('the film is never looked at past its end, nor is what is nearly one cut parted by what went a little before', () => {
+  const film = made([scene('b', 0, 24.013), scene('o', 1, 24, { row: 'front' })], { seconds: 24.013 })
+  for (const time of [24, 24.012]) assert.equal(behindAt(film, onceAt(film, time)).length, 1)
+  const three = made([scene('o', 1, 4.99, { row: 'front' }), scene('b', 0, 5.004), scene('n', 5.004, 40), { id: 'c', row: 'camera', kind: 'whole', start: 0, duration: 5.006 }, { id: 'd', row: 'camera', kind: 'close', start: 5.006, duration: 34.994 }])
+  assert.deepEqual([5, 5.005].map(time => onceAt(three, time)), [5, 5.006])
+  // However many follow each other closely, none is looked at a picture's length away.
+  const many = made(Array.from({ length: 3000 }, (_, index) => scene(`m${index}`, thousandths(1 + index * 0.01), thousandths(1.04 + index * 0.01), { row: index % 2 ? 'front' : 'backdrop', layer: index % 100 })))
+  for (let time = 0.99; time < 32; time += 0.0037) assert.ok(Math.abs(onceAt(many, time) - time) <= 0.0156)
+})
+
+test('what one shot does by itself, and what is set at every moment, is as it was made', () => {
+  const zoom = Array.from({ length: 100 }, (_, index) => ({ at: thousandths(1 + index * 0.01), value: 1 + index / 100 }))
+  const shot = (keys: object, more: object[] = []) => made([{ id: 'c', row: 'camera', kind: 'whole', start: 0, duration: 40, keys }, ...more])
+  for (const film of [shot({ zoom }), shot({ zoom: [{ at: 1.2, value: 1 }, { at: 1.21, value: 2 }] }), shot({ zoom }, [{ id: 's', row: 'show', kind: 'on', start: 0, duration: 9 }])]) {
+    for (let time = 0.99; time < 2.1; time += 0.0037) assert.equal(onceAt(film, time), time)
+  }
+})
+
+test('what passes over, is covered, or follows one after another is no cut that came apart', () => {
+  const none = (segments: object[], more: Partial<Film> = {}) => assert.deepEqual(cutsApart(made(segments, more), 0, 40), [])
+  none([scene('b', 0, 5.03), scene('n', 5.03, 40), { id: 'c', row: 'camera', kind: 'whole', start: 0, duration: 5 }, { id: 'd', row: 'camera', kind: 'close', start: 5, duration: 35, fadeIn: 0.8 }])
+  none([scene('b', 0, 5.03), { id: 'p', row: 'backdrop', kind: 'picture', media: 'm1', layer: 1, start: 4.5, duration: 35.5 }, { id: 'c', row: 'camera', kind: 'whole', start: 0, duration: 5 }, { id: 'd', row: 'camera', kind: 'close', start: 5, duration: 35 }], { media: { m1: { hash: 'a'.repeat(64), name: 'p', kind: 'picture', width: 100, height: 100 } as never } })
+  none(Array.from({ length: 12 }, (_, index) => scene(`m${index}`, thousandths(5 + index / 24), thousandths(5 + (index + 1) / 24))))
+  none([scene('b', 0, 5), scene('n', 5, 40), { id: 'c', row: 'camera', kind: 'whole', start: 0, duration: 40, keys: { zoom: Array.from({ length: 20 }, (_, index) => ({ at: thousandths(4.36 + index * 0.067), value: 1 + index % 2, ease: 'hold' })) } }])
+  // Three that are a moment apart each are told of once.
+  assert.equal(cutsApart(made([scene('b', 0, 5), scene('n', 5, 40), { id: 'c', row: 'camera', kind: 'whole', start: 0, duration: 5.03 }, { id: 'd', row: 'camera', kind: 'close', start: 5.03, duration: 34.97 }, { id: 's', row: 'show', kind: 'on', start: 5.06, duration: 9 }]), 0, 40).length, 1)
+})
+
+test('a second figure\'s words are read as theirs, but not in a film made before', () => {
+  const words = { text: '花は咲く', language: 'ja' as const, readings: { 花: 'はな', 咲: 'さ' } }
+  const film = { ...made([{ id: 'l', row: 'caption', kind: 'line', text: '花は咲く', start: 1, duration: 3, who: 'c2' }, { id: 'v', row: 'sound', kind: 'voice', media: 'm1', start: 0, duration: 9, who: 'c2' }, ...[['は', 1.4], ['な', 1.6], ['わ', 1.8], ['さ', 3], ['く', 3.5]].map(([text, start], index) => ({ id: `m${index}`, row: 'mouth', kind: 'a', start, duration: 0.2, text, who: 'c2' }))], { others: [{ id: 'c2', figure, stand: { x: 0.5, y: 1, size: 1 }, words }] as never, media: { m1: { hash: 'b'.repeat(64), name: 'v', kind: 'sound', seconds: 9 } as never } }), letters: 'heard' as const }
+  const starts = (film: Film) => lettersSung(film, film.segments.find(({ id }) => id === 'l')!).letters.map(({ start }) => thousandths(start))
+  assert.deepEqual([starts(film)[2], starts({ ...film, letters: undefined })[2] === 3], [3, false])
+})
+
+test('words taken back leave the letters as they were, but not where others were put in since', () => {
+  const { letters: _, ...before } = newFilm('f', '')
+  const by = { source: 'agent' as const, name: 'A', id: 1 }
+  const words = (text: string) => ({ text, language: 'ja' as const })
+  const begun = () => { const store = new FilmStore({ ...before, figure, others: [{ id: 'c2', figure, stand: { x: 0.5, y: 1, size: 1 } }] } as never); store.perform([{ do: 'film', set: { words: words('a') } }], { by, label: 'words' }); return store }
+  const alone = begun()
+  alone.undoOwn(by)
+  assert.deepEqual([alone.film.letters, alone.film.words], [undefined, undefined])
+  const both = begun()
+  both.perform([{ do: 'cast', who: 'c2', set: { words: words('b') } }], { by: { source: 'hand' }, label: 'words' })
+  both.undoOwn(by)
+  assert.deepEqual([both.film.letters, both.film.words, both.film.others![0].words?.text], ['heard', undefined, 'b'])
 })
