@@ -602,7 +602,7 @@ mod tests {
         assert_eq!(serde_json::from_str::<Value>(&opened.film.unwrap()).unwrap(), film);
         assert_eq!((opened.characters.as_slice(), other.characters.bytes(&theirs).unwrap()), ([theirs].as_slice(), b"NYANPASU and so on".to_vec()));
         assert_eq!(other.films.media(&song, "wav").unwrap(), b"a song");
-        assert_eq!(opened.figures[0].figure.versions, [mira.key.clone()]);
+        assert_eq!(opened.figures[0].figure.versions, std::slice::from_ref(&mira.key));
         // The page keeps the film once it could read it.
         assert_eq!(other.films.films().unwrap().len(), 0);
         // Where she is already, a film changes nothing of how she is shown.
