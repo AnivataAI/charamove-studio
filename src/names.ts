@@ -29,13 +29,16 @@ export function handsSaid({ gesture, hand }: Held): string | null {
   return gesture === 'rest' ? null : `${copy.gestures[gesture]}${copy.comma}${copy.hands[hand]}`
 }
 
+/** What face she makes and the sign beside it, said; null for none. */
+export const faceSaid = ({ face, sign }: Held): string | null => [face === 'rest' ? null : copy.faces[face], sign && copy.faces[sign]].filter(Boolean).join(copy.comma) || null
+
 /** What of her is not as she stands, said: "Tilt left, Smile". */
 export function heldSaid(held: Held): string {
-  const { face, mouth, wind, light } = held
+  const { mouth, wind, light } = held
   return [
     headSaid(held),
     handsSaid(held),
-    face !== 'rest' ? copy.faces[face] : null,
+    faceSaid(held),
     mouth !== 'rest' ? `${copy.mouthName} ${kindName(mouth)}` : null,
     wind ? copy.wind : null,
     light !== 'off' ? copy.lit(copy.lights[light]) : null,

@@ -22,7 +22,8 @@ const MOUTHS: Record<Mouth, { open: number, wide: number }> = {
 const SEEN = 0.2
 
 /** The faces of a film as LivLiv's characters have them drawn, by the ids that mean the same in all of them: what they call a smile is a laugh or a beam, with its eyes shut. */
-const DRAWN: Record<string, string> = { smile: 'smile', beam: 'smile', laugh: 'smile', angry: 'angry', sad: 'sad', surprised: 'surprised', blush: 'shy' }
+const DRAWN: Record<string, string> = { smile: 'smile', beam: 'smile', laugh: 'smile', angry: 'angry', sad: 'sad', surprised: 'surprised', blush: 'shy',
+  content: 'smile', furious: 'angry', pout: 'angry', worried: 'sad', cry: 'sad', amazed: 'surprised', shock: 'surprised', shy: 'shy', blushing: 'shy' }
 
 /** From so much on a smile is the drawn one, with its eyes shut; less of it leaves them open, or she would sing a whole song without looking at anyone. */
 const LAUGHS = 0.75

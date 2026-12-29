@@ -13,7 +13,9 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { Button, Field, IconButton, Link, NumberInput, Segments, Slider } from '../controls'
 import { copy } from '../copy'
 import { Icon } from '../Icon'
-import { canGesture, handFor, LIGHTS } from '../looking'
+import { canGesture, FACE_GROUPS, handFor, LIGHTS } from '../looking'
+import type { Look } from '../looks'
+import { isLook, SIGNS } from '../looks'
 import { PanelTabs } from '../ToolTabs'
 import { useShortcuts } from '../useShortcuts'
 import { ActionSettings, MouthSettings } from './ActionPanel'
@@ -160,13 +162,29 @@ export function Inspector({ bench, state, film, chosen, many, span, onSpan, onTi
 /** `said`: the steps say all of it themselves, whose it is too (Bench.perform). */
 export type Act = (steps: readonly Step[], label: string, key?: string, said?: true) => string[]
 
+/** The faces by what they are, each kind of them by itself. */
+const FACE_KINDS: readonly (readonly [keyof typeof copy.faceGroups, readonly string[]])[] = [['living', FACE_GROUPS.living], ['still', FACE_GROUPS.still], ['signs', SIGNS], ['eyes', KINDS.face.filter(kind => kind !== 'shut' && !isLook(kind) && !(FACE_GROUPS.still as readonly string[]).includes(kind))]]
+const groupOf = (kind: string | undefined) => FACE_KINDS.find(([, those]) => kind !== undefined && those.includes(kind))?.[0] ?? 'living'
+
 /** Moves to pick one of, each with its picture; the head's ways as they lie. */
-function Kinds({ part, kinds, value, disabled, onPick }: { part: Part | undefined, kinds: readonly string[], value?: string, disabled?: boolean, onPick: (kind: string) => void }) {
+function Kinds({ part, kinds, looks, value, disabled, onPick }: { part: Part | undefined, kinds: readonly string[], /** The looks she was drawn for; not known, all are to be had. */ looks?: readonly Look[], value?: string, disabled?: boolean, onPick: (kind: string) => void }) {
+  const [group, setGroup] = useState(() => groupOf(value))
+  // Another one chosen is of another kind of face, maybe.
+  useEffect(() => { if (value !== undefined) setGroup(groupOf(value)) }, [value])
+  const undrawn = (kind: string) => part === 'face' && looks !== undefined && isLook(kind) && !looks.includes(kind)
   const one = (kind: string) => (
-    <button key={kind} type="button" aria-pressed={value === undefined ? undefined : kind === value} data-carry={value === undefined ? '' : undefined} disabled={disabled} onClick={() => onPick(kind)}>
+    <button key={kind} type="button" aria-pressed={value === undefined ? undefined : kind === value} data-carry={value === undefined ? '' : undefined} disabled={disabled || undrawn(kind)} title={undrawn(kind) ? copy.notDrawn : undefined} onClick={() => onPick(kind)}>
       <MoveIcon part={part} kind={kind} /><em>{nameOf(part, kind)}</em>
     </button>
   )
+  if (part === 'face') {
+    return (
+      <>
+        <Segments name={copy.faceName} value={group} choices={FACE_KINDS.map(([value]) => ({ value, name: copy.faceGroups[value] }))} onPick={setGroup} />
+        <div className="moves" role="toolbar" aria-label={copy.faceGroups[group]}>{FACE_KINDS.find(([each]) => each === group)![1].map(one)}</div>
+      </>
+    )
+  }
   const around = part === 'head' ? AROUND : []
   return (
     <div className={part === 'gesture' ? 'moves hands' : part ? 'moves' : 'moves plain'} role="toolbar" aria-label={words.what}>
@@ -227,7 +245,7 @@ function Moves({ bench, state, film, act, onChoose, onPick, onError }: { bench: 
             const id = putControl(bench, film, name, act)
             if (id) onChoose(id)
           }} />
-        : <Kinds part={part} kinds={kinds} disabled={!film.figure || none || without.includes(part)} onPick={add} />}
+        : <Kinds part={part} kinds={kinds} looks={state.her?.looks} disabled={!film.figure || none || without.includes(part)} onPick={add} />}
       {without.length > 0 && <p className="hint">{words.characterCannot(without)}</p>}
       {film.figure && !film.action?.lines && own.length > 0 && (
         <>
@@ -387,6 +405,7 @@ function Chosen({ bench, state, film, segment, act, onChoose, onError }: { bench
           <Kinds
             part={part}
             kinds={usable}
+            looks={bench.member(segment.who)?.looks}
             value={kind}
             onPick={each => {
               const side = part === 'gesture' && gestures ? handFor(gestures, each as never, segment.side ?? 'both') : null

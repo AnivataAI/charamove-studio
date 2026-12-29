@@ -8,10 +8,12 @@ import type { ArmVariantGesture } from '@myriad-you/figure-player/internals'
 import type { Anime25DBodyLiftAnchors } from '../player/src/body/bodyLift'
 import type { Playback } from './edits'
 import type { Faces } from './faces'
+import type { Look, Sign } from './looks'
 import { bodyLiftLimit, FIGURE_LIGHT_PRESETS } from '@myriad-you/figure-player'
 import { ARM_VARIANT_DRIVERS, ARM_VARIANT_GESTURES } from '@myriad-you/figure-player/internals'
 import { bodyLiftField } from '../player/src/body/bodyLift.ts'
 import { USUAL } from './faces.ts'
+import { LIVING, LOOKS, lives, lookAt, SIGNS, STILL } from './looks.ts'
 
 /** How the head is turned, each −1…1: right, up, tilted right. */
 export interface Head {
@@ -20,7 +22,10 @@ export interface Head {
   headRoll: number
 }
 
-export const FACES = ['rest', 'smile', 'beam', 'laugh', 'angry', 'sad', 'surprised', 'blush', 'shut'] as const
+const PLAIN = ['smile', 'beam', 'laugh', 'angry', 'sad', 'surprised', 'blush', 'shut'] as const
+/** Those that change as they go on, and those that are held. */
+export const FACE_GROUPS = { living: LIVING, still: [...PLAIN, ...STILL] } as const
+export const FACES = ['rest', ...PLAIN, ...LIVING, ...STILL] as const
 export const MOUTHS = ['rest', 'a', 'i', 'u', 'e', 'o'] as const
 /** How far across and how far up a head goes both ways at once: as far from straight as it goes one way (withinReach). */
 export const SLANTED = 0.7
@@ -50,6 +55,8 @@ export const LIGHTS = ['off', 'site', ...Object.keys(FIGURE_LIGHT_PRESETS) as Fi
 
 export interface Held extends Head {
   face: (typeof FACES)[number]
+  /** The sign beside her head, over whatever face she makes. */
+  sign?: Sign
   mouth: (typeof MOUTHS)[number]
   gesture: (typeof GESTURES)[number]
   /** The hand a gesture is made with. */
@@ -143,7 +150,7 @@ export function posesOf({ headYaw, headPitch, headRoll }: Head): Pose[] {
 }
 
 export function isAtRest(held: Held): boolean {
-  return !isPosed(held) && held.face === 'rest' && held.mouth === 'rest' && !held.wind && held.light === 'off'
+  return !isPosed(held) && held.face === 'rest' && !held.sign && held.mouth === 'rest' && !held.wind && held.light === 'off'
 }
 
 function handsUp({ gesture, hand }: Held): Partial<Anime25DDriver> {
@@ -162,31 +169,47 @@ export function lightOf({ light }: Held): FigureLight | null {
   return light === 'off' ? null : light === 'site' ? SITE_LIGHT : FIGURE_LIGHT_PRESETS[light]
 }
 
-/** What the driving is set to for `held`, over how it is made. `faces`: hers (./faces.ts). */
-export function driverOf(held: Held, faces: Faces = USUAL): Partial<Anime25DDriver> {
+/** `held` as the figure drawn for `looks` can be: what was not drawn for it is not held. */
+export function facedWith(held: Held, looks: readonly Look[]): Held {
+  const can = (kind: string | undefined) => kind === undefined || !(LOOKS as readonly string[]).includes(kind) || (looks as readonly string[]).includes(kind)
+  if (can(held.face) && can(held.sign)) return held
+  const { sign, ...rest } = held
+  return { ...rest, ...(can(rest.face) ? {} : { face: 'rest' as const }), ...(sign && can(sign) ? { sign } : {}) }
+}
+
+/** Whether she goes on moving as she is held. */
+export const isLiving = ({ face }: Held): boolean => lives(face)
+
+/** What the driving is set to for `held`, over how it is made. `faces`: hers (./faces.ts). `seconds`: how long she has made a face that lives; without, she is still in it. */
+export function driverOf(held: Held, faces: Faces = USUAL, seconds?: number): Partial<Anime25DDriver> {
+  const look = lookAt(held.face, seconds)
+  // Where her head is held stays; what the look does with it goes on from there.
+  const head = (name: keyof Head) => Math.max(-1, Math.min(1, held[name] + (look?.[name] ?? 0)))
   return {
-    headYaw: held.headYaw,
-    headPitch: held.headPitch,
-    headRoll: held.headRoll,
-    ...faces[held.face],
-    ...(held.face === 'shut' ? { autoBlink: false } : {}),
+    ...(look ?? faces[held.face]),
+    headYaw: head('headYaw'),
+    headPitch: head('headPitch'),
+    headRoll: head('headRoll'),
+    ...(held.face === 'shut' || held.face.startsWith('winking') ? { autoBlink: false } : {}),
+    ...(held.sign ? lookAt(held.sign) : {}),
     ...(held.lids === undefined ? {} : { lidL: held.lids, lidR: held.lids, autoBlink: false }),
     // A laughing mouth that is a drawing gives way to one that says something.
-    ...(held.mouth === 'rest' ? {} : { ...(faces[held.face]?.maniac ? { maniac: 0 } : {}), ...faces[`mouth-${held.mouth}`] }),
+    ...(held.mouth === 'rest' ? {} : { ...((look ?? faces[held.face])?.maniac ? { maniac: 0 } : {}), ...faces[`mouth-${held.mouth}`] }),
     ...handsUp(held),
     hairWind: held.wind,
   }
 }
 
 /** Everything in turn: each pose, each gesture she was drawn with, each face, each mouth. The wind and the light are as they are set. */
-export function tourOf(gestures: Gestures): readonly Held[] {
+export function tourOf(gestures: Gestures, looks: readonly Look[] = LOOKS): readonly Held[] {
   return [
     ...Object.values(POSES).map(head => ({ ...AT_REST, ...head })),
     ...ARM_VARIANT_GESTURES.flatMap(gesture => {
       const hand = handFor(gestures, gesture, 'both')
       return hand ? [{ ...AT_REST, gesture, hand }] : []
     }),
-    ...FACES.slice(1).map(face => ({ ...AT_REST, face })),
+    ...FACES.slice(1).map(face => ({ ...AT_REST, face })).filter(held => facedWith(held, looks) === held),
+    ...SIGNS.map(sign => ({ ...AT_REST, sign })).filter(held => facedWith(held, looks) === held),
     ...MOUTHS.slice(1).map(mouth => ({ ...AT_REST, mouth })),
   ]
 }

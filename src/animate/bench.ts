@@ -22,6 +22,8 @@ import type { Film, Media, Part, Segment } from './document.ts'
 import type { Recording } from './recording.ts'
 import { current } from '../host.ts'
 import { gesturesOf, wavesOf } from '../looking.ts'
+import type { Look } from '../looks.ts'
+import { LOOKS, looksOf } from '../looks.ts'
 import { characterOf, kindOfFile, MAKERS, openCharacter } from '../characters.ts'
 import { figuresOf, isProject, takeProject } from '../project.ts'
 import { characterKey, isCharacter } from '../livliv/about.ts'
@@ -100,6 +102,8 @@ export interface Her {
   /** The character she was made of, when she was. */
   made: MadeOf | null
   gestures: Gestures
+  /** The looks and signs she was drawn for. */
+  looks: readonly Look[]
   /** The hands that wave, and do not only stay up. */
   waves: readonly ('L' | 'R')[]
   /** The parts she cannot do at all, as whoever draws her says (Run). */
@@ -664,7 +668,7 @@ export class Bench {
     try {
       const run = await make()
       know(id, run)
-      return { package: id, made: madeOf(manifest.anime25dPlayback as Playback), gestures: gesturesOf(manifest.anime25dPlayback as Playback), waves: wavesOf(manifest.anime25dPlayback as Playback), without: run.without, run, make, leave }
+      return { package: id, made: madeOf(manifest.anime25dPlayback as Playback), gestures: gesturesOf(manifest.anime25dPlayback as Playback), looks: looksOf(manifest.anime25dPlayback as Playback), waves: wavesOf(manifest.anime25dPlayback as Playback), without: run.without, run, make, leave }
     } catch (error) {
       leave()
       throw error
@@ -672,10 +676,12 @@ export class Bench {
   }
 
   private async character(key: string): Promise<Her> {
-    const { make } = await this.characterFile(key)
-    const run = await make()
+    const file = await this.characterFile(key)
+    const { make } = file
+    const [run, { faces }] = await Promise.all([make(), file.can()])
+    const made = looksOf({})
     know(characterOf(key)!.hash, run)
-    return { package: characterOf(key)!.hash, made: null, gestures: { L: [], R: [] }, waves: [], without: run.without, run, make, leave: () => {} }
+    return { package: characterOf(key)!.hash, made: null, gestures: { L: [], R: [] }, looks: LOOKS.filter(look => made.includes(look) || faces.includes(look)), waves: [], without: run.without, run, make, leave: () => {} }
   }
 
   /** The one read last: it is made ready for the film, and then loaded for it. */

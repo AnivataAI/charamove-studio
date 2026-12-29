@@ -9,6 +9,8 @@ import type { FigureDesk, FigureHands, FigureOut, LeftOut, Lay } from '../figure
 import type { Clash } from '../figureLog.ts'
 import type { Figure, KeptImage, StudioHost, Taken } from '../host.ts'
 import type { Gestures, Held, Pose } from '../looking.ts'
+import type { Look as Drawn, Sign } from '../looks.ts'
+import { isLook, LOOKS, looksOf } from '../looks.ts'
 import type { Cut } from '../splitting.ts'
 import type { Arms } from '../worn.ts'
 import type { Marks } from './figureSheet.ts'
@@ -22,7 +24,7 @@ import { classOf, cutKey, isCutOut, isShift, mountsFor, pieceRows, rowOfLayer, s
 import { touchedBetween } from '../figureLog.ts'
 import { HAIR, hairOf } from '../hair.ts'
 import { current } from '../host.ts'
-import { AT_REST, canGesture, gesturesOf, handFor, headOf, heldWith, isAtRest, isTurned, withinReach } from '../looking.ts'
+import { AT_REST, canGesture, facedWith, gesturesOf, handFor, headOf, heldWith, isAtRest, isTurned, withinReach } from '../looking.ts'
 import { mayGoOn } from '../livliv/made.ts'
 import { canvasOf } from '../newPiece.ts'
 import { drawShape, SCALE, shapeOf } from '../shape.ts'
@@ -47,7 +49,7 @@ import { codeOf } from './paintCode.ts'
 const HELD = 10_000
 
 /** How she is held in a picture, as an AI says it. */
-export interface Asked { as_the_user?: boolean, head?: 'straight' | Pose, yaw?: number, pitch?: number, roll?: number, face?: Held['face'] | 'half-shut', mouth?: Held['mouth'], gesture?: Held['gesture'], hand?: Held['hand'], light?: Held['light'], wind?: boolean }
+export interface Asked { as_the_user?: boolean, head?: 'straight' | Pose, yaw?: number, pitch?: number, roll?: number, face?: Held['face'] | 'half-shut', sign?: Sign | 'none', mouth?: Held['mouth'], gesture?: Held['gesture'], hand?: Held['hand'], light?: Held['light'], wind?: boolean }
 export interface Look { /** Another than the one that is open. */ figure?: Figure, poses?: readonly Asked[], view?: 'whole' | 'face' | 'piece' | 'area', piece?: string, x?: number, y?: number, width?: number, height?: number, /** Where the user marked that one, as she was held then. */ remark?: number, saved?: boolean, version?: string, against?: string, shake?: boolean, over?: 'bones' | 'grid', size?: number }
 export interface Done { data: Record<string, unknown>, image?: { type: string, data: string } }
 
@@ -577,7 +579,7 @@ export class AgentFigure {
     const held = now ? now.out.onScreen.held : AT_REST
     const gestures = gesturesOf(playback)
     const remark = number === undefined ? null : remarkOf(ofFigure(figure.key), number)
-    const helds = remark ? [heldWith(remark.held ?? AT_REST, gestures)] : poses.map(pose => heldOf(pose, gestures, held))
+    const helds = remark ? [heldWith(remark.held ?? AT_REST, gestures)] : poses.map(pose => heldOf(pose, gestures, held, looksOf(playback)))
     if (over === 'bones' && helds.some(isTurned)) throw new NotDone('bad_value', 'over bones is drawn where she is at rest: the head must be straight.')
     const names = remark ? [`remark ${remark.id}`] : shake ? SHAKEN.map(at => `${at} s`) : poses.map((pose, index) => nameOf(pose, helds[index]))
     const rev = now && revOf(now.hands)
@@ -700,28 +702,30 @@ export class AgentFigure {
 }
 
 /** Her held as `asked`; refused when a gesture was not drawn for her. */
-export function heldOf(asked: Asked, gestures: Gestures, user: Held = AT_REST): Held {
-  const from = asked.as_the_user ? user : AT_REST
-  const { head, yaw, pitch, roll, face = from.face, mouth = from.mouth, gesture = from.gesture, hand = asked.gesture === undefined && from.gesture !== 'rest' ? from.hand : undefined, light = from.light, wind = from.wind } = asked
+export function heldOf(asked: Asked, gestures: Gestures, user: Held = AT_REST, looks: readonly Drawn[] = LOOKS): Held {
+  const from = asked.as_the_user ? facedWith(user, looks) : AT_REST
+  const { head, yaw, pitch, roll, face = from.face, sign = from.sign ?? 'none', mouth = from.mouth, gesture = from.gesture, hand = asked.gesture === undefined && from.gesture !== 'rest' ? from.hand : undefined, light = from.light, wind = from.wind } = asked
   const by = hand ?? handFor(gestures, gesture, 'both')
   if (by === null || !canGesture(gestures, gesture, by)) throw new NotDone('cannot_do', `The gesture ${gesture} was not drawn for ${hand === undefined || hand === 'both' ? 'both hands' : `the hand ${hand}`}. Drawn: L ${gestures.L.join(', ') || 'none'}; R ${gestures.R.join(', ') || 'none'}.`)
-  const turned = { ...from, ...(head === undefined ? {} : head === 'straight' ? { headYaw: 0, headPitch: 0, headRoll: 0 } : headOf(head)), ...(yaw === undefined ? {} : { headYaw: yaw }), ...(pitch === undefined ? {} : { headPitch: pitch }), ...(roll === undefined ? {} : { headRoll: roll }) }
-  return { ...withinReach(turned), face: face === 'half-shut' ? 'rest' : face, ...(face === 'half-shut' ? { lids: 0.5 } : {}), mouth, gesture, hand: by, light, wind }
+  for (const look of [face, sign]) if (isLook(look) && !looks.includes(look)) throw new NotDone('cannot_do', `${look} was not drawn for her: she can be shown with ${looks.join(', ')}.`)
+  const { sign: _, ...others } = from
+  const turned = { ...others, ...(head === undefined ? {} : head === 'straight' ? { headYaw: 0, headPitch: 0, headRoll: 0 } : headOf(head)), ...(yaw === undefined ? {} : { headYaw: yaw }), ...(pitch === undefined ? {} : { headPitch: pitch }), ...(roll === undefined ? {} : { headRoll: roll }) }
+  return { ...withinReach(turned), face: face === 'half-shut' ? 'rest' : face, ...(face === 'half-shut' ? { lids: 0.5 } : {}), ...(sign === 'none' ? {} : { sign }), mouth, gesture, hand: by, light, wind }
 }
 
 /** What a picture is called: by the pose it was asked for, and as far as she is turned in it. */
-function nameOf({ as_the_user: seen, head = seen ? undefined : 'straight', yaw, pitch, roll, face, mouth, gesture, light, wind }: Asked, held: Held): string {
+function nameOf({ as_the_user: seen, head = seen ? undefined : 'straight', yaw, pitch, roll, face, sign, mouth, gesture, light, wind }: Asked, held: Held): string {
   const turned = yaw === undefined && pitch === undefined && roll === undefined ? head : `${held.headYaw}, ${held.headPitch}, ${held.headRoll}`
-  return [seen && 'as the user has her', turned, face, mouth && mouth !== 'rest' && `mouth ${mouth}`, gesture, light && light !== 'off' && `light ${light}`, wind && 'wind'].filter(name => name && name !== 'rest').join(', ')
+  return [seen && 'as the user has her', turned, face, sign && sign !== 'none' && `sign ${sign}`, mouth && mouth !== 'rest' && `mouth ${mouth}`, gesture, light && light !== 'off' && `light ${light}`, wind && 'wind'].filter(name => name && name !== 'rest').join(', ')
 }
 
 /** How she is held, in the words of a pose; `at rest` when she is. */
 function poseTold(held: Held): Record<string, unknown> | string {
   if (isAtRest(held)) return 'at rest'
-  const { headYaw, headPitch, headRoll, face, mouth, gesture, hand, light, wind } = held
+  const { headYaw, headPitch, headRoll, face, sign, mouth, gesture, hand, light, wind } = held
   return {
     ...(headYaw || headPitch || headRoll ? { yaw: headYaw, pitch: headPitch, roll: headRoll } : {}),
-    ...(face === 'rest' ? {} : { face }), ...(mouth === 'rest' ? {} : { mouth }), ...(gesture === 'rest' ? {} : { gesture, hand }), ...(light === 'off' ? {} : { light }), ...(wind ? { wind } : {}),
+    ...(face === 'rest' ? {} : { face }), ...(sign ? { sign } : {}), ...(mouth === 'rest' ? {} : { mouth }), ...(gesture === 'rest' ? {} : { gesture, hand }), ...(light === 'off' ? {} : { light }), ...(wind ? { wind } : {}),
   }
 }
 

@@ -596,6 +596,20 @@ test('a character of LivLiv’s goes in a film, and is told of with its terms an
   assert.match(figure.does_not_do_how, /^1 segments? /)
 })
 
+test('the looks there are for a figure are told, and one it was not drawn for is refused', async () => {
+  const { bench, did, failed } = await studio()
+  const { rev } = await did('open_project', { new: 'a', figure: 'mira' })
+  const { kinds } = await did('get_figure')
+  assert.ok(kinds.face.includes('smile') && kinds.face.includes('smug') && !kinds.face.includes('silly') && !kinds.face.includes('notes'))
+  bench.put({ her: { package: bench.film!.figure!.package, gestures: { L: [], R: [] }, looks: ['smug'], without: [], run: { size: { width: 10, height: 10 }, face: null, leans: {}, roles: [] }, make: async () => { throw new Error('no page') }, leave: () => {} } as never, loading: false })
+  const add = (kind: string) => ({ base_rev: rev, label: 'x', steps: [{ do: 'add', segment: { row: 'her', part: 'face', kind, start: 1, duration: 3 } }] })
+  const { code, how } = await failed('edit_timeline', add('silly'))
+  assert.equal(code, 'cannot_do')
+  assert.match(how, /The face silly at 1 s was not drawn for this figure\. Drawn: smug\./)
+  await did('edit_timeline', add('smug'))
+  assert.equal(bench.film!.segments[0].kind, 'smug')
+})
+
 test('it is told what parts a figure has, and when nothing is seen of what is on one it has not', async () => {
   const { bench, did } = await studio([['R', 'wave']])
   const { rev } = await did('open_project', { new: 'a', figure: 'mira' })

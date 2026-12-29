@@ -19,6 +19,7 @@ import { between, lightAt, lightingOf, litApart, type Lighting } from '../scenes
 import { loops, once } from './loop.ts'
 import { lightAtlasOf, shades } from '../lightAtlas.ts'
 import { lightOf, AT_REST, risesOf, type Rises } from '../looking.ts'
+import { drivingOf, moveDrawings } from '../drawings.ts'
 import { facesOf, followed } from '../faces.ts'
 import { madeOf } from '../livliv/made.ts'
 import { brand, signOn } from '../livliv/sign.ts'
@@ -463,6 +464,7 @@ export class FigureRun implements Run {
     const moment = momentOf(this.film!, loops(this.film!) ? time : Math.max(0, time), facesOf(this.manifest.anime25dPlayback as object))
     const bodyLift = Math.max(-this.rises.sink, Math.min(this.rises.rise, (moment.driver.bodyLift as number | undefined) ?? 0))
     this.player.set(followed(this.manifest.anime25dPlayback as object, { ...moment.driver, bodyLift }))
+    moveDrawings(drivingOf(this.player), moment.drawings, 1 - moment.talks)
     this.shine(time, moment.light, immediate, seen)
   }
 
