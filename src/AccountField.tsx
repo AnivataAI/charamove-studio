@@ -45,7 +45,7 @@ export function AccountField({ account }: { account: Account }) {
           <Link onClick={() => void account.open('account')}>{copy.accountManage}</Link>
         </div>
         {wrong}
-        {problem && <div className="actions"><Button disabled={busy} onClick={() => void account.look()}>{copy.siteAgain}</Button></div>}
+        {problem && problem !== 'account-page' && <div className="actions"><Button disabled={busy} onClick={() => void account.look()}>{copy.siteAgain}</Button></div>}
       </Field>
     )
   }
