@@ -10,8 +10,10 @@ import type { Mouth } from './mouthShapes.ts'
 import { ARM_VARIANT_DRIVERS } from '@myriad-you/figure-player/internals'
 import { DRAWN_WHOLE, USUAL } from '../faces.ts'
 import { drawingsOf, EYES_TAKEN, isLook, lives, lookAt, lookInLoop } from '../looks.ts'
+import { addedBy, fullestAt, isOnce, secondsOf } from '../moves.ts'
+import { shifting, shiftSeconds, shiftShare, startOf } from '../shifts.ts'
 import { SLANTED, withinReach } from '../looking.ts'
-import { BREATH, endOf, goesAlong, isWink, laneOf } from './document.ts'
+import { BREATH, endOf, goesAlong, intoLook, isWink, laneOf, wayOf as shiftOf } from './document.ts'
 import { curveAt } from './curve.ts'
 import { AS_ONE, cutAfter, cutsIn, cutsOf, cutsOut, STEP, stepOf } from './cuts.ts'
 import { swung } from './entrances.ts'
@@ -85,7 +87,7 @@ const GAZES: Record<string, Values> = { left: { gazeX: -1 }, right: { gazeX: 1 }
 /** What a value is while nothing asks for it, where it is not 0. */
 const RESTS: Values = { lidL: 1, lidR: 1, irisScale: 1, mouthScale: 1 }
 /** What goes from −1 to 1; all else begins at 0. */
-const BOTH_WAYS: ReadonlySet<string> = new Set<keyof Values>(['headYaw', 'headPitch', 'headRoll', 'bodyLean', 'bodyPitch', 'bodyLift', 'gazeX', 'gazeY', 'lipCurve', 'browLift', 'browLiftL', 'browLiftR', 'browTilt', 'browTiltL', 'browTiltR', 'mouthCY', 'mouthCAng'])
+const BOTH_WAYS: ReadonlySet<string> = new Set<keyof Values>(['headYaw', 'headPitch', 'headRoll', 'bodyLean', 'bodyPitch', 'bodyLift', 'gazeX', 'gazeY', 'lipCurve', 'browLift', 'browLiftL', 'browLiftR', 'browTilt', 'browTiltL', 'browTiltR', 'mouthCY', 'mouthCAng', 'armRaiseL', 'armRaiseR'])
 
 const HANDS_DOWN: Values = Object.fromEntries(Object.values(ARM_VARIANT_DRIVERS).flatMap(side => Object.values(side).map(name => [name, 0])))
 
@@ -99,20 +101,25 @@ function eased(share: number, { ease, curve }: Pick<Segment, 'ease' | 'curve'>):
 
 /** How long `segment` takes to come and to go, seconds; together no longer than it is. */
 export function fadesOf(segment: Segment): [number, number] {
-  const [into, out] = isWink(segment.kind) ? WINK_FADES : FADES[segment.part ?? 'head']
+  // What is done once begins and ends at rest by itself.
+  if (isOnce(segment.kind)) return [0, 0]
+  const [usually, out] = isWink(segment.kind) ? WINK_FADES : FADES[segment.part ?? 'head']
+  const way = shiftOf(segment)
+  const into = way ? shiftSeconds(way) : usually
   const [a, b] = [cutsIn(segment) ? 0 : segment.fadeIn ?? into, cutsOut(segment) ? 0 : segment.fadeOut ?? out]
   const over = segment.then === 'hold' ? 1 : (a + b) / segment.duration
   return over > 1 ? [a / over, b / over] : [Math.min(a, segment.duration), b]
 }
 
 /** Whether `kind` goes to and fro, rather than somewhere. */
-export const swings = (kind: string) => kind === 'nod' || kind === 'shake' || kind === 'sway'
+export const swings = (kind: string) => kind === 'nod' || kind === 'shake' || kind === 'sway' || isOnce(kind)
 
 /** When `segment` is at its fullest, seconds into the film: what is put on a beat or a word. */
 export function peakOf(segment: Segment): number {
   if (segment.peak !== undefined) return segment.start + segment.peak
   const each = segment.duration / (segment.repeat ?? 1)
   if (segment.kind === 'nod') return segment.start + each * NOD_PEAK
+  if (isOnce(segment.kind)) return segment.start + fullestAt(segment.kind) * segment.duration / (segment.repeat ?? 1)
   if (swings(segment.kind)) {
     // Fullest at a quarter and at three of each time: the first of those it has all come by, or the one it is most there at.
     const [into, going] = fadesOf(segment)
@@ -135,24 +142,33 @@ export const NOD_PEAK = 0.4
 /** Whether `next` begins right after `segment`, so that she passes from the one into the other. */
 const follows = (next: Segment, segment: Segment) => next.start <= endOf(segment) + 0.1
 
+/** One that is held: how much of it, and how long it takes to come. */
+type Held = { segment: Segment, share: number, into: number }
+/** How long `segment` takes to come. A way of its own is not hurried where it is held, or where another comes right after: it goes on into that. */
+const comingOf = (segment: Segment, passes: boolean) => ((passes || segment.then === 'hold') && shiftOf(segment) ? segment.fadeIn ?? shiftSeconds(shiftOf(segment)!) : fadesOf(segment)[0])
+
 /** What a lane's segments hold at `time`: each with its share, the later over the earlier. By a curve it may be below 0 or over 1. `within`: one takes the place of another only where it is there whole when that is over; else each comes and goes by itself. */
-function active(lane: readonly Segment[], time: number, within = false): { segment: Segment, share: number }[] {
-  const found: { segment: Segment, share: number }[] = []
+function active(lane: readonly Segment[], time: number, within = false): Held[] {
+  const found: Held[] = []
+  const nextOf = (index: number) => { const segment = lane[index]; return within ? lane.find((each, at) => at > index && (each.then === 'hold' || endOf(each) - fadesOf(each)[1] >= endOf(segment) - 1e-6)) : lane[index + 1] }
+  /** Held, or with the next one right after it, it stays until that one is all there. */
+  const passesOn = (segment: Segment, next: Segment | undefined) => next !== undefined && !cutsOut(segment) && (segment.then === 'hold' || follows(next, segment))
   for (const [index, segment] of lane.entries()) {
     if (segment.start > time) break
-    const next = within ? lane.find((each, at) => at > index && (each.then === 'hold' || endOf(each) - fadesOf(each)[1] >= endOf(segment) - 1e-6)) : lane[index + 1]
-    const [into, out] = fadesOf(segment)
-    // Held, or with the next one right after it, it stays until that one is all there.
-    const passes = next && !cutsOut(segment) && (segment.then === 'hold' || follows(next, segment))
+    const next = nextOf(index)
+    const out = fadesOf(segment)[1]
+    const passes = passesOn(segment, next)
+    const into = comingOf(segment, passes)
     // One that is cut out of at the next one's start is there until that, if the two are rounded apart.
-    const until = passes ? Math.max(endOf(segment), next.start + fadesOf(next)[0]) : segment.then === 'hold' ? Infinity : next && next.start - endOf(segment) < AS_ONE ? Math.max(endOf(segment), next.start) : endOf(segment)
+    const until = passes ? Math.max(endOf(segment), next!.start + comingOf(next!, passesOn(next!, nextOf(lane.indexOf(next!))))) : segment.then === 'hold' ? Infinity : next && next.start - endOf(segment) < AS_ONE ? Math.max(endOf(segment), next.start) : endOf(segment)
     if (time >= until) continue
-    const coming = into > 0 ? eased((time - segment.start) / into, segment) : 1
+    const way = shiftOf(segment)
+    const coming = into <= 0 || time >= segment.start + into ? 1 : way ? shiftShare(way, (time - segment.start) / into * shiftSeconds(way)) : eased((time - segment.start) / into, segment)
     const left = passes || segment.then === 'hold' || out <= 0 ? 1 : (until - time) / out
     // By a curve it goes back to rest as it came: what is quick at first and goes past its end does so both ways.
     const going = segment.curve ? 1 - eased(1 - left, segment) : eased(left, segment.ease === 'crisp' ? { ease: 'soft' } : segment)
     // It has come before it goes: one of them is 1.
-    found.push({ segment, share: coming === 1 ? going : coming })
+    found.push({ segment, share: coming === 1 ? going : coming, into })
   }
   return found
 }
@@ -180,7 +196,8 @@ function asks(segment: Segment, time: number, faces: Faces, round?: number): Val
 const goesRound = ({ duration, then }: Segment, round: number | undefined): round is number => round !== undefined && (duration >= round - 0.01 || then === 'hold')
 /** A look, as long as she has made it at `time`; all the way round a loop it goes on from its end to its beginning. */
 function lookOf(segment: Segment, time: number, round: number | undefined): Values | null {
-  const { kind, start, into = 0 } = segment
+  const { kind, start } = segment
+  const into = intoLook(segment)
   return !isLook(kind) ? null : !lives(kind) ? lookAt(kind) : goesRound(segment, round) ? lookInLoop(kind, time, round) : lookAt(kind, into + time - start)
 }
 
@@ -207,7 +224,7 @@ function livesOn(lane: readonly Segment[]): Segment[] {
   for (const segment of lane) {
     const before = all.at(-1)
     const goesOn = before && !segment.into && lives(segment.kind) && before.kind === segment.kind && before.amount > 0 && follows(segment, before)
-    all.push(goesOn ? { ...segment, into: (before.into ?? 0) + segment.start - before.start } : segment)
+    all.push(goesOn ? { ...segment, into: Math.max(0, intoLook(before) + segment.start - before.start) } : segment)
   }
   return all
 }
@@ -221,6 +238,9 @@ interface Lanes {
   /** What is asked of her control by control: of each, what asks for it. */
   motions: ReadonlyMap<ControlName, Segment[]>
   hands: Record<'L' | 'R', Segment[]>
+  /** The small moves done once, and what she does as she changes her face. */
+  once: Segment[]
+  starts: Segment[]
   winds: Segment[]
   blinks: readonly number[]
   mouth: { segment: Segment, on: number, off: number, first: boolean }[]
@@ -233,7 +253,9 @@ function lanesOf(film: Film): Lanes {
   const [had, shift, way, { fps }] = [kept.get(film.segments), film.mouthShift ?? 0, wayOf(film), film.frame]
   if (had && had.seed === film.seed && had.seconds === film.seconds && had.shift === shift && had.way === way && had.fps === fps) return had.lanes
   const sorted = [...around(film, 1, 1)].sort((a, b) => a.start - b.start)
-  const her = sorted.filter(({ row }) => row === 'her')
+  const alone = (segment: Segment) => film.segments.every(other => other.id === segment.id || laneOf(other) !== laneOf(segment))
+  // A face that is there all the way round is not gone to anew each time.
+  const her = sorted.filter(({ row }) => row === 'her').map(each => (each.shift && goesRound(each, way === 'round' ? film.seconds : undefined) && alone(each) ? { ...each, shift: undefined, via: undefined, fadeIn: undefined } : each))
   const all = (part: Part) => her.filter(each => each.part === part && each.kind !== 'blink' && each.kind !== 'open' && each.kind !== 'wind')
   const of = (part: Part) => all(part).filter(each => !goesAlong(each))
   const performances = of('performance')
@@ -252,9 +274,11 @@ function lanesOf(film: Film): Lanes {
   const lanes: Lanes = {
     performances,
     parts: { head: of('head'), body: of('body'), face: livesOn(of('face')), gaze: of('gaze'), light: of('light') },
-    joined: Object.fromEntries((['head', 'body', 'face', 'gaze'] as const).map(part => [part, [...Map.groupBy(all(part).filter(goesAlong), laneOf).values()].map(lane => (part === 'face' ? livesOn(lane) : lane))])) as Lanes['joined'],
+    joined: Object.fromEntries((['head', 'body', 'face', 'gaze'] as const).map(part => [part, [...Map.groupBy(all(part).filter(each => goesAlong(each) && !isOnce(each.kind)), laneOf).values()].map(lane => (part === 'face' ? livesOn(lane) : lane))])) as Lanes['joined'],
     motions: new Map(CONTROL_NAMES.flatMap(name => { const those = of('motion').filter(({ values }) => values?.[name] !== undefined); return those.length > 0 ? [[name, those] as const] : [] })),
     hands: { L: of('gesture').filter(({ side }) => side !== 'R'), R: of('gesture').filter(({ side }) => side !== 'L') },
+    once: her.filter(({ kind }) => isOnce(kind)),
+    starts: her.filter(each => { const way = shiftOf(each); return way !== null && startOf(way) !== null }),
     winds: her.filter(({ kind }) => kind === 'wind'),
     blinks: [...asked.filter(each => !(yields(each) && (during(each.start) || seenOpen(each.start)))).map(({ start }) => start), ...seen.filter(at => asked.every(each => yields(each) || Math.abs(each.start - at) > 0.3) && !hidden(at, firm)), ...ownBlinks(film).filter(at => asked.every(each => Math.abs(each.start - at) > 1.2) && !hidden(at) && !during(at) && !seenOpen(at))].map(at => (film.action ? seenShut(at, fps) : at)).sort((a, b) => a - b),
     mouth: mouthTimes(sorted.filter(({ row }) => row === 'mouth'), shift, way === 'stays' ? film.seconds : Infinity),
@@ -417,7 +441,7 @@ function drawnMoves(film: Film, lanes: Lanes, time: number, round: number | unde
   const there = facesAt(film, time, ({ amount }) => amount)
   return drawingsOf([...there].flatMap(([kind, share]) => {
     const segment = those.findLast(each => each.kind === kind && each.start <= now)
-    return segment ? [{ kind, share, seconds: goesRound(segment, round) ? now : (segment.into ?? 0) + now - segment.start, ...(goesRound(segment, round) ? { loop: round } : {}) }] : []
+    return segment ? [{ kind, share, seconds: goesRound(segment, round) ? now : intoLook(segment) + now - segment.start, ...(goesRound(segment, round) ? { loop: round } : {}) }] : []
   }))
 }
 
@@ -432,11 +456,11 @@ function performedAt(film: Film, lanes: Lanes, time: number): { segment: Segment
 }
 
 /** What only the looks set, at rest. */
-const BESIDE: Values = { browTilt: 0, browTiltL: 0, browTiltR: 0, irisScale: 1, mouthCY: 0, mouthCAng: 0, speechless: 0, silly: 0, lovestruck: 0, eyeCry: 0, eyeDizzy: 0, accentNotes: 0, accentQuestion: 0, accentSleep: 0, accentSparkle: 0 }
+const BESIDE: Values = { browTilt: 0, browTiltL: 0, browTiltR: 0, irisScale: 1, mouthCY: 0, mouthCAng: 0, speechless: 0, silly: 0, lovestruck: 0, eyeCry: 0, eyeDizzy: 0, accentNotes: 0, accentQuestion: 0, accentSleep: 0, accentSparkle: 0, armRaiseL: 0, armRaiseR: 0 }
 const NONE: Segment[] = []
 /** How long a mouth that was recorded takes to pass to the one that is said, seconds. */
 const MOUTH_PASS = 0.25
-const NOTHING: Lanes = { performances: [], parts: { head: [], body: [], face: [], gaze: [], light: [] }, joined: { head: [], body: [], face: [], gaze: [] }, motions: new Map(), hands: { L: [], R: [] }, winds: [], blinks: [], mouth: [] }
+const NOTHING: Lanes = { performances: [], parts: { head: [], body: [], face: [], gaze: [], light: [] }, joined: { head: [], body: [], face: [], gaze: [] }, motions: new Map(), hands: { L: [], R: [] }, once: [], starts: [], winds: [], blinks: [], mouth: [] }
 
 /** Has `own` go to what is `wanted`, `share` of the way; what is not said there goes to what is `under` it, or to rest. */
 function laid(own: Values, wanted: Values, under: Values, share: number): void {
@@ -445,6 +469,29 @@ function laid(own: Values, wanted: Values, under: Values, share: number): void {
     const from = own[name] ?? rest
     own[name] = from + ((wanted[name] ?? under[name] ?? rest) - from) * share
   }
+}
+
+/** The same of `segment`, a face gone to in a way of its own: while she is on it, each control goes by itself. */
+function came(own: Values, segment: Segment, wanted: Values, share: number, into: number, time: number): void {
+  const way = shiftOf(segment)
+  if (!way || time >= segment.start + into) return laid(own, wanted, {}, share)
+  Object.assign(own, shifting(own, wanted, way, (time - segment.start) / into * shiftSeconds(way), segment.amount))
+}
+
+/** By how much what she does once at `time` moves each control. */
+function onceAt({ once, starts }: Lanes, time: number): [keyof Values, number][] {
+  return [
+    ...once.filter(({ start }) => start <= time).flatMap(segment => {
+      const { kind, amount, repeat: count = 1, side } = segment
+      // As long as it is there, however long it takes by itself.
+      const whole = isOnce(kind) ? secondsOf({ kind, count, tempo: 1 }) : 0
+      return time < endOf(segment) && isOnce(kind) ? Object.entries(addedBy({ kind, amount, count, tempo: 1, side: side === 'L' ? 'left' : side === 'both' ? 'both' : 'right' }, (time - segment.start) / segment.duration * whole)) : []
+    }),
+    ...starts.filter(({ start }) => start <= time).flatMap(segment => {
+      const move = startOf(shiftOf(segment)!)!
+      return Object.entries(addedBy({ ...move, amount: move.amount * segment.amount }, time - segment.start))
+    }),
+  ] as [keyof Values, number][]
 }
 
 /** Has `own` be what it is in each of the performances, as far as she does that: `taken` of it altogether. */
@@ -485,9 +532,9 @@ export function momentOf(film: Film, time: number, faces: Faces = USUAL, /** Wit
     const at = Math.min(time + LEADS[part], last)
     // Each part by itself, over rest; then what two parts both move is added.
     const own: Values = {}
-    for (const { segment, share } of active(lanes.parts[part], at)) {
+    for (const { segment, share, into } of active(lanes.parts[part], at)) {
       const wanted = asks(segment, at, faces, round)
-      laid(own, wanted, {}, share)
+      came(own, segment, wanted, share, into, at)
       if (part === 'head' || part === 'body') moved = Math.max(moved, bounded(share))
       if (part === 'body') risen += (Math.max(1, Math.abs(wanted.bodyLift ?? 0)) - risen) * bounded(share, 0)
     }
@@ -506,9 +553,9 @@ export function momentOf(film: Film, time: number, faces: Faces = USUAL, /** Wit
     for (const lane of lanes.joined[part]) {
       const more: Values = {}
       let there = 0
-      for (const { segment, share } of active(lane, at, true)) {
+      for (const { segment, share, into } of active(lane, at, true)) {
         const wanted = asks(segment, at, faces, round)
-        laid(more, wanted, {}, share)
+        came(more, segment, wanted, share, into, at)
         there = Math.max(there, bounded(share, 0))
         if (part === 'body') risen += (Math.max(risen, Math.abs(wanted.bodyLift ?? 0)) - risen) * bounded(share, 0)
       }
@@ -527,8 +574,14 @@ export function momentOf(film: Film, time: number, faces: Faces = USUAL, /** Wit
     }
   }
 
-  // What is asked control by control takes the place of all that, each control by itself.
+  // The small moves are added to whatever she does, however she is held.
   const now = Math.min(time, last)
+  for (const [name, by] of onceAt(lanes, Math.min(time + LEADS.body, last))) {
+    const sum = (values[name] ?? RESTS[name] ?? 0) + by
+    values[name] = name === 'bodyLift' ? within(sum, risen) : bounded(sum, BOTH_WAYS.has(name) ? -1 : 0)
+  }
+
+  // What is asked control by control takes the place of all that, each control by itself.
   for (const [control, lane] of lanes.motions) {
     const { of, way, min, max, group }: Control = CONTROLS[control]
     const name = of as keyof Values

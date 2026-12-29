@@ -2,6 +2,8 @@
 
 import type { FigureLightPreset } from '@myriad-you/figure-player'
 import type { EditableRole } from './edits'
+import type { Tried } from './moves'
+import type { Shift } from './shifts'
 import type { NeedsTrial } from './trial'
 
 const zh = {
@@ -395,6 +397,8 @@ const zh = {
   faceName: '表情',
   faces: { rest: '默认', smile: '微笑', beam: '眯眼笑', laugh: '大笑', angry: '生气', sad: '难过', surprised: '惊讶', blush: '脸红', shut: '闭眼', content: '闭眼笑', tender: '温柔', smug: '得意', teasing: '坏笑', shy: '害羞', amazed: '吃惊', dreamy: '出神', downcast: '垂眼', focused: '专注', drowsy: '困倦', worried: '担心', pout: '闹别扭', humming: '哼歌', puzzled: '疑惑', sleepy: '打瞌睡', excited: '兴奋', blushing: '羞红', furious: '愤怒', speechless: '无语', maniac: '狂笑', silly: '发呆', lovestruck: '心动', thinking: '思考', shock: '震惊', deadpan: '面无表情', 'half-lidded': '细目', squeeze: '挤眼', dizzy: '晕', cry: '哭', 'winking-left': '眨左眼笑', 'winking-right': '眨右眼笑', notes: '音符', question: '问号', sleep: 'Zzz', sparkle: '闪光', flush: '红晕' } as Record<string, string>,
   faceGroups: { living: '动态', still: '静态', signs: '符号', eyes: '眼与眉' }, notDrawn: '此形象没有对应的图层',
+  shiftName: '切换', shifts: { ease: '自然', snap: '骤变', slow: '缓慢', pause: '停顿' } as Record<Shift, string>, viaName: '途经', viaNone: '无',
+  movesName: '动作', moves: { nod: '点头', shake: '摇头', glance: '瞥视', wink: '单眨眼', beat: '轻抬手', shrug: '耸肩', sigh: '叹气', bounce: '轻跳', startle: '受惊' } as Record<Tried, string>, armsHang: '此形象的手臂只随身体摆动',
   mouthName: '口型',
   mouthRest: '默认',
   shake: '摇晃',
@@ -1115,6 +1119,8 @@ const ja: Copy = {
   faceName: '表情',
   faces: { rest: '標準', smile: '笑顔', beam: 'にっこり', laugh: '大笑い', angry: '怒り', sad: '悲しみ', surprised: '驚き', blush: '照れ', shut: '閉眼', content: '目を閉じた笑顔', tender: '優しい', smug: '得意げ', teasing: 'いたずら', shy: '恥じらい', amazed: 'びっくり', dreamy: 'ぼんやり', downcast: '伏し目', focused: '集中', drowsy: '眠たげ', worried: '心配', pout: 'むくれ', humming: '鼻歌', puzzled: 'きょとん', sleepy: 'うとうと', excited: 'わくわく', blushing: '赤面', furious: '激怒', speechless: '呆れ', maniac: '狂笑', silly: 'ぼけっと', lovestruck: 'メロメロ', thinking: '考え中', shock: 'ショック', deadpan: '無表情', 'half-lidded': '薄目', squeeze: 'ぎゅっと目', dizzy: 'くらくら', cry: '泣き', 'winking-left': '左ウインク笑顔', 'winking-right': '右ウインク笑顔', notes: '音符', question: 'はてな', sleep: 'Zzz', sparkle: 'キラキラ', flush: '頬染め' },
   faceGroups: { living: '動く', still: '静止', signs: '記号', eyes: '目と眉' }, notDrawn: 'このフィギュアには対応するレイヤーがありません',
+  shiftName: '切替', shifts: { ease: '自然', snap: '急に', slow: 'ゆっくり', pause: '間を置く' }, viaName: '経由', viaNone: 'なし',
+  movesName: '動作', moves: { nod: 'うなずき', shake: '首振り', glance: '一瞥', wink: 'ウインク', beat: '軽く手を上げる', shrug: '肩すくめ', sigh: 'ため息', bounce: 'ぴょんと跳ねる', startle: 'びくっとする' }, armsHang: 'このフィギュアの腕は体と一緒にだけ動きます',
   mouthName: '口形',
   mouthRest: '標準',
   shake: '揺らす',
@@ -1823,6 +1829,8 @@ const en: Copy = {
   faceName: 'Face',
   faces: { rest: 'Default', smile: 'Smile', beam: 'Beam', laugh: 'Laugh', angry: 'Angry', sad: 'Sad', surprised: 'Surprised', blush: 'Blush', shut: 'Eyes shut', content: 'Content', tender: 'Tender', smug: 'Smug', teasing: 'Teasing', shy: 'Shy', amazed: 'Amazed', dreamy: 'Dreamy', downcast: 'Downcast', focused: 'Focused', drowsy: 'Drowsy', worried: 'Worried', pout: 'Pout', humming: 'Humming', puzzled: 'Puzzled', sleepy: 'Dozing', excited: 'Excited', blushing: 'Flustered', furious: 'Furious', speechless: 'Speechless', maniac: 'Manic', silly: 'Silly', lovestruck: 'Lovestruck', thinking: 'Thinking', shock: 'Shock', deadpan: 'Deadpan', 'half-lidded': 'Half-lidded', squeeze: 'Squeezed', dizzy: 'Dizzy', cry: 'Crying', 'winking-left': 'Winking left', 'winking-right': 'Winking right', notes: 'Notes', question: 'Question', sleep: 'Zzz', sparkle: 'Sparkles', flush: 'Flush' },
   faceGroups: { living: 'Moving', still: 'Still', signs: 'Symbols', eyes: 'Eyes and brows' }, notDrawn: 'This figure has no layer for it',
+  shiftName: 'Change', shifts: { ease: 'Natural', snap: 'Sudden', slow: 'Slow', pause: 'Paused' }, viaName: 'By way of', viaNone: 'None',
+  movesName: 'Moves', moves: { nod: 'Nod', shake: 'Shake head', glance: 'Glance', wink: 'Wink', beat: 'Lift hand slightly', shrug: 'Shrug', sigh: 'Sigh', bounce: 'Bounce', startle: 'Startle' }, armsHang: 'This figure’s arms only go with the body',
   mouthName: 'Mouth',
   mouthRest: 'Default',
   shake: 'Shake',

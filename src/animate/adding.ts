@@ -8,6 +8,7 @@ import { cutsIn } from './cuts.ts'
 import { axesOf, BREATH, endOf, inBreaths, isTune, laneOf, LONGEST, LONGEST_ACTION, mayJoin, SHORTEST, wrongAction } from './document.ts'
 import { lineAt } from './lines.ts'
 import { LIVING, SIGNS, STILL } from '../looks.ts'
+import { ONCE, secondsOf } from '../moves.ts'
 import { ARM_TIME, FADES, peakOf } from './sample.ts'
 
 const USUAL: Record<Part, { duration: number, amount: number }> = {
@@ -36,6 +37,7 @@ const OWN: Record<string, Partial<Asked>> = {
   'brow-right': { duration: 1.4, amount: 0.8 },
 }
 
+for (const kind of ONCE) OWN[kind] = { duration: Math.round(secondsOf({ kind, count: 1, tempo: 1 }) * 100) / 100, amount: 1, ...(kind === 'beat' ? { side: 'R' as const } : {}) }
 for (const look of LIVING) OWN[look] = { duration: 5, amount: 1 }
 for (const look of [...STILL, ...SIGNS]) OWN[look] = { duration: 3, amount: 1 }
 

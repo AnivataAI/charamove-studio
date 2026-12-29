@@ -5,7 +5,7 @@ import { actionAt, addedAt, lengthFor, seenAt, toSee, usual } from './adding.ts'
 import { KINDS, newFilm } from './document.ts'
 import { momentOf, SWING_LEADS, swings } from './sample.ts'
 
-const DRIVEN: Partial<Record<Part, string[]>> = { head: ['headYaw', 'headPitch', 'headRoll'], body: ['bodyLean', 'bodyPitch', 'bodyLift'], gaze: ['gazeX', 'gazeY'] }
+const DRIVEN: Partial<Record<Part, string[]>> = { head: ['headYaw', 'headPitch', 'headRoll'], body: ['bodyLean', 'bodyPitch', 'bodyLift', 'armRaiseR'], gaze: ['gazeX', 'gazeY'] }
 
 /** `film` with `kind` put on it at `time`, and when it is to be looked at. */
 function put(film: Film, part: Part, kind: string, time: number): { film: Film, seen: number } {

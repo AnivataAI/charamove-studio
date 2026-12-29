@@ -82,6 +82,12 @@ export function wavesOf(playback: Playback): readonly Anime25DArmSide[] {
   return (['L', 'R'] as const).filter(side => playback.layers.some(layer => layer.role === 'arm-variant' && layer.side === side && layer.armVariant?.gesture === 'wave' && layer.armVariant.model))
 }
 
+/** The arms that come up by themselves: of one cut off at the waist. Those of one who stands hang, and go as the body carries them. */
+export function liftsOf(playback: Playback): readonly Anime25DArmSide[] {
+  const { anchors, layers } = playback as { anchors?: { groundY?: unknown }, layers: readonly { role?: string, side?: string }[] }
+  return typeof anchors?.groundY === 'number' ? [] : (['L', 'R'] as const).filter(side => layers.some(layer => layer.role === 'handwear' && layer.side === side))
+}
+
 /** How far one rises and sinks, 1 being as far as anyone does. */
 export interface Rises { readonly rise: number, readonly sink: number }
 export const AS_ANYONE: Rises = { rise: 1, sink: 1 }

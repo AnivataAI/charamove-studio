@@ -392,6 +392,14 @@ textarea::-webkit-scrollbar-track { margin-block: 6px; }
 .face-row button:disabled { background: transparent; color: var(--dim); opacity: 0.5; }
 :lang(en) .face-row { grid-template-columns: 58px minmax(0, 1fr); }
 /* At the side, clear of the legs of one that stands. */
+.face-ways { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 2px; padding-top: 8px; border-top: 1px solid var(--line); }
+.face-ways > span { padding-left: 4px; font-size: 12px; color: var(--dim); }
+.face-ways > .segments + span { margin-left: 8px; }
+.look-pop.moves-once { flex-direction: row; flex-wrap: wrap; gap: 2px; }
+.moves-once button { height: 28px; padding: 0 11px; border: 0; border-radius: 14px; background: transparent; font-size: 13px; color: var(--ink); white-space: nowrap; transition: background-color 0.12s; }
+.moves-once button:hover { background: var(--hover); }
+.moves-once button:active { background: var(--press); }
+.moves-once button:disabled { background: transparent; color: var(--dim); opacity: 0.5; }
 .look-pop.head { align-self: flex-start; width: 264px; }
 .head-pad { position: relative; height: 148px; border-radius: 10px; background: linear-gradient(var(--line), var(--line)) center / 84% 1px no-repeat, linear-gradient(var(--line), var(--line)) center / 1px 80% no-repeat, var(--well); touch-action: none; cursor: pointer; outline: none; }
 .head-pad:focus-visible { box-shadow: 0 0 0 2px var(--raised), 0 0 0 4px var(--signal); }

@@ -2,6 +2,7 @@
 
 import type { PieceRow } from './edits'
 import type { Head, Held } from './looking'
+import type { Via } from './shifts'
 import { kindName } from './animate/copy'
 import { copy } from './copy'
 import { isTurned, posesOf } from './looking'
@@ -31,6 +32,9 @@ export function handsSaid({ gesture, hand }: Held): string | null {
 
 /** What face she makes and the sign beside it, said; null for none. */
 export const faceSaid = ({ face, sign }: Held): string | null => [face === 'rest' ? null : copy.faces[face], sign && copy.faces[sign]].filter(Boolean).join(copy.comma) || null
+
+/** What she passes through on the way to another face, said. */
+export const viaSaid = (via: Via | 'none'): string => (via === 'none' ? copy.viaNone : via === 'plain' ? copy.faces.rest : copy.faces[via])
 
 /** What of her is not as she stands, said: "Tilt left, Smile". */
 export function heldSaid(held: Held): string {

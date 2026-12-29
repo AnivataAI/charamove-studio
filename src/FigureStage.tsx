@@ -15,7 +15,11 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { lightAtlasOf, shades } from './lightAtlas'
 import { moveDrawings } from './drawings'
 import { shaken } from './looking'
+import type { LookValues, Move } from './moves'
+import type { Way } from './shifts'
 import { drawingsOf } from './looks'
+import { addedBy, secondsOf, smooth, withAdded } from './moves'
+import { shifting, shiftSeconds, startOf, turnsAt } from './shifts'
 import { IconButton, Tip } from './controls'
 import { copy } from './copy'
 import type { Nearer } from './useView'
@@ -43,6 +47,10 @@ interface Props {
   reaching: readonly { hand: Hand, by: Required<Reach> }[]
   /** The light on her; null is none. */
   light: FigureLight | null
+  /** A small move to do once; another one, also of the same kind, is another object. */
+  doing?: { readonly move: Move } | null
+  /** Which face she wears, and how she gets to another; without a way she is in it at once. The same face with another `again` is gone to once more, from her plain one. */
+  worn?: { readonly face: string, readonly again: number, readonly way: Way | null, /** How she would be with none. */ readonly plain: Partial<Anime25DDriver> }
   /** Goes up by one for each shake. */
   shakes: number
   /** Which layers a click may pick. */
@@ -89,8 +97,13 @@ const WAITING_MS = 100
 const FINE_AFTER = 160
 /** After so long (ms) a drawn face has gone. */
 const FADED = 900
+/** How long (ms) what a move still added takes to go when another begins. */
+const LEAVES = 200
 
-export function FigureStage({ manifest, atlasUrl, preview, pose, living = null, says = false, reaching, light, shakes, pickable, onPick, onMenu, onPickAddition, onMoveAddition, onError, onLost, overlay, overlayStays, marks, stands, arms, looks, seenAt, onShown }: Props) {
+/** What of `driver` a face may be: her hands are raised, and all that is no number is switched, at once. */
+const faceIn = (driver: object): LookValues => Object.fromEntries(Object.entries(driver).filter(([name, value]) => typeof value === 'number' && !name.startsWith('hand')))
+
+export function FigureStage({ manifest, atlasUrl, preview, pose, living = null, says = false, reaching, light, doing = null, worn, shakes, pickable, onPick, onMenu, onPickAddition, onMoveAddition, onError, onLost, overlay, overlayStays, marks, stands, arms, looks, seenAt, onShown }: Props) {
   const areaRef = useRef<HTMLDivElement>(null)
   /** Where the canvas is in its parent, for the overlay. */
   const [box, setBox] = useState<{ left: number, top: number, width: number, height: number } | null>(null)
@@ -122,12 +135,22 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, living = null, 
   /** When she began the face that lives, and how its drawings were when it was over (`performance.now()`). */
   const livesFrom = useRef(0)
   const movedAt = useRef(0)
+  /** The small move going on, and when it began. */
+  const doneAt = useRef<{ move: Move, at: number } | null>(null)
+  const lastDone = useRef(doing)
+  /** On her way to another face: from how she was, since when, and how. */
+  const changing = useRef<{ from: LookValues, at: number, way: Way } | null>(null)
+  /** What was still added by a move that another took the place of, and since when that goes. */
+  const leaving = useRef<{ by: LookValues, at: number } | null>(null)
+  /** How she is held, without what a move or a shake adds. */
+  const under = useRef<LookValues | null>(null)
+  const wore = useRef(worn)
   /** Shaken: what is drawn over her would not sit on her. */
   const [swinging, setSwinging] = useState(false)
   /** The shakes there were when this stage was made, or since: only one more is a shake of this figure. */
   const counted = useRef(shakes)
-  const latest = useRef({ manifest, preview, pose, living, says, shaded, waiting, pickable, onPick, onPickAddition, onMoveAddition, onError, onLost, onShown })
-  latest.current = { manifest, preview, pose, living, says, shaded, waiting, pickable, onPick, onPickAddition, onMoveAddition, onError, onLost, onShown }
+  const latest = useRef({ manifest, preview, pose, living, worn, says, shaded, waiting, pickable, onPick, onPickAddition, onMoveAddition, onError, onLost, onShown })
+  latest.current = { manifest, preview, pose, living, worn, says, shaded, waiting, pickable, onPick, onPickAddition, onMoveAddition, onError, onLost, onShown }
   /** The piece being dragged: where the press was on the canvas, and how far it is moved since. */
   const drag = useRef<{ name: string, from: { x: number, y: number }, client: { x: number, y: number }, moved: boolean, frame: number, to: { x: number, y: number } | null } | null>(null)
   /** Set when a drag ends, so the click that follows does not pick a layer. */
@@ -250,6 +273,46 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, living = null, 
     return () => clearTimeout(timer)
   }, [view.zoom])
 
+  /** `pose` as she is on her way to it, with what she does once added; null where neither goes on. The frame that ends one still says so. */
+  const posedAt = (pose: Partial<Anime25DDriver>, now: number): Partial<Anime25DDriver> | null => {
+    const [change, once] = [changing.current, doneAt.current]
+    under.current = faceIn({ ...restRef.current, ...pose })
+    if (!change && !once && !leaving.current) return null
+    let set = pose
+    if (change) {
+      const since = (now - change.at) / 1000
+      const plain = { ...restRef.current, ...latest.current.worn?.plain } as Record<string, unknown>
+      if (since < shiftSeconds(change.way)) set = { ...pose, ...shifting(change.from, faceIn({ ...restRef.current, ...pose }), change.way, since, 1, name => plain[name] as number) }
+      else if (since >= startFor(change.way)) changing.current = null
+    }
+    under.current = faceIn({ ...restRef.current, ...set })
+    if (change) set = withAdded(set, startedBy(now))
+    if (once) {
+      if ((now - once.at) / 1000 >= secondsOf(once.move)) {
+        doneAt.current = null
+        if (shakenAt.current === null) setSwinging(false)
+      }
+      set = withAdded(set, onceBy(now))
+    }
+    if (leaving.current) {
+      set = withAdded(set, leftBy(now))
+      if (now - leaving.current.at >= LEAVES) leaving.current = null
+    }
+    return set
+  }
+  /** How long she starts for as she goes `way`, seconds. */
+  const startFor = (way: Way) => { const start = startOf(way); return start ? secondsOf(start) : 0 }
+  /** What is added at `now` by her start as she changes, by the move going on, and by the one before it. */
+  const startedBy = (now: number): LookValues => { const [change, start] = [changing.current, changing.current && startOf(changing.current.way)]; return change && start ? addedBy(start, (now - change.at) / 1000) : {} }
+  const onceBy = (now: number): LookValues => (doneAt.current ? addedBy(doneAt.current.move, (now - doneAt.current.at) / 1000) : {})
+  const leftBy = (now: number): LookValues => { const left = leaving.current; return left ? Object.fromEntries(Object.entries(left.by).map(([name, by]) => [name, by * (1 - smooth((now - left.at) / LEAVES))])) : {} }
+  /** `by`, still added as something else begins, goes to nothing from now on. */
+  const leave = (by: LookValues, now: number) => {
+    const all: Record<string, number> = { ...leftBy(now) }
+    for (const [name, value] of Object.entries(by)) all[name] = (all[name] ?? 0) + value
+    if (Object.values(all).some(value => value !== 0)) leaving.current = { by: all, at: now }
+  }
+
   const last = useRef(0)
   const tick = (now: number) => {
     const stage = stageRef.current
@@ -270,30 +333,31 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, living = null, 
     if (latest.current.waiting && now - last.current < WAITING_MS) return
     const lived = latest.current.living
     const pose = lived ? lived.at((now - livesFrom.current) / 1000) : latest.current.pose
+    const set = posedAt(pose, now)
     const drawings = lived && drawingsOf([{ kind: lived.face, seconds: (now - livesFrom.current) / 1000, share: 1 }])
     const mouth = latest.current.says ? 0 : 1
     if (drawings) {
       movedAt.current = now
       moveDrawings(drivingRef.current!, drawings, mouth)
-    } else if (now - movedAt.current > FADED) {
+    } else if (now - movedAt.current > FADED && !changing.current) {
       // It fades as it was; only then are its drawings as they were made.
       moveDrawings(drivingRef.current!, null, mouth)
     }
     if (shakenAt.current !== null) {
-      const swung = shaken(pose, (now - shakenAt.current) / 1000)
+      const swung = shaken(set ?? pose, (now - shakenAt.current) / 1000)
       if (!swung) {
         shakenAt.current = null
         setSwinging(false)
       }
-      drivingRef.current!.set({ ...restRef.current, ...(swung ?? pose) } as Anime25DDriver)
-    } else if (lived) drivingRef.current!.set({ ...restRef.current, ...pose } as Anime25DDriver)
+      drivingRef.current!.set({ ...restRef.current, ...(swung ?? set ?? pose) } as Anime25DDriver)
+    } else if (lived || set) drivingRef.current!.set({ ...restRef.current, ...(set ?? pose) } as Anime25DDriver)
     reachOut(stage, on.reaching)
     stage.tick(Math.min(0.1, (now - last.current) / 1000))
     last.current = now
     // Told of the package asked for only: `onShown` is about that one.
     if (on.manifest === latest.current.manifest) {
       drawn.current += 1
-      if (drawn.current === SETTLED && shakenAt.current !== null) drawn.current -= 1
+      if (drawn.current === SETTLED && (shakenAt.current !== null || doneAt.current !== null || changing.current !== null || leaving.current !== null)) drawn.current -= 1
       else if (drawn.current === SETTLED) latest.current.onShown?.(canvas)
     }
   }
@@ -325,6 +389,9 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, living = null, 
       shadedRef.current = null
       drivingRef.current = null
       shakenAt.current = null
+      doneAt.current = null
+      changing.current = null
+      leaving.current = null
       setSwinging(false)
       setOn(null)
     }
@@ -332,14 +399,37 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, living = null, 
 
   useEffect(() => { if (packages.current.change(manifest, { preview }) && stageRef.current) show(stageRef.current, preview, latest.current.onError) }, [preview])
   useEffect(() => { packages.current.change(manifest, { reaching }) }, [reaching])
-  useEffect(() => { drivingRef.current?.set({ ...restRef.current, ...pose }) }, [pose, manifest, atlasUrl])
+  useEffect(() => {
+    const [driving, was] = [drivingRef.current, wore.current]
+    wore.current = worn
+    const other = worn && was && (worn.face !== was.face || worn.again !== was.again)
+    if (other) {
+      // Gone to once more, she begins at her plain face.
+      const now = performance.now()
+      const from = worn.face === was.face ? { ...restRef.current, ...worn.plain } : under.current ?? driving?.target
+      leave(startedBy(now), now)
+      changing.current = worn.way && from ? { from: faceIn(from), at: now, way: worn.way } : null
+      livesFrom.current = now + (worn.way ? turnsAt(worn.way) * 1000 : 0)
+    }
+    if (!worn?.way) changing.current = null
+    if (!changing.current && !doneAt.current && !leaving.current) driving?.set({ ...restRef.current, ...pose })
+  }, [pose, worn, manifest, atlasUrl])
   const livingFace = living?.face
   useEffect(() => {
-    if (!livingFace) return
+    if (!livingFace || changing.current) return
     livesFrom.current = performance.now()
   }, [livingFace, manifest])
   useEffect(() => { stageRef.current?.setLight(light, { immediate: true }) }, [light, manifest, atlasUrl])
   useEffect(shade, [shaded])
+  useEffect(() => {
+    if (doing === lastDone.current) return
+    lastDone.current = doing
+    if (!doing) return
+    const now = performance.now()
+    leave(onceBy(now), now)
+    doneAt.current = { move: doing.move, at: now }
+    setSwinging(true)
+  }, [doing])
   useEffect(() => {
     if (shakes === counted.current) return
     counted.current = shakes

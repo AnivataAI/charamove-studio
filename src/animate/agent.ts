@@ -34,7 +34,8 @@ import type { Schema } from './schema.ts'
 import tools from '../../src-tauri/src/tools.json' with { type: 'json' }
 import type { Look as Drawn } from '../looks.ts'
 import { isLook, looksOf } from '../looks.ts'
-import { AS_ANYONE, canGesture, gesturesOf, type Rises, risesOf, wavesOf } from '../looking.ts'
+import { isOnce } from '../moves.ts'
+import { AS_ANYONE, canGesture, gesturesOf, liftsOf, type Rises, risesOf, wavesOf } from '../looking.ts'
 import { asItIs, asWanted, megabytesOf, QUALITIES, sidesFor, sizedTo } from './written.ts'
 import { refuseCut } from './bench.ts'
 import { nameOfClient } from './agentDesk.ts'
@@ -238,6 +239,8 @@ interface Done { data: Record<string, unknown>, image?: { type: string, data: st
 
 /** The faces there are for one drawn for `looks`. */
 const facesFor = (looks: readonly Drawn[]) => KINDS.face.filter(kind => !isLook(kind) || looks.includes(kind))
+/** The kinds of `part`, any but her face; without the one of an arm that comes up where none does. */
+const bodyFor = (part: Part, lifts: boolean): readonly string[] => (KINDS[part] as readonly string[]).filter(kind => lifts || kind !== 'beat')
 
 export class Agent {
   private readonly looker: Looker
@@ -604,7 +607,7 @@ export class Agent {
         ...madeTold(playback),
         curves: CURVES_TOLD,
         roles: { of: askable((playback as unknown as Playback).layers.map(({ role }) => role as string)), how: 'What she is drawn of beside her face, for parts of a scene.' },
-        kinds: Object.fromEntries((Object.keys(KINDS) as Part[]).filter(part => part !== 'gesture').map(part => [part, part === 'face' ? facesFor(looksOf(playback)) : KINDS[part]])),
+        kinds: Object.fromEntries((Object.keys(KINDS) as Part[]).filter(part => part !== 'gesture').map(part => [part, part === 'face' ? facesFor(looksOf(playback)) : bodyFor(part, liftsOf(playback).length > 0)])),
         rises_to: risesOf(playback as Playback),
         usual: { ...usuals(), caption: { fadeIn: CAPTION_FADE, fadeOut: CAPTION_FADE } },
         ...told,
@@ -628,7 +631,7 @@ export class Agent {
         ...(about ? { source_author: about.author, source_license: about.license } : {}),
         gestures: { L: [], R: [], how: notFor(without) },
         ...(kind === 'livliv' ? { faces_drawn: faces } : {}),
-        kinds: Object.fromEntries((Object.keys(KINDS) as Part[]).filter(part => !without.includes(part)).map(part => [part, part === 'face' ? facesFor([...looksOf({}), ...faces.filter(isLook)]) : KINDS[part]])),
+        kinds: Object.fromEntries((Object.keys(KINDS) as Part[]).filter(part => !without.includes(part)).map(part => [part, part === 'face' ? facesFor([...looksOf({}), ...faces.filter(isLook)]) : bodyFor(part, false)])),
         curves: CURVES_TOLD,
         rises_to: AS_ANYONE,
         usual: { ...usuals(), caption: { fadeIn: CAPTION_FADE, fadeOut: CAPTION_FADE } },
@@ -929,13 +932,14 @@ export class Agent {
   private refuseGestures(segments: readonly Segment[], film: Film) {
     // One may have taken another's place in `film`.
     const all = everyone(this.bench.film!).flatMap(who => this.bench.member(who) ?? [])
-    for (const { row, start, part, kind, side = 'both', who } of segments) {
+    for (const { row, start, part, kind, side = kind === 'beat' ? 'R' : 'both', who } of segments) {
       const figure = who === undefined ? film.figure : otherOf(film, who)?.figure
       const her = all.find(each => each.package === figure?.package)
       if (!her) continue
       const lack = part ?? (row === 'mouth' ? row : undefined)
       if (lack && her.without.includes(lack)) throw new NotDone('cannot_do', `The ${lack} ${kind} at ${start} s: ${notFor(her.without)} Nothing was done.`)
       if (part === 'face' && isLook(kind) && !her.looks.includes(kind)) throw new NotDone('cannot_do', `The face ${kind} at ${start} s was not drawn for this figure. Drawn: ${her.looks.join(', ')}. Nothing was done.`)
+      if (kind === 'beat' && !(side === 'both' ? her.lifts.length === 2 : her.lifts.includes(side))) throw new NotDone('cannot_do', `The beat at ${start} s: ${her.lifts.length === 0 ? 'the arms of this figure hang, and go only with its body. A small nod, a shrug or a lean does instead' : `only the hand ${her.lifts[0]} of this figure comes up by itself`}. Nothing was done.`)
       if (part === 'gesture' && !canGesture(her.gestures, kind as never, side)) throw new NotDone('cannot_do', `The gesture ${kind} at ${start} s: it was not drawn for ${side === 'both' ? 'both hands' : `the hand ${side}`}. Drawn: L ${her.gestures.L.join(', ') || 'none'}; R ${her.gestures.R.join(', ') || 'none'}. Nothing was done.`)
     }
   }
@@ -1194,7 +1198,7 @@ function stepOf(step: AskedStep, index: number, film: Film, canvas: Size = film.
       const id = need(step.id, 'id')
       // One who is seen all along has no segment of it yet.
       const was = lined(film).segments.find(segment => segment.id === id)
-      const set = still(ways(only(need(step.set, 'set'), ['move', 'zoom', 'x', 'y', 'roll', 'turn', 'depth', 'hand', 'beat', 'slide', 'alone', 'part', 'kind', 'start', 'duration', 'amount', 'side', 'peak', 'fadeIn', 'fadeOut', 'ease', 'curve', 'repeat', 'rate', 'reach', 'overlap', 'then', 'cut', 'together', 'locked', 'media', 'mouth', 'into', 'gain', 'text', 'under', 'look', 'strong', 'take', 'layout', 'who', 'stand', 'enter', 'leave', 'scene', 'values', 'row', 'layer', 'place', 'keys', 'opacity', 'dim', 'lights', 'covers', 'contact', 'blend', 'mask', 'only'], index), was?.row))
+      const set = still(ways(only(need(step.set, 'set'), ['move', 'zoom', 'x', 'y', 'roll', 'turn', 'depth', 'hand', 'beat', 'slide', 'alone', 'part', 'kind', 'start', 'duration', 'amount', 'side', 'peak', 'fadeIn', 'fadeOut', 'ease', 'curve', 'shift', 'via', 'repeat', 'rate', 'reach', 'overlap', 'then', 'cut', 'together', 'locked', 'media', 'mouth', 'into', 'gain', 'text', 'under', 'look', 'strong', 'take', 'layout', 'who', 'stand', 'enter', 'leave', 'scene', 'values', 'row', 'layer', 'place', 'keys', 'opacity', 'dim', 'lights', 'covers', 'contact', 'blend', 'mask', 'only'], index), was?.row))
       if (set.row !== undefined && !(was && isLaid(was.row) && isLaid(set.row))) throw new Refused(index, `row is changed between ${LAID.join(' and ')} only`)
       if ('who' in set) Object.assign(set, { who: whoOf(set.who) })
       if (String(set.layout) === '') Object.assign(set, { layout: undefined })
@@ -1382,7 +1386,7 @@ function ways<T extends object>(set: T, row: string | undefined): T {
 const comesAndGoes = (visit: Parameters<typeof passageOf>[0]) => Object.fromEntries(([['enter', false], ['leave', true]] as const).map(([name, out]) => [name, passageOf(visit, out)]).filter(([, way]) => way !== 'cut'))
 
 /** A shot said to stand still has no move. */
-const still = <T extends object>(set: T): T => ({ ...set, ...('move' in set && set.move === 'still' ? { move: undefined } : {}), ...('cut' in set && set.cut === 'none' ? { cut: undefined } : {}), ...('together' in set && set.together === false ? { together: undefined } : {}) })
+const still = <T extends object>(set: T): T => ({ ...set, ...('move' in set && set.move === 'still' ? { move: undefined } : {}), ...('cut' in set && set.cut === 'none' ? { cut: undefined } : {}), ...('together' in set && set.together === false ? { together: undefined } : {}), ...('shift' in set && set.shift === 'none' ? { shift: undefined } : {}), ...('via' in set && set.via === 'none' ? { via: undefined } : {}) })
 
 function only(set: Record<string, unknown>, names: readonly string[], index: number): Record<string, never> {
   const other = Object.keys(set).find(name => !names.includes(name))
@@ -1435,8 +1439,8 @@ function oversIn(film: Film): Map<string, Segment> {
   /** The one that goes on longest so far. */
   const lasts = new Map<string, Segment>()
   for (const segment of film.segments.toSorted((a, b) => a.start - b.start)) {
-    // Those before everyone lie over each other, and sounds are heard at once.
-    if (segment.row === 'front' || segment.kind === 'effect' || (segment.row === 'caption' && isArranged(film, segment))) continue
+    // Those before everyone lie over each other, sounds are heard at once, and what is done once is added.
+    if (segment.row === 'front' || segment.kind === 'effect' || isOnce(segment.kind) || (segment.row === 'caption' && isArranged(film, segment))) continue
     const lane = String(laneOf(segment))
     const last = lasts.get(lane)
     if (last && endOf(last) > segment.start + 0.01) {
