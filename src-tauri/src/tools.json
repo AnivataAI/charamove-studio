@@ -168,11 +168,11 @@
     {
       "name": "export_figure",
       "title": "Write a figure out",
-      "description": "Writes the open figure out, to a file or folder at the path given back. what package: all of her in one .chara file, to bring in elsewhere (once changed she can only be looked at and exported there, unless what she was made on is brought in first); with folder, as a folder instead. engine: a bundle for the player's Godot extension, which draws her live: raised arms move flat there, and light and tears are not drawn. With frames, her frames are recorded too, which any engine can show. picture: one see-through PNG of her in a pose. These three are of the version saved last, not of what is unsaved. what layers, as when it is left out: writes layers of a piece as PNGs, as they are in her draft, each with a picture of all of her at that place to draw by. To change what is drawn: edit_figure, redraw with code, needs no file. Or draw over the layer's file with a program of yours, clear where nothing is, and put it back with redraw and path.",
+      "description": "Writes the open figure out, to a file or folder at the path given back. what package: all of her in one .chara file, to bring in elsewhere (once changed she can only be looked at and exported there); with folder, as a folder instead. project: one .charaproj file with all her versions, what she was made on and what is unsaved, to go on changing her in a studio elsewhere. engine: a bundle for the player's Godot extension, which draws her live: raised arms move flat there, and light and tears are not drawn. With frames, her frames are recorded too, which any engine can show. picture: one see-through PNG of her in a pose. package, engine and picture are of the version saved last, not of what is unsaved. what layers, as when it is left out: writes layers of a piece as PNGs, as they are in her draft, each with a picture of all of her at that place to draw by. To change what is drawn: edit_figure, redraw with code, needs no file. Or draw over the layer's file with a program of yours, clear where nothing is, and put it back with redraw and path.",
       "inputSchema": {
         "type": "object",
         "properties": {
-          "what": { "enum": ["layers", "package", "engine", "picture"] },
+          "what": { "enum": ["layers", "package", "project", "engine", "picture"] },
           "name": { "type": "string", "maxLength": 64, "description": "package, engine, picture: what it is called; her name when left out." },
           "pose": {
             "type": "object",
@@ -231,7 +231,7 @@
     {
       "name": "manage_figure",
       "title": "Rename, put aside, go back",
-      "description": "What is done with figures beside changing one. rename; put_aside (off the list, all kept) and put_back; bring_in (a figure from its .chara file, or its package's folder, on this computer, as a figure of the user's; or a LivLiv character's .livliv or a Catchlight one's .clm file, for films only); convert (makes a figure that can be changed, used in actions and exported of a LivLiv character, and tells what is lost and on what terms it is: tell the user); read_site (reads the site's figures again). Of the one that is open, with base_rev: use_version (she is shown as an earlier or later version of hers; all are kept; what is unsaved goes off her, and undo of figure brings it back) and discard (what is unsaved on her, the user's changes too; undo of figure brings it back). Deleting, and what the site has: ask_user.",
+      "description": "What is done with figures beside changing one. rename; put_aside (off the list, all kept) and put_back; bring_in (a figure from its .chara file, its project (.charaproj, with all her versions; what is unsaved on her here stays) or its package's folder, on this computer, as a figure of the user's; or a LivLiv character's .livliv or a Catchlight one's .clm file, for films only); convert (makes a figure that can be changed, used in actions and exported of a LivLiv character, and tells what is lost and on what terms it is: tell the user); read_site (reads the site's figures again). Of the one that is open, with base_rev: use_version (she is shown as an earlier or later version of hers; all are kept; what is unsaved goes off her, and undo of figure brings it back) and discard (what is unsaved on her, the user's changes too; undo of figure brings it back). Deleting, and what the site has: ask_user.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -239,7 +239,7 @@
           "figure": { "type": "string", "description": "A figure's key, from get_project; the open one when left out. convert: a LivLiv character's." },
           "name": { "type": "string", "maxLength": 64, "description": "rename: what she is called from now on." },
           "version": { "type": "string", "description": "use_version: one of hers, from get_figure." },
-          "path": { "type": "string", "description": "bring_in: the .chara file or the package's folder, or the .livliv or .clm file, its whole path. convert: the .livliv file, when it is not one of get_project's." },
+          "path": { "type": "string", "description": "bring_in: the .chara or .charaproj file or the package's folder, or the .livliv or .clm file, its whole path. convert: the .livliv file, when it is not one of get_project's." },
           "base_rev": { "type": "string", "description": "use_version, discard: the latest rev of the figure you read." },
           "label": { "type": "string", "maxLength": 80, "description": "What this is, in a few words of the user's language: they see it." }
         },
@@ -330,7 +330,7 @@
         "type": "object",
         "properties": {
           "project": { "type": "string", "description": "A film's id, from get_project. Leave it out to begin a new one or to change the open one's figure." },
-          "file": { "type": "string", "description": "Alone: the whole path of a film written as a file (.charafilm), taken in as one more and opened." },
+          "file": { "type": "string", "description": "Alone: the whole path of a film's project file (.charaproj; or .charafilm, as older studios wrote), taken in as one more, with its figures, and opened." },
           "new": { "type": "string", "maxLength": 200, "description": "The name of a new film or action to begin." },
           "action": { "enum": ["blank", "lines", "idle", "idle-smile", "idle-angry", "idle-sad", "idle-surprised", "idle-blush", "talk", "talk-smile", "mouth-a", "mouth-i", "mouth-u", "mouth-e", "mouth-o", "mouth-closed", "mouth-narrow", "mouth-rest", "smile", "angry", "sad", "surprised", "blush", "blink", "look-n", "look-ne", "look-e", "look-se", "look-s", "look-sw", "look-w", "look-nw"], "description": "With new: begins an action for a game, not a film, from this ready one. blank is a loop in which she only breathes and blinks. lines is dialogue, with nothing in it yet: put in the voices with add_media, a line for each file. Without figure, of the open one's." },
           "figure": { "type": "string", "description": "The key of the figure to put in it. One with livliv or catchlight, a character of others', is for films only and has no gestures and no light. One of the site's is copied to this computer first; the site is not changed." },
@@ -703,7 +703,7 @@
         "properties": {
           "dir": { "type": "string", "description": "A folder that is there, its whole path. The user's folder of films when left out." },
           "name": { "type": "string", "maxLength": 100, "description": "The file's name, without its ending; the film's name when left out." },
-          "what": { "enum": ["film", "sound", "picture", "sheet", "cuts", "file"], "description": "film when left out. sound: what is heard of it, as a WAV. file: the film itself (.charafilm), to be opened again with open_project; its name is the film's. picture: the frame at at. sheet: those from from to to, every so many. cuts: the 3 frames before and after each change of shot, backdrop or pose." },
+          "what": { "enum": ["film", "sound", "picture", "sheet", "cuts", "file"], "description": "film when left out. sound: what is heard of it, as a WAV. file: the film itself with its figures (.charaproj), to be opened again with open_project; its name is the film's. picture: the frame at at. sheet: those from from to to, every so many. cuts: the 3 frames before and after each change of shot, backdrop or pose." },
           "at": { "type": "number", "minimum": 0, "description": "For picture: when; where the user is when left out." },
           "from": { "type": "number", "minimum": 0, "description": "For film, sound and sheet: only from here on; the start when left out." },
           "to": { "type": "number", "minimum": 0, "description": "For film, sound and sheet: only until here; the end when left out." },

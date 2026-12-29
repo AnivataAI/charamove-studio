@@ -16,7 +16,7 @@ use crate::library::{film_files, hashes, read_if_there, unique, write_synced};
 use crate::package_id::is_package_id;
 
 /// As many bytes as the page reads of one: `MOST_BYTES` of src/livliv/read.ts, whose test reads this.
-const MOST_BYTES: u64 = 256 * 1024 * 1024;
+pub(crate) const MOST_BYTES: u64 = 256 * 1024 * 1024;
 /// What is told of one, at most, bytes.
 const MOST_TOLD: usize = 128 * 1024;
 
@@ -95,6 +95,14 @@ impl Characters {
     /// Its file, whichever kind it is.
     fn file(&self, hash: &str) -> Result<PathBuf, String> {
         file_of(&self.told(hash)?).ok_or_else(|| "media-missing".into())
+    }
+
+    /// The file of the one that is `hash`, once it is told of, and how it ends.
+    pub(crate) fn kept(&self, hash: &str) -> Option<(PathBuf, String)> {
+        let told = self.told(hash).ok().filter(|told| told.is_file())?;
+        let file = file_of(&told)?;
+        let ext = file.extension()?.to_str()?.to_owned();
+        Some((file, ext))
     }
 
     /// What was told of each there is, the one taken in last first.

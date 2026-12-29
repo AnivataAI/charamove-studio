@@ -407,7 +407,7 @@ export function isHair(row: PieceRow): boolean {
 
 const NO_SHIFT: Recolor = { hue: 0, saturation: 0, lightness: 0 }
 
-function isMotion<T>(value: T): value is T & Motion {
+export function isMotion<T>(value: T): value is T & Motion {
   const motion = value as Partial<Motion> | null
   return typeof motion === 'object' && motion !== null && (MOTION_KINDS as readonly string[]).includes(motion.motion ?? '')
     && Array.isArray(motion.anchor) && typeof motion.bone === 'string' && typeof motion.material === 'string'

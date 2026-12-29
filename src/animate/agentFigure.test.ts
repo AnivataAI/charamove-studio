@@ -78,6 +78,7 @@ function studio(site = false) {
       managed.push(what)
       if (what.do === 'discard') log.as(by, label, () => put(NOTHING))
       if (what.do === 'import' && what.path === '/half.chara') throw new Error('chara-broken')
+      if (what.do === 'import' && what.path === '/newer.charaproj') throw new Error('project-newer:9.1.0')
       return what.do === 'import' ? { key: 'new', name: 'New', versions: ['n1'] } : what.do === 'convert' ? { key: 'liv', name: 'Liv', versions: ['l1'] } : null
     },
     ask: (by, asked) => new Promise((resolve, reject) => {
@@ -85,6 +86,7 @@ function studio(site = false) {
       if (says !== 'nothing') resolve({ answered: says, ...more })
       by.signal?.addEventListener('abort', () => reject(new Error('stopped')))
     }),
+    project: async (dir, { onShare }) => { onShare(1); asked.push('project'); return { path: `${dir}/Mira.charaproj`, left: 0 } },
     refresh: async () => (site ? { state: 'there', shown: { url: '', accepted: [], figures: [figure] } } : { state: 'none' }),
     save: async (_by, name) => {
       if (Object.keys(draft.changes).length === 0 && !draft.added) return null
@@ -658,7 +660,8 @@ test('she is written out as one file, or as a folder when that is asked for', as
   const { did, asked } = await opened()
   assert.equal((await did('export_figure', { what: 'package', dir: '/out' })).path, '/out/Mira.chara')
   assert.equal((await did('export_figure', { what: 'package', folder: true, name: 'For Godot', dir: '/out' })).path, '/out/For Godot')
-  assert.deepEqual(asked, ['p1 false', 'p1 true'])
+  assert.deepEqual(await did('export_figure', { what: 'project', dir: '/out' }).then(({ path, with_unsaved }) => [path, with_unsaved]), ['/out/Mira.charaproj', false])
+  assert.deepEqual(asked, ['p1 false', 'p1 true', 'project'])
 })
 
 test('a package is brought in from this computer alone, and what is stopped is told as that', async () => {
@@ -667,6 +670,9 @@ test('a package is brought in from this computer alone, and what is stopped is t
   assert.equal(managed.length, 0)
   assert.equal((await failed('export_figure', { what: 'picture', dir: 'there' })).code, 'bad_value')
   assert.match((await failed('manage_figure', { action: 'bring_in', path: '/half.chara', label: 'x' })).how, /^This file is damaged/)
+  const newer = await failed('manage_figure', { action: 'bring_in', path: '/newer.charaproj', label: 'x' })
+  assert.equal(newer.code, 'needs_update')
+  assert.match(newer.how, /9\.1\.0/)
   assert.equal((await failed('manage_figure', { action: 'read_site', label: 'x' })).code, 'cannot_do')
   assert.deepEqual((await studio(true).did('manage_figure', { action: 'read_site', label: 'x' })).figures.map(({ key }: { key: string }) => key), ['site:mira'])
   // The one the AI ends, and the one the user ends by cutting it off.

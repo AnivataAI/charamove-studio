@@ -22,7 +22,8 @@ import type { Film, Media, Part, Segment } from './document.ts'
 import type { Recording } from './recording.ts'
 import { current } from '../host.ts'
 import { gesturesOf, wavesOf } from '../looking.ts'
-import { characterOf, kindOfFile, openCharacter } from '../characters.ts'
+import { characterOf, kindOfFile, MAKERS, openCharacter } from '../characters.ts'
+import { figuresOf, isProject, takeProject } from '../project.ts'
 import { characterKey, isCharacter } from '../livliv/about.ts'
 import { madeOf } from '../livliv/made.ts'
 import { inTurn } from '../livliv/take.ts'
@@ -238,6 +239,8 @@ export class Bench {
 
   /** The figures being removed from this computer, by key, and those that were. */
   gone: ReadonlySet<string> = new Set()
+  /** Told of figures that came with a film. */
+  onFiguresCame: (figures: readonly Figure[]) => Promise<void> = async () => {}
 
   private refuseGone(ready: Ready | undefined): void {
     // What the film has or had of her stays here for it.
@@ -411,7 +414,7 @@ export class Bench {
     return read.lost
   }
 
-  /** Writes film `id` as a file in `dir` with all in it but the figures; gives where. */
+  /** Writes film `id` as a project in `dir`, with all in it and its figures; gives where. */
   async saveFile(id: string, dir: string, signal?: AbortSignal): Promise<string> {
     const { film } = this
     if (film?.id === id) {
@@ -419,14 +422,17 @@ export class Bench {
       // One that was only looked at is not kept yet.
       if (!this.state.films.some(film => film.id === id)) await this.host.writeFilm(film)
     }
-    const path = await this.file('save', how => this.host.saveFilm(id, dir, how), signal)
+    const path = await this.file('save', async (how) => {
+      const [kept, figures] = await Promise.all([this.host.readFilm(id), this.host.figures()])
+      return this.host.saveProject({ name: (kept as { name: string }).name, film: id, figures: figuresOf(kept, figures) }, dir, how)
+    }, signal)
     if (film?.id === id) await this.list()
     return path
   }
 
   private filed = false
   /** Has a film file written or taken in: one at a time. */
-  private async file(what: 'open' | 'save', work: (how: Copying) => Promise<string>, signal?: AbortSignal): Promise<string> {
+  private async file<T>(what: 'open' | 'save', work: (how: Copying) => Promise<T>, signal?: AbortSignal): Promise<T> {
     if (this.filed) throw new Error('filing')
     refuseCut(signal)
     const stopping = new AbortController()
@@ -445,13 +451,20 @@ export class Bench {
     }
   }
 
-  /** Takes in the film in the file at `path` and opens it; gives how much of it could not be read. */
+  /** Takes in the film in the file at `path`, with its figures when it is a project, and opens it; gives how much of it could not be read. */
   async takeFile(path: string, signal?: AbortSignal): Promise<number> {
     if (this.state.exporting) throw new Error('busy')
-    const text = await this.file('open', how => this.host.takeFilm(path, how), signal)
+    const film = await this.file('open', async (how) => {
+      if (!isProject(path)) return JSON.parse(await this.host.takeFilm(path, how)) as object
+      if (!await this.host.projectHasFilm(path)) throw new Error('project-figure')
+      const { figures, film, characters } = await takeProject(this.host, path, how)
+      await this.onFiguresCame(figures)
+      await this.keepCharacters(film, characters)
+      return film
+    }, signal)
     refuseCut(signal)
     // It may be there already, as it was or changed since: this is another. One that cannot be read is not kept.
-    const read = readFilm({ ...(JSON.parse(text) as object), id: crypto.randomUUID() })
+    const read = readFilm({ ...film, id: crypto.randomUUID() })
     if (!read) throw new Error('film-broken')
     await this.host.writeFilm(read.film)
     await this.list()
@@ -685,8 +698,20 @@ export class Bench {
   /** Takes in the character in the file at `path`, once it is seen that it can be read and drawn. */
   takeCharacter = (path: string): Promise<Character> => inTurn(async () => {
     const hash = await this.host.importCharacter(path)
-    const known = this.state.characters.find(each => each.hash === hash)
-    if (known) return known
+    return this.state.characters.find(each => each.hash === hash) ?? this.keepCharacter(hash, path)
+  })
+
+  /** Those that came with `film` are kept once it is seen what they are; one that cannot be drawn is missed as one that is not here is. */
+  private async keepCharacters(film: object | null, hashes: readonly string[]): Promise<void> {
+    const { figure, others = [] } = film as { figure?: Film['figure'], others?: { figure: Film['figure'] }[] }
+    for (const each of [figure, ...others.map(({ figure }) => figure)]) {
+      const kind = each?.kind
+      if (kind && hashes.includes(each.package)) await inTurn(() => this.keepCharacter(each.package, `${each.name}.${MAKERS[kind].ending}`)).catch(() => {})
+    }
+  }
+
+  /** `path`: its file's, or one by its name. */
+  private async keepCharacter(hash: string, path: string): Promise<Character> {
     try {
       const kind = kindOfFile(path) === 'catchlight' ? { kind: 'catchlight' as const } : {}
       const file = await this.characterFile(characterKey({ hash, ...kind }))
@@ -699,7 +724,7 @@ export class Bench {
       await this.host.removeCharacter(hash).catch(() => {})
       throw error
     }
-  })
+  }
 
   /** Takes a character off this computer; refused while a film has it, or had. */
   async removeCharacter(hash: string): Promise<void> {

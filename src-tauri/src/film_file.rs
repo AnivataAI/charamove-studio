@@ -1,27 +1,31 @@
-//! A film in one file, `.charafilm`: a zip with the film's `animation.json`, deflated, and what is in it, its sounds,
+//! A film in one file without its figures, `.charafilm`, as studios up to 0.1 wrote it: it is still taken in, and written
+//! no more (project_file.rs has them in it). A zip with the film's `animation.json`, deflated, and what is in it, its sounds,
 //! pictures and videos, as they are under `media/<hash>.<ext>`. Not the figures: they are someone's, and the film names
 //! them. One comes from anyone: nothing in it is taken by the name it has there, only what the film names, by its
 //! content, and no more than may be.
 
 use std::collections::BTreeSet;
 use std::fs::{self, File};
-use std::io::{BufWriter, Read, Write};
+use std::io::Read;
+#[cfg(test)]
+use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
 use zip::result::ZipError;
-use zip::write::SimpleFileOptions;
-use zip::{CompressionMethod, ZipArchive, ZipWriter};
+#[cfg(test)]
+use zip::{ZipWriter, write::SimpleFileOptions};
+use zip::{CompressionMethod, ZipArchive};
 
 use crate::animations::{Animations, FILM, MOST_BYTES, VERSION, copy_hashed, version_of};
 use crate::library::unique;
 
 pub const ENDING: &str = "charafilm";
-const MOST_FILM: u64 = 64 * 1024 * 1024;
+pub(crate) const MOST_FILM: u64 = 64 * 1024 * 1024;
 /// The most files, and bytes of them, one may bring.
-const MOST_FILES: usize = 2000;
-const MOST_ALL: u64 = 8 * 1024 * 1024 * 1024;
+pub(crate) const MOST_FILES: usize = 2000;
+pub(crate) const MOST_ALL: u64 = 8 * 1024 * 1024 * 1024;
 
 const NOT_ONE: &str = "film-not-one";
 const LARGE: &str = "film-large";
@@ -33,7 +37,7 @@ const QUIET: Duration = if cfg!(test) { Duration::ZERO } else { Duration::from_m
 const OFTEN: Duration = if cfg!(test) { Duration::ZERO } else { Duration::from_millis(100) };
 
 /// Says how far copying is, as a share, and is told whether to go on. One that is soon done says nothing.
-struct Telling<'a> {
+pub(crate) struct Telling<'a> {
     tell: &'a dyn Fn(f64) -> bool,
     done: u64,
     all: u64,
@@ -41,7 +45,7 @@ struct Telling<'a> {
 }
 
 impl<'a> Telling<'a> {
-    fn new(tell: &'a dyn Fn(f64) -> bool, all: u64) -> Self {
+    pub(crate) fn new(tell: &'a dyn Fn(f64) -> bool, all: u64) -> Self {
         Self { tell, done: 0, all, next: Instant::now() + QUIET }
     }
 
@@ -57,7 +61,7 @@ impl<'a> Telling<'a> {
 }
 
 /// What is read `from`, told of.
-struct Told<'a, 'b, R>(R, &'a mut Telling<'b>);
+pub(crate) struct Told<'a, 'b, R>(pub(crate) R, pub(crate) &'a mut Telling<'b>);
 
 impl<R: Read> Read for Told<'_, '_, R> {
     fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
@@ -67,7 +71,7 @@ impl<R: Read> Read for Told<'_, '_, R> {
 }
 
 /// Leaves in `film` only what is of use in it: what was taken off the timeline is not anyone else's to have.
-fn trim(film: &mut Value) -> Result<(), &'static str> {
+pub(crate) fn trim(film: &mut Value) -> Result<(), &'static str> {
     fn names<'a>(value: &'a Value, found: &mut BTreeSet<&'a str>) {
         match value {
             Value::String(text) => {
@@ -94,12 +98,12 @@ fn trim(film: &mut Value) -> Result<(), &'static str> {
 }
 
 /// What the film has in it: each one's hash and ending.
-fn media_of(film: &Value) -> Result<BTreeSet<(String, String)>, &'static str> {
+pub(crate) fn media_of(film: &Value) -> Result<BTreeSet<(String, String)>, &'static str> {
     let Some(media) = film.get("media") else { return Ok(BTreeSet::new()) };
     media.as_object().ok_or(BROKEN)?.values().map(|one| Some((one.get("hash")?.as_str()?.to_owned(), one.get("ext")?.as_str()?.to_owned()))).collect::<Option<_>>().ok_or(BROKEN)
 }
 
-fn entry(hash: &str, ext: &str) -> String {
+pub(crate) fn entry(hash: &str, ext: &str) -> String {
     format!("media/{hash}.{ext}")
 }
 
@@ -118,7 +122,9 @@ impl Animations {
         self.stopped.lock().expect("stopped lock").insert(job.to_owned());
     }
 
-    /// Writes film `id` with all that is in it as a file in `dir`; gives where. `tell` has how far it is, and says whether to go on.
+    /// Writes film `id` as those studios did, to be taken in: with all that is in it as a file in `dir`; gives where.
+    /// `tell` has how far it is, and says whether to go on.
+    #[cfg(test)]
     pub fn save_file(&self, id: &str, dir: &Path, tell: &dyn Fn(f64) -> bool) -> Result<PathBuf, String> {
         let mut film: Value = serde_json::from_str(&self.read(id)?).map_err(|_| "not-a-film")?;
         trim(&mut film)?;
@@ -169,22 +175,8 @@ impl Animations {
             return Err(NOT_ONE.into());
         }
         let mut zip = ZipArchive::new(File::open(path).map_err(|_| "media-missing")?).map_err(|_| NOT_ONE)?;
-        let mut text = Vec::new();
-        zip.by_name(FILM).map_err(|_| NOT_ONE)?.take(MOST_FILM + 1).read_to_end(&mut text).map_err(|_| BROKEN)?;
-        if text.len() as u64 > MOST_FILM {
-            return Err(LARGE.into());
-        }
-        match version_of(&text) {
-            None => return Err(NOT_ONE.into()),
-            Some(version) if version > VERSION => return Err("film-newer".into()),
-            Some(_) => {}
-        }
-        let mut film: Value = serde_json::from_slice(&text).map_err(|_| BROKEN)?;
-        trim(&mut film)?;
+        let film = film_in(&mut zip)?.ok_or(NOT_ONE)?;
         let media = media_of(&film)?;
-        if media.len() > MOST_FILES {
-            return Err(LARGE.into());
-        }
         // As large as the file says they are: only to tell how far it is.
         let mut large = 0_u64;
         for (hash, ext) in &media {
@@ -192,11 +184,16 @@ impl Animations {
                 large = large.saturating_add(zip.by_name(&entry(hash, ext)).map_or(0, |file| file.size()));
             }
         }
-        let mut telling = Telling::new(tell, large);
+        self.take_media(&mut zip, &media, &mut Telling::new(tell, large))?;
+        Ok(film.to_string())
+    }
+
+    /// Takes in those of `media` that are not here from `zip`: all of them or none.
+    pub(crate) fn take_media(&self, zip: &mut ZipArchive<File>, media: &BTreeSet<(String, String)>, telling: &mut Telling) -> Result<(), String> {
         let mut taken: Vec<(PathBuf, PathBuf)> = Vec::new();
         let done = (|| {
             let mut all = 0;
-            for (hash, ext) in &media {
+            for (hash, ext) in media {
                 let kept = self.media_path(hash, ext)?;
                 if kept.is_file() {
                     continue;
@@ -209,7 +206,7 @@ impl Animations {
                     return Err(BROKEN.into());
                 }
                 // By what comes out, whatever the file says it is.
-                let (found, bytes) = copy_hashed(&mut Told(file.take(MOST_BYTES + 1), &mut telling), &partial).map_err(|error| match error.to_string() {
+                let (found, bytes) = copy_hashed(&mut Told(file.take(MOST_BYTES + 1), telling), &partial).map_err(|error| match error.to_string() {
                     text if error.kind() == std::io::ErrorKind::StorageFull || text == STOPPED => text,
                     _ => BROKEN.into(),
                 })?;
@@ -224,13 +221,38 @@ impl Animations {
             for (partial, kept) in &taken {
                 fs::rename(partial, kept).map_err(|error| error.to_string())?;
             }
-            Ok(film.to_string())
+            Ok(())
         })();
         for (partial, _) in taken {
             let _ = fs::remove_file(partial);
         }
         done
     }
+}
+
+/// The film in `zip`, only what is of use in it; none when there is no file of a film's name.
+pub(crate) fn film_in(zip: &mut ZipArchive<File>) -> Result<Option<Value>, String> {
+    let file = match zip.by_name(FILM) {
+        Ok(file) => file,
+        Err(ZipError::FileNotFound) => return Ok(None),
+        Err(_) => return Err(BROKEN.into()),
+    };
+    let mut text = Vec::new();
+    file.take(MOST_FILM + 1).read_to_end(&mut text).map_err(|_| BROKEN)?;
+    if text.len() as u64 > MOST_FILM {
+        return Err(LARGE.into());
+    }
+    match version_of(&text) {
+        None => return Err(NOT_ONE.into()),
+        Some(version) if version > VERSION => return Err("film-newer".into()),
+        Some(_) => {}
+    }
+    let mut film: Value = serde_json::from_slice(&text).map_err(|_| BROKEN)?;
+    trim(&mut film)?;
+    if media_of(&film)?.len() > MOST_FILES {
+        return Err(LARGE.into());
+    }
+    Ok(Some(film))
 }
 
 #[cfg(test)]

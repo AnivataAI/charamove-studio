@@ -242,22 +242,7 @@ impl Site {
         if let Some(base) = &slot.base {
             there(self.fetch(library, &link, base))?;
         }
-        let manifest: Value = serde_json::from_slice(&library.manifest(&current)?).map_err(|error| error.to_string())?;
-        let record = manifest.pointer("/anime25dPlayback/editRecord").cloned();
-        let mut lacks = false;
-        // A record this studio cannot read is one it cannot save either; she can still be looked at.
-        if let Some(record) = record.and_then(|record| serde_json::from_value::<EditRecord>(record).ok()) {
-            for hash in record.images() {
-                if library.has_image(hash) {
-                    continue;
-                }
-                match there(self.ask(&link, Ask::Get, &format!("{RIG}/edit-images/{hash}")))? {
-                    Some(png) => library.keep_known_image(hash, &png)?,
-                    // The site could not make it again either.
-                    None => lacks = true,
-                }
-            }
-        }
+        let lacks = !self.pictures(library, &link, &current)?;
         // Asked anew each time: a picture that was not to be had once may be there now.
         library.view_only(&current, lacks);
         let listed: Versions = self.json(&link, &slot.versions)?;
@@ -299,12 +284,35 @@ impl Site {
         Ok((figure, made.get("outcomes").cloned().unwrap_or_else(|| json!([]))))
     }
 
-    /// Fetches version `id` of figure `key`, as last listed, to be looked at; she goes on wearing the one she wears.
+    /// Fetches the pictures the record of package `id` names; whether all of them are here then.
+    fn pictures(&self, library: &Library, link: &Link, id: &str) -> Result<bool, String> {
+        let manifest: Value = serde_json::from_slice(&library.manifest(id)?).map_err(|error| error.to_string())?;
+        let record = manifest.pointer("/anime25dPlayback/editRecord").cloned();
+        let mut all = true;
+        // A record this studio cannot read is one it cannot save either; she can still be looked at.
+        if let Some(record) = record.and_then(|record| serde_json::from_value::<EditRecord>(record).ok()) {
+            for hash in record.images() {
+                if library.has_image(hash) {
+                    continue;
+                }
+                match there(self.ask(link, Ask::Get, &format!("{RIG}/edit-images/{hash}")))? {
+                    Some(png) => library.keep_known_image(hash, &png)?,
+                    // The site could not make it again either.
+                    None => all = false,
+                }
+            }
+        }
+        Ok(all)
+    }
+
+    /// Fetches version `id` of figure `key`, as last listed, with the pictures it was made with, to be looked at; she goes on wearing the one she wears.
     pub fn fetch_version(&self, library: &Library, key: &str, id: &str) -> Result<(), String> {
         if !library.away(key).ok_or("site-gone")?.versions.iter().any(|version| version == id) {
             return Err("not a version of this figure".into());
         }
-        self.fetch(library, &self.link()?, id)
+        let link = self.link()?;
+        self.fetch(library, &link, id)?;
+        self.pictures(library, &link, id).map(drop)
     }
 
     /// Has her wear version `id` of figure `key` again, in place of `shown`.

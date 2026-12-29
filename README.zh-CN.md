@@ -62,6 +62,7 @@ Charamove Studio 编辑的对象叫**形象**：把平面立绘分成图层后�
 | 来源 | 编辑 | 用于视频 |
 | --- | --- | --- |
 | Charamove 形象：`.chara` 文件，或含 `manifest.json` 和 `atlas.png` 的文件夹 | 可以 | 可以 |
+| 本应用的工程文件（`.charaproj`） | 可以 | 可以 |
 | [LivLiv](https://github.com/livliv-dev) 角色（`.livliv`） | 转换后可以 | 可以 |
 | [Catchlight](https://github.com/hyperlogue/catchlight) 角色（`.clm`） | 不可以 | 可以 |
 

@@ -1,15 +1,16 @@
 // Reading a draft that was left unsaved, and taking it over to a figure the site has changed since.
 
-import type { Draft, PieceRow } from './edits.ts'
+import type { Added, Change, Draft, PieceRow } from './edits.ts'
 import type { Strand } from './hair.ts'
 import { FACE_POINTS, SPINE } from './anchors.ts'
 import { ARM_POINTS } from './armBind.ts'
 import { FURTHEST } from './armModel.ts'
 import { LEAST_STRETCH, MOST_STRETCH } from './boundSteps.ts'
 import { MOST_CHAINS, MOST_JOINTS } from './chains.ts'
-import { JOINTS, recordFrom, sameDraft, withSplit } from './edits.ts'
+import { isMotion, JOINTS, recordFrom, sameDraft, withSplit } from './edits.ts'
 import { MOST_STRANDS } from './hair.ts'
 import { isReach, isReachKey } from './reach.ts'
+import { SCALE } from './shape.ts'
 
 /** A draft on a figure of the site's: the package it was made looking at, and the picture that was made from. */
 export interface Left {
@@ -50,6 +51,36 @@ const isPoint = (value: unknown) => Array.isArray(value) && value.length === 2 &
 const isList = (value: unknown, least: number, most: number, each: (value: unknown) => boolean) => Array.isArray(value) && value.length >= least && value.length <= most && value.every(each)
 const has = (value: unknown, names: readonly string[], each: (value: unknown) => boolean) => typeof value === 'object' && value !== null && names.every(name => each((value as Record<string, unknown>)[name]))
 
+const isText = (value: unknown): value is string => typeof value === 'string'
+/** None yet for a piece read from a record: how large its picture is is known once that is read. */
+const isSize = (value: unknown) => isNumber(value) && value >= 0
+/** `reads`, or not there at all. */
+const maybe = (value: unknown, reads: (value: unknown) => boolean) => value === undefined || reads(value)
+
+const isPlace = (value: unknown) => has(value, ['above'], isText) || has(value, ['below'], isText)
+const isMoving = (value: unknown) => value === null || (isMotion(value) && isPoint(value.anchor) && isNumber(value.stiffness) && isNumber(value.weight))
+const isTint = (value: unknown) => has(value, ['color'], isText) && has(value, ['strength'], isNumber)
+const isRecolor = (value: unknown) => has(value, ['hue', 'saturation', 'lightness'], isNumber) && maybe((value as { tint?: unknown }).tint, isTint)
+const isScale = (value: unknown) => isNumber(value) && value >= SCALE.min && value <= SCALE.max
+const isShape = (value: unknown) => has(value, ['image'], isText) && has(value, ['width', 'height'], isSize) && has(value, ['scale'], isScale) && has(value, ['turn'], isNumber) &&
+  has(value, ['flip'], flip => typeof flip === 'boolean') && has(value, ['middle'], isPoint)
+
+/** Whether a piece added in a kept draft reads as one: a draft may come in a file, from anyone. */
+function isAdded(value: unknown): value is Added {
+  if (!has(value, ['target', 'label', 'image', 'mount'], isText) || !has(value, ['width', 'height'], isSize) || !has(value, ['x', 'y'], isNumber)) return false
+  const { place, motion, recolor, shape, asks } = value as Partial<Record<keyof Added, unknown>>
+  return isPlace(place) && isMoving(motion) && maybe(recolor, isRecolor) && maybe(shape, isShape) &&
+    maybe(asks, asks => has(asks, ['shape'], isShape) && maybe((asks as { bone?: unknown }).bone, isNumber))
+}
+
+/** Whether what a kept draft changes of a piece reads as such. */
+function isChange(value: unknown): value is Change {
+  if (typeof value !== 'object' || value === null) return false
+  const { name, redrawn, recolor, order, motion } = value as Partial<Record<keyof Change, unknown>>
+  return maybe(name, isText) && maybe(recolor, isRecolor) && maybe(order, isPlace) && maybe(motion, isMoving) &&
+    maybe(redrawn, all => typeof all === 'object' && all !== null && Object.values(all).every(one => has(one, ['of', 'image'], isText)))
+}
+
 /** Whether bones put elsewhere read as such, by what they are of: what could not be written down was kept as null. */
 const READS: Record<'chains' | 'hair' | 'anchors' | 'arms' | 'turns', (value: unknown, name: string) => boolean> = {
   chains: value => isList(value, 1, MOST_CHAINS, chain => isList(chain, 2, MOST_JOINTS, isPoint)),
@@ -76,15 +107,16 @@ export function readDraft(kept: unknown, rows: readonly PieceRow[]): { draft: Dr
   const { assigned } = keptAssigned(found.assigned)
   const targets = new Set(withSplit(rows, assigned).map(row => row.target))
   const changes = Object.entries(found.changes)
-  const there = changes.filter(([target]) => targets.has(target))
+  const there = changes.filter(([target, change]) => targets.has(target) && isChange(change))
+  const added = Array.isArray(found.added) ? found.added.filter(isAdded) : []
   const draft: Draft = {
     changes: Object.fromEntries(there),
-    ...(Array.isArray(found.added) && found.added.length > 0 ? { added: found.added } : {}),
+    ...(added.length > 0 ? { added } : {}),
     ...(assigned ? { assigned } : {}),
     ...keptJoints(found.joints),
     ...keptReaches(found.reaches),
     ...keptBones(found),
-    unmatched: found.unmatched,
+    unmatched: found.unmatched.filter(step => has(step, ['op', 'target'], isText)),
   }
   try {
     // Whatever was kept must still make a record; a draft that does not is dropped.
@@ -92,7 +124,7 @@ export function readDraft(kept: unknown, rows: readonly PieceRow[]): { draft: Dr
   } catch {
     return null
   }
-  return { draft, lost: changes.length - there.length }
+  return { draft, lost: changes.length - there.length + (Array.isArray(found.added) ? found.added.length - added.length : 0) }
 }
 
 /** What becomes of a draft left on a figure of the site's, now that the site has `now`. */

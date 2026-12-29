@@ -62,6 +62,7 @@ The app edits figures that already exist. It does not turn a drawing into a figu
 | Source | Edit | Use in a video |
 | --- | --- | --- |
 | A Charamove figure: a `.chara` file, or a folder with `manifest.json` and `atlas.png` | Yes | Yes |
+| A project file of this app (`.charaproj`) | Yes | Yes |
 | A [LivLiv](https://github.com/livliv-dev) character (`.livliv`) | After conversion | Yes |
 | A [Catchlight](https://github.com/hyperlogue/catchlight) character (`.clm`) | No | Yes |
 

@@ -1,7 +1,7 @@
 import type { Draft } from './edits.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { pieceRows } from './edits.ts'
+import { draftFrom, pieceRows } from './edits.ts'
 import { readDraft, takeOver } from './left.ts'
 
 const playback = (...names: string[]) => ({ layers: names.map(name => ({ name, role: name.split('-')[0] })) }) as Parameters<typeof pieceRows>[0]
@@ -64,4 +64,27 @@ test('changes of what was split off are of a piece that is there', () => {
   const assigned = [{ target: 'objects:split-a', label: 'pin', from: 'neckwear', mask: 'm', x: 1, y: 2 }]
   const read = readDraft({ ...off('objects:split-a'), assigned }, rows)
   assert.deepEqual([read?.lost, read?.draft.changes, read?.draft.assigned], [0, off('objects:split-a').changes, assigned])
+})
+
+test('what a file says was added or changed is taken up only when it reads as such', () => {
+  const shape = { image: 'h', width: 4, height: 4, scale: 100, turn: 0, flip: false, middle: [2, 2] }
+  const pin = { target: 'headwear:x', label: 'pin', image: 'h', width: 4, height: 4, x: 1, y: 2, mount: 'face', place: { above: 'face' }, motion: null }
+  const added = [
+    { ...pin, asks: { shape } },
+    { ...pin, target: 'headwear:a', motion: {} },
+    { ...pin, target: 'headwear:b', asks: { shape: { ...shape, scale: 1e9 } } },
+    { ...pin, target: 'headwear:c', x: null },
+    { ...pin, target: 'headwear:d', place: {} },
+    null,
+  ]
+  const read = readDraft({ changes: { earwear: { recolor: { hue: 'x' } }, neckwear: { removed: true } }, added, unmatched: [null, { op: 'remove', target: 'z' }] }, rows)
+  assert.deepEqual([read?.draft.added, read?.draft.changes, read?.draft.unmatched], [[added[0]], { neckwear: { removed: true } }, [{ op: 'remove', target: 'z' }]])
+  assert.equal(read?.lost, 6)
+})
+
+test('a piece added in what was saved stays in a draft, its picture not looked at yet', () => {
+  const hat = { op: 'add' as const, target: 'headwear:x', label: 'hat', image: 'h', x: 1, y: 2, mount: 'face', above: 'face', motion: null }
+  const draft = draftFrom({ recordVersion: 1, basis: { sourceMasterAssetId: 'p' }, steps: [hat] }, rows)
+  assert.equal(draft.added?.length, 1)
+  assert.deepEqual(readDraft(JSON.parse(JSON.stringify(draft)), rows)?.draft.added, JSON.parse(JSON.stringify(draft.added)))
 })

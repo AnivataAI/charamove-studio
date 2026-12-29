@@ -2,6 +2,7 @@
 // are while the other is: the one behind keeps its size and its picture, so that coming back to it is at once.
 
 import type { StudioHost } from './host'
+import type { Given } from './project'
 import type { Known } from './animate/MediaPanel'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { AgentDesk } from './animate/agentDesk'
@@ -33,6 +34,8 @@ export function Shell({ host }: { host: StudioHost }) {
   const [ready, setReady] = useState(false)
   const animating = workspace === 'animation' && ready
   const [known, setKnown] = useState<Known>({ figures: [], site: { state: 'none' } })
+  /** A project opened in the workspace of the other kind. */
+  const [given, setGiven] = useState<(Given & { to: 'figure' | 'animation' }) | null>(null)
   const [helping, setHelping] = useState(false)
   const [desk] = useState(() => new AgentDesk(host))
   const [figureDesk] = useState(() => new FigureDesk())
@@ -44,6 +47,10 @@ export function Shell({ host }: { host: StudioHost }) {
   const show = (next: 'figure' | 'animation') => {
     setBegun(begun => begun || next === 'animation')
     setWorkspace(next)
+  }
+  const give = (to: 'figure' | 'animation') => (path: string) => {
+    setGiven({ path, to })
+    show(to)
   }
   // Asked for by an AI: not from under something the user has open, which would go on holding the window unseen.
   const ask = (next: 'figure' | 'animation') => {
@@ -79,9 +86,9 @@ export function Shell({ host }: { host: StudioHost }) {
   )
   return (
     <>
-      <App host={host} desk={figureDesk} updates={updates} shown={!animating} covered={helping || updating} settings={settings} switcher={segments} agents={mark(false)} onConnect={connect} onSettings={setSettings} onKnown={setKnown} />
+      <App host={host} desk={figureDesk} updates={updates} shown={!animating} covered={helping || updating} settings={settings} switcher={segments} agents={mark(false)} onConnect={connect} onSettings={setSettings} onKnown={setKnown} handed={given?.to === 'figure' ? given : null} onFilmProject={give('animation')} />
       {begun && AnimationWorkspace && (
-        <AnimationWorkspace host={host} desk={desk} figureDesk={figureDesk} known={known} shown={animating} covered={helping || updating || settings} switcher={segments} agents={mark(true)} onConnect={connect} onFigures={() => show('figure')} onSettings={() => setSettings(true)} onReady={begin} onShow={() => ask('animation')} />
+        <AnimationWorkspace host={host} desk={desk} figureDesk={figureDesk} known={known} shown={animating} covered={helping || updating || settings} switcher={segments} agents={mark(true)} onConnect={connect} onFigures={() => show('figure')} handed={given?.to === 'animation' ? given : null} onFigureProject={give('figure')} onSettings={() => setSettings(true)} onReady={begin} onShow={() => ask('animation')} />
       )}
       <WindowBar />
       <MenuHost />

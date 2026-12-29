@@ -1,18 +1,19 @@
 // Exports the version shown: as a figure package in one .chara file or a folder, or as a game engine bundle (myriad-figure-export)
 // in a folder or a zip, with see-through PNG sequence frames recorded by the player when wanted, or as
-// one see-through picture of her as she is held.
+// one see-through picture of her as she is held; or all of the figure as a project, to go on with elsewhere.
 
 import type { Doing, ExportTarget } from './exporting'
 import type { FrameChoice } from './frames'
-import type { StudioHost } from './host'
+import type { Copying, StudioHost } from './host'
 import type { Held } from './looking'
 import { FIGURE_FRAME_CLIPS } from '@myriad-you/figure-player/workbench'
 import { open } from '@tauri-apps/plugin-dialog'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useAlive } from './alive'
 import { Button, Field, Segments } from './controls'
 import { copy } from './copy'
 import { CANCELLED, canvasOf, writeOut } from './exporting'
+import { kindOf } from './generation'
 import { ALL_FRAMES, CLIP_GROUPS, RATES, sizeOfFrames, WIDTHS } from './frames'
 import { isAtRest } from './looking'
 import { heldSaid } from './names'
@@ -20,7 +21,7 @@ import { CharacterTerms } from './CharacterTerms'
 import { madeOf } from './livliv/made'
 import { Sheet } from './Sheet'
 
-export function ExportSheet({ host, name, target, held, version, dirty, onSave, onExported, onError, onClose }: {
+export function ExportSheet({ host, name, target, held, version, editable, dirty, onSave, onProject, onExported, onError, onClose }: {
   host: StudioHost
   /** The figure's. */
   name: string
@@ -29,15 +30,19 @@ export function ExportSheet({ host, name, target, held, version, dirty, onSave, 
   held: Held
   /** What the version `target` is called. */
   version: string
+  /** Whether what she was made on is here, to be changed further. */
+  editable: boolean
   dirty: boolean
   /** Saves first, and gives what was saved; null when it could not be (told already). */
   onSave: () => Promise<ExportTarget | null>
+  /** Writes her as a project into `dir`, with what is unsaved; gives where, and how many of her versions could not be had for it (`left`). */
+  onProject: (dir: string, how: Copying) => Promise<{ path: string, left: number }>
   /** `savedFirst`: what saving said is kept beside it. */
-  onExported: (path: string, savedFirst: boolean) => void
+  onExported: (path: string, savedFirst: boolean, left?: number) => void
   onError: (error: unknown, savedFirst: boolean) => void
   onClose: () => void
 }) {
-  const [what, setWhat] = useState<'package' | 'engine' | 'picture'>('package')
+  const [what, setWhat] = useState<'package' | 'project' | 'engine' | 'picture'>('package')
   const [folder, setFolder] = useState(false)
   const [zip, setZip] = useState(false)
   const [withFrames, setWithFrames] = useState(false)
@@ -47,6 +52,9 @@ export function ExportSheet({ host, name, target, held, version, dirty, onSave, 
   /** Frames are being recorded: the one part long enough to want to stop, and that can be. */
   const [recording, setRecording] = useState(false)
   const alive = useAlive()
+  /** Stops the project being written. */
+  const stopping = useRef<AbortController | null>(null)
+  useEffect(() => () => stopping.current?.abort(), [])
 
   const say = (now: Doing) => {
     if (!alive.current) return
@@ -59,6 +67,15 @@ export function ExportSheet({ host, name, target, held, version, dirty, onSave, 
       // Where to first: closing that window leaves everything as it was, unsaved too.
       const dir = await open({ directory: true, title: copy.exportHint })
       if (!alive.current || typeof dir !== 'string') return
+      if (what === 'project') {
+        const { signal } = stopping.current = new AbortController()
+        setRecording(true)
+        setDoing(copy.exportProjectSaving(0))
+        const { path, left } = await onProject(dir, { signal, onShare: share => { if (alive.current) setDoing(copy.exportProjectSaving(share)) } })
+        if (!alive.current) return
+        onExported(path, false, left)
+        return onClose()
+      }
       setDoing(saveFirst ? copy.saving : copy.exportPacking)
       const exported = saveFirst ? await onSave() : target
       if (!exported) return onClose()
@@ -81,6 +98,7 @@ export function ExportSheet({ host, name, target, held, version, dirty, onSave, 
   const made = madeOf(target.playback)
   /** What it was made on stays here. */
   const edited = dirty || target.playback.editBase !== undefined
+  const { generation, format } = kindOf(target.manifest)
   const nothing = what === 'engine' && withFrames && frames.groups.length === 0
 
   if (doing !== null) {
@@ -89,7 +107,7 @@ export function ExportSheet({ host, name, target, held, version, dirty, onSave, 
         <div className="field" aria-live="polite">
           <div className="title"><span>{doing}</span></div>
           <div className="progress"><i /></div>
-          {recording && <p className="hint">{copy.exportKeepOpen}</p>}
+          {recording && what !== 'project' && <p className="hint">{copy.exportKeepOpen}</p>}
         </div>
         {recording && <div className="actions"><Button onClick={onClose}>{copy.cancel}</Button></div>}
       </Sheet>
@@ -98,12 +116,13 @@ export function ExportSheet({ host, name, target, held, version, dirty, onSave, 
   return (
     <Sheet title={copy.exportTitle(name)} onClose={onClose} onEnter={nothing ? undefined : () => run(false)}>
       <div className="export-what">
-        <Segments name={copy.exportWhat} value={what} choices={[{ value: 'package', name: copy.exportPackage }, { value: 'engine', name: copy.exportEngine }, { value: 'picture', name: copy.exportPicture }]} onPick={setWhat} />
-        <p className="hint">{what === 'package' ? (folder ? copy.exportPackageFolderHow : copy.exportPackageHow) : what === 'engine' ? copy.exportEngineHow : copy.exportPictureHow(isAtRest(held) ? null : heldSaid(held))}</p>
+        <Segments name={copy.exportWhat} value={what} choices={[{ value: 'package', name: copy.exportPackage }, { value: 'project', name: copy.exportProject }, { value: 'engine', name: copy.exportEngine }, { value: 'picture', name: copy.exportPicture }]} onPick={setWhat} />
+        <p className="hint">{what === 'package' ? (folder ? copy.exportPackageFolderHow : copy.exportPackageHow) : what === 'project' ? (editable ? copy.exportProjectHow : copy.exportProjectSeen) : what === 'engine' ? copy.exportEngineHow : copy.exportPictureHow(isAtRest(held) ? null : heldSaid(held))}</p>
         {what === 'package' && (
           <Field name={copy.exportFormat}>
             <Segments name={copy.exportFormat} value={folder ? 'folder' : 'file'} choices={[{ value: 'file', name: copy.exportOneFile }, { value: 'folder', name: copy.exportFolder }]} onPick={value => setFolder(value === 'folder')} />
             {edited && <p className="hint">{copy.exportPackageEdited}</p>}
+            <p className="hint">{copy.exportPackageKind(generation, format)}</p>
           </Field>
         )}
         {what === 'engine' && (
@@ -145,10 +164,10 @@ export function ExportSheet({ host, name, target, held, version, dirty, onSave, 
         )}
       </div>
       {made && <CharacterTerms about={made.about} whole={made.terms} />}
-      {dirty && <p className="note">{copy.exportUnsaved(version)}</p>}
+      {dirty && what !== 'project' && <p className="note">{copy.exportUnsaved(version)}</p>}
       <div className="actions">
         <Button quiet onClick={onClose}>{copy.cancel}</Button>
-        {dirty && <Button disabled={nothing} onClick={() => run(true)}>{copy.exportSaveFirst}</Button>}
+        {dirty && what !== 'project' && <Button disabled={nothing} onClick={() => run(true)}>{copy.exportSaveFirst}</Button>}
         <Button main enter disabled={nothing} onClick={() => run(false)}>{copy.exportChoose}</Button>
       </div>
     </Sheet>
