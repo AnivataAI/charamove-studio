@@ -11,7 +11,7 @@ import { nearestBy, STILL, steeredBox } from '../scenes/steer.ts'
 import { AS_ANYONE, type Rises } from '../looking.ts'
 import { everyone, filmOf, isOnAt, ofWhom, plainOf, sameStand, seenOf, standing, visitBy, visitsOf, wholeFilm } from './cast.ts'
 import { isAimedByKeys, isMoved, largestAt, OF_AIM, shotThen, standAt } from './changing.ts'
-import { endOf, FRAMINGS } from './document.ts'
+import { endOf, FRAMINGS, LONGEST } from './document.ts'
 import { between as passing, halvesOfLens, heldAt, isAround, type Lens, lensOf, nearestOf, PLAIN, seenBy, type View } from './lens.ts'
 import { momentOf } from './sample.ts'
 import { boundsOf, fillsOf, turnedTo, wayTurned } from './turned.ts'
@@ -113,12 +113,15 @@ export function carriedAt(film: Film, time: number, { size, leans = {}, rises = 
 const AFTER = 0.9
 const SLOW = [-3, -2, -1, 0, 1, 2, 3].map(at => [at / 3 * AFTER, 4 - Math.abs(at)] as const)
 
+/** From when to when `shot` goes on: one half of a shot cut in two as that did. */
+const spanOf = (shot: Segment): [number, number] => [shot.start - (shot.whole?.before ?? 0), endOf(shot) + (shot.whole?.after ?? 0)]
+
 /** How far a shot has gone after her at `time` as she leans: slowly, and at its beginning it is there. */
 function goneAfter(film: Film, shot: Segment, time: number, her: Drawn): Point {
   if (!her.face || !her.leans) return { x: 0, y: 0 }
   const by = { x: 0, y: 0 }
   for (const [at, much] of SLOW) {
-    const { x, y } = carriedAt(film, bounded(time + at, shot.start, endOf(shot)), her)
+    const { x, y } = carriedAt(film, bounded(time + at, ...spanOf(shot)), her)
     by.x += x * much / 16
     by.y += y * much / 16
   }
@@ -244,6 +247,13 @@ function aimAt(film: Pick<Film, 'frame' | 'stand'>, her: Drawn, kind: string, bo
 
 const ASIDES: Partial<Record<Move, readonly [number, number]>> = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] }
 const soft = (share: number, ease: Segment['ease']) => (ease === 'even' ? share : ease === 'crisp' ? 1 - (1 - share) ** 3 : share * share * (3 - 2 * share))
+/** How much of its way `shot` has gone when `share` of it is over: one half of a shot cut in two as that went, not slowly at the cut. */
+function goneBy({ ease, duration, whole }: Pick<Segment, 'ease' | 'duration' | 'whole'>, share: number): number {
+  if (!whole) return soft(share, ease)
+  const all = whole.before + duration + whole.after
+  const [from, to] = [soft(whole.before / all, ease), soft((whole.before + duration) / all, ease)]
+  return to - from < 1e-6 ? share : (soft((whole.before + share * duration) / all, ease) - from) / (to - from)
+}
 
 /** What `shot` is of when `share` of it is over, gone after her. */
 function during(film: Film, her: Drawn, shot: Segment, share: number): Box {
@@ -286,7 +296,7 @@ export function landsIn(film: Film, her: Drawn, shot: Segment): boolean {
 }
 
 /** What it is of by its own move alone. */
-const moved = (film: Pick<Film, 'frame' | 'stand'>, her: Drawn, shot: Segment, share: number): Box => movedBy(film, her, shotThen(shot, shot.start + bounded(share, 0, 1) * shot.duration), soft(bounded(share, 0, 1), shot.ease))
+const moved = (film: Pick<Film, 'frame' | 'stand'>, her: Drawn, shot: Segment, share: number): Box => movedBy(film, her, shotThen(shot, shot.start + bounded(share, 0, 1) * shot.duration), goneBy(shot, bounded(share, 0, 1)))
 /** Where of `shot`, in shares of it, it may be farthest, nearest or most aside. */
 const turnsOf = ({ keys, duration }: Pick<Segment, 'duration'> & { keys?: Segment['keys'] }): number[] => [...new Set([0, 1, ...OF_AIM.flatMap(name => (keys?.[name] ?? []).map(({ at }) => bounded(at / duration, 0, 1)))])]
 /** Where of it, so, it is nearest. */
@@ -401,8 +411,21 @@ function again(shot: Segment, made: (then: Segment) => Required<Pick<Segment, 'x
   })]))
 }
 
-/** What to set of the halves of a shot cut in two, `share` of it over: what was seen there still is, and the second does not come over again. */
+/** What to set of the halves of a shot cut in two, `share` of it over: what was seen there still is, and both go on as the one they were. */
 export function halvesOf(film: Stage & Partial<Pick<Film, 'segments'>>, her: Drawn, shot: Segment, share: number): [Partial<Segment>, Partial<Segment>] {
+  const halves = aimedHalves(film, her, shot, share)
+  const left = thousandths(comingOf(shot) - share * shot.duration)
+  if (shot.kind === 'whole' && !isAimedByKeys(shot) && !shot.zoom && !shot.move && !shot.turn && left <= 0) return halves
+  const { before = 0, after = 0 } = shot.whole ?? {}
+  const long = (seconds: number) => Math.min(LONGEST, thousandths(seconds))
+  return [
+    { ...halves[0], whole: { ...shot.whole, before, after: long(after + (1 - share) * shot.duration) } },
+    // Cut while it comes over, the rest of that is the second's.
+    { ...halves[1], whole: { before: long(before + share * shot.duration), after, ...(left > 0 ? { coming: left } : {}) } },
+  ]
+}
+/** How each half is aimed, how far it moves and how it leans. */
+function aimedHalves(film: Stage & Partial<Pick<Film, 'segments'>>, her: Drawn, shot: Segment, share: number): [Partial<Segment>, Partial<Segment>] {
   const [then] = whom(film, her, { ...shot, start: shot.start + share * shot.duration })
   ;[film, her] = whom(film, her, shot)
   const { move, amount } = shot
@@ -422,7 +445,7 @@ export function halvesOf(film: Stage & Partial<Pick<Film, 'segments'>>, her: Dra
     const as = (zoom = 1) => thousandths(bounded(zoom * was / is, 0.1, 8))
     return was === is ? {} : { zoom: as(shot.zoom), ...(shot.keys?.zoom ? { keys: { ...shot.keys, zoom: shot.keys.zoom.map(each => ({ ...each, value: as(each.value) })) } } : {}) }
   }
-  const gone = soft(share, shot.ease)
+  const gone = goneBy(shot, share)
   /** How either half is aimed where it goes after them, `as` large as they are then. */
   const aimedIn = (as: Stage): Partial<Segment> => {
     const own = inside()
@@ -443,16 +466,52 @@ export function halvesOf(film: Stage & Partial<Pick<Film, 'segments'>>, her: Dra
   return [{ ...lens[0], ...(move === 'out' ? (goes ? aimedIn(film) : aimAt(film, her, shot.kind, now)) : {}), amount: far(gone) }, { ...lens[1], ...(move === 'in' ? (goes ? aimedIn(then) : aimed(now)) : still()), amount: far(1 - gone), fadeIn: undefined }]
 }
 
-/** How long a shot takes to come over from what was seen before: 0 for a cut. */
-export const comingOf = ({ start, duration, fadeIn = 0 }: Segment) => (start < 0.001 ? 0 : Math.min(fadeIn, duration))
+/** How long a shot takes to come over from what was seen before: 0 for a cut. One cut in two while it does so still takes as long. */
+export const comingOf = ({ start, duration, fadeIn, whole }: Segment) => (start < 0.001 ? 0 : Math.min(fadeIn || whole?.coming || 0, duration + (whole?.after ?? 0)))
+/** The same where it stands: one half goes on coming over only right after the other, which is not there yet. */
+export const comesIn = (film: Pick<Film, 'segments'>, shot: Segment): number => (isRest(shot) && !cameFrom(film, shot) ? 0 : comingOf(shot))
+const isRest = ({ fadeIn, whole }: Segment) => !fadeIn && whole?.coming !== undefined
+/** The other half, where `shot` goes on coming over as that does. */
+function cameFrom(film: Pick<Film, 'segments'>, shot: Segment): Segment | null {
+  if (!isRest(shot)) return null
+  let known = others.get(film.segments)
+  if (!known) others.set(film.segments, known = new Map())
+  let last = known.get(shot)
+  if (last === undefined) {
+    last = lastBefore(film, shot) ?? null
+    if (last && !isUnder(film, last, shot)) last = null
+    known.set(shot, last)
+  }
+  return last
+}
+const others = new WeakMap<readonly Segment[], Map<Segment, Segment | null>>()
+/** Whether `last`, one half of a shot, is still coming over as `shot` begins. */
+const isUnder = (film: Pick<Film, 'segments'>, last: Segment, shot: Segment) => Boolean(last.whole?.after) && comeAt(film, last, shot.start) < 1
+/** How much of the time in which `shot`, or the shot it is a half of, comes over is over at `time`. */
+function comeAt(film: Pick<Film, 'segments'>, shot: Segment, time: number): number {
+  const [coming, since] = [comesIn(film, shot), time - shot.start]
+  if (since >= coming) return 1
+  const last = cameFrom(film, shot)
+  const from = last ? comeAt(film, last, shot.start) : 0
+  return from + (1 - from) * since / coming
+}
+/** The half that begins to come over, where `shot` is a later one; else itself. */
+function firstOf(film: Pick<Film, 'segments'>, shot: Segment): Segment {
+  const last = cameFrom(film, shot)
+  return last ? firstOf(film, last) : shot
+}
 
 /** The shot that `shot` comes after, where there is no gap between. */
 const lastBefore = (film: Pick<Film, 'segments'>, shot: Segment) => shotsOf(film).findLast(each => each !== shot && each.start < shot.start && endOf(each) >= shot.start - 0.002)
 
-/** What is seen right before `shot`. */
+/** What is seen right before `shot`, or the shot it is a half of. */
 function beforeIt(film: Film, her: Drawn, shot: Segment, seen = during): Box {
+  shot = firstOf(film, shot)
   const last = lastBefore(film, shot)
-  return last ? seen(film, her, last, (shot.start - last.start) / last.duration) : wholeOf(film)
+  if (!last) return wholeOf(film)
+  const end = seen(film, her, last, (shot.start - last.start) / last.duration)
+  // Of one that was cut in two and is not there yet, its other half gone, it is what that had come to.
+  return isUnder(film, last, shot) ? between(film, beforeIt(film, her, last, seen), end, soft(comeAt(film, last, shot.start), last.ease)) : end
 }
 
 /** How much of `who` the shot at `time` leaves, 0 to 1: of one alone it has no others while that one is there, and they go, or come, as it comes over. */
@@ -460,12 +519,16 @@ export function leftIn(film: Film, who: Who, time: number): number {
   film = wholeFilm(film)
   if (!film.others || film.action) return 1
   const has = (shot: Segment | null | undefined, time: number) => (shot?.alone && shot.kind !== 'whole' && ofIn(film, shot) !== who && isOnAt(film, ofIn(film, shot), time) ? 0 : 1)
-  const shot = shotAt(film, time)
-  const now = has(shot, time)
-  if (!shot || time - shot.start >= comingOf(shot)) return now
-  // As it was when that one ended: whom it is of may go right then.
-  const was = has(lastBefore(film, shot), shot.start - 0.002)
-  return was + (now - was) * soft((time - shot.start) / comingOf(shot), shot.ease)
+  const left = (shot: Segment | null | undefined, time: number): number => {
+    const now = has(shot, time)
+    if (!shot || time - shot.start >= comesIn(film, shot)) return now
+    // As it was when that one ended: whom it is of may go right then.
+    const first = firstOf(film, shot)
+    const last = lastBefore(film, first)
+    const was = last && isUnder(film, last, first) ? left(last, first.start) : has(last, first.start - 0.002)
+    return was + (now - was) * soft(comeAt(film, shot, time), shot.ease)
+  }
+  return left(shotAt(film, time), time)
 }
 /** How much of `who` is seen at `time`, 0 to 1: they are there, and the shot has them. */
 export const shownIn = (film: Film, who: Who, time: number): number => seenOf(film, who, time) * leftIn(film, who, time)
@@ -506,13 +569,16 @@ export function cutsOthers(film: Film, her: Drawn, shot: Segment): boolean {
 /** What the shot at `time` does with the picture; as it comes over from the one before, from what that did at its end. */
 function lensAt(film: Film, time: number): Lens {
   const shot = shotAt(film, time)
-  if (!shot) return PLAIN
+  return shot ? lensIn(film, shot, time) : PLAIN
+}
+function lensIn(film: Film, shot: Segment, time: number): Lens {
   const share = bounded((time - shot.start) / shot.duration, 0, 1)
-  const now = lensOf(shotThen(shot, time), soft(share, shot.ease))
-  const [coming, since] = [comingOf(shot), time - shot.start]
-  if (since >= coming) return now
-  const last = lastBefore(film, shot)
-  return passing(last ? lensOf(shotThen(last, shot.start), soft(bounded((shot.start - last.start) / last.duration, 0, 1), last.ease)) : PLAIN, now, soft(since / coming, shot.ease))
+  const now = lensOf(shotThen(shot, time), goneBy(shot, share))
+  if (time - shot.start >= comesIn(film, shot)) return now
+  const { start } = firstOf(film, shot)
+  const last = lastBefore(film, firstOf(film, shot))
+  const was = !last ? PLAIN : isUnder(film, last, firstOf(film, shot)) ? lensIn(film, last, start) : lensOf(shotThen(last, start), goneBy(last, bounded((start - last.start) / last.duration, 0, 1)))
+  return passing(was, now, soft(comeAt(film, shot, time), shot.ease))
 }
 
 /** What of the picture is seen at `time`, in the frame's pixels: as its shot has it and holds it, and where a scene takes it from there (../scenes/steer.ts). */
@@ -530,9 +596,7 @@ function boxOf(film: Film, time: number, her: Drawn | null): Box {
   const shot = her && shotAt(film, time)
   if (!shot) return wholeOf(film)
   const now = during(film, her, shot, bounded((time - shot.start) / shot.duration, 0, 1))
-  const coming = comingOf(shot)
-  const since = time - shot.start
-  return since < coming ? between(film, beforeIt(film, her, shot), now, soft(since / coming, shot.ease)) : now
+  return time - shot.start < comesIn(film, shot) ? between(film, beforeIt(film, her, shot), now, soft(comeAt(film, shot, time), shot.ease)) : now
 }
 
 /** She may lean and move so far out of her place, in shares of it. */
@@ -543,7 +607,7 @@ export function nearestIn(film: Film, time: number, her: Drawn): number {
   const shot = shotAt(film, time)
   if (!shot) return nearestBy(film, Math.min(time, film.seconds - 0.001), time + 0.001)
   // Going after her moves it, and makes it no nearer.
-  const seen = [...nearestOn(shot).map(share => moved(film, her, shot, share)), ...(comingOf(shot) > 0 ? [beforeIt(film, her, shot, moved)] : [])]
+  const seen = [...nearestOn(shot).map(share => moved(film, her, shot, share)), ...(comesIn(film, shot) > 0 ? [beforeIt(film, her, shot, moved)] : [])]
   const there = standing(film, time)
   const place = boundsOf(there, placeOf(there, her.size))
   const goes = isAimedByKeys(shot) || goesIn(film, shot) || isMoved(visitBy(film, ofWhom(film), time) ?? {})
@@ -551,9 +615,13 @@ export function nearestIn(film: Film, time: number, her: Drawn): number {
   // Going somewhere in it, they may come into any of them.
   const hers = seen.filter(box => goes || (box.x < place.x + place.width + aside && box.x + box.width > place.x - aside && box.y < place.y + place.height + over && box.y + box.height > place.y - over))
   // Held by hand or leaning it is a little nearer yet; and while it comes over, as much as the one before was.
-  const last = comingOf(shot) > 0 ? lastBefore(film, shot) : undefined
+  const seenBefore: Segment[] = []
+  for (let one = firstOf(film, shot), last; comesIn(film, one) > 0 && (last = lastBefore(film, one)); one = firstOf(film, last)) {
+    seenBefore.push(last)
+    if (!isUnder(film, last, one)) break
+  }
   const near = film.frame.width / Math.min(film.frame.width, ...hers.map(({ width }) => width))
-  const lens = Math.max(nearestOf(shot, film.frame, near), last ? nearestOf(last, film.frame, near) : 1)
+  const lens = Math.max(nearestOf(shot, film.frame, near), ...seenBefore.map(last => nearestOf(last, film.frame, near)))
   return Math.min(NEAREST, near * lens * nearestBy(film, shot.start, endOf(shot)))
 }
 

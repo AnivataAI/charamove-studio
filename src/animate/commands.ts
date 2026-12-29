@@ -5,7 +5,7 @@ import type { Drawn } from './camera.ts'
 import type { Captions, Curve, Fades, Film, Lettering, Media, Other, Plan, Scene, Segment, Source, Words } from './document.ts'
 import type { BeatFix } from './pulse.ts'
 import type { Recording } from './recording.ts'
-import { halvesOf } from './camera.ts'
+import { comesIn, halvesOf } from './camera.ts'
 import { goingBy, withIn } from '../scenes/whom.ts'
 import { alongIn, everyone, idOf, moved, otherOf, whoOf } from './cast.ts'
 import { parted } from './captions.ts'
@@ -62,6 +62,13 @@ export class Refused extends Error {
 const A_LITTLE = 0.3
 const tidy = (value: number) => Math.round(value * 1000) / 1000
 const TIMES = ['start', 'duration', 'peak', 'fadeIn', 'fadeOut', 'into'] as const
+
+/** Whether `set` makes one half of a shot cut in two one of its own: it moves otherwise, or begins or ends otherwise where it was cut. */
+function isItsOwn({ start, duration, move, turn = 0, ease = 'soft', whole }: Segment, set: Partial<Segment>): boolean {
+  if (('move' in set && (set.move ?? undefined) !== move) || ('turn' in set && (set.turn ?? 0) !== turn) || ('ease' in set && (set.ease ?? 'soft') !== ease)) return true
+  if (Math.abs((set.duration ?? duration) - duration) < 0.001) return false
+  return Math.abs((set.start ?? start) - start) < 0.001 ? whole!.after > 0 : whole!.before > 0
+}
 
 /** `segment` with times in thousandths, and none of what is not given. */
 function tidied(segment: Segment): Segment {
@@ -175,6 +182,12 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
     if (segment.row === 'caption' && !next.captions) next = { ...next, captions: firstCaptions(next.frame) }
     if (++count > MOST_SEGMENTS) throw new Refused(at, `more than ${MOST_SEGMENTS} segments`)
   }
+  /** One half of a shot made one of its own, that was still coming over, does so from what the other had come to; not where it begins otherwise. */
+  const comingOn = (segment: Segment, { start, duration }: Partial<Segment> = {}): Partial<Segment> => {
+    if (segment.fadeIn || !segment.whole?.coming || (start ?? segment.start) !== segment.start || (duration ?? segment.duration) !== segment.duration) return {}
+    const fadeIn = comesIn({ segments: segments.filter(segment => segment !== null) }, segment)
+    return fadeIn > 0 ? { fadeIn } : {}
+  }
   const find = (id: string, at: number) => {
     if (!order.has(id)) {
       // One who is seen all along has no segment that says so until it is changed.
@@ -212,7 +225,9 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       // Nor is their shadow on what no more stands before them.
       const bare = 'covers' in step.set && !(step.set.covers && tidyCovers(step.set.covers)) ? { contact: undefined } : {}
       // What a half of a shot kept in mind of all of it is over once it moves or leans otherwise.
-      const half = { ...('move' in step.set ? { slide: undefined } : {}), ...('roll' in step.set || 'turn' in step.set ? { leans: undefined } : {}) }
+      const { coming: _, ...halved } = segment.whole ?? { before: 0, after: 0 }
+      const kept = !segment.whole ? {} : isItsOwn(segment, step.set) ? { whole: undefined, ...comingOn(segment, step.set) } : 'fadeIn' in step.set ? { whole: halved } : {}
+      const half = { ...('move' in step.set ? { slide: undefined } : {}), ...('roll' in step.set || 'turn' in step.set ? { leans: undefined } : {}), ...kept }
       const changed = tidied({ ...segment, ...behind, ...other, ...bare, ...half, ...(only ? {} : lineOf(segment)), ...(step.set.ease ? { curve: undefined } : {}), ...(step.set.ease || step.set.curve ? { shift: undefined, via: undefined } : {}), ...('shift' in step.set ? { ease: undefined, curve: undefined, fadeIn: undefined, ...(step.set.shift ? {} : { via: undefined }) } : {}), ...step.set, ...values, ...keys, ...(step.set.kind !== undefined && step.set.amount === undefined ? { amount: Math.min(segment.amount, mostOf(step.set.kind)) } : {}), id: segment.id, source: only || step.beside ? segment.source : by, ...(only || step.beside || step.set.locked !== undefined ? {} : { locked: true }) })
       // Made one that is not cut to, or that is held, it is cut no more there.
       if (changed.cut && step.set.cut === undefined && (!mayCut(changed) || (changed.then === 'hold' && changed.cut !== 'in'))) {
@@ -248,7 +263,7 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       const under = segment.under === undefined ? null : parted(segment.under, share)
       const half = (index: 0 | 1) => ({ ...(text ? { text: text[index] } : {}), ...(text && under ? { under: under[index] } : {}) })
       // One who is seen on goes on being seen: they come once, and go once.
-      const shots: readonly Partial<Segment>[] = segment.row === 'show' ? [{ fadeOut: undefined, leave: undefined }, { fadeIn: undefined, enter: undefined }] : segment.cut ? [{ cut: cutsIn(segment) ? 'in' : undefined }, { cut: cutsOut(segment) ? 'out' : undefined }] as const : segment.row !== 'camera' ? [{}, {}] : step.her ? halvesOf({ ...next, segments: segments.filter(segment => segment !== null) }, step.her, segment, share) : [{}, { fadeIn: undefined }]
+      const shots: readonly Partial<Segment>[] = segment.row === 'show' ? [{ fadeOut: undefined, leave: undefined }, { fadeIn: undefined, enter: undefined }] : segment.cut ? [{ cut: cutsIn(segment) ? 'in' : undefined }, { cut: cutsOut(segment) ? 'out' : undefined }] as const : segment.row !== 'camera' ? [{}, {}] : step.her ? halvesOf({ ...next, segments: segments.filter(segment => segment !== null) }, step.her, segment, share) : [{ whole: undefined, ...comingOn(segment) }, { fadeIn: undefined, whole: undefined }]
       const first = tidied({ ...segment, ...lineOf(segment), ...half(0), ...shots[0], duration: step.at - segment.start, source: by, locked: true })
       segments[index] = first
       const { id: _, source: __, ...rest } = segment

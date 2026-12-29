@@ -12,6 +12,9 @@ import { isKana, linesOf, saidIn, unitsOf } from './speech.ts'
 /** How each line of `words` is read: kana, or pinyin apart by spaces; what is in Latin letters as it is written. */
 export const readingsOf = (host: Pick<StudioHost, 'readings'>, words: Words): Promise<string[]> => readLines(host, linesOf(words.text).map(({ text }) => text), words)
 
+/** Which of `lines`, read as `read` has them, have kanji that no reading was found for: the mouth passes over those. */
+export const unreadIn = (lines: readonly string[], read: readonly string[], { language }: Pick<Words, 'language'>): string[] => (language === 'ja' ? lines.filter((_, index) => /\p{Script=Han}/u.test(read[index] ?? '')) : [])
+
 /** How each of `lines` is read. */
 export async function readLines(host: Pick<StudioHost, 'readings'>, lines: string[], words: Omit<Words, 'text'>): Promise<string[]> {
   const own = words.readings ?? {}

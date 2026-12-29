@@ -64,7 +64,7 @@ import { layerOver } from './layers.ts'
 import { copied } from './arrange.ts'
 import { barred, roomFor, shiftOf } from './room.ts'
 import { around, shifted } from './shots.ts'
-import { readingsOf, readLines } from './hearing.ts'
+import { readingsOf, readLines, unreadIn } from './hearing.ts'
 import { NotDone, refuseElsewhere } from './notDone.ts'
 import { BLANK, frameOf, readyAction } from './readyActions.ts'
 import { DIALOGUE, lineAt, linesIn, withoutLine } from './lines.ts'
@@ -505,7 +505,7 @@ export class Agent {
     const lines = linesOf(words!.text)
     const read = words!.language === 'en' ? null : await readingsOf(this.host, words!).catch(() => null)
     // Of what has no reading her mouth makes nothing.
-    const mute = words!.language === 'ja' && read ? read.flatMap((line, index) => (/\p{Script=Han}/u.test(line) ? [lines[index].text] : [])) : []
+    const mute = read ? unreadIn(lines.map(({ text }) => text), read, words!) : []
     return { language: words!.language, ...(mute.length > 0 ? { without_reading: { lines: mute.length, first: mute[0], how: 'Kanji are left in read_as of these lines: no reading was found, and her mouth passes over them. Give readings (add_media: words), then fit_mouth.' } } : {}), ...(whole ? { source_text: words!.text } : {}), lines: lines.slice(from, from + MOST_LINES).map(({ text, at, until }, index) => ({ source_text: text, ...(at === undefined ? {} : { at }), ...(until === undefined ? {} : { until }), ...(read ? { read_as: read[from + index] } : {}) })), ...(lines.length > from + MOST_LINES ? { words_go_on_from: from + MOST_LINES } : {}), ...(words!.readings && Object.keys(words!.readings).length > 0 ? { readings: words!.readings } : {}) }
   }
 
@@ -1403,7 +1403,7 @@ function only(set: Record<string, unknown>, names: readonly string[], index: num
 const lostOf = (lost: number) => (lost > 0 ? { lost_segments: lost, lost_how: 'So many segments of this film could not be read, and are not in it. Tell the user.' } : {})
 
 /** A segment for an AI to read: what is as usual is left out, and who made it is said. */
-function plain({ source, locked, of: _, leans: __, ...segment }: Segment): Record<string, unknown> {
+function plain({ source, locked, of: _, leans: __, whole: ___, ...segment }: Segment): Record<string, unknown> {
   return { ...segment, by: source, ...(locked ? { locked } : {}) }
 }
 

@@ -9,7 +9,7 @@ import { copy } from '../copy'
 import { Icon } from '../Icon'
 import { Sheet } from '../Sheet'
 import { clock, words } from './copy'
-import { readLines } from './hearing'
+import { readLines, unreadIn } from './hearing'
 import { endOf } from './document'
 import { linesIn, withoutLine } from './lines'
 import { sayLine } from './lineWork'
@@ -165,6 +165,7 @@ export function LineChosen({ bench, state, film, line, onFit, onChoose, onError 
         </Field>
         {readable && read !== null && (
           <Field name={words.reading} aside={words.readingHow}>
+            {unreadIn([line.text!], [read], own).map(text => <p key={text} className="hint" role="status">{words.unread(1, text)}</p>)}
             <textarea className="input words short" rows={2} aria-label={words.reading} key={read} defaultValue={read} onBlur={event => readAs(event.currentTarget.value.replace(/\s*\n\s*/g, ' ').trim())} />
           </Field>
         )}
