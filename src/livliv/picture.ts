@@ -278,7 +278,7 @@ export function grown(shape: ArrayLike<number>, width: number, by: number): Uint
 }
 
 /** A shape grown (or, `inward`, shrunk) as `grown` does it, by any distance as fast. */
-function spread(shape: Uint8Array, width: number, by: number, inward = false): Uint8Array {
+export function spread(shape: Uint8Array, width: number, by: number, inward = false): Uint8Array {
   const height = shape.length / width
   const sought = inward ? 0 : 1
   const along = (from: Uint8Array, lines: number, length: number, start: number, step: number) => {

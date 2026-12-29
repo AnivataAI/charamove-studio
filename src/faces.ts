@@ -50,9 +50,14 @@ export const isWhole = (faces: Faces, name: string): boolean => DRAWN_WHOLE.has(
 /** Whether the figure with this `playback` has a face drawn in the place of the signs that go with it. */
 export const hasDrawnFaces = (playback: object): boolean => withDrawn.has(facesOf(playback))
 
+const STILL = {
+  angerMarkScale: 1, angerMarkOffsetY: 0, angerMarkRotation: 0,
+  speechlessSweatScale: 1, speechlessSweatOffsetX: 0, speechlessSweatOffsetY: 0, speechlessSweatRotation: 0,
+  lovestruckFaceScale: 1,
+} as const
 /** `motion` of a drawn face as the figure with this `playback` can have it: a sign may throb, and no face. */
 export function steadied<T extends Anime25DStickerFaceMotion | null>(playback: object, motion: T): T {
-  return motion && hasDrawnFaces(playback) ? { ...motion, angerMarkScale: 1, angerMarkOffsetY: 0, angerMarkRotation: 0 } : motion
+  return motion && hasDrawnFaces(playback) ? { ...motion, ...STILL } : motion
 }
 
 const STRONG: Faces = {
