@@ -1,6 +1,7 @@
 //! A figure explicitly sent from the web to this Studio sign-in. No polling, browser path or shared file URL.
 
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
+use std::sync::mpsc::{sync_channel, RecvTimeoutError};
 
 use super::*;
 use crate::library::{Figure, Library};
@@ -9,6 +10,15 @@ const MAX_PACKAGE: u64 = 256 * 1024 * 1024;
 const EXPIRED: &str = "account-transfer-gone";
 const INVALID: &str = "account-transfer-invalid";
 const INTERRUPTED: &str = "account-transfer-interrupted";
+/// What the user stopped, as with the other large files.
+const STOPPED: &str = "stopped";
+/// A figure may take long to come, but not this long with nothing of it coming.
+const STALLED: Duration = Duration::from_secs(30);
+const LONGEST: Duration = Duration::from_secs(3600);
+/// How often it is told how far it is, and asked whether to go on.
+const TELLING: Duration = Duration::from_millis(100);
+/// What a figure is kept in until it is all here.
+const STAGING: &str = ".receiving-";
 
 /// All the page needs to confirm the selection. The expiry is in milliseconds since 1970.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -97,19 +107,23 @@ impl Account {
         })
     }
 
-    pub fn receive(&self, library: &Library, selection: Selection) -> Result<Figure, String> {
-        self.connected(|token, _| {
+    /// Takes the figure that was offered. `tell` has how much of it is here (0–1), and says whether to go on.
+    pub fn receive(&self, library: &Library, selection: Selection, tell: &dyn Fn(f64) -> bool) -> Result<Figure, String> {
+        let home = self.file.parent().ok_or(INTERRUPTED)?;
+        let (staging, bytes, from) = self.connected(|token, _| {
             let item = self.offered.lock().expect("account lock").take_if(|item| item.selection == selection).ok_or(EXPIRED)?;
             if selection.expires_at <= milliseconds() {
                 return Err(EXPIRED.into());
             }
-            // Create the destination before spending the handoff. The filename comes only from a validated job ID.
-            let staging = tempfile::tempdir_in(self.file.parent().ok_or(INTERRUPTED)?).map_err(|_| INTERRUPTED)?;
-            let path = staging.path().join(format!("Anivata {}.chara", &item.selection.job_id[..9]));
-            let mut file = fs::File::create_new(&path).map_err(|_| INTERRUPTED)?;
+            // Create the destination before spending the handoff.
+            sweep(home);
+            let staging = tempfile::Builder::new().prefix(STAGING).tempdir_in(home).map_err(|_| INTERRUPTED)?;
+            if !tell(0.0) {
+                return Err(STOPPED.into());
+            }
             let url = format!("{}/v1/auth/apps/handoff/{}/receive", self.home, item.transfer);
-            let mut answer = self.agent.post(url)
-                .config().timeout_global(Some(Duration::from_secs(180))).timeout_recv_response(Some(ASKING)).build()
+            let answer = self.agent.post(url)
+                .config().timeout_global(Some(LONGEST)).timeout_recv_response(Some(ASKING)).timeout_per_read(Some(STALLED)).build()
                 .header("authorization", format!("Bearer {token}"))
                 .header("accept-encoding", "identity")
                 .send_empty().map_err(|_| INTERRUPTED)?;
@@ -119,15 +133,70 @@ impl Account {
                 StatusCode::PAYLOAD_TOO_LARGE => return Err("account-transfer-large".into()),
                 status => return Err(refused(status)),
             }
-            let bytes = length(answer.headers())?;
-            let copied = io::copy(&mut answer.body_mut().as_reader().take(bytes + 1), &mut file).map_err(|_| INTERRUPTED)?;
-            if copied != bytes {
-                return Err(INTERRUPTED.into());
-            }
-            drop(file);
-            // The same .chara parser, size limits and library deduplication as opening a local file.
-            // Why it is refused is told as for one; anything else may name a place on this computer.
-            library.import(&path).map_err(|why| if matches!(why.as_str(), "package-newer" | "package-older" | "chara-large" | "chara-broken" | "library-changed") { why } else { INVALID.into() })
-        })
+            Ok((staging, length(answer.headers())?, answer.into_body().into_reader()))
+        })?;
+        // The account is free again while the figure comes. The file's name comes only from a validated job ID.
+        let path = staging.path().join(format!("Anivata {}.chara", &selection.job_id[..9]));
+        let mut file = fs::File::create_new(&path).map_err(|_| INTERRUPTED)?;
+        take_all(from, &mut file, bytes, STALLED, tell)?;
+        drop(file);
+        // The same .chara parser, size limits and library deduplication as opening a local file.
+        // Why it is refused is told as for one; anything else may name a place on this computer.
+        library.import(&path).map_err(|why| if matches!(why.as_str(), "package-newer" | "package-older" | "chara-large" | "chara-broken" | "library-changed") { why } else { INVALID.into() })
     }
+}
+
+/// Removes what a studio that was closed in the middle of it left. Only one studio is open at a time, and takes one figure.
+fn sweep(home: &std::path::Path) {
+    for left in fs::read_dir(home).into_iter().flatten().flatten() {
+        if left.file_name().to_str().is_some_and(|name| name.starts_with(STAGING)) {
+            let _ = fs::remove_dir_all(left.path());
+        }
+    }
+}
+
+/// Writes the `bytes` bytes of `from` into `into`. They are read on a thread of their own, which is left to itself when
+/// they stop coming or the user has had enough: a read cannot be broken off. `tell` is asked before the first and after the last.
+pub(super) fn take_all(mut from: impl Read + Send + 'static, into: &mut impl Write, bytes: u64, stalled: Duration, tell: &dyn Fn(f64) -> bool) -> Result<(), String> {
+    if !tell(0.0) {
+        return Err(STOPPED.into());
+    }
+    let (give, taken) = sync_channel::<io::Result<Vec<u8>>>(4);
+    std::thread::spawn(move || loop {
+        let mut part = vec![0; 64 * 1024];
+        let read = from.read(&mut part).map(|length| {
+            part.truncate(length);
+            part
+        });
+        let last = read.as_ref().map_or(true, Vec::is_empty);
+        if give.send(read).is_err() || last {
+            break;
+        }
+    });
+    let (mut here, mut heard, mut told) = (0, Instant::now(), Instant::now());
+    loop {
+        match taken.recv_timeout(TELLING) {
+            Ok(Ok(part)) if part.is_empty() => break,
+            Ok(Ok(part)) => {
+                here += part.len() as u64;
+                if here > bytes {
+                    return Err(INTERRUPTED.into());
+                }
+                into.write_all(&part).map_err(|_| INTERRUPTED)?;
+                heard = Instant::now();
+            }
+            Err(RecvTimeoutError::Timeout) if heard.elapsed() < stalled => {}
+            _ => return Err(INTERRUPTED.into()),
+        }
+        if told.elapsed() >= TELLING {
+            told = Instant::now();
+            if !tell(here as f64 / bytes as f64) {
+                return Err(STOPPED.into());
+            }
+        }
+    }
+    if here != bytes {
+        return Err(INTERRUPTED.into());
+    }
+    if tell(1.0) { Ok(()) } else { Err(STOPPED.into()) }
 }

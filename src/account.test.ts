@@ -6,6 +6,9 @@ import { Account } from './account.ts'
 
 const MIRA: AccountKnown = { name: 'Mira', points: 12, ended: false }
 
+/** Of what is received nothing is told here, and nothing stops it. */
+const HOW = { onShare: () => {}, signal: new AbortController().signal }
+
 /** A host that writes down what is asked, and an account that rests until it is told to go on. */
 function made(over: Partial<AccountHost> = {}) {
   const done: string[] = []
@@ -112,15 +115,45 @@ test('handoffs are checked on request and imported only after confirmation of th
   const first = (await account.handoff())?.pending
   assert.ok(first)
   account.dismissHandoff()
-  assert.equal(await account.receive(first), undefined)
+  assert.equal(await account.receive(first, HOW), undefined)
   const next = (await account.handoff())?.pending
   assert.ok(next)
-  assert.equal(await account.receive(first), undefined)
+  assert.equal(await account.receive(first, HOW), undefined)
   assert.deepEqual(done, ['look'])
-  const [figure, duplicate] = await Promise.all([account.receive(next), account.receive(next)])
+  const [figure, duplicate] = await Promise.all([account.receive(next, HOW), account.receive(next, HOW)])
   assert.equal(figure?.key, 'local')
   assert.equal(duplicate, undefined)
   assert.deepEqual(done, ['look', 'receive'])
+})
+
+test('one that was stopped while it came is said to be, with no wrong of the account', async () => {
+  const selection = { job_id: 'a'.repeat(32), expires_at: Date.now() + 60_000 }
+  const { account } = made({
+    account: async () => MIRA,
+    accountHandoff: async () => ({ pending: selection }),
+    accountReceive: async () => { throw new Error('stopped') },
+  })
+  await account.look()
+  await account.handoff()
+  assert.equal(await account.receive(selection, HOW), undefined)
+  assert.deepEqual([account.snapshot().problem, account.snapshot().busy, account.snapshot().known], ['account-transfer-stopped', false, MIRA])
+})
+
+test('who was let in by a code given up is shown once the next one is given up too', async () => {
+  let shell: AccountKnown | null = null
+  const { account } = made({ account: async () => shell, accountAsk: () => new Promise(() => {}) })
+  void account.signIn()
+  await settled()
+  account.stop()
+  await settled()
+  assert.equal(account.snapshot().known, null)
+  // The shell took it in as the window was closed; its answer never came to be looked at.
+  shell = MIRA
+  void account.signIn()
+  await settled()
+  account.stop()
+  await settled()
+  assert.equal(account.snapshot().known, MIRA)
 })
 
 test('a missing, expired or revoked sign-in cannot receive a figure', async () => {
@@ -136,7 +169,7 @@ test('a missing, expired or revoked sign-in cannot receive a figure', async () =
   assert.deepEqual(empty.done, ['handoff'])
   const job = (await expired.account.handoff())?.pending
   assert.ok(job)
-  assert.equal(await expired.account.receive(job), undefined)
+  assert.equal(await expired.account.receive(job, HOW), undefined)
   assert.equal(expired.account.snapshot().problem, 'account-transfer-gone')
   assert.deepEqual(expired.done, [])
   assert.equal(await ended.account.handoff(), undefined)

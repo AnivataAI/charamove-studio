@@ -153,16 +153,18 @@ export interface AgentsPresent {
   cut: boolean
 }
 
-/** What is told of copying a large file, once it takes a while, and what stops it: it throws 'stopped' then. */
+/** What is told of copying or receiving a large file, once it takes a while, and what stops it: it throws 'stopped' then. */
 export interface Copying { onShare: (share: number) => void, signal: AbortSignal }
 
 async function copying<T = string>(command: string, args: Record<string, unknown>, { onShare, signal }: Copying): Promise<T> {
   if (signal.aborted) throw new Error('stopped')
   const [job, told] = [crypto.randomUUID(), new Channel<number>()]
-  told.onmessage = onShare
+  // One that was sent before the answer may be here after it.
+  let on = true
+  told.onmessage = share => { if (on) onShare(share) }
   const stop = () => { void invoke('stop_film_file', { job }) }
   signal.addEventListener('abort', stop)
-  try { return await invoke<T>(command, { ...args, job, told }) } finally { signal.removeEventListener('abort', stop) }
+  try { return await invoke<T>(command, { ...args, job, told }) } finally { on = false; signal.removeEventListener('abort', stop) }
 }
 
 /** A figure as a project file has her. */
@@ -284,7 +286,7 @@ export interface StudioHost {
   /** Opens the page a code is typed into, or the account's own, in the browser. */
   accountPage(page: 'connect' | 'account'): Promise<void>
   accountHandoff(): Promise<AccountInbox>
-  accountReceive(selection: AccountSelection): Promise<Figure>
+  accountReceive(selection: AccountSelection, how: Copying): Promise<Figure>
   /** Has it draw that layer anew by `words`, from `drawn` when that was made from it, and takes that in as `putLayer` does. `figure`: a PNG of all of her on the canvas. */
   repaintLayer(base: string, id: string, layer: string, drawn: Redrawn | null, words: string, figure: Uint8Array): Promise<LayerPut>
   /** Takes in a picture for a new piece; `left`, `top`: where its drawn part sat in the file. */
@@ -442,7 +444,7 @@ export const desktopHost: StudioHost = {
   accountLeave: () => invoke('account_leave'),
   accountPage: page => invoke('account_page', { page }),
   accountHandoff: () => invoke('account_handoff'),
-  accountReceive: selection => invoke('account_receive', { selection }),
+  accountReceive: (selection, how) => copying<Figure>('account_receive', { selection }, how),
   repaintLayer: (base, id, layer, drawn, words, figure) => invoke('repaint_layer', figure, {
     headers: { 'x-layer': inHeader({ base, id, layer, drawn, words }) },
   }),

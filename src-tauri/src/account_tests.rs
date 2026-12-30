@@ -501,8 +501,8 @@ fn a_refresh_does_not_replace_the_explicit_handoff_confirmation() {
     account.look().unwrap();
     assert_eq!(service.lines(), ["GET handoff", "POST refresh", "GET profile", "GET points"]);
     service.say(RECEIVE, 404, Value::Null);
-    assert_eq!(account.receive(&library, selection.clone()).unwrap_err(), "account-transfer-gone");
-    assert_eq!(account.receive(&library, selection).unwrap_err(), "account-transfer-gone");
+    assert_eq!(account.receive(&library, selection.clone(), &|_| true).unwrap_err(), "account-transfer-gone");
+    assert_eq!(account.receive(&library, selection, &|_| true).unwrap_err(), "account-transfer-gone");
     assert_eq!(service.lines().iter().filter(|s| s.contains("/receive")).count(), 1);
     assert_eq!(&*service.bearers.lock().unwrap(), &[TOKEN, SECOND, SECOND, SECOND]);
 }
@@ -542,11 +542,11 @@ fn a_handoff_needs_a_current_sign_in_and_an_explicit_matching_confirmation() {
     let mut different = serde_json::to_value(&selection).unwrap();
     different["job_id"] = json!("0".repeat(32));
     let other = serde_json::from_value(different).unwrap();
-    assert_eq!(account.receive(&library, other).unwrap_err(), "account-transfer-gone");
+    assert_eq!(account.receive(&library, other, &|_| true).unwrap_err(), "account-transfer-gone");
     assert_eq!(service.lines(), ["GET handoff", "GET handoff"]);
     account.leave().unwrap();
     service.enter();
-    assert_eq!(account.receive(&library, selection).unwrap_err(), "account-transfer-gone");
+    assert_eq!(account.receive(&library, selection, &|_| true).unwrap_err(), "account-transfer-gone");
     assert!(service.lines().is_empty());
 }
 
@@ -570,14 +570,80 @@ fn a_handoff_is_imported_as_a_real_local_figure_once() {
     assert_eq!(inbox.session_hint.as_deref(), Some("a1b2c3"));
     let selection = inbox.pending.unwrap();
     *service.package.lock().unwrap() = Some(raw(&format!("content-type: application/octet-stream\r\ncontent-length: {}", bytes.len()), &bytes));
-    let figure = account.receive(&library, selection.clone()).unwrap();
+    let figure = account.receive(&library, selection.clone(), &|_| true).unwrap();
     assert_eq!(figure.name, "Anivata 012345678");
     assert_eq!(library.figures().unwrap(), std::slice::from_ref(&figure));
     assert_eq!(library.manifest(figure.current()).unwrap(), manifest);
     assert_eq!(library.atlas(figure.current()).unwrap(), atlas);
-    assert_eq!(account.receive(&library, selection).unwrap_err(), "account-transfer-gone");
+    assert_eq!(account.receive(&library, selection, &|_| true).unwrap_err(), "account-transfer-gone");
     assert_eq!(service.heard.lock().unwrap()[..], [("GET handoff".into(), true, Value::Null), (format!("POST {RECEIVE}"), true, Value::Null)]);
     assert_eq!(fs::read_dir(service.dir.path()).unwrap().count(), 3, "only source, account and library remain");
+}
+
+#[test]
+fn a_figure_may_take_long_but_not_stand_still_and_can_be_stopped() {
+    /// Gives a byte every so often, and after `gives` of them nothing for long.
+    struct Slow { gives: usize, rest: Duration }
+    impl Read for Slow {
+        fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+            if self.gives == 0 {
+                std::thread::sleep(Duration::from_secs(20));
+                return Ok(0);
+            }
+            self.gives -= 1;
+            std::thread::sleep(self.rest);
+            buffer[0] = b'a';
+            Ok(1)
+        }
+    }
+    let slow = |gives| Slow { gives, rest: Duration::from_millis(60) };
+    let stalled = Duration::from_millis(400);
+    let begun = Instant::now();
+    // Longer in all than it may stand still.
+    let shares = Mutex::new(Vec::new());
+    let mut all = Vec::new();
+    handoff::take_all(slow(12).chain(std::io::empty()).take(12), &mut all, 12, stalled, &|share| {
+        shares.lock().unwrap().push(share);
+        true
+    }).unwrap();
+    assert_eq!(all, b"aaaaaaaaaaaa");
+    let shares = shares.into_inner().unwrap();
+    assert!(shares.len() > 2 && shares.is_sorted() && shares.iter().all(|share| (0.0..=1.0).contains(share)), "{shares:?}");
+    // Nothing more comes; the user stops it meanwhile; too much or too little comes.
+    assert_eq!(handoff::take_all(slow(2), &mut Vec::new(), 12, stalled, &|_| true).unwrap_err(), "account-transfer-interrupted");
+    let first = Mutex::new(true);
+    assert_eq!(handoff::take_all(slow(0), &mut Vec::new(), 12, Duration::from_secs(9), &|_| std::mem::take(&mut *first.lock().unwrap())).unwrap_err(), "stopped");
+    // However fast it comes, it is not taken once it was stopped: not before the first of it, nor after the last.
+    for asked in [0, 1] {
+        let left = Mutex::new(asked);
+        let tell = |_| {
+            let mut left = left.lock().unwrap();
+            *left -= 1;
+            *left >= 0
+        };
+        assert_eq!(handoff::take_all(&b"abc"[..], &mut Vec::new(), 3, stalled, &tell).unwrap_err(), "stopped");
+    }
+    for bytes in [2, 4] {
+        assert_eq!(handoff::take_all(&b"abc"[..], &mut Vec::new(), bytes, stalled, &|_| true).unwrap_err(), "account-transfer-interrupted");
+    }
+    assert!(begun.elapsed() < Duration::from_secs(6));
+}
+
+#[test]
+fn one_stopped_before_it_is_asked_for_is_still_there() {
+    let service = service();
+    let library = crate::library::Library::open(service.dir.path().join("library")).unwrap();
+    service.enter();
+    service.say("handoff", 200, pending());
+    // Left by a studio that was closed in the middle of one.
+    let left = service.dir.path().join(".receiving-old");
+    fs::create_dir(&left).unwrap();
+    fs::write(left.join("half.chara"), b"half").unwrap();
+    let selection = service.account.handoff().unwrap().pending.unwrap();
+    assert_eq!(service.account.receive(&library, selection, &|_| false).unwrap_err(), "stopped");
+    assert_eq!(service.lines(), ["GET handoff"]);
+    assert!(!left.exists());
+    assert_eq!(fs::read_dir(service.dir.path()).unwrap().count(), 2, "only account and library remain");
 }
 
 #[test]
@@ -595,7 +661,7 @@ fn why_a_figure_that_was_sent_is_refused_is_said() {
     service.say("handoff", 200, pending());
     let selection = service.account.handoff().unwrap().pending.unwrap();
     *service.package.lock().unwrap() = Some(raw(&format!("content-type: application/octet-stream\r\ncontent-length: {}", bytes.len()), &bytes));
-    assert_eq!(service.account.receive(&library, selection).unwrap_err(), "package-newer");
+    assert_eq!(service.account.receive(&library, selection, &|_| true).unwrap_err(), "package-newer");
 }
 
 #[test]
@@ -630,7 +696,7 @@ fn a_handoff_rejects_bad_identifiers_deadlines_and_replies_without_following_red
     for (status, why) in [(302, "account-refused 302"), (404, "account-transfer-gone"), (401, "account-ended")] {
         service.say(RECEIVE, status, Value::Null);
         let show = account.handoff().unwrap().pending.unwrap();
-        assert_eq!(account.receive(&library, show).unwrap_err(), why);
+        assert_eq!(account.receive(&library, show, &|_| true).unwrap_err(), why);
     }
     assert!(service.keys.kept.lock().unwrap().is_empty());
     assert!(account.known().unwrap().ended);
@@ -655,7 +721,7 @@ fn a_handoff_needs_a_bounded_complete_package_before_import() {
     ] {
         *service.package.lock().unwrap() = Some(raw(headers, b"bad"));
         let show = account.handoff().unwrap().pending.unwrap();
-        let why = account.receive(&library, show).unwrap_err();
+        let why = account.receive(&library, show, &|_| true).unwrap_err();
         assert!(why.starts_with("account-transfer-"), "{why}");
     }
     assert!(library.figures().unwrap().is_empty());

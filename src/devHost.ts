@@ -156,8 +156,12 @@ export const devHost: StudioHost = {
     return true
   },
   accountPage: async () => {},
-  accountHandoff: async () => ({ pending: null }),
-  accountReceive: async () => { throw new Error('account-transfer-unavailable') },
+  // There is one when files are slow, to see it come.
+  accountHandoff: async () => ({ session_hint: 'a1b2c3', pending: 'slowFiles' in globalThis ? { job_id: '0123456789abcdef0123456789abcdef', expires_at: Date.now() + 240_000 } : null }),
+  accountReceive: async (_selection, how) => {
+    await slowly(how)
+    throw new Error('account-transfer-unavailable')
+  },
   // The figure itself comes back, in another colour.
   repaintLayer: async (_base, _id, _layer, _drawn, words, figure) => {
     await new Promise(rested => setTimeout(rested, 2000))
