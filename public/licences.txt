@@ -1,5 +1,5 @@
 Charamove Studio is free software under the GNU Affero General Public License, version 3 (AGPL-3.0-only), and comes with no warranty.
-Source and licence: https://github.com/Myriad-You/charamove-studio
+Source and licence: https://github.com/AnivataAI/charamove-studio
 
 It includes the work of others below, each under its own licence.
 

@@ -70,7 +70,7 @@ Charamove Studio 编辑的对象叫**形象**：把平面立绘分成图层后�
 
 ## 安装
 
-从[最新发布页](https://github.com/Myriad-You/charamove-studio/releases/latest)下载对应系统的安装包。
+从[最新发布页](https://github.com/AnivataAI/charamove-studio/releases/latest)下载对应系统的安装包。
 
 | 系统 | 安装包 | 状态 |
 | --- | --- | --- |
