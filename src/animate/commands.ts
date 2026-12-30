@@ -262,8 +262,9 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       const text = segment.row === 'caption' ? parted(segment.text!, share) : null
       const under = segment.under === undefined ? null : parted(segment.under, share)
       const half = (index: 0 | 1) => ({ ...(text ? { text: text[index] } : {}), ...(text && under ? { under: under[index] } : {}) })
-      // One who is seen on goes on being seen: they come once, and go once.
-      const shots: readonly Partial<Segment>[] = segment.row === 'show' ? [{ fadeOut: undefined, leave: undefined }, { fadeIn: undefined, enter: undefined }] : segment.cut ? [{ cut: cutsIn(segment) ? 'in' : undefined }, { cut: cutsOut(segment) ? 'out' : undefined }] as const : segment.row !== 'camera' ? [{}, {}] : step.her ? halvesOf({ ...next, segments: segments.filter(segment => segment !== null) }, step.her, segment, share) : [{ whole: undefined, ...comingOn(segment) }, { fadeIn: undefined, whole: undefined }]
+      // A layer cut between its fades, like a figure that stays on screen, comes once and goes once.
+      const betweenFades = isLaid(segment.row) && tidy(step.at - segment.start) >= (segment.fadeIn ?? 0) && tidy(endOf(segment) - step.at) >= (segment.fadeOut ?? 0)
+      const shots: readonly Partial<Segment>[] = segment.row === 'show' || betweenFades ? [{ fadeOut: undefined, leave: undefined }, { fadeIn: undefined, enter: undefined }] : segment.cut ? [{ cut: cutsIn(segment) ? 'in' : undefined }, { cut: cutsOut(segment) ? 'out' : undefined }] as const : segment.row !== 'camera' ? [{}, {}] : step.her ? halvesOf({ ...next, segments: segments.filter(segment => segment !== null) }, step.her, segment, share) : [{ whole: undefined, ...comingOn(segment) }, { fadeIn: undefined, whole: undefined }]
       const first = tidied({ ...segment, ...lineOf(segment), ...half(0), ...shots[0], duration: step.at - segment.start, source: by, locked: true })
       segments[index] = first
       const { id: _, source: __, ...rest } = segment

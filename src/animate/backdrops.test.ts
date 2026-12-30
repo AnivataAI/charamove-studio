@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Backdrops } from './backdrops.ts'
 import { done } from './commands.ts'
+import { shareOf } from './compose.ts'
 import { endOf, intoAfter, newFilm, readFilm, seenIn } from './document.ts'
 import { roomFor } from './room.ts'
 
@@ -258,6 +259,24 @@ test('with an overlap the end of a video passes into its beginning, every time r
   assert.ok(told.begun <= 14, `${told.begun}`)
   // Nothing jumps: what is seen most goes on by a frame, or gives way to what was there a while.
   for (const [index, now] of all.entries()) if (index > 0 && now.length === 1 && all[index - 1].length === 1) assert.ok(Math.abs(now[0][0] - all[index - 1][0][0] - 0.1) < 0.02, `${index}`)
+})
+
+test('a layer split between its fades still fades only at its original ends', () => {
+  for (const row of ['backdrop', 'front'] as const) {
+    const on = film(behind({ row, start: 0.1, duration: 9, fadeIn: 0.2, fadeOut: 0.3 }))
+    const at = (film: Film, time: number) => shareOf(film.segments.find(each => time >= each.start && time < endOf(each))!, time)
+    for (const split of [0.3, 5, 8.8]) {
+      const cut = done(on, [{ do: 'split', id: 'v', at: split }], 'hand')
+      for (const time of [0.2, split - 0.1, split, split + 0.1, 9]) assert.ok(Math.abs(at(cut, time) - at(on, time)) < 1e-9, `${row} at ${time}`)
+    }
+  }
+})
+
+test('a split inside a fade keeps the existing fade on both pieces', () => {
+  for (const fades of [{ fadeIn: 6 }, { fadeOut: 6 }, { fadeIn: 6, fadeOut: 6 }]) {
+    const cut = done(film(behind(fades)), [{ do: 'split', id: 'v', at: 5 }], 'hand')
+    for (const piece of cut.segments) assert.deepEqual([piece.fadeIn, piece.fadeOut], [fades.fadeIn, fades.fadeOut])
+  }
 })
 
 test('cut in two, or begun earlier, a video is seen as it was', async () => {
