@@ -45,7 +45,7 @@ const model = readModel({
 const file = { files: new Map([['textures/a.png', new Blob(['a'])]]), model, keyforms: undefined, about: aboutOf(model) }
 
 const move = (part: string, kind: string, start: number, duration: number) => ({ do: 'add' as const, segment: { row: 'her' as const, part: part as never, kind, start, duration, amount: 1, fadeIn: 0.2, fadeOut: 0.2 } })
-const film = done({ ...newFilm('a', ''), seconds: 8 }, [move('body', 'rise', 1, 2), move('head', 'turn-left', 0.5, 2), move('body', 'sway', 3.5, 3)], 'hand')
+const film = done({ ...newFilm('a', ''), seconds: 8 }, [move('body', 'rise', 1, 2), move('head', 'turn-left', 0.5, 2), move('body', 'sway', 3.5, 3), move('body', 'giggle', 1.2, 1.8), move('body', 'gasp', 4, 1.35), { do: 'add', segment: { row: 'her', part: 'motion', kind: 'curves', start: 5, duration: 1.5, amount: 1, values: { torso: 0.8, follow: 0.2 } } }], 'hand')
 const made = async () => {
   const run = await LivLivRun.make(file, 300)
   run.setFilm(film)

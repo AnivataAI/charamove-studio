@@ -13,6 +13,8 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { Button, Field, IconButton, Link, NumberInput, Segments, Slider } from '../controls'
 import { copy } from '../copy'
 import { Icon } from '../Icon'
+import { MAKERS } from '../characters'
+import { actOf, hasWay, isAct } from '../livliv/acts'
 import { canGesture, FACE_GROUPS, handFor, LIGHTS } from '../looking'
 import type { Look } from '../looks'
 import { isLook, SIGNS } from '../looks'
@@ -170,10 +172,11 @@ const FACE_KINDS: readonly (readonly [keyof typeof copy.faceGroups, readonly str
 const groupOf = (kind: string | undefined) => FACE_KINDS.find(([, those]) => kind !== undefined && those.includes(kind))?.[0] ?? 'living'
 
 /** Moves to pick one of, each with its picture; the head's ways as they lie. */
-function Kinds({ part, kinds, looks, lifts, value, disabled, onPick }: { part: Part | undefined, kinds: readonly string[], /** The looks she was drawn for; not known, all are to be had. */ looks?: readonly Look[], /** The arms that come up by themselves. */ lifts?: readonly ('L' | 'R')[], value?: string, disabled?: boolean, onPick: (kind: string) => void }) {
+function Kinds({ part, kinds, looks, lifts, acts, value, disabled, onPick }: { part: Part | undefined, kinds: readonly string[], /** The looks she was drawn for; not known, all are to be had. */ looks?: readonly Look[], /** The arms that come up by themselves. */ lifts?: readonly ('L' | 'R')[], /** The moves whoever draws her has of its own. */ acts?: readonly string[], value?: string, disabled?: boolean, onPick: (kind: string) => void }) {
   const [group, setGroup] = useState(() => groupOf(value))
   // Another one chosen is of another kind of face, maybe.
-  useEffect(() => { if (value !== undefined) setGroup(groupOf(value)) }, [value])
+  const [own, setOwn] = useState(() => isAct(value))
+  useEffect(() => { if (value !== undefined) { setGroup(groupOf(value)); setOwn(isAct(value)) } }, [value])
   const undrawn = (kind: string) => part === 'face' && looks !== undefined && isLook(kind) && !looks.includes(kind)
   const hangs = (kind: string) => kind === 'beat' && lifts?.length === 0
   const one = (kind: string) => (
@@ -190,12 +193,14 @@ function Kinds({ part, kinds, looks, lifts, value, disabled, onPick }: { part: P
     )
   }
   const around = part === 'head' ? AROUND : []
-  return (
+  const theirs = part === 'body' && acts !== undefined && acts.length > 0
+  const moves = (
     <div className={part === 'gesture' ? 'moves hands' : part ? 'moves' : 'moves plain'} role="toolbar" aria-label={words.what}>
       {around.length > 0 && <div className="around">{around.map(kind => (kind ? one(kind) : <i key="middle" />))}</div>}
-      {kinds.filter(kind => !around.includes(kind)).map(one)}
+      {kinds.filter(kind => !around.includes(kind) && isAct(kind) === (theirs && own)).map(one)}
     </div>
   )
+  return theirs ? <><Segments name={words.what} value={own ? 'own' : 'common'} choices={[{ value: 'common', name: words.moveGroups.common }, { value: 'own', name: MAKERS.livliv.name }]} onPick={value => setOwn(value === 'own')} />{moves}</> : moves
 }
 
 const NONE: readonly Lack[] = []
@@ -249,7 +254,7 @@ function Moves({ bench, state, film, act, onChoose, onPick, onError }: { bench: 
             const id = putControl(bench, film, name, act)
             if (id) onChoose(id)
           }} />
-        : <Kinds part={part} kinds={kinds} looks={state.her?.looks} lifts={state.her?.lifts} disabled={!film.figure || none || without.includes(part)} onPick={add} />}
+        : <Kinds part={part} kinds={kinds} looks={state.her?.looks} lifts={state.her?.lifts} acts={state.her?.acts} disabled={!film.figure || none || without.includes(part)} onPick={add} />}
       {without.length > 0 && <p className="hint">{words.characterCannot(without)}</p>}
       {film.figure && !film.action?.lines && own.length > 0 && (
         <>
@@ -331,6 +336,8 @@ function Chosen({ bench, state, film, segment, act, onChoose, onError }: { bench
       <>
         {state.her?.without.includes(part) && <p className="hint">{words.characterCannot(state.her.without)}</p>}
         {part === 'gesture' && gestures && <Segments name={words.side} value={segment.side ?? 'both'} choices={(['L', 'R', 'both'] as const).map(side => ({ value: side, name: words.sides[side], disabled: !canGesture(gestures, kind as never, side) }))} onPick={side => set({ side }, 'side')} />}
+        {isAct(kind) && bench.member(segment.who)?.acts.includes(kind) === false && <p className="hint">{words.notHers}</p>}
+        {hasWay(kind) && <Segments name={words.wayName} value={segment.side === 'L' ? 'L' : 'R'} choices={(['L', 'R'] as const).map(side => ({ value: side, name: words.sides[side] }))} onPick={side => set({ side }, 'side')} />}
         {kind === 'beat' && <Segments name={words.side} value={segment.side ?? 'R'} choices={(['L', 'R', 'both'] as const).map(side => ({ value: side, name: words.sides[side], disabled: !(bench.member(segment.who)?.lifts ?? ['L', 'R']).some(can => side === can || side === 'both') }))} onPick={side => set({ side }, 'side')} />}
         {waves(segment) && (bench.member(segment.who)?.waves ?? []).some(side => !segment.side || segment.side === 'both' || segment.side === side) && (
           <>
@@ -417,10 +424,13 @@ function Chosen({ bench, state, film, segment, act, onChoose, onError }: { bench
             part={part}
             kinds={usable}
             looks={bench.member(segment.who)?.looks}
+            acts={bench.member(segment.who)?.acts}
             value={kind}
             onPick={each => {
               const side = part === 'gesture' && gestures ? handFor(gestures, each as never, segment.side ?? 'both') : null
-              set({ kind: each, ...(side ? { side: side as Side } : {}) }, 'kind')
+              // One of a player's own is as long as it takes, whatever was there.
+              const own = isAct(each) ? { duration: Math.round(actOf(each).seconds * (segment.repeat ?? 1) * 100) / 100, ...(hasWay(each) && segment.side !== 'L' ? { side: 'R' as const } : {}) } : {}
+              set({ kind: each, ...own, ...(side ? { side: side as Side } : {}) }, 'kind')
             }}
           />
         )}

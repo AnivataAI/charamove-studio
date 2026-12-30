@@ -3,8 +3,11 @@
 
 import type { Film } from './animate/document.ts'
 import type { Lack, Run } from './animate/figureRun.ts'
+import type { ControlName } from './animate/motion.ts'
 import type { About } from './livliv/about.ts'
+import { LIVLIV, SHARED } from './animate/motion.ts'
 import { aboutOf } from './livliv/about.ts'
+import { ACTS } from './livliv/acts.ts'
 
 export type Kind = NonNullable<NonNullable<Film['figure']>['kind']>
 
@@ -24,6 +27,9 @@ export function characterOf(key: string | undefined): { kind: Kind, hash: string
   const kind = KINDS.find(kind => key?.startsWith(`${kind}:`))
   return kind ? { kind, hash: key!.slice(kind.length + 1) } : null
 }
+
+/** What a film can have one of `kind` do that is not the same for all: the moves its player has of its own, and what curves move of it. */
+export const ownTo = (kind: Kind): { acts: readonly string[], controls: readonly ControlName[] } => (kind === 'livliv' ? { acts: ACTS, controls: LIVLIV } : { acts: [], controls: SHARED })
 
 /** What `path` calls it, for one whose file does not say. */
 const calledIn = (path: string, kind: Kind) => path.split(/[/\\]/).pop()!.slice(0, -(MAKERS[kind].ending.length + 1)) || MAKERS[kind].name

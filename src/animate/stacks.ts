@@ -2,13 +2,13 @@
 // put together with another move of its part, and sounds.
 
 import type { Segment } from './document.ts'
-import { isOnce } from '../moves.ts'
+import { isAdded } from '../livliv/acts.ts'
 import { endOf, laneOf } from './document.ts'
 
 /** These are as long as they are over whatever is there: they lie on it. */
 const OVER = new Set(['blink', 'open'])
 /** Which is above: what the others go together with, then the left hand. */
-const placeOf = ({ part, kind, side, together }: Segment): number => (part === 'gesture' ? side === 'R' ? 1 : 0 : kind === 'wind' || together || isOnce(kind) ? 1 : kind.startsWith('wink') ? 2 : 0)
+const placeOf = ({ part, kind, side, together }: Segment): number => (part === 'gesture' ? side === 'R' ? 1 : 0 : kind === 'wind' || together || isAdded(kind) ? 1 : kind.startsWith('wink') ? 2 : 0)
 
 /** Of each of `line` that shares its room: which it is from above, and of how many. */
 export function stacksOf(line: readonly Segment[]): ReadonlyMap<string, readonly [number, number]> {

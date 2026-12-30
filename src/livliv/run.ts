@@ -16,7 +16,8 @@ import { changedFrom } from '../animate/changes.ts'
 import { BREATH } from '../animate/document.ts'
 import { filled } from '../animate/fills.ts'
 import { cutBy, seenStep, STEP, stepOf, timeOf } from '../animate/cuts.ts'
-import { blinksIn, facesAt, momentOf } from '../animate/sample.ts'
+import { actsAt, blinksIn, facesAt, momentOf, quietAt } from '../animate/sample.ts'
+import { actedAt, withActs } from './acting.ts'
 import { drawnFaces, poseOf, wholeOf } from './pose.ts'
 import { signOn } from './sign.ts'
 import { LivLivRefused, picturesOf } from './read.ts'
@@ -303,20 +304,25 @@ export class LivLivRun implements Run {
       this.moment = { ...this.moment, driver: { ...this.moment.driver, headYaw, headPitch, headRoll } }
     }
     const faces = new Map([...facesAt(this.film!, time, wholeOf)].filter(([kind]) => this.drawn.has(kind)))
-    this.take(poseOf(this.moment, {
+    const grounded = isWhole(this.file)
+    // The player's own moves go as they are: neither eased nor asked for ahead.
+    const now = timeOf(this.film!, step)
+    const acts = actsAt(this.film!, now).flatMap(segment => actedAt(this.player, segment, now, grounded) ?? [])
+    this.take(withActs(this.player, poseOf(this.moment, {
       faces,
       open: this.blink === null ? 1 : blinkOpen(since, BLINK_HOLD),
       breath: 0.5 - 0.5 * Math.cos(2 * Math.PI * step * STEP / BREATH),
-      grounded: isWhole(this.file),
-    }))
+      grounded,
+      yaw: this.puppet.rig.body.yaw * this.puppet.tuning.turn,
+    }), acts, acts.length > 0 ? quietAt(this.film!, now) : 1, grounded))
   }
 
-  private take({ params, faces, move, crouch }: ReturnType<typeof poseOf>): void {
+  private take({ params, faces, move, crouch, scale }: ReturnType<typeof poseOf>): void {
     const { puppet } = this
     Object.assign(puppet.params, params)
     puppet.expr = faces
     puppet.move = move
-    puppet.actS = 1
+    puppet.actS = scale
     puppet.crouch = crouch
     puppet.dip = 0
   }

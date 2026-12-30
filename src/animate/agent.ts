@@ -15,12 +15,12 @@ import type { Bench } from './bench.ts'
 import type { Step } from './commands.ts'
 import type { Captions, Film, Lettering, Part, Plan, PlanPart, Row, Segment } from './document.ts'
 import type { Lack } from './figureRun.ts'
-import { characterOf, kindOfFile, MAKERS } from '../characters.ts'
+import { characterOf, kindOfFile, MAKERS, ownTo } from '../characters.ts'
 import { characterKey } from '../livliv/about.ts'
 import { madeOf } from '../livliv/made.ts'
 import { usual, usuals } from './adding.ts'
 import type { ControlName } from './motion.ts'
-import { CONTROLS, SHARED } from './motion.ts'
+import { CONTROLS } from './motion.ts'
 import { putIn } from './ownAction.ts'
 import { aimOf, framingsOf } from './camera.ts'
 import type { Who } from './cast.ts'
@@ -35,7 +35,7 @@ import type { Schema } from './schema.ts'
 import tools from '../../src-tauri/src/tools.json' with { type: 'json' }
 import type { Look as Drawn } from '../looks.ts'
 import { isLook, looksOf } from '../looks.ts'
-import { isOnce } from '../moves.ts'
+import { type Act, isAct, isAdded } from '../livliv/acts.ts'
 import { AS_ANYONE, canGesture, controlsOf, gesturesOf, liftsOf, type Rises, risesOf, wavesOf } from '../looking.ts'
 import { asItIs, asWanted, megabytesOf, QUALITIES, sidesFor, sizedTo } from './written.ts'
 import { refuseCut } from './bench.ts'
@@ -240,8 +240,19 @@ interface Done { data: Record<string, unknown>, image?: { type: string, data: st
 
 /** The faces there are for one drawn for `looks`. */
 const facesFor = (looks: readonly Drawn[]) => KINDS.face.filter(kind => !isLook(kind) || looks.includes(kind))
-/** The kinds of `part`, any but her face; without the one of an arm that comes up where none does. */
-const bodyFor = (part: Part, lifts: boolean): readonly string[] => (KINDS[part] as readonly string[]).filter(kind => lifts || kind !== 'beat')
+/** The kinds of `part`, any but her face; without the one of an arm that comes up where none does, and of what a player has of its own `acts` only. */
+const bodyFor = (part: Part, lifts: boolean, acts: readonly string[] = []): readonly string[] => (KINDS[part] as readonly string[]).filter(kind => (lifts || kind !== 'beat') && (!isAct(kind) || acts.includes(kind)))
+/** What LivLiv's own moves are, for one who has not seen them. */
+const ACTS_TOLD = {
+  of_the_body: {
+    'perk': 'two little bobs, chin up: glad', 'lean-in': 'the head tilts, she leans in: curious, fond', 'giggle': 'head back, eyes narrowed, a few bobs', 'hop': 'a small jump', 'come-closer': 'she comes nearer', 'step-back': 'she draws back, brows up',
+    'fidget': 'sways a little, eyes down: shy', 'turn-away': 'the face turns aside, the eyes come back at the end: shy', 'look-away': 'the eyes and a little of the head aside',
+    'droop': 'the head sinks slowly with a long breath out: sad', 'cast-down': 'eyes down and aside: sad', 'bow': 'a shallow bow, eyes shut',
+    'huff': 'turns off, chin up, a look back: offended', 'glare': 'head down, eyes up from under the brows', 'squint': 'a narrowed look', 'skeptical': 'one brow up, a side glance',
+    'ponder': 'eyes up and aside, the head tilts: thinking', 'blinks': 'two quick blinks, then a bob: taken aback', 'gasp': 'brows high, a small round mouth', 'flinch': 'eyes squeezed shut, shrinks, then looks again', 'tremble': 'a quick small shiver',
+  } satisfies Record<Act, string>,
+  how: 'Moves of LivLiv’s own player, of the part body, for its characters only. Each is done once, there and back, and added to whatever else she does; usual has how long each takes, repeat is for more than once, amount how far, side (L, R) which way it goes in the picture, for those whose usual has a side.',
+}
 
 export class Agent {
   private readonly looker: Looker
@@ -626,16 +637,18 @@ export class Agent {
     if (!about && film?.key !== key) throw new NotDone('not_found', `There is no figure ${key}. get_project lists them.`)
     const { kind } = characterOf(key)!
     const { whole, faces, without } = await this.bench.characterCan(key)
+    const own = ownTo(kind)
     return {
       data: {
         key, source_name: about?.name ?? film?.name, [kind]: true, full_body: whole,
         ...(about ? { source_author: about.author, source_license: about.license } : {}),
         gestures: { L: [], R: [], how: notFor(without) },
         ...(kind === 'livliv' ? { faces_drawn: faces } : {}),
-        kinds: Object.fromEntries((Object.keys(KINDS) as Part[]).filter(part => !without.includes(part)).map(part => [part, part === 'face' ? facesFor([...looksOf({}), ...faces.filter(isLook)]) : bodyFor(part, false)])),
-        curves: curvesTold(SHARED),
+        kinds: Object.fromEntries((Object.keys(KINDS) as Part[]).filter(part => !without.includes(part)).map(part => [part, part === 'face' ? facesFor([...looksOf({}), ...faces.filter(isLook)]) : bodyFor(part, false, own.acts)])),
+        ...(own.acts.length > 0 ? { own_moves: ACTS_TOLD } : {}),
+        curves: curvesTold(own.controls),
         rises_to: AS_ANYONE,
-        usual: { ...usuals(), caption: { fadeIn: CAPTION_FADE, fadeOut: CAPTION_FADE } },
+        usual: { ...usuals(own.acts.length > 0), caption: { fadeIn: CAPTION_FADE, fadeOut: CAPTION_FADE } },
         how: `A character of ${MAKERS[kind].name}’s, drawn by ${MAKERS[kind].name}’s own player: for films only, not for actions, and it cannot be changed here${kind === 'livliv' ? `; manage_figure with convert makes a figure of it that can.${about?.watermark.kind === 'other' ? MARKS.other : ' The mark its file asks for is on the picture.'} Tell the user its author and terms (source_license) before the film is shown to others.` : '. Its file does not say who made it or on what terms: tell the user to make sure of that before the film is shown to others.'}`,
       },
     }
@@ -941,6 +954,7 @@ export class Agent {
       if (lack && her.without.includes(lack)) throw new NotDone('cannot_do', `The ${lack} ${kind} at ${start} s: ${notFor(her.without)} Nothing was done.`)
       if (part === 'face' && isLook(kind) && !her.looks.includes(kind)) throw new NotDone('cannot_do', `The face ${kind} at ${start} s was not drawn for this figure. Drawn: ${her.looks.join(', ')}. Nothing was done.`)
       if (kind === 'beat' && !(side === 'both' ? her.lifts.length === 2 : her.lifts.includes(side))) throw new NotDone('cannot_do', `The beat at ${start} s: ${her.lifts.length === 0 ? 'the arms of this figure hang, and go only with its body. A small nod, a shrug or a lean does instead' : `only the hand ${her.lifts[0]} of this figure comes up by itself`}. Nothing was done.`)
+      if (isAct(kind) && !her.acts.includes(kind)) throw new NotDone('cannot_do', `The ${kind} at ${start} s is a move of LivLiv’s own player: only a LivLiv character drawn by it does it. get_figure has what this figure does. Nothing was done.`)
       // One that was there may stay as it is, whoever it was made for; of what is cut off it, it is not known which.
       const had = was?.segments.find(each => each.id === id) ? [was.segments.find(each => each.id === id)!] : was?.segments.filter(each => each.kind === 'curves' && each.who === who) ?? []
       const still = Object.keys(values ?? {}).filter(name => !her.controls.includes(name as ControlName) && !had.some(each => name in (each.values ?? {})))
@@ -1446,7 +1460,7 @@ function oversIn(film: Film): Map<string, Segment> {
   const lasts = new Map<string, Segment>()
   for (const segment of film.segments.toSorted((a, b) => a.start - b.start)) {
     // Those before everyone lie over each other, sounds are heard at once, and what is done once is added.
-    if (segment.row === 'front' || segment.kind === 'effect' || isOnce(segment.kind) || (segment.row === 'caption' && isArranged(film, segment))) continue
+    if (segment.row === 'front' || segment.kind === 'effect' || isAdded(segment.kind) || (segment.row === 'caption' && isArranged(film, segment))) continue
     const lane = String(laneOf(segment))
     const last = lasts.get(lane)
     if (last && endOf(last) > segment.start + 0.01) {

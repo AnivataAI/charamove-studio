@@ -1,6 +1,7 @@
 import type { Film, Part, Segment } from './document.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { isAct } from '../livliv/acts.ts'
 import { actionAt, addedAt, lengthFor, seenAt, toSee, usual } from './adding.ts'
 import { KINDS, newFilm } from './document.ts'
 import { momentOf, SWING_LEADS, swings } from './sample.ts'
@@ -25,6 +26,8 @@ test('whatever is put at the playhead is at its fullest there', () => {
     for (const kind of KINDS[part]) {
       const { film, seen } = put(empty, part, kind, 5)
       assert.equal(seen, 5, kind)
+      // How far LivLiv's own go only its player knows (../livliv/acts.test.ts).
+      if (isAct(kind)) continue
       const most = Math.max(...[...Array(250).keys()].map(i => off(film, empty, part, 3 + i / 50)))
       // What goes to and fro is asked for as much earlier as the player is late with it.
       const there = off(film, empty, part, swings(kind) ? seen - (SWING_LEADS[part] ?? 0) : seen)
