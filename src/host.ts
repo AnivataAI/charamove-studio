@@ -94,8 +94,8 @@ export interface AccountKnown {
 /** A handoff preview only. The transfer identifier, sign-in token and staging path stay in the shell. */
 export interface AccountSelection { job_id: string, expires_at: number }
 export interface AccountInbox { pending: AccountSelection | null, session_hint?: string }
-/** The image service in use, and which of its models draws. */
-export interface ImageChosen { service: 'google' | 'openai' | 'openrouter', model: string }
+/** The image service in use, and which of its models draws. `address`: of a `compatible` one, any that answers as OpenAI does. */
+export interface ImageChosen { service: 'google' | 'openai' | 'openrouter' | 'compatible', model: string, address?: string }
 
 /** A film kept on this computer (./animate/document.ts), as the list has it; the one changed last first. */
 export interface FilmKept {
@@ -247,7 +247,7 @@ export interface StudioHost {
   layersAsMade(base: string, id: string, look: string, layers: readonly string[]): Promise<(LayerPut | null)[]>
   /** The image service in use, asking it nothing; null when none is. */
   imageService(): Promise<ImageChosen | null>
-  /** Takes one into use, once it has taken `key`; that is kept in the system's key store. */
+  /** Takes one into use, once it has taken `key`; that is kept in the system's key store. A `compatible` one may need none. */
   imageServiceConnect(chosen: ImageChosen, key: string): Promise<ImageChosen>
   imageServiceModel(model: string): Promise<ImageChosen>
   imageServiceDisconnect(): Promise<void>

@@ -120,6 +120,7 @@ export const devHost: StudioHost = {
   imageService: async () => painter,
   imageServiceConnect: async (chosen, key) => {
     if (key === 'bad') throw new Error('image-key')
+    if (chosen.address?.startsWith('http://api.')) throw new Error('image-address')
     return painter = chosen
   },
   imageServiceModel: async model => (painter = { ...painter!, model }),

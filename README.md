@@ -113,7 +113,7 @@ The app and its installer are written to `src-tauri/target/release/bundle/`. The
 
 Editing, lip sync, beat detection, face reading and export all run on your computer. The app connects to the network only to ask GitHub whether there is a newer version, and for services you set up:
 
-- **An image service** (Google, OpenAI or OpenRouter), to redraw a layer from a description. The description, the layer and a picture of the figure are sent to that service. You use your own API key and pay the service directly.
+- **An image service** (Google, OpenAI, OpenRouter or any OpenAI-compatible service at an address you enter), to redraw a layer from a description. The description, the layer and a picture of the figure are sent to that service. You use your own API key and pay the service directly.
 - **Your Anivata account**, if you sign in to it in the settings. The app reads your account ID, name, picture and available points, and downloads a figure you sent to it from the website when you accept it. You sign in in your browser; the app never sees your password.
 
 Keys are kept in the system's key store. An AI program you connect receives what it reads from the app, under that program's own terms.
@@ -136,4 +136,4 @@ Bug reports and ideas are welcome as issues. For a bug, include your system vers
 
 The Charamove and Anivata names, logos and mascots, and the characters pictured in these documents, are not covered by the licence.
 
-The app includes work by others under their own licences, among them [JIZURA](https://github.com/852wa/JIZURA) (MIT), MediaPipe (Apache-2.0), Mediabunny (MPL-2.0) and jpreprocess (BSD-3-Clause). The full list is in [public/licences.txt](public/licences.txt) and in the app under **Settings › About**. The LivLiv and Catchlight names and marks belong to their owners and are used only to show where a character comes from.
+The app includes work by others under their own licences, among them [JIZURA](https://github.com/852wa/JIZURA) (MIT), MediaPipe (Apache-2.0), Mediabunny (MPL-2.0) and jpreprocess (BSD-3-Clause). The full list is in [public/licences.txt](public/licences.txt) and in the app under **Settings › About**. The LivLiv and Catchlight names and marks belong to their owners and are used only to show where a character comes from; those of Google, OpenAI and OpenRouter, only to show which image service or model is chosen.
