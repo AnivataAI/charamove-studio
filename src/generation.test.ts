@@ -1,0 +1,172 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { Generation, cancellable, type Call } from './generation/generation.ts'
+
+const file = () => new File([new Uint8Array(53280)],'ref.png',{type:'image/png'})
+const job = {
+  id:'a'.repeat(32), source:'app', status:'running', created_at:'2026-12-30T15:00:00Z',
+  model:'1.0',cancel_requested:false,package_available:false,refunded:false,refunded_half:false,
+}
+const models = {kind:'models' as const, default:'1.0',models:[
+  {version:'2.0',available:false,makes:['figure']},
+  {version:'1.0',available:true,makes:['bust','pieces']},
+]}
+const tick = () => new Promise<void>(done=>setTimeout(done,0))
+
+test('Only explicitly confirmed images and available models can create jobs. Retrying the same operation keeps its key.', async () => {
+  const keys:string[] = []
+  const offsets:number[] = []
+  const call:Call = async request=>{
+    switch(request.action){
+      case 'models':return models
+      case 'upload':
+        offsets.push(request.offset)
+        return request.last?{kind:'picture',picture:'b'.repeat(64)}:{kind:'received'}
+      case 'check':return {kind:'check',checked:true,suitable:true,problems:[]}
+      case 'create':
+        keys.push(request.key)
+        assert.equal(request.max_points,0)
+        assert.equal(request.rights_statement,'2026-12-28')
+        assert.equal(request.make,'bust')
+        return keys.length===1?{kind:'problem',code:'offline'}:{kind:'job',job}
+      case 'list':return {kind:'list',jobs:[],next:null}
+      default:throw Error('unexpected operation')
+    }
+  }
+  const gen=new Generation('generate',call)
+  gen.start()
+  await tick()
+  assert.deepEqual(gen.snapshot().choices,[{version:'1.0',make:'bust'}])
+  gen.choose(file())
+  await gen.submit(0,0)
+  assert.equal(offsets.length,0)
+  gen.confirm(true)
+  await gen.submit(0,-1)
+  assert.equal(offsets.length,0)
+  await Promise.all([gen.submit(0,0),gen.submit(0,0)])
+  assert.equal(gen.snapshot().problem,'uncertain')
+  await gen.submit(0,0)
+  gen.stop()
+  assert.deepEqual(offsets,[0,36864,0,36864])
+  assert.equal(keys.length,2)
+  assert.equal(keys[0],keys[1])
+  assert.equal(gen.snapshot().jobs[0].id,job.id)
+  assert.equal(gen.snapshot().confirmed,false)
+})
+
+test('Invalid files and failed checks never create a job. Replacing a file resets consent.', async ()=>{
+  const actions:string[]=[]
+  const gen=new Generation('both',async req=>{
+    actions.push(req.action)
+    if(req.action==='models') return models
+    if(req.action==='upload')return req.last?{kind:'picture',picture:'b'.repeat(64)}:{kind:'received'}
+    return {kind:'check',checked:true,suitable:false,problems:['unsuitable']}
+  })
+  gen.start()
+  await tick()
+  gen.choose(new File(['x'],'ref.svg',{type:'image/svg+xml'}))
+  assert.equal(gen.snapshot().problem,'image')
+  gen.choose(file())
+  gen.confirm(true)
+  gen.choose(file())
+  assert.equal(gen.snapshot().confirmed,false)
+  gen.confirm(true)
+  await gen.submit(0,100)
+  gen.stop()
+  assert.equal(gen.snapshot().problem,'unsuitable')
+  assert.deepEqual(actions,['models','upload','upload','check'])
+})
+
+test('History only skips empty pages and permits downloading without writing to a web job', async ()=>{
+  const web={...job,source:'web',status:'succeeded',package_available:true}
+  const actions:string[]=[]
+  const gen=new Generation('history',async req=>{
+    actions.push(req.action)
+    if(req.action==='list')return req.after?{kind:'list',next:null,jobs:[web]}:{kind:'list',next:'a',jobs:[]}
+    return {kind:'imported'}
+  })
+  gen.start('tasks')
+  await tick()
+  assert.equal(cancellable({...job,source:'web'}),false)
+  gen.prompt(web.id)
+  await gen.cancel(web.id)
+  await gen.receive(web.id)
+  gen.stop()
+  assert.deepEqual(actions,['list','list','import'])
+})
+
+test('Closing a draft while the upload is in flight cannot submit against another account', async ()=>{
+  const actions:string[]=[]
+  let release!:()=>void
+  const wait=new Promise<void>(done=>{release=done})
+  const gen=new Generation('generate',async req=>{
+    actions.push(req.action)
+    if(req.action==='models')return models
+    await wait
+    return {kind:'received'}
+  })
+  gen.start()
+  await tick()
+  gen.choose(file())
+  gen.confirm(true)
+  const submitted=gen.submit(0,100)
+  await tick()
+  gen.stop()
+  release()
+  await submitted
+  assert.deepEqual(actions,['models','upload','discard'])
+})
+
+test('automatic library is scoped, on-demand, and drops prepared work when switching', async () => {
+  const calls:string[] = []
+  const g = new Generation('sync',async (request,space)=>{
+    calls.push(request.action + '/' + (space??''))
+    if (request.action==='workspaces') return {kind:'workspaces',workspaces:[
+      {id:'org_t',name:'Team',personal:false},{id:'org_p',name:'Home',personal:true}]}
+    if (request.action==='library') return {kind:'library',next:null,characters:[
+      {id:(space==='org_t'?'a':'b').repeat(32),make:'bust',model:'1',created_at:'2026-12-30T15:00:00Z'}]}
+    if (request.action==='models') return models
+    if (request.action==='import') return {kind:'imported'}
+    throw new Error('unexpected')
+  })
+  const settle = () => new Promise(resolve=>setTimeout(resolve,0))
+  g.start()
+  await settle()
+  assert.deepEqual(calls,['workspaces/','library/org_p'])
+  const personal = 'b'.repeat(32)
+  await g.receive(personal)
+  assert.equal(calls.at(-1),'import/org_p')
+  g.open('create')
+  await settle()
+  g.choose(file())
+  g.confirm(true)
+  g.select('org_t')
+  await settle()
+  assert.equal(g.snapshot().confirmed,false)
+  assert.equal(g.snapshot().preview,undefined)
+  assert.equal(g.snapshot().imported,undefined)
+  assert.equal(g.snapshot().jobs.length,0)
+  assert.equal(calls.at(-1),'models/org_t')
+  g.open('library')
+  await settle()
+  assert.equal(g.snapshot().library.length,1)
+  assert.equal(g.snapshot().library[0]?.id,'a'.repeat(32))
+  await g.receive(personal)
+  assert.equal(calls.at(-1),'library/org_t')
+  await g.receive('a'.repeat(32))
+  assert.equal(calls.at(-1),'import/org_t')
+  g.stop()
+})
+
+test('empty workspace grant never falls back to another payer', async () => {
+  const calls:string[]=[]
+  const g=new Generation('sync',async request=>{
+    calls.push(request.action)
+    return {kind:'workspaces',workspaces:[]}
+  })
+  g.start()
+  await new Promise(resolve=>setTimeout(resolve,0))
+  assert.equal(g.snapshot().problem,'forbidden')
+  assert.deepEqual(calls,['workspaces'])
+  g.stop()
+})

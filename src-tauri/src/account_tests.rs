@@ -108,7 +108,7 @@ fn granted() -> Value {
 }
 
 fn mira() -> Known {
-    Known { avatar_png: None, name: "Mira".into(), points: Some(12), ended: false, mode: Mode::Short, renew_at: None }
+    Known { job_access:JobAccess::Basic, avatar_png: None, name: "Mira".into(), points: Some(12), ended: false, mode: Mode::Short, renew_at: None }
 }
 
 fn service() -> Service {
@@ -157,7 +157,7 @@ fn service() -> Service {
             if what == "profile" {
                 drop(holds.lock().unwrap());
             }
-            if matches!(what.as_str(), RECEIVE | "refresh") && let Some(reply) = binary.lock().unwrap().take() {
+            if matches!(what.as_str(), RECEIVE | "refresh" | "jobs/0123456789abcdef0123456789abcdef/package") && let Some(reply) = binary.lock().unwrap().take() {
                 let _ = stream.write_all(&reply);
                 continue;
             }
@@ -422,6 +422,8 @@ fn malformed_or_non_rotated_grants_cannot_replace_a_session() {
         ("status", json!("waiting")),
         ("client_id", json!("myriad-desktop")),
         ("scope", json!(OLD_SCOPE)),
+        ("scope", json!(format!("{SCOPE} jobs:generate"))),
+        ("scope", json!(format!("{SCOPE} jobs:history"))),
         ("expires_in", json!(3601)),
     ] {
         let service = service();
@@ -965,4 +967,97 @@ fn avatars_follow_grants_and_do_not_persist_or_load_external_urls() {
     fs::write(&service.account.file, old.to_string()).unwrap();
     service.say("profile", 200, profile(OLD_SCOPE, image));
     assert_eq!(service.account.look().unwrap(), Some(Known { mode: Mode::Legacy, ..mira() }));
+}
+
+#[test]
+#[ignore = "requires the isolated local platform with synthetic grants and credits"]
+fn local_platform_job_flow() {
+    let port: u16 = std::env::var("APP_FIXTURE_PORT").unwrap().parse().unwrap();
+    let token = std::env::var("APP_FIXTURE_GRANT").unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let mut account = Account::new(dir.path().join("local.json"), Box::new(Arc::new(Memory::default())));
+    account.home = format!("http://127.0.0.1:{port}");
+    let record=json!({"access_token":token,"status":"authorized","scope":JobAccess::Sync.scope(SCOPE),"expires_in":1800,"token_type":"Bearer"});
+    use super::character::{CharacterRequest as Req, CharacterResult as Out, JobProblem as Fail};
+    let grant=Grant::parse(&record,JobAccess::Sync).unwrap();
+    let mut kept=Kept{avatar_granted:true,job_access:JobAccess::Sync,..Kept::default()};
+    account.read(&mut kept,&grant.access).unwrap();
+    account.save(&mut account.changing.lock().unwrap(),&mut kept,grant).unwrap();
+    let Out::Workspaces{workspaces}=account.workspace_job(Req::Workspaces,None).unwrap() else {panic!("workspaces")};
+    let space=workspaces.iter().find(|s|s.personal).unwrap().id.clone();
+    macro_rules! call {($cmd:expr)=>{account.workspace_job($cmd,Some(&space)).unwrap()}}
+    assert!(matches!(call!(Req::Models),Out::Models{..}));
+    let Out::Picture{picture}=call!(Req::Upload{batch:"a".repeat(32),offset:0,chunk:"iVBORw0KGgo=".into(),last:true}) else {panic!("upload")};
+    assert!(matches!(call!(Req::Check{picture:picture.clone()}),Out::Check{suitable:true,..}));
+    let create=||Req::Create{picture:picture.clone(),make:"bust".into(),model:"1.0".into(),max_points:100,rights_statement:"2026-12-28".into(),key:"a".repeat(32)};
+    let Out::Job{job}=call!(create()) else{panic!("create")};
+    assert_eq!(job.source,"app");
+    assert!(matches!(call!(create()),Out::Job{job:again} if again.id==job.id));
+    let Out::List{jobs,next}=call!(Req::List{after:None}) else{panic!("list")};
+    assert_eq!(jobs.len(),2);
+    assert!(next.is_some());
+    let web=jobs.iter().find(|j|j.source=="web").unwrap();
+    assert!(matches!(call!(Req::Cancel{id:web.id.clone()}),Out::Problem{code:Fail::NotFound}));
+    assert!(matches!(call!(Req::Get{id:job.id.clone()}),Out::Job{..}));
+    let Out::Library{characters,..}=call!(Req::Library{after:None}) else {panic!("library")};
+    assert_eq!(characters.len(),2);
+    let fixture=std::env::var("APP_FIXTURE_PACKAGE").unwrap();
+    let (manifest,atlas)=crate::chara_file::read(std::path::Path::new(&fixture)).unwrap();
+    let library=crate::library::Library::open(dir.path().join("library")).unwrap();
+    let figure=account.import_workspace_job(&library,&web.id,Some(&space)).unwrap();
+    assert_eq!(library.manifest(figure.current()).unwrap(),manifest);
+    assert_eq!(library.atlas(figure.current()).unwrap(),atlas);
+    assert!(matches!(call!(Req::Cancel{id:job.id}),Out::Job{..}));
+    account.leave().unwrap();
+    assert!(account.job(Req::Models).is_err());
+}
+
+#[test]
+fn job_permissions_survive_restart_and_import_a_web_package() {
+    let service = service();
+    let account = &service.account;
+    let library = crate::library::Library::open(service.dir.path().join("library")).unwrap();
+    service.enter();
+    assert!(account.import_job(&library, JOB).is_err());
+    let scope = JobAccess::History.scope(SCOPE);
+    account.begin_for(JobAccess::History).unwrap();
+    assert_eq!(service.heard.lock().unwrap().last().unwrap().2["scope"], scope);
+    let mut body = lasting(SECOND, REFRESH);
+    body["scope"] = json!(scope);
+    service.say("token", 200, body);
+    service.say("profile", 200, json!({"user_id":"u","display_name":"Mira","client_id":CLIENT,"scope":scope}));
+    let Asked::In { known } = account.asked().unwrap() else { panic!() };
+    assert_eq!(known.job_access, JobAccess::History);
+    let next = service.restarted();
+    let mut renewed = lasting(TOKEN, NEXT);
+    renewed["scope"] = json!(scope);
+    service.say("refresh", 200, renewed);
+    assert_eq!(next.look().unwrap().unwrap().job_access, JobAccess::History);
+    assert!(matches!(next.job(CharacterRequest::Cancel{id:JOB.into()}).unwrap(), CharacterResult::Problem{code:character::JobProblem::Forbidden}));
+    let source = service.dir.path().join("source");
+    crate::library::tests::package(&source);
+    let manifest = fs::read(source.join("manifest.json")).unwrap();
+    let atlas = fs::read(source.join("atlas.png")).unwrap();
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    crate::chara_file::write(&mut bytes, &manifest, &atlas).unwrap();
+    let bytes = bytes.into_inner();
+    *service.package.lock().unwrap() = Some(raw(&format!("content-type: application/octet-stream\r\ncontent-length: {}", bytes.len()), &bytes));
+    let figure = next.import_job(&library, JOB).unwrap();
+    assert_eq!(library.manifest(figure.current()).unwrap(), manifest);
+    assert_eq!(library.atlas(figure.current()).unwrap(), atlas);
+    assert_eq!(service.lines().last().unwrap(), &format!("GET jobs/{JOB}/package"));
+}
+
+#[test]
+fn refusing_a_different_user_does_not_replace_the_current_account() {
+    let service = service();
+    service.enter();
+    service.account.begin_for(JobAccess::Generate).unwrap();
+    let scope = JobAccess::Generate.scope(SCOPE);
+    let mut body = lasting(SECOND, REFRESH);
+    body["scope"] = json!(scope);
+    service.say("token", 200, body);
+    service.say("profile", 200, json!({"user_id":"someone_else","display_name":"Jane","client_id":CLIENT,"scope":scope}));
+    assert!(service.account.asked().is_err());
+    assert_eq!(service.account.known(), Some(mira()));
 }

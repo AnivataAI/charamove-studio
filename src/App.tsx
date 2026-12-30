@@ -105,6 +105,8 @@ import { isTintedTwice, keepPainting, paintingsOf, withPainting } from './painti
 import { RepaintSheet } from './RepaintSheet'
 import { SettingsSheet } from './SettingsSheet'
 import type { Account } from './account'
+import { GenerationSheet } from './generation/GenerationSheet'
+import { words as generationCopy } from './generation/words'
 import type { Updates } from './updates'
 import { atWork, uncut } from './updates'
 import { drawFigure } from './still'
@@ -267,7 +269,7 @@ export function App({ host, desk, updates, account, shown: onScreen, covered, se
   const [brush, setBrush] = useState<BrushTool>({ radius: 12, erase: false })
   const [strokes, setStrokes] = useState(() => startOf<readonly Stroke[]>([]))
   const [joint, setJoint] = useState<HeldJoint | null>(null)
-  const [sheet, setSheet] = useState<'export' | 'health' | 'keys' | null>(null)
+  const [sheet, setSheet] = useState<'export' | 'health' | 'keys' | 'generation' | 'library' | null>(null)
   /** The list of versions is open, and the two of them that are compared. */
   const [listing, setListing] = useState(false)
   const [compared, setCompared] = useState<readonly [Side, Side] | null>(null)
@@ -520,7 +522,7 @@ export function App({ host, desk, updates, account, shown: onScreen, covered, se
     onSettings(false)
     onFigures()
     void run('working', async () => {
-      // In the list first: it was sent once only.
+      // Refresh the local library even if opening the downloaded character fails.
       setFigures(await host.figures())
       if (opened) await settle()
       await show(figure, true)
@@ -1904,6 +1906,8 @@ export function App({ host, desk, updates, account, shown: onScreen, covered, se
               )}
             </>
           )}
+          <Button quiet disabled={!free} onClick={()=>setSheet('library')}>{generationCopy().library}</Button>
+          <Button disabled={!free} onClick={()=>setSheet('generation')}>{generationCopy().title}</Button>
           <IconButton icon="settings" name={copy.settings} command="settings" onClick={() => onSettings(true)} />
           <IconButton icon="right" name={copy.foldRight} command="right" pressed={panels.right} onClick={panels.toggleRight} />
         </div>
@@ -2242,6 +2246,8 @@ export function App({ host, desk, updates, account, shown: onScreen, covered, se
         )}
       </Messages>
       {dropping !== null && <Passing className="dropping">{dropping}</Passing>}
+      {(sheet === 'generation' || sheet === 'library') && <GenerationSheet library={sheet === 'library'} host={host} account={account} onClose={() => setSheet(null)}
+        onNewer={() => void updates.look(true)} onReceived={figure => { setSheet(null); received(figure) }} />}
       {sheet === 'keys' && <ShortcutsSheet onClose={() => setSheet(null)} />}
       {sheet === 'health' && examined && opened && (
         <HealthSheet
@@ -2391,7 +2397,7 @@ export function App({ host, desk, updates, account, shown: onScreen, covered, se
       )}
     </div>
     {/* Beside the workspace, not in it: it opens over the other one too. */}
-    {settings && <SettingsSheet account={account} image={image} busy={!free} version={host.version} updates={updates} onClose={() => onSettings(false)} onReceived={received} />}
+    {settings && <SettingsSheet account={account} image={image} busy={!free} version={host.version} updates={updates} onClose={() => onSettings(false)} onLibrary={() => { onSettings(false); setSheet('library') }} />}
     </>
   )
 }

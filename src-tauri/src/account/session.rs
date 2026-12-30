@@ -56,10 +56,10 @@ fn token(value: &str, prefix: &str) -> bool {
 }
 
 impl Grant {
-    pub(super) fn parse(answer: &Value) -> Result<Self, String> {
+    pub(super) fn parse(answer: &Value, access_scope: JobAccess) -> Result<Self, String> {
         let access = plain(&answer["access_token"])?;
         if !token(access, "mat_") || answer["status"] != "authorized" || answer["token_type"] != "Bearer"
-            || answer["scope"] != SCOPE || answer.get("client_id").is_some_and(|client| client != CLIENT) {
+            || answer["scope"] != access_scope.scope(SCOPE) || answer.get("client_id").is_some_and(|client| client != CLIENT) {
             return Err("account-answer".into());
         }
         let at = now();
@@ -159,7 +159,7 @@ impl Account {
         }
         match answer {
             Ok(answer) => {
-                let grant = Grant::parse(&answer).ok().filter(|g| {
+                let grant = Grant::parse(&answer,kept.job_access).ok().filter(|g| {
                     g.refresh.as_deref().is_some_and(|next| next != key) && session.access.as_ref() != Some(&g.access)
                 });
                 if let Some(grant) = grant && self.save(session, kept, grant).is_ok() {
@@ -223,6 +223,7 @@ impl Account {
 
     /// Never refresh just to sign out. Revoke the whole family even when the access token expired.
     pub fn leave(&self) -> Result<bool, String> {
+        self.upload.lock().expect("upload").clear();
         self.stop();
         let mut session = self.changing.lock().expect("account lock");
         self.stop();

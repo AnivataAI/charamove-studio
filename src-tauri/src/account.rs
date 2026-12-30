@@ -1,6 +1,6 @@
 //! Anivata sign-in and the account shown in Studio.
 //!
-//! The browser opens the approval page with a public code. Studio polls for a short-lived, read-only grant.
+//! The browser opens the approval page with a public code. Studio polls for the exact permissions requested in the browser.
 //! Passwords stay in the browser. Only an approved refresh token can be saved in the system key store.
 //! The picture and access token stay in memory. The shell renews an active sign-in before it expires.
 //!
@@ -19,6 +19,10 @@ use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 use crate::secrets::Secrets;
 
 mod handoff;
+mod job_data;
+mod jobs;
+mod character;
+pub use character::{CharacterRequest, JobAccess, CharacterResult};
 mod session;
 pub use handoff::{Inbox, Selection};
 use session::{Grant, Session};
@@ -47,6 +51,10 @@ struct Kept {
     // Sessions saved before the avatar permission was added keep their original scope.
     #[serde(default)]
     avatar_granted: bool,
+    #[serde(default)]
+    job_access: JobAccess,
+    #[serde(default)]
+    user_id: Option<String>,
     points: Option<i64>,
     /// Access and refresh deadlines, in seconds since 1970.
     until: u64,
@@ -64,6 +72,7 @@ pub struct Known {
     /// 64 × 64 PNG, in memory only and only after verifying this session.
     pub avatar_png: Option<String>,
     pub points: Option<i64>,
+    pub job_access: JobAccess,
     /// It has to be signed in to again.
     pub ended: bool,
     pub mode: Mode,
@@ -97,6 +106,7 @@ pub enum Page {
 /// A sign-in that is waited for.
 #[derive(Clone)]
 struct Trying {
+    access: JobAccess,
     device: String,
     code: String,
     wait: u64,
@@ -109,6 +119,7 @@ pub struct Account {
     agent: ureq::Agent,
     home: String,
     trying: Mutex<Option<Trying>>,
+    upload: Mutex<job_data::Upload>,
     /// Only an explicitly requested preview can be confirmed. Its transfer ID stays here.
     offered: Mutex<Option<handoff::Offer>>,
     /// Held while what is kept is changed: a look does not bring back what was signed out of meanwhile.
@@ -160,7 +171,7 @@ impl Account {
             .tls_config(TlsConfig::builder().provider(TlsProvider::NativeTls).root_certs(RootCerts::PlatformVerifier).build())
             .build()
             .new_agent();
-        Self { file, secrets, agent, home: HOME.into(), trying: Mutex::default(), offered: Mutex::default(), changing: Mutex::default() }
+        Self { file, secrets, agent, upload:Mutex::default(), home: HOME.into(), trying: Mutex::default(), offered: Mutex::default(), changing: Mutex::default() }
     }
 
     fn kept(&self) -> Option<Kept> {
@@ -191,13 +202,21 @@ impl Account {
 
     /// Begins signing in; one begun before is given up.
     pub fn begin(&self) -> Result<Begun, String> {
+        self.begin_for(JobAccess::Basic)
+    }
+    pub fn begin_for(&self, access: JobAccess) -> Result<Begun, String> {
         self.stop();
+        // Pre-upgrade profiles may have no user ID. Establish who owns the old session
+        // before allowing an additional grant to replace it.
+        if access != JobAccess::Basic && self.kept().is_some_and(|old| !shown(&old).ended && old.user_id.is_none()) {
+            self.look()?;
+        }
         let _changing = self.changing.lock().expect("account lock");
         let started = Instant::now();
-        let request = json!({ "client_id": CLIENT, "scope": SCOPE, "keep_signed_in": true });
+        let request = json!({ "client_id": CLIENT, "scope": access.scope(SCOPE), "keep_signed_in": true });
         let given = match self.ask("device", None, Some(&request)) {
             // Older services reject unknown fields. Never ask for broader permissions.
-            Err(why) if matches!(why.as_str(), "account-refused 400" | "account-refused 422") =>
+            Err(why) if access == JobAccess::Basic && matches!(why.as_str(), "account-refused 400" | "account-refused 422") =>
                 self.ask("device", None, Some(&json!({ "client_id": CLIENT, "scope": SCOPE })))?,
             result => result?,
         };
@@ -209,7 +228,7 @@ impl Account {
         }
         let lasts = seconds(&given["expires_in"], CODE_TTL)?;
         let wait = seconds(&given["interval"], lasts)?;
-        *self.trying.lock().expect("account lock") = Some(Trying { device: plain(&given["device_code"])?.into(), code: code.to_ascii_uppercase(), wait, until: started + Duration::from_secs(lasts) });
+        *self.trying.lock().expect("account lock") = Some(Trying { access, device: plain(&given["device_code"])?.into(), code: code.to_ascii_uppercase(), wait, until: started + Duration::from_secs(lasts) });
         Ok(Begun { code: code.into(), wait })
     }
 
@@ -264,20 +283,29 @@ impl Account {
             if !self.trying.lock().expect("account lock").as_ref().is_some_and(matches) {
                 return Err("account-stopped".into());
             }
-            let grant = Grant::parse(given)?;
-            let mut kept = Kept { avatar_granted: true, ..Kept::default() };
+            let grant = Grant::parse(given, trying.access)?;
+            let mut kept = Kept { avatar_granted: true, job_access:trying.access, ..Kept::default() };
             // Check the grant before replacing any local state. A brief outage can be retried later.
             let picture = match self.read(&mut kept, &grant.access) {
                 Err(why) if why == ANOTHERS => return Err("account-answer".into()),
-                Err(why) if matches!(why.as_str(), "account-unreachable" | "account-down" | "account-busy") => None,
+                Err(why) if trying.access == JobAccess::Basic && matches!(why.as_str(), "account-unreachable" | "account-down" | "account-busy") => None,
                 other => other?,
             };
+            if trying.access!=JobAccess::Basic && let Some(old)=self.kept()
+                && !shown(&old).ended && kept.user_id!=old.user_id {
+                return Err("account-answer".into());
+            }
             if !finish() {
                 return Err("account-stopped".into());
             }
             self.clear_offer();
             session.unkept = false;
+            self.upload.lock().expect("upload").clear();
+            let previous=session.access.clone();
             let mut known = self.save(session, &mut kept, grant)?;
+            if trying.access!=JobAccess::Basic && let Some(old)=previous && session.access.as_ref()!=Some(&old) {
+                let _=self.ask("logout",Some(&old),None);
+            }
             known.avatar_png = picture;
             Ok(Asked::In { known })
         })();
@@ -331,12 +359,16 @@ impl Account {
     fn read(&self, kept: &mut Kept, token: &str) -> Result<Option<String>, String> {
         let profile = self.ask("profile", Some(token), None)?;
         // Never spend a different application's grant on a follow-up points request.
-        let scope = if kept.avatar_granted { SCOPE } else { OLD_SCOPE };
+        let scope = if kept.avatar_granted { kept.job_access.scope(SCOPE) } else { OLD_SCOPE.to_owned() };
         let told = [&profile["client_id"], &profile["scope"]];
-        if told != [CLIENT, scope] {
+        if told != [CLIENT, scope.as_str()] {
             return Err(if told.iter().all(|value| value.is_string()) { ANOTHERS } else { "account-answer" }.into());
         }
-        plain(&profile["user_id"])?;
+        let id = plain(&profile["user_id"])?;
+        if kept.user_id.as_deref().is_some_and(|old| old != id) {
+            return Err(ANOTHERS.into());
+        }
+        kept.user_id = Some(id.into());
         let name = profile["display_name"].as_str().ok_or("account-answer")?.trim().to_owned();
         if name.is_empty() || name.chars().any(char::is_control) {
             return Err("account-answer".into());
@@ -399,7 +431,7 @@ fn shown(kept: &Kept) -> Known {
     let renew = matches!(kept.mode, Mode::Saved | Mode::Memory);
     let ended = (if renew { kept.refresh_until } else { kept.until }) <= now();
     let renew_at = (renew && !ended).then(|| kept.until.saturating_sub(session::EARLY));
-    Known { name: kept.name.clone(), avatar_png: None, points: kept.points, ended, mode: kept.mode, renew_at }
+    Known { name: kept.name.clone(), job_access:kept.job_access, avatar_png: None, points: kept.points, ended, mode: kept.mode, renew_at }
 }
 
 /// Opens one of the service's pages in the user's browser.

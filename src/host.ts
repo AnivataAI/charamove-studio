@@ -1,6 +1,7 @@
 // The studio's host: where figures are kept and saved. The page talks to it only through this
 // interface, so the same page can sit on another host with its own.
 
+import type { CharacterRequest, CharacterResult, JobAccess } from './generation/types'
 import type { EditRecord, Motion, Redrawn } from './edits'
 import type { Part, Size } from './fitting'
 import type { Character } from './livliv/about'
@@ -83,6 +84,7 @@ export interface LayerPut {
 
 /** The account signed in to. `name` is empty when it could not be read yet; `ended`: it has to be signed in to again. */
 export interface AccountKnown {
+  job_access?: JobAccess
   name: string
   avatar_png?: string | null
   points: number | null
@@ -254,7 +256,9 @@ export interface StudioHost {
   /** The Anivata account signed in to, as last read, asking it nothing; null when no one is. */
   account(): Promise<AccountKnown | null>
   /** Begins signing in: the code the user types into the account's page, and the seconds until `accountAsk`. */
-  accountBegin(): Promise<{ code: string, wait: number }>
+  accountJobs(request: CharacterRequest, workspace?: string): Promise<CharacterResult>
+  accountImportJob(id: string, workspace?: string): Promise<Figure>
+  accountBegin(access?: JobAccess): Promise<{ code: string, wait: number }>
   /** Whether they have allowed it; if not, to be asked again after `wait` seconds. */
   accountAsk(): Promise<{ state: 'waiting', wait: number } | { state: 'in', known: AccountKnown }>
   accountStop(): Promise<void>
@@ -406,7 +410,9 @@ export const desktopHost: StudioHost = {
   imageServiceModel: model => invoke('image_service_model', { model }),
   imageServiceDisconnect: () => invoke('image_service_disconnect'),
   account: () => invoke('account'),
-  accountBegin: () => invoke('account_begin'),
+  accountBegin: access => invoke('account_begin', {access:access ?? null}),
+  accountJobs: (request, workspace) => invoke('account_jobs',{request,workspace}),
+  accountImportJob: (id,workspace) => invoke('account_import_job',{id,workspace}),
   accountAsk: () => invoke('account_ask'),
   accountStop: () => invoke('account_stop'),
   accountLook: () => invoke('account_look'),

@@ -2,7 +2,6 @@
 
 import type { Account } from './account'
 import type { Language } from './copy'
-import type { Figure } from './host'
 import type { ImageLink, ImageServiceName, ImageServiceOwn } from './imageService'
 import type { Updates } from './updates'
 import type { ChangeEvent, KeyboardEvent, ReactNode } from 'react'
@@ -23,7 +22,7 @@ import { useUpdates } from './updates'
 /** Each in its own words: found by whoever reads no other. */
 const LANGUAGES: readonly { value: Language, name: string }[] = [{ value: 'zh', name: '中文' }, { value: 'ja', name: '日本語' }, { value: 'en', name: 'English' }, { value: 'ko', name: '한국어' }]
 
-export function SettingsSheet({ account, image, busy, version, updates, onClose, onReceived }: {
+export function SettingsSheet({ account, image, busy, version, updates, onClose, onLibrary }: {
   account: Account
   image: ImageLink
   /** Something else is being done: the account is not changed meanwhile. */
@@ -31,7 +30,7 @@ export function SettingsSheet({ account, image, busy, version, updates, onClose,
   version: () => Promise<string>
   updates: Updates
   onClose: () => void
-  onReceived: (figure: Figure) => void
+  onLibrary: () => void
 }) {
   /** Connecting or leaving. */
   const [held, setHeld] = useState(false)
@@ -77,11 +76,9 @@ export function SettingsSheet({ account, image, busy, version, updates, onClose,
               <AccountField
                 account={account}
                 disabled={busy || held || opening}
-                onHeld={setHeld}
-                onReceived={onReceived}
-                onNewer={() => void updates.look(true)}
+                onLibrary={onLibrary}
                 onSignIn={() => {
-                  void account.signIn()
+                  void account.signIn('sync')
                   setEntering(true)
                 }}
               />
@@ -97,7 +94,7 @@ export function SettingsSheet({ account, image, busy, version, updates, onClose,
           </section>
         </div>
       </Sheet>
-      {entering && <AccountSheet account={account} onClose={() => setEntering(false)} />}
+      {entering && <AccountSheet account={account} access="sync" onAuthorized={onLibrary} onClose={() => setEntering(false)} />}
     </>
   )
 }
