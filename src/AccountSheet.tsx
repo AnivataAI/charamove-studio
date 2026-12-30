@@ -44,7 +44,7 @@ export function AccountSheet({ account, onClose }: { account: Account, onClose: 
     place.current?.closest('dialog')?.focus()
   }, [step])
   return (
-    <Sheet title={inside ? copy.accountDone : failed ? copy.accountFailed : copy.accountEnter} onClose={close} onEnter={inside ? close : failed ? again : code !== null ? () => void open() : undefined}>
+    <Sheet title={inside ? copy.accountDone : failed ? copy.accountFailed : copy.accountEnter} onClose={close} onEnter={inside ? close : failed ? again : code !== null && problem === 'account-page' ? () => void open() : undefined}>
       <div className="account-art">
         <AnivataMark width={152} />
         <Residents key={mood === 'glad' ? 'glad' : 'here'} mood={mood} />

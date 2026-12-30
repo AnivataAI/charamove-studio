@@ -32,11 +32,13 @@ const SCOPE: &str = "profile avatar:read points:read";
 const SLOT: &str = "anivata-account";
 const ASKING: Duration = Duration::from_secs(15);
 const ANSWER_MAX: u64 = 64 * 1024;
-/// The device code and the granted session have separate lifetimes (ED-92).
+/// The device code and the granted session have separate lifetimes.
 const CODE_TTL: u64 = 600;
 const SESSION_TTL: u64 = 8 * 3600;
 /// How much longer to wait between two questions once the service finds them too many.
 const SLOWER: u64 = 5;
+/// The grant is not the studio's, or not what was allowed. Told as another code outside this module.
+const ANOTHERS: &str = "another's grant";
 
 /// `account.json`.
 #[derive(Default, Serialize, Deserialize)]
@@ -266,6 +268,7 @@ impl Account {
             let mut kept = Kept { avatar_granted: true, ..Kept::default() };
             // Check the grant before replacing any local state. A brief outage can be retried later.
             let picture = match self.read(&mut kept, &grant.access) {
+                Err(why) if why == ANOTHERS => return Err("account-answer".into()),
                 Err(why) if matches!(why.as_str(), "account-unreachable" | "account-down" | "account-busy") => None,
                 other => other?,
             };
@@ -273,6 +276,7 @@ impl Account {
                 return Err("account-stopped".into());
             }
             self.clear_offer();
+            session.unkept = false;
             let mut known = self.save(session, &mut kept, grant)?;
             known.avatar_png = picture;
             Ok(Asked::In { known })
@@ -309,8 +313,8 @@ impl Account {
     pub fn look(&self) -> Result<Option<Known>, String> {
         match self.connected(|token, kept| {
             let picture = self.read(kept, token).map_err(|why| {
-                // Do not keep displaying a cached identity if the returned grant no longer matches.
-                if why == "account-answer" { "account-ended".to_owned() } else { why }
+                // Do not keep displaying a cached identity if the grant is another's. An answer that is not understood ends nothing.
+                if why == ANOTHERS { "account-ended".to_owned() } else { why }
             })?;
             let mut known = self.keep(kept)?;
             if !known.ended {
@@ -328,9 +332,11 @@ impl Account {
         let profile = self.ask("profile", Some(token), None)?;
         // Never spend a different application's grant on a follow-up points request.
         let scope = if kept.avatar_granted { SCOPE } else { OLD_SCOPE };
-        if profile["client_id"] != CLIENT || profile["scope"] != scope || plain(&profile["user_id"]).is_err() {
-            return Err("account-answer".into());
+        let told = [&profile["client_id"], &profile["scope"]];
+        if told != [CLIENT, scope] {
+            return Err(if told.iter().all(|value| value.is_string()) { ANOTHERS } else { "account-answer" }.into());
         }
+        plain(&profile["user_id"])?;
         let name = profile["display_name"].as_str().ok_or("account-answer")?.trim().to_owned();
         if name.is_empty() || name.chars().any(char::is_control) {
             return Err("account-answer".into());
@@ -343,6 +349,11 @@ impl Account {
 
     /// The body of a good answer, as JSON; any other is an error by its code. `body`: posted.
     fn ask(&self, what: &str, token: Option<&str>, body: Option<&Value>) -> Result<Value, String> {
+        self.ask_after(what, token, body, &mut || Ok(()))
+    }
+
+    /// As `ask`; `before` is done once there is a connection, right before the body goes out, which it does not if that fails.
+    fn ask_after(&self, what: &str, token: Option<&str>, body: Option<&Value>, before: &mut dyn FnMut() -> std::io::Result<()>) -> Result<Value, String> {
         let url = format!("{}/v1/auth/apps/{what}", self.home);
         let bearer = token.map(|token| format!("Bearer {token}"));
         let mut sent = false;
@@ -354,10 +365,11 @@ impl Account {
             match body {
                 Some(body) => {
                     // DNS, connect and TLS failures before reading the body leave a rotating credential safe to retry.
-                    let mut bytes = std::io::Cursor::new(serde_json::to_vec(body).map_err(|_| "account-answer")?);
-                    let request = request.content_type("application/json").header("content-length", bytes.get_ref().len().to_string());
-                    let answer = request.send(ureq::SendBody::from_reader(&mut bytes));
-                    sent = bytes.position() > 0;
+                    let bytes = serde_json::to_vec(body).map_err(|_| "account-answer")?;
+                    let request = request.content_type("application/json").header("content-length", bytes.len().to_string());
+                    let mut body = session::Outgoing { bytes: std::io::Cursor::new(bytes), before, begun: false };
+                    let answer = request.send(ureq::SendBody::from_reader(&mut body));
+                    sent = body.begun;
                     answer
                 }
                 None => request.send_empty(),

@@ -23,6 +23,8 @@ pub(super) struct Session {
     pub(super) access: Option<String>,
     refresh: Option<String>,
     retry: Option<(Instant, String)>,
+    /// The key store did not take this sign-in's credential: it is not asked to again, as it may ask the user each time.
+    pub(super) unkept: bool,
 }
 
 pub(super) struct Grant {
@@ -30,6 +32,23 @@ pub(super) struct Grant {
     refresh: Option<String>,
     until: u64,
     refresh_until: u64,
+}
+
+/// A body that has `before` done right before its first byte is taken.
+pub(super) struct Outgoing<'a> {
+    pub(super) bytes: std::io::Cursor<Vec<u8>>,
+    pub(super) before: &'a mut dyn FnMut() -> std::io::Result<()>,
+    pub(super) begun: bool,
+}
+
+impl std::io::Read for Outgoing<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        if !self.begun {
+            (self.before)()?;
+            self.begun = true;
+        }
+        self.bytes.read(buffer)
+    }
 }
 
 fn token(value: &str, prefix: &str) -> bool {
@@ -80,19 +99,20 @@ impl Account {
     pub(super) fn save(&self, session: &mut Session, kept: &mut Kept, grant: Grant) -> Result<Known, String> {
         kept.until = grant.until;
         kept.refresh_until = grant.refresh_until;
+        let unkept = session.unkept;
         kept.mode = match grant.refresh.as_deref() {
             None => Mode::Short,
-            Some(key) if self.secrets.set(&self.slot(), key).is_ok() => Mode::Saved,
+            Some(key) if !unkept && self.secrets.set(&self.slot(), key).is_ok() => Mode::Saved,
             Some(_) => Mode::Memory,
         };
-        if kept.mode != Mode::Saved {
+        if kept.mode != Mode::Saved && !unkept {
             self.secrets.forget(&self.slot());
         }
         if self.home == HOME {
             self.secrets.forget(SLOT);
         }
         let known = self.keep(kept).inspect_err(|_| self.forget())?;
-        *session = Session { access: Some(grant.access), refresh: grant.refresh, retry: None };
+        *session = Session { access: Some(grant.access), refresh: grant.refresh, retry: None, unkept: kept.mode == Mode::Memory };
         Ok(known)
     }
 
@@ -124,9 +144,19 @@ impl Account {
         let key = session.refresh.as_deref().ok_or("account-ended")?;
         let before = kept.mode;
         // A crash or a lost reply between consumption and replacement must not replay an old token at startup.
-        kept.mode = Mode::Uncertain;
-        self.keep(kept).inspect_err(|_| kept.mode = before)?;
-        let answer = self.ask("refresh", None, Some(&json!({ "client_id": CLIENT, "refresh_token": key })));
+        // Until the token is about to go out nothing is uncertain: closing the studio while it connects costs nothing.
+        let mut unsaved = false;
+        let answer = self.ask_after("refresh", None, Some(&json!({ "client_id": CLIENT, "refresh_token": key })), &mut || {
+            kept.mode = Mode::Uncertain;
+            self.keep(kept).map(drop).map_err(|why| {
+                kept.mode = before;
+                unsaved = true;
+                std::io::Error::other(why)
+            })
+        });
+        if unsaved {
+            return Err("account-save".into());
+        }
         match answer {
             Ok(answer) => {
                 let grant = Grant::parse(&answer).ok().filter(|g| {
@@ -139,8 +169,10 @@ impl Account {
                 Err("account-ended".into())
             }
             Err(why) if matches!(why.as_str(), "account-busy" | "account-unreachable") => {
-                kept.mode = before;
-                self.keep(kept)?;
+                if kept.mode != before {
+                    kept.mode = before;
+                    self.keep(kept)?;
+                }
                 session.retry = Some((Instant::now() + RETRY, why.clone()));
                 Err(why)
             }

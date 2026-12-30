@@ -126,7 +126,8 @@ impl Account {
             }
             drop(file);
             // The same .chara parser, size limits and library deduplication as opening a local file.
-            library.import(&path).map_err(|_| INVALID.into())
+            // Why it is refused is told as for one; anything else may name a place on this computer.
+            library.import(&path).map_err(|why| if matches!(why.as_str(), "package-newer" | "package-older" | "chara-large" | "chara-broken" | "library-changed") { why } else { INVALID.into() })
         })
     }
 }

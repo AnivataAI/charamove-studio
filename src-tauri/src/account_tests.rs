@@ -17,6 +17,8 @@ struct Memory {
     kept: Mutex<HashMap<String, String>>,
     closed: Mutex<bool>,
     locked: Mutex<bool>,
+    /// How often it was to keep one.
+    asked: Mutex<usize>,
 }
 
 impl Secrets for Arc<Memory> {
@@ -28,6 +30,7 @@ impl Secrets for Arc<Memory> {
     }
 
     fn set(&self, slot: &str, key: &str) -> Result<(), String> {
+        *self.asked.lock().unwrap() += 1;
         if *self.closed.lock().unwrap() {
             return Err("site-key-store".into());
         }
@@ -255,8 +258,12 @@ fn an_unavailable_key_store_allows_renewal_in_memory_only() {
         assert!(service.keys.kept.lock().unwrap().is_empty());
         assert!(service.restarted().known().unwrap().ended);
         assert_eq!(service.lines(), ["POST refresh", "GET profile", "GET points"]);
+        // Once it did not take one it is left alone, until the next sign-in.
+        assert_eq!(*service.keys.asked.lock().unwrap(), if saved_at_first { 2 } else { 1 });
         assert!(service.account.leave().unwrap());
         assert_eq!(service.bearers.lock().unwrap().last().unwrap(), NEXT);
+        *service.keys.closed.lock().unwrap() = false;
+        assert_eq!(service.stay().mode, Mode::Saved);
     }
 }
 
@@ -313,6 +320,39 @@ fn losing_the_connection_before_sending_preserves_the_stored_grant() {
     assert_eq!(account.look().unwrap_err(), "account-unreachable");
     assert_eq!(account.known().unwrap().mode, Mode::Saved);
     assert_eq!(service.keys.get(&account.slot()).unwrap().as_deref(), Some(REFRESH));
+}
+
+#[test]
+fn a_renewal_is_marked_only_once_there_is_a_connection_and_before_the_credential_goes_out() {
+    let (mut done, mut buffer) = (0, [0; 8]);
+    let mut before = || {
+        done += 1;
+        Ok(())
+    };
+    let mut body = session::Outgoing { bytes: std::io::Cursor::new(b"abc".to_vec()), before: &mut before, begun: false };
+    assert!(!body.begun);
+    assert_eq!((body.read(&mut buffer).unwrap(), body.read(&mut buffer).unwrap()), (3, 0));
+    assert!(body.begun);
+    assert_eq!(done, 1);
+    // What cannot be marked does not go out.
+    let mut before = || Err(std::io::Error::other("full"));
+    let mut body = session::Outgoing { bytes: std::io::Cursor::new(b"abc".to_vec()), before: &mut before, begun: false };
+    assert!(body.read(&mut buffer).is_err() && !body.begun && body.bytes.position() == 0);
+}
+
+#[test]
+fn an_answer_that_is_not_understood_does_not_end_a_sign_in() {
+    let service = service();
+    service.stay();
+    let good = service.says.lock().unwrap()["profile"].1.clone();
+    for (what, answer) in [("profile", Value::Null), ("profile", json!({ "client_id": CLIENT, "scope": SCOPE, "user_id": "u", "display_name": "" })), ("points", json!({}))] {
+        service.say("profile", 200, good.clone());
+        service.say(what, 200, answer);
+        assert_eq!(service.account.look().unwrap_err(), "account-answer");
+        assert!(!service.account.known().unwrap().ended);
+        assert_eq!(service.keys.get(&service.account.slot()).unwrap().as_deref(), Some(REFRESH));
+    }
+    assert!(!service.lines().iter().any(|line| line == "POST logout"));
 }
 
 #[test]
@@ -538,6 +578,24 @@ fn a_handoff_is_imported_as_a_real_local_figure_once() {
     assert_eq!(account.receive(&library, selection).unwrap_err(), "account-transfer-gone");
     assert_eq!(service.heard.lock().unwrap()[..], [("GET handoff".into(), true, Value::Null), (format!("POST {RECEIVE}"), true, Value::Null)]);
     assert_eq!(fs::read_dir(service.dir.path()).unwrap().count(), 3, "only source, account and library remain");
+}
+
+#[test]
+fn why_a_figure_that_was_sent_is_refused_is_said() {
+    let service = service();
+    let library = crate::library::Library::open(service.dir.path().join("library")).unwrap();
+    let source = service.dir.path().join("source");
+    crate::library::tests::package(&source);
+    let mut manifest: Value = serde_json::from_slice(&fs::read(source.join("manifest.json")).unwrap()).unwrap();
+    manifest["figureGeneration"] = json!("z9");
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    crate::chara_file::write(&mut bytes, &serde_json::to_vec(&manifest).unwrap(), &fs::read(source.join("atlas.png")).unwrap()).unwrap();
+    let bytes = bytes.into_inner();
+    service.enter();
+    service.say("handoff", 200, pending());
+    let selection = service.account.handoff().unwrap().pending.unwrap();
+    *service.package.lock().unwrap() = Some(raw(&format!("content-type: application/octet-stream\r\ncontent-length: {}", bytes.len()), &bytes));
+    assert_eq!(service.account.receive(&library, selection).unwrap_err(), "package-newer");
 }
 
 #[test]

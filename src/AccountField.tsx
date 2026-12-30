@@ -7,10 +7,12 @@ import { AnivataMark, Holder, Residents } from './Anivata'
 import { useAccount } from './account'
 import { Button, Link } from './controls'
 import { copy, language } from './copy'
+import { uncut } from './updates'
 
 /** What went wrong, by its code, in words. */
 export function accountError(said: string): string {
-  return copy.accountErrors[said] ?? (said.startsWith('account-refused ') ? copy.accountRefused(said.slice(16)) : copy.failed(said))
+  if (said === 'package-newer') return copy.newerStudio('', '')
+  return copy.accountErrors[said] ?? copy.charaErrors[said] ?? (said.startsWith('account-refused ') ? copy.accountRefused(said.slice(16)) : copy.failed(said))
 }
 
 interface Receiving {
@@ -47,7 +49,7 @@ function Receive({ account, disabled, onHeld, onReceived }: Receiving) {
     say(null)
     try {
       if (selection) {
-        const figure = await account.receive(selection)
+        const figure = await uncut(() => account.receive(selection))
         select(null)
         if (figure) onReceived(figure)
       } else {
@@ -116,7 +118,7 @@ export function AccountField({ account, onSignIn, disabled, onHeld, onReceived }
         {inside && <Receive account={account} disabled={disabled || busy} onHeld={onHeld} onReceived={onReceived} />}
       </section>
       {problem && <p className="note" role="alert">{accountError(problem)}</p>}
-      {problem && inside && problem !== 'account-page' && !problem.startsWith('account-transfer-') && <div className="actions"><Button disabled={busy} onClick={() => void account.look()}>{copy.siteAgain}</Button></div>}
+      {problem && inside && problem !== 'account-page' && problem.startsWith('account-') && !problem.startsWith('account-transfer-') && <div className="actions"><Button disabled={busy} onClick={() => void account.look(true)}>{copy.siteAgain}</Button></div>}
     </div>
   )
 }

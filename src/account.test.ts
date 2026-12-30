@@ -74,6 +74,36 @@ test('automatic checks ignore short, ended and uncertain sessions and retry a te
   assert.deepEqual(done, [])
 })
 
+test('a key store that refuses is asked again only when the user says so', async () => {
+  const due = { ...MIRA, mode: 'saved' as const, renew_at: 0 }
+  let [looks, closed] = [0, true]
+  const { account } = made({
+    account: async () => due,
+    accountLook: async () => {
+      looks++
+      if (closed) throw new Error('account-key-read')
+      return { ...due, renew_at: 4_000_000_000 }
+    },
+  })
+  await account.renew()
+  assert.deepEqual([looks, account.snapshot().problem], [1, 'account-key-read'])
+  account.hush()
+  await account.renew()
+  assert.deepEqual([looks, account.snapshot().problem], [1, null])
+  // The settings say it, and do not ask either.
+  await account.look()
+  assert.deepEqual([looks, account.snapshot().problem], [1, 'account-key-read'])
+  await account.look(true)
+  assert.equal(looks, 2)
+  await account.renew()
+  assert.equal(looks, 2)
+  closed = false
+  await account.look(true)
+  assert.deepEqual([looks, account.snapshot().problem], [3, null])
+  await account.look()
+  assert.equal(looks, 4)
+})
+
 test('handoffs are checked on request and imported only after confirmation of the current preview', async () => {
   const job = { job_id: 'a'.repeat(32), expires_at: Date.now() + 240_000 }
   const { account, done } = made({ account: async () => MIRA, accountHandoff: async () => ({ pending: { ...job } }) })

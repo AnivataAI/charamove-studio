@@ -17,6 +17,9 @@ export interface AccountState {
 
 export type AccountHost = Pick<StudioHost, 'account' | 'accountBegin' | 'accountAsk' | 'accountStop' | 'accountLook' | 'accountLeave' | 'accountPage' | 'accountHandoff' | 'accountReceive'>
 
+/** The key store did not give what is kept in it. */
+const KEY_READ = 'account-key-read'
+
 const codeOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
 export class Account {
@@ -32,13 +35,15 @@ export class Account {
   private beginning: Promise<unknown> | null = null
   private restoring: Promise<void> | null = null
   private looking = false
+  /** The key store did not give the sign-in: it is asked again when the user says so, not by itself, for it may put a question of its own to them each time. */
+  private refused = false
   private offered: AccountSelection | null = null
 
   constructor(private readonly host: AccountHost, private readonly rest = (seconds: number) => new Promise<void>(rested => setTimeout(rested, seconds * 1000))) {
     this.restoring = host.account().then(known => {
       if (this.turn === 0) this.put({ known })
     }, () => {
-      if (this.turn === 0) this.put({ problem: 'account-key-read' })
+      if (this.turn === 0) this.put({ problem: KEY_READ })
     }).finally(() => { this.restoring = null })
   }
 
@@ -57,7 +62,7 @@ export class Account {
   async renew(): Promise<void> {
     if (this.restoring) await this.restoring
     const at = this.now.known?.renew_at
-    if (at != null && at * 1000 <= Date.now()) await this.look()
+    if (!this.refused && at != null && at * 1000 <= Date.now()) await this.look()
   }
 
   /** The workspace can stay open for hours without settings. Leave a hidden or idle window asleep. */
@@ -105,6 +110,7 @@ export class Account {
             return
           }
           this.signing = false
+          this.refused = false
           this.put({ code: null, known: asked.known, problem: null })
           // Why the name could not be read yet is said.
           return asked.known.name === '' ? await this.look() : undefined
@@ -129,17 +135,20 @@ export class Account {
     this.host.accountStop().catch(console.error)
   }
 
-  /** Reads the name and the points anew, when someone is signed in. */
-  async look(): Promise<void> {
+  /** Reads the name and the points anew, when someone is signed in; `asked`: the user wants it. */
+  async look(asked = false): Promise<void> {
     // Settings can open before the shell has restored the local account.
     if (this.restoring) await this.restoring
     if (this.looking || this.now.busy || this.now.code !== null || !this.now.known || this.now.known.ended) return
+    if (this.refused && !asked) return this.put({ problem: KEY_READ })
     this.looking = true
     const turn = ++this.turn
     try {
       const known = await this.host.accountLook()
+      this.refused = false
       if (turn === this.turn) this.put({ known, problem: null })
     } catch (error) {
+      this.refused = codeOf(error) === KEY_READ
       if (turn === this.turn) this.put({ problem: codeOf(error) })
     } finally {
       this.looking = false
@@ -154,6 +163,7 @@ export class Account {
     this.put({ busy: true, code: null, problem: null })
     try {
       const told = await this.host.accountLeave()
+      this.refused = false
       if (turn === this.turn) this.put({ busy: false, known: null, problem: told ? null : 'account-untold' })
     } catch (error) {
       if (turn === this.turn) this.put({ busy: false, problem: codeOf(error) })
@@ -168,10 +178,12 @@ export class Account {
     this.put({ busy: true, problem: null })
     try {
       const value = await work()
+      this.refused = false
       if (turn === this.turn) return value
     } catch (error) {
-      if (turn !== this.turn) return
       const why = codeOf(error)
+      this.refused = why === KEY_READ
+      if (turn !== this.turn) return
       if (why === 'account-ended') this.put({ known: { ...known, ended: true, avatar_png: null, points: null } })
       else this.put({ problem: why })
     } finally {

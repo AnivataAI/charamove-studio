@@ -569,17 +569,14 @@ export function App({ host, desk, updates, account, shown: onScreen, covered, se
     return taken
   }
 
-  const showImported = async (figure: Figure) => {
-    setFigures(await host.figures())
-    await show(figure, true)
-  }
-
   const received = (figure: Figure) => {
     onSettings(false)
     onFigures()
     void run('working', async () => {
+      // In the list first: it was sent once only.
+      setFigures(await host.figures())
       if (opened) await settle()
-      await showImported(figure)
+      await show(figure, true)
     })
   }
 
@@ -591,7 +588,9 @@ export function App({ host, desk, updates, account, shown: onScreen, covered, se
       for (const { why } of draftsLeft) setMessages(messages => [...messages, { text: copy.projectDraftLeft[why], bad: true }])
       return
     }
-    await showImported(await host.importPackage(path))
+    const figure = await host.importPackage(path)
+    setFigures(await host.figures())
+    await show(figure, true)
   })
 
   const openPackage = async () => {
