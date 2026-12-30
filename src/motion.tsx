@@ -23,7 +23,7 @@ function putBack(element: HTMLElement, place: Element, seen: Seen): void {
   element.classList.add('leaving')
   element.inert = true
   // The figure's size comes of its canvas, watched no more: as it was.
-  Object.assign(element.style, { gridArea: 'auto', inset: 'auto', margin: '0', maxWidth: 'none', maxHeight: 'none', width: `${seen.width}px`, height: `${seen.height}px`, left: '0px', top: '0px' })
+  Object.assign(element.style, { gridArea: 'auto', inset: 'auto', margin: '0', maxWidth: 'none', maxHeight: 'none', width: seen.width, height: seen.height, left: '0px', top: '0px' })
   if (element instanceof HTMLDialogElement) {
     if (document.querySelector('dialog[open]')) element.classList.add('over')
     element.popover = 'manual'
@@ -40,13 +40,15 @@ function putBack(element: HTMLElement, place: Element, seen: Seen): void {
   for (const [each, x, y] of seen.scrolled) each.scrollTo(x, y)
 }
 
-interface Seen { left: number, top: number, width: number, height: number, scrolled: [Element, number, number][] }
+interface Seen { left: number, top: number, width: string, height: string, scrolled: [Element, number, number][] }
 
 /** Where it is, and how far what is in it is scrolled. */
 function seenNow(element: HTMLElement): Seen {
   const { left, top } = element.getBoundingClientRect()
   const scrolled = [element, ...element.querySelectorAll('*')].filter(each => each.scrollTop || each.scrollLeft).map(each => [each, each.scrollLeft, each.scrollTop] as [Element, number, number])
-  return { left, top, width: element.offsetWidth, height: element.offsetHeight, scrolled }
+  // To the fraction: a pixel's part too narrow, its words would go on two lines.
+  const { width, height } = getComputedStyle(element)
+  return { left, top, width, height, scrolled }
 }
 
 /** Once it is taken out of the page it is seen to go, as motion.css has it go. */
@@ -55,11 +57,14 @@ export function useLeaving(ref: RefObject<HTMLElement | null>): void {
     const element = ref.current
     if (!element) return
     return () => {
-      if (still()) return
+      // An older web view cannot put a sheet over everything without making it a sheet again.
+      if (still() || (element instanceof HTMLDialogElement && !('showPopover' in element))) return
       // Over everything, it is nobody's; else in the nearest that is still there and that it can be placed by.
       const places: Element[] = []
       if (element instanceof HTMLDialogElement || element.classList.contains('menu-over')) places.push(document.body)
       else for (let place = element.offsetParent; place; place = (place as HTMLElement).offsetParent) places.push(place)
+      // What is fixed to the window is placed by nothing.
+      places.push(element.closest('.studio') ?? document.body)
       const seen = seenNow(element)
       // Not all there yet, it goes from there.
       const { opacity } = getComputedStyle(element)
@@ -181,7 +186,12 @@ export function usePanelsMoving(left: boolean, right: boolean): void {
     if (stage && going.length > 0) {
       const turn = String(Number(stage.dataset.shifting ?? 0) + 1)
       stage.dataset.shifting = turn
-      void Promise.allSettled(going).then(() => { if (stage.dataset.shifting === turn) delete stage.dataset.shifting })
+      void Promise.allSettled(going).then(() => {
+        if (stage.dataset.shifting !== turn) return
+        delete stage.dataset.shifting
+        // Whoever measured on the way does it again.
+        stage.dispatchEvent(new Event('shifted'))
+      })
     }
   }, [left, right])
 }

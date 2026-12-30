@@ -181,7 +181,13 @@ function Said({ over, area, remark, onSay, onLeave, onDrop, onAgain }: {
     const resized = new ResizeObserver(place)
     resized.observe(over.current!)
     resized.observe(card.current!)
-    return () => resized.disconnect()
+    // A panel slid in or out (motion.tsx), and the picture with it.
+    const stage = over.current!.closest('.stage')
+    stage?.addEventListener('shifted', place)
+    return () => {
+      resized.disconnect()
+      stage?.removeEventListener('shifted', place)
+    }
   }, [area, over, zoom])
 
   return (

@@ -348,9 +348,9 @@ textarea::-webkit-scrollbar-track { margin-block: 6px; }
 .remark-said .input { flex: 1; min-width: 0; }
 .remark-said p { margin: 0; padding: 0 4px; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
 .remarks-bar { position: absolute; z-index: 2; top: 12px; left: 50%; translate: -50%; display: flex; align-items: center; gap: 10px; max-width: calc(100% - 24px); height: 36px; padding: 0 4px 0 16px; border-radius: 18px; font-size: 13px; }
-@container (max-width: 760px) { .stage:has(> .remarks-bar) .zoom-bar { top: 56px; } }
+@container (max-width: 760px) { .stage:has(> .remarks-bar:not(.leaving)) .zoom-bar { top: 56px; } }
 /* What an AI says it did is not over the bar that tells what there is to do. */
-.studio:has(.remarks-bar) > .messages { margin-top: 56px; }
+.studio:has(.remarks-bar:not(.leaving)) > .messages { margin-top: 56px; }
 .remarks-bar .hint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .remarks-bar .numbers { display: flex; gap: 2px; min-width: 60px; overflow-x: auto; scrollbar-width: none; }
 .remarks-bar .numbers::-webkit-scrollbar { display: none; }

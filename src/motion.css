@@ -17,32 +17,33 @@
   --settle: cubic-bezier(0.2, 0.8, 0.2, 1);
   --leave: cubic-bezier(0.4, 0, 1, 1);
 }
-@keyframes come { from { opacity: 0; transform: var(--away, none); } }
-@keyframes go { to { opacity: 0; transform: var(--away, none); } }
-@keyframes dim { from { opacity: 0; } }
-@keyframes clear { to { opacity: 0; } }
+@keyframes page-come { from { opacity: 0; transform: var(--away, none); } }
+@keyframes page-go { to { opacity: 0; transform: var(--away, none); } }
+@keyframes page-dim { from { opacity: 0; } }
+@keyframes page-clear { to { opacity: 0; } }
 
-:is(.look-pop, .version-list, .message, .remarks-bar, .remark-said, .plan-view, .next, .look-bar.touring, .sheet, .menu, .dropping, .panel-body, .unfolded) { animation: come var(--come) var(--settle) backwards; }
+/* (Weighing nothing, so that whatever is said of one of them below holds.) */
+:where(.look-pop, .version-list, .message, .remarks-bar, .remark-said, .plan-view, .next, .look-bar.touring, .sheet, .menu, .dropping, .panel-body, .unfolded) { animation: page-come var(--come) var(--settle) backwards; }
 :is(.look-pop, .version-list, .next, .look-bar.touring) { --away: translateY(8px); }
 :is(.message, .remarks-bar, .plan-view) { --away: translateY(-8px); }
 .unfolded { --away: translateY(-4px); }
 .panel-body { --away: translateY(6px); }
 .sheet { --away: translateY(10px) scale(0.985); }
-.sheet::backdrop { animation: dim var(--come) linear backwards; }
+.sheet::backdrop { animation: page-dim var(--come) linear backwards; }
 /* Out of where it was asked for (Menu.tsx says where that is). */
 .menu { --away: scale(0.94); animation-duration: var(--quick); }
 /* What is there in no time is not said to be waited for. */
-.preparing { animation: come var(--come) 0.15s linear backwards; }
+.preparing { animation: page-come var(--come) 0.15s linear backwards; }
 /* A panel that slides in brings what is in it. */
 .arriving .panel-body { animation: none; }
 .slid { z-index: 2; opacity: 1 !important; }
 .stage[data-shifting] { overflow: visible; overflow-y: clip; isolation: isolate; }
-.panel { z-index: 2; }
+.stage[data-shifting] ~ .panel { z-index: 2; }
 
 /* What is gone from the page and seen to go (motion.tsx). */
 .leaving, .leaving * { animation: none; pointer-events: none !important; }
-.leaving:not(.menu-over, .slid), .leaving > .menu { animation: go var(--go) var(--leave) forwards; }
-.sheet.leaving::backdrop { animation: clear var(--go) linear forwards; }
+.leaving:not(.menu-over, .slid), .leaving > .menu { animation: page-go var(--go) var(--leave) forwards; }
+.sheet.leaving::backdrop { animation: page-clear var(--go) linear forwards; }
 /* One sheet over another: there is one shade for both, and it stays for the one that is left. */
 .sheet.leaving.over::backdrop, .sheet[open] ~ .sheet::backdrop { animation: none; }
 .sheet.leaving.over::backdrop { background: none; }
