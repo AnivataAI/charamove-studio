@@ -209,3 +209,10 @@ export function useFronts(front: string): void {
     was.animate({ opacity: [1, 0], visibility: ['visible', 'visible'], zIndex: [3, 3] }, { duration: lasts('--come'), easing: 'linear' })
   })
 }
+
+/** Does `change`, to the look of all of the page at once, and has it fade over where the web view can. */
+export function fadeInto(change: () => void): void {
+  if (still() || !('startViewTransition' in document)) return change()
+  // Another change before it is over: that one is faded to instead.
+  document.startViewTransition(change).ready.catch(() => {})
+}

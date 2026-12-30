@@ -2,6 +2,7 @@
 // (studio.css); the window's own frame and dialogs are told too.
 
 import { getCurrentWindow } from '@tauri-apps/api/window'
+import { fadeInto } from './motion'
 import { desktop } from './system'
 
 export type Appearance = 'light' | 'dark'
@@ -46,10 +47,10 @@ export function chooseAppearance(next: Appearance | null): void {
   } catch {
     // Storage full or off: it is of this time only.
   }
-  mark()
+  fadeInto(mark)
   tellWindow()
 }
 
-system.addEventListener('change', mark)
+system.addEventListener('change', () => fadeInto(mark))
 mark()
 if (chosen) tellWindow()
