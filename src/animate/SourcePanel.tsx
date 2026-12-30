@@ -24,7 +24,7 @@ import { PlayerMark } from '../PlayerMark'
 import { portraitOf } from '../portraits'
 import { callOf, everyone, filmOf, idOf, otherOf, wholeFilm } from './cast'
 import { words } from './copy'
-import { MOST_CAST } from './document'
+import { LANGUAGES, MOST_CAST } from './document'
 import { readingsOf, unreadIn } from './hearing'
 import { LinesField } from './LinesPanel'
 import { perMinute, pulseOf, usualGap } from './pulse'
@@ -249,7 +249,7 @@ function SaidField({ host, film, onWords, onDone, onError }: { host: StudioHost,
   }, [film.words?.text])
   useEffect(() => {
     // Not looked at, they are read all the same: what has no reading is said.
-    if (!film.words || !(reading || film.words.language === 'ja')) return setKnown(null)
+    if (!film.words || !(reading || ['ja', 'ko'].includes(film.words.language))) return setKnown(null)
     let stale = false
     readingsOf(host, film.words).then(lines => { if (!stale) setKnown({ words: film.words!, lines }) }, error => { if (reading) onError(error) })
     return () => { stale = true }
@@ -297,7 +297,7 @@ function SaidField({ host, film, onWords, onDone, onError }: { host: StudioHost,
       }} />
       <textarea className="input words" rows={text === '' ? 3 : 4} placeholder={words.wordsPlace} aria-label={words.words} value={text} onChange={event => type(event.target.value)} onFocus={() => { before.current = text; typing.current = true }} onBlur={() => { typing.current = false; keep(text); if (text !== before.current) onDone() }} />
       {film.words && (
-        <Segments name={words.wordsLanguage} value={film.words.language} choices={(['ja', 'zh', 'en'] as const).map(language => ({ value: language, name: words.languages[language] }))} onPick={language => change({ ...film.words!, language })} />
+        <Segments name={words.wordsLanguage} value={film.words.language} choices={LANGUAGES.map(language => ({ value: language, name: words.languages[language] }))} onPick={language => change({ ...film.words!, language })} />
       )}
       {unread.length > 0 && <p className="hint" role="status">{words.unread(unread.length, unread[0])}</p>}
       {reading && read && (

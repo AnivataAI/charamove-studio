@@ -12,7 +12,7 @@ import { TEXT_SIZE } from './texts.ts'
 import { current } from '../host.ts'
 import type { Bench } from './bench.ts'
 import type { Step } from './commands.ts'
-import type { Captions, Film, Lettering, Part, Plan, PlanPart, Row, Segment } from './document.ts'
+import type { Captions, Film, Lettering, Part, Plan, PlanPart, Row, Segment, Words } from './document.ts'
 import type { Lack } from './figureRun.ts'
 import { characterOf, kindOfFile, MAKERS, ownTo } from '../characters.ts'
 import { characterKey } from '../livliv/about.ts'
@@ -504,7 +504,7 @@ export class Agent {
     const read = words!.language === 'en' ? null : await readingsOf(this.host, words!).catch(() => null)
     // Of what has no reading her mouth makes nothing.
     const mute = read ? unreadIn(lines.map(({ text }) => text), read, words!) : []
-    return { language: words!.language, ...(mute.length > 0 ? { without_reading: { lines: mute.length, first: mute[0], how: 'Kanji are left in read_as of these lines: no reading was found, and her mouth passes over them. Give readings (add_media: words), then fit_mouth.' } } : {}), ...(whole ? { source_text: words!.text } : {}), lines: lines.slice(from, from + MOST_LINES).map(({ text, at, until }, index) => ({ source_text: text, ...(at === undefined ? {} : { at }), ...(until === undefined ? {} : { until }), ...(read ? { read_as: read[from + index] } : {}) })), ...(lines.length > from + MOST_LINES ? { words_go_on_from: from + MOST_LINES } : {}), ...(words!.readings && Object.keys(words!.readings).length > 0 ? { readings: words!.readings } : {}) }
+    return { language: words!.language, ...(mute.length > 0 ? { without_reading: { lines: mute.length, first: mute[0], how: 'Kanji or hanja are left in read_as of these lines: no reading was found, and her mouth passes over them. Give readings (add_media: words), then fit_mouth.' } } : {}), ...(whole ? { source_text: words!.text } : {}), lines: lines.slice(from, from + MOST_LINES).map(({ text, at, until }, index) => ({ source_text: text, ...(at === undefined ? {} : { at }), ...(until === undefined ? {} : { until }), ...(read ? { read_as: read[from + index] } : {}) })), ...(lines.length > from + MOST_LINES ? { words_go_on_from: from + MOST_LINES } : {}), ...(words!.readings && Object.keys(words!.readings).length > 0 ? { readings: words!.readings } : {}) }
   }
 
   /** Lines of dialogue: where each is, and what is said in it. */
@@ -955,7 +955,7 @@ export class Agent {
   }
 
   /** Voices of dialogue, a line for each, or what is said in them. */
-  private async addLines({ as: role, path, text: given, language, readings }: { as: string, path?: string, text?: string, language?: 'ja' | 'zh' | 'en', readings?: Record<string, string> }, more: { by: By, read?: number }): Promise<Done> {
+  private async addLines({ as: role, path, text: given, language, readings }: { as: string, path?: string, text?: string, language?: Words['language'], readings?: Record<string, string> }, more: { by: By, read?: number }): Promise<Done> {
     const store = this.store()
     if (role !== 'voice' && role !== 'words') throw new NotDone('cannot_do', 'The open project is dialogue for a game: only voices, and words said in them, go in it.')
     const text = role === 'words' ? await this.wordsIn(store, given, path) : given
@@ -999,7 +999,7 @@ export class Agent {
     return words
   }
 
-  private async addMedia({ as: role, path, text: given, language, readings, at, who: id, base_rev }: { who?: string, as: 'voice' | 'backing' | 'effect' | 'picture' | 'image' | 'words' | 'performance', path?: string, text?: string, language?: 'ja' | 'zh' | 'en', readings?: Record<string, string>, at?: number, base_rev: string }, by: By): Promise<Done> {
+  private async addMedia({ as: role, path, text: given, language, readings, at, who: id, base_rev }: { who?: string, as: 'voice' | 'backing' | 'effect' | 'picture' | 'image' | 'words' | 'performance', path?: string, text?: string, language?: Words['language'], readings?: Record<string, string>, at?: number, base_rev: string }, by: By): Promise<Done> {
     const store = this.store()
     const read = this.read(base_rev)
     const who = this.whoIn(store.film, id)

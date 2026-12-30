@@ -10,7 +10,7 @@ import { Icon } from '../Icon'
 import { Sheet } from '../Sheet'
 import { clock, words } from './copy'
 import { readLines, unreadIn } from './hearing'
-import { endOf } from './document'
+import { endOf, LANGUAGES } from './document'
 import { linesIn, withoutLine } from './lines'
 import { sayLine } from './lineWork'
 import { readText } from './readText'
@@ -67,7 +67,7 @@ export function LinesField({ bench, state, film, last, onChoose, onVoices, onTab
           <Segments
             name={words.wordsLanguage}
             value={own.language}
-            choices={(['ja', 'zh', 'en'] as const).map(language => ({ value: language, name: words.languages[language] }))}
+            choices={LANGUAGES.map(language => ({ value: language, name: words.languages[language] }))}
             onPick={language => {
               if (language === own.language) return
               try {

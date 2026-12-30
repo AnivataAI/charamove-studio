@@ -28,6 +28,11 @@ test('a long one is parted between words, and no row begins with a mark', () => 
   assert.ok(rowsOf(set('夜の窓に星が降るように君の声を探してる', { rows: 1 })).length === 1)
 })
 
+test('Korean is a language of its own, parted at its spaces', () => {
+  assert.deepEqual([languageOf('사랑해', false), languageOf('사랑(愛)', true), languageOf('愛', true)], ['ko', 'ko', 'ja'])
+  assert.deepEqual(piecesOf('같이 바다로 가자, 응?', 'ko').map(piece => piece.trim()), ['같이', '바다로', '가자,', '응?'])
+})
+
 test('little words go with what they follow, others begin anew', () => {
   assert.deepEqual(piecesOf('夜には星が降るから', 'ja').at(0), '夜には')
   assert.ok(piecesOf('ひとりぼっちのよるにはほしをかぞえて', 'ja').length > 2)

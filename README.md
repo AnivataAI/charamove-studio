@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  English · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ja.md">日本語</a>
+  English · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a>
 </p>
 
 <p align="center">
@@ -34,7 +34,7 @@ Charamove Studio works with **figures**: flat drawings split into layers, which 
 
 **Make a video**
 
-- Add a voice and its text. The app drafts the lip sync, head and body movement, expressions, camera and captions, and you adjust them on a timeline. Text-based lip sync supports Japanese, Chinese and English.
+- Add a voice and its text. The app drafts the lip sync, head and body movement, expressions, camera and captions, and you adjust them on a timeline. Text-based lip sync supports Japanese, Chinese, English and Korean.
 - Add music, and the movement follows the beat.
 - Put up to six characters in one scene, over a picture, a video or an animated background written in code.
 - Capture a facial performance from a video. The video stays on your computer.

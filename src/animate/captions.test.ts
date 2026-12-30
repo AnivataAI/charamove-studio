@@ -54,6 +54,11 @@ test('a long caption goes on rows that are even, parted after a mark, never with
   const tall = { ...film, frame: { ...film.frame, height: 1920 } }
   for (const { text } of rowsOf(tall, 'どうしてもわすれられないあのひのことをいまもまだおぼえている').rows.slice(1)) assert.doesNotMatch(text, /^[っゃゅょーん]/)
   for (const said of ['She looked at me and said "hold on to the light that never fades"', 'Y entonces me dijo ¿dónde estás ahora mi amor?']) assert.ok(rowsOf(tall, said).rows.every(({ text }) => !/[\s]?["¿]$/.test(text) || text.endsWith('fades"')))
+  // Korean is parted at its spaces alone, and in letters of its own.
+  const korean = '우리 함께 바다를 보러 가자, 카메라와 겉옷도 꼭 챙겨 와'
+  const { rows: parts } = rowsOf(film, korean)
+  assert.ok(parts.length > 1 && parts.every(({ font }) => font.includes('"Malgun Gothic"')))
+  assert.equal(parts.map(({ text }) => text).join(' '), korean)
   // One word longer than the frame is wide.
   assert.equal(rowsOf(film, 'x'.repeat(200)).rows.map(({ text }) => text).join('').length, 200)
   const two = rowsOf(film, 'a\nb', '译')

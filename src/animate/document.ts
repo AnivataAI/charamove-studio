@@ -28,8 +28,8 @@ import { beatsIn } from './pulse.ts'
 import { wrongRecording } from './recording.ts'
 
 export const FORMAT = 'myriad-animation'
-/** The newest there is. A film is of the first until there is something in it that the first does not know: captions, then shots, then videos, then lines of dialogue, then lettering, then a LivLiv character, then a curve of one's own, then a laugh, then a Catchlight character, then what was recorded of a face, then more than one figure, or when each is seen, then a scene drawn by code, then one that works on the picture, then a shot that leans, is held by hand or has depth, then a scene that is for one figure alone, then what is set of one and changes as it goes on, then captions that keep off faces, then the parts of the figures, then a beam and a mouth of another size, then a shot of one alone, then a picture that lies somewhere or what changes as it goes on, then a wink and moves of one part that go on together, then moves written control by control, then sounds beside the voice and the music, then one brow raised by itself and how a hand waves, then the looks that live and the signs beside a head, then the small moves done once, then curves of more controls, then the halves of a shot that go on as one. */
-export const VERSION = 37
+/** The newest there is. A film is of the first until there is something in it that the first does not know: captions, then shots, then videos, then lines of dialogue, then lettering, then a LivLiv character, then a curve of one's own, then a laugh, then a Catchlight character, then what was recorded of a face, then more than one figure, or when each is seen, then a scene drawn by code, then one that works on the picture, then a shot that leans, is held by hand or has depth, then a scene that is for one figure alone, then what is set of one and changes as it goes on, then captions that keep off faces, then the parts of the figures, then a beam and a mouth of another size, then a shot of one alone, then a picture that lies somewhere or what changes as it goes on, then a wink and moves of one part that go on together, then moves written control by control, then sounds beside the voice and the music, then one brow raised by itself and how a hand waves, then the looks that live and the signs beside a head, then the small moves done once, then curves of more controls, then the halves of a shot that go on as one, then the moves of LivLiv’s player, then words in Korean. */
+export const VERSION = 38
 const OLDEST = 1
 const KNOWN_SINCE: Partial<Record<Row, number>> = { caption: 2, camera: 3 }
 /** The version that knows of lines of dialogue. */
@@ -102,6 +102,8 @@ export const FINER_SINCE = 35
 export const HALVES_SINCE = 36
 /** And that of the moves LivLiv's player has of its own (../livliv/acts.ts). */
 export const ACTS_SINCE = 37
+/** And that of words that are Korean. */
+export const KOREAN_SINCE = 38
 /** And that of a mouth that opens less or more than usual. */
 export const MOUTH_SIZE_SINCE = 23
 /** How much less and how much more it may. */
@@ -322,10 +324,12 @@ export function wrongScene(scene: unknown): string | null {
     ? null : `a scene must be a name of up to 100 letters and code of 1 to ${MOST_CODE}`
 }
 
+/** The languages the mouth is shaped by the words of. */
+export const LANGUAGES = ['ja', 'zh', 'en', 'ko'] as const
 /** What is said or sung, to shape the mouth by. */
 export interface Words {
   text: string
-  language: 'ja' | 'zh' | 'en'
+  language: (typeof LANGUAGES)[number]
   /** How words are read where it is not as usual, by how they are written. */
   readings?: Record<string, string>
 }
@@ -599,8 +603,8 @@ export const isClip = (clip: unknown): clip is string => typeof clip === 'string
 
 const isWith = (value: unknown): value is readonly string[] => Array.isArray(value) && value.length <= MOST_WITH && new Set(value).size === value.length && value.every(isClip)
 
-const LINES_WRONG = `action.lines must be language ja, zh or en, writes one of ${WRITTEN.join(', ')}, and readings: words, each with how it is said`
-const isLines = (value: unknown): value is Lines => isObject(value) && ['ja', 'zh', 'en'].includes(value.language as string) && WRITTEN.includes(value.writes as never)
+const LINES_WRONG = `action.lines must be language ${LANGUAGES.join(', ')}, writes one of ${WRITTEN.join(', ')}, and readings: words, each with how it is said`
+const isLines = (value: unknown): value is Lines => isObject(value) && LANGUAGES.includes(value.language as never) && WRITTEN.includes(value.writes as never)
   && (value.readings === undefined || (isObject(value.readings) && Object.values(value.readings).every(read => typeof read === 'string')))
 
 /** What is wrong with a film as an action; null when nothing is, or it is none. */
@@ -948,7 +952,7 @@ function standIn(value: unknown, plain: Film['stand']): Film['stand'] {
     ...(stand.flip === true ? { flip: true } : {}),
   }
 }
-const wordsIn = (value: unknown): Words | undefined => (isObject(value) && typeof value.text === 'string' && ['ja', 'zh', 'en'].includes(String(value.language)) ? value as unknown as Words : undefined)
+const wordsIn = (value: unknown): Words | undefined => (isObject(value) && typeof value.text === 'string' && LANGUAGES.includes(value.language as never) ? value as unknown as Words : undefined)
 const draftIn = (value: unknown): Film['draft'] => (isObject(value) && within(value.lively, 0, 2) && Number.isInteger(value.take) ? value as Film['draft'] : undefined)
 
 /** Whether `id` can be another's. */
@@ -1072,6 +1076,11 @@ export function turnsSince({ segments, figure, others }: Pick<Film, 'segments' |
   return segments.some(({ kind, values, who }) => kind === 'curves' && values !== undefined && ('torso' in values || 'follow' in values) && theirs(who)) ? ACTS_SINCE : OLDEST
 }
 
+/** The version that knows the languages of all that is said in `film`. */
+export function wordsSince({ words, action, others = [] }: Pick<Film, 'words' | 'action' | 'others'>): number {
+  return [words, action?.lines, ...others.map(other => other.words)].some(each => each?.language === 'ko') ? KOREAN_SINCE : OLDEST
+}
+
 /** `film`, which is changed, with a look for the captions there are, and of the version that knows what is in it. */
 export function withLook(film: Film, look?: Captions): Film {
   // As they are they are the same ones: what is drawn by them is not drawn again.
@@ -1079,7 +1088,7 @@ export function withLook(film: Film, look?: Captions): Film {
     const { out: _, ...captions } = film.captions ?? look ?? firstCaptions(film.frame)
     film.captions = captions
   }
-  film.version = film.segments.reduce((most, segment) => Math.max(most, versionFor(segment)), Math.max(film.version, film.action?.lines ? LINES_SINCE : OLDEST, film.lettering ? LETTERING_SINCE : OLDEST, film.fades ? COVERS_SINCE : OLDEST, captionsSince(film.captions), turnsSince(film), film.mouthSize !== undefined ? MOUTH_SIZE_SINCE : OLDEST, film.plan ? PLAN_SINCE : OLDEST, ...(film.plan?.put ?? []).map(versionFor), figureSince(film.figure), ...(film.others ?? []).map(({ figure }) => figureSince(figure)), film.others?.length ? CAST_SINCE : OLDEST, ...Object.values(film.scenes ?? {}).map(sceneSince)))
+  film.version = film.segments.reduce((most, segment) => Math.max(most, versionFor(segment)), Math.max(film.version, wordsSince(film), film.action?.lines ? LINES_SINCE : OLDEST, film.lettering ? LETTERING_SINCE : OLDEST, film.fades ? COVERS_SINCE : OLDEST, captionsSince(film.captions), turnsSince(film), film.mouthSize !== undefined ? MOUTH_SIZE_SINCE : OLDEST, film.plan ? PLAN_SINCE : OLDEST, ...(film.plan?.put ?? []).map(versionFor), figureSince(film.figure), ...(film.others ?? []).map(({ figure }) => figureSince(figure)), film.others?.length ? CAST_SINCE : OLDEST, ...Object.values(film.scenes ?? {}).map(sceneSince)))
   return film
 }
 

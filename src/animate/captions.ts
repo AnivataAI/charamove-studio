@@ -21,11 +21,13 @@ const FONTS: Record<'sans' | 'serif', Record<Language, string>> = {
   sans: {
     ja: '"Hiragino Sans", "Yu Gothic UI", "Noto Sans CJK JP", "Noto Sans JP", sans-serif',
     zh: '"PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", sans-serif',
+    ko: '"Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans CJK KR", "Noto Sans KR", sans-serif',
     en: '-apple-system, "Segoe UI", "Noto Sans", system-ui, sans-serif',
   },
   serif: {
     ja: '"Hiragino Mincho ProN", "Yu Mincho", "Noto Serif CJK JP", "Noto Serif JP", serif',
     zh: '"Songti SC", "SimSun", "Noto Serif CJK SC", "Noto Serif SC", serif',
+    ko: '"AppleMyungjo", "Batang", "Noto Serif CJK KR", "Noto Serif KR", serif',
     en: 'Georgia, "Noto Serif", serif',
   },
 }

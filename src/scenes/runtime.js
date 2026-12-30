@@ -236,13 +236,13 @@ function declared(params) {
 
 /** By the language of what is set: the same letter is not drawn the same in each. */
 const FACES = {
-  sans: { ja: '"Hiragino Sans","Yu Gothic","Noto Sans CJK JP",sans-serif', zh: '"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif', en: '"Helvetica Neue","Segoe UI",Arial,sans-serif' },
-  serif: { ja: '"Hiragino Mincho ProN","Yu Mincho","Noto Serif CJK JP",serif', zh: '"Songti SC","SimSun","Noto Serif CJK SC",serif', en: 'Georgia,"Times New Roman",serif' },
+  sans: { ja: '"Hiragino Sans","Yu Gothic","Noto Sans CJK JP",sans-serif', zh: '"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif', ko: '"Apple SD Gothic Neo","Malgun Gothic","Noto Sans CJK KR","Noto Sans KR",sans-serif', en: '"Helvetica Neue","Segoe UI",Arial,sans-serif' },
+  serif: { ja: '"Hiragino Mincho ProN","Yu Mincho","Noto Serif CJK JP",serif', zh: '"Songti SC","SimSun","Noto Serif CJK SC",serif', ko: '"AppleMyungjo","Batang","Noto Serif CJK KR","Noto Serif KR",serif', en: 'Georgia,"Times New Roman",serif' },
 }
 /** So many lines are kept as they were set. */
 const MOST_SET = 400
-const SANS = '"Hiragino Sans","PingFang SC","Yu Gothic","Microsoft YaHei","Noto Sans CJK JP",sans-serif'
-const SERIF = '"Hiragino Mincho ProN","Songti SC","Yu Mincho","SimSun","Noto Serif CJK JP",serif'
+const SANS = '"Hiragino Sans","PingFang SC","Yu Gothic","Microsoft YaHei","Noto Sans CJK JP","Apple SD Gothic Neo","Malgun Gothic",sans-serif'
+const SERIF = '"Hiragino Mincho ProN","Songti SC","Yu Mincho","SimSun","Noto Serif CJK JP","AppleMyungjo","Batang",serif'
 
 const VERTEX = `#version 300 es
 uniform vec2 _size; out vec2 uv; out vec2 at;

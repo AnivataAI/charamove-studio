@@ -8,7 +8,7 @@ import type { Film, Lines, Media, Segment } from './document.ts'
 import type { Phrase } from './draft.ts'
 import { Video } from './video.ts'
 import { done } from './commands.ts'
-import { endOf, goesAlong, LONGEST } from './document.ts'
+import { endOf, goesAlong, LANGUAGES, LONGEST } from './document.ts'
 import { draft } from './draft.ts'
 import { saidOf } from './hearing.ts'
 import { GAP, linesIn, matched, nameOfFile, spanOf, withLines, withVoice } from './lines.ts'
@@ -35,7 +35,7 @@ const inOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base
 /** Which language most of `texts` are in. */
 function languageAmong(texts: readonly string[]) {
   const all = texts.map(languageOf)
-  return (['ja', 'zh', 'en'] as const).map(language => ({ language, many: all.filter(one => one === language).length })).sort((a, b) => b.many - a.many)[0].language
+  return LANGUAGES.map(language => ({ language, many: all.filter(one => one === language).length })).sort((a, b) => b.many - a.many)[0].language
 }
 
 /** What has the dialogue be in the language of `texts`, where nothing was said in it before. */
