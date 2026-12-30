@@ -10,7 +10,7 @@ test('Korean is read as its letters sound together, and what is read so stays', 
   const said = {
     좋아: '조아', 같이: '가치', 굳이: '구지', 국물: '궁물', 입니다: '임니다', 신라: '실라', 독립: '동닙', 심리: '심니', 없어: '업써', 앉아: '안자', 닭이: '달기', 못해: '모태', 괜찮아: '괜차나', 싫어: '시러',
     읽다: '익따', 밟다: '밥따', 넓다: '널따', 맑게: '말께', 꽃잎: '꼰닙', 풀잎: '풀립', 뚫는: '뚤른', 많고: '만코', 축하: '추카', 닮고: '담꼬', 좋습니다: '조씀니다', 못: '몯', 강아지: '강아지',
-    너의: '너에', 회의: '회이', 의사: '의사', 희망: '히망', ㅋㅋ: '크크', '안녕, love!': '안녕, love!',
+    너의: '너에', 사람의: '사라메', 한국의: '한구게', 합의: '하비', 열의: '여리', 우주의: '우주에', 민주주의: '민주주이', 'Anna의 집': 'Anna에 집', 닫혀: '다쳐', 회의: '회이', 의사: '의사', 희망: '히망', ㅋㅋ: '크크', '안녕, love!': '안녕, love!',
   }
   for (const [written, own] of Object.entries(said)) assert.deepEqual([koreanSaid(written), koreanSaid(own)], [own, own])
   // As a file's name on a Mac has them.
@@ -18,7 +18,7 @@ test('Korean is read as its letters sound together, and what is read so stays', 
 })
 
 test('numbers are read: in Korean’s own where things are counted so', () => {
-  for (const [written, own] of Object.entries({ '3시': '세시', '20살': '스무살', '3개월': '삼개월', '100개': '백깨', '010': '공일공', '10000': '만', '3.5': '삼저모', '1,200': '처니백', '0': '영' })) assert.equal(koreanSaid(written), own, written)
+  for (const [written, own] of Object.entries({ '3시': '세시', '20살': '스무살', '3개월': '삼개월', '100개': '백깨', '010': '공일공', '10000': '만', '3.5': '삼저모', '1,200': '처니백', '0': '영', '6월 10일': '유월 시빌', '10월': '시월', '6개월': '육깨월', '1번째': '첫뻔째', '3가지': '세가지', '99%': '구십꾸퍼센트', '010-1234': '공일공-일리삼사' })) assert.equal(koreanSaid(written), own, written)
 })
 
 test('the mouth goes by how Korean sounds', () => {

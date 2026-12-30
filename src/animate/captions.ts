@@ -130,7 +130,7 @@ function wrapped(text: string, width: number, language: Language, wide: (text: s
 /** What language a caption is in: kanji alone are read as the film's words are. */
 export const spokenIn = (film: Pick<Film, 'words'>, text: string): Language => {
   const own = languageOf(text)
-  return own === 'zh' && film.words ? (film.words.language === 'ja' ? 'ja' : 'zh') : own
+  return own === 'zh' && film.words ? (film.words.language === 'en' ? 'zh' : film.words.language) : own
 }
 
 /** Where a caption stands in the frame, row by row. */
