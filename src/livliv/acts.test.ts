@@ -125,6 +125,8 @@ test('in a film they go along with whatever she does, several at once, and move 
   assert.ok(turned.version < ACTS_SINCE)
   const hers = done(turned, [{ do: 'film', set: { figure: { key: `livliv:${'a'.repeat(64)}`, package: 'a'.repeat(64), name: 'A', kind: 'livliv' } } }], 'hand')
   assert.deepEqual([hers.version, readFilm(JSON.parse(JSON.stringify({ ...hers, version: 35 })))!.film.version], [ACTS_SINCE, ACTS_SINCE])
+  const later = done({ ...hers, version: 35, segments: [] }, [{ do: 'add', segment: { row: 'her', part: 'motion', kind: 'curves', start: 0, duration: 2, values: { torso: 1 } } }], 'hand')
+  assert.equal(later.version, ACTS_SINCE)
   assert.deepEqual([...heldAt(turned, 1)], [['headPitch', 1], ['torsoTurn', 1]])
   assert.deepEqual([quietAt(film, 2), quietAt(film, 4.5), quietAt(bare, 9)], [1, 0, 1])
   const giggle = film.segments.find(({ kind }) => kind === 'giggle')!

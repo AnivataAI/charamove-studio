@@ -456,7 +456,8 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
   segments = toEnd(segments as Segment[], was, next.seconds)
   if (next.action?.lines && next.version < LINES_SINCE) next = { ...next, version: LINES_SINCE }
   if (next.captions && next.version < captionsSince(next.captions)) next = { ...next, version: captionsSince(next.captions) }
-  if (next.version < turnsSince(next)) next = { ...next, version: turnsSince(next) }
+  const turns = turnsSince({ ...next, segments: segments.filter(segment => segment !== null) })
+  if (next.version < turns) next = { ...next, version: turns }
   if (next.mouthSize !== undefined && next.version < MOUTH_SIZE_SINCE) next = { ...next, version: MOUTH_SIZE_SINCE }
   /** As one wants it, by itself or with a plan. */
   const takesOut = steps.some(step => step.do === 'remove' || step.do === 'excise' || (step.do === 'plan' && step.take !== undefined))

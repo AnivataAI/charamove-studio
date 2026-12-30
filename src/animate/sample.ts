@@ -492,17 +492,22 @@ const FREE = [0.15, 0.3] as const
 /** How much of her mouth is free at `time`, 0 while something is said or it is a recorded one, 1 well before and after. */
 export function quietAt(film: Film, time: number): number {
   const lanes = lanesOf(film)
-  const mouthed = performedAt(film, lanes, time).reduce((sum, { segment, by }) => sum + (segment.mouth === 'own' ? by : 0), 0)
+  const taken = performedAt(film, lanes, time).reduce((sum, { by }) => sum + by, 0)
   let off = Infinity
   for (const each of lanes.mouth) off = Math.min(off, Math.max(each.on - time, time - each.off, 0))
-  return Math.max(0, 1 - mouthed) * Math.max(0, Math.min(1, (off - FREE[0]) / (FREE[1] - FREE[0])))
+  return Math.max(0, 1 - taken) * Math.max(0, Math.min(1, (off - FREE[0]) / (FREE[1] - FREE[0])))
 }
 
 /** How much curves have of each control of hers at `time`, by what it is of the driver: they take the place of all else in it. */
 export function heldAt(film: Film, time: number): ReadonlyMap<string, number> {
   const held = new Map<string, number>()
-  for (const [control, lane] of lanesOf(film).motions) {
-    const left = active(lane, time, true).reduce((left, { share }) => left * (1 - bounded(share, 0)), 1)
+  const lanes = lanesOf(film)
+  const performances = performedAt(film, lanes, time)
+  const taken = Math.min(1, performances.reduce((sum, { by }) => sum + by, 0))
+  const leftBy = (lane: readonly Segment[]) => active(lane, time, true).reduce((left, { share }) => left * (1 - bounded(share, 0)), 1)
+  for (const [control, lane] of lanes.motions) {
+    // As in `momentOf`: where she does what was recorded, only the curves over it count.
+    const left = isRecorded(control) ? performances.reduce((sum, { segment, by }) => sum + leftBy(ontop(lane, segment)) * by, leftBy(lane) * (1 - taken)) : leftBy(lane)
     if (left < 1) held.set(CONTROLS[control].of, 1 - left)
   }
   return held
