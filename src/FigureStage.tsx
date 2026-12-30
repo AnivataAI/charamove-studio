@@ -30,6 +30,7 @@ import type { Boned } from './usePieceBones'
 import type { Seeing } from './follow'
 import { OnStage } from './onStage'
 import { aimMoved } from './reach'
+import { deviationOf } from './playing'
 import { gone, seenOn } from './worn'
 
 interface Props {
@@ -223,8 +224,7 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, living = null, 
         return
       }
       stageRef.current = stage
-      // The driving keeps it to itself: the stage's own snapshot is without it.
-      if (arms) arms.current = Object.assign(stage, { deviation: () => driving['envelopeResult'].transferredEnergy })
+      if (arms) arms.current = Object.assign(stage, { deviation: () => deviationOf(driving) })
       drivingRef.current = driving
       restRef.current = { ...driving.target }
       fit()

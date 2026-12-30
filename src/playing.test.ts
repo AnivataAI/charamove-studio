@@ -1,8 +1,9 @@
 import type { Anime25DDebugSnapshot } from '@myriad-you/figure-player'
 import type { Playing } from './playing.ts'
+import { Anime25DBasicDriving } from '@myriad-you/figure-player'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { milliseconds, playingNow } from './playing.ts'
+import { deviationOf, milliseconds, playingNow } from './playing.ts'
 
 const cost = { samples: 1, frameCpuMs: 1.234, deformMs: 0.5, uploadSubmitMs: 0.25, deformedVertices: 1200.4, skippedVertices: 300, uploadedBytes: 20480, savedUploadBytes: 1024, drawCalls: 40.2 }
 const playing = (samples: number): Playing => ({ deviation: () => 0.126, debugSnapshot: () => ({
@@ -27,6 +28,20 @@ test('what is played: the open mouths together, how far she may go in percent, a
   assert.deepEqual(now.range, { pitch: 80, torso: 100, sleeve: 46 })
   assert.equal(now.deviation, 13)
   assert.deepEqual(now.cost, { frame: 1.234, deform: 0.5, upload: 0.25, vertices: 1200, skipped: 300, kilobytes: 20, saved: 1, draws: 40 })
+})
+
+test('looking all the way down is held back where she may not go so far, and only there', () => {
+  const held = (limit: number, headPitch: number) => {
+    const all = { startsAt: 1, limit: 1 }
+    const driving = new Anime25DBasicDriving(() => 0.5)
+    driving.bind({ standing: false, headRidesBody: 0 }, { highCollar: false, armMotion: true, pitch: { startsAt: limit * 0.7, limit }, torso: all, rigidArm: all, headTurn: all, headTilt: all })
+    driving.set({ headPitch, idleSway: false })
+    driving.step(1 / 60, 0)
+    return deviationOf(driving)
+  }
+  assert.ok(held(0.8, 1) > 0.1)
+  assert.equal(held(0.8, 0), 0)
+  assert.equal(held(1, 0.5), 0)
 })
 
 test('no frame measured yet is told from one that cost nothing', () => {

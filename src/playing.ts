@@ -1,13 +1,20 @@
 // What the player says of the figure it draws: what of her moves, how far it lets her, and what a frame costs.
 
-import type { Anime25DDebugSnapshot } from '@myriad-you/figure-player'
+import type { Anime25DBasicDriving, Anime25DDebugSnapshot } from '@myriad-you/figure-player'
 
 /** The stage, as far as it tells what it plays. */
 export interface Playing {
   debugSnapshot: () => Anime25DDebugSnapshot
-  /** How much of what she was to do in the last frame went past her range and was held back: 1 is all of one movement's reach. */
+  /** `deviationOf` what drives her. */
   deviation: () => number
 }
+
+/**
+ * How much of what she was to do in the last frame was held back, near the end of her range or past it: 1 is all of one
+ * movement's reach, and several add up. Turns of the body and the moves of a single arm are held back uncounted. The
+ * driving keeps it to itself: the stage's own snapshot is without it.
+ */
+export const deviationOf = (driving: Anime25DBasicDriving): number => driving['envelopeResult'].transferredEnergy
 
 /** Per frame, as lately measured. */
 interface Cost {

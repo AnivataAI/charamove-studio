@@ -285,8 +285,8 @@ const zh = {
   healthTrial: '当前为预览的检查结果。',
   playing: {
     title: '播放检查',
-    hint: '画面上的形象正在播放时的数值，每帧的为近期平均。运动偏差为超出动作范围而收回的部分。',
-    hintDraft: '正在编辑：图层数、动作范围和运动偏差为更改前的数值，每帧的数值已包含更改，为近期平均。运动偏差为超出动作范围而收回的部分。',
+    hint: '画面上的形象正在播放时的数值，每帧的为近期平均。运动偏差为接近或超出动作范围时收回的部分，各部位合计，不含转身和单侧手臂的动作。',
+    hintDraft: '正在编辑：图层数、动作范围和运动偏差为更改前的数值，每帧的数值已包含更改，为近期平均。运动偏差为接近或超出动作范围时收回的部分，各部位合计，不含转身和单侧手臂的动作。',
     layers: '播放图层',
     count: (layers: number) => `${layers} 层`,
     hair: '头发物理',
@@ -1013,8 +1013,8 @@ const ja: Copy = {
   healthTrial: 'プレビューの点検結果です。',
   playing: {
     title: '再生の点検',
-    hint: '画面のフィギュアを再生中の数値です。1 フレームの値は直近の平均です。動きのずれは、動作範囲を超えたため抑えた分です。',
-    hintDraft: '編集中です。レイヤー数、動作範囲、動きのずれは変更前の値、1 フレームの値は変更後の直近の平均です。動きのずれは、動作範囲を超えたため抑えた分です。',
+    hint: '画面のフィギュアを再生中の数値です。1 フレームの値は直近の平均です。動きのずれは、動作範囲に近づくか超えたときに抑えた分の合計で、体の回転と片腕ごとの動きは含みません。',
+    hintDraft: '編集中です。レイヤー数、動作範囲、動きのずれは変更前の値、1 フレームの値は変更後の直近の平均です。動きのずれは、動作範囲に近づくか超えたときに抑えた分の合計で、体の回転と片腕ごとの動きは含みません。',
     layers: '再生レイヤー',
     count: layers => `${layers} 枚`,
     hair: '髪の物理',
@@ -1726,8 +1726,8 @@ const en: Copy = {
   healthTrial: 'Results for the preview.',
   playing: {
     title: 'Playback',
-    hint: 'Live values for the figure on screen. Per-frame values are recent averages. Motion deviation is movement held back for going past the motion range.',
-    hintDraft: 'Editing: layer counts, motion range and motion deviation are from before the changes. Per-frame values include them, as recent averages. Motion deviation is movement held back for going past the motion range.',
+    hint: 'Live values for the figure on screen. Per-frame values are recent averages. Motion deviation is the total movement held back near or past the motion range, without body turns and the moves of a single arm.',
+    hintDraft: 'Editing: layer counts, motion range and motion deviation are from before the changes. Per-frame values include them, as recent averages. Motion deviation is the total movement held back near or past the motion range, without body turns and the moves of a single arm.',
     layers: 'Layers played',
     count: layers => `${layers}`,
     hair: 'Hair physics',
