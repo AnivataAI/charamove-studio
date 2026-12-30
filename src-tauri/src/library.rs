@@ -306,7 +306,17 @@ impl Library {
                     && new.contains(id)
                 {
                     let when = std::time::UNIX_EPOCH + std::time::Duration::from_millis((*made).min(1 << 42));
-                    let _ = fs::File::open(self.root.join("packages").join(id)).and_then(|folder| folder.set_modified(when));
+                    let path = self.root.join("packages").join(id);
+                    #[cfg(windows)]
+                    let folder = {
+                        // Opening a directory on Windows requires FILE_FLAG_BACKUP_SEMANTICS.
+                        // Request only FILE_WRITE_ATTRIBUTES to restore the recorded timestamp.
+                        use std::os::windows::fs::OpenOptionsExt;
+                        fs::OpenOptions::new().access_mode(0x100).custom_flags(0x0200_0000).open(path)
+                    };
+                    #[cfg(not(windows))]
+                    let folder = fs::File::open(path);
+                    let _ = folder.and_then(|folder| folder.set_modified(when));
                 }
             }
             let mut versions: Vec<String> = Vec::new();
