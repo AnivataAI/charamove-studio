@@ -129,7 +129,7 @@ Add these under **Source**. Files are copied into the app, and the originals are
 
 **Generate draft** lays out head, body, expressions, gaze, hands, mouth, camera, captions and backdrops from the voice and its text. It is made by itself when you first add a voice; **Regenerate** makes another.
 
-- Japanese is read with a dictionary, Chinese by pinyin, English with a pronouncing dictionary, and Korean by the rules of its spelling, numbers included. Wrong readings can be corrected beside the text.
+- Japanese is read with a dictionary, Chinese by pinyin, English with a pronouncing dictionary, and Korean by the rules of its spelling, with numbers, dates, times and common units read out. Wrong readings can be corrected beside the text.
 - Without text, the mouth follows the sound alone and may miss sounds made with closed lips (m, b, p).
 - For loud singing, **Mouth size** under **Picture** opens the mouth up to one and a half times as far, throughout the film. **Mouth offset** moves it all earlier or later.
 - **Opening and ending** under **Picture** fades the whole film in from a colour and out to it, words included. Sound does not fade with it.

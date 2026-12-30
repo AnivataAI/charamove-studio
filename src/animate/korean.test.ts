@@ -21,6 +21,23 @@ test('numbers are read: in Korean’s own where things are counted so', () => {
   for (const [written, own] of Object.entries({ '3시': '세시', '20살': '스무살', '3개월': '삼개월', '100개': '백깨', '010': '공일공', '10000': '만', '3.5': '삼저모', '1,200': '처니백', '0': '영', '6월 10일': '유월 시빌', '10월': '시월', '6개월': '육깨월', '1번째': '첟뻔째', '3가지': '세가지', '99%': '구십꾸퍼센트', '010-1234': '공일공-이리삼사' })) assert.equal(koreanSaid(written), own, written)
 })
 
+test('words that go their own way, and stations, are said so', () => {
+  const said = {
+    서울역: '서울력', 신촌역: '신촌녁', 대전역에: '대전녀게', 무기징역: '무기징역', 번역: '버녁', 자동번역은: '자동버녀근', 지역: '지역', 담요: '담뇨', 한여름: '한녀름', 식용유: '시굥뉴', 맛없어: '마더버', 겉옷도: '거돋또', 첫인상: '처딘상', 넓적한: '넙쩌칸', 의견란: '의견난', '못 해': '모 태',
+    '별일 없어': '별릴 업써', '마지막일까': '마지마길까', 스물여덟: '스물려덜', 교육: '교육',
+  }
+  for (const [written, own] of Object.entries(said)) assert.deepEqual([koreanSaid(written), koreanSaid(own)], [own, own])
+})
+
+test('days, hours, units and more that is counted are read', () => {
+  const said = {
+    16: '심뉵', 116: '백씸뉵', '26살': '스물려섣쌀', '2026-06-10': '이처니심늉년 유월 시빌', '2026-13-40': '이처니심뉵-십쌈-사십', '7:30': '일곱씨 삼십뿐', '12:00': '열두시', '12:30:45': '시비:삼십:사시보',
+    '15시': '시보시', '15시간': '열다섣씨간', '24시간': '이십싸시간', '3장': '세장', 제3장: '제삼장', '이제 3시': '이제 세시', '어제 2명': '어제 두명', '문제 3가지': '문제 세가지', '7:30분': '일곱씨 삼십뿐', '9:16 비율': '구:심뉵 비율', '2026. 6. 10': '이처니심늉년 유월 시빌', '5%p': '오퍼센트p', '1592-1598': '처노백꾸시비-처노백꾸십팔', '2배속': '이배속', '3배': '세배', '3골': '세골', '50골드': '오십꼴드', '5kg': '오킬로그램', '180cm': '백팔십쎈티미터', '25°C': '이시보도', '5G': '오G',
+    '1588-1234': '이로팔팔-이리삼사', '010-1234-5678 원하면': '공일공-이리삼사-오육칠팔 원하면', '5 줄였어': '오 주려써', '2019-2020': '이천십꾸-이처니십',
+  }
+  for (const [written, own] of Object.entries(said)) assert.deepEqual([koreanSaid(written), koreanSaid(own)], [own, own])
+})
+
 test('the mouth goes by how Korean sounds', () => {
   const shapes = (text: string) => saidIn([{ text }], 'ko').filter(({ sound }) => sound !== '_').map(({ sound, shape }) => `${sound}:${shape ?? '-'}`).join(' ')
   assert.equal(shapes('밥'), 'T:closed a:a T:closed')

@@ -74,6 +74,21 @@ function saidAs(word: string): string {
   return all.map(letterOf).join('')
 }
 
+/** Words that are not said as the rules have it, `as written:as the rules then say it right`: an n put between two words, or the first said by itself. */
+const pairs = (all: string) => new Map(all.trim().split(/\s+/).map(pair => pair.split(':') as [string, string]))
+/** These wherever they are in a word, */
+const ODD = pairs(`담요:담뇨 솜이불:솜니불 홑이불:홑니불 색연필:색년필 식용유:식용뉴 휘발유:휘발뉴 알약:알냑 물약:물냑 두통약:두통냑 소독약:소독냑 집안일:집안닐 앞이마:앞니마 옛이야기:옛니야기 한여름:한녀름 늦여름:늦녀름 신여성:신녀성
+  급행열차:급행녈차 직행열차:직행녈차 야간열차:야간녈차 맛없:맏업 멋없:먿업 겉옷:걷옷 윗옷:윋옷 헛웃:헏웃 첫인상:처딘상 웃어른:욷어른 값어치:갑어치 넓적:넙적 넓죽:넙죽 몇월:멷월
+  의견란:의견난 생산량:생산냥 생산력:생산녁 결단력:결단녁 판단력:판단녁 추진력:추진녁 공권력:공권녁 상견례:상견녜 입원료:입원뇨 횡단로:횡단노 음운론:음운논 이원론:이원논 동원령:동원녕`)
+/** and these where one begins. */
+const ODD_FIRST = pairs('맨입:맨닙 한입:한닙 막일:막닐 밭일:밭닐 별일:별닐 볼일:볼닐 할일:할닐')
+const ANY_ODD = new RegExp(`${[...ODD.keys()].join('|')}|(?<![가-힣])(?:${[...ODD_FIRST.keys()].join('|')})(?!곱)`, 'g')
+/** Words that end in 역 themselves; any other it ends is a station, with an n before it: 서울역 as 서울력. */
+const NO_STATION = new Set('영역 번역 통역 면역 반역 방역 병역 현역 단역 악역 광역 음역 권역 전역 성역 용역 검역 직역 완역 의역 공역 군역 중역 징역 령역 경역'.split(' '))
+/** But for these. */
+const STATIONS = /(?:대전|서현|화성|통영|남영)$/
+const STATION = /([가-힣]{2,12})역(?=(?:에|은|이|을|의|과|도|만|까지|부터|으로|입|앞|근처|출구|광장)|(?![가-힣]))/g
+
 const DIGITS = [...'영일이삼사오육칠팔구']
 /** Up to four digits, or more of them in their fours. */
 function counted(digits: string): string {
@@ -93,22 +108,36 @@ function counted(digits: string): string {
 const TENS = ['', '열', '스물', '서른', '마흔', '쉰', '예순', '일흔', '여든', '아흔']
 const ONES = ['', '한', '두', '세', '네', '다섯', '여섯', '일곱', '여덟', '아홉']
 /** What is counted in Korean's own numbers: hours, people, things, but not months or dollars. */
-const OWN_COUNT = /^\s?(?:시(?!작|점|기)|살|명|개(?!월|국|년)|마리|잔|달(?!러)|권|번째|가지|곳|병(?!원|사|동|실))/
+const OWN_COUNT = /^\s?(?:시(?!작|점|기)|살|명|개(?!월|국|년)|마리|잔|달(?!러)|권|번째|가지|곳|병(?!원|사|동|실)|사람|장|컵|끼|박스|그루|송이|켤레|자루|다발|그릇|접시|모금|조각|방울|걸음|군데|바퀴|줄(?!었|어|였|여|인)|벌(?!점)|쌍|척|골(?!드|절)|배(?!속|율|럴))/
+/** Of these, up to how many: 15시 as 십오시, 15시간 as 열다섯시간, 24시간 as 이십사시간. */
+const OWN_MOST: readonly [RegExp, number][] = [[/^\s?시간/, 20], [/^\s?시/, 12], [/^\s?배/, 10]]
+/** Units by their signs. */
+const UNITS: Record<string, string> = { 'km/h': '킬로미터', kg: '킬로그램', km: '킬로미터', cm: '센티미터', mm: '밀리미터', ml: '밀리리터', mL: '밀리리터', 'm/s': '미터', mg: '밀리그램', m: '미터', g: '그램', L: '리터', '°C': '도', '°': '도', '%': '퍼센트' }
 
 /** `text`, which is Korean, by its sounds in the same letters: 좋아 as 조아, 같이 as 가치, 3시 as 세시. */
 export function koreanSaid(text: string): string {
   return text.replace(/[ㅋㅎ]/g, one => (one === 'ㅋ' ? '크' : '흐')).normalize('NFKC')
     .replace(/(?<=[\d\p{sc=Latin}\p{sc=Han}])의(?![가-힣])/gu, '에')
-    .replace(/(?<=\d)\s?%/g, '퍼센트')
+    // A day, and an hour.
+    .replace(/(?<![\d./-])(\d{4})([-./])\s?(0?[1-9]|1[0-2])\2\s?(0?[1-9]|[12]\d|3[01])(?!\d)/g, (_, year: string, _apart, month: string, day: string) => `${year}년 ${Number(month)}월 ${Number(day)}일`)
+    .replace(/(?<![\d:]|스코어\s?|비율\s?)([01]?\d|2[0-4]):([0-5]\d)분?(?![\d:]|\s?(?:비율|화면))/g, (_, hour: string, minute: string) => `${Number(hour)}시${minute === '00' ? '' : ` ${Number(minute)}분`}`)
+    .replace(/(?<=\d)\s?(%|(?:km\/h|m\/s|kg|mg|km|cm|mm|m[lL]|m|g|L|°C|°)(?![A-Za-z]))/g, (_, unit: string) => UNITS[unit])
     // A telephone's, each by itself.
-    .replace(/(?<!\d)0\d+(?:-\d+)+/g, number => number.replace(/\d/g, digit => (digit === '0' ? '공' : DIGITS[Number(digit)])))
+    .replace(/(?<!\d)(?:0\d+(?:-\d+)+|(?:15(?:44|66|77|88|99)|16(?:44|61|66|70|88)|18(?:11|33|55|77|99))-\d{4}(?!\s?(?:년|원(?!하))))(?!\d)/g, number => number.replace(/\d/g, digit => (digit === '0' ? '공' : DIGITS[Number(digit)])))
     .replace(/(\d)[,](?=\d{3}(?!\d))/g, '$1')
     .replace(/(\d+)(?:\.(\d+))?/g, (_, whole: string, part: string | undefined, at: number, all: string) => {
       if (part !== undefined) return `${counted(whole)}점${[...part].map(digit => DIGITS[Number(digit)]).join('')}`
       const [many, after] = [Number(whole), all.slice(at + whole.length)]
       if (/^\s?월(?!요일)/.test(after) && (many === 6 || many === 10)) return many === 6 ? '유' : '시'
       if (many === 1 && /^\s?번째/.test(after)) return '첫'
-      return OWN_COUNT.test(after) && many > 0 && many < (/^\s?시/.test(after) ? 13 : 100) && !whole.startsWith('0') ? (many === 20 ? '스무' : TENS[Math.floor(many / 10)] + ONES[many % 10]) : counted(whole)
+      // 제3장 is the third one, 3장 are three.
+      const most = /(?<![가-힣])제\s?$/.test(all.slice(0, at)) ? 0 : OWN_MOST.find(([what]) => what.test(after))?.[1] ?? 99
+      return OWN_COUNT.test(after) && many > 0 && many <= most && !whole.startsWith('0') ? (many === 20 ? '스무' : TENS[Math.floor(many / 10)] + ONES[many % 10]) : counted(whole)
     })
+    // 16, and 여섯 and 여덟 after tens.
+    .replace(/(?<=[십백천만억])육/g, '뉵').replace(/(?<=열|스물|서른|마흔|쉰|예순|일흔|여든|아흔)여(?=섯|덟)/g, '녀')
+    .replace(ANY_ODD, word => (ODD.get(word) ?? ODD_FIRST.get(word))!)
+    .replace(STATION, (word, name: string) => ((syllableOf(name.at(-1)!)?.end ?? '') === '' || (NO_STATION.has(`${name.at(-1)}역`) && !STATIONS.test(name)) ? word : `${name}녁`))
+    .replace(/못 ([하-힣])/g, (_, next: string) => `모 ${letterOf({ ...syllableOf(next)!, onset: 'ㅌ' })}`)
     .replace(/[가-힣]+/g, saidAs)
 }
