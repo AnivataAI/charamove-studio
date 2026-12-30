@@ -1,10 +1,10 @@
 export const uses = ['behind', 'people']
 export const params = {
-  paper: { name: { zh: '纸色', ja: '紙の色', en: 'Paper' }, value: '#f5f0e6' },
-  lead: { name: { zh: '笔色', ja: '芯の色', en: 'Pencil' }, value: '#3a3540' },
-  much: { name: { zh: '线条', ja: '線の濃さ', en: 'Lines' }, value: 1, min: 0.2, max: 2 },
-  tint: { name: { zh: '上色', ja: '彩色', en: 'Colour' }, value: 0, min: 0, max: 1 },
-  around: { name: { zh: '背景', ja: '背景', en: 'Backdrop' }, value: 0.5, min: 0, max: 1 },
+  paper: { name: { zh: '纸色', ja: '紙の色', en: 'Paper', ko: '종이 색' }, value: '#f5f0e6' },
+  lead: { name: { zh: '笔色', ja: '芯の色', en: 'Pencil', ko: '연필 색' }, value: '#3a3540' },
+  much: { name: { zh: '线条', ja: '線の濃さ', en: 'Lines', ko: '선' }, value: 1, min: 0.2, max: 2 },
+  tint: { name: { zh: '上色', ja: '彩色', en: 'Colour', ko: '채색' }, value: 0, min: 0, max: 1 },
+  around: { name: { zh: '背景', ja: '背景', en: 'Backdrop', ko: '배경' }, value: 0.5, min: 0, max: 1 },
 }
 
 // Drawn with a pencil: a line where colours meet, strokes side by side where it is dark, on paper with a grain, and

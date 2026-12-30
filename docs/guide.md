@@ -20,7 +20,7 @@ The switch at the top left chooses between **Figure** and **Animation**. The lis
 - On the web page you can choose to stay signed in on this device. The sign-in is then kept in the system's key store and renewed while you use the app; after 90 days without use, sign in again. Otherwise it ends after some hours or when the app is closed.
 - **Sign out** ends the sign-in at once. If Anivata could not be told, revoke it under **Connected apps** on the website.
 - Right-click a figure, version, piece, joint, film, segment or picture to see its actions.
-- The app is in English, Chinese and Japanese, and has a light and a dark appearance.
+- The app is in English, Chinese, Japanese and Korean, and has a light and a dark appearance.
 
 ## Figures
 

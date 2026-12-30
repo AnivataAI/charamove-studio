@@ -163,8 +163,8 @@ export function TextSettings({ segment, onSee, onChange }: { segment: Segment, o
   )
 }
 
-/** Which of a style's or layout's three names is of the page's language. */
-const languageAt = () => (language === 'zh' ? 0 : language === 'ja' ? 1 : 2)
+/** Which of a style's or layout's names is of the page's language. */
+const languageAt = () => ['zh', 'ja', 'en', 'ko'].indexOf(language)
 
 /** How the captions go as lettering: which way, which design of those, where, how much, and in what colours. */
 function LetteringLook({ film, look, act }: { film: Film, look: Lettering, act: Act }) {

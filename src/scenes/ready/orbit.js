@@ -1,10 +1,10 @@
 export const params = {
-  colour: { name: { zh: '颜色', ja: '色', en: 'Colour' }, value: '#ffffff' },
-  sung: { name: { zh: '唱到', ja: '歌った色', en: 'Sung' }, value: '#ffd86b' },
-  edge: { name: { zh: '描边', ja: '縁', en: 'Edge' }, value: '#3a2a5c' },
-  size: { name: { zh: '大小', ja: '大きさ', en: 'Size' }, value: 1, min: 0.4, max: 2 },
-  wide: { name: { zh: '半径', ja: '半径', en: 'Radius' }, value: 1, min: 0.5, max: 1.5 },
-  tilt: { name: { zh: '倾斜', ja: '傾き', en: 'Tilt' }, value: -0.1, min: -0.5, max: 0.5 },
+  colour: { name: { zh: '颜色', ja: '色', en: 'Colour', ko: '색' }, value: '#ffffff' },
+  sung: { name: { zh: '唱到', ja: '歌った色', en: 'Sung', ko: '부른 색' }, value: '#ffd86b' },
+  edge: { name: { zh: '描边', ja: '縁', en: 'Edge', ko: '가장자리' }, value: '#3a2a5c' },
+  size: { name: { zh: '大小', ja: '大きさ', en: 'Size', ko: '크기' }, value: 1, min: 0.4, max: 2 },
+  wide: { name: { zh: '半径', ja: '半径', en: 'Radius', ko: '반지름' }, value: 1, min: 0.5, max: 1.5 },
+  tilt: { name: { zh: '倾斜', ja: '傾き', en: 'Tilt', ko: '기울기' }, value: -0.1, min: -0.5, max: 0.5 },
 }
 export const captions = false
 // Under her at the back, over her at the front.

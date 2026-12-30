@@ -1,8 +1,8 @@
 export const params = {
-  colour: { name: { zh: '颜色', ja: '色', en: 'Colour' }, value: '#ffffff' },
-  other: { name: { zh: '第二色', ja: '2 色目', en: 'Second' }, value: '#ffd23f' },
-  size: { name: { zh: '大小', ja: '大きさ', en: 'Size' }, value: 1, min: 0.4, max: 1.6 },
-  dim: { name: { zh: '压暗背景', ja: '背景を暗く', en: 'Dim behind' }, value: 0.3, min: 0, max: 1 },
+  colour: { name: { zh: '颜色', ja: '色', en: 'Colour', ko: '색' }, value: '#ffffff' },
+  other: { name: { zh: '第二色', ja: '2 色目', en: 'Second', ko: '두 번째 색' }, value: '#ffd23f' },
+  size: { name: { zh: '大小', ja: '大きさ', en: 'Size', ko: '크기' }, value: 1, min: 0.4, max: 1.6 },
+  dim: { name: { zh: '压暗背景', ja: '背景を暗く', en: 'Dim behind', ko: '배경 어둡게' }, value: 0.3, min: 0, max: 1 },
 }
 export const captions = false
 // Behind her, and before what is behind her.

@@ -1,8 +1,8 @@
 export const uses = ['behind', 'people']
 export const params = {
-  blur: { name: { zh: '虚化', ja: 'ぼけ', en: 'Blur' }, value: 0.5, min: 0, max: 1 },
-  bright: { name: { zh: '背景亮度', ja: '背景の明るさ', en: 'Brightness' }, value: 0.95, min: 0.2, max: 1.5 },
-  comes: { name: { zh: '渐入', ja: 'フェードイン', en: 'Comes in' }, value: 0.6, min: 0, max: 3 },
+  blur: { name: { zh: '虚化', ja: 'ぼけ', en: 'Blur', ko: '흐림' }, value: 0.5, min: 0, max: 1 },
+  bright: { name: { zh: '背景亮度', ja: '背景の明るさ', en: 'Brightness', ko: '배경 밝기' }, value: 0.95, min: 0.2, max: 1.5 },
+  comes: { name: { zh: '渐入', ja: 'フェードイン', en: 'Comes in', ko: '페이드 인' }, value: 0.6, min: 0, max: 3 },
 }
 
 // What stands behind her out of focus, its lights round; she stays sharp. Twice over: the second takes the first's grain.

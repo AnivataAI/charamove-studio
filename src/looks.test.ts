@@ -21,7 +21,7 @@ test('there is every face of the player’s, and each kind of a film has a name 
   assert.ok(LIVING.length >= Object.keys(FACE_PRESETS).length)
   assert.deepEqual([...FACES].slice(1).sort(), [...FACE_GROUPS.living, ...FACE_GROUPS.still].sort())
   assert.ok(LOOKS.every(look => (KINDS.face as readonly string[]).includes(look)))
-  for (const language of ['zh', 'ja', 'en'] as const) {
+  for (const language of ['zh', 'ja', 'en', 'ko'] as const) {
     words.chooseLanguage(language)
     const names = KINDS.face.map(kind => kindName(kind, 'face'))
     assert.deepEqual(names.filter((name, index) => names.indexOf(name) !== index), [], language)

@@ -1,9 +1,9 @@
 export const uses = ['behind', 'people']
 export const params = {
-  shadow: { name: { zh: '影子', ja: '影', en: 'Shadow' }, value: 0.6, min: 0, max: 1 },
-  aside: { name: { zh: '影子朝向', ja: '影の向き', en: 'Falls to' }, value: 0.5, min: -1.5, max: 1.5 },
-  long: { name: { zh: '影子长度', ja: '影の長さ', en: 'Length' }, value: 0.35, min: 0.05, max: 0.8 },
-  wet: { name: { zh: '湿地', ja: '濡れた地面', en: 'Wet ground' }, value: 0, min: 0, max: 1 },
+  shadow: { name: { zh: '影子', ja: '影', en: 'Shadow', ko: '그림자' }, value: 0.6, min: 0, max: 1 },
+  aside: { name: { zh: '影子朝向', ja: '影の向き', en: 'Falls to', ko: '그림자 방향' }, value: 0.5, min: -1.5, max: 1.5 },
+  long: { name: { zh: '影子长度', ja: '影の長さ', en: 'Length', ko: '그림자 길이' }, value: 0.35, min: 0.05, max: 0.8 },
+  wet: { name: { zh: '湿地', ja: '濡れた地面', en: 'Wet ground', ko: '젖은 바닥' }, value: 0, min: 0, max: 1 },
 }
 
 // Each stands on the ground: where their feet meet it is dark, their shadow lies along it, and wet ground has their

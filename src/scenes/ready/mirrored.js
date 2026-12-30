@@ -1,9 +1,9 @@
 export const uses = ['behind', 'people']
 export const params = {
-  on: { name: { zh: '映在', ja: '映る場所', en: 'In' }, value: 'water', choices: ['water', 'glass'], names: { water: { zh: '水面', ja: '水面', en: 'Water' }, glass: { zh: '玻璃', ja: 'ガラス', en: 'Glass' } } },
-  much: { name: { zh: '清晰度', ja: '濃さ', en: 'Clearness' }, value: 0.7, min: 0, max: 1 },
-  move: { name: { zh: '波动', ja: '揺らぎ', en: 'Ripple' }, value: 0.6, min: 0, max: 2 },
-  over: { name: { zh: '倒置', ja: '上下反転', en: 'Upside down' }, value: false },
+  on: { name: { zh: '映在', ja: '映る場所', en: 'In', ko: '비치는 곳' }, value: 'water', choices: ['water', 'glass'], names: { water: { zh: '水面', ja: '水面', en: 'Water', ko: '수면' }, glass: { zh: '玻璃', ja: 'ガラス', en: 'Glass', ko: '유리' } } },
+  much: { name: { zh: '清晰度', ja: '濃さ', en: 'Clearness', ko: '선명도' }, value: 0.7, min: 0, max: 1 },
+  move: { name: { zh: '波动', ja: '揺らぎ', en: 'Ripple', ko: '일렁임' }, value: 0.6, min: 0, max: 2 },
+  over: { name: { zh: '倒置', ja: '上下反転', en: 'Upside down', ko: '위아래 뒤집기' }, value: false },
 }
 
 // She is not there: it is her likeness in water, stirred by drops, or in a pane of glass, before what is behind it.

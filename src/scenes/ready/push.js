@@ -1,7 +1,7 @@
 export const uses = ['before', 'after']
 export const params = {
-  way: { name: { zh: '方向', ja: '方向', en: 'Direction' }, value: 'left', choices: ['left', 'right', 'up', 'down'], names: { left: { zh: '左', ja: '左', en: 'Left' }, right: { zh: '右', ja: '右', en: 'Right' }, up: { zh: '上', ja: '上', en: 'Up' }, down: { zh: '下', ja: '下', en: 'Down' } } },
-  blur: { name: { zh: '拖影', ja: 'ブレ', en: 'Blur' }, value: 1, min: 0, max: 2 },
+  way: { name: { zh: '方向', ja: '方向', en: 'Direction', ko: '방향' }, value: 'left', choices: ['left', 'right', 'up', 'down'], names: { left: { zh: '左', ja: '左', en: 'Left', ko: '왼쪽' }, right: { zh: '右', ja: '右', en: 'Right', ko: '오른쪽' }, up: { zh: '上', ja: '上', en: 'Up', ko: '위' }, down: { zh: '下', ja: '下', en: 'Down', ko: '아래' } } },
+  blur: { name: { zh: '拖影', ja: 'ブレ', en: 'Blur', ko: '잔상' }, value: 1, min: 0, max: 2 },
 }
 
 // The next picture pushes the one before out, blurred along the way while it is fast.

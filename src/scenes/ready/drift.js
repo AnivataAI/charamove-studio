@@ -1,6 +1,6 @@
 export const params = {
-  much: { name: { zh: '幅度', ja: '強さ', en: 'Amount' }, value: 1, min: 0, max: 4 },
-  round: { name: { zh: '周期', ja: '周期', en: 'Period' }, value: 9, min: 3, max: 30 },
+  much: { name: { zh: '幅度', ja: '強さ', en: 'Amount', ko: '세기' }, value: 1, min: 0, max: 4 },
+  round: { name: { zh: '周期', ja: '周期', en: 'Period', ko: '주기' }, value: 9, min: 3, max: 30 },
 }
 
 // To and fro, as from a boat.

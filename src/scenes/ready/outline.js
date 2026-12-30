@@ -1,10 +1,10 @@
 export const uses = ['picture', 'people']
 export const params = {
-  line: { name: { zh: '描边', ja: '縁取り', en: 'Line' }, value: '#ffffff' },
-  wide: { name: { zh: '粗细', ja: '太さ', en: 'Width' }, value: 8, min: 0, max: 40, step: 1 },
-  light: { name: { zh: '光晕', ja: '光', en: 'Glow' }, value: '#7fd4ff' },
-  much: { name: { zh: '光晕强度', ja: '光の強さ', en: 'Glow strength' }, value: 0.7, min: 0, max: 1.5 },
-  beats: { name: { zh: '跟随拍子', ja: '拍に合わせる', en: 'With the beat' }, value: true },
+  line: { name: { zh: '描边', ja: '縁取り', en: 'Line', ko: '윤곽선' }, value: '#ffffff' },
+  wide: { name: { zh: '粗细', ja: '太さ', en: 'Width', ko: '굵기' }, value: 8, min: 0, max: 40, step: 1 },
+  light: { name: { zh: '光晕', ja: '光', en: 'Glow', ko: '빛 번짐' }, value: '#7fd4ff' },
+  much: { name: { zh: '光晕强度', ja: '光の強さ', en: 'Glow strength', ko: '빛 번짐 강도' }, value: 0.7, min: 0, max: 1.5 },
+  beats: { name: { zh: '跟随拍子', ja: '拍に合わせる', en: 'With the beat', ko: '박자 따라가기' }, value: true },
 }
 
 // A line about her as a sticker has, and light that comes from behind her.

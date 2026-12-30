@@ -1,6 +1,6 @@
 export const params = {
-  much: { name: { zh: '幅度', ja: '強さ', en: 'Amount' }, value: 1, min: 0, max: 3 },
-  fast: { name: { zh: '快慢', ja: '速さ', en: 'Speed' }, value: 1, min: 0.3, max: 3 },
+  much: { name: { zh: '幅度', ja: '強さ', en: 'Amount', ko: '세기' }, value: 1, min: 0, max: 3 },
+  fast: { name: { zh: '快慢', ja: '速さ', en: 'Speed', ko: '빠르기' }, value: 1, min: 0.3, max: 3 },
 }
 
 // As held by someone who stands still: it wanders slowly, with a little unrest on top.

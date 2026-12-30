@@ -1,9 +1,9 @@
 export const uses = ['behind', 'people']
 export const params = {
-  border: { name: { zh: '白边', ja: '白フチ', en: 'Border' }, value: 18, min: 0, max: 60, step: 1 },
-  paper: { name: { zh: '纸色', ja: '紙の色', en: 'Paper' }, value: '#fbf7ee' },
-  shadow: { name: { zh: '影子', ja: '影', en: 'Shadow' }, value: 0.45, min: 0, max: 1 },
-  tilt: { name: { zh: '摆动', ja: '揺れ', en: 'Sway' }, value: 0.5, min: 0, max: 2 },
+  border: { name: { zh: '白边', ja: '白フチ', en: 'Border', ko: '흰 테두리' }, value: 18, min: 0, max: 60, step: 1 },
+  paper: { name: { zh: '纸色', ja: '紙の色', en: 'Paper', ko: '종이 색' }, value: '#fbf7ee' },
+  shadow: { name: { zh: '影子', ja: '影', en: 'Shadow', ko: '그림자' }, value: 0.45, min: 0, max: 1 },
+  tilt: { name: { zh: '摆动', ja: '揺れ', en: 'Sway', ko: '흔들림' }, value: 0.5, min: 0, max: 2 },
 }
 
 // She as a figure cut out of paper: a border left about her, the paper's edge, its shadow on what is behind, and moved

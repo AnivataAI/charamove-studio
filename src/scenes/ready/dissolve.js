@@ -1,8 +1,8 @@
 export const uses = ['before', 'after']
 export const params = {
-  edge: { name: { zh: '边缘颜色', ja: '縁の色', en: 'Edge' }, value: '#ffd9a0' },
-  glow: { name: { zh: '边缘亮度', ja: '縁の明るさ', en: 'Edge light' }, value: 0.8, min: 0, max: 2 },
-  grain: { name: { zh: '碎度', ja: '細かさ', en: 'Grain' }, value: 5, min: 1, max: 20 },
+  edge: { name: { zh: '边缘颜色', ja: '縁の色', en: 'Edge', ko: '가장자리 색' }, value: '#ffd9a0' },
+  glow: { name: { zh: '边缘亮度', ja: '縁の明るさ', en: 'Edge light', ko: '가장자리 밝기' }, value: 0.8, min: 0, max: 2 },
+  grain: { name: { zh: '碎度', ja: '細かさ', en: 'Grain', ko: '조각 세밀함' }, value: 5, min: 1, max: 20 },
 }
 
 // The next picture eats into the one before, along the lines of a noise. Its edge is lit only where the two differ: her

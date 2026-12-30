@@ -1,9 +1,9 @@
 export const params = {
-  ground: { name: { zh: '底色', ja: '下地', en: 'Ground' }, value: '#f4f1ea' },
-  bar: { name: { zh: '颜色', ja: '色', en: 'Colour' }, value: '#e4572e' },
-  second: { name: { zh: '副色', ja: '副色', en: 'Second' }, value: '#17324d' },
-  height: { name: { zh: '高度', ja: '高さ', en: 'Height' }, value: 0.55, min: 0.1, max: 1 },
-  lit: { name: { zh: '角色受光', ja: 'キャラへの光', en: 'Light on character' }, value: 0.7, min: 0, max: 1 },
+  ground: { name: { zh: '底色', ja: '下地', en: 'Ground', ko: '바탕색' }, value: '#f4f1ea' },
+  bar: { name: { zh: '颜色', ja: '色', en: 'Colour', ko: '색' }, value: '#e4572e' },
+  second: { name: { zh: '副色', ja: '副色', en: 'Second', ko: '보조 색' }, value: '#17324d' },
+  height: { name: { zh: '高度', ja: '高さ', en: 'Height', ko: '높이' }, value: 0.55, min: 0.1, max: 1 },
+  lit: { name: { zh: '角色受光', ja: 'キャラへの光', en: 'Light on character', ko: '캐릭터에 비치는 빛' }, value: 0.7, min: 0, max: 1 },
 }
 
 export function draw({ ctx, width, height, params, music, beat }) {

@@ -1,11 +1,11 @@
 export const params = {
-  sky: { name: { zh: '天空', ja: '空', en: 'Sky' }, value: '#12062b' },
-  horizon: { name: { zh: '地平线', ja: '地平線', en: 'Horizon' }, value: '#ff5fa2' },
-  line: { name: { zh: '线条', ja: '線', en: 'Lines' }, value: '#47e0ff' },
-  speed: { name: { zh: '速度', ja: '速さ', en: 'Speed' }, value: 1, min: 0, max: 4 },
-  sun: { name: { zh: '太阳', ja: '太陽', en: 'Sun' }, value: true },
-  side: { name: { zh: '太阳位置', ja: '太陽の位置', en: 'Sun position' }, value: 0.2, min: 0, max: 1 },
-  lit: { name: { zh: '角色受光', ja: 'キャラへの光', en: 'Light on character' }, value: 0.7, min: 0, max: 1 },
+  sky: { name: { zh: '天空', ja: '空', en: 'Sky', ko: '하늘' }, value: '#12062b' },
+  horizon: { name: { zh: '地平线', ja: '地平線', en: 'Horizon', ko: '지평선' }, value: '#ff5fa2' },
+  line: { name: { zh: '线条', ja: '線', en: 'Lines', ko: '선' }, value: '#47e0ff' },
+  speed: { name: { zh: '速度', ja: '速さ', en: 'Speed', ko: '속도' }, value: 1, min: 0, max: 4 },
+  sun: { name: { zh: '太阳', ja: '太陽', en: 'Sun', ko: '태양' }, value: true },
+  side: { name: { zh: '太阳位置', ja: '太陽の位置', en: 'Sun position', ko: '태양 위치' }, value: 0.2, min: 0, max: 1 },
+  lit: { name: { zh: '角色受光', ja: 'キャラへの光', en: 'Light on character', ko: '캐릭터에 비치는 빛' }, value: 0.7, min: 0, max: 1 },
 }
 
 const GRID = `

@@ -39,7 +39,7 @@ test('each of the player’s own moves is known by the name and the time the pla
     assert.ok(!isLook(kind) && !(ONCE as readonly string[]).includes(kind) && KINDS.body.includes(kind))
     // It is named in every language, and drawn.
     const named = new RegExp(`[ {](?:'${kind}'|${kind}): '`, 'g')
-    assert.equal(words.match(named)?.length, 3, kind)
+    assert.equal(words.match(named)?.length, 4, kind)
     assert.ok(new RegExp(`^  '${kind}': `, 'm').test(icons), kind)
   }
 })

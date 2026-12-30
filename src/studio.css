@@ -27,6 +27,7 @@
   -webkit-font-smoothing: antialiased;
 }
 :root:lang(ja) { --text: "Hiragino Sans", "Yu Gothic UI", "Noto Sans JP", system-ui, sans-serif; }
+:root:lang(ko) { --text: "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif; word-break: keep-all; }
 :root:lang(en) { --text: -apple-system, "Segoe UI", "Noto Sans", system-ui, sans-serif; --title: "Anivata Sans", var(--text); }
 :root[data-look="dark"] {
   color-scheme: dark;
@@ -108,7 +109,7 @@ button { margin: 0; padding: 0; font-size: 14px; line-height: 1; color: inherit;
 :is(.slider, .tint) { --slider-name: 42px; }
 :lang(en) .slider { --slider-name: 62px; }
 .slider.named { --slider-name: 54px; }
-:is(:lang(ja), :lang(en)) .slider.named { --slider-name: 78px; }
+:is(:lang(ja), :lang(en), :lang(ko)) .slider.named { --slider-name: 78px; }
 .slider.named > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .track { position: relative; display: block; height: 20px; }
 .track::before { content: ""; position: absolute; left: 0; right: 0; top: 8px; height: 4px; border-radius: 2px; background: var(--rail); }
@@ -415,11 +416,11 @@ textarea::-webkit-scrollbar-track { margin-block: 6px; }
 .fine-row > b { font-weight: 400; font-variant-numeric: tabular-nums; text-align: right; }
 .fine-row > .button.icon { width: 24px; height: 24px; }
 .fine-row > .button.icon:disabled { visibility: hidden; }
-:is(:lang(ja), :lang(en)) .look-pop.fine { width: 680px; }
-:is(:lang(ja), :lang(en)) .slider.fine-row { grid-template-columns: 124px minmax(0, 1fr) 34px 24px; }
+:is(:lang(ja), :lang(en), :lang(ko)) .look-pop.fine { width: 680px; }
+:is(:lang(ja), :lang(en), :lang(ko)) .slider.fine-row { grid-template-columns: 124px minmax(0, 1fr) 34px 24px; }
 /* Where two would leave no way to go, one beside the other becomes one under the other. */
 @container (max-width: 500px) { .fines { grid-template-columns: minmax(0, 1fr); max-height: 178px; overflow-y: auto; } }
-@container (max-width: 620px) { :is(:lang(ja), :lang(en)) .fines { grid-template-columns: minmax(0, 1fr); max-height: 178px; overflow-y: auto; } }
+@container (max-width: 620px) { :is(:lang(ja), :lang(en), :lang(ko)) .fines { grid-template-columns: minmax(0, 1fr); max-height: 178px; overflow-y: auto; } }
 .look-pop.head { align-self: flex-start; width: 264px; }
 .head-pad { position: relative; height: 148px; border-radius: 10px; background: linear-gradient(var(--line), var(--line)) center / 84% 1px no-repeat, linear-gradient(var(--line), var(--line)) center / 1px 80% no-repeat, var(--well); touch-action: none; cursor: pointer; outline: none; }
 .head-pad:focus-visible { box-shadow: 0 0 0 2px var(--raised), 0 0 0 4px var(--signal); }
@@ -682,22 +683,22 @@ textarea::-webkit-scrollbar-track { margin-block: 6px; }
 
 /* The less room under the figure, the less of the bar: a shorter slider, then none, then icons alone and the slider again, then those only. */
 @container (max-width: 806px) { .look-bar .track { width: 60px; margin: 0 6px 0 2px; } }
-@container (max-width: 862px) { :is(:lang(ja), :lang(en)) .look-bar .track { width: 60px; margin: 0 6px 0 2px; } }
+@container (max-width: 862px) { :is(:lang(ja), :lang(en), :lang(ko)) .look-bar .track { width: 60px; margin: 0 6px 0 2px; } }
 @container (min-width: 677px) and (max-width: 746px) { .look-bar .track { display: none; } }
-@container (min-width: 733px) and (max-width: 804px) { :is(:lang(ja), :lang(en)) .look-bar .track { display: none; } }
+@container (min-width: 733px) and (max-width: 804px) { :is(:lang(ja), :lang(en), :lang(ko)) .look-bar .track { display: none; } }
 @container (max-width: 676px) {
   .look em { display: none; }
   .look { min-width: 32px; height: 32px; }
   .look .dot { right: 3px; top: 3px; }
 }
 @container (max-width: 732px) {
-  :is(:lang(ja), :lang(en)) .look-bar .track { display: block; }
-  :is(:lang(ja), :lang(en)) .look em { display: none; }
-  :is(:lang(ja), :lang(en)) .look { min-width: 32px; height: 32px; }
-  :is(:lang(ja), :lang(en)) .look .dot { right: 3px; top: 3px; }
+  :is(:lang(ja), :lang(en), :lang(ko)) .look-bar .track { display: block; }
+  :is(:lang(ja), :lang(en), :lang(ko)) .look em { display: none; }
+  :is(:lang(ja), :lang(en), :lang(ko)) .look { min-width: 32px; height: 32px; }
+  :is(:lang(ja), :lang(en), :lang(ko)) .look .dot { right: 3px; top: 3px; }
 }
 @container (max-width: 590px) {
-  :is(:lang(ja), :lang(en)) .look-bar .track { display: none; }
+  :is(:lang(ja), :lang(en), :lang(ko)) .look-bar .track { display: none; }
   .look-bar .track { display: none; }
   .look-bar hr { margin: 0 2px; }
   .look { padding: 0 5px; }

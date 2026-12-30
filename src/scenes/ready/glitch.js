@@ -1,7 +1,7 @@
 export const uses = ['before', 'after']
 export const params = {
-  much: { name: { zh: '强度', ja: '強さ', en: 'Strength' }, value: 1, min: 0.2, max: 2 },
-  rate: { name: { zh: '跳动', ja: '刻み', en: 'Rate' }, value: 14, min: 4, max: 30, step: 1 },
+  much: { name: { zh: '强度', ja: '強さ', en: 'Strength', ko: '강도' }, value: 1, min: 0.2, max: 2 },
+  rate: { name: { zh: '跳动', ja: '刻み', en: 'Rate', ko: '변화 속도' }, value: 14, min: 4, max: 30, step: 1 },
 }
 
 // Bands torn aside and colours apart, most of all at the cut; it changes so many times a second.

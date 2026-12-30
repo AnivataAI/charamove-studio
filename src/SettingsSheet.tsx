@@ -21,7 +21,7 @@ import { UpdateField } from './UpdateField'
 import { useUpdates } from './updates'
 
 /** Each in its own words: found by whoever reads no other. */
-const LANGUAGES: readonly { value: Language, name: string }[] = [{ value: 'zh', name: '中文' }, { value: 'ja', name: '日本語' }, { value: 'en', name: 'English' }]
+const LANGUAGES: readonly { value: Language, name: string }[] = [{ value: 'zh', name: '中文' }, { value: 'ja', name: '日本語' }, { value: 'en', name: 'English' }, { value: 'ko', name: '한국어' }]
 
 export function SettingsSheet({ account, image, busy, version, updates, onClose, onReceived }: {
   account: Account

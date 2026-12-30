@@ -1,9 +1,9 @@
 export const params = {
-  colour: { name: { zh: '颜色', ja: '色', en: 'Colour' }, value: '#ffffff' },
-  size: { name: { zh: '大小', ja: '大きさ', en: 'Size' }, value: 1, min: 0.4, max: 2 },
-  serif: { name: { zh: '宋体', ja: '明朝体', en: 'Serif' }, value: true },
-  shade: { name: { zh: '阴影', ja: '影', en: 'Shadow' }, value: 0.6, min: 0, max: 1 },
-  drift: { name: { zh: '飘动', ja: '漂い', en: 'Drift' }, value: 1, min: 0, max: 3 },
+  colour: { name: { zh: '颜色', ja: '色', en: 'Colour', ko: '색' }, value: '#ffffff' },
+  size: { name: { zh: '大小', ja: '大きさ', en: 'Size', ko: '크기' }, value: 1, min: 0.4, max: 2 },
+  serif: { name: { zh: '宋体', ja: '明朝体', en: 'Serif', ko: '명조체' }, value: true },
+  shade: { name: { zh: '阴影', ja: '影', en: 'Shadow', ko: '그림자' }, value: 0.6, min: 0, max: 1 },
+  drift: { name: { zh: '飘动', ja: '漂い', en: 'Drift', ko: '떠다님' }, value: 1, min: 0, max: 3 },
 }
 export const captions = false
 

@@ -228,7 +228,7 @@ test('an AI is told all it needs to add the studio by itself, in each language',
   try {
     const { chooseLanguage } = await import('../copy.ts')
     const page = await import('./copy.ts')
-    for (const each of ['zh', 'ja', 'en'] as const) {
+    for (const each of ['zh', 'ja', 'en', 'ko'] as const) {
       chooseLanguage(each)
       for (const program of ["/Applications/It's here/Studio", 'C:\\Program Files\\Charamove Studio\\studio.exe']) {
         const said = askedOfAgent(program, page.words)

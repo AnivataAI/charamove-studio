@@ -1,10 +1,10 @@
 export const params = {
-  deep: { name: { zh: '底', ja: '下地', en: 'Base' }, value: '#1b1f4b' },
-  warm: { name: { zh: '亮色', ja: '明るい色', en: 'Light' }, value: '#e87ba4' },
-  cool: { name: { zh: '冷色', ja: '寒色', en: 'Cool' }, value: '#5a8dee' },
-  speed: { name: { zh: '速度', ja: '速さ', en: 'Speed' }, value: 1, min: 0, max: 4 },
-  music: { name: { zh: '音乐', ja: '音楽', en: 'Music' }, value: 0.5, min: 0, max: 1 },
-  lit: { name: { zh: '角色受光', ja: 'キャラへの光', en: 'Light on character' }, value: 0.7, min: 0, max: 1 },
+  deep: { name: { zh: '底', ja: '下地', en: 'Base', ko: '바탕' }, value: '#1b1f4b' },
+  warm: { name: { zh: '亮色', ja: '明るい色', en: 'Light', ko: '밝은 색' }, value: '#e87ba4' },
+  cool: { name: { zh: '冷色', ja: '寒色', en: 'Cool', ko: '차가운 색' }, value: '#5a8dee' },
+  speed: { name: { zh: '速度', ja: '速さ', en: 'Speed', ko: '속도' }, value: 1, min: 0, max: 4 },
+  music: { name: { zh: '音乐', ja: '音楽', en: 'Music', ko: '음악' }, value: 0.5, min: 0, max: 1 },
+  lit: { name: { zh: '角色受光', ja: 'キャラへの光', en: 'Light on character', ko: '캐릭터에 비치는 빛' }, value: 0.7, min: 0, max: 1 },
 }
 
 const FLOW = `

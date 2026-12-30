@@ -1,10 +1,10 @@
 export const params = {
-  colour: { name: { zh: '颜色', ja: '色', en: 'Colour' }, value: '#ffffff' },
-  sung: { name: { zh: '唱到', ja: '歌った色', en: 'Sung' }, value: '#ff8fb4' },
-  edge: { name: { zh: '描边', ja: '縁', en: 'Edge' }, value: '#2b1f3d' },
-  size: { name: { zh: '大小', ja: '大きさ', en: 'Size' }, value: 1, min: 0.4, max: 2 },
-  high: { name: { zh: '高低', ja: '高さ', en: 'Height' }, value: 0.84, min: 0.1, max: 0.95 },
-  hop: { name: { zh: '跳动', ja: '跳ね', en: 'Hop' }, value: 1, min: 0, max: 2 },
+  colour: { name: { zh: '颜色', ja: '色', en: 'Colour', ko: '색' }, value: '#ffffff' },
+  sung: { name: { zh: '唱到', ja: '歌った色', en: 'Sung', ko: '부른 색' }, value: '#ff8fb4' },
+  edge: { name: { zh: '描边', ja: '縁', en: 'Edge', ko: '가장자리' }, value: '#2b1f3d' },
+  size: { name: { zh: '大小', ja: '大きさ', en: 'Size', ko: '크기' }, value: 1, min: 0.4, max: 2 },
+  high: { name: { zh: '高低', ja: '高さ', en: 'Height', ko: '높낮이' }, value: 0.84, min: 0.1, max: 0.95 },
+  hop: { name: { zh: '跳动', ja: '跳ね', en: 'Hop', ko: '튀는 정도' }, value: 1, min: 0, max: 2 },
 }
 export const captions = false
 

@@ -263,7 +263,7 @@ impl Bridge {
     }
 }
 
-const OFF: &str = "The user has disconnected AIs in the studio. Do not go on; tell them they can let you in again from “AI access” (“AI 协作”, “AI 連携”) there.";
+const OFF: &str = "The user has disconnected AIs in the studio. Do not go on; tell them they can let you in again from “AI access” (“AI 协作”, “AI 連携”, “AI 연결”) there.";
 
 /// Where the studio whose data is in `data` is reached.
 pub fn place(data: &Path) -> PathBuf {

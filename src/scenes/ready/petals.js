@@ -1,11 +1,11 @@
 export const params = {
-  sky: { name: { zh: '上方', ja: '上', en: 'Top' }, value: '#dcecf7' },
-  ground: { name: { zh: '下方', ja: '下', en: 'Bottom' }, value: '#fbeef2' },
-  petal: { name: { zh: '花瓣', ja: '花びら', en: 'Petals' }, value: '#f3a6bd' },
-  count: { name: { zh: '数量', ja: '数', en: 'Count' }, value: 70, min: 5, max: 250, step: 5 },
-  wind: { name: { zh: '风', ja: '風', en: 'Wind' }, value: 1, min: -3, max: 3 },
-  clear: { name: { zh: '透明', ja: '透明', en: 'Transparent' }, value: false },
-  lit: { name: { zh: '角色受光', ja: 'キャラへの光', en: 'Light on character' }, value: 0.7, min: 0, max: 1 },
+  sky: { name: { zh: '上方', ja: '上', en: 'Top', ko: '위쪽' }, value: '#dcecf7' },
+  ground: { name: { zh: '下方', ja: '下', en: 'Bottom', ko: '아래쪽' }, value: '#fbeef2' },
+  petal: { name: { zh: '花瓣', ja: '花びら', en: 'Petals', ko: '꽃잎' }, value: '#f3a6bd' },
+  count: { name: { zh: '数量', ja: '数', en: 'Count', ko: '개수' }, value: 70, min: 5, max: 250, step: 5 },
+  wind: { name: { zh: '风', ja: '風', en: 'Wind', ko: '바람' }, value: 1, min: -3, max: 3 },
+  clear: { name: { zh: '透明', ja: '透明', en: 'Transparent', ko: '투명' }, value: false },
+  lit: { name: { zh: '角色受光', ja: 'キャラへの光', en: 'Light on character', ko: '캐릭터에 비치는 빛' }, value: 0.7, min: 0, max: 1 },
 }
 
 export function draw({ ctx, width, height, time, params, random, music }) {

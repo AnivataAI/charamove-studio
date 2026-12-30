@@ -1,10 +1,10 @@
 export const params = {
-  sky: { name: { zh: '天顶', ja: '天頂', en: 'Sky' }, value: '#070b1f' },
-  glow: { name: { zh: '天边', ja: '地平', en: 'Horizon' }, value: '#28356e' },
-  count: { name: { zh: '数量', ja: '数', en: 'Count' }, value: 420, min: 20, max: 1200, step: 10 },
-  drift: { name: { zh: '流动', ja: '流れ', en: 'Drift' }, value: 1, min: 0, max: 6 },
-  meteors: { name: { zh: '流星', ja: '流星', en: 'Meteors' }, value: true },
-  lit: { name: { zh: '角色受光', ja: 'キャラへの光', en: 'Light on character' }, value: 0.7, min: 0, max: 1 },
+  sky: { name: { zh: '天顶', ja: '天頂', en: 'Sky', ko: '하늘 위쪽' }, value: '#070b1f' },
+  glow: { name: { zh: '天边', ja: '地平', en: 'Horizon', ko: '하늘 끝' }, value: '#28356e' },
+  count: { name: { zh: '数量', ja: '数', en: 'Count', ko: '개수' }, value: 420, min: 20, max: 1200, step: 10 },
+  drift: { name: { zh: '流动', ja: '流れ', en: 'Drift', ko: '흐름' }, value: 1, min: 0, max: 6 },
+  meteors: { name: { zh: '流星', ja: '流星', en: 'Meteors', ko: '유성' }, value: true },
+  lit: { name: { zh: '角色受光', ja: 'キャラへの光', en: 'Light on character', ko: '캐릭터에 비치는 빛' }, value: 0.7, min: 0, max: 1 },
 }
 
 export function draw({ ctx, width, height, time, params, random, music, beat, sum }) {
