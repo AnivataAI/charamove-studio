@@ -7,7 +7,7 @@ import { done } from '../animate/commands.ts'
 import { usual, usuals } from '../animate/adding.ts'
 import { ACTS_SINCE, goesAlong, KINDS, laneOf, mayCut, mayJoin, newFilm, readFilm, VERSION } from '../animate/document.ts'
 import { CONTROL_NAMES, LIVLIV, SHARED } from '../animate/motion.ts'
-import { actsAt, fadesOf, momentOf, peakOf, quietAt } from '../animate/sample.ts'
+import { actsAt, fadesOf, heldAt, momentOf, peakOf, quietAt } from '../animate/sample.ts'
 import { ownTo } from '../characters.ts'
 import { isLook } from '../looks.ts'
 import { ONCE } from '../moves.ts'
@@ -67,7 +67,7 @@ test('it is as long as its segment, as often as is asked, and nothing before and
 })
 
 test('it is added to what she does, within what the player draws, and leaves the mouth to the voice', () => {
-  const with_ = (kind: string, at: number, quiet = 1, pose = plain(), grounded = false) => withActs(player, pose, [actedAt(player, part(kind), at, grounded)!], quiet, grounded)
+  const with_ = (kind: string, at: number, quiet = 1, pose = plain(), grounded = false, held: Record<string, number> = {}) => withActs(player, pose, [actedAt(player, part(kind), at, grounded)!], { quiet, held: new Map(Object.entries(held)) }, grounded)
   const turned = poseOf({ driver: { headYaw: 0.9 }, mouth: null }, still)
   assert.equal(with_('turn-away', 0.9, 1, turned).params.angleX, 30)
   assert.ok(with_('turn-away', 0.9).params.angleX > 10)
@@ -85,6 +85,16 @@ test('it is added to what she does, within what the player draws, and leaves the
   const near = with_('come-closer', 0.8)
   assert.ok(near.scale > 1.04 && near.move.s === near.scale)
   assert.equal(plain().scale, 1)
+  // What curves have of her stays theirs.
+  const kept = with_('bow', 0.8, 1, plain(), false, { headPitch: 1, lidL: 1, lidR: 0.5, bodyLift: 1 })
+  assert.deepEqual([kept.params.angleY, kept.params.eyeLOpen, kept.params.eyeROpen, kept.move.y], [0, 1, 0.5, 0])
+  assert.equal(actedAt(player, part('blinks', 0, { amount: 0 }), 0.35, false), null)
+  // Her body turns no farther with a move than without, and not at all with her head when it is not to.
+  const yaw = 0.35
+  const total = ({ params }: ReturnType<typeof plain>) => params.bodyX + params.angleX * yaw
+  const posed = (driver: object) => poseOf({ driver, mouth: null }, { ...still, yaw })
+  assert.ok(Math.abs(total(with_('turn-away', 0.9, 1, posed({ torsoTurn: 1 }))) - 20.5) < 1e-6)
+  assert.ok(Math.abs(total(with_('look-away', 0.9, 1, posed({ torsoFollow: 0 })))) < 1e-6)
 })
 
 test('her body turns by itself, and goes along with her head as far as is asked', () => {
@@ -110,6 +120,12 @@ test('in a film they go along with whatever she does, several at once, and move 
   assert.deepEqual(actsAt(film, 1.5).map(({ kind }) => kind), ['giggle', 'come-closer'])
   const bare = { ...film, segments: film.segments.filter(({ kind }) => !isAct(kind)) }
   for (const time of [1.2, 1.8, 2.6]) assert.deepEqual(momentOf(film, time).driver, momentOf(bare, time).driver)
+  // A curve that turns the body did nothing of a LivLiv character before.
+  const turned = done({ ...newFilm('b', ''), seconds: 10 }, [{ do: 'add', segment: { row: 'her', part: 'motion', kind: 'curves', start: 0, duration: 2, amount: 1, fadeIn: 0, fadeOut: 0, values: { torso: 1, up: 0 } } }], 'hand')
+  assert.ok(turned.version < ACTS_SINCE)
+  const hers = done(turned, [{ do: 'film', set: { figure: { key: `livliv:${'a'.repeat(64)}`, package: 'a'.repeat(64), name: 'A', kind: 'livliv' } } }], 'hand')
+  assert.deepEqual([hers.version, readFilm(JSON.parse(JSON.stringify({ ...hers, version: 35 })))!.film.version], [ACTS_SINCE, ACTS_SINCE])
+  assert.deepEqual([...heldAt(turned, 1)], [['headPitch', 1], ['torsoTurn', 1]])
   assert.deepEqual([quietAt(film, 2), quietAt(film, 4.5), quietAt(bare, 9)], [1, 0, 1])
   const giggle = film.segments.find(({ kind }) => kind === 'giggle')!
   assert.deepEqual([goesAlong(giggle), mayJoin(giggle), mayCut(giggle), fadesOf(giggle), laneOf(giggle)], [true, false, false, [0, 0], 'once giggle'])

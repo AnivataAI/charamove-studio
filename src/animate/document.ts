@@ -824,7 +824,7 @@ export function wrongWith(segment: Segment, film: Pick<Film, 'media' | 'recordin
     if (!mayCut(segment)) return `cut is for ${CUTTING.join(', ')}, and not for what goes to and fro, a blink, or open`
     if (segment.cut !== 'in' && segment.then === 'hold') return 'what is held has no end to cut at: cut must be in'
   }
-  if (segment.together !== undefined && !(typeof segment.together === 'boolean' && mayJoin(segment))) return `together is true or false, for ${TOGETHER.join(', ')}, and not for a blink, a wink, open, or what is done once (${ONCE.join(', ')}), which always are`
+  if (segment.together !== undefined && !(typeof segment.together === 'boolean' && mayJoin(segment))) return `together is true or false, for ${TOGETHER.join(', ')}, and not for a blink, a wink, open, or what is done once (${ONCE.join(', ')}, and LivLiv’s own moves), which always are`
   if (segment.shift !== undefined && !(SHIFTS.includes(segment.shift) && mayShift(segment))) return `shift is ${SHIFTS.join(', ')}, for a face, and not for a blink, a wink or open`
   if (segment.via !== undefined && !(segment.shift && VIAS.includes(segment.via))) return `via goes with shift: ${VIAS.join(', ')}`
   if (segment.side !== undefined && !['L', 'R', 'both'].includes(segment.side)) return 'side must be L, R or both'
@@ -1066,6 +1066,12 @@ const actionOf = (value: unknown): Action | undefined => (isObject(value) ? { cl
 /** The version that knows of such a figure. */
 export const figureSince = (figure: Film['figure'] | undefined): number => (figure?.kind === 'catchlight' ? CATCHLIGHT_SINCE : figure?.kind === 'livliv' ? LIVLIV_SINCE : OLDEST)
 
+/** The version that has a LivLiv character turn its body as the curves of `film` ask: those before drew it as if they did not. */
+export function turnsSince({ segments, figure, others }: Pick<Film, 'segments' | 'figure' | 'others'>): number {
+  const theirs = (who: string | undefined) => (who === undefined ? figure : others?.find(({ id }) => id === who)?.figure)?.kind === 'livliv'
+  return segments.some(({ kind, values, who }) => kind === 'curves' && values !== undefined && ('torso' in values || 'follow' in values) && theirs(who)) ? ACTS_SINCE : OLDEST
+}
+
 /** `film`, which is changed, with a look for the captions there are, and of the version that knows what is in it. */
 export function withLook(film: Film, look?: Captions): Film {
   // As they are they are the same ones: what is drawn by them is not drawn again.
@@ -1073,7 +1079,7 @@ export function withLook(film: Film, look?: Captions): Film {
     const { out: _, ...captions } = film.captions ?? look ?? firstCaptions(film.frame)
     film.captions = captions
   }
-  film.version = film.segments.reduce((most, segment) => Math.max(most, versionFor(segment)), Math.max(film.version, film.action?.lines ? LINES_SINCE : OLDEST, film.lettering ? LETTERING_SINCE : OLDEST, film.fades ? COVERS_SINCE : OLDEST, captionsSince(film.captions), film.mouthSize !== undefined ? MOUTH_SIZE_SINCE : OLDEST, film.plan ? PLAN_SINCE : OLDEST, ...(film.plan?.put ?? []).map(versionFor), figureSince(film.figure), ...(film.others ?? []).map(({ figure }) => figureSince(figure)), film.others?.length ? CAST_SINCE : OLDEST, ...Object.values(film.scenes ?? {}).map(sceneSince)))
+  film.version = film.segments.reduce((most, segment) => Math.max(most, versionFor(segment)), Math.max(film.version, film.action?.lines ? LINES_SINCE : OLDEST, film.lettering ? LETTERING_SINCE : OLDEST, film.fades ? COVERS_SINCE : OLDEST, captionsSince(film.captions), turnsSince(film), film.mouthSize !== undefined ? MOUTH_SIZE_SINCE : OLDEST, film.plan ? PLAN_SINCE : OLDEST, ...(film.plan?.put ?? []).map(versionFor), figureSince(film.figure), ...(film.others ?? []).map(({ figure }) => figureSince(figure)), film.others?.length ? CAST_SINCE : OLDEST, ...Object.values(film.scenes ?? {}).map(sceneSince)))
   return film
 }
 

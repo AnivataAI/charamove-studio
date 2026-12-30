@@ -16,8 +16,8 @@ import { changedFrom } from '../animate/changes.ts'
 import { BREATH } from '../animate/document.ts'
 import { filled } from '../animate/fills.ts'
 import { cutBy, seenStep, STEP, stepOf, timeOf } from '../animate/cuts.ts'
-import { actsAt, blinksIn, facesAt, momentOf, quietAt } from '../animate/sample.ts'
-import { actedAt, withActs } from './acting.ts'
+import { actsAt, blinksIn, facesAt, heldAt, momentOf, quietAt } from '../animate/sample.ts'
+import { actedAt, FREE, withActs } from './acting.ts'
 import { drawnFaces, poseOf, wholeOf } from './pose.ts'
 import { signOn } from './sign.ts'
 import { LivLivRefused, picturesOf } from './read.ts'
@@ -314,7 +314,7 @@ export class LivLivRun implements Run {
       breath: 0.5 - 0.5 * Math.cos(2 * Math.PI * step * STEP / BREATH),
       grounded,
       yaw: this.puppet.rig.body.yaw * this.puppet.tuning.turn,
-    }), acts, acts.length > 0 ? quietAt(this.film!, now) : 1, grounded))
+    }), acts, acts.length > 0 ? { quiet: quietAt(this.film!, now), held: heldAt(this.film!, now) } : FREE, grounded))
   }
 
   private take({ params, faces, move, crouch, scale }: ReturnType<typeof poseOf>): void {

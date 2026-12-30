@@ -43,6 +43,8 @@ export interface Pose {
   move: { x: number, y: number, s: number }
   /** How far she goes down in the knees, a share of her height, 0 or less. */
   crouch: number
+  /** How far her body goes along with her head, degrees for a degree, how much of that is asked for, and how far it turns at most. */
+  body: { yaw: number, follow: number, farthest: number }
   /** How much nearer one of the player's own moves has her come, of `move.s`; 1 without. */
   scale: number
 }
@@ -67,13 +69,13 @@ export function poseOf({ driver, mouth }: Pick<Moment, 'driver' | 'mouth'>, { fa
     wide = MOUTHS[mouth].wide
   }
   // The player adds what her body goes along with her head. Turned by itself it goes as far as it does with that.
-  const [along, farthest] = [headYaw * 30 * yaw, TURNS + 30 * yaw]
+  const [along, farthest, follow] = [headYaw * 30 * yaw, TURNS + 30 * yaw, bounded(torsoFollow, 0, 1)]
   const brow = (own: number) => bounded(browLift + own - 0.6 * anger, -1, 1)
   const { smile = 0, ...others } = [...faces].reduce<Record<string, number>>((drawn, [kind, share]) => ({ ...drawn, [DRAWN[kind]]: Math.max(drawn[DRAWN[kind]] ?? 0, share) }), {})
   return {
     params: {
       angleX: headYaw * 30, angleY: headPitch * 30, angleZ: headRoll * 30,
-      bodyX: bounded(bounded(torsoTurn, -1, 1) * farthest + bounded(torsoFollow, 0, 1) * along, -farthest, farthest) - along, bodyZ: bounded(bodyLean, -1, 1) * 10, breath,
+      bodyX: bounded(bounded(torsoTurn, -1, 1) * farthest + follow * along, -farthest, farthest) - along, bodyZ: bounded(bodyLean, -1, 1) * 10, breath,
       eyeLOpen: bounded(Math.min(lidL, open), 0, 1), eyeROpen: bounded(Math.min(lidR, open), 0, 1),
       // Her player looks up where a film's driver looks down.
       eyeBallX: bounded(gazeX, -1, 1), eyeBallY: bounded(-gazeY, -1, 1),
@@ -83,6 +85,7 @@ export function poseOf({ driver, mouth }: Pick<Moment, 'driver' | 'mouth'>, { fa
     faces: others,
     move: { x: 0, y: grounded ? 0 : 0.015 * bodyLift, s: 1 + (grounded ? 0.012 * Math.max(0, bodyLift) + 0.015 * bodyPitch : 0.03 * bodyPitch) },
     crouch: grounded ? 0.03 * Math.min(0, bodyLift) : 0,
+    body: { yaw, follow, farthest },
     scale: 1,
   }
 }
