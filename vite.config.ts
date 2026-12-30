@@ -68,10 +68,10 @@ export default defineConfig({
   },
   resolve: {
     alias: [
-      { find: /^@myriad-you\/figure-player\/contract$/, replacement: player('contract') },
-      { find: /^@myriad-you\/figure-player\/workbench$/, replacement: player('workbench') },
-      { find: /^@myriad-you\/figure-player\/internals$/, replacement: player('internals') },
-      { find: /^@myriad-you\/figure-player$/, replacement: player('index') },
+      { find: /^@charamove\/player\/contract$/, replacement: player('contract') },
+      { find: /^@charamove\/player\/workbench$/, replacement: player('workbench') },
+      { find: /^@charamove\/player\/internals$/, replacement: player('internals') },
+      { find: /^@charamove\/player$/, replacement: player('index') },
     ],
   },
   // It finds its .wasm beside it.

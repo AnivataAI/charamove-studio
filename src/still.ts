@@ -3,7 +3,7 @@
 import type { Playback } from './edits'
 import type { Held } from './looking'
 import type { Arms } from './worn'
-import { Anime25DBasicDriving, Anime25DStage } from '@myriad-you/figure-player'
+import { Anime25DBasicDriving, Anime25DStage } from '@charamove/player'
 import { breathe } from './breathe.ts'
 import { lightAtlasOf, shades } from './lightAtlas.ts'
 import { facesOf, followed } from './faces.ts'

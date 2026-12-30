@@ -1,6 +1,6 @@
 // The studio's words, in the language chosen in the settings or else the system's: Chinese, Japanese or English.
 
-import type { FigureLightPreset } from '@myriad-you/figure-player'
+import type { FigureLightPreset } from '@charamove/player'
 import type { EditableRole } from './edits'
 import type { Tried } from './moves'
 import type { Shift } from './shifts'

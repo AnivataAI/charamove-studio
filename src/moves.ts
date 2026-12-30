@@ -1,8 +1,8 @@
 // The small moves she makes once, there and back: a nod, a shrug, a start. How each goes is as charamove-performance
 // (Apache-2.0) has it. All is a function of how long ago it began, so that the preview, a film and its export are the same.
 
-import type { Anime25DDriver } from '@myriad-you/figure-player'
-import { HEAD_TILT_RADIANS, headRollForRadians } from '@myriad-you/figure-player/internals'
+import type { Anime25DDriver } from '@charamove/player'
+import { HEAD_TILT_RADIANS, headRollForRadians } from '@charamove/player/internals'
 
 export type LookValues = { [Name in keyof Anime25DDriver as Anime25DDriver[Name] extends number ? Name : never]?: number }
 

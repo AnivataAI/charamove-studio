@@ -2,7 +2,7 @@
 // brush split off and those added, the last two before they are saved too.
 
 import type { RefObject } from 'react'
-import type { Anime25DStage } from '@myriad-you/figure-player'
+import type { Anime25DStage } from '@charamove/player'
 import type { Chain, Swinging } from './chains'
 import type { Added, Assigned, Draft, PieceRow, Playback } from './edits'
 import type { StudioHost } from './host'

@@ -3,15 +3,15 @@
 // however she moves and is lit. Faces and mouths are the ones the sequence frames are recorded with,
 // lights the player's presets.
 
-import type { Anime25DArmSide, Anime25DDriver, FigureLight, FigureLightPreset } from '@myriad-you/figure-player'
-import type { ArmVariantGesture } from '@myriad-you/figure-player/internals'
+import type { Anime25DArmSide, Anime25DDriver, FigureLight, FigureLightPreset } from '@charamove/player'
+import type { ArmVariantGesture } from '@charamove/player/internals'
 import type { Anime25DBodyLiftAnchors } from '../player/src/body/bodyLift'
 import type { ControlName } from './animate/motion'
 import type { Playback } from './edits'
 import type { Faces } from './faces'
 import type { Look, Sign } from './looks'
-import { bodyLiftLimit, FIGURE_LIGHT_PRESETS } from '@myriad-you/figure-player'
-import { ARM_VARIANT_DRIVERS, ARM_VARIANT_GESTURES } from '@myriad-you/figure-player/internals'
+import { bodyLiftLimit, FIGURE_LIGHT_PRESETS } from '@charamove/player'
+import { ARM_VARIANT_DRIVERS, ARM_VARIANT_GESTURES } from '@charamove/player/internals'
 import { bodyLiftField } from '../player/src/body/bodyLift.ts'
 import { CONTROL_NAMES, CONTROLS } from './animate/motion.ts'
 import { USUAL } from './faces.ts'

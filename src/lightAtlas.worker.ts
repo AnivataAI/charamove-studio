@@ -1,7 +1,7 @@
 // Makes a package's light atlas (./lightAtlas.ts) off the page's own thread: it takes a second or so on a large atlas.
 
-import type { FigureLightAtlasLayer } from '@myriad-you/figure-player'
-import { makeFigureLightAtlas } from '@myriad-you/figure-player'
+import type { FigureLightAtlasLayer } from '@charamove/player'
+import { makeFigureLightAtlas } from '@charamove/player'
 
 addEventListener('message', async ({ data }: MessageEvent<{ picture: Blob, layers: FigureLightAtlasLayer[] }>) => {
   try {

@@ -2,7 +2,7 @@
 // scene's does (../scenes/keys.js). A segment of the part motion has some of them in `values`; those it does not name
 // are as all else has them.
 
-import type { Anime25DDriver } from '@myriad-you/figure-player'
+import type { Anime25DDriver } from '@charamove/player'
 import type { Key } from '../scenes/keys.js'
 import type { SceneValues } from '../scenes/params.ts'
 import { isKeyed, keyedAt } from '../scenes/keys.js'

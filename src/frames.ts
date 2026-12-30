@@ -1,6 +1,6 @@
 // Which sequence frames are recorded for a game engine bundle, how large and how many a second.
 
-import type { FigureFrameClip } from '@myriad-you/figure-player/workbench'
+import type { FigureFrameClip } from '@charamove/player/workbench'
 
 /** The player's clips, by what one would want them for. */
 export const CLIP_GROUPS = ['idle', 'blink', 'mouth', 'face', 'look'] as const

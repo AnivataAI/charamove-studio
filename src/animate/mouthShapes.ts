@@ -1,6 +1,6 @@
 // The shapes a mouth takes for what is said, and what the figure is set to for each.
 
-import type { Anime25DDriver } from '@myriad-you/figure-player'
+import type { Anime25DDriver } from '@charamove/player'
 
 /** The five vowels, the lips shut (m, b, p), and nearly shut with a hiss through (s, sh, ch). */
 export const MOUTH_SHAPES = ['a', 'i', 'u', 'e', 'o', 'closed', 'narrow'] as const

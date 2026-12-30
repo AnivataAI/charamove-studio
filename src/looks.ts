@@ -3,9 +3,9 @@
 // one is set to is a function of how long she has made it, so that the preview, a film and its export are the same.
 // How the drawn ones move is as charamove-performance (Apache-2.0) has it, written here without what it remembers.
 
-import type { Anime25DStickerFaceMotion } from '@myriad-you/figure-player'
+import type { Anime25DStickerFaceMotion } from '@charamove/player'
 import type { Controls, LookValues } from './moves.ts'
-import { FACE_PRESETS, faceLife, facePose } from '@myriad-you/figure-player/contract'
+import { FACE_PRESETS, faceLife, facePose } from '@charamove/player/contract'
 import { hasDrawnFaces } from './faces.ts'
 import { clamped, DRIVERS, driven, moving, restOfLook, smooth } from './moves.ts'
 

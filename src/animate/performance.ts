@@ -4,7 +4,7 @@
 
 import type { Face, Seen } from './face.ts'
 import type { Curve, Recording } from './recording.ts'
-import { headRollForRadians } from '@myriad-you/figure-player/internals'
+import { headRollForRadians } from '@charamove/player/internals'
 import { CURVES, lengthFor, limited, RECORDED_RATE, restOf } from './recording.ts'
 
 /** How far a head turns and nods, as it is measured, for hers to go all the way, degrees. */

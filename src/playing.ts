@@ -1,6 +1,6 @@
 // What the player says of the figure it draws: what of her moves, how far it lets her, and what a frame costs.
 
-import type { Anime25DBasicDriving, Anime25DDebugSnapshot } from '@myriad-you/figure-player'
+import type { Anime25DBasicDriving, Anime25DDebugSnapshot } from '@charamove/player'
 
 /** The stage, as far as it tells what it plays. */
 export interface Playing {

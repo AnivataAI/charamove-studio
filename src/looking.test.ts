@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { FIGURE_LIGHT_PRESETS } from '@myriad-you/figure-player'
+import { FIGURE_LIGHT_PRESETS } from '@charamove/player'
 import { AT_REST, canGesture, controlsOf, driverOf, FINE_NAMES, fineIn, fineWith, gesturesOf, goesOn, handFor, heldWith, isAtRest, isPosed, isShifted, isTurned, lightOf, LIGHTS, lookingTo, posesOf, tourOf, withinReach } from './looking.ts'
 
 const arm = (side: string, gesture: string) => ({ name: `${gesture}-${side}`, role: 'arm-variant', side, armVariant: { gesture } })

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { resolveFigureLight, type FigureLight, type ResolvedFigureLight } from '@myriad-you/figure-player'
+import { resolveFigureLight, type FigureLight, type ResolvedFigureLight } from '@charamove/player'
 import { easeFigureLight } from '../../player/src/light/light.ts'
 import { LIT, lights, litOf } from '../scenes/lights.ts'
 import type { Film, Segment } from './document.ts'

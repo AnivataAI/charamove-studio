@@ -1,7 +1,7 @@
 // How the drawings of a drawn face move (./looks.ts), told to the player's own driving. That has a place for it, which
 // its stage reads at every frame, but moves none by itself.
 
-import type { Anime25DBasicDriving, Anime25DStickerFaceMotion, FigurePlayer } from '@myriad-you/figure-player'
+import type { Anime25DBasicDriving, Anime25DStickerFaceMotion, FigurePlayer } from '@charamove/player'
 
 type Told = { stickerFaceMotion: Readonly<Anime25DStickerFaceMotion> | null, stickerMouthShare: number }
 

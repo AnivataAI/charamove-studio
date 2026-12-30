@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs'
 import { registerHooks } from 'node:module'
 
-const PLAYER = /^@myriad-you\/figure-player(?:\/(\w+))?$/
+const PLAYER = /^@charamove\/player(?:\/(\w+))?$/
 
 const SOURCE = new URL('player/src/', import.meta.url).href
 

@@ -1,7 +1,7 @@
 // What else she was bound by when she was made, beside the figure: the points on her face, how the parts of her head
 // turn, and the bones of her raised arms.
 
-import type { Anime25DArmSide } from '@myriad-you/figure-player'
+import type { Anime25DArmSide } from '@charamove/player'
 import type { Turned, Way } from './turnBind'
 import { Link, Segments, Select, Slider } from './controls'
 import { copy } from './copy'

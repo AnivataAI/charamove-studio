@@ -2,9 +2,9 @@
 // and a click telling which package layer is under the pointer. Another package of hers (a trial, a
 // version) takes seconds to be made ready: the one before is drawn until it is.
 
-import type { Anime25DBasicFigure, Anime25DDriver, FigureLight } from '@myriad-you/figure-player'
-import type { Anime25DEditPreview } from '@myriad-you/figure-player/workbench'
-import { Anime25DBasicDriving, Anime25DStage } from '@myriad-you/figure-player'
+import type { Anime25DBasicFigure, Anime25DDriver, FigureLight } from '@charamove/player'
+import type { Anime25DEditPreview } from '@charamove/player/workbench'
+import { Anime25DBasicDriving, Anime25DStage } from '@charamove/player'
 import type { MouseEvent, ReactNode } from 'react'
 import type { Playback } from './edits'
 import type { Playing } from './playing'
