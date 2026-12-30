@@ -104,7 +104,8 @@ Right before the refresh token goes out, once there is a connection, the shell w
 - A box that comes up for a while is a `Passing` with its class in `motion.css`: it comes and goes by itself. Sheets, menus and messages do already.
 - A list whose rows come and go is a `Rows`. One of a few to choose from is `Segments` or `PanelTabs`: the ground goes to the chosen one.
 - Write no times of your own: use `--quick`, `--come`, `--go` and `--move`.
-- The figure, the film, the timeline and whatever is being dragged are never moved by the page.
+- Light and dark fade over all of the page (`fadeInto`): one still picture into the page, and nothing can be pressed for as long as `--come`.
+- Otherwise the figure, the film, the timeline and whatever is being dragged are never moved by the page.
 - With less motion asked for of the system there is none; look at that too.
 
 ## The player

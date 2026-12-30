@@ -2,7 +2,7 @@
  * How the page moves. One way for all of it, and these are its rules:
  *   - What comes up comes from what it was opened by, a little and quickly; what goes, goes sooner than it came.
  *   - What changes places is seen to go there: the chosen one's ground, a panel, the rows under one that is gone.
- *   - Nothing is waited for: what is there can be pressed at once, and what goes can no longer be.
+ *   - Nothing is waited for: what is there can be pressed at once, and what goes can no longer be. (But for the fade of light and dark, below.)
  *   - What is dragged, the figure, the film and its timeline are where they are: they show the work, and no move of the page's is on them.
  *   - Whoever asked the system for less motion has none.
  * What CSS cannot do alone (what goes, and what changes places) is in motion.tsx, by the same times.
@@ -34,9 +34,9 @@
 .menu { --away: scale(0.94); animation-duration: var(--quick); }
 /* What is there in no time is not said to be waited for. */
 .preparing { animation: page-come var(--come) 0.15s linear backwards; }
-/* Light and dark: all of the page fades over (motion.tsx, fadeInto). */
-::view-transition { pointer-events: none; }
-::view-transition-old(root), ::view-transition-new(root) { animation-duration: var(--come); }
+/* Light and dark: all of the page fades over (motion.tsx, fadeInto), as one still picture into the page. Only here
+   can nothing be pressed until it is over. */
+::view-transition-group(root), ::view-transition-old(root), ::view-transition-new(root) { animation-duration: var(--come); }
 /* A panel that slides in brings what is in it. */
 .arriving .panel-body { animation: none; }
 .slid { z-index: 2; opacity: 1 !important; }
