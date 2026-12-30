@@ -12,6 +12,7 @@ import { menuAt } from '../Menu'
 import { words } from './copy'
 import { DIALOGUE } from './lines'
 import { BLANK } from './readyActions'
+import { Rows } from '../motion'
 
 export interface Known {
   figures: readonly Figure[]
@@ -62,7 +63,7 @@ export function MediaPanel({ bench, state, film, kind, onKind, onSave, onOpenFil
         {listed.length === 0
           ? <p className="hint">{kind === 'action' ? words.actionsEmpty : kind === 'lines' ? words.linesEmpty : words.filmsEmpty}</p>
           : (
-              <ul className="films">
+              <Rows className="films">
                 {listed.map(({ id, name }) => (
                   <li key={id} onContextMenu={event => menuAt(event, [id === film?.id ? { name: copy.figureRename, run: () => setRenaming(true) } : { name: copy.menuOpen, disabled: state.exporting !== null, run: () => openFilm(id) }, { name: words.saveFilm, disabled: state.exporting !== null, run: () => onSave(id) }], event.currentTarget)}>
                     {id === film?.id && renaming
@@ -85,7 +86,7 @@ export function MediaPanel({ bench, state, film, kind, onKind, onSave, onOpenFil
                     {id === film?.id && !renaming && <IconButton icon="rename" name={copy.figureRename} onClick={() => setRenaming(true)} />}
                   </li>
                 ))}
-              </ul>
+              </Rows>
             )}
       </div>
     </aside>

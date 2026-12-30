@@ -11,6 +11,7 @@ import { copy } from './copy'
 import { Icon } from './Icon'
 import { addRemark, areaOf, changeRemark, dropRemarks, onRemarks, remarksOf } from './remarks'
 import { Zoom } from './zoom'
+import { Passing } from './motion'
 
 export function useRemarks(about: string): readonly Remark[] {
   const all = useSyncExternalStore(onRemarks, () => remarksOf(about))
@@ -180,11 +181,17 @@ function Said({ over, area, remark, onSay, onLeave, onDrop, onAgain }: {
     const resized = new ResizeObserver(place)
     resized.observe(over.current!)
     resized.observe(card.current!)
-    return () => resized.disconnect()
+    // A panel slid in or out (motion.tsx), and the picture with it.
+    const stage = over.current!.closest('.stage')
+    stage?.addEventListener('shifted', place)
+    return () => {
+      resized.disconnect()
+      stage?.removeEventListener('shifted', place)
+    }
   }, [area, over, zoom])
 
   return (
-    <div
+    <Passing
       ref={card}
       className="float remark-said"
       tabIndex={-1}
@@ -228,7 +235,7 @@ function Said({ over, area, remark, onSay, onLeave, onDrop, onAgain }: {
               {onDrop && <Link onClick={() => leave(onDrop)}>{spoken.remove}</Link>}
             </div>
           )}
-    </div>
+    </Passing>
   )
 }
 
@@ -247,7 +254,7 @@ export function RemarksBar({ about, chosen, onChoose, onLeave, onConnect }: {
   const { length } = all
   useEffect(() => { row.current?.scrollTo({ left: row.current.scrollWidth }) }, [length])
   return (
-    <div className="float remarks-bar" role="toolbar" aria-label={copy.remarks} onPointerDown={event => event.stopPropagation()}>
+    <Passing className="float remarks-bar" role="toolbar" aria-label={copy.remarks} onPointerDown={event => event.stopPropagation()}>
       <span className="hint">{open ? copy.remarksAsk : copy.remarksHow}</span>
       {onConnect && <Link onClick={onConnect}>{spoken.agents}</Link>}
       {length > 0 && (
@@ -259,7 +266,7 @@ export function RemarksBar({ about, chosen, onChoose, onLeave, onConnect }: {
       )}
       {all.some(({ done }) => done) && <Link onClick={() => dropRemarks(about, ({ done }) => done === true)}>{copy.remarksClear}</Link>}
       <IconButton icon="close" name={copy.remarksLeave} command="leave" onClick={onLeave} />
-    </div>
+    </Passing>
   )
 }
 

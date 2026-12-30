@@ -6,6 +6,7 @@ import type { Message } from './saying'
 import { useEffect, useRef, useState } from 'react'
 import { IconButton } from './controls'
 import { copy } from './copy'
+import { Passing, useRows } from './motion'
 import { readingTime } from './saying'
 
 export function Messages({ messages, shown, onGone, children }: {
@@ -20,9 +21,10 @@ export function Messages({ messages, shown, onGone, children }: {
   const [read, setRead] = useState(false)
   // One gone from under the pointer or the focus, nothing says it left.
   useEffect(() => setRead(false), [messages])
-  if (messages.length === 0 && !children) return null
+  const all = useRef<HTMLDivElement>(null)
+  useRows(all)
   return (
-    <div className="messages" role="status" onPointerMove={() => setRead(true)} onPointerLeave={event => setRead(event.currentTarget.contains(document.activeElement))} onFocus={() => setRead(true)} onBlur={() => setRead(false)}>
+    <div ref={all} className="messages" role="status" onPointerMove={() => setRead(true)} onPointerLeave={event => setRead(event.currentTarget.contains(document.activeElement))} onFocus={() => setRead(true)} onBlur={() => setRead(false)}>
       {children}
       {messages.map(message => <Said key={message.text} message={message} waits={!shown || read} onGone={onGone} />)}
     </div>
@@ -46,9 +48,9 @@ function Said({ message, waits, onGone }: { message: Message, waits: boolean, on
     }
   }, [message, waits])
   return (
-    <div className={message.bad ? 'float message bad' : message.good ? 'float message good' : 'float message'}>
+    <Passing className={message.bad ? 'float message bad' : message.good ? 'float message good' : 'float message'}>
       <span>{message.text}</span>
       <IconButton icon="close" name={copy.close} onClick={() => onGone(message)} />
-    </div>
+    </Passing>
   )
 }

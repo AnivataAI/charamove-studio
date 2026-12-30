@@ -97,6 +97,17 @@ The device request includes `keep_signed_in: true`. A 400 or 422 allows one atte
 
 Right before the refresh token goes out, once there is a connection, the shell writes an atomic marker to prevent reuse if the process closes or a reply is lost. A 429 or a connection failure before the request body was read allows a later retry. If the result is ambiguous, Studio can use any remaining access until expiry and only uses the old refresh credential for sign-out. When the key store refuses to give the token, it is asked again only when the user says so, as it may ask them each time. It never retries a delivery. Only an explicit request checks for a pending figure and a separate confirmation imports it. The account tests use a loopback server, a temporary directory and an in-memory key store.
 
+## How the page moves
+
+`src/motion.css` has the rules, the times and the easings; `src/motion.tsx` does what CSS cannot do alone.
+
+- A box that comes up for a while is a `Passing` with its class in `motion.css`: it comes and goes by itself. Sheets, menus and messages do already.
+- A list whose rows come and go is a `Rows`. One of a few to choose from is `Segments` or `PanelTabs`: the ground goes to the chosen one.
+- Write no times of your own: use `--quick`, `--come`, `--go` and `--move`.
+- Light and dark fade over all of the page (`fadeInto`): one still picture into the page, and nothing can be pressed for as long as `--come`.
+- Otherwise the figure, the film, the timeline and whatever is being dragged are never moved by the page.
+- With less motion asked for of the system there is none; look at that too.
+
 ## The player
 
 The player is used in two forms, both MIT: its TypeScript source for drawing and preview, and its two Rust crates, in `player/edit` and `player/export`, for saving and export. The Rust crates make the same package from the same edits wherever they run.

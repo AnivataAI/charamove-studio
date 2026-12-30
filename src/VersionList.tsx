@@ -14,6 +14,7 @@ import { Icon } from './Icon'
 import { menuAt } from './Menu'
 import { portraitOf } from './portraits'
 import { piecesOf, readVersion } from './versionRead'
+import { Passing, Rows } from './motion'
 
 /** One to be held against another: a version, or the draft with its changes not saved. */
 export type Side = string | 'draft'
@@ -89,9 +90,9 @@ export function VersionList({ host, figure, base, rows, saved, draft, dirty, bus
   return (
     <div className="history" ref={box} onKeyDown={event => { if (open && event.key === 'Escape') { event.stopPropagation(); onOpen(false); opener.current?.focus() } }}>
       {open && (
-        <section className="float version-list" aria-label={copy.history}>
+        <Passing role="region" className="float version-list" aria-label={copy.history}>
           <header><h2>{copy.history}</h2>{versions.length > 1 && <span className="hint">{copy.historySince}</span>}</header>
-          <ul>
+          <Rows>
             {dirty && row('draft', copy.versionUnsaved, null, summaryOf(saved, draft, rows) || undefined, null, { compare: compare(shown, 'draft') })}
             {versions.map((id, index) => row(
               id,
@@ -104,8 +105,8 @@ export function VersionList({ host, figure, base, rows, saved, draft, dirty, bus
                 use: index === at ? undefined : () => onUse(id),
               },
             )).reverse()}
-          </ul>
-        </section>
+          </Rows>
+        </Passing>
       )}
       <div className="float look-bar">
         <button ref={opener} type="button" className="look" aria-expanded={open} onClick={() => onOpen(!open)}>

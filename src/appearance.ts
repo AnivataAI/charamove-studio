@@ -2,6 +2,7 @@
 // (studio.css); the window's own frame and dialogs are told too.
 
 import { getCurrentWindow } from '@tauri-apps/api/window'
+import { fadeInto } from './motion'
 import { desktop } from './system'
 
 export type Appearance = 'light' | 'dark'
@@ -29,9 +30,21 @@ export function onAppearance(tell: () => void): () => void {
   return () => { told.delete(tell) }
 }
 
+/** The look the page has, or is fading to. */
+let going = appearance()
+
 function mark() {
   document.documentElement.dataset.look = appearance()
   for (const tell of told) tell()
+}
+
+/** Fades only to another look: telling the window its own makes the system's change as well, and a second fade
+    would cut the first one short. */
+function turn() {
+  const next = appearance()
+  if (next === going) return mark()
+  going = next
+  fadeInto(mark)
 }
 
 function tellWindow() {
@@ -46,10 +59,10 @@ export function chooseAppearance(next: Appearance | null): void {
   } catch {
     // Storage full or off: it is of this time only.
   }
-  mark()
+  turn()
   tellWindow()
 }
 
-system.addEventListener('change', mark)
+system.addEventListener('change', () => { if (appearance() !== going) turn() })
 mark()
 if (chosen) tellWindow()

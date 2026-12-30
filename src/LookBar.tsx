@@ -19,6 +19,7 @@ import type { Via, Way } from './shifts'
 import { TRIED, triedMove } from './moves'
 import { faceSaid, handsSaid, headSaid, heldSaid, viaSaid } from './names'
 import { SHIFTS, VIAS_SHOWN } from './shifts'
+import { Passing } from './motion'
 
 /** What of her a strip is open for. */
 export type Looked = 'head' | 'hand' | 'moves' | 'face' | 'mouth' | 'fine' | 'light'
@@ -115,28 +116,28 @@ export function LookBar({ held, gestures, looks, stops, touring, open: asked, li
   return (
     <div className="looks" ref={foot}>
       {open === 'head' && (
-        <div className="float look-pop head" role="group" aria-label={copy.turn}>
+        <Passing className="float look-pop head" role="group" aria-label={copy.turn}>
           <HeadPad head={held} onTurn={hold} />
           <div className="slider ends"><span>{copy.tilt}</span><Track name={copy.tilt} min={-1} max={1} step={0.01} middle value={held.headRoll} snap={MIDDLE} onChange={headRoll => hold({ headRoll })} /></div>
-        </div>
+        </Passing>
       )}
       {open === 'hand' && (
-        <div className="float look-pop">
+        <Passing className="float look-pop">
           {/* One the chosen hand was not drawn with is made with the hand that was. */}
           <Segments name={copy.gestureName} value={held.gesture} choices={made.map(value => ({ value, name: copy.gestures[value] }))} onPick={gesture => hold({ gesture, hand: handFor(gestures, gesture, held.hand) ?? held.hand })} />
           {held.gesture !== 'rest' && <Segments name={copy.handName} value={held.hand} choices={HANDS.map(value => ({ value, name: copy.hands[value], disabled: !canGesture(gestures, held.gesture, value) }))} onPick={hand => hold({ hand })} />}
-        </div>
+        </Passing>
       )}
       {open === 'moves' && (
-        <div className="float look-pop moves-once" role="group" aria-label={copy.movesName}>
+        <Passing className="float look-pop moves-once" role="group" aria-label={copy.movesName}>
           {(Object.keys(TRIED) as Tried[]).map(kind => {
             const can = kind !== 'beat' || lifts.length > 0
             return <button key={kind} type="button" disabled={!can} title={can ? undefined : copy.armsHang} onClick={() => onDo({ ...triedMove(kind), ...(kind === 'beat' && !lifts.includes('R') ? { side: 'left' as const } : {}) })}>{copy.moves[kind]}</button>
           })}
-        </div>
+        </Passing>
       )}
       {open === 'face' && (
-        <div className="float look-pop faces" role="group" aria-label={copy.faceName}>
+        <Passing className="float look-pop faces" role="group" aria-label={copy.faceName}>
           {/* Pressed again, she is as before. */}
           {(['living', 'still'] as const).map(group => (
             <Row key={group} name={copy.faceGroups[group]}>
@@ -153,11 +154,11 @@ export function LookBar({ held, gestures, looks, stops, touring, open: asked, li
             <span>{copy.viaName}</span>
             <Segments<Via | 'none'> name={copy.viaName} value={way.via ?? 'none'} choices={(['none', ...VIAS_SHOWN] as const).map(value => ({ value, name: viaSaid(value) }))} onPick={via => onWay({ ...way, via: via === 'none' ? undefined : via })} />
           </div>
-        </div>
+        </Passing>
       )}
-      {open === 'mouth' && <div className="float look-pop"><Segments name={copy.mouthName} value={held.mouth} choices={MOUTHS.map(value => ({ value, name: value === 'rest' ? copy.mouthRest : kindName(value) }))} onPick={mouth => hold({ mouth })} /></div>}
+      {open === 'mouth' && <Passing className="float look-pop"><Segments name={copy.mouthName} value={held.mouth} choices={MOUTHS.map(value => ({ value, name: value === 'rest' ? copy.mouthRest : kindName(value) }))} onPick={mouth => hold({ mouth })} /></Passing>}
       {open === 'fine' && <FinePanel held={held} pressed={pressed} driver={driver} controls={controls} quiet={quiet} onHold={onHold} />}
-      {open === 'light' && <div className="float look-pop"><Segments name={copy.lightName} value={held.light} choices={LIGHTS.map(value => ({ value, name: copy.lights[value] }))} onPick={light => hold({ light })} /></div>}
+      {open === 'light' && <Passing className="float look-pop"><Segments name={copy.lightName} value={held.light} choices={LIGHTS.map(value => ({ value, name: copy.lights[value] }))} onPick={light => hold({ light })} /></Passing>}
       <div className="float look-bar" role="toolbar" aria-label={copy.looking}>
         {!lightOnly && (
           <>
@@ -199,14 +200,14 @@ function FinePanel({ held, pressed, driver, controls, quiet, onHold }: { held: H
         window.removeEventListener('pointerup', lower, true)
         window.removeEventListener('pointercancel', lower, true)
         // What the press was for is done by then; opened anew, she stays.
-        setTimeout(() => { if (!stage.querySelector('.look-pop.fine:is([data-group="body"], [data-group="arms"])')) delete stage.dataset.raised }, 50)
+        setTimeout(() => { if (!stage.querySelector('.look-pop.fine:not(.leaving):is([data-group="body"], [data-group="arms"])')) delete stage.dataset.raised }, 50)
       }
       window.addEventListener('pointerup', lower, true)
       window.addEventListener('pointercancel', lower, true)
     }
   }, [raised, pressed])
   return (
-    <div ref={panel} className="float look-pop fine" data-group={group} role="group" aria-label={copy.fineName}>
+    <Passing ref={panel} className="float look-pop fine" data-group={group} role="group" aria-label={copy.fineName}>
       <div className="fines">
         {names.map(name => <FineRow key={name} name={name} fine={held.fine} driver={driver} can={controls.includes(name)} onSet={value => onHold(fineWith(held, name, value))} />)}
       </div>
@@ -215,7 +216,7 @@ function FinePanel({ held, pressed, driver, controls, quiet, onHold }: { held: H
         {HABITS.map(name => <button key={name} type="button" aria-pressed={held[name] !== false} disabled={quiet} onClick={() => onHold({ ...held, [name]: held[name] === false ? undefined : false })}>{copy.habits[name]}</button>)}
         {TRIALS.map(name => <button key={name} type="button" aria-pressed={held[name] === true} disabled={quiet} onClick={() => onHold({ ...held, [name]: held[name] ? undefined : true })}>{copy.habits[name]}</button>)}
       </div>
-    </div>
+    </Passing>
   )
 }
 

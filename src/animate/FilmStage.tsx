@@ -28,6 +28,7 @@ import { follow, isUnder, moving, PicturePlace, pictureUnder } from './PicturePl
 import { CoverOutlines } from './CoverOutlines'
 import { ScenePlaces } from './ScenePlaces'
 import { RemarksOverlay } from '../RemarkStage'
+import { Passing } from '../motion'
 
 /** How long (ms) of a frame may go into moving her, and after how long she is said to be worked out. */
 const BUDGET = 11
@@ -382,7 +383,7 @@ export function FilmStage({ bench, state, film, shown, taking, chosen, onChoose,
       {chosen?.place && !marking && !locked && <PicturePlace key={chosen.id} bench={bench} film={film} segment={chosen} size={size} onError={onError} />}
       {chosen?.row === 'backdrop' && chosen.kind !== 'text' && !film.action && !marking && !locked && <CoverOutlines key={chosen.id} bench={bench} film={film} segment={chosen} size={size} onError={onError} />}
       {marking && <div className="stage-overlay" style={size}><Marked bench={bench} film={film} playing={state.playing} chosen={marked} onChoose={onMarked} /></div>}
-      {(state.loading || taking || late || state.readying || state.hearing) && <div className="float preparing" role="status"><span className="spin" />{state.loading || taking ? words.getting : state.hearing ? words.fitting : words.computing}</div>}
+      {(state.loading || taking || late || state.readying || state.hearing) && <Passing className="float preparing" role="status"><span className="spin" />{state.loading || taking ? words.getting : state.hearing ? words.fitting : words.computing}</Passing>}
     </div>
   )
 }

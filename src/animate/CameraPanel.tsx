@@ -23,6 +23,7 @@ import { MoveIcon } from './MoveIcon'
 import { pulseOf } from './pulse'
 import { Seconds } from './Seconds'
 import { GLIDE, shotHere } from './shots'
+import { Rows } from '../motion'
 
 /** Her in the picture's frame, as near as the shot is. */
 const FRAMED = (her: ReactNode) => <><rect x="2.5" y="4" width="19" height="16" rx="2" />{her}</>
@@ -91,7 +92,7 @@ export function ShotList({ bench, state, film, act, onChoose, onMake }: { bench:
         )
         : (
             <Field name={words.shots}>
-              <ul className="captions shots">
+              <Rows className="captions shots">
                 {shots.map(shot => (
                   <li key={shot.id}>
                     <button type="button" className="row" onClick={() => { bench.seek(Math.min(film.seconds, seenAt(shot))); onChoose(shot.id) }}>
@@ -99,7 +100,7 @@ export function ShotList({ bench, state, film, act, onChoose, onMake }: { bench:
                     </button>
                   </li>
                 ))}
-              </ul>
+              </Rows>
               <div className="pair">
                 {said && <Button wide busy={state.hearing} disabled={state.hearing || !her} onClick={onMake}>{words.againShots}</Button>}
                 <Button wide onClick={() => act(shots.map(({ id }) => ({ do: 'remove', id })), 'remove')}>{words.noShots}</Button>

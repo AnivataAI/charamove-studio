@@ -143,7 +143,7 @@ export function Inspector({ bench, state, film, chosen, many, span, onSpan, onTi
         : (
             <>
               <PanelTabs name={words.panel} value={shown} onPick={setTab} tabs={tabs.map((value, index) => ({ value, name: words.tabs[value], icon: TAB_ICONS[value], command: TAB_KEYS[index] }))} />
-              <div className="panel-body">
+              <div key={shown} className="panel-body">
                 {shown === 'ready' && ready}
                 {shown === 'source' && source(last.current?.film === film.id ? last.current.line : null)}
                 {shown === 'moves' && <Moves bench={bench} state={state} film={film} act={act} onChoose={onChoose} onPick={onPick} onError={onError} />}

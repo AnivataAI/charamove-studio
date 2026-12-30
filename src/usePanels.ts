@@ -2,6 +2,7 @@
 // folds by itself, and comes back when there is room again.
 
 import { useEffect, useState } from 'react'
+import { panelsWillMove, usePanelsMoving } from './motion'
 
 const KEY = 'studio-panels'
 const ROOM = '(min-width: 1100px)'
@@ -41,8 +42,16 @@ export function usePanels() {
 
   const left = roomy ? wanted.left : forced
   const right = wanted.right
-  const setLeft = (open: boolean) => (roomy ? setWanted(wanted => ({ ...wanted, left: open })) : setForced(open))
-  const setRight = (open: boolean) => setWanted(wanted => ({ ...wanted, right: open }))
+  usePanelsMoving(left, right)
+  const setLeft = (open: boolean) => {
+    if (open !== left) panelsWillMove()
+    if (roomy) setWanted(wanted => ({ ...wanted, left: open }))
+    else setForced(open)
+  }
+  const setRight = (open: boolean) => {
+    if (open !== right) panelsWillMove()
+    setWanted(wanted => ({ ...wanted, right: open }))
+  }
   return {
     left,
     right,

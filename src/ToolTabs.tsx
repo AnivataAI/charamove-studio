@@ -2,10 +2,12 @@
 
 import type { IconName } from './Icon'
 import type { Command } from './keys'
+import { useRef } from 'react'
 import { Tip } from './controls'
 import { copy } from './copy'
 import { Icon } from './Icon'
 import { keyCaps } from './keys'
+import { useGround } from './motion'
 import { mac } from './system'
 
 export const TOOLS = ['pick', 'brush', 'add', 'joint'] as const
@@ -29,8 +31,10 @@ export function PanelTabs<T extends string>({ name, value, tabs, onPick }: {
   tabs: readonly { value: T, name: string, icon: IconName, command: Exclude<Command, 'nudge'>, tip?: string, unavailable?: boolean }[]
   onPick: (value: T) => void
 }) {
+  const strip = useRef<HTMLDivElement>(null)
+  useGround(strip, value)
   return (
-    <div className="tools" role="toolbar" aria-label={name}>
+    <div ref={strip} className="tools" role="toolbar" aria-label={name}>
       {tabs.map(tab => (
         // aria-disabled, not disabled, where there is a reason to tell: its tooltip says it.
         <button

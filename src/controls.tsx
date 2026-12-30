@@ -8,6 +8,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { css, hueRamp, turned } from './colour'
 import { copy } from './copy'
 import { Icon } from './Icon'
+import { useGround } from './motion'
 import { keyCaps } from './keys'
 import { mac } from './system'
 
@@ -142,6 +143,7 @@ const SEGMENT_PADDING = 16
 /** A few to choose one of, in a strip: on one line when they fit, else in even rows. */
 export function Segments<T extends string>({ name, value, choices, onPick }: { name: string, value: T, choices: readonly Choice<T>[], onPick: (value: T) => void }) {
   const strip = useRef<HTMLDivElement>(null)
+  useGround(strip, value)
   /** How many a row when they do not go in one: half of them, or as many as the longest word lets. 0 is one row. */
   const [across, setAcross] = useState(0)
   // Measured by the words, which folding does not change: the strip and each word are watched, as

@@ -32,6 +32,7 @@ import { OnStage } from './onStage'
 import { aimMoved } from './reach'
 import { deviationOf } from './playing'
 import { gone, seenOn } from './worn'
+import { Passing } from './motion'
 
 interface Props {
   /** The package's manifest, its playback inside. */
@@ -536,7 +537,7 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, living = null, 
       {marks && box && !swinging && !waiting && <div className="stage-overlay marks" style={box}>{marks}</div>}
       {overlay && box && (!waiting || overlayStays) && <div className="stage-overlay" style={box}>{overlay}</div>}
     </div>
-    {waiting && failed !== manifest && <div className="float preparing" role="status"><i className="spin" />{copy.preparing}</div>}
+    {waiting && failed !== manifest && <Passing className="float preparing" role="status"><i className="spin" />{copy.preparing}</Passing>}
     <div className="float zoom-bar">
       <IconButton icon="less" name={copy.zoomOut} command="farther" disabled={view.zoom <= 1} onClick={() => look('farther')} />
       <button type="button" className="button quiet" disabled={view.zoom <= 1} onClick={() => look('whole')}>{Math.round(view.zoom * 100)}%<Tip text={copy.zoomWhole} command="whole" /></button>

@@ -8,6 +8,7 @@ import { current } from './host'
 import { LINE } from './menuItems'
 import { menuAt, menuUnder } from './Menu'
 import { portraitOf } from './portraits'
+import { Rows } from './motion'
 
 export function Library({ figures, opened, hasDraft, busy, onOpen, onOpenFolder, onConvert, onShow, onRename, onAside, onRemove }: {
   /** Those on this computer, the ones taken off the list too. */
@@ -80,12 +81,12 @@ export function Library({ figures, opened, hasDraft, busy, onOpen, onOpenFolder,
         <section>
           {listed.length === 0
             ? <p className="hint">{copy.figuresEmpty}</p>
-            : <ul>{listed.map(row)}</ul>}
+            : <Rows>{listed.map(row)}</Rows>}
           {aside.length > 0 && <Link expanded={asideShown} onClick={() => setAsideShown(!asideShown)}>{copy.figuresAside(aside.length)}</Link>}
           {aside.length > 0 && asideShown && (
             <>
-              <p className="hint">{copy.figuresAsideHow}</p>
-              <ul className="aside">
+              <p className="hint unfolded">{copy.figuresAsideHow}</p>
+              <ul className="aside unfolded">
                 {aside.map(figure => (
                   <li key={figure.key} onContextMenu={event => menuAt(event, [{ name: copy.figureBack, disabled: busy, run: () => onAside(figure, false) }, LINE, { name: copy.figureRemove, disabled: busy, run: () => onRemove(figure) }], event.currentTarget)}>
                     <span title={figure.name}>{figure.name}</span>
