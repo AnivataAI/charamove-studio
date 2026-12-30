@@ -223,7 +223,8 @@ export function FigureStage({ manifest, atlasUrl, preview, pose, living = null, 
         return
       }
       stageRef.current = stage
-      if (arms) arms.current = stage
+      // The driving keeps it to itself: the stage's own snapshot is without it.
+      if (arms) arms.current = Object.assign(stage, { deviation: () => driving['envelopeResult'].transferredEnergy })
       drivingRef.current = driving
       restRef.current = { ...driving.target }
       fit()
