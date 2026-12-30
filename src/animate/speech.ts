@@ -1,9 +1,10 @@
 // What is said, as sounds and as shapes of the mouth: Japanese by its kana, Chinese by its pinyin,
-// English by how a dictionary has it. Kanji are read by the shell before this (host.readings).
+// Korean by its letters as they sound together, English by how a dictionary has it. Kanji are read by the shell before this (host.readings).
 
 import type { Unit } from './align.ts'
 import type { Words } from './document.ts'
 import type { Mouth } from './mouthShapes.ts'
+import { koreanSaid, syllableOf } from './korean.ts'
 
 /** A sound of what is said. */
 export interface Said extends Unit {
@@ -27,9 +28,11 @@ const vowel = (sound: 'a' | 'i' | 'u' | 'e' | 'o', text?: string, usual = 1): Om
 const sound = (kind: 'M' | 'T' | 'D' | 'S' | 'R', shape: Mouth | null, usual = 0.06): Omit<Said, 'line'> => ({ sound: kind, usual, least: 2, shape })
 type Piece = Omit<Said, 'line'>
 
+/** Korean's letters, whole or in their parts. */
+const HANGUL = /[\u1100-\u11FF\u3131-\u318E\uAC00-\uD7A3]/
 /** What language a text is in, by its letters. */
 export function languageOf(text: string): Words['language'] {
-  return /[ぁ-ヿ]/.test(text) ? 'ja' : /[\u3400-\u9FFF]/.test(text) ? 'zh' : 'en'
+  return /[ぁ-ヿ]/.test(text) ? 'ja' : HANGUL.test(text) ? 'ko' : /[\u3400-\u9FFF]/.test(text) ? 'zh' : 'en'
 }
 
 const timeOf = (hours: string | undefined, minutes: string, seconds: string) => Number(hours ?? 0) * 3600 + Number(minutes) * 60 + Number(seconds.replace(/[,:]/, '.'))
@@ -39,7 +42,7 @@ const CUE = /^\s*(?:(\d{1,3}):)?(\d{1,2}):(\d{1,2}[,.]\d{1,3})\s*-->\s*(?:(\d{1,
 /** Whether two rows are of one language. A few kanji may only be a part of what is said in Japanese. */
 function isOne(a: string, b: string): boolean {
   const [one, two] = [languageOf(a), languageOf(b)]
-  return one === two || (one !== 'en' && two !== 'en' && (one === 'zh' ? a : b).length < 4)
+  return one === two || ([one, two].every(each => each === 'ja' || each === 'zh') && (one === 'zh' ? a : b).length < 4)
 }
 
 /**
@@ -76,7 +79,7 @@ function cuesOf(text: string): Line[] {
       const last = parts.at(-1)
       const apart = last !== undefined && other && (!isOne(last, row) || (index === chinese && (languageOf(last) === 'ja' || !kana)))
       if (last === undefined || apart) parts.push(row)
-      else parts[parts.length - 1] = `${last}${languageOf(row) === 'en' ? ' ' : ''}${row}`
+      else parts[parts.length - 1] = `${last}${['en', 'ko'].includes(languageOf(row)) ? ' ' : ''}${row}`
     }
     return parts.map(text => ({ text, at, until }))
   })
@@ -260,6 +263,54 @@ function chinese(text: string, read: (text: string) => string[], word: Word): Pi
   })
 }
 
+// Korean
+
+/** What the mouth does for each vowel: a glide first, where there is one, and the vowels it goes through. */
+const KOREAN: Record<string, readonly ['' | 'y' | 'w', string]> = {
+  ㅏ: ['', 'a'], ㅐ: ['', 'e'], ㅑ: ['y', 'a'], ㅒ: ['y', 'e'], ㅓ: ['', 'ㅓ'], ㅔ: ['', 'e'], ㅕ: ['y', 'ㅓ'], ㅖ: ['y', 'e'], ㅗ: ['', 'o'], ㅘ: ['w', 'a'], ㅙ: ['w', 'e'], ㅚ: ['w', 'e'],
+  ㅛ: ['y', 'o'], ㅜ: ['', 'u'], ㅝ: ['w', 'ㅓ'], ㅞ: ['w', 'e'], ㅟ: ['w', 'i'], ㅠ: ['y', 'u'], ㅡ: ['', 'ㅡ'], ㅢ: ['', 'ㅡi'], ㅣ: ['', 'i'],
+}
+/** These sound as o and u do, and the lips are not round. */
+const FLAT: Record<string, ['o' | 'u', Mouth]> = { ㅓ: ['o', 'e'], ㅡ: ['u', 'narrow'] }
+const ONSET: Record<string, string> = { ㄱ: 'k', ㄲ: 'k', ㅋ: 'k', ㄴ: 'n', ㄷ: 't', ㄸ: 't', ㅌ: 't', ㄹ: 'r', ㅁ: 'm', ㅂ: 'p', ㅃ: 'p', ㅍ: 'p', ㅅ: 's', ㅆ: 's', ㅇ: '', ㅈ: 'c', ㅉ: 'c', ㅊ: 'c', ㅎ: 'h' }
+/** Between two that are voiced these are too. */
+const VOICED: Record<string, string> = { ㄱ: 'g', ㄷ: 'd', ㅂ: 'b', ㅈ: 'j' }
+/** What ends a syllable: a hum, or the breath held; for ㅁ and ㅂ with the lips shut. */
+const END: Record<string, Piece[]> = {
+  '': [], ㄴ: [{ ...sound('M', null, 0.09), least: 3 }], ㅇ: [{ ...sound('M', null, 0.09), least: 3 }], ㅁ: [{ ...sound('M', 'closed', 0.09), least: 3 }], ㄹ: [sound('R', null)],
+  ㅂ: [sound('T', 'closed', 0.08)], ㄱ: [{ sound: '_', usual: 0.08, least: 2, skip: 0, shape: null }], ㄷ: [{ sound: '_', usual: 0.08, least: 2, skip: 0, shape: null }],
+}
+
+function korean(text: string): Piece[] {
+  const pieces: Piece[] = []
+  let voiced = false
+  for (const one of koreanSaid(text)) {
+    const syllable = syllableOf(one)
+    if (!syllable) {
+      const last = pieces.findLast(({ sound }) => sound !== '_')
+      if (/[ー～~]/.test(one)) {
+        // The vowel before goes on.
+        if (last && 'aiueo'.includes(last.sound)) last.usual += 1
+      } else if (/[\p{P}\p{S}\n]/u.test(one)) pieces.push({ ...PAUSE })
+      // Words are apart by spaces, and said without a pause.
+      if (one.trim() !== '') voiced = false
+      continue
+    }
+    const { onset, vowel: own, end } = syllable
+    const [glide, way] = KOREAN[own]
+    const kind = voiced && VOICED[onset] || ONSET[onset]
+    pieces.push(...CONSONANTS[kind].map(piece => ({ ...piece })))
+    if (glide !== '' && !(glide === 'y' && 'cj'.includes(kind) && kind !== '')) pieces.push(...CONSONANTS[glide].map(piece => ({ ...piece })))
+    for (const [index, each] of [...way].entries()) {
+      const [heard, shape] = FLAT[each] ?? [each as 'a', each as Mouth]
+      pieces.push({ ...vowel(heard, index === 0 ? one : undefined, way.length > 1 ? 0.6 : 1), shape })
+    }
+    pieces.push(...END[end].map(piece => ({ ...piece })))
+    voiced = !'ㄱㄷㅂ'.includes(end) || end === ''
+  }
+  return pieces
+}
+
 // English
 
 const ARPABET: Record<string, string> = {
@@ -309,11 +360,11 @@ export interface Readers {
 }
 
 /** The sounds of `lines`, a pause that may be between any two of them. */
-export function saidIn(lines: readonly Line[], language: 'ja' | 'zh' | 'en', readers: Readers = {}): Said[] {
+export function saidIn(lines: readonly Line[], language: Words['language'], readers: Readers = {}): Said[] {
   const said: Said[] = [{ ...PAUSE, line: 0 }]
   for (const [line, { text }] of lines.entries()) {
     const word = readers.word ?? (() => undefined)
-    const pieces = language === 'ja' ? apart(text.normalize('NFKC')).flatMap(part => (part.latin ? english(part.text, word) : japanese(part.text))) : language === 'zh' ? chinese(text, readers.pinyin ?? unitsOf, word) : english(text, word)
+    const pieces = language === 'ja' || language === 'ko' ? apart(language === 'ja' ? text.normalize('NFKC') : text).flatMap(part => (part.latin ? english(part.text, word) : language === 'ja' ? japanese(part.text) : korean(part.text))) : language === 'zh' ? chinese(text, readers.pinyin ?? unitsOf, word) : english(text, word)
     for (const piece of [...pieces, { ...PAUSE }]) {
       // One pause is enough.
       if (piece.sound === '_' && said.at(-1)!.sound === '_') {

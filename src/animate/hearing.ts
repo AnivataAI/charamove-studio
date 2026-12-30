@@ -6,14 +6,15 @@ import type { Film, Words } from './document.ts'
 import type { HearingAsked, HearingTold } from './hearing.worker.ts'
 import type { Sounds } from './sounds.ts'
 import type { Line, Readers, Said } from './speech.ts'
+import { koreanSaid } from './korean.ts'
 import { oneChannel, voiceOf } from './sounds.ts'
 import { isKana, linesOf, saidIn, unitsOf } from './speech.ts'
 
-/** How each line of `words` is read: kana, or pinyin apart by spaces; what is in Latin letters as it is written. */
+/** How each line of `words` is read: kana, pinyin apart by spaces, or Korean by its sounds; what is in Latin letters as it is written. */
 export const readingsOf = (host: Pick<StudioHost, 'readings'>, words: Words): Promise<string[]> => readLines(host, linesOf(words.text).map(({ text }) => text), words)
 
-/** Which of `lines`, read as `read` has them, have kanji that no reading was found for: the mouth passes over those. */
-export const unreadIn = (lines: readonly string[], read: readonly string[], { language }: Pick<Words, 'language'>): string[] => (language === 'ja' ? lines.filter((_, index) => /\p{Script=Han}/u.test(read[index] ?? '')) : [])
+/** Which of `lines`, read as `read` has them, have kanji, or hanja, that no reading was found for: the mouth passes over those. */
+export const unreadIn = (lines: readonly string[], read: readonly string[], { language }: Pick<Words, 'language'>): string[] => (language === 'ja' || language === 'ko' ? lines.filter((_, index) => /\p{Script=Han}/u.test(read[index] ?? '')) : [])
 
 /** How each of `lines` is read. */
 export async function readLines(host: Pick<StudioHost, 'readings'>, lines: string[], words: Omit<Words, 'text'>): Promise<string[]> {
@@ -46,6 +47,7 @@ export async function readLines(host: Pick<StudioHost, 'readings'>, lines: strin
     if (own[line] === undefined) for (const written of Object.keys(own).sort((a, b) => b.length - a.length)) if (written !== '') said = said.replaceAll(written, own[written])
     return own[line] ?? said
   })
+  if (words.language === 'ko') return asked.map((said, index) => own[lines[index]] ?? koreanSaid(said))
   const kanji = asked.filter(line => !isKana(line))
   const read = kanji.length > 0 ? await host.readings(kanji) : []
   return asked.map(line => (isKana(line) ? line : read[kanji.indexOf(line)] ?? line))
@@ -60,7 +62,7 @@ export async function saidOf(host: Pick<StudioHost, 'readings'>, words: Omit<Wor
     const { dictionary } = await import('cmu-pronouncing-dictionary')
     readers.word = word => (Object.hasOwn(dictionary, word) ? dictionary[word] : undefined)
   }
-  return { said: saidIn(words.language === 'ja' ? lines.map((line, index) => ({ ...line, text: read[index] })) : lines, words.language, readers), lines }
+  return { said: saidIn(words.language === 'ja' || words.language === 'ko' ? lines.map((line, index) => ({ ...line, text: read[index] })) : lines, words.language, readers), lines }
 }
 
 const RATE = 24000

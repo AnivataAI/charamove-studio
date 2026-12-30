@@ -14,7 +14,7 @@ const PLAIN = /^(?![\uff00-\uffef])[!-~\p{Script=Latin}\p{Nd}’“”]\p{M}*$/u
 /** The most rows a line is set on. */
 const MOST_ROWS = 8
 
-export const languageOf = (text, ja) => (/[\p{sc=Hiragana}\p{sc=Katakana}]/u.test(text) ? 'ja' : /\p{sc=Han}/u.test(text) ? (ja ? 'ja' : 'zh') : 'en')
+export const languageOf = (text, ja) => (/[\p{sc=Hiragana}\p{sc=Katakana}]/u.test(text) ? 'ja' : /\p{sc=Hangul}/u.test(text) ? 'ko' : /\p{sc=Han}/u.test(text) ? (ja ? 'ja' : 'zh') : 'en')
 
 /** The letters of `text`, each with the marks that belong to it. */
 const letterCutter = new Intl.Segmenter(undefined, { granularity: 'grapheme' })

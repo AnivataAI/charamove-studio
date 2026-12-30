@@ -1,0 +1,60 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { done } from './commands.ts'
+import { KOREAN_SINCE, newFilm, readFilm } from './document.ts'
+import { readLines, unreadIn } from './hearing.ts'
+import { koreanSaid } from './korean.ts'
+import { languageOf, linesOf, saidIn } from './speech.ts'
+
+test('Korean is read as its letters sound together, and what is read so stays', () => {
+  const said = {
+    좋아: '조아', 같이: '가치', 굳이: '구지', 국물: '궁물', 입니다: '임니다', 신라: '실라', 독립: '동닙', 심리: '심니', 없어: '업써', 앉아: '안자', 닭이: '달기', 못해: '모태', 괜찮아: '괜차나', 싫어: '시러',
+    읽다: '익따', 밟다: '밥따', 넓다: '널따', 맑게: '말께', 꽃잎: '꼰닙', 풀잎: '풀립', 뚫는: '뚤른', 많고: '만코', 축하: '추카', 닮고: '담꼬', 좋습니다: '조씀니다', 못: '몯', 강아지: '강아지',
+    너의: '너에', 사람의: '사라메', 한국의: '한구게', 합의: '하비', 열의: '여리', 우주의: '우주에', 민주주의: '민주주이', 'Anna의 집': 'Anna에 집', 닫혀: '다쳐', 닫혔다: '다쳗따', 맏형: '마텽', '신의 목소리': '시네 목쏘리', '4의 배수': '사에 배수', 회의: '회이', 의사: '의사', 희망: '히망', ㅋㅋ: '크크', '안녕, love!': '안녕, love!',
+  }
+  for (const [written, own] of Object.entries(said)) assert.deepEqual([koreanSaid(written), koreanSaid(own)], [own, own])
+  // As a file's name on a Mac has them.
+  assert.equal(koreanSaid('같이'.normalize('NFD')), '가치')
+})
+
+test('numbers are read: in Korean’s own where things are counted so', () => {
+  for (const [written, own] of Object.entries({ '3시': '세시', '20살': '스무살', '3개월': '삼개월', '100개': '백깨', '010': '공일공', '10000': '만', '3.5': '삼저모', '1,200': '처니백', '0': '영', '6월 10일': '유월 시빌', '10월': '시월', '6개월': '육깨월', '1번째': '첟뻔째', '3가지': '세가지', '99%': '구십꾸퍼센트', '010-1234': '공일공-이리삼사' })) assert.equal(koreanSaid(written), own, written)
+})
+
+test('the mouth goes by how Korean sounds', () => {
+  const shapes = (text: string) => saidIn([{ text }], 'ko').filter(({ sound }) => sound !== '_').map(({ sound, shape }) => `${sound}:${shape ?? '-'}`).join(' ')
+  assert.equal(shapes('밥'), 'T:closed a:a T:closed')
+  assert.equal(shapes('사람'), 'S:narrow a:a R:- a:a M:closed')
+  assert.equal(shapes('좋아'), shapes('조아'))
+  // Not round, though they sound near o and u.
+  assert.equal(shapes('어'), 'o:e')
+  assert.equal(shapes('그'), 'T:- u:narrow')
+  assert.equal(shapes('왜'), 'R:u e:e')
+  assert.equal(shapes('여'), 'R:- o:e')
+  // Each syllable is of its own letter, and what is in Latin letters is read as it is.
+  assert.deepEqual(saidIn([{ text: '사랑 love' }], 'ko', { word: () => 'L AH1 V' }).flatMap(({ text }) => text ?? []), ['사', '랑', 'love'])
+  assert.deepEqual(saidIn([{ text: '아~~' }], 'ko').filter(({ sound }) => sound === 'a').map(({ usual }) => usual), [3])
+})
+
+test('Korean is known by its letters, among other languages too', () => {
+  assert.deepEqual(['사랑해', '사랑 love', '사랑(愛)', 'ㅋㅋ', '愛', 'love', 'あい'].map(languageOf), ['ko', 'ko', 'ko', 'ko', 'zh', 'en', 'ja'])
+  const srt = (...rows: string[]) => `1\n00:00:01,000 --> 00:00:02,000\n${rows.join('\n')}\n`
+  // Of one language they are one line's, with a space between; of two, lines of their own, however short.
+  assert.deepEqual(linesOf(srt('오늘도', '같이 가요')).map(({ text }) => text), ['오늘도 같이 가요'])
+  assert.deepEqual(linesOf(srt('가', '走')).map(({ text }) => text), ['가', '走'])
+})
+
+test('how a word is read can be put right, and hanja without a reading are told of', async () => {
+  const host = { readings: async () => { throw new Error('nothing is asked for') } }
+  const lines = ['3번 봐', '大韓 사람']
+  assert.deepEqual(await readLines(host, lines, { language: 'ko', readings: { '3번': '세 번' } }), ['세 번 봐', '大韓 사람'])
+  assert.deepEqual(unreadIn(lines, await readLines(host, lines, { language: 'ko' }), { language: 'ko' }), ['大韓 사람'])
+  assert.deepEqual(unreadIn(lines, await readLines(host, lines, { language: 'ko', readings: { 大韓: '대한' } }), { language: 'ko' }), [])
+})
+
+test('a film whose words are Korean is of the version that knows them, and keeps them', () => {
+  const words = (language: 'ko' | 'ja') => done(newFilm('f', ''), [{ do: 'film', set: { words: { text: '사랑해', language } } }], 'hand')
+  assert.equal(words('ko').version, KOREAN_SINCE)
+  assert.ok(words('ja').version < KOREAN_SINCE)
+  assert.equal(readFilm(JSON.parse(JSON.stringify(words('ko'))))!.film.words?.language, 'ko')
+})
