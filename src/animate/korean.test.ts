@@ -18,7 +18,7 @@ test('Korean is read as its letters sound together, and what is read so stays', 
 })
 
 test('numbers are read: in Korean’s own where things are counted so', () => {
-  for (const [written, own] of Object.entries({ '3시': '세시', '20살': '스무살', '3개월': '삼개월', '100개': '백깨', '010': '공일공', '10000': '만', '3.5': '삼저모', '1,200': '처니백', '0': '영', '6월 10일': '유월 시빌', '10월': '시월', '6개월': '육깨월', '1번째': '첫뻔째', '3가지': '세가지', '99%': '구십꾸퍼센트', '010-1234': '공일공-일리삼사' })) assert.equal(koreanSaid(written), own, written)
+  for (const [written, own] of Object.entries({ '3시': '세시', '20살': '스무살', '3개월': '삼개월', '100개': '백깨', '010': '공일공', '10000': '만', '3.5': '삼저모', '1,200': '처니백', '0': '영', '6월 10일': '유월 시빌', '10월': '시월', '6개월': '육깨월', '1번째': '첟뻔째', '3가지': '세가지', '99%': '구십꾸퍼센트', '010-1234': '공일공-일리삼사' })) assert.equal(koreanSaid(written), own, written)
 })
 
 test('the mouth goes by how Korean sounds', () => {
