@@ -35,10 +35,10 @@ export function ExportSheet({ host, name, target, held, version, editable, dirty
   dirty: boolean
   /** Saves first, and gives what was saved; null when it could not be (told already). */
   onSave: () => Promise<ExportTarget | null>
-  /** Writes her as a project into `dir`, with what is unsaved; gives where, and how many of her versions could not be had for it (`left`). */
-  onProject: (dir: string, how: Copying) => Promise<{ path: string, left: number }>
+  /** Writes her as a project into `dir`, with what is unsaved; gives where. */
+  onProject: (dir: string, how: Copying) => Promise<string>
   /** `savedFirst`: what saving said is kept beside it. */
-  onExported: (path: string, savedFirst: boolean, left?: number) => void
+  onExported: (path: string, savedFirst: boolean) => void
   onError: (error: unknown, savedFirst: boolean) => void
   onClose: () => void
 }) {
@@ -71,9 +71,9 @@ export function ExportSheet({ host, name, target, held, version, editable, dirty
         const { signal } = stopping.current = new AbortController()
         setRecording(true)
         setDoing(copy.exportProjectSaving(0))
-        const { path, left } = await onProject(dir, { signal, onShare: share => { if (alive.current) setDoing(copy.exportProjectSaving(share)) } })
+        const path = await onProject(dir, { signal, onShare: share => { if (alive.current) setDoing(copy.exportProjectSaving(share)) } })
         if (!alive.current) return
-        onExported(path, false, left)
+        onExported(path, false)
         return onClose()
       }
       setDoing(saveFirst ? copy.saving : copy.exportPacking)

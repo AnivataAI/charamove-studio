@@ -40,7 +40,7 @@ Commits follow [Conventional Commits](https://www.conventionalcommits.org). Do n
 | `vendor/` | JIZURA's sources and MediaPipe's face model |
 | `tools/` | The licence list and the scene check |
 
-The page works with files, packages, sites and services only through `StudioHost` (`src/host.ts`), so it can run on another host later. Window controls and file dialogs call Tauri directly. Text in all three languages is in `src/copy.ts` and `src/animate/copy.ts`.
+The page works with files, packages and services only through `StudioHost` (`src/host.ts`), so it can run on another host later. Window controls and file dialogs call Tauri directly. Text in all three languages is in `src/copy.ts` and `src/animate/copy.ts`.
 
 ### Figures
 
@@ -81,9 +81,9 @@ The page works with files, packages, sites and services only through `StudioHost
 | `project_file.rs` | A figure with all its versions, or a film with its figures and media, as one file, `.charaproj` |
 | `film_file.rs` | A film's media in such a file, and `.charafilm`, the earlier file without figures, which is only read |
 | `animations.rs`, `characters.rs` | Films, media and other platforms' characters |
-| `site.rs` | The only code that connects to a site |
 | `painter.rs` | The only code that connects to an image service |
 | `account.rs`, `account/session.rs`, `account/handoff.rs` | Anivata sign-in and renewal, profile, points and one-time imports of figures sent to this Studio session |
+| `secrets.rs` | Keys in the system key store |
 | `readings.rs` | Japanese readings |
 | `scenes.rs` | Serves the code scenes' sandbox |
 | `mcp.rs`, `tools.json`, `bridge.rs` | The MCP server an AI program starts (`--mcp`), its tools, and its connection to the window: a socket for the current user only, without a network port |

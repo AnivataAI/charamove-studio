@@ -13,7 +13,6 @@ import { shownIndex } from './host'
 import { Icon } from './Icon'
 import { menuAt } from './Menu'
 import { portraitOf } from './portraits'
-import { versionName } from './site'
 import { piecesOf, readVersion } from './versionRead'
 
 /** One to be held against another: a version, or the draft with its changes not saved. */
@@ -58,16 +57,16 @@ export function VersionList({ host, figure, base, rows, saved, draft, dirty, bus
     if (!open) return
     let current = true
     setTimes([])
-    if (!figure.site) host.versionTimes(figure.key).then(times => { if (current) setTimes(times) }, () => {})
+    host.versionTimes(figure.key).then(times => { if (current) setTimes(times) }, () => {})
     void (async () => {
       setChanged({})
       for (let index = versions.length - 1; index > 0 && current; index -= 1) {
-        const said = await changesOf(host, figure.key, versions[index - 1], versions[index])
+        const said = await changesOf(host, versions[index - 1], versions[index])
         if (current) setChanged(all => ({ ...all, [versions[index]]: said }))
       }
     })()
     return () => { current = false }
-  }, [host, open, figure.key, figure.site, versions, language])
+  }, [host, open, figure.key, versions, language])
 
   const at = shownIndex(figure)
   const row = (id: string, name: string, tag: string | null, about: string | undefined, time: string | null, does: { use?: () => void, compare?: () => void }) => {
@@ -96,10 +95,10 @@ export function VersionList({ host, figure, base, rows, saved, draft, dirty, bus
             {dirty && row('draft', copy.versionUnsaved, null, summaryOf(saved, draft, rows) || undefined, null, { compare: compare(shown, 'draft') })}
             {versions.map((id, index) => row(
               id,
-              versionName(figure, index),
-              index === at ? (figure.site ? copy.versionWorn : copy.versionNow) : null,
+              copy.versionLabel(index + 1),
+              index === at ? copy.versionNow : null,
               index === 0 ? copy.versionFirst : changed[id],
-              figure.site ? null : timeOf(times[index]),
+              timeOf(times[index]),
               {
                 compare: versions.length > 1 ? (index === at ? (index > 0 ? compare(versions[index - 1], id) : compare(id, versions[1])) : index < at ? compare(id, shown) : compare(shown, id)) : undefined,
                 use: index === at ? undefined : () => onUse(id),
@@ -120,12 +119,12 @@ export function VersionList({ host, figure, base, rows, saved, draft, dirty, bus
   )
 }
 
-/** What version `id` of figure `key` changed against `before`, said; nothing when either is not here or was made on another package. */
-async function changesOf(host: StudioHost, key: string, before: string, id: string): Promise<string> {
+/** What version `id` changed against `before`, said; nothing when either is not here or was made on another package. */
+async function changesOf(host: StudioHost, before: string, id: string): Promise<string> {
   try {
-    const [was, now] = [await readVersion(host, key, before, false), await readVersion(host, key, id, false)]
+    const [was, now] = [await readVersion(host, before), await readVersion(host, id)]
     if (was.base !== now.base) return NOTHING
-    const rows = await piecesOf(host, key, now.base)
+    const rows = await piecesOf(host, now.base)
     if (!rows) return NOTHING
     return summaryOf(draftFrom(was.record, rows), draftFrom(now.record, rows), rows) || copy.versionSame
   } catch {

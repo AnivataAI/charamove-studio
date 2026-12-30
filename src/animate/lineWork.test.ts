@@ -36,7 +36,7 @@ async function studio(seconds: Record<string, number>, beside: Voice[] = []) {
     heard.push(film.segments[0].name!)
     return { mouth: [{ row: 'mouth', kind: 'a', start: 0.1, duration: 0.2 }], lines: [], phrases: [{ start: 0.1, end: film.seconds - 0.1, loud: 0.5 }] } as unknown as HearingTold
   }
-  const agent = new Agent(host, bench, () => ({ state: 'none' }) as never, () => {})
+  const agent = new Agent(host, bench, () => {})
   const ask = async (tool: string, args: Record<string, unknown> = {}) => (await agent.answer({ client: 'claude-code', from: 3, tool, args } as never)) as { ok: boolean, how?: string, data: Record<string, any> }
   const did = async (tool: string, args: Record<string, unknown> = {}) => {
     const answer = await ask(tool, args)

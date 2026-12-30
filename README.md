@@ -114,7 +114,6 @@ The app and its installer are written to `src-tauri/target/release/bundle/`. The
 Editing, lip sync, beat detection, face reading and export all run on your computer. The app connects to the network only to ask GitHub whether there is a newer version, and for services you set up:
 
 - **An image service** (Google, OpenAI or OpenRouter), to redraw a layer from a description. The description, the layer and a picture of the figure are sent to that service. You use your own API key and pay the service directly.
-- **A website that holds your figures**, if you connect one in the settings, to open and save them.
 - **Your Anivata account**, if you sign in to it in the settings. The app reads your account ID, name, picture and available points, and downloads a figure you sent to it from the website when you accept it. You sign in in your browser; the app never sees your password.
 
 Keys are kept in the system's key store. An AI program you connect receives what it reads from the app, under that program's own terms.

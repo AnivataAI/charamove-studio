@@ -6,7 +6,6 @@ import type { Figure, StudioHost } from './host'
 import { useEffect, useRef, useState } from 'react'
 import { Button, Segments, Select } from './controls'
 import { copy } from './copy'
-import { nameOf } from './site'
 import { Icon } from './Icon'
 import { pieceRows } from './edits'
 import { current } from './host'
@@ -77,7 +76,7 @@ function TakeFrom({ host, figures, figure, onto, onTake, onError }: { host: Stud
   return (
     <div className="field">
       <Select name={copy.pickFigure} value={key} onChange={setKey}>
-        {choices.map(each => <option key={each.key} value={each.key}>{nameOf(each)}</option>)}
+        {choices.map(each => <option key={each.key} value={each.key}>{each.name}</option>)}
       </Select>
       {bound ? <p className="hint">{copy.livliv.staysOn}</p> : shown?.rows.length === 0 && <p className="hint">{copy.nothingToTake}</p>}
       <div className="strips">

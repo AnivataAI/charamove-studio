@@ -312,8 +312,6 @@ textarea::-webkit-scrollbar-track { margin-block: 6px; }
 .library .lists ul { display: flex; flex-direction: column; gap: 4px; }
 .library .lists .hint { padding: 0 4px; overflow-wrap: anywhere; }
 .library .lists section { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
-.library .lists section > header { display: flex; align-items: center; gap: 12px; min-height: 24px; padding: 0 4px; }
-.library .lists h3 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 400; color: var(--dim); }
 .library .lists section > .link { align-self: flex-start; margin: 0; }
 .stage { container-type: inline-size; grid-area: 2 / 2; position: relative; overflow: hidden; background: var(--stage); }
 .stage.empty { display: flex; align-items: center; justify-content: center; padding: 16px; }

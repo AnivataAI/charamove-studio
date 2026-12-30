@@ -10,9 +10,6 @@
 //! The images a record names (`add`'s picture, `assign`'s mask) are kept by their SHA-256 under
 //! `images/<hash>.png`, as long as the records that name them.
 //!
-//! A figure of the site the studio is connected to (site.rs) is not in `figures.json`: it is on the site.
-//! What is fetched of it is under `site/<id>/`, emptied each time the library opens.
-//!
 //! A trial (a record tried before saving) is kept under `trials/<id>/`, which is emptied each time
 //! the library opens: nothing names it, and saving makes the same package again.
 
@@ -55,18 +52,6 @@ pub struct Figure {
     /// Taken off the list, with all it has kept: to be put back.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub aside: bool,
-    /// What the site says of it, for a figure of the site's; never written to `figures.json`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub site: Option<OnSite>,
-}
-
-/// A figure on the site: which of hers it is, and when each of its versions was made (RFC 3339; empty until
-/// it is opened).
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-pub struct OnSite {
-    pub kind: String,
-    pub worn: bool,
-    pub made: Vec<String>,
 }
 
 impl Figure {
@@ -213,10 +198,6 @@ pub struct Library {
     root: PathBuf,
     /// Held while `figures.json` is read and written.
     figures: Mutex<()>,
-    /// The figures of the site the studio is connected to, as last heard.
-    away: Mutex<Vec<Figure>>,
-    /// Packages of the site's that cannot be edited here: a picture their record names is not to be had.
-    view_only: Mutex<std::collections::HashSet<String>>,
     /// The frames being drawn, by their session: the window may be covered meanwhile.
     drawing: Mutex<HashMap<String, Awake>>,
 }
@@ -225,75 +206,25 @@ impl Library {
     pub fn open(root: PathBuf) -> Result<Self, String> {
         fs::create_dir_all(root.join("packages")).map_err(|error| format!("cannot make the library: {error}"))?;
         fs::create_dir_all(root.join("images")).map_err(|error| format!("cannot make the library: {error}"))?;
-        for shelf in ["trials", "looks", "grounds", "cuts", "site", "gone"] {
+        for shelf in ["trials", "looks", "grounds", "cuts", "gone"] {
             let _ = fs::remove_dir_all(root.join(shelf));
             fs::create_dir_all(root.join(shelf)).map_err(|error| format!("cannot make the library: {error}"))?;
         }
+        // Of a site studios up to 0.1.1 could be connected to.
+        let _ = fs::remove_dir_all(root.join("site"));
         let _ = fs::remove_dir_all(root.join("bundle-frames"));
         fs::create_dir_all(root.join("bundle-frames")).map_err(|error| format!("cannot make the library: {error}"))?;
-        Ok(Self { root, figures: Mutex::new(()), away: Mutex::default(), view_only: Mutex::default(), drawing: Mutex::default() })
-    }
-
-    /// Takes `figures` for those of the site's. One that was fetched stays as it was: what is on the screen is
-    /// tried and saved from that until it is fetched again.
-    pub fn set_away(&self, figures: Vec<Figure>) {
-        let mut away = self.away.lock().expect("library lock");
-        let fetched = |figure: &&Figure| figure.site.as_ref().is_some_and(|site| !site.made.is_empty());
-        let known: Vec<Figure> = figures.into_iter().map(|figure| away.iter().filter(fetched).find(|known| known.key == figure.key).cloned().unwrap_or(figure)).collect();
-        *away = known;
-    }
-
-    /// Takes `figure` for what was known of it.
-    pub fn set_away_figure(&self, figure: Figure) {
-        let mut away = self.away.lock().expect("library lock");
-        if let Some(known) = away.iter_mut().find(|known| known.key == figure.key) {
-            *known = figure;
-        }
-    }
-
-    pub fn away(&self, key: &str) -> Option<Figure> {
-        self.away.lock().expect("library lock").iter().find(|figure| figure.key == key).cloned()
-    }
-
-    /// Whether package `id` is one to look at, not edit.
-    pub fn view_only(&self, id: &str, only: bool) {
-        let mut kept = self.view_only.lock().expect("library lock");
-        if only {
-            kept.insert(id.to_owned());
-        } else {
-            kept.remove(id);
-        }
-    }
-
-    pub fn has_package(&self, id: &str) -> bool {
-        is_package_id(id) && ["packages", "site"].iter().any(|shelf| self.root.join(shelf).join(id).join(MANIFEST).is_file())
-    }
-
-    /// Keeps a package the site gave as `id`, which it has to be by its content.
-    pub fn keep_from_site(&self, id: &str, manifest_bytes: &[u8], atlas: &[u8]) -> Result<(), String> {
-        let manifest = check_package(manifest_bytes, atlas)?;
-        if package_id(atlas, &manifest) != id {
-            return Err("site-other-package".into());
-        }
-        self.store("site", manifest_bytes, atlas, &manifest).map(drop)
-    }
-
-    /// Keeps package `id`, here only for a figure of the site's, for good.
-    pub fn keep_for_good(&self, id: &str) -> Result<(), String> {
-        let manifest = self.package_file(id, MANIFEST)?;
-        let atlas = self.package_file(id, ATLAS)?;
-        let value = check_package(&manifest, &atlas)?;
-        self.store("packages", &manifest, &atlas, &value).map(drop)
+        Ok(Self { root, figures: Mutex::new(()), drawing: Mutex::default() })
     }
 
     /// Whether package `id` is kept here for good.
-    pub(crate) fn keeps(&self, id: &str) -> bool {
+    pub(crate) fn has_package(&self, id: &str) -> bool {
         is_package_id(id) && self.root.join("packages").join(id).join(MANIFEST).is_file()
     }
 
     /// Where `file` of package `id` is.
     pub(crate) fn package_path(&self, id: &str, file: &str) -> Result<PathBuf, String> {
-        ["packages", "site"].iter().map(|shelf| self.root.join(shelf).join(id).join(file)).find(|path| is_package_id(id) && path.is_file()).ok_or_else(|| format!("package {id} is missing its {file}"))
+        Some(self.root.join("packages").join(id).join(file)).filter(|path| is_package_id(id) && path.is_file()).ok_or_else(|| format!("package {id} is missing its {file}"))
     }
 
     pub(crate) fn image_path(&self, hash: &str) -> PathBuf {
@@ -345,7 +276,7 @@ impl Library {
         // Held from here on: what is found kept is not removed before the figures are there.
         let _held = self.figures.lock().expect("library lock");
         let [packages, images] = found;
-        if !packages.iter().all(|id| self.keeps(id)) || !images.iter().all(|hash| self.has_image(hash)) {
+        if !packages.iter().all(|id| self.has_package(id)) || !images.iter().all(|hash| self.has_image(hash)) {
             return Err("library-changed".into());
         }
         let mut figures = self.read_figures()?;
@@ -356,7 +287,7 @@ impl Library {
             for from in entries(&laid.join(shelf))? {
                 let name = from.file_name().and_then(|name| name.to_str()).unwrap_or_default();
                 let to = self.root.join(shelf).join(name);
-                let whole = if shelf == "packages" { self.keeps(name) } else { to.is_file() };
+                let whole = if shelf == "packages" { self.has_package(name) } else { to.is_file() };
                 if !whole {
                     // Half a package, left when the studio was stopped.
                     if to.is_dir() {
@@ -380,7 +311,7 @@ impl Library {
             }
             let mut versions: Vec<String> = Vec::new();
             for id in &her.versions {
-                if !self.keeps(id) {
+                if !self.has_package(id) {
                     return Err(format!("package {id} is missing"));
                 }
                 if !versions.contains(id) {
@@ -399,7 +330,7 @@ impl Library {
                     let key = key.unwrap_or_else(|| versions[0].clone());
                     let name: String = her.name.trim().chars().take(MAX_NAME).collect();
                     let name = if name.is_empty() { format!("Figure {}", &versions[0][..8]) } else { name };
-                    figures.figures.push(Figure { key, name, versions: versions.clone(), shown: None, aside: false, site: None });
+                    figures.figures.push(Figure { key, name, versions: versions.clone(), shown: None, aside: false });
                     let index = figures.figures.len() - 1;
                     if let Some(id) = &wanted {
                         figures.figures[index].show(id);
@@ -424,15 +355,6 @@ impl Library {
 
     pub fn has_image(&self, hash: &str) -> bool {
         is_package_id(hash) && self.root.join("images").join(format!("{hash}.png")).is_file()
-    }
-
-    /// Keeps an image the site gave as `hash`, which it has to be by its content.
-    pub fn keep_known_image(&self, hash: &str, png: &[u8]) -> Result<(), String> {
-        if image_id(png) != hash {
-            return Err("site-other-package".into());
-        }
-        let (width, height) = decoded(png)?.dimensions();
-        self.keep_image(png, width, height).map(drop)
     }
 
     pub fn figures(&self) -> Result<Vec<Figure>, String> {
@@ -478,7 +400,6 @@ impl Library {
         // Held from here on: a package found kept is not removed before the figure is there.
         let _held = self.figures.lock().expect("library lock");
         let id = self.store("packages", manifest_bytes, atlas, &manifest)?;
-        self.keep_base(&manifest)?;
         let mut figures = self.read_figures()?;
         if let Some(found) = figures.figures.iter_mut().find(|figure| figure.versions.contains(&id)) {
             let was_aside = std::mem::take(&mut found.aside);
@@ -489,7 +410,7 @@ impl Library {
             return Ok(found);
         }
         let name = if name.is_empty() || is_package_id(name) { format!("Figure {}", &id[..8]) } else { name.to_owned() };
-        let figure = Figure { key: id.clone(), name, versions: vec![id], shown: None, aside: false, site: None };
+        let figure = Figure { key: id.clone(), name, versions: vec![id], shown: None, aside: false };
         figures.figures.push(figure.clone());
         self.write_figures(&figures)?;
         Ok(figure)
@@ -507,9 +428,6 @@ impl Library {
     /// `id` itself when no record made it. None when it was edited elsewhere and that package is
     /// not here: it can be looked at and exported, not edited.
     pub fn base_of(&self, id: &str) -> Result<Option<String>, String> {
-        if self.view_only.lock().expect("library lock").contains(id) {
-            return Ok(None);
-        }
         let manifest: Value = serde_json::from_slice(&self.manifest(id)?).map_err(|error| error.to_string())?;
         let playback = manifest.get("anime25dPlayback");
         let edited = playback.is_some_and(|playback| playback.get("editRecord").is_some() || playback.get("editBase").is_some());
@@ -531,7 +449,6 @@ impl Library {
         let mut figures = self.read_figures()?;
         let figure = figures.figures.iter_mut().find(|figure| figure.key == key).ok_or("no such figure")?;
         let id = self.store("packages", &manifest, &atlas, &value)?;
-        self.keep_base(&value)?;
         figure.show(&id);
         let figure = figure.clone();
         self.write_figures(&figures)?;
@@ -546,17 +463,8 @@ impl Library {
     }
 
     /// The same for an AI to look at, on a shelf of its own: the trial the user has on the screen stays.
-    pub fn look_record(&self, key: &str, shown: &str, record: &EditRecord) -> Result<Tried, String> {
-        // One of this computer's has its versions from here alone.
-        if self.away(key).is_some() {
-            self.still(key, shown)?;
-        }
+    pub fn look_record(&self, key: &str, record: &EditRecord) -> Result<Tried, String> {
         self.try_on("looks", key, record)
-    }
-
-    /// The figure's package is still `shown`, the one the page has: one of a site's may have been fetched anew since.
-    fn still(&self, key: &str, shown: &str) -> Result<(), String> {
-        if self.figure(key)?.current() == shown { Ok(()) } else { Err("site-changed".into()) }
     }
 
     fn try_on(&self, shelf: &str, key: &str, record: &EditRecord) -> Result<Tried, String> {
@@ -566,34 +474,6 @@ impl Library {
         self.clear(shelf);
         let id = self.store(shelf, &manifest, &atlas, &value)?;
         Ok(Tried { id, outcomes })
-    }
-
-    /// Saves `record`, made on a figure of the site's, on this computer: as a figure `name` here, or as a version of
-    /// the one here that has `shown`, the package shown there. Nothing is told to the site.
-    pub fn save_here(&self, key: &str, shown: &str, name: &str, record: &EditRecord) -> Result<Saved, String> {
-        self.away(key).ok_or("site-gone")?;
-        self.still(key, shown)?;
-        let shown = shown.to_owned();
-        let (manifest, atlas, outcomes) = self.edit(key, record)?;
-        let value: Value = serde_json::from_slice(&manifest).map_err(|error| error.to_string())?;
-        // What she was there is her first version here.
-        self.keep_for_good(&shown)?;
-        let _held = self.figures.lock().expect("library lock");
-        let id = self.store("packages", &manifest, &atlas, &value)?;
-        self.keep_base(&value)?;
-        let mut figures = self.read_figures()?;
-        let index = figures.figures.iter().position(|figure| figure.versions.contains(&shown)).unwrap_or_else(|| {
-            let name: String = name.trim().chars().take(MAX_NAME).collect();
-            let name = if name.is_empty() { format!("Figure {}", &shown[..8]) } else { name };
-            figures.figures.push(Figure { key: shown.clone(), name, versions: vec![shown.clone()], shown: None, aside: false, site: None });
-            figures.figures.len() - 1
-        });
-        let figure = &mut figures.figures[index];
-        figure.aside = false;
-        figure.show(&id);
-        let figure = figure.clone();
-        self.write_figures(&figures)?;
-        Ok(Saved { figure, outcomes })
     }
 
     /// Shows the figure's version `id` again; every version stays in the list.
@@ -631,7 +511,7 @@ impl Library {
     }
 
     /// Removes the figure from this computer for good, and with it the packages it has been and the images their
-    /// records name, but for what is named elsewhere: by another figure, one of the site's or a film (what it was
+    /// records name, but for what is named elsewhere: by another figure or a film (what it was
     /// before too), or by the page, which gives in `kept` what its drafts and steps back name. `own`: the images only
     /// drafts of this figure name.
     pub fn remove(&self, key: &str, kept: &[String], own: &[String]) -> Result<Removed, String> {
@@ -641,8 +521,7 @@ impl Library {
         let gone = figures.figures.remove(index);
 
         // All that is read is read before anything is removed: what cannot be, may name what would go.
-        let away = self.away.lock().expect("library lock").clone();
-        let mut others: HashSet<String> = figures.figures.iter().chain(&away).flat_map(|figure| figure.versions.iter().cloned()).collect();
+        let mut others: HashSet<String> = figures.figures.iter().flat_map(|figure| figure.versions.iter().cloned()).collect();
         for id in others.clone() {
             others.extend(self.made_on(&id)?);
         }
@@ -666,13 +545,12 @@ impl Library {
         // What of hers was only tried or looked at goes too.
         let mut images: HashSet<String> = own.iter().cloned().collect();
         let mut folders: Vec<PathBuf> = Vec::new();
-        for shelf in ["packages", "site", "trials", "looks", "grounds", "cuts"] {
+        for shelf in ["packages", "trials", "looks", "grounds", "cuts"] {
             for entry in entries(&self.root.join(shelf))? {
                 let Some(manifest) = read_if_there(&entry.join(MANIFEST))? else { continue };
                 let id = entry.file_name().and_then(|name| name.to_str()).unwrap_or_default();
                 let goes = match shelf {
                     "packages" => packages.iter().any(|gone| gone == id),
-                    "site" => false,
                     _ => hers.contains(id) || edit_base(&manifest).is_ok_and(|base| base.is_some_and(|base| hers.contains(&base))),
                 };
                 if goes {
@@ -707,12 +585,10 @@ impl Library {
         if !is_package_id(id) {
             return Ok(None);
         }
-        for shelf in ["packages", "site"] {
-            if let Some(manifest) = read_if_there(&self.root.join(shelf).join(id).join(MANIFEST))? {
-                return edit_base(&manifest).map_err(|error| format!("{id}: {error}"));
-            }
+        match read_if_there(&self.root.join("packages").join(id).join(MANIFEST))? {
+            Some(manifest) => edit_base(&manifest).map_err(|error| format!("{id}: {error}")),
+            None => Ok(None),
         }
-        Ok(None)
     }
 
     fn change(&self, key: &str, how: impl FnOnce(&mut Figure)) -> Result<(), String> {
@@ -1053,12 +929,6 @@ impl Library {
     }
 
     fn figure(&self, key: &str) -> Result<Figure, String> {
-        if let Some(figure) = self.away(key) {
-            return Ok(figure);
-        }
-        if crate::site::is_site_key(key) {
-            return Err("site-gone".into());
-        }
         let _held = self.figures.lock().expect("library lock");
         self.read_figures()?.figures.into_iter().find(|figure| figure.key == key).ok_or_else(|| "no such figure".into())
     }
@@ -1067,13 +937,13 @@ impl Library {
         if !is_package_id(id) {
             return Err("not a package id".into());
         }
-        ["packages", "site", "trials", "looks", "grounds", "cuts"]
+        ["packages", "trials", "looks", "grounds", "cuts"]
             .iter()
             .find_map(|shelf| fs::read(self.root.join(shelf).join(id).join(file)).ok())
             .ok_or_else(|| format!("package {id} is missing its {file}"))
     }
 
-    /// Keeps a package under its id on `shelf` (`packages`, `site`, `trials`, `looks`, `grounds` or `cuts`) unless it is already kept for good.
+    /// Keeps a package under its id on `shelf` (`packages`, `trials`, `looks`, `grounds` or `cuts`) unless it is already kept for good.
     fn store(&self, shelf: &str, manifest_bytes: &[u8], atlas: &[u8], manifest: &Value) -> Result<String, String> {
         let id = package_id(atlas, manifest);
         let dir = self.root.join(shelf).join(&id);
@@ -1093,17 +963,6 @@ impl Library {
             }
         }
         Ok(id)
-    }
-
-    /// Keeps for good the package `manifest` was made from, when it is only here for a figure of the site's.
-    fn keep_base(&self, manifest: &Value) -> Result<(), String> {
-        let Some(base) = manifest.pointer("/anime25dPlayback/editBase").and_then(Value::as_str).filter(|base| is_package_id(base)) else {
-            return Ok(());
-        };
-        let dir = self.root.join("site").join(base);
-        let (Ok(manifest), Ok(atlas)) = (fs::read(dir.join(MANIFEST)), fs::read(dir.join(ATLAS))) else { return Ok(()) };
-        let value: Value = serde_json::from_slice(&manifest).map_err(|error| error.to_string())?;
-        self.store("packages", &manifest, &atlas, &value).map(drop)
     }
 
     fn read_figures(&self) -> Result<Figures, String> {
@@ -1555,55 +1414,10 @@ pub(crate) mod tests {
         let library = Library::open(home.path().join("library")).unwrap();
         let figure = library.import(&home.path().join("Mira")).unwrap();
         let tried = library.try_record(&figure.key, &record(json!([{ "op": "order", "target": "face", "above": "earwear" }]))).unwrap();
-        let looked = library.look_record(&figure.key, figure.current(), &record(json!([{ "op": "remove", "target": "earwear" }]))).unwrap();
+        let looked = library.look_record(&figure.key, &record(json!([{ "op": "remove", "target": "earwear" }]))).unwrap();
         assert_ne!(tried.id, looked.id);
         assert!(library.manifest(&tried.id).is_ok() && library.manifest(&looked.id).is_ok());
         assert_eq!(library.figures().unwrap()[0].versions.len(), 1);
-    }
-
-    #[test]
-    fn a_figure_of_the_sites_is_saved_here_and_the_site_is_left() {
-        let dir = tempfile::tempdir().unwrap();
-        package(&dir.path().join("in"));
-        let read = |file: &str| fs::read(dir.path().join("in").join(file)).unwrap();
-        let (manifest, atlas) = (read(MANIFEST), read(ATLAS));
-        let id = package_id(&atlas, &serde_json::from_slice(&manifest).unwrap());
-        let root = dir.path().join("library");
-        let library = Library::open(root.clone()).unwrap();
-        library.keep_from_site(&id, &manifest, &atlas).unwrap();
-        let away = Figure { key: "site:bust".into(), name: String::new(), versions: vec![id.clone()], shown: None, aside: false, site: Some(OnSite { kind: "bust".into(), worn: true, made: vec![] }) };
-        library.set_away(vec![away.clone()]);
-        let off = record(json!([{ "op": "remove", "target": "earwear" }]));
-        let saved = library.save_here("site:bust", &id, " Her ", &off).unwrap().figure;
-        assert_eq!((saved.name.as_str(), saved.versions.len(), saved.versions[0].as_str(), saved.site.is_none()), ("Her", 2, id.as_str(), true));
-        assert_eq!(library.away("site:bust").unwrap(), away);
-        // Not when the site's has been fetched anew since it was opened: what is on it is not what was looked at.
-        assert_eq!(library.save_here("site:bust", saved.current(), "x", &off).unwrap_err(), "site-changed");
-        // Saved again it is one more of her versions, and brings her back to the list.
-        library.set_aside(&saved.key, true).unwrap();
-        let again = library.save_here("site:bust", &id, "Other", &record(json!([{ "op": "order", "target": "face", "above": "earwear" }]))).unwrap().figure;
-        assert_eq!((again.key.as_str(), again.name.as_str(), again.versions.len(), again.aside), (saved.key.as_str(), "Her", 3, false));
-        // What is only there for the site is gone when the studio is opened again; she is edited all the same.
-        let reopened = Library::open(root).unwrap();
-        assert_eq!(reopened.base_of(again.current()).unwrap(), Some(id.clone()));
-        assert!(reopened.save_here("site:bust", &id, "x", &off).is_err());
-    }
-
-    #[test]
-    fn a_package_of_the_sites_is_kept_for_good() {
-        let dir = tempfile::tempdir().unwrap();
-        package(&dir.path().join("in"));
-        let read = |file: &str| fs::read(dir.path().join("in").join(file)).unwrap();
-        let (manifest, atlas) = (read(MANIFEST), read(ATLAS));
-        let id = package_id(&atlas, &serde_json::from_slice(&manifest).unwrap());
-        let root = dir.path().join("library");
-        let library = Library::open(root.clone()).unwrap();
-        library.keep_from_site(&id, &manifest, &atlas).unwrap();
-        library.keep_for_good(&id).unwrap();
-        library.keep_for_good(&id).unwrap();
-        // What is only there for the site is gone when the studio is opened again.
-        assert_eq!(Library::open(root).unwrap().manifest(&id).unwrap(), manifest);
-        assert!(library.keep_for_good(&"0".repeat(64)).is_err());
     }
 
     #[test]
@@ -1665,10 +1479,6 @@ pub(crate) mod tests {
         assert_eq!([&base, &edited].map(|id| library.has_package(id)), [false, false]);
         assert!(!library.has_image(&own) && library.has_image(&shared));
 
-        // One of the site's here, made on a package only this computer has.
-        let mira = library.import(&home.path().join("Mira")).unwrap();
-        library.set_away(vec![Figure { key: "site:bust".into(), name: String::new(), versions: vec![mira.key.clone()], shown: None, aside: false, site: Some(OnSite { kind: "bust".into(), worn: true, made: vec![String::new()] }) }]);
-        assert!(library.remove(&mira.key, &[], &[]).unwrap().packages.is_empty() && library.has_package(&mira.key));
         // What cannot be read may name anything: nothing is removed.
         fs::create_dir_all(root.join("animations").join("broken").join("animation.json")).unwrap();
         let nanas = library.figures().unwrap();

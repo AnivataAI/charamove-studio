@@ -37,7 +37,7 @@ async function studio(gestures: ['L' | 'R', string][] = []) {
   } as unknown as StudioHost
   const bench = new Bench(host, () => {})
   let shows = 0
-  const agent = new Agent(host, bench, () => ({ state: 'none' }), () => { shows += 1 })
+  const agent = new Agent(host, bench, () => { shows += 1 })
   const ask = async (tool: string, args: Record<string, unknown> = {}, client = 'claude-code') => agent.answer({ client, from: client.length, tool, args })
   const did = async (tool: string, args: Record<string, unknown> = {}, client?: string) => {
     const answer = await ask(tool, args, client)

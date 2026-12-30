@@ -1,7 +1,7 @@
 //! The image service the user has: what redraws a layer by words, with a key of the user's own.
 //!
 //! Which service and model is in `image-service.json`, the key in the system's key store. It goes to that
-//! service's own address and nowhere else, and a site connected to has no part in this.
+//! service's own address and nowhere else.
 //!
 //! A layer is sent as it lies on the figure, cut to what is drawn and widened to a shape the services draw in,
 //! with her finished picture at the same place beside it to go by. What comes back is brought to the layer's own
@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 use ureq::http::StatusCode;
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
-use crate::site::Secrets;
+use crate::secrets::Secrets;
 
 /// How long a picture may take: the services say minutes for a large one.
 const PAINTING: Duration = Duration::from_secs(300);

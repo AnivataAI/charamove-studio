@@ -44,7 +44,7 @@ test('put in by an AI, it goes where it is told, and is no trouble to another', 
   const host = { films: async () => [], readFilm: async () => null, writeFilm: async () => {}, figures: async () => [], filmsFolder: async () => '/f', importMedia: async (path: string) => ({ hash: path[1].charCodeAt(0).toString(16).repeat(32), ext: 'wav', name: path, kind: 'sound', bytes: 9 }) } as never
   const bench = new Bench(host, () => {})
   Object.assign(bench, { decode: async ({ name }: { name: string }) => new Sound(Number(name[1])), listened: async () => undefined })
-  const agent = new Agent(host, bench, () => ({ state: 'none' }), () => {})
+  const agent = new Agent(host, bench, () => {})
   after(() => agent.dispose())
   const ask = async (tool: string, args: Record<string, unknown> = {}) => agent.answer({ client: 'claude-code', from: 1, tool, args: tool === 'open_project' ? args : { base_rev: ((await agent.answer({ client: 'claude-code', from: 1, tool: 'get_project', args: {} })) as { data: { rev: string } }).data.rev, ...args } })
   const all = () => bench.film!.segments.filter(({ row }) => row === 'sound').map(({ kind, start, duration }) => [kind, start, duration])

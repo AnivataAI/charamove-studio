@@ -85,7 +85,7 @@ export function LayerSettings({ bench, film, segment, onChange, onError }: { ben
       <ChangingSlider bench={bench} film={film} segment={segment} of="dim" name={words.dim} min={0} max={100} onChange={onChange} />
       {segment.row === 'backdrop' && segment.kind !== 'text' && !film.action && <CoverSettings bench={bench} film={film} segment={segment} onChange={onChange} onPick={() => { pick('covers').catch(onError) }} />}
       {isByPicture(segment) && !film.action && <Slider name={words.lightsHer} value={Math.round(lights * 100)} min={0} max={100} onChange={value => onChange({ lights: value / 100 }, 'lights')} />}
-      {bench.unlitBy(segment) && <p className="hint">{words.unlit} <Link onClick={() => bench.lightAgain()}>{copy.siteAgain}</Link></p>}
+      {bench.unlitBy(segment) && <p className="hint">{words.unlit} <Link onClick={() => bench.lightAgain()}>{copy.again}</Link></p>}
       <OnlyFor film={film} segment={segment} onChange={onChange} />
       <Field name={words.blend} inline>
         <Select name={words.blend} value={blend ?? 'normal'} onChange={value => onChange({ blend: value === 'normal' ? undefined : value as Blend }, 'blend')}>

@@ -29,7 +29,6 @@ import { nudgeOf } from '../keys'
 import { menuAt, useMenuOf } from '../Menu'
 import { LINE } from '../menuItems'
 import { Messages } from '../Messages'
-import { nameOf } from '../site'
 import { ShortcutsSheet } from '../ShortcutsSheet'
 import { PanelEdge } from '../PanelEdge'
 import { SCENE_FILE } from '../scenes/kept'
@@ -176,7 +175,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
   const latest = useRef({ known, onShow })
   latest.current = { known, onShow }
   useEffect(() => {
-    const agent = new Agent(host, bench, () => latest.current.known.site, () => latest.current.onShow(), figureDesk)
+    const agent = new Agent(host, bench, () => latest.current.onShow(), figureDesk)
     const stop = desk.serve(call => agent.answer(call), () => agent.stop())
     return () => {
       stop()
@@ -447,14 +446,14 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
       const action = wanted ?? (bench.film || kind === 'film' ? null : kind === 'lines' ? DIALOGUE : IDLE)
       if (action) {
         const at = bench.film?.id
-        const ready = await bench.ready(figure, nameOf(figure))
+        const ready = await bench.ready(figure, figure.name)
         // Another was opened meanwhile: that is what is wanted now.
         if (bench.film?.id === at) await startAction(action, ready)
       } else if (bench.film) {
-        await bench.setFigure(figure, nameOf(figure))
+        await bench.setFigure(figure, figure.name)
       } else {
         // Begun once she is there: one that could not be fetched leaves no empty film behind.
-        const ready = await bench.ready(figure, nameOf(figure))
+        const ready = await bench.ready(figure, figure.name)
         // Another was begun or opened meanwhile, by hand or by an AI: hers if it has no one yet.
         const { film } = bench as { film: Film | null }
         if (!film) await bench.create(untitled(bench.state.films), ready)
@@ -469,7 +468,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
     }
     await begin(who)
   }
-  const join = (figure: Figure) => putReady(() => bench.ready(figure, nameOf(figure)), true)
+  const join = (figure: Figure) => putReady(() => bench.ready(figure, figure.name), true)
   const leave = (who: Who) => act(() => bench.leaveFigure(who))
   /** Where to is being asked for. */
   const choosing = useRef(false)

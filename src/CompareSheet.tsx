@@ -18,7 +18,6 @@ import { drawnBounds } from './ownership'
 import { lookOf } from './pictures'
 import { keepPortrait, portraitOf } from './portraits'
 import { Sheet } from './Sheet'
-import { nameOf, versionName } from './site'
 import { drawFigure } from './still'
 import { piecesOf, readOf, readVersion } from './versionRead'
 
@@ -95,14 +94,14 @@ export function CompareSheet({ host, figure, held: heldNow, base, rows, dirty, f
     const read = async (side: Side): Promise<Compared> => {
       const drafted = side === 'draft' ? await latest.current.made() : null
       const id = drafted?.id ?? side
-      const how = drafted ? null : await readVersion(host, figure.key, id, figure.site !== undefined)
+      const how = drafted ? null : await readVersion(host, id)
       const [manifest, atlasUrl] = await Promise.all([host.manifest(id), host.atlasUrl(id).then(url => {
         if (gone.current) URL.revokeObjectURL(url)
         else urls.current.push(url)
         return url
       })])
       const playback = how?.playback ?? readOf(id, manifest.anime25dPlayback as Playback).playback
-      const own = how && how.base !== base ? await piecesOf(host, figure.key, how.base) : rows
+      const own = how && how.base !== base ? await piecesOf(host, how.base) : rows
       const picture = await drawFigure(manifest, atlasUrl, held)
       if (how && isAtRest(held) && !portraitOf(id)) keepPortrait(id, picture)
       return { side, picture, playback, atlasUrl, base: how?.base ?? base, rows: own, draft: drafted?.draft ?? draftFrom(how?.record, own ?? []) }
@@ -158,7 +157,7 @@ export function CompareSheet({ host, figure, held: heldNow, base, rows, dirty, f
 
   const choices: { side: Side, name: string }[] = [
     ...(dirty ? [{ side: 'draft' as const, name: copy.versionUnsaved }] : []),
-    ...figure.versions.map((id, index) => ({ side: id, name: `${versionName(figure, index)}${index === shownIndex(figure) ? ` · ${figure.site ? copy.versionWorn : copy.versionNow}` : ''}` })).reverse(),
+    ...figure.versions.map((id, index) => ({ side: id, name: `${copy.versionLabel(index + 1)}${index === shownIndex(figure) ? ` · ${copy.versionNow}` : ''}` })).reverse(),
   ]
   const head = (index: 0 | 1) => (
     <Select name={index === 0 ? copy.compareLeft : copy.compareRight} value={sides[index]} onChange={side => setSides(index === 0 ? [side, sides[1]] : [sides[0], side])}>
@@ -167,7 +166,7 @@ export function CompareSheet({ host, figure, held: heldNow, base, rows, dirty, f
   )
   const drawn = a !== null && b !== null
   return (
-    <Sheet title={copy.compareTitle(nameOf(figure))} onClose={onClose}>
+    <Sheet title={copy.compareTitle(figure.name)} onClose={onClose}>
       <div className="compare">
         {([0, 1] as const).map(index => (
           <div key={index} className="compared">

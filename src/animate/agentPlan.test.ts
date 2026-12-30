@@ -14,7 +14,7 @@ async function studio() {
   const films = new Map<string, { id: string }>()
   const host = { films: async () => [], readFilm: async (id: string) => structuredClone(films.get(id)), writeFilm: async (film: { id: string }) => { films.set(film.id, structuredClone(film)) }, figures: async () => [] } as unknown as StudioHost
   const bench = new Bench(host, () => {})
-  const agent = new Agent(host, bench, () => ({ state: 'none' }), () => {})
+  const agent = new Agent(host, bench, () => {})
   after(() => agent.dispose())
   const ask = (tool: string, args: Record<string, unknown> = {}) => agent.answer({ client: 'claude-code', from: 1, tool, args })
   const did = async (tool: string, args: Record<string, unknown> = {}) => { const answer = await ask(tool, args); assert.ok(answer.ok, JSON.stringify(answer)); return answer.data as Record<string, any> }
@@ -145,7 +145,7 @@ test('a plan another made meanwhile is not written over unread', async () => {
   const { bench, did, failed, rev, film } = await studio()
   await did('plan_film', { base_rev: await rev(), title: 't', parts })
   const old = await rev()
-  const other = new Agent({} as StudioHost, bench, () => ({ state: 'none' }), () => {})
+  const other = new Agent({} as StudioHost, bench, () => {})
   after(() => other.dispose())
   const as = (tool: string, args: Record<string, unknown>) => other.answer({ client: 'claude-code', from: 2, tool, args })
   assert.ok((await as('edit_timeline', { base_rev: old, label: 'x', plan: true, steps: [{ do: 'change', id: 'a', set: { kind: 'close' } }] })).ok)

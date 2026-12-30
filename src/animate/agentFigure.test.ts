@@ -44,8 +44,8 @@ const ADDING = { playback, brought: new Map([[0, { image: { hash: 'pin', width: 
 const LIV = { format: 'livliv', name: 'Liv', author: { name: 'Someone' }, license: { id: 'CC-BY-ND-4.0' }, watermark: { kind: 'livliv' }, lost: { faces: [{ id: 'shy', names: { en: 'Shy' } }], laugh: true, toggles: 2, parts: 0, chains: 3 } }
 
 /** A studio whose figure's workspace is a draft and no page. */
-function studio(site = false) {
-  const figure: Figure = { key: site ? 'site:mira' : 'mira', name: 'Mira', versions: ['p1'], ...(site ? { site: { kind: 'bust', worn: true, made: [] } } : {}) }
+function studio() {
+  const figure: Figure = { key: 'mira', name: 'Mira', versions: ['p1'] }
   const desk = new FigureDesk()
   const log = new FigureLog()
   let draft = NOTHING
@@ -86,12 +86,11 @@ function studio(site = false) {
       if (says !== 'nothing') resolve({ answered: says, ...more })
       by.signal?.addEventListener('abort', () => reject(new Error('stopped')))
     }),
-    project: async (dir, { onShare }) => { onShare(1); asked.push('project'); return { path: `${dir}/Mira.charaproj`, left: 0 } },
-    refresh: async () => (site ? { state: 'there', shown: { url: '', accepted: [], figures: [figure] } } : { state: 'none' }),
-    save: async (_by, name) => {
+    project: async (dir, { onShare }) => { onShare(1); asked.push('project'); return `${dir}/Mira.charaproj` },
+    save: async () => {
       if (Object.keys(draft.changes).length === 0 && !draft.added) return null
       saves.push(JSON.stringify(recordFrom(draft, base, '').steps))
-      return { figure: { key: 'here', name: name ?? figure.name, versions: ['p1', 'p2'] }, leftOut: [{ do: 'remove', piece: 'neckwear:bow', why: 'holds-others' }], notes: [], known: false }
+      return { figure: { key: 'here', name: figure.name, versions: ['p1', 'p2'] }, leftOut: [{ do: 'remove', piece: 'neckwear:bow', why: 'holds-others' }], notes: [] }
     },
     painter: () => true,
     unsavedOn: ({ key }) => key === 'other',
@@ -104,7 +103,7 @@ function studio(site = false) {
   const here = [figure, other]
   const asked: string[] = []
   const host = {
-    films: async () => [], figures: async () => (site ? [] : here), atlasUrl: async () => 'blob:none', exportPackage: async (id: string, dir: string, name: string, folder: boolean) => { asked.push(`${id} ${folder}`); return `${dir}/${name}${folder ? '' : '.chara'}` }, manifest: async (id: string) => ({ anime25dPlayback: id === 'l1' ? { ...playback, madeFrom: LIV } : playback }),
+    films: async () => [], figures: async () => here, atlasUrl: async () => 'blob:none', exportPackage: async (id: string, dir: string, name: string, folder: boolean) => { asked.push(`${id} ${folder}`); return `${dir}/${name}${folder ? '' : '.chara'}` }, manifest: async (id: string) => ({ anime25dPlayback: id === 'l1' ? { ...playback, madeFrom: LIV } : playback }),
     importImage: async (path: string) => {
       asked.push(path)
       if (!path.endsWith('.png')) throw new Error('not a picture')
@@ -143,7 +142,7 @@ function studio(site = false) {
       return { made: { shape: { ...shapeOf(piece), image: 'anew', width: 40, height: 40 }, image: { hash: 'anew', width: 40, height: 40 }, middle: [20, 20], moved: [5, 0] }, same: [], said: [] }
     },
   } satisfies Painter as Painter
-  const agent = new Agent(host, new Bench(host, () => {}), () => (site ? { state: 'there', shown: { url: '', accepted: [], figures: [figure] } } : { state: 'none' }), () => {}, desk, async () => painter)
+  const agent = new Agent(host, new Bench(host, () => {}), () => {}, desk, async () => painter)
   const ask = (tool: string, args: Record<string, unknown> = {}, from = 1) => agent.answer({ client: 'claude-code', from, tool, args })
   const did = async (tool: string, args: Record<string, unknown> = {}, from?: number) => {
     const answer = await ask(tool, args, from)
@@ -277,16 +276,6 @@ test('read while the film has another, she is pointed to', async () => {
   const read = await did('get_figure')
   assert.deepEqual([read.key, read.edit, read.open_to_be_changed.key], ['other', undefined, 'mira'])
   assert.ok((await did('get_figure', { figure: 'mira' })).edit.rev)
-})
-
-test('one of the site’s is saved here, and that is said', async () => {
-  const { did } = studio(true)
-  const { rev, on_the_site: there } = await did('open_figure', { figure: 'site:mira' })
-  assert.equal(there, true)
-  const { rev: next } = await did('edit_figure', { base_rev: rev, label: 'x', steps: [step('take_off', 'earwear:ring')] })
-  const saved = await did('save_figure', { base_rev: next, name: '新的' })
-  assert.deepEqual([saved.key, saved.source_name], ['here', '新的'])
-  assert.match(saved.how, /site still has her as before/)
 })
 
 test('it waits for what the user is doing, and stops when it is cut off', async () => {
@@ -622,21 +611,10 @@ test('what only the user decides is asked, and is as they say', async () => {
   assert.deepEqual(questions.map(({ what }) => what), ['remove', 'repaint'])
   assert.equal((questions[1] as { words: string, layer: string }).words, '红色')
   assert.equal((await failed('ask_user', { for: 'remove' })).code, 'bad_value')
-  // She is not the site's.
-  assert.equal((await failed('ask_user', { for: 'save_to_site', base_rev: rev })).code, 'cannot_do')
   saying('failed')
   assert.equal((await failed('ask_user', { for: 'remove', figure: 'other' })).code, 'failed')
   put({ changes: { 'neckwear:bow': { name: 'x' } }, unmatched: [] })
   assert.equal((await failed('ask_user', { for: 'redraw', piece: 'neckwear:bow', words: 'x', base_rev: rev })).code, 'changed_meanwhile')
-
-  const site = studio(true)
-  const at = (await site.did('open_figure', { figure: 'site:mira' })).rev
-  assert.equal((await site.failed('ask_user', { for: 'save_to_site', base_rev: at })).code, 'cannot_do')
-  assert.equal((await site.failed('manage_figure', { action: 'rename', name: 'x', label: 'x' })).code, 'cannot_do')
-  site.put({ changes: { 'neckwear:bow': { name: 'x' } }, unmatched: [] })
-  const later = (await site.did('get_figure', { figure: 'site:mira' })).edit.rev
-  assert.equal((await site.did('ask_user', { for: 'save_to_site', base_rev: later })).answered, 'yes')
-  assert.equal((await site.failed('ask_user', { for: 'remove', figure: 'site:mira' })).code, 'cannot_do')
 })
 
 test('what the user does while they are waited for is seen before anything is done', async () => {
@@ -673,8 +651,6 @@ test('a package is brought in from this computer alone, and what is stopped is t
   const newer = await failed('manage_figure', { action: 'bring_in', path: '/newer.charaproj', label: 'x' })
   assert.equal(newer.code, 'needs_update')
   assert.match(newer.how, /9\.1\.0/)
-  assert.equal((await failed('manage_figure', { action: 'read_site', label: 'x' })).code, 'cannot_do')
-  assert.deepEqual((await studio(true).did('manage_figure', { action: 'read_site', label: 'x' })).figures.map(({ key }: { key: string }) => key), ['site:mira'])
   // The one the AI ends, and the one the user ends by cutting it off.
   hold('moving')
   const waits = agent.answer({ client: 'claude-code', from: 1, tool: 'ask_user', args: { for: 'remove', figure: 'other' } })
@@ -708,7 +684,7 @@ test('what the user has before them is told, and a piece is chosen for them to s
   assert.equal((await did('open_figure', { figure: 'mira', show: 'neckwear:bow' })).user.chosen, 'neckwear:bow')
   assert.equal((await failed('open_figure', { figure: 'mira', show: 'hat' })).code, 'not_found')
   const project = await did('get_project')
-  assert.deepEqual([project.figure_open.user_has_chosen, project.user_is_in, project.language, project.image_service, project.site], ['neckwear:bow', 'figure', 'zh', true, 'not connected'])
+  assert.deepEqual([project.figure_open.user_has_chosen, project.user_is_in, project.language, project.image_service], ['neckwear:bow', 'figure', 'zh', true])
   assert.deepEqual(project.figures.map(({ key, unsaved }: any) => [key, unsaved]), [['mira', undefined], ['other', true]])
 })
 

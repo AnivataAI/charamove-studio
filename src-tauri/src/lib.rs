@@ -17,7 +17,7 @@ mod painter;
 mod project_file;
 mod readings;
 mod scenes;
-mod site;
+mod secrets;
 mod updates;
 
 use std::path::PathBuf;
@@ -31,14 +31,13 @@ use kept_scenes::{Kept, KeptScenes};
 use library::{Figure, KeptImage, LayerPut, LayerTaken, Library, Redrawn, Saved, Taken, Tried, read_picture as picture_at};
 use myriad_figure_edit::EditRecord;
 use painter::{Chosen, Painter};
-use serde_json::{Value, json};
-use site::{Shown, Site, SystemKeys};
+use serde_json::Value;
+use secrets::{SystemKeys, leave_site};
 use updates::{Updates, update_look, update_open, update_place, update_take};
 use tauri::ipc::{Channel, Response};
 use tauri::{Emitter, Manager};
 
 type Shared<'a> = tauri::State<'a, Arc<Library>>;
-type SharedSite<'a> = tauri::State<'a, Arc<Site>>;
 type SharedPainter<'a> = tauri::State<'a, Arc<Painter>>;
 type SharedAccount<'a> = tauri::State<'a, Arc<Account>>;
 type SharedFilms<'a> = tauri::State<'a, Arc<Animations>>;
@@ -57,16 +56,6 @@ async fn blocking<T: Send + 'static>(
         .map_err(|error| error.to_string())?
 }
 
-/// `blocking`, with the site.
-async fn with_site<T: Send + 'static>(
-    library: &Arc<Library>,
-    site: &Arc<Site>,
-    work: impl FnOnce(&Library, &Site) -> Result<T, String> + Send + 'static,
-) -> Result<T, String> {
-    let site = Arc::clone(site);
-    blocking(library, move |library| work(library, &site)).await
-}
-
 /// `blocking`, with the image service.
 async fn with_painter<T: Send + 'static>(
     library: &Arc<Library>,
@@ -75,33 +64,6 @@ async fn with_painter<T: Send + 'static>(
 ) -> Result<T, String> {
     let painter = Arc::clone(painter);
     blocking(library, move |library| work(library, &painter)).await
-}
-
-/// The address of the site connected to, without asking it anything.
-#[tauri::command]
-async fn site_address(library: Shared<'_>, site: SharedSite<'_>) -> Result<Option<String>, String> {
-    with_site(library.inner(), site.inner(), |_, site| Ok(site.address())).await
-}
-
-#[tauri::command]
-async fn site_connect(library: Shared<'_>, site: SharedSite<'_>, code: String) -> Result<Shown, String> {
-    with_site(library.inner(), site.inner(), move |library, site| site.connect(library, &code)).await
-}
-
-#[tauri::command]
-async fn site_disconnect(library: Shared<'_>, site: SharedSite<'_>) -> Result<bool, String> {
-    with_site(library.inner(), site.inner(), |library, site| site.disconnect(library)).await
-}
-
-#[tauri::command]
-async fn site_figures(library: Shared<'_>, site: SharedSite<'_>) -> Result<Shown, String> {
-    with_site(library.inner(), site.inner(), |library, site| site.figures(library)).await
-}
-
-/// Fetches a figure of the site's to show and edit.
-#[tauri::command]
-async fn site_open(library: Shared<'_>, site: SharedSite<'_>, key: String) -> Result<Figure, String> {
-    with_site(library.inner(), site.inner(), move |library, site| site.open(library, &key)).await
 }
 
 #[tauri::command]
@@ -150,17 +112,10 @@ async fn edit_base(library: Shared<'_>, id: String) -> Result<Option<String>, St
     blocking(library.inner(), move |library| library.base_of(&id)).await
 }
 
-/// Saves where the figure is: here, or on the site (`shown`: the package it was changed from). Gives the figure and what became of each step.
+/// Saves the whole record on the figure; gives it and what became of each step.
 #[tauri::command]
-async fn save_edits(library: Shared<'_>, site: SharedSite<'_>, key: String, shown: String, record: EditRecord) -> Result<Value, String> {
-    with_site(library.inner(), site.inner(), move |library, site| {
-        if site::is_site_key(&key) {
-            let (figure, outcomes) = site.save(library, &key, &shown, &record)?;
-            return Ok(json!({ "figure": figure, "outcomes": outcomes }));
-        }
-        serde_json::to_value(library.save(&key, &record)?).map_err(|error| error.to_string())
-    })
-    .await
+async fn save_edits(library: Shared<'_>, key: String, record: EditRecord) -> Result<Saved, String> {
+    blocking(library.inner(), move |library| library.save(&key, &record)).await
 }
 
 /// What saving the record would make, to look at before saving.
@@ -171,14 +126,8 @@ async fn try_edits(library: Shared<'_>, key: String, record: EditRecord) -> Resu
 
 /// The same for an AI to look at; the trial on the screen is left alone.
 #[tauri::command]
-async fn look_edits(library: Shared<'_>, key: String, shown: String, record: EditRecord) -> Result<Tried, String> {
-    blocking(library.inner(), move |library| library.look_record(&key, &shown, &record)).await
-}
-
-/// Saves what was changed of a figure of the site's on this computer, not on the site.
-#[tauri::command]
-async fn save_here(library: Shared<'_>, key: String, shown: String, name: String, record: EditRecord) -> Result<Saved, String> {
-    blocking(library.inner(), move |library| library.save_here(&key, &shown, &name, &record)).await
+async fn look_edits(library: Shared<'_>, key: String, record: EditRecord) -> Result<Tried, String> {
+    blocking(library.inner(), move |library| library.look_record(&key, &record)).await
 }
 
 #[tauri::command]
@@ -198,25 +147,13 @@ async fn remove_figure(library: Shared<'_>, key: String, kept: Vec<String>, own:
 }
 
 #[tauri::command]
-async fn use_version(library: Shared<'_>, site: SharedSite<'_>, key: String, shown: String, id: String) -> Result<Figure, String> {
-    with_site(library.inner(), site.inner(), move |library, site| {
-        if site::is_site_key(&key) { site.use_version(library, &key, &shown, &id) } else { library.use_version(&key, &id) }
-    })
-    .await
+async fn use_version(library: Shared<'_>, key: String, id: String) -> Result<Figure, String> {
+    blocking(library.inner(), move |library| library.use_version(&key, &id)).await
 }
 
 #[tauri::command]
 async fn version_times(library: Shared<'_>, key: String) -> Result<Vec<Option<u64>>, String> {
     blocking(library.inner(), move |library| library.version_times(&key)).await
-}
-
-/// Has version `id` of a figure here to be read: one of the site's is fetched.
-#[tauri::command]
-async fn fetch_version(library: Shared<'_>, site: SharedSite<'_>, key: String, id: String) -> Result<(), String> {
-    with_site(library.inner(), site.inner(), move |library, site| {
-        if site::is_site_key(&key) { site.fetch_version(library, &key, &id) } else { Ok(()) }
-    })
-    .await
 }
 
 /// A picture taken in for an `add` step, and where its kept part sat in the file.
@@ -545,12 +482,6 @@ fn scene_text(path: PathBuf) -> Result<String, String> {
     kept_scenes::text_of(&path)
 }
 
-/// Keeps a package of the site's here for good, for a film with her as she is now.
-#[tauri::command]
-async fn keep_package(library: Shared<'_>, id: String) -> Result<(), String> {
-    blocking(library.inner(), move |library| library.keep_for_good(&id)).await
-}
-
 #[tauri::command]
 async fn films(films: SharedFilms<'_>) -> Result<Vec<FilmKept>, String> {
     with_films(films.inner(), |films| films.films()).await
@@ -757,17 +688,14 @@ pub fn run() {
             });
             app.manage(Arc::new(Library::open(data.join("library"))?));
             let keys = || Box::new(SystemKeys { before: moved::before(&app.config().identifier), name: app.config().identifier.clone() });
-            app.manage(Arc::new(Site::new(data.join("site.json"), keys())));
+            // Under the app's own name only: one left under its old name would have the system ask once more.
+            let (site, its) = (data.join("site.json"), SystemKeys { before: None, name: app.config().identifier.clone() });
+            tauri::async_runtime::spawn_blocking(move || leave_site(&site, &its));
             app.manage(Arc::new(Painter::new(data.join("image-service.json"), keys())));
             app.manage(Arc::new(Account::new(data.join("account.json"), keys())));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            site_address,
-            site_connect,
-            site_disconnect,
-            site_figures,
-            site_open,
             figures,
             import_package,
             import_made,
@@ -777,10 +705,8 @@ pub fn run() {
             save_edits,
             try_edits,
             look_edits,
-            save_here,
             use_version,
             version_times,
-            fetch_version,
             rename_figure,
             set_aside,
             remove_figure,
@@ -817,7 +743,6 @@ pub fn run() {
             cleanup_bundle_frames,
             export_frames,
             export_engine_bundle,
-            keep_package,
             characters,
             import_character,
             character_bytes,

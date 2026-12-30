@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use ureq::http::StatusCode;
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
-use crate::site::Secrets;
+use crate::secrets::Secrets;
 
 mod handoff;
 mod session;

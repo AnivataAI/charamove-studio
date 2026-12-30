@@ -18,14 +18,14 @@ pub fn before(identifier: &str) -> Option<String> {
 
 /// Where an app's things are.
 struct Places {
-    /// The library in its folder, and beside it what is known of the site and whether AIs are let in.
+    /// The library in its folder, and beside it whether AIs are let in.
     data: PathBuf,
     /// What the page has kept: drafts not saved, above all.
     page: PathBuf,
 }
 
 const LIBRARY: &str = "library";
-const BESIDE: [&str; 2] = ["site.json", "ai-off"];
+const BESIDE: [&str; 1] = ["ai-off"];
 
 impl Places {
     #[cfg(target_os = "macos")]
@@ -366,7 +366,7 @@ mod tests {
         let (from, to) = (at("old"), at("new"));
         write(from.data.join("library/figures.json"), "her");
         write(from.data.join("library/packages/a1/atlas.png"), "atlas");
-        write(from.data.join("site.json"), "site");
+        write(from.data.join("ai-off"), "off");
         fs::create_dir_all(from.data.join("library/trials")).unwrap();
         write(from.page.join("Default/salt"), "salt");
         write(from.page.join("Default/x/localstorage.sqlite3-wal"), "a draft");
@@ -397,8 +397,8 @@ mod tests {
         assert!(is_due(&from, &to).unwrap());
         assert!(bring(&from, &to, SOON, || false).unwrap());
         assert_eq!(read(to.data.join("library/packages/a1/atlas.png")), "atlas");
-        assert_eq!(read(to.data.join("site.json")), "site");
-        assert!(!to.data.join("library/trials").exists() && !to.data.join("ai-off").exists());
+        assert_eq!(read(to.data.join("ai-off")), "off");
+        assert!(!to.data.join("library/trials").exists());
         assert_eq!(read(to.page.join("Default/x/localstorage.sqlite3-wal")), "a draft");
         assert_eq!((listing(&from.data).unwrap(), listing(&from.page).unwrap()), had, "nothing old is touched");
         assert_eq!((names(&home.path().join("data")), names(&home.path().join("page"))), (vec!["new".into(), "old".into()], vec!["new".into(), "old".into()]), "nothing is left lying");
@@ -425,14 +425,14 @@ mod tests {
         write(home.path().join("data/new.coming/library/figures.json"), "ha");
         write(home.path().join("data/new.coming/library/gone.json"), "of another time");
         write(to.page.join("Default/salt"), "earlier");
-        write(to.data.join("site.json"), "earlier");
+        write(to.data.join("ai-off"), "earlier");
         assert!(is_due(&from, &to).unwrap());
         assert!(bring(&from, &to, SOON, || false).unwrap());
         assert_eq!(read(to.data.join("library/figures.json")), "her");
         assert!(!to.data.join("library/gone.json").exists());
-        assert_eq!((read(to.page.join("Default/salt")), read(to.data.join("site.json"))), ("salt".into(), "site".into()));
+        assert_eq!((read(to.page.join("Default/salt")), read(to.data.join("ai-off"))), ("salt".into(), "off".into()));
         // What was there is not thrown away either.
-        assert_eq!((read(home.path().join("page/new.aside-1/Default/salt")), read(to.data.join("site.json.aside-1"))), ("earlier".into(), "earlier".into()));
+        assert_eq!((read(home.path().join("page/new.aside-1/Default/salt")), read(to.data.join("ai-off.aside-1"))), ("earlier".into(), "earlier".into()));
     }
 
     #[cfg(unix)]

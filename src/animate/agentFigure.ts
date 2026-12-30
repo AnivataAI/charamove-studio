@@ -1,6 +1,6 @@
 // What an AI does with the figure that is open to be changed (../figureDesk.ts): reads her pieces,
 // changes them in the draft the user sees, looks at her as a save would make her, and saves her on
-// this computer. Nothing here reaches the site.
+// this computer.
 
 import type { Anchor } from '../anchors.ts'
 import type { Chain } from '../chains.ts'
@@ -245,7 +245,6 @@ export class AgentFigure {
     return {
       rev,
       unsaved,
-      ...(figure.site ? { on_the_site: true } : {}),
       ...(code === undefined ? {} : { code: codesOf(code, out) }),
       user: this.seen(out),
       ...remarksTold(ofFigure(figure.key), canvasOf(playback), ({ held = AT_REST, pieces = [] }) => ({ pose: poseTold(held), pieces: pieces.filter(id => [...rows, ...draft.added ?? []].some(({ target }) => target === id)) })),
@@ -566,7 +565,6 @@ export class AgentFigure {
     const figure = other ?? now!.out.figure
     const versionOf = async (id: string) => {
       if (!figure.versions.includes(id)) throw new NotDone('not_found', 'She has no such version. get_figure with versions lists them.')
-      if (figure.site) await this.host.fetchVersion(figure.key, id)
       return id
     }
     const old = version ?? (other ? current(other) : undefined)
@@ -670,20 +668,18 @@ export class AgentFigure {
     return { data: { written, ...(held.length > 0 ? { not_written: held.map(({ layer, pieces }) => ({ layer, how: `It holds part of ${pieces.join(', ')}: take that off, or split it off, first.` })) } : {}), how: 'path is the layer alone, on nothing; guide is all of her at that place, to draw by. Draw on path without changing its size, keep it clear where nothing is, and put it back with edit_figure: redraw, with piece, layer and path. Colours changed in the draft are not in it: they go on it again.' } }
   }
 
-  async save({ base_rev, name }: { base_rev: string, name?: string }, by: By): Promise<Done> {
+  async save({ base_rev }: { base_rev: string }, by: By): Promise<Done> {
     await this.free(by)
     const { hands, out } = this.out()
     if (!out.editable) throw new NotDone('cannot_do', 'She can only be looked at.')
     refuseClash(out, hands.log.since(this.read(hands, out, base_rev), by))
-    const made = await hands.save(by, name)
+    const made = await hands.save(by)
     if (!made) throw new NotDone('cannot_do', 'Nothing of her is unsaved.')
-    const { figure, leftOut, notes, known } = made
+    const { figure, leftOut, notes } = made
     return {
       data: {
         rev: revOf(hands), key: figure.key, source_name: figure.name, version: figure.versions[figure.shown ?? figure.versions.length - 1], versions: figure.versions.length, ...toldOf(leftOut, notes),
-        how: out.figure.site
-          ? `She is saved on this computer, ${known ? 'as a new version of the figure that was here already' : 'as a figure'} under key. The site still has her as before, and the draft of the site’s stays open: the user presses save there to have it on the site.`
-          : 'A film goes on with the version it was given: open_project with her key puts this one in.',
+        how: 'A film goes on with the version it was given: open_project with her key puts this one in.',
       },
     }
   }

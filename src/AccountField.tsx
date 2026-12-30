@@ -143,7 +143,7 @@ export function AccountField({ account, onSignIn, disabled, onHeld, onReceived, 
         {inside && <Receive account={account} disabled={disabled || busy} onHeld={onHeld} onReceived={onReceived} />}
       </section>
       {problem && <p className="note" role="alert">{accountError(problem)}</p>}
-      {problem && inside && problem !== 'account-page' && problem.startsWith('account-') && !problem.startsWith('account-transfer-') && <div className="actions"><Button disabled={busy} onClick={() => void account.look(true)}>{copy.siteAgain}</Button></div>}
+      {problem && inside && problem !== 'account-page' && problem.startsWith('account-') && !problem.startsWith('account-transfer-') && <div className="actions"><Button disabled={busy} onClick={() => void account.look(true)}>{copy.again}</Button></div>}
     </div>
   )
 }

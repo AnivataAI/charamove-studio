@@ -38,7 +38,7 @@ test('of a film file that takes a while it is told how far it is, and it can be 
 test('an AI is told how far a film file is that it has opened, and can stop it', { timeout: 60_000 }, async () => {
   let going: Copying | undefined
   const host = { films: async () => [], takeFilm: (_: string, how: Copying) => new Promise((_, fail) => { going = how; how.signal.addEventListener('abort', () => fail('stopped')) }) } as unknown as StudioHost
-  const agent = new Agent(host, new Bench(host, () => {}), () => ({ state: 'none' }) as never, () => {})
+  const agent = new Agent(host, new Bench(host, () => {}), () => {})
   const ask = async (tool: string, args: Record<string, unknown>) => (await agent.answer({ client: 'x', from: 1, tool, args })) as { ok: boolean, code?: string, data?: { job: string, done?: number } }
   const asked = ask('open_project', { file: '/x.charafilm' })
   while (!going) await new Promise(resolve => setTimeout(resolve, 5))

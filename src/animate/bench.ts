@@ -954,11 +954,9 @@ export class Bench {
     return media.kind === 'sound' ? this.transport.decode(bytes) : createImageBitmap(new Blob([bytes]))
   }
 
-  /** Has `figure` ready for a film, as she is now or as her version `id`; one of the site's is fetched first. */
+  /** Has `figure` ready for a film, as she is now or as her version `id`. */
   async ready(figure: Figure, name: string, id?: string): Promise<Ready> {
-    if (figure.site) figure = await this.host.siteOpen(figure.key)
     id ??= current(figure)
-    if (figure.site) await this.host.keepPackage(id)
     const { anchors, pixelCanvas, layers } = (await this.host.manifest(id)).anime25dPlayback as { anchors?: { groundY?: number }, pixelCanvas: Ready['canvas'], layers?: readonly { role: string, y: number, h: number }[] }
     return {
       figure: { key: figure.key, package: id, name },

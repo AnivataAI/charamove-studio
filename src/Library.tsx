@@ -1,7 +1,6 @@
-// The figures opened on this computer and those on the site connected to.
+// The figures opened on this computer.
 
 import type { Figure } from './host'
-import type { SiteState } from './site'
 import { useRef, useState } from 'react'
 import { Button, IconButton, Link } from './controls'
 import { copy } from './copy'
@@ -9,12 +8,10 @@ import { current } from './host'
 import { LINE } from './menuItems'
 import { menuAt, menuUnder } from './Menu'
 import { portraitOf } from './portraits'
-import { nameOf, placeOf, siteError } from './site'
 
-export function Library({ figures, site, opened, hasDraft, busy, onOpen, onOpenFolder, onConvert, onShow, onRename, onAside, onRemove, onSite, onRefresh }: {
+export function Library({ figures, opened, hasDraft, busy, onOpen, onOpenFolder, onConvert, onShow, onRename, onAside, onRemove }: {
   /** Those on this computer, the ones taken off the list too. */
   figures: Figure[]
-  site: SiteState
   opened: Figure | null
   hasDraft: (figure: Figure) => boolean
   busy: boolean
@@ -28,17 +25,14 @@ export function Library({ figures, site, opened, hasDraft, busy, onOpen, onOpenF
   onAside: (figure: Figure, aside: boolean) => void
   /** Asks whether a figure is to be removed for good. */
   onRemove: (figure: Figure) => void
-  /** Opens the settings where a site is connected to or left. */
-  onSite: () => void
-  onRefresh: () => void
 }) {
   /** The figure whose name is being changed. */
   const [naming, setNaming] = useState<string | null>(null)
   const [asideShown, setAsideShown] = useState(false)
   const listed = figures.filter(figure => !figure.aside)
   const aside = figures.filter(figure => figure.aside)
-  const row = (figure: Figure, ...said: (string | false)[]) => {
-    const about = [...said, hasDraft(figure) && copy.hasDraft].filter(Boolean).join(' · ')
+  const row = (figure: Figure) => {
+    const about = [copy.versionCount(figure.versions.length), hasDraft(figure) && copy.hasDraft].filter(Boolean).join(' · ')
     const portrait = portraitOf(current(figure))
     const picture = <span className="portrait" style={portrait ? { backgroundImage: `url(${portrait})` } : undefined} aria-hidden />
     if (naming === figure.key) {
@@ -57,20 +51,21 @@ export function Library({ figures, site, opened, hasDraft, busy, onOpen, onOpenF
     const more = [
       figure.key !== opened?.key && { name: copy.menuOpen, run: () => onShow(figure) },
       LINE,
-      ...(figure.site
-        ? [{ name: copy.siteRefresh, run: onRefresh }, { name: copy.siteManage, run: onSite }] as const
-        : [{ name: copy.figureRename, run: () => setNaming(figure.key) }, { name: copy.figureAside, run: () => onAside(figure, true) }, LINE, { name: copy.figureRemove, run: () => onRemove(figure) }] as const),
+      { name: copy.figureRename, run: () => setNaming(figure.key) },
+      { name: copy.figureAside, run: () => onAside(figure, true) },
+      LINE,
+      { name: copy.figureRemove, run: () => onRemove(figure) },
     ] as const
     return (
-      <li key={figure.key} className={figure.site ? undefined : 'own'} onContextMenu={event => menuAt(event, busy ? [] : more, event.currentTarget)}>
+      <li key={figure.key} className="own" onContextMenu={event => menuAt(event, busy ? [] : more, event.currentTarget)}>
         <button type="button" className="row" aria-pressed={figure.key === opened?.key} disabled={busy} onClick={() => onShow(figure)}>
           {picture}
           <span className="name">
-            {nameOf(figure)}
-            {about && <small>{about}</small>}
+            {figure.name}
+            <small>{about}</small>
           </span>
         </button>
-        {!figure.site && <IconButton icon="more" name={copy.figureMore(nameOf(figure))} disabled={busy} onClick={event => menuUnder(event, more)} />}
+        <IconButton icon="more" name={copy.figureMore(figure.name)} disabled={busy} onClick={event => menuUnder(event, more)} />
       </li>
     )
   }
@@ -82,32 +77,10 @@ export function Library({ figures, site, opened, hasDraft, busy, onOpen, onOpenF
         <Button disabled={busy} onClick={event => menuUnder(event, ways)}>{copy.open}</Button>
       </header>
       <div className="lists">
-        {site.state !== 'none' && (
-          <section aria-label={copy.site}>
-            <header>
-              <h3>{placeOf(site.state === 'there' ? site.shown.url : site.address)}</h3>
-              {site.state === 'there' && <Link disabled={busy} onClick={onRefresh}>{copy.siteRefresh}</Link>}
-              <Link disabled={busy} onClick={onSite}>{copy.siteManage}</Link>
-            </header>
-            {site.state === 'looking' && <p className="hint" role="status">{copy.siteLooking}</p>}
-            {site.state === 'failed' && (
-              <>
-                <p className="hint" role="status">{siteError(site.why) ?? site.why}</p>
-                {site.why === 'site-removed'
-                  ? <Link disabled={busy} onClick={onSite}>{copy.siteReconnect}</Link>
-                  : <Link disabled={busy} onClick={onRefresh}>{copy.siteAgain}</Link>}
-              </>
-            )}
-            {site.state === 'there' && (site.shown.figures.length === 0
-              ? <p className="hint">{copy.siteEmpty}</p>
-              : <ul>{site.shown.figures.map(figure => row(figure, figure.name !== '' && copy.siteKinds[figure.site!.kind], figure.site!.worn && copy.siteWorn))}</ul>)}
-          </section>
-        )}
-        <section aria-label={copy.here}>
-          {site.state !== 'none' && <header><h3>{copy.here}</h3></header>}
+        <section>
           {listed.length === 0
             ? <p className="hint">{copy.figuresEmpty}</p>
-            : <ul>{listed.map(figure => row(figure, copy.versionCount(figure.versions.length)))}</ul>}
+            : <ul>{listed.map(row)}</ul>}
           {aside.length > 0 && <Link expanded={asideShown} onClick={() => setAsideShown(!asideShown)}>{copy.figuresAside(aside.length)}</Link>}
           {aside.length > 0 && asideShown && (
             <>
