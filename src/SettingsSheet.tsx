@@ -77,6 +77,7 @@ export function SettingsSheet({ account, link, image, busy, version, updates, on
               disabled={busy || held || opening}
               onHeld={setHeld}
               onReceived={onReceived}
+              onNewer={() => void updates.look(true)}
               onSignIn={() => {
                 void account.signIn()
                 setEntering(true)

@@ -2,7 +2,7 @@
 
 import type { Account } from './account'
 import type { AccountSelection, Figure } from './host'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AnivataMark, Holder, Residents } from './Anivata'
 import { useAccount } from './account'
 import { Button, Link } from './controls'
@@ -28,11 +28,18 @@ function Receive({ account, disabled, onHeld, onReceived }: Receiving) {
   const [hint, setHint] = useState<string>()
   const [notice, say] = useState<'expired' | 'empty' | null>(null)
   const [doing, setDoing] = useState(false)
+  /** How much of it is here, while it comes. */
+  const [share, setShare] = useState<number | null>(null)
+  const coming = useRef<AbortController | null>(null)
+  const [stopping, setStopping] = useState(false)
   const dismiss = () => {
     account.dismissHandoff()
     select(null)
   }
-  useEffect(() => () => account.dismissHandoff(), [account])
+  useEffect(() => () => {
+    account.dismissHandoff()
+    coming.current?.abort()
+  }, [account])
   useEffect(() => {
     if (!selection || doing) return
     const timer = setTimeout(() => {
@@ -49,7 +56,9 @@ function Receive({ account, disabled, onHeld, onReceived }: Receiving) {
     say(null)
     try {
       if (selection) {
-        const figure = await uncut(() => account.receive(selection))
+        const { signal } = coming.current = new AbortController()
+        setShare(0)
+        const figure = await uncut(() => account.receive(selection, { signal, onShare: setShare }))
         select(null)
         if (figure) onReceived(figure)
       } else {
@@ -61,23 +70,39 @@ function Receive({ account, disabled, onHeld, onReceived }: Receiving) {
     } finally {
       onHeld(false)
       setDoing(false)
+      setShare(null)
+      setStopping(false)
     }
+  }
+  const cancel = () => {
+    if (share === null) return dismiss()
+    setStopping(true)
+    coming.current?.abort()
   }
   return (
     <div className="account-receive">
       {hint && <strong>{copy.accountSessionHint(hint)}</strong>}
       {notice && <p className="hint" role="status">{notice === 'empty' ? copy.accountEmpty : copy.accountErrors['account-transfer-gone']}</p>}
-      {selection && <p className="hint" role="status">{copy.accountTransfer(selection.job_id.slice(0, 9), new Date(selection.expires_at).toLocaleTimeString(language))}</p>}
+      {share !== null && (
+        <>
+          <p className="hint" role="status">{copy.updateTaking(Math.floor(share * 100))}</p>
+          <div className="progress share"><i style={{ width: `${share * 100}%` }} /></div>
+        </>
+      )}
+      {selection && share === null && <p className="hint" role="status">{copy.accountTransfer(selection.job_id.slice(0, 9), new Date(selection.expires_at).toLocaleTimeString(language))}</p>}
       <div className="actions">
-        {selection && <Button disabled={doing} onClick={dismiss}>{copy.cancel}</Button>}
+        {selection && <Button disabled={stopping} onClick={cancel}>{copy.cancel}</Button>}
         <Button main={!!selection} busy={doing} disabled={disabled} onClick={() => void take()}>{selection ? copy.accountReceive : copy.accountHandoff}</Button>
       </div>
     </div>
   )
 }
 
-export function AccountField({ account, onSignIn, disabled, onHeld, onReceived }: Receiving & { onSignIn: () => void }) {
+export function AccountField({ account, onSignIn, disabled, onHeld, onReceived, onNewer }: Receiving & { onSignIn: () => void, /** What was sent needs a newer version of the app. */ onNewer: () => void }) {
   const { known, busy, problem } = useAccount(account)
+  const newer = useRef(onNewer)
+  newer.current = onNewer
+  useEffect(() => { if (problem === 'package-newer') newer.current() }, [problem])
   useEffect(() => {
     const check = () => { void account.look() }
     check()

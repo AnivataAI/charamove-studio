@@ -34,7 +34,7 @@ To receive a figure from Anivata, sign in to your account in the settings. On th
 
 If the website lists several sign-ins, choose **Receive a figure from Anivata** first: the six characters shown after **This session** are those of this one.
 
-What was sent can be received once, for up to five minutes, and only the latest is kept. If the download stops, send the figure again. For a figure over 256 MiB, download its `.chara` file and open it.
+What was sent can be received once, for up to five minutes, and only the latest is kept. If the download stops or is canceled, send the figure again. For a figure over 256 MiB, download its `.chara` file and open it.
 
 Some other programs use `.chara` for files of their own. Those cannot be opened here. A figure made in a newer way than this version of the app knows is not opened either: the app says that it has to be updated.
 

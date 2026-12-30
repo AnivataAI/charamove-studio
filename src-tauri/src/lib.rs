@@ -384,9 +384,9 @@ async fn account_handoff(account: SharedAccount<'_>) -> Result<Inbox, String> {
 }
 
 #[tauri::command]
-async fn account_receive(account: SharedAccount<'_>, library: Shared<'_>, selection: Selection) -> Result<Figure, String> {
-    let library = Arc::clone(&library);
-    with_account(account.inner(), move |account| account.receive(&library, selection)).await
+async fn account_receive(account: SharedAccount<'_>, library: Shared<'_>, films: SharedFilms<'_>, selection: Selection, job: String, told: Channel<f64>) -> Result<Figure, String> {
+    let (library, films) = (Arc::clone(&library), Arc::clone(&films));
+    with_account(account.inner(), move |account| films.told(&job, |share| drop(told.send(share)), |tell| account.receive(&library, selection, tell))).await
 }
 
 /// What `repaint_layer` is asked, in its `x-layer` header.
@@ -593,7 +593,7 @@ async fn take_film(films: SharedFilms<'_>, path: PathBuf, job: String, told: Cha
     with_films(films.inner(), move |films| films.told(&job, |share| drop(told.send(share)), |tell| films.take_file(&path, tell))).await
 }
 
-/// Stops writing or taking in the film file of `job`.
+/// Stops writing or taking in the file of `job`: a film's, a project's or a figure that was sent.
 #[tauri::command]
 fn stop_film_file(films: SharedFilms<'_>, job: String) {
     films.stop_file(&job);

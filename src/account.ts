@@ -1,7 +1,7 @@
 // The user's Anivata account (src-tauri/src/account.rs): signing in through its page in the browser, and the
 // name and the points it has.
 
-import type { AccountInbox, AccountKnown, AccountSelection, Figure, StudioHost } from './host'
+import type { AccountInbox, AccountKnown, AccountSelection, Copying, Figure, StudioHost } from './host'
 import { useSyncExternalStore } from 'react'
 
 export interface AccountState {
@@ -132,7 +132,11 @@ export class Account {
     this.stoppedTurn = this.turn
     this.turn++
     this.put({ code: null, busy: false, problem: null })
-    this.host.accountStop().catch(console.error)
+    const turn = this.turn
+    // One before it may have been allowed as it was given up: who is signed in then is shown.
+    this.host.accountStop().then(() => this.host.account()).then(known => {
+      if (turn === this.turn && known && !known.ended && (!this.now.known || this.now.known.ended)) this.put({ known })
+    }).catch(console.error)
   }
 
   /** Reads the name and the points anew, when someone is signed in; `asked`: the user wants it. */
@@ -185,7 +189,7 @@ export class Account {
       this.refused = why === KEY_READ
       if (turn !== this.turn) return
       if (why === 'account-ended') this.put({ known: { ...known, ended: true, avatar_png: null, points: null } })
-      else this.put({ problem: why })
+      else this.put({ problem: why === 'stopped' ? 'account-transfer-stopped' : why })
     } finally {
       if (turn === this.turn) this.put({ busy: false })
     }
@@ -201,14 +205,14 @@ export class Account {
     this.offered = null
   }
 
-  async receive(selection: AccountSelection): Promise<Figure | undefined> {
+  async receive(selection: AccountSelection, how: Copying): Promise<Figure | undefined> {
     if (this.offered !== selection) return
     this.dismissHandoff()
     if (selection.expires_at <= Date.now()) {
       this.put({ problem: 'account-transfer-gone' })
       return
     }
-    return this.transfer(() => this.host.accountReceive(selection))
+    return this.transfer(() => this.host.accountReceive(selection, how))
   }
 
   /** What was wrong has been read. */
