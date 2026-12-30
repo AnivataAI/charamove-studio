@@ -16,6 +16,8 @@ const passes = (x: number, y: number, way: string) => <><g transform={`translate
 const face = (features: ReactNode) => <><circle cx="12" cy="12" r="9" />{features}</>
 const eye = (x: number, y: number) => <><path d="M2 12c3-4.7 6.3-7 10-7s7 2.3 10 7c-3 4.7-6.3 7-10 7s-7-2.3-10-7z" /><circle cx={x} cy={y} r="2.6" fill="currentColor" stroke="none" /></>
 const EYES = 'M9 9.5v.01M15 9.5v.01'
+/** Her upper body, `by` as large, with what goes on about it. */
+const about = (x: number, y: number, by: number, marks: string) => <><g transform={`translate(${x} ${y}) scale(${by})`} strokeWidth={2 / by * 0.95}>{BODY}</g><path d={marks} /></>
 
 const DRAWN: Record<string, ReactNode> = {
   'turn-left': turned(ARROW, -90), 'turn-right': turned(ARROW, 90), up: turned(ARROW, 0), down: turned(ARROW, 180),
@@ -39,6 +41,28 @@ const DRAWN: Record<string, ReactNode> = {
   bounce: <><g transform="translate(3 -1.200) scale(0.75)" strokeWidth="2.600">{BODY}</g><path d="M4 17c2.500 5 13.500 5 16 0M4 17l-.300 3.300M20 17l.300 3.300" /></>,
   startle: <><g transform="translate(2.900 4.500) scale(0.76)" strokeWidth="2.600">{BODY}</g><path d="M12 1.500v2.500M5.500 3.500l1.600 2.100M18.500 3.500l-1.600 2.100" /></>,
   sway: <><g transform="translate(3 -2.4) scale(0.75)" strokeWidth="2.4">{BODY}</g><path d="M4 19c4.5 3 11.5 3 16 0M4 19l.3 3.400M4 19l3.4-.3M20 19l-.3 3.400M20 19l-3.4-.3" /></>,
+  // LivLiv's own (../livliv/acts.ts).
+  'perk': about(3, 5, 0.75, 'M5.500 4.300l2.200-2.200 2.200 2.200M14.100 4.300l2.200-2.200 2.200 2.200'),
+  'lean-in': <>{tilted(14)}<path d="M11.500 8.500v.01M15.500 9.500v.01" /></>,
+  'fidget': moved('M16.500 7c1.700 1.700 1.700 3.300 0 5s-1.700 3.300 0 5M20.500 7c1.700 1.700 1.700 3.300 0 5s-1.700 3.300 0 5'),
+  'turn-away': face(<path d="M14 9.500v.01M18 9.500v.01M14.500 15h3" />),
+  'look-away': face(<path d="M7.500 9.500h3.500M13.500 9.500h3.500M10.500 11.200v.01M16.500 11.200v.01M10 15.500h4" />),
+  'blinks': <path d="M2.500 6.500c2.500 2.700 5.500 2.700 8 0M13.500 6.500c2.500 2.700 5.500 2.700 8 0M2.500 14.500c2.500 2.700 5.500 2.700 8 0M13.500 14.500c2.500 2.700 5.500 2.700 8 0M6.500 8.700v2M17.500 8.700v2M6.500 16.700v2M17.500 16.700v2" />,
+  'droop': <><circle cx="9.500" cy="10.500" r="3" /><path d="M3 21v-1.500c0-4.500 13-4.500 13 0V21M20 4v7M17.500 8.700L20 11l2.500-2.300" /></>,
+  'cast-down': face(<path d="M7 8.500l3.500-.8M17 8.500l-3.500-.8M7 12.500c.8 1.300 2.700 1.300 3.500 0M13.500 12.500c.8 1.300 2.700 1.300 3.500 0M10.500 17h3" />),
+  'huff': face(<path d="M5.500 8.500l2.500 1M12.500 8.500l-2.500 1M7 11.500v.01M11 11.500v.01M7.500 16c.8-1 2.200-1 3 0" />),
+  'glare': face(<path d="M6.500 9l4 1.800M17.500 9l-4 1.800M8 13h2.500M13.500 13h2.500M10 17h4" />),
+  'squint': face(<path d="M7 9.500h3.500M13.500 9.500h3.500M7.500 11.700h2.500M14 11.700h2.500M10 16h4" />),
+  'skeptical': face(<path d="M7 7.300c1-1.200 2.600-1.200 3.500-.2M13.500 9.200h3.500M9 10.500v.01M14 11.500h2.500M10 16.200l4-1" />),
+  'ponder': <><g transform="translate(-3 4) scale(0.82)" strokeWidth="2.300">{BODY}</g><path d="M14 8v.01M16.500 6v.01" /><circle cx="19.500" cy="3.700" r="1.700" /></>,
+  'tremble': <>{BODY}<path d="M4 4L2.500 6 4 8l-1.500 2L4 12M20 4l1.500 2L20 8l1.500 2L20 12" /></>,
+  'bow': <><circle cx="6" cy="10.500" r="3" /><path d="M10 7c5-1 8.500 1.800 8.500 6.500V21M12.500 21v-7" /></>,
+  'giggle': face(<path d="M7 10.500c.8-1.500 2.700-1.500 3.500 0M13.500 10.500c.8-1.500 2.700-1.500 3.500 0M9 14.500c.8 1.500 2.200 1.500 3 0 .8 1.500 2.200 1.500 3 0" />),
+  'come-closer': about(3.600, 3.600, 0.7, 'M4.500 8.900L1.400 12l3.100 3.100M19.500 8.900l3.100 3.100-3.100 3.100'),
+  'step-back': about(3.600, 3.600, 0.7, 'M1.400 8.900L4.500 12l-3.100 3.100M22.600 8.900L19.500 12l3.100 3.100'),
+  'gasp': face(<><path d="M7.200 7.500c.8-1 2-1 2.800-.3M16.800 7.500c-.8-1-2-1-2.800-.3M9 11v.01M15 11v.01" /><circle cx="12" cy="16" r="1.400" /></>),
+  'flinch': <><g transform="translate(5.500 3.500) scale(0.78) rotate(12 12 21)" strokeWidth="2.500">{BODY}</g><path d="M2 12h3M3.500 5.500L6 7.300M8.500 2l1.200 2.700" /></>,
+  'hop': about(4, -0.5, 0.67, 'M5 21.500h14M8.500 18.500v-2M15.500 18.500v-2'),
   smile: face(<path d={`M8 14c1.5 3 6.5 3 8 0${EYES}`} />),
   beam: face(<path d="M7 10.500c.8-1.500 2.700-1.500 3.500 0M13.500 10.500c.8-1.500 2.700-1.500 3.500 0M8 14c1.5 3 6.5 3 8 0" />),
   laugh: face(<path d="M7 10.500c.8-1.500 2.700-1.500 3.500 0M13.500 10.500c.8-1.500 2.700-1.500 3.500 0M8 13.500h8c-.3 5-7.700 5-8 0z" />),

@@ -9,7 +9,7 @@ import { newFilm, readFilm, wrongWith } from './document.ts'
 import { FilmStore } from './filmStore.ts'
 import { partOf } from './lines.ts'
 import { lengthFor, recordedAt, RECORDED_RATE, wrongRecording } from './recording.ts'
-import { blinksIn, facesAt, momentOf } from './sample.ts'
+import { blinksIn, facesAt, heldAt, momentOf, quietAt } from './sample.ts'
 
 /** Ten seconds in which each curve is what `of` says at its time. */
 const recording = (of: Partial<Record<Curve, (time: number) => number>>, blinks: number[] = [], seconds = 10): Recording => ({
@@ -250,4 +250,12 @@ test('what was held before it began is over then, what goes along with others an
     assert.ok(Math.abs(at(film(turned, seg({}), each), 4).headRoll) > 0.5)
     assert.ok(Math.abs(at(film(turned, seg({}), { ...each, start: 7 }), 10).headRoll - 0.3) > 0.5)
   }
+})
+
+test('what is recorded has the mouth, and the curves under it hold nothing', () => {
+  const jaw = recording({ jaw: () => 0.6, here: () => 1 })
+  const raised = seg({ part: 'motion', kind: 'curves', start: 0, duration: 1, fadeIn: 0, fadeOut: 0, values: { up: 0.8 }, then: 'hold' })
+  const f = film(jaw, raised, seg({ start: 5, duration: 10 }))
+  assert.deepEqual([quietAt(f, 3), heldAt(f, 3).get('headPitch')], [1, 1])
+  assert.ok(quietAt(f, 10) < 1e-6 && (heldAt(f, 10).get('headPitch') ?? 0) < 1e-6)
 })

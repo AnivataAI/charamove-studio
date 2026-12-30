@@ -10,6 +10,7 @@ import type { Mouth } from './mouthShapes.ts'
 import { ARM_VARIANT_DRIVERS } from '@myriad-you/figure-player/internals'
 import { isWhole, USUAL } from '../faces.ts'
 import { drawingsOf, EYES_TAKEN, isLook, lives, lookAt, lookInLoop } from '../looks.ts'
+import { actOf, isAct, isAdded } from '../livliv/acts.ts'
 import { addedBy, fullestAt, isOnce, secondsOf } from '../moves.ts'
 import { shifting, shiftSeconds, shiftShare, startOf } from '../shifts.ts'
 import { SLANTED, withinReach } from '../looking.ts'
@@ -102,7 +103,7 @@ function eased(share: number, { ease, curve }: Pick<Segment, 'ease' | 'curve'>):
 /** How long `segment` takes to come and to go, seconds; together no longer than it is. */
 export function fadesOf(segment: Segment): [number, number] {
   // What is done once begins and ends at rest by itself.
-  if (isOnce(segment.kind)) return [0, 0]
+  if (isAdded(segment.kind)) return [0, 0]
   const [usually, out] = isWink(segment.kind) ? WINK_FADES : FADES[segment.part ?? 'head']
   const way = shiftOf(segment)
   const into = way ? shiftSeconds(way) : usually
@@ -112,13 +113,14 @@ export function fadesOf(segment: Segment): [number, number] {
 }
 
 /** Whether `kind` goes to and fro, rather than somewhere. */
-export const swings = (kind: string) => kind === 'nod' || kind === 'shake' || kind === 'sway' || isOnce(kind)
+export const swings = (kind: string) => kind === 'nod' || kind === 'shake' || kind === 'sway' || isAdded(kind)
 
 /** When `segment` is at its fullest, seconds into the film: what is put on a beat or a word. */
 export function peakOf(segment: Segment): number {
   if (segment.peak !== undefined) return segment.start + segment.peak
   const each = segment.duration / (segment.repeat ?? 1)
   if (segment.kind === 'nod') return segment.start + each * NOD_PEAK
+  if (isAct(segment.kind)) return segment.start + actOf(segment.kind).fullest / actOf(segment.kind).seconds * each
   if (isOnce(segment.kind)) return segment.start + fullestAt(segment.kind) * segment.duration / (segment.repeat ?? 1)
   if (swings(segment.kind)) {
     // Fullest at a quarter and at three of each time: the first of those it has all come by, or the one it is most there at.
@@ -241,6 +243,8 @@ interface Lanes {
   hands: Record<'L' | 'R', Segment[]>
   /** The small moves done once, and what she does as she changes her face. */
   once: Segment[]
+  /** Those of LivLiv's own (../livliv/acts.ts). */
+  acts: Segment[]
   starts: Segment[]
   winds: Segment[]
   blinks: readonly number[]
@@ -275,10 +279,11 @@ function lanesOf(film: Film): Lanes {
   const lanes: Lanes = {
     performances,
     parts: { head: of('head'), body: of('body'), face: livesOn(of('face')), gaze: of('gaze'), light: of('light') },
-    joined: Object.fromEntries((['head', 'body', 'face', 'gaze'] as const).map(part => [part, [...Map.groupBy(all(part).filter(each => goesAlong(each) && !isOnce(each.kind)), laneOf).values()].map(lane => (part === 'face' ? livesOn(lane) : lane))])) as Lanes['joined'],
+    joined: Object.fromEntries((['head', 'body', 'face', 'gaze'] as const).map(part => [part, [...Map.groupBy(all(part).filter(each => goesAlong(each) && !isAdded(each.kind)), laneOf).values()].map(lane => (part === 'face' ? livesOn(lane) : lane))])) as Lanes['joined'],
     motions: new Map(CONTROL_NAMES.flatMap(name => { const those = of('motion').filter(({ values }) => values?.[name] !== undefined); return those.length > 0 ? [[name, those] as const] : [] })),
     hands: { L: of('gesture').filter(({ side }) => side !== 'R'), R: of('gesture').filter(({ side }) => side !== 'L') },
     once: her.filter(({ kind }) => isOnce(kind)),
+    acts: her.filter(({ kind }) => isAct(kind)),
     starts: her.filter(each => { const way = shiftOf(each); return way !== null && startOf(way) !== null }),
     winds: her.filter(({ kind }) => kind === 'wind'),
     blinks: [...asked.filter(each => !(yields(each) && (during(each.start) || seenOpen(each.start)))).map(({ start }) => start), ...seen.filter(at => asked.every(each => yields(each) || Math.abs(each.start - at) > 0.3) && !hidden(at, firm)), ...ownBlinks(film).filter(at => asked.every(each => Math.abs(each.start - at) > 1.2) && !hidden(at) && !during(at) && !seenOpen(at))].map(at => (film.action ? seenShut(at, fps) : at)).sort((a, b) => a - b),
@@ -461,7 +466,7 @@ const BESIDE: Values = { browTilt: 0, browTiltL: 0, browTiltR: 0, irisScale: 1, 
 const NONE: Segment[] = []
 /** How long a mouth that was recorded takes to pass to the one that is said, seconds. */
 const MOUTH_PASS = 0.25
-const NOTHING: Lanes = { performances: [], parts: { head: [], body: [], face: [], gaze: [], light: [] }, joined: { head: [], body: [], face: [], gaze: [] }, motions: new Map(), hands: { L: [], R: [] }, once: [], starts: [], winds: [], blinks: [], mouth: [] }
+const NOTHING: Lanes = { performances: [], parts: { head: [], body: [], face: [], gaze: [], light: [] }, joined: { head: [], body: [], face: [], gaze: [] }, motions: new Map(), hands: { L: [], R: [] }, once: [], acts: [], starts: [], winds: [], blinks: [], mouth: [] }
 
 /** Has `own` go to what is `wanted`, `share` of the way; what is not said there goes to what is `under` it, or to rest. */
 function laid(own: Values, wanted: Values, under: Values, share: number): void {
@@ -477,6 +482,35 @@ function came(own: Values, segment: Segment, wanted: Values, share: number, into
   const way = shiftOf(segment)
   if (!way || time >= segment.start + into) return laid(own, wanted, {}, share)
   Object.assign(own, shifting(own, wanted, way, (time - segment.start) / into * shiftSeconds(way), segment.amount))
+}
+
+/** Those of LivLiv's own moves that are there at `time`. */
+export const actsAt = (film: Film, time: number): readonly Segment[] => lanesOf(film).acts.filter(each => time >= each.start && time < endOf(each))
+
+/** From so far off what is said a mouth is free to do something else, and altogether, seconds. */
+const FREE = [0.15, 0.3] as const
+/** How much of her mouth is free at `time`, 0 while something is said or it is a recorded one, 1 well before and after. */
+export function quietAt(film: Film, time: number): number {
+  const lanes = lanesOf(film)
+  const taken = performedAt(film, lanes, time).reduce((sum, { by }) => sum + by, 0)
+  let off = Infinity
+  for (const each of lanes.mouth) off = Math.min(off, Math.max(each.on - time, time - each.off, 0))
+  return Math.max(0, 1 - taken) * Math.max(0, Math.min(1, (off - FREE[0]) / (FREE[1] - FREE[0])))
+}
+
+/** How much curves have of each control of hers at `time`, by what it is of the driver: they take the place of all else in it. */
+export function heldAt(film: Film, time: number): ReadonlyMap<string, number> {
+  const held = new Map<string, number>()
+  const lanes = lanesOf(film)
+  const performances = performedAt(film, lanes, time)
+  const taken = Math.min(1, performances.reduce((sum, { by }) => sum + by, 0))
+  const leftBy = (lane: readonly Segment[]) => active(lane, time, true).reduce((left, { share }) => left * (1 - bounded(share, 0)), 1)
+  for (const [control, lane] of lanes.motions) {
+    // As in `momentOf`: where she does what was recorded, only the curves over it count.
+    const left = isRecorded(control) ? performances.reduce((sum, { segment, by }) => sum + leftBy(ontop(lane, segment)) * by, leftBy(lane) * (1 - taken)) : leftBy(lane)
+    if (left < 1) held.set(CONTROLS[control].of, 1 - left)
+  }
+  return held
 }
 
 /** By how much what she does once at `time` moves each control. */

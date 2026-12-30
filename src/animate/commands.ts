@@ -13,7 +13,7 @@ import { notOfPlace, tidyChanges } from './changing.ts'
 import { tidyCovers } from './covers.ts'
 import { cutsIn, cutsOut } from './cuts.ts'
 import { passing } from './entrances.ts'
-import { captionsSince, CAST_SINCE, COVERS_SINCE, endOf, figureSince, FRAME_RATES, idsOf, intoAfter, isByFigures, isLaid, LETTERING_SINCE, LINES_SINCE, LONGEST, MOST_CAST, MOST_SCENES, MOST_SEGMENTS, MOUTH_SIZE_SINCE, MOUTH_SIZES, mayCut, mayJoin, mayShift, waves, mediaOf, mostOf, newId, partsWithin, PLAN_SINCE, sceneSince, SHORTEST, standSince, firstCaptions, usualCaptions, usualLettering, versionFor, wrongAction, wrongCaptions, wrongLettering, wrongParts, wrongScene, wrongWith, wrongStand, tidyFades, wrongFades } from './document.ts'
+import { captionsSince, CAST_SINCE, COVERS_SINCE, endOf, figureSince, FRAME_RATES, idsOf, intoAfter, isByFigures, isLaid, LETTERING_SINCE, LINES_SINCE, LONGEST, MOST_CAST, MOST_SCENES, MOST_SEGMENTS, MOUTH_SIZE_SINCE, MOUTH_SIZES, mayCut, mayJoin, mayShift, waves, mediaOf, mostOf, newId, partsWithin, PLAN_SINCE, sceneSince, SHORTEST, standSince, turnsSince, firstCaptions, usualCaptions, usualLettering, versionFor, wrongAction, wrongCaptions, wrongLettering, wrongParts, wrongScene, wrongWith, wrongStand, tidyFades, wrongFades } from './document.ts'
 import { mendable, mended } from './pulse.ts'
 import { wrongRecording } from './recording.ts'
 import { withoutTime, withTime } from './time.ts'
@@ -456,6 +456,8 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
   segments = toEnd(segments as Segment[], was, next.seconds)
   if (next.action?.lines && next.version < LINES_SINCE) next = { ...next, version: LINES_SINCE }
   if (next.captions && next.version < captionsSince(next.captions)) next = { ...next, version: captionsSince(next.captions) }
+  const turns = turnsSince({ ...next, segments: segments.filter(segment => segment !== null) })
+  if (next.version < turns) next = { ...next, version: turns }
   if (next.mouthSize !== undefined && next.version < MOUTH_SIZE_SINCE) next = { ...next, version: MOUTH_SIZE_SINCE }
   /** As one wants it, by itself or with a plan. */
   const takesOut = steps.some(step => step.do === 'remove' || step.do === 'excise' || (step.do === 'plan' && step.take !== undefined))
