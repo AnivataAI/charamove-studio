@@ -2,19 +2,15 @@
 
 import type { Draft, PieceRow } from './edits'
 import type { Figure } from './host'
-import type { Left } from './left'
 import { forgetCode } from './animate/paintCode.ts'
 import { readDraft } from './left.ts'
 import { forgetPaintings, PAINTED } from './paintings.ts'
 import { forgetPortraits } from './portraits.ts'
 import { forgetRemarks, ofFigure } from './remarks.ts'
 
-/**
- * Where an unsaved draft of a figure is kept on this computer, by the package it is made on. One of the site's
- * has one draft: what its edits are made on changes there without anything being asked here.
- */
+/** Where an unsaved draft of a figure is kept on this computer, by the package it is made on. */
 function draftKey(figure: Figure, base: string): string {
-  return `studio-draft:${figure.key}:${figure.site ? '' : base}`
+  return `studio-draft:${figure.key}:${base}`
 }
 
 /** Whether something was left unsaved on `figure`, whichever package it was made on. */
@@ -49,8 +45,8 @@ export function forgetDrafts(figure: Figure): void {
   forgetRemarks(ofFigure(figure.key))
 }
 
-/** Keeps `draft` (null: nothing is unsaved any more; for a figure of the site's, with what it was made on); false when it cannot be kept, even after other things make room. */
-export function keepDraft(figure: Figure, base: string, draft: Draft | Left | null): boolean {
+/** Keeps `draft` (null: nothing is unsaved any more); false when it cannot be kept, even after other things make room. */
+export function keepDraft(figure: Figure, base: string, draft: Draft | null): boolean {
   const keep = () => {
     if (draft) localStorage.setItem(draftKey(figure, base), JSON.stringify(draft))
     else localStorage.removeItem(draftKey(figure, base))
@@ -98,11 +94,5 @@ function keptOf(figure: Figure, base: string): unknown {
 
 /** The draft left unsaved last time, kept only for pieces still there. */
 export function leftDraft(figure: Figure, base: string, rows: readonly PieceRow[]): Draft | null {
-  return readDraft(keptOf(figure, base), rows)?.draft ?? null
-}
-
-/** The draft left unsaved on a figure of the site's, with what it was made on. */
-export function leftOnSite(figure: Figure): Left | null {
-  const kept = keptOf(figure, '') as Left | null
-  return typeof kept?.shown === 'string' ? kept : null
+  return readDraft(keptOf(figure, base), rows)
 }

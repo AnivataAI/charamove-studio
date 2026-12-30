@@ -20,7 +20,7 @@ async function studio(text: string, language: 'ja' | 'zh' | 'en' = 'zh') {
     readings: async (lines: string[]) => lines,
   } as unknown as StudioHost
   const bench = new Bench(host, () => {})
-  const agent = new Agent(host, bench, () => ({ state: 'none' }) as never, () => {})
+  const agent = new Agent(host, bench, () => {})
   const ask = async (tool: string, args: Record<string, unknown> = {}) => (await agent.answer({ client: 'claude-code', from: 3, tool, args } as never)) as { ok: boolean, data: Record<string, never> }
   await bench.create('f')
   bench.perform([{ do: 'film', set: { seconds: 60, words: { text, language } } }], 'words')

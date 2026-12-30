@@ -8,7 +8,6 @@ import type { FigureLog } from './figureLog'
 import type { Copying, Figure } from './host'
 import type { Laid } from './animate/figurePaint'
 import type { Held } from './looking'
-import type { SiteState } from './site'
 import { useEffect, useLayoutEffect, useRef } from 'react'
 
 /** What the user has before them of the figure that is open. */
@@ -73,18 +72,16 @@ export interface LayersOut { written: { layer: string, path: string, guide: stri
 export type Managed =
   | { do: 'rename', figure: Figure, name: string }
   | { do: 'aside', figure: Figure, aside: boolean }
-  /** Of the one that is open, on this computer. */
+  /** Of the one that is open. */
   | { do: 'use', version: string }
   | { do: 'discard' }
   | { do: 'import', path: string }
   /** A LivLiv character made a figure of. */
   | { do: 'convert', whence: Whence }
 
-/** What is the user's to say yes to: it cannot be taken back, is seen by others, or costs them. */
+/** What is the user's to say yes to: it cannot be taken back, or costs them. */
 export type Asked =
   | { what: 'remove', figure: Figure }
-  | { what: 'save-to-site' }
-  | { what: 'use-on-site', version: string }
   | { what: 'repaint', row: PieceRow, layer: string, words: string }
 /** `failed`: they said yes and it could not be done. */
 export type Answered = 'yes' | 'no' | 'failed'
@@ -121,12 +118,10 @@ export interface FigureHands {
   unsavedOn: (figure: Figure) => boolean
   /** Chooses a piece, for the user to see. */
   choose: (piece: string) => void
-  /** Reads the site's figures again: what came of it. */
-  refresh: () => Promise<SiteState>
   /** Writes her as a project into `dir`, with all her versions and what is unsaved; gives where. */
-  project: (dir: string, how: Copying) => Promise<{ path: string, left: number }>
-  /** Saves her on this computer; null when nothing is unsaved. `known`: that figure was on this computer already. */
-  save: (by: By, name: string | undefined) => Promise<{ figure: Figure, leftOut: LeftOut[], notes: string[], known: boolean } | null>
+  project: (dir: string, how: Copying) => Promise<string>
+  /** Saves her; null when nothing is unsaved. */
+  save: (by: By) => Promise<{ figure: Figure, leftOut: LeftOut[], notes: string[] } | null>
 }
 
 export class FigureDesk {
@@ -179,7 +174,6 @@ export function useHands(desk: FigureDesk, hands: FigureHands, of: string | null
       painter: () => latest.current.painter(),
       unsavedOn: figure => latest.current.unsavedOn(figure),
       choose: piece => latest.current.choose(piece),
-      refresh: () => latest.current.refresh(),
       project: (...asked) => latest.current.project(...asked),
       save: (...asked) => latest.current.save(...asked),
     }

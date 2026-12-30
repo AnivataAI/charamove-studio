@@ -10,7 +10,6 @@ import type { AgentAnswer, AgentCall, Figure, StudioHost } from '../host.ts'
 import { firstPlace, usualOf } from './changing.ts'
 import { TEXT_SIZE } from './texts.ts'
 import { current } from '../host.ts'
-import type { SiteState } from '../site.ts'
 import type { Bench } from './bench.ts'
 import type { Step } from './commands.ts'
 import type { Captions, Film, Lettering, Part, Plan, PlanPart, Row, Segment } from './document.ts'
@@ -163,10 +162,6 @@ const REASONS: Record<string, [string, string]> = {
   'figure-closed': ['busy', 'The user opened another figure meanwhile. get_project tells which (figure_open).'],
   'no-master': ['cannot_do', 'This package does not say what it was made from: her pictures cannot be drawn over.'],
   'no-image-service': ['cannot_do', 'The user has connected no image service, so nothing can be drawn by words. They can connect one in the studio’s settings; or draw over the layer yourself: edit_figure, redraw with code.'],
-  'site-changed': ['cannot_do', 'She was changed on the site since she was opened here. Ask the user to open her again.'],
-  'site-gone': ['not_found', 'The site does not have this figure any more.'],
-  'site-unreachable': ['cannot_do', 'The site cannot be reached. Tell the user; try once more only if they say so.'],
-  'site-busy': ['busy', 'The site is busy. Try again in a minute.'],
   stopped: ['stopped', 'It was stopped. Nothing of it is left.'],
   'asked-already': ['busy', 'The user is being asked something already. Try again once they have answered.'],
   'livliv-action': ['cannot_do', 'A character of LivLiv’s or Catchlight’s is for films only: no actions, no lines of dialogue. Use one of the other figures.'],
@@ -265,8 +260,6 @@ export class Agent {
   constructor(
     private readonly host: StudioHost,
     private readonly bench: Bench,
-    /** The site's figures, as the page knows them. */
-    private readonly site: () => SiteState,
     /** Has the page show the film. */
     private readonly onShow: () => void,
     /** Where the figure is that is open to be changed. */
@@ -277,10 +270,7 @@ export class Agent {
     bench.onExport = () => this.looker.leave()
     this.scenes = new AgentScenes(bench, this.looker)
     this.her = new AgentFigure(host, desk, painter)
-    this.library = new AgentLibrary(host, this.her, async () => {
-      const site = this.site()
-      return [...await this.host.figures(), ...(site.state === 'there' ? site.shown.figures : [])]
-    })
+    this.library = new AgentLibrary(host, this.her, () => this.host.figures())
   }
 
   /** Does what is asked for and gives its answer; what takes long goes on as a job. */
@@ -397,27 +387,24 @@ export class Agent {
     return Number(rev)
   }
 
-  private async figures(): Promise<{ here: Figure[], aside: Figure[], site: Figure[] }> {
-    const site = this.site()
-    const own = await this.host.figures()
-    return { here: own.filter(({ aside }) => !aside), aside: own.filter(({ aside }) => aside), site: site.state === 'there' ? site.shown.figures : [] }
+  private async figures(): Promise<{ here: Figure[], aside: Figure[] }> {
+    const all = await this.host.figures()
+    return { here: all.filter(({ aside }) => !aside), aside: all.filter(({ aside }) => aside) }
   }
 
   private async project({ rows, from = 0, to = Infinity, words_from: wordsFrom = 0, words_whole: whole = false, sounds = false, plan = false }: { plan?: boolean, rows?: string[], from?: number, to?: number, words_from?: number, words_whole?: boolean, sounds?: boolean }, by: By): Promise<Done> {
     const jobs = this.jobs.filter(({ tool, from }) => tool !== 'get_project' && tool !== 'open_project' && from === by.id)
-    const [{ here, site, aside }, films] = [await this.figures(), await this.bench.list()]
+    const [{ here, aside }, films] = [await this.figures(), await this.bench.list()]
     if (this.bench.film) await designed(this.bench.film)
     const opened = this.her.shortly()
-    const about = this.her.about([...here, ...site])
+    const about = this.her.about(here)
     const unsavedOf = (figure: Figure) => (about.unsaved.has(figure.key) ? { unsaved: true } : {})
-    const theirs = this.site()
     const others = {
       ...about.told,
-      site: theirs.state === 'none' ? 'not connected' : theirs.state === 'looking' ? 'being read' : theirs.state === 'failed' ? { state: 'could not be read', why: theirs.why } : 'connected',
       ...(opened ? { figure_open: opened } : {}),
       films: films.slice(0, MOST_FILMS).map(({ id, name, action, lines }) => ({ id, source_name: name, ...(action ? { action } : {}), ...(lines ? { dialogue: true } : {}) })),
       ...(films.length > MOST_FILMS ? { films_left_out: films.length - MOST_FILMS } : {}),
-      figures: [...here.map(figure => ({ key: figure.key, source_name: figure.name, versions: figure.versions.length, ...unsavedOf(figure) })), ...site.map(figure => ({ key: figure.key, source_name: figure.name, on_the_site: true, worn: figure.site!.worn, kind: figure.site!.kind, ...unsavedOf(figure) })), ...this.bench.state.characters.map(character => ({ key: characterKey(character), source_name: character.about.name, [character.kind ?? 'livliv']: true }))],
+      figures: [...here.map(figure => ({ key: figure.key, source_name: figure.name, versions: figure.versions.length, ...unsavedOf(figure) })), ...this.bench.state.characters.map(character => ({ key: characterKey(character), source_name: character.about.name, [character.kind ?? 'livliv']: true }))],
       ...(aside.length > 0 ? { figures_put_aside: aside.map(({ key, name }) => ({ key, source_name: name })) } : {}),
       ...(jobs.length > 0 ? { jobs: jobs.map(job => this.told(job)) } : {}),
     }
@@ -431,7 +418,7 @@ export class Agent {
     const inRange = film.segments.filter(segment => endOf(segment) > from && segment.start < to && (rows ? rows.includes(segment.row) : segment.row !== 'mouth' && !(film.action?.lines && segment.row === 'sound'))).sort((a, b) => a.start - b.start)
     const given = inRange.slice(0, MOST_SEGMENTS)
     const mouth = film.segments.filter(({ row, who }) => row === 'mouth' && who === undefined)
-    const own = film.figure && [...here, ...site].find(({ key }) => key === film.figure!.key)
+    const own = film.figure && here.find(({ key }) => key === film.figure!.key)
     const newer = own && current(own) !== film.figure!.package ? current(own) : null
     const heard = sounds ? await this.heard(film, from, to) : null
     const written = film.action ? await this.written(film) : { mp4: { short_sides: sidesFor(film.frame), at_most_mb: Object.fromEntries(QUALITIES.map(quality => [quality, Math.ceil(megabytesOf(film, { ...asItIs(film), quality }))])) } }
@@ -593,15 +580,14 @@ export class Agent {
     key ??= film?.key ?? opened?.key
     if (key !== undefined && characterOf(key)) return this.character(key)
     if (!key) throw new NotDone('cannot_do', 'The film has no figure. Name one by its key, from get_project.')
-    const { here, site } = await this.figures()
-    const figure = [...here, ...site].find(figure => figure.key === key)
+    const { here } = await this.figures()
+    const figure = here.find(figure => figure.key === key)
     const shown = figure?.versions[figure.shown ?? figure.versions.length - 1]
     const isOpen = key === opened?.key
     const told = await this.library.more(key, more)
     if (code !== undefined && !isOpen) throw new NotDone('cannot_do', 'Code is read of the figure that is open to be changed: open_figure first.')
     if (bones && !isOpen) throw new NotDone('cannot_do', 'Bones are read of the figure that is open to be changed: open_figure first.')
     const id = isOpen ? opened!.version : key === film?.key ? film.package : shown
-    if (figure?.site && key !== film?.key && !isOpen) return { data: { key, source_name: figure.name, on_the_site: true, ...told, how: 'What she can do is known once she is opened: open_figure, or open_project to put her in a film.' } }
     if (!id) throw new NotDone('not_found', `There is no figure ${key}. get_project lists them.`)
     const playback = (await this.host.manifest(id)).anime25dPlayback as Parameters<typeof gesturesOf>[0]
     const hands = gesturesOf(playback)
@@ -663,15 +649,15 @@ export class Agent {
 
   private async lookFigure({ figure: key, ...asked }: Omit<Look, 'figure'> & { figure?: string }): Promise<Done> {
     if (key === undefined) return this.her.look(asked)
-    const { here, site } = await this.figures()
-    const figure = [...here, ...site].find(figure => figure.key === key)
+    const { here } = await this.figures()
+    const figure = here.find(figure => figure.key === key)
     if (!figure) throw new NotDone('not_found', `There is no figure ${key}. get_project lists them.`)
     return this.her.look({ ...asked, figure })
   }
 
   private async openFigure({ figure: key, show }: { figure: string, show?: string }, by: By): Promise<Done> {
-    const { here, site } = await this.figures()
-    const figure = [...here, ...site].find(figure => figure.key === key)
+    const { here } = await this.figures()
+    const figure = here.find(figure => figure.key === key)
     if (!figure) throw new NotDone('not_found', `There is no figure ${key}. get_project lists them.`)
     // It may take the user from the film.
     if (!(await this.bench.free(HELD))) throw new NotDone('busy', MOVING)
@@ -787,8 +773,8 @@ export class Agent {
     const who = store ? this.whoIn(store.film, id) : undefined
     if (current && key !== undefined && base_rev === undefined) throw new NotDone('bad_value', 'base_rev is needed to put another figure in the open film.')
     const read = current && key !== undefined ? this.read(base_rev) : undefined
-    const { here, site } = await this.figures()
-    const figure = [...here, ...site].find(figure => figure.key === key)
+    const { here } = await this.figures()
+    const figure = here.find(figure => figure.key === key)
     const character = this.bench.state.characters.find(character => characterKey(character) === key)
     if (key !== undefined && !figure && !character) throw new NotDone('not_found', `There is no figure ${key}. get_project lists them.`)
     if (character && (action !== undefined || (current && store!.film.action))) throw new Error('livliv-action')
@@ -1517,7 +1503,6 @@ function refusal(error: unknown, cancelled = false): AgentAnswer {
   if (newer !== null) return { ok: false, code: 'needs_update', how: needsNewer(newer) }
   const known = REASONS[text]
   if (known) return { ok: false, code: known[0], how: known[1] }
-  if (/^site-[a-z-]+$/.test(text)) return { ok: false, code: 'cannot_do', how: `The site did not give the figure (${text}). Tell the user to look at the connection to the site in the studio. Figures on this computer can still be changed.` }
   console.error(error)
   return { ok: false, code: 'failed', how: `It could not be done (${text.slice(0, 200)}).` }
 }

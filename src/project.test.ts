@@ -10,7 +10,7 @@ const film = {
   figure: { key: 'm1', package: 'm2', name: 'Mira' },
   others: [
     { figure: { key: 'm1', package: 'm1', name: 'Mira then' } },
-    { figure: { key: 'site:x', package: 's7', name: 'Of the site' } },
+    { figure: { key: 'gone', package: 's7', name: 'Removed' } },
     { figure: { key: 'livliv:l1', package: 'l1', name: 'Liv', kind: 'livliv' } },
   ],
   plan: { film: { figure: { key: 'm1', package: 'm4', name: 'Mira' } } },
@@ -19,7 +19,7 @@ const film = {
 test('a film has with it the versions it names of each figure, and the one shown', () => {
   assert.deepEqual(figuresOf(film, [{ key: 'o1', name: 'Other', versions: ['o1'] }, mira]), [
     { key: 'm1', name: 'Mira', versions: ['m1', 'm2', 'm3', 'm4'], shown: 'm3' },
-    { key: 's7', name: 'Of the site', versions: ['s7'] },
+    { key: 's7', name: 'Removed', versions: ['s7'] },
   ])
   assert.deepEqual(figuresOf({ figure: film.figure }, [mira])[0].versions, ['m2', 'm3'])
   // She was removed since: what the film keeps of her goes with it.

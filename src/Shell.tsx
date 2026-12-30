@@ -34,7 +34,7 @@ export function Shell({ host }: { host: StudioHost }) {
   /** The animation's has something to show. The figure's stays in front until it does. */
   const [ready, setReady] = useState(false)
   const animating = workspace === 'animation' && ready
-  const [known, setKnown] = useState<Known>({ figures: [], site: { state: 'none' } })
+  const [known, setKnown] = useState<Known>({ figures: [] })
   /** A project opened in the workspace of the other kind. */
   const [given, setGiven] = useState<(Given & { to: 'figure' | 'animation' }) | null>(null)
   const [helping, setHelping] = useState(false)

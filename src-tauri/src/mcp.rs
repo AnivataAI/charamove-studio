@@ -337,8 +337,8 @@ mod tests {
             let hints = tool.annotations.as_ref().unwrap();
             // Left out, each of these is taken for the worst.
             assert!(hints.read_only_hint.is_some() && hints.destructive_hint.is_some(), "{}", tool.name);
-            // These two reach the site or the image service.
-            assert_eq!(hints.open_world_hint, Some(["manage_figure", "ask_user"].contains(&&*tool.name)), "{}", tool.name);
+            // Only this one reaches out: to the image service.
+            assert_eq!(hints.open_world_hint, Some(tool.name == "ask_user"), "{}", tool.name);
             assert_eq!(tool.input_schema["type"], "object");
             assert_eq!(tool.input_schema["additionalProperties"], false, "{}", tool.name);
         }

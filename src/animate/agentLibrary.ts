@@ -41,8 +41,8 @@ const NOT_IN: Readonly<Record<string, string>> = {
   'project-film': 'This project is a film’s: open it with open_project, file. Its figures come with it.',
 }
 
-export interface Managing { figure?: string, action: 'rename' | 'put_aside' | 'put_back' | 'use_version' | 'discard' | 'bring_in' | 'convert' | 'read_site', name?: string, version?: string, path?: string, base_rev?: string, label?: string }
-export interface Asking { for: 'remove' | 'save_to_site' | 'use_version' | 'redraw', figure?: string, version?: string, piece?: string, layer?: string, words?: string, base_rev?: string }
+export interface Managing { figure?: string, action: 'rename' | 'put_aside' | 'put_back' | 'use_version' | 'discard' | 'bring_in' | 'convert', name?: string, version?: string, path?: string, base_rev?: string, label?: string }
+export interface Asking { for: 'remove' | 'redraw', figure?: string, piece?: string, layer?: string, words?: string, base_rev?: string }
 export interface Exporting { what?: 'layers' | 'package' | 'project' | 'engine' | 'picture', name?: string, pose?: Pose, folder?: boolean, zip?: boolean, frames?: { groups?: FrameChoice['groups'], width?: number, fps?: number, none?: boolean } }
 
 /** The most of what is otherwise that is told at once. */
@@ -108,14 +108,6 @@ export class AgentLibrary {
   async manage({ figure: key, action, name, version, path, base_rev, label }: Managing, by: By): Promise<Done> {
     const { hands } = this.her.desked(by)
     const does = (what: Managed) => hands.manage(by, label?.trim() || action.replaceAll('_', ' '), what)
-    if (action === 'read_site') {
-      await this.her.free(by, true)
-      const site = await hands.refresh()
-      if (site.state === 'failed') throw new Error(site.why)
-      if (site.state === 'none') throw new NotDone('cannot_do', 'The studio is connected to no site. The user connects it in the studio’s settings.')
-      if (site.state === 'looking') throw new NotDone('busy', 'The site is being read already. Try again in a few seconds.')
-      return { data: { figures: site.shown.figures.map(({ key, name, versions, site }) => ({ key, source_name: name, worn: site!.worn, versions: versions.length })) } }
-    }
     if (action === 'bring_in') {
       if (path === undefined) throw new NotDone('bad_value', 'path is needed: a figure’s .chara file or project (.charaproj), or the folder of its package.')
       refuseElsewhere(path)
@@ -152,14 +144,12 @@ export class AgentLibrary {
         return { data: { ...this.her.shortly(), how: 'She is as she was saved last. undo with of figure brings back what was unsaved.' } }
       }
       if (version === undefined || !figure.versions.includes(version)) throw new NotDone(version === undefined ? 'bad_value' : 'not_found', 'version must be one of hers: get_figure with versions lists them.')
-      if (figure.site) throw new NotDone('cannot_do', 'On the site a version is seen by others at once: ask_user for use_version.')
       if (version === this.her.opened!.version) throw new NotDone('cannot_do', 'She is shown as that version already.')
       const { unsaved } = this.her.opened!
       await does({ do: 'use', version })
       return { data: { ...this.her.shortly(), version, how: `All other versions are kept.${unsaved ? ' What was unsaved is off her now, and is not saved: undo with of figure brings it back.' : ''}` } }
     }
     const figure = named
-    if (figure.site) throw new NotDone('cannot_do', 'She is one of the site’s: that is done on the website.')
     if (action === 'rename') {
       if (!name?.trim()) throw new NotDone('bad_value', 'name is needed.')
       await does({ do: 'rename', figure, name: name.trim() })
@@ -172,40 +162,26 @@ export class AgentLibrary {
   }
 
   /** Has the user asked, and waits for what they say. */
-  async ask({ for: what, figure: key, version, piece, layer, words, base_rev }: Asking, by: By): Promise<Done> {
+  async ask({ for: what, figure: key, piece, layer, words, base_rev }: Asking, by: By): Promise<Done> {
     const { hands } = this.her.desked(by)
     if (what === 'remove' && key === undefined) throw new NotDone('bad_value', 'figure is needed: whom to delete.')
     const figure = what === 'remove' ? await this.named(key) : null
     // Waited for before anything is looked at: from here on the user does nothing in between.
     await this.her.free(by, what === 'remove')
     const asked = ((): Asked => {
-      if (figure) {
-        if (figure.site) throw new NotDone('cannot_do', 'She is one of the site’s: she is deleted on the website.')
-        return { what: 'remove', figure }
-      }
+      if (figure) return { what: 'remove', figure }
       const { out } = this.her.out()
       if (key !== undefined && key !== out.figure.key) throw new NotDone('cannot_do', 'That is done with the figure that is open: open_figure first.')
       if (base_rev === undefined) throw new NotDone('bad_value', 'base_rev is needed: the rev of the figure you last read.')
       this.her.refuseChanged(base_rev, by)
-      if (what === 'redraw') {
-        const row = out.rows.find(({ target }) => target === piece)
-        if (!row || !words?.trim()) throw new NotDone('bad_value', !row ? 'piece must be one of hers, from get_figure.' : 'words are needed: what the image service is to draw.')
-        const named = layer ?? row.layers[0]
-        if (layer === undefined && row.layers.length > 1) throw new NotDone('bad_value', `${piece} has several layers; say which: ${row.layers.join(', ')}.`)
-        if (!row.layers.includes(named)) throw new NotDone('bad_value', `${piece} has no layer ${layer}: ${row.layers.join(', ')}.`)
-        if (!out.editable) throw new NotDone('cannot_do', 'She can only be looked at.')
-        if (out.draft.changes[row.target]?.removed) throw new NotDone('cannot_do', `${piece} is taken off: put_on first.`)
-        return { what: 'repaint', row, layer: named, words: words.trim() }
-      }
-      if (!out.figure.site) throw new NotDone('cannot_do', what === 'save_to_site' ? 'She is not one of the site’s. save_figure saves her on this computer.' : 'She is on this computer: manage_figure, use_version, does it.')
-      if (what === 'save_to_site') {
-        if (!out.unsaved) throw new NotDone('cannot_do', 'Nothing of her is unsaved.')
-        return { what: 'save-to-site' }
-      }
-      if (version === undefined || !out.figure.versions.includes(version)) throw new NotDone(version === undefined ? 'bad_value' : 'not_found', 'version must be one of hers: get_figure with versions lists them.')
-      if (version === out.version) throw new NotDone('cannot_do', 'She is shown as that version already.')
-      if (out.unsaved) throw new NotDone('cannot_do', 'Something of her is unsaved. Save it or discard it first.')
-      return { what: 'use-on-site', version }
+      const row = out.rows.find(({ target }) => target === piece)
+      if (!row || !words?.trim()) throw new NotDone('bad_value', !row ? 'piece must be one of hers, from get_figure.' : 'words are needed: what the image service is to draw.')
+      const named = layer ?? row.layers[0]
+      if (layer === undefined && row.layers.length > 1) throw new NotDone('bad_value', `${piece} has several layers; say which: ${row.layers.join(', ')}.`)
+      if (!row.layers.includes(named)) throw new NotDone('bad_value', `${piece} has no layer ${layer}: ${row.layers.join(', ')}.`)
+      if (!out.editable) throw new NotDone('cannot_do', 'She can only be looked at.')
+      if (out.draft.changes[row.target]?.removed) throw new NotDone('cannot_do', `${piece} is taken off: put_on first.`)
+      return { what: 'repaint', row, layer: named, words: words.trim() }
     })()
     const said = await hands.ask(by, asked)
     if ('held' in said) throw new NotDone('cannot_do', `The user was not asked: the layer holds part of ${said.held.join(', ')}. Take that off, or split it off, first.`)
@@ -228,7 +204,7 @@ export class AgentLibrary {
   }
 
   private async made(figure: Figure) {
-    const times = figure.site ? figure.site.made : (await this.host.versionTimes(figure.key)).map(time => (time === null ? null : new Date(time).toISOString()))
+    const times = (await this.host.versionTimes(figure.key)).map(time => (time === null ? null : new Date(time).toISOString()))
     const shown = figure.shown ?? figure.versions.length - 1
     const changed = await this.changedBy(figure)
     return figure.versions.map((version, index) => ({ version, ...(times[index] ? { at: times[index] } : {}), ...(index === shown ? { shown: true } : {}), ...(changed.has(version) ? { changed: changed.get(version) } : {}) }))
@@ -239,8 +215,8 @@ export class AgentLibrary {
     const changed = new Map<string, Record<string, number>>()
     for (const [index, version] of figure.versions.entries()) {
       if (index === 0 || index < figure.versions.length - MOST_READ) continue
-      const [was, now] = await Promise.all([figure.versions[index - 1], version].map(id => readVersion(this.host, figure.key, id, false).catch(() => null)))
-      const rows = was && now && was.base === now.base ? await piecesOf(this.host, figure.key, now.base) : null
+      const [was, now] = await Promise.all([figure.versions[index - 1], version].map(id => readVersion(this.host, id).catch(() => null)))
+      const rows = was && now && was.base === now.base ? await piecesOf(this.host, now.base) : null
       if (!rows) continue
       const counts: Record<string, number> = {}
       for (const { aspect } of differencesBetween(draftFrom(was!.record, rows), draftFrom(now!.record, rows), rows)) counts[STEP_NAMES[aspect] ?? aspect] = (counts[STEP_NAMES[aspect] ?? aspect] ?? 0) + 1
@@ -258,11 +234,11 @@ export class AgentLibrary {
         return { base: out.base, draft: () => out.draft }
       }
       if (!figure.versions.includes(which)) throw new NotDone('not_found', `She has no version ${which}. get_figure with versions lists them.`)
-      const { base, record } = await readVersion(this.host, figure.key, which, figure.site !== undefined)
+      const { base, record } = await readVersion(this.host, which)
       return { base, draft: rows => draftFrom(record, rows) }
     }
     const [a, b] = [await read(first), await read(second)]
-    const rows = a.base === b.base ? await piecesOf(this.host, figure.key, a.base) : null
+    const rows = a.base === b.base ? await piecesOf(this.host, a.base) : null
     if (!rows) return { how: 'They were not made on one package, so what is otherwise cannot be listed. Look at each: look_figure with version.' }
     const [was, now] = [a.draft(rows), b.draft(rows)]
     const called = new Map(named(withBoth(rows, was, now), now.changes).map(({ target, label }) => [target, label]))
@@ -283,7 +259,6 @@ export class AgentLibrary {
     const { opened } = this.her
     const draft = figure.key === opened?.key && opened.unsaved
     const id = draft ? null : figure.key === opened?.key ? opened.version : figure.versions[figure.shown ?? figure.versions.length - 1]
-    if (figure.site && id !== null) await this.host.fetchVersion(figure.key, id)
     const { manifest, url } = await (id === null ? this.her.drafted() : loaded(this.host, id))
     const size = await fetch(url).then(got => got.blob()).then(createImageBitmap).finally(() => URL.revokeObjectURL(url))
     const { counts, notes, largest } = healthOf(manifest.anime25dPlayback as Playback, size)
@@ -302,8 +277,8 @@ export class AgentLibrary {
     const { hands, out } = this.her.out()
     if (what === 'project') {
       try {
-        const { path, left } = await uncut(() => hands.project(dir, { onShare: (share) => { this.recorded = share }, signal: by.signal ?? new AbortController().signal }))
-        return { data: { path, versions: out.figure.versions.length - left, ...(left > 0 ? { versions_left_out: left } : {}), with_unsaved: out.unsaved, how: 'manage_figure, bring_in opens it in another studio, where she can be changed on. For a player or an engine write package or engine.' } }
+        const path = await uncut(() => hands.project(dir, { onShare: (share) => { this.recorded = share }, signal: by.signal ?? new AbortController().signal }))
+        return { data: { path, versions: out.figure.versions.length, with_unsaved: out.unsaved, how: 'manage_figure, bring_in opens it in another studio, where she can be changed on. For a player or an engine write package or engine.' } }
       } finally {
         this.recorded = null
       }

@@ -244,7 +244,7 @@ With **Notes** (N), mark a place on the picture and write what should change. Th
 
 The AI can do most of what you can: read and change the open figure or film, draw over a figure’s layers and draw new pieces with code, look at frames, check for problems such as stiff movement or a mouth out of step with the voice, write code scenes, export, and undo its own steps. It works on the same draft that you see, and does not overwrite changes you made since it last looked. It can also save a new version on this computer and write files without asking. Those are not undone, but older versions are always kept.
 
-It must ask you before it deletes a figure, saves to a connected site, changes the version that site shows, or uses a paid image service. It cannot change settings. Films cannot be deleted in the app yet, by you or by an AI.
+It must ask you before it deletes a figure or uses a paid image service. It cannot change settings. Films cannot be deleted in the app yet, by you or by an AI.
 
 ## Characters from other platforms
 

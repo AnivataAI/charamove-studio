@@ -30,27 +30,25 @@ export function readOf(id: string, { layers, editRecord, editBase }: Playback): 
 const read = new Map<string, VersionRead>()
 const pieces = new Map<string, PieceRow[]>()
 
-async function playbackOf(host: StudioHost, key: string, id: string, fetch: boolean): Promise<Playback> {
-  if (fetch) await host.fetchVersion(key, id)
+async function playbackOf(host: StudioHost, id: string): Promise<Playback> {
   return (await host.manifest(id)).anime25dPlayback as Playback
 }
 
-/** Reads version `id` of figure `key`. `fetch`: one that is only on the site is fetched. */
-export async function readVersion(host: StudioHost, key: string, id: string, fetch: boolean): Promise<VersionRead> {
+/** Reads version `id` of a figure. */
+export async function readVersion(host: StudioHost, id: string): Promise<VersionRead> {
   const known = read.get(id)
   if (known) return known
-  const made = readOf(id, await playbackOf(host, key, id, fetch))
+  const made = readOf(id, await playbackOf(host, id))
   read.set(id, made)
   return made
 }
 
 /** The pieces of package `base`, which versions were made on; null when it is not to be had. */
-export async function piecesOf(host: StudioHost, key: string, base: string): Promise<PieceRow[] | null> {
+export async function piecesOf(host: StudioHost, base: string): Promise<PieceRow[] | null> {
   const known = pieces.get(base)
   if (known) return known
   try {
-    // It is here with any version that was shown to be edited; else it may still be one of the figure's own.
-    const rows = changeable(await playbackOf(host, key, base, false).catch(() => playbackOf(host, key, base, true)))
+    const rows = changeable(await playbackOf(host, base))
     pieces.set(base, rows)
     return rows
   } catch {

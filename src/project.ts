@@ -28,7 +28,7 @@ export function figuresOf(film: unknown, figures: readonly Figure[]): ProjectFig
   for (const named of namedFigures(film)) {
     const has = figures.filter(({ versions }) => versions.includes(named.package))
     const of = has.find(({ key }) => key === named.key) ?? has[0]
-    // One of the site's, or one removed since, is no figure here: there she is one of her own.
+    // One removed since is no figure here: there she is one of her own.
     const key = of?.key ?? named.package
     if (!wanted.has(key)) wanted.set(key, { of, name: of?.name ?? named.name, packages: new Set(of ? [shownOf(of)] : []) })
     wanted.get(key)!.packages.add(named.package)

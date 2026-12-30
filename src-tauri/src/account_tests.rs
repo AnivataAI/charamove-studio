@@ -24,7 +24,7 @@ struct Memory {
 impl Secrets for Arc<Memory> {
     fn get(&self, slot: &str) -> Result<Option<String>, String> {
         if *self.locked.lock().unwrap() {
-            return Err("site-key-read".into());
+            return Err("key-read".into());
         }
         Ok(self.kept.lock().unwrap().get(slot).cloned())
     }
@@ -32,7 +32,7 @@ impl Secrets for Arc<Memory> {
     fn set(&self, slot: &str, key: &str) -> Result<(), String> {
         *self.asked.lock().unwrap() += 1;
         if *self.closed.lock().unwrap() {
-            return Err("site-key-store".into());
+            return Err("key-store".into());
         }
         self.kept.lock().unwrap().insert(slot.into(), key.into());
         Ok(())

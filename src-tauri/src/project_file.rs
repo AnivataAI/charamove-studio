@@ -153,7 +153,6 @@ pub fn save(library: &Library, films: &Animations, characters: &Characters, want
     let mut packages: BTreeSet<String> = BTreeSet::new();
     let mut images: BTreeSet<String> = BTreeSet::new();
     for mut her in wanted.figures {
-        // One of the site's may have versions that were never fetched.
         her.versions.retain(|id| library.has_package(id));
         if her.versions.is_empty() {
             continue;
@@ -335,7 +334,7 @@ fn take(library: &Library, films: &Animations, characters: &Characters, zip: &mu
     }
     let mut ahead: Vec<String> = packages.iter().cloned().collect();
     while let Some(id) = ahead.pop() {
-        let manifest = if library.keeps(&id) {
+        let manifest = if library.has_package(&id) {
             found[0].insert(id.clone());
             library.manifest(&id)?
         } else {
@@ -348,7 +347,7 @@ fn take(library: &Library, films: &Animations, characters: &Characters, zip: &mu
         images.extend(hashes(&manifest));
         if let Ok(Some(base)) = edit_base(&manifest)
             && !packages.contains(&base)
-            && (library.keeps(&base) || zip.index_for_name(&package_entry(&base, MANIFEST)).is_some())
+            && (library.has_package(&base) || zip.index_for_name(&package_entry(&base, MANIFEST)).is_some())
         {
             packages.insert(base.clone());
             ahead.push(base);
@@ -562,7 +561,7 @@ mod tests {
         other.library.lay(&laid, &mira.key, &one.library.manifest(&mira.key).unwrap(), &one.library.atlas(&mira.key).unwrap()).unwrap();
         let found = [HashSet::from(["0".repeat(64)]), HashSet::new()];
         assert_eq!(other.library.take_laid(&laid, &[hers(&mira)], true, &found).unwrap_err(), "library-changed");
-        assert!(!other.library.keeps(&mira.key) && other.library.figures().unwrap().is_empty());
+        assert!(!other.library.has_package(&mira.key) && other.library.figures().unwrap().is_empty());
     }
 
     #[test]

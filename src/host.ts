@@ -1,5 +1,5 @@
 // The studio's host: where figures are kept and saved. The page talks to it only through this
-// interface, so the same page can sit on another host (the site, later) with its own.
+// interface, so the same page can sit on another host with its own.
 
 import type { EditRecord, Motion, Redrawn } from './edits'
 import type { Part, Size } from './fitting'
@@ -21,15 +21,6 @@ export interface Figure {
   shown?: number
   /** Taken off the list, to be put back. */
   aside?: boolean
-  /** For a figure on the site connected to: which it is, whether she wears it, and when each version was made. */
-  site?: { kind: string, worn: boolean, made: string[] }
-}
-
-/** The site connected to: its address, the kinds of change it takes and its figures. */
-export interface SiteShown {
-  url: string
-  accepted: string[]
-  figures: Figure[]
 }
 
 export type Outcome = { status: 'done' } | { status: 'skipped', reason: string }
@@ -204,20 +195,16 @@ export interface StudioHost {
    * edited elsewhere and that package is not here (it can be looked at and exported, not edited).
    */
   editBase(id: string): Promise<string | null>
-  /** Saves on figure `key`, here or on the site, where it is; `shown`: the package it was changed from. */
-  save(key: string, shown: string, record: EditRecord): Promise<Saved>
+  /** Saves the whole of `record` on figure `key`, as a new version. */
+  save(key: string, record: EditRecord): Promise<Saved>
   /** What saving `record` would make; shown, not kept. */
   tryEdits(key: string, record: EditRecord): Promise<Tried>
   /** The same for an AI to look at: the trial the page shows is left alone. */
-  lookEdits(key: string, shown: string, record: EditRecord): Promise<Tried>
-  /** Saves `record`, made on figure `key` of the site's, on this computer as one called `name`; the site is not told. */
-  saveHere(key: string, shown: string, name: string, record: EditRecord): Promise<Saved>
-  /** Shows version `id` again in place of `shown`; every version stays in the list. On the site, she wears it. */
-  useVersion(key: string, shown: string, id: string): Promise<Figure>
-  /** When each version of figure `key` was kept, ms since 1970; for one of the site's, `site.made` says. */
+  lookEdits(key: string, record: EditRecord): Promise<Tried>
+  /** Shows version `id` again; every version stays in the list. */
+  useVersion(key: string, id: string): Promise<Figure>
+  /** When each version of figure `key` was kept, ms since 1970. */
   versionTimes(key: string): Promise<(number | null)[]>
-  /** Has version `id` of figure `key` here, for `manifest` and `atlasUrl`: one of the site's is fetched. */
-  fetchVersion(key: string, id: string): Promise<void>
   /** Calls figure `key`, one on this computer, `name`. */
   rename(key: string, name: string): Promise<void>
   /** Takes figure `key`, one on this computer, off the list or puts it back; nothing of it is removed. */
@@ -237,15 +224,6 @@ export interface StudioHost {
   updatePlace(): Promise<void>
   /** Opens what was put there: the window ends. */
   updateOpen(): Promise<void>
-  /** The address of the site connected to, asking it nothing; null when there is none. */
-  siteAddress(): Promise<string | null>
-  /** Connects by the code the site gave. */
-  siteConnect(code: string): Promise<SiteShown>
-  /** Leaves the site; false when it could not be told, and the code still works there. */
-  siteDisconnect(): Promise<boolean>
-  siteFigures(): Promise<SiteShown>
-  /** Fetches the site's figure `key` as it is now, to show and edit. */
-  siteOpen(key: string): Promise<Figure>
   exportPackage(id: string, dir: string, name: string, folder: boolean): Promise<string>
   beginBundleFrames(dir?: string): Promise<string>
   writeBundleFrameFile(session: string, path: string, bytes: Uint8Array): Promise<void>
@@ -342,8 +320,6 @@ export interface StudioHost {
   videoPart(path: string, at: number, length: number): Promise<ArrayBuffer>
   /** How each of `lines`, Japanese, is said: in kana. */
   readings(lines: string[]): Promise<string[]>
-  /** Keeps package `id`, one of the site's, on this computer for good: a film goes on with the figure as she was. */
-  keepPackage(id: string): Promise<void>
   /** Begins a file of its own in `dir`, written in pieces and there under its name only once it is finished. */
   beginFile(dir: string, name: string, ext: string): Promise<string>
   writeFile(session: string, at: number, bytes: Uint8Array): Promise<void>
@@ -389,13 +365,11 @@ export const desktopHost: StudioHost = {
     return URL.createObjectURL(new Blob([bytes], { type: 'image/png' }))
   },
   editBase: id => invoke('edit_base', { id }),
-  save: (key, shown, record) => invoke('save_edits', { key, shown, record }),
+  save: (key, record) => invoke('save_edits', { key, record }),
   tryEdits: (key, record) => invoke('try_edits', { key, record }),
-  lookEdits: (key, shown, record) => invoke('look_edits', { key, shown, record }),
-  saveHere: (key, shown, name, record) => invoke('save_here', { key, shown, name, record }),
-  useVersion: (key, shown, id) => invoke('use_version', { key, shown, id }),
+  lookEdits: (key, record) => invoke('look_edits', { key, record }),
+  useVersion: (key, id) => invoke('use_version', { key, id }),
   versionTimes: key => invoke('version_times', { key }),
-  fetchVersion: (key, id) => invoke('fetch_version', { key, id }),
   rename: (key, name) => invoke('rename_figure', { key, name }),
   setAside: (key, aside) => invoke('set_aside', { key, aside }),
   removeFigure: (key, kept, own) => invoke('remove_figure', { key, kept, own }),
@@ -408,11 +382,6 @@ export const desktopHost: StudioHost = {
   },
   updatePlace: () => invoke('update_place'),
   updateOpen: () => invoke('update_open'),
-  siteAddress: () => invoke('site_address'),
-  siteConnect: code => invoke('site_connect', { code }),
-  siteDisconnect: () => invoke('site_disconnect'),
-  siteFigures: () => invoke('site_figures'),
-  siteOpen: key => invoke('site_open', { key }),
   exportPackage: (id, dir, name, folder) => invoke('export_package', { id, dir, name, folder }),
   beginBundleFrames: dir => invoke('begin_bundle_frames', { dir }),
   writeBundleFrameFile: (session, path, bytes) => invoke('write_bundle_frame_file', bytes, {
@@ -497,7 +466,6 @@ export const desktopHost: StudioHost = {
   lookAtVideo: path => invoke('look_at_video', { path }),
   videoPart: (path, at, length) => invoke('video_part', { path, at, length }),
   readings: lines => invoke('readings', { lines }),
-  keepPackage: id => invoke('keep_package', { id }),
   beginFile: (dir, name, ext) => invoke('begin_file', { dir, name, ext }),
   writeFile: (session, at, bytes) => invoke('write_file', bytes, { headers: { 'x-file': session, 'x-at': String(at) } }),
   endFile: (session, keep) => invoke('end_file', { session, keep }),

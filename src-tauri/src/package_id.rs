@@ -3,9 +3,7 @@
 //!
 //! The server takes the same hash over the manifest after reading it into its own typed form,
 //! which writes some numbers differently (a 32-bit float read back as 64-bit), so a package folder
-//! copied from the site can have another id here (checked on a site package: 141c… there, e54a…
-//! here). What a connected site gives (site.rs) is the manifest as it hashed it, which has one id on
-//! both sides; that is checked as it is taken in.
+//! copied from there can have another id here (checked on one: 141c… there, e54a… here).
 
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};

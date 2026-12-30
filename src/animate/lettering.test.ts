@@ -233,7 +233,7 @@ test('an agent looks at several designs beside each other, and the film stays as
   const films = new Map<string, Film>()
   const host = { films: async () => [], readFilm: async (id: string) => structuredClone(films.get(id)), writeFilm: async (film: Film) => { films.set(film.id, structuredClone(film)) }, figures: async () => [] } as unknown as StudioHost
   const bench = new Bench(host, () => {})
-  const agent = new Agent(host, bench, () => ({ state: 'none' }) as never, () => {})
+  const agent = new Agent(host, bench, () => {})
   const seen: Film[][] = []
   ;(agent as unknown as { looker: object }).looker = { look: async (_: Bench, { tries }: { tries: Film[] }) => { seen.push(tries); return { image: { type: 'image/jpeg', data: '' }, moments: [] } } }
   const ask = async (tool: string, args: object) => (await agent.answer({ client: 'x', from: 1, tool, args } as never)) as { ok: boolean, data: Record<string, never> & { tries: { design: { style: string }, cuts: { segment: string }[] }[] } }

@@ -4,18 +4,11 @@
 // only the desktop shell runs.
 
 import type { Character } from './livliv/about'
-import type { AccountKnown, AgentAnswer, AgentsPresent, Copying, Figure, ImageChosen, MediaKept, ProjectFigure, SiteShown, StudioHost, Voice } from './host'
+import type { AccountKnown, AgentAnswer, AgentsPresent, Copying, Figure, ImageChosen, MediaKept, ProjectFigure, StudioHost, Voice } from './host'
 
-/** Whether the page was told to connect: to a stand-in that has the first package on it. */
-let connected = false
 /** The image service it was told of: any key does, and what it draws is a stand-in. */
 let painter: ImageChosen | null = null
 let account: AccountKnown | null = null
-async function standIn(): Promise<SiteShown> {
-  const [name] = await names()
-  const made = ['2026-12-20T03:04:00Z']
-  return { url: 'https://site.example', accepted: ['remove', 'recolor'], figures: name ? [{ key: `site:${name}`, name: '', versions: [name], site: { kind: 'bust', worn: true, made } }] : [] }
-}
 
 const ROOT = '/@studio-dev-packages'
 
@@ -81,10 +74,8 @@ export const devHost: StudioHost = {
   save: async () => { throw new Error('saving needs the desktop app') },
   tryEdits: async () => { throw new Error('trying needs the desktop app') },
   lookEdits: async () => { throw new Error('looking needs the desktop app') },
-  saveHere: async () => { throw new Error('saving needs the desktop app') },
   useVersion: async () => { throw new Error('needs the desktop app') },
   versionTimes: async () => [],
-  fetchVersion: async () => {},
   rename: async (key, name) => { if (name.trim()) told.set(key, { ...told.get(key), name: name.trim() }) },
   setAside: async (key, aside) => { told.set(key, { ...told.get(key), aside }) },
   removeFigure: async key => {
@@ -106,18 +97,6 @@ export const devHost: StudioHost = {
   },
   updatePlace: async () => { throw new Error('update-place') },
   updateOpen: async () => {},
-  siteAddress: async () => (connected ? 'https://site.example' : null),
-  siteConnect: async code => {
-    if (!code.includes('#mfs_')) throw new Error('site-code')
-    connected = true
-    return standIn()
-  },
-  siteDisconnect: async () => {
-    connected = false
-    return true
-  },
-  siteFigures: standIn,
-  siteOpen: async key => (await standIn()).figures.find(figure => figure.key === key)!,
   exportPackage: async () => { throw new Error('needs the desktop app') },
   // Written in memory, to be looked at as those made last.
   beginBundleFrames: async () => {
@@ -258,7 +237,6 @@ export const devHost: StudioHost = {
   },
   // The dictionary is the shell's: kanji are passed over here.
   readings: async lines => lines,
-  keepPackage: async () => {},
   // Written in memory, to be looked at as the last one made.
   beginFile: async (_dir, name, ext) => {
     file = { name: `${name}.${ext}`, pieces: [] }

@@ -1,10 +1,9 @@
-// The settings: the language, light or dark, the account, the site and the image service connected to, and what the studio is.
+// The settings: the language, light or dark, the account and the image service connected to, and what the studio is.
 
 import type { Account } from './account'
 import type { Language } from './copy'
 import type { Figure } from './host'
 import type { ImageLink, ImageServiceName } from './imageService'
-import type { SiteLink } from './site'
 import type { Updates } from './updates'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { AccountField } from './AccountField'
@@ -18,16 +17,14 @@ import { Players } from './PlayerMark'
 import { Sheet } from './Sheet'
 import { UpdateField } from './UpdateField'
 import { useUpdates } from './updates'
-import { exposed, placeOf } from './site'
 
 /** Each in its own words: found by whoever reads no other. */
 const LANGUAGES: readonly { value: Language, name: string }[] = [{ value: 'zh', name: '中文' }, { value: 'ja', name: '日本語' }, { value: 'en', name: 'English' }]
 
-export function SettingsSheet({ account, link, image, busy, version, updates, onClose, onReceived }: {
+export function SettingsSheet({ account, image, busy, version, updates, onClose, onReceived }: {
   account: Account
-  link: SiteLink
   image: ImageLink
-  /** Something else is being done: the site is not changed meanwhile. */
+  /** Something else is being done: the account is not changed meanwhile. */
   busy: boolean
   version: () => Promise<string>
   updates: Updates
@@ -83,7 +80,6 @@ export function SettingsSheet({ account, link, image, busy, version, updates, on
                 setEntering(true)
               }}
             />
-            <SiteSettings link={link} busy={busy} held={held} onHeld={setHeld} />
             <ImageSettings link={image} held={held} onHeld={setHeld} />
           </section>
           <section>
@@ -94,68 +90,6 @@ export function SettingsSheet({ account, link, image, busy, version, updates, on
       </Sheet>
       {entering && <AccountSheet account={account} onClose={() => setEntering(false)} />}
     </>
-  )
-}
-
-/** Connecting to the site, by the code it gives; and, once connected, leaving it. */
-function SiteSettings({ link: { address, problem, connect: onConnect, disconnect }, busy, held, onHeld }: { link: SiteLink, busy: boolean, held: boolean, onHeld: (held: boolean) => void }) {
-  const [code, setCode] = useState('')
-  const [doing, setDoing] = useState(false)
-  const [wrong, setWrong] = useState<string | null>(null)
-  // What was said in the language before is not left standing.
-  useEffect(() => setWrong(null), [language])
-  const during = async (work: () => Promise<string | null>) => {
-    onHeld(true)
-    setDoing(true)
-    try {
-      setWrong(await work())
-    } finally {
-      onHeld(false)
-      setDoing(false)
-    }
-  }
-  const connect = () => {
-    if (busy || held || !code.trim()) return
-    void during(async () => {
-      const wrong = await onConnect(code)
-      if (wrong === null) setCode('')
-      return wrong
-    })
-  }
-  const leave = <Button quiet={problem !== null} busy={doing && problem === null} disabled={busy || held} onClick={() => void during(disconnect)}>{copy.siteLeave}</Button>
-  // A connection that ended is made again by another code.
-  if (address !== null && problem === null) {
-    return (
-      <Field name={copy.site}>
-        <div className="agent-now"><span className="agent-there">{copy.siteConnected(placeOf(address))}</span>{leave}</div>
-        {exposed(address) && <p className="note">{copy.siteExposed}</p>}
-        <p className="hint">{copy.siteLeaveHow}</p>
-        {wrong && <p className="note" role="alert">{wrong}</p>}
-      </Field>
-    )
-  }
-  return (
-    <Field name={copy.site}>
-      {problem && <p className="note">{problem}</p>}
-      {address === null && <p className="hint">{copy.siteNone}</p>}
-      <p className="hint">{copy.siteHow}</p>
-      <input
-        className="input"
-        aria-label={copy.siteCode}
-        value={code}
-        placeholder="https://…#mfs_…"
-        spellCheck={false}
-        autoComplete="off"
-        onChange={event => { setCode(event.target.value); setWrong(null) }}
-        onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) connect() }}
-      />
-      {exposed(code) && <p className="note">{copy.siteExposed}</p>}
-      {wrong && <p className="note" role="alert">{wrong}</p>}
-      <div className="actions">
-        {address !== null && leave}
-        <Button main busy={doing} disabled={busy || held || !code.trim()} onClick={connect}>{copy.siteConnectNow}</Button>
-      </div>
-    </Field>
   )
 }
 
@@ -197,7 +131,7 @@ function ImageSettings({ link: { chosen, connect: onConnect, model: onModel, dis
   if (chosen) {
     return (
       <Field name={copy.imageService}>
-        <div className="agent-now"><span className="agent-there">{copy.imageServiceOn(known.name)}</span><Button busy={doing} disabled={held} onClick={() => void during(disconnect)}>{copy.siteLeave}</Button></div>
+        <div className="agent-now"><span className="agent-there">{copy.imageServiceOn(known.name)}</span><Button busy={doing} disabled={held} onClick={() => void during(disconnect)}>{copy.disconnect}</Button></div>
         {models(chosen.model, model => void during(() => onModel(model)))}
         <p className="hint">{copy.imageServiceSends}</p>
         {wrong && <p className="note" role="alert">{wrong}</p>}
@@ -232,7 +166,7 @@ function ImageSettings({ link: { chosen, connect: onConnect, model: onModel, dis
       />
       <p className="hint">{copy.imageServiceSends}</p>
       {wrong && <p className="note" role="alert">{wrong}</p>}
-      <div className="actions"><Button main busy={doing} disabled={held || !key.trim()} onClick={connect}>{copy.siteConnectNow}</Button></div>
+      <div className="actions"><Button main busy={doing} disabled={held || !key.trim()} onClick={connect}>{copy.connect}</Button></div>
     </Field>
   )
 }

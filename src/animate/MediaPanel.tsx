@@ -2,7 +2,6 @@
 // of is at the right (SourcePanel.tsx).
 
 import type { Figure } from '../host'
-import type { SiteState } from '../site'
 import type { Bench, BenchState } from './bench'
 import type { Film } from './document'
 import type { ReadyAction } from './readyActions'
@@ -16,7 +15,6 @@ import { BLANK } from './readyActions'
 
 export interface Known {
   figures: readonly Figure[]
-  site: SiteState
 }
 
 /** Films, actions for a game, or lines of dialogue for one. */

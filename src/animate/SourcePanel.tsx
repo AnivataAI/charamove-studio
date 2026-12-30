@@ -22,7 +22,6 @@ import { LINE } from '../menuItems'
 import { characterKey } from '../livliv/about'
 import { PlayerMark } from '../PlayerMark'
 import { portraitOf } from '../portraits'
-import { nameOf } from '../site'
 import { callOf, everyone, filmOf, idOf, otherOf, wholeFilm } from './cast'
 import { words } from './copy'
 import { MOST_CAST } from './document'
@@ -33,8 +32,8 @@ import { readText } from './readText'
 import { SceneField } from './ScenePanel'
 import { languageOf, linesOf } from './speech'
 
-/** The figures a film can be made with: the site's first. */
-const figuresOf = ({ figures, site }: Known) => [...(site.state === 'there' ? site.shown.figures : []), ...figures.filter(({ aside }) => !aside)]
+/** The figures a film can be made with. */
+const figuresOf = ({ figures }: Known) => figures.filter(({ aside }) => !aside)
 
 /** What can be done with others' characters: put one in, open the file of another, take one off this computer. */
 export interface Characters { all: readonly Character[], /** `add`: beside those who are in it. */ onCharacter: (character: Character, add?: boolean) => void, /** Opens a file of `kind`. */ onOpen: (kind: Kind, add?: boolean) => void, /** Shows where our own are opened. */ onOurs: () => void, onRemove: (character: Character) => void }
@@ -63,7 +62,7 @@ export function Figures({ known, characters, chosen, disabled, onFigure }: { kno
                 <li key={figure.key}>
                   <button type="button" className="row" aria-pressed={figure.key === chosen} disabled={disabled} onClick={() => onFigure(figure)}>
                     <span className="portrait" style={picture ? { backgroundImage: `url(${picture})` } : undefined} aria-hidden>{!picture && <Icon name="body" />}</span>
-                    <span className="name">{nameOf(figure)}{figure.site && <small>{words.siteOf}</small>}</span>
+                    <span className="name">{figure.name}</span>
                   </button>
                 </li>
               )
@@ -199,7 +198,7 @@ export function Source({ last, onChoose, onVoices, onTable, host, bench, state, 
         {!choosing && cast.length < 2 && (
           <div className="row still">
             <span className="portrait" style={portrait ? { backgroundImage: `url(${portrait})` } : undefined} aria-hidden />
-            <span className="name">{own ? nameOf(own) : film.figure!.name}{newer && <small>{words.newer}</small>}</span>
+            <span className="name">{(own ?? film.figure!).name}{newer && <small>{words.newer}</small>}</span>
           </div>
         )}
         {!choosing && character && <Terms about={character.about} />}

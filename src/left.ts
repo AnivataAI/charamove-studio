@@ -1,4 +1,4 @@
-// Reading a draft that was left unsaved, and taking it over to a figure the site has changed since.
+// Reading a draft that was left unsaved.
 
 import type { Added, Change, Draft, PieceRow } from './edits.ts'
 import type { Strand } from './hair.ts'
@@ -7,17 +7,10 @@ import { ARM_POINTS } from './armBind.ts'
 import { FURTHEST } from './armModel.ts'
 import { LEAST_STRETCH, MOST_STRETCH } from './boundSteps.ts'
 import { MOST_CHAINS, MOST_JOINTS } from './chains.ts'
-import { isMotion, JOINTS, recordFrom, sameDraft, withSplit } from './edits.ts'
+import { isMotion, JOINTS, recordFrom, withSplit } from './edits.ts'
 import { MOST_STRANDS } from './hair.ts'
 import { isReach, isReachKey } from './reach.ts'
 import { SCALE } from './shape.ts'
-
-/** A draft on a figure of the site's: the package it was made looking at, and the picture that was made from. */
-export interface Left {
-  shown: string
-  master: unknown
-  draft: Draft
-}
 
 /** Joints a kept draft puts elsewhere, those that are joints at points. */
 function keptJoints(joints: unknown): Pick<Draft, 'joints'> {
@@ -100,14 +93,13 @@ function keptBones(draft: Draft): Partial<Draft> {
   }))
 }
 
-/** The draft `kept` is, only for pieces still there; `lost`: how many pieces were changed that are not. */
-export function readDraft(kept: unknown, rows: readonly PieceRow[]): { draft: Draft, lost: number } | null {
+/** The draft `kept` is, only for pieces still there. */
+export function readDraft(kept: unknown, rows: readonly PieceRow[]): Draft | null {
   const found = kept as Draft | null
   if (typeof found?.changes !== 'object' || found.changes === null || !Array.isArray(found.unmatched)) return null
   const { assigned } = keptAssigned(found.assigned)
   const targets = new Set(withSplit(rows, assigned).map(row => row.target))
-  const changes = Object.entries(found.changes)
-  const there = changes.filter(([target, change]) => targets.has(target) && isChange(change))
+  const there = Object.entries(found.changes).filter(([target, change]) => targets.has(target) && isChange(change))
   const added = Array.isArray(found.added) ? found.added.filter(isAdded) : []
   const draft: Draft = {
     changes: Object.fromEntries(there),
@@ -124,21 +116,5 @@ export function readDraft(kept: unknown, rows: readonly PieceRow[]): { draft: Dr
   } catch {
     return null
   }
-  return { draft, lost: changes.length - there.length + (Array.isArray(found.added) ? found.added.length - added.length : 0) }
-}
-
-/** What becomes of a draft left on a figure of the site's, now that the site has `now`. */
-export type Taken =
-  /** It is what the site has. */
-  | { state: 'saved' }
-  /** She was drawn anew, or it cannot be read: it fits nothing there. */
-  | { state: 'unfit' }
-  /** Still to be saved; `changed`: over something it was not made looking at. `lost`: changes to pieces gone. */
-  | { state: 'left', draft: Draft, changed: boolean, lost: number }
-
-export function takeOver(left: Left, now: { shown: string, master: unknown, saved: Draft }, rows: readonly PieceRow[]): Taken {
-  const read = left.master === now.master ? readDraft(left.draft, rows) : null
-  if (!read) return { state: 'unfit' }
-  if (read.lost === 0 && sameDraft(read.draft, now.saved, rows)) return { state: 'saved' }
-  return { state: 'left', draft: read.draft, changed: left.shown !== now.shown, lost: read.lost }
+  return draft
 }
