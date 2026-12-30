@@ -108,7 +108,7 @@ function counted(digits: string): string {
 const TENS = ['', '열', '스물', '서른', '마흔', '쉰', '예순', '일흔', '여든', '아흔']
 const ONES = ['', '한', '두', '세', '네', '다섯', '여섯', '일곱', '여덟', '아홉']
 /** What is counted in Korean's own numbers: hours, people, things, but not months or dollars. */
-const OWN_COUNT = /^\s?(?:시(?!작|점|기)|살|명|개(?!월|국|년)|마리|잔|달(?!러)|권|번째|가지|곳|병(?!원|사|동|실)|사람|장|컵|끼|박스|그루|송이|켤레|자루|다발|그릇|접시|모금|조각|방울|걸음|군데|바퀴|줄(?!었|어)|벌(?!점)|쌍|척|골(?!드|절)|배(?!속|율|럴))/
+const OWN_COUNT = /^\s?(?:시(?!작|점|기)|살|명|개(?!월|국|년)|마리|잔|달(?!러)|권|번째|가지|곳|병(?!원|사|동|실)|사람|장|컵|끼|박스|그루|송이|켤레|자루|다발|그릇|접시|모금|조각|방울|걸음|군데|바퀴|줄(?!었|어|였|여|인)|벌(?!점)|쌍|척|골(?!드|절)|배(?!속|율|럴))/
 /** Of these, up to how many: 15시 as 십오시, 15시간 as 열다섯시간, 24시간 as 이십사시간. */
 const OWN_MOST: readonly [RegExp, number][] = [[/^\s?시간/, 20], [/^\s?시/, 12], [/^\s?배/, 10]]
 /** Units by their signs. */
@@ -123,7 +123,7 @@ export function koreanSaid(text: string): string {
     .replace(/(?<![\d:]|스코어\s?|비율\s?)([01]?\d|2[0-4]):([0-5]\d)분?(?![\d:]|\s?(?:비율|화면))/g, (_, hour: string, minute: string) => `${Number(hour)}시${minute === '00' ? '' : ` ${Number(minute)}분`}`)
     .replace(/(?<=\d)\s?(%|(?:km\/h|m\/s|kg|mg|km|cm|mm|m[lL]|m|g|L|°C|°)(?![A-Za-z]))/g, (_, unit: string) => UNITS[unit])
     // A telephone's, each by itself.
-    .replace(/(?<!\d)(?:0\d+(?:-\d+)+|(?:15(?:44|66|77|88|99)|16(?:44|61|66|70|88)|18(?:11|33|55|77|99))-\d{4})(?!\d|\s?[년원])/g, number => number.replace(/\d/g, digit => (digit === '0' ? '공' : DIGITS[Number(digit)])))
+    .replace(/(?<!\d)(?:0\d+(?:-\d+)+|(?:15(?:44|66|77|88|99)|16(?:44|61|66|70|88)|18(?:11|33|55|77|99))-\d{4}(?!\s?(?:년|원(?!하))))(?!\d)/g, number => number.replace(/\d/g, digit => (digit === '0' ? '공' : DIGITS[Number(digit)])))
     .replace(/(\d)[,](?=\d{3}(?!\d))/g, '$1')
     .replace(/(\d+)(?:\.(\d+))?/g, (_, whole: string, part: string | undefined, at: number, all: string) => {
       if (part !== undefined) return `${counted(whole)}점${[...part].map(digit => DIGITS[Number(digit)]).join('')}`
