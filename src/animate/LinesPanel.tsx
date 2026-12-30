@@ -14,6 +14,7 @@ import { endOf, LANGUAGES } from './document'
 import { linesIn, withoutLine } from './lines'
 import { sayLine } from './lineWork'
 import { readText } from './readText'
+import { Rows } from '../motion'
 
 export function LinesField({ bench, state, film, last, onChoose, onVoices, onTable, onFit, onError, children }: {
   bench: Bench
@@ -46,7 +47,7 @@ export function LinesField({ bench, state, film, last, onChoose, onVoices, onTab
         {lines.length === 0
           ? <p className="hint">{words.linesHow}</p>
           : (
-              <ul className="captions lines" ref={list}>
+              <Rows className="captions lines" ref={list}>
                 {lines.map(line => (
                   <li key={line.id}>
                     <button type="button" className={state.missing.includes(line.media!) ? 'row bad' : 'row'} data-last={line.id === last || undefined} onClick={() => { bench.seek(line.start); onChoose(line.id) }}>
@@ -55,7 +56,7 @@ export function LinesField({ bench, state, film, last, onChoose, onVoices, onTab
                     </button>
                   </li>
                 ))}
-              </ul>
+              </Rows>
             )}
         <div className="pair">
           <Button wide main={lines.length === 0 && film.figure !== null} busy={busy} disabled={busy} onClick={() => onVoices(false)}>{state.going ? words.goingOn(state.going.at, state.going.of) : words.putFiles}</Button>

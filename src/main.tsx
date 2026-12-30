@@ -6,6 +6,7 @@ import { cameBack } from './scenes/scenes'
 import { Shell } from './Shell'
 import { desktop, mac, ownFrame } from './system'
 import './studio.css'
+import './motion.css'
 
 // The page alone in a browser (no desktop shell) reads the dev packages instead.
 const host = import.meta.env.DEV && !desktop ? devHost : desktopHost

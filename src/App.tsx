@@ -132,6 +132,7 @@ import { maskSize } from './splitting'
 import { useCut } from './useCut'
 import { useTour } from './useTour'
 import { finished, lookOf, outOfSight, putAt, raisedFor, STEADY, wornAs } from './worn'
+import { Passing } from './motion'
 
 /** A package as the page holds it. */
 type Loaded = ExportTarget
@@ -2234,13 +2235,13 @@ export function App({ host, desk, updates, account, shown: onScreen, covered, se
 
       <Messages messages={messages} shown={onScreen} onGone={gone => setMessages(messages => messages.filter(message => message !== gone))}>
         {showing === 'trial' && !panels.right && (
-          <div className="float message">
+          <Passing className="float message">
             <span>{copy.inTrial}</span>
             <Button quiet onClick={() => look('draft')}>{copy.toDraft}</Button>
-          </div>
+          </Passing>
         )}
       </Messages>
-      {dropping !== null && <div className="dropping">{dropping}</div>}
+      {dropping !== null && <Passing className="dropping">{dropping}</Passing>}
       {sheet === 'keys' && <ShortcutsSheet onClose={() => setSheet(null)} />}
       {sheet === 'health' && examined && opened && (
         <HealthSheet

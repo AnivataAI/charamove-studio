@@ -67,6 +67,7 @@ import { around, shifted, shotHere, without } from './shots'
 import { Timeline } from './Timeline'
 import { asWanted } from './written'
 import './animate.css'
+import { Passing } from '../motion'
 
 export const SOUND_FILES = ['wav', 'mp3', 'm4a', 'aac', 'flac', 'ogg', 'opus']
 /** `ENDING` of src-tauri/src/film_file.rs. */
@@ -890,11 +891,11 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
                 <h2>{film || wanted ? words.pickHer : kind === 'action' ? words.startAction : kind === 'lines' ? words.startLines : words.start}</h2>
                 {!film && !wanted && <p className="hint">{kind === 'action' ? words.startActionHow : kind === 'lines' ? words.startLinesHow : words.startHow}</p>}
                 <Figures known={known} characters={characters} chosen={undefined} disabled={taking} onFigure={figure => void setFigure(figure)} />
-                {taking && <div className="float preparing" role="status"><span className="spin" />{words.getting}</div>}
+                {taking && <Passing className="float preparing" role="status"><span className="spin" />{words.getting}</Passing>}
               </div>
             )}
         {bench.film?.plan && !marking && (
-          <div className="float plan-view"><Segments name={words.planSeen} value={planning ? 'plan' : 'now'} choices={[{ value: 'plan', name: words.plan }, { value: 'now', name: words.planNow }]} onPick={which => bench.put({ plain: which === 'now' })} /></div>
+          <Passing className="float plan-view"><Segments name={words.planSeen} value={planning ? 'plan' : 'now'} choices={[{ value: 'plan', name: words.plan }, { value: 'now', name: words.planNow }]} onPick={which => bench.put({ plain: which === 'now' })} /></Passing>
         )}
         {film && working && marking && (
           <RemarksBar
@@ -909,10 +910,10 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
             onConnect={onConnect}
           />
         )}
-        {offered && <div className="stage-foot"><div className="float next"><Icon name="voice" /><span>{film.action ? words.nextLines : words.nextVoice}</span><Button main disabled={state.going !== null} onClick={() => void (film.action ? putVoices(false) : put('voice'))}>{film.action ? words.putFiles : words.put}</Button>{film.action && <Button disabled={state.going !== null} onClick={() => void putVoices(true)}>{words.putFolder}</Button>}</div></div>}
+        {offered && <div className="stage-foot"><Passing className="float next"><Icon name="voice" /><span>{film.action ? words.nextLines : words.nextVoice}</span><Button main disabled={state.going !== null} onClick={() => void (film.action ? putVoices(false) : put('voice'))}>{film.action ? words.putFiles : words.put}</Button>{film.action && <Button disabled={state.going !== null} onClick={() => void putVoices(true)}>{words.putFolder}</Button>}</Passing></div>}
       </main>
       <Messages messages={messages} shown={shown} onGone={gone => setMessages(messages => messages.filter(message => message !== gone))}>
-        {state.filing && <div className="float message"><span className="going" role="status">{words.filing[state.filing.what](Math.floor(state.filing.share * 100))}</span><Button quiet onClick={state.filing.stop}>{words.stop}</Button></div>}
+        {state.filing && <Passing className="float message"><span className="going" role="status">{words.filing[state.filing.what](Math.floor(state.filing.share * 100))}</span><Button quiet onClick={state.filing.stop}>{words.stop}</Button></Passing>}
       </Messages>
       {panels.right && film && planning && <PlanPanel key={film.id} bench={bench} state={all} film={bench.film!} chosen={part} onChoose={setPart} onTaken={() => say(words.planTaken, true)} onError={fail} />}
       {panels.right && film && !planning && <Inspector bench={bench} state={state} film={film} chosen={segment} many={many} span={span} onSpan={setStretch} onTime={timed} onPick={setPicks} onDrop={dropAll} beginning={beginning} keyed={keyed} ready={ready} source={last => <Source key={film.id} last={last} onJoin={figure => void join(figure)} onLeave={leave} host={host} bench={bench} state={state} film={film} known={known} characters={characters} taking={taking} onPut={role => void put(role)} onFigure={figure => void setFigure(figure)} onDraft={settings => void draft(settings)} onFit={who => void (film.action?.lines ? fitText() : fit({ who }))} onChoose={setChosen} onVoices={folder => void putVoices(folder)} onTable={takeTable} onError={troubled} />} onChoose={setChosen} onCaptions={() => void caption()} onAddCaption={addCaption} onAddText={() => addText()} onShots={() => void shoot()} onFitLine={id => void fitText([id])} onError={fail} />}
@@ -945,7 +946,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
           }}
         />
       )}
-      {dropping !== null && <div className={onRows ? 'dropping on-rows' : 'dropping'}>{dropping}</div>}
+      {dropping !== null && <Passing className={onRows ? 'dropping on-rows' : 'dropping'}>{dropping}</Passing>}
       {asking && film && canExport && shown && (
         <ExportDialog
           bench={bench}

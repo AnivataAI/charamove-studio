@@ -13,6 +13,7 @@ import { ARRANGES, COMINGS, DIRECTIONS, LETTERED, usualBelow } from './document'
 import { letteringFor, stylesThere, styleOf } from './lettering'
 import { LAYOUT_NAMES, STYLE_NAMES } from './letteringNames'
 import { usualLook } from './texts'
+import { Rows } from '../motion'
 
 export function CaptionList({ bench, state, film, act, onChoose, onMake, onAdd, onText }: { bench: Bench, state: BenchState, film: Film, act: Act, onChoose: (id: string) => void, onMake: () => void, onAdd: () => void, onText: () => void }) {
   const captions = useMemo(() => film.segments.filter(({ row }) => row === 'caption').sort((a, b) => a.start - b.start), [film.segments])
@@ -49,7 +50,7 @@ export function CaptionList({ bench, state, film, act, onChoose, onMake, onAdd, 
       </Field>
       </>}
       <Field name={words.captions} aside={<Link onClick={onAdd}>{words.addCaption}</Link>}>
-        <ul className="captions">
+        <Rows className="captions">
           {captions.map(caption => (
             <li key={caption.id}>
               <button type="button" className="row" onClick={() => { bench.seek(seenAt(caption)); onChoose(caption.id) }}>
@@ -57,7 +58,7 @@ export function CaptionList({ bench, state, film, act, onChoose, onMake, onAdd, 
               </button>
             </li>
           ))}
-        </ul>
+        </Rows>
         <div className="pair">
           {said && <Button wide busy={state.hearing} disabled={state.hearing} onClick={onMake}>{words.againCaptions}</Button>}
           <Button wide onClick={() => act(captions.map(({ id }) => ({ do: 'remove', id })), 'remove')}>{words.noCaptions}</Button>

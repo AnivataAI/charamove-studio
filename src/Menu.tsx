@@ -7,6 +7,7 @@ import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react'
 import { flushSync } from 'react-dom'
 import { Caps } from './controls'
 import { LINE, placed, tidied } from './menuItems'
+import { useLeaving } from './motion'
 
 interface Opened {
   x: number
@@ -90,7 +91,9 @@ export function MenuHost() {
 const OWN = ['Escape', 'Tab', 'ArrowDown', 'ArrowUp', 'Home', 'End', 'Enter', ' ']
 
 function Menu({ menu }: { menu: Opened }) {
+  const over = useRef<HTMLDivElement>(null)
   const box = useRef<HTMLDivElement>(null)
+  useLeaving(over)
   const go = (way: 1 | -1, from?: 'edge') => {
     const all = [...box.current!.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')]
     const now = from ? -1 : all.indexOf(document.activeElement as HTMLButtonElement)
@@ -101,6 +104,7 @@ function Menu({ menu }: { menu: Opened }) {
     const { left, top } = placed(menu, { width, height }, { width: innerWidth, height: innerHeight })
     style.left = `${left}px`
     style.top = `${top}px`
+    style.transformOrigin = `${menu.x - left}px ${menu.y - top}px`
     // Its own keys are the menu's from the start. Any other closes it, and does what it does without one: the menu
     // shows what some do.
     const press = (event: KeyboardEvent) => {
@@ -130,6 +134,7 @@ function Menu({ menu }: { menu: Opened }) {
   }, [])
   return (
     <div
+      ref={over}
       className="menu-over"
       onPointerDown={event => { if (event.target === event.currentTarget && event.button === 0) close() }}
       onContextMenu={event => {
