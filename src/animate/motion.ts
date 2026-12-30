@@ -79,6 +79,8 @@ export const CONTROL_NAMES = Object.keys(CONTROLS) as ControlName[]
 export const GROUPS = ['head', 'body', 'arms', 'gaze', 'face', 'mouth', 'hair'] as const satisfies readonly Control['group'][]
 /** Those that characters of others' have too. */
 export const SHARED: readonly ControlName[] = CONTROL_NAMES.filter(name => !(CONTROLS[name] as Control).own)
+/** Those a character of LivLiv's has: a drawn face is all there is of her eyes' smile, her lips and her blush, and her body turns by itself. */
+export const LIVLIV: readonly ControlName[] = CONTROL_NAMES.filter(name => name === 'torso' || name === 'follow' || (SHARED.includes(name) && !['wide', 'smile', 'lips', 'blush'].includes(name)))
 /** Whether `values` have something that curves did not move at first. */
 export const isFiner = (values: SceneValues | undefined): boolean => Object.keys(values ?? {}).some(name => isControl(name) && (name === 'open' || !SHARED.includes(name)))
 /** What they set her to when nothing is asked of any. */

@@ -8,6 +8,7 @@ import { cutsIn } from './cuts.ts'
 import { axesOf, BREATH, endOf, inBreaths, isTune, laneOf, LONGEST, LONGEST_ACTION, mayJoin, SHORTEST, wrongAction } from './document.ts'
 import { lineAt } from './lines.ts'
 import { LIVING, SIGNS, STILL } from '../looks.ts'
+import { ACTS, actOf, hasWay } from '../livliv/acts.ts'
 import { ONCE, secondsOf } from '../moves.ts'
 import { ARM_TIME, FADES, peakOf } from './sample.ts'
 
@@ -38,17 +39,20 @@ const OWN: Record<string, Partial<Asked>> = {
 }
 
 for (const kind of ONCE) OWN[kind] = { duration: Math.round(secondsOf({ kind, count: 1, tempo: 1 }) * 100) / 100, amount: 1, ...(kind === 'beat' ? { side: 'R' as const } : {}) }
+/** Those of LivLiv's own by themselves: there are none of them for any other. */
+const ACTED: Record<string, Partial<Asked>> = Object.fromEntries(ACTS.map(kind => [kind, { duration: actOf(kind).seconds, amount: 1, ...(hasWay(kind) ? { side: 'R' as const } : {}) }]))
 for (const look of LIVING) OWN[look] = { duration: 5, amount: 1 }
 for (const look of [...STILL, ...SIGNS]) OWN[look] = { duration: 3, amount: 1 }
 
 export function usual(part: Part, kind: string, start: number): Asked {
-  return { row: 'her', part, kind, start, ...USUAL[part], ...OWN[kind] }
+  return { row: 'her', part, kind, start, ...USUAL[part], ...OWN[kind], ...ACTED[kind] }
 }
 
 /** The same of every part, and of the kinds that are otherwise, in seconds and shares; and how long each takes to come and to go. */
-export const usuals = () => ({
+export const usuals = (acts = false) => ({
   ...Object.fromEntries((Object.keys(USUAL) as Part[]).filter(part => part !== 'performance').map(part => [part, { ...USUAL[part], ...(part === 'light' ? {} : { fadeIn: FADES[part][0], fadeOut: FADES[part][1] }) }])),
   ...OWN,
+  ...(acts ? ACTED : {}),
 })
 
 /** When a segment is best looked at: a drawn arm is up later than it is asked for, and a caption or a shot is there once it has come. */

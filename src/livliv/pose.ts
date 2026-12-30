@@ -18,6 +18,8 @@ const MOUTHS: Record<Mouth, { open: number, wide: number }> = {
   closed: { open: 0, wide: 0 },
   narrow: { open: 0.3, wide: 0.8 },
 }
+/** How far her body turns beside what it goes along with her head, degrees. */
+const TURNS = 10
 /** Below about this her player keeps the mouth shut: what is said softly is still seen to be said. */
 const SEEN = 0.2
 
@@ -41,6 +43,10 @@ export interface Pose {
   move: { x: number, y: number, s: number }
   /** How far she goes down in the knees, a share of her height, 0 or less. */
   crouch: number
+  /** How far her body goes along with her head, degrees for a degree, how much of that is asked for, and how far it turns at most. */
+  body: { yaw: number, follow: number, farthest: number }
+  /** How much nearer one of the player's own moves has her come, of `move.s`; 1 without. */
+  scale: number
 }
 
 const bounded = (value: number, least: number, most: number) => Math.max(least, Math.min(most, value))
@@ -48,9 +54,10 @@ const bounded = (value: number, least: number, most: number) => Math.max(least, 
 /**
  * `faces`: how much of each drawn face there is; `open`: her lids in a blink, 1 when there is none; `breath`: 0 to 1.
  * `grounded`: she is drawn from head to foot, and stands: her feet stay where they are.
+ * `yaw`: how much of her head's turn the player has her body go along with, degrees for a degree.
  */
-export function poseOf({ driver, mouth }: Pick<Moment, 'driver' | 'mouth'>, { faces, open, breath, grounded }: { faces: ReadonlyMap<string, number>, open: number, breath: number, grounded: boolean }): Pose {
-  const { headYaw = 0, headPitch = 0, headRoll = 0, bodyLean = 0, bodyPitch = 0, bodyLift: lift = 0, gazeX = 0, gazeY = 0, lidL = 1, lidR = 1, browLift = 0, browLiftL = 0, browLiftR = 0, anger = 0, jaw = 0, mouthWide = 0, mouthRound = 0 } = driver
+export function poseOf({ driver, mouth }: Pick<Moment, 'driver' | 'mouth'>, { faces, open, breath, grounded, yaw = 0 }: { faces: ReadonlyMap<string, number>, open: number, breath: number, grounded: boolean, yaw?: number }): Pose {
+  const { headYaw = 0, headPitch = 0, headRoll = 0, bodyLean = 0, bodyPitch = 0, bodyLift: lift = 0, torsoTurn = 0, torsoFollow = 1, gazeX = 0, gazeY = 0, lidL = 1, lidR = 1, browLift = 0, browLiftL = 0, browLiftR = 0, anger = 0, jaw = 0, mouthWide = 0, mouthRound = 0 } = driver
   // It rises as far as anyone, and no farther.
   const bodyLift = Math.max(-1, Math.min(1, lift))
   let [opened, wide] = [jaw, mouthWide - mouthRound]
@@ -61,12 +68,14 @@ export function poseOf({ driver, mouth }: Pick<Moment, 'driver' | 'mouth'>, { fa
     opened *= driver.mouthScale ?? 1
     wide = MOUTHS[mouth].wide
   }
+  // The player adds what her body goes along with her head. Turned by itself it goes as far as it does with that.
+  const [along, farthest, follow] = [headYaw * 30 * yaw, TURNS + 30 * yaw, bounded(torsoFollow, 0, 1)]
   const brow = (own: number) => bounded(browLift + own - 0.6 * anger, -1, 1)
   const { smile = 0, ...others } = [...faces].reduce<Record<string, number>>((drawn, [kind, share]) => ({ ...drawn, [DRAWN[kind]]: Math.max(drawn[DRAWN[kind]] ?? 0, share) }), {})
   return {
     params: {
       angleX: headYaw * 30, angleY: headPitch * 30, angleZ: headRoll * 30,
-      bodyX: 0, bodyZ: bounded(bodyLean, -1, 1) * 10, breath,
+      bodyX: bounded(bounded(torsoTurn, -1, 1) * farthest + follow * along, -farthest, farthest) - along, bodyZ: bounded(bodyLean, -1, 1) * 10, breath,
       eyeLOpen: bounded(Math.min(lidL, open), 0, 1), eyeROpen: bounded(Math.min(lidR, open), 0, 1),
       // Her player looks up where a film's driver looks down.
       eyeBallX: bounded(gazeX, -1, 1), eyeBallY: bounded(-gazeY, -1, 1),
@@ -76,5 +85,7 @@ export function poseOf({ driver, mouth }: Pick<Moment, 'driver' | 'mouth'>, { fa
     faces: others,
     move: { x: 0, y: grounded ? 0 : 0.015 * bodyLift, s: 1 + (grounded ? 0.012 * Math.max(0, bodyLift) + 0.015 * bodyPitch : 0.03 * bodyPitch) },
     crouch: grounded ? 0.03 * Math.min(0, bodyLift) : 0,
+    body: { yaw, follow, farthest },
+    scale: 1,
   }
 }

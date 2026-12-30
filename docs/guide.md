@@ -133,7 +133,7 @@ Add these under **Source**. Files are copied into the app, and the originals are
 
 The timeline holds segments. Drag a segment to move it, drag its ends to change its length, or split or delete it. The panel on the right sets its amount, start, length, easing, and how it fades in and out. Moves, shots and scenes on the right are added at the playhead with a click, or dragged onto the timeline. Segments snap to the beats. A film can be up to 20 minutes long.
 
-Two moves of the same part can go on at once: a tilt during a turn, a nod while looking aside, a blush with a smile. A move added over one that goes another way combines with it; change this under **With moves of the same part**, where **Replace** has the later one take over. A wink shuts one eye over whatever face there is, and a symbol goes beside the head over it. **Moving** expressions go on living for as long as their segment lasts. One brow can be raised by itself. The small moves of the body, **Lift hand slightly**, **Shrug**, **Sigh**, **Bounce** and **Startle**, are done once, or as often as you set, on top of whatever else goes on. A waving hand has a speed and an amount, where the character's arm has bones.
+Two moves of the same part can go on at once: a tilt during a turn, a nod while looking aside, a blush with a smile. A move added over one that goes another way combines with it; change this under **With moves of the same part**, where **Replace** has the later one take over. A wink shuts one eye over whatever face there is, and a symbol goes beside the head over it. **Moving** expressions go on living for as long as their segment lasts. One brow can be raised by itself. The small moves of the body, **Lift hand slightly**, **Shrug**, **Sigh**, **Bounce** and **Startle**, are done once, or as often as you set, on top of whatever else goes on. A LivLiv character has more of these under **Body › LivLiv**: the moves of LivLiv's own player, such as leaning in, turning away or a bow. Those that go to a side have a **Direction**. A waving hand has a speed and an amount, where the character's arm has bones.
 
 An expression fades in unless you choose another way under **Change**: **Natural**, **Sudden** with a small start, **Slow**, or **Paused**, where the figure is still for a moment first. **By way of** has it pass through another expression on the way.
 
@@ -242,7 +242,7 @@ It must ask you before it deletes a figure, saves to a connected site, changes t
 
 | | LivLiv (`.livliv`) | Catchlight (`.clm`) |
 | --- | --- | --- |
-| In films | Yes, drawn by LivLiv's player, without gestures or light | Yes, drawn by Catchlight's player, with the movements the file provides |
+| In films | Yes, drawn by LivLiv's player, with its own moves, without gestures or light | Yes, drawn by Catchlight's player, with the movements the file provides |
 | In actions and dialogue | After conversion | No |
 | Editing | After conversion | No |
 
