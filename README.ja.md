@@ -70,7 +70,7 @@ Charamove Studio で編集するデータを**フィギュア**と呼びます�
 
 ## インストール
 
-[最新リリース](https://github.com/Myriad-You/charamove-studio/releases/latest)から、お使いの OS のインストーラーをダウンロードしてください。
+[最新リリース](https://github.com/AnivataAI/charamove-studio/releases/latest)から、お使いの OS のインストーラーをダウンロードしてください。
 
 | OS | インストーラー | 状況 |
 | --- | --- | --- |

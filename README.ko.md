@@ -70,7 +70,7 @@ Charamove Studio는 **피규어**를 다룹니다. 피규어는 여러 레이어
 
 ## 설치
 
-[최신 릴리스](https://github.com/Myriad-You/charamove-studio/releases/latest)에서 시스템에 맞는 설치 파일을 내려받으세요.
+[최신 릴리스](https://github.com/AnivataAI/charamove-studio/releases/latest)에서 시스템에 맞는 설치 파일을 내려받으세요.
 
 | 시스템 | 설치 파일 | 상태 |
 | --- | --- | --- |

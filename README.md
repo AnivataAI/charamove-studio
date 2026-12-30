@@ -70,7 +70,7 @@ Characters belong to their authors. Check the terms of a character before you pu
 
 ## Install
 
-Download the installer for your system from the [latest release](https://github.com/Myriad-You/charamove-studio/releases/latest).
+Download the installer for your system from the [latest release](https://github.com/AnivataAI/charamove-studio/releases/latest).
 
 | System | Installer | Status |
 | --- | --- | --- |
