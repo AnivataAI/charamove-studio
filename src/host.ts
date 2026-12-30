@@ -91,7 +91,18 @@ export interface LayerPut {
 }
 
 /** The account signed in to. `name` is empty when it could not be read yet; `ended`: it has to be signed in to again. */
-export interface AccountKnown { name: string, points: number | null, ended: boolean }
+export interface AccountKnown {
+  name: string
+  avatar_png?: string | null
+  points: number | null
+  ended: boolean
+  mode?: 'legacy' | 'short' | 'memory' | 'saved' | 'uncertain'
+  /** Earliest automatic check in Unix seconds. A saved account needs one immediately on startup. */
+  renew_at?: number | null
+}
+/** A handoff preview only. The transfer identifier, sign-in token and staging path stay in the shell. */
+export interface AccountSelection { job_id: string, expires_at: number }
+export interface AccountInbox { pending: AccountSelection | null, session_hint?: string }
 /** The image service in use, and which of its models draws. */
 export interface ImageChosen { service: 'google' | 'openai' | 'openrouter', model: string }
 
@@ -272,6 +283,8 @@ export interface StudioHost {
   accountLeave(): Promise<boolean>
   /** Opens the page a code is typed into, or the account's own, in the browser. */
   accountPage(page: 'connect' | 'account'): Promise<void>
+  accountHandoff(): Promise<AccountInbox>
+  accountReceive(selection: AccountSelection): Promise<Figure>
   /** Has it draw that layer anew by `words`, from `drawn` when that was made from it, and takes that in as `putLayer` does. `figure`: a PNG of all of her on the canvas. */
   repaintLayer(base: string, id: string, layer: string, drawn: Redrawn | null, words: string, figure: Uint8Array): Promise<LayerPut>
   /** Takes in a picture for a new piece; `left`, `top`: where its drawn part sat in the file. */
@@ -428,6 +441,8 @@ export const desktopHost: StudioHost = {
   accountLook: () => invoke('account_look'),
   accountLeave: () => invoke('account_leave'),
   accountPage: page => invoke('account_page', { page }),
+  accountHandoff: () => invoke('account_handoff'),
+  accountReceive: selection => invoke('account_receive', { selection }),
   repaintLayer: (base, id, layer, drawn, words, figure) => invoke('repaint_layer', figure, {
     headers: { 'x-layer': inHeader({ base, id, layer, drawn, words }) },
   }),

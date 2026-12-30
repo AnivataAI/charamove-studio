@@ -16,7 +16,9 @@ The switch at the top left chooses between **Figure** and **Animation**. The lis
 - Undo and redo every change with ⌘Z and ⇧⌘Z. On Windows and Linux, use Ctrl in place of ⌘ throughout.
 - ⌘/ lists all shortcuts. ⌘, opens the settings.
 - When there is a newer version, **Update** appears at the top. It is downloaded when you ask for it and put in place when you restart the app; your figures, films and unsaved changes stay, but not brush strokes that are not a piece yet. Settings › About checks for one at any time.
-- To sign in to your Anivata account, open the settings and choose **Sign in**. A window shows a code. **Copy code and open page** opens your browser; enter the code there and allow it. Closing the window cancels the sign-in. The settings then show your name and available points. A sign-in lasts a few hours. **Sign out** ends it at once.
+- To sign in to your Anivata account, open the settings and choose **Sign in**. Your browser opens. Check that the code there is the one in the app, and allow access. If the browser did not open, choose **Copy code and reopen page** and enter the code within 10 minutes. Closing the window cancels the sign-in. The settings then show your profile picture, name and available points.
+- On the web page you can choose to stay signed in on this device. The sign-in is then kept in the system's key store and renewed while you use the app; after 90 days without use, sign in again. Otherwise it ends after some hours or when the app is closed.
+- **Sign out** ends the sign-in at once. If Anivata could not be told, revoke it under **Connected apps** on the website.
 - Right-click a figure, version, piece, joint, film, segment or picture to see its actions.
 - The app is in English, Chinese and Japanese, and has a light and a dark appearance.
 
@@ -27,6 +29,12 @@ A figure is made of **pieces**, such as a necklace or a blouse. Each piece is dr
 ### Open and manage
 
 Choose **Open › Open figure or project…** and select a `.chara` file, or drop the file on the window. A `.chara` file holds a figure in the **Charamove** format. A figure can also be a folder with `manifest.json` and `atlas.png`: choose **Open › Open figure folder…**, or drop the folder. The figure is copied into the app's library, and the original stays as it was.
+
+To receive a figure from Anivata, sign in to your account in the settings. On the website, send the finished figure to this sign-in. Then choose **Settings › Receive a figure from Anivata**, check the first nine characters of the job ID, and choose **Receive**. The figure is added to the library and opened.
+
+If the website lists several sign-ins, choose **Receive a figure from Anivata** first: the six characters shown after **This session** are those of this one.
+
+What was sent can be received once, for up to five minutes, and only the latest is kept. If the download stops, send the figure again. For a figure over 256 MiB, download its `.chara` file and open it.
 
 Some other programs use `.chara` for files of their own. Those cannot be opened here. A figure made in a newer way than this version of the app knows is not opened either: the app says that it has to be updated.
 

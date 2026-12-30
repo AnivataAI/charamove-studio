@@ -2,7 +2,7 @@
 
 import type { Account } from './account'
 import type { Mood } from './Anivata'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import { accountError } from './AccountField'
 import { AnivataMark, Holder, Residents } from './Anivata'
 import { useAccount } from './account'
@@ -12,8 +12,7 @@ import { Sheet } from './Sheet'
 
 export function AccountSheet({ account, onClose }: { account: Account, onClose: () => void }) {
   const { known, code, busy, problem } = useAccount(account)
-  /** The page was opened: it is that one that is waited for now. */
-  const [opened, setOpened] = useState(false)
+  const waiting = code !== null
   const close = () => {
     account.stop()
     account.hush()
@@ -24,16 +23,14 @@ export function AccountSheet({ account, onClose }: { account: Account, onClose: 
   const open = async () => {
     // The code is on the screen too, to be typed.
     if (code !== null) await navigator.clipboard.writeText(code).catch(console.error)
-    setOpened(true)
     await account.open('connect')
   }
   const again = () => {
-    setOpened(false)
     void account.signIn()
   }
   const inside = !busy && code === null && known !== null && !known.ended
   const failed = !busy && code === null && !inside
-  const mood: Mood = inside ? 'glad' : failed ? 'asleep' : opened ? 'waiting' : 'calm'
+  const mood: Mood = inside ? 'glad' : failed ? 'asleep' : waiting ? 'waiting' : 'calm'
   // One that was let in and at once let go has no other reason.
   const why = problem ?? (failed ? 'account-ended' : null)
   const wrong = why && <p className="note" role="alert">{accountError(why)}</p>
@@ -47,7 +44,7 @@ export function AccountSheet({ account, onClose }: { account: Account, onClose: 
     place.current?.closest('dialog')?.focus()
   }, [step])
   return (
-    <Sheet title={inside ? copy.accountDone : failed ? copy.accountFailed : copy.accountEnter} onClose={close} onEnter={inside ? close : failed ? again : code !== null ? () => void open() : undefined}>
+    <Sheet title={inside ? copy.accountDone : failed ? copy.accountFailed : copy.accountEnter} onClose={close} onEnter={inside ? close : failed ? again : code !== null && problem === 'account-page' ? () => void open() : undefined}>
       <div className="account-art">
         <AnivataMark width={152} />
         <Residents key={mood === 'glad' ? 'glad' : 'here'} mood={mood} />
@@ -56,7 +53,7 @@ export function AccountSheet({ account, onClose }: { account: Account, onClose: 
         {inside
           ? (
               <>
-                <Holder name={known.name} points={known.points} unnamed={copy.account} unit={copy.accountPoints} />
+                <Holder name={known.name} avatar={known.avatar_png} points={known.points} unnamed={copy.account} unit={copy.accountPoints} />
                 {wrong}
                 <Button main wide onClick={close}>{copy.accountFinish}</Button>
               </>
@@ -85,8 +82,8 @@ export function AccountSheet({ account, onClose }: { account: Account, onClose: 
                     {[...code ?? '    -    '].map((letter, at) => letter === '-' ? <i key={at}>-</i> : <span key={at}>{letter.trim()}</span>)}
                   </output>
                   {wrong}
-                  <Button main={!opened} wide disabled={code === null} onClick={() => void open()}>{opened ? copy.accountReopen : copy.accountOpen}</Button>
-                  <p className="account-wait" role="status">{opened && <span aria-hidden><i /><i /><i /></span>}{opened ? copy.accountWaiting : copy.accountLasts}</p>
+                  <Button main={problem === 'account-page'} wide disabled={!waiting} onClick={() => void open()}>{copy.accountReopen}</Button>
+                  <p className="account-wait" role="status">{waiting && <span aria-hidden><i /><i /><i /></span>}{waiting ? copy.accountWaiting : copy.accountLasts}</p>
                 </>
               )}
       </div>

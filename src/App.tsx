@@ -209,7 +209,7 @@ const NONE_UP: { hand: ReturnType<typeof handsOf>[number], by: typeof NO_REACH }
 /** The figure's workspace. */
 interface Asking { going: boolean, /** Why what the service drew last came to nothing. */ wrong?: string, /** By which words what is on her was drawn. */ words?: string, end: (answered: Answer | { held: string[] }) => void }
 
-export function App({ host, desk, updates, account, shown: onScreen, covered, settings, switcher, agents, onConnect, onSettings, onKnown, handed, onFilmProject }: {
+export function App({ host, desk, updates, account, shown: onScreen, covered, settings, switcher, agents, onConnect, onSettings, onFigures, onKnown, handed, onFilmProject }: {
   host: StudioHost
   /** Where an AI finds the figure that is open. */
   desk: FigureDesk
@@ -227,6 +227,7 @@ export function App({ host, desk, updates, account, shown: onScreen, covered, se
   /** Connects an AI, while none is. */
   onConnect: (() => void) | null
   onSettings: (open: boolean) => void
+  onFigures: () => void
   /** Told of the figures there are, here and on the site. */
   onKnown: (known: { figures: Figure[], site: SiteState }) => void
   /** The file of a figure's project, opened in the other workspace. */
@@ -566,6 +567,17 @@ export function App({ host, desk, updates, account, shown: onScreen, covered, se
     const taken = await takeProject(host, path, { onShare: () => {}, signal: signal ?? new AbortController().signal })
     await desk.came(taken.figures)
     return taken
+  }
+
+  const received = (figure: Figure) => {
+    onSettings(false)
+    onFigures()
+    void run('working', async () => {
+      // In the list first: it was sent once only.
+      setFigures(await host.figures())
+      if (opened) await settle()
+      await show(figure, true)
+    })
   }
 
   const openFrom = (path: string) => run('working', async () => {
@@ -2555,7 +2567,7 @@ export function App({ host, desk, updates, account, shown: onScreen, covered, se
       )}
     </div>
     {/* Beside the workspace, not in it: it opens over the other one too. */}
-    {settings && <SettingsSheet account={account} link={link} image={image} busy={!free} version={host.version} updates={updates} onClose={() => onSettings(false)} />}
+    {settings && <SettingsSheet account={account} link={link} image={image} busy={!free} version={host.version} updates={updates} onClose={() => onSettings(false)} onReceived={received} />}
     </>
   )
 }

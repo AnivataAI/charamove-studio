@@ -11,7 +11,7 @@ import small from './brand/anivata/anivata-small.svg'
 import point from './brand/anivata/point.webp'
 import ai from './brand/anivata/resident-ai.svg?raw'
 import person from './brand/anivata/resident-hu.svg?raw'
-import { language } from './copy'
+import { copy, language } from './copy'
 
 export function AnivataMark({ width }: { width: number }) {
   const dark = useSyncExternalStore(onAppearance, appearance) === 'dark'
@@ -60,11 +60,14 @@ export function Residents({ mood = 'calm', peeking = false }: { mood?: Mood, /**
   )
 }
 
-/** Who is signed in: the first letter of the name, and what can be spent. */
-export function Holder({ name, points, unnamed, unit }: { name: string, points: number | null, unnamed: string, unit: (points: number) => string }) {
+/** Show the account picture or initial, name and available points. */
+export function Holder({ name, avatar, points, unnamed, unit }: { name: string, avatar?: string | null | undefined, points: number | null, unnamed: string, unit: (points: number) => string }) {
   return (
     <div className="holder">
-      <span className="initial" aria-hidden>{[...name.trim()][0]?.toUpperCase() ?? '·'}</span>
+      <span className="initial">
+        <span aria-hidden>{[...name.trim()][0]?.toUpperCase() ?? '·'}</span>
+        {avatar && <img key={avatar} alt={copy.accountAvatar} src={`data:image/png;base64,${avatar}`} draggable={false} onError={event => { event.currentTarget.hidden = true }} />}
+      </span>
       <div>
         <b>{name || unnamed}</b>
         {points !== null && <span className="points"><img src={point} alt="" draggable={false} />{points.toLocaleString(language)}<small>{unit(points)}</small></span>}

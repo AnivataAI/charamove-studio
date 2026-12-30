@@ -42,6 +42,7 @@ export function Shell({ host }: { host: StudioHost }) {
   const [figureDesk] = useState(() => new FigureDesk())
   const [updates] = useState(() => new Updates(host))
   const [account] = useState(() => new Account(host))
+  useEffect(() => account.watch(), [account])
   useLookingForUpdates(updates)
   const [updating, setUpdating] = useState(false)
   // An AI's first call takes the animation up, not to the front: it may only ask what there is.
@@ -88,7 +89,7 @@ export function Shell({ host }: { host: StudioHost }) {
   )
   return (
     <>
-      <App host={host} desk={figureDesk} updates={updates} account={account} shown={!animating} covered={helping || updating} settings={settings} switcher={segments} agents={mark(false)} onConnect={connect} onSettings={setSettings} onKnown={setKnown} handed={given?.to === 'figure' ? given : null} onFilmProject={give('animation')} />
+      <App host={host} desk={figureDesk} updates={updates} account={account} shown={!animating} covered={helping || updating} settings={settings} switcher={segments} agents={mark(false)} onConnect={connect} onSettings={setSettings} onFigures={() => show('figure')} onKnown={setKnown} handed={given?.to === 'figure' ? given : null} onFilmProject={give('animation')} />
       {begun && AnimationWorkspace && (
         <AnimationWorkspace host={host} desk={desk} figureDesk={figureDesk} known={known} shown={animating} covered={helping || updating || settings} switcher={segments} agents={mark(true)} onConnect={connect} onFigures={() => show('figure')} handed={given?.to === 'animation' ? given : null} onFigureProject={give('figure')} onSettings={() => setSettings(true)} onReady={begin} onShow={() => ask('animation')} />
       )}

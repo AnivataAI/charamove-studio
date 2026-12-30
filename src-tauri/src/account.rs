@@ -1,11 +1,8 @@
-//! The user's Anivata account: signing in to it, and what of it the studio shows, the name and the points left.
+//! Anivata sign-in and the account shown in Studio.
 //!
-//! The password never comes here. The service gives a short code, which the user types into its page in their
-//! browser and allows there; meanwhile the page of the studio has this side ask, every few seconds, whether they
-//! have. What it gets then may read the account's id, name and points and nothing else, and ends by itself after
-//! some hours. That token is in the system's key store; the name and the points as they were last read are in
-//! `account.json`.
-//! Nothing is asked of the service unless the user signs in, out, or looks at the settings while signed in.
+//! The browser opens the approval page with a public code. Studio polls for a short-lived, read-only grant.
+//! Passwords stay in the browser. Only an approved refresh token can be saved in the system key store.
+//! The picture and access token stay in memory. The shell renews an active sign-in before it expires.
 //!
 //! What goes wrong is told by a short code (`account-…`) the page has words for.
 
@@ -21,25 +18,42 @@ use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
 use crate::site::Secrets;
 
+mod handoff;
+mod session;
+pub use handoff::{Inbox, Selection};
+use session::{Grant, Session};
+pub use session::Mode;
+
 const HOME: &str = "https://anivata.app";
 const CLIENT: &str = "charamove-studio";
-const SCOPE: &str = "profile points:read";
-/// What its token is kept under.
+const OLD_SCOPE: &str = "profile points:read";
+const SCOPE: &str = "profile avatar:read points:read";
+/// Earlier versions kept an access token here. Read only to migrate an existing grant.
 const SLOT: &str = "anivata-account";
 const ASKING: Duration = Duration::from_secs(15);
 const ANSWER_MAX: u64 = 64 * 1024;
-/// The longest a sign-in or a code may be said to hold, in seconds.
-const LONGEST: u64 = 86_400;
+/// The device code and the granted session have separate lifetimes.
+const CODE_TTL: u64 = 600;
+const SESSION_TTL: u64 = 8 * 3600;
 /// How much longer to wait between two questions once the service finds them too many.
 const SLOWER: u64 = 5;
+/// The grant is not the studio's, or not what was allowed. Told as another code outside this module.
+const ANOTHERS: &str = "another's grant";
 
 /// `account.json`.
-#[derive(Serialize, Deserialize)]
+#[derive(Default, Serialize, Deserialize)]
 struct Kept {
     name: String,
+    // Sessions saved before the avatar permission was added keep their original scope.
+    #[serde(default)]
+    avatar_granted: bool,
     points: Option<i64>,
-    /// When the sign-in ends, in seconds since 1970; 0 once it is known to have.
+    /// Access and refresh deadlines, in seconds since 1970.
     until: u64,
+    #[serde(default)]
+    refresh_until: u64,
+    #[serde(default)]
+    mode: Mode,
 }
 
 /// The account as the page shows it.
@@ -47,9 +61,14 @@ struct Kept {
 pub struct Known {
     /// Empty when it could not be read yet.
     pub name: String,
+    /// 64 × 64 PNG, in memory only and only after verifying this session.
+    pub avatar_png: Option<String>,
     pub points: Option<i64>,
     /// It has to be signed in to again.
     pub ended: bool,
+    pub mode: Mode,
+    /// Earliest automatic check, in seconds since 1970. No credentials cross the bridge.
+    pub renew_at: Option<u64>,
 }
 
 /// What the user types into the service's page, and after how many seconds to ask whether they allowed it.
@@ -79,6 +98,7 @@ pub enum Page {
 #[derive(Clone)]
 struct Trying {
     device: String,
+    code: String,
     wait: u64,
     until: Instant,
 }
@@ -89,8 +109,10 @@ pub struct Account {
     agent: ureq::Agent,
     home: String,
     trying: Mutex<Option<Trying>>,
+    /// Only an explicitly requested preview can be confirmed. Its transfer ID stays here.
+    offered: Mutex<Option<handoff::Offer>>,
     /// Held while what is kept is changed: a look does not bring back what was signed out of meanwhile.
-    changing: Mutex<()>,
+    changing: Mutex<Session>,
 }
 
 fn now() -> u64 {
@@ -98,13 +120,21 @@ fn now() -> u64 {
 }
 
 /// A number of seconds in `value`, when it is one that can be meant.
-fn seconds(value: &Value) -> Result<u64, String> {
-    value.as_u64().filter(|seconds| (1..=LONGEST).contains(seconds)).ok_or_else(|| "account-answer".into())
+fn seconds(value: &Value, max: u64) -> Result<u64, String> {
+    value.as_u64().filter(|seconds| (1..=max).contains(seconds)).ok_or_else(|| "account-answer".into())
 }
 
 /// Text that can be sent back in a request.
 fn plain(value: &Value) -> Result<&str, String> {
     value.as_str().filter(|text| !text.is_empty() && text.len() <= 512 && text.bytes().all(|byte| byte.is_ascii_graphic())).ok_or_else(|| "account-answer".into())
+}
+
+// Only the fixed thumbnail format is displayed. Never fetch an external image URL.
+fn avatar(png: &str) -> bool {
+    png.len() <= 32768 && png.len().is_multiple_of(4)
+        && png.starts_with("iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAY")
+        && png.trim_end_matches('=').len() >= png.len().saturating_sub(2)
+        && png.trim_end_matches('=').bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'/'))
 }
 
 fn refused(status: StatusCode) -> String {
@@ -124,11 +154,13 @@ impl Account {
             .max_redirects(0)
             .max_redirects_will_error(false)
             .user_agent("charamove-studio")
+            .timeout_resolve(Some(Duration::from_secs(5)))
+            .timeout_connect(Some(Duration::from_secs(8)))
             .timeout_global(Some(ASKING))
             .tls_config(TlsConfig::builder().provider(TlsProvider::NativeTls).root_certs(RootCerts::PlatformVerifier).build())
             .build()
             .new_agent();
-        Self { file, secrets, agent, home: HOME.into(), trying: Mutex::default(), changing: Mutex::default() }
+        Self { file, secrets, agent, home: HOME.into(), trying: Mutex::default(), offered: Mutex::default(), changing: Mutex::default() }
     }
 
     fn kept(&self) -> Option<Kept> {
@@ -136,33 +168,54 @@ impl Account {
     }
 
     fn keep(&self, kept: &Kept) -> Result<Known, String> {
-        fs::write(&self.file, serde_json::to_vec_pretty(kept).map_err(|error| error.to_string())?).map_err(|error| error.to_string())?;
+        use std::io::Write;
+        let mut file = tempfile::NamedTempFile::new_in(self.file.parent().ok_or("account-save")?).map_err(|_| "account-save")?;
+        file.write_all(&serde_json::to_vec_pretty(kept).map_err(|_| "account-save")?).map_err(|_| "account-save")?;
+        file.as_file().sync_all().map_err(|_| "account-save")?;
+        file.persist(&self.file).map_err(|_| "account-save")?;
         Ok(shown(kept))
     }
 
     /// The account signed in to, as it was last read; nothing is asked of the service or the key store.
     pub fn known(&self) -> Option<Known> {
-        self.kept().as_ref().map(shown)
+        let session = self.changing.lock().expect("account lock");
+        let mut known = shown(&self.kept()?);
+        if !known.ended && session.access.is_none() {
+            match known.mode {
+                Mode::Saved | Mode::Legacy => known.renew_at = Some(0),
+                _ => known.ended = true,
+            }
+        }
+        Some(known)
     }
 
     /// Begins signing in; one begun before is given up.
     pub fn begin(&self) -> Result<Begun, String> {
         self.stop();
+        let _changing = self.changing.lock().expect("account lock");
         let started = Instant::now();
-        let given = self.ask("device", None, Some(&json!({ "client_id": CLIENT, "scope": SCOPE })))?;
+        let request = json!({ "client_id": CLIENT, "scope": SCOPE, "keep_signed_in": true });
+        let given = match self.ask("device", None, Some(&request)) {
+            // Older services reject unknown fields. Never ask for broader permissions.
+            Err(why) if matches!(why.as_str(), "account-refused 400" | "account-refused 422") =>
+                self.ask("device", None, Some(&json!({ "client_id": CLIENT, "scope": SCOPE })))?,
+            result => result?,
+        };
         let code = plain(&given["user_code"])?;
         let bytes = code.as_bytes();
         // The page it is typed into is the one the studio opens, whatever the answer says.
         if bytes.len() != 9 || bytes[4] != b'-' || !bytes.iter().enumerate().all(|(at, byte)| at == 4 || byte.is_ascii_alphanumeric()) || given["verification_uri"] != format!("{}/connect", self.home) {
             return Err("account-answer".into());
         }
-        let (lasts, wait) = (seconds(&given["expires_in"])?, seconds(&given["interval"])?);
-        *self.trying.lock().expect("account lock") = Some(Trying { device: plain(&given["device_code"])?.into(), wait, until: started + Duration::from_secs(lasts) });
+        let lasts = seconds(&given["expires_in"], CODE_TTL)?;
+        let wait = seconds(&given["interval"], lasts)?;
+        *self.trying.lock().expect("account lock") = Some(Trying { device: plain(&given["device_code"])?.into(), code: code.to_ascii_uppercase(), wait, until: started + Duration::from_secs(lasts) });
         Ok(Begun { code: code.into(), wait })
     }
 
     /// Whether the user has allowed what `begin` began. To be asked no sooner than after the wait it gives.
     pub fn asked(&self) -> Result<Asked, String> {
+        let mut session = self.changing.lock().expect("account lock");
         let mut trying = self.trying.lock().expect("account lock").clone().ok_or("account-stopped")?;
         if Instant::now() >= trying.until {
             self.stop();
@@ -172,7 +225,7 @@ impl Account {
         let state = answer.as_ref().ok().and_then(|answer| answer["status"].as_str()).unwrap_or_default().to_owned();
         let mut pause = 0;
         let ending = match (&answer, state.as_str()) {
-            (Ok(answer), "authorized") => return self.enter(&trying, answer),
+            (Ok(answer), "authorized") => return self.enter(&mut session, &trying, answer),
             (Ok(_), "authorization_pending") => None,
             (Ok(_), "slow_down") => {
                 trying.wait += SLOWER;
@@ -204,43 +257,51 @@ impl Account {
     }
 
     /// Keeps what the service gave once the user allowed it, unless it was given up before the end of that.
-    fn enter(&self, trying: &Trying, given: &Value) -> Result<Asked, String> {
-        let token = plain(&given["access_token"]);
-        let _changing = self.changing.lock().expect("account lock");
-        let wanted = || self.trying.lock().expect("account lock").as_ref().is_some_and(|held| held.device == trying.device);
-        let before = self.kept();
-        let kept = (|| {
-            if !wanted() {
-                return Err("account-stopped".to_owned());
+    fn enter(&self, session: &mut Session, trying: &Trying, given: &Value) -> Result<Asked, String> {
+        let matches = |held: &Trying| held.device == trying.device;
+        let finish = || self.trying.lock().expect("account lock").take_if(|held| matches(held)).is_some();
+        let result = (|| {
+            if !self.trying.lock().expect("account lock").as_ref().is_some_and(matches) {
+                return Err("account-stopped".into());
             }
-            let token = token.clone()?;
-            if given["token_type"] != "Bearer" || given["scope"] != SCOPE {
-                return Err("account-answer".into());
+            let grant = Grant::parse(given)?;
+            let mut kept = Kept { avatar_granted: true, ..Kept::default() };
+            // Check the grant before replacing any local state. A brief outage can be retried later.
+            let picture = match self.read(&mut kept, &grant.access) {
+                Err(why) if why == ANOTHERS => return Err("account-answer".into()),
+                Err(why) if matches!(why.as_str(), "account-unreachable" | "account-down" | "account-busy") => None,
+                other => other?,
+            };
+            if !finish() {
+                return Err("account-stopped".into());
             }
-            let until = now() + seconds(&given["expires_in"])?;
-            self.secrets.set(SLOT, token).map_err(|_| "account-key-store")?;
-            let known = self.keep(&Kept { name: String::new(), points: None, until }).inspect_err(|_| self.secrets.forget(SLOT))?;
-            // Signed in, even when the name cannot be read just now.
-            Ok(self.read().unwrap_or(known))
+            self.clear_offer();
+            session.unkept = false;
+            let mut known = self.save(session, &mut kept, grant)?;
+            known.avatar_png = picture;
+            Ok(Asked::In { known })
         })();
-        let given_up = self.trying.lock().expect("account lock").take_if(|held| held.device == trying.device).is_none();
-        match kept {
-            Ok(known) if !given_up => Ok(Asked::In { known }),
-            kept => {
-                if kept.is_ok() {
-                    self.secrets.forget(SLOT);
-                    let _ = match before {
-                        Some(before) => self.keep(&before).map(drop),
-                        None => fs::remove_file(&self.file).map_err(|error| error.to_string()),
-                    };
-                }
-                // Not to be left open there with no one here to use it.
-                if let Ok(token) = token {
-                    let _ = self.ask("logout", Some(token), None);
-                }
-                Err(kept.err().unwrap_or_else(|| "account-stopped".into()))
+        if result.is_err() {
+            finish();
+            self.revoke_answer(given);
+        }
+        result
+    }
+
+    /// Only the public comparison code goes in the fragment. The webview cannot supply the URL.
+    fn page_url(&self, page: Page) -> Result<String, String> {
+        match page {
+            Page::Account => Ok(format!("{HOME}/account")),
+            Page::Connect => {
+                let trying = self.trying.lock().expect("account lock");
+                let code = &trying.as_ref().filter(|attempt| attempt.until > Instant::now()).ok_or("account-stopped")?.code;
+                Ok(format!("{HOME}/connect#app/{CLIENT}/{code}"))
             }
         }
+    }
+
+    pub fn open(&self, page: Page) -> Result<(), String> {
+        open_browser(self.page_url(page)?)
     }
 
     /// Gives up signing in.
@@ -250,61 +311,67 @@ impl Account {
 
     /// Reads the name and the points anew; `None` when no one is signed in.
     pub fn look(&self) -> Result<Option<Known>, String> {
-        let _changing = self.changing.lock().expect("account lock");
-        match self.known() {
-            Some(known) if !known.ended => self.read().map(Some),
-            known => Ok(known),
-        }
-    }
-
-    fn read(&self) -> Result<Known, String> {
-        let kept = self.kept().ok_or("account-ended")?;
-        let read = (|| {
-            let token = self.secrets.get(SLOT).map_err(|_| "account-key-read")?.ok_or("account-ended")?;
-            let profile = self.ask("profile", Some(&token), None)?;
-            let name = profile["display_name"].as_str().ok_or("account-answer")?.trim().to_owned();
-            let points = self.ask("points", Some(&token), None)?["points"].as_i64().ok_or("account-answer")?;
-            self.keep(&Kept { name, points: Some(points), until: kept.until })
-        })();
-        match read {
-            // Taken back in the account's own settings, or the account is closed.
-            Err(why) if why == "account-ended" => {
-                self.secrets.forget(SLOT);
-                self.keep(&Kept { until: 0, ..kept })
+        match self.connected(|token, kept| {
+            let picture = self.read(kept, token).map_err(|why| {
+                // Do not keep displaying a cached identity if the grant is another's. An answer that is not understood ends nothing.
+                if why == ANOTHERS { "account-ended".to_owned() } else { why }
+            })?;
+            let mut known = self.keep(kept)?;
+            if !known.ended {
+                known.avatar_png = picture;
             }
-            read => read,
+            Ok(known)
+        }) {
+            Ok(known) => Ok(Some(known)),
+            Err(why) if matches!(why.as_str(), "account-ended" | "account-uncertain") => Ok(self.known()),
+            Err(why) => Err(why),
         }
     }
 
-    /// Signs out; false when the service could not be told, and the sign-in still holds there until it ends.
-    pub fn leave(&self) -> Result<bool, String> {
-        self.stop();
-        let _changing = self.changing.lock().expect("account lock");
-        let holds = self.known().is_some_and(|known| !known.ended);
-        let told = !holds
-            || match self.secrets.get(SLOT) {
-                Ok(Some(token)) => matches!(self.ask("logout", Some(&token), None).as_ref().map_err(String::as_str), Ok(_) | Err("account-ended")),
-                Ok(None) => true,
-                Err(_) => false,
-            };
-        self.secrets.forget(SLOT);
-        match fs::remove_file(&self.file) {
-            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.to_string()),
-            _ => Ok(told),
+    fn read(&self, kept: &mut Kept, token: &str) -> Result<Option<String>, String> {
+        let profile = self.ask("profile", Some(token), None)?;
+        // Never spend a different application's grant on a follow-up points request.
+        let scope = if kept.avatar_granted { SCOPE } else { OLD_SCOPE };
+        let told = [&profile["client_id"], &profile["scope"]];
+        if told != [CLIENT, scope] {
+            return Err(if told.iter().all(|value| value.is_string()) { ANOTHERS } else { "account-answer" }.into());
         }
+        plain(&profile["user_id"])?;
+        let name = profile["display_name"].as_str().ok_or("account-answer")?.trim().to_owned();
+        if name.is_empty() || name.chars().any(char::is_control) {
+            return Err("account-answer".into());
+        }
+        let points = self.ask("points", Some(token), None)?["points"].as_i64().ok_or("account-answer")?;
+        kept.name = name;
+        kept.points = Some(points);
+        Ok(profile["avatar_png"].as_str().filter(|s| kept.avatar_granted && avatar(s)).map(str::to_owned))
     }
 
     /// The body of a good answer, as JSON; any other is an error by its code. `body`: posted.
     fn ask(&self, what: &str, token: Option<&str>, body: Option<&Value>) -> Result<Value, String> {
+        self.ask_after(what, token, body, &mut || Ok(()))
+    }
+
+    /// As `ask`; `before` is done once there is a connection, right before the body goes out, which it does not if that fails.
+    fn ask_after(&self, what: &str, token: Option<&str>, body: Option<&Value>, before: &mut dyn FnMut() -> std::io::Result<()>) -> Result<Value, String> {
         let url = format!("{}/v1/auth/apps/{what}", self.home);
         let bearer = token.map(|token| format!("Bearer {token}"));
+        let mut sent = false;
         let answer = if body.is_some() || what == "logout" {
             let mut request = self.agent.post(url);
             if let Some(bearer) = bearer {
                 request = request.header("authorization", bearer);
             }
             match body {
-                Some(body) => request.content_type("application/json").send(serde_json::to_vec(body).map_err(|error| error.to_string())?),
+                Some(body) => {
+                    // DNS, connect and TLS failures before reading the body leave a rotating credential safe to retry.
+                    let bytes = serde_json::to_vec(body).map_err(|_| "account-answer")?;
+                    let request = request.content_type("application/json").header("content-length", bytes.len().to_string());
+                    let mut body = session::Outgoing { bytes: std::io::Cursor::new(bytes), before, begun: false };
+                    let answer = request.send(ureq::SendBody::from_reader(&mut body));
+                    sent = body.begun;
+                    answer
+                }
                 None => request.send_empty(),
             }
         } else {
@@ -314,24 +381,30 @@ impl Account {
             }
             request.call()
         };
-        let mut answer = answer.map_err(|_| "account-unreachable")?;
+        let mut answer = answer.map_err(|_| {
+            if what == "refresh" && sent { "account-uncertain" } else { "account-unreachable" }
+        })?;
         let status = answer.status();
-        if !status.is_success() {
+        if !status.is_success() || (what == "handoff" && status != StatusCode::OK) {
             return Err(refused(status));
         }
-        let read = answer.body_mut().with_config().limit(ANSWER_MAX).read_to_vec().map_err(|_| "account-unreachable")?;
+        let read = answer.body_mut().with_config().limit(ANSWER_MAX).read_to_vec().map_err(|_| {
+            if what == "refresh" { "account-uncertain" } else { "account-unreachable" }
+        })?;
         Ok(serde_json::from_slice(&read).unwrap_or(Value::Null))
     }
 }
 
 fn shown(kept: &Kept) -> Known {
-    Known { name: kept.name.clone(), points: kept.points, ended: kept.until <= now() }
+    let renew = matches!(kept.mode, Mode::Saved | Mode::Memory);
+    let ended = (if renew { kept.refresh_until } else { kept.until }) <= now();
+    let renew_at = (renew && !ended).then(|| kept.until.saturating_sub(session::EARLY));
+    Known { name: kept.name.clone(), avatar_png: None, points: kept.points, ended, mode: kept.mode, renew_at }
 }
 
 /// Opens one of the service's pages in the user's browser.
-pub fn open(page: Page) -> Result<(), String> {
+fn open_browser(url: String) -> Result<(), String> {
     use std::process::{Command, Stdio};
-    let url = format!("{HOME}/{}", match page { Page::Connect => "connect", Page::Account => "account" });
     let mut command = if cfg!(target_os = "macos") {
         Command::new("/usr/bin/open")
     } else if cfg!(target_os = "windows") {

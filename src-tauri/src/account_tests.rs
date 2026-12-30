@@ -7,20 +7,30 @@ use std::sync::Arc;
 
 use super::*;
 
-const TOKEN: &str = "mat_secret";
+const TOKEN: &str = "mat_abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+const REFRESH: &str = "mrt_abcde_-hijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+const NEXT: &str = "mrt_ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+const SECOND: &str = "mat_ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
 #[derive(Default)]
 struct Memory {
     kept: Mutex<HashMap<String, String>>,
     closed: Mutex<bool>,
+    locked: Mutex<bool>,
+    /// How often it was to keep one.
+    asked: Mutex<usize>,
 }
 
 impl Secrets for Arc<Memory> {
     fn get(&self, slot: &str) -> Result<Option<String>, String> {
+        if *self.locked.lock().unwrap() {
+            return Err("site-key-read".into());
+        }
         Ok(self.kept.lock().unwrap().get(slot).cloned())
     }
 
     fn set(&self, slot: &str, key: &str) -> Result<(), String> {
+        *self.asked.lock().unwrap() += 1;
         if *self.closed.lock().unwrap() {
             return Err("site-key-store".into());
         }
@@ -41,7 +51,9 @@ struct Service {
     account: Account,
     keys: Arc<Memory>,
     heard: Arc<Mutex<Vec<Heard>>>,
+    bearers: Arc<Mutex<Vec<String>>>,
     says: Arc<Mutex<HashMap<&'static str, (u16, Value)>>>,
+    package: Arc<Mutex<Option<Vec<u8>>>>,
     /// While it is held, the name is not answered.
     hold: Arc<Mutex<()>>,
 }
@@ -62,6 +74,33 @@ impl Service {
         assert_eq!(self.account.asked().unwrap(), Asked::In { known: mira() });
         self.heard.lock().unwrap().clear();
     }
+
+    fn stay(&self) -> Known {
+        self.account.begin().unwrap();
+        self.say("token", 200, lasting(TOKEN, REFRESH));
+        let Asked::In { known } = self.account.asked().unwrap() else { panic!() };
+        self.heard.lock().unwrap().clear();
+        self.bearers.lock().unwrap().clear();
+        self.say("refresh", 200, lasting(SECOND, NEXT));
+        known
+    }
+
+    fn restarted(&self) -> Account {
+        let mut account = Account::new(self.account.file.clone(), Box::new(Arc::clone(&self.keys)));
+        account.home.clone_from(&self.account.home);
+        account
+    }
+
+    fn due(&self, until: u64) {
+        let mut kept = self.account.kept().unwrap();
+        kept.until = until;
+        self.account.keep(&kept).unwrap();
+    }
+}
+
+fn lasting(access: &str, refresh: &str) -> Value {
+    json!({ "status":"authorized", "access_token":access, "token_type":"Bearer", "scope":SCOPE, "expires_in":3600,
+        "refresh_token":refresh, "refresh_expires_in":7_776_000 })
 }
 
 fn granted() -> Value {
@@ -69,7 +108,7 @@ fn granted() -> Value {
 }
 
 fn mira() -> Known {
-    Known { name: "Mira".into(), points: Some(12), ended: false }
+    Known { avatar_png: None, name: "Mira".into(), points: Some(12), ended: false, mode: Mode::Short, renew_at: None }
 }
 
 fn service() -> Service {
@@ -79,6 +118,8 @@ fn service() -> Service {
     let mut account = Account::new(dir.path().join("account.json"), Box::new(Arc::clone(&keys)));
     account.home = format!("http://{}", listener.local_addr().unwrap());
     let heard: Arc<Mutex<Vec<Heard>>> = Arc::default();
+    let bearers: Arc<Mutex<Vec<String>>> = Arc::default();
+    let auth = Arc::clone(&bearers);
     let says = Arc::new(Mutex::new(HashMap::from([
         ("device", (200, json!({ "device_code": "long", "user_code": "ABCD-2345", "verification_uri": format!("{}/connect", account.home), "expires_in": 600, "interval": 5 }))),
         ("token", (200, json!({ "status": "authorization_pending" }))),
@@ -87,6 +128,8 @@ fn service() -> Service {
         ("logout", (204, Value::Null)),
     ])));
     let hold: Arc<Mutex<()>> = Arc::default();
+    let package: Arc<Mutex<Option<Vec<u8>>>> = Arc::default();
+    let binary = Arc::clone(&package);
     let (hears, answers, holds) = (Arc::clone(&heard), Arc::clone(&says), Arc::clone(&hold));
     std::thread::spawn(move || {
         for mut stream in listener.incoming().flatten() {
@@ -107,16 +150,519 @@ fn service() -> Service {
             reader.read_exact(&mut body).unwrap();
             let line = line.trim().trim_end_matches(" HTTP/1.1").replace("/v1/auth/apps/", "");
             let what = line.split(' ').nth(1).unwrap().to_owned();
+            if let Some(key) = headers.lines().find_map(|s| s.split_once("Bearer ").map(|(_, key)| key.to_owned())) {
+                auth.lock().unwrap().push(key);
+            }
             hears.lock().unwrap().push((line, headers.contains(&format!("Bearer {TOKEN}")), serde_json::from_slice(&body).unwrap_or(Value::Null)));
             if what == "profile" {
                 drop(holds.lock().unwrap());
             }
-            let (status, answer) = answers.lock().unwrap()[what.as_str()].clone();
+            if matches!(what.as_str(), RECEIVE | "refresh") && let Some(reply) = binary.lock().unwrap().take() {
+                let _ = stream.write_all(&reply);
+                continue;
+            }
+            let (status, answer) = {
+                let replies = answers.lock().unwrap();
+                if what == "device" && replies.contains_key("old") && !String::from_utf8_lossy(&body).contains("keep_signed_in") {
+                    replies["old"].clone()
+                } else {
+                    replies[what.as_str()].clone()
+                }
+            };
             let answer = if status == 204 { String::new() } else { answer.to_string() };
             write!(stream, "HTTP/1.1 {status} Any\r\nlocation: /v1/auth/apps/points\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{answer}", answer.len()).unwrap();
         }
     });
-    Service { dir, account, keys, heard, says, hold }
+    Service { dir, account, keys, heard, bearers, says, package, hold }
+}
+
+#[test]
+fn earlier_services_and_approvals_keep_their_short_lifetime() {
+    for rejection in [400, 422] {
+        let service = service();
+        let good = service.says.lock().unwrap()["device"].1.clone();
+        service.say("device", rejection, Value::Null);
+        service.say("old", 200, good);
+        service.enter();
+        assert!(service.keys.kept.lock().unwrap().is_empty());
+        assert_eq!(service.account.known(), Some(mira()));
+        assert!(service.restarted().known().unwrap().ended);
+        assert!(service.lines().is_empty());
+    }
+    let service = service();
+    service.say("device", 503, Value::Null);
+    assert_eq!(service.account.begin().unwrap_err(), "account-down");
+    assert_eq!(service.lines(), ["POST device"]);
+}
+
+#[test]
+fn old_grants_migrate_to_memory_without_renewal_or_more_permissions() {
+    let service = service();
+    let mut account = service.restarted();
+    account.home = HOME.to_owned();
+    let until = now() + 120;
+    fs::write(&account.file, json!({"name":"Mira", "points":12, "until":until}).to_string()).unwrap();
+    service.keys.set(SLOT, TOKEN).unwrap();
+    assert_eq!(account.known().unwrap().renew_at, Some(0));
+    account.connected(|token, kept| {
+        assert_eq!(token, TOKEN);
+        assert_eq!(kept.until, until);
+        assert!(!kept.avatar_granted);
+        Ok(())
+    }).unwrap();
+    assert!(service.keys.kept.lock().unwrap().is_empty());
+    assert_eq!(account.known(), Some(mira()));
+    assert!(service.lines().is_empty());
+}
+
+#[test]
+fn only_a_scoped_refresh_credential_survives_and_the_new_pair_replaces_it_on_startup() {
+    let service = service();
+    let initial = service.stay();
+    assert_eq!(initial.mode, Mode::Saved);
+    assert!(initial.renew_at.unwrap() >= now() + 3200);
+    let account = service.restarted();
+    let mut other = service.restarted();
+    other.home.push_str("-other");
+    assert_ne!(account.slot(), other.slot());
+    assert!(account.slot().contains(CLIENT));
+    assert_eq!(service.keys.get(&other.slot()).unwrap(), None);
+    assert_eq!(service.keys.get(&account.slot()).unwrap().as_deref(), Some(REFRESH));
+    assert_eq!(account.known().unwrap().renew_at, Some(0));
+    let latest = account.look().unwrap().unwrap();
+    assert_eq!((latest.mode, latest.ended), (Mode::Saved, false));
+    assert_eq!(service.lines(), ["POST refresh", "GET profile", "GET points"]);
+    assert_eq!(service.heard.lock().unwrap()[0].2, json!({"client_id":CLIENT, "refresh_token":REFRESH}));
+    assert_eq!(&*service.bearers.lock().unwrap(), &[SECOND, SECOND]);
+    assert_eq!(*service.keys.kept.lock().unwrap(), HashMap::from([(account.slot(), NEXT.to_owned())]));
+    for data in [fs::read_to_string(&account.file).unwrap(), serde_json::to_string(&latest).unwrap()] {
+        for secret in [TOKEN, REFRESH, SECOND, NEXT] {
+            assert!(!data.contains(secret));
+        }
+    }
+    assert!(account.leave().unwrap());
+    assert_eq!(service.bearers.lock().unwrap().last().unwrap(), NEXT);
+    assert!(account.known().is_none() && service.keys.kept.lock().unwrap().is_empty());
+}
+
+#[test]
+fn an_unavailable_key_store_allows_renewal_in_memory_only() {
+    for saved_at_first in [false, true] {
+        let service = service();
+        *service.keys.closed.lock().unwrap() = !saved_at_first;
+        assert_eq!(service.stay().mode, if saved_at_first { Mode::Saved } else { Mode::Memory });
+        *service.keys.closed.lock().unwrap() = true;
+        service.due(now() + 60);
+        let active = service.account.look().unwrap().unwrap();
+        assert_eq!((active.ended, active.mode), (false, Mode::Memory));
+        assert!(service.keys.kept.lock().unwrap().is_empty());
+        assert!(service.restarted().known().unwrap().ended);
+        assert_eq!(service.lines(), ["POST refresh", "GET profile", "GET points"]);
+        // Once it did not take one it is left alone, until the next sign-in.
+        assert_eq!(*service.keys.asked.lock().unwrap(), if saved_at_first { 2 } else { 1 });
+        assert!(service.account.leave().unwrap());
+        assert_eq!(service.bearers.lock().unwrap().last().unwrap(), NEXT);
+        *service.keys.closed.lock().unwrap() = false;
+        assert_eq!(service.stay().mode, Mode::Saved);
+    }
+}
+
+#[test]
+fn competing_reads_and_an_explicit_handoff_use_one_rotation() {
+    let service = service();
+    service.stay();
+    service.due(now() + 120);
+    service.say("handoff", 200, pending());
+    std::thread::scope(|scope| {
+        let a = scope.spawn(|| service.account.look().unwrap().unwrap());
+        let b = scope.spawn(|| service.account.look().unwrap().unwrap());
+        let c = scope.spawn(|| service.account.handoff().unwrap().pending);
+        assert!(!a.join().unwrap().ended && !b.join().unwrap().ended);
+        assert!(c.join().unwrap().is_some());
+    });
+    let lines = service.lines();
+    assert_eq!(lines[0], "POST refresh");
+    assert_eq!(lines.iter().filter(|s| *s == "POST refresh").count(), 1);
+    assert_eq!(lines.iter().filter(|s| *s == "GET handoff").count(), 1);
+    assert_eq!(&*service.bearers.lock().unwrap(), &[SECOND; 5]);
+}
+
+#[test]
+fn a_locked_store_or_rate_limit_preserves_the_refresh_and_throttles_retry() {
+    let service = service();
+    service.stay();
+    let account = service.restarted();
+    *service.keys.locked.lock().unwrap() = true;
+    assert_eq!(account.look().unwrap_err(), "account-key-read");
+    assert!(service.lines().is_empty());
+    *service.keys.locked.lock().unwrap() = false;
+    service.say("refresh", 429, Value::Null);
+    for _ in 0..2 {
+        assert_eq!(account.look().unwrap_err(), "account-busy");
+        assert_eq!(service.keys.get(&account.slot()).unwrap().as_deref(), Some(REFRESH));
+    }
+    assert_eq!(service.lines(), ["POST refresh"]);
+    service.say("refresh", 200, lasting(SECOND, NEXT));
+    let active = service.restarted().look().unwrap().unwrap();
+    assert!(!active.ended);
+    assert_eq!(service.lines(), ["POST refresh", "POST refresh", "GET profile", "GET points"]);
+}
+
+#[test]
+fn losing_the_connection_before_sending_preserves_the_stored_grant() {
+    let service = service();
+    service.stay();
+    let mut account = service.restarted();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    account.home = format!("http://{}", listener.local_addr().unwrap());
+    drop(listener);
+    service.keys.set(&account.slot(), REFRESH).unwrap();
+    assert_eq!(account.look().unwrap_err(), "account-unreachable");
+    assert_eq!(account.known().unwrap().mode, Mode::Saved);
+    assert_eq!(service.keys.get(&account.slot()).unwrap().as_deref(), Some(REFRESH));
+}
+
+#[test]
+fn a_renewal_is_marked_only_once_there_is_a_connection_and_before_the_credential_goes_out() {
+    let (mut done, mut buffer) = (0, [0; 8]);
+    let mut before = || {
+        done += 1;
+        Ok(())
+    };
+    let mut body = session::Outgoing { bytes: std::io::Cursor::new(b"abc".to_vec()), before: &mut before, begun: false };
+    assert!(!body.begun);
+    assert_eq!((body.read(&mut buffer).unwrap(), body.read(&mut buffer).unwrap()), (3, 0));
+    assert!(body.begun);
+    assert_eq!(done, 1);
+    // What cannot be marked does not go out.
+    let mut before = || Err(std::io::Error::other("full"));
+    let mut body = session::Outgoing { bytes: std::io::Cursor::new(b"abc".to_vec()), before: &mut before, begun: false };
+    assert!(body.read(&mut buffer).is_err() && !body.begun && body.bytes.position() == 0);
+}
+
+#[test]
+fn an_answer_that_is_not_understood_does_not_end_a_sign_in() {
+    let service = service();
+    service.stay();
+    let good = service.says.lock().unwrap()["profile"].1.clone();
+    for (what, answer) in [("profile", Value::Null), ("profile", json!({ "client_id": CLIENT, "scope": SCOPE, "user_id": "u", "display_name": "" })), ("points", json!({}))] {
+        service.say("profile", 200, good.clone());
+        service.say(what, 200, answer);
+        assert_eq!(service.account.look().unwrap_err(), "account-answer");
+        assert!(!service.account.known().unwrap().ended);
+        assert_eq!(service.keys.get(&service.account.slot()).unwrap().as_deref(), Some(REFRESH));
+    }
+    assert!(!service.lines().iter().any(|line| line == "POST logout"));
+}
+
+#[test]
+fn an_ambiguous_reply_never_replays_the_previous_credential_even_after_restart() {
+    for status in [302, 503] {
+        let service = service();
+        service.stay();
+        service.due(now() + 120);
+        service.say("refresh", status, Value::Null);
+        let current = service.account.look().unwrap().unwrap();
+        assert_eq!((current.mode, current.ended), (Mode::Uncertain, false));
+        assert!(service.account.look().unwrap().unwrap().renew_at.is_none());
+        let restarted = service.restarted();
+        assert!(restarted.look().unwrap().unwrap().ended);
+        assert_eq!(service.lines(), ["POST refresh", "GET profile", "GET points", "GET profile", "GET points"]);
+        assert!(restarted.leave().unwrap());
+        assert_eq!(service.bearers.lock().unwrap().last().unwrap(), REFRESH);
+    }
+}
+
+#[test]
+fn a_revoked_or_expired_refresh_is_cleared_without_retrying_the_operation() {
+    for expired in [false, true] {
+        let service = service();
+        service.stay();
+        let account = service.restarted();
+        if expired {
+            let mut kept = account.kept().unwrap();
+            kept.refresh_until = now();
+            account.keep(&kept).unwrap();
+        }
+        service.say("refresh", 401, Value::Null);
+        assert!(account.look().unwrap().unwrap().ended);
+        assert!(account.look().unwrap().unwrap().ended);
+        assert!(service.keys.kept.lock().unwrap().is_empty());
+        if expired {
+            assert!(service.lines().is_empty());
+        } else {
+            assert_eq!(service.lines(), ["POST refresh", "POST logout"]);
+            assert_eq!(&*service.bearers.lock().unwrap(), &[REFRESH]);
+        }
+    }
+}
+
+#[test]
+fn sign_out_before_restoration_uses_the_saved_credential_and_forgets_it_even_offline() {
+    let service = service();
+    service.stay();
+    service.due(now() - 1);
+    let account = service.restarted();
+    service.say("logout", 503, Value::Null);
+    assert!(!account.leave().unwrap());
+    assert!(service.keys.kept.lock().unwrap().is_empty() && account.known().is_none());
+    assert_eq!(service.lines(), ["POST logout"]);
+    assert_eq!(&*service.bearers.lock().unwrap(), &[REFRESH]);
+}
+
+#[test]
+fn malformed_or_non_rotated_grants_cannot_replace_a_session() {
+    for (field, wrong) in [
+        ("refresh_token", json!(REFRESH)),
+        ("refresh_token", json!(TOKEN)),
+        ("refresh_token", json!("mrt_invalid")),
+        ("refresh_expires_in", json!(7_776_001)),
+        ("refresh_expires_in", Value::Null),
+        ("access_token", json!(REFRESH)),
+        ("status", json!("waiting")),
+        ("client_id", json!("myriad-desktop")),
+        ("scope", json!(OLD_SCOPE)),
+        ("expires_in", json!(3601)),
+    ] {
+        let service = service();
+        service.stay();
+        let account = service.restarted();
+        let mut grant = lasting(SECOND, NEXT);
+        grant[field] = wrong;
+        service.say("refresh", 200, grant);
+        assert!(account.look().unwrap().unwrap().ended);
+        assert!(service.keys.kept.lock().unwrap().is_empty());
+        assert!(!service.lines().iter().any(|s| s.starts_with("GET")));
+    }
+}
+
+#[test]
+fn simultaneous_device_polls_can_commit_only_one_approval() {
+    let service = service();
+    service.account.begin().unwrap();
+    service.say("token", 200, lasting(TOKEN, REFRESH));
+    std::thread::scope(|scope| {
+        let a = scope.spawn(|| service.account.asked());
+        let b = scope.spawn(|| service.account.asked());
+        let results = [a.join().unwrap(), b.join().unwrap()];
+        assert_eq!(results.iter().filter(|result| matches!(result, Ok(Asked::In { .. }))).count(), 1);
+        assert_eq!(results.iter().filter(|result| matches!(result, Err(why) if why == "account-stopped")).count(), 1);
+    });
+    assert_eq!(service.lines(), ["POST device", "POST token", "GET profile", "GET points"]);
+}
+
+#[test]
+fn leaving_during_renewal_revokes_the_latest_pair_and_wins_over_the_in_flight_read() {
+    let service = service();
+    service.stay();
+    service.due(now());
+    let holding = service.hold.lock().unwrap();
+    std::thread::scope(|scope| {
+        let looking = scope.spawn(|| service.account.look());
+        let started = Instant::now();
+        while service.lines().last().is_none_or(|line| line != "GET profile") {
+            assert!(started.elapsed() < Duration::from_secs(10));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let leaving = scope.spawn(|| service.account.leave());
+        drop(holding);
+        assert!(looking.join().unwrap().unwrap().is_some());
+        assert!(leaving.join().unwrap().unwrap());
+    });
+    assert_eq!(service.lines(), ["POST refresh", "GET profile", "GET points", "POST logout"]);
+    assert_eq!(&*service.bearers.lock().unwrap(), &[SECOND, SECOND, NEXT]);
+    assert!(service.account.known().is_none() && service.keys.kept.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_truncated_refresh_reply_after_startup_never_causes_another_rotation() {
+    let service = service();
+    service.stay();
+    let account = service.restarted();
+    *service.package.lock().unwrap() = Some(raw("content-type: application/json\r\ncontent-length: 700", b"{"));
+    let known = account.look().unwrap().unwrap();
+    assert_eq!((known.mode, known.ended, known.renew_at), (Mode::Uncertain, true, None));
+    assert!(account.look().unwrap().unwrap().ended);
+    assert!(service.restarted().look().unwrap().unwrap().ended);
+    assert_eq!(service.lines(), ["POST refresh"]);
+    assert!(account.leave().unwrap());
+    assert_eq!(service.lines(), ["POST refresh", "POST logout"]);
+}
+
+#[test]
+fn a_refresh_does_not_replace_the_explicit_handoff_confirmation() {
+    let service = service();
+    service.stay();
+    let account = &service.account;
+    let library = crate::library::Library::open(service.dir.path().join("library")).unwrap();
+    service.say("handoff", 200, pending());
+    let selection = account.handoff().unwrap().pending.unwrap();
+    service.due(now() + 30);
+    account.look().unwrap();
+    assert_eq!(service.lines(), ["GET handoff", "POST refresh", "GET profile", "GET points"]);
+    service.say(RECEIVE, 404, Value::Null);
+    assert_eq!(account.receive(&library, selection.clone()).unwrap_err(), "account-transfer-gone");
+    assert_eq!(account.receive(&library, selection).unwrap_err(), "account-transfer-gone");
+    assert_eq!(service.lines().iter().filter(|s| s.contains("/receive")).count(), 1);
+    assert_eq!(&*service.bearers.lock().unwrap(), &[TOKEN, SECOND, SECOND, SECOND]);
+}
+
+const TRANSFER: &str = "xfr_abcdefghijklmnopqrstuvwxyz";
+const RECEIVE: &str = "handoff/xfr_abcdefghijklmnopqrstuvwxyz/receive";
+const JOB: &str = "0123456789abcdef0123456789abcdef";
+
+fn pending() -> Value {
+    let expires = chrono::DateTime::from_timestamp((now() + 240) as i64, 0).unwrap().to_rfc3339();
+    json!({"pending":{"transfer_id":TRANSFER,"job_id":JOB,"expires_at":expires}})
+}
+
+fn raw(headers: &str, data: &[u8]) -> Vec<u8> {
+    let mut reply = format!("HTTP/1.1 200 OK\r\n{headers}\r\nconnection: close\r\n\r\n").into_bytes();
+    reply.extend_from_slice(data);
+    reply
+}
+
+#[test]
+fn a_handoff_needs_a_current_sign_in_and_an_explicit_matching_confirmation() {
+    let service = service();
+    let account = &service.account;
+    let library = crate::library::Library::open(service.dir.path().join("library")).unwrap();
+    assert_eq!(account.handoff().unwrap_err(), "account-ended");
+    assert!(service.lines().is_empty());
+    service.enter();
+    service.say("handoff", 200, json!({"pending":null, "session_hint":"a1b2c3"}));
+    let inbox = account.handoff().unwrap();
+    assert!(inbox.pending.is_none());
+    assert_eq!(inbox.session_hint.as_deref(), Some("a1b2c3"));
+    service.say("handoff", 200, pending());
+    let inbox = account.handoff().unwrap();
+    assert!(inbox.session_hint.is_none());
+    let selection = inbox.pending.unwrap();
+    assert!(!serde_json::to_string(&selection).unwrap().contains(TRANSFER));
+    let mut different = serde_json::to_value(&selection).unwrap();
+    different["job_id"] = json!("0".repeat(32));
+    let other = serde_json::from_value(different).unwrap();
+    assert_eq!(account.receive(&library, other).unwrap_err(), "account-transfer-gone");
+    assert_eq!(service.lines(), ["GET handoff", "GET handoff"]);
+    account.leave().unwrap();
+    service.enter();
+    assert_eq!(account.receive(&library, selection).unwrap_err(), "account-transfer-gone");
+    assert!(service.lines().is_empty());
+}
+
+#[test]
+fn a_handoff_is_imported_as_a_real_local_figure_once() {
+    let service = service();
+    let account = &service.account;
+    let library = crate::library::Library::open(service.dir.path().join("library")).unwrap();
+    let source = service.dir.path().join("source");
+    crate::library::tests::package(&source);
+    let manifest = fs::read(source.join("manifest.json")).unwrap();
+    let atlas = fs::read(source.join("atlas.png")).unwrap();
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    crate::chara_file::write(&mut bytes, &manifest, &atlas).unwrap();
+    let bytes = bytes.into_inner();
+    service.enter();
+    let mut answer = pending();
+    answer["session_hint"] = json!("a1b2c3");
+    service.say("handoff", 200, answer);
+    let inbox = account.handoff().unwrap();
+    assert_eq!(inbox.session_hint.as_deref(), Some("a1b2c3"));
+    let selection = inbox.pending.unwrap();
+    *service.package.lock().unwrap() = Some(raw(&format!("content-type: application/octet-stream\r\ncontent-length: {}", bytes.len()), &bytes));
+    let figure = account.receive(&library, selection.clone()).unwrap();
+    assert_eq!(figure.name, "Anivata 012345678");
+    assert_eq!(library.figures().unwrap(), std::slice::from_ref(&figure));
+    assert_eq!(library.manifest(figure.current()).unwrap(), manifest);
+    assert_eq!(library.atlas(figure.current()).unwrap(), atlas);
+    assert_eq!(account.receive(&library, selection).unwrap_err(), "account-transfer-gone");
+    assert_eq!(service.heard.lock().unwrap()[..], [("GET handoff".into(), true, Value::Null), (format!("POST {RECEIVE}"), true, Value::Null)]);
+    assert_eq!(fs::read_dir(service.dir.path()).unwrap().count(), 3, "only source, account and library remain");
+}
+
+#[test]
+fn why_a_figure_that_was_sent_is_refused_is_said() {
+    let service = service();
+    let library = crate::library::Library::open(service.dir.path().join("library")).unwrap();
+    let source = service.dir.path().join("source");
+    crate::library::tests::package(&source);
+    let mut manifest: Value = serde_json::from_slice(&fs::read(source.join("manifest.json")).unwrap()).unwrap();
+    manifest["figureGeneration"] = json!("z9");
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    crate::chara_file::write(&mut bytes, &serde_json::to_vec(&manifest).unwrap(), &fs::read(source.join("atlas.png")).unwrap()).unwrap();
+    let bytes = bytes.into_inner();
+    service.enter();
+    service.say("handoff", 200, pending());
+    let selection = service.account.handoff().unwrap().pending.unwrap();
+    *service.package.lock().unwrap() = Some(raw(&format!("content-type: application/octet-stream\r\ncontent-length: {}", bytes.len()), &bytes));
+    assert_eq!(service.account.receive(&library, selection).unwrap_err(), "package-newer");
+}
+
+#[test]
+fn a_handoff_rejects_bad_identifiers_deadlines_and_replies_without_following_redirects() {
+    let service = service();
+    let account = &service.account;
+    let library = crate::library::Library::open(service.dir.path().join("library")).unwrap();
+    service.enter();
+    for (field, value) in [
+        ("transfer_id", "../profile"),
+        ("transfer_id", "xfr_abcdefghijklmnopqrstuvwxy/"),
+        ("job_id", "not a job"),
+        ("expires_at", "now"),
+        ("expires_at", "2100-10-01T12:00:00Z"),
+    ] {
+        let mut answer = pending();
+        answer["pending"][field] = json!(value);
+        service.say("handoff", 200, answer);
+        assert_eq!(account.handoff().unwrap_err(), "account-answer");
+    }
+    let mut past = pending();
+    past["pending"]["expires_at"] = json!("2020-01-01T00:00:00Z");
+    service.say("handoff", 200, past);
+    assert_eq!(account.handoff().unwrap_err(), "account-transfer-gone");
+    service.say("handoff", 404, Value::Null);
+    assert_eq!(account.handoff().unwrap_err(), "account-transfer-unavailable");
+    service.say("handoff", 200, json!({"pending":null,"session_hint":"ses_full_session"}));
+    assert!(account.handoff().unwrap().session_hint.is_none());
+    service.say("handoff", 302, Value::Null);
+    assert_eq!(account.handoff().unwrap_err(), "account-refused 302");
+    service.say("handoff", 200, pending());
+    for (status, why) in [(302, "account-refused 302"), (404, "account-transfer-gone"), (401, "account-ended")] {
+        service.say(RECEIVE, status, Value::Null);
+        let show = account.handoff().unwrap().pending.unwrap();
+        assert_eq!(account.receive(&library, show).unwrap_err(), why);
+    }
+    assert!(service.keys.kept.lock().unwrap().is_empty());
+    assert!(account.known().unwrap().ended);
+    assert!(service.lines().iter().all(|line| line.contains("handoff") || line == "POST logout"));
+    assert!(library.figures().unwrap().is_empty());
+}
+
+#[test]
+fn a_handoff_needs_a_bounded_complete_package_before_import() {
+    let service = service();
+    let account = &service.account;
+    let library = crate::library::Library::open(service.dir.path().join("library")).unwrap();
+    service.enter();
+    service.say("handoff", 200, pending());
+    for headers in [
+        "content-type: application/octet-stream",
+        "content-type: application/json\r\ncontent-length: 3",
+        "content-type: application/octet-stream\r\ncontent-length: 0",
+        "content-type: application/octet-stream\r\ncontent-length: 268435457",
+        "content-type: application/octet-stream\r\ncontent-length: 10",
+        "content-type: application/octet-stream\r\ncontent-length: 3",
+    ] {
+        *service.package.lock().unwrap() = Some(raw(headers, b"bad"));
+        let show = account.handoff().unwrap().pending.unwrap();
+        let why = account.receive(&library, show).unwrap_err();
+        assert!(why.starts_with("account-transfer-"), "{why}");
+    }
+    assert!(library.figures().unwrap().is_empty());
+    service.say("handoff", 401, Value::Null);
+    assert_eq!(account.handoff().unwrap_err(), "account-ended");
+    assert!(account.known().unwrap().ended);
+    assert!(service.keys.kept.lock().unwrap().is_empty());
 }
 
 #[test]
@@ -138,10 +684,10 @@ fn signing_in_waits_for_the_user_and_keeps_the_token_out_of_the_file() {
     service.say("token", 200, granted());
     assert_eq!(service.account.asked().unwrap(), Asked::In { known: mira() });
     assert_eq!(service.account.known(), Some(mira()));
-    assert_eq!(service.keys.kept.lock().unwrap().get(SLOT).map(String::as_str), Some(TOKEN));
+    assert!(service.keys.kept.lock().unwrap().is_empty());
     assert!(!fs::read_to_string(service.dir.path().join("account.json")).unwrap().contains(TOKEN));
     let heard = service.heard.lock().unwrap();
-    assert_eq!(heard[0], ("POST device".into(), false, json!({ "client_id": CLIENT, "scope": SCOPE })));
+    assert_eq!(heard[0], ("POST device".into(), false, json!({ "client_id": CLIENT, "scope": SCOPE, "keep_signed_in": true })));
     assert_eq!(heard[1], ("POST token".into(), false, json!({ "client_id": CLIENT, "device_code": "long" })));
     assert_eq!(heard[heard.len() - 2..], [("GET profile".into(), true, Value::Null), ("GET points".into(), true, Value::Null)]);
     drop(heard);
@@ -182,17 +728,8 @@ fn a_page_elsewhere_or_a_strange_code_is_not_shown() {
 }
 
 #[test]
-fn what_cannot_be_kept_is_signed_out_of_at_once() {
-    let service = service();
-    service.account.begin().unwrap();
-    service.say("token", 200, granted());
-    *service.keys.closed.lock().unwrap() = true;
-    assert_eq!(service.account.asked().unwrap_err(), "account-key-store");
-    assert!(service.account.known().is_none());
-    assert_eq!(service.heard.lock().unwrap().last().unwrap(), &("POST logout".into(), true, Value::Null));
-
-    // Nor when the file cannot be written.
-    let mut service = self::service();
+fn if_metadata_cannot_be_saved_the_new_grant_is_revoked() {
+    let mut service = service();
     service.account.file = service.dir.path().into();
     service.account.begin().unwrap();
     service.say("token", 200, granted());
@@ -203,7 +740,7 @@ fn what_cannot_be_kept_is_signed_out_of_at_once() {
 
 #[test]
 fn one_given_up_while_it_is_being_kept_is_undone() {
-    for before in [None, Some(Kept { name: "Old".into(), points: None, until: 0 })] {
+    for before in [None, Some(Kept { avatar_granted: true, name: "Old".into(), ..Kept::default() })] {
         let service = service();
         let was = before.map(|before| service.account.keep(&before).unwrap());
         service.account.begin().unwrap();
@@ -241,7 +778,9 @@ fn one_allowed_after_it_was_given_up_is_not_taken() {
     service.account.begin().unwrap();
     let trying = service.account.trying.lock().unwrap().clone().unwrap();
     service.account.stop();
-    assert_eq!(service.account.enter(&trying, &granted()).unwrap_err(), "account-stopped");
+    let mut session = service.account.changing.lock().unwrap();
+    assert_eq!(service.account.enter(&mut session, &trying, &granted()).unwrap_err(), "account-stopped");
+    drop(session);
     assert!(service.account.known().is_none() && service.keys.kept.lock().unwrap().is_empty());
     assert_eq!(service.lines().last().unwrap(), "POST logout");
 }
@@ -252,9 +791,9 @@ fn a_name_that_cannot_be_read_yet_is_read_later() {
     service.account.begin().unwrap();
     service.say("token", 200, granted());
     service.say("profile", 500, json!({}));
-    assert_eq!(service.account.asked().unwrap(), Asked::In { known: Known { name: String::new(), points: None, ended: false } });
+    assert_eq!(service.account.asked().unwrap(), Asked::In { known: Known { name: String::new(), points: None, ..mira() } });
     assert_eq!(service.account.look().unwrap_err(), "account-down");
-    service.say("profile", 200, json!({ "display_name": "Mira" }));
+    service.say("profile", 200, json!({ "user_id":"u", "display_name": "Mira", "client_id":CLIENT, "scope":SCOPE }));
     assert_eq!(service.account.look().unwrap(), Some(mira()));
 }
 
@@ -272,9 +811,9 @@ fn a_sign_in_that_ended_is_said_and_no_longer_asked_with() {
     assert!(service.lines().is_empty() && service.account.known().is_none());
 
     // By the time alone.
-    service.say("profile", 200, json!({ "display_name": "Mira" }));
+    service.say("profile", 200, json!({ "user_id":"u", "display_name": "Mira", "client_id":CLIENT, "scope":SCOPE }));
     service.enter();
-    service.account.keep(&Kept { name: "Mira".into(), points: Some(12), until: now() }).unwrap();
+    service.account.keep(&Kept { avatar_granted: true, name: "Mira".into(), points: Some(12), until: now(), mode: Mode::Short, ..Kept::default() }).unwrap();
     assert_eq!(service.account.look().unwrap(), ended);
     assert!(service.lines().is_empty());
 }
@@ -292,4 +831,72 @@ fn signing_out_forgets_it_here_even_when_the_service_is_away() {
     let service = service();
     assert!(service.account.leave().unwrap() && service.account.look().unwrap().is_none());
     assert!(service.lines().is_empty());
+}
+
+#[test]
+fn only_the_active_public_code_can_open_the_fixed_browser_page() {
+    let service = service();
+    let account = &service.account;
+    assert_eq!(account.page_url(Page::Account).unwrap(), "https://anivata.app/account");
+    assert!(account.page_url(Page::Connect).is_err());
+    account.begin().unwrap();
+    assert_eq!(account.page_url(Page::Connect).unwrap(), "https://anivata.app/connect#app/charamove-studio/ABCD-2345");
+    account.stop();
+    assert!(account.page_url(Page::Connect).is_err());
+}
+
+#[test]
+fn the_grant_and_profile_must_belong_to_the_studio_before_points_are_read() {
+    for (what, field, wrong) in [
+        ("token", "expires_in", json!(SESSION_TTL + 1)),
+        ("token", "scope", json!("profile")),
+        ("profile", "scope", json!("profile")),
+        ("profile", "client_id", json!("myriad-desktop")),
+        ("profile", "user_id", Value::Null),
+    ] {
+        let service = service();
+        service.account.begin().unwrap();
+        service.say("token", 200, granted());
+        let mut body = service.says.lock().unwrap()[what].1.clone();
+        body[field] = wrong;
+        service.say(what, 200, body);
+        assert_eq!(service.account.asked().unwrap_err(), "account-answer", "{what}.{field}");
+        assert!(service.account.known().is_none() && service.keys.kept.lock().unwrap().is_empty());
+        assert!(!service.lines().iter().any(|line| line == "GET points"));
+        assert_eq!(service.lines().last().unwrap(), "POST logout");
+    }
+}
+
+#[test]
+fn a_revoked_grant_cannot_finish_sign_in_or_restore_a_cached_identity() {
+    let service = service();
+    service.account.begin().unwrap();
+    service.say("token", 200, granted());
+    service.say("profile", 401, json!({}));
+    assert_eq!(service.account.asked().unwrap_err(), "account-ended");
+    assert!(service.account.known().is_none() && service.keys.kept.lock().unwrap().is_empty());
+    service.say("profile", 200, json!({"user_id": "u", "display_name": "Mira", "client_id": CLIENT, "scope": SCOPE}));
+    service.enter();
+    service.say("profile", 200, json!({"user_id": "u", "display_name": "Mira", "client_id": CLIENT, "scope": "profile"}));
+    assert!(service.account.look().unwrap().unwrap().ended);
+    assert!(service.keys.kept.lock().unwrap().is_empty());
+    assert_eq!(service.lines(), ["GET profile", "POST logout"]);
+}
+
+#[test]
+fn avatars_follow_grants_and_do_not_persist_or_load_external_urls() {
+    let service = service();
+    service.enter();
+    let image = "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAZklEQVR42u3QQREAAAQAMClkFURaLzmcPVZgkV3zWQgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAH3LUoNwfAImaUsAAAAAElFTkSuQmCC";
+    let profile = |scope: &str, avatar: &str| json!({"user_id":"u", "display_name":"Mira", "client_id":CLIENT, "scope":scope, "avatar_png":avatar});
+    service.say("profile", 200, profile(SCOPE, image));
+    let fresh = service.account.look().unwrap().unwrap();
+    assert_eq!(fresh.avatar_png.as_deref(), Some(image));
+    assert_eq!(service.account.known().unwrap().avatar_png, None);
+    service.say("profile", 200, profile(SCOPE, "https://example.invalid/picture"));
+    assert_eq!(service.account.look().unwrap(), Some(mira()));
+    let old = json!({"name":"Mira", "points":12, "until":now()+120});
+    fs::write(&service.account.file, old.to_string()).unwrap();
+    service.say("profile", 200, profile(OLD_SCOPE, image));
+    assert_eq!(service.account.look().unwrap(), Some(Known { mode: Mode::Legacy, ..mira() }));
 }

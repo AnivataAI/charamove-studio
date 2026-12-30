@@ -83,13 +83,19 @@ The page works with files, packages, sites and services only through `StudioHost
 | `animations.rs`, `characters.rs` | Films, media and other platforms' characters |
 | `site.rs` | The only code that connects to a site |
 | `painter.rs` | The only code that connects to an image service |
-| `account.rs` | The only code that connects to an Anivata account: signing in through the browser, the name and the points |
+| `account.rs`, `account/session.rs`, `account/handoff.rs` | Anivata sign-in and renewal, profile, points and one-time imports of figures sent to this Studio session |
 | `readings.rs` | Japanese readings |
 | `scenes.rs` | Serves the code scenes' sandbox |
 | `mcp.rs`, `tools.json`, `bridge.rs` | The MCP server an AI program starts (`--mcp`), its tools, and its connection to the window: a socket for the current user only, without a network port |
 | `moved.rs` | Moves data from the app's earlier identifier (macOS) |
 
-The token of an Anivata account stays in the shell and the system's key store; the page only shows the short code the user types into the browser. Keys for sites and image services are entered in the page, which passes them to the shell. The shell keeps them in the system's key store and never sends them back to the page. The AI tools have no access to them.
+The Anivata access token stays in shell memory. Only a rotating refresh token approved by the user can be saved in the system key store, under the app identifier, client ID and service address. If saving fails, renewal lasts for the current process. The page receives the public comparison code, profile, session mode and next check time. `account.json` holds profile metadata, permissions, mode and deadlines. Keys for sites and image services are entered in the page, which passes them to the shell. The shell keeps them in the system's key store and never sends them back to the page. The AI tools have no access to them.
+
+Studio asks for `profile avatar:read points:read` as `charamove-studio`. After an explicit sign-in, the shell opens the system browser at `https://anivata.app/connect#app/charamove-studio/<user_code>`. Only the public comparison code goes in the fragment. The web page checks the request and waits for consent. The shell verifies the grant and checks the profile's client and scopes before requesting points. Opening settings or returning to the window with settings open checks the session again. The profile picture is a 64 × 64 PNG held in memory. Studio moves earlier access tokens out of the keychain and preserves their original scope and expiry.
+
+The device request includes `keep_signed_in: true`. A 400 or 422 allows one attempt without this field for older services. Only a grant with both refresh fields supports renewal. The shell restores it on startup and renews it within five minutes of the one-hour access deadline while the window is active. Each renewal starts a new 90-day idle period. Session operations use the same native lock, including sign-out and manual delivery. A 401 clears the local sign-in. Sign-out attempts remote revocation with the refresh credential even after access expires.
+
+Right before the refresh token goes out, once there is a connection, the shell writes an atomic marker to prevent reuse if the process closes or a reply is lost. A 429 or a connection failure before the request body was read allows a later retry. If the result is ambiguous, Studio can use any remaining access until expiry and only uses the old refresh credential for sign-out. When the key store refuses to give the token, it is asked again only when the user says so, as it may ask them each time. It never retries a delivery. Only an explicit request checks for a pending figure and a separate confirmation imports it. The account tests use a loopback server, a temporary directory and an in-memory key store.
 
 ## The player
 

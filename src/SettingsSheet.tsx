@@ -2,6 +2,7 @@
 
 import type { Account } from './account'
 import type { Language } from './copy'
+import type { Figure } from './host'
 import type { ImageLink, ImageServiceName } from './imageService'
 import type { SiteLink } from './site'
 import type { Updates } from './updates'
@@ -22,7 +23,7 @@ import { exposed, placeOf } from './site'
 /** Each in its own words: found by whoever reads no other. */
 const LANGUAGES: readonly { value: Language, name: string }[] = [{ value: 'zh', name: '中文' }, { value: 'ja', name: '日本語' }, { value: 'en', name: 'English' }]
 
-export function SettingsSheet({ account, link, image, busy, version, updates, onClose }: {
+export function SettingsSheet({ account, link, image, busy, version, updates, onClose, onReceived }: {
   account: Account
   link: SiteLink
   image: ImageLink
@@ -31,6 +32,7 @@ export function SettingsSheet({ account, link, image, busy, version, updates, on
   version: () => Promise<string>
   updates: Updates
   onClose: () => void
+  onReceived: (figure: Figure) => void
 }) {
   /** Connecting or leaving. */
   const [held, setHeld] = useState(false)
@@ -72,6 +74,9 @@ export function SettingsSheet({ account, link, image, busy, version, updates, on
             <h3>{copy.settingsLinks}</h3>
             <AccountField
               account={account}
+              disabled={busy || held || opening}
+              onHeld={setHeld}
+              onReceived={onReceived}
               onSignIn={() => {
                 void account.signIn()
                 setEntering(true)
