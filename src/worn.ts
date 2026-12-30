@@ -2,7 +2,7 @@
 // (docs/edit-record.md §7), and the player draws it where the arm has it: here one is told from the
 // other, so it is taken hold of, moved and put on where it is seen.
 
-import type { Anime25DArmSide, Anime25DStage } from '@myriad-you/figure-player'
+import type { Anime25DArmSide, Anime25DStage } from '@charamove/player'
 import type { Added, Playback } from './edits'
 import type { Held } from './looking'
 import type { Drawn, Shape } from './shape'

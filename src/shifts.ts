@@ -3,9 +3,9 @@
 // charamove-performance (Apache-2.0) has it: her eyes go first, her brows and mouth with them, her head after, her body
 // last. All is a function of how long ago it began, as in ./moves.ts.
 
-import type { FaceShift } from '@myriad-you/figure-player/contract'
+import type { FaceShift } from '@charamove/player/contract'
 import type { LookValues, Move } from './moves.ts'
-import { faceShift } from '@myriad-you/figure-player/contract'
+import { faceShift } from '@charamove/player/contract'
 import { LIVED_LOOKS, lookAt } from './looks.ts'
 import { clamped, restOfLook, smooth } from './moves.ts'
 

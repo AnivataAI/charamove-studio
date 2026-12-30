@@ -2,12 +2,12 @@
 // preview, the export and what an agent looks at are the same. The figure goes to what she is set
 // to in her own time, a little late: what is asked here is asked that much ahead (LEADS).
 
-import type { Anime25DDriver } from '@myriad-you/figure-player'
+import type { Anime25DDriver } from '@charamove/player'
 import type { Film, Part, Segment } from './document.ts'
 import type { Faces } from '../faces.ts'
 import type { Curve } from './recording.ts'
 import type { Mouth } from './mouthShapes.ts'
-import { ARM_VARIANT_DRIVERS } from '@myriad-you/figure-player/internals'
+import { ARM_VARIANT_DRIVERS } from '@charamove/player/internals'
 import { isWhole, USUAL } from '../faces.ts'
 import { drawingsOf, EYES_TAKEN, isLook, lives, lookAt, lookInLoop } from '../looks.ts'
 import { actOf, isAct, isAdded } from '../livliv/acts.ts'

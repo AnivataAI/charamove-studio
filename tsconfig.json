@@ -14,10 +14,10 @@
     "isolatedModules": true,
     "skipLibCheck": true,
     "paths": {
-      "@myriad-you/figure-player": ["./player/src/index.ts"],
-      "@myriad-you/figure-player/contract": ["./player/src/contract.ts"],
-      "@myriad-you/figure-player/workbench": ["./player/src/workbench.ts"],
-      "@myriad-you/figure-player/internals": ["./player/src/internals.ts"]
+      "@charamove/player": ["./player/src/index.ts"],
+      "@charamove/player/contract": ["./player/src/contract.ts"],
+      "@charamove/player/workbench": ["./player/src/workbench.ts"],
+      "@charamove/player/internals": ["./player/src/internals.ts"]
     }
   },
   "include": ["src/**/*"]

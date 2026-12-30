@@ -1,6 +1,6 @@
-import type { Anime25DDebugSnapshot } from '@myriad-you/figure-player'
+import type { Anime25DDebugSnapshot } from '@charamove/player'
 import type { Playing } from './playing.ts'
-import { Anime25DBasicDriving } from '@myriad-you/figure-player'
+import { Anime25DBasicDriving } from '@charamove/player'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { deviationOf, milliseconds, playingNow } from './playing.ts'

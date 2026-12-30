@@ -1,7 +1,7 @@
 // How scenes light the figures (`light` in guide.md): a backdrop with a sun to one side has her lit from there. Told
 // beforehand (told.ts). A light the user puts on her goes before it.
 
-import type { FigureLight, ResolvedFigureLight } from '@myriad-you/figure-player'
+import type { FigureLight, ResolvedFigureLight } from '@charamove/player'
 import type { Film, Segment } from '../animate/document.ts'
 import { endOf, gone, seenIn } from '../animate/document.ts'
 import { idOf, ofWhom } from '../animate/cast.ts'

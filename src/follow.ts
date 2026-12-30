@@ -1,7 +1,7 @@
 // Where what is marked on the figure is seen now: she sways as she stands, and what is known of a piece
 // is where the package has it at rest.
 
-import type { Anime25DStage } from '@myriad-you/figure-player'
+import type { Anime25DStage } from '@charamove/player'
 import type { Point } from './skeleton'
 import { carryRestPoint } from '../player/src/mesh/carryRestPoint.ts'
 

@@ -2,7 +2,7 @@
 // key light to shade her by and her hair and hands to cast shadows. No package carries one, so it is made here from the
 // package's own atlas, the first time such a light is on her. Nothing of it is saved.
 
-import type { FigureLight } from '@myriad-you/figure-player'
+import type { FigureLight } from '@charamove/player'
 import type { Playback } from './edits'
 
 /** How many are kept: hers as saved, as the draft is made on, and as the trial made her. Each is as large as the atlas. */

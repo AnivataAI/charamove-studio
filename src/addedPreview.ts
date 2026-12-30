@@ -3,7 +3,7 @@
 // canvas), and each piece one object for as long as it is unchanged, so the stage keeps its layers
 // while nothing about them changes.
 
-import type { Anime25DEditAddition } from '@myriad-you/figure-player/workbench'
+import type { Anime25DEditAddition } from '@charamove/player/workbench'
 import type { Added } from './edits'
 import type { StudioHost } from './host'
 import { useEffect, useMemo, useRef, useState } from 'react'

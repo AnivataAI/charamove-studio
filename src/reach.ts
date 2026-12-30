@@ -2,8 +2,8 @@
 // a place, so it still stands once the gesture is drawn anew. In arm lengths, as the player's arm aims
 // are: `out` away from her body, `up` up the picture.
 
-import type { Anime25DArmAim, Anime25DArmSide, Anime25DStage } from '@myriad-you/figure-player'
-import type { Anime25DArmBones } from '@myriad-you/figure-player/workbench'
+import type { Anime25DArmAim, Anime25DArmSide, Anime25DStage } from '@charamove/player'
+import type { Anime25DArmBones } from '@charamove/player/workbench'
 import type { Playback } from './edits'
 import type { Held } from './looking'
 import type { Point } from './skeleton'

@@ -36,8 +36,8 @@ tempfile = "3"
 # The one program that applies an edit record (MIT, in the player's repository): the package the
 # studio saves is the package the site or any other host makes of the same record. Pinned with the
 # `player` submodule, to the same commit.
-myriad-figure-edit = { git = "https://github.com/Myriad-You/charamove-player", rev = "9fda23a8b5c22183e47e5eaf79b9d0e1750d904c" }
-myriad-figure-export = { git = "https://github.com/Myriad-You/charamove-player", rev = "9fda23a8b5c22183e47e5eaf79b9d0e1750d904c" }
+myriad-figure-edit = { git = "https://github.com/Myriad-You/charamove-player", rev = "5616cdf0af6c5fb36a67de68307f67b159ef9921" }
+myriad-figure-export = { git = "https://github.com/Myriad-You/charamove-player", rev = "5616cdf0af6c5fb36a67de68307f67b159ef9921" }
 
 # Where Tauri finds the app's data; the same version it uses.
 dirs = "7"

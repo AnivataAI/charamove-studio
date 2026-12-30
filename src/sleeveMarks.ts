@@ -1,7 +1,7 @@
 // The sleeves of the garments one recolours, marked in her arms' pictures so they turn with them: found in the package,
 // never asked for. Previewed as marks, saved as `region` steps (docs/edit-record.md §4.11 in the player).
 
-import type { Anime25DEditMark } from '@myriad-you/figure-player/workbench'
+import type { Anime25DEditMark } from '@charamove/player/workbench'
 import type { Rgb } from './colour'
 import type { Draft, PieceRow, Playback, Region } from './edits'
 import type { StudioHost } from './host'

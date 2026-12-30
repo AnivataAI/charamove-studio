@@ -3,7 +3,7 @@
 // them from the layer's corner, each with how deep it is. The shoulder is the one the arm hangs from and turns about:
 // one for all of a side's gestures. The hand stays where it is drawn. How long the bones are follows (./armModel.ts).
 
-import type { Anime25DArmSide } from '@myriad-you/figure-player'
+import type { Anime25DArmSide } from '@charamove/player'
 import type { Playback } from './edits.ts'
 import type { Point } from './skeleton.ts'
 import { withJoint } from './armModel.ts'

@@ -3,7 +3,7 @@
 
 import type { PointerEvent, ReactNode } from 'react'
 import type { IconName } from './Icon'
-import type { Anime25DDriver } from '@myriad-you/figure-player'
+import type { Anime25DDriver } from '@charamove/player'
 import type { Fine, FineName, Gestures, Head, Held } from './looking'
 import type { Look } from './looks'
 import { useEffect, useRef, useState } from 'react'

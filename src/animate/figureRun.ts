@@ -3,7 +3,7 @@
 // goes forward. To go elsewhere it is run up to there from a little before, and the frames it has
 // drawn are kept, to be shown again at once.
 
-import type { Anime25DPose, FigureLight, ResolvedFigureLight } from '@myriad-you/figure-player'
+import type { Anime25DPose, FigureLight, ResolvedFigureLight } from '@charamove/player'
 import type { Playback } from '../edits.ts'
 import type { Context } from './backdrops.ts'
 import type { Box, Leans } from './camera.ts'
@@ -11,7 +11,7 @@ import type { Who } from './cast.ts'
 import type { Shown } from './compose.ts'
 import type { Brand } from '../livliv/sign.ts'
 import type { Film, Part, Segment } from './document.ts'
-import { FigurePlayer, resolveFigureLight } from '@myriad-you/figure-player'
+import { FigurePlayer, resolveFigureLight } from '@charamove/player'
 import { LEANS } from './camera.ts'
 import { plainOf, standing } from './cast.ts'
 import { BREATH, endOf } from './document.ts'

@@ -4,7 +4,7 @@
 import type { Chain } from './chains'
 import type { Playback } from './edits'
 import type { StudioHost, Taken } from './host'
-import { Anime25DBasicDriving, Anime25DStage } from '@myriad-you/figure-player'
+import { Anime25DBasicDriving, Anime25DStage } from '@charamove/player'
 import { armless } from './binding.ts'
 import { kept, MOST_CHAINS } from './chains.ts'
 import { layersToAsk } from './newPiece.ts'

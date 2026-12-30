@@ -2,9 +2,9 @@
 // and a beam, which have none there. A figure made of a LivLiv character (./livliv) has the faces that were drawn
 // for it; without them it frowns and droops all it can, as what little the clips ask would hardly be seen on it.
 
-import type { Anime25DDriver, Anime25DStickerFaceMotion } from '@myriad-you/figure-player'
-import type { FigureFrameClip } from '@myriad-you/figure-player/workbench'
-import { FIGURE_FRAME_CLIPS } from '@myriad-you/figure-player/workbench'
+import type { Anime25DDriver, Anime25DStickerFaceMotion } from '@charamove/player'
+import type { FigureFrameClip } from '@charamove/player/workbench'
+import { FIGURE_FRAME_CLIPS } from '@charamove/player/workbench'
 import { isOfLivLiv } from './livliv/made.ts'
 
 export type FaceValues = { [Name in keyof Anime25DDriver as Anime25DDriver[Name] extends number ? Name : never]?: number }

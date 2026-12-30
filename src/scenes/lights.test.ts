@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { resolveFigureLight } from '@myriad-you/figure-player'
+import { resolveFigureLight } from '@charamove/player'
 import type { Film, Segment } from '../animate/document.ts'
 import { filmOf } from '../animate/cast.ts'
 import { between, LIT, lightAt, lightingOf, lights, litApart, litOf, mostOf } from './lights.ts'
