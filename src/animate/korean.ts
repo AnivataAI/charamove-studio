@@ -26,7 +26,7 @@ const BEFORE_H: Record<string, readonly [string, string]> = { ㄱ: ['', 'ㅋ'], 
 const NASAL: Record<string, string> = { ㄱ: 'ㅇ', ㄷ: 'ㄴ', ㅂ: 'ㅁ' }
 
 /** Words that end in 의 themselves; at the end of any other it is “of”, said 에. */
-const OWN_UI = new Set('회의 주의 동의 강의 편의 정의 의의 합의 협의 결의 항의 논의 건의 유의 호의 성의 창의 문의 고의 심의 모의 상의 하의 예의 이의 임의 거의 토의 제의 본의 적의 신의 열의 선의 명의 악의 경의 전의 사의 정의 결의 발의 불의 부주의 무의 국제회의'.split(' '))
+const OWN_UI = new Set('회의 주의 동의 강의 편의 정의 의의 합의 협의 결의 항의 논의 건의 유의 호의 성의 창의 문의 고의 심의 모의 상의 하의 예의 이의 임의 거의 토의 제의 본의 열의 선의 명의 악의 경의 사의 정의 결의 발의 부주의 무의 국제회의'.split(' '))
 /** So do those of what one holds to: 민주주의. */
 const OWN_ISM = /(?:민주|자본|공산|사회|개인|이기|완벽|낭만|자유|현실|이상|평화|채식|제국|민족|낙관|비관|허무|실용|합리|인종|차별|전체|보수)주의$/
 
@@ -51,7 +51,7 @@ function saidAs(word: string): string {
       else if (next.onset === 'ㅅ') next.onset = 'ㅆ'
       else if (one.end === '' && next.onset === 'ㄴ') one.end = 'ㄴ'
     } else if (next.onset === 'ㅎ' && BEFORE_H[one.end]) {
-      const toothed = one.end === 'ㄷ' && 'ㅣㅕ'.includes(next.vowel)
+      const toothed = one.end === 'ㄷ' && (next.vowel === 'ㅣ' || (next.vowel === 'ㅕ' && ['', 'ㅆ'].includes(next.end)))
       ;[one.end, next.onset] = BEFORE_H[one.end]
       if (toothed) next.onset = 'ㅊ'
     }
@@ -98,6 +98,7 @@ const OWN_COUNT = /^\s?(?:시(?!작|점|기)|살|명|개(?!월|국|년)|마리|�
 /** `text`, which is Korean, by its sounds in the same letters: 좋아 as 조아, 같이 as 가치, 3시 as 세시. */
 export function koreanSaid(text: string): string {
   return text.replace(/[ㅋㅎ]/g, one => (one === 'ㅋ' ? '크' : '흐')).normalize('NFKC')
+    .replace(/(?<=[\d\p{sc=Latin}\p{sc=Han}])의(?![가-힣])/gu, '에')
     .replace(/(?<=\d)\s?%/g, '퍼센트')
     // A telephone's, each by itself.
     .replace(/(?<!\d)0\d+(?:-\d+)+/g, number => number.replace(/\d/g, digit => (digit === '0' ? '공' : DIGITS[Number(digit)])))
@@ -109,6 +110,5 @@ export function koreanSaid(text: string): string {
       if (many === 1 && /^\s?번째/.test(after)) return '첫'
       return OWN_COUNT.test(after) && many > 0 && many < (/^\s?시/.test(after) ? 13 : 100) && !whole.startsWith('0') ? (many === 20 ? '스무' : TENS[Math.floor(many / 10)] + ONES[many % 10]) : counted(whole)
     })
-    .replace(/(?<=[\p{sc=Latin}\p{sc=Han}])의(?![가-힣])/gu, '에')
     .replace(/[가-힣]+/g, saidAs)
 }
