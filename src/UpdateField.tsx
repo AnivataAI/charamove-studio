@@ -1,5 +1,6 @@
 // A newer version of the studio: that there is one, on the top bar, and what is done about it: in a sheet of its own from there, and in the settings.
 
+import type { ReactNode } from 'react'
 import type { Updates } from './updates'
 import { Button } from './controls'
 import { copy } from './copy'
@@ -18,15 +19,16 @@ export function UpdateSheet({ updates, onClose }: { updates: Updates, onClose: (
   return <Sheet title={copy.update} held={state === 'opening'} onClose={onClose}><UpdateField updates={updates} /></Sheet>
 }
 
-export function UpdateField({ updates }: { updates: Updates }) {
+export function UpdateField({ updates, lead }: { updates: Updates, /** What stands before it, on its line. */ lead?: ReactNode }) {
   const { state, version, notes, share, problem } = useUpdates(updates)
   const cutting = useAtWork()
-  if (state === 'unset') return null
+  if (state === 'unset') return lead ? <div className="update-now">{lead}</div> : null
   const known = state === 'there' || state === 'taking' || state === 'taken' || state === 'opening'
   const taken = state === 'taken' || state === 'opening'
   return (
     <div className="update">
       <div className="update-now">
+        {lead}
         <span className={known ? '' : 'hint'} role="status">
           {state === 'newest' ? copy.updateNewest : state === 'taking' ? copy.updateTaking(Math.floor(share * 100)) : taken ? copy.updateTaken(version) : known ? copy.updateThere(version) : ''}
         </span>

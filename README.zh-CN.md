@@ -113,7 +113,7 @@ npm run tauri build
 
 编辑、口型、节拍识别、面部读取和导出都在本机进行。应用会向 GitHub 查询是否有新版本；除此之外，只有连接了以下服务时才会访问网络：
 
-- **图像服务**（Google、OpenAI 或 OpenRouter）：按描述重绘图层。描述、该图层和一张形象图片会发送给所选服务。使用你自己的 API 密钥，费用直接付给该服务。
+- **图像服务**（Google、OpenAI、OpenRouter，或自行填写地址的 OpenAI 兼容服务）：按描述重绘图层。描述、该图层和一张形象图片会发送给所选服务。使用你自己的 API 密钥，费用直接付给该服务。
 - **Anivata 账号**：如果你在设置中登录，本应用只读取账号 ID、名称、头像和可用点数；你从网页发来的形象，在你确认后才会下载。登录在浏览器中完成，本应用看不到密码。
 
 密钥保存在系统的密钥库中。AI 程序从本应用读取的内容会交给该程序，如何处理以它的条款为准。
@@ -136,4 +136,4 @@ npm run check                     # 类型检查和页面测试
 
 Charamove 和 Anivata 的名称、标志和吉祥物，以及文档图片中的角色，不在此许可范围内。
 
-应用内含第三方作品，分别遵循各自的许可证，其中有 [JIZURA](https://github.com/852wa/JIZURA)（MIT）、MediaPipe（Apache-2.0）、Mediabunny（MPL-2.0）和 jpreprocess（BSD-3-Clause）。完整列表见 [public/licences.txt](public/licences.txt)，也可以在应用的「设置 › 关于」中查看。LivLiv 和 Catchlight 的名称与标志归各自所有者，仅用于标明角色来源。
+应用内含第三方作品，分别遵循各自的许可证，其中有 [JIZURA](https://github.com/852wa/JIZURA)（MIT）、MediaPipe（Apache-2.0）、Mediabunny（MPL-2.0）和 jpreprocess（BSD-3-Clause）。完整列表见 [public/licences.txt](public/licences.txt)，也可以在应用的「设置 › 关于」中查看。LivLiv 和 Catchlight 的名称与标志归各自所有者，仅用于标明角色来源；Google、OpenAI 和 OpenRouter 的名称与标志同样归各自所有者，仅用于标明图像服务和模型。

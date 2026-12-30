@@ -82,7 +82,7 @@ Changes show at once.
 There are three ways to replace the picture of a layer, for clothes and ornaments as well as hair:
 
 - **Export…** and **Replace…**: save the layer as a PNG, change it in a drawing app and put it back. A picture of the whole figure is saved beside it for reference. All layers of a piece can be exported and replaced together.
-- **Generate…**: describe the change, and an image service redraws the layer. Connect Google, OpenAI or OpenRouter in the settings with your own key. Your description, the layer and a picture of the figure are sent to that service, which charges you directly.
+- **Generate…**: describe the change, and an image service redraws the layer. Connect Google, OpenAI or OpenRouter in the settings with your own key, or choose **OpenAI-compatible** and enter the address and model of another service. It must answer at `/models` and take image edits at `/images/edits`; one on your own computer or network may use `http` and need no key. Your description, the layer and a picture of the figure are sent to that service, which charges you directly.
 - **An AI program**: [connect one](#notes-and-ai-access) and ask for what you want, such as hair that fades into another colour, a pattern on a jacket, or a new hair clip. It writes a short program that draws the picture, which runs in the app’s [sandbox](#code-scenes) without network or files. The code is kept on this computer, so you can ask for changes later.
 
 A redrawn layer replaces the layer as it was when you exported it. If you later split something off that layer, export and redraw it again.

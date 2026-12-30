@@ -126,6 +126,8 @@ export interface Choice<T extends string> {
   value: T
   name: string
   icon?: IconName
+  /** A mark of its own before its name, in place of an icon. */
+  mark?: ReactNode
   tip?: string
   command?: Named
   disabled?: boolean
@@ -169,6 +171,7 @@ export function Segments<T extends string>({ name, value, choices, onPick }: { n
           <span className="label">
             {choice.busy && <span className="spin" aria-hidden />}
             {choice.icon && <Icon name={choice.icon} size={16} />}
+            {choice.mark}
             {choice.name}
           </span>
           {choice.changed && <i className="dot change" role="img" aria-label={choice.changed} />}
