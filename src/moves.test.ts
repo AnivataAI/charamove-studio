@@ -38,7 +38,7 @@ test('each small move begins and ends as she was, without a jump, and has a name
   }
   Object.assign(globalThis, { document: { documentElement: {} } })
   const [words, { kindName }] = [await import('./copy.ts'), await import('./animate/copy.ts')]
-  for (const language of ['zh', 'ja', 'en'] as const) {
+  for (const language of ['zh', 'ja', 'en', 'ko'] as const) {
     words.chooseLanguage(language)
     assert.ok(MOVES.every(kind => words.copy.moves[kind]) && SHIFTS.every(shift => words.copy.shifts[shift]))
     const names = KINDS.body.map(kind => kindName(kind, 'body'))

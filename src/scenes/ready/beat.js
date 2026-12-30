@@ -1,6 +1,6 @@
 export const params = {
-  much: { name: { zh: '幅度', ja: '強さ', en: 'Amount' }, value: 1, min: 0, max: 4 },
-  bars: { name: { zh: '只在小节', ja: '小節のみ', en: 'Bars only' }, value: false },
+  much: { name: { zh: '幅度', ja: '強さ', en: 'Amount', ko: '세기' }, value: 1, min: 0, max: 4 },
+  bars: { name: { zh: '只在小节', ja: '小節のみ', en: 'Bars only', ko: '마디에만' }, value: false },
 }
 
 // A little nearer with the beat, and slowly back.

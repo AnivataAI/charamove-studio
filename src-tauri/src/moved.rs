@@ -283,6 +283,17 @@ mod asking {
         again: "Try Again",
         quit: "Later",
     };
+    const KO: Words = Words {
+        open: "먼저 이전 버전의 Figure Studio를 종료하세요",
+        open_how: "Charamove Studio는 Figure Studio의 새 이름입니다. 작품과 저장하지 않은 변경 사항을 가져오기 전에, 마지막 작업이 빠지지 않도록 이전 버전을 종료하세요. 종료하면 자동으로 계속됩니다. 이전 버전의 내용은 그대로 남습니다.",
+        full: "디스크 공간이 부족하여 작품을 아직 가져오지 못했습니다",
+        full_how: "공간을 확보한 뒤 다시 시도하세요. 이전 버전의 Figure Studio에 있는 작품은 그대로 남아 있습니다.",
+        failed: "작품을 아직 가져오지 못했습니다",
+        failed_how: "이전 버전의 Figure Studio에서 작품을 가져오는 중 오류가 발생했습니다. 이전 버전의 작품은 그대로 남아 있습니다.",
+        go_on: "종료했습니다, 계속",
+        again: "다시 시도",
+        quit: "나중에",
+    };
 
     /// In the user's language, as the page's are (copy.ts).
     pub fn words() -> &'static Words {
@@ -294,6 +305,7 @@ mod asking {
         match first.as_deref() {
             Some(language) if language.starts_with("ja") => &JA,
             Some(language) if language.starts_with("en") => &EN,
+            Some(language) if language.split('-').next() == Some("ko") => &KO,
             _ => &ZH,
         }
     }

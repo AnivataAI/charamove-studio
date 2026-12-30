@@ -1,10 +1,10 @@
 export const params = {
-  ground: { name: { zh: '底色', ja: '下地', en: 'Ground' }, value: '#ffd23f' },
-  ray: { name: { zh: '光线', ja: '光線', en: 'Rays' }, value: '#ffb703' },
-  dot: { name: { zh: '圆点', ja: 'ドット', en: 'Dots' }, value: '#fff3c4' },
-  count: { name: { zh: '数量', ja: '数', en: 'Count' }, value: 16, min: 4, max: 48, step: 1 },
-  turn: { name: { zh: '转动', ja: '回転', en: 'Turn' }, value: 0.3, min: -3, max: 3 },
-  lit: { name: { zh: '角色受光', ja: 'キャラへの光', en: 'Light on character' }, value: 0.7, min: 0, max: 1 },
+  ground: { name: { zh: '底色', ja: '下地', en: 'Ground', ko: '바탕색' }, value: '#ffd23f' },
+  ray: { name: { zh: '光线', ja: '光線', en: 'Rays', ko: '빛줄기' }, value: '#ffb703' },
+  dot: { name: { zh: '圆点', ja: 'ドット', en: 'Dots', ko: '점' }, value: '#fff3c4' },
+  count: { name: { zh: '数量', ja: '数', en: 'Count', ko: '개수' }, value: 16, min: 4, max: 48, step: 1 },
+  turn: { name: { zh: '转动', ja: '回転', en: 'Turn', ko: '회전' }, value: 0.3, min: -3, max: 3 },
+  lit: { name: { zh: '角色受光', ja: 'キャラへの光', en: 'Light on character', ko: '캐릭터에 비치는 빛' }, value: 0.7, min: 0, max: 1 },
 }
 
 export function draw({ ctx, width, height, time, params, figure, beat, bars, sum }) {

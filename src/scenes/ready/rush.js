@@ -1,7 +1,7 @@
 export const uses = ['before', 'after']
 export const params = {
-  much: { name: { zh: '强度', ja: '強さ', en: 'Strength' }, value: 1, min: 0.2, max: 2 },
-  split: { name: { zh: '色散', ja: '色ずれ', en: 'Colour split' }, value: 0.5, min: 0, max: 2 },
+  much: { name: { zh: '强度', ja: '強さ', en: 'Strength', ko: '강도' }, value: 1, min: 0.2, max: 2 },
+  split: { name: { zh: '色散', ja: '色ずれ', en: 'Colour split', ko: '색 분리' }, value: 0.5, min: 0, max: 2 },
 }
 
 // Into the one picture, out of the other: both blurred toward her eyes, or the middle.

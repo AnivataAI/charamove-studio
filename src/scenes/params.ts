@@ -4,7 +4,7 @@ import { EASES, isKeyed, type Key } from './keys.js'
 import { BESIDE, isPlace, isWithin, type Place } from './places.js'
 
 /** What it is called, or that in each of the page's languages. */
-export type ParamName = string | Partial<Record<'zh' | 'ja' | 'en', string>>
+export type ParamName = string | Partial<Record<'zh' | 'ja' | 'en' | 'ko', string>>
 export type SceneParam = { key: string, name: ParamName } & (
   | { kind: 'number', value: number, min: number, max: number, step: number, /** It is a whole one all along. */ whole?: boolean }
   | { kind: 'colour' | 'text', value: string }
@@ -28,11 +28,11 @@ const isNumber = (value: unknown): value is number => typeof value === 'number' 
 
 const nameIn = (name: unknown, key: string): ParamName => {
   if (typeof name !== 'object' || name === null) return String(name ?? key).slice(0, 40)
-  const all = (['zh', 'ja', 'en'] as const).flatMap(language => { const own = (name as Record<string, unknown>)[language]; return typeof own === 'string' && own ? [[language, own.slice(0, 40)]] : [] })
+  const all = (['zh', 'ja', 'en', 'ko'] as const).flatMap(language => { const own = (name as Record<string, unknown>)[language]; return typeof own === 'string' && own ? [[language, own.slice(0, 40)]] : [] })
   return all.length > 0 ? Object.fromEntries(all) : key
 }
 /** What `param` is called in `language`. */
-export const paramName = ({ name, key }: Pick<SceneParam, 'name' | 'key'>, language: 'zh' | 'ja' | 'en'): string => (typeof name === 'string' ? name : name[language] ?? name.en ?? name.zh ?? name.ja ?? key)
+export const paramName = ({ name, key }: Pick<SceneParam, 'name' | 'key'>, language: 'zh' | 'ja' | 'en' | 'ko'): string => (typeof name === 'string' ? name : name[language] ?? name.en ?? name.zh ?? name.ja ?? name.ko ?? key)
 
 /** What the room says can be set, as far as it is sound: it is not to be trusted. */
 export function paramsIn(value: unknown): SceneParam[] {

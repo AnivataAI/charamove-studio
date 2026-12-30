@@ -15,4 +15,4 @@ export async function readText(file: File): Promise<string> {
 }
 
 /** Words of a file, by the letters they are in. */
-export const decoded = (bytes: Uint8Array<ArrayBuffer>) => inLetters(bytes, language === 'ja')
+export const decoded = (bytes: Uint8Array<ArrayBuffer>) => inLetters(bytes, language)

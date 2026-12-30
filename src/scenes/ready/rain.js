@@ -1,10 +1,10 @@
 export const params = {
-  night: { name: { zh: '夜色', ja: '夜', en: 'Night' }, value: '#0b1420' },
-  light: { name: { zh: '灯光', ja: '灯り', en: 'Lights' }, value: '#ffb35c' },
-  other: { name: { zh: '副灯光', ja: '副の灯り', en: 'Other lights' }, value: '#4fb3c9' },
-  rain: { name: { zh: '雨量', ja: '雨量', en: 'Rain' }, value: 0.6, min: 0, max: 1 },
-  slant: { name: { zh: '倾斜', ja: '傾き', en: 'Slant' }, value: 0.12, min: -0.5, max: 0.5 },
-  lit: { name: { zh: '角色受光', ja: 'キャラへの光', en: 'Light on character' }, value: 0.7, min: 0, max: 1 },
+  night: { name: { zh: '夜色', ja: '夜', en: 'Night', ko: '밤하늘' }, value: '#0b1420' },
+  light: { name: { zh: '灯光', ja: '灯り', en: 'Lights', ko: '불빛' }, value: '#ffb35c' },
+  other: { name: { zh: '副灯光', ja: '副の灯り', en: 'Other lights', ko: '보조 불빛' }, value: '#4fb3c9' },
+  rain: { name: { zh: '雨量', ja: '雨量', en: 'Rain', ko: '비의 양' }, value: 0.6, min: 0, max: 1 },
+  slant: { name: { zh: '倾斜', ja: '傾き', en: 'Slant', ko: '기울기' }, value: 0.12, min: -0.5, max: 0.5 },
+  lit: { name: { zh: '角色受光', ja: 'キャラへの光', en: 'Light on character', ko: '캐릭터에 비치는 빛' }, value: 0.7, min: 0, max: 1 },
 }
 
 export function draw({ ctx, width, height, time, params, random, beat, music }) {

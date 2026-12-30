@@ -1,9 +1,9 @@
 export const uses = ['behind', 'people']
 export const params = {
-  much: { name: { zh: '浓淡', ja: '濃さ', en: 'Clearness' }, value: 0.65, min: 0, max: 1 },
-  veil: { name: { zh: '云雾', ja: '雲', en: 'Cloud' }, value: 0.6, min: 0, max: 1 },
-  air: { name: { zh: '天色', ja: '空の色', en: 'Air' }, value: '#cfe2f7' },
-  ends: { name: { zh: '下沿', ja: '下端', en: 'Fades at' }, value: 0.8, min: 0.2, max: 1.2 },
+  much: { name: { zh: '浓淡', ja: '濃さ', en: 'Clearness', ko: '농도' }, value: 0.65, min: 0, max: 1 },
+  veil: { name: { zh: '云雾', ja: '雲', en: 'Cloud', ko: '구름' }, value: 0.6, min: 0, max: 1 },
+  air: { name: { zh: '天色', ja: '空の色', en: 'Air', ko: '하늘 색' }, value: '#cfe2f7' },
+  ends: { name: { zh: '下沿', ja: '下端', en: 'Fades at', ko: '아래쪽 끝' }, value: 0.8, min: 0.2, max: 1.2 },
 }
 
 // She as large as the sky and as far: seen through its air, clouds before her, and nothing of her below `ends`.

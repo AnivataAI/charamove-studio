@@ -1,9 +1,9 @@
 export const uses = ['before', 'after']
 export const params = {
-  hold: { name: { zh: '闭合时长', ja: '閉じる長さ', en: 'Shut for' }, value: 0.12, min: 0, max: 1, step: 0.01 },
-  from: { name: { zh: '闭合位置', ja: '閉じる高さ', en: 'Shuts at' }, value: 0.46, min: 0, max: 1, step: 0.01 },
-  to: { name: { zh: '睁开位置', ja: '開く高さ', en: 'Opens at' }, value: 0.46, min: 0, max: 1, step: 0.01 },
-  colour: { name: { zh: '颜色', ja: '色', en: 'Colour' }, value: '#150d13' },
+  hold: { name: { zh: '闭合时长', ja: '閉じる長さ', en: 'Shut for', ko: '감는 시간' }, value: 0.12, min: 0, max: 1, step: 0.01 },
+  from: { name: { zh: '闭合位置', ja: '閉じる高さ', en: 'Shuts at', ko: '감는 위치' }, value: 0.46, min: 0, max: 1, step: 0.01 },
+  to: { name: { zh: '睁开位置', ja: '開く高さ', en: 'Opens at', ko: '뜨는 위치' }, value: 0.46, min: 0, max: 1, step: 0.01 },
+  colour: { name: { zh: '颜色', ja: '色', en: 'Colour', ko: '색' }, value: '#150d13' },
 }
 
 // The film is what someone sees, and they blink: both lids come down out of focus, the cut is while they are shut, and

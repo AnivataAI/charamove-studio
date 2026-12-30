@@ -1,11 +1,11 @@
 export const uses = ['picture']
 export const params = {
-  warm: { name: { zh: '冷暖', ja: '色温', en: 'Warmth' }, value: 0.25, min: -1, max: 1 },
-  contrast: { name: { zh: '对比', ja: 'コントラスト', en: 'Contrast' }, value: 0.15, min: -0.5, max: 1 },
-  colourful: { name: { zh: '鲜艳', ja: '彩度', en: 'Saturation' }, value: 1, min: 0, max: 2 },
-  grain: { name: { zh: '颗粒', ja: '粒子', en: 'Grain' }, value: 0.4, min: 0, max: 1 },
-  dark: { name: { zh: '暗角', ja: '周辺減光', en: 'Vignette' }, value: 0.5, min: 0, max: 1 },
-  bloom: { name: { zh: '柔光', ja: 'にじみ', en: 'Bloom' }, value: 0.4, min: 0, max: 1 },
+  warm: { name: { zh: '冷暖', ja: '色温', en: 'Warmth', ko: '색온도' }, value: 0.25, min: -1, max: 1 },
+  contrast: { name: { zh: '对比', ja: 'コントラスト', en: 'Contrast', ko: '대비' }, value: 0.15, min: -0.5, max: 1 },
+  colourful: { name: { zh: '鲜艳', ja: '彩度', en: 'Saturation', ko: '채도' }, value: 1, min: 0, max: 2 },
+  grain: { name: { zh: '颗粒', ja: '粒子', en: 'Grain', ko: '입자' }, value: 0.4, min: 0, max: 1 },
+  dark: { name: { zh: '暗角', ja: '周辺減光', en: 'Vignette', ko: '비네트' }, value: 0.5, min: 0, max: 1 },
+  bloom: { name: { zh: '柔光', ja: 'にじみ', en: 'Bloom', ko: '번짐' }, value: 0.4, min: 0, max: 1 },
 }
 
 const FILM = `
