@@ -16,7 +16,7 @@ export function PlayingCheck({ stage, draft }: {
   useEffect(() => {
     const read = () => {
       const playing = stage()
-      setNow(playing && playingNow(playing.debugSnapshot()))
+      setNow(playing && playingNow(playing))
     }
     read()
     const timer = setInterval(read, EVERY_MS)
@@ -32,6 +32,7 @@ export function PlayingCheck({ stage, draft }: {
       [playing.mouth, now && playing.openClose(now.mouth.open, now.mouth.close)],
       [playing.canvas, now && `${now.canvas.width} × ${now.canvas.height}`],
       [playing.range, now && playing.rangeIs(now.range.pitch, now.range.torso, now.range.sleeve)],
+      [playing.deviation, now && `${now.deviation}%`],
     ],
     [
       [playing.cpu, cost && milliseconds(cost.frame)],
