@@ -284,7 +284,7 @@
 
 .choices .with-remove { position: relative; }
 .choices .with-remove > .button.icon { position: absolute; top: 8px; right: 8px; }
-.choose-her .choices .with-remove > .button.icon { top: 10px; right: 16px; opacity: 0.32; transition: opacity 0.14s; }
+.choose-her .choices .with-remove > .button.icon { top: 10px; right: 16px; opacity: 0.32; transition: opacity var(--quick); }
 .choose-her .choices .with-remove:is(:hover, :focus-within) > .button.icon { opacity: 1; }
 /* LivLiv’s shelves, notices, accessories and feel (../livliv/*.tsx) */
 /* LivLiv's: whose they are and which shelf in one line, and the shelf under it. */
@@ -299,7 +299,7 @@
 .shelf-none { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center; }
 .shelf-none p { margin: 0; }
 .shelves .portrait { position: relative; }
-.shelf-fetch { position: absolute; right: 5px; bottom: 5px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; color: #fff; background: rgb(0 0 0 / 0.55); transition: background 0.14s; }
+.shelf-fetch { position: absolute; right: 5px; bottom: 5px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; color: #fff; background: rgb(0 0 0 / 0.55); transition: background var(--quick); }
 .row:is(:hover, :focus-visible) .shelf-fetch { background: rgb(0 0 0 / 0.85); }
 .shelf-gone .portrait { opacity: 0.4; }
 .shelf .choices > li > .button:not(.icon) { height: 26px; padding: 0 12px; font-size: 12px; }

@@ -117,7 +117,7 @@ function address(value: unknown): string | undefined {
 
 /** What `model` says of itself. */
 export function aboutOf({ name, meta, watermark }: Pick<ModelDef, 'name'> & Partial<Pick<ModelDef, 'meta' | 'watermark'>>): About {
-  const [author, license] = [line(meta?.author?.name, 80), line(meta?.license?.id, 60)]
+  const [author, license] = [line(meta?.author?.name, 80), line(meta?.license?.id, 80)]
   const [home, terms, text] = [address(meta?.author?.url), address(meta?.license?.url), line(meta?.license?.text, 1000)]
   // As the player reads it: before there was `meta`, the mark was a word of its own.
   // If `meta` exists without `meta.watermark`, still honor a legacy top-level `watermark` so adding generator metadata never strips protection.

@@ -9,7 +9,7 @@ import type { TogglesAndFeel } from './livliv/toggles.ts'
 import { LIVLIV, SHARED } from './animate/motion.ts'
 import { aboutOf } from './livliv/about.ts'
 import { ACTS } from './livliv/acts.ts'
-import { ownFacesOf, togglesOf } from './livliv/toggles.ts'
+import { mostFelt, ownFacesOf, togglesOf } from './livliv/toggles.ts'
 
 export type Kind = NonNullable<NonNullable<Film['figure']>['kind']>
 
@@ -63,7 +63,7 @@ export async function openCharacter(kind: Kind, bytes: ArrayBuffer): Promise<Ope
     return {
       about: () => file.about,
       make: (height, chosen) => LivLivRun.make(file, height, chosen),
-      can: async () => ({ whole: isWhole(file), faces: [...facesOf(file)], own: ownFacesOf(file.model), toggles: togglesOf(file.model), without: WITHOUT }),
+      can: async () => ({ whole: isWhole(file), faces: [...facesOf(file)], own: ownFacesOf(file.model), toggles: togglesOf(file.model), felt: mostFelt(file.model.tuning), without: WITHOUT }),
       stands: async () => ({ canvas: roomOf(file), stand: standFor(file) }),
     }
   }

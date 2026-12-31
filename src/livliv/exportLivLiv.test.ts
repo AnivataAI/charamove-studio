@@ -140,8 +140,9 @@ test('real Charamove test-figure exports to a valid LivLiv v4 package readable b
   // Where the head meets the neck, not where the neck ends.
   const { face, mouth, neckBottom } = manifest.anime25dPlayback.anchors
   const neck = (model.anchors as { neck_y: number }).neck_y
-  assert.ok(neck >= mouth.y1 && neck < neckBottom)
-  assert.ok(Math.abs(neck - (neckBottom - 0.24 * (face.y1 - face.y0))) < 0.01)
+  const height = face.y1 - face.y0
+  assert.ok(neck > mouth.y1 && neck < neckBottom)
+  assert.ok(Math.abs(neck - Math.max(face.y1 - 0.15 * height, neckBottom - 0.24 * height)) < 0.01)
 })
 
 test('real Charamove bake-figure with gesture arms and partProfile exports cleanly with honest loss accounting', async () => {
@@ -210,6 +211,23 @@ test('v9 removable pieces become LivLiv 4.3 toggles, partProfile chains become r
     assert.deepEqual(Object.keys(fields).sort(), ['back_hair', 'hair', 'head'])
     assert.notEqual(fields.back_hair, fields.hair)
   }
+})
+
+test('what is seen for a moment only is not laid into her', async () => {
+  const manifest = JSON.parse(readFileSync(FIXTURE('src/fixtures/test-figure/manifest.json'), 'utf8'))
+  const atlas = decodePngNode(readFileSync(FIXTURE('src/fixtures/test-figure/atlas.png')))
+  const base = manifest.anime25dPlayback
+  const plain = await exportToLivLiv(base, atlas, 'Fig')
+  const hair = base.layers.find(({ role }: { role: string }) => role === 'front-hair') ?? base.layers[0]
+  for (const [role, fade] of [['eyelash', 'eyeClose'], ['facedetail', 'eyeClose'], ['facedetail', 'accentBlush'], ['eyewhite', 'mouthOpen']]) {
+    const side = role.startsWith('eye') ? { side: 'L' } : {}
+    const { model, bytes } = await exportToLivLiv({ ...base, layers: [...base.layers, { ...hair, name: `odd:${role}`, role, group: 'head', depth: 1.2, fade, ...side }] }, atlas, 'Fig')
+    assert.deepEqual(model.layers, plain.model.layers, `${role} ${fade}`)
+    assert.equal(bytes.length, plain.bytes.length, `${role} ${fade}`)
+  }
+  // One that is seen with her eyes open is.
+  const seen = await exportToLivLiv({ ...base, layers: [...base.layers, { ...hair, name: 'freckles', role: 'facedetail', group: 'head', depth: 1.2, fade: 'eyeOpen' }] }, atlas, 'Fig')
+  assert.equal((seen.model.layers as unknown[]).length, (plain.model.layers as unknown[]).length + 1)
 })
 
 test('no more can be taken off than the format has room for; the rest stays on', async () => {

@@ -17,6 +17,7 @@ import { keyformsOf } from './exportTurns.ts'
 import { isOfLivLiv, madeOf } from './made.ts'
 import { blank, cutTo, drawnBox, drawnOver, faded, joined, resized, softly, trimmed } from './picture.ts'
 import { whyNotLivLiv } from './rights.ts'
+import { MOST_TOGGLES } from './toggles.ts'
 import { encodePng, writeZip } from './zip.ts'
 
 type Playback = Anime25DPlayback & { editRecord?: unknown, editBase?: string }
@@ -74,8 +75,14 @@ type Viseme = (typeof MOUTHS)[keyof typeof MOUTHS]
 const INSTEAD: Record<'closed' | 'half' | 'open', Viseme[]> = { closed: [], half: ['round', 'open', 'wide', 'closed'], open: ['wide', 'round', 'half', 'closed'] }
 const GESTURES = new Set(['arm-variant', 'arm-variant-hand'])
 const ON_BODY = new Set(['topwear', 'bottomwear', 'legwear', 'footwear', 'collar-back', 'collar-front', 'neck', 'neckwear', 'handwear', 'wings', 'tail'])
-/** What is drawn for one moment only and that LivLiv's player asks for itself: her eyes, her mouths, a blush. */
-const ASKED_THERE = new Set<string | null>(['eyeOpen', 'eyeClose', 'mouthClose', 'mouthOpen', 'mouthWide', 'mouthRound', 'mouthNarrow', 'accentBlush'])
+/** What is drawn for one moment only and that LivLiv's player asks for itself, by when it is seen: her eyes, her mouths, a blush. */
+const ASKED_THERE: Partial<Record<string, string>> = {
+  'eyewhite': 'eyeOpen', 'irides': 'eyeOpen', 'eyelash': 'eyeOpen', 'eye-close': 'eyeClose', 'eye-close2': 'eyeClose',
+  'mouth-close': 'mouthClose', 'mouth-open': 'mouthOpen', 'mouth-wide': 'mouthWide', 'mouth-round': 'mouthRound', 'mouth-narrow': 'mouthNarrow',
+  'accent-blush': 'accentBlush',
+}
+/** Whether a layer is one of those, or is seen while she is at rest: any other that fades is for a moment LivLiv has nothing for. */
+const isThere = (role: string, fade: string) => (role in ASKED_THERE ? ASKED_THERE[role] === fade : fade === 'eyeOpen' || fade === 'mouthClose')
 
 const SIDES = ['L', 'R'] as const
 /** The largest side a picture may have. */
@@ -176,7 +183,7 @@ export async function exportToLivLiv(document: object, atlas: Picture, name: str
     if (GESTURES.has(role)) { gestures.push(layer); continue }
     // Hair drawn once more over such a face hides her own brows; there they go out by themselves.
     if (face && role !== 'facedetail') continue
-    if (fade !== null && !ASKED_THERE.has(fade) && !face && !laughs) { others.push(layer); continue }
+    if (fade !== null && !isThere(role, fade) && !face && !laughs) { others.push(layer); continue }
     const cut = cutOf(atlas, layer, W, H)
     if (!cut) continue
     // An iris is cut by the white of its eye wherever it goes (addEye).
@@ -226,7 +233,7 @@ export async function exportToLivLiv(document: object, atlas: Picture, name: str
   const covered = new Set(table.flatMap(({ over = [] }) => over))
   const loose = table.filter(({ id, kind, over = [] }) => kind !== 'body' && !covered.has(id) && over.length > 0 && over.every(under => complete.has(under)) && steps.some(step => step.of === 'layer' && step.layer.piece === id))
   // The format has room for so many; what is past them stays on.
-  const pieceToggles = new Map(loose.slice(0, 64).map((piece) => {
+  const pieceToggles = new Map(loose.slice(0, MOST_TOGGLES).map((piece) => {
     const label = lineOf(piece.label, 48) || piece.id
     return [piece.id, { id: idOf(piece.id, usedIds, 'toggle'), default: true, label: { en: label, zh: label } }] as const
   }))

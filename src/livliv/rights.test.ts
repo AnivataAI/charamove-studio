@@ -32,6 +32,18 @@ test('a figure is written as a LivLiv character by what the one it was made of a
   assert.deepEqual([of('CC-BY-NC-SA-4.0', { kind: 'livliv', center: false }), of('LicenseRef-LivLiv-Market-Free'), of('CC BY-ND 4.0'), of('CC-BY-4.0', { kind: 'seal' })], [null, 'livliv-market-locked', 'livliv-nd-no-export', 'livliv-mark-unknown'])
 })
 
+test('one had on the Market is not written back, whatever its licence says', () => {
+  const made = (lost: object) => ({ madeFrom: { format: 'livliv', name: 'M', license: { id: 'LicenseRef-LivLiv-Samples-1.1' }, watermark: { kind: 'none' }, lost } })
+  assert.equal(whyNotLivLiv(made({ market: true })), 'livliv-market-locked')
+  assert.equal(madeOf(made({ market: true }))!.lost.market, true)
+  assert.deepEqual([whyNotLivLiv(made({})), whyNotLivLiv(made({ market: 'yes' }))], [null, null])
+})
+
+test('a licence is kept as long as the format lets it be', () => {
+  const id = `LicenseRef-${'x'.repeat(69)}`
+  assert.equal(aboutOf({ name: 'M', meta: { license: { id } } } as never).license?.id, id)
+})
+
 test('a mark that is not said as one is a mark all the same', () => {
   for (const watermark of [42, 'seal', [], true, { kind: 42 }, { kind: null }]) {
     const model = { name: 'Bad', meta: { watermark } } as never

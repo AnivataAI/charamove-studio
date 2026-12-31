@@ -17,6 +17,7 @@ import { Icon } from '../../Icon'
 import { Messages } from '../../Messages'
 import { useShortcuts } from '../../useShortcuts'
 import { readCharacter } from '../about'
+import { rightsOf } from '../rights'
 import { inTurn } from '../take'
 import { AdjustPanel } from './AdjustPanel'
 import { AdjustView } from './AdjustView'
@@ -69,6 +70,11 @@ export function AdjustWorkspace({ host, shown, covered, switcher, agents, onSett
   const listed = useCallback(async () => {
     const found = (await host.characters()).flatMap(each => readCharacter(each) ?? []).filter(({ kind }) => kind === undefined)
     setCharacters(found)
+    // One opened from its file may have been fetched from the Market since: what may be done with it goes by that.
+    setWorks(works => new Map([...works].map(([hash, work]) => {
+      const { from } = found.find(each => each.hash === hash) ?? {}
+      return [hash, from?.shelf === work.opened.from?.shelf ? work : { ...work, opened: { ...work.opened, from, rights: rightsOf(work.opened.file.about, from) } }]
+    })))
     return found
   }, [host])
   /** There is nothing to do before one is open: the first is opened, once. */

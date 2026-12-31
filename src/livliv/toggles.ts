@@ -75,6 +75,12 @@ export function feltOf(own: Readonly<Record<string, number | undefined>>, feel: 
 /** How a character moves whose file does not say. */
 export const AS_DRAWN = { turn: 1, nod: 1, hair: 1, breath: 1, gaze: 1 }
 
+/** The most each can be set to for a character that moves as `own` says: past it she would move no more than before. */
+export const mostFelt = (own: Readonly<Record<string, number | undefined>> = {}): Record<Feel, number> => Object.fromEntries(FEELS.map((name) => {
+  const [had, most] = [own[name] ?? AS_DRAWN[name], MOST[name]]
+  return [name, most === undefined || had <= 0 ? FEEL_MOST : Math.min(FEEL_MOST, Math.max(1, most / had))]
+})) as Record<Feel, number>
+
 /** Sets how it moves; `own`: what its file has. */
 export function feelOf(puppet: Pick<Puppet, 'tuning' | 'retune'>, own: Readonly<Record<string, number | undefined>>, feel: TogglesAndFeel['feel'] = {}): void {
   Object.assign(puppet.tuning, feltOf(own, feel))

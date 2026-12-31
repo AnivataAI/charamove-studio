@@ -21,6 +21,8 @@ export interface Lost {
   toggles: number
   parts: number
   chains: number
+  /** It was had on LivLiv's Market: a file of a free one, or of a Plus member's, does not say so by its licence. */
+  market?: true
 }
 
 /** What stands in the package under `madeFrom`. */
@@ -125,6 +127,7 @@ function read({ format, name, author, license, watermark, lost }: Record<string,
       toggles: count(gone.toggles),
       parts: count(gone.parts),
       chains: count(gone.chains),
+      ...(gone.market === true && { market: true as const }),
     },
   }
 }

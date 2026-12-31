@@ -12,7 +12,7 @@
 .layer-list .row { min-height: 44px; padding: 3px 40px 3px 4px; gap: 10px; font-size: 13px; }
 .layer-list .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .layer-list .thumb { flex: none; width: 36px; height: 36px; border-radius: 8px; background: var(--stage) center / contain no-repeat; }
-.layer-list li > .button.icon { position: absolute; top: 50%; right: 4px; translate: 0 -50%; opacity: 0; transition: opacity 0.14s; }
+.layer-list li > .button.icon { position: absolute; top: 50%; right: 4px; translate: 0 -50%; opacity: 0; transition: opacity var(--quick); }
 .layer-list li:is(:hover, :focus-within, [data-gone]) > .button.icon { opacity: 1; }
 .layer-list li[data-gone] :is(.thumb, .name) { opacity: 0.35; }
 .layer-order { display: inline-flex; align-items: center; gap: 2px; }

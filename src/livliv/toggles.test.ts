@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { done } from '../animate/commands.ts'
 import { laneOf, LIVLIV_OWN_SINCE, LIVLIV_TOGGLE_SINCE, newFilm, readFilm } from '../animate/document.ts'
-import { faceName, feelOf, livlivKey, nameIn, nextToggles, ownFacesOf, statesOf, togglePatchesAt, togglesOf } from './toggles.ts'
+import { faceName, feelOf, feltOf, livlivKey, mostFelt, nameIn, nextToggles, ownFacesOf, statesOf, togglePatchesAt, togglesOf } from './toggles.ts'
 
 // As `puppet.toggles` tells it of the example in the Player's FORMAT.md, with two more that are in no group.
 const slot = (id: string, defaultOn: boolean, group: string | null = null, labels?: Record<string, string>) => ({ id, group, defaultOn, ...(labels ? { labels } : {}) })
@@ -209,4 +209,15 @@ test('togglePatchesAt + statesOf switch immediately, honor radio groups chronolo
   assert.throws(() => done(newFilm('w5', 'BadAmount'), [
     { do: 'add', segment: { row: 'her', part: 'toggle', kind: 'livliv:glasses', start: 0, duration: 1, amount: 0.5 } },
   ], 'hand'), /0 \(off\) or 1 \(on\)/)
+})
+
+test('no slider goes past where a character moves more', () => {
+  assert.deepEqual(mostFelt(), { turn: 1.5, nod: 2, hair: 2, breath: 2, gaze: 1 })
+  assert.equal(mostFelt({ turn: 0.6 }).turn, 2)
+  // One whose file has it past that moves as its file says.
+  assert.equal(mostFelt({ turn: 1.8 }).turn, 1)
+  for (const own of [{ turn: 1, gaze: 1 }, { turn: 0.9, gaze: 0.8 }]) {
+    const [most, at] = [mostFelt(own), (feel: object) => feltOf(own, feel)]
+    for (const name of ['turn', 'gaze'] as const) assert.ok(at({ [name]: most[name] })[name] > at({ [name]: most[name] - 0.05 })[name], name)
+  }
 })

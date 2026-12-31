@@ -187,7 +187,7 @@ export function Segments<T extends string>({ name, value, choices, onPick }: { n
 /** Where a share (0…1) of a 16 px thumb's way is on its track. */
 const at = (share: number) => `calc(8px + (100% - 16px) * ${share.toFixed(4)})`
 
-/** A slider's track alone. `middle`: it goes both ways from its middle, which is marked. */
+/** A slider's track alone. `middle`: it goes both ways from its middle, or from the value given, which is marked. */
 /** `snap`: dragged this near 0, it is at 0; the arrow keys go on from there. */
 export function Track({ name, value, min, max, step = 1, middle, snap = 0, disabled, onChange }: {
   name: string
@@ -195,18 +195,19 @@ export function Track({ name, value, min, max, step = 1, middle, snap = 0, disab
   min: number
   max: number
   step?: number
-  middle?: boolean
+  middle?: boolean | number
   snap?: number
   disabled?: boolean
   onChange: (value: number) => void
 }) {
   const byKey = useRef(false)
   const share = Math.min(1, Math.max(0, (value - min) / (max - min)))
-  const [from, to] = middle ? [Math.min(share, 0.5), Math.max(share, 0.5)] : [0, share]
+  const home = typeof middle === 'number' ? (middle - min) / (max - min) : 0.5
+  const [from, to] = middle ? [Math.min(share, home), Math.max(share, home)] : [0, share]
   return (
     <span className="track">
       <i className="fill" style={middle ? { left: at(from), width: `calc((100% - 16px) * ${(to - from).toFixed(4)})` } : { left: 0, width: at(to) }} />
-      {middle && <i className="middle" />}
+      {middle && <i className="middle" style={{ left: at(home) }} />}
       <input type="range" aria-label={name} min={min} max={max} step={step} value={value} disabled={disabled}
         onKeyDown={() => { byKey.current = true }}
         onPointerDown={() => { byKey.current = false }}
@@ -241,7 +242,7 @@ export function NumberInput({ name, value, min, max, className, disabled, onChan
   )
 }
 
-export function Slider({ name, value, min, max, middle, onChange }: { name: string, value: number, min: number, max: number, middle?: boolean, onChange: (value: number) => void }) {
+export function Slider({ name, value, min, max, middle, onChange }: { name: string, value: number, min: number, max: number, middle?: boolean | number, onChange: (value: number) => void }) {
   return (
     <div className="slider">
       <span>{name}</span>
