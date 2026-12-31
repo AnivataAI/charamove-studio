@@ -115,26 +115,32 @@ test('and where the sign-out fails, that refusal is not forgotten', async () => 
 })
 
 test('what comes once who asked for it has signed out is not kept, and what was here stays', async () => {
+  Object.assign(globalThis, { document: { createElement: () => ({ getContext: () => ({ drawImage: () => {} }), toDataURL: () => '' }) } })
   const [hash, about] = ['d'.repeat(64), { name: 'Maple', author: null, license: null, watermark: { kind: 'none' as const, center: true } }]
-  for (const here of [[], [{ hash, about }]] as Character[][]) {
-    const done: string[] = []
-    let come = () => {}
-    const host = {
-      ...shelves({}),
-      characters: async () => here,
-      characterBytes: async () => assert.fail('read'),
-      keepCharacter: async () => { done.push('keep') },
-      removeCharacter: async (hash: string) => { done.push(`remove ${hash[0]}`) },
-      livlivDownload: () => new Promise(resolve => { come = () => resolve({ hash, rev: 'r1' }) }),
-    } as unknown as StudioHost
-    const [bench, shelf] = [new Bench(host, () => {}), new LivLivShelf(host, () => assert.fail('ended'), () => {})]
-    const taking = shelf.take(bench, 'mine', ITEM_1)
-    await settled()
-    shelf.reset()
-    come()
-    await assert.rejects(taking, /livliv-account-ended/)
-    assert.deepEqual(done, here.length > 0 ? [] : ['remove d'])
+  // Signed out as it is downloaded, as those here are looked through, as its picture is drawn; and not at all.
+  for (const during of ['download', 'characters', 'picture', null]) {
+    for (const here of [[], [{ hash, about }]] as Character[][]) {
+      const done: string[] = []
+      const at = (now: string) => { if (now === during) shelf.reset() }
+      const host = {
+        ...shelves({}),
+        characters: async () => { at('characters'); return here },
+        keepCharacter: async () => { done.push('keep') },
+        removeCharacter: async () => { done.push('remove') },
+        livlivDownload: async () => { at('download'); return { hash, rev: 'r1' } },
+      } as unknown as StudioHost
+      const [bench, shelf] = [new Bench(host, () => {}), new LivLivShelf(host, () => assert.fail('ended'), () => {})]
+      const run = { setFilm: () => {}, fit: () => {}, go: () => { at('picture'); return true }, dispose: () => {}, size: { width: 1, height: 1 }, canvas: { height: 1 } }
+      Object.assign(bench, { characterFile: async () => ({ about: () => about, make: async () => run }) })
+      // Of one that is here none is drawn.
+      const isLeft = during !== null && !(during === 'picture' && here.length > 0)
+      const taking = shelf.take(bench, 'mine', ITEM_1)
+      if (isLeft) await assert.rejects(taking, /livliv-account-ended/, during)
+      else await taking
+      assert.deepEqual(done, isLeft ? (here.length > 0 ? [] : ['remove']) : ['keep'], `${during} ${here.length}`)
+    }
   }
+  Reflect.deleteProperty(globalThis, 'document')
 })
 
 test('LivLiv shelf paginates verbatim, handles null picture/package, revokes object URLs, and handles 401', async () => {

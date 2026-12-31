@@ -231,7 +231,7 @@ test('what is seen for a moment only is not laid into her', async () => {
   // Nor is what a character of LivLiv's has for a face of its own, where it is not seen for that one.
   const ofLivLiv = { ...base, madeFrom: { format: 'livliv', name: 'M', watermark: { kind: 'none' } } }
   const own = await exportToLivLiv(ofLivLiv, atlas, 'Fig')
-  const odd = [['eye-squeeze', 'mouthClose', 'L'], ['eye-squeeze', 'mouthClose', 'R'], ['mouth-maniac', 'eyeOpen'], ['eyelash', 'angerMark', 'L'], ['eye-squeeze', 'angerMark', 'L']]
+  const odd = [['eye-squeeze', 'mouthClose', 'L'], ['eye-squeeze', 'mouthClose', 'R'], ['mouth-maniac', 'eyeOpen'], ['eyelash', 'angerMark', 'L'], ['eye-squeeze', 'angerMark', 'L'], ['eye-squeeze', null, 'L'], ['eye-squeeze', undefined, 'R'], ['mouth-maniac', null], ['mouth-maniac', undefined]]
   const { model, report } = await exportToLivLiv({ ...ofLivLiv, layers: [...base.layers, ...odd.map(([role, fade, side], index) => ({ ...hair, name: `odd:${index}`, role, group: 'head', depth: 1.2, fade, side }))] }, atlas, 'Fig')
   assert.deepEqual([model.layers, report.kept.faces, report.lost.faces], [own.model.layers, own.report.kept.faces, own.report.lost.faces + odd.length])
 })

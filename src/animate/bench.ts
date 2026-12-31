@@ -742,12 +742,9 @@ export class Bench {
     const came = got.rev ?? rev
     const from: CharacterFrom = { shelf, id, ...(came ? { rev: came } : {}) }
     const isIt = ({ hash }: Character) => hash === got.hash
-    if (isLeft()) {
-      if (!(await this.listCharacters()).some(isIt)) await this.host.removeCharacter(got.hash).catch(() => {})
-      throw new Error('livliv-account-ended')
-    }
     const there = this.state.characters.find(isIt) ?? (await this.listCharacters()).find(isIt)
-    if (!there) return this.keepCharacter(got.hash, `${id}.${MAKERS.livliv.ending}`, from)
+    if (!there) return this.keepCharacter(got.hash, `${id}.${MAKERS.livliv.ending}`, from, isLeft)
+    if (isLeft()) throw new Error('livliv-account-ended')
     const merged = mergeFrom(there.from, from)
     if (sameFrom(there.from, merged) && there.from!.rev === merged.rev) return there
     const told = { ...there, from: merged }
@@ -796,11 +793,14 @@ export class Bench {
     }
   }
 
-  /** `path`: its file's, or one by its name. */
-  private async keepCharacter(hash: string, path: string, from?: CharacterFrom): Promise<Character> {
+  /** `path`: its file's, or one by its name; `isLeft`: as in takeLivLivCharacter. */
+  private async keepCharacter(hash: string, path: string, from?: CharacterFrom, isLeft = () => false): Promise<Character> {
+    const refuseLeft = () => { if (isLeft()) throw new Error('livliv-account-ended') }
     try {
+      refuseLeft()
       const kind = kindOfFile(path) === 'catchlight' ? 'catchlight' : 'livliv'
       const character = await characterIn(await this.characterFile(characterKey({ hash, ...(kind === 'catchlight' ? { kind } : {}) })), { hash, kind }, path, from)
+      refuseLeft()
       await this.host.keepCharacter(character)
       await this.listCharacters()
       return character

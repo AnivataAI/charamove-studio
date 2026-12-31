@@ -180,12 +180,12 @@ export async function exportToLivLiv(document: object, atlas: Picture, name: str
     const { role, fade = null, name } = layer
     if (spare.has(name)) continue
     const face = ofLivLiv ? FACE_OF_FADE.get(fade) : undefined
-    const laughs = ofLivLiv && LAUGHS[role] === fade
     if (GESTURES.has(role)) { gestures.push(layer); continue }
     // Hair drawn once more over such a face hides her own brows; there they go out by themselves.
     if (face && role === 'front-hair') continue
-    // Any other that comes and goes is for a moment LivLiv has nothing for.
-    if (fade !== null && ASKED_THERE[role] !== fade && !(face && role === 'facedetail') && !laughs) { others.push(layer); continue }
+    // Any other that comes and goes is for a moment LivLiv has nothing for; a laugh that does not is none.
+    const isOdd = ofLivLiv && role in LAUGHS ? LAUGHS[role] !== fade : fade !== null && ASKED_THERE[role] !== fade && !(face && role === 'facedetail')
+    if (isOdd) { others.push(layer); continue }
     const cut = cutOf(atlas, layer, W, H)
     if (!cut) continue
     // An iris is cut by the white of its eye wherever it goes (addEye).

@@ -91,7 +91,7 @@ export function AdjustWorkspace({ host, shown, covered, switcher, agents, onSett
 
   const show = async ({ hash, from }: Pick<Character, 'hash' | 'from'>) => {
     if (!works.has(hash)) {
-      const opened = await openToAdjust(new Uint8Array(await host.characterBytes(hash)), from)
+      const opened = await openToAdjust(new Uint8Array(await host.characterBytes(hash)), await isHadOnMarket(host, hash) ? ON_MARKET : from)
       setWorks(works => new Map([...works, [hash, { opened, edited: draftOf(hash, opened.file.model) }]]))
     }
     setChosen(hash)
