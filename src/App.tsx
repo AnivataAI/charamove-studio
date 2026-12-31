@@ -1910,8 +1910,8 @@ export function App({ host, desk, updates, account, livlivAccount, onConnectLivL
               )}
             </>
           )}
-          <Button quiet disabled={!free} onClick={()=>setSheet('library')}>{generationCopy().library}</Button>
-          <Button disabled={!free} onClick={()=>setSheet('generation')}>{generationCopy().title}</Button>
+          <Button quiet tip={generationCopy().libraryTip} disabled={!free} onClick={() => setSheet('library')}>{generationCopy().library}</Button>
+          <Button tip={generationCopy().createTip} disabled={!free} onClick={() => setSheet('generation')}>{generationCopy().title}</Button>
           <IconButton icon="settings" name={copy.settings} command="settings" onClick={() => onSettings(true)} />
           <IconButton icon="right" name={copy.foldRight} command="right" pressed={panels.right} onClick={panels.toggleRight} />
         </div>

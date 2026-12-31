@@ -2913,7 +2913,7 @@ dependencies = [
 [[package]]
 name = "myriad-figure-edit"
 version = "0.1.0"
-source = "git+https://github.com/AnivataAI/charamove-player?rev=f6ad1031e1d5ee928cdb8fa0a22d3f10de4a5b06#f6ad1031e1d5ee928cdb8fa0a22d3f10de4a5b06"
+source = "git+https://github.com/AnivataAI/charamove-player?rev=b0a16ead45c927d655e5ffdd7dd282427014c6ce#b0a16ead45c927d655e5ffdd7dd282427014c6ce"
 dependencies = [
  "miniz_oxide 0.8.9",
  "png",
@@ -2925,7 +2925,7 @@ dependencies = [
 [[package]]
 name = "myriad-figure-export"
 version = "0.1.0"
-source = "git+https://github.com/AnivataAI/charamove-player?rev=f6ad1031e1d5ee928cdb8fa0a22d3f10de4a5b06#f6ad1031e1d5ee928cdb8fa0a22d3f10de4a5b06"
+source = "git+https://github.com/AnivataAI/charamove-player?rev=b0a16ead45c927d655e5ffdd7dd282427014c6ce#b0a16ead45c927d655e5ffdd7dd282427014c6ce"
 dependencies = [
  "serde",
  "serde_json",

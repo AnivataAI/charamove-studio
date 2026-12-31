@@ -137,7 +137,8 @@ button { margin: 0; padding: 0; font-size: 14px; line-height: 1; color: inherit;
 .number:hover { border-color: var(--line); background: var(--well); }
 input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .select { position: relative; display: block; }
-.select select { -webkit-appearance: none; appearance: none; padding-right: 32px; cursor: pointer; text-overflow: ellipsis; }
+.select select { -webkit-appearance: none; appearance: none; line-height: 30px; padding-right: 32px; cursor: pointer; text-overflow: ellipsis; }
+.select select::picker-icon { display: none; }
 .select svg { position: absolute; right: 8px; top: 8px; pointer-events: none; color: var(--dim); }
 .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .axis { position: relative; }
@@ -790,7 +791,7 @@ ul.lost { margin: 4px 0 0; padding-left: 20px; list-style: disc; line-height: 1.
 .holder .hint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .holder .initial img { position: absolute; inset: 0; width: 100%; height: 100%; background: var(--panel); }
 .holder .initial { position: relative; overflow: hidden; flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--ink); color: var(--panel); font-family: "Anivata Sans", var(--text); font-size: 20px; font-weight: 700; }
-.points { display: flex; align-items: center; gap: 5px; font-size: 14px; font-variant-numeric: tabular-nums; }
+.points { display: flex; align-items: center; gap: 5px; font-size: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .points img { width: 18px; height: 18px; }
 .points small { font-size: 13px; color: var(--dim); }
 .account-step .holder { gap: 16px; padding: 20px; border-radius: 16px; background: var(--well); }
@@ -805,7 +806,7 @@ ul.lost { margin: 4px 0 0; padding-left: 20px; list-style: disc; line-height: 1.
 .residents.peeking > span::after { content: none; }
 .residents.peeking > .person { width: 56px; margin-top: 2px; }
 .residents.peeking > .ai { width: 50px; margin-top: 18px; }
-.account-line { display: flex; align-items: center; gap: 12px; min-height: 68px; padding: 12px 12px 12px 16px; }
+.account-line { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; min-height: 68px; padding: 12px 12px 12px 16px; }
 .account-line > :first-child { flex: 1; }
 .account-duration { margin: 0; padding: 0 16px 12px; }
 .account-receive { display: grid; gap: 8px; padding: 12px 12px 12px 16px; border-top: 1px solid var(--rail); }
