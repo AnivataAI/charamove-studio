@@ -39,6 +39,10 @@ const timeOf = (hours: string | undefined, minutes: string, seconds: string) => 
 /** A line of an SRT that says from when to when. */
 const CUE = /^\s*(?:(\d{1,3}):)?(\d{1,2}):(\d{1,2}[,.]\d{1,3})\s*-->\s*(?:(\d{1,3}):)?(\d{1,2}):(\d{1,2}[,.]\d{1,3})/
 
+const CUE_REFERENCES: Record<string, string> = {
+  '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&apos;': "'", '&nbsp;': '\u00a0', '&lrm;': '\u200e', '&rlm;': '\u200f',
+}
+
 /** Whether two rows are of one language. A few kanji may only be a part of what is said in Japanese. */
 function isOne(a: string, b: string): boolean {
   const [one, two] = [languageOf(a), languageOf(b)]
@@ -60,7 +64,8 @@ function cuesOf(text: string): Line[] {
       if (cue.until > cue.at) cues.push(cue)
       continue
     }
-    const row = raw.replace(/<[^>]*>|\{\\[^}]*\}/g, '').trim()
+    // Decode once after stripping markup, so &lt;i&gt; stays visible and &amp;lt; stays &lt;.
+    const row = raw.replace(/<[^>]*>|\{\\[^}]*\}/g, '').replace(/&[a-z]+;/g, name => CUE_REFERENCES[name] ?? name).trim()
     if (raw.trim() === '') cue = null
     // The next one's number, where no empty row is between.
     else if (cue && row !== '' && !(/^\d+$/.test(row) && CUE.test(all[index + 1] ?? ''))) cue.rows.push(row)

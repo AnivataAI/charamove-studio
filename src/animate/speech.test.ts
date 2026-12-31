@@ -46,6 +46,14 @@ test('lines, with an LRC’s times', () => {
   assert.equal(isKana('今日'), false)
 })
 
+test('caption references are read once, after taking out the tags', () => {
+  const lines = linesOf('WEBVTT\n\n00:01.000 --> 00:03.500 align:start\n<i>Rock &amp; Roll</i> &lt;live&gt;')
+  assert.deepEqual(lines, [{ text: 'Rock & Roll <live>', at: 1, until: 3.5 }])
+  assert.deepEqual(saidIn(lines, 'en'), saidIn([{ text: 'Rock & Roll <live>' }], 'en'))
+  assert.equal(linesOf('1\n00:00:01,000 --> 00:00:02,000\nA&nbsp;B &amp;lt; &unknown;')[0].text, 'A\u00a0B &lt; &unknown;')
+  assert.deepEqual(linesOf('[00:01]A &amp; B'), [{ text: 'A &amp; B', at: 1 }])
+})
+
 test('a line without a time stays after the one it was written under', () => {
   const lines = linesOf('作词\n[00:10]一\n二\n[00:05]三\n[00:90]四')
   assert.deepEqual(lines.map(({ text }) => text), ['作词', '三', '一', '二', '四'])
