@@ -8,8 +8,11 @@ import type { AccountKnown, AgentAnswer, AgentsPresent, Copying, Figure, ImageCh
 
 /** The image service it was told of: any key does, and what it draws is a stand-in. */
 let painter: ImageChosen | null = null
-let account: AccountKnown | null = null
-let access: import('./generation/types').JobAccess = 'basic'
+const accountParam = typeof location === 'object' ? new URLSearchParams(location.search).get('account') : null
+let access: import('./generation/types').JobAccess = accountParam === 'sync' ? 'sync' : 'basic'
+let account: AccountKnown | null = accountParam === 'sync'
+  ? { job_access: 'sync', name: 'Mira', points: 1200, ended: false, mode: 'saved', renew_at: Date.now() / 1000 + 3300 }
+  : null
 const livlivParam = typeof location === 'object' ? new URLSearchParams(location.search).get('livliv') : null
 let livlivAccount: LivLivAccountKnown | null = livlivParam === 'in'
   ? { email: 'yuki@example.com', name: 'Yuki', ended: false }
@@ -164,12 +167,91 @@ export const devHost: StudioHost = {
     access = permission ?? 'basic'
     return { code: 'ABCD-2345', wait: 6 }
   },
-  accountJobs: async request => {
-    if (request.action === 'workspaces') return {kind:'workspaces', workspaces:[{id:'org_dev',name:'Mira',personal:true}]}
-    if (request.action === 'library') return {kind:'library',characters:[],next:null}
-    if (request.action === 'models') return {kind:'models',default:'',models:[]}
-    if (request.action === 'list') return {kind:'list',jobs:[],next:null}
-    return {kind:'problem',code:'offline'}
+  accountJobs: async (request, workspace) => {
+    if (accountParam !== 'sync') {
+      if (request.action === 'workspaces') return { kind: 'workspaces', workspaces: [{ id: 'org_dev', name: 'Mira', personal: true }] }
+      if (request.action === 'library') return { kind: 'library', characters: [], next: null }
+      if (request.action === 'models') return { kind: 'models', default: '', models: [] }
+      if (request.action === 'list') return { kind: 'list', jobs: [], next: null }
+      return { kind: 'problem', code: 'offline' }
+    }
+    if (request.action === 'workspaces') {
+      return {
+        kind: 'workspaces',
+        workspaces: [
+          { id: 'org_dev', name: 'Mira', personal: true },
+          { id: 'org_team', name: 'Anivata Team', personal: false },
+        ],
+      }
+    }
+    if (request.action === 'library') {
+      return {
+        kind: 'library',
+        characters: workspace === 'org_team'
+          ? [{ id: 'c'.repeat(32), make: 'figure', model: '1.0', created_at: '2026-12-29T10:15:00Z' }]
+          : [
+              { id: 'a'.repeat(32), make: 'figure', model: '1.0', created_at: '2026-12-30T14:20:00Z' },
+              { id: 'b'.repeat(32), make: 'bust', model: '0.9', created_at: '2026-12-28T09:05:00Z' },
+            ],
+        next: null,
+      }
+    }
+    if (request.action === 'models') {
+      return {
+        kind: 'models',
+        default: '1.0',
+        models: [
+          { version: '1.0', available: true, makes: ['bust', 'figure'] },
+          { version: '0.9', available: true, makes: ['bust'] },
+        ],
+      }
+    }
+    if (request.action === 'list') {
+      return {
+        kind: 'list',
+        jobs: [
+          {
+            id: '1'.repeat(32),
+            source: 'app',
+            status: 'running',
+            make: 'figure',
+            model: '1.0',
+            created_at: '2026-12-31T04:10:00Z',
+            progress: { done: 3, total: 5 },
+            cancel_requested: false,
+            package_available: false,
+            refunded: false,
+            refunded_half: false,
+          },
+          {
+            id: '2'.repeat(32),
+            source: 'web',
+            status: 'succeeded',
+            make: 'bust',
+            model: '1.0',
+            created_at: '2026-12-30T16:45:00Z',
+            cancel_requested: false,
+            package_available: true,
+            refunded: false,
+            refunded_half: false,
+          },
+          {
+            id: '3'.repeat(32),
+            source: 'app',
+            status: 'failed',
+            make: 'figure',
+            model: '0.9',
+            created_at: '2026-12-29T11:30:00Z',
+            cancel_requested: false,
+            package_available: false,
+            refunded: true,
+            refunded_half: false,
+          },
+        ],
+        next: null,
+      }
+    }
+    return { kind: 'problem', code: 'offline' }
   },
   accountImportJob: async () => { throw new Error('account-transfer-unavailable') },
   accountAsk: async () => ({ state: 'in', known: account = { job_access:access, name: 'Mira', points: 1200, ended: false, mode: 'saved', renew_at: Date.now() / 1000 + 3300 } }),

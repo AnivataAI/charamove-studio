@@ -58,7 +58,13 @@ export function AccountField({ account, onSignIn, disabled, onLibrary }: {
             {known.mode === 'saved' ? copy.accountSaved : known.mode === 'memory' ? copy.accountMemory : known.mode === 'uncertain' ? copy.accountUncertain : copy.accountShort}
           </p>
         )}
-        {inside && <div className="actions"><Button disabled={disabled || busy} onClick={onLibrary}>{words().library}</Button></div>}
+        {inside && (
+          <div className="account-receive">
+            <div className="actions">
+              <Button disabled={disabled || busy} onClick={onLibrary}>{words().library}</Button>
+            </div>
+          </div>
+        )}
       </section>
       {problem && <p className="note" role="alert">{accountError(problem)}</p>}
       {problem && inside && problem !== 'account-page' && problem.startsWith('account-') && !problem.startsWith('account-transfer-') && <div className="actions"><Button disabled={busy} onClick={() => void account.look(true)}>{copy.again}</Button></div>}

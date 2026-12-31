@@ -5,13 +5,17 @@ const zh = {
   create: '新建',
   tasks: '我的任务',
   choose: '选择参考图',
+  drop: '拖入图片，或点击选择',
   hint: 'PNG、JPG 或 WebP，最大 10 MB',
   replace: '更换图片',
   what: '角色类型',
   figure: '全身',
   bust: '半身',
   cap: '最多扣点',
+  invalidCap: '请输入 0 或正整数',
   library: '我的角色',
+  libraryTip: '查看并打开你在 Anivata 工作空间里的角色',
+  createTip: '用参考图在 Anivata 工作空间中生成角色',
   workspace: '工作空间',
   personal: '个人空间',
   update: '更新授权',
@@ -68,18 +72,23 @@ const zh = {
   unsuitable: '参考图未通过检查，请换一张清晰的正面角色图。',
   uncertain: '暂时无法确认提交结果，请先查看我的任务。',
 }
+
 const en: typeof zh = {
   title: 'Generate character',
   create: 'Create',
   tasks: 'My tasks',
   choose: 'Choose reference',
+  drop: 'Drop an image or click to choose',
   hint: 'PNG, JPG or WebP up to 10 MB',
   replace: 'Replace image',
   what: 'Character type',
   figure: 'Full body',
   bust: 'Upper body',
   cap: 'Point limit',
+  invalidCap: 'Enter 0 or a whole number',
   library: 'My characters',
+  libraryTip: 'Browse and open characters from your Anivata workspaces',
+  createTip: 'Generate a character from a reference image in Anivata',
   workspace: 'Workspace',
   personal: 'Personal',
   update: 'Update access',
@@ -136,18 +145,23 @@ const en: typeof zh = {
   unsuitable: 'Try a clear, front-facing reference image.',
   uncertain: 'Submission unconfirmed. Check My tasks first.',
 }
+
 const ja: typeof zh = {
   title: 'キャラクター生成',
   create: '新規',
   tasks: 'タスク',
   choose: '参考画像を選択',
+  drop: '画像をドロップ、またはクリックして選択',
   hint: 'PNG・JPG・WebP、最大 10 MB',
   replace: '画像を変更',
   what: '種類',
   figure: '全身',
   bust: '上半身',
   cap: 'ポイント上限',
+  invalidCap: '0 以上の整数を入力してください',
   library: 'マイキャラクター',
+  libraryTip: 'Anivata ワークスペースのキャラクターを開きます',
+  createTip: '参考画像から Anivata でキャラクターを生成します',
   workspace: 'ワークスペース',
   personal: '個人スペース',
   update: '許可を更新',
@@ -204,18 +218,23 @@ const ja: typeof zh = {
   unsuitable: '正面からの鮮明な画像に変更してください。',
   uncertain: '送信結果が不明です。まずタスクを確認してください。',
 }
+
 const ko: typeof zh = {
   title: '캐릭터 생성',
   create: '새로 만들기',
   tasks: '내 작업',
   choose: '참조 이미지 선택',
+  drop: '이미지를 끌어놓거나 클릭하여 선택',
   hint: '최대 10 MB의 PNG, JPG 또는 WebP',
   replace: '이미지 변경',
   what: '캐릭터 유형',
   figure: '전신',
   bust: '상반신',
   cap: '최대 사용 포인트',
+  invalidCap: '0 이상의 정수를 입력하세요',
   library: '내 캐릭터',
+  libraryTip: 'Anivata 작업 공간의 캐릭터를 열어 봅니다',
+  createTip: '참조 이미지로 Anivata에서 캐릭터를 생성합니다',
   workspace: '작업 공간',
   personal: '개인 공간',
   update: '권한 변경',
@@ -272,4 +291,7 @@ const ko: typeof zh = {
   unsuitable: '참조 이미지가 기준에 맞지 않습니다. 선명한 정면 이미지로 바꿔 보세요.',
   uncertain: '제출 여부를 확인할 수 없습니다. 먼저 내 작업을 확인하세요.',
 }
-export function words() { return { zh, en, ja, ko }[language] }
+
+export function words() {
+  return { zh, en, ja, ko }[language]
+}
