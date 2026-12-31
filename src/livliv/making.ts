@@ -50,7 +50,7 @@ export async function make({ model, files, poses }: Asked): Promise<Done> {
 }
 
 /** `layer`'s picture at `path`, as it lies on the canvas. */
-async function laid(files: Asked['files'], { whole, x, y, w, h }: LivlivLayer, path: string): Promise<Picture> {
+export async function laid(files: Asked['files'], { whole, x, y, w, h }: Pick<LivlivLayer, 'whole' | 'x' | 'y' | 'w' | 'h'>, path: string): Promise<Picture> {
   const picture = await createImageBitmap(files.get(path) ?? new Blob()).catch(cause => { throw new Error('livliv-broken', { cause }) })
   const context = new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true })!
   context.imageSmoothingQuality = 'high'

@@ -5,6 +5,7 @@ import type { ReactNode } from 'react'
 import type { Kind } from '../characters'
 import type { Figure, StudioHost } from '../host'
 import type { Character } from '../livliv/about'
+import type { LivLivSource } from '../livliv/useLivLiv'
 import type { Items } from '../menuItems'
 import type { Bench, BenchState } from './bench'
 import type { Film, Segment, Words } from './document'
@@ -20,9 +21,12 @@ import { KINDS, MAKERS } from '../characters'
 import { menuUnder } from '../Menu'
 import { LINE } from '../menuItems'
 import { characterKey } from '../livliv/about'
+import { MissingMarket, ReplaceNotice } from '../livliv/MissingMarket'
+import { GoneNote, LivLivNotes, localChoices, Shelves, UpdateButton } from '../livliv/Shelves'
+import { TogglesPanel } from '../livliv/TogglesPanel'
 import { PlayerMark } from '../PlayerMark'
 import { portraitOf } from '../portraits'
-import { callOf, everyone, filmOf, idOf, otherOf, wholeFilm } from './cast'
+import { callOf, everyone, figureOf, filmOf, idOf, wholeFilm } from './cast'
 import { words } from './copy'
 import { LANGUAGES, MOST_CAST } from './document'
 import { readingsOf, unreadIn } from './hearing'
@@ -36,7 +40,17 @@ import { languageOf, linesOf } from './speech'
 const figuresOf = ({ figures }: Known) => figures.filter(({ aside }) => !aside)
 
 /** What can be done with others' characters: put one in, open the file of another, take one off this computer. */
-export interface Characters { all: readonly Character[], /** `add`: beside those who are in it. */ onCharacter: (character: Character, add?: boolean) => void, /** Opens a file of `kind`. */ onOpen: (kind: Kind, add?: boolean) => void, /** Shows where our own are opened. */ onOurs: () => void, onRemove: (character: Character) => void }
+export interface Characters {
+  all: readonly Character[]
+  /** `add`: beside those who are in it. */
+  onCharacter: (character: Character, add?: boolean) => void
+  /** Opens a file of `kind`. */
+  onOpen: (kind: Kind, add?: boolean) => void
+  /** Shows where our own are opened. */
+  onOurs: () => void
+  onRemove: (character: Character) => void
+  livliv: LivLivSource
+}
 
 /** Asked once one is to be opened: whose, as each is in a file of its own, and ours are opened elsewhere. */
 const whose = ({ onOpen, onOurs }: Characters): Items => [
@@ -50,7 +64,7 @@ export function Figures({ known, characters, chosen, disabled, onFigure }: { kno
   const all = figuresOf(known)
   return (
     <>
-    {all.length === 0 && !characters?.all.length && <p className="hint">{words.noFigures}</p>}
+    {all.length === 0 && !characters && <p className="hint">{words.noFigures}</p>}
     <div className="by-player">
       {all.length > 0 && (
         <section>
@@ -70,26 +84,32 @@ export function Figures({ known, characters, chosen, disabled, onFigure }: { kno
           </ul>
         </section>
       )}
-      {characters && KINDS.map((kind) => {
+      {characters && KINDS.map(kind => {
         const theirs = characters.all.filter(character => (character.kind ?? 'livliv') === kind)
-        return theirs.length > 0 && (
-          <section key={kind}>
+        const isLivLiv = kind === 'livliv'
+        const shown = isLivLiv ? localChoices(theirs, chosen) : theirs
+        if (shown.length === 0 && !isLivLiv) return null
+        const list = shown.length > 0 && (
+          <ul className="choices" aria-label={isLivLiv ? words.livlivLocal : MAKERS[kind].name}>
+            {shown.map(character => {
+              const { hash, about: { name }, portrait, from } = character
+              const key = characterKey(character)
+              return (
+                <li key={hash} className="with-remove">
+                  <button type="button" className="row" aria-pressed={key === chosen} disabled={disabled} onClick={() => characters.onCharacter(character)}>
+                    <span className="portrait" style={portrait ? { backgroundImage: `url(${portrait})` } : undefined} aria-hidden>{!portrait && <Icon name="body" />}</span>
+                    <span className="name">{name}<GoneNote livliv={characters.livliv} from={from} /></span>
+                  </button>
+                  {key !== chosen && <IconButton icon="close" name={words.removeCharacter(name)} disabled={disabled} onClick={() => characters.onRemove(character)} />}
+                </li>
+              )
+            })}
+          </ul>
+        )
+        return (
+          <section key={kind} className={isLivLiv ? 'shelves' : undefined}>
             <h3><PlayerMark of={kind} /></h3>
-            <ul className="choices" aria-label={MAKERS[kind].name}>
-              {theirs.map(character => {
-                const { hash, about: { name }, portrait } = character
-                const key = characterKey(character)
-                return (
-                  <li key={hash} className="with-remove">
-                    <button type="button" className="row" aria-pressed={key === chosen} disabled={disabled} onClick={() => characters.onCharacter(character)}>
-                      <span className="portrait" style={portrait ? { backgroundImage: `url(${portrait})` } : undefined} aria-hidden>{!portrait && <Icon name="body" />}</span>
-                      <span className="name">{name}</span>
-                    </button>
-                    {key !== chosen && <IconButton icon="close" name={words.removeCharacter(name)} disabled={disabled} onClick={() => characters.onRemove(character)} />}
-                  </li>
-                )
-              })}
-            </ul>
+            {isLivLiv ? <Shelves livliv={characters.livliv} here={list} local={theirs} chosen={chosen} disabled={disabled} onCharacter={characters.onCharacter} /> : list}
           </section>
         )
       })}
@@ -179,13 +199,18 @@ export function Source({ last, onChoose, onVoices, onTable, host, bench, state, 
           <>
             <ul className="cast">
               {cast.map(each => {
-                const picture = pictureOf(otherOf(film, each)?.figure ?? wholeFilm(film).figure)
+                const figure = figureOf(wholeFilm(film), each)!
+                const picture = pictureOf(figure)
                 const name = callOf(wholeFilm(film), each)
                 return (
                   <li key={idOf(each)} className="with-remove">
                     <button type="button" className="row" aria-pressed={each === who} onClick={() => bench.workOn(each)}>
                       <span className="portrait" style={picture ? { backgroundImage: `url(${picture})` } : undefined} aria-hidden>{!picture && <Icon name="body" />}</span>
-                      <span className="name">{name}{each === who && newer && <small>{words.newer}</small>}</span>
+                      <span className="name">
+                        {name}
+                        {each === who && newer && <small>{words.newer}</small>}
+                        {characters && <LivLivNotes livliv={characters.livliv} bench={bench} figure={figure} />}
+                      </span>
                     </button>
                     <IconButton icon="close" name={words.leaveCast(name)} onClick={() => onLeave(each)} />
                   </li>
@@ -198,14 +223,22 @@ export function Source({ last, onChoose, onVoices, onTable, host, bench, state, 
         {!choosing && cast.length < 2 && (
           <div className="row still">
             <span className="portrait" style={portrait ? { backgroundImage: `url(${portrait})` } : undefined} aria-hidden />
-            <span className="name">{(own ?? film.figure!).name}{newer && <small>{words.newer}</small>}</span>
+            <span className="name">
+              {(own ?? film.figure!).name}
+              {newer && <small>{words.newer}</small>}
+              {characters && <LivLivNotes livliv={characters.livliv} bench={bench} figure={film.figure} />}
+            </span>
           </div>
         )}
-        {!choosing && character && <Terms about={character.about} />}
+        {!choosing && character && <Terms about={character.about} compact />}
         {!choosing && made && <CharacterTerms about={made.about} whole={made.terms} />}
+        {!choosing && film.figure && <TogglesPanel key={`${film.id} ${idOf(who)} ${film.figure.package}`} bench={bench} film={film} disabled={taking} />}
         {!choosing && newer && <Button disabled={taking} onClick={() => onFigure(own)}>{words.takeNewer}</Button>}
+        {!choosing && characters && <UpdateButton livliv={characters.livliv} bench={bench} figure={film.figure} disabled={taking} onCharacter={characters.onCharacter} />}
+        {characters && <ReplaceNotice livliv={characters.livliv} disabled={taking} onReplaced={() => setPicking(null)} />}
+        {!choosing && characters && <MissingMarket livliv={characters.livliv} bench={bench} film={film} disabled={taking} />}
         {!choosing && film.action === undefined && cast.length < MOST_CAST && <Button disabled={taking} onClick={() => setPicking('add')}>{words.addCast}</Button>}
-        {choosing && <Figures known={known} characters={characters && { ...characters, onCharacter: character => { setPicking(null); characters.onCharacter(character, picking === 'add') }, onOpen: kind => characters.onOpen(kind, picking === 'add') }} chosen={picking === 'add' ? undefined : film.figure?.key} disabled={taking} onFigure={figure => { setPicking(null); if (picking === 'add') onJoin(figure); else onFigure(figure) }} />}
+        {choosing && <Figures known={known} characters={characters && { ...characters, onCharacter: character => { setPicking(null); characters.onCharacter(character, picking === 'add') }, onOpen: kind => characters.onOpen(kind, picking === 'add'), livliv: { ...characters.livliv, onImport: req => { if (!req.update) setPicking(null); characters.livliv.onImport(req, picking === 'add') } } }} chosen={picking === 'add' ? undefined : film.figure?.key} disabled={taking} onFigure={figure => { setPicking(null); if (picking === 'add') onJoin(figure); else onFigure(figure) }} />}
       </Field>}
       {film.action === undefined && <>
       {sound('voice')}

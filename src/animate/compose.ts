@@ -27,7 +27,7 @@ import { drawLettering, type Pass } from './lettering.ts'
 const MEETING = 0
 
 /** She as she is drawn now, and what is known of her (figureRun.ts); `sign` puts the mark on the picture that her maker asks for, or only on `part` of it. */
-export type Shown = Drawn & { readonly canvas: HTMLCanvasElement, sign?: (context: Context, film: Film, time: number, part?: boolean) => void, readonly cast?: ReadonlyMap<Who, Shown>, /** Where each of `asked` (../scenes/parts.ts) is seen on the canvas now, by red, green and blue, the others black: to be taken at once. Null while there is none; nobody has it whose parts are not known. */ parts?: (asked: readonly string[]) => CanvasImageSource | null }
+export type Shown = Drawn & { readonly canvas: HTMLCanvasElement, readonly signKey?: string, sign?: (context: Context, film: Film, time: number, part?: boolean) => void, readonly cast?: ReadonlyMap<Who, Shown>, /** Where each of `asked` (../scenes/parts.ts) is seen on the canvas now, by red, green and blue, the others black: to be taken at once. Null while there is none; nobody has it whose parts are not known. */ parts?: (asked: readonly string[]) => CanvasImageSource | null }
 
 /** Those of `run`'s film who are seen at `time`, or with `soon` come right after, the farthest back first, each with the film as it is of them, where they stand then. */
 export function onStage<T extends Shown>(film: Film, run: T, time: number, soon = false): { who: Who, run: T, film: Film, share: number }[] {
@@ -475,11 +475,13 @@ export function compose(context: Context, film: Film, time: number, run: Shown |
     context.globalAlpha = 1
     whole(context, film)
   }
-  // Over all else, and of the whole picture: a near shot would cut it off with her. Once for each file that asks for it.
+  // Over all else, and of the whole picture: a near shot would cut it off with her. Once for each distinct mark asked for.
   const signed = new Set<string | undefined>()
   for (const { film: theirs, run: own } of run ? onStage(film, run, time) : []) {
-    if (signed.has(theirs.figure?.package)) continue
-    signed.add(theirs.figure?.package)
-    own.sign?.(context, theirs, time)
+    if (!own.sign) continue
+    const key = own.signKey ?? theirs.figure?.package
+    if (signed.has(key)) continue
+    signed.add(key)
+    own.sign(context, theirs, time)
   }
 }

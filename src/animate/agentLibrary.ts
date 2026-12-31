@@ -16,6 +16,7 @@ import { ALL_FRAMES, sizeOfFrames } from '../frames.ts'
 import { healthOf } from '../health.ts'
 import { characterOf } from '../characters.ts'
 import { alikeIn, faceName, forbidsChanges, madeOf } from '../livliv/made.ts'
+import { whyNotLivLiv } from '../livliv/rights.ts'
 import { controlsOf, gesturesOf } from '../looking.ts'
 import { looksOf } from '../looks.ts'
 import { canvasOf } from '../newPiece.ts'
@@ -43,7 +44,7 @@ const NOT_IN: Readonly<Record<string, string>> = {
 
 export interface Managing { figure?: string, action: 'rename' | 'put_aside' | 'put_back' | 'use_version' | 'discard' | 'bring_in' | 'convert', name?: string, version?: string, path?: string, base_rev?: string, label?: string }
 export interface Asking { for: 'remove' | 'redraw', figure?: string, piece?: string, layer?: string, words?: string, base_rev?: string }
-export interface Exporting { what?: 'layers' | 'package' | 'project' | 'engine' | 'picture', name?: string, pose?: Pose, folder?: boolean, zip?: boolean, frames?: { groups?: FrameChoice['groups'], width?: number, fps?: number, none?: boolean } }
+export interface Exporting { what?: 'layers' | 'package' | 'project' | 'engine' | 'picture' | 'livliv', name?: string, pose?: Pose, folder?: boolean, zip?: boolean, frames?: { groups?: FrameChoice['groups'], width?: number, fps?: number, none?: boolean } }
 
 /** The most of what is otherwise that is told at once. */
 const MOST = 200
@@ -77,6 +78,7 @@ export function madeTold(playback: object) {
         source_faces_only_alike: alikeIn(lost).alike.map(face => faceName(face, 'en')),
         source_faces_gone: alikeIn(lost).gone.map(face => faceName(face, 'en')),
         laugh_as_drawn: lost.laugh,
+        ...(lost.smile ? { smile_as_drawn: 'It is her laugh and beam here; smile is done with her usual eyes and mouth.' } : {}),
         switches_fixed: lost.toggles,
         parts_no_longer_moving_alone: lost.parts,
         ornaments_no_longer_swaying: lost.chains,
@@ -283,10 +285,19 @@ export class AgentLibrary {
         this.recorded = null
       }
     }
-    const wanted: Wanted = what === 'package' ? { what, folder } : what === 'picture' ? { what, held: heldOf(pose, gesturesOf(out.playback), out.onScreen.held, looksOf(out.playback), controlsOf(out.playback)) } : {
-      what: 'engine', zip,
-      frames: !frames || frames.none ? null : { groups: frames.groups ?? ALL_FRAMES.groups, width: String(frames.width ?? ALL_FRAMES.width) as FrameChoice['width'], fps: String(frames.fps ?? ALL_FRAMES.fps) as FrameChoice['fps'] },
-    }
+    const refused = what === 'livliv' ? whyNotLivLiv(out.playback) : null
+    if (refused) throw new NotDone('cannot_do', `She cannot be written as a LivLiv character (${refused}): the character she was made of does not allow it.`)
+    let livlivReport: unknown
+    const wanted: Wanted = what === 'package'
+      ? { what, folder }
+      : what === 'picture'
+        ? { what, held: heldOf(pose, gesturesOf(out.playback), out.onScreen.held, looksOf(out.playback), controlsOf(out.playback)) }
+        : what === 'livliv'
+          ? { what, onReport: report => { livlivReport = report } }
+          : {
+              what: 'engine', zip,
+              frames: !frames || frames.none ? null : { groups: frames.groups ?? ALL_FRAMES.groups, width: String(frames.width ?? ALL_FRAMES.width) as FrameChoice['width'], fps: String(frames.fps ?? ALL_FRAMES.fps) as FrameChoice['fps'] },
+            }
     const { version, unsaved } = out
     const atlasUrl = await this.host.atlasUrl(version)
     try {
@@ -294,8 +305,10 @@ export class AgentLibrary {
       const { writeOut } = await import('../exporting.ts')
       const size = wanted.what === 'engine' && wanted.frames ? sizeOfFrames(FIGURE_FRAME_CLIPS, wanted.frames, canvasOf(manifest.anime25dPlayback as Playback)) : null
       const onDoing = (doing: Doing) => { this.recorded = size && typeof doing === 'object' ? doing.recorded / size.frames : null }
-      const path = await uncut(() => writeOut(this.host, { id: version, manifest, playback: manifest.anime25dPlayback as Playback, atlasUrl }, name?.trim() || out.name, dir, wanted, { gone: () => by.signal?.aborted ?? false, onDoing }).catch(error => { throw by.signal?.aborted ? new Error('stopped') : error }))
-      return { data: { path, version, ...(size ? { frames: size.frames, frames_mb_about: size.megabytes } : {}), ...madeTold(out.playback), ...(unsaved ? { how: 'This is the version that was saved last: what is unsaved is not in it. save_figure first to have it.' } : {}) } }
+      const path = await uncut(() => writeOut(this.host, { id: version, manifest, playback: manifest.anime25dPlayback as Playback, atlasUrl }, name?.trim() || out.name, dir, wanted, { gone: () => by.signal?.aborted ?? false, onDoing }).catch(error => {
+        throw by.signal?.aborted ? new Error('stopped') : error
+      }))
+      return { data: { path, version, ...(livlivReport ? { livliv_export: livlivReport } : {}), ...(size ? { frames: size.frames, frames_mb_about: size.megabytes } : {}), ...madeTold(out.playback), ...(unsaved ? { how: 'This is the version that was saved last: what is unsaved is not in it. save_figure first to have it.' } : {}) } }
     } finally {
       this.recorded = null
       URL.revokeObjectURL(atlasUrl)

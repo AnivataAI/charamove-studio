@@ -15,6 +15,8 @@ export interface Lost {
   faces: { id: string, names: Record<string, string> }[]
   /** The laugh as it was drawn. */
   laugh: boolean
+  /** What it had drawn as its smile is the figure's laugh: its smile is done with its usual eyes and mouth. */
+  smile: boolean
   /** So many things to put on and take off; ears, cheeks and the like that move by themselves; hanging things that swing. */
   toggles: number
   parts: number
@@ -43,7 +45,7 @@ export interface MadeOf {
 
 /** The most any text but the terms may be in a package; they, MOST_READ. */
 const MOST_WORDS = 512
-const CUT = ' [shortened: the rest is with the character]'
+export const CUT = ' [shortened: the rest is with the character]'
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 const count = (value: unknown) => (Number.isInteger(value) && (value as number) > 0 ? Math.min(value as number, 9999) : 0)
@@ -61,8 +63,10 @@ const said = <T extends object>(record: T): T => Object.fromEntries(Object.entri
 
 /** What the package is to say of a character, but for what was lost: in its file's own words. `about` is what that file was read as. */
 export function sourceOf({ name, meta }: Pick<ModelDef, 'name' | 'meta'>, { watermark }: Pick<About, 'watermark'>): Omit<MadeFrom, 'lost'> {
-  // Before there was `meta` the mark was said otherwise.
-  const { kind, text, center } = watermark.kind === 'none' ? watermark : meta?.watermark ?? watermark
+  // Before there was `meta` the mark was said otherwise. Never downgrade an unsupported/non-string mark to `'none'`.
+  const rawMark = watermark.kind === 'none' ? watermark : (isObject(meta?.watermark) ? meta.watermark : watermark)
+  const kind = watermark.kind === 'other' ? (words(rawMark.kind) ?? 'other') : watermark.kind
+  const { text, center } = rawMark
   const author = words(meta?.author?.name)
   const license = said({ id: words(meta?.license?.id), url: address(meta?.license?.url), text: words(meta?.license?.text, MOST_READ, CUT) })
   return said({
@@ -70,7 +74,7 @@ export function sourceOf({ name, meta }: Pick<ModelDef, 'name' | 'meta'>, { wate
     name: words(name),
     author: author === undefined ? undefined : said({ name: author, url: address(meta?.author?.url) }),
     license: Object.keys(license).length > 0 ? license : undefined,
-    watermark: said({ kind: words(kind) ?? 'none', text: words(text), center: kind === 'none' || kind === 'text' ? undefined : center !== false }),
+    watermark: said({ kind, text: words(text ?? watermark.text), center: kind === 'none' || kind === 'text' ? undefined : center !== false }),
   })
 }
 
@@ -97,7 +101,8 @@ export const isOfLivLiv = (playback: object): boolean => madeOf(playback)?.forma
 
 function read({ format, name, author, license, watermark, lost }: Record<string, unknown>): MadeOf {
   const record = (value: unknown) => (isObject(value) ? value : undefined)
-  const about = aboutOf({ name: name as string, meta: { author: record(author), license: record(license), watermark: record(watermark) } as unknown as ModelDef['meta'] })
+  // Pass `watermark` directly (not through `record()`) so malformed primitive/array values classify as `'other'`.
+  const about = aboutOf({ name: name as string, meta: { author: record(author), license: record(license), watermark } as unknown as ModelDef['meta'] })
   const livliv = format === 'livliv'
   if (!livliv) {
     about.name = word(name)
@@ -116,6 +121,7 @@ function read({ format, name, author, license, watermark, lost }: Record<string,
         ? [{ id: word(face.id), names: Object.fromEntries(Object.entries(isObject(face.names) ? face.names : {}).slice(0, 32).map(([language, each]) => [language, word(each)])) }]
         : [])),
       laugh: gone.laugh === true,
+      smile: gone.smile === true,
       toggles: count(gone.toggles),
       parts: count(gone.parts),
       chains: count(gone.chains),

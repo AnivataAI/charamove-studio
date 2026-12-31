@@ -220,7 +220,7 @@ export function Track({ name, value, min, max, step = 1, middle, snap = 0, disab
 }
 
 /** A whole number typed in: taken as soon as it reads as one, put right when left. */
-export function NumberInput({ name, value, min, max, className, onChange }: { name: string, value: number, min: number, max: number, className: string, onChange: (value: number) => void }) {
+export function NumberInput({ name, value, min, max, className, disabled, onChange }: { name: string, value: number, min: number, max: number, className: string, disabled?: boolean, onChange: (value: number) => void }) {
   const [typed, setTyped] = useState<string | null>(null)
   return (
     <input
@@ -230,6 +230,7 @@ export function NumberInput({ name, value, min, max, className, onChange }: { na
       value={typed ?? value}
       min={min}
       max={max}
+      disabled={disabled}
       onChange={event => {
         setTyped(event.target.value)
         const read = Math.round(event.target.valueAsNumber)

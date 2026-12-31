@@ -4,17 +4,33 @@ import type { About } from './livliv/about'
 import { copy } from './copy'
 import { forbidsChanges } from './livliv/made'
 
-/** Who made a character, and on what terms, as its file says. */
-export function Terms({ about: { author, license, watermark } }: { about: About }) {
+/** A licence of one's own by its name alone: `LicenseRef-` is for programs. */
+const nameOf = (id: string) => (id.startsWith('LicenseRef-') ? id.slice(11).replaceAll('-', ' ') : id)
+
+/** Who made a character, and on what terms, as its file says. `compact`: folds long licence prose behind a summary row. */
+export function Terms({ about: { author, license, watermark }, compact = false }: { about: About, compact?: boolean }) {
   const { notSaid, markUnknown } = copy.livliv
+  const details = (
+    <dl className="terms">
+      <dt>{copy.livliv.author}</dt>
+      <dd>{author?.name ?? notSaid}{author?.url && <small>{author.url}</small>}</dd>
+      <dt>{copy.livliv.terms}</dt>
+      <dd>{license ? license.id || license.text : notSaid}{license?.id && license.text && <small>{license.text}</small>}{license?.url && <small>{license.url}</small>}</dd>
+    </dl>
+  )
   return (
     <>
-      <dl className="terms">
-        <dt>{copy.livliv.author}</dt>
-        <dd>{author?.name ?? notSaid}{author?.url && <small>{author.url}</small>}</dd>
-        <dt>{copy.livliv.terms}</dt>
-        <dd>{license ? license.id || license.text : notSaid}{license?.id && license.text && <small>{license.text}</small>}{license?.url && <small>{license.url}</small>}</dd>
-      </dl>
+      {compact
+        ? (
+            <details className="terms-fold">
+              <summary>
+                <span>{author?.name ? `${author.name} · ${copy.livliv.terms}` : copy.livliv.terms}</span>
+                <small>{license ? nameOf(license.id) || license.text : notSaid}</small>
+              </summary>
+              {details}
+            </details>
+          )
+        : details}
       {watermark.kind === 'other' && <p className="note">{markUnknown}</p>}
     </>
   )

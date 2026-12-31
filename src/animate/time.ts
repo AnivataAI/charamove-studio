@@ -18,7 +18,7 @@ const FOLLOW: readonly Row[] = ['camera', 'show', 'backdrop']
 /** These cannot be longer than they are, or shorter in the middle. */
 const isCutThere = ({ row, kind }: Segment) => row === 'sound' || row === 'mouth' || kind === 'recorded'
 /** A nod or a blink is as long as it is; what is held can be held longer. */
-const isHeld = (segment: Segment) => segment.row !== 'her' || mayCut(segment) || segment.kind === 'open' || segment.part === 'light'
+const isHeld = (segment: Segment) => segment.row !== 'her' || mayCut(segment) || segment.kind === 'open' || segment.part === 'light' || segment.part === 'toggle'
 
 /** What is set at moments: of a scene, counted from where it is into, or where one is and how much of it there is, from where it begins. */
 type Set = Segment['values'] | Segment['keys']

@@ -51,6 +51,9 @@ The page works with files, packages and services only through `StudioHost` (`src
 | `src/figureDesk.ts`, `figureSteps.ts`, `boneSteps.ts` | Changes to a figure, shared by the interface and the AI tools |
 | `src/figureLog.ts` | Who changed what |
 | `src/livliv/convert.ts` and the files beside it | Converting a LivLiv character |
+| `src/livliv/exportLivLiv.ts`, `exportModel.ts`, `exportTurns.ts` | Writing a figure as a `.livliv` file |
+| `src/livliv/adjust/` | Changing a LivLiv character as it is |
+| `src/signIn.ts` | What signing in to Anivata and to LivLiv share |
 
 ### Animation
 

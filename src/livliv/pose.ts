@@ -6,9 +6,10 @@ import type { Segment } from '../animate/document.ts'
 import type { Moment } from '../animate/sample.ts'
 import type { Mouth } from '../animate/mouthShapes.ts'
 import { mouthOf } from '../animate/mouthShapes.ts'
+import { ownId } from './toggles.ts'
 
 /** How open her mouth is for each shape at its fullest, and whether its corners are drawn in (−1) or apart (1). */
-const MOUTHS: Record<Mouth, { open: number, wide: number }> = {
+export const MOUTHS: Record<Mouth, { open: number, wide: number }> = {
   a: { open: 0.95, wide: 0 },
   i: { open: 0.42, wide: 0.9 },
   u: { open: 0.42, wide: -0.9 },
@@ -32,6 +33,9 @@ const LAUGHS = 0.75
 const SMILES = 0.46
 /** How much of its picture there is of a face that has fully come. */
 export const wholeOf = ({ kind, amount }: Pick<Segment, 'kind' | 'amount'>) => (kind === 'smile' && amount < LAUGHS ? SMILES : 1)
+
+/** A face of a character's own goes by its id, whatever the film's are called. */
+const drawnAs = (kind: string): string | undefined => ownId(kind) ?? DRAWN[kind]
 
 /** The film's faces that are drawn among `faces`, a character's own. */
 export const drawnFaces = (faces: ReadonlySet<string>): ReadonlySet<string> => new Set(Object.keys(DRAWN).filter(kind => faces.has(DRAWN[kind])))
@@ -71,7 +75,10 @@ export function poseOf({ driver, mouth }: Pick<Moment, 'driver' | 'mouth'>, { fa
   // The player adds what her body goes along with her head. Turned by itself it goes as far as it does with that.
   const [along, farthest, follow] = [headYaw * 30 * yaw, TURNS + 30 * yaw, bounded(torsoFollow, 0, 1)]
   const brow = (own: number) => bounded(browLift + own - 0.6 * anger, -1, 1)
-  const { smile = 0, ...others } = [...faces].reduce<Record<string, number>>((drawn, [kind, share]) => ({ ...drawn, [DRAWN[kind]]: Math.max(drawn[DRAWN[kind]] ?? 0, share) }), {})
+  const { smile = 0, ...others } = [...faces].reduce<Record<string, number>>((drawn, [kind, share]) => {
+    const id = drawnAs(kind)
+    return id ? { ...drawn, [id]: Math.max(drawn[id] ?? 0, share) } : drawn
+  }, {})
   return {
     params: {
       angleX: headYaw * 30, angleY: headPitch * 30, angleZ: headRoll * 30,

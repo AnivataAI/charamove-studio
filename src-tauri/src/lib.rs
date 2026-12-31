@@ -10,8 +10,11 @@ mod characters;
 mod film_file;
 mod kept_scenes;
 mod library;
+mod livliv_account;
+mod livliv_shelf;
 mod mcp;
 mod moved;
+mod net;
 mod package_id;
 mod painter;
 mod project_file;
@@ -29,6 +32,8 @@ use bridge::{Bridge, Present, Tell};
 use characters::Characters;
 use kept_scenes::{Kept, KeptScenes};
 use library::{Figure, KeptImage, LayerPut, LayerTaken, Library, Redrawn, Saved, Taken, Tried, read_picture as picture_at};
+use livliv_account::{Asked as LivLivAsked, Begun as LivLivBegun, Known as LivLivKnown, LivLivAccount};
+use livliv_shelf::{DownloadResult, LivLivShelf, MarketCharacter, RemoteCharacter, SampleCharacter, ShelfPage};
 use myriad_figure_edit::EditRecord;
 use painter::{Chosen, Painter};
 use serde_json::Value;
@@ -40,18 +45,20 @@ use tauri::{Emitter, Manager};
 type Shared<'a> = tauri::State<'a, Arc<Library>>;
 type SharedPainter<'a> = tauri::State<'a, Arc<Painter>>;
 type SharedAccount<'a> = tauri::State<'a, Arc<Account>>;
+type SharedLivLivAccount<'a> = tauri::State<'a, Arc<LivLivAccount>>;
+type SharedLivLivShelf<'a> = tauri::State<'a, Arc<LivLivShelf>>;
 type SharedFilms<'a> = tauri::State<'a, Arc<Animations>>;
 type SharedCharacters<'a> = tauri::State<'a, Arc<Characters>>;
 type SharedBridge<'a> = tauri::State<'a, Arc<Bridge>>;
 
 /// Runs `work` off the async workers: every command touches the disk, and reading, encoding and
 /// hashing a large atlas takes a while.
-async fn blocking<T: Send + 'static>(
-    library: &Arc<Library>,
-    work: impl FnOnce(&Library) -> Result<T, String> + Send + 'static,
+async fn blocking<S: Send + Sync + 'static, T: Send + 'static>(
+    shared: &Arc<S>,
+    work: impl FnOnce(&S) -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
-    let library = Arc::clone(library);
-    tauri::async_runtime::spawn_blocking(move || work(&library))
+    let shared = Arc::clone(shared);
+    tauri::async_runtime::spawn_blocking(move || work(&shared))
         .await
         .map_err(|error| error.to_string())?
 }
@@ -340,6 +347,100 @@ async fn account_receive(account: SharedAccount<'_>, library: Shared<'_>, films:
     with_account(account.inner(), move |account| films.told(&job, |share| drop(told.send(share)), |tell| account.receive(&library, selection, tell))).await
 }
 
+/// The LivLiv account signed in to, as it was last read, without asking livliv.ai anything.
+#[tauri::command]
+async fn livliv_account(account: SharedLivLivAccount<'_>) -> Result<Option<LivLivKnown>, String> {
+    blocking(account.inner(), |account| Ok(account.known())).await
+}
+
+#[tauri::command]
+async fn livliv_account_begin(account: SharedLivLivAccount<'_>) -> Result<LivLivBegun, String> {
+    blocking(account.inner(), LivLivAccount::begin).await
+}
+
+#[tauri::command]
+async fn livliv_account_ask(account: SharedLivLivAccount<'_>) -> Result<LivLivAsked, String> {
+    blocking(account.inner(), LivLivAccount::asked).await
+}
+
+#[tauri::command]
+fn livliv_account_stop(account: SharedLivLivAccount<'_>) {
+    account.stop();
+}
+
+#[tauri::command]
+async fn livliv_account_look(account: SharedLivLivAccount<'_>) -> Result<Option<LivLivKnown>, String> {
+    blocking(account.inner(), LivLivAccount::look).await
+}
+
+#[tauri::command]
+async fn livliv_account_leave(account: SharedLivLivAccount<'_>) -> Result<bool, String> {
+    blocking(account.inner(), LivLivAccount::leave).await
+}
+
+#[tauri::command]
+async fn livliv_account_open(account: SharedLivLivAccount<'_>) -> Result<(), String> {
+    blocking(account.inner(), LivLivAccount::open_connect).await
+}
+
+#[tauri::command]
+async fn livliv_characters(account: SharedLivLivAccount<'_>, shelf: SharedLivLivShelf<'_>, before: Option<String>, limit: Option<u32>) -> Result<ShelfPage<RemoteCharacter>, String> {
+    let shelf = Arc::clone(shelf.inner());
+    blocking(account.inner(), move |account| shelf.list(account, before.as_deref(), limit)).await
+}
+
+#[tauri::command]
+async fn livliv_picture(account: SharedLivLivAccount<'_>, shelf: SharedLivLivShelf<'_>, path: String) -> Result<Response, String> {
+    let shelf = Arc::clone(shelf.inner());
+    Ok(Response::new(blocking(account.inner(), move |account| shelf.picture(account, &path)).await?))
+}
+
+#[tauri::command]
+async fn livliv_download(account: SharedLivLivAccount<'_>, shelf: SharedLivLivShelf<'_>, characters: SharedCharacters<'_>, package: String) -> Result<DownloadResult, String> {
+    let (shelf, characters) = (Arc::clone(shelf.inner()), Arc::clone(characters.inner()));
+    blocking(account.inner(), move |account| shelf.download(account, &characters, &package)).await
+}
+
+#[tauri::command]
+async fn livliv_market(account: SharedLivLivAccount<'_>, shelf: SharedLivLivShelf<'_>, before: Option<String>, limit: Option<u32>) -> Result<ShelfPage<MarketCharacter>, String> {
+    let shelf = Arc::clone(shelf.inner());
+    blocking(account.inner(), move |account| shelf.market_list(account, before.as_deref(), limit)).await
+}
+
+#[tauri::command]
+async fn livliv_market_download(
+    account: SharedLivLivAccount<'_>,
+    shelf: SharedLivLivShelf<'_>,
+    characters: SharedCharacters<'_>,
+    listing: String,
+    rev: Option<String>,
+) -> Result<DownloadResult, String> {
+    let (shelf, characters) = (Arc::clone(shelf.inner()), Arc::clone(characters.inner()));
+    blocking(account.inner(), move |account| shelf.market_download(account, &characters, &listing, rev.as_deref())).await
+}
+
+#[tauri::command]
+async fn livliv_samples(account: SharedLivLivAccount<'_>, shelf: SharedLivLivShelf<'_>) -> Result<Vec<SampleCharacter>, String> {
+    let shelf = Arc::clone(shelf.inner());
+    blocking(account.inner(), move |account| shelf.samples_list(account)).await
+}
+
+#[tauri::command]
+async fn livliv_sample_download(
+    account: SharedLivLivAccount<'_>,
+    shelf: SharedLivLivShelf<'_>,
+    characters: SharedCharacters<'_>,
+    package: String,
+) -> Result<DownloadResult, String> {
+    let (shelf, characters) = (Arc::clone(shelf.inner()), Arc::clone(characters.inner()));
+    blocking(account.inner(), move |account| shelf.sample_download(account, &characters, &package)).await
+}
+
+#[tauri::command]
+async fn livliv_open_market(account: SharedLivLivAccount<'_>, slug: String) -> Result<(), String> {
+    blocking(account.inner(), move |_| livliv_shelf::open_market(&slug)).await
+}
+
 /// What `repaint_layer` is asked, in its `x-layer` header.
 #[derive(serde::Deserialize)]
 struct Repaint {
@@ -387,6 +488,22 @@ async fn export_picture(library: Shared<'_>, request: tauri::ipc::Request<'_>) -
     };
     let bytes = bytes.clone();
     blocking(library.inner(), move |library| library.export_picture(&dir, &name, &bytes)).await
+}
+
+/// Writes a `.livliv` ZIP package the page built into a folder under the figure's name. The bytes are the body;
+/// `x-livliv` is `[dir, name]` as a JSON array in ASCII.
+#[tauri::command]
+async fn export_livliv(library: Shared<'_>, request: tauri::ipc::Request<'_>) -> Result<PathBuf, String> {
+    let (dir, name): (PathBuf, String) = request
+        .headers()
+        .get("x-livliv")
+        .and_then(|value| serde_json::from_slice(value.as_bytes()).ok())
+        .ok_or("missing x-livliv header")?;
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("expected raw livliv bytes".into());
+    };
+    let bytes = bytes.clone();
+    blocking(library.inner(), move |library| library.export_livliv(&dir, &name, &bytes)).await
 }
 
 #[tauri::command]
@@ -459,6 +576,20 @@ async fn characters(characters: SharedCharacters<'_>) -> Result<Vec<Value>, Stri
 #[tauri::command]
 async fn import_character(characters: SharedCharacters<'_>, path: PathBuf) -> Result<String, String> {
     with_characters(characters.inner(), move |characters| characters.import(&path)).await
+}
+
+/// Copies a `.livliv` ZIP package produced in memory by the page into the local character shelf; gives its SHA-256.
+#[tauri::command]
+async fn import_character_bytes(characters: SharedCharacters<'_>, request: tauri::ipc::Request<'_>) -> Result<String, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("expected raw character bytes".into());
+    };
+    let bytes = bytes.clone();
+    with_characters(characters.inner(), move |characters| {
+        let len = bytes.len() as u64;
+        characters.import_bytes(bytes.as_slice(), Some(len))
+    })
+    .await
 }
 
 #[tauri::command]
@@ -707,6 +838,8 @@ pub fn run() {
             tauri::async_runtime::spawn_blocking(move || leave_site(&site, &its));
             app.manage(Arc::new(Painter::new(data.join("image-service.json"), keys())));
             app.manage(Arc::new(Account::new(data.join("account.json"), keys())));
+            app.manage(Arc::new(LivLivAccount::new(data.join("livliv-account.json"), keys())));
+            app.manage(Arc::new(LivLivShelf::new()));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -751,9 +884,25 @@ pub fn run() {
             account_receive,
             account_jobs,
             account_import_job,
+            livliv_account,
+            livliv_account_begin,
+            livliv_account_ask,
+            livliv_account_stop,
+            livliv_account_look,
+            livliv_account_leave,
+            livliv_account_open,
+            livliv_characters,
+            livliv_picture,
+            livliv_download,
+            livliv_market,
+            livliv_market_download,
+            livliv_samples,
+            livliv_sample_download,
+            livliv_open_market,
             repaint_layer,
             export_package,
             export_picture,
+            export_livliv,
             begin_bundle_frames,
             write_bundle_frame_file,
             cleanup_bundle_frames,
@@ -761,6 +910,7 @@ pub fn run() {
             export_engine_bundle,
             characters,
             import_character,
+            import_character_bytes,
             character_bytes,
             keep_character,
             remove_character,

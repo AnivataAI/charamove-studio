@@ -4,9 +4,11 @@ import type { Playback } from './edits.ts'
 import type { FrameChoice } from './frames.ts'
 import type { StudioHost } from './host.ts'
 import type { Held } from './looking.ts'
+import type { ExportReport } from './livliv/exportLivLiv.ts'
 import { FIGURE_FRAME_CLIPS, recordFigureFrames } from '@charamove/player/workbench'
 import { clipsFor } from './faces.ts'
 import { clipsOf } from './frames.ts'
+import { exportFigureToLivLiv } from './livliv/exportLivLiv.ts'
 import { signed } from './livliv/sign.ts'
 import { drawStill } from './still.ts'
 
@@ -20,8 +22,12 @@ export interface ExportTarget {
   atlasUrl: string
 }
 
-/** What is written of it: the package, as one .chara file or a folder; a game engine bundle, with recorded frames when `frames` says which; or one see-through picture of her as she is held. */
-export type Wanted = { what: 'package', folder: boolean } | { what: 'engine', zip: boolean, frames: FrameChoice | null } | { what: 'picture', held: Held }
+/** What is written of it: the package, as one .chara file or a folder; a game engine bundle, with recorded frames when `frames` says which; one see-through picture of her as she is held; or a one-way `.livliv` v4 streaming package. */
+export type Wanted =
+  | { what: 'package', folder: boolean }
+  | { what: 'engine', zip: boolean, frames: FrameChoice | null }
+  | { what: 'picture', held: Held }
+  | { what: 'livliv', onReport?: (report: ExportReport) => void }
 
 export type Doing = 'packing' | 'drawing' | { recorded: number }
 
@@ -41,6 +47,13 @@ export async function writeOut(host: StudioHost, target: ExportTarget, name: str
     const png = await signed(target.playback, await drawStill(target.manifest, target.atlasUrl, wanted.held))
     refuseGone()
     return host.exportPicture(dir, name, png)
+  }
+  if (wanted.what === 'livliv') {
+    onDoing('packing')
+    const { bytes, report } = await exportFigureToLivLiv(target.manifest, target.atlasUrl, name)
+    refuseGone()
+    wanted.onReport?.(report)
+    return host.exportLivLiv(dir, name, bytes)
   }
   let session: string | undefined
   try {

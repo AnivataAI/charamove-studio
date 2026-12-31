@@ -7,7 +7,7 @@ import { CATCHLIGHT_SINCE, newFilm, readFilm } from '../animate/document.ts'
 import { lengthFor } from '../animate/recording.ts'
 import { momentOf } from '../animate/sample.ts'
 import { characterOf, kindOfFile, MAKERS } from '../characters.ts'
-import { characterKey, isCharacter } from '../livliv/about.ts'
+import { characterKey, readCharacter } from '../livliv/about.ts'
 import { MOST_BYTES } from '../livliv/read.ts'
 import { lend } from './lend.ts'
 import { canMove, CONTROLS, Easing, type Pose, poseOf, shutAt, withoutIn } from './pose.ts'
@@ -75,7 +75,7 @@ test('a film with one says so, and which version knows of it', () => {
   const key = characterKey({ hash: HASH, kind: 'catchlight' })
   assert.deepEqual([characterOf(key), characterOf(`livliv:${HASH}`), characterOf('site:3'), characterOf(undefined)], [{ kind: 'catchlight', hash: HASH }, { kind: 'livliv', hash: HASH }, null, null])
   assert.deepEqual(['/a/B.CLM', '/a/b.livliv', '/a/b.png', 'clm'].map(kindOfFile), ['catchlight', 'livliv', undefined, undefined])
-  assert.ok(isCharacter({ hash: HASH, kind: 'catchlight', about: { name: 'a', author: null, license: null } }) && !isCharacter({ hash: HASH, kind: 'other', about: { name: 'a', author: null, license: null } }))
+  assert.ok(readCharacter({ hash: HASH, kind: 'catchlight', about: { name: 'a', author: null, license: null } }) !== null && readCharacter({ hash: HASH, kind: 'other', about: { name: 'a', author: null, license: null } }) === null)
   const figure = { key, package: HASH, name: 'A', kind: 'catchlight' as const }
   const put = done(newFilm('a', ''), [{ do: 'film', set: { figure } }], 'hand')
   assert.equal(put.version, CATCHLIGHT_SINCE)

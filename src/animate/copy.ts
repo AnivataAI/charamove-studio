@@ -2,11 +2,13 @@
 
 import type { Language } from '../copy'
 import type { Tried } from '../moves'
-import { copy, language, onLanguage } from '../copy.ts'
+import type { Can, Lack, Why } from './figureRun'
+import { copy, language, livlivSaid, onLanguage } from '../copy.ts'
+import { faceName, nameIn, ownId } from '../livliv/toggles.ts'
 import { newerBy } from '../project.ts'
 
 const zh = {
-  workspace: '工作区', figure: '形象', animation: '动画',
+  workspace: '工作区', figure: '形象', livlivAdjust: 'LivLiv 调整', animation: '动画',
   action: '动作', filmsOnly: '成片', actionsEmpty: '暂无动作。请从右侧「预设」中选择。', untitledAction: (n: number) => `动作 ${n}`, writes: '导出格式', writings: { frames: '序列帧', sheet: '精灵表' }, writingsHow: { frames: '每帧一张 PNG', sheet: '全部帧合为一张 PNG，附位置表和 Godot 资源' }, along: '一起导出', alongHow: '尺寸、位置和帧率与当前动作一致。', alone: '仅当前动作', gone: '（已丢失）', pickActions: '选择动作…', ownActions: '自定义', comma: '、', willShrink: (width: number) => `单张图放不下，宽度将缩小到约 ${width}。减少帧数可增大尺寸。`, shrunk: (was: number, width: number) => `。宽度 ${was} 超出单张图上限，已缩小到 ${width}`,
   lines: '对白', linesEmpty: '暂无对白。点击「新建」开始。', untitledLines: (n: number) => `对白 ${n}`, startLines: '批量制作对白', startLinesHow: '选择形象并添加语音，自动生成动作和口型。', nextLines: '添加语音，每个文件为一句',
   lineVoices: '语音', linesHow: '每个文件为一句，导出沿用文件名。同一文件夹中的同名 .txt 作为台词。', linesCount: (n: number, long: string) => `${n} 句，共 ${long}`, putFolder: '选择文件夹…', putFiles: '选择文件…', noText: '无台词',
@@ -23,6 +25,25 @@ const zh = {
   start: '制作唱歌或说话的视频', startHow: '选择形象并添加声音，自动生成初稿。', startAction: '制作游戏动作', startActionHow: '选择形象，从待机开始。',
   her: '形象', pickHer: '选择形象', noFigures: '请先在「形象」中打开形象。', newer: '形象有新版本', takeNewer: '更新',
   openCharacter: '打开其他平台角色', characterFile: (maker: string) => `${maker} 角色`, characterHere: (ending: string) => `打开 .${ending} 文件…`, packageThere: '在「形象」中打开形象', dropCharacter: '松开以打开角色', removeCharacter: (name: string) => `移除「${name}」`, characterCannot: (parts: readonly string[]): string => `此角色不支持：${parts.map(part => zh.rows[part]).join('、')}。`,
+  livlivLocal: '本机', livlivMine: '我的', livlivMarket: 'Market', livlivSamples: '精选',
+  livlivConnectHow: '连接 LivLiv，使用你的角色', livlivMarketConnectHow: '连接 LivLiv，使用你在 Market 获得的角色',
+  livlivEmpty: 'LivLiv 账号中暂无角色。', livlivMarketEmpty: '暂无可在 Studio 使用的 Market 角色。',
+  livlivImportOne: (name: string) => `导入「${name}」`, livlivNewer: '有新版', livlivUpdate: '更新', livlivUnavailable: '暂不可下载', livlivMore: '加载更多',
+  livlivPlusExpired: '续订后可下载', livlivRemoved: '已下架', livlivRefunded: '已退款',
+  livlivOfflineCached: '未连接到 LivLiv，当前显示上次列表。',
+  livlivReplaceInFilm: (name: string) => `已更新「${name}」，这部影片换成新版？`, livlivReplaceYes: '换成新版', livlivReplaceNo: '暂不',
+  livlivMarketMissing: (name: string) => `角色「${name}」来自 LivLiv Market`,
+  livlivMarketDownload: '从 LivLiv 下载', livlivMarketView: '在 LivLiv Market 查看',
+  livlivMarketNotOwned: (name: string) => `当前 LivLiv 账号未拥有「${name}」。`,
+  livlivMarketRevMissing: (name: string) => `拿不到工程里使用的「${name}」版本，用你手上的版本代替？`,
+  livlivMarketUseAvailable: '用现有版本代替',
+  faceGroupOwn: '角色自带',
+  livlivAccessoriesNone: '无',
+  livlivAccessoriesTimed: '时间轴上的配件片段会在播放到对应时段时覆盖这里的初始设置。',
+  livlivFeel: '手感', livlivFeelOpen: '展开', livlivFeelClose: '收起', livlivFeelReset: '恢复默认',
+  livlivFeels: { hair: '头发', turn: '转头', breath: '呼吸', nod: '点头', gaze: '视线' } as Record<string, string>,
+  livlivLightLabel: '角色灯光', whyNot: { unlit: '灯光不影响这部影片中的 LivLiv 角色。', 'no-face': '此角色没有这个自带表情。', 'no-toggle': '此角色没有这个配件。' } as Record<string, string>, livlivLightOn: '打开',
+  toggleState: '开关', toggleStates: { on: '戴上', off: '摘下' } as Record<'on' | 'off', string>,
   cast: '角色', shotOf: '对象', inShot: '其他角色', inShotWays: { in: '入镜', out: '不入镜' }, addCast: '添加角色', joinedUnseen: '已添加。当前镜头未拍到此角色，可在「镜头」中调整。', leaveCast: (name: string) => `移除「${name}」`, castHow: '选中后编辑其动作和口型。显示时段在时间轴的出场条上调整。', forward: '前移', backward: '后移', moveTo: (name: string) => `移到「${name}」`, showHere: '从此处出场', showAll: '全程出场', sharedVoice: '与其他角色共用。添加后单独使用。',
   voice: '人声', voiceHow: '仅含说话或歌唱的音轨', backing: '伴奏', backingHow: '音乐，不影响口型', effect: '音效', effectHow: '从播放头处加入，可同时放多条',
   put: '添加…', swap: '更换…', takeOff: '移除',
@@ -41,7 +62,7 @@ const zh = {
   heardBeats: (n: number, drafted: boolean) => `已识别节拍：${n} BPM。${drafted ? '点击「重新生成」以应用。' : ''}`,
   addPerformance: '添加表演录像…', performanceHow: '从录像读取头、眼、眉、嘴的动作，仅在本机处理', readingFace: (n: number) => `正在读取 ${n}%`, mouths: { voice: '按人声', own: '按录像' },
   performed: (seconds: number, whole: number, unseen: number) => `已添加 ${seconds.toFixed(1)} 秒表演${whole > seconds + 0.1 ? `（录像共 ${whole.toFixed(1)} 秒）` : ''}。${unseen >= 0.5 ? `其中 ${unseen.toFixed(1)} 秒没有识别到人脸。` : ''}`, readingStopped: '已停止读取。',
-  rows: { camera: '镜头', show: '出场', her: '动作', performance: '表演', head: '头部', body: '身体', face: '表情', gaze: '视线', motion: '曲线', gesture: '手势', light: '光和风', mouth: '口型', caption: '字幕', front: '前景', backdrop: '背景', voice: '人声', backing: '伴奏', effect: '音效' } as Record<string, string>,
+  rows: { camera: '镜头', show: '出场', her: '动作', performance: '表演', head: '头部', body: '身体', face: '表情', gaze: '视线', motion: '曲线', gesture: '手势', light: '光和风', wind: '风', toggle: '配件', mouth: '口型', caption: '字幕', front: '前景', backdrop: '背景', voice: '人声', backing: '伴奏', effect: '音效' } as Record<string, string>,
   kinds: {
     'turn-left': '转左', 'turn-right': '转右', up: '抬头', down: '低头', 'up-left': '左上', 'up-right': '右上', 'down-left': '左下', 'down-right': '右下', 'tilt-left': '头左倾', 'tilt-right': '头右倾', nod: '点头', shake: '摇头',
     curves: '曲线', 'lean-left': '左倾', 'lean-right': '右倾', forward: '前倾', back: '后仰', rise: '挺身', sink: '下沉', sway: '摇摆',
@@ -107,7 +128,7 @@ ${setups}
 type Words = typeof zh
 
 const ja: Words = {
-  workspace: 'ワークスペース', figure: 'フィギュア', animation: 'アニメ',
+  workspace: 'ワークスペース', figure: 'フィギュア', livlivAdjust: 'LivLiv 調整', animation: 'アニメ',
   action: 'アクション', filmsOnly: '動画', actionsEmpty: 'アクションはありません。右の「プリセット」から選択してください。', untitledAction: n => `アクション ${n}`, writes: '書き出し形式', writings: { frames: '連番画像', sheet: 'シート' }, writingsHow: { frames: '1 フレームにつき PNG 1 枚', sheet: '全フレームを 1 枚の PNG に。位置表と Godot リソースつき' }, along: 'まとめて書き出す', alongHow: 'サイズ・位置・フレームレートは現在のアクションに合わせます。', alone: '現在のみ', gone: '（見つかりません）', pickActions: '選択…', ownActions: 'カスタム', comma: '、', willShrink: width => `1 枚に収まらないため、幅を約 ${width} に縮小します。フレームを減らすと大きくできます。`, shrunk: (was, width) => `。幅 ${was} では 1 枚に収まらず、${width} に縮小しました`,
   lines: '台詞', linesEmpty: '台詞はありません。「新規」から作成します。', untitledLines: n => `台詞 ${n}`, startLines: '台詞をまとめて作成', startLinesHow: 'フィギュアを選択して音声を追加すると、動きと口形を自動生成します。', nextLines: '音声を追加（1 ファイル＝1 件）',
   lineVoices: '音声', linesHow: '1 ファイルが 1 件です。書き出しもファイル名に従います。同じフォルダにある同名の .txt を台詞として使用します。', linesCount: (n, long) => `${n} 件、計 ${long}`, putFolder: 'フォルダを選択…', putFiles: 'ファイルを選択…', noText: '台詞なし',
@@ -124,6 +145,25 @@ const ja: Words = {
   start: '歌や会話の動画を作成', startHow: 'フィギュアを選択して音声を追加すると、初稿を自動生成します。', startAction: 'ゲーム用アクションを作成', startActionHow: 'フィギュアを選択し、待機から始めます。',
   her: 'フィギュア', pickHer: 'フィギュアを選択', noFigures: '先に「フィギュア」でフィギュアを開いてください。', newer: '新しい版があります', takeNewer: '更新',
   openCharacter: '他のプラットフォームのキャラクターを開く', characterFile: maker => `${maker} キャラクター`, characterHere: ending => `.${ending} ファイルを開く…`, packageThere: '「フィギュア」でフィギュアを開く', dropCharacter: '離してキャラクターを開く', removeCharacter: name => `「${name}」を取り除く`, characterCannot: parts => `このキャラクターは${parts.map(part => ja.rows[part]).join('、')}に対応していません。`,
+  livlivLocal: '保存済み', livlivMine: 'マイキャラ', livlivMarket: 'Market', livlivSamples: 'おすすめ',
+  livlivConnectHow: 'LivLiv に接続して、自分のキャラクターを使う', livlivMarketConnectHow: 'LivLiv に接続して、Market のキャラクターを使う',
+  livlivEmpty: 'LivLiv アカウントにキャラクターがありません。', livlivMarketEmpty: 'Studio で使える Market キャラクターがありません。',
+  livlivImportOne: name => `「${name}」を取り込む`, livlivNewer: '新版あり', livlivUpdate: '更新', livlivUnavailable: 'ダウンロード不可', livlivMore: 'もっと読み込む',
+  livlivPlusExpired: '再加入でダウンロード可', livlivRemoved: '公開停止', livlivRefunded: '返金済み',
+  livlivOfflineCached: 'LivLiv に接続できないため、前回のリストを表示しています。',
+  livlivReplaceInFilm: name => `「${name}」を更新しました。この作品でも新版に差し替えますか？`, livlivReplaceYes: '新版に差し替える', livlivReplaceNo: 'そのまま',
+  livlivMarketMissing: name => `キャラクター「${name}」は LivLiv Market の作品です`,
+  livlivMarketDownload: 'LivLiv からダウンロード', livlivMarketView: 'LivLiv Market で見る',
+  livlivMarketNotOwned: name => `現在の LivLiv アカウントには「${name}」がありません。`,
+  livlivMarketRevMissing: name => `プロジェクトで使われた「${name}」の版を取得できません。お持ちの版で代用しますか？`,
+  livlivMarketUseAvailable: '手元の版で代用',
+  faceGroupOwn: '固有',
+  livlivAccessoriesNone: 'なし',
+  livlivAccessoriesTimed: 'タイムライン上のパーツ区間は、その時間帯の再生中にここの初期設定を上書きします。',
+  livlivFeel: '動きの調整', livlivFeelOpen: '開く', livlivFeelClose: '閉じる', livlivFeelReset: '元に戻す',
+  livlivFeels: { hair: '髪', turn: '首の向き', breath: '呼吸', nod: 'うなずき', gaze: '視線' },
+  livlivLightLabel: 'キャラクター照明', whyNot: { unlit: 'この作品では、光は LivLiv キャラクターに当たりません。', 'no-face': 'このキャラクターにはこの固有表情がありません。', 'no-toggle': 'このキャラクターにはこのパーツがありません。' }, livlivLightOn: '有効にする',
+  toggleState: '切り替え', toggleStates: { on: '付ける', off: '外す' },
   cast: 'キャラクター', shotOf: '対象', inShot: 'ほかのキャラクター', inShotWays: { in: '映す', out: '映さない' }, addCast: 'キャラクターを追加', joinedUnseen: '追加しました。今のカットには映っていません。「カメラ」で調整できます。', leaveCast: name => `「${name}」を外す`, castHow: '選択して動きと口形を編集します。表示する時間はタイムラインの登場バーで調整します。', forward: '前へ', backward: '後ろへ', moveTo: name => `「${name}」へ移す`, showHere: 'ここから登場', showAll: '全編で登場', sharedVoice: '他のキャラクターと共用中。追加すると専用になります。',
   voice: '声', voiceHow: '会話や歌声のみの音源', backing: '伴奏', backingHow: '音楽。口形には影響しません', effect: '効果音', effectHow: '再生位置に追加。複数を重ねられます',
   put: '追加…', swap: '変更…', takeOff: '削除',
@@ -142,7 +182,7 @@ const ja: Words = {
   heardBeats: (n, drafted) => `拍を検出：${n} BPM。${drafted ? '「再生成」で反映します。' : ''}`,
   addPerformance: '演技の動画を追加…', performanceHow: '動画から頭・目・眉・口の動きを読み取ります。処理はこのパソコン内のみ', readingFace: n => `読み取り中 ${n}%`, mouths: { voice: '声に合わせる', own: '動画に合わせる' },
   performed: (seconds, whole, unseen) => `${seconds.toFixed(1)} 秒の演技を追加しました${whole > seconds + 0.1 ? `（動画は ${whole.toFixed(1)} 秒）` : ''}。${unseen >= 0.5 ? `うち ${unseen.toFixed(1)} 秒は顔を検出できませんでした。` : ''}`, readingStopped: '読み取りを中止しました。',
-  rows: { camera: 'カメラ', show: '登場', her: '動き', performance: '演技', head: '頭', body: '体', face: '表情', gaze: '視線', motion: 'カーブ', gesture: '手', light: '光と風', mouth: '口形', caption: '字幕', front: '前景', backdrop: '背景', voice: '声', backing: '伴奏', effect: '効果音' },
+  rows: { camera: 'カメラ', show: '登場', her: '動き', performance: '演技', head: '頭', body: '体', face: '表情', gaze: '視線', motion: 'カーブ', gesture: '手', light: '光と風', wind: '風', toggle: 'パーツ', mouth: '口形', caption: '字幕', front: '前景', backdrop: '背景', voice: '声', backing: '伴奏', effect: '効果音' },
   kinds: {
     'turn-left': '左向き', 'turn-right': '右向き', up: '上向き', down: '下向き', 'up-left': '左上', 'up-right': '右上', 'down-left': '左下', 'down-right': '右下', 'tilt-left': '左に傾げる', 'tilt-right': '右に傾げる', nod: 'うなずき', shake: '首振り',
     curves: 'カーブ', 'lean-left': '左傾き', 'lean-right': '右傾き', forward: '前傾', back: '後傾', rise: '伸び', sink: '沈み', sway: '揺れ',
@@ -207,7 +247,7 @@ ${setups}
 }
 
 const en: Words = {
-  workspace: 'Workspace', figure: 'Figure', animation: 'Animation',
+  workspace: 'Workspace', figure: 'Figure', livlivAdjust: 'LivLiv Adjust', animation: 'Animation',
   action: 'Actions', filmsOnly: 'Films', actionsEmpty: 'No actions. Choose one under “Presets” on the right.', untitledAction: n => `Action ${n}`, writes: 'Export as', writings: { frames: 'Frames', sheet: 'Sprite sheet' }, writingsHow: { frames: 'One PNG per frame', sheet: 'All frames in one PNG, with positions and a Godot resource' }, along: 'Export with', alongHow: 'Size, position and frame rate follow the current action.', alone: 'Current only', gone: '(missing)', pickActions: 'Choose…', ownActions: 'Custom', comma: ', ', willShrink: width => `Does not fit in one picture; width will be reduced to about ${width}. Fewer frames allow a larger size.`, shrunk: (was, width) => `. Width ${was} did not fit in one picture; reduced to ${width}`,
   lines: 'Dialogue', linesEmpty: 'No dialogue. Choose “New” to start.', untitledLines: n => `Dialogue ${n}`, startLines: 'Create dialogue in bulk', startLinesHow: 'Choose a figure and add voices; moves and mouth shapes are generated.', nextLines: 'Add voices, one file per line',
   lineVoices: 'Voices', linesHow: 'One file per line; exports keep the file names. A .txt of the same name in the same folder is used as its text.', linesCount: (n, long) => `${n} ${n === 1 ? 'line' : 'lines'}, ${long}`, putFolder: 'Choose folder…', putFiles: 'Choose files…', noText: 'No text',
@@ -224,6 +264,25 @@ const en: Words = {
   start: 'Create a singing or talking film', startHow: 'Choose a figure and add a voice; a first draft is generated.', startAction: 'Create a game action', startActionHow: 'Choose a figure; starts with idle.',
   her: 'Figure', pickHer: 'Choose figure', noFigures: 'Open a figure under Figure first.', newer: 'Newer version available', takeNewer: 'Update',
   openCharacter: 'Open character from another platform', characterFile: maker => `${maker} character`, characterHere: ending => `Open .${ending} file…`, packageThere: 'Open a figure under Figure', dropCharacter: 'Release to open the character', removeCharacter: name => `Remove ${name}`, characterCannot: parts => `Not available for this character: ${parts.map(part => en.rows[part]).join(', ')}.`,
+  livlivLocal: 'Saved', livlivMine: 'Mine', livlivMarket: 'Market', livlivSamples: 'Featured',
+  livlivConnectHow: 'Connect LivLiv to use your characters', livlivMarketConnectHow: 'Connect LivLiv to use your Market characters',
+  livlivEmpty: 'No characters in your LivLiv account yet.', livlivMarketEmpty: 'No LivLiv Market characters available for Studio yet.',
+  livlivImportOne: name => `Import “${name}”`, livlivNewer: 'Update available', livlivUpdate: 'Update', livlivUnavailable: 'Unavailable', livlivMore: 'Load more',
+  livlivPlusExpired: 'Renew to download', livlivRemoved: 'Removed', livlivRefunded: 'Refunded',
+  livlivOfflineCached: 'Could not reach LivLiv; showing the last loaded list.',
+  livlivReplaceInFilm: name => `Updated “${name}”. Replace it in this film?`, livlivReplaceYes: 'Replace in film', livlivReplaceNo: 'Keep current',
+  livlivMarketMissing: name => `“${name}” is from LivLiv Market`,
+  livlivMarketDownload: 'Download from LivLiv', livlivMarketView: 'View on LivLiv Market',
+  livlivMarketNotOwned: name => `“${name}” is not in this LivLiv account.`,
+  livlivMarketRevMissing: name => `The version of “${name}” used in this project is unavailable. Use your available version instead?`,
+  livlivMarketUseAvailable: 'Use available version',
+  faceGroupOwn: 'Own',
+  livlivAccessoriesNone: 'None',
+  livlivAccessoriesTimed: 'Accessory clips on the timeline override these starting states while they play.',
+  livlivFeel: 'Feel', livlivFeelOpen: 'Show', livlivFeelClose: 'Hide', livlivFeelReset: 'Reset',
+  livlivFeels: { hair: 'Hair', turn: 'Turn', breath: 'Breath', nod: 'Nod', gaze: 'Gaze' },
+  livlivLightLabel: 'Character lighting', whyNot: { unlit: 'Light does not affect the LivLiv characters in this film.', 'no-face': 'This character does not have this expression.', 'no-toggle': 'This character does not have this accessory.' }, livlivLightOn: 'Enable',
+  toggleState: 'State', toggleStates: { on: 'Put on', off: 'Take off' },
   cast: 'Characters', shotOf: 'Of', inShot: 'Others', inShotWays: { in: 'In shot', out: 'Left out' }, addCast: 'Add character', joinedUnseen: 'Added. The current shot does not show this character; adjust it under Camera.', leaveCast: name => `Remove “${name}”`, castHow: 'Select one to edit their moves and mouth. Their bar on the timeline sets when they are on screen.', forward: 'Forward', backward: 'Backward', moveTo: name => `Move to “${name}”`, showHere: 'On screen from here', showAll: 'On screen throughout', sharedVoice: 'Shared with the others. Add one to use it alone.',
   voice: 'Voice', voiceHow: 'Speech or singing only', backing: 'Backing', backingHow: 'Music; does not affect the mouth', effect: 'Sound effects', effectHow: 'Added at the playhead, as many at once as you like',
   put: 'Add…', swap: 'Change…', takeOff: 'Remove',
@@ -242,7 +301,7 @@ const en: Words = {
   heardBeats: (n, drafted) => `Beat detected: ${n} BPM.${drafted ? ' Choose “Regenerate” to apply.' : ''}`,
   addPerformance: 'Add performance video…', performanceHow: 'Reads head, eyes, brows and mouth from a video, on this computer only', readingFace: n => `Reading ${n}%`, mouths: { voice: 'From voice', own: 'From video' },
   performed: (seconds, whole, unseen) => `Added ${seconds.toFixed(1)} s of performance${whole > seconds + 0.1 ? ` (the video is ${whole.toFixed(1)} s)` : ''}.${unseen >= 0.5 ? ` No face found for ${unseen.toFixed(1)} s of it.` : ''}`, readingStopped: 'Reading stopped.',
-  rows: { camera: 'Camera', show: 'On screen', her: 'Moves', performance: 'Performance', head: 'Head', body: 'Body', face: 'Face', gaze: 'Gaze', motion: 'Curves', gesture: 'Hands', light: 'Light', mouth: 'Mouth', caption: 'Captions', front: 'Foreground', backdrop: 'Backdrop', voice: 'Voice', backing: 'Backing', effect: 'Effects' },
+  rows: { camera: 'Camera', show: 'On screen', her: 'Moves', performance: 'Performance', head: 'Head', body: 'Body', face: 'Face', gaze: 'Gaze', motion: 'Curves', gesture: 'Hands', light: 'Light', wind: 'Wind', toggle: 'Accessories', mouth: 'Mouth', caption: 'Captions', front: 'Foreground', backdrop: 'Backdrop', voice: 'Voice', backing: 'Backing', effect: 'Effects' },
   kinds: {
     'turn-left': 'Turn left', 'turn-right': 'Turn right', up: 'Up', down: 'Down', 'up-left': 'Up left', 'up-right': 'Up right', 'down-left': 'Down left', 'down-right': 'Down right', 'tilt-left': 'Tilt left', 'tilt-right': 'Tilt right', nod: 'Nod', shake: 'Shake',
     curves: 'Curves', 'lean-left': 'Lean left', 'lean-right': 'Lean right', forward: 'Forward', back: 'Back', rise: 'Rise', sink: 'Sink', sway: 'Sway',
@@ -307,7 +366,7 @@ Requirements:
 }
 
 const ko: Words = {
-  workspace: '작업 공간', figure: '피규어', animation: '애니메이션',
+  workspace: '작업 공간', figure: '피규어', livlivAdjust: 'LivLiv 조정', animation: '애니메이션',
   action: '액션', filmsOnly: '영상', actionsEmpty: '액션이 없습니다. 오른쪽 ‘프리셋’에서 선택하세요.', untitledAction: n => `액션 ${n}`, writes: '내보내기 형식', writings: { frames: '프레임', sheet: '스프라이트 시트' }, writingsHow: { frames: '프레임마다 PNG 한 장', sheet: '모든 프레임을 PNG 한 장에 담고 위치 표와 Godot 리소스를 함께 내보냅니다' }, along: '함께 내보내기', alongHow: '크기, 위치, 프레임 레이트는 현재 액션과 같습니다.', alone: '현재 액션만', gone: '(없음)', pickActions: '액션 선택…', ownActions: '사용자 지정', comma: ', ', willShrink: width => `한 장에 들어가지 않아 너비를 약 ${width}px로 줄입니다. 프레임 수를 줄이면 더 크게 내보낼 수 있습니다.`, shrunk: (was, width) => `. 너비 ${was}px가 한 장에 들어가지 않아 ${width}px로 줄였습니다`,
   lines: '대사', linesEmpty: '대사가 없습니다. ‘만들기’로 시작하세요.', untitledLines: n => `대사 ${n}`, startLines: '대사 일괄 제작', startLinesHow: '피규어를 선택하고 음성을 추가하면 동작과 입 모양이 자동으로 생성됩니다.', nextLines: '음성 추가, 파일 하나가 한 문장',
   lineVoices: '음성', linesHow: '파일 하나가 한 문장이며, 내보낼 때 파일 이름을 그대로 사용합니다. 같은 폴더에 같은 이름의 .txt가 있으면 대사로 사용합니다.', linesCount: (n, long) => `${n}문장, ${long}`, putFolder: '폴더 선택…', putFiles: '파일 선택…', noText: '대사 없음',
@@ -324,6 +383,25 @@ const ko: Words = {
   start: '노래하거나 말하는 영상 만들기', startHow: '피규어를 선택하고 음성을 추가하면 초안이 생성됩니다.', startAction: '게임 액션 만들기', startActionHow: '피규어를 선택하세요. 대기 동작부터 시작합니다.',
   her: '피규어', pickHer: '피규어 선택', noFigures: '먼저 ‘피규어’에서 피규어를 여세요.', newer: '피규어의 새 버전이 있습니다', takeNewer: '업데이트',
   openCharacter: '다른 플랫폼 캐릭터 열기', characterFile: maker => `${maker} 캐릭터`, characterHere: ending => `.${ending} 파일 열기…`, packageThere: '‘피규어’에서 피규어 열기', dropCharacter: '놓으면 캐릭터를 엽니다', removeCharacter: name => `‘${name}’ 제거`, characterCannot: parts => `이 캐릭터에서 사용할 수 없는 항목: ${parts.map(part => ko.rows[part]).join(', ')}.`,
+  livlivLocal: '저장됨', livlivMine: '내 캐릭터', livlivMarket: 'Market', livlivSamples: '추천',
+  livlivConnectHow: 'LivLiv를 연결해 내 캐릭터 사용', livlivMarketConnectHow: 'LivLiv를 연결해 Market 캐릭터 사용',
+  livlivEmpty: 'LivLiv 계정에 아직 캐릭터가 없습니다.', livlivMarketEmpty: 'Studio에서 사용할 수 있는 Market 캐릭터가 없습니다.',
+  livlivImportOne: name => `“${name}” 가져오기`, livlivNewer: '새 버전', livlivUpdate: '업데이트', livlivUnavailable: '다운로드 불가', livlivMore: '더 보기',
+  livlivPlusExpired: '갱신 후 다운로드', livlivRemoved: '판매 중단', livlivRefunded: '환불됨',
+  livlivOfflineCached: 'LivLiv에 연결할 수 없어 지난 목록을 표시하고 있습니다.',
+  livlivReplaceInFilm: name => `‘${name}’을(를) 업데이트했습니다. 이 영상에서도 새 버전으로 바꿀까요?`, livlivReplaceYes: '새 버전으로 바꾸기', livlivReplaceNo: '현재 유지',
+  livlivMarketMissing: name => `‘${name}’은(는) LivLiv Market 캐릭터입니다`,
+  livlivMarketDownload: 'LivLiv에서 다운로드', livlivMarketView: 'LivLiv Market에서 보기',
+  livlivMarketNotOwned: name => `현재 LivLiv 계정에 ‘${name}’이(가) 없습니다.`,
+  livlivMarketRevMissing: name => `프로젝트에서 사용한 ‘${name}’ 버전을 받을 수 없습니다. 보유한 버전으로 대신할까요?`,
+  livlivMarketUseAvailable: '보유한 버전 사용',
+  faceGroupOwn: '고유',
+  livlivAccessoriesNone: '없음',
+  livlivAccessoriesTimed: '타임라인의 소품 구간은 재생되는 동안 여기의 초기 설정을 덮어씁니다.',
+  livlivFeel: '움직임 느낌', livlivFeelOpen: '펼치기', livlivFeelClose: '접기', livlivFeelReset: '기본값 복원',
+  livlivFeels: { hair: '머리카락', turn: '고개 돌림', breath: '호흡', nod: '끄덕임', gaze: '시선' },
+  livlivLightLabel: '캐릭터 조명', whyNot: { unlit: '이 영상에서는 조명이 LivLiv 캐릭터에 적용되지 않습니다.', 'no-face': '이 캐릭터에는 해당 고유 표정이 없습니다.', 'no-toggle': '이 캐릭터에는 해당 소품이 없습니다.' }, livlivLightOn: '켜기',
+  toggleState: '상태', toggleStates: { on: '착용', off: '해제' },
   cast: '캐릭터', shotOf: '대상', inShot: '다른 캐릭터', inShotWays: { in: '화면에 포함', out: '제외' }, addCast: '캐릭터 추가', joinedUnseen: '추가했습니다. 현재 샷에는 이 캐릭터가 보이지 않습니다. ‘카메라’에서 조정하세요.', leaveCast: name => `‘${name}’ 제거`, castHow: '선택하면 동작과 입 모양을 편집할 수 있습니다. 화면에 나오는 시간은 타임라인의 등장 막대로 조정합니다.', forward: '앞으로', backward: '뒤로', moveTo: name => `이동: ${name}`, showHere: '여기부터 등장', showAll: '계속 등장', sharedVoice: '다른 캐릭터와 공유 중입니다. 따로 사용하려면 추가하세요.',
   voice: '음성', voiceHow: '말소리나 노래만 있는 트랙', backing: '반주', backingHow: '음악, 입 모양에는 영향을 주지 않습니다', effect: '효과음', effectHow: '재생 헤드 위치에 추가되며 여러 개를 동시에 사용할 수 있습니다',
   put: '추가…', swap: '변경…', takeOff: '제거',
@@ -342,7 +420,7 @@ const ko: Words = {
   heardBeats: (n, drafted) => `박자를 감지했습니다: ${n} BPM.${drafted ? ' 적용하려면 ‘다시 생성’을 선택하세요.' : ''}`,
   addPerformance: '연기 비디오 추가…', performanceHow: '비디오에서 머리, 눈, 눈썹, 입을 읽습니다. 이 컴퓨터에서만 처리합니다', readingFace: n => `읽는 중 ${n}%`, mouths: { voice: '음성 기준', own: '비디오 기준' },
   performed: (seconds, whole, unseen) => `연기 ${seconds.toFixed(1)}초를 추가했습니다${whole > seconds + 0.1 ? `(비디오 전체 ${whole.toFixed(1)}초)` : ''}.${unseen >= 0.5 ? ` 그중 ${unseen.toFixed(1)}초는 얼굴을 찾지 못했습니다.` : ''}`, readingStopped: '읽기를 중지했습니다.',
-  rows: { camera: '카메라', show: '등장', her: '동작', performance: '연기', head: '머리', body: '몸', face: '표정', gaze: '시선', motion: '곡선', gesture: '손', light: '조명', mouth: '입', caption: '자막', front: '전경', backdrop: '배경', voice: '음성', backing: '반주', effect: '효과음' },
+  rows: { camera: '카메라', show: '등장', her: '동작', performance: '연기', head: '머리', body: '몸', face: '표정', gaze: '시선', motion: '곡선', gesture: '손', light: '조명', wind: '바람', toggle: '소품', mouth: '입', caption: '자막', front: '전경', backdrop: '배경', voice: '음성', backing: '반주', effect: '효과음' },
   kinds: {
     'turn-left': '고개 왼쪽으로', 'turn-right': '고개 오른쪽으로', up: '고개 들기', down: '고개 숙이기', 'up-left': '왼쪽 위', 'up-right': '오른쪽 위', 'down-left': '왼쪽 아래', 'down-right': '오른쪽 아래', 'tilt-left': '왼쪽 기울임', 'tilt-right': '오른쪽 기울임', nod: '끄덕임', shake: '고개 젓기',
     curves: '곡선', 'lean-left': '왼쪽으로 기울이기', 'lean-right': '오른쪽으로 기울이기', forward: '앞으로', back: '뒤로', rise: '몸 펴기', sink: '몸 낮추기', sway: '흔들기',
@@ -413,16 +491,33 @@ onLanguage(() => { words = WORDS[language] })
 /** A time as one reads it, to a tenth of a second. */
 export const clock = (time: number) => `${Math.floor(time / 60)}:${(time % 60).toFixed(1).padStart(4, '0')}`
 
-/** What a kind of move is called on its own: up and down are the head's or the eyes'. */
-export function kindName(kind: string, part?: string): string {
+/** What a kind of move is called on its own: up and down are the head's or the eyes'; a face or a toggle of a character's own as `her` file calls it. */
+export function kindName(kind: string, part?: string, her?: Pick<Can, 'own' | 'toggles'> | null): string {
   if (part === 'gaze' && kind === 'up') return words.gazeUp
   if (part === 'gaze' && kind === 'down') return words.gazeDown
+  if (part === 'light' && kind !== 'wind') return copy.lights[kind as keyof typeof copy.lights] ?? kind
+  const own = ownId(kind)
+  if (own !== null && part === 'face') return faceName(own, her?.own?.find(({ id }) => id === own)?.labels, language)
+  if (own !== null && part === 'toggle') return nameIn(own, her?.toggles?.find(({ id }) => id === own)?.labels, language)
   return words.kinds[kind] ?? copy.faces[kind] ?? copy.moves[kind as Tried] ?? kind
+}
+
+/** Why something does nothing on a character (figureRun.ts: whyNot), in words; `without`: all there is nothing for in it. */
+export const whyNotSaid = (why: Why, without: readonly Lack[] = [why as Lack]): string => words.whyNot[why] ?? words.characterCannot(without)
+
+/** Why one of the Market is not to be had; null when it is. */
+export function marketStateLabel(state: string): string | null {
+  if (state === 'plus_expired') return words.livlivPlusExpired
+  if (state === 'removed') return words.livlivRemoved
+  if (state === 'refunded') return words.livlivRefunded
+  return null
 }
 
 /** What went wrong, in the page's words where it is something it knows. */
 export function said(error: unknown): string | null {
   const text = error instanceof Error ? error.message : String(error)
   const newer = newerBy(text)
-  return newer !== null ? copy.newerStudio(newer, '') : words.errors[text] ?? copy.charaErrors[text] ?? null
+  if (newer !== null) return copy.newerStudio(newer, '')
+  if (text.startsWith('livliv-state ')) return marketStateLabel(text.slice('livliv-state '.length))
+  return words.errors[text] ?? copy.charaErrors[text] ?? livlivSaid(text)
 }

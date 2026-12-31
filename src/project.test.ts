@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { GENERATION, kindOf } from './generation.ts'
-import { figuresOf, isProject, newerBy, takeProject, withFigures } from './project.ts'
+import { figuresOf, isProject, newerBy, takeProject, withElsewhere, withFigures } from './project.ts'
 
 const mira: Figure = { key: 'm1', name: 'Mira', versions: ['m1', 'm2', 'm3', 'm4'], shown: 2 }
 const film = {
@@ -55,4 +55,17 @@ test('the shell opens the figures this studio makes', () => {
   assert.equal(/^const GENERATION: &str = "(\w+)";$/m.exec(readFileSync(new URL('../src-tauri/src/library.rs', import.meta.url), 'utf8'))?.[1], GENERATION)
   assert.deepEqual(kindOf({ anime25dPlayback: { version: 9 } }), { generation: GENERATION, format: 9 })
   assert.deepEqual(kindOf({ figureGeneration: 'b2' }), { generation: 'b2', format: null })
+})
+
+test('elsewhere provenance from a project is stamped onto figure, others, and plan before persisting', () => {
+  const hash = 'e'.repeat(64)
+  const raw = {
+    figure: { key: `livliv:${hash}`, package: hash, name: 'Maple', kind: 'livliv' },
+    others: [{ id: 'c2', figure: { key: `livliv:${hash}`, package: hash, name: 'Maple', kind: 'livliv' } }],
+    plan: { put: [], gone: [], parts: [], extra: { figure: { key: `livliv:${hash}`, package: hash, name: 'Maple', kind: 'livliv' } } },
+  }
+  const stamped = withElsewhere(raw, [{ hash, name: 'Maple', from: { shelf: 'market', id: 'maple-2d', rev: 'rel_v1' } }])
+  assert.deepEqual((stamped.figure as { from?: unknown }).from, { shelf: 'market', id: 'maple-2d', rev: 'rel_v1' })
+  assert.deepEqual((stamped.others[0].figure as { from?: unknown }).from, { shelf: 'market', id: 'maple-2d', rev: 'rel_v1' })
+  assert.deepEqual((stamped.plan.extra.figure as { from?: unknown }).from, { shelf: 'market', id: 'maple-2d', rev: 'rel_v1' })
 })

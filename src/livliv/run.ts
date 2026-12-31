@@ -5,23 +5,27 @@
 import type { Puppet } from '@livliv-dev/player/runtime'
 import type { Context } from '../animate/backdrops.ts'
 import type { Box, Leans } from '../animate/camera.ts'
-import type { Film, Part } from '../animate/document.ts'
-import type { Run } from '../animate/figureRun.ts'
+import type { Film } from '../animate/document.ts'
+import type { Lack, Run } from '../animate/figureRun.ts'
 import type { Moment } from '../animate/sample.ts'
 import type { LivLivFile } from './read.ts'
 import type { Stood } from './state.ts'
+import type { ToggleSlot, TogglesAndFeel } from './toggles.ts'
+import { FigureLighting, figureLightIsOff } from '@charamove/player/internals'
 import { LEANS } from '../animate/camera.ts'
 import { alike } from '../animate/cast.ts'
 import { changedFrom } from '../animate/changes.ts'
-import { BREATH } from '../animate/document.ts'
+import { BREATH, lightsLivLiv } from '../animate/document.ts'
 import { filled } from '../animate/fills.ts'
 import { cutBy, seenStep, STEP, stepOf, timeOf } from '../animate/cuts.ts'
 import { actsAt, blinksIn, facesAt, heldAt, momentOf, quietAt } from '../animate/sample.ts'
 import { actedAt, FREE, withActs } from './acting.ts'
+import { outlineLight, shineAt } from './light.ts'
 import { drawnFaces, poseOf, wholeOf } from './pose.ts'
-import { signOn } from './sign.ts'
+import { signKeyOf, signOn } from './sign.ts'
 import { LivLivRefused, picturesOf } from './read.ts'
 import { putBack, seeded, taken } from './state.ts'
+import { feelOf, ownFacesOf, ownKind, statesOf, togglePatchesAt, togglesOf } from './toggles.ts'
 
 /** Room about its own canvas, by its size: it turns and leans past the sides, and rises past the top. */
 const ASIDE = 0.15
@@ -37,13 +41,15 @@ const LOST = 5000
 /** Where a film begins it has stood a whole breath. */
 const FIRST = -stepOf(BREATH)
 
-/** LivLiv's player has no hands drawn to be shown, and no light or wind to fall on it. */
-export const WITHOUT: readonly Part[] = ['gesture', 'light']
+/** LivLiv's player has no hands drawn to be shown, and no external wind yet (lighting is handled via FigureLighting when enabled on the film). */
+export const WITHOUT: readonly Lack[] = ['gesture', 'wind']
 
 type Player = typeof import('@livliv-dev/player/runtime')
 
+/** The faces it was drawn with, by their ids. */
+const idsOf = ({ model }: Pick<LivLivFile, 'model'>) => new Set(model.layers.flatMap(({ role, param }) => (role === 'expr' ? [param ?? 'smile'] : [])))
 /** What `faces` a character has drawn whole, by the names a film has for them. */
-export const facesOf = ({ model }: Pick<LivLivFile, 'model'>) => drawnFaces(new Set(model.layers.flatMap(({ role, param }) => (role === 'expr' ? [param ?? 'smile'] : []))))
+export const facesOf = (file: Pick<LivLivFile, 'model'>) => drawnFaces(idsOf(file))
 /** Whether it is drawn from head to foot. */
 export const isWhole = ({ model }: Pick<LivLivFile, 'model'>) => model.anchors.body !== undefined
 
@@ -79,6 +85,7 @@ export class LivLivRun implements Run {
   }
   private puppet: Puppet
   private readonly drawn: ReadonlySet<string>
+  private readonly toggles: readonly ToggleSlot[]
   /** The film as it was given; and without the faces that are shown as they were drawn, for what is asked of the rest. */
   private film: Film | null = null
   private bare: Film | null = null
@@ -96,15 +103,21 @@ export class LivLivRun implements Run {
   /** Since when (ms) its canvas has no graphics; it is loaded again once they are back. */
   private lost: number | null = null
   private failed: unknown = null
+  /** What lights her finished picture; its graphics are hers. */
+  private lighting!: FigureLighting
+  /** Whether `FigureLighting` currently holds an allocated FBO/copy texture on the active GL context. */
+  private litNow = false
   private disposed = false
 
-  private constructor(private readonly player: Player, private readonly file: LivLivFile) {
+  private constructor(private readonly player: Player, private readonly file: LivLivFile, private readonly chosen: TogglesAndFeel) {
     const { canvas: [width, height], anchors: { face: [x0, y0, x1, y1] } } = file.model
     this.size = roomOf(file)
     this.face = x1 > x0 && y1 > y0 ? { x: x0 + ASIDE * width, y: y0 + ABOVE * height, width: x1 - x0, height: y1 - y0 } : null
-    this.drawn = facesOf(file)
+    this.drawn = new Set([...facesOf(file), ...ownFacesOf(file.model).map(({ id }) => ownKind(id))])
+    this.toggles = togglesOf(file.model)
     this.puppet = this.anew()
     this.canvas.addEventListener('webglcontextlost', event => {
+      if (this.disposed) return
       event.preventDefault()
       this.lost ??= performance.now()
     })
@@ -124,15 +137,17 @@ export class LivLivRun implements Run {
   }
 
   private anew(): Puppet {
+    this.lighting = new FigureLighting()
+    this.litNow = false
     const puppet = new this.player.Puppet(this.canvas)
     puppet.prewarm = true
     puppet.partsSeed = 1
     return puppet
   }
 
-  static async make(file: LivLivFile, height?: number): Promise<LivLivRun> {
+  static async make(file: LivLivFile, height?: number, chosen: TogglesAndFeel = {}): Promise<LivLivRun> {
     const player = await import('@livliv-dev/player/runtime')
-    const run = new LivLivRun(player, file)
+    const run = new LivLivRun(player, file, chosen)
     try {
       await run.load()
       run.fit(64)
@@ -162,6 +177,9 @@ export class LivLivRun implements Run {
     // As large in the room about it as by itself, its foot on the foot.
     puppet.zoom = 1 / Math.min(1 + 2 * ASIDE, 1 + ABOVE)
     puppet.view = { x: 0, y: (puppet.zoom - 1) / 2, s: 1 }
+    // What of it is on, and how it moves, is so for the whole film.
+    if (this.chosen.feel) feelOf(puppet, { ...puppet.tuning }, this.chosen.feel)
+    if (this.chosen.toggles) puppet.setToggles(statesOf(this.toggles, this.chosen.toggles), true)
     this.rest = taken(puppet)
   }
 
@@ -194,16 +212,18 @@ export class LivLivRun implements Run {
     this.wanted = `${width} ${high}`
   }
 
-  /** LivLiv's player has no light to fall on it. */
+  /** She is lit by her outline: there is nothing to have ready. */
   async shade(): Promise<void> {}
 
   setFilm(film: Film): void {
     if (film === this.film) return
+    const fallsChanged = lightsLivLiv(this.film) !== lightsLivLiv(film)
     const from = this.film ? changedFrom(this.film, film) : 0
     // As one goes somewhere there is a film for each time, all with the same in it.
-    const segments = this.bare && this.film?.segments === film.segments ? this.bare.segments : film.segments.filter(({ part, kind }) => part !== 'face' || !this.drawn.has(kind))
+    const segments = this.bare && this.film?.segments === film.segments ? this.bare.segments : film.segments.filter(({ part, kind }) => part !== 'toggle' && (part !== 'face' || !this.drawn.has(kind)))
     this.film = film
     this.bare = alike(film, { ...film, segments })
+    if (fallsChanged) this.shown = ''
     if (from === Infinity) return
     const first = Math.max(0, stepOf(from))
     for (const step of this.kept.keys()) if (step >= first) this.kept.delete(step)
@@ -242,12 +262,28 @@ export class LivLivRun implements Run {
       if (performance.now() >= until) break
     }
     if (this.at !== step) return false
-    const picture = `${step} ${this.wanted}`
+    const lit = lightsLivLiv(this.film)
+    const light = lit ? shineAt(this.film, step, time) : null
+    const off = !light || figureLightIsOff(light)
+    const states = this.toggles.length > 0 ? statesOf(this.toggles, this.chosen.toggles, ...togglePatchesAt(this.film, Math.max(0, timeOf(this.film, step)))) : null
+    // The scenes may light her otherwise by now, where she stands the same.
+    const picture = `${step} ${this.wanted}${off ? '' : ` ${JSON.stringify(light)}`}${states ? ` ${JSON.stringify(states)}` : ''}`
     if (picture === this.shown) return true
     // Drawing smooths some of what it carries: drawn or not, it goes on the same.
     const stood = taken(this.puppet)
+    if (states) this.puppet.setToggles(states, true)
     this.puppet.update(0)
     this.puppet.render()
+    if (!off) {
+      this.lighting.set(outlineLight(light!), true)
+      this.lighting.paint(this.puppet.gl, step * STEP)
+      this.litNow = true
+    } else if (this.litNow) {
+      // Release FigureLighting's offscreen copy texture & FBO once lighting turns off.
+      this.lighting.set(null, true)
+      this.lighting.paint(this.puppet.gl, 0)
+      this.litNow = false
+    }
     putBack(this.puppet, stood)
     this.shown = picture
     return true
@@ -292,7 +328,9 @@ export class LivLivRun implements Run {
   private ask(): void {
     // What it eases by is asked for so much earlier, but not from before a cut.
     const step = this.at!
-    const time = Math.max(0, timeOf(this.film!, cutBy(this.film!, step) ?? 0), timeOf(this.film!, step) - EASED)
+    const exact = Math.max(0, timeOf(this.film!, step))
+    const time = Math.max(0, timeOf(this.film!, cutBy(this.film!, step) ?? 0), exact - EASED)
+    if (this.toggles.length > 0) this.puppet.setToggles(statesOf(this.toggles, this.chosen.toggles, ...togglePatchesAt(this.film!, exact)), true)
     if (this.blink !== step && blinksIn(this.film!, (step - 1) * STEP, step * STEP)) this.blink = step
     const { BLINK_HOLD, blinkOpen, blinkOver } = this.player
     const since = this.blink === null ? 0 : (step - this.blink) * STEP
@@ -327,15 +365,25 @@ export class LivLivRun implements Run {
     puppet.dip = 0
   }
 
+  /** Deduplicates identical full-frame marks across multi-cast characters (e.g. two LivLiv corner badges never double-paint). */
+  get signKey(): string {
+    return signKeyOf(this.file.about.watermark)
+  }
+
   /** The mark its file asks for, over the picture. */
   sign(context: Context, { frame }: Film, time: number, part = false): void {
     signOn(this.player.brand, context, this.file.about.watermark, time, context.canvas.height / frame.height, part)
   }
 
   dispose(): void {
+    if (this.disposed) return
     this.disposed = true
     this.kept.clear()
+    const { gl } = this.puppet
+    this.lighting.dispose(gl)
     this.puppet.dispose()
-    this.puppet.gl.getExtension('WEBGL_lose_context')?.loseContext()
+    if (!gl.isContextLost()) gl.getExtension('WEBGL_lose_context')?.loseContext()
+    this.canvas.width = 0
+    this.canvas.height = 0
   }
 }

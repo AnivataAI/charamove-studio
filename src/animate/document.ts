@@ -7,8 +7,12 @@ import type { Beats } from './beats.ts'
 import type { Changes, Placed } from './changing.ts'
 import type { Covers } from './covers.ts'
 import type { Recording } from './recording.ts'
+import type { CharacterFrom } from '../livliv/about.ts'
+import type { TogglesAndFeel } from '../livliv/toggles.ts'
 import type { SceneValues } from '../scenes/params.ts'
 import type { Shift, Via, Way as FaceWay } from '../shifts.ts'
+import { sanitizeFrom } from '../livliv/about.ts'
+import { FEEL_MOST, FEELS, MOST_TOGGLES, OWN_ID, ownId, tidyLivLiv } from '../livliv/toggles.ts'
 import { isKeyed } from '../scenes/keys.js'
 import { isPart, PART_WORDS } from '../scenes/parts.ts'
 import { isPlace } from '../scenes/places.js'
@@ -28,8 +32,8 @@ import { beatsIn } from './pulse.ts'
 import { wrongRecording } from './recording.ts'
 
 export const FORMAT = 'myriad-animation'
-/** The newest there is. A film is of the first until there is something in it that the first does not know: captions, then shots, then videos, then lines of dialogue, then lettering, then a LivLiv character, then a curve of one's own, then a laugh, then a Catchlight character, then what was recorded of a face, then more than one figure, or when each is seen, then a scene drawn by code, then one that works on the picture, then a shot that leans, is held by hand or has depth, then a scene that is for one figure alone, then what is set of one and changes as it goes on, then captions that keep off faces, then the parts of the figures, then a beam and a mouth of another size, then a shot of one alone, then a picture that lies somewhere or what changes as it goes on, then a wink and moves of one part that go on together, then moves written control by control, then sounds beside the voice and the music, then one brow raised by itself and how a hand waves, then the looks that live and the signs beside a head, then the small moves done once, then curves of more controls, then the halves of a shot that go on as one, then the moves of LivLiv’s player, then words in Korean. */
-export const VERSION = 38
+/** The newest there is. A film is of the first until there is something in it that the first does not know: captions, then shots, then videos, then lines of dialogue, then lettering, then a LivLiv character, then a curve of one's own, then a laugh, then a Catchlight character, then what was recorded of a face, then more than one figure, or when each is seen, then a scene drawn by code, then one that works on the picture, then a shot that leans, is held by hand or has depth, then a scene that is for one figure alone, then what is set of one and changes as it goes on, then captions that keep off faces, then the parts of the figures, then a beam and a mouth of another size, then a shot of one alone, then a picture that lies somewhere or what changes as it goes on, then a wink and moves of one part that go on together, then moves written control by control, then sounds beside the voice and the music, then one brow raised by itself and how a hand waves, then the looks that live and the signs beside a head, then the small moves done once, then curves of more controls, then the halves of a shot that go on as one, then the moves of LivLiv’s player, then words in Korean, then LivLiv's own faces, toggles and feel, then mid-timeline toggle switches. */
+export const VERSION = 40
 const OLDEST = 1
 const KNOWN_SINCE: Partial<Record<Row, number>> = { caption: 2, camera: 3 }
 /** The version that knows of lines of dialogue. */
@@ -104,6 +108,10 @@ export const HALVES_SINCE = 36
 export const ACTS_SINCE = 37
 /** And that of words that are Korean. */
 export const KOREAN_SINCE = 38
+/** And that of a LivLiv character's own faces, toggles and movement feel (../livliv/toggles.ts). */
+export const LIVLIV_OWN_SINCE = 39
+/** And that of one of its toggles that is put on or taken off as the film goes on. */
+export const LIVLIV_TOGGLE_SINCE = 40
 /** And that of a mouth that opens less or more than usual. */
 export const MOUTH_SIZE_SINCE = 23
 /** How much less and how much more it may. */
@@ -115,14 +123,14 @@ export const standSince = ({ x, y, size, angle, flip }: Film['stand']): number =
 const isNew = ({ arrange, vertical, comes, behind, below }: Partial<Captions>) => [arrange, vertical, comes, behind, below].some(each => each !== undefined)
 export const captionsSince = (captions: Captions | undefined): number => (!captions ? OLDEST : isNew(captions) ? ARRANGED_SINCE : captions.edgeColour || captions.back || captions.weight !== undefined || captions.spacing !== undefined || !['sans', 'serif'].includes(captions.font) || captions.size > 0.2 ? PLACED_SINCE : captions.aside ? ASIDE_SINCE : OLDEST)
 /** The version that knows what is on `row`. */
-export const versionFor = ({ row, kind, amount, curve, who, stand, enter, leave, layer, opacity, blend, mask, only, values, move, cut, lights, alone, place, keys, look, together, rate, reach, overlap, covers, dim, shift, whole, ...more }: { row: Row, whole?: Segment['whole'], shift?: Shift, covers?: Covers, dim?: number, overlap?: number, rate?: number, reach?: number, together?: boolean, place?: Placed, keys?: Changes, look?: Segment['look'], alone?: boolean, only?: string, values?: SceneValues, cut?: string, lights?: number, move?: Move, roll?: number, turn?: number, depth?: number, hand?: number, beat?: number, kind?: string, amount?: number, curve?: Curve, who?: string, stand?: Film['stand'], enter?: Way, leave?: Way, layer?: number, opacity?: number, blend?: Blend, mask?: string }): number => (row === 'her' && isAct(kind) ? ACTS_SINCE : whole ? HALVES_SINCE : kind === 'curves' && isFiner(values) ? FINER_SINCE : row === 'her' && (shift || isOnce(kind)) ? MOVES_SINCE : row === 'her' && kind !== undefined && isLook(kind) ? LOOKS_SINCE : row === 'caption' && look && isNew(look) ? ARRANGED_SINCE : covers || dim !== undefined || keys?.dim ? COVERS_SINCE : overlap !== undefined || (kind === 'video' && rate !== undefined) ? PACE_SINCE : rate !== undefined || reach !== undefined || kind === 'brow-left' || kind === 'brow-right' || (kind === 'curves' && ('browLeft' in (values ?? {}) || 'browRight' in (values ?? {}))) ? WAVE_SINCE : kind === 'effect' ? SOUND_EFFECT_SINCE : kind === 'curves' ? MOTION_SINCE : together || (row === 'her' && isWink(kind)) ? TOGETHER_SINCE : place || keys || look || (stand && standSince(stand) > OLDEST) || (row === 'show' && opacity !== undefined) || (row === 'front' && (kind === 'picture' || kind === 'video')) ? PLACED_SINCE : alone ? ALONE_SINCE : row === 'her' && kind === 'beam' ? BEAM_SINCE : isPart(mask) ? PARTS_SINCE : Object.values(values ?? {}).some(value => isPlace(isKeyed(value) ? value[0]?.value : value)) ? PLACES_SINCE : Object.values(values ?? {}).some(isKeyed) ? KEYS_SINCE : only ? ONLY_SINCE : isLens({ move, ...more }) || cut || lights || (row === 'her' && kind === 'open') ? LENS_SINCE : layer !== undefined || opacity !== undefined || blend || mask ? LAID_SINCE : kind === 'code' || row === 'front' ? CODE_SINCE : rises(kind) && amount! > 1 ? RISE_SINCE : enter || leave ? WAYS_SINCE : stand ? VISITS_SINCE : row === 'show' || who !== undefined ? CAST_SINCE : kind === 'recorded' ? RECORDED_SINCE : row === 'her' && kind === 'laugh' ? LAUGH_SINCE : curve ? CURVE_SINCE : kind === 'video' ? 4 : KNOWN_SINCE[row] ?? OLDEST)
+export const versionFor = ({ row, part, kind, amount, curve, who, stand, enter, leave, layer, opacity, blend, mask, only, values, move, cut, lights, alone, place, keys, look, together, rate, reach, overlap, covers, dim, shift, whole, ...more }: { row: Row, part?: Part, whole?: Segment['whole'], shift?: Shift, covers?: Covers, dim?: number, overlap?: number, rate?: number, reach?: number, together?: boolean, place?: Placed, keys?: Changes, look?: Segment['look'], alone?: boolean, only?: string, values?: SceneValues, cut?: string, lights?: number, move?: Move, roll?: number, turn?: number, depth?: number, hand?: number, beat?: number, kind?: string, amount?: number, curve?: Curve, who?: string, stand?: Film['stand'], enter?: Way, leave?: Way, layer?: number, opacity?: number, blend?: Blend, mask?: string }): number => (row === 'her' && part === 'toggle' ? LIVLIV_TOGGLE_SINCE : row === 'her' && kind !== undefined && ownId(kind) !== null ? LIVLIV_OWN_SINCE : row === 'her' && isAct(kind) ? ACTS_SINCE : whole ? HALVES_SINCE : kind === 'curves' && isFiner(values) ? FINER_SINCE : row === 'her' && (shift || isOnce(kind)) ? MOVES_SINCE : row === 'her' && kind !== undefined && isLook(kind) ? LOOKS_SINCE : row === 'caption' && look && isNew(look) ? ARRANGED_SINCE : covers || dim !== undefined || keys?.dim ? COVERS_SINCE : overlap !== undefined || (kind === 'video' && rate !== undefined) ? PACE_SINCE : rate !== undefined || reach !== undefined || kind === 'brow-left' || kind === 'brow-right' || (kind === 'curves' && ('browLeft' in (values ?? {}) || 'browRight' in (values ?? {}))) ? WAVE_SINCE : kind === 'effect' ? SOUND_EFFECT_SINCE : kind === 'curves' ? MOTION_SINCE : together || (row === 'her' && isWink(kind)) ? TOGETHER_SINCE : place || keys || look || (stand && standSince(stand) > OLDEST) || (row === 'show' && opacity !== undefined) || (row === 'front' && (kind === 'picture' || kind === 'video')) ? PLACED_SINCE : alone ? ALONE_SINCE : row === 'her' && kind === 'beam' ? BEAM_SINCE : isPart(mask) ? PARTS_SINCE : Object.values(values ?? {}).some(value => isPlace(isKeyed(value) ? value[0]?.value : value)) ? PLACES_SINCE : Object.values(values ?? {}).some(isKeyed) ? KEYS_SINCE : only ? ONLY_SINCE : isLens({ move, ...more }) || cut || lights || (row === 'her' && kind === 'open') ? LENS_SINCE : layer !== undefined || opacity !== undefined || blend || mask ? LAID_SINCE : kind === 'code' || row === 'front' ? CODE_SINCE : rises(kind) && amount! > 1 ? RISE_SINCE : enter || leave ? WAYS_SINCE : stand ? VISITS_SINCE : row === 'show' || who !== undefined ? CAST_SINCE : kind === 'recorded' ? RECORDED_SINCE : row === 'her' && kind === 'laugh' ? LAUGH_SINCE : curve ? CURVE_SINCE : kind === 'video' ? 4 : KNOWN_SINCE[row] ?? OLDEST)
 
 /** The rows of the timeline, top to bottom; `show` is when a figure is seen, `front` what is before them all, under the words. */
 export const ROWS = ['camera', 'show', 'her', 'mouth', 'caption', 'front', 'backdrop', 'sound'] as const
 export type Row = (typeof ROWS)[number]
 
 /** What of her a segment moves: those of different parts go on at once, those of one part pass into each other. */
-export const PARTS = ['performance', 'head', 'body', 'face', 'gaze', 'motion', 'gesture', 'light'] as const
+export const PARTS = ['performance', 'head', 'body', 'face', 'gaze', 'motion', 'gesture', 'light', 'toggle'] as const
 export type Part = (typeof PARTS)[number]
 
 /** What each part can do. */
@@ -137,6 +145,8 @@ export const KINDS = {
   motion: ['curves'],
   gesture: ['wave', 'point', 'chest', 'chin'],
   light: [...LIGHTS.filter(light => light !== 'off'), 'wind'],
+  // A LivLiv character's own (../livliv/toggles.ts: ownKind), each in a lane of its own.
+  toggle: [],
 } as const satisfies Record<Part, readonly string[]>
 
 /** What stands on the other rows. */
@@ -503,6 +513,22 @@ export const tidyFades = ({ in: into, out, colour }: Fades): Fades | undefined =
 /** See Film. */
 export const GIVEN = Symbol('given')
 
+/** What falls on LivLiv characters in a film: light (enabled on new films) and later wind. Old films omit this so their picture stays unchanged. */
+export const FALLS = ['light', 'wind'] as const
+export type Fall = (typeof FALLS)[number]
+
+/** What is wrong with `falls`, or null. */
+export const wrongFalls = (falls: unknown): string | null =>
+  Array.isArray(falls) && falls.every(each => typeof each === 'string' && FALLS.includes(each as Fall)) && new Set(falls).size === falls.length ? null
+    : `falls must be unique entries of ${FALLS.join(', ')}`
+
+/** Whether light falls on LivLiv characters in `film`. */
+export const lightsLivLiv = (film: Pick<Film, 'falls'> | null | undefined): boolean => Boolean(film?.falls?.includes('light'))
+/** What falls on them in `film` once light does, or does not any more. */
+export const fallsWith = ({ falls = [] }: Pick<Film, 'falls'>, light: boolean): Fall[] => FALLS.filter(each => (each === 'light' ? light : falls.includes(each)))
+/** Whether the light of `film` does not fall on `figure`, though it could. */
+export const isUnlit = (film: Pick<Film, 'falls'>, figure: Film['figure'] | undefined): boolean => figure?.kind === 'livliv' && !lightsLivLiv(film)
+
 export interface Film {
   format: typeof FORMAT
   version: number
@@ -513,7 +539,7 @@ export interface Film {
   /** Decides her blinks and how she sways. */
   seed: number
   /** The figure, as she was then: `package` is that version of her. A character's of others' (../characters.ts) is its file's SHA-256. */
-  figure: { key: string, package: string, name: string, kind?: 'livliv' | 'catchlight' } | null
+  figure: { key: string, package: string, name: string, kind?: 'livliv' | 'catchlight', from?: CharacterFrom, livliv?: TogglesAndFeel } | null
   /** Where she stands: her canvas's middle across and bottom down the frame, 0 to 1, and its height by the frame's. */
   /** Their middle and foot in shares of the frame, their height in heights of it; turned clockwise by `angle` degrees about their middle, and as in a mirror. */
   stand: { x: number, y: number, size: number, angle?: number, flip?: boolean }
@@ -528,6 +554,8 @@ export interface Film {
   draft?: { lively: number, take: number }
   /** The letters a scene is given (f.lines) are timed as the captions that come as they are sung are. A film made before that says nothing until its words are put in anew: its scenes stay as they were. */
   letters?: 'heard'
+  /** Which environmental effects fall on LivLiv characters in this film; omitted on older films so their output stays pixel-identical. */
+  falls?: readonly Fall[]
   /** The mouth's times moved as a whole, seconds. */
   mouthShift?: number
   /** How far it opens, of how far it usually does: MOUTH_SIZES. */
@@ -634,6 +662,7 @@ export function newFilm(id: string, name: string): Film {
     figure: null,
     stand: { x: 0.5, y: 1, size: 0.96 },
     letters: 'heard',
+    falls: ['light'],
     media: {},
     segments: [],
   }
@@ -641,7 +670,7 @@ export function newFilm(id: string, name: string): Film {
 
 /** The kinds a segment on `row`, of `part`, can be; null when there is no such place. */
 export function kindsOn(row: string, part: string | undefined): readonly string[] | null {
-  if (row === 'her') return part !== undefined && Object.hasOwn(KINDS, part) ? KINDS[part as Part] : null
+  if (row === 'her') return typeof part === 'string' && Object.hasOwn(KINDS, part) ? KINDS[part as Part] : null
   if (part !== undefined) return null
   return row === 'camera' ? FRAMINGS : row === 'mouth' ? MOUTH_SHAPES : row === 'caption' ? ['line'] : row === 'backdrop' ? BACKDROPS : row === 'front' ? FRONTS : row === 'sound' ? SOUNDS : row === 'show' ? ['on'] : null
 }
@@ -718,6 +747,8 @@ export const isWink = (kind: string | undefined): boolean => kind === 'wink-left
 export const TOGETHER: readonly (Part | undefined)[] = ['head', 'body', 'face', 'gaze']
 /** Those that may be told to: a blink, a wink, open and what is done once always do. */
 export const mayJoin = ({ part, kind }: Pick<Segment, 'part' | 'kind'>) => TOGETHER.includes(part) && kind !== 'blink' && kind !== 'open' && !isWink(kind) && !isAdded(kind)
+/** Whether there can be more or less of what a segment does: not of what comes at once or by itself, nor of a face of a LivLiv character's own, which is there whole. */
+export const mayVary = ({ part, kind }: Pick<Segment, 'part' | 'kind'>): boolean => part !== 'gesture' && part !== 'light' && part !== 'toggle' && kind !== 'blink' && kind !== 'open' && ownId(kind) === null
 /** Which are gone to in one way or another. */
 export const mayShift = ({ part, kind }: Pick<Segment, 'part' | 'kind'>) => part === 'face' && mayJoin({ part, kind })
 
@@ -742,6 +773,7 @@ function laneIn({ row, part, kind, side, layer, together }: Pick<Segment, 'row' 
   if (row === 'sound') return `sound ${kind}`
   if (layer) return `${row} ${layer}`
   if (part === 'gesture') return `gesture ${side ?? 'both'}`
+  if (part === 'toggle') return `toggle ${kind}`
   // A blink, or that there is none, goes over whatever face there is, the wind with whatever light.
   if (kind === 'blink' || kind === 'open' || kind === 'wind') return kind
   if (isWink(kind)) return 'wink'
@@ -792,13 +824,20 @@ const isCurve = (value: unknown): value is Curve => Array.isArray(value) && valu
 /** What may lie somewhere instead of filling the frame. */
 const LYING: readonly string[] = ['picture', 'video', 'text']
 
+/** Safe diagnostic formatter for untrusted JSON fields (avoids throwing on objects with non-callable `toString`). */
+const fieldText = (value: unknown): string =>
+  (value === null || value === undefined || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'
+    ? String(value)
+    : typeof value)
+
 /** What is wrong with `segment` in `film`, in words for whoever asked for it; null when it is sound. */
 export function wrongWith(segment: Segment, film: Pick<Film, 'media' | 'recordings' | 'scenes' | 'seconds' | 'action' | 'others'>): string | null {
   if (film.action && segment.cut) return 'an action is not cut: it goes from one pose to the next'
   if (film.action && segment.row !== 'her' && segment.row !== 'mouth' && !(film.action.lines && segment.row === 'sound' && segment.kind === 'voice')) return film.action.lines ? 'lines of dialogue take the rows her, mouth and sound only, and of sounds only voices' : 'an action is she alone: it takes the rows her and mouth only'
   const kinds = kindsOn(segment.row, segment.part)
-  if (!kinds) return segment.row === 'her' ? `part must be one of ${PARTS.join(', ')}` : `row ${String(segment.row)} takes no part, and must be one of ${ROWS.join(', ')}`
-  if (!kinds.includes(segment.kind)) return `kind ${String(segment.kind)} is not one of ${kinds.join(', ')}`
+  if (!kinds) return segment.row === 'her' ? `part must be one of ${PARTS.join(', ')}` : `row ${fieldText(segment.row)} takes no part, and must be one of ${ROWS.join(', ')}`
+  if (typeof segment.kind !== 'string' || (!kinds.includes(segment.kind) && !((segment.part === 'face' || segment.part === 'toggle') && ownId(segment.kind) !== null))) return `kind ${fieldText(segment.kind)} is not one of ${kinds.join(', ')}`
+  if (segment.part === 'toggle' && segment.amount !== 0 && segment.amount !== 1) return 'amount for toggle must be 0 (off) or 1 (on)'
   if (segment.who !== undefined && !(film.others?.some(({ id }) => id === segment.who) && (OF_ONE.includes(segment.row) || segment.kind === 'voice'))) return film.others?.some(({ id }) => id === segment.who) ? 'who is for the rows show, her, mouth, camera and caption, and for a voice' : `who must be one of the film’s figures: ${[FIRST, ...(film.others ?? []).map(({ id }) => id)].join(', ')}`
   if (typeof segment.id !== 'string' || !/^[\w-]{1,40}$/.test(segment.id)) return 'id must be 1 to 40 letters, digits, - or _'
   if (!within(segment.start, 0, LONGEST)) return `start must be 0 to ${LONGEST} seconds`
@@ -930,17 +969,61 @@ const OF_ONE: readonly Row[] = ['camera', 'show', 'her', 'mouth', 'caption']
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
+/** What of a character's toggles and feel can be read. */
+function livlivIn(value: unknown): TogglesAndFeel | undefined {
+  const { toggles, feel } = isObject(value) ? value : {}
+  const those = (part: unknown, fits: (name: string, each: unknown) => boolean) => (isObject(part) ? Object.entries(part).filter(([name, each]) => fits(name, each)) : [])
+  return tidyLivLiv({
+    toggles: Object.fromEntries(those(toggles, (id, on) => OWN_ID.test(id) && typeof on === 'boolean').slice(0, MOST_TOGGLES)) as Record<string, boolean>,
+    feel: Object.fromEntries(those(feel, (name, much) => (FEELS as readonly string[]).includes(name) && within(much, 0, FEEL_MOST))),
+  })
+}
+
 function figureIn(value: unknown, action: boolean): Film['figure'] {
   if (!isObject(value) || !['key', 'package', 'name'].every(name => typeof value[name] === 'string')) return null
   // An action is of a figure of ours.
   if (value.kind !== undefined && !((value.kind === 'livliv' || value.kind === 'catchlight') && /^[0-9a-f]{64}$/.test(String(value.package)) && value.key === `${value.kind}:${value.package}` && !action)) return null
-  return value as Film['figure']
+  const { from: told, livliv: chosen, ...figure } = value
+  if (value.kind !== 'livliv') return figure as Film['figure']
+  const [from, livliv] = [sanitizeFrom(told), livlivIn(chosen)]
+  return { ...figure, ...(from ? { from } : {}), ...(livliv ? { livliv } : {}) } as Film['figure']
 }
 
 const isAt = (value: unknown) => within(value, CHANGING.x.least, CHANGING.x.most)
 const isAngle = (value: unknown) => within(value, CHANGING.angle.least, CHANGING.angle.most)
 export const wrongStand = ({ x, y, size, angle = 0, flip = false }: Film['stand']) => (isAt(x) && isAt(y) && within(size, ...FIGURE_SIZES) && isAngle(angle) && typeof flip === 'boolean' ? null
   : `stand must be x and y ${CHANGING.x.least} to ${CHANGING.x.most}, size ${FIGURE_SIZES.join(' to ')}, angle ${CHANGING.angle.least} to ${CHANGING.angle.most} degrees, flip true or false`)
+
+/** What is wrong with a LivLiv character's `livliv` settings (`toggles` and `feel`), or null. */
+export function wrongLivLiv(value: unknown): string | null {
+  if (!isObject(value)) return 'livliv must be an object with toggles and/or feel'
+  const extra = Object.keys(value).filter(name => name !== 'toggles' && name !== 'feel')
+  if (extra.length > 0) return `livliv has no ${extra.join(', ')}`
+  if (value.toggles !== undefined) {
+    if (!isObject(value.toggles)) return 'livliv.toggles must be an object of id to true or false'
+    const entries = Object.entries(value.toggles)
+    if (entries.length > MOST_TOGGLES) return `livliv.toggles has ${MOST_TOGGLES} entries at most`
+    for (const [id, on] of entries) {
+      if (!OWN_ID.test(id)) return `toggle id ${id} must be 1 to 64 letters, digits, - or _`
+      if (typeof on !== 'boolean') return `toggle ${id} must be true or false`
+    }
+  }
+  if (value.feel !== undefined) {
+    if (!isObject(value.feel)) return `livliv.feel must be an object of ${FEELS.join(', ')} from 0 to ${FEEL_MOST}`
+    for (const [name, amount] of Object.entries(value.feel)) {
+      if (!(FEELS as readonly string[]).includes(name)) return `feel ${name} must be one of ${FEELS.join(', ')}`
+      if (!within(amount, 0, FEEL_MOST)) return `feel ${name} must be 0 to ${FEEL_MOST}`
+    }
+  }
+  return null
+}
+
+/** What is wrong with `figure`'s `livliv` settings, or null. */
+export function wrongFigureLivLiv(figure: Film['figure'] | undefined): string | null {
+  if (!figure || figure.livliv === undefined) return null
+  if (figure.kind !== 'livliv') return 'livliv settings are for a LivLiv character only'
+  return wrongLivLiv(figure.livliv)
+}
 
 function standIn(value: unknown, plain: Film['stand']): Film['stand'] {
   const stand = isObject(value) ? value : {}
@@ -981,6 +1064,7 @@ export function readFilm(value: unknown): { film: Film, lost: number } | null {
     .map(([id, each]) => { const { beats, ...rest } = each as unknown as Media; const read = beatsIn(beats); return [id, read === undefined ? rest : { ...rest, beats: read }] })) as Film['media']
   const recordings = Object.fromEntries(Object.entries(isObject(value.recordings) ? value.recordings : {}).filter(([id, each]) => isKey(id) && wrongRecording(each) === null)) as Film['recordings']
   const scenes = Object.fromEntries(Object.entries(isObject(value.scenes) ? value.scenes : {}).filter(([id, each]) => isKey(id) && wrongScene(each) === null)) as Film['scenes']
+  const falls = FALLS.filter(each => Array.isArray(value.falls) && value.falls.includes(each))
   const film: Film = {
     ...value,
     ...plain,
@@ -1002,6 +1086,7 @@ export function readFilm(value: unknown): { film: Film, lost: number } | null {
     scenes,
     words: wordsIn(value.words),
     letters: value.letters === 'heard' ? 'heard' : undefined,
+    falls: falls.length > 0 ? falls : undefined,
     mouthShift: within(value.mouthShift, -0.12, 0.12) ? value.mouthShift as number : undefined,
     mouthSize: within(value.mouthSize, ...MOUTH_SIZES) ? value.mouthSize as number : undefined,
     action: actionOf(value.action),
@@ -1068,7 +1153,7 @@ function planIn(value: unknown, film: Film): Plan | undefined {
 const actionOf = (value: unknown): Action | undefined => (isObject(value) ? { clip: isClip(value.clip) ? value.clip : 'action', loop: value.loop === true, ...(value.sheet === true ? { sheet: true } : {}), ...(isWith(value.with) && value.with.length > 0 ? { with: value.with } : {}), ...(isLines(value.lines) ? { loop: false, lines: value.lines } : {}) } : undefined)
 
 /** The version that knows of such a figure. */
-export const figureSince = (figure: Film['figure'] | undefined): number => (figure?.kind === 'catchlight' ? CATCHLIGHT_SINCE : figure?.kind === 'livliv' ? LIVLIV_SINCE : OLDEST)
+export const figureSince = (figure: Film['figure'] | undefined): number => (figure?.kind === 'catchlight' ? CATCHLIGHT_SINCE : figure?.kind === 'livliv' ? (tidyLivLiv(figure.livliv) ? LIVLIV_OWN_SINCE : LIVLIV_SINCE) : OLDEST)
 
 /** The version that has a LivLiv character turn its body as the curves of `film` ask: those before drew it as if they did not. */
 export function turnsSince({ segments, figure, others }: Pick<Film, 'segments' | 'figure' | 'others'>): number {

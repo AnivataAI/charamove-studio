@@ -3,6 +3,7 @@
 import type { Account } from './account'
 import type { Language } from './copy'
 import type { ImageLink, ImageServiceName, ImageServiceOwn } from './imageService'
+import type { LivLivAccount } from './livlivAccount'
 import type { Updates } from './updates'
 import type { ChangeEvent, KeyboardEvent, ReactNode } from 'react'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
@@ -13,6 +14,7 @@ import { Button, Caps, Link, Segments, Select } from './controls'
 import { appearanceChosen, chooseAppearance, onAppearance } from './appearance'
 import { chooseLanguage, copy, language, languageChosen } from './copy'
 import { IMAGE_SERVICES, serviceName } from './imageService'
+import { LivLivAccountField } from './LivLivAccountField'
 import { Players } from './PlayerMark'
 import { ServiceMark } from './ServiceMark'
 import { Sheet } from './Sheet'
@@ -22,8 +24,10 @@ import { useUpdates } from './updates'
 /** Each in its own words: found by whoever reads no other. */
 const LANGUAGES: readonly { value: Language, name: string }[] = [{ value: 'zh', name: '中文' }, { value: 'ja', name: '日本語' }, { value: 'en', name: 'English' }, { value: 'ko', name: '한국어' }]
 
-export function SettingsSheet({ account, image, busy, version, updates, onClose, onLibrary }: {
+export function SettingsSheet({ account, livlivAccount, onConnectLivLiv, image, busy, version, updates, onClose, onLibrary }: {
   account: Account
+  livlivAccount: LivLivAccount | null
+  onConnectLivLiv: () => void
   image: ImageLink
   /** Something else is being done: the account is not changed meanwhile. */
   busy: boolean
@@ -82,6 +86,7 @@ export function SettingsSheet({ account, image, busy, version, updates, onClose,
                   setEntering(true)
                 }}
               />
+              {livlivAccount && <LivLivAccountField account={livlivAccount} onConnect={onConnectLivLiv} />}
               <ImageSettings link={image} held={held} onHeld={setHeld} />
             </div>
           </section>

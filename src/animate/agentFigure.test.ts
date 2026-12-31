@@ -103,7 +103,7 @@ function studio() {
   const here = [figure, other]
   const asked: string[] = []
   const host = {
-    films: async () => [], figures: async () => here, atlasUrl: async () => 'blob:none', exportPackage: async (id: string, dir: string, name: string, folder: boolean) => { asked.push(`${id} ${folder}`); return `${dir}/${name}${folder ? '' : '.chara'}` }, manifest: async (id: string) => ({ anime25dPlayback: id === 'l1' ? { ...playback, madeFrom: LIV } : playback }),
+    films: async () => [], figures: async () => here, characters: async () => [], atlasUrl: async () => 'blob:none', exportPackage: async (id: string, dir: string, name: string, folder: boolean) => { asked.push(`${id} ${folder}`); return `${dir}/${name}${folder ? '' : '.chara'}` }, manifest: async (id: string) => ({ anime25dPlayback: id === 'l1' ? { ...playback, madeFrom: LIV } : playback }),
     importImage: async (path: string) => {
       asked.push(path)
       if (!path.endsWith('.png')) throw new Error('not a picture')

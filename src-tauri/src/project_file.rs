@@ -26,6 +26,7 @@ use crate::characters::Characters;
 use crate::chara_file::{MOST_ATLAS, MOST_MANIFEST};
 use crate::film_file::{MOST_ALL, MOST_FILES, MOST_FILM, Telling, Told, entry, film_in, media_of, trim};
 use crate::library::{ATLAS, Figure, Library, MANIFEST, MAX_IMAGE_BYTES, edit_base, hashes};
+use crate::livliv_shelf::valid_from_token;
 use crate::package_id::is_package_id;
 
 pub const ENDING: &str = "charaproj";
@@ -33,8 +34,9 @@ const ABOUT: &str = "project.json";
 /// This studio's version.
 const OWN: &str = env!("CARGO_PKG_VERSION");
 const FORMAT: &str = "charamove-project";
-/// Raised when a studio that knows only those before could not take one in whole.
+/// Version 1: self-contained figures and characters; version 2: carries `elsewhere` references for Market characters.
 const VERSION: u64 = 1;
+const VERSION_ELSEWHERE: u64 = 2;
 const MOST_ABOUT: u64 = 64 * 1024 * 1024;
 /// More than a film has; what else there is is left.
 const MOST_FIGURES: usize = 100;
@@ -72,6 +74,23 @@ pub struct Hers {
     pub unsaved: Option<Unsaved>,
 }
 
+/// Remote provenance for a LivLiv character omitted from `.charaproj` (fetched by the recipient from LivLiv).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ElsewhereFrom {
+    pub shelf: String,
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rev: Option<String>,
+}
+
+/// A LivLiv Market character referenced by the film whose bytes are intentionally omitted from the project zip.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Elsewhere {
+    pub hash: String,
+    pub name: String,
+    pub from: ElsewhereFrom,
+}
+
 #[derive(Serialize, Deserialize)]
 struct Project {
     format: String,
@@ -81,6 +100,8 @@ struct Project {
     studio: String,
     #[serde(default)]
     figures: Vec<Hers>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    elsewhere: Vec<Elsewhere>,
 }
 
 /// What the page asks to be written.
@@ -108,6 +129,81 @@ pub struct Opened {
     pub film: Option<String>,
     /// Those of others' characters that came with it: the page reads and keeps what they are.
     pub characters: Vec<String>,
+    /// Characters whose files were omitted (e.g. LivLiv Market) and must be fetched by the recipient.
+    pub elsewhere: Vec<Elsewhere>,
+}
+
+fn parse_from(value: &Value) -> Option<ElsewhereFrom> {
+    let shelf = value.get("shelf").and_then(Value::as_str)?;
+    if !matches!(shelf, "mine" | "market" | "sample") {
+        return None;
+    }
+    let id = value.get("id").and_then(Value::as_str).filter(|id| valid_from_token(id))?;
+    let rev = match value.get("rev") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(rev)) if valid_from_token(rev) => Some(rev.clone()),
+        _ => return None,
+    };
+    Some(ElsewhereFrom { shelf: shelf.to_owned(), id: id.to_owned(), rev })
+}
+
+fn clean_name(raw: &str) -> String {
+    raw.chars()
+        .map(|ch| if ch.is_control() { ' ' } else { ch })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(120)
+        .collect()
+}
+
+/// Walks a film JSON tree (including `figure`, `others`, and `plan`) for LivLiv figures, collecting their names and
+/// any `market` provenance so Market packages are omitted even when their bytes are not on this computer.
+fn collect_livliv_refs(value: &Value, names: &mut BTreeMap<String, String>, market: &mut BTreeMap<String, ElsewhereFrom>) {
+    match value {
+        Value::Object(map) => {
+            if map.get("kind").and_then(Value::as_str) == Some("livliv")
+                && let Some(hash) = map.get("package").and_then(Value::as_str).filter(|hash| is_package_id(hash))
+            {
+                if let Some(name) = map.get("name").and_then(Value::as_str) {
+                    let clean = clean_name(name);
+                    if !clean.is_empty() {
+                        names.entry(hash.to_owned()).or_insert(clean);
+                    }
+                }
+                if let Some(from) = map.get("from").and_then(parse_from)
+                    && from.shelf == "market"
+                {
+                    market
+                        .entry(hash.to_owned())
+                        .and_modify(|existing| {
+                            if existing.rev.is_none() && from.rev.is_some() {
+                                *existing = from.clone();
+                            }
+                        })
+                        .or_insert(from);
+                }
+            }
+            for child in map.values() {
+                collect_livliv_refs(child, names, market);
+            }
+        }
+        Value::Array(items) => {
+            for child in items {
+                collect_livliv_refs(child, names, market);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn valid_elsewhere(entry: &Elsewhere) -> bool {
+    is_package_id(&entry.hash)
+        && matches!(entry.from.shelf.as_str(), "mine" | "market" | "sample")
+        && valid_from_token(&entry.from.id)
+        && entry.from.rev.as_deref().is_none_or(valid_from_token)
 }
 
 /// What `text` names that is one of `there`.
@@ -127,6 +223,7 @@ fn image_entry(hash: &str) -> String {
 pub fn save(library: &Library, films: &Animations, characters: &Characters, wanted: Wanted, dir: &Path, tell: &dyn Fn(f64) -> bool) -> Result<PathBuf, String> {
     let mut texts: Vec<(String, Vec<u8>)> = Vec::new();
     let mut files: Vec<(String, PathBuf)> = Vec::new();
+    let mut elsewhere: Vec<Elsewhere> = Vec::new();
     if let Some(id) = &wanted.film {
         let mut film: Value = serde_json::from_str(&films.read(id)?).map_err(|_| "not-a-film")?;
         trim(&mut film)?;
@@ -137,11 +234,47 @@ pub fn save(library: &Library, films: &Animations, characters: &Characters, want
         for (hash, ext) in media {
             files.push((entry(&hash, &ext), films.media_path(&hash, &ext)?));
         }
+        let mut film_names = BTreeMap::new();
+        let mut market_refs = BTreeMap::new();
+        collect_livliv_refs(&film, &mut film_names, &mut market_refs);
         let text = film.to_string().into_bytes();
         if text.len() as u64 > MOST_FILM {
             return Err(MUCH.into());
         }
-        for hash in hashes(&text).collect::<BTreeSet<_>>() {
+        let mut referenced: BTreeSet<String> = hashes(&text).collect();
+        referenced.extend(market_refs.keys().cloned());
+        for hash in referenced {
+            let local_told = characters.told_value(&hash);
+            let local_market = local_told
+                .as_ref()
+                .and_then(|told| told.get("from"))
+                .and_then(parse_from)
+                .filter(|from| from.shelf == "market");
+            let resolved = match (market_refs.get(&hash), local_market) {
+                (Some(from), Some(local)) if from.rev.is_none() && local.id == from.id => Some(ElsewhereFrom {
+                    shelf: from.shelf.clone(),
+                    id: from.id.clone(),
+                    rev: local.rev,
+                }),
+                (Some(from), _) => Some(from.clone()),
+                (None, Some(local)) => Some(local),
+                (None, None) => None,
+            };
+            if let Some(from) = resolved {
+                let name = film_names
+                    .get(&hash)
+                    .cloned()
+                    .or_else(|| {
+                        local_told
+                            .as_ref()
+                            .and_then(|told| told.pointer("/about/name"))
+                            .and_then(Value::as_str)
+                            .map(clean_name)
+                    })
+                    .unwrap_or_default();
+                elsewhere.push(Elsewhere { hash, name, from });
+                continue;
+            }
             if let Some((file, ext)) = characters.kept(&hash) {
                 files.push((format!("characters/{hash}.{ext}"), file));
             }
@@ -185,8 +318,9 @@ pub fn save(library: &Library, films: &Animations, characters: &Characters, want
     if figures.is_empty() && wanted.film.is_none() {
         return Err("no such figure".into());
     }
-    let many = figures.len() > MOST_FIGURES;
-    let about = Project { format: FORMAT.into(), version: VERSION, studio: OWN.into(), figures };
+    let many = figures.len() > MOST_FIGURES || elsewhere.len() > MOST_FIGURES;
+    let version = if elsewhere.is_empty() { VERSION } else { VERSION_ELSEWHERE };
+    let about = Project { format: FORMAT.into(), version, studio: OWN.into(), figures, elsewhere };
     let about = serde_json::to_vec(&about).map_err(|error| error.to_string())?;
     let about_bytes = about.len() as u64;
     // First, so that what it is is read at once.
@@ -252,7 +386,7 @@ fn looked(path: &Path) -> Result<(Value, ZipArchive<File>), String> {
     }
     match about.get("version").and_then(Value::as_u64) {
         None => Err(BROKEN.into()),
-        Some(version) if version > VERSION => Err(newer(&about)),
+        Some(version) if version > VERSION_ELSEWHERE => Err(newer(&about)),
         Some(_) => Ok((about, zip)),
     }
 }
@@ -279,18 +413,27 @@ pub fn has_film(path: &Path) -> Result<bool, String> {
 /// not; nothing here is taken from them, and which one is shown changes only where the project is the figure's own.
 pub fn open(library: &Library, films: &Animations, characters: &Characters, path: &Path, tell: &dyn Fn(f64) -> bool) -> Result<Opened, String> {
     let (about, mut zip) = looked(path)?;
-    let Project { figures, .. } = serde_json::from_value(about.clone()).map_err(|_| BROKEN)?;
+    let project: Project = serde_json::from_value(about.clone()).map_err(|_| BROKEN)?;
     let laid = library.lay_out()?;
-    let done = take(library, films, characters, &mut zip, figures, &laid, tell);
+    let done = take(library, films, characters, &mut zip, project, &laid, tell);
     let _ = fs::remove_dir_all(&laid);
     done.map_err(|error| if matches!(error.as_str(), "package-newer" | "film-newer") { newer(&about) } else { error })
 }
 
 /// As `open`; `laid`: a folder of the library's own, to put things in until all of them are found sound.
-fn take(library: &Library, films: &Animations, characters: &Characters, zip: &mut ZipArchive<File>, figures: Vec<Hers>, laid: &Path, tell: &dyn Fn(f64) -> bool) -> Result<Opened, String> {
-    if zip.len() > MOST_ENTRIES || figures.len() > MOST_FIGURES {
+fn take(library: &Library, films: &Animations, characters: &Characters, zip: &mut ZipArchive<File>, project: Project, laid: &Path, tell: &dyn Fn(f64) -> bool) -> Result<Opened, String> {
+    let Project { figures, elsewhere, .. } = project;
+    if zip.len() > MOST_ENTRIES || figures.len() > MOST_FIGURES || elsewhere.len() > MOST_FIGURES {
         return Err(LARGE.into());
     }
+    if !elsewhere.iter().all(valid_elsewhere) {
+        return Err(BROKEN.into());
+    }
+    let elsewhere: Vec<Elsewhere> = elsewhere
+        .into_iter()
+        .map(|entry| Elsewhere { name: clean_name(&entry.name), ..entry })
+        .collect();
+    let elsewhere_hashes: HashSet<&str> = elsewhere.iter().map(|entry| entry.hash.as_str()).collect();
     let film = film_in(zip).map_err(|error| match error.as_str() {
         "film-newer" => error,
         "film-large" => LARGE.into(),
@@ -378,6 +521,9 @@ fn take(library: &Library, films: &Animations, characters: &Characters, zip: &mu
             Some((hash, name))
         }).collect();
         for hash in hashes(text.as_bytes()).collect::<BTreeSet<_>>() {
+            if elsewhere_hashes.contains(hash.as_str()) {
+                continue;
+            }
             let Some(name) = theirs.get(&hash).filter(|_| characters.kept(&hash).is_none()) else { continue };
             let bytes = read(zip, name, crate::characters::MOST_BYTES, &mut telling)?.ok_or(BROKEN)?;
             let file = laid.join(name.strip_prefix("characters/").filter(|name| !name.contains(['/', '\\'])).ok_or(BROKEN)?);
@@ -390,7 +536,7 @@ fn take(library: &Library, films: &Animations, characters: &Characters, zip: &mu
     }
     let here = library.take_laid(laid, &figures, film.is_none(), &found)?;
     let figures = figures.into_iter().zip(here).map(|(her, figure)| Arrived { key: her.key, figure, unsaved: her.unsaved }).collect();
-    Ok(Opened { figures, film: film.map(|film| film.to_string()), characters: brought })
+    Ok(Opened { figures, film: film.map(|film| film.to_string()), characters: brought, elsewhere })
 }
 
 #[cfg(test)]
@@ -631,8 +777,8 @@ mod tests {
         };
         let said = |path: PathBuf| other.open(&path).unwrap_err();
         assert_eq!(said(about(&|about| about["format"] = json!("x"))), NOT_ONE);
-        assert_eq!(said(about(&|about| (about["version"], about["studio"]) = (json!(VERSION + 1), json!("9.1.0")))), "project-newer:9.1.0");
-        assert_eq!(said(about(&|about| (about["version"], about["studio"]) = (json!(VERSION + 1), json!("<b>")))), NEWER);
+        assert_eq!(said(about(&|about| (about["version"], about["studio"]) = (json!(VERSION_ELSEWHERE + 1), json!("9.1.0")))), "project-newer:9.1.0");
+        assert_eq!(said(about(&|about| (about["version"], about["studio"]) = (json!(VERSION_ELSEWHERE + 1), json!("<b>")))), NEWER);
         assert_eq!(said(about(&|about| about["figures"][0]["versions"] = json!(["../../x"]))), BROKEN);
         assert_eq!(said(about(&|about| about["figures"] = json!([]))), BROKEN);
         // A figure of a kind this studio does not know; the studio it says wrote it is no newer, and is not named.
@@ -649,5 +795,91 @@ mod tests {
         // Nothing of them stays.
         assert!(other.files().is_empty() && other.library.figures().unwrap().is_empty());
         assert!(other.open(&file).is_ok());
+    }
+
+    #[test]
+    fn market_characters_are_omitted_from_project_zip_and_preserved_across_relays() {
+        let dir = tempfile::tempdir().unwrap();
+        let (studio_a, mira) = studio(dir.path(), "a");
+
+        // 1. A LivLiv file the user brought (no `from`) is packed, in version 1.
+        let manual_file = dir.path().join("manual.livliv");
+        fs::write(&manual_file, b"PK\x03\x04 manual-character").unwrap();
+        let manual_hash = studio_a.characters.import(&manual_file).unwrap();
+        studio_a.characters.keep(&json!({ "hash": manual_hash, "about": { "name": "Manual" } })).unwrap();
+        let plain_film = json!({
+            "format": "myriad-animation", "version": 7, "id": "plain", "name": "Plain",
+            "figure": { "key": format!("livliv:{manual_hash}"), "package": manual_hash, "name": "Manual", "kind": "livliv" },
+            "segments": [], "media": {}
+        });
+        studio_a.films.write("plain", &plain_film.to_string()).unwrap();
+        let plain_proj = studio_a.save(Some("plain"), vec![], dir.path()).unwrap();
+        let mut plain_zip = ZipArchive::new(File::open(&plain_proj).unwrap()).unwrap();
+        let plain_about: Value = serde_json::from_reader(plain_zip.by_name(ABOUT).unwrap()).unwrap();
+        assert_eq!(plain_about["version"], 1);
+        assert!(plain_about.get("elsewhere").is_none());
+        assert!(plain_zip.index_for_name(&format!("characters/{manual_hash}.livliv")).is_some());
+
+        // 2. A Market character (told only by its `<hash>.json` here, the film itself having no `figure.from`)
+        //    is omitted from the zip, recorded in `elsewhere`, and sets project version to 2.
+        let market_file = dir.path().join("maple.livliv");
+        fs::write(&market_file, b"PK\x03\x04 secret-market-bytes").unwrap();
+        let market_hash = studio_a.characters.import(&market_file).unwrap();
+        studio_a.characters.keep(&json!({
+            "hash": market_hash,
+            "about": { "name": "Maple" },
+            "from": { "shelf": "market", "id": "maple-2d", "rev": "rel_v1" }
+        })).unwrap();
+        let old_film = json!({
+            "format": "myriad-animation", "version": 7, "id": "mkt1", "name": "WithMarket",
+            "figure": { "key": format!("livliv:{market_hash}"), "package": market_hash, "name": "Maple", "kind": "livliv" },
+            "others": [{ "id": "c2", "figure": { "key": mira.key, "package": mira.key, "name": "Mira" }, "stand": { "x": 0.5, "y": 1.0, "size": 0.9 }, "seed": 1 }],
+            "segments": [], "media": {}
+        });
+        studio_a.films.write("mkt1", &old_film.to_string()).unwrap();
+        let proj_ab = studio_a.save(Some("mkt1"), vec![hers(&mira)], dir.path()).unwrap();
+        let mut zip_ab = ZipArchive::new(File::open(&proj_ab).unwrap()).unwrap();
+        assert!(zip_ab.index_for_name(&format!("characters/{market_hash}.livliv")).is_none(), "Market bytes must never enter .charaproj");
+        let about_ab: Value = serde_json::from_reader(zip_ab.by_name(ABOUT).unwrap()).unwrap();
+        assert_eq!(about_ab["version"], 2);
+        assert_eq!(about_ab["elsewhere"].as_array().unwrap().len(), 1);
+        assert_eq!(about_ab["elsewhere"][0]["hash"], market_hash);
+        assert_eq!(about_ab["elsewhere"][0]["from"], json!({ "shelf": "market", "id": "maple-2d", "rev": "rel_v1" }));
+
+        // 3. Relay A -> B (B opens, stamps `elsewhere` `from` back into film, does NOT download Market file,
+        //    restarts Studio, and re-saves for C) -> C still sees `elsewhere` with zero bytes in zip!
+        let studio_b = Studio::at(dir.path().join("b"));
+        let opened_b = studio_b.open(&proj_ab).unwrap();
+        assert_eq!(opened_b.elsewhere.len(), 1);
+        assert!(studio_b.characters.bytes(&market_hash).is_err());
+        let mut film_b: Value = serde_json::from_str(&opened_b.film.unwrap()).unwrap();
+        // Simulates `bench.takeFile` writing `elsewhere` `from` back onto the film before `writeFilm`.
+        film_b["figure"]["from"] = serde_json::to_value(&opened_b.elsewhere[0].from).unwrap();
+        studio_b.films.write("mkt-b", &film_b.to_string()).unwrap();
+        drop(studio_b);
+        let studio_b_restarted = Studio::at(dir.path().join("b"));
+        let proj_bc = studio_b_restarted.save(Some("mkt-b"), vec![hers(&mira)], dir.path()).unwrap();
+
+        let studio_c = Studio::at(dir.path().join("c"));
+        let opened_c = studio_c.open(&proj_bc).unwrap();
+        assert_eq!(opened_c.elsewhere, opened_b.elsewhere);
+        let zip_bc = ZipArchive::new(File::open(&proj_bc).unwrap()).unwrap();
+        assert!(zip_bc.index_for_name(&format!("characters/{market_hash}.livliv")).is_none());
+
+        // 4. Tampered `elsewhere` (path traversal in hash or id, invalid shelf) is rejected with BROKEN.
+        for bad in [
+            json!([{ "hash": "../../etc/passwd", "name": "Bad", "from": { "shelf": "market", "id": "x", "rev": "1" } }]),
+            json!([{ "hash": market_hash, "name": "Bad", "from": { "shelf": "market", "id": "../x", "rev": "1" } }]),
+            json!([{ "hash": market_hash, "name": "Bad", "from": { "shelf": "evil", "id": "x", "rev": "1" } }]),
+            json!([{ "hash": market_hash, "name": "Bad", "from": { "shelf": "market", "id": "x", "rev": ".." } }]),
+        ] {
+            let tampered = changed(&proj_ab, |name, bytes| {
+                if name != ABOUT { return Some(bytes); }
+                let mut v: Value = serde_json::from_slice(&bytes).unwrap();
+                v["elsewhere"] = bad.clone();
+                Some(serde_json::to_vec(&v).unwrap())
+            });
+            assert_eq!(studio_c.open(&tampered).unwrap_err(), BROKEN, "{bad}");
+        }
     }
 }

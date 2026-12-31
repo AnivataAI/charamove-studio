@@ -13,6 +13,7 @@ import { GENERATION } from '../generation.ts'
 import { pathsOf, poseKey, refuseLarge } from './making.ts'
 import { modelOf } from './model.ts'
 import { LivLivRefused, picturesOf } from './read.ts'
+import { statesOf, togglesOf } from './toggles.ts'
 import { POSES } from './turns.ts'
 
 /** What takes longer is not a character as they are drawn, milliseconds; they take some seconds. */
@@ -26,17 +27,26 @@ export interface FigureMade {
   lost: Lost
 }
 
+function toggleTag(file: LivLivFile, chosen?: Readonly<Record<string, boolean>>): string {
+  if (!chosen || Object.keys(chosen).length === 0) return ''
+  const slots = togglesOf(file.model)
+  const base = statesOf(slots)
+  const now = statesOf(slots, chosen)
+  const diff = slots.filter(({ id }) => now[id] !== base[id]).map(({ id }) => `${id}=${now[id] ? 1 : 0}`)
+  return diff.length > 0 ? `:${diff.join(',')}` : ''
+}
+
 /** `hash`: the file's SHA-256, by which the figure tells what it was made from. The same file makes the same figure. */
-export async function figureOf(file: LivLivFile, hash: string, signal?: AbortSignal): Promise<FigureMade> {
-  const model = modelOf(file)
+export async function figureOf(file: LivLivFile, hash: string, signal?: AbortSignal, chosenToggles?: Readonly<Record<string, boolean>>): Promise<FigureMade> {
+  const model = modelOf(file, chosenToggles)
   refuseLarge(model)
-  const poses = await posesOf(file, signal)
+  const poses = await posesOf(file, signal, chosenToggles)
   signal?.throwIfAborted()
   const files = new Map(model.layers.flatMap(pathsOf).flatMap(path => (file.files.has(path) ? [[path, file.files.get(path)!] as const] : [])))
   const { playback, atlas, size, lost } = await madeOff({ model, files, poses }, signal)
   if (!isAnime25DPlayback(playback)) throw new Error('livliv-no-figure')
   return {
-    manifest: { schemaVersion: 1, figureGeneration: GENERATION, sourceMasterAssetId: `livliv:${hash}`, textures: [{ id: 'atlas', url: '/atlas.png', ...size }], anime25dPlayback: playback },
+    manifest: { schemaVersion: 1, figureGeneration: GENERATION, sourceMasterAssetId: `livliv:${hash}${toggleTag(file, chosenToggles)}`, textures: [{ id: 'atlas', url: '/atlas.png', ...size }], anime25dPlayback: playback },
     atlas,
     about: model.about,
     lost,
@@ -65,7 +75,7 @@ async function madeOff(asked: Asked, signal?: AbortSignal): Promise<Done> {
 }
 
 /** Where the character's meshes go as its head turns, in LivLiv's player. */
-async function posesOf({ model, files, keyforms }: LivLivFile, signal?: AbortSignal): Promise<Map<string, Moved[]>> {
+async function posesOf({ model, files, keyforms }: LivLivFile, signal?: AbortSignal, chosenToggles?: Readonly<Record<string, boolean>>): Promise<Map<string, Moved[]>> {
   const player = await import('@livliv-dev/player/runtime')
   const puppet: Puppet = new player.Puppet(document.createElement('canvas'))
   try {
@@ -75,6 +85,8 @@ async function posesOf({ model, files, keyforms }: LivLivFile, signal?: AbortSig
       const picture = named.has(path) ? files.get(path) : undefined
       return picture ? player.loadBlob(picture).catch(error => { throw new LivLivRefused('broken', error) }) : Promise.reject(new LivLivRefused('broken'))
     }, { keyforms })
+    const slots = togglesOf(model)
+    if (slots.length > 0 && chosenToggles) puppet.setToggles(statesOf(slots, chosenToggles), true)
     // Held still: it is the turn alone that is looked at.
     puppet.physicsScale = 0
     return new Map(POSES.map(([angleX, angleY]) => {

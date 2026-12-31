@@ -36,9 +36,9 @@ export const readFrom = (host: StudioHost, whence: Whence): Promise<Read> => inT
 })
 
 /** `signal` ends it, as long as the figure is not being put in the library yet. */
-export async function takeAsFigure(host: StudioHost, { hash, file }: Read, signal?: AbortSignal): Promise<Taken> {
+export async function takeAsFigure(host: StudioHost, { hash, file }: Read, signal?: AbortSignal, chosenToggles?: Readonly<Record<string, boolean>>): Promise<Taken> {
   const { figureOf } = await import('./figure.ts')
-  const { manifest, atlas, about, lost } = await figureOf(file, hash, signal)
+  const { manifest, atlas, about, lost } = await figureOf(file, hash, signal, chosenToggles)
   const before = new Set((await host.figures()).map(({ key }) => key))
   signal?.throwIfAborted()
   const figure = await host.importMade(about.name, manifest, atlas)

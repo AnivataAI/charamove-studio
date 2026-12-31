@@ -2,12 +2,14 @@
 // what a film needs of one, whosever it is.
 
 import type { Film } from './animate/document.ts'
-import type { Lack, Run } from './animate/figureRun.ts'
+import type { Can, Lack, Run } from './animate/figureRun.ts'
 import type { ControlName } from './animate/motion.ts'
-import type { About } from './livliv/about.ts'
+import type { About, Character, CharacterFrom } from './livliv/about.ts'
+import type { TogglesAndFeel } from './livliv/toggles.ts'
 import { LIVLIV, SHARED } from './animate/motion.ts'
 import { aboutOf } from './livliv/about.ts'
 import { ACTS } from './livliv/acts.ts'
+import { ownFacesOf, togglesOf } from './livliv/toggles.ts'
 
 export type Kind = NonNullable<NonNullable<Film['figure']>['kind']>
 
@@ -31,6 +33,13 @@ export function characterOf(key: string | undefined): { kind: Kind, hash: string
 /** What a film can have one of `kind` do that is not the same for all: the moves its player has of its own, and what curves move of it. */
 export const ownTo = (kind: Kind): { acts: readonly string[], controls: readonly ControlName[] } => (kind === 'livliv' ? { acts: ACTS, controls: LIVLIV } : { acts: [], controls: SHARED })
 
+/** What is kept of the character whose file this is: what it says of itself, and a small picture of it. `path`: its file's, or one by its name. */
+export async function characterIn(file: ArrayBuffer | Opened, { hash, kind = 'livliv' }: { hash: string, kind?: Kind }, path: string, from?: CharacterFrom): Promise<Character> {
+  const opened = file instanceof ArrayBuffer ? await openCharacter(kind, file) : file
+  const { portraitIn } = await import('./livliv/portrait.ts')
+  return { hash, ...(kind === 'livliv' ? {} : { kind }), about: opened.about(path), portrait: await portraitIn(opened.make), ...(from ? { from } : {}) }
+}
+
 /** What `path` calls it, for one whose file does not say. */
 const calledIn = (path: string, kind: Kind) => path.split(/[/\\]/).pop()!.slice(0, -(MAKERS[kind].ending.length + 1)) || MAKERS[kind].name
 
@@ -39,9 +48,9 @@ export interface Opened {
   /** What it says of itself; `path`: where its file was. */
   about(path: string): About
   /** Has it drawn, `height` pixels high. */
-  make(height?: number): Promise<Run>
-  /** It is drawn from head to foot; the faces of a film that are drawn for it whole; what there is nothing for in it. */
-  can(): Promise<{ whole: boolean, faces: readonly string[], without: readonly Lack[] }>
+  make(height?: number, chosen?: TogglesAndFeel): Promise<Run>
+  /** It is drawn from head to foot; the faces of a film that are drawn for it whole; and what else it can do. */
+  can(): Promise<Can & { whole: boolean, faces: readonly string[] }>
   /** Its own picture's size, and where one like it stands well in a film. */
   stands(): Promise<{ canvas: { width: number, height: number }, stand: Film['stand'] }>
 }
@@ -53,8 +62,8 @@ export async function openCharacter(kind: Kind, bytes: ArrayBuffer): Promise<Ope
     const file = await readLivLiv(new Blob([bytes]))
     return {
       about: () => file.about,
-      make: height => LivLivRun.make(file, height),
-      can: async () => ({ whole: isWhole(file), faces: [...facesOf(file)], without: WITHOUT }),
+      make: (height, chosen) => LivLivRun.make(file, height, chosen),
+      can: async () => ({ whole: isWhole(file), faces: [...facesOf(file)], own: ownFacesOf(file.model), toggles: togglesOf(file.model), without: WITHOUT }),
       stands: async () => ({ canvas: roomOf(file), stand: standFor(file) }),
     }
   }

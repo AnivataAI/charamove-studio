@@ -816,6 +816,17 @@ impl Library {
         create_numbered(dir, &safe_name(name), "png", |file| file.write_all(png).map_err(|error| error.to_string()))
     }
 
+    /// Writes a `.livliv` ZIP package into `dir`, numbered when one of its name is there already.
+    pub fn export_livliv(&self, dir: &Path, name: &str, zip: &[u8]) -> Result<PathBuf, String> {
+        if zip.len() as u64 > crate::characters::MOST_BYTES {
+            return Err("livliv-large".into());
+        }
+        if !zip.starts_with(b"PK\x03\x04") {
+            return Err("livliv-not-one".into());
+        }
+        create_numbered(dir, &safe_name(name), "livliv", |file| file.write_all(zip).map_err(|error| error.to_string()))
+    }
+
     /// Starts a temporary staging directory under `bundle-frames/` for sequence frames recorded before bundling.
     /// `target` is the folder they will go to: that they can is seen now, not once all are drawn.
     pub fn begin_bundle_frames(&self, target: Option<&Path>) -> Result<String, String> {
@@ -1955,6 +1966,13 @@ pub(crate) mod tests {
         assert_eq!(fs::read(first).unwrap(), png);
         assert!(library.export_picture(home.path(), "Mira", b"<svg/>").is_err());
         assert!(library.export_picture(&home.path().join("gone"), "Mira", png).is_err());
+
+        let zip = b"PK\x03\x04livliv-zip";
+        let liv = library.export_livliv(home.path(), "Mira / stream", zip).unwrap();
+        assert_eq!(liv, home.path().join("Mira _ stream.livliv"));
+        assert_eq!(fs::read(&liv).unwrap(), zip);
+        assert_eq!(library.export_livliv(home.path(), "Mira / stream", zip).unwrap(), home.path().join("Mira _ stream 2.livliv"));
+        assert_eq!(library.export_livliv(home.path(), "Mira", b"not-a-zip").unwrap_err(), "livliv-not-one");
     }
 
     #[test]

@@ -4,10 +4,12 @@
 import type { Pictures, Stretch, Written } from './written.ts'
 import type { Moving } from './backdrops.ts'
 import type { Copying, Figure, FilmKept, StudioHost } from '../host.ts'
-import type { Character } from '../livliv/about.ts'
+import type { Character, CharacterFrom, Shelf } from '../livliv/about.ts'
+import type { Wanted } from '../livlivShelf.ts'
 import type { MadeOf } from '../livliv/made.ts'
+import type { TogglesAndFeel } from '../livliv/toggles.ts'
 import type { Opened } from '../characters.ts'
-import type { Lack, Run } from './figureRun.ts'
+import type { Can, Run } from './figureRun.ts'
 import type { Gestures } from '../looking.ts'
 import type { Playback } from '../edits.ts'
 import type { Asked, Step } from './commands.ts'
@@ -20,16 +22,17 @@ import type { Who } from './cast.ts'
 import type { Beats } from './beats.ts'
 import type { Film, Media, Part, Segment } from './document.ts'
 import type { Recording } from './recording.ts'
-import { current } from '../host.ts'
+import { codeOf, current } from '../host.ts'
 import { controlsOf, gesturesOf, liftsOf, wavesOf } from '../looking.ts'
 import type { ControlName } from './motion.ts'
 import type { Look } from '../looks.ts'
 import { LOOKS, looksOf } from '../looks.ts'
-import { characterOf, kindOfFile, MAKERS, openCharacter, ownTo } from '../characters.ts'
+import { characterIn, characterOf, kindOfFile, MAKERS, openCharacter, ownTo } from '../characters.ts'
 import { figuresOf, isProject, takeProject } from '../project.ts'
-import { characterKey, isCharacter } from '../livliv/about.ts'
+import { characterKey, mergeFrom, readCharacter, sameFrom } from '../livliv/about.ts'
 import { madeOf } from '../livliv/made.ts'
 import { inTurn } from '../livliv/take.ts'
+import { carriedOver, loadKey, tidyLivLiv } from '../livliv/toggles.ts'
 import { breathe } from '../breathe.ts'
 import { done } from './commands.ts'
 import { exportFilm, exportSound } from './exportFilm.ts'
@@ -44,7 +47,7 @@ import { frameOf, likeThat, readyAction, seenAs, WHOLE } from './readyActions.ts
 import { FIGURE_SIZES, firstPlace } from './changing.ts'
 import { TEXT_SIZE } from './texts.ts'
 import { endOf, goesAlong, idsOf, isByPicture, isTune, LONGEST, mediaOf, newFilm, readFilm, SHORTEST, withLook, wrongAction, newId } from './document.ts'
-import { FigureRun } from './figureRun.ts'
+import { FigureRun, whyNot } from './figureRun.ts'
 import { FilmStore } from './filmStore.ts'
 import { draft } from './draft.ts'
 import { KeptScenes } from './keptScenes.ts'
@@ -68,7 +71,7 @@ import type { ReadyScene } from '../scenes/ready.ts'
 import { Scenes } from '../scenes/scenes.ts'
 import { Video } from './video.ts'
 import { calmed, cutsOthers, framingsOf, landsIn, shotsOf } from './camera.ts'
-import { everyone, filmOf, idOf, lined, otherOf, placed, seenOf, showsOf, standsMost, wholeFilm } from './cast.ts'
+import { everyone, figureOf, filmOf, idOf, lined, otherOf, placed, seenOf, showsOf, standsMost, wholeFilm } from './cast.ts'
 import { onStage } from './compose.ts'
 import { draftShots, shotsAmong } from './shots.ts'
 import { apart, inTurns, type Seen } from './turns.ts'
@@ -98,8 +101,10 @@ export function refuseCut(signal: AbortSignal | undefined) {
 const tidy = (time: number) => Math.round(time * 1000) / 1000
 
 /** The figure of a film, loaded. */
-export interface Her {
+export interface Her extends Can {
   package: string
+  /** The toggles and feel of a LivLiv character this run was made with. */
+  livliv?: TogglesAndFeel
   /** The character she was made of, when she was. */
   made: MadeOf | null
   gestures: Gestures
@@ -113,8 +118,6 @@ export interface Her {
   acts: readonly string[]
   /** What curves move of her. */
   controls: readonly ControlName[]
-  /** The parts she cannot do at all, as whoever draws her says (Run). */
-  without: readonly Lack[]
   /** Moved for the preview. */
   run: Run
   /** Another of her, moved by itself, `height` pixels high. */
@@ -565,8 +568,9 @@ export class Bench {
   private last: Promise<void> = Promise.resolve()
 
   private async loadFigure(): Promise<void> {
-    const wanted = this.film?.figure?.package ?? null
-    if ((this.state.her?.package ?? null) === wanted && !this.state.loading && !this.state.her?.run.gone) return
+    const figure = this.film?.figure ?? null
+    const wanted = loadKey(figure)
+    if (loadKey(this.state.her) === wanted && !this.state.loading && !this.state.her?.run.gone) return
     if (this.wanted === wanted) return
     this.wanted = wanted
     const turn = ++this.asked
@@ -580,11 +584,19 @@ export class Bench {
       drop(this.state.her)
       return this.put({ her: null, loading: false })
     }
-    this.put({ loading: true })
+    // Rebuilding the same LivLiv character for new toggles/feel: release the old WebGL context first so WebKit stays under its context cap.
+    const sameLive = this.state.her !== null && !this.state.her.run.gone && this.state.her.package === figure!.package && loadKey(this.state.her) !== wanted
+    if (sameLive) {
+      drop(this.state.her)
+      this.put({ her: null, loading: true })
+    } else {
+      this.put({ loading: true })
+    }
     try {
-      const her = await (this.film!.figure!.kind ? this.character(this.film!.figure!.key) : this.ours(wanted))
+      const her = await (figure!.kind ? this.character(figure!.key, figure!.livliv) : this.ours(figure!.package))
       if (turn !== this.asked) return drop(her)
       drop(this.state.her)
+      this.failed = null
       this.put({ her, loading: false })
     } catch (error) {
       if (turn !== this.asked) return
@@ -606,26 +618,33 @@ export class Bench {
       her.leave()
     }
     // One whose graphics were taken cannot stay for another who could not be loaded.
-    const left = [...this.state.others].filter(([id, her]) => { const by = wanted().get(id); return !by || (her.run.gone && this.lost.has(by.package)) })
+    const left = [...this.state.others].filter(([id, her]) => { const by = wanted().get(id); return !by || (her.run.gone && this.lost.has(loadKey(by)!)) })
     if (left.length > 0) {
       this.put({ others: new Map([...this.state.others].filter(([id]) => left.every(([gone]) => gone !== id))) })
       for (const [, her] of left) letGo(her)
     }
     await Promise.all([...wanted()].map(([id, figure]) => {
       const there = this.state.others.get(id)
+      const its = loadKey(figure)!
       // One whose graphics were taken stays in the film until the one made anew is there.
-      if ((there?.package === figure.package && !there.run.gone) || this.lost.has(figure.package)) return
-      const key = `${id} ${figure.package}`
+      if ((loadKey(there) === its && !there!.run.gone) || this.lost.has(its)) return
+      const key = `${id} ${its}`
       let going = this.coming.get(key)
       if (!going) {
-        going = (figure.kind ? this.character(figure.key) : this.ours(figure.package)).then(her => {
+        // Rebuilding the same LivLiv character for new toggles/feel: release the old WebGL context first.
+        if (there && !there.run.gone && there.package === figure.package) {
+          this.put({ others: new Map([...this.state.others].filter(([other]) => other !== id)) })
+          letGo(there)
+        }
+        going = (figure.kind ? this.character(figure.key, figure.livliv) : this.ours(figure.package)).then(her => {
           // Another is wanted there by now, or none.
-          if (wanted().get(id)?.package !== figure.package) return letGo(her)
+          if (loadKey(wanted().get(id)) !== its) return letGo(her)
           const had = this.state.others.get(id)
+          for (const each of this.lost) if (each.startsWith(figure.package)) this.lost.delete(each)
           this.put({ others: new Map([...this.state.others, [id, her]]) })
           if (had) letGo(had)
         }, error => {
-          this.lost.add(figure.package)
+          this.lost.add(its)
           const had = this.state.others.get(id)
           if (had?.run.gone) {
             this.put({ others: new Map([...this.state.others].filter(([other]) => other !== id)) })
@@ -665,7 +684,7 @@ export class Bench {
   }
   private revived = -Infinity
   private complained = false
-  /** The packages of others that could not be loaded: not tried again at every change. */
+  /** Those beside her who could not be loaded, as they were wanted: not tried again at every change. */
   private readonly lost = new Set<string>()
 
   private async ours(id: string): Promise<Her> {
@@ -682,13 +701,13 @@ export class Bench {
     }
   }
 
-  private async character(key: string): Promise<Her> {
+  private async character(key: string, chosen?: TogglesAndFeel): Promise<Her> {
     const file = await this.characterFile(key)
-    const { make } = file
-    const [run, { faces }] = await Promise.all([make(), file.can()])
+    const make = (height?: number) => file.make(height, chosen)
+    const [run, { faces, own, toggles }] = await Promise.all([make(), this.characterCan(key)])
     const made = looksOf({})
     know(characterOf(key)!.hash, run)
-    return { package: characterOf(key)!.hash, made: null, gestures: { L: [], R: [] }, looks: LOOKS.filter(look => made.includes(look) || faces.includes(look)), waves: [], lifts: [], ...ownTo(characterOf(key)!.kind), without: run.without, run, make, leave: () => {} }
+    return { package: characterOf(key)!.hash, livliv: chosen, made: null, gestures: { L: [], R: [] }, looks: LOOKS.filter(look => made.includes(look) || faces.includes(look)), own, toggles, waves: [], lifts: [], ...ownTo(characterOf(key)!.kind), without: run.without, run, make, leave: () => {} }
   }
 
   /** The one read last: it is made ready for the film, and then loaded for it. */
@@ -704,7 +723,7 @@ export class Bench {
   }
 
   async listCharacters(): Promise<readonly Character[]> {
-    this.put({ characters: (await this.host.characters()).filter(isCharacter) })
+    this.put({ characters: (await this.host.characters()).flatMap(each => readCharacter(each) ?? []) })
     return this.state.characters
   }
 
@@ -713,6 +732,53 @@ export class Bench {
     const hash = await this.host.importCharacter(path)
     return this.state.characters.find(each => each.hash === hash) ?? this.keepCharacter(hash, path)
   })
+
+  /** Brings one here from a shelf of LivLiv's (../livlivShelf.ts: take); one whose file is here already is told where it came from. */
+  takeLivLivCharacter = (shelf: Shelf, { id, package: file, rev }: Wanted): Promise<Character> => inTurn(async () => {
+    const got = await (shelf === 'market' ? this.host.livlivMarketDownload(id, rev || null) : shelf === 'mine' ? this.host.livlivDownload(file!) : this.host.livlivSampleDownload(file!))
+    const came = got.rev ?? rev
+    const from: CharacterFrom = { shelf, id, ...(came ? { rev: came } : {}) }
+    const isIt = ({ hash }: Character) => hash === got.hash
+    const there = this.state.characters.find(isIt) ?? (await this.listCharacters()).find(isIt)
+    if (!there) return this.keepCharacter(got.hash, `${id}.${MAKERS.livliv.ending}`, from)
+    const merged = mergeFrom(there.from, from)
+    if (sameFrom(there.from, merged) && there.from!.rev === merged.rev) return there
+    const told = { ...there, from: merged }
+    await this.host.keepCharacter(told)
+    await this.listCharacters()
+    return told
+  })
+
+  /** Where a figure in a film came from on LivLiv; for a film that does not say it, by the one that is kept here. */
+  fromOf(figure: Film['figure'] | undefined): CharacterFrom | undefined {
+    return figure?.kind === 'livliv' ? figure.from ?? this.state.characters.find(each => each.hash === figure.package)?.from : undefined
+  }
+
+  /** Whom of the film `character` is another version of. */
+  olderOf(character: Character): Who[] {
+    const { film } = this
+    return !film ? [] : everyone(film).filter(who => {
+      const figure = figureOf(film, who)!
+      const from = this.fromOf(figure)
+      return sameFrom(from, character.from) && (figure.package !== character.hash || from!.rev !== character.from!.rev)
+    })
+  }
+
+  /** Puts `character` in for each older version of it in the film, where they stand, with their toggles and feel. */
+  async replaceLivLiv(character: Character): Promise<void> {
+    if (this.olderOf(character).length === 0) return
+    const film = this.film!.id
+    const ready = await this.readyCharacter(character)
+    // Each is waited for: another film may be open or a member removed by then.
+    for (const who of this.olderOf(character)) if (this.film?.id === film && this.olderOf(character).includes(who)) await this.putFigure(ready, { who })
+  }
+
+  /** Retries loading figures whose files were previously missing (e.g. after downloading a Market character). */
+  async reloadMissing(): Promise<void> {
+    this.failed = null
+    this.lost.clear()
+    await Promise.all([this.loadFigure(), this.loadOthers()])
+  }
 
   /** Those that came with `film` are kept once it is seen what they are; one that cannot be drawn is missed as one that is not here is. */
   private async keepCharacters(film: object | null, hashes: readonly string[]): Promise<void> {
@@ -724,12 +790,10 @@ export class Bench {
   }
 
   /** `path`: its file's, or one by its name. */
-  private async keepCharacter(hash: string, path: string): Promise<Character> {
+  private async keepCharacter(hash: string, path: string, from?: CharacterFrom): Promise<Character> {
     try {
-      const kind = kindOfFile(path) === 'catchlight' ? { kind: 'catchlight' as const } : {}
-      const file = await this.characterFile(characterKey({ hash, ...kind }))
-      const { portraitIn } = await import('../livliv/portrait.ts')
-      const character = { hash, ...kind, about: file.about(path), portrait: await portraitIn(file.make) }
+      const kind = kindOfFile(path) === 'catchlight' ? 'catchlight' : 'livliv'
+      const character = await characterIn(await this.characterFile(characterKey({ hash, ...(kind === 'catchlight' ? { kind } : {}) })), { hash, kind }, path, from)
       await this.host.keepCharacter(character)
       await this.listCharacters()
       return character
@@ -739,25 +803,40 @@ export class Bench {
     }
   }
 
-  /** Takes a character off this computer; refused while a film has it, or had. */
+  /** Takes a character off this computer; refused while a film has it, or had. Older versions of the same one that no film has go too. */
   async removeCharacter(hash: string): Promise<void> {
     if (this.packages.includes(hash)) throw new Error('livliv-used')
+    const { from } = this.state.characters.find(each => each.hash === hash) ?? {}
+    const remove = async (hash: string) => {
+      await this.host.removeCharacter(hash)
+      if (this.read && characterOf(this.read.key)!.hash === hash) this.read = null
+    }
     await this.write()
-    await this.host.removeCharacter(hash)
-    if (this.read && characterOf(this.read.key)!.hash === hash) this.read = null
+    await remove(hash)
+    for (const older of this.state.characters) {
+      if (older.hash === hash || !sameFrom(older.from, from) || this.packages.includes(older.hash)) continue
+      // One that another film has stays.
+      await remove(older.hash).catch(error => { if (codeOf(error) !== 'livliv-used') throw error })
+    }
     await this.listCharacters()
   }
 
   /** What can be done with the character `key`: it is drawn from head to foot; the faces drawn for it; the parts there is nothing for. */
   async characterCan(key: string): ReturnType<Opened['can']> {
-    return (await this.characterFile(key)).can()
+    const can = this.abilities.get(key) ?? await (await this.characterFile(key)).can()
+    this.abilities.set(key, can)
+    return can
   }
+  /** The same of each that was asked for, by its key: a file does not change. */
+  readonly abilities = new Map<string, Awaited<ReturnType<Opened['can']>>>()
 
   /** Has a character ready for a film. */
-  async readyCharacter({ hash, kind, about }: Character): Promise<Ready> {
+  async readyCharacter({ hash, kind, about, from }: Character): Promise<Ready> {
     const key = characterKey({ hash, kind })
     const file = await this.characterFile(key)
-    return { figure: { key, package: hash, name: about.name, kind: kind ?? 'livliv' }, ...await file.stands() }
+    // What was chosen of an older version goes by it (putFigure).
+    await this.characterCan(key)
+    return { figure: { key, package: hash, name: about.name, kind: kind ?? 'livliv', ...(from ? { from } : {}) }, ...await file.stands() }
   }
 
   /** Resolves once the film's figures are there, or could not be loaded. */
@@ -988,7 +1067,7 @@ export class Bench {
     const { film } = this
     if (!film) throw new Error('no film is open')
     if (film.action) throw new Error('action-alone')
-    this.lost.delete(ready.figure.package)
+    this.lost.delete(loadKey(ready.figure)!)
     const { stand, those } = placed(film, ready.stand)
     const had = new Set(everyone(film))
     this.perform([
@@ -1012,18 +1091,30 @@ export class Bench {
   async putFigure(ready: Ready, asked: { by?: By, read?: number, /** Whom the user works on when left out. */ who?: Who } = {}): Promise<void> {
     const { who, ...more } = { who: this.who, ...asked }
     this.refuseGone(ready)
-    const { figure, stand, canvas } = ready
+    const { figure: given, stand, canvas } = ready
+    const isSame = (had: Film['figure'] | undefined) => Boolean(had && (had.key === given.key || sameFrom(this.fromOf(had), given.from)))
+    /** The same one keeps her toggles and her feel, and where she came from. */
+    const inPlaceOf = (had: Film['figure'] | undefined) => {
+      if (!had || !isSame(had)) return given
+      const from = had.from && given.from ? mergeFrom(had.from, given.from) : given.from ?? had.from
+      const [before, now] = [had, given].map(({ key }) => this.abilities.get(key)?.toggles)
+      const toggles = had.livliv?.toggles
+      const livliv = given.livliv ?? (toggles && before && now ? tidyLivLiv({ ...had.livliv, toggles: carriedOver(toggles, before, now) }) : had.livliv)
+      return { ...given, ...(from ? { from } : {}), ...(livliv ? { livliv } : {}) }
+    }
     if (who !== undefined) {
-      this.lost.delete(figure.package)
       const had = this.film && otherOf(this.film, who)
-      const other = had && had.figure.key !== figure.key ? had : null
+      const other = had && !isSame(had.figure) ? had : null
+      const figure = inPlaceOf(had?.figure)
+      this.lost.delete(loadKey(figure)!)
       this.perform([{ do: 'cast', who, set: { figure, ...(other ? { stand: { ...other.stand, ...stand, x: other.stand.x } } : {}) } }, ...(other ? this.visitsFrom(who, other.stand, stand) : [])], 'figure', { ...more, said: true })
       return this.loaded()
     }
     this.failed = null
     const { film } = this
-    if (film?.action && figure.kind) throw new Error('livliv-action')
-    const other = film?.figure?.key !== figure.key
+    if (film?.action && given.kind) throw new Error('livliv-action')
+    const other = !isSame(film?.figure)
+    const figure = inPlaceOf(film?.figure)
     const was = this.state.her?.run.size
     // An action's frame is her canvas's shape, which another version of her may have otherwise.
     const reshaped = film?.action && (other || (was && was.width * canvas.height !== was.height * canvas.width))
@@ -1396,7 +1487,7 @@ export class Bench {
       const own = now.segments.filter(each => each.row === 'her' && (each.locked || each.source !== 'auto'))
       const all = draft(spoken, { seconds: now.seconds, seed, lively: settings.lively, gestures, pulse })
       // Not what there is nothing for in her; nor over what was put there: the same part of her does one thing at a time.
-      const free = all.filter(each => !this.member(who)?.without.includes(each.part!) && own.every(other => other.part !== each.part || goesAlong(other) || each.start + each.duration <= other.start || each.start >= endOf(other)))
+      const free = all.filter(each => !whyNot(now, this.member(who), each) && own.every(other => other.part !== each.part || goesAlong(other) || each.start + each.duration <= other.start || each.start >= endOf(other)))
       drafted = free
       hers = [...own, ...free]
     }
@@ -1574,15 +1665,15 @@ export class Bench {
       if (film.segments.some(segment => mediaOf(segment).some(id => this.state.missing.includes(id)))) throw new Error('media-lost')
       await this.lit(film, { needed: true, signal: stopping.signal }).catch((error: unknown) => { throw stopping.signal.aborted ? new Error('stopped') : error })
       const { her } = this.state
-      if (film.figure && her?.package === film.figure.package) run = await her.make(film.stand.size * film.frame.height)
+      if (film.figure && loadKey(her) === loadKey(film.figure)) run = await her!.make(film.stand.size * film.frame.height)
       else if (film.figure) throw new Error('figure-not-ready')
       if (run && film.others) {
         const cast = new Map<Who, Run>([[undefined, run]])
         run.cast = cast
         for (const { id, figure, stand } of film.others) {
           const other = this.member(id)
-          if (other?.package !== figure.package) throw new Error('figure-not-ready')
-          const one = await other.make(stand.size * film.frame.height)
+          if (loadKey(other) !== loadKey(figure)) throw new Error('figure-not-ready')
+          const one = await other!.make(stand.size * film.frame.height)
           one.cast = cast
           cast.set(id, one)
         }

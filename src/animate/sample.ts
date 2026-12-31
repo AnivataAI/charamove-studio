@@ -36,13 +36,14 @@ export const FADES: Record<Part, readonly [number, number]> = {
   // The player raises a drawn arm in its own time (ARM_TIME), whatever is asked.
   gesture: [0.3, 0.3],
   light: [0.4, 0.4],
+  toggle: [0, 0],
 }
 /** An eye shuts for a wink sooner than a face comes. */
 const WINK_FADES = [0.08, 0.14] as const
 /** How long the player takes to raise or lower a drawn arm, seconds. */
 export const ARM_TIME = 0.3
 /** How late the player is with each part, seconds. */
-const LEADS: Record<Part, number> = { performance: 0, head: 0.05, body: 0.07, face: 0.03, gaze: 0, motion: 0, gesture: 0, light: 0 }
+const LEADS: Record<Part, number> = { performance: 0, head: 0.05, body: 0.07, face: 0.03, gaze: 0, motion: 0, gesture: 0, light: 0, toggle: 0 }
 /** And how much later with what goes to and fro all along, which it never quite catches up with. */
 export const SWING_LEADS: Partial<Record<Part, number>> = { head: 0.09, body: 0.07 }
 
