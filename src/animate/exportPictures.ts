@@ -5,7 +5,8 @@ import type { StudioHost } from '../host.ts'
 import type { Film } from './document.ts'
 import type { Pictures, Sheet } from './written.ts'
 import { breathe } from '../breathe.ts'
-import { asNext, cutsOf } from './cuts.ts'
+import { togetherIn } from './atOnce.ts'
+import { cutsOf } from './cuts.ts'
 import { endOf } from './document.ts'
 import { drawer, ExportFailed, type Drawn } from './exportFilm.ts'
 
@@ -24,10 +25,15 @@ export interface Cell { time: number, mark: string, /** The first after a cut. *
 /** Where the picture changes at once: a shot or a backdrop begins or ends, one comes or goes, she is cut to. */
 export function changesOf(film: Film): number[] {
   const seen = film.segments.filter(({ row }) => row === 'camera' || row === 'backdrop' || row === 'show')
-  const starts = film.segments.filter(({ row, cut }) => row !== 'her' || cut)
-  const ends = seen.flatMap(segment => [segment.start, asNext(endOf(segment), starts, 0.005)])
-  // Two that are next to each other may be some thousandths apart.
-  return [...new Set([...ends, ...cutsOf(film)].map(time => Math.round(time * 1000)))].sort((a, b) => a - b).filter((time, at, all) => at === 0 || time - all[at - 1] > 5).map(time => time / 1000).filter(time => time > 0.01 && time < film.seconds - 0.01)
+  const times = new Set([...seen.flatMap(segment => [segment.start, endOf(segment)]), ...cutsOf(film)])
+  // The renderer shows changes of different segments together from the first of them (onceAt).
+  // A foreground layer or a keyframe can bring a cut forward, but does not add a cut of its own.
+  for (const { first, all } of togetherIn(film)) {
+    if (all.every(({ segment }) => segment === all[0].segment)) continue
+    for (const { time } of all) if (times.delete(time)) times.add(first)
+  }
+  // Keep nearby rounded cuts together too: cutsOf can move a pose's end to the next pose's start.
+  return [...times].map(time => Math.round(time * 1000)).sort((a, b) => a - b).filter((time, at, all) => at === 0 || time - all[at - 1] > 5).map(time => time / 1000).filter(time => time > 0.01 && time < film.seconds - 0.01)
 }
 
 const told = (time: number, index: number) => `${Math.floor(time / 60)}:${(time % 60).toFixed(2).padStart(5, '0')}  ${index}`
